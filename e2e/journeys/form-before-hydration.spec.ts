@@ -103,13 +103,18 @@ test("画面がつながる前に送信しても、画面全体が返る", async
 
 test("画面がつながる前の送信が失敗しても、理由が画面に出る", async ({ page }) => {
   const reason = "対象が見つかりません。";
-  const submittedLine = page
-    .getByRole("listitem")
+  const lines = page.getByRole("listitem");
+  const productLink = lines
     .filter({ has: page.getByRole("button", ENABLED_INCREASE) })
-    .first();
+    .first()
+    .getByRole("link");
+  let submittedLine = lines;
 
   await openBeforeHydration(page, CART_PATH, async (opened) => {
     expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
+    const href = await productLink.getAttribute("href");
+
+    submittedLine = lines.filter({ has: page.locator(`a[href="${href}"]`) });
     await submitIncrease(page, "absent");
     await expect(submittedLine.getByText(FAILURE_TITLE)).toBeVisible();
     await expect(submittedLine.getByText(reason)).toBeVisible();
@@ -118,7 +123,9 @@ test("画面がつながる前の送信が失敗しても、理由が画面に�
 
   await expectsHydrated(page);
   await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(submittedLine.getByText(FAILURE_TITLE)).toBeVisible();
   await expect(submittedLine.getByText(reason)).toBeVisible();
+  await expect(page.getByText(FAILURE_TITLE)).toHaveCount(1);
 });
 
 test("ログインが切れた後、画面がつながる前に送信しても、ログイン画面が開く", async ({
@@ -133,8 +140,17 @@ test("ログインが切れた後、画面がつながる前に送信しても�
 
     await expect(ship).toBeVisible();
     await context.clearCookies({ name: "auth_session" });
-    await ship.click();
 
+    const [sentBack] = await Promise.all([
+      page.waitForResponse((candidate) => {
+        const request = candidate.request();
+
+        return request.method() === "POST" && request.isNavigationRequest();
+      }),
+      ship.click(),
+    ]);
+
+    expect(sentBack.status()).toBe(303);
     await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent(SHIPMENTS_PATH)}`);
     await expect(page.getByRole("heading", { level: 1, name: "ログイン" })).toBeVisible();
   });
