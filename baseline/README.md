@@ -1,5 +1,7 @@
 ---
-test-requirement: unit
+test-requirement: [unit, component]
+coverage-exclusions:
+  - "baseline/viewer/src/main.tsx"
 ---
 
 # baseline
@@ -15,6 +17,8 @@ one store**, so it lives here, belonging to neither.
 | [`lib/orphans.ts`](lib/orphans.ts) | Reconciling the images in the store with the images that should exist. The annotation type that carries mismatches into the report |
 | [`lib/report-gap.ts`](lib/report-gap.ts) | Puts the reconciliation result into Playwright annotations |
 | [`lib/targets.ts`](lib/targets.ts) | The reverse mapping from the diff pushed to the store back to the target names the review entry points take |
+| [`lib/comparison.ts`](lib/comparison.ts) | What a PR changed in the store: whether it moved the pointer, and which images were added, changed or removed |
+| [`viewer/`](viewer/) | The screen that shows the images before and after a PR, opened with `make vrt-compare` |
 
 **Only questions to which both kinds of capture give the same answer live here.** Building the list of what
 should exist differs because each counts its capture targets differently, so each side owns it
@@ -125,6 +129,7 @@ the store (`git diff --name-status`) back into names are owned by [`lib/targets.
 | --- | --- | --- |
 | Retake stories and push | `make vrt-retake` | `baseline-retake` label |
 | Retake screens and push | `make e2e-retake` | Same as above (one label captures both) |
+| Compare the images before and after a PR | `make vrt-compare PR=<number>` | The table in the retake comment |
 | Push what was captured | `make baseline-push` | Included in the retake |
 | After switching branches, align the files with the pointer | A hook calls `make baseline-sync` (`post-checkout` / `post-merge`) | Fetches only the recorded commit |
 | Clean up history | `make baseline-prune` | Only an issue prompting it is opened monthly. **A human always triggers the run** |
@@ -137,6 +142,34 @@ full retake are owned by [docs/design/vrt.md](../docs/design/vrt.md).
 **Only `make baseline-push` pushes.** Committing directly inside the submodule chains retakes together so
 that cleanup can drop none of them. Capturing without pushing leaves the parent's gitlink stale while only
 the working tree is new, so local capture passes and only CI fails.
+
+## Comparing before and after
+
+`make vrt-compare PR=<number>` starts a local server and opens a screen that switches between the image before
+the PR and the image after it **in the same place**, so a small shift shows as movement. It covers stories and
+screens alike, because it compares two pointers of the one store. It can also paint the pixels that differ.
+
+- **It only reads.** It captures nothing, pushes nothing and approves nothing. The store and the working tree
+  do not have to be on the PR: the images are read from GitHub with the permissions of the local `gh`, so a
+  private store works too.
+- **"Before" is the tip of the base branch.** For a merged PR it is the base just before the merge,
+  and for a PR closed without merging it is the base commit recorded on the PR. When the base moved the pointer as well, the screen says so, because the difference then includes the base's changes.
+- **A PR that did not move the pointer has nothing to compare.** On a protected branch the retake opens a
+  separate pointer PR; when that PR is open, the screen gives its number.
+- **Both sides are read from the same store, as it stands now.** A PR that moves the store to another repository cannot be
+  compared, and neither can an old PR whose images were cleaned up from the store.
+- **Images stay in memory.** Only the built screen is written, to `tmp/vrt-compare/<port>/`.
+- **The list that `H` opens on the screen owns the operation keys.** `Ctrl+F` opens another PR.
+- **The arrow keys switch images, so Shift with an arrow key scrolls the image.** Use it after `F` shows the image at its
+  original size and the image is larger than its area.
+
+The server listens on `127.0.0.1` unless `VRT_COMPARE_HOST` names another address, and it answers only
+requests that carry the token issued at each start. The token is in the URL the command prints, so **do not
+paste that URL into a PR or an issue**. On any other address the traffic is not encrypted: use a network you
+trust or a VPN address. An address that listens on every interface (`0.0.0.0`, `::`) is refused.
+
+The screen is not part of the application. It borrows the application's components and tokens for its look,
+and nothing under `src/` may import it. It is built with Vite on each start, so no build output is committed.
 
 ## Adding a kind of capture
 

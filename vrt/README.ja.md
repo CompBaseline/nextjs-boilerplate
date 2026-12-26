@@ -25,6 +25,7 @@ make a11y         # 同じ story 全数に axe を掛ける（後述「a11y の�
 make vrt-retake   # 撮り直して置き場へ送る（手元からの撮り直しはこれ）
 make vrt-report   # 直前の実行の HTML レポートを開く
 make vrt-review   # CI が落とした story を手元で開く（後述「落ちた story を手元で開く」）
+make vrt-compare  # PR の前後の画像を 1 画面で見比べる（baseline/README.md の「前後を見比べる」）
 make review-clean # 見直しで生やした作業ツリーを片付ける
 ```
 
@@ -103,7 +104,8 @@ make review-clean
 
 > **ここで見えるのは「なぜ変わったか」であって、画素の一致ではない。**手元の Storybook はホストの
 > フォントでレンダリングするので、CI が撮った画像とは元から一致しない（前述「コンテナーの中でしか撮らない」）。
-> 画素を判断する面は撮り直しのコメントが並べる前後の一覧のままである。
+> 画素を判断する面は、撮り直しのコメントが並べる前後の一覧と、同じ画像を見せる `make vrt-compare`
+> （[baseline/README.md](../baseline/README.ja.md#前後を見比べる)）である。
 
 ### 撮り直しと承認は別の操作
 

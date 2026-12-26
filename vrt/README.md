@@ -28,6 +28,7 @@ make a11y         # 同じ story 全数に axe を掛ける（後述 "a11y check
 make vrt-retake   # 撮り直して置き場へ送る（手元からの撮り直しはこれ）
 make vrt-report   # 直前の実行の HTML レポートを開く
 make vrt-review   # CI が落とした story を手元で開く（後述 "Opening failed stories locally"）
+make vrt-compare  # PR の前後の画像を 1 画面で見比べる（baseline/README.md の "Comparing before and after"）
 make review-clean # 見直しで生やした作業ツリーを片付ける
 ```
 
@@ -106,7 +107,8 @@ make review-clean
 
 > **What you see here is "why it changed", not a pixel match.** The local Storybook renders with the host's
 > fonts, so it never matched the images CI captured in the first place (see "Capture only inside the container" above).
-> The surface for judging pixels remains the before/after list the retake comment lays out.
+> The surfaces for judging pixels are the before/after list the retake comment lays out and
+> `make vrt-compare` ([baseline/README.md](../baseline/README.md#comparing-before-and-after)), which show the same images.
 
 ### Retaking and approving are separate operations
 
