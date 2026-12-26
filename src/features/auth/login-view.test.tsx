@@ -8,6 +8,12 @@ import { toSafeReturnUrl } from "@/model/return-url";
 import { LOGIN_NOTICE } from "./facade/login-notice";
 import { LoginView } from "./login-view";
 
+function sentFields(button: string) {
+  const form = screen.getByRole("button", { name: button }).closest("form");
+  if (form === null) throw new Error(`「${button}」を持つフォームがありません`);
+  return [...new FormData(form).entries()];
+}
+
 describe("LoginView", () => {
   it("認証を始める操作を出す", () => {
     render(<LoginView returnUrl={toSafeReturnUrl("/")} notice={null} />);
@@ -220,6 +226,100 @@ describe("LoginView", () => {
       const logout = screen.getByRole("button", { name: "ログアウトする" }).closest("form");
       expect(logout).toHaveAttribute("action", "/api/auth/logout");
       expect(logout?.querySelector('[name="formKey"]')).toHaveValue("current");
+    },
+  );
+
+  it.each([
+    {
+      scene: "復帰先のある開始",
+      stage: "idle",
+      button: "ログインする",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent", "loginId", "password", "returnUrl"],
+    },
+    {
+      scene: "復帰先のない開始",
+      stage: "idle",
+      button: "ログインする",
+      returnUrl: undefined,
+      sent: ["formKey", "intent", "loginId", "password"],
+    },
+    {
+      scene: "追加入力",
+      stage: "totp",
+      button: "確認する",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["code", "formKey", "intent"],
+    },
+    {
+      scene: "追加入力でのやり直し",
+      stage: "totp",
+      button: "最初からやり直す",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent"],
+    },
+    {
+      scene: "処理中のやり直し",
+      stage: "running",
+      button: "最初からやり直す",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent"],
+    },
+    {
+      scene: "復帰先のある連携",
+      stage: "idle",
+      button: "連携先でログインする",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "returnUrl"],
+    },
+    {
+      scene: "復帰先のない連携",
+      stage: "idle",
+      button: "連携先でログインする",
+      returnUrl: undefined,
+      sent: ["formKey"],
+    },
+  ] as const)(
+    "$scene のフォームは、受ける側が読む項目だけを過不足なく送る",
+    ({ stage, button, returnUrl, sent }) => {
+      render(
+        <LoginView notice={null} owned={{ stage, formKey: "current" }} returnUrl={returnUrl} />,
+      );
+      const fields = sentFields(button);
+
+      expect(fields.map(([name]) => name).toSorted()).toEqual(sent);
+      expect(fields).toContainEqual(["formKey", "current"]);
+    },
+  );
+
+  it("準備のフォームは、準備の印と復帰先だけを送る", () => {
+    render(
+      <LoginView notice={null} needsPreparation returnUrl={toSafeReturnUrl("/account/settings")} />,
+    );
+
+    expect(sentFields("ログインを始める")).toEqual([
+      ["prepare", "1"],
+      ["returnUrl", "/account/settings"],
+    ]);
+  });
+
+  it.each(["pending", "active"] as const)(
+    "%s のログアウトのフォームは、フォーム鍵だけを送る",
+    (stage) => {
+      render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+
+      expect(sentFields("ログアウトする")).toEqual([["formKey", "current"]]);
+    },
+  );
+
+  it.each(["totp", "running", "pending", "active"] as const)(
+    "%s では、連携先へ進む操作を出さない",
+    (stage) => {
+      render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+
+      expect(
+        screen.queryByRole("button", { name: "連携先でログインする" }),
+      ).not.toBeInTheDocument();
     },
   );
 });

@@ -127,6 +127,15 @@ describe("GET", () => {
     expect(startAuthorization).not.toHaveBeenCalled();
   });
 
+  it("登録待ちでも、準備の要求ならログインへ戻す", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    prepareBrowserAttempt.mockResolvedValue("browser");
+    browserAttemptContext.mockResolvedValue({ stage: "pending" });
+    const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=1"));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
   // ----- 異常系 -----
   it.each([
     { origin: false, site: "same-origin" },
