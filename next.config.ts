@@ -84,6 +84,8 @@ const nextConfig = async (phase: string): Promise<NextConfig> => {
       ? [...DEVELOPMENT_ROUTE_EXTENSIONS, ...ROUTE_EXTENSIONS]
       : ROUTE_EXTENSIONS,
     experimental: {
+      // 既定では `next dev` が起動のたびに `AGENTS.md` へ更新の案内を書き足す。
+      agentUpgrade: false,
       // server の object と秘密値を Client Component へ渡した時点で落とす。**環境で切り替えない** ——
       // 検証する React と配る React が食い違う（費用は docs/design/security.md）。
       taint: true,
