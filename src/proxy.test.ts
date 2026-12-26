@@ -184,9 +184,20 @@ describe("proxy", () => {
 
     const response = await proxy(formSubmission("/account", { sealed: "sealed" }));
 
-    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("location")).toBeNull();
   });
+
+  // sample:begin
+  it("登録用セッションが登録画面へ送る form は通す", async () => {
+    readOptimisticSession.mockResolvedValue({ ...session, role: null });
+
+    const response = await proxy(formSubmission("/onboarding", { sealed: "pending" }));
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("location")).toBeNull();
+  });
+  // sample:end
 
   it("役割が足りていれば管理の経路も通す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: SESSION_ROLE.admin });
@@ -562,15 +573,6 @@ describe("proxy", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
   });
-
-  it("登録用セッションが登録画面へ送る form は通す", async () => {
-    readOptimisticSession.mockResolvedValue({ ...session, role: null });
-
-    const response = await proxy(formSubmission("/onboarding", { sealed: "pending" }));
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("location")).toBeNull();
-  });
   // sample:replace-with
   // = it("登録用セッションの form の送信も 303 でログインへ送り返す", async () => {
   // =   readOptimisticSession.mockResolvedValue({ ...session, role: null });
@@ -583,7 +585,11 @@ describe("proxy", () => {
   it("復元できない session cookie を持つ form の送信を送り返す応答も、共有キャッシュへ載せない", async () => {
     const response = await proxy(formSubmission("/account", { sealed: "broken" }));
 
+    expect(readOptimisticSession).toHaveBeenCalledWith("broken");
     expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/login?returnUrl=%2Faccount",
+    );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
