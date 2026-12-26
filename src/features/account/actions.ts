@@ -17,9 +17,9 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
 import type { ProfileFormState, WithdrawFormState } from "./form-state";
-import { REGISTRATION_ATTEMPT_FIELD } from "./onboarding/form-names";
 import { parseRegistrationForm } from "./onboarding/parse-registration-form";
 import { parseProfileForm } from "./parse-profile-form";
 import { ONBOARDING_PATH } from "./paths";

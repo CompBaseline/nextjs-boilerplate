@@ -14,6 +14,7 @@ import { OnboardingPageContent } from "@/features/account/onboarding/page-conten
 import { OnboardingSkeleton } from "@/features/account/onboarding/ui/skeleton/skeleton";
 import { requireUnregisteredUser } from "@/features/account/registration-gate";
 import { toSafeReturnUrl } from "@/model/return-url";
+import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 
 export const metadata: Metadata = {
   title: "登録",
@@ -44,7 +45,7 @@ async function OnboardingContent({
   if (status === "ready") {
     return (
       <form action="/api/auth/callback" method="post" className="space-y-4">
-        <input type="hidden" name="attempt" value={pending.attempt} />
+        <input type="hidden" name={REGISTRATION_ATTEMPT_FIELD} value={pending.attempt} />
         {retry === "1" ? <p>ログインを完了できませんでした。もう一度お試しください。</p> : null}
         <Button type="submit">ログインを続ける</Button>
       </form>

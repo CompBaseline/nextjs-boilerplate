@@ -10,6 +10,7 @@ import { Input } from "@/components/design-system/form/input/input";
 import { Label } from "@/components/design-system/form/label/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import type { SafeReturnUrl } from "@/model/return-url";
+import { SIGN_IN_FIELD, SIGN_IN_INTENT } from "@/model/sign-in-form";
 import { withScreenSpan } from "@/observability/render-span";
 
 import { LOGIN_NOTICE, type LoginNotice } from "./facade/login-notice";
@@ -101,13 +102,17 @@ function OwnedCredentialsForm({ owned, returnUrl }: Pick<LoginViewProps, "owned"
   const isChallenge = owned.stage === "totp";
   return (
     <form action="/api/auth/login" method="post" className="space-y-4">
-      <input type="hidden" name="formKey" value={owned.formKey} />
-      <input type="hidden" name="intent" value={isChallenge ? "continue" : "start"} />
+      <input type="hidden" name={SIGN_IN_FIELD.FORM_KEY} value={owned.formKey} />
+      <input
+        type="hidden"
+        name={SIGN_IN_FIELD.INTENT}
+        value={isChallenge ? SIGN_IN_INTENT.CONTINUE : SIGN_IN_INTENT.START}
+      />
       {isChallenge ? (
         <Label className="flex flex-col items-stretch gap-2">
           認証コード
           <Input
-            name="code"
+            name={SIGN_IN_FIELD.CODE}
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -119,16 +124,16 @@ function OwnedCredentialsForm({ owned, returnUrl }: Pick<LoginViewProps, "owned"
       ) : (
         <>
           {returnUrl === undefined ? null : (
-            <input type="hidden" name="returnUrl" value={returnUrl} />
+            <input type="hidden" name={SIGN_IN_FIELD.RETURN_URL} value={returnUrl} />
           )}
           <Label className="flex flex-col items-stretch gap-2">
             ログイン ID
-            <Input name="loginId" autoComplete="username" maxLength={256} required />
+            <Input name={SIGN_IN_FIELD.LOGIN_ID} autoComplete="username" maxLength={256} required />
           </Label>
           <Label className="flex flex-col items-stretch gap-2">
             パスワード
             <Input
-              name="password"
+              name={SIGN_IN_FIELD.PASSWORD}
               type="password"
               autoComplete="current-password"
               maxLength={256}
@@ -157,9 +162,13 @@ function FederationForm({
   const label = needsPreparation ? "ログインを始める" : federationLabel;
   return (
     <form action="/api/auth/login" method="get">
-      {needsPreparation ? <input name="prepare" type="hidden" value="1" /> : null}
-      {owned === undefined ? null : <input name="formKey" type="hidden" value={owned.formKey} />}
-      {returnUrl === undefined ? null : <input type="hidden" name="returnUrl" value={returnUrl} />}
+      {needsPreparation ? <input name={SIGN_IN_FIELD.PREPARE} type="hidden" value="1" /> : null}
+      {owned === undefined ? null : (
+        <input name={SIGN_IN_FIELD.FORM_KEY} type="hidden" value={owned.formKey} />
+      )}
+      {returnUrl === undefined ? null : (
+        <input type="hidden" name={SIGN_IN_FIELD.RETURN_URL} value={returnUrl} />
+      )}
       <Button type="submit" className="w-full">
         {label}
       </Button>
@@ -205,8 +214,8 @@ export const LoginView = withScreenSpan(
           <OwnedCredentialsForm owned={owned} returnUrl={returnUrl} />
           {owned?.stage === "running" || owned?.stage === "totp" ? (
             <form action="/api/auth/login" method="post">
-              <input type="hidden" name="formKey" value={owned.formKey} />
-              <input type="hidden" name="intent" value="reset" />
+              <input type="hidden" name={SIGN_IN_FIELD.FORM_KEY} value={owned.formKey} />
+              <input type="hidden" name={SIGN_IN_FIELD.INTENT} value={SIGN_IN_INTENT.RESET} />
               <Button type="submit" className="w-full" variant="outline">
                 最初からやり直す
               </Button>
@@ -223,7 +232,7 @@ export const LoginView = withScreenSpan(
                 </Button>
               </form>
               <form action="/api/auth/logout" method="post">
-                <input type="hidden" name="formKey" value={owned.formKey} />
+                <input type="hidden" name={SIGN_IN_FIELD.FORM_KEY} value={owned.formKey} />
                 <Button type="submit" className="w-full" variant="outline">
                   ログアウトする
                 </Button>

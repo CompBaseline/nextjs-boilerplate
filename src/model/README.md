@@ -43,6 +43,7 @@ The pure kernel that holds display Value Objects, formatters, unit conversion, d
 | `money.ts` | Formats an amount into locale-appropriate currency notation, whether it arrives as an integer in the minor unit or as a decimal string in the major unit |
 | `session.ts` | The identity and roles of an authenticated user. The payload placed in the cookie is confined to this type and holds neither the Access Token nor PII |
 | `authz.ts` | The roles allowed per route prefix. Routes that require only authentication are expressed by listing every role |
+| `sign-in-form.ts` | The names of the fields the sign-in forms send, and the values that tell which step a submission is for. The screen and the receiving side read the same declaration |
 | `return-url.ts` | A return destination that passed validation. Only same-origin relative paths pass; anything else falls back to the default destination |
 | `cross-origin.ts` | Judging a request's origin, and building CORS / preflight response headers |
 | `time-window.ts` | The period that aggregation and filtering target. Maps a calendar division to a half-open interval of instants in the reference time zone |

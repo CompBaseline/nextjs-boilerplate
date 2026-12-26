@@ -9,6 +9,7 @@ import {
 import { beginBrowserAttempt, currentSessionBinding } from "@/adapters/server/auth/sign-in-attempt";
 import { unavailableLoginPath } from "@/features/auth/facade/login-notice";
 import { toSignInReturnUrl } from "@/model/return-url";
+import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
 /**
  * 所有ログインが有効なブラウザで連携ログインの開始条件を確認する。
@@ -23,10 +24,10 @@ async function prepareFederation(request: Request, url: URL, login: URL) {
   }
   const browser = await prepareBrowserAttempt();
   if (browser === null) return new Response(null, { status: 503 });
-  if (url.searchParams.get("prepare") === "1") return Response.redirect(login, 302);
+  if (url.searchParams.get(SIGN_IN_FIELD.PREPARE) === "1") return Response.redirect(login, 302);
   const state = await browserAttemptContext();
   if (state?.stage === "pending") return Response.redirect(new URL("/onboarding", url), 302);
-  const key = url.searchParams.get("formKey");
+  const key = url.searchParams.get(SIGN_IN_FIELD.FORM_KEY);
   if (key === null) return Response.redirect(login, 302);
   return beginBrowserAttempt(browser, "federation", key) ?? Response.redirect(login, 302);
 }
@@ -46,7 +47,7 @@ async function prepareFederation(request: Request, url: URL, login: URL) {
  */
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const suppliedReturnUrl = url.searchParams.get("returnUrl");
+  const suppliedReturnUrl = url.searchParams.get(SIGN_IN_FIELD.RETURN_URL);
   const returnUrl = toSignInReturnUrl(suppliedReturnUrl);
 
   const login = new URL("/login", request.url);
