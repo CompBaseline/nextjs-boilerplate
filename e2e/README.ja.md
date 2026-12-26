@@ -19,6 +19,7 @@ story 単位の検査（[`vrt/`](../vrt/README.ja.md)）とは**見ている対�
 | Browser Errors | hydration の不一致・レンダリング中の例外・通信の失敗・CSP 違反 | **hydration の不一致は build も型検査も通る。**実機でレンダリングしたときにしか現れない。CSP の違反も同じで、ヘッダーを読む検査（DAST）は enforce の結果を見ない |
 | Responsive | バンドごとの出し分け（[`docs/rules.ja.md`](../docs/rules.ja.md#layout)） | バンドは viewport の関数であり、jsdom には幅が無い |
 | 履歴 | 被せた面と画面遷移が同じ履歴を奪い合わないか | 競合するのは実ブラウザーの履歴操作どうしで、jsdom には相手が居ない |
+| つながる前の送信 | client JavaScript を読み終える前にフォームを押しても、画面全体が結果つきで返るか | ブラウザーはフォームをページ遷移として送り、サーバーが応答をレンダリングする。コンポーネントテストにはどちらも無く、document が欠けた応答でもステータスは 200 のままになる |
 | Cross Browser | レンダリングエンジン固有の破綻 | 1 つのエンジンで通ることは、他の 2 つで通ることを意味しない |
 | 別 origin | 宣言した origin から BFF が読めること・宣言に無い origin からの書き込みが止まること | preflight の自動発行と CORS の読み取り制限は実ブラウザーにしか無い。宣言した origin の文書は起動側が別ポートに立てる（`scripts/e2e/partner-origin.ts`。偽装すると Chromium の Private Network Access に止められる） |
 | 画面単位の見た目 | 画面 1 枚ぶんのベースライン画像との比較 | コンポーネントの比較を全部足しても、並べた結果にはならない |
@@ -597,7 +598,7 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 <!-- sample:begin -->
 ## 同梱サンプルを破棄すると何が消えるか
 
-**消えるのは、確かめる相手が題材と一緒に居なくなる spec だけである。**該当するのは 12 本で、
+**消えるのは、確かめる相手が題材と一緒に居なくなる spec だけである。**該当するのは 13 本で、
 いずれも `journeys/` に居る。
 
 | spec | 消える理由 |
@@ -614,6 +615,7 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 | `journeys/bulk-coupon-issue` | 経由する管理のキャンペーン一覧・クーポン一括発行とその Server Action が、題材の画面そのものである |
 | `journeys/coupons` | 経由するマイページ・クーポンの画面・受け取りの Server Action が、題材の画面そのものである |
 | `journeys/checkout-coupon` | 経由するカート・クーポンを選ぶ購入確認・確定の Server Action が、題材の画面そのものである |
+| `journeys/form-before-hydration` | 開くカートと、送信する数量変更の Server Action が、題材の画面そのものである |
 
 **残る spec は、残る画面しか指してはならない。**機構を見る spec（同意・CSP・別 origin・公開面・
 認証の前捌き）はどれも題材を要求していないので、入口（`/`）・停止画面・ログインのいずれかを
