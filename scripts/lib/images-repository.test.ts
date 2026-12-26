@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+
+import { imagesRepository } from "./images-repository";
+
+function gitmodules(url: string): string {
+  return `[submodule "baseline/images"]\n\tpath = baseline/images\n\turl = ${url}\n`;
+}
+
+describe("imagesRepository", () => {
+  it.each([
+    "https://github.com/example/images.git",
+    "https://github.com/example/images",
+    "git@github.com:example/images.git",
+  ])("%s から owner/repo を読む", (url) => {
+    expect(imagesRepository(gitmodules(url))).toBe("example/images");
+  });
+
+  it.each([
+    { name: "url の行が無い", text: '[submodule "baseline/images"]\n' },
+    { name: "url が空", text: gitmodules("") },
+    { name: "GitHub でない", text: gitmodules("https://git.example.test/example/images.git") },
+  ])("$name なら読めない", ({ text }) => {
+    expect(imagesRepository(text)).toBeUndefined();
+  });
+});

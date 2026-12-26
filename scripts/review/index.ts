@@ -18,7 +18,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
-import { connect, createServer } from "node:net";
 import path from "node:path";
 
 import { DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM } from "../../e2e/lib/dev-session.js";
@@ -27,6 +26,7 @@ import { createStaticServer } from "../../vrt/lib/static-server.js";
 import { parseOptions as parseFlags } from "../lib/cli-options.js";
 import { isCommandOnPath } from "../lib/command-presence.js";
 import { errorMessage } from "../lib/error-message.js";
+import { assertPortFree } from "../lib/free-port.js";
 import { announce, type ReviewLink, screenLinks, storyLinks } from "./links.js";
 import {
   assertPlainArgument,
@@ -62,12 +62,6 @@ const RETRY_INTERVAL = 1_000;
 
 /** 立てるサーバの待ち受け先。この木の外から読めるものを増やさない。 */
 const LOOPBACK_HOST = "127.0.0.1";
-
-/** ブラウザが `localhost` で辿りうる宛先。どちらか片方でも応答するなら、そのポートは使えない。 */
-const LOOPBACK = [LOOPBACK_HOST, "::1"] as const;
-
-/** ポートの空きを見るときに待つ上限（ミリ秒）。 */
-const PROBE_TIMEOUT = 1_000;
 
 type Kind = keyof typeof DEFAULT_PORT;
 
@@ -316,66 +310,6 @@ function start(tree: string, options: Options): ReturnType<typeof spawn> {
     ["exec", "next", "start", "--hostname", LOOPBACK_HOST, "--port", String(options.port)],
     { cwd: tree, env: { ...process.env, APP_ENV: "ci" }, stdio: "inherit" },
   );
-}
-
-/**
- * ポートが空いているか。塞がっていればそこで止める。
- *
- * @remarks
- * **繋がるかどうかで見ます。**待ち受けられるかだけを見ると、別のアドレス族を掴んでいる相手を
- * 空きとして読みます（`0.0.0.0` と `::` の両方へ publish した container の隣で `127.0.0.1` に
- * 待ち受けるのは成功する）。その状態で起動待ちに入ると、待機は相手のサーバへの疎通で満たされ、
- * 以後ブラウザが `localhost` で開くのも相手の側になります。
- *
- * @param port - 使おうとしているポート
- * @param knob - 空いている番号を渡す make の変数
- * @throws どれかのループバックで何かが応答するとき
- */
-async function assertPortFree(port: number, knob: string): Promise<void> {
-  for (const host of LOOPBACK) {
-    if (await answers(host, port)) {
-      throw new Error(
-        `ポート ${port} で ${host} が応答します。空いている番号を ${knob} で渡してください。`,
-      );
-    }
-  }
-
-  await new Promise<void>((resolve, reject) => {
-    const probe = createServer();
-
-    probe.once("error", () => {
-      reject(
-        new Error(
-          `ポート ${port} で待ち受けられません。空いている番号を ${knob} で渡してください。`,
-        ),
-      );
-    });
-    probe.once("listening", () => {
-      probe.close(() => resolve());
-    });
-    probe.listen(port, LOOPBACK_HOST);
-  });
-}
-
-/**
- * その宛先で何かが応答するか。届かなければ空きとして読む。
- *
- * @param host - 繋ぐ宛先
- * @param port - 繋ぐポート
- * @returns 繋がれば true
- */
-function answers(host: string, port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect({ host, port });
-    const settle = (result: boolean): void => {
-      socket.destroy();
-      resolve(result);
-    };
-
-    socket.setTimeout(PROBE_TIMEOUT, () => settle(false));
-    socket.once("connect", () => settle(true));
-    socket.once("error", () => settle(false));
-  });
 }
 
 /**

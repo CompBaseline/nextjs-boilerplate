@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { retakenTargets } from "../../baseline/lib/targets.js";
 import { collectFailedScreens } from "../e2e/report.js";
 import { errorMessage } from "../lib/error-message.js";
+import { imagesRepository } from "../lib/images-repository.js";
 import { collectFailures } from "../vrt/report.js";
 import {
   describeVerdict,
@@ -463,13 +464,7 @@ function buildPlan(): { plan: ReturnType<typeof planPrune>; sizeMiB: number; ima
  * @returns 置き場の owner/repo
  */
 function resolveImagesRepository(): string {
-  const url = readFileSync(".gitmodules", "utf8")
-    .split("\n")
-    .map((line) => /^[ \t]*url[ \t]*=(.*)$/.exec(line)?.[1]?.trim())
-    .find((candidate) => candidate !== undefined && candidate !== "");
-
-  const owned =
-    url === undefined ? undefined : /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1];
+  const owned = imagesRepository(readFileSync(".gitmodules", "utf8"));
   if (owned === undefined) fail(".gitmodules から基準画像のリポジトリを読めません。");
   return owned;
 }
