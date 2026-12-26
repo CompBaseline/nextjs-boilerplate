@@ -679,7 +679,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/bulk-coupon-issue` | The admin campaign list, bulk coupon issuance and its Server Action are sample screens |
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
-| `journeys/form-before-hydration` | The cart it opens and the quantity Server Action it submits are the sample's screens themselves |
+| `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry

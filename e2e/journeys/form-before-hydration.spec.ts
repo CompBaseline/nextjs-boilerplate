@@ -1,19 +1,25 @@
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 
 import { expect, test } from "../lib/test";
 
 const CART_PATH = "/cart";
+const SHIPMENTS_PATH = "/admin/shipments";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
 const FAILURE_TITLE = "数量を変更できませんでした";
 
 /**
- * 画面がつながる前の状態でカートを開き、つながる前に行う操作を走らせる。
+ * 画面がつながる前の状態で開き、つながる前に行う操作を走らせる。
  *
  * @param page - 対象のページ
- * @param run - つながる前に行う操作と確認
+ * @param path - 開く画面
+ * @param run - つながる前に行う操作と確認。開いた画面の応答を受け取る
  */
-async function openCartBeforeHydration(page: Page, run: () => Promise<void>): Promise<void> {
+async function openBeforeHydration(
+  page: Page,
+  path: string,
+  run: (opened: Response | null) => Promise<void>,
+): Promise<void> {
   let release = () => {};
   let heldCount = 0;
   const released = new Promise<void>((resolve) => {
@@ -27,11 +33,9 @@ async function openCartBeforeHydration(page: Page, run: () => Promise<void>): Pr
   });
 
   try {
-    const opened = await page.goto(CART_PATH, { waitUntil: "commit" });
+    const opened = await page.goto(path, { waitUntil: "commit" });
 
-    expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
-
-    await run();
+    await run(opened);
 
     expect(heldCount).toBeGreaterThan(0);
   } finally {
@@ -90,7 +94,8 @@ async function expectsHydrated(page: Page): Promise<void> {
 }
 
 test("画面がつながる前に送信しても、画面全体が返る", async ({ page }) => {
-  await openCartBeforeHydration(page, async () => {
+  await openBeforeHydration(page, CART_PATH, async (opened) => {
+    expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
     await submitIncrease(page);
     await expect(page.getByText(FAILURE_TITLE)).toHaveCount(0);
   });
@@ -99,11 +104,31 @@ test("画面がつながる前に送信しても、画面全体が返る", async
 });
 
 test("画面がつながる前の送信が失敗しても、理由が画面に出る", async ({ page }) => {
-  await openCartBeforeHydration(page, async () => {
+  await openBeforeHydration(page, CART_PATH, async (opened) => {
+    expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
     await submitIncrease(page, "absent");
     await expect(page.getByText(FAILURE_TITLE)).toBeVisible();
     await expect(page.getByText("対象が見つかりません。")).toBeVisible();
   });
 
   await expectsHydrated(page);
+});
+
+test("ログインが切れた後、画面がつながる前に送信しても、ログイン画面が開く", async ({
+  context,
+  page,
+  signIn,
+}) => {
+  await signIn("admin");
+
+  await openBeforeHydration(page, SHIPMENTS_PATH, async () => {
+    const ship = page.getByRole("button", { name: "発送する", exact: true }).first();
+
+    await expect(ship).toBeVisible();
+    await context.clearCookies();
+    await ship.click();
+
+    await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent(SHIPMENTS_PATH)}`);
+    await expect(page.getByRole("heading", { level: 1, name: "ログイン" })).toBeVisible();
+  });
 });

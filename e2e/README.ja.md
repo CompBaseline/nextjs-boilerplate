@@ -615,7 +615,7 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 | `journeys/bulk-coupon-issue` | 経由する管理のキャンペーン一覧・クーポン一括発行とその Server Action が、題材の画面そのものである |
 | `journeys/coupons` | 経由するマイページ・クーポンの画面・受け取りの Server Action が、題材の画面そのものである |
 | `journeys/checkout-coupon` | 経由するカート・クーポンを選ぶ購入確認・確定の Server Action が、題材の画面そのものである |
-| `journeys/form-before-hydration` | 開くカートと、送信する数量変更の Server Action が、題材の画面そのものである |
+| `journeys/form-before-hydration` | 開くカートと発送の一覧、送信する Server Action が、題材の画面そのものである |
 
 **残る spec は、残る画面しか指してはならない。**機構を見る spec（同意・CSP・別 origin・公開面・
 認証の前捌き）はどれも題材を要求していないので、入口（`/`）・停止画面・ログインのいずれかを
