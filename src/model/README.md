@@ -206,7 +206,7 @@ The two files in `generated/` are generated artifacts from `tokens/` and are not
 
 - The only dependency is `errors`
 - File names are kebab-case, type names PascalCase, function names camelCase
-- A value set is one pair of an `as const` object and a `(typeof X)[keyof typeof X]` type, and each judging side decides how to handle unknown values
+- A value set is one pair of an object annotated with `Readonly<{ ... }>`, each value a literal type, and a `(typeof X)[keyof typeof X]` type, and each judging side decides how to handle unknown values
 - Tests involving time zones take as fixed values the instants where the calendar day differs between UTC and the reference time zone. Behavior in another time zone is verified by replacing `DEFAULT_TIME_ZONE` with `vi.doMock("./locale")`
 - Logic that chooses a source (such as a context without `crypto.randomUUID`) is verified by creating that context with `vi.stubGlobal`
 

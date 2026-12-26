@@ -204,7 +204,7 @@ import できません
 
 - 依存先は `errors` のみ
 - ファイル名は kebab-case、型名は PascalCase、関数名は camelCase とする
-- 値集合は `as const` のオブジェクトと `(typeof X)[keyof typeof X]` の型で 1 組にし、知らない値の扱いは判定する側がそれぞれ決める
+- 値集合は、各値をリテラル型にした `Readonly<{ ... }>` の注釈つきのオブジェクトと `(typeof X)[keyof typeof X]` の型で 1 組にし、知らない値の扱いは判定する側がそれぞれ決める
 - タイムゾーンに関わるテストは、UTC と基準のタイムゾーンで暦日が変わる瞬時を固定値に取る。別のタイムゾーンでの振る舞いは `vi.doMock("./locale")` で `DEFAULT_TIME_ZONE` を差し替えて確かめる
 - 出所を選ぶ処理（`crypto.randomUUID` を持たない文脈など）は `vi.stubGlobal` でその文脈を作って確かめる
 
