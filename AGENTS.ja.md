@@ -287,7 +287,7 @@ worktree は `make review-clean` が片付ける —— Ctrl-C では消えず�
 無言、終了コードは透過、失敗時だけ 1 行でログを名指しする。**これはデフォルトであって、どのターゲットが
 騒がしく見えるかの判断ではない。** 例外は閉じた一覧である: 出力そのものが答えのターゲット（`help` /
 `load-status` / `base-branch` / `lighthouse-report`）と、戻ってこないターゲット（`e2e-report` /
-`vrt-report`）。`make clean-ai-logs` がディレクトリを空にする。
+`vrt-report` / `vrt-compare`）。`make clean-ai-logs` がディレクトリを空にする。
 
 #### CI の実行は `--log` ではなく `--log-failed` で読む
 
