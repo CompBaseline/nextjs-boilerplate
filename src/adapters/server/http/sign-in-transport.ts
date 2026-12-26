@@ -97,5 +97,8 @@ function readableBody(incoming: IncomingMessage): ReadableStream<Uint8Array<Arra
       incoming.on("error", (error) => controller.error(error));
       incoming.on("end", () => controller.close());
     },
+    cancel() {
+      incoming.destroy();
+    },
   });
 }

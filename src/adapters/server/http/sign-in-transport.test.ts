@@ -135,6 +135,15 @@ describe("createSignInTransport", () => {
     expect(incoming.destroy).not.toHaveBeenCalled();
   });
 
+  it("読む側が本文の受け取りをやめたら、受信を止める", async () => {
+    const { incoming } = arrive(200, [Buffer.from("a")], () => undefined);
+    const response = await createSignInTransport(config)(url, init);
+
+    await response.body?.cancel();
+
+    expect(incoming.destroy).toHaveBeenCalledOnce();
+  });
+
   it("ステータスがない応答は502にする", async () => {
     respond(undefined);
     expect((await createSignInTransport(config)(url, init)).status).toBe(502);
