@@ -118,9 +118,9 @@ export const getEntry = cache(async (id: EntryId): Promise<Entry> => {
 1. **分類の関門。** `assertSpecWithinScope` が user-scoped のエンドポイントに `cache` / `tags` が混ざっていないかを、`assertNoCredentialHeader` が呼び出しごとのヘッダーに `Authorization` / `Cookie` が無いかを見る。型が既に禁じていることの後詰めで、型を迂回して組んだ spec を止める
 2. **URL の組み立て。** 相対パスは接続先の path を残したまま繋ぐ（`new URL(path, base)` は base の path を捨てる）。`.` / `..` の区間を含む path は `invalid-argument` で落とす —— `encodeURIComponent` で包んでも残るためである。絶対 URL はそのまま使う
 3. **URL の予算。** 遮断の判定より**先に**確かめる。予算超過は入力の誤りであって接続先の状態ではないので、遮断中の `unavailable` で覆うと直せる誤りが障害に見える
-4. **遮断器。** open なら即座に `unavailable`。待たせない
-5. **資格情報の解決。** 再試行の**外側で 1 度だけ**。試行ごとに解決すると、認証できないことが接続の失敗と同じ扱いになり、通らない要求を上限回数ぶん送る。接続先とオリジンが違う URL には載せない
-6. **試行の繰り返し。** 各試行は `perAttemptTimeoutMs` の締切を持ち、全体は `overallTimeoutMs` で打ち切られる。再試行するのは、メソッドが冪等（または `idempotent: true`）で、結果が 5xx / 429 / 応答なしで、retry budget が残っていて、待った先が全体の期限を越えないときだけ。待ち時間は `Retry-After` があればそれ、無ければ full jitter の backoff。リクエストが `keepsOpenOutcome` を宣言していれば、再送が受けた `409` や `501` は、結果が定まらないまま終わった前の試行（応答なし、`429`、`501` 以外の `5xx`）を置き換えず、呼び出しはその試行の分類で失敗する
+4. **資格情報の解決。** 再試行の**外側で 1 度だけ**。試行ごとに解決すると、認証できないことが接続の失敗と同じ扱いになり、通らない要求を上限回数ぶん送る。接続先とオリジンが違う URL には載せない。遮断の判定より**先に**行う。ログインが切れていることは接続先の状態ではないので、遮断中の `unavailable` で覆うと、ログインし直せば済むことが障害に見える。全体の期限は、解決が終わってから数える
+5. **遮断器。** open なら即座に `unavailable`。待たせない。half-open では `halfOpenProbes` 件まで同時に送り、それを超えた要求も `unavailable` にする
+6. **試行の繰り返し。** 各試行は `perAttemptTimeoutMs` の締切を持ち、全体は `overallTimeoutMs` で打ち切られる。再試行するのは、メソッドが冪等（または `idempotent: true`）で、結果が 5xx / 429 / 応答なしで、retry budget が残っていて、待った先が全体の期限を越えないときだけ。待った後にもう一度、期限と予算と遮断を確かめ、どれかで止まれば、再送せずに前の失敗を返す。待ち時間は `Retry-After` があればそれ、無ければ full jitter の backoff。リクエストが `keepsOpenOutcome` を宣言していれば、再送が受けた `409` や `501` は、結果が定まらないまま終わった前の試行（応答なし、`429`、`501` 以外の `5xx`）を置き換えず、呼び出しはその試行の分類で失敗する
 7. **成功。** `204` なら本文を読まず、それ以外は JSON を `schema` で照らす。合わなければ `internal` —— 契約破れは送り直しても直らない
 8. **失敗。** status を分類へ写し、`422` のときだけ本文の `details` を読む。他の status の本文は読まない
 
