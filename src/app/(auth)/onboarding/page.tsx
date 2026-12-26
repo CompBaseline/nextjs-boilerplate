@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { verifyRegistrationSession } from "@/adapters/server/auth/session";
-import { Button } from "@/components/design-system/action/button/button";
-
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -11,10 +9,10 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
 import { OnboardingPageContent } from "@/features/account/onboarding/page-content";
+import { RegistrationContinueForm } from "@/features/account/onboarding/ui/continue-form/continue-form";
 import { OnboardingSkeleton } from "@/features/account/onboarding/ui/skeleton/skeleton";
 import { requireUnregisteredUser } from "@/features/account/registration-gate";
 import { toSafeReturnUrl } from "@/model/return-url";
-import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 
 export const metadata: Metadata = {
   title: "登録",
@@ -43,13 +41,7 @@ async function OnboardingContent({
   }
 
   if (status === "ready") {
-    return (
-      <form action="/api/auth/callback" method="post" className="space-y-4">
-        <input type="hidden" name={REGISTRATION_ATTEMPT_FIELD} value={pending.attempt} />
-        {retry === "1" ? <p>ログインを完了できませんでした。もう一度お試しください。</p> : null}
-        <Button type="submit">ログインを続ける</Button>
-      </form>
-    );
+    return <RegistrationContinueForm attempt={pending.attempt} retry={retry === "1"} />;
   }
 
   return <OnboardingPageContent returnUrl={destination} attempt={pending.attempt} />;
