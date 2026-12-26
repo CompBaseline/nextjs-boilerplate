@@ -13,9 +13,13 @@ class Incoming extends EventEmitter {
   statusCode: number | undefined = 200;
   headers = { "retry-after": "2", "set-cookie": ["a=b"] };
   outgoing: EventEmitter | undefined;
-  destroy(error = new Error("接続を切りました")) {
+  destroyed = false;
+  readonly destroy = vi.fn(() => {
+    this.destroyed = true;
+  });
+  abort(error: Error) {
     this.outgoing?.emit("error", error);
-    this.emit("error", error);
+    if (this.listenerCount("error") > 0) this.emit("error", error);
   }
 }
 
@@ -41,6 +45,14 @@ vi.mock("node:fs/promises", () => ({ readFile }));
 vi.mock("../auth/service-credential", () => ({ createServiceCredential }));
 
 function respond(status: number | undefined, ...chunks: Buffer[]) {
+  return arrive(status, chunks, (incoming) => incoming.emit("end"));
+}
+
+function arrive(
+  status: number | undefined,
+  chunks: readonly Buffer[],
+  finish: (incoming: Incoming) => void,
+) {
   const incoming = new Incoming();
   incoming.statusCode = status;
   const end = vi.fn();
@@ -50,12 +62,12 @@ function respond(status: number | undefined, ...chunks: Buffer[]) {
     return Object.assign(outgoing, {
       end: end.mockImplementation(() => {
         receive(incoming);
-        for (const chunk of chunks) incoming.emit("data", chunk);
-        incoming.emit("end");
+        for (const chunk of chunks) if (!incoming.destroyed) incoming.emit("data", chunk);
+        if (!incoming.destroyed) finish(incoming);
       }),
     });
   });
-  return end;
+  return { end, incoming };
 }
 
 beforeEach(() => {
@@ -66,7 +78,7 @@ beforeEach(() => {
 
 describe("createSignInTransport", () => {
   it("専用CAと資格情報を指定し本文のバイト長と中断信号を渡す", async () => {
-    const end = respond(200, Buffer.from("ab"), Buffer.from("cd"));
+    const { end } = respond(200, Buffer.from("ab"), Buffer.from("cd"));
     const signal = new AbortController().signal;
     const response = await createSignInTransport(config)(url, {
       ...init,
@@ -117,11 +129,18 @@ describe("createSignInTransport", () => {
   });
 
   it("分割応答の合計が65536バイトなら読み切る", async () => {
-    respond(200, Buffer.alloc(65535), Buffer.from("a"));
+    const { incoming } = respond(200, Buffer.alloc(65535), Buffer.from("a"));
     const response = await createSignInTransport(config)(url, init);
     expect((await response.arrayBuffer()).byteLength).toBe(65536);
+    expect(incoming.destroy).not.toHaveBeenCalled();
   });
 
+  it("ステータスがない応答は502にする", async () => {
+    respond(undefined);
+    expect((await createSignInTransport(config)(url, init)).status).toBe(502);
+  });
+
+  // ----- 異常系 -----
   it.each([
     { name: "URLオブジェクト", input: new URL(url), options: init },
     { name: "設定なし", input: url, options: undefined },
@@ -153,50 +172,51 @@ describe("createSignInTransport", () => {
     expect(credential).not.toHaveBeenCalled();
   });
 
-  it("ステータスがない応答は502にする", async () => {
-    respond(undefined);
-    expect((await createSignInTransport(config)(url, init)).status).toBe(502);
-  });
-
-  it("合計65537バイトに達した時点で受信を中止する", async () => {
-    respond(200, Buffer.alloc(65536), Buffer.from("a"));
-    await expect(createSignInTransport(config)(url, init)).rejects.toThrow(
-      "認証の応答が上限を超えました",
-    );
-  });
-
-  it.each([302, 401, 429, 503])(
-    "%i の本文が上限を超えたら、本文を捨てて status とヘッダーを返す",
+  it.each([200, 299])(
+    "%i の本文が合計65537バイトに達したら、受信を止めて読む側を失敗させる",
     async (status) => {
-      respond(status, Buffer.alloc(65536), Buffer.from("a"));
+      const { incoming } = respond(status, Buffer.alloc(65536), Buffer.from("a"), Buffer.from("b"));
       const response = await createSignInTransport(config)(url, init);
+
+      expect(response.status).toBe(status);
+      await expect(response.text()).rejects.toThrow("認証の応答が上限を超えました");
+      expect(incoming.destroy).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([200, 299])(
+    "%i の本文が途中で切れたら、status を返してから読む側を失敗させる",
+    async (status) => {
+      const reset = new Error("切断");
+      arrive(status, [Buffer.from("a")], (incoming) => incoming.abort(reset));
+      const response = await createSignInTransport(config)(url, init);
+
+      expect(response.status).toBe(status);
+      await expect(response.text()).rejects.toBe(reset);
+    },
+  );
+
+  it.each([300, 302, 401, 429, 503, 599])(
+    "%i は、本文を待たずに受信を止め、status とヘッダーを返す",
+    async (status) => {
+      const { incoming } = arrive(status, [], () => undefined);
+      const response = await createSignInTransport(config)(url, init);
+      incoming.abort(new Error("切断"));
 
       expect(response.status).toBe(status);
       expect(response.headers.get("retry-after")).toBe("2");
       expect(response.body).toBeNull();
+      expect(incoming.destroy).toHaveBeenCalledOnce();
     },
   );
 
-  it.each([
-    { status: 429, result: "status を返す" },
-    { status: 200, result: "失敗にする" },
-  ])("$status の本文が途中で切れたら、$result", async ({ status }) => {
-    const reset = new Error("切断");
-    request.mockImplementationOnce((_url, _options, receive) =>
-      Object.assign(new EventEmitter(), {
-        end: () => {
-          const incoming = new Incoming();
-          incoming.statusCode = status;
-          receive(incoming);
-          incoming.emit("data", Buffer.from("a"));
-          incoming.emit("error", reset);
-        },
-      }),
-    );
-    const response = createSignInTransport(config)(url, init);
+  it.each([199, 600])("範囲外の status %i は、受信を止めて失敗にする", async (status) => {
+    const { incoming } = respond(status);
 
-    if (status === 200) await expect(response).rejects.toBe(reset);
-    else expect((await response).status).toBe(status);
+    await expect(createSignInTransport(config)(url, init)).rejects.toThrow(
+      "認証の応答の status が範囲外です",
+    );
+    expect(incoming.destroy).toHaveBeenCalledOnce();
   });
 
   it("送信エラーを呼び出し元に返す", async () => {

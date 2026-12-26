@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -23,9 +23,13 @@ function send() {
   });
 }
 
+beforeEach(() => {
+  vi.resetAllMocks();
+  getAuthConfig.mockReturnValue({ localSignIn: config });
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
-  transport.mockReset();
 });
 
 describe("SignInRejection", () => {
@@ -52,6 +56,7 @@ describe("getSignInClient", () => {
     );
   });
 
+  // ----- 異常系 -----
   it("接続設定がなければ要求を送らずに失敗する", () => {
     getAuthConfig.mockReturnValueOnce({ localSignIn: null });
     expect(getSignInClient).toThrow("所有ログインは未構成です");
@@ -93,7 +98,7 @@ describe("getSignInClient", () => {
     vi.resetModules();
     const { getSignInClient: getFreshClient } = await import("./sign-in-client");
     transport.mockImplementation(async () => new Response(null, { status: 503 }));
-    const post = { method: "POST", path: "/v1/sign-ins", schema: z.unknown() } as const;
+    const post = { method: "POST", path: "/v1/sign-ins", body: {}, schema: z.unknown() } as const;
 
     for (let count = 0; count < 19; count += 1) {
       await getFreshClient()
@@ -108,6 +113,22 @@ describe("getSignInClient", () => {
     }
 
     expect(transport).toHaveBeenCalledTimes(calls);
+  });
+
+  it("失敗が半分に届かないところへ 401 が来ても、遮断しない", async () => {
+    vi.resetModules();
+    const { getSignInClient: getFreshClient } = await import("./sign-in-client");
+    const post = { method: "POST", path: "/v1/sign-ins", body: {}, schema: z.unknown() } as const;
+    const statuses = [...Array(9).fill(503), ...Array(10).fill(204), 401, 204];
+
+    for (const status of statuses) {
+      transport.mockResolvedValueOnce(new Response(null, { status }));
+      await getFreshClient()
+        .request(post)
+        .catch(() => undefined);
+    }
+
+    expect(transport).toHaveBeenCalledTimes(statuses.length);
   });
 
   it("専用の拒否理由がない403は共通の権限エラーにする", async () => {

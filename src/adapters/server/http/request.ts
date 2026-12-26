@@ -722,7 +722,7 @@ export function createHttpClient({
 
           await sleep(delay);
 
-          if (overall.aborted || !budget.canRetry()) {
+          if (overall.aborted || now() >= deadline || !budget.canRetry()) {
             break;
           }
 

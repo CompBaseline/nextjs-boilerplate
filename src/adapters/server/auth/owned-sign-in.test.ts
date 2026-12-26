@@ -148,6 +148,18 @@ describe("relayOwnedSignIn", () => {
     expect(mocks.startSignIn).toHaveBeenCalledOnce();
   });
   // ----- 異常系 -----
+  it("認証先の応答の本文を読めなければ、利用できないと案内し、入力をやり直せる", async () => {
+    mocks.startSignIn.mockRejectedValueOnce(new Error("切断"));
+    mocks.startSignIn.mockResolvedValueOnce(authenticated());
+
+    expect((await relayOwnedSignIn(credentials())).headers.get("location")).toContain(
+      "error=unavailable",
+    );
+    expect((await relayOwnedSignIn(credentials())).headers.get("location")).toBe(
+      "http://localhost:3000/onboarding",
+    );
+  });
+
   it("所有ログインを構成しない場合は認証口を閉じる", async () => {
     mocks.localSignIn.mockReturnValue(null);
 

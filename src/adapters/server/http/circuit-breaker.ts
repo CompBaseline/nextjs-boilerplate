@@ -40,7 +40,7 @@ export type CircuitBreaker = {
  * 時間だけで戻すと、復旧していない接続先へ再び全量が流れ込みます。
  *
  * 結果の返らない試行が枠を占めたままだと、遮断が解けません。そのため、復帰の試行の枠は
- * `openMs` が過ぎると空きます。
+ * `openMs` が過ぎると空きます。空いた枠を別の試行が取ると、前の試行の結果は数えません。
  *
  * @param config - 失敗率・観測数・遮断時間・復帰試行数
  * @param now - 経過時間をミリ秒で返す時計。呼び出し側が渡す。差だけを見るので単調なものを渡す
@@ -77,14 +77,18 @@ export function createCircuitBreaker(
   }
 
   /**
-   * 復帰の試行の枠が空いているかを返す。
+   * 復帰の試行の枠を 1 つ空ける。期限の過ぎた許可が占めていれば、その許可を無効にする。
    *
-   * @returns 空いていれば true
+   * @returns 枠を渡せるなら true
    */
-  function hasFreeProbe(): boolean {
-    const held = [...probes.values()].filter((since) => now() - since < config.openMs).length;
+  function freeProbe(): boolean {
+    if (recovered + probes.size < config.halfOpenProbes) {
+      return true;
+    }
 
-    return recovered + held < config.halfOpenProbes;
+    const expired = [...probes].find(([, since]) => now() - since >= config.openMs);
+
+    return expired !== undefined && probes.delete(expired[0]);
   }
 
   /**
@@ -144,7 +148,9 @@ export function createCircuitBreaker(
           return;
         }
 
-        probes.delete(permit);
+        if (state === "half-open" && !probes.delete(permit)) {
+          return;
+        }
 
         if (succeeded !== null) {
           observe(succeeded);
@@ -169,7 +175,7 @@ export function createCircuitBreaker(
         moveTo("half-open");
       }
 
-      if (state === "half-open" && !hasFreeProbe()) {
+      if (state === "half-open" && !freeProbe()) {
         return null;
       }
 

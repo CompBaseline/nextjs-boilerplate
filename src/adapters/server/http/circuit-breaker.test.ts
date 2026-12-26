@@ -140,7 +140,35 @@ describe("createCircuitBreaker", () => {
     expect(breaker.tryAcquire()).not.toBeNull();
   });
 
-  it("枠を空けた後に届いた結果も、同じ復帰の試行なら数える", () => {
+  it("枠は、許可を渡した時刻ごとに空ける", () => {
+    const { breaker, clock } = createHalfOpen();
+    acquire(breaker);
+    clock.advance(1);
+    acquire(breaker);
+
+    clock.advance(config.openMs - 1);
+
+    expect(breaker.tryAcquire()).not.toBeNull();
+    expect(breaker.tryAcquire()).toBeNull();
+  });
+
+  it("空いた枠を取った試行の結果で決め、前の試行の結果は数えない", () => {
+    for (const late of [true, false]) {
+      const { breaker, clock } = createHalfOpen();
+      const slow = [acquire(breaker), acquire(breaker)];
+      clock.advance(config.openMs);
+      const replacing = [acquire(breaker), acquire(breaker)];
+
+      for (const permit of slow) permit.settle(late);
+      expect(breaker.state()).toBe("half-open");
+      expect(breaker.tryAcquire()).toBeNull();
+
+      for (const permit of replacing) permit.settle(true);
+      expect(breaker.state()).toBe("closed");
+    }
+  });
+
+  it("空いた枠を別の試行が取るまでは、遅れて届いた結果も数える", () => {
     const { breaker, clock } = createHalfOpen();
     const slow = [acquire(breaker), acquire(breaker)];
 
@@ -151,6 +179,16 @@ describe("createCircuitBreaker", () => {
   });
 
   // ----- 異常系 -----
+  it("古い観測を落とし、直近の観測の失敗率で遮断する", () => {
+    const breaker = createCircuitBreaker(config, createClock().now);
+
+    settle(breaker, true, true, true, true, false);
+    expect(breaker.state()).toBe("closed");
+
+    settle(breaker, false);
+    expect(breaker.state()).toBe("open");
+  });
+
   it("失敗率が閾値に達したら遮断する", () => {
     const breaker = createCircuitBreaker(config, createClock().now);
 
@@ -228,6 +266,30 @@ describe("createCircuitBreaker", () => {
     late.settle(false);
 
     expect(breaker.state()).toBe("half-open");
+  });
+
+  it("前の復帰の試行の成功を、次の復帰の試行に数えない", () => {
+    const { breaker, clock } = createHalfOpen();
+    settle(breaker, true, false);
+    clock.advance(config.openMs);
+
+    settle(breaker, true);
+    expect(breaker.state()).toBe("half-open");
+
+    settle(breaker, true);
+    expect(breaker.state()).toBe("closed");
+  });
+
+  it("遮断を解いた後に届いた、前の復帰の試行の失敗を数えない", () => {
+    const { breaker, clock } = createHalfOpen();
+    const slow = [acquire(breaker), acquire(breaker)];
+    clock.advance(config.openMs);
+    settle(breaker, true, true);
+
+    for (const permit of slow) permit.settle(false);
+    settle(breaker, true, true);
+
+    expect(breaker.state()).toBe("closed");
   });
 
   it("遮断を解いた後は、前の観測を引き継がない", () => {
