@@ -92,6 +92,14 @@ const HAND_FORMATTED_MONEY_SELECTOR = {
  */
 const commonImportRestrictions = [nodeBuiltinImports];
 
+/**
+ * アプリの外にある道具の置き場。
+ *
+ * どの層にも属さないので、要素としては宣言しない。`boundaries/include` から外すと、`src/` から
+ * 相対パスで引いても検査の対象にならず、違反が出ない。
+ */
+const TOOL_AREAS = ["baseline", "docs-viewer", "scripts"] as const;
+
 // 並び順は `architecture.ts` の `BOUNDARY_ELEMENTS` が持つ。写しは持たず import で受け取る。
 const elements = BOUNDARY_ELEMENTS.map(({ type, pattern }) => ({
   type,
@@ -117,6 +125,7 @@ const boundarySettings = {
     "src/**/*",
     ...RESTRICTED_AREAS.map(({ pattern }) => `${pattern}/**/*`),
     ...SHARED_AREAS.map(({ pattern }) => `${pattern}/**/*`),
+    ...TOOL_AREAS.map((area) => `${area}/**/*`),
   ],
   "boundaries/elements": elements,
 } as const;
