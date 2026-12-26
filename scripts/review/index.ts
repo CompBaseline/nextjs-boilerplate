@@ -2,13 +2,13 @@
 
 // 落ちた基準画像を手元で見直すための足場を立てる。
 //
-//   review vrt --branch <branch> --only <id,id> [--run <run-id>] [--port <port>]
-//   review e2e --branch <branch> --only <name,name> [--run <run-id>] [--port <port>]
-//   review clean
+//   review <vrt|e2e|clean>
+//
+// 見る対象と範囲は、make の変数を環境変数で受ける（読み方は options.ts）。
 //
 // 指定したブランチのリモートの先端を展開する。いま編集している木は動かさない。使い捨ての作業
 // ツリーを tmp/ の下へ生やし、そこで Storybook（story 単位）かアプリ（画面単位）を立てて、
-// 落ちた対象の URL を並べる。`--run` を渡すと CI が撮った期待 / 実際 / 差分もそこへ落として配る。
+// 落ちた対象の URL を並べる。`RUN` を渡すと CI が撮った期待 / 実際 / 差分もそこへ落として配る。
 //
 // 終わるまで前面に居座る。片付けをプロセスの生死を跨いだ状態に出さないためで、見終わったら
 // Ctrl-C で止める。
@@ -23,27 +23,14 @@ import path from "node:path";
 import { DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM } from "../../e2e/lib/dev-session.js";
 import { SCREENS } from "../../e2e/lib/screens.js";
 import { createStaticServer } from "../../vrt/lib/static-server.js";
-import { parseOptions as parseFlags } from "../lib/cli-options.js";
 import { isCommandOnPath } from "../lib/command-presence.js";
 import { errorMessage } from "../lib/error-message.js";
 import { assertPortFree } from "../lib/free-port.js";
 import { announce, type ReviewLink, screenLinks, storyLinks } from "./links.js";
-import {
-  assertPlainArgument,
-  parseOnly,
-  REVIEW_ROOT,
-  reviewWorktrees,
-  worktreePath,
-} from "./worktree.js";
+import { REVIEW_KNOBS, type ReviewOptions, type ReviewTarget, readOptions } from "./options.js";
+import { REVIEW_ROOT, reviewWorktrees, worktreePath } from "./worktree.js";
 
-const USAGE =
-  "usage: review <vrt|e2e> --branch <branch> --only <a,b,c> [--run <run-id>] [--port <port>] | review clean";
-
-/** 見る対象ごとの既定のポート。開発サーバ（3000）と Storybook（6006）を避ける。 */
-const DEFAULT_PORT = { vrt: 6106, e2e: 3200 } as const;
-
-/** 待ち受けるポートを渡す make の変数。塞がっていたときの案内に出す。 */
-const PORT_KNOB = { vrt: "VRT_REVIEW_PORT", e2e: "E2E_REVIEW_PORT" } as const;
+const USAGE = "usage: review <vrt|e2e|clean>";
 
 /** CI が撮った一式の artifact 名。 */
 const ARTIFACT = { vrt: "vrt-diff", e2e: "e2e-diff" } as const;
@@ -63,31 +50,24 @@ const RETRY_INTERVAL = 1_000;
 /** 立てるサーバの待ち受け先。この木の外から読めるものを増やさない。 */
 const LOOPBACK_HOST = "127.0.0.1";
 
-type Kind = keyof typeof DEFAULT_PORT;
-
-type Options = {
-  readonly kind: Kind;
-  readonly branch: string;
-  readonly only: string[];
-  readonly run: string | null;
-  readonly port: number;
-};
-
 /** 引数を読み、作業ツリーとサーバを用意して、開ける先を案内する。 */
 async function main(): Promise<void> {
-  if (process.argv[2] === "clean") {
+  const target = process.argv[2];
+
+  if (target === "clean") {
     clean(repositoryRoot());
 
     return;
   }
+  if (target !== "vrt" && target !== "e2e") fail(USAGE);
 
-  const options = parseOptions(process.argv.slice(2));
+  const options = readOptions(target, process.env);
   const root = repositoryRoot();
   const tree = path.resolve(root, worktreePath(options.kind, options.branch));
 
   // 空いていることを、木を用意する手前で確かめる（塞がっていたときの失敗の形は `assertPortFree`）。
-  await assertPortFree(options.port, PORT_KNOB[options.kind]);
-  if (options.run !== null) await assertPortFree(options.port + 1, PORT_KNOB[options.kind]);
+  await assertPortFree(options.port, REVIEW_KNOBS[options.kind].port);
+  if (options.run !== null) await assertPortFree(options.port + 1, REVIEW_KNOBS[options.kind].port);
 
   prepareWorktree(root, tree, options.branch);
   install(tree);
@@ -128,7 +108,7 @@ async function main(): Promise<void> {
  * @param baseURL - 立てたサーバの場所
  * @returns 開ける先
  */
-function linksFor(options: Options, baseURL: string): ReviewLink[] {
+function linksFor(options: ReviewOptions, baseURL: string): ReviewLink[] {
   return options.kind === "vrt"
     ? storyLinks(baseURL, options.only)
     : screenLinks(baseURL, options.only, SCREENS, DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM);
@@ -233,7 +213,7 @@ function install(tree: string): void {
  * @param run - 成果物を引く実行
  * @returns 落とした先。落とせなければ null
  */
-function download(tree: string, kind: Kind, run: string): string | null {
+function download(tree: string, kind: ReviewTarget, run: string): string | null {
   const into = path.join(tree, ARTIFACT_DIR);
 
   if (!isCommandOnPath("gh")) {
@@ -277,7 +257,7 @@ function serve(root: string, port: number): Server {
  * @param options - 読み取った引数
  * @returns 起動したサーバのプロセス
  */
-function start(tree: string, options: Options): ReturnType<typeof spawn> {
+function start(tree: string, options: ReviewOptions): ReturnType<typeof spawn> {
   if (options.kind === "vrt") {
     return spawn(
       "pnpm",
@@ -342,47 +322,6 @@ async function waitForBoot(baseURL: string, app: ReturnType<typeof spawn>): Prom
 
   app.kill("SIGTERM");
   fail(`サーバが ${BOOT_TIMEOUT} 秒で応答を返しませんでした。`);
-}
-
-/**
- * 引数を読み、見る対象とブランチ・範囲・実行・ポートを取り出す。
- *
- * @param argv - 副命令以降の引数
- * @returns 読み取った引数
- */
-function parseOptions(argv: string[]): Options {
-  const [kind, ...rest] = argv;
-
-  if (kind !== "vrt" && kind !== "e2e") fail(USAGE);
-
-  const flags = readFlags(rest);
-  const branch = flags.get("branch") ?? "";
-  const run = flags.get("run") ?? "";
-
-  assertPlainArgument("--branch", branch);
-  if (run !== "") assertPlainArgument("--run", run);
-
-  return {
-    kind,
-    branch,
-    only: parseOnly(flags.get("only") ?? ""),
-    run: run === "" ? null : run,
-    port: Number(flags.get("port") ?? DEFAULT_PORT[kind]),
-  };
-}
-
-/**
- * 並びの読み取りは共通の判定が持つ。読めない並びはこの入口の案内へ翻訳する。
- *
- * @param rest - 見る対象を除いた引数
- * @returns 名前から値への対応
- */
-function readFlags(rest: readonly string[]): Map<string, string> {
-  try {
-    return parseFlags(rest);
-  } catch {
-    fail(USAGE);
-  }
 }
 
 /**

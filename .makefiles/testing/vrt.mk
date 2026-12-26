@@ -105,7 +105,7 @@ vrt: build-storybook
 	@if [ -z "$$(ls -A baseline/images 2>/dev/null)" ]; then \
 		echo "❌ baseline/images が空です。git submodule update --init baseline/images を実行してください。"; exit 1; \
 	fi
-	@decision="$$(if [ -n "$(VRT_ONLY)" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
+	@decision="$$(if [ -n "$$VRT_ONLY" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
 	echo "$(VRT_GATE_MARKER) $$decision"; \
 	if [ "$$decision" = "skip" ]; then \
 		echo "⏭️ 絵を決める入力が前に判定した時点と同じです。比較を省き、対応の検査だけを行います。"; \
