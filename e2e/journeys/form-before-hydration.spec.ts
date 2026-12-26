@@ -1,39 +1,109 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "../lib/test";
 
 const CART_PATH = "/cart";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
+const FAILURE_TITLE = "数量を変更できませんでした";
 
-test("画面がつながる前に送信しても、画面全体が返る", async ({ page }) => {
+/**
+ * 画面がつながる前の状態でカートを開き、つながる前に行う操作を走らせる。
+ *
+ * @param page - 対象のページ
+ * @param run - つながる前に行う操作と確認
+ */
+async function openCartBeforeHydration(page: Page, run: () => Promise<void>): Promise<void> {
   let release = () => {};
+  let heldCount = 0;
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
 
   await page.route(CLIENT_SCRIPTS, async (route) => {
+    heldCount += 1;
     await released;
     await route.fallback();
   });
 
-  await page.goto(CART_PATH, { waitUntil: "commit" });
+  try {
+    const opened = await page.goto(CART_PATH, { waitUntil: "commit" });
 
+    expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
+
+    await run();
+
+    expect(heldCount).toBeGreaterThan(0);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * 数量を 1 つ増やす form を送り、画面全体が返ったことを確かめる。
+ *
+ * @param page - 対象のページ
+ * @param productId - 送る商品。省くと画面が持つ値のまま送る
+ */
+async function submitIncrease(page: Page, productId?: string): Promise<void> {
   const increase = page
     .getByRole("button", { name: /を 1 つ増やす$/ })
     .and(page.locator(":enabled"));
+  const form = page.locator("form").filter({ has: increase }).first();
+
+  if (productId !== undefined) {
+    await form
+      .locator('input[name="productId"]')
+      .evaluate((input, value) => input.setAttribute("value", value), productId);
+  }
+
   const [response] = await Promise.all([
     page.waitForResponse((candidate) => {
       const request = candidate.request();
 
       return request.method() === "POST" && request.isNavigationRequest();
     }),
-    increase.first().click(),
+    form.locator(increase).click(),
   ]);
 
   expect(response.status()).toBe(200);
   expect(await response.text()).toMatch(/^<!DOCTYPE html>/);
-
-  release();
-
   await expect(page.getByRole("heading", { level: 1, name: "カート" })).toBeVisible();
   await expect(increase.first()).toBeVisible();
+}
+
+/**
+ * client の JavaScript が要る操作に、画面が応えることを確かめる。
+ *
+ * @param page - 対象のページ
+ */
+async function expectsHydrated(page: Page): Promise<void> {
+  const dialog = page.getByRole("alertdialog");
+
+  await expect(async () => {
+    if (!(await dialog.isVisible())) {
+      await page.getByRole("button", { name: "カートを空にする" }).click();
+    }
+
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+}
+
+test("画面がつながる前に送信しても、画面全体が返る", async ({ page }) => {
+  await openCartBeforeHydration(page, async () => {
+    await submitIncrease(page);
+    await expect(page.getByText(FAILURE_TITLE)).toHaveCount(0);
+  });
+
+  await expectsHydrated(page);
+});
+
+test("画面がつながる前の送信が失敗しても、理由が画面に出る", async ({ page }) => {
+  await openCartBeforeHydration(page, async () => {
+    await submitIncrease(page, "absent");
+    await expect(page.getByText(FAILURE_TITLE)).toBeVisible();
+    await expect(page.getByText("対象が見つかりません。")).toBeVisible();
+  });
+
+  await expectsHydrated(page);
 });
