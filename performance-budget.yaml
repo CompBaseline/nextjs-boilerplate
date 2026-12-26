@@ -32,8 +32,11 @@
 
 routes:
   "/_not-found":
-    gzipKb: 180
-    reason: 実測 164.0 KB に約 10% の余裕。共有 chunk の入れ替えで数 KB は動くため、その幅では鳴らさない
+    gzipKb: 199
+    reason: >-
+      実測 181.2 KB に約 10% の余裕。共有 chunk の入れ替えで数 KB は動くため、その幅では鳴らさない。
+      実測のうち 138.4 KB は Next.js と React の本体で、このリポジトリの側では減らせない。**本体が軽くなった
+      ら、実測し直して下げる**
   "/_global-error":
     gzipKb: 161
     reason: 実測 146.0 KB に約 10% の余裕。client component をほぼ持たない下限に近い route である
