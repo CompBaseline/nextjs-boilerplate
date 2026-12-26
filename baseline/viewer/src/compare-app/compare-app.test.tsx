@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -36,52 +36,74 @@ function numberField(): HTMLElement {
   return screen.getByRole("textbox", { name: "PR の番号" });
 }
 
+function openedTitle(pullRequest: number): Promise<HTMLElement> {
+  return screen.findByRole("button", { name: `#${pullRequest} 題 ${pullRequest}` });
+}
+
 describe("CompareApp", () => {
-  it("番号が無ければ、入れるよう案内して、取りに行かない", () => {
+  // ----- 正常系 -----
+  it("番号が無ければ、番号を入れるダイアログを出し、取りに行かない", async () => {
     render(<CompareApp client={client} initialPullRequest={null} />);
 
-    expect(screen.getByText("PR の番号を入れて、読み込んでください。")).toBeInTheDocument();
+    expect(numberField()).toHaveFocus();
     expect(open).not.toHaveBeenCalled();
+    await userEvent.setup().keyboard("{Escape}");
+    expect(
+      screen.getByText("PR を開いていません。Ctrl+F で番号を入れてください。"),
+    ).toBeInTheDocument();
   });
 
   it("渡された番号の PR を開き、番号を URL に残す", async () => {
     const { container } = render(<CompareApp client={client} initialPullRequest={7} />);
 
     expect(screen.getByRole("status")).toHaveTextContent("#7 で動いた画像を集めています。");
-    expect(await screen.findByText("#7 題 7")).toBeInTheDocument();
-    expect(numberField()).toHaveValue("7");
+    expect(await openedTitle(7)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.location.hash).toBe("#pr=7");
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("番号の欄で Enter を押すと読み込み、欄から出て、画像の操作へ移れる", async () => {
+  it("番号を入れて Enter を押すと、読み終えるまで待つ表示にし、読み終えたらダイアログを閉じる", async () => {
     const user = userEvent.setup();
+    const loading = Promise.withResolvers<Comparison>();
+    open.mockReturnValueOnce(loading.promise);
     render(<CompareApp client={client} initialPullRequest={null} />);
 
-    await user.type(numberField(), "8{Enter}");
+    await user.keyboard("8{Enter}");
+    expect(screen.getByRole("button", { name: /画像を集めています/ })).toBeInTheDocument();
+    loading.resolve(comparisonOf(8));
 
-    expect(await screen.findByText("#8 題 8")).toBeInTheDocument();
-    expect(numberField()).not.toHaveFocus();
+    expect(await openedTitle(8)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("#pr=8");
   });
 
-  it("変換を確定する Enter では読み込まない", () => {
-    render(<CompareApp client={client} initialPullRequest={null} />);
+  it.each([
+    { name: "Ctrl+F", search: () => userEvent.setup().keyboard("{Control>}f{/Control}") },
+    {
+      name: "番号と題のボタン",
+      search: async () => userEvent.setup().click(await openedTitle(7)),
+    },
+  ])("$name で、別の PR を開くダイアログを出す", async ({ search }) => {
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    await openedTitle(7);
 
-    expect(fireEvent.keyDown(numberField(), { key: "Enter", isComposing: true })).toBe(false);
-    expect(fireEvent.keyDown(numberField(), { key: "Enter" })).toBe(true);
+    await search();
+    await userEvent.setup().keyboard("8{Enter}");
+
+    expect(await openedTitle(8)).toBeInTheDocument();
   });
 
-  it("番号と読めなければ、取りに行かずに伝える", async () => {
-    const user = userEvent.setup();
-    render(<CompareApp client={client} initialPullRequest={null} />);
+  it("Ctrl を押さない F では、ダイアログを出さない", async () => {
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    await openedTitle(7);
 
-    await user.type(numberField(), "abc");
-    await user.click(screen.getByRole("button", { name: "読み込む（Enter）" }));
+    await userEvent.setup().keyboard("f");
 
-    expect(screen.getByText("PR の番号を入れてください。")).toBeInTheDocument();
-    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  // ----- 異常系 -----
   it.each([
     { failure: new Error("見つかりません"), message: "見つかりません" },
     { failure: "見つかりません", message: "読み込めませんでした。" },
@@ -93,6 +115,21 @@ describe("CompareApp", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("ダイアログから開けなければ、ダイアログの中で伝え、番号を直して読み込める", async () => {
+    const user = userEvent.setup();
+    open.mockRejectedValueOnce(new Error("見つかりません"));
+    render(<CompareApp client={client} initialPullRequest={null} />);
+
+    await user.keyboard("9{Enter}");
+    expect(
+      await within(screen.getByRole("dialog")).findByText("見つかりません"),
+    ).toBeInTheDocument();
+    await user.clear(numberField());
+    await user.type(numberField(), "8{Enter}");
+
+    expect(await openedTitle(8)).toBeInTheDocument();
+  });
+
   it.each([
     {
       name: "結果",
@@ -102,21 +139,19 @@ describe("CompareApp", () => {
       name: "失敗",
       settle: (first: PromiseWithResolvers<Comparison>) => first.reject(new Error("切断")),
     },
-  ])("別の番号を読み込んだ後に届いた、前の番号の$name を使わない", async ({ settle }) => {
-    const user = userEvent.setup();
+  ])("番号を渡し直した後に届いた、前の番号の$name を使わない", async ({ settle }) => {
     const first = Promise.withResolvers<Comparison>();
     open.mockReturnValueOnce(first.promise);
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    const { rerender } = render(<CompareApp client={client} initialPullRequest={7} />);
 
-    await user.clear(numberField());
-    await user.type(numberField(), "8{Enter}");
-    await screen.findByText("#8 題 8");
+    rerender(<CompareApp client={client} initialPullRequest={8} />);
+    await openedTitle(8);
     await act(async () => {
       settle(first);
       await first.promise.catch(() => undefined);
     });
 
-    expect(screen.getByText("#8 題 8")).toBeInTheDocument();
+    expect(await openedTitle(8)).toBeInTheDocument();
     expect(window.location.hash).toBe("#pr=8");
   });
 });

@@ -1,14 +1,13 @@
-import { type SubmitEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/design-system/action/button/button";
-import { Input } from "@/components/design-system/form/input/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import type { Comparison } from "../../../lib/comparison";
-import { parsePullRequest, rememberPullRequest } from "../access/access";
+import { rememberPullRequest } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
-import { KeyLabel } from "../key-label/key-label";
-import { isComposing } from "../page-keys/page-keys";
+import { usePageKeys } from "../page-keys/page-keys";
+import { ScreenHeader } from "../screen-header/screen-header";
+import { SearchDialog } from "../search-dialog/search-dialog";
 import { ComparisonView } from "./comparison-view";
 
 /** 画面の状態。 */
@@ -32,9 +31,7 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
       ? { status: "idle" }
       : { status: "loading", pullRequest: initialPullRequest },
   );
-  const [input, setInput] = useState(initialPullRequest === null ? "" : String(initialPullRequest));
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [searching, setSearching] = useState(initialPullRequest === null);
   const requests = useRef(0);
 
   /**
@@ -50,6 +47,7 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
         if (request !== requests.current) return;
         rememberPullRequest(window, pullRequest);
         setScreen({ status: "ready", comparison });
+        setSearching(false);
       } catch (error) {
         if (request !== requests.current) return;
         const message = error instanceof Error ? error.message : "読み込めませんでした。";
@@ -63,69 +61,64 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
     if (initialPullRequest !== null) void load(initialPullRequest);
   }, [initialPullRequest, load]);
 
+  usePageKeys(({ key, withControl }) => {
+    if (key !== "f" || !withControl) return false;
+    setSearching(true);
+    return true;
+  });
+
   /**
-   * 入力された番号の PR を開く。
+   * 番号の PR を読み込み始める。
    *
-   * @param event - フォームの送信
+   * @param pullRequest - 開く PR の番号
    */
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
-    const pullRequest = parsePullRequest(input);
-    if (pullRequest === null) {
-      setScreen({ status: "failed", message: "PR の番号を入れてください。" });
-      return;
-    }
-    inputRef.current?.blur();
+  const search = (pullRequest: number) => {
     setScreen({ status: "loading", pullRequest });
     void load(pullRequest);
   };
+  /** 番号を入れるダイアログを出す。 */
+  const openSearch = () => setSearching(true);
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border border-b px-4 py-3">
-        <h1 className="font-semibold text-lg">基準画像の比較</h1>
-        <form className="group flex items-center gap-2" onSubmit={submit}>
-          <label className="whitespace-nowrap text-sm" htmlFor={inputId}>
-            PR の番号
-          </label>
-          <Input
-            autoComplete="off"
-            className="w-24"
-            id={inputId}
-            inputMode="numeric"
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && isComposing(event.nativeEvent)) event.preventDefault();
-            }}
-            ref={inputRef}
-            value={input}
-          />
-          <Button className="shrink-0 whitespace-nowrap" size="sm" type="submit" variant="outline">
-            <KeyLabel label="読み込む" shortcut="Enter" />
-          </Button>
-        </form>
-        {screen.status === "ready" ? (
-          <p className="min-w-60 flex-1 truncate text-muted-foreground text-sm">
-            #{screen.comparison.pullRequest} {screen.comparison.title}
-          </p>
-        ) : null}
-      </header>
-      <ScreenBody client={client} screen={screen} />
+      {screen.status === "ready" ? (
+        <ComparisonView
+          client={client}
+          comparison={screen.comparison}
+          key={screen.comparison.key}
+          onSearch={openSearch}
+        />
+      ) : (
+        <>
+          <ScreenHeader onSearch={openSearch} pullRequest={null} />
+          <ScreenBody screen={screen} />
+        </>
+      )}
+      <SearchDialog
+        failure={screen.status === "failed" ? screen.message : null}
+        initialPullRequest={initialPullRequest}
+        loading={screen.status === "loading"}
+        onOpenChange={setSearching}
+        onSearch={search}
+        open={searching}
+      />
     </div>
   );
 }
 
 /** 状態に合わせて、見出しの下を描く。 */
 function ScreenBody({
-  client,
   screen,
 }: {
-  readonly client: CompareClient;
-  readonly screen: Screen;
+  readonly screen: Exclude<Screen, { readonly status: "ready" }>;
 }) {
   switch (screen.status) {
     case "idle":
-      return <p className="p-6 text-muted-foreground">PR の番号を入れて、読み込んでください。</p>;
+      return (
+        <p className="p-6 text-muted-foreground">
+          PR を開いていません。Ctrl+F で番号を入れてください。
+        </p>
+      );
     case "loading":
       return (
         <p className="p-6 text-muted-foreground" role="status">
@@ -140,14 +133,6 @@ function ScreenBody({
             <AlertDescription>{screen.message}</AlertDescription>
           </Alert>
         </div>
-      );
-    case "ready":
-      return (
-        <ComparisonView
-          client={client}
-          comparison={screen.comparison}
-          key={screen.comparison.key}
-        />
       );
   }
 }

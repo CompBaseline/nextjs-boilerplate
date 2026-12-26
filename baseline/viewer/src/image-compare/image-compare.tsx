@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
+import { HelpDialog } from "../help-dialog/help-dialog";
 import { imageName } from "../image-list/image-list";
 import { ImageStage, type StageView } from "../image-stage/image-stage";
 import { KeyLabel } from "../key-label/key-label";
@@ -25,6 +26,7 @@ export type ImageCompareProps = {
   readonly onSelect: (index: number) => void;
 };
 
+/** Shift と一緒に押したときに、画像の面を動かす量（px）。 */
 const SCROLL_STEPS: ReadonlyMap<string, ScrollToOptions> = new Map([
   ["ArrowLeft", { left: -80 }],
   ["ArrowRight", { left: 80 }],
@@ -46,6 +48,7 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
   const state = useImagePair(client, key, image);
   const [shown, setShown] = useState<Shown | null>(null);
   const [fit, setFit] = useState(true);
+  const [helping, setHelping] = useState(false);
   const stage = useRef<HTMLElement>(null);
   const comparable = image.kind === "changed";
   const following = images[selected + 1];
@@ -82,9 +85,12 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
     ["ArrowUp", () => move(-1)],
     ["ArrowDown", () => move(1)],
     ["d", toggleDiff],
+    ["f", () => setFit(!fit)],
+    ["h", () => setHelping(true)],
   ]);
 
-  usePageKeys(({ key: pressed, repeated, shifted }) => {
+  usePageKeys(({ key: pressed, repeated, shifted, withControl }) => {
+    if (withControl) return false;
     const step = shifted ? SCROLL_STEPS.get(pressed) : undefined;
     if (step !== undefined) {
       stage.current?.scrollBy(step);
@@ -92,7 +98,7 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
     }
     const act = actions.get(pressed);
     if (act === undefined) return false;
-    if (!repeated || pressed !== "d") act();
+    if (!repeated || pressed.startsWith("Arrow")) act();
     return true;
   });
 
@@ -153,14 +159,22 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
         >
           <KeyLabel label="下の画像" shortcut="↓" />
         </Button>
-        <Toggle onClick={() => setFit(!fit)} pressed={fit} variant="outline">
-          幅に合わせる
-        </Toggle>
+        <Button
+          aria-keyshortcuts="H"
+          onClick={() => setHelping(true)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <KeyLabel label="ヘルプ" shortcut="H" />
+        </Button>
         <p className="ml-auto text-muted-foreground text-sm" role="status">
           {selected + 1} / {images.length} 枚 {summaryOf(image, state)}
+          {fit ? "" : "・原寸"}
         </p>
       </div>
       <StageBody fit={fit} image={image} scrollRef={stage} state={state} view={view} />
+      <HelpDialog onOpenChange={setHelping} open={helping} />
     </main>
   );
 }

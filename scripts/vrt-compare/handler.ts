@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { contentType, resolveFilePath } from "../../vrt/lib/static-server.js";
@@ -8,19 +9,11 @@ import type { Session } from "./session.js";
 
 const BODY_LIMIT = 1_024;
 
+/** ビルドした画面の中で、style の nonce に置き換える文字。 */
+export const STYLE_NONCE_PLACEHOLDER = "__VRT_COMPARE_STYLE_NONCE__";
+
 const HEADERS = {
   "cache-control": "no-store",
-  "content-security-policy": [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "font-src 'self'",
-    "img-src 'self' blob: data:",
-    "connect-src 'self'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join("; "),
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
@@ -41,6 +34,8 @@ type Answer = {
   readonly status: number;
   readonly type: string;
   readonly body: Buffer | string;
+  /** この応答の画面が差し込む style に許す nonce。画面の入口だけが持つ。 */
+  readonly styleNonce?: string;
 };
 
 /**
@@ -62,9 +57,33 @@ export function createHandler(
         : failure(502, errorMessage(error)),
     );
 
-    response.writeHead(answer.status, { ...HEADERS, "content-type": answer.type });
+    response.writeHead(answer.status, {
+      ...HEADERS,
+      "content-security-policy": contentSecurityPolicy(answer.styleNonce),
+      "content-type": answer.type,
+    });
     response.end(answer.body);
   };
+}
+
+/**
+ * 応答に付ける Content-Security-Policy を組み立てる。
+ *
+ * @param styleNonce - 差し込む style に許す nonce。無ければ、配るファイルの style だけを許す
+ * @returns ヘッダーの値
+ */
+function contentSecurityPolicy(styleNonce: string | undefined): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    styleNonce === undefined ? "style-src 'self'" : `style-src 'self' 'nonce-${styleNonce}'`,
+    "font-src 'self'",
+    "img-src 'self' blob: data:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
 }
 
 /**
@@ -161,7 +180,14 @@ async function asset(
   if (file === null) return failure(404, "ページがありません。");
 
   try {
-    return { status: 200, type: contentType(file), body: await readAsset(file) };
+    const type = contentType(file);
+    const body = await readAsset(file);
+    if (!type.startsWith("text/html")) return { status: 200, type, body };
+
+    const styleNonce = randomBytes(16).toString("base64url");
+    const page = Buffer.from(body.toString("utf8").replaceAll(STYLE_NONCE_PLACEHOLDER, styleNonce));
+
+    return { status: 200, type, body: page, styleNonce };
   } catch {
     return failure(404, "ページがありません。");
   }

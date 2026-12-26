@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -30,6 +30,20 @@ const MIXED: readonly ImageChange[] = [
   { path: "story/new-1.png", kind: "added", before: null, after: "c" },
   { path: "story/new-2.png", kind: "added", before: null, after: "d" },
 ];
+
+function scrollList(sizes: {
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+}): HTMLElement {
+  const area = screen.getByRole("region", { name: "画像の一覧" });
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(area, name, { configurable: true, value });
+  }
+  fireEvent.scroll(area);
+
+  return area;
+}
 
 describe("ImageList", () => {
   it("種類ごとの枚数を、0 枚の種類も含めて出す", () => {
@@ -105,6 +119,36 @@ describe("ImageList", () => {
     await user.click(screen.getByRole("button", { name: "前のページ" }));
 
     expect(onSelect.mock.calls).toEqual([[PAGE_SIZE * 2], [0]]);
+  });
+
+  it.each([
+    { at: "先頭", scrollTop: 0, marks: ["下の続きを見る"] },
+    { at: "途中", scrollTop: 100, marks: ["上の続きを見る", "下の続きを見る"] },
+    { at: "末尾", scrollTop: 200, marks: ["上の続きを見る"] },
+  ])("一覧の$atでは、続きのある側にだけ印を出す", ({ scrollTop, marks }) => {
+    render(<ImageList images={MIXED} onSelect={vi.fn()} selected={0} />);
+
+    scrollList({ scrollTop, clientHeight: 100, scrollHeight: 300 });
+
+    expect(
+      screen.queryAllByRole("button", { name: /続きを見る/ }).map((mark) => mark.ariaLabel),
+    ).toEqual(marks);
+  });
+
+  it.each([
+    { name: "上の続きを見る", top: -80 },
+    { name: "下の続きを見る", top: 80 },
+  ])("「$name」を押すと、面の高さの 8 割だけ送り、画像は選び直さない", async ({ name, top }) => {
+    const onSelect = vi.fn();
+    render(<ImageList images={MIXED} onSelect={onSelect} selected={0} />);
+    const area = scrollList({ scrollTop: 100, clientHeight: 100, scrollHeight: 300 });
+    const scrollBy = vi.fn();
+    area.scrollBy = scrollBy;
+
+    await userEvent.setup().click(screen.getByRole("button", { name }));
+
+    expect(scrollBy.mock.calls).toEqual([[{ top }]]);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it.each([

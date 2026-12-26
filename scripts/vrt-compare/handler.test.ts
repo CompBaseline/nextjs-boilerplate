@@ -13,8 +13,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Comparison } from "../../baseline/lib/comparison";
 import { createCompareClient } from "../../baseline/viewer/src/client/compare-client";
+import viewerConfig from "../../baseline/viewer/vite.config.mjs";
 import { TOKEN_HEADER } from "./access";
-import { createHandler, type HandlerOptions } from "./handler";
+import { createHandler, type HandlerOptions, STYLE_NONCE_PLACEHOLDER } from "./handler";
 import { createSession, type Session } from "./session";
 
 const ORIGIN = "http://127.0.0.1:6206";
@@ -135,6 +136,28 @@ describe("createHandler", () => {
     });
     expect(headers?.["content-security-policy"]).toContain("default-src 'none'");
     expect(headers?.["content-security-policy"]).toContain("frame-ancestors 'none'");
+  });
+
+  it("画面の入口だけが、応答ごとに違う style の nonce を持つ", async () => {
+    const page = `<meta nonce="${STYLE_NONCE_PLACEHOLDER}"><link nonce="${STYLE_NONCE_PLACEHOLDER}">`;
+    const { options } = handlerOptions({ readAsset: async () => Buffer.from(page) });
+    const nonces: string[] = [];
+
+    for (let count = 0; count < 2; count += 1) {
+      const { body, headers } = await send(options, {});
+      const nonce = /'nonce-([\w-]{22})'/.exec(String(headers?.["content-security-policy"]))?.[1];
+      expect(String(body)).toBe(`<meta nonce="${nonce}"><link nonce="${nonce}">`);
+      nonces.push(String(nonce));
+    }
+
+    expect(new Set(nonces).size).toBe(2);
+    const script = await send(options, { url: "/assets/index.js" });
+    expect(String(script.body)).toBe(page);
+    expect(script.headers?.["content-security-policy"]).toContain("style-src 'self';");
+  });
+
+  it("ビルドした画面が nonce の場所に置く文字は、応答で置き換える文字と同じ", () => {
+    expect(viewerConfig).toMatchObject({ html: { cspNonce: STYLE_NONCE_PLACEHOLDER } });
   });
 
   it("URL を持たない要求には、画面の入口を返す", async () => {

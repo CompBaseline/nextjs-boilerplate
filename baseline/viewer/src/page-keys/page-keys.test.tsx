@@ -44,8 +44,8 @@ describe("usePageKeys", () => {
     await user.keyboard("D");
 
     expect(onPageKey.mock.calls).toEqual([
-      [{ key: "ArrowLeft", repeated: false, shifted: false }],
-      [{ key: "d", repeated: false, shifted: false }],
+      [{ key: "ArrowLeft", repeated: false, shifted: false, withControl: false }],
+      [{ key: "d", repeated: false, shifted: false, withControl: false }],
     ]);
   });
 
@@ -55,7 +55,12 @@ describe("usePageKeys", () => {
 
     fireEvent.keyDown(document.body, { key: "d", repeat: true });
 
-    expect(onPageKey).toHaveBeenCalledWith({ key: "d", repeated: true, shifted: false });
+    expect(onPageKey).toHaveBeenCalledWith({
+      key: "d",
+      repeated: true,
+      shifted: false,
+      withControl: false,
+    });
   });
 
   it("Shift と一緒に押したことを伝える", () => {
@@ -64,7 +69,12 @@ describe("usePageKeys", () => {
 
     fireEvent.keyDown(document.body, { key: "ArrowLeft", shiftKey: true });
 
-    expect(onPageKey).toHaveBeenCalledWith({ key: "ArrowLeft", repeated: false, shifted: true });
+    expect(onPageKey).toHaveBeenCalledWith({
+      key: "ArrowLeft",
+      repeated: false,
+      shifted: true,
+      withControl: false,
+    });
   });
 
   it("使ったキーだけ、ブラウザーの動きを止める", () => {
@@ -99,6 +109,32 @@ describe("usePageKeys", () => {
     render(<Page onPageKey={onPageKey} />);
 
     fireEvent.keyDown(document.body, { key: "d", [modifier]: true });
+
+    expect(onPageKey).not.toHaveBeenCalled();
+  });
+
+  it.each(["1 行の欄", "複数行の欄", "選ぶ欄"])("%s に居ても、Ctrl+F は受け取る", (name) => {
+    const onPageKey = vi.fn(() => true);
+    render(<Page onPageKey={onPageKey} />);
+
+    expect(fireEvent.keyDown(screen.getByLabelText(name), { key: "f", ctrlKey: true })).toBe(false);
+
+    expect(onPageKey.mock.calls).toEqual([
+      [{ key: "f", repeated: false, shifted: false, withControl: true }],
+    ]);
+  });
+
+  it.each(["dialog", "alertdialog"])("%s を開いている間は受け取らない", (role) => {
+    const onPageKey = vi.fn(() => true);
+    render(
+      <>
+        <Page onPageKey={onPageKey} />
+        <div role={role}>開いている面</div>
+      </>,
+    );
+
+    fireEvent.keyDown(document.body, { key: "d" });
+    fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });
 
     expect(onPageKey).not.toHaveBeenCalled();
   });

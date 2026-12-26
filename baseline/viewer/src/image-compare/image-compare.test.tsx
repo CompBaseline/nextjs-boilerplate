@@ -240,8 +240,11 @@ describe("ImageCompare", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("使わないキーは、ブラウザーに任せる", () => {
+  it("使わないキーと Ctrl+F は、ブラウザーか上の画面に任せる", () => {
     show(0);
+
+    expect(fireEvent.keyDown(document.body, { key: "f", ctrlKey: true })).toBe(true);
+    expect(screen.getByRole("status")).not.toHaveTextContent("原寸");
 
     expect(fireEvent.keyDown(document.body, { key: " " })).toBe(true);
     expect(fireEvent.keyDown(document.body, { key: "Enter" })).toBe(true);
@@ -287,13 +290,38 @@ describe("ImageCompare", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("幅に合わせるかを切り替える", async () => {
+  it("F で原寸にし、もう 1 度押すと幅に合わせる。押し続けても 1 度だけ切り替える", async () => {
+    const user = userEvent.setup();
+    useImagePair.mockReturnValue(BOTH);
     show(0);
-    const fit = screen.getByRole("button", { name: "幅に合わせる" });
+    const canvas = screen.getByRole("region", { name: "画像" }).firstElementChild;
 
-    expect(fit).toHaveAttribute("aria-pressed", "true");
-    await userEvent.setup().click(fit);
-    expect(fit).toHaveAttribute("aria-pressed", "false");
+    fireEvent.keyDown(document.body, { key: "f" });
+    fireEvent.keyDown(document.body, { key: "f", repeat: true });
+    expect(screen.getByRole("status")).toHaveTextContent("・原寸");
+    expect(canvas).not.toHaveStyle({ maxWidth: "100%" });
+
+    await user.keyboard("f");
+    expect(screen.getByRole("status")).not.toHaveTextContent("原寸");
+    expect(canvas).toHaveStyle({ maxWidth: "100%" });
+  });
+
+  it.each([
+    { name: "H", open: () => userEvent.setup().keyboard("h") },
+    {
+      name: "ボタン",
+      open: () => userEvent.setup().click(screen.getByRole("button", { name: "ヘルプ（H）" })),
+    },
+  ])("$name でヘルプを出し、出ている間は画像を動かさず、Esc で閉じる", async ({ open }) => {
+    const { onSelect } = show(0);
+
+    await open();
+    expect(screen.getByRole("dialog", { name: "ヘルプ" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await userEvent.setup().keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("読み込んでいる間と、読み込めなかった理由を伝える", () => {

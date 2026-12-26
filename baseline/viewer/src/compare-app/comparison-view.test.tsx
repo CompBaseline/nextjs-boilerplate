@@ -40,7 +40,7 @@ beforeEach(() => {
 
 describe("ComparisonView", () => {
   it("一覧で選んだ画像を開く", async () => {
-    render(<ComparisonView client={client} comparison={comparisonOf(3)} />);
+    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(3)} />);
     expect(screen.getByRole("status")).toHaveTextContent("1 / 3 枚");
 
     await userEvent.setup().click(screen.getByRole("button", { name: /image-3/ }));
@@ -50,7 +50,13 @@ describe("ComparisonView", () => {
 
   it("↓ でページの最後の画像を越えると、一覧も次のページへ移る", async () => {
     const user = userEvent.setup();
-    render(<ComparisonView client={client} comparison={comparisonOf(PAGE_SIZE + 1)} />);
+    render(
+      <ComparisonView
+        onSearch={vi.fn()}
+        client={client}
+        comparison={comparisonOf(PAGE_SIZE + 1)}
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: new RegExp(`image-${PAGE_SIZE}変更`) }));
     await user.keyboard("{ArrowDown}");
@@ -62,7 +68,7 @@ describe("ComparisonView", () => {
   it("2 ページ目で選んだ名前の画像を開く", async () => {
     const user = userEvent.setup();
     const last = PAGE_SIZE + 2;
-    render(<ComparisonView client={client} comparison={comparisonOf(last)} />);
+    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(last)} />);
 
     await user.click(screen.getByRole("button", { name: "次のページ" }));
     client.image.mockClear();
@@ -74,14 +80,28 @@ describe("ComparisonView", () => {
     ]);
   });
 
+  it.each([
+    { name: "画像がある", count: 1 },
+    { name: "画像が無い", count: 0 },
+  ])("$name PR でも、番号と題を押すと、別の PR を開く操作を呼ぶ", async ({ count }) => {
+    const onSearch = vi.fn();
+    render(<ComparisonView client={client} comparison={comparisonOf(count)} onSearch={onSearch} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "#7 題" }));
+
+    expect(onSearch).toHaveBeenCalledOnce();
+  });
+
   it("アクセシビリティの違反が無い", async () => {
-    const { container } = render(<ComparisonView client={client} comparison={comparisonOf(3)} />);
+    const { container } = render(
+      <ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(3)} />,
+    );
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("動いた画像が無ければ、知らせだけを出す", () => {
-    render(<ComparisonView client={client} comparison={comparisonOf(0)} />);
+    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(0)} />);
 
     expect(screen.getByText("この PR で動いた基準画像はありません")).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();

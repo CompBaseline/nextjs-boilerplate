@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { cn } from "@/components/cn";
 import { Button } from "@/components/design-system/action/button/button";
 import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import { Badge } from "@/components/design-system/display/badge/badge";
+import { ArrowDownIcon, ArrowUpIcon } from "@/components/icon";
 
 import type { ImageChange } from "../../../lib/comparison";
 import { PAGE_SIZE, pageOf } from "../paging/paging";
+import { useScrollEdges } from "../use-scroll-edges/use-scroll-edges";
 
 const KIND = {
   added: { label: "新規", variant: "success" },
@@ -27,6 +29,15 @@ export type ImageListProps = {
 export function ImageList({ images, selected, onSelect }: ImageListProps) {
   const page = pageOf(selected, images.length);
   const list = useRef<HTMLOListElement>(null);
+  const area = useRef<HTMLElement>(null);
+  const edges = useScrollEdges(area);
+  /**
+   * 一覧を送る。
+   *
+   * @param pages - 送る量。面の高さを 1 とし、上へは負の値
+   */
+  const scroll = (pages: number) =>
+    area.current?.scrollBy({ top: area.current.clientHeight * pages });
 
   useEffect(() => {
     list.current?.children[selected - page.start]?.scrollIntoView({ block: "nearest" });
@@ -41,34 +52,46 @@ export function ImageList({ images, selected, onSelect }: ImageListProps) {
           </Badge>
         ))}
       </p>
-      <ScrollArea aria-label="画像の一覧" className="min-h-0 flex-1 p-2" tabIndex={-1}>
-        <ol className="flex flex-col gap-1" ref={list} start={page.start + 1}>
-          {images.slice(page.start, page.end).map((image, offset) => {
-            const index = page.start + offset;
-            const chosen = index === selected;
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {edges.above ? (
+          <ScrollMark className="top-2" label="上の続きを見る" onClick={() => scroll(-0.8)}>
+            <ArrowUpIcon aria-hidden="true" className="size-4" />
+          </ScrollMark>
+        ) : null}
+        <ScrollArea aria-label="画像の一覧" className="min-h-0 flex-1 p-2" ref={area} tabIndex={-1}>
+          <ol className="flex flex-col gap-1" ref={list} start={page.start + 1}>
+            {images.slice(page.start, page.end).map((image, offset) => {
+              const index = page.start + offset;
+              const chosen = index === selected;
 
-            return (
-              <li key={image.path}>
-                <button
-                  aria-current={chosen}
-                  className={cn(
-                    "flex w-full flex-col items-start gap-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
-                    chosen && "bg-accent text-accent-foreground",
-                  )}
-                  onClick={() => onSelect(index)}
-                  type="button"
-                >
-                  <span className="break-all">{imageName(image.path)}</span>
-                  <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                    <Badge variant={KIND[image.kind].variant}>{KIND[image.kind].label}</Badge>
-                    {imageArea(image.path)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </ScrollArea>
+              return (
+                <li key={image.path}>
+                  <button
+                    aria-current={chosen}
+                    className={cn(
+                      "flex w-full flex-col items-start gap-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
+                      chosen && "bg-accent text-accent-foreground",
+                    )}
+                    onClick={() => onSelect(index)}
+                    type="button"
+                  >
+                    <span className="break-all">{imageName(image.path)}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+                      <Badge variant={KIND[image.kind].variant}>{KIND[image.kind].label}</Badge>
+                      {imageArea(image.path)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </ScrollArea>
+        {edges.below ? (
+          <ScrollMark className="bottom-2" label="下の続きを見る" onClick={() => scroll(0.8)}>
+            <ArrowDownIcon aria-hidden="true" className="size-4" />
+          </ScrollMark>
+        ) : null}
+      </div>
       {page.count > 1 ? (
         <div className="flex items-center justify-between gap-2 border-border border-t p-2 text-sm">
           <Button
@@ -99,6 +122,34 @@ export function ImageList({ images, selected, onSelect }: ImageListProps) {
         </div>
       ) : null}
     </nav>
+  );
+}
+
+/** 一覧の続きがある側に出し、押すと送る印。キーでは一覧の画像そのものを選べるので、Tab では止まらない。 */
+function ScrollMark({
+  className,
+  label,
+  onClick,
+  children,
+}: {
+  readonly className: string;
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      className={cn(
+        "absolute left-1/2 z-10 flex size-8 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-active bg-background text-foreground shadow-md hover:bg-accent",
+        className,
+      )}
+      onClick={onClick}
+      tabIndex={-1}
+      type="button"
+    >
+      {children}
+    </button>
   );
 }
 

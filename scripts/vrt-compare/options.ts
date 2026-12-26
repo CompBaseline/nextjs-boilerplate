@@ -1,11 +1,20 @@
 import { assertHostSpelling } from "./access.js";
 
+/** 起動のときに渡された値。 */
 export type StartOptions = {
   readonly port: number;
   readonly host: string;
+  /** はじめに開く PR の番号。渡されなければ空文字。 */
   readonly pullRequest: string;
 };
 
+/**
+ * 起動のときに渡された値を、環境変数から読んで確かめる。
+ *
+ * @param env - 環境変数
+ * @returns 確かめた値
+ * @throws ポート、PR の番号、宛先のどれかを読めないとき
+ */
 export function readOptions(env: Readonly<Record<string, string | undefined>>): StartOptions {
   const { VRT_COMPARE_PORT: port = "", VRT_COMPARE_HOST: host = "", PR: pullRequest = "" } = env;
 
