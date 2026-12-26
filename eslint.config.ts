@@ -349,7 +349,7 @@ export default [
   {
     // ビューアーは `@` alias でアプリ本体のソースを直接参照する（`docs-viewer/README.md`）ので、
     // アイコンも同じ公開面から取る（`iconVendorImports`）。
-    files: ["docs-viewer/src/**/*.{js,jsx,ts,tsx}"],
+    files: ["{docs-viewer,baseline/viewer}/src/**/*.{js,jsx,ts,tsx}"],
     languageOptions: { parser: tseslint.parser },
     rules: {
       "no-restricted-imports": ["error", { patterns: [iconVendorImports] }],

@@ -76,6 +76,8 @@ export const GENERATED_MODULES = ["src/adapters/gen/**", "mocks/api/**"] as cons
  *   SSOT と一致することは `check:tokens` の再生成比較が見ている。
  * - `docs-viewer/src/main.tsx` — ビューアーの entry。読み込まれた時点で DOM を触るため、
  *   判断はすべて `mount/` 側に置いてある。
+ * - `baseline/viewer/src/main.tsx` — 見比べる画面の entry。読み込まれた時点で DOM を触るため、
+ *   判断はすべて `compare-app/` と `access/` の側に置いてある。
  * - `vrt/lib/settle.ts` — Playwright の Page が描き切るのを待ち、スクロールを先頭へ戻すだけ。
  *   分岐を持たず、Vitest からは呼べない。撮影と a11y 検査が同じ待ち方をする必要があるため
  *   spec から切り出してあるだけで、判断は持たない。
@@ -107,6 +109,7 @@ const NON_DECIDING_MODULES = [
   "src/components/icon.ts",
   "src/model/generated/design-token.ts",
   "docs-viewer/src/main.tsx",
+  "baseline/viewer/src/main.tsx",
   "vrt/lib/settle.ts",
   "e2e/lib/test.ts",
   ".storybook/main.ts",

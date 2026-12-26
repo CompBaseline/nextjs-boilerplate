@@ -1,0 +1,68 @@
+import type { Comparison } from "../../baseline/lib/comparison.js";
+
+/** 開いている比較 1 件と、その画像。 */
+export type Session = {
+  /**
+   * PR を開き、前に開いていた PR と入れ替える。待つ間に別の PR が開かれたら `superseded` を返す。
+   */
+  readonly open: (pullRequest: number) => Promise<Comparison | "superseded">;
+  /**
+   * 開いている比較の画像を返す。鍵が今の比較と違えば `switched`、比較に出てこない画像なら `unlisted` を返す。
+   */
+  readonly image: (key: string, sha: string) => Promise<Buffer | "switched" | "unlisted">;
+};
+
+/** 比較と画像の取り方。 */
+export type SessionSources = {
+  readonly comparison: (pullRequest: number) => Promise<Comparison>;
+  readonly image: (sha: string) => Promise<Buffer>;
+};
+
+/**
+ * 開いている比較を 1 件だけ持つ session を作る。
+ *
+ * @remarks
+ * 画像はメモリーにだけ置き、別の PR を開くと、その比較に出てこない画像を手放す。返すのは比較に出てくる
+ * 画像だけなので、置き場にあるほかの中身は SHA を知っていても読めない。
+ *
+ * @param sources - 比較と画像の取り方
+ * @returns session
+ */
+export function createSession(sources: SessionSources): Session {
+  const held = new Map<string, Promise<Buffer>>();
+  let current: { readonly key: string; readonly listed: ReadonlySet<string> } | null = null;
+  let wanted = 0;
+
+  return {
+    open: async (pullRequest) => {
+      wanted = pullRequest;
+      const comparison = await sources.comparison(pullRequest);
+      if (wanted !== pullRequest) return "superseded";
+
+      const listed = new Set(
+        comparison.images.flatMap(({ before, after }) =>
+          [before, after].filter((sha) => sha !== null),
+        ),
+      );
+      for (const sha of held.keys()) if (!listed.has(sha)) held.delete(sha);
+      current = { key: comparison.key, listed };
+
+      return comparison;
+    },
+    image: async (key, sha) => {
+      if (current?.key !== key) return "switched";
+      if (!current.listed.has(sha)) return "unlisted";
+
+      const known = held.get(sha);
+      if (known !== undefined) return known;
+
+      const loading = sources.image(sha);
+      held.set(sha, loading);
+      loading.catch(() => {
+        if (held.get(sha) === loading) held.delete(sha);
+      });
+
+      return loading;
+    },
+  };
+}

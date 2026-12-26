@@ -4,6 +4,7 @@
 # 比較も撮り直しも行わず、コンテナも置き場も要らないため。
 .PHONY: vrt-review ## 落ちた story を使い捨ての作業ツリーで開く (CI のコメントが出す 1 行)
 .PHONY: e2e-review ## 落ちた画面を使い捨ての作業ツリーで開く (CI のコメントが出す 1 行)
+.PHONY: vrt-compare ## 基準画像の前後を手元の 1 画面で見比べる (PR=<番号>)
 .PHONY: review-clean ## 見直しで生やした作業ツリーを登録ごと片付ける
 
 # 見る対象のブランチと、CI の実行 id。RUN を渡すと、その実行が撮った一式も落として配る。
@@ -21,6 +22,11 @@ E2E_ONLY ?=
 VRT_REVIEW_PORT ?= 6106
 E2E_REVIEW_PORT ?= 3200
 
+# 見比べる PR の番号と、待ち受ける宛先。宛先を変えると、この機械の外からも開ける。
+PR ?=
+VRT_COMPARE_PORT ?= 6206
+VRT_COMPARE_HOST ?= 127.0.0.1
+
 vrt-review:
 	@pnpm exec tsx scripts/review vrt \
 		--branch "$(BRANCH)" --only "$(VRT_ONLY)" --run "$(RUN)" --port $(VRT_REVIEW_PORT)
@@ -28,6 +34,10 @@ vrt-review:
 e2e-review:
 	@pnpm exec tsx scripts/review e2e \
 		--branch "$(BRANCH)" --only "$(E2E_ONLY)" --run "$(RUN)" --port $(E2E_REVIEW_PORT)
+
+vrt-compare:
+	@pnpm exec tsx scripts/vrt-compare \
+		--pr "$(PR)" --port "$(VRT_COMPARE_PORT)" --host "$(VRT_COMPARE_HOST)"
 
 review-clean:
 	@pnpm exec tsx scripts/review clean

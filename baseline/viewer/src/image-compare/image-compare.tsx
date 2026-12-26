@@ -1,0 +1,199 @@
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/design-system/action/button/button";
+import { Toggle } from "@/components/design-system/action/toggle/toggle";
+import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+
+import type { Comparison, ImageChange } from "../../../lib/comparison";
+import type { CompareClient } from "../client/compare-client";
+import { imageName } from "../image-list/image-list";
+import { ImageStage, type StageView } from "../image-stage/image-stage";
+import { KeyLabel } from "../key-label/key-label";
+import { usePageKeys } from "../page-keys/page-keys";
+import { type ImagePairState, useImagePair } from "../use-image-pair/use-image-pair";
+
+export type ImageCompareProps = {
+  /** 比較のサーバーの呼び出し。 */
+  readonly client: CompareClient;
+  /** 開いている比較。 */
+  readonly comparison: Comparison;
+  /** 見せる画像。`selected` の位置の画像を渡す。 */
+  readonly image: ImageChange;
+  /** 見せる画像の、一覧での位置。 */
+  readonly selected: number;
+  /** 隣の画像へ移るときに呼ぶ。渡す位置は、必ず一覧の中にある。 */
+  readonly onSelect: (index: number) => void;
+};
+
+/** 選んだ見せ方と、それを選んだ画像。画像が替わったら使わない。 */
+type Shown = { readonly path: string; readonly view: StageView };
+
+/**
+ * 画像 1 枚の前後を、キーとボタンで入れ替えて見せる。
+ *
+ * @remarks
+ * 次の画像を先に読んでおく。その失敗は伝えず、移ったときの読み込みに任せる。
+ */
+export function ImageCompare({ client, comparison, image, selected, onSelect }: ImageCompareProps) {
+  const { images, key } = comparison;
+  const state = useImagePair(client, key, image);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [fit, setFit] = useState(true);
+  const comparable = image.kind === "changed";
+  const following = images[selected + 1];
+  const initialView = image.after === null ? "before" : "after";
+  const view = shown?.path === image.path ? shown.view : initialView;
+
+  useEffect(() => {
+    for (const sha of [following?.before, following?.after]) {
+      if (sha) client.image(key, sha).catch(() => undefined);
+    }
+  }, [client, key, following]);
+
+  /**
+   * 見せ方を替える。片方しか無い画像では替えない。
+   *
+   * @param next - 次の見せ方
+   */
+  const show = (next: StageView) => {
+    if (comparable) setShown({ path: image.path, view: next });
+  };
+  /** 違う所を塗るか、はじめの見せ方へ戻す。 */
+  const toggleDiff = () => show(view === "diff" ? initialView : "diff");
+  /**
+   * 隣の画像へ移る。端では動かない。
+   *
+   * @param step - 進む向きと枚数
+   */
+  const move = (step: number) => {
+    if (images[selected + step] !== undefined) onSelect(selected + step);
+  };
+  const actions = new Map<string, () => void>([
+    ["ArrowLeft", () => show("before")],
+    ["ArrowRight", () => show("after")],
+    ["ArrowUp", () => move(-1)],
+    ["ArrowDown", () => move(1)],
+    ["d", toggleDiff],
+  ]);
+
+  usePageKeys(({ key: pressed, repeated }) => {
+    const act = actions.get(pressed);
+    if (act === undefined) return false;
+    if (!repeated || pressed !== "d") act();
+    return true;
+  });
+
+  return (
+    <main className="flex min-h-0 min-w-0 flex-col overflow-y-auto md:overflow-visible">
+      <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
+        <fieldset aria-label="表示する画像" className="flex">
+          <Toggle
+            aria-disabled={image.before === null}
+            aria-keyshortcuts="ArrowLeft"
+            className="rounded-r-none aria-disabled:opacity-50"
+            onClick={() => show("before")}
+            pressed={view === "before"}
+            variant="outline"
+          >
+            <KeyLabel label="変更前" shortcut="←" />
+          </Toggle>
+          <Toggle
+            aria-disabled={image.after === null}
+            aria-keyshortcuts="ArrowRight"
+            className="-ml-px rounded-l-none aria-disabled:opacity-50"
+            onClick={() => show("after")}
+            pressed={view === "after"}
+            variant="outline"
+          >
+            <KeyLabel label="変更後" shortcut="→" />
+          </Toggle>
+        </fieldset>
+        <Toggle
+          aria-disabled={!comparable}
+          aria-keyshortcuts="D"
+          className="aria-disabled:opacity-50"
+          onClick={toggleDiff}
+          pressed={view === "diff"}
+          variant="outline"
+        >
+          <KeyLabel label="違う所を塗る" shortcut="D" />
+        </Toggle>
+        <Button
+          aria-disabled={selected === 0}
+          aria-keyshortcuts="ArrowUp"
+          className="aria-disabled:opacity-50"
+          onClick={() => move(-1)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <KeyLabel label="上の画像" shortcut="↑" />
+        </Button>
+        <Button
+          aria-disabled={following === undefined}
+          aria-keyshortcuts="ArrowDown"
+          className="aria-disabled:opacity-50"
+          onClick={() => move(1)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <KeyLabel label="下の画像" shortcut="↓" />
+        </Button>
+        <Toggle onClick={() => setFit(!fit)} pressed={fit} variant="outline">
+          幅に合わせる
+        </Toggle>
+        <p className="ml-auto text-muted-foreground text-sm" role="status">
+          {selected + 1} / {images.length} 枚 {summaryOf(image, state)}
+        </p>
+      </div>
+      <StageBody fit={fit} image={image} state={state} view={view} />
+    </main>
+  );
+}
+
+type StageBodyProps = {
+  /** 面の幅に収めるか。 */
+  readonly fit: boolean;
+  /** 見せる画像。 */
+  readonly image: ImageChange;
+  /** 読み込みの状態。 */
+  readonly state: ImagePairState;
+  /** 見せ方。 */
+  readonly view: StageView;
+};
+
+/** 読み込みの状態に合わせて、画像の面を描く。 */
+function StageBody({ fit, image, state, view }: StageBodyProps) {
+  if (state.status === "loading") {
+    return <p className="flex-1 bg-muted p-6 text-muted-foreground">画像を読み込んでいます。</p>;
+  }
+  if (state.status === "failed") {
+    return (
+      <div className="flex-1 bg-muted p-6">
+        <Alert variant="destructive">
+          <AlertTitle>画像を読み込めませんでした</AlertTitle>
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
+  return <ImageStage fit={fit} name={imageName(image.path)} pair={state.pair} view={view} />;
+}
+
+/**
+ * 読み終えた画像について、一言で伝える。
+ *
+ * @param image - 見せている画像
+ * @param state - 読み込みの状態
+ * @returns 文面。読み終えていなければ空文字
+ */
+function summaryOf(image: ImageChange, state: ImagePairState): string {
+  if (state.status !== "ready") return "";
+  if (state.pair.diff !== null) {
+    return `・違う画素 ${state.pair.diff.count.toLocaleString("ja-JP")}`;
+  }
+
+  return image.kind === "added" ? "・新規の画像" : "・削除された画像";
+}
