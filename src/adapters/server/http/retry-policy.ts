@@ -65,9 +65,15 @@ export function isRetryableOutcome({ status }: AttemptOutcome): boolean {
  * @returns それぞれへの数え方
  */
 export function tallyAttempt(outcome: AttemptOutcome): AttemptTally {
-  const answered = !isRetryableOutcome(outcome);
+  const { status } = outcome;
 
-  return { breaker: outcome.status === 429 ? null : answered, budget: answered };
+  if (status === 429) {
+    return { breaker: null, budget: false };
+  }
+
+  const answered = status !== undefined && status < 500;
+
+  return { breaker: answered, budget: answered };
 }
 
 /**

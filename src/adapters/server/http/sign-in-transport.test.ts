@@ -12,7 +12,9 @@ const ca = Buffer.from("test-ca");
 class Incoming extends EventEmitter {
   statusCode: number | undefined = 200;
   headers = { "retry-after": "2", "set-cookie": ["a=b"] };
-  destroy(error: Error) {
+  outgoing: EventEmitter | undefined;
+  destroy(error = new Error("接続を切りました")) {
+    this.outgoing?.emit("error", error);
     this.emit("error", error);
   }
 }
@@ -44,6 +46,7 @@ function respond(status: number | undefined, ...chunks: Buffer[]) {
   const end = vi.fn();
   request.mockImplementationOnce((_url, _options, receive) => {
     const outgoing = new EventEmitter();
+    incoming.outgoing = outgoing;
     return Object.assign(outgoing, {
       end: end.mockImplementation(() => {
         receive(incoming);
@@ -160,6 +163,40 @@ describe("createSignInTransport", () => {
     await expect(createSignInTransport(config)(url, init)).rejects.toThrow(
       "認証の応答が上限を超えました",
     );
+  });
+
+  it.each([302, 401, 429, 503])(
+    "%i の本文が上限を超えたら、本文を捨てて status とヘッダーを返す",
+    async (status) => {
+      respond(status, Buffer.alloc(65536), Buffer.from("a"));
+      const response = await createSignInTransport(config)(url, init);
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("retry-after")).toBe("2");
+      expect(response.body).toBeNull();
+    },
+  );
+
+  it.each([
+    { status: 429, result: "status を返す" },
+    { status: 200, result: "失敗にする" },
+  ])("$status の本文が途中で切れたら、$result", async ({ status }) => {
+    const reset = new Error("切断");
+    request.mockImplementationOnce((_url, _options, receive) =>
+      Object.assign(new EventEmitter(), {
+        end: () => {
+          const incoming = new Incoming();
+          incoming.statusCode = status;
+          receive(incoming);
+          incoming.emit("data", Buffer.from("a"));
+          incoming.emit("error", reset);
+        },
+      }),
+    );
+    const response = createSignInTransport(config)(url, init);
+
+    if (status === 200) await expect(response).rejects.toBe(reset);
+    else expect((await response).status).toBe(status);
   });
 
   it("送信エラーを呼び出し元に返す", async () => {

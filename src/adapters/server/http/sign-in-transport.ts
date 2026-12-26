@@ -54,25 +54,43 @@ export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
           const status = incoming.statusCode ?? 502;
           const chunks: Buffer[] = [];
           let size = 0;
-          incoming.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > RESPONSE_LIMIT) {
-              incoming.destroy(new Error("認証の応答が上限を超えました"));
-              return;
-            }
-            chunks.push(chunk);
-          });
-          incoming.on("error", reject);
-          incoming.on("end", () => {
+          /**
+           * 受けた status とヘッダーに、本文を付けて返す。
+           *
+           * @param content - 返す本文。無ければ null
+           */
+          const respond = (content: Uint8Array<ArrayBuffer> | null) => {
             const headers = new Headers();
             for (const [name, value] of Object.entries(incoming.headers)) {
               if (typeof value === "string") headers.set(name, value);
             }
-            const body =
+            resolve(new Response(content, { status, headers }));
+          };
+          /**
+           * 本文を読み切れなかった応答を終える。成功の応答は失敗にし、ほかは本文なしで返す。
+           *
+           * @param error - 読み切れなかった理由
+           */
+          const giveUpBody = (error: Error) => {
+            if (status < 300) reject(error);
+            else respond(null);
+          };
+          incoming.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > RESPONSE_LIMIT) {
+              giveUpBody(new Error("認証の応答が上限を超えました"));
+              incoming.destroy();
+              return;
+            }
+            chunks.push(chunk);
+          });
+          incoming.on("error", giveUpBody);
+          incoming.on("end", () => {
+            respond(
               status === 204 || status === 205 || status === 304
                 ? null
-                : new Uint8Array(Buffer.concat(chunks));
-            resolve(new Response(body, { status, headers }));
+                : new Uint8Array(Buffer.concat(chunks)),
+            );
           });
         },
       );

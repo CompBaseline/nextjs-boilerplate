@@ -8,7 +8,7 @@ import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 
-import { type CircuitBreaker, createCircuitBreaker } from "./circuit-breaker";
+import { type AttemptPermit, type CircuitBreaker, createCircuitBreaker } from "./circuit-breaker";
 import { assertNoCredentialHeader, assertSpecWithinScope } from "./data-scope";
 import { DEFAULT_PROFILE, type ResilienceProfile } from "./resilience-profile";
 import { createRetryBudget, type RetryBudget } from "./retry-budget";
@@ -596,15 +596,13 @@ export function createHttpClient({
   /**
    * 試行の結果を、遮断器と再試行の予算へ記録する。
    *
+   * @param permit - この試行に受けた許可
    * @param outcome - 1 回分の試行の結果
    */
-  function recordAttempt(outcome: AttemptOutcome): void {
+  function recordAttempt(permit: AttemptPermit, outcome: AttemptOutcome): void {
     const tally = tallyAttempt(outcome);
 
-    if (tally.breaker !== null) {
-      breaker.record(tally.breaker);
-    }
-
+    permit.settle(tally.breaker);
     budget.record(tally.budget);
   }
 
@@ -614,6 +612,7 @@ export function createHttpClient({
    * @param spec - 呼び出しの指定
    * @param signal - 要求全体の中断信号
    * @param authorization - この要求に付ける認証ヘッダ
+   * @param permit - この試行に受けた許可
    * @returns 成功応答、または再試行の判断に使う失敗の分類
    * @throws 接続先固有の拒否を受け取ったとき。Next.js が通信を取りやめたとき（そのエラーのまま）
    */
@@ -622,6 +621,7 @@ export function createHttpClient({
     spec: RequestSpec<unknown>,
     signal: AbortSignal,
     authorization: Record<string, string>,
+    permit: AttemptPermit,
   ) {
     let response: Response;
     try {
@@ -630,11 +630,11 @@ export function createHttpClient({
       unstable_rethrow(cause);
       const error = cause instanceof Error ? cause : new Error(String(cause));
       const kind = signal.aborted ? ErrorKind.CANCELED : ErrorKind.UNAVAILABLE;
-      recordAttempt({});
+      recordAttempt(permit, {});
       return { status: "failed" as const, response: undefined, error, kind, details: [] };
     }
 
-    recordAttempt({ status: response.status });
+    recordAttempt(permit, { status: response.status });
 
     if (response.ok) {
       return { status: "ok" as const, response };
@@ -665,66 +665,82 @@ export function createHttpClient({
       // 遮断中に投げる `unavailable` で覆うと、直せる入力の誤りが一時的な障害に見える。
       assertRequestTargetWithinBudget(`${url.pathname}${url.search}`, maxUrlBytes);
 
-      if (!breaker.canAttempt()) {
+      const authorization = await authorizationHeader(
+        url,
+        "allowAnonymous" in spec && spec.allowAnonymous === true,
+      );
+      let permit = breaker.tryAcquire();
+
+      if (permit === null) {
         throw createAppError(ErrorKind.UNAVAILABLE, {
           cause: new Error(`接続先が遮断されています: ${spec.path}`),
         });
       }
 
-      const authorization = await authorizationHeader(
-        url,
-        "allowAnonymous" in spec && spec.allowAnonymous === true,
-      );
-      const deadline = now() + profile.overallTimeoutMs;
-      const overall = AbortSignal.timeout(profile.overallTimeoutMs);
-      const retryable = isRetryableMethod(spec.method ?? "GET", spec.idempotent ?? false);
-      let lastFailure: AttemptFailure = {
-        error: new Error(`応答がありません: ${spec.path}`),
-        kind: ErrorKind.UNAVAILABLE,
-        details: [],
-      };
-      let openFailure: AttemptFailure | null = null;
+      try {
+        const deadline = now() + profile.overallTimeoutMs;
+        const overall = AbortSignal.timeout(profile.overallTimeoutMs);
+        const retryable = isRetryableMethod(spec.method ?? "GET", spec.idempotent ?? false);
+        let lastFailure: AttemptFailure = {
+          error: new Error(`応答がありません: ${spec.path}`),
+          kind: ErrorKind.UNAVAILABLE,
+          details: [],
+        };
+        let openFailure: AttemptFailure | null = null;
 
-      for (let count = 1; count <= profile.maxAttempts; count += 1) {
-        const result = await sendAttempt(url, spec, overall, authorization);
-        if (result.status === "ok") {
-          return parse(spec.schema, await readBody(result.response), spec.path);
+        for (let count = 1; count <= profile.maxAttempts; count += 1) {
+          const result = await sendAttempt(url, spec, overall, authorization, permit);
+          if (result.status === "ok") {
+            return parse(spec.schema, await readBody(result.response), spec.path);
+          }
+          const { response } = result;
+          const outcome = { status: response?.status };
+
+          openFailure = leavesAttemptOutcomeOpen(outcome) ? result : openFailure;
+          lastFailure = failureToReport(spec, outcome, result, openFailure);
+
+          const canRetry =
+            retryable &&
+            count < profile.maxAttempts &&
+            isRetryableOutcome(outcome) &&
+            budget.canRetry() &&
+            !overall.aborted;
+
+          if (!canRetry) {
+            break;
+          }
+
+          const delay =
+            retryAfterDelayMs(response?.headers.get("Retry-After") ?? null, wallClockNow()) ??
+            backoffDelayMs(count, random);
+
+          // 待った先が全体の期限を越えるなら、待たずに諦める。期限に間に合わない再試行は
+          // 接続先へ負荷を足すだけで、呼び出し側には何も返せない。
+          if (now() + delay >= deadline) {
+            break;
+          }
+
+          await sleep(delay);
+
+          if (overall.aborted || !budget.canRetry()) {
+            break;
+          }
+
+          permit = breaker.tryAcquire();
+
+          if (permit === null) {
+            break;
+          }
         }
-        const { response } = result;
-        const outcome = { status: response?.status };
 
-        openFailure = leavesAttemptOutcomeOpen(outcome) ? result : openFailure;
-        lastFailure = failureToReport(spec, outcome, result, openFailure);
+        const { error, kind, details } = lastFailure;
 
-        const canRetry =
-          retryable &&
-          count < profile.maxAttempts &&
-          isRetryableOutcome(outcome) &&
-          budget.canRetry() &&
-          !overall.aborted;
-
-        if (!canRetry) {
-          break;
-        }
-
-        const delay =
-          retryAfterDelayMs(response?.headers.get("Retry-After") ?? null, wallClockNow()) ??
-          backoffDelayMs(count, random);
-
-        // 待った先が全体の期限を越えるなら、待たずに諦める。期限に間に合わない再試行は
-        // 接続先へ負荷を足すだけで、呼び出し側には何も返せない。
-        if (now() + delay >= deadline) {
-          break;
-        }
-
-        await sleep(delay);
+        throw createAppError(kind, {
+          cause: details.length === 0 ? error : withErrorDetails(error, details),
+        });
+      } finally {
+        permit?.settle(null);
       }
-
-      const { error, kind, details } = lastFailure;
-
-      throw createAppError(kind, {
-        cause: details.length === 0 ? error : withErrorDetails(error, details),
-      });
     },
   };
 }

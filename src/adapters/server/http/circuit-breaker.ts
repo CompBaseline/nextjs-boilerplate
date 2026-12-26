@@ -2,16 +2,24 @@ import type { ResilienceProfile } from "./resilience-profile";
 
 type BreakerState = "closed" | "open" | "half-open";
 
+/** 遮断器が試行 1 回に渡す許可。受け取った側は、送らずに終わったときも、必ず `settle` を呼ぶ。 */
+export type AttemptPermit = {
+  /**
+   * 試行の結果を伝えて、許可を返す。2 度目からの呼び出しは何もしない。
+   *
+   * @param succeeded - 試行が成功したか。数えない試行は null
+   */
+  settle(succeeded: boolean | null): void;
+};
+
 /** 接続先 1 つ分の遮断器。 */
 export type CircuitBreaker = {
-  /** いま試行してよいか。遮断中なら false。 */
-  canAttempt(): boolean;
   /**
-   * 試行の結果を記録する。
+   * 試行 1 回分の許可を求める。
    *
-   * @param succeeded - 試行が成功したか
+   * @returns 許可。遮断中と、復帰の試行が上限まで出ている間は null
    */
-  record(succeeded: boolean): void;
+  tryAcquire(): AttemptPermit | null;
   /**
    * いまの遮断状態を返す。
    *
@@ -31,6 +39,9 @@ export type CircuitBreaker = {
  * 遮断の解除は時間の経過だけでは決めず、試験的に通した試行の結果で決めます（half-open）。
  * 時間だけで戻すと、復旧していない接続先へ再び全量が流れ込みます。
  *
+ * 結果の返らない試行が枠を占めたままだと、遮断が解けません。そのため、復帰の試行の枠は
+ * `openMs` が過ぎると空きます。
+ *
  * @param config - 失敗率・観測数・遮断時間・復帰試行数
  * @param now - 経過時間をミリ秒で返す時計。呼び出し側が渡す。差だけを見るので単調なものを渡す
  * @returns 作成した遮断器
@@ -40,66 +51,129 @@ export function createCircuitBreaker(
   now: () => number,
 ): CircuitBreaker {
   const window: boolean[] = [];
+  const probes = new Map<AttemptPermit, number>();
   let state: BreakerState = "closed";
+  let period = 0;
   let openedAt = 0;
-  let probesLeft = 0;
+  let recovered = 0;
 
-  /** 遮断へ移行する。窓を空にし、遮断の起点時刻を記録する。 */
+  /**
+   * 状態を移し、それまでの観測と、渡した許可を無効にする。
+   *
+   * @param next - 移る先の状態
+   */
+  function moveTo(next: BreakerState): void {
+    state = next;
+    period += 1;
+    window.length = 0;
+    probes.clear();
+    recovered = 0;
+  }
+
+  /** 遮断へ移行し、遮断の起点時刻を記録する。 */
   function open(): void {
-    state = "open";
+    moveTo("open");
     openedAt = now();
-    window.length = 0;
   }
 
-  /** 遮断を解除して閉状態へ戻す。窓を空にする。 */
-  function close(): void {
-    state = "closed";
-    window.length = 0;
+  /**
+   * 復帰の試行の枠が空いているかを返す。
+   *
+   * @returns 空いていれば true
+   */
+  function hasFreeProbe(): boolean {
+    const held = [...probes.values()].filter((since) => now() - since < config.openMs).length;
+
+    return recovered + held < config.halfOpenProbes;
   }
 
-  return {
-    canAttempt(): boolean {
-      if (state === "open") {
-        if (now() - openedAt < config.openMs) {
-          return false;
-        }
-
-        state = "half-open";
-        probesLeft = config.halfOpenProbes;
-      }
-
-      return true;
-    },
-    record(succeeded: boolean): void {
-      if (state === "half-open") {
-        if (!succeeded) {
-          open();
-          return;
-        }
-
-        probesLeft -= 1;
-
-        if (probesLeft <= 0) {
-          close();
-        }
-
-        return;
-      }
-
-      window.push(succeeded);
-
-      if (window.length < config.sampleSize) {
-        return;
-      }
-
-      const failures = window.filter((outcome) => !outcome).length;
-
-      if (failures / window.length >= config.failureRate) {
+  /**
+   * 試行の成否を数え、遮断するか、遮断を解くかを決める。
+   *
+   * @param succeeded - 試行が成功したか
+   */
+  function observe(succeeded: boolean): void {
+    if (state === "half-open") {
+      if (!succeeded) {
         open();
         return;
       }
 
-      window.shift();
+      recovered += 1;
+
+      if (recovered >= config.halfOpenProbes) {
+        moveTo("closed");
+      }
+
+      return;
+    }
+
+    window.push(succeeded);
+
+    if (window.length < config.sampleSize) {
+      return;
+    }
+
+    const failures = window.filter((outcome) => !outcome).length;
+
+    if (failures / window.length >= config.failureRate) {
+      open();
+      return;
+    }
+
+    window.shift();
+  }
+
+  /**
+   * いまの状態の間だけ有効な許可を作る。
+   *
+   * @returns 作った許可
+   */
+  function grant(): AttemptPermit {
+    const grantedIn = period;
+    let settled = false;
+    const permit: AttemptPermit = {
+      settle(succeeded) {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+
+        if (grantedIn !== period) {
+          return;
+        }
+
+        probes.delete(permit);
+
+        if (succeeded !== null) {
+          observe(succeeded);
+        }
+      },
+    };
+
+    if (state === "half-open") {
+      probes.set(permit, now());
+    }
+
+    return permit;
+  }
+
+  return {
+    tryAcquire(): AttemptPermit | null {
+      if (state === "open") {
+        if (now() - openedAt < config.openMs) {
+          return null;
+        }
+
+        moveTo("half-open");
+      }
+
+      if (state === "half-open" && !hasFreeProbe()) {
+        return null;
+      }
+
+      return grant();
     },
     state(): BreakerState {
       return state;

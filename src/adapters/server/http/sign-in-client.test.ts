@@ -86,6 +86,30 @@ describe("getSignInClient", () => {
     expect(transport).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { status: 429, calls: 21, counted: "数えない" },
+    { status: 401, calls: 20, counted: "成功に数える" },
+  ])("$status は、遮断器では$counted", async ({ status, calls }) => {
+    vi.resetModules();
+    const { getSignInClient: getFreshClient } = await import("./sign-in-client");
+    transport.mockImplementation(async () => new Response(null, { status: 503 }));
+    const post = { method: "POST", path: "/v1/sign-ins", schema: z.unknown() } as const;
+
+    for (let count = 0; count < 19; count += 1) {
+      await getFreshClient()
+        .request(post)
+        .catch(() => undefined);
+    }
+    transport.mockImplementation(async () => new Response(null, { status }));
+    for (let count = 0; count < 2; count += 1) {
+      await getFreshClient()
+        .request(post)
+        .catch(() => undefined);
+    }
+
+    expect(transport).toHaveBeenCalledTimes(calls);
+  });
+
   it("専用の拒否理由がない403は共通の権限エラーにする", async () => {
     transport.mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(send()).rejects.toSatisfy(
