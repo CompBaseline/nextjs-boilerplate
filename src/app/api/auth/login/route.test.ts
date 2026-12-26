@@ -127,13 +127,28 @@ describe("GET", () => {
     expect(startAuthorization).not.toHaveBeenCalled();
   });
 
-  it("登録待ちでも、準備の要求ならログインへ戻す", async () => {
+  it("登録待ちでも、準備の要求なら試行を準備してログインへ戻す", async () => {
     ownedSignInEnabled.mockReturnValue(true);
     prepareBrowserAttempt.mockResolvedValue("browser");
     browserAttemptContext.mockResolvedValue({ stage: "pending" });
     const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=1"));
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(prepareBrowserAttempt).toHaveBeenCalledOnce();
+  });
+
+  it("準備の値が 1 でなければ、登録待ちを登録画面へ送る", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    prepareBrowserAttempt.mockResolvedValue("browser");
+    browserAttemptContext.mockResolvedValue({ stage: "pending" });
+    const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=0"));
+    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+  });
+
+  it("復帰先を指定した要求では、指定があったことを一時状態に残す", async () => {
+    await GET(new Request("http://localhost:3000/api/auth/login?returnUrl=%2Faccount"));
+
+    expect(storeTransaction).toHaveBeenCalledWith({ ...transaction, hasReturnUrl: true });
   });
 
   // ----- 異常系 -----

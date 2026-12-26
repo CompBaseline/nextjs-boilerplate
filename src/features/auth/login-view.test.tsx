@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 import { toSafeReturnUrl } from "@/model/return-url";
@@ -8,10 +9,16 @@ import { toSafeReturnUrl } from "@/model/return-url";
 import { LOGIN_NOTICE } from "./facade/login-notice";
 import { LoginView } from "./login-view";
 
-function sentFields(button: string) {
-  const form = screen.getByRole("button", { name: button }).closest("form");
+function formOf(button: string) {
+  const submitter = screen.getByRole("button", { name: button });
+  const form = submitter.closest("form");
   if (form === null) throw new Error(`「${button}」を持つフォームがありません`);
-  return [...new FormData(form).entries()];
+  return { form, submitter };
+}
+
+function sentFields(button: string) {
+  const { form, submitter } = formOf(button);
+  return [...new FormData(form, submitter).entries()];
 }
 
 describe("LoginView", () => {
@@ -291,6 +298,67 @@ describe("LoginView", () => {
       expect(fields).toContainEqual(["formKey", "current"]);
     },
   );
+
+  it("入力したログイン ID とパスワードを、それぞれの項目名で送る", async () => {
+    const user = userEvent.setup();
+    render(<LoginView notice={null} owned={{ stage: "idle", formKey: "current" }} />);
+    await user.type(screen.getByLabelText("ログイン ID"), "fixture-id");
+    await user.type(screen.getByLabelText("パスワード"), "fixture-password");
+
+    expect(sentFields("ログインする")).toEqual(
+      expect.arrayContaining([
+        ["loginId", "fixture-id"],
+        ["password", "fixture-password"],
+      ]),
+    );
+  });
+
+  it.each([
+    { stage: "totp", button: "最初からやり直す", action: "/api/auth/login" },
+    { stage: "running", button: "最初からやり直す", action: "/api/auth/login" },
+    { stage: "totp", button: "確認する", action: "/api/auth/login" },
+    { stage: "pending", button: "ログアウトする", action: "/api/auth/logout" },
+    { stage: "active", button: "ログアウトする", action: "/api/auth/logout" },
+  ] as const)("$stage の「$button」は $action へ POST で送る", ({ stage, button, action }) => {
+    render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+    const { form } = formOf(button);
+
+    expect(form).toHaveAttribute("method", "post");
+    expect(form).toHaveAttribute("action", action);
+  });
+
+  it.each([
+    {
+      notice: LOGIN_NOTICE.REJECTED,
+      title: "ログインできませんでした",
+      description: "入力を確認して、もう一度ログインしてください。",
+    },
+    {
+      notice: LOGIN_NOTICE.EXPIRED,
+      title: "ログインの有効期限が切れました",
+      description: "最初からログインし直してください。",
+    },
+    {
+      notice: LOGIN_NOTICE.WAIT,
+      title: "時間を置いてお試しください",
+      description: "しばらく待ってから、新しくログインを始めてください。",
+    },
+    {
+      notice: LOGIN_NOTICE.INVALID_INPUT,
+      title: "入力を確認してください",
+      description: "必要な項目を入力してください。",
+    },
+    {
+      notice: LOGIN_NOTICE.ACCOUNT_UNAVAILABLE,
+      title: "このアカウントは利用できません",
+      description: "利用できるアカウントでログインしてください。",
+    },
+  ])("$notice の理由には「$title」と案内する", ({ notice, title, description }) => {
+    render(<LoginView notice={notice} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(title);
+    expect(screen.getByRole("alert")).toHaveTextContent(description);
+  });
 
   it("準備のフォームは、準備の印と復帰先だけを送る", () => {
     render(

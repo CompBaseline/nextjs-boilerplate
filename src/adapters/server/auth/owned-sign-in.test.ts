@@ -83,6 +83,7 @@ function credentials(returnUrl?: string) {
 }
 
 describe("relayOwnedSignIn", () => {
+  // ----- 正常系 -----
   it("登録可能な認証結果を受けた時点では業務ロールを付けない", async () => {
     mocks.startSignIn.mockResolvedValue(authenticated());
 
@@ -140,6 +141,34 @@ describe("relayOwnedSignIn", () => {
     expect(mocks.storeBoundSession.mock.calls[0]?.[0].session.returnUrl).toBe("/checkout?step=2");
   });
 
+  it("受け取ったログイン ID とパスワードを、その順で認証へ渡す", async () => {
+    mocks.startSignIn.mockResolvedValue(authenticated());
+    await relayOwnedSignIn(credentials());
+
+    expect(mocks.startSignIn).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      "fixture",
+      "test-only",
+    );
+  });
+
+  it.each([1, 256])("ログイン ID とパスワードが %d 文字なら認証を始める", async (length) => {
+    mocks.startSignIn.mockResolvedValue(authenticated());
+    const loginId = "i".repeat(length);
+    const password = "p".repeat(length);
+    await relayOwnedSignIn(
+      request({
+        intent: "start",
+        formKey: readBrowserAttempt(browser)?.formKey ?? "",
+        loginId,
+        password,
+      }),
+    );
+
+    expect(mocks.startSignIn).toHaveBeenCalledWith(expect.any(String), loginId, password);
+  });
+
+  // ----- 異常系 -----
   it("GBP に指定された待機中は次の試行を送らない", async () => {
     mocks.startSignIn.mockRejectedValue(new SignInRejection("wait", Date.now() + 10_000));
 
@@ -147,7 +176,7 @@ describe("relayOwnedSignIn", () => {
     expect((await relayOwnedSignIn(credentials())).headers.get("location")).toContain("error=wait");
     expect(mocks.startSignIn).toHaveBeenCalledOnce();
   });
-  // ----- 異常系 -----
+
   it("所有ログインを構成しない場合は認証口を閉じる", async () => {
     mocks.localSignIn.mockReturnValue(null);
 
@@ -206,6 +235,12 @@ describe("relayOwnedSignIn", () => {
     { name: "ログイン ID なし", fields: {} },
     { name: "パスワードなし", fields: { loginId: "sample" } },
     { name: "余分な項目", fields: { loginId: "sample", password: "sample", extra: "input" } },
+    { name: "ログイン ID が別名", fields: { other: "sample", password: "sample" } },
+    { name: "パスワードが別名", fields: { loginId: "sample", other: "sample" } },
+    {
+      name: "復帰先と余分な項目",
+      fields: { loginId: "sample", password: "sample", returnUrl: "/checkout", extra: "input" },
+    },
     { name: "空のログイン ID", fields: { loginId: "", password: "sample" } },
     { name: "長いログイン ID", fields: { loginId: "x".repeat(257), password: "sample" } },
     { name: "空のパスワード", fields: { loginId: "sample", password: "" } },
@@ -265,6 +300,38 @@ describe("relayOwnedSignIn", () => {
       }),
     );
     expect(response.headers.get("location")).toContain("error=invalid-input");
+    expect(mocks.continueSignIn).not.toHaveBeenCalled();
+  });
+
+  it("認証コードの項目が別名なら、入力不備として上流へ送らない", async () => {
+    const response = await relayOwnedSignIn(
+      request({
+        intent: "continue",
+        formKey: readBrowserAttempt(browser)?.formKey ?? "",
+        other: "012345",
+      }),
+    );
+    expect(response.headers.get("location")).toContain("error=invalid-input");
+    expect(mocks.continueSignIn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "やり直し", fields: { intent: "reset" } },
+    { name: "認証コード", fields: { intent: "continue", code: "012345" } },
+  ])("余分な項目のある$nameは400を返し、試行を進めない", async ({ fields }) => {
+    mocks.startSignIn.mockResolvedValue({
+      status: "challenge",
+      continuation: "next",
+      expiresAt: authenticated().expiresAt,
+    });
+    await relayOwnedSignIn(credentials());
+    const previous = readBrowserAttempt(browser);
+    const response = await relayOwnedSignIn(
+      request({ ...fields, formKey: previous?.formKey ?? "", extra: "input" }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(readBrowserAttempt(browser)).toEqual(previous);
     expect(mocks.continueSignIn).not.toHaveBeenCalled();
   });
 
