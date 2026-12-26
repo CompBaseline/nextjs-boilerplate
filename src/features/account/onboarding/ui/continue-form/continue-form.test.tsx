@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { RegistrationContinueForm } from "./continue-form";
@@ -16,6 +17,18 @@ describe("RegistrationContinueForm", () => {
     expect(form).toHaveAttribute("method", "post");
     expect(form).toHaveAttribute("action", "/api/auth/callback");
     expect([...new FormData(form, button).entries()]).toEqual([["attempt", "current-attempt"]]);
+  });
+
+  it.each([false, true])("再試行が %s のとき、押すとフォームを 1 回送る", async (retry) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+    const { container } = render(
+      <RegistrationContinueForm attempt="current-attempt" retry={retry} />,
+    );
+    container.addEventListener("submit", onSubmit);
+    await user.click(screen.getByRole("button", { name: "ログインを続ける" }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it("再試行のときだけ、完了できなかったことを案内する", () => {

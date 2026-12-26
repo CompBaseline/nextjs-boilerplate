@@ -35,7 +35,6 @@ async function renderPage(searchParams: { returnUrl?: string; retry?: string } =
 }
 
 describe("OnboardingPage", () => {
-  // ----- 正常系 -----
   it("登録が済んだ主体には、現在の試行を持つログイン継続の操作を出す", async () => {
     const container = await renderPage();
 
@@ -58,6 +57,7 @@ describe("OnboardingPage", () => {
 
   it.each([
     { retry: "1", shown: 1 },
+    { retry: "0", shown: 0 },
     { retry: undefined, shown: 0 },
   ])("retry が $retry のとき、再試行の案内を $shown 件出す", async ({ retry, shown }) => {
     await renderPage({ retry });
@@ -82,12 +82,22 @@ describe("OnboardingPage", () => {
     expect([...new Set(requireUnregisteredUser.mock.calls.flat())]).toEqual([to]);
   });
 
-  it("登録の可否が分かるまで、見出しと待機表示を出す", async () => {
-    requireUnregisteredUser.mockReturnValue(new Promise(() => undefined));
+  it("登録の可否が分かるまで見出しと待機表示を出し、分かればログイン継続の操作に替える", async () => {
+    let settle: (status: string) => void = () => undefined;
+    requireUnregisteredUser.mockReturnValue(
+      new Promise<string>((resolve) => {
+        settle = resolve;
+      }),
+    );
     const container = await renderPage();
 
     expect(screen.getByRole("heading", { level: 1, name: "登録" })).toBeVisible();
     expect(container.querySelector('[data-slot="skeleton"]')).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "ログインを続ける" })).not.toBeInTheDocument();
+
+    await act(async () => settle("ready"));
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ログインを続ける" })).toBeVisible();
   });
 
   it("a11y 違反を持たない", async () => {
@@ -98,12 +108,12 @@ describe("OnboardingPage", () => {
     ).toEqual([]);
   });
 
-  // ----- 異常系 -----
-  it("登録用の session が無ければ、登録の入力もログイン継続の操作も出さない", async () => {
+  it("登録用の session が無ければ、待機表示を消して見出しだけを残す", async () => {
     verifyRegistrationSession.mockResolvedValue(null);
-    await renderPage();
+    const container = await renderPage();
 
     expect(screen.getByRole("heading", { level: 1, name: "登録" })).toBeVisible();
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeInTheDocument();
     expect(screen.queryByText("登録の入力")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "ログインを続ける" })).not.toBeInTheDocument();
   });

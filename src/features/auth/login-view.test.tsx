@@ -313,6 +313,14 @@ describe("LoginView", () => {
     );
   });
 
+  it("入力した認証コードを、先頭の 0 も含めて送る", async () => {
+    const user = userEvent.setup();
+    render(<LoginView notice={null} owned={{ stage: "totp", formKey: "current" }} />);
+    await user.type(screen.getByLabelText("認証コード"), "012345");
+
+    expect(sentFields("確認する")).toContainEqual(["code", "012345"]);
+  });
+
   it.each([
     { stage: "totp", button: "最初からやり直す", action: "/api/auth/login" },
     { stage: "running", button: "最初からやり直す", action: "/api/auth/login" },

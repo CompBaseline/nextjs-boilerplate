@@ -145,11 +145,15 @@ describe("GET", () => {
     expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
   });
 
-  it("復帰先を指定した要求では、指定があったことを一時状態に残す", async () => {
-    await GET(new Request("http://localhost:3000/api/auth/login?returnUrl=%2Faccount"));
+  it.each(["/account", "/"])(
+    "復帰先に %s を指定した要求では、指定があったことを一時状態に残す",
+    async (returnUrl) => {
+      const query = new URLSearchParams({ returnUrl });
+      await GET(new Request(`http://localhost:3000/api/auth/login?${query}`));
 
-    expect(storeTransaction).toHaveBeenCalledWith({ ...transaction, hasReturnUrl: true });
-  });
+      expect(storeTransaction).toHaveBeenCalledWith({ ...transaction, hasReturnUrl: true });
+    },
+  );
 
   // ----- 異常系 -----
   it.each([
@@ -165,10 +169,10 @@ describe("GET", () => {
     expect(prepareBrowserAttempt).not.toHaveBeenCalled();
   });
 
-  it("試行を準備できなければ 503 を返す", async () => {
+  it.each(["", "?prepare=1"])("試行を準備できなければ 503 を返す（条件「%s」）", async (query) => {
     ownedSignInEnabled.mockReturnValue(true);
     prepareBrowserAttempt.mockResolvedValue(null);
-    const response = await GET(new Request("http://localhost:3000/api/auth/login"));
+    const response = await GET(new Request(`http://localhost:3000/api/auth/login${query}`));
     expect(response.status).toBe(503);
     expect(startAuthorization).not.toHaveBeenCalled();
   });
