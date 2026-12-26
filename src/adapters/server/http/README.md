@@ -28,7 +28,7 @@ are added here, only those modules go back to `integration`.
 | [`public-client.ts`](public-client.ts) | `integration` | The connection point for what can be fetched without naming a principal |
 | [`request.ts`](request.ts) | `integration` | Calls the external API. Also holds the header name that carries the idempotency key |
 | [`user-scoped-client.ts`](user-scoped-client.ts) | `integration` | The connection point for what is tied to a principal. The only place the credential getter is passed |
-| [`retry-policy.ts`](retry-policy.ts) | `unit` | Decides from the status whether to retry, and whether an attempt left the outcome open |
+| [`retry-policy.ts`](retry-policy.ts) | `unit` | Decides from the status whether to retry, how an attempt is counted, and whether it left the outcome open |
 | [`search-params.ts`](search-params.ts) | `unit` | Maps a query to raw values |
 | [`circuit-breaker.ts`](circuit-breaker.ts) | `unit` | Cuts off a target by failure rate. The caller passes the clock |
 | [`retry-budget.ts`](retry-budget.ts) | `unit` | The retry budget. No retries once it is used up |
@@ -42,6 +42,30 @@ are added here, only those modules go back to `integration`.
 - Resilience settings replaced per target (because how much degradation is tolerable varies with the target's nature; `ResilienceProfile`)
 
 - One connection point per pair of target and classification (the circuit breaker and retry budget live inside the client as state, so splitting clients toward the same target splits the judgment of degradation)
+
+## How an Attempt Is Counted
+
+Each attempt is counted by the status it received, on every connection point, the sign-in one included.
+
+| Result of the attempt | Circuit breaker | Retry budget |
+| --- | --- | --- |
+| 2xx, 3xx, and 4xx other than 429 | Success | Success |
+| 429 | Not counted | Failure |
+| 5xx, or no response | Failure | Failure |
+| Called off by Next.js | Not counted | Not counted |
+
+- **A rejection is an answer.** The breaker asks whether the target can respond, and a 4xx shows that it can. Counting it as
+  a failure would let one user's requests for something that does not exist cut off everyone who shares the breaker
+- **A 429 does not say whose limit was reached.** The status alone cannot tell a limit on one user from one on the whole
+  target, so it neither cuts everyone off nor counts as evidence of recovery while half-open. The budget still falls, so
+  retries stop when throttling continues. If the target's contract defines 429 as overload of the whole target, count it as a
+  failure of the breaker too
+- **A request that Next.js called off says nothing about the target.** While Next.js prerenders a static shell, it holds back a
+  `fetch` that is not cached, and rejects it with an error of its own once the shell is complete. The request was never sent.
+  Counting it would let a burst of shell rebuilds, such as repeated cart updates, cut off a healthy target. The error is told
+  apart with `unstable_rethrow` and thrown as is, without a retry
+- **What is reported to the caller does not change the count.** This holds when `classifyRejectedResponse` turns a
+  response into an error of its own, and when a resend that received 409 is reported as the open outcome of an earlier attempt
 
 ## What Does Not Belong Here
 
