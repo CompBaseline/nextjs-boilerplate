@@ -149,14 +149,17 @@ describe("proxy", () => {
   it("登録用セッションは登録画面へ進め、他の保護画面からは登録画面へ戻す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: null });
     expect((await proxy(request("/onboarding", "pending"))).headers.get("location")).toBeNull();
-    expect((await proxy(request("/mypage", "pending"))).headers.get("location")).toBe(
-      "http://localhost:3000/onboarding",
-    );
+
+    const sentBack = await proxy(request("/mypage", "pending"));
+
+    expect(sentBack.status).toBe(307);
+    expect(sentBack.headers.get("location")).toBe("http://localhost:3000/onboarding");
   });
   // sample:replace-with
   // = it("登録用セッションでは保護画面からログインへ戻す", async () => {
   // =   readOptimisticSession.mockResolvedValue({ ...session, role: null });
   // =   const response = await proxy(request("/account", "pending"));
+  // =   expect(response.status).toBe(307);
   // =   expect(response.headers.get("location")).toBe("http://localhost:3000/login");
   // = });
   // sample:replace-end
@@ -468,6 +471,7 @@ describe("proxy", () => {
 
     const response = await proxy(request("/admin/reports", "sealed"));
 
+    expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("http://localhost:3000/");
   });
 
