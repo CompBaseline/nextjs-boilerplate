@@ -3,10 +3,11 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "../lib/test";
 
 const CART_PATH = "/cart";
-const SHIPMENTS_PATH = "/admin/shipments";
+const SHIPMENTS_PATH = "/admin/shipments?from=form";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
 const FAILURE_TITLE = "数量を変更できませんでした";
+const ENABLED_INCREASE = { name: /を 1 つ増やす$/, disabled: false };
 
 /**
  * 画面がつながる前の状態で開き、つながる前に行う操作を走らせる。
@@ -35,9 +36,8 @@ async function openBeforeHydration(
   try {
     const opened = await page.goto(path, { waitUntil: "commit" });
 
+    await expect.poll(() => heldCount).toBeGreaterThan(0);
     await run(opened);
-
-    expect(heldCount).toBeGreaterThan(0);
   } finally {
     release();
   }
@@ -50,9 +50,7 @@ async function openBeforeHydration(
  * @param productId - 送る商品。省くと画面が持つ値のまま送る
  */
 async function submitIncrease(page: Page, productId?: string): Promise<void> {
-  const increase = page
-    .getByRole("button", { name: /を 1 つ増やす$/ })
-    .and(page.locator(":enabled"));
+  const increase = page.getByRole("button", ENABLED_INCREASE);
   const form = page.locator("form").filter({ has: increase }).first();
 
   if (productId !== undefined) {
@@ -104,14 +102,23 @@ test("画面がつながる前に送信しても、画面全体が返る", async
 });
 
 test("画面がつながる前の送信が失敗しても、理由が画面に出る", async ({ page }) => {
+  const reason = "対象が見つかりません。";
+  const submittedLine = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", ENABLED_INCREASE) })
+    .first();
+
   await openBeforeHydration(page, CART_PATH, async (opened) => {
     expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
     await submitIncrease(page, "absent");
-    await expect(page.getByText(FAILURE_TITLE)).toBeVisible();
-    await expect(page.getByText("対象が見つかりません。")).toBeVisible();
+    await expect(submittedLine.getByText(FAILURE_TITLE)).toBeVisible();
+    await expect(submittedLine.getByText(reason)).toBeVisible();
+    await expect(page.getByText(FAILURE_TITLE)).toHaveCount(1);
   });
 
   await expectsHydrated(page);
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(submittedLine.getByText(reason)).toBeVisible();
 });
 
 test("ログインが切れた後、画面がつながる前に送信しても、ログイン画面が開く", async ({
@@ -125,10 +132,12 @@ test("ログインが切れた後、画面がつながる前に送信しても�
     const ship = page.getByRole("button", { name: "発送する", exact: true }).first();
 
     await expect(ship).toBeVisible();
-    await context.clearCookies();
+    await context.clearCookies({ name: "auth_session" });
     await ship.click();
 
     await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent(SHIPMENTS_PATH)}`);
     await expect(page.getByRole("heading", { level: 1, name: "ログイン" })).toBeVisible();
   });
+
+  await page.waitForLoadState("load");
 });
