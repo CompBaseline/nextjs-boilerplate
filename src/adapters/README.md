@@ -214,6 +214,10 @@ Only the single round trip that establishes a session, before any cookie exists,
 Setting `allowAnonymous` wrongly fails neither the types nor any check. Set it on an operation that needs authentication and the times a credential
 could not be obtained are also sent anonymously, and **the only way to notice is when the backend returns 401**.
 
+**An operation that needs a signed-in principal does not decide from a fetch that sets `allowAnonymous`.** When the session has ended,
+that fetch succeeds with the anonymous principal's value, and the operation stops on that value before it reaches the request that would
+fail with `unauthenticated`.
+
 **Do not attach credentials to a destination whose origin differs from the connection target.** A request given an absolute URL leaves the connection target, so attaching
 credentials would hand them to that destination. The destination can come from an outside response such as Discovery, and a
 convention of passing only relative paths does not stop it, so the request boundary compares origins to decide.
