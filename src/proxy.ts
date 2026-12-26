@@ -274,18 +274,35 @@ async function openCors(request: NextRequest, origin: string): Promise<NextRespo
 }
 
 /**
- * Server Action の呼び出しかを判定する。
+ * client router が送る Server Action の呼び出しかを判定する。
  *
  * @remarks
- * Next.js が action として扱う POST だけを含めます。それ以外の method は `Next-Action` を
- * 載せていても action として処理されないため、含めるとヘッダを足すだけで画面の前捌きを外せることに
- * なります。
+ * client の JavaScript を読み終える前に送られた form は、`Next-Action` を持たないので含みません。
+ * POST 以外の method は `Next-Action` を載せていても action として処理されないため、含めるとヘッダを
+ * 足すだけで画面の前捌きを外せることになります。
  *
  * @param request - 受信した要求
  * @returns POST で `Next-Action` を載せていれば true
  */
 function isServerActionCall(request: NextRequest): boolean {
   return request.method === "POST" && request.headers.has("next-action");
+}
+
+/**
+ * 要求を別の画面へ送り返す。
+ *
+ * @remarks
+ * form の送信には 303 を返します。307 では method と本文が保たれ、その action を持たない画面へ
+ * POST が届きます。
+ *
+ * @param request - 受信した要求
+ * @param destination - 送り先
+ * @returns 読み取りなら 307、それ以外なら 303 のリダイレクト
+ */
+function sendBack(request: NextRequest, destination: URL): NextResponse {
+  const isRead = request.method === "GET" || request.method === "HEAD";
+
+  return NextResponse.redirect(destination, isRead ? 307 : 303);
 }
 
 /**
@@ -313,20 +330,20 @@ async function authorize(request: NextRequest): Promise<NextResponse> {
     const login = new URL(LOGIN_PATH, url);
     login.searchParams.set("returnUrl", toSafeReturnUrl(`${url.pathname}${url.search}`));
 
-    return NextResponse.redirect(login);
+    return sendBack(request, login);
   }
 
   if (session.role === null) {
     // sample:replace-begin
     return url.pathname === "/onboarding"
       ? NextResponse.next()
-      : NextResponse.redirect(new URL("/onboarding", url));
+      : sendBack(request, new URL("/onboarding", url));
     // sample:replace-with
-    // = return NextResponse.redirect(new URL(LOGIN_PATH, url));
+    // = return sendBack(request, new URL(LOGIN_PATH, url));
     // sample:replace-end
   }
   if (!hasAllowedRole(session, allowed)) {
-    return NextResponse.redirect(new URL(FALLBACK_PATH, url));
+    return sendBack(request, new URL(FALLBACK_PATH, url));
   }
 
   return NextResponse.next();
