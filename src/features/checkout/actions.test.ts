@@ -147,14 +147,21 @@ describe("placeOrderAction", () => {
   });
 
   it("承知の合図があれば、値の変わった明細を置き直してから購入する", async () => {
+    const changed = PARTIALLY_ORDERABLE_CART.lines.find(({ issues }) =>
+      issues.includes("priceIncreased"),
+    );
+    const accepted = { ...changed, issues: [] };
     getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    getSignedInCart.mockResolvedValueOnce(ORDERABLE_CART);
+    getSignedInCart.mockResolvedValueOnce({ ...PARTIALLY_ORDERABLE_CART, lines: [accepted] });
 
     await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }));
 
-    expect(setMyCartItem).toHaveBeenCalledWith("0195f0c2-0000-7000-8000-000000000005", 1);
+    expect(setMyCartItem).toHaveBeenCalledExactlyOnceWith(
+      "0195f0c2-0000-7000-8000-000000000005",
+      1,
+    );
     expect(createPurchase).toHaveBeenCalledWith(
-      ORDERABLE_CART.lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+      [{ productId: "0195f0c2-0000-7000-8000-000000000005", quantity: 1 }],
       KEY,
       null,
     );
@@ -222,6 +229,7 @@ describe("placeOrderAction", () => {
     const { state } = await run(formDataOf());
 
     expect(state).toMatchObject({ status: "error", formError: expect.stringContaining("金額") });
+    expect(setMyCartItem).not.toHaveBeenCalled();
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
@@ -256,6 +264,7 @@ describe("placeOrderAction", () => {
       formError: expect.stringContaining("購入できる商品がありません"),
       status: "error",
     });
+    expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("在庫や価格が確定の瞬間に変わったときは、確かめ直させる", async () => {
@@ -338,11 +347,12 @@ describe("placeOrderAction", () => {
     expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
   });
 
-  it("それ以外の失敗は分類ごとの文言で返す", async () => {
+  it("それ以外の失敗は、分類とその文言を付けて返す", async () => {
     createPurchase.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
     expect((await run(formDataOf())).state).toMatchObject({
       formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: ErrorKind.UNAVAILABLE,
       status: "error",
     });
   });
@@ -364,6 +374,17 @@ describe("placeOrderAction", () => {
   it("置き直しで認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
     getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
     setMyCartItem.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
+
+    expect(await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }))).toEqual({
+      to: "/login?returnUrl=%2Fcheckout",
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
+  it("置き直した後の読み直しで認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
+    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
+    getSignedInCart.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
+    setMyCartItem.mockResolvedValue(undefined);
 
     expect(await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }))).toEqual({
       to: "/login?returnUrl=%2Fcheckout",

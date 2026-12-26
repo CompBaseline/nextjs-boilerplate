@@ -136,32 +136,79 @@ describe("getSignedInCart", () => {
   // ----- 正常系 -----
   it("認証済みの主体のカートを、表示用の明細へ写す", async () => {
     getAccessToken.mockResolvedValue("access-token");
+    serveJson(CART_URL, {
+      ...wireCart,
+      items: [
+        {
+          ...wireCart.items[0],
+          issues: ["priceIncreased", "insufficientStock"],
+          availableQuantity: 2,
+        },
+      ],
+    });
+
+    expect(await getSignedInCart()).toEqual({
+      lines: [
+        {
+          productId: PRODUCT_ID,
+          name: "ワイヤレスイヤホン",
+          imageUrl: "https://media.example.test/products/abc.png",
+          unitPrice: "19.99",
+          quantity: 3,
+          issues: ["priceIncreased", "insufficientStock"],
+          availableQuantity: 2,
+        },
+      ],
+      subtotalAmount: 5997,
+    });
+  });
+
+  it("ゲストの識別子が残っていても、資格情報だけを載せて送る", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    readCartSession.mockResolvedValue(TOKEN);
     const requests = serveJson(CART_URL, wireCart);
 
-    const cart = await getSignedInCart();
+    await getSignedInCart();
 
-    expect(cart.lines).toMatchObject([{ productId: PRODUCT_ID, quantity: 3 }]);
     expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-token");
+    expect(requests[0]?.headers.get("X-Cart-Session")).toBeNull();
+  });
+
+  it("続けて読んでも前の応答を使い回さず、読んだ時点のカートを返す", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    serveJson(CART_URL, wireCart);
+    await getSignedInCart();
+    const requests = serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
+
+    expect(await getSignedInCart()).toEqual({ lines: [], subtotalAmount: 0 });
+    expect(requests).toHaveLength(1);
   });
 
   // ----- 異常系 -----
-  it("資格情報が無ければ、空のカートが返る接続先でも送らず unauthenticated で落とす", async () => {
-    readCartSession.mockResolvedValue(TOKEN);
-    const requests = serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
+  it.each([
+    ["無い", null],
+    ["残っている", TOKEN],
+  ])(
+    "資格情報が無ければ、ゲストの識別子が%sときも送らず unauthenticated で落とす",
+    async (_presence, guest) => {
+      readCartSession.mockResolvedValue(guest);
+      const requests = serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
 
-    await expect(getSignedInCart()).rejects.toSatisfy(
-      (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
-    );
-    expect(requests).toHaveLength(0);
-  });
+      await expect(getSignedInCart()).rejects.toSatisfy(
+        (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
+      );
+      expect(requests).toHaveLength(0);
+    },
+  );
 
-  it("接続先が 401 を返したら unauthenticated で落とす", async () => {
+  it("接続先が 401 を返したら、送り直さず unauthenticated で落とす", async () => {
     getAccessToken.mockResolvedValue("access-token");
-    serveStatus("get", CART_URL, 401);
+    const requests = serveStatus("get", CART_URL, 401);
 
     await expect(getSignedInCart()).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
     );
+    expect(requests).toHaveLength(1);
   });
 });
 
