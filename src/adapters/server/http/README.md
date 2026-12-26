@@ -64,6 +64,11 @@ Each attempt is counted by the status it received, on every connection point, th
   `fetch` that is not cached, and rejects it with an error of its own once the shell is complete. The request was never sent.
   Counting it would let a burst of shell rebuilds, such as repeated cart updates, cut off a healthy target. The error is told
   apart with `unstable_rethrow` and thrown as is, without a retry
+- **While half-open, only `halfOpenProbes` attempts go out at a time.** The breaker hands out one permit per attempt, and a
+  request that gets none fails at once as `unavailable`. An attempt that is not counted gives its permit back, and a result
+  from before the break counts for nothing
+- **A retry is decided again after the wait.** The breaker may have opened, or the budget may have run out, while the request
+  was waiting. It then stops there and reports the failure it already has
 - **What is reported to the caller does not change the count.** This holds when `classifyRejectedResponse` turns a
   response into an error of its own, and when a resend that received 409 is reported as the open outcome of an earlier attempt
 
