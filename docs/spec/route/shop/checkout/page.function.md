@@ -95,4 +95,5 @@ The cart shown in the outer frame is refetched too.
 | The usable coupons cannot be fetched | The coupon field says so in one sentence. Placing the order without a coupon still works |
 | The chosen coupon is refused at confirmation | The reason is shown next to the confirm operation and on the coupon field. The candidates are fetched again and nothing is chosen |
 | The cart cannot be read or updated while submitting, so no order is sent | The reason is shown next to the confirm operation. The screen and the idempotency key are kept; when an earlier outcome is open, it stays open |
+| The session has ended when the order is submitted | Sent to login, returning to this screen |
 | The order does not go through | The reason is shown next to the confirm operation. The screen is kept |

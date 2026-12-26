@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { RedirectType, redirect } from "next/navigation";
 import { z } from "zod";
 
-import { getMyCart, removeMyCartItem, setMyCartItem } from "@/adapters/server/api/cart";
+import { getSignedInCart, removeMyCartItem, setMyCartItem } from "@/adapters/server/api/cart";
 import { createPurchase, PURCHASE_COUPON_FIELD } from "@/adapters/server/api/purchases";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
@@ -187,7 +187,7 @@ export async function placeOrderAction(
   let cart: Cart;
 
   try {
-    cart = await getMyCart();
+    cart = await getSignedInCart();
 
     if (hasPriceChangedLines(cart)) {
       if (!accepted) {
@@ -195,7 +195,7 @@ export async function placeOrderAction(
       }
 
       await acceptPriceChanges(priceChangedLines(cart));
-      cart = await getMyCart();
+      cart = await getSignedInCart();
     }
   } catch (error) {
     return unsentFailureState(error);
