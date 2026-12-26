@@ -41,6 +41,19 @@ describe("createCompareClient", () => {
     ]);
   });
 
+  it("同じ比較の別の画像は、それぞれを 1 度ずつ取りに行く", async () => {
+    fetchStub.mockImplementation(
+      async (url) =>
+        new Response(new URL(String(url), "http://viewer.example.test").searchParams.get("sha")),
+    );
+    const client = createCompareClient("abc");
+
+    const blobs = await Promise.all(["x", "y", "x", "y"].map((sha) => client.image("7:a:b", sha)));
+
+    expect(await Promise.all(blobs.map((blob) => blob.text()))).toEqual(["x", "y", "x", "y"]);
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+  });
+
   it("別の比較を開いたら、前の画像を手放す", async () => {
     fetchStub.mockImplementation(async () => new Response("画素"));
     const client = createCompareClient("abc");

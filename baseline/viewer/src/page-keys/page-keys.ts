@@ -9,6 +9,8 @@ export type PageKey = {
   readonly key: string;
   /** 押し続けて、繰り返し届いたものか。 */
   readonly repeated: boolean;
+  /** Shift と一緒に押したか。 */
+  readonly shifted: boolean;
 };
 
 /**
@@ -28,7 +30,7 @@ export function isComposing(event: {
  * 画面のどこに居ても効くキーを受け取る。
  *
  * @remarks
- * 文字を入れる欄に居るとき、修飾キーと一緒に押したとき、ほかが先に使ったときは受け取らない。
+ * 文字を入れる欄に居るとき、Shift 以外の修飾キーと一緒に押したとき、ほかが先に使ったときは受け取らない。
  *
  * @param onPageKey - 押されたキーを受け取る。使ったら true を返し、ブラウザーの動きを止める
  */
@@ -39,7 +41,7 @@ export function usePageKeys(onPageKey: (pressed: PageKey) => boolean): void {
     if (isTextEntry(event.target)) return;
 
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (onPageKey({ key, repeated: event.repeat })) event.preventDefault();
+    if (onPageKey({ key, repeated: event.repeat, shifted: event.shiftKey })) event.preventDefault();
   });
 
   useEffect(() => {

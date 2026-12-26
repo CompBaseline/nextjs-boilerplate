@@ -26,6 +26,9 @@ E2E_REVIEW_PORT ?= 3200
 PR ?=
 VRT_COMPARE_PORT ?= 6206
 VRT_COMPARE_HOST ?= 127.0.0.1
+export PR
+export VRT_COMPARE_PORT
+export VRT_COMPARE_HOST
 
 vrt-review:
 	@pnpm exec tsx scripts/review vrt \
@@ -36,8 +39,7 @@ e2e-review:
 		--branch "$(BRANCH)" --only "$(E2E_ONLY)" --run "$(RUN)" --port $(E2E_REVIEW_PORT)
 
 vrt-compare:
-	@pnpm exec tsx scripts/vrt-compare \
-		--pr "$(PR)" --port "$(VRT_COMPARE_PORT)" --host "$(VRT_COMPARE_HOST)"
+	@pnpm exec tsx scripts/vrt-compare
 
 review-clean:
 	@pnpm exec tsx scripts/review clean

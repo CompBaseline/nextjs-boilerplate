@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type Ref, useEffect, useRef } from "react";
 
 import { cn } from "@/components/cn";
 import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
@@ -18,6 +18,8 @@ export type ImageStageProps = {
   readonly view: StageView;
   /** 面の幅に収めるか。収めないときは、撮ったときの大きさで見せる。 */
   readonly fit: boolean;
+  /** スクロールする面を受け取る。 */
+  readonly scrollRef?: Ref<HTMLElement>;
 };
 
 const FRAME = {
@@ -32,7 +34,7 @@ const FRAME = {
  * @remarks
  * 見せない画像も消さずに隠しておく。入れ替えたときに位置も大きさも動かず、差だけが動いて見える。
  */
-export function ImageStage({ name, pair, view, fit }: ImageStageProps) {
+export function ImageStage({ name, pair, view, fit, scrollRef }: ImageStageProps) {
   const sizes = [pair.before, pair.after].filter((picture) => picture !== null);
   const width = Math.max(...sizes.map((picture) => picture.width));
 
@@ -41,6 +43,7 @@ export function ImageStage({ name, pair, view, fit }: ImageStageProps) {
       aria-label="画像"
       className="min-h-60 flex-1 bg-muted p-4 md:min-h-0"
       orientation="both"
+      ref={scrollRef}
     >
       <div
         className={cn("grid border-2 bg-background", FRAME[view])}

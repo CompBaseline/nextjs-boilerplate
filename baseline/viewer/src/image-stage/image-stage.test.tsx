@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { ImagePair } from "../use-image-pair/use-image-pair";
 import { ImageStage } from "./image-stage";
@@ -44,6 +45,7 @@ describe("ImageStage", () => {
 
     for (const name of [BEFORE, AFTER, DIFF]) {
       const picture = screen.getByRole("img", { name });
+      expect(picture).toHaveClass("col-start-1", "row-start-1");
       if (name === shown) expect(picture).not.toHaveClass("invisible");
       else expect(picture).toHaveClass("invisible");
     }
@@ -71,6 +73,12 @@ describe("ImageStage", () => {
     expect(screen.getAllByRole("img").map((picture) => picture.getAttribute("alt"))).toEqual([
       AFTER,
     ]);
+  });
+
+  it("アクセシビリティの違反が無い", async () => {
+    const { container } = render(<ImageStage fit name="a" pair={pair} view="diff" />);
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("違う所の画素を描く", () => {

@@ -101,11 +101,11 @@ describe("isAllowedHost", () => {
 });
 
 describe("isAllowedCall", () => {
-  it("宛先、合言葉、送り元がそろった書き込みを通す", () => {
+  it("宛先、合言葉、送り元がそろった、比較を開く POST を通す", () => {
     expect(isAllowedCall(call, policy)).toBe(true);
   });
 
-  it("読み取りは、送り元が無くても通す", () => {
+  it("画像を読む GET は、送り元が無くても通す", () => {
     expect(isAllowedCall({ ...call, method: "GET", origin: undefined }, policy)).toBe(true);
   });
 
@@ -114,13 +114,13 @@ describe("isAllowedCall", () => {
     { name: "合言葉が無い", change: { token: undefined } },
     { name: "合言葉が短い", change: { token: "合" } },
     { name: "合言葉の長さだけが同じ", change: { token: "合言枼" } },
-  ])("$name なら、読み取りも書き込みも断る", ({ change }) => {
+  ])("$name なら、比較を開く POST も画像を読む GET も断る", ({ change }) => {
     expect(isAllowedCall({ ...call, ...change }, policy)).toBe(false);
     expect(isAllowedCall({ ...call, ...change, method: "GET" }, policy)).toBe(false);
   });
 
   it.each([undefined, "null", "https://other.example.test"])(
-    "送り元が %s の書き込みを断る",
+    "送り元が %s の、比較を開く POST を断る",
     (origin) => {
       expect(isAllowedCall({ ...call, origin }, policy)).toBe(false);
     },

@@ -18,6 +18,9 @@ const REPOSITORY_ROOT = resolve(import.meta.dirname, "..");
 // ESLint の設定一式を読み込むため、既定の 5 秒では足りない。
 const TIMEOUT_MS = 120_000;
 
+// ESLint の重大度。警告は終了コードを変えないので、違反に数えない。
+const ERROR = 2;
+
 /**
  * 仮のソースを ESLint に掛け、指定した境界の規則が出した文面を返す。
  *
@@ -36,7 +39,7 @@ async function boundaryErrorsOf(
   const [result] = await eslint.lintText(source, { filePath });
 
   return (result?.messages ?? [])
-    .filter((message) => message.ruleId === ruleId)
+    .filter((message) => message.ruleId === ruleId && message.severity === ERROR)
     .map((message) => message.message);
 }
 
@@ -92,8 +95,10 @@ describe("道具の置き場への依存", () => {
   // ----- 異常系 -----
   it.each([
     ["baseline", "../../baseline/lib/orphans"],
+    ["baseline/viewer", "../../baseline/viewer/src/paging/paging"],
     ["docs-viewer", "../../docs-viewer/src/hash-route/hash-route"],
     ["scripts", "../../scripts/lib/cli-options"],
+    ["scripts/vrt-compare", "../../scripts/vrt-compare/session"],
   ])(
     "src から %s を相対パスで引くと落ちる",
     async (_area, specifier) => {
@@ -123,13 +128,13 @@ describe("道具の置き場への依存", () => {
     TIMEOUT_MS,
   );
 
-  it(
-    "docs-viewer から src の部品を引ける",
-    async () => {
+  it.each(["docs-viewer/src/probe.ts", "baseline/viewer/src/probe.ts"])(
+    "%s から src の部品を引ける",
+    async (filePath) => {
       const eslint = new ESLint({ cwd: REPOSITORY_ROOT });
       const [result] = await eslint.lintText(
         'import { cn } from "@/components/cn";\n\nexport const probe = cn;\n',
-        { filePath: "docs-viewer/src/probe.ts" },
+        { filePath },
       );
 
       expect(result?.messages).toEqual([]);

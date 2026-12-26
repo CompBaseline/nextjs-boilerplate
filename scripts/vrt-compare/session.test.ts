@@ -51,6 +51,24 @@ describe("createSession", () => {
     expect(image).not.toHaveBeenCalled();
   });
 
+  it("変更前と変更後のどちらの画像も、それぞれの中身を返す", async () => {
+    const session = createSession({
+      comparison: async (n) => ({
+        ...comparisonOf(n),
+        images: [
+          { path: "changed.png", kind: "changed", before: "old", after: "new" },
+          { path: "removed.png", kind: "removed", before: "gone", after: null },
+        ],
+      }),
+      image: async (sha) => Buffer.from(sha),
+    });
+    await session.open(1);
+
+    for (const sha of ["old", "new", "gone"]) {
+      expect(await session.image("key-1", sha)).toEqual(Buffer.from(sha));
+    }
+  });
+
   it("別の PR を開いたら、使わなくなった画像だけを手放す", async () => {
     const image = vi.fn(async (sha: string) => Buffer.from(sha));
     const shas: Readonly<Record<number, readonly string[]>> = { 1: ["x", "both"], 2: ["both"] };
@@ -85,16 +103,22 @@ describe("createSession", () => {
     expect(await session.image("key-2", "y")).toEqual(Buffer.from("y"));
   });
 
-  it("同じ PR を同時に開いたら、どちらにも結果を返す", async () => {
-    const session = createSession({
-      comparison: async (n) => comparisonOf(n, "x"),
-      image: async (sha) => Buffer.from(sha),
-    });
+  it("別の PR を挟んで同じ PR を開き直したら、最初に頼んだ結果で新しい比較を上書きしない", async () => {
+    const stale = deferred<Comparison>();
+    const comparison = vi
+      .fn<(pullRequest: number) => Promise<Comparison>>()
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(comparisonOf(2, "y"))
+      .mockResolvedValueOnce({ ...comparisonOf(1, "new"), key: "key-1-new" });
+    const session = createSession({ comparison, image: async (sha) => Buffer.from(sha) });
 
-    expect(await Promise.all([session.open(1), session.open(1)])).toEqual([
-      comparisonOf(1, "x"),
-      comparisonOf(1, "x"),
-    ]);
+    const opening = session.open(1);
+    await session.open(2);
+    await session.open(1);
+    stale.resolve(comparisonOf(1, "old"));
+
+    expect(await opening).toBe("superseded");
+    expect(await session.image("key-1-new", "new")).toEqual(Buffer.from("new"));
   });
 
   it("取れなかった画像は、次に頼まれたら取り直す", async () => {

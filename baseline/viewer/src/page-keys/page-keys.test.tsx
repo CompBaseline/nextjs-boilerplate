@@ -44,8 +44,8 @@ describe("usePageKeys", () => {
     await user.keyboard("D");
 
     expect(onPageKey.mock.calls).toEqual([
-      [{ key: "ArrowLeft", repeated: false }],
-      [{ key: "d", repeated: false }],
+      [{ key: "ArrowLeft", repeated: false, shifted: false }],
+      [{ key: "d", repeated: false, shifted: false }],
     ]);
   });
 
@@ -55,7 +55,16 @@ describe("usePageKeys", () => {
 
     fireEvent.keyDown(document.body, { key: "d", repeat: true });
 
-    expect(onPageKey).toHaveBeenCalledWith({ key: "d", repeated: true });
+    expect(onPageKey).toHaveBeenCalledWith({ key: "d", repeated: true, shifted: false });
+  });
+
+  it("Shift と一緒に押したことを伝える", () => {
+    const onPageKey = vi.fn(() => true);
+    render(<Page onPageKey={onPageKey} />);
+
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", shiftKey: true });
+
+    expect(onPageKey).toHaveBeenCalledWith({ key: "ArrowLeft", repeated: false, shifted: true });
   });
 
   it("使ったキーだけ、ブラウザーの動きを止める", () => {

@@ -3,6 +3,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
@@ -29,12 +30,12 @@ const comparison: Comparison = {
   images: [CHANGED, ADDED, REMOVED],
 };
 
-const picture = { url: "blob:x", width: 10, height: 10 };
+const picture = { url: "blob:after", width: 10, height: 10 };
 
 const BOTH: ImagePairState = {
   status: "ready",
   pair: {
-    before: picture,
+    before: { ...picture, url: "blob:before" },
     after: picture,
     diff: { width: 1, height: 1, data: new Uint8ClampedArray(4), count: 1_234 },
   },
@@ -43,7 +44,18 @@ const BOTH: ImagePairState = {
 const image = vi.fn<CompareClient["image"]>();
 const client: CompareClient = { open: vi.fn(), image };
 
+const scrollBy = vi.fn();
+
+function visible(): string[] {
+  return screen
+    .getAllByRole("img")
+    .filter((element) => !element.classList.contains("invisible"))
+    .map((element) => element.getAttribute("src") ?? element.getAttribute("aria-label") ?? "");
+}
+
 beforeEach(() => {
+  scrollBy.mockReset();
+  Element.prototype.scrollBy = scrollBy;
   image.mockReset().mockResolvedValue(new Blob());
   useImagePair.mockReset().mockReturnValue({ status: "loading" });
 });
@@ -178,6 +190,56 @@ describe("ImageCompare", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("キーで、見えている画像そのものが入れ替わる", async () => {
+    const user = userEvent.setup();
+    useImagePair.mockReturnValue(BOTH);
+    show(0);
+
+    expect(visible()).toEqual(["blob:after"]);
+    await user.keyboard("{ArrowLeft}");
+    expect(visible()).toEqual(["blob:before"]);
+    await user.keyboard("d");
+    expect(visible()).toEqual(["違う所: a"]);
+    await user.keyboard("{ArrowRight}");
+    expect(visible()).toEqual(["blob:after"]);
+  });
+
+  it("削除された画像では、変更前の画像を見せる", () => {
+    useImagePair.mockReturnValue({
+      status: "ready",
+      pair: { before: { ...picture, url: "blob:before" }, after: null, diff: null },
+    });
+    show(2);
+
+    expect(visible()).toEqual(["blob:before"]);
+  });
+
+  it.each([
+    { key: "ArrowLeft", by: { left: -80 } },
+    { key: "ArrowRight", by: { left: 80 } },
+    { key: "ArrowUp", by: { top: -80 } },
+    { key: "ArrowDown", by: { top: 80 } },
+  ])("Shift と $key では、画像の面をスクロールし、見せ方も画像も替えない", ({ key, by }) => {
+    useImagePair.mockReturnValue(BOTH);
+    const { onSelect } = show(1);
+
+    expect(fireEvent.keyDown(document.body, { key, shiftKey: true })).toBe(false);
+
+    expect(scrollBy.mock.calls).toEqual([[by]]);
+    expect(scrollBy.mock.contexts).toEqual([screen.getByRole("region", { name: "画像" })]);
+    expect(pressed()).toEqual(["変更後（→）"]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("画像を読み込む間は、Shift と矢印を押しても何も動かない", () => {
+    const { onSelect } = show(1);
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown", shiftKey: true });
+
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("使わないキーは、ブラウザーに任せる", () => {
     show(0);
 
@@ -213,6 +275,16 @@ describe("ImageCompare", () => {
     show(2);
 
     expect(image).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "画像", state: BOTH },
+    { name: "読み込めなかった理由", state: { status: "failed", message: "切断" } },
+  ])("$name を見せる状態に、アクセシビリティの違反が無い", async ({ state }) => {
+    useImagePair.mockReturnValue(state);
+    const { container } = show(0);
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("幅に合わせるかを切り替える", async () => {

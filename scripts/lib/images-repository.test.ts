@@ -7,14 +7,17 @@ function gitmodules(url: string): string {
 }
 
 describe("imagesRepository", () => {
+  // ----- 正常系 -----
   it.each([
     "https://github.com/example/images.git",
+    "https://github.com/example/images.git \t",
     "https://github.com/example/images",
     "git@github.com:example/images.git",
-  ])("%s から owner/repo を読む", (url) => {
+  ])("%j から owner/repo を読む", (url) => {
     expect(imagesRepository(gitmodules(url))).toBe("example/images");
   });
 
+  // ----- 異常系 -----
   it.each([
     { name: "url の行が無い", text: '[submodule "baseline/images"]\n' },
     { name: "url が空", text: gitmodules("") },

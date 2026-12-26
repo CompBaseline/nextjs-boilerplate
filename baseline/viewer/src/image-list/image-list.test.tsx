@@ -3,6 +3,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { ImageChange } from "../../../lib/comparison";
 import { PAGE_SIZE } from "../paging/paging";
@@ -80,8 +81,18 @@ describe("ImageList", () => {
     render(<ImageList images={changes(PAGE_SIZE + 2)} onSelect={vi.fn()} selected={PAGE_SIZE} />);
 
     expect(screen.getByText("2 / 2 ページ")).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
+      [PAGE_SIZE + 1, PAGE_SIZE + 2].map((number) => `image-${number}変更story`),
+    );
     expect(screen.getByRole("list")).toHaveAttribute("start", String(PAGE_SIZE + 1));
+  });
+
+  it("アクセシビリティの違反が無い", async () => {
+    const { container } = render(
+      <ImageList images={changes(PAGE_SIZE + 1)} onSelect={vi.fn()} selected={0} />,
+    );
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("ページを送ると、送った先の先頭の画像を選ぶ", async () => {

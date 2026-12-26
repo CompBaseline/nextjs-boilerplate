@@ -3,7 +3,7 @@ import type { Comparison } from "../../baseline/lib/comparison.js";
 /** 開いている比較 1 件と、その画像。 */
 export type Session = {
   /**
-   * PR を開き、前に開いていた PR と入れ替える。待つ間に別の PR が開かれたら `superseded` を返す。
+   * PR を開き、前に開いていた PR と入れ替える。待つ間にもう 1 度開かれたら、同じ PR でも `superseded` を返す。
    */
   readonly open: (pullRequest: number) => Promise<Comparison | "superseded">;
   /**
@@ -31,13 +31,13 @@ export type SessionSources = {
 export function createSession(sources: SessionSources): Session {
   const held = new Map<string, Promise<Buffer>>();
   let current: { readonly key: string; readonly listed: ReadonlySet<string> } | null = null;
-  let wanted = 0;
+  let latest = 0;
 
   return {
     open: async (pullRequest) => {
-      wanted = pullRequest;
+      const turn = ++latest;
       const comparison = await sources.comparison(pullRequest);
-      if (wanted !== pullRequest) return "superseded";
+      if (turn !== latest) return "superseded";
 
       const listed = new Set(
         comparison.images.flatMap(({ before, after }) =>

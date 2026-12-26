@@ -3,13 +3,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { Comparison } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
 import { PAGE_SIZE } from "../paging/paging";
 import { ComparisonView } from "./comparison-view";
 
-const client: CompareClient = { open: vi.fn(), image: () => new Promise(() => undefined) };
+const client = {
+  open: vi.fn<CompareClient["open"]>(),
+  image: vi.fn<CompareClient["image"]>(() => new Promise(() => undefined)),
+};
 
 function comparisonOf(count: number): Comparison {
   return {
@@ -24,8 +28,8 @@ function comparisonOf(count: number): Comparison {
     images: Array.from({ length: count }, (_, index) => ({
       path: `story/image-${index + 1}.png`,
       kind: "changed",
-      before: "a",
-      after: "b",
+      before: `before-${index + 1}`,
+      after: `after-${index + 1}`,
     })),
   };
 }
@@ -53,6 +57,27 @@ describe("ComparisonView", () => {
 
     expect(screen.getByText("2 / 2 ページ")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /image-/ })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("2 ページ目で選んだ名前の画像を開く", async () => {
+    const user = userEvent.setup();
+    const last = PAGE_SIZE + 2;
+    render(<ComparisonView client={client} comparison={comparisonOf(last)} />);
+
+    await user.click(screen.getByRole("button", { name: "次のページ" }));
+    client.image.mockClear();
+    await user.click(screen.getByRole("button", { name: new RegExp(`image-${last}変更`) }));
+
+    expect(client.image.mock.calls).toEqual([
+      ["7:a:b", `before-${last}`],
+      ["7:a:b", `after-${last}`],
+    ]);
+  });
+
+  it("アクセシビリティの違反が無い", async () => {
+    const { container } = render(<ComparisonView client={client} comparison={comparisonOf(3)} />);
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("動いた画像が無ければ、知らせだけを出す", () => {

@@ -16,6 +16,8 @@ const REMOVED: ImageChange = { path: "c.png", kind: "removed", before: "old", af
 const PICTURES: Readonly<Record<string, Pixels>> = {
   old: { width: 1, height: 1, data: new Uint8ClampedArray([0, 0, 0, 255]) },
   new: { width: 2, height: 1, data: new Uint8ClampedArray([0, 0, 0, 255, 9, 9, 9, 255]) },
+  wide: { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255) },
+  corner: { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255).fill(0, 12, 15) },
 };
 
 const contents = new WeakMap<Blob, Pixels>();
@@ -31,19 +33,30 @@ function blobOf(name: string): Blob {
 type Bitmap = { width: number; height: number; pixels: Pixels; close: () => void };
 
 const original = HTMLCanvasElement.prototype.getContext;
+const originalUrls = Object.getOwnPropertyDescriptors(URL);
 const getContext = vi.fn();
 const createObjectURL = vi.fn();
 const revokeObjectURL = vi.fn();
 const closeBitmap = vi.fn();
 
-function drawingContext() {
+function drawingContext(this: HTMLCanvasElement) {
   let drawn: Pixels | undefined;
 
   return {
     drawImage: ({ pixels }: Bitmap) => {
       drawn = pixels;
     },
-    getImageData: () => drawn,
+    getImageData: (left: number, top: number, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < Math.min(height, this.height - top); y += 1) {
+        for (let x = 0; x < Math.min(width, this.width - left); x += 1) {
+          const from = ((top + y) * (drawn?.width ?? 0) + left + x) * 4;
+          data.set(drawn?.data.subarray(from, from + 4) ?? [], (y * width + x) * 4);
+        }
+      }
+
+      return { width, height, data };
+    },
   };
 }
 
@@ -75,6 +88,11 @@ afterEach(() => {
     configurable: true,
     value: original,
   });
+  for (const name of ["createObjectURL", "revokeObjectURL"]) {
+    Reflect.deleteProperty(URL, name);
+    const descriptor = Object.entries(originalUrls).find(([key]) => key === name)?.[1];
+    if (descriptor !== undefined) Object.defineProperty(URL, name, descriptor);
+  }
 });
 
 describe("useImagePair", () => {
@@ -123,6 +141,33 @@ describe("useImagePair", () => {
     expect(revokeObjectURL.mock.calls).toEqual([[url]]);
     await waitFor(() =>
       expect(result.current).toMatchObject({ status: "ready", pair: { before: null } }),
+    );
+  });
+
+  it("読み終える前の画像を挟んで戻ったら、手放した画像を見せずに読み直す", async () => {
+    const pending = Promise.withResolvers<Blob>();
+    const client = clientOf(async (_key, sha) => (sha === "new" ? pending.promise : blobOf(sha)));
+    const { result, rerender } = renderHook(({ image }) => useImagePair(client, KEY, image), {
+      initialProps: { image: REMOVED },
+    });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    rerender({ image: ADDED });
+    rerender({ image: REMOVED });
+
+    expect(result.current).toEqual({ status: "loading" });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("右下の 1 画素だけの違いも見つける", async () => {
+    const client = clientOf();
+    const image: ImageChange = { ...CHANGED, before: "wide", after: "corner" };
+    const { result } = renderHook(() => useImagePair(client, KEY, image));
+
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ pair: { diff: { width: 2, height: 2, count: 1 } } }),
     );
   });
 
@@ -177,5 +222,6 @@ describe("useImagePair", () => {
         message: "このブラウザーでは画像を比べられません。",
       }),
     );
+    expect(closeBitmap).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { Comparison } from "../../../lib/comparison";
 import { ComparisonNotice } from "./comparison-notice";
@@ -52,6 +53,16 @@ describe("ComparisonNotice", () => {
     );
 
     expect(screen.getByText(/PR #8 に入っています/)).toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "分かれた", change: { movement: "diverged" } },
+    { name: "動いていない", change: { images: [], movement: "unmoved", pointerPullRequest: 8 } },
+    { name: "merge 済みの", change: { merged: true } },
+  ] as const)("$name PR の知らせに、アクセシビリティの違反が無い", async ({ change }) => {
+    const { container } = render(<ComparisonNotice comparison={{ ...comparison, ...change }} />);
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("merge 済みなら、変更前が何を指すかを伝える", () => {

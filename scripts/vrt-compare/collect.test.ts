@@ -56,16 +56,21 @@ function notFound(): Error {
   return Object.assign(new Error("Command failed"), { stderr: "gh: Not Found (HTTP 404)" });
 }
 
+const MISSING = Symbol("404");
+
 function answering(answers: Readonly<Record<string, unknown>>) {
-  return vi.fn<Gh>(async (args) => {
-    const endpoint = args.at(-1) ?? "";
-    if (!(endpoint in answers)) throw notFound();
+  return vi.fn<Gh>(async ([command, endpoint = "", ...rest]) => {
+    if (command !== "api" || rest.length > 0 || !(endpoint in answers)) {
+      throw new Error(`予定外の呼び出しです: ${[command, endpoint, ...rest].join(" ")}`);
+    }
+    if (answers[endpoint] === MISSING) throw notFound();
 
     return Buffer.from(JSON.stringify(answers[endpoint]));
   });
 }
 
 describe("collectComparison", () => {
+  // ----- 正常系 -----
   it("PR の先頭と取り込み先の先頭が指す置き場を比べる", async () => {
     expect(await collectComparison(answering(OPEN_PULL), repositories, 7)).toEqual({
       key: `7:${OLD}:${NEW}`,
@@ -85,7 +90,6 @@ describe("collectComparison", () => {
       ...OPEN_PULL,
       [PULL]: { title: "題", merged: true, head: { sha: HEAD }, merge_commit_sha: MERGE },
       [`repos/example/app/commits/${MERGE}`]: { parents: [{ sha: TIP }, { sha: HEAD }] },
-      [BRANCH]: undefined,
     });
 
     expect(await collectComparison(gh, repositories, 7)).toMatchObject({
@@ -116,9 +120,9 @@ describe("collectComparison", () => {
   });
 
   it("取り込み先に置き場が無ければ、すべて新規の画像になる", async () => {
-    const { [pointer(TIP)]: _tip, [pointer(FORK)]: _fork, ...rest } = OPEN_PULL;
+    const gh = answering({ ...OPEN_PULL, [pointer(TIP)]: MISSING, [pointer(FORK)]: MISSING });
 
-    expect(await collectComparison(answering(rest), repositories, 7)).toMatchObject({
+    expect(await collectComparison(gh, repositories, 7)).toMatchObject({
       before: null,
       movement: "moved",
       images: [{ path: "story/a.png", kind: "added", before: null, after: AFTER_IMAGE }],
@@ -167,6 +171,7 @@ describe("collectComparison", () => {
     expect((await collectComparison(gh, repositories, 7)).pointerPullRequest).toBeNull();
   });
 
+  // ----- 異常系 -----
   it.each([
     { name: "途中で切れた", answer: { truncated: true, tree: [] } },
     { name: "切れていないと言い切らない", answer: { tree: [] } },

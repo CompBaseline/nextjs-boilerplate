@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { Toggle } from "@/components/design-system/action/toggle/toggle";
@@ -25,6 +25,13 @@ export type ImageCompareProps = {
   readonly onSelect: (index: number) => void;
 };
 
+const SCROLL_STEPS: ReadonlyMap<string, ScrollToOptions> = new Map([
+  ["ArrowLeft", { left: -80 }],
+  ["ArrowRight", { left: 80 }],
+  ["ArrowUp", { top: -80 }],
+  ["ArrowDown", { top: 80 }],
+]);
+
 /** 選んだ見せ方と、それを選んだ画像。画像が替わったら使わない。 */
 type Shown = { readonly path: string; readonly view: StageView };
 
@@ -39,6 +46,7 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
   const state = useImagePair(client, key, image);
   const [shown, setShown] = useState<Shown | null>(null);
   const [fit, setFit] = useState(true);
+  const stage = useRef<HTMLElement>(null);
   const comparable = image.kind === "changed";
   const following = images[selected + 1];
   const initialView = image.after === null ? "before" : "after";
@@ -76,7 +84,12 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
     ["d", toggleDiff],
   ]);
 
-  usePageKeys(({ key: pressed, repeated }) => {
+  usePageKeys(({ key: pressed, repeated, shifted }) => {
+    const step = shifted ? SCROLL_STEPS.get(pressed) : undefined;
+    if (step !== undefined) {
+      stage.current?.scrollBy(step);
+      return true;
+    }
     const act = actions.get(pressed);
     if (act === undefined) return false;
     if (!repeated || pressed !== "d") act();
@@ -147,7 +160,7 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
           {selected + 1} / {images.length} 枚 {summaryOf(image, state)}
         </p>
       </div>
-      <StageBody fit={fit} image={image} state={state} view={view} />
+      <StageBody fit={fit} image={image} scrollRef={stage} state={state} view={view} />
     </main>
   );
 }
@@ -157,6 +170,8 @@ type StageBodyProps = {
   readonly fit: boolean;
   /** 見せる画像。 */
   readonly image: ImageChange;
+  /** スクロールする面を受け取る。 */
+  readonly scrollRef: RefObject<HTMLElement | null>;
   /** 読み込みの状態。 */
   readonly state: ImagePairState;
   /** 見せ方。 */
@@ -164,7 +179,7 @@ type StageBodyProps = {
 };
 
 /** 読み込みの状態に合わせて、画像の面を描く。 */
-function StageBody({ fit, image, state, view }: StageBodyProps) {
+function StageBody({ fit, image, scrollRef, state, view }: StageBodyProps) {
   if (state.status === "loading") {
     return <p className="flex-1 bg-muted p-6 text-muted-foreground">画像を読み込んでいます。</p>;
   }
@@ -179,7 +194,15 @@ function StageBody({ fit, image, state, view }: StageBodyProps) {
     );
   }
 
-  return <ImageStage fit={fit} name={imageName(image.path)} pair={state.pair} view={view} />;
+  return (
+    <ImageStage
+      fit={fit}
+      name={imageName(image.path)}
+      pair={state.pair}
+      scrollRef={scrollRef}
+      view={view}
+    />
+  );
 }
 
 /**

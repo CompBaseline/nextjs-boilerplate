@@ -57,7 +57,7 @@ export function createHandler(
       isNotFound(error)
         ? failure(
             404,
-            "PR か画像が見つかりません。番号と、gh でログインした人の権限を確かめてください。",
+            "PR か画像が見つかりません。番号と、gh でログインした人の権限を確かめてください。古い PR では、比べる画像が整理されて残っていないこともあります。",
           )
         : failure(502, errorMessage(error)),
     );
@@ -119,7 +119,7 @@ async function comparison(request: IncomingMessage, session: Session): Promise<A
   const opened = await session.open(pullRequest);
 
   return opened === "superseded"
-    ? failure(409, "別の PR に切り替わりました。")
+    ? failure(409, "別の PR に切り替わったか、もう 1 度読み込まれました。")
     : { status: 200, type: "application/json; charset=utf-8", body: JSON.stringify(opened) };
 }
 

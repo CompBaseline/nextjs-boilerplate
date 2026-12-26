@@ -84,6 +84,7 @@ export function useImagePair(
     return () => {
       left = true;
       for (const url of urls) URL.revokeObjectURL(url);
+      setSettled(null);
     };
   }, [client, comparisonKey, image]);
 
@@ -99,14 +100,17 @@ export function useImagePair(
  */
 async function readPixels(blob: Blob): Promise<Pixels> {
   const bitmap = await createImageBitmap(blob);
-  const { width, height } = bitmap;
-  const context = Object.assign(document.createElement("canvas"), { width, height }).getContext(
-    "2d",
-    { willReadFrequently: true },
-  );
-  if (context === null) throw new Error("このブラウザーでは画像を比べられません。");
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
+  try {
+    const { width, height } = bitmap;
+    const context = Object.assign(document.createElement("canvas"), { width, height }).getContext(
+      "2d",
+      { willReadFrequently: true },
+    );
+    if (context === null) throw new Error("このブラウザーでは画像を比べられません。");
+    context.drawImage(bitmap, 0, 0);
 
-  return context.getImageData(0, 0, width, height);
+    return context.getImageData(0, 0, width, height);
+  } finally {
+    bitmap.close();
+  }
 }
