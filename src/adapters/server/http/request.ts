@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 
 import { type ZodType, z } from "zod";
 
@@ -18,6 +19,7 @@ import {
   isRetryableOutcome,
   leavesAttemptOutcomeOpen,
   retryAfterDelayMs,
+  tallyAttempt,
   toErrorKind,
   yieldsToOpenAttempt,
 } from "./retry-policy";
@@ -200,7 +202,10 @@ type BaseClientDeps = {
    * @defaultValue `(input, init) => fetch(input, init)`
    */
   fetchImpl?: typeof fetch;
-  /** 利用者側で試行を終える応答を専用接続で分類し、共有の障害判定から外す。 */
+  /**
+   * 失敗の応答を、接続先に固有のエラーへ分類する。返したエラーはそのまま投げ、再試行しない。
+   * undefined なら共通の分類に任せる。
+   */
   classifyRejectedResponse?: (response: Response) => Error | undefined;
   /**
    * 経過時間を測る時計。既定は `performance.now`。
@@ -589,13 +594,28 @@ export function createHttpClient({
   }
 
   /**
+   * 試行の結果を、遮断器と再試行の予算へ記録する。
+   *
+   * @param outcome - 1 回分の試行の結果
+   */
+  function recordAttempt(outcome: AttemptOutcome): void {
+    const tally = tallyAttempt(outcome);
+
+    if (tally.breaker !== null) {
+      breaker.record(tally.breaker);
+    }
+
+    budget.record(tally.budget);
+  }
+
+  /**
    * 一回の試行結果を分類し、接続先の応答として記録する。
    * @param url - 送信先
    * @param spec - 呼び出しの指定
    * @param signal - 要求全体の中断信号
    * @param authorization - この要求に付ける認証ヘッダ
    * @returns 成功応答、または再試行の判断に使う失敗の分類
-   * @throws 接続先固有の拒否を受け取ったとき
+   * @throws 接続先固有の拒否を受け取ったとき。Next.js が通信を取りやめたとき（そのエラーのまま）
    */
   async function sendAttempt(
     url: URL,
@@ -607,27 +627,24 @@ export function createHttpClient({
     try {
       response = await attempt(url, spec, signal, authorization);
     } catch (cause) {
+      unstable_rethrow(cause);
       const error = cause instanceof Error ? cause : new Error(String(cause));
       const kind = signal.aborted ? ErrorKind.CANCELED : ErrorKind.UNAVAILABLE;
-      breaker.record(false);
-      budget.record(false);
+      recordAttempt({});
       return { status: "failed" as const, response: undefined, error, kind, details: [] };
     }
 
+    recordAttempt({ status: response.status });
+
     if (response.ok) {
-      breaker.record(true);
-      budget.record(true);
       return { status: "ok" as const, response };
     }
 
     const rejection = classifyRejectedResponse?.(response);
     if (rejection !== undefined) {
-      breaker.record(true);
-      budget.record(true);
       throw rejection;
     }
-    breaker.record(false);
-    budget.record(false);
+
     return {
       status: "failed" as const,
       response,

@@ -1,3 +1,4 @@
+import { notFound, unstable_rethrow } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
@@ -76,6 +77,33 @@ function createPublicClient(fetchImpl: typeof fetch) {
     random: () => 0,
     sleep: async () => {},
   });
+}
+
+const NO_RESPONSE = "応答なし";
+const CALLED_OFF = "Next.js による取りやめ";
+
+type Outcome = number | typeof NO_RESPONSE | typeof CALLED_OFF;
+
+function respondingInOrder(...outcomes: readonly Outcome[]) {
+  const fetchImpl = vi.fn<typeof fetch>();
+
+  for (const outcome of outcomes) {
+    if (outcome === NO_RESPONSE) {
+      fetchImpl.mockRejectedValueOnce(new Error(NO_RESPONSE));
+    } else if (outcome === CALLED_OFF) {
+      fetchImpl.mockImplementationOnce(async () => notFound());
+    } else {
+      fetchImpl.mockResolvedValueOnce(jsonResponse(outcome, { ok: true }));
+    }
+  }
+
+  return fetchImpl;
+}
+
+async function settle(client: ReturnType<typeof createClient>, times: number) {
+  for (let count = 0; count < times; count += 1) {
+    await client.request({ path: "/v1/items", method: "POST", schema }).catch(() => undefined);
+  }
 }
 
 async function causeOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -697,22 +725,6 @@ describe("createHttpClient", () => {
   });
 
   describe("前の試行の結果未確定を保つ宣言", () => {
-    const NO_RESPONSE = "応答なし";
-
-    function respondingInOrder(...outcomes: readonly (number | typeof NO_RESPONSE)[]) {
-      const fetchImpl = vi.fn<typeof fetch>();
-
-      for (const outcome of outcomes) {
-        if (outcome === NO_RESPONSE) {
-          fetchImpl.mockRejectedValueOnce(new Error(NO_RESPONSE));
-        } else {
-          fetchImpl.mockResolvedValueOnce(jsonResponse(outcome, {}));
-        }
-      }
-
-      return fetchImpl;
-    }
-
     const keyed = {
       path: "/v1/items",
       method: "POST",
@@ -947,5 +959,181 @@ describe("createHttpClient", () => {
     }
 
     expect(attemptsPerRequest).toEqual([profile.maxAttempts, 2, 1]);
+  });
+
+  describe("試行の結果の数え方", () => {
+    const reject = ({ status }: Response) =>
+      status < 500 ? new Error("接続先が分類した拒否") : undefined;
+
+    const SUCCEEDED = [
+      { outcome: 200 },
+      { outcome: 400 },
+      { outcome: 401 },
+      { outcome: 403 },
+      { outcome: 404 },
+      { outcome: 409 },
+      { outcome: 422 },
+      { outcome: 401, classifyRejectedResponse: reject },
+    ] as const;
+    const THROTTLED = [
+      { outcome: 429 },
+      { outcome: 429, classifyRejectedResponse: reject },
+    ] as const;
+    const FAILED = [
+      { outcome: NO_RESPONSE },
+      { outcome: 500 },
+      { outcome: 501 },
+      { outcome: 503 },
+    ] as const;
+
+    async function isCutOffAfter(
+      outcomes: readonly Outcome[],
+      overrides: ClientOverrides = {},
+    ): Promise<boolean> {
+      const fetchImpl = respondingInOrder(...outcomes, 200);
+      const client = createClient(fetchImpl, {
+        profile: {
+          ...profile,
+          breaker: { ...profile.breaker, sampleSize: 2, failureRate: 0.5 },
+        },
+        ...overrides,
+      });
+
+      await settle(client, outcomes.length + 1);
+
+      return fetchImpl.mock.calls.length === outcomes.length;
+    }
+
+    async function isRetriedAfter(
+      outcomes: readonly Outcome[],
+      overrides: ClientOverrides = {},
+    ): Promise<boolean> {
+      const fetchImpl = respondingInOrder(...outcomes, 503, 200);
+      const client = createClient(fetchImpl, {
+        profile: {
+          ...profile,
+          retryBudgetRatio: 1,
+          breaker: { ...profile.breaker, sampleSize: 1_000 },
+        },
+        ...overrides,
+      });
+
+      await settle(client, outcomes.length);
+      await client.request({ path: "/v1/items", schema }).catch(() => undefined);
+
+      return fetchImpl.mock.calls.length === outcomes.length + 2;
+    }
+
+    it.each(SUCCEEDED)("$outcome は、遮断器の成功に数える", async ({ outcome, ...overrides }) => {
+      expect(await isCutOffAfter([outcome, outcome], overrides)).toBe(false);
+      expect(await isCutOffAfter([outcome, 503], overrides)).toBe(true);
+    });
+
+    it.each(THROTTLED)("$outcome は、遮断器では数えない", async ({ outcome, ...overrides }) => {
+      expect(await isCutOffAfter([outcome, outcome], overrides)).toBe(false);
+      expect(await isCutOffAfter([outcome, 503], overrides)).toBe(false);
+    });
+
+    it.each(FAILED)("$outcome は、遮断器の失敗に数える", async ({ outcome }) => {
+      expect(await isCutOffAfter([outcome, outcome])).toBe(true);
+    });
+
+    it.each(SUCCEEDED)("$outcome は、予算を回復させる", async ({ outcome, ...overrides }) => {
+      expect(await isRetriedAfter([503, 503, 503, 503, outcome], overrides)).toBe(true);
+    });
+
+    it.each([...THROTTLED, ...FAILED])(
+      "$outcome は、予算を減らす",
+      async ({ outcome, ...overrides }) => {
+        expect(await isRetriedAfter([503, 503, 503], overrides)).toBe(true);
+        expect(await isRetriedAfter([503, 503, 503, outcome], overrides)).toBe(false);
+      },
+    );
+
+    it("Next.js が取りやめた通信は、遮断器でも予算でも数えない", async () => {
+      expect(await isCutOffAfter([CALLED_OFF, CALLED_OFF])).toBe(false);
+      expect(await isCutOffAfter([CALLED_OFF, 503])).toBe(false);
+      expect(await isRetriedAfter([503, 503, 503, CALLED_OFF])).toBe(true);
+      expect(await isRetriedAfter([503, 503, 503, 503, CALLED_OFF])).toBe(false);
+    });
+
+    it("Next.js が取りやめた通信は、再試行せず、届いたエラーのまま投げる", async () => {
+      const fetchImpl = respondingInOrder(CALLED_OFF, 200);
+      const request = createClient(fetchImpl).request({ path: "/v1/items", schema });
+      const error = await request.catch((thrown: unknown) => thrown);
+
+      expect(findAppError(error)).toBeUndefined();
+      expect(() => unstable_rethrow(error)).toThrow();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it("遮断が明けた後に取りやめが来ても、次に受けた応答で遮断を解くかを決める", async () => {
+      let elapsed = 0;
+      const fetchImpl = respondingInOrder(503, 503, CALLED_OFF, 503, 200);
+      const client = createClient(fetchImpl, {
+        now: () => elapsed,
+        profile: { ...profile, breaker: { ...profile.breaker, halfOpenProbes: 1 } },
+      });
+
+      await settle(client, 2);
+      elapsed = profile.breaker.openMs;
+      await settle(client, 3);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    });
+
+    it("遮断が明けた直後に 404 を受けても、次の要求を接続先へ送る", async () => {
+      let elapsed = 0;
+      const fetchImpl = respondingInOrder(503, 503, 404, 200);
+      const client = createClient(fetchImpl, { now: () => elapsed });
+
+      await settle(client, 3);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      elapsed = profile.breaker.openMs;
+      await settle(client, 2);
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    });
+
+    it("遮断が明けた後の 429 だけでは、遮断を解かない", async () => {
+      let elapsed = 0;
+      const fetchImpl = respondingInOrder(503, 503, 429, 503, 200);
+      const client = createClient(fetchImpl, {
+        now: () => elapsed,
+        profile: { ...profile, breaker: { ...profile.breaker, halfOpenProbes: 1 } },
+      });
+
+      await settle(client, 2);
+      elapsed = profile.breaker.openMs;
+      await settle(client, 3);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+      { failureRate: 1, calls: 3 },
+      { failureRate: 0.5, calls: 2 },
+    ])(
+      "応答なしの後の再送が 409 を受けたら、失敗 1 件と成功 1 件に数える（しきい値 $failureRate）",
+      async ({ failureRate, calls }) => {
+        const fetchImpl = respondingInOrder(NO_RESPONSE, 409, 200);
+        const client = createClient(fetchImpl, {
+          profile: { ...profile, breaker: { ...profile.breaker, failureRate } },
+        });
+
+        await client
+          .request({
+            path: "/v1/items",
+            method: "POST",
+            idempotent: true,
+            keepsOpenOutcome: true,
+            schema,
+          })
+          .catch(() => undefined);
+        await settle(client, 1);
+
+        expect(fetchImpl).toHaveBeenCalledTimes(calls);
+      },
+    );
   });
 });
