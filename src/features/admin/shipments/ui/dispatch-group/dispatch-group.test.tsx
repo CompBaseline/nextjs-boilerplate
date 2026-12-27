@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -61,6 +61,32 @@ describe("DispatchGroupCard", () => {
     await user.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
 
     expect(submittedCodes(0)).toEqual(MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code));
+  });
+
+  it("1 件を送る間にまとめて送ると、その 1 件を除いて送る", async () => {
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+    const [row] = screen.getAllByRole("button", { name: "発送する" });
+    const bulk = screen.getByRole("button", { name: "この便をまとめて発送" });
+    const [first, ...rest] = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
+
+    await act(async () => {
+      row?.click();
+      bulk.click();
+      bulk.click();
+    });
+
+    expect(shipAction).toHaveBeenCalledTimes(2);
+    expect(submittedCodes(0)).toEqual([first]);
+    expect(submittedCodes(1)).toEqual(rest);
+  });
+
+  it("応答が返った後は、同じ注文をもう一度送れる", async () => {
+    render(<DispatchGroupCard group={SINGLE_PURCHASE_GROUP} shipAction={shipAction} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "発送する" }));
+    await userEvent.click(screen.getByRole("button", { name: "発送する" }));
+
+    expect(shipAction).toHaveBeenCalledTimes(2);
   });
 
   it("全件が通ったことを件数で伝える", async () => {

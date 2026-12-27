@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,6 +121,23 @@ describe("AdminProductEditView", () => {
     renderView();
 
     expect(screen.queryByLabelText("在庫数")).not.toBeInTheDocument();
+  });
+
+  it("続けて送っても 1 回だけ更新し、応答の後はもう一度送れる", async () => {
+    const update = vi.fn(idle);
+    const { container } = renderView(update);
+    const form = container.querySelector("form");
+
+    await act(async () => {
+      form?.requestSubmit();
+      form?.requestSubmit();
+    });
+
+    expect(update).toHaveBeenCalledTimes(1);
+
+    await act(async () => form?.requestSubmit());
+
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it("読み込んだ時点の版を送信へ載せる", () => {

@@ -74,6 +74,20 @@ describe("DeliveryListCard", () => {
     expect(submittedCodes(0)).toEqual([SHIPPED_PURCHASES[1]?.code]);
   });
 
+  it("同じ注文を続けて押しても 1 回だけ送り、別の注文は送る", async () => {
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
+
+    await act(async () => {
+      deliverActionAt(0).click();
+      deliverActionAt(0).click();
+      deliverActionAt(1).click();
+    });
+
+    expect(deliverAction).toHaveBeenCalledTimes(2);
+    expect(submittedCodes(0)).toEqual([SHIPPED_PURCHASES[0]?.code]);
+    expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[1]?.code]);
+  });
+
   it("成立すると配達確認の見出しを出す", async () => {
     render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
 
