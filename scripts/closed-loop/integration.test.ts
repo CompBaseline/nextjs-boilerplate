@@ -290,7 +290,7 @@ describe("foldedSources", () => {
   });
 
   it("説明の中の、根拠に似た行は数えない", () => {
-    const body = `x\n\n## 根拠\n\n- #9\n\n${bodyOf([1])}`;
+    const body = bodyOf([1]).replace("説明", "x\n\n## 根拠\n\n- #9");
 
     expect([...foldedSources([{ number: 10, body }]).keys()]).toEqual([1]);
     expect([...foldedSources([{ number: 10, body: bodyOf([1], "## 根拠\n- #9") }]).keys()]).toEqual(
@@ -298,8 +298,10 @@ describe("foldedSources", () => {
     );
   });
 
-  it("根拠の無い本文からは、何も集めない", () => {
-    expect(foldedSources([{ number: 10, body: "手で書き換えた" }]).size).toBe(0);
+  it("根拠の無い本文と、統合の目印で始まらない本文からは、何も集めない", () => {
+    const bodies = [`${INTEGRATION_NOTICE}\n\n説明`, `手で書いた\n\n${bodyOf([1])}`];
+
+    expect(foldedSources(bodies.map((body) => ({ number: 10, body }))).size).toBe(0);
   });
 });
 

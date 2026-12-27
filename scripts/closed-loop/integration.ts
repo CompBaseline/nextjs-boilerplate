@@ -279,7 +279,7 @@ export function renderIntegrationBody(concern: Concern): string {
 /**
  * 既に畳まれた大元と、その畳み先を集める。
  *
- * @param issues - 統合が作った issue
+ * @param issues - 統合のラベルが付いた issue。統合の目印で始まらない本文は数えない
  * @returns 大元の番号から、根拠に挙げている issue の番号への対応
  */
 export function foldedSources(
@@ -288,6 +288,8 @@ export function foldedSources(
   const folded = new Map<number, number[]>();
 
   for (const { number, body } of issues) {
+    if (!body.startsWith(INTEGRATION_NOTICE)) continue;
+
     const lines = body.split(/\r?\n/);
     const cited = lines.slice(lines.lastIndexOf(SOURCES_HEADING) + 1);
 
