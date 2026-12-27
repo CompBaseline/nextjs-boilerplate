@@ -455,7 +455,8 @@ screen side leaves only the copying logic on the old range even when the contrac
 that could not be mapped are not discarded;
 that fact is shown in place of the list.
 
-Fetch failures are taken by `src/app/admin/error.tsx`. Without it they fall through to `global-error`, leaving
+Fetch failures are taken by `src/app/admin/error.tsx`, except on the bulk issuance screen, where
+`src/app/content-boundary.tsx` takes them inside the screen so that the notice of an earlier issuance stays. Without `error.tsx` they fall through to `global-error`, leaving
 a bare screen without the side navigation or the header.
 
 ## Points to Watch Against the Contract

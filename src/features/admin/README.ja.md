@@ -433,7 +433,8 @@ URL から読んだ条件は、**取得エンドポイントが持つ検証**（
 まま残ります。写せなかった条件は捨てず、
 一覧の代わりにそのことを出します。
 
-取得の失敗は `src/app/admin/error.tsx` が受けます。ここが無いと `global-error` まで抜け、脇の導線も
+取得の失敗は `src/app/admin/error.tsx` が受けます。一括発行の画面だけは、前の一括発行の案内を残すために、
+`src/app/content-boundary.tsx` が画面の中で受けます。`error.tsx` が無いと `global-error` まで抜け、脇の導線も
 header も失われた素の画面になります。
 
 ## 契約との関係で気を付けること

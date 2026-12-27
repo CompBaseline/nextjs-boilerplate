@@ -49,8 +49,9 @@
 | クーポン一覧 | 全状態 / 空 / 長い値 / 狭いバンド | `Features/Coupons/Wallet/CouponList/{AllStates,Empty,LongValues,Mobile}` |
 | 送信ボタン | 押せる | `Features/Coupons/Wallet/SubmitButton/Default` |
 
-**画面自身のエラー状態はありません。** 受け取りの失敗は受け取り欄の脇に出し、取得の失敗は route の
-`error` 境界（`src/app/(shop)/mypage/coupons/error.tsx`）が受けます。
+**画面自身のエラー状態はありません。** 受け取りの失敗は受け取り欄の脇に出し、一覧の取得の失敗は
+`src/app/content-boundary.tsx` が画面の中で受けるので、見出しと、前の受け取りの案内は残ります。ほかの失敗は route の
+`error` 境界（`error.tsx`）が受けます。
 
 ## 構成
 

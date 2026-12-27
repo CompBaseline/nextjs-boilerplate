@@ -54,8 +54,9 @@ operationIds used.
 | Coupon list | all statuses / empty / long values / narrow tier | `Features/Coupons/Wallet/CouponList/{AllStates,Empty,LongValues,Mobile}` |
 | Submit button | enabled | `Features/Coupons/Wallet/SubmitButton/Default` |
 
-**The screen has no error state of its own.** A claim failure is shown beside the claim field, and a fetch failure is caught by the
-route's `error` boundary (`src/app/(shop)/mypage/coupons/error.tsx`).
+**The screen has no error state of its own.** A claim failure is shown beside the claim field, and a failure to fetch the list is
+caught inside the screen by `src/app/content-boundary.tsx`, so the heading and the notice of an earlier claim stay. Anything else goes
+to the route's `error` boundary (`error.tsx`).
 
 ## Structure
 
