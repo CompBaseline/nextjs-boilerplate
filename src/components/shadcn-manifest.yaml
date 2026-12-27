@@ -17,7 +17,7 @@ components:
     kind: original
     layer: patterns
     as: container
-    directory: src/components/patterns/action-bar-trial
+    directory: src/components/patterns/action-bar
     addedAt: 2026-08-12T14:30:00.000Z
   invalid-query-feedback:
     kind: original
