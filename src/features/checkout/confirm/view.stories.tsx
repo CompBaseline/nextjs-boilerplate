@@ -223,3 +223,21 @@ export const ManyChangesOnMobile: Story = {
     />
   ),
 };
+
+/** 横向きの携帯電話より低い画面で、多くの明細の値段が変わっていた状態。帯が画面の高さに収まり、確定まで届く。 */
+export const ManyChangesOnLowScreen: Story = {
+  ...ManyChangesOnMobile,
+  globals: { viewport: { value: "low" } },
+  parameters: {
+    viewport: {
+      options: { low: { name: "低い画面", styles: { height: "256px", width: "320px" } } },
+    },
+  },
+  play: async (context) => {
+    await stopByChanges.play(context);
+
+    within(context.canvasElement)
+      .getByRole("button", { name: "注文を確定する" })
+      .scrollIntoView({ behavior: "instant", block: "nearest" });
+  },
+};
