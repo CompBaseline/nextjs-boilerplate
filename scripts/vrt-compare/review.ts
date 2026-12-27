@@ -559,15 +559,15 @@ async function detachApproval(sources: ReviewSources, pullRequest: number): Prom
   const { gh, pause } = sources;
   const labels = labelsOf(sources, pullRequest);
   for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await write(gh, "DELETE", `${labels}/${APPROVAL_LABEL}`);
-    } catch (error) {
-      if (isNotFound(error)) return;
-      if (isRefused(error) && !isThrottled(error)) throw error;
-      if (attempt === REMOVE_ATTEMPTS) {
-        if (await isLabelled(gh, labels).catch(() => true)) throw error;
-        return;
-      }
+    const failed = await write(gh, "DELETE", `${labels}/${APPROVAL_LABEL}`).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    if (failed === null || isNotFound(failed)) return;
+    if (isRefused(failed) && !isThrottled(failed)) throw failed;
+    if (attempt === REMOVE_ATTEMPTS) {
+      if (await isLabelled(gh, labels).catch(() => true)) throw failed;
+      return;
     }
     await pause();
   }
