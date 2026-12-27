@@ -2,9 +2,14 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { KeyboardEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { isComposing, type PageKey, releasePointerFocus, usePageKeys } from "./page-keys";
+
+function takeKey(event: KeyboardEvent) {
+  event.preventDefault();
+}
 
 function Page({ onPageKey }: { readonly onPageKey: (pressed: PageKey) => boolean }) {
   usePageKeys(onPageKey);
@@ -16,7 +21,7 @@ function Page({ onPageKey }: { readonly onPageKey: (pressed: PageKey) => boolean
       <select aria-label="選ぶ欄" />
       <div>書ける面</div>
       <button type="button">押せる所</button>
-      <div onKeyDown={(event) => event.preventDefault()} role="none">
+      <div onKeyDown={takeKey} role="none">
         <button type="button">先に使う所</button>
       </div>
     </>
@@ -78,7 +83,8 @@ describe("usePageKeys", () => {
   });
 
   it("使ったキーだけ、ブラウザーの動きを止める", () => {
-    render(<Page onPageKey={({ key }) => key === "ArrowDown"} />);
+    const onPageKey = vi.fn(({ key }: PageKey) => key === "ArrowDown");
+    render(<Page onPageKey={onPageKey} />);
 
     expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(false);
     expect(fireEvent.keyDown(document.body, { key: "End" })).toBe(true);

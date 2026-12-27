@@ -35,6 +35,10 @@ const BEFORE = "変更前: a";
 const AFTER = "変更後: a";
 const DIFF = "違う所: a";
 
+function pictureNamed(name: string) {
+  return screen.getByRole(name === DIFF ? "figure" : "img", { name });
+}
+
 describe("ImageStage", () => {
   it.each([
     { view: "before", shown: BEFORE },
@@ -42,10 +46,10 @@ describe("ImageStage", () => {
     { view: "diff", shown: DIFF },
   ] as const)("$view では、3 枚を重ねたまま「$shown」だけを見せる", ({ view, shown }) => {
     render(<ImageStage fit name="a" pair={pair} view={view} />);
-    expect(screen.getByRole("img", { name: shown }).parentElement).toHaveClass("grid");
+    expect(pictureNamed(shown).parentElement).toHaveClass("grid");
 
     for (const name of [BEFORE, AFTER, DIFF]) {
-      const picture = screen.getByRole("img", { name });
+      const picture = pictureNamed(name);
       expect(picture).toHaveClass("col-start-1", "row-start-1");
       if (name === shown) expect(picture).not.toHaveClass("invisible");
       else expect(picture).toHaveClass("invisible");

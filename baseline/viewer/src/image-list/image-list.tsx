@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
 
 import { cn } from "@/components/cn";
 import { Button } from "@/components/design-system/action/button/button";
@@ -34,13 +34,18 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
   const list = useRef<HTMLOListElement>(null);
   const area = useRef<HTMLElement>(null);
   const edges = useScrollEdges(area);
-  /**
-   * 一覧を送る。
-   *
-   * @param pages - 送る量。面の高さを 1 とし、上へは負の値
-   */
-  const scroll = (pages: number) =>
-    area.current?.scrollBy({ top: area.current.clientHeight * pages });
+  /** 一覧を上へ送る。 */
+  const scrollUp = useCallback(() => scrollPages(area.current, -0.8), []);
+  /** 一覧を下へ送る。 */
+  const scrollDown = useCallback(() => scrollPages(area.current, 0.8), []);
+  /** 前のページの先頭へ移る。最初のページでは動かない。 */
+  const showPrevious = useCallback(() => {
+    if (page.number > 1) onSelect(page.start - PAGE_SIZE);
+  }, [page.number, page.start, onSelect]);
+  /** 次のページの先頭へ移る。最後のページでは動かない。 */
+  const showNext = useCallback(() => {
+    if (page.number < page.count) onSelect(page.end);
+  }, [page.number, page.count, page.end, onSelect]);
 
   useEffect(() => {
     list.current?.children[selected - page.start]?.scrollIntoView({ block: "nearest" });
@@ -57,7 +62,7 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
       </p>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {edges.above ? (
-          <ScrollMark className="top-2" label="上の続きを見る" onClick={() => scroll(-0.8)}>
+          <ScrollMark className="top-2" label="上の続きを見る" onClick={scrollUp}>
             <ArrowUpIcon aria-hidden="true" className="size-4" />
           </ScrollMark>
         ) : null}
@@ -65,57 +70,23 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
           <ol className="flex flex-col gap-1" ref={list} start={page.start + 1}>
             {images.slice(page.start, page.end).map((image, offset) => {
               const index = page.start + offset;
-              const chosen = index === selected;
-              const accepted = isAccepted(review, image);
 
               return (
-                <li key={image.path}>
-                  <button
-                    aria-current={chosen}
-                    className={cn(
-                      "flex w-full items-start gap-2 rounded-md border-l-4 border-transparent px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
-                      chosen && "border-active bg-accent text-accent-foreground",
-                      accepted && "text-muted-foreground",
-                    )}
-                    onClick={() => onSelect(index)}
-                    type="button"
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                      <span className="break-all">{imageName(image.path)}</span>
-                      <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                        <Badge
-                          className={cn(accepted && "text-muted-foreground")}
-                          variant={accepted ? "outline" : KIND[image.kind].variant}
-                        >
-                          {KIND[image.kind].label}
-                        </Badge>
-                        {imageArea(image.path)}
-                      </span>
-                    </span>
-                    <span className="flex w-5 shrink-0 flex-col items-center gap-1">
-                      <span className="h-5 text-base leading-tight">
-                        {accepted ? (
-                          <>
-                            <span aria-hidden="true">☆</span>
-                            <span className="sr-only">承認済み</span>
-                          </>
-                        ) : null}
-                      </span>
-                      {hasComment(review, image) ? (
-                        <>
-                          <MessageCircleIcon aria-hidden="true" className="size-4" />
-                          <span className="sr-only">コメントあり</span>
-                        </>
-                      ) : null}
-                    </span>
-                  </button>
-                </li>
+                <ImageListItem
+                  accepted={isAccepted(review, image)}
+                  chosen={index === selected}
+                  commented={hasComment(review, image)}
+                  image={image}
+                  index={index}
+                  key={image.path}
+                  onSelect={onSelect}
+                />
               );
             })}
           </ol>
         </ScrollArea>
         {edges.below ? (
-          <ScrollMark className="bottom-2" label="下の続きを見る" onClick={() => scroll(0.8)}>
+          <ScrollMark className="bottom-2" label="下の続きを見る" onClick={scrollDown}>
             <ArrowDownIcon aria-hidden="true" className="size-4" />
           </ScrollMark>
         ) : null}
@@ -125,9 +96,7 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
           <Button
             aria-disabled={page.number === 1}
             className="aria-disabled:opacity-50"
-            onClick={() => {
-              if (page.number > 1) onSelect(page.start - PAGE_SIZE);
-            }}
+            onClick={showPrevious}
             size="sm"
             variant="outline"
           >
@@ -139,9 +108,7 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
           <Button
             aria-disabled={page.number === page.count}
             className="aria-disabled:opacity-50"
-            onClick={() => {
-              if (page.number < page.count) onSelect(page.end);
-            }}
+            onClick={showNext}
             size="sm"
             variant="outline"
           >
@@ -150,6 +117,70 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
         </div>
       ) : null}
     </nav>
+  );
+}
+
+/** 一覧の画像 1 枚。押すと選ぶ。 */
+function ImageListItem({
+  image,
+  index,
+  chosen,
+  accepted,
+  commented,
+  onSelect,
+}: {
+  readonly image: ImageChange;
+  readonly index: number;
+  readonly chosen: boolean;
+  readonly accepted: boolean;
+  readonly commented: boolean;
+  readonly onSelect: (index: number) => void;
+}) {
+  /** この画像を選ぶ。 */
+  const select = useCallback(() => onSelect(index), [onSelect, index]);
+
+  return (
+    <li>
+      <button
+        aria-current={chosen}
+        className={cn(
+          "flex w-full items-start gap-2 rounded-md border-l-4 border-transparent px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
+          chosen && "border-active bg-accent text-accent-foreground",
+          accepted && "text-muted-foreground",
+        )}
+        onClick={select}
+        type="button"
+      >
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          <span className="break-all">{imageName(image.path)}</span>
+          <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+            <Badge
+              className={cn(accepted && "text-muted-foreground")}
+              variant={accepted ? "outline" : KIND[image.kind].variant}
+            >
+              {KIND[image.kind].label}
+            </Badge>
+            {imageArea(image.path)}
+          </span>
+        </span>
+        <span className="flex w-5 shrink-0 flex-col items-center gap-1">
+          <span className="h-5 text-base leading-tight">
+            {accepted ? (
+              <>
+                <span aria-hidden="true">☆</span>
+                <span className="sr-only">承認済み</span>
+              </>
+            ) : null}
+          </span>
+          {commented ? (
+            <>
+              <MessageCircleIcon aria-hidden="true" className="size-4" />
+              <span className="sr-only">コメントあり</span>
+            </>
+          ) : null}
+        </span>
+      </button>
+    </li>
   );
 }
 
@@ -179,6 +210,16 @@ function ScrollMark({
       {children}
     </button>
   );
+}
+
+/**
+ * 一覧を送る。
+ *
+ * @param area - スクロールする面
+ * @param pages - 送る量。面の高さを 1 とし、上へは負の値
+ */
+function scrollPages(area: HTMLElement | null, pages: number) {
+  area?.scrollBy({ top: area.clientHeight * pages });
 }
 
 /**

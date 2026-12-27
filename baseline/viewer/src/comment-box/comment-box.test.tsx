@@ -2,7 +2,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef, useState } from "react";
+import { createRef, useCallback, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -10,10 +10,13 @@ import { CommentBox, type CommentBoxProps } from "./comment-box";
 
 function Owner({ text: initial, onWrite, ...rest }: CommentBoxProps) {
   const [text, setText] = useState(initial);
-  const write = (next: string) => {
-    onWrite(next);
-    setText(next);
-  };
+  const write = useCallback(
+    (next: string) => {
+      onWrite(next);
+      setText(next);
+    },
+    [onWrite],
+  );
 
   return <CommentBox {...rest} onWrite={write} text={text} />;
 }

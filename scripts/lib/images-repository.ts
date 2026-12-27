@@ -32,7 +32,7 @@ export function imagesRepository(gitmodules: string): string | undefined {
  */
 function pathOnGitHub(text: string): string {
   const url = URL.parse(text);
-  if (url === null || url.host !== "github.com" || url.search !== "" || url.hash !== "") return "";
+  if (url?.host !== "github.com" || url.search !== "" || url.hash !== "") return "";
 
   return url.pathname;
 }

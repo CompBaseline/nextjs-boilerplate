@@ -54,10 +54,10 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
     async (pullRequest: number) => {
       const request = ++requests.current;
       try {
-        const opened = await client.open(pullRequest);
+        const result = await client.open(pullRequest);
         if (request !== requests.current) return;
         rememberPullRequest(window, pullRequest);
-        setScreen({ status: "ready", opened });
+        setScreen({ status: "ready", opened: result });
         setSearching(false);
         setNotice(null);
       } catch (error) {
@@ -92,30 +92,41 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
    *
    * @param pullRequest - 開く PR の番号
    */
-  const search = (pullRequest: number) => {
-    setScreen({ status: "loading", pullRequest });
-    void load(pullRequest);
-  };
+  const search = useCallback(
+    (pullRequest: number) => {
+      setScreen({ status: "loading", pullRequest });
+      void load(pullRequest);
+    },
+    [load],
+  );
   /**
    * 投稿し終えた PR を片付け、次の番号を待つ。
    *
    * @param posted - 送ったものを伝える見出しと文
+   * @param opening - 投稿した比較を開いた回
    */
-  const finish = (posted: PostNotice, opening: number) => {
-    client.release(opening);
-    setPosting(false);
-    setScreen({ status: "idle" });
-    setNotice(posted);
-    /** ダイアログの積んだ履歴が戻り終えてから、番号を消して次を待つ。先に消すと、戻ったときに番号が復活する。 */
-    const settle = () => {
-      forgetPullRequest(window);
-      setSearching(true);
-    };
-    if (isOverlayOnTop(window)) window.addEventListener("popstate", settle, { once: true });
-    else settle();
-  };
+  const finish = useCallback(
+    (posted: PostNotice, opening: number) => {
+      client.release(opening);
+      setPosting(false);
+      setScreen({ status: "idle" });
+      setNotice(posted);
+      /** ダイアログの積んだ履歴が戻り終えてから、番号を消して次を待つ。先に消すと、戻ったときに番号が復活する。 */
+      const settle = () => {
+        forgetPullRequest(window);
+        setSearching(true);
+      };
+      if (isOverlayOnTop(window)) window.addEventListener("popstate", settle, { once: true });
+      else settle();
+    },
+    [client],
+  );
   /** 番号を入れるダイアログを出す。 */
-  const openSearch = () => setSearching(true);
+  const openSearch = useCallback(() => setSearching(true), []);
+  /** 投稿の確認を出す。 */
+  const openPosting = useCallback(() => setPosting(true), []);
+  /** ヘルプを出す。 */
+  const openHelp = useCallback(() => setHelping(true), []);
 
   return (
     <div className="flex h-dvh flex-col">
@@ -131,7 +142,7 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
         <Button
           aria-keyshortcuts="Control+Enter"
           disabled={!postable}
-          onClick={() => setPosting(true)}
+          onClick={openPosting}
           pending={screen.status === "loading"}
           pendingLabel="画像を集めています"
           size="sm"
@@ -144,8 +155,8 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
         <ComparisonView
           client={client}
           key={screen.opened.comparison.key}
-          onHelp={() => setHelping(true)}
-          onPosted={(posted) => finish(posted, screen.opened.opening)}
+          onHelp={openHelp}
+          onPosted={finish}
           onPostingChange={setPosting}
           opened={screen.opened}
           posting={posting}
@@ -182,9 +193,9 @@ function ScreenBody({
       );
     case "loading":
       return (
-        <p className="p-6 text-muted-foreground" role="status">
+        <output className="block p-6 text-muted-foreground">
           #{screen.pullRequest} で動いた画像を集めています。
-        </p>
+        </output>
       );
     case "failed":
       return (

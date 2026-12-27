@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { Toggle } from "@/components/design-system/action/toggle/toggle";
@@ -95,32 +95,66 @@ export function ImageCompare({
    *
    * @param next - 次の見せ方
    */
-  const show = (next: StageView) => {
-    if (comparable) setShown({ path: image.path, view: next });
-  };
+  const show = useCallback(
+    (next: StageView) => {
+      if (comparable) setShown({ path: image.path, view: next });
+    },
+    [comparable, image.path],
+  );
+  /** 変更前を見せる。 */
+  const showBefore = useCallback(() => show("before"), [show]);
+  /** 変更後を見せる。 */
+  const showAfter = useCallback(() => show("after"), [show]);
   /** 違う所を塗るか、はじめの見せ方へ戻す。 */
-  const toggleDiff = () => show(view === "diff" ? initialView : "diff");
+  const toggleDiff = useCallback(
+    () => show(view === "diff" ? initialView : "diff"),
+    [show, view, initialView],
+  );
   /**
    * 隣の画像へ移る。端では動かない。
    *
    * @param step - 進む向きと枚数
    */
-  const move = (step: number) => {
-    if (images[selected + step] !== undefined) onSelect(selected + step);
-  };
+  const move = useCallback(
+    (step: number) => {
+      if (images[selected + step] !== undefined) onSelect(selected + step);
+    },
+    [images, selected, onSelect],
+  );
+  /** 上の画像へ移る。 */
+  const moveUp = useCallback(() => move(-1), [move]);
+  /** 下の画像へ移る。 */
+  const moveDown = useCallback(() => move(1), [move]);
   /** 承認を付け外しする。付けたときは次の画像へ移る。画像が見えていなければ何もしない。 */
-  const toggleAccepted = () => {
+  const toggleAccepted = useCallback(() => {
     if (!ready) return;
     changeReview((current) => setAccepted(current, image, !accepted));
-    if (!accepted) move(1);
-  };
+    if (!accepted) moveDown();
+  }, [ready, changeReview, image, accepted, moveDown]);
+  /**
+   * 見ている画像へのコメントを残す。
+   *
+   * @param text - 欄の文
+   */
+  const write = useCallback(
+    (text: string) => changeReview((current) => writeComment(current, comparison, image, text)),
+    [changeReview, comparison, image],
+  );
   /** 見ている画像へのコメントを消す。 */
-  const remove = () => changeReview((current) => removeComment(current, image));
+  const remove = useCallback(
+    () => changeReview((current) => removeComment(current, image)),
+    [changeReview, image],
+  );
+  /** 消したコメントを元に戻す。 */
+  const restore = useCallback(
+    () => changeReview((current) => restoreComment(current, image)),
+    [changeReview, image],
+  );
   const actions = new Map<string, () => void>([
-    ["ArrowLeft", () => show("before")],
-    ["ArrowRight", () => show("after")],
-    ["ArrowUp", () => move(-1)],
-    ["ArrowDown", () => move(1)],
+    ["ArrowLeft", showBefore],
+    ["ArrowRight", showAfter],
+    ["ArrowUp", moveUp],
+    ["ArrowDown", moveDown],
     ["d", toggleDiff],
     ["f", () => setFit(!fit)],
     [" ", () => commentField.current?.focus()],
@@ -150,7 +184,7 @@ export function ImageCompare({
             aria-disabled={image.before === null}
             aria-keyshortcuts="ArrowLeft"
             className="rounded-r-none aria-disabled:opacity-50"
-            onClick={() => show("before")}
+            onClick={showBefore}
             pressed={view === "before"}
             variant="outline"
           >
@@ -160,7 +194,7 @@ export function ImageCompare({
             aria-disabled={image.after === null}
             aria-keyshortcuts="ArrowRight"
             className="-ml-px rounded-l-none aria-disabled:opacity-50"
-            onClick={() => show("after")}
+            onClick={showAfter}
             pressed={view === "after"}
             variant="outline"
           >
@@ -181,7 +215,7 @@ export function ImageCompare({
           aria-disabled={selected === 0}
           aria-keyshortcuts="ArrowUp"
           className="aria-disabled:opacity-50"
-          onClick={() => move(-1)}
+          onClick={moveUp}
           size="sm"
           type="button"
           variant="outline"
@@ -192,7 +226,7 @@ export function ImageCompare({
           aria-disabled={following === undefined}
           aria-keyshortcuts="ArrowDown"
           className="aria-disabled:opacity-50"
-          onClick={() => move(1)}
+          onClick={moveDown}
           size="sm"
           type="button"
           variant="outline"
@@ -202,10 +236,10 @@ export function ImageCompare({
         <Button aria-keyshortcuts="H" onClick={onHelp} size="sm" type="button" variant="outline">
           <KeyLabel label="ヘルプ" shortcut="H" />
         </Button>
-        <p className="ml-auto text-muted-foreground text-sm" role="status">
+        <output className="ml-auto text-muted-foreground text-sm">
           {selected + 1} / {images.length} 枚 {summaryOf(image, state)}
           {fit ? "" : "・原寸"}
-        </p>
+        </output>
       </div>
       <StageBody fit={fit} image={image} scrollRef={stage} state={state} view={view} />
       <section
@@ -217,10 +251,8 @@ export function ImageCompare({
           key={image.path}
           outdated={isOutdated(review, image)}
           onRemove={remove}
-          onRestore={() => changeReview((current) => restoreComment(current, image))}
-          onWrite={(text) =>
-            changeReview((current) => writeComment(current, comparison, image, text))
-          }
+          onRestore={restore}
+          onWrite={write}
           removed={review.removed[image.path] !== undefined}
           saved={saved}
           text={review.comments[image.path]?.text ?? ""}

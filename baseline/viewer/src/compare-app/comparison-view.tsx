@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { OpenedComparison } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
@@ -17,8 +17,8 @@ export type ComparisonViewProps = {
   readonly posting: boolean;
   /** 投稿の確認を閉じるときに呼ぶ。 */
   readonly onPostingChange: (open: boolean) => void;
-  /** 投稿し終えたときに、送ったものを伝える文を渡して呼ぶ。 */
-  readonly onPosted: (notice: PostNotice) => void;
+  /** 投稿し終えたときに、送ったものを伝える見出しと文と、投稿した比較を開いた回を渡して呼ぶ。 */
+  readonly onPosted: (notice: PostNotice, opening: number) => void;
   /** ヘルプを出す操作をしたときに呼ぶ。 */
   readonly onHelp: () => void;
 };
@@ -32,12 +32,17 @@ export function ComparisonView({
   onPosted,
   onHelp,
 }: ComparisonViewProps) {
-  const { comparison, repository, readOnlyReason, statusPosted } = opened;
+  const { comparison, opening, repository, readOnlyReason, statusPosted } = opened;
   const { images, pullRequest } = comparison;
   const [selected, setSelected] = useState(0);
   const state = useReview(repository, pullRequest);
   const { review, changeReview } = state;
   const image = images[selected];
+  /** 投稿し終えたことを、開いた回と一緒に伝える。 */
+  const finish = useCallback(
+    (notice: PostNotice) => onPosted(notice, opening),
+    [onPosted, opening],
+  );
 
   return (
     <>
@@ -61,7 +66,7 @@ export function ComparisonView({
         client={client}
         comparison={comparison}
         onOpenChange={onPostingChange}
-        onPosted={onPosted}
+        onPosted={finish}
         open={posting}
         readOnlyReason={readOnlyReason}
         review={review}

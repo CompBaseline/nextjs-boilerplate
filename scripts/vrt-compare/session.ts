@@ -1,7 +1,7 @@
 import type { Comparison } from "../../baseline/lib/comparison.js";
 
 /** 開いた比較と、開いた回の番号。 */
-export type Opened = { readonly comparison: Comparison; readonly opening: number };
+type Opened = { readonly comparison: Comparison; readonly opening: number };
 
 /** 開いている比較 1 件と、その画像。 */
 export type Session = {

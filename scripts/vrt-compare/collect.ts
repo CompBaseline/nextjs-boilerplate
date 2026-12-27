@@ -149,7 +149,8 @@ async function readPullRequest(gh: Gh, source: string, number: number): Promise<
   if (!open) return { title, merged, open, head, base: shaOf(pull.base) };
 
   const branch = text(record(pull.base).ref);
-  const tip = await json(gh, `repos/${source}/commits/${encodeURIComponent(`heads/${branch}`)}`);
+  const ref = encodeURIComponent(`heads/${branch}`);
+  const tip = await json(gh, `repos/${source}/commits/${ref}`);
 
   return { title, merged, open, head, base: shaOf(tip) };
 }

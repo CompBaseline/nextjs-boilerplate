@@ -874,7 +874,7 @@ describe("createReviewWriter", () => {
       writer.post(shown, comments(comment)),
     ]);
 
-    expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    expect(results).toMatchObject([{ status: "fulfilled" }, { status: "rejected" }]);
     expect(github7.state.writes).toHaveLength(1);
     expect((await writer.post(shown, approval)).verdict).toEqual(APPROVED);
   });

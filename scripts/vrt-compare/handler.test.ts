@@ -30,6 +30,10 @@ type Call = {
   readonly body?: readonly string[];
 };
 
+function pageWith(nonce: string) {
+  return '<meta nonce="N"><link nonce="N">'.replaceAll("N", nonce);
+}
+
 function sessionStub() {
   return { open: vi.fn(), image: vi.fn(), opened: vi.fn(), release: vi.fn() };
 }
@@ -218,7 +222,7 @@ describe("createHandler", () => {
   });
 
   it("画面の入口だけが、応答ごとに違う style の nonce を持つ", async () => {
-    const page = `<meta nonce="${STYLE_NONCE_PLACEHOLDER}"><link nonce="${STYLE_NONCE_PLACEHOLDER}">`;
+    const page = pageWith(STYLE_NONCE_PLACEHOLDER);
     const { options } = handlerOptions({ readAsset: async () => Buffer.from(page) });
     const nonces: string[] = [];
 
@@ -227,7 +231,7 @@ describe("createHandler", () => {
       const { "style-src": styles, ...others } = directives(headers);
       const nonce = /^'self' 'nonce-([\w-]{22})'$/.exec(styles ?? "")?.[1];
       expect(Object.values(others).join(" ")).not.toContain("nonce");
-      expect(String(body)).toBe(`<meta nonce="${nonce}"><link nonce="${nonce}">`);
+      expect(String(body)).toBe(pageWith(String(nonce)));
       nonces.push(String(nonce));
     }
 

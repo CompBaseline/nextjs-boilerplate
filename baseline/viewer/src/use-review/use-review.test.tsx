@@ -77,8 +77,8 @@ describe("useReview", () => {
     write(shown, image, "余白");
     expect(stored().comments.text).toBe("余白");
     write(shown, other, "追加");
-    change(shown, (review) => removeComment(review, other));
-    change(shown, (review) => markSeen(setAccepted(review, image, true), image));
+    change(shown, (current) => removeComment(current, other));
+    change(shown, (current) => markSeen(setAccepted(current, image, true), image));
     const { review } = shown.result.current;
     shown.unmount();
 
@@ -218,13 +218,13 @@ describe("useReview", () => {
     const full = fill();
     const shown = open();
     write(shown, image, "長い文");
-    change(shown, (review) => setAccepted(review, image, true));
+    change(shown, (current) => setAccepted(current, image, true));
     const sent = outgoingComments(shown.result.current.review, [image]);
     full.mockRestore();
     const comments = { text: "別の文", before: null, after: { pointer: "p2", sha: "x2" } };
     window.localStorage.setItem(`${KEY}a.png`, JSON.stringify({ comments }));
 
-    change(shown, (review) => dropSent(review, sent));
+    change(shown, (current) => dropSent(current, sent));
 
     const { review, saved } = shown.result.current;
     expect(review.comments["a.png"]).toEqual(comments);

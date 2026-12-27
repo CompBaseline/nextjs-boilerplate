@@ -173,7 +173,7 @@ export function matchesShown(shown: Comparison, accepted: readonly AcceptedImage
     accepted.every(({ path, before, after }) => {
       const image = images.get(path);
 
-      return image !== undefined && image.before === before && image.after === after;
+      return image?.before === before && image.after === after;
     })
   );
 }
@@ -254,9 +254,8 @@ async function postComments(
   );
   const own = statuses.get(pullRequest);
   const latest = own === undefined || includes(posted, own.posting) ? posted.statuses.at(-1) : own;
-  if (comments.length + accepted.length === 0) {
-    if (latest === undefined || shown.images.length === 0) throw new Error(NOTHING);
-  }
+  const empty = comments.length + accepted.length === 0;
+  if (empty && (latest === undefined || shown.images.length === 0)) throw new Error(NOTHING);
   if (remaining.length === 0 && latest?.mark === statusMark) return null;
   const keys = [...remaining.map(markOf), statusMark].map(keyOf);
   for (const [key, posting] of unsure) if (includes(posted, posting)) unsure.delete(key);
@@ -271,20 +270,37 @@ async function postComments(
       `コメントが長すぎて、GitHub の上限（${COMMENT_LIMIT} 文字）を超えます。短くしてから送ってください。`,
     );
   }
-  try {
-    await write(gh, "POST", endpoint, { body });
-  } catch (error) {
-    if (isRefused(error)) throw error;
-    const arrived = await postedMarks(gh, endpoint).catch(() => null);
-    if (arrived === null || !includes(arrived, status.posting)) {
-      for (const key of keys) unsure.set(key, status.posting);
-      throw new Error(UNSURE);
-    }
+  if (!(await deliver(gh, endpoint, body, status.posting))) {
+    for (const key of keys) unsure.set(key, status.posting);
+    throw new Error(UNSURE);
   }
   for (const comment of remaining) sent.add(keyOf(markOf(comment)));
   statuses.set(pullRequest, { mark: statusMark, posting: status.posting });
 
   return remaining.length;
+}
+
+/**
+ * コメントを送る。応答が途切れたら、PR のコメントを読み直して、届いたかを確かめる。
+ *
+ * @param gh - `gh` の呼び出し
+ * @param endpoint - PR のコメントの位置
+ * @param body - コメントの本文
+ * @param posting - この投稿を見分ける値
+ * @returns 届いたと確かめられたら true
+ * @throws GitHub に断られたとき
+ */
+async function deliver(gh: Gh, endpoint: string, body: string, posting: string): Promise<boolean> {
+  try {
+    await write(gh, "POST", endpoint, { body });
+
+    return true;
+  } catch (error) {
+    if (isRefused(error)) throw error;
+    const arrived = await postedMarks(gh, endpoint).catch(() => null);
+
+    return arrived !== null && includes(arrived, posting);
+  }
 }
 
 /**
@@ -411,11 +427,11 @@ export function composeReviewComment(
   /**
    * 名前を出す枚数を決めて、本文を作る。
    *
-   * @param named - 名前を出す枚数
+   * @param count - 名前を出す枚数
    * @returns 本文
    */
-  const compose = (named: number) =>
-    [HEADING, ...statusSections(status, named), ...sections].join("\n\n");
+  const compose = (count: number) =>
+    [HEADING, ...statusSections(status, count), ...sections].join("\n\n");
 
   let named = status.images.length;
   while (named > 0 && compose(named).length > COMMENT_LIMIT) named = Math.floor(named * 0.9);
@@ -558,6 +574,34 @@ async function detachApproval(sources: ReviewSources, pullRequest: number): Prom
 }
 
 /**
+ * もう付いている baseline-approve が、いまの画像への承認なら残し、前の画像への承認なら外す。
+ *
+ * @param sources - 投稿に使うもの
+ * @param pullRequest - PR の番号
+ * @param head - いまの PR の先端
+ * @returns 残したなら、その判定。付いていないか、外したなら null
+ * @throws どちらへの承認かを確かめられないとき。外せないとき
+ */
+async function keepOrDetach(
+  sources: ReviewSources,
+  pullRequest: number,
+  head: string,
+): Promise<PostResult["verdict"]> {
+  if (!(await isLabelled(sources.gh, labelsOf(sources, pullRequest)))) return null;
+
+  const { approved, message, replaceable } = await sources.judge(pullRequest, head);
+  if (approved) return { approved, message };
+  if (!replaceable) {
+    throw new Error(
+      `baseline-approve はもう付いていますが、いまの画像への承認かを確かめられませんでした（${message}）。ラベルは変えていません。少し待ってから送り直してください。`,
+    );
+  }
+  await detachApproval(sources, pullRequest);
+
+  return null;
+}
+
+/**
  * baseline-approve を付ける。
  *
  * @remarks
@@ -582,17 +626,8 @@ async function attachApproval(
     );
   }
 
-  if (await isLabelled(gh, labels)) {
-    const verdict = await judge(pullRequest, current.head);
-    const { approved, message } = verdict;
-    if (approved) return { labelled: false, verdict: { approved, message } };
-    if (!verdict.replaceable) {
-      throw new Error(
-        `baseline-approve はもう付いていますが、いまの画像への承認かを確かめられませんでした（${message}）。ラベルは変えていません。少し待ってから送り直してください。`,
-      );
-    }
-    await detachApproval(sources, pullRequest);
-  }
+  const existing = await keepOrDetach(sources, pullRequest, current.head);
+  if (existing !== null) return { labelled: false, verdict: existing };
 
   const failed = await write(gh, "POST", labels, { labels: [APPROVAL_LABEL] }).then(
     () => null,

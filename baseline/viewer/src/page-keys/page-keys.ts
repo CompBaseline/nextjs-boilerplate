@@ -39,16 +39,7 @@ export function isComposing(event: {
  */
 export function usePageKeys(onPageKey: (pressed: PageKey) => boolean): void {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isComposing(event)) return;
-    if (event.metaKey || event.altKey || isDialogOpen()) return;
-    if (event.ctrlKey) {
-      const scrolling = event.key.startsWith("Arrow") && !isTextEntry(event.target);
-      const opening = !event.shiftKey && (event.key === "Enter" || event.key.toLowerCase() === "f");
-      if (!scrolling && !opening) return;
-    } else {
-      if (isTextEntry(event.target)) return;
-      if ((event.key === "Enter" || event.key === " ") && isControl(event.target)) return;
-    }
+    if (!isForPage(event)) return;
 
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const pressed = {
@@ -71,6 +62,26 @@ export function usePageKeys(onPageKey: (pressed: PageKey) => boolean): void {
 
     return () => window.removeEventListener("keydown", listener);
   }, []);
+}
+
+/**
+ * 画面の操作として受け取るキーか。
+ *
+ * @param event - キーのイベント
+ * @returns 受け取るなら true
+ */
+function isForPage(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || isComposing(event)) return false;
+  if (event.metaKey || event.altKey || isDialogOpen()) return false;
+  if (event.ctrlKey) {
+    const scrolling = event.key.startsWith("Arrow") && !isTextEntry(event.target);
+    const opening = !event.shiftKey && (event.key === "Enter" || event.key.toLowerCase() === "f");
+
+    return scrolling || opening;
+  }
+  if (isTextEntry(event.target)) return false;
+
+  return !((event.key === "Enter" || event.key === " ") && isControl(event.target));
 }
 
 /**

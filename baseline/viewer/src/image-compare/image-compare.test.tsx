@@ -53,8 +53,7 @@ const scrollBy = vi.fn();
 const untouched = { onHelp: vi.fn(), review: EMPTY_REVIEW, changeReview: vi.fn(), saved: true };
 
 function visible(): string[] {
-  return screen
-    .getAllByRole("img")
+  return [...screen.queryAllByRole("img"), ...screen.queryAllByRole("figure")]
     .filter((element) => !element.classList.contains("invisible"))
     .map((element) => element.getAttribute("src") ?? element.getAttribute("aria-label") ?? "");
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -67,10 +67,14 @@ export function PostDialog({
   const [generation, setGeneration] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const { images, key, pullRequest } = comparison;
-  const comments = outgoingComments(review, images);
-  const accepted = images
-    .filter((image) => isAccepted(review, image))
-    .map(({ path, before, after }) => ({ path, before, after }));
+  const comments = useMemo(() => outgoingComments(review, images), [review, images]);
+  const accepted = useMemo(
+    () =>
+      images
+        .filter((image) => isAccepted(review, image))
+        .map(({ path, before, after }) => ({ path, before, after })),
+    [review, images],
+  );
   const unseen = images.filter((image) => !isSeen(review, image)).length;
   const remaining = images.length - accepted.length;
   const withheld = labelWithheldBecause(comparison, remaining);
@@ -89,16 +93,19 @@ export function PostDialog({
    *
    * @param next - 出すか
    */
-  const change = (next: boolean) => {
-    if (sending) {
-      if (!isOverlayOnTop(window)) setGeneration((current) => current + 1);
-      return;
-    }
-    setFailure(null);
-    onOpenChange(next);
-  };
+  const change = useCallback(
+    (next: boolean) => {
+      if (sending) {
+        if (!isOverlayOnTop(window)) setGeneration((current) => current + 1);
+        return;
+      }
+      setFailure(null);
+      onOpenChange(next);
+    },
+    [sending, onOpenChange],
+  );
   /** 書いたものを送る。 */
-  const send = async () => {
+  const send = useCallback(async () => {
     setSending(true);
     setFailure(null);
     const result = await client.post(key, { comments, accepted }).catch((error: unknown) => ({
@@ -117,21 +124,20 @@ export function PostDialog({
     setSending(false);
     if (result.failure === null) onPosted(summaryOf(pullRequest, comments.length, result));
     else setFailure(failureOf(result.commented, result.failure, comments.length, labelling));
-  };
+  }, [client, key, comments, accepted, changeReview, onPosted, pullRequest, labelling]);
+  /** 送れるなら、フォーカスを「はい」に置く。 */
+  const focusAnswer = useCallback(
+    (event: Event) => {
+      if (blocked) return;
+      event.preventDefault();
+      confirmRef.current?.focus();
+    },
+    [blocked],
+  );
 
   return (
     <AlertDialog key={generation} onOpenChange={change} open={open}>
-      <AlertDialogContent
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          if (event.repeat || isComposing(event.nativeEvent)) event.preventDefault();
-        }}
-        onOpenAutoFocus={(event) => {
-          if (blocked) return;
-          event.preventDefault();
-          confirmRef.current?.focus();
-        }}
-      >
+      <AlertDialogContent onKeyDown={ignoreUnmeantEnter} onOpenAutoFocus={focusAnswer}>
         <AlertDialogHeader>
           <AlertDialogTitle>GitHub にコメントを投稿しますか？</AlertDialogTitle>
           <AlertDialogDescription asChild>
@@ -174,7 +180,7 @@ export function PostDialog({
           <AlertDialogCancel disabled={sending}>いいえ</AlertDialogCancel>
           <Button
             disabled={blocked}
-            onClick={() => void send()}
+            onClick={send}
             pending={sending}
             pendingLabel="送っています"
             ref={confirmRef}
@@ -186,6 +192,16 @@ export function PostDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+/**
+ * 押し続けた Enter と、変換を確定する Enter では、答えたことにしない。
+ *
+ * @param event - ダイアログでの打鍵
+ */
+function ignoreUnmeantEnter(event: KeyboardEvent) {
+  if (event.key !== "Enter") return;
+  if (event.repeat || isComposing(event.nativeEvent)) event.preventDefault();
 }
 
 /**

@@ -2,7 +2,7 @@ import type { Comparison, ImageChange } from "../../../lib/comparison";
 import { type ReviewComment, versionAt } from "../../../lib/review-comment";
 
 /** 手元に残すコメント。 */
-export type SavedComment = Omit<ReviewComment, "path">;
+type SavedComment = Omit<ReviewComment, "path">;
 
 /** PR 1 件を見ながら書いたもの。どれも画像の位置を鍵にする。`accepted` と `seen` は、そのときの画像の中身を持つので、画像が変わると外れる。 */
 export type Review = {
@@ -89,7 +89,7 @@ export function dropSent(review: Review, sent: readonly ReviewComment[]): Review
   const comments = { ...review.comments };
   for (const { path, text, before, after } of sent) {
     const kept = comments[path];
-    if (kept === undefined || kept.text.trim() !== text) continue;
+    if (kept?.text.trim() !== text) continue;
     if (versionOf(shasOf(kept)) === versionOf(shasOf({ before, after }))) delete comments[path];
   }
 

@@ -154,7 +154,7 @@ describe("PostDialog", () => {
         },
       ],
     ]);
-    expect(review()?.comments).toEqual({});
+    await waitFor(() => expect(review()?.comments).toEqual({}));
   });
 
   it("コメントが無くても、一部の承認だけを送れる", async () => {
@@ -193,7 +193,7 @@ describe("PostDialog", () => {
         },
       ],
     ]);
-    expect(review()).toEqual(acceptAll(EMPTY_REVIEW));
+    await waitFor(() => expect(review()).toEqual(acceptAll(EMPTY_REVIEW)));
   });
 
   it("コメントと承認は、1 度にまとめて送る", async () => {
@@ -533,7 +533,7 @@ describe("PostDialog", () => {
       "コメントを送れませんでした切断。書いたものも画像も、手元に残してあります。baseline-approve も付けていません。",
     );
     expect(onPosted).not.toHaveBeenCalled();
-    expect(review()).toEqual(acceptAll(commented));
+    await waitFor(() => expect(review()).toEqual(acceptAll(commented)));
   });
 
   it("ラベルだけ失敗したら、送り直しではコメントを送らない", async () => {

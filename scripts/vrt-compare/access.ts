@@ -112,7 +112,9 @@ export function allowedOrigins(host: string, address: string, port: number): str
  * @returns origin
  */
 export function originOf(host: string, port: number): string {
-  return new URL(`http://${isIPv6(host) ? `[${host}]` : host}:${port}`).origin;
+  const name = isIPv6(host) ? `[${host}]` : host;
+
+  return new URL(`http://${name}:${port}`).origin;
 }
 
 /**

@@ -1,4 +1,12 @@
-import { type SubmitEvent, useId, useState } from "react";
+import {
+  type ChangeEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type SubmitEvent,
+  useCallback,
+  useId,
+  useState,
+} from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { Input } from "@/components/design-system/form/input/input";
@@ -53,13 +61,21 @@ export function SearchDialog({
    *
    * @param event - フォームの送信
    */
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
-    if (loading) return;
-    const pullRequest = parsePullRequest(input);
-    setUnreadable(pullRequest === null);
-    if (pullRequest !== null) onSearch(pullRequest);
-  };
+  const submit = useCallback(
+    (event: SubmitEvent) => {
+      event.preventDefault();
+      if (loading) return;
+      const pullRequest = parsePullRequest(input);
+      setUnreadable(pullRequest === null);
+      if (pullRequest !== null) onSearch(pullRequest);
+    },
+    [input, loading, onSearch],
+  );
+  /** 欄の文字を持つ。 */
+  const change = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => setInput(event.target.value),
+    [],
+  );
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -83,11 +99,9 @@ export function SearchDialog({
               autoComplete="off"
               id={id}
               inputMode="numeric"
-              onChange={(event) => setInput(event.target.value)}
-              onFocus={(event) => event.currentTarget.select()}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && isComposing(event.nativeEvent)) event.preventDefault();
-              }}
+              onChange={change}
+              onFocus={selectAll}
+              onKeyDown={ignoreComposingEnter}
               readOnly={loading}
               value={input}
             />
@@ -101,9 +115,7 @@ export function SearchDialog({
             <KeyLabel label="読み込む" shortcut="Enter" />
           </Button>
         </form>
-        <p className="sr-only" role="status">
-          {loading ? "画像を集めています。" : ""}
-        </p>
+        <output className="sr-only">{loading ? "画像を集めています。" : ""}</output>
         {problem === null || loading ? null : (
           <Alert variant="destructive">
             <AlertTitle>読み込めませんでした</AlertTitle>
@@ -113,4 +125,22 @@ export function SearchDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * 欄に入ったら、入っている番号を全部選ぶ。
+ *
+ * @param event - 欄に入ったこと
+ */
+function selectAll(event: FocusEvent<HTMLInputElement>) {
+  event.currentTarget.select();
+}
+
+/**
+ * 変換を確定する Enter では、読み込みを始めない。
+ *
+ * @param event - 欄での打鍵
+ */
+function ignoreComposingEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && isComposing(event.nativeEvent)) event.preventDefault();
 }

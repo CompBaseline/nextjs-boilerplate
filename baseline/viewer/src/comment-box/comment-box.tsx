@@ -1,4 +1,12 @@
-import { type RefObject, useId, useState } from "react";
+import {
+  type ChangeEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useCallback,
+  useId,
+  useState,
+} from "react";
 
 import { cn } from "@/components/cn";
 import { Button } from "@/components/design-system/action/button/button";
@@ -45,6 +53,25 @@ export function CommentBox({
   const [writing, setWriting] = useState(false);
   const id = useId();
   const outdatedId = useId();
+  /** 欄を出たら、覆いを戻す。別のウィンドウへ移っただけなら戻さない。 */
+  const leave = useCallback((event: FocusEvent) => {
+    if (document.activeElement !== event.currentTarget) setWriting(false);
+  }, []);
+  /** 欄の文を渡す。 */
+  const write = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => onWrite(event.target.value),
+    [onWrite],
+  );
+  /** 欄に入ったら覆いを外し、文の終わりから書けるようにする。 */
+  const enter = useCallback((event: FocusEvent<HTMLTextAreaElement>) => {
+    setWriting(true);
+    event.currentTarget.setSelectionRange(
+      event.currentTarget.value.length,
+      event.currentTarget.value.length,
+    );
+  }, []);
+  /** 欄へ移る。 */
+  const focusField = useCallback(() => fieldRef.current?.focus(), [fieldRef]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -65,7 +92,7 @@ export function CommentBox({
             前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。
           </span>
         ) : null}
-        <span className="ml-auto flex gap-2" role="status">
+        <output className="ml-auto flex gap-2">
           {removed ? (
             <>
               <span className="self-center text-muted-foreground">コメントを消しました。</span>
@@ -74,7 +101,7 @@ export function CommentBox({
               </Button>
             </>
           ) : null}
-        </span>
+        </output>
         {text === "" ? null : (
           <Button
             aria-keyshortcuts="Delete Backspace"
@@ -92,20 +119,10 @@ export function CommentBox({
           aria-describedby={outdated ? outdatedId : undefined}
           className="field-sizing-fixed block h-20 min-h-0 resize-none"
           id={id}
-          onBlur={(event) => {
-            if (document.activeElement !== event.currentTarget) setWriting(false);
-          }}
-          onChange={(event) => onWrite(event.target.value)}
-          onFocus={(event) => {
-            setWriting(true);
-            event.currentTarget.setSelectionRange(text.length, text.length);
-          }}
-          onKeyDown={(event) => {
-            if (isComposing(event.nativeEvent) || event.ctrlKey) return;
-            if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey)) return;
-            event.preventDefault();
-            event.currentTarget.blur();
-          }}
+          onBlur={leave}
+          onChange={write}
+          onFocus={enter}
+          onKeyDown={leaveByKey}
           ref={fieldRef}
           tabIndex={writing ? 0 : -1}
           value={text}
@@ -116,7 +133,7 @@ export function CommentBox({
             "absolute inset-0 flex cursor-text items-center justify-center rounded-md border border-input bg-background/40 text-sm backdrop-blur-[1.5px] focus-visible:outline-2 focus-visible:outline-active focus-visible:outline-offset-2",
             writing && "hidden",
           )}
-          onClick={() => fieldRef.current?.focus()}
+          onClick={focusField}
           type="button"
         >
           <span className="rounded-md border border-border bg-background px-3 py-1 shadow-xs">
@@ -126,4 +143,16 @@ export function CommentBox({
       </div>
     </div>
   );
+}
+
+/**
+ * Enter か Esc で欄を出る。変換を確定する Enter と、改行する Shift+Enter では出ない。
+ *
+ * @param event - 欄での打鍵
+ */
+function leaveByKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+  if (isComposing(event.nativeEvent) || event.ctrlKey) return;
+  if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey)) return;
+  event.preventDefault();
+  event.currentTarget.blur();
 }

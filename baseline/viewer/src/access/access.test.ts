@@ -61,7 +61,7 @@ describe("rememberPullRequest", () => {
     rememberPullRequest(window, 7);
 
     expect(window.location.hash).toBe("#pr=7");
-    expect(window.history.length).toBe(entries);
+    expect(window.history).toHaveLength(entries);
   });
 
   it("別の番号を残すときは、閉じるダイアログが積んだ印を引き継がない", () => {
@@ -90,7 +90,7 @@ describe("forgetPullRequest", () => {
     forgetPullRequest(window);
 
     expect(window.location.hash).toBe("");
-    expect(window.history.length).toBe(entries);
+    expect(window.history).toHaveLength(entries);
   });
 });
 

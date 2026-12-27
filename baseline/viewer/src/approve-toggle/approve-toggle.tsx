@@ -1,3 +1,5 @@
+import type { KeyboardEvent } from "react";
+
 import { cn } from "@/components/cn";
 import { Button } from "@/components/design-system/action/button/button";
 
@@ -24,9 +26,7 @@ export function ApproveToggle({ accepted, disabled, onToggle }: ApproveTogglePro
           "bg-success text-success-foreground hover:bg-success hover:text-success-foreground",
       )}
       onClick={onToggle}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && event.repeat) event.preventDefault();
-      }}
+      onKeyDown={ignoreHeldEnter}
       type="button"
       variant="outline"
     >
@@ -43,4 +43,13 @@ export function ApproveToggle({ accepted, disabled, onToggle }: ApproveTogglePro
       </span>
     </Button>
   );
+}
+
+/**
+ * 押し続けた Enter では、押したことにしない。
+ *
+ * @param event - ボタンでの打鍵
+ */
+function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }

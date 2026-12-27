@@ -119,13 +119,13 @@ function DiffPicture({ diff, label, shown }: DiffPictureProps) {
   }, [diff]);
 
   return (
-    <canvas
-      aria-label={label}
-      className={cn("col-start-1 row-start-1 h-auto w-full", !shown && "invisible")}
-      height={diff.height}
-      ref={canvas}
-      role="img"
-      width={diff.width}
-    />
+    <figure aria-label={label} className={cn("col-start-1 row-start-1", !shown && "invisible")}>
+      <canvas
+        className="block h-auto w-full"
+        height={diff.height}
+        ref={canvas}
+        width={diff.width}
+      />
+    </figure>
   );
 }
