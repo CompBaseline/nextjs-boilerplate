@@ -1,14 +1,37 @@
 import { describe, expect, it } from "vitest";
 
+import type { ScannerDomain } from "./scanner-manifest";
 import {
+  applyDeclarations,
+  declaredFiles,
   findMentions,
   isPinReferenced,
+  isPresent,
   MalformedHeadingError,
   MissingDeclarationError,
   removeSection,
   replaceExact,
   repoOf,
 } from "./scanner-removal";
+
+const domain: ScannerDomain = {
+  key: "x",
+  label: "X",
+  commitSubject: "CI: X を撤去する",
+  presenceMarker: "a.yaml",
+  presenceText: "uses: x",
+  paths: [],
+  egressWorkflows: [],
+  pinActions: [],
+  docBlocks: [
+    { file: "a.yaml", block: "- uses: x\n" },
+    { file: "a.yaml", block: "- env: x\n" },
+  ],
+  docFragments: [{ file: "a.yaml", fragment: "x / y", replacement: "y" }],
+  docSections: [{ file: "b.md", heading: "## X" }],
+  docMentions: [],
+  mentionPatterns: [],
+};
 
 describe("MissingDeclarationError", () => {
   // ----- 正常系 -----
@@ -169,5 +192,63 @@ describe("findMentions", () => {
   // ----- 異常系 -----
   it("綴りが無ければ 0 件を返す", () => {
     expect(findMentions("docs/x.md", "何も無い", ["CodeQL"])).toEqual([]);
+  });
+});
+
+describe("isPresent", () => {
+  // ----- 正常系 -----
+  it("目印のファイルが自分の本文を持てば、残っているとみなす", () => {
+    expect(isPresent(domain, "- uses: x\n- uses: y\n")).toBe(true);
+  });
+
+  it("本文を宣言しない製品は、ファイルが在るだけで残っているとみなす", () => {
+    expect(isPresent({ ...domain, presenceText: undefined }, "")).toBe(true);
+  });
+
+  // ----- 異常系 -----
+  it("ファイルは在っても自分の本文が無ければ、撤去済みとみなす", () => {
+    expect(isPresent(domain, "- uses: y\n")).toBe(false);
+  });
+
+  it("ファイルが無ければ、撤去済みとみなす", () => {
+    expect(isPresent(domain, null)).toBe(false);
+  });
+});
+
+describe("applyDeclarations", () => {
+  // ----- 正常系 -----
+  it("そのファイルに向けた塊と語句だけを、すべて当てる", () => {
+    expect(applyDeclarations(domain, "a.yaml", "# x / y\n- uses: x\n- env: x\n- uses: y\n")).toBe(
+      "# y\n- uses: y\n",
+    );
+  });
+
+  it("節を落とす", () => {
+    expect(applyDeclarations(domain, "b.md", "## X\n\n消える\n\n## Y\n")).toBe("## Y\n");
+  });
+
+  it("宣言の無いファイルは変えない", () => {
+    expect(applyDeclarations(domain, "c.yaml", "- uses: x\n")).toBe("- uses: x\n");
+  });
+
+  // ----- 異常系 -----
+  it("宣言が 1 つでも現物に無ければ投げる", () => {
+    expect(() => applyDeclarations(domain, "a.yaml", "# x / y\n- uses: x\n")).toThrow(
+      MissingDeclarationError,
+    );
+  });
+});
+
+describe("declaredFiles", () => {
+  // ----- 正常系 -----
+  it("塊・語句・節のファイルを、重複なく並べる", () => {
+    expect(declaredFiles(domain)).toEqual(["a.yaml", "b.md"]);
+  });
+
+  // ----- 異常系 -----
+  it("宣言が無ければ空を返す", () => {
+    expect(declaredFiles({ ...domain, docBlocks: [], docFragments: [], docSections: [] })).toEqual(
+      [],
+    );
   });
 });
