@@ -97,7 +97,7 @@ export function ApiErrorAlert({
   /** 再試行の実行。渡さないと再試行ボタンを出さない。 */
   onRetry?: () => void;
   /**
-   * 再試行処理中はボタンを無効化する。
+   * 再試行処理中は、押しても何も起きなくする。
    *
    * @defaultValue false
    */
@@ -114,7 +114,7 @@ export function ApiErrorAlert({
           <span>再試行可能まで約 {error.retryAfter} 秒</span>
         )}
         {error.retryable && onRetry !== undefined ? (
-          <Button disabled={retryPending} onClick={onRetry} type="button">
+          <Button aria-disabled={retryPending} onClick={onRetry} type="button">
             {retryLabel(error.kind, retryPending)}
           </Button>
         ) : null}
@@ -152,7 +152,7 @@ export function ApiErrorDialog({
   /** dialog の開閉の要求を受け取る。 */
   onOpenChange: (open: boolean) => void;
   /**
-   * 再試行処理中はボタンを無効化する。
+   * 再試行処理中は、押しても何も起きなくする。
    *
    * @defaultValue false
    */
@@ -175,7 +175,7 @@ export function ApiErrorDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>閉じる</AlertDialogCancel>
           {error.retryable && onRetry !== undefined ? (
-            <Button disabled={retryPending} onClick={onRetry} type="button">
+            <Button aria-disabled={retryPending} onClick={onRetry} type="button">
               {retryLabel(error.kind, retryPending)}
             </Button>
           ) : null}

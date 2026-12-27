@@ -28,7 +28,7 @@ function MatchSubmit({ availableQuantity, label }: { availableQuantity: number; 
   return (
     <Button
       aria-label={`${label} を在庫の ${availableQuantity} 個に合わせる`}
-      disabled={pending}
+      aria-disabled={pending}
       name="quantity"
       size="sm"
       type="submit"

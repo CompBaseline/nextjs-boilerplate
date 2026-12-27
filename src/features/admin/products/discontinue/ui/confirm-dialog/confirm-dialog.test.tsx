@@ -99,7 +99,9 @@ describe("DiscontinueConfirmDialog", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
 
-    expect(await within(dialog).findByRole("button", { name: "廃番にしています…" })).toBeDisabled();
+    expect(
+      await within(dialog).findByRole("button", { name: "廃番にしています…" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("やめる操作は送らず、確認をやめたことだけを伝える", async () => {

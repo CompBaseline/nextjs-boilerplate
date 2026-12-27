@@ -93,7 +93,9 @@ async function submitAndSettle(dialog: HTMLElement, action: unknown, calls: numb
   await userEvent.click(within(dialog).getByRole("button", { name: "停止する" }));
   await waitFor(() => expect(action).toHaveBeenCalledTimes(calls));
   await waitFor(() =>
-    expect(within(dialog).getByRole("button", { name: "停止する" })).toBeEnabled(),
+    expect(within(dialog).getByRole("button", { name: "停止する" })).not.toHaveAttribute(
+      "aria-disabled",
+    ),
   );
 }
 

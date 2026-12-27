@@ -142,7 +142,7 @@ describe("WithdrawButton", () => {
 
     const pending = await within(dialog).findByRole("button", { name: "退会しています…" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).queryByRole("button", { name: "退会する" })).not.toBeInTheDocument();
 
     settle?.();

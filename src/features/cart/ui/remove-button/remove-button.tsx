@@ -30,7 +30,7 @@ function RemoveSubmit({ label, onSubmit }: { label: string; onSubmit: () => void
   return (
     <Button
       aria-label={`${label} を削除する`}
-      disabled={pending}
+      aria-disabled={pending}
       onClick={onSubmit}
       size="sm"
       type="submit"

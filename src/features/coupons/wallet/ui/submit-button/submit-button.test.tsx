@@ -39,7 +39,10 @@ describe("ClaimSubmitButton", () => {
     renderSubmit(pendingForever);
     await user.click(screen.getByRole("button", { name: "受け取る" }));
 
-    expect(await screen.findByRole("button", { name: "受け取っています" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "受け取っています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("a11y 自動検査に違反しない", async () => {

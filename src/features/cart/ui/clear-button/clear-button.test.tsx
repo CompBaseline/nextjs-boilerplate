@@ -92,11 +92,13 @@ describe("CartClearButton", () => {
 
     const pending = await within(dialog).findByRole("button", { name: "空にしています…" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
 
     settle?.();
     await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "カートを空にする" })).toBeEnabled(),
+      expect(within(dialog).getByRole("button", { name: "カートを空にする" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
 

@@ -114,11 +114,16 @@ describe("CartRemoveButton", () => {
     render(<CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />);
     await user.click(screen.getByRole("button"));
 
-    expect(await screen.findByRole("button", { name: "イヤホン を削除する" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "イヤホン を削除する" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     settle?.();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "イヤホン を削除する" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "イヤホン を削除する" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
 

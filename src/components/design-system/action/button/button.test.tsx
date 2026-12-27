@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { Button, buttonVariants } from "./button";
@@ -30,8 +31,145 @@ describe("Button", () => {
 
     const button = screen.getByRole("button", { name: "送信しています" });
 
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("待ちに入っても、待ちが終わっても、押したボタンに focus が残る", async () => {
+    const { rerender } = render(<Button>登録する</Button>);
+    const button = screen.getByRole("button");
+
+    await userEvent.click(button);
+    rerender(<Button pending={true}>登録する</Button>);
+    expect(button).toHaveFocus();
+    expect(button).toBeEnabled();
+
+    rerender(<Button>登録する</Button>);
+    expect(button).toHaveFocus();
+  });
+
+  it.each([
+    ["pending", { pending: true }],
+    ["aria-disabled", { "aria-disabled": true }],
+    ["文字列の aria-disabled", { "aria-disabled": "true" }],
+    ["aria-disabled を偽にした pending", { pending: true, "aria-disabled": false }],
+  ] as const)(
+    "%s のあいだは、クリックでも Enter でも送信せず、onClick も呼ばない",
+    async (_, props) => {
+      const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+      const onClick = vi.fn();
+
+      render(
+        <form onSubmit={onSubmit}>
+          <input aria-label="氏名" />
+          <Button {...props} onClick={onClick} type="submit">
+            登録する
+          </Button>
+        </form>,
+      );
+      expect(screen.getByRole("button")).toBeEnabled();
+      await userEvent.click(screen.getByRole("button"));
+      await userEvent.keyboard("{Enter} ");
+      await userEvent.type(screen.getByLabelText("氏名"), "{Enter}");
+
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
+
+  it("aria-disabled が偽の文字列なら押せる", async () => {
+    const onClick = vi.fn();
+
+    render(
+      <Button aria-disabled="false" onClick={onClick}>
+        登録する
+      </Button>,
+    );
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("待つ間に押し始めたキーを待ちの後に離しても受け付けず、次の押下は受け付ける", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <Button onClick={onClick} pending={true}>
+        登録する
+      </Button>,
+    );
+
+    screen.getByRole("button").focus();
+    await user.keyboard("{ >}");
+    rerender(<Button onClick={onClick}>登録する</Button>);
+    await user.keyboard("{/ }");
+    expect(onClick).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}");
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("入力欄の Enter で送った後、待つ間に押し続けて応答の後に離しても、送信は 1 回のまま", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    const formOf = (pending: boolean) => (
+      <form onSubmit={onSubmit}>
+        <input aria-label="氏名" />
+        <Button pending={pending} type="submit">
+          登録する
+        </Button>
+      </form>
+    );
+    const { rerender } = render(formOf(false));
+    const button = screen.getByRole("button");
+
+    await user.type(screen.getByLabelText("氏名"), "{Enter}");
+    rerender(formOf(true));
+    await user.pointer({ keys: "[MouseLeft>]", target: button });
+    rerender(formOf(true));
+    rerender(formOf(false));
+    await user.pointer({ keys: "[/MouseLeft]", target: button });
+    expect(onSubmit).toHaveBeenCalledOnce();
+
+    await user.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("待つ間の名前を省くと、元の名前のまま待っていることを伝える", () => {
+    render(<Button pending={true}>登録する</Button>);
+
+    expect(screen.getByRole("button", { name: "登録する" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("待つ間も、渡された ref の object に要素を渡し、外れたら空に戻す", () => {
+    const ref = createRef<HTMLButtonElement>();
+    const { unmount } = render(<Button pending={true} ref={ref} />);
+
+    expect(ref.current).toBe(screen.getByRole("button"));
+
+    unmount();
+    expect(ref.current).toBeNull();
+  });
+
+  it("待つ間も、渡された ref の関数に要素を渡し、外れたら null を渡す", () => {
+    const ref = vi.fn();
+    const { unmount } = render(<Button pending={true} ref={ref} />);
+
+    expect(ref).toHaveBeenLastCalledWith(screen.getByRole("button"));
+
+    unmount();
+    expect(ref).toHaveBeenLastCalledWith(null);
+  });
+
+  it("後始末を返す ref の関数には、null の代わりに後始末を呼ぶ", () => {
+    const cleanup = vi.fn();
+    const ref = vi.fn(() => cleanup);
+    const { unmount } = render(<Button pending={true} ref={ref} />);
+
+    unmount();
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(ref).toHaveBeenCalledOnce();
   });
 
   it("待っていなければ印を出さない", () => {
@@ -84,8 +222,12 @@ describe("Button", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<Button>保存する</Button>);
+  it.each([
+    ["通常", {}],
+    ["待ち", { pending: true, pendingLabel: "保存しています" }],
+    ["aria-disabled", { "aria-disabled": true }],
+  ])("%sの状態で a11y 自動検査に違反しない", async (_, props) => {
+    const { container } = render(<Button {...props}>保存する</Button>);
 
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,

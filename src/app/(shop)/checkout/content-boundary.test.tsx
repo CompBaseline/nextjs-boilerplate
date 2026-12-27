@@ -183,7 +183,10 @@ describe("CheckoutContentBoundary", () => {
 
     await act(async () => screen.getByRole("button", { name: "再試行" }).click());
 
-    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await act(async () => answer.resolve());
 
@@ -201,7 +204,10 @@ describe("CheckoutContentBoundary", () => {
 
     await act(async () => screen.getByRole("button", { name: "再試行" }).click());
 
-    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await act(async () => answer.resolve());
     await userEvent.click(await screen.findByRole("button", { name: "再試行" }));

@@ -166,7 +166,10 @@ describe("IssueConfirmDialog", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "発行する" }));
 
-    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   // ----- 失敗を返されたとき -----
