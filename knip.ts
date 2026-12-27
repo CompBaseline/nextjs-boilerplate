@@ -55,6 +55,8 @@ const config: KnipConfig = {
         ...PUBLISHED_SURFACE,
         ...CONNECTION_PORTS,
         "vrt/*.spec.ts",
+        "baseline/viewer/src/main.tsx",
+        "baseline/viewer/vite.config.mts",
         "playwright.config.ts",
         "e2e/**/*.spec.ts",
         "playwright.e2e.config.ts",
