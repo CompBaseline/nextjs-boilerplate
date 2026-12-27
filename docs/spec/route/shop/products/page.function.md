@@ -70,7 +70,7 @@ and the latter is dropped as the cost of avoiding that.
 
 **Browsing the list also requires JavaScript.** This screen returns the static shell first and sends the search field, the filters and the list later from
 inside `Suspense`, so without JavaScript only the shell is visible
-([0053](../../../../../adr/0053-browser-support.md)). The conditions are carried in the URL either way.
+([0053](../../../../adr/0053-browser-support.md)). The conditions are carried in the URL either way.
 
 ## Fetching
 
