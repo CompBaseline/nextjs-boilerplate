@@ -12,6 +12,7 @@
 // それだけでは作業の進み方とスキルの使われ方が分からないので、残りの枠は通常の発話で埋める。
 
 import type { Event } from "./events.js";
+import { namesSecret } from "./secret-name.js";
 
 /** なぜこのターンが選ばれたか。モデルへ渡すときに添える。 */
 type CandidateReason = "是正" | "中断の直前" | "失敗の直後" | "スキルの前後" | "通常の発話";
@@ -46,43 +47,6 @@ const CORRECTIVE_MARKERS: readonly string[] = [
 
 /** 鍵や鍵名の手前に来る区切り。 */
 const BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|\\[nrt]|%[0-9A-Fa-f]{2})`;
-
-/** 秘密の値を持つ項目の名前。短い語は、ほかの語の終わりにも当たるので、前に語が続かないときだけ数える。 */
-const SECRET_NAME = String.raw`(?:token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd)|(?:(?<![\w-])|\\[nrt]|%[0-9A-Fa-f]{2})[_-]*key)`;
-
-/** 名前と値との区切り。 */
-const SEPARATOR = /[:=：＝]|%3[AD]/i;
-
-/** 項目の名前と、値との区切り。 */
-const NAMED_ITEM = new RegExp(
-  String.raw`${SECRET_NAME}[\s"'\x60*_\]]*(?:${SEPARATOR.source})`,
-  "i",
-);
-
-/** 秘密の値を渡すオプションの名前の終わり。名前を囲む記号は読み飛ばす。 */
-const SECRET_OPTION = new RegExp(String.raw`(?:${SECRET_NAME}|pass|pwd)["'\x60*_\]]*$`, "i");
-
-/**
- * 秘密の値を持つ項目かオプションが書かれているか。
- *
- * @remarks
- * 後に続く値は見ません。値の書き方に限りが無く、秘密でない値だけを見分ける決まりを置けないためです。
- *
- * @param text - 判定する本文
- * @returns 項目の名前に区切りが続くか、オプションの名前に区切りか空白が続けば true
- */
-function namesSecret(text: string): boolean {
-  const words = text.split(/\s/).slice(0, -1);
-  const assigned = text
-    .split(SEPARATOR)
-    .slice(0, -1)
-    .flatMap((part) => part.split(/\s/).slice(-1));
-
-  return (
-    NAMED_ITEM.test(text) ||
-    [...words, ...assigned].some((word) => word.includes("--") && SECRET_OPTION.test(word))
-  );
-}
 
 /**
  * 秘密らしき形。
