@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useCallback } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
+
+const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
+
+vi.mock("../../../actions", () => ({ placeOrderAction }));
+
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, idleActionState } from "@/model/action-state";
+import { toCouponId } from "@/model/coupon/coupon";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+
+import { EARPHONE_LINE } from "../../../checkout.fixture";
+import { COUPON_ID_FIELD } from "../../../form-fields";
+import { PlaceOrderSubmission, usePlaceOrderSubmission } from "./place-order-submission";
+
+const COUPON_ID = toCouponId("0193a1c0-0001-7000-8000-000000000001");
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** 読んだものを、そのまま見える形に出す姿。 */
+function Consumer() {
+  const submission = usePlaceOrderSubmission();
+  const { submit, idempotencyKey, keyRef, chooseCoupon, dropCoupon } = submission;
+  const send = useCallback((formData: FormData) => submit(formData, [EARPHONE_LINE]), [submit]);
+  const choose = useCallback(() => chooseCoupon(COUPON_ID), [chooseCoupon]);
+
+  return (
+    <>
+      <form action={send}>
+        <input
+          defaultValue={idempotencyKey}
+          name={IDEMPOTENCY_KEY_FIELD}
+          ref={keyRef}
+          type="hidden"
+        />
+        <button type="submit">送る</button>
+      </form>
+      <button onClick={choose} type="button">
+        選ぶ
+      </button>
+      <button onClick={dropCoupon} type="button">
+        手放す
+      </button>
+      <output aria-label="キー">{idempotencyKey}</output>
+      <output aria-label="理由">{submission.formError ?? "なし"}</output>
+      <output aria-label="欄の理由">{submission.couponErrors?.join(" ") ?? "なし"}</output>
+      <output aria-label="前の結果">{submission.outcomeOpen ? "不明" : "決着"}</output>
+      <output aria-label="停止">{submission.contentChanged === null ? "なし" : "あり"}</output>
+      <output aria-label="選択">{submission.couponSelection ?? "なし"}</output>
+      <output aria-label="見せた明細">
+        {submission.sentLines.map(({ productId }) => productId).join(" ") || "なし"}
+      </output>
+    </>
+  );
+}
+
+function treeOf(content = <Consumer />) {
+  return <PlaceOrderSubmission>{content}</PlaceOrderSubmission>;
+}
+
+function read(label: string) {
+  return screen.getByRole("status", { name: label });
+}
+
+async function click(name: string) {
+  await userEvent.click(screen.getByRole("button", { name }));
+}
+
+function rejectedCoupon() {
+  return failedActionState({
+    formError: "使えませんでした",
+    fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください"] },
+    kind: ErrorKind.VALIDATION,
+  });
+}
+
+beforeEach(() => {
+  placeOrderAction.mockReset();
+  placeOrderAction.mockResolvedValue(idleActionState());
+});
+
+describe("PlaceOrderSubmission", () => {
+  it("中身が外れて描き直されても、キー、止まった結果、前の結果が不明なこと、選んだクーポンを保つ", async () => {
+    placeOrderAction
+      .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
+      .mockResolvedValueOnce({ status: "error", formError: "変わりました", contentChanged: true });
+
+    const { rerender } = render(treeOf());
+    const key = read("キー").textContent;
+    await click("選ぶ");
+    await click("送る");
+    await click("送る");
+    rerender(treeOf(<p>読めませんでした</p>));
+    rerender(treeOf());
+
+    expect(key).toMatch(UUID_V7);
+    expect(read("キー")).toHaveTextContent(key);
+    expect(read("前の結果")).toHaveTextContent("不明");
+    expect(read("停止")).toHaveTextContent("あり");
+    expect(read("理由")).toHaveTextContent("変わりました");
+    expect(read("選択")).toHaveTextContent(COUPON_ID);
+    expect(read("見せた明細")).toHaveTextContent(EARPHONE_LINE.productId);
+  });
+
+  it("a11y 自動検査に違反しない。包んだだけで支援技術への見え方を変えない", async () => {
+    const { container } = render(treeOf());
+
+    expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe("usePlaceOrderSubmission", () => {
+  it("まだ送っていないあいだは、理由も、止まった結果も、見せた明細も持たない", () => {
+    render(treeOf());
+
+    expect(read("理由")).toHaveTextContent("なし");
+    expect(read("停止")).toHaveTextContent("なし");
+    expect(read("前の結果")).toHaveTextContent("決着");
+    expect(read("見せた明細")).toHaveTextContent("なし");
+  });
+
+  it("違い以外の失敗では、理由だけを持ち、止まった結果は持たない", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+    );
+
+    render(treeOf());
+    await click("送る");
+
+    expect(read("理由")).toHaveTextContent("在庫が変わりました");
+    expect(read("停止")).toHaveTextContent("なし");
+  });
+
+  it("クーポンの拒否の後に選び直すと、2 つの理由を消す", async () => {
+    placeOrderAction.mockResolvedValue(rejectedCoupon());
+
+    render(treeOf());
+    await click("送る");
+    expect(read("欄の理由")).toHaveTextContent("選び直してください");
+    await click("選ぶ");
+
+    expect(read("欄の理由")).toHaveTextContent("なし");
+    expect(read("理由")).toHaveTextContent("なし");
+    expect(read("選択")).toHaveTextContent(COUPON_ID);
+  });
+
+  it("クーポンの拒否の後に手放しても、2 つの理由は残す", async () => {
+    placeOrderAction.mockResolvedValue(rejectedCoupon());
+
+    render(treeOf());
+    await click("選ぶ");
+    await click("送る");
+    await click("手放す");
+
+    expect(read("選択")).toHaveTextContent("なし");
+    expect(read("欄の理由")).toHaveTextContent("選び直してください");
+    expect(read("理由")).toHaveTextContent("使えませんでした");
+  });
+
+  it("外で読もうとしたら、その場で落とす", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(() => render(<Consumer />)).toThrow(
+      "PlaceOrderSubmission の外で確定の送信を読もうとしました",
+    );
+
+    vi.restoreAllMocks();
+  });
+});

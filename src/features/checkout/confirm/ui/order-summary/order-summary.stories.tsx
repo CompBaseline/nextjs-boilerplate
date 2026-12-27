@@ -13,6 +13,7 @@ import {
 } from "../../../checkout.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { OrderSummary } from "./order-summary";
 
 function firstCouponName(): string {
@@ -32,22 +33,24 @@ function withPlaceOrderState(
   const coupons = context.parameters.coupons ?? null;
 
   return (
-    <PlaceOrderStateProvider coupons={coupons}>
-      <div className="flex w-80 flex-col gap-4">
-        {coupons === null || coupons.length === 0 ? null : (
-          <CouponChoices title="クーポン">
-            {coupons.map((coupon) => (
-              <CouponChoice couponId={coupon.id} key={coupon.id}>
-                {formatMoney(-coupon.discountAmount)}
-              </CouponChoice>
-            ))}
-          </CouponChoices>
-        )}
-        <div className="rounded-lg border p-4">
-          <Story />
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+        <div className="flex w-80 flex-col gap-4">
+          {coupons === null || coupons.length === 0 ? null : (
+            <CouponChoices title="クーポン">
+              {coupons.map((coupon) => (
+                <CouponChoice couponId={coupon.id} key={coupon.id}>
+                  {formatMoney(-coupon.discountAmount)}
+                </CouponChoice>
+              ))}
+            </CouponChoices>
+          )}
+          <div className="rounded-lg border p-4">
+            <Story />
+          </div>
         </div>
-      </div>
-    </PlaceOrderStateProvider>
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>
   );
 }
 

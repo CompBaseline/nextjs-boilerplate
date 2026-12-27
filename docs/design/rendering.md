@@ -237,7 +237,7 @@ The cost is that a plain submission cannot carry state over. **Per-field errors 
 
 ## Other Terms That Trip People Up
 
-**A term you know being used with a different meaning** is more dangerous than a term you do not know. The following list puts that kind first. It is not exhaustive; it is narrowed to what is needed to read this setup. Definitions of every term are in the glossary bundled with Next.js (`node_modules/next/dist/docs/01-app/04-glossary.md`).
+**A term you know being used with a different meaning** is more dangerous than a term you do not know. The following list puts that kind first. It is not exhaustive; it is narrowed to what is needed to read this setup. Definitions of every term are in the glossary bundled with Next.js (`node_modules/next/dist/docs/app/glossary.md`).
 
 Terms that one line cannot cover are handled in "[Terms a Table Cannot Cover](#terms-a-table-cannot-cover)".
 

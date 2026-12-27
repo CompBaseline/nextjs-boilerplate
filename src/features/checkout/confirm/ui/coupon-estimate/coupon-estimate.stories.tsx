@@ -2,9 +2,10 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { userEvent, within } from "storybook/test";
 
 import { formatMoney } from "@/model/money";
-import { CART_COUPONS } from "../../../checkout.fixture";
+import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponEstimate } from "./coupon-estimate";
 
 function firstCouponName(): string {
@@ -32,20 +33,22 @@ const meta = {
   decorators: [
     // 選ぶ欄を並べ、選んだクーポンの見込みを出せるようにする。
     (Story) => (
-      <PlaceOrderStateProvider coupons={CART_COUPONS}>
-        <div className="flex max-w-md flex-col gap-4">
-          <CouponChoices title="クーポン">
-            {CART_COUPONS.map((coupon) => (
-              <CouponChoice couponId={coupon.id} key={coupon.id}>
-                {formatMoney(-coupon.discountAmount)}
-              </CouponChoice>
-            ))}
-          </CouponChoices>
-          <div className="rounded-lg border p-4">
-            <Story />
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
+          <div className="flex max-w-md flex-col gap-4">
+            <CouponChoices title="クーポン">
+              {CART_COUPONS.map((coupon) => (
+                <CouponChoice couponId={coupon.id} key={coupon.id}>
+                  {formatMoney(-coupon.discountAmount)}
+                </CouponChoice>
+              ))}
+            </CouponChoices>
+            <div className="rounded-lg border p-4">
+              <Story />
+            </div>
           </div>
-        </div>
-      </PlaceOrderStateProvider>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>
     ),
   ],
 } satisfies Meta<typeof CouponEstimate>;

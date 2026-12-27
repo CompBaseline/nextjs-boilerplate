@@ -19,7 +19,14 @@ vi.mock("../auth/session", () => ({ getAccessToken }));
 vi.mock("./cart-session", () => ({ readCartSession, storeCartSession, clearCartSession }));
 
 import { toProductId } from "@/model/product/product";
-import { clearMyCart, getMyCart, mergeGuestCart, removeMyCartItem, setMyCartItem } from "./cart";
+import {
+  clearMyCart,
+  getMyCart,
+  getSignedInCart,
+  mergeGuestCart,
+  removeMyCartItem,
+  setMyCartItem,
+} from "./cart";
 
 const PRODUCT_ID = toProductId("0195f0c2-0000-7000-8000-000000000001");
 const TOKEN = "2LOUdXuXEQ7Yg2nJRAgDA9yQbLyjGvoITuwDse3u9Z0";
@@ -122,6 +129,86 @@ describe("getMyCart", () => {
     await expect(getMyCart()).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.INTERNAL,
     );
+  });
+});
+
+describe("getSignedInCart", () => {
+  // ----- 正常系 -----
+  it("認証済みの主体のカートを、表示用の明細へ写す", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    serveJson(CART_URL, {
+      ...wireCart,
+      items: [
+        {
+          ...wireCart.items[0],
+          issues: ["priceIncreased", "insufficientStock"],
+          availableQuantity: 2,
+        },
+      ],
+    });
+
+    expect(await getSignedInCart()).toEqual({
+      lines: [
+        {
+          productId: PRODUCT_ID,
+          name: "ワイヤレスイヤホン",
+          imageUrl: "https://media.example.test/products/abc.png",
+          unitPrice: "19.99",
+          quantity: 3,
+          issues: ["priceIncreased", "insufficientStock"],
+          availableQuantity: 2,
+        },
+      ],
+      subtotalAmount: 5997,
+    });
+  });
+
+  it("ゲストの識別子が残っていても、資格情報だけを載せて送る", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    readCartSession.mockResolvedValue(TOKEN);
+    const requests = serveJson(CART_URL, wireCart);
+
+    await getSignedInCart();
+
+    expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-token");
+    expect(requests[0]?.headers.get("X-Cart-Session")).toBeNull();
+  });
+
+  it("続けて読んでも前の応答を使い回さず、読んだ時点のカートを返す", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    serveJson(CART_URL, wireCart);
+    await getSignedInCart();
+    const requests = serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
+
+    expect(await getSignedInCart()).toEqual({ lines: [], subtotalAmount: 0 });
+    expect(requests).toHaveLength(1);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["無い", null],
+    ["残っている", TOKEN],
+  ])(
+    "資格情報が無ければ、ゲストの識別子が%sときも送らず unauthenticated で落とす",
+    async (_presence, guest) => {
+      readCartSession.mockResolvedValue(guest);
+      const requests = serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
+
+      await expect(getSignedInCart()).rejects.toSatisfy(
+        (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
+      );
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it("接続先が 401 を返したら、送り直さず unauthenticated で落とす", async () => {
+    getAccessToken.mockResolvedValue("access-token");
+    const requests = serveStatus("get", CART_URL, 401);
+
+    await expect(getSignedInCart()).rejects.toSatisfy(
+      (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
+    );
+    expect(requests).toHaveLength(1);
   });
 });
 

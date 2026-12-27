@@ -43,22 +43,6 @@ export function hasExcludedLines(cart: Cart): boolean {
 }
 
 /**
- * 値の変わった明細があるか。
- *
- * @remarks
- * **確定の前に確かめる根拠になります。**
- *
- * 上がったか下がったかで分けません。どちらも「見ていた金額と違う」ことに変わりはなく、確かめる
- * かどうかの判断は同じです。
- *
- * @param cart - 対象のカート。
- * @returns 値の変わった明細が 1 件でもあれば true。
- */
-export function hasPriceChangedLines(cart: Cart): boolean {
-  return cart.lines.some(hasPriceChange);
-}
-
-/**
  * 値の変わった明細の名前。
  *
  * @remarks
@@ -73,20 +57,4 @@ export function priceChangedNames(cart: Cart): readonly string[] {
     .filter(hasPriceChange)
     .map((line) => line.name)
     .filter((name): name is string => name !== null);
-}
-
-/**
- * 値が変わったことを承知した明細。
- *
- * @remarks
- * 承知は**その明細を今の数量で設定し直す**ことでバックエンドへ伝わります
- * （[機能要件](../../../docs/spec/route/shop/checkout/page.function.md#line-items-included-in-the-purchase)）。
- *
- * @param cart - 対象のカート。
- * @returns 値が変わったことを承知した明細。
- */
-export function priceChangedLines(cart: Cart): readonly PurchaseOrderLine[] {
-  return cart.lines
-    .filter(hasPriceChange)
-    .map(({ productId, quantity }) => ({ productId, quantity }));
 }

@@ -18,7 +18,7 @@ export const EARPHONE_LINE = {
 } satisfies CartLine;
 
 /** 名前が長い明細。器の幅を確かめるために実物どおりの長さを持つ。 */
-const WATCH_LINE = {
+export const WATCH_LINE = {
   productId: toProductId("0195f0c2-0000-7000-8000-000000000002"),
   name: "スマートウォッチ（第 2 世代・GPS 搭載モデル・ステンレスバンド付き）",
   imageUrl: null,

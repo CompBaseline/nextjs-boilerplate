@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { userEvent, within } from "storybook/test";
-
+import { ORDERABLE_CART } from "../../../checkout.fixture";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PriceChangeConfirm } from "./price-change-confirm";
 
 const meta = {
@@ -22,11 +23,13 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <PlaceOrderStateProvider coupons={[]}>
-        <div className="w-72">
-          <Story />
-        </div>
-      </PlaceOrderStateProvider>
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <div className="w-72">
+            <Story />
+          </div>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>
     ),
   ],
   args: {

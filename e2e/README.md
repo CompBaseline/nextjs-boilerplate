@@ -23,6 +23,7 @@ or transitions that do not connect.
 | Browser Errors | Hydration mismatches, exceptions during rendering, network failures, CSP violations | **A hydration mismatch passes both the build and type checking.** It appears only when rendered on a real browser. CSP violations are the same: a check that reads headers (DAST) does not see the result of enforcement |
 | Responsive | Per-band variation ([`docs/rules.md`](../docs/rules.md#layout)) | Bands are a function of the viewport, and jsdom has no width |
 | History | Whether an overlaid surface and screen navigation fight over the same history | The conflict is between real browser history operations; jsdom has no counterpart |
+| Submission before hydration | Whether pressing a form before the client JavaScript has loaded returns the whole screen with its result | The browser posts the form as a page navigation, and the server renders the answer. Component tests have neither, and a response with the document missing still has status 200 |
 | Cross Browser | Breakage specific to a rendering engine | Passing on one engine does not mean passing on the other two |
 | Cross-origin | That the BFF can be read from a declared origin, and that writes from an undeclared origin are stopped | Automatic preflight and CORS read restrictions exist only in a real browser. The document of the declared origin is served on a separate port by the launcher (`scripts/e2e/partner-origin.ts`; faking it gets stopped by Chromium's Private Network Access) |
 | Screen-level appearance | Comparison against a whole-screen baseline image | Adding up every component comparison does not give the result of placing them together |
@@ -661,7 +662,7 @@ where routes without declarations and declarations without a target both fail ([
 <!-- sample:begin -->
 ## What disappears when the bundled sample is purged
 
-**Only specs whose subject disappears together with the sample disappear.** There are twelve, all in
+**Only specs whose subject disappears together with the sample disappear.** There are thirteen, all in
 `journeys/`.
 
 | spec | Why it disappears |
@@ -678,6 +679,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/bulk-coupon-issue` | The admin campaign list, bulk coupon issuance and its Server Action are sample screens |
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
+| `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry

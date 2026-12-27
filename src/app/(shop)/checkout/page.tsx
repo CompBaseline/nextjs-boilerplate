@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { connection } from "next/server";
+import { type ReactNode, Suspense } from "react";
 
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -11,6 +12,7 @@ import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { CheckoutConfirmPageContent } from "@/features/checkout/confirm/page-content";
 import { CheckoutConfirmSkeleton } from "@/features/checkout/confirm/ui/skeleton/skeleton";
 import { CHECKOUT_PATH } from "@/features/checkout/facade/paths/paths";
+import { CheckoutContentBoundary } from "./content-boundary";
 
 export const metadata: Metadata = {
   title: "購入確認",
@@ -25,6 +27,18 @@ async function CheckoutConfirmContent() {
   await requireRegisteredUser(CHECKOUT_PATH);
 
   return <CheckoutConfirmPageContent />;
+}
+
+/**
+ * 確定の送信を残す境界を、要求ごとに描く。
+ *
+ * @remarks
+ * `connection()` を待つのは、冪等キーを静的に配る HTML に焼き込まないためです。
+ */
+async function CheckoutSubmission({ children }: { children: ReactNode }) {
+  await connection();
+
+  return <CheckoutContentBoundary>{children}</CheckoutContentBoundary>;
 }
 
 /**
@@ -46,7 +60,11 @@ export default function CheckoutPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<CheckoutConfirmSkeleton />}>
-        <CheckoutConfirmContent />
+        <CheckoutSubmission>
+          <Suspense fallback={<CheckoutConfirmSkeleton />}>
+            <CheckoutConfirmContent />
+          </Suspense>
+        </CheckoutSubmission>
       </Suspense>
     </ContentContainer>
   );
