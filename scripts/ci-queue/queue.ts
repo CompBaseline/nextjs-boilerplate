@@ -1,13 +1,6 @@
 // CI の枠の数え方と、一覧の組み立て。規則は [README](README.md) が持つ。
-import {
-  appliesTo,
-  contradicts,
-  type Github,
-  type HoldRecord,
-  lingeringJobs,
-  refusalOf,
-  stillStopped,
-} from "./control.js";
+import { type Github, refusalOf } from "./control.js";
+import { appliesTo, contradicts, type HoldRecord, stillStopped } from "./record.js";
 import {
   compareText,
   currentRuns,
@@ -18,6 +11,7 @@ import {
   UNTOUCHED_WORKFLOWS,
   workflowName,
 } from "./runs.js";
+import { lingeringJobs } from "./snapshot.js";
 
 const FEWEST_SLOTS = 3;
 const MOST_SLOTS = 5;

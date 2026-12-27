@@ -1,18 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  appliesTo,
-  contradicts,
-  type Desk,
-  type HoldRecord,
-  hold,
-  lingeringJobs,
-  parseRecord,
-  refusalOf,
-  resume,
-  stillStopped,
-} from "./control";
-import { isUnfinished, type Job, type PullRequest, type Run } from "./runs";
+import { type Desk, type Ending, hold, refusalOf, resume } from "./control";
+import type { HoldRecord } from "./record";
+import { isUnfinished, type Job, MiscountedList, type PullRequest, type Run } from "./runs";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -58,6 +48,12 @@ const held = (over: Partial<HoldRecord> = {}): HoldRecord => ({
   ...over,
 });
 
+const miscounted = new MiscountedList("件数が合いません");
+const UNREADABLE = [
+  ["一覧の件数が合わないまま", 18, miscounted],
+  ["一覧をほかの理由で読めない", 0, new Error("知らない状態です")],
+] as const;
+
 type Script = {
   readonly runs: readonly (readonly Run[])[];
   readonly pulls?: readonly PullRequest[];
@@ -66,6 +62,11 @@ type Script = {
   /** 一覧で引いたときの答え。無ければ、直接読んだときの答え `runs` と同じ。 */
   readonly listed?: readonly (readonly Run[])[];
   readonly send?: (runId: number) => Promise<void>;
+  /** head の一覧を読むたびに、投げるものを決める。何回目かを受ける。 */
+  readonly failure?: (reading: number) => Error | undefined;
+  /** job を読むたびに、投げるものを決める。何回目かを受ける。 */
+  readonly jobsFailure?: (reading: number) => Error | undefined;
+  readonly remaining?: number;
 };
 
 const inTurn = <T>(answers: readonly T[], fallback: T) => {
@@ -86,7 +87,12 @@ const desk = ({
   single,
   listed,
   send = async () => {},
+  failure = () => undefined,
+  jobsFailure = () => undefined,
+  remaining = 5000,
 }: Script) => {
+  let readings = 0;
+  let jobReadings = 0;
   const readPull = inTurn(pulls, pull());
   const saved: HoldRecord[] = [];
   const told: string[] = [];
@@ -104,6 +110,9 @@ const desk = ({
       },
       runs: async (sha) => {
         expect(sha).toBe(HEAD);
+        readings += 1;
+        const error = failure(readings);
+        if (error !== undefined) throw error;
 
         return atTurn(listed ?? runs);
       },
@@ -119,9 +128,16 @@ const desk = ({
 
         return found;
       },
-      jobs: async () => jobs,
+      jobs: async () => {
+        jobReadings += 1;
+        const error = jobsFailure(jobReadings);
+        if (error !== undefined) throw error;
+
+        return jobs;
+      },
       cancel,
       rerun,
+      remainingCalls: async () => remaining,
     },
     wait,
     save: (record) => saved.push(record),
@@ -154,6 +170,54 @@ const REFUSED: readonly (readonly [string, Partial<PullRequest>, string])[] = [
   ],
   ["自動 merge が有効な PR", { autoMerge: true }, "自動 merge"],
 ];
+
+/** run がどの PR につながるかの、GitHub の答え。 */
+const OWNERS = [
+  ["この PR", [7]],
+  ["ほかの PR", [8]],
+  ["もう 1 つのほかの PR", [9]],
+  ["両方", [7, 8]],
+  ["どの PR でもない", []],
+] as const;
+/** 一覧の答えと直接の答えの、すべての組み合わせ。null は、一覧に無いか、直接読めないこと。 */
+const ANSWERS = [...OWNERS, ["一覧に無い", null] as const].flatMap(([listed, inList]) =>
+  [...OWNERS, ["読めない", null] as const].map(([direct, byId]) => ({
+    listed,
+    inList,
+    direct,
+    byId,
+  })),
+);
+
+/** 答えの組み合わせのとおりに、run を 1 本返す GitHub。 */
+const answering = (
+  { inList, byId }: (typeof ANSWERS)[number],
+  subject: Run,
+  others: readonly Run[] = [],
+) => {
+  const owned = (owners: readonly number[] | null) =>
+    owners === null ? others : [{ ...subject, pullRequests: owners }, ...others];
+
+  return desk({ runs: [owned(byId)], listed: [owned(inList)] });
+};
+
+/** 答えの組み合わせごとの、終わり方と、送ってよい run。 */
+type Verdict = readonly ["判定不能" | "待ち切る" | "読めない", readonly number[]];
+
+/** 終わり方を、止めるときの表と見比べられる形にする。 */
+const endingOf = (ending: Promise<Ending>): Promise<Verdict[0]> =>
+  ending.then(
+    ({ message }) => (message.startsWith("判定不能") ? "判定不能" : "待ち切る"),
+    () => "読めない",
+  );
+
+/** 必ず読む run 1 と、答えに関わらず送れる run 5 があるときの、あるべき終わり方。 */
+const verdictOnRequired = ({ inList, byId }: (typeof ANSWERS)[number]): Verdict => {
+  if (byId === null) return ["読めない", []];
+  const isOurs = [byId, inList ?? byId].every((owners) => String(owners) === "7");
+
+  return isOurs ? ["待ち切る", [1, 5]] : ["判定不能", []];
+};
 
 describe("hold", () => {
   // ----- 正常系 -----
@@ -195,7 +259,8 @@ describe("hold", () => {
   it("run の数が同じでも顔ぶれが違えば、もう一度読んでから終える", async () => {
     const first = run(1, { state: "passed" });
     const second = run(2, { state: "passed" });
-    const work = desk({ runs: [[first], [second], [first, second]] });
+    const both = [first, second];
+    const work = desk({ runs: [both], listed: [[first], [second], both] });
 
     expect((await hold(work.value, 7, null)).settled).toBe(true);
     expect(work.wait).toHaveBeenCalledTimes(3);
@@ -261,6 +326,58 @@ describe("hold", () => {
     expect((await hold({ ...work.value, github, wait }, 7, null)).settled).toBe(true);
     expect(work.cancelled()).toEqual([1]);
     expect(wait).toHaveBeenCalledTimes(2);
+  });
+
+  it("一覧の件数が合わないあいだは送らずに待ち、合ったら続きを止める", async () => {
+    const work = desk({
+      runs: [[run(1)], [run(1)], [run(1, { state: "cancelled" })]],
+      failure: (reading) => (reading === 1 ? miscounted : undefined),
+      send: async () => expect(work.wait).toHaveBeenCalledTimes(1),
+    });
+
+    expect((await hold(work.value, 7, null)).settled).toBe(true);
+    expect(work.cancelled()).toEqual([1]);
+    expect(work.told).toEqual(["取り消しを送りました: w1（1、1 回目）"]);
+  });
+
+  it("job の件数が合わないあいだも、送らずに待つ", async () => {
+    const work = desk({
+      runs: [
+        [run(1, { workflow: TEST })],
+        [run(1, { workflow: TEST })],
+        [run(1, { workflow: TEST, state: "cancelled" })],
+      ],
+      jobsFailure: (reading) => (reading === 1 ? miscounted : undefined),
+      send: async () => expect(work.wait).toHaveBeenCalledTimes(1),
+    });
+
+    expect((await hold(work.value, 7, null)).settled).toBe(true);
+    expect(work.cancelled()).toEqual([1]);
+    expect(work.told).toEqual([`取り消しを送りました: test（1、1 回目）`]);
+  });
+
+  it("job の件数が合わなくても、決められない run があれば、待たずに判定不能で終える", async () => {
+    const work = desk({
+      runs: [[run(1, { workflow: TEST }), run(2, { pullRequests: [] })]],
+      jobsFailure: () => miscounted,
+    });
+
+    expect((await hold(work.value, 7, null)).message).toContain("判定不能");
+    expect(work.wait).not.toHaveBeenCalled();
+    expect(work.cancelled()).toEqual([]);
+  });
+
+  it.each([
+    ["待つあいだの読み", 2],
+    ["全部の読み直し", 3],
+  ])("件数が合わない回を挟んだら、2 回続けて読むのを数え直す: %s", async (_, miscount) => {
+    const work = desk({
+      runs: [[run(1, { state: "passed" })]],
+      failure: (reading) => (reading === miscount ? miscounted : undefined),
+    });
+
+    expect((await hold(work.value, 7, null)).settled).toBe(true);
+    expect(work.wait).toHaveBeenCalledTimes(3);
   });
 
   it("取り消しを送る前に、止める run を記録する", async () => {
@@ -499,11 +616,185 @@ describe("hold", () => {
     expect((await hold(work.value, 7, null)).settled).toBe(false);
   });
 
+  it("記録にある run を、一覧がほかの PR のものと返したら、送らずに判定不能で終える", async () => {
+    const work = desk({ runs: [[run(1)]], listed: [[run(1, { pullRequests: [8] })]] });
+
+    const ending = await hold(work.value, 7, held({ runs: [stopped(1)] }));
+
+    expect(ending.message).toContain("判定不能");
+    expect(work.cancelled()).toEqual([]);
+  });
+
+  it("前の記録にある、終わった run が一覧に載らなくても、止め終わったと言える", async () => {
+    const done = run(2, { state: "passed" });
+    const work = desk({ runs: [[run(1, { state: "cancelled" }), done]], listed: [[done]] });
+
+    expect((await hold(work.value, 7, held({ runs: [stopped(1)] }))).settled).toBe(true);
+  });
+
+  it.each(UNREADABLE)("%s なら、%i 回待った後に、何も送らずに投げる", async (_, waits, error) => {
+    const work = desk({ runs: [[run(1)]], failure: () => error });
+
+    await expect(hold(work.value, 7, null)).rejects.toBe(error);
+    expect(work.wait).toHaveBeenCalledTimes(waits);
+    expect(work.cancelled()).toEqual([]);
+    expect(work.saved).toEqual([]);
+  });
+
   it("run が 1 本も出てこなければ、止めたとは言わない", async () => {
     const ending = await hold(desk({ runs: [[]] }).value, 7, null);
 
     expect(ending.settled).toBe(false);
     expect(ending.message).toContain("出そろいません");
+  });
+
+  it("前の記録にあっても、今回取り消しを送った run が一覧から消えたら、止めたとは言わない", async () => {
+    const done = run(2, { state: "passed" });
+    const work = desk({
+      runs: [
+        [run(1), done],
+        [run(1, { state: "cancelled" }), done],
+      ],
+      listed: [[run(1), done], [done]],
+    });
+
+    const ending = await hold(work.value, 7, held({ runs: [stopped(1)] }));
+
+    expect(ending.settled).toBe(false);
+    expect(ending.message).toContain("出そろいません");
+  });
+
+  it.each(ANSWERS)(
+    "記録にある run の答えが、一覧で「$listed」、直接で「$direct」のとき、食い違えば、ほかの run にも送らない",
+    async (answers) => {
+      const work = answering(answers, run(1), [run(5)]);
+
+      const ending = await endingOf(hold(work.value, 7, held({ runs: [stopped(1)] })));
+
+      expect([ending, work.cancelled()]).toEqual(verdictOnRequired(answers));
+    },
+  );
+
+  it.each(ANSWERS)(
+    "記録に無い run の答えが、一覧で「$listed」、直接で「$direct」のとき、食い違えば、ほかの run にも送らない",
+    async (answers) => {
+      const { inList, byId } = answers;
+      const isElsewhere = String(inList) === String(byId) && ["8", "9"].includes(String(byId));
+      const work = answering(answers, run(1), [run(5)]);
+
+      const ending = await endingOf(hold(work.value, 7, null));
+
+      expect([ending, work.cancelled()]).toEqual(
+        inList === null || isElsewhere ? ["待ち切る", [5]] : verdictOnRequired(answers),
+      );
+    },
+  );
+
+  it("一覧に出る記録の run が入れ替わっただけなら、同じ顔ぶれとはみなさない", async () => {
+    const both = [run(1, { state: "passed" }), run(2, { state: "passed" })];
+    const [first, second] = both.map((done) => [done]);
+    const work = desk({ runs: [both], listed: [first ?? [], second ?? [], second ?? []] });
+
+    expect((await hold(work.value, 7, held())).settled).toBe(true);
+    expect(work.wait).toHaveBeenCalledTimes(2);
+  });
+
+  it("1 回の読みで送るのは 10 本までにし、残りは読み直してから送る", async () => {
+    const work = desk({ runs: [Array.from({ length: 12 }, (_, index) => run(index + 1))] });
+    const readBefore: number[] = [];
+    const direct = vi.fn(work.value.github.run);
+    const cancel = async () => {
+      readBefore.push(direct.mock.calls.length);
+    };
+
+    await hold({ ...work.value, github: { ...work.value.github, run: direct, cancel } }, 7, null);
+
+    expect(readBefore).toEqual([...Array.from({ length: 10 }, () => 12), 24, 24]);
+  });
+
+  it("同じ workflow の run は、1 回の読みで 1 本だけ送る", async () => {
+    const work = desk({ runs: [[run(1, { workflow: LINT }), run(2, { workflow: LINT })]] });
+    const readBefore: number[] = [];
+    const direct = vi.fn(work.value.github.run);
+    const cancel = async () => {
+      readBefore.push(direct.mock.calls.length);
+    };
+
+    await hold({ ...work.value, github: { ...work.value.github, run: direct, cancel } }, 7, null);
+
+    expect(readBefore).toEqual([2, 4]);
+  });
+
+  it("止まるのを待つあいだは一覧だけを読み、終わったと言う前に全部を読み直す", async () => {
+    const after = [run(1, { state: "cancelled" })];
+    const work = desk({ runs: [[run(1)], [run(1)], [run(1)], after] });
+    const readAt: number[] = [];
+    const direct = vi.fn(async (id: number, sha: string) => {
+      readAt.push(work.wait.mock.calls.length);
+
+      return work.value.github.run(id, sha);
+    });
+
+    const ending = await hold(
+      { ...work.value, github: { ...work.value.github, run: direct } },
+      7,
+      null,
+    );
+
+    expect(ending.settled).toBe(true);
+    expect(readAt).toEqual([0, 0, 3, 4]);
+  });
+
+  it("待つあいだに新しい run が一覧に出たら、読み直して取り消す", async () => {
+    const sentAt: string[] = [];
+    const work = desk({
+      runs: [[run(1)], [run(1), run(2)]],
+      send: async (id) => {
+        sentAt.push(`${work.wait.mock.calls.length}:${id}`);
+      },
+    });
+
+    await hold(work.value, 7, null);
+
+    expect(sentAt).toEqual(["0:1", "1:2"]);
+  });
+
+  it("記録に無い run が一覧から消えたら、止めたとは言わない", async () => {
+    const [first, second] = [run(1, { state: "passed" }), run(2, { state: "passed" })];
+    const work = desk({ runs: [[first, second]], listed: [[first, second], [second]] });
+
+    expect((await hold(work.value, 7, null)).message).toContain("出そろいません");
+  });
+
+  it("一覧が止まったと返しても、直接の答えが動いていれば、止めたとは言わない", async () => {
+    const work = desk({ runs: [[run(1)]], listed: [[run(1)], [run(1, { state: "cancelled" })]] });
+
+    expect((await hold(work.value, 7, null)).message).toContain("判定不能");
+  });
+
+  it("待つあいだに一覧の件数が合わなくても、待ち続ける", async () => {
+    const work = desk({
+      runs: [[run(1)], [run(1)], [run(1, { state: "cancelled" })]],
+      failure: (reading) => (reading === 3 ? miscounted : undefined),
+    });
+
+    expect((await hold(work.value, 7, null)).settled).toBe(true);
+    expect(work.cancelled()).toEqual([1]);
+  });
+
+  it("API の残りの回数が足りなければ、1 本も送らず、記録もしない", async () => {
+    const enough = 4 * (2 + 12) + 18 * 12 + 2;
+    const short = desk({ runs: [[run(1), run(2)]], remaining: enough - 1 });
+    const just = desk({ runs: [[run(1), run(2)]], remaining: enough });
+
+    expect(await hold(short.value, 7, null)).toEqual({
+      settled: false,
+      message: `API の残りの回数が足りないので、何も送っていません（残り ${enough - 1} 回、見込み ${enough} 回）`,
+    });
+    expect(short.cancelled()).toEqual([]);
+    expect(short.saved).toEqual([]);
+    await hold(just.value, 7, null);
+    expect(just.cancelled()).toEqual([1, 2]);
   });
 });
 
@@ -530,6 +821,18 @@ describe("resume", () => {
     });
     expect(work.rerun()).toEqual([1, 2]);
     expect(work.wait).toHaveBeenCalledTimes(2);
+  });
+
+  it("一覧の件数が合わないあいだは送らずに待ち、合ったら続きを再実行する", async () => {
+    const work = desk({
+      runs: [[cancelled(1)], [cancelled(1)], [run(1, { attempt: 2 })]],
+      failure: (reading) => (reading === 1 ? miscounted : undefined),
+      send: async () => expect(work.wait).toHaveBeenCalledTimes(1),
+    });
+
+    expect((await resume(work.value, 7, one)).settled).toBe(true);
+    expect(work.rerun()).toEqual([1]);
+    expect(work.told).toEqual(["再実行を送りました: w1（1、1 回目）"]);
   });
 
   it("前の回で送れた run は飛ばし、残りだけを再実行する", async () => {
@@ -622,7 +925,6 @@ describe("resume", () => {
 
   it.each([
     ["この PR のもの", {}],
-    ["どの PR のものか決められないもの", { pullRequests: [] }],
     ["前の head のもの", { head: NEXT }],
   ])(
     "同じ workflow の run が動いているあいだは、送らずに名前を出して終える: %s",
@@ -743,6 +1045,14 @@ describe("resume", () => {
   });
 
   // ----- 異常系 -----
+  it.each(UNREADABLE)("%s なら、%i 回待った後に、何も送らずに投げる", async (_, waits, error) => {
+    const work = desk({ runs: [[cancelled(1)]], failure: () => error });
+
+    await expect(resume(work.value, 7, one)).rejects.toBe(error);
+    expect(work.wait).toHaveBeenCalledTimes(waits);
+    expect(work.rerun()).toEqual([]);
+  });
+
   it("止めた記録が無ければ断る", async () => {
     expect(await resume(desk({ runs: [[cancelled(1)]] }).value, 7, null)).toEqual({
       settled: false,
@@ -884,34 +1194,116 @@ describe("resume", () => {
     });
     expect(work.rerun()).toEqual([1]);
   });
-});
 
-describe("stillStopped", () => {
-  // ----- 正常系 -----
-  it("記録と同じ試行のまま、取り消されたか終わっていない run を返す", () => {
-    const runs = [
-      run(1, { state: "cancelled" }),
-      run(2, { state: "waiting" }),
-      run(3, { state: "passed" }),
-      run(4, { state: "cancelled", attempt: 2 }),
-      run(5, { state: "cancelled", workflow: LINT }),
-    ];
-    const record = held({ runs: [1, 2, 3, 4].map((id) => stopped(id)) });
+  it.each(ANSWERS)(
+    "止めた run の答えが、一覧で「$listed」、直接で「$direct」のとき、食い違えば、ほかの run も再実行しない",
+    async (answers) => {
+      const work = answering(answers, cancelled(1), [cancelled(5)]);
 
-    expect(stillStopped(runs, record).map(({ id }) => id)).toEqual([1, 2]);
-  });
-});
+      const ending = await endingOf(
+        resume(work.value, 7, held({ runs: [stopped(1), stopped(5)] })),
+      );
 
-describe("contradicts", () => {
-  // ----- 正常系 -----
+      expect([ending, work.rerun()]).toEqual(verdictOnRequired(answers));
+    },
+  );
+
+  it.each(ANSWERS.filter(({ inList }) => inList !== null))(
+    "同じ workflow の動いている run の答えが、一覧で「$listed」、直接で「$direct」のとき、食い違えば何も送らず、この PR のものなら待つ",
+    async (answers) => {
+      const { inList, byId } = answers;
+      const isElsewhere = String(inList) === String(byId) && ["8", "9"].includes(String(byId));
+      const rival = run(9, { workflow: stopped(1).workflow });
+      const work = answering(answers, rival, [cancelled(1), cancelled(5)]);
+
+      const ending = await endingOf(
+        resume(work.value, 7, held({ runs: [stopped(1), stopped(5)] })),
+      );
+
+      const [expected, sent] = verdictOnRequired(answers);
+      expect([ending, work.rerun()]).toEqual(
+        isElsewhere ? ["待ち切る", [1, 5]] : [expected, sent.filter((id) => id !== 1)],
+      );
+    },
+  );
+
   it.each([
-    ["記録のとおりの run", run(1), false],
-    ["記録より後の試行", run(1, { attempt: 2 }), false],
-    ["記録に無い run", run(9, { workflow: LINT }), false],
-    ["記録より前の試行", run(2), true],
-    ["記録と違う workflow", run(1, { workflow: LINT }), true],
-  ])("%s が、記録と食い違うかを答える", (_, subject, expected) => {
-    expect(contradicts([subject], held({ runs: [stopped(1), stopped(2, 2)] }))).toBe(expected);
+    ["衝突した", "conflicting", "衝突しています"],
+    ["衝突の有無が判定中に戻った", "undecided", "判定中"],
+  ] as const)("始めた後に PR が%sら、残りを送らずに名前を出す", async (_, mergeability, reason) => {
+    const work = desk({
+      runs: [[cancelled(1), cancelled(2)]],
+      pulls: [pull(), pull(), pull({ mergeability })],
+    });
+
+    const ending = await resume(work.value, 7, held());
+
+    expect(ending.settled).toBe(false);
+    expect(ending.message).toContain(reason);
+    expect(ending.message).toMatch(/再実行を送っていない run: w2（2、1 回目）$/);
+    expect(work.rerun()).toEqual([1]);
+  });
+
+  it("ほかの run が終わるのを待つあいだは一覧だけを読み、送る前に全部を読み直す", async () => {
+    const rival = run(9, { workflow: stopped(1).workflow });
+    const work = desk({
+      runs: [
+        [cancelled(1), rival],
+        [cancelled(1), rival],
+        [cancelled(1), rival],
+        [cancelled(1), { ...rival, state: "passed" }],
+      ],
+    });
+    const readAt = new Set<number>();
+    const direct = async (id: number, sha: string) => {
+      readAt.add(work.wait.mock.calls.length);
+
+      return work.value.github.run(id, sha);
+    };
+
+    await resume({ ...work.value, github: { ...work.value.github, run: direct } }, 7, one);
+
+    expect(work.rerun()).toEqual([1]);
+    expect([...readAt]).toEqual([0, 3, 18]);
+  });
+
+  it("次の試行が見えるのを待つあいだは一覧だけを読み、終わったと言う前に全部を読み直す", async () => {
+    const work = desk({
+      runs: [[cancelled(1)], [cancelled(1)], [cancelled(1)], [run(1, { attempt: 2 })]],
+    });
+    const readAt: number[] = [];
+    const direct = async (id: number, sha: string) => {
+      readAt.push(work.wait.mock.calls.length);
+
+      return work.value.github.run(id, sha);
+    };
+
+    const ending = await resume(
+      { ...work.value, github: { ...work.value.github, run: direct } },
+      7,
+      one,
+    );
+
+    expect(ending.settled).toBe(true);
+    expect(readAt).toEqual([0, 0, 3]);
+  });
+
+  it("1 回の読みで送るのは 10 本までにし、残りは読み直してから送る", async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => index + 1);
+    const work = desk({ runs: [ids.map((id) => cancelled(id))] });
+    const readBefore: number[] = [];
+    const direct = vi.fn(work.value.github.run);
+    const rerun = async () => {
+      readBefore.push(direct.mock.calls.length);
+    };
+
+    await resume(
+      { ...work.value, github: { ...work.value.github, run: direct, rerun } },
+      7,
+      held({ runs: ids.map((id) => stopped(id)) }),
+    );
+
+    expect(readBefore).toEqual([...Array.from({ length: 10 }, () => 12), 24, 24]);
   });
 });
 
@@ -924,79 +1316,5 @@ describe("refusalOf", () => {
   // ----- 異常系 -----
   it.each(REFUSED)("%s には、断る理由を返す", (_, over, reason) => {
     expect(refusalOf(pull(over))).toContain(reason);
-  });
-});
-
-describe("appliesTo", () => {
-  // ----- 正常系 -----
-  it.each([
-    ["同じ PR のまま", {}, true],
-    ["base が先へ進んだ", { base: { name: "release/v1.0.0", sha: NEXT } }, true],
-    ["base のブランチが変わった", { base: { name: "release/v2.0.0", sha: BASE } }, false],
-    ["head が動いた", { head: { name: "feature/a", sha: NEXT } }, false],
-  ])("%s とき、記録を使えるかを答える", (_, over, expected) => {
-    expect(appliesTo(held(), pull(over))).toBe(expected);
-  });
-});
-
-describe("lingeringJobs", () => {
-  const waiting = run(1, { workflow: TEST, state: "waiting" });
-
-  // ----- 正常系 -----
-  it("残る job だけの run と、残っている job の数を返す", async () => {
-    const jobs = async () => [
-      { name: "test-shard", finished: true },
-      { name: "test", finished: false },
-    ];
-
-    expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map([[1, 1]]));
-  });
-
-  it("ほかの job も終わっていない run は含めない", async () => {
-    const jobs = async () => [
-      { name: "test-shard", finished: false },
-      { name: "test", finished: false },
-    ];
-
-    expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map());
-  });
-
-  it("残る job の無い workflow と、終わった run の job は読まない", async () => {
-    const jobs = vi.fn(async () => []);
-
-    await lingeringJobs({ jobs }, [
-      run(1, { workflow: LINT }),
-      run(2, { workflow: TEST, state: "passed" }),
-    ]);
-
-    expect(jobs).not.toHaveBeenCalled();
-  });
-});
-
-describe("parseRecord", () => {
-  // ----- 正常系 -----
-  it("書いた記録を、同じ内容で読み戻す", () => {
-    expect(parseRecord(JSON.stringify(held()), 7)).toEqual(held());
-  });
-
-  // ----- 異常系 -----
-  it.each([
-    ["ほかの PR の記録", held({ pullRequest: 8 })],
-    ["null", null],
-    ["PR の番号が無い記録", { ...held(), pullRequest: undefined }],
-    ["head の名前が無い記録", { ...held(), head: { sha: HEAD } }],
-    ["head の SHA が無い記録", { ...held(), head: { name: "feature/a" } }],
-    ["base が無い記録", { ...held(), base: null }],
-    ["run の一覧が無い記録", { ...held(), runs: {} }],
-    ["run が項目を持たない記録", { ...held(), runs: [1] }],
-    ["run の ID が無い記録", { ...held(), runs: [{ ...stopped(1), id: "1" }] }],
-    ["run の workflow が無い記録", { ...held(), runs: [{ ...stopped(1), workflow: 1 }] }],
-    ["run の試行の番号が無い記録", { ...held(), runs: [{ ...stopped(1), attempt: null }] }],
-  ])("%s を断る", (_, value) => {
-    expect(() => parseRecord(JSON.stringify(value), 7)).toThrow("#7 を止めた記録を読めません");
-  });
-
-  it("JSON でない記録を断る", () => {
-    expect(() => parseRecord("{", 7)).toThrow(SyntaxError);
   });
 });

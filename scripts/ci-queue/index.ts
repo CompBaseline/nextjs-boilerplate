@@ -6,8 +6,8 @@
 //   ci-queue hold     PR を環境変数で受ける
 //   ci-queue resume   PR を環境変数で受ける
 //
-// 答えの検証は [runs.ts](runs.ts)、枠と一覧は [queue.ts](queue.ts)、止める・再開する判断は
-// [control.ts](control.ts) が持つ。
+// 答えの検証は [runs.ts](runs.ts)、答えがそろっているかは [snapshot.ts](snapshot.ts)、枠と一覧は
+// [queue.ts](queue.ts)、止める・再開する判断は [control.ts](control.ts) が持つ。
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -15,7 +15,7 @@ import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { errorMessage } from "../lib/error-message.js";
-import { type Github, type HoldRecord, hold, parseRecord, resume } from "./control.js";
+import { type Github, hold, resume } from "./control.js";
 import {
   observe,
   pullRequestNumbers,
@@ -24,6 +24,7 @@ import {
   requireOpen,
   slotCount,
 } from "./queue.js";
+import { type HoldRecord, parseRecord } from "./record.js";
 import {
   pageCount,
   type Run,
@@ -32,6 +33,7 @@ import {
   readJobs,
   readOpenPullRequests,
   readPullRequest,
+  readRemainingCalls,
   readRun,
   readRuns,
   UNFINISHED_STATUSES,
@@ -70,7 +72,11 @@ const run = promisify(execFile);
  * @throws 知らないサブコマンドのとき
  */
 async function main(command: string | undefined): Promise<number> {
-  if (command === "list") return list();
+  if (command === "list") {
+    await list();
+
+    return 0;
+  }
   if (command === "hold" || command === "resume") return control(command);
 
   throw new Error("使い方: ci-queue <list|hold|resume>");
@@ -79,10 +85,9 @@ async function main(command: string | undefined): Promise<number> {
 /**
  * 担当の PR の CI と、枠の空きを出す。
  *
- * @returns 終了コード
  * @throws 指定か GitHub の答えを読めないとき
  */
-async function list(): Promise<number> {
+async function list(): Promise<void> {
   const numbers = pullRequestNumbers(setting("PRS"));
   const slots = slotCount(setting("WORKERS"), setting("SLOTS"));
   const repository = await repositoryName();
@@ -101,14 +106,12 @@ async function list(): Promise<number> {
   try {
     const open = readOpenPullRequests(await graphql(repository, OPEN_QUERY));
     const others = open.filter((pull) => !numbers.includes(pull.number));
-    if (others.length === 0) return 0;
+    if (others.length === 0) return;
     const theirs = await Promise.all(others.map((pull) => observe(reader, pull, null)));
     console.log(`\n${renderOthers(theirs, Date.now())}`);
   } catch (error) {
     console.error(`⚠️ 担当でない PR は読めませんでした: ${errorMessage(error)}`);
   }
-
-  return 0;
 }
 
 /**
@@ -175,11 +178,12 @@ function connect(repository: string): Github {
       return found;
     },
     run: async (runId, headSha) =>
-      readRun(await json([`repos/${repository}/actions/runs/${runId}`]), headSha),
+      readRun(await json([`repos/${repository}/actions/runs/${runId}`]), headSha, runId),
     jobs: async (runId) =>
       readJobs(await pages(`repos/${repository}/actions/runs/${runId}/jobs?filter=latest`)),
     cancel: (runId) => send(runId, "cancel"),
     rerun: (runId) => send(runId, "rerun"),
+    remainingCalls: async () => readRemainingCalls(await json(["rate_limit"])),
   };
 }
 

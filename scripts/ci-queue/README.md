@@ -49,12 +49,14 @@ a delivery that is waiting.
 | --- | --- | --- |
 | Acts on | Unfinished runs | Runs in the record that are still cancelled at the recorded attempt |
 | Before starting | Reads the record of an earlier stop, if there is one | Refuses when the head or the base branch differs from the record, or when the PR conflicts |
-| Before each run | Reads every run it looks at again, then the PR, and decides the next one from that single read. Stops when the head or the base moved | The same |
+| Before each run | Reads every run it looks at again, and decides up to ten runs to send from that single read. Reads the PR again right before each one, and stops when the head or the base moved | The same |
 | Record | Adds the run to `tmp/ci-queue/<PR>.json` just before cancelling it | Only read |
 | Ends when | Two reads in a row find nothing to stop and the same runs | Every run in the record has left the recorded attempt, or ended without being cancelled |
 
 - **When one answer does not settle, nothing more is sent.** `判定不能` means that a run cannot be tied to this PR, that a run went back to
   an older state than the one read before, or that a run does not match the record. An answer that cannot be read ends the command too.
+  Only a list whose count does not match its total is read again, within the 18 times given below and with nothing sent, because
+  GitHub returns such a list while many runs change at once.
 - **A run is read one by one, not only from the list**, because GitHub's list can miss a run that is going. A run seen once is read until it has
   ended, even when the list no longer shows it.
 - **A run can still appear after a stop has ended.** Read the list again after a stop that followed a push.
@@ -68,7 +70,8 @@ a delivery that is waiting.
 - A resumed check sees the merge commit of its first run. When the base moved after the stop, the command says so and goes on; whether
   that result still means anything is for the caller to judge.
 - The record belongs to the worktree that made the stop. Without it, `ci-resume` refuses.
-- When a command ends early, run it again. It takes only what is left.
+- When a command ends early, run it again. It decides what is left from GitHub's answers at that moment, so a rerun that was just sent and
+  does not show yet can be sent again.
 
 ### What can change after the last read
 

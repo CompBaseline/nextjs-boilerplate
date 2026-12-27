@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
-import type { HoldRecord } from "./control";
 import {
   type Entry,
   observe,
@@ -10,6 +8,7 @@ import {
   requireOpen,
   slotCount,
 } from "./queue";
+import type { HoldRecord } from "./record";
 import type { PullRequest, Run } from "./runs";
 
 const HEAD = "a".repeat(40);

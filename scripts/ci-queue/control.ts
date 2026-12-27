@@ -1,50 +1,40 @@
 // CI を止める・再開する相手の決め方と、途中で止まる条件。規則は [README](README.md) が持つ。
 import { errorMessage } from "../lib/error-message.js";
+import { appliesTo, type HoldRecord, sameRef, stillStopped, withStopped } from "./record.js";
 import {
   currentRuns,
   isUnfinished,
-  type Job,
-  LINGERING_JOBS,
-  lingers,
   type PullRequest,
-  type Ref,
   type Run,
-  runsOf,
   UNTOUCHED_WORKFLOWS,
   workflowName,
 } from "./runs.js";
+import {
+  type Glance,
+  type RunReader,
+  type Snapshot,
+  type SnapshotReader,
+  snapshotReader,
+} from "./snapshot.js";
 
 /** 読み直す回数の上限。 */
 const POLLS = 18;
-/** base にしてよいブランチ。 */
-const RELEASE_LINE = /^release\//;
-
-/** 止めた run と、止めたときの試行の番号。 */
-export type StoppedRun = Pick<Run, "attempt" | "id" | "workflow">;
-
-/** 止めたときの記録。再開するのは、ここにある run だけ。 */
-export type HoldRecord = {
-  readonly pullRequest: number;
-  readonly head: Ref;
-  readonly base: Ref;
-  readonly runs: readonly StoppedRun[];
-};
-
-/** 記録のファイルから読む項目。中身の形は、読む所で確かめる。 */
-type Fields = {
-  readonly [K in keyof HoldRecord | keyof Ref | keyof StoppedRun]?: unknown;
-};
+/** 1 回の読みで送る run の上限。多いほど、最後に送るときの読みが古くなる。 */
+const BATCH = 10;
+/** 一覧と job を 1 回ずつ読むのに使う API の回数の、多めの見積もり。 */
+const CALLS_PER_LISTING = 12;
+/** 送った後に、全部を読み直す回数の見積もり。 */
+const FINAL_READINGS = 3;
+/** base にしてよいブランチの頭。 */
+const RELEASE_LINE = "release/";
 
 /** 使う GitHub の操作。読めない答えは投げる。 */
-export type Github = {
+export type Github = RunReader & {
   readonly pullRequest: (number: number) => Promise<PullRequest>;
-  readonly runs: (headSha: string) => Promise<readonly Run[]>;
-  /** ブランチの、終わっていない run。前の head の run も含む。 */
-  readonly unfinished: (branch: string) => Promise<readonly Run[]>;
-  readonly run: (runId: number, headSha: string) => Promise<Run>;
-  readonly jobs: (runId: number) => Promise<readonly Job[]>;
   readonly cancel: (runId: number) => Promise<void>;
   readonly rerun: (runId: number) => Promise<void>;
+  /** この 1 時間に、あと何回 API を呼べるか。 */
+  readonly remainingCalls: () => Promise<number>;
 };
 
 /** 外とのやりとり。 */
@@ -59,11 +49,36 @@ export type Desk = {
 /** 終わり方。`settled` は、頼んだことが済んだと確かめられたか。 */
 export type Ending = { readonly settled: boolean; readonly message: string };
 
+/** 次の一手。 */
+type Step =
+  /** 先頭から順に送る。 */
+  | { readonly kind: "send"; readonly runs: readonly Run[] }
+  | {
+      readonly kind: "wait";
+      readonly otherwise: Ending;
+      /** 一覧だけを見て、まだ待つと言えるか。言えなければ、全部を読み直して決める。 */
+      readonly staysBlocked: (glance: Glance) => boolean;
+    }
+  | { readonly kind: "end"; readonly ending: Ending };
+
+/** 止めるか再開するかで変わる所。 */
+type Plan = {
+  readonly label: "取り消し" | "再実行";
+  readonly reader: SnapshotReader;
+  readonly record: () => HoldRecord;
+  /** まだ送っていない、送るべき run を選ぶ。 */
+  readonly unsent: (snapshot: Snapshot) => readonly Run[];
+  readonly decide: (snapshot: Snapshot, unsent: readonly Run[]) => Step;
+  readonly send: (run: Run) => Promise<void>;
+  /** 件数が合わず、読んだことにならなかった。 */
+  readonly onMiscount: () => void;
+};
+
 /**
  * PR 1 本の、終わっていない CI を止める。
  *
  * @remarks
- * 1 本送るたびに読み直し、その 1 回の読みだけで次を決める。
+ * 全部を読み直し、その 1 回の読みで、次に送る何本かを決める。同じ workflow からは 1 本だけ選ぶ。
  *
  * push の直後は、GitHub の一覧が run を一部しか返さないことがある。止める run が 0 本で、run の顔ぶれも
  * 同じ、を 2 回続けて読むまで終わらない。それでも、後から出る run が無いとは言い切れない。
@@ -72,82 +87,63 @@ export type Ending = { readonly settled: boolean; readonly message: string };
  * @param number - PR の番号
  * @param saved - 前に止めたときの記録
  * @returns 終わり方
- * @throws GitHub の答えを読めないとき
+ * @throws GitHub の答えを読めないとき。一覧の件数が、待っても合わないとき
  */
 export async function hold(desk: Desk, number: number, saved: HoldRecord | null): Promise<Ending> {
-  const pull = await desk.github.pullRequest(number);
+  const { github } = desk;
+  const pull = await github.pullRequest(number);
   const refusal = refusalOf(pull);
   if (refusal !== null) return unsettled(refusal);
 
-  const asked = new Set<string>();
-  const seen = new Map<number, Run>();
   let record = recordFor(pull, saved);
-  let quietSize = 0;
-  let waits = 0;
+  const progress: HoldProgress = {
+    pull,
+    recordedBefore: new Set(record.runs.map(({ id }) => id)),
+    asked: [],
+    quiet: null,
+  };
 
-  while (true) {
-    const { own, doubtful } = runsOf(await desk.github.runs(pull.head.sha), number);
-    const wanted = record.runs.map(({ id }) => ({ id, head: pull.head.sha }));
-    const runs = await look(desk.github, own, wanted, seen);
-    if (runs === null) return unsettled(WAVERING);
-    if (doubtful || runsOf(runs, number).own.length !== runs.length) return unsettled(DOUBTFUL);
-    if (contradicts(runs, record)) return unsettled(MISMATCHED);
-
-    const left = await stoppable(desk.github, runs);
-    const unsent = left.filter((run) => !asked.has(attemptKey(run)));
-    const moved = await movedSince(desk.github, pull);
-    if (moved !== null) {
-      return unsettled(
-        unsent.length === 0 ? moved : `${moved}。取り消しを送っていない run: ${names(unsent)}`,
-      );
-    }
-
-    const [next] = unsent;
-    if (next !== undefined) {
-      asked.add(attemptKey(next));
-      record = { ...record, runs: withStopped(record.runs, next) };
+  return drive(desk, {
+    label: "取り消し",
+    reader: snapshotReader(github, {
+      pull,
+      list: () => github.runs(pull.head.sha),
+      isRelated: () => true,
+      readsJobs: true,
+      refusalOf: (now) => refusalOf(now) ?? movedReason(now, pull),
+    }),
+    record: () => record,
+    unsent: (snapshot) => unsentCancels(snapshot, progress),
+    decide: (snapshot, unsent) => nextHold(snapshot, unsent, progress),
+    send: async (run) => {
+      progress.asked.push(run);
+      progress.quiet = null;
+      record = { ...record, runs: withStopped(record.runs, run) };
       desk.save(record);
-      await request(desk, "取り消し", next, desk.github.cancel);
-      quietSize = 0;
-      continue;
-    }
-
-    const isComplete = own.length > 0 && own.length === runs.length;
-    if (left.length === 0 && isComplete && quietSize === runs.length) {
-      return settled(
-        asked.size === 0
-          ? `#${number} に止める run はありません（${pull.head.sha}）`
-          : `#${number} の、一覧に見えている CI を止めました（${pull.head.sha}）`,
-      );
-    }
-    if (waits === POLLS) {
-      return unsettled(
-        left.length === 0
-          ? `#${number} の run が出そろいません。一覧を読み直してください`
-          : `止まりきっていない run: ${names(left)}`,
-      );
-    }
-    quietSize = left.length === 0 && isComplete ? runs.length : 0;
-    waits += 1;
-    await desk.wait();
-  }
+      await request(desk, "取り消し", run, github.cancel);
+    },
+    onMiscount: () => {
+      progress.quiet = null;
+    },
+  });
 }
 
 /**
  * {@link hold} が止めた run を、もう一度走らせる。
  *
  * @remarks
- * 同じ workflow の run は、後から始まったものが動いているものを取り消し得る。1 本送るたびに読み直し、
- * 同じ workflow のほかの run が動いているあいだは待つ。前の head の run も同じ group に入るので、それも
- * 待つ。一覧がほかの PR だけのものと返した run は、group が違うので待たない。
+ * 同じ workflow の run は、後から始まったものが動いているものを取り消し得る。1 回の読みで送るのは
+ * 同じ workflow から 1 本だけにし、ほかの run が動いているあいだは待つ。前の head の run も同じ group に入るので、それも
+ * 待つ。ほかの PR だけの run は、group が違うので待たない。
  *
- * 待ちきれなければ残りの名前を出して終わり、打ち直すと続きから送る。
+ * 待ちきれなければ、残りの名前を出して終わる。打ち直すと、GitHub の答えから相手を決め直す。前に送った
+ * 再実行がまだ答えに出ていなければ、もう一度送り得る。
  *
  * @param desk - 外とのやりとり
  * @param number - PR の番号
  * @param saved - 止めたときの記録
  * @returns 終わり方。次の試行がすべて見えたら済んだとする
- * @throws GitHub の答えを読めないとき
+ * @throws GitHub の答えを読めないとき。一覧の件数が、待っても合わないとき
  */
 export async function resume(
   desk: Desk,
@@ -156,7 +152,8 @@ export async function resume(
 ): Promise<Ending> {
   if (saved === null) return unsettled(`#${number} を止めた記録がありません`);
 
-  const pull = await desk.github.pullRequest(number);
+  const { github } = desk;
+  const pull = await github.pullRequest(number);
   const refusal = refusalOf(pull) ?? resumeRefusalOf(pull, saved);
   if (refusal !== null) return unsettled(refusal);
   if (pull.base.sha !== saved.base.sha) {
@@ -167,157 +164,342 @@ export async function resume(
 
   const recorded = new Set(saved.runs.map(({ id }) => id));
   const workflows = new Set(saved.runs.map(({ workflow }) => workflow));
-  const wanted = saved.runs.map(({ id }) => ({ id, head: pull.head.sha }));
   const asked = new Set<number>();
-  const seen = new Map<number, Run>();
-  let waits = 0;
 
-  while (true) {
-    const [unfinished, ofHead] = await Promise.all([
-      desk.github.unfinished(pull.head.name),
-      desk.github.runs(pull.head.sha),
-    ]);
-    const listed = [...unfinished, ...ofHead];
-    const near = new Set(listed.filter((run) => !isElsewhere(run, number)).map(({ id }) => id));
-    const related = listed.filter(
-      ({ id, workflow }) => recorded.has(id) || (workflows.has(workflow) && near.has(id)),
-    );
-    const runs = await look(desk.github, related, wanted, seen);
-    if (runs === null) return unsettled(WAVERING);
-    const targets = runs.filter(({ id }) => recorded.has(id));
-    if (runsOf(targets, number).own.length !== targets.length) return unsettled(DOUBTFUL);
-    if (contradicts(targets, saved)) return unsettled(MISMATCHED);
-
-    const left = stillStopped(targets, saved);
-    const moved = await movedSince(desk.github, pull);
-    if (moved !== null) {
-      const unsent = left.filter(({ id }) => !asked.has(id));
-
-      return unsettled(
-        unsent.length === 0 ? moved : `${moved}。再実行を送っていない run: ${names(unsent)}`,
-      );
-    }
-    if (left.length === 0) {
-      return settled(
-        asked.size === 0
-          ? `#${number} に再開する run はありません`
-          : `#${number} の CI を再開しました（${asked.size} 本）`,
-      );
-    }
-
-    const rivals = runs.filter(isUnfinished);
-    const occupied = new Set(
-      [...rivals, ...left.filter(({ id }) => asked.has(id))].map(({ workflow }) => workflow),
-    );
-    const next = currentRuns(left).find(({ workflow }) => !occupied.has(workflow));
-    if (next !== undefined) {
-      asked.add(next.id);
-      await request(desk, "再実行", next, desk.github.rerun);
-      continue;
-    }
-    if (waits === POLLS) return unsettled(`再開を確かめられていない run: ${names(left)}`);
-    waits += 1;
-    await desk.wait();
-  }
-}
-
-/**
- * 止めたときの記録を読む。
- *
- * @param source - 記録のファイルの中身
- * @param number - 記録があるはずの PR の番号
- * @returns 記録
- * @throws 形が違うとき。ほかの PR の記録のとき
- */
-export function parseRecord(source: string, number: number): HoldRecord {
-  const value: unknown = JSON.parse(source);
-  if (!isHoldRecord(value) || value.pullRequest !== number) {
-    throw new Error(`#${number} を止めた記録を読めません`);
-  }
-
-  return value;
-}
-
-/**
- * 記録した試行のまま、取り消されたか、まだ終わっていない run を選ぶ。
- *
- * @param runs - いまの head の run
- * @param record - 止めたときの記録
- * @returns 選んだ run
- */
-export function stillStopped(runs: readonly Run[], record: HoldRecord): readonly Run[] {
-  const attempts = new Map(record.runs.map((run) => [run.id, run.attempt]));
-
-  return runs.filter(
-    (run) =>
-      attempts.get(run.id) === run.attempt &&
-      !UNTOUCHED_WORKFLOWS.has(run.workflow) &&
-      (run.state === "cancelled" || isUnfinished(run)),
-  );
-}
-
-/**
- * 記録と食い違う run があるか。
- *
- * @param runs - いまの head の run
- * @param record - 止めたときの記録
- * @returns 記録にある run の workflow が違うか、試行の番号が記録より前なら true
- */
-export function contradicts(runs: readonly Run[], record: HoldRecord): boolean {
-  const recorded = new Map(record.runs.map((run) => [run.id, run]));
-
-  return runs.some((run) => {
-    const stopped = recorded.get(run.id);
-
-    return (
-      stopped !== undefined && (run.workflow !== stopped.workflow || run.attempt < stopped.attempt)
-    );
+  return drive(desk, {
+    label: "再実行",
+    reader: snapshotReader(github, {
+      pull,
+      list: async () => [
+        ...(await github.unfinished(pull.head.name)),
+        ...(await github.runs(pull.head.sha)),
+      ],
+      isRelated: ({ id, workflow }) => recorded.has(id) || workflows.has(workflow),
+      readsJobs: false,
+      refusalOf: (now) => refusalOf(now) ?? movedReason(now, pull) ?? resumeRefusalOf(now, saved),
+    }),
+    record: () => saved,
+    unsent: ({ runs }) => stillStopped(runs, saved).filter(({ id }) => !asked.has(id)),
+    decide: (snapshot, unsent) => nextResume(snapshot, unsent, saved, asked),
+    send: async (run) => {
+      asked.add(run.id);
+      await request(desk, "再実行", run, github.rerun);
+    },
+    onMiscount: () => {},
   });
 }
 
 /**
- * 記録が、いまの PR に使えるか。
+ * 読んで、決めて、送るか待つ、を終わるまで繰り返す。
  *
- * @param record - 止めたときの記録
- * @param pull - いまの PR
- * @returns head と、base のブランチが同じなら true
+ * @remarks
+ * 送る前と終わったと言う前は、必ず全部を読み直した状態で決める。待つあいだは一覧だけを読み、まだ待つと
+ * 決めることにだけ使う。
+ *
+ * @param desk - 外とのやりとり
+ * @param plan - 止めるか再開するかで変わる所
+ * @returns 終わり方
+ * @throws GitHub の答えを読めないとき。一覧の件数が、待っても合わないとき
  */
-export function appliesTo(record: HoldRecord, pull: PullRequest): boolean {
-  return sameRef(record.head, pull.head) && record.base.name === pull.base.name;
+async function drive(desk: Desk, plan: Plan): Promise<Ending> {
+  let waits = 0;
+  let isAffordable = false;
+
+  while (true) {
+    const snapshot = await plan.reader.confirm(plan.record());
+    let staysBlocked: (glance: Glance) => boolean = () => false;
+    if (snapshot.kind === "undetermined") {
+      if (snapshot.retryable === null) return unsettled(snapshot.reason);
+      if (waits === POLLS) throw snapshot.retryable;
+      plan.onMiscount();
+    } else {
+      const unsent = plan.unsent(snapshot);
+      if (snapshot.refusal !== null) return interrupted(snapshot.refusal, plan.label, unsent);
+      const step = plan.decide(snapshot, unsent);
+      if (step.kind === "end") return step.ending;
+      if (step.kind === "send") {
+        const shortage = isAffordable ? null : await shortageOf(desk.github, snapshot, unsent);
+        if (shortage !== null) return unsettled(shortage);
+        isAffordable = true;
+        const stopped = await sendAll(plan, step.runs, unsent);
+        if (stopped !== null) return stopped;
+        continue;
+      }
+      if (waits === POLLS) return step.otherwise;
+      staysBlocked = step.staysBlocked;
+    }
+    waits = await waitWhile(desk, plan, staysBlocked, waits);
+  }
 }
 
 /**
- * 取り消しの後も残る job だけが残っている run を選び、残っている job を数える。
+ * 選んだ run に、順に送る。2 本目からは、送る直前に PR を読み直す。
  *
- * @param github - GitHub の操作
- * @param runs - 見る run
- * @returns run の ID から、残っている job の数への表
- * @throws job を読めないとき
+ * @remarks
+ * 1 本目の直前の PR は、全部を読み直したときの最後に読んである。
+ *
+ * @param plan - 止めるか再開するかで変わる所
+ * @param runs - 送る run
+ * @param unsent - まだ送っていない run の全部
+ * @returns 途中で PR が変わったときの終わり方。全部送れば null
+ * @throws PR を読めないとき
  */
-export async function lingeringJobs(
-  github: Pick<Github, "jobs">,
+async function sendAll(
+  plan: Plan,
   runs: readonly Run[],
-): Promise<ReadonlyMap<number, number>> {
-  const candidates = runs.filter((run) => isUnfinished(run) && LINGERING_JOBS.has(run.workflow));
-  const counted = await Promise.all(
-    candidates.map(async (run): Promise<readonly [number, number]> => {
-      const jobs = await github.jobs(run.id);
+  unsent: readonly Run[],
+): Promise<Ending | null> {
+  for (const [index, run] of runs.entries()) {
+    const refusal = index === 0 ? null : await plan.reader.refusal();
+    if (refusal !== null) {
+      const sent = new Set(runs.slice(0, index));
 
-      return [run.id, lingers(run, jobs) ? jobs.filter((job) => !job.finished).length : 0];
-    }),
-  );
+      return interrupted(
+        refusal,
+        plan.label,
+        unsent.filter((candidate) => !sent.has(candidate)),
+      );
+    }
+    await plan.send(run);
+  }
 
-  return new Map(counted.filter(([, jobs]) => jobs > 0));
+  return null;
 }
 
-/** PR との対応を 1 つに決められない run があったときの文。 */
-const DOUBTFUL = "判定不能: この PR だけのものと決められない run があります";
+/**
+ * 一覧だけを見て、まだ待つと言えるあいだ待つ。
+ *
+ * @param desk - 外とのやりとり
+ * @param plan - 止めるか再開するかで変わる所
+ * @param staysBlocked - まだ待つと言えるか
+ * @param waits - これまでに待った回数
+ * @returns 待ち終えた後の回数。上限まで
+ * @throws 一覧を、件数が合わないほかの理由で読めないとき
+ */
+async function waitWhile(
+  desk: Desk,
+  plan: Plan,
+  staysBlocked: (glance: Glance) => boolean,
+  waits: number,
+): Promise<number> {
+  for (let count = waits + 1; count < POLLS; count += 1) {
+    await desk.wait();
+    const glance = await plan.reader.glance();
+    if (glance === null) plan.onMiscount();
+    else if (!staysBlocked(glance)) return count;
+  }
+  await desk.wait();
 
-/** 前に見た状態より古い答えが返ったときの文。 */
-const WAVERING = "判定不能: run の状態が、前に読んだときより戻っています";
+  return POLLS;
+}
 
-/** 記録と run が食い違うときの文。 */
-const MISMATCHED = "判定不能: 止めた記録と食い違う run があります";
+/**
+ * API の残りの回数が、最後まで送るのに足りなければ、その理由を返す。
+ *
+ * @param github - GitHub の操作
+ * @param snapshot - いまの状態
+ * @param unsent - まだ送っていない run
+ * @returns 理由。足りていれば null
+ * @throws 残りの回数を読めないとき
+ */
+async function shortageOf(
+  github: Github,
+  { listed, runs }: Snapshot,
+  unsent: readonly Run[],
+): Promise<string | null> {
+  const readings = Math.ceil(unsent.length / BATCH) + FINAL_READINGS;
+  const targets = new Set([...listed.keys(), ...runs.map(({ id }) => id)]).size;
+  const needed =
+    readings * (targets + CALLS_PER_LISTING) + POLLS * CALLS_PER_LISTING + unsent.length;
+  const remaining = await github.remainingCalls();
+
+  return remaining < needed
+    ? `API の残りの回数が足りないので、何も送っていません（残り ${remaining} 回、見込み ${needed} 回）`
+    : null;
+}
+
+/** {@link hold} が覚えておくこと。 */
+type HoldProgress = {
+  readonly pull: PullRequest;
+  /** 始める前からの記録にある run の ID。 */
+  readonly recordedBefore: ReadonlySet<number>;
+  /** 今回、取り消しを送った run。 */
+  readonly asked: Run[];
+  /** 止める run が 0 本だった、前の読みの一覧の顔ぶれ。続いていなければ null。 */
+  quiet: string | null;
+};
+
+/**
+ * まだ止まっていない、止める相手の run を選ぶ。
+ *
+ * @param runs - 選ぶ元の run
+ * @param lingering - 残る job だけが残っている run の ID
+ * @returns 選んだ run
+ */
+function stoppable(runs: readonly Run[], lingering: ReadonlySet<number>): readonly Run[] {
+  return runs.filter(
+    (run) => isUnfinished(run) && !UNTOUCHED_WORKFLOWS.has(run.workflow) && !lingering.has(run.id),
+  );
+}
+
+/**
+ * まだ取り消しを送っていない、止める相手の run を選ぶ。
+ *
+ * @param snapshot - いまの状態
+ * @param progress - 覚えておくこと
+ * @returns 選んだ run
+ */
+function unsentCancels({ runs, lingering }: Snapshot, { asked }: HoldProgress): readonly Run[] {
+  const sent = new Set(asked.map(attemptKey));
+
+  return stoppable(runs, lingering).filter((run) => !sent.has(attemptKey(run)));
+}
+
+/**
+ * 止めるときの、次の一手を決める。
+ *
+ * @param snapshot - いまの状態
+ * @param unsent - まだ取り消しを送っていない run
+ * @param progress - 覚えておくこと。止める run が無い読みが続いているかを新しくする
+ * @returns 次の一手
+ */
+function nextHold(snapshot: Snapshot, unsent: readonly Run[], progress: HoldProgress): Step {
+  const { pull, asked } = progress;
+  if (unsent.length > 0) return { kind: "send", runs: currentRuns(unsent).slice(0, BATCH) };
+
+  const left = stoppable(snapshot.runs, snapshot.lingering);
+  if (left.length > 0) {
+    progress.quiet = null;
+    const sent = new Set(asked.map(attemptKey));
+
+    return {
+      kind: "wait",
+      otherwise: unsettled(`止まりきっていない run: ${names(left)}`),
+      staysBlocked: ({ listed, lingering }) => {
+        const moving = stoppable(rowsFor(listed, pull.number), lingering);
+
+        return moving.length > 0 && moving.every((run) => sent.has(attemptKey(run)));
+      },
+    };
+  }
+
+  const members = coversAll(snapshot, progress)
+    ? [...snapshot.listed.keys()].sort((a, b) => a - b).join()
+    : null;
+  if (members !== null && progress.quiet === members) {
+    return end(
+      settled(
+        asked.length === 0
+          ? `#${pull.number} に止める run はありません（${pull.head.sha}）`
+          : `#${pull.number} の、一覧に見えている CI を止めました（${pull.head.sha}）`,
+      ),
+    );
+  }
+  progress.quiet = members;
+
+  return {
+    kind: "wait",
+    otherwise: unsettled(`#${pull.number} の run が出そろいません。一覧を読み直してください`),
+    staysBlocked: () => false,
+  };
+}
+
+/**
+ * 今回の一覧が、出るはずの run を全部返したか。
+ *
+ * @remarks
+ * 始める前に終わっていた記録の run は、一覧に出なくてもよい。今回取り消しを送った run は、出なければならない。
+ *
+ * @param snapshot - いまの状態
+ * @param progress - 覚えておくこと
+ * @returns 1 本以上あり、欠けが無ければ true
+ */
+function coversAll({ runs, listed }: Snapshot, { recordedBefore, asked }: HoldProgress): boolean {
+  const required = new Set(asked.map(({ id }) => id));
+  const unlisted = runs.filter(({ id }) => !listed.has(id));
+
+  return (
+    runs.length > unlisted.length &&
+    unlisted.every(({ id }) => recordedBefore.has(id) && !required.has(id))
+  );
+}
+
+/**
+ * 再開するときの、次の一手を決める。
+ *
+ * @param snapshot - いまの状態
+ * @param unsent - まだ再実行を送っていない run
+ * @param saved - 止めたときの記録
+ * @param asked - 今回、再実行を送った run の ID
+ * @returns 次の一手
+ */
+function nextResume(
+  { runs }: Snapshot,
+  unsent: readonly Run[],
+  saved: HoldRecord,
+  asked: ReadonlySet<number>,
+): Step {
+  const left = stillStopped(runs, saved);
+  if (left.length === 0) {
+    return end(
+      settled(
+        asked.size === 0
+          ? `#${saved.pullRequest} に再開する run はありません`
+          : `#${saved.pullRequest} の CI を再開しました（${asked.size} 本）`,
+      ),
+    );
+  }
+
+  const occupied = occupiedWorkflows(runs, saved, asked);
+  const free = currentRuns(unsent).filter(({ workflow }) => !occupied.has(workflow));
+  if (free.length > 0) return { kind: "send", runs: free.slice(0, BATCH) };
+
+  return {
+    kind: "wait",
+    otherwise: unsettled(`再開を確かめられていない run: ${names(left)}`),
+    staysBlocked: ({ listed }) => {
+      const rows = rowsFor(listed, saved.pullRequest);
+      if (unsent.length === 0) return stillStopped(rows, saved).some(({ id }) => asked.has(id));
+      const stillOccupied = occupiedWorkflows(rows, saved, asked);
+
+      return unsent.every(({ workflow }) => stillOccupied.has(workflow));
+    },
+  };
+}
+
+/**
+ * いま再実行を送ると、動いている run を取り消し得る workflow を選ぶ。
+ *
+ * @param runs - いまの run
+ * @param saved - 止めたときの記録
+ * @param asked - 今回、再実行を送った run の ID
+ * @returns 動いている run か、再実行がまだ見えない run の workflow
+ */
+function occupiedWorkflows(
+  runs: readonly Run[],
+  saved: HoldRecord,
+  asked: ReadonlySet<number>,
+): ReadonlySet<string> {
+  const busy = [
+    ...runs.filter(isUnfinished),
+    ...stillStopped(runs, saved).filter(({ id }) => asked.has(id)),
+  ];
+
+  return new Set(busy.map(({ workflow }) => workflow));
+}
+
+/**
+ * 一覧の行から、ほかの PR だけの run を除く。
+ *
+ * @param listed - run の一覧
+ * @param number - PR の番号
+ * @returns 残った行
+ */
+function rowsFor(listed: Glance["listed"], number: number): readonly Run[] {
+  return [...listed.values()]
+    .flat()
+    .filter(({ pullRequests }) => pullRequests.length !== 1 || pullRequests[0] === number);
+}
 
 /**
  * 止めも再開もしない PR なら、その理由を返す。
@@ -329,7 +511,7 @@ export function refusalOf(pull: PullRequest): string | null {
   if (!pull.open) return `#${pull.number} は閉じています`;
   if (pull.fork) return `#${pull.number} は fork からの PR です`;
   if (!pull.mine) return `#${pull.number} はほかの作者の PR です`;
-  if (!RELEASE_LINE.test(pull.base.name)) {
+  if (!pull.base.name.startsWith(RELEASE_LINE)) {
     return `#${pull.number} の base（${pull.base.name}）はリリース線ではありません`;
   }
   if (pull.autoMerge) return `#${pull.number} は自動 merge が有効です`;
@@ -381,98 +563,16 @@ async function request(
 }
 
 /**
- * 始めたときから PR が変わっていれば、その理由を返す。
+ * 始めたときから head か base が変わっていれば、その理由を返す。
  *
- * @param github - GitHub の操作
+ * @param now - いま読んだ PR
  * @param pull - 始めたときの PR
  * @returns 理由。変わっていなければ null
- * @throws PR を読めないとき
  */
-async function movedSince(github: Github, pull: PullRequest): Promise<string | null> {
-  const now = await github.pullRequest(pull.number);
-  const refusal = refusalOf(now);
-  if (refusal !== null) return refusal;
-
+function movedReason(now: PullRequest, pull: PullRequest): string | null {
   return sameRef(now.head, pull.head) && sameRef(now.base, pull.base)
     ? null
     : "head か base が途中で変わりました";
-}
-
-/**
- * 取り消しの要る run を選ぶ。
- *
- * @param github - GitHub の操作
- * @param runs - この PR の run
- * @returns 選んだ run
- * @throws job を読めないとき
- */
-async function stoppable(github: Github, runs: readonly Run[]): Promise<readonly Run[]> {
-  const lingering = await lingeringJobs(github, runs);
-
-  return runs.filter(
-    (run) => isUnfinished(run) && !UNTOUCHED_WORKFLOWS.has(run.workflow) && !lingering.has(run.id),
-  );
-}
-
-/**
- * まだ終わっていないはずの run と、読むと決まっている run を、1 本ずつ直接読む。
- *
- * @remarks
- * GitHub の一覧は、動いている run を落とすことがある。一度見た run は、一覧から消えても、終わったと読めるまで
- * 読み続ける。
- *
- * @param github - GitHub の操作
- * @param listed - いま読んだ一覧
- * @param wanted - 状態によらず読む run
- * @param seen - これまでに見た run。いまの読みで新しくする
- * @returns これまでに見たすべての run の、いまの状態。前に見た状態より古い答えが返れば null
- * @throws run を読めないとき
- */
-async function look(
-  github: Github,
-  listed: readonly Run[],
-  wanted: readonly Pick<Run, "head" | "id">[],
-  seen: Map<number, Run>,
-): Promise<readonly Run[] | null> {
-  for (const run of listed) {
-    if (!isBehind(run, seen.get(run.id))) seen.set(run.id, run);
-  }
-
-  const heads = new Map(
-    [...wanted, ...[...seen.values()].filter(isUnfinished)].map(({ id, head }) => [id, head]),
-  );
-  const read = await Promise.all([...heads].map(([id, head]) => github.run(id, head)));
-  if (read.some((run) => isBehind(run, seen.get(run.id)))) return null;
-  for (const run of read) seen.set(run.id, run);
-
-  return [...seen.values()];
-}
-
-/**
- * 前に見た状態より古い答えか。
- *
- * @param run - いまの答え
- * @param before - 前に見た状態
- * @returns 試行の番号が戻ったか、同じ試行が終わった後に動いていれば true
- */
-function isBehind(run: Run, before: Run | undefined): boolean {
-  if (before === undefined) return false;
-
-  return (
-    run.attempt < before.attempt ||
-    (run.attempt === before.attempt && isUnfinished(run) && !isUnfinished(before))
-  );
-}
-
-/**
- * ほかの PR 1 本だけにつながる run か。
- *
- * @param run - 見る run
- * @param number - この PR の番号
- * @returns ほかの PR のものと言い切れれば true
- */
-function isElsewhere(run: Run, number: number): boolean {
-  return run.pullRequests.length === 1 && run.pullRequests[0] !== number;
 }
 
 /**
@@ -486,31 +586,6 @@ function recordFor(pull: PullRequest, saved: HoldRecord | null): HoldRecord {
   if (saved !== null && appliesTo(saved, pull)) return saved;
 
   return { pullRequest: pull.number, head: pull.head, base: pull.base, runs: [] };
-}
-
-/**
- * 記録に run を足す。同じ run は、新しい試行の番号に置き換える。
- *
- * @param recorded - いまの記録の run
- * @param run - 足す run
- * @returns 足した後の run
- */
-function withStopped(
-  recorded: readonly StoppedRun[],
-  { id, workflow, attempt }: Run,
-): readonly StoppedRun[] {
-  return [...recorded.filter((run) => run.id !== id), { id, workflow, attempt }];
-}
-
-/**
- * ブランチの名前も先頭も同じか。
- *
- * @param a - 片方
- * @param b - もう片方
- * @returns 同じなら true
- */
-function sameRef(a: Ref, b: Ref): boolean {
-  return a.name === b.name && a.sha === b.sha;
 }
 
 /**
@@ -544,55 +619,27 @@ function names(runs: readonly Run[]): string {
 }
 
 /**
- * 値が記録の形をしているか。
+ * PR が途中で変わったときの終わり方。
  *
- * @param value - 確かめる値
- * @returns 記録の形なら true
+ * @param reason - 変わった理由
+ * @param label - 送る操作の呼び名
+ * @param unsent - 送っていない run
+ * @returns 終わり方。送っていない run があれば、名前を添える
  */
-function isHoldRecord(value: unknown): value is HoldRecord {
-  return (
-    isObject(value) &&
-    typeof value.pullRequest === "number" &&
-    isRef(value.head) &&
-    isRef(value.base) &&
-    Array.isArray(value.runs) &&
-    value.runs.every(isStoppedRun)
+function interrupted(reason: string, label: string, unsent: readonly Run[]): Ending {
+  return unsettled(
+    unsent.length === 0 ? reason : `${reason}。${label}を送っていない run: ${names(unsent)}`,
   );
 }
 
 /**
- * 値が、止めた run の形をしているか。
+ * 終わる一手を作る。
  *
- * @param value - 確かめる値
- * @returns 形が合えば true
+ * @param ending - 終わり方
+ * @returns 次の一手
  */
-function isStoppedRun(value: unknown): value is StoppedRun {
-  return (
-    isObject(value) &&
-    typeof value.id === "number" &&
-    typeof value.workflow === "string" &&
-    typeof value.attempt === "number"
-  );
-}
-
-/**
- * 値が、ブランチの名前と先頭の組か。
- *
- * @param value - 確かめる値
- * @returns 形が合えば true
- */
-function isRef(value: unknown): value is Ref {
-  return isObject(value) && typeof value.name === "string" && typeof value.sha === "string";
-}
-
-/**
- * 値が項目を持つか。
- *
- * @param value - 確かめる値
- * @returns 項目を持てば true
- */
-function isObject(value: unknown): value is Fields {
-  return value !== null && typeof value === "object";
+function end(ending: Ending): Step {
+  return { kind: "end", ending };
 }
 
 /**

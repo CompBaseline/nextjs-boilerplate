@@ -70,7 +70,7 @@ type Outcome = "cancelled" | "failed" | "passed" | "skipped";
 type Mergeability = "clean" | "conflicting" | "undecided";
 
 /** run の状態。終わっていれば結論。 */
-export type RunState = Outcome | "running" | "waiting";
+type RunState = Outcome | "running" | "waiting";
 
 /** head 1 つに対する、workflow 1 本の実行。 */
 export type Run = {
@@ -107,6 +107,14 @@ export type PullRequest = {
 /** ブランチの名前と、その先頭のコミット。 */
 export type Ref = { readonly name: string; readonly sha: string };
 
+/**
+ * 一覧の本数が、一緒に返った総数と合わないこと。
+ *
+ * @remarks
+ * 多くの run の状態が一度に変わる間、GitHub は、状態で絞った一覧を総数より少なく返す。少し待つと合う。
+ */
+export class MiscountedList extends Error {}
+
 /** GitHub の答えから読む項目。中身の形は、読む所で確かめる。 */
 type Fields = {
   readonly [K in
@@ -116,6 +124,7 @@ type Fields = {
     | "baseRefName"
     | "behind_by"
     | "conclusion"
+    | "core"
     | "created_at"
     | "data"
     | "event"
@@ -136,7 +145,9 @@ type Fields = {
     | "pull_requests"
     | "pullRequest"
     | "pullRequests"
+    | "remaining"
     | "repository"
+    | "resources"
     | "run_attempt"
     | "state"
     | "status"
@@ -170,7 +181,7 @@ export function pageCount(firstPage: unknown): number {
  * @throws 件数が合わないとき。知らない状態や結論、頼んでいない run があるとき
  */
 export function readRuns(pages: readonly unknown[], headSha: string): readonly Run[] {
-  return listed(pages, "workflow_runs").map((value) => readRun(value, headSha));
+  return listed(pages, "workflow_runs").map((value) => runOn(value, headSha));
 }
 
 /**
@@ -178,12 +189,13 @@ export function readRuns(pages: readonly unknown[], headSha: string): readonly R
  *
  * @param answer - run の答え
  * @param headSha - その run のはずの head
+ * @param runId - 頼んだ run の ID
  * @returns run
- * @throws ほかの head か event の run のとき。知らない状態や結論があるとき
+ * @throws ほかの run か head、event のとき。知らない状態や結論があるとき
  */
-export function readRun(answer: unknown, headSha: string): Run {
-  const run = pullRequestRun(record(answer));
-  if (run.head !== headSha) throw unreadable("頼んでいない run です");
+export function readRun(answer: unknown, headSha: string, runId: number): Run {
+  const run = runOn(answer, headSha);
+  if (run.id !== runId) throw unreadable("頼んでいない run です");
 
   return run;
 }
@@ -224,6 +236,32 @@ function pullRequestRun(run: Fields): Run {
     createdAt: instant(run.created_at),
     pullRequests: list(run.pull_requests).map((pull) => count(record(pull).number)),
   };
+}
+
+/**
+ * run を読み、頼んだ head のものかを確かめる。
+ *
+ * @param answer - run の答え
+ * @param headSha - その run のはずの head
+ * @returns run
+ * @throws ほかの head か event の run のとき。知らない状態や結論があるとき
+ */
+function runOn(answer: unknown, headSha: string): Run {
+  const run = pullRequestRun(record(answer));
+  if (run.head !== headSha) throw unreadable("頼んでいない run です");
+
+  return run;
+}
+
+/**
+ * API の残りの回数を読む。
+ *
+ * @param answer - 回数の制限の答え
+ * @returns REST API を、この 1 時間にあと何回呼べるか
+ * @throws 回数を読めないとき
+ */
+export function readRemainingCalls(answer: unknown): number {
+  return count(record(record(record(answer).resources).core).remaining);
 }
 
 /**
@@ -423,14 +461,14 @@ function viewerOf(data: Fields): string {
  * @param pages - すべてのページの答え
  * @param key - 一覧の項目
  * @returns 一覧の中身
- * @throws 総数と件数が合わないとき。ID が重なるとき
+ * @throws 総数と件数が合わないときは {@link MiscountedList}。ID が重なるとき
  */
 function listed(pages: readonly unknown[], key: "jobs" | "workflow_runs"): readonly unknown[] {
   const answers = pages.map(record);
   const items = answers.flatMap((answer) => list(answer[key]));
   const ids = new Set(items.map((item) => count(record(item).id)));
   if (answers.length === 0 || answers.some((answer) => count(answer.total_count) !== ids.size)) {
-    throw unreadable("件数が合いません");
+    throw new MiscountedList("GitHub の答えを読めません: 件数が合いません");
   }
   if (ids.size !== items.length) throw unreadable("ID が重なっています");
 

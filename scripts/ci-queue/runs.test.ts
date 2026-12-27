@@ -5,6 +5,7 @@ import {
   currentRuns,
   isUnfinished,
   lingers,
+  MiscountedList,
   pageCount,
   type Run,
   readBehind,
@@ -12,6 +13,7 @@ import {
   readJobs,
   readOpenPullRequests,
   readPullRequest,
+  readRemainingCalls,
   readRun,
   readRuns,
   runsOf,
@@ -97,6 +99,17 @@ describe("pageCount", () => {
   );
 });
 
+describe("MiscountedList", () => {
+  // ----- 正常系 -----
+  it("総数より少ない一覧だけを、ほかの読めない答えと見分ける", () => {
+    const short = [{ total_count: 2, workflow_runs: [rawRun()] }];
+    const repeated = [{ total_count: 1, workflow_runs: [rawRun(), rawRun()] }];
+
+    expect(() => readRuns(short, HEAD)).toThrow(MiscountedList);
+    expect(() => readRuns(repeated, HEAD)).not.toThrow(MiscountedList);
+  });
+});
+
 describe("readRuns", () => {
   // ----- 正常系 -----
   it("すべてのページの run を、使う項目だけにして並べる", () => {
@@ -149,12 +162,6 @@ describe("readRuns", () => {
     expect(() => readRuns([], HEAD)).toThrow("件数が合いません");
   });
 
-  it("総数より少ない一覧を断る", () => {
-    expect(() => readRuns([{ total_count: 2, workflow_runs: [rawRun()] }], HEAD)).toThrow(
-      "件数が合いません",
-    );
-  });
-
   it("ページごとに総数が違う一覧を断る", () => {
     const pages = [
       { total_count: 2, workflow_runs: [rawRun()] },
@@ -194,12 +201,29 @@ describe("readRuns", () => {
 describe("readRun", () => {
   // ----- 正常系 -----
   it("run 1 本の答えを読む", () => {
-    expect(readRun(rawRun({ id: 5, run_attempt: 2 }), HEAD)).toEqual(run({ id: 5, attempt: 2 }));
+    expect(readRun(rawRun({ id: 5, run_attempt: 2 }), HEAD, 5)).toEqual(run({ id: 5, attempt: 2 }));
   });
 
   // ----- 異常系 -----
-  it("ほかの head の run を断る", () => {
-    expect(() => readRun(rawRun(), BASE)).toThrow("頼んでいない run");
+  it.each([
+    ["ほかの head", BASE, 5],
+    ["ほかの ID", HEAD, 6],
+  ])("%s の run を断る", (_, head, id) => {
+    expect(() => readRun(rawRun({ id: 5 }), head, id)).toThrow("頼んでいない run");
+  });
+});
+
+describe("readRemainingCalls", () => {
+  // ----- 正常系 -----
+  it("REST API の残りの回数を読む", () => {
+    const answer = { resources: { core: { remaining: 12 }, graphql: { remaining: 3 } } };
+
+    expect(readRemainingCalls(answer)).toBe(12);
+  });
+
+  // ----- 異常系 -----
+  it("回数の無い答えを断る", () => {
+    expect(() => readRemainingCalls({ resources: { core: {} } })).toThrow("読めません");
   });
 });
 
