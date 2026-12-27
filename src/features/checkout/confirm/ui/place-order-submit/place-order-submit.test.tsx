@@ -3,12 +3,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback, useLayoutEffect } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
-
-vi.mock("../../../actions", () => ({ placeOrderAction }));
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -18,11 +14,11 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderError, PlaceOrderSubmit, PlaceOrderUnreadable } from "./place-order-submit";
 
 const LABEL = "注文を確定する";
@@ -35,11 +31,11 @@ const LABEL = "注文を確定する";
  */
 function renderSubmit({ orderable = true, fullWidth = false } = {}) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PlaceOrderForm fullWidth={fullWidth} orderable={orderable} />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -77,12 +73,12 @@ function FocusProbe({ onCommit, children }: { onCommit: () => void; children: Re
 
 function renderWithCouponChoice() {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PlaceOrderForm fullWidth={false} orderable />
         <SelectNoCouponButton />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -91,7 +87,7 @@ async function submit() {
 }
 
 function respondWith(state: PlaceOrderFormState) {
-  placeOrderAction.mockResolvedValue(state);
+  placeOrderAnswer.mockResolvedValue(state);
 }
 
 /** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
@@ -111,24 +107,24 @@ const SOLD_OUT = ORDERABLE_CART.lines.map(
 /** 送信の部品を、画面が取り直した明細で描く木。 */
 function treeOf(lines: readonly CartLine[]) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={lines}>
         <PlaceOrderForm fullWidth={false} orderable />
         <SelectNoCouponButton />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 
 /** 違いで止まり、画面が取り直されたところまで進める。先に結果の定まらない失敗を挟める。 */
 async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}) {
   if (outcomeOpen) {
-    placeOrderAction.mockResolvedValueOnce(
+    placeOrderAnswer.mockResolvedValueOnce(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
     );
   }
 
-  placeOrderAction.mockResolvedValueOnce(stopped());
+  placeOrderAnswer.mockResolvedValueOnce(stopped());
   const view = render(treeOf(ORDERABLE_CART.lines));
 
   if (outcomeOpen) {
@@ -137,7 +133,9 @@ async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}
   }
 
   await submit();
-  await screen.findByRole("alert");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+  );
   view.rerender(treeOf(lines));
 
   return view;
@@ -147,8 +145,8 @@ async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}
 let settle = () => {};
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
-  respondWith(succeededActionState(undefined));
+  placeOrderAnswer.mockReset();
+  respondWith(succeededActionState("PURCHASE-CODE"));
 });
 
 afterEach(async () => {
@@ -174,8 +172,8 @@ describe("PlaceOrderSubmit", () => {
 
   it("送っている間は、押せなくしたうえで進行を読み上げる", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
-    settle = () => response.resolve(succeededActionState(undefined));
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(succeededActionState("PURCHASE-CODE"));
 
     renderSubmit();
     await submit();
@@ -304,7 +302,7 @@ describe("PlaceOrderError", () => {
     const list = screen.getByRole("group", { name: "変わった内容" });
     list.scrollTop = 40;
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValueOnce(response.promise);
+    placeOrderAnswer.mockReturnValueOnce(response.promise);
     settle = () => response.resolve(stopped());
     await submit();
 
@@ -377,9 +375,9 @@ describe("PlaceOrderError", () => {
     expect(screen.getByRole("button", { name: LABEL })).toBeEnabled();
     expect(screen.getByRole("alert").parentElement).toHaveFocus();
 
-    placeOrderAction.mockResolvedValueOnce(stopped());
+    placeOrderAnswer.mockResolvedValueOnce(stopped());
     await submit();
-    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
   });
 
@@ -394,13 +392,13 @@ describe("PlaceOrderError", () => {
     };
     respondWith(stopped());
     render(
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
           <FocusProbe onCommit={record}>
             <PlaceOrderForm fullWidth={false} orderable />
           </FocusProbe>
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>,
+      </OrderStage>,
     );
 
     await submit();
@@ -420,7 +418,7 @@ describe("PlaceOrderError", () => {
 
   it("違いで止まったとき、focus が行き場を失っていれば理由へ移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
 
     renderWithCouponChoice();
     await submit();
@@ -439,7 +437,7 @@ describe("PlaceOrderError", () => {
 
   it("違いで止まったとき、利用者が別の操作へ移っていれば focus を奪わない", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
 
     renderWithCouponChoice();
     await submit();
@@ -453,7 +451,7 @@ describe("PlaceOrderError", () => {
 
   it("違いで止まったとき、利用者が別の form のボタンへ移っていれば focus を奪わない", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
     settle = () => response.resolve(stopped());
 
     renderSubmit();
@@ -492,9 +490,9 @@ describe("PlaceOrderError", () => {
 describe("PlaceOrderUnreadable", () => {
   function unreadable() {
     return (
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderUnreadable />
-      </PlaceOrderSubmission>
+      </OrderStage>
     );
   }
 

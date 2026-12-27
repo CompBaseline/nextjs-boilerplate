@@ -4,39 +4,23 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-vi.mock("../../../actions", () => ({
-  placeOrderAction: Object.assign(vi.fn(), {
-    bind() {
-      return this;
-    },
-    $$FORM_ACTION: () => ({
-      action: "",
-      data: null,
-      encType: "multipart/form-data",
-      method: "POST",
-      name: "action",
-    }),
-  }),
-}));
 
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { placeOrderAction } from "../../../actions";
 import { ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderForm } from "./place-order-form";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,11 +35,11 @@ const COUPON: CartCoupon = {
 /** 送信の状態は器が持つ。描き直せるよう、器ごと組み立てる。 */
 function renderForm(orderable = true) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PlaceOrderForm orderable={orderable} />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -73,13 +57,13 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
 
 function renderWithCoupon() {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <SelectCouponButton couponId={null} label="使わないを選ぶ" />
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -91,11 +75,11 @@ const STOPPED: PlaceOrderFormState = {
 
 function formWith(lines: readonly CartLine[]) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={lines}>
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 
@@ -105,7 +89,7 @@ async function press() {
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
 function sent(call: number): [string, FormDataEntryValue][] {
-  return [...(vi.mocked(placeOrderAction).mock.calls[call]?.[1] ?? [])];
+  return [...(placeOrderAnswer.mock.calls[call]?.[0] ?? [])];
 }
 
 /** 送信の中身のうち、画面で見せた明細の値。重複も残す。 */
@@ -115,7 +99,7 @@ function linesIn(entries: readonly [string, FormDataEntryValue][]) {
 
 /** 確定の送信のうち、0 始まりで call 番目に載った鍵。 */
 function sentKey(call: number) {
-  return vi.mocked(placeOrderAction).mock.calls[call]?.[1].get(IDEMPOTENCY_KEY_FIELD);
+  return placeOrderAnswer.mock.calls[call]?.[0].get(IDEMPOTENCY_KEY_FIELD);
 }
 
 /** いま画面にある欄に載っている鍵を、並び順に返す。 */
@@ -131,13 +115,13 @@ function keysIn(container: HTMLElement): string[] {
  */
 function hydrateServed() {
   const tree = (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <PlaceOrderForm orderable />
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
   const container = document.createElement("div");
   const markup = renderToString(tree);
@@ -163,8 +147,8 @@ function hydrateServed() {
 }
 
 beforeEach(() => {
-  vi.mocked(placeOrderAction).mockReset();
-  vi.mocked(placeOrderAction).mockResolvedValue(idleActionState());
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
 });
 
 describe("PlaceOrderForm", () => {
@@ -207,11 +191,11 @@ describe("PlaceOrderForm", () => {
 
   it("サーバーが描いた HTML では、form の送信先をページごとの POST にしない", () => {
     const markup = renderToString(
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
           <PlaceOrderForm orderable />
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>,
+      </OrderStage>,
     );
 
     expect(markup).toContain("<form");
@@ -225,11 +209,11 @@ describe("PlaceOrderForm", () => {
       ?.getAttribute("value");
 
     rerender(
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
           <PlaceOrderForm orderable />
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>,
+      </OrderStage>,
     );
 
     expect(first).toMatch(UUID);
@@ -265,7 +249,7 @@ describe("PlaceOrderForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(placeOrderAction).toHaveBeenCalledOnce();
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
     expect(sent(0)).toStrictEqual([
       [IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)],
       [SHOWN_LINES_FIELD, encodeShownLines(ORDERABLE_CART.lines)],
@@ -274,7 +258,7 @@ describe("PlaceOrderForm", () => {
 
   it("違いで止まった後の確定は、取り直した明細を同じ鍵で送る", async () => {
     const refetched = ORDERABLE_CART.lines.map((line) => ({ ...line, unitPrice: "24.99" }));
-    vi.mocked(placeOrderAction).mockResolvedValueOnce(STOPPED);
+    placeOrderAnswer.mockResolvedValueOnce(STOPPED);
 
     const { rerender } = renderForm();
     await press();
@@ -289,7 +273,7 @@ describe("PlaceOrderForm", () => {
 
   it("前の確定の結果が分からないまま違いで止まっても、次の確定は最初と同じ鍵で送る", async () => {
     const refetched = ORDERABLE_CART.lines.map((line) => ({ ...line, unitPrice: "24.99" }));
-    vi.mocked(placeOrderAction)
+    placeOrderAnswer
       .mockResolvedValueOnce({
         status: "error",
         formError: "いまは確定できません。",

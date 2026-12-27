@@ -100,7 +100,8 @@ export type RecordedActionsOptions = {
  * サーバーを使わずに、記録を取る操作の Server Action の組を作る。
  *
  * @remarks
- * 結果の分からない操作を覚え、送り直しの結果が定まるまで記録を残します。
+ * 結果の分からない操作を覚え、送り直しの結果が定まるまで記録を残します。分類の無い失敗は、送る前に
+ * 断った返事にします。
  *
  * @typeParam TState - 操作の結果の型
  * @param answer - 送信の結果を返す関数
@@ -112,22 +113,27 @@ export function recordedActions<TState extends ActionState<unknown>>(
   { conflict, stoppedBy, confirmStoppedBy }: RecordedActionsOptions = {},
 ): RecordedActions<TState> {
   const openRefs = new Set<string>();
+  const answers = new Map<string, TState>();
 
   return {
-    reserve: (_screen, source) => {
+    reserve: async (_screen, source) => {
       const isNew = source instanceof FormData;
       const stopped = isNew ? stoppedBy : confirmStoppedBy;
+      if (stopped !== undefined) return stopped;
 
-      return Promise.resolve(
-        stopped ?? {
-          status: "reserved",
-          ref: isNew ? OWN_REF : source.ref,
-          attempt: "attempt",
-        },
-      );
+      const ref = isNew ? OWN_REF : source.ref;
+      const state = await answer(isNew ? source : new FormData());
+      if (state.status === "error" && state.kind === undefined)
+        return { status: "rejected", state };
+
+      answers.set(ref, state);
+
+      return { status: "reserved", ref, attempt: "attempt" };
     },
-    send: async ({ ref }, formData) => {
-      const state = await answer(formData ?? new FormData());
+    send: async ({ ref }) => {
+      const state = answers.get(ref);
+      if (state === undefined) return stoppedReply("record-missing");
+
       const isResent = openRefs.has(ref);
       const isOpen =
         leavesOutcomeOpen(state, conflict, isResent) ||

@@ -6,10 +6,7 @@ import { useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
-
-vi.mock("../../../actions", () => ({ placeOrderAction }));
-
+import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import { toCouponId } from "@/model/coupon/coupon";
@@ -17,7 +14,9 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { EARPHONE_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
-import { PlaceOrderSubmission, usePlaceOrderSubmission } from "./place-order-submission";
+import type { PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { usePlaceOrderSubmission } from "./place-order-submission";
 
 const COUPON_ID = toCouponId("0193a1c0-0001-7000-8000-000000000001");
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -60,7 +59,7 @@ function Consumer() {
 }
 
 function treeOf(content = <Consumer />) {
-  return <PlaceOrderSubmission>{content}</PlaceOrderSubmission>;
+  return <OrderStage>{content}</OrderStage>;
 }
 
 function read(label: string) {
@@ -71,7 +70,7 @@ async function click(name: string) {
   await userEvent.click(screen.getByRole("button", { name }));
 }
 
-function rejectedCoupon() {
+function rejectedCoupon(): PlaceOrderFormState {
   return failedActionState({
     formError: "使えませんでした",
     fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください"] },
@@ -80,13 +79,13 @@ function rejectedCoupon() {
 }
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
-  placeOrderAction.mockResolvedValue(idleActionState());
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
 });
 
 describe("PlaceOrderSubmission", () => {
   it("中身が外れて描き直されても、キー、止まった結果、前の結果が不明なこと、選んだクーポンを保つ", async () => {
-    placeOrderAction
+    placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
       .mockResolvedValueOnce({ status: "error", formError: "変わりました", contentChanged: true });
 
@@ -125,7 +124,7 @@ describe("usePlaceOrderSubmission", () => {
   });
 
   it("違い以外の失敗では、理由だけを持ち、止まった結果は持たない", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
     );
 
@@ -137,7 +136,7 @@ describe("usePlaceOrderSubmission", () => {
   });
 
   it("クーポンの拒否の後に選び直すと、2 つの理由を消す", async () => {
-    placeOrderAction.mockResolvedValue(rejectedCoupon());
+    placeOrderAnswer.mockResolvedValue(rejectedCoupon());
 
     render(treeOf());
     await click("送る");
@@ -150,7 +149,7 @@ describe("usePlaceOrderSubmission", () => {
   });
 
   it("クーポンの拒否の後に手放しても、2 つの理由は残す", async () => {
-    placeOrderAction.mockResolvedValue(rejectedCoupon());
+    placeOrderAnswer.mockResolvedValue(rejectedCoupon());
 
     render(treeOf());
     await click("選ぶ");
@@ -160,6 +159,35 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("選択")).toHaveTextContent("なし");
     expect(read("欄の理由")).toHaveTextContent("選び直してください");
     expect(read("理由")).toHaveTextContent("使えませんでした");
+  });
+
+  it("別の画面で注文が成立していて止まった後にクーポンを選び直すと、止めた注文を続けさせない", async () => {
+    const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("outdated") });
+    render(
+      <OrderStage actions={actions}>
+        <Consumer />
+      </OrderStage>,
+    );
+    await click("送る");
+
+    expect(screen.getByRole("button", { name: "それでも注文する" })).toBeVisible();
+
+    await click("選ぶ");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ほかの理由で止まった案内は、クーポンを選び直しても残す", async () => {
+    const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("collided") });
+    render(
+      <OrderStage actions={actions}>
+        <Consumer />
+      </OrderStage>,
+    );
+    await click("送る");
+    await click("選ぶ");
+
+    expect(screen.getByRole("alert")).toBeVisible();
   });
 
   it("外で読もうとしたら、その場で落とす", () => {

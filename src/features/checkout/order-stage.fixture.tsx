@@ -25,14 +25,15 @@ export const placeOrderAnswer = fn(
     Promise.resolve(succeededActionState("PURCHASE-CODE")),
 ).mockName("placeOrderAnswer");
 
-const PLACE_ORDER_ACTIONS: PlaceOrderActions = recordedActions(
+/** {@link placeOrderAnswer} の結果を返す Server Action の組。 */
+export const PLACE_ORDER_ACTIONS: PlaceOrderActions = recordedActions(
   (formData) => placeOrderAnswer(formData),
   { conflict: PLACE_ORDER_CONFLICT },
 );
 
 /** {@link OrderStage} の props。 */
 export type OrderStageProps = {
-  /** 確定を送る Server Action の組。省くと {@link placeOrderAnswer} の結果を返す。 */
+  /** 確定を送る Server Action の組。省くと {@link PLACE_ORDER_ACTIONS}。 */
   actions?: PlaceOrderActions;
   /** 画面を開いたときの記録。省くと、何も記録していない。 */
   opened?: OpenedRecord | null;
