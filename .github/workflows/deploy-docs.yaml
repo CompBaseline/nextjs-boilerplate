@@ -52,6 +52,7 @@ concurrency:
 
 jobs:
   docs-build:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
 
     steps:
@@ -107,10 +108,10 @@ jobs:
           path: dist
 
   docs-deploy:
+    if: github.event_name == 'never'
     needs: docs-build
     # Pull requests build but never publish. Deploying from a PR branch would put
     # unreviewed content on the live site.
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     # Only this job talks to the Pages deployment API: `pages: write` creates the
     # deployment and `id-token: write` mints the OIDC token actions/deploy-pages

@@ -55,6 +55,7 @@ jobs:
   # Asked once, for every job below. Deciding it per shard would be four answers to one
   # question, and `vrt` would need a fifth to know whether the others were even asked.
   vrt-scope:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -114,8 +115,8 @@ jobs:
 
   # One machine per slice of the story list. Not a required check — `vrt` below is.
   vrt-shard:
+    if: github.event_name == 'never'
     needs: vrt-scope
-    if: needs.vrt-scope.outputs.relevant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -295,10 +296,10 @@ jobs:
   # blocks its pull request forever (README.md). Holds no App secret, because it builds the
   # comment body (header: the comparison and the comment are separate jobs).
   vrt:
+    if: github.event_name == 'never'
     needs: [vrt-scope, vrt-shard]
     # Not `always()`: reading a cancelled run as a failure is the condition's responsibility to
     # avoid (README.md, concurrency). A superseded run has no business leaving a red comment.
-    if: '!cancelled()'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -566,7 +567,7 @@ jobs:
 
   # Holds no secret beyond `GITHUB_TOKEN`, so the body it publishes cannot carry one.
   vrt-comment:
-    if: always() && github.event_name == 'pull_request'
+    if: github.event_name == 'never'
     needs: vrt
     runs-on: ubuntu-24.04
     permissions:

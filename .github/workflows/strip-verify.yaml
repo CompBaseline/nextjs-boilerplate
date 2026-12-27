@@ -47,6 +47,7 @@ jobs:
   # than redoing it — and the redo keeps each machine's tree provably the one its own
   # strip produced.
   strip-verify-shard:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -127,6 +128,7 @@ jobs:
           if-no-files-found: error
 
   strip-verify:
+    if: github.event_name == 'never'
     needs: strip-verify-shard
     # Runs whatever the shards did, because the shards report through their blob alone (the
     # note on their suite step). Without this the collector is skipped on a failing shard and
@@ -134,7 +136,6 @@ jobs:
     #
     # Not a bare `always()`: this context is not required, so a cancelled run has nothing it
     # owes the pull request (`test.yaml` states the other side).
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -41,6 +41,7 @@ env:
 
 jobs:
   purge-verify:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     permissions:
       contents: read

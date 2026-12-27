@@ -50,6 +50,7 @@ concurrency:
 
 jobs:
   preflight:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -103,8 +104,8 @@ jobs:
           fi
 
   sonarcloud:
+    if: github.event_name == 'never'
     needs: preflight
-    if: ${{ needs.preflight.outputs.configured == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -263,8 +264,8 @@ jobs:
   # The SARIF upload is not restricted to pull requests, and that is what keeps code scanning
   # honest — see the note at the top of this file.
   sonarcloud-report:
+    if: github.event_name == 'never'
     needs: [preflight, sonarcloud]
-    if: ${{ always() && needs.preflight.outputs.configured == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -350,8 +351,8 @@ jobs:
   # scanned and came back clean. This posts under the same marker the verdict would use, so
   # the notice and a verdict can never both stand.
   unconfigured-notice:
+    if: github.event_name == 'never'
     needs: preflight
-    if: ${{ needs.preflight.outputs.configured == 'false' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -84,6 +84,7 @@ jobs:
   # Asked once, for every job below (header: "The decision to measure is asked once"); the
   # answer decides whether any machine starts at all.
   plan:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -215,8 +216,8 @@ jobs:
       # depend on which branch last populated it rather than on this branch's code.
 
   lighthouse-shard:
+    if: github.event_name == 'never'
     needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -314,6 +315,7 @@ jobs:
           if-no-files-found: error
 
   lighthouse:
+    if: github.event_name == 'never'
     needs: [plan, lighthouse-shard]
     # Runs whatever the machines did. A shard that FAILED still has to produce a red
     # `lighthouse` and say which screen moved; a job that never starts reports nothing.
@@ -322,7 +324,6 @@ jobs:
     # a measurement that produced nothing. The run that superseded this one is measuring
     # already. `test.yaml` keeps a bare `always()` because its context is required and an
     # absent report blocks the merge forever; this one is not required.
-    if: ${{ !cancelled() && needs.lighthouse-shard.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

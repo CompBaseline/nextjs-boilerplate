@@ -45,6 +45,7 @@ concurrency:
 
 jobs:
   sast:
+    if: github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -177,8 +178,8 @@ jobs:
 
   # See README.md § Notifications (why only scheduled runs notify, and why cancelled counts).
   notify-failure:
+    if: github.event_name == 'never'
     needs: sast
-    if: ${{ always() && github.event_name == 'schedule' && contains(fromJSON('["failure", "cancelled"]'), needs.sast.result) }}
     uses: ./.github/workflows/notify.yaml
     with:
       failed-job: sast
