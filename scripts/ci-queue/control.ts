@@ -1,14 +1,15 @@
 // CI を止める・再開する相手の決め方と、途中で止まる条件。規則は [README](README.md) が持つ。
-import { errorMessage } from "../lib/error-message.js";
-import { appliesTo, type HoldRecord, sameRef, stillStopped, withStopped } from "./record.js";
+
 import {
   currentRuns,
   isUnfinished,
   type PullRequest,
   type Run,
-  UNTOUCHED_WORKFLOWS,
   workflowName,
-} from "./runs.js";
+} from "../lib/actions-runs.js";
+import { errorMessage } from "../lib/error-message.js";
+import { appliesTo, type HoldRecord, sameRef, stillStopped, withStopped } from "./record.js";
+import { UNTOUCHED_WORKFLOWS } from "./runs.js";
 import {
   type Glance,
   type RunReader,

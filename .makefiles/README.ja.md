@@ -251,6 +251,15 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 | `make ci-hold PR=<n>` | PR 1 本の終わっていない CI を取り消し、止めたものを記録します。 | GitHub へ書き込みます。担当の表にある PR だけに打ちます。 |
 | `make ci-resume PR=<n>` | `ci-hold` がその PR で止めたものを、もう一度走らせます。 | GitHub へ書き込みます。`tmp/ci-queue/` に記録が無ければ断ります。 |
 
+### CI の判定関連
+
+検査の結果から見て、PR を merge してよいかを答えます。何を読み、何を不可とするかは
+[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.ja.md) が持ちます。
+
+| コマンド | 説明 | 備考 |
+| --- | --- | --- |
+| `make ci-verdict PR=<n>` | PR のいまの head の検査をすべて読みます。失敗、取り消し、未完了が 1 つでもあれば失敗します。新しい指摘か未解決の会話が残っていても失敗します。 | 読むだけです。GitHub の答えを読めないときも失敗します。通れば、確かめた head を `gh pr merge --match-head-commit` 用に表示します。 |
+
 ### ベースブランチの解決関連
 
 フィーチャーブランチの分岐元と、PR が無いときの base を答えます。判断は

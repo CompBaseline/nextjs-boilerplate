@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { PullRequest, Run } from "../lib/actions-runs";
 import {
   type Entry,
   observe,
@@ -9,7 +10,6 @@ import {
   slotCount,
 } from "./queue";
 import type { HoldRecord } from "./record";
-import type { PullRequest, Run } from "./runs";
 
 const HEAD = "a".repeat(40);
 const NOW = Date.parse("2026-01-01T01:00:00Z");

@@ -6,14 +6,27 @@
 //   ci-queue hold     PR を環境変数で受ける
 //   ci-queue resume   PR を環境変数で受ける
 //
-// 答えの検証は [runs.ts](runs.ts)、答えがそろっているかは [snapshot.ts](snapshot.ts)、枠と一覧は
-// [queue.ts](queue.ts)、止める・再開する判断は [control.ts](control.ts) が持つ。
+// 答えの検証は [actions-runs.ts](../lib/actions-runs.ts)、答えがそろっているかは
+// [snapshot.ts](snapshot.ts)、枠と一覧は [queue.ts](queue.ts)、止める・再開する判断は
+// [control.ts](control.ts) が持つ。
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-
+import {
+  apiReader,
+  PULL_REQUEST_FIELDS,
+  type Run,
+  readBehind,
+  readBranchRuns,
+  readJobs,
+  readOpenPullRequests,
+  readPullRequest,
+  readRun,
+  readRuns,
+  UNFINISHED_STATUSES,
+} from "../lib/actions-runs.js";
 import { errorMessage } from "../lib/error-message.js";
 import { type Github, hold, resume } from "./control.js";
 import {
@@ -25,19 +38,7 @@ import {
   slotCount,
 } from "./queue.js";
 import { type HoldRecord, parseRecord } from "./record.js";
-import {
-  pageCount,
-  type Run,
-  readBehind,
-  readBranchRuns,
-  readJobs,
-  readOpenPullRequests,
-  readPullRequest,
-  readRemainingCalls,
-  readRun,
-  readRuns,
-  UNFINISHED_STATUSES,
-} from "./runs.js";
+import { readRemainingCalls } from "./runs.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 /** 止めた記録の置き場所。 */
@@ -46,9 +47,6 @@ const RECORDS = join(ROOT, "tmp/ci-queue");
 const POLL_MS = 10_000;
 const TIMEOUT_MS = 60_000;
 const MAX_RESPONSE = 64 * 1024 * 1024;
-
-const PULL_REQUEST_FIELDS = `number state isCrossRepository author { login } mergeable
-  autoMergeRequest { enabledAt } headRefName headRefOid baseRefName baseRef { target { oid } }`;
 
 const ONE_QUERY = `query ($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
@@ -92,6 +90,7 @@ async function list(): Promise<void> {
   const slots = slotCount(setting("WORKERS"), setting("SLOTS"));
   const repository = await repositoryName();
   const github = connect(repository);
+  const { graphql, json } = apiReader(gh, repository);
   const reader = {
     ...github,
     behind: async ({ head, base }: { head: { sha: string }; base: { sha: string } }) =>
@@ -104,7 +103,7 @@ async function list(): Promise<void> {
   console.log(renderAssigned(ours, slots, Date.now()));
 
   try {
-    const open = readOpenPullRequests(await graphql(repository, OPEN_QUERY));
+    const open = readOpenPullRequests(await graphql(OPEN_QUERY));
     const others = open.filter((pull) => !numbers.includes(pull.number));
     if (others.length === 0) return;
     const theirs = await Promise.all(others.map((pull) => observe(reader, pull, null)));
@@ -148,6 +147,7 @@ async function control(command: "hold" | "resume"): Promise<number> {
  * @returns GitHub の操作
  */
 function connect(repository: string): Github {
+  const { graphql, json, pages } = apiReader(gh, repository);
   /**
    * run に操作を送る。
    *
@@ -160,7 +160,7 @@ function connect(repository: string): Github {
 
   return {
     pullRequest: async (number) =>
-      readPullRequest(await graphql(repository, ONE_QUERY, ["-F", `number=${number}`])),
+      readPullRequest(await graphql(ONE_QUERY, ["-F", `number=${number}`])),
     runs: async (headSha) =>
       readRuns(
         await pages(`repos/${repository}/actions/runs?event=pull_request&head_sha=${headSha}`),
@@ -191,63 +191,6 @@ function connect(repository: string): Github {
       );
     },
   };
-}
-
-/**
- * ページに分かれた一覧を、最後まで読む。
- *
- * @param endpoint - 一覧の宛先。問い合わせを 1 つ以上含むもの
- * @returns すべてのページの答え
- */
-async function pages(endpoint: string): Promise<readonly unknown[]> {
-  /**
-   * 1 ページを読む。
-   *
-   * @param number - ページの番号
-   * @returns 答え
-   */
-  const page = (number: number) => json([`${endpoint}&per_page=100&page=${number}`]);
-  const first = await page(1);
-  const rest = Array.from({ length: pageCount(first) - 1 }, (_, index) => page(index + 2));
-
-  return [first, ...(await Promise.all(rest))];
-}
-
-/**
- * GraphQL で読む。
- *
- * @param repository - `owner/repo`
- * @param query - 問い合わせ
- * @param variables - `gh` に渡す、ほかの変数
- * @returns 答え
- */
-function graphql(
-  repository: string,
-  query: string,
-  variables: readonly string[] = [],
-): Promise<unknown> {
-  const [owner, name] = repository.split("/");
-
-  return json([
-    "graphql",
-    "-f",
-    `query=${query}`,
-    "-f",
-    `owner=${owner}`,
-    "-f",
-    `name=${name}`,
-    ...variables,
-  ]);
-}
-
-/**
- * `gh api` の答えを JSON として読む。
- *
- * @param args - `gh api` の引数
- * @returns 答え
- */
-async function json(args: readonly string[]): Promise<unknown> {
-  return JSON.parse(await gh(["api", ...args]));
 }
 
 /**

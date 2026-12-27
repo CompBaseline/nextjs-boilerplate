@@ -1,24 +1,24 @@
 // CI の枠の数え方と、一覧の組み立て。規則は [README](README.md) が持つ。
-import { type Github, refusalOf } from "./control.js";
-import { appliesTo, contradicts, type HoldRecord, stillStopped } from "./record.js";
+
 import {
   compareText,
   currentRuns,
+  isSettling,
   isUnfinished,
   type PullRequest,
   type Run,
   runsOf,
-  UNTOUCHED_WORKFLOWS,
   workflowName,
-} from "./runs.js";
+} from "../lib/actions-runs.js";
+import { type Github, refusalOf } from "./control.js";
+import { appliesTo, contradicts, type HoldRecord, stillStopped } from "./record.js";
+import { UNTOUCHED_WORKFLOWS } from "./runs.js";
 import { lingeringJobs } from "./snapshot.js";
 
 const FEWEST_SLOTS = 3;
 const MOST_SLOTS = 5;
 /** run が無い PR を最後に並べるための、どの時刻よりも後の値。 */
 const NEVER = "9999";
-/** 一覧が欠けているかもしれない間。run が作られてからの時間。 */
-const UNSETTLED_MS = 120_000;
 const WHOLE = /^\d+$/;
 const NUMBERS = /^[1-9]\d*(,[1-9]\d*)*$/;
 
@@ -265,8 +265,7 @@ function named(runs: readonly Run[]): string {
 function progress(entry: Entry, now: number): string {
   if (entry.doubtful) return "判定不能";
   if (entry.runs.length === 0) return "run 無し";
-  const newest = Math.max(...entry.runs.map((run) => Date.parse(run.createdAt)));
-  const note = now - newest < UNSETTLED_MS ? "（一覧は未確定）" : "";
+  const note = isSettling(entry.runs, now) ? "（一覧は未確定）" : "";
   const active = activeRuns(entry);
   if (active.length === 0) return `終了${note}`;
 

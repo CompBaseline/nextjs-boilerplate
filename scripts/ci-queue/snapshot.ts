@@ -1,15 +1,15 @@
 // GitHub の答えが全部そろっているかを確かめ、1 つの状態にまとめる。止める・再開する判断は、ここが返した
 // 状態だけを使い、一覧や直接の答えを自分では読まない。
-import { contradicts, type HoldRecord } from "./record.js";
+
 import {
   isUnfinished,
   type Job,
-  LINGERING_JOBS,
-  lingers,
   MiscountedList,
   type PullRequest,
   type Run,
-} from "./runs.js";
+} from "../lib/actions-runs.js";
+import { contradicts, type HoldRecord } from "./record.js";
+import { LINGERING_JOBS, lingers } from "./runs.js";
 
 /** run を同時に読む数。GitHub は、短い間に並べた要求を断ることがある。 */
 const PARALLEL_READS = 8;
