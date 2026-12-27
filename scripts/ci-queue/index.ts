@@ -11,7 +11,7 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { setTimeout } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { errorMessage } from "../lib/error-message.js";
@@ -129,7 +129,7 @@ async function control(command: "hold" | "resume"): Promise<number> {
   const ending = await act(
     {
       github: connect(await repositoryName()),
-      wait: () => setTimeout(POLL_MS),
+      wait: () => delay(POLL_MS),
       save: saveRecord,
       tell: (line) => console.error(line),
     },

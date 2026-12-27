@@ -261,10 +261,11 @@ function runOn(answer: unknown, headSha: string): Run {
  * @throws 回数を読めないとき
  */
 export function readRemainingCalls(answer: string): number {
-  const remaining = /^x-ratelimit-remaining: *(\d+)\r?$/im.exec(answer)?.[1];
+  const [headers = ""] = answer.split(/\r?\n\r?\n/, 1);
+  const remaining = /^x-ratelimit-remaining: *(\d+)$/im.exec(headers.replaceAll("\r", ""))?.[1];
   if (remaining === undefined) throw unreadable("API の残りの回数がありません");
 
-  return Number(remaining);
+  return count(Number(remaining));
 }
 
 /**

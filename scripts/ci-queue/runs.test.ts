@@ -223,8 +223,18 @@ describe("readRemainingCalls", () => {
   });
 
   // ----- 異常系 -----
-  it("回数の無い答えを断る", () => {
-    expect(() => readRemainingCalls("HTTP/2.0 200 OK\n\n{}")).toThrow("残りの回数がありません");
+  it.each([
+    ["回数の無い", "HTTP/2.0 200 OK\n\n{}"],
+    ["本文だけに同じ綴りのある", "HTTP/2.0 200 OK\r\n\r\n\nx-ratelimit-remaining: 5000\n"],
+    ["回数が数でない", "HTTP/2.0 200 OK\nx-ratelimit-remaining: 12a\n\n{}"],
+  ])("%s答えを断る", (_label, answer) => {
+    expect(() => readRemainingCalls(answer)).toThrow("残りの回数がありません");
+  });
+
+  it("数えられる大きさを超えた回数を断る", () => {
+    const answer = `HTTP/2.0 200 OK\nx-ratelimit-remaining: ${"9".repeat(309)}\n\n{}`;
+
+    expect(() => readRemainingCalls(answer)).toThrow("0 以上の整数ではありません");
   });
 });
 
