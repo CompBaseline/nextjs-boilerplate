@@ -1,6 +1,6 @@
 import "server-only";
 
-import { type AnyValue, type AnyValueMap, logs, SeverityNumber } from "@opentelemetry/api-logs";
+import { logs, SeverityNumber } from "@opentelemetry/api";
 
 type OtlpLogSink = (
   record: Readonly<{
@@ -9,6 +9,12 @@ type OtlpLogSink = (
     fields: Readonly<Record<string, unknown>>;
   }>,
 ) => void;
+
+/** OTLP の属性に載せられる値。 */
+type OtlpValue = string | number | boolean | null | Uint8Array | OtlpValue[] | OtlpAttributes;
+
+/** OTLP の属性。 */
+type OtlpAttributes = { [key: string]: OtlpValue };
 
 const severityNumbers = {
   debug: SeverityNumber.DEBUG,
@@ -42,8 +48,8 @@ export function createOtlpLogSink(serviceName: string): OtlpLogSink {
  * @param fields - 変換対象のログフィールド
  * @returns OTel が受け入れる属性の map
  */
-function toOtlpAttributes(fields: Readonly<Record<string, unknown>>): AnyValueMap {
-  const attributes: AnyValueMap = {};
+function toOtlpAttributes(fields: Readonly<Record<string, unknown>>): OtlpAttributes {
+  const attributes: OtlpAttributes = {};
 
   for (const [key, value] of Object.entries(fields)) {
     const attribute = toOtlpValue(value);
@@ -61,7 +67,7 @@ function toOtlpAttributes(fields: Readonly<Record<string, unknown>>): AnyValueMa
  * @param value - 正規化対象の値
  * @returns 正規化した値。載せられない値は `undefined`
  */
-function toOtlpValue(value: unknown): AnyValue | undefined {
+function toOtlpValue(value: unknown): OtlpValue | undefined {
   if (
     value === null ||
     typeof value === "string" ||
