@@ -231,6 +231,18 @@ describe("rewriteStep", () => {
     expect(out).toBe(commented);
   });
 
+  it("job の名前として読めない行を挙げ、その step に手前の job の方針を書かない", () => {
+    const quoted = step("x").replace("  x:", '  "report":');
+    const data = `${HEADER}jobs:\n${step("build")}${quoted}`;
+    const policyOf = (job: string): StepPolicy =>
+      job === "build" ? { ...BLOCK, domains: ["fonts.example"] } : BLOCK;
+    const { out, malformed, jobs } = rewriteStep(data, policyOf);
+
+    expect(jobs).toEqual(["build", ""]);
+    expect(malformed).toEqual([data.split("\n").indexOf('  "report":') + 1]);
+    expect(out.split("fonts.example")).toHaveLength(2);
+  });
+
   it("with が続かない形は書き換えず、行番号を挙げる", () => {
     const odd = `${INDENT}uses: bullfrogsec/bullfrog@7dee337d # v0.11.1\n${INDENT}run: echo\n`;
     const { out, malformed, jobs } = rewriteStep(odd, () => BLOCK);

@@ -50,7 +50,7 @@ function optionalMap<T extends z.ZodType>(key: z.ZodType<string, string>, value:
     .transform((entries) => entries ?? {});
 }
 
-const declarationSchema = z.object({
+const sections = z.object({
   baseline: z.array(domain).min(1, "baseline は 1 件以上要ります"),
   ips: optionalMap(ip, reason),
   workflows: optionalMap(identifier, z.array(domain).min(1, "固有分は 1 件以上要ります")),
@@ -60,6 +60,17 @@ const declarationSchema = z.object({
   ),
   audit: optionalMap(identifier, reason),
   sudo: optionalMap(identifier, z.record(identifier, reason)),
+});
+
+// 監査のままの workflow では job の固有分が効かない。残すと、遮断へ移した日に黙って開く。
+const declarationSchema = sections.superRefine(({ jobs, audit }, context) => {
+  for (const workflow of Object.keys(jobs).filter((name) => name in audit)) {
+    context.addIssue({
+      code: "custom",
+      path: ["jobs", workflow],
+      message: "監査のままの workflow に、job の固有分は書けません",
+    });
+  }
 });
 
 /** 許可する宛先の宣言。 */

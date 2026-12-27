@@ -21,6 +21,9 @@ const JOBS = /^jobs:\s*(#.*)?$/;
 
 const JOB = /^ {2}([A-Za-z0-9_-]+):\s*(#.*)?$/;
 
+/** job のキーが立つ深さにある行。 */
+const JOB_LEVEL = /^ {2}[^\s#]/;
+
 const STEPS = /^ {4}steps:\s*(#.*)?$/;
 
 export type RewriteResult = {
@@ -52,6 +55,9 @@ export type RewriteResult = {
  *   egress-policy: <audit|block>
  * ```
  *
+ * job のキーとして読めない行（引用符で囲んだ名前など）も形の外です。読み飛ばすと、その job の
+ * step に、手前の job の方針を書いてしまいます。
+ *
  * `steps:` を持つ job に bullfrog が 1 つも無ければ `missing` に挙げます。再利用 workflow を
  * `uses:` で呼ぶ job は `steps:` を持たないので対象外です。
  */
@@ -67,7 +73,7 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
   for (const [at, line] of lines.entries()) {
     if (at <= consumed) continue;
 
-    scope.advance(line);
+    if (!scope.advance(line)) malformed.push(at + 1);
 
     if (!line.includes(MENTION) || COMMENT.test(line)) {
       out.push(line);
@@ -98,7 +104,7 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
 /**
  * 行を順に読み、いまどの job の中にいるかと、bullfrog を持たない job を追う。
  *
- * @returns 1 行ずつ進める `advance`、いまの job に bullfrog があったと記す `guard`、
+ * @returns 1 行ずつ進め、job のキーがあるはずの行を読めなければ `false` を返す `advance`、いまの job に bullfrog があったと記す `guard`、
  * いまの job の名前を返す `current`、最後の job を閉じて bullfrog を持たない job を返す `finish`
  */
 function jobScope() {
@@ -117,7 +123,7 @@ function jobScope() {
   };
 
   return {
-    advance(line: string): void {
+    advance(line: string): boolean {
       if (JOBS.test(line)) {
         inJobs = true;
       } else if (/^[^\s#]/.test(line)) {
@@ -125,14 +131,17 @@ function jobScope() {
         inJobs = false;
       }
 
-      const key = inJobs ? JOB.exec(line)?.[1] : undefined;
+      const atJob = inJobs && JOB_LEVEL.test(line);
+      const key = atJob ? JOB.exec(line)?.[1] : undefined;
 
-      if (key !== undefined) {
+      if (atJob) {
         close();
-        job = key;
+        job = key ?? null;
       }
 
       if (job !== null && STEPS.test(line)) hasSteps = true;
+
+      return !atJob || key !== undefined;
     },
     guard(): void {
       guarded = true;

@@ -195,6 +195,17 @@ describe("parseDeclaration", () => {
     });
   });
 
+  it("監査のままの workflow に job の固有分を書けば落ちる", () => {
+    const text = `${BASE}jobs:\n  notify:\n    notify:\n      - a.example\naudit:\n  notify: 理由`;
+
+    expect(rejection(text)).toEqual([
+      expect.objectContaining({
+        path: ["jobs", "notify"],
+        message: "監査のままの workflow に、job の固有分は書けません",
+      }),
+    ]);
+  });
+
   it("監査のままにする理由が空なら落ちる", () => {
     expect(rejection(`${BASE}audit:\n  notify: '   '`)[0]).toMatchObject({
       path: ["audit", "notify"],
