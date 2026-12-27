@@ -11,6 +11,7 @@ import type { PostResult } from "../../../lib/review-comment";
 import { isOverlayOnTop } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { EMPTY_REVIEW, markSeen, type Review, setAccepted, writeComment } from "../review/review";
+import type { ChangeReview } from "../use-review/use-review";
 import { PostDialog, type PostDialogProps } from "./post-dialog";
 
 const FIRST: ImageChange = { path: "a.png", kind: "changed", before: "a1", after: "a2" };
@@ -33,12 +34,15 @@ const comparison: Comparison = {
 const SENT: PostResult = {
   commented: true,
   posted: true,
+  comments: 1,
+  labelled: false,
   verdict: null,
   labelKept: false,
   failure: null,
 };
 const APPROVED: PostResult = {
   ...SENT,
+  labelled: true,
   verdict: { approved: true, message: "承認されています" },
 };
 
@@ -67,12 +71,12 @@ beforeEach(() => {
 });
 
 type OwnerProps = Omit<PostDialogProps, "changeReview"> & {
-  readonly onReview: (review: Review) => void;
+  readonly onReview: (review: Review, change: ChangeReview) => void;
 };
 
 function Owner({ review: initial, onReview, ...rest }: OwnerProps) {
   const [review, changeReview] = useState(initial);
-  useEffect(() => onReview(review), [onReview, review]);
+  useEffect(() => onReview(review, changeReview), [onReview, review]);
 
   return <PostDialog {...rest} changeReview={changeReview} review={review} />;
 }
@@ -91,7 +95,11 @@ function show(review: Review, overrides: Partial<OwnerProps> = {}) {
   };
   render(<Owner {...props} {...overrides} review={review} />);
 
-  return { ...calls, review: () => onReview.mock.lastCall?.[0] };
+  return {
+    ...calls,
+    review: () => onReview.mock.lastCall?.[0],
+    change: (next: () => Review) => act(() => onReview.mock.lastCall?.[1](next)),
+  };
 }
 
 afterEach(() => {
@@ -139,12 +147,18 @@ describe("PostDialog", () => {
 
     expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [OUTGOING], accepted }]]);
     expect(onPosted.mock.calls).toEqual([
-      ["#7: コメントを 1 件送りました。手元の画像と一覧は片付けました。"],
+      [
+        {
+          title: "投稿しました",
+          message: "#7: コメントを 1 件送りました。手元の画像と一覧は片付けました。",
+        },
+      ],
     ]);
     expect(review()?.comments).toEqual({});
   });
 
   it("コメントが無くても、一部の承認だけを送れる", async () => {
+    client.post.mockResolvedValueOnce({ ...SENT, comments: 0 });
     const { onPosted } = show(setAccepted(EMPTY_REVIEW, FIRST, true));
 
     await userEvent.setup().click(yes());
@@ -153,12 +167,17 @@ describe("PostDialog", () => {
       ["7:a:b", { comments: [], accepted: EVERYTHING.slice(0, 1) }],
     ]);
     expect(onPosted.mock.calls).toEqual([
-      ["#7: 承認の状況を送りました。手元の画像と一覧は片付けました。"],
+      [
+        {
+          title: "投稿しました",
+          message: "#7: 承認の状況を送りました。手元の画像と一覧は片付けました。",
+        },
+      ],
     ]);
   });
 
   it("全部の画像を承認していれば、コメントが無くても、承認した画像の中身を添えて頼む", async () => {
-    client.post.mockResolvedValueOnce(APPROVED);
+    client.post.mockResolvedValueOnce({ ...APPROVED, comments: 0 });
     const { onPosted, review } = show(acceptAll(EMPTY_REVIEW));
     expect(facts()["baseline-approve"]).toBe("付けます（全部の画像を承認したため）");
 
@@ -167,7 +186,11 @@ describe("PostDialog", () => {
     expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [], accepted: EVERYTHING }]]);
     expect(onPosted.mock.calls).toEqual([
       [
-        "#7: 承認の状況を送りました。baseline-approve を付けました。承認の判定: 承認されています 手元の画像と一覧は片付けました。",
+        {
+          title: "投稿しました",
+          message:
+            "#7: 承認の状況を送りました。baseline-approve を付けました。承認の判定: 承認されています 手元の画像と一覧は片付けました。",
+        },
       ],
     ]);
     expect(review()).toEqual(acceptAll(EMPTY_REVIEW));
@@ -274,7 +297,11 @@ describe("PostDialog", () => {
 
     expect(onPosted.mock.calls).toEqual([
       [
-        "#7: コメントを 1 件送りました。baseline-approve は付いたままです。外すときは、GitHub の画面で外してください。手元の画像と一覧は片付けました。",
+        {
+          title: "投稿しました",
+          message:
+            "#7: コメントを 1 件送りました。baseline-approve は付いたままです。外すときは、GitHub の画面で外してください。手元の画像と一覧は片付けました。",
+        },
       ],
     ]);
   });
@@ -335,6 +362,7 @@ describe("PostDialog", () => {
   });
 
   it("前に状況を送っていれば、承認を全部外した 0 枚の状況も送れる", async () => {
+    client.post.mockResolvedValueOnce({ ...SENT, comments: 0 });
     const { onPosted } = show(EMPTY_REVIEW, { statusPosted: true });
     expect(yes()).toHaveFocus();
 
@@ -342,21 +370,106 @@ describe("PostDialog", () => {
 
     expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [], accepted: [] }]]);
     expect(onPosted.mock.calls).toEqual([
-      ["#7: 承認の状況を送りました。手元の画像と一覧は片付けました。"],
+      [
+        {
+          title: "投稿しました",
+          message: "#7: 承認の状況を送りました。手元の画像と一覧は片付けました。",
+        },
+      ],
     ]);
   });
 
   it("前に送った状況と同じなら、送っていないと伝える", async () => {
-    client.post.mockResolvedValueOnce({ ...SENT, posted: false });
+    client.post.mockResolvedValueOnce({ ...SENT, posted: false, comments: 0 });
     const { onPosted } = show(EMPTY_REVIEW, { statusPosted: true });
 
     await userEvent.setup().keyboard("{Enter}");
 
     expect(onPosted.mock.calls).toEqual([
       [
-        "#7: 承認の状況は前に送ったものと同じなので、送っていません。手元の画像と一覧は片付けました。",
+        {
+          title: "新しく投稿したものはありません",
+          message:
+            "#7: 承認の状況は前に送ったものと同じなので、送っていません。手元の画像と一覧は片付けました。",
+        },
       ],
     ]);
+  });
+
+  it.each([
+    {
+      name: "コメントの一部だけが新しい",
+      result: { ...SENT, comments: 1 },
+      title: "投稿しました",
+      message: "コメントを 1 件送りました。",
+    },
+    {
+      name: "状況だけが新しい",
+      result: { ...SENT, comments: 0 },
+      title: "投稿しました",
+      message: "承認の状況を送りました。",
+    },
+    {
+      name: "ラベルが付いたままかを確かめられない",
+      result: { ...SENT, labelKept: null },
+      title: "投稿しました",
+      message:
+        "コメントを 1 件送りました。baseline-approve が付いたままかは、確かめられませんでした。",
+    },
+  ])(
+    "$nameなら、手元の件数ではなく、実際にしたことを伝える",
+    async ({ result, title, message }) => {
+      client.post.mockResolvedValueOnce(result);
+      const { onPosted } = show(writeComment(commented, comparison, SECOND, "色"));
+
+      await userEvent.setup().keyboard("{Enter}");
+
+      expect(onPosted.mock.calls).toEqual([
+        [{ title, message: `#7: ${message}手元の画像と一覧は片付けました。` }],
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "ラベルだけを新しく付けた",
+      labelled: true,
+      title: "投稿しました",
+      message: "baseline-approve を付けました。",
+    },
+    {
+      name: "ラベルももう付いていた",
+      labelled: false,
+      title: "新しく投稿したものはありません",
+      message: "baseline-approve は、もう付いています。",
+    },
+  ])("全部を承認して送り、$nameなら、そう伝える", async ({ labelled, title, message }) => {
+    client.post.mockResolvedValueOnce({ ...APPROVED, posted: false, comments: 0, labelled });
+    const { onPosted } = show(acceptAll(EMPTY_REVIEW));
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(onPosted.mock.calls).toEqual([
+      [
+        {
+          title,
+          message: `#7: 承認の状況は前に送ったものと同じなので、送っていません。${message}承認の判定: 承認されています 手元の画像と一覧は片付けました。`,
+        },
+      ],
+    ]);
+  });
+
+  it("コメントは送れてラベルを付けられなかった後に、承認を全部外しても、0 枚の状況を送れる", async () => {
+    const user = userEvent.setup();
+    client.post.mockResolvedValueOnce({ ...SENT, failure: "権限がありません。" });
+    const { change } = show(acceptAll(commented));
+    await user.click(yes());
+    await screen.findByRole("alert");
+
+    change(() => EMPTY_REVIEW);
+    await user.click(yes());
+
+    expect(client.post.mock.lastCall?.[1]).toEqual({ comments: [], accepted: [] });
   });
 
   it("前に状況を送っていても、画像が 1 枚も無ければ送らせない", () => {
@@ -403,6 +516,8 @@ describe("PostDialog", () => {
         client.post.mockResolvedValueOnce({
           commented: false,
           posted: false,
+          comments: 0,
+          labelled: false,
           verdict: null,
           labelKept: false,
           failure: "切断。",

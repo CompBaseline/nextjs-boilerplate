@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { EMPTY_REVIEW, type Review } from "../review/review";
@@ -42,17 +42,26 @@ export function useReview(repository: string, pullRequest: number): ReviewState 
   const prefix = `vrt-compare-review:${repository}#${pullRequest}:`;
   const [review, setReview] = useState(() => readReview(prefix));
   const [saved, setSaved] = useState(() => isAllSaved(prefix));
+  const latest = useRef(review);
 
   const changeReview = useCallback<ChangeReview>(
     (change) => {
+      keepUnreadable(prefix, latest.current);
       const previous = readReview(prefix);
-      const next = change(previous);
+      let next = change(previous);
       for (const path of pathsIn(previous, next)) {
-        const text = JSON.stringify(entryAt(next, path));
-        if (text !== JSON.stringify(entryAt(previous, path))) {
-          saveEntry(`${prefix}${path}`, entryAt(next, path));
+        const [key, before] = [`${prefix}${path}`, entryAt(previous, path)];
+        let after = entryAt(next, path);
+        if (JSON.stringify(after) === JSON.stringify(before)) continue;
+        if (before.comments && !after.comments && !after.removed) {
+          const stored = change(withEntry(EMPTY_REVIEW, path, storedEntry(key) ?? {}));
+          const { comments, removed } = entryAt(stored, path);
+          after = { ...after, comments, removed };
+          next = withEntry(next, path, after);
         }
+        saveEntry(key, after);
       }
+      latest.current = next;
       setReview(next);
       setSaved(isAllSaved(prefix));
     },
@@ -65,11 +74,12 @@ export function useReview(repository: string, pullRequest: number): ReviewState 
      *
      * @param event - 保存先が変わった知らせ
      */
-    const follow = ({ key, newValue }: StorageEvent) => {
-      if (!key?.startsWith(prefix) || unsaved.has(key)) return;
-      const changed = parseEntry(newValue);
-      if (changed === null) return;
-      setReview((current) => withEntry(current, key.slice(prefix.length), changed));
+    const follow = ({ key }: StorageEvent) => {
+      if (!key?.startsWith(prefix)) return;
+      keepUnreadable(prefix, latest.current);
+      latest.current = readReview(prefix);
+      setReview(latest.current);
+      setSaved(isAllSaved(prefix));
     };
     window.addEventListener("storage", follow);
 
@@ -91,10 +101,37 @@ function readReview(prefix: string): Review {
   return [...keys]
     .filter((key) => key.startsWith(prefix))
     .reduce((review, key) => {
-      const stored = unsaved.get(key) ?? parseEntry(window.localStorage.getItem(key)) ?? {};
+      const stored = unsaved.get(key) ?? storedEntry(key) ?? {};
 
       return withEntry(review, key.slice(prefix.length), stored);
     }, EMPTY_REVIEW);
+}
+
+/**
+ * 見せている内容のうち、保存先が読めなくなった画像の分を、保存できていないものとして持つ。
+ *
+ * @param prefix - その PR の保存先の名前の始まり
+ * @param shown - 見せている内容
+ */
+function keepUnreadable(prefix: string, shown: Review): void {
+  for (const path of pathsIn(shown)) {
+    const key = `${prefix}${path}`;
+    if (!unsaved.has(key) && storedEntry(key) === null) unsaved.set(key, entryAt(shown, path));
+  }
+}
+
+/**
+ * 保存先にある画像 1 枚の分を読む。
+ *
+ * @param key - 保存先の名前
+ * @returns 内容。読めなければ null
+ */
+function storedEntry(key: string): Entry | null {
+  try {
+    return parseEntry(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -121,7 +158,7 @@ function storedKeys(): string[] {
  */
 function saveEntry(key: string, next: Entry): void {
   try {
-    if (parseEntry(window.localStorage.getItem(key)) === null) throw new Error("unreadable");
+    if (storedEntry(key) === null) throw new Error("unreadable");
     if (Object.values(next).every((value) => value === undefined)) {
       window.localStorage.removeItem(key);
     } else {

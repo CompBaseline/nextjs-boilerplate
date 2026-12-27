@@ -32,7 +32,7 @@ export type ReviewCall = ReviewSubmission & { readonly key: string };
  * 投稿の要求を読む。
  *
  * @param body - 要求の本文
- * @returns 要求。空白だけのコメントや SHA でない版が 1 つでもあれば null
+ * @returns 要求。空白だけのコメント、SHA でない版、同じ画像への 2 件目のどれかがあれば null
  */
 export function readReviewCall(body: string | null): ReviewCall | null {
   return reviewCall.safeParse(parsed(body)).data ?? null;

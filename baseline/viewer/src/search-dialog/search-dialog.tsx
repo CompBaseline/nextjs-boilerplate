@@ -14,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 import { parsePullRequest } from "../access/access";
 import { KeyLabel } from "../key-label/key-label";
 import { isComposing } from "../page-keys/page-keys";
+import type { PostNotice } from "../post-dialog/post-dialog";
 
 export type SearchDialogProps = {
   /** 出しているか。 */
@@ -22,8 +23,8 @@ export type SearchDialogProps = {
   readonly loading: boolean;
   /** 読み込めなかった理由。無ければ null。 */
   readonly failure: string | null;
-  /** 直前に投稿したものを伝える文。無ければ null。 */
-  readonly notice: string | null;
+  /** 直前に投稿したものを伝える見出しと文。無ければ null。 */
+  readonly notice: PostNotice | null;
   /** はじめから欄に入れておく番号。無ければ null。 */
   readonly initialPullRequest: number | null;
   /** 閉じる操作をしたときに呼ぶ。 */
@@ -69,8 +70,8 @@ export function SearchDialog({
         </DialogHeader>
         {notice === null ? null : (
           <Alert>
-            <AlertTitle>投稿しました</AlertTitle>
-            <AlertDescription>{notice}</AlertDescription>
+            <AlertTitle>{notice.title}</AlertTitle>
+            <AlertDescription>{notice.message}</AlertDescription>
           </Alert>
         )}
         <form className="flex items-end gap-2" onSubmit={submit}>

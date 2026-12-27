@@ -53,6 +53,8 @@ beforeEach(() => {
   client.post.mockReset().mockResolvedValue({
     commented: true,
     posted: true,
+    comments: 1,
+    labelled: false,
     verdict: null,
     labelKept: false,
     failure: null,
@@ -261,6 +263,64 @@ describe("CompareApp", () => {
     expect(screen.queryByText("投稿しました")).not.toBeInTheDocument();
   });
 
+  it("前と同じものを送ったら、何も投稿していないと伝える", async () => {
+    const user = userEvent.setup();
+    client.post.mockResolvedValueOnce({
+      commented: true,
+      posted: false,
+      comments: 0,
+      labelled: false,
+      verdict: null,
+      labelKept: false,
+      failure: null,
+    });
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
+    await openedTitle(7);
+    await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+    await user.keyboard("余白{Control>}{Enter}{/Control}");
+
+    await user.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(await screen.findByText("新しく投稿したものはありません")).toBeInTheDocument();
+    expect(
+      screen.getByText(/コメントも承認の状況も前に送ったものと同じなので、送っていません。/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("投稿しました")).not.toBeInTheDocument();
+    expect(Object.values(window.localStorage).join("")).not.toContain("余白");
+  });
+
+  it("送っている間に別のタブで書き直した文は、投稿し終えても残す", async () => {
+    const user = userEvent.setup();
+    const sending = Promise.withResolvers<PostResult>();
+    client.post.mockReturnValueOnce(sending.promise);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
+    await openedTitle(7);
+    await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+    await user.keyboard("余白{Control>}{Enter}{/Control}{Enter}");
+    const key = "vrt-compare-review:owner/name#7:story/0.png";
+    const written = window.localStorage.getItem(key) ?? "";
+    expect(written).toContain("余白");
+    const rewritten = written.replace("余白", "書き直した文");
+    window.localStorage.setItem(key, rewritten);
+
+    await act(async () =>
+      sending.resolve({
+        commented: true,
+        posted: true,
+        comments: 1,
+        labelled: false,
+        verdict: null,
+        labelKept: false,
+        failure: null,
+      }),
+    );
+
+    expect(await screen.findByText("投稿しました")).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(key) ?? "")).toMatchObject({
+      comments: { text: "書き直した文" },
+    });
+  });
+
   it("投稿し終えた後に「戻る」を押しても、投稿した PR の番号に戻らない", async () => {
     const user = userEvent.setup();
     window.history.pushState(null, "", "/#start");
@@ -294,6 +354,8 @@ describe("CompareApp", () => {
     sending.resolve({
       commented: true,
       posted: true,
+      comments: 1,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: null,

@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Comparison } from "../../baseline/lib/comparison";
@@ -60,6 +61,7 @@ function github({ labelled = false }: { readonly labelled?: boolean } = {}) {
     hidden: false,
     writes: [] as string[],
     blobs: new Map<string, string>(),
+    elsewhere: new Map<string, string[]>(),
   };
   const failures = new Map<string, Error>();
   const lost = new Set<string>();
@@ -95,6 +97,11 @@ function github({ labelled = false }: { readonly labelled?: boolean } = {}) {
     expect(args).toContain("--paginate");
     if (first.startsWith(LABELS))
       return Buffer.from(state.labelled ? "bug\nbaseline-approve\n" : "bug\n");
+    const [, elsewhere] = /issues\/(\d+)\/comments/.exec(first) ?? [];
+    if (elsewhere !== "7") {
+      const bodies = state.elsewhere.get(String(elsewhere)) ?? [];
+      return Buffer.from(bodies.map((body) => JSON.stringify(body)).join("\n"));
+    }
     expect(args.at(-1)).toBe('.[] | select(.user.login == "me") | .body | tojson');
     return Buffer.from(
       state.hidden ? "" : state.comments.map((body) => JSON.stringify(body)).join("\n"),
@@ -121,7 +128,7 @@ function writerFor(
   comparisons: readonly (Comparison | Error)[] = [shown],
 ) {
   const judge = vi.fn(async (_number: number, _head: string): Promise<Judgement> => JUDGED);
-  const pause = vi.fn(async () => undefined);
+  const pause = vi.fn(async (): Promise<void> => undefined);
   let read = 0;
   const comparison = async () => {
     const next = comparisons[Math.min(read, comparisons.length - 1)] ?? shown;
@@ -331,6 +338,13 @@ describe("composeReviewComment", () => {
   });
 });
 
+const REMOVAL = `DELETE ${LABELS}/baseline-approve`;
+const MOVED = [shown, { ...shown, key: "7:a:z" }];
+
+function removals({ state }: ReturnType<typeof github>): number {
+  return state.writes.filter((call) => call === REMOVAL).length;
+}
+
 describe("createReviewWriter", () => {
   // ----- 正常系 -----
   it("コメントを 1 件にまとめて投稿し、ラベルには触れない", async () => {
@@ -340,6 +354,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post(shown, comments(comment, second))).toEqual({
       commented: true,
       posted: true,
+      comments: 2,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: null,
@@ -356,6 +372,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post(shown, { ...approval, comments: [comment] })).toEqual({
       commented: true,
       posted: true,
+      comments: 1,
+      labelled: true,
       verdict: APPROVED,
       labelKept: false,
       failure: null,
@@ -644,6 +662,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post({ ...shown, ...change }, approval)).toEqual({
       commented: true,
       posted: true,
+      comments: 0,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: null,
@@ -680,6 +700,25 @@ describe("createReviewWriter", () => {
     expect(await writer.hasStatus(8)).toBe(false);
   });
 
+  it("前に送ったコメントを除き、新しく投稿した件数を返す", async () => {
+    const github7 = github();
+    await writerFor(github7).writer.post(shown, comments(comment));
+
+    const result = await writerFor(github7).writer.post(shown, comments(comment, second));
+
+    expect(result).toMatchObject({ posted: true, comments: 1 });
+  });
+
+  it("前に状況を送ったかは、訊かれた PR のコメントから答える", async () => {
+    const github7 = github();
+    await writerFor(github7).writer.post(shown, approval);
+    github7.state.elsewhere.set("8", github7.state.comments.splice(0));
+    const { writer } = writerFor(github7);
+
+    expect(await writer.hasStatus(8)).toBe(true);
+    expect(await writer.hasStatus(7)).toBe(false);
+  });
+
   it.each([true, false])(
     "一部だけの承認では、ラベルには触れず、付いているか（%s）を伝える",
     async (labelled) => {
@@ -689,6 +728,8 @@ describe("createReviewWriter", () => {
       expect(await writer.post(shown, { comments: [], accepted: everything.slice(0, 1) })).toEqual({
         commented: true,
         posted: true,
+        comments: 0,
+        labelled: false,
         verdict: null,
         labelKept: labelled,
         failure: null,
@@ -698,16 +739,6 @@ describe("createReviewWriter", () => {
       expect(judge).not.toHaveBeenCalled();
     },
   );
-
-  it("ラベルが付いているかを読めなければ、コメントも送らずに伝える", async () => {
-    const github7 = github({ labelled: true });
-    github7.failures.set(`GET ${LABELS}`, refused("gh: Server Error (HTTP 500)"));
-
-    const result = await writerFor(github7).writer.post(shown, comments(comment));
-
-    expect(result).toMatchObject({ commented: false, failure: "Command failed: gh" });
-    expect(github7.state.writes).toEqual([]);
-  });
 
   it("ラベルを付けられない PR では、付いているラベルのことを伝えない", async () => {
     const github7 = github({ labelled: true });
@@ -724,7 +755,10 @@ describe("createReviewWriter", () => {
     const github7 = github({ labelled: true });
     const { writer } = writerFor(github7);
 
-    expect((await writer.post(shown, approval)).verdict).toEqual(APPROVED);
+    expect(await writer.post(shown, approval)).toMatchObject({
+      labelled: false,
+      verdict: APPROVED,
+    });
     expect(labelWrites(github7)).toEqual([]);
   });
 
@@ -778,6 +812,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post(shown, { ...approval, comments: [comment, second] })).toEqual({
       commented: true,
       posted: true,
+      comments: 2,
+      labelled: true,
       verdict: APPROVED,
       labelKept: false,
       failure: null,
@@ -786,6 +822,24 @@ describe("createReviewWriter", () => {
   });
 
   // ----- 異常系 -----
+  it("ラベルが付いているかを読めなくても、コメントは送り、分からないと伝える", async () => {
+    const github7 = github({ labelled: true });
+    github7.failures.set(`GET ${LABELS}`, refused("gh: Server Error (HTTP 500)"));
+
+    const result = await writerFor(github7).writer.post(shown, comments(comment));
+
+    expect(result).toEqual({
+      commented: true,
+      posted: true,
+      comments: 1,
+      labelled: false,
+      verdict: null,
+      labelKept: null,
+      failure: null,
+    });
+    expect(github7.state.writes).toEqual([`POST ${COMMENTS}`]);
+  });
+
   it("前に状況を送っていなければ、何も無い投稿を断る", async () => {
     const github7 = github();
 
@@ -833,6 +887,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post(shown, { ...approval, comments: [comment] })).toEqual({
       commented: false,
       posted: false,
+      comments: 0,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: "GitHub に書き込めませんでした（gh: Forbidden (HTTP 403)）。",
@@ -851,6 +907,8 @@ describe("createReviewWriter", () => {
     const lost = {
       commented: false,
       posted: false,
+      comments: 0,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: expect.stringContaining(LOST),
@@ -992,6 +1050,8 @@ describe("createReviewWriter", () => {
     expect(await writer.post(shown, { ...approval, comments: [comment] })).toMatchObject({
       commented: true,
       posted: true,
+      comments: 1,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: expect.stringContaining("baseline-approve は付けていません"),
@@ -1081,21 +1141,60 @@ describe("createReviewWriter", () => {
     },
   );
 
-  it.each([
-    { name: "外せた", next: null },
-    { name: "もう外れていた", next: refused("gh: Not Found (HTTP 404)") },
-  ])("外すのに 1 度失敗しても、間を空けた次で$nameなら、外したと伝える", async ({ next }) => {
+  it("外す応答が途切れたら、間を空け終えるまで、次を試さない", async () => {
     const github7 = github();
-    const removal = `DELETE ${LABELS}/baseline-approve`;
-    github7.failures.set(removal, refused("error connecting to api.github.com"));
-    const { writer, pause } = writerFor(github7, [shown, { ...shown, key: "7:a:z" }]);
+    github7.failures.set(REMOVAL, refused("error connecting to api.github.com"));
+    const { writer, pause } = writerFor(github7, MOVED);
+    const waiting = Promise.withResolvers<void>();
+    pause.mockReturnValueOnce(waiting.promise);
+
+    const posting = writer.post(shown, approval);
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce());
+    await setImmediate();
+    expect(removals(github7)).toBe(1);
+
+    github7.failures.clear();
+    waiting.resolve();
+    expect((await posting).failure).toContain("baseline-approve は外しました");
+    expect(removals(github7)).toBe(2);
+    expect(github7.state.labelled).toBe(false);
+  });
+
+  it("外れたことが記録に出るのが遅れても、次の応答で、外したと伝える", async () => {
+    const github7 = github();
+    github7.failures.set(REMOVAL, refused("error connecting to api.github.com"));
+    const { writer, pause } = writerFor(github7, MOVED);
     pause.mockImplementationOnce(async () => {
-      github7.failures.delete(removal);
-      if (next !== null) github7.failures.set(removal, next);
+      github7.state.labelled = false;
+      github7.failures.set(REMOVAL, refused("gh: Not Found (HTTP 404)"));
     });
 
     expect((await writer.post(shown, approval)).failure).toContain("baseline-approve は外しました");
-    expect(pause).toHaveBeenCalledOnce();
+    expect(removals(github7)).toBe(2);
+  });
+
+  it("どれも応答が途切れ、外れたかも読めなければ、手で外すように伝える", async () => {
+    const github7 = github();
+    github7.loseResponse(REMOVAL);
+    const { writer, pause } = writerFor(github7, MOVED);
+    pause.mockImplementation(async () => {
+      github7.failures.set(`GET ${LABELS}`, new Error("切断"));
+    });
+
+    expect((await writer.post(shown, approval)).failure).toContain("GitHub の画面で外してください");
+    expect(removals(github7)).toBe(3);
+  });
+
+  it("最後の試しが届いて応答だけ途切れたら、外したと伝える", async () => {
+    const github7 = github();
+    github7.failures.set(REMOVAL, refused("error connecting to api.github.com"));
+    const { writer, pause } = writerFor(github7, MOVED);
+    pause
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(async () => github7.loseResponse(REMOVAL));
+
+    expect((await writer.post(shown, approval)).failure).toContain("baseline-approve は外しました");
+    expect(removals(github7)).toBe(3);
   });
 });
 

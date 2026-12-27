@@ -126,6 +126,8 @@ describe("ComparisonView", () => {
     client.post.mockResolvedValueOnce({
       commented: true,
       posted: true,
+      comments: 1,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: null,

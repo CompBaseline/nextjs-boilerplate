@@ -86,7 +86,7 @@ describe("createCompareClient", () => {
     fetchStub.mockRejectedValueOnce(new TypeError("切断"));
 
     await expect(createCompareClient("abc").open(7)).rejects.toThrow(
-      "サーバーに届きません。make vrt-compare が動いているか確かめてください。",
+      "サーバーに届きません。make vrt-compare を起動し直し、端末に出た URL を開いてください。",
     );
   });
 

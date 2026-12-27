@@ -72,7 +72,9 @@ export function createCompareClient(token: string): CompareClient {
  */
 async function call(path: string, init: RequestInit): Promise<Response> {
   const response = await fetch(path, init).catch(() => {
-    throw new Error("サーバーに届きません。make vrt-compare が動いているか確かめてください。");
+    throw new Error(
+      "サーバーに届きません。make vrt-compare を起動し直し、端末に出た URL を開いてください。",
+    );
   });
   if (response.ok) return response;
 

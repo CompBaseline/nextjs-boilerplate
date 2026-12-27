@@ -156,7 +156,7 @@ async function comparison(request: IncomingMessage, options: HandlerOptions): Pr
     readOnlyReason === null && options.writer.hasStatus(pullRequest).catch(() => true),
   ]);
 
-  return opened === "superseded"
+  return opened === "superseded" || session.opened(opened.comparison.key) !== opened.comparison
     ? failure(409, "別の PR に切り替わったか、もう 1 度読み込まれました。")
     : succeeded({ ...opened, repository, readOnlyReason, statusPosted } satisfies OpenedComparison);
 }

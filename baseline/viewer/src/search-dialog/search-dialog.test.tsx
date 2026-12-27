@@ -107,9 +107,9 @@ describe("SearchDialog", () => {
   });
 
   it("投稿した後に開いたら、送ったものを伝える", async () => {
-    show({ notice: "#7: コメントを 1 件送りました。" });
+    show({ notice: { title: "送った見出し", message: "#7: コメントを 1 件送りました。" } });
 
-    expect(screen.getByText("投稿しました")).toBeInTheDocument();
+    expect(screen.getByText("送った見出し")).toBeInTheDocument();
     expect(screen.getByText("#7: コメントを 1 件送りました。")).toBeInTheDocument();
     expect((await axe(document.body)).violations).toEqual([]);
   });

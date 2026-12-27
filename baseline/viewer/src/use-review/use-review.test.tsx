@@ -7,6 +7,7 @@ import type { ImageChange } from "../../../lib/comparison";
 import {
   dropSent,
   EMPTY_REVIEW,
+  isAccepted,
   markSeen,
   outgoingComments,
   type Review,
@@ -47,7 +48,12 @@ function write(shown: Shown, target: ImageChange, text: string): void {
   change(shown, (review) => writeComment(review, pointers, target, text));
 }
 
+const { removeItem, setItem: storeItem } = Storage.prototype;
+
 function tell(key: string | null, newValue: string | null): void {
+  if (key === null) window.localStorage.clear();
+  if (key !== null && newValue === null) removeItem.call(window.localStorage, key);
+  if (key !== null && newValue !== null) storeItem.call(window.localStorage, key, newValue);
   act(() => {
     window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
   });
@@ -206,6 +212,73 @@ describe("useReview", () => {
     write(reopened, image, "余白が違う");
     expect(reopened.result.current.saved).toBe(true);
     expect(window.localStorage.getItem(`${KEY}a.png`)).toContain("余白が違う");
+  });
+
+  it("保存できなかった文を送った後の片付けでも、別のタブが保存した文は消さず、それを見せる", () => {
+    const full = fill();
+    const shown = open();
+    write(shown, image, "長い文");
+    change(shown, (review) => setAccepted(review, image, true));
+    const sent = outgoingComments(shown.result.current.review, [image]);
+    full.mockRestore();
+    const comments = { text: "別の文", before: null, after: { pointer: "p2", sha: "x2" } };
+    window.localStorage.setItem(`${KEY}a.png`, JSON.stringify({ comments }));
+
+    change(shown, (review) => dropSent(review, sent));
+
+    const { review, saved } = shown.result.current;
+    expect(review.comments["a.png"]).toEqual(comments);
+    expect(isAccepted(review, image)).toBe(true);
+    expect(saved).toBe(true);
+    expect(open().result.current.review).toEqual(review);
+  });
+
+  it("保存先が壊れた知らせを受けたら、何も書かなくても、見せている文を残し、保存できないと伝える", () => {
+    const shown = open();
+    write(shown, image, "余白");
+
+    tell(`${KEY}a.png`, "壊れた文字");
+
+    expect(shown.result.current.saved).toBe(false);
+    shown.unmount();
+    expect(open().result.current.review.comments["a.png"]?.text).toBe("余白");
+  });
+
+  it("壊れた保存先の代わりに持っている文は、送った後に片付ける", () => {
+    window.localStorage.setItem(`${KEY}a.png`, "壊れた文字");
+    const shown = open();
+    write(shown, image, "余白");
+
+    change(shown, (review) => dropSent(review, outgoingComments(review, [image])));
+
+    expect(shown.result.current).toMatchObject({ review: EMPTY_REVIEW, saved: false });
+  });
+
+  it("保存できていない文を消しても、戻せる文は、別のタブの文ではなく、消した文にする", () => {
+    const shown = open();
+    const full = fill();
+    write(shown, image, "長い文");
+    full.mockRestore();
+    const comments = { text: "別の文", before: null, after: { pointer: "p2", sha: "x2" } };
+    window.localStorage.setItem(`${KEY}a.png`, JSON.stringify({ comments }));
+
+    change(shown, (review) => removeComment(review, image));
+
+    expect(shown.result.current.review.removed["a.png"]?.text).toBe("長い文");
+  });
+
+  it("開いている間に保存先の 1 件が壊れても、書いた文を見せたまま、保存できないと伝える", () => {
+    const shown = open();
+    write(shown, image, "余白");
+    window.localStorage.setItem(`${KEY}a.png`, "壊れた文字");
+
+    write(shown, other, "追加");
+
+    expect(shown.result.current).toMatchObject({
+      review: { comments: { "a.png": { text: "余白" }, "b.png": { text: "追加" } } },
+      saved: false,
+    });
+    expect(window.localStorage.getItem(`${KEY}a.png`)).toBe("壊れた文字");
   });
 
   it("保存できていない画像は、別のタブの変更で上書きしない", () => {

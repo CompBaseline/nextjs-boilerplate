@@ -46,6 +46,17 @@ describe("readReviewCall", () => {
     { name: "SHA でない承認", text: body({ accepted: [{ ...accepted[0], after: "x" }] }) },
     { name: "承認の有無を書いていない投稿", text: body({ accepted: undefined }) },
     { name: "同じ画像への 2 件", text: body({}, [comment, { ...comment, text: "色" }]) },
+    {
+      name: "同じ画像の、違う版への 2 件",
+      text: body({}, [comment, { ...comment, after: { pointer: "b".repeat(40), sha: SHA } }]),
+    },
+    {
+      name: "同じ画像の、違う中身への 2 件",
+      text: body({}, [
+        comment,
+        { ...comment, after: { pointer: "b".repeat(40), sha: "c".repeat(40) } },
+      ]),
+    },
     { name: "鍵の無い投稿", text: body({ key: undefined }) },
     { name: "JSON でない本文", text: "comments" },
     { name: "読み切れなかった本文", text: null },

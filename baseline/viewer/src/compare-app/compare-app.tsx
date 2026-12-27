@@ -9,6 +9,7 @@ import type { CompareClient } from "../client/compare-client";
 import { HelpDialog } from "../help-dialog/help-dialog";
 import { KeyLabel } from "../key-label/key-label";
 import { releasePointerFocus, usePageKeys } from "../page-keys/page-keys";
+import type { PostNotice } from "../post-dialog/post-dialog";
 import { ScreenHeader } from "../screen-header/screen-header";
 import { SearchDialog } from "../search-dialog/search-dialog";
 import { ComparisonView } from "./comparison-view";
@@ -39,7 +40,7 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
   const [searching, setSearching] = useState(initialPullRequest === null);
   const [posting, setPosting] = useState(false);
   const [helping, setHelping] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<PostNotice | null>(null);
   const requests = useRef(0);
   const opened = screen.status === "ready" ? screen.opened : null;
   const postable = opened !== null && opened.comparison.images.length > 0;
@@ -98,13 +99,13 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
   /**
    * 投稿し終えた PR を片付け、次の番号を待つ。
    *
-   * @param summary - 送ったものを伝える文
+   * @param posted - 送ったものを伝える見出しと文
    */
-  const finish = (summary: string, opening: number) => {
+  const finish = (posted: PostNotice, opening: number) => {
     client.release(opening);
     setPosting(false);
     setScreen({ status: "idle" });
-    setNotice(summary);
+    setNotice(posted);
     /** ダイアログの積んだ履歴が戻り終えてから、番号を消して次を待つ。先に消すと、戻ったときに番号が復活する。 */
     const settle = () => {
       forgetPullRequest(window);
@@ -144,7 +145,7 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
           client={client}
           key={screen.opened.comparison.key}
           onHelp={() => setHelping(true)}
-          onPosted={(summary) => finish(summary, screen.opened.opening)}
+          onPosted={(posted) => finish(posted, screen.opened.opening)}
           onPostingChange={setPosting}
           opened={screen.opened}
           posting={posting}

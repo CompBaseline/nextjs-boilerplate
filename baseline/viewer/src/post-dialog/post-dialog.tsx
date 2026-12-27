@@ -20,8 +20,8 @@ import { isComposing } from "../page-keys/page-keys";
 import { dropSent, isAccepted, isSeen, outgoingComments, type Review } from "../review/review";
 import type { ChangeReview } from "../use-review/use-review";
 
-/** 送れなかったときに出す見出しと理由。 */
-type Failure = { readonly title: string; readonly message: string };
+/** 投稿の結果を伝える見出しと文。 */
+export type PostNotice = { readonly title: string; readonly message: string };
 
 export type PostDialogProps = {
   /** 出しているか。 */
@@ -34,13 +34,14 @@ export type PostDialogProps = {
   readonly client: Pick<CompareClient, "post">;
   /** 投稿できない理由。投稿できるなら null。 */
   readonly readOnlyReason: string | null;
+  /** 前に承認の状況を投稿したか。投稿していれば、何も承認していない状況も送れる。 */
   readonly statusPosted: boolean;
   /** 送ったコメントを片付けるために使う。 */
   readonly changeReview: ChangeReview;
   /** 閉じる操作をしたときに呼ぶ。送っている間は呼ばない。 */
   readonly onOpenChange: (open: boolean) => void;
-  /** 全部送り終えたときに、送ったものを伝える文を渡して呼ぶ。 */
-  readonly onPosted: (summary: string) => void;
+  /** 全部送り終えたときに、送ったものを伝える見出しと文を渡して呼ぶ。 */
+  readonly onPosted: (notice: PostNotice) => void;
 };
 
 /**
@@ -62,7 +63,7 @@ export function PostDialog({
 }: PostDialogProps) {
   const [withdrawable, setWithdrawable] = useState(statusPosted);
   const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const [failure, setFailure] = useState<PostNotice | null>(null);
   const [generation, setGeneration] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const { images, key, pullRequest } = comparison;
@@ -103,6 +104,8 @@ export function PostDialog({
     const result = await client.post(key, { comments, accepted }).catch((error: unknown) => ({
       commented: false,
       posted: false,
+      comments: 0,
+      labelled: false,
       verdict: null,
       labelKept: false,
       failure: messageOf(error),
@@ -213,7 +216,7 @@ function failureOf(
   message: string,
   count: number,
   labelling: boolean,
-): Failure {
+): PostNotice {
   const content = count === 0 ? "承認の状況" : `コメント ${count} 件`;
   if (commented) {
     return {
@@ -229,38 +232,48 @@ function failureOf(
   };
 }
 
-function describeSent(sent: number, posted: boolean): string {
-  if (sent > 0) return `コメントを ${sent} 件送りました。`;
-
-  return posted
-    ? "承認の状況を送りました。"
-    : "承認の状況は前に送ったものと同じなので、送っていません。";
-}
-
 /**
- * 送ったものを伝える文を作る。
+ * 何を送ったかの文を作る。
  *
- * @param pullRequest - PR の番号
  * @param sent - 送ったコメントの件数
  * @param result - 投稿の結果
  * @returns 文
  */
-function summaryOf(
-  pullRequest: number,
-  sent: number,
-  { posted, verdict, labelKept }: PostResult,
-): string {
+function describeSent(sent: number, { posted, comments }: PostResult): string {
+  if (comments > 0) return `コメントを ${comments} 件送りました。`;
+  if (posted) return "承認の状況を送りました。";
+
+  return `${sent > 0 ? "コメントも承認の状況も" : "承認の状況は"}前に送ったものと同じなので、送っていません。`;
+}
+
+/**
+ * 送ったものを伝える見出しと文を作る。
+ *
+ * @param pullRequest - PR の番号
+ * @param sent - 送ったコメントの件数
+ * @param result - 投稿の結果
+ * @returns 見出しと文
+ */
+function summaryOf(pullRequest: number, sent: number, result: PostResult): PostNotice {
+  const { posted, labelled, verdict, labelKept } = result;
   const parts = [
-    describeSent(sent, posted),
+    describeSent(sent, result),
     ...(verdict === null
       ? []
-      : ["baseline-approve を付けました。", `承認の判定: ${verdict.message} `]),
+      : [
+          labelled ? "baseline-approve を付けました。" : "baseline-approve は、もう付いています。",
+          `承認の判定: ${verdict.message} `,
+        ]),
     ...(labelKept
       ? ["baseline-approve は付いたままです。外すときは、GitHub の画面で外してください。"]
       : []),
+    ...(labelKept === null ? ["baseline-approve が付いたままかは、確かめられませんでした。"] : []),
   ];
 
-  return `#${pullRequest}: ${parts.join("")}手元の画像と一覧は片付けました。`;
+  return {
+    title: posted || labelled ? "投稿しました" : "新しく投稿したものはありません",
+    message: `#${pullRequest}: ${parts.join("")}手元の画像と一覧は片付けました。`,
+  };
 }
 
 /**

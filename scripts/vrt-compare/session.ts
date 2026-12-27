@@ -15,7 +15,7 @@ export type Session = {
   readonly image: (key: string, sha: string) => Promise<Buffer | "switched" | "unlisted">;
   /** 開いている比較を返す。鍵が今の比較と違えば null を返す。 */
   readonly opened: (key: string) => Comparison | null;
-  /** 開いた回の比較と画像を手放す。読み込みの途中なら、その結果も開かない。その後に開き直していれば、何もしない。 */
+  /** 開いた回の比較と画像を手放す。その後に別の比較を開いていれば、何もしない。 */
   readonly release: (opening: number) => void;
 };
 

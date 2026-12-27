@@ -5,7 +5,7 @@ import type { CompareClient } from "../client/compare-client";
 import { ComparisonNotice } from "../comparison-notice/comparison-notice";
 import { ImageCompare } from "../image-compare/image-compare";
 import { ImageList } from "../image-list/image-list";
-import { PostDialog } from "../post-dialog/post-dialog";
+import { PostDialog, type PostNotice } from "../post-dialog/post-dialog";
 import { useReview } from "../use-review/use-review";
 
 export type ComparisonViewProps = {
@@ -18,7 +18,7 @@ export type ComparisonViewProps = {
   /** 投稿の確認を閉じるときに呼ぶ。 */
   readonly onPostingChange: (open: boolean) => void;
   /** 投稿し終えたときに、送ったものを伝える文を渡して呼ぶ。 */
-  readonly onPosted: (summary: string) => void;
+  readonly onPosted: (notice: PostNotice) => void;
   /** ヘルプを出す操作をしたときに呼ぶ。 */
   readonly onHelp: () => void;
 };

@@ -47,6 +47,7 @@ export type OpenedComparison = {
   readonly repository: string;
   /** 投稿できない理由。投稿できるなら null。 */
   readonly readOnlyReason: string | null;
+  /** 前に承認の状況を投稿したか。調べられなければ true にし、投稿するときにサーバーが確かめる。見るだけの起動では false。 */
   readonly statusPosted: boolean;
 };
 

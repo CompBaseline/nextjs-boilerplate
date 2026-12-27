@@ -23,13 +23,18 @@ export type ReviewSubmission = {
 /** baseline-approve の判定と、その理由。 */
 export type Verdict = { readonly approved: boolean; readonly message: string };
 
-/** 投稿の結果。`commented` は、コメントが PR に付いているか。`verdict` は、ラベルを付けなかったときは null。 */
+/** 投稿の結果。`commented` は、コメントが PR に付いているか。`verdict` は、ラベルを付けず、付いていることも確かめなかったときは null。 */
 export type PostResult = {
   readonly commented: boolean;
+  /** 今回、新しく投稿したか。どれも前に投稿したものと同じなら false。 */
   readonly posted: boolean;
+  /** 新しく投稿したコメントの件数。 */
+  readonly comments: number;
+  /** 今回、新しく baseline-approve を付けたか。 */
+  readonly labelled: boolean;
   readonly verdict: Verdict | null;
-  /** 一部だけの承認を送ったときに、前から付いていた baseline-approve が残っているか。 */
-  readonly labelKept: boolean;
+  /** 一部だけの承認を送ったときに、前から付いていた baseline-approve が残っているか。確かめられなければ null。 */
+  readonly labelKept: boolean | null;
   readonly failure: string | null;
 };
 

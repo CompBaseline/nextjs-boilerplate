@@ -34,6 +34,12 @@ function sessionStub() {
   return { open: vi.fn(), image: vi.fn(), opened: vi.fn(), release: vi.fn() };
 }
 
+function opens(session: ReturnType<typeof sessionStub>) {
+  const comparison = { key: "7:a:b" };
+  session.open.mockResolvedValue({ comparison, opening: 3 });
+  session.opened.mockReturnValue(comparison);
+}
+
 function handlerOptions(overrides: Partial<HandlerOptions> = {}) {
   const session = sessionStub();
   const writer = {
@@ -112,7 +118,15 @@ function directives(headers: OutgoingHttpHeaders | undefined): Record<string, st
 
 const SHA = "a".repeat(40);
 
-const POSTED = { commented: true, posted: true, verdict: null, labelKept: false, failure: null };
+const POSTED = {
+  commented: true,
+  posted: true,
+  comments: 1,
+  labelled: false,
+  verdict: null,
+  labelKept: false,
+  failure: null,
+};
 
 const everything = [{ path: "story/a.png", before: null, after: SHA }];
 
@@ -228,6 +242,12 @@ describe("createHandler", () => {
     expect(viewerConfig).toMatchObject({ html: { cspNonce: STYLE_NONCE_PLACEHOLDER } });
   });
 
+  it("ビルドした画面には、起動したフォルダーの最後の名前だけを渡す", () => {
+    expect(viewerConfig).toMatchObject({
+      define: { __VRT_COMPARE_FOLDER__: JSON.stringify(path.basename(process.cwd())) },
+    });
+  });
+
   it("URL を持たない要求には、画面の入口を返す", async () => {
     const { options, readAsset } = handlerOptions();
 
@@ -237,7 +257,7 @@ describe("createHandler", () => {
 
   it("番号の PR を開いて、比べた結果を返す", async () => {
     const { options, session } = handlerOptions();
-    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
+    opens(session);
 
     expect(await send(options, open('{"pullRequest":7}'))).toMatchObject({
       status: 200,
@@ -246,29 +266,20 @@ describe("createHandler", () => {
     expect(session.open).toHaveBeenCalledWith(7);
   });
 
-  it.each([
-    { name: "前に状況を送っている", answer: async () => true, expected: true },
-    {
-      name: "送ったかを読めない",
-      answer: async () => {
-        throw new Error("切断");
-      },
-      expected: true,
-    },
-  ])("$name なら、何も無い投稿も試せるように伝える", async ({ answer, expected }) => {
+  it("前に状況を送っていれば、何も無い投稿も試せるように伝える", async () => {
     const { options, session, writer } = handlerOptions();
-    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
-    writer.hasStatus.mockImplementationOnce(answer);
+    opens(session);
+    writer.hasStatus.mockResolvedValueOnce(true);
 
     const { body } = await send(options, open('{"pullRequest":7}'));
 
-    expect(JSON.parse(String(body)).statusPosted).toBe(expected);
+    expect(JSON.parse(String(body)).statusPosted).toBe(true);
     expect(writer.hasStatus.mock.calls).toEqual([[7]]);
   });
 
   it("見るだけの起動では、前に状況を送ったかを調べない", async () => {
     const { options, session, writer } = handlerOptions({ readOnlyReason: "見るだけ" });
-    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
+    opens(session);
 
     const { body } = await send(options, open('{"pullRequest":7}'));
 
@@ -290,7 +301,7 @@ describe("createHandler", () => {
 
   it("上限ちょうどの本文を読み、分かれて届いてもつなげて読む", async () => {
     const { options, session } = handlerOptions();
-    session.open.mockResolvedValue({ key: "7:a:b" });
+    opens(session);
     const body = paddedBody(1_024);
 
     expect((await send(options, open(body))).status).toBe(200);
@@ -336,7 +347,7 @@ describe("createHandler", () => {
     );
   });
 
-  it("画面の側の呼び出しで、実際の HTTP を通して、コメントと承認を 1 度に投稿できる", async () => {
+  it("画面の側の呼び出しで、実際の HTTP を通して、コメントと承認を 1 度に投稿でき、何も無い投稿も届く", async () => {
     const writer = {
       hasStatus: async () => false,
       post: vi.fn<ReviewWriter["post"]>(async () => POSTED),
@@ -354,8 +365,15 @@ describe("createHandler", () => {
 
     const submission = { comments: [comment], accepted: everything };
     expect(await client.post("7:a:b", submission)).toEqual(POSTED);
+    const withdrawn = { ...POSTED, comments: 0, labelKept: null };
+    writer.post.mockResolvedValueOnce(withdrawn);
+    const nothing = { comments: [], accepted: [] };
+    expect(await client.post("7:a:b", nothing)).toEqual(withdrawn);
 
-    expect(writer.post.mock.calls).toEqual([[shown, { key: "7:a:b", ...submission }]]);
+    expect(writer.post.mock.calls).toEqual([
+      [shown, { key: "7:a:b", ...submission }],
+      [shown, { key: "7:a:b", ...nothing }],
+    ]);
   });
 
   it.each([
@@ -583,6 +601,42 @@ describe("createHandler", () => {
       message: "PR の番号を読めません。",
     });
     expect(session.open).not.toHaveBeenCalled();
+  });
+
+  it("前に状況を送ったかを読めなければ、何も無い投稿も試せるように伝える", async () => {
+    const { options, session, writer } = handlerOptions();
+    opens(session);
+    writer.hasStatus.mockRejectedValueOnce(new Error("切断"));
+
+    const { status, body } = await send(options, open('{"pullRequest":7}'));
+
+    expect(status).toBe(200);
+    expect(JSON.parse(String(body)).statusPosted).toBe(true);
+  });
+
+  it.each([
+    { name: "別の PR が開かれた", turns: [8] },
+    { name: "別の PR を挟んで、同じ PR が開き直された", turns: [8, 7] },
+  ])("前に状況を送ったかを調べる間に$nameら、使えなくなった比較を返さない", async ({ turns }) => {
+    const session = createSession({
+      comparison: async (pullRequest) => ({ ...shown, pullRequest, key: `${pullRequest}:a:b` }),
+      image: async (sha) => Buffer.from(sha),
+    });
+    const { options, writer } = handlerOptions({ session });
+    const asked = Promise.withResolvers<boolean>();
+    writer.hasStatus.mockReturnValueOnce(asked.promise);
+
+    const first = send(options, open('{"pullRequest":7}'));
+    await vi.waitFor(() => expect(session.opened("7:a:b")).not.toBeNull());
+    for (const pullRequest of turns) {
+      expect((await send(options, open(JSON.stringify({ pullRequest })))).status).toBe(200);
+    }
+    asked.resolve(false);
+
+    expect(await first).toMatchObject({
+      status: 409,
+      message: "別の PR に切り替わったか、もう 1 度読み込まれました。",
+    });
   });
 
   it("途中でもう 1 度開かれたら、そう伝える", async () => {

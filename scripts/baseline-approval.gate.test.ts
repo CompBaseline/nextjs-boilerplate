@@ -16,6 +16,10 @@ beforeEach(() => {
     `#!${process.execPath}
 const { readFileSync } = require("node:fs");
 const [, endpoint] = process.argv.slice(2);
+const args = process.argv.slice(2).join(" ");
+if (endpoint.includes("/events") && !(args.includes("--paginate") && args.includes('select(.label.name == "baseline-approve")') && args.includes('.event == "labeled" or .event == "unlabeled"'))) {
+  console.error("gh: Bad Request (HTTP 400)"); process.exit(1);
+}
 const answers = JSON.parse(readFileSync(${JSON.stringify(join(room, "answers"))}, "utf8"));
 const found = Object.entries(answers).find(([part]) => endpoint.includes(part));
 if (!found) { console.error("gh: Server Error (HTTP 500)"); process.exit(1); }

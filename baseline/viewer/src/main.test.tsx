@@ -19,6 +19,7 @@ vi.mock(import("react-dom/client"), async (importOriginal) => {
   };
 });
 
+const nonce = Object.getOwnPropertyDescriptor(window, "__webpack_nonce__");
 const addListener = vi.spyOn(window, "addEventListener");
 
 afterEach(() => {
@@ -30,6 +31,8 @@ afterEach(() => {
   }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  if (nonce === undefined) Reflect.deleteProperty(window, "__webpack_nonce__");
+  else Object.defineProperty(window, "__webpack_nonce__", nonce);
   document.title = "";
   document.head.innerHTML = "";
   document.body.innerHTML = "";
