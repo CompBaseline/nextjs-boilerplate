@@ -26,6 +26,7 @@ import {
 } from "@/model/cross-origin";
 import { toSafeReturnUrl } from "@/model/return-url";
 import { hasAllowedRole } from "@/model/session";
+import { SIGN_IN_FIELD } from "@/model/sign-in-form"; // sample:line
 
 /** 認証をやり直させる先。 */
 const LOGIN_PATH = "/login";
@@ -152,9 +153,10 @@ export async function proxy(request: NextRequest): Promise<Response> {
     getAuthConfig().localSignIn != null
   ) {
     const prepare = new URL("/api/auth/login", url);
-    prepare.searchParams.set("prepare", "1");
+    prepare.searchParams.set(SIGN_IN_FIELD.PREPARE, "1");
     const destination = url.searchParams.get("returnUrl");
-    if (destination !== null) prepare.searchParams.set("returnUrl", toSafeReturnUrl(destination));
+    if (destination !== null)
+      prepare.searchParams.set(SIGN_IN_FIELD.RETURN_URL, toSafeReturnUrl(destination));
     return finalize(request, NextResponse.redirect(prepare), url);
   }
   // sample:end

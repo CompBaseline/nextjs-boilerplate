@@ -113,6 +113,7 @@ describe("LoginPage", () => {
         .closest("form")
         ?.querySelector('[name="formKey"]'),
     ).toHaveValue("test-key");
+    expect(screen.queryByRole("button", { name: "ログインを始める" })).not.toBeInTheDocument();
   });
 
   it("連携先での認証中は入力欄を隠し、やり直しを表示する", async () => {

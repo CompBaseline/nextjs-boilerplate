@@ -2,6 +2,7 @@ import "server-only";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
 import { toSignInReturnUrl } from "@/model/return-url";
+import { SIGN_IN_FIELD, SIGN_IN_INTENT } from "@/model/sign-in-form";
 import { fetchInitialRegistrationStatus } from "../api/registration-status";
 import { continueSignIn, startSignIn } from "../api/sign-ins";
 import { readSignInForm } from "../http/form-request";
@@ -104,8 +105,8 @@ async function prepareSignIn(request: Request, url: URL) {
   if (typeof form === "number") return new Response(null, { status: form });
   const browser = await readBrowserCookie();
   const current = readBrowserAttempt(browser);
-  const key = form.get("formKey");
-  const destination = form.get("returnUrl");
+  const key = form.get(SIGN_IN_FIELD.FORM_KEY);
+  const destination = form.get(SIGN_IN_FIELD.RETURN_URL);
   const returnUrl = destination === null ? undefined : toSignInReturnUrl(destination);
   if (browser === undefined || current === null || key === null || key !== current.formKey) {
     return loginReply(url, returnUrl, "expired");
@@ -133,12 +134,12 @@ function beginPasswordAttempt(
   url: URL,
   returnUrl?: string,
 ) {
-  const loginId = form.get("loginId");
-  const password = form.get("password");
+  const loginId = form.get(SIGN_IN_FIELD.LOGIN_ID);
+  const password = form.get(SIGN_IN_FIELD.PASSWORD);
   if (
     loginId === null ||
     password === null ||
-    form.size !== (form.has("returnUrl") ? 5 : 4) ||
+    form.size !== (form.has(SIGN_IN_FIELD.RETURN_URL) ? 5 : 4) ||
     loginId.length < 1 ||
     loginId.length > 256 ||
     password.length < 1 ||
@@ -182,16 +183,16 @@ export async function relayOwnedSignIn(request: Request): Promise<Response> {
   const prepared = await prepareSignIn(request, url);
   if (prepared instanceof Response) return prepared;
   const { browser, current, key, form, returnUrl } = prepared;
-  const intent = form.get("intent");
+  const intent = form.get(SIGN_IN_FIELD.INTENT);
 
   let binding: SessionBinding | null = null;
   let nextDestination: string | undefined = returnUrl;
   try {
-    if (intent === "reset" && form.size === 2) {
+    if (intent === SIGN_IN_INTENT.RESET && form.size === 2) {
       resetBrowserAttempt(browser, current.generation);
       return loginReply(url, current.returnUrl);
     }
-    if (intent === "start") {
+    if (intent === SIGN_IN_INTENT.START) {
       const started = beginPasswordAttempt(form, browser, key, url, returnUrl);
       if (started instanceof Response) return started;
       binding = started.binding;
@@ -202,8 +203,8 @@ export async function relayOwnedSignIn(request: Request): Promise<Response> {
         returnUrl,
       );
     }
-    if (intent === "continue" && form.size === 3) {
-      const code = form.get("code");
+    if (intent === SIGN_IN_INTENT.CONTINUE && form.size === 3) {
+      const code = form.get(SIGN_IN_FIELD.CODE);
       nextDestination = current.returnUrl;
       if (code === null || !/^\d{6}$/.test(code))
         return loginReply(url, nextDestination, "invalid-input");

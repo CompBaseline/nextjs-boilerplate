@@ -6,6 +6,7 @@ import {
   signOut,
 } from "@/adapters/server/auth/session";
 import { readSignInForm } from "@/adapters/server/http/form-request";
+import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
 /** ログアウト後に見せる画面。 */
 const HOME_PATH = "/";
@@ -32,7 +33,11 @@ export async function POST(request: Request): Promise<Response> {
     const context = await browserAttemptContext();
     const form = await readSignInForm(request);
     if (typeof form === "number") return new Response(null, { status: form });
-    if (context === null || form.size !== 1 || form.get("formKey") !== context.formKey) {
+    if (
+      context === null ||
+      form.size !== 1 ||
+      form.get(SIGN_IN_FIELD.FORM_KEY) !== context.formKey
+    ) {
       return Response.redirect(new URL("/login", request.url), 303);
     }
     expectedGeneration = context.generation;
