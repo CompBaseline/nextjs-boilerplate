@@ -38,6 +38,25 @@ const PRICE_LABEL = "価格";
 const CATEGORY_LABEL = "カテゴリ";
 
 /**
+ * 示した値がまだ効いているときだけ外す、外し方を作る。
+ *
+ * @param shown - 示した条件。
+ * @param keys - 外す条件が使うキー。
+ * @param clear - 条件の外し方。
+ * @returns 渡した条件の値が示した値と違えば、そのまま返す外し方。
+ */
+function removeWhileShown(
+  shown: ProductListSelection,
+  keys: readonly string[],
+  clear: ActiveFilter["remove"],
+): ActiveFilter["remove"] {
+  return (from) =>
+    keys.every((key) => toSelectedValue(from, key) === toSelectedValue(shown, key))
+      ? clear(from)
+      : from;
+}
+
+/**
  * いま効いている条件を、外し方付きの一覧へ写す。
  *
  * @remarks
@@ -50,7 +69,7 @@ const CATEGORY_LABEL = "カテゴリ";
  * 画面のどこからも読めなくなります。
  *
  * 外し方は URL ではなく、条件を受け取る関数で返します。外す時点の条件は、効いている条件より先へ
- * 進んでいることがあるためです。
+ * 進んでいることがあるためです。示した値が既に別の値へ変わっていれば、外しません。
  *
  * @param categories - 選べる分類。ID を表示名へ直すために使う
  * @param selection - いま効いている条件
@@ -68,7 +87,11 @@ export function toActiveFilters(
       key: FILTER_KEY.MIN_PRICE,
       label: PRICE_LABEL,
       value: price,
-      remove: (from) => ({ ...from, [FILTER_KEY.MIN_PRICE]: "", [FILTER_KEY.MAX_PRICE]: "" }),
+      remove: removeWhileShown(selection, [FILTER_KEY.MIN_PRICE, FILTER_KEY.MAX_PRICE], (from) => ({
+        ...from,
+        [FILTER_KEY.MIN_PRICE]: "",
+        [FILTER_KEY.MAX_PRICE]: "",
+      })),
     });
   }
 
@@ -104,7 +127,11 @@ export function toActiveFilters(
       key: FILTER_KEY.MIN_QUANTITY,
       label: named ? STOCK_AVAILABILITY_LABEL : STOCK_QUANTITY_LABEL,
       value: named ? formatStockAvailability(availability) : quantity,
-      remove: (from) => applyStockAvailability(from, STOCK_AVAILABILITY.ALL),
+      remove: removeWhileShown(
+        selection,
+        [FILTER_KEY.MIN_QUANTITY, FILTER_KEY.MAX_QUANTITY],
+        (from) => applyStockAvailability(from, STOCK_AVAILABILITY.ALL),
+      ),
     });
   }
 
@@ -115,7 +142,10 @@ export function toActiveFilters(
       key: FILTER_KEY.KEYWORD,
       label: KEYWORD_LABEL,
       value: keyword,
-      remove: (from) => ({ ...from, [FILTER_KEY.KEYWORD]: "" }),
+      remove: removeWhileShown(selection, [FILTER_KEY.KEYWORD], (from) => ({
+        ...from,
+        [FILTER_KEY.KEYWORD]: "",
+      })),
     });
   }
 

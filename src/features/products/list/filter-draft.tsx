@@ -138,7 +138,10 @@ export function ProductFilterDraftProvider({
   const amend = useCallback(
     (edit: (current: ProductListSelection) => ProductListSelection) => {
       setDraft(edit);
-      navigate(edit(requested));
+
+      const next = edit(requested);
+
+      if (toProductListHref(next) !== toProductListHref(requested)) navigate(next);
     },
     [navigate, requested],
   );

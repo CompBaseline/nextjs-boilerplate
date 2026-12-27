@@ -130,4 +130,33 @@ describe("toActiveFilters", () => {
   it("複数回現れたキーワードは単一として読めないため並べない", () => {
     expect(listFilters({ [FILTER_KEY.KEYWORD]: ["鞄", "靴"] })).toEqual([]);
   });
+
+  it.each([
+    ["キーワード", { [FILTER_KEY.KEYWORD]: "bag" }, { [FILTER_KEY.KEYWORD]: "shoe" }],
+    ["価格", { [FILTER_KEY.MIN_PRICE]: "25" }, { [FILTER_KEY.MIN_PRICE]: "50" }],
+    [
+      "価格の片側だけ",
+      { [FILTER_KEY.MIN_PRICE]: "25" },
+      { [FILTER_KEY.MIN_PRICE]: "25", [FILTER_KEY.MAX_PRICE]: "250" },
+    ],
+    ["在庫状況", { [FILTER_KEY.MIN_QUANTITY]: "1" }, { [FILTER_KEY.MAX_QUANTITY]: "0" }],
+    ["在庫数の下限", { [FILTER_KEY.MIN_QUANTITY]: "1" }, { [FILTER_KEY.MIN_QUANTITY]: "5" }],
+    [
+      "在庫数の上限",
+      { [FILTER_KEY.MIN_QUANTITY]: "5", [FILTER_KEY.MAX_QUANTITY]: "10" },
+      { [FILTER_KEY.MIN_QUANTITY]: "5", [FILTER_KEY.MAX_QUANTITY]: "20" },
+    ],
+  ])("%s が既に別の値へ変わっていれば、外さない", (_name, shown, changed) => {
+    const [filter] = toActiveFilters(CATEGORIES, shown);
+
+    expect(filter?.remove(changed)).toEqual(changed);
+  });
+
+  it("分類を外すとき、後から選んだ分類は残す", () => {
+    const [filter] = toActiveFilters(CATEGORIES, { [FILTER_KEY.CATEGORY]: ["10"] });
+
+    expect(filter?.remove({ [FILTER_KEY.CATEGORY]: ["10", "20"] })).toEqual({
+      [FILTER_KEY.CATEGORY]: ["20"],
+    });
+  });
 });

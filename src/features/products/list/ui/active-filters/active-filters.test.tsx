@@ -126,6 +126,21 @@ describe("ProductActiveFilters", () => {
     await act(async () => resolve());
   });
 
+  it("応答を待つあいだに同じ条件をもう一度外しても、移り直さない", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    renderFilters();
+
+    await userEvent.click(removeLink("キーワード: bag"));
+    await userEvent.click(removeLink("キーワード: bag"));
+
+    expect(push).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolve());
+  });
+
   it("別のタブで開く操作では、いまの一覧を動かさない", () => {
     renderFilters();
 
