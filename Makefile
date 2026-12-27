@@ -17,6 +17,7 @@ include .makefiles/github/lint/actions-required-check-lint.mk
 include .makefiles/github/lint/actions-zizmor.mk
 include .makefiles/github/lint/shellcheck.mk
 include .makefiles/github/operation/baseline-store.mk
+include .makefiles/github/operation/ci-queue.mk
 
 # ツール関連
 include .makefiles/tools/setup.mk

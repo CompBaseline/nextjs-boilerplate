@@ -233,6 +233,17 @@ Enumerating workflows and reading down to `jobs:` are held by [`../scripts/lib/w
 **Re-writing the same judgment per check silently creates a state where only one was fixed**, so it is
 shared with `make actions-comment-secret-lint`.
 
+### CI Slots
+
+Keeps down the number of PRs that run CI at the same time. What a slot is, what may be stopped and how it ends are held by
+[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.md).
+
+| Command | Description | Notes |
+| --- | --- | --- |
+| `make ci-queue PRS=<n>,<n> WORKERS=<n>\|SLOTS=<n>` | Lists the CI of the assigned PRs, the free slots and the PRs to stop. | Reads only. Fails without a list when GitHub's answer cannot be read. |
+| `make ci-hold PR=<n>` | Cancels the unfinished CI of one PR and records what it stopped. | Writes to GitHub. Run it only on a PR in the assignments. |
+| `make ci-resume PR=<n>` | Reruns what `ci-hold` stopped on that PR. | Writes to GitHub. Refuses without the record in `tmp/ci-queue/`. |
+
 ### Base Branch Resolution
 
 Answers what a feature branch branches from, and the base when there is no PR. The decision is held by
