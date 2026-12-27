@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { parsePullRequest, rememberPullRequest, takeAccess } from "./access";
+import { forgetPullRequest, parsePullRequest, rememberPullRequest, takeAccess } from "./access";
 
 beforeEach(() => {
   window.sessionStorage.clear();
@@ -55,6 +55,35 @@ describe("rememberPullRequest", () => {
     rememberPullRequest(window, 7);
 
     expect(window.location.hash).toBe("#pr=7");
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("別の番号を残すときは、閉じるダイアログが積んだ印を引き継がない", () => {
+    window.history.replaceState({ overlayHistory: "search" }, "", "#pr=7");
+
+    rememberPullRequest(window, 8);
+
+    expect(window.history.state).toBeNull();
+    expect(window.location.hash).toBe("#pr=8");
+  });
+
+  it("もう同じ番号を残していれば、積んである履歴に触れない", () => {
+    window.history.replaceState({ mark: 1 }, "", "#pr=7");
+
+    rememberPullRequest(window, 7);
+
+    expect(window.history.state).toEqual({ mark: 1 });
+  });
+});
+
+describe("forgetPullRequest", () => {
+  it("URL から番号を外し、戻る操作の履歴は増やさない", () => {
+    rememberPullRequest(window, 7);
+    const entries = window.history.length;
+
+    forgetPullRequest(window);
+
+    expect(window.location.hash).toBe("");
     expect(window.history.length).toBe(entries);
   });
 });

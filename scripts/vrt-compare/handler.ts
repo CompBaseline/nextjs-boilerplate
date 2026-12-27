@@ -1,13 +1,21 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import type { OpenedComparison } from "../../baseline/lib/comparison.js";
 import { contentType, resolveFilePath } from "../../vrt/lib/static-server.js";
 import { errorMessage } from "../lib/error-message.js";
 import { type AccessPolicy, isAllowedCall, isAllowedHost, TOKEN_HEADER } from "./access.js";
 import { isNotFound } from "./collect.js";
+import type { ReviewWriter } from "./review.js";
+import { readApprovalCall, readCommentsCall } from "./review-call.js";
 import type { Session } from "./session.js";
 
 const BODY_LIMIT = 1_024;
+
+/** コメントを投稿する要求の、本文の上限（バイト）。GitHub に送れる長さのコメントが、必ず収まる大きさにしてある。 */
+const COMMENTS_BODY_LIMIT = 1_024 * 1_024;
+
+const SWITCHED = "別の PR に切り替わりました。読み込み直してください。";
 
 /** ビルドした画面の中で、style の nonce に置き換える文字。 */
 export const STYLE_NONCE_PLACEHOLDER = "__VRT_COMPARE_STYLE_NONCE__";
@@ -23,6 +31,11 @@ const HEADERS = {
 export type HandlerOptions = {
   readonly policy: AccessPolicy;
   readonly session: Session;
+  readonly writer: ReviewWriter;
+  /** PR のあるリポジトリ（`owner/repo`）。 */
+  readonly repository: string;
+  /** 投稿を断る理由。受けるなら null。 */
+  readonly readOnlyReason: string | null;
   /** ビルドした画面の置き場所。 */
   readonly assets: string;
   /** 画面のファイルを読む。無ければ投げる。 */
@@ -118,8 +131,14 @@ async function answerTo(request: IncomingMessage, options: HandlerOptions): Prom
   }
 
   const route = `${request.method} ${url.pathname}`;
-  if (route === "POST /api/comparison") return comparison(request, options.session);
+  if (route === "POST /api/comparison") return comparison(request, options);
   if (route === "GET /api/image") return image(url, options.session);
+  if (route === "POST /api/release") {
+    options.session.release();
+    return succeeded({});
+  }
+  if (route === "POST /api/comments") return comments(request, options);
+  if (route === "POST /api/approval") return approval(request, options);
 
   return failure(404, "この操作はありません。");
 }
@@ -128,18 +147,59 @@ async function answerTo(request: IncomingMessage, options: HandlerOptions): Prom
  * 本文の番号の PR を開く。
  *
  * @param request - 要求
- * @param session - 開いている比較
+ * @param options - 要求に答えるために使うもの
  * @returns 比較の結果か、開けない理由
  */
-async function comparison(request: IncomingMessage, session: Session): Promise<Answer> {
-  const pullRequest = pullRequestIn(await bodyOf(request));
+async function comparison(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
+  const { session, repository, readOnlyReason } = options;
+  const pullRequest = pullRequestIn(await bodyOf(request, BODY_LIMIT));
   if (pullRequest === null) return failure(400, "PR の番号を読めません。");
 
   const opened = await session.open(pullRequest);
 
   return opened === "superseded"
     ? failure(409, "別の PR に切り替わったか、もう 1 度読み込まれました。")
-    : { status: 200, type: "application/json; charset=utf-8", body: JSON.stringify(opened) };
+    : succeeded({ comparison: opened, repository, readOnlyReason } satisfies OpenedComparison);
+}
+
+/**
+ * 開いている PR へ、コメントを投稿する。
+ *
+ * @param request - 要求
+ * @param options - 要求に答えるために使うもの
+ * @returns 成功か、断る理由
+ */
+async function comments(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
+  if (options.readOnlyReason !== null) return failure(403, options.readOnlyReason);
+  const call = readCommentsCall(await bodyOf(request, COMMENTS_BODY_LIMIT));
+  if (call === null)
+    return failure(400, "コメントを読めません。長すぎるときは、短くしてください。");
+  const shown = options.session.opened(call.key);
+  if (shown === null) return failure(409, SWITCHED);
+  const listed = new Set(shown.images.map(({ path }) => path));
+  if (!call.comments.every(({ path }) => listed.has(path))) {
+    return failure(400, "この PR で動いた画像ではありません。");
+  }
+
+  await options.writer.comment(shown, call.comments);
+
+  return succeeded({});
+}
+
+/**
+ * 開いている PR の画像を承認する。
+ *
+ * @param request - 要求
+ * @param options - 要求に答えるために使うもの
+ * @returns 判定か、断る理由
+ */
+async function approval(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
+  if (options.readOnlyReason !== null) return failure(403, options.readOnlyReason);
+  const call = readApprovalCall(await bodyOf(request, BODY_LIMIT));
+  if (call === null) return failure(400, "承認する PR を読めません。");
+  const shown = options.session.opened(call.key);
+
+  return shown === null ? failure(409, SWITCHED) : succeeded(await options.writer.approve(shown));
 }
 
 /**
@@ -212,16 +272,17 @@ function assetPath(assets: string, pathname: string): string | null {
  * 本文を、上限まで読む。
  *
  * @param request - 要求
+ * @param limit - 本文の上限（バイト）
  * @returns 本文。上限を超えたら null
  */
-async function bodyOf(request: IncomingMessage): Promise<string | null> {
+async function bodyOf(request: IncomingMessage, limit: number): Promise<string | null> {
   const chunks: Buffer[] = [];
   let size = 0;
 
   for await (const chunk of request) {
     const bytes = Buffer.from(chunk);
     size += bytes.length;
-    if (size > BODY_LIMIT) return null;
+    if (size > limit) return null;
     chunks.push(bytes);
   }
 
@@ -246,6 +307,16 @@ function pullRequestIn(body: string | null): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 成功の答えを作る。
+ *
+ * @param body - 返す中身
+ * @returns 答え
+ */
+function succeeded(body: unknown): Answer {
+  return { status: 200, type: "application/json; charset=utf-8", body: JSON.stringify(body) };
 }
 
 /**

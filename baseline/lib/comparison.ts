@@ -25,6 +25,9 @@ export type Comparison = {
   readonly pullRequest: number;
   readonly title: string;
   readonly merged: boolean;
+  readonly open: boolean;
+  /** PR の先頭のコミット。 */
+  readonly head: string;
   /** 変更前のポインター。置き場が無ければ null。 */
   readonly before: string | null;
   /** 変更後のポインター。置き場が無ければ null。 */
@@ -33,6 +36,15 @@ export type Comparison = {
   /** 撮り直した画像だけを載せた、開いている PR の番号。無ければ null。 */
   readonly pointerPullRequest: number | null;
   readonly images: readonly ImageChange[];
+};
+
+/** PR を開いたときに、サーバーが画面へ返すもの。 */
+export type OpenedComparison = {
+  readonly comparison: Comparison;
+  /** PR のあるリポジトリ（`owner/repo`）。 */
+  readonly repository: string;
+  /** 投稿できない理由。投稿できるなら null。 */
+  readonly readOnlyReason: string | null;
 };
 
 /** ポインターが動いたかを決める 3 つの時点。値は、置き場が無ければ null。 */
@@ -57,6 +69,22 @@ export function pointerMovement({ base, mergeBase, head }: Pointers): PointerMov
   if (head === mergeBase || head === base) return "unmoved";
 
   return base === mergeBase ? "moved" : "diverged";
+}
+
+/**
+ * PR の状態のために baseline-approve を付けられない理由を返す。
+ *
+ * @param comparison - 見比べた PR
+ * @returns 理由。付けられるなら null
+ */
+export function approvalBarrier(
+  comparison: Pick<Comparison, "merged" | "movement" | "open">,
+): string | null {
+  if (comparison.merged) return "merge 済みの PR のため";
+  if (!comparison.open) return "閉じた PR のため";
+  if (comparison.movement === "diverged") return "取り込み先の基準画像も動いているため";
+
+  return comparison.movement === "unmoved" ? "基準画像が動いていないため" : null;
 }
 
 /**

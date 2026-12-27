@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -23,4 +23,14 @@ describe("ScreenHeader", () => {
       expect((await axe(container)).violations).toEqual([]);
     },
   );
+
+  it("渡された操作を、見出しに並べる", () => {
+    render(
+      <ScreenHeader onSearch={vi.fn()} pullRequest={null}>
+        <button type="button">投稿</button>
+      </ScreenHeader>,
+    );
+
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "投稿" })).toBeVisible();
+  });
 });

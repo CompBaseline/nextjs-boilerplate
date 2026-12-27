@@ -35,6 +35,8 @@ VRT_COMPARE_HOST ?= 127.0.0.1
 export PR
 export VRT_COMPARE_PORT
 export VRT_COMPARE_HOST
+VRT_COMPARE_WRITE ?=
+export VRT_COMPARE_WRITE
 
 vrt-review:
 	@pnpm exec tsx scripts/review vrt

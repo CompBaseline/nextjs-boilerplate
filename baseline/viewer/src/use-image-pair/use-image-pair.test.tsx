@@ -41,16 +41,20 @@ const closeBitmap = vi.fn();
 
 function drawingContext(this: HTMLCanvasElement) {
   let drawn: Pixels | undefined;
+  let at = { left: 0, top: 0 };
 
   return {
-    drawImage: ({ pixels }: Bitmap) => {
+    drawImage: ({ pixels }: Bitmap, left: number, top: number) => {
       drawn = pixels;
+      at = { left, top };
     },
     getImageData: (left: number, top: number, width: number, height: number) => {
       const data = new Uint8ClampedArray(width * height * 4);
       for (let y = 0; y < Math.min(height, this.height - top); y += 1) {
         for (let x = 0; x < Math.min(width, this.width - left); x += 1) {
-          const from = ((top + y) * (drawn?.width ?? 0) + left + x) * 4;
+          const [column, row] = [left + x - at.left, top + y - at.top];
+          if (column < 0 || column >= (drawn?.width ?? 0)) continue;
+          const from = (row * (drawn?.width ?? 0) + column) * 4;
           data.set(drawn?.data.subarray(from, from + 4) ?? [], (y * width + x) * 4);
         }
       }
@@ -157,6 +161,13 @@ describe("useImagePair", () => {
 
     expect(result.current).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current.status).toBe("ready"));
+    const shown = result.current;
+    await act(async () => {
+      pending.resolve(blobOf("new"));
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+    expect(result.current).toBe(shown);
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     expect(revokeObjectURL).toHaveBeenCalledTimes(1);
   });
@@ -169,6 +180,10 @@ describe("useImagePair", () => {
     await waitFor(() =>
       expect(result.current).toMatchObject({ pair: { diff: { width: 2, height: 2, count: 1 } } }),
     );
+    const { pair } = result.current.status === "ready" ? result.current : { pair: null };
+    const reds = Array.from({ length: 4 }, (_, index) => pair?.diff?.data[index * 4]);
+    expect(reds.slice(0, 3)).toEqual([251, 251, 251]);
+    expect(reds[3]).not.toBe(251);
   });
 
   it("読み込む途中で離れたら、画像の URL を作らない", async () => {

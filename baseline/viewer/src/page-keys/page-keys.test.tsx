@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { isComposing, type PageKey, usePageKeys } from "./page-keys";
+import { isComposing, type PageKey, releasePointerFocus, usePageKeys } from "./page-keys";
 
 function Page({ onPageKey }: { readonly onPageKey: (pressed: PageKey) => boolean }) {
   usePageKeys(onPageKey);
@@ -113,15 +113,51 @@ describe("usePageKeys", () => {
     expect(onPageKey).not.toHaveBeenCalled();
   });
 
-  it.each(["1 行の欄", "複数行の欄", "選ぶ欄"])("%s に居ても、Ctrl+F は受け取る", (name) => {
+  it.each(
+    ["1 行の欄", "複数行の欄", "選ぶ欄"].flatMap((name) =>
+      ["f", "Enter"].map((key) => ({ name, key })),
+    ),
+  )("$name に居ても、Ctrl+$key は受け取る", ({ name, key }) => {
     const onPageKey = vi.fn(() => true);
     render(<Page onPageKey={onPageKey} />);
 
-    expect(fireEvent.keyDown(screen.getByLabelText(name), { key: "f", ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(screen.getByLabelText(name), { key, ctrlKey: true })).toBe(false);
 
     expect(onPageKey.mock.calls).toEqual([
-      [{ key: "f", repeated: false, shifted: false, withControl: true }],
+      [{ key, repeated: false, shifted: false, withControl: true }],
     ]);
+  });
+
+  it.each(["f", "Enter"])("Ctrl と Shift を一緒に押した %s は受け取らない", (key) => {
+    const onPageKey = vi.fn(() => true);
+    render(<Page onPageKey={onPageKey} />);
+
+    expect(fireEvent.keyDown(document.body, { key, ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(onPageKey).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl と矢印は受け取り、文字を入れる欄に居るあいだは文字の移動に任せる", () => {
+    const onPageKey = vi.fn(() => true);
+    render(<Page onPageKey={onPageKey} />);
+
+    fireEvent.keyDown(screen.getByLabelText("複数行の欄"), { key: "ArrowLeft", ctrlKey: true });
+    expect(onPageKey).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", ctrlKey: true });
+    expect(onPageKey.mock.calls).toEqual([
+      [{ key: "ArrowLeft", repeated: false, shifted: false, withControl: true }],
+    ]);
+  });
+
+  it.each(["Enter", " "])("ボタンに居るあいだの %j は、そのボタンに任せる", (key) => {
+    const onPageKey = vi.fn(() => true);
+    render(<Page onPageKey={onPageKey} />);
+
+    expect(fireEvent.keyDown(screen.getByRole("button", { name: "押せる所" }), { key })).toBe(true);
+    expect(onPageKey).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key });
+    expect(onPageKey).toHaveBeenCalledOnce();
   });
 
   it.each(["dialog", "alertdialog"])("%s を開いている間は受け取らない", (role) => {
@@ -157,5 +193,37 @@ describe("usePageKeys", () => {
     fireEvent.keyDown(document.body, { key: "d" });
 
     expect(onPageKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("releasePointerFocus", () => {
+  function press(name: string, detail: number): void {
+    const target = screen.getByLabelText(name);
+    target.focus();
+    releasePointerFocus(new MouseEvent("click", { detail }));
+  }
+
+  it("マウスで押したボタンから離れる", () => {
+    render(<button aria-label="押す所" type="button" />);
+
+    press("押す所", 1);
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it("キーで押したボタンには居続ける", () => {
+    render(<button aria-label="押す所" type="button" />);
+
+    press("押す所", 0);
+
+    expect(screen.getByLabelText("押す所")).toHaveFocus();
+  });
+
+  it("マウスで選んだ欄には居続ける", () => {
+    render(<textarea aria-label="欄" />);
+
+    press("欄", 1);
+
+    expect(screen.getByLabelText("欄")).toHaveFocus();
   });
 });

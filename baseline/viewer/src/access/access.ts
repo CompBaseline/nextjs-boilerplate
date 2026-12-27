@@ -52,6 +52,19 @@ export function takeAccess(page: Pick<Window, "history" | "location" | "sessionS
  * @param page - 今のウィンドウ
  * @param pullRequest - 開いた PR の番号
  */
-export function rememberPullRequest(page: Pick<Window, "history">, pullRequest: number): void {
-  page.history.replaceState(null, "", `#pr=${pullRequest}`);
+export function rememberPullRequest(
+  page: Pick<Window, "history" | "location">,
+  pullRequest: number,
+): void {
+  const fragment = `#pr=${pullRequest}`;
+  if (page.location.hash !== fragment) page.history.replaceState(null, "", fragment);
+}
+
+/**
+ * URL から PR の番号を外す。戻る操作の履歴は増やさない。
+ *
+ * @param page - 画面
+ */
+export function forgetPullRequest(page: Pick<Window, "history">): void {
+  page.history.replaceState(null, "", "#");
 }

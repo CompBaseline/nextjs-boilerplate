@@ -12,30 +12,45 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { errorMessage } from "../lib/error-message.js";
 import { assertPortFree } from "../lib/free-port.js";
 import { imagesRepository } from "../lib/images-repository.js";
-import { allowedOrigins, assertSingleAddress, isLoopback, originOf } from "./access.js";
+import {
+  allowedOrigins,
+  assertSingleAddress,
+  isLoopback,
+  originOf,
+  readOnlyReasonFor,
+} from "./access.js";
 import { collectComparison, collectImage, type Gh, type Repositories } from "./collect.js";
 import { createHandler } from "./handler.js";
 import { readOptions } from "./options.js";
+import { createReviewWriter, refusalIn, type Verdict } from "./review.js";
 import { createSession } from "./session.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const MAX_RESPONSE = 64 * 1_024 * 1_024;
 
+const JUDGE_INTERVAL_MS = 2_000;
+
 const run = promisify(execFile);
 
 /** ログイン済みの `gh` を呼ぶ。応答の上限は、置き場の一覧が収まる大きさにしてある。 */
-const gh: Gh = async (args) =>
-  (await run("gh", [...args], { cwd: ROOT, encoding: "buffer", maxBuffer: MAX_RESPONSE })).stdout;
+const gh: Gh = async (args, input) => {
+  const calling = run("gh", [...args], { cwd: ROOT, encoding: "buffer", maxBuffer: MAX_RESPONSE });
+  calling.child.stdin?.on("error", () => undefined);
+  calling.child.stdin?.end(input);
+
+  return (await calling).stdout;
+};
 
 /** 宛先と番号を確かめ、画面をビルドして、サーバーを立てる。 */
 async function main(): Promise<void> {
-  const { port, host, pullRequest } = readOptions(process.env);
+  const { port, host, pullRequest, write } = readOptions(process.env);
   const { address } = await lookup(host);
   assertSingleAddress(address);
   await assertPortFree(port, "VRT_COMPARE_PORT", address);
@@ -45,10 +60,20 @@ async function main(): Promise<void> {
   await buildViewer(assets);
 
   const token = randomBytes(32).toString("base64url");
+  const comparison = (number: number) => collectComparison(gh, repositories, number);
+  const readOnlyReason = readOnlyReasonFor(address, write, process.stdout.isTTY);
   const handler = createHandler({
+    repository: repositories.source,
+    readOnlyReason,
+    writer: createReviewWriter({
+      gh,
+      repositories,
+      comparison,
+      judge: (number, head) => judgeApproval(repositories.source, number, head),
+    }),
     policy: { origins: allowedOrigins(host, address, port), token },
     session: createSession({
-      comparison: (number) => collectComparison(gh, repositories, number),
+      comparison,
       image: (sha) => collectImage(gh, repositories.images, sha),
     }),
     assets,
@@ -63,7 +88,10 @@ async function main(): Promise<void> {
   const fragment = new URLSearchParams({ token, ...(pullRequest && { pr: pullRequest }) });
   const page = `${originOf(host, port)}/#${fragment}`;
   console.log(`\n基準画像の比較: ${page}\n`);
-  console.log("この URL を知っている人は画像を見られます。止めるときは Ctrl-C を押してください。");
+  const reach =
+    readOnlyReason === null ? "画像を見て、あなたの名前で投稿できます" : "画像を見られます";
+  console.log(`この URL を知っている人は${reach}。止めるときは Ctrl-C を押してください。`);
+  if (readOnlyReason !== null) console.log(readOnlyReason);
   if (!isLoopback(address)) {
     console.warn(
       "\n⚠️ 127.0.0.1 以外で待ち受けています。通信は暗号化されません。画像と合言葉は、同じネットワークから読まれることがあります。信頼できるネットワークか、VPN の宛先で使ってください。",
@@ -94,6 +122,35 @@ async function buildViewer(assets: string): Promise<void> {
     ["exec", "vite", "build", "--config", config, "--outDir", assets, "--emptyOutDir"],
     { cwd: ROOT },
   );
+}
+
+/**
+ * CI と同じ判定で、いまの画像が承認されているかを調べる。
+ *
+ * @remarks
+ * ラベルを付けた記録は、GitHub が遅れて返すことがある。承認されていなければ、間を空けて 2 回まで調べ直す。
+ *
+ * @param repository - PR のあるリポジトリ
+ * @param number - PR の番号
+ * @param head - PR の先頭のコミット
+ * @returns 判定
+ * @throws 判定まで進めなかったとき
+ */
+async function judgeApproval(repository: string, number: number, head: string): Promise<Verdict> {
+  const env = { ...process.env, GITHUB_REPOSITORY: repository, PR: String(number), HEAD_SHA: head };
+  const judge = () =>
+    run("pnpm", ["exec", "tsx", "scripts/baseline-store", "approval"], { cwd: ROOT, env }).then(
+      ({ stdout }) => ({ approved: true, message: stdout.trim() }),
+      (error: unknown) => refusalIn(error),
+    );
+
+  let verdict = await judge();
+  for (let retried = 0; !verdict.approved && retried < 2; retried += 1) {
+    await delay(JUDGE_INTERVAL_MS);
+    verdict = await judge();
+  }
+
+  return verdict;
 }
 
 /**

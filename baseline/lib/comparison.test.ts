@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { imageChanges, pointerMovement } from "./comparison";
+import { approvalBarrier, imageChanges, pointerMovement } from "./comparison";
 
 describe("pointerMovement", () => {
   it.each([
@@ -53,5 +53,22 @@ describe("imageChanges", () => {
     ]);
 
     expect(imageChanges(before, after)).toEqual([]);
+  });
+});
+
+describe("approvalBarrier", () => {
+  const approvable = { merged: false, open: true, movement: "moved" } as const;
+
+  it("開いている PR が画像を動かしていれば、承認を妨げない", () => {
+    expect(approvalBarrier(approvable)).toBeNull();
+  });
+
+  it.each([
+    { change: { merged: true, open: false }, reason: "merge 済みの PR のため" },
+    { change: { open: false }, reason: "閉じた PR のため" },
+    { change: { movement: "diverged" }, reason: "取り込み先の基準画像も動いているため" },
+    { change: { movement: "unmoved" }, reason: "基準画像が動いていないため" },
+  ] as const)("$reason、承認を妨げる", ({ change, reason }) => {
+    expect(approvalBarrier({ ...approvable, ...change })).toBe(reason);
   });
 });

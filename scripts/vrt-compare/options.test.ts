@@ -7,7 +7,20 @@ const env = { VRT_COMPARE_PORT: "6206", VRT_COMPARE_HOST: "127.0.0.1", PR: "7" }
 describe("readOptions", () => {
   // ----- 正常系 -----
   it("ポートと宛先と PR の番号を読む", () => {
-    expect(readOptions(env)).toEqual({ port: 6206, host: "127.0.0.1", pullRequest: "7" });
+    expect(readOptions(env)).toEqual({
+      port: 6206,
+      host: "127.0.0.1",
+      pullRequest: "7",
+      write: false,
+    });
+  });
+
+  it.each([
+    { given: undefined, write: false },
+    { given: "", write: false },
+    { given: "1", write: true },
+  ])("VRT_COMPARE_WRITE が $given なら、投稿の指定は $write", ({ given, write }) => {
+    expect(readOptions({ ...env, VRT_COMPARE_WRITE: given }).write).toBe(write);
   });
 
   it.each([undefined, ""])("PR が %j なら、番号を決めずに起動する", (PR) => {
@@ -30,6 +43,12 @@ describe("readOptions", () => {
 
   it.each(["0", "07", "7a", "#7", " 7"])("番号でない PR %j を断る", (PR) => {
     expect(() => readOptions({ ...env, PR })).toThrow("PR には番号を渡してください。");
+  });
+
+  it.each(["0", "true", " 1"])("投稿の指定として読めない %j を断る", (write) => {
+    expect(() => readOptions({ ...env, VRT_COMPARE_WRITE: write })).toThrow(
+      "VRT_COMPARE_WRITE には 1 を渡すか、何も渡さないでください。",
+    );
   });
 
   it.each([undefined, "http://127.0.0.1"])("宛先と読めない %j を断る", (host) => {

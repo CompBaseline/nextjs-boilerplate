@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import type { Comparison } from "../../../lib/comparison";
+import type { Comparison, OpenedComparison } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
 import { PAGE_SIZE } from "../paging/paging";
-import { ComparisonView } from "./comparison-view";
+import { ComparisonView, type ComparisonViewProps } from "./comparison-view";
 
 const client = {
-  open: vi.fn<CompareClient["open"]>(),
   image: vi.fn<CompareClient["image"]>(() => new Promise(() => undefined)),
+  comment: vi.fn<CompareClient["comment"]>(),
+  approve: vi.fn<CompareClient["approve"]>(),
 };
 
 function comparisonOf(count: number): Comparison {
@@ -21,6 +22,8 @@ function comparisonOf(count: number): Comparison {
     pullRequest: 7,
     title: "題",
     merged: false,
+    open: true,
+    head: "c",
     before: "a",
     after: "b",
     movement: count === 0 ? "unmoved" : "moved",
@@ -34,29 +37,49 @@ function comparisonOf(count: number): Comparison {
   };
 }
 
+function position(): HTMLElement {
+  const [first] = screen.getAllByRole("status");
+  if (first === undefined) throw new Error("枚数の表示がありません");
+
+  return first;
+}
+
+function openedOf(count: number): OpenedComparison {
+  return { comparison: comparisonOf(count), repository: "owner/name", readOnlyReason: null };
+}
+
 beforeEach(() => {
+  vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+  window.localStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
 });
 
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, "");
+});
+
+function show(opened: OpenedComparison, overrides: Partial<ComparisonViewProps> = {}) {
+  const calls = { onHelp: vi.fn(), onPosted: vi.fn(), onPostingChange: vi.fn() };
+  const props = { client, opened, posting: false, ...calls, ...overrides };
+
+  return { ...render(<ComparisonView {...props} />), ...calls, props };
+}
+
 describe("ComparisonView", () => {
   it("一覧で選んだ画像を開く", async () => {
-    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(3)} />);
-    expect(screen.getByRole("status")).toHaveTextContent("1 / 3 枚");
+    show(openedOf(3));
+    expect(position()).toHaveTextContent("1 / 3 枚");
 
     await userEvent.setup().click(screen.getByRole("button", { name: /image-3/ }));
 
-    expect(screen.getByRole("status")).toHaveTextContent("3 / 3 枚");
+    expect(position()).toHaveTextContent("3 / 3 枚");
   });
 
   it("↓ でページの最後の画像を越えると、一覧も次のページへ移る", async () => {
     const user = userEvent.setup();
-    render(
-      <ComparisonView
-        onSearch={vi.fn()}
-        client={client}
-        comparison={comparisonOf(PAGE_SIZE + 1)}
-      />,
-    );
+    show(openedOf(PAGE_SIZE + 1));
 
     await user.click(screen.getByRole("button", { name: new RegExp(`image-${PAGE_SIZE}変更`) }));
     await user.keyboard("{ArrowDown}");
@@ -68,7 +91,7 @@ describe("ComparisonView", () => {
   it("2 ページ目で選んだ名前の画像を開く", async () => {
     const user = userEvent.setup();
     const last = PAGE_SIZE + 2;
-    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(last)} />);
+    show(openedOf(last));
 
     await user.click(screen.getByRole("button", { name: "次のページ" }));
     client.image.mockClear();
@@ -80,30 +103,45 @@ describe("ComparisonView", () => {
     ]);
   });
 
-  it.each([
-    { name: "画像がある", count: 1 },
-    { name: "画像が無い", count: 0 },
-  ])("$name PR でも、番号と題を押すと、別の PR を開く操作を呼ぶ", async ({ count }) => {
-    const onSearch = vi.fn();
-    render(<ComparisonView client={client} comparison={comparisonOf(count)} onSearch={onSearch} />);
-
-    await userEvent.setup().click(screen.getByRole("button", { name: "#7 題" }));
-
-    expect(onSearch).toHaveBeenCalledOnce();
-  });
-
   it("アクセシビリティの違反が無い", async () => {
-    const { container } = render(
-      <ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(3)} />,
-    );
+    const { container } = show(openedOf(3));
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("動いた画像が無ければ、知らせだけを出す", () => {
-    render(<ComparisonView onSearch={vi.fn()} client={client} comparison={comparisonOf(0)} />);
+    show(openedOf(0));
 
     expect(screen.getByText("この PR で動いた基準画像はありません")).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  });
+
+  it("投稿の確認を出す指示を受けたら、書いたものを送り、送り終えたら伝える", async () => {
+    const user = userEvent.setup();
+    client.comment.mockResolvedValueOnce();
+    const { onPosted, rerender, props } = show(openedOf(1));
+    await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+    await user.keyboard("余白");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    rerender(<ComparisonView {...props} posting={true} />);
+    await user.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(client.comment.mock.lastCall?.[1]).toMatchObject([{ text: "余白" }]);
+    expect(onPosted).toHaveBeenCalledOnce();
+  });
+
+  it("投稿の確認で「いいえ」を選ぶと、閉じるよう頼む", async () => {
+    const { onPostingChange } = show(openedOf(1), { posting: true });
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "いいえ" }));
+
+    expect(onPostingChange.mock.calls).toEqual([[false]]);
+  });
+
+  it("見るだけの起動なら、確認でその理由を伝える", () => {
+    show({ ...openedOf(1), readOnlyReason: "投稿できません。" }, { posting: true });
+
+    expect(screen.getByText("投稿できません。")).toBeInTheDocument();
   });
 });

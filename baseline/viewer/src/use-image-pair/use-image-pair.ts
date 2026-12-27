@@ -42,7 +42,7 @@ const LOADING: ImagePairState = { status: "loading" };
  * @returns 読み込みの状態。画像が替わったら、読み終えるまで `loading` に戻る
  */
 export function useImagePair(
-  client: CompareClient,
+  client: Pick<CompareClient, "image">,
   comparisonKey: string,
   image: ImageChange,
 ): ImagePairState {

@@ -12,6 +12,8 @@ const comparison: Comparison = {
   pullRequest: 7,
   title: "題",
   merged: false,
+  open: true,
+  head: "c",
   before: "a",
   after: "b",
   movement: "moved",

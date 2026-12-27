@@ -10,6 +10,7 @@ import {
   isAllowedHost,
   isLoopback,
   originOf,
+  readOnlyReasonFor,
 } from "./access";
 
 const policy: AccessPolicy = { origins: ["http://127.0.0.1:6206"], token: "合言葉" };
@@ -125,4 +126,22 @@ describe("isAllowedCall", () => {
       expect(isAllowedCall({ ...call, origin }, policy)).toBe(false);
     },
   );
+});
+
+describe("readOnlyReasonFor", () => {
+  it.each([
+    { address: "127.0.0.1", write: false },
+    { address: "::1", write: false },
+    { address: "192.0.2.1", write: true },
+  ])("$address で write=$write なら、端末から起動していれば投稿できる", ({ address, write }) => {
+    expect(readOnlyReasonFor(address, write, true)).toBeNull();
+  });
+
+  it("ほかの機械に届く宛先では、指定しなければ投稿させない", () => {
+    expect(readOnlyReasonFor("192.0.2.1", false, true)).toContain("VRT_COMPARE_WRITE=1");
+  });
+
+  it("端末から起動していなければ、指定しても投稿させない", () => {
+    expect(readOnlyReasonFor("127.0.0.1", true, false)).toContain("端末から起動していない");
+  });
 });

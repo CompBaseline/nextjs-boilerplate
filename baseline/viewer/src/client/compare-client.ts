@@ -1,11 +1,21 @@
-import type { Comparison } from "../../../lib/comparison";
+import type { OpenedComparison } from "../../../lib/comparison";
+import type { ReviewComment } from "../../../lib/review-comment";
+
+/** baseline-approve の判定と、その理由。 */
+export type Verdict = { readonly approved: boolean; readonly message: string };
 
 /** 比較のサーバーの呼び出し。失敗は、画面に出せる文面の Error で投げる。 */
 export type CompareClient = {
   /** PR を開き、比較の結果を返す。 */
-  readonly open: (pullRequest: number) => Promise<Comparison>;
+  readonly open: (pullRequest: number) => Promise<OpenedComparison>;
   /** 比較に出てくる画像を取る。同じ比較の中では、同じ画像を取り直さない。 */
   readonly image: (key: string, sha: string) => Promise<Blob>;
+  /** コメントを投稿する。もう投稿したコメントは、送り直しても増えない。 */
+  readonly comment: (key: string, comments: readonly ReviewComment[]) => Promise<void>;
+  /** baseline-approve を付け、判定を返す。 */
+  readonly approve: (key: string) => Promise<Verdict>;
+  /** 画像を手放し、サーバーにも手放させる。届かなくても、失敗を伝えない。 */
+  readonly release: () => void;
 };
 
 /**
@@ -19,16 +29,22 @@ export function createCompareClient(token: string): CompareClient {
   const headers = { "x-vrt-compare-token": token };
   let held: { readonly key: string; readonly blobs: Map<string, Promise<Blob>> } | null = null;
 
-  return {
-    open: async (pullRequest) => {
-      const response = await call("/api/comparison", {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ pullRequest }),
-      });
+  /**
+   * JSON の本文を送る。
+   *
+   * @param path - 呼び出す位置
+   * @param body - 送る中身
+   * @returns 成功した応答
+   */
+  const post = (path: string, body: unknown) =>
+    call(path, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
 
-      return response.json();
-    },
+  return {
+    open: async (pullRequest) => (await post("/api/comparison", { pullRequest })).json(),
     image: (key, sha) => {
       if (held?.key !== key) held = { key, blobs: new Map() };
       const { blobs } = held;
@@ -42,6 +58,14 @@ export function createCompareClient(token: string): CompareClient {
       loading.catch(() => blobs.delete(sha));
 
       return loading;
+    },
+    comment: async (key, comments) => {
+      await post("/api/comments", { key, comments });
+    },
+    approve: async (key) => (await post("/api/approval", { key })).json(),
+    release: () => {
+      held = null;
+      post("/api/release", {}).catch(() => undefined);
     },
   };
 }

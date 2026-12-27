@@ -22,6 +22,8 @@ export type SearchDialogProps = {
   readonly loading: boolean;
   /** 読み込めなかった理由。無ければ null。 */
   readonly failure: string | null;
+  /** 直前に投稿したものを伝える文。無ければ null。 */
+  readonly notice: string | null;
   /** はじめから欄に入れておく番号。無ければ null。 */
   readonly initialPullRequest: number | null;
   /** 閉じる操作をしたときに呼ぶ。 */
@@ -35,6 +37,7 @@ export function SearchDialog({
   open,
   loading,
   failure,
+  notice,
   initialPullRequest,
   onOpenChange,
   onSearch,
@@ -64,6 +67,12 @@ export function SearchDialog({
           <DialogTitle>PR を開く</DialogTitle>
           <DialogDescription>この PR で動いた基準画像を集めます。</DialogDescription>
         </DialogHeader>
+        {notice === null ? null : (
+          <Alert>
+            <AlertTitle>投稿しました</AlertTitle>
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        )}
         <form className="flex items-end gap-2" onSubmit={submit}>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <label className="text-sm" htmlFor={id}>
@@ -91,6 +100,9 @@ export function SearchDialog({
             <KeyLabel label="読み込む" shortcut="Enter" />
           </Button>
         </form>
+        <p className="sr-only" role="status">
+          {loading ? "画像を集めています。" : ""}
+        </p>
         {problem === null || loading ? null : (
           <Alert variant="destructive">
             <AlertTitle>読み込めませんでした</AlertTitle>

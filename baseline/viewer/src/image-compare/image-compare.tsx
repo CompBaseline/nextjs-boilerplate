@@ -5,17 +5,27 @@ import { Toggle } from "@/components/design-system/action/toggle/toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
+import { ApproveToggle } from "../approve-toggle/approve-toggle";
 import type { CompareClient } from "../client/compare-client";
-import { HelpDialog } from "../help-dialog/help-dialog";
+import { CommentBox } from "../comment-box/comment-box";
 import { imageName } from "../image-list/image-list";
 import { ImageStage, type StageView } from "../image-stage/image-stage";
 import { KeyLabel } from "../key-label/key-label";
 import { usePageKeys } from "../page-keys/page-keys";
+import {
+  isAccepted,
+  markSeen,
+  removeComment,
+  restoreComment,
+  setAccepted,
+  writeComment,
+} from "../review/review";
 import { type ImagePairState, useImagePair } from "../use-image-pair/use-image-pair";
+import type { ReviewState } from "../use-review/use-review";
 
-export type ImageCompareProps = {
+export type ImageCompareProps = ReviewState & {
   /** 比較のサーバーの呼び出し。 */
-  readonly client: CompareClient;
+  readonly client: Pick<CompareClient, "image">;
   /** 開いている比較。 */
   readonly comparison: Comparison;
   /** 見せる画像。`selected` の位置の画像を渡す。 */
@@ -24,9 +34,10 @@ export type ImageCompareProps = {
   readonly selected: number;
   /** 隣の画像へ移るときに呼ぶ。渡す位置は、必ず一覧の中にある。 */
   readonly onSelect: (index: number) => void;
+  readonly onHelp: () => void;
 };
 
-/** Shift と一緒に押したときに、画像の面を動かす量（px）。 */
+/** Ctrl か Shift と一緒に押したときに、画像の面を動かす量（px）。 */
 const SCROLL_STEPS: ReadonlyMap<string, ScrollToOptions> = new Map([
   ["ArrowLeft", { left: -80 }],
   ["ArrowRight", { left: 80 }],
@@ -43,13 +54,25 @@ type Shown = { readonly path: string; readonly view: StageView };
  * @remarks
  * 次の画像を先に読んでおく。その失敗は伝えず、移ったときの読み込みに任せる。
  */
-export function ImageCompare({ client, comparison, image, selected, onSelect }: ImageCompareProps) {
+export function ImageCompare({
+  client,
+  comparison,
+  image,
+  selected,
+  review,
+  changeReview,
+  saved,
+  onSelect,
+  onHelp,
+}: ImageCompareProps) {
   const { images, key } = comparison;
   const state = useImagePair(client, key, image);
   const [shown, setShown] = useState<Shown | null>(null);
   const [fit, setFit] = useState(true);
-  const [helping, setHelping] = useState(false);
   const stage = useRef<HTMLElement>(null);
+  const commentField = useRef<HTMLTextAreaElement>(null);
+  const accepted = isAccepted(review, image);
+  const ready = state.status === "ready";
   const comparable = image.kind === "changed";
   const following = images[selected + 1];
   const initialView = image.after === null ? "before" : "after";
@@ -60,6 +83,10 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
       if (sha) client.image(key, sha).catch(() => undefined);
     }
   }, [client, key, following]);
+
+  useEffect(() => {
+    if (ready) changeReview((current) => markSeen(current, image));
+  }, [ready, changeReview, image]);
 
   /**
    * 見せ方を替える。片方しか無い画像では替えない。
@@ -79,6 +106,14 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
   const move = (step: number) => {
     if (images[selected + step] !== undefined) onSelect(selected + step);
   };
+  /** 承認を付け外しする。付けたときは次の画像へ移る。画像が見えていなければ何もしない。 */
+  const toggleAccepted = () => {
+    if (!ready) return;
+    changeReview((current) => setAccepted(current, image, !accepted));
+    if (!accepted) move(1);
+  };
+  /** 見ている画像へのコメントを消す。 */
+  const remove = () => changeReview((current) => removeComment(current, image));
   const actions = new Map<string, () => void>([
     ["ArrowLeft", () => show("before")],
     ["ArrowRight", () => show("after")],
@@ -86,16 +121,19 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
     ["ArrowDown", () => move(1)],
     ["d", toggleDiff],
     ["f", () => setFit(!fit)],
-    ["h", () => setHelping(true)],
+    [" ", () => commentField.current?.focus()],
+    ["Enter", toggleAccepted],
+    ["Delete", remove],
+    ["Backspace", remove],
   ]);
 
   usePageKeys(({ key: pressed, repeated, shifted, withControl }) => {
-    if (withControl) return false;
-    const step = shifted ? SCROLL_STEPS.get(pressed) : undefined;
+    const step = shifted || withControl ? SCROLL_STEPS.get(pressed) : undefined;
     if (step !== undefined) {
       stage.current?.scrollBy(step);
       return true;
     }
+    if (withControl) return false;
     const act = actions.get(pressed);
     if (act === undefined) return false;
     if (!repeated || pressed.startsWith("Arrow")) act();
@@ -159,13 +197,7 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
         >
           <KeyLabel label="下の画像" shortcut="↓" />
         </Button>
-        <Button
-          aria-keyshortcuts="H"
-          onClick={() => setHelping(true)}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
+        <Button aria-keyshortcuts="H" onClick={onHelp} size="sm" type="button" variant="outline">
           <KeyLabel label="ヘルプ" shortcut="H" />
         </Button>
         <p className="ml-auto text-muted-foreground text-sm" role="status">
@@ -174,7 +206,24 @@ export function ImageCompare({ client, comparison, image, selected, onSelect }: 
         </p>
       </div>
       <StageBody fit={fit} image={image} scrollRef={stage} state={state} view={view} />
-      <HelpDialog onOpenChange={setHelping} open={helping} />
+      <section
+        aria-label="コメントと承認"
+        className="flex shrink-0 items-end gap-3 border-border border-t px-4 pt-1 pb-3"
+      >
+        <CommentBox
+          fieldRef={commentField}
+          key={image.path}
+          onRemove={remove}
+          onRestore={() => changeReview((current) => restoreComment(current, image))}
+          onWrite={(text) =>
+            changeReview((current) => writeComment(current, comparison, image, text))
+          }
+          removed={review.removed[image.path] !== undefined}
+          saved={saved}
+          text={review.comments[image.path]?.text ?? ""}
+        />
+        <ApproveToggle accepted={accepted} disabled={!ready} onToggle={toggleAccepted} />
+      </section>
     </main>
   );
 }

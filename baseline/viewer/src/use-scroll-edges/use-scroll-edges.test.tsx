@@ -83,13 +83,20 @@ describe("useScrollEdges", () => {
   });
 
   it("画面を離れたら、測るのをやめる", () => {
+    const added = vi.spyOn(HTMLElement.prototype, "addEventListener");
     const { unmount } = render(<Area />);
-    const removed = vi.spyOn(screen.getByTestId("area"), "removeEventListener");
+    const area = screen.getByTestId("area");
+    const measure = added.mock.calls.find(
+      ([type], index) => type === "scroll" && added.mock.contexts[index] === area,
+    )?.[1];
+    added.mockRestore();
+    const removed = vi.spyOn(area, "removeEventListener");
 
     unmount();
 
     expect(disconnect).toHaveBeenCalledOnce();
-    expect(removed).toHaveBeenCalledWith("scroll", expect.any(Function));
+    expect(removed).toHaveBeenCalledWith("scroll", measure);
+    expect(measure).toBeInstanceOf(Function);
   });
 
   it("測る面が無ければ、どちらにも続きは無いと答える", () => {

@@ -4,10 +4,11 @@ import { cn } from "@/components/cn";
 import { Button } from "@/components/design-system/action/button/button";
 import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import { Badge } from "@/components/design-system/display/badge/badge";
-import { ArrowDownIcon, ArrowUpIcon } from "@/components/icon";
+import { ArrowDownIcon, ArrowUpIcon, MessageCircleIcon } from "@/components/icon";
 
 import type { ImageChange } from "../../../lib/comparison";
 import { PAGE_SIZE, pageOf } from "../paging/paging";
+import { hasComment, isAccepted, type Review } from "../review/review";
 import { useScrollEdges } from "../use-scroll-edges/use-scroll-edges";
 
 const KIND = {
@@ -21,12 +22,14 @@ export type ImageListProps = {
   readonly images: readonly ImageChange[];
   /** 選んでいる画像の位置。この画像のあるページを出す。 */
   readonly selected: number;
+  /** 承認とコメントの印を付けるための、書いたもの。 */
+  readonly review: Review;
   /** 画像を選んだときと、ページを送ったときに呼ぶ。ページを送ったときは、送った先の先頭の位置を渡す。 */
   readonly onSelect: (index: number) => void;
 };
 
 /** 動いた画像を、種類ごとの枚数と一緒に並べる。 */
-export function ImageList({ images, selected, onSelect }: ImageListProps) {
+export function ImageList({ images, selected, review, onSelect }: ImageListProps) {
   const page = pageOf(selected, images.length);
   const list = useRef<HTMLOListElement>(null);
   const area = useRef<HTMLElement>(null);
@@ -63,22 +66,47 @@ export function ImageList({ images, selected, onSelect }: ImageListProps) {
             {images.slice(page.start, page.end).map((image, offset) => {
               const index = page.start + offset;
               const chosen = index === selected;
+              const accepted = isAccepted(review, image);
 
               return (
                 <li key={image.path}>
                   <button
                     aria-current={chosen}
                     className={cn(
-                      "flex w-full flex-col items-start gap-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
-                      chosen && "bg-accent text-accent-foreground",
+                      "flex w-full items-start gap-2 rounded-md border-l-4 border-transparent px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-active",
+                      chosen && "border-active bg-accent text-accent-foreground",
+                      accepted && "text-muted-foreground",
                     )}
                     onClick={() => onSelect(index)}
                     type="button"
                   >
-                    <span className="break-all">{imageName(image.path)}</span>
-                    <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                      <Badge variant={KIND[image.kind].variant}>{KIND[image.kind].label}</Badge>
-                      {imageArea(image.path)}
+                    <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                      <span className="break-all">{imageName(image.path)}</span>
+                      <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+                        <Badge
+                          className={cn(accepted && "text-muted-foreground")}
+                          variant={accepted ? "outline" : KIND[image.kind].variant}
+                        >
+                          {KIND[image.kind].label}
+                        </Badge>
+                        {imageArea(image.path)}
+                      </span>
+                    </span>
+                    <span className="flex w-5 shrink-0 flex-col items-center gap-1">
+                      <span className="h-5 text-base leading-tight">
+                        {accepted ? (
+                          <>
+                            <span aria-hidden="true">☆</span>
+                            <span className="sr-only">承認済み</span>
+                          </>
+                        ) : null}
+                      </span>
+                      {hasComment(review, image) ? (
+                        <>
+                          <MessageCircleIcon aria-hidden="true" className="size-4" />
+                          <span className="sr-only">コメントあり</span>
+                        </>
+                      ) : null}
                     </span>
                   </button>
                 </li>

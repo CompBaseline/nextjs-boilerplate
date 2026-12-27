@@ -67,6 +67,30 @@ export function isLoopback(address: string): boolean {
 }
 
 /**
+ * 投稿できない起動なら、その理由を返す。
+ *
+ * @remarks
+ * 端末から起動したときだけ投稿できるのは、エージェントが裏で起動した画面から、人の名前で投稿させないためである。
+ *
+ * @param address - 待ち受ける IP アドレス
+ * @param write - ほかの機械に届く宛先でも投稿すると指定したか
+ * @param hasTerminal - 端末から起動したか
+ * @returns 理由。投稿できるなら null
+ */
+export function readOnlyReasonFor(
+  address: string,
+  write: boolean,
+  hasTerminal: boolean,
+): string | null {
+  if (!hasTerminal) {
+    return "端末から起動していないため、投稿できません。端末で make vrt-compare を実行すると投稿できます。";
+  }
+  if (isLoopback(address) || write) return null;
+
+  return "127.0.0.1 以外で待ち受けているため、投稿できません。VRT_COMPARE_WRITE=1 を足して起動すると投稿できます。";
+}
+
+/**
  * この画面を開ける origin を並べる。
  *
  * @param host - 渡された宛先

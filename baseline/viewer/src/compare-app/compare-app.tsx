@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/design-system/action/button/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
-import type { Comparison } from "../../../lib/comparison";
-import { rememberPullRequest } from "../access/access";
+import type { OpenedComparison } from "../../../lib/comparison";
+import { forgetPullRequest, rememberPullRequest } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
-import { usePageKeys } from "../page-keys/page-keys";
+import { HelpDialog } from "../help-dialog/help-dialog";
+import { KeyLabel } from "../key-label/key-label";
+import { releasePointerFocus, usePageKeys } from "../page-keys/page-keys";
 import { ScreenHeader } from "../screen-header/screen-header";
 import { SearchDialog } from "../search-dialog/search-dialog";
 import { ComparisonView } from "./comparison-view";
@@ -15,7 +18,7 @@ type Screen =
   | { readonly status: "idle" }
   | { readonly status: "loading"; readonly pullRequest: number }
   | { readonly status: "failed"; readonly message: string }
-  | { readonly status: "ready"; readonly comparison: Comparison };
+  | { readonly status: "ready"; readonly opened: OpenedComparison };
 
 export type CompareAppProps = {
   /** 比較のサーバーの呼び出し。 */
@@ -32,7 +35,12 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
       : { status: "loading", pullRequest: initialPullRequest },
   );
   const [searching, setSearching] = useState(initialPullRequest === null);
+  const [posting, setPosting] = useState(false);
+  const [helping, setHelping] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const requests = useRef(0);
+  const opened = screen.status === "ready" ? screen.opened : null;
+  const postable = opened !== null && opened.comparison.images.length > 0;
 
   /**
    * PR を開き、結果を画面に出す。待つ間に別の PR を開いたら、前の結果は使わない。
@@ -43,11 +51,12 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
     async (pullRequest: number) => {
       const request = ++requests.current;
       try {
-        const comparison = await client.open(pullRequest);
+        const opened = await client.open(pullRequest);
         if (request !== requests.current) return;
         rememberPullRequest(window, pullRequest);
-        setScreen({ status: "ready", comparison });
+        setScreen({ status: "ready", opened });
         setSearching(false);
+        setNotice(null);
       } catch (error) {
         if (request !== requests.current) return;
         const message = error instanceof Error ? error.message : "読み込めませんでした。";
@@ -61,9 +70,17 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
     if (initialPullRequest !== null) void load(initialPullRequest);
   }, [initialPullRequest, load]);
 
-  usePageKeys(({ key, withControl }) => {
-    if (key !== "f" || !withControl) return false;
-    setSearching(true);
+  useEffect(() => {
+    window.addEventListener("click", releasePointerFocus, { capture: true });
+
+    return () => window.removeEventListener("click", releasePointerFocus, { capture: true });
+  }, []);
+
+  usePageKeys(({ key, withControl, repeated }) => {
+    if (withControl && key === "f") setSearching(true);
+    else if (withControl && key === "Enter" && postable) setPosting((shown) => shown || !repeated);
+    else if (!withControl && key === "h") setHelping((shown) => shown || !repeated);
+    else return false;
     return true;
   });
 
@@ -76,28 +93,63 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
     setScreen({ status: "loading", pullRequest });
     void load(pullRequest);
   };
+  /**
+   * 投稿し終えた PR を片付け、次の番号を待つ。
+   *
+   * @param summary - 送ったものを伝える文
+   */
+  const finish = (summary: string) => {
+    client.release();
+    forgetPullRequest(window);
+    setPosting(false);
+    setScreen({ status: "idle" });
+    setNotice(summary);
+    setSearching(true);
+  };
   /** 番号を入れるダイアログを出す。 */
   const openSearch = () => setSearching(true);
 
   return (
     <div className="flex h-dvh flex-col">
+      <ScreenHeader
+        onSearch={openSearch}
+        pullRequest={
+          opened === null
+            ? null
+            : { number: opened.comparison.pullRequest, title: opened.comparison.title }
+        }
+      >
+        <Button
+          aria-keyshortcuts="Control+Enter"
+          disabled={!postable}
+          onClick={() => setPosting(true)}
+          pending={screen.status === "loading"}
+          pendingLabel="画像を集めています"
+          size="sm"
+          type="button"
+        >
+          <KeyLabel label="全て投稿" shortcut="Ctrl+Enter" />
+        </Button>
+      </ScreenHeader>
       {screen.status === "ready" ? (
         <ComparisonView
           client={client}
-          comparison={screen.comparison}
-          key={screen.comparison.key}
-          onSearch={openSearch}
+          key={screen.opened.comparison.key}
+          onHelp={() => setHelping(true)}
+          onPosted={finish}
+          onPostingChange={setPosting}
+          opened={screen.opened}
+          posting={posting}
         />
       ) : (
-        <>
-          <ScreenHeader onSearch={openSearch} pullRequest={null} />
-          <ScreenBody screen={screen} />
-        </>
+        <ScreenBody screen={screen} />
       )}
+      <HelpDialog onOpenChange={setHelping} open={helping} />
       <SearchDialog
         failure={screen.status === "failed" ? screen.message : null}
         initialPullRequest={initialPullRequest}
         loading={screen.status === "loading"}
+        notice={notice}
         onOpenChange={setSearching}
         onSearch={search}
         open={searching}

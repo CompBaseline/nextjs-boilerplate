@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Button } from "@/components/design-system/action/button/button";
 
 import { KeyLabel } from "../key-label/key-label";
@@ -7,10 +9,12 @@ export type ScreenHeaderProps = {
   readonly pullRequest: { readonly number: number; readonly title: string } | null;
   /** 別の PR を開く操作をしたときに呼ぶ。 */
   readonly onSearch: () => void;
+  /** 見出しの右の端に置く操作。 */
+  readonly children?: ReactNode;
 };
 
 /** 画面の見出し。開いている PR の番号と題は、別の PR を開くボタンも兼ねる。 */
-export function ScreenHeader({ pullRequest, onSearch }: ScreenHeaderProps) {
+export function ScreenHeader({ pullRequest, onSearch, children }: ScreenHeaderProps) {
   return (
     <header className="flex items-center gap-4 border-border border-b px-4 py-2">
       <h1 className="shrink-0 font-semibold text-lg">基準画像の比較</h1>
@@ -31,6 +35,7 @@ export function ScreenHeader({ pullRequest, onSearch }: ScreenHeaderProps) {
           </span>
         )}
       </Button>
+      <div className="ml-auto shrink-0">{children}</div>
     </header>
   );
 }

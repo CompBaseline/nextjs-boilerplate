@@ -77,6 +77,8 @@ describe("collectComparison", () => {
       pullRequest: 7,
       title: "題",
       merged: false,
+      open: true,
+      head: HEAD,
       before: OLD,
       after: NEW,
       movement: "moved",
@@ -94,6 +96,8 @@ describe("collectComparison", () => {
 
     expect(await collectComparison(gh, repositories, 7)).toMatchObject({
       merged: true,
+      open: false,
+      head: HEAD,
       before: OLD,
       after: NEW,
     });
@@ -114,6 +118,7 @@ describe("collectComparison", () => {
 
     expect(await collectComparison(gh, repositories, 7)).toMatchObject({
       merged: false,
+      open: false,
       before: OLD,
       after: NEW,
     });

@@ -7,7 +7,7 @@ import {
 import { STORE_PATH } from "../../baseline/lib/store.js";
 
 /** `gh` を引数で呼び、標準出力をそのまま返す。失敗は、`stderr` を持つ Error で投げる。 */
-export type Gh = (args: readonly string[]) => Promise<Buffer>;
+export type Gh = (args: readonly string[], input?: string) => Promise<Buffer>;
 
 /** 読みに行くリポジトリ。どちらも `owner/repo` の綴り。 */
 export type Repositories = {
@@ -21,6 +21,7 @@ export type Repositories = {
 type PullRequest = {
   readonly title: string;
   readonly merged: boolean;
+  readonly open: boolean;
   /** PR の先頭のコミット。 */
   readonly head: string;
   /** 比べる相手にする、取り込み先のコミット。 */
@@ -85,6 +86,8 @@ export async function collectComparison(
     pullRequest: number,
     title: pull.title,
     merged: pull.merged,
+    open: pull.open,
+    head: pull.head,
     before: pointers.base,
     after: pointers.head,
     movement,
@@ -125,6 +128,7 @@ export async function collectImage(gh: Gh, images: string, sha: string): Promise
 async function readPullRequest(gh: Gh, source: string, number: number): Promise<PullRequest> {
   const pull = await json(gh, `repos/${source}/pulls/${number}`);
   const merged = pull.merged === true;
+  const open = pull.state === "open";
   const title = text(pull.title);
   const head = shaOf(pull.head);
 
@@ -132,15 +136,21 @@ async function readPullRequest(gh: Gh, source: string, number: number): Promise<
     const commit = await json(gh, `repos/${source}/commits/${shaText(pull.merge_commit_sha)}`);
     const parents: unknown = commit.parents;
 
-    return { title, merged, head, base: shaOf(Array.isArray(parents) ? parents[0] : undefined) };
+    return {
+      title,
+      merged,
+      open,
+      head,
+      base: shaOf(Array.isArray(parents) ? parents[0] : undefined),
+    };
   }
 
-  if (pull.state !== "open") return { title, merged, head, base: shaOf(pull.base) };
+  if (!open) return { title, merged, open, head, base: shaOf(pull.base) };
 
   const branch = text(record(pull.base).ref);
   const tip = await json(gh, `repos/${source}/commits/${encodeURIComponent(`heads/${branch}`)}`);
 
-  return { title, merged, head, base: shaOf(tip) };
+  return { title, merged, open, head, base: shaOf(tip) };
 }
 
 /**

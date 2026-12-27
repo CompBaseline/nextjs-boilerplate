@@ -12,10 +12,12 @@ import { setImmediate } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Comparison } from "../../baseline/lib/comparison";
+import type { ReviewComment } from "../../baseline/lib/review-comment";
 import { createCompareClient } from "../../baseline/viewer/src/client/compare-client";
 import viewerConfig from "../../baseline/viewer/vite.config.mjs";
 import { TOKEN_HEADER } from "./access";
 import { createHandler, type HandlerOptions, STYLE_NONCE_PLACEHOLDER } from "./handler";
+import type { ReviewWriter } from "./review";
 import { createSession, type Session } from "./session";
 
 const ORIGIN = "http://127.0.0.1:6206";
@@ -28,14 +30,26 @@ type Call = {
   readonly body?: readonly string[];
 };
 
+function sessionStub() {
+  return { open: vi.fn(), image: vi.fn(), opened: vi.fn(), release: vi.fn() };
+}
+
 function handlerOptions(overrides: Partial<HandlerOptions> = {}) {
-  const session = { open: vi.fn(), image: vi.fn() };
+  const session = sessionStub();
+  const writer = {
+    comment: vi.fn<ReviewWriter["comment"]>(async () => undefined),
+    approve: vi.fn<ReviewWriter["approve"]>(),
+  };
   const readAsset = vi.fn(async (file: string) => Buffer.from(file));
 
   return {
     session,
+    writer,
     readAsset,
     options: {
+      writer,
+      repository: "owner/name",
+      readOnlyReason: null,
       policy: { origins: [ORIGIN], token: "合言葉" },
       session,
       assets: ASSETS,
@@ -79,6 +93,45 @@ async function send(options: HandlerOptions, call: Call) {
 function open(...body: readonly string[]) {
   return { method: "POST", url: "/api/comparison", body };
 }
+
+function post(name: string, body: unknown) {
+  return { method: "POST", url: `/api/${name}`, body: [JSON.stringify(body)] };
+}
+
+function directives(headers: OutgoingHttpHeaders | undefined): Record<string, string> {
+  return Object.fromEntries(
+    String(headers?.["content-security-policy"])
+      .split("; ")
+      .map((directive) => {
+        const [name = "", ...values] = directive.split(" ");
+
+        return [name, values.join(" ")];
+      }),
+  );
+}
+
+const SHA = "a".repeat(40);
+
+const comment: ReviewComment = {
+  path: "story/a.png",
+  text: "x",
+  before: null,
+  after: { pointer: SHA, sha: SHA },
+};
+
+const shown: Comparison = {
+  key: "7:a:b",
+  pullRequest: 7,
+  title: "t",
+  merged: false,
+  open: true,
+  head: "c",
+  before: "a",
+  after: "b",
+  movement: "moved",
+  pointerPullRequest: null,
+  images: [{ path: "story/a.png", kind: "added", before: null, after: SHA }],
+};
 
 function paddedBody(size: number): string {
   const [start, end] = ['{"pullRequest":7,"pad":"', '"}'];
@@ -145,7 +198,9 @@ describe("createHandler", () => {
 
     for (let count = 0; count < 2; count += 1) {
       const { body, headers } = await send(options, {});
-      const nonce = /'nonce-([\w-]{22})'/.exec(String(headers?.["content-security-policy"]))?.[1];
+      const { "style-src": styles, ...others } = directives(headers);
+      const nonce = /^'self' 'nonce-([\w-]{22})'$/.exec(styles ?? "")?.[1];
+      expect(Object.values(others).join(" ")).not.toContain("nonce");
       expect(String(body)).toBe(`<meta nonce="${nonce}"><link nonce="${nonce}">`);
       nonces.push(String(nonce));
     }
@@ -153,7 +208,8 @@ describe("createHandler", () => {
     expect(new Set(nonces).size).toBe(2);
     const script = await send(options, { url: "/assets/index.js" });
     expect(String(script.body)).toBe(page);
-    expect(script.headers?.["content-security-policy"]).toContain("style-src 'self';");
+    expect(directives(script.headers)["style-src"]).toBe("'self'");
+    expect(String(script.headers?.["content-security-policy"])).not.toContain("nonce");
   });
 
   it("ビルドした画面が nonce の場所に置く文字は、応答で置き換える文字と同じ", () => {
@@ -173,7 +229,7 @@ describe("createHandler", () => {
 
     expect(await send(options, open('{"pullRequest":7}'))).toMatchObject({
       status: 200,
-      body: '{"key":"7:a:b"}',
+      body: '{"comparison":{"key":"7:a:b"},"repository":"owner/name","readOnlyReason":null}',
     });
     expect(session.open).toHaveBeenCalledWith(7);
   });
@@ -206,6 +262,8 @@ describe("createHandler", () => {
       pullRequest: 7,
       title: "題",
       merged: false,
+      open: true,
+      head: "c",
       before: "a",
       after: "b",
       movement: "moved",
@@ -222,7 +280,11 @@ describe("createHandler", () => {
     );
     const client = createCompareClient("token");
 
-    expect(await client.open(7)).toEqual(comparison);
+    expect(await client.open(7)).toEqual({
+      comparison,
+      repository: "owner/name",
+      readOnlyReason: null,
+    });
     expect(await (await client.image("7:a:b", "old")).text()).toBe("old");
     expect(await (await client.image("7:a:b", "new")).text()).toBe("new");
     await expect(client.image("7:a:b", "other")).rejects.toThrow(
@@ -230,8 +292,107 @@ describe("createHandler", () => {
     );
   });
 
+  it("コメントを、開いている比較へ投稿する", async () => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+
+    expect(
+      (await send(options, post("comments", { key: "7:a:b", comments: [comment] }))).status,
+    ).toBe(200);
+    expect(session.opened).toHaveBeenCalledWith("7:a:b");
+    expect(writer.comment.mock.calls).toEqual([[shown, [comment]]]);
+  });
+
+  it("開いている比較を承認し、判定を返す", async () => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+    writer.approve.mockResolvedValue({ approved: true, message: "承認されています" });
+
+    expect(await send(options, post("approval", { key: "7:a:b" }))).toMatchObject({
+      status: 200,
+      body: '{"approved":true,"message":"承認されています"}',
+    });
+    expect(writer.approve.mock.calls).toEqual([[shown]]);
+  });
+
+  it("片付けを頼まれたら、開いている比較を手放す", async () => {
+    const { options, session } = handlerOptions({ readOnlyReason: "見るだけ" });
+
+    expect((await send(options, post("release", {}))).status).toBe(200);
+    expect(session.release).toHaveBeenCalledOnce();
+  });
+
   // ----- 異常系 -----
-  it.each(["/..%2f..%2fsecret", "/%"])("配る場所の外を指す %s を読まない", async (url) => {
+  it.each(["comments", "approval"])(
+    "見るだけの起動では、%s を断り、その理由を伝える",
+    async (name) => {
+      const { options, session, writer } = handlerOptions({ readOnlyReason: "見るだけ" });
+      session.opened.mockReturnValue(shown);
+
+      expect(await send(options, post(name, { key: "7:a:b", comments: [comment] }))).toMatchObject({
+        status: 403,
+        message: "見るだけ",
+      });
+      expect(writer.comment).not.toHaveBeenCalled();
+      expect(writer.approve).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["comments", "approval"])("別の PR に切り替わっていたら、%s を断る", async (name) => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(null);
+
+    expect(await send(options, post(name, { key: "7:a:b", comments: [comment] }))).toMatchObject({
+      status: 409,
+      message: "別の PR に切り替わりました。読み込み直してください。",
+    });
+    expect(writer.comment).not.toHaveBeenCalled();
+    expect(writer.approve).not.toHaveBeenCalled();
+  });
+
+  it("比較に出てこない画像へのコメントが 1 件でもあれば、どれも投稿しない", async () => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+    const comments = [comment, { ...comment, path: "story/other.png" }];
+
+    expect((await send(options, post("comments", { key: "7:a:b", comments }))).status).toBe(400);
+    expect(writer.comment).not.toHaveBeenCalled();
+  });
+
+  it.each(["comments", "approval"])("読めない本文の %s を断る", async (name) => {
+    const { options, session } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+
+    expect((await send(options, post(name, {}))).status).toBe(400);
+  });
+
+  it("コメントは 1 MiB まで読み、それを超えたら断る", async () => {
+    const { options, session } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+    const size = JSON.stringify({ key: "7:a:b", comments: [{ ...comment, text: "" }] }).length;
+    const sized = (length: number) => ({
+      key: "7:a:b",
+      comments: [{ ...comment, text: "x".repeat(length - size) }],
+    });
+
+    expect((await send(options, post("comments", sized(1_024 * 1_024)))).status).toBe(200);
+    expect((await send(options, post("comments", sized(1_024 * 1_024 + 1)))).status).toBe(400);
+  });
+
+  it("投稿に失敗したら、その理由を伝える", async () => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+    writer.comment.mockRejectedValueOnce(new Error("GitHub に書き込めませんでした。"));
+
+    expect(
+      await send(options, post("comments", { key: "7:a:b", comments: [comment] })),
+    ).toMatchObject({ status: 502, message: "GitHub に書き込めませんでした。" });
+  });
+
+  it.each([
+    { name: "配る場所の外を指す", url: "/..%2f..%2fsecret" },
+    { name: "文字に戻せない", url: "/%" },
+  ])("$name位置は、読まずに見つからないと答える", async ({ url }) => {
     const { options, readAsset } = handlerOptions();
 
     expect((await send(options, { url })).status).toBe(404);
@@ -239,7 +400,7 @@ describe("createHandler", () => {
   });
 
   it("合言葉を 2 つ送る操作を断る", async () => {
-    const session = { open: vi.fn(), image: vi.fn() };
+    const session = sessionStub();
     const origin = await serve(session);
     const status = await new Promise((resolve, reject) => {
       const outgoing = request(

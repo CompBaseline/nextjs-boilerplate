@@ -9,6 +9,8 @@ function comparisonOf(pullRequest: number, ...shas: readonly string[]): Comparis
     pullRequest,
     title: "題",
     merged: false,
+    open: true,
+    head: "c",
     before: "a",
     after: "b",
     movement: "moved",
@@ -103,6 +105,40 @@ describe("createSession", () => {
     expect(await session.image("key-2", "y")).toEqual(Buffer.from("y"));
   });
 
+  it.each([
+    {
+      name: "成功",
+      settle: (first: PromiseWithResolvers<Comparison>) => first.resolve(comparisonOf(1, "old")),
+    },
+    {
+      name: "失敗",
+      settle: (first: PromiseWithResolvers<Comparison>) => first.reject(new Error("切断")),
+    },
+  ])("同じ PR を続けて開いたら、先に頼んだ分が遅れて$nameしても、後の比較を保つ", async (late) => {
+    const first = deferred<Comparison>();
+    const comparison = vi
+      .fn<(pullRequest: number) => Promise<Comparison>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ...comparisonOf(1, "new"), key: "key-1-new" });
+    const session = createSession({ comparison, image: async (sha) => Buffer.from(sha) });
+
+    const opening = session.open(1);
+    await session.open(1);
+    late.settle(first);
+
+    expect(await opening).toBe("superseded");
+    expect(await session.image("key-1-new", "new")).toEqual(Buffer.from("new"));
+  });
+
+  it("いま開いている PR を読めなければ、その失敗を伝える", async () => {
+    const session = createSession({
+      comparison: async () => Promise.reject(new Error("切断")),
+      image: async (sha) => Buffer.from(sha),
+    });
+
+    await expect(session.open(1)).rejects.toThrow("切断");
+  });
+
   it("別の PR を挟んで同じ PR を開き直したら、最初に頼んだ結果で新しい比較を上書きしない", async () => {
     const stale = deferred<Comparison>();
     const comparison = vi
@@ -154,5 +190,47 @@ describe("createSession", () => {
 
     expect(await session.image("key-1", "x")).toEqual(Buffer.from("x"));
     expect(image).toHaveBeenCalledTimes(2);
+  });
+
+  it("開いている比較を、鍵が合うときだけ渡す", async () => {
+    const session = createSession({
+      comparison: async (n) => comparisonOf(n, "x"),
+      image: async (sha) => Buffer.from(sha),
+    });
+
+    expect(session.opened("key-1")).toBeNull();
+    await session.open(1);
+    expect(session.opened("key-1")).toEqual(comparisonOf(1, "x"));
+    expect(session.opened("key-2")).toBeNull();
+  });
+
+  it("片付けたら画像を手放し、開き直すと取り直す", async () => {
+    const image = vi.fn(async (sha: string) => Buffer.from(sha));
+    const session = createSession({ comparison: async (n) => comparisonOf(n, "x"), image });
+    await session.open(1);
+    await session.image("key-1", "x");
+
+    session.release();
+    expect(session.opened("key-1")).toBeNull();
+    expect(await session.image("key-1", "x")).toBe("switched");
+
+    await session.open(1);
+    await session.image("key-1", "x");
+    expect(image).toHaveBeenCalledTimes(2);
+  });
+
+  it("読み込みの途中で片付けたら、遅れて届いた比較を開かない", async () => {
+    const waiting = deferred<Comparison>();
+    const session = createSession({
+      comparison: () => waiting.promise,
+      image: async (sha) => Buffer.from(sha),
+    });
+    const opening = session.open(1);
+
+    session.release();
+    waiting.resolve(comparisonOf(1, "x"));
+
+    expect(await opening).toBe("superseded");
+    expect(session.opened("key-1")).toBeNull();
   });
 });

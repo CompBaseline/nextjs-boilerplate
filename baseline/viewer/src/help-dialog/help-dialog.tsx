@@ -16,12 +16,25 @@ const GROUPS = [
       { keys: ["↑"], action: "上の画像へ移る" },
       { keys: ["↓"], action: "下の画像へ移る" },
       { keys: ["F"], action: "原寸で見る。もう一度で幅に合わせる" },
-      { keys: ["Shift", "矢印"], action: "画像を動かす" },
+      { keys: ["Ctrl", "矢印"], action: "画像を動かす" },
+      { keys: ["Shift", "矢印"], action: "画像を動かす（Ctrl と矢印を OS が使うとき）" },
+    ],
+  },
+  {
+    title: "コメントと承認",
+    keys: [
+      { keys: ["Space"], action: "コメントを入力する" },
+      { keys: ["Enter"], action: "コメントの欄に居るときは、欄から出る" },
+      { keys: ["Esc"], action: "コメントの欄から出る" },
+      { keys: ["Shift", "Enter"], action: "コメントの欄で改行する" },
+      { keys: ["Del"], action: "コメントを消す" },
+      { keys: ["Enter"], action: "画像を承認して次へ移る。承認済みなら外す" },
     ],
   },
   {
     title: "全体",
     keys: [
+      { keys: ["Ctrl", "Enter"], action: "全て投稿する（確認が出る）" },
       { keys: ["Ctrl", "F"], action: "別の PR を開く" },
       { keys: ["H"], action: "このヘルプを出す" },
     ],

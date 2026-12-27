@@ -2,11 +2,13 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
+import { EMPTY_REVIEW, isAccepted, isSeen, type Review } from "../review/review";
 import type { ImagePairState } from "../use-image-pair/use-image-pair";
 import { ImageCompare } from "./image-compare";
 
@@ -23,6 +25,8 @@ const comparison: Comparison = {
   pullRequest: 7,
   title: "題",
   merged: false,
+  open: true,
+  head: "c",
   before: "a",
   after: "b",
   movement: "moved",
@@ -42,9 +46,11 @@ const BOTH: ImagePairState = {
 };
 
 const image = vi.fn<CompareClient["image"]>();
-const client: CompareClient = { open: vi.fn(), image };
+const client = { image };
 
 const scrollBy = vi.fn();
+
+const untouched = { onHelp: vi.fn(), review: EMPTY_REVIEW, changeReview: vi.fn(), saved: true };
 
 function visible(): string[] {
   return screen
@@ -64,6 +70,7 @@ function show(selected: number, onSelect = vi.fn()) {
   const target = comparison.images[selected] ?? CHANGED;
   const result = render(
     <ImageCompare
+      {...untouched}
       client={client}
       comparison={comparison}
       image={target}
@@ -73,6 +80,46 @@ function show(selected: number, onSelect = vi.fn()) {
   );
 
   return { ...result, onSelect };
+}
+
+type OwnerProps = {
+  readonly onSelect: (index: number) => void;
+  readonly onReview: (review: Review) => void;
+};
+
+function Owner({ onSelect, onReview }: OwnerProps) {
+  const [review, changeReview] = useState(EMPTY_REVIEW);
+  useEffect(() => onReview(review), [onReview, review]);
+
+  return (
+    <ImageCompare
+      changeReview={changeReview}
+      client={client}
+      comparison={comparison}
+      image={CHANGED}
+      onHelp={vi.fn()}
+      onSelect={onSelect}
+      review={review}
+      saved={true}
+      selected={0}
+    />
+  );
+}
+
+function showReviewing(state: ImagePairState = BOTH) {
+  useImagePair.mockReturnValue(state);
+  const onSelect = vi.fn();
+  const onReview = vi.fn<OwnerProps["onReview"]>();
+  render(<Owner onReview={onReview} onSelect={onSelect} />);
+
+  return { onSelect, review: () => onReview.mock.lastCall?.[0] ?? EMPTY_REVIEW };
+}
+
+function position(): HTMLElement {
+  const [first] = screen.getAllByRole("status");
+  if (first === undefined) throw new Error("枚数の表示がありません");
+
+  return first;
 }
 
 function pressed(): string[] {
@@ -153,6 +200,7 @@ describe("ImageCompare", () => {
 
     rerender(
       <ImageCompare
+        {...untouched}
         client={client}
         comparison={comparison}
         image={other}
@@ -215,19 +263,25 @@ describe("ImageCompare", () => {
   });
 
   it.each([
-    { key: "ArrowLeft", by: { left: -80 } },
-    { key: "ArrowRight", by: { left: 80 } },
-    { key: "ArrowUp", by: { top: -80 } },
-    { key: "ArrowDown", by: { top: 80 } },
-  ])("Shift と $key では、画像の面をスクロールし、見せ方も画像も替えない", ({ key, by }) => {
+    { modifier: "ctrlKey", key: "ArrowLeft", by: { left: -80 } },
+    { modifier: "ctrlKey", key: "ArrowRight", by: { left: 80 } },
+    { modifier: "ctrlKey", key: "ArrowUp", by: { top: -80 } },
+    { modifier: "ctrlKey", key: "ArrowDown", by: { top: 80 } },
+    { modifier: "shiftKey", key: "ArrowLeft", by: { left: -80 } },
+    { modifier: "shiftKey", key: "ArrowRight", by: { left: 80 } },
+    { modifier: "shiftKey", key: "ArrowUp", by: { top: -80 } },
+    { modifier: "shiftKey", key: "ArrowDown", by: { top: 80 } },
+  ])("$modifier と $key では、画像の面をスクロールし、見せ方も画像も替えない", (press) => {
+    const { modifier, key, by } = press;
     useImagePair.mockReturnValue(BOTH);
-    const { onSelect } = show(1);
+    const { onSelect } = show(0);
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
 
-    expect(fireEvent.keyDown(document.body, { key, shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key, [modifier]: true })).toBe(false);
 
     expect(scrollBy.mock.calls).toEqual([[by]]);
     expect(scrollBy.mock.contexts).toEqual([screen.getByRole("region", { name: "画像" })]);
-    expect(pressed()).toEqual(["変更後（→）"]);
+    expect(pressed()).toEqual(["変更前（←）"]);
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -244,23 +298,23 @@ describe("ImageCompare", () => {
     show(0);
 
     expect(fireEvent.keyDown(document.body, { key: "f", ctrlKey: true })).toBe(true);
-    expect(screen.getByRole("status")).not.toHaveTextContent("原寸");
+    expect(position()).not.toHaveTextContent("原寸");
 
-    expect(fireEvent.keyDown(document.body, { key: " " })).toBe(true);
-    expect(fireEvent.keyDown(document.body, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "End" })).toBe(true);
   });
 
   it("次の画像を先に読み、失敗しても画面に出さない", async () => {
     const asked: string[] = [];
-    const failing: CompareClient = {
-      open: vi.fn(),
-      image: async (key, sha) => {
+    const failing = {
+      image: async (key: string, sha: string) => {
         asked.push(`${key} ${sha}`);
         throw new Error("切断");
       },
     };
     render(
       <ImageCompare
+        {...untouched}
         client={failing}
         comparison={comparison}
         image={ADDED}
@@ -298,40 +352,42 @@ describe("ImageCompare", () => {
 
     fireEvent.keyDown(document.body, { key: "f" });
     fireEvent.keyDown(document.body, { key: "f", repeat: true });
-    expect(screen.getByRole("status")).toHaveTextContent("・原寸");
+    expect(position()).toHaveTextContent("・原寸");
     expect(canvas).not.toHaveStyle({ maxWidth: "100%" });
 
     await user.keyboard("f");
-    expect(screen.getByRole("status")).not.toHaveTextContent("原寸");
+    expect(position()).not.toHaveTextContent("原寸");
     expect(canvas).toHaveStyle({ maxWidth: "100%" });
   });
 
-  it.each([
-    { name: "H", open: () => userEvent.setup().keyboard("h") },
-    {
-      name: "ボタン",
-      open: () => userEvent.setup().click(screen.getByRole("button", { name: "ヘルプ（H）" })),
-    },
-  ])("$name でヘルプを出し、出ている間は画像を動かさず、Esc で閉じる", async ({ open }) => {
-    const { onSelect } = show(0);
+  it("ヘルプのボタンを押すと、ヘルプを出すよう頼む", async () => {
+    const onHelp = vi.fn();
+    render(
+      <ImageCompare
+        {...untouched}
+        client={client}
+        comparison={comparison}
+        image={CHANGED}
+        onHelp={onHelp}
+        onSelect={vi.fn()}
+        selected={0}
+      />,
+    );
 
-    await open();
-    expect(screen.getByRole("dialog", { name: "ヘルプ" })).toBeInTheDocument();
-    fireEvent.keyDown(document.body, { key: "ArrowDown" });
-    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "ヘルプ（H）" }));
 
-    await userEvent.setup().keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onHelp).toHaveBeenCalledOnce();
   });
 
   it("読み込んでいる間と、読み込めなかった理由を伝える", () => {
     const { rerender } = show(0);
     expect(screen.getByText("画像を読み込んでいます。")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("1 / 3 枚");
+    expect(position()).toHaveTextContent("1 / 3 枚");
 
     useImagePair.mockReturnValue({ status: "failed", message: "切断" });
     rerender(
       <ImageCompare
+        {...untouched}
         client={client}
         comparison={comparison}
         image={CHANGED}
@@ -359,6 +415,77 @@ describe("ImageCompare", () => {
     useImagePair.mockReturnValue(state);
     show(selected);
 
-    expect(screen.getByRole("status")).toHaveTextContent(summary);
+    expect(position()).toHaveTextContent(summary);
+  });
+
+  it("画像を見せ終えたら、見た画像として残す", () => {
+    const { review } = showReviewing();
+
+    expect(isSeen(review(), CHANGED)).toBe(true);
+    expect(isSeen(review(), ADDED)).toBe(false);
+  });
+
+  it("画像を見せる前は、見たことにも、承認したことにもならない", async () => {
+    const { review } = showReviewing({ status: "loading" });
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(isSeen(review(), CHANGED)).toBe(false);
+    expect(isAccepted(review(), CHANGED)).toBe(false);
+    expect(screen.getByRole("button", { name: "承認（Enter）" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("Enter で承認して次へ移り、承認済みの画像では外して留まる", async () => {
+    const user = userEvent.setup();
+    const { review, onSelect } = showReviewing();
+
+    await user.keyboard("{Enter}");
+    expect(isAccepted(review(), CHANGED)).toBe(true);
+    expect(onSelect.mock.calls).toEqual([[1]]);
+
+    await user.keyboard("{Enter}");
+    expect(isAccepted(review(), CHANGED)).toBe(false);
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("Enter と Delete を押し続けても、1 度だけ効く", () => {
+    const { review } = showReviewing();
+
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    fireEvent.keyDown(document.body, { key: "Enter", repeat: true });
+
+    expect(isAccepted(review(), CHANGED)).toBe(true);
+  });
+
+  it("Space で欄に入って書き、見えている前後の版と一緒に残す", async () => {
+    const user = userEvent.setup();
+    const { review } = showReviewing();
+
+    await user.keyboard(" ");
+    await user.keyboard("d f{Enter}");
+
+    expect(review().comments[CHANGED.path]).toEqual({
+      text: "d f",
+      before: { pointer: "a", sha: "a1" },
+      after: { pointer: "b", sha: "a2" },
+    });
+    expect(pressed()).toEqual(["変更後（→）"]);
+    expect(isAccepted(review(), CHANGED)).toBe(false);
+  });
+
+  it.each(["{Delete}", "{Backspace}"])("%s でコメントを消し、元に戻せる", async (key) => {
+    const user = userEvent.setup();
+    const { review } = showReviewing();
+    await user.keyboard(" ");
+    await user.keyboard("余白{Enter}");
+
+    await user.keyboard(key);
+    expect(review().comments).toEqual({});
+
+    await user.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(review().comments[CHANGED.path]?.text).toBe("余白");
   });
 });

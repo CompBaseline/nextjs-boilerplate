@@ -32,8 +32,8 @@ export function isComposing(event: {
  * 画面のどこに居ても効くキーを受け取る。
  *
  * @remarks
- * 文字を入れる欄に居るとき、Shift 以外の修飾キーと一緒に押したとき、ダイアログが開いているとき、ほかが先に使ったときは受け取らない。
- * Ctrl+F だけは、欄に居ても受け取る。
+ * 文字を入れる欄に居るとき、ダイアログが開いているとき、ほかが先に使ったときは受け取らない。Enter と Space は、ボタンかリンクに居るときも受け取らない。
+ * 修飾キーは、Shift と、F・Enter・矢印に付けた Ctrl だけを受け取る。Ctrl+F と Ctrl+Enter は、欄に居ても受け取る。
  *
  * @param onPageKey - 押されたキーを受け取る。使ったら true を返し、ブラウザーの動きを止める
  */
@@ -41,7 +41,14 @@ export function usePageKeys(onPageKey: (pressed: PageKey) => boolean): void {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isComposing(event)) return;
     if (event.metaKey || event.altKey || isDialogOpen()) return;
-    if (event.ctrlKey ? event.key.toLowerCase() !== "f" : isTextEntry(event.target)) return;
+    if (event.ctrlKey) {
+      const scrolling = event.key.startsWith("Arrow") && !isTextEntry(event.target);
+      const opening = !event.shiftKey && (event.key === "Enter" || event.key.toLowerCase() === "f");
+      if (!scrolling && !opening) return;
+    } else {
+      if (isTextEntry(event.target)) return;
+      if ((event.key === "Enter" || event.key === " ") && isControl(event.target)) return;
+    }
 
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const pressed = {
@@ -77,6 +84,29 @@ function isTextEntry(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches("input, textarea, select"))
   );
+}
+
+/**
+ * マウスで押したボタンからフォーカスを外す。
+ *
+ * @remarks
+ * 外さないと、次に押した Enter と Space が画面の操作ではなく、そのボタンに効く。キーで押したボタンからは外さない。
+ *
+ * @param event - クリック
+ */
+export function releasePointerFocus(event: MouseEvent): void {
+  const focused = document.activeElement;
+  if (event.detail > 0 && focused instanceof HTMLButtonElement) focused.blur();
+}
+
+/**
+ * ボタンかリンクに居るか。
+ *
+ * @param target - キーを受け取った要素
+ * @returns 居れば true
+ */
+function isControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button, a[href]") !== null;
 }
 
 /**

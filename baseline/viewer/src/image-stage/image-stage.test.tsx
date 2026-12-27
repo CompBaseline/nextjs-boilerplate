@@ -42,6 +42,7 @@ describe("ImageStage", () => {
     { view: "diff", shown: DIFF },
   ] as const)("$view では、3 枚を重ねたまま「$shown」だけを見せる", ({ view, shown }) => {
     render(<ImageStage fit name="a" pair={pair} view={view} />);
+    expect(screen.getByRole("img", { name: shown }).parentElement).toHaveClass("grid");
 
     for (const name of [BEFORE, AFTER, DIFF]) {
       const picture = screen.getByRole("img", { name });
@@ -65,6 +66,12 @@ describe("ImageStage", () => {
     expect(frame).toHaveStyle({ width: "204px", maxWidth: "100%" });
     rerender(<ImageStage fit={false} name="a" pair={pair} view="after" />);
     expect(frame?.style.maxWidth).toBe("");
+  });
+
+  it("画像の面は、縦にも横にも送れる", () => {
+    render(<ImageStage fit={false} name="a" pair={pair} view="after" />);
+
+    expect(screen.getByRole("region", { name: "画像" })).toHaveClass("overflow-auto");
   });
 
   it("片方しか無い画像では、ある 1 枚だけを置く", () => {
