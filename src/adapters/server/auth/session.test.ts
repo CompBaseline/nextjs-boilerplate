@@ -295,7 +295,9 @@ describe("storeSession", () => {
       cookieStore.get.mockReturnValue({ value: "browser-reference" });
       resolver.seal.mockResolvedValue(oversizedSession);
 
-      await expect(storeSession(target)).rejects.toThrow(CookieTooLargeError);
+      await expect(storeSession(target)).rejects.toThrow(
+        new CookieTooLargeError("auth_session", 4097),
+      );
       expect(cookieStore.set).not.toHaveBeenCalled();
       expect(cookieStore.delete).not.toHaveBeenCalled();
     },
@@ -539,7 +541,7 @@ describe("activateRegistrationSession", () => {
     resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(activateRegistrationSession("attempt-1", SESSION_ROLE.user)).rejects.toThrow(
-      CookieTooLargeError,
+      new CookieTooLargeError("auth_session", 4097),
     );
     expect(cookieStore.set).not.toHaveBeenCalled();
     expect(cookieStore.delete).not.toHaveBeenCalled();
@@ -552,7 +554,7 @@ describe("activateRegistrationSession", () => {
     resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(activateRegistrationSession(pending.attempt, SESSION_ROLE.user)).rejects.toThrow(
-      CookieTooLargeError,
+      new CookieTooLargeError("auth_session", 4097),
     );
     expect(attempts.currentSessionBinding(binding, "pending")).toBe(true);
     expect(cookieStore.set).not.toHaveBeenCalled();
@@ -746,7 +748,7 @@ describe("storeBoundSession", () => {
     resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(storeBoundSession(record, binding, "running")).rejects.toThrow(
-      CookieTooLargeError,
+      new CookieTooLargeError("auth_session", 4097),
     );
     expect(cookieStore.set).not.toHaveBeenCalled();
     expect(attempts.currentSessionBinding(binding, "active")).toBe(false);
