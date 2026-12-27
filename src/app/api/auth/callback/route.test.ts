@@ -535,6 +535,21 @@ describe("POST", () => {
     expect(activateRegistrationSession).not.toHaveBeenCalled();
     expect(mergeGuestCart).not.toHaveBeenCalled();
   });
+  it("session をブラウザが保存できなければ、登録用セッションを残し、もう一度確かめる画面へ戻す", async () => {
+    const tooLarge = new CookieTooLargeError("auth_session", 4097);
+    activateRegistrationSession.mockRejectedValue(tooLarge);
+
+    const response = await POST(continuation());
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/onboarding?retry=1");
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(discardBrowserSession).not.toHaveBeenCalled();
+    expect(mergeGuestCart).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith("ロールを確定できませんでした", {
+      cause: String(tooLarge),
+    });
+  });
   it("異なる余分な項目があるフォームは登録状態を照会せず拒否する", async () => {
     const response = await POST(
       new Request("http://localhost:3000/api/auth/callback", {

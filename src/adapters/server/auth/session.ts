@@ -234,22 +234,25 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
  * 封緘した値を保存できることを確かめ、できなければ進行中の試行を終わらせる。
  *
  * @remarks
- * 試行を途中の段階に残すと、ログイン画面が入力を出さず、すぐにはやり直せません。
+ * 試行を途中の段階に残すと、ログイン画面が入力を出さず、すぐにはやり直せません。cookie は消しません。
+ * この応答が届く前に次の試行が保存した cookie まで、消してしまうためです。
  *
  * @param name - 載せる cookie の名前
  * @param sealed - 封緘した値
- * @param binding - 失敗したときに終わらせる試行。残す場合は undefined
+ * @param binding - この値と結び付いた試行。無ければ undefined
+ * @param stage - 終わらせる段階。試行がほかの段階にあれば、そのまま残す
  * @throws {CookieTooLargeError} 上限を超えるとき
  */
-async function assertStorable(
+function assertStorable(
   name: string,
   sealed: string,
   binding: SessionBinding | undefined,
-): Promise<void> {
+  stage: "federation" | "running",
+): void {
   try {
     assertCookieFits(name, sealed);
   } catch (error) {
-    if (binding !== undefined) await discardBrowserSession(binding.generation);
+    if (binding !== undefined) advanceSessionBinding(binding, stage, "idle");
     throw error;
   }
 }
@@ -266,7 +269,7 @@ async function assertStorable(
  */
 export async function storeTransaction(transaction: AuthorizationTransaction): Promise<void> {
   const sealed = await getSessionResolver().sealTransaction(transaction);
-  await assertStorable(TRANSACTION_COOKIE_NAME, sealed, transaction.binding);
+  assertStorable(TRANSACTION_COOKIE_NAME, sealed, transaction.binding, "federation");
 
   (await cookies()).set(TRANSACTION_COOKIE_NAME, sealed, {
     ...baseCookieOptions(),
@@ -448,7 +451,7 @@ export async function storeBoundSession(
 ): Promise<boolean> {
   const expiresAt = record.session.expiresAt.getTime();
   const sealed = await getSessionResolver().seal({ ...record, binding });
-  await assertStorable(SESSION_COOKIE_NAME, sealed, from === "running" ? binding : undefined);
+  assertStorable(SESSION_COOKIE_NAME, sealed, binding, "running");
   const store = await cookies();
   if (
     binding.browser !== store.get(BROWSER_ATTEMPT_COOKIE_NAME)?.value ||

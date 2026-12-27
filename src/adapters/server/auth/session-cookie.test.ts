@@ -57,6 +57,7 @@ describe("assertCookieFits", () => {
   it.each([
     { name: SESSION_COOKIE_NAME, value: "a".repeat(4084) },
     { name: TRANSACTION_COOKIE_NAME, value: "a".repeat(4089) },
+    { name: SESSION_COOKIE_NAME, value: `${"a".repeat(4081)}+` },
   ])("$name と値の合計が 4096 バイトなら通す", ({ name, value }) => {
     expect(() => assertCookieFits(name, value)).not.toThrow();
   });

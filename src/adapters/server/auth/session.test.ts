@@ -70,11 +70,14 @@ beforeEach(() => {
   cookieStore.get.mockReset().mockReturnValue(undefined);
   cookieStore.delete.mockReset();
   resolver.restore.mockResolvedValue(null);
+  resolver.seal.mockReset().mockResolvedValue("sealed-value");
   resolver.sealTransaction.mockResolvedValue("sealed-transaction");
   resolver.restoreTransaction.mockResolvedValue(transaction);
 });
 
-const oversized = "a".repeat(4096);
+/** session の cookie では超え、認可の一時状態の cookie では収まる長さ。 */
+const oversizedSession = "a".repeat(4085);
+const oversized = "a".repeat(4090);
 
 const pending = {
   ...session,
@@ -290,7 +293,7 @@ describe("storeSession", () => {
     "ブラウザが保存できない大きさの$kindセッションは、cookie を 1 つも変えずに断る",
     async ({ target }) => {
       cookieStore.get.mockReturnValue({ value: "browser-reference" });
-      resolver.seal.mockResolvedValue(oversized);
+      resolver.seal.mockResolvedValue(oversizedSession);
 
       await expect(storeSession(target)).rejects.toThrow(CookieTooLargeError);
       expect(cookieStore.set).not.toHaveBeenCalled();
@@ -397,10 +400,16 @@ describe("storeTransaction", () => {
   });
 
   // ----- 異常系 -----
-  it("ブラウザが保存できない大きさなら、cookie を変えずに断る", async () => {
-    resolver.sealTransaction.mockResolvedValue(oversized);
+  it("大きさは一時状態の cookie の名前で数え、超えるなら cookie を変えずに断る", async () => {
+    resolver.sealTransaction.mockResolvedValue("a".repeat(4089));
+    await storeTransaction(transaction);
+    expect(cookieStore.set).toHaveBeenCalledOnce();
+    cookieStore.set.mockClear();
 
-    await expect(storeTransaction(transaction)).rejects.toThrow(CookieTooLargeError);
+    resolver.sealTransaction.mockResolvedValue("a".repeat(4090));
+    await expect(storeTransaction(transaction)).rejects.toThrow(
+      new CookieTooLargeError("auth_tx", 4097),
+    );
     expect(cookieStore.set).not.toHaveBeenCalled();
     expect(cookieStore.delete).not.toHaveBeenCalled();
   });
@@ -527,7 +536,7 @@ describe("activateRegistrationSession", () => {
   });
 
   it("ブラウザが保存できない大きさなら、登録用セッションを残して断る", async () => {
-    resolver.seal.mockResolvedValue(oversized);
+    resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(activateRegistrationSession("attempt-1", SESSION_ROLE.user)).rejects.toThrow(
       CookieTooLargeError,
@@ -540,7 +549,7 @@ describe("activateRegistrationSession", () => {
     const binding = beginLocal();
     attempts.advanceSessionBinding(binding, "running", "pending");
     resolver.restore.mockResolvedValue({ ...record, session: pending, binding });
-    resolver.seal.mockResolvedValue(oversized);
+    resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(activateRegistrationSession(pending.attempt, SESSION_ROLE.user)).rejects.toThrow(
       CookieTooLargeError,
@@ -734,7 +743,7 @@ describe("storeBoundSession", () => {
 
   it("ブラウザが保存できない大きさなら、Cookie を発行せずに断る", async () => {
     const binding = beginLocal();
-    resolver.seal.mockResolvedValue(oversized);
+    resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(storeBoundSession(record, binding, "running")).rejects.toThrow(
       CookieTooLargeError,
@@ -773,12 +782,14 @@ describe("discardBrowserSession", () => {
       "%s の試行を入力前へ戻し、すぐにログインし直せる",
       async (stage) => {
         const binding = beginLocal(stage);
-        resolver.seal.mockResolvedValue(oversized);
+        resolver.seal.mockResolvedValue(oversizedSession);
         resolver.sealTransaction.mockResolvedValue(oversized);
 
         await expect(store[stage](binding)).rejects.toThrow(CookieTooLargeError);
         expect(attempts.readBrowserAttempt(binding.browser)?.stage).toBe("idle");
         expect(attempts.beginBrowserAttempt(binding.browser, stage)).not.toBeNull();
+        expect(cookieStore.set).not.toHaveBeenCalled();
+        expect(cookieStore.delete).not.toHaveBeenCalled();
       },
     );
 
@@ -800,6 +811,7 @@ describe("discardBrowserSession", () => {
           stage,
           generation: newer[0],
         });
+        expect(cookieStore.set).not.toHaveBeenCalled();
         expect(cookieStore.delete).not.toHaveBeenCalled();
       },
     );
