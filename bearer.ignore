@@ -16,5 +16,11 @@
     "comment": "JSON-LD を script の本文として置く唯一の口。埋め込む値は JSON.stringify の出力で、`<` を `\\u003c` へ逃がしてから渡している（json-ld.tsx の toJsonLdScriptContent）。React にはこれ以外に script の本文を書く手段が無い。撤回条件: 逃がしを通さない値をこの prop へ渡すようになったとき。",
     "false_positive": true,
     "ignored_at": "2026-08-29T12:16:51Z"
+  },
+  "1689c37afa7a609596bd9fe3aaaf22c1_0": {
+    "author": "nextjs-boilerplate",
+    "comment": "ログインのフォームの項目名の宣言で、値は画面の HTML にそのまま出る。秘密の値は入らない。撤回条件: この宣言が、項目名と操作の名前のほかの値を持つようになったとき。",
+    "false_positive": true,
+    "ignored_at": "2026-12-27T03:15:21Z"
   }
 }

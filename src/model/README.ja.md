@@ -39,6 +39,7 @@
 | `money.ts` | 金額を locale に沿った通貨表記へ整える。最小単位の整数で届くものも、主単位の decimal 文字列で届くものも扱う |
 | `session.ts` | 認証済みユーザーの身元と役割。cookie へ載せる payload はこの型に閉じ、Access Token も PII も持たない |
 | `authz.ts` | 経路の接頭辞ごとに許す役割。認証だけを要求する経路は全役割を並べて表す |
+| `sign-in-form.ts` | ログインのフォームが送る項目の名前と、どの段階の送信かを表す値。画面と受ける側が同じ宣言を読む |
 | `return-url.ts` | 検証を通った復帰先。同一 origin の相対パスだけを通し、外れた値はデフォルトの行き先へ倒す |
 | `cross-origin.ts` | リクエストの origin の判定と、CORS / preflight の応答ヘッダーの組み立て |
 | `time-window.ts` | 集計・絞り込みが対象にする期間。暦の区分を、基準のタイムゾーンで瞬時の半開区間へマッピングする |
@@ -203,7 +204,7 @@ import できません
 
 - 依存先は `errors` のみ
 - ファイル名は kebab-case、型名は PascalCase、関数名は camelCase とする
-- 値集合は `as const` のオブジェクトと `(typeof X)[keyof typeof X]` の型で 1 組にし、知らない値の扱いは判定する側がそれぞれ決める
+- 値集合は、各値をリテラル型にした `Readonly<{ ... }>` の注釈つきのオブジェクトと `(typeof X)[keyof typeof X]` の型で 1 組にし、知らない値の扱いは判定する側がそれぞれ決める
 - タイムゾーンに関わるテストは、UTC と基準のタイムゾーンで暦日が変わる瞬時を固定値に取る。別のタイムゾーンでの振る舞いは `vi.doMock("./locale")` で `DEFAULT_TIME_ZONE` を差し替えて確かめる
 - 出所を選ぶ処理（`crypto.randomUUID` を持たない文脈など）は `vi.stubGlobal` でその文脈を作って確かめる
 

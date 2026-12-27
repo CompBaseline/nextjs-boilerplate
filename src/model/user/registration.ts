@@ -6,3 +6,6 @@
  * （`docs/spec/route/auth/onboarding/page.function.md#actor-and-ownership`）。
  */
 export type RegistrationStatus = "unauthenticated" | "unregistered" | "ready" | "registered";
+
+/** 登録の続きを、フォームを開いたときのログイン試行に結び付ける項目の名前。 */
+export const REGISTRATION_ATTEMPT_FIELD = "attempt";

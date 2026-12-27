@@ -43,6 +43,7 @@ The pure kernel that holds display Value Objects, formatters, unit conversion, d
 | `money.ts` | Formats an amount into locale-appropriate currency notation, whether it arrives as an integer in the minor unit or as a decimal string in the major unit |
 | `session.ts` | The identity and roles of an authenticated user. The payload placed in the cookie is confined to this type and holds neither the Access Token nor PII |
 | `authz.ts` | The roles allowed per route prefix. Routes that require only authentication are expressed by listing every role |
+| `sign-in-form.ts` | The names of the fields the sign-in forms send, and the values that tell which step a submission is for. The screen and the receiving side read the same declaration |
 | `return-url.ts` | A return destination that passed validation. Only same-origin relative paths pass; anything else falls back to the default destination |
 | `cross-origin.ts` | Judging a request's origin, and building CORS / preflight response headers |
 | `time-window.ts` | The period that aggregation and filtering target. Maps a calendar division to a half-open interval of instants in the reference time zone |
@@ -205,7 +206,7 @@ The two files in `generated/` are generated artifacts from `tokens/` and are not
 
 - The only dependency is `errors`
 - File names are kebab-case, type names PascalCase, function names camelCase
-- A value set is one pair of an `as const` object and a `(typeof X)[keyof typeof X]` type, and each judging side decides how to handle unknown values
+- A value set is one pair of an object annotated with `Readonly<{ ... }>`, each value a literal type, and a `(typeof X)[keyof typeof X]` type, and each judging side decides how to handle unknown values
 - Tests involving time zones take as fixed values the instants where the calendar day differs between UTC and the reference time zone. Behavior in another time zone is verified by replacing `DEFAULT_TIME_ZONE` with `vi.doMock("./locale")`
 - Logic that chooses a source (such as a context without `crypto.randomUUID`) is verified by creating that context with `vi.stubGlobal`
 

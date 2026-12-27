@@ -1,12 +1,25 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 import { toSafeReturnUrl } from "@/model/return-url";
 
 import { LOGIN_NOTICE } from "./facade/login-notice";
 import { LoginView } from "./login-view";
+
+function formOf(button: string) {
+  const submitter = screen.getByRole("button", { name: button });
+  const form = submitter.closest("form");
+  if (form === null) throw new Error(`「${button}」を持つフォームがありません`);
+  return { form, submitter };
+}
+
+function sentFields(button: string) {
+  const { form, submitter } = formOf(button);
+  return [...new FormData(form, submitter).entries()];
+}
 
 describe("LoginView", () => {
   it("認証を始める操作を出す", () => {
@@ -220,6 +233,169 @@ describe("LoginView", () => {
       const logout = screen.getByRole("button", { name: "ログアウトする" }).closest("form");
       expect(logout).toHaveAttribute("action", "/api/auth/logout");
       expect(logout?.querySelector('[name="formKey"]')).toHaveValue("current");
+    },
+  );
+
+  it.each([
+    {
+      scene: "復帰先のある開始",
+      stage: "idle",
+      button: "ログインする",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent", "loginId", "password", "returnUrl"],
+    },
+    {
+      scene: "復帰先のない開始",
+      stage: "idle",
+      button: "ログインする",
+      returnUrl: undefined,
+      sent: ["formKey", "intent", "loginId", "password"],
+    },
+    {
+      scene: "追加入力",
+      stage: "totp",
+      button: "確認する",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["code", "formKey", "intent"],
+    },
+    {
+      scene: "追加入力でのやり直し",
+      stage: "totp",
+      button: "最初からやり直す",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent"],
+    },
+    {
+      scene: "処理中のやり直し",
+      stage: "running",
+      button: "最初からやり直す",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "intent"],
+    },
+    {
+      scene: "復帰先のある連携",
+      stage: "idle",
+      button: "連携先でログインする",
+      returnUrl: toSafeReturnUrl("/account/settings"),
+      sent: ["formKey", "returnUrl"],
+    },
+    {
+      scene: "復帰先のない連携",
+      stage: "idle",
+      button: "連携先でログインする",
+      returnUrl: undefined,
+      sent: ["formKey"],
+    },
+  ] as const)(
+    "$scene のフォームは、受ける側が読む項目だけを過不足なく送る",
+    ({ stage, button, returnUrl, sent }) => {
+      render(
+        <LoginView notice={null} owned={{ stage, formKey: "current" }} returnUrl={returnUrl} />,
+      );
+      const fields = sentFields(button);
+
+      expect(fields.map(([name]) => name).toSorted()).toEqual(sent);
+      expect(fields).toContainEqual(["formKey", "current"]);
+    },
+  );
+
+  it("入力したログイン ID とパスワードを、それぞれの項目名で送る", async () => {
+    const user = userEvent.setup();
+    render(<LoginView notice={null} owned={{ stage: "idle", formKey: "current" }} />);
+    await user.type(screen.getByLabelText("ログイン ID"), "fixture-id");
+    await user.type(screen.getByLabelText("パスワード"), "fixture-password");
+
+    expect(sentFields("ログインする")).toEqual(
+      expect.arrayContaining([
+        ["loginId", "fixture-id"],
+        ["password", "fixture-password"],
+      ]),
+    );
+  });
+
+  it("入力した認証コードを、先頭の 0 も含めて送る", async () => {
+    const user = userEvent.setup();
+    render(<LoginView notice={null} owned={{ stage: "totp", formKey: "current" }} />);
+    await user.type(screen.getByLabelText("認証コード"), "012345");
+
+    expect(sentFields("確認する")).toContainEqual(["code", "012345"]);
+  });
+
+  it.each([
+    { stage: "totp", button: "最初からやり直す", action: "/api/auth/login" },
+    { stage: "running", button: "最初からやり直す", action: "/api/auth/login" },
+    { stage: "totp", button: "確認する", action: "/api/auth/login" },
+    { stage: "pending", button: "ログアウトする", action: "/api/auth/logout" },
+    { stage: "active", button: "ログアウトする", action: "/api/auth/logout" },
+  ] as const)("$stage の「$button」は $action へ POST で送る", ({ stage, button, action }) => {
+    render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+    const { form } = formOf(button);
+
+    expect(form).toHaveAttribute("method", "post");
+    expect(form).toHaveAttribute("action", action);
+  });
+
+  it.each([
+    {
+      notice: LOGIN_NOTICE.REJECTED,
+      title: "ログインできませんでした",
+      description: "入力を確認して、もう一度ログインしてください。",
+    },
+    {
+      notice: LOGIN_NOTICE.EXPIRED,
+      title: "ログインの有効期限が切れました",
+      description: "最初からログインし直してください。",
+    },
+    {
+      notice: LOGIN_NOTICE.WAIT,
+      title: "時間を置いてお試しください",
+      description: "しばらく待ってから、新しくログインを始めてください。",
+    },
+    {
+      notice: LOGIN_NOTICE.INVALID_INPUT,
+      title: "入力を確認してください",
+      description: "必要な項目を入力してください。",
+    },
+    {
+      notice: LOGIN_NOTICE.ACCOUNT_UNAVAILABLE,
+      title: "このアカウントは利用できません",
+      description: "利用できるアカウントでログインしてください。",
+    },
+  ])("$notice の理由には「$title」と案内する", ({ notice, title, description }) => {
+    render(<LoginView notice={notice} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(title);
+    expect(screen.getByRole("alert")).toHaveTextContent(description);
+  });
+
+  it("準備のフォームは、準備の印と復帰先だけを送る", () => {
+    render(
+      <LoginView notice={null} needsPreparation returnUrl={toSafeReturnUrl("/account/settings")} />,
+    );
+
+    expect(sentFields("ログインを始める")).toEqual([
+      ["prepare", "1"],
+      ["returnUrl", "/account/settings"],
+    ]);
+  });
+
+  it.each(["pending", "active"] as const)(
+    "%s のログアウトのフォームは、フォーム鍵だけを送る",
+    (stage) => {
+      render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+
+      expect(sentFields("ログアウトする")).toEqual([["formKey", "current"]]);
+    },
+  );
+
+  it.each(["totp", "running", "pending", "active"] as const)(
+    "%s では、連携先へ進む操作を出さない",
+    (stage) => {
+      render(<LoginView notice={null} owned={{ stage, formKey: "current" }} />);
+
+      expect(
+        screen.queryByRole("button", { name: "連携先でログインする" }),
+      ).not.toBeInTheDocument();
     },
   );
 });
