@@ -403,7 +403,7 @@ type Boot = {
 };
 
 /** 起動の確認を、server と curl を代役に替えて走らせる。 */
-function boot(server: string, curl: string): Boot {
+function boot(server: string, curl: string, seconds = 20): Boot {
   const room = mkdtempSync(join(tmpdir(), "ci-smoke-"));
   onTestFinished(() => rmSync(room, { recursive: true, force: true }));
 
@@ -426,7 +426,7 @@ function boot(server: string, curl: string): Boot {
         PATH: `${room}:/usr/bin:/bin`,
         LOGS: room,
         ROOM: room,
-        BOOT_SECONDS: "2",
+        BOOT_SECONDS: String(seconds),
       },
     },
   );
@@ -445,17 +445,15 @@ function boot(server: string, curl: string): Boot {
 const SERVING = `trap "" TERM\n/bin/sleep 60 &\necho $! > "$ROOM/child"\nwait`;
 const ONCE_UP = `while [ ! -s "$ROOM/child" ]; do :; done`;
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+/** 動いている処理か。親に回収されるのを待つだけの処理は、終わったものと読む。 */
+function isRunning(pid: number): boolean {
+  const { stdout } = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+
+  return /^[^Z]/.test(stdout.trim());
 }
 
 describe("app-build の起動の確認", { timeout: 30_000 }, () => {
-  it("応答があれば通り、server の子の処理まで止める", () => {
+  it("応答があれば通り、server の子の処理まで止める", async () => {
     const { status, child, request } = boot(SERVING, ONCE_UP);
 
     expect(status).toBe(0);
@@ -463,16 +461,24 @@ describe("app-build の起動の確認", { timeout: 30_000 }, () => {
     expect(request).toEqual(expect.arrayContaining(["--fail", "--location"]));
     expect(request.at(-1)).toBe("http://127.0.0.1:3000/");
     expect(child).toBeGreaterThan(0);
-    expect(isAlive(child)).toBe(false);
+    await expect.poll(() => isRunning(child), { timeout: 5000 }).toBe(false);
   });
 
-  it("応答が無いままなら落ち、server の子の処理まで止める", () => {
-    const { status, log, child } = boot(SERVING, `${ONCE_UP}\nexit 22`);
+  it("応答が無いままなら落ち、server の子の処理まで止める", async () => {
+    const { status, log, child } = boot(SERVING, `${ONCE_UP}\nexit 22`, 2);
 
     expect(status).toBe(1);
     expect(log).toContain("the server never answered /");
     expect(child).toBeGreaterThan(0);
-    expect(isAlive(child)).toBe(false);
+    await expect.poll(() => isRunning(child), { timeout: 5000 }).toBe(false);
+  });
+
+  it("諦めるまでの時間は、回数でなく期限で決まる", () => {
+    const { status, log, request } = boot(SERVING, "exit 22", 0);
+
+    expect(status).toBe(1);
+    expect(log).toContain("the server never answered /");
+    expect(request).toEqual([]);
   });
 
   it("server が先に終われば、応答を待ち続けずに落ちる", () => {

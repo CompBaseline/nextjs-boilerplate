@@ -64,7 +64,7 @@ const sections = z.object({
 
 // 監査のままの workflow では job の固有分が効かない。残すと、遮断へ移した日に黙って開く。
 const declarationSchema = sections.superRefine(({ jobs, audit }, context) => {
-  for (const workflow of Object.keys(jobs).filter((name) => name in audit)) {
+  for (const workflow of Object.keys(jobs).filter((name) => Object.hasOwn(audit, name))) {
     context.addIssue({
       code: "custom",
       path: ["jobs", workflow],
@@ -132,7 +132,7 @@ export function domainsFor(
  * @returns まだ遮断しないと宣言されていれば `true`
  */
 export function isAudited(declaration: Declaration, workflow: string): boolean {
-  return workflow in declaration.audit;
+  return Object.hasOwn(declaration.audit, workflow);
 }
 
 /**

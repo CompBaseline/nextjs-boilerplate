@@ -55,8 +55,8 @@ export type RewriteResult = {
  *   egress-policy: <audit|block>
  * ```
  *
- * job のキーとして読めない行（引用符で囲んだ名前など）も形の外です。読み飛ばすと、その job の
- * step に、手前の job の方針を書いてしまいます。
+ * job のキーとして読めない行（引用符で囲んだ名前など）も形の外で、その job の step は
+ * 書き換えません。どの job の方針を書くべきかが決まらないためです。
  *
  * `steps:` を持つ job に bullfrog が 1 つも無ければ `missing` に挙げます。再利用 workflow を
  * `uses:` で呼ぶ job は `steps:` を持たないので対象外です。
@@ -82,6 +82,11 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
 
     scope.guard();
 
+    if (scope.isLost()) {
+      out.push(line);
+      continue;
+    }
+
     const indent = indentOf(line);
 
     if (!BULLFROG.test(line) || !isExpectedShape(lines, at, indent)) {
@@ -105,7 +110,7 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
  * 行を順に読み、いまどの job の中にいるかと、bullfrog を持たない job を追う。
  *
  * @returns 1 行ずつ進め、job のキーがあるはずの行を読めなければ `false` を返す `advance`、いまの job に bullfrog があったと記す `guard`、
- * いまの job の名前を返す `current`、最後の job を閉じて bullfrog を持たない job を返す `finish`
+ * いまの job の名前を返す `current`、名前を読めない job の中にいるかを返す `isLost`、最後の job を閉じて bullfrog を持たない job を返す `finish`
  */
 function jobScope() {
   const missing: string[] = [];
@@ -113,6 +118,7 @@ function jobScope() {
   let job: string | null = null;
   let hasSteps = false;
   let guarded = false;
+  let lost = false;
 
   /** いまの job を閉じる。`steps:` を持つのに bullfrog が無かったなら `missing` に記す。 */
   const close = (): void => {
@@ -120,6 +126,7 @@ function jobScope() {
     job = null;
     hasSteps = false;
     guarded = false;
+    lost = false;
   };
 
   return {
@@ -137,6 +144,7 @@ function jobScope() {
       if (atJob) {
         close();
         job = key ?? null;
+        lost = key === undefined;
       }
 
       if (job !== null && STEPS.test(line)) hasSteps = true;
@@ -148,6 +156,9 @@ function jobScope() {
     },
     current(): string | null {
       return job;
+    },
+    isLost(): boolean {
+      return lost;
     },
     finish(): string[] {
       close();

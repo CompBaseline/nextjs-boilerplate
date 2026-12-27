@@ -305,6 +305,12 @@ describe("isAudited", () => {
   });
 
   // ----- 異常系 -----
+  it("object が元から持つ名前の workflow を、宣言されたものと取り違えない", () => {
+    const text = `${BASE}jobs:\n  constructor:\n    build:\n      - a.example`;
+
+    expect(isAudited(parseDeclaration(text), "constructor")).toBe(false);
+  });
+
   it("宣言に無い workflow には false を返す", () => {
     expect(isAudited(declaration, "vrt")).toBe(false);
   });

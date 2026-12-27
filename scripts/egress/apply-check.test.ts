@@ -231,15 +231,16 @@ describe("rewriteStep", () => {
     expect(out).toBe(commented);
   });
 
-  it("job の名前として読めない行を挙げ、その step に手前の job の方針を書かない", () => {
+  it("job の名前として読めない行を挙げ、その step を書き換えない", () => {
     const quoted = step("x").replace("  x:", '  "report":');
     const data = `${HEADER}jobs:\n${step("build")}${quoted}`;
     const policyOf = (job: string): StepPolicy =>
       job === "build" ? { ...BLOCK, domains: ["fonts.example"] } : BLOCK;
     const { out, malformed, jobs } = rewriteStep(data, policyOf);
 
-    expect(jobs).toEqual(["build", ""]);
+    expect(jobs).toEqual(["build"]);
     expect(malformed).toEqual([data.split("\n").indexOf('  "report":') + 1]);
+    expect(out.endsWith(quoted)).toBe(true);
     expect(out.split("fonts.example")).toHaveLength(2);
   });
 
