@@ -1,0 +1,611 @@
+// @vitest-environment jsdom
+
+import { act, renderHook } from "@testing-library/react";
+import { Component, type ReactNode, startTransition } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ErrorKind } from "@/errors/error-kind";
+import {
+  type ActionState,
+  failedActionState,
+  idleActionState,
+  succeededActionState,
+} from "@/model/action-state";
+import type { OpenedRecord, RecordedActions, StoppedReply } from "@/model/submission-record";
+
+import { knownCompletions } from "./known-completions";
+import {
+  completedView,
+  OWN_REF,
+  openedWith,
+  PERSON,
+  PREVIOUS_REF,
+  sentView,
+  stoppedReply,
+  UNRECORDED_VIEW,
+} from "./recorded-submission.fixture";
+import {
+  SubmissionRecordProvider,
+  useRecordedSubmission,
+  useSubmissionRecord,
+} from "./use-recorded-submission";
+
+type State = ActionState<string, "amount">;
+
+const INITIAL: State = idleActionState();
+const DONE: State = succeededActionState("成立");
+const LOST: State = failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE });
+const REFUSED: State = failedActionState({ formError: "拒否", kind: ErrorKind.VALIDATION });
+
+const reserve = vi.fn<RecordedActions<State>["reserve"]>();
+const send = vi.fn<RecordedActions<State>["send"]>();
+const end = vi.fn<RecordedActions<State>["end"]>();
+const reportShown = vi.fn<() => Promise<void>>();
+const fetchPerson = vi.fn<() => Promise<string | null>>();
+
+const actions: RecordedActions<State> = { reserve, send, end };
+const ports = { reportShown, fetchPerson };
+
+class Boundary extends Component<{ children: ReactNode }, { readonly failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** 操作を行い、返事が画面に届くまで待つ。 */
+async function settled(run: () => void) {
+  await act(async () => run());
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+}
+
+function open(initial: OpenedRecord | null = openedWith(), target?: string) {
+  let opened = initial;
+  const { result, rerender, unmount } = renderHook(
+    () => ({
+      record: useSubmissionRecord(),
+      form: useRecordedSubmission({ actions, initial: INITIAL, conflict: "in-progress" }),
+    }),
+    {
+      wrapper: ({ children }) => (
+        <Boundary>
+          <SubmissionRecordProvider
+            actions={actions}
+            opened={opened}
+            operation="transfer"
+            ports={ports}
+            target={target}
+          >
+            {children}
+          </SubmissionRecordProvider>
+        </Boundary>
+      ),
+    },
+  );
+
+  return {
+    result,
+    unmount,
+    reopen: (next: OpenedRecord | null) => {
+      opened = next;
+      rerender();
+    },
+    submit: async (formData = new FormData()) => {
+      await settled(() => startTransition(() => result.current.form.dispatch(formData)));
+
+      return formData;
+    },
+  };
+}
+
+const reserveOwn = () =>
+  reserve.mockImplementation((_screen, source) =>
+    Promise.resolve({
+      status: "reserved",
+      ref: source instanceof FormData ? OWN_REF : source.ref,
+      attempt: "attempt",
+    }),
+  );
+const complete = () =>
+  send.mockImplementation(({ ref }) =>
+    Promise.resolve({ status: "completed", state: DONE, ref, proof: "proof" }),
+  );
+const leaveOpen = () =>
+  send.mockImplementation(({ ref }) =>
+    Promise.resolve({ status: "failed", state: LOST, view: sentView({ ref }) }),
+  );
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  knownCompletions.clear();
+  reserveOwn();
+  complete();
+  reportShown.mockResolvedValue();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("SubmissionRecordProvider", () => {
+  // ----- 正常系 -----
+  it("開いたときの記録と、この画面が扱う相手を配る", () => {
+    const view = sentView();
+    const { result } = open(openedWith(view), "user-1");
+
+    expect(result.current.record).toMatchObject({
+      view,
+      target: "user-1",
+      halted: null,
+      failure: null,
+      isPending: false,
+      isPersonChanged: false,
+      isInDialog: false,
+      releasedRefs: null,
+    });
+  });
+
+  it("相手を渡さなければ、相手は無い", () => {
+    expect(open().result.current.record.target).toBeNull();
+  });
+
+  it("取り直した記録が同じ人のものなら、新しい状態を配る", () => {
+    const { reopen, result } = open();
+    reopen(openedWith(completedView()));
+
+    expect(result.current.record.view).toEqual(completedView());
+  });
+
+  it("取り直した記録で人を言い切れなければ、前の状態を保つ", () => {
+    const { reopen, result } = open(openedWith(sentView()));
+    reopen(null);
+
+    expect(result.current.record).toMatchObject({ view: sentView(), isPersonChanged: false });
+  });
+
+  it("前の操作を確かめて成立したら、成立を配り、片付いた操作を伝える", async () => {
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    const screen = { person: PERSON, known: [] };
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(screen, { ref: PREVIOUS_REF });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      { ...screen, ref: PREVIOUS_REF, attempt: "attempt" },
+      null,
+    );
+    expect(result.current.record).toMatchObject({
+      view: { state: "completed", ref: PREVIOUS_REF, receipt: null },
+      releasedRefs: [PREVIOUS_REF],
+      halted: null,
+      failure: null,
+    });
+  });
+
+  it("確かめる返事を待つあいだは、待っていることを配る", async () => {
+    const answer = Promise.withResolvers<StoppedReply>();
+    reserve.mockReturnValue(answer.promise);
+    const { result } = open(openedWith(sentView()));
+    act(() => result.current.record.confirm(PREVIOUS_REF));
+
+    expect(result.current.record.isPending).toBe(true);
+
+    await settled(() => answer.resolve(stoppedReply("collided")));
+  });
+
+  it("前の操作を終わらせたら、終わらせた後の状態を配り、片付いた操作を伝える", async () => {
+    end.mockResolvedValue({ status: "ended", view: UNRECORDED_VIEW });
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.end([PREVIOUS_REF]));
+
+    expect(end).toHaveBeenCalledExactlyOnceWith(PERSON, [PREVIOUS_REF]);
+    expect(result.current.record).toMatchObject({
+      view: UNRECORDED_VIEW,
+      releasedRefs: [PREVIOUS_REF],
+    });
+  });
+
+  it("成立を見せたと記録したら、知らせて、次に送るときの前提に含める", async () => {
+    const { result, submit } = open(openedWith(completedView()));
+    act(() => result.current.record.acknowledge("ref-shown"));
+    await submit();
+
+    expect(reportShown).toHaveBeenCalledExactlyOnceWith({
+      operation: "transfer",
+      ref: "ref-shown",
+    });
+    expect(reserve.mock.lastCall?.[0]).toEqual({
+      person: PERSON,
+      known: [PREVIOUS_REF, "ref-shown"],
+    });
+  });
+
+  it("確認の中に案内を出しているあいだだけ、そのことを配る", () => {
+    const { result } = open();
+    let leave: () => void = () => undefined;
+    act(() => {
+      leave = result.current.record.moveToDialog();
+    });
+
+    expect(result.current.record.isInDialog).toBe(true);
+
+    act(() => leave());
+
+    expect(result.current.record.isInDialog).toBe(false);
+  });
+
+  // ----- 異常系 -----
+  it("取り直した記録が別の人のものなら、状態を見せずに、人が変わったことを配る", () => {
+    const { reopen, result } = open(openedWith(sentView()));
+    reopen({ person: "person-b", view: completedView() });
+
+    expect(result.current.record).toMatchObject({ view: null, isPersonChanged: true });
+  });
+
+  it.each([
+    ["別の人になっていれば", "person-b", true],
+    ["ログアウトしていれば", null, true],
+    ["同じ人のままなら", PERSON, false],
+  ])("画面が前面に戻ったとき、%s、人が変わったかを配る", async (_, person, changed) => {
+    fetchPerson.mockResolvedValue(person);
+    const { result } = open();
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(result.current.record.isPersonChanged).toBe(changed);
+  });
+
+  it("閲覧の履歴から元の姿で戻った画面でも、いまの人を確かめる", async () => {
+    fetchPerson.mockResolvedValue("person-b");
+    const { result } = open();
+    await act(async () =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })),
+    );
+
+    expect(fetchPerson).not.toHaveBeenCalled();
+
+    await act(async () =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    );
+
+    expect(result.current.record.isPersonChanged).toBe(true);
+  });
+
+  it("背面に回ったときは、いまの人を確かめない", async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    open();
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(fetchPerson).not.toHaveBeenCalled();
+  });
+
+  it("いまの人を確かめられなければ、人が変わったことにしない", async () => {
+    fetchPerson.mockRejectedValue(new Error("届きません"));
+    const { result } = open();
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(fetchPerson).toHaveBeenCalledOnce();
+    expect(result.current.record.isPersonChanged).toBe(false);
+  });
+
+  it.each([
+    ["開いたときに人を言い切れなければ", null, false],
+    ["画面を閉じた後は", openedWith(), true],
+  ])("%s、いまの人を確かめない", async (_, opened, closes) => {
+    const { unmount } = open(opened);
+    if (closes) unmount();
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+
+    expect(fetchPerson).not.toHaveBeenCalled();
+  });
+
+  it("確かめる記録を止められたら、送らずに、止めた理由と状態を配る", async () => {
+    reserve.mockResolvedValue(stoppedReply("already-completed", completedView()));
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(result.current.record).toMatchObject({
+      halted: { stop: "already-completed", formData: null },
+      view: completedView(),
+      releasedRefs: null,
+    });
+  });
+
+  it("確かめる送信を止められたら、状態の無い返事では前の状態を保つ", async () => {
+    send.mockResolvedValue(stoppedReply("person-changed", null));
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    expect(result.current.record).toMatchObject({
+      halted: { stop: "person-changed", formData: null },
+      view: sentView(),
+    });
+  });
+
+  it.each<[string, State, string | null]>([
+    ["全体の文言", REFUSED, "拒否"],
+    [
+      "欄の文言の最初のもの",
+      failedActionState({ fieldErrors: { amount: ["金額が誤りです", "次"] } }),
+      "金額が誤りです",
+    ],
+    ["文言の無い欄だけなら無し", failedActionState({ fieldErrors: { amount: undefined } }), null],
+    ["文言の無い失敗なら無し", failedActionState({ formError: null }), null],
+    ["失敗でない返事なら無し", INITIAL, null],
+  ])("確かめる記録を断られたら、%sを失敗として配る", async (_, state, failure) => {
+    reserve.mockResolvedValue({ status: "rejected", state });
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    expect(result.current.record).toMatchObject({ failure, view: sentView() });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("確かめる送信が失敗したら、文言と、失敗した後の状態を配る", async () => {
+    send.mockResolvedValue({ status: "failed", state: REFUSED, view: UNRECORDED_VIEW });
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    expect(result.current.record).toMatchObject({
+      failure: "拒否",
+      view: UNRECORDED_VIEW,
+      releasedRefs: null,
+    });
+  });
+
+  it("終わらせる操作を止められたら、止めた理由を配る", async () => {
+    end.mockResolvedValue(stoppedReply("record-missing", null));
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.end([PREVIOUS_REF]));
+
+    expect(result.current.record).toMatchObject({
+      halted: { stop: "record-missing", formData: null },
+      view: sentView(),
+      releasedRefs: null,
+    });
+  });
+});
+
+describe("useSubmissionRecord", () => {
+  // ----- 異常系 -----
+  it("記録を持つ木の外で呼ばれたら投げる", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(() => renderHook(() => useSubmissionRecord())).toThrow(/SubmissionRecordProvider の外/);
+  });
+});
+
+describe("useRecordedSubmission", () => {
+  // ----- 正常系 -----
+  it("記録してから送り、成立した結果と、見せたことを知らせる口を返す", async () => {
+    const { result, submit } = open();
+    const { idempotencyKey } = result.current.form;
+    const formData = await submit();
+
+    const screen = { person: PERSON, known: [] };
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(screen, formData);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      { ...screen, ref: OWN_REF, attempt: "attempt" },
+      formData,
+    );
+    expect(result.current.form).toMatchObject({
+      state: DONE,
+      isPending: false,
+      completion: { path: window.location.pathname },
+    });
+    expect(result.current.form.idempotencyKey).not.toBe(idempotencyKey);
+
+    result.current.form.completion?.onShown();
+
+    expect(reportShown).toHaveBeenCalledExactlyOnceWith({
+      operation: "transfer",
+      ref: OWN_REF,
+      proof: "proof",
+    });
+  });
+
+  it("送っているあいだは、前の操作の案内を引っ込める", async () => {
+    const answer = Promise.withResolvers<StoppedReply>();
+    reserve.mockReturnValue(answer.promise);
+    const { result, submit } = open(openedWith(sentView()));
+    await submit();
+
+    expect(result.current.form.isPending).toBe(true);
+    expect(result.current.record.view).toBeNull();
+
+    await settled(() => answer.resolve(stoppedReply("collided")));
+  });
+
+  it("自分の画面で成立した操作は、取り直した記録にあっても案内しない", async () => {
+    const { reopen, result, submit } = open();
+    await submit();
+    reopen(openedWith({ state: "completed", ref: OWN_REF, receipt: null, marks: [] }));
+
+    expect(result.current.record.view).toBeNull();
+  });
+
+  it("送っている最中の操作を、別の画面で成立したものと取り違えない", async () => {
+    const answer = Promise.withResolvers<StoppedReply>();
+    send.mockReturnValue(answer.promise);
+    await open().submit();
+
+    expect([...knownCompletions]).toEqual([OWN_REF]);
+
+    await settled(() => answer.resolve(stoppedReply("collided")));
+  });
+
+  it("別の画面の成立を知ったうえで続けると、その成立を前提に含めて、止めた送信を送る", async () => {
+    const outdated = { ...UNRECORDED_VIEW, marks: ["ref-elsewhere"] };
+    reserve.mockResolvedValueOnce(stoppedReply("outdated", outdated));
+    const { result, submit } = open();
+    const formData = await submit();
+
+    expect(result.current.record.halted).toEqual({ stop: "outdated", formData });
+
+    await settled(() => result.current.record.proceed());
+
+    expect(reserve).toHaveBeenLastCalledWith(
+      { person: PERSON, known: ["ref-elsewhere"] },
+      formData,
+    );
+    expect(result.current.record.halted).toBeNull();
+    expect(result.current.form.state).toEqual(DONE);
+  });
+
+  it("止めた送信をやめると、止めた理由を消して、送らない", async () => {
+    reserve.mockResolvedValueOnce(stoppedReply("outdated"));
+    const { result, submit } = open();
+    await submit();
+    act(() => result.current.record.dismiss());
+    await settled(() => result.current.record.proceed());
+
+    expect(result.current.record.halted).toBeNull();
+    expect(reserve).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "確かめて成立したら",
+      (record: ReturnType<typeof useSubmissionRecord>) => {
+        complete();
+        record.confirm(OWN_REF);
+      },
+    ],
+    [
+      "終わらせたら",
+      (record: ReturnType<typeof useSubmissionRecord>) => {
+        end.mockResolvedValue({ status: "ended", view: UNRECORDED_VIEW });
+        record.end([OWN_REF]);
+      },
+    ],
+  ])(
+    "結果の分からなかった自分の送信を%s、結果を消して、次を新しいキーで送る",
+    async (_, release) => {
+      leaveOpen();
+      const { result, submit } = open();
+      await submit();
+      const { idempotencyKey } = result.current.form;
+
+      expect(result.current.form).toMatchObject({ state: LOST, outcomeOpen: true });
+
+      await settled(() => release(result.current.record));
+
+      expect(result.current.form).toMatchObject({ state: INITIAL, outcomeOpen: false });
+      expect(result.current.form.idempotencyKey).not.toBe(idempotencyKey);
+    },
+  );
+
+  it("ほかの操作が片付いても、自分の送信の結果とキーを保つ", async () => {
+    leaveOpen();
+    end.mockResolvedValue({ status: "ended", view: UNRECORDED_VIEW });
+    const { result, submit } = open();
+    await submit();
+    const { idempotencyKey } = result.current.form;
+    await settled(() => result.current.record.end([PREVIOUS_REF]));
+
+    expect(result.current.form).toMatchObject({ state: LOST, idempotencyKey });
+  });
+
+  // ----- 異常系 -----
+  it("結果が分からなければ、同じキーを保ち、結果の分からない操作として配る", async () => {
+    leaveOpen();
+    const { result, submit } = open();
+    const { idempotencyKey } = result.current.form;
+    await submit();
+
+    expect(result.current.form).toMatchObject({ state: LOST, completion: null, idempotencyKey });
+    expect(result.current.record.view).toEqual(sentView({ ref: OWN_REF }));
+    expect(knownCompletions.size).toBe(0);
+  });
+
+  it("状態の変わらない失敗では、前の状態を保つ", async () => {
+    send.mockResolvedValue({ status: "failed", state: REFUSED, view: null });
+    const { result, submit } = open(openedWith(sentView()));
+    await submit();
+
+    expect(result.current.form.state).toEqual(REFUSED);
+    expect(result.current.record.view).toEqual(sentView());
+  });
+
+  it("記録する前に断られたら、送らずに、その理由を結果にし、前に止めた理由を消す", async () => {
+    reserve.mockResolvedValueOnce(stoppedReply("collided"));
+    const { result, submit } = open();
+    await submit();
+    reserve.mockResolvedValueOnce({ status: "rejected", state: REFUSED });
+    await submit();
+
+    expect(send).not.toHaveBeenCalled();
+    expect(result.current.form.state).toEqual(REFUSED);
+    expect(result.current.record.halted).toBeNull();
+  });
+
+  it("止められた送信は結果にせず、止めた理由と状態を配る", async () => {
+    reserve.mockResolvedValueOnce({ status: "rejected", state: REFUSED });
+    reserve.mockResolvedValueOnce(stoppedReply("unsettled", sentView()));
+    const { result, submit } = open();
+    await submit();
+    const { idempotencyKey } = result.current.form;
+    const formData = await submit();
+
+    expect(result.current.form).toMatchObject({ state: INITIAL, completion: null, idempotencyKey });
+    expect(result.current.record).toMatchObject({
+      halted: { stop: "unsettled", formData },
+      view: sentView(),
+    });
+  });
+
+  it("記録した後に止められたら、送っている最中の操作から外す", async () => {
+    send.mockResolvedValue(stoppedReply("collided"));
+    const { result, submit } = open();
+    await submit();
+
+    expect(result.current.record.halted?.stop).toBe("collided");
+    expect(knownCompletions.size).toBe(0);
+  });
+
+  it.each(["already-completed", "already-ended"] as const)(
+    "いまのキーの操作が %s で止められたら、次を新しいキーで送る",
+    async (stop) => {
+      reserve.mockResolvedValueOnce(stoppedReply(stop));
+      const { result, submit } = open();
+      const { idempotencyKey } = result.current.form;
+      await submit();
+
+      expect(result.current.form.idempotencyKey).not.toBe(idempotencyKey);
+    },
+  );
+
+  it("送信そのものが失敗したら、境界へ投げ、送っている最中の操作から外す", async () => {
+    const onError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const lost = new Error("届きません");
+    send.mockRejectedValue(lost);
+    const { submit } = open();
+    await submit();
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.anything(),
+      lost,
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(knownCompletions.size).toBe(0);
+  });
+
+  it("送る form が無くなった後に続けても、何も送らない", async () => {
+    reserve.mockResolvedValueOnce(stoppedReply("outdated"));
+    const { result, submit, unmount } = open();
+    await submit();
+    const { proceed } = result.current.record;
+    unmount();
+    await settled(proceed);
+
+    expect(reserve).toHaveBeenCalledOnce();
+  });
+});

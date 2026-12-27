@@ -77,14 +77,20 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
           ))}
           {actions.length === 0 ? null : (
             <div className="mt-2 flex flex-wrap gap-2">
-              {actions.map((action) => (
-                <NoticeButton
-                  action={action}
-                  key={action.label}
-                  onDismiss={onDismiss}
-                  record={record}
-                />
-              ))}
+              {actions.map((action) =>
+                action.kind === "link" ? (
+                  <Button asChild key={action.label} size="sm" variant={BUTTON_VARIANT.OUTLINE}>
+                    <Link href={action.href}>{action.label}</Link>
+                  </Button>
+                ) : (
+                  <NoticeButton
+                    action={action}
+                    key={action.label}
+                    onDismiss={onDismiss}
+                    record={record}
+                  />
+                ),
+              )}
             </div>
           )}
         </AlertDescription>
@@ -110,13 +116,13 @@ function NoticeTitle({
   return <CompletionHeading completion={completion}>{children}</CompletionHeading>;
 }
 
-/** 案内に置く操作 1 つ。 */
+/** 案内に置く、押して行う操作 1 つ。 */
 function NoticeButton({
   action,
   onDismiss,
   record,
 }: {
-  action: NoticeAction;
+  action: Exclude<NoticeAction, { readonly kind: "link" }>;
   onDismiss: (() => void) | undefined;
   record: SubmissionRecord;
 }) {
@@ -133,18 +139,8 @@ function NoticeButton({
         return onDismiss?.();
       case "reload":
         return window.location.reload();
-      case "link":
-        return;
     }
   }, [action, onDismiss, record]);
-
-  if (action.kind === "link") {
-    return (
-      <Button asChild size="sm" variant={BUTTON_VARIANT.OUTLINE}>
-        <Link href={action.href}>{action.label}</Link>
-      </Button>
-    );
-  }
 
   return (
     <Button

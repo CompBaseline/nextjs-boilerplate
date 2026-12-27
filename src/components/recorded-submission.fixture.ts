@@ -167,3 +167,48 @@ export function useSwitchedRecord(opened: OpenedRecord, next?: OpenedRecord): Op
 
   return current;
 }
+
+/** 見始めた要素を、すぐに全部見えていると伝える `IntersectionObserver` の代わり。 */
+export class SeenObserver {
+  readonly #callback: IntersectionObserverCallback;
+
+  constructor(callback: IntersectionObserverCallback) {
+    this.#callback = callback;
+  }
+
+  observe(target: Element): void {
+    const box = new DOMRect(0, 0, 100, 20);
+
+    this.#callback(
+      [
+        {
+          target,
+          boundingClientRect: box,
+          intersectionRect: box,
+          intersectionRatio: 1,
+          isIntersecting: true,
+          rootBounds: null,
+          time: 0,
+        },
+      ],
+      this,
+    );
+  }
+
+  readonly root = null;
+  readonly rootMargin = "0px";
+  readonly scrollMargin = "0px";
+  readonly thresholds: readonly number[] = [0];
+
+  unobserve(): void {
+    // 見始めたときに伝え終えている。
+  }
+
+  disconnect(): void {
+    // 見始めたときに伝え終えている。
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
