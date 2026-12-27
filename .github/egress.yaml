@@ -64,9 +64,14 @@ workflows:
   bundle-budget: *fonts
   purge-verify: *fonts # sample:line
   smoke: *fonts
-  strip-verify: *fonts
   storybook-build: *fonts
   deploy-docs: *fonts
+
+  # 剥がした木の build が font を、actionlint などが署名の検証先を要る。
+  strip-verify:
+    - fonts.googleapis.com
+    - fonts.gstatic.com
+    - tuf-repo-cdn.sigstore.dev
 
   # 固定版 Graphify の Python 配布、aqua の署名検証、手動の文書解析に使う API。
   graphify:
