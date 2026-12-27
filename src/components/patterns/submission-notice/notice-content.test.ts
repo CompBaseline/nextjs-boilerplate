@@ -167,11 +167,23 @@ describe("noticeContentOf", () => {
     },
   );
 
-  it("人が変わったことで止めたら、変わったことを確かめた後も、送っていないと伝える", () => {
-    expect(contentOf({ stop: "person-changed", isPersonChanged: true })?.title).toBe(
+  it.each<[SubmissionStop, string, string]>([
+    [
+      "person-changed",
       "ログインしている人が変わったため、送っていません。",
-    );
-  });
+      "画面を読み込み直してください。",
+    ],
+    [
+      "person-unidentified",
+      "ログインしている人を確かめられないため、送っていません。",
+      "ログインし直してください。",
+    ],
+  ])(
+    "%s で止めたら、人が変わったと分かった後も、送っていないことと次にすることを伝える",
+    (stop, title, next) => {
+      expect(contentOf({ stop, isPersonChanged: true })).toMatchObject({ title, lines: [next] });
+    },
+  );
 
   it("確かめる操作が失敗したら、その文言を足す", () => {
     expect(contentOf({ view: sentView(), failure: "混み合っています。" })?.lines.at(-1)).toBe(

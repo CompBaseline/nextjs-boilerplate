@@ -72,7 +72,7 @@ export function noticeContentOf(
   { view, stop, isNewSend, isPersonChanged, failure, target }: NoticeSource,
   words: SubmissionWords,
 ): NoticeContent | null {
-  if (isPersonChanged && stop !== "person-changed") {
+  if (isPersonChanged && stop !== "person-changed" && stop !== "person-unidentified") {
     return warning(
       ["ログインしている人が変わりました。", "画面を読み込み直してください。"],
       [RELOAD],
