@@ -10,8 +10,9 @@ name: Baseline Retake
 # this commit.
 #
 # The label is NOT an approval (accepting the pixels is `baseline-approval.yaml`'s separate
-# label) and NOT a trigger (it is read when a comparison run completes, so it may be applied
-# at any time). It is spent only when the pointer moves; every other outcome leaves it on.
+# label) and NOT a trigger (it is read when the later of the two comparisons completes, so it may be
+# applied at any time before that). It is spent only when the pointer moves; every other
+# outcome leaves it on.
 # All of that follows from the store's shape, which docs/design/vrt.md owns; what the
 # asymmetry means for the person applying the label is in vrt/README.md.
 #
@@ -46,11 +47,9 @@ concurrency:
 
 jobs:
   retake:
-    # A green VRT has nothing to retake, and a run outside a pull request has no
-    # branch to push a pointer onto.
-    if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'failure'
+    # A green comparison starts this too: it may be the last one the retake was waiting for.
+    # A run outside a pull request has no branch to push a pointer onto.
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # `GITHUB_TOKEN` only reads here and comments: every push goes out with the App token
@@ -108,7 +107,7 @@ jobs:
           app-id: ${{ secrets.BASELINE_APP_ID }}
           private-key: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
           # `pull-requests: write` covers the comments and the label edit; `actions: read`
-          # covers `gh run download`, which reads the triggering run's artifacts.
+          # covers the runs, their jobs and the report artifacts.
           permission-pull-requests: write
           permission-checks: read
           permission-actions: read
@@ -132,6 +131,7 @@ jobs:
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
           RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           APP_SLUG: ${{ steps.api-token.outputs.app-slug }}
         run: |
           set -euo pipefail
@@ -146,6 +146,13 @@ jobs:
 
           if [ "$(jq -r '.head.sha' <<<"$pr")" != "$RUN_HEAD" ]; then
             echo '比較の対象コミットから PR が進んでいます。'
+            echo 'found=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The refusal below answers a failed comparison, so a green one stays silent.
+          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" != "$GITHUB_REPOSITORY" ] &&
+              [ "$RUN_CONCLUSION" != 'failure' ]; then
             echo 'found=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -199,19 +206,90 @@ jobs:
           fi
           echo "mode=${mode}" >> "$GITHUB_OUTPUT"
 
-      # Screens are retaken whichever comparison reported; stories only when the run
-      # that reported them is the one that triggered this, because their scope comes
-      # from that run's artifact.
-      - name: Note which comparison reported
-        id: trigger
+      # Both comparisons are read once they have both finished, by the run of the one that
+      # finished last. Waiting for both keeps one label to one retake, and naming a single run
+      # keeps it from starting twice: the two runs of this workflow read the same end times, so
+      # they agree on which of them goes on. An equal time goes to the stories.
+      #
+      # The attempt is part of the identity, because a rerun keeps the run id. What the steps
+      # below read is pinned to the attempts chosen here.
+      - name: Decide whether this run is the one that retakes
+        id: turn
         if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
         env:
-          TRIGGER: ${{ github.event.workflow_run.name }}
+          GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
         run: |
-          if [ "$TRIGGER" = 'VisualRegressionTest' ]; then
-            echo 'stories=true' >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+
+          last=''
+          last_ended=''
+          failed=false
+
+          for kind in stories screens; do
+            case "$kind" in
+              stories) workflow=vrt.yaml name=vrt ;;
+              screens) workflow=e2e.yaml name=e2e ;;
+            esac
+
+            run="$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=1" \
+              --jq '.workflow_runs[0] // empty | "\(.id) \(.run_attempt) \(.status) \(.conclusion)"')"
+            if [ -z "$run" ]; then
+              echo "${kind}=absent" >> "$GITHUB_OUTPUT"
+              continue
+            fi
+            read -r id attempt status conclusion <<<"$run"
+
+            if [ "$status" != 'completed' ]; then
+              echo 'act=false' >> "$GITHUB_OUTPUT"
+              echo "⏸️ ${workflow} がまだ終わっていません。終わった側の実行が、story と画面をまとめて撮り直します。"
+              exit 0
+            fi
+
+            jobs="$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
+            job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
+              | if . == null then "missing" else "\(.conclusion) \(.started_at)" end' <<<"$jobs")"
+            ended="$(jq -r '[.jobs[].completed_at // empty] | max // ""' <<<"$jobs")"
+
+            # A run that was stopped may never have created the job. One that ran to its end
+            # has it, unless the job was renamed.
+            if [ "$job" = 'missing' ] &&
+                { [ "$conclusion" = 'success' ] || [ "$conclusion" = 'failure' ]; }; then
+              echo "❌ ${workflow} の実行に ${name} ジョブが見つかりません。"
+              exit 1
+            fi
+
+            case "${job%% *}" in
+              success) verdict=passed ;;
+              failure | timed_out) verdict=failed failed=true ;;
+              *) verdict=stopped ;;
+            esac
+
+            {
+              echo "${kind}=${verdict}"
+              echo "${kind}_run=${id}"
+              echo "${kind}_since=${job##* }"
+            } >> "$GITHUB_OUTPUT"
+
+            if [ -z "$last" ] || [[ "$ended" > "$last_ended" ]]; then
+              last="${id}/${attempt}"
+              last_ended="$ended"
+            fi
+          done
+
+          if [ "$last" != "${RUN_ID}/${RUN_ATTEMPT}" ]; then
+            echo 'act=false' >> "$GITHUB_OUTPUT"
+            echo "ℹ️ 後に終わった比較は ${last} です。撮り直しは、その実行が行います。"
+          elif [ "$failed" = 'false' ]; then
+            echo 'act=false' >> "$GITHUB_OUTPUT"
+            echo 'ℹ️ 落ちた比較がありません。撮り直しません。'
           else
-            echo 'stories=false' >> "$GITHUB_OUTPUT"
+            echo 'act=true' >> "$GITHUB_OUTPUT"
           fi
 
       # Baselines taken from a failing tree bake that failure into the store, so the
@@ -222,11 +300,10 @@ jobs:
       # would leave the approval waiting on the retake and the retake on the approval.
       - name: Defer while a check that decides the pixels is failing
         id: gate
-        if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
+        if: steps.turn.outputs.act == 'true'
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          STORIES: ${{ steps.trigger.outputs.stories }}
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
             ["lint","typecheck","build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
@@ -251,31 +328,13 @@ jobs:
             exit 0
           fi
 
-          # Triggered by E2E while the story comparison is also red: yield to the run
-          # VRT will trigger, which retakes both. Both kinds land in one pointer move,
-          # and the label — spent only when the pointer moves — stays on until then.
-          if [ "$STORIES" = 'false' ]; then
-            vrt="$(gh api --paginate --slurp \
-              "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-              | jq -r '[.[].check_runs[] | select(.name == "vrt")]
-                | group_by(.name) | map(max_by(.started_at))
-                | map(select(.conclusion != "success")) | length')"
-
-            if [ "$vrt" != "0" ]; then
-              echo "deferred=true" >> "$GITHUB_OUTPUT"
-              echo "failed=vrt（story と画面をまとめて撮り直します）" >> "$GITHUB_OUTPUT"
-              echo '⏸️ story の比較も赤なので、VRT の完了に合わせてまとめて撮り直します。'
-              exit 0
-            fi
-          fi
-
           echo "deferred=false" >> "$GITHUB_OUTPUT"
 
       # The check that must go green runs against `refs/pull/N/merge` — the branch
       # merged into its base. Retaking on a head that is behind base would capture a
       # different tree than the one being judged, so the label would never clear.
-      # Refusing is the honest move: the person merges base in and the next VRT run
-      # picks the label up again.
+      # Refusing is the honest move: the person merges base in and the next
+      # comparison picks the label up again.
       - name: Refuse a branch that is behind its base
         if: steps.gate.outputs.deferred == 'false'
         env:
@@ -351,141 +410,61 @@ jobs:
           echo '❌ BASELINE_APP_ID / BASELINE_APP_PRIVATE_KEY が設定されていません。make setup-baseline-app を実行してください。' >&2
           exit 1
 
-      # The report belongs to the run that triggered this one, so there is nothing to
-      # search for and no way to pick up a different commit's failures.
-      - name: Download the reported failures
-        id: report
-        if: >-
-          steps.gate.outputs.deferred == 'false' &&
-          steps.mode.outputs.mode != 'none' &&
-          steps.trigger.outputs.stories == 'true'
+      # Both kinds obey one bound: what was reported is what may be retaken. A kind without a
+      # report is not retaken — the full set instead would accept pixels no comment ever showed
+      # a reviewer — and `unreported` puts on the pull request that its difference is unknown.
+      #
+      # Artifacts of every attempt stay on the run, so only a report made after the job of the
+      # chosen attempt started is taken. Reading by name alone would pick up what an earlier
+      # attempt reported.
+      #
+      # A full retake reads the reports only to say which images were reported.
+      - name: Download the reported differences
+        id: reports
+        if: steps.gate.outputs.deferred == 'false'
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          MODE: ${{ steps.mode.outputs.mode }}
-        run: |
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name vrt-report --dir tmp/vrt || {
-            echo "reason=VRT に差分の報告がありません。artifact の保持期限が切れているか、落ちた原因が比較以外です。" >> "$GITHUB_OUTPUT"
-            if [ "$MODE" = 'reported' ]; then exit 1; fi
-          }
-
-      - name: Download the full retake comparison
-        if: >-
-          steps.gate.outputs.deferred == 'false' &&
-          steps.mode.outputs.mode == 'full'
-        env:
-          GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          STORIES: ${{ steps.trigger.outputs.stories }}
-        run: |
-          if [ "$STORIES" = 'true' ]; then
-            run_id="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/e2e.yaml/runs?head_sha=${HEAD_SHA}&status=completed&per_page=1" \
-              --jq '.workflow_runs[0].id // empty')" || run_id=""
-          else
-            run_id="$RUN_ID"
-          fi
-
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name e2e-report --dir tmp/e2e || true
-          fi
-
-      # Screens are bounded by the same rule as stories: what was reported is what may
-      # be retaken. The report belongs to the E2E run for this commit, which is the run
-      # that triggered this one only when E2E is what reported — otherwise it is a
-      # different run on the same head, resolved here.
-      #
-      # A missing report is several different states and they must not be collapsed. E2E
-      # passed → there is no screen difference, and retaking the full set instead would
-      # accept pixels no comment ever showed a reviewer. E2E failed without writing a report
-      # → whether a screen moved is unknown, and `unreported` puts that on the pull request.
-      # E2E has NOT finished → the answer is not known yet, and this run must not spend the
-      # label on a retake that covers only half of what was reported. `pending` carries that
-      # apart, and `Remove the label` reads it.
-      #
-      # Artifacts of every attempt stay on the run, so the verdict and the report are both
-      # taken from the latest attempt of the `e2e` job. Reading by name alone would pick up
-      # what an earlier attempt reported after a rerun had already passed.
-      #
-      # This is the direction the deferral gate above cannot cover on its own: it waits
-      # for the checks that decide the pixels, and E2E's own verdict is not among them —
-      # a red E2E is the reason to retake, not a reason to hold off.
-      - name: Download the reported screens
-        id: screens
-        if: >-
-          steps.gate.outputs.deferred == 'false' &&
-          steps.mode.outputs.mode == 'reported'
-        env:
-          GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          STORIES: ${{ steps.trigger.outputs.stories }}
+          STORIES: ${{ steps.turn.outputs.stories }}
+          STORIES_RUN: ${{ steps.turn.outputs.stories_run }}
+          STORIES_SINCE: ${{ steps.turn.outputs.stories_since }}
+          SCREENS: ${{ steps.turn.outputs.screens }}
+          SCREENS_RUN: ${{ steps.turn.outputs.screens_run }}
+          SCREENS_SINCE: ${{ steps.turn.outputs.screens_since }}
+        shell: bash
         run: |
           set -euo pipefail
 
-          {
-            echo 'found=false'
-            echo 'pending=false'
-            echo 'absent=false'
-            echo 'unreported=false'
-          } >> "$GITHUB_OUTPUT"
+          for kind in stories screens; do
+            case "$kind" in
+              stories) verdict="$STORIES" run_id="$STORIES_RUN" since="$STORIES_SINCE" name=vrt ;;
+              screens) verdict="$SCREENS" run_id="$SCREENS_RUN" since="$SCREENS_SINCE" name=e2e ;;
+            esac
 
-          if [ "$STORIES" = 'false' ]; then
-            # E2E is what reported, so its run is the one that triggered this and it has
-            # finished by definition.
-            run_id="$RUN_ID"
-          else
-            run="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/e2e.yaml/runs?head_sha=${HEAD_SHA}&per_page=1" \
-              --jq 'if (.workflow_runs | length) == 0 then empty
-                    else (.workflow_runs[0] | "\(.id) \(.status)") end')"
-
-            # This has to reach the pull-request comment, not only this log: at the merge
-            # decision a story-only retake is indistinguishable from a complete one.
-            if [ -z "$run" ]; then
-              echo 'absent=true' >> "$GITHUB_OUTPUT"
-              echo 'ℹ️ この commit に E2E の実行がありません。画面は撮り直しません。'
-              exit 0
+            if [ "$verdict" = 'passed' ] || [ "$verdict" = 'absent' ]; then
+              echo "${kind}=${verdict}" >> "$GITHUB_OUTPUT"
+              continue
             fi
 
-            run_id="${run%% *}"
-            if [ "${run##* }" != 'completed' ]; then
-              echo 'pending=true' >> "$GITHUB_OUTPUT"
-              echo '⏸️ E2E がまだ完了していません。画面は次の実行で撮り直します（ラベルは残します）。'
-              exit 0
+            report=''
+            if [ "$verdict" = 'failed' ]; then
+              report="$(gh api \
+                "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/artifacts?name=${name}-report&per_page=100" \
+                | jq -r --arg since "$since" '[.artifacts[]
+                  | select((.expired | not) and .created_at >= $since)]
+                  | max_by(.created_at) | .id // empty')"
             fi
-          fi
+            if [ -z "$report" ]; then
+              echo "${kind}=unreported" >> "$GITHUB_OUTPUT"
+              echo "⚠️ ${name} の最後の試行に報告がありません。"
+              continue
+            fi
 
-          job="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/jobs?filter=latest&per_page=100" \
-            --jq '[.jobs[] | select(.name == "e2e")][0] // empty | "\(.conclusion) \(.started_at)"')"
-          if [ -z "$job" ]; then
-            echo '❌ E2E の実行に e2e ジョブが見つかりません。'
-            exit 1
-          fi
-
-          if [ "${job%% *}" = 'success' ]; then
-            echo 'ℹ️ E2E の最後の試行は成功しています。画面に差分はありません。'
-            exit 0
-          fi
-
-          report="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/artifacts?name=e2e-report&per_page=100" \
-            | jq -r --arg since "${job##* }" '[.artifacts[]
-              | select((.expired | not) and .created_at >= $since)]
-              | max_by(.created_at) | .id // empty')"
-          if [ -z "$report" ]; then
-            echo 'unreported=true' >> "$GITHUB_OUTPUT"
-            echo '⚠️ E2E は落ちましたが、最後の試行に画面の報告がありません。画面は撮り直しません。'
-            exit 0
-          fi
-
-          mkdir -p tmp/e2e
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${report}/zip" > tmp/e2e/report.zip
-          unzip -q -o tmp/e2e/report.zip -d tmp/e2e
-          rm tmp/e2e/report.zip
-          echo 'found=true' >> "$GITHUB_OUTPUT"
+            mkdir -p "tmp/${name}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${report}/zip" > "tmp/${name}/report.zip"
+            unzip -q -o "tmp/${name}/report.zip" -d "tmp/${name}"
+            rm "tmp/${name}/report.zip"
+            echo "${kind}=reported" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Setup mise and the pinned tools
         if: steps.gate.outputs.deferred == 'false'
@@ -511,7 +490,7 @@ jobs:
         id: retake-stories
         if: >-
           steps.gate.outputs.deferred == 'false' &&
-          steps.trigger.outputs.stories == 'true'
+          (steps.mode.outputs.mode == 'full' || steps.reports.outputs.stories == 'reported')
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         shell: bash
@@ -569,7 +548,7 @@ jobs:
         id: retake-screens
         if: >-
           steps.gate.outputs.deferred == 'false' &&
-          (steps.mode.outputs.mode == 'full' || steps.screens.outputs.found == 'true')
+          (steps.mode.outputs.mode == 'full' || steps.reports.outputs.screens == 'reported')
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         shell: bash
@@ -618,8 +597,9 @@ jobs:
         env:
           STORY_IDS: ${{ steps.retake-stories.outputs.taken }}
           SCREEN_IDS: ${{ steps.retake-screens.outputs.taken }}
-          SCREENS_PENDING: ${{ steps.screens.outputs.pending }}
-          SCREENS_UNREPORTED: ${{ steps.screens.outputs.unreported }}
+          STORIES: ${{ steps.reports.outputs.stories }}
+          SCREENS: ${{ steps.reports.outputs.screens }}
+          STORIES_UNCHANGED: ${{ steps.retake-stories.outputs.unchanged }}
           SCREENS_UNCHANGED: ${{ steps.retake-screens.outputs.unchanged }}
         shell: bash
         run: |
@@ -634,14 +614,16 @@ jobs:
           fi
 
           if [ ${#taken[@]} -eq 0 ]; then
-            if [ "$SCREENS_PENDING" = 'true' ]; then
-              reason='story の報告に差分がありません。画面は E2E がまだ判定していません。'
-            elif [ "$SCREENS_UNREPORTED" = 'true' ]; then
-              reason='撮り直す対象がありません。E2E は落ちましたが画面の報告が無く、画面に差分があるかどうかは分かりません。'
-            elif [ "$SCREENS_UNCHANGED" = 'true' ]; then
-              reason='story も画面も報告に差分がありません。撮り直す対象がありません。E2E の失敗は画像の差分ではないため、撮り直しでは直りません。'
-            else
-              reason='story も画面も報告に差分がありません。撮り直す対象がありません。'
+            reason='撮り直す対象がありません。'
+            if [ "$STORIES_UNCHANGED" = 'true' ]; then
+              reason+='VRT の失敗は画像の差分ではないため、撮り直しでは直りません。'
+            elif [ "$STORIES" = 'unreported' ]; then
+              reason+='VRT に story の報告が無く、story に差分があるかどうかは分かりません。'
+            fi
+            if [ "$SCREENS_UNCHANGED" = 'true' ]; then
+              reason+='E2E の失敗は画像の差分ではないため、撮り直しでは直りません。'
+            elif [ "$SCREENS" = 'unreported' ]; then
+              reason+='E2E に画面の報告が無く、画面に差分があるかどうかは分かりません。'
             fi
             echo "reason=${reason}" >> "$GITHUB_OUTPUT"
             echo "❌ ${reason}"
@@ -745,7 +727,9 @@ jobs:
       # token cannot reach a public comment through the file.
       - name: Build the outcome comment
         id: outcome
-        if: always() && steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
+        if: >-
+          always() && steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != '' &&
+          steps.turn.outputs.act != 'false'
         continue-on-error: true
         env:
           IDS: ${{ steps.retake.outputs.ids }}
@@ -754,12 +738,15 @@ jobs:
           AFTER: ${{ steps.push-store.outputs.after }}
           SHA: ${{ steps.push.outputs.sha || steps.pointer-pr.outputs.pull-request-head-sha }}
           POINTER_PR: ${{ steps.pointer-pr.outputs.pull-request-url }}
-          REASON: ${{ steps.report.outputs.reason || steps.retake.outputs.reason }}
+          REASON: ${{ steps.retake.outputs.reason }}
           DEFERRED: ${{ steps.gate.outputs.deferred }}
           FAILED: ${{ steps.gate.outputs.failed }}
-          SCREENS_PENDING: ${{ steps.screens.outputs.pending }}
-          SCREENS_ABSENT: ${{ steps.screens.outputs.absent }}
-          SCREENS_UNREPORTED: ${{ steps.screens.outputs.unreported }}
+          # A full retake takes both kinds whatever was reported.
+          STORIES_UNREPORTED: >-
+            ${{ steps.mode.outputs.mode == 'reported' &&
+            (steps.reports.outputs.stories == 'unreported' || steps.reports.outputs.stories == 'absent') }}
+          SCREENS_UNREPORTED: ${{ steps.mode.outputs.mode == 'reported' && steps.reports.outputs.screens == 'unreported' }}
+          SCREENS_ABSENT: ${{ steps.mode.outputs.mode == 'reported' && steps.reports.outputs.screens == 'absent' }}
           SCREENS_UNCHANGED: ${{ steps.retake-screens.outputs.unchanged }}
           STORIES_UNCHANGED: ${{ steps.retake-stories.outputs.unchanged }}
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
@@ -803,9 +790,7 @@ jobs:
             echo 'VRT_EOF'
           } >> "$GITHUB_OUTPUT"
 
-      # One label, one retake: removed only once the pointer has been placed AND every reported
-      # kind was covered — otherwise a run that moved the pointer for the stories alone would
-      # spend the label while E2E is still deciding whether the screens moved. Anything else
+      # One label, one retake: removed only once the pointer has been placed. Anything else
       # leaves it on, so the retake resumes by itself once the cause is gone. On the
       # pull-request route the pointer is proposed rather than landed; the label is spent all
       # the same, or every later run would replace the pull request under review.
@@ -817,8 +802,7 @@ jobs:
         if: >-
           always() && steps.pr.outputs.labelled == 'true' && steps.mode.outputs.mode == 'reported' &&
           (steps.push.outputs.sha != '' ||
-            steps.pointer-pr.outputs.pull-request-head-sha != '') &&
-          steps.screens.outputs.pending != 'true'
+            steps.pointer-pr.outputs.pull-request-head-sha != '')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}

@@ -12,14 +12,25 @@ const workflow = parse(readFileSync(".github/workflows/baseline-retake.yaml", "u
   readonly jobs: { readonly retake: { readonly steps: readonly Step[] } };
 };
 
+/** 比較の 1 回の実行。 */
+type Run = {
+  readonly id: number;
+  readonly attempt?: number;
+  /** 比較のジョブの結果。`null` は、ジョブが作られる前に終わったこと。 */
+  readonly job: "success" | "failure" | "cancelled" | null;
+  /** 終わった時刻。無ければ、まだ動いている。 */
+  readonly endedAt?: string;
+  /** 実行の結果。無ければ、ジョブの結果と同じ。 */
+  readonly conclusion?: string;
+};
+
 /** 代わりのコマンドが返すもの。書かなかったものは空を返す。 */
 type Answers = {
-  /** `e2e` ジョブの最後の試行。`null` はジョブが無いこと。 */
-  readonly job?: { readonly conclusion: string; readonly startedAt: string } | null;
-  /** 残っている画面の報告。 */
+  /** この commit の比較の実行。無ければ、実行が無い。 */
+  readonly vrt?: Run | undefined;
+  readonly e2e?: Run | undefined;
+  /** 残っている報告の成果物。 */
   readonly reports?: readonly { readonly id: number; readonly createdAt: string }[];
-  /** この commit の E2E の実行の状態。空は実行が無いこと。 */
-  readonly runStatus?: string;
   /** 比較の報告から読める対象。`null` は報告を読めないこと。 */
   readonly failed?: string | null;
   readonly missing?: string;
@@ -28,14 +39,27 @@ type Answers = {
 
 const directories: string[] = [];
 
+const START = "2026-01-02T00:00:00Z";
+const EARLY = "2026-01-02T00:20:00Z";
+const LATE = "2026-01-02T00:30:00Z";
+
 /** 引数で応えを選ぶ、代わりの `gh` / `pnpm` / `make` / `unzip`。 */
 const STUB = `#!/usr/bin/env bash
 name="$(basename "$0")"
 echo "$name $*" >> "$STUB_DIR/calls"
+answer() {
+  local filter=.
+  while [ $# -gt 0 ]; do
+    [ "$1" != '--jq' ] || filter="$2"
+    shift
+  done
+  jq -r "$filter" "$STUB_DIR/$file"
+}
 case "$name $*" in
-  *"workflows/e2e.yaml/runs"*) [ -z "$RUN_STATUS" ] || echo "7 $RUN_STATUS" ;;
-  *"/jobs?"*) [ -z "$JOB" ] || echo "$JOB" ;;
-  *"/artifacts?"*) cat "$STUB_DIR/artifacts.json" ;;
+  *"workflows/vrt.yaml/runs"*) file=vrt-runs.json; answer "$@" ;;
+  *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
+  *"/attempts/"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
+  *"/artifacts?"*) file=artifacts.json; answer "$@" ;;
   *" names "* | *" ids "*) [ "$FAILED" != '!' ] || exit 1; echo "$FAILED" ;;
   *" missing "*) printf '%s\\n' "$MISSING" ;;
   *" orphans "*) printf '%s\\n' "$ORPHANS" ;;
@@ -80,7 +104,34 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
     }),
   );
 
-  const job = answers.job ?? null;
+  for (const name of ["vrt", "e2e"] as const) {
+    const run = answers[name];
+    writeFileSync(
+      join(directory, `${name}-runs.json`),
+      JSON.stringify({
+        workflow_runs:
+          run === undefined
+            ? []
+            : [
+                {
+                  id: run.id,
+                  run_attempt: run.attempt ?? 1,
+                  status: run.endedAt === undefined ? "in_progress" : "completed",
+                  conclusion: run.endedAt === undefined ? null : (run.conclusion ?? run.job),
+                },
+              ],
+      }),
+    );
+
+    if (run !== undefined) {
+      const jobs = [
+        { name: `${name}-comment`, conclusion: "success", started_at: START },
+        ...(run.job === null ? [] : [{ name, conclusion: run.job, started_at: START }]),
+      ].map((job) => ({ ...job, completed_at: run.endedAt ?? null }));
+      writeFileSync(join(directory, `jobs-${run.id}.json`), JSON.stringify({ jobs }));
+    }
+  }
+
   const { status } = spawnSync(
     "bash",
     ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
@@ -94,11 +145,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         GITHUB_OUTPUT: join(directory, "output"),
         GITHUB_REPOSITORY: "owner/name",
         HEAD_SHA: "head",
-        RUN_ID: "7",
-        STORIES: "true",
         MODE: "reported",
-        RUN_STATUS: answers.runStatus ?? "completed",
-        JOB: job === null ? "" : `${job.conclusion} ${job.startedAt}`,
         FAILED: answers.failed === null ? "!" : (answers.failed ?? ""),
         MISSING: answers.missing ?? "",
         ORPHANS: answers.orphans ?? "",
@@ -119,65 +166,154 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
   };
 }
 
+/**
+ * 終わった比較の 1 つが起こした実行で、撮り直すかどうかを決める。
+ *
+ * @param trigger - 起こした比較
+ * @param answers - その時点で見える 2 つの比較
+ * @returns step の結果
+ */
+function decideTurn(trigger: Run, answers: Answers) {
+  return runStep("turn", answers, {
+    RUN_ID: String(trigger.id),
+    RUN_ATTEMPT: String(trigger.attempt ?? 1),
+  });
+}
+
 afterEach(() => {
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-describe("画面の報告を取る step", () => {
-  const failedJob = { conclusion: "failure", startedAt: "2026-01-02T00:00:00Z" };
+describe("撮り直す実行を決める step", () => {
+  const RESULTS = ["success", "failure", "cancelled", "absent"] as const;
+  const ORDERS = [
+    { order: "VRT が先", vrtAt: EARLY, e2eAt: LATE },
+    { order: "E2E が先", vrtAt: LATE, e2eAt: EARLY },
+    { order: "同時", vrtAt: EARLY, e2eAt: EARLY },
+  ];
+  const cases = RESULTS.flatMap((vrt) =>
+    RESULTS.flatMap((e2e) =>
+      ORDERS.map((order) => ({
+        ...order,
+        vrt,
+        e2e,
+        times: vrt === "failure" || e2e === "failure" ? 1 : 0,
+      })),
+    ),
+  );
+
+  it.each(cases)(
+    "VRT が $vrt、E2E が $e2e、$order なら、撮り直しは $times 回",
+    ({ vrt, e2e, vrtAt, e2eAt, times }) => {
+      const runs = {
+        vrt: vrt === "absent" ? undefined : { id: 1, job: vrt, endedAt: vrtAt },
+        e2e: e2e === "absent" ? undefined : { id: 2, job: e2e, endedAt: e2eAt },
+      };
+      const finished = [runs.vrt, runs.e2e].filter((run) => run !== undefined);
+      /** 終わった時刻までに見える状態。それより後に終わる比較は、まだ動いている。 */
+      const seenAt = (time: string, run: Run | undefined): Run | undefined =>
+        run?.endedAt !== undefined && run.endedAt > time ? { id: run.id, job: run.job } : run;
+
+      const immediately = finished.filter((run) => {
+        const seen = { vrt: seenAt(run.endedAt, runs.vrt), e2e: seenAt(run.endedAt, runs.e2e) };
+        return decideTurn(run, seen).outputs["act"] === "true";
+      });
+      const afterBoth = finished.filter((run) => decideTurn(run, runs).outputs["act"] === "true");
+
+      expect(immediately).toHaveLength(times);
+      expect(afterBoth).toEqual(immediately);
+    },
+    30_000,
+  );
+
+  it("再実行が終わったら、前の試行が起こした実行では撮らない", () => {
+    const rerun = { id: 2, attempt: 2, job: "failure", endedAt: LATE } as const;
+    const answers = { vrt: { id: 1, job: "success", endedAt: EARLY }, e2e: rerun } as const;
+
+    expect(decideTurn({ ...rerun, attempt: 1 }, answers).outputs["act"]).toBe("false");
+    expect(decideTurn(rerun, answers).outputs["act"]).toBe("true");
+  });
+
+  it("別の実行に置き換わった比較では撮らない", () => {
+    const answers = { vrt: { id: 3, job: "failure", endedAt: EARLY } } as const;
+
+    expect(decideTurn({ id: 1, job: "cancelled" }, answers).outputs["act"]).toBe("false");
+  });
+
+  it("比較の結果と、報告を探す手掛かりを渡す", () => {
+    const vrt = { id: 1, job: "failure", endedAt: EARLY } as const;
+    const e2e = { id: 2, job: null, conclusion: "cancelled", endedAt: LATE } as const;
+
+    expect(decideTurn(e2e, { vrt, e2e }).outputs).toMatchObject({
+      act: "true",
+      stories: "failed",
+      stories_run: "1",
+      stories_since: START,
+      screens: "stopped",
+    });
+  });
+
+  it.each(["success", "failure"])(
+    "%s で終わった実行に比較のジョブが無ければ失敗する",
+    (conclusion) => {
+      const vrt = { id: 1, job: null, conclusion, endedAt: LATE } as const;
+
+      expect(decideTurn(vrt, { vrt }).status).toBe(1);
+    },
+  );
+});
+
+describe.each([
+  { kind: "stories", other: "screens", name: "vrt" },
+  { kind: "screens", other: "stories", name: "e2e" },
+])("$kind の報告を取る step", ({ kind, other, name }) => {
   const earlier = { id: 1, createdAt: "2026-01-01T00:10:00Z" };
   const latest = { id: 2, createdAt: "2026-01-02T00:10:00Z" };
+  /**
+   * 片方だけを読ませる環境変数。もう片方は成功している。
+   *
+   * @param verdict - 読ませる側の比較の結果
+   * @returns step に渡す環境変数
+   */
+  const env = (verdict: string) => ({
+    [kind.toUpperCase()]: verdict,
+    [`${kind.toUpperCase()}_RUN`]: "7",
+    [`${kind.toUpperCase()}_SINCE`]: START,
+    [other.toUpperCase()]: "passed",
+    [`${other.toUpperCase()}_RUN`]: "8",
+    [`${other.toUpperCase()}_SINCE`]: START,
+  });
 
   it("最後の試行が残した報告を取る", () => {
-    const { status, outputs, calls } = runStep("screens", {
-      job: failedJob,
-      reports: [earlier, latest],
-    });
+    const { status, outputs, calls } = runStep(
+      "reports",
+      { reports: [earlier, latest] },
+      env("failed"),
+    );
 
     expect(status).toBe(0);
-    expect(outputs).toMatchObject({ found: "true", unreported: "false" });
+    expect(outputs).toEqual({ [kind]: "reported", [other]: "passed" });
+    expect(calls).toContain(`actions/runs/7/artifacts?name=${name}-report`);
     expect(calls).toContain("actions/artifacts/2/zip");
   });
 
-  it("最後の試行が成功していれば、前の試行の報告を取らない", () => {
-    const { status, outputs, calls } = runStep("screens", {
-      job: { ...failedJob, conclusion: "success" },
-      reports: [earlier],
-    });
-
-    expect(status).toBe(0);
-    expect(outputs).toEqual({
-      found: "false",
-      pending: "false",
-      absent: "false",
-      unreported: "false",
-    });
-    expect(calls).not.toContain("/zip");
-  });
-
-  it("最後の試行が報告を残さず落ちたら、報告が無いと伝える", () => {
-    const { status, outputs, calls } = runStep("screens", { job: failedJob, reports: [earlier] });
-
-    expect(status).toBe(0);
-    expect(outputs).toMatchObject({ found: "false", unreported: "true" });
-    expect(calls).not.toContain("/zip");
-  });
-
   it.each([
-    { runStatus: "in_progress", state: "pending" },
-    { runStatus: "", state: "absent" },
-  ])("E2E の実行の状態が「$runStatus」なら、$state と伝える", ({ runStatus, state }) => {
-    const { status, outputs } = runStep("screens", { runStatus, job: failedJob });
+    { verdict: "failed", state: "unreported" },
+    { verdict: "stopped", state: "unreported" },
+    { verdict: "passed", state: "passed" },
+    { verdict: "absent", state: "absent" },
+  ])(
+    "比較が $verdict で、前の試行の報告しか無ければ、取らずに $state と伝える",
+    ({ verdict, state }) => {
+      const { status, outputs, calls } = runStep("reports", { reports: [earlier] }, env(verdict));
 
-    expect(status).toBe(0);
-    expect(outputs).toMatchObject({ found: "false", unreported: "false", [state]: "true" });
-  });
-
-  it("e2e ジョブが見つからなければ失敗する", () => {
-    expect(runStep("screens", { reports: [latest] }).status).toBe(1);
-  });
+      expect(status).toBe(0);
+      expect(outputs).toMatchObject({ [kind]: state });
+      expect(calls).not.toContain("/zip");
+    },
+  );
 });
 
 describe.each([
@@ -229,37 +365,45 @@ describe("撮った対象をまとめる step", () => {
   });
 
   it.each([
-    { state: "差分が無い", env: {}, reason: "撮り直す対象がありません。" },
+    { stories: "passed", screens: "passed", reasons: [] },
     {
-      state: "E2E が画像の外で落ちた",
-      env: { SCREENS_UNCHANGED: "true" },
-      reason: "撮り直しでは直りません。",
+      stories: "unchanged",
+      screens: "unchanged",
+      reasons: ["VRT の失敗は画像の差分ではない", "E2E の失敗は画像の差分ではない"],
     },
     {
-      state: "画面の報告が無い",
-      env: { SCREENS_UNREPORTED: "true" },
-      reason: "画面に差分があるかどうかは分かりません。",
+      stories: "unreported",
+      screens: "unreported",
+      reasons: [
+        "story に差分があるかどうかは分かりません",
+        "画面に差分があるかどうかは分かりません",
+      ],
     },
-    {
-      state: "E2E が終わっていない",
-      env: { SCREENS_PENDING: "true" },
-      reason: "画面は E2E がまだ判定していません。",
-    },
-  ])("撮ったものが無く、$state なら、その理由を残して失敗する", ({ env, reason }) => {
-    const { status, outputs } = runStep(
-      "retake",
-      {},
-      {
-        STORY_IDS: "",
-        SCREEN_IDS: "",
-        SCREENS_PENDING: "",
-        SCREENS_UNREPORTED: "",
-        SCREENS_UNCHANGED: "",
-        ...env,
-      },
-    );
+    { stories: "unchanged", screens: "passed", reasons: ["VRT の失敗は画像の差分ではない"] },
+    { stories: "passed", screens: "unreported", reasons: ["E2E に画面の報告が無く"] },
+  ])(
+    "撮ったものが無く、story が $stories、画面が $screens なら、理由を残して失敗する",
+    ({ stories, screens, reasons }) => {
+      const { status, outputs } = runStep(
+        "retake",
+        {},
+        {
+          STORY_IDS: "",
+          SCREEN_IDS: "",
+          STORIES: stories === "unchanged" ? "reported" : stories,
+          SCREENS: screens === "unchanged" ? "reported" : screens,
+          STORIES_UNCHANGED: String(stories === "unchanged"),
+          SCREENS_UNCHANGED: String(screens === "unchanged"),
+        },
+      );
+      const sentences = (outputs["reason"] ?? "").split("。").filter((sentence) => sentence !== "");
 
-    expect(status).toBe(1);
-    expect(outputs["reason"]?.endsWith(reason)).toBe(true);
-  });
+      expect(status).toBe(1);
+      expect(sentences).toHaveLength(1 + reasons.length);
+      expect(outputs["reason"]).toContain("撮り直す対象がありません。");
+      for (const reason of reasons) {
+        expect(outputs["reason"]).toContain(reason);
+      }
+    },
+  );
 });

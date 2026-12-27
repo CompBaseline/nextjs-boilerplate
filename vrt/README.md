@@ -131,12 +131,13 @@ both are the very report for that commit. Targets not in the report are excluded
 to keep pixels the PR comment did not show from silently entering the store. Only when orphans are reported
 does that family fall back to the full set.
 
-**PR E2E runs automatically for relevant changes.** The retake waits while the comparison is running and keeps the label for retry.
-If no E2E run exists for the commit, the retake comment reports that screen images were left out. To retry the capture, attach
-`baseline-retake` before rerunning the PR's E2E workflow.
+**PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** The one that finishes last
+starts it, even when that one passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
+To retry the capture, attach `baseline-retake` before rerunning either comparison.
 
-**An E2E failure that is not about a picture does not stop the stories.** When E2E fails on a journey alone, the reported stories
-are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure.
+**A failure that is not about a picture does not stop the other kind.** When E2E fails on a journey alone, the reported stories
+are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure. The same holds the other way round,
+and when a comparison leaves no report, the comment says that its difference is unknown.
 When neither side reports a picture difference, nothing is retaken, the run fails, and the label stays attached.
 
 **Neither is approval.** A retake is only an operation that "puts the pixels into a viewable form". The retaken set is
@@ -177,20 +178,20 @@ Two constraints apply to retakes.
 - **A branch behind its base cannot retake**. What is judged is the tree resulting from merging into the base
   (`refs/pull/N/merge`), so images captured on a lagging head disagree with the tree being judged
 
-**The label is a condition read when VRT completes, not a trigger.** Nothing happens the moment you apply it.
+**The label is a condition read when the later of VRT and E2E completes, not a trigger.** Nothing happens the moment you apply it.
 The procedure is as follows.
 
-1. **Apply the label before VRT finishes. Applying it when creating the PR is the most reliable.** Applying it after completion
-   does nothing until the next VRT run comes
-2. If you forgot and VRT has already finished, apply the label and then **re-run VRT**
+1. **Apply the label before both have finished. Applying it when creating the PR is the most reliable.** Applying it after that
+   does nothing until the next comparison completes
+2. If you forgot and both have already finished, apply the label and then **re-run either one**
    (`gh run rerun <run-id>`). The completion event fires again, and the label is read then
-3. **On a run where VRT is green, the label is not consumed and stays attached** (the whole retake job does not run).
+3. **When both VRT and E2E are green, the label is not consumed and stays attached** (nothing is captured).
    Leaving it attached would automatically retake even unintended visual changes later, so remove it while you have no
    diff planned
 
 The label comes off **only when a retake has pushed to the store and placed the pointer**. When it is skipped because other checks
 failed, and when it is refused because the branch is behind its base, the label stays attached. Fix the cause and
-push, and the next VRT completion picks it up automatically.
+push, and the next comparisons pick it up automatically.
 
 ### On protected branches, the pointer arrives through a PR
 

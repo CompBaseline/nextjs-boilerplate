@@ -8,8 +8,8 @@ const BASE: RetakeOutcomeInput = {
   count: "1",
   ids: "home",
   pointerPrUrl: "",
-  screensPending: false,
   screensAbsent: false,
+  storiesUnreported: false,
   screensUnreported: false,
   screensUnchanged: false,
   storiesUnchanged: false,
@@ -180,12 +180,6 @@ describe("composeRetakeOutcome", () => {
     expect(outcome).toContain("**上のポインタ PR に**");
   });
 
-  it("画面の判定が届いていなければ、撮っていないことを書く", () => {
-    expect(composeRetakeOutcome({ ...BASE, screensPending: true })).toContain(
-      "画面は E2E がまだ判定していないため撮り直していません。",
-    );
-  });
-
   it("E2E が走っていなければ、画面が古いまま残ることと次の一手を書く", () => {
     const outcome = composeRetakeOutcome({ ...BASE, screensAbsent: true });
 
@@ -202,6 +196,7 @@ describe("composeRetakeOutcome", () => {
 
   it.each([
     { state: { screensUnreported: true }, text: "画面に差分があるかどうかは分からない" },
+    { state: { storiesUnreported: true }, text: "story に差分があるかどうかは分からない" },
     {
       state: { screensUnchanged: true },
       text: "**E2E の失敗は、画面の画像の差分ではありません。**",
