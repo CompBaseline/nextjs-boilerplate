@@ -242,7 +242,7 @@ The shape for placing an endpoint that, separately from authentication, entrusts
 ## Recording a submission before it is sent
 
 [`server/submission-record`](server/submission-record/README.md) keeps the record that
-[0083](../../docs/adr/0083-submission-record.md) requires, for the operations it names. **The endpoint of such an operation takes a
+[0083](../../docs/adr/0083-submission-record.md) requires, for the operations that meet its criteria. **The endpoint of such an operation takes a
 `RecordedSend` instead of an idempotency key.** Only that module can make one, so a call without a record does not compile. The client side of
 the report is `client/api/submissions.ts`.
 
@@ -304,7 +304,7 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 - **`client/` uses `zod/mini`.** `request()` accepts `zod/v4/core`'s `$ZodType`, so
   the flavour does not matter — if a shared layer required one flavour, callers' migration would stall on that one place.
 - **`request()` carries no body.** Operations that create state in the backend from the browser belong to Server Actions. What passes through it is
-  only fetches and argument-less `POST`s such as ticket issuance. The one endpoint with a body is `deliver()`: a report to this application
+  only fetches and argument-less `POST`s such as ticket issuance. Apart from the telemetry reports, the one function that sends a body is `deliver()`: a report to this application
   itself that must arrive even when the user leaves the page right after, so it sets `keepalive` and reads no response body.
 - **No timeout, retry or circuit breaking.** `adapters/server` holds those behind the BFF, and holding them here too
   would run two retries with separate accounting on the same request.

@@ -43,8 +43,9 @@ Rows are not pressable. The list is for reading.
 ([0035](../../../../../adr/0035-mutation-result-notification.md)).
 
 **The notice of an earlier claim stays when the list cannot be read.** It appears when the outcome of an earlier claim is unknown, when one
-went through without being seen, and when a claim was stopped. It offers checking the result and starting over; when the result can no
-longer be checked from here, it points at the list instead. After another person signed in, it offers only reloading.
+went through without being seen, and when a claim was stopped. While the outcome is unknown, it offers checking the result and
+starting over; when the result can no longer be checked from here, it points at the list and offers only starting over. A claim that
+went through is only reported. After another person signed in, it offers only reloading.
 
 ## Empty State
 

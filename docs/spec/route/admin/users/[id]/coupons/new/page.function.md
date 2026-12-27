@@ -69,10 +69,10 @@ one that went through and has not been shown to them, no new issuance is sent, t
 - **On the screen of another recipient**, the result cannot be checked. The notice leads to the screen of that recipient, or starts over.
 - **The record can be ended even when its recipient closed the account or no longer exists.**
 
-No screen lists the coupons a user holds, so when the result can no longer be checked from here, the notice points to the person in charge of
+No admin screen lists the coupons a user holds, so when the result can no longer be checked from here, the notice points to the person in charge of
 operations. When the person signed in is no longer the one the screen was opened for, nothing is sent.
 
-**An issuance made after another tab completed one is not stopped.** It is one more coupon.
+**An issuance made after another tab completed one and showed it is not stopped.** It is one more coupon.
 
 ## On success, stay
 

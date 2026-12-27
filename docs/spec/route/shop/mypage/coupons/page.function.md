@@ -38,13 +38,13 @@ response never arrived can still be settled after the screen was reopened. While
 shown, no new claim is sent. The user either checks the result, which sends the same code again under the same key and claims it now if it
 had not gone through (for less than 23 hours), or starts over after checking the list.
 
-**A claim made after another tab completed one is not stopped.** It yields another coupon within the limit.
+**A claim made after another tab completed one and showed it is not stopped.** It yields another coupon within the limit.
 
 ## Failures
 
 | Where | What happens |
 | --- | --- |
-| Fetching the list | The route's boundary takes the whole screen, with a retry ([0046](../../../../../adr/0046-error-handling.md)) |
+| Fetching the list | The error takes the place of the content, with a retry; the heading and the notice of an earlier claim stay ([0046](../../../../../adr/0046-error-handling.md)) |
 | Claim: the code is not accepted (`422`) | **One message, whatever the reason.** The contract does not distinguish them, because distinguishing would be a clue for guessing valid codes |
 | Claim: the code is too long to be recorded | Nothing is sent. A message on the field |
 | Claim: an earlier claim is not settled, or the claim was stopped | Nothing is sent. A notice above the content says why and offers what the user can do |
