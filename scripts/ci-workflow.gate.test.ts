@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,13 +7,15 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
 
 import { stripMarkers } from "./setup/lib/markers"; // boilerplate-only:line
-import { CHECKS } from "./static-checks/outcomes";
+import { CHECKS, type JobId } from "./static-checks/outcomes";
 
 type Step = {
   readonly id?: string;
   readonly if?: string;
   readonly run?: string;
   readonly uses?: string;
+  readonly "timeout-minutes"?: number;
+  readonly "working-directory"?: string;
   readonly shell?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly "continue-on-error"?: boolean;
@@ -40,8 +42,23 @@ function job(workflow: Workflow, id: string): Job {
 
 const ci = read("ci");
 const staticJob = job(ci, "static");
-const step = (id: string): Step | undefined => staticJob.steps.find((entry) => entry.id === id);
-const checks = CHECKS.map((check) => ({ ...check, step: step(check.id) }));
+const appBuild = job(ci, "app-build");
+const step = (id: string, from: Job = staticJob): Step | undefined =>
+  from.steps.find((entry) => entry.id === id);
+const checks = CHECKS.static.map((check) => ({ ...check, step: step(check.id) }));
+
+/** 検査を走らせる job と、その結果を投稿する job。 */
+const PAIRS: readonly { readonly checking: JobId; readonly posting: string }[] = [
+  { checking: "static", posting: "report" },
+  { checking: "app-build", posting: "app-report" },
+];
+const everyCheck = PAIRS.flatMap(({ checking }) =>
+  CHECKS[checking].map((check) => ({
+    ...check,
+    checking,
+    step: step(check.id, job(ci, checking)),
+  })),
+);
 
 describe("ci.yaml の起動", () => {
   it("pull_request だけで、絞らずに起動する", () => {
@@ -49,22 +66,61 @@ describe("ci.yaml の起動", () => {
   });
 });
 
-describe("ci.yaml の static", () => {
-  it("宣言した検査を、宣言の順に 1 つずつ step として持つ", () => {
-    const ids = new Set(CHECKS.map(({ id }) => id));
-    const found = staticJob.steps.flatMap(({ id }) =>
-      id !== undefined && ids.has(id) ? [id] : [],
-    );
+describe.each(PAIRS)("検査を走らせる $checking", ({ checking }) => {
+  const running = job(ci, checking);
+  const declared = CHECKS[checking].map(({ id }) => id);
 
-    expect(found).toEqual(CHECKS.map(({ id }) => id));
+  it("宣言した検査を、宣言の順に 1 つずつ step として持つ", () => {
+    const ids = new Set(declared);
+    const found = running.steps.flatMap(({ id }) => (id !== undefined && ids.has(id) ? [id] : []));
+
+    expect(found).toEqual(declared);
   });
 
   it("照合の側が知らない検査を持たない", () => {
-    const logging = staticJob.steps.filter(({ run }) => run?.includes("| tee "));
+    const logging = running.steps.filter(({ run }) => run?.includes(`| tee "\${LOGS}/`));
+    const recorded = logging.filter(({ run }) => !run?.includes("report.md"));
 
-    expect(logging.map(({ id }) => id)).toEqual(CHECKS.map(({ id }) => id));
+    expect(recorded.map(({ id }) => id)).toEqual(declared);
   });
 
+  it("結論の照合は、検査が全部終わった後に、途中の失敗に関わらず走る", () => {
+    const position = running.steps.findIndex(({ id }) => id === "outcomes");
+    const last = running.steps.findIndex(({ id }) => id === declared.at(-1));
+
+    expect(position).toBeGreaterThan(last);
+    expect(step("outcomes", running)).toEqual({
+      name: expect.any(String),
+      id: "outcomes",
+      if: `\${{ !cancelled() && steps.deps.outcome == 'success' }}`,
+      env: { STEPS: `\${{ toJSON(steps) }}` },
+      run: `pnpm exec tsx scripts/static-checks ${checking}`,
+    });
+  });
+
+  it("PR のコードが動く job なので、書き込みの権限も、GITHUB_TOKEN 以外の secret も持たない", () => {
+    const secrets = [...JSON.stringify(running).matchAll(/secrets\.(\w+)/g)].map(
+      ([, name]) => name,
+    );
+
+    expect(new Set(Object.values(running.permissions ?? {}))).toEqual(new Set(["read"]));
+    expect(new Set(secrets)).toEqual(new Set(["GITHUB_TOKEN"]));
+  });
+});
+
+describe("検査の step", () => {
+  it.each(everyCheck)(
+    "$checking の $id は、記録を残し、助言でなければ失敗を job に伝える",
+    (check) => {
+      // `shell: bash` と書いたときだけ、runner は pipefail を付ける。
+      expect(check.step?.shell).toBe("bash");
+      expect(check.step?.run).toContain(`tee "\${LOGS}/${check.id}.log"`);
+      expect(check.step?.["continue-on-error"]).toBe(check.advisory);
+    },
+  );
+});
+
+describe("ci.yaml の static", () => {
   it.each(checks)("$id は、前の検査の結論に関わらず、準備が済んでいれば走る", (check) => {
     const prepared =
       check.id === "lockfile-drift"
@@ -78,49 +134,108 @@ describe("ci.yaml の static", () => {
     expect(check.step?.if).toBe(`\${{ !cancelled() && ${prepared}${reachable} }}`);
   });
 
-  it.each(checks)("$id は、記録を残し、助言でなければ失敗を job に伝える", (check) => {
-    // `shell: bash` と書いたときだけ、runner は pipefail を付ける。
-    expect(check.step?.shell).toBe("bash");
-    expect(check.step?.run).toContain(`tee "\${LOGS}/${check.id}.log"`);
-    expect(check.step?.["continue-on-error"]).toBe(check.advisory);
-  });
-
   it("助言だけの検査は、降りるかを決める step が失敗しても job を落とさない", () => {
-    const advisory = CHECKS.filter((check) => check.advisory === true);
+    const advisory = CHECKS.static.filter((check) => check.advisory === true);
     const helpers = advisory.flatMap(({ standsDown }) => standsDown ?? []);
 
     expect(helpers.length).toBeGreaterThan(0);
     for (const helper of helpers) expect(step(helper.step)?.["continue-on-error"]).toBe(true);
   });
+});
 
-  it("結論の照合は、検査が全部終わった後に、途中の失敗に関わらず走る", () => {
-    const position = staticJob.steps.findIndex(({ id }) => id === "outcomes");
-    const last = staticJob.steps.findIndex(({ id }) => id === CHECKS.at(-1)?.id);
+describe("ci.yaml の app-build", () => {
+  const position = (id: string): number => appBuild.steps.findIndex((entry) => entry.id === id);
+  const condition = (id: string): string | undefined => step(id, appBuild)?.if;
 
-    expect(position).toBeGreaterThan(last);
-    expect(step("outcomes")).toEqual({
-      name: expect.any(String),
-      id: "outcomes",
-      if: `\${{ !cancelled() && steps.deps.outcome == 'success' }}`,
-      env: { STEPS: `\${{ toJSON(steps) }}` },
-      run: "pnpm exec tsx scripts/static-checks",
-    });
+  it("head の build は 1 回だけで、もう 1 回は base の木で行う", () => {
+    const builds = appBuild.steps.filter(({ run }) => /\bpnpm build\b/.test(run ?? ""));
+
+    expect(builds.map(({ id, "working-directory": tree }) => [id, tree])).toEqual([
+      ["build", undefined],
+      ["base-build", "base"],
+    ]);
   });
 
-  it("PR のコードが動く job なので、書き込みの権限も、GITHUB_TOKEN 以外の secret も持たない", () => {
-    const secrets = [...JSON.stringify(staticJob).matchAll(/secrets\.(\w+)/g)].map(
-      ([, name]) => name,
+  it("容量は起動より前に測り、base は描画モードの照合より後に取り出す", () => {
+    const order = ["build", "render-mode", "base-checkout", "base-build", "bundle-budget", "smoke"];
+
+    expect(order.map(position)).toEqual(order.map(position).toSorted((a, b) => a - b));
+    expect(position("build")).toBeGreaterThan(-1);
+  });
+
+  it("head の build が通っていれば、描画モード、容量、起動は互いの結論に関わらず走る", () => {
+    const built = "!cancelled() && steps.build.outcome == 'success'";
+    const taken = "!cancelled() && steps.base-checkout.outcome == 'success'";
+
+    expect(condition("build")).toBe(`\${{ !cancelled() && steps.deps.outcome == 'success' }}`);
+    expect(condition("render-mode")).toBe(`\${{ ${built} }}`);
+    expect(condition("smoke")).toBe(`\${{ ${built} }}`);
+    expect(condition("base-checkout")).toBe(
+      `\${{ ${built} && steps.bundle-budget-scope.outputs.relevant == 'true' }}`,
+    );
+    expect(condition("base-build")).toBe(`\${{ ${taken} }}`);
+    expect(condition("bundle-budget")).toBe(`\${{ ${taken} }}`);
+  });
+
+  it("赤にしないのは、base の build の失敗と、本文を渡せないことだけ", () => {
+    const tolerated = appBuild.steps.filter((entry) => entry["continue-on-error"] === true);
+
+    expect(tolerated.map(({ id, uses }) => id ?? uses?.split("@")[0])).toEqual([
+      "base-build",
+      "actions/upload-artifact",
+    ]);
+  });
+
+  it("準備は、差分が届かないとはっきり答えが出たときだけ降りる", () => {
+    const start = position("bundle-budget-scope") + 1;
+    const preparing = appBuild.steps.slice(start, position("build"));
+
+    expect(preparing.map(({ uses }) => uses?.split("@")[0])).toEqual([
+      "./.github/actions/setup-mise",
+      "actions/cache",
+      "./.github/actions/setup-deps",
+    ]);
+    expect(new Set(preparing.map((entry) => entry.if))).toEqual(
+      new Set(["steps.scope.outputs.relevant != 'false'"]),
+    );
+  });
+
+  it("容量の計測が降りる差分は、job の全部が降りる差分を含む", () => {
+    const paths = (id: string): string[] =>
+      (step(id, appBuild)?.with?.["ignore"] ?? "").split("\n").filter(Boolean);
+
+    expect(paths("scope").length).toBeGreaterThan(0);
+    expect(paths("bundle-budget-scope")).toEqual(expect.arrayContaining(paths("scope")));
+  });
+
+  it("起動の確認には、step の時間の上限がある", () => {
+    expect(step("smoke", appBuild)?.["timeout-minutes"]).toBe(5);
+  });
+
+  it("font の配信元が開くのは、この job だけ", () => {
+    const open = Object.entries(ci.jobs).filter(([, { steps }]) =>
+      JSON.stringify(steps).includes("fonts.googleapis.com"),
     );
 
-    expect(new Set(Object.values(staticJob.permissions ?? {}))).toEqual(new Set(["read"]));
-    expect(new Set(secrets)).toEqual(new Set(["GITHUB_TOKEN"]));
+    expect(open.map(([id]) => id)).toEqual(["app-build"]);
   });
 });
 
 type Outcome = { readonly status: number | null; readonly calls: readonly string[] };
 
+type Stage = {
+  readonly from?: Job;
+  /** `git` が出す文字列。 */
+  readonly printed?: string;
+  readonly env?: Readonly<Record<string, string>>;
+};
+
 /** step の命令を、道具を代役に替えて、GitHub の runner と同じ shell の設定で走らせる。 */
-function runStep(id: string, failing: string, printed = ""): Outcome {
+function runStep(
+  id: string,
+  failing: string,
+  { from = staticJob, printed = "", env = {} }: Stage = {},
+): Outcome {
   const room = mkdtempSync(join(tmpdir(), "ci-static-"));
   onTestFinished(() => rmSync(room, { recursive: true, force: true }));
 
@@ -137,7 +252,7 @@ function runStep(id: string, failing: string, printed = ""): Outcome {
   const calls = join(room, "calls");
   writeFileSync(calls, "");
   const script = join(room, "step.sh");
-  writeFileSync(script, step(id)?.run ?? "");
+  writeFileSync(script, step(id, from)?.run ?? "");
   const { status } = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
     cwd: room,
     env: {
@@ -149,6 +264,7 @@ function runStep(id: string, failing: string, printed = ""): Outcome {
       PRINTED: printed,
       BASE_REF: "main",
       ALERT_AT: "400",
+      ...env,
     },
   });
   return { status, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
@@ -169,7 +285,7 @@ describe("static の step の結論", () => {
   });
 
   it("gen-drift は、生成し直した結果に差分があれば落ちる", () => {
-    expect(runStep("gen-drift", "", " M src/adapters/gen/a.ts").status).toBe(1);
+    expect(runStep("gen-drift", "", { printed: " M src/adapters/gen/a.ts" }).status).toBe(1);
   });
 
   it("gen-drift は、版の確認、生成、差分の確認を、この順で走らせる", () => {
@@ -185,6 +301,126 @@ describe("static の step の結論", () => {
 
     expect(calls.length).toBeGreaterThan(1);
     expect(runStep(id, calls[0] ?? "").calls).toEqual(calls);
+  });
+});
+
+describe("app-build の step の結論", () => {
+  const run = (id: string, failing: string, env: Readonly<Record<string, string>> = {}): Outcome =>
+    runStep(id, failing, { from: appBuild, env });
+
+  it.each([
+    ["build", "pnpm build"],
+    ["render-mode", "pnpm render-mode"],
+    ["bundle-budget", "pnpm bundle-budget .next"],
+  ])("%s は、%s の結論をそのまま伝える", (id, command) => {
+    expect(run(id, "")).toEqual({ status: 0, calls: [command] });
+    expect(run(id, command).status).toBe(1);
+  });
+
+  it.each([
+    ["通っていれば、base と比べる", "success", "pnpm bundle-budget .next base/.next"],
+    ["落ちていれば、上限だけを見る", "failure", "pnpm bundle-budget .next"],
+  ])("容量の計測は、base の build が%s", (_name, outcome, command) => {
+    expect(run("bundle-budget", "", { BASE_BUILD: outcome }).calls).toEqual([command]);
+  });
+
+  it.each([
+    ["届かなければ、対象外と書く", "false", "対象外です"],
+    ["届くかを答えられていなければ、準備の失敗と書く", "", "準備が失敗した"],
+  ])("検査が走らなかったときの本文は、差分が%s", (_name, relevant, expected) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-app-report-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const writing = appBuild.steps.find(({ env }) => env?.["RELEVANT"] !== undefined);
+    const summary = join(room, "summary.md");
+
+    const { status } = spawnSync("bash", ["-eo", "pipefail", "-c", writing?.run ?? "exit 1"], {
+      env: {
+        NODE_ENV: "test",
+        PATH: "/usr/bin:/bin",
+        LOGS: room,
+        RELEVANT: relevant,
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+
+    expect(writing?.if).toBe(`\${{ !cancelled() && steps.deps.outcome != 'success' }}`);
+    expect(status).toBe(0);
+    expect(readFileSync(join(room, "report.md"), "utf8")).toContain(expected);
+    expect(readFileSync(summary, "utf8")).toContain(expected);
+  });
+});
+
+/** 起動の確認を、server と curl を代役に替えて走らせる。 */
+function boot(
+  server: string,
+  curl: string,
+): { readonly status: number | null; readonly log: string; readonly child: number } {
+  const room = mkdtempSync(join(tmpdir(), "ci-smoke-"));
+  onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+
+  for (const [tool, body] of [
+    ["pnpm", server],
+    ["curl", curl],
+    ["sleep", "exit 0"],
+  ] as const) {
+    writeFileSync(join(room, tool), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  }
+
+  const { status } = spawnSync(
+    "bash",
+    ["--noprofile", "--norc", "-eo", "pipefail", "-c", step("smoke", appBuild)?.run ?? "exit 99"],
+    {
+      cwd: room,
+      timeout: 20_000,
+      env: { NODE_ENV: "test", PATH: `${room}:/usr/bin:/bin`, LOGS: room, ROOM: room },
+    },
+  );
+  const child = join(room, "child");
+
+  return {
+    status,
+    log: readFileSync(join(room, "smoke.log"), "utf8"),
+    child: existsSync(child) ? Number(readFileSync(child, "utf8")) : 0,
+  };
+}
+
+/** 子の処理を残したまま動き続ける server。 */
+const SERVING = `/bin/sleep 60 &\necho $! > "$ROOM/child"\nwait`;
+const ONCE_UP = `while [ ! -s "$ROOM/child" ]; do :; done`;
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("app-build の起動の確認", { timeout: 30_000 }, () => {
+  it("応答があれば通り、server の子の処理まで止める", () => {
+    const { status, child } = boot(SERVING, ONCE_UP);
+
+    expect(status).toBe(0);
+    expect(child).toBeGreaterThan(0);
+    expect(isAlive(child)).toBe(false);
+  });
+
+  it("応答が無いままなら落ち、server の子の処理まで止める", () => {
+    const { status, log, child } = boot(SERVING, `${ONCE_UP}\nexit 22`);
+
+    expect(status).toBe(1);
+    expect(log).toContain("the server never answered /");
+    expect(child).toBeGreaterThan(0);
+    expect(isAlive(child)).toBe(false);
+  });
+
+  it("server が先に終われば、応答を待ち続けずに落ちる", () => {
+    const { status, log } = boot("echo broken\nexit 1", "/bin/sleep 0.2\nexit 7");
+
+    expect(status).toBe(1);
+    expect(log).toContain("broken");
+    expect(log).toContain("the server exited before it answered a request");
   });
 });
 
@@ -216,7 +452,7 @@ describe("個別の workflow との対応", () => {
   it("照合の側が知る検査の全部に、個別の workflow がある", () => {
     const ids = [...SINGLE_WORKFLOWS.map(([id]) => id), "actions-lint"];
 
-    expect(ids.toSorted()).toEqual(CHECKS.map(({ id }) => id).toSorted());
+    expect(ids.toSorted()).toEqual(CHECKS.static.map(({ id }) => id).toSorted());
   });
 
   it.each(SINGLE_WORKFLOWS)("%s は、%s.yaml と同じ命令を走らせる", (id, file, commands) => {
@@ -259,8 +495,11 @@ describe("個別の workflow との対応", () => {
   );
 });
 
-describe("ci.yaml の report", () => {
-  const report = job(ci, "report");
+describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking, posting }) => {
+  const running = job(ci, checking);
+  const report = job(ci, posting);
+  const artifact = `${checking}-report`;
+  const marker = `<!-- ${checking}-result -->`;
   const post = report.steps.find(({ uses }) => uses === "./.github/actions/upsert-pr-comment");
 
   it("書き込みの権限を持つので、base だけを取り出し、決めた action のほかは何も走らせない", () => {
@@ -269,6 +508,7 @@ describe("ci.yaml の report", () => {
       action?.startsWith("actions/checkout@"),
     );
 
+    expect(report.needs).toBe(checking);
     expect(report.permissions).toEqual({ contents: "read", "pull-requests": "write" });
     expect(uses).toEqual([
       "bullfrogsec/bullfrog",
@@ -280,10 +520,10 @@ describe("ci.yaml の report", () => {
   });
 
   it("命令を走らせる step は、PR の head を読む 1 つだけで、受け取った本文に触らない", () => {
-    const running = report.steps.filter(({ run }) => run !== undefined);
+    const commands = report.steps.filter(({ run }) => run !== undefined);
 
-    expect(running.map(({ id }) => id)).toEqual(["head"]);
-    expect(running[0]?.run?.match(/\$\{?\w+/g)?.toSorted()).toEqual(
+    expect(commands.map(({ id }) => id)).toEqual(["head"]);
+    expect(commands[0]?.run?.match(/\$\{?\w+/g)?.toSorted()).toEqual(
       [
         "${GITHUB_REPOSITORY",
         "${PR_NUMBER",
@@ -299,13 +539,14 @@ describe("ci.yaml の report", () => {
       uses?.startsWith("actions/download-artifact@"),
     );
 
-    const upload = staticJob.steps.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+    const upload = running.steps.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
 
-    // 投稿は結論ではないので、渡せなくても static を落とさない。
+    // 投稿は結論ではないので、渡せなくても検査の job を落とさない。
     expect(upload?.["continue-on-error"]).toBe(true);
-    expect(download?.with?.["name"]).toBe(upload?.with?.["name"]);
-    expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/static-report`);
-    expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/static-report/report.md`);
+    expect(upload?.with?.["name"]).toBe(artifact);
+    expect(download?.with?.["name"]).toBe(artifact);
+    expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/${artifact}`);
+    expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/${artifact}/report.md`);
     expect(post?.with).not.toHaveProperty("body-sanitized");
     expect(post?.with).not.toHaveProperty("notes-file");
   });
@@ -350,28 +591,26 @@ describe("ci.yaml の report", () => {
   it("投稿の要否を決める側と、投稿する側が、同じ job の結論を読む", () => {
     const status = `\${{ job.status }}`;
 
-    expect(step("need")?.with?.["checks"]).toContain(`"status": "${status}"`);
-    expect(staticJob.outputs?.["status"]).toBe(status);
-    expect(post?.with?.["status"]).toBe(`\${{ needs.static.outputs.status }}`);
+    expect(step("need", running)?.with?.["checks"]).toContain(`"status": "${status}"`);
+    expect(running.outputs?.["status"]).toBe(status);
+    expect(post?.with?.["status"]).toBe(`\${{ needs.${checking}.outputs.status }}`);
   });
 
   it("投稿の要否を決める側と、投稿する側が、同じ marker を使う", () => {
-    const asked = step("need")?.with?.["checks"];
+    const asked = step("need", running)?.with?.["checks"];
 
-    expect(post?.with?.["marker"]).toBe("<!-- static-result -->");
+    expect(post?.with?.["marker"]).toBe(marker);
     expect(asked).toEqual(expect.any(String));
-    expect(JSON.parse(String(asked))).toEqual([
-      expect.objectContaining({ marker: "<!-- static-result -->" }),
-    ]);
+    expect(JSON.parse(String(asked))).toEqual([expect.objectContaining({ marker })]);
   });
 
   it("投稿するものがあるときだけ起動し、打ち切られた実行、fork、Dependabot では起動しない", () => {
-    expect(staticJob.outputs?.["needed"]).toBe(`\${{ steps.need.outputs.needed }}`);
+    expect(running.outputs?.["needed"]).toBe(`\${{ steps.need.outputs.needed }}`);
     expect(report.if?.replaceAll(/\s+/g, " ").trim()).toBe(
       [
         `\${{ !cancelled()`,
-        "needs.static.outputs.needed != ''",
-        "needs.static.outputs.needed != '[]'",
+        `needs.${checking}.outputs.needed != ''`,
+        `needs.${checking}.outputs.needed != '[]'`,
         "github.event.pull_request.head.repo.full_name == github.repository",
         "github.event.pull_request.user.login != 'dependabot[bot]' }}",
       ].join(" && "),
@@ -405,7 +644,8 @@ describe("ci.yaml の ci-gate", () => {
 
   // boilerplate-only:end
   it("結果を読む形は、投稿だけの job を除く全部を待ち、必ず走る", () => {
-    const others = Object.keys(ci.jobs).filter((id) => id !== "ci-gate" && id !== "report");
+    const posting = new Set(PAIRS.map((pair) => pair.posting));
+    const others = Object.keys(ci.jobs).filter((id) => id !== "ci-gate" && !posting.has(id));
 
     // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(reading.if).toBe("always()");
