@@ -52,3 +52,70 @@ export type SubmissionView = { readonly marks: readonly string[] } & (
       readonly refs: readonly string[];
     }
 );
+
+/** 画面が持っている前提。 */
+export type ScreenContext = {
+  /** 画面を開いた人の照合値。 */
+  readonly person: string;
+  /** 画面が知っている成立の照合値。 */
+  readonly known: readonly string[];
+};
+
+/** 記録済みの送信 1 回を指す値。 */
+export type SubmissionTicket = ScreenContext & { readonly ref: string; readonly attempt: string };
+
+/** 開いた画面に渡す、人の照合値と操作の状態。 */
+export type OpenedRecord = { readonly person: string; readonly view: SubmissionView };
+
+/** 送信を止めた返事。人が違うときは、状態を載せない。 */
+export type StoppedReply = {
+  readonly status: "stopped";
+  readonly stop: SubmissionStop;
+  readonly view: SubmissionView | null;
+};
+
+/** 送る前の記録への返事。`rejected` は、記録する前に入力を断ったこと。 */
+export type ReserveReply<TState> =
+  | StoppedReply
+  | { readonly status: "rejected"; readonly state: TState }
+  | { readonly status: "reserved"; readonly ref: string; readonly attempt: string };
+
+/** 送信への返事。 */
+export type SendReply<TState> =
+  | StoppedReply
+  | {
+      readonly status: "completed";
+      readonly state: TState;
+      readonly ref: string;
+      readonly proof: string;
+    }
+  | {
+      readonly status: "failed";
+      readonly state: TState;
+      /** 失敗した後の状態。変わっていなければ null。 */
+      readonly view: SubmissionView | null;
+    };
+
+/** 終わらせる操作への返事。 */
+export type EndReply = StoppedReply | { readonly status: "ended"; readonly view: SubmissionView };
+
+/** 送る前に記録するもの。新しい送信は入力、送り直しは前の操作の照合値。 */
+export type SubmissionSource = FormData | { readonly ref: string };
+
+/**
+ * 記録を取る操作の Server Action の組。
+ *
+ * @typeParam TState - 操作の結果の型
+ */
+export type RecordedActions<TState> = {
+  readonly reserve: (
+    screen: ScreenContext,
+    source: SubmissionSource,
+  ) => Promise<ReserveReply<TState>>;
+  /** 記録した送信を送る。送り直しでは `formData` が null になる。 */
+  readonly send: (
+    ticket: SubmissionTicket,
+    formData: FormData | null,
+  ) => Promise<SendReply<TState>>;
+  readonly end: (person: string, refs: readonly string[]) => Promise<EndReply>;
+};

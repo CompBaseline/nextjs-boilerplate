@@ -39,3 +39,6 @@ export async function reportShown(notice: ShownNotice): Promise<void> {
 export async function fetchSignedInPerson(): Promise<string | null> {
   return (await request("/api/submissions/who", whoSchema)).person;
 }
+
+/** 送信の記録が画面の外とやり取りする口。 */
+export const submissionRecordPorts = { reportShown, fetchPerson: fetchSignedInPerson } as const;

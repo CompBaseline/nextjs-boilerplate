@@ -2,7 +2,14 @@ import "server-only";
 
 import { base64url } from "jose";
 
-import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
+import type {
+  OpenedRecord,
+  ScreenContext,
+  StoppedReply,
+  SubmissionStop,
+  SubmissionTicket,
+  SubmissionView,
+} from "@/model/submission-record";
 
 import { identifyPerson } from "../auth/session";
 import type { AttemptReport } from "../http/request";
@@ -42,25 +49,8 @@ export type RecordedOperation = {
   readonly stopsOutdated: boolean;
 };
 
-/** 画面が持っている前提。 */
-export type ScreenContext = {
-  /** 画面を開いた人の照合値。 */
-  readonly person: string;
-  /** 画面が知っている成立の照合値。 */
-  readonly known: readonly string[];
-};
-
-/** 記録済みの送信 1 回を指す値。 */
-export type SubmissionTicket = ScreenContext & { readonly ref: string; readonly attempt: string };
-
-/** ログインしていないか、送信を止めた結果。人が違うときは、状態を載せない。 */
-export type SubmissionHalt =
-  | { readonly status: "signed-out" }
-  | {
-      readonly status: "stopped";
-      readonly stop: SubmissionStop;
-      readonly view: SubmissionView | null;
-    };
+/** ログインしていないか、送信を止めた結果。 */
+export type SubmissionHalt = { readonly status: "signed-out" } | StoppedReply;
 
 /** 送る前の記録の結果。 */
 export type ReservationResult =
@@ -70,19 +60,26 @@ export type ReservationResult =
 /** 送信の結果。 */
 export type SendResult<T> =
   | SubmissionHalt
-  | { readonly status: "completed"; readonly value: T; readonly proof: string }
+  | {
+      readonly status: "completed";
+      readonly value: T;
+      readonly ref: string;
+      readonly proof: string;
+    }
   | {
       readonly status: "failed";
       readonly value: T;
       /** 成立したかどうかが分からないまま、記録が残っているか。 */
       readonly isOpen: boolean;
+      /** 結果の分からない送信を、同じキーで送り直したか。 */
+      readonly isResent: boolean;
       readonly view: SubmissionView;
     };
 
 /** 記録した送信を、接続先へ送る手順。 */
 export type SendSteps<T> = {
-  /** 記録した内容と、いま送る内容が同じか。 */
-  readonly hasSameContent: (content: RecordContent) => boolean;
+  /** 記録した内容と、いま送る内容が同じか。記録した内容をそのまま送るなら、要らない。 */
+  readonly hasSameContent?: (content: RecordContent) => boolean;
   /** 接続先へ送る。成立の後始末は含めない。 */
   readonly run: (send: RecordedSend, content: RecordContent) => Promise<T>;
   /** 成立の応答から、控えの番号を読む。 */
@@ -91,6 +88,8 @@ export type SendSteps<T> = {
 
 /** 記録した送信だけが持つ、冪等キーと観測の口。この区画の外では作れない。 */
 export type RecordedSend = Observation;
+
+const sendsAsRecorded = () => true;
 
 class Observation {
   readonly idempotencyKey: string;
@@ -182,7 +181,7 @@ export async function sendRecorded<T>(
     desk.records,
     desk.viewer,
     { ...ticket, key: "", stopsOutdated: operation.stopsOutdated },
-    steps.hasSameContent,
+    steps.hasSameContent ?? sendsAsRecorded,
   );
   if (cleared.stop !== null) {
     await desk.apply(cleared.change);
@@ -207,6 +206,7 @@ export async function sendRecorded<T>(
     return {
       status: "completed",
       value,
+      ref,
       proof: await sealProof({ operation: operation.name, ref, person, receipt }),
     };
   }
@@ -215,6 +215,7 @@ export async function sendRecorded<T>(
     status: "failed",
     value,
     isOpen: desk.records.includes(record),
+    isResent: record.resent,
     view: desk.view(record.ref),
   };
 }
@@ -270,9 +271,7 @@ export async function acknowledge(notice: {
  * @param operation - 操作
  * @returns 人の照合値と状態。人を言い切れなければ null
  */
-export async function readView(
-  operation: RecordedOperation,
-): Promise<{ readonly person: string; readonly view: SubmissionView } | null> {
+export async function readView(operation: RecordedOperation): Promise<OpenedRecord | null> {
   const signedIn = await identifyPerson();
   if (signedIn.kind !== "identified") return null;
 

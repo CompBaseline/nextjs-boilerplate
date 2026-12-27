@@ -1,0 +1,169 @@
+import { useEffect, useState } from "react";
+
+import type { ActionState } from "@/model/action-state";
+import {
+  type ConflictMeaning,
+  leavesOutcomeOpen,
+  settlesSubmission,
+} from "@/model/idempotency-key";
+import type {
+  OpenedRecord,
+  RecordedActions,
+  StoppedReply,
+  SubmissionStop,
+  SubmissionView,
+} from "@/model/submission-record";
+
+/** 画面を開いた人の照合値。 */
+export const PERSON = "person-a";
+
+/** この画面から送る操作の照合値。 */
+export const OWN_REF = "ref-own";
+
+/** 前の操作の照合値。 */
+export const PREVIOUS_REF = "ref-previous";
+
+/** 何も記録していない状態。 */
+export const UNRECORDED_VIEW: SubmissionView = { state: "none", marks: [] };
+
+/**
+ * 結果の分からない操作が 1 つある状態を作る。
+ *
+ * @param changes - 変える項目
+ * @returns 状態
+ */
+export function sentView(
+  changes: Partial<Extract<SubmissionView, { state: "sent" }>> = {},
+): SubmissionView {
+  return {
+    state: "sent",
+    marks: [],
+    ref: PREVIOUS_REF,
+    expired: false,
+    target: null,
+    ...changes,
+  };
+}
+
+/**
+ * 成立していて、まだ見せていない操作がある状態を作る。
+ *
+ * @param receipt - 控えの番号
+ * @returns 状態
+ */
+export function completedView(receipt: string | null = null): SubmissionView {
+  return { state: "completed", marks: [PREVIOUS_REF], ref: PREVIOUS_REF, receipt };
+}
+
+/** 2 つの画面の記録が両方残った状態。 */
+export const PARALLEL_VIEW: SubmissionView = {
+  state: "parallel",
+  marks: [],
+  refs: [PREVIOUS_REF, "ref-another"],
+};
+
+/**
+ * 画面を開いたときの記録を作る。
+ *
+ * @param view - 操作の状態
+ * @returns 記録
+ */
+export function openedWith(view: SubmissionView = UNRECORDED_VIEW): OpenedRecord {
+  return { person: PERSON, view };
+}
+
+/**
+ * 送信を止めた返事を作る。
+ *
+ * @param stop - 止めた理由
+ * @param view - 止めた後の状態
+ * @returns 返事
+ */
+export function stoppedReply(
+  stop: SubmissionStop,
+  view: SubmissionView | null = UNRECORDED_VIEW,
+): StoppedReply {
+  return { status: "stopped", stop, view };
+}
+
+/** {@link recordedActions} の指定。 */
+export type RecordedActionsOptions = {
+  /** 送信先が競合（409）を何に充てているか。 */
+  readonly conflict?: ConflictMeaning;
+  /** 新しい送信を止める返事。 */
+  readonly stoppedBy?: StoppedReply;
+  /** 前の操作を確かめる送り直しを止める返事。 */
+  readonly confirmStoppedBy?: StoppedReply;
+};
+
+/**
+ * サーバーを使わずに、記録を取る操作の Server Action の組を作る。
+ *
+ * @remarks
+ * 結果の分からない操作を覚え、送り直しの結果が定まるまで記録を残します。
+ *
+ * @typeParam TState - 操作の結果の型
+ * @param answer - 送信の結果を返す関数
+ * @param options - 競合の意味と、止める返事
+ * @returns Server Action の組
+ */
+export function recordedActions<TState extends ActionState<unknown>>(
+  answer: (formData: FormData) => Promise<TState>,
+  { conflict, stoppedBy, confirmStoppedBy }: RecordedActionsOptions = {},
+): RecordedActions<TState> {
+  const openRefs = new Set<string>();
+
+  return {
+    reserve: (_screen, source) => {
+      const isNew = source instanceof FormData;
+      const stopped = isNew ? stoppedBy : confirmStoppedBy;
+
+      return Promise.resolve(
+        stopped ?? {
+          status: "reserved",
+          ref: isNew ? OWN_REF : source.ref,
+          attempt: "attempt",
+        },
+      );
+    },
+    send: async ({ ref }, formData) => {
+      const state = await answer(formData ?? new FormData());
+      const isResent = openRefs.has(ref);
+      const isOpen =
+        leavesOutcomeOpen(state, conflict, isResent) ||
+        (isResent && !settlesSubmission(state, conflict, isResent));
+      if (isOpen) openRefs.add(ref);
+      else openRefs.delete(ref);
+
+      if (state.status === "success") return { status: "completed", state, ref, proof: "proof" };
+
+      return {
+        status: "failed",
+        state,
+        view: isOpen ? sentView({ ref }) : UNRECORDED_VIEW,
+      };
+    },
+    end: () => Promise.resolve({ status: "ended", view: UNRECORDED_VIEW }),
+  };
+}
+
+/**
+ * 開いた後に記録が別の値へ替わる画面を再現する。
+ *
+ * @param opened - 画面を開いたときの記録
+ * @param next - 描いた後に替わる記録。替わらないなら省く
+ * @returns いまの記録
+ */
+export function useSwitchedRecord(opened: OpenedRecord, next?: OpenedRecord): OpenedRecord {
+  const [current, setCurrent] = useState(opened);
+
+  useEffect(() => {
+    if (next === undefined) return;
+
+    const frame = requestAnimationFrame(() => setCurrent(next));
+
+    return () => cancelAnimationFrame(frame);
+  }, [next]);
+
+  return current;
+}
