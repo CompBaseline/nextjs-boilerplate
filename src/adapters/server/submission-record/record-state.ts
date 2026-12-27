@@ -2,7 +2,7 @@ import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 const HOUR_MS = 3_600_000;
 /** 同じキーで送り直してよい時間。接続先がキーを覚えている 24 時間より短くする。 */
-export const RESEND_LIMIT_MS = 23 * HOUR_MS;
+const RESEND_LIMIT_MS = 23 * HOUR_MS;
 /** 記録を残す時間。 */
 export const RECORD_LIFETIME_MS = 30 * 24 * HOUR_MS;
 /** 置き換えた記録の照合値を覚えておく数。 */

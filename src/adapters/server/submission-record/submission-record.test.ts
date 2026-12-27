@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttemptReport } from "../http/request";
 import { openProof, sealProof } from "./completion-proof";
 import { readRecords, type StoredRecord, sizeOf, writeRecords } from "./record-cookie";
-import { RESEND_LIMIT_MS, type ShownRecord } from "./record-state";
+import type { ShownRecord } from "./record-state";
 import {
   acknowledge,
   endRecord,
@@ -419,7 +419,7 @@ describe("sendRecorded", () => {
 
   it("23 時間を過ぎた送信は、送らずに記録を残す", async () => {
     const ticket = await reserved();
-    vi.setSystemTime(NOW + RESEND_LIMIT_MS);
+    vi.setSystemTime(NOW + 23 * 3_600_000);
 
     expect(await send(ticket, "sent", "completed")).toMatchObject({ stop: "expired" });
     expect(await kinds()).toEqual(["sent"]);

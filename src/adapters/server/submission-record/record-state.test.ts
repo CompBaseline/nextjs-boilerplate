@@ -10,7 +10,6 @@ import {
   expiresAt,
   finishOf,
   RECORD_LIFETIME_MS,
-  RESEND_LIMIT_MS,
   type RecordChange,
   reserve,
   type SentRecord,
@@ -22,6 +21,7 @@ import {
 } from "./record-state";
 
 const HOUR_MS = 3_600_000;
+const RESEND_LIMIT_MS = 23 * HOUR_MS;
 const NOW = 1_800_000_000_000;
 const ME = { person: "p", now: NOW };
 const EMPTY = { content: [], target: null };
