@@ -291,14 +291,14 @@ function runIdIn(url: string): number {
  */
 export function readStatuses(answer: unknown): readonly Status[] {
   const { statuses, total_count } = record(answer);
-  const read = list(statuses).map((value) => {
+  const latest = list(statuses).map((value) => {
     const status = record(value);
 
     return { context: text(status.context), state: text(status.state) };
   });
-  if (count(total_count) !== read.length) throw unreadable("件数が合いません");
+  if (count(total_count) !== latest.length) throw unreadable("件数が合いません");
 
-  return read;
+  return latest;
 }
 
 /**
