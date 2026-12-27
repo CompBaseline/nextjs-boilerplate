@@ -156,9 +156,7 @@ describe("検査の job", () => {
     }
   });
 
-  it("Dependency Review は、PR のツリーの何かが動くより前に済ませる", () => {
-    if (isRemoved) return;
-
+  it.skipIf(isRemoved)("Dependency Review は、PR のツリーの何かが動くより前に済ませる", () => {
     const order = checking.steps.map(({ id }) => id);
 
     expect(order.indexOf(REMOVABLE)).toBe(order.indexOf("checkout") + 1);

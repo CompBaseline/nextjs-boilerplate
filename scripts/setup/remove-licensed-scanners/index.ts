@@ -179,6 +179,21 @@ function commit(domain: ScannerDomain, repinned: readonly string[]): void {
 }
 
 /**
+ * 残った言及を、行ごとに 1 度だけ表示する。
+ *
+ * @param mentions - 残った言及
+ */
+function reportMentions(mentions: readonly Mention[]): void {
+  if (mentions.length === 0) return;
+
+  console.log("");
+  console.log("宣言で拾い切れていない言及が、次の行に残っています:");
+  for (const at of new Set(mentions.map(({ file, line }) => `${file}:${line}`))) {
+    console.log(`- ${at}`);
+  }
+}
+
+/**
  * 撤去済みでない製品を順に撤去し、残った言及を報告する。
  *
  * @param dryRun - 真なら書き換えもコミットもしない
@@ -205,21 +220,8 @@ function run(dryRun: boolean): void {
     return;
   }
 
-  const mentions = dryRun ? [] : residualMentions(removed);
-
-  if (mentions.length > 0) {
-    console.log("");
-    console.log("宣言で拾い切れていない言及が、次の行に残っています:");
-    const seen = new Set<string>();
-    for (const mention of mentions) {
-      const at = `${mention.file}:${mention.line}`;
-      if (seen.has(at)) continue;
-      seen.add(at);
-      console.log(`- ${at}`);
-    }
-  }
-
   if (dryRun) console.log("\n--dry-run のため何も書き換えていません。");
+  else reportMentions(residualMentions(removed));
 }
 
 const options = parseCommonFlags(process.argv.slice(2));

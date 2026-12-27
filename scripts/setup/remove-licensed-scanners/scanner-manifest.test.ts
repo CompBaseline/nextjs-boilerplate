@@ -62,12 +62,14 @@ describe("SCANNER_DOMAINS", () => {
     }
   });
 
-  it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", () => {
+  it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", ({
+    skip,
+  }) => {
     const domain = SCANNER_DOMAINS.find((each) => each.key === "dependency-review");
     const file = ".github/workflows/dependency-and-secrets.yaml";
 
     if (domain === undefined) throw new Error("Dependency Review の宣言がありません");
-    if (!remaining.includes(domain)) return;
+    skip(!remaining.includes(domain));
 
     const before = parse(read(file));
     const removed = applyDeclarations(domain, file, read(file));
