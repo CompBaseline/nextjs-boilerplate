@@ -158,11 +158,31 @@ describe("useKeepOnReset", () => {
     );
     const { rerender } = render(tree("前"));
 
-    rerender(tree("後"));
     await userEvent.selectOptions(screen.getByLabelText("形式"), "b");
+    formOf("対象").reset();
+    rerender(tree("後"));
+    await userEvent.selectOptions(screen.getByLabelText("形式"), "c");
+    formOf("対象").reset();
+
+    expect(screen.getByLabelText("形式")).toHaveValue("c");
+  });
+
+  it("選択を残しても、同じ form のほかの欄は初期値へ戻る", async () => {
+    render(
+      <Forms>
+        <Root>
+          <Select />
+        </Root>
+        <input aria-label="名前" defaultValue="初期" />
+      </Forms>,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("形式"), "b");
+    await userEvent.type(screen.getByLabelText("名前"), "追記");
     formOf("対象").reset();
 
     expect(screen.getByLabelText("形式")).toHaveValue("b");
+    expect(screen.getByLabelText("名前")).toHaveValue("初期");
   });
 
   it("中に select が無くても、リセットを妨げない", async () => {
