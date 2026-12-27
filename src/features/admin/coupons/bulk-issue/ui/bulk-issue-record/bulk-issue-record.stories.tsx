@@ -232,6 +232,15 @@ export const PersonChangedOnSend: Story = {
   play: press,
 };
 
+/** 別の画面での成立で止めた後に、ログインしている人が変わった。 */
+export const PersonChangedAfterStop: Story = {
+  args: {
+    actions: stoppedBy("outdated", completedView()),
+    next: { ...openedWith(), person: "person-b" },
+  },
+  play: press,
+};
+
 /** ログインしている人を確かめられない。 */
 export const PersonUnidentified: Story = {
   args: { actions: stoppedBy("person-unidentified", null) },
