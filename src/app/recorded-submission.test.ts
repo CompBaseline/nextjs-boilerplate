@@ -132,6 +132,22 @@ describe("toSendReply", () => {
     });
   });
 
+  it("送り直しが入力の誤りで断られても、項目の誤りを返さず、結果が分からないまま記録を残す", () => {
+    const refused = failedActionState({
+      formError: "入力の誤り",
+      fieldErrors: { code: ["使えないコードです"] },
+      kind: ErrorKind.VALIDATION,
+    });
+
+    expect(
+      toSendReply(
+        { ...failed, value: refused, isResent: true },
+        "in-progress-on-resend",
+        RETURN_TO,
+      ),
+    ).toEqual({ status: "failed", state: actionStateFromError(null), view: VIEW });
+  });
+
   it.each([
     ["処理中の意味しか持たない競合", "in-progress", false],
     ["送り直しで処理中の意味を持つ競合", "in-progress-on-resend", true],
