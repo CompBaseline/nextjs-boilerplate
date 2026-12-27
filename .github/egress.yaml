@@ -130,6 +130,8 @@ workflows:
   # aqua が入れる道具の署名を検証する。
   actions-lint:
     - tuf-repo-cdn.sigstore.dev
+  ci:
+    - tuf-repo-cdn.sigstore.dev
   osv-scan:
     - api.osv.dev
     - tuf-repo-cdn.sigstore.dev

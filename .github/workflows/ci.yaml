@@ -1,0 +1,305 @@
+name: CI
+
+# The checks that take about a minute each and need the same preparation, run as steps of one job,
+# and the one verdict for the whole pull request.
+#
+# A job per check costs a runner and a full preparation each, and a private repository is billed
+# for each job rounded up to a minute. Each check stays a step of its own, so what failed is
+# still read from the list of steps.
+#
+# Pull requests only. A run started by hand would put a second `ci-gate` on the same commit.
+#
+# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Every check runs whether or not the ones before it passed, and turns red on the spot. What a
+  # check is for is written where the check lives; here is only what sharing a job adds:
+  #
+  # - `scripts/static-checks` lists the ids below and fails the job when one has no verdict. A new
+  #   check is added in both places.
+  # - A step that stands down needs a condition declared there too, or it counts as not run.
+  # - `lockfile-drift` comes first and `gen-drift` last, because the former reads tracked files
+  #   the install may have rewritten and the latter rewrites tracked files itself.
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    env:
+      LOGS: /tmp/static
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # `deferred-checks` counts the changed lines against the base, and a shallow checkout
+          # cannot resolve it.
+          fetch-depth: 0
+
+      - name: Prepare the log directory
+        run: mkdir -p "${LOGS}"
+
+      - name: Setup mise and the pinned tools
+        id: tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:rhysd/actionlint aqua:koalaman/shellcheck aqua:zizmorcore/zizmor core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        id: deps
+        uses: ./.github/actions/setup-deps
+
+      # Runs when the install above failed too: a lockfile that does not describe `package.json`
+      # stops every job at its install, and this is the step that names it. Both halves always
+      # run, because the second says something the first does not.
+      - name: Lockfile drift
+        id: lockfile-drift
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        shell: bash
+        run: |
+          check() {
+            code=0
+
+            pnpm install --frozen-lockfile --ignore-scripts || {
+              code=1
+              echo "--- pnpm-lock.yaml does not describe package.json ---"
+              echo "Run 'pnpm install' locally and commit the updated lockfile."
+            }
+
+            git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml || {
+              code=1
+              echo "--- installing rewrote a tracked file ---"
+              echo "Reproduce with 'pnpm install' locally, read the diff above, and commit it deliberately."
+            }
+
+            return "${code}"
+          }
+
+          check 2>&1 | tee "${LOGS}/lockfile-drift.log"
+
+      - name: Tokens drift
+        id: tokens-drift
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm check:tokens 2>&1 | tee "${LOGS}/tokens-drift.log"
+
+      - name: Package version
+        id: package-version
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        env:
+          PACKAGE_VERSION_REF: ${{ github.base_ref }}
+        run: make version-stamp-check 2>&1 | tee "${LOGS}/package-version.log"
+
+      - name: Component classes
+        id: component-classes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm check:classes 2>&1 | tee "${LOGS}/component-classes.log"
+
+      - name: shadcn manifest
+        id: shadcn-manifest
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm check:ui --offline 2>&1 | tee "${LOGS}/shadcn-manifest.log"
+
+      - name: Actions pin
+        id: actions-pin
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: make actions-pin-check 2>&1 | tee "${LOGS}/actions-pin.log"
+
+      - name: Images pin
+        id: images-pin
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: make images-pin-check 2>&1 | tee "${LOGS}/images-pin.log"
+
+      # The three steps for the deferred checks are advice, so none of them fails the job.
+      # `deferred-checks.yaml` posts what they say.
+      - name: Decide whether the deferred checks are still deferred
+        id: deferred-checks-cadence
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        continue-on-error: true
+        uses: ./.github/actions/check-trigger
+
+      - name: Decide whether the diff can reach a deferred check
+        id: deferred-checks-scope
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.deferred-checks-cadence.outputs.run != 'true' }}
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+
+      - name: Deferred checks
+        id: deferred-checks
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.deferred-checks-scope.outputs.relevant == 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          # The same number as in `deferred-checks.yaml`, which says what it is for.
+          ALERT_AT: '400'
+        run: >-
+          pnpm exec tsx scripts/deferred-checks nudge
+          "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
+          2>&1 | tee "${LOGS}/deferred-checks.log"
+
+      # Which check is for what is written in `actions-lint.yaml`.
+      - name: Actions lint
+        id: actions-lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          check() {
+            code=0
+
+            for target in \
+              actionlint \
+              actions-shellcheck \
+              actions-comment-secret-lint \
+              actions-mise-pin-lint \
+              actions-required-check-lint \
+              actions-zizmor \
+              shellcheck \
+              egress-check; do
+              make "${target}" || code=1
+            done
+
+            return "${code}"
+          }
+
+          check 2>&1 | tee "${LOGS}/actions-lint.log"
+
+      - name: Markdown lint
+        id: md-lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm lint:md 2>&1 | tee "${LOGS}/md-lint.log"
+
+      - name: Decide whether the diff can reach what knip reads
+        id: dead-code-scope
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+
+      - name: Dead code
+        id: dead-code
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.dead-code-scope.outputs.relevant == 'true' }}
+        shell: bash
+        run: pnpm knip 2>&1 | tee "${LOGS}/dead-code.log"
+
+      - name: Typecheck
+        id: typecheck
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm typecheck 2>&1 | tee "${LOGS}/typecheck.log"
+
+      - name: Lint
+        id: lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm lint:ci 2>&1 | tee "${LOGS}/lint.log"
+
+      - name: Decide whether the diff can reach the generated artifacts
+        id: gen-drift-scope
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+            vrt/*
+            e2e/*
+            .storybook/*
+            *.stories.tsx
+            public/*
+            tokens/*
+            *.css
+
+      - name: Gen drift
+        id: gen-drift
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.gen-drift-scope.outputs.relevant == 'true' }}
+        shell: bash
+        run: |
+          check() {
+            make api-gen-check || return 1
+            make api-gen || return 1
+
+            drift="$(git status --porcelain -- src/adapters/gen mocks)" || return 1
+            [ -z "${drift}" ] || {
+              echo "${drift}"
+              echo "生成物が契約と一致しません。make api-gen を実行して結果を commit してください。"
+              return 1
+            }
+          }
+
+          check 2>&1 | tee "${LOGS}/gen-drift.log"
+
+      # What follows has to run the committed code, not what the generator left.
+      - name: Put the tracked files back
+        if: ${{ !cancelled() && steps.gen-drift.outcome != 'skipped' }}
+        run: git restore .
+
+      - name: Verify that every check has a verdict
+        id: outcomes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: pnpm exec tsx scripts/static-checks
