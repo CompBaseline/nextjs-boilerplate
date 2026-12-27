@@ -90,6 +90,8 @@ in the release line before it starts.
 
 ## Rows added to the standing answers
 
+While the upstream template itself is being developed, [boilerplate-only conventions](../../../../docs/get-started/boilerplate-only-conventions.md#running-a-cluster-upstream) owns this handling. <!-- boilerplate-only:line -->
+
 These rules of `.claude/skills/cluster-bootstrap/references/stricter-rules.md` are turned on. ADR 0073, *Answers collected in
 another session*, owns the reason.
 

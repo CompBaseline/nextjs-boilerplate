@@ -91,6 +91,8 @@
 
 ## 常設の答えに足す行
 
+上流のテンプレート自身を開発する間の扱いは、[boilerplate 限定の規約](../../../../docs/get-started/boilerplate-only-conventions.ja.md)「上流でクラスタを動かすとき」が持つ。 <!-- boilerplate-only:line -->
+
 `.claude/skills/cluster-bootstrap/references/stricter-rules.md` の次の規則を有効にする。理由は ADR 0073 の *Answers collected in another session* が持つ。
 
 | 有効にした規則 | このリポジトリが足すもの |

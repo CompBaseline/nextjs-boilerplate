@@ -240,6 +240,8 @@ GitHub では、ref の強制更新が [0069](0069-git-workflow.ja.md) で禁止
 
 強制: 散文 —— **寄せられない**。問いが委任の範囲に入るかは、その意味で決まる。
 
+上流のテンプレート自身を開発する間の扱いは、[boilerplate 限定の規約](../get-started/boilerplate-only-conventions.ja.md)「上流でクラスタを動かすとき」が持つ。 <!-- boilerplate-only:line -->
+
 ## 共通参照
 
 すべての運用系スキルは以下を共通参照する:
