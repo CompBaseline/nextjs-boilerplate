@@ -156,11 +156,14 @@ screens alike, because it compares two pointers of the one store. It can also pa
   your own GitHub account. It lists every image as accepted or not, then your comments. `baseline-approve` is added only
   when every image is accepted. It is withheld when the PR is merged or closed, when the base moved the pointer as well,
   or when the images changed after you opened them. If posting the comment fails, the label is not added.
+  A label that is already on the PR stays when you withdraw an acceptance; the screen says so, and you remove it on GitHub.
 - **What you write stays in the browser until it is posted.** It is saved as you type, separately for each image. An
   acceptance is dropped when that image changes; a comment stays, and the screen says that it was written for the previous
-  image. Posting again does not repeat a comment that is already on the PR, and the list of accepted images is posted
-  again only when it changed. When the screen cannot tell whether a comment reached GitHub, it does not send it again: look
+  image. Posting again does not repeat a comment that is already on the PR, and the list of accepted images alone is
+  not posted again unless it changed. A new comment always carries the current list. When the screen cannot tell whether a comment reached GitHub, it does not send it again: look
   at the PR, and restart the command if the comment is not there.
+- **The header and the tab title show the name of the folder the command ran in**, so that screens started from
+  different worktrees can be told apart.
 - **Posting is off when the command does not run in a terminal, and on any address other than `127.0.0.1` unless
   `VRT_COMPARE_WRITE=1` is set.** The screen then only shows the images. Anyone who has the URL of a screen that can post,
   posts as you.
