@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -142,6 +142,23 @@ describe("AdminProductStockView", () => {
     await submit();
 
     expect(await screen.findByText("在庫を更新できませんでした")).toBeInTheDocument();
+  });
+
+  it("続けて送っても 1 回だけ増減し、応答の後はもう一度送れる", async () => {
+    const adjust = vi.fn(idle);
+    const { container } = renderView(adjust);
+    const form = container.querySelector("form");
+
+    await act(async () => {
+      form?.requestSubmit();
+      form?.requestSubmit();
+    });
+
+    expect(adjust).toHaveBeenCalledTimes(1);
+
+    await act(async () => form?.requestSubmit());
+
+    expect(adjust).toHaveBeenCalledTimes(2);
   });
 
   it("a11y 検査を通る", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -59,6 +59,37 @@ describe("AddToCartButton", () => {
         "aria-disabled",
       ),
     );
+  });
+
+  it("続けて送っても 1 回だけ追加し、応答の後はもう一度追加できる", async () => {
+    const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    const form = container.querySelector("form");
+
+    await act(async () => {
+      form?.requestSubmit();
+      form?.requestSubmit();
+    });
+
+    expect(addToCartAction).toHaveBeenCalledTimes(1);
+
+    await act(async () => form?.requestSubmit());
+
+    expect(addToCartAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("送信中に来た送信では、閉じたカートを開き直さない", async () => {
+    const { promise, resolve } = Promise.withResolvers<ActionState<void>>();
+    addToCartAction.mockReturnValue(promise);
+    const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    const form = container.querySelector("form");
+
+    await act(async () => form?.requestSubmit());
+    act(() => useCartStore.setState({ isOpen: false }));
+    await act(async () => form?.requestSubmit());
+
+    expect(useCartStore.getState().isOpen).toBe(false);
+
+    await act(async () => resolve(succeededActionState(undefined)));
   });
 
   it("在庫が無い商品では押せない", () => {
