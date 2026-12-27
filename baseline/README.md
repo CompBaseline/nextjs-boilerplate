@@ -149,9 +149,18 @@ the working tree is new, so local capture passes and only CI fails.
 the PR and the image after it **in the same place**, so a small shift shows as movement. It covers stories and
 screens alike, because it compares two pointers of the one store. It can also paint the pixels that differ.
 
-- **It only reads.** It captures nothing, pushes nothing and approves nothing. The store and the working tree
+- **It never captures or pushes an image.** The store and the working tree
   do not have to be on the PR: the images are read from GitHub with the permissions of the local `gh`, so a
   private store works too.
+- **You can comment on each image and accept it, then post everything at once.** The comments go to the PR as one
+  comment under your own GitHub account. `baseline-approve` is added only when every image is accepted. It is withheld
+  when the PR is merged or closed, when the base moved the pointer as well, or when the images changed after you opened
+  them. If posting the comments fails, the label is not added.
+- **What you write stays in the browser until it is posted.** It is saved as you type. An acceptance is dropped when that
+  image changes. Posting again does not repeat a comment that is already on the PR.
+- **Posting is off when the command does not run in a terminal, and on any address other than `127.0.0.1` unless
+  `VRT_COMPARE_WRITE=1` is set.** The screen then only shows the images. Anyone who has the URL of a screen that can post,
+  posts as you.
 - **"Before" is the tip of the base branch.** For a merged PR it is the base just before the merge,
   and for a PR closed without merging it is the base commit recorded on the PR. When the base moved the pointer as well, the screen says so, because the difference then includes the base's changes.
 - **A PR that did not move the pointer has nothing to compare.** On a protected branch the retake opens a
@@ -160,7 +169,8 @@ screens alike, because it compares two pointers of the one store. It can also pa
   compared, and neither can an old PR whose images were cleaned up from the store.
 - **Images stay in memory.** Only the built screen is written, to `tmp/vrt-compare/<port>/`.
 - **The list that `H` opens on the screen owns the operation keys.** `Ctrl+F` opens another PR.
-- **The arrow keys switch images, so Shift with an arrow key scrolls the image.** Use it after `F` shows the image at its
+- **The arrow keys switch images, so Ctrl with an arrow key scrolls the image.** Use Shift instead when the OS takes
+  Ctrl with an arrow key. Use it after `F` shows the image at its
   original size and the image is larger than its area.
 
 The server listens on `127.0.0.1` unless `VRT_COMPARE_HOST` names another address, and it answers only

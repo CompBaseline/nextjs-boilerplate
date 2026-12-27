@@ -145,7 +145,8 @@ and a label there remains effective on later PRs that inherit the same pointer (
 pointer arrives through a PR" below). PR review approval is not used because it
 approves the PR as a whole, not the baseline images — approval resets on unrelated pushes, while
 "someone looked at the pixels" is recorded nowhere. **It works even in a one-person repository** (a PR's author cannot
-review-approve their own PR).
+review-approve their own PR). You can attach the label from `make vrt-compare` as well, after accepting every image
+there.
 
 **A stale approval does not pass.** The check looks not only at whether the label is present but at **whether the label was applied to the images the PR
 points at now**. After a retake runs, `baseline-approve` stays attached, so for the new set
