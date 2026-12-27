@@ -28,6 +28,7 @@ import {
   isWindowId,
   parseCreateResponse,
   parseFailure,
+  parseIssuePage,
   parseIssuePages,
 } from "../delivery.js";
 import { issueTitle, renderIssueBody } from "../issue.js";
@@ -35,8 +36,11 @@ import {
   type ClosedLoopWindow,
   collectWindows,
   type MarksReader,
+  toEpochs,
   toWorktreePaths,
 } from "../marks-store.js";
+import { MARK_ORDER } from "../phases.js";
+import { readRegularFile } from "../regular-file.js";
 import {
   CHECKOUT_UNREADABLE,
   gitEnv,
@@ -94,6 +98,16 @@ class DeliveryError extends Error {
   }
 }
 
+/** 起票先が、送出先と別の名前で答えたこと。 */
+class RenamedError extends DeliveryError {
+  readonly issue: number;
+
+  constructor(issue: number) {
+    super("create");
+    this.issue = issue;
+  }
+}
+
 /**
  * 外部のエラー内容を診断へ渡さず、失敗した段階だけを伝える。
  * @typeParam T - 操作の結果
@@ -135,6 +149,19 @@ const NO_SUMMARY = process.argv.includes("--no-summary");
 /** 読解の待ち時間。越えたら読解なしとして進む —— 送出を止めない。 */
 const SUMMARY_TIMEOUT_MS = 180_000;
 
+/** 時刻を書く打刻の名前。 */
+const MARK_NAMES: ReadonlySet<string> = new Set(MARK_ORDER);
+
+/**
+ * 何かが置かれているか。
+ *
+ * @param file - 確かめるパス
+ * @returns 指す先の無いリンクも含めて、何かがあれば真
+ */
+function hasEntry(file: string): boolean {
+  return fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+}
+
 const reader: MarksReader = {
   listWindowIds: (root) => {
     const dir = path.join(root, MARKS_DIR);
@@ -148,8 +175,12 @@ const reader: MarksReader = {
   },
   readMark: (root, id, name) => {
     const file = path.join(root, MARKS_DIR, id, name);
+    if (!hasEntry(file)) return null;
 
-    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const raw = readRegularFile(file);
+    if (MARK_NAMES.has(name) && toEpochs(raw).length === 0) throw new DeliveryError("prepare");
+
+    return raw;
   },
 };
 
@@ -177,9 +208,35 @@ function git(args: readonly string[], root = REPO_ROOT): string {
  * @throws Git から作業ツリーの集合を確定できないとき
  */
 function workingTreeRoots(): readonly string[] {
-  const roots = toWorktreePaths(git(["worktree", "list", "--porcelain"]));
+  const roots = toWorktreePaths(git(["worktree", "list", "--porcelain", "-z"]));
   if (roots.length === 0) throw new DeliveryError("location");
   return roots;
+}
+
+/**
+ * 作業ツリーが属するクローンの管理フォルダを得る。
+ *
+ * @param root - 作業ツリーのパス
+ * @returns リンクを解いた絶対パス
+ * @throws Git が場所を答えられないとき
+ */
+function commonDirectory(root: string): string {
+  return fs.realpathSync(git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root));
+}
+
+/**
+ * このクローンに属する作業ツリーの根か調べる。
+ *
+ * @param root - 登録されている作業ツリーのパス
+ * @param common - このクローンの管理フォルダ
+ * @returns 属すると確かめられたら真
+ */
+function belongsHere(root: string, common: string): boolean {
+  try {
+    return isCheckoutRoot((args) => git(args, root)) && commonDirectory(root) === common;
+  } catch {
+    return false;
+  }
 }
 
 /** 共有索引を使う作業ツリーを、宛先で分けたもの。 */
@@ -188,7 +245,7 @@ type SharedRoots = {
   readonly sharing: readonly string[];
   /** 宛先が違う作業ツリーに残る、送出済みかもしれない窓の ID。読めなければ undefined。 */
   readonly left: readonly string[] | undefined;
-  /** 登録はあるのに、フォルダが見えない作業ツリーの数。 */
+  /** 登録はあるのに、作業ツリーとして読めない場所の数。 */
   readonly unseen: number;
 };
 
@@ -206,23 +263,17 @@ type SharedRoots = {
  */
 function splitByOrigin(file: string, slug: string, index: SentIndex): SharedRoots {
   const roots = atStage("location", workingTreeRoots);
-  const present = roots.filter((root) => fs.existsSync(root));
-  const sharing = present.filter((root) => {
-    /**
-     * その作業ツリーで git を走らせる。
-     *
-     * @param args - git に渡す引数
-     * @returns 標準出力の前後の空白を除いたもの
-     */
-    const at = (args: readonly string[]) => git(args, root);
-
-    return isCheckoutRoot(at) && originSlug(at)?.toLowerCase() === slug.toLowerCase();
-  });
-  const others = present.filter((root) => !sharing.includes(root));
-  const unseen = roots.length - present.length;
+  const common = atStage("location", () => commonDirectory(REPO_ROOT));
+  const readable = roots.filter((root) => belongsHere(root, common));
+  const sharing = readable.filter(
+    (root) => originSlug((args) => git(args, root))?.toLowerCase() === slug.toLowerCase(),
+  );
+  const others = readable.filter((root) => !sharing.includes(root));
+  const unseen = roots.length - readable.length;
 
   try {
-    const { pending, unreadable } = pendingWindows(file, others, index);
+    const { pending, unreadable, broken } = pendingWindows(file, others, index);
+    if (broken.length > 0) throw new DeliveryError("prepare");
 
     if (pending.length > 0) {
       console.log(`宛先が違う作業ツリーの窓: ${pending.length} 件（送らずに残します）`);
@@ -278,9 +329,11 @@ function locateIndex(): string {
 function readIndex(file: string): IndexState {
   let raw: string;
   try {
-    raw = fs.readFileSync(file, "utf8");
+    raw = readRegularFile(file);
   } catch (error) {
-    if (errorCode(error, "ENOENT")) return { kind: "missing", index: EMPTY_INDEX };
+    if (errorCode(error, "ENOENT") && !hasEntry(file)) {
+      return { kind: "missing", index: EMPTY_INDEX };
+    }
     throw new DeliveryError("index-read");
   }
   try {
@@ -329,6 +382,7 @@ function gh(args: readonly string[]): string {
     env: githubEnv(process.env),
     stdio: ["ignore", "pipe", "ignore"],
     timeout: GITHUB_TIMEOUT_MS,
+    killSignal: "SIGKILL",
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
 }
@@ -361,21 +415,24 @@ function confirmName(slug: string): void {
  * @throws 完全なページを取得できないとき
  */
 function* issuePages(slug: string): Generator<unknown> {
-  for (let page = 1; ; page++) {
-    const rows: unknown = JSON.parse(
+  const endpoint = `repos/${slug}/issues?state=all&sort=created&direction=asc&per_page=100`;
+  let after: string | undefined;
+
+  do {
+    const page = parseIssuePage(
       gh([
         "api",
         "--hostname",
         "github.com",
         "--method",
         "GET",
-        `repos/${slug}/issues?state=all&sort=created&direction=asc&per_page=100&page=${page}`,
+        "--include",
+        after === undefined ? endpoint : `${endpoint}&after=${after}`,
       ]),
     );
-    if (!Array.isArray(rows) || rows.length > 100) throw new DeliveryError("lookup");
-    yield rows;
-    if (rows.length < 100) return;
-  }
+    yield page.rows;
+    after = page.after;
+  } while (after !== undefined);
 }
 
 /**
@@ -385,7 +442,7 @@ function* issuePages(slug: string): Generator<unknown> {
  * @param title - issue の題
  * @param body - issue の本文
  * @param labels - 付けるラベル
- * @returns 作成済み、確定した拒否、または結果不明
+ * @returns 作成した番号、確定した拒否、結果不明、または別の名前のリポジトリに作られた番号
  */
 function createIssue(slug: string, title: string, body: string, labels: readonly string[]) {
   const result = spawnSync(
@@ -408,6 +465,7 @@ function createIssue(slug: string, title: string, body: string, labels: readonly
       env: githubEnv(process.env),
       stdio: ["pipe", "pipe", "ignore"],
       timeout: GITHUB_TIMEOUT_MS,
+      killSignal: "SIGKILL",
     },
   );
   return parseCreateResponse(result.stdout ?? "", slug);
@@ -437,6 +495,7 @@ function readWithModel(prompt: string, candidates: readonly Candidate[]): Summar
       input: prompt,
       stdio: ["pipe", "pipe", "ignore"],
       timeout: SUMMARY_TIMEOUT_MS,
+      killSignal: "SIGKILL",
     });
 
     return parseSummary(output, candidates);
@@ -537,12 +596,17 @@ function createWindowIssue(file: string, slug: string, candidate: SendCandidate)
     atStage("attempt-write", () => fs.rmSync(attemptPath(file, window.id)));
     throw new DeliveryError("create-rejected");
   }
+  if (created.kind === "renamed") throw new RenamedError(created.issue);
   if (created.kind !== "created") throw new DeliveryError("create");
   return created.issue;
 }
 
 /**
  * 照合の結果に従って送出し、保存済みの窓だけ試行印を外す。
+ *
+ * @remarks
+ * 起票先が別の名前で答えたら、その窓の試行印を残し、残りの窓へ進みません。
+ *
  * @param file - 共有索引のパス
  * @param slug - 送出先の GitHub リポジトリ
  * @param actions - 各窓の照合結果と送出方針
@@ -577,6 +641,12 @@ function sendPlannedWindows(
       console.log(`  ${window.id} → #${issue}`);
     } catch (error) {
       recordFailure(file, stageOf(error));
+      if (error instanceof RenamedError) {
+        console.error(
+          `${ORIGIN_RENAMED}。残りの窓は送っていません。作った issue: #${error.issue}（${window.id}）`,
+        );
+        return false;
+      }
       success = false;
     }
   }
@@ -598,31 +668,38 @@ function deliver(file: string): boolean {
   }
   const state = readIndex(file);
   const { sharing: roots, left, unseen } = splitByOrigin(file, slug, state.index);
-  const { pending, exclusions } = pendingWindows(file, roots, state.index);
+  const { pending, exclusions, unreadable, broken } = pendingWindows(file, roots, state.index);
   if (pending.some(({ window }) => !isWindowId(window.id))) throw new DeliveryError("prepare");
   console.log(exclusions);
+  if (broken.length > 0) {
+    console.error(`打刻を読めない窓は送らずに残します: ${broken.map(withoutSecret).join(" ")}`);
+  }
 
   if (DRY_RUN) {
     previewDelivery(file, slug, state, pending);
     return true;
   }
 
+  if (broken.length > 0) recordFailure(file, "prepare");
+
   if (pending.length === 0 && state.kind !== "corrupt") {
     console.log("送る窓はありません");
-    return true;
+    return broken.length === 0;
   }
 
   confirmName(slug);
 
   if (state.kind === "corrupt") {
     recordFailure(file, "index-corrupt");
+    if (broken.length > 0) throw new DeliveryError("index-corrupt");
     if (unseen > 0) {
       console.error(
-        `登録されている作業ツリーのうち ${unseen} つのフォルダが見えないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
+        `登録されている作業ツリーのうち ${unseen} つを、作業ツリーとして読めないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
       );
       throw new DeliveryError("index-corrupt");
     }
-    holdLeftWindows(file, left);
+    if (left === undefined) throw new DeliveryError("index-corrupt");
+    holdForRebuild(file, [...left, ...unreadable.map(({ id }) => id)], INDEX_REBUILT);
   }
   const matches = atStage("lookup", () => parseIssuePages(issuePages(slug)));
   const repository = slug.toLowerCase();
@@ -643,11 +720,12 @@ function deliver(file: string): boolean {
     return { ...candidate, action };
   });
 
-  for (const { window, action } of actions) {
-    if (action.kind === "hold") ensureAttempt(file, window.id);
-  }
+  const held = actions
+    .filter(({ action }) => action.kind === "hold")
+    .map(({ window }) => window.id);
 
   if (state.kind === "corrupt") {
+    holdForRebuild(file, held);
     const recovered = actions.reduce((index, { window, action }) => {
       if (action.kind !== "recover") return index;
       return withSent(index, {
@@ -661,7 +739,9 @@ function deliver(file: string): boolean {
     return sendPlannedWindows(file, slug, actions, null);
   }
 
-  return sendPlannedWindows(file, slug, actions, state.index);
+  for (const id of held) ensureAttempt(file, id);
+
+  return sendPlannedWindows(file, slug, actions, state.index) && broken.length === 0;
 }
 
 /**
@@ -673,15 +753,39 @@ function now(): number {
 }
 
 /**
+ * 作業ツリーの窓を集め、打刻を読めない窓を分ける。
+ * @param roots - 共有索引を使う作業ツリー
+ * @returns 打刻を読めた窓と、読めない窓の ID
+ */
+function readableWindows(roots: readonly string[]) {
+  const broken = new Set<string>();
+  const windows = roots.flatMap((root) =>
+    reader.listWindowIds(root).flatMap((id) => {
+      try {
+        return collectWindows([root], { ...reader, listWindowIds: () => [id] });
+      } catch {
+        broken.add(id);
+        return [];
+      }
+    }),
+  );
+  return {
+    windows: windows.filter(({ id }) => !broken.has(id)).sort((a, b) => a.id.localeCompare(b.id)),
+    broken: [...broken],
+  };
+}
+
+/**
  * 作業ツリーをまたいで候補を選び、窓 ID ごとにまとめる。
  * @param file - 試行印に対応する共有索引のパス
  * @param roots - 共有索引を使う作業ツリー
  * @param index - 利用できる送出索引
- * @returns 送出・照合の候補、理由ごとの対象外件数、記録を読めない窓
+ * @returns 送出・照合の候補、理由ごとの対象外件数、記録を読めない窓、打刻を読めない窓の ID
  */
 function pendingWindows(file: string, roots: readonly string[], index: SentIndex) {
+  const { windows, broken } = readableWindows(roots);
   const { pending, excluded, unreadable } = selectSendWindows(
-    collectWindows(roots, reader),
+    windows,
     index,
     readWindowObservation,
     ({ id }) => isWindowId(id) && hasAttempt(file, id),
@@ -693,7 +797,7 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
     `送出対象外: 送出済み ${excluded.sent} 件 / 開いている窓 ${excluded.open} 件` +
     ` / 段階打刻なし・失敗と中断は観測上0件 ${excluded.noStumble} 件` +
     ` / 段階打刻なし・観測不足 ${excluded.unmeasured} 件`;
-  return { pending: [...candidates.values()], exclusions, unreadable };
+  return { pending: [...candidates.values()], exclusions, unreadable, broken };
 }
 
 /**
@@ -714,7 +818,7 @@ function attemptPath(file: string, id: string): string {
  * @returns 試行印が残っているなら真
  */
 function hasAttempt(file: string, id: string): boolean {
-  return fs.existsSync(attemptPath(file, id));
+  return hasEntry(attemptPath(file, id));
 }
 
 /**
@@ -756,7 +860,7 @@ const INDEX_REBUILT = "index-rebuilt\n";
  */
 function holdReason(file: string, id: string): string {
   try {
-    return fs.readFileSync(attemptPath(file, id), "utf8").endsWith(INDEX_REBUILT)
+    return readRegularFile(attemptPath(file, id)).endsWith(INDEX_REBUILT)
       ? `（索引を作り直したときに、送出済みかを確かめられなかった窓です。issue が無いと確かめたら、共有索引の .attempts にある ${id} の印を消してください）`
       : "";
   } catch {
@@ -765,20 +869,28 @@ function holdReason(file: string, id: string): string {
 }
 
 /**
- * 宛先が違う作業ツリーの窓を、索引を作り直す前に保留にする。
+ * 送出済みかを確かめられない窓を、索引を作り直す前に保留にする。
  *
  * @remarks
  * 作り直した索引には、いまの宛先で見つかった窓だけが載ります。ほかの宛先へ送った記録は戻らないので、
  * 保留にしておかないと、送出済みの窓をもう一度送りえます。記録を読めない窓も、送った後に読めなくなった
- * だけかもしれないので含めます。
+ * だけかもしれないので含めます。読めない印は保留の根拠にならないので、索引に触れる前に止まります。
  *
  * @param file - 共有索引のパス
- * @param left - 宛先が違う作業ツリーに残る窓の ID。読めなければ undefined
- * @throws 残る窓を読めないとき
+ * @param ids - 保留にする窓の ID
+ * @param reason - 新しい試行印に書き添える、保留にした理由
+ * @throws 印を保存できないか、すでにある印を読めないとき
  */
-function holdLeftWindows(file: string, left: readonly string[] | undefined): void {
-  if (left === undefined) throw new DeliveryError("index-corrupt");
-  for (const id of left.filter(isWindowId)) ensureAttempt(file, id, INDEX_REBUILT);
+function holdForRebuild(file: string, ids: readonly string[], reason = ""): void {
+  for (const id of ids.filter(isWindowId)) {
+    ensureAttempt(file, id, reason);
+    try {
+      readRegularFile(attemptPath(file, id));
+    } catch {
+      console.error(`保留の印を読めないので、索引を作り直さずに止まりました: ${id}`);
+      throw new DeliveryError("index-corrupt");
+    }
+  }
 }
 
 /**
@@ -798,18 +910,21 @@ function recordFailure(file: string, stage: FailureStage): void {
 /**
  * 共有の送出診断と作業ツリーごとの起動診断を時刻で揃える。
  * @param files - ローカル診断ファイルの候補
- * @returns 読めた中で直近の失敗
+ * @returns 読めた中で直近の失敗と、読めない記録の数
  */
-function latestFailure(files: readonly string[]): DeliveryFailure | undefined {
+function latestFailure(files: readonly string[]) {
   let latest: DeliveryFailure | undefined;
+  let unreadable = 0;
   for (const file of files) {
     try {
-      const current = parseFailure(fs.readFileSync(file, "utf8"));
+      const current = parseFailure(readRegularFile(file));
       if (current !== undefined && (latest === undefined || current.at > latest.at))
         latest = current;
-    } catch {}
+    } catch {
+      if (hasEntry(file)) unreadable += 1;
+    }
   }
-  return latest;
+  return { latest, unreadable };
 }
 
 /**
@@ -818,18 +933,23 @@ function latestFailure(files: readonly string[]): DeliveryFailure | undefined {
  */
 function showStatus(file: string): void {
   const roots = atStage("location", workingTreeRoots);
-  const failure = latestFailure([
+  const { latest: failure, unreadable } = latestFailure([
     `${file}.failure`,
     ...roots.map((root) => path.join(root, LAUNCH_FAILURE)),
   ]);
   const failureText = failure === undefined ? "記録なし" : `${failure.stage} / epoch ${failure.at}`;
   console.log(`直近の送出失敗: ${failureText}`);
+  if (unreadable > 0) {
+    console.log(`読めない失敗の記録: ${unreadable} 件`);
+    process.exitCode = 1;
+  }
   try {
     const state = readIndex(file);
     const slug = originSlug((args) => git(args));
     const sending = slug === null ? roots : splitByOrigin(file, slug, state.index).sharing;
-    const { pending, exclusions } = pendingWindows(file, sending, state.index);
+    const { pending, exclusions, broken } = pendingWindows(file, sending, state.index);
     console.log(exclusions);
+    if (broken.length > 0) console.log(`打刻を読めない窓: ${broken.length} 件`);
     const holds =
       state.kind === "corrupt"
         ? pending.length
@@ -875,15 +995,17 @@ function makeLock(directory: string, owner: string): boolean {
  * 旧版の所有者なしロック、または停止した所有者のロックを回収できるか確認する。
  * @param directory - 送出ロックのディレクトリ
  * @returns 古く、生存中の所有者を確認できない場合は真
+ * @throws 所有者の記録があるのに読めないとき
  */
 function staleLock(directory: string): boolean {
   if (Date.now() - fs.statSync(directory).mtimeMs < LOCK_STALE_MS) return false;
   let owner: string;
   try {
-    owner = fs.readFileSync(path.join(directory, "owner"), "utf8");
+    owner = readRegularFile(path.join(directory, "owner"));
   } catch (error) {
-    if (errorCode(error, "ENOENT")) return true;
-    throw error;
+    if (!errorCode(error, "ENOENT")) throw error;
+    if (hasEntry(path.join(directory, "owner"))) throw new DeliveryError("lock");
+    return true;
   }
   return owner === "" || ownerExited(owner);
 }
@@ -1004,7 +1126,7 @@ function main(): void {
   } finally {
     const ownerPath = path.join(lock, "owner");
     atStage("lock", () => {
-      if (fs.readFileSync(ownerPath, "utf8") === owner) {
+      if (readRegularFile(ownerPath) === owner) {
         fs.unlinkSync(ownerPath);
         fs.rmdirSync(lock);
       }

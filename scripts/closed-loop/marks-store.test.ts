@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { collectWindows, type MarksReader, toWorktreePaths } from "./marks-store";
+import { collectWindows, type MarksReader, toEpochs, toWorktreePaths } from "./marks-store";
 
 /** 作業ツリー → 窓 id → 打刻名 → 中身、を持つ作り物の読み手。 */
 function readerOf(tree: Record<string, Record<string, Record<string, string>>>): MarksReader {
@@ -83,14 +83,14 @@ describe("toWorktreePaths", () => {
       "",
       "worktree /b",
       "bare",
-    ].join("\n");
+    ].join("\0");
 
     expect(toWorktreePaths(stdout)).toEqual(["/a", "/b"]);
   });
 
   // ----- 異常系 -----
   it("知らない行が増えても 0 件へ縮退しない", () => {
-    expect(toWorktreePaths(["未知の行", "worktree /a", "もっと未知の行"].join("\n"))).toEqual([
+    expect(toWorktreePaths(["未知の行", "worktree /a", "もっと未知の行"].join("\0"))).toEqual([
       "/a",
     ]);
   });
@@ -99,8 +99,25 @@ describe("toWorktreePaths", () => {
     expect(toWorktreePaths("")).toEqual([]);
   });
 
-  it("パスが空の行を落とす", () => {
-    expect(toWorktreePaths("worktree   \nworktree /a")).toEqual(["/a"]);
+  it("パスの空白と改行を削らない", () => {
+    expect(toWorktreePaths("worktree /a \0worktree /b\nc\0")).toEqual(["/a ", "/b\nc"]);
+  });
+
+  it("パスが空の項目を落とす", () => {
+    expect(toWorktreePaths("worktree \0worktree /a\0")).toEqual(["/a"]);
+  });
+});
+
+describe("toEpochs", () => {
+  // ----- 正常系 -----
+  it("整数の行を、書かれた順の並びにする", () => {
+    expect(toEpochs("120\n110\n")).toEqual([120, 110]);
+  });
+
+  // ----- 異常系 -----
+  it("読めない行を落とし、読める行だけを残す", () => {
+    expect(toEpochs("x\n\n 110 \n")).toEqual([110]);
+    expect(toEpochs("x\n")).toEqual([]);
   });
 });
 

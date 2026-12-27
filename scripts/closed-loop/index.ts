@@ -61,7 +61,7 @@ const reader: MarksReader = {
 function workingTreeRoots(): readonly string[] {
   try {
     return toWorktreePaths(
-      execFileSync("git", ["worktree", "list", "--porcelain"], {
+      execFileSync("git", ["worktree", "list", "--porcelain", "-z"], {
         cwd: REPO_ROOT,
         encoding: "utf8",
         env: gitEnv(process.env),

@@ -24,21 +24,22 @@ export type MarksReader = {
 };
 
 /**
- * `git worktree list --porcelain` の出力から作業ツリーのパスを取り出す。
+ * `git worktree list --porcelain -z` の出力から作業ツリーのパスを取り出す。
  *
  * @remarks
- * git が属性行を追加しても読めるように、`worktree ` で始まる行から空でないパスだけを取り出します。
+ * git が属性を追加しても読めるように、`worktree ` で始まる項目から空でないパスだけを取り出します。
+ * パスは空白や改行も含みうるので、削らずに返します。
  *
- * @param stdout - `git worktree list --porcelain` の出力
+ * @param stdout - `git worktree list --porcelain -z` の出力
  * @returns 作業ツリーのパス
  */
 export function toWorktreePaths(stdout: string): readonly string[] {
   const prefix = "worktree ";
 
   return stdout
-    .split("\n")
-    .filter((line) => line.startsWith(prefix))
-    .map((line) => line.slice(prefix.length).trim())
+    .split("\0")
+    .filter((item) => item.startsWith(prefix))
+    .map((item) => item.slice(prefix.length))
     .filter((path) => path !== "");
 }
 
@@ -48,7 +49,7 @@ export function toWorktreePaths(stdout: string): readonly string[] {
  * @param raw - 打刻ファイルの中身
  * @returns 整数として読めた行の値
  */
-function toEpochs(raw: string): readonly number[] {
+export function toEpochs(raw: string): readonly number[] {
   return raw
     .split("\n")
     .map((line) => Number.parseInt(line.trim(), 10))

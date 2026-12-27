@@ -5,6 +5,7 @@ import {
   isWindowId,
   parseCreateResponse,
   parseFailure,
+  parseIssuePage,
   parseIssuePages,
 } from "./delivery";
 import { renderObservation } from "./observation";
@@ -24,6 +25,34 @@ describe("isWindowId", () => {
 
   it.each(["w2/../../record", "w1\n", "../w1", "ほかの名前"])("窓 ID 以外を拒む", (id) => {
     expect(isWindowId(id)).toBe(false);
+  });
+});
+
+describe("parseIssuePage", () => {
+  const url = "https://api.github.com/repositories/1/issues?per_page=100";
+
+  it("行と、続きの位置を読む", () => {
+    const link = `<${url}&before=x>; rel="prev", <${url}&page=2&after=y%3D>; rel="next"`;
+
+    expect(parseIssuePage(`HTTP/2.0 200 OK\r\nLink: ${link}\r\n\r\n[1]`)).toEqual({
+      rows: [1],
+      after: "y%3D",
+    });
+  });
+
+  it.each(["", `Link: <${url}&before=x>; rel="prev"\n`])(
+    "続きが無ければ、位置を返さない",
+    (link) => {
+      expect(parseIssuePage(`HTTP/2 200 OK\n${link}\n[]`)).toEqual({ rows: [], after: undefined });
+    },
+  );
+
+  it.each([
+    ["ヘッダーの無い応答", "[]"],
+    ["本文の壊れた応答", "HTTP/2 200 OK\n\n["],
+    ["続きの位置の無い応答", `HTTP/2 200 OK\nLink: <${url}&page=2>; rel="next"\n\n[]`],
+  ])("%sを、一覧の終わりとみなさない", (_, response) => {
+    expect(() => parseIssuePage(response)).toThrow(SyntaxError);
   });
 });
 
@@ -115,6 +144,15 @@ describe("parseCreateResponse", () => {
     ).toEqual({ kind: "created", issue: 7 });
   });
 
+  it("別の名前のリポジトリに作られた応答を、番号とともに見分ける", () => {
+    expect(
+      parseCreateResponse(
+        'HTTP/2 201 Created\n\n{"html_url":"https://github.com/another/r/issues/7"}',
+        "o/r",
+      ),
+    ).toEqual({ kind: "renamed", issue: 7 });
+  });
+
   it("確定したクライアントエラーだけを拒否として分類する", () => {
     expect(parseCreateResponse("HTTP/2 422 Unprocessable Entity\n\n{}", "o/r")).toEqual({
       kind: "rejected",
@@ -129,7 +167,7 @@ describe("parseCreateResponse", () => {
     "HTTP/2 403 Forbidden",
     "HTTP/2 201 Created\n\n{",
     "HTTP/2 201 Created\n\nnull",
-    'HTTP/2 201 Created\n\n{"html_url":"https://github.com/another/r/issues/7"}',
+    'HTTP/2 201 Created\n\n{"html_url":"https://example.com/o/r/issues/7"}',
   ])("作成結果を断定できない応答を保留する", (raw) => {
     expect(parseCreateResponse(raw, "o/r")).toEqual({ kind: "unknown" });
   });

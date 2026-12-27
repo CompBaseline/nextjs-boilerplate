@@ -1,5 +1,5 @@
 import { parseObservation } from "./observation.js";
-import { issueNumberFrom } from "./remote.js";
+import { isIssueOf, issueNumberFrom } from "./remote.js";
 
 const FAILURE_STAGES = [
   "dependency",
@@ -99,6 +99,38 @@ function recordIssueMatch(row: unknown, scan: IssueScan): void {
   numbers.set(id, issues);
 }
 
+/** ヘッダー付きの HTTP 応答の、本文より前。 */
+const RESPONSE_HEADER = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/;
+
+/**
+ * 一覧の応答 1 回分から、行と続きの位置を読む。
+ *
+ * @remarks
+ * 続きは、GitHub が返す `after` の位置から読みます。ページの番号は先頭からの件数で数えるので、読む間に
+ * 前の Issue が消えると、まだ読んでいない行が読み終えたページへずれます。
+ *
+ * @param response - ヘッダー付きの Issue 一覧の応答
+ * @returns 行と、続きがあればその位置
+ * @throws 応答の形が不正か、続きがあるのに位置を読めないとき
+ */
+export function parseIssuePage(response: string): {
+  readonly rows: unknown;
+  readonly after: string | undefined;
+} {
+  const header = RESPONSE_HEADER.exec(response)?.[0];
+  if (header === undefined) throw new SyntaxError("Issue 一覧の応答が不正です");
+  const next = /^link:.*$/im
+    .exec(header)?.[0]
+    .split(",")
+    .find((link) => link.includes('rel="next"'));
+  const after = /[?&]after=([^&>]+)/.exec(next ?? "")?.[1];
+  if (next !== undefined && after === undefined) {
+    throw new SyntaxError("Issue 一覧の続きの位置を読めません");
+  }
+
+  return { rows: JSON.parse(response.slice(header.length)), after };
+}
+
 /**
  * GitHub の全ページ応答を、窓 ID と Issue 番号の対応へ変換する。
  * @param pages - ページ単位の GitHub Issues API 応答
@@ -159,17 +191,15 @@ export function parseFailure(raw: string): DeliveryFailure | undefined {
  * GitHub の HTTP 応答から作成結果を確定できるか調べる。
  * @param response - ヘッダー付きの Issue 作成応答
  * @param slug - 作成先のオーナーとリポジトリ
- * @returns 作成済み、確定した拒否、または結果不明
+ * @returns 作成済み、別の名前のリポジトリへの作成、確定した拒否、または結果不明
  */
 export function parseCreateResponse(
   response: string,
   slug: string,
 ):
-  | { readonly kind: "created"; readonly issue: number }
+  | { readonly kind: "created" | "renamed"; readonly issue: number }
   | { readonly kind: "rejected" | "unknown" } {
-  const header = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/.exec(
-    response,
-  );
+  const header = RESPONSE_HEADER.exec(response);
   if (header === null) return { kind: "unknown" };
   const status = Number(header[1]);
   if ([400, 401, 403, 404, 410, 422, 429].includes(status)) return { kind: "rejected" };
@@ -177,7 +207,8 @@ export function parseCreateResponse(
   try {
     const body: { html_url?: unknown } | null = JSON.parse(response.slice(header[0].length));
     if (typeof body?.html_url !== "string") return { kind: "unknown" };
-    return { kind: "created", issue: issueNumberFrom(body.html_url, slug) };
+    const issue = issueNumberFrom(body.html_url);
+    return { kind: isIssueOf(body.html_url, slug) ? "created" : "renamed", issue };
   } catch {
     return { kind: "unknown" };
   }
