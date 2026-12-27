@@ -52,7 +52,7 @@ function changeText(change: LineChange): string {
 /** 画面で見せた内容との違いを、明細ごとに並べる。 */
 export function OrderChanges({ changes }: OrderChangesProps) {
   return (
-    <ScrollArea aria-label={LABEL} className="max-lg:max-h-27" role="group">
+    <ScrollArea aria-label={LABEL} className="overscroll-auto max-lg:max-h-27" role="group">
       <ul className="list-disc space-y-1 pl-5">
         {changes.map((change) => (
           <li key={change.productId}>{`${change.name ?? UNKNOWN_NAME}: ${changeText(change)}`}</li>

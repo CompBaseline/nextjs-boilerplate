@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import {
@@ -56,7 +56,8 @@ const FIX_CART_LABEL = "カートを修正する";
  * 残すと戻る操作が 1 回空回りします。
  */
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
-  const { formAction, idempotencyKey, couponId, shownLines } = usePlaceOrderState();
+  const { formAction, idempotencyKey, couponId, shownLines, priceCheckOpen, setPriceCheckOpen } =
+    usePlaceOrderState();
   const { contentChanged } = usePlaceOrderSubmission();
   const [open, setOpen] = useState(false);
   const [stoppedBy, setStoppedBy] = useState(contentChanged);
@@ -74,6 +75,14 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
     },
     [closedByStop],
   );
+
+  useEffect(() => {
+    if (!open) return;
+
+    setPriceCheckOpen(true);
+
+    return () => setPriceCheckOpen(false);
+  }, [open, setPriceCheckOpen]);
 
   if (stoppedBy !== contentChanged) {
     setStoppedBy(contentChanged);
@@ -123,7 +132,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {open || closedByStop ? null : <PlaceOrderError />}
+      {open || priceCheckOpen || closedByStop ? null : <PlaceOrderError />}
     </div>
   );
 }

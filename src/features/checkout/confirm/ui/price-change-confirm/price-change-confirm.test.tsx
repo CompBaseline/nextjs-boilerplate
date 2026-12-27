@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
@@ -11,7 +11,7 @@ const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
 vi.mock("../../../actions", () => ({ placeOrderAction }));
 
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState } from "@/model/action-state";
+import { failedActionState, idleActionState } from "@/model/action-state";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
@@ -87,8 +87,16 @@ async function open() {
   await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   placeOrderAction.mockReset();
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("PriceChangeConfirm", () => {
@@ -280,6 +288,7 @@ describe("PriceChangeConfirm", () => {
   it("応答を待つあいだに確かめを閉じていたら、その後の失敗を画面に出す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
     placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
     renderConfirm();
 
     await open();

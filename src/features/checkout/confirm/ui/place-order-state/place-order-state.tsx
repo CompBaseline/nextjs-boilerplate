@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import type { CartLine } from "@/model/cart/cart";
@@ -46,6 +47,10 @@ export type PlaceOrderState = {
   readonly lineChanges: readonly LineChange[];
   /** 確定できる明細があるか。 */
   readonly orderable: boolean;
+  /** 金額の確かめを開いているか。集計のどちらの姿から開いても true。 */
+  readonly priceCheckOpen: boolean;
+  /** 金額の確かめを開いたことと閉じたことを伝える。 */
+  readonly setPriceCheckOpen: (open: boolean) => void;
 };
 
 const PlaceOrderStateContext = createContext<PlaceOrderState | null>(null);
@@ -91,6 +96,7 @@ export function PlaceOrderStateProvider({
     [submit, lines],
   );
   const formAction = useSingleSubmission(send, isPending);
+  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
 
   const couponLocked = isPending || outcomeOpen;
   const coupon = coupons?.find((candidate) => candidate.id === couponSelection) ?? null;
@@ -123,6 +129,8 @@ export function PlaceOrderStateProvider({
       shownLines: encodeShownLines(lines),
       lineChanges: contentChanged === null ? [] : changesSinceShown(sentLines, lines),
       orderable: shownLinesOf(lines).length > 0,
+      priceCheckOpen,
+      setPriceCheckOpen,
     }),
     [
       formAction,
@@ -138,6 +146,7 @@ export function PlaceOrderStateProvider({
       lines,
       contentChanged,
       sentLines,
+      priceCheckOpen,
     ],
   );
 
