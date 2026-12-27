@@ -10,10 +10,10 @@
  * @param path - `/` で始まるパス。クエリとフラグメントを含められる
  * @param status - 302、または POST の後を GET にする 303
  * @returns `path` へ送る応答
- * @throws `path` が `/` で始まらないとき、または別の host と読まれる `//` か `/\` で始まるとき
+ * @throws `path` が `/` で始まらないとき、別の host と読まれる `//` か `/\` で始まるとき、制御文字を含むとき
  */
 export function redirectToPath(path: string, status: 302 | 303): Response {
-  if (!/^\/(?![/\\])/.test(path)) {
+  if (!/^\/(?![/\\])\P{Cc}*$/u.test(path)) {
     throw new Error("行き先が、アプリの中のパスではありません");
   }
 
