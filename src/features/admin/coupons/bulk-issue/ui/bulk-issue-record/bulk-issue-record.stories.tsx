@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fireEvent, userEvent, within } from "storybook/test";
+import { fireEvent, fn, userEvent, within } from "storybook/test";
+import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import {
   completedView,
   openedWith,
@@ -10,12 +11,21 @@ import {
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { succeededActionState } from "@/model/action-state";
 import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 import { BULK_ISSUE_CONFLICT, type BulkIssueActions } from "../../form-state";
 import { BulkIssueView } from "../../view";
 import { BulkIssueRecord } from "./bulk-issue-record";
+
+const UNREADABLE = {
+  kind: "server",
+  message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+  requestId: "2741564515",
+  retryable: true,
+} as const;
 
 type SceneProps = {
   /** 送信する Server Action の組。 */
@@ -24,14 +34,20 @@ type SceneProps = {
   opened: OpenedRecord;
   /** 開いた後に替わる記録。 */
   next?: OpenedRecord;
+  /** 画面の中身を読めなかったか。 */
+  unreadable?: boolean;
 };
 
 /** 一括発行の画面に、案内を載せる。 */
-function Scene({ actions, opened }: Omit<SceneProps, "next">) {
+function Scene({ actions, opened, unreadable = false }: Omit<SceneProps, "next">) {
   return (
     <ContentContainer className="py-8">
       <BulkIssueRecord actions={actions} opened={opened} operation="bulk">
-        <BulkIssueView actions={actions} categoryOptions={[]} />
+        {unreadable ? (
+          <ApiErrorAlert error={UNREADABLE} onRetry={fn()} />
+        ) : (
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        )}
       </BulkIssueRecord>
     </ContentContainer>
   );
@@ -125,6 +141,17 @@ export const Completed: Story = {
 /** 2 つの画面の記録が両方残った。 */
 export const Parallel: Story = {
   args: { opened: openedWith(PARALLEL_VIEW) },
+};
+
+/** 前の一括発行の結果が分からないまま、カテゴリを読めなかった。 */
+export const Unreadable: Story = {
+  args: { opened: openedWith(sentView()), unreadable: true },
+};
+
+/** 前の一括発行の結果が分からないまま、カテゴリを読めなかった。スマホ幅。 */
+export const UnreadableOnMobile: Story = {
+  args: { opened: openedWith(sentView()), unreadable: true },
+  globals: { viewport: { value: "mobile2", isRotated: false } },
 };
 
 /** 何も押していないあいだに、ログインしている人が変わった。 */

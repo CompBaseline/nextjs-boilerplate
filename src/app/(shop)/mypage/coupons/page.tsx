@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
 
 import { readView } from "@/adapters/server/submission-record/submission-record";
+import { ContentBoundary } from "@/app/content-boundary";
 import { COUPON_CLAIM } from "@/app/recorded-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -79,9 +80,11 @@ export default function CouponsPage() {
       </PageHeader>
       <Suspense fallback={<WalletSkeleton />}>
         <WalletRecord>
-          <Suspense fallback={<WalletSkeleton />}>
-            <WalletContent />
-          </Suspense>
+          <ContentBoundary>
+            <Suspense fallback={<WalletSkeleton />}>
+              <WalletContent />
+            </Suspense>
+          </ContentBoundary>
         </WalletRecord>
       </Suspense>
     </ContentContainer>

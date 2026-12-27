@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
+import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import {
   completedView,
   openedWith,
@@ -10,6 +11,8 @@ import {
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
 
@@ -18,6 +21,13 @@ import { FIXTURE_NOW, HELD_COUPONS } from "../../../coupons.fixture";
 import { CLAIM_CONFLICT, type ClaimCouponActions, LONG_CODE_MESSAGE } from "../../../form-state";
 import { WalletView } from "../../view";
 
+const UNREADABLE = {
+  kind: "server",
+  message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+  requestId: "2741564515",
+  retryable: true,
+} as const;
+
 type SceneProps = {
   /** 送信する Server Action の組。 */
   actions: ClaimCouponActions;
@@ -25,14 +35,20 @@ type SceneProps = {
   opened: OpenedRecord;
   /** 開いた後に替わる記録。 */
   next?: OpenedRecord;
+  /** 画面の中身を読めなかったか。 */
+  unreadable?: boolean;
 };
 
 /** 保有クーポンの画面に、案内を載せる。 */
-function Scene({ actions, opened }: Omit<SceneProps, "next">) {
+function Scene({ actions, opened, unreadable = false }: Omit<SceneProps, "next">) {
   return (
     <ContentContainer className="py-8">
       <ClaimStage actions={actions} opened={opened}>
-        <WalletView actions={actions} coupons={HELD_COUPONS} now={FIXTURE_NOW} />
+        {unreadable ? (
+          <ApiErrorAlert error={UNREADABLE} onRetry={fn()} />
+        ) : (
+          <WalletView actions={actions} coupons={HELD_COUPONS} now={FIXTURE_NOW} />
+        )}
       </ClaimStage>
     </ContentContainer>
   );
@@ -113,6 +129,17 @@ export const Completed: Story = {
 /** 2 つの画面の記録が両方残った。 */
 export const Parallel: Story = {
   args: { opened: openedWith(PARALLEL_VIEW) },
+};
+
+/** 前の受け取りの結果が分からないまま、一覧を読めなかった。 */
+export const Unreadable: Story = {
+  args: { opened: openedWith(sentView()), unreadable: true },
+};
+
+/** 前の受け取りの結果が分からないまま、一覧を読めなかった。スマホ幅。 */
+export const UnreadableOnMobile: Story = {
+  args: { opened: openedWith(sentView()), unreadable: true },
+  globals: { viewport: { value: "mobile2", isRotated: false } },
 };
 
 /** 何も押していないあいだに、ログインしている人が変わった。 */

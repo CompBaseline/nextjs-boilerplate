@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
 
 import { readView } from "@/adapters/server/submission-record/submission-record";
+import { ContentBoundary } from "@/app/content-boundary";
 import { COUPON_BULK_ISSUE } from "@/app/recorded-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -51,9 +52,11 @@ export default function AdminBulkIssuePage() {
       </PageHeader>
       <Suspense fallback={<BulkIssueSkeleton />}>
         <BulkIssueSubmission>
-          <Suspense fallback={<BulkIssueSkeleton />}>
-            <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
-          </Suspense>
+          <ContentBoundary>
+            <Suspense fallback={<BulkIssueSkeleton />}>
+              <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
+            </Suspense>
+          </ContentBoundary>
         </BulkIssueSubmission>
       </Suspense>
     </ContentContainer>
