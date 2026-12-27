@@ -52,7 +52,7 @@ const COUNTED_NAME =
   "token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?";
 
 /** 秘密の値を持つ項目の名前。`pwd` は `cwd` などに当たるので、前を区切る。 */
-const SECRET_NAME = String.raw`(?:${COUNTED_NAME}|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd))`;
+const SECRET_NAME = `(?:${COUNTED_NAME}|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd))`;
 
 /** 項目の名前から、値の手前まで。`:=` と `=>` の 2 文字目は、値の側に含める。 */
 const NAMED = new RegExp(
@@ -83,6 +83,9 @@ const COUNT = /^\d{1,3}(?:[,}\])][,.;:}\])"'`]*|\.)?$/;
 
 /** JSON の項目に書いた件数。 */
 const JSON_COUNT = new RegExp(String.raw`\d{1,3}[}\]]*(?=${NEXT_ITEM})`, "y");
+
+/** JSON の項目の区切りから、値の手前まで。 */
+const ITEM_OPEN = /^(?:\s*"[\s*]*|[\s*]*)$/;
 
 /** 件数も書く項目の名前か。 */
 const COUNTED = new RegExp(`^(?:${COUNTED_NAME})$`, "i");
@@ -124,7 +127,35 @@ function readAt(text: string, pattern: RegExp, at: number): string {
  * @returns 値と言えるなら true
  */
 function hasValue(value: string): boolean {
-  return /^[!-~]|[A-Za-z0-9]/.test(value);
+  return /(?:^[!-~])|[A-Za-z0-9]/.test(value);
+}
+
+/**
+ * 名前を付けた並びを取り出す。
+ *
+ * @param match - 正規表現に当たった結果
+ * @param name - 並びの名前
+ * @returns 取り出した並び。当たっていなければ空文字列
+ */
+function groupOf(match: RegExpExecArray, name: string): string {
+  return match.groups?.[name] ?? "";
+}
+
+/**
+ * `Two forms pass: a …` のような、値を持たないふつうの文か。
+ *
+ * @param text - 判定する本文
+ * @param match - 項目の名前から、値の手前までに当たった結果
+ * @param run - 続けて書いた並び
+ * @returns ふつうの文なら true
+ */
+function isPlainPass(text: string, match: RegExpExecArray, run: string): boolean {
+  const end = match.index + groupOf(match, "name").length;
+  const label = text.slice(Math.max(0, match.index - 1), end);
+  const open = groupOf(match, "open");
+  const marks = open.slice(open.search(/(?<!\*)\**$/));
+
+  return /[:：]/.test(groupOf(match, "sign")) && PASS.test(label) && PROSE.test(marks + run);
 }
 
 /**
@@ -138,12 +169,13 @@ function hasValue(value: string): boolean {
  */
 function hasNamedValue(text: string): boolean {
   return Array.from(text.matchAll(NAMED)).some((match) => {
-    const { name = "", close = "", sign = "", open = "" } = match.groups ?? {};
+    const name = groupOf(match, "name");
+    const sign = groupOf(match, "sign");
+    const open = groupOf(match, "open");
     const at = match.index + match[0].length;
     const quote = /["'`](?=[\s*]*$)/.exec(open)?.[0] ?? "";
     const quoted = QUOTED_VALUE[quote];
-    const isJson = sign === ":" && /^"\s*$/.test(close) && /^\s*"?[\s*]*$/.test(open);
-
+    const isJson = sign === ":" && /^"\s*$/.test(groupOf(match, "close")) && ITEM_OPEN.test(open);
     const isShort = SHORT_NAME.test(name);
 
     if (BLANK_LINE.test(open) && !(sign === "=" && isShort)) {
@@ -155,12 +187,7 @@ function hasNamedValue(text: string): boolean {
       const isCount = COUNT.test(run) || (isJson && readAt(text, JSON_COUNT, at) !== "");
       if (COUNTED.test(name) && isCount) return false;
 
-      const label = text.slice(Math.max(0, match.index - 1), match.index + name.length);
-      const marks = /(?<!\*)\**$/.exec(open)?.[0] ?? "";
-      // `Two forms pass: a …` のような文を値とみなさない。
-      if (/[:：]/.test(sign) && PASS.test(label) && PROSE.test(marks + run)) return false;
-
-      return hasValue(run);
+      return !isPlainPass(text, match, run) && hasValue(run);
     }
 
     const run = readAt(text, isJson && quote === '"' ? JSON_RUN : RUN, at);

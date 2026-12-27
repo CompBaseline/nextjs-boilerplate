@@ -114,6 +114,7 @@ describe("toRepoSlug", () => {
   it("URL として読めない綴りを送出先にしない", () => {
     expect(toRepoSlug("")).toBeNull();
     expect(toRepoSlug("not a url")).toBeNull();
+    expect(toRepoSlug("https://[github.com/owner/repo")).toBeNull();
   });
 });
 

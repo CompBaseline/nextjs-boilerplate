@@ -51,9 +51,11 @@ export function toRepoSlug(url: string): string | null {
   }
 
   const segments = location.path
-    .replace(/\/+$/, "")
-    .replace(/\.git$/, "")
     .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment, index, all) =>
+      index === all.length - 1 ? segment.replace(/\.git$/, "") : segment,
+    )
     .filter((segment) => segment !== "");
 
   const [owner, repo] = segments;

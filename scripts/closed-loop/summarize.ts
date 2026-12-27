@@ -62,9 +62,10 @@ export const UNWRITTEN_NOTICE = "モデルの出力なし";
  * @returns 告知文より後の本文。告知文で始まらなければ元のまま
  */
 export function withoutNotice(text: string): string {
-  const [first = "", ...rest] = text.split("\n");
+  const end = text.search(/\n|$/);
+  const first = text.slice(0, end).trim();
 
-  return [DROPPED_NOTICE, UNWRITTEN_NOTICE].includes(first.trim()) ? rest.join("\n").trim() : text;
+  return [DROPPED_NOTICE, UNWRITTEN_NOTICE].includes(first) ? text.slice(end).trim() : text;
 }
 
 /**

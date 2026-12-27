@@ -283,18 +283,61 @@ function applyRollup(slug: string, { concerns, unread }: ParsedConcerns): void {
 }
 
 /**
+ * 指定された期間を読む。
+ *
+ * @param options - コマンドラインの引数
+ * @returns 期間の両端。指定が無い側は undefined
+ * @throws 期間を 2 通りで指定したか、イベントを読めないとき
+ */
+function askedPeriod({ from, to, event }: ReturnType<typeof readOptions>) {
+  if (!event) {
+    return { from, to };
+  }
+
+  if (from !== undefined || to !== undefined) {
+    throw new Error("--event は --from / --to と一緒に使えません");
+  }
+
+  return eventPeriod(readEvent());
+}
+
+/**
+ * 閉じていない所見を、関心へ畳む。
+ *
+ * @param slug - 読み書きする `owner/repo`
+ * @param open - 閉じていない所見
+ */
+function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): void {
+  const targets = rollupTargets(
+    open.map(({ number, observation, sections }) => ({ number, observation, sections })),
+  );
+
+  if (targets.length === 0) {
+    console.log("\n統合: 畳む対象がありません（改善案を持つ未クローズの所見が無い）");
+
+    return;
+  }
+
+  const parsed = consolidate(targets);
+
+  if (parsed.concerns.length === 0) {
+    console.log("\n統合: 関心へ分解できませんでした（何も畳んでいません）");
+
+    return;
+  }
+
+  console.log(`\n統合: ${targets.length} 件を ${parsed.concerns.length} の関心へ畳みます`);
+  applyRollup(slug, parsed);
+}
+
+/**
  * 期間内の所見を集計して報告し、指定があれば関心へ畳む。
  *
  * @throws 送出先を導けないとき、期間の指定が読めないとき
  */
 function main(): void {
-  const { from, to, event, consolidate: shouldConsolidate } = readOptions();
-
-  if (event && (from !== undefined || to !== undefined)) {
-    throw new Error("--event は --from / --to と一緒に使えません");
-  }
-
-  const asked = event ? eventPeriod(readEvent()) : { from, to };
+  const options = readOptions();
+  const asked = askedPeriod(options);
   const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
   const slug = repoSlug();
   const history = fetchWeeklyHistory(slug, gh);
@@ -352,37 +395,15 @@ function main(): void {
 
   // 畳み込みは明示したときだけ走らせる。既定を読むだけに保つのは、issue を作って閉じる副作用が
   // 既定に入ると、意図しない畳み込みが起きたときに気づく人がいないため。
-  if (!shouldConsolidate) {
+  if (!options.consolidate) {
     return;
   }
 
   const open = new Set(raw.filter((item) => item.closedAt === null).map((item) => item.number));
-  const targets = rollupTargets(
-    all
-      .filter((issue) => open.has(issue.number))
-      .map((issue) => ({
-        number: issue.number,
-        observation: issue.observation,
-        sections: issue.sections,
-      })),
+  consolidateOpen(
+    slug,
+    all.filter((issue) => open.has(issue.number)),
   );
-
-  if (targets.length === 0) {
-    console.log("\n統合: 畳む対象がありません（改善案を持つ未クローズの所見が無い）");
-
-    return;
-  }
-
-  const parsed = consolidate(targets);
-
-  if (parsed.concerns.length === 0) {
-    console.log("\n統合: 関心へ分解できませんでした（何も畳んでいません）");
-
-    return;
-  }
-
-  console.log(`\n統合: ${targets.length} 件を ${parsed.concerns.length} の関心へ畳みます`);
-  applyRollup(slug, parsed);
 }
 
 /* istanbul ignore next -- CLI entry。起動経路は make closed-loop-weekly が実地で通す。 */

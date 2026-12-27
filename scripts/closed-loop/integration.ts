@@ -32,7 +32,7 @@ export type Concern = {
 };
 
 /** 根拠の行らしいもの。決めた形から外れた行も数えるため、行のどこにあっても当てる。 */
-const SOURCES_LINE = /(?<![A-Za-z0-9])sources[*_`"\s]*[:：]/i;
+const SOURCES_LINE = /(?<![a-z0-9])sources[*_`"\s]*[:：]/i;
 
 /** 見出しらしい行。関心の見出しと読めなくても、別の関心の始まりかもしれない。 */
 const HEADING_LINE = /^\s*(?:#(?![\d#])|#{2,})/;
