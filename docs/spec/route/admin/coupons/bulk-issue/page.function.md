@@ -16,6 +16,10 @@ Issuance starts only from a confirmation that repeats the terms and states that 
 
 The Server Action verifies the admin role independently of the page. Every request carries an Idempotency-Key. While the result is uncertain, the form stays locked and a retry sends the same terms and key. A settled result uses a new key on the next issuance. A 409 on a key's first submission means the recipient limit was exceeded and is settled. The backend returns the same 409 while a submission under the same key is still being processed, so a 409 on a retry whose first result is uncertain may be either: the result stays uncertain, and the key and terms are kept.
 
+Every issuance is recorded in the browser before it is sent ([0083](../../../../../adr/0083-submission-record.md)), so an uncertain one can still be settled after the page was reopened. While the administrator has an issuance whose result is uncertain, or one that went through and has not been shown to them, no new issuance is sent. They either check its result, which sends the same terms again under the same key and issues now if it had not gone through (for less than 23 hours), or start over. No screen lists past issuances, so when the result can no longer be checked from here, the notice points to the person in charge of operations.
+
+When another tab completed a bulk issuance after this page was opened, the next one is stopped once, and nothing is sent until the administrator chooses to go on. When the person signed in is no longer the one the page was opened for, nothing is sent.
+
 On success the page reports `recipientCount`, `issuedCouponCount` and `issuedAt`, including zero recipients and zero coupons. It keeps the submitted terms visible, hides the form, and offers a deliberate new issuance. Reloading clears this local report. The backend does not expose a distribution history.
 
 ## Failures
@@ -29,6 +33,7 @@ On success the page reports `recipientCount`, `issuedCouponCount` and `issuedAt`
 | 422 with a named expiry field | Expiry field; confirmation closes |
 | 422 without a usable field name | Confirmation message |
 | Uncertain network or service result | Confirmation message; fields locked and retry keeps the key and terms |
+| An earlier issuance is not settled, or the issuance was stopped | Nothing is sent. The notice says why and offers what the administrator can do |
 | Insufficient role | Submission is rejected independently of page access |
 
 ## Related

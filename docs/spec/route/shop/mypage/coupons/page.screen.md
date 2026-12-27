@@ -7,7 +7,8 @@ independent of my page.
 
 ## What It Shows
 
-Below the page header, top to bottom: the breadcrumbs, the claim field, then the list of held coupons.
+Below the page header, top to bottom: the notice of an earlier claim when there is one, the breadcrumbs, the claim field, then the list
+of held coupons.
 
 **The claim field is placed above the list.** A successful claim adds one row to the list; with the field below it, the field would move
 every time a row appears.
@@ -34,11 +35,16 @@ Rows are not pressable. The list is for reading.
 | While sending | The button shows that it is in progress |
 | Claimed | A toast reports it, the field is cleared, and the list, fetched again, has one more row |
 | The code was not accepted | One message beside the field, the same whatever the reason. The input stays so it can be fixed rather than retyped |
+| The code is too long to be recorded | A message beside the field. Nothing is sent |
 | The claim conflicted (`409`) / temporarily unavailable | A message beside the form. The code is kept and cannot be edited until the outcome is known, with the reason tied to the field |
 | The request could not be read | A message beside the form, with the input kept |
 
 **Even on success the screen does not move.** The proof of the claim is the row that appears in the list, which stays after a reload
 ([0035](../../../../../adr/0035-mutation-result-notification.md)).
+
+**The notice of an earlier claim stays when the list cannot be read.** It appears when the outcome of an earlier claim is unknown, when one
+went through without being seen, and when a claim was stopped. It offers checking the result and starting over; when the result can no
+longer be checked from here, it points at the list instead. After another person signed in, it offers only reloading.
 
 ## Empty State
 

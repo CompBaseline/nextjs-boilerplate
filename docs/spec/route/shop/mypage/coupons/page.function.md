@@ -22,18 +22,23 @@ render fetches again.
 `<form action>` + `useActionState` + `useFormStatus` ([0033](../../../../../adr/0033-form-mutation-ux.md)), to
 `POST /v1/campaigns/claims`.
 
-- **The code is sent as typed.** Surrounding whitespace and letter case are ignored by the contract. Only an empty (or whitespace-only) code
-  is stopped before sending, because it is always rejected. Length and format are not checked here: the contract declares neither
+- **The code is sent without its surrounding whitespace, otherwise as typed.** The contract ignores that whitespace and letter case. Two codes
+  are stopped before sending: an empty (or whitespace-only) one, because it is always rejected, and one too long to be recorded (more
+  than about 450 half-width or 150 full-width characters). Format is not checked here, and neither is a length the contract would refuse: the contract declares neither
 - **An idempotency key goes with every claim.** A claim cannot be undone, and a claim sent again under another key yields another coupon
   within the limit. The key is renewed once a response settles the claim: a success, a rejected code, or a request the contract could
   not read (`400`). After a conflict (a claim still being processed under the same key), an unavailable service or a network failure,
   sending again reuses the same key, so a claim that did go through is not claimed twice. Until the outcome is known the code
-  cannot be edited: the receiver answers a resend under the same key with the first claim's outcome, so a changed code would
-  silently get the result of the code sent before
+  cannot be edited: the receiver refuses a different code under the key of a claim that went through, so a changed code
+  would turn a resend that could have settled the outcome into a refusal
 - On success the list is fetched again and the screen stays where it is
 
-**When the response to a claim never arrived, check the list before claiming again.** Nothing is added to tell that case apart: the
-row either appeared in the list or did not.
+**Every claim is recorded in the browser before it is sent** ([0083](../../../../../adr/0083-submission-record.md)), so one whose
+response never arrived can still be settled after the screen was reopened. While its outcome is unknown, or it went through and has not been
+shown, no new claim is sent. The user either checks the result, which sends the same code again under the same key and claims it now if it
+had not gone through (for less than 23 hours), or starts over after checking the list.
+
+**A claim made after another tab completed one is not stopped.** It yields another coupon within the limit.
 
 ## Failures
 
@@ -41,6 +46,8 @@ row either appeared in the list or did not.
 | --- | --- |
 | Fetching the list | The route's boundary takes the whole screen, with a retry ([0046](../../../../../adr/0046-error-handling.md)) |
 | Claim: the code is not accepted (`422`) | **One message, whatever the reason.** The contract does not distinguish them, because distinguishing would be a clue for guessing valid codes |
+| Claim: the code is too long to be recorded | Nothing is sent. A message on the field |
+| Claim: an earlier claim is not settled, or the claim was stopped | Nothing is sent. A notice above the content says why and offers what the user can do |
 | Claim: a conflict (`409`) | Wait, then send again with the same key. The contract declares only a generic conflict; this follows the IETF Idempotency-Key draft (`draft-ietf-httpapi-idempotency-key-header` §2.7), which assigns `409` to a concurrent request with the same key and lets it be resent unchanged |
 | Claim: the request could not be read (`400`, or the key is missing) | Reload the screen. Fixing the code would not help |
 | Claim: unavailable or failed (`5xx`, network) | Shown beside the form; the input and the key are kept |

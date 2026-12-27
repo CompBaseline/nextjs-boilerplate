@@ -25,6 +25,7 @@ Boundaries are declared at an element's root, and the root of the element contai
 
 - Relaying to the backend, and validating its inputs and outputs
 - Communication with counterparts the browser cannot call directly, such as the authentication round trip
+- Changing this application's own cookies from a screen that may already have been left
 
 ## How Failures Are Returned
 
@@ -47,6 +48,8 @@ the number of endpoints, and every new one would have to be read to confirm they
 | [`auth/`](auth) | The authentication round trip. Authorization code exchange with the IdP, and issuing and discarding the session cookie |
 | [`telemetry/`](telemetry) | The endpoint that receives browser-originated reports (Web Vitals / uncaught exceptions). **It requires no authentication, so it holds the minimal defence itself** ([0043](../../../docs/adr/0043-bff-abuse-protection-boundary.md)) |
 | [`telemetry/traces/`](telemetry/traces) | The endpoint that hands spans the browser created to the collector as OTLP. The contract originates on the OTel side, so it is a separate endpoint from its neighbour |
+| [`submissions/shown/`](submissions/shown) | Receives the report that a screen has shown a success, and ends that record. It changes nothing without evidence of the success, and answers the same either way. A Route Handler rather than a Server Action, because an Action called after moving to another page loses its cookies ([0083](../../../docs/adr/0083-submission-record.md)) |
+| [`submissions/who/`](submissions/who) | Returns a value that stands for the person signed in, so that a screen can tell whether it was opened for someone else. The value reveals neither the issuer nor the identifier |
 
 <!-- sample:begin -->
 What the bundled sample adds:

@@ -17,6 +17,11 @@ to fetching (it is a value that can be rewritten by hand, and passing it uncheck
 out). A URL whose target cannot be read is made "not found." It was opened without placing an order, and there is no purchase
 to show.
 
+**It also carries a sealed proof that this order went through.** Once the success notice has been in view, the screen uses the proof to report
+that the user has seen it, and the record of the order ends ([0083](../../../../../adr/0083-submission-record.md)). If the user
+leaves before that, the next purchase confirmation says that the order went through. Without the proof, or with that of another purchase, the
+receipt is shown and nothing is reported.
+
 ## Amounts
 
 Subtotal, coupon discount, tax, shipping and total are all **the charged amounts as confirmed**, shown exactly as the backend decided them.

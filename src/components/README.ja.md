@@ -51,6 +51,7 @@
 - 「一度満たしたら以後 mount を維持する」判断には [`use-latched.ts`](./use-latched.ts) を使う。器が閉じるたびに中身を外すと、**外すと復元できないもの**（開いた時点の内容からしか組み立てられない編集面、送信に載せる必要がある入力欄）が作り直しになる。レイヤーをまたいで要るためレイヤーの下ではなくここに置く
 - 冪等キーを送るフォームは、キーを [`use-submission-key.ts`](./use-submission-key.ts) で持つ。最初のキーを固定し、応答が送信を確定させたら作り直し、結果がまだ定まっていないかを返すので、入力を送ったまま保てる。直近の結果が、結果を定めなかった衝突かも返す。サーバーがフォームをレンダリングし得るときは、キーを載せる hidden フィールドに hook の `keyRef` を付ける。サーバーのレンダリングとブラウザーはそれぞれキーを作り、この ref がつながったときに、すでに欄に載っているキーをブラウザーに引き継がせる。その画面で結果が定まらないあいだの再送には、最初に押したときに送ったキーが載る。作り直すかを決めるのは `model/idempotency-key.ts` の分類で、hook はキーとその分類を 1 つの `state` に結ぶだけである。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 配られた HTML に載り、冪等キーを送る form は、[`use-single-submission.ts`](./use-single-submission.ts) が返す関数を `<form action>` に渡す。送信中に届いた送信は、この関数が捨てる。hydration の前の押下は、ボタンが止められるようになる前に順に再生され、画面が受け取るのは最後の結果だけになるためである。複数の feature のそうした form に同じ理由でこれが要るため、レイヤーの下ではなくここに置く
+- 二重に成立してはいけない操作（[ADR 0083](../../docs/adr/0083-submission-record.ja.md)）のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) を通して送る。`SubmissionRecordProvider` と [`submission-notice`](./patterns/submission-notice/README.ja.md) は、失敗したり差し替わったりする所の外に置く。前の送信を片付ける手段は案内だけなので、中身より長く残す必要がある。成立を見せる見出しには、hook が返す `completion` を渡す。記録が終わるのは、その見出しが見えた後だけである。このレイヤーは fetch を持たないので、provider は BFF との接続を `ports` で受け取る
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
@@ -321,6 +322,7 @@ components/
 ├── icon.ts
 ├── use-empty-guard.ts
 ├── use-latched.ts
+├── use-recorded-submission.tsx
 ├── use-single-submission.ts
 ├── use-submission-key.ts
 └── shadcn-manifest.yaml
@@ -556,6 +558,7 @@ trigger から本文の上へ面を開くコンポーネント。
 | [`filter-bar`](patterns/filter-bar/README.ja.md) | 一覧の絞り込み操作と、いま効いている条件をまとめて表示する |
 | [`form-field`](patterns/form-field/README.ja.md) | 項目名・必須のマーカー・入力欄・補足・誤りを、入力欄の種類によらず同じ並びで組む |
 | [`selection-toolbar`](patterns/selection-toolbar/README.ja.md) | 一覧で選んだ件数と、その選択に対して行える操作をまとめる |
+| [`submission-notice`](patterns/submission-notice/README.ja.md) | 片付いていない前の送信か、止めた送信を、できることと一緒に伝える |
 | [`table`](patterns/table/README.ja.md) | 列と行の関係がユーザーの理解に必要な、構造化データを表示する |
 | [`table-view-options`](patterns/table-view-options/README.ja.md) | 表の表示する列・表示密度・固定列・画面幅ごとの出し分けをまとめて設定する |
 | [`editable-data`](patterns/table/editable-data/README.ja.md) | 編集 cell を含む列定義から、native form と table を組み立てる |
