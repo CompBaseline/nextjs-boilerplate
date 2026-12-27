@@ -119,8 +119,8 @@ So the layers split into three kinds of wiring.
 
 | Wiring | Applies to | What turns it red |
 | --- | --- | --- |
-| **Gate** | gitleaks / Opengrep / eslint-plugin-security / dependency audit / the promotion side of Trivy and OSV | The job's own exit code |
-| **Gate** | Dependency Review | The job's own exit code |
+| **Gate** | gitleaks / Opengrep / eslint-plugin-security / dependency audit / the promotion side of Trivy and OSV | The check's own verdict (among checks sharing a job, any one failing fails the job) |
+| **Gate** | Dependency Review | The check's own verdict (among checks sharing a job, any one failing fails the job) |
 | **Report only** | The report side of Trivy and OSV | Nothing turns red (it fails only when the scanner did not run) |
 | **Sent to code scanning** | Bearer / DevSkim | GitHub's diff check against **findings newly brought in by that change** |
 | **Sent to code scanning** | CodeQL / SonarQube Cloud | Same as above |
@@ -131,7 +131,7 @@ The third is wiring that separates "does not fail" from "does not show". The job
 
 The Security group runs on **a weekly schedule + PRs whose diff reaches it**. The weekly run exists because CVEs can be published even against a tree where not a single line of code moved, which inspections triggered by changes alone cannot reach.
 
-**And precisely because there is a weekly run, the PR side can be narrowed.** Each job decides whether the diff reaches it and steps down ([0072](0072-ci-configuration.md)). **The meaning of narrowing is not "the scan disappears" but "it moves to the weekly run"**, and stopping the weekly run would make this narrowing invalid. Forgetting to write a condition loses at most one week and does not become a permanent blind spot. That the Security group's jobs are not registered as required checks is also one of the premises: stepping down does not stop the PR.
+**And precisely because there is a weekly run, the PR side can be narrowed.** Each check decides whether the diff reaches it and steps down ([0072](0072-ci-configuration.md)). **The meaning of narrowing is not "the scan disappears" but "it moves to the weekly run"**, and stopping the weekly run would make this narrowing invalid. Forgetting to write a condition loses at most one week and does not become a permanent blind spot. That the Security group's jobs are not registered as required checks is also one of the premises: stepping down does not stop the PR.
 
 **There are layers that may step down and layers that must not.**
 
