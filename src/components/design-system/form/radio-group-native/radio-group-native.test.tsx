@@ -142,6 +142,15 @@ describe("RadioGroupNativeItem", () => {
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     await waitFor(() => expect(reset).toHaveBeenCalledTimes(2));
     expect(sent).toEqual(["b", "b"]);
+
+    await userEvent.click(screen.getByRole("radio", { name: "甲" }));
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole("radio", { name: "甲" })).toBeChecked();
+
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(4));
+    expect(sent.slice(2)).toEqual(["a", "a"]);
   });
 
   it("初期値だけを渡されたときは、form のリセットで初期値へ戻る", async () => {

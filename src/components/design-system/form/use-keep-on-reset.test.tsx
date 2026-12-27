@@ -148,12 +148,36 @@ describe("useKeepOnReset", () => {
     expect(screen.getByLabelText("確認")).toBeChecked();
   });
 
-  it("対象の欄が無ければ、リセットを監視しない", () => {
-    const add = vi.spyOn(document, "addEventListener");
+  it("中の select が後から差し替わっても、今ある select の選択を残す", async () => {
+    const tree = (key: string) => (
+      <Forms>
+        <Root>
+          <Select key={key} />
+        </Root>
+      </Forms>
+    );
+    const { rerender } = render(tree("前"));
 
-    render(<Root />);
+    rerender(tree("後"));
+    await userEvent.selectOptions(screen.getByLabelText("形式"), "b");
+    formOf("対象").reset();
 
-    expect(add.mock.calls.filter(([type]) => type === "reset")).toEqual([]);
+    expect(screen.getByLabelText("形式")).toHaveValue("b");
+  });
+
+  it("中に select が無くても、リセットを妨げない", async () => {
+    render(
+      <Forms>
+        <Root>
+          <input aria-label="名前" defaultValue="初期" />
+        </Root>
+      </Forms>,
+    );
+
+    await userEvent.type(screen.getByLabelText("名前"), "追記");
+    formOf("対象").reset();
+
+    expect(screen.getByLabelText("名前")).toHaveValue("初期");
   });
 
   it("外れるときに、リセットの監視をやめる", () => {

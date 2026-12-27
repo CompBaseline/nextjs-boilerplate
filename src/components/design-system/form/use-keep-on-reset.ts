@@ -16,14 +16,11 @@ import { type RefObject, useEffect } from "react";
 export function useKeepOnReset(rootRef: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const root = rootRef.current;
-    const control = root instanceof HTMLInputElement ? root : root?.querySelector("select");
-
-    if (!control) {
-      return;
-    }
 
     const keep = (event: Event) => {
-      if (event.target !== control.form) {
+      const control = root instanceof HTMLInputElement ? root : root?.querySelector("select");
+
+      if (!control || event.target !== control.form) {
         return;
       }
 
