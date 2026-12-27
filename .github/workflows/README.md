@@ -124,7 +124,7 @@ The knob for tuning on larger runners is `VRT_ARGS`, which both `make vrt` / `ma
 Defense in depth ([0054](../../docs/adr/0054-security-operations.md)). Runs on **a weekly schedule + PRs whose diff reaches it**. The weekly run exists because
 a CVE can be published even against a tree where not a single line of code moved, which checks triggered by changes alone cannot reach.
 
-**And precisely because the weekly run exists, the PR side can be narrowed.** Each job uses `diff-scope` to decide "diffs that do not reach me" and skips
+**And precisely because the weekly run exists, the PR side can be narrowed.** Each check uses `diff-scope` to decide "diffs that do not reach me" and skips
 ("Do not use `paths:` filters" below). The precise meaning of the narrowing is that the skipped scans do not vanish but **move to the weekly run**;
 if the weekly run were stopped, the narrowing would no longer hold. None of them is registered as a required status check, so skipping does not stop a PR.
 
@@ -266,7 +266,7 @@ Jobs that skip via `diff-scope` may be registered, because neither the job name 
 
 Note that the context name is **the job name, not the workflow name**. Renaming a job silently disables the required status check setting. For the same reason, **do not give jobs that can report on PRs the same name in different workflows** — two check runs would appear under one name, and which one the requirement points to would be undecidable. That is why `deploy-docs`'s jobs are named after their destination, `docs-build` / `docs-deploy`.
 
-**Jobs that do not report a context to PRs are outside this constraint.** `notify-failure` / `notify-detection` start only on scheduled runs and carry the same name across 10 workflows — this is not duplication but **the same role carrying the same name**. Splitting the name per workflow would make the single concern of notification look like 10 different things. The `report` of `baseline-prune` / `baseline-retake` sits side by side for the same reason.
+**Jobs that do not report a context to PRs are outside this constraint.** `notify-failure` / `notify-detection-*` start only on scheduled runs, and `notify-failure` carries the same name across several workflows — this is not duplication but **the same role carrying the same name**. Splitting the name per workflow would make the single concern of notification look like 10 different things. The `report` of `baseline-prune` / `baseline-retake` sits side by side for the same reason.
 
 **`strip-verify` is omitted from required checks** because the workflow is removed when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 

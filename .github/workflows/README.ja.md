@@ -123,7 +123,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 多層防御（[0054](../../docs/adr/0054-security-operations.ja.md)）。**週次スケジュール + 差分が届く PR** で走る。週次があるのは、
 コードが 1 行も動いていないツリーに対しても CVE が公開されうるためで、変更を起点にした検査だけでは届かない。
 
-**そして週次があるからこそ、PR 側は絞れる。** 各 job は `diff-scope` で「自分に届かない差分」を判定して降りる
+**そして週次があるからこそ、PR 側は絞れる。** 各検査は `diff-scope` で「自分に届かない差分」を判定して降りる
 （下記「`paths:` フィルターを使わない」）。降りた分のスキャンが消えるのではなく、**週次へ回る**というのが絞りの正確な意味で、
 週次を止めればこの絞りは成立しなくなる。required status check には 1 つも登録していないため、降りても PR は止まらない。
 
@@ -265,7 +265,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 context 名は**ワークフロー名ではなく job 名**である点に注意。job の rename は required status check の設定を黙って無効化する。同じ理由で、**PR で報告されうる job には、別々のワークフローで同じ名前を置かない** — 報告される check run が 1 つの名前に 2 つ並び、必須がどちらを指すのか決まらなくなる。`deploy-docs` の job が `docs-build` / `docs-deploy` と配信先で名乗るのはこのため。
 
-**PR に context を報告しない job はこの制約の外**にある。`notify-failure` / `notify-detection` はスケジュール実行でしか起動せず、10 本のワークフローで同じ名前を名乗る —— これは重複ではなく、**同じ役割に同じ名前が付いている**状態である。名前を workflow ごとに割ると、通知という 1 つの関心事が 10 個の別物に見える。`baseline-prune` / `baseline-retake` の `report` も同じ理由で並んでいる。
+**PR に context を報告しない job はこの制約の外**にある。`notify-failure` / `notify-detection-*` はスケジュール実行でしか起動せず、`notify-failure` は複数のワークフローで同じ名前を名乗る —— これは重複ではなく、**同じ役割に同じ名前が付いている**状態である。名前を workflow ごとに割ると、通知という 1 つの関心事が 10 個の別物に見える。`baseline-prune` / `baseline-retake` の `report` も同じ理由で並んでいる。
 
 **`strip-verify` は必須チェックに登録しない。** Boilerplate 限定の記述を剥がすとワークフローも消える。 <!-- boilerplate-only:line -->
 
