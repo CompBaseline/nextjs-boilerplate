@@ -448,7 +448,8 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 | `make lighthouse-report` | 直前の実行が残した LHR から、動いた要素・押し下げの量・重い script を引きます。 | 出力は `tmp/lighthouse/`（追跡対象外）。**出力そのものが答えなので `make ai-<target>` で包みません。** |
 | `make vrt-review BRANCH=<branch> VRT_ONLY=<id>,<id> [RUN=<run-id>] [VRT_REVIEW_PORT=<port>]` | CI が落とした story を、使い捨ての作業ツリーで立てた Storybook に並べます。 | 引数は PR コメントがコピー用の 1 行として書き出します。**手元の作業ツリーは動かしません** —— `tmp/review/vrt/<ブランチ>` に `origin/<ブランチ>` を切り離して展開します。`RUN` を渡すと `vrt-diff` も落として隣のポートで配ります（`gh` が要る）。ここで見えるのは「なぜ変わったか」であって画素の一致ではありません（ホストのフォントでレンダリングするため）。撮影側とエントリポイントを分けてあるのは、こちらが比較も撮り直しも行わず、コンテナーも置き場も要らないためです。`VRT_ONLY` / `E2E_ONLY` は撮影側と同じ集合を同じ名前で受けます。 |
 | `make e2e-review BRANCH=<branch> E2E_ONLY=<name>,<name> [RUN=<run-id>] [E2E_REVIEW_PORT=<port>]` | CI が落とした画面を、使い捨ての作業ツリーで起動したアプリに並べます。 | 起動するのは**本番ビルド**です（画面のベースライン画像がそれで撮られているため）。役割の要る画面は行き先を持たせた開発用 session の面を経由します。待ち受けは loopback へ絞ります —— `APP_ENV=ci` で session 発行のエンドポイントが開いているためです。 |
-| `make review-clean` | 上の 2 つが生やした作業ツリーを、git の登録ごと片付けます。 | 作業ツリーは Ctrl-C では消えず、`node_modules` と build 生成物を抱えたまま `tmp/review/` に溜まります。ディレクトリを直接消すと実体を失った登録が残り、次の `git worktree add` がそこで断られるため、片付けはこのエントリポイントから行います。対象の worktree ごとに Compose ネットワークの片付けを試みてから外します。 |
+| `make vrt-compare [PR=<番号>] [VRT_COMPARE_PORT=<port>] [VRT_COMPARE_HOST=<宛先>] [VRT_COMPARE_WRITE=1]` | PR の前後のベースライン画像を入れ替えて見比べる画面を、手元で開きます。 | 画像を GitHub から読み、コメントと `baseline-approve` を GitHub へ投稿します（`gh` が要る）。画像の撮影と送出はしません。**Ctrl-C まで常駐し、出力が開く URL そのものなので、`make ai-<target>` で包みません。** URL にはその起動のトークンが入っているので、投稿しないでください。デフォルトのポートは `6206` で、塞がっていれば最初に止まります。何を比べるかと、どこから届くかは [baseline/README.md](../baseline/README.ja.md#前後を見比べる) が持ちます。 |
+| `make review-clean` | `vrt-review` と `e2e-review` が生やした作業ツリーを、git の登録ごと片付けます。 | 作業ツリーは Ctrl-C では消えず、`node_modules` と build 生成物を抱えたまま `tmp/review/` に溜まります。ディレクトリを直接消すと実体を失った登録が残り、次の `git worktree add` がそこで断られるため、片付けはこのエントリポイントから行います。対象の worktree ごとに Compose ネットワークの片付けを試みてから外します。 |
 
 ## `.makefiles/security` 系
 
@@ -485,7 +486,7 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 
 | コマンド | 説明 | 補足 |
 | --- | --- | --- |
-| `make ai-<target>` | 任意のターゲットを静かに実行し、出力を `tmp/ai-logs/<target>.txt` へ退避します。 | エージェントが呼ぶときのデフォルトの形です。置き場が gitignore 済みの `tmp/` 配下なのは、worktree ごとに独立し、ウィンドウを跨いだ衝突が無いためです。成功時の出力は 0 バイト、終了コードは素通し、失敗時だけ読むべきログを 1 行で指します。**ハーネスは失敗時に抜粋しか渡さずファイルのパスを渡さない**ため、最も読みたい失敗のときに限って切り落とされた行が取り戻せないという穴を、出力元で塞ぎます。**出力そのものが答えのターゲット**（`help` / `load-status` / `lighthouse-report`）と**常駐するターゲット**（`e2e-report` / `vrt-report`）には使いません —— 前者は読めなくなるだけ、後者は完了しないので呼び出し側が待ち続けます。 |
+| `make ai-<target>` | 任意のターゲットを静かに実行し、出力を `tmp/ai-logs/<target>.txt` へ退避します。 | エージェントが呼ぶときのデフォルトの形です。置き場が gitignore 済みの `tmp/` 配下なのは、worktree ごとに独立し、ウィンドウを跨いだ衝突が無いためです。成功時の出力は 0 バイト、終了コードは素通し、失敗時だけ読むべきログを 1 行で指します。**ハーネスは失敗時に抜粋しか渡さずファイルのパスを渡さない**ため、最も読みたい失敗のときに限って切り落とされた行が取り戻せないという穴を、出力元で塞ぎます。**出力そのものが答えのターゲット**（`help` / `load-status` / `lighthouse-report`）と**常駐するターゲット**（`e2e-report` / `vrt-report` / `vrt-compare`）には使いません —— 前者は読めなくなるだけ、後者は完了しないので呼び出し側が待ち続けます。 |
 | `make clean-ai-logs` | 退避したログ（`tmp/ai-logs`）を削除します。 | ログは成功時も残します。生成系のように「落ちてはいないが何が起きたか確かめたい」ときに実行し直さず読めるほうが安いためです。 |
 
 ### Graphify
