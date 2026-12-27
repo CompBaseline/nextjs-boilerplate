@@ -4,7 +4,7 @@
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { policyBlock, type StepPolicy } from "./bullfrog-step.js";
-import { allowedIps, type Declaration, domainsFor, sudoFor } from "./declaration.js";
+import { allowedIps, type Declaration, domainsFor, isAudited, sudoFor } from "./declaration.js";
 
 const FILE_MODE = 0o644;
 
@@ -238,12 +238,11 @@ export function runEgress(root: string, declaration: Declaration, dryRun: boolea
     const relative = `${WORKFLOW_DIR}/${name}.yaml`;
     const file = join(root, relative);
     const data = readFileSync(file, "utf8");
-    const domains = domainsFor(declaration, name);
 
-    if (domains === null) audited.push(name);
+    if (isAudited(declaration, name)) audited.push(name);
 
     const result = rewriteStep(data, (job) => ({
-      domains,
+      domains: domainsFor(declaration, name, job),
       ips,
       sudo: sudoFor(declaration, name, job),
     }));

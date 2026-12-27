@@ -54,6 +54,10 @@ const declarationSchema = z.object({
   baseline: z.array(domain).min(1, "baseline は 1 件以上要ります"),
   ips: optionalMap(ip, reason),
   workflows: optionalMap(identifier, z.array(domain).min(1, "固有分は 1 件以上要ります")),
+  jobs: optionalMap(
+    identifier,
+    z.record(identifier, z.array(domain).min(1, "job の固有分は 1 件以上要ります")),
+  ),
   audit: optionalMap(identifier, reason),
   sudo: optionalMap(identifier, z.record(identifier, reason)),
 });
@@ -85,19 +89,39 @@ export function readDeclaration(file: string): Declaration {
 }
 
 /**
- * その workflow が許すドメイン。
+ * その job が許すドメイン。
  *
  * @param declaration - 許可する宛先の宣言
- * @param name - workflow のファイル名（拡張子を除く）
- * @returns 許すドメインの一覧。**まだ遮断しないと宣言されていれば `null`**
+ * @param workflow - workflow のファイル名（拡張子を除く）
+ * @param job - `jobs:` の下のキー
+ * @returns 許すドメインの一覧。**workflow がまだ遮断しないと宣言されていれば `null`**
  *
  * @remarks
- * 並びは baseline が先で、固有分がその後に来ます。宣言に無い workflow は baseline だけを許します。
+ * 並びは baseline、workflow の固有分、job の固有分の順です。宣言に無い job は baseline だけを許します。
  */
-export function domainsFor(declaration: Declaration, name: string): string[] | null {
-  if (name in declaration.audit) return null;
+export function domainsFor(
+  declaration: Declaration,
+  workflow: string,
+  job: string,
+): string[] | null {
+  if (isAudited(declaration, workflow)) return null;
 
-  return [...declaration.baseline, ...(declaration.workflows[name] ?? [])];
+  return [
+    ...declaration.baseline,
+    ...(declaration.workflows[workflow] ?? []),
+    ...(declaration.jobs[workflow]?.[job] ?? []),
+  ];
+}
+
+/**
+ * その workflow を、遮断せずに監査のまま残すか。
+ *
+ * @param declaration - 許可する宛先の宣言
+ * @param workflow - workflow のファイル名（拡張子を除く）
+ * @returns まだ遮断しないと宣言されていれば `true`
+ */
+export function isAudited(declaration: Declaration, workflow: string): boolean {
+  return workflow in declaration.audit;
 }
 
 /**
@@ -142,21 +166,24 @@ export function orphanKeys(declaration: Declaration, names: readonly string[]): 
 }
 
 /**
- * sudo を残すと宣言されているが、bullfrog の step を持つ job として見つからないもの。
+ * job を名指す宣言（sudo の例外と job の固有分）のうち、bullfrog の step を持つ job が見つからないもの。
  *
  * @param declaration - 許可する宛先の宣言
  * @param jobs - bullfrog の step が見つかった job（`<workflow>/<job>`）
- * @returns 見つからなかった宣言（`<workflow>/<job>`）
+ * @returns 見つからなかった宣言（`<節> の <workflow>/<job>`）。節ごとに名前順
  *
  * @remarks
- * workflow ごと消えた場合も、job の名前が変わった場合もここに出ます。残った例外は、次に
- * 同じ名前の job が現れたときに誰も見ていない sudo を渡します。
+ * workflow ごと消えた場合も、job の名前が変わった場合もここに出ます。残った宣言は、次に
+ * 同じ名前の job が現れたときに、誰も見ていない sudo や宛先を渡します。
  */
-export function orphanSudo(declaration: Declaration, jobs: readonly string[]): string[] {
+export function orphanJobs(declaration: Declaration, jobs: readonly string[]): string[] {
   const present = new Set(jobs);
 
-  return Object.entries(declaration.sudo)
-    .flatMap(([workflow, entries]) => Object.keys(entries).map((job) => `${workflow}/${job}`))
-    .filter((key) => !present.has(key))
-    .sort((a, b) => a.localeCompare(b));
+  return (["sudo", "jobs"] as const).flatMap((section) =>
+    Object.entries(declaration[section])
+      .flatMap(([workflow, entries]) => Object.keys(entries).map((job) => `${workflow}/${job}`))
+      .filter((key) => !present.has(key))
+      .sort((a, b) => a.localeCompare(b))
+      .map((key) => `${section} の ${key}`),
+  );
 }

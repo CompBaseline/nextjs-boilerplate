@@ -64,6 +64,10 @@ const DECLARATION: Declaration = parseDeclaration(
     "workflows:",
     "  vrt:",
     "    - mcr.microsoft.com",
+    "jobs:",
+    "  vrt:",
+    "    build:",
+    "      - fonts.example",
     "audit:",
     "  notify: 実行の記録がまだ無い",
     "sudo:",
@@ -305,6 +309,21 @@ describe("runEgress", () => {
     const capture = applied("capture", { ...VRT, sudo: true });
 
     expect(read("vrt")).toBe(`${HEADER}jobs:\n${scope}${capture}`);
+  });
+
+  it("job の固有分は、宣言された job にだけ足す", () => {
+    place("vrt", `${HEADER}jobs:\n${step("scope")}${step("build")}`);
+
+    runEgress(root, DECLARATION, false);
+
+    const scope = applied("scope", { ...VRT, sudo: false });
+    const build = applied("build", {
+      ...VRT,
+      domains: [...VRT.domains, "fonts.example"],
+      sudo: false,
+    });
+
+    expect(read("vrt")).toBe(`${HEADER}jobs:\n${scope}${build}`);
   });
 
   it("固定済みなら書き込まない", () => {
