@@ -64,7 +64,7 @@ const need = async (status: string, github: Parameters<typeof run>[2] = {}) => {
     { CHECKS: JSON.stringify([{ marker: MARKER, status }]) },
     github,
   );
-  return JSON.parse(outputs.needed as string);
+  return JSON.parse(outputs["needed"] as string);
 };
 
 afterEach(() => {

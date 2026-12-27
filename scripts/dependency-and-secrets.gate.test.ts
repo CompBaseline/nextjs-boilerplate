@@ -84,7 +84,7 @@ function runStep(id: string, env: Readonly<Record<string, string>>, make = "exit
       env: {
         ...process.env,
         ...declared,
-        PATH: `${bin}:${process.env.PATH}`,
+        PATH: `${bin}:${process.env["PATH"]}`,
         GITHUB_OUTPUT: output,
         GITHUB_STEP_SUMMARY: summary,
         GITHUB_SERVER_URL: "https://github.example",
@@ -127,7 +127,7 @@ function settle(env: Readonly<Record<string, string>>) {
     ...env,
   });
 
-  return { ...result, statuses: JSON.parse(result.outputs.statuses ?? "{}") };
+  return { ...result, statuses: JSON.parse(result.outputs["statuses"] ?? "{}") };
 }
 
 describe("検査の job", () => {
@@ -145,7 +145,7 @@ describe("検査の job", () => {
   });
 
   it("昇格とみなすのは、PR でない実行と、保護ブランチ宛の PR", () => {
-    expect(checking.env?.PROMOTION).toBe(
+    expect(checking.env?.["PROMOTION"]).toBe(
       `\${{ github.event_name != 'pull_request' || contains(fromJSON('["production", "staging", "develop"]'), github.base_ref) || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/') }}`,
     );
   });
@@ -174,7 +174,7 @@ describe("検査の job", () => {
   it("検査ごとの結論を、投稿の要否を決める step へ全件渡す", () => {
     const { outputs } = settle({});
 
-    expect(JSON.parse(outputs.checks ?? "[]")).toEqual(
+    expect(JSON.parse(outputs["checks"] ?? "[]")).toEqual(
       checks.map((id) => ({ marker: `<!-- ${id}-result -->`, status: expect.any(String) })),
     );
   });
@@ -219,9 +219,9 @@ describe("検査の job", () => {
     const broken = runStep(id, {}, "exit 2");
     const clean = runStep(id, {});
 
-    expect([found.code, found.outputs.found]).toEqual([0, "true"]);
-    expect([broken.code, broken.outputs.found]).toEqual([2, undefined]);
-    expect([clean.code, clean.outputs.found]).toEqual([0, undefined]);
+    expect([found.code, found.outputs["found"]]).toEqual([0, "true"]);
+    expect([broken.code, broken.outputs["found"]]).toEqual([2, undefined]);
+    expect([clean.code, clean.outputs["found"]]).toEqual([0, undefined]);
   });
 
   it("届かない差分で降りた検査は skipped とし、理由を本文に書く", () => {
@@ -255,8 +255,8 @@ describe("検査の job", () => {
       "dependency-gate": "skipped",
       "tools-cooldown": "skipped",
     });
-    expect(outputs.failed).toBe("dependency-scan / dependency-audit");
-    expect(JSON.parse(outputs.checks ?? "[]")).toContainEqual({
+    expect(outputs["failed"]).toBe("dependency-scan / dependency-audit");
+    expect(JSON.parse(outputs["checks"] ?? "[]")).toContainEqual({
       marker: "<!-- dependency-audit-result -->",
       status: "failure",
     });
@@ -299,7 +299,7 @@ describe("検査の job", () => {
     });
 
     expect(statuses).toMatchObject({ "dependency-scan": "findings", "osv-scan": "findings" });
-    expect(outputs.failed).toBe("");
+    expect(outputs["failed"]).toBe("");
   });
 });
 
@@ -316,7 +316,7 @@ describe("知らせるだけの make のターゲット", () => {
     );
 
     const { status } = spawnSync("make", [target], {
-      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, [variable]: found },
+      env: { ...process.env, PATH: `${root}:${process.env["PATH"]}`, [variable]: found },
     });
 
     return [status, existsSync(found)];
@@ -367,11 +367,11 @@ describe("投稿の job", () => {
   it("検査ごとに 1 つずつ、要るものだけを投稿する", () => {
     const posts = reporting.steps.filter((each) => each.uses?.endsWith("/upsert-pr-comment"));
 
-    expect(posts.map((each) => each.with?.marker)).toEqual(
+    expect(posts.map((each) => each.with?.["marker"])).toEqual(
       checks.map((id) => `<!-- ${id}-result -->`),
     );
     for (const post of posts) {
-      expect(post.if).toBe(`\${{ contains(fromJSON(env.NEEDED), '${post.with?.marker}') }}`);
+      expect(post.if).toBe(`\${{ contains(fromJSON(env.NEEDED), '${post.with?.["marker"]}') }}`);
     }
   });
 
@@ -379,7 +379,7 @@ describe("投稿の job", () => {
   it("base を checkout し、PR のコードも install も動かさない", () => {
     const checkouts = reporting.steps.filter((each) => each.uses?.startsWith("actions/checkout@"));
 
-    expect(checkouts.map((each) => each.with?.ref)).toEqual([
+    expect(checkouts.map((each) => each.with?.["ref"])).toEqual([
       `\${{ github.event.pull_request.base.sha }}`,
     ]);
     expect(reporting.steps.filter((each) => each.run !== undefined)).toEqual([]);
