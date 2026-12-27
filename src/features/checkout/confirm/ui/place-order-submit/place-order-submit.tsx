@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -80,7 +80,7 @@ function PlaceOrderNotice({
   const { contentChanged, formError, outcomeOpen } = usePlaceOrderSubmission();
   const feedback = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (contentChanged === null) return;
 
     const active = document.activeElement;

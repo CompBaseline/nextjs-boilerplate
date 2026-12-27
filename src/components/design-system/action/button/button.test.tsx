@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { Button, buttonVariants } from "./button";
 import { BUTTON_SIZE, BUTTON_VARIANT } from "./button.definition";
@@ -42,6 +42,7 @@ describe("Button", () => {
     await userEvent.click(button);
     rerender(<Button pending={true}>登録する</Button>);
     expect(button).toHaveFocus();
+    expect(button).toBeEnabled();
 
     rerender(<Button>登録する</Button>);
     expect(button).toHaveFocus();
@@ -66,6 +67,7 @@ describe("Button", () => {
           </Button>
         </form>,
       );
+      expect(screen.getByRole("button")).toBeEnabled();
       await userEvent.click(screen.getByRole("button"));
       await userEvent.keyboard("{Enter} ");
       await userEvent.type(screen.getByLabelText("氏名"), "{Enter}");
@@ -105,6 +107,39 @@ describe("Button", () => {
 
     await user.keyboard("{Enter}");
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("入力欄の Enter で送った後、待つ間に押し続けて応答の後に離しても、送信は 1 回のまま", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    const formOf = (pending: boolean) => (
+      <form onSubmit={onSubmit}>
+        <input aria-label="氏名" />
+        <Button pending={pending} type="submit">
+          登録する
+        </Button>
+      </form>
+    );
+    const { rerender } = render(formOf(false));
+    const field = screen.getByLabelText<HTMLInputElement>("氏名");
+    const button = screen.getByRole("button");
+
+    act(() => field.focus());
+    act(() => field.form?.requestSubmit());
+    rerender(formOf(true));
+    fireEvent.pointerDown(button);
+    act(() => button.focus());
+    vi.advanceTimersByTime(1000);
+    rerender(formOf(true));
+    rerender(formOf(false));
+    vi.advanceTimersByTime(1000);
+    fireEvent.pointerUp(button);
+    fireEvent.click(button);
+
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it("待つ間の名前を省くと、元の名前のまま待っていることを伝える", () => {

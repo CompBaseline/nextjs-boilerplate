@@ -124,7 +124,10 @@ export function InquiryComposer({
 
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        event.currentTarget.form?.requestSubmit();
+
+        if (!event.repeat) {
+          event.currentTarget.form?.requestSubmit();
+        }
       }
     },
     [pending],
