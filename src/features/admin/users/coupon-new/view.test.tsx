@@ -6,14 +6,23 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import {
+  openedWith,
+  recordedActions,
+  SeenObserver,
+  sentView,
+} from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toProductId } from "@/model/product/product";
+import type { OpenedRecord } from "@/model/submission-record";
+
+import { toUserId } from "@/model/user/user";
 
 import { COUPON_DISCOUNT_KIND_MISSING_MESSAGE } from "../../coupon-discount";
 import { COUPON_SCOPE_KIND_MISSING_MESSAGE } from "../../coupon-scope";
-import { ADMIN_USER_LIST_PATH } from "../../paths";
+import { ADMIN_USER_LIST_PATH, adminUserCouponNewPath } from "../../paths";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
 import type { ProductCandidates } from "../../use-product-candidates";
 import {
@@ -24,16 +33,17 @@ import {
 } from "./coupon-new.fixture";
 import { ISSUE_CONFIRMED_VALUE } from "./form-names";
 import {
+  ISSUE_CONFLICT,
   ISSUE_RECIPIENT_LOST_MESSAGE,
   ISSUE_RESEND_CONFLICT_MESSAGE,
   ISSUE_SCOPE_CATEGORY_LOST_MESSAGE,
   ISSUE_SCOPE_PRODUCT_LOST_MESSAGE,
   ISSUE_TARGET_UNKNOWN_MESSAGE,
-  type IssueCouponAction,
   type IssueCouponState,
 } from "./form-state";
 import { ISSUE_EXPIRES_AT_MISSING_MESSAGE, type IssueOwnValues } from "./issue-rules";
 import type { IssueRecipient } from "./recipient";
+import { IssueRecord } from "./ui/issue-record/issue-record";
 import { AdminUserCouponNewView } from "./view";
 
 const guard = vi.hoisted(() => ({ when: false }));
@@ -109,6 +119,10 @@ const EXPIRY_INVALID = failedActionState<never, "expiresAt">({
   kind: ErrorKind.VALIDATION,
 });
 
+type Answer = (formData: FormData) => Promise<IssueCouponState>;
+
+vi.stubGlobal("IntersectionObserver", SeenObserver);
+
 let settlePending: (() => void) | undefined;
 
 beforeEach(() => {
@@ -122,7 +136,7 @@ afterEach(async () => {
 });
 
 function sending(...results: IssueCouponState[]) {
-  const action = vi.fn<IssueCouponAction>(() => Promise.resolve(idleActionState()));
+  const action = vi.fn<Answer>(() => Promise.resolve(idleActionState()));
 
   for (const result of results) {
     action.mockResolvedValueOnce(result);
@@ -131,23 +145,24 @@ function sending(...results: IssueCouponState[]) {
   return action;
 }
 
-function viewOf(issueAction: IssueCouponAction, recipient: IssueRecipient) {
-  return (
-    <UnsavedChangesGuard>
-      <AdminUserCouponNewView
-        categoryOptions={ISSUE_CATEGORY_OPTIONS}
-        issueAction={issueAction}
-        recipient={recipient}
-      />
-    </UnsavedChangesGuard>
-  );
-}
-
 function renderView(
-  issueAction: IssueCouponAction = sending(),
+  answer: Answer = sending(),
   recipient: IssueRecipient = ISSUE_RECIPIENT,
+  opened: OpenedRecord = openedWith(),
 ) {
-  return render(viewOf(issueAction, recipient));
+  const actions = recordedActions(answer, { conflict: ISSUE_CONFLICT });
+
+  return render(
+    <UnsavedChangesGuard>
+      <IssueRecord actions={actions} opened={opened} operation="issue" target={recipient.id}>
+        <AdminUserCouponNewView
+          actions={actions}
+          categoryOptions={ISSUE_CATEGORY_OPTIONS}
+          recipient={recipient}
+        />
+      </IssueRecord>
+    </UnsavedChangesGuard>,
+  );
 }
 
 function dateField(label: string): HTMLElement {
@@ -214,7 +229,7 @@ async function fillAndSend(overrides: Partial<IssueOwnValues> = {}): Promise<HTM
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
-  const formData = action.mock.calls[index]?.[1];
+  const formData = action.mock.calls[index]?.[0];
 
   if (formData === undefined) {
     throw new Error(`${index + 1} 回目の送信がありません`);
@@ -461,7 +476,7 @@ describe("AdminUserCouponNewView", () => {
 
   // ----- 送信中 -----
   it("送っているあいだは確認を開いたまま、送信の操作を押せなくする", async () => {
-    const action = vi.fn<IssueCouponAction>(
+    const action = vi.fn<Answer>(
       () =>
         new Promise((resolve) => {
           settlePending = () => resolve(idleActionState());
@@ -879,6 +894,33 @@ describe("AdminUserCouponNewView", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
 
     expect((await axe(container, AXE_OPTIONS)).violations).toEqual([]);
+  });
+
+  it("確認の中で前の発行を終わらせたら、確認を閉じ、欄の止めを解く", async () => {
+    renderView(sending(UNAVAILABLE));
+
+    const dialog = await fillAndSend();
+
+    await within(dialog).findByText(FORM_ERROR);
+    expect(within(dialog).getByText("結果を確認できませんでした")).toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "確かめたので、新しく始める" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(dateField("有効期限")).toBeEnabled();
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("別の利用者への発行の結果が分からなければ、その利用者の発行の画面へ導く", () => {
+    const other = "0195f0c2-0000-7000-8000-0000000000ff";
+    renderView(sending(), ISSUE_RECIPIENT, openedWith(sentView({ target: other })));
+
+    expect(screen.getByText("別の利用者への発行の結果を確認できていません。")).toBeVisible();
+    expect(screen.getByRole("link", { name: "その発行の画面を開く" })).toHaveAttribute(
+      "href",
+      adminUserCouponNewPath(toUserId(other)),
+    );
   });
 
   // ----- 開き直したとき -----

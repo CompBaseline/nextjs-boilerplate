@@ -15,7 +15,6 @@ import {
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
-import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
@@ -76,8 +75,6 @@ export function IssueConfirmDialog({
 }: IssueConfirmDialogProps) {
   const close = useCallback(() => onDismiss(), [onDismiss]);
 
-  const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
-
   return (
     <AlertDialog onOpenChange={close} open={open}>
       <AlertDialogContent>
@@ -115,12 +112,10 @@ export function IssueConfirmDialog({
             </Alert>
           )}
           <SubmissionNotice inDialog onDismiss={onDismiss} words={ISSUE_WORDS} />
-          {isOutdated ? null : (
-            <AlertDialogFooter>
-              <AlertDialogCancel type="button">やめる</AlertDialogCancel>
-              <IssueSubmit />
-            </AlertDialogFooter>
-          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">やめる</AlertDialogCancel>
+            <IssueSubmit />
+          </AlertDialogFooter>
         </form>
       </AlertDialogContent>
     </AlertDialog>

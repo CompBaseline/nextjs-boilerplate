@@ -2,16 +2,29 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import {
+  openedWith,
+  recordedActions,
+  SeenObserver,
+  sentView,
+  stoppedReply,
+} from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import type { BulkIssueAction, BulkIssueState } from "./form-state";
+import { BULK_ISSUE_CONFLICT, type BulkIssueState } from "./form-state";
+import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 
 import { BulkIssueView } from "./view";
 
-const idle = async () => ({ status: "idle" as const });
+type Answer = (formData: FormData) => Promise<BulkIssueState>;
+type ViewOptions = Partial<Pick<ComponentProps<typeof BulkIssueView>, "categoryOptions">> &
+  Partial<Pick<ComponentProps<typeof BulkIssueRecord>, "opened">> &
+  Omit<NonNullable<Parameters<typeof recordedActions>[1]>, "conflict">;
+
 const result = {
   issuedAt: "2026-12-07T03:00:00Z",
   expiresAt: "2030-12-31T23:00:00Z",
@@ -22,9 +35,24 @@ const result = {
 const EITHER_MEANING = /前回の発行がまだ処理中か、.*一括発行の上限を超えています/;
 
 function sending(...results: BulkIssueState[]) {
-  const action = vi.fn<BulkIssueAction>(() => Promise.resolve(idleActionState()));
+  const action = vi.fn<Answer>(() => Promise.resolve(idleActionState()));
   for (const item of results) action.mockResolvedValueOnce(item);
   return action;
+}
+
+vi.stubGlobal("IntersectionObserver", SeenObserver);
+
+function renderView(
+  answer: Answer = sending(),
+  { categoryOptions = [], opened = openedWith(), ...stops }: ViewOptions = {},
+) {
+  const actions = recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT, ...stops });
+
+  return render(
+    <BulkIssueRecord actions={actions} opened={opened} operation="bulk-issue">
+      <BulkIssueView actions={actions} categoryOptions={categoryOptions} />
+    </BulkIssueRecord>,
+  );
 }
 
 async function fill() {
@@ -44,27 +72,27 @@ async function send(dialog: HTMLElement) {
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
-  const data = action.mock.calls[index]?.[1];
+  const data = action.mock.calls[index]?.[0];
   if (data === undefined) throw new Error("送信がありません");
   return data;
 }
 
 describe("BulkIssueView", () => {
   it("受給者を指定する欄を置かず、全利用者へ発行することを示す", () => {
-    render(<BulkIssueView categoryOptions={[]} issueAction={idle} />);
+    renderView();
 
     expect(screen.getByText(/退会していない全利用者へ/)).toBeVisible();
     expect(screen.queryByRole("textbox", { name: /受給者|利用者/ })).not.toBeInTheDocument();
   });
 
   it("アクセシビリティ違反を持たない", async () => {
-    const { container } = render(<BulkIssueView categoryOptions={[]} issueAction={idle} />);
+    const { container } = renderView();
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("期限を空欄で離れると期限欄に誤りを示し、確認を開かない", async () => {
-    render(<BulkIssueView categoryOptions={[]} issueAction={idle} />);
+    renderView();
     await userEvent.click(screen.getByLabelText("有効期限"));
     await userEvent.tab();
     expect(screen.getByText("有効期限を入力してください。")).toBeInTheDocument();
@@ -73,12 +101,9 @@ describe("BulkIssueView", () => {
   });
 
   it("カテゴリ指定では選択した名前を確認で復唱する", async () => {
-    render(
-      <BulkIssueView
-        categoryOptions={[{ label: "家電", value: "0195f0c2-0000-7000-9000-0000000000c1" }]}
-        issueAction={idle}
-      />,
-    );
+    renderView(sending(), {
+      categoryOptions: [{ label: "家電", value: "0195f0c2-0000-7000-9000-0000000000c1" }],
+    });
     await userEvent.click(screen.getByRole("radio", { name: "定額" }));
     await userEvent.type(screen.getByRole("textbox", { name: "値引き額（ドル）" }), "5.00");
     await userEvent.click(screen.getByRole("radio", { name: "特定のカテゴリ" }));
@@ -92,7 +117,7 @@ describe("BulkIssueView", () => {
 
   it("確認で全員1枚、取消不可、押し直しの意味を示し、やめても送らない", async () => {
     const action = sending();
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     expect(dialog).toHaveTextContent("退会していない全員へ 1 枚ずつ発行します");
@@ -103,9 +128,7 @@ describe("BulkIssueView", () => {
   });
 
   it("成功結果に人数、枚数、発行日時を出す", async () => {
-    render(
-      <BulkIssueView categoryOptions={[]} issueAction={sending(succeededActionState(result))} />,
-    );
+    renderView(sending(succeededActionState(result)));
     await fill();
     await send(await confirm());
     expect(await screen.findByText("一括発行が完了しました")).toBeInTheDocument();
@@ -116,7 +139,7 @@ describe("BulkIssueView", () => {
 
   it("成功後に新しい発行を選ぶと別の冪等キーで送る", async () => {
     const action = sending(succeededActionState(result));
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     await send(await confirm());
     await screen.findByText("一括発行が完了しました");
@@ -131,8 +154,8 @@ describe("BulkIssueView", () => {
 
   it("応答待ちは確認を閉じられず、条件も変えられない", async () => {
     const waiting = Promise.withResolvers<BulkIssueState>();
-    const action = vi.fn<BulkIssueAction>(() => waiting.promise);
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    const action = vi.fn<Answer>(() => waiting.promise);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     await send(dialog);
@@ -148,13 +171,8 @@ describe("BulkIssueView", () => {
   });
 
   it("0人でも成功を示す", async () => {
-    render(
-      <BulkIssueView
-        categoryOptions={[]}
-        issueAction={sending(
-          succeededActionState({ ...result, recipientCount: 0, issuedCouponCount: 0 }),
-        )}
-      />,
+    renderView(
+      sending(succeededActionState({ ...result, recipientCount: 0, issuedCouponCount: 0 })),
     );
     await fill();
     await send(await confirm());
@@ -166,7 +184,7 @@ describe("BulkIssueView", () => {
     const action = sending(
       failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
     );
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     await send(dialog);
@@ -183,7 +201,7 @@ describe("BulkIssueView", () => {
     const action = sending(
       failedActionState({ formError: "一時的に接続できません", kind: ErrorKind.UNAVAILABLE }),
     );
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     await send(dialog);
@@ -208,7 +226,7 @@ describe("BulkIssueView", () => {
       limitExceeded(),
       limitExceeded(),
     );
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     await send(dialog);
@@ -250,7 +268,7 @@ describe("BulkIssueView", () => {
         kind: ErrorKind.VALIDATION,
       }),
     );
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     const dialog = await confirm();
     await send(dialog);
@@ -278,11 +296,80 @@ describe("BulkIssueView", () => {
         kind: ErrorKind.VALIDATION,
       }),
     );
-    render(<BulkIssueView categoryOptions={[]} issueAction={action} />);
+    renderView(action);
     await fill();
     await send(await confirm());
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByText("期限を直してください")).toBeInTheDocument();
     expect(screen.getByLabelText("有効期限")).toBeEnabled();
+  });
+
+  it("別の画面で一括発行が成立していれば、確認の中で止め、続けると送る", async () => {
+    const action = sending(succeededActionState(result));
+    const actions = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+    const reserve = vi.fn(actions.reserve).mockResolvedValueOnce(stoppedReply("outdated"));
+    const stopping = { ...actions, reserve };
+    render(
+      <BulkIssueRecord actions={stopping} opened={openedWith()} operation="bulk-issue">
+        <BulkIssueView actions={stopping} categoryOptions={[]} />
+      </BulkIssueRecord>,
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+
+    expect(await within(dialog).findByText("別の画面で一括発行が成立しています")).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "全員へ発行する" }),
+    ).not.toBeInTheDocument();
+    expect(action).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "それでも発行する" }));
+
+    expect(await screen.findByText("一括発行が完了しました")).toBeInTheDocument();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("別の画面で一括発行が成立していて止めた送信をやめると、確認を閉じて送らない", async () => {
+    const action = sending();
+    renderView(action, { stoppedBy: stoppedReply("outdated") });
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "やめる" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("確認の中で前の一括発行を終わらせたら、確認を閉じ、欄の止めを解く", async () => {
+    renderView(
+      sending(failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE })),
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    await within(dialog).findByText("接続できません");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "確かめたので、新しく始める" }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("有効期限")).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("前の一括発行が片付いていないあいだに確認を開くと、案内を確認の中へ移す", async () => {
+    renderView(sending(), { opened: openedWith(sentView()) });
+    const title = "前の一括発行の結果を確認できていません。";
+
+    expect(screen.getByText(title)).toBeVisible();
+
+    await fill();
+    const dialog = await confirm();
+
+    expect(screen.getAllByText(title)).toHaveLength(1);
+    expect(within(dialog).getByText(title)).toBeVisible();
   });
 });
