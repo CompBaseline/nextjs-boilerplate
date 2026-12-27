@@ -84,6 +84,7 @@ function renderWithCouponChoice() {
 
 async function submit() {
   await userEvent.click(screen.getByRole("button", { name: LABEL }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 function respondWith(state: PlaceOrderFormState) {

@@ -11,9 +11,10 @@ import {
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
-import { succeededActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 import { BULK_ISSUE_CONFLICT, type BulkIssueActions } from "../../form-state";
@@ -163,6 +164,29 @@ export const PersonChanged: Story = {
 export const SentWhileUnknown: Story = {
   args: { actions: stoppedBy("unsettled", sentView()) },
   play: press,
+};
+
+/** 前の一括発行は成立していて、それを見せる前に、次を送ろうとした。 */
+export const SentWhileCompleted: Story = {
+  args: { actions: stoppedBy("unsettled", completedView()) },
+  play: press,
+};
+
+/** 前の一括発行を確かめたが、まだ結果が分からない。 */
+export const StillUnknown: Story = {
+  args: {
+    opened: openedWith(sentView()),
+    actions: recordedActions(
+      () => Promise.resolve(failedActionState({ formError: null, kind: ErrorKind.CONFLICT })),
+      { conflict: BULK_ISSUE_CONFLICT },
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "前の一括発行の結果を確かめる" }));
+    await canvas.findByText(UNCONFIRMED_MESSAGE);
+  },
 };
 
 /** 確かめられる時間を過ぎた一括発行があるのに、別のタブから送ろうとした。 */

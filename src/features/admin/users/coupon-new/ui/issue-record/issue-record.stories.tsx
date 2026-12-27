@@ -10,7 +10,9 @@ import {
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
-import { succeededActionState } from "@/model/action-state";
+import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 import {
@@ -143,6 +145,29 @@ export const PersonChanged: Story = {
 export const SentWhileUnknown: Story = {
   args: { actions: stoppedBy("unsettled", sentView(TARGET)) },
   play: press,
+};
+
+/** 前の発行は成立していて、それを見せる前に、次を送ろうとした。 */
+export const SentWhileCompleted: Story = {
+  args: { actions: stoppedBy("unsettled", completedView()) },
+  play: press,
+};
+
+/** 前の発行を確かめたが、まだ結果が分からない。 */
+export const StillUnknown: Story = {
+  args: {
+    opened: openedWith(sentView(TARGET)),
+    actions: recordedActions(
+      () => Promise.resolve(failedActionState({ formError: null, kind: ErrorKind.CONFLICT })),
+      { conflict: ISSUE_CONFLICT },
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "前の発行の結果を確かめる" }));
+    await canvas.findByText(UNCONFIRMED_MESSAGE);
+  },
 };
 
 /** 確かめられる時間を過ぎた発行があるのに、別のタブから送ろうとした。 */

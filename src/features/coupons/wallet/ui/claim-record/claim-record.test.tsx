@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -12,14 +13,21 @@ vi.mock("@/adapters/client/api/submissions", () => ({
 
 import {
   completedView,
+  OWN_REF,
   openedWith,
   PREVIOUS_REF,
+  recordedActions,
   SeenObserver,
   sentView,
+  stoppedReply,
 } from "@/components/recorded-submission.fixture";
+import { ToastProvider } from "@/components/shell/toaster/toaster";
 import type { SubmissionView } from "@/model/submission-record";
 
-import { ClaimStage } from "../../../claim-stage.fixture";
+import { ClaimStage, claimAnswer } from "../../../claim-stage.fixture";
+import { CLAIM_CODE_FIELD } from "../../../form-names";
+import { CLAIM_CONFLICT } from "../../../form-state";
+import { ClaimForm } from "../claim-form/claim-form";
 
 const treeOf = (view?: SubmissionView) => (
   <ClaimStage opened={openedWith(view)}>
@@ -54,6 +62,50 @@ describe("ClaimRecord", () => {
         ref: PREVIOUS_REF,
       }),
     );
+  });
+
+  it("成立の知らせが届かず次の受け取りが止まったら、成立を案内して、もう一度知らせる", async () => {
+    const actions = recordedActions(claimAnswer, { conflict: CLAIM_CONFLICT });
+    let isReported = true;
+    const reserve = vi.fn((...sent: Parameters<typeof actions.reserve>) =>
+      isReported
+        ? actions.reserve(...sent)
+        : Promise.resolve(
+            stoppedReply("unsettled", {
+              state: "completed",
+              marks: [],
+              ref: OWN_REF,
+              receipt: null,
+            }),
+          ),
+    );
+    render(
+      <ToastProvider>
+        <ClaimStage actions={{ ...actions, reserve }}>
+          <ClaimForm actions={{ ...actions, reserve }} />
+        </ClaimStage>
+      </ToastProvider>,
+    );
+    await userEvent.type(screen.getByLabelText("キャンペーンコード"), "SPRING-2026");
+    await userEvent.click(screen.getByRole("button", { name: "受け取る" }));
+    await waitFor(() => expect(reportShown).toHaveBeenCalledOnce());
+
+    isReported = false;
+    reportShown.mockImplementation(async () => {
+      isReported = true;
+    });
+    await userEvent.type(screen.getByLabelText("キャンペーンコード"), "SUMMER-2026");
+    await userEvent.click(screen.getByRole("button", { name: "受け取る" }));
+
+    expect(await screen.findByText("前の受け取りは成立しています。")).toBeVisible();
+    await waitFor(() => expect(reportShown).toHaveBeenCalledTimes(2));
+    expect(reportShown).toHaveBeenLastCalledWith({ operation: "claim", ref: OWN_REF });
+    expect(claimAnswer).toHaveBeenCalledOnce();
+
+    await userEvent.click(screen.getByRole("button", { name: "受け取る" }));
+    await waitFor(() => expect(claimAnswer).toHaveBeenCalledTimes(2));
+    expect(claimAnswer.mock.lastCall?.[0].get(CLAIM_CODE_FIELD)).toBe("SUMMER-2026");
+    await waitFor(() => expect(reportShown).toHaveBeenCalledTimes(3));
   });
 
   it("ここから確かめられない受け取りは、この画面の一覧で確かめてもらい、中身も出したままにする", () => {

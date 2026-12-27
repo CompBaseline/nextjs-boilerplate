@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,7 @@ function read(label: string) {
 
 async function click(name: string) {
   await userEvent.click(screen.getByRole("button", { name }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 function rejectedCoupon(): PlaceOrderFormState {
@@ -161,21 +162,27 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("理由")).toHaveTextContent("使えませんでした");
   });
 
-  it("別の画面で注文が成立していて止まった後にクーポンを選び直すと、止めた注文を続けさせない", async () => {
-    const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("outdated") });
-    render(
-      <OrderStage actions={actions}>
-        <Consumer />
-      </OrderStage>,
-    );
-    await click("送る");
+  it.each([
+    ["選び直す", "選ぶ"],
+    ["候補から消えて手放す", "手放す"],
+  ])(
+    "別の画面で注文が成立していて止まった後にクーポンを%sと、止めた注文を続けさせない",
+    async (_, change) => {
+      const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("outdated") });
+      render(
+        <OrderStage actions={actions}>
+          <Consumer />
+        </OrderStage>,
+      );
+      await click("送る");
 
-    expect(screen.getByRole("button", { name: "それでも注文する" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "それでも注文する" })).toBeVisible();
 
-    await click("選ぶ");
+      await click(change);
 
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
 
   it("ほかの理由で止まった案内は、クーポンを選び直しても残す", async () => {
     const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("collided") });

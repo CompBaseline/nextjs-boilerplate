@@ -16,6 +16,7 @@ import {
   useTransition,
 } from "react";
 
+import { ErrorKind } from "@/errors/error-kind";
 import type { ActionState, FieldErrors } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import type {
@@ -57,6 +58,8 @@ export type SubmissionHalted = {
   readonly stop: SubmissionStop;
   /** 止めた送信。確かめる操作を止めたなら null。 */
   readonly formData: FormData | null;
+  /** 確かめる操作を止めたなら、その操作の照合値。それ以外なら null。 */
+  readonly ref: string | null;
 };
 
 /** 案内が読む、記録の状態と操作。 */
@@ -77,10 +80,12 @@ export type SubmissionRecord = {
   readonly confirm: (ref: string) => void;
   /** 結果の分からない操作を終わらせる。 */
   readonly end: (refs: readonly string[]) => void;
-  /** 別の画面での成立を知ったうえで、止めた送信を送る。 */
+  /** 別の画面での成立を知ったうえで、止めた送信か、止めた確かめる操作を続ける。 */
   readonly proceed: () => void;
   /** 止めた送信をやめる。 */
   readonly dismiss: () => void;
+  /** 止めた送信の内容が画面と合わなくなるときに、続けられなくする。続けられない理由で止めたなら、何もしない。 */
+  readonly withdraw: () => void;
   /** 直前に片付いた操作の照合値。片付くたびに別の値になる。まだ無ければ null。 */
   readonly releasedRefs: readonly string[] | null;
   /** 状態が伝える成立を、画面に見せたと記録する。 */
@@ -94,11 +99,15 @@ export type SubmissionRecord = {
 type RecordInternals = {
   readonly contextOf: () => ScreenContext;
   readonly markSending: (isSending: boolean) => void;
-  readonly halt: (reply: StoppedReply, formData: FormData | null) => void;
+  readonly halt: (reply: StoppedReply, stopped?: Partial<Omit<SubmissionHalted, "stop">>) => void;
   readonly settle: (view: SubmissionView | null) => void;
   readonly complete: (ref: string, proof: string) => SubmissionCompletion;
   readonly connect: (send: (formData: FormData) => void) => () => void;
 };
+
+/** 前の操作を確かめた送り直しが、409 で拒まれたときの文言。まだ処理中なのか、拒まれたのかは分からない。 */
+export const UNCONFIRMED_MESSAGE =
+  "まだ結果を確かめられませんでした。しばらくしてから、もう一度確かめてください。";
 
 const UNRECORDED: SubmissionView = { state: "none", marks: [] };
 
@@ -162,16 +171,25 @@ export function SubmissionRecordProvider({
   useEffect(() => {
     if (person === "") return;
 
+    let latest = 0;
+    /** ログインしている人が替わっていないかを確かめる。確かめが重なれば、最後のものだけを使う。 */
     const check = async () => {
       if (document.visibilityState !== "visible") return;
 
+      latest += 1;
+      const turn = latest;
       try {
         const current = await fetchPerson();
-        setHasOtherPerson(current !== person);
+        if (turn === latest) setHasOtherPerson(current !== person);
       } catch {
         // 確かめられなくても、送る前にサーバーが同じことを確かめる。
       }
     };
+    /**
+     * 戻る操作で画面がそのまま復元されたときに、確かめる。
+     *
+     * @param event - 画面の表示の通知
+     */
     const checkRestored = (event: PageTransitionEvent) => {
       if (event.persisted) void check();
     };
@@ -192,11 +210,18 @@ export function SubmissionRecordProvider({
     setHalted(null);
     setFailure(null);
   }, []);
-  const halt = useCallback((reply: StoppedReply, formData: FormData | null) => {
-    setHalted({ stop: reply.stop, formData });
-    setFailure(null);
-    if (reply.view !== null) setView(reply.view);
+  const withdraw = useCallback(() => {
+    setHalted((current) => (current?.stop === "outdated" ? null : current));
   }, []);
+  const halt = useCallback<RecordInternals["halt"]>(
+    (reply, { formData = null, ref = null } = {}) => {
+      setHalted({ stop: reply.stop, formData, ref });
+      setFailure(null);
+      if (formData !== null) setCompletedRef(null);
+      if (reply.view !== null) setView(reply.view);
+    },
+    [],
+  );
   const settle = useCallback(
     (next: SubmissionView | null) => {
       clearResult();
@@ -239,16 +264,20 @@ export function SubmissionRecordProvider({
       startPending(async () => {
         const context = contextOf();
         const reserved = await actions.reserve(context, { ref });
-        if (reserved.status === "stopped") return halt(reserved, null);
+        if (reserved.status === "stopped") return halt(reserved, { ref });
         if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
 
         const { attempt } = reserved;
         const sent = await actions.send({ ...context, ref: reserved.ref, attempt }, null);
-        if (sent.status === "stopped") return halt(sent, null);
+        if (sent.status === "stopped") return halt(sent, { ref });
         if (sent.status === "failed") {
           settle(sent.view);
 
-          return setFailure(failureOf(sent.state));
+          return setFailure(
+            sent.state.status === "error" && sent.state.kind === ErrorKind.CONFLICT
+              ? UNCONFIRMED_MESSAGE
+              : failureOf(sent.state),
+          );
         }
 
         settle({ state: "completed", ref: sent.ref, receipt: null, marks: [] });
@@ -261,7 +290,7 @@ export function SubmissionRecordProvider({
     (refs: readonly string[]) => {
       startPending(async () => {
         const ended = await actions.end(person, refs);
-        if (ended.status === "stopped") return halt(ended, null);
+        if (ended.status === "stopped") return halt(ended);
 
         settle(ended.view);
         setReleasedRefs(refs);
@@ -270,12 +299,13 @@ export function SubmissionRecordProvider({
     [actions, person, halt, settle],
   );
   const proceed = useCallback(() => {
-    const formData = halted?.formData ?? null;
-    if (formData === null) return;
+    if (halted === null) return;
 
+    const { formData, ref } = halted;
     known.current = new Set([...known.current, ...view.marks]);
-    startTransition(() => sender.current?.(formData));
-  }, [halted, view]);
+    if (formData !== null) startTransition(() => sender.current?.(formData));
+    else if (ref !== null) confirm(ref);
+  }, [confirm, halted, view]);
 
   const isShowing =
     !isSending && !(view.state === "completed" && view.ref === completedRef) && !isPersonChanged;
@@ -291,6 +321,7 @@ export function SubmissionRecordProvider({
       end,
       proceed,
       dismiss: clearResult,
+      withdraw,
       acknowledge,
       isInDialog,
       moveToDialog,
@@ -315,6 +346,7 @@ export function SubmissionRecordProvider({
       end,
       proceed,
       clearResult,
+      withdraw,
       acknowledge,
       isInDialog,
       moveToDialog,
@@ -423,13 +455,25 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
   const [sentRef, setSentRef] = useState<string | null>(null);
   const [round, dispatch, isPending] = useActionState(
     async (_previous: Round<TState>, formData: FormData): Promise<Round<TState>> => {
+      /**
+       * 成立を伴わない結果を、直前の送信の結果にする。
+       *
+       * @param state - 操作の結果
+       * @returns 直前の送信の結果
+       */
       const answer = (state: TState): Round<TState> => ({
         state,
         completion: null,
         isKeyUsed: false,
       });
+      /**
+       * 止めたことを記録に伝え、最初の状態へ戻す。
+       *
+       * @param reply - 止めた返事
+       * @returns 直前の送信の結果
+       */
       const stopped = (reply: StoppedReply): Round<TState> => {
-        halt(reply, formData);
+        halt(reply, { formData });
 
         return { state: initial, completion: null, isKeyUsed: KEY_USED.has(reply.stop) };
       };

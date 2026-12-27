@@ -11,6 +11,7 @@ import {
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -151,6 +152,29 @@ export const PersonChanged: Story = {
 export const SentWhileUnknown: Story = {
   args: { actions: stoppedBy("unsettled", sentView()) },
   play: press,
+};
+
+/** 前の受け取りは成立していて、それを見せる前に、次を送ろうとした。 */
+export const SentWhileCompleted: Story = {
+  args: { actions: stoppedBy("unsettled", completedView()) },
+  play: press,
+};
+
+/** 前の受け取りを確かめたが、まだ結果が分からない。 */
+export const StillUnknown: Story = {
+  args: {
+    opened: openedWith(sentView()),
+    actions: recordedActions(
+      () => Promise.resolve(failedActionState({ formError: null, kind: ErrorKind.CONFLICT })),
+      { conflict: CLAIM_CONFLICT },
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "前の受け取りの結果を確かめる" }));
+    await canvas.findByText(UNCONFIRMED_MESSAGE);
+  },
 };
 
 /** 確かめられる時間を過ぎた受け取りがあるのに、別のタブから送ろうとした。 */

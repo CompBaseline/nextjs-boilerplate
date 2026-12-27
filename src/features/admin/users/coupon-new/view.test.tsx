@@ -216,6 +216,7 @@ async function openConfirmation(): Promise<HTMLElement> {
 
 async function send(dialog: HTMLElement) {
   await userEvent.click(within(dialog).getByRole("button", { name: "発行する" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 async function fillAndSend(overrides: Partial<IssueOwnValues> = {}): Promise<HTMLElement> {

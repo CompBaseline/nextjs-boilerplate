@@ -6,6 +6,7 @@ import { useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
@@ -167,6 +168,7 @@ function sentCoupon(call: number) {
 
 async function click(name: string) {
   await userEvent.click(screen.getByRole("button", { name }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 beforeEach(() => {
@@ -444,6 +446,29 @@ describe("usePlaceOrderState", () => {
     );
 
     expect(screen.getByText("帯:選択 未選択")).toBeVisible();
+  });
+
+  it("別の画面で注文が成立していて止まった後に、選んだクーポンが候補から消えたら、止めた注文を続けさせない", async () => {
+    const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("outdated") });
+    const treeWith = (coupons: readonly CartCoupon[]) => (
+      <OrderStage actions={actions}>
+        <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+          <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
+          <Consumer name="脇" />
+          <CouponConsumer name="帯" />
+        </PlaceOrderStateProvider>
+      </OrderStage>
+    );
+    const { rerender } = render(treeWith([COUPON, OTHER_COUPON]));
+    await click("クーポンを選ぶ");
+    await click("脇 から送る");
+
+    expect(screen.getByRole("button", { name: "それでも注文する" })).toBeVisible();
+
+    rerender(treeWith([OTHER_COUPON]));
+
+    expect(screen.queryByRole("button", { name: "それでも注文する" })).not.toBeInTheDocument();
+    expect(screen.getByText("帯:載せる なし")).toBeVisible();
   });
 
   it("消えたクーポンが候補に戻っても、選んだ状態には戻さない", async () => {

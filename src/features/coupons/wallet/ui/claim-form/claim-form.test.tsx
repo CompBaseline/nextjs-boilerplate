@@ -46,6 +46,7 @@ async function claim(code: string): Promise<void> {
   await user.clear(field);
   await user.type(field, code);
   await user.click(screen.getByRole("button", { name: "受け取る" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 /** 欄に触れずに、もう一度受け取る。 */

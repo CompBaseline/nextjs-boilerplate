@@ -4,7 +4,6 @@ import {
   createContext,
   type ReactNode,
   type RefCallback,
-  useCallback,
   useContext,
   useMemo,
   useState,
@@ -79,7 +78,7 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
       initial: INITIAL_STATE,
       conflict: PLACE_ORDER_CONFLICT,
     });
-  const { dismiss, halted } = useSubmissionRecord();
+  const { withdraw } = useSubmissionRecord();
   const [sentLines, setSentLines] = useState<readonly ShownLine[]>([]);
   const [couponSelection, setCouponSelection] = useState<CouponId | null | undefined>(undefined);
   const [answeredState, setAnsweredState] = useState<PlaceOrderFormState | null>(null);
@@ -91,11 +90,6 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
   const couponRejected = failed?.fieldErrors?.[COUPON_ID_FIELD] !== undefined;
   const returnedError = failed === null || (couponRejected && answered) ? null : failed.formError;
   const formError = conflictOpen ? PLACE_ORDER_RESEND_CONFLICT_MESSAGE : returnedError;
-
-  const isOutdated = halted?.stop === "outdated";
-  const dropOutdated = useCallback(() => {
-    if (isOutdated) dismiss();
-  }, [dismiss, isOutdated]);
 
   const value = useMemo(
     () => ({
@@ -113,10 +107,11 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
       chooseCoupon: (next: CouponId | null) => {
         setCouponSelection(next);
         setAnsweredState(state);
-        dropOutdated();
+        withdraw();
       },
       dropCoupon: () => {
         setCouponSelection(undefined);
+        withdraw();
       },
       contentChanged,
       sentLines,
@@ -124,7 +119,7 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
     [
       dispatch,
       state,
-      dropOutdated,
+      withdraw,
       isPending,
       idempotencyKey,
       keyRef,

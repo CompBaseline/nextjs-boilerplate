@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
 import { renderToString } from "react-dom/server";
@@ -85,6 +85,7 @@ function formWith(lines: readonly CartLine[]) {
 
 async function press() {
   await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */

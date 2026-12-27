@@ -122,6 +122,7 @@ export function recordedActions<TState extends ActionState<unknown>>(
       if (stopped !== undefined) return stopped;
 
       const ref = isNew ? OWN_REF : source.ref;
+      if (!isNew) openRefs.add(ref);
       const state = await answer(isNew ? source : new FormData());
       if (state.status === "error" && state.kind === undefined)
         return { status: "rejected", state };
@@ -182,6 +183,11 @@ export class SeenObserver {
     this.#callback = callback;
   }
 
+  /**
+   * 全部見えていることを、その場で伝える。
+   *
+   * @param target - 見る要素
+   */
   observe(target: Element): void {
     const box = new DOMRect(0, 0, 100, 20);
 
@@ -206,14 +212,21 @@ export class SeenObserver {
   readonly scrollMargin = "0px";
   readonly thresholds: readonly number[] = [0];
 
+  /** 何もしない。 */
   unobserve(): void {
     // 見始めたときに伝え終えている。
   }
 
+  /** 何もしない。 */
   disconnect(): void {
     // 見始めたときに伝え終えている。
   }
 
+  /**
+   * まだ伝えていない変化を返す。
+   *
+   * @returns 空の配列
+   */
   takeRecords(): IntersectionObserverEntry[] {
     return [];
   }

@@ -69,6 +69,7 @@ async function confirm() {
 
 async function send(dialog: HTMLElement) {
   await userEvent.click(within(dialog).getByRole("button", { name: "全員へ発行する" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
@@ -341,6 +342,62 @@ describe("BulkIssueView", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Escape で", () => userEvent.keyboard("{Escape}")],
+    [
+      "戻る操作で",
+      () =>
+        act(async () => {
+          window.history.replaceState(null, "");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }),
+    ],
+    ["「やめる」で", () => userEvent.click(screen.getByRole("button", { name: "やめる" }))],
+  ])(
+    "別の画面で成立していて止めた送信を%s閉じ、条件を変えて送り直すと、変えた条件を送る",
+    async (_, close) => {
+      const action = sending(succeededActionState(result));
+      const actions = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+      const reserve = vi.fn(actions.reserve).mockResolvedValueOnce(stoppedReply("outdated"));
+      const stopping = { ...actions, reserve };
+      render(
+        <BulkIssueRecord actions={stopping} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={stopping} categoryOptions={[]} />
+        </BulkIssueRecord>,
+      );
+      await fill();
+      await send(await confirm());
+      await screen.findByRole("button", { name: "それでも発行する" });
+      await close();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+      const amount = screen.getByRole("textbox", { name: "値引き額（ドル）" });
+      await userEvent.clear(amount);
+      await userEvent.type(amount, "9.00");
+      const dialog = await confirm();
+
+      expect(
+        within(dialog).queryByRole("button", { name: "それでも発行する" }),
+      ).not.toBeInTheDocument();
+
+      await send(dialog);
+
+      expect(sent(action, 0).get("discountValue")).toBe("9.00");
+    },
+  );
+
+  it("別の画面で成立していて止めた送信は、確認の外側を押しても閉じない", async () => {
+    renderView(sending(), { stoppedBy: stoppedReply("outdated") });
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    await within(dialog).findByRole("button", { name: "それでも発行する" });
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+
+    expect(dialog).toBeVisible();
   });
 
   it("確認の中で前の一括発行を終わらせたら、確認を閉じ、欄の止めを解く", async () => {

@@ -52,7 +52,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const idPrefix = useId();
   const { completion, conflictOpen, dispatch, idempotencyKey, isPending, outcomeOpen, state } =
     useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: BULK_ISSUE_CONFLICT });
-  const { releasedRefs } = useSubmissionRecord();
+  const { releasedRefs, withdraw } = useSubmissionRecord();
   const [seenRelease, setSeenRelease] = useState(releasedRefs);
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
   const [confirming, setConfirming] = useState(false);
@@ -111,7 +111,10 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
       setConfirming(true);
     }
   }, [dismiss, touchAll]);
-  const closeConfirmation = useCallback(() => setConfirming(false), []);
+  const closeConfirmation = useCallback(() => {
+    setConfirming(false);
+    withdraw();
+  }, [withdraw]);
   const issueAnother = useCallback(() => setIssued(null), []);
   const categoryName =
     categoryOptions.find((option) => option.value === values.scope.categoryId)?.label ?? "";
