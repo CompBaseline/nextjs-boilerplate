@@ -9,6 +9,7 @@ import { readDirOrEmpty } from "../lib/composite-action-files.js";
 import { listWorkflowFiles, WORKFLOW_DIR } from "../lib/workflow-files.js";
 import {
   EXPECTED_RULESETS,
+  findGateOmissions,
   inspectRulesets,
   readWorkflowContexts,
   selectRulesetFiles,
@@ -18,14 +19,15 @@ const RULESETS_DIR = ".github/settings/rulesets";
 
 /** ruleset とワークフローの宣言を突き合わせ、必須 context の報告条件を検査する。 */
 function main(): void {
-  const inspections = inspect(process.cwd());
+  const { inspections, omissions } = inspect(process.cwd());
 
   const failed = inspections.filter(({ violations }) => violations.length > 0);
   for (const { file, violations } of failed) {
     console.error(`❌ ${file} の必須 context が報告されない形になっています`);
     for (const violation of violations) console.error(`   ${violation}`);
   }
-  if (failed.length > 0) process.exit(1);
+  for (const omission of omissions) console.error(`❌ ${omission}`);
+  if (failed.length > 0 || omissions.length > 0) process.exit(1);
 
   for (const { file, required } of inspections) {
     console.log(
@@ -40,9 +42,12 @@ function main(): void {
  * 宣言とワークフローを読んで検査する。読めなければ終了コード 2 で終える。
  *
  * @param root - リポジトリルート
- * @returns 宣言ごとの検査結果
+ * @returns 宣言ごとの検査結果と、gate が待ち漏らしている job の違反
  */
-function inspect(root: string): ReturnType<typeof inspectRulesets> {
+function inspect(root: string): {
+  inspections: ReturnType<typeof inspectRulesets>;
+  omissions: string[];
+} {
   try {
     const entries = readDirOrEmpty(path.join(root, RULESETS_DIR));
     const rulesets = selectRulesetFiles(RULESETS_DIR, entries).map((file) => ({
@@ -58,7 +63,10 @@ function inspect(root: string): ReturnType<typeof inspectRulesets> {
       readWorkflowContexts(file, readFileSync(path.join(root, file), "utf8")),
     );
 
-    return inspectRulesets(rulesets, workflows, EXPECTED_RULESETS);
+    return {
+      inspections: inspectRulesets(rulesets, workflows, EXPECTED_RULESETS),
+      omissions: findGateOmissions(workflows),
+    };
   } catch (error) {
     abort(message(error));
   }

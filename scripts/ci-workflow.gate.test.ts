@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
 
+import { stripMarkers } from "./setup/lib/markers"; // boilerplate-only:line
 import { CHECKS } from "./static-checks/outcomes";
 
 type Step = {
@@ -256,4 +257,53 @@ describe("個別の workflow との対応", () => {
       expect(step(`${id}-scope`)?.with?.["ignore"]).toBe(single?.with?.["ignore"]);
     },
   );
+});
+
+/** 結果を読む形の `ci-gate`。 */
+// boilerplate-only:replace-begin
+const reading = job(
+  parse(
+    stripMarkers(readFileSync(".github/workflows/ci.yaml", "utf8"), "boilerplate-only").content,
+  ) as Workflow,
+  "ci-gate",
+);
+// boilerplate-only:replace-with
+// = const reading = job(ci, "ci-gate");
+// boilerplate-only:replace-end
+
+describe("ci.yaml の ci-gate", () => {
+  // boilerplate-only:begin
+  it("ここでは、待たずに通り、ほかの実行を読む権限を持たない", () => {
+    const passing = job(ci, "ci-gate");
+    const command = passing.steps.at(-1)?.run ?? "exit 1";
+
+    expect(passing.needs).toBeUndefined();
+    expect(passing.if).toBeUndefined();
+    expect(passing.permissions).toEqual({ contents: "read" });
+    expect(spawnSync("bash", ["-c", command]).status).toBe(0);
+  });
+
+  // boilerplate-only:end
+  it("結果を読む形は、投稿だけの job を除く全部を待ち、必ず走る", () => {
+    const others = Object.keys(ci.jobs).filter((id) => id !== "ci-gate" && id !== "report");
+
+    // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
+    expect(reading.if).toBe("always()");
+    expect(reading.needs).toEqual(others);
+    expect(reading.permissions).toEqual({ contents: "read", actions: "read" });
+  });
+
+  it("結果を読む step は、失敗をそのまま伝え、PR の head と番号を渡す", () => {
+    expect(reading.steps.at(-1)).toEqual({
+      name: expect.any(String),
+      env: {
+        GH_TOKEN: `\${{ secrets.GITHUB_TOKEN }}`,
+        NEEDS: `\${{ toJSON(needs) }}`,
+        PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+        HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
+        HEAD_BRANCH: `\${{ github.event.pull_request.head.ref }}`,
+      },
+      run: "pnpm exec tsx scripts/ci-gate",
+    });
+  });
 });
