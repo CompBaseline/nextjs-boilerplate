@@ -97,6 +97,8 @@ describe("toSignInReturnUrl", () => {
     ["/onboarding?returnUrl=%2Faccount%2Fsettings", "/account/settings"],
     ["/onboarding", "/mypage"],
     ["/mypage/edit?section=profile", "/mypage/edit?section=profile"],
+    ["/account?sort=new#list", "/account?sort=new#list"],
+    ["/api/authors/1", "/api/authors/1"],
   ])("復帰先 %s を %s に確定する", (candidate, expected) => {
     expect(toSignInReturnUrl(candidate)).toBe(expected);
   });
@@ -113,9 +115,10 @@ describe("toSignInReturnUrl", () => {
 
   it.each([
     "/.//example.com/steal",
-    "https://example.com/steal",
+    "//example.com/steal",
+    "/onboarding?returnUrl=%2F%2F%5B",
     "/onboarding?returnUrl=%2F.%2F%2Fexample.com%2Fsteal",
-    "/onboarding?returnUrl=https%3A%2F%2Fexample.com%2Fsteal",
+    "/onboarding?returnUrl=%2F%2Fexample.com%2Fsteal",
   ])("条件を満たさない復帰先はルートへ倒す", (candidate) => {
     expect(toSignInReturnUrl(candidate)).toBe("/");
   });
