@@ -97,7 +97,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | Smoke | `smoke.yaml` | `smoke` | `next start` を起動し `/` が応答することを検査する |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | `build-storybook` が通ることを検査する。Vitest は story を直接 import するので addon やビルダーの解決までは見ず、`vrt` の build は「比較の前段」なので失敗が別の意味に読める。配信（`deploy-docs`）とは分けている |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | 使い捨てチェックアウトで 該当する事前セットアップを実行し、続けて同梱サンプルを破棄し、破棄後のツリーで整形・検査・build・test が通ることと、過不足・残留参照が無いことを検査する <!-- sample:line --> |
-| Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない <!-- boilerplate-only:line --> |
+| Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない。**起動するのは昇格 PR（base が `develop` / `staging` / `production`）と `workflow_dispatch` だけ**で、ほかの PR では起動しない <!-- boilerplate-only:line --> |
 | Lockfile Drift | `lockfile-drift.yaml` | `lockfile-drift` | ロックファイルが `package.json` と一致し、install が追跡ファイルを書き換えないことを検査する |
 | Package Version | `package-version.yaml` | `package-version` | `package.json` の `version` が PR の base が名乗るバージョンと一致するか検査する。バージョンの出所はリリースブランチ名（= タグから数えた次のバージョン）1 つで、焼き込みは `make branch-*` がブランチを切る手順の中で行う。base がリリースブランチでない PR では据え置きとして緑を返す |
 | Tokens Drift | `tokens-drift.yaml` | `tokens-drift` | hand-written token SSOT と追跡する CSS 生成物が一致することを検査する |
@@ -255,7 +255,7 @@ context 名は**ワークフロー名ではなく job 名**である点に注意
 
 **PR に context を報告しない job はこの制約の外**にある。`notify-failure` / `notify-detection` はスケジュール実行でしか起動せず、10 本のワークフローで同じ名前を名乗る —— これは重複ではなく、**同じ役割に同じ名前が付いている**状態である。名前を workflow ごとに割ると、通知という 1 つの関心事が 10 個の別物に見える。`baseline-prune` / `baseline-retake` の `report` も同じ理由で並んでいる。
 
-**`strip-verify` は必須チェックに登録しない。** Boilerplate 限定の記述を剥がすとワークフローも消える。 <!-- boilerplate-only:line -->
+**`strip-verify` は必須チェックに登録しない。** 昇格 PR 以外では起動せず、boilerplate 限定の記述を剥がすとワークフローも消えるためである。 <!-- boilerplate-only:line -->
 
 **`purge-verify` は必須チェックに登録しない。** サンプルを破棄するとワークフローも消える。 <!-- sample:line -->
 
@@ -366,7 +366,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 `md-lint` と `scripts-check` はツリー全体を検査するため、対象外と宣言できるパスはない。
 
-`strip-verify` は剥がし後のツリー全体を検査する。 <!-- boilerplate-only:line -->
+`strip-verify` は剥がし後のツリー全体を検査する。PR のたびに runner を使わないよう、job の中で降りるのではなく `on:` を昇格 PR に絞る。このためマーカーの消し残りは昇格のときに見つかる。リリース線への PR で直してから昇格する。 <!-- boilerplate-only:line -->
 
 `purge-verify` は破棄後のツリー全体を検査する。 <!-- sample:line -->
 

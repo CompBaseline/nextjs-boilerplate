@@ -98,7 +98,7 @@ or filter it down to a character set that cannot form markup before passing it (
 | Smoke | `smoke.yaml` | `smoke` | Starts `next start` and checks that `/` responds |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | Checks that `build-storybook` passes. Vitest imports stories directly so it does not reach addon or builder resolution, and the `vrt` build is "the stage before comparison", so its failure reads as something else. Kept separate from delivery (`deploy-docs`) |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | In a throwaway checkout, runs the preliminary setup step when present, purges the sample, and checks that formatting, checks, build, and test pass on the purged tree, and that nothing is missing or excess and no dangling references remain <!-- sample:line --> |
-| Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify <!-- boilerplate-only:line --> |
+| Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify. **It starts only on promotion PRs (base is `develop` / `staging` / `production`) and by `workflow_dispatch`**, and does not start on any other PR <!-- boilerplate-only:line --> |
 | Lockfile Drift | `lockfile-drift.yaml` | `lockfile-drift` | Checks that the lockfile matches `package.json` and that install does not rewrite tracked files |
 | Package Version | `package-version.yaml` | `package-version` | Checks that `version` in `package.json` matches the version the PR's base claims. The version has one source, the release branch name (= the next version counted from the tag), and stamping happens inside the procedure in which `make branch-*` cuts the branch. A PR whose base is not a release branch returns green as unchanged |
 | Tokens Drift | `tokens-drift.yaml` | `tokens-drift` | Checks that the hand-written token SSOT and the tracked generated CSS match |
@@ -256,7 +256,7 @@ Note that the context name is **the job name, not the workflow name**. Renaming 
 
 **Jobs that do not report a context to PRs are outside this constraint.** `notify-failure` / `notify-detection` start only on scheduled runs and carry the same name across 10 workflows — this is not duplication but **the same role carrying the same name**. Splitting the name per workflow would make the single concern of notification look like 10 different things. The `report` of `baseline-prune` / `baseline-retake` sits side by side for the same reason.
 
-**`strip-verify` is omitted from required checks** because the workflow is removed when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
+**`strip-verify` is omitted from required checks** because it does not start on PRs other than promotions, and because the workflow is removed when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 
 **`purge-verify` is omitted from required checks** because the workflow is removed with the sample. <!-- sample:line -->
 
@@ -367,7 +367,7 @@ It is not applied to `sonarcloud`. Its quality gate is computed on SonarCloud's 
 
 `md-lint` and `scripts-check` cover the whole tree, so no path can be declared unable to reach them.
 
-`strip-verify` covers the whole stripped tree. <!-- boilerplate-only:line -->
+`strip-verify` covers the whole stripped tree. To avoid taking runners on every PR, it narrows `on:` to promotion PRs instead of standing down inside the job. A leftover marker is therefore found at promotion; fix it in a PR to the release line, then promote. <!-- boilerplate-only:line -->
 
 `purge-verify` covers the whole purged tree. <!-- sample:line -->
 
