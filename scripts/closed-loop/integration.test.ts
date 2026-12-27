@@ -275,6 +275,7 @@ describe("renderIntegrationBody", () => {
   });
 
   it("ほかのスレッドを指す短縮形を、読めるままコードの囲みに入れる", () => {
+    expect(drawn(String.raw`PR\#12`)).toBe("`PR\\#12`");
     expect(drawn("`vercel/next.js#1` と o/r#2@octocat、#12")).toBe(
       "\\``vercel/next.js#1`\\` と `o/r#2@octocat`、#12",
     );

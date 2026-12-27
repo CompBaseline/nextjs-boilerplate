@@ -106,92 +106,152 @@ describe("composeIssueBody", () => {
 
 describe("drawModelProse", () => {
   // ----- 正常系 -----
-  it("散文と markdown の記法はそのまま残す", () => {
-    expect(
-      drawModelProse("## 摩擦\n\n- ゲートを 2 回回した（#12）\n\n`code` も **強調** も残る"),
-    ).toBe("## 摩擦\n\n- ゲートを 2 回回した（#12）\n\n`code` も **強調** も残る");
+  it.each([
+    ["見出し", "## 摩擦\n\n### - a"],
+    ["箇条書き", "- a\n  - b\n* c\n+ d"],
+    ["番号の付いた箇条書き", "1. a\n2) b"],
+    ["引用", "> a\n> - b\n>> c"],
+    ["強調", "**a** と *b* と __c__ と _d_"],
+    ["1 行の中のコード", "`a | b` と ``c ` d``"],
+    ["コードフェンス", "```ts\n@octocat | `\n```\n\n~~~\n[a](b)\n~~~"],
+    ["同じリポジトリの番号", "#12 と（#34）"],
+    ["打ち消した強調", String.raw`\*a\* と \_b\_ と \\`],
+    ["文の中の記号", "a > b、100%、src/a-b.ts、a_b_c、a: b、a@example.test"],
+  ])("%s は、書かれたまま残す", (_, text) => {
+    expect(drawModelProse(text)).toBe(text);
   });
 
-  it("mention をコードスパンへ入れて、名前は読めるまま通知だけ殺す", () => {
-    expect(drawModelProse("@octocat と @some-user へ")).toBe("`@octocat` と `@some-user` へ");
+  it.each([
+    ["https://example.test/a?b=1&c=2"],
+    ["https://example.test/w/F_(b)"],
+    ["HTTP://example.test/"],
+    ["https://github.com/o/r/commit/abc1234"],
+  ])("そのまま書いた URL %s を、範囲を決めてリンクにする", (url) => {
+    expect(drawModelProse(`${url}。`)).toBe(`<${url}>。`);
+    expect(drawModelProse(`(${url}).`)).toBe(`(<${url}>).`);
+    expect(drawModelProse(`**${url}**`)).toBe(`**<${url}>**`);
+    expect(drawModelProse(`<${url}>`)).toBe(`<${url}>`);
   });
 
-  it("PR への生のリンクも redirect.github.com へ寄せる", () => {
-    expect(drawModelProse("https://github.com/vercel/next.js/pull/1 を見る")).toBe(
-      "https://redirect.github.com/vercel/next.js/pull/1 を見る",
-    );
+  it("www. で始まる URL を、リンクにする", () => {
+    expect(drawModelProse("WWW.example.test/a を見る")).toBe("<http://WWW.example.test/a> を見る");
   });
 
-  it("他スレッドへの生のリンクを redirect.github.com へ寄せる", () => {
-    expect(drawModelProse("https://github.com/vercel/next.js/issues/1 を見る")).toBe(
-      "https://redirect.github.com/vercel/next.js/issues/1 を見る",
+  it.each([
+    "https://github.com/o/r/issues/1",
+    "http://github.com/o/r/pull/1",
+    "https://www.github.com/o/r/pull/1",
+    "www.github.com/o/r/issues/1",
+    "//github.com/o/r/issues/1",
+    "HTTPS://GitHub.com/o/r/discussions/1",
+  ])("ほかのスレッドへのリンク %s を、redirect.github.com へ寄せる", (url) => {
+    const thread = url.slice(url.indexOf("o/r"));
+
+    expect(drawModelProse(`${url}#note を見る`)).toBe(
+      `<https://redirect.github.com/${thread}#note> を見る`,
     );
   });
 
   it.each([
-    "http://github.com/o/r/issues/1",
-    "https://www.github.com/o/r/pull/1",
-    "www.github.com/o/r/issues/1",
-    "HTTPS://GitHub.com/o/r/discussions/1",
-  ])("書き方の違うリンク %s も、redirect.github.com へ寄せる", (url) => {
-    const thread = url.slice(url.indexOf("o/r"));
-
-    expect(drawModelProse(`${url}#note を見る`)).toBe(
-      `https://redirect.github.com/${thread}#note を見る`,
+    "@octocat",
+    "@types/node",
+    "vercel/next.js#1",
+    "octocat#26",
+    "PR#12",
+    "../o/r#1",
+    "o/r-#1",
+  ])("%s を、前後に何があっても読めるままコードスパンへ入れる", (reference) => {
+    expect(drawModelProse(`前は${reference} と (${reference})`)).toBe(
+      `前は\`${reference}\` と (\`${reference}\`)`,
+    );
+    expect(drawModelProse(`**${reference}**<b>${reference}`)).toBe(
+      `**\`${reference}\`**\\<b>\`${reference}\``,
     );
   });
 
-  it.each(["@octocat", "@types/node", "vercel/next.js#1", "octocat#26", "PR#12", "../o/r#1"])(
-    "%s を、前後に何があっても読めるままコードスパンへ入れる",
-    (reference) => {
-      expect(drawModelProse(`前は${reference} と (${reference})`)).toBe(
-        `前は\`${reference}\` と (\`${reference}\`)`,
-      );
-      expect(drawModelProse(`**${reference}**<b>${reference}`)).toBe(
-        `**\`${reference}\`**\\<b>\`${reference}\``,
-      );
-    },
-  );
-
-  it("閉じたコードスパンとコードフェンスの中は、書かれたまま残す", () => {
-    const text = "`a @octocat` と ``b ` o/r#1``\n\n```ts\n@octocat `\n```\n\n~~~\no/r#1\n~~~";
-
-    expect(drawModelProse(text)).toBe(text);
+  it("記号を打ち消して書いた参照も、コードスパンへ入れる", () => {
+    expect(drawModelProse(String.raw`\@octocat と o\/r\#1 と a\_b\#2`)).toBe(
+      "`@octocat` と `o/r#1` と `a\\_b#2`",
+    );
   });
 
   it("閉じていないコードフェンスを閉じる", () => {
     expect(drawModelProse("````ts\n```\n@octocat")).toBe("````ts\n```\n@octocat\n````");
   });
 
-  // ----- 異常系 -----
-  it("参照でないものを囲まない", () => {
-    const text = "a@example.test / #12 / o/r / @ / https://example.test/a?b=1&c=2";
+  it("改行の綴りによらず、行ごとに描く", () => {
+    expect(drawModelProse("- a\r\n- @octocat\r## b")).toBe("- a\n- `@octocat`\n## b");
+  });
 
-    expect(drawModelProse(text)).toBe(text);
+  // ----- 異常系 -----
+  it("表を、文字として見せる", () => {
+    expect(drawModelProse("a | b\n-|-\n:-\n---\n`c | @octocat` | d")).toBe(
+      "a \\| b\n\\-\\|-\n\\:-\n\\---\n`c | @octocat` \\| d",
+    );
+    expect(drawModelProse("https://example.test/|@octocat")).toBe(
+      "<https://example.test/>\\|`@octocat`",
+    );
+  });
+
+  it.each(["  ", "> ", ">> ", "- ", "1. ", "1) ", "> 10. "])(
+    "行の頭の「%s」に続けても、表の区切りと下線の見出しにさせない",
+    (prefix) => {
+      expect(drawModelProse(`${prefix}---`)).toBe(`${prefix}\\---`);
+      expect(drawModelProse(`${prefix}:-`)).toBe(`${prefix}\\:-`);
+      expect(drawModelProse(`${prefix}===`)).toBe(`${prefix}\\===`);
+    },
+  );
+
+  it("リンクと画像を、文字として見せる", () => {
+    expect(drawModelProse("[a](https://example.test/b) と ![c](d.png)")).toBe(
+      "\\[a\\](<https://example.test/b>) と !\\[c\\](d.png)",
+    );
+    expect(drawModelProse('[a](/b "`") @octocat `c`')).toBe('\\[a\\](/b "`") @octocat `c\\`');
+  });
+
+  it("HTML、文字参照、数式、取り消し線を、文字として見せる", () => {
+    expect(drawModelProse("<div>&#64;octocat $a$ ~~b~~ \\<b>")).toBe(
+      "\\<div>\\&#64;octocat \\$a\\$ \\~\\~b\\~\\~ \\<b>",
+    );
+  });
+
+  it("文字参照の手前で URL を終える", () => {
+    expect(drawModelProse("https://example.test/a&#32;@octocat")).toBe(
+      "<https://example.test/a>\\&#32;`@octocat`",
+    );
+  });
+
+  it("URL にならない書き出しを、リンクにさせない", () => {
+    expect(drawModelProse("ftp://example.test/`a` http:// www.")).toBe(
+      "ftp\\://example.test/`a` http\\:// www\\.",
+    );
   });
 
   it("行の中で閉じないバッククォートを、囲みとして数えない", () => {
     expect(drawModelProse("a ` b @octocat\n`c` @octocat")).toBe(
       "a \\` b `@octocat`\n`c` `@octocat`",
     );
-    expect(drawModelProse("- ~~~\n  ``` x")).toBe("- \\~\\~\\~\n  \\`\\`\\` x");
+    expect(drawModelProse("```a`` @octocat")).toBe("\\`\\`\\`a\\`\\` `@octocat`");
+    expect(drawModelProse("`a`` @octocat ` @octocat")).toBe("`a`` @octocat ` `@octocat`");
+    expect(drawModelProse("\\`a @octocat`")).toBe("\\`a `@octocat`\\`");
+    expect(drawModelProse("\\\\`a @octocat`")).toBe("\\\\`a @octocat`");
   });
 
-  it("隣り合う囲みと URL を、1 つにつなげない", () => {
+  it("コードフェンスと認めない行の後を、散文として描く", () => {
+    expect(drawModelProse("``` `a\n@octocat")).toBe("\\`\\`\\` \\`a\n`@octocat`");
+    expect(drawModelProse("```a | b\n@octocat")).toBe("\\`\\`\\`a \\| b\n`@octocat`");
+    expect(drawModelProse("~~~a | b\n@octocat")).toBe("\\~\\~\\~a \\| b\n`@octocat`");
+    expect(drawModelProse("- ~~~\n@octocat")).toBe("- \\~\\~\\~\n`@octocat`");
+  });
+
+  it("閉じになっていない行では、コードフェンスを終えない", () => {
+    expect(drawModelProse("```\n``` a\n@octocat\n```\n@octocat")).toBe(
+      "```\n``` a\n@octocat\n```\n`@octocat`",
+    );
+  });
+
+  it("隣り合うコードスパンを、1 つにつなげない", () => {
     expect(drawModelProse("`a`@octocat`b`")).toBe("`a` `@octocat` `b`");
-    expect(drawModelProse("https://example.test/`a @octocat`")).toBe(
-      "https://example.test/ `a @octocat`",
-    );
-  });
-
-  it("HTML と文字参照を、文字として描かせる", () => {
-    expect(drawModelProse("<div>&#64;octocat \\<b>")).toBe("\\<div>\\&#64;octocat \\<b>");
-  });
-
-  it("スレッドを指さない GitHub の URL は寄せない", () => {
-    expect(drawModelProse("https://github.com/o/r/commit/abc1234")).toBe(
-      "https://github.com/o/r/commit/abc1234",
-    );
   });
 });
 
