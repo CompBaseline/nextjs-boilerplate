@@ -72,7 +72,30 @@ const TOOL_OUTPUT_INDENT = "    ";
 const MENTION = /(^|[^\w`/])@([A-Za-z\d](?:[A-Za-z\d-]{0,37}[A-Za-z\d])?)\b/g;
 
 /** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
-const THREAD_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+)/g;
+const THREAD_URL =
+  /(?:https?:\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
+
+/**
+ * 他のリポジトリのスレッドを指す短縮形。`所有者/リポジトリ#番号` と `名前#番号`。
+ *
+ * @remarks
+ * 打ち消しの記号が挟まる形も含みます。パスや URL の途中と、名前の付かない `#12` は外します。
+ *
+ * 続けて書かれた語まで含めます —— 番号だけを囲むと、残りの語が囲みの外で新しい語の始まりに
+ * なります。
+ */
+export const THREAD_SHORTHAND =
+  /(?<![\w./&#-])(?:\w[\w\\-]*\/)?[\w.][\w.\\-]*#\d+(?:[\w@./#-]*\w)?/g;
+
+/**
+ * 他スレッドへの生のリンクを、逆参照の残らない `redirect.github.com` へ寄せる。
+ *
+ * @param text - このリポジトリが書いていない散文
+ * @returns リンクの行き先が同じで、上流に跡を残さない形
+ */
+export function redirectThreadLinks(text: string): string {
+  return text.replace(THREAD_URL, "https://redirect.github.com/$1");
+}
 
 /**
  * このリポジトリが書いていない散文から、公開の面で取り消せないものだけを外す。
@@ -80,7 +103,8 @@ const THREAD_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull)\/\
  * @remarks
  * mention はコードスパンへ入れて通知を殺し、名前は読めるまま残します。他スレッドへの生の
  * リンクは `redirect.github.com` へ寄せます —— `github.com` の subdomain で同じ先へ 301 する
- * ので読み手には届き、GitHub は autolink しないので逆参照が残りません。
+ * ので読み手には届き、GitHub は autolink しないので逆参照が残りません。`owner/repo#12` のような
+ * 短縮形はコードスパンへ入れます。
  *
  * **同じリポジトリを指す `#12` は触りません。**それは読み手に辿らせるための参照で、
  * このリポジトリの中に閉じています。
@@ -89,9 +113,31 @@ const THREAD_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull)\/\
  * @returns 公開の面へ載せてよい形
  */
 export function drawModelProse(text: string): string {
-  return text
-    .replace(MENTION, (_match, before: string, name: string) => `${before}\`@${name}\``)
-    .replace(THREAD_URL, "https://redirect.github.com/$1");
+  const drawn = redirectThreadLinks(
+    text.replace(MENTION, (_match, before: string, name: string) => `${before}\`@${name}\``),
+  );
+
+  // 本文に無い長さで囲む。既にコードスパンの中にある短縮形を囲んでも、外側のスパンが途切れない。
+  const fence = fenceFor(drawn);
+
+  return drawn.replace(THREAD_SHORTHAND, (reference: string, at: number) => {
+    const before = /[`\\]/.test(drawn.charAt(at - 1)) ? " " : "";
+    const after = drawn.charAt(at + reference.length) === "`" ? " " : "";
+
+    return `${before}${fence}${reference}${fence}${after}`;
+  });
+}
+
+/**
+ * 文字列に現れない長さの、コードスパンの囲みを作る。
+ *
+ * @param text - 囲みを置く文字列
+ * @returns 中の最も長い連なりより 1 つ長いバッククォート
+ */
+function fenceFor(text: string): string {
+  const longest = [...text.matchAll(/`+/g)].reduce((most, [run]) => Math.max(most, run.length), 0);
+
+  return "`".repeat(longest + 1);
 }
 
 /**
@@ -108,8 +154,7 @@ export function drawModelProse(text: string): string {
  */
 export function drawToolOutputInline(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim() || "(空)";
-  const longest = Math.max(0, ...[...flat.matchAll(/`+/g)].map((run) => run[0].length));
-  const fence = "`".repeat(longest + 1);
+  const fence = fenceFor(flat);
   const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
 
   return `${fence}${pad}${flat}${pad}${fence}`;

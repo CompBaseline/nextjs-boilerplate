@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 
-import { drawModelProse } from "../lib/issue-body.js";
+import { redirectThreadLinks, THREAD_SHORTHAND } from "../lib/issue-body.js";
 import { looksSecret } from "./candidates.js";
 import { issueRefs } from "./format.js";
 import type { Observation } from "./observation.js";
@@ -231,8 +231,10 @@ export function parseConcerns(
     : undefined;
 }
 
-/** 通知になる名前。続けて書かれた名前は、コードの囲みどうしが付かないよう 1 つにまとめる。 */
-const MENTION = /((?<!\w)(?:@[A-Za-z\d][A-Za-z\d-]*)+)/;
+/** 通知になる名前か、ほかのスレッドを指す短縮形。続けて書かれた語まで含める。 */
+const REFERENCE = new RegExp(
+  `((?<!\\w)@[A-Za-z\\d](?:[\\w@./#-]*\\w)?|${THREAD_SHORTHAND.source})`,
+);
 
 /** Markdown が記法として読みうる記号。同じリポジトリの番号への参照と、語の中のハイフンは残す。 */
 const MARKUP = /(?!#\d|(?<=\w)-\w)[!-/:-@[-`{-~]/g;
@@ -247,15 +249,13 @@ const MARKUP = /(?!#\d|(?<=\w)-\w)[!-/:-@[-`{-~]/g;
  * @returns 記号を打ち消し、通知と、ほかのスレッドへの逆参照を起こさない形
  */
 function drawPlainText(text: string): string {
-  return text
+  return redirectThreadLinks(text)
     .split(/\r\n?|\n/)
     .map((line) =>
       line
         .trim()
-        .split(MENTION)
-        .map((part, at) =>
-          at % 2 === 1 ? `\`${part}\`` : drawModelProse(part).replace(MARKUP, "\\$&"),
-        )
+        .split(REFERENCE)
+        .map((part, at) => (at % 2 === 1 ? `\`${part}\`` : part.replace(MARKUP, "\\$&")))
         .join(""),
     )
     .join("\n")

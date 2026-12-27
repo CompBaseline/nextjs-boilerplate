@@ -267,10 +267,16 @@ describe("renderIntegrationBody", () => {
 
   it("どこに書かれた名前にも通知を出さない", () => {
     expect(drawn("@octocat と `@some-user`、(@a/b)")).toBe(
-      "`@octocat` と \\``@some-user`\\`、\\(`@a`\\/b\\)",
+      "`@octocat` と \\``@some-user`\\`、\\(`@a/b`\\)",
     );
     expect(drawn("@a@b-c と")).toBe("`@a@b-c` と");
     expect(drawn("dev@example")).toBe("dev\\@example");
+  });
+
+  it("ほかのスレッドを指す短縮形を、読めるままコードの囲みに入れる", () => {
+    expect(drawn("`vercel/next.js#1` と o/r#2@octocat、#12")).toBe(
+      "\\``vercel/next.js#1`\\` と `o/r#2@octocat`、#12",
+    );
   });
 
   it("ほかのスレッドへのリンクを、逆参照を残さない形にする", () => {

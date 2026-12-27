@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { composeIssueBody, drawModelProse, drawToolOutputInline } from "./issue-body";
+import {
+  composeIssueBody,
+  drawModelProse,
+  drawToolOutputInline,
+  redirectThreadLinks,
+} from "./issue-body";
 
 describe("composeIssueBody", () => {
   // ----- 正常系 -----
@@ -123,7 +128,49 @@ describe("drawModelProse", () => {
     );
   });
 
+  it.each([
+    "http://github.com/o/r/issues/1",
+    "https://www.github.com/o/r/pull/1",
+    "www.github.com/o/r/issues/1",
+    "HTTPS://GitHub.com/o/r/discussions/1",
+  ])("書き方の違うリンク %s も、redirect.github.com へ寄せる", (url) => {
+    const thread = url.slice(url.indexOf("o/r"));
+
+    expect(drawModelProse(`${url}#note を見る`)).toBe(
+      `https://redirect.github.com/${thread}#note を見る`,
+    );
+  });
+
+  it.each(["vercel/next.js#1", "octocat#26", "PR#12", "o\\/r\\#1"])(
+    "短縮形 %s を、読めるままコードスパンへ入れる",
+    (reference) => {
+      expect(drawModelProse(`前は${reference} と (${reference})`)).toBe(
+        `前は\`${reference}\` と (\`${reference}\`)`,
+      );
+    },
+  );
+
+  it("短縮形に続けて書かれた語も、同じコードスパンへ入れる", () => {
+    expect(drawModelProse("o/r#1@octocat、a#1/b#2。")).toBe("`o/r#1@octocat`、`a#1/b#2`。");
+  });
+
+  it("コードスパンの中の短縮形を囲んでも、外側のスパンを途切れさせない", () => {
+    expect(drawModelProse("`見る o/r#1 を` と `o/r#2`")).toBe(
+      "`見る ``o/r#1`` を` と ` ``o/r#2`` `",
+    );
+  });
+
+  it("打ち消しの記号の直後でも、短縮形の囲みを効かせる", () => {
+    expect(drawModelProse("\\o/r#1")).toBe("\\ `o/r#1`");
+  });
+
   // ----- 異常系 -----
+  it("URL とパスの途中、名前の付かない番号を、短縮形として囲まない", () => {
+    const text = "https://example.test/a/b#12 と ./a/b#12 と #12 と &#12;";
+
+    expect(drawModelProse(text)).toBe(text);
+  });
+
   it("mention でないものを mention として囲まない", () => {
     expect(drawModelProse("a@example.test / `@octocat` / path/@scope")).toBe(
       "a@example.test / `@octocat` / path/@scope",
@@ -133,6 +180,14 @@ describe("drawModelProse", () => {
   it("スレッドを指さない GitHub の URL は寄せない", () => {
     expect(drawModelProse("https://github.com/o/r/commit/abc1234")).toBe(
       "https://github.com/o/r/commit/abc1234",
+    );
+  });
+});
+
+describe("redirectThreadLinks", () => {
+  it("リンクだけを寄せ、ほかの文は変えない", () => {
+    expect(redirectThreadLinks("@octocat と o/r#1 と https://github.com/o/r/issues/1")).toBe(
+      "@octocat と o/r#1 と https://redirect.github.com/o/r/issues/1",
     );
   });
 });
