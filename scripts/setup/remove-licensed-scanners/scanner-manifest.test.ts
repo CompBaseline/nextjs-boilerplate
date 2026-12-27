@@ -164,9 +164,24 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   // ----- 異常系 -----
-  it("目印が無い製品は、宣言したファイルも塊も 1 つも残っていない（目印だけのずれを、撤去済みと読まない）", () => {
+  it("目印が無い製品は、宣言したものが 1 つも残っていない（目印だけのずれを、撤去済みと読まない）", () => {
+    const { workflows, audit } = parseDeclaration(read(".github/egress.yaml"));
+
     for (const domain of SCANNER_DOMAINS.filter((each) => !remaining.includes(each))) {
       expect(domain.paths.filter(exists)).toEqual([]);
+      expect(domain.egressWorkflows.filter((name) => name in workflows || name in audit)).toEqual(
+        [],
+      );
+      expect(
+        domain.docFragments.filter(
+          ({ file, fragment }) => exists(file) && read(file).includes(fragment),
+        ),
+      ).toEqual([]);
+      expect(
+        domain.docSections.filter(
+          ({ file, heading }) => exists(file) && read(file).split("\n").includes(heading),
+        ),
+      ).toEqual([]);
       expect(
         domain.docBlocks.filter(({ file, block }) => exists(file) && read(file).includes(block)),
       ).toEqual([]);

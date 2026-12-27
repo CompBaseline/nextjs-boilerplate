@@ -22,6 +22,7 @@ type Job = {
   if?: string;
   needs?: string;
   permissions?: Record<string, string>;
+  "timeout-minutes"?: number;
   env?: Record<string, string>;
   steps: Step[];
 };
@@ -189,7 +190,14 @@ describe("検査の job", () => {
   });
 
   it("検査ごとに時間の上限を持ち、止まった 1 つがほかを巻き込まない", () => {
-    expect(checks.filter((id) => step(id)["timeout-minutes"] === undefined)).toEqual([]);
+    const whole = checking["timeout-minutes"] ?? 0;
+
+    for (const id of checks) {
+      const limit = step(id)["timeout-minutes"] ?? 0;
+
+      expect(limit, id).toBeGreaterThan(0);
+      expect(limit, id).toBeLessThan(whole);
+    }
   });
 
   it.each(checks.filter((id) => id !== REMOVABLE))(
@@ -248,6 +256,10 @@ describe("検査の job", () => {
       "tools-cooldown": "skipped",
     });
     expect(outputs.failed).toBe("dependency-scan / dependency-audit");
+    expect(JSON.parse(outputs.checks ?? "[]")).toContainEqual({
+      marker: "<!-- dependency-audit-result -->",
+      status: "failure",
+    });
     expect(log("dependency-audit")).toContain("準備が失敗した");
   });
 
@@ -268,6 +280,12 @@ describe("検査の job", () => {
     expect([code, statuses["secret-scan"]]).toEqual([0, "failure"]);
   });
 
+  it.each(["dependency-scan", "osv-scan"])("%s は、最後まで走ったときだけ検出とみなす", (id) => {
+    expect(step("settle").env?.[id.toUpperCase().replace("-", "_")]).toBe(
+      `\${{ steps.${id}.outcome == 'success' && steps.${id}.outputs.found == 'true' && 'findings' || steps.${id}.outcome }}`,
+    );
+  });
+
   it("結論をまとめる step が落ちても、投稿の要否は決める", () => {
     expect(step("comments").if).toBe(`\${{ !cancelled() && steps.settle.outputs.checks != '' }}`);
   });
@@ -286,12 +304,16 @@ describe("検査の job", () => {
 });
 
 describe("知らせるだけの make のターゲット", () => {
-  /** スキャナーを、決めた終了コードを返す偽物に差し替えて make を動かす。 */
-  function scan(target: string, tool: string, variable: string, code: number) {
+  /** スキャナーを、決めた終了コードを返す偽物に差し替えて make を動かす。`flag` は、その終了コードを選ぶ引数。 */
+  function scan(target: string, tool: string, variable: string, code: number, flag = "") {
     const root = mkdtempSync(join(tmpdir(), "scan-"));
     const found = join(root, "found");
 
-    writeFileSync(join(root, tool), `#!/bin/bash\nexit ${code}\n`, { mode: 0o755 });
+    writeFileSync(
+      join(root, tool),
+      `#!/bin/bash\n[[ " $* " == *"${flag}"* ]] || exit 0\nexit ${code}\n`,
+      { mode: 0o755 },
+    );
 
     const { status } = spawnSync("make", [target], {
       env: { ...process.env, PATH: `${root}:${process.env.PATH}`, [variable]: found },
@@ -302,12 +324,24 @@ describe("知らせるだけの make のターゲット", () => {
 
   // ----- 正常系 -----
   it.each([
-    { target: "trivy-fs", tool: "trivy", variable: "TRIVY_FS_DETECT_FILE", detected: 10 },
-    { target: "osv-scan", tool: "osv-scanner", variable: "OSV_DETECT_FILE", detected: 1 },
+    {
+      target: "trivy-fs",
+      tool: "trivy",
+      variable: "TRIVY_FS_DETECT_FILE",
+      detected: 10,
+      flag: " --exit-code 10 ",
+    },
+    {
+      target: "osv-scan",
+      tool: "osv-scanner",
+      variable: "OSV_DETECT_FILE",
+      detected: 1,
+      flag: "",
+    },
   ])(
     "$target は、検出では落ちず、検出したことだけを伝える",
-    ({ target, tool, variable, detected }) => {
-      expect(scan(target, tool, variable, detected)).toEqual([0, true]);
+    ({ target, tool, variable, detected, flag }) => {
+      expect(scan(target, tool, variable, detected, flag)).toEqual([0, true]);
       expect(scan(target, tool, variable, 0)).toEqual([0, false]);
     },
   );
