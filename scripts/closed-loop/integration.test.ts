@@ -289,6 +289,12 @@ describe("foldedSources", () => {
     ]);
   });
 
+  it("同じ根拠を何度挙げていても、畳み先は 1 つと数える", () => {
+    const body = bodyOf(Array.from({ length: 5_000 }, () => 1));
+
+    expect([...foldedSources([{ number: 10, body }])]).toEqual([[1, [10]]]);
+  });
+
   it("説明の中の、根拠に似た行は数えない", () => {
     const body = bodyOf([1]).replace("説明", "x\n\n## 根拠\n\n- #9");
 

@@ -671,6 +671,15 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(output).toContain("#3 は開いたままです（畳み先 #10）");
   });
 
+  it("起票だけに失敗した回も、失敗で終わる", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    fixture.concerns([{ title: "doc: 文書", sources: [1], body: "説明" }], {});
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status, output).toBe(1);
+    expect(closedBy(fixture)).toEqual([]);
+  });
+
   it("起票できても、大元を 1 つでも閉じられなければ失敗で終わる", () => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す")]]);
     fixture.concerns(
@@ -719,7 +728,7 @@ describe("週次の公開範囲", { timeout }, () => {
     ["前の統合の番号", 9],
   ])("起票の返事が%sを指せば、残りの起票を止め、1 つも閉じない", (_, number) => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
-    const body = renderIntegrationBody({ title: "x", sources: [7], body: "説明" });
+    const body = renderIntegrationBody({ title: "x", sources: [], body: "説明" });
     writeFileSync(
       path.join(fixture.root, "integrations.json"),
       JSON.stringify([{ number: 9, body }]),

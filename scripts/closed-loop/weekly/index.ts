@@ -211,6 +211,11 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] | und
   return concerns;
 }
 
+/** 統合のラベルが付いた issue のうち、読む項目。 */
+const INTEGRATION_ISSUE = z.object({ number: z.int().positive(), body: z.string() });
+
+type IntegrationIssue = z.infer<typeof INTEGRATION_ISSUE>;
+
 /** 作った統合 issue と、その根拠。 */
 type Created = { readonly issue: number; readonly sources: readonly number[] };
 
@@ -380,12 +385,12 @@ function reportFolded(folded: ReadonlyMap<number, readonly number[]>): void {
 }
 
 /**
- * 統合が作った issue を、閉じたものも含めて読み、既に畳まれた大元を集める。
+ * 統合のラベルが付いた issue を、閉じたものも含めて読む。
  *
  * @param slug - 読む `owner/repo`
- * @returns 大元の番号から畳み先への対応。最後まで読めなければ undefined
+ * @returns 番号と本文。最後まで読めなければ undefined
  */
-function readFolded(slug: string): ReadonlyMap<number, readonly number[]> | undefined {
+function readIntegrations(slug: string): readonly IntegrationIssue[] | undefined {
   try {
     const pages = readIssuePages(
       {
@@ -393,12 +398,12 @@ function readFolded(slug: string): ReadonlyMap<number, readonly number[]> | unde
         size: 100,
         args: `filterBy: { labels: ["${INTEGRATION_LABEL}"], states: [OPEN, CLOSED] }, orderBy: { field: CREATED_AT, direction: ASC }`,
         fields: "number body",
-        issue: z.object({ number: z.int().positive(), body: z.string() }),
+        issue: INTEGRATION_ISSUE,
       },
       gh,
     );
 
-    return foldedSources([...pages].flat());
+    return [...pages].flat();
   } catch {
     return undefined;
   }
@@ -441,14 +446,15 @@ function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): boolean 
     return true;
   }
 
-  const folded = readFolded(slug);
+  const integrations = readIntegrations(slug);
 
-  if (folded === undefined) {
+  if (integrations === undefined) {
     console.log("\n統合: 前の統合を読めませんでした（何も作らず、何も閉じていません）");
 
     return false;
   }
 
+  const folded = foldedSources(integrations);
   const targets = candidates.filter(({ number }) => !folded.has(number));
   const remaining = new Map(
     [...folded].filter(([source]) => candidates.some(({ number }) => number === source)),
@@ -474,7 +480,7 @@ function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): boolean 
 
   return applyRollup(slug, concerns, [
     ...open.map(({ number }) => number),
-    ...[...folded.values()].flat(),
+    ...integrations.map(({ number }) => number),
   ]);
 }
 

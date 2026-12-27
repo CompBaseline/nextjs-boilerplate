@@ -285,7 +285,7 @@ export function renderIntegrationBody(concern: Concern): string {
 export function foldedSources(
   issues: Iterable<{ readonly number: number; readonly body: string }>,
 ): ReadonlyMap<number, readonly number[]> {
-  const folded = new Map<number, number[]>();
+  const folded = new Map<number, Set<number>>();
 
   for (const { number, body } of issues) {
     if (!body.startsWith(INTEGRATION_NOTICE)) continue;
@@ -294,11 +294,12 @@ export function foldedSources(
     const cited = lines.slice(lines.lastIndexOf(SOURCES_HEADING) + 1);
 
     for (const source of cited.flatMap((line) => /^- #(\d+)$/.exec(line)?.[1] ?? [])) {
-      folded.set(Number(source), [...(folded.get(Number(source)) ?? []), number]);
+      const destinations = folded.get(Number(source)) ?? new Set();
+      folded.set(Number(source), destinations.add(number));
     }
   }
 
-  return folded;
+  return new Map([...folded].map(([source, destinations]) => [source, [...destinations]]));
 }
 
 /**
