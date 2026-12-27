@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0
 
       - name: Prepare the log directory
-        run: echo $UNQUOTED_TRIAL; mkdir -p "${LOGS}"
+        run: mkdir -p "${LOGS}"
 
       - name: Setup mise and the pinned tools
         id: tools

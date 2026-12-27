@@ -5412,5 +5412,3 @@ export const PostInquiriesDetailMessagesResponse = zod
       ),
   })
   .describe("追加したメッセージ 1 通。");
-
-// trial

@@ -221,3 +221,5 @@ That link targets exist (anchors included) is failed by
 right after an ADR link is failed by
 [`scripts/adr-reference.gate.test.ts`](../scripts/adr-reference.gate.test.ts). **A section number away
 from a link, and a copied section name, pass** — those are for the reader to catch.
+
+#Trial heading without space

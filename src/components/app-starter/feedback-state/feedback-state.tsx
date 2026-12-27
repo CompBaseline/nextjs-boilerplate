@@ -47,7 +47,7 @@ export function FeedbackState({ kind, title, description }: FeedbackStateProps) 
   return (
     <section
       aria-live={kind === FEEDBACK_STATE_KIND.ERROR ? "assertive" : "polite"}
-      className="bg-trial-nonexistent grid max-w-sm justify-items-center gap-2 rounded-lg p-6 text-center"
+      className="grid max-w-sm justify-items-center gap-2 rounded-lg p-6 text-center"
       role={role}
     >
       {kind === FEEDBACK_STATE_KIND.LOADING ? (
