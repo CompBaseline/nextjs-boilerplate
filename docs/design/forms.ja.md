@@ -255,7 +255,15 @@ React は action を始めた時点で reset を予約し、transition の commi
 
 **rhf の `register` はこれを防がない。** `register` が配るのは `name` / `onChange` / `onBlur` / `ref` で、`value` は配らない（非制御）。値は mount 時に `ref.value` へ書かれるだけで、同じ要素への 2 回目以降の ref 呼び出しは早期 return し、書き直さない。したがって reset のあと、rhf の内部状態は入力済みのままなのに DOM は空、という食い違いが起きうる。弾かれた送信のあとも残す欄は `value` を React が持つ形にする（`useState` で持つ、または rhf なら `Controller` / `useController` で制御欄にする）。
 
+**`select`、ラジオ、チェックボックスは、React が値を持つだけでは足りません。** 文字の入力欄では、React は今の値を `value` 属性にも書き、リセットはその値へ戻ります。`select`、ラジオ、チェックボックスでは今の選択だけを更新するので、リセットすると、最初に表示したときの選択へ戻ります。React は選んだ値を持ったまま、画面には別の選択が出て、押し直すと画面に出ている方が送られます。たとえば、「減らす」を選んで失敗した操作が、「増やす」として送り直されます。native のコンポーネント（[`select-native`](../../src/components/design-system/form/select-native/)、[`radio-group-native`](../../src/components/design-system/form/radio-group-native/)、[`checkbox-native`](../../src/components/design-system/form/checkbox-native/)、[`switch-native`](../../src/components/design-system/form/switch-native/)、[`toggle-group-native`](../../src/components/design-system/form/toggle-group-native/)）は、`value` か `checked` を受け取ると選択を残します。素の `<select>` や `<input>` では残りません。
+
 **確かめ方**: 失敗を返す action を用意し、送信後に入力欄の中身が残っているかをブラウザーで見る。jsdom のテストは `FormData` の中身と文言しか見ていないことが多い。
+
+### form が `input` で再レンダリングすると、`select` で選んだ値が元へ戻る
+
+1 回の選択で、ブラウザーは `input`、`change` の順にイベントを出します。React の `select` の `onChange` が受けるのは `change` です。`<form>` の `onInput` で state を更新すると、新しい値が state に入る前に再レンダリングが起き、React は前の候補へ戻します。続く `change` は、戻った候補を読みます。form の側も `onChange` で受けてください。入力欄の `onChange` と同じイベントで動きます。
+
+**確かめ方**: 画面を開いて最初の操作として、本物のキーかポインターで候補を選びます。Playwright の `selectOption` は 2 つのイベントをスクリプトから出し、間に再レンダリングが入らないので、この不具合は現れません。
 
 ### `zodResolver` は `zod/mini` のスキーマを受け付けない
 
