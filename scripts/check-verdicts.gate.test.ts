@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -52,10 +52,11 @@ describe("static-checks の終了コード", () => {
       GITHUB_STEP_SUMMARY: join(logs, "summary.md"),
     });
 
-  it("全部通っていれば 0 で終え、結論の表を残す", async () => {
+  it("全部通っていれば 0 で終え、投稿する本文を残す", async () => {
     const logs = room();
 
     expect((await check(steps(), logs)).status).toBe(0);
+    expect(existsSync(join(logs, "report.md"))).toBe(true);
     expect(readFileSync(join(logs, "summary.md"), "utf8")).not.toBe("");
   });
 
@@ -65,7 +66,7 @@ describe("static-checks の終了コード", () => {
     expect((await check(steps(failed), room())).status).toBe(0);
   });
 
-  it.each(["failure", "skipped"])("必須の検査が %s なら 1 で終える", async (outcome) => {
+  it.each(["failure", "skipped"])("必須の検査が %s なら 1 で終え、本文も残す", async (outcome) => {
     const logs = room();
     const result = await check(steps({ typecheck: { outcome, outputs: {} } }), logs);
 
@@ -73,6 +74,7 @@ describe("static-checks の終了コード", () => {
       status: 1,
       output: expect.stringContaining("通っていない検査: typecheck"),
     });
+    expect(existsSync(join(logs, "report.md"))).toBe(true);
   });
 
   it("結論を読めなければ 2 で終える", async () => {

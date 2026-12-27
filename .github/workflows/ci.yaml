@@ -35,6 +35,11 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      # Reads the comment that is already there.
+      pull-requests: read
+    outputs:
+      needed: ${{ steps.need.outputs.needed }}
+      status: ${{ job.status }}
 
     env:
       LOGS: /tmp/static
@@ -303,6 +308,123 @@ jobs:
         env:
           STEPS: ${{ toJSON(steps) }}
         run: pnpm exec tsx scripts/static-checks
+
+      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      - name: Write the report when the preparation failed
+        if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
+        shell: bash
+        run: |
+          {
+            echo '準備が失敗したので、ほかの検査は走っていません。'
+            [ ! -f "${LOGS}/lockfile-drift.log" ] || tail -c 40000 "${LOGS}/lockfile-drift.log"
+          } > "${LOGS}/report.md"
+
+      - name: Decide whether the result needs a comment
+        id: need
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/comment-need
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          checks: >-
+            [{
+              "marker": "<!-- static-result -->",
+              "status": "${{ job.status }}"
+            }]
+
+      # `report` turns red when this is missing, so a failed transfer stays out of the verdict.
+      - name: Hand the report to the posting job
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.need.outputs.needed != '' && steps.need.outputs.needed != '[]' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: static-report
+          path: ${{ env.LOGS }}/report.md
+          retention-days: 1
+          if-no-files-found: error
+
+  # Posts the result of `static`, and starts only when there is something to post or an earlier
+  # red comment to settle. It holds the write permission, so it runs no code of the pull request:
+  # it checks out the base, installs nothing, and reads the report as text.
+  report:
+    needs: static
+    # An empty `needed` means `static` was cut off. A fork and Dependabot get a read-only token.
+    if: >-
+      ${{
+        !cancelled()
+        && needs.static.outputs.needed != ''
+        && needs.static.outputs.needed != '[]'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Take the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: static-report
+          path: ${{ runner.temp }}/static-report
+
+      # A run that is no longer the newest would overwrite the comment with an old result.
+      - name: Check that the pull request still points at this commit
+        id: head
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+
+          if [ "${current}" = "${HEAD_SHA}" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit was pushed; leaving the comment to its run.'
+          fi
+
+      - name: Comment the result on PR
+        if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: '<!-- static-result -->'
+          status: ${{ needs.static.outputs.status }}
+          title: >-
+            ${{ needs.static.outputs.status == 'success' && '## ✅ Static checks: PASS' || '## ❌ Static checks: FAIL' }}
+          body-file: ${{ runner.temp }}/static-report/report.md
+          details-summary: 'static checks log'
 
   # The one verdict for the pull request: `static`, and the other workflows that ran for the same
   # commit. How it decides is in `scripts/ci-gate/README.md`.

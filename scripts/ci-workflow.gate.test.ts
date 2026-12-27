@@ -259,6 +259,123 @@ describe("個別の workflow との対応", () => {
   );
 });
 
+describe("ci.yaml の report", () => {
+  const report = job(ci, "report");
+  const post = report.steps.find(({ uses }) => uses === "./.github/actions/upsert-pr-comment");
+
+  it("書き込みの権限を持つので、base だけを取り出し、決めた action のほかは何も走らせない", () => {
+    const uses = report.steps.flatMap(({ uses: action }) => action?.split("@")[0] ?? []);
+    const checkout = report.steps.find(({ uses: action }) =>
+      action?.startsWith("actions/checkout@"),
+    );
+
+    expect(report.permissions).toEqual({ contents: "read", "pull-requests": "write" });
+    expect(uses).toEqual([
+      "bullfrogsec/bullfrog",
+      "actions/checkout",
+      "actions/download-artifact",
+      "./.github/actions/upsert-pr-comment",
+    ]);
+    expect(checkout?.with?.["ref"]).toBe(`\${{ github.event.pull_request.base.sha }}`);
+  });
+
+  it("命令を走らせる step は、PR の head を読む 1 つだけで、受け取った本文に触らない", () => {
+    const running = report.steps.filter(({ run }) => run !== undefined);
+
+    expect(running.map(({ id }) => id)).toEqual(["head"]);
+    expect(running[0]?.run?.match(/\$\{?\w+/g)?.toSorted()).toEqual(
+      [
+        "${GITHUB_REPOSITORY",
+        "${PR_NUMBER",
+        "${current",
+        "${HEAD_SHA",
+        "$GITHUB_OUTPUT",
+      ].toSorted(),
+    );
+  });
+
+  it("受け取った本文は、取り出した木の外に置き、書式を解釈させない", () => {
+    const download = report.steps.find(({ uses }) =>
+      uses?.startsWith("actions/download-artifact@"),
+    );
+
+    const upload = staticJob.steps.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+
+    // 投稿は結論ではないので、渡せなくても static を落とさない。
+    expect(upload?.["continue-on-error"]).toBe(true);
+    expect(download?.with?.["name"]).toBe(upload?.with?.["name"]);
+    expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/static-report`);
+    expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/static-report/report.md`);
+    expect(post?.with).not.toHaveProperty("body-sanitized");
+    expect(post?.with).not.toHaveProperty("notes-file");
+  });
+
+  it("PR の head が進んでいれば、古い結果を投稿しない", () => {
+    expect(post?.if).toBe("steps.head.outputs.current == 'true'");
+    expect(report.steps.find(({ id }) => id === "head")?.env?.["HEAD_SHA"]).toBe(
+      `\${{ github.event.pull_request.head.sha }}`,
+    );
+  });
+
+  it.each([
+    ["同じなら、投稿してよいと答える", "abc", "current=true\n"],
+    ["進んでいれば、何も答えない", "def", ""],
+  ])("PR の head が%s", (_name, current, expected) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-report-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const output = join(room, "output");
+    writeFileSync(output, "");
+    writeFileSync(
+      join(room, "gh"),
+      `#!/bin/bash\n[ "$*" = "api repos/owner/name/pulls/42 --jq .head.sha" ] || exit 1\necho ${current}\n`,
+    );
+    chmodSync(join(room, "gh"), 0o755);
+
+    const script = report.steps.find(({ id }) => id === "head")?.run ?? "exit 1";
+    const { status } = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+      env: {
+        NODE_ENV: "test",
+        PATH: `${room}:/usr/bin:/bin`,
+        GITHUB_REPOSITORY: "owner/name",
+        GITHUB_OUTPUT: output,
+        PR_NUMBER: "42",
+        HEAD_SHA: "abc",
+      },
+    });
+
+    expect(status).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(expected);
+  });
+
+  it("投稿の要否を決める側と、投稿する側が、同じ job の結論を読む", () => {
+    const status = `\${{ job.status }}`;
+
+    expect(step("need")?.with?.["checks"]).toContain(`"status": "${status}"`);
+    expect(staticJob.outputs?.["status"]).toBe(status);
+    expect(post?.with?.["status"]).toBe(`\${{ needs.static.outputs.status }}`);
+  });
+
+  it("投稿の要否を決める側と、投稿する側が、同じ marker を使う", () => {
+    const marker = post?.with?.["marker"];
+
+    expect(marker).toMatch(/^<!-- [a-z0-9-]+ -->$/);
+    expect(step("need")?.with?.["checks"]).toContain(`"marker": "${marker}"`);
+  });
+
+  it("投稿するものがあるときだけ起動し、打ち切られた実行、fork、Dependabot では起動しない", () => {
+    expect(staticJob.outputs?.["needed"]).toBe(`\${{ steps.need.outputs.needed }}`);
+    expect(report.if?.replaceAll(/\s+/g, " ").trim()).toBe(
+      [
+        `\${{ !cancelled()`,
+        "needs.static.outputs.needed != ''",
+        "needs.static.outputs.needed != '[]'",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "github.event.pull_request.user.login != 'dependabot[bot]' }}",
+      ].join(" && "),
+    );
+  });
+});
+
 /** 結果を読む形の `ci-gate`。 */
 // boilerplate-only:replace-begin
 const reading = job(
