@@ -47,6 +47,8 @@ const CANCELLED: ReadonlySet<string> = new Set([
   "net::ERR_ABORTED",
   // Firefox
   "NS_BINDING_ABORTED",
+  // Firefox。応答が始まった後に、ページが本文を捨てた
+  "NS_BASE_STREAM_CLOSED",
   // WebKit
   "Load request cancelled",
 ]);
