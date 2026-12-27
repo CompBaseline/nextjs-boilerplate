@@ -2,8 +2,9 @@
 
 // 送出された所見を期間ぶん集め、順位を付け、着地した改善を測り直す入口。
 //
-//   closed-loop-weekly                            直近 7 日
+//   closed-loop-weekly                            直前に終わった月曜から日曜（JST）
 //   closed-loop-weekly --from A --to B            期間を指定する
+//   closed-loop-weekly --event                    期間を GitHub Actions のイベントから読む
 //   closed-loop-weekly --consolidate              関心へ畳む（issue を作って大元を閉じる）
 //
 // **再計測はこのループの必須の段である**。省略した時点でループは蓄積器へ退化し、効かなかった改善も環境に残り続ける。
@@ -11,8 +12,10 @@
 // ここは記録を読み直さない。読むのは issue に書かれた観測だけである —— 記録は手元にしか無く、
 // 週次が動く時点では別の機械かもしれない。
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 
 import { errorMessage } from "../../lib/error-message.js";
 import { issueRefs } from "../format.js";
@@ -30,6 +33,7 @@ import {
 } from "../integration.js";
 import { parseObservation } from "../observation.js";
 import { resolvePeriod, toEpochSec, withinPeriod } from "../period.js";
+import { eventPeriod } from "../period-event.js";
 import {
   CHECKOUT_UNREADABLE,
   gitEnv,
@@ -53,15 +57,43 @@ const CONSOLIDATE_TIMEOUT_MS = 180_000;
 const GITHUB_TIMEOUT_MS = 15_000;
 
 /**
- * コマンドラインの `--<name> <値>` を読む。
+ * コマンドラインの引数を読む。
  *
- * @param name - 引数の名前
- * @returns 直後の値。指定が無ければ `undefined`
+ * @returns 期間の両端と、関心へ畳むかどうか
+ * @throws 知らない引数か、値の無い指定があるとき
  */
-function flag(name: string): string | undefined {
-  const index = process.argv.indexOf(`--${name}`);
+function readOptions() {
+  try {
+    return parseArgs({
+      options: {
+        from: { type: "string" },
+        to: { type: "string" },
+        event: { type: "boolean", default: false },
+        consolidate: { type: "boolean", default: false },
+      },
+    }).values;
+  } catch {
+    throw new Error(
+      "引数を読めません。使えるのは --from <日付> / --to <日付> / --event / --consolidate です",
+    );
+  }
+}
 
-  return index >= 0 ? process.argv[index + 1] : undefined;
+/**
+ * 実行のきっかけになった GitHub Actions のイベントを読む。
+ *
+ * @remarks
+ * 手動実行の入力は、確かめた日付だけがログに出るよう、引数や環境変数では受け取りません。
+ *
+ * @returns イベントのファイルの中身
+ * @throws イベントのファイルを読めないとき
+ */
+function readEvent(): string {
+  try {
+    return fs.readFileSync(process.env["GITHUB_EVENT_PATH"] ?? "", "utf8");
+  } catch {
+    throw new Error("--event は GitHub Actions の中だけで使えます");
+  }
 }
 
 /**
@@ -225,7 +257,14 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
  * @throws 送出先を導けないとき、期間の指定が読めないとき
  */
 function main(): void {
-  const period = resolvePeriod(flag("from"), flag("to"), Math.floor(Date.now() / 1000));
+  const { from, to, event, consolidate: shouldConsolidate } = readOptions();
+
+  if (event && (from !== undefined || to !== undefined)) {
+    throw new Error("--event は --from / --to と一緒に使えません");
+  }
+
+  const asked = event ? eventPeriod(readEvent()) : { from, to };
+  const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
   const slug = repoSlug();
   const history = fetchWeeklyHistory(slug, gh);
   if (!history.complete) {
@@ -282,7 +321,7 @@ function main(): void {
 
   // 畳み込みは明示したときだけ走らせる。既定を読むだけに保つのは、issue を作って閉じる副作用が
   // 既定に入ると、意図しない畳み込みが起きたときに気づく人がいないため。
-  if (!process.argv.includes("--consolidate")) {
+  if (!shouldConsolidate) {
     return;
   }
 
