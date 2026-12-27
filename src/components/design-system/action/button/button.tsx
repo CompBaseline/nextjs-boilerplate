@@ -177,7 +177,7 @@ export function Button({
       {...props}
       {...(pending ? { "aria-busy": true, "aria-label": pendingLabel ?? props["aria-label"] } : {})}
       aria-disabled={inert || undefined}
-      ref={inert ? holdPressWith(ref) : ref}
+      ref={inert ? (button: HTMLButtonElement) => holdPressWith(button, ref) : ref}
     >
       {pending ? (
         <>
@@ -212,30 +212,29 @@ function isTrue(value: ButtonProps["aria-disabled"]): boolean {
 }
 
 /**
- * 呼び出し側の ref を保ったまま、待つ間の押下を止める ref を作る。
+ * 呼び出し側の ref を保ったまま、待つ間の押下を止める。
  *
+ * @param button - 付いたボタン。
  * @param ref - 呼び出し側が渡した ref。
- * @returns ボタンが付いたときに押下を止め、外れたときに待ちの終わりを伝える ref。
+ * @returns ref が外れたときに、待ちの終わりを伝え、呼び出し側の ref を後始末する関数。
  */
-function holdPressWith(ref: Ref<HTMLButtonElement> | undefined) {
-  return (button: HTMLButtonElement) => {
-    const release = holdPress(button);
-    const cleanup = typeof ref === "function" ? ref(button) : undefined;
+function holdPressWith(button: HTMLButtonElement, ref: Ref<HTMLButtonElement> | undefined) {
+  const release = holdPress(button);
+  const cleanup = typeof ref === "function" ? ref(button) : undefined;
 
-    if (typeof ref === "object" && ref !== null) {
-      ref.current = button;
+  if (typeof ref === "object" && ref !== null) {
+    ref.current = button;
+  }
+
+  return () => {
+    release();
+
+    if (typeof cleanup === "function") {
+      cleanup();
+    } else if (typeof ref === "function") {
+      ref(null);
+    } else if (typeof ref === "object" && ref !== null) {
+      ref.current = null;
     }
-
-    return () => {
-      release();
-
-      if (typeof cleanup === "function") {
-        cleanup();
-      } else if (typeof ref === "function") {
-        ref(null);
-      } else if (typeof ref === "object" && ref !== null) {
-        ref.current = null;
-      }
-    };
   };
 }
