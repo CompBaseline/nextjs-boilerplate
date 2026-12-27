@@ -95,6 +95,9 @@ export type SubmissionOutcome =
   | { readonly kind: "refused" }
   | { readonly kind: "open" };
 
+/** 片付いた操作の、片付き方。 */
+export type Finish = Extract<SubmissionStop, "already-completed" | "already-ended">;
+
 const NO_CHANGE: RecordChange = { add: [], remove: [] };
 
 /**
@@ -144,6 +147,22 @@ export function viewOf(
 }
 
 /**
+ * 操作が、もう片付いているかを読む。
+ *
+ * @param records - 1 つの操作の記録
+ * @param viewer - 読む人と時刻
+ * @param ref - 見る操作
+ * @returns 成立したか、終わらせたか。どちらでもなければ null
+ */
+export function finishOf(
+  records: readonly SubmissionRecord[],
+  viewer: Viewer,
+  ref: string,
+): Finish | null {
+  return finishIn(read(records, viewer), ref);
+}
+
+/**
  * 送る前の記録を足す。前の操作が片付いていなければ止める。
  *
  * @param records - 1 つの操作の記録。ほかの人の分も含める
@@ -160,10 +179,8 @@ export function reserve(
 ): Reservation {
   const reading = read(records, viewer);
   const { ref } = request;
-  if (reading.completed.some((record) => record.ref === ref) || reading.shownRefs.has(ref)) {
-    return halted("already-completed");
-  }
-  if (reading.endedRefs.has(ref)) return halted("already-ended");
+  const finish = finishIn(reading, ref);
+  if (finish !== null) return halted(finish);
   if (reading.unsettled.some((other) => other !== ref)) return halted("unsettled");
   if (isOutdated(reading, request)) return halted("outdated");
   const earlier = reading.sent[0];
@@ -374,6 +391,21 @@ function read(records: readonly SubmissionRecord[], { person, now }: Viewer): Re
     marks: [...shownRefs].sort(),
     unsettled: [...new Set([...completed, ...sent].map(({ ref }) => ref))].sort(),
   };
+}
+
+/**
+ * 分けた記録から、操作がもう片付いているかを読む。
+ *
+ * @param reading - 分けた記録
+ * @param ref - 見る操作
+ * @returns 成立したか、終わらせたか。どちらでもなければ null
+ */
+function finishIn(reading: Reading, ref: string): Finish | null {
+  if (reading.completed.some((record) => record.ref === ref) || reading.shownRefs.has(ref)) {
+    return "already-completed";
+  }
+
+  return reading.endedRefs.has(ref) ? "already-ended" : null;
 }
 
 /**

@@ -146,6 +146,8 @@ export async function reserveResend(
   const desk = await openDesk(operation, screen.person);
   if (desk.kind === "halted") return desk.halt;
 
+  const finish = state.finishOf(desk.records, desk.viewer, screen.ref);
+  if (finish !== null) return desk.stopped(finish);
   const view = desk.view(screen.ref);
   if (view.state === "parallel") return desk.stopped("unsettled");
   const sent = desk.records.find(
