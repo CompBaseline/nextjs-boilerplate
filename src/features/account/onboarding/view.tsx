@@ -14,6 +14,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type { SafeReturnUrl } from "@/model/return-url";
+import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import type { Prefecture } from "@/model/user/user";
 
 import { registerAction } from "../actions";
@@ -21,7 +22,7 @@ import type { ProfileFormState } from "../form-state";
 import { ProfileSubmitButton } from "../ui/submit-button/submit-button";
 import { useAddressField } from "../use-address-field";
 import { useProfileFields } from "../use-profile-fields";
-import { REGISTRATION_ATTEMPT_FIELD, RETURN_URL_FIELD } from "./form-names";
+import { RETURN_URL_FIELD } from "./form-names";
 import { ADDRESS_FIELDS, BASICS_FIELDS, isStepComplete, STEP_IDS } from "./steps";
 import { RegistrationAddressSection } from "./ui/address-section/address-section";
 import { RegistrationBasicsSection } from "./ui/basics-section/basics-section";

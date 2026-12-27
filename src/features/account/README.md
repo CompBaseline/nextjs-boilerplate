@@ -61,6 +61,7 @@ operationIds used.
 | Registration | Per step | `Page/Account/Onboarding/{Default,AddressStep,ConfirmStepFilled}` |
 | | Showing errors | `Page/Account/Onboarding/ValidationErrors` |
 | | Autocomplete mechanism not working | `Page/Account/Onboarding/AddressUnavailable` |
+| | Continuing sign-in after registration | `Features/Account/Onboarding/ContinueForm/{Default,Retry}` |
 | | Outcome of the registration not known (the steps cannot be left) | `Page/Account/Onboarding/OutcomeOpen` |
 
 error is taken by the route's `error` boundary (`src/app/(shop)/mypage/error.tsx` and
@@ -112,6 +113,7 @@ the same rules**, so the input fields and validation pieces sit directly under t
 | `onboarding/ui/basics-section/` | The name and contact step |
 | `onboarding/ui/address-section/` | The address step. Wires up autocomplete from the postal code |
 | `onboarding/ui/confirm-section/` | The confirmation step. Holds no input fields and reads back the values to send |
+| `onboarding/ui/continue-form/` | The operation that continues sign-in once registration is confirmed, and the notice shown on a retry |
 | `onboarding/ui/skeleton/` | The registration loading UI |
 | `account.fixture.ts` | Fixed values read by stories and tests |
 

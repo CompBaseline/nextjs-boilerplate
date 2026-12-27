@@ -55,6 +55,7 @@
 | 登録 | 段ごと | `Page/Account/Onboarding/{Default,AddressStep,ConfirmStepFilled}` |
 | | 誤りを見せている | `Page/Account/Onboarding/ValidationErrors` |
 | | 補完の機構が動いていない | `Page/Account/Onboarding/AddressUnavailable` |
+| | 登録の後にログインを続ける | `Features/Account/Onboarding/ContinueForm/{Default,Retry}` |
 | | 登録の結果が分からない（段を動けない） | `Page/Account/Onboarding/OutcomeOpen` |
 
 error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
@@ -106,6 +107,7 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 | `onboarding/ui/basics-section/` | 名前と連絡先の段 |
 | `onboarding/ui/address-section/` | 住所の段。郵便番号からの補完をここが配線する |
 | `onboarding/ui/confirm-section/` | 確認の段。入力欄を持たず、送る値を読み返す |
+| `onboarding/ui/continue-form/` | 登録の確認後にログインを続ける操作と、再試行のときの案内 |
 | `onboarding/ui/skeleton/` | 登録のローディング表示 |
 | `account.fixture.ts` | story とテストが読む固定値 |
 

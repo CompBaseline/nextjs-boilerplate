@@ -10,4 +10,3 @@
  * client bundle へ載ります。
  */
 export const RETURN_URL_FIELD = "returnUrl";
-export const REGISTRATION_ATTEMPT_FIELD = "attempt";

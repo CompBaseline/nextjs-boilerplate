@@ -127,6 +127,34 @@ describe("GET", () => {
     expect(startAuthorization).not.toHaveBeenCalled();
   });
 
+  it("登録待ちでも、準備の要求なら試行を準備してログインへ戻す", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    prepareBrowserAttempt.mockResolvedValue("browser");
+    browserAttemptContext.mockResolvedValue({ stage: "pending" });
+    const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=1"));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(prepareBrowserAttempt).toHaveBeenCalledOnce();
+  });
+
+  it("準備の値が 1 でなければ、登録待ちを登録画面へ送る", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    prepareBrowserAttempt.mockResolvedValue("browser");
+    browserAttemptContext.mockResolvedValue({ stage: "pending" });
+    const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=0"));
+    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+  });
+
+  it.each(["/account", "/"])(
+    "復帰先に %s を指定した要求では、指定があったことを一時状態に残す",
+    async (returnUrl) => {
+      const query = new URLSearchParams({ returnUrl });
+      await GET(new Request(`http://localhost:3000/api/auth/login?${query}`));
+
+      expect(storeTransaction).toHaveBeenCalledWith({ ...transaction, hasReturnUrl: true });
+    },
+  );
+
   // ----- 異常系 -----
   it.each([
     { origin: false, site: "same-origin" },
@@ -141,10 +169,10 @@ describe("GET", () => {
     expect(prepareBrowserAttempt).not.toHaveBeenCalled();
   });
 
-  it("試行を準備できなければ 503 を返す", async () => {
+  it.each(["", "?prepare=1"])("試行を準備できなければ 503 を返す（条件「%s」）", async (query) => {
     ownedSignInEnabled.mockReturnValue(true);
     prepareBrowserAttempt.mockResolvedValue(null);
-    const response = await GET(new Request("http://localhost:3000/api/auth/login"));
+    const response = await GET(new Request(`http://localhost:3000/api/auth/login${query}`));
     expect(response.status).toBe(503);
     expect(startAuthorization).not.toHaveBeenCalled();
   });

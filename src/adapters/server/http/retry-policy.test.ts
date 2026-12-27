@@ -6,6 +6,7 @@ import {
   isRetryableOutcome,
   leavesAttemptOutcomeOpen,
   retryAfterDelayMs,
+  tallyAttempt,
   toErrorKind,
   yieldsToOpenAttempt,
 } from "./retry-policy";
@@ -60,6 +61,27 @@ describe("isRetryableOutcome", () => {
 
   it("成功応答を対象から外す", () => {
     expect(isRetryableOutcome({ status: 200 })).toBe(false);
+  });
+});
+
+describe("tallyAttempt", () => {
+  // ----- 正常系 -----
+  it.each([200, 204, 304, 400, 401, 403, 404, 409, 422, 428, 430, 499])(
+    "%s は、遮断器と予算の両方で成功に数える",
+    (status) => {
+      expect(tallyAttempt({ status })).toEqual({ breaker: true, budget: true });
+    },
+  );
+  // ----- 異常系 -----
+  it("429 は、遮断器では数えず、予算では失敗に数える", () => {
+    expect(tallyAttempt({ status: 429 })).toEqual({ breaker: null, budget: false });
+  });
+
+  it.each([undefined, 500, 501, 503])("%s は、遮断器と予算の両方で失敗に数える", (status) => {
+    expect(tallyAttempt(status === undefined ? {} : { status })).toEqual({
+      breaker: false,
+      budget: false,
+    });
   });
 });
 

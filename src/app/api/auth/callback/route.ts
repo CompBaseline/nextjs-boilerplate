@@ -18,6 +18,7 @@ import { readSignInForm } from "@/adapters/server/http/form-request"; // sample:
 import { isUnauthenticated } from "@/errors/app-error"; // sample:line
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { toSafeReturnUrl } from "@/model/return-url";
+import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration"; // sample:line
 
 /** 認証をやり直させる先。 */
 const LOGIN_PATH = "/login";
@@ -133,7 +134,7 @@ export async function POST(request: Request): Promise<Response> {
   const form = await readSignInForm(request);
   if (typeof form === "number") return new Response(null, { status: form });
   if (form.size !== 1) return new Response(null, { status: 400 });
-  const attempt = form.get("attempt");
+  const attempt = form.get(REGISTRATION_ATTEMPT_FIELD);
   const generation = (await browserAttemptContext())?.generation;
   const pending = await verifyRegistrationSession();
   if (typeof attempt !== "string" || attempt !== pending?.attempt) {
