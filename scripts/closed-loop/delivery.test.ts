@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   deliveryAction,
-  ISSUE_PAGE_SIZE,
   isWindowId,
+  listedIssue,
+  matchIssues,
   parseCreateResponse,
   parseFailure,
-  parseIssuePage,
-  parseIssuePages,
 } from "./delivery";
+import { INTEGRATION_NOTICE } from "./integration";
 import { renderObservation } from "./observation";
 
 function title(id: string): string {
@@ -29,62 +29,24 @@ describe("isWindowId", () => {
   });
 });
 
-describe("parseIssuePage", () => {
-  const url = "https://api.github.com/repositories/1/issues?per_page=100";
-
-  it("行と、続きの位置を読む", () => {
-    const link = `<${url}&before=x>; rel="prev", <${url}&page=2&after=y%3D>; rel="next"`;
-
-    expect(parseIssuePage(`HTTP/2.0 200 OK\r\nLink: ${link}\r\n\r\n[1]`)).toEqual({
-      rows: [1],
-      after: "y%3D",
-    });
-  });
-
-  it("ヘッダーが何行に分かれていても、続きの位置を読む", () => {
-    const lines = `Link: <${url}&before=x>; rel="prev"\r\nlink: <${url}&after=y>; rel="next"`;
-
-    expect(parseIssuePage(`HTTP/2.0 200 OK\r\n${lines}\r\n\r\n[]`).after).toBe("y");
-  });
-
-  it("続きと別の関係のリンクは、続きの位置に数えない", () => {
-    const links = `<${url}&after=x>; rel="last", <${url}&after=y>; rel="next"`;
-
-    expect(parseIssuePage(`HTTP/2 200 OK\nLink: ${links}\n\n[]`).after).toBe("y");
-  });
-
-  it.each(["", `Link: <${url}&before=x>; rel="prev"\n`])(
-    "続きが無ければ、位置を返さない",
-    (link) => {
-      expect(parseIssuePage(`HTTP/2 200 OK\n${link}\n[]`)).toEqual({ rows: [], after: undefined });
-    },
-  );
-
+describe("listedIssue", () => {
   it.each([
-    ["ヘッダーの無い応答", "[]"],
-    ["本文の壊れた応答", "HTTP/2 200 OK\n\n["],
-    ["続きの位置の無い応答", `HTTP/2 200 OK\nLink: <${url}&page=2>; rel="next"\n\n[]`],
-    [
-      "関係を 1 つに決められない応答",
-      `HTTP/2 200 OK\nLink: <${url}&after=x>; rel="last next"\n\n[]`,
-    ],
-    ["リンクの形が決めたとおりでない応答", `HTTP/2 200 OK\nLink: <${url}&after=x>; rel=next\n\n[]`],
-    [
-      "続きの位置が 2 つある応答",
-      `HTTP/2 200 OK\nLink: <${url}&after=x>; rel="next"\nLink: <${url}&after=y>; rel="next"\n\n[]`,
-    ],
-  ])("%sを、一覧の終わりとみなさない", (_, response) => {
-    expect(() => parseIssuePage(response)).toThrow(SyntaxError);
+    null,
+    { number: 0, title: "無効", body: "" },
+    { number: 1.5, title: "無効", body: "" },
+    { number: 1, body: "" },
+    { number: 1, title: "無効", body: null },
+  ])("形が不明な issue を拒む", (issue) => {
+    expect(listedIssue.safeParse(issue).success).toBe(false);
   });
 });
 
-describe("parseIssuePages", () => {
-  it("旧形式と観測ブロックを全ページから読み、PR と無関係なタイトルを除く", () => {
-    const result = parseIssuePages([
+describe("matchIssues", () => {
+  it("旧形式と観測ブロックを全ページから読み、無関係なタイトルを除く", () => {
+    const result = matchIssues([
       [
-        { number: 1, title: title("w1234"), body: null },
-        { number: 2, title: `別件 ${title("w2")}`, body: null },
-        { number: 3, title: title("w3"), body: body("w3"), pull_request: {} },
+        { number: 1, title: title("w1234"), body: "" },
+        { number: 2, title: `別件 ${title("w2")}`, body: "" },
       ],
       [
         { number: 4, title: "変更されたタイトル", body: body("w123") },
@@ -99,35 +61,23 @@ describe("parseIssuePages", () => {
   });
 
   it("空ページは正常な一覧として読む", () => {
-    expect(parseIssuePages([[]]).numbers.size).toBe(0);
+    expect(matchIssues([[]]).numbers.size).toBe(0);
+  });
+
+  it("統合が作った issue は、題や本文が窓を指していても数えない", () => {
+    const written = `${INTEGRATION_NOTICE}\n\n${body("w1")}`;
+    const result = matchIssues([[{ number: 7, title: title("w1"), body: written }]]);
+
+    expect(result.numbers.size).toBe(0);
+    expect(result.conflicts.size).toBe(0);
   });
 
   it("ページをまたいで同じ Issue 番号の窓 ID が変わった場合は両方を保留する", () => {
-    const result = parseIssuePages([
-      [{ number: 12, title: title("w1"), body: null }],
-      [{ number: 12, title: title("w2"), body: null }],
+    const result = matchIssues([
+      [{ number: 12, title: title("w1"), body: "" }],
+      [{ number: 12, title: title("w2"), body: "" }],
     ]);
     expect([...result.conflicts]).toEqual(["w1", "w2"]);
-  });
-
-  it.each([
-    { pages: [] },
-    { pages: [null] },
-    {
-      pages: [
-        Array.from({ length: ISSUE_PAGE_SIZE + 1 }, (_, i) => ({
-          number: i + 1,
-          title: "無関係",
-          body: null,
-        })),
-      ],
-    },
-    { pages: [[null]] },
-    { pages: [[{ number: 0, title: "無効", body: null }]] },
-    { pages: [[{ number: 1, body: null }]] },
-    { pages: [[{ number: 1, title: "無効", body: {} }]] },
-  ])("形が不明な一覧を未送信の根拠にしない", ({ pages }) => {
-    expect(() => parseIssuePages(pages)).toThrow(SyntaxError);
   });
 });
 

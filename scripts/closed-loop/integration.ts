@@ -58,6 +58,9 @@ export function rollupTargets(sources: readonly RollupSource[]): readonly Rollup
   return sources.filter((source) => findingIn(source.sections[IMPROVEMENT_SECTION]) !== undefined);
 }
 
+/** 畳んだ先の issue の、本文の先頭。所見の issue と見分ける目印でもある。 */
+export const INTEGRATION_NOTICE = "<!-- 週次の統合が作成した。根拠は下の所見である -->";
+
 /**
  * 関心への分解をモデルへ求める問いを組み立てる。
  *
@@ -180,7 +183,7 @@ export function parseConcerns(
  */
 export function renderIntegrationBody(concern: Concern): string {
   return [
-    "<!-- 週次の統合が作成した。根拠は下の所見である -->",
+    INTEGRATION_NOTICE,
     "",
     drawModelProse(concern.body),
     "",

@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import { INTEGRATION_NOTICE } from "./integration.js";
 import { parseObservation } from "./observation.js";
 import { isIssueOf, issueNumberFrom } from "./remote.js";
 
@@ -44,6 +47,15 @@ export function isWindowId(value: string): boolean {
   return WINDOW_ID.test(value);
 }
 
+/** 照合に使う issue 1 件の形。 */
+export const listedIssue = z.object({
+  number: z.number().int().positive(),
+  title: z.string(),
+  body: z.string(),
+});
+
+type ListedIssue = z.infer<typeof listedIssue>;
+
 type IssueScan = {
   readonly numbers: Map<string, Set<number>>;
   readonly conflicts: Set<string>;
@@ -52,33 +64,20 @@ type IssueScan = {
 
 /**
  * Issue 1 件の窓 ID を照合し、番号の取り違えや矛盾を保留対象に記録する。
- * @param row - Issues API の一覧行
+ *
+ * @remarks
+ * 週次の統合が作った issue は、窓の送出先ではないので数えません。
+ *
+ * @param issue - 一覧の issue
  * @param scan - ページ間で引き継ぐ照合結果
- * @throws Issue の行を検証できない場合
  */
-function recordIssueMatch(row: unknown, scan: IssueScan): void {
-  if (typeof row !== "object" || row === null) {
-    throw new SyntaxError("Issue 一覧の行が不正です");
-  }
-  if ("pull_request" in row) return;
-
-  const number: unknown = Reflect.get(row, "number");
-  const title: unknown = Reflect.get(row, "title");
-  const body: unknown = Reflect.get(row, "body");
-  if (
-    typeof number !== "number" ||
-    !Number.isSafeInteger(number) ||
-    number < 1 ||
-    typeof title !== "string" ||
-    (body !== null && typeof body !== "string")
-  ) {
-    throw new SyntaxError("Issue 一覧の行が不正です");
-  }
+function recordIssueMatch({ number, title, body }: ListedIssue, scan: IssueScan): void {
+  if (body.startsWith(INTEGRATION_NOTICE)) return;
 
   const titleId = /^\[feedback\] 開発の窓 (w\d+(?:-[a-z0-9]+)?)(?:（\d{4}-\d{2}-\d{2}）)?$/.exec(
     title,
   )?.[1];
-  const bodyId = typeof body === "string" ? parseObservation(body)?.windowId : undefined;
+  const bodyId = parseObservation(body)?.windowId;
   const { numbers, conflicts, observed } = scan;
   if (titleId !== undefined && bodyId !== undefined && titleId !== bodyId) {
     conflicts.add(titleId);
@@ -102,61 +101,19 @@ function recordIssueMatch(row: unknown, scan: IssueScan): void {
 /** ヘッダー付きの HTTP 応答の、本文より前。 */
 const RESPONSE_HEADER = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/;
 
-/** 一覧の 1 ページに求める件数。 */
-export const ISSUE_PAGE_SIZE = 100;
-
-/** 応答が示す、別のページへのリンク 1 つ。 */
-const PAGE_LINK = /^<(?<url>[^<>]*)>; rel="(?<rel>[a-z]+)"$/;
-
 /**
- * 一覧の応答 1 回分から、行と続きの位置を読む。
+ * 一覧の issue を、窓 ID と issue 番号の対応へ変換する。
  *
- * @remarks
- * 続きは、GitHub が返す `after` の位置から読みます。ページの番号は先頭からの件数で数えるので、読む間に
- * 前の Issue が消えると、まだ読んでいない行が読み終えたページへずれます。
- *
- * リンクは、すべてが決めた形のときだけ読みます。1 つでも外れていれば、続きが無いとは言い切れません。
- *
- * @param response - ヘッダー付きの Issue 一覧の応答
- * @returns 行と、続きがあればその位置
- * @throws 応答の形が不正か、続きの有無と位置を 1 つに決められないとき
+ * @param pages - 確かめ終えたページの列
+ * @returns 完全一致する issue 番号と、対応が矛盾する窓 ID
  */
-export function parseIssuePage(response: string): {
-  readonly rows: unknown;
-  readonly after: string | undefined;
-} {
-  const header = RESPONSE_HEADER.exec(response)?.[0];
-  if (header === undefined) throw new SyntaxError("Issue 一覧の応答が不正です");
-  const links = (header.match(/^link:.*$/gim) ?? [])
-    .flatMap((line) => line.slice("link:".length).split(","))
-    .map((link) => PAGE_LINK.exec(link.trim())?.groups);
-  const next = links.filter((link) => link?.["rel"] === "next");
-  const after = /[?&]after=([^&]+)/.exec(next[0]?.["url"] ?? "")?.[1];
-  if (links.includes(undefined) || next.length > 1 || (next.length === 1 && after === undefined)) {
-    throw new SyntaxError("Issue 一覧の続きの位置を読めません");
-  }
-
-  return { rows: JSON.parse(response.slice(header.length)), after };
-}
-
-/**
- * GitHub の全ページ応答を、窓 ID と Issue 番号の対応へ変換する。
- * @param pages - ページ単位の GitHub Issues API 応答
- * @returns 完全一致する Issue 番号と、対応が矛盾する窓 ID
- * @throws 一覧の形式が不正で、未送出かどうかを判定できないとき
- */
-export function parseIssuePages(pages: Iterable<unknown>): IssueMatches {
+export function matchIssues(pages: Iterable<readonly ListedIssue[]>): IssueMatches {
   const scan: IssueScan = { numbers: new Map(), conflicts: new Set(), observed: new Map() };
-  let fetched = false;
 
   for (const page of pages) {
-    fetched = true;
-    if (!Array.isArray(page) || page.length > ISSUE_PAGE_SIZE)
-      throw new SyntaxError("Issue のページが不正です");
-    for (const row of page) recordIssueMatch(row, scan);
+    for (const issue of page) recordIssueMatch(issue, scan);
   }
 
-  if (!fetched) throw new SyntaxError("Issue 一覧が不正です");
   return { numbers: scan.numbers, conflicts: scan.conflicts };
 }
 

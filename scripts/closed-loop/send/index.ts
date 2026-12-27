@@ -25,14 +25,15 @@ import {
   type DeliveryFailure,
   deliveryAction,
   type FailureStage,
-  ISSUE_PAGE_SIZE,
+  type IssueMatches,
   isWindowId,
+  listedIssue,
+  matchIssues,
   parseCreateResponse,
   parseFailure,
-  parseIssuePage,
-  parseIssuePages,
 } from "../delivery.js";
 import { issueTitle, renderIssueBody } from "../issue.js";
+import { readIssuePages } from "../issue-pages.js";
 import { marksReader } from "../marks-reader.js";
 import { type ClosedLoopWindow, readableWindows, toWorktreePaths } from "../marks-store.js";
 import { hasEntry, readRegularFile } from "../regular-file.js";
@@ -366,34 +367,25 @@ function confirmName(slug: string): void {
 }
 
 /**
- * 照合に必要な全状態の Issue を、制限付きの応答単位で取得する。
- *
- * @remarks
- * 1 回の応答は、`gh` にヘッダーも出させて読みます。続きの位置がヘッダーにあるためです。
+ * 既にある issue を、開いているものも閉じたものも最後まで読み、窓と照合する。
  *
  * @param slug - origin に由来する送出先
- * @returns 最後まで取得する Issue のページ列
- * @throws 完全なページを取得できないとき
+ * @returns 窓 ID と issue 番号の対応
+ * @throws 一覧を最後まで読めないとき
  */
-function* issuePages(slug: string): Generator<unknown> {
-  const endpoint = `repos/${slug}/issues?state=all&sort=created&direction=asc&per_page=${ISSUE_PAGE_SIZE}`;
-  let after: string | undefined;
-
-  do {
-    const page = parseIssuePage(
-      gh([
-        "api",
-        "--hostname",
-        "github.com",
-        "--method",
-        "GET",
-        "--include",
-        after === undefined ? endpoint : `${endpoint}&after=${after}`,
-      ]),
-    );
-    yield page.rows;
-    after = page.after;
-  } while (after !== undefined);
+function lookUpIssues(slug: string): IssueMatches {
+  return matchIssues(
+    readIssuePages(
+      {
+        slug,
+        size: 100,
+        args: "states: [OPEN, CLOSED], orderBy: { field: CREATED_AT, direction: ASC }",
+        fields: "number title body",
+        issue: listedIssue,
+      },
+      gh,
+    ),
+  );
 }
 
 /**
@@ -666,7 +658,7 @@ function deliver(file: string): boolean {
       console.error(`送出済みか確かめられないので、確認待ちにしました: ${held.join(" ")}`);
     }
   }
-  const matches = atStage("lookup", () => parseIssuePages(issuePages(slug)));
+  const matches = atStage("lookup", () => lookUpIssues(slug));
   const repository = slug.toLowerCase();
   const actions = pending.map((candidate): PlannedDelivery => {
     const { window } = candidate;

@@ -1,31 +1,10 @@
 import { z } from "zod";
 
+import { IssuePagesError, readIssuePages } from "./issue-pages.js";
 import { ORIGIN_RENAMED } from "./remote.js";
 
 const MAX_PAGES = 50;
-
-const QUERY = `
-  query($owner: String!, $repo: String!, $cursor: String) {
-    repository(owner: $owner, name: $repo) {
-      nameWithOwner
-      issues(first: 50, after: $cursor, filterBy: { labels: ["feedback"] },
-             orderBy: { field: CREATED_AT, direction: DESC }) {
-        nodes {
-          number
-          body
-          createdAt
-          closedAt
-          stateReason
-          labels(first: 100) {
-            nodes { name }
-            pageInfo { hasNextPage }
-          }
-        }
-        pageInfo { hasNextPage endCursor }
-      }
-    }
-  }
-`;
+const PAGE_SIZE = 50;
 
 const issue = z.object({
   number: z.number().int().positive(),
@@ -36,19 +15,6 @@ const issue = z.object({
   labels: z.object({
     nodes: z.array(z.object({ name: z.string() })),
     pageInfo: z.object({ hasNextPage: z.literal(false) }),
-  }),
-});
-
-const response = z.object({
-  errors: z.array(z.unknown()).length(0).optional(),
-  data: z.object({
-    repository: z.object({
-      nameWithOwner: z.string(),
-      issues: z.object({
-        nodes: z.array(issue),
-        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().min(1).nullable() }),
-      }),
-    }),
   }),
 });
 
@@ -80,48 +46,42 @@ export function fetchWeeklyHistory(
   gh: (args: readonly string[]) => string,
   maxPages = MAX_PAGES,
 ): History {
-  const [owner, repo] = slug.split("/");
   const issues = new Map<number, Issue>();
-  const cursors = new Set<string>();
-  let cursor: string | null = null;
+  let pages = 0;
 
-  for (let page = 1; page <= maxPages; page += 1) {
-    try {
-      const raw: unknown = JSON.parse(
-        gh([
-          "api",
-          "graphql",
-          "-f",
-          `query=${QUERY}`,
-          "-f",
-          `owner=${owner}`,
-          "-f",
-          `repo=${repo}`,
-          ...(cursor === null ? [] : ["-f", `cursor=${cursor}`]),
-        ]),
-      );
-      const { nameWithOwner, issues: found } = response.parse(raw).data.repository;
-
-      if (nameWithOwner.toLowerCase() !== slug.toLowerCase()) {
-        return { complete: false, diagnostic: `何も書かずに止まりました。${ORIGIN_RENAMED}` };
-      }
-
-      const { nodes, pageInfo } = found;
-
+  try {
+    for (const nodes of readIssuePages(
+      {
+        slug,
+        size: PAGE_SIZE,
+        args: 'filterBy: { labels: ["feedback"] }, orderBy: { field: CREATED_AT, direction: DESC }',
+        fields: `number body createdAt closedAt stateReason
+          labels(first: 100) { nodes { name } pageInfo { hasNextPage } }`,
+        issue,
+        maxPages,
+      },
+      gh,
+    )) {
+      pages += 1;
       for (const item of nodes) issues.set(item.number, item);
-      if (!pageInfo.hasNextPage) return { complete: true, issues: [...issues.values()] };
-
-      cursor = pageInfo.endCursor;
-      if (cursor === null || cursors.has(cursor)) {
-        return incomplete(issues, `${page} ページ目の次ページを特定できません`);
-      }
-      cursors.add(cursor);
-    } catch {
-      return incomplete(issues, `${page} ページ目を取得または検証できません`);
     }
+  } catch (error) {
+    const reason = error instanceof IssuePagesError ? error.reason : "unreadable";
+    if (reason === "renamed") {
+      return { complete: false, diagnostic: `何も書かずに止まりました。${ORIGIN_RENAMED}` };
+    }
+
+    return incomplete(
+      issues,
+      {
+        cursor: `${pages} ページ目の次ページを特定できません`,
+        limit: `取得上限の ${maxPages} ページに達しました`,
+        unreadable: `${pages + 1} ページ目を取得または検証できません`,
+      }[reason],
+    );
   }
 
-  return incomplete(issues, `取得上限の ${maxPages} ページに達しました`);
+  return { complete: true, issues: [...issues.values()] };
 }
 
 /**

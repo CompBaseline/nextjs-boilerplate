@@ -32,7 +32,8 @@ const path = require("node:path");
 const fixture = process.env.FIXTURE_831;
 const file = (name) => path.join(fixture, name);
 const args = process.argv.slice(2);
-if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== "github.com") process.exit(99);
+const graphql = args[0] === "api" && args[1] === "graphql";
+if (args[0] !== "api" || args[graphql ? 2 : 1] !== "--hostname" || args[graphql ? 3 : 2] !== "github.com") process.exit(99);
 fs.appendFileSync(file("environments"), [process.env.GH_HOST, process.env.GH_PROMPT_DISABLED, process.env.GH_REPO ?? "-"].join(" ") + "\\n");
 if (process.env.GH_TOKEN !== "fixture") process.exit(98);
 const state = JSON.parse(fs.readFileSync(file("remote.json"), "utf8"));
@@ -43,13 +44,16 @@ if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
   }
   const renamed = fs.existsSync(file("renamed"));
   console.log(JSON.stringify({ full_name: renamed ? "example/renamed" : "Example/Mock-831" }));
-} else if (args.includes("GET")) {
-  const prefix = "repos/example/mock-831/issues?state=all&sort=created&direction=asc&per_page=100";
-  const endpoint = args.at(-1);
+} else if (graphql) {
+  const fields = args.slice(4).filter((arg, i) => i % 2 === 1 || arg !== "-f");
+  const { query, owner, repo, cursor, ...others } = Object.fromEntries(fields.map((field) => field.split(/=(.*)/s, 2)));
+  const asked = query.replaceAll(/\\s+/g, " ");
+  const expected = "issues(first: 100, after: $cursor, states: [OPEN, CLOSED], orderBy: { field: CREATED_AT, direction: ASC })";
+  if (!asked.includes("repository(owner: $owner, name: $repo)") || !asked.includes(expected)) process.exit(97);
+  if (owner !== "example" || repo !== "mock-831" || Object.keys(others).length > 0) process.exit(97);
   const cursors = fs.existsSync(file("cursors")) ? JSON.parse(fs.readFileSync(file("cursors"), "utf8")) : {};
-  const after = cursors[endpoint.slice(prefix.length + "&after=".length)] ?? 0;
-  if (!endpoint.startsWith(prefix) || (endpoint !== prefix && after === 0)) process.exit(99);
-  if (!args.includes("--include")) process.exit(97);
+  const after = cursor === undefined ? 0 : cursors[cursor];
+  if (after === undefined) process.exit(99);
   fs.appendFileSync(file("lookups"), "GET " + after + "\\n");
   if (fs.existsSync(file("deny-get"))) {
     console.error("SECRET_TOKEN_AND_RAW_BODY");
@@ -57,10 +61,18 @@ if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
   }
   const rest = state.filter((issue) => !issue.hidden && issue.number > after);
   const rows = rest.slice(0, fs.existsSync(file("crowded")) ? 101 : 100);
-  const cursor = require("node:crypto").randomUUID() + "%3D";
-  fs.writeFileSync(file("cursors"), JSON.stringify({ ...cursors, [cursor]: rows.at(-1)?.number }));
-  const link = "Link: <https://api.github.com/repositories/1/issues?page=2&after=" + cursor + '>; rel="next"\\r\\n';
-  process.stdout.write("HTTP/2.0 200 OK\\r\\n" + (rest.length > rows.length ? link : "") + "\\r\\n" + JSON.stringify(rows));
+  const endCursor = require("node:crypto").randomUUID() + "==";
+  fs.writeFileSync(file("cursors"), JSON.stringify({ ...cursors, [endCursor]: rows.at(-1)?.number }));
+  console.log(JSON.stringify({
+    ...(fs.existsSync(file("partial")) && { errors: [{ message: "SECRET_TOKEN_AND_RAW_BODY" }] }),
+    data: { repository: {
+      nameWithOwner: after > 0 && fs.existsSync(file("renamed-later")) ? "example/renamed" : "Example/Mock-831",
+      issues: {
+        nodes: rows.map(({ number, title, body }) => ({ number, title, body: body ?? "" })),
+        pageInfo: { hasNextPage: rest.length > rows.length, endCursor },
+      },
+    } },
+  }));
   if (after === 0 && fs.existsSync(file("change-after-first"))) {
     const added = { number: state.length + 1, title: "途中で増えた", body: null };
     fs.writeFileSync(file("remote.json"), JSON.stringify([...state.slice(1), added]));
@@ -117,6 +129,7 @@ function setup() {
   const failure = `${index}.failure`;
   mkdirSync(main);
   mkdirSync(bin);
+  symlinkSync(path.join(repo, "node_modules"), path.join(root, "node_modules"));
   writeFileSync(path.join(root, "remote.json"), "[]");
   writeFileSync(path.join(bin, "gh"), mockGh, { mode: 0o700 });
   writeFileSync(path.join(bin, "claude"), mockClaude, { mode: 0o700 });
@@ -452,6 +465,25 @@ ${transcript}
     expect(result.stderr).toContain("送出失敗: lookup");
     expect(fixture.lines("posts")).toEqual([]);
   });
+
+  it.each(["renamed-later", "partial"])(
+    "一覧の途中で %s になれば、読めたページを使わず、起票せずに止まる",
+    (state) => {
+      const fixture = setup();
+      fixture.mark("w1-partial");
+      fixture.setRemote(
+        Array.from({ length: 101 }, (_, i) => ({ number: i + 1, title: "無関係", body: null })),
+      );
+      fixture.touch(state);
+      const result = fixture.sender();
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("送出失敗: lookup");
+      expect(result.stderr + result.stdout).not.toMatch(/SECRET_TOKEN|example\/renamed/);
+      expect(fixture.lines("posts")).toEqual([]);
+      expect(existsSync(fixture.index)).toBe(false);
+    },
+  );
 
   it("手元の報告は、読めない打刻を待たずに、残りの窓を報告する", () => {
     const fixture = setup();
