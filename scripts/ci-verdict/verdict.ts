@@ -1,0 +1,208 @@
+// merge してよいかの決め方。規則は [README](README.md) が持つ。
+import {
+  currentRuns,
+  isSettling,
+  isUnfinished,
+  type Run,
+  type RunState,
+  workflowName,
+} from "../lib/actions-runs.js";
+import {
+  type Check,
+  CODE_SCANNING_APP,
+  type Evidence,
+  type Reading,
+  type Scan,
+} from "./answers.js";
+
+/** 承認のラベルが新しい run を始めるので、いちばん新しい run だけで決める workflow。 */
+export const APPROVAL_WORKFLOW = ".github/workflows/baseline-approval.yaml";
+
+/**
+ * PR で走査をして、code scanning へ報告を送る workflow。
+ *
+ * @remarks
+ * workflow との一致は [ci-verdict.gate.test.ts](../ci-verdict.gate.test.ts) が見る。
+ *
+ * GitHub は、秘密の値と同じ綴りを step の名前でも伏せる。伏せられる名前は使えない。
+ */
+export const SCANS: readonly Scan[] = [
+  {
+    workflow: ".github/workflows/bearer.yaml",
+    job: "bearer",
+    step: "Require the SARIF to exist",
+    check: "Bearer",
+  },
+  {
+    workflow: ".github/workflows/codeql.yaml",
+    job: "codeql",
+    step: "Perform CodeQL Analysis",
+    check: "CodeQL",
+  },
+  {
+    workflow: ".github/workflows/devskim.yaml",
+    job: "devskim",
+    step: "Require the SARIF to exist",
+    check: "devskim",
+  },
+  {
+    workflow: ".github/workflows/sast.yaml",
+    job: "sast",
+    step: "Run the SAST gate",
+    check: "Opengrep OSS",
+  },
+  {
+    workflow: ".github/workflows/sonarcloud.yaml",
+    job: "sonarcloud",
+    step: "Run the SonarCloud scan",
+    check: "SonarQube Cloud",
+  },
+];
+
+/** 通らない状態と、その呼び名。 */
+const BLOCKING: ReadonlyMap<RunState, string> = new Map([
+  ["failed", "失敗"],
+  ["cancelled", "取り消し"],
+  ["running", "未完了"],
+  ["waiting", "未完了"],
+]);
+
+/** 答え。 */
+export type Verdict = {
+  /** 確かめた head。 */
+  readonly head: string;
+  /** merge できない理由。無ければ、してよい。 */
+  readonly reasons: readonly string[];
+  /** 全体が飛ばされた検査の名前。 */
+  readonly skipped: readonly string[];
+};
+
+/**
+ * PR の番号を読む。
+ *
+ * @param value - 渡された値
+ * @returns 番号
+ * @throws 番号 1 つでないとき
+ */
+export function pullRequestNumber(value: string): number {
+  if (!/^[1-9]\d*$/.test(value)) throw new Error("PR に、番号を 1 つ渡してください");
+
+  return Number(value);
+}
+
+/**
+ * PR を merge してよいかを決める。
+ *
+ * @param evidence - 判定に使うものの全部
+ * @param now - いまの時刻（ミリ秒）
+ * @returns 答え
+ */
+export function verdictOf(
+  { reading, later, unreported, unresolved }: Evidence,
+  now: number,
+): Verdict {
+  const { pull, runs, checks, statuses } = reading;
+
+  return {
+    head: pull.head.sha,
+    reasons: [
+      ...pullReasons(reading),
+      ...runReasons(reading, now),
+      ...checks.flatMap(checkReasons),
+      ...statuses
+        .filter(({ state }) => state !== "success")
+        .map(({ context, state }) => `commit status が通っていません: ${context}（${state}）`),
+      ...unreported.map((name) => `走査をしたのに、結果の検査がありません: ${name}`),
+      ...(unresolved === 0 ? [] : [`未解決の会話があります: ${unresolved} 件`]),
+      ...(JSON.stringify(reading) === JSON.stringify(later)
+        ? []
+        : ["読んでいる間に、PR か run か検査が変わりました。もう一度走らせてください"]),
+    ],
+    skipped: [
+      ...runs.filter(({ state }) => state === "skipped").map(workflowName),
+      ...checks.filter(({ state }) => state === "skipped").map(({ name }) => name),
+    ],
+  };
+}
+
+/**
+ * PR の状態から、merge できない理由を集める。
+ *
+ * @param reading - 読んだ結果
+ * @returns 理由
+ */
+function pullReasons({ pull, behind }: Reading): readonly string[] {
+  return [
+    ...(pull.open ? [] : [`#${pull.number} は閉じています`]),
+    ...(pull.mergeability === "conflicting" ? ["base と衝突しています"] : []),
+    ...(pull.mergeability === "undecided"
+      ? ["base と衝突しているかを、GitHub がまだ計算しています"]
+      : []),
+    ...(behind === 0 ? [] : [`base より ${behind} コミット遅れています`]),
+  ];
+}
+
+/**
+ * GitHub Actions の run から、merge できない理由を集める。
+ *
+ * @param reading - 読んだ結果
+ * @param now - いまの時刻（ミリ秒）
+ * @returns 理由
+ */
+function runReasons({ runs, unowned }: Reading, now: number): readonly string[] {
+  if (runs.length === 0 && unowned.length === 0) return ["run がまだありません"];
+
+  return [
+    ...unowned.map((run) => `どの PR の run か決められません: ${labelOf(run)}`),
+    ...(isSettling([...runs, ...unowned], now)
+      ? ["いちばん新しい run が作られてから 2 分たっていないので、run が出そろっていません"]
+      : []),
+    ...decisive(runs).flatMap((run) => {
+      const problem = BLOCKING.get(run.state);
+      if (problem === undefined) return [];
+      const remedy = isUnfinished(run) ? "" : "。消すには、再実行するか、新しい commit を積みます";
+
+      return [`${problem}: ${labelOf(run)}${remedy}`];
+    }),
+  ];
+}
+
+/**
+ * 結論を数える run を選ぶ。
+ *
+ * @param runs - この PR の run
+ * @returns 選んだ run
+ */
+function decisive(runs: readonly Run[]): readonly Run[] {
+  const approvals = runs.filter(({ workflow }) => workflow === APPROVAL_WORKFLOW);
+  const others = runs.filter(({ workflow }) => workflow !== APPROVAL_WORKFLOW);
+
+  return [...others, ...currentRuns(approvals)];
+}
+
+/**
+ * GitHub Actions の外の検査 1 つから、merge できない理由を集める。
+ *
+ * @param check - 検査
+ * @returns 理由
+ */
+function checkReasons({ app, name, state, conclusion, annotations }: Check): readonly string[] {
+  const isScan = app === CODE_SCANNING_APP;
+  if (isScan && annotations > 0) return [`新しい指摘があります: ${name}（${annotations} 件）`];
+  if (isScan && state === "passed" && conclusion !== "success") {
+    return [`走査の結果を処理できていません: ${name}（${conclusion}）`];
+  }
+  const problem = BLOCKING.get(state);
+
+  return problem === undefined ? [] : [`${problem}: ${name}（${app}）`];
+}
+
+/**
+ * 人に見せる run の名前。
+ *
+ * @param run - run
+ * @returns workflow の名前と run の ID
+ */
+function labelOf(run: Run): string {
+  return `${workflowName(run)}（run ${run.id}）`;
+}

@@ -18,9 +18,8 @@ so a PR that was just resumed is not the first to be stopped. A PR that `ci-hold
 
 ## Reading the list
 
-- **Failed, cancelled and unfinished must all be 0 before a merge**, checks that are not required included.
-- **Checks that are not GitHub Actions runs are not in the list**, such as the ones an external analysis service posts.
-  Read `gh pr checks` for those.
+- **It does not say whether a PR may be merged.** Checks from outside GitHub Actions are not in the list. Use
+  [`make ci-verdict`](../ci-verdict/README.md) before a merge.
 - **A list read right after a push can miss runs.** GitHub registers them over time. `一覧は未確定` stays for two minutes after the newest
   run was created; read the list again once it is gone.
 - **A failed run stays counted even when a newer run of the same workflow passed.** Some workflows also start on a label and pass without
