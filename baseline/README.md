@@ -160,8 +160,9 @@ screens alike, because it compares two pointers of the one store. It can also pa
 - **What you write stays in the browser until it is posted.** It is saved as you type, separately for each image. An
   acceptance is dropped when that image changes; a comment stays, and the screen says that it was written for the previous
   image. Posting again does not repeat a comment that is already on the PR, and the list of accepted images alone is
-  not posted again unless it changed. A new comment always carries the current list. When the screen cannot tell whether a comment reached GitHub, it does not send it again: look
-  at the PR, and restart the command if the comment is not there.
+  not posted again unless it changed. Withdrawing every acceptance is a change too, so that list can be posted with
+  nothing accepted. A new comment always carries the current list. When the screen cannot tell whether a comment reached
+  GitHub, it does not send it again: look at the PR, and restart the command if the comment is not there.
 - **The header and the tab title show the name of the folder the command ran in**, so that screens started from
   different worktrees can be told apart.
 - **Posting is off when the command does not run in a terminal, and on any address other than `127.0.0.1` unless
