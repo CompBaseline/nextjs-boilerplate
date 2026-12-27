@@ -29,6 +29,7 @@ describe("outlivesCancellation", () => {
     ["always() && github.event_name == 'schedule' && (contains(a, b) || contains(c, d))", false],
     ["always() && (needs.a.result == 'x' || needs.b.result == 'x')", true],
     ["!cancelled()", false],
+    ["contains(inputs.label, '!cancelled()')", false],
     ["!cancelled() && github.event_name == 'pull_request'", false],
     ["github.event_name == 'push'", false],
     [undefined, false],

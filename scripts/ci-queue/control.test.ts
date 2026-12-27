@@ -202,13 +202,21 @@ const answering = (
 };
 
 /** 答えの組み合わせごとの、終わり方と、送ってよい run。 */
-type Verdict = readonly ["判定不能" | "待ち切る" | "読めない", readonly number[]];
+type Verdict = readonly ["済んだ" | "判定不能" | "待ち切る" | "読めない", readonly number[]];
 
 /** 終わり方を、止めるときの表と見比べられる形にする。 */
 const endingOf = (ending: Promise<Ending>): Promise<Verdict[0]> =>
   ending.then(
-    ({ message }) => (message.startsWith("判定不能") ? "判定不能" : "待ち切る"),
-    () => "読めない",
+    ({ settled, message }) => {
+      if (settled) return "済んだ";
+
+      return message.startsWith("判定不能") ? "判定不能" : "待ち切る";
+    },
+    (error) => {
+      expect(String(error)).toContain("がありません");
+
+      return "読めない";
+    },
   );
 
 /** 必ず読む run 1 と、答えに関わらず送れる run 5 があるときの、あるべき終わり方。 */
@@ -367,13 +375,10 @@ describe("hold", () => {
     expect(work.cancelled()).toEqual([]);
   });
 
-  it.each([
-    ["待つあいだの読み", 2],
-    ["全部の読み直し", 3],
-  ])("件数が合わない回を挟んだら、2 回続けて読むのを数え直す: %s", async (_, miscount) => {
+  it("件数が合わない回を挟んだら、2 回続けて読むのを数え直す", async () => {
     const work = desk({
       runs: [[run(1, { state: "passed" })]],
-      failure: (reading) => (reading === miscount ? miscounted : undefined),
+      failure: (reading) => (reading === 2 ? miscounted : undefined),
     });
 
     expect((await hold(work.value, 7, null)).settled).toBe(true);
@@ -690,6 +695,20 @@ describe("hold", () => {
     },
   );
 
+  it("ほかの PR の run だけが入れ替わっても、止め終わったと言う", async () => {
+    const mine = run(1, { state: "passed" });
+    const other = (id: number) => run(id, { pullRequests: [8] });
+    const work = desk({
+      runs: [
+        [mine, other(8)],
+        [mine, other(9)],
+      ],
+    });
+
+    expect((await hold(work.value, 7, null)).settled).toBe(true);
+    expect(work.wait).toHaveBeenCalledTimes(1);
+  });
+
   it("一覧に出る記録の run が入れ替わっただけなら、同じ顔ぶれとはみなさない", async () => {
     const both = [run(1, { state: "passed" }), run(2, { state: "passed" })];
     const [first, second] = both.map((done) => [done]);
@@ -795,6 +814,15 @@ describe("hold", () => {
     expect(short.saved).toEqual([]);
     await hold(just.value, 7, null);
     expect(just.cancelled()).toEqual([1, 2]);
+  });
+
+  it("同じ workflow の run が多ければ、その本数だけ読み直す見込みで、残りの回数を比べる", async () => {
+    const runs = [1, 2, 3].map((id) => run(id, { workflow: LINT }));
+    const enough = 6 * (3 + 12) + 18 * 12 + 3;
+    const work = desk({ runs: [runs], remaining: enough - 1 });
+
+    expect((await hold(work.value, 7, null)).message).toContain(`見込み ${enough} 回`);
+    expect(work.cancelled()).toEqual([]);
   });
 });
 
@@ -1265,6 +1293,26 @@ describe("resume", () => {
 
     expect(work.rerun()).toEqual([1]);
     expect([...readAt]).toEqual([0, 3, 18]);
+  });
+
+  it("待つあいだに、2 つの一覧が同じ run の違う状態を返したら、全部を読み直して決める", async () => {
+    const rival = run(9, { workflow: stopped(1).workflow });
+    const done = { ...rival, state: "passed" } as const;
+    const work = desk({
+      runs: [
+        [cancelled(1), rival],
+        [cancelled(1), done],
+      ],
+    });
+    const github = { ...work.value.github, unfinished: async () => [rival] };
+    const sentAt: number[] = [];
+    const rerun = async () => {
+      sentAt.push(work.wait.mock.calls.length);
+    };
+
+    await resume({ ...work.value, github: { ...github, rerun } }, 7, one);
+
+    expect(sentAt).toEqual([1]);
   });
 
   it("次の試行が見えるのを待つあいだは一覧だけを読み、終わったと言う前に全部を読み直す", async () => {

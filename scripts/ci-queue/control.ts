@@ -49,6 +49,9 @@ export type Desk = {
 /** 終わり方。`settled` は、頼んだことが済んだと確かめられたか。 */
 export type Ending = { readonly settled: boolean; readonly message: string };
 
+/** 一覧だけを見て、まだ待つと言えるか。 */
+type StaysBlocked = (glance: Glance) => boolean;
+
 /** 次の一手。 */
 type Step =
   /** 先頭から順に送る。 */
@@ -56,8 +59,8 @@ type Step =
   | {
       readonly kind: "wait";
       readonly otherwise: Ending;
-      /** 一覧だけを見て、まだ待つと言えるか。言えなければ、全部を読み直して決める。 */
-      readonly staysBlocked: (glance: Glance) => boolean;
+      /** 一覧だけを見て、まだ待つと言えるか。null なら、一覧だけでは決めず、次に全部を読み直す。 */
+      readonly staysBlocked: StaysBlocked | null;
     }
   | { readonly kind: "end"; readonly ending: Ending };
 
@@ -207,7 +210,7 @@ async function drive(desk: Desk, plan: Plan): Promise<Ending> {
 
   while (true) {
     const snapshot = await plan.reader.confirm(plan.record());
-    let staysBlocked: (glance: Glance) => boolean = () => false;
+    let staysBlocked: StaysBlocked | null = null;
     if (snapshot.kind === "undetermined") {
       if (snapshot.retryable === null) return unsettled(snapshot.reason);
       if (waits === POLLS) throw snapshot.retryable;
@@ -228,7 +231,12 @@ async function drive(desk: Desk, plan: Plan): Promise<Ending> {
       if (waits === POLLS) return step.otherwise;
       staysBlocked = step.staysBlocked;
     }
-    waits = await waitWhile(desk, plan, staysBlocked, waits);
+    if (staysBlocked === null) {
+      await desk.wait();
+      waits += 1;
+    } else {
+      waits = await waitWhile(desk, plan.reader, staysBlocked, waits);
+    }
   }
 }
 
@@ -267,10 +275,10 @@ async function sendAll(
 }
 
 /**
- * 一覧だけを見て、まだ待つと言えるあいだ待つ。
+ * 一覧だけを見て、まだ待つと言えるあいだ待つ。件数が合わない一覧は、待つ理由にも終える理由にもしない。
  *
  * @param desk - 外とのやりとり
- * @param plan - 止めるか再開するかで変わる所
+ * @param reader - 状態を読む関数の組
  * @param staysBlocked - まだ待つと言えるか
  * @param waits - これまでに待った回数
  * @returns 待ち終えた後の回数。上限まで
@@ -278,19 +286,30 @@ async function sendAll(
  */
 async function waitWhile(
   desk: Desk,
-  plan: Plan,
-  staysBlocked: (glance: Glance) => boolean,
+  reader: SnapshotReader,
+  staysBlocked: StaysBlocked,
   waits: number,
 ): Promise<number> {
   for (let count = waits + 1; count < POLLS; count += 1) {
     await desk.wait();
-    const glance = await plan.reader.glance();
-    if (glance === null) plan.onMiscount();
-    else if (!staysBlocked(glance)) return count;
+    const glance = await reader.glance();
+    if (glance !== null && (isMixed(glance) || !staysBlocked(glance))) return count;
   }
   await desk.wait();
 
   return POLLS;
+}
+
+/**
+ * 同じ run の行が、一覧によって違う状態を指すか。
+ *
+ * @param glance - 一覧だけの答え
+ * @returns 試行の番号か、終わったかが違う行があれば true
+ */
+function isMixed({ listed }: Glance): boolean {
+  return [...listed.values()].some(
+    (rows) => new Set(rows.map((run) => `${attemptKey(run)}/${isUnfinished(run)}`)).size > 1,
+  );
 }
 
 /**
@@ -307,7 +326,10 @@ async function shortageOf(
   { listed, runs }: Snapshot,
   unsent: readonly Run[],
 ): Promise<string | null> {
-  const readings = Math.ceil(unsent.length / BATCH) + FINAL_READINGS;
+  const sameWorkflow = unsent.map(
+    ({ workflow }) => unsent.filter((run) => run.workflow === workflow).length,
+  );
+  const readings = Math.max(Math.ceil(unsent.length / BATCH), ...sameWorkflow) + FINAL_READINGS;
   const targets = new Set([...listed.keys(), ...runs.map(({ id }) => id)]).size;
   const needed =
     readings * (targets + CALLS_PER_LISTING) + POLLS * CALLS_PER_LISTING + unsent.length;
@@ -384,7 +406,11 @@ function nextHold(snapshot: Snapshot, unsent: readonly Run[], progress: HoldProg
   }
 
   const members = coversAll(snapshot, progress)
-    ? [...snapshot.listed.keys()].sort((a, b) => a - b).join()
+    ? snapshot.runs
+        .map(({ id }) => id)
+        .filter((id) => snapshot.listed.has(id))
+        .sort((a, b) => a - b)
+        .join()
     : null;
   if (members !== null && progress.quiet === members) {
     return end(
@@ -400,7 +426,7 @@ function nextHold(snapshot: Snapshot, unsent: readonly Run[], progress: HoldProg
   return {
     kind: "wait",
     otherwise: unsettled(`#${pull.number} の run が出そろいません。一覧を読み直してください`),
-    staysBlocked: () => false,
+    staysBlocked: null,
   };
 }
 

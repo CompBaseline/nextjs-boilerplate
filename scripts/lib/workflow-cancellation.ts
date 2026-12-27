@@ -33,10 +33,11 @@ export function outlivesCancellation(condition: unknown): boolean {
     .replace(/^\s*\$\{\{|\}\}\s*$/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!STATUS_CHECK.test(expression)) return false;
-  const branches = hasTopLevelOr(expression.replace(TEXT_LITERAL, ""));
-  const rest = expression.replace(STOPS_WITH_RUN, "");
-  if (!branches && rest !== expression && !STATUS_CHECK.test(rest)) return false;
+  const code = expression.replace(TEXT_LITERAL, "");
+  if (!STATUS_CHECK.test(code)) return false;
+  const branches = hasTopLevelOr(code);
+  const rest = code.replace(STOPS_WITH_RUN, "");
+  if (!branches && rest !== code && !STATUS_CHECK.test(rest)) return false;
   if (!branches && SCHEDULE_ONLY.test(expression)) return false;
   if (branches || !ALWAYS_FIRST.test(expression) || NARROWING.test(expression)) {
     throw new Error(`取り消しの後に動くかを言い切れない if です: ${expression}`);

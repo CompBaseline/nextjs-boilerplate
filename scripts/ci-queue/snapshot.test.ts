@@ -235,6 +235,19 @@ describe("snapshotReader", () => {
     expect(await confirm(NOTHING)).toMatchObject(UNDETERMINED);
   });
 
+  it("前に読んだ run は、一覧の行が選ぶ条件から外れても、食い違いを見つける", async () => {
+    const { confirm } = reader(
+      [
+        { listed: [run(1)] },
+        { listed: [run(1, { workflow: LINT, attempt: 2 })], direct: [run(1, { state: "passed" })] },
+      ],
+      { isRelated: ({ workflow }) => workflow !== LINT },
+    );
+
+    expect(await confirm(NOTHING)).toMatchObject({ kind: "agreed" });
+    expect(await confirm(NOTHING)).toMatchObject(UNDETERMINED);
+  });
+
   it("同じ run の workflow が答えによって違えば、判定不能にする", async () => {
     const { confirm } = reader([{ listed: [run(1)], direct: [run(1, { workflow: LINT })] }]);
 

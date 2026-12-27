@@ -102,12 +102,16 @@ export function snapshotReader(
   scope: Scope,
 ): SnapshotReader {
   let latest: ReadonlyMap<number, Run> = new Map();
+  /** 一覧を読む。前にこの PR のものと読んだ run は、いまの行が条件に合わなくても残す。 */
+  const list = async () =>
+    relatedOf(await scope.list(), (run) => latest.has(run.id) || scope.isRelated(run));
+  /** PR を読み直し、進めてはいけない理由を返す。 */
   const refusal = async () => scope.refusalOf(await github.pullRequest(scope.pull.number));
 
   return {
     confirm: async (record) => {
       try {
-        const listed = relatedOf(await scope.list(), scope.isRelated);
+        const listed = await list();
         const direct = await readDirectly(github, scope.pull.head.sha, record, listed, latest);
         const { reason, own } = accept(direct, listed, record, latest, scope.pull.number);
         if (reason !== null) return undetermined(reason, null);
@@ -131,7 +135,7 @@ export function snapshotReader(
     },
     glance: async () => {
       try {
-        const listed = relatedOf(await scope.list(), scope.isRelated);
+        const listed = await list();
         const lingering = scope.readsJobs
           ? await lingeringJobs(github, [...listed.values()].flat())
           : null;
