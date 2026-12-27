@@ -10,7 +10,7 @@ export type ApproveToggleProps = {
   readonly accepted: boolean;
   /** 画像がまだ見えていないなど、承認できないか。 */
   readonly disabled: boolean;
-  /** 押したときに呼ぶ。承認できないときにも呼ぶ。 */
+  /** 押したときに呼ぶ。承認できないときは呼ばない。 */
   readonly onToggle: () => void;
 };
 
@@ -21,7 +21,7 @@ export function ApproveToggle({ accepted, disabled, onToggle }: ApproveTogglePro
       aria-disabled={disabled}
       aria-keyshortcuts="Enter"
       className={cn(
-        "h-20 px-4 text-base aria-disabled:opacity-50",
+        "h-20 px-4 text-base",
         accepted &&
           "bg-success text-success-foreground hover:bg-success hover:text-success-foreground",
       )}

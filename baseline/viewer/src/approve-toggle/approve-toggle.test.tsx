@@ -25,13 +25,15 @@ describe("ApproveToggle", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("使えないときは、そう伝える", () => {
-    render(<ApproveToggle accepted={false} disabled={true} onToggle={vi.fn()} />);
+  it("使えないときは、そう伝え、押しても呼ばない", async () => {
+    const onToggle = vi.fn();
+    render(<ApproveToggle accepted={false} disabled={true} onToggle={onToggle} />);
+    const button = screen.getByRole("button", { name: "承認（Enter）" });
 
-    expect(screen.getByRole("button", { name: "承認（Enter）" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    await userEvent.setup().click(button);
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
   it("Enter を押し続けて届いたものでは、押したことにしない", () => {

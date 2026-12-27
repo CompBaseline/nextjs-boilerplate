@@ -214,7 +214,6 @@ export function ImageCompare({
         <Button
           aria-disabled={selected === 0}
           aria-keyshortcuts="ArrowUp"
-          className="aria-disabled:opacity-50"
           onClick={moveUp}
           size="sm"
           type="button"
@@ -225,7 +224,6 @@ export function ImageCompare({
         <Button
           aria-disabled={following === undefined}
           aria-keyshortcuts="ArrowDown"
-          className="aria-disabled:opacity-50"
           onClick={moveDown}
           size="sm"
           type="button"

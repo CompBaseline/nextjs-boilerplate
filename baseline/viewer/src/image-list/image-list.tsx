@@ -95,7 +95,6 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
         <div className="flex items-center justify-between gap-2 border-border border-t p-2 text-sm">
           <Button
             aria-disabled={page.number === 1}
-            className="aria-disabled:opacity-50"
             onClick={showPrevious}
             size="sm"
             variant="outline"
@@ -107,7 +106,6 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
           </span>
           <Button
             aria-disabled={page.number === page.count}
-            className="aria-disabled:opacity-50"
             onClick={showNext}
             size="sm"
             variant="outline"
