@@ -1,5 +1,7 @@
-const PER_REF_GROUP = /-\$\{\{ github\.ref \}\}$/;
-const STATUS_CHECK = /(?<!!)\b(?:always|cancelled)\(\)/;
+// biome-ignore lint/suspicious/noTemplateCurlyInString: workflow の式の綴り
+const PER_REF_SUFFIX = "-${{ github.ref }}";
+const STATUS_CHECK = /\b(?:always|cancelled)\(\)/;
+const STOPS_WITH_RUN = /^!cancelled\(\)(?: && |$)/;
 const SCHEDULE_ONLY = /^always\(\) && github\.event_name == 'schedule'(?: |$)/;
 const ALWAYS_FIRST = /^always\(\)(?: && |$)/;
 const NARROWING = /cancelled\(\)|schedule/;
@@ -27,12 +29,14 @@ export function startsOnPullRequest(on: unknown): boolean {
  * @throws 取り消しの後に動くかを、言い切れない書き方のとき
  */
 export function outlivesCancellation(condition: unknown): boolean {
-  const expression = String(condition ?? "")
+  const expression = (typeof condition === "string" ? condition : JSON.stringify(condition ?? null))
     .replace(/^\s*\$\{\{|\}\}\s*$/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!STATUS_CHECK.test(expression)) return false;
   const branches = hasTopLevelOr(expression.replace(TEXT_LITERAL, ""));
+  const rest = expression.replace(STOPS_WITH_RUN, "");
+  if (!branches && rest !== expression && !STATUS_CHECK.test(rest)) return false;
   if (!branches && SCHEDULE_ONLY.test(expression)) return false;
   if (branches || !ALWAYS_FIRST.test(expression) || NARROWING.test(expression)) {
     throw new Error(`取り消しの後に動くかを言い切れない if です: ${expression}`);
@@ -54,7 +58,7 @@ export function sharesGroup(concurrency: unknown): boolean {
       ? concurrency.group
       : concurrency;
 
-  return typeof group !== "string" || !PER_REF_GROUP.test(group);
+  return typeof group !== "string" || !group.endsWith(PER_REF_SUFFIX);
 }
 
 /**

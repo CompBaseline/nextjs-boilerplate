@@ -29,6 +29,7 @@ describe("outlivesCancellation", () => {
     ["always() && github.event_name == 'schedule' && (contains(a, b) || contains(c, d))", false],
     ["always() && (needs.a.result == 'x' || needs.b.result == 'x')", true],
     ["!cancelled()", false],
+    ["!cancelled() && github.event_name == 'pull_request'", false],
     ["github.event_name == 'push'", false],
     [undefined, false],
   ])("%j の job が取り消しの後も動くかを答える", (condition, expected) => {
@@ -42,6 +43,9 @@ describe("outlivesCancellation", () => {
     "github.event_name == 'push' || always()",
     "always() || github.event_name == 'push'",
     "cancelled()",
+    "!cancelled() || github.event_name == 'pull_request'",
+    "!cancelled() && (github.event_name == 'push' || always())",
+    "!(cancelled())",
     "always() && github.event_name == 'schedule' || github.event_name == 'pull_request'",
     "always() && needs.a.result == 'x' || needs.b.result == 'x'",
     "always() && github.event_name == 'schedule' && a == '(' || b == ')'",
