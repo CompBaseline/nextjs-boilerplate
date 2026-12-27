@@ -212,13 +212,15 @@ jobs:
       # they agree on which of them goes on. An equal time goes to the stories.
       #
       # The attempt is part of the identity, because a rerun keeps the run id. What the steps
-      # below read is pinned to the attempts chosen here.
+      # below read is pinned to the attempts chosen here. A commit can also be the head of a
+      # pull request from a fork or from another branch, so only the runs of this branch count.
       - name: Decide whether this run is the one that retakes
         id: turn
         if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         shell: bash
@@ -236,13 +238,15 @@ jobs:
             esac
 
             run="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=1" \
-              --jq '.workflow_runs[0] // empty | "\(.id) \(.run_attempt) \(.status) \(.conclusion)"')"
+              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
+                | select(.head_branch == $ref and .head_repository.full_name == $repo)][0] // empty
+                | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.updated_at)"')"
             if [ -z "$run" ]; then
               echo "${kind}=absent" >> "$GITHUB_OUTPUT"
               continue
             fi
-            read -r id attempt status conclusion <<<"$run"
+            read -r id attempt status conclusion updated <<<"$run"
 
             if [ "$status" != 'completed' ]; then
               echo 'act=false' >> "$GITHUB_OUTPUT"
@@ -253,8 +257,10 @@ jobs:
             jobs="$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
             job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
-              | if . == null then "missing" else "\(.conclusion) \(.started_at)" end' <<<"$jobs")"
-            ended="$(jq -r '[.jobs[].completed_at // empty] | max // ""' <<<"$jobs")"
+              | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at)" end' <<<"$jobs")"
+            # A run cancelled before it created a job has no job to read an end time from.
+            ended="$(jq -r --arg updated "$updated" \
+              '[.jobs[].completed_at // empty] | max // $updated' <<<"$jobs")"
 
             # A run that was stopped may never have created the job. One that ran to its end
             # has it, unless the job was renamed.
@@ -264,7 +270,8 @@ jobs:
               exit 1
             fi
 
-            case "${job%% *}" in
+            read -r result since until <<<"$job"
+            case "$result" in
               success) verdict=passed ;;
               failure | timed_out) verdict=failed failed=true ;;
               *) verdict=stopped ;;
@@ -273,7 +280,8 @@ jobs:
             {
               echo "${kind}=${verdict}"
               echo "${kind}_run=${id}"
-              echo "${kind}_since=${job##* }"
+              echo "${kind}_since=${since}"
+              echo "${kind}_until=${until}"
             } >> "$GITHUB_OUTPUT"
 
             if [ -z "$last" ] || [[ "$ended" > "$last_ended" ]]; then
@@ -414,9 +422,9 @@ jobs:
       # report is not retaken — the full set instead would accept pixels no comment ever showed
       # a reviewer — and `unreported` puts on the pull request that its difference is unknown.
       #
-      # Artifacts of every attempt stay on the run, so only a report made after the job of the
-      # chosen attempt started is taken. Reading by name alone would pick up what an earlier
-      # attempt reported.
+      # Artifacts of every attempt stay on the run, so only a report made while the job of the
+      # chosen attempt ran is taken. Reading by name alone would pick up what an earlier
+      # attempt reported, or a rerun that started after the choice.
       #
       # A full retake reads the reports only to say which images were reported.
       - name: Download the reported differences
@@ -427,17 +435,25 @@ jobs:
           STORIES: ${{ steps.turn.outputs.stories }}
           STORIES_RUN: ${{ steps.turn.outputs.stories_run }}
           STORIES_SINCE: ${{ steps.turn.outputs.stories_since }}
+          STORIES_UNTIL: ${{ steps.turn.outputs.stories_until }}
           SCREENS: ${{ steps.turn.outputs.screens }}
           SCREENS_RUN: ${{ steps.turn.outputs.screens_run }}
           SCREENS_SINCE: ${{ steps.turn.outputs.screens_since }}
+          SCREENS_UNTIL: ${{ steps.turn.outputs.screens_until }}
         shell: bash
         run: |
           set -euo pipefail
 
           for kind in stories screens; do
             case "$kind" in
-              stories) verdict="$STORIES" run_id="$STORIES_RUN" since="$STORIES_SINCE" name=vrt ;;
-              screens) verdict="$SCREENS" run_id="$SCREENS_RUN" since="$SCREENS_SINCE" name=e2e ;;
+              stories)
+                verdict="$STORIES" run_id="$STORIES_RUN" name=vrt
+                since="$STORIES_SINCE" until="$STORIES_UNTIL"
+                ;;
+              screens)
+                verdict="$SCREENS" run_id="$SCREENS_RUN" name=e2e
+                since="$SCREENS_SINCE" until="$SCREENS_UNTIL"
+                ;;
             esac
 
             if [ "$verdict" = 'passed' ] || [ "$verdict" = 'absent' ]; then
@@ -449,8 +465,8 @@ jobs:
             if [ "$verdict" = 'failed' ]; then
               report="$(gh api \
                 "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/artifacts?name=${name}-report&per_page=100" \
-                | jq -r --arg since "$since" '[.artifacts[]
-                  | select((.expired | not) and .created_at >= $since)]
+                | jq -r --arg since "$since" --arg until "$until" '[.artifacts[]
+                  | select((.expired | not) and .created_at >= $since and .created_at <= $until)]
                   | max_by(.created_at) | .id // empty')"
             fi
             if [ -z "$report" ]; then
@@ -498,7 +514,12 @@ jobs:
 
           if [ "$MODE" = 'full' ]; then
             echo 'taken=全 story' >> "$GITHUB_OUTPUT"
+            # The capture writes its own report to the same path, and the comment counts what
+            # the comparison reported.
+            report=tmp/vrt/report.json
+            [ ! -f "$report" ] || cp "$report" "$report.compared"
             make vrt-update
+            [ ! -f "$report.compared" ] || mv "$report.compared" "$report"
             exit 0
           fi
 
@@ -556,7 +577,11 @@ jobs:
 
           if [ "$MODE" = 'full' ]; then
             echo 'taken=全画面' >> "$GITHUB_OUTPUT"
+            # Kept for the comment, as in the stories above.
+            report=tmp/e2e/report.json
+            [ ! -f "$report" ] || cp "$report" "$report.compared"
             make e2e-update
+            [ ! -f "$report.compared" ] || mv "$report.compared" "$report"
             exit 0
           fi
 

@@ -1,12 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-type Step = { readonly id?: string; readonly run?: string };
+type Step = {
+  readonly id?: string;
+  readonly if?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly run?: string;
+};
 
 const workflow = parse(readFileSync(".github/workflows/baseline-retake.yaml", "utf8")) as {
   readonly jobs: { readonly retake: { readonly steps: readonly Step[] } };
@@ -22,6 +35,8 @@ type Run = {
   readonly endedAt?: string;
   /** 実行の結果。無ければ、ジョブの結果と同じ。 */
   readonly conclusion?: string;
+  /** ジョブが 1 つも作られなかったか。 */
+  readonly empty?: boolean;
 };
 
 /** 代わりのコマンドが返すもの。書かなかったものは空を返す。 */
@@ -29,6 +44,10 @@ type Answers = {
   /** この commit の比較の実行。無ければ、実行が無い。 */
   readonly vrt?: Run | undefined;
   readonly e2e?: Run | undefined;
+  /** 同じ commit を head に持つ、別の PR の新しい実行。 */
+  readonly foreign?: { readonly head_branch: string; readonly full_name: string };
+  /** step が動く前に置いておくファイル。 */
+  readonly files?: Readonly<Record<string, string>>;
   /** 残っている報告の成果物。 */
   readonly reports?: readonly { readonly id: number; readonly createdAt: string }[];
   /** 比較の報告から読める対象。`null` は報告を読めないこと。 */
@@ -63,6 +82,8 @@ case "$name $*" in
   *" names "* | *" ids "*) [ "$FAILED" != '!' ] || exit 1; echo "$FAILED" ;;
   *" missing "*) printf '%s\\n' "$MISSING" ;;
   *" orphans "*) printf '%s\\n' "$ORPHANS" ;;
+  "make vrt-update"*) echo captured > tmp/vrt/report.json ;;
+  "make e2e-update"*) echo captured > tmp/e2e/report.json ;;
 esac
 `;
 
@@ -72,7 +93,7 @@ esac
  * @param id - step の id
  * @param answers - 代わりのコマンドが返すもの
  * @param env - step に渡す環境変数
- * @returns 終了コード、書き出した出力、呼ばれたコマンド
+ * @returns 終了コード、書き出した出力、呼ばれたコマンド、終わった後のファイルの読み取り
  */
 function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string, string>> = {}) {
   const script = workflow.jobs.retake.steps.find((step) => step.id === id)?.run;
@@ -84,7 +105,13 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
   const directory = mkdtempSync(join(tmpdir(), "baseline-retake-"));
   directories.push(directory);
   mkdirSync(join(directory, "bin"));
-  mkdirSync(join(directory, "work"));
+  for (const name of ["vrt", "e2e"]) {
+    mkdirSync(join(directory, "work", "tmp", name), { recursive: true });
+  }
+  for (const [path, content] of Object.entries(answers.files ?? {})) {
+    mkdirSync(dirname(join(directory, "work", path)), { recursive: true });
+    writeFileSync(join(directory, "work", path), content);
+  }
 
   for (const name of ["gh", "pnpm", "make", "unzip"]) {
     writeFileSync(join(directory, "bin", name), STUB);
@@ -106,21 +133,37 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
 
   for (const name of ["vrt", "e2e"] as const) {
     const run = answers[name];
+    const foreign =
+      answers.foreign === undefined
+        ? []
+        : [
+            {
+              id: 99,
+              run_attempt: 1,
+              status: "completed",
+              conclusion: "cancelled",
+              updated_at: "2026-01-02T01:00:00Z",
+              head_branch: answers.foreign.head_branch,
+              head_repository: { full_name: answers.foreign.full_name },
+            },
+          ];
+    const own =
+      run === undefined
+        ? []
+        : [
+            {
+              id: run.id,
+              run_attempt: run.attempt ?? 1,
+              status: run.endedAt === undefined ? "in_progress" : "completed",
+              conclusion: run.endedAt === undefined ? null : (run.conclusion ?? run.job),
+              updated_at: run.endedAt ?? START,
+              head_branch: "feature/head",
+              head_repository: { full_name: "owner/name" },
+            },
+          ];
     writeFileSync(
       join(directory, `${name}-runs.json`),
-      JSON.stringify({
-        workflow_runs:
-          run === undefined
-            ? []
-            : [
-                {
-                  id: run.id,
-                  run_attempt: run.attempt ?? 1,
-                  status: run.endedAt === undefined ? "in_progress" : "completed",
-                  conclusion: run.endedAt === undefined ? null : (run.conclusion ?? run.job),
-                },
-              ],
-      }),
+      JSON.stringify({ workflow_runs: [...foreign, ...own] }),
     );
 
     if (run !== undefined) {
@@ -128,7 +171,10 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         { name: `${name}-comment`, conclusion: "success", started_at: START },
         ...(run.job === null ? [] : [{ name, conclusion: run.job, started_at: START }]),
       ].map((job) => ({ ...job, completed_at: run.endedAt ?? null }));
-      writeFileSync(join(directory, `jobs-${run.id}.json`), JSON.stringify({ jobs }));
+      writeFileSync(
+        join(directory, `jobs-${run.id}.json`),
+        JSON.stringify({ jobs: run.empty === true ? [] : jobs }),
+      );
     }
   }
 
@@ -145,6 +191,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         GITHUB_OUTPUT: join(directory, "output"),
         GITHUB_REPOSITORY: "owner/name",
         HEAD_SHA: "head",
+        HEAD_REF: "feature/head",
         MODE: "reported",
         FAILED: answers.failed === null ? "!" : (answers.failed ?? ""),
         MISSING: answers.missing ?? "",
@@ -163,6 +210,11 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
     ),
     calls: readFileSync(join(directory, "calls"), "utf8"),
+    /** 残っていれば中身、無ければ `null`。 */
+    fileAt: (path: string): string | null =>
+      existsSync(join(directory, "work", path))
+        ? readFileSync(join(directory, "work", path), "utf8")
+        : null,
   };
 }
 
@@ -251,8 +303,29 @@ describe("撮り直す実行を決める step", () => {
       stories: "failed",
       stories_run: "1",
       stories_since: START,
+      stories_until: EARLY,
       screens: "stopped",
     });
+  });
+
+  it("ジョブが 1 つも作られずに取り消された比較が後に終わっても、撮り直しは始まる", () => {
+    const vrt = { id: 1, job: "failure", endedAt: EARLY } as const;
+    const e2e = { id: 2, job: null, conclusion: "cancelled", empty: true, endedAt: LATE } as const;
+
+    expect(decideTurn(e2e, { vrt, e2e }).outputs["act"]).toBe("true");
+    expect(decideTurn(vrt, { vrt, e2e }).outputs["act"]).toBe("false");
+  });
+
+  it.each([
+    { from: "fork", head_branch: "feature/head", full_name: "someone/name" },
+    { from: "別のブランチ", head_branch: "feature/other", full_name: "owner/name" },
+  ])("同じ commit を head に持つ$fromの PR の比較は見ない", ({ head_branch, full_name }) => {
+    const vrt = { id: 1, job: "failure", endedAt: EARLY } as const;
+    const e2e = { id: 2, job: "success", endedAt: LATE } as const;
+
+    expect(
+      decideTurn(e2e, { vrt, e2e, foreign: { head_branch, full_name } }).outputs,
+    ).toMatchObject({ act: "true", stories_run: "1", screens_run: "2" });
   });
 
   it.each(["success", "failure"])(
@@ -271,6 +344,7 @@ describe.each([
 ])("$kind の報告を取る step", ({ kind, other, name }) => {
   const earlier = { id: 1, createdAt: "2026-01-01T00:10:00Z" };
   const latest = { id: 2, createdAt: "2026-01-02T00:10:00Z" };
+  const later = { id: 3, createdAt: "2026-01-02T00:40:00Z" };
   /**
    * 片方だけを読ませる環境変数。もう片方は成功している。
    *
@@ -281,15 +355,17 @@ describe.each([
     [kind.toUpperCase()]: verdict,
     [`${kind.toUpperCase()}_RUN`]: "7",
     [`${kind.toUpperCase()}_SINCE`]: START,
+    [`${kind.toUpperCase()}_UNTIL`]: LATE,
     [other.toUpperCase()]: "passed",
     [`${other.toUpperCase()}_RUN`]: "8",
     [`${other.toUpperCase()}_SINCE`]: START,
+    [`${other.toUpperCase()}_UNTIL`]: LATE,
   });
 
-  it("最後の試行が残した報告を取る", () => {
+  it("選んだ試行が残した報告だけを取り、前の試行と後から始まった試行の報告は取らない", () => {
     const { status, outputs, calls } = runStep(
       "reports",
-      { reports: [earlier, latest] },
+      { reports: [earlier, latest, later] },
       env("failed"),
     );
 
@@ -316,10 +392,57 @@ describe.each([
   );
 });
 
+describe("step の間の受け渡し", () => {
+  const stepOf = (id: string) => workflow.jobs.retake.steps.find((step) => step.id === id);
+
+  it.each(["stories", "screens"])("%s は、同じ側の比較と報告から受け取る", (kind) => {
+    const prefix = kind.toUpperCase();
+
+    expect(stepOf("reports")?.env).toMatchObject({
+      [prefix]: `\${{ steps.turn.outputs.${kind} }}`,
+      [`${prefix}_RUN`]: `\${{ steps.turn.outputs.${kind}_run }}`,
+      [`${prefix}_SINCE`]: `\${{ steps.turn.outputs.${kind}_since }}`,
+      [`${prefix}_UNTIL`]: `\${{ steps.turn.outputs.${kind}_until }}`,
+    });
+    expect(stepOf(`retake-${kind}`)?.if?.match(/steps\.reports\.outputs\.\w+/g)).toEqual([
+      `steps.reports.outputs.${kind}`,
+    ]);
+    expect(stepOf("retake")?.env).toMatchObject({
+      [prefix]: `\${{ steps.reports.outputs.${kind} }}`,
+      [`${prefix}_UNCHANGED`]: `\${{ steps.retake-${kind}.outputs.unchanged }}`,
+    });
+    expect(stepOf("outcome")?.env).toMatchObject({
+      [`${prefix}_UNCHANGED`]: `\${{ steps.retake-${kind}.outputs.unchanged }}`,
+      [`${prefix}_UNREPORTED`]: expect.stringContaining(
+        `steps.reports.outputs.${kind} == 'unreported'`,
+      ),
+    });
+  });
+});
+
 describe.each([
-  { id: "retake-stories", target: "vrt-update VRT_ONLY" },
-  { id: "retake-screens", target: "e2e-update E2E_ONLY" },
-])("$id", ({ id, target }) => {
+  { id: "retake-stories", target: "vrt-update VRT_ONLY", report: "tmp/vrt/report.json" },
+  { id: "retake-screens", target: "e2e-update E2E_ONLY", report: "tmp/e2e/report.json" },
+])("$id", ({ id, target, report }) => {
+  it("全数を撮っても、比較の報告を撮影の報告で置き換えない", () => {
+    const { status, calls, fileAt } = runStep(
+      id,
+      { files: { [report]: "compared" } },
+      { MODE: "full" },
+    );
+
+    expect(status).toBe(0);
+    expect(calls).toContain("make");
+    expect(fileAt(report)).toBe("compared");
+  });
+
+  it("比較の報告が無くても、全数を撮れる", () => {
+    const { status, calls } = runStep(id, {}, { MODE: "full" });
+
+    expect(status).toBe(0);
+    expect(calls).toContain("make");
+  });
+
   it("報告された対象と、基準画像の無い対象を撮る", () => {
     const { status, outputs, calls } = runStep(id, { failed: "b,a", missing: "c\na" });
 
@@ -329,9 +452,14 @@ describe.each([
   });
 
   it("撮影対象を失った画像だけなら、撮らずに消す", () => {
-    const { status, outputs, calls } = runStep(id, { orphans: "old.png" });
+    const { status, outputs, calls, fileAt } = runStep(id, {
+      orphans: "old.png",
+      files: { "baseline/images/old.png": "old", "baseline/images/kept.png": "kept" },
+    });
 
     expect(status).toBe(0);
+    expect(fileAt("baseline/images/old.png")).toBeNull();
+    expect(fileAt("baseline/images/kept.png")).toBe("kept");
     expect(outputs).toEqual({ taken: "孤児の削除のみ" });
     expect(calls).not.toContain("make");
   });

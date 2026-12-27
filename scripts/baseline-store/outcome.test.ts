@@ -195,10 +195,13 @@ describe("composeRetakeOutcome", () => {
   });
 
   it.each([
-    { state: { screensUnreported: true }, text: "画面に差分があるかどうかは分からない" },
+    {
+      state: { screensUnreported: true, screens: "", stories: "a" },
+      text: "画面に差分があるかどうかは分からない",
+    },
     { state: { storiesUnreported: true }, text: "story に差分があるかどうかは分からない" },
     {
-      state: { screensUnchanged: true },
+      state: { screensUnchanged: true, screens: "", stories: "a" },
       text: "**E2E の失敗は、画面の画像の差分ではありません。**",
     },
     {
