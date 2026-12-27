@@ -149,7 +149,7 @@ function unsentFailureState(error: unknown): OrderState {
  * カートから購入した明細を取り除く。取り除けなくても投げない。
  *
  * @remarks
- * 購入は成立済みで、後始末の失敗は完了の表示を妨げません（[機能要件](../../../docs/spec/route/shop/checkout/page.function.md#after-it-succeeds)）。
+ * 購入は成立済みで、後始末の失敗は完了の表示を妨げません（[機能要件](../../../../docs/spec/route/shop/checkout/page.function.md#after-it-succeeds)）。
  *
  * 買った明細だけを取り除きます。カートを丸ごと空にすると、買えなくて今回の購入から外れた明細まで
  * 消え、利用者が選び直す手掛かりを失います。
