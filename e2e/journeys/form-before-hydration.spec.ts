@@ -3,7 +3,8 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "../lib/test";
 
 const CART_PATH = "/cart";
-const SHIPMENTS_PATH = "/admin/shipments?from=form";
+const PRODUCTS_PATH = "/products";
+const PROFILE_EDIT_PATH = "/mypage/edit?from=form";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
 const FAILURE_TITLE = "数量を変更できませんでした";
@@ -133,12 +134,12 @@ test("ログインが切れた後、画面がつながる前に送信しても�
   page,
   signIn,
 }) => {
-  await signIn("admin");
+  await signIn("user");
 
-  await openBeforeHydration(page, SHIPMENTS_PATH, async () => {
-    const ship = page.getByRole("button", { name: "発送する", exact: true }).first();
+  await openBeforeHydration(page, PROFILE_EDIT_PATH, async () => {
+    const save = page.getByRole("button", { name: "保存する", exact: true });
 
-    await expect(ship).toBeVisible();
+    await expect(save).toBeVisible();
     await context.clearCookies({ name: "auth_session" });
 
     const [sentBack] = await Promise.all([
@@ -147,13 +148,35 @@ test("ログインが切れた後、画面がつながる前に送信しても�
 
         return request.method() === "POST" && request.isNavigationRequest();
       }),
-      ship.click(),
+      save.click(),
     ]);
 
     expect(sentBack.status()).toBe(303);
-    await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent(SHIPMENTS_PATH)}`);
+    await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent(PROFILE_EDIT_PATH)}`);
     await expect(page.getByRole("heading", { level: 1, name: "ログイン" })).toBeVisible();
   });
 
   await page.waitForLoadState("load");
+});
+
+test("画面がつながる前に続けて押しても、つながった後に 1 回だけ送る", async ({ page }) => {
+  let sent = 0;
+
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === PRODUCTS_PATH) {
+      sent += 1;
+    }
+  });
+
+  await openBeforeHydration(page, PRODUCTS_PATH, async () => {
+    const add = page.getByRole("button", { name: "カートに追加", disabled: false }).first();
+
+    await add.click();
+    await add.click();
+    expect(sent).toBe(0);
+  });
+
+  await expect.poll(() => sent).toBe(1);
+  await expect(page.getByRole("button", { name: "カートに追加しています" })).toHaveCount(0);
+  expect(sent).toBe(1);
 });
