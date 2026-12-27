@@ -55,6 +55,28 @@ describe("toSafeReturnUrl", () => {
   it("先頭が / でないパスを落とす", () => {
     expect(toSafeReturnUrl("reports/1")).toBe("/");
   });
+
+  it.each([
+    "/.//example.com/steal",
+    "/reports/..//example.com/steal",
+    "/%2e//example.com/steal",
+    "//internal.invalid//example.com/steal",
+    "//internal.invalid//internal.invalid//example.com/steal",
+  ])("解決した後の形が条件を満たさない復帰先はルートへ倒す", (candidate) => {
+    expect(toSafeReturnUrl(candidate)).toBe("/");
+  });
+
+  it.each([
+    "/reports/../account?sort=new#list",
+    "/.//example.com/steal",
+    "//internal.invalid//internal.invalid//example.com/steal",
+    "//internal.invalid//internal.invalid//internal.invalid//example.com/steal",
+  ])("検証を重ねても結果が変わらない", (candidate) => {
+    const once = toSafeReturnUrl(candidate);
+
+    expect(toSafeReturnUrl(once)).toBe(once);
+    expect(toSafeReturnUrl(toSignInReturnUrl(once))).toBe(once);
+  });
 });
 
 describe("toSignInReturnUrl", () => {

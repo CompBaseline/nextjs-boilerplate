@@ -51,7 +51,7 @@ function resolveReturnUrl(candidate: unknown): string {
 
   const resolved = new URL(candidate, PROBE_ORIGIN);
 
-  if (resolved.origin !== PROBE_ORIGIN) {
+  if (resolved.origin !== PROBE_ORIGIN || resolved.pathname.startsWith("//")) {
     return FALLBACK_RETURN_URL;
   }
 
