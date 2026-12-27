@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
+import { notFound } from "next/navigation";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
 import { resolveErrorMeta } from "@/errors/error-catalog";
@@ -78,6 +80,180 @@ function createPublicClient(fetchImpl: typeof fetch) {
   });
 }
 
+const NO_RESPONSE = "応答なし";
+const ABORTED = "中断";
+const CALLED_OFF = "静的シェルの取りやめ";
+const NOT_FOUND = "notFound の投げ直し";
+const BODY_CUT = "本文が途中で切れた 200";
+
+type Outcome = number | keyof typeof FAILURES;
+
+function callOffShellFetch(): Promise<Response> {
+  const shell = new AbortController();
+  const held = makeDynamicHangingPromise<Response>(shell.signal, "/v1/items", "fetch()");
+
+  shell.abort();
+
+  return held;
+}
+
+const FAILURES = {
+  [NO_RESPONSE]: async () => Promise.reject(new Error(NO_RESPONSE)),
+  [ABORTED]: async () => Promise.reject(new DOMException(ABORTED, "AbortError")),
+  [CALLED_OFF]: callOffShellFetch,
+  [NOT_FOUND]: async () => notFound(),
+  [BODY_CUT]: async () =>
+    new Response(new ReadableStream({ start: (body) => body.error(new Error(BODY_CUT)) })),
+} as const;
+
+const EMPTY_STATUSES: readonly number[] = [204, 304];
+
+function respondWith(outcome: Outcome): Promise<Response> {
+  if (typeof outcome !== "number") {
+    return FAILURES[outcome]();
+  }
+
+  return Promise.resolve(
+    EMPTY_STATUSES.includes(outcome)
+      ? new Response(null, { status: outcome })
+      : jsonResponse(outcome, { ok: true }),
+  );
+}
+
+function respondingInOrder(...outcomes: readonly Outcome[]) {
+  const fetchImpl = vi.fn<typeof fetch>();
+
+  for (const outcome of outcomes) {
+    fetchImpl.mockImplementationOnce(() => respondWith(outcome));
+  }
+
+  return fetchImpl;
+}
+
+const post = { path: "/v1/items", method: "POST", schema } as const;
+const get = { path: "/v1/items", schema } as const;
+const keyedPost = { ...post, idempotent: true, keepsOpenOutcome: true } as const;
+
+const cutOffAtHalf: ResilienceProfile = {
+  ...profile,
+  breaker: { ...profile.breaker, sampleSize: 2, failureRate: 0.5 },
+};
+const neverCutOff: ResilienceProfile = {
+  ...profile,
+  retryBudgetRatio: 1,
+  breaker: { ...profile.breaker, sampleSize: 1_000 },
+};
+const oneProbe: ResilienceProfile = {
+  ...profile,
+  breaker: { ...profile.breaker, halfOpenProbes: 1 },
+};
+
+const rejectClassified = ({ status }: Response) =>
+  status < 500 || status === 502 ? new Error("接続先が分類した拒否") : undefined;
+
+type CountedOutcome = {
+  outcome: Outcome;
+  by: string;
+  classifyRejectedResponse?: (response: Response) => Error | undefined;
+};
+
+const COUNTED_AS_SUCCESS: readonly CountedOutcome[] = [
+  { outcome: BODY_CUT, by: "共通の分類" },
+  ...[200, 204, 302, 304, 400, 401, 403, 404, 409, 422].map((outcome) => ({
+    outcome,
+    by: "共通の分類",
+  })),
+  { outcome: 401, by: "接続先の分類", classifyRejectedResponse: rejectClassified },
+];
+const THROTTLED = [
+  { outcome: 429, by: "共通の分類" },
+  { outcome: 429, by: "接続先の分類", classifyRejectedResponse: rejectClassified },
+];
+const COUNTED_AS_FAILURE: readonly CountedOutcome[] = [
+  ...([NO_RESPONSE, ABORTED, 500, 501, 503] as const).map((outcome) => ({
+    outcome,
+    by: "共通の分類",
+  })),
+  { outcome: 502, by: "接続先の分類", classifyRejectedResponse: rejectClassified },
+];
+
+async function isCutOffAfter(
+  outcomes: readonly Outcome[],
+  overrides: ClientOverrides = {},
+): Promise<boolean> {
+  const fetchImpl = respondingInOrder(...outcomes, 200);
+  const client = createClient(fetchImpl, { profile: cutOffAtHalf, ...overrides });
+
+  await settle(client, outcomes.length + 1);
+
+  return fetchImpl.mock.calls.length === outcomes.length;
+}
+
+async function isRetriedAfter(
+  outcomes: readonly Outcome[],
+  overrides: ClientOverrides = {},
+): Promise<boolean> {
+  const fetchImpl = respondingInOrder(...outcomes, 503, 200);
+  const client = createClient(fetchImpl, { profile: neverCutOff, ...overrides });
+
+  await settle(client, outcomes.length);
+  await client.request(get).catch(() => undefined);
+
+  return fetchImpl.mock.calls.length === outcomes.length + 2;
+}
+
+async function createHalfOpen(
+  overrides: ClientOverrides,
+  ...outcomes: readonly Outcome[]
+): Promise<{
+  client: ReturnType<typeof createClient>;
+  fetchImpl: typeof fetch & ReturnType<typeof respondingInOrder>;
+}> {
+  let elapsed = 0;
+  const fetchImpl = respondingInOrder(503, 503, ...outcomes);
+  const client = createClient(fetchImpl, {
+    now: () => elapsed,
+    profile: oneProbe,
+    ...overrides,
+  });
+
+  await settle(client, 2);
+  elapsed = profile.breaker.openMs;
+  fetchImpl.mockClear();
+
+  return { client, fetchImpl };
+}
+
+async function waitForAbort(...[, init]: Parameters<typeof fetch>): Promise<Response> {
+  await new Promise((resolve) => {
+    init?.signal?.addEventListener("abort", resolve, { once: true });
+  });
+
+  throw init?.signal?.reason;
+}
+
+function controlOverallTimeout(): () => void {
+  let overall = new AbortController();
+
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== profile.overallTimeoutMs) {
+      return new AbortController().signal;
+    }
+
+    overall = new AbortController();
+
+    return overall.signal;
+  });
+
+  return () => overall.abort(new DOMException("期限", "TimeoutError"));
+}
+
+async function settle(client: ReturnType<typeof createClient>, times: number) {
+  for (let count = 0; count < times; count += 1) {
+    await client.request(post).catch(() => undefined);
+  }
+}
+
 async function causeOf(run: () => Promise<unknown>): Promise<unknown> {
   try {
     await run();
@@ -108,6 +284,11 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
   return undefined;
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 describe("createHttpClient", () => {
   it("接続先が分類した拒否はそのまま返し、再試行しない", async () => {
     const response = jsonResponse(503, { error: "known rejection" });
@@ -136,7 +317,6 @@ describe("createHttpClient", () => {
     await client.request({ path: "/v1/items", schema });
 
     expect(globalFetch).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
   });
 
   it("契約に沿う応答を検証して返す", async () => {
@@ -697,22 +877,6 @@ describe("createHttpClient", () => {
   });
 
   describe("前の試行の結果未確定を保つ宣言", () => {
-    const NO_RESPONSE = "応答なし";
-
-    function respondingInOrder(...outcomes: readonly (number | typeof NO_RESPONSE)[]) {
-      const fetchImpl = vi.fn<typeof fetch>();
-
-      for (const outcome of outcomes) {
-        if (outcome === NO_RESPONSE) {
-          fetchImpl.mockRejectedValueOnce(new Error(NO_RESPONSE));
-        } else {
-          fetchImpl.mockResolvedValueOnce(jsonResponse(outcome, {}));
-        }
-      }
-
-      return fetchImpl;
-    }
-
     const keyed = {
       path: "/v1/items",
       method: "POST",
@@ -732,7 +896,9 @@ describe("createHttpClient", () => {
       async ({ outcomes, kind }) => {
         const fetchImpl = respondingInOrder(...outcomes);
 
-        expect(await kindOf(() => createClient(fetchImpl).request(keyed))).toBe(kind);
+        expect(
+          await kindOf(() => createClient(fetchImpl, { profile: neverCutOff }).request(keyed)),
+        ).toBe(kind);
         expect(fetchImpl).toHaveBeenCalledTimes(outcomes.length);
       },
     );
@@ -748,7 +914,9 @@ describe("createHttpClient", () => {
       async ({ outcomes, kind }) => {
         const fetchImpl = respondingInOrder(...outcomes);
 
-        expect(await kindOf(() => createClient(fetchImpl).request(keyed))).toBe(kind);
+        expect(
+          await kindOf(() => createClient(fetchImpl, { profile: neverCutOff }).request(keyed)),
+        ).toBe(kind);
         expect(fetchImpl).toHaveBeenCalledTimes(outcomes.length);
       },
     );
@@ -783,7 +951,9 @@ describe("createHttpClient", () => {
       const fetchImpl = respondingInOrder(NO_RESPONSE);
       fetchImpl.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
-      await expect(createClient(fetchImpl).request(keyed)).resolves.toEqual({ ok: true });
+      await expect(
+        createClient(fetchImpl, { profile: neverCutOff }).request(keyed),
+      ).resolves.toEqual({ ok: true });
       expect(fetchImpl).toHaveBeenCalledTimes(2);
     });
 
@@ -801,9 +971,9 @@ describe("createHttpClient", () => {
       const fetchImpl = respondingInOrder(NO_RESPONSE);
       fetchImpl.mockResolvedValueOnce(conflicted);
 
-      expect(await kindOf(() => createClient(fetchImpl).request(keyed))).toBe(
-        ErrorKind.UNAVAILABLE,
-      );
+      expect(
+        await kindOf(() => createClient(fetchImpl, { profile: neverCutOff }).request(keyed)),
+      ).toBe(ErrorKind.UNAVAILABLE);
       expect(fetchImpl).toHaveBeenCalledTimes(2);
       expect(conflicted.bodyUsed).toBe(false);
     });
@@ -828,7 +998,7 @@ describe("createHttpClient", () => {
 
   it("試行の上限で打ち切る", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(503, {}));
-    const client = createClient(fetchImpl);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
 
     expect(await kindOf(() => client.request({ path: "/v1/ping", schema }))).toBe(
       ErrorKind.UNAVAILABLE,
@@ -878,16 +1048,12 @@ describe("createHttpClient", () => {
     ).toBe(cause);
   });
 
-  it("通信が中断されたら待たせずに落とす", async () => {
-    const client = createClient(
-      vi.fn(async () => {
-        throw new DOMException("中断されました", "AbortError");
-      }),
-    );
+  it("期限の前に中断された通信は、応答の無い失敗として再試行する", async () => {
+    const fetchImpl = respondingInOrder(ABORTED, ABORTED, ABORTED);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
 
-    expect(await kindOf(() => client.request({ path: "/v1/ping", schema }))).toBe(
-      ErrorKind.UNAVAILABLE,
-    );
+    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.UNAVAILABLE);
+    expect(fetchImpl).toHaveBeenCalledTimes(profile.maxAttempts);
   });
 
   it("全体の期限を過ぎた中断を canceled として扱う", async () => {
@@ -947,5 +1113,437 @@ describe("createHttpClient", () => {
     }
 
     expect(attemptsPerRequest).toEqual([profile.maxAttempts, 2, 1]);
+  });
+
+  // ----- 試行の結果の数え方 -----
+  it.each(COUNTED_AS_SUCCESS)(
+    "$outcome（$by）は、遮断器の成功に数える",
+    async ({ outcome, by: _, ...overrides }) => {
+      expect(await isCutOffAfter([outcome, outcome], overrides)).toBe(false);
+      expect(await isCutOffAfter([outcome, 503], overrides)).toBe(true);
+    },
+  );
+
+  it.each(COUNTED_AS_SUCCESS)(
+    "$outcome（$by）は、予算を 1 回分だけ回復させる",
+    async ({ outcome, by: _, ...overrides }) => {
+      expect(await isRetriedAfter([503, 503, 503, 503, outcome], overrides)).toBe(true);
+      expect(await isRetriedAfter([503, 503, 503, 503, 503, outcome], overrides)).toBe(false);
+    },
+  );
+
+  it.each(THROTTLED)(
+    "$outcome（$by）は、遮断器では数えない",
+    async ({ outcome, by: _, ...overrides }) => {
+      expect(await isCutOffAfter([outcome, outcome], overrides)).toBe(false);
+      expect(await isCutOffAfter([outcome, 503], overrides)).toBe(false);
+    },
+  );
+
+  it.each(COUNTED_AS_FAILURE)(
+    "$outcome（$by）は、遮断器の失敗に数える",
+    async ({ outcome, by: _, ...overrides }) => {
+      expect(await isCutOffAfter([outcome, outcome], overrides)).toBe(true);
+    },
+  );
+
+  it.each([...THROTTLED, ...COUNTED_AS_FAILURE])(
+    "$outcome（$by）は、予算を 1 回分だけ減らす",
+    async ({ outcome, by: _, ...overrides }) => {
+      expect(await isRetriedAfter([503, 503, outcome], overrides)).toBe(true);
+      expect(await isRetriedAfter([503, 503, 503, outcome], overrides)).toBe(false);
+    },
+  );
+
+  it("1 回分の期限だけが過ぎたら、その試行だけを中断して再送する", async () => {
+    const attempts: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      if (ms === profile.perAttemptTimeoutMs) attempts.push(controller);
+
+      return controller.signal;
+    });
+    const fetchImpl = respondingInOrder();
+    fetchImpl.mockImplementationOnce((...call) => {
+      const aborted = waitForAbort(...call);
+      attempts.at(-1)?.abort(new DOMException("期限", "TimeoutError"));
+
+      return aborted;
+    });
+    fetchImpl.mockImplementationOnce(() => respondWith(200));
+
+    await expect(createClient(fetchImpl).request(get)).resolves.toEqual({ ok: true });
+    expect(attempts).toHaveLength(2);
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, false]);
+  });
+
+  it("全体の期限で中断した試行も、遮断器の失敗に数える", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(waitForAbort);
+    const client = createClient(fetchImpl, { profile: { ...cutOffAtHalf, overallTimeoutMs: 1 } });
+
+    await settle(client, 3);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { name: "2 件の失敗の後なら、次の失敗は再送できる", failures: 2, retried: true },
+    { name: "3 件の失敗の後なら、次の失敗は再送できない", failures: 3, retried: false },
+  ])("全体の期限で中断した試行は、予算を 1 回分だけ減らす。$name", async (scenario) => {
+    const expire = controlOverallTimeout();
+    const fetchImpl = respondingInOrder(...Array.from({ length: scenario.failures }, () => 503));
+    fetchImpl.mockImplementationOnce((...call) => {
+      const aborted = waitForAbort(...call);
+      expire();
+
+      return aborted;
+    });
+    fetchImpl.mockImplementationOnce(() => respondWith(503));
+    fetchImpl.mockImplementation(() => respondWith(200));
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    await settle(client, scenario.failures);
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.CANCELED);
+    fetchImpl.mockClear();
+    await client.request(get).catch(() => undefined);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(scenario.retried ? 2 : 1);
+  });
+
+  it.each([
+    { thrown: 3, calls: 5 },
+    { thrown: 4, calls: 5 },
+  ])(
+    "予算が残り少ないときに 429 を受けた要求は、残りに従って再試行する（それまでの失敗 $thrown 件）",
+    async ({ thrown, calls }) => {
+      const fetchImpl = respondingInOrder(...Array.from({ length: thrown }, () => 503), 429, 200);
+      const client = createClient(fetchImpl, { profile: neverCutOff });
+
+      await settle(client, thrown);
+      const kind = await kindOf(() => client.request(get));
+
+      expect(kind).toBe(thrown === 4 ? ErrorKind.TOO_MANY_REQUESTS : undefined);
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it.each([
+    { failureRate: 1, calls: 3 },
+    { failureRate: 0.5, calls: 2 },
+  ])(
+    "応答なしの後の再送が 409 を受けたら、失敗 1 件と成功 1 件に数える（しきい値 $failureRate）",
+    async ({ failureRate, calls }) => {
+      const fetchImpl = respondingInOrder(NO_RESPONSE, 409, 200);
+      const client = createClient(fetchImpl, {
+        profile: { ...profile, breaker: { ...profile.breaker, failureRate } },
+      });
+
+      await client.request(keyedPost).catch(() => undefined);
+      await settle(client, 1);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it("再送が受けた 409 は、予算を回復させる", async () => {
+    const fetchImpl = respondingInOrder(503, 503, 503, NO_RESPONSE, 409, 503, 200);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    await settle(client, 3);
+    await client.request(keyedPost).catch(() => undefined);
+    await client.request(get);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(7);
+  });
+
+  // ----- Next.js による取りやめ -----
+  it.each([CALLED_OFF, NOT_FOUND] as const)(
+    "%s は、GET でも遮断器と予算のどちらにも数えない",
+    async (outcome) => {
+      const cutOff = respondingInOrder(outcome, outcome, 200);
+      const cutOffClient = createClient(cutOff, { profile: cutOffAtHalf });
+      await cutOffClient.request(get).catch(() => undefined);
+      await cutOffClient.request(get).catch(() => undefined);
+      await expect(cutOffClient.request(get)).resolves.toEqual({ ok: true });
+
+      const budget = respondingInOrder(503, 503, 503, outcome, outcome, 503, 200);
+      const budgetClient = createClient(budget, { profile: neverCutOff });
+      await settle(budgetClient, 3);
+      await budgetClient.request(get).catch(() => undefined);
+      await budgetClient.request(get).catch(() => undefined);
+      await expect(budgetClient.request(get)).resolves.toEqual({ ok: true });
+
+      const failing = respondingInOrder(outcome, 503, 200);
+      const failingClient = createClient(failing, { profile: cutOffAtHalf });
+      await failingClient.request(get).catch(() => undefined);
+      await settle(failingClient, 1);
+      await expect(failingClient.request(post)).resolves.toEqual({ ok: true });
+
+      const exhausted = respondingInOrder(503, 503, 503, 503, outcome, 503, 200);
+      const exhaustedClient = createClient(exhausted, { profile: neverCutOff });
+      await settle(exhaustedClient, 4);
+      await exhaustedClient.request(get).catch(() => undefined);
+      await exhaustedClient.request(get).catch(() => undefined);
+      expect(exhausted).toHaveBeenCalledTimes(6);
+
+      expect(await isCutOffAfter([outcome, 503])).toBe(false);
+      expect(await isRetriedAfter([503, 503, 503, 503, outcome])).toBe(false);
+    },
+  );
+
+  it.each([CALLED_OFF, NOT_FOUND] as const)(
+    "%s は、再試行せず、届いたエラーそのものを投げる",
+    async (outcome) => {
+      const thrown = await FAILURES[outcome]().catch((error: unknown) => error);
+      const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(thrown);
+
+      await expect(createClient(fetchImpl).request(get)).rejects.toBe(thrown);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // ----- 遮断が明けた後の復帰の試行 -----
+  it("復帰の試行の数を超えた同時の要求は、送らずに unavailable で落とす", async () => {
+    const { client, fetchImpl } = await createHalfOpen({
+      profile: { ...profile, breaker: { ...profile.breaker, halfOpenProbes: 3 } },
+    });
+    fetchImpl.mockImplementation(() => respondWith(200));
+
+    const kinds = await Promise.all(
+      Array.from({ length: 5 }, () => kindOf(() => client.request(post))),
+    );
+
+    expect(kinds).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      ErrorKind.UNAVAILABLE,
+      ErrorKind.UNAVAILABLE,
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    await settle(client, 5);
+    expect(fetchImpl).toHaveBeenCalledTimes(8);
+  });
+
+  it("404 は、復帰の成功に数える", async () => {
+    const { client, fetchImpl } = await createHalfOpen({}, 404, 503, 200);
+
+    await settle(client, 3);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([429, CALLED_OFF, NOT_FOUND] as const)(
+    "%s を受けた試行は、復帰に数えず、次の試行へ枠を返す",
+    async (outcome) => {
+      const { client, fetchImpl } = await createHalfOpen({}, outcome, outcome, 503, 200);
+
+      await settle(client, 4);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  const WITHOUT_CREDENTIAL = [
+    { name: "資格情報が無い", first: async () => null },
+    { name: "資格情報の取得に失敗した", first: async () => Promise.reject(new Error("取得失敗")) },
+  ];
+
+  it.each(WITHOUT_CREDENTIAL)("$name 要求は、復帰の試行の枠を使わない", async ({ first }) => {
+    const getBearerToken = vi.fn<() => Promise<string | null>>().mockResolvedValue("test");
+    const { client, fetchImpl } = await createHalfOpen({ getBearerToken }, 200);
+    getBearerToken.mockImplementationOnce(first);
+
+    await settle(client, 1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    await expect(client.request(post)).resolves.toEqual({ ok: true });
+  });
+
+  it("資格情報の取得を待つ間は、復帰の試行の枠を使わない", async () => {
+    const waiting = Promise.withResolvers<string | null>();
+    const getBearerToken = vi.fn<() => Promise<string | null>>().mockResolvedValue("test");
+    const { client, fetchImpl } = await createHalfOpen({ getBearerToken }, 200, 200);
+    getBearerToken.mockReturnValueOnce(waiting.promise);
+
+    const slow = client.request(post);
+    try {
+      await expect(client.request(post)).resolves.toEqual({ ok: true });
+    } finally {
+      waiting.resolve("test");
+      await slow.catch(() => undefined);
+    }
+
+    await expect(slow).resolves.toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("遮断中でも、資格情報が無ければ unauthenticated で落とす", async () => {
+    const getBearerToken = vi.fn<() => Promise<string | null>>().mockResolvedValue("test");
+    const fetchImpl = respondingInOrder(503, 503);
+    const client = createClient(fetchImpl, { getBearerToken });
+    await settle(client, 2);
+
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
+    getBearerToken.mockResolvedValue(null);
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAUTHENTICATED);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("全体の期限は、資格情報を取り終えてから数える", async () => {
+    let elapsed = 0;
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetchImpl = respondingInOrder(503, 200);
+    const client = createClient(fetchImpl, {
+      now: () => elapsed,
+      profile: neverCutOff,
+      getBearerToken: async () => {
+        elapsed += profile.overallTimeoutMs * 2;
+        expect(timeout).not.toHaveBeenCalled();
+        return "test";
+      },
+    });
+
+    await expect(client.request(get)).resolves.toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("本文を読み終える前に、受けた status で復帰の成功に数える", async () => {
+    const { client, fetchImpl } = await createHalfOpen({});
+    const reading = Promise.withResolvers<void>();
+    const rest = Promise.withResolvers<void>();
+    const body = new ReadableStream(
+      {
+        async pull(controller) {
+          reading.resolve();
+          await rest.promise;
+          controller.error(new Error("切断"));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    fetchImpl.mockImplementationOnce(async () => new Response(body));
+    fetchImpl.mockImplementationOnce(() => respondWith(503));
+    fetchImpl.mockImplementation(() => respondWith(200));
+    const held = client.request(post).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    try {
+      await Promise.race([
+        reading.promise,
+        held.then((cause) => {
+          throw new Error("本文を読む前に要求が終わった", { cause });
+        }),
+      ]);
+      expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
+      await expect(client.request(post)).resolves.toEqual({ ok: true });
+    } finally {
+      rest.resolve();
+      await held;
+    }
+    expect(await held).toMatchObject({ message: "切断" });
+  });
+
+  it("遮断の前に送った要求の応答を、復帰の成功に数えない", async () => {
+    let elapsed = 0;
+    const late = Promise.withResolvers<Response>();
+    const probe = Promise.withResolvers<Response>();
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(late.promise)
+      .mockImplementationOnce(() => respondWith(503))
+      .mockImplementationOnce(() => respondWith(503))
+      .mockReturnValueOnce(probe.promise)
+      .mockImplementation(() => respondWith(200));
+    const client = createClient(fetchImpl, { now: () => elapsed, profile: oneProbe });
+
+    const lateRequest = settle(client, 1);
+    await settle(client, 2);
+    elapsed = profile.breaker.openMs;
+    const probeRequest = settle(client, 1);
+    late.resolve(jsonResponse(404, {}));
+    await lateRequest;
+    probe.resolve(jsonResponse(503, {}));
+    await probeRequest;
+
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  // ----- 再試行を待つ間の変化 -----
+  it.each([
+    { name: "遮断が始まった", failures: 2, profile },
+    { name: "予算が尽きた", failures: 4, profile: neverCutOff },
+  ])("待つ間に$nameら、再送せずに前の失敗を返す", async ({ failures, profile: used }) => {
+    const fetchImpl = respondingInOrder(429, ...Array.from({ length: failures }, () => 503), 200);
+    const client = createClient(fetchImpl, {
+      profile: used,
+      sleep: async () => settle(client, failures),
+    });
+
+    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.TOO_MANY_REQUESTS);
+    expect(fetchImpl).toHaveBeenCalledTimes(1 + failures);
+  });
+
+  it("待つ間に別の要求が復帰の枠を取ったら、再送せずに前の失敗を返す", async () => {
+    const held = Promise.withResolvers<Response>();
+    const others: Promise<unknown>[] = [];
+    const { client, fetchImpl } = await createHalfOpen(
+      {
+        sleep: async () => {
+          others.push(client.request(post).catch(() => undefined));
+          await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+        },
+      },
+      429,
+    );
+    fetchImpl.mockReturnValueOnce(held.promise);
+    fetchImpl.mockImplementation(() => respondWith(200));
+
+    try {
+      expect(await kindOf(() => client.request(get))).toBe(ErrorKind.TOO_MANY_REQUESTS);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      held.resolve(jsonResponse(200, { ok: true }));
+      await Promise.all(others);
+    }
+  });
+
+  it.each([
+    { name: "1 ms 前なら、再送する", offset: -1, result: { ok: true }, calls: 2 },
+    { name: "ちょうどなら、再送しない", offset: 0, result: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+    { name: "1 ms 後なら、再送しない", offset: 1, result: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+  ])("中断の通知が無くても、待った後の時計が全体の期限の$name", async (scenario) => {
+    let elapsed = 0;
+    const fetchImpl = respondingInOrder(429, 200);
+    const client = createClient(fetchImpl, {
+      now: () => elapsed,
+      profile: neverCutOff,
+      sleep: async () => {
+        elapsed = neverCutOff.overallTimeoutMs + scenario.offset;
+      },
+    });
+
+    const result = await client.request(get).catch((error: unknown) => findAppError(error)?.kind);
+
+    expect(result).toEqual(scenario.result);
+    expect(fetchImpl).toHaveBeenCalledTimes(scenario.calls);
+  });
+
+  it("待つ間に全体の期限が来たら、再送せずに前の失敗を返す", async () => {
+    const fetchImpl = respondingInOrder(429, 200);
+    const client = createClient(fetchImpl, {
+      profile: { ...neverCutOff, overallTimeoutMs: 1 },
+      sleep: async () => {
+        const expired = AbortSignal.timeout(20);
+        await new Promise((resolve) => expired.addEventListener("abort", resolve, { once: true }));
+      },
+    });
+
+    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.TOO_MANY_REQUESTS);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
