@@ -7,7 +7,7 @@ import { axe } from "vitest-axe";
 
 import { failedActionState, succeededActionState } from "@/model/action-state";
 
-import { SHIPMENT_CONFLICT_MESSAGE } from "../../form-state";
+import { SHIPMENT_CONFLICT_MESSAGE, type ShipmentState } from "../../form-state";
 import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
 import { DispatchGroupCard } from "./dispatch-group";
 
@@ -78,6 +78,37 @@ describe("DispatchGroupCard", () => {
     expect(shipAction).toHaveBeenCalledTimes(2);
     expect(submittedCodes(0)).toEqual([first]);
     expect(submittedCodes(1)).toEqual(rest);
+  });
+
+  it("まとめて送る間は、行の操作も進行中にして、押しても送らない", async () => {
+    const { promise, resolve } = Promise.withResolvers<ShipmentState>();
+    shipAction.mockReturnValueOnce(promise);
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+    const waiting = screen.getAllByRole("button", { name: "発送しています…" });
+    const marked = waiting.map((button) => button.getAttribute("aria-disabled"));
+    await userEvent.click(waiting[0] ?? document.body);
+    await act(async () => resolve(succeededActionState({ shipped: 3, refused: 0 })));
+
+    expect(marked).toEqual([...MULTI_PURCHASE_GROUP.purchases, "まとめて"].map(() => "true"));
+    expect(shipAction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "発送しています…" })).not.toBeInTheDocument();
+  });
+
+  it("1 件を送る間も、残りの行とまとめる操作は押せる", async () => {
+    const { promise, resolve } = Promise.withResolvers<ShipmentState>();
+    shipAction.mockReturnValueOnce(promise);
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+
+    await userEvent.click(screen.getAllByRole("button", { name: "発送する" })[0] ?? document.body);
+    const waiting = screen.getAllByRole("button", { name: "発送しています…" }).length;
+    const rest = screen.getAllByRole("button", { name: /^発送する$|まとめて/ });
+    const marked = rest.map((button) => button.getAttribute("aria-disabled"));
+    await act(async () => resolve(succeededActionState({ shipped: 1, refused: 0 })));
+
+    expect(waiting).toBe(1);
+    expect(marked).toEqual(MULTI_PURCHASE_GROUP.purchases.map(() => null));
   });
 
   it("応答が返った後は、同じ注文をもう一度送れる", async () => {

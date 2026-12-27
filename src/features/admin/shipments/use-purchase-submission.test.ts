@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook } from "@testing-library/react";
+import { startTransition, useActionState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SHIPMENT_FORM_NAMES } from "./form-names";
@@ -25,72 +26,95 @@ function renderSubmission() {
     initialProps: { pending: false },
   });
 
-  return { ...view, send, sent };
+  const submit = (formData: FormData) => startTransition(() => view.result.current[0](formData));
+
+  return { ...view, send, sent, submit };
 }
 
 describe("usePurchaseSubmission", () => {
   it("同じ注文を続けて送っても、1 回目だけを送る", () => {
-    const { result, sent } = renderSubmission();
+    const { sent, submit } = renderSubmission();
 
     act(() => {
-      result.current(formDataOf("A"));
-      result.current(formDataOf("A"));
+      submit(formDataOf("A"));
+      submit(formDataOf("A"));
     });
 
     expect(sent).toEqual([["A"]]);
   });
 
   it("別の注文は、応答を待たずに送る", () => {
-    const { rerender, result, sent } = renderSubmission();
+    const { rerender, sent, submit } = renderSubmission();
 
-    act(() => result.current(formDataOf("A")));
+    act(() => submit(formDataOf("A")));
     rerender({ pending: true });
-    act(() => result.current(formDataOf("B")));
+    act(() => submit(formDataOf("B")));
 
     expect(sent).toEqual([["A"], ["B"]]);
   });
 
   it("まとめて送る中から、送信中の注文だけを除く", () => {
-    const { result, sent } = renderSubmission();
+    const { sent, submit } = renderSubmission();
 
     act(() => {
-      result.current(formDataOf("B"));
-      result.current(formDataOf("A", "B", "C"));
+      submit(formDataOf("B"));
+      submit(formDataOf("A", "B", "C"));
     });
 
     expect(sent).toEqual([["B"], ["A", "C"]]);
   });
 
   it("まとめて送った後の 1 件と、2 回目のまとめては送らない", () => {
-    const { result, sent } = renderSubmission();
+    const { sent, submit } = renderSubmission();
 
     act(() => {
-      result.current(formDataOf("A", "B"));
-      result.current(formDataOf("B"));
-      result.current(formDataOf("A", "B"));
+      submit(formDataOf("A", "B"));
+      submit(formDataOf("B"));
+      submit(formDataOf("A", "B"));
     });
 
     expect(sent).toEqual([["A", "B"]]);
   });
 
-  it("応答がそろった後は、同じ注文をもう一度送れる", () => {
-    const { rerender, result, sent } = renderSubmission();
+  it("まとめて送った注文は、送信中になった後も送らず、応答がそろえばどれも送れる", () => {
+    const { rerender, sent, submit } = renderSubmission();
 
-    act(() => result.current(formDataOf("A")));
+    act(() => submit(formDataOf("A", "B")));
     rerender({ pending: true });
-    act(() => result.current(formDataOf("A")));
-    rerender({ pending: false });
-    act(() => result.current(formDataOf("A")));
+    act(() => submit(formDataOf("B")));
 
-    expect(sent).toEqual([["A"], ["A"]]);
+    expect(sent).toEqual([["A", "B"]]);
+
+    rerender({ pending: false });
+    act(() => submit(formDataOf("A")));
+    act(() => submit(formDataOf("B")));
+
+    expect(sent).toEqual([["A", "B"], ["A"], ["B"]]);
+  });
+
+  it("応答を待つ間だけ、送った注文を送信中として返す", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { result } = renderHook(() => {
+      const [, dispatch, pending] = useActionState(() => promise, undefined);
+
+      return usePurchaseSubmission(dispatch, pending);
+    });
+
+    await act(async () => startTransition(() => result.current[0](formDataOf("A"))));
+    await act(async () => startTransition(() => result.current[0](formDataOf("A", "B"))));
+    const waiting = result.current[1];
+    await act(async () => resolve());
+
+    expect(waiting).toEqual(["A", "B"]);
+    expect(result.current[1]).toEqual([]);
   });
 
   it("注文のほかの項目は、そのまま渡す", () => {
-    const { result, send } = renderSubmission();
+    const { send, submit } = renderSubmission();
     const formData = formDataOf("A");
     formData.append("note", "メモ");
 
-    act(() => result.current(formData));
+    act(() => submit(formData));
 
     expect(send.mock.calls[0]?.[0].get("note")).toBe("メモ");
   });

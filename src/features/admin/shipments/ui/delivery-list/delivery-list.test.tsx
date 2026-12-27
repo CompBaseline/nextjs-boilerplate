@@ -149,6 +149,10 @@ describe("DeliveryListCard", () => {
     await waitFor(() => expect(deliverActionAt(0)).toBe(pending));
     expect(pending).toBeEnabled();
     expect(pending).not.toHaveAttribute("aria-disabled");
+
+    await userEvent.click(pending);
+
+    expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[0]?.code]);
   });
 
   it("通らなかった理由が無ければ、何も述べない", async () => {

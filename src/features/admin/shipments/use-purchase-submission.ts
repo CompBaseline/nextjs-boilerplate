@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useOptimistic, useRef } from "react";
 
 import { SHIPMENT_FORM_NAMES } from "./form-names";
+
+const NONE: readonly FormDataEntryValue[] = [];
 
 /**
  * 送信中の注文を除いて送り、同じ注文を応答が返るまで 1 回だけ送る。
@@ -17,13 +19,21 @@ import { SHIPMENT_FORM_NAMES } from "./form-names";
  *
  * @param send - 送信を始める関数。`useActionState` が返す dispatch を渡します
  * @param pending - 送信中か。`send` と同じ `useActionState` の 3 つめの値
- * @returns `<form action>` に渡す関数
+ * @returns `<form action>` に渡す関数と、送信中の注文の購入コード。まとめて送った注文は、どの行の
+ *   form からも `useFormStatus` では読めないため、押せなくする判定に使います
  */
 export function usePurchaseSubmission(
   send: (formData: FormData) => void,
   pending: boolean,
-): (formData: FormData) => void {
+): readonly [submit: (formData: FormData) => void, sending: readonly FormDataEntryValue[]] {
   const inFlight = useRef<Set<FormDataEntryValue>>(new Set());
+  const [sending, addSending] = useOptimistic(
+    NONE,
+    (codes: readonly FormDataEntryValue[], added: readonly FormDataEntryValue[]) => [
+      ...codes,
+      ...added,
+    ],
+  );
 
   useLayoutEffect(() => {
     if (!pending) {
@@ -31,7 +41,7 @@ export function usePurchaseSubmission(
     }
   }, [pending]);
 
-  return useCallback(
+  const submit = useCallback(
     (formData: FormData) => {
       const waiting = formData
         .getAll(SHIPMENT_FORM_NAMES.purchaseCode)
@@ -46,8 +56,11 @@ export function usePurchaseSubmission(
         inFlight.current.add(code);
         formData.append(SHIPMENT_FORM_NAMES.purchaseCode, code);
       }
+      addSending(waiting);
       send(formData);
     },
-    [send],
+    [addSending, send],
   );
+
+  return [submit, sending];
 }

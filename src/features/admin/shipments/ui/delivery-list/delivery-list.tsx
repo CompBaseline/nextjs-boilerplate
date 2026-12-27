@@ -70,7 +70,7 @@ export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardP
     deliverAction,
     idleActionState(),
   );
-  const formAction = usePurchaseSubmission(dispatch, pending);
+  const [formAction] = usePurchaseSubmission(dispatch, pending);
 
   return (
     <Card>
