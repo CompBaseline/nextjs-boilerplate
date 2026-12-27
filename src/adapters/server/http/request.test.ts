@@ -1155,6 +1155,27 @@ describe("createHttpClient", () => {
     },
   );
 
+  it("1 回分の期限だけが過ぎたら、その試行だけを中断して再送する", async () => {
+    const attempts: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      if (ms === profile.perAttemptTimeoutMs) attempts.push(controller);
+
+      return controller.signal;
+    });
+    const fetchImpl = respondingInOrder();
+    fetchImpl.mockImplementationOnce((...call) => {
+      const aborted = waitForAbort(...call);
+      attempts.at(-1)?.abort(new DOMException("期限", "TimeoutError"));
+
+      return aborted;
+    });
+    fetchImpl.mockImplementationOnce(() => respondWith(200));
+
+    await expect(createClient(fetchImpl).request(get)).resolves.toEqual({ ok: true });
+    expect(attempts).toHaveLength(2);
+  });
+
   it("全体の期限で中断した試行も、遮断器の失敗に数える", async () => {
     const fetchImpl = vi.fn<typeof fetch>(waitForAbort);
     const client = createClient(fetchImpl, { profile: { ...cutOffAtHalf, overallTimeoutMs: 1 } });
@@ -1420,6 +1441,7 @@ describe("createHttpClient", () => {
       await expect(client.request(post)).resolves.toEqual({ ok: true });
     } finally {
       rest.resolve();
+      await held;
     }
     expect(await held).toMatchObject({ message: "切断" });
   });

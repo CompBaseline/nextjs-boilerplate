@@ -97,7 +97,9 @@ function readableBody(incoming: IncomingMessage): ReadableStream<Uint8Array<Arra
         controller.enqueue(new Uint8Array(chunk));
       });
       incoming.on("error", (error) => controller.error(error));
-      incoming.on("end", () => controller.close());
+      incoming.on("end", () => {
+        if (!incoming.destroyed) controller.close();
+      });
     },
     cancel() {
       incoming.destroy();
