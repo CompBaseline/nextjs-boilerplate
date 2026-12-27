@@ -113,6 +113,8 @@ match.
 **A missing E2E report needs context.** The E2E check runs automatically when a PR can affect the built screen or a journey.
 The retake waits while the screen comparison is running and keeps the retake label for retry. If no E2E run exists for the commit,
 the retake comment reports that the screen images were left out.
+The report is read from the latest attempt of the E2E job, so once a rerun passes, what an earlier attempt reported is not retaken.
+When E2E fails without leaving a report, or fails for a reason other than a picture, the stories alone are retaken and the comment says which of the two it was.
 
 **The gitlink is part of the tree.** The pointer is carried by merges just like code, so there is no
 synchronization work. A hotfix cut from `production` starts with both code and pointer in production's state,

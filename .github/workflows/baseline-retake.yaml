@@ -396,12 +396,17 @@ jobs:
       # that triggered this one only when E2E is what reported — otherwise it is a
       # different run on the same head, resolved here.
       #
-      # A missing report is two different states and they must not be collapsed. E2E has
-      # finished and reported nothing → there is no screen difference, and retaking the
-      # full set instead would accept pixels no comment ever showed a reviewer. E2E has
-      # NOT finished → the answer is not known yet, and this run must not spend the label
-      # on a retake that covers only half of what was reported. `pending` carries that
+      # A missing report is several different states and they must not be collapsed. E2E
+      # passed → there is no screen difference, and retaking the full set instead would
+      # accept pixels no comment ever showed a reviewer. E2E failed without writing a report
+      # → whether a screen moved is unknown, and `unreported` puts that on the pull request.
+      # E2E has NOT finished → the answer is not known yet, and this run must not spend the
+      # label on a retake that covers only half of what was reported. `pending` carries that
       # apart, and `Remove the label` reads it.
+      #
+      # Artifacts of every attempt stay on the run, so the verdict and the report are both
+      # taken from the latest attempt of the `e2e` job. Reading by name alone would pick up
+      # what an earlier attempt reported after a rerun had already passed.
       #
       # This is the direction the deferral gate above cannot cover on its own: it waits
       # for the checks that decide the pixels, and E2E's own verdict is not among them —
@@ -423,6 +428,7 @@ jobs:
             echo 'found=false'
             echo 'pending=false'
             echo 'absent=false'
+            echo 'unreported=false'
           } >> "$GITHUB_OUTPUT"
 
           if [ "$STORIES" = 'false' ]; then
@@ -451,11 +457,35 @@ jobs:
             fi
           fi
 
-          if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name e2e-report --dir tmp/e2e; then
-            echo 'found=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ℹ️ E2E に差分の報告がありません。画面は撮り直しません。'
+          job="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/jobs?filter=latest&per_page=100" \
+            --jq '[.jobs[] | select(.name == "e2e")][0] // empty | "\(.conclusion) \(.started_at)"')"
+          if [ -z "$job" ]; then
+            echo '❌ E2E の実行に e2e ジョブが見つかりません。'
+            exit 1
           fi
+
+          if [ "${job%% *}" = 'success' ]; then
+            echo 'ℹ️ E2E の最後の試行は成功しています。画面に差分はありません。'
+            exit 0
+          fi
+
+          report="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/artifacts?name=e2e-report&per_page=100" \
+            | jq -r --arg since "${job##* }" '[.artifacts[]
+              | select((.expired | not) and .created_at >= $since)]
+              | max_by(.created_at) | .id // empty')"
+          if [ -z "$report" ]; then
+            echo 'unreported=true' >> "$GITHUB_OUTPUT"
+            echo '⚠️ E2E は落ちましたが、最後の試行に画面の報告がありません。画面は撮り直しません。'
+            exit 0
+          fi
+
+          mkdir -p tmp/e2e
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${report}/zip" > tmp/e2e/report.zip
+          unzip -q -o tmp/e2e/report.zip -d tmp/e2e
+          rm tmp/e2e/report.zip
+          echo 'found=true' >> "$GITHUB_OUTPUT"
 
       - name: Setup mise and the pinned tools
         if: steps.gate.outputs.deferred == 'false'
@@ -509,15 +539,17 @@ jobs:
           # A story whose baseline is missing fails its own comparison, so it is already in
           # the reported ids — except when the comparison was skipped, where the one-to-one
           # check is the only thing that reports it.
-          ids="$(
-            {
-              pnpm exec tsx scripts/vrt ids tmp/vrt/report.json | tr ',' '\n'
-              pnpm exec tsx scripts/vrt missing tmp/vrt/report.json
-            } | grep -v '^$' | sort -u | paste -sd, -
-          )"
+          #
+          # Read one command at a time: inside `$( { … } | … )` neither `errexit` nor
+          # `pipefail` reports the first of them, and a report that could not be read would
+          # pass for one with nothing in it.
+          failed="$(pnpm exec tsx scripts/vrt ids tmp/vrt/report.json)"
+          missing="$(pnpm exec tsx scripts/vrt missing tmp/vrt/report.json)"
+          ids="$(printf '%s\n%s\n' "$failed" "$missing" | tr ',' '\n' | sed '/^$/d' | sort -u | paste -sd, -)"
           if [ -z "$ids" ] && [ -z "$orphans" ]; then
-            echo '❌ 報告に差分がありません。撮り直す対象がありません。'
-            exit 1
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+            echo 'ℹ️ story の報告に画像の差分がありません。story は撮り直しません。'
+            exit 0
           fi
           # What comes out of the report flows straight into make's argument, the commit
           # message and the pull-request comment. It originates in the story catalogue
@@ -560,15 +592,15 @@ jobs:
             done
           fi
 
-          names="$(
-            {
-              pnpm exec tsx scripts/e2e names tmp/e2e/report.json | tr ',' '\n'
-              pnpm exec tsx scripts/e2e missing tmp/e2e/report.json
-            } | grep -v '^$' | sort -u | paste -sd, -
-          )"
+          failed="$(pnpm exec tsx scripts/e2e names tmp/e2e/report.json)"
+          missing="$(pnpm exec tsx scripts/e2e missing tmp/e2e/report.json)"
+          names="$(printf '%s\n%s\n' "$failed" "$missing" | tr ',' '\n' | sed '/^$/d' | sort -u | paste -sd, -)"
+          # E2E can fail on a journey alone, which no retake repairs. The stories are still
+          # taken; the comment says why the screens were not.
           if [ -z "$names" ] && [ -z "$orphans" ]; then
-            echo '❌ 画面の報告に差分がありません。撮り直す対象がありません。'
-            exit 1
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+            echo 'ℹ️ 画面の報告に画像の差分がありません。画面は撮り直しません。'
+            exit 0
           fi
           if printf '%s' "$names" | LC_ALL=C grep -q '[^A-Za-z0-9/._,-]'; then
             echo '❌ 報告の画面名が許可した文字集合を外れています。'
@@ -586,6 +618,9 @@ jobs:
         env:
           STORY_IDS: ${{ steps.retake-stories.outputs.taken }}
           SCREEN_IDS: ${{ steps.retake-screens.outputs.taken }}
+          SCREENS_PENDING: ${{ steps.screens.outputs.pending }}
+          SCREENS_UNREPORTED: ${{ steps.screens.outputs.unreported }}
+          SCREENS_UNCHANGED: ${{ steps.retake-screens.outputs.unchanged }}
         shell: bash
         run: |
           set -euo pipefail
@@ -599,7 +634,17 @@ jobs:
           fi
 
           if [ ${#taken[@]} -eq 0 ]; then
-            echo '❌ story も画面も報告に差分がありません。撮り直す対象がありません。'
+            if [ "$SCREENS_PENDING" = 'true' ]; then
+              reason='story の報告に差分がありません。画面は E2E がまだ判定していません。'
+            elif [ "$SCREENS_UNREPORTED" = 'true' ]; then
+              reason='撮り直す対象がありません。E2E は落ちましたが画面の報告が無く、画面に差分があるかどうかは分かりません。'
+            elif [ "$SCREENS_UNCHANGED" = 'true' ]; then
+              reason='story も画面も報告に差分がありません。撮り直す対象がありません。E2E の失敗は画像の差分ではないため、撮り直しでは直りません。'
+            else
+              reason='story も画面も報告に差分がありません。撮り直す対象がありません。'
+            fi
+            echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+            echo "❌ ${reason}"
             exit 1
           fi
 
@@ -709,11 +754,14 @@ jobs:
           AFTER: ${{ steps.push-store.outputs.after }}
           SHA: ${{ steps.push.outputs.sha || steps.pointer-pr.outputs.pull-request-head-sha }}
           POINTER_PR: ${{ steps.pointer-pr.outputs.pull-request-url }}
-          REASON: ${{ steps.report.outputs.reason }}
+          REASON: ${{ steps.report.outputs.reason || steps.retake.outputs.reason }}
           DEFERRED: ${{ steps.gate.outputs.deferred }}
           FAILED: ${{ steps.gate.outputs.failed }}
           SCREENS_PENDING: ${{ steps.screens.outputs.pending }}
           SCREENS_ABSENT: ${{ steps.screens.outputs.absent }}
+          SCREENS_UNREPORTED: ${{ steps.screens.outputs.unreported }}
+          SCREENS_UNCHANGED: ${{ steps.retake-screens.outputs.unchanged }}
+          STORIES_UNCHANGED: ${{ steps.retake-stories.outputs.unchanged }}
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
           MODE: ${{ steps.mode.outputs.mode }}
           LABELLED: ${{ steps.pr.outputs.labelled }}

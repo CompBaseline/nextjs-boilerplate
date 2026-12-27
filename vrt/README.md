@@ -135,6 +135,10 @@ does that family fall back to the full set.
 If no E2E run exists for the commit, the retake comment reports that screen images were left out. To retry the capture, attach
 `baseline-retake` before rerunning the PR's E2E workflow.
 
+**An E2E failure that is not about a picture does not stop the stories.** When E2E fails on a journey alone, the reported stories
+are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure.
+When neither side reports a picture difference, nothing is retaken, the run fails, and the label stays attached.
+
 **Neither is approval.** A retake is only an operation that "puts the pixels into a viewable form". The retaken set is
 pushed to the store, and the PR comment gets **a table listing the moved images one by one**. Each row links to the picture before the retake
 and the picture after, and **that is where the appearance is judged**. The same comment also carries one line that opens the targets whose pixels moved

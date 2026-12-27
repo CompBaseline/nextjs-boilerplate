@@ -35,6 +35,12 @@ export type RetakeOutcomeInput = {
   readonly screensPending: boolean;
   /** この commit で E2E が一度も走っておらず、画面を撮り直す余地そのものが無かったか。 */
   readonly screensAbsent: boolean;
+  /** E2E が落ちたのに画面の報告を残さず、画面に差分があるか分からないか。 */
+  readonly screensUnreported: boolean;
+  /** E2E が落ちた原因が、画面の画像の差分ではなかったか。 */
+  readonly screensUnchanged: boolean;
+  /** VRT が落ちた原因が、story の画像の差分ではなかったか。 */
+  readonly storiesUnchanged: boolean;
   /** 作業ツリーが指すブランチ。 */
   readonly headRef: string;
   /** 撮り直した story の id をカンマで並べたもの。 */
@@ -212,6 +218,25 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
         "",
         "このまま merge すると、画面の基準が古いまま release へ入り、**merge 後の全数で落ちます**。",
       ].join("\n"),
+    );
+  }
+
+  if (input.screensUnreported) {
+    blocks.push(
+      "⚠️ **E2E は落ちましたが、画面の報告が残っていません。** 画面に差分があるかどうかは分からないため、画面の基準画像は撮り直していません。" +
+        "E2E の実行ログで原因を確認してください。直した後も画面の差分で落ちる場合は、`baseline-retake` ラベルを付けてから E2E を再実行してください。",
+    );
+  }
+
+  if (input.screensUnchanged) {
+    blocks.push(
+      "⚠️ **E2E の失敗は、画面の画像の差分ではありません。** 画面は撮り直していません。撮り直しでは直らないので、E2E のコメントで落ちた内容を確認してください。",
+    );
+  }
+
+  if (input.storiesUnchanged) {
+    blocks.push(
+      "⚠️ **VRT の失敗は、story の画像の差分ではありません。** story は撮り直していません。撮り直しでは直らないので、VRT のコメントで落ちた内容を確認してください。",
     );
   }
 

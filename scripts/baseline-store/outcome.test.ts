@@ -10,6 +10,9 @@ const BASE: RetakeOutcomeInput = {
   pointerPrUrl: "",
   screensPending: false,
   screensAbsent: false,
+  screensUnreported: false,
+  screensUnchanged: false,
+  storiesUnchanged: false,
   headRef: "release/v0.6.0",
   stories: "",
   screens: "home",
@@ -195,6 +198,21 @@ describe("composeRetakeOutcome", () => {
 
   it("E2E が走っていれば、走っていないときの断りを出さない", () => {
     expect(composeRetakeOutcome(BASE)).not.toContain("E2E が走っていないため");
+  });
+
+  it.each([
+    { state: { screensUnreported: true }, text: "画面に差分があるかどうかは分からない" },
+    {
+      state: { screensUnchanged: true },
+      text: "**E2E の失敗は、画面の画像の差分ではありません。**",
+    },
+    {
+      state: { storiesUnchanged: true },
+      text: "**VRT の失敗は、story の画像の差分ではありません。**",
+    },
+  ])("$state なら、撮っていない側の理由を書く", ({ state, text }) => {
+    expect(composeRetakeOutcome(BASE)).not.toContain(text);
+    expect(composeRetakeOutcome({ ...BASE, ...state })).toContain(text);
   });
 
   it("動いた画像が無ければ、表を出さない", () => {
