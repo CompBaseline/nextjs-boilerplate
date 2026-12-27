@@ -128,8 +128,8 @@ and that one comment is what the approver looks at.
 
 **The scope is taken from the same source as the report.** For stories, the report the VRT run produced; for screens, the report the E2E run produced;
 both are the very report for that commit. Targets not in the report are excluded from the retake
-to keep pixels the PR comment did not show from silently entering the store. Only when orphans are reported
-does that family fall back to the full set.
+to keep pixels the PR comment did not show from silently entering the store. Orphans in the report are deleted by name;
+they do not widen the scope.
 
 **PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** The one that finishes last
 starts it, even when that one passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
@@ -239,14 +239,14 @@ So that no retake runs during review, `baseline-retake` comes off after a single
   or declaring an exclusion, leaves images that no comparison touches, and the store's contents drift from reality.
   It is checked only on full runs (on a run narrowed with `VRT_ONLY`, images of out-of-scope stories cannot be told apart from
   orphans). If it fails, retake with `make vrt-retake` or restore the corresponding story.
-  **A retake when orphans appear is not narrowed** — a narrowed retake only overwrites what it captured and
+  **A local retake when orphans appear is not narrowed** — a narrowed retake only overwrites what it captured and
   does not remove orphans; only a full retake empties the partition before capturing (`vrt clear-stories` for stories,
   `e2e clear-screens` for screens). **It empties only when no arguments at all are given.** Narrowing happens
   not only through `VRT_ONLY` / `E2E_ONLY` but also through `--grep` / `--project` in `VRT_ARGS` / `E2E_ARGS`,
   so deciding by enumerating which arguments narrow the capture targets would make any argument missing from that enumeration "delete everything
   and retake only part". Unknown arguments fall toward not deleting — deleting and then capturing only part
   loses the baseline images of the stories not captured from the store.
-  CI's retake has this decision too, and captures without narrowing when the report contains orphans.
+  CI's retake stays narrowed to the report. It deletes the orphans the report names, so it does not need to empty the partition.
 - The viewport is one band by default (1280×720), with a single browser. Adding bands and adding rendering engines
   belongs to **the per-screen side** ([e2e/README.md](../e2e/README.md)). The convention is that components branch on their container's width
   ([`docs/rules.md`](../docs/rules.md#layout) — a component's contents do not branch on the band (viewport)),

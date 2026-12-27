@@ -483,9 +483,8 @@ jobs:
       # compare view shows the whole visual change of this branch in one place, which is
       # what the reviewer has to look at before accepting it.
       #
-      # An orphan — a baseline whose subject was renamed or deleted — is not removed by a
-      # bounded retake, and a bounded run cannot tell an orphan from an image that is
-      # simply out of scope. So when one is reported, the retake falls back to the full set.
+      # An orphan — a baseline whose subject was renamed or deleted — is not removed by
+      # capturing, so the ones the report names are deleted. The scope stays bounded.
       - name: Retake the story baselines
         id: retake-stories
         if: >-

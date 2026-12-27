@@ -68,12 +68,12 @@ missing baseline image pass green.
 
 Mismatches found are not only failed but **put into Playwright annotations** (`baseline-orphan` /
 `baseline-missing`, [`lib/report-gap.ts`](lib/report-gap.ts)). The retake can read only the report, so
-without the names it cannot tell orphans from out-of-scope images, falls back to a full retake, and
-re-places even images nobody reported.
+without the names it cannot tell orphans from out-of-scope images, and has nothing to delete or capture
+for the mismatch.
 
 | Annotation | What the retake does | Why it is recorded |
 | --- | --- | --- |
-| `baseline-orphan` | **Deletes it.** There is nothing to capture, so a retake does not fix it | Without naming what to delete, it falls back to a full retake |
+| `baseline-orphan` | **Deletes it.** There is nothing to capture, so a retake does not fix it | Without naming what to delete, the orphan stays in the store |
 | `baseline-missing` | **Captures it.** Added to the scope together with the reported diffs | For runs that skip comparison. In a run that compares, the capture itself fails and appears in the list |
 
 The check runs only on full runs. A narrowed run cannot tell out-of-scope images from orphans

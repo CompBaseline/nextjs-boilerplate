@@ -596,8 +596,8 @@ The retake path is the same too. **The `baseline-retake` label retakes both stor
 store and one approval label, there is no reason to split only the retake in two. The scope is decided the
 same way: only the screens reported by E2E's report (artifact `e2e-report`) are retaken. **The reported set
 and the retaken set come from the same source** so that pixels the PR comment never showed do not silently
-enter the store; on a commit with no E2E report, not a single screen is retaken. Only when the 1:1
-correspondence fails does it fall to a full retake — because orphans do not disappear in a narrowed retake.
+enter the store; on a commit with no E2E report, not a single screen is retaken. When the 1:1
+correspondence fails, the orphans the report names are deleted and the screens without an image are captured. The scope does not widen.
 
 The relationship between retake and approval is also the same as at the story level — **retaking is not
 approval**. Details in [vrt/README.md](../vrt/README.md#retaking-and-approving-are-separate-operations).
