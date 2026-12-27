@@ -7,7 +7,7 @@ description: >-
   `pnpm-workspace.yaml` — and hand every version the release-age window or the trust policy catches to
   `/supply-chain-triage`.
   Use it when someone pastes a `pnpm audit` / Trivy / OSV / Dependabot finding or a list of
-  "package current → fixed (GHSA)" lines, when the `dependency-audit` job fails on a fixable high, or on
+  "package current → fixed (GHSA)" lines, when the `dependency-audit` check fails on a fixable high, or on
   「この脆弱性を塞いで」「GHSA-xxxx を直して」「この CVE の修正版に上げて」. Do NOT use it for a routine bump of everything (Dependabot),
   for `mise.toml` pins (`/tools-upgrade`), Node.js (`/node-upgrade`), Actions pins (`/actions-pin`), or to
   add a new dependency (ADR 0004).
@@ -34,8 +34,8 @@ skill; for human reference only).
 
 - The user pastes a vulnerability report — `pnpm audit`, a Trivy or OSV finding, a Dependabot alert,
   or a hand-written list — and wants the flagged packages patched.
-- The `dependency-audit` job in `.github/workflows/dependency-scan.yaml` fails on a fixable high or
-  critical, or the OSV / Trivy report on a PR names something this change should close.
+- The `dependency-audit` check in `.github/workflows/dependency-and-secrets.yaml` fails on a fixable
+  high or critical, or the OSV / Trivy report on a PR names something this change should close.
 - A Dependabot security update cannot land by itself: the fix is transitive and needs an override, or
   the fixed version is still inside the release-age window.
 - The fixed version is refused with `ERR_PNPM_TRUST_DOWNGRADE`: it carries weaker publish evidence than
@@ -333,8 +333,8 @@ pnpm why <pkg> -r                                 # every resolution now at or a
 - **When the moved package is on the path of `make api-gen`**, run it and keep what it writes. The
   `gen-drift` workflow fails a PR whose generated files differ from what that target produces.
 
-On the PR, CI runs `dependency-scan.yaml` (Trivy fs report and `make audit`, which fails on a
-fixable high or critical) and `osv-scan.yaml` for the paths this skill touched. If Dependency Review
+On the PR, CI runs `dependency-and-secrets.yaml` (Trivy fs and OSV reports and `make audit`, which
+fails on a fixable high or critical) for the paths this skill touched. If Dependency Review
 is enabled, its check fails on a high or critical dependency vulnerability introduced by the PR.
 Report each check that ran as CI reported it.
 A major bump's typecheck and tests are likewise CI's.
