@@ -166,6 +166,20 @@ describe("ProductListView", () => {
     expect(screen.queryByRole("link", { name: "条件をすべて解除" })).not.toBeInTheDocument();
   });
 
+  it("応答を待つあいだに元の並びへ戻すと、元の一覧へ移り直す", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    settle = resolve;
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    renderView();
+
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "publishedAt");
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "");
+
+    expect(push.mock.calls).toEqual([["/products?sort=publishedAt"], ["/products"]]);
+  });
+
   it("応答を待つあいだに並び替えと条件の解除を続けても、先の変更に重ねる", async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     settle = resolve;
