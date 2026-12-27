@@ -14,6 +14,13 @@ describe("isTransportFailure", () => {
     expect(isTransportFailure("net::ERR_CONNECTION_REFUSED")).toBe(true);
   });
 
+  it.each(["NS_ERROR_NET_PARTIAL_TRANSFER", "NS_ERROR_NET_RESET", "NS_ERROR_NET_INTERRUPT"])(
+    "Firefox で、サーバーの側が切った %s は数える",
+    (errorText) => {
+      expect(isTransportFailure(errorText)).toBe(true);
+    },
+  );
+
   // ----- 異常系 -----
   it("Chromium が報せる打ち切りを異常として数えない", () => {
     expect(isTransportFailure("net::ERR_ABORTED")).toBe(false);
@@ -21,6 +28,10 @@ describe("isTransportFailure", () => {
 
   it("Firefox が報せる打ち切りを異常として数えない", () => {
     expect(isTransportFailure("NS_BINDING_ABORTED")).toBe(false);
+  });
+
+  it("Firefox で、ページが応答の本文を捨てた場合は数えない", () => {
+    expect(isTransportFailure("NS_BASE_STREAM_CLOSED")).toBe(false);
   });
 
   it("WebKit が報せる打ち切りを異常として数えない", () => {
