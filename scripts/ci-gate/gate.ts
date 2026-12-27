@@ -99,10 +99,7 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
 
     // 読んだ直後に増えた実行を見落とさないよう、同じ答えが 2 度続いてから緑にする。
     const snapshot = verdict.pending.length === 0 ? fingerprint(runs) : null;
-    if (snapshot !== null && snapshot === settled) {
-      if (ports.now() > session.deadline) throw new Undecided(TIMED_OUT);
-      return { passed: true, reason: `ほかの workflow ${verdict.judged} 件は通っています` };
-    }
+    if (snapshot !== null && snapshot === settled) return passInTime(verdict.judged, session);
     settled = snapshot;
 
     if (snapshot === null) ports.log(`待っています: ${describe(verdict.pending)}`);
@@ -111,6 +108,20 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
     // 緑を決める一覧が最後に読んだものになるよう、一覧より先に読む。
     await ensureNewest(self, subject, session);
   }
+}
+
+/**
+ * 時間内なら、緑の結論を出す。
+ *
+ * @param judged - 結論を見た workflow の数
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns 緑の結論
+ * @throws 時間切れのとき
+ */
+function passInTime(judged: number, session: Session): Conclusion {
+  if (session.ports.now() > session.deadline) throw new Undecided(TIMED_OUT);
+
+  return { passed: true, reason: `ほかの workflow ${judged} 件は通っています` };
 }
 
 /**
