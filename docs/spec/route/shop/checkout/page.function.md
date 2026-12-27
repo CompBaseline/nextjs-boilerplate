@@ -93,7 +93,8 @@ The cart shown in the outer frame is refetched too.
 
 | Failure | How it is shown |
 | --- | --- |
-| The content cannot be fetched | The whole screen falls to the `error` boundary (there is nothing to confirm) |
+| The content cannot be fetched | The failure and a retry operation take the place of the content; the heading stays. Retrying fetches again |
+| The content cannot be fetched again after an order was not sent | As above, and the reason the order was not sent stays above it. The idempotency key and an open earlier outcome are kept, so a confirmation after the retry does not make a second purchase |
 | The reference converted amount cannot be fetched | Only the converted amount row is absent. Placing the order still works |
 | The usable coupons cannot be fetched | The coupon field says so in one sentence. Placing the order without a coupon still works |
 | The chosen coupon is refused at confirmation | The reason is shown next to the confirm operation and on the coupon field. The candidates are fetched again and nothing is chosen |

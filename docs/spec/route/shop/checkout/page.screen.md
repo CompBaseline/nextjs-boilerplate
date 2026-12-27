@@ -74,6 +74,12 @@ a product that was added, one that can no longer be bought, and one that is no l
 the current content can be read. Confirming again orders the content now shown. When the outcome of an earlier confirmation is unknown, the
 message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again.
 
+**When nothing is left that can be bought**, the same place says so instead of asking to confirm again. If the cart became empty,
+the message and the list appear above the empty state.
+
+**Below `lg`, only the list of differences scrolls once it is long.** The band keeps its height, so the shipping address and the
+current contents above it can still be read. The space left at the bottom of the body grows with the message.
+
 **When the chosen coupon is refused at confirmation**, the reason is shown next to the confirm operation and the order is not placed.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.

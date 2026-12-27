@@ -69,11 +69,15 @@ operationIds used.
 | | The cart could not be read while submitting | `Page/Checkout/Confirm/UnsentFailure` |
 | | Refused, outcome open, conflict on a resend, cart unreadable on a resend | `Features/Checkout/Confirm/PlaceOrderState/{Failed,OutcomeOpen,ResendConflicted,UnsentAfterOpenOutcome}` |
 | | The content changed since it was shown, and the same while an outcome is open | `Features/Checkout/Confirm/PlaceOrderState/{ContentChanged,ContentChangedWhileOutcomeOpen}` |
+| | Nothing can be bought any more while an outcome is open, and the content could not be read again after a change | `Features/Checkout/Confirm/PlaceOrderState/{NothingToOrderWhileOutcomeOpen,RefetchFailedAfterChange}` |
+| | The cart became empty while submitting | `Page/Checkout/Confirm/EmptyAfterChange` |
+| | Many lines changed, on a narrow screen | `Page/Checkout/Confirm/ManyChangesOnMobile` |
 | Purchase completion | success | `Page/Checkout/Complete/Default` |
 | | The reference conversion could not be read | `Page/Checkout/Complete/WithoutReference` |
 | | A coupon discount was applied | `Page/Checkout/Complete/WithDiscount` |
 
-error is taken by the route's `error` boundary (`src/app/(shop)/checkout/error.tsx`). When the completion screen
+When the content cannot be read, `src/app/(shop)/checkout/content-boundary.tsx` takes the failure inside the screen. A confirmation call that
+itself fails goes to the route's `error` boundary (`error.tsx`). When the completion screen
 cannot read what it points at, it is `not-found.tsx`.
 
 ## Structure
@@ -85,9 +89,10 @@ What belongs to neither screen sits directly under the slice, not under a screen
 | --- | --- |
 | `actions.ts` | The purchase confirmation Server Action. Holds only orchestration and classification; `adapters` does the communication |
 | `__mocks__/actions.ts` | Replacing the Server Action in the catalog |
-| `form-state.ts` | The confirmation's return type. Closes `ActionState<T>` in this screen's shape |
+| `form-state.ts` | The confirmation's return type. Closes `ActionState<T>` in this screen's shape, and holds the messages both the Action and the screen use |
 | `form-fields.ts` | The names of the form fields carrying the lines shown and the chosen coupon |
-| `shown-lines.ts` | Carrying the lines the screen showed, and finding how the cart differs from them |
+| `shown-lines.ts` | Carrying the lines the screen showed, and finding how the cart differs from them. Used on both sides, so it pulls in no schema library |
+| `parse-shown-lines.ts` | Reading the submitted lines. Used by the Action only |
 | `order.ts` | Extracting the lines to put on the purchase, and judging which lines changed price |
 | `checkout.fixture.ts` | A fixed cart and purchase read by stories and tests |
 | `paths.ts` | The completion screen's location, and the search conditions put on it |
@@ -105,7 +110,8 @@ What belongs to neither screen sits directly under the slice, not under a screen
 | `confirm/ui/price-change-confirm/` | The form that checks before sending when a price changed |
 | `confirm/ui/place-order-submit/` | The submit part and the failure display. Shared by the two forms |
 | `confirm/ui/order-changes/` | The list of differences from what the screen showed |
-| `confirm/ui/place-order-state/` | The container that holds the confirmation's submission state and the chosen coupon once on the screen and distributes them to the two forms |
+| `confirm/ui/place-order-submission/` | Holds the submission's result, the idempotency key and the chosen coupon outside the content, so that they survive a failed refetch |
+| `confirm/ui/place-order-state/` | Joins that submission with the lines and coupon candidates now shown, once on the screen, and distributes it to the two forms |
 | `confirm/ui/skeleton/` | The purchase confirmation loading UI |
 | `complete/page-content.tsx` | Fetching the purchase that succeeded. `not-found` if what it points at cannot be read |
 | `complete/purchase-code.ts` | Reads the purchase the completion screen shows from the search conditions |
@@ -164,7 +170,12 @@ not in it. A note says so.
 **The Action compares what the screen showed with the cart, and does not use the price-change flag or a signal that
 the check was passed.** The flag disappears once any screen or tab has fetched the cart, and a signal does not say
 which price was accepted. The comparison holds in both cases. When they differ, the Action refreshes the screen and
-returns the differences, so the next confirmation carries what is now shown.
+returns only that it stopped. The screen finds the differences from the lines it sent and the lines it now shows, so the list never
+disagrees with the content beside it.
+
+**The submission sits outside the content, and a failed refetch is caught between the two.** Stopping refetches the content. If that
+failure replaced the whole screen, the key would go with it, and a confirmation after reopening would make a second purchase when the
+earlier one had gone through.
 
 **The lines sent are still rebuilt from the cart at that moment.** The submitted lines are only compared; the
 purchase is never built from them, so altering them changes neither what is bought nor what is charged.

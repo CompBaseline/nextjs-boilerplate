@@ -64,11 +64,15 @@
 | | 送信の途中でカートを読めなかった | `Page/Checkout/Confirm/UnsentFailure` |
 | | 拒否、結果が定まらない、再送への衝突、再送でカートを読めない | `Features/Checkout/Confirm/PlaceOrderState/{Failed,OutcomeOpen,ResendConflicted,UnsentAfterOpenOutcome}` |
 | | 見せたときから内容が変わった。結果が定まらないあいだに変わった | `Features/Checkout/Confirm/PlaceOrderState/{ContentChanged,ContentChangedWhileOutcomeOpen}` |
+| | 結果が分からないまま買える明細が無くなった、違いで止まった後に中身を読み直せなかった | `Features/Checkout/Confirm/PlaceOrderState/{NothingToOrderWhileOutcomeOpen,RefetchFailedAfterChange}` |
+| | 確定を送るあいだにカートが空になった | `Page/Checkout/Confirm/EmptyAfterChange` |
+| | 狭い幅で、多くの明細が変わっていた | `Page/Checkout/Confirm/ManyChangesOnMobile` |
 | 購入完了 | success | `Page/Checkout/Complete/Default` |
 | | 参考換算額が読めなかった | `Page/Checkout/Complete/WithoutReference` |
 | | クーポンの値引きが掛かった | `Page/Checkout/Complete/WithDiscount` |
 
-error は route の `error` 境界（`src/app/(shop)/checkout/error.tsx`）が受けます。完了画面で指し先が
+中身を読めない失敗は、`src/app/(shop)/checkout/content-boundary.tsx` が画面の中で受けます。確定の呼び出しそのものの失敗は、route の
+`error` 境界（`error.tsx`）が受けます。完了画面で指し先が
 読めない場合は `not-found.tsx` です。
 
 ## 構成
@@ -80,9 +84,10 @@ error は route の `error` 境界（`src/app/(shop)/checkout/error.tsx`）が�
 | --- | --- |
 | `actions.ts` | 購入確定の Server Action。編成と分類だけを持ち、通信は `adapters` が行う |
 | `__mocks__/actions.ts` | カタログでの Server Action の差し替え |
-| `form-state.ts` | 確定の戻り値の型。`ActionState<T>` をこの画面の形で閉じる |
+| `form-state.ts` | 確定の戻り値の型。`ActionState<T>` をこの画面の形で閉じる。Action と画面の両方が使う文言も持つ |
 | `form-fields.ts` | 画面で見せた明細と、選んだクーポンを載せるフォーム項目の名前 |
-| `shown-lines.ts` | 画面で見せた明細を送信に載せることと、カートとの違いを求めること |
+| `shown-lines.ts` | 画面で見せた明細を送信に載せることと、カートとの違いを求めること。画面と Action の両方が使うので、スキーマのライブラリを引き込まない |
+| `parse-shown-lines.ts` | 送信に載った明細を読むこと。使うのは Action だけ |
 | `order.ts` | 購入に載せる明細の取り出しと、金額が変わった明細の判定 |
 | `checkout.fixture.ts` | story とテストが読む固定のカートと購入 |
 | `paths.ts` | 完了画面の場所と、そこへ載せる検索条件 |
@@ -100,7 +105,8 @@ error は route の `error` 境界（`src/app/(shop)/checkout/error.tsx`）が�
 | `confirm/ui/price-change-confirm/` | 金額が変わったときに確かめてから送る姿 |
 | `confirm/ui/place-order-submit/` | 送信部と失敗の表示。2 つの姿が共有する |
 | `confirm/ui/order-changes/` | 画面で見せた内容との違いの一覧 |
-| `confirm/ui/place-order-state/` | 確定の送信状態と選んだクーポンを画面に 1 つだけ置き、2 つの姿へ配る器 |
+| `confirm/ui/place-order-submission/` | 確定の結果、冪等キー、選んだクーポンを、画面の中身の外側に持つ。中身の取り直しが失敗しても残る |
+| `confirm/ui/place-order-state/` | その送信に、いま見せている明細とクーポンの候補を合わせ、画面に 1 つだけ置いて 2 つの姿へ配る |
 | `confirm/ui/skeleton/` | 購入確認のローディング表示 |
 | `complete/page-content.tsx` | 成立した購入の取得。指し先が読めなければ `not-found` |
 | `complete/purchase-code.ts` | 完了画面が見せる購入を検索条件から読む |
@@ -157,7 +163,11 @@ error は route の `error` 境界（`src/app/(shop)/checkout/error.tsx`）が�
 
 **Action は、画面で見せた内容とカートを比べます。金額の変更を表すマーカーも、確かめを通ったという合図も使いません。**
 マーカーは、どの画面やタブがカートを取得しても消え、合図は、どの金額を承知したかを伝えません。比べる形なら、どちらの
-場合にも効きます。違っていれば、Action は画面を取り直させて違いを返すので、次の確定は、いま見せている内容を載せます。
+場合にも効きます。違っていれば、Action は画面を取り直させ、止まったことだけを返します。違いは画面が、送った明細といま見せている明細から
+求めるので、一覧が隣の内容と食い違いません。
+
+**確定の送信は画面の中身の外側に置き、取り直しの失敗はその間で受けます。** 止まると中身を取り直します。その失敗が画面ごと
+置き換えるとキーも失われ、前の確定が成立していたときに、開き直した後の確定で購入が 2 件になります。
 
 **それでも、送る明細はその時点のカートから組み直します。** 送信された明細は比べるだけで、購入をそこから組むことは
 ないため、書き換えても、買うものも請求額も変わりません。
