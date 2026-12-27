@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { failedActionState, succeededActionState } from "@/model/action-state";
-import { SHIPMENT_CONFLICT_MESSAGE } from "../../form-state";
+import { SHIPMENT_CONFLICT_MESSAGE, type ShipmentState } from "../../form-state";
 import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
 import { DispatchGroupCard } from "./dispatch-group";
 
@@ -42,6 +42,39 @@ async function shipAll(canvasElement: HTMLElement, expected: string) {
   await userEvent.click(canvas.getByRole("button", { name: "この便をまとめて発送" }));
   await expect(await canvas.findByText(expected)).toBeVisible();
 }
+
+/** まとめて発送する間。どの行の操作も進行中になり、応答がそろうまで押せない。 */
+export const ShippingAll: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: fn(() => Promise.withResolvers<ShipmentState>().promise),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "この便をまとめて発送" }));
+    await expect(await canvas.findAllByRole("button", { name: "発送しています…" })).toHaveLength(
+      MULTI_PURCHASE_GROUP.purchases.length + 1,
+    );
+  },
+};
+
+/** 1 件を発送する間。残りの行とまとめる操作は押せる。 */
+export const ShippingOne: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: fn(() => Promise.withResolvers<ShipmentState>().promise),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "発送する" });
+
+    if (first === undefined) throw new Error("発送する操作がありません");
+
+    await userEvent.click(first);
+    await expect(await canvas.findByRole("button", { name: "発送しています…" })).toBeVisible();
+  },
+};
 
 /** 全件が通った後。 */
 export const Shipped: Story = {
