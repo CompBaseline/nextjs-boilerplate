@@ -25,10 +25,13 @@ sent.
 **Only line items with an unbuyable condition are excluded.** Line items whose value merely changed are included. Excluding them would silently drop
 what the user meant to buy.
 
-**When an amount has changed, the confirm operation checks it.** Only a submission that carries the acknowledgment signal goes through,
-and a submission without the signal is stopped on the Server Action side too (because there are calls that do not go through the screen).
-The acknowledgment reaches the backend by setting that line item again at its current quantity. Setting it replaces the presented
-price with the current price, so the condition disappears on the next fetch.
+**When an amount has changed since the line item was last shown, the confirm operation checks it first.** The flag marking the change
+disappears once the cart has been fetched, so it is not what stops an order.
+
+**An order goes through only when its content is what the screen showed.** Every submission carries the products, quantities and unit
+prices shown. When any of them differs from the cart at that moment, no order is sent: the content is fetched again and the user confirms
+it anew. A submission that does not carry them is refused. A change between that comparison and the purchase cannot be caught, because the
+contract takes no price.
 
 **If no line item is buyable, the order cannot be placed.**
 
@@ -57,8 +60,8 @@ A coupon that would discount nothing at that moment refuses the order rather tha
 
 ## Submitting the Order
 
-**The line items sent are rebuilt from the cart at the moment of submission.** Sending back what the screen showed would let an order be placed on
-stale premises even if stock or prices changed while the screen was left open.
+**The line items sent are rebuilt from the cart at the moment of submission.** What the screen showed is
+submitted only to be compared with that cart; neither what is purchased nor what is charged is taken from it.
 
 **One idempotency key is created each time the screen is opened.** Pressing twice or resending after a failure whose outcome is
 unknown still leaves one purchase. Reopening the screen with the intent to buy again gives a different key. **Once the order is refused — a coupon that cannot be used, or a
@@ -94,6 +97,7 @@ The cart shown in the outer frame is refetched too.
 | The reference converted amount cannot be fetched | Only the converted amount row is absent. Placing the order still works |
 | The usable coupons cannot be fetched | The coupon field says so in one sentence. Placing the order without a coupon still works |
 | The chosen coupon is refused at confirmation | The reason is shown next to the confirm operation and on the coupon field. The candidates are fetched again and nothing is chosen |
-| The cart cannot be read or updated while submitting, so no order is sent | The reason is shown next to the confirm operation. The screen and the idempotency key are kept; when an earlier outcome is open, it stays open |
+| The content differs from what the screen showed, so no order is sent | The content is fetched again, and the reason and each difference are shown next to the confirm operation. The idempotency key is kept; when an earlier outcome is open, it stays open and the reason says so |
+| The cart cannot be read while submitting, so no order is sent | The reason is shown next to the confirm operation. The screen and the idempotency key are kept; when an earlier outcome is open, it stays open |
 | The session has ended when the order is submitted | Sent to login, returning to this screen |
 | The order does not go through | The reason is shown next to the confirm operation. The screen is kept |

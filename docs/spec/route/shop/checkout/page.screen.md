@@ -68,6 +68,12 @@ fix**. Without an operation that just closes, there would be no way back from th
 Within the check, **every operation fits the width of its text**. The confirm in the summary is the screen's primary operation and so takes the full width, but
 widening just one of the side-by-side operations would make the shorter text look larger and its weight would not match its text.
 
+**When the content is no longer what the screen showed, no order is placed.** The screen changes to the current content. Next to the
+confirm operation it says that the order is not confirmed yet and lists each difference: the earlier and the current unit price or quantity,
+a product that was added, one that can no longer be bought, and one that is no longer in the cart. If the check was open, it closes, so that
+the current content can be read. Confirming again orders the content now shown. When the outcome of an earlier confirmation is unknown, the
+message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again.
+
 **When the chosen coupon is refused at confirmation**, the reason is shown next to the confirm operation and the order is not placed.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.
@@ -83,7 +89,7 @@ candidate remains, the field keeps only its heading and that sentence.
 coupon, when the page is interactive; until then the screen does not react to the press. When the price has changed, the first press opens the
 dialog instead, and it does nothing until the page is interactive. An order cannot be placed without JavaScript.
 
-Choosing a coupon again clears only a refusal that named the coupon. Any other reason (a price change, a conflict in stock) stays
+Choosing a coupon again clears only a refusal that named the coupon. Any other reason (a change in the content, a conflict in stock) stays
 until the next confirmation, since choosing a coupon does not fix it.
 
 While sending, only the glyph is swapped and **the visible text stays put**. Lengthening the text would move the container's width, and in a stuck
