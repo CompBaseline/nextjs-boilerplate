@@ -6,32 +6,19 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import {
+  recordedActions,
+  SeenObserver,
+  stoppedReply,
+} from "@/components/recorded-submission.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-const { claimCouponAction } = vi.hoisted(() => ({
-  claimCouponAction: Object.assign(
-    vi.fn<(previous: unknown, formData: FormData) => Promise<unknown>>(),
-    {
-      bind() {
-        return this;
-      },
-      $$FORM_ACTION: () => ({
-        action: "",
-        data: null,
-        encType: "multipart/form-data",
-        method: "POST",
-        name: "action",
-      }),
-    },
-  ),
-}));
-
-vi.mock("../../../actions", () => ({ claimCouponAction }));
-
+import { CLAIM_ACTIONS, ClaimStage, claimAnswer } from "../../../claim-stage.fixture";
 import { CLAIM_CODE_FIELD } from "../../../form-names";
+import { CLAIM_CONFLICT, type ClaimCouponFormState } from "../../../form-state";
 import { ClaimForm } from "./claim-form";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,7 +31,9 @@ const LOCKED_MESSAGE =
 function renderForm() {
   return render(
     <ToastProvider>
-      <ClaimForm />
+      <ClaimStage>
+        <ClaimForm actions={CLAIM_ACTIONS} />
+      </ClaimStage>
     </ToastProvider>,
   );
 }
@@ -66,7 +55,7 @@ async function resend(): Promise<void> {
 
 /** n 回目の送信に載っていた内容。 */
 function sentAt(index: number): FormData {
-  const formData = claimCouponAction.mock.calls[index]?.[1];
+  const formData = claimAnswer.mock.calls[index]?.[0];
 
   if (formData === undefined) {
     throw new Error(`${index + 1} 回目の送信がありません。`);
@@ -79,15 +68,19 @@ function keySentAt(index: number): FormDataEntryValue | null {
   return sentAt(index).get(IDEMPOTENCY_KEY_FIELD);
 }
 
+vi.stubGlobal("IntersectionObserver", SeenObserver);
+
 beforeEach(() => {
-  claimCouponAction.mockReset().mockResolvedValue(succeededActionState(undefined));
+  claimAnswer.mockReset().mockResolvedValue(succeededActionState(undefined));
 });
 
 /** サーバーが描いた HTML から始める。アプリの React に揃え、hydration のあいだ鍵の欄を書かせない。 */
 function hydrateServed() {
   const tree = (
     <ToastProvider>
-      <ClaimForm />
+      <ClaimStage>
+        <ClaimForm actions={CLAIM_ACTIONS} />
+      </ClaimStage>
     </ToastProvider>
   );
   const container = document.createElement("div");
@@ -111,7 +104,7 @@ function hydrateServed() {
 describe("ClaimForm", () => {
   // ----- まだ送っていないとき -----
   it("サーバーが描いた画面では、HTML に載った鍵を送り、結果が定まらなければ同じ鍵で送り直す", async () => {
-    claimCouponAction.mockResolvedValue(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
+    claimAnswer.mockResolvedValue(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
     const { served } = hydrateServed();
 
     await claim("WELCOME");
@@ -125,7 +118,9 @@ describe("ClaimForm", () => {
   it("サーバーが描いた HTML では、form の送信先をページごとの POST にしない", () => {
     const markup = renderToString(
       <ToastProvider>
-        <ClaimForm />
+        <ClaimStage>
+          <ClaimForm actions={CLAIM_ACTIONS} />
+        </ClaimStage>
       </ToastProvider>,
     );
 
@@ -135,7 +130,7 @@ describe("ClaimForm", () => {
 
   it("応答を待つあいだはコードを書き換えさせず、2 回目の送信を捨てる", async () => {
     let answer: () => void = () => undefined;
-    claimCouponAction.mockImplementationOnce(
+    claimAnswer.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           answer = () => resolve(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
@@ -155,12 +150,12 @@ describe("ClaimForm", () => {
 
     await act(async () => answer());
 
-    expect(claimCouponAction).toHaveBeenCalledOnce();
+    expect(claimAnswer).toHaveBeenCalledOnce();
   });
 
   it("押した後に書き換えていても、応答を待つあいだも結果が定まらない後も、送ったコードを欄に出す", async () => {
     let answer: () => void = () => undefined;
-    claimCouponAction.mockImplementationOnce(
+    claimAnswer.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           answer = () => resolve(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
@@ -171,7 +166,7 @@ describe("ClaimForm", () => {
     await userEvent.setup().type(field, "EDITED");
     const PlainFormData = FormData;
     onTestFinished(() => {
-      vi.unstubAllGlobals();
+      vi.stubGlobal("FormData", PlainFormData);
     });
     vi.stubGlobal(
       "FormData",
@@ -230,7 +225,7 @@ describe("ClaimForm", () => {
     }
     await user.click(screen.getByRole("button", { name: "受け取る" }));
 
-    expect(claimCouponAction).not.toHaveBeenCalled();
+    expect(claimAnswer).not.toHaveBeenCalled();
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription("キャンペーンコードを入力してください。");
   });
@@ -271,7 +266,7 @@ describe("ClaimForm", () => {
   it("送信中は待っている旨の名前に替わり、押せなくなる", async () => {
     let settle: (() => void) | undefined;
 
-    claimCouponAction.mockImplementation(
+    claimAnswer.mockImplementation(
       () =>
         new Promise((resolve) => {
           settle = () => resolve(succeededActionState(undefined));
@@ -315,7 +310,7 @@ describe("ClaimForm", () => {
 
   // ----- 受け取れなかったとき -----
   it("コードが弾かれたら、理由を言わない 1 つの文言を欄に紐づけて出す", async () => {
-    claimCouponAction.mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         fieldErrors: { [CLAIM_CODE_FIELD]: [REJECTED_MESSAGE] },
         kind: ErrorKind.VALIDATION,
@@ -337,7 +332,7 @@ describe("ClaimForm", () => {
   it("弾かれた後に空にして押すと、弾かれた文言に代えて入力を促す文言だけを出す", async () => {
     const user = userEvent.setup();
 
-    claimCouponAction.mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         fieldErrors: { [CLAIM_CODE_FIELD]: [REJECTED_MESSAGE] },
         kind: ErrorKind.VALIDATION,
@@ -350,7 +345,7 @@ describe("ClaimForm", () => {
     await user.clear(screen.getByLabelText("キャンペーンコード"));
     await user.click(screen.getByRole("button", { name: "受け取る" }));
 
-    expect(claimCouponAction).toHaveBeenCalledOnce();
+    expect(claimAnswer).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("キャンペーンコード")).toHaveAccessibleDescription(
       "キャンペーンコードを入力してください。",
     );
@@ -368,7 +363,7 @@ describe("ClaimForm", () => {
   });
 
   it("コードが弾かれたら、直したコードは別のキーで送る", async () => {
-    claimCouponAction.mockResolvedValueOnce(
+    claimAnswer.mockResolvedValueOnce(
       failedActionState({
         fieldErrors: { [CLAIM_CODE_FIELD]: [REJECTED_MESSAGE] },
         kind: ErrorKind.VALIDATION,
@@ -384,7 +379,7 @@ describe("ClaimForm", () => {
   });
 
   it("読めない要求（400）で拒まれたら、次の送信は別のキーで送る", async () => {
-    claimCouponAction.mockResolvedValueOnce(
+    claimAnswer.mockResolvedValueOnce(
       failedActionState({ formError: "読めない", kind: ErrorKind.INVALID_ARGUMENT }),
     );
     renderForm();
@@ -396,12 +391,12 @@ describe("ClaimForm", () => {
     expect(keySentAt(1)).not.toBe(keySentAt(0));
   });
 
-  it.each([
+  it.each<[string, ClaimCouponFormState]>([
     ["処理中（409）", failedActionState({ formError: "処理中", kind: ErrorKind.CONFLICT })],
     ["使えない（503）", failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE })],
     ["空のコード", failedActionState({ fieldErrors: { [CLAIM_CODE_FIELD]: ["空"] } })],
   ])("%sの後は、同じキーで送り直す", async (_label, failed) => {
-    claimCouponAction.mockResolvedValueOnce(failed);
+    claimAnswer.mockResolvedValueOnce(failed);
     renderForm();
 
     await claim("SPRING");
@@ -410,7 +405,7 @@ describe("ClaimForm", () => {
     expect(keySentAt(1)).toBe(keySentAt(0));
   });
 
-  it.each([
+  it.each<[string, ClaimCouponFormState]>([
     ["処理中（409）", failedActionState({ formError: "処理中", kind: ErrorKind.CONFLICT })],
     ["使えない（503）", failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE })],
   ])(
@@ -418,7 +413,7 @@ describe("ClaimForm", () => {
     async (_label, failed) => {
       const user = userEvent.setup();
 
-      claimCouponAction.mockResolvedValueOnce(failed);
+      claimAnswer.mockResolvedValueOnce(failed);
       renderForm();
 
       await claim("SPRING");
@@ -437,7 +432,7 @@ describe("ClaimForm", () => {
   );
 
   it("書き換えを止めている表示も a11y 自動検査に違反しない", async () => {
-    claimCouponAction.mockResolvedValueOnce(
+    claimAnswer.mockResolvedValueOnce(
       failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE }),
     );
     const { container } = renderForm();
@@ -449,7 +444,7 @@ describe("ClaimForm", () => {
   });
 
   it("結果が定まらなかった受け取りが送り直しで成立したら、書き換えの止めを解く", async () => {
-    claimCouponAction.mockResolvedValueOnce(
+    claimAnswer.mockResolvedValueOnce(
       failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE }),
     );
     renderForm();
@@ -467,7 +462,7 @@ describe("ClaimForm", () => {
   });
 
   it("結果が定まらなかった受け取りの送り直しが弾かれたら、書き換えの止めを解き、次は別のキーで送る", async () => {
-    claimCouponAction
+    claimAnswer
       .mockResolvedValueOnce(
         failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE }),
       )
@@ -493,7 +488,7 @@ describe("ClaimForm", () => {
   });
 
   it("コードが弾かれた後は、コードを書き換えられる", async () => {
-    claimCouponAction.mockResolvedValueOnce(
+    claimAnswer.mockResolvedValueOnce(
       failedActionState({
         fieldErrors: { [CLAIM_CODE_FIELD]: [REJECTED_MESSAGE] },
         kind: ErrorKind.VALIDATION,
@@ -511,7 +506,7 @@ describe("ClaimForm", () => {
     expect(sentAt(1).get(CLAIM_CODE_FIELD)).toBe("SPRING");
   });
 
-  it.each([
+  it.each<[string, ClaimCouponFormState, string]>([
     [
       "読めない要求（400）",
       failedActionState({ formError: "読めない", kind: ErrorKind.INVALID_ARGUMENT }),
@@ -523,7 +518,7 @@ describe("ClaimForm", () => {
       "空",
     ],
   ])("%sの後は、コードを書き換えられる", async (_label, failed, message) => {
-    claimCouponAction.mockResolvedValueOnce(failed);
+    claimAnswer.mockResolvedValueOnce(failed);
     renderForm();
 
     await claim("UNKNOWN");
@@ -537,7 +532,7 @@ describe("ClaimForm", () => {
   });
 
   it("項目に紐づかない失敗はフォームの脇に出し、欄には紐づけない", async () => {
-    claimCouponAction.mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         formError: "しばらくしてからお試しください。",
         kind: ErrorKind.INVALID_ARGUMENT,
@@ -556,7 +551,7 @@ describe("ClaimForm", () => {
   });
 
   it("通らなかったら入力を残し、toast は出さない", async () => {
-    claimCouponAction.mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         formError: "しばらくしてからお試しください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -566,13 +561,34 @@ describe("ClaimForm", () => {
 
     await claim("SPRING");
 
-    expect(await screen.findByText("受け取れませんでした")).toBeVisible();
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
     expect(screen.getByLabelText("キャンペーンコード")).toHaveValue("SPRING");
     expect(screen.queryByText("クーポンを受け取りました")).not.toBeInTheDocument();
   });
 
+  it("前の受け取りが別の画面で成立していて止まったら、結果の表示は出さず、入力を残す", async () => {
+    const actions = recordedActions(claimAnswer, {
+      conflict: CLAIM_CONFLICT,
+      stoppedBy: stoppedReply("already-completed"),
+    });
+    render(
+      <ToastProvider>
+        <ClaimStage actions={actions}>
+          <ClaimForm actions={actions} />
+        </ClaimStage>
+      </ToastProvider>,
+    );
+
+    await claim("SPRING");
+
+    expect(await screen.findByText("前の受け取りは、別の画面で成立しています。")).toBeVisible();
+    expect(screen.getByLabelText("キャンペーンコード")).toHaveValue("SPRING");
+    expect(screen.queryByText("クーポンを受け取りました")).not.toBeInTheDocument();
+    expect(claimAnswer).not.toHaveBeenCalled();
+  });
+
   it("通らなかった表示も a11y 自動検査に違反しない", async () => {
-    claimCouponAction.mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         fieldErrors: { [CLAIM_CODE_FIELD]: [REJECTED_MESSAGE] },
         kind: ErrorKind.VALIDATION,
