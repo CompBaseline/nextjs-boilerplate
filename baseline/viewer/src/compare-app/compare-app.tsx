@@ -21,6 +21,8 @@ type Screen =
   | { readonly status: "ready"; readonly opened: OpenedComparison };
 
 export type CompareAppProps = {
+  /** 起動したフォルダーの名前。 */
+  readonly folder: string;
   /** 比較のサーバーの呼び出し。 */
   readonly client: CompareClient;
   /** はじめに開く PR の番号。null なら、入力を待つ。 */
@@ -28,7 +30,7 @@ export type CompareAppProps = {
 };
 
 /** PR の番号を受け取り、その PR の基準画像の前後を見せる画面。 */
-export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
+export function CompareApp({ folder, client, initialPullRequest }: CompareAppProps) {
   const [screen, setScreen] = useState<Screen>(
     initialPullRequest === null
       ? { status: "idle" }
@@ -117,6 +119,7 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
   return (
     <div className="flex h-dvh flex-col">
       <ScreenHeader
+        folder={folder}
         onSearch={openSearch}
         pullRequest={
           opened === null

@@ -29,15 +29,19 @@ afterEach(() => {
     if (type === "hashchange") window.removeEventListener(type, listener);
   }
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.title = "";
   document.head.innerHTML = "";
   document.body.innerHTML = "";
 });
 
-it("画面を起動すると、応答の nonce を、ダイアログが差し込む style に付ける", {
+it("画面を起動すると、応答の nonce を style に付け、起動したフォルダーの名前を見出しとタブの題に出す", {
   timeout: 30_000,
 }, async () => {
   document.head.innerHTML = '<meta property="csp-nonce" nonce="abc">';
   document.body.innerHTML = '<div id="root"></div>';
+  document.title = "基準画像の比較";
+  vi.stubGlobal("__VRT_COMPARE_FOLDER__", "wt-a");
 
   await import("./main");
 
@@ -45,4 +49,6 @@ it("画面を起動すると、応答の nonce を、ダイアログが差し込
   await waitFor(() =>
     expect(document.head.querySelector("style[nonce]")?.getAttribute("nonce")).toBe("abc"),
   );
+  expect(document.title).toBe("wt-a - 基準画像の比較");
+  expect(document.querySelector('header [title="wt-a"]')).not.toBeNull();
 });

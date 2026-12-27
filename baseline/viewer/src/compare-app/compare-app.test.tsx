@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { Comparison, OpenedComparison } from "../../../lib/comparison";
@@ -38,13 +38,25 @@ function comparisonOf(pullRequest: number, count = 1): OpenedComparison {
     })),
   };
 
-  return { comparison, opening: pullRequest, repository: "owner/name", readOnlyReason: null };
+  return {
+    comparison,
+    opening: pullRequest + 100,
+    repository: "owner/name",
+    readOnlyReason: null,
+    statusPosted: false,
+  };
 }
 
 beforeEach(() => {
   window.localStorage.clear();
   client.image.mockReset().mockReturnValue(new Promise(() => undefined));
-  client.post.mockReset().mockResolvedValue({ commented: true, verdict: null, failure: null });
+  client.post.mockReset().mockResolvedValue({
+    commented: true,
+    posted: true,
+    verdict: null,
+    labelKept: false,
+    failure: null,
+  });
   client.release.mockReset();
   open.mockReset().mockImplementation(async (pullRequest) => comparisonOf(pullRequest));
   window.history.replaceState(null, "", "/");
@@ -86,7 +98,9 @@ function showPictures(): void {
 
 function popped(): Promise<void> {
   return new Promise((resolve) => {
-    window.addEventListener("popstate", () => resolve(), { once: true });
+    const settle = () => resolve();
+    window.addEventListener("popstate", settle, { once: true });
+    onTestFinished(() => window.removeEventListener("popstate", settle));
   });
 }
 
@@ -108,7 +122,7 @@ function openedTitle(pullRequest: number): Promise<HTMLElement> {
 
 describe("CompareApp", () => {
   it("番号が無ければ、番号を入れるダイアログを出し、取りに行かない", async () => {
-    render(<CompareApp client={client} initialPullRequest={null} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={null} />);
 
     expect(numberField()).toHaveFocus();
     expect(open).not.toHaveBeenCalled();
@@ -122,7 +136,9 @@ describe("CompareApp", () => {
   });
 
   it("渡された番号の PR を開き、番号を URL に残す", async () => {
-    const { container } = render(<CompareApp client={client} initialPullRequest={7} />);
+    const { container } = render(
+      <CompareApp folder="wt-a" client={client} initialPullRequest={7} />,
+    );
 
     expect(screen.getByRole("status")).toHaveTextContent("#7 で動いた画像を集めています。");
     expect(await openedTitle(7)).toBeInTheDocument();
@@ -135,7 +151,7 @@ describe("CompareApp", () => {
     const user = userEvent.setup();
     const loading = Promise.withResolvers<OpenedComparison>();
     open.mockReturnValueOnce(loading.promise);
-    render(<CompareApp client={client} initialPullRequest={null} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={null} />);
 
     await user.keyboard("8{Enter}");
     expect(screen.getByRole("button", { name: /画像を集めています/ })).toBeInTheDocument();
@@ -153,7 +169,7 @@ describe("CompareApp", () => {
       search: async () => userEvent.setup().click(await openedTitle(7)),
     },
   ])("$name で、別の PR を開くダイアログを出す", async ({ search }) => {
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     await search();
@@ -163,7 +179,7 @@ describe("CompareApp", () => {
   });
 
   it("Ctrl を押さない F では、ダイアログを出さない", async () => {
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     await userEvent.setup().keyboard("f");
@@ -176,7 +192,7 @@ describe("CompareApp", () => {
     { failure: "見つかりません", message: "読み込めませんでした。" },
   ])("開けなければ「$message」と伝え、番号を URL に残さない", async ({ failure, message }) => {
     open.mockRejectedValueOnce(failure);
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(window.location.hash).toBe("");
@@ -185,7 +201,7 @@ describe("CompareApp", () => {
   it("ダイアログから開けなければ、ダイアログの中で伝え、番号を直して読み込める", async () => {
     const user = userEvent.setup();
     open.mockRejectedValueOnce(new Error("見つかりません"));
-    render(<CompareApp client={client} initialPullRequest={null} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={null} />);
 
     await user.keyboard("9{Enter}");
     expect(
@@ -209,9 +225,11 @@ describe("CompareApp", () => {
   ])("番号を渡し直した後に届いた、前の番号の$name を使わない", async ({ settle }) => {
     const first = Promise.withResolvers<OpenedComparison>();
     open.mockReturnValueOnce(first.promise);
-    const { rerender } = render(<CompareApp client={client} initialPullRequest={7} />);
+    const { rerender } = render(
+      <CompareApp folder="wt-a" client={client} initialPullRequest={7} />,
+    );
 
-    rerender(<CompareApp client={client} initialPullRequest={8} />);
+    rerender(<CompareApp folder="wt-a" client={client} initialPullRequest={8} />);
     await openedTitle(8);
     await act(async () => {
       settle(first);
@@ -224,7 +242,7 @@ describe("CompareApp", () => {
 
   it("投稿し終えたら画像を片付け、送ったものを伝えて、次の番号を待つ", async () => {
     const user = userEvent.setup();
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
     await user.keyboard("余白{Control>}{Enter}{/Control}");
@@ -233,7 +251,7 @@ describe("CompareApp", () => {
 
     expect(await screen.findByText("投稿しました")).toBeInTheDocument();
     expect(numberField()).toHaveFocus();
-    expect(client.release.mock.calls).toEqual([[7]]);
+    expect(client.release.mock.calls).toEqual([[107]]);
     expect(window.location.hash).toBe("");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
 
@@ -246,7 +264,7 @@ describe("CompareApp", () => {
   it("投稿し終えた後に「戻る」を押しても、投稿した PR の番号に戻らない", async () => {
     const user = userEvent.setup();
     window.history.pushState(null, "", "/#start");
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
     await user.keyboard("余白{Control>}{Enter}{/Control}");
@@ -267,13 +285,19 @@ describe("CompareApp", () => {
     const user = userEvent.setup();
     const sending = Promise.withResolvers<PostResult>();
     client.post.mockReturnValueOnce(sending.promise);
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
     await user.keyboard("余白{Control>}{Enter}{/Control}{Enter}");
     window.history.pushState(null, "", "#pr=7");
 
-    sending.resolve({ commented: true, verdict: null, failure: null });
+    sending.resolve({
+      commented: true,
+      posted: true,
+      verdict: null,
+      labelKept: false,
+      failure: null,
+    });
 
     expect(await screen.findByText("投稿しました")).toBeInTheDocument();
     expect(numberField()).toHaveFocus();
@@ -284,7 +308,7 @@ describe("CompareApp", () => {
     const user = userEvent.setup();
     showPictures();
     open.mockResolvedValueOnce(comparisonOf(7, 2));
-    const { unmount } = render(<CompareApp client={client} initialPullRequest={7} />);
+    const { unmount } = render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     await screen.findByText(/1 \/ 2 枚 ・違う画素/);
     const button = screen.getByRole("button", { name: /^変更前/ });
@@ -303,7 +327,7 @@ describe("CompareApp", () => {
 
   it("番号を渡して起動した後でも、別の PR を読み終えるまで待つ表示にし、もう 1 度は送らない", async () => {
     const user = userEvent.setup();
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     const loading = Promise.withResolvers<OpenedComparison>();
     open.mockReturnValueOnce(loading.promise);
@@ -320,7 +344,7 @@ describe("CompareApp", () => {
 
   it("見出しのボタンから別の PR を開いたら、そのボタンへフォーカスを戻す", async () => {
     const user = userEvent.setup();
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     act(() => screen.getByRole("button", { name: "PR を開く（Ctrl+F）" }).focus());
     await openedTitle(7);
 
@@ -333,7 +357,7 @@ describe("CompareApp", () => {
     const user = userEvent.setup();
     window.history.pushState(null, "", "/#start");
     window.history.pushState(null, "", "/#pr=7");
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     const settled = popped();
@@ -348,7 +372,7 @@ describe("CompareApp", () => {
   });
 
   it("「戻る」で番号を入れるダイアログを閉じ、開いている PR に留まる", async () => {
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
     await userEvent.setup().keyboard("{Control>}f{/Control}");
     expect(numberField()).toBeInTheDocument();
@@ -374,7 +398,7 @@ describe("CompareApp", () => {
   ])("$nameも、H でヘルプを出し、Esc で元の表示に戻る", async ({ load, text }) => {
     const user = userEvent.setup();
     load();
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     expect(await screen.findByText(text)).toBeInTheDocument();
 
     await user.keyboard("h");
@@ -391,7 +415,7 @@ describe("CompareApp", () => {
   ])("$name PR でも、H でヘルプを出し、Esc で閉じる", async ({ count }) => {
     const user = userEvent.setup();
     open.mockResolvedValueOnce(comparisonOf(7, count));
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     await user.keyboard("h");
@@ -404,7 +428,7 @@ describe("CompareApp", () => {
   it("ヘルプが出ている間は、画像を動かさない", async () => {
     const user = userEvent.setup();
     open.mockResolvedValueOnce(comparisonOf(7, 2));
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     await user.click(screen.getByRole("button", { name: "ヘルプ（H）" }));
@@ -422,7 +446,7 @@ describe("CompareApp", () => {
     },
     { name: "Ctrl+Enter", ask: () => userEvent.setup().keyboard("{Control>}{Enter}{/Control}") },
   ])("$name で投稿の確認を出し、「いいえ」で閉じる", async ({ ask }) => {
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     await ask();
@@ -435,7 +459,7 @@ describe("CompareApp", () => {
     { name: "Ctrl+Enter", init: { key: "Enter", ctrlKey: true } },
     { name: "H", init: { key: "h" } },
   ])("$name を押し続けて届いたものでは、ダイアログを出さない", async ({ init }) => {
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     expect(fireEvent.keyDown(document.body, { ...init, repeat: true })).toBe(false);
@@ -446,7 +470,7 @@ describe("CompareApp", () => {
 
   it("動いた画像が無ければ、投稿の確認を出さない", async () => {
     open.mockResolvedValueOnce(comparisonOf(7, 0));
-    render(<CompareApp client={client} initialPullRequest={7} />);
+    render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
     expect(screen.getByRole("button", { name: "全て投稿（Ctrl+Enter）" })).toBeDisabled();
