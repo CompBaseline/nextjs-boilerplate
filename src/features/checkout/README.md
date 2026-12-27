@@ -47,7 +47,7 @@ operationIds used.
 
 | operationId | Purpose |
 | --- | --- |
-| `GetCartsMe` | The cart before confirmation. Read once more right before confirming, to compare it with what the screen showed and to rebuild the lines |
+| `GetCartsMe` | The cart before confirmation. Read twice more when confirming: first to compare it with what the screen showed, then right before sending, to rebuild the lines |
 | `GetUsersMe` | The destination. Uses the registration data as is |
 | `GetExchangeRates` | The reference conversion. The purchase is not stopped if it cannot be read |
 | `GetCartsMeCoupons` | The coupons usable on the current cart, with the discount each would give. The purchase is not stopped if they cannot be read |
