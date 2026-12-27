@@ -337,7 +337,7 @@ describe("relayOwnedSignIn", () => {
     );
   });
 
-  it.each([
+  it.each<{ name: string; fields: Record<string, string> }>([
     { name: "やり直し", fields: { intent: "reset" } },
     { name: "認証コード", fields: { intent: "continue", code: "012345" } },
   ])("余分な項目のある$nameは400を返し、試行を進めない", async ({ fields }) => {
