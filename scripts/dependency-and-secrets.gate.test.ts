@@ -11,6 +11,8 @@ type Step = {
   if?: string;
   uses?: string;
   run?: string;
+  shell?: string;
+  "timeout-minutes"?: number;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
   "continue-on-error"?: boolean;
@@ -20,6 +22,7 @@ type Job = {
   if?: string;
   needs?: string;
   permissions?: Record<string, string>;
+  env?: Record<string, string>;
   steps: Step[];
 };
 
@@ -31,9 +34,9 @@ const reporting = jobs["dependency-and-secrets-report"] as Job;
 const GRAPH = "steps.dependencies.outputs.relevant == 'true'";
 const PROMOTION = "env.PROMOTION == 'true'";
 
-/** 検査と、それが走る条件。条件の無い検査は、どの差分でも降りない。 */
-const CONDITIONS: Readonly<Record<string, string | undefined>> = {
-  "secret-scan": undefined,
+/** 検査と、それが走る条件。 */
+const CONDITIONS: Readonly<Record<string, string>> = {
+  "secret-scan": "steps.setup-gitleaks.outcome == 'success'",
   "dependency-review": "steps.checkout.outcome == 'success' && github.event_name == 'pull_request'",
   "dependency-scan": `steps.setup-trivy.outcome == 'success' && ${GRAPH}`,
   "dependency-gate": `steps.setup-trivy.outcome == 'success' && ${PROMOTION}`,
@@ -129,11 +132,7 @@ function settle(env: Readonly<Record<string, string>>) {
 describe("検査の job", () => {
   // ----- 正常系 -----
   it.each(checks)("%s が走る条件は、宣言した表のとおり", (id) => {
-    const condition = CONDITIONS[id];
-
-    expect(step(id).if).toBe(
-      condition === undefined ? undefined : `\${{ !cancelled() && ${condition} }}`,
-    );
+    expect(step(id).if).toBe(`\${{ !cancelled() && ${CONDITIONS[id]} }}`);
   });
 
   it("昇格のゲートの条件は、差分を見ない", () => {
@@ -142,6 +141,26 @@ describe("検査の job", () => {
         `\${{ !cancelled() && steps.checkout.outcome == 'success' && (${GRAPH} || ${PROMOTION}) }}`,
       );
     }
+  });
+
+  it("昇格とみなすのは、PR でない実行と、保護ブランチ宛の PR", () => {
+    expect(checking.env?.PROMOTION).toBe(
+      `\${{ github.event_name != 'pull_request' || contains(fromJSON('["production", "staging", "develop"]'), github.base_ref) || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/') }}`,
+    );
+  });
+
+  it("シークレットの検査と差分の判定は、checkout だけを前提にし、互いの成否を見ない", () => {
+    for (const id of ["setup-gitleaks", "dependencies", "pins"]) {
+      expect(step(id).if).toBe(`\${{ !cancelled() && steps.checkout.outcome == 'success' }}`);
+    }
+  });
+
+  it("Dependency Review は、PR のツリーの何かが動くより前に済ませる", () => {
+    if (isRemoved) return;
+
+    const order = checking.steps.map(({ id }) => id);
+
+    expect(order.indexOf(REMOVABLE)).toBe(order.indexOf("checkout") + 1);
   });
 
   it("install を要しない検査は、install より前に済ませる", () => {
@@ -169,11 +188,16 @@ describe("検査の job", () => {
     expect(checking.steps.filter((each) => "continue-on-error" in each)).toEqual([]);
   });
 
+  it("検査ごとに時間の上限を持ち、止まった 1 つがほかを巻き込まない", () => {
+    expect(checks.filter((id) => step(id)["timeout-minutes"] === undefined)).toEqual([]);
+  });
+
   it.each(checks.filter((id) => id !== REMOVABLE))(
     "%s は、ログを残しながら失敗を step の失敗として返す",
     (id) => {
       const result = runStep(id, { BASE_REF: "x", BASE_SHA: "x" }, "echo 出力; exit 2");
 
+      expect(step(id).shell).toBe("bash");
       expect(result.code).not.toBe(0);
       expect(result.log(id)).toContain("出力");
     },
@@ -210,8 +234,12 @@ describe("検査の job", () => {
   });
 
   it("走る理由があるのに走っていない検査は failure とし、降りた検査と混ぜない", () => {
-    const { statuses, outputs, log } = settle({ DEPENDENCIES: "true", OSV_SCAN: "success" });
+    const { code, statuses, outputs, log } = settle({
+      DEPENDENCIES: "true",
+      OSV_SCAN: "success",
+    });
 
+    expect(code).toBe(1);
     expect(statuses).toMatchObject({
       "dependency-scan": "failure",
       "dependency-audit": "failure",
@@ -234,6 +262,16 @@ describe("検査の job", () => {
     expect(settle({ SECRET_SCAN: "skipped" }).statuses["secret-scan"]).toBe("failure");
   });
 
+  it("検査が落ちただけなら、結論をまとめる step は落とさない", () => {
+    const { code, statuses } = settle({ SECRET_SCAN: "failure" });
+
+    expect([code, statuses["secret-scan"]]).toEqual([0, "failure"]);
+  });
+
+  it("結論をまとめる step が落ちても、投稿の要否は決める", () => {
+    expect(step("comments").if).toBe(`\${{ !cancelled() && steps.settle.outputs.checks != '' }}`);
+  });
+
   it("検出は findings のまま渡し、失敗に数えない", () => {
     const { statuses, outputs } = settle({
       DEPENDENCIES: "true",
@@ -244,6 +282,42 @@ describe("検査の job", () => {
 
     expect(statuses).toMatchObject({ "dependency-scan": "findings", "osv-scan": "findings" });
     expect(outputs.failed).toBe("");
+  });
+});
+
+describe("知らせるだけの make のターゲット", () => {
+  /** スキャナーを、決めた終了コードを返す偽物に差し替えて make を動かす。 */
+  function scan(target: string, tool: string, variable: string, code: number) {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    const found = join(root, "found");
+
+    writeFileSync(join(root, tool), `#!/bin/bash\nexit ${code}\n`, { mode: 0o755 });
+
+    const { status } = spawnSync("make", [target], {
+      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, [variable]: found },
+    });
+
+    return [status, existsSync(found)];
+  }
+
+  // ----- 正常系 -----
+  it.each([
+    { target: "trivy-fs", tool: "trivy", variable: "TRIVY_FS_DETECT_FILE", detected: 10 },
+    { target: "osv-scan", tool: "osv-scanner", variable: "OSV_DETECT_FILE", detected: 1 },
+  ])(
+    "$target は、検出では落ちず、検出したことだけを伝える",
+    ({ target, tool, variable, detected }) => {
+      expect(scan(target, tool, variable, detected)).toEqual([0, true]);
+      expect(scan(target, tool, variable, 0)).toEqual([0, false]);
+    },
+  );
+
+  // ----- 異常系 -----
+  it.each([
+    { target: "trivy-fs", tool: "trivy", variable: "TRIVY_FS_DETECT_FILE", broken: 1 },
+    { target: "osv-scan", tool: "osv-scanner", variable: "OSV_DETECT_FILE", broken: 127 },
+  ])("$target は、走れなかったら落ち、検出とは伝えない", ({ target, tool, variable, broken }) => {
+    expect(scan(target, tool, variable, broken)).toEqual([2, false]);
   });
 });
 

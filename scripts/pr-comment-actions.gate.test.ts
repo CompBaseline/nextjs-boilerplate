@@ -157,6 +157,7 @@ describe("upsert-pr-comment", () => {
     ["failure", "failure"],
     ["findings", "findings"],
     ["", "failure"],
+    ["success -->\n# 偽の見出し", "failure"],
   ])("結果（%o）を、マーカーのすぐ次の行に残す", async (status, written) => {
     const { posted } = await upsert(status);
 

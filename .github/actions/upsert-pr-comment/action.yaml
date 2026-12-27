@@ -160,7 +160,7 @@ runs:
 
           // マーカーのすぐ次の行に結果を残す。`comment-need` がこの行を読み、直すべき赤が残って
           // いるかを決める。
-          const parts = [marker, `<!-- result: ${status || 'failure'} -->`];
+          const parts = [marker, `<!-- result: ${['success', 'findings'].includes(status) ? status : 'failure'} -->`];
           if (heading) parts.push(heading, '');
           parts.push(main);
           if (notes) parts.push('', notes);

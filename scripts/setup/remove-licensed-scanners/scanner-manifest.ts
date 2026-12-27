@@ -189,11 +189,13 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
       },
       {
         file: ".github/workflows/dependency-and-secrets.yaml",
-        block: `      # \`high\` matches the threshold of \`dependency-audit\`, so the two do not disagree about the
+        block: `      # First, before anything from the pull request runs on this machine: it needs no file from the
+      # tree. \`high\` matches the threshold of \`dependency-audit\`, so the two do not disagree about the
       # same package. A manual or weekly run has no base and head to compare.
       - name: dependency-review
         id: dependency-review
         if: \${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
+        timeout-minutes: 5
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
