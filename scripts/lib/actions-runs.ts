@@ -208,7 +208,12 @@ export function apiReader(gh: Gh, repository: string): Api {
     graphql: (query, variables = []) =>
       json([
         "graphql",
-        ...["-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`],
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
         ...variables,
       ]),
   };
