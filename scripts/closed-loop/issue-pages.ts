@@ -22,6 +22,16 @@ export class IssuePagesError extends Error {
   }
 }
 
+/**
+ * 捕まえた失敗から、一覧を最後まで読めなかった理由を得る。
+ *
+ * @param error - 捕まえた値
+ * @returns 伝えられた理由。ほかの失敗なら `unreadable`
+ */
+export function pagesFailureOf(error: unknown): IssuePagesFailure {
+  return error instanceof IssuePagesError ? error.reason : "unreadable";
+}
+
 /** 一覧の求め方。 */
 export type IssuePagesRequest<T> = {
   /** 読むリポジトリ。形式は `owner/repo`。 */

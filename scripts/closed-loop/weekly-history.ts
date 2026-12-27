@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { IssuePagesError, readIssuePages } from "./issue-pages.js";
+import { pagesFailureOf, readIssuePages } from "./issue-pages.js";
 import { ORIGIN_RENAMED } from "./remote.js";
 
 const MAX_PAGES = 50;
@@ -66,7 +66,7 @@ export function fetchWeeklyHistory(
       for (const item of nodes) issues.set(item.number, item);
     }
   } catch (error) {
-    const reason = error instanceof IssuePagesError ? error.reason : "unreadable";
+    const reason = pagesFailureOf(error);
     if (reason === "renamed") {
       return { complete: false, diagnostic: `何も書かずに止まりました。${ORIGIN_RENAMED}` };
     }

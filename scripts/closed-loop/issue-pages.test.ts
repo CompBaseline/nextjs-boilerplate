@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { IssuePagesError, readIssuePages } from "./issue-pages";
+import { IssuePagesError, pagesFailureOf, readIssuePages } from "./issue-pages";
 
 type Gh = (args: readonly string[]) => string;
 
@@ -50,6 +50,13 @@ describe("IssuePagesError", () => {
       reason: "cursor",
       message: "Issue の一覧を最後まで読めません（cursor）",
     });
+  });
+});
+
+describe("pagesFailureOf", () => {
+  it("伝えられた理由を返し、ほかの失敗は読めなかったこととする", () => {
+    expect(pagesFailureOf(new IssuePagesError("renamed"))).toBe("renamed");
+    expect(pagesFailureOf(new Error("x"))).toBe("unreadable");
   });
 });
 

@@ -3,8 +3,8 @@
 // 文を前から 1 度だけ、語と、語の間とに分けて読む。語の間にどの記号がいくつあっても読み方は
 // 変わらない。
 
-/** 語と、次の語までの間。 */
-const WORD_AND_GAP = /([\p{L}\p{N}\p{M}]*)([^\p{L}\p{N}\p{M}]*)/gu;
+/** 語と語の間。 */
+const GAP = /([^\p{L}\p{N}\p{M}]+)/u;
 
 /** 前に何が続いていても秘密を指す名前の終わり。 */
 const LONG_NAME =
@@ -53,10 +53,15 @@ function endsWithBareKey(before: string): boolean {
  * @returns 秘密の名前の後の間に区切りがあるか、オプションの名前の後の間に空白か区切りがあれば true
  */
 function namesSecretAsWritten(text: string): boolean {
+  const parts = text.split(GAP);
   let option = false;
+  let end = 0;
 
-  for (const { 1: word = "", 2: gap = "", index } of text.matchAll(WORD_AND_GAP)) {
-    const end = index + word.length;
+  for (const [at, word] of parts.entries()) {
+    if (at % 2 === 1) continue;
+
+    const gap = parts[at + 1] ?? "";
+    end += word.length;
     const assigned = SEPARATOR.test(gap);
     const spaced = /\s/.test(gap);
 
@@ -69,9 +74,10 @@ function namesSecretAsWritten(text: string): boolean {
       }
     }
 
-    const start = spaced || (index === 0 && word === "");
+    const start = spaced || end === 0;
     const mark = start ? ` ${gap.split(/\s/).at(-1)}` : gap;
     option = OPTION_MARK.test(mark) || (option && !start);
+    end += gap.length;
   }
 
   return false;
