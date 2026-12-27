@@ -34,6 +34,7 @@ export type ImageCompareProps = ReviewState & {
   readonly selected: number;
   /** 隣の画像へ移るときに呼ぶ。渡す位置は、必ず一覧の中にある。 */
   readonly onSelect: (index: number) => void;
+  /** ヘルプを出す操作をしたときに呼ぶ。 */
   readonly onHelp: () => void;
 };
 

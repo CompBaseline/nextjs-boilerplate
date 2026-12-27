@@ -49,6 +49,9 @@ export function takeAccess(page: Pick<Window, "history" | "location" | "sessionS
 /**
  * 読み込み直しても同じ PR が開くように、番号を URL へ残す。
  *
+ * @remarks
+ * もう同じ番号なら書き換えない。書き換えると、開いているダイアログが積んだ履歴の印が消え、戻る操作が 1 回空振りする。
+ *
  * @param page - 今のウィンドウ
  * @param pullRequest - 開いた PR の番号
  */

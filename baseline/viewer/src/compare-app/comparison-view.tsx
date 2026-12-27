@@ -13,10 +13,13 @@ export type ComparisonViewProps = {
   readonly client: Pick<CompareClient, "approve" | "comment" | "image">;
   /** 見せる比較。別の比較に替えるときは `key` も替え、選んでいる画像を先頭へ戻す。 */
   readonly opened: OpenedComparison;
+  /** 投稿の確認を出しているか。 */
   readonly posting: boolean;
+  /** 投稿の確認を閉じるときに呼ぶ。 */
   readonly onPostingChange: (open: boolean) => void;
   /** 投稿し終えたときに、送ったものを伝える文を渡して呼ぶ。 */
   readonly onPosted: (summary: string) => void;
+  /** ヘルプを出す操作をしたときに呼ぶ。 */
   readonly onHelp: () => void;
 };
 

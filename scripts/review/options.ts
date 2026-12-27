@@ -34,6 +34,7 @@ export function readOptions(
   const knobs = REVIEW_KNOBS[kind];
   const { BRANCH: branch = "", RUN: run = "" } = env;
   const port = env[knobs.port] ?? knobs.defaultPort;
+  // 撮った一式は次の番号のポートで配るので、配るときは上限を 1 つ下げる。
   const highest = run === "" ? 65_535 : 65_534;
 
   assertPlainArgument("BRANCH", branch);

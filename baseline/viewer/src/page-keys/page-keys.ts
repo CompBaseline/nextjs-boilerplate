@@ -33,7 +33,7 @@ export function isComposing(event: {
  *
  * @remarks
  * 文字を入れる欄に居るとき、ダイアログが開いているとき、ほかが先に使ったときは受け取らない。Enter と Space は、ボタンかリンクに居るときも受け取らない。
- * 修飾キーは、Shift と、F・Enter・矢印に付けた Ctrl だけを受け取る。Ctrl+F と Ctrl+Enter は、欄に居ても受け取る。
+ * 修飾キーは、Shift と、F・Enter・矢印に付けた Ctrl だけを受け取る。Ctrl+F と Ctrl+Enter は、欄に居ても受け取る。Ctrl と Shift を一緒に押したときは、矢印だけを受け取る。
  *
  * @param onPageKey - 押されたキーを受け取る。使ったら true を返し、ブラウザーの動きを止める
  */

@@ -108,7 +108,9 @@ make review-clean
 > **What you see here is "why it changed", not a pixel match.** The local Storybook renders with the host's
 > fonts, so it never matched the images CI captured in the first place (see "Capture only inside the container" above).
 > The surfaces for judging pixels are the before/after list the retake comment lays out and
-> `make vrt-compare` ([baseline/README.md](../baseline/README.md#comparing-before-and-after)), which show the same images.
+> `make vrt-compare` ([baseline/README.md](../baseline/README.md#comparing-before-and-after)). The comment
+> lists what that one retake changed. `make vrt-compare` compares the current tip of the base branch with the PR, so its
+> list also changes after another retake or when the base moves.
 
 ### Retaking and approving are separate operations
 
