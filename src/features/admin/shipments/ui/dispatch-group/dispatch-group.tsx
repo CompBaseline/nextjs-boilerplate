@@ -141,7 +141,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
             <ShipSubmit
               label="この便をまとめて発送"
               pending={group.purchases.every(({ code }) => sending.includes(code))}
-              pendingLabel="発送しています…"
+              pendingLabel="この便をまとめて発送しています…"
             />
           </form>
         ) : null}

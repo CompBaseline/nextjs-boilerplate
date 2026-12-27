@@ -54,8 +54,11 @@ export const ShippingAll: Story = {
 
     await userEvent.click(canvas.getByRole("button", { name: "この便をまとめて発送" }));
     await expect(await canvas.findAllByRole("button", { name: "発送しています…" })).toHaveLength(
-      MULTI_PURCHASE_GROUP.purchases.length + 1,
+      MULTI_PURCHASE_GROUP.purchases.length,
     );
+    await expect(
+      canvas.getByRole("button", { name: "この便をまとめて発送しています…" }),
+    ).toBeVisible();
   },
 };
 

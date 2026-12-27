@@ -80,7 +80,7 @@ describe("DispatchGroupCard", () => {
     expect(submittedCodes(1)).toEqual(rest);
   });
 
-  it("まとめて送る間は、フォーカスを保ったまま行の操作も進行中にして、押しても送信を始めない", async () => {
+  it("まとめて送る間は、行とまとめる操作を別の名前で進行中にし、フォーカスを保ち、押しても送信を始めない", async () => {
     const { promise, resolve } = Promise.withResolvers<ShipmentState>();
     const submitted = vi.fn();
     shipAction.mockReturnValueOnce(promise);
@@ -94,6 +94,7 @@ describe("DispatchGroupCard", () => {
     const marked = screen
       .queryAllByRole("button")
       .map((button) => button.getAttribute("aria-disabled"));
+    const names = [row, bulk].map((button) => button?.getAttribute("aria-label"));
     const focused = document.activeElement;
     const disabled = bulk.hasAttribute("disabled");
     container.addEventListener("submit", submitted);
@@ -101,11 +102,12 @@ describe("DispatchGroupCard", () => {
     await act(async () => resolve(succeededActionState({ shipped: 3, refused: 0 })));
 
     expect(marked).toEqual([...MULTI_PURCHASE_GROUP.purchases, "まとめて"].map(() => "true"));
+    expect(names).toEqual(["発送しています…", "この便をまとめて発送しています…"]);
     expect(focused).toBe(bulk);
     expect(disabled).toBe(false);
     expect(submitted).not.toHaveBeenCalled();
     expect(shipAction).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "発送しています…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /発送しています…/ })).not.toBeInTheDocument();
   });
 
   it("2 件を送る間も、残りの行とまとめる操作は押せて、残りだけを送る", async () => {
