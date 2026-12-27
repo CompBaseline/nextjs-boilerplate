@@ -123,24 +123,35 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 多層防御（[0054](../../docs/adr/0054-security-operations.ja.md)）。**週次スケジュール + 差分が届く PR** で走る。週次があるのは、
 コードが 1 行も動いていないツリーに対しても CVE が公開されうるためで、変更を起点にした検査だけでは届かない。
 
-**そして週次があるからこそ、PR 側は絞れる。** 各 job は `diff-scope` で「自分に届かない差分」を判定して降りる
+**そして週次があるからこそ、PR 側は絞れる。** 各検査は `diff-scope` で「自分に届かない差分」を判定して降りる
 （下記「`paths:` フィルターを使わない」）。降りた分のスキャンが消えるのではなく、**週次へ回る**というのが絞りの正確な意味で、
 週次を止めればこの絞りは成立しなくなる。required status check には 1 つも登録していないため、降りても PR は止まらない。
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
-| Secret Scan | `gitleaks.yaml` | `secret-scan` | PR が足したコミットを gitleaks でスキャンする。週次は履歴全体。検出は fail-closed |
+| Dependency and Secrets | `dependency-and-secrets.yaml` | `dependency-and-secrets` / `dependency-and-secrets-report` | シークレットと依存を見る短い検査を 1 つの job で順に走らせる（下記）。結論は検査ごとに分かれ、1 つが落ちても残りは走る |
 | SAST | `sast.yaml` | `sast` | 自分が書いたコードを opengrep で見る。**0 件の baseline を保つ**ので検出で落ちる。許容する所見はソースの `// nosemgrep:` に理由付きで置く。**ルールはレジストリから引かず**、`opengrep/opengrep-rules` の commit を固定して読む（下記「SAST のルールをレジストリから引かない」） |
 | CodeQL Scan | `codeql.yaml` | `codeql` | 同じ問いに GitHub 側の解析で答える。high の検出でマージを止めるのは code scanning 側の設定で、この job が落ちるのは解析そのものが走らなかったときだけ |
-| Dependency Scan | `dependency-scan.yaml` | `dependency-scan` / `dependency-audit` / `dependency-gate` | 依存の脆弱性を Trivy と `pnpm audit` で。同じ対象に 3 つの異なる判定を掛ける（下記） |
-| OSV Scan | `osv-scan.yaml` | `osv-scan` / `osv-gate` | 同じ依存を OSV データベースで読む。報告と昇格ゲートの二段は Trivy と同じ形 |
-| Dependency Review | `dependency-review.yaml` | `dependency-review` | **この PR が増やした依存**だけを見る。他の依存スキャナーが見るのはツリーの現状で、持ち越しと増分を区別できない。呼ぶ API が無料なのは public のときだけで、private では Code Security のライセンスを要求する。外すかはセットアップの 1 段で選ぶ |
 | Bearer Scan | `bearer.yaml` | `bearer` | 値がプロセスの外へ出る地点を、その値の分類と併せて見る。**落とさない**（下記） |
 | DevSkim Scan | `devskim.yaml` | `devskim` | 言語フロントエンドを持たない regex 検査。**構文木を組む検査が開かないファイル**を読む。**落とさない**（下記） |
-| Tools Cooldown | `tools-cooldown.yaml` | `tools-cooldown` | `mise.toml` の pin が配布経路ごとの冷却期間を満たすかを、バージョンの公開日時を上流から引いて見る。PR では**差分で動いた pin だけ**、週次は全 pin。公開日時を引けない backend は「違反なし」ではなく検査不成立として落ちる。免除は pin の直上のコメント（[`scripts/tools-cooldown/README.md`](../../scripts/tools-cooldown/README.ja.md)） |
 | OpenSSF Scorecard | `scorecard.yaml` | `scorecard` | リポジトリ自身の設定を測る。PR では走らない |
 | SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |
 | DAST | `dast.yaml` | `dast` | **ここだけが応答を読む。** アプリを立てて OWASP ZAP で HTTP を撃ち、配信面を見る。既知の欠落は `.github/zap/rules.tsv` の一覧が持ち、**一覧に無い所見は赤にする** |
+
+### 依存とシークレットの検査は 1 つの job に同居する
+
+準備と起動の契機が同じなので、runner を 1 つにまとめる。`pnpm install` が要る検査は最後に置く —— install の後の runner では、PR が選んだ依存が結論に触れうるためである。
+
+| 検査 | 内容 |
+| --- | --- |
+| `secret-scan` | PR が足したコミットを gitleaks でスキャンする。週次は履歴全体。検出は fail-closed。**どの差分でも降りない** |
+| `dependency-review` | **この PR が増やした依存**だけを見る。他の依存スキャナーが見るのはツリーの現状で、持ち越しと増分を区別できない。呼ぶ API が無料なのは public のときだけで、private では Code Security のライセンスを要求する。外すかはセットアップの 1 段で選ぶ |
+| `dependency-scan` / `dependency-gate` | 依存の脆弱性を Trivy で。報告と昇格ゲートの二段 |
+| `osv-scan` / `osv-gate` | 同じ依存を OSV データベースで読む。二段は Trivy と同じ形 |
+| `dependency-audit` | 依存の脆弱性を `pnpm audit` で |
+| `tools-cooldown` | `mise.toml` の pin が配布経路ごとの冷却期間を満たすかを、バージョンの公開日時を上流から引いて見る。PR では**差分で動いた pin だけ**、週次は全 pin。公開日時を引けない backend は「違反なし」ではなく検査不成立として落ちる。免除は pin の直上のコメント（[`scripts/tools-cooldown/README.md`](../../scripts/tools-cooldown/README.ja.md)） |
+
+PR への投稿は `dependency-and-secrets-report` が行う。検査の job は読み取りの権限しか持たず、投稿する結果があるときだけこの job が起動する。投稿の job は **base を checkout する** —— `./.github/actions/**` は checkout したツリーのものが動くので、PR のツリーを取ると、書き込みの権限で PR のコードが動く。
 
 ### 配信面の既知の欠落は「一覧」として持つ
 
@@ -156,10 +167,11 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 **すべての層をゲートにしていない。** ゲートにしてよいのは baseline を 0 件に保てる層か、「この変更が増やしたか」だけを問う層に限る（[0054](../../docs/adr/0054-security-operations.ja.md)）。それ以外を赤にすると赤が常態になり、赤を見て手を止める習慣のほうが先に壊れる。
 
-| 配線 | 該当 job | 何が赤にするか |
+| 配線 | job・検査 | 何が赤にするか |
 | --- | --- | --- |
-| ゲート | `secret-scan` / `sast` / `dependency-audit` / `dependency-gate` / `osv-gate` / `dast` | job の exit code |
-| ゲート | `dependency-review` | job の exit code |
+| ゲート | `sast` / `dast` | job の exit code |
+| ゲート | `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | 検査の結論。1 つでも落ちれば job が落ちる |
+| ゲート | `dependency-review` | 検査の結論。落ちれば job が落ちる |
 | 報告専用 | `dependency-scan` / `osv-scan` | 何も赤にしない（スキャナーが走らなかったときだけ落ちる） |
 | code scanning へ送る | `bearer` / `devskim` | **差分が新しく持ち込んだ alert** に対する GitHub 側のチェック |
 | code scanning へ送る | `codeql` / `sonarcloud` | 同上 |
@@ -170,13 +182,13 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 ### 依存の脆弱性は、3 つの判定が同じ対象を見る
 
-| job | 手段 | 落ちる条件 |
+| 検査 | 手段 | 落ちる条件 |
 | --- | --- | --- |
 | `dependency-scan` | `make trivy-fs` | **検出では落ちない。** スキャナーが走らなかったときだけ落ちる |
 | `dependency-audit` | `make audit` | 修正版のある `high` / `critical` が 1 件でもあれば落ちる |
 | `dependency-gate` | `make trivy-fs-release` | 保護ブランチ宛 PR でだけ起動し、検出があれば落ちる |
 
-**報告専用の job が要るのは、脆弱性が「変更の作者がその場で解消できない」うえ「変更と独立に状態が変わる」ため。**
+**報告専用の検査が要るのは、脆弱性が「変更の作者がその場で解消できない」うえ「変更と独立に状態が変わる」ため。**
 それでゲートを組むと `--no-verify` と同じ経路を CI 側に作る。止める場所は昇格（保護ブランチ宛 PR）の一点で、
 そこは誰かがリスクを引き受けて判断する場面である（[0054](../../docs/adr/0054-security-operations.ja.md)）。
 
@@ -184,7 +196,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 DB も違うので、片方だけを正とするとそのツールが見ない領域が恒久的な死角になる。**和集合が正**で、どちらか一方でも
 しきい値に達したものを blocking として扱う。
 
-`dependency-gate` が `branches:` フィルターではなく `if:` で降りるのは required check の都合による（下記「required status check」）。
+`dependency-gate` が `branches:` フィルターではなく step の `if:` で降りるのは、同じ job に降りない検査が同居しているためである。
 
 ## ワークフロー一覧（Components）
 
@@ -253,7 +265,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 context 名は**ワークフロー名ではなく job 名**である点に注意。job の rename は required status check の設定を黙って無効化する。同じ理由で、**PR で報告されうる job には、別々のワークフローで同じ名前を置かない** — 報告される check run が 1 つの名前に 2 つ並び、必須がどちらを指すのか決まらなくなる。`deploy-docs` の job が `docs-build` / `docs-deploy` と配信先で名乗るのはこのため。
 
-**PR に context を報告しない job はこの制約の外**にある。`notify-failure` / `notify-detection` はスケジュール実行でしか起動せず、10 本のワークフローで同じ名前を名乗る —— これは重複ではなく、**同じ役割に同じ名前が付いている**状態である。名前を workflow ごとに割ると、通知という 1 つの関心事が 10 個の別物に見える。`baseline-prune` / `baseline-retake` の `report` も同じ理由で並んでいる。
+**PR に context を報告しない job はこの制約の外**にある。`notify-failure` / `notify-detection-*` はスケジュール実行でしか起動せず、`notify-failure` は複数のワークフローで同じ名前を名乗る —— これは重複ではなく、**同じ役割に同じ名前が付いている**状態である。名前を workflow ごとに割ると、通知という 1 つの関心事が 10 個の別物に見える。`baseline-prune` / `baseline-retake` の `report` も同じ理由で並んでいる。
 
 **`strip-verify` は必須チェックに登録しない。** 昇格 PR 以外では起動せず、boilerplate 限定の記述を剥がすとワークフローも消えるためである。 <!-- boilerplate-only:line -->
 
@@ -384,11 +396,11 @@ coverage 以外の各 job は検査結果を即 fail させず、いったん ca
 
 - コメントは HTML マーカー（`<!-- lint-result -->` 等）で同定し、**同一 PR では増やさず更新する**。マーカーは job ごとに一意
 - **緑のときはコメントを作らない。** 呼び出し側が `status:` に判定を渡し、`success` のときだけ新規作成を抑止する。すべての job が毎回コメントを残すと、PR の会話は 20 件を超える「PASS」で埋まり、その中に混ざった 1 件の FAIL が読み手に届かない。**通知の価値は件数ではなく信号対雑音比**で決まる
-- **ただし抑止するのは「作ること」だけで、「更新すること」は抑止しない。** 既にコメントがあれば `success` でも上書きする。FAIL → PASS で直したときに古い FAIL が残るのを避けるためで、これは「緑のときは何もしない」では達成できない
+- **ただし抑止するのは「作ること」だけで、「更新すること」は抑止しない。** 既にコメントがあれば `success` でも上書きする。FAIL → PASS で直したときに古い FAIL が残るのを避けるためで、これは「緑のときは何もしない」では達成できない。投稿を別の job に分けた workflow では、[`../actions/comment-need`](../actions/comment-need/action.yaml) が投稿の要否を先に決め、**要るものが無ければ投稿の job を起動しない**。要るのは、`success` でない結果と、前のコメントが `success` でない結果である。前のコメントの結果は、マーカーの次の行の `<!-- result: … -->` から読む。緑から緑では更新しないので、コメントに残るコミットは、結果が最後に変わったときのものになる
 - **REST を叩くジョブは App の installation token を使う。** `GITHUB_TOKEN` の上限は **1,000 req/h・リポジトリ単位**で、全ワークフローと開いている全 PR で共有する。installation token は 5,000 req/h。`baseline-retake` は VRT / E2E の完了ごとに発火して 1 回あたり約 10 回叩くため最初に枯れる側で、実際に `API rate limit exceeded for installation` で撮り直しが止まった。鋳造時の権限は**そのジョブの呼び出しが要るものだけ**を名指しする（push 用の鋳造は `setup-baselines` の側にあり、別の権限で別に取る）。**鋳造は落ちてよい**（`continue-on-error`）—— installation が許可していない権限を求めると 422 になり、そのままではジョブごと落ちる。避けようとした枠切れより悪い。落ちれば出力が空になり、呼び出しは `GITHUB_TOKEN` へ落ちて撮り直しは進む。App を登録していなくても同じ経路で動き続ける —— 枠が小さいだけである。**コメントを投稿するジョブはこの対象外**：長命の秘密鍵が本文を作るジョブへ入ることになり、下の「`secrets.*` を `env:` で渡さない」に反する。`a11y` / `e2e` が既にコメントを別ジョブへ割ってあるのはこの形で、issue を開く側だけがトークンを持つ。`lighthouse` は同じジョブで両方をやるため寄せられていない —— 寄せるならジョブを割る
 - **本文ファイルが無いことは、投稿ステップの失敗ではなく job の打ち切りとして扱う。** 打ち切られた job は本文を書くステップまで到達しない。ここで失敗させると、結果が出ていないだけの実行で投稿ステップだけが赤くなる。**何も投稿せずに戻る** —— 打ち切られたことはチェック一覧が示しており、コメントはそれを言い換えるだけである。加えて費用の形が悪い：打ち切りは判定を持たないため `success` の抑止を通り抜けて必ず書き込みを起こし、それが出る状況（job の中断）は push が連続している状況と重なるので、**API の枠が一番苦しいときに消費が跳ねる**
 - **`diff-scope` で降りたときは `status: success` を渡して更新する。**降りた job は緑を報告するので、投稿ごと落とすと前の push が出した FAIL コメントが緑チェックの隣に残り続ける。赤くした変更を base と同一内容へ戻す直し方（履歴を書き換えないこのリポジトリでは、これが正）で必ず踏む経路である。降りたことを述べる本文を書いて upsert すれば、コメントが無い PR には何も付かず、赤が残っている PR ではそれが置き換わる
-- **報告専用のスキャナーは、判定を「走ったか」ではなく「見つかったか」で渡す。** `dependency-scan` / `osv-scan` の job は検出で落ちない設計なので、`status` に job の成否をそのまま渡すと、脆弱性を見つけた実行が `success` としてコメントを抑止する。3 値（`success` / `findings` / `failure`）に割り、スキャナーの exit code で区別する（`TRIVY_FS_DETECT_EXIT` / `OSV_DETECT_EXIT`）
+- **報告専用のスキャナーは、判定を「走ったか」ではなく「見つかったか」で渡す。** `dependency-scan` / `osv-scan` は検出で落ちない設計なので、`status` に成否をそのまま渡すと、脆弱性を見つけた実行が `success` としてコメントを抑止する。3 値（`success` / `findings` / `failure`）に割り、make のターゲットが検出の有無を書くファイルで区別する（`TRIVY_FS_DETECT_FILE` / `OSV_DETECT_FILE`）。make の終了コードでは区別できない —— レシピが失敗すると、make は必ず 2 を返す
 - 投稿ステップは `continue-on-error: true`。fork からの PR はトークンが read-only で投稿できないが、それで検査の判定を落とさない
 - **検査コマンドに `secrets.*` を `env:` で渡さない**。Actions のシークレットマスキングはランナーがログ表示用に捕捉する経路にしか効かず、`tee` でファイルへ落とした内容は素通りする。そのファイルがこのリポジトリ（public）の PR コメントへそのまま載る。`GITHUB_TOKEN` だけが例外（投稿そのものに要る短命トークン）。この規約は `make actions-comment-secret-lint` が機械検査するが、追えるのは `${{ }}` 式の直接参照までで、`needs.<job>.outputs` 経由の間接渡しは検査を通る — **規約が正であり、検査は退行ガード**。**もう 1 つの死角が `gh pr comment` を直接叩くジョブ**で、検査は `upsert-pr-comment` へ到達するジョブしか対象に取らない。`baseline-retake` の `retake` がそれに当たり、App トークンを持ちながら PR へ投稿する唯一のジョブなので、本文はすべてワークフローに書いたリテラルに保つ（ジョブ側にも同じことを書いてある）
 - **既存コメントの同定は「bot 投稿者」と「マーカーで始まること」の両方を要求する**。public リポジトリでは第三者がマーカー入りのコメントを先に投稿でき、かつ全ワークフローが同じ bot で投稿するため、どちらか片方では同定にならない（別ワークフローのマーカーを検査ログへ出力させれば、そのワークフローを誤ったコメントへ誘導できる）。この前提として `github-token` には **bot として投稿するトークンを渡す** — 個人の PAT では投稿できても二度と更新できない
@@ -516,7 +528,7 @@ Graphify の手動セマンティック抽出も [同じプロバイダ選択](s
 | モード | 呼ぶ側 | 何を伝えるか |
 | --- | --- | --- |
 | failure | 週次で走る全セキュリティ検査 | job が落ちた（または打ち切られた）こと。**スキャンの出力は載せない** —— 実行 URL だけを渡すので、秘密や脆弱性の詳細が通知先へ届く経路が無い |
-| detection | `dependency-scan` / `osv-scan` | **落とさない設計の検査が何かを見つけた**こと。job は緑で終わるので failure では永久に発火しない |
+| detection | `dependency-scan` / `osv-scan` | **落とさない設計の検査が何かを見つけた**こと。この検査は job を落とさないので、failure では伝わらない |
 
 detection は「何が見つかったか」を言えなければ、報告している出来事を特定できない。そこで本文を持つが、**載せるのは識別子だけ**とする（[`../actions/notify-detail`](../actions/notify-detail/action.yaml) が advisory 識別子の形をした文字列だけをログから抜く）。「先頭 N 行」のような規則にすると、いつかは値そのものを運ぶ。`secret-scan` に detection モードを与えていないのも同じ理由で、あちらのログに載りうるのは検出された秘密そのものである。
 
