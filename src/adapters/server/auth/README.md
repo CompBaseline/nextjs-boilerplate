@@ -31,6 +31,10 @@ does not go outside itself (what `startAuthorization` returns is a surface on th
 - Round trips with the IdP (Discovery / authorization request / token exchange), and assembling where to send the user (authorization, logout)
 - The entry point for definitive authorization (`verifySession()`), and the getter for the Bearer token
 
+**A sealed cookie is measured before it is written.** A browser drops a `Set-Cookie` over its limit without telling the server, so
+an oversized session would look like a successful sign-in. The limit and the check are in `session-cookie.ts`. An IdP whose tokens
+do not fit cannot be used with this storage format.
+
 ## What Does Not Belong Here
 
 - Deciding protected routes, validating `returnUrl`, and role-based authorization. These do not change when the method changes, so
