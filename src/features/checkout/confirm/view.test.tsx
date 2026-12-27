@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { PlaceOrderFormState } from "../form-state";
@@ -24,10 +24,12 @@ import {
   CART_COUPONS,
   EMPTY_CART,
   ORDERABLE_CART,
+  PARTIALLY_ORDERABLE_CART,
   PROFILE,
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
 import { COUPON_ID_FIELD } from "../form-fields";
+import { PlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView } from "./view";
 
 const REJECTED_FORM_ERROR = "選んだクーポンを使えなかったため、注文は確定していません。";
@@ -37,14 +39,44 @@ const ESTIMATE_LABEL = "クーポン値引き（見込み）";
 const LOCKED_MESSAGE =
   "前回の確定の結果が分かるまで、クーポンは選び直せません。同じ内容でもう一度確定してください。";
 
+const LOCKED_ONLY_MESSAGE = "前回の確定の結果が分かるまで、クーポンは選び直せません。";
+const SOLD_OUT_CART: Cart = {
+  lines: ORDERABLE_CART.lines.map((line) => ({ ...line, issues: ["outOfStock"] })),
+  subtotalAmount: 0,
+};
+
+/** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function stopped(): PlaceOrderFormState {
+  return {
+    status: "error",
+    formError: "新しい内容を確かめてから、もう一度確定してください。",
+    contentChanged: true,
+  };
+}
+
+/** 結果の定まらない失敗の後に、送り直しが違いで止まったところまで進める。 */
+async function stopWhileOutcomeOpen() {
+  placeOrderAction
+    .mockResolvedValueOnce(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    )
+    .mockResolvedValueOnce(stopped());
+  await userEvent.click(asideSubmit());
+  await screen.findAllByText(UNAVAILABLE_FORM_ERROR);
+  await userEvent.click(asideSubmit());
+  await screen.findAllByText(/今回の注文は送っていません/);
+}
+
 function viewOf(cart: Cart, coupons: readonly CartCoupon[] | null) {
   return (
-    <CheckoutConfirmView
-      cart={cart}
-      coupons={coupons}
-      profile={PROFILE}
-      reference={SUBTOTAL_REFERENCE}
-    />
+    <PlaceOrderSubmission>
+      <CheckoutConfirmView
+        cart={cart}
+        coupons={coupons}
+        profile={PROFILE}
+        reference={SUBTOTAL_REFERENCE}
+      />
+    </PlaceOrderSubmission>
   );
 }
 
@@ -85,9 +117,17 @@ function bandSubmit(): HTMLElement {
   return found;
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   placeOrderAction.mockReset();
   placeOrderAction.mockResolvedValue(idleActionState());
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("CheckoutConfirmView", () => {
@@ -254,7 +294,159 @@ describe("CheckoutConfirmView", () => {
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
 
+  it("確定の結果が定まらないあいだに読めなくなったら、使わずに注文できるとは言わない", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    const { rerender } = renderView(ORDERABLE_CART, CART_COUPONS);
+    await userEvent.click(asideSubmit());
+    await screen.findByText(LOCKED_MESSAGE);
+    rerender(viewOf(ORDERABLE_CART, null));
+
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
+    expect(screen.queryByText(/クーポンを使わずに注文できます/)).not.toBeInTheDocument();
+  });
+
+  it("結果の定まらない失敗の後に候補を読めなくなっても、選んでいたクーポンを次の確定に載せる", async () => {
+    const coupon = couponAt(0);
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    const { rerender } = renderView(ORDERABLE_CART, CART_COUPONS);
+    await userEvent.click(couponRadio(coupon));
+    await userEvent.click(asideSubmit());
+    await screen.findByText(LOCKED_MESSAGE);
+    rerender(viewOf(ORDERABLE_CART, null));
+    await userEvent.click(asideSubmit());
+
+    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+    expect(placeOrderAction.mock.calls[1]?.[1].getAll(COUPON_ID_FIELD)).toEqual([coupon.id]);
+  });
+
+  // ----- 確かめを開いて確定したとき -----
+  it("確かめから Enter で確定して止まり、値上がりの印も消えたら、残った画面の理由へ focus を移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(stopped());
+
+    const { rerender } = renderView(PARTIALLY_ORDERABLE_CART);
+    await userEvent.click(asideSubmit());
+    act(() => screen.getByRole("button", { name: "はい" }).focus());
+    await userEvent.keyboard("{Enter}");
+    await act(async () => {
+      response.resolve(stopped());
+      await response.promise;
+      rerender(viewOf(ORDERABLE_CART, []));
+    });
+
+    expect(placeOrderAction).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent(/^注文の内容が変わりました/),
+    );
+  });
+
+  it("確かめの中で失敗したら、理由は中だけに出し、閉じたら脇と下端の両方に出す", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    renderView(PARTIALLY_ORDERABLE_CART);
+    await userEvent.click(asideSubmit());
+    const check = within(screen.getByRole("alertdialog"));
+    await userEvent.click(check.getByRole("button", { name: "はい" }));
+    await check.findByText(UNAVAILABLE_FORM_ERROR);
+
+    expect(screen.getAllByText(UNAVAILABLE_FORM_ERROR)).toHaveLength(1);
+
+    await userEvent.click(check.getByRole("button", { name: "確認へ戻る" }));
+
+    expect(screen.getAllByText(UNAVAILABLE_FORM_ERROR)).toHaveLength(2);
+  });
+
+  it("確かめを開いたまま値上がりの印が消えても、その後の失敗を脇と下端の両方に出す", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    const { rerender } = renderView(PARTIALLY_ORDERABLE_CART);
+    await userEvent.click(asideSubmit());
+    rerender(viewOf(ORDERABLE_CART, []));
+    await userEvent.click(asideSubmit());
+    await screen.findAllByText(UNAVAILABLE_FORM_ERROR);
+    rerender(viewOf(PARTIALLY_ORDERABLE_CART, []));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getAllByText(UNAVAILABLE_FORM_ERROR)).toHaveLength(2);
+  });
+
+  // ----- 買える商品が無くなったとき -----
+  it.each([
+    {
+      label:
+        "前回の結果が分からないまま買える商品が無くなったら、クーポンの候補が残っていても、注文を促さない",
+      coupons: CART_COUPONS,
+    },
+    {
+      label:
+        "前回の結果が分からないまま買える商品が無くなったら、クーポンの候補が無くても、注文を促さない",
+      coupons: [],
+    },
+    {
+      label:
+        "前回の結果が分からないまま買える商品が無くなったら、クーポンの候補を読めなくても、注文を促さない",
+      coupons: null,
+    },
+  ])("$label", async ({ coupons }) => {
+    const { rerender } = renderView(ORDERABLE_CART, CART_COUPONS);
+    await userEvent.click(couponRadio(couponAt(0)));
+    await stopWhileOutcomeOpen();
+    rerender(viewOf(SOLD_OUT_CART, coupons));
+
+    expect(asideSubmit()).toBeDisabled();
+    expect(bandSubmit()).toBeDisabled();
+    expect(screen.getByText(LOCKED_ONLY_MESSAGE)).toBeVisible();
+    expect(screen.queryByText(/もう一度確定|注文できます/)).not.toBeInTheDocument();
+  });
+
+  it("前回の結果が分からないままカートが空になったら、購入履歴の確かめを案内し、もう一度の確定を求めない", async () => {
+    const { rerender } = renderView();
+    await stopWhileOutcomeOpen();
+    rerender(viewOf(EMPTY_CART, []));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/購入履歴で前回の注文を確かめてください。/);
+    expect(screen.queryByText(/もう一度確定/)).not.toBeInTheDocument();
+  });
+
   // ----- カートが空のとき -----
+  it("確定が違いで止まってカートが空になったら、理由と無くなった商品を、空であることの上に出す", async () => {
+    placeOrderAction.mockResolvedValue({
+      status: "error",
+      formError: "変わりました",
+      contentChanged: true,
+    });
+
+    const { rerender } = renderView();
+    await userEvent.click(asideSubmit());
+    await screen.findAllByText("注文の内容が変わりました");
+    rerender(viewOf(EMPTY_CART, []));
+
+    const reason = screen.getByRole("alert");
+
+    expect(reason).toHaveTextContent("購入できる商品がありません");
+    expect(
+      within(reason)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(ORDERABLE_CART.lines.map(({ name }) => `${name}: カートから無くなりました`));
+    expect(
+      reason.compareDocumentPosition(screen.getByText(/確定できる注文がありません/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("カートが空なら、確かめる対象が無いことと商品を探す導線を出す", () => {
     renderView(EMPTY_CART);
 

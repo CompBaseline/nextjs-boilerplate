@@ -47,13 +47,12 @@ operationIds used.
 
 | operationId | Purpose |
 | --- | --- |
-| `GetCartsMe` | The cart before confirmation. Read once more right before confirming to rebuild the lines |
+| `GetCartsMe` | The cart before confirmation. Read once more right before confirming, to compare it with what the screen showed and to rebuild the lines |
 | `GetUsersMe` | The destination. Uses the registration data as is |
 | `GetExchangeRates` | The reference conversion. The purchase is not stopped if it cannot be read |
 | `GetCartsMeCoupons` | The coupons usable on the current cart, with the discount each would give. The purchase is not stopped if they cannot be read |
 | `PostPurchases` | Confirming the purchase. Carries an idempotency key, and the chosen coupon when there is one |
 | `GetPurchasesDetail` | The purchase the completion screen refetches |
-| `PutCartsMeItem` | When a price change is acknowledged, re-sets that line at its current quantity |
 | `DeleteCartsMeItem` | After success, removes the purchased lines from the cart |
 
 ## States and Design References
@@ -69,11 +68,16 @@ operationIds used.
 | | Checking a price change | `Features/Checkout/Confirm/PriceChangeConfirm/Default` |
 | | The cart could not be read while submitting | `Page/Checkout/Confirm/UnsentFailure` |
 | | Refused, outcome open, conflict on a resend, cart unreadable on a resend | `Features/Checkout/Confirm/PlaceOrderState/{Failed,OutcomeOpen,ResendConflicted,UnsentAfterOpenOutcome}` |
+| | The content changed since it was shown, and the same while an outcome is open | `Features/Checkout/Confirm/PlaceOrderState/{ContentChanged,ContentChangedWhileOutcomeOpen}` |
+| | Nothing can be bought any more while an outcome is open, and the content could not be read again after a change | `Features/Checkout/Confirm/PlaceOrderState/{NothingToOrderWhileOutcomeOpen,RefetchFailedAfterChange}` |
+| | The cart became empty while submitting | `Page/Checkout/Confirm/EmptyAfterChange` |
+| | Many lines changed, on a narrow screen | `Page/Checkout/Confirm/ManyChangesOnMobile` |
 | Purchase completion | success | `Page/Checkout/Complete/Default` |
 | | The reference conversion could not be read | `Page/Checkout/Complete/WithoutReference` |
 | | A coupon discount was applied | `Page/Checkout/Complete/WithDiscount` |
 
-error is taken by the route's `error` boundary (`src/app/(shop)/checkout/error.tsx`). When the completion screen
+When the content cannot be read, `src/app/(shop)/checkout/content-boundary.tsx` takes the failure inside the screen. A confirmation call that
+itself fails goes to the route's `error` boundary (`error.tsx`). When the completion screen
 cannot read what it points at, it is `not-found.tsx`.
 
 ## Structure
@@ -85,8 +89,10 @@ What belongs to neither screen sits directly under the slice, not under a screen
 | --- | --- |
 | `actions.ts` | The purchase confirmation Server Action. Holds only orchestration and classification; `adapters` does the communication |
 | `__mocks__/actions.ts` | Replacing the Server Action in the catalog |
-| `form-state.ts` | The confirmation's return type. Closes `ActionState<T>` in this screen's shape |
-| `form-fields.ts` | The names of the form fields carrying the price-change acknowledgment and the chosen coupon |
+| `form-state.ts` | The confirmation's return type. Closes `ActionState<T>` in this screen's shape, and holds the messages both the Action and the screen use |
+| `form-fields.ts` | The names of the form fields carrying the lines shown and the chosen coupon |
+| `shown-lines.ts` | Carrying the lines the screen showed, and finding how the cart differs from them. Used on both sides, so it pulls in no schema library |
+| `parse-shown-lines.ts` | Reading the submitted lines. Used by the Action only |
 | `order.ts` | Extracting the lines to put on the purchase, and judging which lines changed price |
 | `checkout.fixture.ts` | A fixed cart and purchase read by stories and tests |
 | `paths.ts` | The completion screen's location, and the search conditions put on it |
@@ -103,7 +109,9 @@ What belongs to neither screen sits directly under the slice, not under a screen
 | `confirm/ui/place-order-form/` | The confirming submission. The form that sends as is |
 | `confirm/ui/price-change-confirm/` | The form that checks before sending when a price changed |
 | `confirm/ui/place-order-submit/` | The submit part and the failure display. Shared by the two forms |
-| `confirm/ui/place-order-state/` | The container that holds the confirmation's submission state and the chosen coupon once on the screen and distributes them to the two forms |
+| `confirm/ui/order-changes/` | The list of differences from what the screen showed |
+| `confirm/ui/place-order-submission/` | Holds the submission's result, the idempotency key and the chosen coupon outside the content, so that they survive a failed refetch |
+| `confirm/ui/place-order-state/` | Joins that submission with the lines and coupon candidates now shown, once on the screen, and distributes it to the two forms |
 | `confirm/ui/skeleton/` | The purchase confirmation loading UI |
 | `complete/page-content.tsx` | Fetching the purchase that succeeded. `not-found` if what it points at cannot be read |
 | `complete/purchase-code.ts` | Reads the purchase the completion screen shows from the search conditions |
@@ -129,16 +137,16 @@ destination editing, product list, purchase detail) are likewise drawn from the 
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `placeOrderAction` | `actions.ts` | `PlaceOrderFormState` | `redirect` to the completion screen. Removes the purchased lines from the cart | Shows the reason next to the confirming operation. A failure of reading or updating the cart carries no classification and is logged; a failure of the purchase request carries one |
+| `placeOrderAction` | `actions.ts` | `PlaceOrderFormState` | `redirect` to the completion screen. Removes the purchased lines from the cart | Shows the reason next to the confirming operation. A failure of reading the cart, or content that differs from what was shown, carries no classification; only the former is logged. A failure of the purchase request carries one |
 
 On `UNAUTHENTICATED`, the action redirects to sign-in with this screen as the return destination ([0022](../../../docs/adr/0022-middleware-policy.md)).
 
-How idempotency keys and submissions without the acknowledgment signal are handled is under Design Decisions.
+How idempotency keys and content that changed are handled is under Design Decisions.
 
 ## Test Perspectives
 
 - [ ] Confirmation rebuilds the lines from the cart at that moment, not from what the screen was showing
-- [ ] The Action stops a submission without the acknowledgment signal
+- [ ] The Action sends no order when a product, quantity or unit price differs from what the screen showed, or when the submission does not carry them
 - [ ] The completion is shown even if the cleanup (removing from the cart) fails
 - [ ] Confirmation works even when the reference conversion cannot be read
 - [ ] Confirmation works with no usable coupon and when the coupons cannot be read
@@ -147,7 +155,7 @@ How idempotency keys and submissions without the acknowledgment signal are handl
 - [ ] While the outcome of a confirmation is open, the coupon cannot be chosen again
 - [ ] A resend under the same key carries the same content; a settled response renews the key
 - [ ] A conflict on a resend while the outcome is open keeps the key and is worded for a submission still being processed as well
-- [ ] A cart that cannot be read or updated while submitting keeps the screen, the key and an open outcome
+- [ ] A cart that cannot be read while submitting keeps the screen, the key and an open outcome
 - [ ] Before hydration the coupon choices are disabled, and a confirmation pressed then carries no coupon
 - [ ] A refusal that does not name the coupon keeps its reason across a re-choice
 - [ ] There is one idempotency key per mount of the screen
@@ -155,19 +163,22 @@ How idempotency keys and submissions without the acknowledgment signal are handl
 ## Design Decisions
 
 **Only lines that cannot be bought are excluded.** Lines whose price merely changed are put on the purchase.
-Excluding them would silently drop what the user meant to buy. However, **that a price changed is checked at the
-confirming operation** — it asks "may the purchase proceed as is", and only submissions carrying the
-acknowledgment signal go through. A submission without the signal is also stopped on the Server Action side
-(because there are calls that do not go through the screen).
+Excluding them would silently drop what the user meant to buy. The confirming operation asks "may the purchase
+proceed as is" first. The subtotal sums only lines without issues, so until then the lines whose price changed are
+not in it. A note says so.
 
-**Acknowledgment is conveyed by re-setting that line at its current quantity.** Setting replaces the previously
-presented price with the current one, so on the next fetch the issue disappears and the line is included in the
-subtotal. The subtotal sums only lines without issues, so on the screen before the check, the lines whose price
-changed are not in it. A note says so.
+**The Action compares what the screen showed with the cart, and does not use the price-change flag or a signal that
+the check was passed.** The flag disappears once any screen or tab has fetched the cart, and a signal does not say
+which price was accepted. The comparison holds in both cases. When they differ, the Action refreshes the screen and
+returns only that it stopped. The screen finds the differences from the lines it sent and the lines it now shows, so the list never
+disagrees with the content beside it.
 
-**The confirming submission rebuilds the lines from the cart at that moment.** Sending back what the screen was
-showing would allow confirming on stale assumptions even if stock or prices changed while the screen was left
-open.
+**The submission sits outside the content, and a failed refetch is caught between the two.** Stopping refetches the content. If that
+failure replaced the whole screen, the key would go with it, and a confirmation after reopening would make a second purchase when the
+earlier one had gone through.
+
+**The lines sent are still rebuilt from the cart at that moment.** The submitted lines are only compared; the
+purchase is never built from them, so altering them changes neither what is bought nor what is charged.
 
 **One idempotency key is made when the screen mounts.** Pressing twice or resending after a failure whose outcome is
 unknown still leaves one purchase, and reopening the screen with the intent to buy again gives a different key. A refusal that
@@ -175,8 +186,7 @@ settles the submission (a refused coupon, a conflict) renews the key, because th
 on a resend while the outcome is open does not settle it: the first submission may still be being processed, so the key
 stays and the message covers both cases.
 
-**A failure of reading or updating the cart is returned without a classification.** The action reads the cart, and
-sets changed lines again, before it requests the purchase. A classified failure would be read as the outcome of the
+**A failure of reading the cart is returned without a classification.** The action reads the cart before it requests the purchase. A classified failure would be read as the outcome of the
 purchase: it would open an outcome for an order that was never sent, or settle one that is still open. Throwing
 instead would replace the screen and lose the key.
 
@@ -185,7 +195,8 @@ the two confirming forms (the side summary and the bottom band), so the chosen c
 input written from the shared submission state. A `form` attribute cannot tie one radio group to two forms. Until
 hydration the choices are disabled, so a choice that would not be sent never looks made. React holds a confirmation
 pressed in that time and sends it once after hydration, however many times it was pressed, with the key in the served HTML
-([docs/design/forms.md](../../../docs/design/forms.md)). This holds for the two confirming forms only: when a price has
+([docs/design/forms.md](../../../docs/design/forms.md)). It also carries the lines in the served HTML, so a change made
+before hydration stops it like any other. This holds for the two confirming forms only: when a price has
 changed, the control in their place opens a dialog, whose form appears after hydration and shares the same submission
 state and guard. An order cannot be placed without JavaScript.
 
@@ -195,7 +206,7 @@ under it would silently return the purchase made with the earlier one. The same 
 in flight, so a refusal is never shown against a choice made after it was sent. The chosen coupon is kept and
 sent even when the candidates are fetched again meanwhile and no longer list it; when none remain, the field
 keeps its heading and the sentence so the reason stays on screen. Choosing again clears only a refusal that named
-the coupon; a price change or a conflict keeps its reason until the next confirmation.
+the coupon; a change in the content or a conflict keeps its reason until the next confirmation.
 
 **On success, the user is sent to a different URL.** Showing the completion on the same screen would make a
 reload erase the completion and the back operation return to the pre-confirmation screen. The completion screen

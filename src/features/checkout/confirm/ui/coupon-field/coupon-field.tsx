@@ -31,14 +31,7 @@ export const CouponField = withPartSpan(
   "features/checkout/confirm/ui/coupon-field/coupon-field",
   ({ coupons }: CouponFieldProps) => {
     if (coupons === null) {
-      return (
-        <Card>
-          <CardContent className="flex flex-col gap-2">
-            <h2 className="font-emphasis leading-none">{TITLE}</h2>
-            <p className="text-muted-foreground text-sm">{UNAVAILABLE_MESSAGE}</p>
-          </CardContent>
-        </Card>
-      );
+      return <CouponLockedNotice otherwise={UNAVAILABLE_MESSAGE} title={TITLE} />;
     }
 
     if (coupons.length === 0) {

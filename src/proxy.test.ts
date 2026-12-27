@@ -77,6 +77,18 @@ function issuedMeasurementId(response: Response): string | undefined {
     .split(";")[0];
 }
 
+/** client の JavaScript が動く前に、ブラウザが画面の遷移として送る form。 */
+function formSubmission(path: string, init: { sealed?: string; origin?: string } = {}) {
+  return new NextRequest(new URL(path, "http://localhost:3000"), {
+    method: "POST",
+    body: new FormData(),
+    headers: {
+      ...(init.sealed === undefined ? {} : { cookie: `auth_session=${init.sealed}` }),
+      ...(init.origin === undefined ? {} : { origin: init.origin, host: "localhost:3000" }),
+    },
+  });
+}
+
 /** 読み取りだが GET ではない要求。 */
 function headRequest(path: string): NextRequest {
   return new NextRequest(new URL(path, "http://localhost:3000"), { method: "HEAD" });
@@ -137,14 +149,17 @@ describe("proxy", () => {
   it("登録用セッションは登録画面へ進め、他の保護画面からは登録画面へ戻す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: null });
     expect((await proxy(request("/onboarding", "pending"))).headers.get("location")).toBeNull();
-    expect((await proxy(request("/mypage", "pending"))).headers.get("location")).toBe(
-      "http://localhost:3000/onboarding",
-    );
+
+    const sentBack = await proxy(request("/mypage", "pending"));
+
+    expect(sentBack.status).toBe(307);
+    expect(sentBack.headers.get("location")).toBe("http://localhost:3000/onboarding");
   });
   // sample:replace-with
   // = it("登録用セッションでは保護画面からログインへ戻す", async () => {
   // =   readOptimisticSession.mockResolvedValue({ ...session, role: null });
   // =   const response = await proxy(request("/account", "pending"));
+  // =   expect(response.status).toBe(307);
   // =   expect(response.headers.get("location")).toBe("http://localhost:3000/login");
   // = });
   // sample:replace-end
@@ -163,6 +178,26 @@ describe("proxy", () => {
 
     expect(response.headers.get("location")).toBeNull();
   });
+
+  it("役割が足りる主体の form の送信も通す", async () => {
+    readOptimisticSession.mockResolvedValue(session);
+
+    const response = await proxy(formSubmission("/account", { sealed: "sealed" }));
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  // sample:begin
+  it("登録用セッションが登録画面へ送る form は通す", async () => {
+    readOptimisticSession.mockResolvedValue({ ...session, role: null });
+
+    const response = await proxy(formSubmission("/onboarding", { sealed: "pending" }));
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("location")).toBeNull();
+  });
+  // sample:end
 
   it("役割が足りていれば管理の経路も通す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: SESSION_ROLE.admin });
@@ -447,6 +482,7 @@ describe("proxy", () => {
 
     const response = await proxy(request("/admin/reports", "sealed"));
 
+    expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("http://localhost:3000/");
   });
 
@@ -503,11 +539,80 @@ describe("proxy", () => {
     async (method) => {
       const response = await proxy(serverAction("/account", { method }));
 
+      expect(response.status).toBe(303);
       expect(response.headers.get("location")).toBe(
         "http://localhost:3000/login?returnUrl=%2Faccount",
       );
     },
   );
+
+  it("未認証の form の送信は、GET で開き直す 303 でログインへ送る", async () => {
+    const response = await proxy(formSubmission("/account?tab=security"));
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/login?returnUrl=%2Faccount%3Ftab%3Dsecurity",
+    );
+  });
+
+  it("役割が足りない主体の form の送信も 303 で送り返す", async () => {
+    readOptimisticSession.mockResolvedValue(session);
+
+    const response = await proxy(formSubmission("/admin/reports", { sealed: "sealed" }));
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+  });
+
+  // sample:replace-begin
+  it("登録用セッションの form の送信も 303 で登録画面へ送り返す", async () => {
+    readOptimisticSession.mockResolvedValue({ ...session, role: null });
+
+    const response = await proxy(formSubmission("/mypage", { sealed: "pending" }));
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+  });
+  // sample:replace-with
+  // = it("登録用セッションの form の送信も 303 でログインへ送り返す", async () => {
+  // =   readOptimisticSession.mockResolvedValue({ ...session, role: null });
+  // =   const response = await proxy(formSubmission("/account", { sealed: "pending" }));
+  // =   expect(response.status).toBe(303);
+  // =   expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+  // = });
+  // sample:replace-end
+
+  it("復元できない session cookie を持つ form の送信を送り返す応答も、共有キャッシュへ載せない", async () => {
+    const response = await proxy(formSubmission("/account", { sealed: "broken" }));
+
+    expect(readOptimisticSession).toHaveBeenCalledWith("broken");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/login?returnUrl=%2Faccount",
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it.each([
+    ["GET", request("/account")],
+    ["HEAD", headRequest("/account")],
+  ])("未認証の読み取り %s は 307 でログインへ送る", async (_method, read) => {
+    const response = await proxy(read);
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/login?returnUrl=%2Faccount",
+    );
+  });
+
+  it("宣言に無い origin からの form の送信は送り返さずに 403 で止める", async () => {
+    const response = await proxy(
+      formSubmission("/account", { origin: "https://evil.example.test" }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("location")).toBeNull();
+  });
 
   it("宣言に無い origin からの Server Action は保護されたパスでも 403 で止める", async () => {
     const response = await proxy(serverAction("/account", { origin: "https://evil.example.test" }));
