@@ -97,9 +97,8 @@ jobs:
           tools: aqua:google/osv-scanner
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Three outcomes, not two. `OSV_DETECT_EXIT=1` stops the make target swallowing the
-      # scanner's exit code, and osv-scanner answers exactly 1 for "found something" —
-      # anything else non-zero is the tool itself failing. Findings still do not fail this
+      # Three outcomes, not two. `OSV_DETECT_FILE` is created when the scanner found
+      # something, and a non-zero exit is the tool itself failing. Findings still do not fail this
       # job; the separation exists so the comment below is only created when there is
       # something in it, and so the scheduled run can push a detection to a human.
       - name: Run the OSV scan
@@ -107,17 +106,17 @@ jobs:
         if: steps.scope.outputs.relevant == 'true'
         shell: bash
         env:
-          OSV_DETECT_EXIT: '1'
+          OSV_DETECT_FILE: /tmp/osv.found
         run: |
           set +e
 
           make osv-scan 2>&1 | tee /tmp/osv.log
           code=${PIPESTATUS[0]}
 
-          if [ "${code}" -eq 0 ]; then
+          if [ "${code}" -eq 0 ] && [ ! -e "${OSV_DETECT_FILE}" ]; then
             echo "status=success" >> "$GITHUB_OUTPUT"
             echo "title=## 📋 OSV scan: report" >> "$GITHUB_OUTPUT"
-          elif [ "${code}" -eq 1 ]; then
+          elif [ "${code}" -eq 0 ]; then
             echo "status=findings" >> "$GITHUB_OUTPUT"
             echo "title=## ⚠️ OSV scan: 脆弱性を検出" >> "$GITHUB_OUTPUT"
           else
