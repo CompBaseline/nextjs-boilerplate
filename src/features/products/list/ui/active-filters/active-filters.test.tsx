@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import type { NextRouter } from "next/router";
 import { startTransition } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { FILTER_KEY, type ProductListSelection } from "../../../facade/list-url/list-url";
@@ -78,9 +78,26 @@ function removeLink(condition: string): HTMLElement {
   return screen.getByRole("link", { name: `${condition} を解除` });
 }
 
+let settle: (() => void) | undefined;
+
+/** 一覧の応答を、各ケースの終わりまで届かないままにする。 */
+function holdResponse() {
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  settle = resolve;
+  push.mockImplementation(() => {
+    startTransition(() => promise);
+  });
+}
+
 beforeEach(() => {
   push.mockReset();
   linkPush.mockClear();
+});
+
+afterEach(async () => {
+  await act(async () => settle?.());
+  settle = undefined;
 });
 
 describe("ProductActiveFilters", () => {
@@ -106,10 +123,7 @@ describe("ProductActiveFilters", () => {
   });
 
   it("応答を待つあいだに続けて外すと、先に外した条件も外れたままにする", async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    push.mockImplementation(() => {
-      startTransition(() => promise);
-    });
+    holdResponse();
     renderFilters();
 
     await userEvent.click(removeLink("カテゴリ: オーディオ"));
@@ -122,31 +136,28 @@ describe("ProductActiveFilters", () => {
     await userEvent.click(removeLink("キーワード: bag"));
 
     expect(push).toHaveBeenLastCalledWith("/products?categoryCodes=20&sort=publishedAt");
-
-    await act(async () => resolve());
   });
 
   it("応答を待つあいだに同じ条件をもう一度外しても、移り直さない", async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    push.mockImplementation(() => {
-      startTransition(() => promise);
-    });
+    holdResponse();
     renderFilters();
 
     await userEvent.click(removeLink("キーワード: bag"));
     await userEvent.click(removeLink("キーワード: bag"));
 
     expect(push).toHaveBeenCalledTimes(1);
-
-    await act(async () => resolve());
   });
 
-  it("別のタブで開く操作では、いまの一覧を動かさない", () => {
+  it.each(["Meta", "Shift"])("%s を押しながら外すと、いまの一覧を動かさない", async (key) => {
+    const user = userEvent.setup();
     renderFilters();
 
-    fireEvent.click(removeLink("キーワード: bag"), { metaKey: true });
+    await user.keyboard(`{${key}>}`);
+    await user.click(removeLink("キーワード: bag"));
+    await user.keyboard(`{/${key}}`);
 
     expect(push).not.toHaveBeenCalled();
+    expect(linkPush).not.toHaveBeenCalled();
   });
 
   it("まとめて外すと、並びも含めて何も指定しない一覧へ移る", async () => {
@@ -156,6 +167,7 @@ describe("ProductActiveFilters", () => {
 
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/products");
+    expect(linkPush).not.toHaveBeenCalled();
   });
 
   it("条件が 1 件なら、まとめて外す操作を出さない", () => {

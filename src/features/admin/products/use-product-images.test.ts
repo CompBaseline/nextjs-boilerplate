@@ -242,12 +242,82 @@ describe("useProductImages", () => {
     act(() => result.current.retry(id));
 
     expect(upload).toHaveBeenCalledTimes(2);
+    expect(result.current.items[0]?.state).toBe(ATTACHMENT_STATE.UPLOADING);
+    expect(result.current.failed).toBe(false);
 
     await act(async () => second.resolve(failedActionState<string>({ formError: "断られた" })));
     act(() => result.current.retry(id));
 
     await waitFor(() => expect(result.current.imagePaths).toEqual(["products/ok.png"]));
     expect(upload).toHaveBeenCalledTimes(3);
+  });
+
+  it("別の画像は、先の送り直しの結果を待たずに送り直せる", async () => {
+    const first = Promise.withResolvers<ProductImageUploadState>();
+    const refused = failedActionState<string>({ formError: "断られた" });
+    const upload = vi
+      .fn()
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(refused)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(succeededActionState("products/second.png"));
+    const { result } = renderHook(() => useProductImages(upload));
+
+    act(() => result.current.add([fileOf("first.png"), fileOf("second.png")]));
+    await waitFor(() =>
+      expect(result.current.items.map((item) => item.description)).toEqual([
+        "断られた",
+        "断られた",
+      ]),
+    );
+
+    const [firstId = "", secondId = ""] = result.current.items.map((item) => item.id);
+
+    act(() => result.current.retry(firstId));
+    act(() => result.current.retry(secondId));
+
+    await waitFor(() => expect(result.current.imagePaths).toEqual(["products/second.png"]));
+
+    await act(async () => first.resolve(succeededActionState("products/first.png")));
+
+    expect(result.current.imagePaths).toEqual(["products/first.png", "products/second.png"]);
+  });
+
+  it("送り直しの通信が切れても、もう一度送り直せる", async () => {
+    const upload = vi
+      .fn()
+      .mockResolvedValueOnce(failedActionState<string>({ formError: "断られた" }))
+      .mockRejectedValueOnce(new Error("切れた"))
+      .mockResolvedValueOnce(succeededActionState("products/ok.png"));
+    const { result } = renderHook(() => useProductImages(upload));
+
+    act(() => result.current.add([fileOf("cover.png")]));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    const id = result.current.items[0]?.id ?? "";
+
+    await act(async () => result.current.retry(id));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    await act(async () => result.current.retry(id));
+
+    await waitFor(() => expect(result.current.imagePaths).toEqual(["products/ok.png"]));
+  });
+
+  it("初めて送っている間と、送り終えた後は送り直さない", async () => {
+    const first = Promise.withResolvers<ProductImageUploadState>();
+    const upload = vi.fn(() => first.promise);
+    const { result } = renderHook(() => useProductImages(upload));
+
+    act(() => result.current.add([fileOf("cover.png")]));
+
+    const id = result.current.items[0]?.id ?? "";
+
+    act(() => result.current.retry(id));
+    await act(async () => first.resolve(succeededActionState("products/ok.png")));
+    act(() => result.current.retry(id));
+
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(result.current.imagePaths).toEqual(["products/ok.png"]);
   });
 
   it("一覧に無い画像を送り直そうとしても何も起こさない", () => {

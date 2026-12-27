@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import type { NextRouter } from "next/router";
@@ -197,7 +197,8 @@ describe("FilterChip", () => {
     );
   });
 
-  it("画面の中で移動しようとしたときだけ onNavigate を呼び、link の移動を呼び出し元が止められる", () => {
+  it("画面の中で移動しようとしたときだけ onNavigate を呼び、link の移動を呼び出し元が止められる", async () => {
+    const user = userEvent.setup();
     const onNavigate = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
 
     render(
@@ -208,12 +209,28 @@ describe("FilterChip", () => {
 
     const link = screen.getByRole("link", { name: "状態: 公開中 を解除" });
 
-    fireEvent.click(link, { metaKey: true });
+    await user.keyboard("{Meta>}");
+    await user.click(link);
+    await user.keyboard("{/Meta}");
     expect(onNavigate).not.toHaveBeenCalled();
 
-    fireEvent.click(link);
+    await user.click(link);
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(linkPush).not.toHaveBeenCalled();
+  });
+
+  it("onNavigate を渡さなければ、link が自分で移動する", async () => {
+    linkPush.mockClear();
+    render(
+      <RouterContext value={LINK_ROUTER}>
+        <FilterChip label="状態" removeHref="/plans" value="公開中" />
+      </RouterContext>,
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "状態: 公開中 を解除" }));
+
+    expect(linkPush).toHaveBeenCalledTimes(1);
+    expect(linkPush).toHaveBeenCalledWith("/plans", "/plans", expect.anything());
   });
 
   it("client 側で条件を持つ一覧では操作で外す", async () => {

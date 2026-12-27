@@ -159,4 +159,29 @@ describe("toActiveFilters", () => {
       [FILTER_KEY.CATEGORY]: ["20"],
     });
   });
+
+  it.each([
+    [
+      "分類",
+      { [FILTER_KEY.CATEGORY]: ["10", "20"] },
+      { [FILTER_KEY.CATEGORY]: ["10"], [FILTER_KEY.SORT]: "publishedAt" },
+      "/products?sort=publishedAt",
+    ],
+    [
+      "価格",
+      { [FILTER_KEY.MIN_PRICE]: "25" },
+      { [FILTER_KEY.MIN_PRICE]: "25", [FILTER_KEY.KEYWORD]: "bag" },
+      "/products?keyword=bag",
+    ],
+    [
+      "在庫状況",
+      { [FILTER_KEY.MIN_QUANTITY]: "1" },
+      { [FILTER_KEY.MIN_QUANTITY]: "1", [FILTER_KEY.KEYWORD]: "bag" },
+      "/products?keyword=bag",
+    ],
+  ])("%s を外すとき、後から変わった条件は残す", (_name, shown, changed, href) => {
+    const [filter] = toActiveFilters(CATEGORIES, shown);
+
+    expect(toProductListHref(filter?.remove(changed) ?? {})).toBe(href);
+  });
 });

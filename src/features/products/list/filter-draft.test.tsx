@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { startTransition, useCallback } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   FILTER_KEY,
@@ -70,6 +70,8 @@ function shownDraft(): Record<string, string | readonly string[]> {
   return JSON.parse(screen.getAllByText(/^\{/)[0]?.textContent ?? "{}");
 }
 
+let settle: (() => void) | undefined;
+
 /**
  * 一覧の応答を届かないままにする。
  *
@@ -78,6 +80,7 @@ function shownDraft(): Record<string, string | readonly string[]> {
 function holdResponse(): () => void {
   const { promise, resolve } = Promise.withResolvers<void>();
 
+  settle = resolve;
   push.mockImplementation(() => {
     startTransition(() => promise);
   });
@@ -88,6 +91,11 @@ function holdResponse(): () => void {
 beforeEach(() => {
   push.mockReset();
   replace.mockReset();
+});
+
+afterEach(async () => {
+  await act(async () => settle?.());
+  settle = undefined;
 });
 
 describe("ProductFilterDraftProvider", () => {
@@ -142,7 +150,7 @@ describe("ProductFilterDraftProvider", () => {
   });
 
   it("応答を待つあいだに条件の一部を変えると、先の変更に重ねる", async () => {
-    const respond = holdResponse();
+    holdResponse();
     renderProbe({ [FILTER_KEY.KEYWORD]: "bag" });
 
     await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
@@ -152,20 +160,16 @@ describe("ProductFilterDraftProvider", () => {
       "/products?categoryCodes=20&keyword=bag&sort=publishedAt",
     );
     expect(screen.getByText("pending: true")).toBeInTheDocument();
-
-    await act(async () => respond());
   });
 
   it("応答を待つあいだに条件を反映すると、先に変えた並びに重ねる", async () => {
-    const respond = holdResponse();
+    holdResponse();
     renderProbe();
 
     await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
     await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
 
     expect(push).toHaveBeenLastCalledWith("/products?categoryCodes=20&sort=publishedAt");
-
-    await act(async () => respond());
   });
 
   it("条件の一部を変えるとき、確定していない入力は反映しない", async () => {
@@ -193,6 +197,22 @@ describe("ProductFilterDraftProvider", () => {
 
     expect(screen.getByText("requested: /products")).toBeInTheDocument();
     expect(screen.getByText("pending: false")).toBeInTheDocument();
+  });
+
+  it("応答で効いている条件が変わったら、待ち終わった後もその条件を示す", async () => {
+    const respond = holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.KEYWORD]: "bag" }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+    await act(async () => respond());
+
+    expect(screen.getByText("pending: false")).toBeInTheDocument();
+    expect(screen.getByText("requested: /products?keyword=bag")).toBeInTheDocument();
   });
 
   it("入力欄が受け持つ条件だけをまとめて外す", async () => {

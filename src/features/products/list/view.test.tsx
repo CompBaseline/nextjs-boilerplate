@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { startTransition } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -130,6 +132,20 @@ describe("ProductListView", () => {
     renderView({ [FILTER_KEY.KEYWORD]: "鞄" });
 
     expect(screen.queryByRole("link", { name: "条件をすべて解除" })).not.toBeInTheDocument();
+  });
+
+  it("並び替えの応答を待つあいだ、条件を外す先に選んだ並びを含める", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    renderView({ [FILTER_KEY.CATEGORY]: ["10"], [FILTER_KEY.KEYWORD]: "bag" });
+
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "publishedAt");
+    const href = screen.getByRole("link", { name: /オーディオ/ }).getAttribute("href");
+    await act(async () => resolve());
+
+    expect(href).toBe("/products?keyword=bag&sort=publishedAt");
   });
 
   it("条件が無ければ下端の操作に数を添えない", () => {

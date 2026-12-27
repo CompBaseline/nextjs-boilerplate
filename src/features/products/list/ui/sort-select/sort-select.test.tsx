@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { startTransition } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { FILTER_KEY } from "../../../facade/list-url/list-url";
 import type { FilterOption } from "../../query";
@@ -41,9 +41,16 @@ function field(): HTMLElement {
   return screen.getByLabelText("並び替え");
 }
 
+let settle: (() => void) | undefined;
+
 describe("ProductSortSelect", () => {
   beforeEach(() => {
     push.mockReset();
+  });
+
+  afterEach(async () => {
+    await act(async () => settle?.());
+    settle = undefined;
   });
 
   it("選んだ時点で一覧の URL へ移る", async () => {
@@ -95,6 +102,7 @@ describe("ProductSortSelect", () => {
 
   it("応答を待つあいだも focus を保ち、選んだ並びを見せたまま待っていることを伝える", async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
+    settle = resolve;
     push.mockImplementation(() => {
       startTransition(() => promise);
     });
@@ -108,7 +116,7 @@ describe("ProductSortSelect", () => {
     expect(field()).toHaveAttribute("aria-busy", "true");
     expect(field()).toHaveValue("publishedAt");
 
-    await act(async () => resolve());
+    await act(async () => settle?.());
 
     expect(field()).toHaveAttribute("aria-busy", "false");
   });
