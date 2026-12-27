@@ -69,6 +69,7 @@ export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
         },
       );
       upstream.on("error", reject);
+      // 101 を受けると、応答も失敗も届かず、接続が閉じたことだけが届く。
       upstream.on("close", () => reject(new Error("認証の応答がありません")));
       upstream.end(payload);
     });
