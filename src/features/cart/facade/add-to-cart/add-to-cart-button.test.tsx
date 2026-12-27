@@ -87,9 +87,51 @@ describe("AddToCartButton", () => {
     act(() => useCartStore.setState({ isOpen: false }));
     await act(async () => form?.requestSubmit());
 
-    expect(useCartStore.getState().isOpen).toBe(false);
-
     await act(async () => resolve(succeededActionState(undefined)));
+
+    expect(addToCartAction).toHaveBeenCalledTimes(1);
+    expect(useCartStore.getState().isOpen).toBe(false);
+  });
+
+  it("並んだ商品のうち、送信中でない商品の送信は捨てない", async () => {
+    const other = "0195f0c2-0000-7000-8000-000000000002";
+    const { container } = render(
+      <>
+        <AddToCartButton placement="list" productId={PRODUCT_ID} stockQuantity={3} />
+        <AddToCartButton placement="list" productId={other} stockQuantity={3} />
+      </>,
+    );
+    const [first, second] = container.querySelectorAll("form");
+
+    await act(async () => {
+      first?.requestSubmit();
+      first?.requestSubmit();
+      second?.requestSubmit();
+    });
+
+    expect(addToCartAction.mock.calls.map(([, sent]) => sent.get("productId"))).toEqual([
+      PRODUCT_ID,
+      other,
+    ]);
+  });
+
+  it("失敗した後は、同じ商品をもう一度送れて、成功すると理由が消える", async () => {
+    addToCartAction.mockResolvedValueOnce(
+      failedActionState({ formError: "現在サービスを利用できません。" }),
+    );
+    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    await screen.findByText("カートに追加できませんでした");
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("カートに追加できませんでした")).not.toBeInTheDocument(),
+    );
+    expect(addToCartAction.mock.calls.map(([, sent]) => sent.get("productId"))).toEqual([
+      PRODUCT_ID,
+      PRODUCT_ID,
+    ]);
   });
 
   it("在庫が無い商品では押せない", () => {

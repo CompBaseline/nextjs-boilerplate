@@ -12,7 +12,8 @@ import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/pro
 
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
 import type { StockFormState } from "./form-state";
-import { AdminProductStockView } from "./view";
+import { STOCK_DIRECTION } from "./stock-direction";
+import { AdminProductStockView, type AdminProductStockViewProps } from "./view";
 
 const PRODUCT: Product = {
   id: toProductId("0195f0c2-0000-7000-8000-000000000001"),
@@ -31,7 +32,7 @@ const PRODUCT: Product = {
 
 const idle = () => Promise.resolve(idleActionState<void>());
 
-function renderView(adjustAction: () => Promise<StockFormState> = idle) {
+function renderView(adjustAction: AdminProductStockViewProps["adjustAction"] = idle) {
   return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />);
 }
 
@@ -145,16 +146,21 @@ describe("AdminProductStockView", () => {
   });
 
   it("続けて送っても 1 回だけ増減し、応答の後はもう一度送れる", async () => {
-    const adjust = vi.fn(idle);
+    const adjust = vi.fn((_previous: StockFormState, _formData: FormData) => idle());
     const { container } = renderView(adjust);
     const form = container.querySelector("form");
+
+    await userEvent.click(screen.getByRole("radio", { name: "差し引く" }));
+    await userEvent.type(screen.getByRole("spinbutton", { name: /数量/ }), "3");
 
     await act(async () => {
       form?.requestSubmit();
       form?.requestSubmit();
     });
 
-    expect(adjust).toHaveBeenCalledTimes(1);
+    expect(adjust.mock.calls.map(([, sent]) => Object.fromEntries(sent))).toEqual([
+      { direction: STOCK_DIRECTION.DEDUCT, productId: PRODUCT.id, quantity: "3" },
+    ]);
 
     await act(async () => form?.requestSubmit());
 
