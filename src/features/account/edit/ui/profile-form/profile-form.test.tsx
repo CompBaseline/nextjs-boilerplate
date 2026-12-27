@@ -167,11 +167,13 @@ describe("ProfileForm", () => {
 
     const pending = await screen.findByRole("button", { name: "保存しています…" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "保存する" })).not.toBeInTheDocument();
 
     settle?.();
-    expect(await screen.findByRole("button", { name: "保存する" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "保存する" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 
   it("送信していない間は失敗の文言を出さない", () => {

@@ -45,7 +45,10 @@ describe("ApiErrorAlert", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "読み込み直し中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "読み込み直し中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("server の失敗では処理が失敗した見出しを出す", () => {
@@ -81,7 +84,10 @@ describe("ApiErrorAlert", () => {
     );
 
     expect(screen.getByText("再試行可能まで約 30 秒")).toBeVisible();
-    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByRole("link", { name: "ログイン" })).toBeVisible();
   });
 
@@ -127,7 +133,10 @@ describe("ApiErrorDialog", () => {
 
     expect(screen.getByText("リクエスト ID: req_01J0A")).toBeVisible();
     expect(screen.getByText("再試行可能まで約 30 秒")).toBeVisible();
-    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByRole("link", { name: "ログイン" })).toBeVisible();
   });
 

@@ -148,14 +148,16 @@ describe("PurchaseTransitionButton", () => {
       name: "キャンセルしています…",
     });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(
       within(dialog).queryByRole("button", { name: "キャンセルする" }),
     ).not.toBeInTheDocument();
 
     settle?.();
     await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "キャンセルする" })).toBeEnabled(),
+      expect(within(dialog).getByRole("button", { name: "キャンセルする" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
 

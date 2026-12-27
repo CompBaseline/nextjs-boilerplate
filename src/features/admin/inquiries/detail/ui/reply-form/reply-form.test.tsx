@@ -132,7 +132,7 @@ describe("AdminInquiryReplyForm", () => {
   it("送信中は二重に送れない", () => {
     renderForm({ pending: true });
 
-    expect(screen.getByRole("button", { name: "送信中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "送信中" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("送信中は本文を書き換えさせず、値は送信に載せ続ける", () => {

@@ -57,9 +57,9 @@ sequenceDiagram
 | `useFormStatus()` | `{ pending, data, ... }` | **親の `<form>` の中**。form をレンダリングする component 自身では読めない |
 | `useOptimistic` | 楽観的な仮の値 | form をレンダリングするコンポーネント。応答を待つあいだ、送った内容を見せるのに使い、その後は元にした state の値に戻る。ロールバックを持てる場合に限る（[`docs/rules.md`](../rules.ja.md#forms)） |
 
-`useFormStatus` は「自分を包む最も近い `form`」の送信状態を読む。したがって送信中の姿を出すボタンは、`form` をレンダリングする component から**子へ切り出す**。同梱サンプルではどの feature も `ui/submit-button/` にその子を持ち、`Button` の `pending` へ渡すだけにしている。
+`useFormStatus` は「自分を包む最も近い `form`」の送信状態を読む。したがって送信中の姿を出すボタンは、`form` をレンダリングする component から**子へ切り出す**。その子は `Button` の `pending` へ渡す。自分の文言を出すボタンは `aria-disabled` へ渡す。
 
-送信中の見せ方は [`components/design-system/action/button`](../../src/components/design-system/action/button/button.tsx) の `pending` が持つ。`disabled` にし、`aria-busy` を立て、文言を**場所を取ったまま**見えなくして `aria-label={pendingLabel}` で名前を差し替える。文言を差し替えないのは幅が動くからで、名前を差し替えるのは、見えなくした文言から組まれていた名前が消えるからである。
+送信中の見せ方は [`components/design-system/action/button`](../../src/components/design-system/action/button/button.tsx) の `pending` が持つ。`aria-disabled` にして押下を取り消し、`aria-busy` を立て、文言を**場所を取ったまま**見えなくして `aria-label={pendingLabel}` で名前を差し替える。文言を差し替えないのは幅が動くからで、名前を差し替えるのは、見えなくした文言から組まれていた名前が消えるからである。`disabled` にはしない。ブラウザーは `disabled` になった操作から focus を外し、待ちが終わっても戻さない。
 
 **`isPending` と `useFormStatus().pending` は別の値である。** 前者は `useActionState` が持つ 1 つの送信の状態、後者は form ごとの状態。同じ送信部を画面の 2 か所へレンダリングする（バンドの幅で出し分けるが DOM には両方居る）と、`useFormStatus` では表に出ている側が「何も送っていない」姿になる。その画面は `isPending` を Context で配り、`useFormStatus` を使わない。
 
@@ -151,7 +151,7 @@ rhf を使うときの配線は次のとおり。
 
 ## 送信中・二重送信・確認
 
-**送信中は `Button` の `pending` が押せなくする。** 冪等キーがあるから二度押しても増えない、を理由に押せるまま残さない。
+**送信中は `Button` の `pending` が、入力欄での Enter も含めて、押しても何も起きなくする。** 自分の文言を出すボタンは、`pending` の代わりに `aria-disabled` を渡す。 冪等キーがあるから二度押しても増えない、を理由に押せるまま残さない。
 
 **hydration の前の押下は、ボタンを押せなくする前に届く。** React はその全部を、順に再生する。画面が受け取るのは最後の結果だけになり、1 回目の結果が定まらず 2 回目が拒否されると、その拒否が、結果のまだ定まらないキーを作り直してしまう。そのため、配られた HTML に載り、冪等キーを送る form は、[`useSingleSubmission`](../../src/components/use-single-submission.ts) が返す関数を `<form action>` に渡す。送信中に届いた送信は、この関数が捨てる。
 

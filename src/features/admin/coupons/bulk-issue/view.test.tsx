@@ -136,7 +136,10 @@ describe("BulkIssueView", () => {
     await fill();
     const dialog = await confirm();
     await send(dialog);
-    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();

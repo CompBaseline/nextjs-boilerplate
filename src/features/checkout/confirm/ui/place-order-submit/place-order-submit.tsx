@@ -1,9 +1,10 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { NOTHING_TO_ORDER_MESSAGE } from "../../../form-state";
 import { OrderChanges } from "../order-changes/order-changes";
@@ -67,7 +68,7 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
  * 確定が通らなかったことの見出しと文言を出す。
  *
  * @remarks
- * 見せた内容との違いで止まり、押した操作が画面から消えて focus が行き場を失っていれば、ここへ移します。
+ * 見せた内容との違いで止まったら、focus をここへ移します。利用者が別の操作へ移っていれば、移しません。
  */
 function PlaceOrderNotice({
   description,
@@ -79,8 +80,15 @@ function PlaceOrderNotice({
   const { contentChanged, formError, outcomeOpen } = usePlaceOrderSubmission();
   const feedback = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (contentChanged !== null && document.activeElement === document.body) {
+  useLayoutEffect(() => {
+    if (contentChanged === null) return;
+
+    const active = document.activeElement;
+    const pressed =
+      active instanceof HTMLButtonElement &&
+      active.form?.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
+
+    if (pressed || active === document.body) {
       feedback.current?.focus();
     }
   }, [contentChanged]);

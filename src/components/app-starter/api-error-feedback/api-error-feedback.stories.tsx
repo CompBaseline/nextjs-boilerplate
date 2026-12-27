@@ -116,7 +116,7 @@ export const BlockingDialogRetryPending: Story = {
     />
   ),
   parameters: {
-    docs: { description: { story: "再試行中は二重送信を防ぎ、ボタンを disabled にする。" } },
+    docs: { description: { story: "再試行中は二重送信を防ぎ、押しても何も起きなくする。" } },
   },
 };
 

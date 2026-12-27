@@ -41,7 +41,10 @@ describe("SuspendSubmitButton", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "停止する" }));
 
-    expect(await screen.findByRole("button", { name: "停止しています…" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "停止しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("a11y 検査を通る", async () => {
