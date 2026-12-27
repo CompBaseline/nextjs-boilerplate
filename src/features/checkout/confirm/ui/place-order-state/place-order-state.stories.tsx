@@ -249,7 +249,7 @@ export const ContentChanged: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(async () => ({ ...STOPPED }));
+    mocked(placeOrderAction).mockImplementation(() => Promise.resolve({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -270,7 +270,7 @@ export const ContentChangedWhileOutcomeOpen: Story = {
   ),
   beforeEach: () => {
     mocked(placeOrderAction)
-      .mockImplementation(async () => ({ ...STOPPED }))
+      .mockImplementation(() => Promise.resolve({ ...STOPPED }))
       .mockResolvedValueOnce(
         failedActionState({
           formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
@@ -299,7 +299,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
   ),
   beforeEach: () => {
     mocked(placeOrderAction)
-      .mockImplementation(async () => ({ ...STOPPED }))
+      .mockImplementation(() => Promise.resolve({ ...STOPPED }))
       .mockResolvedValueOnce(NO_RESPONSE);
   },
   play: async ({ canvasElement }) => {
@@ -318,7 +318,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
 export const RefetchFailedAfterChange: Story = {
   render: () => <RefetchFailed />,
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(async () => ({ ...STOPPED }));
+    mocked(placeOrderAction).mockImplementation(() => Promise.resolve({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

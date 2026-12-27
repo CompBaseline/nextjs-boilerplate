@@ -75,11 +75,14 @@ function RefetchedView({
 /** 確定を押し、見せた内容との違いで止まったところまで進める。 */
 const stopByChanges = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(async () => ({
-      status: "error",
-      formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
-      contentChanged: true,
-    }));
+    mocked(placeOrderAction).mockImplementation(() =>
+      Promise.resolve({
+        status: "error",
+        formError:
+          "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+        contentChanged: true,
+      }),
+    );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
