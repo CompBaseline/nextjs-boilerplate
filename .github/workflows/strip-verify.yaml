@@ -84,6 +84,7 @@ jobs:
             registry.npmjs.org
             fonts.googleapis.com
             fonts.gstatic.com
+            tuf-repo-cdn.sigstore.dev
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -137,6 +138,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      # Reads the run list that the stripped `ci-gate` judges.
+      actions: read
 
     steps:
       - name: Harden the runner
@@ -161,6 +164,7 @@ jobs:
             registry.npmjs.org
             fonts.googleapis.com
             fonts.gstatic.com
+            tuf-repo-cdn.sigstore.dev
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -170,7 +174,7 @@ jobs:
       - name: Setup mise and the pinned tools
         uses: ./.github/actions/setup-mise
         with:
-          tools: core:node aqua:pnpm/pnpm
+          tools: aqua:rhysd/actionlint aqua:koalaman/shellcheck aqua:zizmorcore/zizmor core:node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
@@ -237,6 +241,21 @@ jobs:
       # endpoints with it, and `check` is fail-closed on a declaration nothing references.
       - name: Verify the egress allowlist of the stripped tree
         run: make egress-check
+
+      # The strip rewrites workflows too, and the linters of `actions-lint.yaml` only ever see
+      # the unstripped form.
+      - name: Lint the workflows of the stripped tree
+        run: make actionlint actions-required-check-lint actions-zizmor
+
+      # The stripped `ci-gate` never runs here. This shows that it can read the real list.
+      - name: Read the run list as the stripped gate does
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: pnpm exec tsx scripts/ci-gate --once
 
       - name: Build the stripped tree
         run: pnpm build

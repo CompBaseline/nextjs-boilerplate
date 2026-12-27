@@ -217,7 +217,7 @@ It also compares the declarations against the list in `scripts/required-check-li
 the list does not name, a `name` that differs from the file name, and a protected branch without required checks each fail. When you add or remove a branch prefix, change
 the list together with the file. The branches a declaration targets are not checked.
 
-For the contexts, it fails on the following 6. Each looks green at the time of registration, and turns unmergeable the moment a PR arrives that does not meet the condition.
+For the contexts, it fails on the following 7. Each looks green at the time of registration, and turns unmergeable the moment a PR arrives that does not meet the condition.
 
 - No job declares that name (a job rename is typical)
 - Several jobs declare the same name (which result is required is undecidable)
@@ -225,6 +225,7 @@ For the contexts, it fails on the following 6. Each looks green at the time of r
 - `pull_request` is narrowed by `paths` / `paths-ignore` / `branches` / `branches-ignore`
 - `types:` is narrowed and does not include `opened` / `synchronize`
 - The context name branches at run time (`strategy.matrix` / a reusable workflow call)
+- `ci-gate` has `needs:` but leaves out a job of its own workflow (its failure would not reach the gate). `report` is the exception, because posting is not a verdict
 
 Jobs that skip via `if:` are not failed. A skipped job reports `skipped`, and required checks count that as success,
 so the reporting itself is not interrupted.

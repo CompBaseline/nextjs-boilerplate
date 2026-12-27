@@ -20,12 +20,18 @@ type PullRequestTrigger = {
 
 /** job 1 つが報告する context と、その名前が実行時に枝分かれするかどうか。 */
 type JobContext = {
+  /** `jobs:` のキー。ほかの job の `needs:` はこれで指す。 */
+  id: string;
   /** 報告される context 名。job の `name:` があればその値、無ければ job id。 */
   context: string;
   /** `strategy.matrix` を持つか。持つと context 名は行ごとに `<名前> (<値>)` へ枝分かれする。 */
   matrix: boolean;
   /** reusable workflow の呼び出しか。呼び出しだと context 名は `<名前> / <呼び出し先の job>` になる。 */
   reusable: boolean;
+  /** `needs:` で待つ job の id。`needs:` を持たなければ null。 */
+  needs: string[] | null;
+  /** ほかの検査の結果を読む script を走らせるか。 */
+  readsResults: boolean;
 };
 
 /** workflow 1 本から読み取った、context 名と報告条件。 */
@@ -274,13 +280,73 @@ export function readWorkflowContexts(file: string, source: string): WorkflowCont
     const job = (resolved.jobs?.[id] ?? null) as Record<string, unknown> | null;
     const name = job?.["name"];
     return {
+      id,
       context: typeof name === "string" ? name : id,
       matrix: (job?.["strategy"] as { matrix?: unknown } | undefined)?.matrix !== undefined,
       reusable: typeof job?.["uses"] === "string",
+      needs: readNeeds(job?.["needs"]),
+      readsResults: runsGate(job?.["steps"]),
     };
   });
 
   return { file, jobs, pullRequest: readPullRequestTrigger(resolved.on) };
+}
+
+/**
+ * `needs:` の値を job の id の並びにする。文字列と配列の両方の記法を受ける。
+ *
+ * @param needs - 解決済みの `needs:` の値
+ * @returns 待つ job の id。`needs:` を持たなければ null
+ */
+function readNeeds(needs: unknown): string[] | null {
+  if (needs === undefined || needs === null) return null;
+  return (Array.isArray(needs) ? needs : [needs]).map(String);
+}
+
+/** 全体の結論を出す script の呼び出し。 */
+const GATE_COMMAND = /\btsx (?:\.\/)?scripts\/ci-gate(?:\/index\.ts)?(?=\s|$)/;
+
+/**
+ * job の step が、全体の結論を出す script を走らせるか。
+ *
+ * @param steps - 解決済みの `steps:` の値
+ * @returns どれかの `run:` が script を呼ぶなら true
+ */
+function runsGate(steps: unknown): boolean {
+  if (!Array.isArray(steps)) return false;
+  return steps.some((step: { run?: unknown } | null) => GATE_COMMAND.test(String(step?.run)));
+}
+
+/** 全体の結論を 1 つにまとめる job の context 名。 */
+const GATE_CONTEXT = "ci-gate";
+
+/** gate が待たなくてよい job。結果を投稿するだけで、検査の結論を持たない。 */
+const VERDICTLESS_JOBS: ReadonlySet<string> = new Set(["report"]);
+
+/**
+ * gate が待ち漏らしている job を違反として挙げる。
+ *
+ * @remarks
+ * 結果を読まずに通る形の gate は、待つ相手を持たなくてよいので対象にしません。
+ *
+ * @param workflows - リポジトリの全 workflow から読んだ context と報告条件
+ * @returns 違反の文。無ければ空
+ */
+export function findGateOmissions(workflows: readonly WorkflowContexts[]): string[] {
+  return workflows.flatMap(({ file, jobs }) =>
+    jobs
+      .filter(({ context }) => context === GATE_CONTEXT)
+      .flatMap((gate) => {
+        if (gate.needs === null && !gate.readsResults) return [];
+        const needs = gate.needs ?? [];
+        return jobs
+          .filter((job) => job !== gate && !VERDICTLESS_JOBS.has(job.id) && !needs.includes(job.id))
+          .map(
+            ({ id }) =>
+              `${file} の \`${GATE_CONTEXT}\` が \`${id}\` を待っていません。この job の失敗が全体の結論に届きません`,
+          );
+      }),
+  );
 }
 
 /**
