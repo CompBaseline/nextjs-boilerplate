@@ -99,6 +99,7 @@ describe("DispatchGroupCard", () => {
     const disabled = bulk.hasAttribute("disabled");
     container.addEventListener("submit", submitted);
     await userEvent.click(row ?? document.body);
+    await userEvent.click(bulk);
     await act(async () => resolve(succeededActionState({ shipped: 3, refused: 0 })));
 
     expect(marked).toEqual([...MULTI_PURCHASE_GROUP.purchases, "まとめて"].map(() => "true"));
@@ -122,10 +123,12 @@ describe("DispatchGroupCard", () => {
     const marked = [first, second, third, bulk].map((button) =>
       button?.getAttribute("aria-disabled"),
     );
+    const blocked = [third, bulk].map((button) => button?.hasAttribute("disabled"));
     await userEvent.click(bulk);
     await act(async () => resolve(succeededActionState({ shipped: 1, refused: 0 })));
 
     expect(marked).toEqual(["true", "true", null, null]);
+    expect(blocked).toEqual([false, false]);
     expect(submittedCodes(2)).toEqual([MULTI_PURCHASE_GROUP.purchases[2]?.code]);
     expect(shipAction).toHaveBeenCalledTimes(3);
   });

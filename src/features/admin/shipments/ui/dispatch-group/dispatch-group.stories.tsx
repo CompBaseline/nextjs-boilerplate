@@ -59,6 +59,9 @@ export const ShippingAll: Story = {
     await expect(
       canvas.getByRole("button", { name: "この便をまとめて発送しています…" }),
     ).toBeVisible();
+    for (const button of canvas.getAllByRole("button")) {
+      await expect(button).toHaveAttribute("aria-disabled", "true");
+    }
   },
 };
 
@@ -75,7 +78,16 @@ export const ShippingOne: Story = {
     if (first === undefined) throw new Error("発送する操作がありません");
 
     await userEvent.click(first);
-    await expect(await canvas.findByRole("button", { name: "発送しています…" })).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: "発送しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    for (const button of canvas.getAllByRole("button", {
+      name: /^(発送する|この便をまとめて発送)$/,
+    })) {
+      await expect(button).toBeEnabled();
+      await expect(button).not.toHaveAttribute("aria-disabled");
+    }
   },
 };
 
