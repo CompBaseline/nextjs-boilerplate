@@ -1,5 +1,4 @@
 lockfileVersion: '9.0'
-trialKey: 1
 
 settings:
   autoInstallPeers: true
@@ -47,7 +46,7 @@ importers:
   .:
     dependencies:
       '@hookform/resolvers':
-        specifier: 0.0.0-trial
+        specifier: 5.5.7
         version: 5.5.7(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
       '@next/third-parties':
         specifier: 16.5.3
