@@ -15,6 +15,7 @@ export function holdPress(button: HTMLButtonElement): () => void {
   const pointer = new AbortController();
   const space = new AbortController();
   const enter = new AbortController();
+  const pressTargets: readonly HTMLElement[] = [button, ...button.labels];
   const accepted = new Set<number | undefined>();
   let waiting = true;
 
@@ -42,7 +43,7 @@ export function holdPress(button: HTMLButtonElement): () => void {
     { capture: true, signal: pointer.signal },
   );
 
-  for (const target of [button, ...button.labels]) {
+  for (const target of pressTargets) {
     target.addEventListener(
       "pointerdown",
       (event) => {
