@@ -33,12 +33,13 @@ export function readOptions(
 ): ReviewOptions {
   const knobs = REVIEW_KNOBS[kind];
   const { BRANCH: branch = "", RUN: run = "" } = env;
-  const port = env[knobs.port] || knobs.defaultPort;
+  const port = env[knobs.port] ?? knobs.defaultPort;
+  const highest = run === "" ? 65_535 : 65_534;
 
   assertPlainArgument("BRANCH", branch);
   if (run !== "") assertPlainArgument("RUN", run);
-  if (!/^[1-9]\d*$/.test(port) || Number(port) > 65_535) {
-    throw new Error(`${knobs.port} には 1 から 65535 の番号を渡してください。`);
+  if (!/^[1-9]\d*$/.test(port) || Number(port) > highest) {
+    throw new Error(`${knobs.port} には 1 から ${highest} の番号を渡してください。`);
   }
 
   return {

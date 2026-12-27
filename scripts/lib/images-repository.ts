@@ -1,3 +1,5 @@
+const GITHUB_URL = /^(?:[a-z+]+:\/\/)?(?:[^/@]+@)?github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/;
+
 /**
  * `.gitmodules` から、基準画像のリポジトリを読む。
  *
@@ -13,5 +15,5 @@ export function imagesRepository(gitmodules: string): string | undefined {
     .map((line) => /^[ \t]*url[ \t]*=(.*)$/.exec(line)?.[1]?.trim())
     .find((candidate) => candidate !== undefined && candidate !== "");
 
-  return url === undefined ? undefined : /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1];
+  return url === undefined ? undefined : GITHUB_URL.exec(url)?.[1];
 }

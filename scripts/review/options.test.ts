@@ -8,7 +8,7 @@ const env = {
   VRT_ONLY: "form-input--default,form-label--default",
   VRT_REVIEW_PORT: "6106",
   E2E_ONLY: "home",
-  E2E_REVIEW_PORT: "3200",
+  E2E_REVIEW_PORT: "3300",
 };
 
 describe("readOptions", () => {
@@ -29,7 +29,7 @@ describe("readOptions", () => {
       branch: "feature/1-example",
       only: ["home"],
       run: "33",
-      port: 3200,
+      port: 3300,
     });
   });
 
@@ -42,11 +42,14 @@ describe("readOptions", () => {
     ["e2e", "E2E_REVIEW_PORT", 3200],
   ] as const)("%s のポートを渡さなければ、決まった番号を使う", (kind, name, port) => {
     expect(readOptions(kind, { ...env, [name]: undefined }).port).toBe(port);
-    expect(readOptions(kind, { ...env, [name]: "" }).port).toBe(port);
   });
 
-  it.each(["1", "65535"])("端のポート %s を受け入れる", (port) => {
-    expect(readOptions("vrt", { ...env, VRT_REVIEW_PORT: port }).port).toBe(Number(port));
+  it.each([
+    { port: "1", RUN: "33" },
+    { port: "65534", RUN: "33" },
+    { port: "65535", RUN: "" },
+  ])("RUN が $RUN のとき、端のポート $port を受け入れる", ({ port, RUN }) => {
+    expect(readOptions("vrt", { ...env, RUN, VRT_REVIEW_PORT: port }).port).toBe(Number(port));
   });
 
   it("シェルが解釈する文字も、受け取った文字のまま渡す", () => {
@@ -64,9 +67,15 @@ describe("readOptions", () => {
     expect(() => readOptions("vrt", { ...env, RUN: "--repo" })).toThrow("RUN の値が不正です");
   });
 
-  it.each(["0", "65536", "80.5", "0x50", "80 "])("ポートと読めない %j を断る", (port) => {
+  it.each(["", "0", "65535", "80.5", "0x50", "80 "])("ポートと読めない %j を断る", (port) => {
     expect(() => readOptions("e2e", { ...env, E2E_REVIEW_PORT: port })).toThrow(
-      "E2E_REVIEW_PORT には 1 から 65535 の番号を渡してください。",
+      "E2E_REVIEW_PORT には 1 から 65534 の番号を渡してください。",
+    );
+  });
+
+  it("撮った一式を配らないときも、ポートの上限を越えたら断る", () => {
+    expect(() => readOptions("vrt", { ...env, RUN: "", VRT_REVIEW_PORT: "65536" })).toThrow(
+      "VRT_REVIEW_PORT には 1 から 65535 の番号を渡してください。",
     );
   });
 });
