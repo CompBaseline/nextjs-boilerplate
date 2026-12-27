@@ -296,10 +296,10 @@ describe("readWindowObservation", () => {
       join(bin, "git"),
       `#!/bin/sh
 [ -z "\${GIT_DIR+x}" ] || printf 'GIT_DIR\n' >> "$SIDE_EFFECTS"
-case "$1:$2" in
-  worktree:list) printf 'worktree %s\0' "$FIXTURE_ROOT" ;;
-  remote:get-url | config:--get-all) printf 'https://github.com/example/fixture.git\n' ;;
-  rev-parse:--path-format=absolute) printf '%s/.git\n' "$FIXTURE_ROOT" ;;
+case "$*" in
+  "worktree list --porcelain -z") printf 'worktree %s\\0detached\\0\\0' "$FIXTURE_ROOT" ;;
+  "remote get-url"* | "config --get-all"*) printf 'https://github.com/example/fixture.git\n' ;;
+  "rev-parse --path-format=absolute"*) printf '%s/.git\n' "$FIXTURE_ROOT" ;;
   *) exec "$FIXTURE_GIT" "$@" ;;
 esac
 `,

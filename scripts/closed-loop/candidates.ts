@@ -47,8 +47,8 @@ const CORRECTIVE_MARKERS: readonly string[] = [
 /** 鍵や鍵名の手前に来る区切り。 */
 const BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|\\[nrt]|%[0-9A-Fa-f]{2})`;
 
-/** 秘密の値を持つ項目の名前。短い語は、ほかの語の終わりにも当たるので、前を区切る。 */
-const SECRET_NAME = String.raw`(?:token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd)|(?:(?<![\w-])(?:--)?|\\[nrt]|%[0-9A-Fa-f]{2})key)`;
+/** 秘密の値を持つ項目の名前。短い語は、ほかの語の終わりにも当たるので、前に語が続かないときだけ数える。 */
+const SECRET_NAME = String.raw`(?:token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd)|(?:(?<![\w-])|\\[nrt]|%[0-9A-Fa-f]{2})[_-]*key)`;
 
 /** 名前と値との区切り。 */
 const SEPARATOR = /[:=：＝]|%3[AD]/i;
@@ -60,10 +60,7 @@ const NAMED_ITEM = new RegExp(
 );
 
 /** 秘密の値を渡すオプションの名前の終わり。名前を囲む記号は読み飛ばす。 */
-const SECRET_OPTION = new RegExp(
-  String.raw`(?:${SECRET_NAME}|pass|pwd|(?<=--)key)["'\x60*_\]]*$`,
-  "i",
-);
+const SECRET_OPTION = new RegExp(String.raw`(?:${SECRET_NAME}|pass|pwd)["'\x60*_\]]*$`, "i");
 
 /**
  * 秘密の値を持つ項目かオプションが書かれているか。

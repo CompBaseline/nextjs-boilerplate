@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { readRegularFile } from "./regular-file";
+import { hasEntry, readRegularFile } from "./regular-file";
 
 function temporary(): string {
   const root = mkdtempSync(path.join(tmpdir(), "regular-file-"));
@@ -50,5 +50,20 @@ describe("readRegularFile", () => {
     expect(() => readRegularFile(path.join(root, "none"))).toThrow(
       expect.objectContaining({ code: "ENOENT" }),
     );
+  });
+});
+
+describe("hasEntry", () => {
+  // ----- 正常系 -----
+  it("ファイルにも、指す先の無いリンクにも真を返し、何も無ければ偽を返す", () => {
+    const root = temporary();
+    writeFileSync(path.join(root, "file"), "");
+    symlinkSync(path.join(root, "none"), path.join(root, "link"));
+
+    expect(["file", "link", "none"].map((name) => hasEntry(path.join(root, name)))).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 });

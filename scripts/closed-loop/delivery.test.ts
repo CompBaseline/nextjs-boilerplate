@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   deliveryAction,
+  ISSUE_PAGE_SIZE,
   isWindowId,
   parseCreateResponse,
   parseFailure,
@@ -40,6 +41,18 @@ describe("parseIssuePage", () => {
     });
   });
 
+  it("ヘッダーが何行に分かれていても、続きの位置を読む", () => {
+    const lines = `Link: <${url}&before=x>; rel="prev"\r\nlink: <${url}&after=y>; rel="next"`;
+
+    expect(parseIssuePage(`HTTP/2.0 200 OK\r\n${lines}\r\n\r\n[]`).after).toBe("y");
+  });
+
+  it("続きと別の関係のリンクは、続きの位置に数えない", () => {
+    const links = `<${url}&after=x>; rel="last", <${url}&after=y>; rel="next"`;
+
+    expect(parseIssuePage(`HTTP/2 200 OK\nLink: ${links}\n\n[]`).after).toBe("y");
+  });
+
   it.each(["", `Link: <${url}&before=x>; rel="prev"\n`])(
     "続きが無ければ、位置を返さない",
     (link) => {
@@ -51,6 +64,15 @@ describe("parseIssuePage", () => {
     ["ヘッダーの無い応答", "[]"],
     ["本文の壊れた応答", "HTTP/2 200 OK\n\n["],
     ["続きの位置の無い応答", `HTTP/2 200 OK\nLink: <${url}&page=2>; rel="next"\n\n[]`],
+    [
+      "関係を 1 つに決められない応答",
+      `HTTP/2 200 OK\nLink: <${url}&after=x>; rel="last next"\n\n[]`,
+    ],
+    ["リンクの形が決めたとおりでない応答", `HTTP/2 200 OK\nLink: <${url}&after=x>; rel=next\n\n[]`],
+    [
+      "続きの位置が 2 つある応答",
+      `HTTP/2 200 OK\nLink: <${url}&after=x>; rel="next"\nLink: <${url}&after=y>; rel="next"\n\n[]`,
+    ],
   ])("%sを、一覧の終わりとみなさない", (_, response) => {
     expect(() => parseIssuePage(response)).toThrow(SyntaxError);
   });
@@ -91,6 +113,15 @@ describe("parseIssuePages", () => {
   it.each([
     { pages: [] },
     { pages: [null] },
+    {
+      pages: [
+        Array.from({ length: ISSUE_PAGE_SIZE + 1 }, (_, i) => ({
+          number: i + 1,
+          title: "無関係",
+          body: null,
+        })),
+      ],
+    },
     { pages: [[null]] },
     { pages: [[{ number: 0, title: "無効", body: null }]] },
     { pages: [[{ number: 1, body: null }]] },

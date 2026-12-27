@@ -38,6 +38,12 @@ describe("looksSecret", () => {
       "bypass: a",
       "cwd: src",
       "sort --keys a",
+      "step--key=",
+      "step---key=",
+      "_cache_key_: 12",
+      "____cache_key____: 12",
+      "--cache-key 12",
+      "---cache-key 12",
       "a -- token の期限",
       "最後の語は --db-token",
     ];
@@ -95,6 +101,8 @@ describe("looksSecret", () => {
     ["オプションの名前になりうる語が続く", "--a-".repeat(50_000)],
     ["項目の名前の後に空白が続く", `token${" ".repeat(200_000)}`],
     ["項目の名前の後に強調の印が続く", `token${"* ".repeat(100_000)}`],
+    ["強調の印が続く", `${"_".repeat(200_000)}: `],
+    ["名前の前の印が続く", `a${"-_".repeat(100_000)}key: `],
     ["項目の名前が続く", "token".repeat(40_000)],
     ["長い語の後に区切りが続く", `${"a".repeat(200_000)} =`],
     ["URL のスキームになりうる語が続く", "a.".repeat(100_000)],
@@ -232,6 +240,11 @@ describe("looksSecret", () => {
       `\`${name}\`: \``,
       `**${name}**: `,
       `**${name}:** `,
+      `_${name}_: `,
+      `__${name}__: `,
+      `___${name}___: `,
+      `${"_".repeat(9)}${name}${"_".repeat(9)}: `,
+      `_${name}: _`,
       `${name}：`,
       `${name}＝`,
       `${name}%3A`,
@@ -260,6 +273,8 @@ describe("looksSecret", () => {
         `'${option} ab'`,
         `"${option}" ab`,
         `${option}=`,
+        `_${option}_ ab`,
+        `-${option} ab`,
       ];
 
       expect(written.filter((text) => !looksSecret(text))).toEqual([]);

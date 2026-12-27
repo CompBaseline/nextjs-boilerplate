@@ -15,7 +15,13 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { collectWindows, type MarksReader, toEpochs, toWorktreePaths } from "./marks-store";
+import {
+  collectWindows,
+  type MarksReader,
+  readableWindows,
+  toEpochs,
+  toWorktreePaths,
+} from "./marks-store";
 
 /** 作業ツリー → 窓 id → 打刻名 → 中身、を持つ作り物の読み手。 */
 function readerOf(tree: Record<string, Record<string, Record<string, string>>>): MarksReader {
@@ -375,5 +381,36 @@ describe("collectWindows", () => {
 
   it("窓が 1 つも無い作業ツリーを空にする", () => {
     expect(collectWindows(["/a", "/b"], readerOf({}))).toEqual([]);
+  });
+});
+
+describe("readableWindows", () => {
+  const tree = {
+    "/a": { "w3-c": { openedAt: "3" }, "w1-a": { openedAt: "1" } },
+    "/b": { "w2-b": { openedAt: "2" }, "w1-a": { openedAt: "9" } },
+  };
+
+  // ----- 正常系 -----
+  it("すべての打刻を読めれば、窓を開いた順に並べ、読めない窓を空にする", () => {
+    const { windows, broken } = readableWindows(["/a", "/b"], readerOf(tree));
+
+    expect(windows.map(({ id }) => id)).toEqual(["w1-a", "w1-a", "w2-b", "w3-c"]);
+    expect(broken).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it("1 つの作業ツリーで読めない窓は、どの作業ツリーの分も除き、ID を 1 度だけ返す", () => {
+    const base = readerOf(tree);
+    const { windows, broken } = readableWindows(["/a", "/b"], {
+      ...base,
+      readMark: (root, id, name) => {
+        if (root === "/a" && id === "w1-a") throw new TypeError("読めない");
+
+        return base.readMark(root, id, name);
+      },
+    });
+
+    expect(windows.map(({ id }) => id)).toEqual(["w2-b", "w3-c"]);
+    expect(broken).toEqual(["w1-a"]);
   });
 });

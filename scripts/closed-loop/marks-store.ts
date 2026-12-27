@@ -106,3 +106,32 @@ export function collectWindows(
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 }
+
+/**
+ * 作業ツリーの窓を集め、打刻を読めない窓を分ける。
+ *
+ * @param roots - 作業ツリーのルート
+ * @param reader - 打刻の読み手
+ * @returns 打刻を読めた窓と、読めない窓の ID
+ */
+export function readableWindows(
+  roots: readonly string[],
+  reader: MarksReader,
+): { readonly windows: readonly ClosedLoopWindow[]; readonly broken: readonly string[] } {
+  const broken = new Set<string>();
+  const windows = roots.flatMap((root) =>
+    reader.listWindowIds(root).flatMap((id) => {
+      try {
+        return collectWindows([root], { ...reader, listWindowIds: () => [id] });
+      } catch {
+        broken.add(id);
+        return [];
+      }
+    }),
+  );
+
+  return {
+    windows: windows.filter(({ id }) => !broken.has(id)).sort((a, b) => a.id.localeCompare(b.id)),
+    broken: [...broken],
+  };
+}

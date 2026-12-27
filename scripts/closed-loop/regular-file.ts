@@ -21,3 +21,13 @@ export function readRegularFile(file: string): string {
     fs.closeSync(fd);
   }
 }
+
+/**
+ * 何かが置かれているか。
+ *
+ * @param file - 確かめるパス
+ * @returns 指す先の無いリンクも含めて、何かがあれば真
+ */
+export function hasEntry(file: string): boolean {
+  return fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+}

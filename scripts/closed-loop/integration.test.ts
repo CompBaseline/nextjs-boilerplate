@@ -111,9 +111,11 @@ describe("parseConcerns", () => {
   });
 
   it("行末の改行の書き方と、行の間の空行に依らずに読む", () => {
-    expect(parseConcerns("\r\n## x\r\n\r\nsources: 1\r\n\r\n説明\r\n", [1])).toEqual([
-      { title: "x", body: "説明", sources: [1] },
-    ]);
+    for (const end of ["\n", "\r\n", "\r"]) {
+      const output = ["", "## x", "", "sources: 1", "", "説明", ""].join(end);
+
+      expect(parseConcerns(output, [1])).toEqual([{ title: "x", body: "説明", sources: [1] }]);
+    }
   });
 
   it("同じ番号を 2 回挙げた根拠を、1 つにまとめる", () => {
@@ -145,6 +147,7 @@ describe("parseConcerns", () => {
     ["本文の中の根拠", "## x\nsources: 1\n説明（sources 1）"],
     ["見出しの中の根拠", "## x sources: 1\nsources: 1\n説明"],
     ["知らない番号", "## x\nsources: 1, 9\n説明"],
+    ["題の無い見出し", "## ##\nsources: 1\n説明"],
     ["番号の無い根拠", "## x\nsources: なし\n説明"],
     ["番号のほかに文のある根拠", "## x\nsources: 1（2 回観測）\n説明"],
     ["飾りの付いた根拠", "## x\n- **sources**: 1\n説明"],
@@ -167,6 +170,9 @@ describe("parseConcerns", () => {
     "  ```md",
     "> ~~~",
     "- ```",
+    "- [ ] ```",
+    "1. [x] ~~~",
+    "> * [X] ## y",
     "<!-- 例",
     "<pre>",
     "> <!--",
@@ -176,10 +182,15 @@ describe("parseConcerns", () => {
 
   it("説明の中に囲んだ関心の例があれば、何も返さない", () => {
     const example = "## y\nsources: 2\n例";
-    const bodies = [`\`\`\`md\n${example}\n\`\`\``, `<!--\n${example}\n-->`];
+    const bodies = [
+      ["```md", "```"],
+      ["<!--", "-->"],
+    ].flatMap(([open, close]) =>
+      ["\n", "\r\n", "\r"].map((end) => ["説明", open, example, close].join(end)),
+    );
 
     for (const body of bodies) {
-      expect(parseConcerns(`## x\nsources: 1\n説明\n${body}`, [1, 2])).toBeUndefined();
+      expect(parseConcerns(`## x\nsources: 1\n${body}`, [1, 2])).toBeUndefined();
     }
   });
 

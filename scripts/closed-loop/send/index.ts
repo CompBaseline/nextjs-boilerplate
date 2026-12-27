@@ -25,6 +25,7 @@ import {
   type DeliveryFailure,
   deliveryAction,
   type FailureStage,
+  ISSUE_PAGE_SIZE,
   isWindowId,
   parseCreateResponse,
   parseFailure,
@@ -32,15 +33,9 @@ import {
   parseIssuePages,
 } from "../delivery.js";
 import { issueTitle, renderIssueBody } from "../issue.js";
-import {
-  type ClosedLoopWindow,
-  collectWindows,
-  type MarksReader,
-  toEpochs,
-  toWorktreePaths,
-} from "../marks-store.js";
-import { MARK_ORDER } from "../phases.js";
-import { readRegularFile } from "../regular-file.js";
+import { marksReader } from "../marks-reader.js";
+import { type ClosedLoopWindow, readableWindows, toWorktreePaths } from "../marks-store.js";
+import { hasEntry, readRegularFile } from "../regular-file.js";
 import {
   CHECKOUT_UNREADABLE,
   gitEnv,
@@ -68,9 +63,6 @@ import {
 } from "../summarize.js";
 import { countEvents, declaredCalls } from "../transcript.js";
 import { readWindowObservation } from "../window-observation.js";
-
-/** 打刻の置き場（作業ツリー相対）。 */
-const MARKS_DIR = "tmp/closed-loop/marks";
 
 /** 送出済みの索引（作業ツリー相対、追跡外）。 */
 const INDEX_FILE = ".agents/private/closed-loop-sent.json";
@@ -148,41 +140,6 @@ const NO_SUMMARY = process.argv.includes("--no-summary");
 
 /** 読解の待ち時間。越えたら読解なしとして進む —— 送出を止めない。 */
 const SUMMARY_TIMEOUT_MS = 180_000;
-
-/** 時刻を書く打刻の名前。 */
-const MARK_NAMES: ReadonlySet<string> = new Set(MARK_ORDER);
-
-/**
- * 何かが置かれているか。
- *
- * @param file - 確かめるパス
- * @returns 指す先の無いリンクも含めて、何かがあれば真
- */
-function hasEntry(file: string): boolean {
-  return fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
-}
-
-const reader: MarksReader = {
-  listWindowIds: (root) => {
-    const dir = path.join(root, MARKS_DIR);
-
-    return fs.existsSync(dir)
-      ? fs
-          .readdirSync(dir, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name)
-      : [];
-  },
-  readMark: (root, id, name) => {
-    const file = path.join(root, MARKS_DIR, id, name);
-    if (!hasEntry(file)) return null;
-
-    const raw = readRegularFile(file);
-    if (MARK_NAMES.has(name) && toEpochs(raw).length === 0) throw new DeliveryError("prepare");
-
-    return raw;
-  },
-};
 
 /**
  * 作業ツリーの根で git を走らせる。
@@ -372,7 +329,7 @@ function replaceFile(file: string, contents: string): void {
 /**
  * GitHub の読み取りを非対話で実行し、診断に外部出力を渡さない。
  * @param args - gh の読み取り引数
- * @returns JSON の応答
+ * @returns 前後の空白を除いた標準出力
  * @throws GitHub の読み取りが失敗したとき
  */
 function gh(args: readonly string[]): string {
@@ -410,12 +367,16 @@ function confirmName(slug: string): void {
 
 /**
  * 照合に必要な全状態の Issue を、制限付きの応答単位で取得する。
+ *
+ * @remarks
+ * 1 回の応答は、`gh` にヘッダーも出させて読みます。続きの位置がヘッダーにあるためです。
+ *
  * @param slug - origin に由来する送出先
  * @returns 最後まで取得する Issue のページ列
  * @throws 完全なページを取得できないとき
  */
 function* issuePages(slug: string): Generator<unknown> {
-  const endpoint = `repos/${slug}/issues?state=all&sort=created&direction=asc&per_page=100`;
+  const endpoint = `repos/${slug}/issues?state=all&sort=created&direction=asc&per_page=${ISSUE_PAGE_SIZE}`;
   let after: string | undefined;
 
   do {
@@ -699,7 +660,11 @@ function deliver(file: string): boolean {
       throw new DeliveryError("index-corrupt");
     }
     if (left === undefined) throw new DeliveryError("index-corrupt");
-    holdForRebuild(file, [...left, ...unreadable.map(({ id }) => id)], INDEX_REBUILT);
+    const held = [...left, ...unreadable.map(({ id }) => id)].filter(isWindowId);
+    holdForRebuild(file, held, INDEX_REBUILT);
+    if (held.length > 0) {
+      console.error(`送出済みか確かめられないので、確認待ちにしました: ${held.join(" ")}`);
+    }
   }
   const matches = atStage("lookup", () => parseIssuePages(issuePages(slug)));
   const repository = slug.toLowerCase();
@@ -753,29 +718,6 @@ function now(): number {
 }
 
 /**
- * 作業ツリーの窓を集め、打刻を読めない窓を分ける。
- * @param roots - 共有索引を使う作業ツリー
- * @returns 打刻を読めた窓と、読めない窓の ID
- */
-function readableWindows(roots: readonly string[]) {
-  const broken = new Set<string>();
-  const windows = roots.flatMap((root) =>
-    reader.listWindowIds(root).flatMap((id) => {
-      try {
-        return collectWindows([root], { ...reader, listWindowIds: () => [id] });
-      } catch {
-        broken.add(id);
-        return [];
-      }
-    }),
-  );
-  return {
-    windows: windows.filter(({ id }) => !broken.has(id)).sort((a, b) => a.id.localeCompare(b.id)),
-    broken: [...broken],
-  };
-}
-
-/**
  * 作業ツリーをまたいで候補を選び、窓 ID ごとにまとめる。
  * @param file - 試行印に対応する共有索引のパス
  * @param roots - 共有索引を使う作業ツリー
@@ -783,7 +725,7 @@ function readableWindows(roots: readonly string[]) {
  * @returns 送出・照合の候補、理由ごとの対象外件数、記録を読めない窓、打刻を読めない窓の ID
  */
 function pendingWindows(file: string, roots: readonly string[], index: SentIndex) {
-  const { windows, broken } = readableWindows(roots);
+  const { windows, broken } = readableWindows(roots, marksReader);
   const { pending, excluded, unreadable } = selectSendWindows(
     windows,
     index,

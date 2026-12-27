@@ -31,14 +31,14 @@ export type Concern = {
   readonly sources: readonly number[];
 };
 
-/** 関心の見出し。 */
-const HEADING = /^##[ \t]+(\S.*)$/;
+/** 関心の見出し。閉じの記号だけでは、題にならない。 */
+const HEADING = /^##[ \t]+(?!#+$)(\S.*)$/;
 
 /** 根拠の行。番号だけを `,` で並べる。 */
 const SOURCES_LINE = /^sources:[ \t]*#?\d+(?:[ \t]*[,、][ \t]*#?\d+)*$/i;
 
 /** 説明に置けない行の始まり。見出し、囲み、HTML は、引用や箇条書きの中でも関心の区切りと紛れる。 */
-const AMBIGUOUS_LINE = /^(?:[\s>*+-]|\d+[.)]\s)*(?:[#＃<]|`{3}|~{3})/;
+const AMBIGUOUS_LINE = /^(?:[\s>*+-]|\d+[.)]\s|\[[ xX]\]\s)*(?:[#＃<]|`{3}|~{3})/;
 
 /** 根拠を書く語。 */
 const SOURCES_WORD = /(?<![A-Za-z])sources?(?![A-Za-z])/i;
@@ -137,7 +137,7 @@ export function parseConcerns(
   const concerns: { title: string; sources: readonly number[]; body: string[] }[] = [];
   let title: string | undefined;
 
-  for (const line of output.split("\n").map((text) => text.trimEnd())) {
+  for (const line of output.split(/\r\n?|\n/).map((text) => text.trimEnd())) {
     const heading = HEADING.exec(line)?.[1];
     const current = concerns.at(-1);
 

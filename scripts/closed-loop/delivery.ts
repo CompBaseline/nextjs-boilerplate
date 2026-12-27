@@ -102,6 +102,12 @@ function recordIssueMatch(row: unknown, scan: IssueScan): void {
 /** ヘッダー付きの HTTP 応答の、本文より前。 */
 const RESPONSE_HEADER = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/;
 
+/** 一覧の 1 ページに求める件数。 */
+export const ISSUE_PAGE_SIZE = 100;
+
+/** 応答が示す、別のページへのリンク 1 つ。 */
+const PAGE_LINK = /^<(?<url>[^<>]*)>; rel="(?<rel>[a-z]+)"$/;
+
 /**
  * 一覧の応答 1 回分から、行と続きの位置を読む。
  *
@@ -109,9 +115,11 @@ const RESPONSE_HEADER = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\
  * 続きは、GitHub が返す `after` の位置から読みます。ページの番号は先頭からの件数で数えるので、読む間に
  * 前の Issue が消えると、まだ読んでいない行が読み終えたページへずれます。
  *
+ * リンクは、すべてが決めた形のときだけ読みます。1 つでも外れていれば、続きが無いとは言い切れません。
+ *
  * @param response - ヘッダー付きの Issue 一覧の応答
  * @returns 行と、続きがあればその位置
- * @throws 応答の形が不正か、続きがあるのに位置を読めないとき
+ * @throws 応答の形が不正か、続きの有無と位置を 1 つに決められないとき
  */
 export function parseIssuePage(response: string): {
   readonly rows: unknown;
@@ -119,12 +127,12 @@ export function parseIssuePage(response: string): {
 } {
   const header = RESPONSE_HEADER.exec(response)?.[0];
   if (header === undefined) throw new SyntaxError("Issue 一覧の応答が不正です");
-  const next = /^link:.*$/im
-    .exec(header)?.[0]
-    .split(",")
-    .find((link) => link.includes('rel="next"'));
-  const after = /[?&]after=([^&>]+)/.exec(next ?? "")?.[1];
-  if (next !== undefined && after === undefined) {
+  const links = (header.match(/^link:.*$/gim) ?? [])
+    .flatMap((line) => line.slice("link:".length).split(","))
+    .map((link) => PAGE_LINK.exec(link.trim())?.groups);
+  const next = links.filter((link) => link?.["rel"] === "next");
+  const after = /[?&]after=([^&]+)/.exec(next[0]?.["url"] ?? "")?.[1];
+  if (links.includes(undefined) || next.length > 1 || (next.length === 1 && after === undefined)) {
     throw new SyntaxError("Issue 一覧の続きの位置を読めません");
   }
 
@@ -143,7 +151,8 @@ export function parseIssuePages(pages: Iterable<unknown>): IssueMatches {
 
   for (const page of pages) {
     fetched = true;
-    if (!Array.isArray(page)) throw new SyntaxError("Issue のページが不正です");
+    if (!Array.isArray(page) || page.length > ISSUE_PAGE_SIZE)
+      throw new SyntaxError("Issue のページが不正です");
     for (const row of page) recordIssueMatch(row, scan);
   }
 

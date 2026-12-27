@@ -46,7 +46,8 @@ if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
 } else if (args.includes("GET")) {
   const prefix = "repos/example/mock-831/issues?state=all&sort=created&direction=asc&per_page=100";
   const endpoint = args.at(-1);
-  const after = Number(/^&after=(\\d+)$/.exec(endpoint.slice(prefix.length))?.[1] ?? 0);
+  const cursors = fs.existsSync(file("cursors")) ? JSON.parse(fs.readFileSync(file("cursors"), "utf8")) : {};
+  const after = cursors[endpoint.slice(prefix.length + "&after=".length)] ?? 0;
   if (!endpoint.startsWith(prefix) || (endpoint !== prefix && after === 0)) process.exit(99);
   if (!args.includes("--include")) process.exit(97);
   fs.appendFileSync(file("lookups"), "GET " + after + "\\n");
@@ -55,9 +56,11 @@ if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
     process.exit(1);
   }
   const rest = state.filter((issue) => !issue.hidden && issue.number > after);
-  const rows = rest.slice(0, 100);
-  const link = "Link: <https://api.github.com/repositories/1/issues?page=2&after=" + rows.at(-1)?.number + '>; rel="next"\\r\\n';
-  process.stdout.write("HTTP/2.0 200 OK\\r\\n" + (rest.length > 100 ? link : "") + "\\r\\n" + JSON.stringify(rows));
+  const rows = rest.slice(0, fs.existsSync(file("crowded")) ? 101 : 100);
+  const cursor = require("node:crypto").randomUUID() + "%3D";
+  fs.writeFileSync(file("cursors"), JSON.stringify({ ...cursors, [cursor]: rows.at(-1)?.number }));
+  const link = "Link: <https://api.github.com/repositories/1/issues?page=2&after=" + cursor + '>; rel="next"\\r\\n';
+  process.stdout.write("HTTP/2.0 200 OK\\r\\n" + (rest.length > rows.length ? link : "") + "\\r\\n" + JSON.stringify(rows));
   if (after === 0 && fs.existsSync(file("change-after-first"))) {
     const added = { number: state.length + 1, title: "途中で増えた", body: null };
     fs.writeFileSync(file("remote.json"), JSON.stringify([...state.slice(1), added]));
@@ -434,6 +437,47 @@ ${transcript}
     expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toMatchObject([
       { windowId: "w1-next", issue: 101 },
     ]);
+  });
+
+  it("求めた件数より多い一覧が返れば、起票せずに止まる", () => {
+    const fixture = setup();
+    fixture.mark("w1-crowded");
+    fixture.setRemote(
+      Array.from({ length: 101 }, (_, i) => ({ number: i + 1, title: "無関係", body: null })),
+    );
+    fixture.touch("crowded");
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("送出失敗: lookup");
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("手元の報告は、読めない打刻を待たずに、残りの窓を報告する", () => {
+    const fixture = setup();
+    fixture.mark("w1-fine");
+    const stuck = ["w2-pipe", "w3-empty", "w4-link"];
+    const [pipe = "", empty = "", link = ""] = stuck.map((id) => {
+      fixture.mark(id);
+      return path.join(fixture.main, "tmp/closed-loop/marks", id, "implStartedAt");
+    });
+    rmSync(pipe);
+    execFileSync("mkfifo", [pipe]);
+    writeFileSync(empty, "");
+    rmSync(link);
+    symlinkSync(path.join(fixture.root, "none"), link);
+    const report = spawnSync(process.execPath, ["--import", tsx, "scripts/closed-loop/index.ts"], {
+      cwd: fixture.main,
+      env: fixture.env,
+      encoding: "utf8",
+      timeout: 5_000,
+      killSignal: "SIGKILL",
+    });
+
+    expect(report.status, report.stderr).toBe(0);
+    expect(report.stderr).toContain(`打刻を読めない窓は報告に含めません: ${stuck.join(" ")}`);
+    expect(report.stdout).toContain("w1-fine");
+    expect(stuck.filter((id) => report.stdout.includes(id))).toEqual([]);
   });
 
   it("別の宛先へ送った窓と同じ番号でも送出を終え、送出済みの窓は送り直さず、宛先を表示しない", () => {
@@ -877,7 +921,11 @@ ${transcript}
     mkdirSync(path.dirname(fixture.index), { recursive: true });
     writeFileSync(fixture.index, "{bad");
 
-    expect(fixture.sender().status).toBe(0);
+    const rebuilt = fixture.sender();
+
+    expect(rebuilt.status).toBe(0);
+    expect(rebuilt.stderr).toContain("確認待ちにしました: w1-unread");
+    expect(JSON.parse(readFileSync(fixture.index, "utf8"))).toEqual({ entries: [] });
     expect(fixture.hasAttempt("w1-unread")).toBe(true);
     expect(fixture.sender().stderr).toContain(
       "送出は確認待ちです: w1-unread（索引を作り直したとき",
