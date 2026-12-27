@@ -85,9 +85,11 @@ export function readOnlyReasonFor(
   if (!hasTerminal) {
     return "端末から起動していないため、投稿できません。端末で make vrt-compare を実行すると投稿できます。";
   }
-  if (address === "127.0.0.1" || write) return null;
+  // 手元の機械だけで待ち受けているかを見分けるための比較。
+  if (address === "127.0.0.1" || write) return null; // DevSkim: ignore DS162092
 
-  return "127.0.0.1 以外で待ち受けているため、投稿できません。VRT_COMPARE_WRITE=1 を足して起動すると投稿できます。";
+  // 伝える文に出す宛先で、接続はしない。
+  return "127.0.0.1 以外で待ち受けているため、投稿できません。VRT_COMPARE_WRITE=1 を足して起動すると投稿できます。"; // DevSkim: ignore DS162092
 }
 
 /**
@@ -99,7 +101,8 @@ export function readOnlyReasonFor(
  * @returns origin の一覧。`localhost` を含むのは、ループバックで待ち受けるときだけ
  */
 export function allowedOrigins(host: string, address: string, port: number): string[] {
-  const hosts = isLoopback(address) ? [host, address, "localhost"] : [host, address];
+  // 同じ機械を指す、もう 1 つの名前。
+  const hosts = isLoopback(address) ? [host, address, "localhost"] : [host, address]; // DevSkim: ignore DS162092
 
   return [...new Set(hosts.map((name) => originOf(name, port)))];
 }
@@ -114,7 +117,8 @@ export function allowedOrigins(host: string, address: string, port: number): str
 export function originOf(host: string, port: number): string {
   const name = isIPv6(host) ? `[${host}]` : host;
 
-  return new URL(`http://${name}:${port}`).origin;
+  // 手元のサーバーは証明書を持たず、http で配る。
+  return new URL(`http://${name}:${port}`).origin; // DevSkim: ignore DS137138
 }
 
 /**
@@ -129,7 +133,8 @@ export function originOf(host: string, port: number): string {
  * @returns 一致すれば true
  */
 export function isAllowedHost(host: string | undefined, policy: AccessPolicy): boolean {
-  return host !== undefined && policy.origins.includes(`http://${host.toLowerCase()}`);
+  // 手元のサーバーは証明書を持たず、http で配る。
+  return host !== undefined && policy.origins.includes(`http://${host.toLowerCase()}`); // DevSkim: ignore DS137138
 }
 
 /**

@@ -97,7 +97,8 @@ async function main(): Promise<void> {
   if (readOnlyReason !== null) console.log(readOnlyReason);
   if (!isLoopback(address)) {
     console.warn(
-      "\n⚠️ 127.0.0.1 以外で待ち受けています。通信は暗号化されません。画像と合言葉は、同じネットワークから読まれることがあります。信頼できるネットワークか、VPN の宛先で使ってください。",
+      // 伝える文に出す宛先で、接続はしない。
+      "\n⚠️ 127.0.0.1 以外で待ち受けています。通信は暗号化されません。画像と合言葉は、同じネットワークから読まれることがあります。信頼できるネットワークか、VPN の宛先で使ってください。", // DevSkim: ignore DS162092
     );
   }
 

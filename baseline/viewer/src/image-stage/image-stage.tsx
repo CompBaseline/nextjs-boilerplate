@@ -86,6 +86,7 @@ function StagePicture({ alt, canvasWidth, picture, shown }: StagePictureProps) {
   if (picture === null) return null;
 
   return (
+    // biome-ignore lint/performance/noImgElement: 画面は Vite で組み、next/image は動かない。
     <img
       alt={alt}
       className={cn("col-start-1 row-start-1 h-auto", !shown && "invisible")}

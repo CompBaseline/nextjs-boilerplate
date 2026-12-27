@@ -2,7 +2,8 @@ import { connect, createServer } from "node:net";
 
 const PROBE_TIMEOUT = 1_000;
 
-const LOOPBACK = ["127.0.0.1", "::1"] as const;
+// 手元のポートが空いているかを確かめる宛先。
+const LOOPBACK = ["127.0.0.1", "::1"] as const; // DevSkim: ignore DS162092
 
 /**
  * ポートが空いているかを確かめ、塞がっていれば止める。
