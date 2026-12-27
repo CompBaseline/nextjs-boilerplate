@@ -21,12 +21,17 @@ vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));
 vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
   sealProof: () => Promise.resolve("proof"),
 }));
-vi.mock("@/adapters/server/submission-record/record-cookie", async () => {
+vi.mock("@/config/auth/auth.server", () => ({
+  getAuthConfig: () => ({ sessionSecret: "secret" }),
+}));
+vi.mock("@/adapters/server/submission-record/record-cookie", async (importOriginal) => {
   const { recordsInMemory } = await import(
     "@/adapters/server/submission-record/recorded-send.fixture"
   );
+  const { sizeOf } =
+    await importOriginal<typeof import("@/adapters/server/submission-record/record-cookie")>();
 
-  return recordsInMemory();
+  return { ...recordsInMemory(), sizeOf };
 });
 
 import {
@@ -54,6 +59,9 @@ function formOf(code: string, key = KEY): FormData {
 
   return formData;
 }
+
+/** 実物と同じ長さの、人の照合値。記録の大きさに効く。 */
+const PERSON = "p".repeat(22);
 
 const OTHER_KEY = "00000000-0000-4000-8000-000000000002";
 
@@ -96,7 +104,33 @@ describe("reserveClaimAction", () => {
     expect(await reserveClaimAction(SCREEN, { ref })).toMatchObject({ status: "reserved", ref });
   });
 
+  it.each([
+    { width: "半角", code: "A".repeat(440) },
+    { width: "全角", code: "あ".repeat(145) },
+  ])("仕様が示す長さに収まるコードは、$width でも記録する", async ({ code }) => {
+    identifyPerson.mockResolvedValue({ kind: "identified", reference: PERSON });
+
+    expect(await reserveClaimAction({ ...SCREEN, person: PERSON }, formOf(code))).toMatchObject({
+      status: "reserved",
+    });
+  });
+
   // ----- 異常系 -----
+  it.each([
+    { width: "半角", code: "A".repeat(470) },
+    { width: "全角", code: "あ".repeat(160) },
+  ])(
+    "仕様が示す長さを超えるコードは、$width でもコードの項目の文言として返す",
+    async ({ code }) => {
+      identifyPerson.mockResolvedValue({ kind: "identified", reference: PERSON });
+
+      expect(await reserveClaimAction({ ...SCREEN, person: PERSON }, formOf(code))).toMatchObject({
+        status: "rejected",
+        state: { fieldErrors: { [CLAIM_CODE_FIELD]: [LONG_CODE_MESSAGE] } },
+      });
+    },
+  );
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveClaimAction(JSON.parse("{}"), formOf("SPRING"))).toMatchObject({
       stop: "record-missing",
