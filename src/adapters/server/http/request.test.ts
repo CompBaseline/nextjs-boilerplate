@@ -229,7 +229,7 @@ async function waitForAbort(...[, init]: Parameters<typeof fetch>): Promise<Resp
     init?.signal?.addEventListener("abort", resolve, { once: true });
   });
 
-  throw new DOMException(ABORTED, "AbortError");
+  throw init?.signal?.reason;
 }
 
 function controlOverallTimeout(): () => void {
@@ -245,7 +245,7 @@ function controlOverallTimeout(): () => void {
     return overall.signal;
   });
 
-  return () => overall.abort();
+  return () => overall.abort(new DOMException("期限", "TimeoutError"));
 }
 
 async function settle(client: ReturnType<typeof createClient>, times: number) {
@@ -1387,7 +1387,7 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("本文を読み終える前に、受けた status で数えて枠を返す", async () => {
+  it("本文を読み終える前に、受けた status で復帰の成功に数える", async () => {
     const { client, fetchImpl } = await createHalfOpen({});
     const reading = Promise.withResolvers<void>();
     const rest = Promise.withResolvers<void>();
@@ -1402,16 +1402,26 @@ describe("createHttpClient", () => {
       { highWaterMark: 0 },
     );
     fetchImpl.mockImplementationOnce(async () => new Response(body));
+    fetchImpl.mockImplementationOnce(() => respondWith(503));
     fetchImpl.mockImplementation(() => respondWith(200));
-    const held = expect(client.request(post)).rejects.toThrow("切断");
+    const held = client.request(post).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
 
     try {
-      await reading.promise;
+      await Promise.race([
+        reading.promise,
+        held.then((cause) => {
+          throw new Error("本文を読む前に要求が終わった", { cause });
+        }),
+      ]);
+      expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
       await expect(client.request(post)).resolves.toEqual({ ok: true });
     } finally {
       rest.resolve();
-      await held;
     }
+    expect(await held).toMatchObject({ message: "切断" });
   });
 
   it("遮断の前に送った要求の応答を、復帰の成功に数えない", async () => {
@@ -1480,9 +1490,9 @@ describe("createHttpClient", () => {
   });
 
   it.each([
-    { name: "1 ms 前なら、再送する", offset: -1, kind: undefined, calls: 2 },
-    { name: "ちょうどなら、再送しない", offset: 0, kind: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
-    { name: "1 ms 後なら、再送しない", offset: 1, kind: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+    { name: "1 ms 前なら、再送する", offset: -1, result: { ok: true }, calls: 2 },
+    { name: "ちょうどなら、再送しない", offset: 0, result: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+    { name: "1 ms 後なら、再送しない", offset: 1, result: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
   ])("中断の通知が無くても、待った後の時計が全体の期限の$name", async (scenario) => {
     let elapsed = 0;
     const fetchImpl = respondingInOrder(429, 200);
@@ -1494,7 +1504,9 @@ describe("createHttpClient", () => {
       },
     });
 
-    expect(await kindOf(() => client.request(get))).toBe(scenario.kind);
+    const result = await client.request(get).catch((error: unknown) => findAppError(error)?.kind);
+
+    expect(result).toEqual(scenario.result);
     expect(fetchImpl).toHaveBeenCalledTimes(scenario.calls);
   });
 
