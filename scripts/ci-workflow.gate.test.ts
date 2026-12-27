@@ -356,10 +356,13 @@ describe("ci.yaml の report", () => {
   });
 
   it("投稿の要否を決める側と、投稿する側が、同じ marker を使う", () => {
-    const marker = post?.with?.["marker"];
+    const asked = step("need")?.with?.["checks"];
 
-    expect(marker).toMatch(/^<!-- [a-z0-9-]+ -->$/);
-    expect(step("need")?.with?.["checks"]).toContain(`"marker": "${marker}"`);
+    expect(post?.with?.["marker"]).toBe("<!-- static-result -->");
+    expect(asked).toEqual(expect.any(String));
+    expect(JSON.parse(String(asked))).toEqual([
+      expect.objectContaining({ marker: "<!-- static-result -->" }),
+    ]);
   });
 
   it("投稿するものがあるときだけ起動し、打ち切られた実行、fork、Dependabot では起動しない", () => {
