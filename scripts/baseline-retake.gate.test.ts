@@ -50,6 +50,8 @@ type Answers = {
   readonly foreign?: { readonly head_branch: string; readonly full_name: string };
   /** step が動く前に置いておくファイル。 */
   readonly files?: Readonly<Record<string, string>>;
+  /** step が順に見る種類。無ければ、workflow に書かれたとおり。 */
+  readonly kinds?: string;
   /** 残っている報告の成果物。 */
   readonly reports?: readonly { readonly id: number; readonly createdAt: string }[];
   /** 比較の報告から読める対象。`null` は報告を読めないこと。 */
@@ -95,10 +97,14 @@ esac
  * @param id - step の id
  * @param answers - 代わりのコマンドが返すもの
  * @param env - step に渡す環境変数
- * @returns 終了コード、書き出した出力、呼ばれたコマンド、終わった後のファイルの読み取り
+ * @returns 終了コード、書き出した出力、画面への出力、呼ばれたコマンド、終わった後のファイルの読み取り
  */
 function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string, string>> = {}) {
-  const script = workflow.jobs.retake.steps.find((step) => step.id === id)?.run;
+  const source = workflow.jobs.retake.steps.find((step) => step.id === id)?.run;
+  const script =
+    answers.kinds === undefined
+      ? source
+      : source?.replace("for kind in stories screens;", `for kind in ${answers.kinds};`);
 
   if (script === undefined) {
     throw new Error(`step ${id} がありません`);
@@ -183,7 +189,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
     }
   }
 
-  const { status } = spawnSync(
+  const { status, stdout } = spawnSync(
     "bash",
     ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
     {
@@ -208,6 +214,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
 
   return {
     status,
+    stdout,
     outputs: Object.fromEntries(
       readFileSync(join(directory, "output"), "utf8")
         .split("\n")
@@ -403,6 +410,17 @@ describe.each([
       expect(calls).not.toContain("/zip");
     },
   );
+});
+
+describe.each(["turn", "reports"])("%s が知らない種類を渡されたとき", (id) => {
+  it("先へ進まず、その名前を出して失敗する", () => {
+    const { status, stdout, outputs, calls } = runStep(id, { kinds: "other" });
+
+    expect(status).toBe(1);
+    expect(stdout).toContain("知らない種類です: other");
+    expect(outputs).toEqual({});
+    expect(calls).toBe("");
+  });
 });
 
 describe("step の間の受け渡し", () => {

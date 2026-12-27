@@ -235,6 +235,10 @@ jobs:
             case "$kind" in
               stories) workflow=vrt.yaml name=vrt ;;
               screens) workflow=e2e.yaml name=e2e ;;
+              *)
+                echo "❌ 知らない種類です: ${kind}"
+                exit 1
+                ;;
             esac
 
             run="$(gh api \
@@ -455,6 +459,10 @@ jobs:
               screens)
                 verdict="$SCREENS" run_id="$SCREENS_RUN" name=e2e
                 since="$SCREENS_SINCE" until="$SCREENS_UNTIL"
+                ;;
+              *)
+                echo "❌ 知らない種類です: ${kind}"
+                exit 1
                 ;;
             esac
 
