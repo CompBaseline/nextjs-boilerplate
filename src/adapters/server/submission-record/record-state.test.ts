@@ -233,6 +233,42 @@ describe("reserve", () => {
     expect(reserve(records, ME, request("A"), EMPTY).change.remove).toEqual([...covered, theirs]);
   });
 
+  it("古い画面を止める操作では、返事の順と失われる返事によらず、2 件目が成立しない", () => {
+    const { states, violations } = explore({
+      tabs: 2,
+      losses: 2,
+      swaps: 0,
+      jumps: 0,
+      steps: 15,
+      stopsOutdated: true,
+    });
+
+    expect(violations).toEqual({});
+    expect(states).toBeGreaterThan(10_000);
+  }, 60_000);
+
+  it("古い画面を止めない操作で 2 件目が成立するのは、成立の後に古い画面から送ったときだけ", () => {
+    const { states, violations } = explore({
+      tabs: 2,
+      losses: 2,
+      swaps: 0,
+      jumps: 0,
+      steps: 14,
+      stopsOutdated: false,
+    });
+
+    expect(Object.keys(violations)).toEqual(["知らない成立の後に、2 件目が成立する"]);
+    expect(states).toBeGreaterThan(10_000);
+  }, 60_000);
+
+  it("人が入れ替わり、時間が大きく進んでも、守られる", () => {
+    const bounds = { tabs: 2, steps: 10, losses: 1, swaps: 2, jumps: 2, stopsOutdated: true };
+    const { states, violations } = explore(bounds);
+
+    expect(violations).toEqual({});
+    expect(states).toBeGreaterThan(10_000);
+  }, 60_000);
+
   // ----- 異常系 -----
   it.each([
     ["同じ操作が成立している", [completed("A")], "already-completed"],
@@ -931,30 +967,3 @@ const replyMoves = (world: World, bounds: Bounds, reply: Reply, index: number): 
     [`本文だけ届く ${ref}`, { replies, count, losses, tabs }],
   ];
 };
-
-describe("記録の総当たり", () => {
-  const two = { tabs: 2, losses: 2, swaps: 0, jumps: 0 };
-
-  // ----- 正常系 -----
-  it("古い画面を止める操作では、返事の順と失われる返事によらず、2 件目が成立しない", () => {
-    const { states, violations } = explore({ ...two, steps: 15, stopsOutdated: true });
-
-    expect(violations).toEqual({});
-    expect(states).toBeGreaterThan(10_000);
-  }, 60_000);
-
-  it("古い画面を止めない操作で 2 件目が成立するのは、成立の後に古い画面から送ったときだけ", () => {
-    const { states, violations } = explore({ ...two, steps: 14, stopsOutdated: false });
-
-    expect(Object.keys(violations)).toEqual(["知らない成立の後に、2 件目が成立する"]);
-    expect(states).toBeGreaterThan(10_000);
-  }, 60_000);
-
-  it("人が入れ替わり、時間が大きく進んでも、守られる", () => {
-    const bounds = { tabs: 2, steps: 10, losses: 1, swaps: 2, jumps: 2, stopsOutdated: true };
-    const { states, violations } = explore(bounds);
-
-    expect(violations).toEqual({});
-    expect(states).toBeGreaterThan(10_000);
-  }, 60_000);
-});
