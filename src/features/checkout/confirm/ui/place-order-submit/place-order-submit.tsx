@@ -68,7 +68,7 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
  * 確定が通らなかったことの見出しと文言を出す。
  *
  * @remarks
- * 見せた内容との違いで止まったら、focus をここへ移します。
+ * 見せた内容との違いで止まったら、focus をここへ移します。利用者が別の操作へ移っていれば、移しません。
  */
 function PlaceOrderNotice({
   description,
