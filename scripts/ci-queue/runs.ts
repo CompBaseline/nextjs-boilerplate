@@ -16,6 +16,10 @@ export const LINGERING_JOBS: ReadonlyMap<string, string> = new Map([
   [".github/workflows/e2e.yaml", "e2e-comment"],
   [".github/workflows/a11y.yaml", "a11y-comment"],
   [".github/workflows/sonarcloud.yaml", "sonarcloud-report"],
+  // boilerplate-only:replace-begin
+  // boilerplate-only:replace-with
+  // =   [".github/workflows/ci.yaml", "ci-gate"],
+  // boilerplate-only:replace-end
 ]);
 
 /**

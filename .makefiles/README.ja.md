@@ -222,7 +222,7 @@ CI の `actions-lint` job が実行します。actionlint 側に何が残るか�
 ファイル、ファイル名と違う `name`、必須チェックを持たない保護ブランチの宣言は、それぞれ落ちます。ブランチのプレフィックスを増減するときは、
 ファイルと一緒に一覧も変えます。宣言が対象にするブランチは検査しません。
 
-context について落とすのは次の 6 つ。いずれも登録した時点では緑に見え、条件を満たさない PR が来た瞬間にマージ不能へ変わ
+context について落とすのは次の 7 つ。いずれも登録した時点では緑に見え、条件を満たさない PR が来た瞬間にマージ不能へ変わ
 ります。
 
 - その名前を宣言する job が無い（job の rename が典型）
@@ -231,6 +231,7 @@ context について落とすのは次の 6 つ。いずれも登録した時点
 - `pull_request` が `paths` / `paths-ignore` / `branches` / `branches-ignore` で絞られている
 - `types:` を絞っていて `opened` / `synchronize` を含まない
 - context 名が実行時に枝分かれする（`strategy.matrix` / reusable workflow の呼び出し）
+- `ci-gate` が `needs:` を持つのに、同じ workflow の job を待ち漏らしている（その失敗が gate に届かない）。`report` は例外で、投稿は検査の結論ではないため
 
 `if:` で降りる job は落としません。降りた job は `skipped` を報告し、必須チェックはそれを成功として数える
 ため、報告そのものは途切れないからです。

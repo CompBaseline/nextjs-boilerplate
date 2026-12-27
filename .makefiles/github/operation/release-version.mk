@@ -8,7 +8,9 @@
 REF ?=
 
 # REF はレシピへ展開せず環境変数で渡す。理由は .makefiles/README.md を参照。
+ifneq ($(strip $(REF)),)
 PACKAGE_VERSION_REF := $(strip $(REF))
+endif
 export PACKAGE_VERSION_REF
 
 version-stamp:
