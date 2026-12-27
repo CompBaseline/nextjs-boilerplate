@@ -43,11 +43,16 @@ export const Unavailable: Story = {
   args: { returnUrl: toSafeReturnUrl("/account"), notice: LOGIN_NOTICE.UNAVAILABLE },
 };
 
+/** ログインの状態を保存できず戻された場合。もう一度押せることと、直らないときの頼り先が読めるかを見る。 */
+export const NotSaved: Story = {
+  args: { returnUrl: toSafeReturnUrl("/"), notice: LOGIN_NOTICE.NOT_SAVED },
+};
+
 /**
  * 狭い幅。カードが画面幅いっぱいまで縮み、ボタンの押しやすさが保たれることを見る。案内を出した
  * 状態で見るのは、この画面で最も長い文がそこにあり、あふれるならここだからである。
  */
 export const Mobile: Story = {
-  args: { returnUrl: toSafeReturnUrl("/"), notice: LOGIN_NOTICE.UNAVAILABLE },
+  args: { returnUrl: toSafeReturnUrl("/"), notice: LOGIN_NOTICE.NOT_SAVED },
   globals: { viewport: { value: "mobile1" } },
 };

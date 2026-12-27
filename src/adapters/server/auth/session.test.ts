@@ -21,6 +21,7 @@ import {
   verifyRegistrationSession,
   verifySession,
 } from "./session";
+import { CookieTooLargeError } from "./session-cookie";
 import * as attempts from "./sign-in-attempt";
 
 const localSignIn = vi.hoisted(() => vi.fn()); // sample:line
@@ -72,6 +73,8 @@ beforeEach(() => {
   resolver.sealTransaction.mockResolvedValue("sealed-transaction");
   resolver.restoreTransaction.mockResolvedValue(transaction);
 });
+
+const oversized = "a".repeat(4096);
 
 const pending = {
   ...session,
@@ -277,6 +280,23 @@ describe("storeSession", () => {
 
     expect(cookieStore.set.mock.calls[0]?.[2]).toMatchObject({ maxAge: 0 });
   });
+  it.each([
+    { kind: "通常", target: record },
+    {
+      kind: "登録用",
+      target: { ...record, session: { ...pending, registration: "eligible" as const } },
+    },
+  ])(
+    "ブラウザが保存できない大きさの$kindセッションは、cookie を 1 つも変えずに断る",
+    async ({ target }) => {
+      cookieStore.get.mockReturnValue({ value: "browser-reference" });
+      resolver.seal.mockResolvedValue(oversized);
+
+      await expect(storeSession(target)).rejects.toThrow(CookieTooLargeError);
+      expect(cookieStore.set).not.toHaveBeenCalled();
+      expect(cookieStore.delete).not.toHaveBeenCalled();
+    },
+  );
   it("登録継続の参照が残る記録を直接保存しない", async () => {
     await expect(storeSession({ ...record, registrationReference: "reference" })).rejects.toThrow(
       "ブラウザの認証試行を確定できませんでした",
@@ -374,6 +394,15 @@ describe("storeTransaction", () => {
     await storeTransaction(transaction);
 
     expect(String(cookieStore.set.mock.calls[0]?.[1])).not.toContain(transaction.codeVerifier);
+  });
+
+  // ----- 異常系 -----
+  it("ブラウザが保存できない大きさなら、cookie を変えずに断る", async () => {
+    resolver.sealTransaction.mockResolvedValue(oversized);
+
+    await expect(storeTransaction(transaction)).rejects.toThrow(CookieTooLargeError);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(cookieStore.delete).not.toHaveBeenCalled();
   });
 });
 
@@ -496,7 +525,30 @@ describe("activateRegistrationSession", () => {
     await expect(activateRegistrationSession("attempt-1", SESSION_ROLE.user)).resolves.toBeNull();
     expect(cookieStore.set).not.toHaveBeenCalled();
   });
+
+  it("ブラウザが保存できない大きさなら、登録用セッションを残して断る", async () => {
+    resolver.seal.mockResolvedValue(oversized);
+
+    await expect(activateRegistrationSession("attempt-1", SESSION_ROLE.user)).rejects.toThrow(
+      CookieTooLargeError,
+    );
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
   // sample:begin
+  it("世代と結び付いた登録用セッションでも、保存できない大きさなら試行を終わらせない", async () => {
+    const binding = beginLocal();
+    attempts.advanceSessionBinding(binding, "running", "pending");
+    resolver.restore.mockResolvedValue({ ...record, session: pending, binding });
+    resolver.seal.mockResolvedValue(oversized);
+
+    await expect(activateRegistrationSession(pending.attempt, SESSION_ROLE.user)).rejects.toThrow(
+      CookieTooLargeError,
+    );
+    expect(attempts.currentSessionBinding(binding, "pending")).toBe(true);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
   it.each([true, false])(
     "封緘後も同じ世代の場合だけ昇格して復帰先を返す（世代維持 %s）",
     async (current) => {
@@ -679,6 +731,17 @@ describe("storeBoundSession", () => {
     await expect(storeBoundSession(record, binding, "running")).resolves.toBe(false);
     expect(cookieStore.set).toHaveBeenCalledOnce();
   });
+
+  it("ブラウザが保存できない大きさなら、Cookie を発行せずに断る", async () => {
+    const binding = beginLocal();
+    resolver.seal.mockResolvedValue(oversized);
+
+    await expect(storeBoundSession(record, binding, "running")).rejects.toThrow(
+      CookieTooLargeError,
+    );
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(attempts.currentSessionBinding(binding, "active")).toBe(false);
+  });
 });
 
 describe("discardBrowserSession", () => {
@@ -698,6 +761,48 @@ describe("discardBrowserSession", () => {
       ["auth_tx"],
     ]);
     expect(attempts.currentSessionBinding(binding, "running")).toBe(false);
+  });
+  describe("保存できない大きさで断ったとき", () => {
+    const store = {
+      running: (binding: attempts.SessionBinding) => storeBoundSession(record, binding, "running"),
+      federation: (binding: attempts.SessionBinding) =>
+        storeTransaction({ ...transaction, binding }),
+    };
+
+    it.each(["running", "federation"] as const)(
+      "%s の試行を入力前へ戻し、すぐにログインし直せる",
+      async (stage) => {
+        const binding = beginLocal(stage);
+        resolver.seal.mockResolvedValue(oversized);
+        resolver.sealTransaction.mockResolvedValue(oversized);
+
+        await expect(store[stage](binding)).rejects.toThrow(CookieTooLargeError);
+        expect(attempts.readBrowserAttempt(binding.browser)?.stage).toBe("idle");
+        expect(attempts.beginBrowserAttempt(binding.browser, stage)).not.toBeNull();
+      },
+    );
+
+    it.each(["running", "federation"] as const)(
+      "%s の間に別の試行が始まっていれば、そちらは変えない",
+      async (stage) => {
+        const binding = beginLocal(stage);
+        const newer: (string | undefined)[] = [];
+        const seal = async () => {
+          newer.push(attempts.beginBrowserAttempt(binding.browser, stage)?.generation);
+          return oversized;
+        };
+        resolver.seal.mockImplementation(seal);
+        resolver.sealTransaction.mockImplementation(seal);
+
+        await expect(store[stage](binding)).rejects.toThrow(CookieTooLargeError);
+        expect(newer).toEqual([expect.any(String)]);
+        expect(attempts.readBrowserAttempt(binding.browser)).toMatchObject({
+          stage,
+          generation: newer[0],
+        });
+        expect(cookieStore.delete).not.toHaveBeenCalled();
+      },
+    );
   });
   // sample:end
 });

@@ -10,6 +10,7 @@ import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
 import { getSessionResolver } from "./resolver";
 import {
+  assertCookieFits,
   BROWSER_ATTEMPT_COOKIE_NAME,
   baseCookieOptions,
   REGISTRATION_COOKIE_NAME,
@@ -120,6 +121,7 @@ export async function getRegistrationAccessToken(): Promise<string | null> {
  * @param attempt - 登録用フォームに結び付けた試行
  * @param role - GBP で確認した通常ロール
  * @returns 実際に切り替えられたときの復帰先
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。登録用セッションは残る
  */
 export async function activateRegistrationSession(attempt: string, role: Session["role"]) {
   const record = await currentRecord(await readRegistrationSessionRecord());
@@ -134,6 +136,7 @@ export async function activateRegistrationSession(attempt: string, role: Session
   }
   // sample:end
   const sealed = await getSessionResolver().seal(promoted);
+  assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
   if (store.get(REGISTRATION_COOKIE_NAME)?.value !== record.registrationReference) return null;
   store.set(SESSION_COOKIE_NAME, sealed, {
@@ -151,6 +154,7 @@ export async function activateRegistrationSession(attempt: string, role: Session
  * 期限切れになった時点で API が通らなくなるだけです。
  *
  * @param record - cookie へ載せる session の記録
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき
  */
 export async function storeSession(record: AuthorizationRecord): Promise<void> {
   if (
@@ -165,6 +169,7 @@ export async function storeSession(record: AuthorizationRecord): Promise<void> {
   const sealed = await getSessionResolver().seal(
     reference === undefined ? record : { ...record, registrationReference: reference },
   );
+  assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
   const options = { ...baseCookieOptions(), maxAge: sessionMaxAge(record.session.expiresAt) };
   if (reference !== undefined) store.set(REGISTRATION_COOKIE_NAME, reference, options);
@@ -226,6 +231,30 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
 }
 
 /**
+ * 封緘した値を保存できることを確かめ、できなければ進行中の試行を終わらせる。
+ *
+ * @remarks
+ * 試行を途中の段階に残すと、ログイン画面が入力を出さず、すぐにはやり直せません。
+ *
+ * @param name - 載せる cookie の名前
+ * @param sealed - 封緘した値
+ * @param binding - 失敗したときに終わらせる試行。残す場合は undefined
+ * @throws {CookieTooLargeError} 上限を超えるとき
+ */
+async function assertStorable(
+  name: string,
+  sealed: string,
+  binding: SessionBinding | undefined,
+): Promise<void> {
+  try {
+    assertCookieFits(name, sealed);
+  } catch (error) {
+    if (binding !== undefined) await discardBrowserSession(binding.generation);
+    throw error;
+  }
+}
+
+/**
  * 認可要求の一時状態を cookie へ載せる。
  *
  * @remarks
@@ -233,9 +262,11 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
  * cookie を扱う側も書き直すことになります。
  *
  * @param transaction - cookie へ載せる認可要求の一時状態
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。結び付いた試行は終わる
  */
 export async function storeTransaction(transaction: AuthorizationTransaction): Promise<void> {
   const sealed = await getSessionResolver().sealTransaction(transaction);
+  await assertStorable(TRANSACTION_COOKIE_NAME, sealed, transaction.binding);
 
   (await cookies()).set(TRANSACTION_COOKIE_NAME, sealed, {
     ...baseCookieOptions(),
@@ -408,6 +439,7 @@ async function currentRecord(
  * @param binding - 現在でなければならない試行
  * @param from - 遷移前に期待する段階
  * @returns 世代照合と段階の切り替えが成功した場合は true
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。`running` の試行は終わる
  */
 export async function storeBoundSession(
   record: AuthorizationRecord,
@@ -416,6 +448,7 @@ export async function storeBoundSession(
 ): Promise<boolean> {
   const expiresAt = record.session.expiresAt.getTime();
   const sealed = await getSessionResolver().seal({ ...record, binding });
+  await assertStorable(SESSION_COOKIE_NAME, sealed, from === "running" ? binding : undefined);
   const store = await cookies();
   if (
     binding.browser !== store.get(BROWSER_ATTEMPT_COOKIE_NAME)?.value ||

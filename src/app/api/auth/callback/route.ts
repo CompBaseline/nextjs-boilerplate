@@ -14,9 +14,11 @@ import {
   takeTransaction,
   verifyRegistrationSession, // sample:line
 } from "@/adapters/server/auth/session";
+import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import { readSignInForm } from "@/adapters/server/http/form-request"; // sample:line
 import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { isUnauthenticated } from "@/errors/app-error"; // sample:line
+import { notSavedLoginPath } from "@/features/auth/facade/login-notice";
 import { loginPath } from "@/features/auth/facade/paths"; // sample:line
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { toSafeReturnUrl } from "@/model/return-url";
@@ -66,7 +68,8 @@ async function takeOverGuestState(attempt?: string): Promise<void> {
  * @remarks
  * 失敗はすべてログイン画面へ戻します。ここで理由を画面へ持ち出さないのは、`state` 不一致や
  * 復号失敗のような検証結果が、攻撃者に「何が通って何が弾かれたか」を教える材料になるためです。
- * 利用者にとってはどの失敗も「やり直す」しかありません。
+ * 例外は、session をブラウザが保存できなかった場合だけです。検証の結果ではなく、やり直しても
+ * 直らないことがあるので、案内を付けます。
  *
  * ロール解決前の session は登録の確認へ送ります。次のリクエストは cookie から資格情報を読めるので、
  * そこで登録済みとロールを確かめてから通常の session を発行します。
@@ -112,11 +115,14 @@ export async function GET(request: Request): Promise<Response> {
     // 認可要求時に検証した復帰先も、cookie から読み戻した後に再検証する。
     return redirectToPath(toSafeReturnUrl(transaction.returnUrl), 302);
   } catch (cause) {
-    // 画面へは理由を出さないが、記録には残す。残さないと、IdP 側の設定違いで全員が入れない
+    // 画面へは原因を出さないが、記録には残す。残さないと、IdP 側の設定違いで全員が入れない
     // 状態になっても、手掛かりが「ログイン画面へ戻る」だけになる。
     reportQuietly(() => getLogger().warn("認可の完了に失敗しました", { cause: String(cause) }));
 
-    return redirectToPath(LOGIN_PATH, 302);
+    return redirectToPath(
+      cause instanceof CookieTooLargeError ? notSavedLoginPath() : LOGIN_PATH,
+      302,
+    );
   }
 }
 

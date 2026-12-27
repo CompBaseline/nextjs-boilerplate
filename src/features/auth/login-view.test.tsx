@@ -337,6 +337,12 @@ describe("LoginView", () => {
 
   it.each([
     {
+      notice: LOGIN_NOTICE.NOT_SAVED,
+      title: "ログインを完了できませんでした",
+      description:
+        "ログインの情報を保存できませんでした。もう一度試しても直らないときは、管理者にお問い合わせください。",
+    },
+    {
       notice: LOGIN_NOTICE.REJECTED,
       title: "ログインできませんでした",
       description: "入力を確認して、もう一度ログインしてください。",

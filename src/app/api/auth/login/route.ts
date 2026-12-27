@@ -6,10 +6,12 @@ import {
   prepareBrowserAttempt,
   storeTransaction,
 } from "@/adapters/server/auth/session";
+import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import { beginBrowserAttempt, currentSessionBinding } from "@/adapters/server/auth/sign-in-attempt";
 import { redirectToPath } from "@/adapters/server/http/path-redirect";
-import { unavailableLoginPath } from "@/features/auth/facade/login-notice";
+import { notSavedLoginPath, unavailableLoginPath } from "@/features/auth/facade/login-notice";
 import { LOGIN_PATH, loginPath } from "@/features/auth/facade/paths";
+import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { toSignInReturnUrl } from "@/model/return-url";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
@@ -69,7 +71,13 @@ export async function GET(request: Request): Promise<Response> {
     });
 
     return Response.redirect(authorizationUrl, 302);
-  } catch {
+  } catch (cause) {
+    if (cause instanceof CookieTooLargeError) {
+      reportQuietly(() =>
+        getLogger().warn("ログインの状態を保存できませんでした", { cause: String(cause) }),
+      );
+      return redirectToPath(notSavedLoginPath(), 302);
+    }
     // 認可要求の組み立てと一時状態の保管のどちらが落ちても、認証は始まっていない。
     // ここで例外を外へ出すと利用者には本文の無い 500 だけが残り、戻る手段が無くなるので、
     // 始めた場所へ返して再試行させる。

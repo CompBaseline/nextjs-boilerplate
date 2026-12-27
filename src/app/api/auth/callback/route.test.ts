@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import { createAppError } from "@/errors/app-error"; // sample:line
 import { ErrorKind } from "@/errors/error-kind"; // sample:line
 import { SESSION_ROLE } from "@/model/session";
@@ -283,6 +284,26 @@ describe("GET", () => {
       cause: "Error: state が一致しません",
     });
   });
+
+  it.each([false, true])(
+    "session をブラウザが保存できなければ、復帰先を持ち回らず案内を付けてログインへ戻す（世代 %s）",
+    async (bound) => {
+      ownedSignInEnabled.mockReturnValue(bound);
+      const binding = { browser: "browser-reference", generation: "current-generation" };
+      takeTransaction.mockResolvedValue(bound ? { ...transaction, binding } : transaction);
+      const tooLarge = new CookieTooLargeError("auth_session", 4097);
+      storeSession.mockRejectedValue(tooLarge);
+      storeBoundSession.mockRejectedValue(tooLarge);
+
+      const response = await GET(callback("?code=authorization-code&state=state-value"));
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/login?returnUrl=%2F&error=not-saved");
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("認可の完了に失敗しました", {
+        cause: String(tooLarge),
+      });
+    },
+  );
 
   it("交換に失敗しても、それまでの session は破棄されている", async () => {
     completeAuthorization.mockRejectedValue(new Error("state が一致しません"));

@@ -21,6 +21,11 @@ const NOTICE_TEXT = {
     title: "認証を始められませんでした",
     description: "認証基盤へ接続できませんでした。しばらく待ってから、もう一度お試しください。",
   },
+  [LOGIN_NOTICE.NOT_SAVED]: {
+    title: "ログインを完了できませんでした",
+    description:
+      "ログインの情報を保存できませんでした。もう一度試しても直らないときは、管理者にお問い合わせください。",
+  },
   [LOGIN_NOTICE.REJECTED]: {
     title: "ログインできませんでした",
     description: "入力を確認して、もう一度ログインしてください。",
