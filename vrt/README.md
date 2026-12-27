@@ -138,7 +138,7 @@ To retry the capture, attach `baseline-retake` before rerunning either compariso
 **A failure that is not about a picture does not stop the other kind.** When E2E fails on a journey alone, the reported stories
 are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure. The same holds the other way round,
 and when a comparison leaves no report, the comment says that its difference is unknown.
-When neither side reports a picture difference, nothing is retaken, the run fails, and the label stays attached.
+When a comparison failed and neither side reports a picture difference, nothing is retaken, the run fails, and the label stays attached. When neither comparison failed, nothing is retaken and the label stays attached, but the run does not fail.
 
 **Neither is approval.** A retake is only an operation that "puts the pixels into a viewable form". The retaken set is
 pushed to the store, and the PR comment gets **a table listing the moved images one by one**. Each row links to the picture before the retake
