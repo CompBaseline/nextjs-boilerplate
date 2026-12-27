@@ -15,7 +15,7 @@ import {
   readChecks,
   readConversations,
   readPullRequestRun,
-  readScanned,
+  readScanSteps,
   readStatuses,
   type Source,
 } from "./answers.js";
@@ -92,8 +92,8 @@ function connect(repository: string): Source {
       readChecks(await pages(`${root}/commits/${sha}/check-runs?filter=latest`)),
     statuses: async (sha) =>
       readStatuses(await json([`${root}/commits/${sha}/status?per_page=100`])),
-    scanned: async (runId, scan) =>
-      readScanned(await pages(`${root}/actions/runs/${runId}/jobs?filter=latest`), scan),
+    scanSteps: async (runId, scan) =>
+      readScanSteps(await pages(`${root}/actions/runs/${runId}/jobs?filter=latest`), scan),
     unresolved: async (number) => {
       let total = 0;
       let after: string | null = null;

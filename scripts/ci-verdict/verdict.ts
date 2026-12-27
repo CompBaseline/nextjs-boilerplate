@@ -29,32 +29,32 @@ export const APPROVAL_WORKFLOW = ".github/workflows/baseline-approval.yaml";
 export const SCANS: readonly Scan[] = [
   {
     workflow: ".github/workflows/bearer.yaml",
-    job: "bearer",
-    step: "Require the SARIF to exist",
+    scan: { job: "bearer", name: "Require the SARIF to exist" },
+    report: { job: "bearer", name: "Upload the SARIF to code scanning" },
     check: "Bearer",
   },
   {
     workflow: ".github/workflows/codeql.yaml",
-    job: "codeql",
-    step: "Perform CodeQL Analysis",
+    scan: { job: "codeql", name: "Perform CodeQL Analysis" },
+    report: { job: "codeql", name: "Perform CodeQL Analysis" },
     check: "CodeQL",
   },
   {
     workflow: ".github/workflows/devskim.yaml",
-    job: "devskim",
-    step: "Require the SARIF to exist",
+    scan: { job: "devskim", name: "Require the SARIF to exist" },
+    report: { job: "devskim", name: "Upload the SARIF to code scanning" },
     check: "devskim",
   },
   {
     workflow: ".github/workflows/sast.yaml",
-    job: "sast",
-    step: "Run the SAST gate",
+    scan: { job: "sast", name: "Run the SAST gate" },
+    report: { job: "sast", name: "Upload the SARIF to code scanning" },
     check: "Opengrep OSS",
   },
   {
     workflow: ".github/workflows/sonarcloud.yaml",
-    job: "sonarcloud",
-    step: "Run the SonarCloud scan",
+    scan: { job: "sonarcloud", name: "Run the SonarCloud scan" },
+    report: { job: "sonarcloud-report", name: "Upload the SonarCloud SARIF to code scanning" },
     check: "SonarQube Cloud",
   },
 ];
@@ -97,11 +97,8 @@ export function pullRequestNumber(value: string): number {
  * @param now - いまの時刻（ミリ秒）
  * @returns 答え
  */
-export function verdictOf(
-  { reading, later, unreported, unresolved }: Evidence,
-  now: number,
-): Verdict {
-  const { pull, runs, checks, statuses } = reading;
+export function verdictOf({ reading, later, unreported }: Evidence, now: number): Verdict {
+  const { pull, runs, checks, statuses, unresolved } = reading;
 
   return {
     head: pull.head.sha,
@@ -112,11 +109,13 @@ export function verdictOf(
       ...statuses
         .filter(({ state }) => state !== "success")
         .map(({ context, state }) => `commit status が通っていません: ${context}（${state}）`),
-      ...unreported.map((name) => `走査をしたのに、結果の検査がありません: ${name}`),
+      ...unreported.map(
+        (name) => `走査をしたのに、結果の検査が無いか、報告を送っていません: ${name}`,
+      ),
       ...(unresolved === 0 ? [] : [`未解決の会話があります: ${unresolved} 件`]),
       ...(JSON.stringify(reading) === JSON.stringify(later)
         ? []
-        : ["読んでいる間に、PR か run か検査が変わりました。もう一度走らせてください"]),
+        : ["読んでいる間に、PR か run か検査か会話が変わりました。もう一度走らせてください"]),
     ],
     skipped: [
       ...runs.filter(({ state }) => state === "skipped").map(workflowName),
@@ -131,12 +130,12 @@ export function verdictOf(
  * @param reading - 読んだ結果
  * @returns 理由
  */
-function pullReasons({ pull, behind }: Reading): readonly string[] {
+function pullReasons({ pull, mergeCommit, behind }: Reading): readonly string[] {
   return [
     ...(pull.open ? [] : [`#${pull.number} は閉じています`]),
     ...(pull.mergeability === "conflicting" ? ["base と衝突しています"] : []),
-    ...(pull.mergeability === "undecided"
-      ? ["base と衝突しているかを、GitHub がまだ計算しています"]
+    ...(pull.mergeability === "undecided" || (pull.mergeability === "clean" && mergeCommit === null)
+      ? ["base へ merge した結果を、GitHub がまだ計算しています"]
       : []),
     ...(behind === 0 ? [] : [`base より ${behind} コミット遅れています`]),
   ];
@@ -149,7 +148,7 @@ function pullReasons({ pull, behind }: Reading): readonly string[] {
  * @param now - いまの時刻（ミリ秒）
  * @returns 理由
  */
-function runReasons({ runs, unowned }: Reading, now: number): readonly string[] {
+function runReasons({ runs, unowned, stale }: Reading, now: number): readonly string[] {
   if (runs.length === 0 && unowned.length === 0) return ["run がまだありません"];
 
   return [
@@ -157,6 +156,7 @@ function runReasons({ runs, unowned }: Reading, now: number): readonly string[] 
     ...(isSettling([...runs, ...unowned], now)
       ? ["いちばん新しい run が作られてから 2 分たっていないので、run が出そろっていません"]
       : []),
+    ...stale.map((run) => `一覧では終わった run に、終わっていない検査があります: ${labelOf(run)}`),
     ...decisive(runs).flatMap((run) => {
       const problem = BLOCKING.get(run.state);
       if (problem === undefined) return [];

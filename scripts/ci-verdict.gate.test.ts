@@ -16,19 +16,26 @@ const ROOT = resolve(import.meta.dirname, "..");
 /** code scanning へ報告を送る action。 */
 const REPORTING = /^github\/codeql-action\/(analyze|upload-sarif)@/;
 
-type Step = { readonly name?: string; readonly uses?: string };
+type WorkflowStep = { readonly name?: string; readonly uses?: string };
+
+const STEPS = SCANS.flatMap(({ workflow, scan, report }) => [
+  { workflow, ...scan },
+  { workflow, ...report },
+]);
 
 const workflows = listWorkflowFiles(ROOT)
   .map((file) => {
     const doc = parseWorkflowDocument(file, readFileSync(join(ROOT, file), "utf8"));
     const { root, jobs } = readWorkflowMaps(file, doc);
+    const { on } = root.toJS(doc);
 
     return {
       file,
-      onPullRequest: startsOnPullRequest(root.toJS(doc).on),
+      onPullRequest: startsOnPullRequest(on),
+      on,
       jobs: jobs.items.map(({ key, value }) => {
         const job = isMap(value) ? value.toJS(doc) : {};
-        const steps: readonly Step[] = job.steps ?? [];
+        const steps: readonly WorkflowStep[] = job.steps ?? [];
 
         return { id: readJobId(file, key), name: job.name, strategy: job.strategy, steps };
       }),
@@ -49,18 +56,24 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(SCANS.map(({ workflow }) => workflow).sort()).toEqual(reporting.sort());
   });
 
-  it.each(SCANS)("$check の走査の step が、一覧に書いた job に 1 つだけある", (scan) => {
-    const jobs = workflows.find(({ file }) => file === scan.workflow)?.jobs ?? [];
-    const steps = jobs.find(({ id }) => id === scan.job)?.steps ?? [];
+  it.each(STEPS)("$workflow の「$name」が、一覧に書いた job に 1 つだけある", (step) => {
+    const jobs = workflows.find(({ file }) => file === step.workflow)?.jobs ?? [];
+    const steps = jobs.find(({ id }) => id === step.job)?.steps ?? [];
 
-    expect(steps.filter(({ name }) => name === scan.step)).toHaveLength(1);
+    expect(steps.filter(({ name }) => name === step.name)).toHaveLength(1);
   });
 
-  it.each(SCANS)("$check の job は表示名を変えておらず、ID で見分けられる", (scan) => {
-    const jobs = workflows.find(({ file }) => file === scan.workflow)?.jobs ?? [];
-    const job = jobs.find(({ id }) => id === scan.job);
+  it.each(STEPS)("$workflow の $job は表示名を変えておらず、ID で見分けられる", (step) => {
+    const jobs = workflows.find(({ file }) => file === step.workflow)?.jobs ?? [];
+    const job = jobs.find(({ id }) => id === step.job);
 
     expect(job).toMatchObject({ name: undefined, strategy: undefined });
+  });
+
+  it.each(SCANS)("$workflow は、PR の種類や path で起動を絞っていない", ({ workflow }) => {
+    const { on } = workflows.find(({ file }) => file === workflow) ?? {};
+
+    expect(on).toHaveProperty("pull_request", null);
   });
 
   it("承認の workflow がある", () => {

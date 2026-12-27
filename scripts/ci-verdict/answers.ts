@@ -2,6 +2,7 @@
 import {
   count,
   flag,
+  isUnfinished,
   list,
   listed,
   type PullRequest,
@@ -48,15 +49,22 @@ export type Check = {
 /** コミットに付いた commit status。context ごとの最新。 */
 export type Status = { readonly context: string; readonly state: string };
 
+/** job の中の step。 */
+export type Step = { readonly job: string; readonly name: string };
+
 /** 走査をする workflow と、その結果の検査。 */
 export type Scan = {
   readonly workflow: string;
-  readonly job: string;
   /** 走査をしたときだけ動く step。 */
-  readonly step: string;
+  readonly scan: Step;
+  /** code scanning へ報告を送る step。 */
+  readonly report: Step;
   /** code scanning が付ける検査の名前。 */
   readonly check: string;
 };
+
+/** run の中で、走査と、報告を送る step が動いたか。 */
+export type ScanSteps = { readonly scanned: boolean; readonly reported: boolean };
 
 /** 使う GitHub の操作。読むだけで、読めない答えは投げる。 */
 export type Source = {
@@ -67,8 +75,7 @@ export type Source = {
   readonly run: (id: number, headSha: string) => Promise<Run | null>;
   readonly checks: (sha: string) => Promise<readonly Check[]>;
   readonly statuses: (sha: string) => Promise<readonly Status[]>;
-  /** run の中で走査が動いたか。 */
-  readonly scanned: (runId: number, scan: Scan) => Promise<boolean>;
+  readonly scanSteps: (runId: number, scan: Scan) => Promise<ScanSteps>;
   /** 未解決の会話の数。 */
   readonly unresolved: (number: number) => Promise<number>;
 };
@@ -83,6 +90,10 @@ export type Reading = Candidate & {
   /** GitHub Actions の外の検査。 */
   readonly checks: readonly Check[];
   readonly statuses: readonly Status[];
+  /** 終わっていない検査が残っているのに、一覧では終わっている run。 */
+  readonly stale: readonly Run[];
+  /** 未解決の会話の数。 */
+  readonly unresolved: number;
 };
 
 /** 判定に使うものの全部。 */
@@ -90,9 +101,8 @@ export type Evidence = {
   readonly reading: Reading;
   /** 読み終えた後に、もう一度読んだ結果。 */
   readonly later: Reading;
-  /** 走査が動いたのに、結果の検査が無い道具。 */
+  /** 走査が動いたのに、結果の検査が無いか、報告を送っていない道具。 */
   readonly unreported: readonly string[];
-  readonly unresolved: number;
 };
 
 /**
@@ -110,12 +120,9 @@ export async function gather(
   scans: readonly Scan[],
 ): Promise<Evidence> {
   const reading = await read(source, number);
-  const [unreported, unresolved] = await Promise.all([
-    unreportedScans(source, reading, scans),
-    source.unresolved(number),
-  ]);
+  const unreported = await unreportedScans(source, reading, scans);
 
-  return { reading, later: await read(source, number), unreported, unresolved };
+  return { reading, later: await read(source, number), unreported };
 }
 
 /**
@@ -132,21 +139,25 @@ export async function gather(
 async function read(source: Source, number: number): Promise<Reading> {
   const { pull, mergeCommit } = await source.candidate(number);
   const head = pull.head.sha;
-  const others = mergeCommit === null ? [] : [mergeCommit];
-  const [behind, listedRuns, onHead, onOthers, statuses] = await Promise.all([
+  const commits = mergeCommit === null ? [head] : [head, mergeCommit];
+  const [behind, unresolved, listedRuns, checksByCommit, statuses] = await Promise.all([
     source.behind(pull),
+    source.unresolved(number),
     source.runs(head),
-    source.checks(head),
-    Promise.all(others.map(source.checks)),
-    Promise.all([head, ...others].map(source.statuses)),
+    Promise.all(commits.map(source.checks)),
+    Promise.all(commits.map(source.statuses)),
   ]);
+  const checks = checksByCommit.flat();
   const known = new Set(listedRuns.map(({ id }) => id));
   const missing = new Set(
-    onHead.flatMap(({ runId }) => (runId === null || known.has(runId) ? [] : [runId])),
+    checks.flatMap(({ runId }) => (runId === null || known.has(runId) ? [] : [runId])),
   );
   const direct = await Promise.all([...missing].map((id) => source.run(id, head)));
   const runs = [...listedRuns, ...direct.filter((run) => run !== null)].sort((a, b) => a.id - b.id);
   const { own } = runsOf(runs, number);
+  const unfinished = new Set(
+    checks.flatMap((check) => (isUnfinished(check) && check.runId !== null ? [check.runId] : [])),
+  );
 
   return {
     pull,
@@ -154,17 +165,19 @@ async function read(source: Source, number: number): Promise<Reading> {
     behind,
     runs: own,
     unowned: runs.filter((run) => run.pullRequests.length !== 1),
-    checks: [...onHead, ...onOthers.flat()]
-      .filter(({ runId }) => runId === null)
-      .sort((a, b) => a.id - b.id),
+    checks: checks.filter(({ runId }) => runId === null).sort((a, b) => a.id - b.id),
     statuses: statuses.flat(),
+    stale: own.filter((run) => !isUnfinished(run) && unfinished.has(run.id)),
+    unresolved,
   };
 }
 
 /**
- * 走査が動いたのに、結果の検査が無い道具を探す。
+ * 走査が動いたのに、結果の検査が無いか、報告を送っていない道具を探す。
  *
  * @remarks
+ * 同じ head で走査をやり直しても、前の結果の検査は残る。検査があるだけでは、送ったことにならない。
+ *
  * 終わっていない run と失敗した run は、それだけで不可になるので見ない。
  *
  * @param source - GitHub の操作
@@ -178,19 +191,23 @@ async function unreportedScans(
   { runs, checks }: Reading,
   scans: readonly Scan[],
 ): Promise<readonly string[]> {
-  const reported = new Set(
+  const present = new Set(
     checks.filter(({ app }) => app === CODE_SCANNING_APP).map(({ name }) => name),
   );
-  const targets = scans
-    .filter(({ check }) => !reported.has(check))
-    .flatMap((scan) =>
-      runs
-        .filter((run) => run.workflow === scan.workflow && run.state === "passed")
-        .map((run) => ({ scan, run })),
-    );
-  const scanned = await Promise.all(targets.map(({ scan, run }) => source.scanned(run.id, scan)));
+  const targets = scans.flatMap((scan) =>
+    runs
+      .filter((run) => run.workflow === scan.workflow && run.state === "passed")
+      .map((run) => ({ scan, run })),
+  );
+  const names = await Promise.all(
+    targets.map(async ({ scan, run }) => {
+      const { scanned, reported } = await source.scanSteps(run.id, scan);
 
-  return [...new Set(targets.flatMap(({ scan }, index) => (scanned[index] ? [scan.check] : [])))];
+      return scanned && !(reported && present.has(scan.check)) ? [scan.check] : [];
+    }),
+  );
+
+  return [...new Set(names.flat())];
 }
 
 /**
@@ -284,25 +301,37 @@ export function readStatuses(answer: unknown): readonly Status[] {
 }
 
 /**
- * run の中で走査が動いたかを読む。
+ * run の中で、走査と、報告を送る step が動いたかを読む。
  *
  * @param pages - run の job の、すべてのページの答え
  * @param scan - 走査をする workflow
- * @returns 走査の step が動いたか。job か step が飛ばされていれば false
+ * @returns それぞれの step が動いたか。job か step が飛ばされていれば false
  * @throws job か step が無いとき
  */
-export function readScanned(pages: readonly unknown[], scan: Scan): boolean {
-  const job = listed(pages, "jobs")
-    .map(record)
-    .find(({ name }) => name === scan.job);
-  if (job === undefined) throw unreadable(`job の ${scan.job} がありません`);
-  if (job.conclusion === SKIPPED) return false;
-  const step = list(job.steps)
-    .map(record)
-    .find(({ name }) => name === scan.step);
-  if (step === undefined) throw unreadable(`${scan.job} に、step の「${scan.step}」がありません`);
+export function readScanSteps(pages: readonly unknown[], { scan, report }: Scan): ScanSteps {
+  const jobs = listed(pages, "jobs").map(record);
 
-  return step.conclusion !== SKIPPED;
+  return { scanned: hasRun(jobs, scan), reported: hasRun(jobs, report) };
+}
+
+/**
+ * step が動いたか。
+ *
+ * @param jobs - run の job
+ * @param step - 探す step
+ * @returns 動いたか。job か step が飛ばされていれば false
+ * @throws job か step が無いとき
+ */
+function hasRun(jobs: readonly ReturnType<typeof record>[], step: Step): boolean {
+  const job = jobs.find(({ name }) => name === step.job);
+  if (job === undefined) throw unreadable(`job の ${step.job} がありません`);
+  if (job.conclusion === SKIPPED) return false;
+  const found = list(job.steps)
+    .map(record)
+    .find(({ name }) => name === step.name);
+  if (found === undefined) throw unreadable(`${step.job} に、step の「${step.name}」がありません`);
+
+  return found.conclusion !== SKIPPED;
 }
 
 /**

@@ -8,7 +8,7 @@ import {
   readChecks,
   readConversations,
   readPullRequestRun,
-  readScanned,
+  readScanSteps,
   readStatuses,
   type Scan,
   type Source,
@@ -20,8 +20,8 @@ const MERGE = "c".repeat(40);
 
 const SCAN: Scan = {
   workflow: ".github/workflows/codeql.yaml",
-  job: "codeql",
-  step: "走査",
+  scan: { job: "codeql", name: "走査" },
+  report: { job: "報告の job", name: "送る" },
   check: "CodeQL",
 };
 
@@ -59,13 +59,13 @@ const check = (over: Partial<Check> = {}): Check => ({
 });
 
 const source = (over: Partial<Source> = {}): Source => ({
-  candidate: async () => ({ pull: PULL, mergeCommit: null }),
+  candidate: async () => ({ pull: PULL, mergeCommit: MERGE }),
   behind: async () => 0,
   runs: async () => [run()],
   run: async () => null,
-  checks: async () => [check()],
+  checks: async (sha) => (sha === HEAD ? [check()] : []),
   statuses: async () => [],
-  scanned: async () => true,
+  scanSteps: async () => ({ scanned: true, reported: true }),
   unresolved: async () => 0,
   ...over,
 });
@@ -185,7 +185,6 @@ describe("gather", () => {
 
   it("GitHub Actions の外の検査と commit status を、head と試しの merge commit の両方から集める", async () => {
     const { reading } = await gathered({
-      candidate: async () => ({ pull: PULL, mergeCommit: MERGE }),
       checks: async (sha) =>
         sha === HEAD
           ? [check({ id: 2 }), check({ id: 3, app: "github-actions", runId: 1 })]
@@ -202,7 +201,7 @@ describe("gather", () => {
   });
 
   it.each<[string, Partial<Source>]>([
-    ["走査が飛ばされた", { scanned: async () => false }],
+    ["走査が飛ばされた", { scanSteps: async () => ({ scanned: false, reported: false }) }],
     ["走査の run がまだ終わっていない", { runs: async () => [run({ state: "running" })] }],
     [
       "走査の workflow が動いていない",
@@ -213,7 +212,7 @@ describe("gather", () => {
   });
 
   it("未解決の会話の数を渡す", async () => {
-    expect((await gathered({ unresolved: async () => 2 })).unresolved).toBe(2);
+    expect((await gathered({ unresolved: async () => 2 })).reading.unresolved).toBe(2);
   });
 
   // ----- 異常系 -----
@@ -229,19 +228,68 @@ describe("gather", () => {
     },
   );
 
-  it("ほかのものを読み終えた後に、もう一度読む", async () => {
-    let finished = false;
-    const { reading, later } = await gathered({
-      unresolved: async () => {
-        finished = true;
-
-        return 0;
-      },
-      runs: async () => [run({ attempt: finished ? 2 : 1 })],
+  it("検査があっても、報告を送っていなければ挙げる", async () => {
+    const { unreported } = await gathered({
+      scanSteps: async () => ({ scanned: true, reported: false }),
     });
 
-    expect(reading.runs).toEqual([run()]);
-    expect(later.runs).toEqual([run({ attempt: 2 })]);
+    expect(unreported).toEqual(["CodeQL"]);
+  });
+
+  it("試しの merge commit の検査だけが指す run も、直接読んで足す", async () => {
+    const lost = run({ id: 9, state: "failed" });
+    const { reading } = await gathered({
+      checks: async (sha) =>
+        sha === MERGE ? [check({ app: "github-actions", runId: 9 })] : [check()],
+      run: async () => lost,
+    });
+
+    expect(reading.runs).toEqual([run(), lost]);
+  });
+
+  it("試しの merge commit がまだ無ければ、head だけを読む", async () => {
+    const asked: string[] = [];
+    await gathered({
+      candidate: async () => ({ pull: PULL, mergeCommit: null }),
+      checks: async (sha) => {
+        asked.push(sha);
+
+        return [check()];
+      },
+    });
+
+    expect(asked).toEqual([HEAD, HEAD]);
+  });
+
+  it("終わっていない検査が残っているのに、一覧では終わっている run を挙げる", async () => {
+    const unfinished = { app: "github-actions", state: "running", conclusion: null } as const;
+    const waiting = run({ id: 2, state: "waiting" });
+    const { reading } = await gathered({
+      runs: async () => [run(), waiting, run({ id: 3 })],
+      checks: async () => [
+        check({ ...unfinished, id: 2, runId: 1 }),
+        check({ ...unfinished, id: 3, runId: 2 }),
+        check({ id: 4, app: "github-actions", runId: 3 }),
+      ],
+    });
+
+    expect(reading.stale).toEqual([run()]);
+  });
+
+  it("走査の step を読み終えた後に、run も会話ももう一度読む", async () => {
+    let finished = false;
+    const { reading, later } = await gathered({
+      scanSteps: async () => {
+        finished = true;
+
+        return { scanned: true, reported: true };
+      },
+      runs: async () => [run({ attempt: finished ? 2 : 1 })],
+      unresolved: async () => (finished ? 1 : 0),
+    });
+
+    expect(reading).toMatchObject({ runs: [run()], unresolved: 0 });
+    expect(later).toMatchObject({ runs: [run({ attempt: 2 })], unresolved: 1 });
   });
 });
 
@@ -351,8 +399,8 @@ describe("readStatuses", () => {
   });
 });
 
-describe("readScanned", () => {
-  const job = (over: object = {}) => ({
+describe("readScanSteps", () => {
+  const scanJob = (over: object = {}) => ({
     name: "codeql",
     conclusion: "success",
     steps: [
@@ -361,30 +409,47 @@ describe("readScanned", () => {
     ],
     ...over,
   });
+  const reportJob = (conclusion: string) => ({
+    name: "報告の job",
+    conclusion: "success",
+    steps: [{ name: "送る", conclusion }],
+  });
 
   // ----- 正常系 -----
-  it("走査の step が動いていれば true", () => {
-    expect(readScanned([jobPage({ name: "ほか", steps: [] }, job())], SCAN)).toBe(true);
-  });
+  it.each([
+    ["success", true],
+    ["skipped", false],
+  ])(
+    "走査と、別の job の送る step が動いたかを、別々に読む（送る step は %s）",
+    (conclusion, reported) => {
+      expect(readScanSteps([jobPage(scanJob(), reportJob(conclusion))], SCAN)).toEqual({
+        scanned: true,
+        reported,
+      });
+    },
+  );
 
   it.each([
     ["step", { steps: [{ name: "走査", conclusion: "skipped" }] }],
     ["job", { conclusion: "skipped", steps: [] }],
-  ])("走査の %s が飛ばされていれば false", (_, over) => {
-    expect(readScanned([jobPage(job(over))], SCAN)).toBe(false);
+  ])("走査の %s が飛ばされていれば、動いていないと読む", (_, over) => {
+    expect(readScanSteps([jobPage(scanJob(over), reportJob("success"))], SCAN)).toEqual({
+      scanned: false,
+      reported: true,
+    });
   });
 
   // ----- 異常系 -----
   it("job が無ければ断る", () => {
-    expect(() => readScanned([jobPage(job({ name: "ほか" }))], SCAN)).toThrow(
-      "job の codeql がありません",
+    expect(() => readScanSteps([jobPage(scanJob())], SCAN)).toThrow(
+      "job の 報告の job がありません",
     );
   });
 
   it("step が無ければ断る", () => {
-    expect(() => readScanned([jobPage(job({ steps: [] }))], SCAN)).toThrow(
-      "step の「走査」がありません",
-    );
+    const page = jobPage(scanJob({ steps: [] }), reportJob("success"));
+
+    expect(() => readScanSteps([page], SCAN)).toThrow("step の「走査」がありません");
   });
 });
 

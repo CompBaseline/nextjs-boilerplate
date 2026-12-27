@@ -5,6 +5,7 @@ import type { Check, Evidence, Reading } from "./answers";
 import { APPROVAL_WORKFLOW, pullRequestNumber, verdictOf } from "./verdict";
 
 const HEAD = "a".repeat(40);
+const MERGE = "c".repeat(40);
 const NOW = Date.parse("2026-01-01T01:00:00Z");
 
 const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
@@ -43,20 +44,19 @@ const check = (over: Partial<Check> = {}): Check => ({
 
 const reading = (over: Partial<Reading> = {}): Reading => ({
   pull: pull(),
-  mergeCommit: null,
+  mergeCommit: MERGE,
   behind: 0,
   runs: [run()],
   unowned: [],
   checks: [check()],
   statuses: [{ context: "外のサービス", state: "success" }],
+  stale: [],
+  unresolved: 0,
   ...over,
 });
 
 const judge = (over: Partial<Reading> = {}, evidence: Partial<Evidence> = {}) =>
-  verdictOf(
-    { reading: reading(over), later: reading(over), unreported: [], unresolved: 0, ...evidence },
-    NOW,
-  );
+  verdictOf({ reading: reading(over), later: reading(over), unreported: [], ...evidence }, NOW);
 
 describe("pullRequestNumber", () => {
   // ----- 正常系 -----
@@ -117,9 +117,12 @@ describe("verdictOf", () => {
     ["#7 は閉じています", { pull: pull({ open: false }) }],
     ["base と衝突しています", { pull: pull({ mergeability: "conflicting" }) }],
     [
-      "base と衝突しているかを、GitHub がまだ計算しています",
+      "base へ merge した結果を、GitHub がまだ計算しています",
       { pull: pull({ mergeability: "undecided" }) },
     ],
+    ["base へ merge した結果を、GitHub がまだ計算しています", { mergeCommit: null }],
+    ["一覧では終わった run に、終わっていない検査があります: test（run 1）", { stale: [run()] }],
+    ["未解決の会話があります: 3 件", { unresolved: 3 }],
     ["base より 2 コミット遅れています", { behind: 2 }],
     ["run がまだありません", { runs: [] }],
     [
@@ -181,21 +184,29 @@ describe("verdictOf", () => {
     expect(judge(over).reasons).toEqual([reason]);
   });
 
-  it.each<[string, Partial<Evidence>]>([
-    ["走査をしたのに、結果の検査がありません: CodeQL", { unreported: ["CodeQL"] }],
-    ["未解決の会話があります: 3 件", { unresolved: 3 }],
-    [
-      "読んでいる間に、PR か run か検査が変わりました。もう一度走らせてください",
-      { later: reading({ runs: [run({ attempt: 2 })] }) },
-    ],
-  ])("%s", (reason, evidence) => {
-    expect(judge({}, evidence).reasons).toEqual([reason]);
+  it("走査をしたのに、結果の検査が無いか報告を送っていない道具を、名前で挙げる", () => {
+    expect(judge({}, { unreported: ["CodeQL"] }).reasons).toEqual([
+      "走査をしたのに、結果の検査が無いか、報告を送っていません: CodeQL",
+    ]);
+  });
+
+  it.each<[string, Partial<Reading>]>([
+    ["base の先頭", { pull: pull({ base: { name: "release/v1.0.0", sha: "d".repeat(40) } }) }],
+    ["試しの merge commit", { mergeCommit: "d".repeat(40) }],
+    ["run", { runs: [run({ attempt: 2 })] }],
+    ["検査", { checks: [check({ state: "failed", conclusion: "failure" })] }],
+    ["commit status", { statuses: [{ context: "外のサービス", state: "failure" }] }],
+    ["会話", { unresolved: 1 }],
+  ])("読んでいる間に%sが変われば、不可と答える", (_, changed) => {
+    expect(judge({}, { later: reading(changed) }).reasons).toEqual([
+      "読んでいる間に、PR か run か検査か会話が変わりました。もう一度走らせてください",
+    ]);
   });
 
   it("理由が重なれば、すべて挙げる", () => {
     const { reasons } = judge(
       { behind: 1, runs: [run({ state: "failed" })], checks: [check({ annotations: 1 })] },
-      { unresolved: 1 },
+      { unreported: ["Bearer"] },
     );
 
     expect(reasons).toHaveLength(4);

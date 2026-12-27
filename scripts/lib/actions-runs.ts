@@ -440,12 +440,12 @@ export function isSettling(runs: readonly Run[], now: number): boolean {
 }
 
 /**
- * run が終わっていないか。
+ * run か検査が終わっていないか。
  *
- * @param run - 見る run
+ * @param run - 見る run か検査
  * @returns 走っているか待っていれば true
  */
-export function isUnfinished(run: Run): boolean {
+export function isUnfinished(run: Pick<Run, "state">): boolean {
   return run.state === "running" || run.state === "waiting";
 }
 
