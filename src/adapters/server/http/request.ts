@@ -654,6 +654,36 @@ export function createHttpClient({
     };
   }
 
+  /**
+   * 次の試行まで待ち、待った後も再試行してよいかを答える。
+   *
+   * @param response - 失敗した試行の応答。応答が無ければ undefined
+   * @param count - ここまでに送った回数
+   * @param deadline - 要求全体の期限
+   * @param overall - 要求全体の中断信号
+   * @returns 再試行してよければ true
+   */
+  async function waitToRetry(
+    response: Response | undefined,
+    count: number,
+    deadline: number,
+    overall: AbortSignal,
+  ): Promise<boolean> {
+    const delay =
+      retryAfterDelayMs(response?.headers.get("Retry-After") ?? null, wallClockNow()) ??
+      backoffDelayMs(count, random);
+
+    // 待った先が全体の期限を越えるなら、待たずに諦める。期限に間に合わない再試行は
+    // 接続先へ負荷を足すだけで、呼び出し側には何も返せない。
+    if (now() + delay >= deadline) {
+      return false;
+    }
+
+    await sleep(delay);
+
+    return !overall.aborted && now() < deadline && budget.canRetry();
+  }
+
   return {
     async request<T>(spec: RequestSpec<T>): Promise<T> {
       assertSpecWithinScope(scope, spec);
@@ -706,23 +736,7 @@ export function createHttpClient({
             budget.canRetry() &&
             !overall.aborted;
 
-          if (!canRetry) {
-            break;
-          }
-
-          const delay =
-            retryAfterDelayMs(response?.headers.get("Retry-After") ?? null, wallClockNow()) ??
-            backoffDelayMs(count, random);
-
-          // 待った先が全体の期限を越えるなら、待たずに諦める。期限に間に合わない再試行は
-          // 接続先へ負荷を足すだけで、呼び出し側には何も返せない。
-          if (now() + delay >= deadline) {
-            break;
-          }
-
-          await sleep(delay);
-
-          if (overall.aborted || now() >= deadline || !budget.canRetry()) {
+          if (!canRetry || !(await waitToRetry(response, count, deadline, overall))) {
             break;
           }
 
