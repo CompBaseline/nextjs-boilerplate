@@ -172,7 +172,6 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     key: "dependency-review",
     label: "Dependency Review",
     commitSubject: "CI: Dependency Review の検査を撤去する",
-    // ほかの検査と同じ workflow に居るので、ファイルではなく step の有無で見る。
     presenceMarker: ".github/workflows/dependency-and-secrets.yaml",
     presenceText: "uses: actions/dependency-review-action@",
     paths: [],
