@@ -1,5 +1,5 @@
 // story 単位の撮影が、置き場に在るべき基準画像を数える。
-import { EXTENSION } from "../../baseline/lib/orphans";
+import { EXTENSION } from "../../baseline/lib/store";
 import type { Story } from "./story-index";
 import { SHOT_THEMES } from "./themes";
 

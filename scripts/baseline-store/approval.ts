@@ -129,6 +129,20 @@ export function judgeApproval(changes: readonly SeenChange[], current: string): 
 }
 
 /**
+ * この PR で最後に記録されたのが、ラベルを付けたことか。
+ *
+ * @param changes - ラベルの付け外し
+ * @param pullRequest - PR の番号
+ * @returns そうなら true。記録が無ければ false
+ */
+export function isLabelRecorded(changes: readonly SeenChange[], pullRequest: number): boolean {
+  const own = changes.filter((change) => change.pullRequest === pullRequest);
+  const last = own.toSorted((a, b) => secondsOf(a.at) - secondsOf(b.at) || a.id - b.id).at(-1);
+
+  return last?.action === "labeled";
+}
+
+/**
  * 判定の結果を、理由と次の操作が分かる 1 行にする。
  *
  * @param verdict - 判定の結果

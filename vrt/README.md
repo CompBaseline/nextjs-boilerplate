@@ -28,6 +28,7 @@ make a11y         # 同じ story 全数に axe を掛ける（後述 "a11y check
 make vrt-retake   # 撮り直して置き場へ送る（手元からの撮り直しはこれ）
 make vrt-report   # 直前の実行の HTML レポートを開く
 make vrt-review   # CI が落とした story を手元で開く（後述 "Opening failed stories locally"）
+make vrt-compare  # PR の前後の画像を 1 画面で見比べる（baseline/README.md の "Comparing before and after"）
 make review-clean # 見直しで生やした作業ツリーを片付ける
 ```
 
@@ -106,7 +107,10 @@ make review-clean
 
 > **What you see here is "why it changed", not a pixel match.** The local Storybook renders with the host's
 > fonts, so it never matched the images CI captured in the first place (see "Capture only inside the container" above).
-> The surface for judging pixels remains the before/after list the retake comment lays out.
+> The surfaces for judging pixels are the before/after list the retake comment lays out and
+> `make vrt-compare` ([baseline/README.md](../baseline/README.md#comparing-before-and-after)). The comment
+> lists what that one retake changed. `make vrt-compare` compares the current tip of the base branch with the PR, so its
+> list also changes after another retake or when the base moves.
 
 ### Retaking and approving are separate operations
 
@@ -143,7 +147,8 @@ and a label there remains effective on later PRs that inherit the same pointer (
 pointer arrives through a PR" below). PR review approval is not used because it
 approves the PR as a whole, not the baseline images — approval resets on unrelated pushes, while
 "someone looked at the pixels" is recorded nowhere. **It works even in a one-person repository** (a PR's author cannot
-review-approve their own PR).
+review-approve their own PR). You can attach the label from `make vrt-compare` as well, after accepting every image
+there.
 
 **A stale approval does not pass.** The check looks not only at whether the label is present but at **whether the label was applied to the images the PR
 points at now**. After a retake runs, `baseline-approve` stays attached, so for the new set
