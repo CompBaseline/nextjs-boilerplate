@@ -151,11 +151,14 @@ async function comparison(request: IncomingMessage, options: HandlerOptions): Pr
   const pullRequest = pullRequestIn(await bodyOf(request, BODY_LIMIT));
   if (pullRequest === null) return failure(400, "PR の番号を読めません。");
 
-  const opened = await session.open(pullRequest);
+  const [opened, statusPosted] = await Promise.all([
+    session.open(pullRequest),
+    readOnlyReason === null && options.writer.hasStatus(pullRequest).catch(() => true),
+  ]);
 
   return opened === "superseded"
     ? failure(409, "別の PR に切り替わったか、もう 1 度読み込まれました。")
-    : succeeded({ ...opened, repository, readOnlyReason } satisfies OpenedComparison);
+    : succeeded({ ...opened, repository, readOnlyReason, statusPosted } satisfies OpenedComparison);
 }
 
 /**

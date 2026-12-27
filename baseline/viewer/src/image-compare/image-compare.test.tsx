@@ -8,7 +8,7 @@ import { axe } from "vitest-axe";
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
 import type { CompareClient } from "../client/compare-client";
-import { EMPTY_REVIEW, isAccepted, isSeen, type Review } from "../review/review";
+import { EMPTY_REVIEW, isAccepted, isSeen, type Review, writeComment } from "../review/review";
 import type { ImagePairState } from "../use-image-pair/use-image-pair";
 import { ImageCompare } from "./image-compare";
 
@@ -84,11 +84,12 @@ function show(selected: number, onSelect = vi.fn()) {
 
 type OwnerProps = {
   readonly onSelect: (index: number) => void;
+  readonly initial?: Review;
   readonly onReview: (review: Review) => void;
 };
 
-function Owner({ onSelect, onReview }: OwnerProps) {
-  const [review, changeReview] = useState(EMPTY_REVIEW);
+function Owner({ initial = EMPTY_REVIEW, onSelect, onReview }: OwnerProps) {
+  const [review, changeReview] = useState(initial);
   useEffect(() => onReview(review), [onReview, review]);
 
   return (
@@ -488,6 +489,28 @@ describe("ImageCompare", () => {
     });
     expect(pressed()).toEqual(["変更後（→）"]);
     expect(isAccepted(review(), CHANGED)).toBe(false);
+  });
+
+  it("書いた後に画像が変わっていれば、文を残して伝え、書き直すと伝えるのをやめる", async () => {
+    const user = userEvent.setup();
+    const notice = /前の画像に書いたコメントです/;
+    useImagePair.mockReturnValue(BOTH);
+    const past = writeComment(
+      EMPTY_REVIEW,
+      { before: "a", after: "p" },
+      { ...CHANGED, after: "a0" },
+      "余白",
+    );
+    render(<Owner initial={past} onReview={vi.fn()} onSelect={vi.fn()} />);
+
+    expect(screen.getByRole("textbox")).toHaveValue("余白");
+    expect(screen.getByText(notice)).toBeInTheDocument();
+
+    await user.keyboard(" ");
+    await user.keyboard("が違う{Enter}");
+
+    expect(screen.getByRole("textbox")).toHaveValue("余白が違う");
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
   });
 
   it.each(["{Delete}", "{Backspace}"])("%s でコメントを消し、元に戻せる", async (key) => {

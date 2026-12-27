@@ -26,7 +26,10 @@ export type Verdict = { readonly approved: boolean; readonly message: string };
 /** 投稿の結果。`commented` は、コメントが PR に付いているか。`verdict` は、ラベルを付けなかったときは null。 */
 export type PostResult = {
   readonly commented: boolean;
+  readonly posted: boolean;
   readonly verdict: Verdict | null;
+  /** 一部だけの承認を送ったときに、前から付いていた baseline-approve が残っているか。 */
+  readonly labelKept: boolean;
   readonly failure: string | null;
 };
 

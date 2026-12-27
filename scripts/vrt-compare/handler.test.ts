@@ -37,6 +37,7 @@ function sessionStub() {
 function handlerOptions(overrides: Partial<HandlerOptions> = {}) {
   const session = sessionStub();
   const writer = {
+    hasStatus: vi.fn(async (_pullRequest: number) => false),
     post: vi.fn<ReviewWriter["post"]>(async () => POSTED),
   };
   const readAsset = vi.fn(async (file: string) => Buffer.from(file));
@@ -111,7 +112,7 @@ function directives(headers: OutgoingHttpHeaders | undefined): Record<string, st
 
 const SHA = "a".repeat(40);
 
-const POSTED = { commented: true, verdict: null, failure: null };
+const POSTED = { commented: true, posted: true, verdict: null, labelKept: false, failure: null };
 
 const everything = [{ path: "story/a.png", before: null, after: SHA }];
 
@@ -149,7 +150,7 @@ function paddedBody(size: number): string {
 const realFetch = globalThis.fetch;
 const servers: Server[] = [];
 
-async function serve(session: Session): Promise<string> {
+async function serve(session: Session, writer?: ReviewWriter): Promise<string> {
   const server = createServer();
   servers.push(server);
   await new Promise<void>((resolve, reject) => {
@@ -157,7 +158,11 @@ async function serve(session: Session): Promise<string> {
     server.listen(0, "127.0.0.1", resolve);
   });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const { options } = handlerOptions({ session, policy: { origins: [origin], token: "token" } });
+  const { options } = handlerOptions({
+    session,
+    policy: { origins: [origin], token: "token" },
+    ...(writer && { writer }),
+  });
   server.on("request", createHandler(options));
 
   return origin;
@@ -236,9 +241,39 @@ describe("createHandler", () => {
 
     expect(await send(options, open('{"pullRequest":7}'))).toMatchObject({
       status: 200,
-      body: '{"comparison":{"key":"7:a:b"},"opening":3,"repository":"owner/name","readOnlyReason":null}',
+      body: '{"comparison":{"key":"7:a:b"},"opening":3,"repository":"owner/name","readOnlyReason":null,"statusPosted":false}',
     });
     expect(session.open).toHaveBeenCalledWith(7);
+  });
+
+  it.each([
+    { name: "前に状況を送っている", answer: async () => true, expected: true },
+    {
+      name: "送ったかを読めない",
+      answer: async () => {
+        throw new Error("切断");
+      },
+      expected: true,
+    },
+  ])("$name なら、何も無い投稿も試せるように伝える", async ({ answer, expected }) => {
+    const { options, session, writer } = handlerOptions();
+    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
+    writer.hasStatus.mockImplementationOnce(answer);
+
+    const { body } = await send(options, open('{"pullRequest":7}'));
+
+    expect(JSON.parse(String(body)).statusPosted).toBe(expected);
+    expect(writer.hasStatus.mock.calls).toEqual([[7]]);
+  });
+
+  it("見るだけの起動では、前に状況を送ったかを調べない", async () => {
+    const { options, session, writer } = handlerOptions({ readOnlyReason: "見るだけ" });
+    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
+
+    const { body } = await send(options, open('{"pullRequest":7}'));
+
+    expect(JSON.parse(String(body)).statusPosted).toBe(false);
+    expect(writer.hasStatus).not.toHaveBeenCalled();
   });
 
   it("鍵と SHA で画像を返す", async () => {
@@ -292,12 +327,35 @@ describe("createHandler", () => {
       opening: 1,
       repository: "owner/name",
       readOnlyReason: null,
+      statusPosted: false,
     });
     expect(await (await client.image("7:a:b", "old")).text()).toBe("old");
     expect(await (await client.image("7:a:b", "new")).text()).toBe("new");
     await expect(client.image("7:a:b", "other")).rejects.toThrow(
       "この PR で動いた画像ではありません。",
     );
+  });
+
+  it("画面の側の呼び出しで、実際の HTTP を通して、コメントと承認を 1 度に投稿できる", async () => {
+    const writer = {
+      hasStatus: async () => false,
+      post: vi.fn<ReviewWriter["post"]>(async () => POSTED),
+    };
+    const session = createSession({
+      comparison: async () => shown,
+      image: async (sha) => Buffer.from(sha),
+    });
+    const origin = await serve(session, writer);
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      realFetch(new URL(url, origin), { ...init, headers: { ...init.headers, origin } }),
+    );
+    const client = createCompareClient("token");
+    await client.open(7);
+
+    const submission = { comments: [comment], accepted: everything };
+    expect(await client.post("7:a:b", submission)).toEqual(POSTED);
+
+    expect(writer.post.mock.calls).toEqual([[shown, { key: "7:a:b", ...submission }]]);
   });
 
   it.each([

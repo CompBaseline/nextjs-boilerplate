@@ -219,21 +219,6 @@ describe("createSession", () => {
     expect(image).toHaveBeenCalledTimes(2);
   });
 
-  it("読み込みの途中で片付けたら、遅れて届いた比較を開かない", async () => {
-    const waiting = deferred<Comparison>();
-    const session = createSession({
-      comparison: () => waiting.promise,
-      image: async (sha) => Buffer.from(sha),
-    });
-    const opening = session.open(1);
-
-    session.release(1);
-    waiting.resolve(comparisonOf(1, "x"));
-
-    expect(await opening).toBe("superseded");
-    expect(session.opened("key-1")).toBeNull();
-  });
-
   it("前に開いた回の片付けでは、開き直した比較も画像も手放さない", async () => {
     const image = vi.fn(async (sha: string) => Buffer.from(sha));
     const session = createSession({ comparison: async (n) => comparisonOf(n, "x"), image });
@@ -248,7 +233,7 @@ describe("createSession", () => {
     expect(image).toHaveBeenCalledOnce();
   });
 
-  it("前に開いた回の片付けが、次の読み込みの途中に届いても、その結果を開く", async () => {
+  it("次の PR を読み込む間に片付けたら、いまの画像を手放し、読み込んだ結果は開く", async () => {
     const waiting = deferred<Comparison>();
     const session = createSession({
       comparison: (n) => (n === 1 ? Promise.resolve(comparisonOf(1, "x")) : waiting.promise),
@@ -258,8 +243,32 @@ describe("createSession", () => {
     const opening = session.open(2);
 
     session.release(1);
+    expect(session.opened("key-1")).toBeNull();
+    expect(await session.image("key-1", "x")).toBe("switched");
     waiting.resolve(comparisonOf(2, "y"));
 
     expect(await opening).toEqual({ comparison: comparisonOf(2, "y"), opening: 2 });
+    expect(session.opened("key-2")).toEqual(comparisonOf(2, "y"));
+  });
+
+  it("次の PR を開けなかった後でも、いまの画像を片付けられる", async () => {
+    const image = vi.fn(async (sha: string) => Buffer.from(sha));
+    const session = createSession({
+      comparison: async (n) => {
+        if (n === 2) throw new Error("見つかりません");
+        return comparisonOf(n, "x");
+      },
+      image,
+    });
+    await session.open(1);
+    await session.image("key-1", "x");
+    await expect(session.open(2)).rejects.toThrow("見つかりません");
+
+    session.release(1);
+
+    expect(session.opened("key-1")).toBeNull();
+    await session.open(1);
+    await session.image("key-1", "x");
+    expect(image).toHaveBeenCalledTimes(2);
   });
 });

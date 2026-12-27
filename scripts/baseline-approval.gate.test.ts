@@ -99,6 +99,38 @@ const CASES = [
       "❌ #7 の baseline-approve（2026-12-26T00:10:00Z）は、今とは別の基準画像に付いています。画素を確かめ、この PR で一度外して付け直してください。",
   },
   {
+    name: "画像を持ち込んだ別の PR にだけ、前の画像への承認が付いている",
+    answers: {
+      ...MOVED,
+      [`commits/${HEAD}/pulls`]: [{ number: 9 }],
+      "issues/7/events": "",
+      "issues/9/events": { ...EVENT, pullRequest: 9 },
+      "pulls/9": LABELLED["pulls/7"],
+    },
+    status: 1,
+    kind: "other-images",
+    recorded: false,
+    message:
+      "❌ #9 の baseline-approve（2026-12-26T00:10:00Z）は、今とは別の基準画像に付いています。画素を確かめ、この PR で一度外して付け直してください。",
+  },
+  {
+    name: "この PR で付けた承認が、後から外されている",
+    answers: {
+      ...LABELLED,
+      "issues/7/events": [
+        EVENT,
+        { ...EVENT, id: 2, action: "unlabeled", at: "2026-12-26T00:11:00Z" },
+      ]
+        .map((event) => JSON.stringify(event))
+        .join("\n"),
+    },
+    status: 1,
+    kind: "withdrawn",
+    recorded: false,
+    message:
+      "❌ 今の基準画像への承認は、#7 で 2026-12-26T00:11:00Z に baseline-approve が外されて取り消されています。画素を確かめ直し、この PR に baseline-approve を付け直してください。",
+  },
+  {
     name: "承認の記録が無い",
     answers: UNLABELLED,
     status: 1,

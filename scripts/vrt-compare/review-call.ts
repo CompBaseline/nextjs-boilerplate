@@ -6,10 +6,10 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 const version = z.object({ pointer: sha, sha }).nullable();
 
-const reviewCall = z
-  .object({
-    key: z.string(),
-    comments: z.array(
+const reviewCall = z.object({
+  key: z.string(),
+  comments: z
+    .array(
       z
         .object({
           path: z.string(),
@@ -18,12 +18,10 @@ const reviewCall = z
           after: version,
         })
         .refine(({ before, after }) => before !== null || after !== null),
-    ),
-    accepted: z.array(
-      z.object({ path: z.string(), before: sha.nullable(), after: sha.nullable() }),
-    ),
-  })
-  .refine(({ comments, accepted }) => comments.length > 0 || accepted.length > 0);
+    )
+    .refine((comments) => new Set(comments.map(({ path }) => path)).size === comments.length),
+  accepted: z.array(z.object({ path: z.string(), before: sha.nullable(), after: sha.nullable() })),
+});
 
 const releaseCall = z.object({ opening: z.number() });
 
@@ -34,7 +32,7 @@ export type ReviewCall = ReviewSubmission & { readonly key: string };
  * 投稿の要求を読む。
  *
  * @param body - 要求の本文
- * @returns 要求。送るものが無いか、空白だけのコメントや SHA でない版が 1 つでもあれば null
+ * @returns 要求。空白だけのコメントや SHA でない版が 1 つでもあれば null
  */
 export function readReviewCall(body: string | null): ReviewCall | null {
   return reviewCall.safeParse(parsed(body)).data ?? null;

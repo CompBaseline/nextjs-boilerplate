@@ -47,6 +47,7 @@ export type OpenedComparison = {
   readonly repository: string;
   /** 投稿できない理由。投稿できるなら null。 */
   readonly readOnlyReason: string | null;
+  readonly statusPosted: boolean;
 };
 
 /** ポインターが動いたかを決める 3 つの時点。値は、置き場が無ければ null。 */

@@ -108,10 +108,17 @@ describe("createCompareClient", () => {
   );
 
   it("開いている比較へ、コメントと承認をまとめて送り、結果を受け取る", async () => {
-    const result = { commented: true, verdict: null, failure: null };
+    const result = {
+      commented: true,
+      posted: true,
+      verdict: null,
+      labelKept: false,
+      failure: null,
+    };
     fetchStub.mockResolvedValueOnce(Response.json(result));
-    const comments = [{ path: "a.png", text: "余白", before: null, after: null }];
-    const accepted = [{ path: "a.png", before: null, after: "x" }];
+    const after = { pointer: "b".repeat(40), sha: "2".repeat(40) };
+    const comments = [{ path: "a.png", text: "余白", before: null, after }];
+    const accepted = [{ path: "a.png", before: null, after: after.sha }];
 
     expect(await createCompareClient("abc").post("7:a:b", { comments, accepted })).toEqual(result);
 

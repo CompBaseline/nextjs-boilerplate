@@ -37,8 +37,7 @@ export type SessionSources = {
  */
 export function createSession(sources: SessionSources): Session {
   const held = new Map<string, Promise<Buffer>>();
-  let current: { readonly comparison: Comparison; readonly listed: ReadonlySet<string> } | null =
-    null;
+  let current: (Opened & { readonly listed: ReadonlySet<string> }) | null = null;
   let latest = 0;
 
   return {
@@ -55,7 +54,7 @@ export function createSession(sources: SessionSources): Session {
         ),
       );
       for (const sha of held.keys()) if (!listed.has(sha)) held.delete(sha);
-      current = { comparison, listed };
+      current = { comparison, opening: turn, listed };
 
       return { comparison, opening: turn };
     },
@@ -76,8 +75,7 @@ export function createSession(sources: SessionSources): Session {
     },
     opened: (key) => (current?.comparison.key === key ? current.comparison : null),
     release: (opening) => {
-      if (opening !== latest) return;
-      latest += 1;
+      if (opening !== current?.opening) return;
       current = null;
       held.clear();
     },

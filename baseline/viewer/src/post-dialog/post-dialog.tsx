@@ -13,7 +13,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import { approvalBarrier, type Comparison } from "../../../lib/comparison";
-import type { Verdict } from "../../../lib/review-comment";
+import type { PostResult } from "../../../lib/review-comment";
 import { isOverlayOnTop } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { isComposing } from "../page-keys/page-keys";
@@ -34,6 +34,7 @@ export type PostDialogProps = {
   readonly client: Pick<CompareClient, "post">;
   /** 投稿できない理由。投稿できるなら null。 */
   readonly readOnlyReason: string | null;
+  readonly statusPosted: boolean;
   /** 送ったコメントを片付けるために使う。 */
   readonly changeReview: ChangeReview;
   /** 閉じる操作をしたときに呼ぶ。送っている間は呼ばない。 */
@@ -54,10 +55,12 @@ export function PostDialog({
   review,
   client,
   readOnlyReason,
+  statusPosted,
   changeReview,
   onOpenChange,
   onPosted,
 }: PostDialogProps) {
+  const [withdrawable, setWithdrawable] = useState(statusPosted);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -71,7 +74,8 @@ export function PostDialog({
   const remaining = images.length - accepted.length;
   const withheld = labelWithheldBecause(comparison, remaining);
   const labelling = withheld === null;
-  const empty = comments.length === 0 && accepted.length === 0;
+  const withdrawing = withdrawable && images.length > 0;
+  const empty = !withdrawing && comments.length === 0 && accepted.length === 0;
   const blocked = readOnlyReason !== null || empty;
   const forgetful = !blocked && remaining > 0 && approvalBarrier(comparison) === null;
 
@@ -98,12 +102,17 @@ export function PostDialog({
     setFailure(null);
     const result = await client.post(key, { comments, accepted }).catch((error: unknown) => ({
       commented: false,
+      posted: false,
       verdict: null,
+      labelKept: false,
       failure: messageOf(error),
     }));
-    if (result.commented) changeReview((current) => dropSent(current, comments));
+    if (result.commented) {
+      setWithdrawable(true);
+      changeReview((current) => dropSent(current, comments));
+    }
     setSending(false);
-    if (result.failure === null) onPosted(summaryOf(pullRequest, comments.length, result.verdict));
+    if (result.failure === null) onPosted(summaryOf(pullRequest, comments.length, result));
     else setFailure(failureOf(result.commented, result.failure, comments.length, labelling));
   };
 
@@ -220,20 +229,35 @@ function failureOf(
   };
 }
 
+function describeSent(sent: number, posted: boolean): string {
+  if (sent > 0) return `コメントを ${sent} 件送りました。`;
+
+  return posted
+    ? "承認の状況を送りました。"
+    : "承認の状況は前に送ったものと同じなので、送っていません。";
+}
+
 /**
  * 送ったものを伝える文を作る。
  *
  * @param pullRequest - PR の番号
  * @param sent - 送ったコメントの件数
- * @param verdict - baseline-approve の判定。付けていなければ null
+ * @param result - 投稿の結果
  * @returns 文
  */
-function summaryOf(pullRequest: number, sent: number, verdict: Verdict | null): string {
+function summaryOf(
+  pullRequest: number,
+  sent: number,
+  { posted, verdict, labelKept }: PostResult,
+): string {
   const parts = [
-    sent > 0 ? `コメントを ${sent} 件送りました。` : "承認の状況を送りました。",
+    describeSent(sent, posted),
     ...(verdict === null
       ? []
       : ["baseline-approve を付けました。", `承認の判定: ${verdict.message} `]),
+    ...(labelKept
+      ? ["baseline-approve は付いたままです。外すときは、GitHub の画面で外してください。"]
+      : []),
   ];
 
   return `#${pullRequest}: ${parts.join("")}手元の画像と一覧は片付けました。`;

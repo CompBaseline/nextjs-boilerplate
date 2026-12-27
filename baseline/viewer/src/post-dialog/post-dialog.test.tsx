@@ -30,7 +30,13 @@ const comparison: Comparison = {
   images: [FIRST, SECOND],
 };
 
-const SENT: PostResult = { commented: true, verdict: null, failure: null };
+const SENT: PostResult = {
+  commented: true,
+  posted: true,
+  verdict: null,
+  labelKept: false,
+  failure: null,
+};
 const APPROVED: PostResult = {
   ...SENT,
   verdict: { approved: true, message: "承認されています" },
@@ -74,7 +80,15 @@ function Owner({ review: initial, onReview, ...rest }: OwnerProps) {
 function show(review: Review, overrides: Partial<OwnerProps> = {}) {
   const calls = { onOpenChange: vi.fn(), onPosted: vi.fn() };
   const onReview = vi.fn<OwnerProps["onReview"]>();
-  const props = { client, comparison, onReview, open: true, readOnlyReason: null, ...calls };
+  const props = {
+    client,
+    comparison,
+    onReview,
+    open: true,
+    readOnlyReason: null,
+    statusPosted: false,
+    ...calls,
+  };
   render(<Owner {...props} {...overrides} review={review} />);
 
   return { ...calls, review: () => onReview.mock.lastCall?.[0] };
@@ -252,6 +266,19 @@ describe("PostDialog", () => {
     expect(screen.queryByText(/承認していない画像が \d+ 枚あります/)).toBeNull();
   });
 
+  it("ラベルが前から付いていて残ったなら、送った後の文で伝える", async () => {
+    client.post.mockResolvedValueOnce({ ...SENT, labelKept: true });
+    const { onPosted } = show(commented);
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(onPosted.mock.calls).toEqual([
+      [
+        "#7: コメントを 1 件送りました。baseline-approve は付いたままです。外すときは、GitHub の画面で外してください。手元の画像と一覧は片付けました。",
+      ],
+    ]);
+  });
+
   it("送れなかったら「はい」に戻り、Enter だけで送り直せる", async () => {
     const user = userEvent.setup();
     const first = Promise.withResolvers<PostResult>();
@@ -297,11 +324,45 @@ describe("PostDialog", () => {
     { name: "変換を確定する", init: { isComposing: true } },
     { name: "Safari が変換の確定に送る", init: { keyCode: 229 } },
   ])("$name Enter では答えたことにしない", ({ init }) => {
-    show(commented);
+    const { onOpenChange } = show(commented);
 
     expect(fireEvent.keyDown(yes(), { key: "Enter", ...init })).toBe(false);
     expect(fireEvent.keyDown(yes(), { key: "Enter" })).toBe(true);
     expect(fireEvent.keyDown(yes(), { key: "a", repeat: true })).toBe(true);
+    expect(client.post).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("前に状況を送っていれば、承認を全部外した 0 枚の状況も送れる", async () => {
+    const { onPosted } = show(EMPTY_REVIEW, { statusPosted: true });
+    expect(yes()).toHaveFocus();
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [], accepted: [] }]]);
+    expect(onPosted.mock.calls).toEqual([
+      ["#7: 承認の状況を送りました。手元の画像と一覧は片付けました。"],
+    ]);
+  });
+
+  it("前に送った状況と同じなら、送っていないと伝える", async () => {
+    client.post.mockResolvedValueOnce({ ...SENT, posted: false });
+    const { onPosted } = show(EMPTY_REVIEW, { statusPosted: true });
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(onPosted.mock.calls).toEqual([
+      [
+        "#7: 承認の状況は前に送ったものと同じなので、送っていません。手元の画像と一覧は片付けました。",
+      ],
+    ]);
+  });
+
+  it("前に状況を送っていても、画像が 1 枚も無ければ送らせない", () => {
+    show(EMPTY_REVIEW, { statusPosted: true, comparison: { ...comparison, images: [] } });
+
+    expect(yes()).toBeDisabled();
   });
 
   it("送るものが無ければ、することを伝えて送らせない", () => {
@@ -339,7 +400,13 @@ describe("PostDialog", () => {
     {
       name: "GitHub に断られた",
       fail: () =>
-        client.post.mockResolvedValueOnce({ commented: false, verdict: null, failure: "切断。" }),
+        client.post.mockResolvedValueOnce({
+          commented: false,
+          posted: false,
+          verdict: null,
+          labelKept: false,
+          failure: "切断。",
+        }),
     },
   ])("$nameためにコメントを送れなければ、書いたものを残す", async ({ fail }) => {
     fail();

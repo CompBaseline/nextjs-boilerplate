@@ -49,6 +49,7 @@ function openedOf(count: number): OpenedComparison {
     opening: 1,
     repository: "owner/name",
     readOnlyReason: null,
+    statusPosted: false,
   };
 }
 
@@ -122,7 +123,13 @@ describe("ComparisonView", () => {
 
   it("投稿の確認を出す指示を受けたら、書いたものを送り、送り終えたら伝える", async () => {
     const user = userEvent.setup();
-    client.post.mockResolvedValueOnce({ commented: true, verdict: null, failure: null });
+    client.post.mockResolvedValueOnce({
+      commented: true,
+      posted: true,
+      verdict: null,
+      labelKept: false,
+      failure: null,
+    });
     const { onPosted, rerender, props } = show(openedOf(1));
     await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
     await user.keyboard("余白");
@@ -134,6 +141,15 @@ describe("ComparisonView", () => {
     expect(client.post.mock.lastCall?.[1]).toMatchObject({ comments: [{ text: "余白" }] });
     expect(onPosted).toHaveBeenCalledOnce();
   });
+
+  it.each([true, false])(
+    "前に状況を送ったか（%s）で、何も書いていなくても送れるかを決める",
+    (statusPosted) => {
+      show({ ...openedOf(1), statusPosted }, { posting: true });
+
+      expect(screen.getByRole("button", { name: "はい" }).matches(":enabled")).toBe(statusPosted);
+    },
+  );
 
   it("投稿の確認で「いいえ」を選ぶと、閉じるよう頼む", async () => {
     const { onPostingChange } = show(openedOf(1), { posting: true });

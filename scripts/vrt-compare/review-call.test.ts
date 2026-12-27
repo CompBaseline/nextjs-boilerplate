@@ -16,6 +16,12 @@ describe("readReviewCall", () => {
     { name: "コメントだけ", comments: [comment], accepted: [] },
     { name: "承認だけ", comments: [], accepted },
     { name: "両方", comments: [comment], accepted },
+    { name: "どちらも無い", comments: [], accepted: [] },
+    {
+      name: "別々の画像への 2 件",
+      comments: [comment, { ...comment, path: "b.png" }],
+      accepted: [],
+    },
   ])("$name の投稿を読む", (call) => {
     expect(readReviewCall(body({ accepted: call.accepted }, call.comments))).toEqual({
       key: "7:a:b",
@@ -39,7 +45,7 @@ describe("readReviewCall", () => {
     { name: "前後のどちらの画像も無いコメント", text: body({}, [{ ...comment, after: null }]) },
     { name: "SHA でない承認", text: body({ accepted: [{ ...accepted[0], after: "x" }] }) },
     { name: "承認の有無を書いていない投稿", text: body({ accepted: undefined }) },
-    { name: "送るものが無い投稿", text: body({}, []) },
+    { name: "同じ画像への 2 件", text: body({}, [comment, { ...comment, text: "色" }]) },
     { name: "鍵の無い投稿", text: body({ key: undefined }) },
     { name: "JSON でない本文", text: "comments" },
     { name: "読み切れなかった本文", text: null },
@@ -49,10 +55,12 @@ describe("readReviewCall", () => {
 });
 
 describe("readReleaseCall", () => {
+  // ----- 正常系 -----
   it("手放す回を読む", () => {
     expect(readReleaseCall('{"opening":3}')).toBe(3);
   });
 
+  // ----- 異常系 -----
   it.each([null, "", "null", "{}", '{"opening":"3"}'])("%s は読まない", (text) => {
     expect(readReleaseCall(text)).toBeNull();
   });

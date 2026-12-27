@@ -37,6 +37,8 @@ const MAX_RESPONSE = 64 * 1_024 * 1_024;
 
 const JUDGE_INTERVAL_MS = 2_000;
 
+const REMOVE_INTERVAL_MS = 1_000;
+
 const run = promisify(execFile);
 
 /** ログイン済みの `gh` を呼ぶ。応答の上限は、置き場の一覧が収まる大きさにしてある。 */
@@ -70,6 +72,7 @@ async function main(): Promise<void> {
       repositories,
       comparison,
       judge: (number, head) => judgeApproval(repositories.source, number, head),
+      pause: () => delay(REMOVE_INTERVAL_MS),
     }),
     policy: { origins: allowedOrigins(host, address, port), token },
     session: createSession({

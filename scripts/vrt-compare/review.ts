@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { z } from "zod";
 
@@ -25,8 +25,8 @@ const COMMENT_LIMIT = 65_536;
 /** 投稿したコメントに埋める印。画面には出ず、送り直したときに、もう投稿したものを見分ける。 */
 const MARKER = /^<!-- vrt-compare:([0-9a-f]{64}) -->$/gm;
 
-/** 承認の状況に埋める印。最後に投稿した状況と同じかを見分ける。 */
-const STATUS_MARKER = /^<!-- vrt-compare-status:([0-9a-f]{64}) -->$/gm;
+/** 承認の状況に埋める印。前は状況の中身、後ろは投稿 1 回ごとに違う値で、届いたかを見分ける。 */
+const STATUS_MARKER = /^<!-- vrt-compare-status:([0-9a-f]{64}):([0-9a-f-]{36}) -->$/gm;
 
 const HEADING = "### 基準画像へのコメント";
 
@@ -35,6 +35,10 @@ const FENCED = /^(`{3,})text\n[\s\S]*?\n\1$/gm;
 
 /** GitHub が断ったことが確かな失敗。これ以外は、届いたかが分からない。 */
 const REFUSED = /\(HTTP 4\d\d\)/;
+
+const REMOVE_ATTEMPTS = 3;
+
+const NOTHING = "送るものがありません。コメントを書くか、画像を承認してください。";
 
 const UNSURE =
   "コメントが GitHub に届いたかを確かめられませんでした。二重に付かないように、送り直しません。PR を開いて確かめてください。届いていなければ、make vrt-compare を起動し直してから送ってください。";
@@ -86,27 +90,35 @@ export type ReviewSources = {
   /** いまの PR の状態で、比較を作り直す。 */
   readonly comparison: (pullRequest: number) => Promise<Comparison>;
   readonly judge: (pullRequest: number, head: string) => Promise<Judgement>;
+  readonly pause: () => Promise<void>;
 };
 
 /** PR への書き込み。同時には 1 つしか進めず、重なった呼び出しは断る。 */
 export type ReviewWriter = {
   readonly post: (shown: Comparison, submission: ReviewSubmission) => Promise<PostResult>;
+  readonly hasStatus: (pullRequest: number) => Promise<boolean>;
 };
 
 /** この起動で投稿したものと、届いたかが分からないもの。GitHub の一覧に出るのが遅れても、二重に付けないために持つ。 */
 type Ledger = {
   readonly sent: Set<string>;
-  readonly unsure: Set<string>;
-  readonly statuses: Map<number, string>;
+  readonly unsure: Map<string, string>;
+  readonly statuses: Map<number, PostedStatus>;
 };
 
 /** PR にもう付いている印。`statuses` は古い順に並ぶ。 */
-type Posted = { readonly marks: ReadonlySet<string>; readonly statuses: readonly string[] };
+type Posted = {
+  readonly marks: ReadonlySet<string>;
+  readonly statuses: readonly PostedStatus[];
+};
+
+type PostedStatus = { readonly mark: string; readonly posting: string };
 
 /** 比較の全部の画像と、そのうち承認した画像の位置。 */
 export type ApprovalStatus = {
   readonly images: readonly ImageChange[];
   readonly accepted: ReadonlySet<string>;
+  readonly posting: string;
 };
 
 /**
@@ -116,7 +128,7 @@ export type ApprovalStatus = {
  * @returns 書き込み
  */
 export function createReviewWriter(sources: ReviewSources): ReviewWriter {
-  const ledger: Ledger = { sent: new Set(), unsure: new Set(), statuses: new Map() };
+  const ledger: Ledger = { sent: new Set(), unsure: new Map(), statuses: new Map() };
   let writing = false;
 
   return {
@@ -130,6 +142,14 @@ export function createReviewWriter(sources: ReviewSources): ReviewWriter {
       } finally {
         writing = false;
       }
+    },
+    hasStatus: async (pullRequest) => {
+      const endpoint = commentsOf(sources.repositories, pullRequest);
+
+      return (
+        ledger.statuses.has(pullRequest) ||
+        (await postedMarks(sources.gh, endpoint)).statuses.length > 0
+      );
     },
   };
 }
@@ -170,15 +190,22 @@ async function postReview(
   { comments, accepted }: ReviewSubmission,
 ): Promise<PostResult> {
   let commented = false;
+  let posted = false;
+  let labelKept = false;
+  const approvable = approvalBarrier(shown) === null;
+  const complete = accepted.length === shown.images.length;
   try {
-    await postComments(sources, ledger, shown, { comments, accepted });
+    labelKept =
+      approvable &&
+      !complete &&
+      (await isLabelled(sources.gh, labelsOf(sources, shown.pullRequest)));
+    posted = await postComments(sources, ledger, shown, { comments, accepted });
     commented = true;
-    const labelling = accepted.length === shown.images.length && approvalBarrier(shown) === null;
-    const verdict = labelling ? await attachApproval(sources, shown) : null;
+    const verdict = approvable && complete ? await attachApproval(sources, shown) : null;
 
-    return { commented, verdict, failure: null };
+    return { commented, posted, verdict, labelKept, failure: null };
   } catch (error) {
-    return { commented, verdict: null, failure: reasonOf(error) };
+    return { commented, posted, verdict: null, labelKept, failure: reasonOf(error) };
   }
 }
 
@@ -189,6 +216,7 @@ async function postReview(
  * @param ledger - この起動で投稿したもの
  * @param shown - コメントを書いた人に見せた比較
  * @param submission - 送るもの
+ * @returns 投稿したか
  * @throws 長すぎるとき。GitHub に書き込めないとき。届いたかを確かめられないとき
  */
 async function postComments(
@@ -196,13 +224,14 @@ async function postComments(
   { sent, unsure, statuses }: Ledger,
   shown: Comparison,
   { comments, accepted }: ReviewSubmission,
-): Promise<void> {
+): Promise<boolean> {
   const { pullRequest } = shown;
-  const endpoint = `repos/${repositories.source}/issues/${pullRequest}/comments`;
+  const endpoint = commentsOf(repositories, pullRequest);
   const keyOf = (mark: string) => `${pullRequest}:${mark}`;
   const status = {
     images: shown.images,
     accepted: new Set(accepted.map(({ path }) => path)),
+    posting: randomUUID(),
   };
   const statusMark = statusMarkOf(status);
   const posted = await postedMarks(gh, endpoint);
@@ -210,9 +239,13 @@ async function postComments(
     (comment) => !posted.marks.has(markOf(comment)) && !sent.has(keyOf(markOf(comment))),
   );
   const own = statuses.get(pullRequest);
-  const latest = own === undefined || posted.statuses.includes(own) ? posted.statuses.at(-1) : own;
-  if (remaining.length === 0 && latest === statusMark) return;
+  const latest = own === undefined || includes(posted, own.posting) ? posted.statuses.at(-1) : own;
+  if (comments.length + accepted.length === 0) {
+    if (latest === undefined || shown.images.length === 0) throw new Error(NOTHING);
+  }
+  if (remaining.length === 0 && latest?.mark === statusMark) return false;
   const keys = [...remaining.map(markOf), statusMark].map(keyOf);
+  for (const [key, posting] of unsure) if (includes(posted, posting)) unsure.delete(key);
   if (keys.some((key) => unsure.has(key))) throw new Error(UNSURE);
 
   const settled = await Promise.all(
@@ -229,16 +262,15 @@ async function postComments(
   } catch (error) {
     if (isRefused(error)) throw error;
     const arrived = await postedMarks(gh, endpoint).catch(() => null);
-    if (
-      arrived?.statuses.at(-1) !== statusMark ||
-      !remaining.every((comment) => arrived.marks.has(markOf(comment)))
-    ) {
-      for (const key of keys) unsure.add(key);
+    if (arrived === null || !includes(arrived, status.posting)) {
+      for (const key of keys) unsure.set(key, status.posting);
       throw new Error(UNSURE);
     }
   }
   for (const comment of remaining) sent.add(keyOf(markOf(comment)));
-  statuses.set(pullRequest, statusMark);
+  statuses.set(pullRequest, { mark: statusMark, posting: status.posting });
+
+  return true;
 }
 
 /**
@@ -300,8 +332,10 @@ async function postedMarks(gh: Gh, endpoint: string): Promise<Posted> {
   const own = bodies.toString("utf8").split("\n").filter(Boolean).map(outsideFences);
 
   return {
-    marks: new Set(own.flatMap((text) => marksIn(text, MARKER))),
-    statuses: own.flatMap((text) => marksIn(text, STATUS_MARKER)),
+    marks: new Set(own.flatMap((text) => marksIn(text, MARKER)).map(([mark]) => String(mark))),
+    statuses: own
+      .flatMap((text) => marksIn(text, STATUS_MARKER))
+      .map(([mark, posting]) => ({ mark: String(mark), posting: String(posting) })),
   };
 }
 
@@ -324,8 +358,8 @@ function outsideFences(line: string): string {
  * @param marker - 印の形
  * @returns 印
  */
-function marksIn(text: string, marker: RegExp): readonly string[] {
-  return [...text.matchAll(marker)].map(([, mark]) => String(mark));
+function marksIn(text: string, marker: RegExp): readonly (readonly string[])[] {
+  return [...text.matchAll(marker)].map(([, ...values]) => values);
 }
 
 /**
@@ -392,7 +426,7 @@ function statusSections(status: ApprovalStatus, named: number): readonly string[
     `承認した画像: ${approved.length} / ${paths.length} 枚`,
     ...pathList("未承認", pending, named),
     ...pathList("承認", approved, Math.max(0, named - pending.length)),
-    `<!-- vrt-compare-status:${statusMarkOf(status)} -->`,
+    `<!-- vrt-compare-status:${statusMarkOf(status)}:${status.posting} -->`,
   ];
 }
 
@@ -496,14 +530,21 @@ function imageUrl(images: string, pointer: string, path: string): string {
  * @throws 見せた画像から変わっているとき。GitHub に書き込めないとき
  */
 async function attachApproval(sources: ReviewSources, shown: Comparison): Promise<Verdict> {
-  const { gh, repositories, comparison, judge } = sources;
+  const { gh, comparison, judge, pause } = sources;
   const { pullRequest } = shown;
-  const labels = `repos/${repositories.source}/issues/${pullRequest}/labels`;
+  const labels = labelsOf(sources, pullRequest);
   /** ラベルを外す。もう外れていれば、何もしない。 */
-  const remove = () =>
-    write(gh, "DELETE", `${labels}/${APPROVAL_LABEL}`).catch((error: unknown) => {
-      if (!isNotFound(error)) throw error;
-    });
+  const remove = async () => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await write(gh, "DELETE", `${labels}/${APPROVAL_LABEL}`);
+      } catch (error) {
+        if (isNotFound(error)) return;
+        if (attempt === REMOVE_ATTEMPTS || (isRefused(error) && !isThrottled(error))) throw error;
+        await pause();
+      }
+    }
+  };
 
   const current = await comparison(pullRequest);
   if (!isApprovable(shown, current)) {
@@ -603,6 +644,29 @@ async function write(
  */
 function isRefused(error: unknown): boolean {
   return error instanceof Error && "stderr" in error && REFUSED.test(String(error.stderr));
+}
+
+function isThrottled(error: unknown): boolean {
+  return error instanceof Error && "stderr" in error && /\(HTTP 429\)/.test(String(error.stderr));
+}
+
+function includes({ statuses }: Posted, posting: string): boolean {
+  return statuses.some((status) => status.posting === posting);
+}
+
+function commentsOf({ source }: Repositories, pullRequest: number): string {
+  return `repos/${source}/issues/${pullRequest}/comments`;
+}
+
+/**
+ * PR のラベルの位置を作る。
+ *
+ * @param sources - 投稿に使うもの
+ * @param pullRequest - PR の番号
+ * @returns API の位置
+ */
+function labelsOf({ repositories }: ReviewSources, pullRequest: number): string {
+  return `repos/${repositories.source}/issues/${pullRequest}/labels`;
 }
 
 /**

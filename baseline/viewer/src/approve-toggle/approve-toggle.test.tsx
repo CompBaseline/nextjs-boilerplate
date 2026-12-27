@@ -35,11 +35,13 @@ describe("ApproveToggle", () => {
   });
 
   it("Enter を押し続けて届いたものでは、押したことにしない", () => {
-    render(<ApproveToggle accepted={false} disabled={false} onToggle={vi.fn()} />);
+    const onToggle = vi.fn();
+    render(<ApproveToggle accepted={false} disabled={false} onToggle={onToggle} />);
     const button = screen.getByRole("button", { name: "承認（Enter）" });
 
     expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
     expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
     expect(fireEvent.keyDown(button, { key: "Tab", repeat: true })).toBe(true);
+    expect(onToggle).not.toHaveBeenCalled();
   });
 });

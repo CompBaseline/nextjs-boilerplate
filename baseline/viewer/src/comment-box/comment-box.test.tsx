@@ -136,6 +136,11 @@ describe("CommentBox", () => {
           "前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。",
         ),
       ).toHaveLength(outdated ? 1 : 0);
+      expect(field()).toHaveAccessibleDescription(
+        outdated
+          ? "前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。"
+          : "",
+      );
       expect((await axe(container)).violations).toEqual([]);
     },
   );

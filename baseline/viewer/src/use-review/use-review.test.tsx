@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ImageChange } from "../../../lib/comparison";
 import {
+  dropSent,
   EMPTY_REVIEW,
   markSeen,
+  outgoingComments,
   type Review,
   removeComment,
   setAccepted,
@@ -63,7 +65,11 @@ describe("useReview", () => {
     const shown = open();
     expect(shown.result.current).toMatchObject({ review: EMPTY_REVIEW, saved: true });
 
+    const stored = () => JSON.parse(window.localStorage.getItem(`${KEY}a.png`) ?? "{}");
     write(shown, image, "余");
+    expect(stored().comments.text).toBe("余");
+    write(shown, image, "余白");
+    expect(stored().comments.text).toBe("余白");
     write(shown, other, "追加");
     change(shown, (review) => removeComment(review, other));
     change(shown, (review) => markSeen(setAccepted(review, image, true), image));
@@ -71,7 +77,7 @@ describe("useReview", () => {
     shown.unmount();
 
     expect(review.comments["a.png"]).toEqual({
-      text: "余",
+      text: "余白",
       before: { pointer: "p1", sha: "x1" },
       after: { pointer: "p2", sha: "x2" },
     });
@@ -104,6 +110,18 @@ describe("useReview", () => {
     write(second, other, "追加");
 
     expect(Object.keys(open().result.current.review.comments).sort()).toEqual(["a.png", "b.png"]);
+  });
+
+  it("別のタブが同じ画像を書き直していれば、知らせが届く前の片付けでも、その文を消さない", () => {
+    const [first, second] = [open(), open()];
+    write(first, image, "余白");
+    const sent = outgoingComments(first.result.current.review, [image]);
+    write(second, image, "余白が違う");
+
+    change(first, (review) => dropSent(review, sent));
+
+    expect(open().result.current.review.comments["a.png"]?.text).toBe("余白が違う");
+    expect(first.result.current.review.comments["a.png"]?.text).toBe("余白が違う");
   });
 
   it("別のタブで変えた画像だけを取り込み、自分では書き戻さない", () => {

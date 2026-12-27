@@ -32,7 +32,7 @@ export function ComparisonView({
   onPosted,
   onHelp,
 }: ComparisonViewProps) {
-  const { comparison, repository, readOnlyReason } = opened;
+  const { comparison, repository, readOnlyReason, statusPosted } = opened;
   const { images, pullRequest } = comparison;
   const [selected, setSelected] = useState(0);
   const state = useReview(repository, pullRequest);
@@ -65,6 +65,7 @@ export function ComparisonView({
         open={posting}
         readOnlyReason={readOnlyReason}
         review={review}
+        statusPosted={statusPosted}
       />
     </>
   );

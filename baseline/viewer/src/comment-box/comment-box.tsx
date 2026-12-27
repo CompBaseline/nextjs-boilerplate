@@ -44,6 +44,7 @@ export function CommentBox({
 }: CommentBoxProps) {
   const [writing, setWriting] = useState(false);
   const id = useId();
+  const outdatedId = useId();
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -60,7 +61,7 @@ export function CommentBox({
           </span>
         )}
         {outdated ? (
-          <span className="text-warning text-xs">
+          <span className="text-warning text-xs" id={outdatedId}>
             前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。
           </span>
         ) : null}
@@ -88,6 +89,7 @@ export function CommentBox({
       </div>
       <div className="relative">
         <Textarea
+          aria-describedby={outdated ? outdatedId : undefined}
           className="field-sizing-fixed block h-20 min-h-0 resize-none"
           id={id}
           onBlur={(event) => {

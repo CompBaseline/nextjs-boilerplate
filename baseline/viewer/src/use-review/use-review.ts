@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 
 import { EMPTY_REVIEW, type Review } from "../review/review";
@@ -42,13 +42,11 @@ export function useReview(repository: string, pullRequest: number): ReviewState 
   const prefix = `vrt-compare-review:${repository}#${pullRequest}:`;
   const [review, setReview] = useState(() => readReview(prefix));
   const [saved, setSaved] = useState(() => isAllSaved(prefix));
-  const latest = useRef(review);
 
   const changeReview = useCallback<ChangeReview>(
     (change) => {
-      const previous = latest.current;
+      const previous = readReview(prefix);
       const next = change(previous);
-      latest.current = next;
       for (const path of pathsIn(previous, next)) {
         const text = JSON.stringify(entryAt(next, path));
         if (text !== JSON.stringify(entryAt(previous, path))) {
@@ -71,8 +69,7 @@ export function useReview(repository: string, pullRequest: number): ReviewState 
       if (!key?.startsWith(prefix) || unsaved.has(key)) return;
       const changed = parseEntry(newValue);
       if (changed === null) return;
-      latest.current = withEntry(latest.current, key.slice(prefix.length), changed);
-      setReview(latest.current);
+      setReview((current) => withEntry(current, key.slice(prefix.length), changed));
     };
     window.addEventListener("storage", follow);
 
