@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -301,6 +301,17 @@ describe("UploadPreview", () => {
     expect(screen.queryByRole("button", { name: /を再試行する$/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "cover.png を取り消す" })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent("cover.png を送信しました");
+  });
+
+  it("Enter を押し続けたときの繰り返しでは、取り消しを押させない", () => {
+    render(<UploadPreview items={ITEMS} onRemove={vi.fn()} />);
+
+    const button = screen.getByRole("button", { name: "cover.png を取り消す" });
+    const accepted = (init: KeyboardEventInit) => fireEvent.keyDown(button, init);
+
+    expect(accepted({ key: "Enter", repeat: true })).toBe(false);
+    expect(accepted({ key: "Enter", repeat: false })).toBe(true);
+    expect(accepted({ key: "Tab", repeat: true })).toBe(true);
   });
 
   it("取り消しを出していなければ、focus を件そのものへ移す", async () => {

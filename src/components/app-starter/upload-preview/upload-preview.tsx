@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, KeyboardEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Attachment,
@@ -39,6 +39,16 @@ function retryStatusOf({ name, state }: UploadPreviewItem): string {
     default:
       return "";
   }
+}
+
+/**
+ * Enter を押し続けたときの繰り返しでは押させない。再試行から focus が移ってきたときに、まだ離して
+ * いない Enter が、送り終えた件を取り消すためである。
+ *
+ * @param event - 取り消しの button の keydown。
+ */
+function ignoreHeldEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
 /**
@@ -200,6 +210,7 @@ function UploadPreviewRow({
               aria-label={`${item.name} を取り消す`}
               disabled={pending}
               onClick={remove}
+              onKeyDown={ignoreHeldEnter}
               ref={removeRef}
               type="button"
             >
