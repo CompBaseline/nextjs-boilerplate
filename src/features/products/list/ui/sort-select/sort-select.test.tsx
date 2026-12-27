@@ -13,12 +13,22 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 
+import type { ProductListSelection } from "../../../facade/list-url/list-url";
+import { ProductFilterDraftProvider } from "../../filter-draft";
 import { ProductSortSelect } from "./sort-select";
 
 const OPTIONS: readonly FilterOption[] = [
   { value: "", label: "新着順" },
   { value: "publishedAt", label: "古い順" },
 ];
+
+function Sort({ selection }: { selection: ProductListSelection }) {
+  return (
+    <ProductFilterDraftProvider selection={selection}>
+      <ProductSortSelect options={OPTIONS} />
+    </ProductFilterDraftProvider>
+  );
+}
 
 /**
  * 並び替えのセレクトボックスを取得する。
@@ -35,7 +45,7 @@ describe("ProductSortSelect", () => {
   });
 
   it("選んだ時点で一覧の URL へ移る", async () => {
-    render(<ProductSortSelect options={OPTIONS} selection={{}} />);
+    render(<Sort selection={{}} />);
 
     await userEvent.selectOptions(field(), "publishedAt");
 
@@ -44,12 +54,7 @@ describe("ProductSortSelect", () => {
   });
 
   it("いま効いている他の条件を引き継ぐ", async () => {
-    render(
-      <ProductSortSelect
-        options={OPTIONS}
-        selection={{ [FILTER_KEY.KEYWORD]: "鞄", [FILTER_KEY.CATEGORY]: "10" }}
-      />,
-    );
+    render(<Sort selection={{ [FILTER_KEY.KEYWORD]: "鞄", [FILTER_KEY.CATEGORY]: "10" }} />);
 
     await userEvent.selectOptions(field(), "publishedAt");
 
@@ -59,21 +64,19 @@ describe("ProductSortSelect", () => {
   });
 
   it("いま効いている並びを選択状態にする", () => {
-    render(
-      <ProductSortSelect options={OPTIONS} selection={{ [FILTER_KEY.SORT]: "publishedAt" }} />,
-    );
+    render(<Sort selection={{ [FILTER_KEY.SORT]: "publishedAt" }} />);
 
     expect(field()).toHaveValue("publishedAt");
   });
 
   it("並びの指定が無ければ既定の並びを選択状態にする", () => {
-    render(<ProductSortSelect options={OPTIONS} selection={{}} />);
+    render(<Sort selection={{}} />);
 
     expect(field()).toHaveValue("");
   });
 
   it("読み進めた位置を持ち越さない", async () => {
-    render(<ProductSortSelect options={OPTIONS} selection={{ after: "cursor-1", first: "48" }} />);
+    render(<Sort selection={{ after: "cursor-1", first: "48" }} />);
 
     await userEvent.selectOptions(field(), "publishedAt");
 
@@ -81,9 +84,7 @@ describe("ProductSortSelect", () => {
   });
 
   it("既定の並びは URL に載せない", async () => {
-    render(
-      <ProductSortSelect options={OPTIONS} selection={{ [FILTER_KEY.SORT]: "publishedAt" }} />,
-    );
+    render(<Sort selection={{ [FILTER_KEY.SORT]: "publishedAt" }} />);
 
     await userEvent.selectOptions(field(), "");
 
@@ -91,7 +92,7 @@ describe("ProductSortSelect", () => {
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<ProductSortSelect options={OPTIONS} selection={{}} />);
+    const { container } = render(<Sort selection={{}} />);
 
     expect((await axe(container)).violations).toEqual([]);
   });

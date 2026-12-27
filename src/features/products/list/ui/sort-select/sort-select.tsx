@@ -1,24 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { type ChangeEvent, useCallback, useId, useTransition } from "react";
+import { type ChangeEvent, useCallback, useId } from "react";
 
 import { Label } from "@/components/design-system/form/label/label";
 import { SelectNative } from "@/components/design-system/form/select-native/select-native";
-import {
-  FILTER_KEY,
-  type ProductListSelection,
-  toProductListHref,
-  toSelectedValue,
-} from "../../../facade/list-url/list-url";
+import { FILTER_KEY, toSelectedValue } from "../../../facade/list-url/list-url";
+import { useProductFilterDraft } from "../../filter-draft";
 import type { FilterOption } from "../../query";
 
 /** `ProductSortSelect` の props。 */
 export type ProductSortSelectProps = {
   /** 選べる並び順。 */
   options: readonly FilterOption[];
-  /** いま効いている条件。並び替え以外もそのまま引き継ぐ。 */
-  selection: ProductListSelection;
 };
 
 /**
@@ -29,20 +22,15 @@ export type ProductSortSelectProps = {
  *
  * `select` を使い、小さい画面でも端末の標準の選択 UI を利用できるようにします。
  */
-export function ProductSortSelect({ options, selection }: ProductSortSelectProps) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+export function ProductSortSelect({ options }: ProductSortSelectProps) {
+  const { requested, pending, sort } = useProductFilterDraft();
   const fieldId = useId();
 
   const change = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => {
-      const next = toProductListHref({ ...selection, [FILTER_KEY.SORT]: event.target.value });
-
-      startTransition(() => {
-        router.push(next);
-      });
+      sort(event.target.value);
     },
-    [router, selection],
+    [sort],
   );
 
   return (
@@ -51,10 +39,10 @@ export function ProductSortSelect({ options, selection }: ProductSortSelectProps
         並び替え
       </Label>
       <SelectNative
-        disabled={pending}
+        aria-busy={pending}
         id={fieldId}
         onChange={change}
-        value={toSelectedValue(selection, FILTER_KEY.SORT)}
+        value={toSelectedValue(requested, FILTER_KEY.SORT)}
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>

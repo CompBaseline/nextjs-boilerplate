@@ -62,7 +62,7 @@ export const ProductListView = withScreenSpan(
               <FilterBar label="商品の検索と絞り込み">
                 <FilterBarControls className="justify-between">
                   <ProductKeywordField selection={selection} />
-                  <ProductSortSelect options={sortOptions} selection={selection} />
+                  <ProductSortSelect options={sortOptions} />
                 </FilterBarControls>
                 <div className="flex items-end justify-between gap-4">
                   <FilterBarActiveFilters className="min-w-0 flex-1">

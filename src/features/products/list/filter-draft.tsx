@@ -7,6 +7,7 @@ import {
   use,
   useCallback,
   useMemo,
+  useOptimistic,
   useState,
   useTransition,
 } from "react";
@@ -30,12 +31,16 @@ const FIELD_KEYS: readonly string[] = [
 export type FilterDraft = {
   /** いま組み立てている条件。 */
   readonly draft: ProductListSelection;
+  /** 一覧へ反映しようとしている条件。取得を待っていなければ、いま一覧に効いている条件。 */
+  readonly requested: ProductListSelection;
   /** 反映の取得が終わっていないか。 */
   readonly pending: boolean;
   /** 条件を差し替える。一覧はまだ変わらない。 */
   readonly change: (next: ProductListSelection) => void;
   /** 条件を差し替え、そのまま一覧へ反映する。 */
   readonly commit: (next: ProductListSelection) => void;
+  /** 並び順だけを差し替え、そのまま一覧へ反映する。確定していない入力は反映しない。 */
+  readonly sort: (order: string) => void;
   /** 入力欄が受け持つ条件をすべて外す。 */
   readonly clear: () => void;
   /** 組み立てた条件を一覧へ反映する。履歴を 1 つ積む。 */
@@ -92,6 +97,7 @@ export function ProductFilterDraftProvider({
   const appliedHref = toProductListHref(selection);
   const [knownHref, setKnownHref] = useState(appliedHref);
   const [draft, setDraft] = useState(selection);
+  const [requested, showRequested] = useOptimistic(selection);
 
   if (knownHref !== appliedHref) {
     setKnownHref(appliedHref);
@@ -101,6 +107,8 @@ export function ProductFilterDraftProvider({
   const navigate = useCallback(
     (next: ProductListSelection, inPlace = false) => {
       startTransition(() => {
+        showRequested(next);
+
         const href = toProductListHref(next);
 
         if (inPlace) {
@@ -112,7 +120,7 @@ export function ProductFilterDraftProvider({
         router.push(href);
       });
     },
-    [router],
+    [router, showRequested],
   );
 
   const change = useCallback((next: ProductListSelection) => {
@@ -125,6 +133,14 @@ export function ProductFilterDraftProvider({
       navigate(next);
     },
     [navigate],
+  );
+
+  const sort = useCallback(
+    (order: string) => {
+      setDraft((current) => ({ ...current, [FILTER_KEY.SORT]: order }));
+      navigate({ ...requested, [FILTER_KEY.SORT]: order });
+    },
+    [navigate, requested],
   );
 
   const clear = useCallback(() => {
@@ -143,8 +159,8 @@ export function ProductFilterDraftProvider({
   }, [draft, navigate]);
 
   const value = useMemo(
-    () => ({ draft, pending, change, commit, clear, apply, applyInPlace }),
-    [draft, pending, change, commit, clear, apply, applyInPlace],
+    () => ({ draft, requested, pending, change, commit, sort, clear, apply, applyInPlace }),
+    [draft, requested, pending, change, commit, sort, clear, apply, applyInPlace],
   );
 
   return <FilterDraftContext value={value}>{children}</FilterDraftContext>;
