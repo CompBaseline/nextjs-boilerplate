@@ -25,6 +25,7 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { CHECKOUT_PATH } from "@/features/checkout/facade/paths/paths";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "@/features/checkout/form-fields";
 import {
+  type ContentChangedState,
   NOTHING_TO_ORDER_MESSAGE,
   PLACE_ORDER_CONFLICT,
   type PlaceOrderFormState,
@@ -211,13 +212,7 @@ export async function reserveOrderAction(
   }
 
   if (changesSinceShown(shownLines, cart.lines).length > 0) {
-    revalidatePath(CHECKOUT_PATH);
-
-    return rejected({
-      status: "error",
-      formError: CONTENT_CHANGED_MESSAGE,
-      contentChanged: true,
-    });
+    return rejected(contentChangedState());
   }
 
   if (shownLines.length === 0) {
@@ -244,7 +239,7 @@ export async function reserveOrderAction(
  * 記録した購入を確定する。
  *
  * @remarks
- * **前の購入を確かめる送り直しでは、いまのカートから明細を組みます。** 記録した明細と違えば送りません。
+ * **明細は、送る直前のカートから組みます。** 記録した明細と違えば送りません。
  *
  * **クーポンを理由に拒まれたら、候補を取り直してから返します。** 拒まれたクーポンは取り直した候補に
  * 並びません（[機能要件](../../../../docs/spec/route/shop/checkout/page.function.md#submitting-the-order)）。
@@ -253,46 +248,64 @@ export async function reserveOrderAction(
  * 内容を持たず、被せた overlay の中から確定したときは、その overlay が積んだ 1 件が戻り先として残ります。
  *
  * @param ticket - 記録した送信を指す値
- * @param formData - 送信された入力。前の購入を確かめるなら null
  * @returns 確定の失敗。成立したら完了画面へ移るため、戻らない
  */
 export async function sendOrderAction(
   ticket: SubmissionTicket,
-  formData: FormData | null,
 ): Promise<SendReply<PlaceOrderFormState>> {
   const recorded = readTicket(ticket);
   if (recorded === null) return UNREADABLE;
 
-  const lines = await linesToOrder(formData);
-  if (!lines.ok) return { status: "failed", state: lines.state, view: null };
-
-  const digest = await linesDigestOf(lines.lines);
+  const ordered: {
+    lines: readonly ShownLine[];
+    purchaseId: string | null;
+    unsent: UnsentOrder | null;
+  } = { lines: [], purchaseId: null, unsent: null };
   const result = await sendRecorded<OrderState>(ORDER, recorded, {
-    hasSameContent: (content) => new Map(content).get(LINES_CONTENT) === digest,
     run: async (send, content) => {
-      const couponId = new Map(content).get(COUPON_CONTENT);
+      const recordedContent = new Map(content);
+      const couponId = recordedContent.get(COUPON_CONTENT);
+      const lines = await linesToOrder(recordedContent.get(LINES_CONTENT));
+      if (lines.status !== "ready") {
+        ordered.unsent = lines;
+
+        return lines.state;
+      }
+
+      ordered.lines = lines.lines;
 
       try {
-        return succeededActionState(
-          await createPurchase(
-            lines.lines,
-            send,
-            couponId === undefined ? null : toCouponId(couponId),
-          ),
+        const purchaseId = await createPurchase(
+          lines.lines,
+          send,
+          couponId === undefined ? null : toCouponId(couponId),
         );
+        ordered.purchaseId = purchaseId;
+
+        return succeededActionState(purchaseId);
       } catch (error) {
         return purchaseFailureState(error);
       }
     },
-    receiptOf: (state) => (state.status === "success" ? state.value : null),
+    receiptOf: () => ordered.purchaseId,
   });
+  const { lines, unsent } = ordered;
+
+  if (result.status === "failed" && unsent !== null) {
+    if (unsent.status === "changed" && result.isResent) {
+      return { status: "stopped", stop: "content-changed", view: result.view };
+    }
+
+    return { status: "failed", state: unsent.state, view: result.view };
+  }
+
   const reply = toSendReply(result, PLACE_ORDER_CONFLICT, CHECKOUT_PATH);
 
   if (reply.status !== "completed" || reply.state.status !== "success") {
     return reply;
   }
 
-  await removeOrderedLines(lines.lines);
+  await removeOrderedLines(lines);
 
   // 経路を 1 つ指定しても外枠は古いままなので、layout の段で無効にする。買った直後の画面に、
   // 買った物が残って見えることになる。
@@ -323,25 +336,42 @@ function rejected(state: PlaceOrderFormState): ReserveReply<PlaceOrderFormState>
   return { status: "rejected", state };
 }
 
+/** 明細を揃えられず、送らなかった購入。 */
+type UnsentOrder =
+  | { readonly status: "changed"; readonly state: OrderState & ContentChangedState }
+  | { readonly status: "unread"; readonly state: OrderState };
+
 /**
- * 購入に載せる明細を揃える。
+ * 購入に載せる明細を、いまのカートから組む。
  *
- * @param formData - 送信された入力。無ければ、いまのカートから組む
- * @returns 明細。カートを読めなければ、その失敗
+ * @param digest - 記録した明細の照合値
+ * @returns 明細。記録と違うか、カートを読めなければ、その理由
  */
 async function linesToOrder(
-  formData: FormData | null,
-): Promise<
-  | { readonly ok: true; readonly lines: readonly ShownLine[] }
-  | { readonly ok: false; readonly state: PlaceOrderFormState }
-> {
-  if (formData instanceof FormData) {
-    return { ok: true, lines: parseShownLines(formData.get(SHOWN_LINES_FIELD)) ?? [] };
-  }
+  digest: string | undefined,
+): Promise<{ readonly status: "ready"; readonly lines: readonly ShownLine[] } | UnsentOrder> {
+  let lines: readonly ShownLine[];
 
   try {
-    return { ok: true, lines: shownLinesOf((await getSignedInCart()).lines) };
+    lines = shownLinesOf((await getSignedInCart()).lines);
   } catch (error) {
-    return { ok: false, state: unsentFailureState(error) };
+    return { status: "unread", state: unsentFailureState(error) };
   }
+
+  if ((await linesDigestOf(lines)) !== digest) {
+    return { status: "changed", state: contentChangedState() };
+  }
+
+  return { status: "ready", lines };
+}
+
+/**
+ * 画面で見せた内容がカートと違うことを、画面へ返す状態にする。画面を取り直させる。
+ *
+ * @returns 違いで止まったことを伝える失敗
+ */
+function contentChangedState(): ContentChangedState {
+  revalidatePath(CHECKOUT_PATH);
+
+  return { status: "error", formError: CONTENT_CHANGED_MESSAGE, contentChanged: true };
 }

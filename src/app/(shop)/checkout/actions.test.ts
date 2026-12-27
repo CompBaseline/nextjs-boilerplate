@@ -409,26 +409,34 @@ describe("sendOrderAction", () => {
   it("記録した送信を指す値を読めなければ、送らずに止める", async () => {
     const ticket = JSON.parse("{}");
 
-    expect(await sendOrderAction(ticket, formDataOf())).toMatchObject({ stop: "record-missing" });
+    expect(await sendOrderAction(ticket)).toMatchObject({ stop: "record-missing" });
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["送信に明細が載っていなければ", () => new FormData()],
-    [
-      "記録した後に送信の明細が変わっていれば",
-      () => formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines([WATCH_LINE]) }),
-    ],
-  ])("%s、送らずに止める", async (_, formDataFrom) => {
-    const reserved = await reserveOrderAction(SCREEN, formDataOf());
-    if (reserved.status !== "reserved") throw new Error("記録できませんでした");
+  it("記録した後にカートの明細が変わっていれば、送らずに記録を消し、違いで止まったことを返す", async () => {
+    const { reply } = await run(formDataOf(), () =>
+      getSignedInCart.mockResolvedValue({ ...ORDERABLE_CART, lines: [WATCH_LINE] }),
+    );
 
-    expect(
-      await sendOrderAction(
-        { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt },
-        formDataFrom(),
-      ),
-    ).toMatchObject({ status: "stopped", stop: "content-changed" });
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: { status: "error", contentChanged: true },
+      view: { state: "none" },
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+  });
+
+  it("記録した後にカートを読めなければ、送らずに記録を消し、理由を分類を付けずに返す", async () => {
+    const { reply } = await run(formDataOf(), () =>
+      getSignedInCart.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE)),
+    );
+
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+      view: { state: "none" },
+    });
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
@@ -452,7 +460,7 @@ describe("sendOrderAction", () => {
     expect((await run({ ref })).reply).toEqual({
       status: "failed",
       state: failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
-      view: null,
+      view: expect.objectContaining({ state: "sent", ref }),
     });
     expect(createPurchase).not.toHaveBeenCalled();
     expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved" });

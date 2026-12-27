@@ -387,6 +387,19 @@ describe("createPurchase", () => {
     await expect(requests[0]?.json()).resolves.toEqual({ details: orderLines });
   });
 
+  it("明細の並び順が違っても、同じ本文を送る", async () => {
+    const requests = serveWrite("post", PURCHASES_URL, wireCreated);
+    const lines = [
+      ...orderLines,
+      { productId: toProductId("0195f0c2-0000-7000-8000-000000000002"), quantity: 1 },
+    ];
+
+    await createPurchase(lines, await recordedSend("idempotency-key"), null);
+    await createPurchase(lines.toReversed(), await recordedSend("idempotency-key"), null);
+
+    expect(await requests[1]?.text()).toBe(await requests[0]?.text());
+  });
+
   it("クーポンを指定すると本文に載せる", async () => {
     const requests = serveWrite("post", PURCHASES_URL, wireCreated);
 

@@ -212,14 +212,12 @@ export function reserve(
  * @param records - 1 つの操作の記録
  * @param viewer - 送る人と時刻
  * @param request - 送ろうとしている送信
- * @param hasSameContent - 記録した内容と、いま送る内容が同じか
  * @returns 送る送信の記録。止めたなら、その理由と、消す記録
  */
 export function clear(
   records: readonly SubmissionRecord[],
   viewer: Viewer,
   request: SubmissionRequest,
-  hasSameContent: (content: RecordContent) => boolean,
 ): Clearance {
   const reading = read(records, viewer);
   if (reading.completed.some(({ ref }) => ref === request.ref)) return halted("already-completed");
@@ -230,12 +228,12 @@ export function clear(
 
   const withdrawal = sent.resent ? NO_CHANGE : { add: [], remove: [sent] };
   if (reading.unsettled.length > 1) return { stop: "collided", change: withdrawal };
+  if (sent.resent && ranBeside(reading, sent)) return halted("unsettled");
   if (isOutdated(reading, request)) return { stop: "outdated", change: withdrawal };
   if (isExpired(sent, viewer.now)) return halted("expired");
-  if (ranBeside(reading, sent, sent.resent ? [] : request.known)) {
+  if (ranBeside(reading, sent, request.known)) {
     return { stop: "collided-with-completed", change: withdrawal };
   }
-  if (!hasSameContent(sent.content)) return halted("content-changed");
 
   return { stop: null, record: sent };
 }

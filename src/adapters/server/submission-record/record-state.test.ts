@@ -76,8 +76,6 @@ const ended = (ref: string, over: Partial<EndedRecord> = {}): EndedRecord => ({
   ...over,
 });
 
-const always = () => true;
-
 describe("expiresAt", () => {
   // ----- 正常系 -----
   it("記録の時刻から 30 日後を返す", () => {
@@ -302,10 +300,10 @@ describe("reserve", () => {
 
 describe("clear", () => {
   // ----- 正常系 -----
-  it("自分の回の記録が届いていて、内容が同じなら、その記録を返す", () => {
+  it("自分の回の記録が届いていれば、その記録を返す", () => {
     const record = sent("A", { content: [["code", "X"]] });
 
-    expect(clear([record], ME, request("A"), (content) => content[0]?.[1] === "X")).toEqual({
+    expect(clear([record], ME, request("A"))).toEqual({
       stop: null,
       record,
     });
@@ -318,38 +316,53 @@ describe("clear", () => {
     ["別の回の記録しか無い", [sent("A", { attempt: "a2" })], "record-missing"],
     ["送り直せる時間を過ぎている", [sent("A", { at: NOW - RESEND_LIMIT_MS })], "expired"],
   ] as const)("%s なら、記録を変えずに止める", (_, records, stop) => {
-    expect(clear(records, ME, request("A"), always)).toEqual({ stop, change: NOTHING });
-  });
-
-  it("内容が違えば、記録を変えずに止める", () => {
-    expect(clear([sent("A")], ME, request("A"), () => false)).toEqual({
-      stop: "content-changed",
-      change: NOTHING,
-    });
+    expect(clear(records, ME, request("A"))).toEqual({ stop, change: NOTHING });
   });
 
   it.each([
-    ["別の送信と並んだ", sent("B"), request("A"), "collided"],
-    ["画面の知らない成立がある", shown("B"), request("A", { stopsOutdated: true }), "outdated"],
-    ["押した後に別の操作が成立した", shown("B"), request("A"), "collided-with-completed"],
-  ] as const)("%s なら止め、最初の回なら自分の記録を消す", (_, other, asked, stop) => {
+    ["別の送信と並んだ", sent("B"), request("A"), "collided", "collided"],
+    [
+      "画面の知らない成立がある",
+      shown("B"),
+      request("A", { stopsOutdated: true }),
+      "outdated",
+      "unsettled",
+    ],
+    [
+      "押した後に別の操作が成立した",
+      shown("B"),
+      request("A"),
+      "collided-with-completed",
+      "unsettled",
+    ],
+  ] as const)("%s なら止め、最初の回なら自分の記録を消す", (_, other, asked, stop, stopAgain) => {
     const first = sent("A");
     const again = sent("A", { resent: true });
 
-    expect(clear([first, other], ME, asked, always)).toEqual({
+    expect(clear([first, other], ME, asked)).toEqual({
       stop,
       change: { add: [], remove: [first] },
     });
-    expect(clear([again, other], ME, asked, always)).toEqual({ stop, change: NOTHING });
+    expect(clear([again, other], ME, asked)).toEqual({ stop: stopAgain, change: NOTHING });
+  });
+
+  it("送り直した後に、画面の知らない成立を見せていても、送る前からあった成立なら、古い画面として止め、了承した後は続ける", () => {
+    const again = sent("A", { resent: true, seenThen: ["B"] });
+
+    expect(clear([again, shown("B")], ME, request("A", { stopsOutdated: true }))).toEqual({
+      stop: "outdated",
+      change: NOTHING,
+    });
+    expect(
+      clear([again, shown("B")], ME, request("A", { stopsOutdated: true, known: ["B"] })),
+    ).toEqual({ stop: null, record: again });
   });
 
   it("画面が知っている成立は、最初の回なら止める理由にしない。送り直しなら止める", () => {
     const asked = request("A", { known: ["B"] });
 
-    expect(clear([sent("A"), shown("B")], ME, asked, always).stop).toBeNull();
-    expect(clear([sent("A", { resent: true }), shown("B")], ME, asked, always).stop).toBe(
-      "collided-with-completed",
-    );
+    expect(clear([sent("A"), shown("B")], ME, asked).stop).toBeNull();
+    expect(clear([sent("A", { resent: true }), shown("B")], ME, asked).stop).toBe("unsettled");
   });
 });
 
@@ -865,7 +878,7 @@ const sendMoves = (
   const { person, now } = world;
   const { key } = tab;
   const asked = request(key, { attempt: tab.attempt, known: tab.known, stopsOutdated });
-  const clearance = clear([...world.jar.values()], { person, now }, asked, always);
+  const clearance = clear([...world.jar.values()], { person, now }, asked);
   const answered = (reply: Pick<Reply, "change" | "phase" | "renewsKey">) => ({
     replies: [...world.replies, { ...reply, tab: index, ref: key, reserves: false }],
     tabs: withTab(world, index, { phase: "waiting" }),

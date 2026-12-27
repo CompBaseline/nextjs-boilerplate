@@ -292,7 +292,9 @@ export async function createPurchase(
     method: "POST",
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
-      details: lines.map(({ productId, quantity }) => ({ productId, quantity })),
+      details: lines
+        .map(({ productId, quantity }) => ({ productId, quantity }))
+        .toSorted((a, b) => (a.productId < b.productId ? -1 : 1)),
       ...(couponId === null ? {} : { couponId }),
     } satisfies PurchasesPostRequest,
     idempotent: true,

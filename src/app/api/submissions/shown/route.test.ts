@@ -56,7 +56,6 @@ const complete = async () => {
     OPERATION,
     { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt },
     {
-      hasSameContent: () => true,
       run: async (send: RecordedSend) => {
         send.onAttempt("sent");
         send.onAttempt("completed");

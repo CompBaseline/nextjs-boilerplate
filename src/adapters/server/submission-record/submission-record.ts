@@ -78,8 +78,6 @@ export type SendResult<T> =
 
 /** 記録した送信を、接続先へ送る手順。 */
 export type SendSteps<T> = {
-  /** 記録した内容と、いま送る内容が同じか。記録した内容をそのまま送るなら、要らない。 */
-  readonly hasSameContent?: (content: RecordContent) => boolean;
   /** 接続先へ送る。成立の後始末は含めない。 */
   readonly run: (send: RecordedSend, content: RecordContent) => Promise<T>;
   /** 成立の応答から、控えの番号を読む。 */
@@ -88,8 +86,6 @@ export type SendSteps<T> = {
 
 /** 記録した送信だけが持つ、冪等キーと観測の口。この区画の外では作れない。 */
 export type RecordedSend = Observation;
-
-const sendsAsRecorded = () => true;
 
 class Observation {
   readonly idempotencyKey: string;
@@ -179,12 +175,11 @@ export async function sendRecorded<T>(
   const desk = await openDesk(operation, ticket.person);
   if (desk.kind === "halted") return desk.halt;
 
-  const cleared = state.clear(
-    desk.records,
-    desk.viewer,
-    { ...ticket, key: "", stopsOutdated: operation.stopsOutdated },
-    steps.hasSameContent ?? sendsAsRecorded,
-  );
+  const cleared = state.clear(desk.records, desk.viewer, {
+    ...ticket,
+    key: "",
+    stopsOutdated: operation.stopsOutdated,
+  });
   if (cleared.stop !== null) {
     await desk.apply(cleared.change);
 
@@ -335,9 +330,25 @@ async function openDesk(
  */
 function createDesk(operation: string, viewer: Viewer, jar: RecordJar): Desk {
   let all = jar.records;
+  /**
+   * この操作の記録だけを、いまの組から取り出す。
+   *
+   * @returns この操作の記録
+   */
   const ownRecords = () =>
     all.filter((stored) => stored.operation === operation).map(({ record }) => record);
+  /**
+   * 画面に見せる状態を、いまの組から読む。
+   *
+   * @param preferredRef - 2 つ以上あるときに先に見る操作
+   * @returns いまの状態
+   */
   const view = (preferredRef?: string) => state.viewOf(ownRecords(), viewer, preferredRef);
+  /**
+   * 記録をブラウザへ書き、いまの組も同じものに替える。
+   *
+   * @param next - 置き直す、すべての操作の記録
+   */
   const replace = async (next: readonly StoredRecord[]) => {
     await writeRecords(jar, next, viewer.now);
     all = next;
@@ -435,6 +446,12 @@ async function trimToLimit(
   records: readonly StoredRecord[],
   sending: readonly SubmissionRecord[],
 ): Promise<readonly StoredRecord[] | null> {
+  /**
+   * いまも、成立を見せた後も、合わせた上限に収まるか。
+   *
+   * @param all - すべての操作の記録
+   * @returns 収まれば true
+   */
   const isWithinLimit = async (all: readonly StoredRecord[]) =>
     (await sizeOf(all)) <= TOTAL_LIMIT &&
     (await sizeOf(afterShown(desk, all, sending))) <= TOTAL_LIMIT;

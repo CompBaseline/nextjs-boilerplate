@@ -73,8 +73,7 @@ const reporting =
 const send = (
   ticket: Awaited<ReturnType<typeof reserved>>,
   ...reports: readonly AttemptReport[]
-): Promise<SendResult<string>> =>
-  sendRecorded(TRANSFER, ticket, { hasSameContent: () => true, run: reporting(...reports) });
+): Promise<SendResult<string>> => sendRecorded(TRANSFER, ticket, { run: reporting(...reports) });
 
 const shown = (operation: string, person: string, at: number, replaced = 8): StoredRecord => {
   const record: ShownRecord = {
@@ -285,7 +284,6 @@ describe("sendRecorded", () => {
     const run = vi.fn(reporting("sent", "completed"));
 
     const result = await sendRecorded(TRANSFER, ticket, {
-      hasSameContent: () => true,
       run,
       receiptOf: () => "R-1",
     });
@@ -319,7 +317,6 @@ describe("sendRecorded", () => {
     const ticket = await reserved();
 
     await sendRecorded(TRANSFER, ticket, {
-      hasSameContent: () => true,
       run: reporting("sent", "completed"),
       receiptOf: () => receipt,
     });
@@ -378,7 +375,7 @@ describe("sendRecorded", () => {
     const run = vi.fn(reporting());
     identifyPerson.mockResolvedValue(person);
 
-    expect(await sendRecorded(TRANSFER, ticket, { hasSameContent: () => true, run })).toEqual(halt);
+    expect(await sendRecorded(TRANSFER, ticket, { run })).toEqual(halt);
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -387,23 +384,22 @@ describe("sendRecorded", () => {
     jar.clear();
     const run = vi.fn(reporting());
 
-    expect(await sendRecorded(TRANSFER, ticket, { hasSameContent: () => true, run })).toMatchObject(
-      { stop: "record-missing", view: { state: "none" } },
-    );
+    expect(await sendRecorded(TRANSFER, ticket, { run })).toMatchObject({
+      stop: "record-missing",
+      view: { state: "none" },
+    });
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("内容が記録と違えば、送らずに記録を残す", async () => {
+  it("送る手順が何も送らずに終えたら、記録を消す", async () => {
     const ticket = await reserved();
-    const hasSameContent = vi.fn(() => false);
-    const run = vi.fn(reporting());
 
-    expect(await sendRecorded(TRANSFER, ticket, { hasSameContent, run })).toMatchObject({
-      stop: "content-changed",
+    expect(await sendRecorded(TRANSFER, ticket, { run: reporting() })).toMatchObject({
+      status: "failed",
+      isOpen: false,
+      view: { state: "none" },
     });
-    expect(hasSameContent).toHaveBeenCalledExactlyOnceWith(CONTENT.content);
-    expect(run).not.toHaveBeenCalled();
-    expect(await kinds()).toEqual(["sent"]);
+    expect(await kinds()).toEqual([]);
   });
 
   it.each([
@@ -415,7 +411,7 @@ describe("sendRecorded", () => {
     const ticket = await reserved(operation, { known: [other.record.ref] });
     const run = vi.fn(reporting("sent", "completed"));
 
-    await sendRecorded(operation, { ...ticket, known: [] }, { hasSameContent: () => true, run });
+    await sendRecorded(operation, { ...ticket, known: [] }, { run });
 
     expect(run).toHaveBeenCalledTimes(times);
     expect(await kinds()).toEqual(times === 0 ? ["shown"] : ["shown", "completed"]);
@@ -441,9 +437,7 @@ describe("sendRecorded", () => {
       throw failure;
     };
 
-    await expect(sendRecorded(TRANSFER, ticket, { hasSameContent: () => true, run })).rejects.toBe(
-      failure,
-    );
+    await expect(sendRecorded(TRANSFER, ticket, { run })).rejects.toBe(failure);
     expect(await kinds()).toEqual(left);
   });
 });
