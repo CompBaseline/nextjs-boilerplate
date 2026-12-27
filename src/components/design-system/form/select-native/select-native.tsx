@@ -3,6 +3,8 @@ import type { ComponentProps } from "react";
 import { cn } from "@/components/cn";
 import { ChevronDownIcon } from "@/components/icon";
 
+import { KeepSelectedOption } from "./keep-selected-option";
+
 /** {@link SelectNative} の props。 */
 export type SelectNativeProps = Omit<ComponentProps<"select">, "size"> & {
   /**
@@ -21,6 +23,9 @@ export type SelectNativeProps = Omit<ComponentProps<"select">, "size"> & {
  * を必要とせず、form の `name` と選択値もそのまま送信できる。検索・独自 popup など native
  * 要素で満たせない要件が確定した場合だけ、client island の選択 UI を検討する。
  *
+ * `value` を渡すと、form がリセットされても選択を残す。`defaultValue` を渡すと、native と同じく
+ * 初期値へ戻る。
+ *
  * @example
  * ```tsx
  * <Label htmlFor="display-mode">表示形式</Label>
@@ -32,8 +37,10 @@ export type SelectNativeProps = Omit<ComponentProps<"select">, "size"> & {
  * @see Storybook `Form/SelectNative`
  */
 function SelectNative({ className, size = "default", ...props }: SelectNativeProps) {
+  const Root = props.value === undefined ? "div" : KeepSelectedOption;
+
   return (
-    <div
+    <Root
       className="group/select-native relative w-fit has-[select:disabled]:opacity-50"
       data-slot="select-native-wrapper"
     >
@@ -53,7 +60,7 @@ function SelectNative({ className, size = "default", ...props }: SelectNativePro
         aria-hidden="true"
         data-slot="select-native-icon"
       />
-    </div>
+    </Root>
   );
 }
 
