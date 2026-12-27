@@ -66,8 +66,11 @@ together, and being submittable without JavaScript, cannot coexist — the forme
 holds nothing.
 
 This screen takes the former. **If the search term took effect first, the list would swap while the user is assembling filters**,
-and the latter is dropped as the cost of avoiding that. Browsing the list, showing the filters and navigating to a detail work
-without JavaScript (the conditions still go into the URL the same way).
+and the latter is dropped as the cost of avoiding that.
+
+**Browsing the list also requires JavaScript.** This screen returns the static shell first and sends the search field, the filters and the list later from
+inside `Suspense`, so without JavaScript only the shell is visible
+([0053](../../../../../adr/0053-browser-support.md)). The conditions are carried in the URL either way.
 
 ## Fetching
 
