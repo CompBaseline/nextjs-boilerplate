@@ -23,14 +23,16 @@ export type ProductSortSelectProps = {
  * `select` を使い、小さい画面でも端末の標準の選択 UI を利用できるようにします。
  */
 export function ProductSortSelect({ options }: ProductSortSelectProps) {
-  const { requested, pending, sort } = useProductFilterDraft();
+  const { requested, pending, amend } = useProductFilterDraft();
   const fieldId = useId();
 
   const change = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => {
-      sort(event.target.value);
+      const order = event.target.value;
+
+      amend((current) => ({ ...current, [FILTER_KEY.SORT]: order }));
     },
-    [sort],
+    [amend],
   );
 
   return (

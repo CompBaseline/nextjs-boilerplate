@@ -188,6 +188,14 @@ export type FilterChipProps = {
   value: string;
   /** この条件だけを外した URL。URL に条件を載せる一覧で使う。 */
   removeHref?: string;
+  /**
+   * `removeHref` の link が、画面の中で移動しようとするときに呼ぶ関数。
+   *
+   * @remarks
+   * 別のタブで開くときは呼びません。`event.preventDefault()` で link の移動を止め、呼び出し元が
+   * 自分で移動できます。
+   */
+  onNavigate?: ComponentProps<typeof Link>["onNavigate"];
   /** この条件だけを外す操作。client 側で条件を持つ一覧で使う。 */
   onRemove?: () => void;
 };
@@ -205,7 +213,7 @@ export type FilterChipProps = {
  *
  * @see Storybook `Navigation/FilterBar`
  */
-export function FilterChip({ label, value, removeHref, onRemove }: FilterChipProps) {
+export function FilterChip({ label, value, removeHref, onNavigate, onRemove }: FilterChipProps) {
   const removeLabel = `${label}: ${value} を解除`;
 
   return (
@@ -214,7 +222,12 @@ export function FilterChip({ label, value, removeHref, onRemove }: FilterChipPro
         <span>
           {label}: {value}
         </span>
-        <FilterChipRemove href={removeHref} label={removeLabel} onRemove={onRemove} />
+        <FilterChipRemove
+          href={removeHref}
+          label={removeLabel}
+          onNavigate={onNavigate}
+          onRemove={onRemove}
+        />
       </Badge>
     </li>
   );
@@ -249,15 +262,17 @@ function focusActiveFilters(event: MouseEvent<HTMLButtonElement>) {
 function FilterChipRemove({
   href,
   label,
+  onNavigate,
   onRemove,
 }: {
   href?: string;
   label: string;
+  onNavigate?: FilterChipProps["onNavigate"];
   onRemove?: () => void;
 }) {
   if (href !== undefined) {
     return (
-      <Link aria-label={label} className={REMOVE_CONTROL_CLASS} href={href}>
+      <Link aria-label={label} className={REMOVE_CONTROL_CLASS} href={href} onNavigate={onNavigate}>
         <XIcon aria-hidden="true" />
       </Link>
     );

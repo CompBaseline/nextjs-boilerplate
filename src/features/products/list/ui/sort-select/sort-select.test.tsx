@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { startTransition } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { FILTER_KEY } from "../../../facade/list-url/list-url";
@@ -22,6 +23,7 @@ const OPTIONS: readonly FilterOption[] = [
   { value: "publishedAt", label: "古い順" },
 ];
 
+/** 下書きの供給の中に置いた並び替え。 */
 function Sort({ selection }: { selection: ProductListSelection }) {
   return (
     <ProductFilterDraftProvider selection={selection}>
@@ -41,7 +43,7 @@ function field(): HTMLElement {
 
 describe("ProductSortSelect", () => {
   beforeEach(() => {
-    push.mockClear();
+    push.mockReset();
   });
 
   it("選んだ時点で一覧の URL へ移る", async () => {
@@ -89,6 +91,26 @@ describe("ProductSortSelect", () => {
     await userEvent.selectOptions(field(), "");
 
     expect(push).toHaveBeenCalledWith("/products");
+  });
+
+  it("応答を待つあいだも focus を保ち、選んだ並びを見せたまま待っていることを伝える", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    render(<Sort selection={{}} />);
+
+    field().focus();
+    await userEvent.selectOptions(field(), "publishedAt");
+
+    expect(field()).toHaveFocus();
+    expect(field()).toBeEnabled();
+    expect(field()).toHaveAttribute("aria-busy", "true");
+    expect(field()).toHaveValue("publishedAt");
+
+    await act(async () => resolve());
+
+    expect(field()).toHaveAttribute("aria-busy", "false");
   });
 
   it("a11y 自動検査に違反しない", async () => {

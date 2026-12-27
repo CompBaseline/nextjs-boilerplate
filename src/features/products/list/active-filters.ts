@@ -1,7 +1,6 @@
 import {
   FILTER_KEY,
   type ProductListSelection,
-  toProductListHref,
   toSelectedValue,
   toSelectedValues,
 } from "../facade/list-url/list-url";
@@ -17,7 +16,7 @@ import {
   toStockAvailability,
 } from "./stock-availability";
 
-/** いま効いている条件 1 件。解除先まで含めて、表示側が組み立て直さずに済む形で持つ。 */
+/** いま効いている条件 1 件。外し方まで含めて持つ。 */
 export type ActiveFilter = {
   /** 並びの安定と React の鍵に使う。同じキーに複数の値が載るため、値まで含める。 */
   readonly key: string;
@@ -25,8 +24,8 @@ export type ActiveFilter = {
   readonly label: string;
   /** 条件の値。利用者が選んだ表示名で、ID ではない。 */
   readonly value: string;
-  /** この条件だけを外した URL。 */
-  readonly removeHref: string;
+  /** 渡した条件から、この条件だけを外す。 */
+  readonly remove: (from: ProductListSelection) => ProductListSelection;
 };
 
 /** キーワードの条件名。選択肢を持たないため、ここで名前を与える。 */
@@ -39,7 +38,7 @@ const PRICE_LABEL = "価格";
 const CATEGORY_LABEL = "カテゴリ";
 
 /**
- * いま効いている条件を、解除先付きの一覧へ写す。
+ * いま効いている条件を、外し方付きの一覧へ写す。
  *
  * @remarks
  * 並び替えは含めず、分類は選んだぶんだけ、価格は下限と上限で 1 つにして並べます。分類は選択肢の
@@ -50,12 +49,12 @@ const CATEGORY_LABEL = "カテゴリ";
  * 操作面では「指定なし」に見えても条件としては効いています。ここで落とすと、何で絞り込まれているかを
  * 画面のどこからも読めなくなります。
  *
- * 解除先は URL を組む側と同じ経路で作ります。ここで文字列を削ると、位置のキーを落とす規則を
- * 二重に持つことになります。
+ * 外し方は URL ではなく、条件を受け取る関数で返します。外す時点の条件は、効いている条件より先へ
+ * 進んでいることがあるためです。
  *
  * @param categories - 選べる分類。ID を表示名へ直すために使う
  * @param selection - いま効いている条件
- * @returns 解除先付きの、いま効いている条件の一覧
+ * @returns 外し方付きの、いま効いている条件の一覧
  */
 export function toActiveFilters(
   categories: readonly FilterOption[],
@@ -69,11 +68,7 @@ export function toActiveFilters(
       key: FILTER_KEY.MIN_PRICE,
       label: PRICE_LABEL,
       value: price,
-      removeHref: toProductListHref({
-        ...selection,
-        [FILTER_KEY.MIN_PRICE]: "",
-        [FILTER_KEY.MAX_PRICE]: "",
-      }),
+      remove: (from) => ({ ...from, [FILTER_KEY.MIN_PRICE]: "", [FILTER_KEY.MAX_PRICE]: "" }),
     });
   }
 
@@ -90,9 +85,11 @@ export function toActiveFilters(
       key: `${FILTER_KEY.CATEGORY}:${id}`,
       label: CATEGORY_LABEL,
       value: option.label,
-      removeHref: toProductListHref({
-        ...selection,
-        [FILTER_KEY.CATEGORY]: selected.filter((value) => value !== id),
+      remove: (from) => ({
+        ...from,
+        [FILTER_KEY.CATEGORY]: toSelectedValues(from, FILTER_KEY.CATEGORY).filter(
+          (value) => value !== id,
+        ),
       }),
     });
   }
@@ -107,7 +104,7 @@ export function toActiveFilters(
       key: FILTER_KEY.MIN_QUANTITY,
       label: named ? STOCK_AVAILABILITY_LABEL : STOCK_QUANTITY_LABEL,
       value: named ? formatStockAvailability(availability) : quantity,
-      removeHref: toProductListHref(applyStockAvailability(selection, STOCK_AVAILABILITY.ALL)),
+      remove: (from) => applyStockAvailability(from, STOCK_AVAILABILITY.ALL),
     });
   }
 
@@ -118,7 +115,7 @@ export function toActiveFilters(
       key: FILTER_KEY.KEYWORD,
       label: KEYWORD_LABEL,
       value: keyword,
-      removeHref: toProductListHref({ ...selection, [FILTER_KEY.KEYWORD]: "" }),
+      remove: (from) => ({ ...from, [FILTER_KEY.KEYWORD]: "" }),
     });
   }
 

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import type { NextRouter } from "next/router";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -15,6 +17,29 @@ import {
   FilterBarTrigger,
   FilterChip,
 } from "./filter-bar";
+
+const linkPush = vi.fn(() => Promise.resolve(true));
+
+/** `Link` が自分で移動したことを観測するための router。 */
+const LINK_ROUTER: NextRouter = {
+  asPath: "/",
+  back: vi.fn(),
+  basePath: "",
+  beforePopState: vi.fn(),
+  events: { emit: vi.fn(), off: vi.fn(), on: vi.fn() },
+  forward: vi.fn(),
+  isFallback: false,
+  isLocaleDomain: false,
+  isPreview: false,
+  isReady: true,
+  pathname: "/",
+  prefetch: () => Promise.resolve(),
+  push: linkPush,
+  query: {},
+  reload: vi.fn(),
+  replace: vi.fn(),
+  route: "/",
+};
 
 describe("FilterBar", () => {
   it("絞り込みへ直接移動できる landmark を作る", () => {
@@ -170,6 +195,25 @@ describe("FilterChip", () => {
       "href",
       "/plans?price=1000",
     );
+  });
+
+  it("画面の中で移動しようとしたときだけ onNavigate を呼び、link の移動を呼び出し元が止められる", () => {
+    const onNavigate = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+
+    render(
+      <RouterContext value={LINK_ROUTER}>
+        <FilterChip label="状態" onNavigate={onNavigate} removeHref="/plans" value="公開中" />
+      </RouterContext>,
+    );
+
+    const link = screen.getByRole("link", { name: "状態: 公開中 を解除" });
+
+    fireEvent.click(link, { metaKey: true });
+    expect(onNavigate).not.toHaveBeenCalled();
+
+    fireEvent.click(link);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(linkPush).not.toHaveBeenCalled();
   });
 
   it("client 側で条件を持つ一覧では操作で外す", async () => {
