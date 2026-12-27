@@ -143,7 +143,11 @@ export function looksSecret(text: string): boolean {
     form.replace(CODE_ESCAPE, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16))),
   );
 
-  return [...new Set([...written, ...decoded])].some(
+  const visible = [...written, ...decoded].map((form) =>
+    form.replace(/\p{Default_Ignorable_Code_Point}/gu, ""),
+  );
+
+  return [...new Set([...written, ...decoded, ...visible])].some(
     (form) =>
       SECRET_PATTERNS.some((pattern) => pattern.test(form)) ||
       namesSecret(form) ||

@@ -43,7 +43,7 @@ export const marksReader: MarksReader = {
       ? []
       : fs
           .readdirSync(dir, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory() || isWindowId(entry.name))
+          .filter((entry) => isWindowId(entry.name))
           .map((entry) => entry.name);
   },
   readMark: (root, id, name) => {

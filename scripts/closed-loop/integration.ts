@@ -77,6 +77,12 @@ const RESULT = z.object({
   structured_output: ANSWER,
 });
 
+/** GitHub が受け取る題の長さの上限。 */
+const TITLE_CHARS = 256;
+
+/** 改行とタブのほかの制御文字。 */
+const CONTROL = /[^\P{Cc}\n\r\t]/u;
+
 /** 所見の issue の題の始まり。 */
 const RESERVED_TITLE = /^\[feedback\]/;
 
@@ -169,16 +175,18 @@ function visibleText(text: string): string {
 }
 
 /**
- * 関心が、読んで分かる題と説明を持つか。
+ * 関心が、起票できて、読んで分かる題と説明を持つか。
  *
  * @param concern - モデルが切り出した関心
- * @returns 題が 1 行で、所見の題と紛れず、題と説明の両方に中身があれば true
+ * @returns 題が長すぎず 1 行で、所見の題と紛れず、題と説明の両方に中身があれば true
  */
 function isReadable({ title, body }: Concern): boolean {
   const [head, text] = [visibleText(title), visibleText(body)];
 
   return (
     !/\p{Cc}/u.test(title) &&
+    [...title].length <= TITLE_CHARS &&
+    !CONTROL.test(body) &&
     !RESERVED_TITLE.test(head) &&
     [head, text].every((part) => /[\p{L}\p{N}]/u.test(part)) &&
     findingIn(text) !== undefined

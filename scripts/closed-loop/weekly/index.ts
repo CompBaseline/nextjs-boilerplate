@@ -269,9 +269,9 @@ function createIntegrations(
       const taken = known.includes(number) || created.some(({ issue }) => issue === number);
 
       if (taken || !isIssueOf(url, slug)) {
-        const made = issueRefs([...created.map(({ issue }) => issue), number]);
+        const made = [...created.map(({ issue }) => issue), ...(taken ? [] : [number])];
         console.error(
-          `${taken ? "起票の返事が、既にある番号を指しています" : ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${made}`,
+          `${taken ? `起票の返事が、既にある #${number} を指しています` : ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${issueRefs(made)}`,
         );
 
         return undefined;

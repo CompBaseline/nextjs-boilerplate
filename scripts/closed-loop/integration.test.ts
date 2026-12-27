@@ -138,6 +138,12 @@ describe("parseConcerns", () => {
     expect(parseConcerns(answer([{ ...SOUND, sources: [1, 1] }]), [1])).toEqual([SOUND]);
   });
 
+  it("上限ちょうどの題と、タブを含む説明を読む", () => {
+    const concern = { ...SOUND, title: "題".repeat(256), body: "説明\tと\r\n対応" };
+
+    expect(parseConcerns(answer([concern]), [1])).toEqual([concern]);
+  });
+
   it("見えない文字を含む題と説明も、中身があれば読む", () => {
     const concern = { ...SOUND, title: "手\u200b順", body: "\u200b説明" };
 
@@ -146,6 +152,8 @@ describe("parseConcerns", () => {
 
   // ----- 異常系 -----
   it.each([
+    ["GitHub が受け取れない長さの題", answer([{ ...SOUND, title: "題".repeat(257) }])],
+    ["制御文字を含む説明", answer([{ ...SOUND, body: "説明\u0000" }])],
     ["空の出力", ""],
     ["JSON でない出力", "説明だけ"],
     ["JSON の後に文が続く出力", `${answer([SOUND])}\n補足`],

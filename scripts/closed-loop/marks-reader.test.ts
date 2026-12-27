@@ -17,9 +17,10 @@ function workingTree() {
 
 describe("marksReader", () => {
   // ----- 正常系 -----
-  it("置き場にあるフォルダだけを窓とする", () => {
+  it("窓の ID を持たない項目は、フォルダでも無視する", () => {
     const { root, marks } = workingTree();
     writeFileSync(path.join(marks, "note"), "");
+    mkdirSync(path.join(marks, "w1-a copy"));
 
     expect(marksReader.listWindowIds(root)).toEqual(["w1-a"]);
   });

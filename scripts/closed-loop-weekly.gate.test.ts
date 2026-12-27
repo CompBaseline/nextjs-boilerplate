@@ -52,9 +52,12 @@ if (args[0] === "api" && args[1] === "graphql") {
   if (query.includes('"feedback-integration"')) {
     if (!/filterBy: \\{ labels: \\["feedback-integration"\\], states: \\[OPEN, CLOSED\\] \\}/.test(query)) process.exit(99);
     if (fs.existsSync(file("deny-integrations"))) process.exit(1);
+    const all = read("integrations.json");
+    const at = Number((args.find((arg) => arg.startsWith("cursor=")) ?? "cursor=0").slice("cursor=".length));
+    const more = at + 1 < all.length;
     console.log(JSON.stringify({ data: { repository: { nameWithOwner: read("name.json"), issues: {
-      nodes: read("integrations.json"),
-      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: all.slice(at, at + 1),
+      pageInfo: { hasNextPage: more, endCursor: more ? String(at + 1) : null },
     } } } }));
     process.exit(0);
   }
@@ -72,7 +75,7 @@ if (args[0] === "api" && args[1] === "graphql") {
   const url = read("created.json")[args[args.indexOf("--title") + 1]];
   if (url === undefined) process.exit(1);
   const made = { number: Number(url.split("/").at(-1)), body: args[args.indexOf("--body") + 1] };
-  if (made.number) fs.writeFileSync(file("integrations.json"), JSON.stringify([...read("integrations.json"), made]));
+  if (made.number && args[args.indexOf("--label") + 1] === "feedback-integration") fs.writeFileSync(file("integrations.json"), JSON.stringify([...read("integrations.json"), made]));
   console.log(url);
 } else if (args[0] === "issue" && args[1] === "close") {
   if (read("unclosable.json").includes(Number(args[2]))) process.exit(1);
@@ -118,7 +121,7 @@ function setup(pages: readonly (readonly ReturnType<typeof issue>[])[]) {
 const fs = require("node:fs");
 const file = (name) => process.env.WEEKLY_FIXTURE + "/" + name;
 fs.writeFileSync(file("model-args"), JSON.stringify(process.argv.slice(2)));
-fs.readFileSync(0);
+fs.writeFileSync(file("model-input"), fs.readFileSync(0));
 process.stdout.write(fs.readFileSync(file("concerns")));
 `,
     {
@@ -667,6 +670,8 @@ describe("週次の公開範囲", { timeout }, () => {
       "doc: 文書",
     ]);
     expect(closedBy(fixture)).toEqual([3, 1]);
+    const asked = readFileSync(path.join(fixture.root, "model-input"), "utf8");
+    expect(asked.match(/^## 所見 #\d+$/gm)).toEqual(["## 所見 #1"]);
     expect(output).toContain("#2 は開いたままです（畳み先 #10）");
     expect(output).toContain("#3 は開いたままです（畳み先 #10）");
   });
@@ -710,6 +715,22 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(fixture.calls()).toHaveLength(2);
   });
 
+  it("前の統合の 2 ページ目にある根拠も、畳み先があるとみなす", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    const bodies = [7, 1].map((source) =>
+      renderIntegrationBody({ title: "x", sources: [source], body: "説明" }),
+    );
+    writeFileSync(
+      path.join(fixture.root, "integrations.json"),
+      JSON.stringify(bodies.map((body, index) => ({ number: 10 + index, body }))),
+    );
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status, output).toBe(0);
+    expect(output).toContain("#1 は開いたままです（畳み先 #11）");
+    expect(existsSync(path.join(fixture.root, "model-args"))).toBe(false);
+  });
+
   it("前の統合を読めなければ、モデルを呼ばず、何も作らず、何も閉じない", () => {
     const fixture = setup([[issue(1, "a を直す")]]);
     writeFileSync(path.join(fixture.root, "deny-integrations"), "");
@@ -740,7 +761,8 @@ describe("週次の公開範囲", { timeout }, () => {
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(status).toBe(1);
-    expect(output).toContain("既にある番号を指しています");
+    expect(output).toContain(`既にある #${number} を指しています`);
+    expect(output).toMatch(/作った issue: #10$/m);
     expect(fixture.calls().filter(({ args }) => args[1] === "create")).toHaveLength(2);
     expect(closedBy(fixture)).toEqual([]);
   });

@@ -111,6 +111,10 @@ describe("looksSecret", () => {
   });
 
   // ----- 異常系 -----
+  it("表示したときに秘密の名前と値に見える本文を、秘密と見なす", () => {
+    expect(looksSecret(`to${"\u200b"}ken: a`)).toBe(true);
+  });
+
   it("鍵らしき形を秘密と見なす", () => {
     expect(looksSecret("ghp_0123456789abcdefghij")).toBe(true);
     expect(looksSecret("SONAR_TOKEN=abcdefghijklmnop")).toBe(true);
