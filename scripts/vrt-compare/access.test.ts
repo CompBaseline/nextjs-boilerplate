@@ -131,17 +131,19 @@ describe("isAllowedCall", () => {
 describe("readOnlyReasonFor", () => {
   it.each([
     { address: "127.0.0.1", write: false },
-    { address: "::1", write: false },
+    { address: "127.0.0.1", write: true },
+    { address: "127.0.0.2", write: true },
+    { address: "::1", write: true },
     { address: "192.0.2.1", write: true },
   ])("$address で write=$write なら、端末から起動していれば投稿できる", ({ address, write }) => {
     expect(readOnlyReasonFor(address, write, true)).toBeNull();
+    expect(readOnlyReasonFor(address, write, false)).toContain("端末から起動していない");
   });
 
-  it("ほかの機械に届く宛先では、指定しなければ投稿させない", () => {
-    expect(readOnlyReasonFor("192.0.2.1", false, true)).toContain("VRT_COMPARE_WRITE=1");
-  });
-
-  it("端末から起動していなければ、指定しても投稿させない", () => {
-    expect(readOnlyReasonFor("127.0.0.1", true, false)).toContain("端末から起動していない");
-  });
+  it.each(["127.0.0.2", "::1", "192.0.2.1"])(
+    "127.0.0.1 以外の %s では、指定しなければ投稿させない",
+    (address) => {
+      expect(readOnlyReasonFor(address, false, true)).toContain("VRT_COMPARE_WRITE=1");
+    },
+  );
 });

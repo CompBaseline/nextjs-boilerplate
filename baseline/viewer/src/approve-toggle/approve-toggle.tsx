@@ -1,4 +1,5 @@
-import { Toggle } from "@/components/design-system/action/toggle/toggle";
+import { cn } from "@/components/cn";
+import { Button } from "@/components/design-system/action/button/button";
 
 import { KeyLabel } from "../key-label/key-label";
 
@@ -14,15 +15,32 @@ export type ApproveToggleProps = {
 /** 見ている画像の承認を付け外しするボタン。 */
 export function ApproveToggle({ accepted, disabled, onToggle }: ApproveToggleProps) {
   return (
-    <Toggle
+    <Button
       aria-disabled={disabled}
       aria-keyshortcuts="Enter"
-      className="h-20 min-w-36 px-4 text-base aria-disabled:opacity-50 aria-pressed:bg-success aria-pressed:text-success-foreground"
+      className={cn(
+        "h-20 px-4 text-base aria-disabled:opacity-50",
+        accepted &&
+          "bg-success text-success-foreground hover:bg-success hover:text-success-foreground",
+      )}
       onClick={onToggle}
-      pressed={accepted}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault();
+      }}
+      type="button"
       variant="outline"
     >
-      <KeyLabel label="承認" shortcut="Enter" />
-    </Toggle>
+      <span className="grid justify-items-center">
+        {[true, false].map((state) => (
+          <span
+            aria-hidden={state !== accepted}
+            className={cn("col-start-1 row-start-1", state !== accepted && "invisible")}
+            key={String(state)}
+          >
+            <KeyLabel label={state ? "承認済み" : "承認"} shortcut="Enter" />
+          </span>
+        ))}
+      </span>
+    </Button>
   );
 }

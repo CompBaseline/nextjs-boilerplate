@@ -21,7 +21,15 @@ function Owner({ text: initial, onWrite, ...rest }: CommentBoxProps) {
 function show(overrides: Partial<CommentBoxProps> = {}) {
   const calls = { onWrite: vi.fn(), onRemove: vi.fn(), onRestore: vi.fn() };
   const fieldRef = createRef<HTMLTextAreaElement>();
-  const props = { fieldRef, removed: false, saved: true, text: "", ...calls, ...overrides };
+  const props = {
+    fieldRef,
+    removed: false,
+    outdated: false,
+    saved: true,
+    text: "",
+    ...calls,
+    ...overrides,
+  };
 
   return { ...render(<Owner {...props} />), ...calls };
 }
@@ -31,7 +39,6 @@ function field(): HTMLElement {
 }
 
 describe("CommentBox", () => {
-  // ----- 正常系 -----
   it("覆いを押すと欄に入り、打つたびに渡す", async () => {
     const user = userEvent.setup();
     const { container, onWrite } = show();
@@ -119,7 +126,20 @@ describe("CommentBox", () => {
     expect(onRestore).toHaveBeenCalledOnce();
   });
 
-  // ----- 異常系 -----
+  it.each([true, false])(
+    "前の画像に書いたコメントか（%s）を、欄の上で知らせる",
+    async (outdated) => {
+      const { container } = show({ text: "余白", outdated });
+
+      expect(
+        screen.queryAllByText(
+          "前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。",
+        ),
+      ).toHaveLength(outdated ? 1 : 0);
+      expect((await axe(container)).violations).toEqual([]);
+    },
+  );
+
   it("保存できないときは、保存すると言わず、先に投稿するよう伝える", () => {
     show({ saved: false });
     act(() => field().focus());

@@ -1,50 +1,53 @@
 import { z } from "zod";
 
-import type { ReviewComment } from "../../baseline/lib/review-comment.js";
+import type { ReviewSubmission } from "../../baseline/lib/review-comment.js";
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 const version = z.object({ pointer: sha, sha }).nullable();
 
-const approvalCall = z.object({ key: z.string() });
+const reviewCall = z
+  .object({
+    key: z.string(),
+    comments: z.array(
+      z
+        .object({
+          path: z.string(),
+          text: z.string().refine((text) => text.trim() !== ""),
+          before: version,
+          after: version,
+        })
+        .refine(({ before, after }) => before !== null || after !== null),
+    ),
+    accepted: z.array(
+      z.object({ path: z.string(), before: sha.nullable(), after: sha.nullable() }),
+    ),
+  })
+  .refine(({ comments, accepted }) => comments.length > 0 || accepted.length > 0);
 
-const commentsCall = approvalCall.extend({
-  comments: z
-    .array(
-      z.object({
-        path: z.string(),
-        text: z.string().refine((text) => text.trim() !== ""),
-        before: version,
-        after: version,
-      }),
-    )
-    .min(1),
-});
+const releaseCall = z.object({ opening: z.number() });
 
-/** 承認の要求。 */
-export type ApprovalCall = z.infer<typeof approvalCall>;
-
-/** コメントを投稿する要求。 */
-export type CommentsCall = { readonly key: string; readonly comments: readonly ReviewComment[] };
+/** 投稿の要求。`key` は、開いている比較の鍵。 */
+export type ReviewCall = ReviewSubmission & { readonly key: string };
 
 /**
- * 承認の要求を読む。
+ * 投稿の要求を読む。
  *
  * @param body - 要求の本文
- * @returns 要求。読めなければ null
+ * @returns 要求。送るものが無いか、空白だけのコメントや SHA でない版が 1 つでもあれば null
  */
-export function readApprovalCall(body: string | null): ApprovalCall | null {
-  return approvalCall.safeParse(parsed(body)).data ?? null;
+export function readReviewCall(body: string | null): ReviewCall | null {
+  return reviewCall.safeParse(parsed(body)).data ?? null;
 }
 
 /**
- * コメントを投稿する要求を読む。
+ * 片付けの要求を読む。
  *
  * @param body - 要求の本文
- * @returns 要求。空白だけのコメントや、SHA でない版が 1 つでもあれば null
+ * @returns 片付ける回の番号。読めなければ null
  */
-export function readCommentsCall(body: string | null): CommentsCall | null {
-  return commentsCall.safeParse(parsed(body)).data ?? null;
+export function readReleaseCall(body: string | null): number | null {
+  return releaseCall.safeParse(parsed(body)).data?.opening ?? null;
 }
 
 /**

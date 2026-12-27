@@ -6,6 +6,7 @@ import {
   EMPTY_REVIEW,
   hasComment,
   isAccepted,
+  isOutdated,
   isSeen,
   markSeen,
   outgoingComments,
@@ -19,6 +20,11 @@ const pointers = { before: "p1", after: "p2" };
 const image: ImageChange = { path: "a.png", kind: "changed", before: "x1", after: "x2" };
 const added: ImageChange = { path: "b.png", kind: "added", before: null, after: "y2" };
 const retaken: ImageChange = { ...image, after: "x3" };
+const rebased: ImageChange = { ...image, before: "x0" };
+const CHANGED = [
+  { side: "変更前", next: rebased },
+  { side: "変更後", next: retaken },
+];
 
 const written = writeComment(EMPTY_REVIEW, pointers, image, "余白");
 
@@ -82,10 +88,47 @@ describe("dropSent", () => {
     expect(Object.keys(dropSent(edited, sent).comments)).toEqual(["b.png"]);
   });
 
+  it.each(CHANGED)("送っている間に、$sideの変わった画像へ書いた同じ文は残す", ({ next }) => {
+    const sent = outgoingComments(written, [image]);
+    const rewritten = writeComment(written, pointers, next, "余白");
+
+    expect(dropSent(rewritten, sent)).toEqual(rewritten);
+  });
+
+  it("送っている間に消したコメントは、消えたままにする", () => {
+    expect(dropSent(EMPTY_REVIEW, outgoingComments(written, [image]))).toEqual(EMPTY_REVIEW);
+  });
+
   it("前後の空白だけが違うコメントも、送ったものとして片付ける", () => {
     const spaced = writeComment(EMPTY_REVIEW, pointers, image, " 余白\n");
 
     expect(dropSent(spaced, outgoingComments(spaced, [image])).comments).toEqual({});
+  });
+});
+
+describe("isOutdated", () => {
+  it.each(CHANGED)(
+    "書いた後に$sideの画像が変わったら、書き直すまで前の画像のものとみなす",
+    ({ next }) => {
+      expect(isOutdated(written, next)).toBe(true);
+
+      const rewritten = writeComment(written, pointers, next, "余白が違う");
+      expect(isOutdated(rewritten, next)).toBe(false);
+    },
+  );
+
+  it.each([
+    { side: "変更前", only: { ...image, after: null } },
+    { side: "変更後", only: { ...image, before: null } },
+  ])("$side しか無い画像でも、変わっていなければ、いまの画像のものとみなす", ({ only }) => {
+    expect(isOutdated(writeComment(EMPTY_REVIEW, pointers, only, "片方だけ"), only)).toBe(false);
+  });
+
+  it.each([
+    { name: "コメントが無い", review: EMPTY_REVIEW },
+    { name: "空白しか書いていない", review: writeComment(EMPTY_REVIEW, pointers, image, " ") },
+  ])("$name画像は、前の画像のものとみなさない", ({ review }) => {
+    expect(isOutdated(review, retaken)).toBe(false);
   });
 });
 
@@ -100,9 +143,12 @@ describe("setAccepted", () => {
 });
 
 describe("isAccepted", () => {
-  it("承認した後に画像が変わったら、承認していないものとみなす", () => {
-    expect(isAccepted(setAccepted(EMPTY_REVIEW, image, true), retaken)).toBe(false);
-  });
+  it.each(CHANGED)(
+    "承認した後に$sideの画像が変わったら、承認していないものとみなす",
+    ({ next }) => {
+      expect(isAccepted(setAccepted(EMPTY_REVIEW, image, true), next)).toBe(false);
+    },
+  );
 });
 
 describe("markSeen", () => {
@@ -115,8 +161,8 @@ describe("markSeen", () => {
 });
 
 describe("isSeen", () => {
-  it("見た後に画像が変わったら、まだ見ていないものとみなす", () => {
-    expect(isSeen(markSeen(EMPTY_REVIEW, image), retaken)).toBe(false);
+  it.each(CHANGED)("見た後に$sideの画像が変わったら、まだ見ていないものとみなす", ({ next }) => {
+    expect(isSeen(markSeen(EMPTY_REVIEW, image), next)).toBe(false);
   });
 });
 

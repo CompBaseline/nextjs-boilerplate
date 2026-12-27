@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { Comparison, ImageChange } from "../../../lib/comparison";
+import type { PostResult } from "../../../lib/review-comment";
+import { isOverlayOnTop } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { EMPTY_REVIEW, markSeen, type Review, setAccepted, writeComment } from "../review/review";
 import { PostDialog, type PostDialogProps } from "./post-dialog";
@@ -28,11 +30,25 @@ const comparison: Comparison = {
   images: [FIRST, SECOND],
 };
 
-const APPROVED = { approved: true, message: "承認されています" };
+const SENT: PostResult = { commented: true, verdict: null, failure: null };
+const APPROVED: PostResult = {
+  ...SENT,
+  verdict: { approved: true, message: "承認されています" },
+};
+
+const OUTGOING = {
+  path: "a.png",
+  text: "余白",
+  before: { pointer: "a", sha: "a1" },
+  after: { pointer: "b", sha: "a2" },
+};
+const EVERYTHING = [
+  { path: "a.png", before: "a1", after: "a2" },
+  { path: "b.png", before: null, after: "b2" },
+];
 
 const client = {
-  comment: vi.fn<CompareClient["comment"]>(),
-  approve: vi.fn<CompareClient["approve"]>(),
+  post: vi.fn<CompareClient["post"]>(),
 };
 
 const commented = writeComment(EMPTY_REVIEW, comparison, FIRST, " 余白 ");
@@ -41,8 +57,7 @@ const acceptAll = (review: Review) =>
 
 beforeEach(() => {
   vi.spyOn(window.history, "back").mockImplementation(() => undefined);
-  client.comment.mockReset().mockResolvedValue();
-  client.approve.mockReset().mockResolvedValue(APPROVED);
+  client.post.mockReset().mockResolvedValue(SENT);
 });
 
 type OwnerProps = Omit<PostDialogProps, "changeReview"> & {
@@ -84,7 +99,6 @@ function yes(): HTMLElement {
 }
 
 describe("PostDialog", () => {
-  // ----- 正常系 -----
   it("送るものと、まだ見ていない画像の枚数を見せる", async () => {
     show(markSeen(setAccepted(commented, FIRST, true), FIRST));
 
@@ -97,73 +111,98 @@ describe("PostDialog", () => {
     expect((await axe(document.body)).violations).toEqual([]);
   });
 
-  it("コメントだけを送り、ラベルは付けない", async () => {
-    const { onPosted, review } = show(commented);
+  it.each([
+    { name: "1 枚も承認していない", review: commented, accepted: [] },
+    {
+      name: "一部だけ承認した",
+      review: setAccepted(commented, FIRST, true),
+      accepted: EVERYTHING.slice(0, 1),
+    },
+  ])("$name なら、コメントと、承認した画像を送る", async ({ review: written, accepted }) => {
+    const { onPosted, review } = show(written);
 
     await userEvent.setup().click(yes());
 
-    expect(client.comment.mock.calls).toEqual([
-      [
-        "7:a:b",
-        [
-          {
-            path: "a.png",
-            text: "余白",
-            before: { pointer: "a", sha: "a1" },
-            after: { pointer: "b", sha: "a2" },
-          },
-        ],
-      ],
-    ]);
-    expect(client.approve).not.toHaveBeenCalled();
+    expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [OUTGOING], accepted }]]);
     expect(onPosted.mock.calls).toEqual([
       ["#7: コメントを 1 件送りました。手元の画像と一覧は片付けました。"],
     ]);
     expect(review()?.comments).toEqual({});
   });
 
-  it("全部の画像を承認していれば、コメントが無くてもラベルだけを付ける", async () => {
+  it("コメントが無くても、一部の承認だけを送れる", async () => {
+    const { onPosted } = show(setAccepted(EMPTY_REVIEW, FIRST, true));
+
+    await userEvent.setup().click(yes());
+
+    expect(client.post.mock.calls).toEqual([
+      ["7:a:b", { comments: [], accepted: EVERYTHING.slice(0, 1) }],
+    ]);
+    expect(onPosted.mock.calls).toEqual([
+      ["#7: 承認の状況を送りました。手元の画像と一覧は片付けました。"],
+    ]);
+  });
+
+  it("全部の画像を承認していれば、コメントが無くても、承認した画像の中身を添えて頼む", async () => {
+    client.post.mockResolvedValueOnce(APPROVED);
     const { onPosted, review } = show(acceptAll(EMPTY_REVIEW));
     expect(facts()["baseline-approve"]).toBe("付けます（全部の画像を承認したため）");
 
     await userEvent.setup().click(yes());
 
-    expect(client.comment).not.toHaveBeenCalled();
-    expect(client.approve.mock.calls).toEqual([["7:a:b"]]);
+    expect(client.post.mock.calls).toEqual([["7:a:b", { comments: [], accepted: EVERYTHING }]]);
     expect(onPosted.mock.calls).toEqual([
       [
-        "#7: baseline-approve を付けました。承認の判定: 承認されています 手元の画像と一覧は片付けました。",
+        "#7: 承認の状況を送りました。baseline-approve を付けました。承認の判定: 承認されています 手元の画像と一覧は片付けました。",
       ],
     ]);
     expect(review()).toEqual(acceptAll(EMPTY_REVIEW));
   });
 
-  it("コメントを送り終えてから、ラベルを付ける", async () => {
-    const sending = Promise.withResolvers<void>();
-    client.comment.mockReturnValueOnce(sending.promise);
-    const { onPosted } = show(acceptAll(commented));
+  it("コメントと承認は、1 度にまとめて送る", async () => {
+    show(acceptAll(commented));
 
     await userEvent.setup().click(yes());
-    expect(client.approve).not.toHaveBeenCalled();
-    sending.resolve();
 
-    await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
-    expect(client.approve).toHaveBeenCalledOnce();
+    expect(client.post.mock.calls).toEqual([
+      ["7:a:b", { comments: [OUTGOING], accepted: EVERYTHING }],
+    ]);
   });
 
   it("送っている間は、閉じることも、もう 1 度送ることもできない", async () => {
     const user = userEvent.setup();
-    const sending = Promise.withResolvers<void>();
-    client.comment.mockReturnValueOnce(sending.promise);
+    const sending = Promise.withResolvers<PostResult>();
+    client.post.mockReturnValueOnce(sending.promise);
     const { onOpenChange, onPosted } = show(commented);
 
     await user.click(yes());
+    const dialog = screen.getByRole("alertdialog");
     await user.click(screen.getByRole("button", { name: /送っています/ }));
     await user.keyboard("{Escape}");
 
-    expect(client.comment).toHaveBeenCalledOnce();
+    expect(client.post).toHaveBeenCalledOnce();
     expect(onOpenChange).not.toHaveBeenCalled();
-    sending.resolve();
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    sending.resolve(SENT);
+    await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
+  });
+
+  it("送っている間に「戻る」を押しても閉じず、次の「戻る」のための履歴を積み直す", async () => {
+    const sending = Promise.withResolvers<PostResult>();
+    client.post.mockReturnValueOnce(sending.promise);
+    const { onOpenChange, onPosted } = show(commented);
+    await userEvent.setup().click(yes());
+    expect(isOverlayOnTop(window)).toBe(true);
+
+    act(() => {
+      window.history.replaceState(null, "");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(isOverlayOnTop(window)).toBe(true);
+    sending.resolve(SENT);
     await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
   });
 
@@ -173,28 +212,104 @@ describe("PostDialog", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "いいえ" }));
 
     expect(onOpenChange.mock.calls).toEqual([[false]]);
-    expect(client.comment).not.toHaveBeenCalled();
+    expect(client.post).not.toHaveBeenCalled();
   });
 
-  it("開いたときの Enter を押し続けても、答えたことにしない", () => {
+  it("開いてすぐの Enter だけで送る", async () => {
+    show(commented);
+    expect(yes()).toHaveFocus();
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(client.post).toHaveBeenCalledOnce();
+  });
+
+  it("承認していない画像があれば、枚数とラベルが付かないことを、ダイアログの説明として伝える", () => {
+    show(setAccepted(commented, FIRST, true));
+
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+      "#7 に投稿します。投稿すると、手元の画像と一覧を片付けます。 承認していない画像が 1 枚あります。このまま送ると、baseline-approve は付きません。",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    { name: "全部を承認している", review: acceptAll(commented), overrides: {} },
+    { name: "送るものが無い", review: EMPTY_REVIEW, overrides: {} },
+    {
+      name: "見るだけの起動",
+      review: commented,
+      overrides: { readOnlyReason: "投稿できません。" },
+    },
+    {
+      name: "ラベルを付けられない PR",
+      review: commented,
+      overrides: { comparison: { ...comparison, merged: true } },
+    },
+  ])("$name なら、承認のし忘れを伝えない", ({ review, overrides }) => {
+    show(review, overrides);
+
+    expect(screen.queryByText(/承認していない画像が \d+ 枚あります/)).toBeNull();
+  });
+
+  it("送れなかったら「はい」に戻り、Enter だけで送り直せる", async () => {
+    const user = userEvent.setup();
+    const first = Promise.withResolvers<PostResult>();
+    client.post.mockReturnValueOnce(first.promise);
+    const { onPosted } = show(commented);
+
+    await user.keyboard("{Enter}");
+    act(() => screen.getByRole("alertdialog").focus());
+    expect(screen.getByRole("alertdialog")).toHaveFocus();
+    first.reject(new Error("切断。"));
+    await screen.findByRole("alert");
+    expect(yes()).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
+  });
+
+  it("Esc で、送らずに閉じる", async () => {
+    const { onOpenChange } = show(commented);
+
+    await userEvent.setup().keyboard("{Escape}");
+
+    expect(onOpenChange.mock.calls).toEqual([[false]]);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "送るものが無い", review: EMPTY_REVIEW, readOnlyReason: null },
+    { name: "見るだけの起動", review: commented, readOnlyReason: "投稿できません。" },
+  ])("$name なら「いいえ」に居て、Enter では送らずに閉じる", async ({ review, readOnlyReason }) => {
+    const { onOpenChange } = show(review, { readOnlyReason });
+    expect(screen.getByRole("button", { name: "いいえ" })).toHaveFocus();
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(client.post).not.toHaveBeenCalled();
+    expect(onOpenChange.mock.calls).toEqual([[false]]);
+  });
+
+  it.each([
+    { name: "開いた Ctrl+Enter を押し続けて届いた", init: { ctrlKey: true, repeat: true } },
+    { name: "Ctrl を離しても押し続けて届いた", init: { repeat: true } },
+    { name: "変換を確定する", init: { isComposing: true } },
+    { name: "Safari が変換の確定に送る", init: { keyCode: 229 } },
+  ])("$name Enter では答えたことにしない", ({ init }) => {
     show(commented);
 
-    expect(fireEvent.keyDown(yes(), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(yes(), { key: "Enter", ...init })).toBe(false);
     expect(fireEvent.keyDown(yes(), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(yes(), { key: "a", repeat: true })).toBe(true);
   });
 
-  // ----- 異常系 -----
-  it.each([
-    {
-      name: "まだ何もしていない",
-      change: {},
-      next: "コメントを書くか、全部の画像を承認してください。",
-    },
-    { name: "承認できない", change: { merged: true }, next: "コメントを書いてください。" },
-  ])("$name PR で送るものが無ければ、することを伝えて送らせない", ({ change, next }) => {
-    show(EMPTY_REVIEW, { comparison: { ...comparison, ...change } });
+  it("送るものが無ければ、することを伝えて送らせない", () => {
+    show(EMPTY_REVIEW);
 
-    expect(screen.getByText(`送るものがありません。${next}`)).toBeInTheDocument();
+    expect(
+      screen.getByText("送るものがありません。コメントを書くか、画像を承認してください。"),
+    ).toBeInTheDocument();
     expect(yes()).toBeDisabled();
   });
 
@@ -204,8 +319,9 @@ describe("PostDialog", () => {
 
     await userEvent.setup().click(yes());
 
-    expect(client.comment).toHaveBeenCalledOnce();
-    expect(client.approve).not.toHaveBeenCalled();
+    expect(client.post.mock.calls).toEqual([
+      ["7:a:b", { comments: [OUTGOING], accepted: EVERYTHING }],
+    ]);
   });
 
   it("見るだけの起動では、理由を伝えて送らせない", () => {
@@ -215,23 +331,34 @@ describe("PostDialog", () => {
     expect(yes()).toBeDisabled();
   });
 
-  it("コメントを送れなければ、ラベルも付けず、書いたものを残す", async () => {
-    client.comment.mockRejectedValueOnce(new Error("切断。"));
+  it.each([
+    {
+      name: "サーバーに届かない",
+      fail: () => client.post.mockRejectedValueOnce(new Error("切断。")),
+    },
+    {
+      name: "GitHub に断られた",
+      fail: () =>
+        client.post.mockResolvedValueOnce({ commented: false, verdict: null, failure: "切断。" }),
+    },
+  ])("$nameためにコメントを送れなければ、書いたものを残す", async ({ fail }) => {
+    fail();
     const { onPosted, review } = show(acceptAll(commented));
 
     await userEvent.setup().click(yes());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "コメントを送れませんでした切断。コメントも画像も、手元に残してあります。baseline-approve も付けていません。",
+      "コメントを送れませんでした切断。書いたものも画像も、手元に残してあります。baseline-approve も付けていません。",
     );
-    expect(client.approve).not.toHaveBeenCalled();
     expect(onPosted).not.toHaveBeenCalled();
     expect(review()).toEqual(acceptAll(commented));
   });
 
   it("ラベルだけ失敗したら、送り直しではコメントを送らない", async () => {
     const user = userEvent.setup();
-    client.approve.mockRejectedValueOnce(new Error("権限がありません。"));
+    client.post
+      .mockResolvedValueOnce({ ...SENT, failure: "権限がありません。" })
+      .mockResolvedValueOnce(APPROVED);
     const { onPosted } = show(acceptAll(commented));
 
     await user.click(yes());
@@ -241,27 +368,30 @@ describe("PostDialog", () => {
 
     await user.click(yes());
     await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
-    expect(client.comment).toHaveBeenCalledOnce();
-    expect(client.approve).toHaveBeenCalledTimes(2);
+    expect(client.post.mock.calls.map(([, submission]) => submission)).toEqual([
+      { comments: [OUTGOING], accepted: EVERYTHING },
+      { comments: [], accepted: EVERYTHING },
+    ]);
   });
 
-  it("コメントが無いときのラベルの失敗では、コメントに触れない", async () => {
-    client.approve.mockRejectedValueOnce("切断");
+  it("コメントが無いときの失敗では、承認の状況を送れなかったと伝える", async () => {
+    client.post.mockRejectedValueOnce("切断");
     show(acceptAll(EMPTY_REVIEW));
 
     await userEvent.setup().click(yes());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /^baseline-approve を付けられませんでした理由が分かりません。$/,
+      /^承認の状況を送れませんでした理由が分かりません。書いたものも画像も、手元に残してあります。baseline-approve も付けていません。$/,
     );
   });
 
   it("コメントだけの送信が失敗したときは、ラベルに触れない。閉じると失敗の表示も消える", async () => {
     const user = userEvent.setup();
-    client.comment.mockRejectedValueOnce(new Error("切断。"));
+    client.post.mockRejectedValueOnce(new Error("切断。"));
     const { onOpenChange } = show(commented);
     await user.click(yes());
     expect(await screen.findByRole("alert")).not.toHaveTextContent("baseline-approve");
+    expect(client.post.mock.lastCall?.[1].accepted).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "いいえ" }));
 

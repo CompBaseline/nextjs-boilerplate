@@ -202,16 +202,6 @@ describe("ImageList", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(onSelect).not.toHaveBeenCalled();
   });
-});
-
-describe("imageName", () => {
-  it.each([
-    ["screen/shop/top.png", "top"],
-    ["top.png", "top"],
-    ["story/a.png.png", "a.png"],
-  ])("%s の名前は %s", (path, name) => {
-    expect(imageName(path)).toBe(name);
-  });
 
   it("承認した画像と、コメントのある画像を、読み上げでも分かるように示す", async () => {
     const [first, second, third] = MIXED;
@@ -226,11 +216,15 @@ describe("imageName", () => {
       <ImageList images={MIXED} onSelect={vi.fn()} review={review} selected={1} />,
     );
 
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "top変更screen / shop☆承認済みコメントあり",
-      "new-1新規story",
-      "new-2新規storyコメントあり",
-    ]);
+    for (const name of [
+      /^top.*承認済み.*コメントあり$/,
+      /^new-1\s*新規\s*story$/,
+      /^new-2\s*新規\s*story\s*コメントあり$/,
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /☆/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText("☆")).toHaveLength(1);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -248,5 +242,36 @@ describe("imageName", () => {
     expect(row().className).not.toBe(plain);
     rerender(list(EMPTY_REVIEW));
     expect(row().className).toBe(plain);
+  });
+
+  it("Tab は一覧の画像を順に進み、続きを見る印では止まらない", async () => {
+    const user = userEvent.setup();
+    render(<ImageList review={EMPTY_REVIEW} images={MIXED} onSelect={vi.fn()} selected={0} />);
+    scrollList({ scrollTop: 100, clientHeight: 100, scrollHeight: 300 });
+    expect(screen.getAllByRole("button", { name: /続きを見る/ })).toHaveLength(2);
+
+    const visited: string[] = [];
+    await user.tab();
+    while (document.activeElement !== document.body) {
+      visited.push(document.activeElement?.textContent ?? "");
+      expect(document.activeElement).not.toHaveAccessibleName(/続きを見る/);
+      await user.tab();
+    }
+
+    expect(visited.filter((text) => /^(top|new-)/.test(text))).toEqual([
+      "top変更screen / shop",
+      "new-1新規story",
+      "new-2新規story",
+    ]);
+  });
+});
+
+describe("imageName", () => {
+  it.each([
+    ["screen/shop/top.png", "top"],
+    ["top.png", "top"],
+    ["story/a.png.png", "a.png"],
+  ])("%s の名前は %s", (path, name) => {
+    expect(imageName(path)).toBe(name);
   });
 });

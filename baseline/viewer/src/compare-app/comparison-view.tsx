@@ -10,7 +10,7 @@ import { useReview } from "../use-review/use-review";
 
 export type ComparisonViewProps = {
   /** 比較のサーバーの呼び出し。 */
-  readonly client: Pick<CompareClient, "approve" | "comment" | "image">;
+  readonly client: Pick<CompareClient, "image" | "post">;
   /** 見せる比較。別の比較に替えるときは `key` も替え、選んでいる画像を先頭へ戻す。 */
   readonly opened: OpenedComparison;
   /** 投稿の確認を出しているか。 */

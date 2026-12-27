@@ -1,19 +1,22 @@
 import type { Comparison } from "../../baseline/lib/comparison.js";
 
+/** 開いた比較と、開いた回の番号。 */
+export type Opened = { readonly comparison: Comparison; readonly opening: number };
+
 /** 開いている比較 1 件と、その画像。 */
 export type Session = {
   /**
    * PR を開き、前に開いていた PR と入れ替える。待つ間にもう 1 度開かれたら、同じ PR でも `superseded` を返す。
    */
-  readonly open: (pullRequest: number) => Promise<Comparison | "superseded">;
+  readonly open: (pullRequest: number) => Promise<Opened | "superseded">;
   /**
    * 開いている比較の画像を返す。鍵が今の比較と違えば `switched`、比較に出てこない画像なら `unlisted` を返す。
    */
   readonly image: (key: string, sha: string) => Promise<Buffer | "switched" | "unlisted">;
   /** 開いている比較を返す。鍵が今の比較と違えば null を返す。 */
   readonly opened: (key: string) => Comparison | null;
-  /** 開いている比較と画像を手放す。読み込みの途中なら、その結果も開かない。 */
-  readonly release: () => void;
+  /** 開いた回の比較と画像を手放す。読み込みの途中なら、その結果も開かない。その後に開き直していれば、何もしない。 */
+  readonly release: (opening: number) => void;
 };
 
 /** 比較と画像の取り方。 */
@@ -54,7 +57,7 @@ export function createSession(sources: SessionSources): Session {
       for (const sha of held.keys()) if (!listed.has(sha)) held.delete(sha);
       current = { comparison, listed };
 
-      return comparison;
+      return { comparison, opening: turn };
     },
     image: async (key, sha) => {
       if (current?.comparison.key !== key) return "switched";
@@ -72,7 +75,8 @@ export function createSession(sources: SessionSources): Session {
       return loading;
     },
     opened: (key) => (current?.comparison.key === key ? current.comparison : null),
-    release: () => {
+    release: (opening) => {
+      if (opening !== latest) return;
       latest += 1;
       current = null;
       held.clear();

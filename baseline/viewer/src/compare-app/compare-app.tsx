@@ -4,7 +4,7 @@ import { Button } from "@/components/design-system/action/button/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import type { OpenedComparison } from "../../../lib/comparison";
-import { forgetPullRequest, rememberPullRequest } from "../access/access";
+import { forgetPullRequest, isOverlayOnTop, rememberPullRequest } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { HelpDialog } from "../help-dialog/help-dialog";
 import { KeyLabel } from "../key-label/key-label";
@@ -98,13 +98,18 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
    *
    * @param summary - 送ったものを伝える文
    */
-  const finish = (summary: string) => {
-    client.release();
-    forgetPullRequest(window);
+  const finish = (summary: string, opening: number) => {
+    client.release(opening);
     setPosting(false);
     setScreen({ status: "idle" });
     setNotice(summary);
-    setSearching(true);
+    /** ダイアログの積んだ履歴が戻り終えてから、番号を消して次を待つ。先に消すと、戻ったときに番号が復活する。 */
+    const settle = () => {
+      forgetPullRequest(window);
+      setSearching(true);
+    };
+    if (isOverlayOnTop(window)) window.addEventListener("popstate", settle, { once: true });
+    else settle();
   };
   /** 番号を入れるダイアログを出す。 */
   const openSearch = () => setSearching(true);
@@ -136,7 +141,7 @@ export function CompareApp({ client, initialPullRequest }: CompareAppProps) {
           client={client}
           key={screen.opened.comparison.key}
           onHelp={() => setHelping(true)}
-          onPosted={finish}
+          onPosted={(summary) => finish(summary, screen.opened.opening)}
           onPostingChange={setPosting}
           opened={screen.opened}
           posting={posting}

@@ -1,4 +1,4 @@
-import { EXTENSION } from "./orphans";
+import { EXTENSION } from "./store";
 
 type ImageChangeKind = "added" | "changed" | "removed";
 
@@ -41,6 +41,8 @@ export type Comparison = {
 /** PR を開いたときに、サーバーが画面へ返すもの。 */
 export type OpenedComparison = {
   readonly comparison: Comparison;
+  /** 開いた回の番号。片付けるときに、どの回のものかを伝える。 */
+  readonly opening: number;
   /** PR のあるリポジトリ（`owner/repo`）。 */
   readonly repository: string;
   /** 投稿できない理由。投稿できるなら null。 */

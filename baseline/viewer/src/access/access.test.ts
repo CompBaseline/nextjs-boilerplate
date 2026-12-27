@@ -2,7 +2,13 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { forgetPullRequest, parsePullRequest, rememberPullRequest, takeAccess } from "./access";
+import {
+  forgetPullRequest,
+  isOverlayOnTop,
+  parsePullRequest,
+  rememberPullRequest,
+  takeAccess,
+} from "./access";
 
 beforeEach(() => {
   window.sessionStorage.clear();
@@ -85,5 +91,17 @@ describe("forgetPullRequest", () => {
 
     expect(window.location.hash).toBe("");
     expect(window.history.length).toBe(entries);
+  });
+});
+
+describe("isOverlayOnTop", () => {
+  it.each([
+    { state: { overlayHistory: "post" }, on: true },
+    { state: { other: 1 }, on: false },
+    { state: null, on: false },
+  ])("履歴の先頭が $state なら $on", ({ state, on }) => {
+    window.history.replaceState(state, "");
+
+    expect(isOverlayOnTop(window)).toBe(on);
   });
 });

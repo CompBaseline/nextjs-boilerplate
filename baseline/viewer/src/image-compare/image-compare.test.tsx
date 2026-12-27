@@ -451,7 +451,7 @@ describe("ImageCompare", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("Enter と Delete を押し続けても、1 度だけ効く", () => {
+  it("Enter を押し続けても、1 度だけ効く", () => {
     const { review } = showReviewing();
 
     fireEvent.keyDown(document.body, { key: "Enter" });
@@ -459,6 +459,20 @@ describe("ImageCompare", () => {
 
     expect(isAccepted(review(), CHANGED)).toBe(true);
   });
+
+  it.each(["Delete", "Backspace"])(
+    "%s を押し続けて届いたものでは、コメントを消さない",
+    async (key) => {
+      const { review } = showReviewing();
+      await userEvent.setup().keyboard(" 余白{Enter}");
+
+      fireEvent.keyDown(document.body, { key, repeat: true });
+      expect(review().comments[CHANGED.path]?.text).toBe("余白");
+
+      fireEvent.keyDown(document.body, { key });
+      expect(review().comments).toEqual({});
+    },
+  );
 
   it("Space で欄に入って書き、見えている前後の版と一緒に残す", async () => {
     const user = userEvent.setup();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { collectComparison, collectImage, type Gh, isNotFound } from "./collect";
+import { collectComparison, collectImage, type Gh, isNotFound, reasonOf, shaAt } from "./collect";
 
 const repositories = { source: "example/app", images: "example/images" };
 
@@ -242,5 +242,29 @@ describe("isNotFound", () => {
     { stderr: "(HTTP 404)" },
   ])("ほかの失敗は、見つからないとは読まない", (error) => {
     expect(isNotFound(error)).toBe(false);
+  });
+});
+
+describe("shaAt", () => {
+  it("位置の区切りを保ったまま、ファイルの SHA を読む", async () => {
+    const gh = vi.fn<Gh>(async () => Buffer.from(JSON.stringify({ sha: OLD })));
+
+    expect(await shaAt(gh, "example/images", "story/a #1.png", HEAD)).toBe(OLD);
+    expect(gh.mock.calls).toEqual([
+      [["api", `repos/example/images/contents/story/a%20%231.png?ref=${HEAD}`]],
+    ]);
+  });
+
+  it("その位置にファイルが無ければ、無いと答える", async () => {
+    const gh: Gh = async () => Promise.reject(notFound());
+
+    expect(await shaAt(gh, "example/images", "a.png", HEAD)).toBeNull();
+  });
+});
+
+describe("reasonOf", () => {
+  it("見つからない失敗には、確かめることを添え、ほかの失敗はそのまま伝える", () => {
+    expect(reasonOf(notFound())).toContain("PR か画像が見つかりません。");
+    expect(reasonOf(new Error("切断"))).toBe("切断");
   });
 });

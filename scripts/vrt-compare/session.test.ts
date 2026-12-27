@@ -28,7 +28,7 @@ describe("createSession", () => {
     const image = vi.fn(async (sha: string) => Buffer.from(sha));
     const session = createSession({ comparison: async (n) => comparisonOf(n, "x"), image });
 
-    expect(await session.open(1)).toEqual(comparisonOf(1, "x"));
+    expect(await session.open(1)).toEqual({ comparison: comparisonOf(1, "x"), opening: 1 });
     expect(await session.image("key-1", "x")).toEqual(Buffer.from("x"));
     expect(await session.image("key-1", "x")).toEqual(Buffer.from("x"));
     expect(image).toHaveBeenCalledTimes(1);
@@ -210,7 +210,7 @@ describe("createSession", () => {
     await session.open(1);
     await session.image("key-1", "x");
 
-    session.release();
+    session.release(1);
     expect(session.opened("key-1")).toBeNull();
     expect(await session.image("key-1", "x")).toBe("switched");
 
@@ -227,10 +227,39 @@ describe("createSession", () => {
     });
     const opening = session.open(1);
 
-    session.release();
+    session.release(1);
     waiting.resolve(comparisonOf(1, "x"));
 
     expect(await opening).toBe("superseded");
     expect(session.opened("key-1")).toBeNull();
+  });
+
+  it("前に開いた回の片付けでは、開き直した比較も画像も手放さない", async () => {
+    const image = vi.fn(async (sha: string) => Buffer.from(sha));
+    const session = createSession({ comparison: async (n) => comparisonOf(n, "x"), image });
+    await session.open(1);
+    await session.open(1);
+    await session.image("key-1", "x");
+
+    session.release(1);
+
+    expect(session.opened("key-1")).toEqual(comparisonOf(1, "x"));
+    await session.image("key-1", "x");
+    expect(image).toHaveBeenCalledOnce();
+  });
+
+  it("前に開いた回の片付けが、次の読み込みの途中に届いても、その結果を開く", async () => {
+    const waiting = deferred<Comparison>();
+    const session = createSession({
+      comparison: (n) => (n === 1 ? Promise.resolve(comparisonOf(1, "x")) : waiting.promise),
+      image: async (sha) => Buffer.from(sha),
+    });
+    await session.open(1);
+    const opening = session.open(2);
+
+    session.release(1);
+    waiting.resolve(comparisonOf(2, "y"));
+
+    expect(await opening).toEqual({ comparison: comparisonOf(2, "y"), opening: 2 });
   });
 });

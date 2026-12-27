@@ -7,7 +7,8 @@
 //   report         掃除の要否を判定して本文を出す。促すときだけ終了コード 10 を返す
 //   outcome        撮り直しが成立したときの文面を出す（値は環境変数から取る）
 //   prune          消してよい ref を実際に消す
-//   approval       今の基準画像が承認されているかを判定する（判定は approval.ts）。
+//   approval [--json]
+//                  今の基準画像が承認されているかを判定する（判定は approval.ts）。
 //                  承認が無ければ終了コード 1、調べられなければ 2 を返す
 //
 // 置き場側に workflow を持たせないため、GitHub への問い合わせはすべてここから出る。
@@ -23,6 +24,7 @@ import {
   describeVerdict,
   type HeadMove,
   headsAt,
+  isLabelRecorded,
   judgeApproval,
   knownPointers,
   type LabelChange,
@@ -79,11 +81,11 @@ function main(argv: readonly string[]): void {
       prune(rest.includes("--dry-run"));
       break;
     case "approval":
-      approval();
+      approval(rest.includes("--json"));
       break;
     default:
       fail(
-        "使い方: baseline-store <ref <branch> | push [branch] | report | outcome | prune [--dry-run] | approval>",
+        "使い方: baseline-store <ref <branch> | push [branch] | report | outcome | prune [--dry-run] | approval [--json]>",
       );
   }
 }
@@ -91,7 +93,7 @@ function main(argv: readonly string[]): void {
 /**
  * 今の基準画像が承認されているかを調べ、結果を標準出力へ、可否を終了コードへ出す。
  */
-function approval(): void {
+function approval(asJson: boolean): void {
   try {
     const repository = requiredEnv("GITHUB_REPOSITORY");
     const pullRequest = Number(requiredEnv("PR"));
@@ -102,12 +104,19 @@ function approval(): void {
 
     const introducedBy = pullRequestIntroducing(repository, headSha);
     const pullRequests = [...new Set([pullRequest, ...introducedBy])];
-    const verdict = judgeApproval(
-      pullRequests.flatMap((number) => seenChanges(repository, number)),
-      current,
-    );
+    const changes = pullRequests.flatMap((number) => seenChanges(repository, number));
+    const verdict = judgeApproval(changes, current);
+    const message = describeVerdict(verdict);
 
-    console.log(describeVerdict(verdict));
+    console.log(
+      asJson
+        ? JSON.stringify({
+            kind: verdict.kind,
+            recorded: isLabelRecorded(changes, pullRequest),
+            message,
+          })
+        : message,
+    );
     process.exitCode = verdict.kind === "approved" ? 0 : 1;
   } catch (error) {
     console.error(`❌ 基準画像の承認を調べられませんでした: ${errorMessage(error)}`);

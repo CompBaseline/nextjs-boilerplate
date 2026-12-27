@@ -1,3 +1,5 @@
+import type { ImageChange } from "./comparison";
+
 /** コメントを書いたときに見えていた画像の版。`pointer` は置き場のコミット、`sha` は画像の中身の SHA。 */
 export type ImageVersion = { readonly pointer: string; readonly sha: string };
 
@@ -8,3 +10,33 @@ export type ReviewComment = {
   readonly before: ImageVersion | null;
   readonly after: ImageVersion | null;
 };
+
+/** 承認した画像と、承認したときの前後の中身。 */
+export type AcceptedImage = Pick<ImageChange, "after" | "before" | "path">;
+
+/** 1 回の投稿で送るもの。 */
+export type ReviewSubmission = {
+  readonly comments: readonly ReviewComment[];
+  readonly accepted: readonly AcceptedImage[];
+};
+
+/** baseline-approve の判定と、その理由。 */
+export type Verdict = { readonly approved: boolean; readonly message: string };
+
+/** 投稿の結果。`commented` は、コメントが PR に付いているか。`verdict` は、ラベルを付けなかったときは null。 */
+export type PostResult = {
+  readonly commented: boolean;
+  readonly verdict: Verdict | null;
+  readonly failure: string | null;
+};
+
+/**
+ * ポインターと中身の SHA を、画像の版にまとめる。
+ *
+ * @param pointer - 置き場のコミット
+ * @param sha - 画像の中身の SHA
+ * @returns 版。画像が無ければ null
+ */
+export function versionAt(pointer: string | null, sha: string | null): ImageVersion | null {
+  return pointer === null || sha === null ? null : { pointer, sha };
+}

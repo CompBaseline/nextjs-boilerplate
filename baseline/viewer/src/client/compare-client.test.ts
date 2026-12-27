@@ -13,6 +13,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function posting(body: object) {
+  return {
+    method: "POST",
+    headers: { "x-vrt-compare-token": "abc", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
 describe("createCompareClient", () => {
   it("合言葉を付けて PR を開く", async () => {
     fetchStub.mockResolvedValueOnce(Response.json({ key: "7:a:b" }));
@@ -99,33 +107,27 @@ describe("createCompareClient", () => {
     },
   );
 
-  it("開いている比較へコメントを送り、承認の判定を受け取る", async () => {
-    fetchStub.mockResolvedValueOnce(Response.json({}));
-    fetchStub.mockResolvedValueOnce(Response.json({ approved: true, message: "承認されています" }));
-    const client = createCompareClient("abc");
-    const comment = { path: "a.png", text: "余白", before: null, after: null };
+  it("開いている比較へ、コメントと承認をまとめて送り、結果を受け取る", async () => {
+    const result = { commented: true, verdict: null, failure: null };
+    fetchStub.mockResolvedValueOnce(Response.json(result));
+    const comments = [{ path: "a.png", text: "余白", before: null, after: null }];
+    const accepted = [{ path: "a.png", before: null, after: "x" }];
 
-    await client.comment("7:a:b", [comment]);
-    expect(await client.approve("7:a:b")).toEqual({ approved: true, message: "承認されています" });
+    expect(await createCompareClient("abc").post("7:a:b", { comments, accepted })).toEqual(result);
 
-    const headers = { "x-vrt-compare-token": "abc", "content-type": "application/json" };
     expect(fetchStub.mock.calls).toEqual([
-      [
-        "/api/comments",
-        { method: "POST", headers, body: JSON.stringify({ key: "7:a:b", comments: [comment] }) },
-      ],
-      ["/api/approval", { method: "POST", headers, body: '{"key":"7:a:b"}' }],
+      ["/api/review", posting({ key: "7:a:b", comments, accepted })],
     ]);
   });
 
-  it("片付けたら画像を手放し、サーバーにも伝える。届かなくても失敗にしない", async () => {
+  it("片付けたら画像を手放し、開いた回をサーバーにも伝える。届かなくても失敗にしない", async () => {
     fetchStub.mockResolvedValueOnce(new Response("画素"));
     const client = createCompareClient("abc");
     await client.image("7:a:b", "x");
     fetchStub.mockRejectedValueOnce(new TypeError("切断"));
 
-    client.release();
-    expect(fetchStub.mock.lastCall?.[0]).toBe("/api/release");
+    client.release(3);
+    expect(fetchStub.mock.lastCall).toEqual(["/api/release", posting({ opening: 3 })]);
 
     fetchStub.mockResolvedValueOnce(new Response("新しい画素"));
     expect(await (await client.image("7:a:b", "x")).text()).toBe("新しい画素");

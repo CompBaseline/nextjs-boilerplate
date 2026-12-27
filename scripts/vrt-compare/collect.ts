@@ -5,6 +5,7 @@ import {
   pointerMovement,
 } from "../../baseline/lib/comparison.js";
 import { STORE_PATH } from "../../baseline/lib/store.js";
+import { errorMessage } from "../lib/error-message.js";
 
 /** `gh` を引数で呼び、標準出力をそのまま返す。失敗は、`stderr` を持つ Error で投げる。 */
 export type Gh = (args: readonly string[], input?: string) => Promise<Buffer>;
@@ -70,9 +71,9 @@ export async function collectComparison(
       .merge_base_commit,
   );
   const [base, fork, head] = await Promise.all([
-    pointerAt(gh, source, pull.base),
-    pointerAt(gh, source, mergeBase),
-    pointerAt(gh, source, pull.head),
+    shaAt(gh, source, STORE_PATH, pull.base),
+    shaAt(gh, source, STORE_PATH, mergeBase),
+    shaAt(gh, source, STORE_PATH, pull.head),
   ]);
   const pointers: Pointers = { base, mergeBase: fork, head };
   const movement = pointerMovement(pointers);
@@ -154,16 +155,23 @@ async function readPullRequest(gh: Gh, source: string, number: number): Promise<
 }
 
 /**
- * あるコミットが指す、置き場のポインターを読む。
+ * あるコミットにあるファイルか置き場の SHA を読む。
  *
  * @param gh - `gh` の呼び出し
- * @param source - PR のあるリポジトリ
+ * @param repository - リポジトリ
+ * @param path - 位置
  * @param ref - コミットの SHA
- * @returns ポインター。そのコミットに置き場が無ければ null
+ * @returns SHA。そのコミットに無ければ null
  */
-async function pointerAt(gh: Gh, source: string, ref: string): Promise<string | null> {
+export async function shaAt(
+  gh: Gh,
+  repository: string,
+  path: string,
+  ref: string,
+): Promise<string | null> {
+  const location = path.split("/").map(encodeURIComponent).join("/");
   try {
-    return shaOf(await json(gh, `repos/${source}/contents/${STORE_PATH}?ref=${ref}`));
+    return shaOf(await json(gh, `repos/${repository}/contents/${location}?ref=${ref}`));
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -307,4 +315,16 @@ function unreadable(): Error {
  */
 export function isNotFound(error: unknown): boolean {
   return error instanceof Error && "stderr" in error && String(error.stderr).includes("(HTTP 404)");
+}
+
+/**
+ * 失敗の理由を、画面に出す文にする。
+ *
+ * @param error - 投げられた値
+ * @returns 文
+ */
+export function reasonOf(error: unknown): string {
+  return isNotFound(error)
+    ? "PR か画像が見つかりません。番号と、gh でログインした人の権限を確かめてください。古い PR では、比べる画像が整理されて残っていないこともあります。"
+    : errorMessage(error);
 }

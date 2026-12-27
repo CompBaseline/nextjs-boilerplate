@@ -1,41 +1,59 @@
 import { describe, expect, it } from "vitest";
 
-import { readApprovalCall, readCommentsCall } from "./review-call";
+import { readReleaseCall, readReviewCall } from "./review-call";
 
 const SHA = "a".repeat(40);
 const comment = { path: "a.png", text: "余白", before: null, after: { pointer: SHA, sha: SHA } };
+const accepted = [{ path: "a.png", before: null, after: SHA }];
 
-function body(change: object): string {
-  return JSON.stringify({ key: "7:a:b", comments: [{ ...comment, ...change }] });
+function body(change: object, comments: readonly object[] = [comment]): string {
+  return JSON.stringify({ key: "7:a:b", comments, accepted: [], ...change });
 }
 
-describe("readApprovalCall", () => {
-  it("比較の鍵を読む", () => {
-    expect(readApprovalCall('{"key":"7:a:b"}')).toEqual({ key: "7:a:b" });
-  });
-
-  it.each([null, "", "null", "{}", '{"key":7}'])("%s は読まない", (text) => {
-    expect(readApprovalCall(text)).toBeNull();
-  });
-});
-
-describe("readCommentsCall", () => {
-  it("鍵とコメントを読む", () => {
-    expect(readCommentsCall(body({}))).toEqual({ key: "7:a:b", comments: [comment] });
-  });
-
+describe("readReviewCall", () => {
+  // ----- 正常系 -----
   it.each([
-    { name: "空白だけのコメント", text: body({ text: " \n" }) },
-    { name: "SHA でない版", text: body({ after: { pointer: "main", sha: SHA } }) },
+    { name: "コメントだけ", comments: [comment], accepted: [] },
+    { name: "承認だけ", comments: [], accepted },
+    { name: "両方", comments: [comment], accepted },
+  ])("$name の投稿を読む", (call) => {
+    expect(readReviewCall(body({ accepted: call.accepted }, call.comments))).toEqual({
+      key: "7:a:b",
+      comments: call.comments,
+      accepted: call.accepted,
+    });
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    { name: "空白だけのコメント", text: body({}, [{ ...comment, text: " \n" }]) },
+    {
+      name: "SHA でない版",
+      text: body({}, [{ ...comment, after: { pointer: "main", sha: SHA } }]),
+    },
     {
       name: "前後に余計な文字の付いた SHA",
-      text: body({ after: { pointer: SHA, sha: `${SHA}?` } }),
+      text: body({}, [{ ...comment, after: { pointer: SHA, sha: `${SHA}?` } }]),
     },
-    { name: "版の無いコメント", text: body({ before: undefined }) },
-    { name: "0 件のコメント", text: '{"key":"7:a:b","comments":[]}' },
+    { name: "版の無いコメント", text: body({}, [{ ...comment, before: undefined }]) },
+    { name: "前後のどちらの画像も無いコメント", text: body({}, [{ ...comment, after: null }]) },
+    { name: "SHA でない承認", text: body({ accepted: [{ ...accepted[0], after: "x" }] }) },
+    { name: "承認の有無を書いていない投稿", text: body({ accepted: undefined }) },
+    { name: "送るものが無い投稿", text: body({}, []) },
+    { name: "鍵の無い投稿", text: body({ key: undefined }) },
     { name: "JSON でない本文", text: "comments" },
     { name: "読み切れなかった本文", text: null },
   ])("$name は読まない", ({ text }) => {
-    expect(readCommentsCall(text)).toBeNull();
+    expect(readReviewCall(text)).toBeNull();
+  });
+});
+
+describe("readReleaseCall", () => {
+  it("手放す回を読む", () => {
+    expect(readReleaseCall('{"opening":3}')).toBe(3);
+  });
+
+  it.each([null, "", "null", "{}", '{"opening":"3"}'])("%s は読まない", (text) => {
+    expect(readReleaseCall(text)).toBeNull();
   });
 });

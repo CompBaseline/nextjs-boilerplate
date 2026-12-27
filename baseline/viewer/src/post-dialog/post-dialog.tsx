@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -13,8 +13,10 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import { approvalBarrier, type Comparison } from "../../../lib/comparison";
-import type { ReviewComment } from "../../../lib/review-comment";
-import type { CompareClient, Verdict } from "../client/compare-client";
+import type { Verdict } from "../../../lib/review-comment";
+import { isOverlayOnTop } from "../access/access";
+import type { CompareClient } from "../client/compare-client";
+import { isComposing } from "../page-keys/page-keys";
 import { dropSent, isAccepted, isSeen, outgoingComments, type Review } from "../review/review";
 import type { ChangeReview } from "../use-review/use-review";
 
@@ -29,7 +31,7 @@ export type PostDialogProps = {
   /** 送る元になる、書いたもの。 */
   readonly review: Review;
   /** 比較のサーバーの呼び出し。 */
-  readonly client: Pick<CompareClient, "approve" | "comment">;
+  readonly client: Pick<CompareClient, "post">;
   /** 投稿できない理由。投稿できるなら null。 */
   readonly readOnlyReason: string | null;
   /** 送ったコメントを片付けるために使う。 */
@@ -44,7 +46,7 @@ export type PostDialogProps = {
  * 送るものを見せて、投稿してよいかを確かめる。
  *
  * @remarks
- * コメントを先に送り、送れたときだけ baseline-approve を付ける。途中で失敗したら閉じずに理由を出すので、続きから送り直せる。
+ * 投稿できるときは「はい」に、できないときは「いいえ」にフォーカスを置く。押し続けた Enter では答えたことにしない。途中で失敗したら閉じずに理由を出すので、続きから送り直せる。
  */
 export function PostDialog({
   open,
@@ -58,14 +60,24 @@ export function PostDialog({
 }: PostDialogProps) {
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const { images, key, pullRequest } = comparison;
   const comments = outgoingComments(review, images);
-  const accepted = images.filter((image) => isAccepted(review, image)).length;
+  const accepted = images
+    .filter((image) => isAccepted(review, image))
+    .map(({ path, before, after }) => ({ path, before, after }));
   const unseen = images.filter((image) => !isSeen(review, image)).length;
-  const withheld = labelWithheldBecause(comparison, images.length - accepted);
+  const remaining = images.length - accepted.length;
+  const withheld = labelWithheldBecause(comparison, remaining);
   const labelling = withheld === null;
-  const empty = comments.length === 0 && !labelling;
+  const empty = comments.length === 0 && accepted.length === 0;
   const blocked = readOnlyReason !== null || empty;
+  const forgetful = !blocked && remaining > 0 && approvalBarrier(comparison) === null;
+
+  useEffect(() => {
+    if (failure !== null) confirmRef.current?.focus();
+  }, [failure]);
 
   /**
    * 閉じる操作を受ける。
@@ -73,7 +85,10 @@ export function PostDialog({
    * @param next - 出すか
    */
   const change = (next: boolean) => {
-    if (sending) return;
+    if (sending) {
+      if (!isOverlayOnTop(window)) setGeneration((current) => current + 1);
+      return;
+    }
     setFailure(null);
     onOpenChange(next);
   };
@@ -81,29 +96,48 @@ export function PostDialog({
   const send = async () => {
     setSending(true);
     setFailure(null);
-    const outcome = await sendReview(client, key, comments, labelling, changeReview);
+    const result = await client.post(key, { comments, accepted }).catch((error: unknown) => ({
+      commented: false,
+      verdict: null,
+      failure: messageOf(error),
+    }));
+    if (result.commented) changeReview((current) => dropSent(current, comments));
     setSending(false);
-    if (outcome.failure === null) {
-      onPosted(summaryOf(pullRequest, comments.length, outcome.verdict));
-    } else {
-      setFailure(outcome.failure);
-    }
+    if (result.failure === null) onPosted(summaryOf(pullRequest, comments.length, result.verdict));
+    else setFailure(failureOf(result.commented, result.failure, comments.length, labelling));
   };
 
   return (
-    <AlertDialog onOpenChange={change} open={open}>
+    <AlertDialog key={generation} onOpenChange={change} open={open}>
       <AlertDialogContent
         onKeyDown={(event) => {
-          if (event.key === "Enter" && event.repeat) event.preventDefault();
+          if (event.key !== "Enter") return;
+          if (event.repeat || isComposing(event.nativeEvent)) event.preventDefault();
+        }}
+        onOpenAutoFocus={(event) => {
+          if (blocked) return;
+          event.preventDefault();
+          confirmRef.current?.focus();
         }}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>GitHub にコメントを投稿しますか？</AlertDialogTitle>
-          <AlertDialogDescription>
-            {readOnlyReason ??
-              (empty
-                ? emptyMessage(comparison)
-                : `#${pullRequest} に投稿します。投稿すると、手元の画像と一覧を片付けます。`)}
+          <AlertDialogDescription asChild>
+            <div className="grid gap-3">
+              <p>
+                {readOnlyReason ??
+                  (empty
+                    ? "送るものがありません。コメントを書くか、画像を承認してください。"
+                    : `#${pullRequest} に投稿します。投稿すると、手元の画像と一覧を片付けます。`)}
+              </p>
+              {forgetful ? (
+                <Alert role="note" variant="warning">
+                  <AlertDescription className="text-foreground">
+                    {`承認していない画像が ${remaining} 枚あります。このまま送ると、baseline-approve は付きません。`}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -111,7 +145,7 @@ export function PostDialog({
           <dd>{comments.length} 件</dd>
           <dt>承認した画像</dt>
           <dd>
-            {accepted} / {images.length} 枚
+            {accepted.length} / {images.length} 枚
           </dd>
           <dt>まだ見ていない画像</dt>
           <dd>{unseen} 枚</dd>
@@ -131,6 +165,7 @@ export function PostDialog({
             onClick={() => void send()}
             pending={sending}
             pendingLabel="送っています"
+            ref={confirmRef}
             type="button"
           >
             はい
@@ -139,21 +174,6 @@ export function PostDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-/**
- * 送るものが無いことと、次にすることを伝える文を作る。
- *
- * @param comparison - 見せている比較
- * @returns 文
- */
-function emptyMessage(comparison: Comparison): string {
-  const next =
-    approvalBarrier(comparison) === null
-      ? "コメントを書くか、全部の画像を承認してください。"
-      : "コメントを書いてください。";
-
-  return `送るものがありません。${next}`;
 }
 
 /**
@@ -170,59 +190,34 @@ function labelWithheldBecause(comparison: Comparison, remaining: number): string
   return remaining === 0 ? null : `付けません（承認していない画像が ${remaining} 枚あるため）`;
 }
 
-/** 送った結果。 */
-type Outcome = { readonly failure: Failure | null; readonly verdict: Verdict | null };
-
 /**
- * コメントを送り、続けて baseline-approve を付ける。コメントを送れなければ付けない。
+ * 送れなかったことを伝える文を作る。
  *
- * @param client - 比較のサーバーの呼び出し
- * @param key - 比較の鍵
- * @param comments - 送るコメント
- * @param labelling - baseline-approve を付けるか
- * @param changeReview - 送ったコメントを片付けるために使う
- * @returns 結果
- */
-async function sendReview(
-  client: Pick<CompareClient, "approve" | "comment">,
-  key: string,
-  comments: readonly ReviewComment[],
-  labelling: boolean,
-  changeReview: ChangeReview,
-): Promise<Outcome> {
-  if (comments.length > 0) {
-    try {
-      await client.comment(key, comments);
-    } catch (error) {
-      const label = labelling ? "baseline-approve も付けていません。" : "";
-
-      return failed(
-        "コメントを送れませんでした",
-        `${messageOf(error)}コメントも画像も、手元に残してあります。${label}`,
-      );
-    }
-    changeReview((review) => dropSent(review, comments));
-  }
-  if (!labelling) return { failure: null, verdict: null };
-
-  try {
-    return { failure: null, verdict: await client.approve(key) };
-  } catch (error) {
-    const sent = comments.length === 0 ? "" : `コメント ${comments.length} 件は送れています。`;
-
-    return failed("baseline-approve を付けられませんでした", `${messageOf(error)}${sent}`);
-  }
-}
-
-/**
- * 送れなかった結果を作る。
- *
- * @param title - 見出し
+ * @param commented - コメントは PR に付いているか
  * @param message - 理由
- * @returns 結果
+ * @param count - 送ろうとしたコメントの件数
+ * @param labelling - ラベルも付けようとしたか
+ * @returns 見出しと文
  */
-function failed(title: string, message: string): Outcome {
-  return { failure: { title, message }, verdict: null };
+function failureOf(
+  commented: boolean,
+  message: string,
+  count: number,
+  labelling: boolean,
+): Failure {
+  const content = count === 0 ? "承認の状況" : `コメント ${count} 件`;
+  if (commented) {
+    return {
+      title: "baseline-approve を付けられませんでした",
+      message: `${message}${content}は送れています。`,
+    };
+  }
+  const label = labelling ? "baseline-approve も付けていません。" : "";
+
+  return {
+    title: `${count === 0 ? "承認の状況" : "コメント"}を送れませんでした`,
+    message: `${message}書いたものも画像も、手元に残してあります。${label}`,
+  };
 }
 
 /**
@@ -235,7 +230,7 @@ function failed(title: string, message: string): Outcome {
  */
 function summaryOf(pullRequest: number, sent: number, verdict: Verdict | null): string {
   const parts = [
-    ...(sent > 0 ? [`コメントを ${sent} 件送りました。`] : []),
+    sent > 0 ? `コメントを ${sent} 件送りました。` : "承認の状況を送りました。",
     ...(verdict === null
       ? []
       : ["baseline-approve を付けました。", `承認の判定: ${verdict.message} `]),

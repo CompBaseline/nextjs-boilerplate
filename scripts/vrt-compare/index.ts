@@ -28,7 +28,7 @@ import {
 import { collectComparison, collectImage, type Gh, type Repositories } from "./collect.js";
 import { createHandler } from "./handler.js";
 import { readOptions } from "./options.js";
-import { createReviewWriter, refusalIn, type Verdict } from "./review.js";
+import { createReviewWriter, type Judgement, readJudgement, refusalIn } from "./review.js";
 import { createSession } from "./session.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -136,12 +136,12 @@ async function buildViewer(assets: string): Promise<void> {
  * @returns 判定
  * @throws 判定まで進めなかったとき
  */
-async function judgeApproval(repository: string, number: number, head: string): Promise<Verdict> {
+async function judgeApproval(repository: string, number: number, head: string): Promise<Judgement> {
   const env = { ...process.env, GITHUB_REPOSITORY: repository, PR: String(number), HEAD_SHA: head };
-  const judge = () =>
-    run("pnpm", ["exec", "tsx", "scripts/baseline-store", "approval"], { cwd: ROOT, env }).then(
-      ({ stdout }) => ({ approved: true, message: stdout.trim() }),
-      (error: unknown) => refusalIn(error),
+  const command = ["exec", "tsx", "scripts/baseline-store", "approval", "--json"];
+  const judge = async () =>
+    readJudgement(
+      await run("pnpm", command, { cwd: ROOT, env }).then(({ stdout }) => stdout, refusalIn),
     );
 
   let verdict = await judge();

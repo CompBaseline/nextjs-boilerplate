@@ -37,8 +37,7 @@ function sessionStub() {
 function handlerOptions(overrides: Partial<HandlerOptions> = {}) {
   const session = sessionStub();
   const writer = {
-    comment: vi.fn<ReviewWriter["comment"]>(async () => undefined),
-    approve: vi.fn<ReviewWriter["approve"]>(),
+    post: vi.fn<ReviewWriter["post"]>(async () => POSTED),
   };
   const readAsset = vi.fn(async (file: string) => Buffer.from(file));
 
@@ -111,6 +110,14 @@ function directives(headers: OutgoingHttpHeaders | undefined): Record<string, st
 }
 
 const SHA = "a".repeat(40);
+
+const POSTED = { commented: true, verdict: null, failure: null };
+
+const everything = [{ path: "story/a.png", before: null, after: SHA }];
+
+function review(change: object = {}) {
+  return post("review", { key: "7:a:b", comments: [comment], accepted: [], ...change });
+}
 
 const comment: ReviewComment = {
   path: "story/a.png",
@@ -225,11 +232,11 @@ describe("createHandler", () => {
 
   it("番号の PR を開いて、比べた結果を返す", async () => {
     const { options, session } = handlerOptions();
-    session.open.mockResolvedValueOnce({ key: "7:a:b" });
+    session.open.mockResolvedValueOnce({ comparison: { key: "7:a:b" }, opening: 3 });
 
     expect(await send(options, open('{"pullRequest":7}'))).toMatchObject({
       status: 200,
-      body: '{"comparison":{"key":"7:a:b"},"repository":"owner/name","readOnlyReason":null}',
+      body: '{"comparison":{"key":"7:a:b"},"opening":3,"repository":"owner/name","readOnlyReason":null}',
     });
     expect(session.open).toHaveBeenCalledWith(7);
   });
@@ -282,6 +289,7 @@ describe("createHandler", () => {
 
     expect(await client.open(7)).toEqual({
       comparison,
+      opening: 1,
       repository: "owner/name",
       readOnlyReason: null,
     });
@@ -292,62 +300,63 @@ describe("createHandler", () => {
     );
   });
 
-  it("コメントを、開いている比較へ投稿する", async () => {
+  it.each([
+    { name: "コメントだけ", change: {}, comments: [comment], accepted: [] },
+    {
+      name: "承認だけ",
+      change: { comments: [], accepted: everything },
+      comments: [],
+      accepted: everything,
+    },
+  ])("$name を、開いている比較へ投稿し、結果を返す", async ({ change, comments, accepted }) => {
     const { options, session, writer } = handlerOptions();
     session.opened.mockReturnValue(shown);
 
-    expect(
-      (await send(options, post("comments", { key: "7:a:b", comments: [comment] }))).status,
-    ).toBe(200);
-    expect(session.opened).toHaveBeenCalledWith("7:a:b");
-    expect(writer.comment.mock.calls).toEqual([[shown, [comment]]]);
-  });
-
-  it("開いている比較を承認し、判定を返す", async () => {
-    const { options, session, writer } = handlerOptions();
-    session.opened.mockReturnValue(shown);
-    writer.approve.mockResolvedValue({ approved: true, message: "承認されています" });
-
-    expect(await send(options, post("approval", { key: "7:a:b" }))).toMatchObject({
+    expect(await send(options, review(change))).toMatchObject({
       status: 200,
-      body: '{"approved":true,"message":"承認されています"}',
+      body: JSON.stringify(POSTED),
     });
-    expect(writer.approve.mock.calls).toEqual([[shown]]);
+    expect(session.opened).toHaveBeenCalledWith("7:a:b");
+    expect(writer.post.mock.calls).toEqual([[shown, { key: "7:a:b", comments, accepted }]]);
   });
 
-  it("片付けを頼まれたら、開いている比較を手放す", async () => {
+  it("片付けを頼まれたら、頼んだ回の比較を手放す", async () => {
     const { options, session } = handlerOptions({ readOnlyReason: "見るだけ" });
 
-    expect((await send(options, post("release", {}))).status).toBe(200);
-    expect(session.release).toHaveBeenCalledOnce();
+    expect((await send(options, post("release", { opening: 3 }))).status).toBe(200);
+    expect(session.release.mock.calls).toEqual([[3]]);
+  });
+
+  it("上限を超えた本文でも、接続を切らずに、短くするよう伝える", async () => {
+    const origin = await serve(sessionStub());
+    const response = await realFetch(new URL("/api/review", origin), {
+      method: "POST",
+      headers: { origin, [TOKEN_HEADER]: "token" },
+      body: "x".repeat(8 * 1_024 * 1_024),
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toContain("短くしてください");
   });
 
   // ----- 異常系 -----
-  it.each(["comments", "approval"])(
-    "見るだけの起動では、%s を断り、その理由を伝える",
-    async (name) => {
-      const { options, session, writer } = handlerOptions({ readOnlyReason: "見るだけ" });
-      session.opened.mockReturnValue(shown);
+  it("見るだけの起動では、投稿を断り、その理由を伝える", async () => {
+    const { options, session, writer } = handlerOptions({ readOnlyReason: "見るだけ" });
+    session.opened.mockReturnValue(shown);
 
-      expect(await send(options, post(name, { key: "7:a:b", comments: [comment] }))).toMatchObject({
-        status: 403,
-        message: "見るだけ",
-      });
-      expect(writer.comment).not.toHaveBeenCalled();
-      expect(writer.approve).not.toHaveBeenCalled();
-    },
-  );
+    expect(await send(options, review())).toMatchObject({ status: 403, message: "見るだけ" });
+    expect(writer.post).not.toHaveBeenCalled();
+  });
 
-  it.each(["comments", "approval"])("別の PR に切り替わっていたら、%s を断る", async (name) => {
+  it("別の PR に切り替わっていたら、投稿を断る", async () => {
     const { options, session, writer } = handlerOptions();
     session.opened.mockReturnValue(null);
 
-    expect(await send(options, post(name, { key: "7:a:b", comments: [comment] }))).toMatchObject({
+    expect(await send(options, review())).toMatchObject({
       status: 409,
       message: "別の PR に切り替わりました。読み込み直してください。",
     });
-    expect(writer.comment).not.toHaveBeenCalled();
-    expect(writer.approve).not.toHaveBeenCalled();
+    expect(writer.post).not.toHaveBeenCalled();
   });
 
   it("比較に出てこない画像へのコメントが 1 件でもあれば、どれも投稿しない", async () => {
@@ -355,38 +364,57 @@ describe("createHandler", () => {
     session.opened.mockReturnValue(shown);
     const comments = [comment, { ...comment, path: "story/other.png" }];
 
-    expect((await send(options, post("comments", { key: "7:a:b", comments }))).status).toBe(400);
-    expect(writer.comment).not.toHaveBeenCalled();
+    expect((await send(options, review({ comments }))).status).toBe(400);
+    expect(writer.post).not.toHaveBeenCalled();
   });
 
-  it.each(["comments", "approval"])("読めない本文の %s を断る", async (name) => {
-    const { options, session } = handlerOptions();
+  it("承認した画像が比較と合わなければ、コメントも投稿しない", async () => {
+    const { options, session, writer } = handlerOptions();
+    session.opened.mockReturnValue(shown);
+
+    expect(
+      await send(
+        options,
+        review({ accepted: [{ path: "story/a.png", before: null, after: "b".repeat(40) }] }),
+      ),
+    ).toMatchObject({
+      status: 400,
+      message: "承認した画像が、いまの比較と合いません。読み込み直してください。",
+    });
+    expect(writer.post).not.toHaveBeenCalled();
+  });
+
+  it.each(["review", "release"])("読めない本文の %s を断る", async (name) => {
+    const { options, session, writer } = handlerOptions();
     session.opened.mockReturnValue(shown);
 
     expect((await send(options, post(name, {}))).status).toBe(400);
+    expect(writer.post).not.toHaveBeenCalled();
+    expect(session.release).not.toHaveBeenCalled();
   });
 
-  it("コメントは 1 MiB まで読み、それを超えたら断る", async () => {
+  it("投稿は 4 MiB まで読み、それを超えたら断る", async () => {
     const { options, session } = handlerOptions();
     session.opened.mockReturnValue(shown);
-    const size = JSON.stringify({ key: "7:a:b", comments: [{ ...comment, text: "" }] }).length;
-    const sized = (length: number) => ({
-      key: "7:a:b",
-      comments: [{ ...comment, text: "x".repeat(length - size) }],
-    });
+    const sized = (length: number) => {
+      const [empty = ""] = review({ comments: [{ ...comment, text: "" }] }).body;
 
-    expect((await send(options, post("comments", sized(1_024 * 1_024)))).status).toBe(200);
-    expect((await send(options, post("comments", sized(1_024 * 1_024 + 1)))).status).toBe(400);
+      return review({ comments: [{ ...comment, text: "x".repeat(length - empty.length) }] });
+    };
+
+    expect((await send(options, sized(4 * 1_024 * 1_024))).status).toBe(200);
+    expect((await send(options, sized(4 * 1_024 * 1_024 + 1))).status).toBe(400);
   });
 
-  it("投稿に失敗したら、その理由を伝える", async () => {
+  it("前の投稿が終わっていなければ、その理由を伝える", async () => {
     const { options, session, writer } = handlerOptions();
     session.opened.mockReturnValue(shown);
-    writer.comment.mockRejectedValueOnce(new Error("GitHub に書き込めませんでした。"));
+    writer.post.mockRejectedValueOnce(new Error("前の投稿がまだ終わっていません。"));
 
-    expect(
-      await send(options, post("comments", { key: "7:a:b", comments: [comment] })),
-    ).toMatchObject({ status: 502, message: "GitHub に書き込めませんでした。" });
+    expect(await send(options, review())).toMatchObject({
+      status: 502,
+      message: "前の投稿がまだ終わっていません。",
+    });
   });
 
   it.each([

@@ -14,6 +14,8 @@ export type CommentBoxProps = {
   readonly text: string;
   /** 消したコメントを元に戻せるか。 */
   readonly removed: boolean;
+  /** 書いた後に、画像が変わっているか。 */
+  readonly outdated: boolean;
   /** 最後の変更を、このブラウザーに保存できたか。 */
   readonly saved: boolean;
   /** 1 文字打つたびに、欄の文を渡す。 */
@@ -34,6 +36,7 @@ export function CommentBox({
   fieldRef,
   text,
   removed,
+  outdated,
   saved,
   onWrite,
   onRemove,
@@ -56,6 +59,11 @@ export function CommentBox({
             このブラウザーに保存できません。閉じると消えるので、先に投稿してください。
           </span>
         )}
+        {outdated ? (
+          <span className="text-warning text-xs">
+            前の画像に書いたコメントです。このまま送ると、前の画像へのリンクが付きます。
+          </span>
+        ) : null}
         <span className="ml-auto flex gap-2" role="status">
           {removed ? (
             <>

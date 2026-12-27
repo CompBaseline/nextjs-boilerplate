@@ -3,17 +3,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { OpenedComparison } from "../../baseline/lib/comparison.js";
 import { contentType, resolveFilePath } from "../../vrt/lib/static-server.js";
-import { errorMessage } from "../lib/error-message.js";
 import { type AccessPolicy, isAllowedCall, isAllowedHost, TOKEN_HEADER } from "./access.js";
-import { isNotFound } from "./collect.js";
-import type { ReviewWriter } from "./review.js";
-import { readApprovalCall, readCommentsCall } from "./review-call.js";
+import { isNotFound, reasonOf } from "./collect.js";
+import { matchesShown, type ReviewWriter } from "./review.js";
+import { readReleaseCall, readReviewCall } from "./review-call.js";
 import type { Session } from "./session.js";
 
 const BODY_LIMIT = 1_024;
 
 /** コメントを投稿する要求の、本文の上限（バイト）。GitHub に送れる長さのコメントが、必ず収まる大きさにしてある。 */
-const COMMENTS_BODY_LIMIT = 1_024 * 1_024;
+/** 投稿の要求の本文の上限（バイト）。長すぎるコメントにも、理由を返せる大きさにする。 */
+const REVIEW_BODY_LIMIT = 4 * 1_024 * 1_024;
 
 const SWITCHED = "別の PR に切り替わりました。読み込み直してください。";
 
@@ -62,12 +62,7 @@ export function createHandler(
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   return async (request, response) => {
     const answer = await answerTo(request, options).catch((error: unknown) =>
-      isNotFound(error)
-        ? failure(
-            404,
-            "PR か画像が見つかりません。番号と、gh でログインした人の権限を確かめてください。古い PR では、比べる画像が整理されて残っていないこともあります。",
-          )
-        : failure(502, errorMessage(error)),
+      failure(isNotFound(error) ? 404 : 502, reasonOf(error)),
     );
 
     response.writeHead(answer.status, {
@@ -134,11 +129,12 @@ async function answerTo(request: IncomingMessage, options: HandlerOptions): Prom
   if (route === "POST /api/comparison") return comparison(request, options);
   if (route === "GET /api/image") return image(url, options.session);
   if (route === "POST /api/release") {
-    options.session.release();
+    const opening = readReleaseCall(await bodyOf(request, BODY_LIMIT));
+    if (opening === null) return failure(400, "手放す画像を読めません。");
+    options.session.release(opening);
     return succeeded({});
   }
-  if (route === "POST /api/comments") return comments(request, options);
-  if (route === "POST /api/approval") return approval(request, options);
+  if (route === "POST /api/review") return review(request, options);
 
   return failure(404, "この操作はありません。");
 }
@@ -159,47 +155,33 @@ async function comparison(request: IncomingMessage, options: HandlerOptions): Pr
 
   return opened === "superseded"
     ? failure(409, "別の PR に切り替わったか、もう 1 度読み込まれました。")
-    : succeeded({ comparison: opened, repository, readOnlyReason } satisfies OpenedComparison);
+    : succeeded({ ...opened, repository, readOnlyReason } satisfies OpenedComparison);
 }
 
 /**
- * 開いている PR へ、コメントを投稿する。
+ * 開いている PR へ、コメントと承認を投稿する。
  *
  * @param request - 要求
  * @param options - 要求に答えるために使うもの
- * @returns 成功か、断る理由
+ * @returns 投稿の結果か、断る理由
  */
-async function comments(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
+async function review(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
   if (options.readOnlyReason !== null) return failure(403, options.readOnlyReason);
-  const call = readCommentsCall(await bodyOf(request, COMMENTS_BODY_LIMIT));
-  if (call === null)
-    return failure(400, "コメントを読めません。長すぎるときは、短くしてください。");
+  const call = readReviewCall(await bodyOf(request, REVIEW_BODY_LIMIT));
+  if (call === null) {
+    return failure(400, "投稿するものを読めません。コメントが長すぎるときは、短くしてください。");
+  }
   const shown = options.session.opened(call.key);
   if (shown === null) return failure(409, SWITCHED);
   const listed = new Set(shown.images.map(({ path }) => path));
   if (!call.comments.every(({ path }) => listed.has(path))) {
     return failure(400, "この PR で動いた画像ではありません。");
   }
+  if (!matchesShown(shown, call.accepted)) {
+    return failure(400, "承認した画像が、いまの比較と合いません。読み込み直してください。");
+  }
 
-  await options.writer.comment(shown, call.comments);
-
-  return succeeded({});
-}
-
-/**
- * 開いている PR の画像を承認する。
- *
- * @param request - 要求
- * @param options - 要求に答えるために使うもの
- * @returns 判定か、断る理由
- */
-async function approval(request: IncomingMessage, options: HandlerOptions): Promise<Answer> {
-  if (options.readOnlyReason !== null) return failure(403, options.readOnlyReason);
-  const call = readApprovalCall(await bodyOf(request, BODY_LIMIT));
-  if (call === null) return failure(400, "承認する PR を読めません。");
-  const shown = options.session.opened(call.key);
-
-  return shown === null ? failure(409, SWITCHED) : succeeded(await options.writer.approve(shown));
+  return succeeded(await options.writer.post(shown, call));
 }
 
 /**
@@ -282,9 +264,9 @@ async function bodyOf(request: IncomingMessage, limit: number): Promise<string |
   for await (const chunk of request) {
     const bytes = Buffer.from(chunk);
     size += bytes.length;
-    if (size > limit) return null;
-    chunks.push(bytes);
+    if (size <= limit) chunks.push(bytes);
   }
+  if (size > limit) return null;
 
   return Buffer.concat(chunks).toString("utf8");
 }

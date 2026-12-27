@@ -4,64 +4,143 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ImageChange } from "../../../lib/comparison";
-import { EMPTY_REVIEW, setAccepted } from "../review/review";
-import { useReview } from "./use-review";
+import {
+  EMPTY_REVIEW,
+  markSeen,
+  type Review,
+  removeComment,
+  setAccepted,
+  writeComment,
+} from "../review/review";
+import type { useReview as UseReview } from "./use-review";
 
 const image: ImageChange = { path: "a.png", kind: "changed", before: "x1", after: "x2" };
-const accepted = setAccepted(EMPTY_REVIEW, image, true);
-const KEY = "vrt-compare-review:owner/name#7";
+const other: ImageChange = { path: "b.png", kind: "added", before: null, after: "y2" };
+const pointers = { before: "p1", after: "p2" };
+const KEY = "vrt-compare-review:owner/name#7:";
 
-beforeEach(() => {
+let useReview: typeof UseReview;
+
+beforeEach(async () => {
   window.localStorage.clear();
+  vi.resetModules();
+  ({ useReview } = await import("./use-review"));
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function accept(result: { readonly current: ReturnType<typeof useReview> }): void {
-  act(() => result.current.changeReview((review) => setAccepted(review, image, true)));
+type Shown = { readonly result: { readonly current: ReturnType<typeof UseReview> } };
+
+function open(repository = "owner/name", pullRequest = 7) {
+  return renderHook(() => useReview(repository, pullRequest));
+}
+
+function change({ result }: Shown, apply: (review: Review) => Review): void {
+  act(() => result.current.changeReview(apply));
+}
+
+function write(shown: Shown, target: ImageChange, text: string): void {
+  change(shown, (review) => writeComment(review, pointers, target, text));
+}
+
+function tell(key: string | null, newValue: string | null): void {
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  });
+}
+
+function fill() {
+  return vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("満杯", "QuotaExceededError");
+  });
 }
 
 describe("useReview", () => {
   // ----- 正常系 -----
-  it("変えた内容をすぐに残し、開き直すと続きから始まる", () => {
-    const { result, unmount } = renderHook(() => useReview("owner/name", 7));
-    expect(result.current.review).toEqual(EMPTY_REVIEW);
+  it("1 文字打つたびに残し、開き直すと、コメントも承認も、見たことも、消したものも戻る", () => {
+    const shown = open();
+    expect(shown.result.current).toMatchObject({ review: EMPTY_REVIEW, saved: true });
 
-    accept(result);
-    unmount();
+    write(shown, image, "余");
+    write(shown, other, "追加");
+    change(shown, (review) => removeComment(review, other));
+    change(shown, (review) => markSeen(setAccepted(review, image, true), image));
+    const { review } = shown.result.current;
+    shown.unmount();
 
-    const reopened = renderHook(() => useReview("owner/name", 7)).result.current;
-    expect(reopened).toMatchObject({ review: accepted, saved: true });
+    expect(review.comments["a.png"]).toEqual({
+      text: "余",
+      before: { pointer: "p1", sha: "x1" },
+      after: { pointer: "p2", sha: "x2" },
+    });
+    expect(review.removed["b.png"]?.text).toBe("追加");
+    expect(open().result.current).toMatchObject({ review, saved: true });
+  });
+
+  it("書いたものを全部消した画像は、保存先にも残さない", () => {
+    const shown = open();
+    write(shown, image, "余白");
+    write(shown, image, "");
+
+    expect(window.localStorage).toHaveLength(0);
   });
 
   it.each([
     { name: "別の PR", repository: "owner/name", pullRequest: 8 },
+    { name: "番号の先頭が同じ PR", repository: "owner/name", pullRequest: 71 },
     { name: "別のリポジトリの同じ番号", repository: "owner/other", pullRequest: 7 },
   ])("$nameの内容は混ざらない", ({ repository, pullRequest }) => {
-    accept(renderHook(() => useReview("owner/name", 7)).result);
+    write(open(), image, "余白");
 
-    const { result } = renderHook(() => useReview(repository, pullRequest));
-
-    expect(result.current.review).toEqual(EMPTY_REVIEW);
+    expect(open(repository, pullRequest).result.current.review).toEqual(EMPTY_REVIEW);
   });
 
-  it("別のタブで変えた内容を取り込む。ほかの PR のものは取り込まない", () => {
-    const { result } = renderHook(() => useReview("owner/name", 7));
-    const newValue = JSON.stringify(accepted);
+  it("2 つのタブで別の画像に書いても、後から保存した方が、もう片方を消さない", () => {
+    const [first, second] = [open(), open()];
 
-    act(() => window.dispatchEvent(new StorageEvent("storage", { key: `${KEY}1`, newValue })));
-    expect(result.current.review).toEqual(EMPTY_REVIEW);
+    write(first, image, "余白");
+    write(second, other, "追加");
 
-    act(() => window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue })));
-    expect(result.current.review).toEqual(accepted);
+    expect(Object.keys(open().result.current.review.comments).sort()).toEqual(["a.png", "b.png"]);
+  });
+
+  it("別のタブで変えた画像だけを取り込み、自分では書き戻さない", () => {
+    const shown = open();
+    write(shown, image, "余白");
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const comments = { text: "追加", before: null, after: { pointer: "p2", sha: "y2" } };
+
+    tell(`${KEY}b.png`, JSON.stringify({ comments }));
+    expect(shown.result.current.review.comments).toMatchObject({
+      "a.png": { text: "余白" },
+      "b.png": comments,
+    });
+
+    tell(`${KEY}a.png`, null);
+    expect(Object.keys(shown.result.current.review.comments)).toEqual(["b.png"]);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "ほかの PR", key: "vrt-compare-review:owner/name#71:a.png", value: '{"seen":"x"}' },
+    { name: "すべてを消した", key: null, value: null },
+    { name: "読めない内容", key: `${KEY}a.png`, value: "壊れた文字" },
+  ])("$name 知らせでは、見せている内容を変えない", ({ key, value }) => {
+    const shown = open();
+    write(shown, image, "余白");
+    const { review } = shown.result.current;
+
+    tell(key, value);
+
+    expect(shown.result.current.review).toEqual(review);
   });
 
   it("画面を離れたら、別のタブの変更を受け取らない", () => {
     const removeListener = vi.spyOn(window, "removeEventListener");
     const addListener = vi.spyOn(window, "addEventListener");
-    const { unmount } = renderHook(() => useReview("owner/name", 7));
+    const { unmount } = open();
     const added = addListener.mock.calls.find(([type]) => type === "storage");
 
     unmount();
@@ -70,35 +149,69 @@ describe("useReview", () => {
   });
 
   // ----- 異常系 -----
-  it.each(["壊れた文字", "7", "null"])("残してある内容が %s でも、空から始める", (stored) => {
-    window.localStorage.setItem(KEY, stored);
+  it.each(["壊れた文字", "7", "null", '{"comments":null}', '{"comments":{"text":7}}'])(
+    "残してある内容 %s を読めなければ、空として見せ、上書きせずに、保存できないと伝える",
+    (stored) => {
+      window.localStorage.setItem(`${KEY}a.png`, stored);
+      const shown = open();
+      expect(shown.result.current.review).toEqual(EMPTY_REVIEW);
 
-    expect(renderHook(() => useReview("owner/name", 7)).result.current.review).toEqual(
-      EMPTY_REVIEW,
-    );
-  });
+      write(shown, image, "余白");
+      write(shown, other, "追加");
 
-  it("保存できなければ伝え、画面の内容は残す。また保存できたら、伝えるのをやめる", () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("満杯", "QuotaExceededError");
+      expect(shown.result.current).toMatchObject({
+        review: { comments: { "a.png": { text: "余白" } } },
+        saved: false,
+      });
+      expect(window.localStorage.getItem(`${KEY}a.png`)).toBe(stored);
+      expect(window.localStorage.getItem(`${KEY}b.png`)).toContain("追加");
+    },
+  );
+
+  it("保存できなければ伝え、別の PR を開いて戻っても残す。また保存できたら、伝えるのをやめる", () => {
+    const full = fill();
+    const shown = open();
+    write(shown, image, "余白");
+    expect(shown.result.current.saved).toBe(false);
+    shown.unmount();
+
+    const another = open("owner/name", 8);
+    expect(another.result.current).toMatchObject({ review: EMPTY_REVIEW, saved: true });
+
+    const reopened = open();
+    expect(reopened.result.current).toMatchObject({
+      review: { comments: { "a.png": { text: "余白" } } },
+      saved: false,
     });
-    const { result } = renderHook(() => useReview("owner/name", 7));
 
-    accept(result);
-    expect(result.current).toMatchObject({ review: accepted, saved: false });
-
-    setItem.mockRestore();
-    act(() => result.current.changeReview((review) => setAccepted(review, image, false)));
-    expect(result.current.saved).toBe(true);
+    full.mockRestore();
+    write(reopened, image, "余白が違う");
+    expect(reopened.result.current.saved).toBe(true);
+    expect(window.localStorage.getItem(`${KEY}a.png`)).toContain("余白が違う");
   });
 
-  it("読み出しを禁じられていても、空から始める", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+  it("保存できていない画像は、別のタブの変更で上書きしない", () => {
+    fill();
+    const shown = open();
+    write(shown, image, "余白");
+
+    tell(`${KEY}a.png`, '{"seen":"x"}');
+
+    expect(shown.result.current.review.comments["a.png"]?.text).toBe("余白");
+  });
+
+  it("保存先を使うことを禁じられていても、空から始め、書いたものは見せる", () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("禁止", "SecurityError");
     });
+    const shown = open();
+    expect(shown.result.current.review).toEqual(EMPTY_REVIEW);
 
-    expect(renderHook(() => useReview("owner/name", 7)).result.current.review).toEqual(
-      EMPTY_REVIEW,
-    );
+    write(shown, image, "余白");
+
+    expect(shown.result.current).toMatchObject({
+      review: { comments: { "a.png": { text: "余白" } } },
+      saved: false,
+    });
   });
 });

@@ -71,3 +71,13 @@ export function rememberPullRequest(
 export function forgetPullRequest(page: Pick<Window, "history">): void {
   page.history.replaceState(null, "", "#");
 }
+
+/**
+ * 履歴の先頭が、ダイアログを「戻る」で閉じるために積んだものか。
+ *
+ * @param page - 画面
+ * @returns そうなら true
+ */
+export function isOverlayOnTop(page: Pick<Window, "history">): boolean {
+  return Boolean(page.history.state?.overlayHistory);
+}

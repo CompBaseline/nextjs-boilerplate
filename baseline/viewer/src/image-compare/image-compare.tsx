@@ -14,6 +14,7 @@ import { KeyLabel } from "../key-label/key-label";
 import { usePageKeys } from "../page-keys/page-keys";
 import {
   isAccepted,
+  isOutdated,
   markSeen,
   removeComment,
   restoreComment,
@@ -214,6 +215,7 @@ export function ImageCompare({
         <CommentBox
           fieldRef={commentField}
           key={image.path}
+          outdated={isOutdated(review, image)}
           onRemove={remove}
           onRestore={() => changeReview((current) => restoreComment(current, image))}
           onWrite={(text) =>

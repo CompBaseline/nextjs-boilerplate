@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { Comparison, OpenedComparison } from "../../../lib/comparison";
+import type { PostResult } from "../../../lib/review-comment";
 import type { CompareClient } from "../client/compare-client";
 import { CompareApp } from "./compare-app";
 
@@ -13,8 +14,7 @@ const open = vi.fn<CompareClient["open"]>();
 const client = {
   open,
   image: vi.fn<CompareClient["image"]>(),
-  comment: vi.fn<CompareClient["comment"]>(),
-  approve: vi.fn<CompareClient["approve"]>(),
+  post: vi.fn<CompareClient["post"]>(),
   release: vi.fn<CompareClient["release"]>(),
 };
 
@@ -38,17 +38,13 @@ function comparisonOf(pullRequest: number, count = 1): OpenedComparison {
     })),
   };
 
-  return { comparison, repository: "owner/name", readOnlyReason: null };
+  return { comparison, opening: pullRequest, repository: "owner/name", readOnlyReason: null };
 }
 
-const back = vi.fn();
-
 beforeEach(() => {
-  back.mockReset();
-  vi.spyOn(window.history, "back").mockImplementation(back);
   window.localStorage.clear();
   client.image.mockReset().mockReturnValue(new Promise(() => undefined));
-  client.comment.mockReset().mockResolvedValue();
+  client.post.mockReset().mockResolvedValue({ commented: true, verdict: null, failure: null });
   client.release.mockReset();
   open.mockReset().mockImplementation(async (pullRequest) => comparisonOf(pullRequest));
   window.history.replaceState(null, "", "/");
@@ -58,7 +54,49 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+function showPictures(): void {
+  const pixels: ImageData = {
+    width: 1,
+    height: 1,
+    data: new Uint8ClampedArray(4),
+    colorSpace: "srgb",
+  };
+  client.image.mockImplementation(async () => new Blob());
+  vi.stubGlobal("createImageBitmap", async () => ({ ...pixels, close: () => undefined }));
+  vi.stubGlobal(
+    "URL",
+    Object.assign(class extends URL {}, {
+      createObjectURL: () => "blob:picture",
+      revokeObjectURL: () => undefined,
+    }),
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    // @ts-expect-error jsdom は画素を扱えないので、使う分だけを用意する
+    {
+      drawImage: vi.fn(),
+      putImageData: vi.fn(),
+      getImageData: () => pixels,
+      createImageData: () => pixels,
+    },
+  );
+}
+
+function popped(): Promise<void> {
+  return new Promise((resolve) => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+  });
+}
+
+async function goBack(): Promise<void> {
+  await act(async () => {
+    const settled = popped();
+    window.history.back();
+    await settled;
+  });
+}
 
 function numberField(): HTMLElement {
   return screen.getByRole("textbox", { name: "PR の番号" });
@@ -195,7 +233,7 @@ describe("CompareApp", () => {
 
     expect(await screen.findByText("投稿しました")).toBeInTheDocument();
     expect(numberField()).toHaveFocus();
-    expect(client.release).toHaveBeenCalledOnce();
+    expect(client.release.mock.calls).toEqual([[7]]);
     expect(window.location.hash).toBe("");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
 
@@ -205,14 +243,57 @@ describe("CompareApp", () => {
     expect(screen.queryByText("投稿しました")).not.toBeInTheDocument();
   });
 
+  it("投稿し終えた後に「戻る」を押しても、投稿した PR の番号に戻らない", async () => {
+    const user = userEvent.setup();
+    window.history.pushState(null, "", "/#start");
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    await openedTitle(7);
+    await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+    await user.keyboard("余白{Control>}{Enter}{/Control}");
+    await user.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("投稿しました");
+
+    await goBack();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+
+    await goBack();
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/");
+    expect(open.mock.calls).toEqual([[7]]);
+  });
+
+  it("送っている間に履歴が進んでいても、投稿し終えたら、番号を片付けて次を待つ", async () => {
+    const user = userEvent.setup();
+    const sending = Promise.withResolvers<PostResult>();
+    client.post.mockReturnValueOnce(sending.promise);
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    await openedTitle(7);
+    await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+    await user.keyboard("余白{Control>}{Enter}{/Control}{Enter}");
+    window.history.pushState(null, "", "#pr=7");
+
+    sending.resolve({ commented: true, verdict: null, failure: null });
+
+    expect(await screen.findByText("投稿しました")).toBeInTheDocument();
+    expect(numberField()).toHaveFocus();
+    expect(window.location.hash).toBe("");
+  });
+
   it("マウスでボタンを押した後も、Enter は画像の承認に効く", async () => {
     const user = userEvent.setup();
+    showPictures();
+    open.mockResolvedValueOnce(comparisonOf(7, 2));
     const { unmount } = render(<CompareApp client={client} initialPullRequest={7} />);
     await openedTitle(7);
-    const button = screen.getByRole("button", { name: "変更前（←）" });
+    await screen.findByText(/1 \/ 2 枚 ・違う画素/);
+    const button = screen.getByRole("button", { name: /^変更前/ });
 
     await user.click(button);
     expect(button).not.toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(/2 \/ 2 枚/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^0.*承認済み/ })).toBeInTheDocument();
 
     unmount();
     render(<button type="button">外のボタン</button>);
@@ -248,17 +329,60 @@ describe("CompareApp", () => {
     expect(await openedTitle(8)).toHaveFocus();
   });
 
-  it("同じ PR を読み直したら、ダイアログの積んだ履歴を残さず戻す", async () => {
+  it("同じ PR を読み直した後の「戻る」は、1 度で前の画面へ戻る", async () => {
     const user = userEvent.setup();
+    window.history.pushState(null, "", "/#start");
+    window.history.pushState(null, "", "/#pr=7");
     render(<CompareApp client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
+    const settled = popped();
     await user.keyboard("{Control>}f{/Control}{Enter}");
-    await openedTitle(7);
-
+    await settled;
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open.mock.calls).toEqual([[7], [7]]);
-    expect(back).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe("#pr=7");
+
+    await goBack();
+    expect(window.location.hash).toBe("#start");
+  });
+
+  it("「戻る」で番号を入れるダイアログを閉じ、開いている PR に留まる", async () => {
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    await openedTitle(7);
+    await userEvent.setup().keyboard("{Control>}f{/Control}");
+    expect(numberField()).toBeInTheDocument();
+
+    await goBack();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("#pr=7");
+    expect(await openedTitle(7)).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "読み込んでいる間",
+      load: () => open.mockReturnValueOnce(new Promise(() => undefined)),
+      text: /で動いた画像を集めています/,
+    },
+    {
+      name: "読み込みに失敗した後",
+      load: () => open.mockRejectedValueOnce(new Error("見つかりません")),
+      text: "見つかりません",
+    },
+  ])("$nameも、H でヘルプを出し、Esc で元の表示に戻る", async ({ load, text }) => {
+    const user = userEvent.setup();
+    load();
+    render(<CompareApp client={client} initialPullRequest={7} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+
+    await user.keyboard("h");
+    expect(screen.getByRole("dialog", { name: "ヘルプ" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it.each([

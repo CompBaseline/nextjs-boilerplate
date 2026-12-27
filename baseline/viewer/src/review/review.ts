@@ -1,5 +1,5 @@
 import type { Comparison, ImageChange } from "../../../lib/comparison";
-import type { ImageVersion, ReviewComment } from "../../../lib/review-comment";
+import { type ReviewComment, versionAt } from "../../../lib/review-comment";
 
 /** 手元に残すコメント。 */
 export type SavedComment = Omit<ReviewComment, "path">;
@@ -87,8 +87,10 @@ export function restoreComment(review: Review, image: ImageChange): Review {
  */
 export function dropSent(review: Review, sent: readonly ReviewComment[]): Review {
   const comments = { ...review.comments };
-  for (const { path, text } of sent) {
-    if (comments[path]?.text.trim() === text) delete comments[path];
+  for (const { path, text, before, after } of sent) {
+    const kept = comments[path];
+    if (kept === undefined || kept.text.trim() !== text) continue;
+    if (versionOf(shasOf(kept)) === versionOf(shasOf({ before, after }))) delete comments[path];
   }
 
   return { ...review, comments };
@@ -158,6 +160,23 @@ export function hasComment(review: Review, image: ImageChange): boolean {
 }
 
 /**
+ * 書いた後に画像が変わった、前の画像へのコメントか。
+ *
+ * @param review - いまの内容
+ * @param image - 画像
+ * @returns そうなら true。コメントが無ければ false
+ */
+export function isOutdated(review: Review, image: ImageChange): boolean {
+  const comment = review.comments[image.path];
+
+  return (
+    comment !== undefined &&
+    hasComment(review, image) &&
+    versionOf(shasOf(comment)) !== versionOf(image)
+  );
+}
+
+/**
  * 送るコメントを、一覧の順に並べる。空白だけのものは送らない。
  *
  * @param review - いまの内容
@@ -174,14 +193,13 @@ export function outgoingComments(review: Review, images: readonly ImageChange[])
 }
 
 /**
- * ポインターと中身の SHA を、画像の版にまとめる。
+ * 前後の版から、中身の SHA だけを取り出す。
  *
- * @param pointer - 置き場のコミット
- * @param sha - 画像の中身の SHA
- * @returns 版。画像が無ければ null
+ * @param versions - 前後の版
+ * @returns 前後の中身。画像の無い側は null
  */
-function versionAt(pointer: string | null, sha: string | null): ImageVersion | null {
-  return pointer === null || sha === null ? null : { pointer, sha };
+function shasOf({ before, after }: Pick<SavedComment, "after" | "before">) {
+  return { before: before?.sha ?? null, after: after?.sha ?? null };
 }
 
 /**
@@ -190,7 +208,7 @@ function versionAt(pointer: string | null, sha: string | null): ImageVersion | n
  * @param image - 画像
  * @returns 見分ける文字
  */
-function versionOf({ before, after }: ImageChange): string {
+function versionOf({ before, after }: Pick<ImageChange, "after" | "before">): string {
   return `${before ?? ""}..${after ?? ""}`;
 }
 

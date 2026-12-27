@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -8,13 +8,16 @@ import { axe } from "vitest-axe";
 import { ApproveToggle } from "./approve-toggle";
 
 describe("ApproveToggle", () => {
-  it.each([true, false])("承認済みかどうか（%s）を伝え、押すと切り替えを頼む", async (accepted) => {
+  it.each([
+    { accepted: true, name: "承認済み（Enter）" },
+    { accepted: false, name: "承認（Enter）" },
+  ])("状態を「$name」という名前だけで伝え、押すと切り替えを頼む", async ({ accepted, name }) => {
     const onToggle = vi.fn();
     const { container } = render(
       <ApproveToggle accepted={accepted} disabled={false} onToggle={onToggle} />,
     );
-    const button = screen.getByRole("button", { name: "承認（Enter）" });
-    expect(button).toHaveAttribute("aria-pressed", String(accepted));
+    const button = screen.getByRole("button", { name });
+    expect(button).not.toHaveAttribute("aria-pressed");
 
     await userEvent.setup().click(button);
 
@@ -29,5 +32,14 @@ describe("ApproveToggle", () => {
       "aria-disabled",
       "true",
     );
+  });
+
+  it("Enter を押し続けて届いたものでは、押したことにしない", () => {
+    render(<ApproveToggle accepted={false} disabled={false} onToggle={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "承認（Enter）" });
+
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: "Tab", repeat: true })).toBe(true);
   });
 });

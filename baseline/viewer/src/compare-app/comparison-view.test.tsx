@@ -12,8 +12,7 @@ import { ComparisonView, type ComparisonViewProps } from "./comparison-view";
 
 const client = {
   image: vi.fn<CompareClient["image"]>(() => new Promise(() => undefined)),
-  comment: vi.fn<CompareClient["comment"]>(),
-  approve: vi.fn<CompareClient["approve"]>(),
+  post: vi.fn<CompareClient["post"]>(),
 };
 
 function comparisonOf(count: number): Comparison {
@@ -45,7 +44,12 @@ function position(): HTMLElement {
 }
 
 function openedOf(count: number): OpenedComparison {
-  return { comparison: comparisonOf(count), repository: "owner/name", readOnlyReason: null };
+  return {
+    comparison: comparisonOf(count),
+    opening: 1,
+    repository: "owner/name",
+    readOnlyReason: null,
+  };
 }
 
 beforeEach(() => {
@@ -118,7 +122,7 @@ describe("ComparisonView", () => {
 
   it("投稿の確認を出す指示を受けたら、書いたものを送り、送り終えたら伝える", async () => {
     const user = userEvent.setup();
-    client.comment.mockResolvedValueOnce();
+    client.post.mockResolvedValueOnce({ commented: true, verdict: null, failure: null });
     const { onPosted, rerender, props } = show(openedOf(1));
     await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
     await user.keyboard("余白");
@@ -127,7 +131,7 @@ describe("ComparisonView", () => {
     rerender(<ComparisonView {...props} posting={true} />);
     await user.click(screen.getByRole("button", { name: "はい" }));
 
-    expect(client.comment.mock.lastCall?.[1]).toMatchObject([{ text: "余白" }]);
+    expect(client.post.mock.lastCall?.[1]).toMatchObject({ comments: [{ text: "余白" }] });
     expect(onPosted).toHaveBeenCalledOnce();
   });
 

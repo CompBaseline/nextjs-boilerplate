@@ -14,6 +14,7 @@ describe("imagesRepository", () => {
     "https://github.com/example/images",
     "git@github.com:example/images.git",
     "ssh://git@github.com/example/images.git",
+    "github.com:example/images",
   ])("%j から owner/repo を読む", (url) => {
     expect(imagesRepository(gitmodules(url))).toBe("example/images");
   });
@@ -29,6 +30,23 @@ describe("imagesRepository", () => {
     {
       name: "github.com をパスに持つ別のホスト",
       text: gitmodules("https://git.example.test/github.com/example/images"),
+    },
+    ...[
+      "?x=@github.com/example/images.git",
+      "#@github.com/example/images",
+      "\\@github.com:a/b",
+    ].map((rest) => ({
+      name: `後ろに ${rest} の付いた別のホスト`,
+      text: gitmodules(`https://git.example.test${rest}`),
+    })),
+    ...["?ref=main", "#main", "/extra", "/../.."].map((rest) => ({
+      name: `位置の後ろに ${rest} が付く`,
+      text: gitmodules(`https://github.com/example/images${rest}`),
+    })),
+    { name: "ポートが付く", text: gitmodules("https://github.com:8443/example/images") },
+    {
+      name: "SSH の綴りで、名前に使えない文字がある",
+      text: gitmodules("git@github.com:example/images?x"),
     },
     { name: "GitHub でない", text: gitmodules("https://git.example.test/example/images.git") },
   ])("$name なら読めない", ({ text }) => {

@@ -1,8 +1,5 @@
 import type { OpenedComparison } from "../../../lib/comparison";
-import type { ReviewComment } from "../../../lib/review-comment";
-
-/** baseline-approve の判定と、その理由。 */
-export type Verdict = { readonly approved: boolean; readonly message: string };
+import type { PostResult, ReviewSubmission } from "../../../lib/review-comment";
 
 /** 比較のサーバーの呼び出し。失敗は、画面に出せる文面の Error で投げる。 */
 export type CompareClient = {
@@ -10,12 +7,10 @@ export type CompareClient = {
   readonly open: (pullRequest: number) => Promise<OpenedComparison>;
   /** 比較に出てくる画像を取る。同じ比較の中では、同じ画像を取り直さない。 */
   readonly image: (key: string, sha: string) => Promise<Blob>;
-  /** コメントを投稿する。もう投稿したコメントは、送り直しても増えない。 */
-  readonly comment: (key: string, comments: readonly ReviewComment[]) => Promise<void>;
-  /** baseline-approve を付け、判定を返す。 */
-  readonly approve: (key: string) => Promise<Verdict>;
+  /** 開いている比較へ、コメントと承認をまとめて送る。 */
+  readonly post: (key: string, submission: ReviewSubmission) => Promise<PostResult>;
   /** 画像を手放し、サーバーにも手放させる。届かなくても、失敗を伝えない。 */
-  readonly release: () => void;
+  readonly release: (opening: number) => void;
 };
 
 /**
@@ -36,7 +31,7 @@ export function createCompareClient(token: string): CompareClient {
    * @param body - 送る中身
    * @returns 成功した応答
    */
-  const post = (path: string, body: unknown) =>
+  const send = (path: string, body: unknown) =>
     call(path, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
@@ -44,7 +39,7 @@ export function createCompareClient(token: string): CompareClient {
     });
 
   return {
-    open: async (pullRequest) => (await post("/api/comparison", { pullRequest })).json(),
+    open: async (pullRequest) => (await send("/api/comparison", { pullRequest })).json(),
     image: (key, sha) => {
       if (held?.key !== key) held = { key, blobs: new Map() };
       const { blobs } = held;
@@ -59,13 +54,10 @@ export function createCompareClient(token: string): CompareClient {
 
       return loading;
     },
-    comment: async (key, comments) => {
-      await post("/api/comments", { key, comments });
-    },
-    approve: async (key) => (await post("/api/approval", { key })).json(),
-    release: () => {
+    post: async (key, submission) => (await send("/api/review", { key, ...submission })).json(),
+    release: (opening) => {
       held = null;
-      post("/api/release", {}).catch(() => undefined);
+      send("/api/release", { opening }).catch(() => undefined);
     },
   };
 }
