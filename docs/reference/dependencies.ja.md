@@ -75,7 +75,7 @@
 | 観測性（browser） | `@opentelemetry/otlp-transformer` | ブラウザーの span を OTLP の形へ変換し、BFF 中継へ渡す |
 | サードパーティ script | `@next/third-parties` | タグマネージャーの埋め込み。同意ゲートの裏に置く（[0061](../adr/0061-cookie-consent.ja.md) / [0048](../adr/0048-client-observability.ja.md)） |
 
-観測性の 2 グループは、安定版（`2.x`）と experimental（`0.x`）の 2 本のバージョンの系列にまたがるが、
+観測性の 2 グループは、安定版（`3.x`）と experimental（`0.x`）の 2 本のバージョンの系列にまたがるが、
 いずれも **単一** の上流（OpenTelemetry 自身）であり、2 つではない。例外扱いはしない。
 
 ## 開発時依存（`devDependencies`）

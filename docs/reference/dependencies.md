@@ -70,7 +70,7 @@ as the shape of its seam.
 | Observability (browser) | `@opentelemetry/otlp-transformer` | Converts browser spans into OTLP shape and hands them to the BFF relay |
 | Third-party scripts | `@next/third-parties` | Embedding the tag manager. Placed behind the consent gate ([0061](../adr/0061-cookie-consent.md) / [0048](../adr/0048-client-observability.md)) |
 
-The two observability groups span two version lines, stable (`2.x`) and experimental (`0.x`),
+The two observability groups span two version lines, stable (`3.x`) and experimental (`0.x`),
 but both are a **single** upstream (OpenTelemetry itself), not two. They are not treated as an exception.
 
 ## Development Dependencies (`devDependencies`)

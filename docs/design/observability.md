@@ -69,7 +69,7 @@ This follows, in request order, how SSR, the browser's fetches and the backend b
 2. **Rendering** — the top level of a screen wrapped with `withScreenSpan` opens a `render <module path>` span (next section). A `fetch` awaited in the body falls inside it
 3. **Outbound `fetch`** — `UndiciInstrumentation` opens a span and injects `traceparent` / `baggage`. **It injects only into the origin of `APP_API_BASE_URL`**, and does not propagate to other origins (cut off with `ignoreRequestHook`)
 4. **Handing it to the browser** — the root layout's `TelemetryHole` turns the current span into a W3C `traceparent` string with `findActiveTraceparent()` and passes it to the `Telemetry` island as props. It is a request-time value, so it sits inside `Suspense` and does not block rendering of the static shell
-5. **Browser-side instrumentation** — after `Telemetry` mounts, it loads `adapters/client/telemetry/browser-tracer.ts` with a **dynamic import** and calls `startBrowserTracing(traceparent)`. It registers a `WebTracerProvider` and, with `FetchInstrumentation`, turns **every `fetch`** (fetches to the BFF, and the RSC requests the router issues for navigation and prefetching) into spans
+5. **Browser-side instrumentation** — after `Telemetry` mounts, it loads `adapters/client/telemetry/browser-tracer.ts` with a **dynamic import** and calls `startBrowserTracing(traceparent)`. It registers a `TracerProvider` and, with `FetchInstrumentation`, turns **every `fetch`** (fetches to the BFF, and the RSC requests the router issues for navigation and prefetching) into spans
 6. **Choosing the parent** — **the browser does not start its own trace.** `DocumentRootContextManager` returns the context of the handed-over `traceparent` only when "nothing encloses the context". The instrumentation wrapping `fetch` takes its parent from the active context at call time, so every request becomes a child of the request that built the screen
 7. **Relay** — browser spans are serialized to OTLP JSON by `BatchSpanProcessor` → `relayExporter` and sent with `navigator.sendBeacon` to the same-origin `/api/telemetry/traces`. `forceFlush` runs just before the screen becomes `hidden`
 8. **On to the collector** — `adapters/server/telemetry/browser-traces.ts` validates the shape of the envelope, overwrites `service.name`, redacts span attributes, and POSTs to the collector's `/v1/traces`
@@ -185,7 +185,7 @@ The `fetch` spans Next.js opens itself put the URL with its query straight into 
 
 ### In dev, the same Web Vitals arrive twice
 
-React's Strict Mode calls effects twice, and `useReportWebVitals` does not unsubscribe, so two registrations with the measuring code remain. A production build sends them once. Browser-side trace startup (`startBrowserTracing`) lets the second call pass through with a `started` guard — without the guard, the second `provider.register()` silently fails, only the `fetch` instrumentation gets wrapped twice, and every later request becomes two spans in a parent-child pair.
+React's Strict Mode calls effects twice, and `useReportWebVitals` does not unsubscribe, so two registrations with the measuring code remain. A production build sends them once. Browser-side trace startup (`startBrowserTracing`) lets the second call pass through with a `started` guard — without the guard, the second global registration silently fails, only the `fetch` instrumentation gets wrapped twice, and every later request becomes two spans in a parent-child pair.
 
 ### On statically generated screens the browser trace does not connect
 
