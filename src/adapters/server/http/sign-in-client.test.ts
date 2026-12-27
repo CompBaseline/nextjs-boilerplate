@@ -87,9 +87,9 @@ describe("getSignInClient", () => {
     const headers = new Headers();
     if (value !== null) headers.set("Retry-After", value);
     transport.mockResolvedValueOnce(new Response(null, { status: 429, headers }));
-    const rejection = await send().catch((error: unknown) => error);
-    expect(rejection).toBeInstanceOf(SignInRejection);
-    expect(rejection).toMatchObject({ reason: "wait", retryAt });
+    const sent = send();
+    await expect(sent).rejects.toBeInstanceOf(SignInRejection);
+    await expect(sent).rejects.toMatchObject({ reason: "wait", retryAt });
     expect(transport).toHaveBeenCalledOnce();
   });
 

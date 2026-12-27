@@ -1174,6 +1174,7 @@ describe("createHttpClient", () => {
 
     await expect(createClient(fetchImpl).request(get)).resolves.toEqual({ ok: true });
     expect(attempts).toHaveLength(2);
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, false]);
   });
 
   it("全体の期限で中断した試行も、遮断器の失敗に数える", async () => {

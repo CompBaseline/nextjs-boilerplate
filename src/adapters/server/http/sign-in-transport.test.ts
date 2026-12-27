@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { type IncomingMessage, request as plainRequest } from "node:http";
 import type { RequestOptions } from "node:https";
 import { Duplex } from "node:stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignInTransport } from "./sign-in-transport";
 
 const config = { origin: "https://auth.example.test", caFile: "/test/ca", keyFile: "/test/key" };
@@ -85,6 +85,9 @@ function answerOverWire(raw: string, { closes }: { closes: boolean }) {
       if (closes) this.push(null);
     },
   });
+  onTestFinished(() => {
+    socket.destroy();
+  });
   request.mockImplementationOnce((_url, { method, headers, signal }, receive) =>
     plainRequest({ method, headers, signal, createConnection: () => socket }, (incoming) => {
       incoming.once("close", finished.resolve);
@@ -103,19 +106,20 @@ async function expectRejection(sent: Promise<Response>, error: Error) {
   expect(onRejected.mock.lastCall?.[0]).toBe(error);
 }
 
-async function uncaughtDuring(run: () => Promise<void>): Promise<unknown[]> {
+function collectUncaught(): unknown[] {
   const uncaught: unknown[] = [];
   const note = (error: unknown) => {
     uncaught.push(error);
   };
   process.on("uncaughtException", note);
-  try {
-    await run();
-    await new Promise((resolve) => setImmediate(resolve));
-  } finally {
+  onTestFinished(() => {
     process.off("uncaughtException", note);
-  }
+  });
   return uncaught;
+}
+
+function nextTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 beforeEach(() => {
@@ -216,6 +220,23 @@ describe("createSignInTransport", () => {
     await expect(response.text()).resolves.toBe("a");
   });
 
+  it("受け取りをやめたのと同時に残りが届き切っても、捕まらない例外を出さない", async () => {
+    const { socket, finished } = answerOverWire("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na", {
+      closes: false,
+    });
+    const uncaught = collectUncaught();
+    const response = await createSignInTransport(config)(url, init);
+    const reader = response.body?.getReader();
+    await reader?.read();
+
+    socket.push("b");
+    await reader?.cancel();
+    await finished;
+    await nextTurn();
+
+    expect(uncaught).toEqual([]);
+  });
+
   it.each([
     { name: "届いた後に", chunks: ["a"] },
     { name: "届く前に", chunks: [] },
@@ -295,11 +316,12 @@ describe("createSignInTransport", () => {
         { closes: false },
       );
 
-      const uncaught = await uncaughtDuring(async () => {
-        const response = await createSignInTransport(config)(url, init);
-        await expect(response.text()).rejects.toThrow("認証の応答が上限を超えました");
-        await finished;
-      });
+      const uncaught = collectUncaught();
+      const response = await createSignInTransport(config)(url, init);
+
+      await expect(response.text()).rejects.toThrow("認証の応答が上限を超えました");
+      await finished;
+      await nextTurn();
 
       expect(uncaught).toEqual([]);
     },

@@ -186,15 +186,14 @@ describe("createCircuitBreaker", () => {
 
   it("同時に空いた枠の 1 つだけを取ったら、残りの枠の試行の結果は数える", () => {
     const { breaker, clock } = createHalfOpen();
-    const replaced = acquire(breaker);
-    const kept = acquire(breaker);
+    const slow = [acquire(breaker), acquire(breaker)];
     clock.advance(config.openMs);
     const replacing = acquire(breaker);
 
-    replaced.settle(false);
-    kept.settle(true);
-    replacing.settle(true);
+    for (const permit of slow) permit.settle(true);
+    expect(breaker.state()).toBe("half-open");
 
+    replacing.settle(true);
     expect(breaker.state()).toBe("closed");
   });
 
