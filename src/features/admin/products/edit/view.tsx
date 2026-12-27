@@ -10,6 +10,7 @@ import {
   TabsClientList,
   TabsClientTrigger,
 } from "@/components/design-system/navigation/tabs-client/tabs-client";
+import { useSingleSubmission } from "@/components/use-single-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
@@ -82,10 +83,11 @@ export function AdminProductEditView({
   uploadAction,
 }: AdminProductEditViewProps) {
   const idPrefix = useId();
-  const [state, formAction] = useActionState<ProductFormState, FormData>(
+  const [state, dispatch, pending] = useActionState<ProductFormState, FormData>(
     updateAction,
     idleActionState(),
   );
+  const formAction = useSingleSubmission(dispatch, pending);
   const initialValues = useMemo(() => productValuesOf(product), [product]);
   const { dismiss, dismissed, images, rejection, resultIsNew, values } = useProductForm({
     initialValues,

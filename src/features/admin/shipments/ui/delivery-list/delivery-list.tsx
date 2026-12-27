@@ -19,6 +19,7 @@ import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { DeliveryAction, DeliveryState } from "../../form-state";
+import { usePurchaseSubmission } from "../../use-purchase-submission";
 
 /** `DeliveryListCard` の props。 */
 export type DeliveryListCardProps = {
@@ -65,10 +66,11 @@ function DeliverSubmit() {
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardProps) {
-  const [state, formAction] = useActionState<DeliveryState, FormData>(
+  const [state, dispatch, pending] = useActionState<DeliveryState, FormData>(
     deliverAction,
     idleActionState(),
   );
+  const formAction = usePurchaseSubmission(dispatch, pending);
 
   return (
     <Card>

@@ -19,6 +19,7 @@ import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
 
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { ShipmentAction, ShipmentState } from "../../form-state";
+import { usePurchaseSubmission } from "../../use-purchase-submission";
 
 /** `DispatchGroupCard` の props。 */
 export type DispatchGroupCardProps = {
@@ -83,10 +84,11 @@ function shipmentSummary(shipped: number, refused: number): string {
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps) {
-  const [state, formAction] = useActionState<ShipmentState, FormData>(
+  const [state, dispatch, pending] = useActionState<ShipmentState, FormData>(
     shipAction,
     idleActionState(),
   );
+  const formAction = usePurchaseSubmission(dispatch, pending);
 
   return (
     <Card>
