@@ -97,7 +97,10 @@ describe("PostalCodeField", () => {
   it("取得の最中は検索の操作を押せなくする", () => {
     renderField({ searching: true });
 
-    expect(screen.getByRole("button", { name: "住所を検索" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "住所を検索" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("検索の操作を form の送信にしない", () => {

@@ -105,11 +105,20 @@ describe("CartQuantityStepper", () => {
     render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={3} />);
     await user.click(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" }));
 
-    expect(await screen.findByRole("button", { name: "イヤホン を 1 つ減らす" })).toBeDisabled();
+    for (const name of ["イヤホン を 1 つ減らす", "イヤホン を 1 つ増やす"]) {
+      const button = await screen.findByRole("button", { name });
+
+      await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+      await user.click(button);
+    }
+
+    expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
 
     settle?.();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
 

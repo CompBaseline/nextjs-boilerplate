@@ -208,7 +208,7 @@ describe("InquiryComposer", () => {
   it("送信中は二重に送れない", () => {
     renderComposer({ pending: true });
 
-    expect(screen.getByRole("button", { name: "送信中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "送信中" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // ----- 送り終えたとき -----

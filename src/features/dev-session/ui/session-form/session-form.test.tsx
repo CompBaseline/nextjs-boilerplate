@@ -170,11 +170,16 @@ describe("DevSessionForm", () => {
     );
     await user.click(screen.getByRole("button", { name: "この内容で入る" }));
 
-    expect(await screen.findByRole("button", { name: "session を発行しています" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "session を発行しています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     settle?.();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "この内容で入る" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "この内容で入る" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
   it("項目ごとの理由は、その項目の隣に出す", async () => {

@@ -156,7 +156,7 @@ export function AdminInquiryReplyForm({
       )}
 
       <div className="flex justify-end">
-        <Button disabled={pending} type="submit">
+        <Button aria-disabled={pending} type="submit">
           {submitLabel}
         </Button>
       </div>
