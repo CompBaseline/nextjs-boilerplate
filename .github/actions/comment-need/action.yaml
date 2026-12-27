@@ -1,0 +1,80 @@
+name: Comment need
+description: Decide which check results still need a PR comment, so a job that only posts does not start for nothing
+
+# A posting job costs a runner of its own, so the read-only job that ran the checks answers this
+# before it ends. Anything that is not green needs a comment. A green one needs it only when the
+# comment already on the pull request says something else, or that failure would stay there.
+
+inputs:
+  github-token:
+    required: true
+    description: Token used to read the comments (read access to pull requests is enough)
+  checks:
+    required: true
+    description: >-
+      JSON array of `{"marker": "<!-- x-result -->", "status": "..."}`. `status` is `success`,
+      `findings`, `failure`, or `skipped` for a check the diff cannot reach, which counts as green.
+      An empty status counts as `failure`
+
+outputs:
+  needed:
+    value: ${{ steps.decide.outputs.needed }}
+    description: >-
+      JSON array of the markers to post, `[]` when there are none. A job that was cut off leaves it
+      empty, so a caller tests for both
+
+runs:
+  using: composite
+  steps:
+    - name: Decide which results need a comment
+      id: decide
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+      env:
+        CHECKS: ${{ inputs.checks }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const checks = JSON.parse(process.env.CHECKS);
+
+          const valid = Array.isArray(checks) && checks.every(
+            c => /^<!-- [a-z0-9-]+ -->$/.test(c?.marker) && typeof c.status === 'string',
+          );
+          if (!valid) {
+            core.setFailed('checks must be an array of {marker, status}');
+            return;
+          }
+
+          const pr = context.payload.pull_request?.number;
+          if (!pr) {
+            core.setOutput('needed', '[]');
+            return;
+          }
+
+          let comments;
+          try {
+            comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr,
+              per_page: 100,
+            });
+          } catch (error) {
+            // 読めないことは、直すべき赤が残っていないことを意味しない。
+            core.warning(`could not read the comments, so every result is posted: ${error.message}`);
+            core.setOutput('needed', JSON.stringify(checks.map(c => c.marker)));
+            return;
+          }
+
+          // 同定の条件は `upsert-pr-comment` と揃える。片方だけ緩めると、更新されないコメントを
+          // 理由に投稿の job が毎回起動する。
+          const stale = ({ marker }) => {
+            const existing = comments.find(
+              c => (c.body || '').startsWith(marker) && c.user?.type === 'Bot',
+            );
+            return existing !== undefined
+              && existing.body.split('\n')[1]?.trim() !== '<!-- result: success -->';
+          };
+          const green = ({ status }) => status === 'success' || status === 'skipped';
+
+          const needed = checks.filter(c => !green(c) || stale(c)).map(c => c.marker);
+          core.setOutput('needed', JSON.stringify(needed));
