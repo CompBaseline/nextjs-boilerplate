@@ -274,6 +274,8 @@ that the user confirms the commits before a push.
 Enforcement: Prose — **not mechanizable**. Whether a question falls under the delegation is decided by its
 meaning.
 
+While the upstream template itself is being developed, [boilerplate-only conventions](../get-started/boilerplate-only-conventions.md#running-a-cluster-upstream) owns this handling. <!-- boilerplate-only:line -->
+
 ## Shared References
 
 All operations skills share the following references:

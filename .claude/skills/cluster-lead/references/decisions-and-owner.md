@@ -161,3 +161,5 @@ The procedure is as follows.
 - Hand over a command with what it does, where to run it, what you tried, how to undo it, and what you do after it: the owner
   approves the effect, not the string.
 - When an explanation behind an approval turns out to be wrong, say so and ask again: the approval rested on it.
+- To show a document, write the absolute path of the file in the reply, and in the question too when you ask with the dialog. Do not
+  open an editor, a preview or any other app on the owner's screen: the owner decides what to open and when.

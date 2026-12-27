@@ -1,7 +1,7 @@
 "use client";
 
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { COUPON_ID_FIELD } from "../../../form-fields";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
 import { PlaceOrderError, PlaceOrderSubmit } from "../place-order-submit/place-order-submit";
 
@@ -24,11 +24,12 @@ const LABEL = "注文を確定する";
  * どちらを出すかは呼び出し元が選びます。
  */
 export function PlaceOrderForm({ orderable }: PlaceOrderFormProps) {
-  const { formAction, idempotencyKey, keyRef, couponId } = usePlaceOrderState();
+  const { formAction, idempotencyKey, keyRef, couponId, shownLines } = usePlaceOrderState();
 
   return (
     <form action={formAction} className="flex flex-col gap-2">
       <input name={IDEMPOTENCY_KEY_FIELD} ref={keyRef} type="hidden" value={idempotencyKey} />
+      <input name={SHOWN_LINES_FIELD} type="hidden" value={shownLines} />
       {couponId === null ? null : <input name={COUPON_ID_FIELD} type="hidden" value={couponId} />}
       <PlaceOrderSubmit fullWidth label={LABEL} orderable={orderable} />
       <PlaceOrderError />

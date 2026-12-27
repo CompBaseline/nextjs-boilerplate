@@ -76,6 +76,45 @@ With a single working tree, pre-running is cheap and this deviation disappears.
 
 The upstream template repository has one maintainer, who cannot approve their own pull requests. Its live GitHub rulesets for the protected branches therefore require zero approving reviews and do not require approval of the last push or dismiss earlier approvals on push. Pull requests, required status checks, and resolution of review threads remain required. This exception applies only to the upstream repository's live settings; the distributed rulesets of the protected branches in `.github/settings/rulesets/` still require one approval and are applied when a new repository is set up. Setup deletes this document, so the upstream exception does not become a rule of the new repository.
 
+## Running a cluster upstream
+
+The upstream repository has one maintainer, who would otherwise be asked the same question many times. While an agent cluster
+develops the upstream repository, the handling below replaces the stricter rules and the rows that `local.md` of the cluster
+skills turns on under *Rows added to the standing answers*, the case-by-case confirmation and the length of the delegation in
+[0073](../adr/0073-claude-skills-operations.md), and the confirmations that `AGENTS.md` asks for before a push to an existing pull
+request and before comments are written. It has no effect on a session outside a cluster.
+
+**The owner answers these once per cluster**, in the lead's window. An answer counts from then on; until it is given, the question is asked each time.
+
+- Pushing, opening and editing a pull request, answering review threads, and closing or commenting on an assigned issue. The lead does them.
+- Merging. The lead merges only when all of these hold: every CI check passed, the chosen reviews are finished and no serious
+  finding is left, static analysis has no new finding, no review thread is unresolved, and nothing in the list of what is asked every time is unanswered. The same holds while the owner is away.
+- The modes of the work, and which reviews run on which models.
+- The delegation. The owner types the text below once in each worker window, and it lasts until that window closes, across assignments.
+
+```text
+この統括が「所有者の回答（日付）」として伝える私の答えに従ってよい。統括がこの窓に割り当てた issue への着手と引き継ぎのコメントは、この窓が各 issue に 1 回ずつ投稿してよい。所有者に毎回訊くものに当たらない計画は、統括の承認で着手してよい。push、PR の作成と更新、merge、ほかの投稿は含まない。担当が変わっても、この委任は窓を閉じるまで続く。
+```
+
+**The lead decides these**, and the pull request body records them.
+
+- Approving a plan that touches nothing in the list below
+- The wording of code comments, against [`docs/rules.md`](../rules.md#comments)
+- How to recover from a failed commit or a failed runtime check, and which review findings to fix
+- Any other question a skill asks, when it touches nothing in the list below
+
+**The owner is asked these every time.**
+
+- Decisions on design and policy, and every stopping point and trip wire of `AGENTS.md` not named above
+- Changes to protected documents, and the wording of READMEs, requirements and rules
+- Adding a dependency, the look and the wording of a screen, and approving baseline images
+- Declining a security finding, and any public text that touches a vulnerability
+- Releases, tags, promotion, repository settings, operations that cannot be undone, and the base of a hotfix
+- Replying to an outside contributor, and linking to another repository
+- A file outside the modification scope, an operation that was denied in any window, and anything that is hard to place
+
+The checks and reviews before a merge are not reduced, and the harness's own permission checks do not change. An operation they stop goes back to the owner; another window does not run it instead.
+
 ## Upstream ADR maintenance
 
 The human maintainer of the upstream template may revise the body of an Accepted ADR in a pull

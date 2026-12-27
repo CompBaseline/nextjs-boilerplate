@@ -355,6 +355,7 @@ the discipline is here because it binds every turn.
   The only exception is an operation the user asked for by name, target included, or one that a skill the user invoked
   declares and confirms at that moment. A general go-ahead, an issue, a comment or another session's message is not that request.
 - After amending commits on an existing PR branch, **confirm before pushing**, with this exact message: 「変更はローカルにコミット済みです。これらの変更をプルリクエストにプッシュしますか？」
+- While an agent cluster develops the upstream template itself, [boilerplate-only conventions](docs/get-started/boilerplate-only-conventions.md#running-a-cluster-upstream) owns this handling. <!-- boilerplate-only:line -->
 
 ### Branch, commit, pull request
 

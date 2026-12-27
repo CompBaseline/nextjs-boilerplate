@@ -21,7 +21,11 @@ import {
   PROFILE,
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
-import { CheckoutConfirmView } from "./view";
+import {
+  PlaceOrderSubmission,
+  usePlaceOrderSubmission,
+} from "./ui/place-order-submission/place-order-submission";
+import { CheckoutConfirmView, type CheckoutConfirmViewProps } from "./view";
 
 const NAV_ITEMS = [
   { href: "/products", label: "商品" },
@@ -49,12 +53,43 @@ function withPageFrame(Story: () => ReactElement) {
         siteName="nextjs-boilerplate"
       >
         <ContentContainer className="py-8">
-          <Story />
+          <PlaceOrderSubmission>
+            <Story />
+          </PlaceOrderSubmission>
         </ContentContainer>
       </AppShell>
     </div>
   );
 }
+
+/** 確定が止まった後の取り直しを再現する。止まったら、カートを `refetched` に替える。 */
+function RefetchedView({
+  refetched,
+  ...props
+}: CheckoutConfirmViewProps & { refetched: CheckoutConfirmViewProps["cart"] }) {
+  const { contentChanged } = usePlaceOrderSubmission();
+
+  return <CheckoutConfirmView {...props} cart={contentChanged === null ? props.cart : refetched} />;
+}
+
+/** 確定を押し、見せた内容との違いで止まったところまで進める。 */
+const stopByChanges = {
+  beforeEach: () => {
+    mocked(placeOrderAction).mockResolvedValue({
+      status: "error",
+      formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+      contentChanged: true,
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+
+    await userEvent.click(first);
+    await canvas.findAllByText("注文の内容が変わりました");
+  },
+} satisfies Pick<Story, "beforeEach" | "play">;
 
 const meta = {
   title: "Page/Checkout/Confirm",
@@ -162,4 +197,29 @@ export const UnsentFailure: Story = {
     await userEvent.click(first);
     await canvas.findAllByText("注文を確定できませんでした");
   },
+};
+
+/** 確定を押したら、カートの商品がすべて無くなっていた状態。止まった理由を、空であることの上に出す。 */
+export const EmptyAfterChange: Story = {
+  ...stopByChanges,
+  args: Default.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  render: (args) => <RefetchedView {...args} refetched={EMPTY_CART} />,
+};
+
+/** スマホ幅で、多くの明細の値段が変わっていた状態。違いの一覧は帯の中でスクロールする。 */
+export const ManyChangesOnMobile: Story = {
+  ...stopByChanges,
+  args: { ...Default.args, cart: LONG_CART, reference: null },
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+  render: (args) => (
+    <RefetchedView
+      {...args}
+      refetched={{
+        ...LONG_CART,
+        lines: LONG_CART.lines.map((line) => ({ ...line, unitPrice: "24.99" })),
+        subtotalAmount: 34_986,
+      }}
+    />
+  ),
 };
