@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Card,
@@ -184,9 +186,9 @@ function FederationForm({
  *
  * 説明と案内の文言の方針は[画面要件](../../../docs/spec/route/auth/login/page.screen.md)。
  *
- * リンクではなく form にしてあります。認証の開始は状態を作る操作（一時状態の cookie を置く）で
- * あり、リンクにすると prefetch や先読みで**利用者が押していないのに始まります**。同じ理由で
- * `next/link` も使いません。
+ * 認証を始める操作は、リンクではなく form にしてあります。状態を作る操作（一時状態の cookie を置く）で
+ * あり、リンクにすると prefetch や先読みで**利用者が押していないのに始まります**。画面を開くだけの
+ * 「続ける」はリンクです。form の GET で送ると、復帰先のクエリが失われます。
  *
  * **面の見出しを `h1` として描きます。** `CardTitle` は見た目だけを持つので、文書構造上の見出しは
  * 呼び出し元が子として渡します。この画面は `PageHeader` を持たないため、ここが唯一の h1 です。
@@ -223,14 +225,14 @@ export const LoginView = withScreenSpan(
           ) : null}
           {owned?.stage === "pending" || owned?.stage === "active" ? (
             <>
-              <form
-                action={owned.stage === "pending" ? "/onboarding" : (returnUrl ?? "/mypage")}
-                method="get"
-              >
-                <Button type="submit" className="w-full">
+              <Button asChild className="w-full">
+                <Link
+                  href={owned.stage === "pending" ? "/onboarding" : (returnUrl ?? "/mypage")}
+                  prefetch={false}
+                >
                   続ける
-                </Button>
-              </form>
+                </Link>
+              </Button>
               <form action="/api/auth/logout" method="post">
                 <input type="hidden" name={SIGN_IN_FIELD.FORM_KEY} value={owned.formKey} />
                 <Button type="submit" className="w-full" variant="outline">
