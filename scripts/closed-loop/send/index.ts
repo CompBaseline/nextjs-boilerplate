@@ -37,9 +37,31 @@ import {
   type MarksReader,
   toWorktreePaths,
 } from "../marks-store.js";
-import { toRepoSlug } from "../remote.js";
-import { parseSent, type SentIndex, selectSendWindows, withSent } from "../sent-index.js";
-import { buildPrompt, issueLabels, parseSummary, readingGap, type Summary } from "../summarize.js";
+import {
+  CHECKOUT_UNREADABLE,
+  gitEnv,
+  githubEnv,
+  isCheckoutRoot,
+  ORIGIN_RENAMED,
+  ORIGIN_UNRESOLVED,
+  originSlug,
+  repositoryNameFrom,
+} from "../remote.js";
+import {
+  occupantOf,
+  parseSent,
+  type SentIndex,
+  selectSendWindows,
+  withSent,
+} from "../sent-index.js";
+import {
+  buildPrompt,
+  issueLabels,
+  MODEL_ARGS,
+  parseSummary,
+  readingGap,
+  type Summary,
+} from "../summarize.js";
 import { countEvents, declaredCalls } from "../transcript.js";
 import { readWindowObservation } from "../window-observation.js";
 
@@ -110,22 +132,6 @@ function stageOf(error: unknown): FailureStage {
 /** 読解を省く。モデルを呼べない環境と、呼びたくないときの両方に使う。 */
 const NO_SUMMARY = process.argv.includes("--no-summary");
 
-/**
- * 読解に使う Claude CLI の引数。
- *
- * @remarks
- * 読解に要るのは**渡したプロンプトだけ**なので、道具・MCP・手元の設定や記憶を読み込ませません。
- * 読み込むと、選別を通っていない内容が公開する本文へ混ざりえます。
- */
-const SUMMARY_ARGS = [
-  "-p",
-  "--safe-mode",
-  "--tools",
-  "",
-  "--strict-mcp-config",
-  "--no-session-persistence",
-];
-
 /** 読解の待ち時間。越えたら読解なしとして進む —— 送出を止めない。 */
 const SUMMARY_TIMEOUT_MS = 180_000;
 
@@ -148,16 +154,18 @@ const reader: MarksReader = {
 };
 
 /**
- * リポジトリの根で git を走らせる。
+ * 作業ツリーの根で git を走らせる。
  *
  * @param args - git に渡す引数
+ * @param root - 作業ツリーのパス。省略時は、いま居る作業ツリー
  * @returns 標準出力の前後の空白を除いたもの
  * @throws git が失敗したとき
  */
-function git(args: readonly string[]): string {
+function git(args: readonly string[], root = REPO_ROOT): string {
   return execFileSync("git", args, {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
+    env: gitEnv(process.env),
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
 }
@@ -174,16 +182,90 @@ function workingTreeRoots(): readonly string[] {
   return roots;
 }
 
+/** 共有索引を使う作業ツリーを、宛先で分けたもの。 */
+type SharedRoots = {
+  /** 宛先が同じ作業ツリーのパス。 */
+  readonly sharing: readonly string[];
+  /** 宛先が違う作業ツリーに残る、送出済みかもしれない窓の ID。読めなければ undefined。 */
+  readonly left: readonly string[] | undefined;
+  /** 登録はあるのに、フォルダが見えない作業ツリーの数。 */
+  readonly unseen: number;
+};
+
+/**
+ * 作業ツリーを、いま居る作業ツリーと宛先が同じものと違うものに分ける。
+ *
+ * @remarks
+ * `origin` は作業ツリーごとに変えられるので、ほかの作業ツリーの窓を、いま居る作業ツリーの宛先へ
+ * 送れるとは限りません。送らずに残した窓の数は出力します。
+ *
+ * @param file - 共有索引のパス
+ * @param slug - いま居る作業ツリーの宛先
+ * @param index - 送出済みの索引
+ * @returns 宛先が同じ作業ツリーと、違う作業ツリーに残る窓
+ */
+function splitByOrigin(file: string, slug: string, index: SentIndex): SharedRoots {
+  const roots = atStage("location", workingTreeRoots);
+  const present = roots.filter((root) => fs.existsSync(root));
+  const sharing = present.filter((root) => {
+    /**
+     * その作業ツリーで git を走らせる。
+     *
+     * @param args - git に渡す引数
+     * @returns 標準出力の前後の空白を除いたもの
+     */
+    const at = (args: readonly string[]) => git(args, root);
+
+    return isCheckoutRoot(at) && originSlug(at)?.toLowerCase() === slug.toLowerCase();
+  });
+  const others = present.filter((root) => !sharing.includes(root));
+  const unseen = roots.length - present.length;
+
+  try {
+    const { pending, unreadable } = pendingWindows(file, others, index);
+
+    if (pending.length > 0) {
+      console.log(`宛先が違う作業ツリーの窓: ${pending.length} 件（送らずに残します）`);
+    }
+
+    return {
+      sharing,
+      left: [...pending.map(({ window }) => window), ...unreadable].map(({ id }) => id),
+      unseen,
+    };
+  } catch {
+    console.log("宛先が違う作業ツリーの窓: 件数を読めません（送らずに残します）");
+
+    return { sharing, left: undefined, unseen };
+  }
+}
+
 /**
  * 索引の置き場。窓が作業ツリーに散っても、索引は本体に 1 つだけ持つ。
  *
  * @returns 索引ファイルのパス
- * @throws 複数の作業ツリーで共有する場所を解決できないとき
+ * @throws ここが作業ツリーの根でないか、複数の作業ツリーで共有する場所を解決できないとき
  */
 function indexFile(): string {
+  if (!isCheckoutRoot((args) => git(args))) throw new DeliveryError("location");
   const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!path.isAbsolute(common)) throw new DeliveryError("location");
   return path.join(common, "..", INDEX_FILE);
+}
+
+/**
+ * 索引の置き場を決め、できなければ確かめる設定を示す。
+ *
+ * @returns 索引ファイルのパス
+ * @throws Git が作業ツリーを読めないとき
+ */
+function locateIndex(): string {
+  try {
+    return indexFile();
+  } catch {
+    console.error(CHECKOUT_UNREADABLE);
+    throw new DeliveryError("location");
+  }
 }
 
 /**
@@ -244,11 +326,32 @@ function gh(args: readonly string[]): string {
   return execFileSync("gh", args, {
     cwd: REPO_ROOT,
     encoding: "utf8",
-    env: { ...process.env, GH_HOST: "github.com", GH_PROMPT_DISABLED: "1" },
+    env: githubEnv(process.env),
     stdio: ["ignore", "pipe", "ignore"],
     timeout: GITHUB_TIMEOUT_MS,
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
+}
+
+/**
+ * GitHub が使っている名前が、送出先と同じか確かめる。
+ *
+ * @remarks
+ * 改名されたリポジトリは、古い名前でも読めます。そのまま照合すると、別の名前のリポジトリの Issue を、
+ * 古い名前の宛先へ送った記録として保存しえます。
+ *
+ * @param slug - origin に由来する送出先
+ * @throws 名前を問い合わせられないか、名前が違うとき
+ */
+function confirmName(slug: string): void {
+  const name = atStage("lookup", () =>
+    repositoryNameFrom(gh(["api", "--hostname", "github.com", "--method", "GET", `repos/${slug}`])),
+  );
+
+  if (name.toLowerCase() !== slug.toLowerCase()) {
+    console.error(ORIGIN_RENAMED);
+    throw new DeliveryError("location");
+  }
 }
 
 /**
@@ -302,7 +405,7 @@ function createIssue(slug: string, title: string, body: string, labels: readonly
       cwd: REPO_ROOT,
       encoding: "utf8",
       input: JSON.stringify({ title, body, labels }),
-      env: { ...process.env, GH_HOST: "github.com", GH_PROMPT_DISABLED: "1" },
+      env: githubEnv(process.env),
       stdio: ["pipe", "pipe", "ignore"],
       timeout: GITHUB_TIMEOUT_MS,
     },
@@ -328,7 +431,7 @@ function createIssue(slug: string, title: string, body: string, labels: readonly
  */
 function readWithModel(prompt: string, candidates: readonly Candidate[]): Summary | undefined {
   try {
-    const output = execFileSync("claude", SUMMARY_ARGS, {
+    const output = execFileSync("claude", MODEL_ARGS, {
       cwd: os.tmpdir(),
       encoding: "utf8",
       input: prompt,
@@ -363,6 +466,7 @@ function declaredSkills(): ReadonlySet<string> {
  * 観測窓に対応する Issue の送出内容を組み立てる。
  * @param candidate - 送出対象の窓と候補判定で取得済みの観測
  * @returns タイトル、本文、読解できなかった理由の分類と読解結果
+ * @throws 組み立てた題か本文に、秘密らしい形があるとき
  */
 function prepareIssue({ window, measured }: SendCandidate) {
   const { observation: measuredValues, claudeEvents } = measured ?? readWindowObservation(window);
@@ -450,12 +554,13 @@ function sendPlannedWindows(
   actions: readonly PlannedDelivery[],
   indexToSave: SentIndex | null,
 ): boolean {
+  const repository = slug.toLowerCase();
   let index = indexToSave;
   let success = true;
   for (const candidate of actions) {
     const { window, action } = candidate;
     if (action.kind === "hold") {
-      console.error(`送出は確認待ちです: ${window.id}`);
+      console.error(`送出は確認待ちです: ${window.id}${holdReason(file, window.id)}`);
       success = false;
       continue;
     }
@@ -463,7 +568,7 @@ function sendPlannedWindows(
       const issue =
         action.kind === "recover" ? action.issue : createWindowIssue(file, slug, candidate);
       if (index !== null) {
-        const next = withSent(index, { windowId: window.id, issue, sentAt: now() });
+        const next = withSent(index, { repository, windowId: window.id, issue, sentAt: now() });
         writeIndex(file, next);
         index = next;
       }
@@ -485,10 +590,13 @@ function sendPlannedWindows(
  * @throws 一覧や索引を安全に照合できないなど、送出全体を止めるとき
  */
 function deliver(file: string): boolean {
-  const slug = atStage("location", () => toRepoSlug(git(["remote", "get-url", "origin"])));
-  if (slug === null) throw new DeliveryError("location");
+  const slug = originSlug((args) => git(args));
+  if (slug === null) {
+    console.error(ORIGIN_UNRESOLVED);
+    throw new DeliveryError("location");
+  }
   const state = readIndex(file);
-  const roots = atStage("location", workingTreeRoots);
+  const { sharing: roots, left, unseen } = splitByOrigin(file, slug, state.index);
   const { pending, exclusions } = pendingWindows(file, roots, state.index);
   if (pending.some(({ window }) => !isWindowId(window.id))) throw new DeliveryError("prepare");
   console.log(exclusions);
@@ -503,9 +611,20 @@ function deliver(file: string): boolean {
     return true;
   }
 
-  if (state.kind === "corrupt") recordFailure(file, "index-corrupt");
+  confirmName(slug);
+
+  if (state.kind === "corrupt") {
+    recordFailure(file, "index-corrupt");
+    if (unseen > 0) {
+      console.error(
+        `登録されている作業ツリーのうち ${unseen} つのフォルダが見えないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
+      );
+      throw new DeliveryError("index-corrupt");
+    }
+    holdLeftWindows(file, left);
+  }
   const matches = atStage("lookup", () => parseIssuePages(issuePages(slug)));
-  const occupied = new Map(state.index.entries.map(({ issue, windowId }) => [issue, windowId]));
+  const repository = slug.toLowerCase();
   const actions = pending.map((candidate): PlannedDelivery => {
     const { window } = candidate;
     const action = deliveryAction(
@@ -513,7 +632,10 @@ function deliver(file: string): boolean {
       matches,
       state.kind === "corrupt" || hasAttempt(file, window.id),
     );
-    const owner = action.kind === "recover" ? occupied.get(action.issue) : undefined;
+    const owner =
+      action.kind === "recover"
+        ? occupantOf(state.index, { repository, issue: action.issue })
+        : undefined;
     if (owner !== undefined && owner !== window.id) {
       return { ...candidate, action: { kind: "hold" } };
     }
@@ -527,7 +649,12 @@ function deliver(file: string): boolean {
   if (state.kind === "corrupt") {
     const recovered = actions.reduce((index, { window, action }) => {
       if (action.kind !== "recover") return index;
-      return withSent(index, { windowId: window.id, issue: action.issue, sentAt: now() });
+      return withSent(index, {
+        repository,
+        windowId: window.id,
+        issue: action.issue,
+        sentAt: now(),
+      });
     }, state.index);
     writeIndex(file, recovered);
     return sendPlannedWindows(file, slug, actions, null);
@@ -549,10 +676,10 @@ function now(): number {
  * @param file - 試行印に対応する共有索引のパス
  * @param roots - 共有索引を使う作業ツリー
  * @param index - 利用できる送出索引
- * @returns 送出・照合の候補と、理由ごとの対象外件数
+ * @returns 送出・照合の候補、理由ごとの対象外件数、記録を読めない窓
  */
 function pendingWindows(file: string, roots: readonly string[], index: SentIndex) {
-  const { pending, excluded } = selectSendWindows(
+  const { pending, excluded, unreadable } = selectSendWindows(
     collectWindows(roots, reader),
     index,
     readWindowObservation,
@@ -565,7 +692,7 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
     `送出対象外: 送出済み ${excluded.sent} 件 / 開いている窓 ${excluded.open} 件` +
     ` / 段階打刻なし・失敗と中断は観測上0件 ${excluded.noStumble} 件` +
     ` / 段階打刻なし・観測不足 ${excluded.unmeasured} 件`;
-  return { pending: [...candidates.values()], exclusions };
+  return { pending: [...candidates.values()], exclusions, unreadable };
 }
 
 /**
@@ -593,12 +720,17 @@ function hasAttempt(file: string, id: string): boolean {
  * Issue を作る前に、投稿結果が不明になり得ることを記録する。
  * @param file - 共有索引のパス
  * @param id - 打刻の窓 ID
+ * @param reason - 試行印に書き添える、保留にした理由
  * @throws 新しい試行印を保存できないとき
  */
-function startAttempt(file: string, id: string): void {
+function startAttempt(file: string, id: string, reason = ""): void {
   atStage("attempt-write", () => {
     fs.mkdirSync(`${file}.attempts`, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(attemptPath(file, id), `${now()}\n`, { flag: "wx", mode: 0o600, flush: true });
+    fs.writeFileSync(attemptPath(file, id), `${now()}\n${reason}`, {
+      flag: "wx",
+      mode: 0o600,
+      flush: true,
+    });
   });
 }
 
@@ -606,9 +738,46 @@ function startAttempt(file: string, id: string): void {
  * 照合で確認できない窓を次回以降も保留する。
  * @param file - 共有索引のパス
  * @param id - 打刻の窓 ID
+ * @param reason - 試行印に書き添える、保留にした理由
  */
-function ensureAttempt(file: string, id: string): void {
-  if (!hasAttempt(file, id)) startAttempt(file, id);
+function ensureAttempt(file: string, id: string, reason = ""): void {
+  if (!hasAttempt(file, id)) startAttempt(file, id, reason);
+}
+
+/** 索引を作り直したときに保留にした窓の試行印へ書き添える理由。 */
+const INDEX_REBUILT = "index-rebuilt\n";
+
+/**
+ * 索引を作り直したときに保留にした窓なら、その理由と外し方を示す。
+ * @param file - 共有索引のパス
+ * @param id - 打刻の窓 ID
+ * @returns 窓の ID に続ける文。ほかの理由の保留なら空
+ */
+function holdReason(file: string, id: string): string {
+  try {
+    return fs.readFileSync(attemptPath(file, id), "utf8").endsWith(INDEX_REBUILT)
+      ? `（索引を作り直したときに、送出済みかを確かめられなかった窓です。issue が無いと確かめたら、共有索引の .attempts にある ${id} の印を消してください）`
+      : "";
+  } catch {
+    return "（保留の印を読めません）";
+  }
+}
+
+/**
+ * 宛先が違う作業ツリーの窓を、索引を作り直す前に保留にする。
+ *
+ * @remarks
+ * 作り直した索引には、いまの宛先で見つかった窓だけが載ります。ほかの宛先へ送った記録は戻らないので、
+ * 保留にしておかないと、送出済みの窓をもう一度送りえます。記録を読めない窓も、送った後に読めなくなった
+ * だけかもしれないので含めます。
+ *
+ * @param file - 共有索引のパス
+ * @param left - 宛先が違う作業ツリーに残る窓の ID。読めなければ undefined
+ * @throws 残る窓を読めないとき
+ */
+function holdLeftWindows(file: string, left: readonly string[] | undefined): void {
+  if (left === undefined) throw new DeliveryError("index-corrupt");
+  for (const id of left.filter(isWindowId)) ensureAttempt(file, id, INDEX_REBUILT);
 }
 
 /**
@@ -656,7 +825,9 @@ function showStatus(file: string): void {
   console.log(`直近の送出失敗: ${failureText}`);
   try {
     const state = readIndex(file);
-    const { pending, exclusions } = pendingWindows(file, roots, state.index);
+    const slug = originSlug((args) => git(args));
+    const sending = slug === null ? roots : splitByOrigin(file, slug, state.index).sharing;
+    const { pending, exclusions } = pendingWindows(file, sending, state.index);
     console.log(exclusions);
     const holds =
       state.kind === "corrupt"
@@ -808,7 +979,7 @@ function acquireSendLock(directory: string, owner: string): boolean {
  * 送出済みインデックスのロックを管理して送出を起動する。
  */
 function main(): void {
-  const file = atStage("location", indexFile);
+  const file = locateIndex();
   if (STATUS) {
     showStatus(file);
     return;

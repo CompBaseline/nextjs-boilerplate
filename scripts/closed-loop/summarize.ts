@@ -11,6 +11,23 @@ import { type Candidate, looksSecret } from "./candidates.js";
 import type { Observation } from "./observation.js";
 
 /**
+ * 問いを渡す Claude CLI の引数。
+ *
+ * @remarks
+ * 答えに要るのは**渡した問いだけ**なので、道具・MCP・個人の設定や記憶を読み込ませません。
+ * 読み込むと、選別を通っていない内容が公開する本文へ混ざったり、問いの中の文に従って、ここが
+ * 決めた宛先の外へ書いたりしえます。管理者が端末に入れた設定は外れません。
+ */
+export const MODEL_ARGS: readonly string[] = [
+  "-p",
+  "--safe-mode",
+  "--tools",
+  "",
+  "--strict-mcp-config",
+  "--no-session-persistence",
+];
+
+/**
  * 読解が埋める節。
  *
  * @remarks

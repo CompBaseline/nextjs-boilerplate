@@ -106,6 +106,22 @@ describe("readWindowObservation", () => {
     expect(result.hasMaterial).toBe(true);
   });
 
+  it("Git の環境変数が別の作業ツリーを指していても、記録の持ち主を取り違えない", () => {
+    const { claude, root } = fixture();
+    const nested = join(root, "another-checkout");
+    mkdirSync(nested);
+    execFileSync("git", ["init", "-q", nested]);
+    writeFileSync(claude.transcriptPath, [claudeLine(root), claudeLine(nested)].join("\n"));
+
+    for (const checkout of [root, nested]) {
+      vi.stubEnv("GIT_DIR", join(checkout, ".git"));
+      vi.stubEnv("GIT_WORK_TREE", checkout);
+
+      expect(readWindowObservation({ ...base, claude }).observation.humanPrompts).toBe(1);
+      expect(readWindowObservation({ ...base, claude }).claudeEvents).toHaveLength(1);
+    }
+  });
+
   it("Codex が別の作業ツリーへ移動した区間と成否が不明な結果を数えない", () => {
     const { codex, root, temp } = fixture();
     writeFileSync(codex.transcriptPath, codexLines(root, [temp, root, root]));
@@ -279,9 +295,10 @@ describe("readWindowObservation", () => {
     writeFileSync(
       join(bin, "git"),
       `#!/bin/sh
+[ -z "\${GIT_DIR+x}" ] || printf 'GIT_DIR\n' >> "$SIDE_EFFECTS"
 case "$1:$2" in
   worktree:list) printf 'worktree %s\n' "$FIXTURE_ROOT" ;;
-  remote:get-url) printf 'https://github.com/example/fixture.git\n' ;;
+  remote:get-url | config:--get-all) printf 'https://github.com/example/fixture.git\n' ;;
   rev-parse:--path-format=absolute) printf '%s/.git\n' "$FIXTURE_ROOT" ;;
   *) exec "$FIXTURE_GIT" "$@" ;;
 esac
@@ -300,6 +317,7 @@ esac
       FIXTURE_GIT: execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
       FIXTURE_ROOT: root,
       SIDE_EFFECTS: sideEffects,
+      GIT_DIR: join(temp, "elsewhere"),
       PATH: [bin, process.env["PATH"]].join(":"),
     };
     const cwd = join(import.meta.dirname, "..", "..");

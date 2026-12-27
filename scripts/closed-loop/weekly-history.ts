@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+import { ORIGIN_RENAMED } from "./remote.js";
+
 const MAX_PAGES = 50;
 
 const QUERY = `
   query($owner: String!, $repo: String!, $cursor: String) {
     repository(owner: $owner, name: $repo) {
+      nameWithOwner
       issues(first: 50, after: $cursor, filterBy: { labels: ["feedback"] },
              orderBy: { field: CREATED_AT, direction: DESC }) {
         nodes {
@@ -40,6 +43,7 @@ const response = z.object({
   errors: z.array(z.unknown()).length(0).optional(),
   data: z.object({
     repository: z.object({
+      nameWithOwner: z.string(),
       issues: z.object({
         nodes: z.array(issue),
         pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().min(1).nullable() }),
@@ -67,6 +71,9 @@ type History =
  * @remarks
  * 再計測は期間より前に着地した改善と、窓の終了より遅れて投稿された所見を使います。
  * 投稿時刻で API の取得範囲を絞ると、この両方を集計から落とします。
+ *
+ * 改名されたリポジトリは、古い名前でも読めます。そのまま書き込むと、返る URL が `slug` と食い違い、
+ * 途中で止めることになるので、読む段で止めます。
  */
 export function fetchWeeklyHistory(
   slug: string,
@@ -93,7 +100,13 @@ export function fetchWeeklyHistory(
           ...(cursor === null ? [] : ["-f", `cursor=${cursor}`]),
         ]),
       );
-      const { nodes, pageInfo } = response.parse(raw).data.repository.issues;
+      const { nameWithOwner, issues: found } = response.parse(raw).data.repository;
+
+      if (nameWithOwner.toLowerCase() !== slug.toLowerCase()) {
+        return { complete: false, diagnostic: `何も書かずに止まりました。${ORIGIN_RENAMED}` };
+      }
+
+      const { nodes, pageInfo } = found;
 
       for (const item of nodes) issues.set(item.number, item);
       if (!pageInfo.hasNextPage) return { complete: true, issues: [...issues.values()] };

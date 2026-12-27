@@ -30,19 +30,27 @@ import {
 } from "../integration.js";
 import { parseObservation } from "../observation.js";
 import { resolvePeriod, toEpochSec, withinPeriod } from "../period.js";
-import { issueNumberFrom, toRepoSlug } from "../remote.js";
+import {
+  CHECKOUT_UNREADABLE,
+  gitEnv,
+  githubEnv,
+  isCheckoutRoot,
+  isIssueOf,
+  issueNumberFrom,
+  ORIGIN_RENAMED,
+  ORIGIN_UNRESOLVED,
+  originSlug,
+} from "../remote.js";
 import { clusterIssues, type FeedbackIssue, reevaluations, waitDominated } from "../score.js";
-import { parseSections } from "../summarize.js";
+import { MODEL_ARGS, parseSections } from "../summarize.js";
 import { fetchWeeklyHistory } from "../weekly-history.js";
 import { reportWeekly } from "../weekly-report.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
-/** 畳み込みに許さない道具。 */
-const CONSOLIDATE_DENIED_TOOLS =
-  "Read Bash Glob Grep Edit Write NotebookEdit WebFetch WebSearch Task";
-
 const CONSOLIDATE_TIMEOUT_MS = 180_000;
+
+const GITHUB_TIMEOUT_MS = 15_000;
 
 /**
  * コマンドラインの `--<name> <値>` を読む。
@@ -64,26 +72,51 @@ function flag(name: string): string | undefined {
  * @throws gh が失敗したとき
  */
 function gh(args: readonly string[]): string {
-  return execFileSync("gh", args, { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+  return execFileSync("gh", args, {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: githubEnv(process.env),
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: GITHUB_TIMEOUT_MS,
+  }).trim();
+}
+
+/**
+ * リポジトリの根で git を走らせる。
+ *
+ * @param args - git に渡す引数
+ * @returns 標準出力の前後の空白を除いたもの
+ * @throws git が失敗したとき
+ */
+function git(args: readonly string[]): string {
+  return execFileSync("git", args, {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: gitEnv(process.env),
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
 }
 
 /**
  * 送出先のリポジトリ。
  *
  * @remarks
- * `gh` が解決したリポジトリの URL から導きます（{@link toRepoSlug}）。**設定項目で宛先を
- * 持たない**のは、別の項目を置いた時点でリポジトリと無関係な先を読み書きできる形が生まれる
- * ためです。
+ * 送出と同じ `origin` から導きます（{@link originSlug}）。**設定項目で宛先を持たない**のは、別の
+ * 項目を置いた時点でリポジトリと無関係な先を読み書きできる形が生まれるためです。
  *
  * @returns `owner/repo`
- * @throws GitHub のリポジトリを導けないとき
+ * @throws ここが作業ツリーの根でないか、GitHub のリポジトリを 1 つに決められないとき
  */
 function repoSlug(): string {
-  const origin = gh(["repo", "view", "--json", "url", "-q", ".url"]);
-  const slug = toRepoSlug(origin);
+  if (!isCheckoutRoot(git)) {
+    throw new Error(CHECKOUT_UNREADABLE);
+  }
+
+  const slug = originSlug(git);
 
   if (slug === null) {
-    throw new Error(`origin から GitHub のリポジトリを導けませんでした: ${origin}`);
+    throw new Error(ORIGIN_UNRESOLVED);
   }
 
   return slug;
@@ -97,29 +130,32 @@ function repoSlug(): string {
  */
 function consolidate(targets: readonly RollupSource[]): readonly Concern[] {
   try {
-    const output = execFileSync(
-      "claude",
-      ["-p", "--model", "sonnet", "--disallowed-tools", CONSOLIDATE_DENIED_TOOLS],
-      {
-        cwd: os.tmpdir(),
-        encoding: "utf8",
-        input: buildConcernPrompt(targets),
-        stdio: ["pipe", "pipe", "ignore"],
-        timeout: CONSOLIDATE_TIMEOUT_MS,
-      },
-    );
+    const output = execFileSync("claude", [...MODEL_ARGS, "--model", "sonnet"], {
+      cwd: os.tmpdir(),
+      encoding: "utf8",
+      input: buildConcernPrompt(targets),
+      stdio: ["pipe", "pipe", "ignore"],
+      timeout: CONSOLIDATE_TIMEOUT_MS,
+    });
 
     return parseConcerns(
       output,
       targets.map((target) => target.number),
     );
   } catch {
+    console.error(
+      "モデルから答えを受け取れませんでした。claude が動くか、版が古くないかを確かめてください",
+    );
+
     return [];
   }
 }
 
 /**
  * 畳んだ先の issue を作り、大元を閉じる。
+ *
+ * @remarks
+ * GitHub が別の名前のリポジトリに作ったと答えたら、残りの起票と、大元を閉じることを止めます。
  *
  * @param slug - 送出先の `owner/repo`
  * @param concerns - 畳む関心
@@ -145,10 +181,22 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
       ]);
       const number = issueNumberFrom(url);
 
+      if (!isIssueOf(url, slug)) {
+        const made = issueRefs([...created.map(({ issue }) => issue), number]);
+        console.error(
+          `${ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${made}`,
+        );
+        process.exitCode = 1;
+
+        return;
+      }
+
       console.log(`  #${number} ${concern.title}  ← ${issueRefs(concern.sources)}`);
       created.push({ issue: number, sources: concern.sources });
-    } catch (error) {
-      console.error(`統合 issue を作れませんでした（この関心だけ飛ばす）: ${errorMessage(error)}`);
+    } catch {
+      console.error(
+        `統合 issue を作れませんでした（この関心だけ飛ばす）: 根拠 ${issueRefs(concern.sources)}`,
+      );
     }
   }
 
@@ -165,8 +213,8 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
         "--comment",
         renderRollupComment(destinations),
       ]);
-    } catch (error) {
-      console.error(`#${source} を閉じられませんでした: ${errorMessage(error)}`);
+    } catch {
+      console.error(`#${source} を閉じられませんでした（畳み先 ${issueRefs(destinations)}）`);
     }
   }
 }
@@ -177,17 +225,9 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
  * @throws 送出先を導けないとき、期間の指定が読めないとき
  */
 function main(): void {
-  const slug = repoSlug();
   const period = resolvePeriod(flag("from"), flag("to"), Math.floor(Date.now() / 1000));
-  const history = fetchWeeklyHistory(slug, (args) =>
-    execFileSync("gh", args, {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 15_000,
-    }),
-  );
+  const slug = repoSlug();
+  const history = fetchWeeklyHistory(slug, gh);
   if (!history.complete) {
     console.log(history.diagnostic);
     process.exitCode = 1;
