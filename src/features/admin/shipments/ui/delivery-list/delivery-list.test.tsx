@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -32,11 +32,19 @@ function deliverActionAt(index: number): HTMLElement {
   return control;
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   deliverAction.mockReset();
   deliverAction.mockResolvedValue(
     succeededActionState({ purchaseCode: SHIPPED_PURCHASES[0]?.code ?? "" }),
   );
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("DeliveryListCard", () => {
@@ -103,11 +111,10 @@ describe("DeliveryListCard", () => {
   });
 
   it("確認している間は、押した行だけを押せなくする", async () => {
-    let settle: ((state: unknown) => void) | undefined;
-
     deliverAction.mockReturnValueOnce(
       new Promise((resolve) => {
-        settle = resolve;
+        settle = () =>
+          resolve(succeededActionState({ purchaseCode: SHIPPED_PURCHASES[0]?.code ?? "" }));
       }),
     );
 
@@ -124,7 +131,7 @@ describe("DeliveryListCard", () => {
       expect(control).not.toHaveAttribute("aria-disabled");
     }
 
-    settle?.(succeededActionState({ purchaseCode: SHIPPED_PURCHASES[0]?.code ?? "" }));
+    await act(async () => settle());
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "確認しています…" })).not.toBeInTheDocument(),
     );

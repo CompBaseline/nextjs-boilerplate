@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -111,8 +111,8 @@ describe("useAddressField", () => {
 
     settle?.();
 
-    expect(await screen.findByTestId("message")).not.toBeEmptyDOMElement();
-    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled());
+    expect(screen.getByTestId("message")).not.toBeEmptyDOMElement();
   });
 
   it("一致した都道府県と市区町村をフォームへ書き込む", async () => {

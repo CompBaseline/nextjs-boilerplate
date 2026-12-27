@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { type ReactNode, useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -65,6 +65,14 @@ function SelectNoCouponButton() {
       クーポンを使わない
     </button>
   );
+}
+
+/** 画面が更新されるたびに、描画の前に focus がどこにあるかを書き留める。 */
+function FocusProbe({ onCommit, children }: { onCommit: () => void; children: ReactNode }) {
+  usePlaceOrderState();
+  useLayoutEffect(onCommit);
+
+  return children;
 }
 
 function renderWithCouponChoice() {
@@ -373,6 +381,32 @@ describe("PlaceOrderError", () => {
     await submit();
     expect(placeOrderAction).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("違いで止まった理由は、画面に出る前に focus を受け取る", async () => {
+    const focused: boolean[] = [];
+    const record = () => {
+      const alert = screen.queryByRole("alert");
+
+      if (alert !== null) {
+        focused.push(alert.parentElement === document.activeElement);
+      }
+    };
+    respondWith(stopped());
+    render(
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <FocusProbe onCommit={record}>
+            <PlaceOrderForm fullWidth={false} orderable />
+          </FocusProbe>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>,
+    );
+
+    await submit();
+    await screen.findByRole("alert");
+
+    expect(focused[0]).toBe(true);
   });
 
   it("違いのほかの理由で失敗したら、押したボタンに focus を残す", async () => {
