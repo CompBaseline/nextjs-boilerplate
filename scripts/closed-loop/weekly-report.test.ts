@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Observation } from "./observation";
 import { resolvePeriod } from "./period";
 import { clusterIssues, type FeedbackIssue, reevaluations } from "./score";
+import { DROPPED_NOTICE, UNWRITTEN_NOTICE } from "./summarize";
 import {
   NO_ISSUES_MESSAGE,
   REEVALUATION_NOTE,
@@ -67,6 +68,20 @@ describe("reportWeekly", () => {
     expect(lines.some((line) => line.includes("skill  件数1"))).toBe(true);
     expect(lines.some((line) => line.includes("#1 commit スキルへ寄せる"))).toBe(true);
   });
+
+  it.each([DROPPED_NOTICE, UNWRITTEN_NOTICE])(
+    "告知文「%s」だけの改善案を並べず、束の順位と番号は変えない",
+    (notice) => {
+      const labels = ["feedback/skill"];
+      const real = issueOf(1, { labels, sections: { 改善案: "手順を 1 つにする" } });
+      const lines = reportOf([real, issueOf(2, { labels, sections: { 改善案: notice } })]);
+      const silent = reportOf([real, issueOf(2, { labels })]);
+
+      expect(lines).toEqual(silent);
+      expect(lines.some((line) => line.includes("件数2"))).toBe(true);
+      expect(lines.some((line) => line.includes("#1 #2"))).toBe(true);
+    },
+  );
 
   it("測り直しに、決めるのが人であることを添える", () => {
     const lines = reportOf([issueOf(1)], {

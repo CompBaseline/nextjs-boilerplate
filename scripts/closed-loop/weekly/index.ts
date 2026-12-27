@@ -32,6 +32,7 @@ import {
   rollupDestinations,
   rollupTargets,
 } from "../integration.js";
+import { parseIssueSections } from "../issue.js";
 import { parseObservation } from "../observation.js";
 import { resolvePeriod, toEpochSec, withinPeriod } from "../period.js";
 import { eventPeriod } from "../period-event.js";
@@ -47,7 +48,7 @@ import {
   originSlug,
 } from "../remote.js";
 import { clusterIssues, type FeedbackIssue, reevaluations, waitDominated } from "../score.js";
-import { MODEL_ARGS, parseSections } from "../summarize.js";
+import { MODEL_ARGS } from "../summarize.js";
 import { fetchWeeklyHistory } from "../weekly-history.js";
 import { reportWeekly } from "../weekly-report.js";
 
@@ -325,7 +326,7 @@ function main(): void {
       number: item.number,
       labels: item.labels.nodes.map((label) => label.name),
       observation,
-      sections: parseSections(item.body),
+      sections: parseIssueSections(item.body),
       ...(createdAt === undefined ? {} : { createdAt }),
       ...(toEpochSec(item.closedAt) === undefined ? {} : { resolvedAt: toEpochSec(item.closedAt) }),
       completed: item.stateReason === "COMPLETED",

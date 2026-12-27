@@ -13,6 +13,7 @@ import {
   rollupTargets,
 } from "./integration";
 import type { Observation } from "./observation";
+import { DROPPED_NOTICE, UNWRITTEN_NOTICE } from "./summarize";
 
 const OBSERVATION: Observation = { windowId: "w1-x", openedAt: 0, closedAt: 100, phases: [] };
 
@@ -50,6 +51,13 @@ describe("rollupTargets", () => {
     expect(rollupTargets([sourceOf(1, { 改善案: "該当なし" })])).toEqual([]);
     expect(rollupTargets([sourceOf(2, { 改善案: "" })])).toEqual([]);
   });
+
+  it.each([DROPPED_NOTICE, UNWRITTEN_NOTICE])(
+    "告知文「%s」だけの改善案を対象にしない",
+    (notice) => {
+      expect(rollupTargets([sourceOf(1, { 改善案: notice })])).toEqual([]);
+    },
+  );
 });
 
 describe("buildConcernPrompt", () => {
@@ -71,6 +79,20 @@ describe("buildConcernPrompt", () => {
     const prompt = buildConcernPrompt([sourceOf(7, { 摩擦: "該当なし", 改善案: "x" })]);
 
     expect(prompt).not.toContain("### 摩擦");
+  });
+
+  it("告知文を材料に載せず、その後に人が足した文は載せる", () => {
+    const prompt = buildConcernPrompt([
+      sourceOf(7, {
+        摩擦: UNWRITTEN_NOTICE,
+        根拠: DROPPED_NOTICE,
+        改善案: `${DROPPED_NOTICE}\n\n手順を 1 つにする`,
+      }),
+    ]);
+
+    expect(prompt).not.toContain(UNWRITTEN_NOTICE);
+    expect(prompt).not.toContain(DROPPED_NOTICE);
+    expect(prompt).toContain("### 改善案\n手順を 1 つにする");
   });
 });
 

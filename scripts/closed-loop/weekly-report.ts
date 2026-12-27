@@ -15,7 +15,7 @@ import {
   REEVALUATION_DAYS,
   type ReevaluationReport,
 } from "./score.js";
-import { IMPROVEMENT_SECTION } from "./summarize.js";
+import { IMPROVEMENT_SECTION, withoutNotice } from "./summarize.js";
 
 /**
  * 期間内に所見が 1 件も無いときに出す行。
@@ -65,9 +65,9 @@ function clusterLines(
 
     // 順位だけでなく改善案そのものを並べる。GitHub を開かずに議題が読めるようにする。
     for (const number of cluster.issues) {
-      const proposal = byNumber.get(number)?.sections[IMPROVEMENT_SECTION];
+      const proposal = withoutNotice(byNumber.get(number)?.sections[IMPROVEMENT_SECTION] ?? "");
 
-      if (proposal === undefined) {
+      if (proposal === "") {
         continue;
       }
 

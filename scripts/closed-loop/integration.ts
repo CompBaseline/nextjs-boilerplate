@@ -8,7 +8,7 @@ import { drawModelProse } from "../lib/issue-body.js";
 import { looksSecret } from "./candidates.js";
 import { issueRefs } from "./format.js";
 import type { Observation } from "./observation.js";
-import { BODY_SECTIONS, IMPROVEMENT_SECTION } from "./summarize.js";
+import { BODY_SECTIONS, findingIn, IMPROVEMENT_SECTION } from "./summarize.js";
 
 /** 畳んだ先の issue に付けるラベル。 */
 export const INTEGRATION_LABEL = "feedback-integration";
@@ -52,11 +52,7 @@ const SOURCES_NUMBERS = /^[\s\-*_>]*sources[*_]*\s*[:：][*_\s]*#?\d+(?:[\s,、�
  * @returns 改善案の節に中身がある所見
  */
 export function rollupTargets(sources: readonly RollupSource[]): readonly RollupSource[] {
-  return sources.filter((source) => {
-    const improvement = source.sections[IMPROVEMENT_SECTION];
-
-    return improvement !== undefined && improvement !== "" && !improvement.startsWith("該当なし");
-  });
+  return sources.filter((source) => findingIn(source.sections[IMPROVEMENT_SECTION]) !== undefined);
 }
 
 /**
@@ -83,9 +79,9 @@ export function buildConcernPrompt(targets: readonly RollupSource[]): string {
     lines.push(`## 所見 #${target.number}`);
 
     for (const name of BODY_SECTIONS) {
-      const text = target.sections[name];
+      const text = findingIn(target.sections[name]);
 
-      if (text === undefined || text === "" || text.startsWith("該当なし")) {
+      if (text === undefined) {
         continue;
       }
 

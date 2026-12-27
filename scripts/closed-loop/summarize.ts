@@ -48,6 +48,37 @@ export const BODY_SECTIONS: readonly string[] = [
 /** 週次が名指しで拾う節。綴りを変えたときに、拾えなくなる側が黙って空になるのを防ぐ。 */
 export const IMPROVEMENT_SECTION = "改善案";
 
+/** 出口の関門が落とした節に置く文。投稿済みの本文を読み戻す目印でもある。 */
+export const DROPPED_NOTICE =
+  "**この節は出口の関門で落とした**（秘密らしき形、または記録の逐語を含んでいた）。書かれなかったのではない。";
+
+/** モデルが返さなかった節に置く文。モデル自身が書く「該当なし」と区別する。 */
+export const UNWRITTEN_NOTICE = "モデルの出力なし";
+
+/**
+ * 節の先頭にある告知文を外す。
+ *
+ * @param text - 節の本文
+ * @returns 告知文より後の本文。告知文で始まらなければ元のまま
+ */
+export function withoutNotice(text: string): string {
+  const [first = "", ...rest] = text.split("\n");
+
+  return [DROPPED_NOTICE, UNWRITTEN_NOTICE].includes(first.trim()) ? rest.join("\n").trim() : text;
+}
+
+/**
+ * 節に書かれた所見を取り出す。
+ *
+ * @param section - 節の本文
+ * @returns 所見。空、「該当なし」、告知文だけの節なら undefined
+ */
+export function findingIn(section: string | undefined): string | undefined {
+  const text = withoutNotice(section ?? "");
+
+  return text === "" || text.startsWith("該当なし") ? undefined : text;
+}
+
 /** ラベルの接頭辞。分類は `feedback/<種別>` の形で issue に付く。 */
 export const KIND_LABEL_PREFIX = "feedback/";
 
