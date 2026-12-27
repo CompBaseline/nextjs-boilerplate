@@ -60,6 +60,17 @@ const everyCheck = PAIRS.flatMap(({ checking }) =>
   })),
 );
 
+describe("外への通信の遮断", () => {
+  it.each(Object.entries(ci.jobs))(
+    "%s は、条件を付けずに最初の step で遮断する",
+    (_id, { steps }) => {
+      expect(steps[0]?.uses).toMatch(/^bullfrogsec\/bullfrog@/);
+      expect(steps[0]?.if).toBeUndefined();
+      expect(steps[0]?.["continue-on-error"]).toBeUndefined();
+    },
+  );
+});
+
 describe("ci.yaml の起動", () => {
   it("pull_request だけで、絞らずに起動する", () => {
     expect(ci.on).toEqual({ pull_request: null });
@@ -196,20 +207,49 @@ describe("ci.yaml の app-build", () => {
       "./.github/actions/setup-deps",
     ]);
     expect(new Set(preparing.map((entry) => entry.if))).toEqual(
-      new Set(["steps.scope.outputs.relevant != 'false'"]),
+      new Set([
+        "steps.scope.outputs.relevant != 'false' || steps.bundle-budget-scope.outputs.relevant != 'false'",
+      ]),
     );
   });
 
-  it("容量の計測が降りる差分は、job の全部が降りる差分を含む", () => {
+  it("job の全部が降りるのは文書とエージェントの設定だけで、容量の計測は配らないものでも降りる", () => {
     const paths = (id: string): string[] =>
       (step(id, appBuild)?.with?.["ignore"] ?? "").split("\n").filter(Boolean);
+    const unread = ["docs/*", "*.md", ".claude/*", ".agents/*", ".cursor/*", ".gemini/*"];
 
-    expect(paths("scope").length).toBeGreaterThan(0);
-    expect(paths("bundle-budget-scope")).toEqual(expect.arrayContaining(paths("scope")));
+    // テスト、story、public は build が型検査するか成果物へ写すので、全部を降ろす側には置けない。
+    expect(paths("scope")).toEqual(unread);
+    expect(paths("bundle-budget-scope")).toEqual([
+      ...unread,
+      "vrt/*",
+      ".storybook/*",
+      "*.test.ts",
+      "*.test.tsx",
+      "*.stories.tsx",
+    ]);
   });
 
-  it("起動の確認には、step の時間の上限がある", () => {
-    expect(step("smoke", appBuild)?.["timeout-minutes"]).toBe(5);
+  it("base の build は、失敗を結論に伝え、ほかの検査の時間を使い切らない", () => {
+    const base = step("base-build", appBuild);
+
+    expect(base?.run?.trim().split("\n")).toEqual([
+      "pnpm install --frozen-lockfile --ignore-scripts",
+      "pnpm build",
+    ]);
+    expect(base?.["timeout-minutes"]).toBe(6);
+    expect(step("bundle-budget", appBuild)?.env).toEqual({
+      BASE_BUILD: `\${{ steps.base-build.outcome }}`,
+    });
+  });
+
+  it("起動の確認は、step の時間の上限より先に自分で諦める", () => {
+    const smoke = step("smoke", appBuild);
+    const limit = (smoke?.["timeout-minutes"] ?? 0) * 60;
+
+    expect(limit).toBe(300);
+    expect(Number(smoke?.env?.["BOOT_SECONDS"])).toBeLessThanOrEqual(limit - 60);
+    expect(Number(smoke?.env?.["BOOT_SECONDS"])).toBeGreaterThan(0);
   });
 
   it("font の配信元が開くのは、この job だけ", () => {
@@ -325,12 +365,12 @@ describe("app-build の step の結論", () => {
   });
 
   it.each([
-    ["届かなければ、対象外と書く", "false", "対象外です"],
-    ["届くかを答えられていなければ、準備の失敗と書く", "", "準備が失敗した"],
-  ])("検査が走らなかったときの本文は、差分が%s", (_name, relevant, expected) => {
+    ["両方の判定で届かなければ、対象外と書く", "true", "対象外です"],
+    ["そうでなければ、準備の失敗と書く", "false", "準備が失敗した"],
+  ])("検査が走らなかったときの本文は、差分が%s", (_name, outOfScope, expected) => {
     const room = mkdtempSync(join(tmpdir(), "ci-app-report-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
-    const writing = appBuild.steps.find(({ env }) => env?.["RELEVANT"] !== undefined);
+    const writing = appBuild.steps.find(({ env }) => env?.["OUT_OF_SCOPE"] !== undefined);
     const summary = join(room, "summary.md");
 
     const { status } = spawnSync("bash", ["-eo", "pipefail", "-c", writing?.run ?? "exit 1"], {
@@ -338,29 +378,38 @@ describe("app-build の step の結論", () => {
         NODE_ENV: "test",
         PATH: "/usr/bin:/bin",
         LOGS: room,
-        RELEVANT: relevant,
+        OUT_OF_SCOPE: outOfScope,
         GITHUB_STEP_SUMMARY: summary,
       },
     });
 
     expect(writing?.if).toBe(`\${{ !cancelled() && steps.deps.outcome != 'success' }}`);
+    expect(writing?.env?.["OUT_OF_SCOPE"]).toBe(
+      `\${{ steps.scope.outputs.relevant == 'false' && steps.bundle-budget-scope.outputs.relevant == 'false' }}`,
+    );
     expect(status).toBe(0);
     expect(readFileSync(join(room, "report.md"), "utf8")).toContain(expected);
     expect(readFileSync(summary, "utf8")).toContain(expected);
   });
 });
 
+type Boot = {
+  readonly status: number | null;
+  readonly log: string;
+  /** server が残した子の pid。無ければ 0。 */
+  readonly child: number;
+  /** 最後の要求に渡った引数。 */
+  readonly request: readonly string[];
+};
+
 /** 起動の確認を、server と curl を代役に替えて走らせる。 */
-function boot(
-  server: string,
-  curl: string,
-): { readonly status: number | null; readonly log: string; readonly child: number } {
+function boot(server: string, curl: string): Boot {
   const room = mkdtempSync(join(tmpdir(), "ci-smoke-"));
   onTestFinished(() => rmSync(room, { recursive: true, force: true }));
 
   for (const [tool, body] of [
     ["pnpm", server],
-    ["curl", curl],
+    ["curl", `echo "$*" > "$ROOM/request"\n${curl}`],
     ["sleep", "exit 0"],
   ] as const) {
     writeFileSync(join(room, tool), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
@@ -372,20 +421,28 @@ function boot(
     {
       cwd: room,
       timeout: 20_000,
-      env: { NODE_ENV: "test", PATH: `${room}:/usr/bin:/bin`, LOGS: room, ROOM: room },
+      env: {
+        NODE_ENV: "test",
+        PATH: `${room}:/usr/bin:/bin`,
+        LOGS: room,
+        ROOM: room,
+        BOOT_SECONDS: "2",
+      },
     },
   );
   const child = join(room, "child");
+  const request = join(room, "request");
 
   return {
     status,
     log: readFileSync(join(room, "smoke.log"), "utf8"),
     child: existsSync(child) ? Number(readFileSync(child, "utf8")) : 0,
+    request: existsSync(request) ? readFileSync(request, "utf8").trim().split(" ") : [],
   };
 }
 
-/** 子の処理を残したまま動き続ける server。 */
-const SERVING = `/bin/sleep 60 &\necho $! > "$ROOM/child"\nwait`;
+/** 終了の求めを聞かない子を持ったまま、動き続ける server。 */
+const SERVING = `trap "" TERM\n/bin/sleep 60 &\necho $! > "$ROOM/child"\nwait`;
 const ONCE_UP = `while [ ! -s "$ROOM/child" ]; do :; done`;
 
 function isAlive(pid: number): boolean {
@@ -399,9 +456,12 @@ function isAlive(pid: number): boolean {
 
 describe("app-build の起動の確認", { timeout: 30_000 }, () => {
   it("応答があれば通り、server の子の処理まで止める", () => {
-    const { status, child } = boot(SERVING, ONCE_UP);
+    const { status, child, request } = boot(SERVING, ONCE_UP);
 
     expect(status).toBe(0);
+    // 失敗の応答と、失敗するページへの転送を、どちらも応答と数えない。
+    expect(request).toEqual(expect.arrayContaining(["--fail", "--location"]));
+    expect(request.at(-1)).toBe("http://127.0.0.1:3000/");
     expect(child).toBeGreaterThan(0);
     expect(isAlive(child)).toBe(false);
   });
