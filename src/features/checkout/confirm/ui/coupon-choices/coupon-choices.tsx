@@ -19,11 +19,12 @@ import {
 import type { CouponId } from "@/model/coupon/coupon";
 
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 
 const ChoicesScopeContext = createContext<string | null>(null);
 
-const LOCKED_MESSAGE =
-  "前回の確定の結果が分かるまで、クーポンは選び直せません。同じ内容でもう一度確定してください。";
+const LOCKED_MESSAGE = "前回の確定の結果が分かるまで、クーポンは選び直せません。";
+const LOCKED_RESEND_MESSAGE = `${LOCKED_MESSAGE}同じ内容でもう一度確定してください。`;
 
 /**
  * 購読するものを持たない。
@@ -68,7 +69,7 @@ export type CouponChoicesProps = {
  * 確定の送信状態と同じ器（`../place-order-state`）が持ちます。
  *
  * 選び直しを止めるのは器の `selectCoupon` で、ここは `disabled` にせず `aria-disabled` で示します。
- * 結果が定まらないあいだだけ、同じ内容で確定し直す案内を欄の説明に結びます（理由は
+ * 結果が定まらないあいだだけ、選び直せないことの案内を欄の説明に結びます（理由は
  * `model/idempotency-key.ts` の `leavesOutcomeOpen`）。hydration を終えるまでは `disabled` です。
  */
 export function CouponChoices({ title, children }: CouponChoicesProps) {
@@ -78,7 +79,9 @@ export function CouponChoices({ title, children }: CouponChoicesProps) {
   const errorId = `${scope}-error`;
   const lockedId = `${scope}-locked`;
   const hydrated = useSyncExternalStore(subscribeToNothing, readHydrated, readNotHydrated);
-  const { couponErrors, couponLocked, outcomeOpen } = usePlaceOrderState();
+  const { couponLocked, orderable } = usePlaceOrderState();
+  const { couponErrors, outcomeOpen } = usePlaceOrderSubmission();
+  const lockedMessage = orderable ? LOCKED_RESEND_MESSAGE : LOCKED_MESSAGE;
   const invalid = couponErrors !== undefined;
   const describedBy = [outcomeOpen ? lockedId : null, invalid ? errorId : null]
     .filter((id) => id !== null)
@@ -99,7 +102,7 @@ export function CouponChoices({ title, children }: CouponChoicesProps) {
       </RadioGroupNative>
       {outcomeOpen ? (
         <p className="text-muted-foreground text-sm" id={lockedId}>
-          {LOCKED_MESSAGE}
+          {lockedMessage}
         </p>
       ) : null}
       {invalid ? <FieldError id={errorId}>{couponErrors.join(" ")}</FieldError> : null}
@@ -159,6 +162,8 @@ export function CouponChoice({ couponId, children }: CouponChoiceProps) {
 export type CouponLockedNoticeProps = {
   /** 欄の見出し。 */
   title: string;
+  /** 結果が定まっているときに代わりに出す文言。無ければ欄を出さない。 */
+  otherwise?: string;
 };
 
 /**
@@ -168,10 +173,13 @@ export type CouponLockedNoticeProps = {
  * 候補が取り直されて 0 件になっても、結果が定まらないあいだは選んでいたクーポンが送信に載り続け
  * ます。欄ごと消すと、載っている理由が画面から消えます。
  */
-export function CouponLockedNotice({ title }: CouponLockedNoticeProps) {
-  const { outcomeOpen } = usePlaceOrderState();
+export function CouponLockedNotice({ title, otherwise }: CouponLockedNoticeProps) {
+  const { outcomeOpen } = usePlaceOrderSubmission();
+  const { orderable } = usePlaceOrderState();
+  const locked = orderable ? LOCKED_RESEND_MESSAGE : LOCKED_MESSAGE;
+  const message = outcomeOpen ? locked : otherwise;
 
-  if (!outcomeOpen) {
+  if (message === undefined) {
     return null;
   }
 
@@ -179,7 +187,7 @@ export function CouponLockedNotice({ title }: CouponLockedNoticeProps) {
     <Card>
       <CardContent className="flex flex-col gap-2">
         <h2 className="font-emphasis leading-none">{title}</h2>
-        <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p>
+        <p className="text-muted-foreground text-sm">{message}</p>
       </CardContent>
     </Card>
   );

@@ -111,6 +111,7 @@ export const SAMPLE_PATHS: readonly string[] = [
   "e2e/journeys/bulk-coupon-issue.spec.ts",
   "e2e/journeys/coupons.spec.ts",
   "e2e/journeys/checkout-coupon.spec.ts",
+  "e2e/journeys/form-before-hydration.spec.ts",
   // 破棄の道具（使い終わったら不要）。
   "scripts/setup/remove-sample",
 ];

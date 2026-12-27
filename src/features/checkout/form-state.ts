@@ -5,13 +5,30 @@ import type { COUPON_ID_FIELD } from "./form-fields";
 type PlaceOrderField = typeof COUPON_ID_FIELD;
 
 /**
+ * 見せた内容との違いで、注文を送らずに止まった結果。
+ *
+ * @remarks
+ * 分類（`kind`）は持ちません。何も送っていないため、送信の結果として読まれると、前の確定の結果が
+ * まだ分からないときのキーを作り直してしまいます。違いの中身は画面が求めます。
+ */
+export type ContentChangedState = {
+  readonly status: "error";
+  readonly formError: string;
+  readonly fieldErrors?: never;
+  readonly kind?: never;
+  readonly contentChanged: true;
+};
+
+/**
  * 購入確定の結果。
  *
  * @remarks
  * 成功値を持ちません。成立したら完了画面へ送るため、成功した状態がこの画面に現れることが
  * ありません。ここに現れるのは失敗だけです。
  */
-export type PlaceOrderFormState = ActionState<void, PlaceOrderField>;
+export type PlaceOrderFormState =
+  | (ActionState<void, PlaceOrderField> & { readonly contentChanged?: never })
+  | ContentChangedState;
 
 /**
  * 結果が分からないまま送り直した確定が、409 で拒まれたときの文言。
@@ -22,3 +39,7 @@ export type PlaceOrderFormState = ActionState<void, PlaceOrderField>;
  */
 export const PLACE_ORDER_RESEND_CONFLICT_MESSAGE =
   "前回の注文がまだ処理中か、確定するあいだに在庫か価格が変わりました。しばらくしてから、この画面のままもう一度確定してください。成立した注文は購入履歴で確かめられます。";
+
+/** 購入に載る明細が 1 つも無いときの文言。 */
+export const NOTHING_TO_ORDER_MESSAGE =
+  "購入できる商品がありません。カートの内容を確かめてから、もう一度お試しください。";

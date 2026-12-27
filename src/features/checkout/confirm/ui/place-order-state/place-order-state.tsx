@@ -4,21 +4,22 @@ import {
   createContext,
   type ReactNode,
   type RefCallback,
-  useActionState,
+  useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { useSubmissionKey } from "@/components/use-submission-key";
-import { idleActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
-import type { ConflictMeaning } from "@/model/idempotency-key";
-import { placeOrderAction } from "../../../actions";
-import { COUPON_ID_FIELD } from "../../../form-fields";
-import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
-
-const PLACE_ORDER_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
+import {
+  changesSinceShown,
+  encodeShownLines,
+  type LineChange,
+  shownLinesOf,
+} from "../../../shown-lines";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 
 /** 確定の送信 1 つぶん。この画面のどの姿から送っても同じものを指す。 */
 export type PlaceOrderState = {
@@ -40,12 +41,16 @@ export type PlaceOrderState = {
   readonly selectCoupon: (couponId: CouponId | null) => void;
   /** いまクーポンを選び直せないか。送信中と、結果の定まらない送信が残っているあいだ。 */
   readonly couponLocked: boolean;
-  /** いまの鍵で送った確定に、結果の定まらないものが残っているか。 */
-  readonly outcomeOpen: boolean;
-  /** 直近の送信についてフォーム全体に出す文言。結果が定まらないあいだの送り直しが衝突したときは、返った文言の代わりに、どちらとも読める文言を出す。クーポンを名指しした拒否のものは、選び直した後に消える。 */
-  readonly formError: string | null;
-  /** 直近の送信がクーポンについて返した文言。選び直した後に消える。 */
-  readonly couponErrors: readonly string[] | undefined;
+  /** 確定に載せる、画面で見せた明細。 */
+  readonly shownLines: string;
+  /** 送ったときに見せていた内容と、いま見せている内容との違い。違いで止まっていなければ空。 */
+  readonly lineChanges: readonly LineChange[];
+  /** 確定できる明細があるか。 */
+  readonly orderable: boolean;
+  /** 金額の確かめを開いているか。集計のどちらの姿から開いても true。 */
+  readonly priceCheckOpen: boolean;
+  /** 金額の確かめを開いたことと閉じたことを伝える。 */
+  readonly setPriceCheckOpen: (open: boolean) => void;
 };
 
 const PlaceOrderStateContext = createContext<PlaceOrderState | null>(null);
@@ -54,99 +59,94 @@ const PlaceOrderStateContext = createContext<PlaceOrderState | null>(null);
 export type PlaceOrderStateProviderProps = {
   /** いまのカートに使えるクーポン。読めなかったときは null。 */
   coupons: readonly CartCoupon[] | null;
+  /** 画面で見せている明細。 */
+  lines: readonly CartLine[];
   /** 内側に描く木。 */
   children: ReactNode;
 };
 
 /**
- * 確定の送信状態を、画面に 1 つだけ置く。
+ * 確定の送信に、いま見せている明細とクーポンの候補を合わせ、画面に 1 つだけ置く。
  *
  * @remarks
  * **同じ集計を 2 か所に描くため**です（脇に貼り付く姿と、下端に固定する帯）。器の出し分けは CSS で
  * 行うので **DOM には両方が居ます**。それぞれが自分の送信状態を持つと、狭い幅で送って
  * 待っている最中に `lg` の境界を跨いだとき、表に出る側は何も送っていない姿になり、**送信中の表示も
- * 失敗の文言も消えます**。
+ * 失敗の文言も消えます**。待っているかを `useFormStatus` から採らないのも、自分が属する `form` しか
+ * 見ないためです。
  *
- * 待っているかを `useFormStatus` ではなく `useActionState` から採るのはこのためです。`useFormStatus`
- * は自分が属する `form` しか見ないので、共有できるのは送信の状態そのものを持つ側だけです。
- *
- * 鍵は mount のときに作り、応答が送信を確定させたときだけ新しくします（`useSubmissionKey`）。
- *
- * **選んだクーポンも同じ理由でここに置きます。** 確定は脇・下端の帯・金額の確かめの dialog の
- * どこからでも送られ、どこから送っても同じ選択が載らなければなりません。
- *
- * **候補から消えたクーポンは選んでいないものとして扱います。** 確定が拒まれると候補は取り直され、
- * 拒まれたクーポンはそこに並びません。選んだ値を持ち続けると、見えない選択が次の送信に載ります。
- * 候補に戻っても選択は戻りません。ただし選び直せないあいだは手放しません。
+ * **候補から消えたクーポンは選んでいないものとして扱います。** 選んだ値を持ち続けると、見えない選択が
+ * 次の送信に載ります。候補に戻っても選択は戻りません。ただし選び直せないあいだは手放しません。
  *
  * **送信中と、結果が定まらないあいだは選び直しを受け付けません。** 結果が定まらないあいだ中身を
  * 変えてはならない理由は `model/idempotency-key.ts` の `leavesOutcomeOpen`、送信中に止める理由は `../../../README.md`。
- *
- * ほかの拒否の文言を選び直しで消さないのは、クーポンを変えても直らないためです。
  */
-export function PlaceOrderStateProvider({ coupons, children }: PlaceOrderStateProviderProps) {
-  const [state, dispatch, isPending] = useActionState<PlaceOrderFormState, FormData>(
-    placeOrderAction,
-    idleActionState(),
+export function PlaceOrderStateProvider({
+  coupons,
+  lines,
+  children,
+}: PlaceOrderStateProviderProps) {
+  const submission = usePlaceOrderSubmission();
+  const { submit, isPending, outcomeOpen, couponSelection, chooseCoupon, dropCoupon } = submission;
+  const { contentChanged, sentLines } = submission;
+  const send = useCallback(
+    (formData: FormData) => {
+      submit(formData, shownLinesOf(lines));
+    },
+    [submit, lines],
   );
-  const formAction = useSingleSubmission(dispatch, isPending);
-  const { conflictOpen, idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
-    conflict: PLACE_ORDER_CONFLICT,
-  });
-  const [couponSelection, setCouponSelection] = useState<CouponId | null | undefined>(undefined);
-  const [answeredState, setAnsweredState] = useState<PlaceOrderFormState | null>(null);
+  const formAction = useSingleSubmission(send, isPending);
+  const [priceCheckOpen, setPriceCheckOpen] = useState(false);
 
   const couponLocked = isPending || outcomeOpen;
   const coupon = coupons?.find((candidate) => candidate.id === couponSelection) ?? null;
+  const couponGone = !couponLocked && typeof couponSelection === "string" && coupon === null;
 
-  if (!couponLocked && typeof couponSelection === "string" && coupon === null) {
-    setCouponSelection(undefined);
-  }
+  useEffect(() => {
+    if (couponGone) {
+      dropCoupon();
+    }
+  }, [couponGone, dropCoupon]);
 
   const couponId =
     couponLocked && typeof couponSelection === "string" ? couponSelection : (coupon?.id ?? null);
-  const failed = state.status === "error" ? state : null;
-  const couponRejected = failed?.fieldErrors?.[COUPON_ID_FIELD] !== undefined;
-  const answered = state === answeredState;
-  const returnedError = failed === null || (couponRejected && answered) ? null : failed.formError;
-  const formError = conflictOpen ? PLACE_ORDER_RESEND_CONFLICT_MESSAGE : returnedError;
-  const couponErrors = answered ? undefined : failed?.fieldErrors?.[COUPON_ID_FIELD];
 
   const value = useMemo(
     () => ({
       formAction,
       isPending,
-      idempotencyKey,
-      keyRef,
+      idempotencyKey: submission.idempotencyKey,
+      keyRef: submission.keyRef,
       coupon,
       couponId,
-      couponSelection,
+      couponSelection: couponGone ? undefined : couponSelection,
       selectCoupon: (next: CouponId | null) => {
-        if (couponLocked) {
-          return;
+        if (!couponLocked) {
+          chooseCoupon(next);
         }
-
-        setCouponSelection(next);
-        setAnsweredState(state);
       },
       couponLocked,
-      outcomeOpen,
-      formError,
-      couponErrors,
+      shownLines: encodeShownLines(lines),
+      lineChanges: contentChanged === null ? [] : changesSinceShown(sentLines, lines),
+      orderable: shownLinesOf(lines).length > 0,
+      priceCheckOpen,
+      setPriceCheckOpen,
     }),
     [
       formAction,
-      state,
       isPending,
-      idempotencyKey,
-      keyRef,
+      submission.idempotencyKey,
+      submission.keyRef,
       coupon,
       couponId,
+      couponGone,
       couponSelection,
       couponLocked,
-      outcomeOpen,
-      formError,
-      couponErrors,
+      chooseCoupon,
+      lines,
+      contentChanged,
+      sentLines,
+      priceCheckOpen,
     ],
   );
 
