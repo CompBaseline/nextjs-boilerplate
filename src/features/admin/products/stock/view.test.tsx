@@ -158,8 +158,12 @@ describe("AdminProductStockView", () => {
       form?.requestSubmit();
     });
 
-    expect(adjust.mock.calls.map(([, sent]) => Object.fromEntries(sent))).toEqual([
-      { direction: STOCK_DIRECTION.DEDUCT, productId: PRODUCT.id, quantity: "3" },
+    expect(adjust.mock.calls.map(([, sent]) => [...sent])).toEqual([
+      [
+        ["productId", PRODUCT.id],
+        ["direction", STOCK_DIRECTION.DEDUCT],
+        ["quantity", "3"],
+      ],
     ]);
 
     await act(async () => form?.requestSubmit());
