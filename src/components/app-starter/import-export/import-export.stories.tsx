@@ -58,7 +58,7 @@ function PartiallyFailedFixture({ total }: { total: number }) {
       <ImportSummary failed={failed} succeeded={total - failed} total={total}>
         <div className="mt-2 flex flex-wrap gap-2">
           {failed === 0 ? null : (
-            <Button disabled={pending} onClick={retry} size="sm" type="button">
+            <Button aria-disabled={pending} onClick={retry} size="sm" type="button">
               {pending ? <Spinner /> : null}
               {pending ? "再実行しています" : `失敗した ${failed} 件を再実行`}
             </Button>

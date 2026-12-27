@@ -471,7 +471,10 @@ describe("AdminUserCouponNewView", () => {
     renderView(action);
     const dialog = await fillAndSend();
 
-    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByRole("alertdialog")).toBe(dialog);
   });
 

@@ -124,7 +124,10 @@ export function InquiryComposer({
 
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        event.currentTarget.form?.requestSubmit();
+
+        if (!event.repeat) {
+          event.currentTarget.form?.requestSubmit();
+        }
       }
     },
     [pending],
@@ -165,7 +168,7 @@ export function InquiryComposer({
       )}
 
       <div className="flex justify-end">
-        <Button disabled={pending} type="submit">
+        <Button aria-disabled={pending} type="submit">
           {submitLabel}
         </Button>
       </div>

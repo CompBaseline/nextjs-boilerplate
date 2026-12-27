@@ -197,7 +197,7 @@ export function ExportButton({
 }: ExportButtonProps) {
   if (pending) {
     return (
-      <Button data-slot="export-button" disabled type="button" {...props}>
+      <Button data-slot="export-button" type="button" {...props} aria-disabled={true}>
         <Spinner />
         {pendingLabel}
       </Button>

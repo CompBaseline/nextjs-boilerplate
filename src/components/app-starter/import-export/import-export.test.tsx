@@ -128,7 +128,7 @@ describe("ExportButton", () => {
 
     const button = screen.getByRole("button", { name: "書き出しています" });
 
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
   it("生成が終わったら受け取る link へ変える", () => {
@@ -144,7 +144,10 @@ describe("ExportButton", () => {
     render(<ExportButton fileName="plans.csv" href="/exports/plans.csv" pending />);
 
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "書き出しています" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "書き出しています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("文言を呼び出し元が差し替えられる", () => {

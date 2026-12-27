@@ -148,7 +148,10 @@ describe("CampaignConfirmDialog", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
 
-    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   // ----- 失敗を返されたとき -----

@@ -162,10 +162,11 @@ describe("InquiryComposer", () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  // user-event は変換中の打鍵を作れないため、ここだけ fireEvent で状態つきの keydown を渡す。
+  // user-event は変換中と押し続けた打鍵を作れないため、ここだけ fireEvent で状態つきの keydown を渡す。
   it.each([
     ["変換中", { isComposing: true }],
     ["Safari の変換確定", { keyCode: 229 }],
+    ["押し続けたとき", { repeat: true }],
   ])("%sの修飾キーつき Enter では送らない", async (_label, init) => {
     renderComposer();
 
@@ -208,7 +209,7 @@ describe("InquiryComposer", () => {
   it("送信中は二重に送れない", () => {
     renderComposer({ pending: true });
 
-    expect(screen.getByRole("button", { name: "送信中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "送信中" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // ----- 送り終えたとき -----

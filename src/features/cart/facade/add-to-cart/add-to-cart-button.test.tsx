@@ -54,7 +54,11 @@ describe("AddToCartButton", () => {
     expect(useCartStore.getState().isOpen).toBe(true);
 
     settle?.();
-    await waitFor(() => expect(screen.getByRole("button", { name: "カートに追加" })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "カートに追加" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
+    );
   });
 
   it("在庫が無い商品では押せない", () => {
@@ -78,10 +82,14 @@ describe("AddToCartButton", () => {
 
     const pending = await screen.findByRole("button", { name: "カートに追加しています" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
 
     settle?.();
-    await waitFor(() => expect(screen.getByRole("button", { name: "カートに追加" })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "カートに追加" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
+    );
   });
 
   it("失敗したとき、この操作の下に理由を出す", async () => {
