@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   ATTACHMENT_STATE,
@@ -160,6 +160,8 @@ export function useProductImages(
     })),
   );
 
+  const resending = useRef<Set<string>>(new Set());
+
   const send = useCallback(
     async (entry: ProductImageEntry) => {
       if (entry.file === undefined) return;
@@ -181,6 +183,7 @@ export function useProductImages(
         failure = UPLOAD_FAILED_MESSAGE;
       }
 
+      resending.current.delete(entry.id);
       setEntries((current) =>
         current.map((item) => (item.id === entry.id ? { ...item, failure, imagePath } : item)),
       );
@@ -211,8 +214,9 @@ export function useProductImages(
       // 中で送ると 1 回の操作が二重の送信になる。同じ本文を二度送れば保存も二重になる。
       const entry = entries.find((item) => item.id === id);
 
-      if (entry === undefined) return;
+      if (entry?.failure === undefined || resending.current.has(id)) return;
 
+      resending.current.add(id);
       setEntries((current) =>
         current.map((item) => (item.id === id ? { ...item, failure: undefined } : item)),
       );

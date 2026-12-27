@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Attachment,
   AttachmentAction,
@@ -20,6 +20,20 @@ import type { UploadPreviewItem, UploadPreviewOrientation } from "./upload-previ
 import { UPLOAD_PREVIEW_ORIENTATION } from "./upload-preview.definition";
 
 type ItemHandler = (id: string) => void;
+
+function retryStatusOf({ name, state }: UploadPreviewItem): string {
+  switch (state) {
+    case ATTACHMENT_STATE.UPLOADING:
+    case ATTACHMENT_STATE.PROCESSING:
+      return `${name} を再送信しています`;
+    case ATTACHMENT_STATE.DONE:
+      return `${name} を送信しました`;
+    case ATTACHMENT_STATE.ERROR:
+      return `${name} を送信できませんでした`;
+    default:
+      return "";
+  }
+}
 
 /**
  * 1 件ぶんの表示。表示用 URL の生涯と、操作の束ねをここで持つ。
@@ -70,7 +84,12 @@ function UploadPreviewRow({
 
   const inFlight =
     item.state === ATTACHMENT_STATE.UPLOADING || item.state === ATTACHMENT_STATE.PROCESSING;
-  const failed = item.state === ATTACHMENT_STATE.ERROR;
+  const [retried, setRetried] = useState(false);
+  const resending = retried && inFlight;
+  const retryShown = onRetry !== undefined && (item.state === ATTACHMENT_STATE.ERROR || resending);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const retryHeldFocus = useRef(false);
   const previewUrl = typeof preview === "string" ? preview : objectUrl;
   const media =
     previewUrl === undefined ? null : (
@@ -83,7 +102,10 @@ function UploadPreviewRow({
   /** この件の取り消しを呼び出し元へ伝える。 */
   const remove = useCallback(() => onRemove?.(item.id), [item.id, onRemove]);
   /** この件の再試行を呼び出し元へ伝える。 */
-  const retry = useCallback(() => onRetry?.(item.id), [item.id, onRetry]);
+  const retry = useCallback(() => {
+    setRetried(true);
+    onRetry?.(item.id);
+  }, [item.id, onRetry]);
   /** この件の差し替えを呼び出し元へ伝える。 */
   const replace = useCallback(() => onReplace?.(item.id), [item.id, onReplace]);
   /** この件を 1 つ前へ動かすことを呼び出し元へ伝える。 */
@@ -91,8 +113,29 @@ function UploadPreviewRow({
   /** この件を 1 つ後ろへ動かすことを呼び出し元へ伝える。 */
   const moveDown = useCallback(() => onMoveDown?.(item.id), [item.id, onMoveDown]);
 
+  const watchRetryFocus = useCallback(
+    (button: HTMLButtonElement) => () => {
+      retryHeldFocus.current = document.activeElement === button;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (retryShown || !retryHeldFocus.current) return;
+
+    retryHeldFocus.current = false;
+
+    const remover = removeRef.current;
+    const target = remover === null || remover.disabled ? rowRef.current : remover;
+    target?.focus();
+  }, [retryShown]);
+
   return (
-    <li>
+    <li
+      className="rounded-md focus-visible:outline-2 focus-visible:outline-active focus-visible:outline-offset-2"
+      ref={rowRef}
+      tabIndex={-1}
+    >
       <Attachment state={item.state}>
         {media}
         <AttachmentContent>
@@ -102,7 +145,7 @@ function UploadPreviewRow({
           )}
         </AttachmentContent>
         <AttachmentActions>
-          {inFlight ? <Spinner className="size-4" /> : null}
+          {inFlight && !resending ? <Spinner className="size-4" /> : null}
           {onMoveUp === undefined ? null : (
             <AttachmentAction
               aria-label={`${item.name} を前へ移動する`}
@@ -123,11 +166,13 @@ function UploadPreviewRow({
               <ArrowDownIcon aria-hidden="true" />
             </AttachmentAction>
           )}
-          {failed && onRetry !== undefined ? (
+          {retryShown ? (
             <AttachmentAction
               aria-label={`${item.name} を再試行する`}
               disabled={pending}
               onClick={retry}
+              pending={resending}
+              ref={watchRetryFocus}
               type="button"
             >
               <RotateIcon aria-hidden="true" />
@@ -148,6 +193,7 @@ function UploadPreviewRow({
               aria-label={`${item.name} を取り消す`}
               disabled={pending}
               onClick={remove}
+              ref={removeRef}
               type="button"
             >
               <XIcon aria-hidden="true" />
@@ -155,6 +201,11 @@ function UploadPreviewRow({
           )}
         </AttachmentActions>
       </Attachment>
+      {onRetry === undefined ? null : (
+        <p className="sr-only" role="status">
+          {retried ? retryStatusOf(item) : ""}
+        </p>
+      )}
     </li>
   );
 }
