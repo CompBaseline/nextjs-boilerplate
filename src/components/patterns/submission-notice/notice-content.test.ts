@@ -154,6 +154,25 @@ describe("noticeContentOf", () => {
     });
   });
 
+  it.each<SubmissionStop>(["unsettled", "expired", "content-changed", "outdated", "collided"])(
+    "%s で止めた後にログインしている人が変わったら、止めた理由も操作も見せずに、読み込み直しへ導く",
+    (stop) => {
+      expect(contentOf({ stop, isNewSend: true, isPersonChanged: true })).toEqual({
+        tone: "warning",
+        title: "ログインしている人が変わりました。",
+        lines: ["画面を読み込み直してください。"],
+        actions: [RELOAD],
+        completedRef: null,
+      });
+    },
+  );
+
+  it("人が変わったことで止めたら、変わったことを確かめた後も、送っていないと伝える", () => {
+    expect(contentOf({ stop: "person-changed", isPersonChanged: true })?.title).toBe(
+      "ログインしている人が変わったため、送っていません。",
+    );
+  });
+
   it("確かめる操作が失敗したら、その文言を足す", () => {
     expect(contentOf({ view: sentView(), failure: "混み合っています。" })?.lines.at(-1)).toBe(
       "混み合っています。",
@@ -220,7 +239,7 @@ describe("noticeContentOf", () => {
       [],
     ],
   ])("%s で止めたら、残っている操作より、止めた理由を伝える", (stop, title, lines, actions) => {
-    expect(contentOf({ view: sentView(), stop, isNewSend: true, isPersonChanged: true })).toEqual({
+    expect(contentOf({ view: sentView(), stop, isNewSend: true })).toEqual({
       tone: "warning",
       title,
       lines,
