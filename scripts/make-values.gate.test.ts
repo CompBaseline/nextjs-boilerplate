@@ -21,6 +21,12 @@ const PASSED = [
 
 type Call = { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
 
+const UNSET = Object.fromEntries(
+  Object.keys(process.env)
+    .filter((name) => PASSED.includes(name) || /^(VRT|E2E|BASELINE)_/.test(name))
+    .map((name) => [name, undefined]),
+);
+
 let room: string;
 
 function standIn(path: string): void {
@@ -73,6 +79,7 @@ function run(...args: readonly string[]): readonly Call[] {
     cwd: room,
     env: {
       ...process.env,
+      ...UNSET,
       PATH: `${join(room, "bin")}:${process.env["PATH"]}`,
       MAKEFLAGS: "",
       CALLS: calls,
@@ -147,12 +154,20 @@ describe("make から渡す値", () => {
   });
 
   it.each([
-    { name: "割っていない", shard: [], checks: 1 },
-    { name: "1 台目の", shard: ["VRT_SHARD=1/2"], checks: 1 },
-    { name: "2 台目の", shard: ["VRT_SHARD=2/2"], checks: 0 },
-  ])("比較を省く$name vrt が、対応の検査を走らせる回数は $checks", ({ shard, checks }) => {
+    { name: "割っていない", shard: [] },
+    { name: "1 台目の", shard: ["VRT_SHARD=1/2"] },
+  ])("比較を省く$name vrt は、対応の検査だけを走らせる", ({ shard }) => {
     const calls = run("vrt", "VRT_RUN=", ...shard);
 
-    expect(calls.filter(({ args }) => args.includes("--grep"))).toHaveLength(checks);
+    expect(calls.filter(({ args }) => args[0] === "test").map(({ args }) => args)).toEqual([
+      ["test", "vrt/stories.spec.ts", "--grep", "@baselines"],
+    ]);
+  });
+
+  it("比較を省く 2 台目の vrt は、Playwright を呼ばない", () => {
+    const calls = run("vrt", "VRT_RUN=", "VRT_SHARD=2/2");
+
+    expect(calls.some(({ args }) => args.includes("gate"))).toBe(true);
+    expect(calls.filter(({ args }) => args[0] === "test")).toEqual([]);
   });
 });
