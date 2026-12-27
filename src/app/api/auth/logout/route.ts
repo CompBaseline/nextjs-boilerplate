@@ -6,6 +6,7 @@ import {
   signOut,
 } from "@/adapters/server/auth/session";
 import { readSignInForm } from "@/adapters/server/http/form-request";
+import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
 /** ログアウト後に見せる画面。 */
@@ -38,17 +39,16 @@ export async function POST(request: Request): Promise<Response> {
       form.size !== 1 ||
       form.get(SIGN_IN_FIELD.FORM_KEY) !== context.formKey
     ) {
-      return Response.redirect(new URL("/login", request.url), 303);
+      return redirectToPath("/login", 303);
     }
     expectedGeneration = context.generation;
   }
   await clearCartSession(); // sample:line
 
   const destination = await resolveDestination(expectedGeneration);
-  return Response.redirect(
-    destination ?? new URL(localSignIn ? "/login" : HOME_PATH, request.url).toString(),
-    303,
-  );
+  return destination === null
+    ? redirectToPath(localSignIn ? "/login" : HOME_PATH, 303)
+    : Response.redirect(destination, 303);
 }
 
 /**

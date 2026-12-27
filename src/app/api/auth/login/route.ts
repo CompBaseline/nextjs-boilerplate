@@ -7,7 +7,9 @@ import {
   storeTransaction,
 } from "@/adapters/server/auth/session";
 import { beginBrowserAttempt, currentSessionBinding } from "@/adapters/server/auth/sign-in-attempt";
+import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { unavailableLoginPath } from "@/features/auth/facade/login-notice";
+import { LOGIN_PATH, loginPath } from "@/features/auth/facade/paths";
 import { toSignInReturnUrl } from "@/model/return-url";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
@@ -18,18 +20,18 @@ import { SIGN_IN_FIELD } from "@/model/sign-in-form";
  * @param login - 準備後や試行切れのときに戻す画面
  * @returns 開始した試行、または連携先への遷移を止める応答
  */
-async function prepareFederation(request: Request, url: URL, login: URL) {
+async function prepareFederation(request: Request, url: URL, login: string) {
   if (!matchesLocalAuthOrigin(request) || request.headers.get("sec-fetch-site") === "cross-site") {
     return new Response(null, { status: 403 });
   }
   const browser = await prepareBrowserAttempt();
   if (browser === null) return new Response(null, { status: 503 });
-  if (url.searchParams.get(SIGN_IN_FIELD.PREPARE) === "1") return Response.redirect(login, 302);
+  if (url.searchParams.get(SIGN_IN_FIELD.PREPARE) === "1") return redirectToPath(login, 302);
   const state = await browserAttemptContext();
-  if (state?.stage === "pending") return Response.redirect(new URL("/onboarding", url), 302);
+  if (state?.stage === "pending") return redirectToPath("/onboarding", 302);
   const key = url.searchParams.get(SIGN_IN_FIELD.FORM_KEY);
-  if (key === null) return Response.redirect(login, 302);
-  return beginBrowserAttempt(browser, "federation", key) ?? Response.redirect(login, 302);
+  if (key === null) return redirectToPath(login, 302);
+  return beginBrowserAttempt(browser, "federation", key) ?? redirectToPath(login, 302);
 }
 
 /**
@@ -50,8 +52,7 @@ export async function GET(request: Request): Promise<Response> {
   const suppliedReturnUrl = url.searchParams.get(SIGN_IN_FIELD.RETURN_URL);
   const returnUrl = toSignInReturnUrl(suppliedReturnUrl);
 
-  const login = new URL("/login", request.url);
-  if (suppliedReturnUrl !== null) login.searchParams.set("returnUrl", returnUrl);
+  const login = suppliedReturnUrl === null ? LOGIN_PATH : loginPath(returnUrl);
   const binding = ownedSignInEnabled() ? await prepareFederation(request, url, login) : undefined;
   if (binding instanceof Response) return binding;
 
@@ -60,7 +61,7 @@ export async function GET(request: Request): Promise<Response> {
       await getSessionResolver().startAuthorization(returnUrl);
 
     if (binding !== undefined && !currentSessionBinding(binding, "federation"))
-      return Response.redirect(login, 302);
+      return redirectToPath(login, 302);
     await storeTransaction({
       ...transaction,
       hasReturnUrl: suppliedReturnUrl !== null,
@@ -72,7 +73,7 @@ export async function GET(request: Request): Promise<Response> {
     // 認可要求の組み立てと一時状態の保管のどちらが落ちても、認証は始まっていない。
     // ここで例外を外へ出すと利用者には本文の無い 500 だけが残り、戻る手段が無くなるので、
     // 始めた場所へ返して再試行させる。
-    return Response.redirect(new URL(unavailableLoginPath(returnUrl), request.url), 302);
+    return redirectToPath(unavailableLoginPath(returnUrl), 302);
   }
 }
 

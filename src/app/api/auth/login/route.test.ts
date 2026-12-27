@@ -81,7 +81,7 @@ describe("GET", () => {
     );
 
     const staleResponse = await GET(new Request(form));
-    expect(staleResponse.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(staleResponse.headers.get("location")).toBe("/login");
     expect(startAuthorization).toHaveBeenCalledOnce();
     expect(storeTransaction).toHaveBeenCalledOnce();
   });
@@ -111,10 +111,17 @@ describe("GET", () => {
       new Request(`http://localhost:3000/api/auth/login?returnUrl=%2Faccount&${query}`),
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(
-      "http://localhost:3000/login?returnUrl=%2Faccount",
-    );
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2Faccount");
     expect(startAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("復帰先に / を指定した要求では、準備後のログインにも / を付けて戻す", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    prepareBrowserAttempt.mockResolvedValue("browser");
+    const response = await GET(
+      new Request("http://localhost:3000/api/auth/login?returnUrl=%2F&prepare=1"),
+    );
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2F");
   });
 
   it("登録待ちなら認可を開始せず登録画面へ送る", async () => {
@@ -123,7 +130,7 @@ describe("GET", () => {
     browserAttemptContext.mockResolvedValue({ stage: "pending" });
     const response = await GET(new Request("http://localhost:3000/api/auth/login"));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+    expect(response.headers.get("location")).toBe("/onboarding");
     expect(startAuthorization).not.toHaveBeenCalled();
   });
 
@@ -133,7 +140,7 @@ describe("GET", () => {
     browserAttemptContext.mockResolvedValue({ stage: "pending" });
     const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=1"));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(prepareBrowserAttempt).toHaveBeenCalledOnce();
   });
 
@@ -142,7 +149,7 @@ describe("GET", () => {
     prepareBrowserAttempt.mockResolvedValue("browser");
     browserAttemptContext.mockResolvedValue({ stage: "pending" });
     const response = await GET(new Request("http://localhost:3000/api/auth/login?prepare=0"));
-    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+    expect(response.headers.get("location")).toBe("/onboarding");
   });
 
   it.each(["/account", "/"])(
@@ -191,7 +198,7 @@ describe("GET", () => {
     const response = await GET(new Request(form));
     expect(startAuthorization).toHaveBeenCalledOnce();
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(storeTransaction).not.toHaveBeenCalled();
   });
 
@@ -203,38 +210,25 @@ describe("GET", () => {
     expect(startAuthorization).toHaveBeenCalledWith("/");
   });
 
-  it("IdP へ到達できなければログインへ戻して再試行させる", async () => {
+  it("IdP へ到達できなければ、理由と復帰先を付けてログインへ戻す", async () => {
     startAuthorization.mockRejectedValue(new Error("IdP へ到達できません"));
 
     const response = await GET(
-      new Request("http://localhost:3000/api/auth/login?returnUrl=%2Faccount"),
+      new Request("https://internal.example.test:3000/api/auth/login?returnUrl=%2Faccount"),
     );
-    const location = new URL(String(response.headers.get("location")));
 
     expect(response.status).toBe(302);
-    expect(location.pathname).toBe("/login");
-    expect(location.searchParams.get("returnUrl")).toBe("/account");
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2Faccount&error=unavailable");
     expect(storeTransaction).not.toHaveBeenCalled();
   });
 
   it("一時状態を保存できなくても、認可画面へは送らない", async () => {
     storeTransaction.mockRejectedValue(new Error("cookie を置けません"));
 
-    const response = await GET(new Request("http://localhost:3000/api/auth/login"));
-    const location = new URL(String(response.headers.get("location")));
+    const response = await GET(new Request("https://internal.example.test:3000/api/auth/login"));
 
     expect(response.status).toBe(302);
-    expect(location.pathname).toBe("/login");
-  });
-
-  it("戻すときに、始められなかった理由を載せる", async () => {
-    startAuthorization.mockRejectedValue(new Error("IdP へ到達できません"));
-
-    const response = await GET(new Request("http://localhost:3000/api/auth/login"));
-    const location = new URL(String(response.headers.get("location")));
-
-    expect(response.status).toBe(302);
-    expect(location.searchParams.get("error")).toBe("unavailable");
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2F&error=unavailable");
   });
 });
 
