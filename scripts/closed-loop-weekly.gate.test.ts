@@ -767,6 +767,16 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(closedBy(fixture)).toEqual([]);
   });
 
+  it("最初の起票の返事が既にある番号なら、作った issue は無いと知らせる", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    fixture.concerns([{ title: "a", sources: [1], body: "説明" }], { a: urlOf(1) });
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status).toBe(1);
+    expect(output).toMatch(/作った issue: なし$/m);
+    expect(closedBy(fixture)).toEqual([]);
+  });
+
   it("モデルの答えを読めなければ、答えの中身を出さない", () => {
     const fixture = setup([[issue(1, "a を直す")]]);
     fixture.concerns(`{"type":"result","result":"${MARKER}`, {});

@@ -113,6 +113,7 @@ describe("looksSecret", () => {
   // ----- 異常系 -----
   it("表示したときに秘密の名前と値に見える本文を、秘密と見なす", () => {
     expect(looksSecret(`to${"\u200b"}ken: a`)).toBe(true);
+    expect(looksSecret(String.raw`to\u200bken: a`)).toBe(true);
   });
 
   it("鍵らしき形を秘密と見なす", () => {

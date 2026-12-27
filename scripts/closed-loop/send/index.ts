@@ -632,7 +632,6 @@ function deliver(file: string): boolean {
     state.index,
   );
   const unread = broken.length > 0 || unlisted > 0;
-  if (pending.some(({ window }) => !isWindowId(window.id))) throw new DeliveryError("prepare");
   console.log(exclusions);
   if (broken.length > 0) {
     console.error(`打刻を読めない窓は送らずに残します: ${broken.map(withoutSecret).join(" ")}`);
@@ -664,7 +663,7 @@ function deliver(file: string): boolean {
       throw new DeliveryError("index-corrupt");
     }
     if (left === undefined) throw new DeliveryError("index-corrupt");
-    const held = [...left, ...unreadable.map(({ id }) => id)].filter(isWindowId);
+    const held = [...left, ...unreadable.map(({ id }) => id)];
     holdForRebuild(file, held, INDEX_REBUILT);
     if (held.length > 0) {
       console.error(`送出済みか確かめられないので、確認待ちにしました: ${held.join(" ")}`);
@@ -734,7 +733,7 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
     windows,
     index,
     readWindowObservation,
-    ({ id }) => isWindowId(id) && hasAttempt(file, id),
+    ({ id }) => hasAttempt(file, id),
   );
   const candidates = new Map<string, SendCandidate>(
     pending.map((candidate) => [candidate.window.id, candidate]),
