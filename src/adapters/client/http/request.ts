@@ -43,7 +43,7 @@ export type RequestOptions = {
  * 同一オリジンの BFF を叩き、応答を検証して返す。
  *
  * @remarks
- * ブラウザーから BFF へ送る本文のない要求に使います。ストリーム接続とテレメトリーの送信は
+ * ブラウザーから BFF へ送る本文のない要求に使います。本文を届けるだけの要求は {@link deliver} です。ストリーム接続とテレメトリーの送信は
  * それぞれのアダプターが持ちます。timeout・再試行・遮断を持たない理由は
  * [adapters の README](../../README.md#browser-originated-fetch-endpoints) が持ちます。
  *
@@ -86,4 +86,27 @@ export async function request<T>(
   }
 
   return parsed.data;
+}
+
+/**
+ * 同一オリジンの BFF へ、JSON の本文を 1 回だけ届ける。
+ *
+ * @remarks
+ * 応答の本文は読みません。送った直後に画面を離れても届くよう、`keepalive` を付けます。
+ *
+ * @param path - 同一オリジンの絶対パス。クエリを含まない
+ * @param body - JSON にできる本文
+ * @throws 応答が `ok` でないとき `AppError`。通信そのものの失敗は、そのまま伝わる
+ */
+export async function deliver(path: string, body: unknown): Promise<void> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    keepalive: true,
+  });
+
+  if (!response.ok) {
+    throw createAppError(KIND_BY_STATUS[response.status] ?? ErrorKind.INTERNAL);
+  }
 }
