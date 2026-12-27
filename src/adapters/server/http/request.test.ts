@@ -84,8 +84,9 @@ const NO_RESPONSE = "応答なし";
 const ABORTED = "中断";
 const CALLED_OFF = "静的シェルの取りやめ";
 const NOT_FOUND = "notFound の投げ直し";
+const BODY_CUT = "本文が途中で切れた 200";
 
-type Outcome = number | typeof NO_RESPONSE | typeof ABORTED | typeof CALLED_OFF | typeof NOT_FOUND;
+type Outcome = number | keyof typeof FAILURES;
 
 function callOffShellFetch(): Promise<Response> {
   const shell = new AbortController();
@@ -101,6 +102,8 @@ const FAILURES = {
   [ABORTED]: async () => Promise.reject(new DOMException(ABORTED, "AbortError")),
   [CALLED_OFF]: callOffShellFetch,
   [NOT_FOUND]: async () => notFound(),
+  [BODY_CUT]: async () =>
+    new Response(new ReadableStream({ start: (body) => body.error(new Error(BODY_CUT)) })),
 } as const;
 
 const EMPTY_STATUSES: readonly number[] = [204, 304];
@@ -148,7 +151,14 @@ const oneProbe: ResilienceProfile = {
 const rejectClassified = ({ status }: Response) =>
   status < 500 || status === 502 ? new Error("接続先が分類した拒否") : undefined;
 
-const COUNTED_AS_SUCCESS = [
+type CountedOutcome = {
+  outcome: Outcome;
+  by: string;
+  classifyRejectedResponse?: (response: Response) => Error | undefined;
+};
+
+const COUNTED_AS_SUCCESS: readonly CountedOutcome[] = [
+  { outcome: BODY_CUT, by: "共通の分類" },
   ...[200, 204, 302, 304, 400, 401, 403, 404, 409, 422].map((outcome) => ({
     outcome,
     by: "共通の分類",
@@ -159,11 +169,7 @@ const THROTTLED = [
   { outcome: 429, by: "共通の分類" },
   { outcome: 429, by: "接続先の分類", classifyRejectedResponse: rejectClassified },
 ];
-const COUNTED_AS_FAILURE: readonly {
-  outcome: Outcome;
-  by: string;
-  classifyRejectedResponse?: (response: Response) => Error | undefined;
-}[] = [
+const COUNTED_AS_FAILURE: readonly CountedOutcome[] = [
   ...([NO_RESPONSE, ABORTED, 500, 501, 503] as const).map((outcome) => ({
     outcome,
     by: "共通の分類",
@@ -224,6 +230,22 @@ async function waitForAbort(...[, init]: Parameters<typeof fetch>): Promise<Resp
   });
 
   throw new DOMException(ABORTED, "AbortError");
+}
+
+function controlOverallTimeout(): () => void {
+  let overall = new AbortController();
+
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== profile.overallTimeoutMs) {
+      return new AbortController().signal;
+    }
+
+    overall = new AbortController();
+
+    return overall.signal;
+  });
+
+  return () => overall.abort();
 }
 
 async function settle(client: ReturnType<typeof createClient>, times: number) {
@@ -1142,17 +1164,28 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("全体の期限で中断した試行も、予算を減らす", async () => {
-    const fetchImpl = respondingInOrder(503, 503, 503);
-    fetchImpl.mockImplementationOnce(waitForAbort);
+  it.each([
+    { name: "2 件の失敗の後なら、次の失敗は再送できる", failures: 2, retried: true },
+    { name: "3 件の失敗の後なら、次の失敗は再送できない", failures: 3, retried: false },
+  ])("全体の期限で中断した試行は、予算を 1 回分だけ減らす。$name", async (scenario) => {
+    const expire = controlOverallTimeout();
+    const fetchImpl = respondingInOrder(...Array.from({ length: scenario.failures }, () => 503));
+    fetchImpl.mockImplementationOnce((...call) => {
+      const aborted = waitForAbort(...call);
+      expire();
+
+      return aborted;
+    });
     fetchImpl.mockImplementationOnce(() => respondWith(503));
     fetchImpl.mockImplementation(() => respondWith(200));
-    const client = createClient(fetchImpl, { profile: { ...neverCutOff, overallTimeoutMs: 20 } });
+    const client = createClient(fetchImpl, { profile: neverCutOff });
 
-    await settle(client, 4);
+    await settle(client, scenario.failures);
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.CANCELED);
+    fetchImpl.mockClear();
     await client.request(get).catch(() => undefined);
 
-    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    expect(fetchImpl).toHaveBeenCalledTimes(scenario.retried ? 2 : 1);
   });
 
   it.each([
@@ -1354,22 +1387,31 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("本文を読む途中で切れた応答も、受けた status で数えて枠を返す", async () => {
+  it("本文を読み終える前に、受けた status で数えて枠を返す", async () => {
     const { client, fetchImpl } = await createHalfOpen({});
-    fetchImpl.mockImplementationOnce(
-      async () =>
-        new Response(
-          new ReadableStream({ start: (controller) => controller.error(new Error("切断")) }),
-        ),
+    const reading = Promise.withResolvers<void>();
+    const rest = Promise.withResolvers<void>();
+    const body = new ReadableStream(
+      {
+        async pull(controller) {
+          reading.resolve();
+          await rest.promise;
+          controller.error(new Error("切断"));
+        },
+      },
+      { highWaterMark: 0 },
     );
+    fetchImpl.mockImplementationOnce(async () => new Response(body));
     fetchImpl.mockImplementation(() => respondWith(200));
+    const held = expect(client.request(post)).rejects.toThrow("切断");
 
-    fetchImpl.mockImplementationOnce(() => respondWith(503));
-
-    await expect(client.request(post)).rejects.toThrow("切断");
-    await settle(client, 1);
-
-    await expect(client.request(post)).resolves.toEqual({ ok: true });
+    try {
+      await reading.promise;
+      await expect(client.request(post)).resolves.toEqual({ ok: true });
+    } finally {
+      rest.resolve();
+      await held;
+    }
   });
 
   it("遮断の前に送った要求の応答を、復帰の成功に数えない", async () => {
@@ -1437,19 +1479,23 @@ describe("createHttpClient", () => {
     }
   });
 
-  it("待つ間に時計が全体の期限に達したら、中断の通知より先でも再送しない", async () => {
+  it.each([
+    { name: "1 ms 前なら、再送する", offset: -1, kind: undefined, calls: 2 },
+    { name: "ちょうどなら、再送しない", offset: 0, kind: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+    { name: "1 ms 後なら、再送しない", offset: 1, kind: ErrorKind.TOO_MANY_REQUESTS, calls: 1 },
+  ])("中断の通知が無くても、待った後の時計が全体の期限の$name", async (scenario) => {
     let elapsed = 0;
     const fetchImpl = respondingInOrder(429, 200);
     const client = createClient(fetchImpl, {
       now: () => elapsed,
       profile: neverCutOff,
       sleep: async () => {
-        elapsed = neverCutOff.overallTimeoutMs;
+        elapsed = neverCutOff.overallTimeoutMs + scenario.offset;
       },
     });
 
-    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.TOO_MANY_REQUESTS);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await kindOf(() => client.request(get))).toBe(scenario.kind);
+    expect(fetchImpl).toHaveBeenCalledTimes(scenario.calls);
   });
 
   it("待つ間に全体の期限が来たら、再送せずに前の失敗を返す", async () => {

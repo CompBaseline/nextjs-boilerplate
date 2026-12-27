@@ -69,6 +69,7 @@ export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
         },
       );
       upstream.on("error", reject);
+      upstream.on("close", () => reject(new Error("認証の応答がありません")));
       upstream.end(payload);
     });
   };

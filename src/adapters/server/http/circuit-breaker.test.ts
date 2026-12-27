@@ -152,20 +152,35 @@ describe("createCircuitBreaker", () => {
     expect(breaker.tryAcquire()).toBeNull();
   });
 
-  it("空いた枠を取った試行の結果で決め、前の試行の結果は数えない", () => {
-    for (const late of [true, false]) {
-      const { breaker, clock } = createHalfOpen();
-      const slow = [acquire(breaker), acquire(breaker)];
-      clock.advance(config.openMs);
-      const replacing = [acquire(breaker), acquire(breaker)];
+  it.each([
+    { name: "成功", late: true },
+    { name: "失敗", late: false },
+  ])("空いた枠を取った試行の結果で決め、前の試行の遅れた$nameは数えない", ({ late }) => {
+    const { breaker, clock } = createHalfOpen();
+    const slow = [acquire(breaker), acquire(breaker)];
+    clock.advance(config.openMs);
+    const replacing = [acquire(breaker), acquire(breaker)];
 
-      for (const permit of slow) permit.settle(late);
-      expect(breaker.state()).toBe("half-open");
-      expect(breaker.tryAcquire()).toBeNull();
+    for (const permit of slow) permit.settle(late);
+    expect(breaker.state()).toBe("half-open");
+    expect(breaker.tryAcquire()).toBeNull();
 
-      for (const permit of replacing) permit.settle(true);
-      expect(breaker.state()).toBe("closed");
-    }
+    for (const permit of replacing) permit.settle(true);
+    expect(breaker.state()).toBe("closed");
+  });
+
+  it("空いた枠の 1 つだけを取ったら、残りの枠の試行の結果は数える", () => {
+    const { breaker, clock } = createHalfOpen();
+    const replaced = acquire(breaker);
+    const kept = acquire(breaker);
+    clock.advance(config.openMs);
+    const replacing = acquire(breaker);
+
+    replaced.settle(false);
+    kept.settle(true);
+    replacing.settle(true);
+
+    expect(breaker.state()).toBe("closed");
   });
 
   it("空いた枠を別の試行が取るまでは、遅れて届いた結果も数える", () => {
@@ -268,7 +283,7 @@ describe("createCircuitBreaker", () => {
     expect(breaker.state()).toBe("half-open");
   });
 
-  it("前の復帰の試行の成功を、次の復帰の試行に数えない", () => {
+  it("遮断へ戻る前に数えた成功を、次の復帰に持ち越さない", () => {
     const { breaker, clock } = createHalfOpen();
     settle(breaker, true, false);
     clock.advance(config.openMs);
