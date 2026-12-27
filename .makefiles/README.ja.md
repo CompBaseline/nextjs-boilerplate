@@ -239,6 +239,17 @@ context について落とすのは次の 6 つ。いずれも登録した時点
 が持ちます。**同じ判断を検査ごとに書き起こすと、片方だけが直った状態が黙って生まれる**ため、
 `make actions-comment-secret-lint` と共有します。
 
+### CI の枠関連
+
+CI を同時に走らせる PR の数を抑えます。枠の意味、止めてよいもの、終わり方は
+[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.ja.md) が持ちます。
+
+| コマンド | 説明 | 備考 |
+| --- | --- | --- |
+| `make ci-queue PRS=<n>,<n> WORKERS=<n>\|SLOTS=<n>` | 担当の PR の CI、枠の空き、止める対象を一覧にします。 | 読むだけです。GitHub の答えを読めないときは、一覧を出さずに失敗します。 |
+| `make ci-hold PR=<n>` | PR 1 本の終わっていない CI を取り消し、止めたものを記録します。 | GitHub へ書き込みます。担当の表にある PR だけに打ちます。 |
+| `make ci-resume PR=<n>` | `ci-hold` がその PR で止めたものを、もう一度走らせます。 | GitHub へ書き込みます。`tmp/ci-queue/` に記録が無ければ断ります。 |
+
 ### ベースブランチの解決関連
 
 フィーチャーブランチの分岐元と、PR が無いときの base を答えます。判断は
