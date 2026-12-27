@@ -4,24 +4,44 @@ import { fireEvent } from "@testing-library/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { holdPress } from "./hold-press";
 
-let button: HTMLButtonElement;
 const onClick = vi.fn();
+let button: HTMLButtonElement;
+let field: HTMLInputElement;
+let label: HTMLLabelElement;
 let release = () => {};
 
+/** セレクターに合う要素を探す。無ければ、組み立ての誤りとして落とす。 */
+function find<E extends Element>(selector: string, type: new () => E): E {
+  const found = document.querySelector(selector);
+
+  if (!(found instanceof type)) {
+    throw new Error(`${selector} が見つかりません`);
+  }
+
+  return found;
+}
+
 beforeEach(() => {
-  vi.useFakeTimers();
-  button = document.createElement("button");
+  document.body.innerHTML = `
+    <form>
+      <input id="field" />
+      <textarea></textarea>
+      <label for="send">送信</label>
+      <button id="send" type="button">送る</button>
+    </form>
+    <form><input id="search" /></form>
+  `;
+  button = find("button", HTMLButtonElement);
+  field = find("#field", HTMLInputElement);
+  label = find("label", HTMLLabelElement);
   button.addEventListener("click", onClick);
-  document.body.append(button);
 });
 
 afterEach(() => {
   release();
-  fireEvent.blur(window);
-  vi.runAllTimers();
-  button.remove();
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  document.body.replaceChildren();
   onClick.mockClear();
-  vi.useRealTimers();
 });
 
 /** 待ちを始める。止めたままの待ちは、ケースの後に終える。 */
@@ -31,184 +51,170 @@ function wait(): () => void {
   return release;
 }
 
-const POINTER = {
-  press: () => fireEvent.pointerDown(button, { pointerId: 1 }),
-  lift: () => fireEvent.pointerUp(button, { pointerId: 1 }),
-};
-const SPACE = {
-  press: () => fireEvent.keyDown(button, { key: " " }),
-  lift: () => fireEvent.keyUp(button, { key: " " }),
-};
+/** ポインターを離したときに届く click。キーや支援技術の click と違い、押した回数を持つ。 */
+function clickByPointer(): boolean {
+  return fireEvent.click(button, { detail: 1 });
+}
 
 describe("holdPress", () => {
-  it("待つ間の押下を取り消し、後の処理へ渡さない", () => {
+  // ----- 待つ間 -----
+  it.each([
+    ["ポインター", 1],
+    ["キーや支援技術", 0],
+  ])("待つ間は、%sの押下を何度でも取り消し、後の処理へ渡さない", (_, detail) => {
     wait();
 
-    expect(fireEvent.click(button)).toBe(false);
+    fireEvent.pointerDown(button);
+    expect(fireEvent.click(button, { detail })).toBe(false);
+    fireEvent.pointerDown(button);
+    expect(fireEvent.click(button, { detail })).toBe(false);
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("待ちが終わったら、次の押下を受け付ける", () => {
+  // ----- 待ちより前か、待つ間に押し始めたとき -----
+  it("待つ間に押し始めたポインターは、待ちの後に離しても受け付けない", () => {
+    wait();
+
+    fireEvent.pointerDown(button);
+    release();
+
+    expect(clickByPointer()).toBe(false);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("待つ前から押していたポインターは、待ちの後に離しても受け付けない", () => {
+    fireEvent.pointerDown(button);
     wait()();
+
+    expect(clickByPointer()).toBe(false);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("押し続けているポインターは、待ちの後に別のキーで押してから離しても受け付けない", () => {
+    wait();
+
+    fireEvent.pointerDown(button);
+    release();
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(true);
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+
+    expect(clickByPointer()).toBe(false);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("待つ間に押し始めた Space は、待ちの後に離しても受け付けない", () => {
+    wait();
+
+    fireEvent.keyDown(button, { key: " " });
+    release();
+    fireEvent.keyDown(button, { key: " ", repeat: true });
+
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(false);
+  });
+
+  it("待つ前から押していた Space は、待ちの後に離しても受け付けない", () => {
+    fireEvent.keyDown(button, { key: " " });
+    wait()();
+
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(false);
+  });
+
+  it("押し続けている Enter の繰り返しは、待ちの後も、ボタンでも同じフォームの入力欄でも受け付けない", () => {
+    wait();
+
+    fireEvent.keyDown(field, { key: "Enter" });
+    release();
+
+    expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+  });
+
+  it("押し続けている Enter の繰り返しでも、改行や別のフォームの入力は妨げない", () => {
+    wait()();
+
+    for (const elsewhere of [
+      find("textarea", HTMLTextAreaElement),
+      find("#search", HTMLInputElement),
+    ]) {
+      expect(fireEvent.keyDown(elsewhere, { key: "Enter", repeat: true })).toBe(true);
+    }
+  });
+
+  // ----- 待ちより後に押し始めたとき -----
+  it("待ちの後は、押し始めの知らせを伴わない押下を、1 回目から受け付ける", () => {
+    wait();
+
+    fireEvent.pointerDown(button);
+    fireEvent.keyDown(button, { key: " " });
+    release();
 
     expect(fireEvent.click(button)).toBe(true);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("待つ間に一度押して離し終えても、待つ間は次の押下も取り消す", () => {
-    wait();
-
-    POINTER.press();
-    POINTER.lift();
-    vi.runAllTimers();
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
   it.each([
-    ["キー", SPACE],
-    ["ポインター", POINTER],
-  ])("待つ間に始まった%sの押下は、待ちの後に離しても受け付けない", (_, { press, lift }) => {
-    wait();
-
-    press();
-    release();
-    vi.advanceTimersByTime(1000);
-    lift();
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["キー", SPACE],
-    ["ポインター", POINTER],
-  ])("待つ前から続く%sの押下は、待ちの後に離しても受け付けない", (_, { press, lift }) => {
-    press();
-    wait()();
-    lift();
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["別の要素から focus が移って", () => fireEvent.blur(document.body)],
-    [
-      "ほかのキーを押して",
-      () => {
-        fireEvent.keyDown(button, { key: "Shift" });
-        fireEvent.keyUp(button, { key: "Shift" });
-      },
-    ],
-  ])("待つ間に始まった押下は、%sも、離すまで受け付けない", (_, interrupt) => {
-    wait();
-
-    POINTER.press();
-    interrupt();
-    vi.runAllTimers();
-    release();
-    interrupt();
-    vi.runAllTimers();
-    POINTER.lift();
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
-  it("離してから遅れて届く click も受け付けない", () => {
-    wait();
-
-    POINTER.press();
-    POINTER.lift();
-    release();
-    vi.advanceTimersByTime(299);
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
-  it("離した直後に押し直して続けている押下は、前に離した時から時間が過ぎても受け付けない", () => {
-    wait();
-
-    POINTER.press();
-    POINTER.lift();
-    POINTER.press();
-    release();
-    vi.runAllTimers();
-    POINTER.lift();
-    fireEvent.click(button);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
-  it("待つ前から続くキーの繰り返しは、待ちの後も受け付けない", () => {
-    wait();
-
-    release();
-    fireEvent.keyDown(button, { key: "Enter", repeat: true });
-    fireEvent.click(button);
-    expect(onClick).not.toHaveBeenCalled();
-
-    fireEvent.keyUp(button, { key: "Enter" });
-    fireEvent.keyDown(button, { key: "Enter" });
-    fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it("押下を離した直後でも、押し直せば受け付ける", () => {
-    wait();
-
-    SPACE.press();
-    release();
-    SPACE.lift();
-    fireEvent.click(button);
-    expect(onClick).not.toHaveBeenCalled();
-
-    fireEvent.keyDown(button, { key: "Enter" });
-    fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["離した", () => fireEvent.pointerUp(window, { pointerId: 1 })],
-    ["取り消された", () => fireEvent.pointerCancel(window, { pointerId: 1 })],
-    ["メニューが開いた", () => fireEvent.contextMenu(button)],
-    ["窓を離れた", () => fireEvent.blur(window)],
-  ])("%s押下の後は、キーやポインターを伴わない押下も受け付ける", (_, finish) => {
-    wait();
-
-    POINTER.press();
-    release();
-    finish();
-    vi.runAllTimers();
-    fireEvent.click(button);
-
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it("Meta と押した Enter は、離した知らせが届かなくても、Meta を離せば次の押下を受け付ける", () => {
-    wait();
-
-    fireEvent.keyDown(button, { key: "Enter", metaKey: true });
-    fireEvent.keyUp(button, { key: "Meta" });
-    vi.runAllTimers();
-    release();
-    fireEvent.click(button);
-
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it("待つ間に離し終えた押下は、待ちの後に持ち越さない", () => {
+    ["ボタン", () => button],
+    ["ボタンの label", () => label],
+  ])("待ちの後に%sで押し始めたポインターは、1 回目から受け付ける", (_, target) => {
     wait();
 
     fireEvent.pointerDown(button);
-    fireEvent.pointerUp(button);
-    vi.runAllTimers();
     release();
-    fireEvent.click(button);
+    fireEvent.pointerDown(target());
 
+    expect(clickByPointer()).toBe(true);
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("待ちの後に押し始めた Space と Enter は、1 回目から受け付ける", () => {
+    wait();
+
+    fireEvent.keyDown(button, { key: " " });
+    release();
+    fireEvent.keyDown(button, { key: " " });
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(true);
+
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(true);
+  });
+
+  it("押し始めが分からないポインターを受け付けないのは、待ちの後の 1 回だけにする", () => {
+    wait()();
+
+    expect(clickByPointer()).toBe(false);
+    expect(clickByPointer()).toBe(true);
+  });
+
+  it("離すところだけが届いた Space を受け付けないのは、待ちの後の 1 回だけにする", () => {
+    wait()();
+
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(false);
+    expect(fireEvent.keyUp(button, { key: " " })).toBe(true);
+  });
+
+  it("押下に使わないキーは、待つ間も妨げない", () => {
+    wait();
+
+    expect(fireEvent.keyDown(button, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyUp(button, { key: "Tab" })).toBe(true);
+  });
+
+  // ----- 待ちが続けて起きたとき -----
+  it("2 回目の待ちでも、待つ間に押し始めた押下だけを受け付けない", () => {
+    wait()();
+    fireEvent.pointerDown(button);
+    expect(clickByPointer()).toBe(true);
+
+    wait();
+    fireEvent.pointerDown(button);
+    release();
+    expect(clickByPointer()).toBe(false);
+
+    fireEvent.pointerDown(button);
+    expect(clickByPointer()).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 });
