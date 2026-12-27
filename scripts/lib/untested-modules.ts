@@ -145,9 +145,12 @@ const NON_DECIDING_MODULES = [
 const TEST_FIXTURE_MODULES = [
   "src/config/environment.fixture.ts",
   "src/adapters/server/taint/experimental-react.fixture.ts",
+  "src/adapters/server/submission-record/recorded-send.fixture.ts",
+  "src/components/recorded-submission.fixture.ts",
   "src/features/account/account.fixture.ts", // sample:line
   "src/features/cart/cart.fixture.ts", // sample:line
   "src/features/checkout/checkout.fixture.ts", // sample:line
+  "src/features/checkout/order-stage.fixture.tsx", // sample:line
   "src/features/admin/analytics/analytics.fixture.ts", // sample:line
   "src/features/admin/products/products.fixture.ts", // sample:line
   "src/features/admin/products/list/list.fixture.ts", // sample:line
@@ -159,6 +162,7 @@ const TEST_FIXTURE_MODULES = [
   "src/features/admin/inquiries/inquiries.fixture.ts", // sample:line
   "src/features/inquiry/inquiry.fixture.ts", // sample:line
   "src/features/coupons/coupons.fixture.ts", // sample:line
+  "src/features/coupons/claim-stage.fixture.tsx", // sample:line
 ] as const;
 
 /**
@@ -178,8 +182,6 @@ const CATALOG_MOCK_MODULES = [
   "src/features/account/__mocks__/**", // sample:line
   "src/features/cart/__mocks__/**", // sample:line
   "src/features/cart/facade/add-to-cart/__mocks__/**", // sample:line
-  "src/features/checkout/__mocks__/**", // sample:line
-  "src/features/coupons/__mocks__/**", // sample:line
   "src/features/inquiry/__mocks__/**", // sample:line
   "src/features/purchases/__mocks__/**", // sample:line
 ] as const;
