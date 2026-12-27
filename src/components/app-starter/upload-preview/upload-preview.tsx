@@ -21,6 +21,12 @@ import { UPLOAD_PREVIEW_ORIENTATION } from "./upload-preview.definition";
 
 type ItemHandler = (id: string) => void;
 
+/**
+ * 再試行した件について読み上げる一文を選ぶ。
+ *
+ * @param item - 再試行した件。
+ * @returns 読み上げる一文。伝える進み具合が無ければ空文字。
+ */
 function retryStatusOf({ name, state }: UploadPreviewItem): string {
   switch (state) {
     case ATTACHMENT_STATE.UPLOADING:
@@ -113,6 +119,7 @@ function UploadPreviewRow({
   /** この件を 1 つ後ろへ動かすことを呼び出し元へ伝える。 */
   const moveDown = useCallback(() => onMoveDown?.(item.id), [item.id, onMoveDown]);
 
+  /** 再試行の button が外れる直前に、focus がそこにあったかを残す。 */
   const watchRetryFocus = useCallback(
     (button: HTMLButtonElement) => () => {
       retryHeldFocus.current = document.activeElement === button;
@@ -228,16 +235,17 @@ function UploadPreviewRow({
  * 渡さなかった操作の button は描画しない。`pending` の間はすべての操作を止めるが、一覧の表示は
  * 残す。送信中に何を送っているのかが判らなくなるためである。
  *
- * 再試行の button は `state` が `error` の件にだけ出る。
+ * 再試行の button は、`state` が `error` の件にだけ現れる。
  *
- * `state` が `uploading` / `processing` の間は再試行の button を出さず、代わりに spinner を出す。
- * 押した場所で進行が見え、同じ操作を二度押せなくなる。**spinner が出るのは `state` によってであり、
- * button が押されたことによってではない。** 再送信がいつ終わるかを知っているのは呼び出し元
- * だけなので、押下を起点にすると終われない。呼び出し元は再試行を受けたら `state` を
+ * 押した後は、`state` が `uploading` / `processing` の間も同じ button を残し、その中に spinner を
+ * 出す。初めて送っている件には button を出さず、spinner だけを出す。**spinner が終わるのは `state`
+ * によってであり、button が押されたことによってではない。** 再送信がいつ終わるかを知っているのは
+ * 呼び出し元だけなので、押下を起点にすると終われない。呼び出し元は再試行を受けたら `state` を
  * `uploading` にし、結果が出たら `done` か `error` へ移す。
  *
  * `state` は見た目を変えるだけで支援技術へ伝わらない。進行中や失敗は `description` の文言でも
- * 示す。spinner も装飾として置くため、読み上げは `description` が担う。
+ * 示す。spinner も装飾として置くため、読み上げは `description` が担う。再試行した件だけは、
+ * この component も進み具合を読み上げる。
  *
  * native `ul` 属性（`children` を除く）は `ul` へそのまま渡る。
  *

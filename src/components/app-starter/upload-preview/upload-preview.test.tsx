@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
+import {
+  ATTACHMENT_STATE,
+  type AttachmentState,
+} from "@/components/app-starter/attachment/attachment.definition";
 
 import { UploadPreview } from "./upload-preview";
 
@@ -32,6 +35,49 @@ const FAILED_ITEMS = [
     state: ATTACHMENT_STATE.ERROR,
   },
 ];
+
+/**
+ * 送れなかった 1 件を、状態を動かせる形で描画する。
+ *
+ * @param options - 取り消しを出すか。
+ * @returns 状態を動かす関数と、再試行を受け取るモック。
+ */
+function renderRetry({ removable = true } = {}) {
+  const onRetry = vi.fn();
+  const onRemove = vi.fn();
+  const view = (state: AttachmentState | undefined, pending = false) => (
+    <>
+      <input type="text" />
+      <UploadPreview
+        items={[{ id: "1", name: "cover.png", state }]}
+        onRemove={removable ? onRemove : undefined}
+        onRetry={onRetry}
+        pending={pending}
+      />
+    </>
+  );
+  const { rerender } = render(view(ATTACHMENT_STATE.ERROR));
+
+  return {
+    move: (state: AttachmentState | undefined, pending = false) => rerender(view(state, pending)),
+    onRetry,
+  };
+}
+
+/**
+ * 再試行の button を取得する。
+ *
+ * @returns 再試行の button。
+ */
+function retryButton(): HTMLElement {
+  return screen.getByRole("button", { name: "cover.png を再試行する" });
+}
+
+/** 再試行に focus を置き、Enter で押す。 */
+async function retryByKeyboard() {
+  act(() => retryButton().focus());
+  await userEvent.keyboard("{Enter}");
+}
 
 describe("UploadPreview", () => {
   it("選択中のファイルを名前つきの一覧として並べる", () => {
@@ -182,12 +228,12 @@ describe("UploadPreview", () => {
     expect(screen.getByRole("list").querySelector("li")?.textContent).toContain("cover.png");
   });
 
-  it("送信中は再試行を spinner へ差し替える", () => {
+  it("初めて送っている件には、再試行を出さず spinner を出す", () => {
     render(
       <UploadPreview
         items={[
           {
-            description: "再送信しています",
+            description: "送信しています",
             id: "1",
             name: "cover.png",
             state: ATTACHMENT_STATE.UPLOADING,
@@ -199,7 +245,102 @@ describe("UploadPreview", () => {
 
     expect(screen.queryByRole("button", { name: /を再試行する$/ })).not.toBeInTheDocument();
     expect(document.querySelector("[data-slot='spinner']")).toBeInTheDocument();
-    expect(screen.getByText("再送信しています")).toBeInTheDocument();
+    expect(screen.getByText("送信しています")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("再試行した件は、待つあいだも同じ button を残して focus を保つ", async () => {
+    const { move, onRetry } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+
+    expect(retryButton()).toHaveFocus();
+    expect(retryButton()).toHaveAttribute("aria-disabled", "true");
+    expect(document.querySelectorAll("[data-slot='spinner']")).toHaveLength(1);
+    expect(retryButton().querySelector("[data-slot='spinner']")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("cover.png を再送信しています");
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("サーバーでの処理に移っても、再試行の button を残す", async () => {
+    const { move } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.PROCESSING);
+
+    expect(retryButton()).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("cover.png を再送信しています");
+  });
+
+  it("もう一度送れなかった件は、同じ button からすぐ送り直せる", async () => {
+    const { move, onRetry } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    move(ATTACHMENT_STATE.ERROR);
+
+    expect(retryButton()).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("cover.png を送信できませんでした");
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("送り終わって button が消えるとき、focus を同じ件の取り消しへ移す", async () => {
+    const { move } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    move(ATTACHMENT_STATE.DONE);
+
+    expect(screen.queryByRole("button", { name: /を再試行する$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "cover.png を取り消す" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("cover.png を送信しました");
+  });
+
+  it("取り消しを出していなければ、focus を件そのものへ移す", async () => {
+    const { move } = renderRetry({ removable: false });
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    move(ATTACHMENT_STATE.DONE);
+
+    expect(screen.getByRole("listitem")).toHaveFocus();
+  });
+
+  it("取り消しが押せなければ、focus を件そのものへ移す", async () => {
+    const { move } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    move(ATTACHMENT_STATE.DONE, true);
+
+    expect(screen.getByRole("listitem")).toHaveFocus();
+  });
+
+  it("待つあいだに focus が別の場所へ移っていれば、送り終わっても動かさない", async () => {
+    const { move } = renderRetry();
+
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    act(() => screen.getByRole("textbox").focus());
+    move(ATTACHMENT_STATE.DONE);
+
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("状態を持たない件に戻ったら、読み上げを消す", async () => {
+    const { move } = renderRetry();
+
+    await retryByKeyboard();
+    move(undefined);
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("送信中からエラーへ変わると再試行を表示する", () => {

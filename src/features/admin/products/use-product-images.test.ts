@@ -221,6 +221,35 @@ describe("useProductImages", () => {
     expect(result.current.items[0]?.description).toBeUndefined();
   });
 
+  it("送り直しの結果を待つあいだに続けて送り直しても、1 回だけ送る", async () => {
+    const second = Promise.withResolvers<ProductImageUploadState>();
+    const upload = vi
+      .fn()
+      .mockResolvedValueOnce(failedActionState<string>({ formError: "断られた" }))
+      .mockReturnValueOnce(second.promise)
+      .mockResolvedValueOnce(succeededActionState("products/ok.png"));
+    const { result } = renderHook(() => useProductImages(upload));
+
+    act(() => result.current.add([fileOf("cover.png")]));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    const id = result.current.items[0]?.id ?? "";
+
+    act(() => {
+      result.current.retry(id);
+      result.current.retry(id);
+    });
+    act(() => result.current.retry(id));
+
+    expect(upload).toHaveBeenCalledTimes(2);
+
+    await act(async () => second.resolve(failedActionState<string>({ formError: "断られた" })));
+    act(() => result.current.retry(id));
+
+    await waitFor(() => expect(result.current.imagePaths).toEqual(["products/ok.png"]));
+    expect(upload).toHaveBeenCalledTimes(3);
+  });
+
   it("一覧に無い画像を送り直そうとしても何も起こさない", () => {
     const upload = uploader();
     const { result } = renderHook(() => useProductImages(upload, SAVED));
