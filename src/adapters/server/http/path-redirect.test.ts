@@ -24,6 +24,8 @@ describe("redirectToPath", () => {
     "/\\evil.example.test",
     "/\t/evil.example.test",
     "/login\n",
+    "/login\u007F",
+    "/login\u0085",
   ])("アプリの中のパスでない「%s」では、応答を作らず失敗する", (path) => {
     expect(() => redirectToPath(path, 302)).toThrow("行き先が、アプリの中のパスではありません");
   });

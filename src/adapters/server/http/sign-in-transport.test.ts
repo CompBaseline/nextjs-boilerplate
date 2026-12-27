@@ -195,13 +195,15 @@ describe("createSignInTransport", () => {
     expect(credential).toHaveBeenCalledTimes(2);
   });
 
-  it("CA と資格情報の両方に失敗しても、次の要求で両方を読み直す", async () => {
-    readFile.mockRejectedValueOnce(new Error("CA を読み込めません"));
+  it("資格情報に続いて CA も失敗したら、次の要求で両方を読み直す", async () => {
+    const reading = Promise.withResolvers<Buffer>();
+    readFile.mockReturnValueOnce(reading.promise);
     credential.mockRejectedValueOnce(new Error("鍵を読み込めません"));
     respond(200);
     const send = createSignInTransport(config);
 
-    await expect(send(url, init)).rejects.toThrow("を読み込めません");
+    await expect(send(url, init)).rejects.toThrow("鍵を読み込めません");
+    reading.reject(new Error("CA を読み込めません"));
     await nextTurn();
     await expect(send(url, init)).resolves.toMatchObject({ status: 200 });
 
