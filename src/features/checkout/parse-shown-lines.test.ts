@@ -27,6 +27,12 @@ describe("parseShownLines", () => {
     expect(parseShownLines("[]")).toStrictEqual([]);
   });
 
+  it("40 文字ちょうどの単価は、そのまま読む", () => {
+    const line = { ...SHOWN, unitPrice: "1".repeat(40) };
+
+    expect(parseShownLines(JSON.stringify([line]))).toStrictEqual([line]);
+  });
+
   // ----- 異常系 -----
   it.each([
     { label: "値が無い", value: null },
@@ -36,7 +42,7 @@ describe("parseShownLines", () => {
     { label: "商品の識別子ではない", value: JSON.stringify([{ ...SHOWN, productId: "absent" }]) },
     { label: "単価が数ではない", value: JSON.stringify([{ ...SHOWN, unitPrice: "$19.99" }]) },
     { label: "単価が負", value: JSON.stringify([{ ...SHOWN, unitPrice: "-1" }]) },
-    { label: "単価が長すぎる", value: JSON.stringify([{ ...SHOWN, unitPrice: "1".repeat(41) }]) },
+    { label: "単価が 41 文字", value: JSON.stringify([{ ...SHOWN, unitPrice: "1".repeat(41) }]) },
     { label: "単価が欠けている", value: JSON.stringify([{ productId: FIRST_ID, quantity: 2 }]) },
     { label: "数量が 0", value: JSON.stringify([{ ...SHOWN, quantity: 0 }]) },
     { label: "数量が整数ではない", value: JSON.stringify([{ ...SHOWN, quantity: 1.5 }]) },

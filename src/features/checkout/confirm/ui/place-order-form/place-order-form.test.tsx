@@ -104,8 +104,13 @@ async function press() {
 }
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
-function sent(call: number): Record<string, FormDataEntryValue> {
-  return Object.fromEntries(vi.mocked(placeOrderAction).mock.calls[call]?.[1] ?? []);
+function sent(call: number): [string, FormDataEntryValue][] {
+  return [...(vi.mocked(placeOrderAction).mock.calls[call]?.[1] ?? [])];
+}
+
+/** 確定の送信のうち、0 始まりで call 番目に載った鍵。 */
+function sentKey(call: number) {
+  return vi.mocked(placeOrderAction).mock.calls[call]?.[1].get(IDEMPOTENCY_KEY_FIELD);
 }
 
 /** いま画面にある欄に載っている鍵を、並び順に返す。 */
@@ -172,11 +177,17 @@ describe("PlaceOrderForm", () => {
     ).toMatch(UUID);
   });
 
-  it("画面で見せた明細を、サーバーが描いた HTML から送信へ載せる", () => {
+  it("画面で見せた明細を、サーバーが描いた HTML の時点から載せ、そのまま送る", async () => {
     const { servedLines } = hydrateServed();
     const shown = encodeShownLines(ORDERABLE_CART.lines);
 
     expect(servedLines).toEqual([shown, shown]);
+
+    const [first] = screen.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+    await userEvent.click(first);
+
+    expect(sent(0)).toContainEqual([SHOWN_LINES_FIELD, shown]);
   });
 
   it("サーバーが描いた画面では、描き直しても HTML に載った鍵を保つ", async () => {
@@ -249,10 +260,10 @@ describe("PlaceOrderForm", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(placeOrderAction).toHaveBeenCalledOnce();
-    expect(sent(0)).toStrictEqual({
-      [IDEMPOTENCY_KEY_FIELD]: expect.stringMatching(UUID),
-      [SHOWN_LINES_FIELD]: encodeShownLines(ORDERABLE_CART.lines),
-    });
+    expect(sent(0)).toStrictEqual([
+      [IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)],
+      [SHOWN_LINES_FIELD, encodeShownLines(ORDERABLE_CART.lines)],
+    ]);
   });
 
   it("違いで止まった後の確定は、取り直した明細を同じ鍵で送る", async () => {
@@ -264,10 +275,10 @@ describe("PlaceOrderForm", () => {
     rerender(formWith(refetched));
     await press();
 
-    expect(sent(1)).toStrictEqual({
-      [IDEMPOTENCY_KEY_FIELD]: sent(0)[IDEMPOTENCY_KEY_FIELD],
-      [SHOWN_LINES_FIELD]: encodeShownLines(refetched),
-    });
+    expect(sent(1)).toStrictEqual([
+      [IDEMPOTENCY_KEY_FIELD, sentKey(0)],
+      [SHOWN_LINES_FIELD, encodeShownLines(refetched)],
+    ]);
   });
 
   it("前の確定の結果が分からないまま違いで止まっても、次の確定は最初と同じ鍵で送る", async () => {
@@ -286,10 +297,10 @@ describe("PlaceOrderForm", () => {
     rerender(formWith(refetched));
     await press();
 
-    expect(sent(2)).toStrictEqual({
-      [IDEMPOTENCY_KEY_FIELD]: sent(0)[IDEMPOTENCY_KEY_FIELD],
-      [SHOWN_LINES_FIELD]: encodeShownLines(refetched),
-    });
+    expect(sent(2)).toStrictEqual([
+      [IDEMPOTENCY_KEY_FIELD, sentKey(0)],
+      [SHOWN_LINES_FIELD, encodeShownLines(refetched)],
+    ]);
   });
 
   it("確定できる明細が無ければ押せない", () => {

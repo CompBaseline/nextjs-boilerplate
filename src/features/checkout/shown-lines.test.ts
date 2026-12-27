@@ -24,6 +24,7 @@ const SHOWN: ShownLine = { productId: FIRST_ID, unitPrice: "19.99", quantity: 2 
 const SECOND = lineOf({ productId: SECOND_ID, name: "2 つ目", unitPrice: "5.00", quantity: 1 });
 
 describe("shownLinesOf", () => {
+  // ----- 正常系 -----
   it("買えない明細だけを外し、残りは名前ごと順番を変えずに返す", () => {
     const changed = lineOf({ issues: ["priceIncreased"] });
     const blocked = lineOf({ issues: ["outOfStock"] });
@@ -33,6 +34,7 @@ describe("shownLinesOf", () => {
 });
 
 describe("encodeShownLines", () => {
+  // ----- 正常系 -----
   it("商品と単価と数量だけを、読み戻せる文字列にする", () => {
     expect(JSON.parse(encodeShownLines([lineOf()]))).toStrictEqual([SHOWN]);
   });
@@ -54,6 +56,7 @@ describe("encodeShownLines", () => {
 });
 
 describe("changesSinceShown", () => {
+  // ----- 正常系 -----
   it("商品と単価と数量が同じなら、並び順や名前が違っても違いは無い", () => {
     const shown = [SHOWN, { productId: SECOND_ID, unitPrice: "5.00", quantity: 1 }];
 
@@ -105,6 +108,26 @@ describe("changesSinceShown", () => {
         after: { unitPrice: "5.00", quantity: 1 },
       },
     ]);
+  });
+
+  it("商品だけが入れ替わっていたら、単価と数量が同じでも、無くなったものと加わったものとして返す", () => {
+    const swapped = lineOf({ productId: SECOND_ID, name: "2 つ目" });
+
+    expect(changesSinceShown([{ ...SHOWN, name: "1 つ目" }], [swapped])).toStrictEqual([
+      { kind: "removed", productId: FIRST_ID, name: "1 つ目" },
+      {
+        kind: "added",
+        productId: SECOND_ID,
+        name: "2 つ目",
+        after: { unitPrice: "19.99", quantity: 2 },
+      },
+    ]);
+  });
+
+  it("単価の書き方だけが違っていても、違いとして返す", () => {
+    expect(
+      changesSinceShown([{ ...SHOWN, unitPrice: "10.0" }], [lineOf({ unitPrice: "10.00" })]),
+    ).toMatchObject([{ kind: "changed", before: { unitPrice: "10.0" } }]);
   });
 
   it("見せていない明細が買えないものなら、違いに数えない", () => {

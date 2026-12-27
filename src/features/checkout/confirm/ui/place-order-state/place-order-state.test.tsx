@@ -900,6 +900,12 @@ describe("usePlaceOrderState", () => {
     await click("脇 から送る");
 
     expect(await screen.findByText("違い なし")).toBeVisible();
+
+    rerender(changesFlow([EARPHONE_LINE]));
+
+    expect(
+      screen.getByText(`違い removed ${WATCH_LINE.name}、added ${EARPHONE_LINE.name}`),
+    ).toBeVisible();
   });
 
   it("買える明細が無ければ、確定できないと読む", () => {
