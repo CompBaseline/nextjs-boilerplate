@@ -37,6 +37,8 @@ type Run = {
   readonly conclusion?: string;
   /** ジョブが 1 つも作られなかったか。 */
   readonly empty?: boolean;
+  /** ジョブの終わった時刻が読めないか。 */
+  readonly untimed?: boolean;
 };
 
 /** 代わりのコマンドが返すもの。書かなかったものは空を返す。 */
@@ -170,7 +172,10 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
       const jobs = [
         { name: `${name}-comment`, conclusion: "success", started_at: START },
         ...(run.job === null ? [] : [{ name, conclusion: run.job, started_at: START }]),
-      ].map((job) => ({ ...job, completed_at: run.endedAt ?? null }));
+      ].map((job) => ({
+        ...job,
+        completed_at: run.untimed === true ? null : (run.endedAt ?? null),
+      }));
       writeFileSync(
         join(directory, `jobs-${run.id}.json`),
         JSON.stringify({ jobs: run.empty === true ? [] : jobs }),
@@ -308,6 +313,14 @@ describe("撮り直す実行を決める step", () => {
     });
   });
 
+  it("比較のジョブの終わった時刻が読めなければ、どの報告も範囲に入らない値を渡す", () => {
+    const vrt = { id: 1, job: "failure", untimed: true, endedAt: LATE } as const;
+    const { outputs } = decideTurn(vrt, { vrt });
+
+    expect(outputs).toMatchObject({ act: "true", stories: "failed" });
+    expect(String(outputs["stories_until"]) < START).toBe(true);
+  });
+
   it("ジョブが 1 つも作られずに取り消された比較が後に終わっても、撮り直しは始まる", () => {
     const vrt = { id: 1, job: "failure", endedAt: EARLY } as const;
     const e2e = { id: 2, job: null, conclusion: "cancelled", empty: true, endedAt: LATE } as const;
@@ -404,9 +417,9 @@ describe("step の間の受け渡し", () => {
       [`${prefix}_SINCE`]: `\${{ steps.turn.outputs.${kind}_since }}`,
       [`${prefix}_UNTIL`]: `\${{ steps.turn.outputs.${kind}_until }}`,
     });
-    expect(stepOf(`retake-${kind}`)?.if?.match(/steps\.reports\.outputs\.\w+/g)).toEqual([
-      `steps.reports.outputs.${kind}`,
-    ]);
+    expect(stepOf(`retake-${kind}`)?.if).toContain(
+      `(steps.mode.outputs.mode == 'full' || steps.reports.outputs.${kind} == 'reported')`,
+    );
     expect(stepOf("retake")?.env).toMatchObject({
       [prefix]: `\${{ steps.reports.outputs.${kind} }}`,
       [`${prefix}_UNCHANGED`]: `\${{ steps.retake-${kind}.outputs.unchanged }}`,
@@ -432,7 +445,9 @@ describe.each([
     );
 
     expect(status).toBe(0);
-    expect(calls).toContain("make");
+    expect(calls.split("\n").filter((call) => call.startsWith("make "))).toEqual([
+      `make ${target.split(" ")[0]}`,
+    ]);
     expect(fileAt(report)).toBe("compared");
   });
 
@@ -440,7 +455,9 @@ describe.each([
     const { status, calls } = runStep(id, {}, { MODE: "full" });
 
     expect(status).toBe(0);
-    expect(calls).toContain("make");
+    expect(calls.split("\n").filter((call) => call.startsWith("make "))).toEqual([
+      `make ${target.split(" ")[0]}`,
+    ]);
   });
 
   it("報告された対象と、基準画像の無い対象を撮る", () => {

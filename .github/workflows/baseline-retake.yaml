@@ -257,11 +257,13 @@ jobs:
             jobs="$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
             job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
-              | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at)" end' <<<"$jobs")"
+              | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
             # A run cancelled before it created a job has no job to read an end time from.
             ended="$(jq -r --arg updated "$updated" \
               '[.jobs[].completed_at // empty] | max // $updated' <<<"$jobs")"
 
+            # `-` sorts before every time, so a job without an end time matches no report.
+            #
             # A run that was stopped may never have created the job. One that ran to its end
             # has it, unless the job was renamed.
             if [ "$job" = 'missing' ] &&
