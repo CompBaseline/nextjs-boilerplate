@@ -22,8 +22,11 @@ export function ApproveToggle({ accepted, disabled, onToggle }: ApproveTogglePro
       aria-keyshortcuts="Enter"
       className={cn(
         "h-20 px-4 text-base",
-        accepted &&
+        accepted && [
           "bg-success text-success-foreground hover:bg-success hover:text-success-foreground",
+          "aria-disabled:border-border aria-disabled:text-success-foreground aria-disabled:opacity-50",
+          "aria-disabled:active:bg-success aria-disabled:hover:bg-success aria-disabled:hover:text-success-foreground",
+        ],
       )}
       onClick={onToggle}
       onKeyDown={ignoreHeldEnter}
