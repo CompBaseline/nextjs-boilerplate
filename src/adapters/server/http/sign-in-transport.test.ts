@@ -162,6 +162,39 @@ describe("createSignInTransport", () => {
     await expect(response.text()).resolves.toBe("abcd");
   });
 
+  it("CA を読めなかったら要求を送らずに失敗し、次の要求で読み直す", async () => {
+    const error = new Error("CA を読み込めません");
+    readFile.mockRejectedValueOnce(error);
+    respond(200);
+    respond(200);
+    const send = createSignInTransport(config);
+
+    await expect(Promise.allSettled([send(url, init), send(url, init)])).resolves.toEqual([
+      { status: "rejected", reason: error },
+      { status: "rejected", reason: error },
+    ]);
+    expect(readFile).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+
+    await send(url, init);
+    await send(url, init);
+    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0]?.[1].ca).toBe(ca);
+  });
+
+  it("資格情報だけを作れなかったら、次の要求で CA は読み直さない", async () => {
+    const error = new Error("鍵を読み込めません");
+    credential.mockRejectedValueOnce(error);
+    respond(200);
+    const send = createSignInTransport(config);
+
+    await expect(send(url, init)).rejects.toBe(error);
+    await send(url, init);
+
+    expect(readFile).toHaveBeenCalledOnce();
+    expect(credential).toHaveBeenCalledTimes(2);
+  });
+
   it("追加入力には同じCAを再利用し、資格情報は取り直す", async () => {
     respond(200);
     respond(200);
