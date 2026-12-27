@@ -224,7 +224,7 @@ export const ManyChangesOnMobile: Story = {
   ),
 };
 
-/** 横向きの携帯電話より低い画面で、多くの明細の値段が変わっていた状態。帯が画面の高さに収まり、確定まで届く。 */
+/** 横向きの携帯電話より低い画面で、多くの明細の値段が変わっていた状態。帯が画面の高さに収まり、中を送ると確定が見える。 */
 export const ManyChangesOnLowScreen: Story = {
   ...ManyChangesOnMobile,
   globals: { viewport: { value: "low" } },
@@ -235,6 +235,7 @@ export const ManyChangesOnLowScreen: Story = {
   },
   play: async (context) => {
     await stopByChanges.play(context);
+    await context.canvasElement.ownerDocument.fonts.ready;
 
     within(context.canvasElement)
       .getByRole("button", { name: "注文を確定する" })
