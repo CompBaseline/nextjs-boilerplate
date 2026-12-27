@@ -283,6 +283,17 @@ describe("AdminProductEditView", () => {
     expect(screen.queryByText("失敗しました。")).not.toBeInTheDocument();
   });
 
+  it("失敗した後に分類を選び直すと、直前の結果を下げ、選んだ値を残す", async () => {
+    renderView(() => Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })));
+
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await screen.findByText("失敗しました。");
+    await userEvent.selectOptions(screen.getByLabelText("分類"), "category-2");
+
+    expect(screen.queryByText("失敗しました。")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("分類")).toHaveValue("category-2");
+  });
+
   it("開いて最初に選び直した分類を、そのまま残す", async () => {
     renderView();
 

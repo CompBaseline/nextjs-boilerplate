@@ -61,7 +61,10 @@ beforeEach(() => {
 });
 
 const CATEGORY_OPTIONS = [{ value: "category-1", label: "電子機器" }];
-const STATUS_OPTIONS = [{ value: "status-1", label: "在庫あり" }];
+const STATUS_OPTIONS = [
+  { value: "status-1", label: "在庫あり" },
+  { value: "status-2", label: "予約受付中" },
+];
 
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
@@ -238,7 +241,7 @@ describe("AdminProductCreateView", () => {
     expect(sent?.get("statusId")).toBe("status-1");
   });
 
-  it("失敗した後に選び直すと、直前の結果を下げる", async () => {
+  it("失敗した後に段を戻って選び直すと、直前の結果を下げ、選んだ値を残す", async () => {
     renderView(() => Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })));
 
     await fillBasics();
@@ -249,9 +252,11 @@ describe("AdminProductCreateView", () => {
     await userEvent.click(screen.getByRole("button", { name: "確認" }));
     await userEvent.click(screen.getByRole("button", { name: "登録する" }));
     await screen.findByText("失敗しました。");
-    await userEvent.selectOptions(screen.getByLabelText("状態"), "");
+    await userEvent.click(screen.getByRole("button", { name: "戻る" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "状態" }), "status-2");
 
     expect(screen.queryByText("失敗しました。")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "状態" })).toHaveValue("status-2");
   });
 
   it("a11y 自動検査に違反しない", async () => {

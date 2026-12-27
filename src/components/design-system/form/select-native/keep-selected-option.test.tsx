@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useId } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KeepSelectedOption } from "./keep-selected-option";
@@ -19,6 +20,22 @@ function Fixture({ multiple = false }: { multiple?: boolean }) {
         </KeepSelectedOption>
       </form>
       <form aria-label="別" />
+    </>
+  );
+}
+
+function SeparatedFixture() {
+  const formId = useId();
+
+  return (
+    <>
+      <form aria-label="対象" id={formId} />
+      <KeepSelectedOption>
+        <select aria-label="形式" defaultValue="a" form={formId}>
+          <option value="a">a</option>
+          <option value="b">b</option>
+        </select>
+      </KeepSelectedOption>
     </>
   );
 }
@@ -73,6 +90,15 @@ describe("KeepSelectedOption", () => {
     expect(screen.getByRole<HTMLOptionElement>("option", { name: "b" }).defaultSelected).toBe(
       false,
     );
+  });
+
+  it("form の外に置いて form 属性で結び付けた select でも、選択を残す", async () => {
+    render(<SeparatedFixture />);
+
+    await userEvent.selectOptions(screen.getByLabelText("形式"), "b");
+    form("対象").reset();
+
+    expect(screen.getByLabelText("形式")).toHaveValue("b");
   });
 
   it("中に select が無くても、リセットを妨げない", async () => {
