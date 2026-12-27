@@ -507,7 +507,8 @@ ${transcript}
     });
 
     expect(report.status, report.stderr).toBe(0);
-    expect(report.stderr).toContain(`打刻を読めない窓は報告に含めません: ${stuck.join(" ")}`);
+    const told = /打刻を読めない窓は報告に含めません: (.*)/.exec(report.stderr)?.[1];
+    expect(told?.split(" ").sort()).toEqual(stuck);
     expect(report.stdout).toContain("w1-fine");
     expect(stuck.filter((id) => report.stdout.includes(id))).toEqual([]);
   });
@@ -721,6 +722,72 @@ ${transcript}
     expect(result.status).toBe(1);
     expect(readFileSync(fixture.index, "utf8")).toBe("{bad");
     expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("打刻の置き場を読めなければ、数だけを示し、ほかの作業ツリーの窓を送って失敗で終わる", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-second", second);
+    symlinkSync(path.join(fixture.root, "none"), path.join(fixture.main, "tmp"));
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("置き場を読めない作業ツリー: 1 つ");
+    expect(result.stderr).not.toContain(fixture.main);
+    expect(fixture.lines("posts")).toEqual(["w1-second"]);
+    expect(fixture.sender().status).toBe(1);
+    expect(fixture.status()).toContain("置き場を読めない作業ツリー: 1 つ");
+    expect(fixture.sender(fixture.main, "--dry-run").status).toBe(0);
+  });
+
+  it.each(["同じ宛先", "別の宛先"])(
+    "%sの作業ツリーの置き場を読めなければ、壊れた索引を作り直さず、読めてから保留にする",
+    (destination) => {
+      const fixture = setup();
+      const second = fixture.addWorktree();
+      fixture.mark("w1-main");
+      fixture.mark("w2-hidden", second);
+      if (destination === "別の宛先") {
+        fixture.git("config", "extensions.worktreeConfig", "true");
+        fixture.git(
+          "-C",
+          second,
+          "config",
+          "--worktree",
+          "remote.origin.url",
+          "https://github.com/example/elsewhere.git",
+        );
+      }
+      const marks = path.join(second, "tmp/closed-loop/marks");
+      const moved = path.join(fixture.root, "moved");
+      renameSync(marks, moved);
+      symlinkSync(path.join(fixture.root, "none"), marks);
+      mkdirSync(path.dirname(fixture.index), { recursive: true });
+      writeFileSync(fixture.index, "{bad");
+
+      const result = fixture.sender();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("送出失敗: index-corrupt");
+      expect(readFileSync(fixture.index, "utf8")).toBe("{bad");
+
+      rmSync(marks);
+      renameSync(moved, marks);
+      fixture.sender();
+      expect(fixture.hasAttempt("w2-hidden")).toBe(true);
+      expect(fixture.lines("posts")).toEqual([]);
+    },
+  );
+
+  it("別の番号のリンクで同じ窓を指しても、1 度だけ送る", () => {
+    const fixture = setup();
+    fixture.mark("w1-real");
+    const marks = path.join(fixture.main, "tmp/closed-loop/marks");
+    symlinkSync(path.join(marks, "w1-real"), path.join(marks, "w2-alias"));
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("残します: w2-alias");
+    expect(fixture.lines("posts")).toEqual(["w1-real"]);
   });
 
   it("フックは通信を待たず、別 worktree の同時起動も一つの共有ロックで排他する", () => {

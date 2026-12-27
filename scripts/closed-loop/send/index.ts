@@ -35,7 +35,12 @@ import {
 import { issueTitle, renderIssueBody } from "../issue.js";
 import { readIssuePages } from "../issue-pages.js";
 import { marksReader } from "../marks-reader.js";
-import { type ClosedLoopWindow, readableWindows, toWorktreePaths } from "../marks-store.js";
+import {
+  type ClosedLoopWindow,
+  readableWindows,
+  toWorktreePaths,
+  unlistedNotice,
+} from "../marks-store.js";
 import { hasEntry, readRegularFile } from "../regular-file.js";
 import {
   CHECKOUT_UNREADABLE,
@@ -230,8 +235,8 @@ function splitByOrigin(file: string, slug: string, index: SentIndex): SharedRoot
   const unseen = roots.length - readable.length;
 
   try {
-    const { pending, unreadable, broken } = pendingWindows(file, others, index);
-    if (broken.length > 0) throw new DeliveryError("prepare");
+    const { pending, unreadable, broken, unlisted } = pendingWindows(file, others, index);
+    if (broken.length > 0 || unlisted > 0) throw new DeliveryError("prepare");
 
     if (pending.length > 0) {
       console.log(`宛先が違う作業ツリーの窓: ${pending.length} 件（送らずに残します）`);
@@ -621,30 +626,37 @@ function deliver(file: string): boolean {
   }
   const state = readIndex(file);
   const { sharing: roots, left, unseen } = splitByOrigin(file, slug, state.index);
-  const { pending, exclusions, unreadable, broken } = pendingWindows(file, roots, state.index);
+  const { pending, exclusions, unreadable, broken, unlisted } = pendingWindows(
+    file,
+    roots,
+    state.index,
+  );
+  const unread = broken.length > 0 || unlisted > 0;
   if (pending.some(({ window }) => !isWindowId(window.id))) throw new DeliveryError("prepare");
   console.log(exclusions);
   if (broken.length > 0) {
     console.error(`打刻を読めない窓は送らずに残します: ${broken.map(withoutSecret).join(" ")}`);
   }
 
+  if (unlisted > 0) console.error(unlistedNotice(unlisted));
+
   if (DRY_RUN) {
     previewDelivery(file, slug, state, pending);
     return true;
   }
 
-  if (broken.length > 0) recordFailure(file, "prepare");
+  if (unread) recordFailure(file, "prepare");
 
   if (pending.length === 0 && state.kind !== "corrupt") {
     console.log("送る窓はありません");
-    return broken.length === 0;
+    return !unread;
   }
 
   confirmName(slug);
 
   if (state.kind === "corrupt") {
     recordFailure(file, "index-corrupt");
-    if (broken.length > 0) throw new DeliveryError("index-corrupt");
+    if (unread) throw new DeliveryError("index-corrupt");
     if (unseen > 0) {
       console.error(
         `登録されている作業ツリーのうち ${unseen} つを、作業ツリーとして読めないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
@@ -698,7 +710,7 @@ function deliver(file: string): boolean {
 
   for (const id of held) ensureAttempt(file, id);
 
-  return sendPlannedWindows(file, slug, actions, state.index) && broken.length === 0;
+  return sendPlannedWindows(file, slug, actions, state.index) && !unread;
 }
 
 /**
@@ -717,7 +729,7 @@ function now(): number {
  * @returns 送出・照合の候補、理由ごとの対象外件数、記録を読めない窓、打刻を読めない窓の ID
  */
 function pendingWindows(file: string, roots: readonly string[], index: SentIndex) {
-  const { windows, broken } = readableWindows(roots, marksReader);
+  const { windows, broken, unlisted } = readableWindows(roots, marksReader);
   const { pending, excluded, unreadable } = selectSendWindows(
     windows,
     index,
@@ -731,7 +743,7 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
     `送出対象外: 送出済み ${excluded.sent} 件 / 開いている窓 ${excluded.open} 件` +
     ` / 段階打刻なし・失敗と中断は観測上0件 ${excluded.noStumble} 件` +
     ` / 段階打刻なし・観測不足 ${excluded.unmeasured} 件`;
-  return { pending: [...candidates.values()], exclusions, unreadable, broken };
+  return { pending: [...candidates.values()], exclusions, unreadable, broken, unlisted };
 }
 
 /**
@@ -881,9 +893,10 @@ function showStatus(file: string): void {
     const state = readIndex(file);
     const slug = originSlug((args) => git(args));
     const sending = slug === null ? roots : splitByOrigin(file, slug, state.index).sharing;
-    const { pending, exclusions, broken } = pendingWindows(file, sending, state.index);
+    const { pending, exclusions, broken, unlisted } = pendingWindows(file, sending, state.index);
     console.log(exclusions);
     if (broken.length > 0) console.log(`打刻を読めない窓: ${broken.length} 件`);
+    if (unlisted > 0) console.log(unlistedNotice(unlisted));
     const holds =
       state.kind === "corrupt"
         ? pending.length

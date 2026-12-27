@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -24,8 +24,25 @@ describe("marksReader", () => {
     expect(marksReader.listWindowIds(root)).toEqual(["w1-a"]);
   });
 
-  it("置き場が無ければ、窓を空にする", () => {
-    expect(marksReader.listWindowIds(path.join(workingTree().root, "none"))).toEqual([]);
+  it.each(["tmp", "tmp/closed-loop", "tmp/closed-loop/marks"])(
+    "置き場までの %s が無ければ、窓を空にする",
+    (missing) => {
+      const { root } = workingTree();
+      rmSync(path.join(root, missing), { recursive: true });
+
+      expect(marksReader.listWindowIds(root)).toEqual([]);
+    },
+  );
+
+  it("置き場がフォルダへのリンクでも、その先の窓を読む", () => {
+    const { root, marks } = workingTree();
+    const moved = path.join(root, "moved");
+    renameSync(marks, moved);
+    symlinkSync(moved, marks);
+    writeFileSync(path.join(moved, "w1-a/openedAt"), "1\n");
+
+    expect(marksReader.listWindowIds(root)).toEqual(["w1-a"]);
+    expect(marksReader.readMark(root, "w1-a", "openedAt")).toBe("1\n");
   });
 
   it("打刻の内容を読み、無い打刻は無いと答える", () => {
@@ -58,5 +75,53 @@ describe("marksReader", () => {
 
     expect(() => marksReader.readMark(root, "w1-a", "openedAt")).toThrow();
     expect(() => marksReader.readMark(root, "w1-a", "closedAt")).toThrow(TypeError);
+  });
+
+  it.each(["tmp", "tmp/closed-loop", "tmp/closed-loop/marks"])(
+    "置き場までの %s が、指す先の無いリンクかファイルなら、窓を空とせずに失敗とする",
+    (name) => {
+      const { root } = workingTree();
+      const place = path.join(root, name);
+      rmSync(place, { recursive: true });
+      symlinkSync(path.join(root, "none"), place);
+      expect(() => marksReader.listWindowIds(root)).toThrow();
+
+      rmSync(place);
+      writeFileSync(place, "");
+      expect(() => marksReader.listWindowIds(root)).toThrow();
+    },
+  );
+
+  it("作業ツリーのルートが無いかファイルなら、窓を空とせずに失敗とする", () => {
+    const { root, mark } = workingTree();
+    writeFileSync(mark, "1\n");
+
+    expect(() => marksReader.listWindowIds(path.join(root, "none"))).toThrow();
+    expect(() => marksReader.listWindowIds(mark)).toThrow(TypeError);
+  });
+
+  it("窓の ID を持つリンクとファイルを、窓として挙げ、読むと失敗とする", () => {
+    const { root, marks, mark } = workingTree();
+    writeFileSync(mark, "1\n");
+    symlinkSync(path.join(marks, "w1-a"), path.join(marks, "w2-alias"));
+    symlinkSync(path.join(root, "none"), path.join(marks, "w3-none"));
+    writeFileSync(path.join(marks, "w4-file"), "");
+
+    expect([...marksReader.listWindowIds(root)].sort()).toEqual([
+      "w1-a",
+      "w2-alias",
+      "w3-none",
+      "w4-file",
+    ]);
+    for (const id of ["w2-alias", "w3-none", "w4-file"]) {
+      expect(() => marksReader.readMark(root, id, "openedAt")).toThrow(TypeError);
+    }
+  });
+
+  it("挙げた後に消えた窓を、打刻の無い窓とせずに失敗とする", () => {
+    const { root, marks } = workingTree();
+    rmSync(path.join(marks, "w1-a"), { recursive: true });
+
+    expect(() => marksReader.readMark(root, "w1-a", "openedAt")).toThrow();
   });
 });

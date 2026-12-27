@@ -21,6 +21,7 @@ import {
   readableWindows,
   toEpochs,
   toWorktreePaths,
+  unlistedNotice,
 } from "./marks-store";
 
 /** 作業ツリー → 窓 id → 打刻名 → 中身、を持つ作り物の読み手。 */
@@ -412,5 +413,25 @@ describe("readableWindows", () => {
 
     expect(windows.map(({ id }) => id)).toEqual(["w2-b", "w3-c"]);
     expect(broken).toEqual(["w1-a"]);
+  });
+
+  it("置き場を読めない作業ツリーを数え、ほかの作業ツリーの窓は集める", () => {
+    const reader = readerOf({ "/a": { "w1-a": { openedAt: "1\n" } } });
+    const result = readableWindows(["/x", "/a", "/y"], {
+      ...reader,
+      listWindowIds: (root) => {
+        if (root !== "/a") throw new TypeError("読めない");
+
+        return reader.listWindowIds(root);
+      },
+    });
+
+    expect(result).toMatchObject({ windows: [{ id: "w1-a" }], broken: [], unlisted: 2 });
+  });
+});
+
+describe("unlistedNotice", () => {
+  it("数と、確かめる所を伝える", () => {
+    expect(unlistedNotice(2)).toMatch(/作業ツリー: 2 つ（tmp\/closed-loop\/marks/);
   });
 });

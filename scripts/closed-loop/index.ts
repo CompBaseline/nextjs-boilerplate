@@ -16,7 +16,7 @@ import path from "node:path";
 import { errorMessage } from "../lib/error-message.js";
 import { withoutSecret } from "./candidates.js";
 import { marksReader } from "./marks-reader.js";
-import { readableWindows, toWorktreePaths } from "./marks-store.js";
+import { readableWindows, toWorktreePaths, unlistedNotice } from "./marks-store.js";
 import { gitEnv } from "./remote.js";
 import { reportAll, reportTranscript, reportWindowObservation } from "./report.js";
 import { countEvents, neverInvoked } from "./transcript.js";
@@ -74,10 +74,11 @@ function declaredSkills(): readonly string[] {
 
 /** 窓の段の区間と、記録の数え上げを端末へ報告する。 */
 function main(): void {
-  const { windows, broken } = readableWindows(workingTreeRoots(), marksReader);
+  const { windows, broken, unlisted } = readableWindows(workingTreeRoots(), marksReader);
   if (broken.length > 0) {
     console.error(`打刻を読めない窓は報告に含めません: ${broken.map(withoutSecret).join(" ")}`);
   }
+  if (unlisted > 0) console.error(unlistedNotice(unlisted));
   for (const line of reportAll(windows)) {
     console.log(line);
   }
