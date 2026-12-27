@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 
+import { NOTHING_TO_ORDER_MESSAGE } from "../../../form-state";
 import { OrderChanges } from "../order-changes/order-changes";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 
 /** {@link PlaceOrderSubmit} の props。 */
 export type PlaceOrderSubmitProps = {
@@ -28,6 +30,8 @@ const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 const CHANGED_TITLE = "注文の内容が変わりました";
 const OPEN_OUTCOME_CHANGED_MESSAGE =
   "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてから、もう一度確定してください。";
+const OPEN_OUTCOME_CHECK_MESSAGE =
+  "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてください。";
 
 /**
  * 購入を確定する送信部。
@@ -58,45 +62,83 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
 }
 
 /**
- * 確定が通らなかったことを、その操作の隣に出す。
+ * 確定が通らなかったことの見出しと文言を出す。
  *
  * @remarks
- * 成立したときは何も出しません。見せた内容との違いで止まり、押した操作が画面から消えて focus が
- * 行き場を失っていれば、ここへ移します。
+ * 見せた内容との違いで止まり、押した操作が画面から消えて focus が行き場を失っていれば、ここへ移します。
  */
-export function PlaceOrderError() {
-  const { formError, outcomeOpen, lineChanges, shownNames } = usePlaceOrderState();
+function PlaceOrderNotice({
+  description,
+  children,
+}: {
+  description: string | null;
+  children?: ReactNode;
+}) {
+  const { contentChanged, formError, outcomeOpen } = usePlaceOrderSubmission();
   const feedback = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (lineChanges !== null && document.activeElement === document.body) {
+    if (contentChanged !== null && document.activeElement === document.body) {
       feedback.current?.focus();
     }
-  }, [lineChanges]);
+  }, [contentChanged]);
 
   if (formError === null) {
     return null;
   }
 
-  if (lineChanges !== null) {
-    return (
-      <div ref={feedback} tabIndex={-1}>
-        <FormFeedback
-          description={outcomeOpen ? OPEN_OUTCOME_CHANGED_MESSAGE : formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : CHANGED_TITLE}
-          variant="destructive"
-        >
-          <OrderChanges changes={lineChanges} shownNames={shownNames} />
-        </FormFeedback>
-      </div>
-    );
-  }
+  const refused = contentChanged === null ? FAILURE_TITLE : CHANGED_TITLE;
 
   return (
-    <FormFeedback
-      description={formError}
-      title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
-      variant="destructive"
+    <div ref={feedback} tabIndex={-1}>
+      <FormFeedback
+        description={description ?? formError}
+        title={outcomeOpen ? OPEN_OUTCOME_TITLE : refused}
+        variant="destructive"
+      >
+        {children}
+      </FormFeedback>
+    </div>
+  );
+}
+
+/**
+ * 確定が通らなかったことを、その操作の隣に出す。
+ *
+ * @remarks
+ * 成立したときは何も出しません。見せた内容との違いは、送ったときの明細といまの明細から求めるので、
+ * 止まった後の取り直しでさらに変わっても、並ぶのはいまの内容との違いです。
+ */
+export function PlaceOrderError() {
+  const { contentChanged, outcomeOpen } = usePlaceOrderSubmission();
+  const { lineChanges, orderable } = usePlaceOrderState();
+
+  if (contentChanged === null) {
+    return <PlaceOrderNotice description={null} />;
+  }
+
+  const nothing = outcomeOpen ? OPEN_OUTCOME_CHECK_MESSAGE : NOTHING_TO_ORDER_MESSAGE;
+  const changed = outcomeOpen ? OPEN_OUTCOME_CHANGED_MESSAGE : null;
+
+  return (
+    <PlaceOrderNotice description={orderable ? changed : nothing}>
+      {lineChanges.length === 0 ? null : <OrderChanges changes={lineChanges} />}
+    </PlaceOrderNotice>
+  );
+}
+
+/**
+ * 確定が通らなかったことを、画面の中身を読めなかったときに出す。
+ *
+ * @remarks
+ * いまの明細が無いため、違いの一覧は出しません。
+ */
+export function PlaceOrderUnreadable() {
+  const { contentChanged, outcomeOpen } = usePlaceOrderSubmission();
+
+  return (
+    <PlaceOrderNotice
+      description={contentChanged !== null && outcomeOpen ? OPEN_OUTCOME_CHECK_MESSAGE : null}
     />
   );
 }

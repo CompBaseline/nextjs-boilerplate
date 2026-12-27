@@ -19,6 +19,7 @@ import {
 import type { CouponId } from "@/model/coupon/coupon";
 
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 
 const ChoicesScopeContext = createContext<string | null>(null);
 
@@ -78,7 +79,8 @@ export function CouponChoices({ title, children }: CouponChoicesProps) {
   const errorId = `${scope}-error`;
   const lockedId = `${scope}-locked`;
   const hydrated = useSyncExternalStore(subscribeToNothing, readHydrated, readNotHydrated);
-  const { couponErrors, couponLocked, outcomeOpen } = usePlaceOrderState();
+  const { couponLocked } = usePlaceOrderState();
+  const { couponErrors, outcomeOpen } = usePlaceOrderSubmission();
   const invalid = couponErrors !== undefined;
   const describedBy = [outcomeOpen ? lockedId : null, invalid ? errorId : null]
     .filter((id) => id !== null)
@@ -159,6 +161,8 @@ export function CouponChoice({ couponId, children }: CouponChoiceProps) {
 export type CouponLockedNoticeProps = {
   /** 欄の見出し。 */
   title: string;
+  /** 結果が定まっているときに代わりに出す文言。無ければ欄を出さない。 */
+  otherwise?: string;
 };
 
 /**
@@ -168,10 +172,11 @@ export type CouponLockedNoticeProps = {
  * 候補が取り直されて 0 件になっても、結果が定まらないあいだは選んでいたクーポンが送信に載り続け
  * ます。欄ごと消すと、載っている理由が画面から消えます。
  */
-export function CouponLockedNotice({ title }: CouponLockedNoticeProps) {
-  const { outcomeOpen } = usePlaceOrderState();
+export function CouponLockedNotice({ title, otherwise }: CouponLockedNoticeProps) {
+  const { outcomeOpen } = usePlaceOrderSubmission();
+  const message = outcomeOpen ? LOCKED_MESSAGE : otherwise;
 
-  if (!outcomeOpen) {
+  if (message === undefined) {
     return null;
   }
 
@@ -179,7 +184,7 @@ export function CouponLockedNotice({ title }: CouponLockedNoticeProps) {
     <Card>
       <CardContent className="flex flex-col gap-2">
         <h2 className="font-emphasis leading-none">{title}</h2>
-        <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p>
+        <p className="text-muted-foreground text-sm">{message}</p>
       </CardContent>
     </Card>
   );

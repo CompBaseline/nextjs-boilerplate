@@ -18,6 +18,7 @@ import { CART_PATH } from "@/features/cart/facade/paths/paths";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderError, PlaceOrderSubmit } from "../place-order-submit/place-order-submit";
 
 /** {@link PriceChangeConfirm} の props。 */
@@ -54,35 +55,43 @@ const FIX_CART_LABEL = "カートを修正する";
  * 残すと戻る操作が 1 回空回りします。
  */
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
-  const { formAction, idempotencyKey, couponId, shownLines, lineChanges } = usePlaceOrderState();
+  const { formAction, idempotencyKey, couponId, shownLines } = usePlaceOrderState();
+  const { contentChanged } = usePlaceOrderSubmission();
   const [open, setOpen] = useState(false);
-  const keepFocusOnChanges = useCallback(
+  const [stoppedBy, setStoppedBy] = useState(contentChanged);
+  const [closedByStop, setClosedByStop] = useState(false);
+  const changeOpen = useCallback((next: boolean) => {
+    setOpen(next);
+    setClosedByStop(false);
+  }, []);
+  const handFocusToChanges = useCallback(
     (event: Event) => {
-      if (lineChanges !== null) {
+      if (closedByStop) {
         event.preventDefault();
+        setClosedByStop(false);
       }
     },
-    [lineChanges],
+    [closedByStop],
   );
-  const [seenChanges, setSeenChanges] = useState(lineChanges);
 
-  if (seenChanges !== lineChanges) {
-    setSeenChanges(lineChanges);
+  if (stoppedBy !== contentChanged) {
+    setStoppedBy(contentChanged);
 
-    if (lineChanges !== null) {
+    if (contentChanged !== null && open) {
       setOpen(false);
+      setClosedByStop(true);
     }
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <AlertDialog onOpenChange={setOpen} open={open}>
+      <AlertDialog onOpenChange={changeOpen} open={open}>
         <AlertDialogTrigger asChild>
           <Button className="w-full" disabled={!orderable} type="button">
             {OPEN_LABEL}
           </Button>
         </AlertDialogTrigger>
-        <AlertDialogContent onCloseAutoFocus={keepFocusOnChanges}>
+        <AlertDialogContent onCloseAutoFocus={handFocusToChanges}>
           <form action={formAction} className="flex flex-col gap-4">
             <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
             <input name={SHOWN_LINES_FIELD} type="hidden" value={shownLines} />
@@ -113,7 +122,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {!open && lineChanges !== null ? <PlaceOrderError /> : null}
+      {open || closedByStop || contentChanged === null ? null : <PlaceOrderError />}
     </div>
   );
 }

@@ -1,15 +1,14 @@
+import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import { formatDecimalMoney } from "@/model/money";
-import type { ProductId } from "@/model/product/product";
 import type { LineChange, LineTerms } from "../../../shown-lines";
 
 /** {@link OrderChanges} の props。 */
 export type OrderChangesProps = {
   /** 画面で見せた内容との違い。 */
   changes: readonly LineChange[];
-  /** 送信したときに画面が見せていた商品の名前。いまのカートから名前を引けない明細に使う。 */
-  shownNames: ReadonlyMap<ProductId, string>;
 };
 
+const LABEL = "変わった内容";
 const UNKNOWN_NAME = "名前を表示できない商品";
 
 /**
@@ -51,15 +50,14 @@ function changeText(change: LineChange): string {
 }
 
 /** 画面で見せた内容との違いを、明細ごとに並べる。 */
-export function OrderChanges({ changes, shownNames }: OrderChangesProps) {
+export function OrderChanges({ changes }: OrderChangesProps) {
   return (
-    <ul className="list-disc space-y-1 pl-5">
-      {changes.map((change) => {
-        const current = change.kind === "removed" ? null : change.name;
-        const name = current ?? shownNames.get(change.productId) ?? UNKNOWN_NAME;
-
-        return <li key={change.productId}>{`${name}: ${changeText(change)}`}</li>;
-      })}
-    </ul>
+    <ScrollArea aria-label={LABEL} className="max-lg:max-h-27" role="group">
+      <ul className="list-disc space-y-1 pl-5">
+        {changes.map((change) => (
+          <li key={change.productId}>{`${change.name ?? UNKNOWN_NAME}: ${changeText(change)}`}</li>
+        ))}
+      </ul>
+    </ScrollArea>
   );
 }

@@ -47,7 +47,6 @@ const NOT_FOUND = lineOf({
 });
 
 describe("orderLinesOf", () => {
-  // ----- 正常系 -----
   it("事情の無い明細を、商品と数量だけにして返す", () => {
     expect(orderLinesOf(cartOf([PURCHASABLE]))).toEqual([
       { productId: PURCHASABLE.productId, quantity: PURCHASABLE.quantity },
@@ -55,14 +54,16 @@ describe("orderLinesOf", () => {
   });
 
   it("値が変わっただけの明細も載せる", () => {
-    expect(orderLinesOf(cartOf([PRICE_INCREASED, PRICE_DECREASED]))).toHaveLength(2);
+    expect(orderLinesOf(cartOf([PRICE_INCREASED, PRICE_DECREASED]))).toEqual([
+      { productId: PRICE_INCREASED.productId, quantity: PRICE_INCREASED.quantity },
+      { productId: PRICE_DECREASED.productId, quantity: PRICE_DECREASED.quantity },
+    ]);
   });
 
   it("空のカートでは何も載せない", () => {
     expect(orderLinesOf(cartOf([]))).toEqual([]);
   });
 
-  // ----- 異常系 -----
   it("買えない事情のある明細を外す", () => {
     const lines = orderLinesOf(cartOf([PURCHASABLE, OUT_OF_STOCK, NOT_FOUND]));
 
@@ -71,27 +72,23 @@ describe("orderLinesOf", () => {
 });
 
 describe("hasExcludedLines", () => {
-  // ----- 正常系 -----
   it("買えない明細があるとき true", () => {
     expect(hasExcludedLines(cartOf([PURCHASABLE, OUT_OF_STOCK]))).toBe(true);
   });
 
-  // ----- 異常系 -----
   it("値が変わっただけの明細は外れる明細に数えない", () => {
     expect(hasExcludedLines(cartOf([PURCHASABLE, PRICE_INCREASED]))).toBe(false);
   });
 });
 
 describe("priceChangedNames", () => {
-  // ----- 正常系 -----
   it("値の変わった明細の名前だけを並べる", () => {
     expect(priceChangedNames(cartOf([PURCHASABLE, PRICE_INCREASED, OUT_OF_STOCK]))).toEqual([
       "ヘッドホン",
     ]);
   });
 
-  // ----- 異常系 -----
-  it("名前を引けない明細は現れない", () => {
-    expect(priceChangedNames(cartOf([NOT_FOUND]))).toEqual([]);
+  it("値が変わっていても、名前を引けない明細は現れない", () => {
+    expect(priceChangedNames(cartOf([{ ...PRICE_INCREASED, name: null }]))).toEqual([]);
   });
 });

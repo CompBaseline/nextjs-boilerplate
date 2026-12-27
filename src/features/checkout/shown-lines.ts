@@ -1,8 +1,6 @@
-import { z } from "zod";
-
-import type { Cart, CartLine } from "@/model/cart/cart";
+import type { CartLine } from "@/model/cart/cart";
 import { hasBlockingIssue } from "@/model/cart/issue-notice";
-import { type ProductId, toProductId } from "@/model/product/product";
+import type { ProductId } from "@/model/product/product";
 
 /** 明細 1 件の、購入の条件。 */
 export type LineTerms = {
@@ -16,6 +14,8 @@ export type LineTerms = {
 export type ShownLine = LineTerms & {
   /** 商品。 */
   readonly productId: ProductId;
+  /** 商品の名前。送信に載った明細には無い。 */
+  readonly name?: string | null;
 };
 
 /** 画面で見せた内容と、いまのカートとの違い 1 件。 */
@@ -38,21 +38,7 @@ export type LineChange =
   /** 見せた明細がカートに残っているが、買えない。 */
   | { readonly kind: "unavailable"; readonly productId: ProductId; readonly name: string | null }
   /** 見せた明細がカートに無い。 */
-  | { readonly kind: "removed"; readonly productId: ProductId };
-
-const shownLinesSchema = z
-  .array(
-    z.strictObject({
-      productId: z.uuid().transform(toProductId),
-      unitPrice: z
-        .string()
-        .max(40)
-        .regex(/^\d+(\.\d+)?$/)
-        .nullable(),
-      quantity: z.int().positive(),
-    }),
-  )
-  .refine((lines) => new Set(lines.map(({ productId }) => productId)).size === lines.length);
+  | { readonly kind: "removed"; readonly productId: ProductId; readonly name: string | null };
 
 /**
  * 明細から、購入の条件だけを取り出す。
@@ -62,6 +48,16 @@ const shownLinesSchema = z
  */
 function termsOf(line: LineTerms): LineTerms {
   return { unitPrice: line.unitPrice, quantity: line.quantity };
+}
+
+/**
+ * 画面で見せた明細のうち、購入に載るものを選ぶ。
+ *
+ * @param lines - 画面で見せている明細
+ * @returns 買えない事情の無い明細
+ */
+export function shownLinesOf(lines: readonly CartLine[]): readonly ShownLine[] {
+  return lines.filter((line) => !hasBlockingIssue(line));
 }
 
 /**
@@ -75,55 +71,35 @@ function termsOf(line: LineTerms): LineTerms {
  */
 export function encodeShownLines(lines: readonly CartLine[]): string {
   return JSON.stringify(
-    lines
-      .filter((line) => !hasBlockingIssue(line))
-      .map((line) => ({ productId: line.productId, ...termsOf(line) })),
+    shownLinesOf(lines).map((line) => ({ productId: line.productId, ...termsOf(line) })),
   );
-}
-
-/**
- * 送信に載った、画面で見せた明細を読む。
- *
- * @param value - 送信された項目の値
- * @returns 読めた明細。値が無い、形が違う、同じ商品が 2 回あるときは null
- */
-export function parseShownLines(value: unknown): readonly ShownLine[] | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-
-  let decoded: unknown;
-
-  try {
-    decoded = JSON.parse(value);
-  } catch {
-    return null;
-  }
-
-  return shownLinesSchema.safeParse(decoded).data ?? null;
 }
 
 /**
  * 画面で見せた明細と、いまのカートとの違いを求める。
  *
  * @param shown - 画面で見せた明細
- * @param cart - いまのカート
+ * @param lines - いまのカートの明細
  * @returns 明細ごとの違い。無ければ空
  */
-export function changesSinceShown(shown: readonly ShownLine[], cart: Cart): readonly LineChange[] {
-  const current = new Map(cart.lines.map((line) => [line.productId, line]));
+export function changesSinceShown(
+  shown: readonly ShownLine[],
+  lines: readonly CartLine[],
+): readonly LineChange[] {
+  const current = new Map(lines.map((line) => [line.productId, line]));
   const known = new Set(shown.map(({ productId }) => productId));
 
   const altered = shown.flatMap((before): LineChange[] => {
     const { productId } = before;
     const line = current.get(productId);
+    const name = line?.name ?? before.name ?? null;
 
     if (line === undefined) {
-      return [{ kind: "removed", productId }];
+      return [{ kind: "removed", productId, name }];
     }
 
     if (hasBlockingIssue(line)) {
-      return [{ kind: "unavailable", productId, name: line.name }];
+      return [{ kind: "unavailable", productId, name }];
     }
 
     return line.unitPrice === before.unitPrice && line.quantity === before.quantity
@@ -132,14 +108,14 @@ export function changesSinceShown(shown: readonly ShownLine[], cart: Cart): read
           {
             kind: "changed",
             productId,
-            name: line.name,
+            name,
             before: termsOf(before),
             after: termsOf(line),
           },
         ];
   });
 
-  const added = cart.lines
+  const added = lines
     .filter((line) => !known.has(line.productId) && !hasBlockingIssue(line))
     .map(
       (line): LineChange => ({

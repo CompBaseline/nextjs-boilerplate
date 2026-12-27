@@ -31,7 +31,6 @@ const meta = {
         after: { unitPrice: "24.99", quantity: 3 },
       },
     ],
-    shownNames: new Map([[REMOVED_ID, "ステンレスボトル"]]),
   },
   decorators: [(Story) => <div className="w-72 text-sm">{Story()}</div>],
 } satisfies Meta<typeof OrderChanges>;
@@ -64,7 +63,7 @@ export const AllKinds: Story = {
         productId: INSUFFICIENT_LINE.productId,
         name: INSUFFICIENT_LINE.name,
       },
-      { kind: "removed", productId: REMOVED_ID },
+      { kind: "removed", productId: REMOVED_ID, name: "ステンレスボトル" },
     ],
   },
 };

@@ -9,6 +9,7 @@ import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponChoice, CouponChoices } from "./coupon-choices";
 
 function firstCouponName(): string {
@@ -45,12 +46,14 @@ const meta = {
   decorators: [
     // 確定の操作を並べ、拒まれた状態を作れるようにする。
     (Story) => (
-      <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
-        <div className="flex max-w-md flex-col gap-4">
-          <Story />
-          <PlaceOrderForm orderable />
-        </div>
-      </PlaceOrderStateProvider>
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
+          <div className="flex max-w-md flex-col gap-4">
+            <Story />
+            <PlaceOrderForm orderable />
+          </div>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>
     ),
   ],
 } satisfies Meta<typeof CouponChoices>;

@@ -12,6 +12,7 @@ vi.mock("../../../actions", () => ({ placeOrderAction }));
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
@@ -20,7 +21,8 @@ import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderError, PlaceOrderSubmit } from "./place-order-submit";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
+import { PlaceOrderError, PlaceOrderSubmit, PlaceOrderUnreadable } from "./place-order-submit";
 
 const LABEL = "注文を確定する";
 
@@ -32,9 +34,11 @@ const LABEL = "注文を確定する";
  */
 function renderSubmit({ orderable = true, fullWidth = false } = {}) {
   return render(
-    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
-      <PlaceOrderForm fullWidth={fullWidth} orderable={orderable} />
-    </PlaceOrderStateProvider>,
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+        <PlaceOrderForm fullWidth={fullWidth} orderable={orderable} />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>,
   );
 }
 
@@ -63,10 +67,12 @@ function SelectNoCouponButton() {
 
 function renderWithCouponChoice() {
   return render(
-    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
-      <PlaceOrderForm fullWidth={false} orderable />
-      <SelectNoCouponButton />
-    </PlaceOrderStateProvider>,
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+        <PlaceOrderForm fullWidth={false} orderable />
+        <SelectNoCouponButton />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>,
   );
 }
 
@@ -78,10 +84,54 @@ function respondWith(state: PlaceOrderFormState) {
   placeOrderAction.mockResolvedValue(state);
 }
 
-const CHANGED: PlaceOrderFormState = {
-  ...failedActionState({ formError: "新しい内容を確かめてください。" }),
-  lineChanges: [{ kind: "removed", productId: EARPHONE_LINE.productId }],
-};
+/** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function stopped(): PlaceOrderFormState {
+  return {
+    status: "error",
+    formError: "新しい内容を確かめてください。",
+    contentChanged: true,
+  };
+}
+
+const REMAINING = ORDERABLE_CART.lines.slice(1);
+const SOLD_OUT = ORDERABLE_CART.lines.map(
+  (line): CartLine => ({ ...line, issues: ["outOfStock"] }),
+);
+
+/** 送信の部品を、画面が取り直した明細で描く木。 */
+function treeOf(lines: readonly CartLine[]) {
+  return (
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={[]} lines={lines}>
+        <PlaceOrderForm fullWidth={false} orderable />
+        <SelectNoCouponButton />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>
+  );
+}
+
+/** 違いで止まり、画面が取り直されたところまで進める。先に結果の定まらない失敗を挟める。 */
+async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}) {
+  if (outcomeOpen) {
+    placeOrderAction.mockResolvedValueOnce(
+      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+    );
+  }
+
+  placeOrderAction.mockResolvedValueOnce(stopped());
+  const view = render(treeOf(ORDERABLE_CART.lines));
+
+  if (outcomeOpen) {
+    await submit();
+    await screen.findByText("いまは確定できません。");
+  }
+
+  await submit();
+  await screen.findByRole("alert");
+  view.rerender(treeOf(lines));
+
+  return view;
+}
 
 beforeEach(() => {
   placeOrderAction.mockReset();
@@ -207,13 +257,10 @@ describe("PlaceOrderError", () => {
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 
-  it("見せた内容との違いで止まったら、確定の失敗とは言わず、違いを並べる", async () => {
-    respondWith(CHANGED);
+  it("見せた内容との違いで止まったら、確定の失敗とは言わず、いま見せている内容との違いを並べる", async () => {
+    await stopWith(REMAINING);
 
-    renderSubmit();
-    await submit();
-
-    expect(await screen.findByText("注文の内容が変わりました")).toBeVisible();
+    expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
     expect(screen.getByText("新しい内容を確かめてください。")).toBeVisible();
     expect(screen.getByRole("listitem")).toHaveTextContent(
       "ワイヤレスイヤホン: カートから無くなりました",
@@ -221,63 +268,49 @@ describe("PlaceOrderError", () => {
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 
-  it("取り直した画面にもう無い商品も、送ったときの名前で出す", async () => {
-    respondWith(CHANGED);
+  it("止まった後にもう一度取り直されたら、並べる違いも、そのときの内容に合わせる", async () => {
+    const { rerender } = await stopWith(REMAINING);
+    rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
 
-    const { rerender } = renderSubmit();
-    await submit();
-    await screen.findByText("注文の内容が変わりました");
-    rerender(
-      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines.slice(1)}>
-        <PlaceOrderForm fullWidth={false} orderable />
-      </PlaceOrderStateProvider>,
-    );
-
-    expect(screen.getByRole("listitem")).toHaveTextContent(EARPHONE_LINE.name);
+    expect(screen.getByRole("listitem")).toHaveTextContent("ワイヤレスイヤホン: $19.99 → $24.99");
   });
 
-  it("取り直した画面から送り直したら、その画面が見せていた名前で出す", async () => {
-    respondWith(CHANGED);
+  it("取り直した内容が見せたものと同じに戻っていたら、理由だけを出す", async () => {
+    await stopWith(ORDERABLE_CART.lines);
 
-    const { rerender } = renderSubmit();
-    rerender(
-      <PlaceOrderStateProvider coupons={[]} lines={[{ ...EARPHONE_LINE, name: "新しい名前" }]}>
-        <PlaceOrderForm fullWidth={false} orderable />
-      </PlaceOrderStateProvider>,
-    );
-    await submit();
-
-    expect(await screen.findByRole("listitem")).toHaveTextContent("新しい名前");
+    expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
   });
 
-  it("名前の無い明細は、名前を表示できない商品として出す", async () => {
-    respondWith(CHANGED);
+  it("買える明細が残らなければ、もう一度の確定を求めず、購入できる商品が無いと言う", async () => {
+    await stopWith(SOLD_OUT);
 
-    render(
-      <PlaceOrderStateProvider coupons={[]} lines={[{ ...EARPHONE_LINE, name: null }]}>
-        <PlaceOrderForm fullWidth={false} orderable />
-      </PlaceOrderStateProvider>,
-    );
-    await submit();
-
-    expect(await screen.findByRole("listitem")).toHaveTextContent("名前を表示できない商品");
+    expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
+    expect(screen.getByText(/購入できる商品がありません/)).toBeVisible();
+    expect(screen.queryByText("新しい内容を確かめてください。")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("前回の結果が分からないまま違いで止まったら、今回は送っていないことと購入履歴を案内する", async () => {
-    placeOrderAction.mockResolvedValueOnce(
-      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
-    );
-    placeOrderAction.mockResolvedValueOnce(CHANGED);
+    await stopWith(REMAINING, { outcomeOpen: true });
 
-    renderSubmit();
-    await submit();
-    await screen.findByText("いまは確定できません。");
-    await submit();
-
-    expect(await screen.findByText(/今回の注文は送っていません。購入履歴で/)).toBeVisible();
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(
+      screen.getByText(
+        /今回の注文は送っていません。購入履歴で前回の注文を確かめてから、もう一度確定してください。$/,
+      ),
+    ).toBeVisible();
     expect(screen.getByRole("listitem")).toHaveTextContent("カートから無くなりました");
-    expect(screen.queryByText("新しい内容を確かめてください。")).not.toBeInTheDocument();
+  });
+
+  it("前回の結果が分からず、買える明細も残らなければ、もう一度の確定を求めない", async () => {
+    await stopWith(SOLD_OUT, { outcomeOpen: true });
+
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(
+      screen.getByText(/今回の注文は送っていません。購入履歴で前回の注文を確かめてください。$/),
+    ).toBeVisible();
+    expect(screen.queryByText(/購入できる商品がありません/)).not.toBeInTheDocument();
   });
 
   it("違いで止まったとき、focus が行き場を失っていれば理由へ移す", async () => {
@@ -292,12 +325,11 @@ describe("PlaceOrderError", () => {
       elsewhere.blur();
     });
     expect(document.body).toHaveFocus();
-    await act(async () => response.resolve(CHANGED));
+    await act(async () => response.resolve(stopped()));
 
-    const reason = await screen.findByText("注文の内容が変わりました");
+    const alert = await screen.findByRole("alert");
 
-    expect(document.body).not.toHaveFocus();
-    expect(document.activeElement).toContainElement(reason);
+    expect(alert.parentElement).toHaveFocus();
   });
 
   it("違いで止まったとき、利用者が別の操作へ移っていれば focus を奪わない", async () => {
@@ -308,18 +340,14 @@ describe("PlaceOrderError", () => {
     await submit();
     const elsewhere = screen.getByRole("button", { name: "クーポンを使わない" });
     act(() => elsewhere.focus());
-    await act(async () => response.resolve(CHANGED));
+    await act(async () => response.resolve(stopped()));
     await screen.findByText("注文の内容が変わりました");
 
     expect(elsewhere).toHaveFocus();
   });
 
   it("違いを並べても a11y 自動検査に違反しない", async () => {
-    respondWith(CHANGED);
-
-    const { container } = renderSubmit();
-    await submit();
-    await screen.findByText("注文の内容が変わりました");
+    const { container } = await stopWith(REMAINING);
 
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -331,6 +359,60 @@ describe("PlaceOrderError", () => {
 
     await submit();
     await screen.findByText("在庫が変わりました。");
+
+    expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe("PlaceOrderUnreadable", () => {
+  function unreadable() {
+    return (
+      <PlaceOrderSubmission>
+        <PlaceOrderUnreadable />
+      </PlaceOrderSubmission>
+    );
+  }
+
+  it("まだ送っていない状態では何も出さない", () => {
+    render(unreadable());
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("違いで止まった後に中身を読めなければ、止まった理由だけを出し、違いは並べない", async () => {
+    const { rerender } = await stopWith(REMAINING);
+    rerender(unreadable());
+
+    expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
+    expect(screen.getByText("新しい内容を確かめてください。")).toBeVisible();
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("前回の結果が分からないまま止まっていれば、購入履歴の確かめだけを案内する", async () => {
+    const { rerender } = await stopWith(REMAINING, { outcomeOpen: true });
+    rerender(unreadable());
+
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(
+      screen.getByText(/今回の注文は送っていません。購入履歴で前回の注文を確かめてください。$/),
+    ).toBeVisible();
+  });
+
+  it("違い以外の失敗の後なら、その理由をそのまま出す", async () => {
+    respondWith(failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }));
+
+    const { rerender } = render(treeOf(ORDERABLE_CART.lines));
+    await submit();
+    await screen.findByText("在庫が変わりました。");
+    rerender(unreadable());
+
+    expect(screen.getByText("注文を確定できませんでした")).toBeVisible();
+    expect(screen.getByText("在庫が変わりました。")).toBeVisible();
+  });
+
+  it("a11y 自動検査に違反しない", async () => {
+    const { container, rerender } = await stopWith(REMAINING);
+    rerender(unreadable());
 
     expect((await axe(container)).violations).toEqual([]);
   });

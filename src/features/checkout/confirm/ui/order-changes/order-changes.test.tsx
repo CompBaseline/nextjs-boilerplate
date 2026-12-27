@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
-import type { ProductId } from "@/model/product/product";
-import { EARPHONE_LINE } from "../../../checkout.fixture";
+import { EARPHONE_LINE, WATCH_LINE } from "../../../checkout.fixture";
 import type { LineChange } from "../../../shown-lines";
 import { OrderChanges } from "./order-changes";
 
@@ -13,8 +13,8 @@ const { productId } = EARPHONE_LINE;
 const NAME = "いまの名前";
 const BASE = { kind: "changed", productId, name: NAME } as const;
 
-function renderChange(change: LineChange, shownNames: ReadonlyMap<ProductId, string> = new Map()) {
-  return render(<OrderChanges changes={[change]} shownNames={shownNames} />);
+function renderChange(change: LineChange) {
+  return render(<OrderChanges changes={[change]} />);
 }
 
 describe("OrderChanges", () => {
@@ -79,38 +79,46 @@ describe("OrderChanges", () => {
     expect(screen.getByRole("listitem")).toHaveTextContent(/^いまの名前: 購入できなくなりました$/);
   });
 
-  it("無くなった明細は、画面が見せていた名前で出す", () => {
-    renderChange({ kind: "removed", productId }, new Map([[productId, "前の名前"]]));
+  it("無くなった明細は、カートから無くなったことを出す", () => {
+    renderChange({ kind: "removed", productId, name: NAME });
 
-    expect(screen.getByRole("listitem")).toHaveTextContent(/^前の名前: カートから無くなりました$/);
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      /^いまの名前: カートから無くなりました$/,
+    );
   });
 
-  it("いまの名前が読めるときは、画面が見せていた名前より優先する", () => {
-    renderChange(
-      { kind: "unavailable", productId, name: NAME },
-      new Map([[productId, "前の名前"]]),
+  it("種類の違う変化を、渡された順に 1 件ずつ並べる", () => {
+    render(
+      <OrderChanges
+        changes={[
+          { kind: "removed", productId, name: "1 つ目" },
+          { kind: "unavailable", productId: WATCH_LINE.productId, name: "2 つ目" },
+        ]}
+      />,
     );
 
-    expect(screen.getByRole("listitem")).toHaveTextContent(/^いまの名前: /);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "1 つ目: カートから無くなりました",
+      "2 つ目: 購入できなくなりました",
+    ]);
   });
 
-  it("いまの名前が読めなければ、画面が見せていた名前で出す", () => {
-    renderChange(
-      { kind: "unavailable", productId, name: null },
-      new Map([[productId, "前の名前"]]),
-    );
+  it("一覧を、キーボードで移れる名前つきの領域に置く", async () => {
+    renderChange({ kind: "removed", productId, name: NAME });
 
-    expect(screen.getByRole("listitem")).toHaveTextContent(/^前の名前: /);
+    await userEvent.tab();
+
+    expect(screen.getByRole("group", { name: "変わった内容" })).toHaveFocus();
   });
 
-  it("どちらの名前も無ければ、名前を表示できない商品と出す", () => {
-    renderChange({ kind: "removed", productId });
+  it("名前が無ければ、名前を表示できない商品と出す", () => {
+    renderChange({ kind: "removed", productId, name: null });
 
     expect(screen.getByRole("listitem")).toHaveTextContent(/^名前を表示できない商品: /);
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = renderChange({ kind: "removed", productId });
+    const { container } = renderChange({ kind: "removed", productId, name: null });
 
     expect((await axe(container)).violations).toEqual([]);
   });

@@ -18,6 +18,7 @@ import { CouponField } from "./ui/coupon-field/coupon-field";
 import { OrderLines } from "./ui/order-lines/order-lines";
 import { OrderSummary } from "./ui/order-summary/order-summary";
 import { PlaceOrderStateProvider } from "./ui/place-order-state/place-order-state";
+import { PlaceOrderError } from "./ui/place-order-submit/place-order-submit";
 import { ShippingCard } from "./ui/shipping-card/shipping-card";
 
 /** `CheckoutConfirmView` の props。 */
@@ -57,41 +58,46 @@ export const CheckoutConfirmView = withScreenSpan(
   ({ cart, profile, coupons, reference }: CheckoutConfirmViewProps) => {
     if (cart.lines.length === 0) {
       return (
-        <div className="flex flex-col items-start gap-4 py-8">
-          <p className="text-muted-foreground">
-            カートに商品が入っていないため、確定できる注文がありません。
-          </p>
-          <Button asChild variant={BUTTON_VARIANT.OUTLINE}>
-            <Link href={PRODUCT_LIST_PATH}>商品を探す</Link>
-          </Button>
-        </div>
+        <PlaceOrderStateProvider coupons={coupons} lines={cart.lines}>
+          <div className="flex flex-col items-start gap-4 py-8">
+            <PlaceOrderError />
+            <p className="text-muted-foreground">
+              カートに商品が入っていないため、確定できる注文がありません。
+            </p>
+            <Button asChild variant={BUTTON_VARIANT.OUTLINE}>
+              <Link href={PRODUCT_LIST_PATH}>商品を探す</Link>
+            </Button>
+          </div>
+        </PlaceOrderStateProvider>
       );
     }
 
     return (
       <PlaceOrderStateProvider coupons={coupons} lines={cart.lines}>
-        <div className="flex flex-col gap-8 pb-40 lg:flex-row lg:items-start lg:pb-0">
-          <div className="flex min-w-0 flex-1 flex-col gap-6">
-            <ShippingCard profile={profile} />
-            <OrderLines lines={cart.lines} />
-            <CouponField coupons={coupons} />
+        <div className="group">
+          <div className="flex flex-col gap-8 pb-40 max-lg:group-has-[[role=alert]]:pb-96 lg:flex-row lg:items-start lg:pb-0">
+            <div className="flex min-w-0 flex-1 flex-col gap-6">
+              <ShippingCard profile={profile} />
+              <OrderLines lines={cart.lines} />
+              <CouponField coupons={coupons} />
+            </div>
+
+            <aside
+              aria-label="お支払い金額"
+              className="hidden w-full rounded-lg border p-4 lg:sticky lg:block lg:w-80"
+              style={{ top: APP_SHELL_HEADER_HEIGHT + APP_SHELL_STICKY_GAP }}
+            >
+              <OrderSummary cart={cart} reference={reference} size="compact" />
+            </aside>
           </div>
 
-          <aside
-            aria-label="お支払い金額"
-            className="hidden w-full rounded-lg border p-4 lg:sticky lg:block lg:w-80"
-            style={{ top: APP_SHELL_HEADER_HEIGHT + APP_SHELL_STICKY_GAP }}
+          <ActionBar
+            className="flex-col items-stretch gap-2 lg:hidden"
+            position={ACTION_BAR_POSITION.FIXED}
           >
             <OrderSummary cart={cart} reference={reference} size="compact" />
-          </aside>
+          </ActionBar>
         </div>
-
-        <ActionBar
-          className="flex-col items-stretch gap-2 lg:hidden"
-          position={ACTION_BAR_POSITION.FIXED}
-        >
-          <OrderSummary cart={cart} reference={reference} size="compact" />
-        </ActionBar>
       </PlaceOrderStateProvider>
     );
   },

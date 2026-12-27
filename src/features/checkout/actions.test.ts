@@ -35,6 +35,7 @@ vi.mock("@/logging/logging.server", () => ({
 
 import { PURCHASE_COUPON_FIELD } from "@/adapters/server/api/purchases";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { toProductId } from "@/model/product/product";
 import { placeOrderAction } from "./actions";
 import {
   BLOCKED_CART,
@@ -43,6 +44,7 @@ import {
   EMPTY_CART,
   ORDERABLE_CART,
   PARTIALLY_ORDERABLE_CART,
+  WATCH_LINE,
 } from "./checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "./form-fields";
 import type { PlaceOrderFormState } from "./form-state";
@@ -51,6 +53,10 @@ import { encodeShownLines } from "./shown-lines";
 const KEY = "0195f0c2-0000-7000-a000-000000000001";
 const PURCHASE_ID = "0195f0c2-0000-7000-9000-000000000001";
 const IDLE: PlaceOrderFormState = idleActionState();
+const ADDED_LINE = {
+  ...EARPHONE_LINE,
+  productId: toProductId("0195f0c2-0000-7000-8000-000000000009"),
+};
 const COUPON_ID = CART_COUPONS[0]?.id ?? "";
 
 function formDataOf(overrides: Readonly<Record<string, string>> = {}): FormData {
@@ -96,20 +102,16 @@ beforeEach(() => {
 
 describe("placeOrderAction", () => {
   // ----- 正常系 -----
-  it("送る明細を、送信の時点のカートから組み直す", async () => {
+  it("送る明細を、画面が送った並びではなく、1 回だけ読んだ送信の時点のカートから組み直す", async () => {
+    getSignedInCart.mockResolvedValue({ ...ORDERABLE_CART, lines: [WATCH_LINE, EARPHONE_LINE] });
+
     await run(formDataOf());
 
-    expect(getSignedInCart).toHaveBeenCalled();
-    expect(createPurchase).toHaveBeenCalledWith(
+    expect(getSignedInCart).toHaveBeenCalledOnce();
+    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
       [
-        {
-          productId: ORDERABLE_CART.lines[0]?.productId,
-          quantity: ORDERABLE_CART.lines[0]?.quantity,
-        },
-        {
-          productId: ORDERABLE_CART.lines[1]?.productId,
-          quantity: ORDERABLE_CART.lines[1]?.quantity,
-        },
+        { productId: WATCH_LINE.productId, quantity: WATCH_LINE.quantity },
+        { productId: EARPHONE_LINE.productId, quantity: EARPHONE_LINE.quantity },
       ],
       KEY,
       null,
@@ -126,12 +128,16 @@ describe("placeOrderAction", () => {
     expect(redirect).toHaveBeenLastCalledWith(expect.any(String), "replace");
   });
 
-  it("買った明細だけをカートから取り除く", async () => {
-    await run(formDataOf());
+  it("買った明細だけをカートから取り除き、買えなかった明細は残す", async () => {
+    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
+
+    await run(
+      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
+    );
 
     expect(removeMyCartItem.mock.calls.map(([productId]) => productId)).toEqual([
-      ORDERABLE_CART.lines[0]?.productId,
-      ORDERABLE_CART.lines[1]?.productId,
+      "0195f0c2-0000-7000-8000-000000000001",
+      "0195f0c2-0000-7000-8000-000000000005",
     ]);
   });
 
@@ -217,49 +223,34 @@ describe("placeOrderAction", () => {
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("画面で見せた単価と違えば送らず、画面を取り直させ、分類を付けずに違いを返す", async () => {
-    getSignedInCart.mockResolvedValue({
-      ...ORDERABLE_CART,
-      lines: [{ ...EARPHONE_LINE, unitPrice: "99.99" }, ...ORDERABLE_CART.lines.slice(1)],
-    });
+  it.each([
+    {
+      label: "単価が変わっていれば",
+      lines: [{ ...EARPHONE_LINE, unitPrice: "99.99" }, WATCH_LINE],
+    },
+    { label: "数量が変わっていれば", lines: [{ ...EARPHONE_LINE, quantity: 1 }, WATCH_LINE] },
+    {
+      label: "一部だけ買えなくなっていれば",
+      lines: [{ ...EARPHONE_LINE, issues: ["outOfStock"] }, WATCH_LINE],
+    },
+    { label: "商品が加わっていれば", lines: [EARPHONE_LINE, WATCH_LINE, ADDED_LINE] },
+    { label: "商品が消えていれば", lines: [WATCH_LINE] },
+    {
+      label: "どれも買えなくなっていれば",
+      lines: ORDERABLE_CART.lines.map((line) => ({ ...line, issues: ["outOfStock"] })),
+    },
+    { label: "カートが空になっていれば", lines: [] },
+  ])("見せた内容から$label送らず、分類を付けずに止まったことを返す", async ({ lines }) => {
+    getSignedInCart.mockResolvedValue({ ...ORDERABLE_CART, lines });
 
-    const { state } = await run(formDataOf());
-
-    expect(state).toStrictEqual({
-      ...failedActionState({
-        formError:
-          "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
-      }),
-      lineChanges: [
-        {
-          kind: "changed",
-          productId: EARPHONE_LINE.productId,
-          name: EARPHONE_LINE.name,
-          before: { unitPrice: "19.99", quantity: 3 },
-          after: { unitPrice: "99.99", quantity: 3 },
-        },
-      ],
+    expect((await run(formDataOf())).state).toStrictEqual({
+      status: "error",
+      formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+      contentChanged: true,
     });
     expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
     expect(createPurchase).not.toHaveBeenCalled();
     expect(removeMyCartItem).not.toHaveBeenCalled();
-  });
-
-  it("見せた明細がどれも買えなくなっていたら送らず、購入できる商品が無いことと違いを返す", async () => {
-    getSignedInCart.mockResolvedValue({
-      ...ORDERABLE_CART,
-      lines: ORDERABLE_CART.lines.map((line) => ({ ...line, issues: ["outOfStock"] })),
-    });
-
-    const { state } = await run(formDataOf());
-
-    expect(state).toMatchObject({
-      formError: expect.stringContaining("購入できる商品がありません"),
-      lineChanges: [{ kind: "unavailable" }, { kind: "unavailable" }],
-      status: "error",
-    });
-    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
-    expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("買える明細が 1 つも無ければ送らない", async () => {
@@ -275,10 +266,10 @@ describe("placeOrderAction", () => {
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("空のカートでも送らない", async () => {
+  it("空のカートを見せていた送信も、購入できる商品が無いとして送らない", async () => {
     getSignedInCart.mockResolvedValue(EMPTY_CART);
 
-    expect((await run(formDataOf())).state).toStrictEqual(
+    expect((await run(formDataOf({ [SHOWN_LINES_FIELD]: "[]" }))).state).toStrictEqual(
       failedActionState({ formError: expect.stringContaining("購入できる商品がありません") }),
     );
     expect(createPurchase).not.toHaveBeenCalled();

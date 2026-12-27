@@ -28,6 +28,7 @@ import {
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
 import { COUPON_ID_FIELD } from "../form-fields";
+import { PlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView } from "./view";
 
 const REJECTED_FORM_ERROR = "選んだクーポンを使えなかったため、注文は確定していません。";
@@ -39,12 +40,14 @@ const LOCKED_MESSAGE =
 
 function viewOf(cart: Cart, coupons: readonly CartCoupon[] | null) {
   return (
-    <CheckoutConfirmView
-      cart={cart}
-      coupons={coupons}
-      profile={PROFILE}
-      reference={SUBTOTAL_REFERENCE}
-    />
+    <PlaceOrderSubmission>
+      <CheckoutConfirmView
+        cart={cart}
+        coupons={coupons}
+        profile={PROFILE}
+        reference={SUBTOTAL_REFERENCE}
+      />
+    </PlaceOrderSubmission>
   );
 }
 
@@ -254,7 +257,43 @@ describe("CheckoutConfirmView", () => {
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
 
+  it("確定の結果が定まらないあいだに読めなくなったら、使わずに注文できるとは言わない", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    const { rerender } = renderView(ORDERABLE_CART, CART_COUPONS);
+    await userEvent.click(asideSubmit());
+    await screen.findByText(LOCKED_MESSAGE);
+    rerender(viewOf(ORDERABLE_CART, null));
+
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
+    expect(screen.queryByText(/クーポンを使わずに注文できます/)).not.toBeInTheDocument();
+  });
+
   // ----- カートが空のとき -----
+  it("確定が違いで止まってカートが空になったら、理由と無くなった商品を、空であることの上に出す", async () => {
+    placeOrderAction.mockResolvedValue({
+      status: "error",
+      formError: "変わりました",
+      contentChanged: true,
+    });
+
+    const { rerender } = renderView();
+    await userEvent.click(asideSubmit());
+    await screen.findAllByText("注文の内容が変わりました");
+    rerender(viewOf(EMPTY_CART, []));
+
+    const reason = screen.getByRole("alert");
+
+    expect(reason).toHaveTextContent("購入できる商品がありません");
+    expect(within(reason).getAllByRole("listitem")).toHaveLength(ORDERABLE_CART.lines.length);
+    expect(
+      reason.compareDocumentPosition(screen.getByText(/確定できる注文がありません/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("カートが空なら、確かめる対象が無いことと商品を探す導線を出す", () => {
     renderView(EMPTY_CART);
 

@@ -16,6 +16,7 @@ import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponEstimate } from "./coupon-estimate";
 
 const LABEL = "クーポン値引き（見込み）";
@@ -45,12 +46,14 @@ function couponAt(index: number): CartCoupon {
 
 function renderEstimate(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
   return render(
-    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
-      <SelectCouponButton couponId={couponAt(0).id} label="1 枚目を選ぶ" />
-      <SelectCouponButton couponId={couponAt(1).id} label="2 枚目を選ぶ" />
-      <SelectCouponButton couponId={null} label="使わない" />
-      <CouponEstimate />
-    </PlaceOrderStateProvider>,
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+        <SelectCouponButton couponId={couponAt(0).id} label="1 枚目を選ぶ" />
+        <SelectCouponButton couponId={couponAt(1).id} label="2 枚目を選ぶ" />
+        <SelectCouponButton couponId={null} label="使わない" />
+        <CouponEstimate />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>,
   );
 }
 

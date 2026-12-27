@@ -23,6 +23,7 @@ import { type CartCoupon, toCouponId } from "@/model/coupon/coupon";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponChoice, CouponChoices, CouponLockedNotice } from "./coupon-choices";
 
 const FIRST: CartCoupon = {
@@ -43,23 +44,27 @@ const LOCKED_MESSAGE =
 /** 選択は送信状態の器が持つ。拒まれた状態を作れるよう、確定の操作も並べる。 */
 function renderChoices() {
   return render(
-    <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
-      <CouponChoices title="クーポン">
-        <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
-        <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
-      </CouponChoices>
-      <PlaceOrderForm orderable />
-    </PlaceOrderStateProvider>,
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
+        <CouponChoices title="クーポン">
+          <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
+          <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
+        </CouponChoices>
+        <PlaceOrderForm orderable />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>,
   );
 }
 
 /** 候補が無いときの案内。結果の定まらない状態を作れるよう、確定の操作も並べる。 */
 function renderNotice() {
   return render(
-    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
-      <CouponLockedNotice title="クーポン" />
-      <PlaceOrderForm orderable />
-    </PlaceOrderStateProvider>,
+    <PlaceOrderSubmission>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+        <CouponLockedNotice title="クーポン" />
+        <PlaceOrderForm orderable />
+      </PlaceOrderStateProvider>
+    </PlaceOrderSubmission>,
   );
 }
 
@@ -272,12 +277,14 @@ describe("CouponChoices", () => {
   // ----- server で描くとき -----
   it("server で描いた時点では欄を操作できない", () => {
     const markup = renderToStaticMarkup(
-      <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
-        <CouponChoices title="クーポン">
-          <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
-          <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
-        </CouponChoices>
-      </PlaceOrderStateProvider>,
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
+          <CouponChoices title="クーポン">
+            <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
+            <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
+          </CouponChoices>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>,
     );
 
     expect(markup).toMatch(/<fieldset[^>]*\sdisabled=""/);
@@ -309,9 +316,11 @@ describe("CouponChoice", () => {
 
     expect(() =>
       render(
-        <PlaceOrderStateProvider coupons={[FIRST]} lines={ORDERABLE_CART.lines}>
-          <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
-        </PlaceOrderStateProvider>,
+        <PlaceOrderSubmission>
+          <PlaceOrderStateProvider coupons={[FIRST]} lines={ORDERABLE_CART.lines}>
+            <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
+          </PlaceOrderStateProvider>
+        </PlaceOrderSubmission>,
       ),
     ).toThrow("CouponChoices の外にクーポンの選択肢を置こうとしました");
 

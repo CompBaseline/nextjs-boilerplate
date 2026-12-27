@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Cart, CartLine } from "@/model/cart/cart";
+import type { CartLine } from "@/model/cart/cart";
 import { toProductId } from "@/model/product/product";
-import {
-  changesSinceShown,
-  encodeShownLines,
-  parseShownLines,
-  type ShownLine,
-} from "./shown-lines";
+import { changesSinceShown, encodeShownLines, type ShownLine, shownLinesOf } from "./shown-lines";
 
 const FIRST_ID = toProductId("0195f0c2-0000-7000-8000-000000000001");
 const SECOND_ID = toProductId("0195f0c2-0000-7000-8000-000000000002");
@@ -25,12 +20,17 @@ function lineOf(overrides: Partial<CartLine> = {}): CartLine {
   };
 }
 
-function cartOf(...lines: readonly CartLine[]): Cart {
-  return { lines, subtotalAmount: 0 };
-}
-
 const SHOWN: ShownLine = { productId: FIRST_ID, unitPrice: "19.99", quantity: 2 };
 const SECOND = lineOf({ productId: SECOND_ID, name: "2 つ目", unitPrice: "5.00", quantity: 1 });
+
+describe("shownLinesOf", () => {
+  it("買えない明細だけを外し、残りは名前ごと順番を変えずに返す", () => {
+    const changed = lineOf({ issues: ["priceIncreased"] });
+    const blocked = lineOf({ issues: ["outOfStock"] });
+
+    expect(shownLinesOf([SECOND, blocked, changed])).toStrictEqual([SECOND, changed]);
+  });
+});
 
 describe("encodeShownLines", () => {
   it("商品と単価と数量だけを、読み戻せる文字列にする", () => {
@@ -43,39 +43,13 @@ describe("encodeShownLines", () => {
       lineOf({ productId: SECOND_ID, issues: ["outOfStock"] }),
     ]);
 
-    expect(parseShownLines(encoded)).toStrictEqual([SHOWN]);
+    expect(JSON.parse(encoded)).toStrictEqual([SHOWN]);
   });
 
   it("単価を読めなかった明細も、読めなかったまま載せる", () => {
-    expect(parseShownLines(encodeShownLines([lineOf({ unitPrice: null })]))).toStrictEqual([
+    expect(JSON.parse(encodeShownLines([lineOf({ unitPrice: null })]))).toStrictEqual([
       { ...SHOWN, unitPrice: null },
     ]);
-  });
-});
-
-describe("parseShownLines", () => {
-  // ----- 正常系 -----
-  it("明細が 1 つも無い一覧は、空の一覧として読む", () => {
-    expect(parseShownLines("[]")).toStrictEqual([]);
-  });
-
-  // ----- 異常系 -----
-  it.each([
-    { label: "値が無い", value: null },
-    { label: "ファイルで届く", value: new File(["[]"], "lines.json") },
-    { label: "JSON ではない", value: "[" },
-    { label: "一覧ではない", value: "{}" },
-    { label: "商品の識別子ではない", value: JSON.stringify([{ ...SHOWN, productId: "absent" }]) },
-    { label: "単価が数ではない", value: JSON.stringify([{ ...SHOWN, unitPrice: "$19.99" }]) },
-    { label: "単価が負", value: JSON.stringify([{ ...SHOWN, unitPrice: "-1" }]) },
-    { label: "単価が長すぎる", value: JSON.stringify([{ ...SHOWN, unitPrice: "1".repeat(41) }]) },
-    { label: "単価が欠けている", value: JSON.stringify([{ productId: FIRST_ID, quantity: 2 }]) },
-    { label: "数量が 0", value: JSON.stringify([{ ...SHOWN, quantity: 0 }]) },
-    { label: "数量が整数ではない", value: JSON.stringify([{ ...SHOWN, quantity: 1.5 }]) },
-    { label: "知らない項目がある", value: JSON.stringify([{ ...SHOWN, name: "1 つ目" }]) },
-    { label: "同じ商品が 2 回ある", value: JSON.stringify([SHOWN, { ...SHOWN, quantity: 1 }]) },
-  ])("$label ときは null を返す", ({ value }) => {
-    expect(parseShownLines(value)).toBeNull();
   });
 });
 
@@ -83,11 +57,11 @@ describe("changesSinceShown", () => {
   it("商品と単価と数量が同じなら、並び順や名前が違っても違いは無い", () => {
     const shown = [SHOWN, { productId: SECOND_ID, unitPrice: "5.00", quantity: 1 }];
 
-    expect(changesSinceShown(shown, cartOf(SECOND, lineOf({ name: "別の名前" })))).toEqual([]);
+    expect(changesSinceShown(shown, [SECOND, lineOf({ name: "別の名前" })])).toEqual([]);
   });
 
   it("単価が違う明細は、前と今の条件を返す", () => {
-    expect(changesSinceShown([SHOWN], cartOf(lineOf({ unitPrice: "24.99" })))).toStrictEqual([
+    expect(changesSinceShown([SHOWN], [lineOf({ unitPrice: "24.99" })])).toStrictEqual([
       {
         kind: "changed",
         productId: FIRST_ID,
@@ -99,7 +73,7 @@ describe("changesSinceShown", () => {
   });
 
   it("数量が違う明細は、前と今の条件を返す", () => {
-    expect(changesSinceShown([SHOWN], cartOf(lineOf({ quantity: 3 })))).toStrictEqual([
+    expect(changesSinceShown([SHOWN], [lineOf({ quantity: 3 })])).toStrictEqual([
       {
         kind: "changed",
         productId: FIRST_ID,
@@ -111,19 +85,19 @@ describe("changesSinceShown", () => {
   });
 
   it("見せた明細が買えなくなっていたら、単価や数量が同じでも買えないと返す", () => {
-    expect(changesSinceShown([SHOWN], cartOf(lineOf({ issues: ["outOfStock"] })))).toStrictEqual([
+    expect(changesSinceShown([SHOWN], [lineOf({ issues: ["outOfStock"] })])).toStrictEqual([
       { kind: "unavailable", productId: FIRST_ID, name: "1 つ目" },
     ]);
   });
 
   it("見せた明細がカートに無ければ、無くなったと返す", () => {
-    expect(changesSinceShown([SHOWN], cartOf())).toStrictEqual([
-      { kind: "removed", productId: FIRST_ID },
+    expect(changesSinceShown([SHOWN], [])).toStrictEqual([
+      { kind: "removed", productId: FIRST_ID, name: null },
     ]);
   });
 
   it("見せていない明細が購入に載るなら、加わったと返す", () => {
-    expect(changesSinceShown([SHOWN], cartOf(lineOf(), SECOND))).toStrictEqual([
+    expect(changesSinceShown([SHOWN], [lineOf(), SECOND])).toStrictEqual([
       {
         kind: "added",
         productId: SECOND_ID,
@@ -136,6 +110,47 @@ describe("changesSinceShown", () => {
   it("見せていない明細が買えないものなら、違いに数えない", () => {
     const blocked = { ...SECOND, issues: ["outOfStock"] } satisfies CartLine;
 
-    expect(changesSinceShown([SHOWN], cartOf(lineOf(), blocked))).toEqual([]);
+    expect(changesSinceShown([SHOWN], [lineOf(), blocked])).toEqual([]);
+  });
+
+  it.each([
+    {
+      label: "いまの名前が読めれば、見せたときの名前より優先する",
+      now: "今の名前",
+      name: "今の名前",
+    },
+    { label: "いまの名前が読めなければ、見せたときの名前を使う", now: null, name: "前の名前" },
+  ])("$label", ({ now, name }) => {
+    const current = lineOf({ name: now, issues: ["outOfStock"] });
+
+    expect(changesSinceShown([{ ...SHOWN, name: "前の名前" }], [current])).toStrictEqual([
+      { kind: "unavailable", productId: FIRST_ID, name },
+    ]);
+  });
+
+  it("無くなった明細は、見せたときの名前で返す", () => {
+    expect(changesSinceShown([{ ...SHOWN, name: "前の名前" }], [])).toStrictEqual([
+      { kind: "removed", productId: FIRST_ID, name: "前の名前" },
+    ]);
+  });
+
+  it("種類の違う変化が重なっても、それぞれを 1 件ずつ、見せた順、加わったものの順に返す", () => {
+    const thirdId = toProductId("0195f0c2-0000-7000-8000-000000000003");
+    const fourthId = toProductId("0195f0c2-0000-7000-8000-000000000004");
+    const shown = [SHOWN, { ...SHOWN, productId: thirdId }, { ...SHOWN, productId: fourthId }];
+    const current = [
+      SECOND,
+      lineOf({ productId: fourthId, issues: ["outOfStock"] }),
+      lineOf({ unitPrice: "24.99", quantity: 3 }),
+    ];
+
+    expect(
+      changesSinceShown(shown, current).map(({ kind, productId }) => [kind, productId]),
+    ).toEqual([
+      ["changed", FIRST_ID],
+      ["removed", thirdId],
+      ["unavailable", fourthId],
+      ["added", SECOND_ID],
+    ]);
   });
 });

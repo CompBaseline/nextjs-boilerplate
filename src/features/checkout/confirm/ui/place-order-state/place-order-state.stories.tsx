@@ -4,10 +4,19 @@ import { mocked, userEvent, within } from "storybook/test";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import { placeOrderAction } from "../../../actions";
-import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
+import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import type { PlaceOrderFormState } from "../../../form-state";
-import { PlaceOrderError, PlaceOrderSubmit } from "../place-order-submit/place-order-submit";
+import {
+  PlaceOrderSubmission,
+  usePlaceOrderSubmission,
+} from "../place-order-submission/place-order-submission";
+import {
+  PlaceOrderError,
+  PlaceOrderSubmit,
+  PlaceOrderUnreadable,
+} from "../place-order-submit/place-order-submit";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
 
 /** 送信先は器が配る。実画面と同じく、姿ごとの form が同じ送信先を指す。 */
@@ -24,33 +33,70 @@ function OrderForm({ children, label }: { children?: ReactNode; label: string })
 
 /** 画面に 1 つだけ置いた送信状態が、2 か所の姿へ同じように届くことを見るための並び。 */
 function TwoPlaces() {
+  const { orderable } = usePlaceOrderState();
+
   return (
     <div className="flex flex-col gap-6">
       <OrderForm label="脇に貼り付く姿">
-        <PlaceOrderSubmit fullWidth label="注文を確定する" orderable />
+        <PlaceOrderSubmit fullWidth label="注文を確定する" orderable={orderable} />
       </OrderForm>
       <OrderForm label="下端に固定する帯">
-        <PlaceOrderSubmit label="注文を確定する" orderable />
+        <PlaceOrderSubmit label="注文を確定する" orderable={orderable} />
       </OrderForm>
       <PlaceOrderError />
     </div>
   );
 }
 
-const PRICE_CHANGED: PlaceOrderFormState = {
-  ...failedActionState({
-    formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
-  }),
-  lineChanges: [
-    {
-      kind: "changed",
-      productId: EARPHONE_LINE.productId,
-      name: EARPHONE_LINE.name,
-      before: { unitPrice: "19.99", quantity: 3 },
-      after: { unitPrice: "24.99", quantity: 3 },
-    },
-  ],
+const STOPPED: PlaceOrderFormState = {
+  status: "error",
+  formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+  contentChanged: true,
 };
+
+const NO_RESPONSE: PlaceOrderFormState = {
+  status: "error",
+  formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
+  kind: ErrorKind.UNAVAILABLE,
+};
+
+/** 確定が止まった後の取り直しを再現する。止まったら、明細を `refetched` に替える。 */
+function Refetched({
+  children,
+  refetched,
+}: {
+  children: ReactNode;
+  refetched: readonly CartLine[];
+}) {
+  const { contentChanged } = usePlaceOrderSubmission();
+
+  return (
+    <PlaceOrderStateProvider
+      coupons={[]}
+      lines={contentChanged === null ? ORDERABLE_CART.lines : refetched}
+    >
+      {children}
+    </PlaceOrderStateProvider>
+  );
+}
+
+/** 止まった後の取り直しに失敗した画面を再現する。止まったら、中身を結果の表示だけに替える。 */
+function RefetchFailed() {
+  const { contentChanged } = usePlaceOrderSubmission();
+
+  return contentChanged === null ? (
+    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+      <TwoPlaces />
+    </PlaceOrderStateProvider>
+  ) : (
+    <PlaceOrderUnreadable />
+  );
+}
+
+const PRICE_CHANGED = [{ ...EARPHONE_LINE, unitPrice: "24.99" }, WATCH_LINE];
+const SOLD_OUT = ORDERABLE_CART.lines.map(
+  (line): CartLine => ({ ...line, issues: ["outOfStock"] }),
+);
 
 const meta = {
   title: "Features/Checkout/Confirm/PlaceOrderState",
@@ -73,7 +119,13 @@ const meta = {
     lines: ORDERABLE_CART.lines,
     children: <TwoPlaces />,
   },
-  decorators: [(Story) => <div className="max-w-md">{Story()}</div>],
+  decorators: [
+    (Story) => (
+      <PlaceOrderSubmission>
+        <div className="max-w-md">{Story()}</div>
+      </PlaceOrderSubmission>
+    ),
+  ],
 } satisfies Meta<typeof PlaceOrderStateProvider>;
 
 export default meta;
@@ -189,8 +241,13 @@ export const ResendConflicted: Story = {
 
 /** 見せた内容がカートと違い、注文を送らなかった状態。違いを並べ、もう一度確定できる。 */
 export const ContentChanged: Story = {
+  render: () => (
+    <Refetched refetched={PRICE_CHANGED}>
+      <TwoPlaces />
+    </Refetched>
+  ),
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(PRICE_CHANGED);
+    mocked(placeOrderAction).mockResolvedValue(STOPPED);
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -205,9 +262,14 @@ export const ContentChanged: Story = {
 
 /** 前回の結果が分からないまま送り直したが、見せた内容がカートと違い、今回は送らなかった状態。 */
 export const ContentChangedWhileOutcomeOpen: Story = {
+  render: () => (
+    <Refetched refetched={PRICE_CHANGED}>
+      <TwoPlaces />
+    </Refetched>
+  ),
   beforeEach: () => {
     mocked(placeOrderAction)
-      .mockResolvedValue(PRICE_CHANGED)
+      .mockResolvedValue(STOPPED)
       .mockResolvedValueOnce(
         failedActionState({
           formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
@@ -225,5 +287,43 @@ export const ContentChangedWhileOutcomeOpen: Story = {
     await userEvent.click(first);
     await canvas.findByText(/今回の注文は送っていません/);
     first.focus();
+  },
+};
+
+/** 前回の結果が分からないまま送り直したが、どの商品も買えなくなっていた状態。もう一度の確定は求めない。 */
+export const NothingToOrderWhileOutcomeOpen: Story = {
+  render: () => (
+    <Refetched refetched={SOLD_OUT}>
+      <TwoPlaces />
+    </Refetched>
+  ),
+  beforeEach: () => {
+    mocked(placeOrderAction).mockResolvedValue(STOPPED).mockResolvedValueOnce(NO_RESPONSE);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+
+    await userEvent.click(first);
+    await canvas.findByText(/ただいま処理できません/);
+    await userEvent.click(first);
+    await canvas.findByText(/今回の注文は送っていません/);
+  },
+};
+
+/** 違いで止まったが、その後の取り直しに失敗した状態。止まった理由だけを残し、違いは並べない。 */
+export const RefetchFailedAfterChange: Story = {
+  render: () => <RefetchFailed />,
+  beforeEach: () => {
+    mocked(placeOrderAction).mockResolvedValue(STOPPED);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+
+    await userEvent.click(first);
+    await canvas.findByText("注文の内容が変わりました");
   },
 };

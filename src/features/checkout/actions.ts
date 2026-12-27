@@ -19,14 +19,13 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type { PurchaseOrderLine } from "@/model/purchase/purchase";
 import { CHECKOUT_PATH } from "./facade/paths/paths";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "./form-fields";
-import type { PlaceOrderFormState } from "./form-state";
+import { NOTHING_TO_ORDER_MESSAGE, type PlaceOrderFormState } from "./form-state";
 import { orderLinesOf } from "./order";
+import { parseShownLines } from "./parse-shown-lines";
 import { purchaseCompletePath } from "./paths";
-import { changesSinceShown, parseShownLines } from "./shown-lines";
+import { changesSinceShown } from "./shown-lines";
 
 const INVALID_REQUEST_MESSAGE = "画面を開き直してから、もう一度お試しください。";
-const NOTHING_TO_ORDER_MESSAGE =
-  "購入できる商品がありません。カートの内容を確かめてから、もう一度お試しください。";
 const CONFLICT_MESSAGE =
   "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。";
 const CONTENT_CHANGED_MESSAGE =
@@ -144,8 +143,8 @@ async function removeOrderedLines(lines: readonly PurchaseOrderLine[]): Promise<
  * 購入を確定する。
  *
  * @remarks
- * **画面で見せた明細といまのカートが 1 つでも違えば、送りません。** 画面を取り直させ、違いを付けて
- * 返します（[機能要件](../../../docs/spec/route/shop/checkout/page.function.md#line-items-included-in-the-purchase)）。
+ * **画面で見せた明細といまのカートが 1 つでも違えば、送りません。** 画面を取り直させ、違いで
+ * 止まったことだけを返します（[機能要件](../../../docs/spec/route/shop/checkout/page.function.md#line-items-included-in-the-purchase)）。
  *
  * **冪等キーは送信に載った値をそのまま接続先へ渡します。** 鍵を作り、いつ新しくするかは画面が
  * 決めます。
@@ -182,17 +181,11 @@ export async function placeOrderAction(
   }
 
   const lines = orderLinesOf(cart);
-  const lineChanges = changesSinceShown(shownLines, cart);
 
-  if (cart.lines.length > 0 && lineChanges.length > 0) {
+  if (changesSinceShown(shownLines, cart.lines).length > 0) {
     revalidatePath(CHECKOUT_PATH);
 
-    return {
-      ...failedActionState({
-        formError: lines.length === 0 ? NOTHING_TO_ORDER_MESSAGE : CONTENT_CHANGED_MESSAGE,
-      }),
-      lineChanges,
-    };
+    return { status: "error", formError: CONTENT_CHANGED_MESSAGE, contentChanged: true };
   }
 
   if (lines.length === 0) {

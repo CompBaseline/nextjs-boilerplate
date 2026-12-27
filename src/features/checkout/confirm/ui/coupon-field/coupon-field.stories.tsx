@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
+import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponField } from "./coupon-field";
 
 const meta = {
@@ -25,12 +26,14 @@ const meta = {
   decorators: [
     // 確定の操作を並べ、選んだ値が送信に載ることも確かめられるようにする。
     (Story, { args }) => (
-      <PlaceOrderStateProvider coupons={args.coupons ?? null} lines={ORDERABLE_CART.lines}>
-        <div className="flex max-w-md flex-col gap-4">
-          <Story />
-          <PlaceOrderForm orderable />
-        </div>
-      </PlaceOrderStateProvider>
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={args.coupons ?? null} lines={ORDERABLE_CART.lines}>
+          <div className="flex max-w-md flex-col gap-4">
+            <Story />
+            <PlaceOrderForm orderable />
+          </div>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>
     ),
   ],
 } satisfies Meta<typeof CouponField>;
