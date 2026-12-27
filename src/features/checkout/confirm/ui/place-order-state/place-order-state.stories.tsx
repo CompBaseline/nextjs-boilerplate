@@ -5,6 +5,7 @@ import { mocked, userEvent, within } from "storybook/test";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { placeOrderAction } from "../../../actions";
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import type { PlaceOrderFormState } from "../../../form-state";
@@ -21,10 +22,11 @@ import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state
 
 /** 送信先は器が配る。実画面と同じく、姿ごとの form が同じ送信先を指す。 */
 function OrderForm({ children, label }: { children?: ReactNode; label: string }) {
-  const { formAction } = usePlaceOrderState();
+  const { formAction, idempotencyKey } = usePlaceOrderState();
 
   return (
     <form action={formAction} className="flex flex-col gap-2 rounded-md border p-4">
+      <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
       <p className="text-muted-foreground text-sm">{label}</p>
       {children}
     </form>
@@ -247,7 +249,7 @@ export const ContentChanged: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(STOPPED);
+    mocked(placeOrderAction).mockImplementation(async () => ({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -256,7 +258,6 @@ export const ContentChanged: Story = {
 
     await userEvent.click(first);
     await canvas.findByText("注文の内容が変わりました");
-    first.focus();
   },
 };
 
@@ -269,7 +270,7 @@ export const ContentChangedWhileOutcomeOpen: Story = {
   ),
   beforeEach: () => {
     mocked(placeOrderAction)
-      .mockResolvedValue(STOPPED)
+      .mockImplementation(async () => ({ ...STOPPED }))
       .mockResolvedValueOnce(
         failedActionState({
           formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
@@ -286,7 +287,6 @@ export const ContentChangedWhileOutcomeOpen: Story = {
     await canvas.findByText(/ただいま処理できません/);
     await userEvent.click(first);
     await canvas.findByText(/今回の注文は送っていません/);
-    first.focus();
   },
 };
 
@@ -298,7 +298,9 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(STOPPED).mockResolvedValueOnce(NO_RESPONSE);
+    mocked(placeOrderAction)
+      .mockImplementation(async () => ({ ...STOPPED }))
+      .mockResolvedValueOnce(NO_RESPONSE);
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -316,7 +318,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
 export const RefetchFailedAfterChange: Story = {
   render: () => <RefetchFailed />,
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(STOPPED);
+    mocked(placeOrderAction).mockImplementation(async () => ({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

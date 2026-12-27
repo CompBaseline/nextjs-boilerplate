@@ -361,6 +361,13 @@ describe("PlaceOrderError", () => {
     expect(screen.queryByText(/購入できる商品がありません/)).not.toBeInTheDocument();
   });
 
+  it("違いで止まったら、もう一度確定できるときも、理由へ focus を移す", async () => {
+    await stopWith(REMAINING);
+
+    expect(screen.getByRole("button", { name: LABEL })).toBeEnabled();
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+  });
+
   it("違いで止まったとき、focus が行き場を失っていれば理由へ移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
     placeOrderAction.mockReturnValue(response.promise);
