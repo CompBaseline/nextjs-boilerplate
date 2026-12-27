@@ -386,7 +386,7 @@ export default [
   {
     // 要求を直に受け、アプリの中への行き先を返す場所にだけ当てる。`src/proxy.ts` の redirect は、
     // Next.js が相対パスに直して返す。test は、要求の URL を作る側である。
-    files: ["src/app/**/route.ts", "src/app/**/route.dev.ts", "src/adapters/server/**/*.ts"],
+    files: ["src/app/**/*.ts", "src/adapters/server/**/*.ts"],
     ignores: ["src/**/*.test.ts"],
     rules: {
       "project-rules/no-request-url-base": "error",
