@@ -51,7 +51,7 @@ export type Check = {
 export type Status = { readonly context: string; readonly state: string };
 
 /** job の中の step。 */
-export type Step = { readonly job: string; readonly name: string };
+type Step = { readonly job: string; readonly name: string };
 
 /** 走査をする workflow と、その結果の検査。 */
 export type Scan = {
