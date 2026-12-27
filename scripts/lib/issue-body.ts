@@ -40,8 +40,8 @@ export type IssueEvidence =
    * （週次は公開済みの issue から `## <節>` を拾い直す）、`#12` のような参照も死にます。
    * 道具の出力と違って、この散文は**読まれること自体が用途**です。
    *
-   * 代わりに、公開の面で**取り消せない 2 つ**だけを潰します —— mention と、他スレッドを
-   * 指す生のリンクです。どちらも上流へ通知や逆参照を残し、本文を後から直しても取り消せません。
+   * 代わりに、公開の面で**取り消せないもの**だけを潰します —— mention と、他スレッドを指す
+   * リンクと短縮形です。どれも上流へ通知や逆参照を残し、本文を後から直しても取り消せません。
    * 見た目が崩れるだけの記法は潰しません。
    */
   | { readonly kind: "model-prose"; readonly text: string };
@@ -61,50 +61,95 @@ export type IssueBodyInput = {
 /** 道具の出力へ掛ける字下げ。 */
 const TOOL_OUTPUT_INDENT = "    ";
 
-/**
- * mention として解釈される綴り。
- *
- * @remarks
- * GitHub の利用者名は英数と `-` で、`-` は端に置けません。直前が語の文字・バッククォート・
- * `/` のときは外します —— メールアドレス、既にコードスパンへ入れたもの、パスの一部を
- * 二重に囲まないためです。
- */
-const MENTION = /(^|[^\w`/])@([A-Za-z\d](?:[A-Za-z\d-]{0,37}[A-Za-z\d])?)\b/g;
-
 /** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
 const THREAD_URL =
   /(?:https?:\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
 
 /**
- * 他のリポジトリのスレッドを指す短縮形。`所有者/リポジトリ#番号` と `名前#番号`。
+ * 参照を探す単位になる、1 続きの語。URL か、参照を綴れる文字の並び。
  *
  * @remarks
- * 打ち消しの記号が挟まる形も含みます。パスや URL の途中と、名前の付かない `#12` は外します。
- *
- * 続けて書かれた語まで含めます —— 番号だけを囲むと、残りの語が囲みの外で新しい語の始まりに
- * なります。
+ * 参照の前後に何が続くかを場合分けしないために、綴れる文字が続くかぎりを 1 語とします。
  */
-export const THREAD_SHORTHAND =
-  /(?<![\w./&#-])(?:\w[\w\\-]*\/)?[\w.][\w.\\-]*#\d+(?:[\w@./#-]*\w)?/g;
+const WORD = /((?:https?:\/\/|www\.)[!#-'*-;=?-Z\\^_a-~]+|(?:\\[!-_a-~]|[\w@./#-])+)/gi;
+
+/** GitHub が自動でリンクする URL の始まり。 */
+const URL_HEAD = /^(?:https?:\/\/|www\.)/i;
+
+/** 後に続くバッククォートを取り込む末尾。別のコードスパンか、空白の無いまま続く URL。 */
+const ABSORBING_TAIL = /`$|(?:https?:\/\/|www\.)\S*$/i;
+
+/** mention か、他のスレッドを指す短縮形（`owner/repo#12`・`name#12`）を含む語。名前の無い `#12` は含まない。 */
+const REFERENCE = /(?<![A-Za-z\d])@[A-Za-z\d]|\w\\*#\d|\/[\w.\\-]+#\d/;
+
+/** 行の中で閉じるコードスパン。 */
+const CODE_SPAN = /(?<!\\)((`+)(?!`).*?[^`]\2(?!`))/;
+
+/** 参照を囲みの外へ出しうる記法。打ち消し済みの記号は、もう一度は打ち消さない。 */
+const LOOSE_MARKUP = /\\[!-~]|`|~{3,}|[<&]/g;
+
+/** 字下げの無いコードフェンスの始まり。 */
+const FENCE_OPEN = /^(?:(`{3,})[^`]*|(~{3,}).*)$/;
 
 /**
- * 他スレッドへの生のリンクを、逆参照の残らない `redirect.github.com` へ寄せる。
+ * 他スレッドへの生のリンクを `redirect.github.com` へ寄せ、参照を含む語をコードスパンへ入れる。
  *
- * @param text - このリポジトリが書いていない散文
- * @returns リンクの行き先が同じで、上流に跡を残さない形
+ * @remarks
+ * `redirect.github.com` は `github.com` の subdomain で、同じ先へ 301 します。読み手には届き、
+ * GitHub は autolink しないので逆参照が残りません。
+ *
+ * コードスパンが途切れないよう、`plain` は残りの文のバッククォートを打ち消して返します。
+ *
+ * @param text - このリポジトリが書いていない散文。コードスパンを含まない部分
+ * @param plain - 参照を含まない部分の描き方
+ * @returns 通知も逆参照も起こさない形
  */
-export function redirectThreadLinks(text: string): string {
-  return text.replace(THREAD_URL, "https://redirect.github.com/$1");
+export function drawReferences(text: string, plain: (part: string) => string): string {
+  return text
+    .replace(THREAD_URL, "https://redirect.github.com/$1")
+    .split(WORD)
+    .map((part, at) => (at % 2 === 1 && REFERENCE.test(part) ? `\`${part}\`` : plain(part)))
+    .join("");
+}
+
+/**
+ * 散文の 1 行を描く。
+ *
+ * @param line - コードフェンスの外の行
+ * @returns 行の中だけでコードスパンが閉じ、参照がその外に残らない形
+ */
+function drawProseLine(line: string): string {
+  const literal = (part: string) =>
+    URL_HEAD.test(part)
+      ? part
+      : part.replace(LOOSE_MARKUP, (mark) =>
+          mark.startsWith("\\") ? mark : mark.replace(/./g, "\\$&"),
+        );
+
+  let before = "";
+
+  return line
+    .split(CODE_SPAN)
+    .filter((_, at) => at % 3 !== 2)
+    .map((part, at) => {
+      const drawn = at % 2 === 1 ? part : drawReferences(part, literal);
+      const gap = drawn.startsWith("`") && ABSORBING_TAIL.test(before) ? " " : "";
+      before = drawn;
+
+      return `${gap}${drawn}`;
+    })
+    .join("");
 }
 
 /**
  * このリポジトリが書いていない散文から、公開の面で取り消せないものだけを外す。
  *
  * @remarks
- * mention はコードスパンへ入れて通知を殺し、名前は読めるまま残します。他スレッドへの生の
- * リンクは `redirect.github.com` へ寄せます —— `github.com` の subdomain で同じ先へ 301 する
- * ので読み手には届き、GitHub は autolink しないので逆参照が残りません。`owner/repo#12` のような
- * 短縮形はコードスパンへ入れます。
+ * mention と、`owner/repo#12` のような短縮形は、必ずコードスパンへ入れます。名前は読めるまま
+ * 残ります。他スレッドへの生のリンクは `redirect.github.com` へ寄せます（{@link drawReferences}）。
+ *
+ * コードスパンとコードフェンスの外側を取り違えないよう、閉じていないものは閉じるか打ち消し、
+ * HTML も文字として描かせます。
  *
  * **同じリポジトリを指す `#12` は触りません。**それは読み手に辿らせるための参照で、
  * このリポジトリの中に閉じています。
@@ -113,31 +158,22 @@ export function redirectThreadLinks(text: string): string {
  * @returns 公開の面へ載せてよい形
  */
 export function drawModelProse(text: string): string {
-  const drawn = redirectThreadLinks(
-    text.replace(MENTION, (_match, before: string, name: string) => `${before}\`@${name}\``),
-  );
+  let fence = "";
+  const lines = text.split(/\r\n?|\n/).map((line) => {
+    if (fence !== "") {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (closing?.startsWith(fence)) fence = "";
 
-  // 本文に無い長さで囲む。既にコードスパンの中にある短縮形を囲んでも、外側のスパンが途切れない。
-  const fence = fenceFor(drawn);
+      return line;
+    }
 
-  return drawn.replace(THREAD_SHORTHAND, (reference: string, at: number) => {
-    const before = /[`\\]/.test(drawn.charAt(at - 1)) ? " " : "";
-    const after = drawn.charAt(at + reference.length) === "`" ? " " : "";
+    const [, backticks, tildes] = FENCE_OPEN.exec(line) ?? [];
+    fence = backticks ?? tildes ?? "";
 
-    return `${before}${fence}${reference}${fence}${after}`;
+    return fence === "" ? drawProseLine(line) : line;
   });
-}
 
-/**
- * 文字列に現れない長さの、コードスパンの囲みを作る。
- *
- * @param text - 囲みを置く文字列
- * @returns 中の最も長い連なりより 1 つ長いバッククォート
- */
-function fenceFor(text: string): string {
-  const longest = [...text.matchAll(/`+/g)].reduce((most, [run]) => Math.max(most, run.length), 0);
-
-  return "`".repeat(longest + 1);
+  return [...lines, ...(fence === "" ? [] : [fence])].join("\n");
 }
 
 /**
@@ -154,7 +190,8 @@ function fenceFor(text: string): string {
  */
 export function drawToolOutputInline(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim() || "(空)";
-  const fence = fenceFor(flat);
+  const longest = Math.max(0, ...[...flat.matchAll(/`+/g)].map((run) => run[0].length));
+  const fence = "`".repeat(longest + 1);
   const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
 
   return `${fence}${pad}${flat}${pad}${fence}`;

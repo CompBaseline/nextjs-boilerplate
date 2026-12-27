@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   composeIssueBody,
   drawModelProse,
+  drawReferences,
   drawToolOutputInline,
-  redirectThreadLinks,
 } from "./issue-body";
 
 describe("composeIssueBody", () => {
@@ -141,40 +141,51 @@ describe("drawModelProse", () => {
     );
   });
 
-  it.each(["vercel/next.js#1", "octocat#26", "PR#12", "o\\/r\\#1"])(
-    "短縮形 %s を、読めるままコードスパンへ入れる",
+  it.each(["@octocat", "@types/node", "vercel/next.js#1", "octocat#26", "PR#12", "../o/r#1"])(
+    "%s を、前後に何があっても読めるままコードスパンへ入れる",
     (reference) => {
       expect(drawModelProse(`前は${reference} と (${reference})`)).toBe(
         `前は\`${reference}\` と (\`${reference}\`)`,
       );
+      expect(drawModelProse(`**${reference}**<b>${reference}`)).toBe(
+        `**\`${reference}\`**\\<b>\`${reference}\``,
+      );
     },
   );
 
-  it("短縮形に続けて書かれた語も、同じコードスパンへ入れる", () => {
-    expect(drawModelProse("o/r#1@octocat、a#1/b#2。")).toBe("`o/r#1@octocat`、`a#1/b#2`。");
-  });
-
-  it("コードスパンの中の短縮形を囲んでも、外側のスパンを途切れさせない", () => {
-    expect(drawModelProse("`見る o/r#1 を` と `o/r#2`")).toBe(
-      "`見る ``o/r#1`` を` と ` ``o/r#2`` `",
-    );
-  });
-
-  it("打ち消しの記号の直後でも、短縮形の囲みを効かせる", () => {
-    expect(drawModelProse("\\o/r#1")).toBe("\\ `o/r#1`");
-  });
-
-  // ----- 異常系 -----
-  it("URL とパスの途中、名前の付かない番号を、短縮形として囲まない", () => {
-    const text = "https://example.test/a/b#12 と ./a/b#12 と #12 と &#12;";
+  it("閉じたコードスパンとコードフェンスの中は、書かれたまま残す", () => {
+    const text = "`a @octocat` と ``b ` o/r#1``\n\n```ts\n@octocat `\n```\n\n~~~\no/r#1\n~~~";
 
     expect(drawModelProse(text)).toBe(text);
   });
 
-  it("mention でないものを mention として囲まない", () => {
-    expect(drawModelProse("a@example.test / `@octocat` / path/@scope")).toBe(
-      "a@example.test / `@octocat` / path/@scope",
+  it("閉じていないコードフェンスを閉じる", () => {
+    expect(drawModelProse("````ts\n```\n@octocat")).toBe("````ts\n```\n@octocat\n````");
+  });
+
+  // ----- 異常系 -----
+  it("参照でないものを囲まない", () => {
+    const text = "a@example.test / #12 / o/r / @ / https://example.test/a?b=1&c=2";
+
+    expect(drawModelProse(text)).toBe(text);
+  });
+
+  it("行の中で閉じないバッククォートを、囲みとして数えない", () => {
+    expect(drawModelProse("a ` b @octocat\n`c` @octocat")).toBe(
+      "a \\` b `@octocat`\n`c` `@octocat`",
     );
+    expect(drawModelProse("- ~~~\n  ``` x")).toBe("- \\~\\~\\~\n  \\`\\`\\` x");
+  });
+
+  it("隣り合う囲みと URL を、1 つにつなげない", () => {
+    expect(drawModelProse("`a`@octocat`b`")).toBe("`a` `@octocat` `b`");
+    expect(drawModelProse("https://example.test/`a @octocat`")).toBe(
+      "https://example.test/ `a @octocat`",
+    );
+  });
+
+  it("HTML と文字参照を、文字として描かせる", () => {
+    expect(drawModelProse("<div>&#64;octocat \\<b>")).toBe("\\<div>\\&#64;octocat \\<b>");
   });
 
   it("スレッドを指さない GitHub の URL は寄せない", () => {
@@ -184,11 +195,11 @@ describe("drawModelProse", () => {
   });
 });
 
-describe("redirectThreadLinks", () => {
-  it("リンクだけを寄せ、ほかの文は変えない", () => {
-    expect(redirectThreadLinks("@octocat と o/r#1 と https://github.com/o/r/issues/1")).toBe(
-      "@octocat と o/r#1 と https://redirect.github.com/o/r/issues/1",
-    );
+describe("drawReferences", () => {
+  it("参照を含む語だけを囲み、残りを渡された描き方で描く", () => {
+    expect(
+      drawReferences("a @octocat b https://github.com/o/r/issues/1", (part) => part.toUpperCase()),
+    ).toBe("A `@octocat` B HTTPS://REDIRECT.GITHUB.COM/O/R/ISSUES/1");
   });
 });
 
