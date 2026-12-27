@@ -15,10 +15,20 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+
+  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+});
+vi.mock("../submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
+
+  return recordsInMemory();
+});
 
 import { toCouponId } from "@/model/coupon/coupon";
 import { toProductId } from "@/model/product/product";
+import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   cancelMyPurchase,
   createPurchase,
@@ -347,21 +357,32 @@ describe("createPurchase", () => {
   it("成立した購入の購入コードを返す", async () => {
     serveWrite("post", PURCHASES_URL, wireCreated);
 
-    expect(await createPurchase(orderLines, "idempotency-key", null)).toBe(wireCreated.code);
+    expect(await createPurchase(orderLines, await recordedSend("idempotency-key"), null)).toBe(
+      wireCreated.code,
+    );
   });
 
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", PURCHASES_URL, wireCreated);
 
-    await createPurchase(orderLines, "idempotency-key", null);
+    await createPurchase(orderLines, await recordedSend("idempotency-key"), null);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+  });
+
+  it("成立したことを、記録へ伝える", async () => {
+    serveWrite("post", PURCHASES_URL, wireCreated);
+    const send = await recordedSend("idempotency-key");
+
+    await createPurchase(orderLines, send, null);
+
+    expect(send.kind).toBe("completed");
   });
 
   it("送るのは商品と数量だけで、金額を送らない", async () => {
     const requests = serveWrite("post", PURCHASES_URL, wireCreated);
 
-    await createPurchase(orderLines, "idempotency-key", null);
+    await createPurchase(orderLines, await recordedSend("idempotency-key"), null);
 
     await expect(requests[0]?.json()).resolves.toEqual({ details: orderLines });
   });
@@ -369,7 +390,7 @@ describe("createPurchase", () => {
   it("クーポンを指定すると本文に載せる", async () => {
     const requests = serveWrite("post", PURCHASES_URL, wireCreated);
 
-    await createPurchase(orderLines, "idempotency-key", toCouponId(COUPON_ID));
+    await createPurchase(orderLines, await recordedSend("idempotency-key"), toCouponId(COUPON_ID));
 
     await expect(requests[0]?.json()).resolves.toEqual({
       details: orderLines,
@@ -381,9 +402,9 @@ describe("createPurchase", () => {
   it("契約に無い形の応答を内層へ渡さない", async () => {
     serveWrite("post", PURCHASES_URL, { ...wireCreated, userId: "not-a-uuid" });
 
-    expect(await kindOf(() => createPurchase(orderLines, "idempotency-key", null))).toBe(
-      ErrorKind.INTERNAL,
-    );
+    const send = await recordedSend("idempotency-key");
+
+    expect(await kindOf(() => createPurchase(orderLines, send, null))).toBe(ErrorKind.INTERNAL);
   });
 
   it("応答の無い試行のあと、同じキーと本文で自動で再送し、409 を受けても結果の定まらない失敗として返す", async () => {
@@ -394,11 +415,14 @@ describe("createPurchase", () => {
     const conflicts = serveStatus("post", PURCHASES_URL, 409);
     const lost = serveNoResponseOnce("post", PURCHASES_URL);
 
-    const error = await createWithFreshClient(orderLines, "idempotency-key", null).catch(
+    const send = await recordedSend("idempotency-key");
+
+    const error = await createWithFreshClient(orderLines, send, null).catch(
       (cause: unknown) => cause,
     );
 
     expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
+    expect(send.kind).toBe("open");
     expect(lost).toHaveLength(1);
     expect(conflicts).toHaveLength(1);
     expect(lost[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");

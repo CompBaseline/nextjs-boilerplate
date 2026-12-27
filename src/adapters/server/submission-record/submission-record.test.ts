@@ -247,9 +247,21 @@ describe("reserveResend", () => {
     await send(ticket, "sent", "completed");
 
     expect(await reserveResend(TRANSFER, pageShowing(ticket.ref))).toMatchObject({
-      stop: "record-missing",
+      stop: "already-completed",
       view: { state: "completed" },
     });
+    expect(await kinds()).toEqual(["completed"]);
+  });
+
+  it("その間に終わらせていたら、送り直さずに、終わらせたことを伝える", async () => {
+    const { ref } = await reserved();
+    await endRecord(TRANSFER, "person-1", [ref]);
+
+    expect(await reserveResend(TRANSFER, pageShowing(ref))).toMatchObject({
+      stop: "already-ended",
+      view: { state: "none" },
+    });
+    expect(await kinds()).toEqual(["ended"]);
   });
 
   it("2 つの操作が並んでいれば、どちらも送り直さない", async () => {
@@ -330,6 +342,7 @@ describe("sendRecorded", () => {
       status: "failed",
       value: "応答",
       isOpen: false,
+      isResent: false,
       view: { state: "none", marks: [] },
     });
     expect(jar.size).toBe(0);
@@ -356,7 +369,7 @@ describe("sendRecorded", () => {
 
     expect(
       await send({ person: "person-1", known: [], ref, attempt: again.attempt }, "sent", "refused"),
-    ).toMatchObject({ isOpen: true });
+    ).toMatchObject({ isOpen: true, isResent: true });
   });
 
   // ----- 異常系 -----

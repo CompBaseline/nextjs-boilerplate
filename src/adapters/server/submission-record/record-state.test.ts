@@ -8,6 +8,7 @@ import {
   type EndedRecord,
   end,
   expiresAt,
+  finishOf,
   RECORD_LIFETIME_MS,
   RESEND_LIMIT_MS,
   type RecordChange,
@@ -175,6 +176,21 @@ describe("viewOf", () => {
       state: "none",
       marks: [],
     });
+  });
+});
+
+describe("finishOf", () => {
+  // ----- 正常系 -----
+  it.each([
+    ["成立した記録があれば", [completed("A")], "already-completed"],
+    ["成立を見せた後なら", [shown("A")], "already-completed"],
+    ["終わらせた記録があれば", [ended("A")], "already-ended"],
+    ["成立と終わりの記録が両方あれば", [ended("A"), completed("A")], "already-completed"],
+    ["送った記録だけなら", [sent("A")], null],
+    ["ほかの操作の記録だけなら", [completed("B"), ended("C")], null],
+    ["別の人の記録だけなら", [ended("A", { person: "q" })], null],
+  ])("%s、片付いたかを返す", (_, records, finish) => {
+    expect(finishOf(records, ME, "A")).toBe(finish);
   });
 });
 
