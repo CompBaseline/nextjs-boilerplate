@@ -38,14 +38,10 @@ export function ImageList({ images, selected, review, onSelect }: ImageListProps
   const scrollUp = useCallback(() => scrollPages(area.current, -0.8), []);
   /** 一覧を下へ送る。 */
   const scrollDown = useCallback(() => scrollPages(area.current, 0.8), []);
-  /** 前のページの先頭へ移る。最初のページでは動かない。 */
-  const showPrevious = useCallback(() => {
-    if (page.number > 1) onSelect(page.start - PAGE_SIZE);
-  }, [page.number, page.start, onSelect]);
-  /** 次のページの先頭へ移る。最後のページでは動かない。 */
-  const showNext = useCallback(() => {
-    if (page.number < page.count) onSelect(page.end);
-  }, [page.number, page.count, page.end, onSelect]);
+  /** 前のページの先頭へ移る。 */
+  const showPrevious = useCallback(() => onSelect(page.start - PAGE_SIZE), [page.start, onSelect]);
+  /** 次のページの先頭へ移る。 */
+  const showNext = useCallback(() => onSelect(page.end), [page.end, onSelect]);
 
   useEffect(() => {
     list.current?.children[selected - page.start]?.scrollIntoView({ block: "nearest" });
