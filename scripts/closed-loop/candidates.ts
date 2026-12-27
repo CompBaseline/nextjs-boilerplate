@@ -44,6 +44,131 @@ const CORRECTIVE_MARKERS: readonly string[] = [
   "不要",
 ];
 
+/** 鍵や鍵名の手前に来る区切り。 */
+const BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|\\[nrt]|%[0-9A-Fa-f]{2})`;
+
+/** 秘密の値を持つ項目の名前。ふつうの文で、その件数も書く。 */
+const COUNTED_NAME =
+  "token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?";
+
+/** 秘密の値を持つ項目の名前。`pwd` は `cwd` などに当たるので、前を区切る。 */
+const SECRET_NAME = String.raw`(?:${COUNTED_NAME}|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd))`;
+
+/** 項目の名前から、値の手前まで。`:=` と `=>` の 2 文字目は、値の側に含める。 */
+const NAMED = new RegExp(
+  String.raw`(?:(?<=--[\w-]{0,30})(?:${SECRET_NAME}|pass|pwd)\s+|(?<name>${SECRET_NAME})(?<close>[\s"'\x60*_\]]*)(?<sign>[:=：＝]|%3[AD]))(?<open>["'\x60\s*]*)`,
+  "gi",
+);
+
+/** 空行。 */
+const BLANK_LINE = /\n[ \t]*\n/;
+
+/** 空行の後に書いた値。次の節の見出しは値とみなさない。 */
+const BLOCK = /^[\w\-.+/]{12,}/;
+
+/** 空行の後に書いた、短い名前の項目の値。 */
+const SHORT_NAME_BLOCK = /^[\w\-.+/]{8,}/;
+
+/** 続けて書いた並び。 */
+const RUN = /\S*/y;
+
+/** JSON の次の項目の始まり。 */
+const NEXT_ITEM = String.raw`,\{?"(?:[^"\\\n]|\\.)*"\s*:`;
+
+/** JSON の項目の値から、次の項目の手前まで。 */
+const JSON_RUN = new RegExp(String.raw`(?:(?!(?=,)(?<="[}\]]*)${NEXT_ITEM})\S)*`, "y");
+
+/** 件数を書いた値の全体。 */
+const COUNT = /^\d{1,3}(?:[,}\])][,.;:}\])"'`]*|\.)?$/;
+
+/** JSON の項目に書いた件数。 */
+const JSON_COUNT = new RegExp(String.raw`\d{1,3}[}\]]*(?=${NEXT_ITEM})`, "y");
+
+/** 件数も書く項目の名前か。 */
+const COUNTED = new RegExp(`^(?:${COUNTED_NAME})$`, "i");
+
+/** 短い名前か。 */
+const SHORT_NAME = /(?:pass|pwd)$/i;
+
+/** ふつうの文にも現れる `pass` か。 */
+const PASS = /(?:(?<![\w-])|\\[nrt]|%[0-9A-F]{2})pass$/i;
+
+/** `pass` の後に続く、ふつうの文。 */
+const PROSE = /^(?=.{1,7}$)\**(?:[A-Za-z]+|\d{1,3})[,.;:)\]}"'`*]*$/;
+
+/** 囲んで書いた値の終わりまで。閉じていなければ行の終わりまで。 */
+const QUOTED_VALUE: Readonly<Record<string, RegExp>> = {
+  '"': /(?:\\.?|(?!"(?![A-Za-z0-9]))[^\n])*/y,
+  "'": /(?:\\.?|(?!'(?![A-Za-z0-9]))[^\n])*/y,
+  "`": /(?:\\.?|(?!`(?![A-Za-z0-9]))[^\n])*/y,
+};
+
+/**
+ * 決めた位置から始まる値を読む。
+ *
+ * @param text - 判定する本文
+ * @param pattern - 値の範囲を決める正規表現
+ * @param at - 値の始まる位置
+ * @returns 値。何も無ければ空文字列
+ */
+function readAt(text: string, pattern: RegExp, at: number): string {
+  pattern.lastIndex = at;
+
+  return pattern.exec(text)?.[0] ?? "";
+}
+
+/**
+ * 読み取った並びが、値と言えるか。
+ *
+ * @param value - 値の範囲から読み取った並び
+ * @returns 値と言えるなら true
+ */
+function hasValue(value: string): boolean {
+  return /^[!-~]|[A-Za-z0-9]/.test(value);
+}
+
+/**
+ * 秘密の値を持つ項目に、値が書かれているか。
+ *
+ * @remarks
+ * 値の範囲を先に決め、その全体で判定します。
+ *
+ * @param text - 判定する本文
+ * @returns 値を 1 つでも含めば true
+ */
+function hasNamedValue(text: string): boolean {
+  return Array.from(text.matchAll(NAMED)).some((match) => {
+    const { name = "", close = "", sign = "", open = "" } = match.groups ?? {};
+    const at = match.index + match[0].length;
+    const quote = /["'`](?=[\s*]*$)/.exec(open)?.[0] ?? "";
+    const quoted = QUOTED_VALUE[quote];
+    const isJson = sign === ":" && /^"\s*$/.test(close) && /^\s*"?[\s*]*$/.test(open);
+
+    const isShort = SHORT_NAME.test(name);
+
+    if (BLANK_LINE.test(open) && !(sign === "=" && isShort)) {
+      return (isShort ? SHORT_NAME_BLOCK : BLOCK).test(readAt(text, RUN, at));
+    }
+
+    if (quoted === undefined) {
+      const run = readAt(text, RUN, at);
+      const isCount = COUNT.test(run) || (isJson && readAt(text, JSON_COUNT, at) !== "");
+      if (COUNTED.test(name) && isCount) return false;
+
+      const label = text.slice(Math.max(0, match.index - 1), match.index + name.length);
+      const marks = /(?<!\*)\**$/.exec(open)?.[0] ?? "";
+      // `Two forms pass: a …` のような文を値とみなさない。
+      if (/[:：]/.test(sign) && PASS.test(label) && PROSE.test(marks + run)) return false;
+
+      return hasValue(run);
+    }
+
+    const run = readAt(text, isJson && quote === '"' ? JSON_RUN : RUN, at);
+
+    return hasValue(run) || hasValue(readAt(text, quoted, at));
+  });
+}
+
 /**
  * 秘密らしき形。
  *
@@ -60,15 +185,9 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /xox[abposr]-[A-Za-z0-9-]{10,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /:\/\/(?!\[(?:[0-9A-Fa-f.]*:){2,}[0-9A-Fa-f.]*\])[^\s:/]*:[^\s/]+@/,
-  // 単語境界を前に置かないのは、環境変数名の形をした鍵を取り逃さないため —— `\btoken\b` は
-  // `SONAR_TOKEN=` に当たらない。
-  /(?:token|secret|credential|password|passwd|api[_-]?key)\s*[:=]\s*["']?[\w\-.+/]{12,}/i,
-  // `pass` / `pwd` は語として短く、`passing` や `cwd` に当たる。前後を区切って
-  // `DB_PASS=` や `pwd:` の形だけを拾う。
-  /(?:^|[\s_\-.])(?:pass|pwd)\s*[:=]\s*["']?[\w\-.+/]{8,}/i,
   // `curl -u user:secret` の形。URL の userinfo とは別の経路で、こちらは `://` を持たない。
-  /\s-u\s+[^\s:@/]+:[^\s]{6,}/,
-  /\bBearer\s+[\w\-.=]{20,}/i,
+  new RegExp(String.raw`${BOUNDARY}-u\s+[^\s:@/]+:[^\s]{6,}`),
+  new RegExp(String.raw`${BOUNDARY}Bearer\s+(?:[!-~]{20,}|(?=[A-Za-z]*[^A-Za-z\s])[!-~]{8,})`, "i"),
   // ここから下は、鍵名が無くても接頭辞で分かる鍵。前を区切らないのは、ログの `\n` や URL の `%3D` の
   // 直後に続く鍵を取り逃さないため。
   /(?:sk|pk|rk)_(?:org_)?(?:test|live|prod)_[A-Za-z0-9]{10,}/,
@@ -139,8 +258,21 @@ const DEFAULT_EXCERPT_CHARS = 600;
 export function looksSecret(text: string): boolean {
   return [text, text.replace(MARKDOWN_ESCAPE, "$1")].some(
     (form) =>
-      SECRET_PATTERNS.some((pattern) => pattern.test(form)) || hasJwt(form) || hasMixedRun(form),
+      SECRET_PATTERNS.some((pattern) => pattern.test(form)) ||
+      hasNamedValue(form) ||
+      hasJwt(form) ||
+      hasMixedRun(form),
   );
+}
+
+/**
+ * 秘密らしき形を含む値を、表示しない文に替える。
+ *
+ * @param text - 端末や報告に出す値
+ * @returns 元の値。秘密らしき形を含めば、表示しないことを伝える文
+ */
+export function withoutSecret(text: string): string {
+  return looksSecret(text) ? "（秘密らしい形を含むため表示しない）" : text;
 }
 
 /**

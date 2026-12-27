@@ -19,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { type Candidate, selectMaterial } from "../candidates.js";
+import { type Candidate, looksSecret, selectMaterial, withoutSecret } from "../candidates.js";
 import {
   type DeliveryAction,
   type DeliveryFailure,
@@ -483,6 +483,7 @@ function prepareIssue({ window, measured }: SendCandidate) {
   const gap = readingGap(summary, candidates.length > 0, noSummary);
   const title = issueTitle(window);
   const body = renderIssueBody(window, observation, summary, gap);
+  if ([title, body].some(looksSecret)) throw new DeliveryError("prepare");
   return { title, body, gap, summary };
 }
 
@@ -510,7 +511,7 @@ function previewDelivery(
   pending: readonly SendCandidate[],
 ): void {
   if (state.kind === "corrupt") throw new DeliveryError("index-corrupt");
-  console.log(`送出先: ${slug} / ローカル未送出候補: ${pending.length} 件`);
+  console.log(`送出先: ${withoutSecret(slug)} / ローカル未送出候補: ${pending.length} 件`);
   for (const candidate of pending) {
     if (hasAttempt(file, candidate.window.id)) continue;
     const { title, body, gap } = prepareIssue(candidate);

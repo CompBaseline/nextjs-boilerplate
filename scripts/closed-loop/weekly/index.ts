@@ -21,8 +21,9 @@ import { errorMessage } from "../../lib/error-message.js";
 import { issueRefs } from "../format.js";
 import {
   buildConcernPrompt,
-  type Concern,
+  holdsSecret,
   INTEGRATION_LABEL,
+  type ParsedConcerns,
   parseConcerns,
   ROLLED_UP_REASON,
   type RollupSource,
@@ -158,9 +159,9 @@ function repoSlug(): string {
  * モデルへ関心の分解を求める。呼べない・失敗した・時間切れなら空。
  *
  * @param targets - 畳む対象の所見
- * @returns 分解された関心
+ * @returns 分解された関心と、根拠を言い切れない所の数
  */
-function consolidate(targets: readonly RollupSource[]): readonly Concern[] {
+function consolidate(targets: readonly RollupSource[]): ParsedConcerns {
   try {
     const output = execFileSync("claude", [...MODEL_ARGS, "--model", "sonnet"], {
       cwd: os.tmpdir(),
@@ -179,7 +180,7 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] {
       "モデルから答えを受け取れませんでした。claude が動くか、版が古くないかを確かめてください",
     );
 
-    return [];
+    return { concerns: [], unread: 0 };
   }
 }
 
@@ -187,17 +188,33 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] {
  * 畳んだ先の issue を作り、大元を閉じる。
  *
  * @remarks
+ * issue にならなかった関心の大元は、別の関心へ畳まれていても閉じません。閉じると、その関心の
+ * 根拠が次の週次で拾われなくなります。根拠を言い切れない所が 1 つでもあれば、どれがその根拠かが
+ * 分からないので、何も閉じません。
+ *
  * GitHub が別の名前のリポジトリに作ったと答えたら、残りの起票と、大元を閉じることを止めます。
  *
  * @param slug - 送出先の `owner/repo`
- * @param concerns - 畳む関心
+ * @param parsed - 畳む関心と、根拠を言い切れない所の数
  */
-function applyRollup(slug: string, concerns: readonly Concern[]): void {
+function applyRollup(slug: string, { concerns, unread }: ParsedConcerns): void {
   const created: { issue: number; sources: readonly number[] }[] = [];
+  const withheld = concerns.filter(holdsSecret);
+  const held = (unread > 0 ? concerns : withheld).flatMap((concern) => concern.sources);
+
+  if (unread > 0) {
+    console.log(`  根拠を言い切れない所が ${unread} 件あるため、大元は 1 つも閉じません`);
+  }
+
+  if (withheld.length > 0) {
+    console.log(
+      `  秘密らしい形を含む ${withheld.length} の関心は投稿せず、その大元も閉じません: 根拠 ${issueRefs(withheld.flatMap((concern) => concern.sources))}`,
+    );
+  }
 
   // 1 つの関心で落ちても他は畳む。全体を落とすと、既に作った先だけが残って大元が開いたまま
   // になり、次回また同じ関心が作られる。
-  for (const concern of concerns) {
+  for (const concern of concerns.filter((item) => !withheld.includes(item))) {
     try {
       const url = gh([
         "issue",
@@ -226,13 +243,16 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
       console.log(`  #${number} ${concern.title}  ← ${issueRefs(concern.sources)}`);
       created.push({ issue: number, sources: concern.sources });
     } catch {
+      held.push(...concern.sources);
       console.error(
         `統合 issue を作れませんでした（この関心だけ飛ばす）: 根拠 ${issueRefs(concern.sources)}`,
       );
     }
   }
 
-  for (const [source, destinations] of rollupDestinations(created)) {
+  const { closable, kept } = rollupDestinations(created, held);
+
+  for (const [source, destinations] of closable) {
     try {
       gh([
         "issue",
@@ -248,6 +268,16 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
     } catch {
       console.error(`#${source} を閉じられませんでした（畳み先 ${issueRefs(destinations)}）`);
     }
+  }
+
+  for (const [source, destinations] of kept) {
+    console.log(`  #${source} は開いたままです（畳み先 ${issueRefs(destinations)}）`);
+  }
+
+  if (kept.size > 0) {
+    console.log(
+      "  開いたままの所見は、次の統合で同じ関心がもう一度作られることがあります。残りを確かめたら閉じてください",
+    );
   }
 }
 
@@ -342,16 +372,16 @@ function main(): void {
     return;
   }
 
-  const concerns = consolidate(targets);
+  const parsed = consolidate(targets);
 
-  if (concerns.length === 0) {
+  if (parsed.concerns.length === 0) {
     console.log("\n統合: 関心へ分解できませんでした（何も畳んでいません）");
 
     return;
   }
 
-  console.log(`\n統合: ${targets.length} 件を ${concerns.length} の関心へ畳みます`);
-  applyRollup(slug, concerns);
+  console.log(`\n統合: ${targets.length} 件を ${parsed.concerns.length} の関心へ畳みます`);
+  applyRollup(slug, parsed);
 }
 
 /* istanbul ignore next -- CLI entry。起動経路は make closed-loop-weekly が実地で通す。 */

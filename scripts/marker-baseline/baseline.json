@@ -96,7 +96,7 @@
   "performance-budget.yaml": 11,
   "scripts/README.ja.md": 5,
   "scripts/README.md": 5,
-  "scripts/closed-loop-send.gate.test.ts": 2,
+  "scripts/closed-loop-send.gate.test.ts": 4,
   "scripts/e2e-routes.gate.test.ts": 2,
   "scripts/gen/plan.test.ts": 2,
   "scripts/lib/untested-modules.ts": 24,

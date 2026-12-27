@@ -4,6 +4,7 @@
 // **順位は検討の入口であって結論ではない。**保持・簡素化・撤回を決めるのは人である。
 // だから本文にその一行を残す。
 
+import { withoutSecret } from "./candidates.js";
 import { humanize, issueRefs, percent } from "./format.js";
 import { type Period, toDay } from "./period.js";
 import {
@@ -70,7 +71,7 @@ function clusterLines(
         continue;
       }
 
-      for (const line of proposal.split("\n")) {
+      for (const line of withoutSecret(proposal).split("\n")) {
         lines.push(`         #${number} ${line}`);
       }
     }
@@ -103,7 +104,7 @@ function reevaluationLines(report: ReevaluationReport): readonly string[] {
     const since = findings.length === 0 ? "確認できた再発なし" : findings.join("、");
 
     return (
-      `  ${item.key}  #${item.landedIssue} を ${asDate(item.landedAt)} にクローズ → ${since}` +
+      `  ${withoutSecret(item.key)}  #${item.landedIssue} を ${asDate(item.landedAt)} にクローズ → ${since}` +
       (item.due ? "（判定時期に到達）" : "（判定はまだ早い）")
     );
   });
@@ -131,7 +132,7 @@ function perWindowLines(issues: readonly FeedbackIssue[]): readonly string[] {
       const wait = mergeWaitSec(issue.observation);
 
       return (
-        `  #${issue.number} ${issue.observation.windowId}` +
+        `  #${issue.number} ${withoutSecret(issue.observation.windowId)}` +
         `  失敗${percent(rate)}` +
         ` 中断${issue.observation.interrupts ?? "—"}` +
         ` PR 公開からマージまで ${wait === undefined ? "—" : humanize(wait)}`
@@ -154,12 +155,22 @@ export type WeeklyInput = ReevaluationReport & {
  * 週次の報告を組み立てる。
  *
  * @param input - 期間内の所見と集計結果。
- * @returns 週次報告の各行。
+ * @returns 週次報告の各行。秘密らしい形を含む行は、表示しないことを伝える文に替える。
  * @remarks
  * **読めなかった issue の数を必ず出します。**人が本文を書き換えた 1 件で週次全体を落とさない
  * 代わりに、落とした量は見えている必要があります。
  */
 export function reportWeekly(input: WeeklyInput): readonly string[] {
+  return reportLines(input).map(withoutSecret);
+}
+
+/**
+ * 報告の行を、節の順に並べる。
+ *
+ * @param input - 期間内の所見と集計結果
+ * @returns 秘密らしい形を確かめる前の行
+ */
+function reportLines(input: WeeklyInput): readonly string[] {
   const header = [
     `期間 ${asDate(input.period.from)} 〜 ${asDate(input.period.to)}`,
     `所見 ${input.issues.length} 件` +
