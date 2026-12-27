@@ -1,5 +1,6 @@
 import "server-only";
 
+import { base64url, decodeJwt } from "jose";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -9,6 +10,7 @@ import type { PendingSession, Session } from "@/model/session";
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
 import { getSessionResolver } from "./resolver";
+import { deriveSealKey } from "./seal-key";
 import {
   BROWSER_ATTEMPT_COOKIE_NAME,
   baseCookieOptions,
@@ -27,6 +29,7 @@ import {
   resetBrowserAttempt, // sample:line
   type SessionBinding,
 } from "./sign-in-attempt";
+import { TEST_ID_TOKEN_PREFIX } from "./test-session-record";
 
 /**
  * cookie から session とトークンを復元する。
@@ -83,6 +86,71 @@ export const verifySession = cache(async (): Promise<Session | null> => {
   const session = (await currentRecord(await readSessionRecord()))?.session;
   return session === undefined || session.role === null ? null : session;
 });
+
+/** ログイン中の人。`unidentified` は、ログイン中だが、誰かを言い切れないこと。 */
+export type SignedInPerson =
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "unidentified" }
+  | {
+      readonly kind: "identified";
+      /** 人ごとに決まる照合値。元の発行者と識別子は読み取れない。 */
+      readonly reference: string;
+    };
+
+/** 人の照合値の長さ。 */
+const PERSON_REFERENCE_LENGTH = 22;
+
+/**
+ * ログイン中の人を、照合値で表す。
+ *
+ * @remarks
+ * 識別子は発行者の中でだけ一意なので、発行者と組にする。発行者を読めないとき、設定の値では補わない。
+ * 接続先を替えた後に、前の接続先の人と同じ人に見えてしまう。
+ *
+ * @returns ログイン中の人
+ */
+export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
+  const record = await currentRecord(await readSessionRecord());
+  if (record === null || record.session.role === null) return { kind: "signed-out" };
+
+  const issuer = issuerOf(record);
+  if (issuer === null) return { kind: "unidentified" };
+
+  const secret = await deriveSealKey(`person:${getAuthConfig().sessionSecret}`);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new Uint8Array(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const subject = new TextEncoder().encode(JSON.stringify([issuer, record.session.userId]));
+  const signature = base64url.encode(
+    new Uint8Array(await crypto.subtle.sign("HMAC", key, subject)),
+  );
+
+  return { kind: "identified", reference: signature.slice(0, PERSON_REFERENCE_LENGTH) };
+});
+
+/**
+ * 認証の記録から、身元の発行者を読む。
+ *
+ * @remarks
+ * ID Token の署名は確かめない。ログインのときに検証した値を、封をして持ち回っている。
+ *
+ * @param record - 復元した認証の記録
+ * @returns 発行者。読めなければ null
+ */
+function issuerOf(record: AuthorizationRecord): string | null {
+  if (record.source === "owned") return record.issuer;
+  if (record.idToken.startsWith(TEST_ID_TOKEN_PREFIX)) return TEST_ID_TOKEN_PREFIX;
+
+  try {
+    return decodeJwt(record.idToken).iss || null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 登録用の資格情報が有効な主体にだけ、登録用の身元を返す。

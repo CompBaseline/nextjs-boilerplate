@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { ErrorKind, errorKinds } from "@/errors/error-kind";
 
 import { failedActionState, idleActionState, succeededActionState } from "./action-state";
-import { leavesOutcomeOpen, newIdempotencyKey, settlesSubmission } from "./idempotency-key";
+import {
+  leavesOutcomeOpen,
+  newIdempotencyKey,
+  rulesOutSubmission,
+  settlesSubmission,
+} from "./idempotency-key";
 
 const OUTCOME_OPEN_KINDS: readonly ErrorKind[] = [
   ErrorKind.TOO_MANY_REQUESTS,
@@ -23,6 +28,17 @@ describe("newIdempotencyKey", () => {
 
   it("呼ぶたびに別の鍵になる", () => {
     expect(newIdempotencyKey()).not.toBe(newIdempotencyKey());
+  });
+});
+
+describe("rulesOutSubmission", () => {
+  // ----- 正常系 -----
+  it.each(OUTCOME_SETTLED_KINDS)("%s の拒否は、成立しなかったと言い切れる", (kind) => {
+    expect(rulesOutSubmission(kind)).toBe(true);
+  });
+
+  it.each(OUTCOME_OPEN_KINDS)("%s の失敗は、成立しなかったとは言い切れない", (kind) => {
+    expect(rulesOutSubmission(kind)).toBe(false);
   });
 });
 
