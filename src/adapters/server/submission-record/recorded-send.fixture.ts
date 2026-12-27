@@ -78,6 +78,12 @@ export function answering<T>(outcome: T | Error, ...reports: readonly AttemptRep
   };
 }
 
+/**
+ * 引数が、記録した送信かを見分ける。
+ *
+ * @param value - 見分ける引数
+ * @returns 要求の行方を受け取る関数を持っていれば true
+ */
 function isRecordedSend(value: unknown): value is Pick<RecordedSend, "onAttempt"> {
   return (
     typeof value === "object" &&

@@ -62,7 +62,8 @@ export function BulkIssueConfirmDialog({
   outcomeOpen,
   pending,
 }: BulkIssueConfirmDialogProps) {
-  /** 応答待ち以外で確認が閉じられたことを伝える。
+  /**
+   * 応答待ち以外で確認が閉じられたことを伝える。
    * @param nextOpen - 次に開いているか
    */
   const changeOpen = useCallback(

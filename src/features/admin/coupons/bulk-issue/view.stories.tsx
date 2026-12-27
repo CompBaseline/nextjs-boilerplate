@@ -35,7 +35,8 @@ const RESULT = {
   issuedCouponCount: 1204,
 };
 
-/** 送信の結果から Server Action の組を作る。
+/**
+ * 送信の結果から Server Action の組を作る。
  * @param answer - 送信の結果を返す関数
  * @returns Server Action の組
  */
@@ -46,7 +47,8 @@ const idle = () => Promise.resolve<BulkIssueState>(idleActionState());
 const idleActions = answering(idle);
 /** 送信中を表示し続ける。 */
 const pending = answering(() => neverSettlingAction().then(idle));
-/** 指定した送信結果を返す Server Action の組を作る。
+/**
+ * 指定した送信結果を返す Server Action の組を作る。
  * @param state - カタログで表示する結果
  * @returns Server Action の組
  */
@@ -71,7 +73,8 @@ function returningInOrder(first: BulkIssueState, resent: BulkIssueState) {
   });
 }
 
-/** 管理画面の外枠の中に story を表示する。
+/**
+ * 管理画面の外枠の中に story を表示する。
  * @param Story - 表示する画面
  */
 function withPageFrame(
@@ -123,7 +126,8 @@ function withPageFrame(
   );
 }
 
-/** 正しい一括発行の条件を入れ、確認を開く。
+/**
+ * 正しい一括発行の条件を入れ、確認を開く。
  * @param canvasElement - story の画面
  */
 async function openConfirmation(canvasElement: HTMLElement) {
@@ -138,7 +142,8 @@ async function openConfirmation(canvasElement: HTMLElement) {
   await within(document.body).findByRole("alertdialog");
 }
 
-/** 全商品を対象にした確認から送信する。
+/**
+ * 全商品を対象にした確認から送信する。
  * @param canvasElement - story の画面
  */
 async function submit(canvasElement: HTMLElement) {
@@ -147,7 +152,8 @@ async function submit(canvasElement: HTMLElement) {
   await userEvent.click(within(dialog).getByRole("button", { name: "全員へ発行する" }));
 }
 
-/** カテゴリを対象にした確認から送信する。
+/**
+ * カテゴリを対象にした確認から送信する。
  * @param canvasElement - story の画面
  */
 async function submitCategory(canvasElement: HTMLElement) {

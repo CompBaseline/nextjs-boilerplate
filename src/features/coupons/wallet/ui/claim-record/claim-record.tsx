@@ -27,13 +27,7 @@ export type ClaimRecordProps = {
  *
  * @see Storybook `Features/Coupons/Wallet/ClaimRecord`
  */
-export function ClaimRecord({
-  operation,
-  opened,
-  actions,
-
-  children,
-}: ClaimRecordProps) {
+export function ClaimRecord({ operation, opened, actions, children }: ClaimRecordProps) {
   return (
     <SubmissionRecordProvider
       actions={actions}

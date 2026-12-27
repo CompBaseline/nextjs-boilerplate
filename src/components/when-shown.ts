@@ -16,8 +16,14 @@ const THRESHOLDS = Array.from({ length: 21 }, (_, step) => step / 20);
 export function whenShown(element: Element, path: string, onShown: () => void): () => void {
   let isInView = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * いま見えているか。
+   *
+   * @returns 見えていれば true
+   */
   const isShown = () =>
     isInView && document.visibilityState === "visible" && window.location.pathname === path;
+  /** 描き終えた後にもう一度確かめ、見えていれば知らせる。 */
   const confirmLater = () => {
     clearTimeout(timer);
     if (!isShown()) return;
@@ -41,6 +47,7 @@ export function whenShown(element: Element, path: string, onShown: () => void): 
     },
     { threshold: THRESHOLDS },
   );
+  /** 見るのをやめる。 */
   const stop = () => {
     clearTimeout(timer);
     observer.disconnect();

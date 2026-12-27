@@ -27,13 +27,7 @@ export type OrderRecordProps = {
  *
  * @see Storybook `Features/Checkout/Confirm/OrderRecord`
  */
-export function OrderRecord({
-  operation,
-  opened,
-  actions,
-
-  children,
-}: OrderRecordProps) {
+export function OrderRecord({ operation, opened, actions, children }: OrderRecordProps) {
   return (
     <SubmissionRecordProvider
       actions={actions}

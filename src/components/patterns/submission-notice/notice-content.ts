@@ -187,6 +187,12 @@ function viewContentOf(
   words: SubmissionWords,
 ): NoticeContent | null {
   const { noun, history, whereToCheck, historyDelay } = words;
+  /**
+   * 前の操作を終わらせて、新しく始める操作を作る。
+   *
+   * @param refs - 終わらせる操作の照合値
+   * @returns 案内に出す操作
+   */
   const restart = (refs: readonly string[]): NoticeAction => ({
     kind: "end",
     label: RESTART_LABEL,

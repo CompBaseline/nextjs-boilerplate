@@ -15,6 +15,7 @@ export type ContentBoundaryProps = {
   children: ReactNode;
 };
 
+/** 中身を読めなかったことと、再試行を出す。 */
 function UnreadableContent({
   error,
   retry,

@@ -27,13 +27,7 @@ export type BulkIssueRecordProps = {
  *
  * @see Storybook `Features/Admin/Coupons/BulkIssue/BulkIssueRecord`
  */
-export function BulkIssueRecord({
-  operation,
-  opened,
-  actions,
-
-  children,
-}: BulkIssueRecordProps) {
+export function BulkIssueRecord({ operation, opened, actions, children }: BulkIssueRecordProps) {
   return (
     <SubmissionRecordProvider
       actions={actions}

@@ -20,7 +20,8 @@ export type BulkIssueFormReading =
       readonly fieldErrors?: FieldErrors<BulkIssueField>;
     };
 
-/** フォームの文字列欄を読み、文字列以外は未入力として扱う。
+/**
+ * フォームの文字列欄を読み、文字列以外は未入力として扱う。
  * @param formData - 送られたフォーム
  * @param name - 読む欄の名前
  * @returns 文字列の値、または空文字
@@ -30,7 +31,8 @@ function textOf(formData: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/** 発行条件の欄を読む。
+/**
+ * 発行条件の欄を読む。
  * @param formData - 送られたフォーム
  * @returns 発行条件、または欄ごとの誤り
  */
@@ -42,7 +44,8 @@ function readDraft(formData: FormData) {
   });
 }
 
-/** 確認信号と冪等キーを要求し、発行条件を読み取る。
+/**
+ * 確認信号と冪等キーを要求し、発行条件を読み取る。
  * @param formData - 送られたフォーム
  * @returns 発行条件とキー、または全体・欄ごとの拒否
  */
@@ -80,7 +83,8 @@ const RECORDED_FIELDS: readonly string[] = [
   ...Object.values(COUPON_SCOPE_FORM_NAMES),
 ];
 
-/** 送信の記録に残す、発行条件の項目を取り出す。
+/**
+ * 送信の記録に残す、発行条件の項目を取り出す。
  * @param formData - 送られたフォーム
  * @returns 項目の名前と値
  */
@@ -90,7 +94,8 @@ export function bulkIssueContentOf(
   return recordedFieldsOf(formData, RECORDED_FIELDS);
 }
 
-/** 送信の記録から、発行条件を読み取る。
+/**
+ * 送信の記録から、発行条件を読み取る。
  * @param content - 記録した項目
  * @returns 発行条件。読めなければ null
  */
