@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -12,7 +12,6 @@ import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import type { ProductFormState } from "../form-state";
 import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "../form-state";
 import { AdminProductEditView } from "./view";
 
@@ -59,7 +58,10 @@ beforeEach(() => {
   guard.when = false;
 });
 
-const CATEGORY_OPTIONS = [{ value: "category-1", label: "電子機器" }];
+const CATEGORY_OPTIONS = [
+  { value: "category-1", label: "電子機器" },
+  { value: "category-2", label: "書籍" },
+];
 const STATUS_OPTIONS = [{ value: "status-1", label: "在庫あり" }];
 
 const PRODUCT: Product = {
@@ -82,7 +84,9 @@ const SAVED_IMAGES = [{ imagePath: "products/saved.png", url: "/saved.png" }];
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
 
-function renderView(updateAction: () => Promise<ProductFormState> = idle) {
+type UpdateAction = ComponentProps<typeof AdminProductEditView>["updateAction"];
+
+function renderView(updateAction: UpdateAction = idle) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductEditView
@@ -267,6 +271,42 @@ describe("AdminProductEditView", () => {
     await userEvent.click(screen.getByRole("tab", { name: "画像" }));
 
     expect(screen.queryByText("認証が必要です。")).not.toBeInTheDocument();
+  });
+
+  it("入力を直すと、直前の結果を下げる", async () => {
+    renderView(() => Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })));
+
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await screen.findByText("失敗しました。");
+    await userEvent.type(screen.getByLabelText("商品名"), "2");
+
+    expect(screen.queryByText("失敗しました。")).not.toBeInTheDocument();
+  });
+
+  it("開いて最初に選び直した分類を、そのまま残す", async () => {
+    renderView();
+
+    await userEvent.selectOptions(screen.getByLabelText("分類"), "category-2");
+
+    expect(screen.getByLabelText("分類")).toHaveValue("category-2");
+  });
+
+  it("失敗した後も選び直した分類を残し、押し直すとその値を送る", async () => {
+    const updateAction = vi.fn<UpdateAction>(() =>
+      Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })),
+    );
+
+    renderView(updateAction);
+    await userEvent.selectOptions(screen.getByLabelText("分類"), "category-2");
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await screen.findByText("失敗しました。");
+
+    expect(screen.getByLabelText("分類")).toHaveValue("category-2");
+
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await waitFor(() => expect(updateAction).toHaveBeenCalledTimes(2));
+
+    expect(updateAction.mock.calls[1]?.[1].get("categoryId")).toBe("category-2");
   });
 
   it("a11y 自動検査に違反しない", async () => {
