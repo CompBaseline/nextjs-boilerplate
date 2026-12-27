@@ -21,9 +21,9 @@ import { errorMessage } from "../../lib/error-message.js";
 import { issueRefs } from "../format.js";
 import {
   buildConcernPrompt,
+  type Concern,
   holdsSecret,
   INTEGRATION_LABEL,
-  type ParsedConcerns,
   parseConcerns,
   ROLLED_UP_REASON,
   type RollupSource,
@@ -113,6 +113,7 @@ function gh(args: readonly string[]): string {
     stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 16 * 1024 * 1024,
     timeout: GITHUB_TIMEOUT_MS,
+    killSignal: "SIGKILL",
   }).trim();
 }
 
@@ -157,32 +158,41 @@ function repoSlug(): string {
 }
 
 /**
- * モデルへ関心の分解を求める。呼べない・失敗した・時間切れなら空。
+ * モデルへ関心の分解を求める。
  *
  * @param targets - 畳む対象の所見
- * @returns 分解された関心と、根拠を言い切れない所の数
+ * @returns 分解された関心。モデルを動かせないか、答えが決めた形でなければ undefined
  */
-function consolidate(targets: readonly RollupSource[]): ParsedConcerns {
+function consolidate(targets: readonly RollupSource[]): readonly Concern[] | undefined {
+  let output: string;
+
   try {
-    const output = execFileSync("claude", [...MODEL_ARGS, "--model", "sonnet"], {
+    output = execFileSync("claude", [...MODEL_ARGS, "--model", "sonnet"], {
       cwd: os.tmpdir(),
       encoding: "utf8",
       input: buildConcernPrompt(targets),
       stdio: ["pipe", "pipe", "ignore"],
       timeout: CONSOLIDATE_TIMEOUT_MS,
+      killSignal: "SIGKILL",
     });
-
-    return parseConcerns(
-      output,
-      targets.map((target) => target.number),
-    );
   } catch {
     console.error(
       "モデルから答えを受け取れませんでした。claude が動くか、版が古くないかを確かめてください",
     );
 
-    return { concerns: [], unread: 0 };
+    return undefined;
   }
+
+  const concerns = parseConcerns(
+    output,
+    targets.map((target) => target.number),
+  );
+
+  if (concerns === undefined) {
+    console.error("モデルの答えが決めた形ではありませんでした。もう一度実行してください");
+  }
+
+  return concerns;
 }
 
 /**
@@ -190,22 +200,17 @@ function consolidate(targets: readonly RollupSource[]): ParsedConcerns {
  *
  * @remarks
  * issue にならなかった関心の大元は、別の関心へ畳まれていても閉じません。閉じると、その関心の
- * 根拠が次の週次で拾われなくなります。根拠を言い切れない所が 1 つでもあれば、どれがその根拠かが
- * 分からないので、何も閉じません。
+ * 根拠が次の週次で拾われなくなります。
  *
  * GitHub が別の名前のリポジトリに作ったと答えたら、残りの起票と、大元を閉じることを止めます。
  *
  * @param slug - 送出先の `owner/repo`
- * @param parsed - 畳む関心と、根拠を言い切れない所の数
+ * @param concerns - 畳む関心
  */
-function applyRollup(slug: string, { concerns, unread }: ParsedConcerns): void {
+function applyRollup(slug: string, concerns: readonly Concern[]): void {
   const created: { issue: number; sources: readonly number[] }[] = [];
   const withheld = concerns.filter(holdsSecret);
-  const held = (unread > 0 ? concerns : withheld).flatMap((concern) => concern.sources);
-
-  if (unread > 0) {
-    console.log(`  根拠を言い切れない所が ${unread} 件あるため、大元は 1 つも閉じません`);
-  }
+  const held = withheld.flatMap((concern) => concern.sources);
 
   if (withheld.length > 0) {
     console.log(
@@ -318,16 +323,17 @@ function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): void {
     return;
   }
 
-  const parsed = consolidate(targets);
+  const concerns = consolidate(targets);
 
-  if (parsed.concerns.length === 0) {
-    console.log("\n統合: 関心へ分解できませんでした（何も畳んでいません）");
+  if (concerns === undefined) {
+    console.log("\n統合: 関心へ分解できませんでした（何も作らず、何も閉じていません）");
+    process.exitCode = 1;
 
     return;
   }
 
-  console.log(`\n統合: ${targets.length} 件を ${parsed.concerns.length} の関心へ畳みます`);
-  applyRollup(slug, parsed);
+  console.log(`\n統合: ${targets.length} 件を ${concerns.length} の関心へ畳みます`);
+  applyRollup(slug, concerns);
 }
 
 /**

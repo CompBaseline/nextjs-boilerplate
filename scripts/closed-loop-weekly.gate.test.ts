@@ -532,10 +532,10 @@ describe("週次の公開範囲", { timeout }, () => {
 
   it("秘密らしい形を含む関心だけを投稿せず、その根拠を閉じない", () => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
-    fixture.concerns(
-      `## ${SECRET}\nsources: 1\n説明\nsources: 2\n\n## skill: 手順\nsources: 1, 3\n説明`,
-      { "skill: 手順": urlOf(10), [SECRET]: urlOf(11) },
-    );
+    fixture.concerns(`## ${SECRET}\nsources: 1, 2\n説明\n\n## skill: 手順\nsources: 1, 3\n説明`, {
+      "skill: 手順": urlOf(10),
+      [SECRET]: urlOf(11),
+    });
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
     const created = fixture.calls().filter(({ args }) => args[1] === "create");
 
@@ -547,28 +547,24 @@ describe("週次の公開範囲", { timeout }, () => {
   });
 
   it.each([
-    ["根拠の行を読めない関心", "sources: 1（2 回観測）"],
-    ["根拠の行の書き方が崩れた関心", "1. sources: #1（2 回観測）"],
-    ["根拠の行が無い関心", "根拠は 1"],
-    ["知らない番号を挙げた関心", "sources: 99"],
-    ["見出しの崩れた関心", "### 別の関心\nsources: 2"],
-    ["番号の付いた見出しの崩れた関心", "###2. 別の関心\nsources: 2"],
-    ["見出しの段が深すぎる関心", "####### 別の関心\nsources: 2"],
-  ])("%sがあれば、読めた関心は投稿し、根拠は 1 つも閉じない", (_, line) => {
-    const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
-    fixture.concerns(
-      `## doc: 文書\n${line}\n説明\n\n## skill: 手順\nsources: 1\n説明\n\n## ci: 検査\nsources: 2, 3\n説明`,
-      { "skill: 手順": urlOf(10), "ci: 検査": urlOf(11) },
-    );
+    ["根拠の行を読めない関心", "## doc: 文書\nsources: 1（2 回観測）\n説明"],
+    ["根拠の行が無い関心", "## doc: 文書\n説明"],
+    ["根拠の行が 2 つある関心", "## doc: 文書\nsources: 1\n説明\nsources: 2"],
+    ["知らない番号を挙げた関心", "## doc: 文書\nsources: 99\n説明"],
+    ["見出しの崩れた関心", "##別の関心\n説明"],
+    ["囲みの中の関心の例", "```\n## doc: 文書\nsources: 2\n説明\n```"],
+  ])("%sが 1 つでもあれば、何も作らず、何も閉じず、やり直すよう伝える", (_, text) => {
+    const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す")]]);
+    fixture.concerns(`## skill: 手順\nsources: 1\n説明\n\n${text}`, {
+      "skill: 手順": urlOf(10),
+      "doc: 文書": urlOf(11),
+    });
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
-    expect(status, output).toBe(0);
-    expect(fixture.calls().filter(({ args }) => args[1] === "create")).toHaveLength(2);
-    expect(closedBy(fixture)).toEqual([]);
-    expect(output).toContain("根拠を言い切れない所が 1 件ある");
-    expect(output).toContain("#1 は開いたままです（畳み先 #10）");
-    expect(output).toContain("#2 は開いたままです（畳み先 #11）");
-    expect(output).toContain("#3 は開いたままです（畳み先 #11）");
+    expect(status, output).toBe(1);
+    expect(fixture.calls()).toHaveLength(1);
+    expect(output).toContain("もう一度実行してください");
+    expect(output).toContain("何も作らず、何も閉じていません");
   });
 
   it.each([

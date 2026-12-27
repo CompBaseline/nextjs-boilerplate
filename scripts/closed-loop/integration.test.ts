@@ -96,119 +96,100 @@ describe("buildConcernPrompt", () => {
   });
 });
 
+const KNOWN = Array.from({ length: 200_000 }, (_, at) => at + 1);
+
 describe("parseConcerns", () => {
   // ----- 正常系 -----
   it("見出し・根拠・本文を読み分ける", () => {
-    const { concerns, unread } = parseConcerns(
-      "## skill: commit が重い\nsources: #1, 2\n説明の本文\n\n## doc: 索引が古い\nsources: 2\nもう 1 つ",
-      [1, 2],
-    );
+    const output =
+      "## skill: 手順\nsources: 1, #2\n説明\n\n- 対応 #3\n1. `make` を使う\n\n## doc: 文書\nSources: 2、3\n説明\n";
 
-    expect(concerns).toEqual([
-      { title: "skill: commit が重い", body: "説明の本文", sources: [1, 2] },
-      { title: "doc: 索引が古い", body: "もう 1 つ", sources: [2] },
+    expect(parseConcerns(output, [1, 2, 3])).toEqual([
+      { title: "skill: 手順", body: "説明\n\n- 対応 #3\n1. `make` を使う", sources: [1, 2] },
+      { title: "doc: 文書", body: "説明", sources: [2, 3] },
     ]);
-    expect(unread).toBe(0);
   });
 
-  it.each([
-    "sources: 1、2",
-    "sources: #1 #2",
-    "sources: 1，2",
-    "sources：#1、#2",
-    "**sources**: 1, 2",
-    "- Sources: 1, 2。",
-  ])("番号の並べ方が違う「%s」でも、根拠を落とさない", (line) => {
-    const { concerns, unread } = parseConcerns(`## x\n${line}\n本文`, [1, 2]);
-
-    expect(concerns).toEqual([{ title: "x", body: "本文", sources: [1, 2] }]);
-    expect(unread).toBe(0);
+  it("行末の改行の書き方と、行の間の空行に依らずに読む", () => {
+    expect(parseConcerns("\r\n## x\r\n\r\nsources: 1\r\n\r\n説明\r\n", [1])).toEqual([
+      { title: "x", body: "説明", sources: [1] },
+    ]);
   });
 
-  it("別の語の終わりにある sources を、根拠の行と読まない", () => {
-    expect(parseConcerns("## x\nsources: 1\nresources: 本文", [1])).toEqual({
-      concerns: [{ title: "x", body: "resources: 本文", sources: [1] }],
-      unread: 0,
-    });
+  it("同じ番号を 2 回挙げた根拠を、1 つにまとめる", () => {
+    expect(parseConcerns("## x\nsources: 1, 1\n説明", [1])).toEqual([
+      { title: "x", body: "説明", sources: [1] },
+    ]);
   });
 
-  it("関心の見出しと読めない行の後でも、次の関心の根拠は読む", () => {
-    expect(parseConcerns("## x\nsources: 1\n### 補足\n本文\n## y\nsources: 2", [1, 2])).toEqual({
-      concerns: [
-        { title: "x", body: "### 補足\n本文", sources: [1] },
-        { title: "y", body: "", sources: [2] },
-      ],
-      unread: 0,
-    });
-  });
-
-  it("issue の番号で始まる行を、見出しらしい行とみなさない", () => {
-    expect(parseConcerns("## x\n#12 の続き\nsources: 1", [1])).toEqual({
-      concerns: [{ title: "x", body: "#12 の続き", sources: [1] }],
-      unread: 0,
-    });
+  it("別の語の一部を、根拠を書く語と読まない", () => {
+    expect(parseConcerns("## x\nsources: 1\nresources と datasource", [1])).toEqual([
+      { title: "x", body: "resources と datasource", sources: [1] },
+    ]);
   });
 
   // ----- 異常系 -----
-  it("根拠を持たない関心を捨てる", () => {
-    expect(parseConcerns("## 根拠の無い関心\n本文だけ", [1])).toEqual({ concerns: [], unread: 1 });
-  });
-
-  it("知らない番号を根拠にせず、根拠を言い切れない所として数える", () => {
-    expect(parseConcerns("## x\nsources: 1, 99\n本文", [1])).toEqual({
-      concerns: [{ title: "x", body: "本文", sources: [1] }],
-      unread: 1,
-    });
+  it.each([
+    ["空の答え", ""],
+    ["見出しの無い答え", "説明だけ"],
+    ["前置き", "次のとおりです\n## x\nsources: 1\n説明"],
+    ["全体を囲んだ答え", "```\n## x\nsources: 1\n説明\n```"],
+    ["説明の無い関心", "## x\nsources: 1\n\n## y\nsources: 1\n説明"],
+    ["説明の無い最後の関心", "## x\nsources: 1"],
+    ["根拠の無い見出し", "## x\n説明"],
+    ["根拠の無い最後の見出し", "## x\nsources: 1\n説明\n## y"],
+    ["根拠の無い途中の見出し", "## x\nsources: 1\n説明\n## y\n## z\nsources: 1\n説明"],
+    ["見出しから離れた根拠", "## x\n説明\nsources: 1\n説明"],
+    ["見出しの無い根拠", "sources: 1\n説明"],
+    ["2 つ目の根拠", "## x\nsources: 1\n説明\nsources: 1"],
+    ["本文の中の根拠", "## x\nsources: 1\n説明（sources 1）"],
+    ["見出しの中の根拠", "## x sources: 1\nsources: 1\n説明"],
+    ["知らない番号", "## x\nsources: 1, 9\n説明"],
+    ["番号の無い根拠", "## x\nsources: なし\n説明"],
+    ["番号のほかに文のある根拠", "## x\nsources: 1（2 回観測）\n説明"],
+    ["飾りの付いた根拠", "## x\n- **sources**: 1\n説明"],
+  ])("%sがあれば、何も返さない", (_, output) => {
+    expect(parseConcerns(output, [1])).toBeUndefined();
   });
 
   it.each([
-    "sources: 1（2 回観測）",
-    "sources: 1 から 2",
-    "sources: なし",
-    "1. sources: 1（2 回観測）",
-    "| sources: 1 |",
-    "`sources`: 1",
-  ])("番号だけを並べていない根拠の行「%s」を、根拠にせず数える", (line) => {
-    expect(parseConcerns(`## x\n${line}\n本文\n\n## y\nsources: 2`, [1, 2])).toEqual({
-      concerns: [{ title: "y", body: "", sources: [2] }],
-      unread: 1,
-    });
+    "##y",
+    "＃＃ y",
+    "# y",
+    "### y",
+    "  ## y",
+    "> ## y",
+    "- ## y",
+    "1. ## y",
+    "> - ##y",
+    "```",
+    "~~~",
+    "  ```md",
+    "> ~~~",
+    "- ```",
+    "<!-- 例",
+    "<pre>",
+    "> <!--",
+  ])("説明に、区切りと紛れる行 %s があれば、何も返さない", (line) => {
+    expect(parseConcerns(`## x\nsources: 1\n説明\n${line}\n続き`, [1])).toBeUndefined();
   });
 
-  it("読めない根拠の行と読める行が並んでも、根拠を言い切れない所として 1 つ数える", () => {
-    expect(parseConcerns("## x\nsources: 1\n2. sources: 2 など\n本文", [1, 2])).toEqual({
-      concerns: [{ title: "x", body: "本文", sources: [1] }],
-      unread: 1,
-    });
-  });
+  it("説明の中に囲んだ関心の例があれば、何も返さない", () => {
+    const example = "## y\nsources: 2\n例";
+    const bodies = [`\`\`\`md\n${example}\n\`\`\``, `<!--\n${example}\n-->`];
 
-  it("根拠の行が 2 つあっても、先に読んだ番号を失わない", () => {
-    expect(
-      parseConcerns("## x\nsources: 1, 2\n本文\nsources: 2, 3", [1, 2, 3]).concerns[0]?.sources,
-    ).toEqual([1, 2, 3]);
+    for (const body of bodies) {
+      expect(parseConcerns(`## x\nsources: 1\n説明\n${body}`, [1, 2])).toBeUndefined();
+    }
   });
 
   it.each([
-    "### 別の関心",
-    "###別の関心",
-    "###2. 別の関心",
-    "####### 別の関心",
-    "############ 別の関心",
-    "##",
-    "# 別の関心",
-  ])("関心の見出しと読めない「%s」の後の根拠を、前の関心の根拠にしない", (heading) => {
-    expect(parseConcerns(`## x\nsources: 1\n本文\n${heading}\nsources: 2`, [1, 2])).toEqual({
-      concerns: [{ title: "x", body: `本文\n${heading}`, sources: [1] }],
-      unread: 1,
-    });
-  });
-
-  it("見出しが無ければ何も返さない", () => {
-    expect(parseConcerns("前置き\n本文", [1])).toEqual({ concerns: [], unread: 0 });
-  });
-
-  it("H3 を関心の見出しと見なさない", () => {
-    expect(parseConcerns("### x\nsources: 1\n本文", [1])).toEqual({ concerns: [], unread: 1 });
+    ["空白の続く見出し", `## x${" ".repeat(200_000)}x\nsources: 1\n説明`],
+    ["異なる番号の続く根拠", `## x\nsources: ${KNOWN.join(", ")}\n説明`],
+    ["空白の続く説明", `## x\nsources: 1\n${" ".repeat(200_000)}x`],
+    ["箇条書きの印の続く説明", `## x\nsources: 1\n${"1. - ".repeat(50_000)}x`],
+  ])("%sも、制限時間の内に読む", (_, output) => {
+    expect(parseConcerns(output, KNOWN)).toHaveLength(1);
   });
 });
 

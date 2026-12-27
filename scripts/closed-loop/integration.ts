@@ -31,14 +31,17 @@ export type Concern = {
   readonly sources: readonly number[];
 };
 
-/** 根拠の行らしいもの。決めた形から外れた行も数えるため、行のどこにあっても当てる。 */
-const SOURCES_LINE = /(?<![a-z0-9])sources[*_`"\s]*[:：]/i;
+/** 関心の見出し。 */
+const HEADING = /^##[ \t]+(\S.*)$/;
 
-/** 見出しらしい行。関心の見出しと読めなくても、別の関心の始まりかもしれない。 */
-const HEADING_LINE = /^\s*(?:#(?![\d#])|#{2,})/;
+/** 根拠の行。番号だけを `,` で並べる。 */
+const SOURCES_LINE = /^sources:[ \t]*#?\d+(?:[ \t]*[,、][ \t]*#?\d+)*$/i;
 
-/** 番号だけを並べた根拠の行。ほかの数字を根拠と取り違えないよう、行の全体で確かめる。 */
-const SOURCES_NUMBERS = /^[\s\-*_>]*sources[*_]*\s*[:：][*_\s]*#?\d+(?:[\s,、，]+#?\d+)*[\s。.]*$/i;
+/** 説明に置けない行の始まり。見出し、囲み、HTML は、引用や箇条書きの中でも関心の区切りと紛れる。 */
+const AMBIGUOUS_LINE = /^(?:[\s>*+-]|\d+[.)]\s)*(?:[#＃<]|`{3}|~{3})/;
+
+/** 根拠を書く語。 */
+const SOURCES_WORD = /(?<![A-Za-z])sources?(?![A-Za-z])/i;
 
 /**
  * 畳む対象を選ぶ。
@@ -97,109 +100,72 @@ export function buildConcernPrompt(targets: readonly RollupSource[]): string {
     "関心ごとに次の形で並べてください。関心の数は決めうちせず、材料から素直に切れる数にします。",
     "",
     "## <関心を一行で言い表した見出し>",
-    "sources: <根拠にした所見の番号をカンマ区切りで>",
+    "sources: <根拠にした所見の番号をカンマ区切りで。見出しの直後に 1 行だけ>",
     "<その関心の説明と、取りうる対応。日本語で>",
     "",
     "書き方:",
     "- 見出しは対象（skill / rule / doc / ci / tool）が分かる言い方にする。",
     "- 材料から読み取れないことは書かない。1 件にしか根拠が無い関心も、それはそれで 1 つ。",
     "- 無理にまとめない。関係の無いものを 1 つにすると、どちらにも着手できなくなる。",
+    "- 前置き、後書き、全体を囲むコードブロックは付けない。最初の行から見出しを書く。",
+    "- 説明の中では見出しとコードブロックを使わず、行を `#` や `<` で始めない。source や sources という語も書かない。",
   );
 
   return lines.join("\n");
 }
 
-/** モデルの出力から読んだ関心。 */
-export type ParsedConcerns = {
-  readonly concerns: readonly Concern[];
-  /** 根拠を言い切れない所の数。根拠の行が無いか読めない関心、知らない番号を挙げた関心、どの関心のものか分からない根拠の行を数える。 */
-  readonly unread: number;
-};
-
 /**
  * モデルの出力を関心の一覧として読む。
  *
  * @remarks
- * `sources` を持たない見出しは捨てます。**根拠の無い関心は、後から「なぜこれが挙がったか」を
- * 辿れず、大元を閉じる根拠にもなりません。**既知の番号だけを残すのも同じ理由です。
+ * 出力の全体が決めた形のときだけ読みます。1 か所でも外れていれば、どの所見がどの関心の根拠かを
+ * 言い切れず、大元を閉じる根拠になりません。読めた関心だけを返すと、残りを読み直した回に同じ関心が
+ * もう一度作られます。
  *
- * 捨てたものも含めて、根拠を言い切れない所は数えます。何を根拠にしたかが分からないまま、その所見を
- * 閉じないためです。
+ * 決めた形は、`##` の見出しから始まり、どの見出しにも、渡した番号だけを並べた根拠の行が続き、
+ * 説明が空でなく、見出しや囲みと紛れる行と、根拠を書く語が説明に無いことです。
  *
  * @param output - モデルの出力
  * @param known - 畳む対象として渡した issue の番号
- * @returns 既知の根拠を 1 つ以上持つ関心と、根拠を言い切れない所の数
+ * @returns 関心の一覧。決めた形でなければ undefined
  */
-export function parseConcerns(output: string, known: readonly number[]): ParsedConcerns {
-  const valid = new Set(known);
-  const concerns: Concern[] = [];
+export function parseConcerns(
+  output: string,
+  known: readonly number[],
+): readonly Concern[] | undefined {
+  const numbers = new Set(known);
+  const concerns: { title: string; sources: readonly number[]; body: string[] }[] = [];
   let title: string | undefined;
-  let sources: number[] = [];
-  let buffer: string[] = [];
-  let readable = true;
-  let detached = false;
-  let unread = 0;
 
-  /** 読みかけの関心を、根拠が残るときだけ確定させて次へ進む。 */
-  const flush = (): void => {
-    const body = buffer.join("\n").trim();
-    const kept = sources.filter((number) => valid.has(number));
+  for (const line of output.split("\n").map((text) => text.trimEnd())) {
+    const heading = HEADING.exec(line)?.[1];
+    const current = concerns.at(-1);
 
-    if (title !== undefined && kept.length > 0) {
-      concerns.push({ title, body, sources: kept });
-    }
+    if (title !== undefined && SOURCES_LINE.test(line)) {
+      const sources = [...new Set(Array.from(line.matchAll(/\d+/g), ([digits]) => Number(digits)))];
+      if (sources.some((number) => !numbers.has(number))) return undefined;
 
-    if (title !== undefined && !(readable && kept.length > 0 && kept.length === sources.length)) {
-      unread += 1;
-    }
-
-    title = undefined;
-    sources = [];
-    buffer = [];
-    readable = true;
-    detached = false;
-  };
-
-  for (const raw of output.split("\n")) {
-    const line = raw.trimEnd();
-    const heading = /^##(?!#)(.*)$/.exec(line)?.[1]?.trim();
-
-    if (heading) {
-      flush();
+      concerns.push({ title, sources, body: [] });
+      title = undefined;
+    } else if (SOURCES_WORD.test(line)) {
+      return undefined;
+    } else if (title === undefined && heading !== undefined) {
       title = heading;
-
-      continue;
-    }
-
-    if (SOURCES_LINE.test(line)) {
-      if (title === undefined) {
-        unread += 1;
-
-        continue;
-      }
-
-      if (detached || !SOURCES_NUMBERS.test(line)) {
-        readable = false;
-
-        continue;
-      }
-
-      const cited = [...line.matchAll(/\d+/g)].map(([digits]) => Number(digits));
-      sources = [...new Set([...sources, ...cited])];
-
-      continue;
-    }
-
-    detached ||= HEADING_LINE.test(line);
-
-    if (title !== undefined) {
-      buffer.push(line);
+    } else if (title === undefined && current !== undefined && !AMBIGUOUS_LINE.test(line)) {
+      current.body.push(line);
+    } else if (line !== "") {
+      return undefined;
     }
   }
 
-  flush();
+  const read = concerns.map(({ body, ...concern }) => ({
+    ...concern,
+    body: body.join("\n").trim(),
+  }));
 
-  return { concerns, unread };
+  return title === undefined && read.length > 0 && read.every(({ body }) => body !== "")
+    ? read
+    : undefined;
 }
 
 /**
