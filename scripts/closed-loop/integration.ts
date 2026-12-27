@@ -4,6 +4,8 @@
 // **畳み込みの入力は、既にモデルが書いた所見である。**順位付けと測り直しは決定的な集計だけで
 // 済んでおり、畳み込みが落ちても週次は成立する。
 
+import { z } from "zod";
+
 import { drawModelProse } from "../lib/issue-body.js";
 import { looksSecret } from "./candidates.js";
 import { issueRefs } from "./format.js";
@@ -31,17 +33,52 @@ export type Concern = {
   readonly sources: readonly number[];
 };
 
-/** 関心の見出し。閉じの記号だけでは、題にならない。 */
-const HEADING = /^##[ \t]+(?!#+$)(\S.*)$/;
+/** モデルに守らせる答えの形。 */
+const ANSWER = z.strictObject({
+  concerns: z
+    .array(
+      z.strictObject({
+        title: z.string(),
+        sources: z.array(z.int()).min(1),
+        body: z.string(),
+      }),
+    )
+    .min(1),
+});
 
-/** 根拠の行。番号だけを `,` で並べる。 */
-const SOURCES_LINE = /^sources:[ \t]*#?\d+(?:[ \t]*[,、][ \t]*#?\d+)*$/i;
+/** 答えの形を、モデルの CLI へ渡す JSON Schema で書いたもの。 */
+export const ANSWER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["concerns"],
+  properties: {
+    concerns: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["title", "sources", "body"],
+        properties: {
+          title: { type: "string" },
+          sources: { type: "array", minItems: 1, items: { type: "integer" } },
+          body: { type: "string" },
+        },
+      },
+    },
+  },
+} as const;
 
-/** 説明に置けない行の始まり。見出し、囲み、HTML は、引用や箇条書きの中でも関心の区切りと紛れる。 */
-const AMBIGUOUS_LINE = /^(?:[\s>*+-]|\d+[.)]\s|\[[ xX]\]\s)*(?:[#＃<]|`{3}|~{3})/;
+/** 成功を言い切っている、モデルの CLI の結果。 */
+const RESULT = z.object({
+  type: z.literal("result"),
+  subtype: z.literal("success"),
+  is_error: z.literal(false),
+  structured_output: ANSWER,
+});
 
-/** 根拠を書く語。 */
-const SOURCES_WORD = /(?<![A-Za-z])sources?(?![A-Za-z])/i;
+/** 所見の issue の題の始まり。 */
+const RESERVED_TITLE = /^\[feedback\]/;
 
 /**
  * 畳む対象を選ぶ。
@@ -57,6 +94,9 @@ const SOURCES_WORD = /(?<![A-Za-z])sources?(?![A-Za-z])/i;
 export function rollupTargets(sources: readonly RollupSource[]): readonly RollupSource[] {
   return sources.filter((source) => findingIn(source.sections[IMPROVEMENT_SECTION]) !== undefined);
 }
+
+/** 畳んだ先の issue で、根拠の一覧を始める見出し。 */
+const SOURCES_HEADING = "## 根拠";
 
 /** 畳んだ先の issue の、本文の先頭。所見の issue と見分ける目印でもある。 */
 export const INTEGRATION_NOTICE = "<!-- 週次の統合が作成した。根拠は下の所見である -->";
@@ -100,75 +140,118 @@ export function buildConcernPrompt(targets: readonly RollupSource[]): string {
   lines.push(
     "## 出力",
     "",
-    "関心ごとに次の形で並べてください。関心の数は決めうちせず、材料から素直に切れる数にします。",
+    "関心の一覧を、指定された JSON の形で返してください。関心の数は決めうちせず、材料から素直に切れる数にします。",
     "",
-    "## <関心を一行で言い表した見出し>",
-    "sources: <根拠にした所見の番号をカンマ区切りで。見出しの直後に 1 行だけ>",
-    "<その関心の説明と、取りうる対応。日本語で>",
+    "- title: 関心を一行で言い表した見出し。対象（skill / rule / doc / ci / tool）が分かる言い方にする。ほかの関心と同じ題にしない。",
+    "- sources: 根拠にした所見の番号。上に挙げた番号だけを使う。",
+    "- body: その関心の説明と、取りうる対応。日本語で、書式の無い文として書く。改行は使ってよい。Markdown の記号は、記号のまま表示される。",
     "",
     "書き方:",
-    "- 見出しは対象（skill / rule / doc / ci / tool）が分かる言い方にする。",
     "- 材料から読み取れないことは書かない。1 件にしか根拠が無い関心も、それはそれで 1 つ。",
     "- 無理にまとめない。関係の無いものを 1 つにすると、どちらにも着手できなくなる。",
-    "- 前置き、後書き、全体を囲むコードブロックは付けない。最初の行から見出しを書く。",
-    "- 説明の中では見出しとコードブロックを使わず、行を `#` や `<` で始めない。source や sources という語も書かない。",
   );
 
   return lines.join("\n");
 }
 
 /**
- * モデルの出力を関心の一覧として読む。
+ * 読み手に見えない文字を外し、書き方の違いをそろえる。
+ *
+ * @param text - 題か説明
+ * @returns 見える文字だけの、比べられる形
+ */
+function visibleText(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * 関心が、読んで分かる題と説明を持つか。
+ *
+ * @param concern - モデルが切り出した関心
+ * @returns 題が 1 行で、所見の題と紛れず、題と説明の両方に中身があれば true
+ */
+function isReadable({ title, body }: Concern): boolean {
+  const [head, text] = [visibleText(title), visibleText(body)];
+
+  return (
+    !/\p{Cc}/u.test(title) &&
+    !RESERVED_TITLE.test(head) &&
+    [head, text].every((part) => /[\p{L}\p{N}]/u.test(part)) &&
+    findingIn(text) !== undefined
+  );
+}
+
+/**
+ * モデルの CLI の結果を、関心の一覧として読む。
  *
  * @remarks
- * 出力の全体が決めた形のときだけ読みます。1 か所でも外れていれば、どの所見がどの関心の根拠かを
- * 言い切れず、大元を閉じる根拠になりません。読めた関心だけを返すと、残りを読み直した回に同じ関心が
+ * 答えの全体を確かめられたときだけ読みます。読めた関心だけを返すと、残りを読み直した回に同じ関心が
  * もう一度作られます。
  *
- * 決めた形は、`##` の見出しから始まり、どの見出しにも、渡した番号だけを並べた根拠の行が続き、
- * 説明が空でなく、見出しや囲みと紛れる行と、根拠を書く語が説明に無いことです。
+ * CLI が書き出した JSON の書式は信頼し、中の文と番号は信頼しません。
  *
- * @param output - モデルの出力
+ * @param output - モデルの CLI の標準出力
  * @param known - 畳む対象として渡した issue の番号
- * @returns 関心の一覧。決めた形でなければ undefined
+ * @returns 関心の一覧。1 つでも確かめられなければ undefined
  */
 export function parseConcerns(
   output: string,
   known: readonly number[],
 ): readonly Concern[] | undefined {
-  const numbers = new Set(known);
-  const concerns: { title: string; sources: readonly number[]; body: string[] }[] = [];
-  let title: string | undefined;
+  let concerns: readonly Concern[];
 
-  for (const line of output.split(/\r\n?|\n/).map((text) => text.trimEnd())) {
-    const heading = HEADING.exec(line)?.[1];
-    const current = concerns.at(-1);
-
-    if (title !== undefined && SOURCES_LINE.test(line)) {
-      const sources = [...new Set(Array.from(line.matchAll(/\d+/g), ([digits]) => Number(digits)))];
-      if (sources.some((number) => !numbers.has(number))) return undefined;
-
-      concerns.push({ title, sources, body: [] });
-      title = undefined;
-    } else if (SOURCES_WORD.test(line)) {
-      return undefined;
-    } else if (title === undefined && heading !== undefined) {
-      title = heading;
-    } else if (title === undefined && current !== undefined && !AMBIGUOUS_LINE.test(line)) {
-      current.body.push(line);
-    } else if (line !== "") {
-      return undefined;
-    }
+  try {
+    concerns = RESULT.parse(JSON.parse(output)).structured_output.concerns;
+  } catch {
+    return undefined;
   }
 
-  const read = concerns.map(({ body, ...concern }) => ({
-    ...concern,
-    body: body.join("\n").trim(),
-  }));
+  const numbers = new Set(known);
+  const titles = new Set(concerns.map(({ title }) => visibleText(title).toLowerCase()));
+  const sound =
+    titles.size === concerns.length &&
+    concerns.every(
+      (concern) => isReadable(concern) && concern.sources.every((number) => numbers.has(number)),
+    );
 
-  return title === undefined && read.length > 0 && read.every(({ body }) => body !== "")
-    ? read
+  return sound
+    ? concerns.map((concern) => ({ ...concern, sources: [...new Set(concern.sources)] }))
     : undefined;
+}
+
+/** 通知になる名前。続けて書かれた名前は、コードの囲みどうしが付かないよう 1 つにまとめる。 */
+const MENTION = /((?<!\w)(?:@[A-Za-z\d][A-Za-z\d-]*)+)/;
+
+/** Markdown が記法として読みうる記号。同じリポジトリの番号への参照と、語の中のハイフンは残す。 */
+const MARKUP = /(?!#\d|(?<=\w)-\w)[!-/:-@[-`{-~]/g;
+
+/**
+ * モデルの文を、書いたとおりに見える形にする。
+ *
+ * @remarks
+ * 記法として読ませると、説明の書き方しだいで、後に続く根拠が隠れたり、中身の無い説明に見えたりします。
+ *
+ * @param text - 説明
+ * @returns 記号を打ち消し、通知と、ほかのスレッドへの逆参照を起こさない形
+ */
+function drawPlainText(text: string): string {
+  return text
+    .split(/\r\n?|\n/)
+    .map((line) =>
+      line
+        .trim()
+        .split(MENTION)
+        .map((part, at) =>
+          at % 2 === 1 ? `\`${part}\`` : drawModelProse(part).replace(MARKUP, "\\$&"),
+        )
+        .join(""),
+    )
+    .join("\n")
+    .trim();
 }
 
 /**
@@ -185,12 +268,35 @@ export function renderIntegrationBody(concern: Concern): string {
   return [
     INTEGRATION_NOTICE,
     "",
-    drawModelProse(concern.body),
+    drawPlainText(concern.body),
     "",
-    "## 根拠",
+    SOURCES_HEADING,
     "",
     ...concern.sources.map((number) => `- #${number}`),
   ].join("\n");
+}
+
+/**
+ * 既に畳まれた大元と、その畳み先を集める。
+ *
+ * @param issues - 統合が作った issue
+ * @returns 大元の番号から、根拠に挙げている issue の番号への対応
+ */
+export function foldedSources(
+  issues: Iterable<{ readonly number: number; readonly body: string }>,
+): ReadonlyMap<number, readonly number[]> {
+  const folded = new Map<number, number[]>();
+
+  for (const { number, body } of issues) {
+    const lines = body.split(/\r?\n/);
+    const cited = lines.slice(lines.lastIndexOf(SOURCES_HEADING) + 1);
+
+    for (const source of cited.flatMap((line) => /^- #(\d+)$/.exec(line)?.[1] ?? [])) {
+      folded.set(Number(source), [...(folded.get(Number(source)) ?? []), number]);
+    }
+  }
+
+  return folded;
 }
 
 /**

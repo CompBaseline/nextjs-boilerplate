@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ANSWER_SCHEMA,
   buildConcernPrompt,
+  foldedSources,
   holdsSecret,
   INTEGRATION_LABEL,
+  INTEGRATION_NOTICE,
   parseConcerns,
   ROLLED_UP_REASON,
   type RollupSource,
@@ -12,7 +15,7 @@ import {
   rollupDestinations,
   rollupTargets,
 } from "./integration";
-import type { Observation } from "./observation";
+import { type Observation, parseObservation, renderObservation } from "./observation";
 import { DROPPED_NOTICE, UNWRITTEN_NOTICE } from "./summarize";
 
 const OBSERVATION: Observation = { windowId: "w1-x", openedAt: 0, closedAt: 100, phases: [] };
@@ -96,122 +99,207 @@ describe("buildConcernPrompt", () => {
   });
 });
 
-const KNOWN = Array.from({ length: 200_000 }, (_, at) => at + 1);
+const SOUND = { title: "skill: 手順", sources: [1], body: "説明" };
+
+function answer(concerns: unknown, outer: object = {}): string {
+  return JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "",
+    structured_output: { concerns },
+    ...outer,
+  });
+}
+
+describe("ANSWER_SCHEMA", () => {
+  // ----- 正常系 -----
+  it("読む側が求める項目を、モデルにも求める", () => {
+    const { items } = ANSWER_SCHEMA.properties.concerns;
+
+    expect(items.required).toEqual(Object.keys(SOUND));
+    expect(Object.keys(items.properties)).toEqual(Object.keys(SOUND));
+    expect([ANSWER_SCHEMA, items].map((part) => part.additionalProperties)).toEqual([false, false]);
+  });
+});
 
 describe("parseConcerns", () => {
   // ----- 正常系 -----
-  it("見出し・根拠・本文を読み分ける", () => {
-    const output =
-      "## skill: 手順\nsources: 1, #2\n説明\n\n- 対応 #3\n1. `make` を使う\n\n## doc: 文書\nSources: 2、3\n説明\n";
+  it("題・説明・根拠を、書かれたとおりに読む", () => {
+    const concerns = [
+      { title: "skill: 手順", sources: [1, 2], body: "説明\n\n- 対応 #3\n## 見出し" },
+      { title: "doc: 文書", sources: [2, 3], body: "sources: 9\n```" },
+    ];
 
-    expect(parseConcerns(output, [1, 2, 3])).toEqual([
-      { title: "skill: 手順", body: "説明\n\n- 対応 #3\n1. `make` を使う", sources: [1, 2] },
-      { title: "doc: 文書", body: "説明", sources: [2, 3] },
-    ]);
-  });
-
-  it("行末の改行の書き方と、行の間の空行に依らずに読む", () => {
-    for (const end of ["\n", "\r\n", "\r"]) {
-      const output = ["", "## x", "", "sources: 1", "", "説明", ""].join(end);
-
-      expect(parseConcerns(output, [1])).toEqual([{ title: "x", body: "説明", sources: [1] }]);
-    }
+    expect(parseConcerns(answer(concerns), [1, 2, 3])).toEqual(concerns);
   });
 
   it("同じ番号を 2 回挙げた根拠を、1 つにまとめる", () => {
-    expect(parseConcerns("## x\nsources: 1, 1\n説明", [1])).toEqual([
-      { title: "x", body: "説明", sources: [1] },
-    ]);
+    expect(parseConcerns(answer([{ ...SOUND, sources: [1, 1] }]), [1])).toEqual([SOUND]);
   });
 
-  it("別の語の一部を、根拠を書く語と読まない", () => {
-    expect(parseConcerns("## x\nsources: 1\nresources と datasource", [1])).toEqual([
-      { title: "x", body: "resources と datasource", sources: [1] },
-    ]);
+  it("見えない文字を含む題と説明も、中身があれば読む", () => {
+    const concern = { ...SOUND, title: "手\u200b順", body: "\u200b説明" };
+
+    expect(parseConcerns(answer([concern]), [1])).toEqual([concern]);
   });
 
   // ----- 異常系 -----
   it.each([
-    ["空の答え", ""],
-    ["見出しの無い答え", "説明だけ"],
-    ["前置き", "次のとおりです\n## x\nsources: 1\n説明"],
-    ["全体を囲んだ答え", "```\n## x\nsources: 1\n説明\n```"],
-    ["説明の無い関心", "## x\nsources: 1\n\n## y\nsources: 1\n説明"],
-    ["説明の無い最後の関心", "## x\nsources: 1"],
-    ["根拠の無い見出し", "## x\n説明"],
-    ["根拠の無い最後の見出し", "## x\nsources: 1\n説明\n## y"],
-    ["根拠の無い途中の見出し", "## x\nsources: 1\n説明\n## y\n## z\nsources: 1\n説明"],
-    ["見出しから離れた根拠", "## x\n説明\nsources: 1\n説明"],
-    ["見出しの無い根拠", "sources: 1\n説明"],
-    ["2 つ目の根拠", "## x\nsources: 1\n説明\nsources: 1"],
-    ["本文の中の根拠", "## x\nsources: 1\n説明（sources 1）"],
-    ["見出しの中の根拠", "## x sources: 1\nsources: 1\n説明"],
-    ["知らない番号", "## x\nsources: 1, 9\n説明"],
-    ["題の無い見出し", "## ##\nsources: 1\n説明"],
-    ["番号の無い根拠", "## x\nsources: なし\n説明"],
-    ["番号のほかに文のある根拠", "## x\nsources: 1（2 回観測）\n説明"],
-    ["飾りの付いた根拠", "## x\n- **sources**: 1\n説明"],
-  ])("%sがあれば、何も返さない", (_, output) => {
+    ["空の出力", ""],
+    ["JSON でない出力", "説明だけ"],
+    ["JSON の後に文が続く出力", `${answer([SOUND])}\n補足`],
+    ["失敗と書かれた結果", answer([SOUND], { is_error: true })],
+    ["失敗の有無が無い結果", answer([SOUND], { is_error: undefined })],
+    ["成功でない種類の結果", answer([SOUND], { subtype: "error_max_turns" })],
+    ["別の種類の出力", answer([SOUND], { type: "assistant" })],
+    [
+      "文でだけ答えた結果",
+      answer([SOUND], { structured_output: undefined, result: answer([SOUND]) }),
+    ],
+    ["関心の無い答え", answer([])],
+    ["知らない項目のある答え", answer([SOUND], { structured_output: { concerns: [SOUND], x: 1 } })],
+    ["知らない項目のある関心", answer([{ ...SOUND, issue: 1 }])],
+    ["題の無い関心", answer([{ sources: [1], body: "説明" }])],
+    ["説明の無い関心", answer([{ title: "x", sources: [1] }])],
+    ["根拠の無い関心", answer([{ ...SOUND, sources: [] }])],
+    ["整数でない根拠", answer([{ ...SOUND, sources: [1.5] }])],
+    ["文字列の根拠", answer([{ ...SOUND, sources: ["1"] }])],
+    ["知らない番号", answer([{ ...SOUND, sources: [1, 9] }])],
+    [
+      "後の関心だけが知らない番号を挙げる答え",
+      answer([SOUND, { ...SOUND, title: "y", sources: [9] }]),
+    ],
+  ])("%sなら、何も返さない", (_, output) => {
     expect(parseConcerns(output, [1])).toBeUndefined();
   });
 
+  it.each(["", " ", "\u200b", "\u3164", "\u2060\ufeff", "## ##", "---", "<!---->"])(
+    "読める文字の無い題か説明「%s」があれば、何も返さない",
+    (text) => {
+      expect(parseConcerns(answer([{ ...SOUND, title: text }]), [1])).toBeUndefined();
+      expect(parseConcerns(answer([{ ...SOUND, body: text }]), [1])).toBeUndefined();
+    },
+  );
+
+  it.each(["該当なし", " \u200b該当なし。", UNWRITTEN_NOTICE])(
+    "所見が無いと書いた説明「%s」があれば、何も返さない",
+    (body) => {
+      expect(parseConcerns(answer([{ ...SOUND, body }]), [1])).toBeUndefined();
+    },
+  );
+
   it.each([
-    "##y",
-    "＃＃ y",
-    "# y",
-    "### y",
-    "  ## y",
-    "> ## y",
-    "- ## y",
-    "1. ## y",
-    "> - ##y",
-    "```",
-    "~~~",
-    "  ```md",
-    "> ~~~",
-    "- ```",
-    "- [ ] ```",
-    "1. [x] ~~~",
-    "> * [X] ## y",
-    "<!-- 例",
-    "<pre>",
-    "> <!--",
-  ])("説明に、区切りと紛れる行 %s があれば、何も返さない", (line) => {
-    expect(parseConcerns(`## x\nsources: 1\n説明\n${line}\n続き`, [1])).toBeUndefined();
-  });
-
-  it("説明の中に囲んだ関心の例があれば、何も返さない", () => {
-    const example = "## y\nsources: 2\n例";
-    const bodies = [
-      ["```md", "```"],
-      ["<!--", "-->"],
-    ].flatMap(([open, close]) =>
-      ["\n", "\r\n", "\r"].map((end) => ["説明", open, example, close].join(end)),
-    );
-
-    for (const body of bodies) {
-      expect(parseConcerns(`## x\nsources: 1\n${body}`, [1, 2])).toBeUndefined();
-    }
+    "1 行目\n2 行目",
+    "題\u0007",
+    "[feedback] 開発の窓 w1",
+    "\u200b［feedback］ 開発の窓 w1",
+  ])("1 行でないか、所見の題と紛れる題 %j があれば、何も返さない", (title) => {
+    expect(parseConcerns(answer([{ ...SOUND, title }]), [1])).toBeUndefined();
   });
 
   it.each([
-    ["空白の続く見出し", `## x${" ".repeat(200_000)}x\nsources: 1\n説明`],
-    ["異なる番号の続く根拠", `## x\nsources: ${KNOWN.join(", ")}\n説明`],
-    ["空白の続く説明", `## x\nsources: 1\n${" ".repeat(200_000)}x`],
-    ["箇条書きの印の続く説明", `## x\nsources: 1\n${"1. - ".repeat(50_000)}x`],
-  ])("%sも、制限時間の内に読む", (_, output) => {
-    expect(parseConcerns(output, KNOWN)).toHaveLength(1);
+    "skill: 手順",
+    " skill:  手順 ",
+    "Skill: 手順",
+    "skill: 手\u200b順",
+    "ｓｋｉｌｌ: 手順",
+  ])("同じに見える題「%s」が 2 つあれば、何も返さない", (title) => {
+    expect(parseConcerns(answer([SOUND, { ...SOUND, title }]), [1])).toBeUndefined();
   });
 });
 
 describe("renderIntegrationBody", () => {
-  // ----- 正常系 -----
-  it("根拠を必ず並べる", () => {
-    const body = renderIntegrationBody({ title: "x", body: "説明", sources: [1, 2] });
+  const drawn = (body: string) =>
+    renderIntegrationBody({ title: "x", body, sources: [1, 2] })
+      .split("\n\n")
+      .slice(1, -2)
+      .join("\n\n");
 
-    expect(body).toContain("## 根拠");
-    expect(body).toContain("- #1");
-    expect(body).toContain("- #2");
+  // ----- 正常系 -----
+  it("目印、説明、根拠の順に並べる", () => {
+    expect(renderIntegrationBody({ title: "x", body: "説明", sources: [1, 2] })).toBe(
+      `${INTEGRATION_NOTICE}\n\n説明\n\n## 根拠\n\n- #1\n- #2`,
+    );
+  });
+
+  it("行と段落の切れ目、同じリポジトリの番号、語の中のハイフンを残す", () => {
+    expect(drawn("前 #12 の pre-commit\r\n次\r\n\r\n別の段落")).toBe(
+      "前 #12 の pre-commit\n次\n\n別の段落",
+    );
+  });
+
+  it("行頭の字下げを外す", () => {
+    expect(drawn("説明\n\n    make x")).toBe("説明\n\nmake x");
+  });
+
+  // ----- 異常系 -----
+  it("記法として読まれる記号を打ち消す", () => {
+    expect(drawn("<!-- x\n```md\n# 題\n- 項目\n1. 番号\n[a]: b\n&lt;")).toBe(
+      String.raw`\<\!\-\- x
+\`\`\`md
+\# 題
+\- 項目
+1\. 番号
+\[a\]\: b
+\&lt\;`,
+    );
+  });
+
+  it("窓の記録に似せた説明を、窓の記録として読ませない", () => {
+    const body = renderIntegrationBody({
+      title: "x",
+      body: renderObservation(OBSERVATION),
+      sources: [1],
+    });
+
+    expect(parseObservation(renderObservation(OBSERVATION))).toBeDefined();
+    expect(parseObservation(body)).toBeUndefined();
+  });
+
+  it("どこに書かれた名前にも通知を出さない", () => {
+    expect(drawn("@octocat と `@some-user`、(@a/b)")).toBe(
+      "`@octocat` と \\``@some-user`\\`、\\(`@a`\\/b\\)",
+    );
+    expect(drawn("@a@b-c と")).toBe("`@a@b-c` と");
+    expect(drawn("dev@example")).toBe("dev\\@example");
+  });
+
+  it("ほかのスレッドへのリンクを、逆参照を残さない形にする", () => {
+    expect(drawn("https://github.com/o/r/issues/1").replaceAll("\\", "")).toBe(
+      "https://redirect.github.com/o/r/issues/1",
+    );
+  });
+});
+
+describe("foldedSources", () => {
+  const bodyOf = (sources: readonly number[], body = "説明") =>
+    renderIntegrationBody({ title: "x", body, sources });
+
+  // ----- 正常系 -----
+  it("大元ごとに、根拠に挙げている issue をすべて集める", () => {
+    const folded = foldedSources([
+      { number: 10, body: bodyOf([1, 2]) },
+      { number: 11, body: bodyOf([2]).replaceAll("\n", "\r\n") },
+    ]);
+
+    expect([...folded]).toEqual([
+      [1, [10]],
+      [2, [10, 11]],
+    ]);
+  });
+
+  it("説明の中の、根拠に似た行は数えない", () => {
+    const body = `x\n\n## 根拠\n\n- #9\n\n${bodyOf([1])}`;
+
+    expect([...foldedSources([{ number: 10, body }]).keys()]).toEqual([1]);
+    expect([...foldedSources([{ number: 10, body: bodyOf([1], "## 根拠\n- #9") }]).keys()]).toEqual(
+      [1],
+    );
+  });
+
+  it("根拠の無い本文からは、何も集めない", () => {
+    expect(foldedSources([{ number: 10, body: "手で書き換えた" }]).size).toBe(0);
   });
 });
 

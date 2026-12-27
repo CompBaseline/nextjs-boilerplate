@@ -17,11 +17,15 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { z } from "zod";
+
 import { errorMessage } from "../../lib/error-message.js";
 import { issueRefs } from "../format.js";
 import {
+  ANSWER_SCHEMA,
   buildConcernPrompt,
   type Concern,
+  foldedSources,
   holdsSecret,
   INTEGRATION_LABEL,
   parseConcerns,
@@ -33,6 +37,7 @@ import {
   rollupTargets,
 } from "../integration.js";
 import { parseIssueSections } from "../issue.js";
+import { readIssuePages } from "../issue-pages.js";
 import { parseObservation } from "../observation.js";
 import { resolvePeriod, toEpochSec, withinPeriod } from "../period.js";
 import { eventPeriod } from "../period-event.js";
@@ -53,6 +58,17 @@ import { fetchWeeklyHistory } from "../weekly-history.js";
 import { reportWeekly } from "../weekly-report.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+
+/** 関心への分解を求める Claude CLI の引数。 */
+const CONCERN_ARGS: readonly string[] = [
+  ...MODEL_ARGS,
+  "--model",
+  "sonnet",
+  "--output-format",
+  "json",
+  "--json-schema",
+  JSON.stringify(ANSWER_SCHEMA),
+];
 
 const CONSOLIDATE_TIMEOUT_MS = 180_000;
 
@@ -167,7 +183,7 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] | und
   let output: string;
 
   try {
-    output = execFileSync("claude", [...MODEL_ARGS, "--model", "sonnet"], {
+    output = execFileSync("claude", CONCERN_ARGS, {
       cwd: os.tmpdir(),
       encoding: "utf8",
       input: buildConcernPrompt(targets),
@@ -195,68 +211,89 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] | und
   return concerns;
 }
 
+/** 作った統合 issue と、その根拠。 */
+type Created = { readonly issue: number; readonly sources: readonly number[] };
+
 /**
- * 畳んだ先の issue を作り、大元を閉じる。
+ * 関心 1 つを統合 issue にする。
+ *
+ * @param slug - 送出先の `owner/repo`
+ * @param concern - 畳む関心
+ * @returns gh が答えた issue の URL
+ * @throws 作れないとき
+ */
+function createIntegration(slug: string, concern: Concern): string {
+  return gh([
+    "issue",
+    "create",
+    "-R",
+    slug,
+    "--title",
+    concern.title,
+    "--body",
+    renderIntegrationBody(concern),
+    "--label",
+    INTEGRATION_LABEL,
+  ]);
+}
+
+/**
+ * 関心を順に統合 issue にする。
  *
  * @remarks
- * issue にならなかった関心の大元は、別の関心へ畳まれていても閉じません。閉じると、その関心の
- * 根拠が次の週次で拾われなくなります。
- *
- * GitHub が別の名前のリポジトリに作ったと答えたら、残りの起票と、大元を閉じることを止めます。
+ * 1 つの関心で落ちても、ほかは作ります。全体を落とすと、作った先だけが残って大元が開いたままに
+ * なります。
  *
  * @param slug - 送出先の `owner/repo`
  * @param concerns - 畳む関心
+ * @param known - 作る前からある issue の番号
+ * @returns 作った issue と、作れなかった関心の根拠。返事が食い違い、残りを止めたら undefined
  */
-function applyRollup(slug: string, concerns: readonly Concern[]): void {
-  const created: { issue: number; sources: readonly number[] }[] = [];
-  const withheld = concerns.filter(holdsSecret);
-  const held = withheld.flatMap((concern) => concern.sources);
+function createIntegrations(
+  slug: string,
+  concerns: readonly Concern[],
+  known: readonly number[],
+): { readonly created: readonly Created[]; readonly failed: readonly number[] } | undefined {
+  const created: Created[] = [];
+  const failed: number[] = [];
 
-  if (withheld.length > 0) {
-    console.log(
-      `  秘密らしい形を含む ${withheld.length} の関心は投稿せず、その大元も閉じません: 根拠 ${issueRefs(withheld.flatMap((concern) => concern.sources))}`,
-    );
-  }
-
-  // 1 つの関心で落ちても他は畳む。全体を落とすと、既に作った先だけが残って大元が開いたまま
-  // になり、次回また同じ関心が作られる。
-  for (const concern of concerns.filter((item) => !withheld.includes(item))) {
+  for (const concern of concerns) {
     try {
-      const url = gh([
-        "issue",
-        "create",
-        "-R",
-        slug,
-        "--title",
-        concern.title,
-        "--body",
-        renderIntegrationBody(concern),
-        "--label",
-        INTEGRATION_LABEL,
-      ]);
+      const url = createIntegration(slug, concern);
       const number = issueNumberFrom(url);
+      const taken = known.includes(number) || created.some(({ issue }) => issue === number);
 
-      if (!isIssueOf(url, slug)) {
+      if (taken || !isIssueOf(url, slug)) {
         const made = issueRefs([...created.map(({ issue }) => issue), number]);
         console.error(
-          `${ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${made}`,
+          `${taken ? "起票の返事が、既にある番号を指しています" : ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${made}`,
         );
-        process.exitCode = 1;
 
-        return;
+        return undefined;
       }
 
       console.log(`  #${number} ${concern.title}  ← ${issueRefs(concern.sources)}`);
       created.push({ issue: number, sources: concern.sources });
     } catch {
-      held.push(...concern.sources);
+      failed.push(...concern.sources);
       console.error(
         `統合 issue を作れませんでした（この関心だけ飛ばす）: 根拠 ${issueRefs(concern.sources)}`,
       );
     }
   }
 
-  const { closable, kept } = rollupDestinations(created, held);
+  return { created, failed };
+}
+
+/**
+ * 畳んだ大元を閉じる。
+ *
+ * @param slug - 送出先の `owner/repo`
+ * @param closable - 閉じてよい大元と、その畳み先
+ * @returns すべて閉じられたら true
+ */
+function closeSources(slug: string, closable: ReadonlyMap<number, readonly number[]>): boolean {
+  let closed = true;
 
   for (const [source, destinations] of closable) {
     try {
@@ -272,18 +309,98 @@ function applyRollup(slug: string, concerns: readonly Concern[]): void {
         renderRollupComment(destinations),
       ]);
     } catch {
+      closed = false;
       console.error(`#${source} を閉じられませんでした（畳み先 ${issueRefs(destinations)}）`);
     }
   }
 
-  for (const [source, destinations] of kept) {
+  return closed;
+}
+
+/**
+ * 畳んだ先の issue を作り、大元を閉じる。
+ *
+ * @remarks
+ * issue にならなかった関心の大元は、別の関心へ畳まれていても閉じません。閉じると、その関心の
+ * 根拠を辿れなくなります。
+ *
+ * GitHub の返事が送出先と食い違うか、既にある番号を指していたら、残りの起票と、大元を閉じることを
+ * 止めます。
+ *
+ * @param slug - 送出先の `owner/repo`
+ * @param concerns - 畳む関心
+ * @param known - 作る前からある issue の番号
+ * @returns 起票と終了のすべてが済んだら true
+ */
+function applyRollup(
+  slug: string,
+  concerns: readonly Concern[],
+  known: readonly number[],
+): boolean {
+  const withheld = concerns.filter(holdsSecret);
+  const held = withheld.flatMap((concern) => concern.sources);
+
+  if (withheld.length > 0) {
+    console.log(
+      `  秘密らしい形を含む ${withheld.length} の関心は投稿せず、その大元も閉じません: 根拠 ${issueRefs(held)}`,
+    );
+  }
+
+  const result = createIntegrations(
+    slug,
+    concerns.filter((item) => !withheld.includes(item)),
+    known,
+  );
+  if (result === undefined) return false;
+
+  const { created, failed } = result;
+  const { closable, kept } = rollupDestinations(created, [...held, ...failed]);
+  const closed = closeSources(slug, closable);
+
+  reportFolded(kept);
+
+  return closed && failed.length === 0;
+}
+
+/**
+ * 畳み先があるのに開いている大元を、人に渡す。
+ *
+ * @param folded - 大元と、その畳み先
+ */
+function reportFolded(folded: ReadonlyMap<number, readonly number[]>): void {
+  for (const [source, destinations] of folded) {
     console.log(`  #${source} は開いたままです（畳み先 ${issueRefs(destinations)}）`);
   }
 
-  if (kept.size > 0) {
+  if (folded.size > 0) {
     console.log(
-      "  開いたままの所見は、次の統合で同じ関心がもう一度作られることがあります。残りを確かめたら閉じてください",
+      "  畳み先のある所見は、もう一度は畳みません。残りが無いことを確かめて閉じてください",
     );
+  }
+}
+
+/**
+ * 統合が作った issue を、閉じたものも含めて読み、既に畳まれた大元を集める。
+ *
+ * @param slug - 読む `owner/repo`
+ * @returns 大元の番号から畳み先への対応。最後まで読めなければ undefined
+ */
+function readFolded(slug: string): ReadonlyMap<number, readonly number[]> | undefined {
+  try {
+    const pages = readIssuePages(
+      {
+        slug,
+        size: 100,
+        args: `filterBy: { labels: ["${INTEGRATION_LABEL}"], states: [OPEN, CLOSED] }, orderBy: { field: CREATED_AT, direction: ASC }`,
+        fields: "number body",
+        issue: z.object({ number: z.int().positive(), body: z.string() }),
+      },
+      gh,
+    );
+
+    return foldedSources([...pages].flat());
+  } catch {
+    return undefined;
   }
 }
 
@@ -311,29 +428,54 @@ function askedPeriod({ from, to, event }: ReturnType<typeof readOptions>) {
  *
  * @param slug - 読み書きする `owner/repo`
  * @param open - 閉じていない所見
+ * @returns 畳む対象が無いか、すべて畳めたら true
  */
-function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): void {
-  const targets = rollupTargets(
+function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): boolean {
+  const candidates = rollupTargets(
     open.map(({ number, observation, sections }) => ({ number, observation, sections })),
   );
 
-  if (targets.length === 0) {
+  if (candidates.length === 0) {
     console.log("\n統合: 畳む対象がありません（改善案を持つ未クローズの所見が無い）");
 
-    return;
+    return true;
+  }
+
+  const folded = readFolded(slug);
+
+  if (folded === undefined) {
+    console.log("\n統合: 前の統合を読めませんでした（何も作らず、何も閉じていません）");
+
+    return false;
+  }
+
+  const targets = candidates.filter(({ number }) => !folded.has(number));
+  const remaining = new Map(
+    [...folded].filter(([source]) => candidates.some(({ number }) => number === source)),
+  );
+
+  if (targets.length === 0) {
+    console.log("\n統合: 新しく畳む対象がありません");
+    reportFolded(remaining);
+
+    return true;
   }
 
   const concerns = consolidate(targets);
 
   if (concerns === undefined) {
     console.log("\n統合: 関心へ分解できませんでした（何も作らず、何も閉じていません）");
-    process.exitCode = 1;
 
-    return;
+    return false;
   }
 
   console.log(`\n統合: ${targets.length} 件を ${concerns.length} の関心へ畳みます`);
-  applyRollup(slug, concerns);
+  reportFolded(remaining);
+
+  return applyRollup(slug, concerns, [
+    ...open.map(({ number }) => number),
+    ...[...folded.values()].flat(),
+  ]);
 }
 
 /**
@@ -406,10 +548,12 @@ function main(): void {
   }
 
   const open = new Set(raw.filter((item) => item.closedAt === null).map((item) => item.number));
-  consolidateOpen(
+  const done = consolidateOpen(
     slug,
     all.filter((issue) => open.has(issue.number)),
   );
+
+  if (!done) process.exitCode = 1;
 }
 
 /* istanbul ignore next -- CLI entry。起動経路は make closed-loop-weekly が実地で通す。 */

@@ -16,6 +16,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 
+import { ANSWER_SCHEMA, type Concern, renderIntegrationBody } from "./closed-loop/integration";
 import { renderObservation } from "./closed-loop/observation";
 
 const repo = path.resolve(import.meta.dirname, "..");
@@ -48,6 +49,15 @@ console.error("${RAW_ERROR}");
 if (token !== "fixture") process.exit(98);
 if (args[0] === "api" && args[1] === "graphql") {
   const query = args.find((arg) => arg.startsWith("query=")).replaceAll(/#.*/g, "");
+  if (query.includes('"feedback-integration"')) {
+    if (!/filterBy: \\{ labels: \\["feedback-integration"\\], states: \\[OPEN, CLOSED\\] \\}/.test(query)) process.exit(99);
+    if (fs.existsSync(file("deny-integrations"))) process.exit(1);
+    console.log(JSON.stringify({ data: { repository: { nameWithOwner: read("name.json"), issues: {
+      nodes: read("integrations.json"),
+      pageInfo: { hasNextPage: false, endCursor: null },
+    } } } }));
+    process.exit(0);
+  }
   if (!/issues\\([^)]*filterBy:\\s*\\{\\s*labels:\\s*\\[\\s*"feedback"\\s*\\]/.test(query)) process.exit(99);
   const pages = read("pages.json");
   const cursor = args.find((arg) => arg.startsWith("cursor="));
@@ -61,6 +71,8 @@ if (args[0] === "api" && args[1] === "graphql") {
   if (!args[args.indexOf("--body") + 1] || !args.includes("--body")) process.exit(97);
   const url = read("created.json")[args[args.indexOf("--title") + 1]];
   if (url === undefined) process.exit(1);
+  const made = { number: Number(url.split("/").at(-1)), body: args[args.indexOf("--body") + 1] };
+  if (made.number) fs.writeFileSync(file("integrations.json"), JSON.stringify([...read("integrations.json"), made]));
   console.log(url);
 } else if (args[0] === "issue" && args[1] === "close") {
   if (read("unclosable.json").includes(Number(args[2]))) process.exit(1);
@@ -115,6 +127,7 @@ process.stdout.write(fs.readFileSync(file("concerns")));
   );
   writeFileSync(path.join(root, "pages.json"), JSON.stringify(pages));
   writeFileSync(path.join(root, "created.json"), "{}");
+  writeFileSync(path.join(root, "integrations.json"), "[]");
   writeFileSync(path.join(root, "name.json"), JSON.stringify(ORIGIN));
   writeFileSync(path.join(root, "unclosable.json"), "[]");
   const env: NodeJS.ProcessEnv = {
@@ -143,8 +156,21 @@ process.stdout.write(fs.readFileSync(file("concerns")));
     other,
     env,
     git,
-    concerns(text: string, created: Readonly<Record<string, string>>, unclosable: number[] = []) {
-      writeFileSync(path.join(root, "concerns"), text);
+    concerns(
+      answer: string | readonly Concern[],
+      created: Readonly<Record<string, string>>,
+      unclosable: number[] = [],
+    ) {
+      const text = {
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        structured_output: { concerns: answer },
+      };
+      writeFileSync(
+        path.join(root, "concerns"),
+        typeof answer === "string" ? answer : JSON.stringify(text),
+      );
       writeFileSync(path.join(root, "created.json"), JSON.stringify(created));
       writeFileSync(path.join(root, "unclosable.json"), JSON.stringify(unclosable));
     },
@@ -187,7 +213,9 @@ function urlOf(number: number, slug = ORIGIN): string {
 describe("週次の宛先", { timeout }, () => {
   it("引き継いだ環境変数や upstream に依らず、読み取り・作成・終了のすべてを origin に向ける", () => {
     const fixture = setup([[issue(1, "手順を減らす")], [issue(2, "文書を直す")]]);
-    fixture.concerns("## skill: 手順\nsources: 1, 2\n説明", { "skill: 手順": urlOf(10) });
+    fixture.concerns([{ title: "skill: 手順", sources: [1, 2], body: "説明" }], {
+      "skill: 手順": urlOf(10),
+    });
     Object.assign(fixture.env, {
       GIT_DIR: path.join(fixture.other, ".git"),
       GIT_WORK_TREE: fixture.other,
@@ -199,6 +227,7 @@ describe("週次の宛先", { timeout }, () => {
 
     expect(status, output).toBe(0);
     expect(calls.map(({ args }) => args.slice(0, 2).join(" "))).toEqual([
+      "api graphql",
       "api graphql",
       "api graphql",
       "issue create",
@@ -230,13 +259,19 @@ describe("週次の宛先", { timeout }, () => {
       "--no-session-persistence",
       "--model",
       "sonnet",
+      "--output-format",
+      "json",
+      "--json-schema",
+      JSON.stringify(ANSWER_SCHEMA),
     ]);
   });
 
   it("GitHub が origin と別の名前で答えたら、何も書き込まず、名前を出さずに止まる", () => {
     const fixture = setup([[issue(1, "手順を減らす")]]);
     writeFileSync(path.join(fixture.root, "name.json"), JSON.stringify("example/renamed"));
-    fixture.concerns("## skill: 手順\nsources: 1\n説明", { "skill: 手順": urlOf(10) });
+    fixture.concerns([{ title: "skill: 手順", sources: [1], body: "説明" }], {
+      "skill: 手順": urlOf(10),
+    });
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(status).toBe(1);
@@ -248,9 +283,11 @@ describe("週次の宛先", { timeout }, () => {
   it("起票の返事が別の名前のリポジトリなら、残りの起票と閉鎖を止め、作った番号と直す所を示す", () => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
     fixture.concerns(
-      ["doc: 文書", "skill: 手順", "ci: 検査"]
-        .map((title, index) => `## ${title}\nsources: ${index + 1}\n説明`)
-        .join("\n\n"),
+      ["doc: 文書", "skill: 手順", "ci: 検査"].map((title, index) => ({
+        title,
+        sources: [index + 1],
+        body: "説明",
+      })),
       {
         "doc: 文書": urlOf(10),
         "skill: 手順": urlOf(11, "example/renamed"),
@@ -272,7 +309,7 @@ describe("週次の宛先", { timeout }, () => {
     const { output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(output).toContain("claude が動くか、版が古くないか");
-    expect(fixture.calls()).toHaveLength(1);
+    expect(fixture.calls()).toHaveLength(2);
   });
 
   it("ほかのリポジトリの中に置いた写しでは、GitHub に問い合わせずに止まる", () => {
@@ -290,10 +327,16 @@ describe("週次の宛先", { timeout }, () => {
 
   it("根拠ごとに、統合先をすべて挙げ、完了とは別の理由で閉じる", () => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
-    fixture.concerns("## doc: 文書\nsources: 1, 2\n説明\n\n## skill: 手順\nsources: 2, 3\n説明", {
-      "doc: 文書": urlOf(10),
-      "skill: 手順": urlOf(100),
-    });
+    fixture.concerns(
+      [
+        { title: "doc: 文書", sources: [1, 2], body: "説明" },
+        { title: "skill: 手順", sources: [2, 3], body: "説明" },
+      ],
+      {
+        "doc: 文書": urlOf(10),
+        "skill: 手順": urlOf(100),
+      },
+    );
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
     const closed = fixture.calls().filter(({ args }) => args[1] === "close");
 
@@ -518,10 +561,16 @@ describe("週次の公開範囲", { timeout }, () => {
 
   it.each(NAMED)("本文に%sを含む関心を投稿せず、その根拠を閉じない", (_, text) => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す")]]);
-    fixture.concerns(`## doc: 文書\nsources: 1\n${text}\n\n## skill: 手順\nsources: 2\n説明`, {
-      "doc: 文書": urlOf(10),
-      "skill: 手順": urlOf(11),
-    });
+    fixture.concerns(
+      [
+        { title: "doc: 文書", sources: [1], body: text },
+        { title: "skill: 手順", sources: [2], body: "説明" },
+      ],
+      {
+        "doc: 文書": urlOf(10),
+        "skill: 手順": urlOf(11),
+      },
+    );
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(status, output).toBe(0);
@@ -532,10 +581,16 @@ describe("週次の公開範囲", { timeout }, () => {
 
   it("秘密らしい形を含む関心だけを投稿せず、その根拠を閉じない", () => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
-    fixture.concerns(`## ${SECRET}\nsources: 1, 2\n説明\n\n## skill: 手順\nsources: 1, 3\n説明`, {
-      "skill: 手順": urlOf(10),
-      [SECRET]: urlOf(11),
-    });
+    fixture.concerns(
+      [
+        { title: SECRET, sources: [1, 2], body: "説明" },
+        { title: "skill: 手順", sources: [1, 3], body: "説明" },
+      ],
+      {
+        "skill: 手順": urlOf(10),
+        [SECRET]: urlOf(11),
+      },
+    );
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
     const created = fixture.calls().filter(({ args }) => args[1] === "create");
 
@@ -547,22 +602,20 @@ describe("週次の公開範囲", { timeout }, () => {
   });
 
   it.each([
-    ["根拠の行を読めない関心", "## doc: 文書\nsources: 1（2 回観測）\n説明"],
-    ["根拠の行が無い関心", "## doc: 文書\n説明"],
-    ["根拠の行が 2 つある関心", "## doc: 文書\nsources: 1\n説明\nsources: 2"],
-    ["知らない番号を挙げた関心", "## doc: 文書\nsources: 99\n説明"],
-    ["見出しの崩れた関心", "##別の関心\n説明"],
-    ["囲みの中の関心の例", "```\n## doc: 文書\nsources: 2\n説明\n```"],
-  ])("%sが 1 つでもあれば、何も作らず、何も閉じず、やり直すよう伝える", (_, text) => {
+    ["根拠の無い関心", { title: "doc: 文書", sources: [], body: "説明" }],
+    ["説明の無い関心", { title: "doc: 文書", sources: [2], body: "" }],
+    ["知らない番号を挙げた関心", { title: "doc: 文書", sources: [99], body: "説明" }],
+    ["同じ題の関心", { title: "skill: 手順", sources: [2], body: "説明" }],
+  ])("%sが 1 つでもあれば、何も作らず、何も閉じず、やり直すよう伝える", (_, concern) => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す")]]);
-    fixture.concerns(`## skill: 手順\nsources: 1\n説明\n\n${text}`, {
+    fixture.concerns([{ title: "skill: 手順", sources: [1], body: "説明" }, concern], {
       "skill: 手順": urlOf(10),
       "doc: 文書": urlOf(11),
     });
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(status, output).toBe(1);
-    expect(fixture.calls()).toHaveLength(1);
+    expect(fixture.calls()).toHaveLength(2);
     expect(output).toContain("もう一度実行してください");
     expect(output).toContain("何も作らず、何も閉じていません");
   });
@@ -573,18 +626,123 @@ describe("週次の公開範囲", { timeout }, () => {
   ])("%s関心の根拠は閉じず、ほかの関心の根拠だけを閉じる", (_, url) => {
     const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
     fixture.concerns(
-      "## doc: 文書\nsources: 1, 2\n説明\n\n## skill: 手順\nsources: 2, 3\n説明",
+      [
+        { title: "doc: 文書", sources: [1, 2], body: "説明" },
+        { title: "skill: 手順", sources: [2, 3], body: "説明" },
+      ],
       { "skill: 手順": urlOf(10), ...(url === undefined ? {} : { "doc: 文書": url }) },
       [3],
     );
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
-    expect(status, output).toBe(0);
+    expect(status, output).toBe(1);
     expect(closedBy(fixture)).toEqual([3]);
     expect(output).toContain("統合 issue を作れませんでした（この関心だけ飛ばす）: 根拠 #1 #2");
     expect(output).toContain("#3 を閉じられませんでした（畳み先 #10）");
     expect(output).toContain("#2 は開いたままです（畳み先 #10）");
-    expect(output).toContain("もう一度作られることがあります");
+    expect(output).toContain("もう一度は畳みません");
     expect(output).not.toContain(RAW_ERROR);
+  });
+
+  it("起票か終了に失敗した回の次は、残った所見だけを畳み、作った関心を作り直さない", () => {
+    const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
+    const answer = [
+      { title: "doc: 文書", sources: [1, 2], body: "説明" },
+      { title: "skill: 手順", sources: [2, 3], body: "説明" },
+    ];
+    fixture.concerns(answer, { "skill: 手順": urlOf(10) }, [3]);
+    expect(fixture.weekly(...PERIOD, "--consolidate").status).toBe(1);
+
+    fixture.concerns([{ title: "doc: 文書", sources: [1], body: "説明" }], {
+      "doc: 文書": urlOf(11),
+      "skill: 手順": urlOf(12),
+    });
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+    const created = fixture.calls().filter(({ args }) => args[1] === "create");
+
+    expect(status, output).toBe(0);
+    expect(created.map(({ args }) => args[args.indexOf("--title") + 1])).toEqual([
+      "doc: 文書",
+      "skill: 手順",
+      "doc: 文書",
+    ]);
+    expect(closedBy(fixture)).toEqual([3, 1]);
+    expect(output).toContain("#2 は開いたままです（畳み先 #10）");
+    expect(output).toContain("#3 は開いたままです（畳み先 #10）");
+  });
+
+  it("起票できても、大元を 1 つでも閉じられなければ失敗で終わる", () => {
+    const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す")]]);
+    fixture.concerns(
+      [{ title: "doc: 文書", sources: [1, 2], body: "説明" }],
+      { "doc: 文書": urlOf(10) },
+      [1],
+    );
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status, output).toBe(1);
+    expect(closedBy(fixture)).toEqual([1, 2]);
+    expect(output).toContain("#1 を閉じられませんでした（畳み先 #10）");
+  });
+
+  it("すべての所見に畳み先があれば、モデルを呼ばず、何も書き込まずに畳み先を知らせる", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    const body = renderIntegrationBody({ title: "x", sources: [1, 7], body: "説明" });
+    writeFileSync(
+      path.join(fixture.root, "integrations.json"),
+      JSON.stringify([{ number: 10, body }]),
+    );
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status, output).toBe(0);
+    expect(output).toContain("#1 は開いたままです（畳み先 #10）");
+    expect(output).not.toContain("#7");
+    expect(existsSync(path.join(fixture.root, "model-args"))).toBe(false);
+    expect(fixture.calls()).toHaveLength(2);
+  });
+
+  it("前の統合を読めなければ、モデルを呼ばず、何も作らず、何も閉じない", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    writeFileSync(path.join(fixture.root, "deny-integrations"), "");
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status).toBe(1);
+    expect(output).toContain("何も作らず、何も閉じていません");
+    expect(output).not.toContain(RAW_ERROR);
+    expect(existsSync(path.join(fixture.root, "model-args"))).toBe(false);
+    expect(fixture.calls()).toHaveLength(2);
+  });
+
+  it.each([
+    ["大元の番号", 2],
+    ["同じ回に作った番号", 10],
+    ["前の統合の番号", 9],
+  ])("起票の返事が%sを指せば、残りの起票を止め、1 つも閉じない", (_, number) => {
+    const fixture = setup([[issue(1, "a を直す"), issue(2, "b を直す"), issue(3, "c を直す")]]);
+    const body = renderIntegrationBody({ title: "x", sources: [7], body: "説明" });
+    writeFileSync(
+      path.join(fixture.root, "integrations.json"),
+      JSON.stringify([{ number: 9, body }]),
+    );
+    fixture.concerns(
+      ["a", "b", "c"].map((title, index) => ({ title, sources: [index + 1], body: "説明" })),
+      { a: urlOf(10), b: urlOf(number), c: urlOf(12) },
+    );
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status).toBe(1);
+    expect(output).toContain("既にある番号を指しています");
+    expect(fixture.calls().filter(({ args }) => args[1] === "create")).toHaveLength(2);
+    expect(closedBy(fixture)).toEqual([]);
+  });
+
+  it("モデルの答えを読めなければ、答えの中身を出さない", () => {
+    const fixture = setup([[issue(1, "a を直す")]]);
+    fixture.concerns(`{"type":"result","result":"${MARKER}`, {});
+    const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
+
+    expect(status).toBe(1);
+    expect(output).toContain("もう一度実行してください");
+    expect(output).not.toContain(MARKER);
   });
 });
