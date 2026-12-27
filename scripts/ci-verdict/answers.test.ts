@@ -4,6 +4,7 @@ import type { PullRequest, Run } from "../lib/actions-runs";
 import {
   type Check,
   gather,
+  type Reading,
   readCandidate,
   readChecks,
   readConversations,
@@ -35,6 +36,8 @@ const PULL: PullRequest = {
   head: { name: "feature/a", sha: HEAD },
   base: { name: "release/v1.0.0", sha: BASE },
 };
+
+const MOVED: PullRequest = { ...PULL, base: { ...PULL.base, sha: "d".repeat(40) } };
 
 const run = (over: Partial<Run> = {}): Run => ({
   id: 1,
@@ -276,20 +279,65 @@ describe("gather", () => {
     expect(reading.stale).toEqual([run()]);
   });
 
-  it("走査の step を読み終えた後に、run も会話ももう一度読む", async () => {
-    let finished = false;
-    const { reading, later } = await gathered({
-      scanSteps: async () => {
-        finished = true;
-
-        return { scanned: true, reported: true };
-      },
-      runs: async () => [run({ attempt: finished ? 2 : 1 })],
-      unresolved: async () => (finished ? 1 : 0),
+  it("終わっていない検査が試しの merge commit にだけあっても、その run を挙げる", async () => {
+    const { reading } = await gathered({
+      checks: async (sha) =>
+        sha === MERGE
+          ? [check({ app: "github-actions", state: "running", conclusion: null, runId: 1 })]
+          : [check()],
     });
 
-    expect(reading).toMatchObject({ runs: [run()], unresolved: 0 });
-    expect(later).toMatchObject({ runs: [run({ attempt: 2 })], unresolved: 1 });
+    expect(reading.stale).toEqual([run()]);
+  });
+
+  it.each<[string, Partial<Source>, Partial<Reading>]>([
+    [
+      "base の先頭",
+      { candidate: async () => ({ pull: MOVED, mergeCommit: MERGE }) },
+      { pull: MOVED },
+    ],
+    [
+      "試しの merge commit",
+      { candidate: async () => ({ pull: PULL, mergeCommit: BASE }) },
+      { mergeCommit: BASE },
+    ],
+    ["base からの遅れ", { behind: async () => 1 }, { behind: 1 }],
+    ["run", { runs: async () => [run({ attempt: 2 })] }, { runs: [run({ attempt: 2 })] }],
+    [
+      "検査",
+      { checks: async (sha) => (sha === HEAD ? [check({ state: "failed" })] : []) },
+      { checks: [check({ state: "failed" })] },
+    ],
+    [
+      "commit status",
+      { statuses: async (sha) => (sha === HEAD ? [{ context: "外", state: "failure" }] : []) },
+      { statuses: [{ context: "外", state: "failure" }] },
+    ],
+    ["会話", { unresolved: async () => 1 }, { unresolved: 1 }],
+  ])("走査の step を読み終えた後に、%sをもう一度読む", async (_, changed, expected) => {
+    const before = source();
+    const current = { ...before };
+    const { reading, later } = await gather(
+      {
+        ...before,
+        candidate: (number) => current.candidate(number),
+        behind: (pull) => current.behind(pull),
+        runs: (sha) => current.runs(sha),
+        checks: (sha) => current.checks(sha),
+        statuses: (sha) => current.statuses(sha),
+        unresolved: (number) => current.unresolved(number),
+        scanSteps: async () => {
+          Object.assign(current, changed);
+
+          return { scanned: true, reported: true };
+        },
+      },
+      7,
+      [SCAN],
+    );
+
+    expect(later).toEqual({ ...reading, ...expected });
+    expect(later).not.toEqual(reading);
   });
 });
 
@@ -409,7 +457,7 @@ describe("readScanSteps", () => {
     ],
     ...over,
   });
-  const reportJob = (conclusion: string) => ({
+  const reportJob = (conclusion: string | null) => ({
     name: "報告の job",
     conclusion: "success",
     steps: [{ name: "送る", conclusion }],
@@ -419,8 +467,10 @@ describe("readScanSteps", () => {
   it.each([
     ["success", true],
     ["skipped", false],
+    ["failure", false],
+    [null, false],
   ])(
-    "走査と、別の job の送る step が動いたかを、別々に読む（送る step は %s）",
+    "別の job の送る step は、成功で終わったときだけ送ったと読む（%s）",
     (conclusion, reported) => {
       expect(readScanSteps([jobPage(scanJob(), reportJob(conclusion))], SCAN)).toEqual({
         scanned: true,
@@ -428,6 +478,15 @@ describe("readScanSteps", () => {
       });
     },
   );
+
+  it("走査の step にまだ結論が無ければ、動いたと読む", () => {
+    const steps = [{ name: "走査", conclusion: null }];
+
+    expect(readScanSteps([jobPage(scanJob({ steps }), reportJob("success"))], SCAN)).toEqual({
+      scanned: true,
+      reported: true,
+    });
+  });
 
   it.each([
     ["step", { steps: [{ name: "走査", conclusion: "skipped" }] }],

@@ -63,6 +63,13 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(steps.filter(({ name }) => name === step.name)).toHaveLength(1);
   });
 
+  it.each(SCANS)("$check の報告を送る step は、code scanning へ送る action を呼ぶ", (scan) => {
+    const jobs = workflows.find(({ file }) => file === scan.workflow)?.jobs ?? [];
+    const steps = jobs.find(({ id }) => id === scan.report.job)?.steps ?? [];
+
+    expect(steps.find(({ name }) => name === scan.report.name)?.uses).toMatch(REPORTING);
+  });
+
   it.each(STEPS)("$workflow の $job は表示名を変えておらず、ID で見分けられる", (step) => {
     const jobs = workflows.find(({ file }) => file === step.workflow)?.jobs ?? [];
     const job = jobs.find(({ id }) => id === step.job);

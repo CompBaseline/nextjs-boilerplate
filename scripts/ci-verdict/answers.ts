@@ -24,6 +24,7 @@ const ACTIONS_APP = "github-actions";
 export const CODE_SCANNING_APP = "github-advanced-security";
 const RUN_URL = /\/actions\/runs\/(\d+)\//;
 const SKIPPED = "skipped";
+const SUCCESS = "success";
 
 /** 判定する PR。 */
 export type Candidate = {
@@ -63,7 +64,7 @@ export type Scan = {
   readonly check: string;
 };
 
-/** run の中で、走査と、報告を送る step が動いたか。 */
+/** run の中で、走査が動いたかと、報告を送ったか。 */
 export type ScanSteps = { readonly scanned: boolean; readonly reported: boolean };
 
 /** 使う GitHub の操作。読むだけで、読めない答えは投げる。 */
@@ -301,37 +302,43 @@ export function readStatuses(answer: unknown): readonly Status[] {
 }
 
 /**
- * run の中で、走査と、報告を送る step が動いたかを読む。
+ * run の中で走査が動いたかと、報告を送ったかを読む。
+ *
+ * @remarks
+ * まだ始まっていない step には結論が無い。走査は動いたとみなし、報告は送っていないとみなす。
  *
  * @param pages - run の job の、すべてのページの答え
  * @param scan - 走査をする workflow
- * @returns それぞれの step が動いたか。job か step が飛ばされていれば false
+ * @returns 走査の step が飛ばされていないか。送る step が成功で終わったか
  * @throws job か step が無いとき
  */
 export function readScanSteps(pages: readonly unknown[], { scan, report }: Scan): ScanSteps {
   const jobs = listed(pages, "jobs").map(record);
 
-  return { scanned: hasRun(jobs, scan), reported: hasRun(jobs, report) };
+  return {
+    scanned: conclusionOf(jobs, scan) !== SKIPPED,
+    reported: conclusionOf(jobs, report) === SUCCESS,
+  };
 }
 
 /**
- * step が動いたか。
+ * step の結論を読む。
  *
  * @param jobs - run の job
  * @param step - 探す step
- * @returns 動いたか。job か step が飛ばされていれば false
+ * @returns step の結論。job が飛ばされていれば job の結論
  * @throws job か step が無いとき
  */
-function hasRun(jobs: readonly ReturnType<typeof record>[], step: Step): boolean {
+function conclusionOf(jobs: readonly ReturnType<typeof record>[], step: Step): unknown {
   const job = jobs.find(({ name }) => name === step.job);
   if (job === undefined) throw unreadable(`job の ${step.job} がありません`);
-  if (job.conclusion === SKIPPED) return false;
+  if (job.conclusion === SKIPPED) return SKIPPED;
   const found = list(job.steps)
     .map(record)
     .find(({ name }) => name === step.name);
   if (found === undefined) throw unreadable(`${step.job} に、step の「${step.name}」がありません`);
 
-  return found.conclusion !== SKIPPED;
+  return found.conclusion;
 }
 
 /**

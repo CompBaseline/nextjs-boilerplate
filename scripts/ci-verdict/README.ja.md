@@ -24,15 +24,15 @@ head が動いていれば、GitHub が断ります。
 | 読むもの | 不可にするとき |
 | --- | --- |
 | PR | 閉じている、base と衝突している、base より遅れている。衝突しているかを GitHub がまだ計算している |
-| head に対する、`pull_request` で始まった GitHub Actions の run | 失敗、取り消し、未完了が 1 つでもある。必須かどうかは問わない。どの PR の run か決められないものがある |
+| head に対する、`pull_request` で始まった GitHub Actions の run | 失敗、取り消し、未完了が 1 つでもある。必須かどうかは問わない。どの PR の run か決められないものがある。一覧では終わった run に、終わっていない検査がある |
 | GitHub Actions の外の検査と、commit status | 失敗か未完了が 1 つでもある |
-| code scanning が道具ごとに付ける検査 | 注釈、つまり新しい指摘が 1 つでもある（結論が成功でも）。結果を処理できていない。job が走査をしたのに、検査が無い |
+| code scanning が道具ごとに付ける検査 | 注釈、つまり新しい指摘が 1 つでもある（結論が成功でも）。結果を処理できていない。job が走査をしたのに、検査が無いか、報告を送っていない |
 | レビューの会話 | 未解決が 1 つでもある。古くなったコードへの会話も含む |
 
 run が 1 つも無いときと、いちばん新しい run が作られてから 2 分たつまでも、不可と答えます。GitHub は run を少しずつ登録するので、push の
 直後に読んだ一覧は欠けていることがあります。
 
-すべて読んだ後に、PR と run と検査をもう一度読みます。その間に 1 つでも変わっていれば、不可と答えます。
+すべて読んだ後に、PR と run と検査と会話をもう一度読みます。その間に 1 つでも変わっていれば、不可と答えます。
 
 ## 読むときに知っておくこと
 
@@ -54,5 +54,5 @@ run が 1 つも無いときと、いちばん新しい run が作られてか�
 | `answers.ts` | この道具だけが使う、GitHub の答えの読み方 |
 | [`../lib/actions-runs.ts`](../lib/actions-runs.ts) | run、job、PR の読み方。`ci-queue` と共有する |
 
-code scanning へ報告を送る workflow は、送る step と検査の名前と一緒に `verdict.ts` に並べます。workflow とその一覧が違えば、
+code scanning へ報告を送る workflow は、走査の step、送る step、検査の名前と一緒に `verdict.ts` に並べます。workflow とその一覧が違えば、
 [`ci-verdict.gate.test.ts`](../ci-verdict.gate.test.ts) が失敗します。

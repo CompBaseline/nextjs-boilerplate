@@ -21,15 +21,15 @@ verdict is then refused by GitHub.
 | What it reads | Says no when |
 | --- | --- |
 | The PR | It is closed, conflicts with its base, or is behind it. GitHub has not worked out yet whether it conflicts |
-| Runs of GitHub Actions on the head, started by `pull_request` | One failed, was cancelled or has not finished. Required or not makes no difference. It cannot tell which PR a run belongs to |
+| Runs of GitHub Actions on the head, started by `pull_request` | One failed, was cancelled or has not finished. Required or not makes no difference. It cannot tell which PR a run belongs to. A run is finished in the list while one of its checks is not |
 | Checks and commit statuses from outside GitHub Actions | One failed or has not finished |
-| The check code scanning adds for each tool | It has an annotation, which is a new finding, even when its conclusion is success. Its result could not be processed. A job ran the scan and the check is not there |
+| The check code scanning adds for each tool | It has an annotation, which is a new finding, even when its conclusion is success. Its result could not be processed. A job ran the scan, but the check is not there or the report was not sent |
 | Review conversations | One is unresolved, an outdated one included |
 
 It also says no when there is no run at all, and until two minutes have passed since the newest run was created. GitHub registers runs over time,
 so a list read right after a push can miss some.
 
-After reading everything it reads the PR, the runs and the checks again. When any of them changed meanwhile, it says no.
+After reading everything it reads the PR, the runs, the checks and the conversations again. When any of them changed meanwhile, it says no.
 
 ## What to know when reading it
 
@@ -51,5 +51,5 @@ After reading everything it reads the PR, the runs and the checks again. When an
 | `answers.ts` | Reading GitHub's answers that only this tool needs |
 | [`../lib/actions-runs.ts`](../lib/actions-runs.ts) | Reading runs, jobs and PRs, shared with `ci-queue` |
 
-A workflow that sends a report to code scanning is listed in `verdict.ts` with its step and the name of its check.
+A workflow that sends a report to code scanning is listed in `verdict.ts` with the step that scans, the step that sends the report and the name of its check.
 [`ci-verdict.gate.test.ts`](../ci-verdict.gate.test.ts) fails when a workflow and that list differ.
