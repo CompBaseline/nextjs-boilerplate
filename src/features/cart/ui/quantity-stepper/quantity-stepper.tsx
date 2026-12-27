@@ -53,8 +53,9 @@ function StepButton({
 
   return (
     <Button
+      aria-disabled={pending}
       aria-label={label}
-      disabled={disabled || pending}
+      disabled={disabled}
       name="quantity"
       size="sm"
       type="submit"

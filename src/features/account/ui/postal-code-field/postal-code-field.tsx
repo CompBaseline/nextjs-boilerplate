@@ -51,7 +51,8 @@ export function PostalCodeField({
           />
           <InputGroupAddon align={INPUT_GROUP_ADDON_ALIGN.INLINE_END}>
             <InputGroupButton
-              disabled={searching || unavailable}
+              aria-disabled={searching}
+              disabled={unavailable}
               onClick={onSearch}
               size={INPUT_GROUP_BUTTON_SIZE.SMALL}
               type="button"

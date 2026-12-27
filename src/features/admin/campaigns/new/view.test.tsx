@@ -639,7 +639,10 @@ describe("AdminCampaignCreateView", () => {
     renderView(action);
     const dialog = await fillAndSend();
 
-    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByRole("alertdialog")).toBe(dialog);
   });
 
@@ -760,11 +763,16 @@ describe("AdminCampaignCreateView", () => {
     renderView(action);
     const dialog = await fillAndSend();
 
-    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toBeDisabled();
+    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await act(async () => settlePending?.());
 
-    expect(await within(dialog).findByRole("button", { name: "定義する" })).toBeEnabled();
+    expect(await within(dialog).findByRole("button", { name: "定義する" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
 
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).toBe(dialog);

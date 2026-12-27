@@ -64,10 +64,10 @@ describe("CartMatchStockButton", () => {
     renderButton();
     await user.click(screen.getByRole("button"));
 
-    expect(await screen.findByRole("button")).toBeDisabled();
+    expect(await screen.findByRole("button")).toHaveAttribute("aria-disabled", "true");
 
     settle?.();
-    await waitFor(() => expect(screen.getByRole("button")).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button")).not.toHaveAttribute("aria-disabled"));
   });
   it("失敗したとき、その操作の隣に理由を出す", async () => {
     const user = userEvent.setup();

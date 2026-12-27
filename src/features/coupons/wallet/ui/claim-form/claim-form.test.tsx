@@ -205,7 +205,7 @@ describe("ClaimForm", () => {
   it("入力が空でも受け取りの操作は押せる", () => {
     renderForm();
 
-    expect(screen.getByRole("button", { name: "受け取る" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "受け取る" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("コードが必須であることを入力欄が伝える", () => {
@@ -282,7 +282,10 @@ describe("ClaimForm", () => {
     try {
       await claim("SPRING");
 
-      expect(await screen.findByRole("button", { name: "受け取っています" })).toBeDisabled();
+      expect(await screen.findByRole("button", { name: "受け取っています" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     } finally {
       await act(async () => {
         settle?.();

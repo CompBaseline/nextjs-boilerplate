@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { CART_ITEM_MAX_QUANTITY } from "@/adapters/client/api/cart";
@@ -25,9 +25,17 @@ function submitted(): FormData | undefined {
   return setCartItemQuantityAction.mock.calls.at(-1)?.[1];
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   setCartItemQuantityAction.mockReset();
   setCartItemQuantityAction.mockResolvedValue(succeededActionState(undefined));
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("CartQuantityStepper", () => {
@@ -94,8 +102,6 @@ describe("CartQuantityStepper", () => {
 
   it("送信中はどちらの向きも押せなくする", async () => {
     const user = userEvent.setup();
-    let settle: (() => void) | undefined;
-
     setCartItemQuantityAction.mockReturnValue(
       new Promise((resolve) => {
         settle = () => resolve(succeededActionState(undefined));
@@ -105,12 +111,21 @@ describe("CartQuantityStepper", () => {
     render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={3} />);
     await user.click(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" }));
 
-    expect(await screen.findByRole("button", { name: "イヤホン を 1 つ減らす" })).toBeDisabled();
+    for (const name of ["イヤホン を 1 つ減らす", "イヤホン を 1 つ増やす"]) {
+      const button = await screen.findByRole("button", { name });
 
-    settle?.();
+      await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+      expect(button).toBeEnabled();
+      await user.click(button);
+    }
+
+    await act(async () => settle());
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
+    expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
   });
 
   it("失敗したとき、その操作の隣に理由を出す", async () => {

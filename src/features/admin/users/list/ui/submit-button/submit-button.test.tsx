@@ -29,7 +29,10 @@ describe("WithdrawSubmitButton", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "退会させる" }));
 
-    expect(await screen.findByRole("button", { name: "退会させています…" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "退会させています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("form の送信として振る舞う", () => {

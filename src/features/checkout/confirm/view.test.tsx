@@ -383,6 +383,25 @@ describe("CheckoutConfirmView", () => {
   });
 
   // ----- 買える商品が無くなったとき -----
+  it("違いで止まり、買える商品が無くなって押したボタンが使えなくなったら、理由へ focus を移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(stopped());
+
+    const { rerender } = renderView(ORDERABLE_CART);
+    await userEvent.click(asideSubmit());
+    await act(async () => {
+      response.resolve(stopped());
+      await response.promise;
+      rerender(viewOf(SOLD_OUT_CART, []));
+    });
+
+    expect(asideSubmit()).toBeDisabled();
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent(/^注文の内容が変わりました/),
+    );
+  });
+
   it.each([
     {
       label:

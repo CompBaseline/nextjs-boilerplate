@@ -18,11 +18,11 @@ Use `destructive` for actions that cannot be undone. Color alone cannot convey w
 
 ## How Pending Is Shown
 
-When `pending` is passed, it overlays a spinning marker **while leaving the copy in place**, and makes the button unpressable.
+When `pending` is passed, it overlays a spinning marker **while leaving the copy in place**, and makes a press do nothing. The button keeps focus while waiting.
 
 Replacing the copy with something like 「送信しています…」 ("sending…") or adding the marker next to the copy changes the container's width. On a summary pinned beside the content or a band fixed to the bottom edge, the surrounding positions move too. Overlaying avoids that jitter.
 
-Copy that is no longer visible also drops out of assistive technology, so `pendingLabel` conveys that the user is waiting. If omitted, it is conveyed only visually.
+Copy that is no longer visible also drops out of assistive technology, so `pendingLabel` conveys that the user is waiting. If omitted, the button keeps its original name, and only `aria-busy` tells that it is waiting.
 
 It cannot be combined with `asChild`, because this component cannot rearrange the content of the element it composes into.
 
@@ -32,4 +32,4 @@ Business permissibility, the in-progress state and result notifications are mana
 
 ## Storybook and Tests
 
-Storybook checks variants (including `destructive`), sizes, disabled, pending and links; tests check the basic display and `asChild`.
+Storybook checks variants (including `destructive`), sizes, disabled, pending and links; tests check the basic display, `asChild`, and that a waiting button keeps focus and ignores presses.

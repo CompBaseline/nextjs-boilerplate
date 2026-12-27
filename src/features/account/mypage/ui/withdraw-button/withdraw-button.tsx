@@ -36,7 +36,7 @@ function WithdrawSubmit() {
   const label = pending ? PENDING_LABEL : CONFIRM_LABEL;
 
   return (
-    <Button disabled={pending} type="submit" variant={BUTTON_VARIANT.DESTRUCTIVE}>
+    <Button aria-disabled={pending} type="submit" variant={BUTTON_VARIANT.DESTRUCTIVE}>
       {label}
     </Button>
   );

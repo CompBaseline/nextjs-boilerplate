@@ -122,7 +122,7 @@ function IssueSubmit() {
   const { pending } = useFormStatus();
 
   return (
-    <Button aria-label={pending ? PENDING_LABEL : undefined} disabled={pending} type="submit">
+    <Button aria-label={pending ? PENDING_LABEL : undefined} aria-disabled={pending} type="submit">
       {SUBMIT_LABEL}
     </Button>
   );

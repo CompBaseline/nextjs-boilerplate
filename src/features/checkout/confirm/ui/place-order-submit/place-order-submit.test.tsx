@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { type ReactNode, useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -13,6 +13,7 @@ vi.mock("../../../actions", () => ({ placeOrderAction }));
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
@@ -44,10 +45,11 @@ function renderSubmit({ orderable = true, fullWidth = false } = {}) {
 
 /** 器の中で送信できる最小の姿。送信先は器が持つものをそのまま使う。 */
 function PlaceOrderForm({ orderable, fullWidth }: { orderable: boolean; fullWidth: boolean }) {
-  const { formAction } = usePlaceOrderState();
+  const { formAction, idempotencyKey } = usePlaceOrderState();
 
   return (
     <form action={formAction}>
+      <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
       <PlaceOrderSubmit fullWidth={fullWidth} label={LABEL} orderable={orderable} />
       <PlaceOrderError />
     </form>
@@ -63,6 +65,14 @@ function SelectNoCouponButton() {
       クーポンを使わない
     </button>
   );
+}
+
+/** 画面が更新されるたびに、描画の前に focus がどこにあるかを書き留める。 */
+function FocusProbe({ onCommit, children }: { onCommit: () => void; children: ReactNode }) {
+  usePlaceOrderState();
+  useLayoutEffect(onCommit);
+
+  return children;
 }
 
 function renderWithCouponChoice() {
@@ -170,10 +180,15 @@ describe("PlaceOrderSubmit", () => {
     renderSubmit();
     await submit();
 
-    expect(await screen.findByRole("button", { name: "注文を確定しています" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "注文を確定しています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     settle();
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
   });
 
   it("確定できる明細が無ければ押せない", () => {
@@ -194,7 +209,9 @@ describe("PlaceOrderError", () => {
     renderSubmit();
     await submit();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 
@@ -214,7 +231,9 @@ describe("PlaceOrderError", () => {
     renderSubmit();
     await submit();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 
@@ -352,6 +371,53 @@ describe("PlaceOrderError", () => {
     expect(screen.queryByText(/購入できる商品がありません/)).not.toBeInTheDocument();
   });
 
+  it("違いで止まったら、もう一度確定できるときも、理由へ focus を移す", async () => {
+    await stopWith(REMAINING);
+
+    expect(screen.getByRole("button", { name: LABEL })).toBeEnabled();
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+
+    placeOrderAction.mockResolvedValueOnce(stopped());
+    await submit();
+    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("違いで止まった理由は、画面に出る前に focus を受け取る", async () => {
+    const focused: boolean[] = [];
+    const record = () => {
+      const alert = screen.queryByRole("alert");
+
+      if (alert !== null) {
+        focused.push(alert.parentElement === document.activeElement);
+      }
+    };
+    respondWith(stopped());
+    render(
+      <PlaceOrderSubmission>
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <FocusProbe onCommit={record}>
+            <PlaceOrderForm fullWidth={false} orderable />
+          </FocusProbe>
+        </PlaceOrderStateProvider>
+      </PlaceOrderSubmission>,
+    );
+
+    await submit();
+    await screen.findByRole("alert");
+
+    expect(focused[0]).toBe(true);
+  });
+
+  it("違いのほかの理由で失敗したら、押したボタンに focus を残す", async () => {
+    await stopWith(REMAINING);
+    respondWith(failedActionState({ formError: "いまは確定できません。" }));
+    await submit();
+    await screen.findByText("いまは確定できません。");
+
+    expect(screen.getByRole("button", { name: LABEL })).toHaveFocus();
+  });
+
   it("違いで止まったとき、focus が行き場を失っていれば理由へ移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
     placeOrderAction.mockReturnValue(response.promise);
@@ -378,6 +444,26 @@ describe("PlaceOrderError", () => {
     renderWithCouponChoice();
     await submit();
     const elsewhere = screen.getByRole("button", { name: "クーポンを使わない" });
+    act(() => elsewhere.focus());
+    await act(async () => response.resolve(stopped()));
+    await screen.findByText("注文の内容が変わりました");
+
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("違いで止まったとき、利用者が別の form のボタンへ移っていれば focus を奪わない", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(stopped());
+
+    renderSubmit();
+    render(
+      <form>
+        <button type="submit">検索</button>
+      </form>,
+    );
+    await submit();
+    const elsewhere = screen.getByRole("button", { name: "検索" });
     act(() => elsewhere.focus());
     await act(async () => response.resolve(stopped()));
     await screen.findByText("注文の内容が変わりました");
