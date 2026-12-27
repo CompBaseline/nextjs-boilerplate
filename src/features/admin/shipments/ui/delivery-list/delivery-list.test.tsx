@@ -132,9 +132,9 @@ describe("DeliveryListCard", () => {
     }
 
     await act(async () => settle());
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "確認しています…" })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(deliverActionAt(0)).toBe(pending));
+    expect(pending).toBeEnabled();
+    expect(pending).not.toHaveAttribute("aria-disabled");
   });
 
   it("通らなかった理由が無ければ、何も述べない", async () => {
