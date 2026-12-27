@@ -275,6 +275,34 @@ describe("PlaceOrderError", () => {
     expect(screen.getByRole("listitem")).toHaveTextContent("ワイヤレスイヤホン: $19.99 → $24.99");
   });
 
+  it("また止まったら、下まで見ていた一覧を先頭から見せる", async () => {
+    const { rerender } = await stopWith(REMAINING);
+    const list = screen.getByRole("group", { name: "変わった内容" });
+    list.scrollTop = 40;
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValueOnce(response.promise);
+    await submit();
+
+    expect(list.scrollTop).toBe(40);
+
+    await act(async () => {
+      response.resolve(stopped());
+      await response.promise;
+      rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
+    });
+
+    expect(screen.getByRole("listitem")).toHaveTextContent("注文に加わりました");
+    expect(screen.getByRole("group", { name: "変わった内容" }).scrollTop).toBe(0);
+  });
+
+  it("止まった後の取り直しで違いだけが替わったら、見ていた一覧の位置を保つ", async () => {
+    const { rerender } = await stopWith(REMAINING);
+    screen.getByRole("group", { name: "変わった内容" }).scrollTop = 40;
+    rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
+
+    expect(screen.getByRole("group", { name: "変わった内容" }).scrollTop).toBe(40);
+  });
+
   it("取り直した内容が見せたものと同じに戻っていたら、理由だけを出す", async () => {
     await stopWith(ORDERABLE_CART.lines);
 
@@ -288,7 +316,9 @@ describe("PlaceOrderError", () => {
     expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
     expect(screen.getByText(/購入できる商品がありません/)).toBeVisible();
     expect(screen.queryByText("新しい内容を確かめてください。")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
+      SOLD_OUT.map(({ name }) => `${name}: 購入できなくなりました`),
+    );
   });
 
   it("前回の結果が分からないまま違いで止まったら、今回は送っていないことと購入履歴を案内する", async () => {
@@ -379,12 +409,17 @@ describe("PlaceOrderUnreadable", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("違いで止まった後に中身を読めなければ、止まった理由だけを出し、違いは並べない", async () => {
+  it("違いで止まった後に中身を読めなければ、確定ではなく再試行を求め、違いは並べない", async () => {
     const { rerender } = await stopWith(REMAINING);
     rerender(unreadable());
 
     expect(screen.getByText("注文の内容が変わりました")).toBeVisible();
-    expect(screen.getByText("新しい内容を確かめてください。")).toBeVisible();
+    expect(
+      screen.getByText(
+        "注文はまだ確定していません。最新の内容を読み込めませんでした。「再試行」を押して、内容を確かめてください。",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("新しい内容を確かめてください。")).not.toBeInTheDocument();
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
   });
 

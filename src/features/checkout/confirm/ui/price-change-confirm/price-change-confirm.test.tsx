@@ -15,7 +15,7 @@ import { failedActionState } from "@/model/action-state";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-import { ORDERABLE_CART } from "../../../checkout.fixture";
+import { PARTIALLY_ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
 import { encodeShownLines } from "../../../shown-lines";
@@ -39,7 +39,7 @@ const COUPON: CartCoupon = {
 function renderConfirm(orderable = true) {
   return render(
     <PlaceOrderSubmission>
-      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+      <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
         <PriceChangeConfirm changedNames={NAMES} orderable={orderable} />
       </PlaceOrderStateProvider>
     </PlaceOrderSubmission>,
@@ -61,7 +61,7 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
 function renderWithCoupon() {
   return render(
     <PlaceOrderSubmission>
-      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={PARTIALLY_ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <PriceChangeConfirm changedNames={NAMES} orderable />
       </PlaceOrderStateProvider>
@@ -79,8 +79,8 @@ function stoppedByChanges(): PlaceOrderFormState {
 }
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
-function sent(call: number): Record<string, FormDataEntryValue> {
-  return Object.fromEntries(placeOrderAction.mock.calls[call]?.[1] ?? []);
+function sent(call: number): [string, FormDataEntryValue][] {
+  return [...(placeOrderAction.mock.calls[call]?.[1] ?? [])];
 }
 
 async function open() {
@@ -103,8 +103,14 @@ describe("PriceChangeConfirm", () => {
 
     await open();
 
-    expect(screen.getByRole("alertdialog", { name: "金額が変わっています" })).toBeVisible();
-    expect(screen.getByText(NAMES[0] ?? "")).toBeVisible();
+    const dialog = screen.getByRole("alertdialog", { name: "金額が変わっています" });
+
+    expect(dialog).toBeVisible();
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(NAMES);
   });
 
   it("出口を 3 つ置く", async () => {
@@ -112,9 +118,11 @@ describe("PriceChangeConfirm", () => {
 
     await open();
 
-    expect(screen.getByRole("button", { name: "はい" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "確認へ戻る" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "カートを修正する" })).toHaveAttribute("href", "/cart");
+    const dialog = within(screen.getByRole("alertdialog"));
+
+    expect(dialog.getByRole("button", { name: "はい" })).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "確認へ戻る" })).toBeEnabled();
+    expect(dialog.getByRole("link", { name: "カートを修正する" })).toHaveAttribute("href", "/cart");
   });
 
   it("確かめの中から、画面で見せた明細と鍵だけを送る", async () => {
@@ -124,10 +132,10 @@ describe("PriceChangeConfirm", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
 
-    expect(sent(0)).toStrictEqual({
-      [IDEMPOTENCY_KEY_FIELD]: expect.stringMatching(UUID),
-      [SHOWN_LINES_FIELD]: encodeShownLines(ORDERABLE_CART.lines),
-    });
+    expect(sent(0)).toStrictEqual([
+      [IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)],
+      [SHOWN_LINES_FIELD, encodeShownLines(PARTIALLY_ORDERABLE_CART.lines)],
+    ]);
   });
 
   it("クーポンを選んでいれば、それも確かめの中から送る", async () => {
@@ -138,11 +146,11 @@ describe("PriceChangeConfirm", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
 
-    expect(sent(0)).toStrictEqual({
-      [IDEMPOTENCY_KEY_FIELD]: expect.stringMatching(UUID),
-      [SHOWN_LINES_FIELD]: encodeShownLines(ORDERABLE_CART.lines),
-      [COUPON_ID_FIELD]: COUPON.id,
-    });
+    expect(sent(0)).toStrictEqual([
+      [IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)],
+      [SHOWN_LINES_FIELD, encodeShownLines(PARTIALLY_ORDERABLE_CART.lines)],
+      [COUPON_ID_FIELD, COUPON.id],
+    ]);
   });
 
   it("組み直された画面で描き直しても、送信へ載せる鍵は変えない", async () => {
@@ -156,7 +164,7 @@ describe("PriceChangeConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
     rerender(
       <PlaceOrderSubmission>
-        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+        <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
           <PriceChangeConfirm changedNames={NAMES} orderable />
         </PlaceOrderStateProvider>
       </PlaceOrderSubmission>,
@@ -266,6 +274,46 @@ describe("PriceChangeConfirm", () => {
 
     expect(
       await within(screen.getByRole("alertdialog")).findByText("いまは確定できません。"),
+    ).toBeVisible();
+  });
+
+  it("応答を待つあいだに確かめを閉じていたら、その後の失敗を画面に出す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
+    await act(async () =>
+      response.resolve(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      ),
+    );
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(await screen.findByText("いまは確定できません。")).toBeVisible();
+  });
+
+  it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+    );
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("いまは確定できません。");
+    await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("いまは確定できません。")).toBeVisible();
+
+    await open();
+
+    expect(screen.getAllByText("いまは確定できません。")).toHaveLength(1);
+    expect(
+      within(screen.getByRole("alertdialog")).getByText("いまは確定できません。"),
     ).toBeVisible();
   });
 

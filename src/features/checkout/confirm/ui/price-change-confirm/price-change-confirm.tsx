@@ -40,7 +40,8 @@ const FIX_CART_LABEL = "カートを修正する";
  * @remarks
  * **カートへ入れたときと違う金額で請求されることを、確定してから知らせるわけにいきません。**
  * 確かめるのは画面だけです。Server Action は確かめを経たかを見ず、見せた内容がいまのカートと同じかを
- * 見ます。見せた内容との違いで止まったら閉じ、理由は背後の画面に出します。
+ * 見ます。見せた内容との違いで止まったら閉じ、理由は背後の画面に出します。ほかの失敗は確かめの中に
+ * 出し、閉じてあれば背後の画面に出します。
  *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
@@ -122,7 +123,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {open || closedByStop || contentChanged === null ? null : <PlaceOrderError />}
+      {open || closedByStop ? null : <PlaceOrderError />}
     </div>
   );
 }

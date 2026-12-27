@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -32,6 +32,8 @@ const OPEN_OUTCOME_CHANGED_MESSAGE =
   "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてから、もう一度確定してください。";
 const OPEN_OUTCOME_CHECK_MESSAGE =
   "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてください。";
+const UNREADABLE_CHANGED_MESSAGE =
+  "注文はまだ確定していません。最新の内容を読み込めませんでした。「再試行」を押して、内容を確かめてください。";
 
 /**
  * 購入を確定する送信部。
@@ -112,6 +114,11 @@ function PlaceOrderNotice({
 export function PlaceOrderError() {
   const { contentChanged, outcomeOpen } = usePlaceOrderSubmission();
   const { lineChanges, orderable } = usePlaceOrderState();
+  const [stop, setStop] = useState({ by: contentChanged, count: 0 });
+
+  if (stop.by !== contentChanged) {
+    setStop({ by: contentChanged, count: stop.count + 1 });
+  }
 
   if (contentChanged === null) {
     return <PlaceOrderNotice description={null} />;
@@ -122,7 +129,7 @@ export function PlaceOrderError() {
 
   return (
     <PlaceOrderNotice description={orderable ? changed : nothing}>
-      {lineChanges.length === 0 ? null : <OrderChanges changes={lineChanges} />}
+      {lineChanges.length === 0 ? null : <OrderChanges changes={lineChanges} key={stop.count} />}
     </PlaceOrderNotice>
   );
 }
@@ -135,10 +142,7 @@ export function PlaceOrderError() {
  */
 export function PlaceOrderUnreadable() {
   const { contentChanged, outcomeOpen } = usePlaceOrderSubmission();
+  const unread = outcomeOpen ? OPEN_OUTCOME_CHECK_MESSAGE : UNREADABLE_CHANGED_MESSAGE;
 
-  return (
-    <PlaceOrderNotice
-      description={contentChanged !== null && outcomeOpen ? OPEN_OUTCOME_CHECK_MESSAGE : null}
-    />
-  );
+  return <PlaceOrderNotice description={contentChanged === null ? null : unread} />;
 }

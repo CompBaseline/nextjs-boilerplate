@@ -10,7 +10,6 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { CheckoutConfirmPageContent } from "@/features/checkout/confirm/page-content";
-import { PlaceOrderSubmission } from "@/features/checkout/confirm/ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmSkeleton } from "@/features/checkout/confirm/ui/skeleton/skeleton";
 import { CHECKOUT_PATH } from "@/features/checkout/facade/paths/paths";
 import { CheckoutContentBoundary } from "./content-boundary";
@@ -31,7 +30,7 @@ async function CheckoutConfirmContent() {
 }
 
 /**
- * 確定の送信を、取り直しの失敗を受ける境界の外側に置く。
+ * 確定の送信を残す境界を、要求ごとに描く。
  *
  * @remarks
  * `connection()` を待つのは、冪等キーを静的に配る HTML に焼き込まないためです。
@@ -39,11 +38,7 @@ async function CheckoutConfirmContent() {
 async function CheckoutSubmission({ children }: { children: ReactNode }) {
   await connection();
 
-  return (
-    <PlaceOrderSubmission>
-      <CheckoutContentBoundary>{children}</CheckoutContentBoundary>
-    </PlaceOrderSubmission>
-  );
+  return <CheckoutContentBoundary>{children}</CheckoutContentBoundary>;
 }
 
 /**

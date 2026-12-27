@@ -92,7 +92,7 @@ export const CheckoutConfirmView = withScreenSpan(
           </div>
 
           <ActionBar
-            className="flex-col items-stretch gap-2 lg:hidden"
+            className="max-h-dvh flex-col items-stretch gap-2 overflow-y-auto lg:hidden"
             position={ACTION_BAR_POSITION.FIXED}
           >
             <OrderSummary cart={cart} reference={reference} size="compact" />

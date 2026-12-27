@@ -74,11 +74,16 @@ a product that was added, one that can no longer be bought, and one that is no l
 the current content can be read. Confirming again orders the content now shown. When the outcome of an earlier confirmation is unknown, the
 message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again.
 
+**Any other failure is shown inside the check while it is open**, and next to the confirm operation once it is closed, whether it was
+closed while waiting or after the failure was read.
+
 **When nothing is left that can be bought**, the same place says so instead of asking to confirm again. If the cart became empty,
 the message and the list appear above the empty state.
 
 **Below `lg`, only the list of differences scrolls once it is long.** The band keeps its height, so the shipping address and the
 current contents above it can still be read. The space left at the bottom of the body grows with the message.
+When the screen is too short for the band, the band stops at the height of the screen and scrolls as a whole, so the confirm operation can
+always be reached.
 
 **When the chosen coupon is refused at confirmation**, the reason is shown next to the confirm operation and the order is not placed.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
@@ -86,10 +91,10 @@ the field also carries the error until another choice is made; when none remain,
 Choosing again also clears the reason next to the confirm operation, so a corrected choice does not look as if it fixed nothing.
 
 **While a confirmation is in flight, and while the outcome of the last one is unknown, the coupon cannot be chosen again.** The field
-stays reachable and says, in one sentence, that the coupon can be chosen again once the outcome is known and that the same order can be
-confirmed again. When the candidates are fetched again during that time and no longer list the chosen coupon, the field
+stays reachable and says that the coupon cannot be chosen again until the outcome is known, and that the same order can be confirmed
+again. When nothing is left that can be bought, it leaves out the latter. When the candidates are fetched again during that time and no longer list the chosen coupon, the field
 shows nothing chosen and the summary drops the estimate row, but the coupon is still sent with the next confirmation; when no
-candidate remains, the field keeps only its heading and that sentence.
+candidate remains, the field keeps only its heading and that message.
 
 **Before the page is interactive, the coupon choices are disabled.** While no price has changed, a confirmation pressed in that time is sent once, without a
 coupon, when the page is interactive; until then the screen does not react to the press. When the price has changed, the first press opens the

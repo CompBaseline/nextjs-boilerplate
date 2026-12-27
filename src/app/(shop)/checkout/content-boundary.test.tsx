@@ -1,33 +1,39 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AppRouterContext,
   type AppRouterInstance,
 } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { useCallback } from "react";
+import { Suspense, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
+import type { PlaceOrderFormState } from "@/features/checkout/form-state";
+
+const { placeOrderAction } = vi.hoisted(() => ({
+  placeOrderAction:
+    vi.fn<(previous: PlaceOrderFormState, formData: FormData) => Promise<PlaceOrderFormState>>(),
+}));
 
 vi.mock("@/features/checkout/actions", () => ({ placeOrderAction }));
 
 import { ErrorKind } from "@/errors/error-kind";
-import {
-  PlaceOrderSubmission,
-  usePlaceOrderSubmission,
-} from "@/features/checkout/confirm/ui/place-order-submission/place-order-submission";
+import { CART_COUPONS, ORDERABLE_CART, PROFILE } from "@/features/checkout/checkout.fixture";
+import { CheckoutConfirmView } from "@/features/checkout/confirm/view";
+import { COUPON_ID_FIELD } from "@/features/checkout/form-fields";
 import { failedActionState } from "@/model/action-state";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { CheckoutContentBoundary } from "./content-boundary";
 
-let failure: unknown;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const refresh = vi.fn(() => {
-  failure = undefined;
-});
+let failure: unknown;
+let refetching: Promise<void> | undefined;
+
+const refresh = vi.fn();
 
 const ROUTER: AppRouterInstance = {
   back: vi.fn(),
@@ -40,36 +46,53 @@ const ROUTER: AppRouterInstance = {
   replace: vi.fn(),
 };
 
-/** 確定を送れる中身。`failure` があるあいだは、取り直しの失敗として投げる。 */
+/** 実画面の中身。`failure` があるあいだは取り直しの失敗として投げ、`refetching` があれば届くまで待つ。 */
 function Content() {
-  const { submit, idempotencyKey } = usePlaceOrderSubmission();
-  const send = useCallback((formData: FormData) => submit(formData, []), [submit]);
-
+  if (refetching !== undefined) use(refetching);
   if (failure !== undefined) throw failure;
 
   return (
-    <form action={send}>
-      <output aria-label="キー">{idempotencyKey}</output>
-      <button type="submit">確定</button>
-    </form>
+    <CheckoutConfirmView
+      cart={ORDERABLE_CART}
+      coupons={CART_COUPONS}
+      profile={PROFILE}
+      reference={null}
+    />
   );
 }
 
 function tree() {
   return (
     <AppRouterContext value={ROUTER}>
-      <PlaceOrderSubmission>
+      <Suspense fallback={null}>
         <CheckoutContentBoundary>
           <Content />
         </CheckoutContentBoundary>
-      </PlaceOrderSubmission>
+      </Suspense>
     </AppRouterContext>
   );
 }
 
+async function confirm() {
+  const aside = screen.getByRole("complementary", { name: "お支払い金額" });
+
+  await userEvent.click(within(aside).getByRole("button", { name: "注文を確定する" }));
+}
+
+/** 確定の送信のうち、0 始まりで call 番目に載った鍵とクーポン。 */
+function sent(call: number) {
+  const formData = placeOrderAction.mock.calls[call]?.[1];
+
+  return [formData?.getAll(IDEMPOTENCY_KEY_FIELD), formData?.getAll(COUPON_ID_FIELD)];
+}
+
 beforeEach(() => {
   failure = undefined;
-  refresh.mockClear();
+  refetching = undefined;
+  refresh.mockReset();
+  refresh.mockImplementation(() => {
+    failure = undefined;
+  });
   placeOrderAction.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -82,7 +105,7 @@ describe("CheckoutContentBoundary", () => {
   it("中身を読めていれば、そのまま出す", () => {
     render(tree());
 
-    expect(screen.getByRole("button", { name: "確定" })).toBeVisible();
+    expect(screen.getByText("お届け先")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -104,25 +127,63 @@ describe("CheckoutContentBoundary", () => {
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
   });
 
-  it("違いで止まった後の取り直しに失敗しても結果を残し、再試行で取り直した中身は同じキーを持つ", async () => {
+  it("違いで止まった後の取り直しに失敗しても結果を残し、再試行で戻った画面から、最初と同じ鍵とクーポンで送る", async () => {
     placeOrderAction
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
-      .mockResolvedValueOnce({ status: "error", formError: "変わりました", contentChanged: true });
+      .mockResolvedValue({ status: "error", formError: "変わりました", contentChanged: true });
     const { rerender } = render(tree());
-    const key = screen.getByRole("status", { name: "キー" }).textContent;
-    await userEvent.click(screen.getByRole("button", { name: "確定" }));
-    await userEvent.click(screen.getByRole("button", { name: "確定" }));
+    const [, coupon] = screen.getAllByRole("radio");
+    if (coupon === undefined) throw new Error("クーポンの候補が無い");
+    await userEvent.click(coupon);
+    await confirm();
+    await screen.findAllByText("不明");
+    await confirm();
+    await screen.findAllByText(/今回の注文は送っていません/);
     failure = new Error("取り直せません");
     rerender(tree());
 
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
     expect(screen.getByText(/問題が発生しました/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "注文を確定する" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    await confirm();
 
     expect(refresh).toHaveBeenCalledOnce();
-    expect(key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(screen.getByRole("status", { name: "キー" })).toHaveTextContent(key);
+    expect(placeOrderAction).toHaveBeenCalledTimes(3);
+    expect(sent(0)).toEqual([[expect.stringMatching(UUID)], [CART_COUPONS[0]?.id]]);
+    expect(sent(2)).toEqual(sent(0));
+  });
+
+  it("取り直しを待つあいだは再試行を押せなくし、届いたら中身に戻す", async () => {
+    const answer = Promise.withResolvers<void>();
+    failure = new Error("取り直せません");
+    refresh.mockImplementation(() => {
+      failure = undefined;
+      refetching = answer.promise;
+    });
+    render(tree());
+
+    await act(async () => screen.getByRole("button", { name: "再試行" }).click());
+
+    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+
+    await act(async () => answer.resolve());
+
+    expect(await screen.findByText("お届け先")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("取り直しにまた失敗したら、もう一度押せるようにする", async () => {
+    failure = new Error("取り直せません");
+    refresh.mockImplementation(() => undefined);
+    render(tree());
+
+    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
   });
 
   it("a11y 自動検査に違反しない", async () => {

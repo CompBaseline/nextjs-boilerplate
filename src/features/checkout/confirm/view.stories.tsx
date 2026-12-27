@@ -210,7 +210,7 @@ export const EmptyAfterChange: Story = {
 /** スマホ幅で、多くの明細の値段が変わっていた状態。違いの一覧は帯の中でスクロールする。 */
 export const ManyChangesOnMobile: Story = {
   ...stopByChanges,
-  args: { ...Default.args, cart: LONG_CART },
+  args: { ...Default.args, cart: LONG_CART, reference: null },
   globals: { viewport: { value: "mobile2", isRotated: false } },
   render: (args) => (
     <RefetchedView
@@ -218,6 +218,7 @@ export const ManyChangesOnMobile: Story = {
       refetched={{
         ...LONG_CART,
         lines: LONG_CART.lines.map((line) => ({ ...line, unitPrice: "24.99" })),
+        subtotalAmount: 34_986,
       }}
     />
   ),
