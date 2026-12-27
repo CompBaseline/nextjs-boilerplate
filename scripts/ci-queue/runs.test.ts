@@ -214,27 +214,40 @@ describe("readRun", () => {
 });
 
 describe("readRemainingCalls", () => {
+  const answer = (remaining: string) =>
+    `HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: ${remaining}\r\n\r\n{}`;
+
   // ----- 正常系 -----
-  it.each([
-    ["HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: 12\r\n\r\n{}", 12],
-    ["HTTP/2.0 200 OK\nx-ratelimit-remaining: 0\n\n{}", 0],
-  ])("応答ヘッダーから、残りの回数を読む", (answer, remaining) => {
-    expect(readRemainingCalls(answer)).toBe(remaining);
+  it("応答ヘッダーから、残りの回数を読む", () => {
+    expect(readRemainingCalls([answer("12")])).toBe(12);
+    expect(readRemainingCalls(["HTTP/2.0 200 OK\nx-ratelimit-remaining: 0\n\n{}"])).toBe(0);
   });
+
+  it.each([[["3728", "4536"]], [["4536", "3728"]]])(
+    "答えごとに回数が違えば、少ない方を使う（%s）",
+    (counts) => {
+      expect(readRemainingCalls(counts.map(answer))).toBe(3728);
+    },
+  );
 
   // ----- 異常系 -----
   it.each([
     ["回数の無い", "HTTP/2.0 200 OK\n\n{}"],
-    ["本文だけに同じ綴りのある", "HTTP/2.0 200 OK\r\n\r\n\nx-ratelimit-remaining: 5000\n"],
-    ["回数が数でない", "HTTP/2.0 200 OK\nx-ratelimit-remaining: 12a\n\n{}"],
-  ])("%s答えを断る", (_label, answer) => {
-    expect(() => readRemainingCalls(answer)).toThrow("残りの回数がありません");
+    ["本文だけに同じ綴りのある", "HTTP/2.0 200 OK\r\n\r\nx-ratelimit-remaining: 5000\r\n\r\n"],
+    ["1 行の中で区切れた綴りのある", '{"a":"\u2028x-ratelimit-remaining: 5000\u2028"}\n\n'],
+    ["回数が数でない", answer("12a")],
+  ])("%s答えを断る", (_label, broken) => {
+    expect(() => readRemainingCalls([answer("12"), broken])).toThrow("残りの回数がありません");
   });
 
   it("数えられる大きさを超えた回数を断る", () => {
-    const answer = `HTTP/2.0 200 OK\nx-ratelimit-remaining: ${"9".repeat(309)}\n\n{}`;
+    expect(() => readRemainingCalls([answer("9".repeat(309))])).toThrow(
+      "0 以上の整数ではありません",
+    );
+  });
 
-    expect(() => readRemainingCalls(answer)).toThrow("0 以上の整数ではありません");
+  it("答えが 1 つも無ければ断る", () => {
+    expect(() => readRemainingCalls([])).toThrow("0 以上の整数ではありません");
   });
 });
 

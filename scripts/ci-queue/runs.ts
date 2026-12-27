@@ -4,6 +4,7 @@ const PAGE_SIZE = 100;
 const LISTING_LIMIT = 1000;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const SHA = /^[0-9a-f]{40}$/;
+const REMAINING = /^x-ratelimit-remaining: *(\d+)$/i;
 
 const RUNNING = "in_progress";
 const COMPLETED = "completed";
@@ -254,18 +255,31 @@ function runOn(answer: unknown, headSha: string): Run {
  * API の残りの回数を読む。
  *
  * @remarks
- * `rate_limit` の答えは使わない。リポジトリへの要求で減る回数と、別に数えられていることがある。
+ * GitHub は、同じ枠を 2 つの別の数で答えることがある。次の要求がどちらで数えられるか決まらないので、
+ * 渡した答えのうち、いちばん少ない回数を使う。
  *
- * @param answer - リポジトリへの要求の答え。応答ヘッダーを含むもの
+ * @param answers - 応答ヘッダーを含む答え
  * @returns REST API を、この 1 時間にあと何回呼べるか
- * @throws 回数を読めないとき
+ * @throws 回数を読めない答えが 1 つでもあるとき。答えが無いとき
  */
-export function readRemainingCalls(answer: string): number {
-  const [headers = ""] = answer.split(/\r?\n\r?\n/, 1);
-  const remaining = /^x-ratelimit-remaining: *(\d+)$/im.exec(headers.replaceAll("\r", ""))?.[1];
+export function readRemainingCalls(answers: readonly string[]): number {
+  return count(Math.min(...answers.map(remainingIn)));
+}
+
+/**
+ * 答え 1 つの応答ヘッダーから、残りの回数を読む。
+ *
+ * @param answer - 応答ヘッダーを含む答え
+ * @returns 残りの回数
+ * @throws ヘッダーに回数が無いとき
+ */
+function remainingIn(answer: string): number {
+  const lines = answer.split(/\r?\n/);
+  const headers = lines.slice(0, lines.indexOf(""));
+  const remaining = headers.flatMap((line) => REMAINING.exec(line)?.[1] ?? [])[0];
   if (remaining === undefined) throw unreadable("API の残りの回数がありません");
 
-  return count(Number(remaining));
+  return Number(remaining);
 }
 
 /**
