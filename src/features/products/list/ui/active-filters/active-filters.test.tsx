@@ -135,7 +135,25 @@ describe("ProductActiveFilters", () => {
 
     await userEvent.click(removeLink("キーワード: bag"));
 
-    expect(push).toHaveBeenLastCalledWith("/products?categoryCodes=20&sort=publishedAt");
+    expect(push.mock.calls).toEqual([
+      ["/products?categoryCodes=20&keyword=bag&sort=publishedAt"],
+      ["/products?categoryCodes=20&sort=publishedAt"],
+    ]);
+    expect(linkPush).not.toHaveBeenCalled();
+  });
+
+  it("外した応答を待つあいだに、残りをまとめて外せる", async () => {
+    holdResponse();
+    renderFilters();
+
+    await userEvent.click(removeLink("キーワード: bag"));
+    await userEvent.click(screen.getByRole("link", { name: "条件をすべて解除" }));
+
+    expect(push.mock.calls).toEqual([
+      ["/products?categoryCodes=10&categoryCodes=20&sort=publishedAt"],
+      ["/products"],
+    ]);
+    expect(linkPush).not.toHaveBeenCalled();
   });
 
   it("応答を待つあいだに同じ条件をもう一度外しても、移り直さない", async () => {
@@ -148,17 +166,25 @@ describe("ProductActiveFilters", () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["Meta", "Shift"])("%s を押しながら外すと、いまの一覧を動かさない", async (key) => {
-    const user = userEvent.setup();
-    renderFilters();
+  it.each(["Meta", "Shift"])(
+    "%s を押しながら外すと、いまの一覧を動かさず、browser の開き方に任せる",
+    async (key) => {
+      const user = userEvent.setup();
+      const prevented: boolean[] = [];
+      renderFilters();
+      document.body.addEventListener("click", (event) => prevented.push(event.defaultPrevented), {
+        once: true,
+      });
 
-    await user.keyboard(`{${key}>}`);
-    await user.click(removeLink("キーワード: bag"));
-    await user.keyboard(`{/${key}}`);
+      await user.keyboard(`{${key}>}`);
+      await user.click(removeLink("キーワード: bag"));
+      await user.keyboard(`{/${key}}`);
 
-    expect(push).not.toHaveBeenCalled();
-    expect(linkPush).not.toHaveBeenCalled();
-  });
+      expect(prevented).toEqual([false]);
+      expect(push).not.toHaveBeenCalled();
+      expect(linkPush).not.toHaveBeenCalled();
+    },
+  );
 
   it("まとめて外すと、並びも含めて何も指定しない一覧へ移る", async () => {
     renderFilters();

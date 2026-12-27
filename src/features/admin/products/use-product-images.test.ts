@@ -2,9 +2,9 @@
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-
 import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { PRODUCT_FORM_NAMES } from "./form-names";
 
 import type { ProductImageUploadState } from "./form-state";
 
@@ -254,6 +254,7 @@ describe("useProductImages", () => {
 
   it("別の画像は、先の送り直しの結果を待たずに送り直せる", async () => {
     const first = Promise.withResolvers<ProductImageUploadState>();
+    const files = [fileOf("first.png"), fileOf("second.png")];
     const refused = failedActionState<string>({ formError: "断られた" });
     const upload = vi
       .fn()
@@ -263,7 +264,7 @@ describe("useProductImages", () => {
       .mockResolvedValueOnce(succeededActionState("products/second.png"));
     const { result } = renderHook(() => useProductImages(upload));
 
-    act(() => result.current.add([fileOf("first.png"), fileOf("second.png")]));
+    act(() => result.current.add(files));
     await waitFor(() =>
       expect(result.current.items.map((item) => item.description)).toEqual([
         "断られた",
@@ -281,6 +282,9 @@ describe("useProductImages", () => {
     await act(async () => first.resolve(succeededActionState("products/first.png")));
 
     expect(result.current.imagePaths).toEqual(["products/first.png", "products/second.png"]);
+    expect(
+      upload.mock.calls.slice(2).map(([, sent]) => sent.get(PRODUCT_FORM_NAMES.images)),
+    ).toEqual(files);
   });
 
   it("送り直しの通信が切れても、もう一度送り直せる", async () => {
