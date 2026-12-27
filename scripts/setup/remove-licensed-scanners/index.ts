@@ -12,17 +12,26 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runEgress } from "../../egress/apply-check.js";
+import { readDeclaration } from "../../egress/declaration.js";
 import { dropOrphanedPins } from "../lib/actions-pin.js";
 import { dropOrphanedDeclarations } from "../lib/egress-declaration.js";
-import { listFilesRecursive, removeTarget, toRelativePath, updateFile } from "../lib/file-utils.js";
+import {
+  listFilesRecursive,
+  readUtf8File,
+  removeTarget,
+  toRelativePath,
+  updateFile,
+} from "../lib/file-utils.js";
 import { exitWithUsage, parseCommonFlags, ROOT_DIR } from "../lib/runtime.js";
 import { SCANNER_DOMAINS, type ScannerDomain } from "./scanner-manifest.js";
 import {
+  applyDeclarations,
+  declaredFiles,
   findMentions,
   isPinReferenced,
+  isPresent,
   type Mention,
-  removeSection,
-  replaceExact,
 } from "./scanner-removal.js";
 
 const ACTIONS_PIN_LOCK_FILE = ".github/actions-pin.toml";
@@ -46,16 +55,23 @@ function printUsage(): void {
 }
 
 /**
- * 撤去後も残る workflow の本文を読む。pin の参照を数えるために使う。
+ * 撤去後も残る workflow の、撤去後の本文を作る。pin の参照を数えるために使う。
  *
- * @param removedPaths - 撤去する workflow のリポジトリ相対パス
+ * @param domain - 撤去する製品の宣言
  * @returns 残る workflow の本文
+ * @throws 宣言した本文が現物に無いとき
  */
-function survivingWorkflowContents(removedPaths: ReadonlySet<string>): string[] {
+function survivingWorkflowContents(domain: ScannerDomain): string[] {
   return listFilesRecursive(path.join(ROOT_DIR, WORKFLOWS_DIR))
     .map((filePath) => toRelativePath(filePath).split(path.sep).join("/"))
-    .filter((relativePath) => !removedPaths.has(relativePath))
-    .map((relativePath) => fs.readFileSync(path.join(ROOT_DIR, relativePath), "utf8"));
+    .filter((relativePath) => !domain.paths.includes(relativePath))
+    .map((relativePath) =>
+      applyDeclarations(
+        domain,
+        relativePath,
+        fs.readFileSync(path.join(ROOT_DIR, relativePath), "utf8"),
+      ),
+    );
 }
 
 /**
@@ -63,9 +79,11 @@ function survivingWorkflowContents(removedPaths: ReadonlySet<string>): string[] 
  *
  * @param domain - 撤去する製品の宣言
  * @param dryRun - 真なら書き換えない
+ * @returns 宛先の宣言に合わせて書き直した workflow のリポジトリ相対パス
  * @throws 宣言した文書の記述が現物に無いとき
  */
-function removeDomain(domain: ScannerDomain, dryRun: boolean): void {
+function removeDomain(domain: ScannerDomain, dryRun: boolean): readonly string[] {
+  const surviving = survivingWorkflowContents(domain);
   const removed: string[] = [];
 
   for (const target of domain.paths) {
@@ -73,7 +91,6 @@ function removeDomain(domain: ScannerDomain, dryRun: boolean): void {
     if (result !== null) removed.push(result);
   }
 
-  const surviving = survivingWorkflowContents(new Set(domain.paths));
   const orphaned = domain.pinActions.filter((action) => !isPinReferenced(action, surviving));
 
   if (orphaned.length > 0) {
@@ -95,25 +112,22 @@ function removeDomain(domain: ScannerDomain, dryRun: boolean): void {
     console.log(`- pin は残す（他の workflow が参照している）: ${kept.join(" / ")}`);
   }
 
-  for (const { file, block } of domain.docBlocks) {
-    updateFile(file, (content) => replaceExact(content, block, "", file, "塊"), dryRun);
+  for (const file of declaredFiles(domain)) {
+    updateFile(file, (content) => applyDeclarations(domain, file, content), dryRun);
   }
 
-  for (const { file, fragment, replacement } of domain.docFragments) {
-    updateFile(
-      file,
-      (content) => replaceExact(content, fragment, replacement, file, "語句"),
-      dryRun,
-    );
-  }
+  const repinned = dryRun
+    ? []
+    : runEgress(ROOT_DIR, readDeclaration(path.join(ROOT_DIR, EGRESS_DECLARATION_FILE)), false)
+        .updated;
 
-  for (const { file, heading } of domain.docSections) {
-    updateFile(file, (content) => removeSection(content, heading, file), dryRun);
-  }
+  for (const file of repinned) console.log(`- 宛先を絞り直し ${file}`);
 
   const edited = domain.docBlocks.length + domain.docFragments.length + domain.docSections.length;
 
-  if (edited > 0) console.log(`- 文書を書き換え ${edited} 箇所`);
+  if (edited > 0) console.log(`- 記述を書き換え ${edited} 箇所`);
+
+  return repinned;
 }
 
 /**
@@ -144,9 +158,10 @@ function residualMentions(domains: readonly ScannerDomain[]): readonly Mention[]
  * 1 製品分の撤去を 1 つのコミットに記録する。
  *
  * @param domain - 撤去した製品の宣言
+ * @param repinned - 宛先の宣言に合わせて書き直した workflow のリポジトリ相対パス
  * @throws git の操作に失敗したとき
  */
-function commit(domain: ScannerDomain): void {
+function commit(domain: ScannerDomain, repinned: readonly string[]): void {
   execFileSync(
     "git",
     [
@@ -155,11 +170,8 @@ function commit(domain: ScannerDomain): void {
       ...domain.paths,
       ACTIONS_PIN_LOCK_FILE,
       EGRESS_DECLARATION_FILE,
-      ...new Set([
-        ...domain.docBlocks.map((entry) => entry.file),
-        ...domain.docFragments.map((entry) => entry.file),
-        ...domain.docSections.map((entry) => entry.file),
-      ]),
+      ...declaredFiles(domain),
+      ...repinned,
     ],
     { cwd: ROOT_DIR },
   );
@@ -176,14 +188,16 @@ function run(dryRun: boolean): void {
   const removed: ScannerDomain[] = [];
 
   for (const domain of SCANNER_DOMAINS) {
-    if (!fs.existsSync(path.join(ROOT_DIR, domain.presenceMarker))) {
+    const marker = path.join(ROOT_DIR, domain.presenceMarker);
+
+    if (!isPresent(domain, fs.existsSync(marker) ? readUtf8File(marker) : null)) {
       console.log(`[${domain.label}] 撤去済みのため何もしない`);
       continue;
     }
 
-    removeDomain(domain, dryRun);
+    const repinned = removeDomain(domain, dryRun);
     removed.push(domain);
-    if (!dryRun) commit(domain);
+    if (!dryRun) commit(domain, repinned);
   }
 
   if (removed.length === 0) {

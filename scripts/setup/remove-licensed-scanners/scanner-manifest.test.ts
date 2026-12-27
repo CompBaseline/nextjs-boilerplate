@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import commitlint from "../../../commitlint.config";
 import { parseDeclaration } from "../../egress/declaration";
 import { ROOT_DIR } from "../lib/runtime";
 import { SCANNER_DOMAINS } from "./scanner-manifest";
+import { applyDeclarations, isPresent } from "./scanner-removal";
+
+type Workflow = { jobs: Record<string, { steps?: { name: string }[] }> };
 
 const exists = (relativePath: string): boolean => fs.existsSync(path.join(ROOT_DIR, relativePath));
 
@@ -32,8 +36,47 @@ describe("SCANNER_DOMAINS", () => {
 
   it("在否の目印を、自分の削除対象の中から採る", () => {
     for (const domain of SCANNER_DOMAINS) {
-      expect(domain.paths).toContain(domain.presenceMarker);
+      const removed = domain.docBlocks
+        .filter(({ file }) => file === domain.presenceMarker)
+        .map(({ block }) => block);
+
+      if (domain.presenceText === undefined) {
+        expect(domain.paths).toContain(domain.presenceMarker);
+      } else {
+        expect(removed.join("\n")).toContain(domain.presenceText);
+      }
     }
+  });
+
+  it("ファイルを分け合う製品は、撤去した後に目印が残らない", () => {
+    for (const domain of SCANNER_DOMAINS.filter((each) => each.presenceText !== undefined)) {
+      const content = read(domain.presenceMarker);
+
+      expect(isPresent(domain, content)).toBe(true);
+      expect(isPresent(domain, applyDeclarations(domain, domain.presenceMarker, content))).toBe(
+        false,
+      );
+    }
+  });
+
+  it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", () => {
+    const domain = SCANNER_DOMAINS.find((each) => each.key === "dependency-review");
+    const file = ".github/workflows/dependency-and-secrets.yaml";
+
+    if (domain === undefined) throw new Error("Dependency Review の宣言がありません");
+
+    const before = parse(read(file));
+    const removed = applyDeclarations(domain, file, read(file));
+    const after = parse(removed);
+    const names = (workflow: Workflow) =>
+      Object.values(workflow.jobs).flatMap((job) => (job.steps ?? []).map(({ name }) => name));
+
+    expect(removed.toLowerCase()).not.toMatch(/dependency[-_ ]review/);
+    expect(names(before).filter((name) => !names(after).includes(name))).toEqual([
+      "dependency-review",
+      "Write the dependency review log",
+      "Comment dependency-review",
+    ]);
   });
 
   it("コミット件名の prefix が、commitlint の enum に在る", () => {

@@ -10,7 +10,7 @@
 // 宣言し切れない言及は `docMentions` が**報告だけ**する。撤去後も真であり続ける記述（他の検査が
 // 使い続ける pin への言及など）がここに残る。
 
-/** 文書から落とす塊。 */
+/** ファイルから落とす塊。文書のほか、ほかの検査と同居する workflow と宛先の宣言にも使う。 */
 type DocBlock = {
   file: string;
   /** 落とす本文。行を落とすなら末尾の改行まで含める。 */
@@ -41,15 +41,17 @@ export type ScannerDomain = {
   label: string;
   /** commitlint の prefix を含むコミット件名。 */
   commitSubject: string;
-  /** これが無ければ撤去済みと見なし、その製品には手を付けない。 */
+  /** このファイルが無ければ撤去済みと見なし、その製品には手を付けない。 */
   presenceMarker: string;
+  /** 製品がほかの検査とファイルを分け合うとき、`presenceMarker` の中でその製品だけが持つ本文。 */
+  presenceText?: string;
   /** 消すファイルとディレクトリ。 */
   paths: readonly string[];
   /** `.github/egress.yaml` の workflows / audit / sudo のキー。 */
   egressWorkflows: readonly string[];
   /** 撤去後に参照が 0 件になったときだけ消す pin。`owner/repo` で書く。 */
   pinActions: readonly string[];
-  /** 文書から落とす塊。完全一致で探す。 */
+  /** ファイルから落とす塊。完全一致で探す。 */
   docBlocks: readonly DocBlock[];
   /** 文書の中で置き換える語句。完全一致で探す。 */
   docFragments: readonly DocFragment[];
@@ -170,28 +172,103 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     key: "dependency-review",
     label: "Dependency Review",
     commitSubject: "CI: Dependency Review の検査を撤去する",
-    presenceMarker: ".github/workflows/dependency-review.yaml",
-    paths: [".github/workflows/dependency-review.yaml"],
-    egressWorkflows: ["dependency-review"],
+    // ほかの検査と同じ workflow に居るので、ファイルではなく step の有無で見る。
+    presenceMarker: ".github/workflows/dependency-and-secrets.yaml",
+    presenceText: "uses: actions/dependency-review-action@",
+    paths: [],
+    egressWorkflows: [],
     pinActions: ["actions/dependency-review-action"],
     docBlocks: [
       {
+        file: ".github/workflows/dependency-and-secrets.yaml",
+        block: `# Dependency Review reads GitHub's dependency graph, which must be enabled once in the repository
+# settings; \`docs/get-started/setup-repository.md\` says where, and how to remove the check when a
+# private repository has no licence for it. Without the graph it fails rather than standing down:
+# a gate that skips when its source is switched off looks like one that found nothing.
+#
+`,
+      },
+      {
+        file: ".github/workflows/dependency-and-secrets.yaml",
+        block: `      # \`high\` matches the threshold of \`dependency-audit\`, so the two do not disagree about the
+      # same package. A manual or weekly run has no base and head to compare.
+      - name: dependency-review
+        id: dependency-review
+        if: \${{ !cancelled() && steps.checkout.outcome == 'success' && github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+
+      # Written from the structured output rather than the action's own summary: the names in it are
+      # the pull request's to choose, and the posting action fences a log but not a table.
+      - name: Write the dependency review log
+        if: \${{ !cancelled() && contains(fromJSON('["success", "failure"]'), steps.dependency-review.outcome) }}
+        shell: bash
+        env:
+          VULNERABLE: \${{ steps.dependency-review.outputs.vulnerable-changes }}
+        run: |
+          mkdir -p /tmp/checks
+
+          {
+            echo 'この PR が増やした依存のうち、既知の脆弱性を持つもの:'
+            jq -r '.[] | . as $dep | .vulnerabilities[]
+              | "- \\(.severity) \\($dep.name)@\\($dep.version) \\(.advisory_url)"' <<< "\${VULNERABLE:-[]}"
+            echo "一覧が空なら、実行のログを見る: \${GITHUB_SERVER_URL}/\${GITHUB_REPOSITORY}/actions/runs/\${GITHUB_RUN_ID}"
+          } > /tmp/checks/dependency-review.log
+
+`,
+      },
+      {
+        file: ".github/workflows/dependency-and-secrets.yaml",
+        block: `          DEPENDENCY_REVIEW: \${{ steps.dependency-review.outcome }}
+`,
+      },
+      {
+        file: ".github/workflows/dependency-and-secrets.yaml",
+        block: `          diff=''
+          [ "\${GITHUB_EVENT_NAME}" = pull_request ] || diff='比べる base と head がありません。'
+          settle dependency-review "\${DEPENDENCY_REVIEW}" "\${diff}"
+`,
+      },
+      {
+        file: ".github/workflows/dependency-and-secrets.yaml",
+        block: `      - name: Comment dependency-review
+        if: \${{ contains(fromJSON(env.NEEDED), '<!-- dependency-review-result -->') }}
+        continue-on-error: true
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          marker: '<!-- dependency-review-result -->'
+          status: \${{ fromJSON(env.STATUSES)['dependency-review'] }}
+          title: >-
+            \${{ fromJSON('{"success":"## ✅ Dependency review: PASS","failure":"## ❌ Dependency review: FAIL"}')[fromJSON(env.STATUSES)['dependency-review']] }}
+          body-file: /tmp/checks/dependency-review.log
+          details-summary: 'この PR が増やした脆弱な依存'
+
+`,
+      },
+      {
+        file: ".github/egress.yaml",
+        block: "    # dependency-review。\n    - api.deps.dev\n    - api.securityscorecards.dev\n",
+      },
+      {
         file: ".github/workflows/README.md",
         block:
-          "| Dependency Review | `dependency-review.yaml` | `dependency-review` | Looks only at **the dependencies this PR added**. The other dependency scanners look at the current state of the tree and cannot separate carried-over from added. The API it calls is free only when public; private requires a Code Security license. Whether to remove it is chosen in one step of setup |\n",
+          "| `dependency-review` | Looks only at **the dependencies this PR added**. The other dependency scanners look at the current state of the tree and cannot separate carried-over from added. The API it calls is free only when public; private requires a Code Security license. Whether to remove it is chosen in one step of setup |\n",
       },
       {
         file: ".github/workflows/README.ja.md",
         block:
-          "| Dependency Review | `dependency-review.yaml` | `dependency-review` | **この PR が増やした依存**だけを見る。他の依存スキャナーが見るのはツリーの現状で、持ち越しと増分を区別できない。呼ぶ API が無料なのは public のときだけで、private では Code Security のライセンスを要求する。外すかはセットアップの 1 段で選ぶ |\n",
+          "| `dependency-review` | **この PR が増やした依存**だけを見る。他の依存スキャナーが見るのはツリーの現状で、持ち越しと増分を区別できない。呼ぶ API が無料なのは public のときだけで、private では Code Security のライセンスを要求する。外すかはセットアップの 1 段で選ぶ |\n",
       },
       {
         file: ".github/workflows/README.md",
-        block: "| Gate | `dependency-review` | The job's exit code |\n",
+        block: "| Gate | `dependency-review` | The check's verdict. The job fails if it fails |\n",
       },
       {
         file: ".github/workflows/README.ja.md",
-        block: "| ゲート | `dependency-review` | job の exit code |\n",
+        block: "| ゲート | `dependency-review` | 検査の結論。落ちれば job が落ちる |\n",
       },
       {
         file: "SECURITY.md",
@@ -214,31 +291,33 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
       },
       {
         file: "docs/adr/0054-security-operations.md",
-        block: "| **Gate** | Dependency Review | The job's own exit code |\n",
+        block:
+          "| **Gate** | Dependency Review | The check's own verdict (among checks sharing a job, any one failing fails the job) |\n",
       },
       {
         file: "docs/adr/0054-security-operations.ja.md",
-        block: "| **ゲート** | Dependency Review | job 自身の exit code |\n",
+        block:
+          "| **ゲート** | Dependency Review | 検査自身の結論（job に同居する検査は、1 つでも落ちれば job を落とす） |\n",
       },
       {
         file: "docs/get-started/setup-repository.md",
         block:
-          "| [`dependency-review.yaml`](../../.github/workflows/dependency-review.yaml) | The Dependency graph enabled (step 3). The API it calls is free only for public repositories |\n",
+          "| `dependency-review` in [`dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) | The Dependency graph enabled (step 3). The API it calls is free only for public repositories |\n",
       },
       {
         file: "docs/get-started/setup-repository.ja.md",
         block:
-          "| [`dependency-review.yaml`](../../.github/workflows/dependency-review.yaml) | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |\n",
+          "| [`dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) の `dependency-review` | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |\n",
       },
       {
         file: "docs/get-started/setup-repository.md",
         block:
-          '   (**in this repository the `dependency-review` job also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)\n',
+          '   (**in this repository the `dependency-review` check also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)\n',
       },
       {
         file: "docs/get-started/setup-repository.ja.md",
         block:
-          "   （**このリポジトリでは `dependency-review` job もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）\n",
+          "   （**このリポジトリでは `dependency-review` 検査もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）\n",
       },
     ],
     docFragments: [
