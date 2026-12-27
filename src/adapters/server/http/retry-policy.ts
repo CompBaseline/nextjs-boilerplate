@@ -15,6 +15,14 @@ export type AttemptOutcome = {
   status?: number;
 };
 
+/** 1 回の試行を、遮断器と再試行の予算へどう数えるか。 */
+type AttemptTally = {
+  /** 遮断器へ記録する成否。数えないなら null。 */
+  breaker: boolean | null;
+  /** 再試行の予算へ記録する成否。 */
+  budget: boolean;
+};
+
 /**
  * メソッドが再試行の対象かを返す。
  *
@@ -45,6 +53,27 @@ export function isRetryableOutcome({ status }: AttemptOutcome): boolean {
   }
 
   return status === 429 || status >= 500;
+}
+
+/**
+ * 試行の結果を、遮断器と再試行の予算での成否へ直す。
+ *
+ * @remarks
+ * 数え方の表と、その理由は[同区画の README](README.md)の「How an Attempt Is Counted」。
+ *
+ * @param outcome - 1 回分の試行の結果
+ * @returns それぞれへの数え方
+ */
+export function tallyAttempt(outcome: AttemptOutcome): AttemptTally {
+  const { status } = outcome;
+
+  if (status === 429) {
+    return { breaker: null, budget: false };
+  }
+
+  const answered = status !== undefined && status < 500;
+
+  return { breaker: answered, budget: answered };
 }
 
 /**

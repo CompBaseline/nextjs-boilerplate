@@ -2,6 +2,7 @@ import "server-only";
 
 import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import type { LocalSignInConfig } from "@/config/auth/auth.schema";
 import { createServiceCredential } from "../auth/service-credential";
@@ -52,32 +53,56 @@ export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
         },
         (incoming) => {
           const status = incoming.statusCode ?? 502;
-          const chunks: Buffer[] = [];
-          let size = 0;
-          incoming.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > RESPONSE_LIMIT) {
-              incoming.destroy(new Error("認証の応答が上限を超えました"));
-              return;
-            }
-            chunks.push(chunk);
-          });
-          incoming.on("error", reject);
-          incoming.on("end", () => {
-            const headers = new Headers();
-            for (const [name, value] of Object.entries(incoming.headers)) {
-              if (typeof value === "string") headers.set(name, value);
-            }
-            const body =
-              status === 204 || status === 205 || status === 304
-                ? null
-                : new Uint8Array(Buffer.concat(chunks));
-            resolve(new Response(body, { status, headers }));
-          });
+          if (status < 200 || status > 599) {
+            reject(new Error("認証の応答の status が範囲外です"));
+            incoming.destroy();
+            return;
+          }
+          const headers = new Headers();
+          for (const [name, value] of Object.entries(incoming.headers)) {
+            if (typeof value === "string") headers.set(name, value);
+          }
+          const succeeded = status < 300 && status !== 204 && status !== 205;
+          // 本文を待たずに応答を返す。待つ間に時間切れになると、受けた status まで失われる。
+          resolve(new Response(succeeded ? readableBody(incoming) : null, { status, headers }));
+          if (!succeeded) incoming.destroy();
         },
       );
       upstream.on("error", reject);
+      // 101 を受けると、応答も失敗も届かず、接続が閉じたことだけが届く。
+      upstream.on("close", () => reject(new Error("認証の応答がありません")));
       upstream.end(payload);
     });
   };
+}
+
+/**
+ * 成功の応答の本文を、上限まで流す。上限を超えたときと途中で切れたときは、読む側を失敗させる。
+ *
+ * @param incoming - 認証先の応答
+ * @returns 応答の本文
+ */
+function readableBody(incoming: IncomingMessage): ReadableStream<Uint8Array<ArrayBuffer>> {
+  let size = 0;
+
+  return new ReadableStream({
+    start(controller) {
+      incoming.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > RESPONSE_LIMIT) {
+          controller.error(new Error("認証の応答が上限を超えました"));
+          incoming.destroy();
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunk));
+      });
+      incoming.on("error", (error) => controller.error(error));
+      incoming.on("end", () => {
+        if (!incoming.destroyed) controller.close();
+      });
+    },
+    cancel() {
+      incoming.destroy();
+    },
+  });
 }
