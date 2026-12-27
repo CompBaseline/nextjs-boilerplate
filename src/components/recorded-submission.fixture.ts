@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 
-import type { ActionState } from "@/model/action-state";
+import { type ActionState, actionStateFromError } from "@/model/action-state";
 import {
   type ConflictMeaning,
+  IDEMPOTENCY_KEY_FIELD,
   leavesOutcomeOpen,
-  settlesSubmission,
 } from "@/model/idempotency-key";
 import type {
   OpenedRecord,
@@ -100,8 +100,8 @@ export type RecordedActionsOptions = {
  * サーバーを使わずに、記録を取る操作の Server Action の組を作る。
  *
  * @remarks
- * 結果の分からない操作を覚え、送り直しの結果が定まるまで記録を残します。分類の無い失敗は、送る前に
- * 断った返事にします。
+ * 結果の分からない操作を覚え、送り直しが成立するまで記録を残します。送り直しへの拒否は、サーバーと同じく、
+ * 結果が分からない失敗にして返します。分類の無い失敗は、送る前に断った返事にします。
  *
  * @typeParam TState - 操作の結果の型
  * @param answer - 送信の結果を返す関数
@@ -112,8 +112,8 @@ export function recordedActions<TState extends ActionState<unknown>>(
   answer: (formData: FormData) => Promise<TState>,
   { conflict, stoppedBy, confirmStoppedBy }: RecordedActionsOptions = {},
 ): RecordedActions<TState> {
-  const openRefs = new Set<string>();
-  const answers = new Map<string, TState>();
+  const open = new Set<string>();
+  const answers = new Map<string, { readonly state: TState; readonly submission: string }>();
 
   return {
     reserve: async (_screen, source) => {
@@ -122,31 +122,35 @@ export function recordedActions<TState extends ActionState<unknown>>(
       if (stopped !== undefined) return stopped;
 
       const ref = isNew ? OWN_REF : source.ref;
-      if (!isNew) openRefs.add(ref);
+      const submission = isNew ? String(source.get(IDEMPOTENCY_KEY_FIELD)) : ref;
+      if (!isNew) open.add(submission);
       const state = await answer(isNew ? source : new FormData());
       if (state.status === "error" && state.kind === undefined)
         return { status: "rejected", state };
 
-      answers.set(ref, state);
+      answers.set(ref, { state, submission });
 
       return { status: "reserved", ref, attempt: "attempt" };
     },
     send: async ({ ref }) => {
-      const state = answers.get(ref);
-      if (state === undefined) return stoppedReply("record-missing");
+      const answered = answers.get(ref);
+      if (answered === undefined) return stoppedReply("record-missing");
 
-      const isResent = openRefs.has(ref);
-      const isOpen =
-        leavesOutcomeOpen(state, conflict, isResent) ||
-        (isResent && !settlesSubmission(state, conflict, isResent));
-      if (isOpen) openRefs.add(ref);
-      else openRefs.delete(ref);
+      const { state, submission } = answered;
+      const isResent = open.has(submission);
+      const isUnclear = leavesOutcomeOpen(state, conflict, isResent);
+      const isOpen = isUnclear || (isResent && state.status !== "success");
+      if (isOpen) open.add(submission);
+      else open.delete(submission);
 
       if (state.status === "success") return { status: "completed", state, ref, proof: "proof" };
 
       return {
         status: "failed",
-        state,
+        state:
+          isOpen && !isUnclear
+            ? { ...state, fieldErrors: undefined, ...actionStateFromError(null) }
+            : state,
         view: isOpen ? sentView({ ref }) : UNRECORDED_VIEW,
       };
     },

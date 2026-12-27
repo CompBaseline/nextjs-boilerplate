@@ -12,6 +12,7 @@ import {
   SeenObserver,
   sentView,
 } from "@/components/recorded-submission.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -45,6 +46,9 @@ import { ISSUE_EXPIRES_AT_MISSING_MESSAGE, type IssueOwnValues } from "./issue-r
 import type { IssueRecipient } from "./recipient";
 import { IssueRecord } from "./ui/issue-record/issue-record";
 import { AdminUserCouponNewView } from "./view";
+
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 
 const guard = vi.hoisted(() => ({ when: false }));
 const products = vi.hoisted((): { candidates: ProductCandidates } => ({
@@ -824,67 +828,37 @@ describe("AdminUserCouponNewView", () => {
     expect(keyOf(action, 2)).toBe(keyOf(action, 0));
   });
 
-  it("結果が定まらない失敗のあとの送り直しに欄を名指しした拒否が返れば、欄の止めを解き、次は別の冪等キーで送る", async () => {
-    const action = sending(UNAVAILABLE, EXPIRY_INVALID);
+  it.each([
+    ["欄を名指しした拒否", EXPIRY_INVALID],
+    ["発行先か対象かを言い当てられない拒否", TARGET_UNKNOWN],
+    ["対象のカテゴリを失った拒否", CATEGORY_LOST],
+  ])(
+    "結果が定まらない失敗のあとの送り直しに%sが返っても、欄を止めたままにし、終わらせた後は別の冪等キーで送る",
+    async (_, refusal) => {
+      const action = sending(UNAVAILABLE, refusal);
 
-    renderView(action);
-    const dialog = await fillAndSend();
+      renderView(action);
+      const dialog = await fillAndSend();
+      await within(dialog).findByText(FORM_ERROR);
+      await send(dialog);
 
-    await within(dialog).findByText(FORM_ERROR);
-    await send(dialog);
+      expect(await within(dialog).findByText(UNCLEAR_MESSAGE)).toBeVisible();
+      expect(within(dialog).getByText("結果を確認できませんでした")).toBeVisible();
+      expect(dateField("有効期限")).toBeDisabled();
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
-    expect(dateField("有効期限")).toBeEnabled();
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "確かめたので、新しく始める" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(dateField("有効期限")).toBeEnabled();
 
-    await send(await openConfirmation());
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+      await send(await openConfirmation());
+      await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
 
-    expect(keyOf(action, 1)).toBe(keyOf(action, 0));
-    expect(keyOf(action, 2)).not.toBe(keyOf(action, 0));
-  });
-
-  it("結果が定まらない失敗のあとの送り直しが発行先か対象かを言い当てられない拒否なら、欄の止めを解き、次は別の冪等キーで送る", async () => {
-    const action = sending(UNAVAILABLE, TARGET_UNKNOWN);
-
-    renderView(action);
-    const dialog = await fillAndSend();
-
-    await within(dialog).findByText(FORM_ERROR);
-
-    expect(keyOf(action, 0)).toMatch(/\S/);
-
-    await send(dialog);
-    await within(screen.getByRole("alertdialog")).findByText(ISSUE_TARGET_UNKNOWN_MESSAGE);
-
-    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
-    expect(dateField("有効期限")).toBeEnabled();
-
-    await send(screen.getByRole("alertdialog"));
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
-
-    expect(keyOf(action, 1)).toBe(keyOf(action, 0));
-    expect(keyOf(action, 2)).not.toBe(keyOf(action, 0));
-  });
-
-  it("結果が定まらない失敗のあとの送り直しで対象のカテゴリを失えば、欄の止めを解き、次は別の冪等キーで送る", async () => {
-    const action = sending(UNAVAILABLE, CATEGORY_LOST);
-
-    renderView(action);
-    const dialog = await fillAndSend();
-
-    await within(dialog).findByText(FORM_ERROR);
-    await send(dialog);
-
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(categoryField()).toBeEnabled();
-
-    await userEvent.selectOptions(categoryField(), "雑貨");
-    await send(await openConfirmation());
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
-
-    expect(keyOf(action, 2)).not.toBe(keyOf(action, 0));
-  });
+      expect(keyOf(action, 1)).toBe(keyOf(action, 0));
+      expect(keyOf(action, 2)).not.toBe(keyOf(action, 0));
+    },
+  );
 
   it("欄を止めた状態で a11y 検査を通る", async () => {
     const { container } = renderView(sending(UNAVAILABLE));

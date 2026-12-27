@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
@@ -19,6 +20,9 @@ import type { PlaceOrderFormState } from "../../../form-state";
 import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
+
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 
 const COUPON: CartCoupon = {
   id: toCouponId("0193a1c0-0001-7000-8000-000000000001"),
@@ -801,7 +805,7 @@ describe("usePlaceOrderState", () => {
     expect(screen.getByText(`帯:全体の文言 ${UNAVAILABLE_FORM_ERROR}`)).toBeVisible();
   });
 
-  it("結果の定まらない失敗の後に同じ鍵で送り直して拒まれたら、選び直せるようになり次を別の鍵で送る", async () => {
+  it("結果の定まらない失敗の後に同じ鍵で送り直して拒まれても、選び直せないまま同じ鍵を保ち、終わらせた後は別の鍵で送る", async () => {
     placeOrderAnswer.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(rejectedCoupon());
 
     const { container } = renderCouponFlow();
@@ -809,10 +813,16 @@ describe("usePlaceOrderState", () => {
     await click("脇 から送る");
     await screen.findByText(`帯:全体の文言 ${UNAVAILABLE_FORM_ERROR}`);
     await click("脇 から送る");
-    await screen.findByText(`帯:全体の文言 ${REJECTED_FORM_ERROR}`);
+    await screen.findByText(`帯:全体の文言 ${UNCLEAR_MESSAGE}`);
 
     expect(sentKey(0)).toMatch(UUID_V7);
     expect(sentKey(1)).toBe(sentKey(0));
+    expect(screen.getByText("帯:選び直し できない")).toBeVisible();
+    expect(screen.getByText("帯:結果 未定")).toBeVisible();
+    expect(keyInput(container)).toHaveValue(sentKey(0));
+
+    await click("確かめたので、新しく始める");
+
     expect(screen.getByText("帯:選び直し できる")).toBeVisible();
     expect(screen.getByText("帯:結果 未定ではない")).toBeVisible();
     expect(keyInput(container)).not.toHaveValue(sentKey(0));
@@ -872,7 +882,7 @@ describe("usePlaceOrderState", () => {
     expect(screen.getByText("帯:値引き なし")).toBeVisible();
   });
 
-  it("候補から消えたクーポンを保ったまま送り直して拒まれたら、選択を手放す", async () => {
+  it("候補から消えたクーポンを保ったまま送り直して拒まれても選択を保ち、終わらせたら手放す", async () => {
     placeOrderAnswer.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(rejectedCoupon());
 
     const { rerender } = renderCouponFlow();
@@ -881,7 +891,11 @@ describe("usePlaceOrderState", () => {
     await screen.findByText(`帯:全体の文言 ${UNAVAILABLE_FORM_ERROR}`);
     rerender(couponFlow([OTHER_COUPON]));
     await click("脇 から送る");
-    await screen.findByText(`帯:全体の文言 ${REJECTED_FORM_ERROR}`);
+    await screen.findByText(`帯:全体の文言 ${UNCLEAR_MESSAGE}`);
+
+    expect(screen.getByText(`帯:選択 ${COUPON.id}`)).toBeVisible();
+
+    await click("確かめたので、新しく始める");
 
     expect(screen.getByText("帯:選び直し できる")).toBeVisible();
     expect(screen.getByText("帯:選択 未選択")).toBeVisible();

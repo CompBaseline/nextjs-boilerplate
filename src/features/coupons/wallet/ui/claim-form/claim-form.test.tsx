@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   stoppedReply,
 } from "@/components/recorded-submission.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -20,6 +21,9 @@ import { CLAIM_ACTIONS, ClaimStage, claimAnswer } from "../../../claim-stage.fix
 import { CLAIM_CODE_FIELD } from "../../../form-names";
 import { CLAIM_CONFLICT, type ClaimCouponFormState } from "../../../form-state";
 import { ClaimForm } from "./claim-form";
+
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -462,7 +466,7 @@ describe("ClaimForm", () => {
     expect(sentAt(2).get(CLAIM_CODE_FIELD)).toBe("SUMMER");
   });
 
-  it("結果が定まらなかった受け取りの送り直しが弾かれたら、書き換えの止めを解き、次は別のキーで送る", async () => {
+  it("結果が定まらなかった受け取りの送り直しが弾かれても、書き換えを止めたままにし、終わらせた後は別のキーで送る", async () => {
     claimAnswer
       .mockResolvedValueOnce(
         failedActionState({ formError: "使えない", kind: ErrorKind.UNAVAILABLE }),
@@ -478,10 +482,13 @@ describe("ClaimForm", () => {
     await claim("UNKNOWN");
     await screen.findByText(LOCKED_MESSAGE);
     await resend();
-    await screen.findByText(REJECTED_MESSAGE);
 
-    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(await screen.findByText(UNCLEAR_MESSAGE)).toBeVisible();
+    expect(screen.queryByText(REJECTED_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
 
+    await userEvent.click(screen.getByRole("button", { name: "確かめたので、新しく始める" }));
+    await waitFor(() => expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument());
     await claim("SPRING");
 
     expect(sentAt(2).get(CLAIM_CODE_FIELD)).toBe("SPRING");

@@ -12,6 +12,7 @@ import {
   sentView,
   stoppedReply,
 } from "@/components/recorded-submission.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -19,6 +20,9 @@ import { BULK_ISSUE_CONFLICT, type BulkIssueState } from "./form-state";
 import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 
 import { BulkIssueView } from "./view";
+
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 
 type Answer = (formData: FormData) => Promise<BulkIssueState>;
 type ViewOptions = Partial<Pick<ComponentProps<typeof BulkIssueView>, "categoryOptions">> &
@@ -259,7 +263,7 @@ describe("BulkIssueView", () => {
     ]);
   });
 
-  it("結果不明のあとの送り直しが 409 のあとに期限欄を拒まれたら、欄の止めを解き、次は別のキーで送る", async () => {
+  it("結果不明のあとの送り直しが 409 のあとに期限欄を拒まれても、欄を止めたままにし、終わらせた後は別のキーで送る", async () => {
     const action = sending(
       failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
       failedActionState({ formError: "上限を超えています", kind: ErrorKind.CONFLICT }),
@@ -278,7 +282,14 @@ describe("BulkIssueView", () => {
     await within(dialog).findByText(EITHER_MEANING);
     await send(dialog);
 
-    expect(await screen.findByText("期限を直してください")).toBeInTheDocument();
+    expect(await within(dialog).findByText(UNCLEAR_MESSAGE)).toBeVisible();
+    expect(screen.queryByText("期限を直してください")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("有効期限")).toBeDisabled();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "確かめたので、新しく始める" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByLabelText("有効期限")).toBeEnabled();
 
     await send(await confirm());
