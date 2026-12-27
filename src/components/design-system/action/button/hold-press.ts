@@ -1,3 +1,6 @@
+/** ボタンごとの、ポインターの監視。待つ間に付け直しても、監視は 1 つだけにする。 */
+const attached = new WeakMap<HTMLButtonElement, AbortController>();
+
 /**
  * 応答を待つ間の押下を受け付けない。
  *
@@ -12,12 +15,20 @@ export function holdPress(button: HTMLButtonElement): () => void {
   const pointer = new AbortController();
   const space = new AbortController();
   const enter = new AbortController();
+  const accepted = new Set<number | undefined>();
   let waiting = true;
+
+  attached.get(button)?.abort();
+  attached.set(button, pointer);
 
   button.addEventListener(
     "click",
     (event) => {
-      if (!waiting && event.detail === 0) {
+      // 番号が無いか 0 の click は、出したポインターを見分けられないので、どの押し始めでも受け付ける。
+      const pointerId =
+        event instanceof PointerEvent && event.pointerId > 0 ? event.pointerId : undefined;
+
+      if (!waiting && (event.detail === 0 || accepted.has(pointerId))) {
         return;
       }
 
@@ -25,7 +36,7 @@ export function holdPress(button: HTMLButtonElement): () => void {
       event.stopImmediatePropagation();
 
       if (!waiting) {
-        pointer.abort();
+        accepted.add(pointerId);
       }
     },
     { capture: true, signal: pointer.signal },
@@ -34,9 +45,9 @@ export function holdPress(button: HTMLButtonElement): () => void {
   for (const target of [button, ...button.labels]) {
     target.addEventListener(
       "pointerdown",
-      () => {
+      (event) => {
         if (!waiting) {
-          pointer.abort();
+          accepted.add(event.pointerId).add(undefined);
         }
       },
       { capture: true, signal: pointer.signal },

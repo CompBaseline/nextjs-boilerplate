@@ -105,6 +105,24 @@ describe("holdPress", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it("指で押し続けているボタンは、待ちの後にマウスで押しても、指を離したときは受け付けない", () => {
+    const [finger, mouse] = [2, 1];
+    const clickBy = (pointerId: number) =>
+      fireEvent(
+        button,
+        new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerId }),
+      );
+    wait();
+
+    fireEvent.pointerDown(button, { pointerId: finger });
+    release();
+    fireEvent.pointerDown(button, { pointerId: mouse });
+
+    expect(clickBy(finger)).toBe(false);
+    expect(clickBy(mouse)).toBe(true);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
   it("待つ間に押し始めた Space は、待ちの後に離しても受け付けない", () => {
     wait();
 
@@ -177,11 +195,12 @@ describe("holdPress", () => {
     fireEvent.keyDown(button, { key: " " });
     expect(fireEvent.keyUp(button, { key: " " })).toBe(true);
 
-    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
-    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(true);
   });
 
-  it("押し始めが分からないポインターを受け付けないのは、待ちの後の 1 回だけにする", () => {
+  it("押し始めが分からないポインターを受け付けないのは、待ちが続いても、待ちの後の 1 回だけにする", () => {
+    wait()();
     wait()();
 
     expect(clickByPointer()).toBe(false);
