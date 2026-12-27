@@ -95,7 +95,7 @@ runs:
         while IFS= read -r wanted; do
           [ -n "${wanted}" ] || continue
 
-          if grep -Fxq -- "${wanted}" <<< "${labels}"; then
+          if grep -Fxiq -- "${wanted}" <<< "${labels}"; then
             decide true "Labelled ${wanted}; someone asked for it on this pull request."
           fi
         done <<< "${LABEL}"

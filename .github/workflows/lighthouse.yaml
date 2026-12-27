@@ -545,5 +545,5 @@ jobs:
           label: chore
 
       - name: Fail if a screen is over its budget
-        if: ${{ !cancelled() && ((steps.lighthouse.outputs.status != '' && steps.lighthouse.outputs.status != 'success') || (needs.plan.outputs.run == 'true' && needs.lighthouse-shard.result != 'success')) }}
+        if: ${{ !cancelled() && (needs.plan.result != 'success' || (steps.lighthouse.outputs.status != '' && steps.lighthouse.outputs.status != 'success') || (needs.plan.outputs.run == 'true' && needs.lighthouse-shard.result != 'success')) }}
         run: exit 1

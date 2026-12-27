@@ -7,9 +7,12 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 type Step = {
+  name?: string;
+  if?: string;
   uses?: string;
   run?: string;
   with?: Record<string, string>;
+  env?: Record<string, string>;
 };
 
 type Job = {
@@ -63,7 +66,7 @@ describe("ラベルで起動する検査の取り消し", () => {
 
   it.each(labelled)("$file は、判断する job をどのラベルでも飛ばさない", ({ job, inputs }) => {
     expect(job.if).toBeUndefined();
-    expect(inputs["github-token"]).toBeDefined();
+    expect(inputs["github-token"]).toBe(`\${{ secrets.GITHUB_TOKEN }}`);
     expect(job.permissions?.["pull-requests"]).toBe("read");
   });
 
@@ -73,6 +76,19 @@ describe("ラベルで起動する検査の取り消し", () => {
     expect(job).toBeDefined();
     expect(job?.name).toBeUndefined();
     expect(job?.if).toBeUndefined();
+  });
+});
+
+describe("Lighthouse の集約", () => {
+  it("計測するかを判断する job が失敗したら、緑にしない", () => {
+    const job = labelled.find(({ file }) => file === "lighthouse.yaml")?.workflow.jobs[
+      "lighthouse"
+    ];
+    const verdict = job?.steps?.find((step) => step.run === "exit 1");
+
+    expect(verdict?.if).toMatch(
+      /^\$\{\{ !cancelled\(\) && \(needs\.plan\.result != 'success' \|\| /,
+    );
   });
 });
 
@@ -108,10 +124,25 @@ describe("check-trigger", () => {
   }
 
   // ----- 正常系 -----
-  it("いま付いているラベルを PR から読み、求めるラベルがあれば走らせる", () => {
-    const gh = `[[ "$*" == *"repos/owner/repo/issues/7/labels"* ]] || exit 1\nprintf 'chore\\nrun-a11y\\n'`;
+  it("読む PR と token を、起動した PR と渡された入力から取る", () => {
+    expect(action.runs.steps[0]?.env).toMatchObject({
+      LABEL: `\${{ inputs.label }}`,
+      GH_TOKEN: `\${{ inputs.github-token }}`,
+      PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+    });
+  });
+
+  it("いま付いているラベルを PR から最後のページまで読み、求めるラベルがあれば走らせる", () => {
+    const gh = `[[ "$*" == *"repos/owner/repo/issues/7/labels"* ]] || exit 1
+echo chore
+[[ "$*" == *--paginate* ]] && echo run-a11y
+exit 0`;
 
     expect(decide(gh)).toEqual({ status: 0, run: "true" });
+  });
+
+  it("取り消しの条件と同じく、ラベルの大文字と小文字を区別しない", () => {
+    expect(decide("echo Run-A11y")).toEqual({ status: 0, run: "true" });
   });
 
   it.each([
