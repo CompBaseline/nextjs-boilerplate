@@ -215,15 +215,16 @@ describe("readRun", () => {
 
 describe("readRemainingCalls", () => {
   // ----- 正常系 -----
-  it("REST API の残りの回数を読む", () => {
-    const answer = { resources: { core: { remaining: 12 }, graphql: { remaining: 3 } } };
-
-    expect(readRemainingCalls(answer)).toBe(12);
+  it.each([
+    ["HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: 12\r\n\r\n{}", 12],
+    ["HTTP/2.0 200 OK\nx-ratelimit-remaining: 0\n\n{}", 0],
+  ])("応答ヘッダーから、残りの回数を読む", (answer, remaining) => {
+    expect(readRemainingCalls(answer)).toBe(remaining);
   });
 
   // ----- 異常系 -----
   it("回数の無い答えを断る", () => {
-    expect(() => readRemainingCalls({ resources: { core: {} } })).toThrow("読めません");
+    expect(() => readRemainingCalls("HTTP/2.0 200 OK\n\n{}")).toThrow("残りの回数がありません");
   });
 });
 

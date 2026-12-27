@@ -124,7 +124,6 @@ type Fields = {
     | "baseRefName"
     | "behind_by"
     | "conclusion"
-    | "core"
     | "created_at"
     | "data"
     | "event"
@@ -145,9 +144,7 @@ type Fields = {
     | "pull_requests"
     | "pullRequest"
     | "pullRequests"
-    | "remaining"
     | "repository"
-    | "resources"
     | "run_attempt"
     | "state"
     | "status"
@@ -256,12 +253,18 @@ function runOn(answer: unknown, headSha: string): Run {
 /**
  * API の残りの回数を読む。
  *
- * @param answer - 回数の制限の答え
+ * @remarks
+ * `rate_limit` の答えは使わない。リポジトリへの要求で減る回数と、別に数えられていることがある。
+ *
+ * @param answer - リポジトリへの要求の答え。応答ヘッダーを含むもの
  * @returns REST API を、この 1 時間にあと何回呼べるか
  * @throws 回数を読めないとき
  */
-export function readRemainingCalls(answer: unknown): number {
-  return count(record(record(record(answer).resources).core).remaining);
+export function readRemainingCalls(answer: string): number {
+  const remaining = /^x-ratelimit-remaining: *(\d+)\r?$/im.exec(answer)?.[1];
+  if (remaining === undefined) throw unreadable("API の残りの回数がありません");
+
+  return Number(remaining);
 }
 
 /**

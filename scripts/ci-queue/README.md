@@ -57,8 +57,8 @@ a delivery that is waiting.
   an older state than the one read before, or that a run does not match the record. An answer that cannot be read ends the command too.
   Only a list whose count does not match its total is read again, within the 18 times given below and with nothing sent, because
   GitHub returns such a list while many runs change at once.
-- **A run is read one by one, not only from the list**, because GitHub's list can miss a run that is going. A run seen once is read until it has
-  ended, even when the list no longer shows it.
+- **A run is read one by one, not only from the list**, because GitHub's list can miss a run that is going. A run seen once is read every
+  time all runs are read again, even after it has ended or when the list no longer shows it.
 - **A run can still appear after a stop has ended.** Read the list again after a stop that followed a push.
 - **Only what this tool sent a cancel for is started again.** A failure stays red, and a run cancelled by something else is only shown. When
   the answer to a cancel was lost, the run stays in the record, because it may have been cancelled.

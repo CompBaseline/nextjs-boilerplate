@@ -183,7 +183,7 @@ function connect(repository: string): Github {
       readJobs(await pages(`repos/${repository}/actions/runs/${runId}/jobs?filter=latest`)),
     cancel: (runId) => send(runId, "cancel"),
     rerun: (runId) => send(runId, "rerun"),
-    remainingCalls: async () => readRemainingCalls(await json(["rate_limit"])),
+    remainingCalls: async () => readRemainingCalls(await gh(["api", "-i", `repos/${repository}`])),
   };
 }
 
