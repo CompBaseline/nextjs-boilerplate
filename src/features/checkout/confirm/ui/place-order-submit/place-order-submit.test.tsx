@@ -109,10 +109,15 @@ describe("PlaceOrderSubmit", () => {
     renderSubmit();
     await submit();
 
-    expect(await screen.findByRole("button", { name: "注文を確定しています" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "注文を確定しています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     settle?.(succeededActionState(undefined));
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
   });
 
   it("確定できる明細が無ければ押せない", () => {
@@ -133,7 +138,9 @@ describe("PlaceOrderError", () => {
     renderSubmit();
     await submit();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 
@@ -153,7 +160,9 @@ describe("PlaceOrderError", () => {
     renderSubmit();
     await submit();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
+    );
     expect(screen.queryByText("注文を確定できませんでした")).not.toBeInTheDocument();
   });
 

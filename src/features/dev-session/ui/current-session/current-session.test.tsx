@@ -53,11 +53,16 @@ describe("CurrentSession", () => {
     render(<CurrentSession action={pendingDiscard} session={SESSION} />);
     await user.click(screen.getByRole("button", { name: "session を捨てる" }));
 
-    expect(await screen.findByRole("button", { name: "session を捨てています" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "session を捨てています" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     settle?.();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "session を捨てる" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "session を捨てる" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
   });
   it("持っていないときは、その旨だけを出す", () => {
@@ -87,7 +92,9 @@ describe("CurrentSession", () => {
     await user.click(screen.getByRole("button", { name: "session を捨てる" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "session を捨てる" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "session を捨てる" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
 
     expect(screen.queryByText("session を捨てられませんでした")).not.toBeInTheDocument();

@@ -53,9 +53,9 @@ There are three points to hold on to in the order.
 | `useFormStatus()` | `{ pending, data, ... }` | **Inside a parent `<form>`**. The component that renders the form cannot read it itself |
 | `useOptimistic` | An optimistic provisional value | The component that renders the form, for showing what was sent while the response is pending; the value returns to the state it is based on afterwards. Only where a rollback can be held ([`docs/rules.md`](../rules.md#forms)) |
 
-`useFormStatus` reads the submission state of "the nearest `form` that wraps me". So a button that shows the submitting state is **split out as a child** of the component that renders the `form`. In the sample, every feature has that child in `ui/submit-button/`, which only passes it to `Button`'s `pending`.
+`useFormStatus` reads the submission state of "the nearest `form` that wraps me". So a button that shows the submitting state is **split out as a child** of the component that renders the `form`. That child passes it to `Button`'s `pending`, or to `aria-disabled` when it shows its own wording.
 
-How the submitting state looks is held by `pending` in [`components/design-system/action/button`](../../src/components/design-system/action/button/button.tsx). It sets `disabled`, raises `aria-busy`, hides the text **while keeping its space**, and replaces the name with `aria-label={pendingLabel}`. The text is not replaced because the width would move; the name is replaced because the name that was built from the now-hidden text disappears.
+How the submitting state looks is held by `pending` in [`components/design-system/action/button`](../../src/components/design-system/action/button/button.tsx). It sets `aria-disabled` and cancels the press, raises `aria-busy`, hides the text **while keeping its space**, and replaces the name with `aria-label={pendingLabel}`. The text is not replaced because the width would move; the name is replaced because the name that was built from the now-hidden text disappears. It does not set `disabled`: the browser takes focus off a control that becomes `disabled`, and does not give it back when the wait ends.
 
 **`isPending` and `useFormStatus().pending` are different values.** The former is the state of one submission held by `useActionState`; the latter is per-form state. If the same submit area is rendered in two places on a screen (shown or hidden by band width, but both present in the DOM), `useFormStatus` makes the visible one look like "nothing is being sent". Such a screen distributes `isPending` through Context and does not use `useFormStatus`.
 
@@ -147,7 +147,7 @@ When to use which means belongs to [ADR 0035](../adr/0035-mutation-result-notifi
 
 ## Submitting, Double Submission and Confirmation
 
-**While submitting, `Button`'s `pending` makes it unpressable.** Do not leave it pressable on the grounds that an idempotency key keeps a double press from adding twice.
+**While submitting, `Button`'s `pending` makes a press do nothing, Enter in a field included.** A button that shows its own wording passes `aria-disabled` instead of `pending`. Do not leave it pressable on the grounds that an idempotency key keeps a double press from adding twice.
 
 **Presses made before hydration arrive before the button can be made unpressable.** React replays every one of them, one after another. The screen then sees only the last result: when the first submission ends with an open outcome and the second is refused, the refusal would renew a key whose outcome is still open. A form in the served HTML that sends an idempotency key therefore passes the function that [`useSingleSubmission`](../../src/components/use-single-submission.ts) returns to `<form action>`; it drops a submission that arrives while one is in flight.
 

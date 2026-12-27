@@ -117,10 +117,10 @@ describe("DeliveryListCard", () => {
 
     const pending = await screen.findByRole("button", { name: "確認しています…" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
 
     for (const control of screen.getAllByRole("button", { name: "配達済みにする" })) {
-      expect(control).toBeEnabled();
+      expect(control).not.toHaveAttribute("aria-disabled");
     }
 
     settle?.(succeededActionState({ purchaseCode: SHIPPED_PURCHASES[0]?.code ?? "" }));

@@ -41,7 +41,7 @@ describe("ProfileSubmitButton", () => {
 
     const pending = await screen.findByRole("button", { name: "登録しています…" });
 
-    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a11y 自動検査に違反しない", async () => {
