@@ -17,8 +17,11 @@ describe("Strip Verify の起動条件", () => {
   });
 
   it("起動したときは、どの job もイベントやブランチで降りない", () => {
-    const conditions = Object.values(workflow.jobs).flatMap((job) => job.if ?? []);
+    const conditions = Object.entries(workflow.jobs).map(([name, job]) => [name, job.if]);
 
-    expect(conditions).toEqual([expect.stringMatching(/^\$\{\{ !cancelled\(\) \}\}$/)]);
+    expect(conditions).toEqual([
+      ["strip-verify-shard", undefined],
+      ["strip-verify", expect.stringMatching(/^\$\{\{ !cancelled\(\) \}\}$/)],
+    ]);
   });
 });

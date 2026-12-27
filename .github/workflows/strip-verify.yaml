@@ -15,10 +15,8 @@ name: Strip Verify
 #
 # The strip deletes this workflow, as declared in `SELF_DESTRUCT_PATHS`.
 #
-# Runs on promotion PRs and by hand only. What it finds on its own can be fixed without the
-# context of the change that caused it, so it does not take five jobs on every PR. The trigger
-# is narrowed rather than the steps: a job that starts and stands down still takes a runner,
-# and this context is not a required check, so nobody waits for its report.
+# Promotion PRs and manual runs only: what this finds can be fixed without the context of the change.
+# Narrowed here rather than by an `if:`, because a job that stands down still takes a runner.
 
 on:
   pull_request:
