@@ -130,8 +130,8 @@ Accepted (一部 exclusion)
 
 | 配線 | 該当 | 何が赤にするか |
 | --- | --- | --- |
-| **ゲート** | gitleaks / Opengrep / eslint-plugin-security / 依存監査 / Trivy・OSV の昇格側 | job 自身の exit code |
-| **ゲート** | Dependency Review | job 自身の exit code |
+| **ゲート** | gitleaks / Opengrep / eslint-plugin-security / 依存監査 / Trivy・OSV の昇格側 | 検査自身の結論（job に同居する検査は、1 つでも落ちれば job を落とす） |
+| **ゲート** | Dependency Review | 検査自身の結論（job に同居する検査は、1 つでも落ちれば job を落とす） |
 | **報告専用** | Trivy・OSV の報告側 | 何も赤にしない(スキャナーが走らなかったときだけ落ちる) |
 | **code scanning へ送る** | Bearer / DevSkim | **その変更が新しく持ち込んだ所見**に対する GitHub 側の差分チェック |
 | **code scanning へ送る** | CodeQL / SonarQube Cloud | 同上 |
@@ -142,7 +142,7 @@ Accepted (一部 exclusion)
 
 Security グループは**週次スケジュール + 差分が届く PR** で走る。週次があるのは、コードが 1 行も動いていないツリーに対しても CVE が公開されうるためで、変更を入口にした検査だけでは届かない。
 
-**そして週次があるからこそ、PR 側は絞れる。**各 job は差分が自分に届くかを判定して降りる([0072](0072-ci-configuration.ja.md))。**絞りの意味は「スキャンが消える」ではなく「週次へ回る」**であり、週次を止めればこの絞りは成立しなくなる。判定を書き漏らしても失うのは最大 1 週間で、恒久の死角にはならない。Security グループの job を required check に登録していないことも前提の一つで、降りても PR は止まらない。
+**そして週次があるからこそ、PR 側は絞れる。**各検査は差分が自分に届くかを判定して降りる([0072](0072-ci-configuration.ja.md))。**絞りの意味は「スキャンが消える」ではなく「週次へ回る」**であり、週次を止めればこの絞りは成立しなくなる。判定を書き漏らしても失うのは最大 1 週間で、恒久の死角にはならない。Security グループの job を required check に登録していないことも前提の一つで、降りても PR は止まらない。
 
 **降りてよい層と降りてはいけない層がある。**
 
