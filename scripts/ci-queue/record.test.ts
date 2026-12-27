@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-
+import type { PullRequest, Run } from "../lib/actions-runs";
 import {
   appliesTo,
   contradicts,
@@ -9,7 +9,6 @@ import {
   stillStopped,
   withStopped,
 } from "./record";
-import type { PullRequest, Run } from "./runs";
 
 const HEAD = "a".repeat(40);
 const NEXT = "c".repeat(40);

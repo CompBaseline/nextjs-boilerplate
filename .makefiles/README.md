@@ -244,6 +244,15 @@ Keeps down the number of PRs that run CI at the same time. What a slot is, what 
 | `make ci-hold PR=<n>` | Cancels the unfinished CI of one PR and records what it stopped. | Writes to GitHub. Run it only on a PR in the assignments. |
 | `make ci-resume PR=<n>` | Reruns what `ci-hold` stopped on that PR. | Writes to GitHub. Refuses without the record in `tmp/ci-queue/`. |
 
+### CI Verdict
+
+Answers whether a PR may be merged as far as its checks go. What it reads and what makes it say no are held by
+[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.md).
+
+| Command | Description | Notes |
+| --- | --- | --- |
+| `make ci-verdict PR=<n>` | Reads every check on the current head of the PR. Fails when one failed, was cancelled or has not finished, or when a new finding or an unresolved conversation remains. | Reads only. Fails too when GitHub's answer cannot be read. On success it prints the head it checked, for `gh pr merge --match-head-commit`. |
+
 ### Base Branch Resolution
 
 Answers what a feature branch branches from, and the base when there is no PR. The decision is held by

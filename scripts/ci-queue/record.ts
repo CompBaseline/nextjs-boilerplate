@@ -1,5 +1,6 @@
 // CI を止めたときの記録の形と、いまの run との突き合わせ。
-import { isUnfinished, type PullRequest, type Ref, type Run, UNTOUCHED_WORKFLOWS } from "./runs.js";
+import { isUnfinished, type PullRequest, type Ref, type Run } from "../lib/actions-runs.js";
+import { UNTOUCHED_WORKFLOWS } from "./runs.js";
 
 /** 止めた run と、止めたときの試行の番号。 */
 type StoppedRun = Pick<Run, "attempt" | "id" | "workflow">;
