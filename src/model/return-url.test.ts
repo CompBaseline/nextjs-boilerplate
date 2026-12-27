@@ -11,6 +11,14 @@ describe("toSafeReturnUrl", () => {
     expect(toSafeReturnUrl("/reports?sort=new#list")).toBe("/reports?sort=new#list");
   });
 
+  it("解決した後の形で返す", () => {
+    expect(toSafeReturnUrl("/reports/../account?sort=new#list")).toBe("/account?sort=new#list");
+  });
+
+  it("パスの途中に連続するスラッシュは保つ", () => {
+    expect(toSafeReturnUrl("/reports//1")).toBe("/reports//1");
+  });
+
   it("ルートのパスを通す", () => {
     expect(toSafeReturnUrl("/")).toBe("/");
   });
@@ -56,7 +64,12 @@ describe("toSafeReturnUrl", () => {
     expect(toSafeReturnUrl("reports/1")).toBe("/");
   });
 
+  it("URL として読めない復帰先はルートへ倒す", () => {
+    expect(toSafeReturnUrl("//")).toBe("/");
+  });
+
   it.each([
+    "/.//",
     "/.//example.com/steal",
     "/reports/..//example.com/steal",
     "/%2e//example.com/steal",
@@ -67,7 +80,6 @@ describe("toSafeReturnUrl", () => {
   });
 
   it.each([
-    "/reports/../account?sort=new#list",
     "/.//example.com/steal",
     "//internal.invalid//internal.invalid//example.com/steal",
     "//internal.invalid//internal.invalid//internal.invalid//example.com/steal",
@@ -75,19 +87,36 @@ describe("toSafeReturnUrl", () => {
     const once = toSafeReturnUrl(candidate);
 
     expect(toSafeReturnUrl(once)).toBe(once);
-    expect(toSafeReturnUrl(toSignInReturnUrl(once))).toBe(once);
+    expect(toSignInReturnUrl(once)).toBe(once);
   });
 });
 
 describe("toSignInReturnUrl", () => {
+  // ----- 正常系 -----
   it.each([
     ["/onboarding?returnUrl=%2Faccount%2Fsettings", "/account/settings"],
     ["/onboarding", "/mypage"],
-    ["/onboarding?returnUrl=%2Fonboarding", "/"],
-    ["/api/auth/login", "/"],
-    ["/login?returnUrl=%2Fmypage", "/"],
     ["/mypage/edit?section=profile", "/mypage/edit?section=profile"],
   ])("復帰先 %s を %s に確定する", (candidate, expected) => {
     expect(toSignInReturnUrl(candidate)).toBe(expected);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["/onboarding?returnUrl=%2Fonboarding", "/"],
+    ["/api/auth/login", "/"],
+    ["/api/auth/logout", "/"],
+    ["/login?returnUrl=%2Fmypage", "/"],
+  ])("復帰先 %s を %s に確定する", (candidate, expected) => {
+    expect(toSignInReturnUrl(candidate)).toBe(expected);
+  });
+
+  it.each([
+    "/.//example.com/steal",
+    "https://example.com/steal",
+    "/onboarding?returnUrl=%2F.%2F%2Fexample.com%2Fsteal",
+    "/onboarding?returnUrl=https%3A%2F%2Fexample.com%2Fsteal",
+  ])("条件を満たさない復帰先はルートへ倒す", (candidate) => {
+    expect(toSignInReturnUrl(candidate)).toBe("/");
   });
 });
