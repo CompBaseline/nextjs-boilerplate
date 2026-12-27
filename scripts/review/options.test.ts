@@ -59,6 +59,13 @@ describe("readOptions", () => {
   });
 
   // ----- 異常系 -----
+  it.each([
+    ["vrt", "VRT_ONLY"],
+    ["e2e", "E2E_ONLY"],
+  ] as const)("%s の対象を渡さなければ断る", (kind, name) => {
+    expect(() => readOptions(kind, { ...env, [name]: undefined })).toThrow("見る対象が空です");
+  });
+
   it.each([undefined, "", "--force"])("BRANCH が %j なら断る", (BRANCH) => {
     expect(() => readOptions("vrt", { ...env, BRANCH })).toThrow("BRANCH の値が不正です");
   });
