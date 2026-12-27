@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -11,7 +12,6 @@ import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
-import type { StockFormState } from "./form-state";
 import { AdminProductStockView } from "./view";
 
 const PRODUCT: Product = {
@@ -31,7 +31,9 @@ const PRODUCT: Product = {
 
 const idle = () => Promise.resolve(idleActionState<void>());
 
-function renderView(adjustAction: () => Promise<StockFormState> = idle) {
+type AdjustAction = ComponentProps<typeof AdminProductStockView>["adjustAction"];
+
+function renderView(adjustAction: AdjustAction = idle) {
   return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />);
 }
 
@@ -142,6 +144,31 @@ describe("AdminProductStockView", () => {
     await submit();
 
     expect(await screen.findByText("在庫を更新できませんでした")).toBeInTheDocument();
+  });
+
+  it("差し引く操作が失敗した後も向きと量を残し、押し直すと同じ向きで送る", async () => {
+    const adjust = vi.fn<AdjustAction>(() =>
+      Promise.resolve(failedActionState<void>({ formError: "問題が発生しました。" })),
+    );
+
+    renderView(adjust);
+    await userEvent.click(screen.getByRole("radio", { name: "差し引く" }));
+    await userEvent.type(screen.getByRole("spinbutton", { name: /数量/ }), "3");
+    await submit();
+    await screen.findByText("在庫を更新できませんでした");
+
+    expect(screen.getByRole("radio", { name: "差し引く" })).toBeChecked();
+
+    await submit();
+    await waitFor(() => expect(adjust).toHaveBeenCalledTimes(2));
+
+    const [first, second] = adjust.mock.calls.map(([, data]) => [
+      data.get("direction"),
+      data.get("quantity"),
+    ]);
+
+    expect(first).toEqual(["deduct", "3"]);
+    expect(second).toEqual(first);
   });
 
   it("a11y 検査を通る", async () => {
