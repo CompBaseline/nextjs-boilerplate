@@ -87,6 +87,7 @@ or filter it down to a character set that cannot form markup before passing it (
 
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
+| CI | `ci.yaml` | `static` / `report` / `ci-gate` | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `report` starts only when there is a result to post or an earlier red comment to settle, and checks out the base. `ci-gate` gathers the result of `static` and of the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
 | Lint | `lint.yaml` | `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
 | Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
@@ -110,6 +111,8 @@ or filter it down to a character set that cannot form markup before passing it (
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | Requires the `baseline-approve` label on PRs where baseline images move. It checks not only whether the label is present but that it was applied to the images the PR points at now (an old approval is not carried over to a new set), and removing the label withdraws the approval. PR review approval is not used because what is approved is the baseline images, not the whole PR ([`vrt/README.md`](../../vrt/README.md)) |
 | VisualRegressionTest | `vrt.yaml` | `vrt-scope` / `vrt-shard` / `vrt` / `vrt-comment` | Builds Storybook and compares every story with baseline images in a digest-pinned Playwright container. Reports stories with differences to the PR as a table, and outputs images as an artifact (`vrt-diff`). A full run also checks that baseline images and capture targets correspond 1:1. The skip decision has 2 layers — if the PR's diff does not reach pictures it skips entirely at the CI entry, and even if it does, `make vrt` checks the hash of the inputs that decide the picture against the value at the time the baseline images were captured, and omits the comparison if they match ([`vrt/README.md`](../../vrt/README.md)). Comparison and commenting are split into separate jobs because, if the baseline store is private, the comparing side holds the App's secret (a job holding a secret must not compose comment bodies). **Capture is split across 4 machines by `vrt-shard`** — cost is proportional to the number of stories, while the 4 cores of one machine are already filled by `playwright.config.ts`, so the only lever to shorten wall time is the number of machines. **The required context is the aggregating `vrt`, not the matrix side** — the matrix reports one by one, as in `vrt-shard (1)`, and a required check cannot name those |
 | Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
+
+**Here `ci-gate` reads nothing and passes at once**; the reading form takes effect when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 
 ### Do not write a machine count into parallelism
 
@@ -381,7 +384,7 @@ Only `deploy-docs` has `paths:`, and it **chooses the latter (removing it from t
 
 ## PR Comments (Check Logs: upsert-pr-comment)
 
-Every job other than coverage does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
+Every job other than coverage and `static` does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
 
 - A comment is identified by an HTML marker (`<!-- lint-result -->`, etc.), and **within the same PR it is updated rather than multiplied**. Markers are unique per job
 - **No comment is created when green.** The caller passes the verdict to `status:`, and new creation is suppressed only on `success`. If every job left a comment every time, the PR conversation would fill with 20+ "PASS" entries, and the one FAIL among them would not reach the reader. **The value of a notification is decided by signal-to-noise ratio, not by count**
