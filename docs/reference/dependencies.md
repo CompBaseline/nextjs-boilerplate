@@ -59,14 +59,14 @@ as the shape of its seam.
 | Dates | `date-fns` | Date arithmetic ([0058](../adr/0058-locale-aware-formatting.md)). Formatting is done by `Intl` |
 | Configuration | `dotenv` | Loading `env/.env.*` ([0017](../adr/0017-environment-variable-management.md)) |
 | Auth seam | `jose` | Signing and verifying session tokens ([0045](../adr/0045-auth-frontend-seam.md)) |
-| Observability (server) | `@opentelemetry/api` / `@opentelemetry/api-logs` | The trace / metric / log API ([0047](../adr/0047-observability-logging.md)) |
+| Observability (server) | `@opentelemetry/api` | The trace / metric / log API ([0047](../adr/0047-observability-logging.md)) |
 | Observability (server) | `@opentelemetry/sdk-node` | The Node SDK. Assembles exporters and instrumentation |
 | Observability (server) | `@opentelemetry/sdk-logs` / `@opentelemetry/sdk-metrics` | The log / metric SDKs |
 | Observability (server) | `@opentelemetry/exporter-{trace,metrics,logs}-otlp-http` | OTLP/HTTP exporters |
 | Observability (server) | `@opentelemetry/core` / `@opentelemetry/resources` | Shared pieces for context propagation and Resource attributes |
 | Observability (server) | `@opentelemetry/semantic-conventions` | Standard definitions of attribute names |
 | Observability (server) | `pino` | Structured logging ([0047](../adr/0047-observability-logging.md)) |
-| Observability (browser) | `@opentelemetry/sdk-trace-web` | The browser-side tracer ([0048](../adr/0048-client-observability.md)) |
+| Observability (browser) | `@opentelemetry/sdk-trace` | The browser-side tracer ([0048](../adr/0048-client-observability.md)) |
 | Observability (browser) | `@opentelemetry/otlp-transformer` | Converts browser spans into OTLP shape and hands them to the BFF relay |
 | Third-party scripts | `@next/third-parties` | Embedding the tag manager. Placed behind the consent gate ([0061](../adr/0061-cookie-consent.md) / [0048](../adr/0048-client-observability.md)) |
 
@@ -149,7 +149,7 @@ Some dependencies cannot be upgraded alone and **move in the same change as thei
 | Set | Tie |
 | --- | --- |
 | `tailwindcss` ↔ `tailwind-merge` | `tailwind-merge` follows Tailwind's major (v3 → 2.x / v4 → 3.x). A Tailwind major update carries both in one PR |
-| `@opentelemetry/*` | The two lines, stable (`2.x`) and experimental (`0.x`), presume each other's versions. Do not upgrade only one |
+| `@opentelemetry/*` | The two lines, stable (`3.x`) and experimental (`0.x`), presume each other's versions. Do not upgrade only one |
 | `@tiptap/*` | Keep on the same version. If the extensions and the editor itself drift in version, the schemas disagree |
 | `storybook` / `@storybook/*` | Keep on the same version |
 | `vitest` / `@vitest/coverage-istanbul` | Keep on the same version |

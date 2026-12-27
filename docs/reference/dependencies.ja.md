@@ -64,14 +64,14 @@
 | 日付 | `date-fns` | 日付演算（[0058](../adr/0058-locale-aware-formatting.ja.md)）。書式化は `Intl` が担う |
 | 設定 | `dotenv` | `env/.env.*` の読み込み（[0017](../adr/0017-environment-variable-management.ja.md)） |
 | 認証 seam | `jose` | session トークンの署名と検証（[0045](../adr/0045-auth-frontend-seam.ja.md)） |
-| 観測性（server） | `@opentelemetry/api` / `@opentelemetry/api-logs` | trace / metric / log の API（[0047](../adr/0047-observability-logging.ja.md)） |
+| 観測性（server） | `@opentelemetry/api` | trace / metric / log の API（[0047](../adr/0047-observability-logging.ja.md)） |
 | 観測性（server） | `@opentelemetry/sdk-node` | Node SDK。exporter と instrumentation の組み立て |
 | 観測性（server） | `@opentelemetry/sdk-logs` / `@opentelemetry/sdk-metrics` | log / metric の SDK |
 | 観測性（server） | `@opentelemetry/exporter-{trace,metrics,logs}-otlp-http` | OTLP/HTTP の exporter |
 | 観測性（server） | `@opentelemetry/core` / `@opentelemetry/resources` | context 伝播と Resource 属性の共通コンポーネント |
 | 観測性（server） | `@opentelemetry/semantic-conventions` | 属性名の標準定義 |
 | 観測性（server） | `pino` | 構造化ログ（[0047](../adr/0047-observability-logging.ja.md)） |
-| 観測性（browser） | `@opentelemetry/sdk-trace-web` | ブラウザー側の tracer（[0048](../adr/0048-client-observability.ja.md)） |
+| 観測性（browser） | `@opentelemetry/sdk-trace` | ブラウザー側の tracer（[0048](../adr/0048-client-observability.ja.md)） |
 | 観測性（browser） | `@opentelemetry/otlp-transformer` | ブラウザーの span を OTLP の形へ変換し、BFF 中継へ渡す |
 | サードパーティ script | `@next/third-parties` | タグマネージャーの埋め込み。同意ゲートの裏に置く（[0061](../adr/0061-cookie-consent.ja.md) / [0048](../adr/0048-client-observability.ja.md)） |
 
@@ -154,7 +154,7 @@
 | 組 | 結び付き |
 | --- | --- |
 | `tailwindcss` ↔ `tailwind-merge` | `tailwind-merge` は Tailwind のメジャーに連動する（v3 → 2.x / v4 → 3.x）。Tailwind のメジャー更新は両者を 1 つの PR に同載する |
-| `@opentelemetry/*` | 安定版（`2.x`）と experimental（`0.x`）の 2 系列が互いのバージョンを前提にする。片方だけ上げない |
+| `@opentelemetry/*` | 安定版（`3.x`）と experimental（`0.x`）の 2 系列が互いのバージョンを前提にする。片方だけ上げない |
 | `@tiptap/*` | 同一バージョンで揃える。extension とエディター本体のバージョンがずれると schema が食い違う |
 | `storybook` / `@storybook/*` | 同一バージョンで揃える |
 | `vitest` / `@vitest/coverage-istanbul` | 同一バージョンで揃える |
