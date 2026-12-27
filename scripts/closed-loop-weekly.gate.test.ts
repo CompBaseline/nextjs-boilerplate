@@ -403,13 +403,14 @@ describe("週次の workflow が渡す期間", { timeout }, () => {
     );
     const result = spawnSync(
       "bash",
-      ["-ex", "-c", (step?.run ?? "").replaceAll("/tmp/", `${root}/`)],
+      ["-ex", "-c", (step?.run ?? "").replaceAll("/tmp/", "$FIXTURE_ROOT/")],
       {
         cwd: fixture.main,
         env: {
           ...inherited,
           ...wired,
           NODE_OPTIONS: SCHEDULED_AT,
+          FIXTURE_ROOT: root,
           GITHUB_EVENT_PATH: path.join(root, "event.json"),
           GITHUB_STEP_SUMMARY: summary,
         },
