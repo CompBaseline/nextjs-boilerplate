@@ -108,6 +108,11 @@ function sent(call: number): [string, FormDataEntryValue][] {
   return [...(vi.mocked(placeOrderAction).mock.calls[call]?.[1] ?? [])];
 }
 
+/** 送信の中身のうち、画面で見せた明細の値。重複も残す。 */
+function linesIn(entries: readonly [string, FormDataEntryValue][]) {
+  return entries.filter(([name]) => name === SHOWN_LINES_FIELD).map(([, value]) => value);
+}
+
 /** 確定の送信のうち、0 始まりで call 番目に載った鍵。 */
 function sentKey(call: number) {
   return vi.mocked(placeOrderAction).mock.calls[call]?.[1].get(IDEMPOTENCY_KEY_FIELD);
@@ -177,17 +182,18 @@ describe("PlaceOrderForm", () => {
     ).toMatch(UUID);
   });
 
-  it("画面で見せた明細を、サーバーが描いた HTML の時点から載せ、そのまま送る", async () => {
+  it("画面で見せた明細を、サーバーが描いた HTML に載せ、つながった後はどちらの form からもそのまま送る", async () => {
     const { servedLines } = hydrateServed();
     const shown = encodeShownLines(ORDERABLE_CART.lines);
 
     expect(servedLines).toEqual([shown, shown]);
 
-    const [first] = screen.getAllByRole("button", { name: "注文を確定する" });
-    if (first === undefined) throw new Error("注文を確定する操作が無い");
+    const [first, second] = screen.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined || second === undefined) throw new Error("確定の操作が 2 つ無い");
     await userEvent.click(first);
+    await userEvent.click(second);
 
-    expect(sent(0)).toContainEqual([SHOWN_LINES_FIELD, shown]);
+    expect([sent(0), sent(1)].map(linesIn)).toEqual([[shown], [shown]]);
   });
 
   it("サーバーが描いた画面では、描き直しても HTML に載った鍵を保つ", async () => {

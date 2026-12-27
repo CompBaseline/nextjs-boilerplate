@@ -22,8 +22,10 @@ vi.mock("@/features/checkout/actions", () => ({ placeOrderAction }));
 import { ErrorKind } from "@/errors/error-kind";
 import { CART_COUPONS, ORDERABLE_CART, PROFILE } from "@/features/checkout/checkout.fixture";
 import { CheckoutConfirmView } from "@/features/checkout/confirm/view";
-import { COUPON_ID_FIELD } from "@/features/checkout/form-fields";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "@/features/checkout/form-fields";
+import { encodeShownLines } from "@/features/checkout/shown-lines";
 import { failedActionState } from "@/model/action-state";
+import type { CartCoupon } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { CheckoutContentBoundary } from "./content-boundary";
@@ -32,6 +34,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let failure: unknown;
 let refetching: Promise<void> | undefined;
+let candidates: readonly CartCoupon[];
 
 const refresh = vi.fn();
 
@@ -54,7 +57,7 @@ function Content() {
   return (
     <CheckoutConfirmView
       cart={ORDERABLE_CART}
-      coupons={CART_COUPONS}
+      coupons={candidates}
       profile={PROFILE}
       reference={null}
     />
@@ -79,16 +82,19 @@ async function confirm() {
   await userEvent.click(within(aside).getByRole("button", { name: "注文を確定する" }));
 }
 
-/** 確定の送信のうち、0 始まりで call 番目に載った鍵とクーポン。 */
+/** 確定の送信のうち、0 始まりで call 番目に載った鍵とクーポンと明細。 */
 function sent(call: number) {
   const formData = placeOrderAction.mock.calls[call]?.[1];
 
-  return [formData?.getAll(IDEMPOTENCY_KEY_FIELD), formData?.getAll(COUPON_ID_FIELD)];
+  return [IDEMPOTENCY_KEY_FIELD, COUPON_ID_FIELD, SHOWN_LINES_FIELD].map((name) =>
+    formData?.getAll(name),
+  );
 }
 
 beforeEach(() => {
   failure = undefined;
   refetching = undefined;
+  candidates = CART_COUPONS;
   refresh.mockReset();
   refresh.mockImplementation(() => {
     failure = undefined;
@@ -127,7 +133,7 @@ describe("CheckoutContentBoundary", () => {
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
   });
 
-  it("違いで止まった後の取り直しに失敗しても結果を残し、再試行で戻った画面から、最初と同じ鍵とクーポンで送る", async () => {
+  it("違いで止まった後の取り直しに失敗しても結果を残し、再試行で戻った画面では、選んだクーポンが候補から消えていても選び直させず、最初と同じ中身を送る", async () => {
     placeOrderAction
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
       .mockResolvedValue({ status: "error", formError: "変わりました", contentChanged: true });
@@ -140,6 +146,7 @@ describe("CheckoutContentBoundary", () => {
     await confirm();
     await screen.findAllByText(/今回の注文は送っていません/);
     failure = new Error("取り直せません");
+    candidates = CART_COUPONS.slice(1);
     rerender(tree());
 
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
@@ -147,11 +154,21 @@ describe("CheckoutContentBoundary", () => {
     expect(screen.queryByRole("button", { name: "注文を確定する" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+
+    expect(screen.getByText(/クーポンは選び直せません/)).toBeVisible();
+
+    const [none] = screen.getAllByRole("radio");
+    if (none === undefined) throw new Error("クーポンの選択肢が無い");
+    await userEvent.click(none);
     await confirm();
 
     expect(refresh).toHaveBeenCalledOnce();
     expect(placeOrderAction).toHaveBeenCalledTimes(3);
-    expect(sent(0)).toEqual([[expect.stringMatching(UUID)], [CART_COUPONS[0]?.id]]);
+    expect(sent(0)).toEqual([
+      [expect.stringMatching(UUID)],
+      [CART_COUPONS[0]?.id],
+      [encodeShownLines(ORDERABLE_CART.lines)],
+    ]);
     expect(sent(2)).toEqual(sent(0));
   });
 
@@ -174,16 +191,23 @@ describe("CheckoutContentBoundary", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("取り直しにまた失敗したら、もう一度押せるようにする", async () => {
+  it("待った取り直しがまた失敗したら、もう一度押して中身に戻せる", async () => {
+    const answer = Promise.withResolvers<void>();
     failure = new Error("取り直せません");
-    refresh.mockImplementation(() => undefined);
+    refresh.mockImplementationOnce(() => {
+      refetching = answer.promise;
+    });
     render(tree());
 
-    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
-    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    await act(async () => screen.getByRole("button", { name: "再試行" }).click());
+
+    expect(screen.getByRole("button", { name: "再試行中…" })).toBeDisabled();
+
+    await act(async () => answer.resolve());
+    await userEvent.click(await screen.findByRole("button", { name: "再試行" }));
 
     expect(refresh).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
+    expect(await screen.findByText("お届け先")).toBeVisible();
   });
 
   it("a11y 自動検査に違反しない", async () => {

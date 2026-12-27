@@ -127,7 +127,15 @@ describe("changesSinceShown", () => {
   it("単価の書き方だけが違っていても、違いとして返す", () => {
     expect(
       changesSinceShown([{ ...SHOWN, unitPrice: "10.0" }], [lineOf({ unitPrice: "10.00" })]),
-    ).toMatchObject([{ kind: "changed", before: { unitPrice: "10.0" } }]);
+    ).toStrictEqual([
+      {
+        kind: "changed",
+        productId: FIRST_ID,
+        name: "1 つ目",
+        before: { unitPrice: "10.0", quantity: 2 },
+        after: { unitPrice: "10.00", quantity: 2 },
+      },
+    ]);
   });
 
   it("見せていない明細が買えないものなら、違いに数えない", () => {

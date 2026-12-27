@@ -65,7 +65,6 @@ describe("orderLinesOf", () => {
     expect(orderLinesOf(cartOf([]))).toEqual([]);
   });
 
-  // ----- 異常系 -----
   it("買えない事情のある明細を外す", () => {
     const lines = orderLinesOf(cartOf([PURCHASABLE, OUT_OF_STOCK, NOT_FOUND]));
 

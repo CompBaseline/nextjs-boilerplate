@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
@@ -133,9 +133,17 @@ async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}
   return view;
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   placeOrderAction.mockReset();
   respondWith(succeededActionState(undefined));
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("PlaceOrderSubmit", () => {
@@ -155,19 +163,16 @@ describe("PlaceOrderSubmit", () => {
   });
 
   it("送っている間は、押せなくしたうえで進行を読み上げる", async () => {
-    let settle: ((state: PlaceOrderFormState) => void) | undefined;
-    placeOrderAction.mockReturnValue(
-      new Promise<PlaceOrderFormState>((resolve) => {
-        settle = resolve;
-      }),
-    );
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(succeededActionState(undefined));
 
     renderSubmit();
     await submit();
 
     expect(await screen.findByRole("button", { name: "注文を確定しています" })).toBeDisabled();
 
-    settle?.(succeededActionState(undefined));
+    settle();
     await waitFor(() => expect(screen.getByRole("button", { name: LABEL })).toBeEnabled());
   });
 
@@ -281,8 +286,10 @@ describe("PlaceOrderError", () => {
     list.scrollTop = 40;
     const response = Promise.withResolvers<PlaceOrderFormState>();
     placeOrderAction.mockReturnValueOnce(response.promise);
+    settle = () => response.resolve(stopped());
     await submit();
 
+    expect(screen.getByRole("group", { name: "変わった内容" })).toBe(list);
     expect(list.scrollTop).toBe(40);
 
     await act(async () => {
@@ -297,10 +304,12 @@ describe("PlaceOrderError", () => {
 
   it("止まった後の取り直しで違いだけが替わったら、見ていた一覧の位置を保つ", async () => {
     const { rerender } = await stopWith(REMAINING);
-    screen.getByRole("group", { name: "変わった内容" }).scrollTop = 40;
+    const list = screen.getByRole("group", { name: "変わった内容" });
+    list.scrollTop = 40;
     rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
 
-    expect(screen.getByRole("group", { name: "変わった内容" }).scrollTop).toBe(40);
+    expect(screen.getByRole("group", { name: "変わった内容" })).toBe(list);
+    expect(list.scrollTop).toBe(40);
   });
 
   it("取り直した内容が見せたものと同じに戻っていたら、理由だけを出す", async () => {
