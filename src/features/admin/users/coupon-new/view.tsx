@@ -203,6 +203,7 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
         idempotencyKey={idempotencyKey}
         onDismiss={closeConfirmation}
         open={confirming}
+        outcomeOpen={outcomeOpen}
         recipient={recipient}
       />
     </div>

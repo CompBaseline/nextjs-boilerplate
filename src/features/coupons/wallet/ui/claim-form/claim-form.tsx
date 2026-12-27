@@ -34,6 +34,8 @@ const LOCKED_MESSAGE =
 
 const FAILED_TITLE = "受け取れませんでした";
 
+const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
+
 const SUCCEEDED_TITLE = "クーポンを受け取りました";
 
 const INITIAL_STATE: ClaimCouponFormState = idleActionState();
@@ -147,7 +149,11 @@ export function ClaimForm({ actions }: ClaimFormProps) {
       </Field>
 
       {formError === null ? null : (
-        <FormFeedback description={formError} title={FAILED_TITLE} variant="destructive" />
+        <FormFeedback
+          description={formError}
+          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILED_TITLE}
+          variant="destructive"
+        />
       )}
     </form>
   );

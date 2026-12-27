@@ -45,6 +45,7 @@ const meta = {
     confirmation: CONFIRMATION,
     idempotencyKey: "0195f0c2-0000-7000-a000-000000000003",
     failures: [],
+    outcomeOpen: false,
   },
   decorators: [
     (Story) => (
@@ -76,7 +77,7 @@ export const LongName: Story = {
   args: { recipient: LONG_NAME_RECIPIENT },
 };
 
-/** 確認の中で失敗した状態。 */
-export const Failed: Story = {
-  args: { failures: [ISSUE_RESEND_CONFLICT_MESSAGE] },
+/** 送り直しも処理中で、結果が分からないままの状態。 */
+export const OutcomeOpen: Story = {
+  args: { failures: [ISSUE_RESEND_CONFLICT_MESSAGE], outcomeOpen: true },
 };

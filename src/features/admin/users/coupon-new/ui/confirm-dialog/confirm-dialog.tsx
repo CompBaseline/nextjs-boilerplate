@@ -18,6 +18,7 @@ import { SubmissionNotice } from "@/components/patterns/submission-notice/submis
 import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
+import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { ISSUE_CONFIRMED_VALUE, ISSUE_FORM_NAMES } from "../../form-names";
 import type { IssueConfirmation } from "../../issue-summary";
 import type { IssueRecipient } from "../../recipient";
@@ -39,6 +40,8 @@ export type IssueConfirmDialogProps = {
   idempotencyKey: string;
   /** 確認の中に出す失敗の文言。 */
   failures: readonly string[];
+  /** 直前の送信の結果が定まっていないか。 */
+  outcomeOpen: boolean;
 };
 
 /** 送信中は押せない、発行の送信ボタン。 */
@@ -68,6 +71,7 @@ export function IssueConfirmDialog({
   idempotencyKey,
   onDismiss,
   open,
+  outcomeOpen,
   recipient,
 }: IssueConfirmDialogProps) {
   const close = useCallback(() => onDismiss(), [onDismiss]);
@@ -102,7 +106,7 @@ export function IssueConfirmDialog({
           </dl>
           {failures.length === 0 ? null : (
             <Alert variant="destructive">
-              <AlertTitle>発行できませんでした</AlertTitle>
+              <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "発行できませんでした"}</AlertTitle>
               <AlertDescription>
                 {failures.map((failure) => (
                   <p key={failure}>{failure}</p>
