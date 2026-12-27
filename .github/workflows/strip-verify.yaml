@@ -15,10 +15,17 @@ name: Strip Verify
 #
 # The strip deletes this workflow, as declared in `SELF_DESTRUCT_PATHS`.
 #
-# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
+# Runs on promotion PRs and by hand only. What it finds on its own can be fixed without the
+# context of the change that caused it, so it does not take five jobs on every PR. The trigger
+# is narrowed rather than the steps: a job that starts and stands down still takes a runner,
+# and this context is not a required check, so nobody waits for its report.
 
 on:
   pull_request:
+    branches:
+      - develop
+      - staging
+      - production
   workflow_dispatch:
 
 permissions:
