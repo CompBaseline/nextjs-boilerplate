@@ -39,7 +39,7 @@ export type Snapshot = {
 };
 
 /** 答えがそろわず、何も決められないこと。 */
-type Undetermined = {
+export type Undetermined = {
   readonly kind: "undetermined";
   readonly reason: string;
   /** 少し待って読み直せば、そろい得る食い違い。待っても変わらないものは null。 */

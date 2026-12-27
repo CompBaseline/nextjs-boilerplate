@@ -15,6 +15,7 @@ import {
   type Snapshot,
   type SnapshotReader,
   snapshotReader,
+  type Undetermined,
 } from "./snapshot.js";
 
 /** 読み直す回数の上限。 */
@@ -49,6 +50,9 @@ export type Desk = {
 /** 終わり方。`settled` は、頼んだことが済んだと確かめられたか。 */
 export type Ending = { readonly settled: boolean; readonly message: string };
 
+/** 終わること。 */
+type End = { readonly kind: "end"; readonly ending: Ending };
+
 /** 一覧だけを見て、まだ待つと言えるか。 */
 type StaysBlocked = (glance: Glance) => boolean;
 
@@ -62,7 +66,21 @@ type Step =
       /** 一覧だけを見て、まだ待つと言えるか。null なら、一覧だけでは決めず、次に全部を読み直す。 */
       readonly staysBlocked: StaysBlocked | null;
     }
-  | { readonly kind: "end"; readonly ending: Ending };
+  | End;
+
+/** 1 回の読みの後の動き。`again` は、待たずに読み直す。 */
+type Turn =
+  | { readonly kind: "again" }
+  | { readonly kind: "wait"; readonly staysBlocked: StaysBlocked | null }
+  | End;
+
+/** 繰り返しのあいだ覚えておくこと。 */
+type Pace = {
+  /** これまでに待った回数。 */
+  waits: number;
+  /** API の残りの回数が、最後まで送るのに足りると確かめたか。 */
+  isAffordable: boolean;
+};
 
 /** 止めるか再開するかで変わる所。 */
 type Plan = {
@@ -205,39 +223,62 @@ export async function resume(
  * @throws GitHub の答えを読めないとき。一覧の件数が、待っても合わないとき
  */
 async function drive(desk: Desk, plan: Plan): Promise<Ending> {
-  let waits = 0;
-  let isAffordable = false;
+  const pace: Pace = { waits: 0, isAffordable: false };
 
   while (true) {
     const snapshot = await plan.reader.confirm(plan.record());
-    let staysBlocked: StaysBlocked | null = null;
-    if (snapshot.kind === "undetermined") {
-      if (snapshot.retryable === null) return unsettled(snapshot.reason);
-      if (waits === POLLS) throw snapshot.retryable;
-      plan.onMiscount();
-    } else {
-      const unsent = plan.unsent(snapshot);
-      if (snapshot.refusal !== null) return interrupted(snapshot.refusal, plan.label, unsent);
-      const step = plan.decide(snapshot, unsent);
-      if (step.kind === "end") return step.ending;
-      if (step.kind === "send") {
-        const shortage = isAffordable ? null : await shortageOf(desk.github, snapshot, unsent);
-        if (shortage !== null) return unsettled(shortage);
-        isAffordable = true;
-        const stopped = await sendAll(plan, step.runs, unsent);
-        if (stopped !== null) return stopped;
-        continue;
-      }
-      if (waits === POLLS) return step.otherwise;
-      staysBlocked = step.staysBlocked;
-    }
-    if (staysBlocked === null) {
-      await desk.wait();
-      waits += 1;
-    } else {
-      waits = await waitWhile(desk, plan.reader, staysBlocked, waits);
+    const turn =
+      snapshot.kind === "undetermined"
+        ? turnUnread(snapshot, plan, pace)
+        : await turnRead(snapshot, desk, plan, pace);
+    if (turn.kind === "end") return turn.ending;
+    if (turn.kind === "wait") {
+      pace.waits = await waitWhile(desk, plan.reader, turn.staysBlocked, pace.waits);
     }
   }
+}
+
+/**
+ * 状態が決まらなかった読みの後の、次の動きを決める。
+ *
+ * @param reading - 決まらなかった読み
+ * @param plan - 止めるか再開するかで変わる所
+ * @param pace - これまでの進み
+ * @returns 次の動き。件数が合わないだけなら待つ
+ * @throws 件数が、待っても合わないとき
+ */
+function turnUnread({ reason, retryable }: Undetermined, plan: Plan, { waits }: Pace): Turn {
+  if (retryable === null) return end(unsettled(reason));
+  if (waits === POLLS) throw retryable;
+  plan.onMiscount();
+
+  return { kind: "wait", staysBlocked: null };
+}
+
+/**
+ * 状態が決まった読みから、送るか、待つか、終わるかを決め、送るなら送る。
+ *
+ * @param snapshot - いまの状態
+ * @param desk - 外とのやりとり
+ * @param plan - 止めるか再開するかで変わる所
+ * @param pace - これまでの進み。残りの回数が足りると分かれば覚える
+ * @returns 次の動き。送り終えたら、すぐに読み直す
+ * @throws 残りの回数か PR を読めないとき
+ */
+async function turnRead(snapshot: Snapshot, desk: Desk, plan: Plan, pace: Pace): Promise<Turn> {
+  const unsent = plan.unsent(snapshot);
+  if (snapshot.refusal !== null) return end(interrupted(snapshot.refusal, plan.label, unsent));
+
+  const step = plan.decide(snapshot, unsent);
+  if (step.kind === "end") return step;
+  if (step.kind === "wait") return pace.waits === POLLS ? end(step.otherwise) : step;
+
+  const shortage = pace.isAffordable ? null : await shortageOf(desk.github, snapshot, unsent);
+  if (shortage !== null) return end(unsettled(shortage));
+  pace.isAffordable = true;
+  const stopped = await sendAll(plan, step.runs, unsent);
+
+  return stopped === null ? { kind: "again" } : end(stopped);
 }
 
 /**
@@ -276,10 +317,11 @@ async function sendAll(
 
 /**
  * 一覧だけを見て、まだ待つと言えるあいだ待つ。件数が合わない一覧は、待つ理由にも終える理由にもしない。
+ * 一覧だけでは決めないときは、1 回だけ待つ。
  *
  * @param desk - 外とのやりとり
  * @param reader - 状態を読む関数の組
- * @param staysBlocked - まだ待つと言えるか
+ * @param staysBlocked - まだ待つと言えるか。一覧だけでは決めないなら null
  * @param waits - これまでに待った回数
  * @returns 待ち終えた後の回数。上限まで
  * @throws 一覧を、件数が合わないほかの理由で読めないとき
@@ -287,9 +329,14 @@ async function sendAll(
 async function waitWhile(
   desk: Desk,
   reader: SnapshotReader,
-  staysBlocked: StaysBlocked,
+  staysBlocked: StaysBlocked | null,
   waits: number,
 ): Promise<number> {
+  if (staysBlocked === null) {
+    await desk.wait();
+
+    return waits + 1;
+  }
   for (let count = waits + 1; count < POLLS; count += 1) {
     await desk.wait();
     const glance = await reader.glance();
@@ -664,7 +711,7 @@ function interrupted(reason: string, label: string, unsent: readonly Run[]): End
  * @param ending - 終わり方
  * @returns 次の一手
  */
-function end(ending: Ending): Step {
+function end(ending: Ending): End {
   return { kind: "end", ending };
 }
 
