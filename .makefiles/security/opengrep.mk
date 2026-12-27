@@ -28,7 +28,7 @@ opengrep-rules:
 
 # 手で書いたソースだけを対象にする。生成物（src/adapters/gen / mocks/api）を外すのは、
 # 編集できないものの所見が行動につながらないため。所見が出るなら直す先は契約か生成器である。
-OPENGREP_TARGETS := src scripts tokens mocks e2e vrt docs-viewer .storybook
+OPENGREP_TARGETS := src scripts tokens mocks e2e vrt baseline docs-viewer .storybook
 OPENGREP_EXCLUDES := --exclude node_modules --exclude dist --exclude coverage \
 	--exclude src/adapters/gen --exclude mocks/api
 

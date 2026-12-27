@@ -4,6 +4,7 @@ import {
   describeVerdict,
   type HeadMove,
   headsAt,
+  isLabelRecorded,
   judgeApproval,
   knownPointers,
   type PullRequestHead,
@@ -323,5 +324,28 @@ describe("describeVerdict", () => {
     ["承認なし", { kind: "missing" }, /^❌ 基準画像が変わっています.*ラベルを付けて/],
   ])("%s は理由と次の操作を示す", (_label, verdict, expected) => {
     expect(describeVerdict(verdict)).toMatch(expected);
+  });
+});
+
+describe("isLabelRecorded", () => {
+  it("この PR の最後の付け外しが、付けたものなら true", () => {
+    const changes = [change(3, "labeled", ["a"]), change(2, "unlabeled", ["a"])];
+
+    expect(isLabelRecorded(changes, 1)).toBe(true);
+  });
+
+  it.each([
+    { name: "最後に外している", changes: [change(3, "unlabeled", []), change(2, "labeled", [])] },
+    { name: "別の PR の記録しか無い", changes: [change(3, "labeled", ["a"], 2)] },
+    { name: "記録が無い", changes: [] },
+  ])("$name なら false", ({ changes }) => {
+    expect(isLabelRecorded(changes, 1)).toBe(false);
+  });
+
+  it("同じ秒の付け外しは、番号の大きい方を後とみなす", () => {
+    const labeled = { ...change(8, "labeled", []), at: at(1) };
+    const unlabeled = { ...change(9, "unlabeled", []), at: at(1) };
+
+    expect(isLabelRecorded([unlabeled, labeled], 1)).toBe(false);
   });
 });

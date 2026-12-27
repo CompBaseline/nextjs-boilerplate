@@ -70,7 +70,7 @@ export {
   IconLock as LockIcon,
   IconMap as MapIcon,
   IconMenu2 as MenuIcon,
-  IconMessageCircle as MessageCircleIcon, // sample:line
+  IconMessageCircle as MessageCircleIcon,
   IconMinus as MinusIcon,
   IconPencil as PencilIcon,
   IconPhoto as ImageIcon,
