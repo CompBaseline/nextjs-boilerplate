@@ -107,15 +107,12 @@ describe("useAddressField", () => {
     renderProbe();
     await user.click(screen.getByRole("button", { name: "住所を検索" }));
 
-    expect(screen.getByRole("button", { name: "住所を検索" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "住所を検索" })).toBeDisabled();
 
     settle?.();
 
     expect(await screen.findByTestId("message")).not.toBeEmptyDOMElement();
-    expect(screen.getByRole("button", { name: "住所を検索" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
   });
 
   it("一致した都道府県と市区町村をフォームへ書き込む", async () => {

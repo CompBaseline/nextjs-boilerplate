@@ -109,10 +109,9 @@ describe("CartQuantityStepper", () => {
       const button = await screen.findByRole("button", { name });
 
       await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+      expect(button).toBeEnabled();
       await user.click(button);
     }
-
-    expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
 
     settle?.();
     await waitFor(() =>
@@ -120,6 +119,7 @@ describe("CartQuantityStepper", () => {
         "aria-disabled",
       ),
     );
+    expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
   });
 
   it("失敗したとき、その操作の隣に理由を出す", async () => {

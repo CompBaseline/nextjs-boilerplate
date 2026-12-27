@@ -120,6 +120,7 @@ describe("DeliveryListCard", () => {
     expect(pending).toHaveAttribute("aria-disabled", "true");
 
     for (const control of screen.getAllByRole("button", { name: "配達済みにする" })) {
+      expect(control).toBeEnabled();
       expect(control).not.toHaveAttribute("aria-disabled");
     }
 

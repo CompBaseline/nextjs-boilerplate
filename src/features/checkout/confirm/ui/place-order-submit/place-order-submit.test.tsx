@@ -13,6 +13,7 @@ vi.mock("../../../actions", () => ({ placeOrderAction }));
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
@@ -44,10 +45,11 @@ function renderSubmit({ orderable = true, fullWidth = false } = {}) {
 
 /** 器の中で送信できる最小の姿。送信先は器が持つものをそのまま使う。 */
 function PlaceOrderForm({ orderable, fullWidth }: { orderable: boolean; fullWidth: boolean }) {
-  const { formAction } = usePlaceOrderState();
+  const { formAction, idempotencyKey } = usePlaceOrderState();
 
   return (
     <form action={formAction}>
+      <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
       <PlaceOrderSubmit fullWidth={fullWidth} label={LABEL} orderable={orderable} />
       <PlaceOrderError />
     </form>
@@ -366,6 +368,20 @@ describe("PlaceOrderError", () => {
 
     expect(screen.getByRole("button", { name: LABEL })).toBeEnabled();
     expect(screen.getByRole("alert").parentElement).toHaveFocus();
+
+    placeOrderAction.mockResolvedValueOnce(stopped());
+    await submit();
+    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("違いのほかの理由で失敗したら、押したボタンに focus を残す", async () => {
+    await stopWith(REMAINING);
+    respondWith(failedActionState({ formError: "いまは確定できません。" }));
+    await submit();
+    await screen.findByText("いまは確定できません。");
+
+    expect(screen.getByRole("button", { name: LABEL })).toHaveFocus();
   });
 
   it("違いで止まったとき、focus が行き場を失っていれば理由へ移す", async () => {
@@ -394,6 +410,26 @@ describe("PlaceOrderError", () => {
     renderWithCouponChoice();
     await submit();
     const elsewhere = screen.getByRole("button", { name: "クーポンを使わない" });
+    act(() => elsewhere.focus());
+    await act(async () => response.resolve(stopped()));
+    await screen.findByText("注文の内容が変わりました");
+
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("違いで止まったとき、利用者が別の form のボタンへ移っていれば focus を奪わない", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAction.mockReturnValue(response.promise);
+    settle = () => response.resolve(stopped());
+
+    renderSubmit();
+    render(
+      <form>
+        <button type="submit">検索</button>
+      </form>,
+    );
+    await submit();
+    const elsewhere = screen.getByRole("button", { name: "検索" });
     act(() => elsewhere.focus());
     await act(async () => response.resolve(stopped()));
     await screen.findByText("注文の内容が変わりました");
