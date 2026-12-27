@@ -401,10 +401,14 @@ describe("initializeObservability", () => {
   ])("$signal だけが有効なら、ほかの 2 つを標準の送信先へも送らない", async ({ path, enabled }) => {
     await useRealSdk();
     const collector = await startReceiver();
-    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.origin);
-    vi.stubEnv("OTEL_TRACES_EXPORTER", "otlp");
-    vi.stubEnv("OTEL_METRICS_EXPORTER", "otlp");
-    vi.stubEnv("OTEL_LOGS_EXPORTER", "otlp");
+    for (const signal of ["TRACES", "METRICS", "LOGS"]) {
+      vi.stubEnv(`OTEL_${signal}_EXPORTER`, "otlp");
+      vi.stubEnv(`OTEL_EXPORTER_OTLP_${signal}_PROTOCOL`, "http/json");
+      vi.stubEnv(
+        `OTEL_EXPORTER_OTLP_${signal}_ENDPOINT`,
+        `${collector.origin}/v1/${signal.toLowerCase()}`,
+      );
+    }
     const { initializeObservability } = await import("./initialize.server");
 
     initializeObservability({
@@ -424,7 +428,7 @@ describe("initializeObservability", () => {
     expect(new Set(collector.received.map((request) => request.path))).toEqual(new Set([path]));
   });
 
-  it("trace を無効にしても、囲んでいる span の trace をログに載せる", async () => {
+  it("trace を無効にしても span を記録し、その trace をログに載せる", async () => {
     await useRealSdk();
     const collector = await startReceiver();
     const { initializeObservability } = await import("./initialize.server");
@@ -439,6 +443,7 @@ describe("initializeObservability", () => {
     });
     const spanContext = trace.getTracer("test").startActiveSpan("app span", (span) => {
       createOtlpLogSink("test-service")({ level: "info", message: "app log", fields: {} });
+      expect(span.isRecording()).toBe(true);
       span.end();
 
       return span.spanContext();

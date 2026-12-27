@@ -10,10 +10,8 @@ type OtlpLogSink = (
   }>,
 ) => void;
 
-/** OTLP の属性に載せられる値。 */
 type OtlpValue = string | number | boolean | null | Uint8Array | OtlpValue[] | OtlpAttributes;
 
-/** OTLP の属性。 */
 type OtlpAttributes = { [key: string]: OtlpValue };
 
 const severityNumbers = {
