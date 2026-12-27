@@ -241,9 +241,15 @@ describe("readRemainingCalls", () => {
   });
 
   it("数えられる大きさを超えた回数を断る", () => {
-    expect(() => readRemainingCalls([answer("9".repeat(309))])).toThrow(
+    expect(() => readRemainingCalls([answer("9".repeat(309)), answer("12")])).toThrow(
       "0 以上の整数ではありません",
     );
+  });
+
+  it("ヘッダーの終わりが無い答えを断る", () => {
+    const cut = "HTTP/2.0 200 OK\nx-ratelimit-remaining: 5000\n{}";
+
+    expect(() => readRemainingCalls([cut, answer("12")])).toThrow("終わりがありません");
   });
 
   it("答えが 1 つも無ければ断る", () => {

@@ -271,15 +271,16 @@ export function readRemainingCalls(answers: readonly string[]): number {
  *
  * @param answer - 応答ヘッダーを含む答え
  * @returns 残りの回数
- * @throws ヘッダーに回数が無いとき
+ * @throws ヘッダーの終わりか回数が無いとき。回数が数えられる大きさを超えるとき
  */
 function remainingIn(answer: string): number {
   const lines = answer.split(/\r?\n/);
-  const headers = lines.slice(0, lines.indexOf(""));
-  const remaining = headers.flatMap((line) => REMAINING.exec(line)?.[1] ?? [])[0];
+  const end = lines.indexOf("");
+  if (end === -1) throw unreadable("応答ヘッダーの終わりがありません");
+  const remaining = lines.slice(0, end).flatMap((line) => REMAINING.exec(line)?.[1] ?? [])[0];
   if (remaining === undefined) throw unreadable("API の残りの回数がありません");
 
-  return Number(remaining);
+  return count(Number(remaining));
 }
 
 /**
