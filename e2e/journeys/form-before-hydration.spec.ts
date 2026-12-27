@@ -168,6 +168,12 @@ test("画面がつながる前に続けて押しても、つながった後に 1
     }
   });
 
+  const answered = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "POST" &&
+      new URL(candidate.url()).pathname === PRODUCTS_PATH,
+  );
+
   await openBeforeHydration(page, PRODUCTS_PATH, async () => {
     const add = page.getByRole("button", { name: "カートに追加", disabled: false }).first();
 
@@ -176,7 +182,7 @@ test("画面がつながる前に続けて押しても、つながった後に 1
     expect(sent).toBe(0);
   });
 
-  await expect.poll(() => sent).toBe(1);
+  await (await answered).finished();
   await expect(page.getByRole("button", { name: "カートに追加しています" })).toHaveCount(0);
   expect(sent).toBe(1);
 });
