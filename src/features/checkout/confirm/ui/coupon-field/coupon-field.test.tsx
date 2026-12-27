@@ -16,7 +16,7 @@ import { formatCouponDiscount, formatCouponDiscountCap } from "@/model/coupon/di
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
 
-import { CART_COUPONS } from "../../../checkout.fixture";
+import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { CouponField } from "./coupon-field";
@@ -29,7 +29,7 @@ const FACE_VALUE_DISCOUNT = 1_000;
 
 function renderField(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
   return render(
-    <PlaceOrderStateProvider coupons={coupons}>
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
       <CouponField coupons={coupons} />
     </PlaceOrderStateProvider>,
   );
@@ -38,7 +38,7 @@ function renderField(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
 /** 結果の定まらない状態を作れるよう、確定の操作も並べる。 */
 function renderFieldWithForm(coupons: readonly CartCoupon[] | null) {
   return render(
-    <PlaceOrderStateProvider coupons={coupons}>
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
       <CouponField coupons={coupons} />
       <PlaceOrderForm orderable />
     </PlaceOrderStateProvider>,

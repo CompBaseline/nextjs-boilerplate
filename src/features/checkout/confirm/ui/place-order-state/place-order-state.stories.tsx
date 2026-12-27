@@ -5,6 +5,8 @@ import { mocked, userEvent, within } from "storybook/test";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import { placeOrderAction } from "../../../actions";
+import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
+import type { PlaceOrderFormState } from "../../../form-state";
 import { PlaceOrderError, PlaceOrderSubmit } from "../place-order-submit/place-order-submit";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
 
@@ -35,6 +37,21 @@ function TwoPlaces() {
   );
 }
 
+const PRICE_CHANGED: PlaceOrderFormState = {
+  ...failedActionState({
+    formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+  }),
+  lineChanges: [
+    {
+      kind: "changed",
+      productId: EARPHONE_LINE.productId,
+      name: EARPHONE_LINE.name,
+      before: { unitPrice: "19.99", quantity: 3 },
+      after: { unitPrice: "24.99", quantity: 3 },
+    },
+  ],
+};
+
 const meta = {
   title: "Features/Checkout/Confirm/PlaceOrderState",
   component: PlaceOrderStateProvider,
@@ -53,6 +70,7 @@ const meta = {
   },
   args: {
     coupons: [],
+    lines: ORDERABLE_CART.lines,
     children: <TwoPlaces />,
   },
   decorators: [(Story) => <div className="max-w-md">{Story()}</div>],
@@ -165,6 +183,47 @@ export const ResendConflicted: Story = {
     await canvas.findByText(/ただいま処理できません/);
     await userEvent.click(first);
     await canvas.findByText(/前回の注文がまだ処理中か/);
+    first.focus();
+  },
+};
+
+/** 見せた内容がカートと違い、注文を送らなかった状態。違いを並べ、もう一度確定できる。 */
+export const ContentChanged: Story = {
+  beforeEach: () => {
+    mocked(placeOrderAction).mockResolvedValue(PRICE_CHANGED);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+
+    await userEvent.click(first);
+    await canvas.findByText("注文の内容が変わりました");
+    first.focus();
+  },
+};
+
+/** 前回の結果が分からないまま送り直したが、見せた内容がカートと違い、今回は送らなかった状態。 */
+export const ContentChangedWhileOutcomeOpen: Story = {
+  beforeEach: () => {
+    mocked(placeOrderAction)
+      .mockResolvedValue(PRICE_CHANGED)
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = canvas.getAllByRole("button", { name: "注文を確定する" });
+    if (first === undefined) throw new Error("注文を確定する操作が無い");
+
+    await userEvent.click(first);
+    await canvas.findByText(/ただいま処理できません/);
+    await userEvent.click(first);
+    await canvas.findByText(/今回の注文は送っていません/);
     first.focus();
   },
 };

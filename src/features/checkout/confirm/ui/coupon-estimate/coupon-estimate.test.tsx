@@ -11,7 +11,7 @@ vi.mock("../../../actions", () => ({ placeOrderAction: vi.fn() }));
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
 import { formatMoney } from "@/model/money";
 
-import { CART_COUPONS } from "../../../checkout.fixture";
+import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
@@ -45,7 +45,7 @@ function couponAt(index: number): CartCoupon {
 
 function renderEstimate(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
   return render(
-    <PlaceOrderStateProvider coupons={coupons}>
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
       <SelectCouponButton couponId={couponAt(0).id} label="1 枚目を選ぶ" />
       <SelectCouponButton couponId={couponAt(1).id} label="2 枚目を選ぶ" />
       <SelectCouponButton couponId={null} label="使わない" />

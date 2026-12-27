@@ -32,7 +32,7 @@ function withPlaceOrderState(
   const coupons = context.parameters.coupons ?? null;
 
   return (
-    <PlaceOrderStateProvider coupons={coupons}>
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
       <div className="flex w-80 flex-col gap-4">
         {coupons === null || coupons.length === 0 ? null : (
           <CouponChoices title="クーポン">

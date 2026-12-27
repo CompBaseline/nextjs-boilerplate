@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
+import { ORDERABLE_CART } from "../../../checkout.fixture";
 
 import {
   PlaceOrderStateProvider,
@@ -17,7 +18,7 @@ function OrderForm({ children }: { children: ReactElement }) {
 /** 送信状態は画面が 1 つだけ持つ。器の外では読めないので、包まないと描けない。 */
 function withPlaceOrderState(Story: () => ReactElement) {
   return (
-    <PlaceOrderStateProvider coupons={[]}>
+    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
       <OrderForm>{Story()}</OrderForm>
     </PlaceOrderStateProvider>
   );

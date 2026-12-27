@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-vi.mock("../../../actions", () => ({ placeOrderAction: vi.fn() }));
+const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
 
+vi.mock("../../../actions", () => ({ placeOrderAction }));
+
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-import { ACCEPT_PRICE_CHANGE_FIELD, COUPON_ID_FIELD } from "../../../form-fields";
+import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
+import type { PlaceOrderFormState } from "../../../form-state";
+import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
@@ -30,7 +37,7 @@ const COUPON: CartCoupon = {
 
 function renderConfirm(orderable = true) {
   return render(
-    <PlaceOrderStateProvider coupons={[]}>
+    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
       <PriceChangeConfirm changedNames={NAMES} orderable={orderable} />
     </PlaceOrderStateProvider>,
   );
@@ -50,16 +57,28 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
 
 function renderWithCoupon() {
   return render(
-    <PlaceOrderStateProvider coupons={[COUPON]}>
+    <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
       <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
       <PriceChangeConfirm changedNames={NAMES} orderable />
     </PlaceOrderStateProvider>,
   );
 }
 
+/** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function stoppedByChanges(): PlaceOrderFormState {
+  return {
+    ...failedActionState({ formError: "新しい内容を確かめてください。" }),
+    lineChanges: [{ kind: "removed", productId: EARPHONE_LINE.productId }],
+  };
+}
+
 async function open() {
   await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 }
+
+beforeEach(() => {
+  placeOrderAction.mockReset();
+});
 
 describe("PriceChangeConfirm", () => {
   it("押すまで確かめを出さない", () => {
@@ -87,20 +106,22 @@ describe("PriceChangeConfirm", () => {
     expect(screen.getByRole("link", { name: "カートを修正する" })).toHaveAttribute("href", "/cart");
   });
 
-  it("承知の合図と鍵を、確かめの中の送信へ載せる", async () => {
+  it("画面で見せた明細と鍵を、確かめの中の送信へ載せる", async () => {
     renderConfirm();
 
     await open();
 
     const dialog = screen.getByRole("alertdialog");
 
-    expect(dialog.querySelector(`input[name="${ACCEPT_PRICE_CHANGE_FIELD}"]`)).toHaveValue("1");
+    expect(dialog.querySelector(`input[name="${SHOWN_LINES_FIELD}"]`)).toHaveValue(
+      encodeShownLines(ORDERABLE_CART.lines),
+    );
     expect(
       dialog.querySelector(`input[name="${IDEMPOTENCY_KEY_FIELD}"]`)?.getAttribute("value"),
     ).toMatch(UUID);
   });
 
-  it("選んだクーポンを、承知の合図と一緒に確かめの中の送信へ載せる", async () => {
+  it("選んだクーポンを、画面で見せた明細と一緒に確かめの中の送信へ載せる", async () => {
     renderWithCoupon();
 
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
@@ -109,7 +130,9 @@ describe("PriceChangeConfirm", () => {
     const dialog = screen.getByRole("alertdialog");
 
     expect(dialog.querySelector(`input[name="${COUPON_ID_FIELD}"]`)).toHaveValue(COUPON.id);
-    expect(dialog.querySelector(`input[name="${ACCEPT_PRICE_CHANGE_FIELD}"]`)).toHaveValue("1");
+    expect(dialog.querySelector(`input[name="${SHOWN_LINES_FIELD}"]`)).toHaveValue(
+      encodeShownLines(ORDERABLE_CART.lines),
+    );
   });
 
   it("クーポンを選んでいなければ、確かめの中の送信へクーポンを載せない", async () => {
@@ -132,7 +155,7 @@ describe("PriceChangeConfirm", () => {
       ?.getAttribute("value");
     await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
     rerender(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PriceChangeConfirm changedNames={NAMES} orderable />
       </PlaceOrderStateProvider>,
     );
@@ -152,6 +175,81 @@ describe("PriceChangeConfirm", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
+
+  it("見せた内容との違いで止まったら、確かめを閉じて理由を画面に出し、そこへ focus を移す", async () => {
+    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    const reason = await screen.findByText("新しい内容を確かめてください。");
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(reason).toBeVisible();
+    await waitFor(() => expect(document.activeElement).toContainElement(reason));
+  });
+
+  it("違いで止まった後も、もう一度確かめを開いて送れる", async () => {
+    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("新しい内容を確かめてください。");
+    await open();
+
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("違いで止まった後の送信が別の失敗になったら、確かめを開いたまま中に理由を出す", async () => {
+    placeOrderAction.mockResolvedValueOnce(stoppedByChanges());
+    placeOrderAction.mockResolvedValueOnce(
+      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+    );
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("新しい内容を確かめてください。");
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    const dialog = screen.getByRole("alertdialog");
+
+    expect(await within(dialog).findByText("いまは確定できません。")).toBeVisible();
+    expect(screen.queryByText("新しい内容を確かめてください。")).not.toBeInTheDocument();
+  });
+
+  it("それ以外の失敗では、確かめを開いたまま中に理由を出す", async () => {
+    placeOrderAction.mockResolvedValue(
+      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+    );
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(
+      await within(screen.getByRole("alertdialog")).findByText("いまは確定できません。"),
+    ).toBeVisible();
+  });
+
+  it("確かめから戻ったら、開いた操作へ focus を返す", async () => {
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "注文を確定する" })).toHaveFocus(),
+    );
+  });
+
   it("確定できる明細が無ければ、確かめを開けない", () => {
     renderConfirm(false);
 

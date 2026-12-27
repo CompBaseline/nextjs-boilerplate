@@ -111,8 +111,6 @@ export const getMyCart = cache(async (): Promise<Cart> => {
  * 資格情報が無ければ、送らずに `UNAUTHENTICATED` で投げます。{@link getMyCart} は、同じときにゲストの
  * カートを返します。
  *
- * memo 化しません。値の変わった明細を置き直した後に、もう一度読むためです。
- *
  * @returns ログイン中の主体のカート
  */
 export async function getSignedInCart(): Promise<Cart> {

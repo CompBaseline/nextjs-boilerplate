@@ -1,5 +1,6 @@
 import type { ActionState } from "@/model/action-state";
 import type { COUPON_ID_FIELD } from "./form-fields";
+import type { LineChange } from "./shown-lines";
 
 /** 確定の結果が名指しし得る項目。 */
 type PlaceOrderField = typeof COUPON_ID_FIELD;
@@ -11,7 +12,10 @@ type PlaceOrderField = typeof COUPON_ID_FIELD;
  * 成功値を持ちません。成立したら完了画面へ送るため、成功した状態がこの画面に現れることが
  * ありません。ここに現れるのは失敗だけです。
  */
-export type PlaceOrderFormState = ActionState<void, PlaceOrderField>;
+export type PlaceOrderFormState = ActionState<void, PlaceOrderField> & {
+  /** 画面で見せた内容とカートが違うために送らなかったときの、その違い。 */
+  readonly lineChanges?: readonly LineChange[];
+};
 
 /**
  * 結果が分からないまま送り直した確定が、409 で拒まれたときの文言。

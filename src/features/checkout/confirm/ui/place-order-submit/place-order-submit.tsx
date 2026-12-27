@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 
+import { OrderChanges } from "../order-changes/order-changes";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
 
 /** {@link PlaceOrderSubmit} の props。 */
@@ -22,6 +25,9 @@ export type PlaceOrderSubmitProps = {
 const PENDING_LABEL = "注文を確定しています";
 const FAILURE_TITLE = "注文を確定できませんでした";
 const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
+const CHANGED_TITLE = "注文の内容が変わりました";
+const OPEN_OUTCOME_CHANGED_MESSAGE =
+  "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてから、もう一度確定してください。";
 
 /**
  * 購入を確定する送信部。
@@ -55,13 +61,35 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
  * 確定が通らなかったことを、その操作の隣に出す。
  *
  * @remarks
- * 成立したときは何も出しません。
+ * 成立したときは何も出しません。見せた内容との違いで止まり、押した操作が画面から消えて focus が
+ * 行き場を失っていれば、ここへ移します。
  */
 export function PlaceOrderError() {
-  const { formError, outcomeOpen } = usePlaceOrderState();
+  const { formError, outcomeOpen, lineChanges, shownNames } = usePlaceOrderState();
+  const feedback = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (lineChanges !== null && document.activeElement === document.body) {
+      feedback.current?.focus();
+    }
+  }, [lineChanges]);
 
   if (formError === null) {
     return null;
+  }
+
+  if (lineChanges !== null) {
+    return (
+      <div ref={feedback} tabIndex={-1}>
+        <FormFeedback
+          description={outcomeOpen ? OPEN_OUTCOME_CHANGED_MESSAGE : formError}
+          title={outcomeOpen ? OPEN_OUTCOME_TITLE : CHANGED_TITLE}
+          variant="destructive"
+        >
+          <OrderChanges changes={lineChanges} shownNames={shownNames} />
+        </FormFeedback>
+      </div>
+    );
   }
 
   return (

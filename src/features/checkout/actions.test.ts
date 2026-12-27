@@ -6,32 +6,24 @@ import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { failedActionState, idleActionState } from "@/model/action-state";
 
-const {
-  createPurchase,
-  getSignedInCart,
-  redirect,
-  removeMyCartItem,
-  revalidatePath,
-  setMyCartItem,
-  warn,
-} = vi.hoisted(() => ({
-  createPurchase: vi.fn(),
-  getSignedInCart: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
-  removeMyCartItem: vi.fn(),
-  revalidatePath: vi.fn(),
-  setMyCartItem: vi.fn(),
-  warn: vi.fn(),
-}));
+const { createPurchase, getSignedInCart, redirect, removeMyCartItem, revalidatePath, warn } =
+  vi.hoisted(() => ({
+    createPurchase: vi.fn(),
+    getSignedInCart: vi.fn(),
+    redirect: vi.fn((path: string) => {
+      throw new Error(`NEXT_REDIRECT:${path}`);
+    }),
+    removeMyCartItem: vi.fn(),
+    revalidatePath: vi.fn(),
+    warn: vi.fn(),
+  }));
 
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({
   RedirectType: { push: "push", replace: "replace" },
   redirect,
 }));
-vi.mock("@/adapters/server/api/cart", () => ({ getSignedInCart, removeMyCartItem, setMyCartItem }));
+vi.mock("@/adapters/server/api/cart", () => ({ getSignedInCart, removeMyCartItem }));
 vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/purchases")>()),
   createPurchase,
@@ -47,12 +39,14 @@ import { placeOrderAction } from "./actions";
 import {
   BLOCKED_CART,
   CART_COUPONS,
+  EARPHONE_LINE,
   EMPTY_CART,
   ORDERABLE_CART,
   PARTIALLY_ORDERABLE_CART,
 } from "./checkout.fixture";
-import { ACCEPT_PRICE_CHANGE_FIELD, COUPON_ID_FIELD } from "./form-fields";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "./form-fields";
 import type { PlaceOrderFormState } from "./form-state";
+import { encodeShownLines } from "./shown-lines";
 
 const KEY = "0195f0c2-0000-7000-a000-000000000001";
 const PURCHASE_ID = "0195f0c2-0000-7000-9000-000000000001";
@@ -63,6 +57,7 @@ function formDataOf(overrides: Readonly<Record<string, string>> = {}): FormData 
   const formData = new FormData();
 
   formData.set(IDEMPOTENCY_KEY_FIELD, KEY);
+  formData.set(SHOWN_LINES_FIELD, encodeShownLines(ORDERABLE_CART.lines));
 
   for (const [key, value] of Object.entries(overrides)) {
     formData.set(key, value);
@@ -146,22 +141,18 @@ describe("placeOrderAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
 
-  it("承知の合図があれば、値の変わった明細を置き直してから購入する", async () => {
-    const changed = PARTIALLY_ORDERABLE_CART.lines.find(({ issues }) =>
-      issues.includes("priceIncreased"),
-    );
-    const accepted = { ...changed, issues: [] };
-    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    getSignedInCart.mockResolvedValueOnce({ ...PARTIALLY_ORDERABLE_CART, lines: [accepted] });
+  it("値の変わった明細も、その金額を画面で見せていれば購入に載せる", async () => {
+    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
 
-    await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }));
-
-    expect(setMyCartItem).toHaveBeenCalledExactlyOnceWith(
-      "0195f0c2-0000-7000-8000-000000000005",
-      1,
+    await run(
+      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
     );
-    expect(createPurchase).toHaveBeenCalledWith(
-      [{ productId: "0195f0c2-0000-7000-8000-000000000005", quantity: 1 }],
+
+    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
+      [
+        { productId: "0195f0c2-0000-7000-8000-000000000001", quantity: 3 },
+        { productId: "0195f0c2-0000-7000-8000-000000000005", quantity: 1 },
+      ],
       KEY,
       null,
     );
@@ -179,18 +170,10 @@ describe("placeOrderAction", () => {
     expect(createPurchase).toHaveBeenCalledWith(expect.anything(), KEY, COUPON_ID);
   });
 
-  it("値の変わった明細を承知して置き直しても、選んだクーポンを購入へ渡す", async () => {
-    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    getSignedInCart.mockResolvedValueOnce(ORDERABLE_CART);
-
-    await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1", [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(createPurchase).toHaveBeenCalledWith(expect.anything(), KEY, COUPON_ID);
-  });
-
   // ----- 異常系 -----
   it("鍵が無い送信は受け付けない", async () => {
-    const formData = new FormData();
+    const formData = formDataOf();
+    formData.delete(IDEMPOTENCY_KEY_FIELD);
 
     const { state } = await run(formData);
 
@@ -223,47 +206,81 @@ describe("placeOrderAction", () => {
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("承知の合図が無いまま、値の変わった明細を送らない", async () => {
-    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
+  it("画面で見せた明細が載っていない送信は受け付けず、カートも読まない", async () => {
+    const formData = formDataOf();
+    formData.delete(SHOWN_LINES_FIELD);
 
-    const { state } = await run(formDataOf());
-
-    expect(state).toMatchObject({ status: "error", formError: expect.stringContaining("金額") });
-    expect(setMyCartItem).not.toHaveBeenCalled();
+    expect((await run(formData)).state).toStrictEqual(
+      failedActionState({ formError: "画面を開き直してから、もう一度お試しください。" }),
+    );
+    expect(getSignedInCart).not.toHaveBeenCalled();
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("置き直しに失敗したら、購入へ進まず、分類を付けずに理由だけを返す", async () => {
-    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
-    setMyCartItem.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+  it("画面で見せた単価と違えば送らず、画面を取り直させ、分類を付けずに違いを返す", async () => {
+    getSignedInCart.mockResolvedValue({
+      ...ORDERABLE_CART,
+      lines: [{ ...EARPHONE_LINE, unitPrice: "99.99" }, ...ORDERABLE_CART.lines.slice(1)],
+    });
 
-    const { state } = await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }));
+    const { state } = await run(formDataOf());
 
-    expect(state).toStrictEqual(
-      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.CONFLICT).message }),
-    );
+    expect(state).toStrictEqual({
+      ...failedActionState({
+        formError:
+          "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
+      }),
+      lineChanges: [
+        {
+          kind: "changed",
+          productId: EARPHONE_LINE.productId,
+          name: EARPHONE_LINE.name,
+          before: { unitPrice: "19.99", quantity: 3 },
+          after: { unitPrice: "99.99", quantity: 3 },
+        },
+      ],
+    });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
+    expect(createPurchase).not.toHaveBeenCalled();
+    expect(removeMyCartItem).not.toHaveBeenCalled();
+  });
+
+  it("見せた明細がどれも買えなくなっていたら送らず、購入できる商品が無いことと違いを返す", async () => {
+    getSignedInCart.mockResolvedValue({
+      ...ORDERABLE_CART,
+      lines: ORDERABLE_CART.lines.map((line) => ({ ...line, issues: ["outOfStock"] })),
+    });
+
+    const { state } = await run(formDataOf());
+
+    expect(state).toMatchObject({
+      formError: expect.stringContaining("購入できる商品がありません"),
+      lineChanges: [{ kind: "unavailable" }, { kind: "unavailable" }],
+      status: "error",
+    });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("買える明細が 1 つも無ければ送らない", async () => {
     getSignedInCart.mockResolvedValue(BLOCKED_CART);
 
-    const { state } = await run(formDataOf());
+    const { state } = await run(
+      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(BLOCKED_CART.lines) }),
+    );
 
-    expect(state).toMatchObject({
-      formError: expect.stringContaining("購入できる商品がありません"),
-      status: "error",
-    });
+    expect(state).toStrictEqual(
+      failedActionState({ formError: expect.stringContaining("購入できる商品がありません") }),
+    );
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("空のカートでも送らない", async () => {
     getSignedInCart.mockResolvedValue(EMPTY_CART);
 
-    expect((await run(formDataOf())).state).toMatchObject({
-      formError: expect.stringContaining("購入できる商品がありません"),
-      status: "error",
-    });
+    expect((await run(formDataOf())).state).toStrictEqual(
+      failedActionState({ formError: expect.stringContaining("購入できる商品がありません") }),
+    );
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
@@ -371,27 +388,6 @@ describe("placeOrderAction", () => {
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("置き直しで認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
-    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
-    setMyCartItem.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
-
-    expect(await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }))).toEqual({
-      to: "/login?returnUrl=%2Fcheckout",
-    });
-    expect(createPurchase).not.toHaveBeenCalled();
-  });
-
-  it("置き直した後の読み直しで認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
-    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    getSignedInCart.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
-    setMyCartItem.mockResolvedValue(undefined);
-
-    expect(await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }))).toEqual({
-      to: "/login?returnUrl=%2Fcheckout",
-    });
-    expect(createPurchase).not.toHaveBeenCalled();
-  });
-
   it("カートを読めなければ、購入を送らず、分類を付けずに理由だけを返す", async () => {
     getSignedInCart.mockRejectedValue(
       createAppError(ErrorKind.UNAVAILABLE, { cause: new Error("応答がありません") }),
@@ -413,34 +409,6 @@ describe("placeOrderAction", () => {
       failedActionState({ formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message }),
     );
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), { cause: "Error: 分類なし" });
-  });
-
-  it("置き直しが終わるまで、カートを読み直さない", async () => {
-    const accepted = Promise.withResolvers<void>();
-    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    setMyCartItem.mockReturnValue(accepted.promise);
-
-    const running = run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }));
-    await vi.waitFor(() => expect(setMyCartItem).toHaveBeenCalled());
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(getSignedInCart).toHaveBeenCalledTimes(1);
-
-    accepted.resolve();
-    await running;
-
-    expect(getSignedInCart).toHaveBeenCalledTimes(2);
-  });
-
-  it("置き直したあとにカートを読み直せなければ、購入を送らず、分類を付けずに理由だけを返す", async () => {
-    getSignedInCart.mockResolvedValueOnce(PARTIALLY_ORDERABLE_CART);
-    getSignedInCart.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
-    setMyCartItem.mockResolvedValue(undefined);
-
-    expect((await run(formDataOf({ [ACCEPT_PRICE_CHANGE_FIELD]: "1" }))).state).toStrictEqual(
-      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
-    );
-    expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("後始末が通らなくても完了へ送る", async () => {

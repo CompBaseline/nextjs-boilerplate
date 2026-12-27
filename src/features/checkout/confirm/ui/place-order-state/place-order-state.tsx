@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefCallback,
   useActionState,
+  useCallback,
   useContext,
   useMemo,
   useState,
@@ -12,11 +13,14 @@ import {
 import { useSingleSubmission } from "@/components/use-single-submission";
 import { useSubmissionKey } from "@/components/use-submission-key";
 import { idleActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
 import type { ConflictMeaning } from "@/model/idempotency-key";
+import type { ProductId } from "@/model/product/product";
 import { placeOrderAction } from "../../../actions";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
+import { encodeShownLines, type LineChange } from "../../../shown-lines";
 
 const PLACE_ORDER_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
 
@@ -44,6 +48,12 @@ export type PlaceOrderState = {
   readonly outcomeOpen: boolean;
   /** 直近の送信についてフォーム全体に出す文言。結果が定まらないあいだの送り直しが衝突したときは、返った文言の代わりに、どちらとも読める文言を出す。クーポンを名指しした拒否のものは、選び直した後に消える。 */
   readonly formError: string | null;
+  /** 確定に載せる、画面で見せた明細。 */
+  readonly shownLines: string;
+  /** 直近の送信が止まった理由になった、見せた内容との違い。無ければ null。 */
+  readonly lineChanges: readonly LineChange[] | null;
+  /** 直近の送信のときに画面が見せていた商品の名前。 */
+  readonly shownNames: ReadonlyMap<ProductId, string>;
   /** 直近の送信がクーポンについて返した文言。選び直した後に消える。 */
   readonly couponErrors: readonly string[] | undefined;
 };
@@ -54,6 +64,8 @@ const PlaceOrderStateContext = createContext<PlaceOrderState | null>(null);
 export type PlaceOrderStateProviderProps = {
   /** いまのカートに使えるクーポン。読めなかったときは null。 */
   coupons: readonly CartCoupon[] | null;
+  /** 画面で見せている明細。 */
+  lines: readonly CartLine[];
   /** 内側に描く木。 */
   children: ReactNode;
 };
@@ -84,12 +96,30 @@ export type PlaceOrderStateProviderProps = {
  *
  * ほかの拒否の文言を選び直しで消さないのは、クーポンを変えても直らないためです。
  */
-export function PlaceOrderStateProvider({ coupons, children }: PlaceOrderStateProviderProps) {
+export function PlaceOrderStateProvider({
+  coupons,
+  lines,
+  children,
+}: PlaceOrderStateProviderProps) {
   const [state, dispatch, isPending] = useActionState<PlaceOrderFormState, FormData>(
     placeOrderAction,
     idleActionState(),
   );
-  const formAction = useSingleSubmission(dispatch, isPending);
+  const [shownNames, setShownNames] = useState<ReadonlyMap<ProductId, string>>(new Map());
+  const send = useCallback(
+    (formData: FormData) => {
+      setShownNames(
+        new Map(
+          lines.flatMap(({ productId, name }) =>
+            name === null ? [] : [[productId, name] as const],
+          ),
+        ),
+      );
+      dispatch(formData);
+    },
+    [dispatch, lines],
+  );
+  const formAction = useSingleSubmission(send, isPending);
   const { conflictOpen, idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
     conflict: PLACE_ORDER_CONFLICT,
   });
@@ -110,6 +140,8 @@ export function PlaceOrderStateProvider({ coupons, children }: PlaceOrderStatePr
   const answered = state === answeredState;
   const returnedError = failed === null || (couponRejected && answered) ? null : failed.formError;
   const formError = conflictOpen ? PLACE_ORDER_RESEND_CONFLICT_MESSAGE : returnedError;
+  const shownLines = encodeShownLines(lines);
+  const lineChanges = failed?.lineChanges ?? null;
   const couponErrors = answered ? undefined : failed?.fieldErrors?.[COUPON_ID_FIELD];
 
   const value = useMemo(
@@ -132,6 +164,9 @@ export function PlaceOrderStateProvider({ coupons, children }: PlaceOrderStatePr
       couponLocked,
       outcomeOpen,
       formError,
+      shownLines,
+      lineChanges,
+      shownNames,
       couponErrors,
     }),
     [
@@ -146,6 +181,9 @@ export function PlaceOrderStateProvider({ coupons, children }: PlaceOrderStatePr
       couponLocked,
       outcomeOpen,
       formError,
+      shownLines,
+      lineChanges,
+      shownNames,
       couponErrors,
     ],
   );

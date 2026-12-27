@@ -24,7 +24,9 @@ vi.mock("../../../actions", () => ({
 
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { COUPON_ID_FIELD } from "../../../form-fields";
+import { ORDERABLE_CART } from "../../../checkout.fixture";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
+import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
@@ -43,7 +45,7 @@ const COUPON: CartCoupon = {
 /** 送信の状態は器が持つ。描き直せるよう、器ごと組み立てる。 */
 function renderForm(orderable = true) {
   return render(
-    <PlaceOrderStateProvider coupons={[]}>
+    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
       <PlaceOrderForm orderable={orderable} />
     </PlaceOrderStateProvider>,
   );
@@ -63,7 +65,7 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
 
 function renderWithCoupon() {
   return render(
-    <PlaceOrderStateProvider coupons={[COUPON]}>
+    <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
       <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
       <SelectCouponButton couponId={null} label="使わないを選ぶ" />
       <PlaceOrderForm orderable />
@@ -84,7 +86,7 @@ function keysIn(container: HTMLElement): string[] {
  */
 function hydrateServed() {
   const tree = (
-    <PlaceOrderStateProvider coupons={[COUPON]}>
+    <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
       <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
       <PlaceOrderForm orderable />
       <PlaceOrderForm orderable />
@@ -125,6 +127,16 @@ describe("PlaceOrderForm", () => {
     ).toMatch(UUID);
   });
 
+  it("画面で見せた明細を、サーバーが描いた HTML から送信へ載せる", () => {
+    const { container } = hydrateServed();
+    const fields = [
+      ...container.querySelectorAll<HTMLInputElement>(`input[name="${SHOWN_LINES_FIELD}"]`),
+    ].map((field) => field.getAttribute("value"));
+    const shown = encodeShownLines(ORDERABLE_CART.lines);
+
+    expect(fields).toEqual([shown, shown]);
+  });
+
   it("サーバーが描いた画面では、描き直しても HTML に載った鍵を保つ", async () => {
     const { container, served } = hydrateServed();
 
@@ -136,7 +148,7 @@ describe("PlaceOrderForm", () => {
 
   it("サーバーが描いた HTML では、form の送信先をページごとの POST にしない", () => {
     const markup = renderToString(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>,
     );
@@ -152,7 +164,7 @@ describe("PlaceOrderForm", () => {
       ?.getAttribute("value");
 
     rerender(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>,
     );

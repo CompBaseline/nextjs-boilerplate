@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import {
@@ -15,7 +16,7 @@ import {
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { CART_PATH } from "@/features/cart/facade/paths/paths";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { ACCEPT_PRICE_CHANGE_FIELD, COUPON_ID_FIELD } from "../../../form-fields";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
 import { PlaceOrderError, PlaceOrderSubmit } from "../place-order-submit/place-order-submit";
 
@@ -37,7 +38,8 @@ const FIX_CART_LABEL = "カートを修正する";
  *
  * @remarks
  * **カートへ入れたときと違う金額で請求されることを、確定してから知らせるわけにいきません。**
- * 確かめの中の「はい」だけが承知の合図を載せ、それが無い送信は Server Action の側でも止まります。
+ * 確かめるのは画面だけです。Server Action は確かめを経たかを見ず、見せた内容がいまのカートと同じかを
+ * 見ます。見せた内容との違いで止まったら閉じ、理由は背後の画面に出します。
  *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
@@ -52,45 +54,66 @@ const FIX_CART_LABEL = "カートを修正する";
  * 残すと戻る操作が 1 回空回りします。
  */
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
-  const { formAction, idempotencyKey, couponId } = usePlaceOrderState();
+  const { formAction, idempotencyKey, couponId, shownLines, lineChanges } = usePlaceOrderState();
+  const [open, setOpen] = useState(false);
+  const keepFocusOnChanges = useCallback(
+    (event: Event) => {
+      if (lineChanges !== null) {
+        event.preventDefault();
+      }
+    },
+    [lineChanges],
+  );
+  const [seenChanges, setSeenChanges] = useState(lineChanges);
+
+  if (seenChanges !== lineChanges) {
+    setSeenChanges(lineChanges);
+
+    if (lineChanges !== null) {
+      setOpen(false);
+    }
+  }
 
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button className="w-full" disabled={!orderable} type="button">
-          {OPEN_LABEL}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <form action={formAction} className="flex flex-col gap-4">
-          <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
-          <input name={ACCEPT_PRICE_CHANGE_FIELD} type="hidden" value="1" />
-          {couponId === null ? null : (
-            <input name={COUPON_ID_FIELD} type="hidden" value={couponId} />
-          )}
-          <AlertDialogHeader>
-            <AlertDialogTitle>金額が変わっています</AlertDialogTitle>
-            <AlertDialogDescription>
-              カートに入れたときから金額が変わった商品があります。このまま購入に進んでよろしいですか？
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="list-disc pl-5 text-sm">
-            {changedNames.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{BACK_LABEL}</AlertDialogCancel>
-            <Button asChild variant={BUTTON_VARIANT.OUTLINE}>
-              <Link href={CART_PATH} replace>
-                {FIX_CART_LABEL}
-              </Link>
-            </Button>
-            <PlaceOrderSubmit label={ACCEPT_LABEL} orderable={orderable} />
-          </AlertDialogFooter>
-          <PlaceOrderError />
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
+    <div className="flex flex-col gap-2">
+      <AlertDialog onOpenChange={setOpen} open={open}>
+        <AlertDialogTrigger asChild>
+          <Button className="w-full" disabled={!orderable} type="button">
+            {OPEN_LABEL}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent onCloseAutoFocus={keepFocusOnChanges}>
+          <form action={formAction} className="flex flex-col gap-4">
+            <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
+            <input name={SHOWN_LINES_FIELD} type="hidden" value={shownLines} />
+            {couponId === null ? null : (
+              <input name={COUPON_ID_FIELD} type="hidden" value={couponId} />
+            )}
+            <AlertDialogHeader>
+              <AlertDialogTitle>金額が変わっています</AlertDialogTitle>
+              <AlertDialogDescription>
+                カートに入れたときから金額が変わった商品があります。このまま購入に進んでよろしいですか？
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul className="list-disc pl-5 text-sm">
+              {changedNames.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{BACK_LABEL}</AlertDialogCancel>
+              <Button asChild variant={BUTTON_VARIANT.OUTLINE}>
+                <Link href={CART_PATH} replace>
+                  {FIX_CART_LABEL}
+                </Link>
+              </Button>
+              <PlaceOrderSubmit label={ACCEPT_LABEL} orderable={orderable} />
+            </AlertDialogFooter>
+            <PlaceOrderError />
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
+      {!open && lineChanges !== null ? <PlaceOrderError /> : null}
+    </div>
   );
 }

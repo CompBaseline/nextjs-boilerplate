@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ORDERABLE_CART } from "../../../checkout.fixture";
 import type { PlaceOrderFormState } from "../../../form-state";
 
 const { placeOrderAction } = vi.hoisted(() => ({
@@ -42,7 +43,7 @@ const LOCKED_MESSAGE =
 /** 選択は送信状態の器が持つ。拒まれた状態を作れるよう、確定の操作も並べる。 */
 function renderChoices() {
   return render(
-    <PlaceOrderStateProvider coupons={[FIRST, SECOND]}>
+    <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
       <CouponChoices title="クーポン">
         <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
         <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
@@ -55,7 +56,7 @@ function renderChoices() {
 /** 候補が無いときの案内。結果の定まらない状態を作れるよう、確定の操作も並べる。 */
 function renderNotice() {
   return render(
-    <PlaceOrderStateProvider coupons={[]}>
+    <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
       <CouponLockedNotice title="クーポン" />
       <PlaceOrderForm orderable />
     </PlaceOrderStateProvider>,
@@ -271,7 +272,7 @@ describe("CouponChoices", () => {
   // ----- server で描くとき -----
   it("server で描いた時点では欄を操作できない", () => {
     const markup = renderToStaticMarkup(
-      <PlaceOrderStateProvider coupons={[FIRST, SECOND]}>
+      <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
         <CouponChoices title="クーポン">
           <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
           <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
@@ -308,7 +309,7 @@ describe("CouponChoice", () => {
 
     expect(() =>
       render(
-        <PlaceOrderStateProvider coupons={[FIRST]}>
+        <PlaceOrderStateProvider coupons={[FIRST]} lines={ORDERABLE_CART.lines}>
           <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
         </PlaceOrderStateProvider>,
       ),

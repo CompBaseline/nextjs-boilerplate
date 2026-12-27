@@ -26,7 +26,11 @@ const ESTIMATE_LABEL = "クーポン値引き（見込み）";
 
 /** 送信の状態は画面が 1 つだけ持つ。実画面と同じ位置に器を置いて描く。 */
 function renderSummary(ui: ReactNode, coupons: readonly CartCoupon[] | null = null) {
-  return render(<PlaceOrderStateProvider coupons={coupons}>{ui}</PlaceOrderStateProvider>);
+  return render(
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+      {ui}
+    </PlaceOrderStateProvider>,
+  );
 }
 
 describe("OrderSummary", () => {

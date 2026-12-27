@@ -5,7 +5,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import { formatMoney } from "@/model/money";
 import { placeOrderAction } from "../../../actions";
-import { CART_COUPONS } from "../../../checkout.fixture";
+import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
@@ -45,7 +45,7 @@ const meta = {
   decorators: [
     // 確定の操作を並べ、拒まれた状態を作れるようにする。
     (Story) => (
-      <PlaceOrderStateProvider coupons={CART_COUPONS}>
+      <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
         <div className="flex max-w-md flex-col gap-4">
           <Story />
           <PlaceOrderForm orderable />

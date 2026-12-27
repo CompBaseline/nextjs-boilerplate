@@ -15,6 +15,7 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
+import { ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
@@ -101,7 +102,7 @@ function rejectedCoupon() {
 /** 送る操作、選び直す操作、クーポンの状態を 1 つの器に並べる。 */
 function couponFlow(coupons: readonly CartCoupon[] | null) {
   return (
-    <PlaceOrderStateProvider coupons={coupons}>
+    <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
       <Consumer name="脇" />
       <SelectCouponButton couponId={COUPON.id} label="1 枚目を選ぶ" />
       <SelectCouponButton couponId={OTHER_COUPON.id} label="2 枚目を選ぶ" />
@@ -161,7 +162,7 @@ afterEach(async () => {
 describe("PlaceOrderStateProvider", () => {
   it("mount のときに作った鍵を、器の中のどの姿へも同じ値で配る", () => {
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <Consumer name="帯" />
       </PlaceOrderStateProvider>,
@@ -176,14 +177,14 @@ describe("PlaceOrderStateProvider", () => {
 
   it("組み直された画面で描き直しても、mount のときに作った鍵を配り続ける", () => {
     const { container, rerender } = render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
     const first = currentKey(container);
 
     rerender(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -196,7 +197,7 @@ describe("PlaceOrderStateProvider", () => {
     placeOrderAction.mockResolvedValue(failedActionState({ formError: "在庫が変わりました。" }));
 
     render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <Consumer name="帯" />
       </PlaceOrderStateProvider>,
@@ -211,7 +212,7 @@ describe("PlaceOrderStateProvider", () => {
     placeOrderAction.mockReturnValue(pendingAction());
 
     render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <Consumer name="帯" />
       </PlaceOrderStateProvider>,
@@ -228,7 +229,7 @@ describe("PlaceOrderStateProvider", () => {
       .mockResolvedValue(failedActionState({ kind: ErrorKind.CONFLICT }));
 
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <Consumer name="帯" />
       </PlaceOrderStateProvider>,
@@ -250,7 +251,7 @@ describe("PlaceOrderStateProvider", () => {
 
   it("片方の姿で選んだクーポンを、もう片方の姿も読む", async () => {
     render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="脇で選ぶ" />
         <CouponConsumer name="帯" />
       </PlaceOrderStateProvider>,
@@ -262,7 +263,7 @@ describe("PlaceOrderStateProvider", () => {
 
   it("a11y 自動検査に違反しない。包んだだけで支援技術への見え方を変えない", async () => {
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -277,7 +278,7 @@ describe("usePlaceOrderState", () => {
   // ----- まだ送っていないとき -----
   it("まだ送っていないあいだは、待っておらず理由も持たない", () => {
     render(
-      <PlaceOrderStateProvider coupons={[]}>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -297,7 +298,7 @@ describe("usePlaceOrderState", () => {
   // ----- まだ選んでいないとき -----
   it("まだ選んでいないあいだは、クーポンを載せず選択も持たない", () => {
     render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -310,7 +311,7 @@ describe("usePlaceOrderState", () => {
   // ----- クーポンを選んだとき -----
   it("選んだクーポンを、候補に並ぶ値引き額ごと読む", async () => {
     render(
-      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={OTHER_COUPON.id} label="クーポンを選ぶ" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -323,7 +324,7 @@ describe("usePlaceOrderState", () => {
 
   it("使わないを選ぶと、使わない選択を持ちクーポンを載せない", async () => {
     render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <SelectCouponButton couponId={null} label="使わないを選ぶ" />
         <CouponConsumer name="脇" />
@@ -339,14 +340,14 @@ describe("usePlaceOrderState", () => {
 
   it("選んだクーポンが候補から消えたら、クーポンを載せず値引きも読まない", async () => {
     const { rerender } = render(
-      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
     rerender(
-      <PlaceOrderStateProvider coupons={[OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -358,7 +359,7 @@ describe("usePlaceOrderState", () => {
 
   it("候補を読めなかったときは、選んでもクーポンを載せず値引きも読まない", async () => {
     render(
-      <PlaceOrderStateProvider coupons={null}>
+      <PlaceOrderStateProvider coupons={null} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -375,7 +376,7 @@ describe("usePlaceOrderState", () => {
 
     await click("1 枚目を選ぶ");
     rerender(
-      <PlaceOrderStateProvider coupons={[OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <CouponConsumer name="帯" />
       </PlaceOrderStateProvider>,
     );
@@ -388,12 +389,12 @@ describe("usePlaceOrderState", () => {
 
     await click("1 枚目を選ぶ");
     rerender(
-      <PlaceOrderStateProvider coupons={[OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <CouponConsumer name="帯" />
       </PlaceOrderStateProvider>,
     );
     rerender(
-      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <CouponConsumer name="帯" />
       </PlaceOrderStateProvider>,
     );
@@ -404,7 +405,7 @@ describe("usePlaceOrderState", () => {
 
   it("クーポンを選び直しても、配る鍵は変えない", async () => {
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -422,7 +423,7 @@ describe("usePlaceOrderState", () => {
     placeOrderAction.mockResolvedValue(rejectedCoupon());
 
     render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -436,7 +437,7 @@ describe("usePlaceOrderState", () => {
     placeOrderAction.mockResolvedValue(rejectedCoupon());
 
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <CouponConsumer name="脇" />
       </PlaceOrderStateProvider>,
@@ -456,7 +457,7 @@ describe("usePlaceOrderState", () => {
     );
 
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -475,7 +476,7 @@ describe("usePlaceOrderState", () => {
     );
 
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -492,7 +493,7 @@ describe("usePlaceOrderState", () => {
     placeOrderAction.mockResolvedValue(failedActionState({ formError: "在庫が変わりました。" }));
 
     const { container } = render(
-      <PlaceOrderStateProvider coupons={[COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
       </PlaceOrderStateProvider>,
     );
@@ -509,7 +510,7 @@ describe("usePlaceOrderState", () => {
     placeOrderAction.mockResolvedValue(rejectedCoupon());
 
     render(
-      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <SelectCouponButton couponId={OTHER_COUPON.id} label="選び直す" />
         <CouponConsumer name="脇" />
@@ -526,7 +527,7 @@ describe("usePlaceOrderState", () => {
     placeOrderAction.mockImplementation(async () => rejectedCoupon());
 
     render(
-      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]}>
+      <PlaceOrderStateProvider coupons={[COUPON, OTHER_COUPON]} lines={ORDERABLE_CART.lines}>
         <Consumer name="脇" />
         <SelectCouponButton couponId={OTHER_COUPON.id} label="選び直す" />
         <CouponConsumer name="脇" />
