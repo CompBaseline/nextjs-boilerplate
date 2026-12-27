@@ -78,7 +78,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Any other label waits for the run in progress.
+  cancel-in-progress: ${{ github.event.action != 'labeled' || github.event.label.name == 'run-lighthouse' }}
 
 jobs:
   # Asked once, for every job below (header: "The decision to measure is asked once"); the
@@ -88,6 +89,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # `check-trigger` reads the labels.
+      pull-requests: read
 
     outputs:
       # The gate can only REMOVE a reason to measure, never add one: an input state that
@@ -150,7 +153,7 @@ jobs:
         uses: ./.github/actions/check-trigger
         with:
           label: run-lighthouse
-          labels: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Asked before the toolchain, because it costs nothing and can settle the question on its
       # own. The list matches the other deferred checks': the screens are the built application,

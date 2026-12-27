@@ -21,17 +21,16 @@ inputs:
       Omit it to ask the cadence question alone. That is for a caller whose answer is per
       label rather than one verdict — `deferred-checks.yaml` names one check at a time, so a
       label forcing one of them must not answer for the rest.
-  labels:
+  github-token:
     required: false
     default: ''
     description: |
-      Labels the pull request carries, as a JSON array. Callers pass a `toJSON` of
-      `github.event.pull_request.labels.*.name`; off a pull request that is `null`, which reads
-      as "no labels".
+      Reads the labels the pull request carries at the moment of asking (`pull-requests: read`).
+      Required together with `label`.
 
-      **An expression cannot be written literally here.** An action manifest is itself a
-      template, so a `$`-brace pair in a description is evaluated when the action loads — and
-      the `github` context does not exist there, which fails every caller at once.
+      Not the labels in the event: a run can wait for the one before it, and labels added
+      together arrive as separate events, so the list an event was sent with may lack the label
+      that asks for this check.
 
 outputs:
   run:
@@ -51,15 +50,15 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         BASE_REF: ${{ github.base_ref }}
         LABEL: ${{ inputs.label }}
-        LABELS: ${{ inputs.labels }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         set -euo pipefail
 
-        # Naming a label with nothing to match it against would never fire, and the check
-        # would silently stop being forceable by hand. Rejected rather than treated as "no
-        # labels", which is what an omitted `label` means and is a different question.
-        if [ -n "${LABEL}" ] && [ -z "${LABELS}" ]; then
-          echo "::error::check-trigger was given label without labels."
+        # Without a token the label could never be found, and the check would silently stop being
+        # forceable by hand.
+        if [ -n "${LABEL}" ] && [ -z "${GH_TOKEN}" ]; then
+          echo "::error::check-trigger was given label without github-token."
           exit 1
         fi
 
@@ -84,11 +83,19 @@ runs:
             ;;
         esac
 
-        # `null` off a pull request, and jq reads that as an empty stream rather than an error.
+        labels=''
+        if [ -n "${LABEL}" ]; then
+          # Not knowing is red: standing down here would report a success that checked nothing.
+          if ! labels="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')"; then
+            echo "::error::check-trigger could not read the labels of this pull request."
+            exit 1
+          fi
+        fi
+
         while IFS= read -r wanted; do
           [ -n "${wanted}" ] || continue
 
-          if printf '%s' "${LABELS}" | jq -e --arg wanted "${wanted}" 'any(.[]?; . == $wanted)' >/dev/null 2>&1; then
+          if grep -Fxq -- "${wanted}" <<< "${labels}"; then
             decide true "Labelled ${wanted}; someone asked for it on this pull request."
           fi
         done <<< "${LABEL}"
