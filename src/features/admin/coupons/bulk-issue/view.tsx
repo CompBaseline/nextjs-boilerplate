@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
 import type { CouponBulkIssueResult } from "@/model/coupon/coupon-bulk-issue";
-import type { ConflictMeaning } from "@/model/idempotency-key";
 import {
   closesConfirmation,
   failuresOf,
@@ -24,10 +23,11 @@ import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-change
 import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
 import {
+  BULK_ISSUE_CONFLICT,
   BULK_ISSUE_EXPIRES_AT_LABEL,
   BULK_ISSUE_FORM_NAMES,
   BULK_ISSUE_RESEND_CONFLICT_MESSAGE,
-  type BulkIssueAction,
+  type BulkIssueActions,
   type BulkIssueState,
 } from "./form-state";
 import { type BulkIssueConfirmation, bulkIssueConfirmationOf } from "./issue-summary";
@@ -38,25 +38,22 @@ import { useBulkIssueValues } from "./use-bulk-issue-values";
 const LOCKED_MESSAGE =
   "前回の発行結果が分かるまで、内容は変えられません。同じ内容でもう一度発行してください。";
 
-const ISSUE_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
+const INITIAL_STATE: BulkIssueState = idleActionState();
 
 export type BulkIssueViewProps = {
   /** 対象のカテゴリとして選べる候補。 */
   readonly categoryOptions: readonly AdminSelectOption[];
-  /** 確認から発行を送る Server Action。 */
-  readonly issueAction: BulkIssueAction;
+  /** 確認から発行を送る Server Action の組。 */
+  readonly actions: BulkIssueActions;
 };
 
 /** 一括発行の入力、確認、再送と結果を持つ Client Island。 */
-export function BulkIssueView({ categoryOptions, issueAction }: BulkIssueViewProps) {
+export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) {
   const idPrefix = useId();
-  const [state, formAction, isPending] = useActionState<BulkIssueState, FormData>(
-    issueAction,
-    idleActionState(),
-  );
-  const { conflictOpen, idempotencyKey, outcomeOpen } = useSubmissionKey(state, {
-    conflict: ISSUE_CONFLICT,
-  });
+  const { completion, conflictOpen, dispatch, idempotencyKey, isPending, outcomeOpen, state } =
+    useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: BULK_ISSUE_CONFLICT });
+  const { releasedRefs } = useSubmissionRecord();
+  const [seenRelease, setSeenRelease] = useState(releasedRefs);
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
   const [confirming, setConfirming] = useState(false);
   const [productKeyword, setProductKeyword] = useState("");
@@ -76,6 +73,11 @@ export function BulkIssueView({ categoryOptions, issueAction }: BulkIssueViewPro
     setIssued({ result: state.value, summary: sentSummary });
     values.reset();
   } else if (resultIsNew && closesConfirmation(result)) {
+    setConfirming(false);
+  }
+
+  if (seenRelease !== releasedRefs) {
+    setSeenRelease(releasedRefs);
     setConfirming(false);
   }
 
@@ -120,14 +122,15 @@ export function BulkIssueView({ categoryOptions, issueAction }: BulkIssueViewPro
   const submit = useCallback(
     (formData: FormData) => {
       setSentSummary(confirmation.summary);
-      formAction(formData);
+      dispatch(formData);
     },
-    [confirmation.summary, formAction],
+    [confirmation.summary, dispatch],
   );
 
   if (issued !== null) {
     return (
       <BulkIssuedResult
+        completion={completion}
         onIssueAnother={issueAnother}
         result={issued.result}
         summary={issued.summary}

@@ -29,6 +29,7 @@ import { getPurchasesDetailPathPurchaseCodeMax } from "../../gen/api/limits";
 import type { PurchasesPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient } from "../http/user-scoped-client";
+import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount } from "./coupon-discount";
 
 const PURCHASES_PATH = "/v1/purchases";
@@ -277,24 +278,25 @@ export const PURCHASE_COUPON_FIELD = "couponId" satisfies keyof PurchasesPostReq
  * （失効・使用済み・非保有・値引きが 0）は `couponId` を名指した `validation` として返ります。
  *
  * @param lines - 購入する商品と数量。1 件以上必要で、同じ商品を 2 行に分けられない
- * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param send - 記録した送信。冪等キーを持ち、要求の行方を記録へ伝える
  * @param couponId - 適用するクーポン。使わなければ null
  * @returns 成立した購入の購入コード
  */
 export async function createPurchase(
   lines: readonly PurchaseOrderLine[],
-  idempotencyKey: string,
+  send: RecordedSend,
   couponId: CouponId | null,
 ): Promise<string> {
   const wire = await getUserScopedClient().request({
     path: PURCHASES_PATH,
     method: "POST",
-    headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       details: lines.map(({ productId, quantity }) => ({ productId, quantity })),
       ...(couponId === null ? {} : { couponId }),
     } satisfies PurchasesPostRequest,
     idempotent: true,
+    onAttempt: send.onAttempt,
     keepsOpenOutcome: true,
     schema: PostPurchasesResponse,
   });

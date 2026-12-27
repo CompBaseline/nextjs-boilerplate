@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
-import { mocked, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -10,7 +10,6 @@ import { CartPanel } from "@/features/cart/ui/panel/panel";
 import { failedActionState } from "@/model/action-state";
 import { useCartStore } from "@/stores/cart-store";
 
-import { placeOrderAction } from "../actions";
 import {
   BLOCKED_CART,
   CART_COUPONS,
@@ -21,10 +20,8 @@ import {
   PROFILE,
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
-import {
-  PlaceOrderSubmission,
-  usePlaceOrderSubmission,
-} from "./ui/place-order-submission/place-order-submission";
+import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
+import { usePlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView, type CheckoutConfirmViewProps } from "./view";
 
 const NAV_ITEMS = [
@@ -53,9 +50,9 @@ function withPageFrame(Story: () => ReactElement) {
         siteName="nextjs-boilerplate"
       >
         <ContentContainer className="py-8">
-          <PlaceOrderSubmission>
+          <OrderStage>
             <Story />
-          </PlaceOrderSubmission>
+          </OrderStage>
         </ContentContainer>
       </AppShell>
     </div>
@@ -75,7 +72,7 @@ function RefetchedView({
 /** 確定を押し、見せた内容との違いで止まったところまで進める。 */
 const stopByChanges = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(() =>
+    placeOrderAnswer.mockImplementation(() =>
       Promise.resolve({
         status: "error",
         formError:
@@ -186,7 +183,7 @@ export const UnsentFailure: Story = {
   args: Default.args,
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
       }),

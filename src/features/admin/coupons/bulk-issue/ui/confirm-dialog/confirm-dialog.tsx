@@ -13,10 +13,13 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
+import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { BULK_ISSUE_CONFIRMED_VALUE, BULK_ISSUE_FORM_NAMES } from "../../form-state";
 import type { BulkIssueConfirmation } from "../../issue-summary";
+import { BULK_ISSUE_WORDS } from "../../submission-words";
 
 export type BulkIssueConfirmDialogProps = {
   /** 確認を表示するか。 */
@@ -69,6 +72,8 @@ export function BulkIssueConfirmDialog({
     [onDismiss, pending],
   );
 
+  const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
+
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogContent>
@@ -110,12 +115,15 @@ export function BulkIssueConfirmDialog({
               </AlertDescription>
             </Alert>
           )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending} type="button">
-              やめる
-            </AlertDialogCancel>
-            <BulkIssueSubmit />
-          </AlertDialogFooter>
+          <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />
+          {isOutdated ? null : (
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending} type="button">
+                やめる
+              </AlertDialogCancel>
+              <BulkIssueSubmit />
+            </AlertDialogFooter>
+          )}
         </form>
       </AlertDialogContent>
     </AlertDialog>

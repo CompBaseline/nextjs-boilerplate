@@ -7,6 +7,7 @@ import { boundaryFeedback } from "@/app/boundary-feedback";
 import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import { PlaceOrderSubmission } from "@/features/checkout/confirm/ui/place-order-submission/place-order-submission";
 import { PlaceOrderUnreadable } from "@/features/checkout/confirm/ui/place-order-submit/place-order-submit";
+import type { PlaceOrderActions } from "@/features/checkout/form-state";
 
 /** 画面の中身を読めなかったことを、残っている確定の結果と並べて出す。 */
 function UnreadableContent({ error, retry }: Pick<ErrorInfo, "error" | "retry">) {
@@ -33,6 +34,8 @@ const UnreadableContentBoundary = catchError((_props: object, { error, retry }) 
 
 /** {@link CheckoutContentBoundary} の props。 */
 export type CheckoutContentBoundaryProps = {
+  /** 確定を送る Server Action の組。 */
+  actions: PlaceOrderActions;
   /** 画面の中身。 */
   children: ReactNode;
 };
@@ -47,9 +50,9 @@ export type CheckoutContentBoundaryProps = {
  * 再試行には `retry` を渡します。`reset` は描き直すだけで、中身を取り直しません。取り直しを待つあいだは
  * 押せなくします。続けて取り直すと、2 回目からは値上がりが伝わらず、確かめを出せません。
  */
-export function CheckoutContentBoundary({ children }: CheckoutContentBoundaryProps) {
+export function CheckoutContentBoundary({ actions, children }: CheckoutContentBoundaryProps) {
   return (
-    <PlaceOrderSubmission>
+    <PlaceOrderSubmission actions={actions}>
       <UnreadableContentBoundary>{children}</UnreadableContentBoundary>
     </PlaceOrderSubmission>
   );

@@ -10,6 +10,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/design-system/navigation/breadcrumb/breadcrumb";
+import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -19,9 +20,11 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
-import type { BulkIssueAction, BulkIssueState } from "./form-state";
+import { BULK_ISSUE_CONFLICT, type BulkIssueActions, type BulkIssueState } from "./form-state";
+import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 import { BulkIssueView } from "./view";
 
 const BULK_ISSUE_PATH = "/admin/coupons/bulk-issue";
@@ -32,16 +35,22 @@ const RESULT = {
   issuedCouponCount: 1204,
 };
 
+/** 送信の結果から Server Action の組を作る。
+ * @param answer - 送信の結果を返す関数
+ * @returns Server Action の組
+ */
+const answering = (answer: (formData: FormData) => Promise<BulkIssueState>): BulkIssueActions =>
+  recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT });
 /** まだ送信していない状態を返す。 */
 const idle = () => Promise.resolve<BulkIssueState>(idleActionState());
-const idleAction: BulkIssueAction = idle;
-/** 送信中を表示し続ける Action を返す。 */
-const pending = () => neverSettlingAction().then(idle);
-/** 指定した送信結果を返す Action を作る。
+const idleActions = answering(idle);
+/** 送信中を表示し続ける。 */
+const pending = answering(() => neverSettlingAction().then(idle));
+/** 指定した送信結果を返す Server Action の組を作る。
  * @param state - カタログで表示する結果
- * @returns 結果を返す Action
+ * @returns Server Action の組
  */
-const returning = (state: BulkIssueState) => () => Promise.resolve(state);
+const returning = (state: BulkIssueState) => answering(() => Promise.resolve(state));
 
 /**
  * 初回の送信と送り直しで、違う結果を返す送信先を作る。
@@ -51,14 +60,24 @@ const returning = (state: BulkIssueState) => () => Promise.resolve(state);
  * @returns 送信先
  */
 function returningInOrder(first: BulkIssueState, resent: BulkIssueState) {
-  return (previous: BulkIssueState) =>
-    Promise.resolve(previous.status === "error" ? resent : first);
+  const sentKeys = new Set<FormDataEntryValue | null>();
+
+  return answering((formData) => {
+    const key = formData.get(IDEMPOTENCY_KEY_FIELD);
+    const isResent = sentKeys.has(key);
+    sentKeys.add(key);
+
+    return Promise.resolve(isResent ? resent : first);
+  });
 }
 
 /** 管理画面の外枠の中に story を表示する。
  * @param Story - 表示する画面
  */
-function withPageFrame(Story: () => React.ReactElement) {
+function withPageFrame(
+  Story: () => React.ReactElement,
+  { args }: { args: { actions: BulkIssueActions } },
+) {
   return (
     <AdminShell
       breadcrumb={
@@ -96,7 +115,9 @@ function withPageFrame(Story: () => React.ReactElement) {
             </PageHeaderDescription>
           </div>
         </PageHeader>
-        <Story />
+        <BulkIssueRecord actions={args.actions} opened={openedWith()} operation="bulk">
+          <Story />
+        </BulkIssueRecord>
       </ContentContainer>
     </AdminShell>
   );
@@ -159,7 +180,7 @@ const meta = {
     },
   },
   decorators: [withPageFrame],
-  args: { categoryOptions: [], issueAction: idleAction },
+  args: { categoryOptions: [], actions: idleActions },
 } satisfies Meta<typeof BulkIssueView>;
 
 export default meta;
@@ -176,18 +197,18 @@ export const Confirming: Story = {
 };
 
 export const Submitting: Story = {
-  args: { issueAction: pending },
+  args: { actions: pending },
   play: async ({ canvasElement }) => submit(canvasElement),
 };
 
 export const Issued: Story = {
-  args: { issueAction: returning(succeededActionState(RESULT)) },
+  args: { actions: returning(succeededActionState(RESULT)) },
   play: async ({ canvasElement }) => submit(canvasElement),
 };
 
 export const NoRecipients: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       succeededActionState({ ...RESULT, recipientCount: 0, issuedCouponCount: 0 }),
     ),
   },
@@ -196,7 +217,7 @@ export const NoRecipients: Story = {
 
 export const TooManyRecipients: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: "受給対象の利用者が一括発行の上限を超えています。発行は行われていません。",
         kind: ErrorKind.CONFLICT,
@@ -214,7 +235,7 @@ export const TooManyRecipients: Story = {
 export const ScopeMissing: Story = {
   args: {
     categoryOptions: [{ label: "家電", value: "0195f0c2-0000-7000-9000-0000000000c1" }],
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: null,
         fieldErrors: {
@@ -229,7 +250,7 @@ export const ScopeMissing: Story = {
 
 export const InvalidExpiration: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: null,
         fieldErrors: { expiresAt: ["有効期限は受け付けられませんでした。入力し直してください。"] },
@@ -242,7 +263,7 @@ export const InvalidExpiration: Story = {
 
 export const Unavailable: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -260,7 +281,7 @@ export const Unavailable: Story = {
 /** 結果が分からないまま送り直し、409 が返った状態。前回が処理中の場合とどちらとも読める文言を出す。 */
 export const ResendConflicted: Story = {
   args: {
-    issueAction: returningInOrder(
+    actions: returningInOrder(
       failedActionState({
         formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,

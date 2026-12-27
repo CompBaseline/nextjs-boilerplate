@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 
+import { readView } from "@/adapters/server/submission-record/submission-record";
+import { COUPON_CLAIM } from "@/app/recorded-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -11,7 +13,16 @@ import { getClockConfig } from "@/config/clock/clock.server";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { COUPONS_PATH } from "@/features/coupons/facade/paths/paths";
 import { WalletPageContent } from "@/features/coupons/wallet/page-content";
+import { ClaimRecord } from "@/features/coupons/wallet/ui/claim-record/claim-record";
 import { WalletSkeleton } from "@/features/coupons/wallet/ui/skeleton/skeleton";
+
+import { endClaimAction, reserveClaimAction, sendClaimAction } from "./actions";
+
+const CLAIM_ACTIONS = {
+  reserve: reserveClaimAction,
+  send: sendClaimAction,
+  end: endClaimAction,
+} as const;
 
 export const metadata: Metadata = {
   title: "クーポン",
@@ -32,7 +43,20 @@ export const metadata: Metadata = {
 async function WalletContent() {
   await requireRegisteredUser(COUPONS_PATH);
 
-  return <WalletPageContent now={getClockConfig().now()} />;
+  return <WalletPageContent actions={CLAIM_ACTIONS} now={getClockConfig().now()} />;
+}
+
+/** 受け取りの記録と、その内側に描く画面の中身。 */
+async function WalletRecord({ children }: { children: ReactNode }) {
+  return (
+    <ClaimRecord
+      actions={CLAIM_ACTIONS}
+      opened={await readView(COUPON_CLAIM)}
+      operation={COUPON_CLAIM.name}
+    >
+      {children}
+    </ClaimRecord>
+  );
 }
 
 /**
@@ -54,7 +78,11 @@ export default function CouponsPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<WalletSkeleton />}>
-        <WalletContent />
+        <WalletRecord>
+          <Suspense fallback={<WalletSkeleton />}>
+            <WalletContent />
+          </Suspense>
+        </WalletRecord>
       </Suspense>
     </ContentContainer>
   );

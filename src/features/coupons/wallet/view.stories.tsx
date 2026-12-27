@@ -7,6 +7,7 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 
+import { CLAIM_ACTIONS, ClaimStage } from "../claim-stage.fixture";
 import { FIXTURE_NOW, HELD_COUPONS } from "../coupons.fixture";
 import { WalletView } from "./view";
 
@@ -37,11 +38,13 @@ const meta = {
             </PageHeaderDescription>
           </div>
         </PageHeader>
-        <Story />
+        <ClaimStage>
+          <Story />
+        </ClaimStage>
       </ContentContainer>
     ),
   ],
-  args: { coupons: HELD_COUPONS, now: FIXTURE_NOW },
+  args: { actions: CLAIM_ACTIONS, coupons: HELD_COUPONS, now: FIXTURE_NOW },
 } satisfies Meta<typeof WalletView>;
 
 export default meta;

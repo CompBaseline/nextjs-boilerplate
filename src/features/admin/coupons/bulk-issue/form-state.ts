@@ -1,5 +1,7 @@
 import type { ActionState } from "@/model/action-state";
 import type { CouponBulkIssueResult } from "@/model/coupon/coupon-bulk-issue";
+import type { ConflictMeaning } from "@/model/idempotency-key";
+import type { RecordedActions } from "@/model/submission-record";
 import type { CouponDiscountField } from "../../coupon-discount";
 import type { CouponScopeField } from "../../coupon-scope";
 
@@ -7,10 +9,10 @@ export type BulkIssueField = "expiresAt" | CouponDiscountField | CouponScopeFiel
 
 export type BulkIssueState = ActionState<CouponBulkIssueResult, BulkIssueField>;
 
-export type BulkIssueAction = (
-  state: BulkIssueState,
-  formData: FormData,
-) => Promise<BulkIssueState>;
+export type BulkIssueActions = RecordedActions<BulkIssueState>;
+
+/** 一括発行の送信先が、競合（409）を何に充てているか。 */
+export const BULK_ISSUE_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
 
 export const BULK_ISSUE_EXPIRES_AT_LABEL = "有効期限";
 
