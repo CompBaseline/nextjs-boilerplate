@@ -4,25 +4,45 @@ import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState } from "@/model/action-state";
+import type { SendReply, StoppedReply, SubmissionSource } from "@/model/submission-record";
 
-const { createPurchase, getSignedInCart, redirect, removeMyCartItem, revalidatePath, warn } =
-  vi.hoisted(() => ({
-    createPurchase: vi.fn(),
-    getSignedInCart: vi.fn(),
-    redirect: vi.fn((path: string) => {
-      throw new Error(`NEXT_REDIRECT:${path}`);
-    }),
-    removeMyCartItem: vi.fn(),
-    revalidatePath: vi.fn(),
-    warn: vi.fn(),
-  }));
+const {
+  createPurchase,
+  getSignedInCart,
+  identifyPerson,
+  redirect,
+  removeMyCartItem,
+  revalidatePath,
+  warn,
+} = vi.hoisted(() => ({
+  createPurchase: vi.fn(),
+  getSignedInCart: vi.fn(),
+  identifyPerson: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+  removeMyCartItem: vi.fn(),
+  revalidatePath: vi.fn(),
+  warn: vi.fn(),
+}));
 
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({
   RedirectType: { push: "push", replace: "replace" },
   redirect,
 }));
+vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));
+vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
+  sealProof: () => Promise.resolve("proof"),
+}));
+vi.mock("@/adapters/server/submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import(
+    "@/adapters/server/submission-record/recorded-send.fixture"
+  );
+
+  return recordsInMemory();
+});
 vi.mock("@/adapters/server/api/cart", () => ({ getSignedInCart, removeMyCartItem }));
 vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/purchases")>()),
@@ -34,9 +54,13 @@ vi.mock("@/logging/logging.server", () => ({
 }));
 
 import { PURCHASE_COUPON_FIELD } from "@/adapters/server/api/purchases";
-import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { toProductId } from "@/model/product/product";
-import { placeOrderAction } from "./actions";
+import {
+  answering,
+  forgetRecords,
+  recordedReply,
+  SCREEN,
+  SIGNED_IN,
+} from "@/adapters/server/submission-record/recorded-send.fixture";
 import {
   BLOCKED_CART,
   CART_COUPONS,
@@ -45,14 +69,18 @@ import {
   ORDERABLE_CART,
   PARTIALLY_ORDERABLE_CART,
   WATCH_LINE,
-} from "./checkout.fixture";
-import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "./form-fields";
-import type { PlaceOrderFormState } from "./form-state";
-import { encodeShownLines } from "./shown-lines";
+} from "@/features/checkout/checkout.fixture";
+import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "@/features/checkout/form-fields";
+import type { PlaceOrderFormState } from "@/features/checkout/form-state";
+import { encodeShownLines } from "@/features/checkout/shown-lines";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { toProductId } from "@/model/product/product";
+
+import { endOrderAction, reserveOrderAction, sendOrderAction } from "./actions";
 
 const KEY = "0195f0c2-0000-7000-a000-000000000001";
 const PURCHASE_ID = "0195f0c2-0000-7000-9000-000000000001";
-const IDLE: PlaceOrderFormState = idleActionState();
+const COMPLETE_URL = `/checkout/complete?purchase=${PURCHASE_ID}&proof=proof`;
 const ADDED_LINE = {
   ...EARPHONE_LINE,
   productId: toProductId("0195f0c2-0000-7000-8000-000000000009"),
@@ -79,10 +107,25 @@ function rejectedFields(kind: ErrorKind, details: readonly string[]): Error {
   });
 }
 
-/** 送信の結果。redirect は例外で表れるため、その行き先も取り出す。 */
-async function run(formData: FormData): Promise<{ state?: PlaceOrderFormState; to?: string }> {
+type Outcome = {
+  readonly reply?:
+    | StoppedReply
+    | SendReply<PlaceOrderFormState>
+    | { readonly status: "rejected"; readonly state: PlaceOrderFormState };
+  readonly state?: PlaceOrderFormState;
+  readonly to?: string;
+};
+
+/** 記録してから送った結果。redirect は例外で表れるため、その行き先も取り出す。 */
+async function run(source: SubmissionSource, beforeSend?: () => void): Promise<Outcome> {
   try {
-    return { state: await placeOrderAction(IDLE, formData) };
+    const reply = await recordedReply(
+      { reserve: reserveOrderAction, send: sendOrderAction },
+      source,
+      { beforeSend },
+    );
+
+    return reply.status === "stopped" ? { reply } : { reply, state: reply.state };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
 
@@ -94,89 +137,65 @@ async function run(formData: FormData): Promise<{ state?: PlaceOrderFormState; t
   }
 }
 
+/** 応答の届かない購入を 1 つ送り、画面が見せる照合値を返す。 */
+async function leaveOpen(overrides: Readonly<Record<string, string>> = {}): Promise<string> {
+  createPurchase.mockImplementationOnce(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+  const { reply } = await run(formDataOf(overrides));
+
+  if (reply?.status !== "failed" || reply.view?.state !== "sent") {
+    throw new Error("結果の分からない購入が残っていません");
+  }
+
+  return reply.view.ref;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetRecords();
+  identifyPerson.mockResolvedValue(SIGNED_IN);
   getSignedInCart.mockResolvedValue(ORDERABLE_CART);
-  createPurchase.mockResolvedValue(PURCHASE_ID);
+  createPurchase.mockImplementation(answering(PURCHASE_ID, "sent", "completed"));
 });
 
-describe("placeOrderAction", () => {
+describe("reserveOrderAction", () => {
   // ----- 正常系 -----
-  it("送る明細を、画面が送った並びではなく、1 回だけ読んだ送信の時点のカートから組み直す", async () => {
+  it("画面で見せた明細を、送信の時点のカートと 1 回だけ突き合わせてから、記録した送信を指す値を返す", async () => {
     getSignedInCart.mockResolvedValue({ ...ORDERABLE_CART, lines: [WATCH_LINE, EARPHONE_LINE] });
 
-    await run(formDataOf());
-
+    expect(await reserveOrderAction(SCREEN, formDataOf())).toMatchObject({ status: "reserved" });
     expect(getSignedInCart).toHaveBeenCalledOnce();
-    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
-      [
-        { productId: WATCH_LINE.productId, quantity: WATCH_LINE.quantity },
-        { productId: EARPHONE_LINE.productId, quantity: EARPHONE_LINE.quantity },
-      ],
-      KEY,
-      null,
-    );
+    expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("成立したら完了画面へ送る", async () => {
-    expect((await run(formDataOf())).to).toBe(`/checkout/complete?purchase=${PURCHASE_ID}`);
-  });
+  it("前の購入の照合値を渡すと、同じ送信を送り直すために記録する", async () => {
+    const ref = await leaveOpen();
 
-  it("送るのは積み増しではなく置き換えにする", async () => {
-    await run(formDataOf());
-
-    expect(redirect).toHaveBeenLastCalledWith(expect.any(String), "replace");
-  });
-
-  it("買った明細だけをカートから取り除き、買えなかった明細は残す", async () => {
-    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
-
-    await run(
-      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
-    );
-
-    expect(removeMyCartItem.mock.calls.map(([productId]) => productId)).toEqual([
-      "0195f0c2-0000-7000-8000-000000000001",
-      "0195f0c2-0000-7000-8000-000000000005",
-    ]);
-  });
-
-  it("外枠のカートも取り直させる", async () => {
-    await run(formDataOf());
-
-    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
-  });
-
-  it("値の変わった明細も、その金額を画面で見せていれば購入に載せる", async () => {
-    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
-
-    await run(
-      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
-    );
-
-    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
-      [
-        { productId: "0195f0c2-0000-7000-8000-000000000001", quantity: 3 },
-        { productId: "0195f0c2-0000-7000-8000-000000000005", quantity: 1 },
-      ],
-      KEY,
-      null,
-    );
-  });
-
-  it("クーポンが載っていなければ、使わない購入として送る", async () => {
-    await run(formDataOf());
-
-    expect(createPurchase).toHaveBeenCalledWith(expect.anything(), KEY, null);
-  });
-
-  it("選んだクーポンが載っていれば、そのクーポンを購入へ渡す", async () => {
-    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(createPurchase).toHaveBeenCalledWith(expect.anything(), KEY, COUPON_ID);
+    expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved", ref });
   });
 
   // ----- 異常系 -----
+  it("画面の前提を読めなければ、記録せずに止める", async () => {
+    const screen = JSON.parse("{}");
+
+    expect(await reserveOrderAction(screen, formDataOf())).toEqual({
+      status: "stopped",
+      stop: "record-missing",
+      view: null,
+    });
+    expect(getSignedInCart).not.toHaveBeenCalled();
+  });
+
+  it("前の購入の結果が分からないあいだは、新しい購入を記録しない", async () => {
+    const ref = await leaveOpen();
+
+    expect(
+      await reserveOrderAction(
+        SCREEN,
+        formDataOf({ [IDEMPOTENCY_KEY_FIELD]: "0195f0c2-0000-7000-a000-000000000002" }),
+      ),
+    ).toMatchObject({ status: "stopped", stop: "unsettled", view: { state: "sent", ref } });
+  });
+
   it("鍵が無い送信は受け付けない", async () => {
     const formData = formDataOf();
     formData.delete(IDEMPOTENCY_KEY_FIELD);
@@ -275,103 +294,6 @@ describe("placeOrderAction", () => {
     expect(createPurchase).not.toHaveBeenCalled();
   });
 
-  it("在庫や価格が確定の瞬間に変わったときは、確かめ直させる", async () => {
-    createPurchase.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
-
-    const { state } = await run(formDataOf());
-
-    expect(state).toMatchObject({
-      status: "error",
-      formError: expect.stringContaining("在庫か価格"),
-      kind: ErrorKind.CONFLICT,
-    });
-  });
-
-  it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {
-    createPurchase.mockRejectedValue(rejectedFields(ErrorKind.CONFLICT, [PURCHASE_COUPON_FIELD]));
-
-    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(state).toMatchObject({
-      status: "error",
-      formError: expect.stringContaining("在庫か価格"),
-    });
-    expect(state).not.toHaveProperty("fieldErrors.couponId");
-  });
-
-  it("クーポンを名指しして拒まれたら、候補を取り直させる", async () => {
-    createPurchase.mockRejectedValue(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]));
-
-    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
-  });
-
-  it("クーポンを名指しして拒まれたら、クーポンの欄とフォームの両方へ理由を返す", async () => {
-    createPurchase.mockRejectedValue(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]));
-
-    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(state).toMatchObject({
-      status: "error",
-      formError: expect.stringContaining("クーポン"),
-      fieldErrors: { couponId: ["このクーポンは使えなくなりました。選び直してください。"] },
-      kind: ErrorKind.VALIDATION,
-    });
-  });
-
-  it("クーポンを名指しして拒まれたら、完了へ送らずカートも触らない", async () => {
-    createPurchase.mockRejectedValue(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]));
-
-    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(redirect).not.toHaveBeenCalled();
-    expect(removeMyCartItem).not.toHaveBeenCalled();
-  });
-
-  it("名指しの無い入力の拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
-    createPurchase.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
-
-    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(state).toMatchObject({
-      formError: getDefaultErrorMeta(ErrorKind.VALIDATION).message,
-      status: "error",
-    });
-    expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
-  });
-
-  it("クーポン以外の項目を名指しした拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
-    createPurchase.mockRejectedValue(rejectedFields(ErrorKind.VALIDATION, ["other"]));
-
-    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
-
-    expect(state).toMatchObject({
-      formError: getDefaultErrorMeta(ErrorKind.VALIDATION).message,
-      status: "error",
-    });
-    expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
-  });
-
-  it("それ以外の失敗は、分類とその文言を付けて返す", async () => {
-    createPurchase.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
-
-    expect((await run(formDataOf())).state).toMatchObject({
-      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
-      kind: ErrorKind.UNAVAILABLE,
-      status: "error",
-    });
-  });
-
-  it("確定で認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
-    createPurchase.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
-
-    expect(await run(formDataOf())).toEqual({ to: "/login?returnUrl=%2Fcheckout" });
-    expect(revalidatePath).not.toHaveBeenCalled();
-  });
-
   it("カートを読む時点で認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
     getSignedInCart.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
@@ -401,11 +323,298 @@ describe("placeOrderAction", () => {
     );
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), { cause: "Error: 分類なし" });
   });
+});
+
+describe("sendOrderAction", () => {
+  // ----- 正常系 -----
+  it("成立したら完了画面へ送る", async () => {
+    expect((await run(formDataOf())).to).toBe(COMPLETE_URL);
+  });
+
+  it("送るのは積み増しではなく置き換えにする", async () => {
+    await run(formDataOf());
+
+    expect(redirect).toHaveBeenLastCalledWith(expect.any(String), "replace");
+  });
+
+  it("買った明細だけをカートから取り除き、買えなかった明細は残す", async () => {
+    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
+
+    await run(
+      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
+    );
+
+    expect(removeMyCartItem.mock.calls.map(([productId]) => productId)).toEqual([
+      "0195f0c2-0000-7000-8000-000000000001",
+      "0195f0c2-0000-7000-8000-000000000005",
+    ]);
+  });
+
+  it("外枠のカートも取り直させる", async () => {
+    await run(formDataOf());
+
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it("値の変わった明細も、その金額を画面で見せていれば購入に載せる", async () => {
+    getSignedInCart.mockResolvedValue(PARTIALLY_ORDERABLE_CART);
+
+    await run(
+      formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
+    );
+
+    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
+      [
+        expect.objectContaining({
+          productId: "0195f0c2-0000-7000-8000-000000000001",
+          quantity: 3,
+        }),
+        expect.objectContaining({
+          productId: "0195f0c2-0000-7000-8000-000000000005",
+          quantity: 1,
+        }),
+      ],
+      expect.objectContaining({ idempotencyKey: KEY }),
+      null,
+    );
+  });
+
+  it("クーポンが載っていなければ、使わない購入として送る", async () => {
+    await run(formDataOf());
+
+    expect(createPurchase).toHaveBeenCalledWith(expect.anything(), expect.anything(), null);
+  });
+
+  it("選んだクーポンが載っていれば、そのクーポンを購入へ渡す", async () => {
+    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(createPurchase).toHaveBeenCalledWith(expect.anything(), expect.anything(), COUPON_ID);
+  });
+
+  it("前の購入を確かめるときは、いまのカートの明細と記録したクーポンを、同じ冪等キーで送る", async () => {
+    const ref = await leaveOpen({ [COUPON_ID_FIELD]: COUPON_ID });
+    createPurchase.mockClear();
+
+    expect((await run({ ref })).to).toBe(COMPLETE_URL);
+    expect(createPurchase).toHaveBeenCalledExactlyOnceWith(
+      ORDERABLE_CART.lines.map(({ productId, quantity }) =>
+        expect.objectContaining({ productId, quantity }),
+      ),
+      expect.objectContaining({ idempotencyKey: KEY }),
+      COUPON_ID,
+    );
+  });
+
+  // ----- 異常系 -----
+  it("記録した送信を指す値を読めなければ、送らずに止める", async () => {
+    const ticket = JSON.parse("{}");
+
+    expect(await sendOrderAction(ticket, formDataOf())).toMatchObject({ stop: "record-missing" });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["送信に明細が載っていなければ", () => new FormData()],
+    [
+      "記録した後に送信の明細が変わっていれば",
+      () => formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines([WATCH_LINE]) }),
+    ],
+  ])("%s、送らずに止める", async (_, formDataFrom) => {
+    const reserved = await reserveOrderAction(SCREEN, formDataOf());
+    if (reserved.status !== "reserved") throw new Error("記録できませんでした");
+
+    expect(
+      await sendOrderAction(
+        { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt },
+        formDataFrom(),
+      ),
+    ).toMatchObject({ status: "stopped", stop: "content-changed" });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
+  it("前の購入を確かめるとき、カートの明細が変わっていれば、送らずに止めて記録を残す", async () => {
+    const ref = await leaveOpen();
+    createPurchase.mockClear();
+    getSignedInCart.mockResolvedValue({ ...ORDERABLE_CART, lines: [WATCH_LINE] });
+
+    expect((await run({ ref })).reply).toMatchObject({
+      stop: "content-changed",
+      view: { state: "sent", ref },
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
+  it("前の購入を確かめるとき、カートを読めなければ、送らずに記録を残す", async () => {
+    const ref = await leaveOpen();
+    createPurchase.mockClear();
+    getSignedInCart.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+
+    expect((await run({ ref })).reply).toEqual({
+      status: "failed",
+      state: failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+      view: null,
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+    expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved" });
+  });
+
+  it("結果の分からない購入を送り直して 409 で拒まれても、在庫や価格の衝突とは言わず、記録を残す", async () => {
+    const ref = await leaveOpen();
+    createPurchase.mockImplementation(
+      answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
+
+    expect((await run({ ref })).reply).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.CONFLICT },
+      view: { state: "sent", ref },
+    });
+  });
+
+  it("在庫や価格が確定の瞬間に変わったときは、確かめ直させる", async () => {
+    createPurchase.mockImplementation(
+      answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
+
+    const { state } = await run(formDataOf());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: expect.stringContaining("在庫か価格"),
+      kind: ErrorKind.CONFLICT,
+    });
+  });
+
+  it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.CONFLICT, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+
+    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: expect.stringContaining("在庫か価格"),
+    });
+    expect(state).not.toHaveProperty("fieldErrors.couponId");
+  });
+
+  it("クーポンを名指しして拒まれたら、候補を取り直させる", async () => {
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+
+    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+  });
+
+  it("クーポンを名指しして拒まれたら、クーポンの欄とフォームの両方へ理由を返す", async () => {
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+
+    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: expect.stringContaining("クーポン"),
+      fieldErrors: { couponId: ["このクーポンは使えなくなりました。選び直してください。"] },
+      kind: ErrorKind.VALIDATION,
+    });
+  });
+
+  it("クーポンを名指しして拒まれたら、完了へ送らずカートも触らない", async () => {
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+
+    await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(redirect).not.toHaveBeenCalled();
+    expect(removeMyCartItem).not.toHaveBeenCalled();
+  });
+
+  it("名指しの無い入力の拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
+    createPurchase.mockImplementation(
+      answering(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
+
+    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(state).toMatchObject({
+      formError: getDefaultErrorMeta(ErrorKind.VALIDATION).message,
+      status: "error",
+    });
+    expect(state).not.toHaveProperty("fieldErrors.couponId");
+    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+  });
+
+  it("クーポン以外の項目を名指しした拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, ["other"]), "sent", "refused"),
+    );
+
+    const { state } = await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
+
+    expect(state).toMatchObject({
+      formError: getDefaultErrorMeta(ErrorKind.VALIDATION).message,
+      status: "error",
+    });
+    expect(state).not.toHaveProperty("fieldErrors.couponId");
+    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+  });
+
+  it("それ以外の失敗は、分類とその文言を付けて返す", async () => {
+    createPurchase.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    expect((await run(formDataOf())).state).toMatchObject({
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: ErrorKind.UNAVAILABLE,
+      status: "error",
+    });
+  });
+
+  it("確定で認証が切れていたら、確認画面へ戻る入り直しへ送る", async () => {
+    createPurchase.mockImplementation(
+      answering(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
+
+    expect(await run(formDataOf())).toEqual({ to: "/login?returnUrl=%2Fcheckout" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
 
   it("後始末が通らなくても完了へ送る", async () => {
     removeMyCartItem.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
-    expect((await run(formDataOf())).to).toBe(`/checkout/complete?purchase=${PURCHASE_ID}`);
+    expect((await run(formDataOf())).to).toBe(COMPLETE_URL);
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe("endOrderAction", () => {
+  // ----- 正常系 -----
+  it("結果の分からない購入を終わらせ、次の購入を記録できるようにする", async () => {
+    const ref = await leaveOpen();
+
+    expect(await endOrderAction(SCREEN.person, [ref])).toMatchObject({
+      status: "ended",
+      view: { state: "none" },
+    });
+    expect(
+      await reserveOrderAction(
+        SCREEN,
+        formDataOf({ [IDEMPOTENCY_KEY_FIELD]: "0195f0c2-0000-7000-a000-000000000002" }),
+      ),
+    ).toMatchObject({ status: "reserved" });
+  });
+
+  // ----- 異常系 -----
+  it("ログインしていなければ、確認画面へ戻る入り直しへ送る", async () => {
+    identifyPerson.mockResolvedValue({ kind: "signed-out" });
+
+    await expect(endOrderAction(SCREEN.person, [])).rejects.toThrow(
+      "NEXT_REDIRECT:/login?returnUrl=%2Fcheckout",
+    );
   });
 });

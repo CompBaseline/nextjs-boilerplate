@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { actionStateFromError, idleActionState } from "@/model/action-state";
+import { actionStateFromError } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-const { claimCampaignCoupon, redirect, refresh } = vi.hoisted(() => ({
+const { claimCampaignCoupon, identifyPerson, redirect, refresh } = vi.hoisted(() => ({
   claimCampaignCoupon: vi.fn(),
+  identifyPerson: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
@@ -16,9 +17,30 @@ const { claimCampaignCoupon, redirect, refresh } = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/adapters/server/api/campaigns", () => ({ claimCampaignCoupon }));
+vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));
+vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
+  sealProof: () => Promise.resolve("proof"),
+}));
+vi.mock("@/adapters/server/submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import(
+    "@/adapters/server/submission-record/recorded-send.fixture"
+  );
 
-import { claimCouponAction } from "./actions";
-import { CLAIM_CODE_FIELD } from "./form-names";
+  return recordsInMemory();
+});
+
+import {
+  answering,
+  forgetRecords,
+  recordedReply,
+  SCREEN,
+  SIGNED_IN,
+} from "@/adapters/server/submission-record/recorded-send.fixture";
+import { CLAIM_CODE_FIELD } from "@/features/coupons/form-names";
+import { LONG_CODE_MESSAGE } from "@/features/coupons/form-state";
+import type { SubmissionSource } from "@/model/submission-record";
+
+import { endClaimAction, reserveClaimAction, sendClaimAction } from "./actions";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
 
@@ -33,56 +55,159 @@ function formOf(code: string, key = KEY): FormData {
   return formData;
 }
 
+const OTHER_KEY = "00000000-0000-4000-8000-000000000002";
+
+/** 記録してから送った返事。 */
+const claim = (source: SubmissionSource) =>
+  recordedReply({ reserve: reserveClaimAction, send: sendClaimAction }, source);
+
+/** 応答の届かない受け取りを 1 つ送り、画面が見せる照合値を返す。 */
+async function leaveOpen(): Promise<string> {
+  claimCampaignCoupon.mockImplementationOnce(
+    answering(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+  );
+  const reply = await claim(formOf(" SPRING "));
+  if (reply.status !== "failed" || reply.view?.state !== "sent") {
+    throw new Error("結果の分からない受け取りが残っていません");
+  }
+
+  return reply.view.ref;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  claimCampaignCoupon.mockReset().mockResolvedValue(undefined);
+  forgetRecords();
+  identifyPerson.mockResolvedValue(SIGNED_IN);
+  claimCampaignCoupon.mockReset().mockImplementation(answering(undefined, "sent", "completed"));
 });
 
-describe("claimCouponAction", () => {
+describe("reserveClaimAction", () => {
   // ----- 正常系 -----
-  it("解いたコードと冪等キーを受け取りへ渡す", async () => {
-    await claimCouponAction(idleActionState(), formOf(" spring "));
-
-    expect(claimCampaignCoupon).toHaveBeenCalledWith(" spring ", KEY);
+  it("送らずに、記録した送信を指す値を返す", async () => {
+    expect(await reserveClaimAction(SCREEN, formOf("SPRING"))).toMatchObject({
+      status: "reserved",
+    });
+    expect(claimCampaignCoupon).not.toHaveBeenCalled();
   });
 
-  it("成立したら一覧を取り直させ、成功を返す", async () => {
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING"));
+  it("前の受け取りの照合値を渡すと、同じ送信を送り直すために記録する", async () => {
+    const ref = await leaveOpen();
 
-    expect(state).toEqual({ status: "success", value: undefined });
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(await reserveClaimAction(SCREEN, { ref })).toMatchObject({ status: "reserved", ref });
   });
 
   // ----- 異常系 -----
-  it("認証が切れていたら、この画面へ戻る入り直しへ送る", async () => {
-    claimCampaignCoupon.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+  it("画面の前提を読めなければ、記録せずに止める", async () => {
+    expect(await reserveClaimAction(JSON.parse("{}"), formOf("SPRING"))).toMatchObject({
+      stop: "record-missing",
+    });
+  });
 
-    await expect(claimCouponAction(idleActionState(), formOf("SPRING"))).rejects.toThrow(
-      "NEXT_REDIRECT:/login?returnUrl=%2Fmypage%2Fcoupons",
-    );
-    expect(refresh).not.toHaveBeenCalled();
+  it("前の受け取りの結果が分からないあいだは、新しい受け取りを記録しない", async () => {
+    const ref = await leaveOpen();
+
+    expect(await reserveClaimAction(SCREEN, formOf("SUMMER", OTHER_KEY))).toMatchObject({
+      stop: "unsettled",
+      view: { ref },
+    });
+  });
+
+  it("記録できないほど長いコードは送らず、コードの項目の文言として返す", async () => {
+    expect(await claim(formOf("A".repeat(1_000)))).toMatchObject({
+      status: "rejected",
+      state: { fieldErrors: { [CLAIM_CODE_FIELD]: [LONG_CODE_MESSAGE] } },
+    });
+    expect(claimCampaignCoupon).not.toHaveBeenCalled();
   });
 
   it("空のコードは送らず、コードの項目の文言として返す", async () => {
-    const state = await claimCouponAction(idleActionState(), formOf(" "));
+    const reply = await claim(formOf(" "));
 
-    expect(state).toMatchObject({
-      status: "error",
-      fieldErrors: { [CLAIM_CODE_FIELD]: ["キャンペーンコードを入力してください。"] },
+    expect(reply).toMatchObject({
+      status: "rejected",
+      state: {
+        status: "error",
+        fieldErrors: { [CLAIM_CODE_FIELD]: ["キャンペーンコードを入力してください。"] },
+      },
     });
     expect(claimCampaignCoupon).not.toHaveBeenCalled();
   });
 
   it("冪等キーを解けない送信は送らず、読み込み直しへ導く", async () => {
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING", "broken"));
+    const reply = await claim(formOf("SPRING", "broken"));
 
-    expect(state).toEqual({
-      status: "error",
-      formError: MALFORMED_MESSAGE,
-      fieldErrors: undefined,
-      kind: undefined,
+    expect(reply).toMatchObject({
+      status: "rejected",
+      state: {
+        status: "error",
+        formError: MALFORMED_MESSAGE,
+        fieldErrors: undefined,
+        kind: undefined,
+      },
     });
     expect(claimCampaignCoupon).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendClaimAction", () => {
+  // ----- 正常系 -----
+  it("前後の空白を落としたコードと冪等キーを受け取りへ渡す", async () => {
+    await claim(formOf(" spring "));
+
+    expect(claimCampaignCoupon).toHaveBeenCalledExactlyOnceWith(
+      "spring",
+      expect.objectContaining({ idempotencyKey: KEY }),
+    );
+  });
+
+  it("成立したら一覧を取り直させ、成立の証拠を返す", async () => {
+    expect(await claim(formOf("SPRING"))).toMatchObject({
+      status: "completed",
+      state: { status: "success", value: undefined },
+      proof: "proof",
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("前の受け取りを確かめるときは、記録したコードを同じ冪等キーで送る", async () => {
+    const ref = await leaveOpen();
+    claimCampaignCoupon.mockClear();
+
+    expect(await claim({ ref })).toMatchObject({ status: "completed", ref });
+    expect(claimCampaignCoupon).toHaveBeenCalledExactlyOnceWith(
+      "SPRING",
+      expect.objectContaining({ idempotencyKey: KEY }),
+    );
+  });
+
+  // ----- 異常系 -----
+  it("記録した送信を指す値を読めなければ、送らずに止める", async () => {
+    expect(await sendClaimAction(JSON.parse("{}"))).toMatchObject({ stop: "record-missing" });
+    expect(claimCampaignCoupon).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない受け取りを送り直してコードが弾かれても、受け取れないとは言わず、記録を残す", async () => {
+    const ref = await leaveOpen();
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
+
+    expect(await claim({ ref })).toMatchObject({
+      status: "failed",
+      state: actionStateFromError(null),
+      view: { state: "sent", ref },
+    });
+  });
+
+  it("認証が切れていたら、この画面へ戻る入り直しへ送る", async () => {
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
+
+    await expect(claim(formOf("SPRING"))).rejects.toThrow(
+      "NEXT_REDIRECT:/login?returnUrl=%2Fmypage%2Fcoupons",
+    );
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -90,63 +215,99 @@ describe("claimCouponAction", () => {
     ["上限に達したコード", createAppError(ErrorKind.VALIDATION, { cause: new Error("limit") })],
     ["包まれた拒否", new Error("wrapped", { cause: createAppError(ErrorKind.VALIDATION) })],
   ])("契約がコードを弾いたら、理由（%s）によらず同じ 1 つの文言を返す", async (_label, error) => {
-    claimCampaignCoupon.mockRejectedValue(error);
+    claimCampaignCoupon.mockImplementation(answering(error, "sent", "refused"));
 
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING"));
+    const reply = await claim(formOf("SPRING"));
 
-    expect(state).toEqual({
-      status: "error",
-      formError: null,
-      fieldErrors: {
-        [CLAIM_CODE_FIELD]: ["このコードでは受け取れません。コードを確かめてください。"],
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: {
+        status: "error",
+        formError: null,
+        fieldErrors: {
+          [CLAIM_CODE_FIELD]: ["このコードでは受け取れません。コードを確かめてください。"],
+        },
+        kind: ErrorKind.VALIDATION,
       },
-      kind: ErrorKind.VALIDATION,
     });
   });
 
   it("同じ受け取りが処理中なら、待ってから送り直すよう促す", async () => {
-    claimCampaignCoupon.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING"));
+    const reply = await claim(formOf("SPRING"));
 
-    expect(state).toEqual({
-      status: "error",
-      formError:
-        "受け取りの処理が終わっていません。少し待ってから一覧を確かめ、もう一度お試しください。",
-      fieldErrors: undefined,
-      kind: ErrorKind.CONFLICT,
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: {
+        status: "error",
+        formError:
+          "受け取りの処理が終わっていません。少し待ってから一覧を確かめ、もう一度お試しください。",
+        fieldErrors: undefined,
+        kind: ErrorKind.CONFLICT,
+      },
     });
   });
 
   it("契約が要求を読めなかったら、読み込み直しへ導く", async () => {
-    claimCampaignCoupon.mockRejectedValue(createAppError(ErrorKind.INVALID_ARGUMENT));
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.INVALID_ARGUMENT), "sent", "refused"),
+    );
 
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING"));
+    const reply = await claim(formOf("SPRING"));
 
-    expect(state).toEqual({
-      status: "error",
-      formError: MALFORMED_MESSAGE,
-      fieldErrors: undefined,
-      kind: ErrorKind.INVALID_ARGUMENT,
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: {
+        status: "error",
+        formError: MALFORMED_MESSAGE,
+        fieldErrors: undefined,
+        kind: ErrorKind.INVALID_ARGUMENT,
+      },
     });
   });
 
   it("ほかの失敗は分類のまま返す", async () => {
     const error = createAppError(ErrorKind.UNAVAILABLE);
 
-    claimCampaignCoupon.mockRejectedValue(error);
+    claimCampaignCoupon.mockImplementation(answering(error, "sent"));
 
-    const state = await claimCouponAction(idleActionState(), formOf("SPRING"));
+    const reply = await claim(formOf("SPRING"));
 
-    expect(state).toEqual(actionStateFromError(error));
-    expect(state).toMatchObject({ kind: ErrorKind.UNAVAILABLE });
+    expect(reply).toMatchObject({ state: actionStateFromError(error) });
+    expect(reply).toMatchObject({ state: { kind: ErrorKind.UNAVAILABLE } });
   });
 
   it("通らなかった受け取りでは、一覧を取り直させない", async () => {
-    claimCampaignCoupon.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
 
-    await claimCouponAction(idleActionState(), formOf("SPRING"));
+    await claim(formOf("SPRING"));
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("endClaimAction", () => {
+  // ----- 正常系 -----
+  it("結果の分からない受け取りを終わらせ、次の受け取りを記録できるようにする", async () => {
+    const ref = await leaveOpen();
+
+    expect(await endClaimAction(SCREEN.person, [ref])).toMatchObject({ status: "ended" });
+    expect(await reserveClaimAction(SCREEN, formOf("SUMMER", OTHER_KEY))).toMatchObject({
+      status: "reserved",
+    });
+  });
+
+  // ----- 異常系 -----
+  it("ログインしていなければ、この画面へ戻る入り直しへ送る", async () => {
+    identifyPerson.mockResolvedValue({ kind: "signed-out" });
+
+    await expect(endClaimAction(SCREEN.person, [])).rejects.toThrow(
+      "NEXT_REDIRECT:/login?returnUrl=%2Fmypage%2Fcoupons",
+    );
   });
 });

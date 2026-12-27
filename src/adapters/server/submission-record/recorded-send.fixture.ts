@@ -1,3 +1,6 @@
+import type { RecordedActions, SubmissionSource } from "@/model/submission-record";
+
+import type { AttemptReport } from "../http/request";
 import type { RecordJar, StoredRecord } from "./record-cookie";
 import type { RecordedSend } from "./submission-record";
 
@@ -5,7 +8,15 @@ import type { RecordedSend } from "./submission-record";
 export const SIGNED_IN = { kind: "identified", reference: "person" } as const;
 
 const OPERATION = { name: "operation", stopsOutdated: false };
-const SCREEN = { person: SIGNED_IN.reference, known: [] };
+/** 画面が持っている前提。 */
+export const SCREEN = { person: SIGNED_IN.reference, known: [] };
+
+let stored: readonly StoredRecord[] = [];
+
+/** 記録をすべて捨てる。 */
+export function forgetRecords(): void {
+  stored = [];
+}
 
 /**
  * Cookie を使わない、`record-cookie` の代わりを作る。
@@ -13,17 +24,67 @@ const SCREEN = { person: SIGNED_IN.reference, known: [] };
  * @returns 記録を手元に持つ module の中身
  */
 export function recordsInMemory() {
-  let records: readonly StoredRecord[] = [];
-
   return {
-    readRecords: (): Promise<RecordJar> => Promise.resolve({ records, unreadable: [] }),
+    readRecords: (): Promise<RecordJar> => Promise.resolve({ records: stored, unreadable: [] }),
     writeRecords: (_before: RecordJar, after: readonly StoredRecord[]): Promise<void> => {
-      records = after;
+      stored = after;
 
       return Promise.resolve();
     },
-    sizeOf: () => Promise.resolve(0),
+    sizeOf: (records: readonly StoredRecord[]) => Promise.resolve(JSON.stringify(records).length),
   };
+}
+
+/** {@link recordedReply} が、送信の途中で割り込む口。 */
+type Between = { readonly beforeSend?: () => void };
+
+/**
+ * 画面と同じ順に、記録してから送る。
+ *
+ * @param actions - 画面へ渡す Server Action の組
+ * @param source - 送信された入力。送り直しなら、前の操作の照合値
+ * @param between - 記録と送信の間に走らせるもの
+ * @returns 記録で止まったならその返事、送ったなら送信の返事
+ */
+export async function recordedReply<TState>(
+  { reserve, send }: Pick<RecordedActions<TState>, "reserve" | "send">,
+  source: SubmissionSource,
+  { beforeSend }: Between = {},
+) {
+  const reserved = await reserve(SCREEN, source);
+  if (reserved.status !== "reserved") return reserved;
+  beforeSend?.();
+
+  return send(
+    { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt },
+    source instanceof FormData ? source : null,
+  );
+}
+
+/**
+ * 接続先の代わりを作る。
+ *
+ * @param outcome - 返す値。`Error` なら投げる
+ * @param reports - 記録へ伝える、要求の行方
+ * @returns 記録した送信を引数に取る関数
+ */
+export function answering<T>(outcome: T | Error, ...reports: readonly AttemptReport[]) {
+  return (...received: readonly unknown[]): Promise<T> => {
+    for (const value of received) {
+      if (isRecordedSend(value)) reports.forEach(value.onAttempt);
+    }
+
+    return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+  };
+}
+
+function isRecordedSend(value: unknown): value is Pick<RecordedSend, "onAttempt"> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "onAttempt" in value &&
+    typeof value.onAttempt === "function"
+  );
 }
 
 /**
