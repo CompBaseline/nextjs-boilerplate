@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isMap } from "yaml";
 
-import { APPROVAL_WORKFLOW, SCANS } from "./ci-verdict/verdict";
+import { REJUDGING_WORKFLOWS, SCANS } from "./ci-verdict/verdict";
 import { startsOnPullRequest } from "./lib/workflow-cancellation";
 import {
   listWorkflowFiles,
@@ -83,7 +83,9 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(on).toHaveProperty("pull_request", null);
   });
 
-  it("承認の workflow がある", () => {
-    expect(workflows.map(({ file }) => file)).toContain(APPROVAL_WORKFLOW);
+  it("いちばん新しい run だけで決める workflow は、どれも実在する", () => {
+    expect(workflows.map(({ file }) => file)).toEqual(
+      expect.arrayContaining([...REJUDGING_WORKFLOWS]),
+    );
   });
 });

@@ -10,6 +10,10 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    attempt: 1,
+    suiteId: 1,
+    event: "pull_request",
+    createdAt: 0,
     name: "Lint",
     path: ".github/workflows/lint.yaml",
     conclusion: "success",
@@ -69,10 +73,12 @@ describe("judgeRuns", () => {
   // --- 正常系 -------------------------------------------------------
 
   it.each(["success", "skipped", "neutral"])("%s の実行は赤と数えない", (conclusion) => {
-    expect(judgeRuns([SELF, run({ conclusion })], SELF, PULL_REQUEST)).toEqual({
+    const passed = run({ conclusion });
+
+    expect(judgeRuns([SELF, passed], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [],
-      judged: 1,
+      judged: [passed],
     });
   });
 
@@ -85,13 +91,14 @@ describe("judgeRuns", () => {
     expect(judgeRuns([SELF, running], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [running],
-      judged: 1,
+      judged: [running],
     });
   });
 
   it.each([
     ["この gate の workflow", { workflowId: SELF.workflowId }],
     ["画像の承認", { path: ".github/workflows/baseline-approval.yaml" }],
+    ["ラベルの計測を待つ検査", { path: ".github/workflows/label-gate.yaml" }],
     ["ref の付いた画像の承認", { path: ".github/workflows/baseline-approval.yaml@refs/pull/1" }],
     ["別の PR", { pullRequests: [99] }],
   ])("%sの実行は、失敗していても数えない", (_name, overrides) => {
@@ -100,7 +107,7 @@ describe("judgeRuns", () => {
     expect(judgeRuns([SELF, other], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [],
-      judged: 0,
+      judged: [],
     });
   });
 
@@ -118,6 +125,13 @@ describe("judgeRuns", () => {
     });
   });
 
+  it("再実行を取り消したら、後ろに通った実行があっても赤と数える", () => {
+    const retried = run({ conclusion: "cancelled", attempt: 2 });
+    const newer = run({ id: 2, runNumber: 2 });
+
+    expect(judgeRuns([SELF, newer, retried], SELF, PULL_REQUEST).failed).toEqual([retried]);
+  });
+
   it.each([
     ["通った", "success", { failed: 0, pending: 0 }],
     ["実行中の", null, { failed: 0, pending: 1 }],
@@ -129,7 +143,7 @@ describe("judgeRuns", () => {
       const verdict = judgeRuns([SELF, newer], SELF, PULL_REQUEST);
 
       expect({ failed: verdict.failed.length, pending: verdict.pending.length }).toEqual(expected);
-      expect(verdict.judged).toBe(1);
+      expect(verdict.judged).toEqual([newer]);
     },
   );
 
@@ -139,7 +153,7 @@ describe("judgeRuns", () => {
   ])("この gate の workflow の%sは、失敗していても数えない", (_name, overrides) => {
     const other = { ...SELF, id: 101, conclusion: "failure", ...overrides };
 
-    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST).judged).toBe(0);
+    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST).judged).toEqual([]);
   });
 
   // --- 異常系 -------------------------------------------------------

@@ -1,8 +1,18 @@
+import { asArray, asNumber, asRecord, asString, asTime } from "./answer.ts";
+
 /** workflow の実行 1 つ。判定に使う項目だけを持つ。 */
 export type Run = {
   readonly id: number;
   readonly workflowId: number;
   readonly runNumber: number;
+  /** 何度目の試行か。再実行すると増える。 */
+  readonly attempt: number;
+  /** この実行の結果をまとめる check suite の id。 */
+  readonly suiteId: number;
+  /** 起動した出来事。 */
+  readonly event: string;
+  /** 作られた時刻。再実行しても変わらない。 */
+  readonly createdAt: number;
   readonly name: string;
   /** workflow 定義のパス。 */
   readonly path: string;
@@ -24,8 +34,7 @@ export type RunsPage = { readonly total: number; readonly runs: readonly Run[] }
  */
 export function parseRunsPage(body: string): RunsPage {
   const page = asRecord(JSON.parse(body), "応答");
-  const runs = page["workflow_runs"];
-  if (!Array.isArray(runs)) throw new TypeError("workflow_runs が配列として読めません");
+  const runs = asArray(page["workflow_runs"], "workflow_runs");
 
   return { total: asNumber(page["total_count"], "total_count"), runs: runs.map(parseRun) };
 }
@@ -35,19 +44,21 @@ export function parseRunsPage(body: string): RunsPage {
  *
  * @param value - 応答の 1 件
  * @returns 読んだ実行
- * @throws 欠けた項目があるとき
+ * @throws 項目が欠けているか、読めないとき
  */
 function parseRun(value: unknown): Run {
   const run = asRecord(value, "実行");
-  const pullRequests = run["pull_requests"];
-  if (!Array.isArray(pullRequests)) throw new TypeError("pull_requests が配列として読めません");
-
+  const pullRequests = asArray(run["pull_requests"], "pull_requests");
   const path = asString(run["path"], "path");
 
   return {
     id: asNumber(run["id"], "id"),
     workflowId: asNumber(run["workflow_id"], "workflow_id"),
     runNumber: asNumber(run["run_number"], "run_number"),
+    attempt: asNumber(run["run_attempt"], "run_attempt"),
+    suiteId: asNumber(run["check_suite_id"], "check_suite_id"),
+    event: asString(run["event"], "event"),
+    createdAt: asTime(run["created_at"], "created_at"),
     name: typeof run["name"] === "string" ? run["name"] : path,
     path,
     conclusion:
@@ -60,50 +71,16 @@ function parseRun(value: unknown): Run {
   };
 }
 
-/**
- * 値を object として受け取る。
- *
- * @param value - 応答の値
- * @param name - 例外に出す項目の名前
- * @returns 渡された値
- * @throws object でないとき
- */
-function asRecord(value: unknown, name: string): Readonly<Record<string, unknown>> {
-  if (typeof value !== "object" || value === null) {
-    throw new TypeError(`${name} が object として読めません`);
-  }
-  return value as Readonly<Record<string, unknown>>;
-}
-
-/**
- * 値を数として受け取る。
- *
- * @param value - 応答の値
- * @param name - 例外に出す項目の名前
- * @returns 渡された値
- * @throws 数でないとき
- */
-function asNumber(value: unknown, name: string): number {
-  if (typeof value !== "number") throw new TypeError(`${name} が数として読めません`);
-  return value;
-}
-
-/**
- * 値を文字列として受け取る。
- *
- * @param value - 応答の値
- * @param name - 例外に出す項目の名前
- * @returns 渡された値
- * @throws 文字列でないとき
- */
-function asString(value: unknown, name: string): string {
-  if (typeof value !== "string") throw new TypeError(`${name} が文字列として読めません`);
-  return value;
-}
-
 /** ページを 1 つの一覧にまとめた結果。 */
 export type Listing =
-  | { readonly kind: "complete"; readonly runs: readonly Run[]; readonly self: Run }
+  | {
+      readonly kind: "complete";
+      /** `pull_request` で起動した実行。 */
+      readonly runs: readonly Run[];
+      readonly self: Run;
+      /** 何で起動したかによらず、一覧にある実行の全部の check suite。 */
+      readonly suiteIds: ReadonlySet<number>;
+    }
   | { readonly kind: "inconsistent"; readonly reason: string };
 
 /**
@@ -119,6 +96,12 @@ export type Listing =
  */
 export function assembleRuns(pages: readonly RunsPage[], selfId: number): Listing {
   const runs = pages.flatMap((page) => page.runs);
+  /**
+   * 欠けがありうる一覧として返す。
+   *
+   * @param reason - 欠けがありうる理由
+   * @returns 理由だけを持つ結果
+   */
   const inconsistent = (reason: string): Listing => ({ kind: "inconsistent", reason });
 
   if (pages.some(({ total }) => total !== runs.length)) {
@@ -130,5 +113,10 @@ export function assembleRuns(pages: readonly RunsPage[], selfId: number): Listin
   const self = runs.find(({ id }) => id === selfId);
   return self === undefined
     ? inconsistent("一覧に、この gate の実行がありません")
-    : { kind: "complete", runs, self };
+    : {
+        kind: "complete",
+        runs: runs.filter(({ event }) => event === "pull_request"),
+        self,
+        suiteIds: new Set(runs.map(({ suiteId }) => suiteId)),
+      };
 }

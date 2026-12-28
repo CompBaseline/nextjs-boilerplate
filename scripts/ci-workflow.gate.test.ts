@@ -742,7 +742,7 @@ describe("ci.yaml の ci-gate", () => {
     // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(reading.if).toBe("always()");
     expect(reading.needs).toEqual(others);
-    expect(reading.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(reading.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
   });
 
   it("結果を読む step は、失敗をそのまま伝え、PR の head と番号を渡す", () => {
@@ -755,7 +755,14 @@ describe("ci.yaml の ci-gate", () => {
         HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
         HEAD_BRANCH: `\${{ github.event.pull_request.head.ref }}`,
       },
-      run: "pnpm exec tsx scripts/ci-gate",
+      run: "node scripts/ci-gate/index.ts",
+    });
+  });
+
+  it("結果を読む前に、固定した Node を用意する", () => {
+    expect(reading.steps.at(-2)).toMatchObject({
+      uses: "./.github/actions/setup-mise",
+      with: { tools: "core:node" },
     });
   });
 });
