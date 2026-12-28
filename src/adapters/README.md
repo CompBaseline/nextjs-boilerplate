@@ -306,6 +306,9 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 - **`request()` carries no body.** Operations that create state in the backend from the browser belong to Server Actions. What passes through it is
   only fetches and argument-less `POST`s such as ticket issuance. Apart from the telemetry reports, the one function that sends a body is `deliver()`: a report to this application
   itself that must arrive even when the user leaves the page right after, so it sets `keepalive` and reads no response body.
+- **A yes-or-no question is asked with `holds()`.** It sends the premise in a header and reads only the status: `204` means it holds,
+  `412` means it does not, and any other status counts as a failure to find out. With no body to validate, the validation library stays
+  out of the bundle of a screen that needs nothing else from it.
 - **No timeout, retry or circuit breaking.** `adapters/server` holds those behind the BFF, and holding them here too
   would run two retries with separate accounting on the same request.
 - **Do not fold `401` / `403` / `404` into internal failures** ([0046](../../docs/adr/0046-error-handling.md)).
