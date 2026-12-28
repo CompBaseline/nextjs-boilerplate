@@ -115,8 +115,11 @@ export const test = base.extend<Fixtures>({
   },
 
   backend: async ({ subject, request }, use) => {
-    const urlOf = (as: string) =>
-      `${BACKEND_URL}${CONTROL_PATH}${encodeURIComponent(`Bearer test-access-token:${as}`)}`;
+    const urlOf = (as: string) => {
+      const token = `Bearer test-access-token:${as}`;
+
+      return `${BACKEND_URL}${CONTROL_PATH}${encodeURIComponent(token)}`;
+    };
 
     await use({
       plan: async (plan) => {
@@ -179,7 +182,7 @@ export async function openAnother(context: BrowserContext, { path }: Screen): Pr
 }
 
 /** 止めた Server Action の要求 1 件。 */
-export type HeldAction = {
+type HeldAction = {
   /** 要求が届くまで待つ。 */
   readonly arrived: Promise<void>;
   /** 要求をサーバーへ渡し、応答を画面へ返す。Cookie を渡すと、いまの Cookie の代わりに載せる。 */

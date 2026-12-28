@@ -4,30 +4,22 @@ import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-e
 import {
   completedView,
   openedWith,
-  PARALLEL_VIEW,
   recordedActions,
+  recordScenes,
   sentView,
-  stoppedReply,
+  UNREADABLE_ERROR,
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
-import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
+import type { OpenedRecord } from "@/model/submission-record";
 
 import { ClaimStage } from "../../../claim-stage.fixture";
 import { FIXTURE_NOW, HELD_COUPONS } from "../../../coupons.fixture";
 import { CLAIM_CONFLICT, type ClaimCouponActions, LONG_CODE_MESSAGE } from "../../../form-state";
 import { WalletView } from "../../view";
-
-const UNREADABLE = {
-  kind: "server",
-  message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
-  requestId: "2741564515",
-  retryable: true,
-} as const;
 
 type SceneProps = {
   /** 送信する Server Action の組。 */
@@ -46,7 +38,7 @@ function Scene({ actions, opened, unreadable = false }: Omit<SceneProps, "next">
     <ContentContainer className="py-8">
       <ClaimStage actions={actions} opened={opened}>
         {unreadable ? (
-          <ApiErrorAlert error={UNREADABLE} onRetry={fn()} />
+          <ApiErrorAlert error={UNREADABLE_ERROR} onRetry={fn()} />
         ) : (
           <WalletView actions={actions} coupons={HELD_COUPONS} now={FIXTURE_NOW} />
         )}
@@ -62,20 +54,6 @@ function Switching({ next, opened, ...props }: SceneProps) {
 
 const claimed = () => Promise.resolve(succeededActionState(undefined));
 
-/**
- * 新しい送信を止める Server Action の組を作る。
- *
- * @param stop - 止めた理由
- * @param view - 止めた後の状態
- * @returns Server Action の組
- */
-function stoppedBy(stop: SubmissionStop, view?: SubmissionView | null): ClaimCouponActions {
-  return recordedActions(claimed, {
-    conflict: CLAIM_CONFLICT,
-    stoppedBy: stoppedReply(stop, view),
-  });
-}
-
 /** コードを入れて、受け取りを押す。 */
 async function press({ canvasElement }: { canvasElement: HTMLElement }) {
   const canvas = within(canvasElement);
@@ -83,6 +61,9 @@ async function press({ canvasElement }: { canvasElement: HTMLElement }) {
   await userEvent.type(canvas.getByLabelText("キャンペーンコード"), "WELCOME-2026");
   await userEvent.click(canvas.getByRole("button", { name: "受け取る" }));
 }
+
+const SCENES = recordScenes({ answer: claimed, conflict: CLAIM_CONFLICT });
+const MOBILE = { viewport: { value: "mobile2", isRotated: false } };
 
 const meta = {
   title: "Features/Coupons/Wallet/ClaimRecord",
@@ -107,20 +88,13 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** 前の受け取りの結果が分からない。 */
-export const Unknown: Story = {
-  args: { opened: openedWith(sentView()) },
-};
+export const Unknown: Story = SCENES.unknown;
 
 /** 前の受け取りの結果が分からない。スマホ幅。 */
-export const UnknownOnMobile: Story = {
-  args: { opened: openedWith(sentView()) },
-  globals: { viewport: { value: "mobile2", isRotated: false } },
-};
+export const UnknownOnMobile: Story = { ...SCENES.unknown, globals: MOBILE };
 
 /** 前の受け取りの結果が分からないまま、確かめられる時間を過ぎた。 */
-export const Expired: Story = {
-  args: { opened: openedWith(sentView({ expired: true })) },
-};
+export const Expired: Story = SCENES.expired;
 
 /** 前の受け取りが成立していて、まだ見せていなかった。 */
 export const Completed: Story = {
@@ -128,9 +102,7 @@ export const Completed: Story = {
 };
 
 /** 2 つの画面の記録が両方残った。 */
-export const Parallel: Story = {
-  args: { opened: openedWith(PARALLEL_VIEW) },
-};
+export const Parallel: Story = SCENES.parallel;
 
 /** 前の受け取りの結果が分からないまま、一覧を読めなかった。 */
 export const Unreadable: Story = {
@@ -138,27 +110,16 @@ export const Unreadable: Story = {
 };
 
 /** 前の受け取りの結果が分からないまま、一覧を読めなかった。スマホ幅。 */
-export const UnreadableOnMobile: Story = {
-  args: { opened: openedWith(sentView()), unreadable: true },
-  globals: { viewport: { value: "mobile2", isRotated: false } },
-};
+export const UnreadableOnMobile: Story = { ...Unreadable, globals: MOBILE };
 
 /** 何も押していないあいだに、ログインしている人が変わった。 */
-export const PersonChanged: Story = {
-  args: { opened: openedWith(), next: { ...openedWith(), person: "person-b" } },
-};
+export const PersonChanged: Story = SCENES.personChanged;
 
 /** 前の受け取りの結果が分からないのに、別のタブから送ろうとした。 */
-export const SentWhileUnknown: Story = {
-  args: { actions: stoppedBy("unsettled", sentView()) },
-  play: press,
-};
+export const SentWhileUnknown: Story = { ...SCENES.sentWhileUnknown, play: press };
 
 /** 前の受け取りは成立していて、それを見せる前に、次を送ろうとした。 */
-export const SentWhileCompleted: Story = {
-  args: { actions: stoppedBy("unsettled", completedView()) },
-  play: press,
-};
+export const SentWhileCompleted: Story = { ...SCENES.sentWhileCompleted, play: press };
 
 /** 前の受け取りを確かめたが、まだ結果が分からない。 */
 export const StillUnknown: Story = {
@@ -178,58 +139,31 @@ export const StillUnknown: Story = {
 };
 
 /** 確かめられる時間を過ぎた受け取りがあるのに、別のタブから送ろうとした。 */
-export const SentWhileExpired: Story = {
-  args: { actions: stoppedBy("expired", sentView({ expired: true })) },
-  play: press,
-};
+export const SentWhileExpired: Story = { ...SCENES.sentWhileExpired, play: press };
 
 /** 2 つのタブで同時に押した。 */
-export const Collided: Story = {
-  args: { actions: stoppedBy("collided") },
-  play: press,
-};
+export const Collided: Story = { ...SCENES.collided, play: press };
 
 /** 2 つのタブで同時に押し、片方が先に成立した。 */
-export const CollidedWithCompleted: Story = {
-  args: { actions: stoppedBy("collided-with-completed", completedView()) },
-  play: press,
-};
+export const CollidedWithCompleted: Story = { ...SCENES.collidedWithCompleted, play: press };
 
 /** 前の受け取りが、別の画面で確かめられて成立していた。 */
-export const AlreadyCompleted: Story = {
-  args: { actions: stoppedBy("already-completed", completedView()) },
-  play: press,
-};
+export const AlreadyCompleted: Story = { ...SCENES.alreadyCompleted, play: press };
 
 /** 前の受け取りを、別の画面で終わらせていた。 */
-export const AlreadyEnded: Story = {
-  args: { actions: stoppedBy("already-ended") },
-  play: press,
-};
+export const AlreadyEnded: Story = { ...SCENES.alreadyEnded, play: press };
 
 /** 別の人がログインした後の、古い画面から押した。 */
-export const PersonChangedOnSend: Story = {
-  args: { actions: stoppedBy("person-changed", null) },
-  play: press,
-};
+export const PersonChangedOnSend: Story = { ...SCENES.personChangedOnSend, play: press };
 
 /** ログインしている人を確かめられない。 */
-export const PersonUnidentified: Story = {
-  args: { actions: stoppedBy("person-unidentified", null) },
-  play: press,
-};
+export const PersonUnidentified: Story = { ...SCENES.personUnidentified, play: press };
 
 /** 送信の記録が届かなかった。 */
-export const RecordMissing: Story = {
-  args: { actions: stoppedBy("record-missing", null) },
-  play: press,
-};
+export const RecordMissing: Story = { ...SCENES.recordMissing, play: press };
 
 /** 結果の分からない操作が多く、記録を置けない。 */
-export const NoRoom: Story = {
-  args: { actions: stoppedBy("no-room") },
-  play: press,
-};
+export const NoRoom: Story = { ...SCENES.noRoom, play: press };
 
 /** コードが長すぎて、記録できない。 */
 export const CodeTooLong: Story = {

@@ -3,8 +3,8 @@ import { userEvent, within } from "storybook/test";
 import {
   completedView,
   openedWith,
-  PARALLEL_VIEW,
   recordedActions,
+  recordScenes,
   sentView,
   stoppedReply,
   useSwitchedRecord,
@@ -13,7 +13,7 @@ import { ContentContainer } from "@/components/shell/content-container/content-c
 import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-import type { OpenedRecord, SubmissionStop, SubmissionView } from "@/model/submission-record";
+import type { OpenedRecord } from "@/model/submission-record";
 
 import {
   CART_COUPONS,
@@ -57,20 +57,6 @@ function Switching({ next, opened, ...props }: SceneProps) {
 
 const placed = () => Promise.resolve(succeededActionState("PURCHASE-CODE"));
 
-/**
- * 新しい送信を止める Server Action の組を作る。
- *
- * @param stop - 止めた理由
- * @param view - 止めた後の状態
- * @returns Server Action の組
- */
-function stoppedBy(stop: SubmissionStop, view?: SubmissionView | null): PlaceOrderActions {
-  return recordedActions(placed, {
-    conflict: PLACE_ORDER_CONFLICT,
-    stoppedBy: stoppedReply(stop, view),
-  });
-}
-
 /** 確定を押す。幅によって出ている側を押す。 */
 async function press({ canvasElement }: { canvasElement: HTMLElement }) {
   const [button] = within(canvasElement).getAllByRole("button", { name: "注文を確定する" });
@@ -78,6 +64,9 @@ async function press({ canvasElement }: { canvasElement: HTMLElement }) {
 
   await userEvent.click(button);
 }
+
+const SCENES = recordScenes({ answer: placed, conflict: PLACE_ORDER_CONFLICT });
+const MOBILE = { viewport: { value: "mobile2", isRotated: false } };
 
 const meta = {
   title: "Features/Checkout/Confirm/OrderRecord",
@@ -101,20 +90,13 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** 前の購入の結果が分からない。 */
-export const Unknown: Story = {
-  args: { opened: openedWith(sentView()) },
-};
+export const Unknown: Story = SCENES.unknown;
 
 /** 前の購入の結果が分からない。スマホ幅。 */
-export const UnknownOnMobile: Story = {
-  args: { opened: openedWith(sentView()) },
-  globals: { viewport: { value: "mobile2", isRotated: false } },
-};
+export const UnknownOnMobile: Story = { ...SCENES.unknown, globals: MOBILE };
 
 /** 前の購入の結果が分からないまま、確かめられる時間を過ぎた。 */
-export const Expired: Story = {
-  args: { opened: openedWith(sentView({ expired: true })) },
-};
+export const Expired: Story = SCENES.expired;
 
 /** 前の購入が成立していて、まだ見せていなかった。 */
 export const Completed: Story = {
@@ -122,20 +104,13 @@ export const Completed: Story = {
 };
 
 /** 2 つの画面の記録が両方残った。 */
-export const Parallel: Story = {
-  args: { opened: openedWith(PARALLEL_VIEW) },
-};
+export const Parallel: Story = SCENES.parallel;
 
 /** 何も押していないあいだに、ログインしている人が変わった。 */
-export const PersonChanged: Story = {
-  args: { opened: openedWith(), next: { ...openedWith(), person: "person-b" } },
-};
+export const PersonChanged: Story = SCENES.personChanged;
 
 /** 前の購入の結果が分からないのに、別のタブから送ろうとした。 */
-export const SentWhileUnknown: Story = {
-  args: { actions: stoppedBy("unsettled", sentView()) },
-  play: press,
-};
+export const SentWhileUnknown: Story = { ...SCENES.sentWhileUnknown, play: press };
 
 /** 前の注文を確かめたが、まだ結果が分からない。 */
 export const StillUnknown: Story = {
@@ -155,74 +130,37 @@ export const StillUnknown: Story = {
 };
 
 /** 確かめられる時間を過ぎた購入があるのに、別のタブから送ろうとした。 */
-export const SentWhileExpired: Story = {
-  args: { actions: stoppedBy("expired", sentView({ expired: true })) },
-  play: press,
-};
+export const SentWhileExpired: Story = { ...SCENES.sentWhileExpired, play: press };
 
 /** 2 つのタブで同時に押した。 */
-export const Collided: Story = {
-  args: { actions: stoppedBy("collided") },
-  play: press,
-};
+export const Collided: Story = { ...SCENES.collided, play: press };
 
 /** 開いた後に、別の画面で成立していた。 */
-export const Outdated: Story = {
-  args: { actions: stoppedBy("outdated", completedView()) },
-  play: press,
-};
+export const Outdated: Story = { ...SCENES.outdated, play: press };
 
 /** 開いた後に、別の画面で成立していた。スマホ幅。 */
-export const OutdatedOnMobile: Story = {
-  args: { actions: stoppedBy("outdated", completedView()) },
-  globals: { viewport: { value: "mobile2", isRotated: false } },
-  play: press,
-};
+export const OutdatedOnMobile: Story = { ...SCENES.outdated, globals: MOBILE, play: press };
 
 /** 前の購入が、別の画面で確かめられて成立していた。 */
-export const AlreadyCompleted: Story = {
-  args: { actions: stoppedBy("already-completed", completedView()) },
-  play: press,
-};
+export const AlreadyCompleted: Story = { ...SCENES.alreadyCompleted, play: press };
 
 /** 前の購入を、別の画面で終わらせていた。 */
-export const AlreadyEnded: Story = {
-  args: { actions: stoppedBy("already-ended") },
-  play: press,
-};
+export const AlreadyEnded: Story = { ...SCENES.alreadyEnded, play: press };
 
 /** 別の人がログインした後の、古い画面から押した。 */
-export const PersonChangedOnSend: Story = {
-  args: { actions: stoppedBy("person-changed", null) },
-  play: press,
-};
+export const PersonChangedOnSend: Story = { ...SCENES.personChangedOnSend, play: press };
 
 /** 別の画面での成立で止めた後に、ログインしている人が変わった。 */
-export const PersonChangedAfterStop: Story = {
-  args: {
-    actions: stoppedBy("outdated", completedView()),
-    next: { ...openedWith(), person: "person-b" },
-  },
-  play: press,
-};
+export const PersonChangedAfterStop: Story = { ...SCENES.personChangedAfterStop, play: press };
 
 /** ログインしている人を確かめられない。 */
-export const PersonUnidentified: Story = {
-  args: { actions: stoppedBy("person-unidentified", null) },
-  play: press,
-};
+export const PersonUnidentified: Story = { ...SCENES.personUnidentified, play: press };
 
 /** 送信の記録が届かなかった。 */
-export const RecordMissing: Story = {
-  args: { actions: stoppedBy("record-missing", null) },
-  play: press,
-};
+export const RecordMissing: Story = { ...SCENES.recordMissing, play: press };
 
 /** 結果の分からない操作が多く、記録を置けない。 */
-export const NoRoom: Story = {
-  args: { actions: stoppedBy("no-room") },
-  play: press,
-};
+export const NoRoom: Story = { ...SCENES.noRoom, play: press };
 
 /** 前の購入を確かめようとしたら、カートの内容が変わっていた。 */
 export const CartChanged: Story = {

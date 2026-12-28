@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
-import { setTimeout } from "node:timers/promises";
+import { scheduler } from "node:timers/promises";
 
 import { z } from "zod";
 
@@ -47,7 +47,7 @@ export type Plan = z.input<typeof planSchema>;
 const submissionSchema = z.object({ operation: z.string(), key: z.string(), body: z.string() });
 
 /** 届いた送信 1 件。 */
-export type Submission = z.infer<typeof submissionSchema>;
+type Submission = z.infer<typeof submissionSchema>;
 
 /** 数えた送信の形。`sent` は届いた分、`completed` は成立させた分。 */
 export const reportSchema = z.object({
@@ -207,7 +207,7 @@ async function submit(
   if (earlier !== undefined && earlier.body !== body) return writeJson(response, 422, REFUSAL);
   if (earlier === undefined) completed.push(submission);
 
-  while (account.plan.held && !response.destroyed) await setTimeout(HELD_INTERVAL_MS);
+  while (account.plan.held && !response.destroyed) await scheduler.wait(HELD_INTERVAL_MS);
 
   const answered = await forward(exchange, upstream);
 

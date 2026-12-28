@@ -84,9 +84,13 @@ const UNDECLARED_NOTE = `### 画面の宣言が足りていません
 
 \`e2e/lib/screens.ts\` へ宣言を足してください。巡回の対象は build の出力から取り、宣言と突き合わせています。**撮り直しでは直りません。**`;
 
+const UNRETAKABLE_NAMES = UNRETAKABLE_AREAS.map(
+  ({ name, directory }) => `${name}（\`${directory}\`）`,
+).join("・");
+
 const UNRETAKABLE_NOTE = `### 撮り直しでは直らない失敗があります
 
-${UNRETAKABLE_AREAS.map(({ name, directory }) => `${name}（\`${directory}\`）`).join("・")}のいずれかが落ちています。trace を開いて原因を特定してください。1 つの描画エンジンだけが落ちているなら、その engine 固有の挙動か実行環境のゆらぎです。落ちた検証を名指しで実行し直して切り分けてください。`;
+${UNRETAKABLE_NAMES}のいずれかが落ちています。trace を開いて原因を特定してください。1 つの描画エンジンだけが落ちているなら、その engine 固有の挙動か実行環境のゆらぎです。落ちた検証を名指しで実行し直して切り分けてください。`;
 
 const PIXEL_NOTE = `### 画面の見た目が基準画像と違います
 

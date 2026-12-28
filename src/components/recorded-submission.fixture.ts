@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { type ActionState, actionStateFromError } from "@/model/action-state";
 import {
   type ConflictMeaning,
@@ -112,8 +114,11 @@ export function recordedActions<TState extends ActionState<unknown>>(
   answer: (formData: FormData) => Promise<TState>,
   { conflict, stoppedBy, confirmStoppedBy }: RecordedActionsOptions = {},
 ): RecordedActions<TState> {
-  const open = new Set<string>();
-  const answers = new Map<string, { readonly state: TState; readonly submission: string }>();
+  const open = new Set<FormDataEntryValue | null>();
+  const answers = new Map<
+    string,
+    { readonly state: TState; readonly submission: FormDataEntryValue | null }
+  >();
 
   return {
     reserve: async (_screen, source) => {
@@ -122,7 +127,7 @@ export function recordedActions<TState extends ActionState<unknown>>(
       if (stopped !== undefined) return stopped;
 
       const ref = isNew ? OWN_REF : source.ref;
-      const submission = isNew ? String(source.get(IDEMPOTENCY_KEY_FIELD)) : ref;
+      const submission = isNew ? source.get(IDEMPOTENCY_KEY_FIELD) : ref;
       if (!isNew) open.add(submission);
       const state = await answer(isNew ? source : new FormData());
       if (state.status === "error" && state.kind === undefined)
@@ -177,6 +182,73 @@ export function useSwitchedRecord(opened: OpenedRecord, next?: OpenedRecord): Op
   }, [next]);
 
   return current;
+}
+
+/** 画面の中身を読めなかったときに見せる失敗。 */
+export const UNREADABLE_ERROR = {
+  kind: "server",
+  message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+  requestId: "2741564515",
+  retryable: true,
+} as const;
+
+/** 送る操作と、送信先の取り決め。 */
+export type RecordScenesOptions<TState extends ActionState<unknown>> = {
+  /** 送信が成立したときの返事。 */
+  readonly answer: () => Promise<TState>;
+  /** 送信先が競合（409）を何に充てているか。 */
+  readonly conflict: ConflictMeaning;
+  /** 結果の分からない操作の宛先。 */
+  readonly target?: string;
+};
+
+/**
+ * 送信の記録を持つ画面がどれも通る場面を、story の指定として作る。
+ *
+ * @typeParam TState - 操作の結果の型
+ * @param options - 送る操作と、送信先の取り決め
+ * @returns 場面の名前ごとの指定
+ */
+export function recordScenes<TState extends ActionState<unknown>>({
+  answer,
+  conflict,
+  target,
+}: RecordScenesOptions<TState>) {
+  const sent = sentView({ target: target ?? null });
+  const expired = sentView({ target: target ?? null, expired: true });
+  const changed = { ...openedWith(), person: "person-b" };
+  /**
+   * 新しい送信を止める場面を作る。
+   *
+   * @param stop - 止めた理由
+   * @param view - 止めた後の状態
+   * @returns story の指定
+   */
+  const stopped = (stop: SubmissionStop, view?: SubmissionView | null) => ({
+    args: { actions: recordedActions(answer, { conflict, stoppedBy: stoppedReply(stop, view) }) },
+  });
+  const outdated = stopped("outdated", completedView());
+
+  return {
+    unknown: { args: { opened: openedWith(sent) } },
+    expired: { args: { opened: openedWith(expired) } },
+    parallel: { args: { opened: openedWith(PARALLEL_VIEW) } },
+    personChanged: { args: { opened: openedWith(), next: changed } },
+    sentWhileUnknown: stopped("unsettled", sent),
+    sentWhileCompleted: stopped("unsettled", completedView()),
+    sentWhileExpired: stopped("expired", expired),
+    collided: stopped("collided"),
+    collidedWithCompleted: stopped("collided-with-completed", completedView()),
+    outdated,
+    alreadyCompleted: stopped("already-completed", completedView()),
+    alreadyEnded: stopped("already-ended"),
+    personChangedOnSend: stopped("person-changed", null),
+    personChangedAfterStop: { args: { ...outdated.args, next: changed } },
+    personUnidentified: stopped("person-unidentified", null),
+    recordMissing: stopped("record-missing", null),
+    noRoom: stopped("no-room"),
+    tooLong: stopped("content-too-long"),
+  };
 }
 
 /** 見始めた要素を、すぐに全部見えていると伝える `IntersectionObserver` の代わり。 */
