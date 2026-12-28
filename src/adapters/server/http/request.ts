@@ -312,11 +312,26 @@ const NO_CONTENT_STATUS = 204;
  * 空の本文を JSON として解釈しようとすると構文エラーになり、成功した呼び出しが失敗として
  * 表に出ます。
  *
+ * 読めなかった失敗に残すのは、送り先・状態コード・例外の種類だけです。元の例外は `cause` に付けません。
+ *
  * @param response - 読む対象の応答
+ * @param path - 失敗に残す送り先
  * @returns 本文が無ければ undefined、あれば JSON として読んだ値
+ * @throws 本文を読めなかったとき（`internal`）。Next.js が通信を取りやめたとき（そのエラーのまま）
  */
-async function readBody(response: Response): Promise<unknown> {
-  return response.status === NO_CONTENT_STATUS ? undefined : response.json();
+async function readBody(response: Response, path: string): Promise<unknown> {
+  if (response.status === NO_CONTENT_STATUS) return undefined;
+
+  try {
+    return await response.json();
+  } catch (cause) {
+    unstable_rethrow(cause);
+    const reason = cause instanceof Error ? cause.name : typeof cause;
+
+    throw createAppError(ErrorKind.INTERNAL, {
+      cause: new Error(`応答を読めませんでした: ${path}（${response.status}、${reason}）`),
+    });
+  }
 }
 
 /**
@@ -767,7 +782,7 @@ export function createHttpClient({
         for (let count = 1; count <= profile.maxAttempts; count += 1) {
           const result = await sendAttempt(url, spec, overall, authorization, permit);
           if (result.status === "ok") {
-            const value = parse(spec.schema, await readBody(result.response), spec.path);
+            const value = parse(spec.schema, await readBody(result.response, spec.path), spec.path);
             spec.onAttempt?.("completed");
 
             return value;

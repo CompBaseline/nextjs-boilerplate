@@ -113,4 +113,23 @@ describe("request", () => {
 
     expect(await kindOf(() => request("/api/ping", schema))).toBe(ErrorKind.INTERNAL);
   });
+
+  it("JSON として読めない応答を、クエリを除いた送り先と状態コードと種類だけを残した internal として落とす", async () => {
+    vi.stubGlobal("fetch", async () => new Response("<html>"));
+
+    const error = await request("/api/ping?keyword=x", schema).catch((thrown: unknown) => thrown);
+
+    expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
+    expect(findAppError(error)?.cause).toStrictEqual(
+      new Error("応答を読めませんでした: /api/ping（200、SyntaxError）"),
+    );
+  });
+
+  it("本文を読むあいだの打ち切りは、届いたエラーそのものを投げる", async () => {
+    const aborted = new DOMException("打ち切り", "AbortError");
+    const stopped = new ReadableStream({ start: (body) => body.error(aborted) });
+    vi.stubGlobal("fetch", async () => new Response(stopped));
+
+    await expect(request("/api/ping", schema)).rejects.toBe(aborted);
+  });
 });

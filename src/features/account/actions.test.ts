@@ -283,6 +283,44 @@ describe("registerAction", () => {
     expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
   });
 
+  it("登録の応答を読めなかったときも、登録済みと確認できれば登録を繰り返さずに進む", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    findRegistrationForAttempt
+      .mockResolvedValueOnce("eligible")
+      .mockResolvedValueOnce("registered");
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+      "NEXT_REDIRECT:/onboarding",
+    );
+    expect(registerUser).toHaveBeenCalledOnce();
+  });
+
+  it("登録の応答を読めず、登録済みとも確認できなければ、結果の分からない失敗として伝える", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: ErrorKind.INTERNAL,
+      formError: "問題が発生しました。時間をおいて再試行してください。",
+    });
+    expect(findRegistrationForAttempt).toHaveBeenCalledTimes(2);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("登録の応答を読めず、再照会も失敗したら、照会の失敗を伝える", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    findRegistrationForAttempt
+      .mockResolvedValueOnce("eligible")
+      .mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: ErrorKind.UNAVAILABLE,
+      formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+    });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("再送前に登録済みと確認できれば書き込まずに進む", async () => {
     findRegistrationForAttempt.mockResolvedValue("registered");
 

@@ -525,6 +525,13 @@ describe("registerUser", () => {
 
     expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
   });
+
+  it("成功の応答を読めなければ、結果の分からない失敗として投げる", async () => {
+    vi.spyOn(Response.prototype, "json").mockRejectedValueOnce(new SyntaxError("読めない本文"));
+    serveWrite("post", USERS_URL, wireUser);
+
+    expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.INTERNAL);
+  });
 });
 
 /** 呼び出し側が決める 1 ページの件数。契約の上限ではなく、画面が読める量として渡される。 */
