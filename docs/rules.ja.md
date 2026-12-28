@@ -114,7 +114,7 @@
 
 ## URL と条件
 
-> Rationale: [ADR 0032](adr/0032-state-management.ja.md) / [ADR 0016](adr/0016-type-design-discipline.ja.md) / [ADR 0039](adr/0039-pagination-fetch-boundary.ja.md) / [ADR 0052](adr/0052-performance-budget.ja.md); enforced via feature テストと `model/search-params` の単体テスト、`bundle-budget` job（route ごとの増分の上限）、ESLint `project-rules/no-internal-anchor`。
+> Rationale: [ADR 0032](adr/0032-state-management.ja.md) / [ADR 0016](adr/0016-type-design-discipline.ja.md) / [ADR 0039](adr/0039-pagination-fetch-boundary.ja.md) / [ADR 0052](adr/0052-performance-budget.ja.md); enforced via feature テストと `model/search-params` の単体テスト、`bundle-budget` の検査（route ごとの増分の上限）、ESLint `project-rules/no-internal-anchor`。
 
 - **`searchParams` は zod で検証し、URL のシリアライズ形式とデフォルト値を明示する。** **読めない値をデフォルトへ倒す画面は features 側のスキーマで読み**（`.catch()` / `safeParse`。手書きの条件列で代替しない）、**契約に照らして落とす画面は adapters の契約スキーマを通す**。**どちらを採るかは、倒した結果が画面の操作面に見えるかで決める** —— ページ番号は pagination が、範囲は選択 UI が現在値を示すので倒してよい。複数を選べる絞り込み条件は 1 つ外れても画面に出ず、倒すと絞り込んだつもりのユーザーが絞り込まれていない結果を見るので、倒さずに写せなかったことを出す。どちらでも**契約由来の範囲（上限・enum・書式）は adapters が公開するものを使い、features で書き直さない**。キー名は契約のものを使い、送る側で読み替えない。同じキーの繰り返しは、複数を選べる条件だけ並びとして残し、それ以外は未指定として扱う（`model/search-params.ts`）。動的セグメントの `params` も同じで、形まで確かめてから境界へ渡す —— 手で書き換えられる値であり、確かめずに渡すと契約が受け付けない文字列がそのまま外へ出る。
 - **契約に照らして写せなかった条件は、黙って落とさずに写せなかったことを出し、直せる導線を必ず添える。** URL はユーザーが直接編集できる入力であり、範囲外の値を黙って落としてデフォルトの一覧を出すと、絞り込んだつもりのユーザーが絞り込まれていない結果を見る。検証は取得の境界で行い、画面は写せなかったキーを受け取って表示を決めるだけにする。条件の呼び名は画面上の言葉へ直して出す。
@@ -361,7 +361,7 @@
 
 ## 性能
 
-> Rationale: [ADR 0052](adr/0052-performance-budget.ja.md); enforced via `bundle-budget` job（「遅延 JS」「合計 JS」の列と、route ごとの増分の上限）。
+> Rationale: [ADR 0052](adr/0052-performance-budget.ja.md); enforced via `bundle-budget` の検査（「遅延 JS」「合計 JS」の列と、route ごとの増分の上限）。
 
 - **`next/dynamic` は初期表示に不要で大きい client-only 機能に限る。** `ssr: false` は SSR が不可能な理由を持つ場合だけ使う。**隠れたまま DOM に残る器（tab）へ置くときは、開かれるまで mount しない** —— `next/dynamic` は mount で取りに行くので、そうしないと初期の一式から外しただけで、取得と実行は最初のレンダリングの直後に走る。移した先の量が見えるので、初期だけが減って合計が動かない変更として現れる。
 - **先に見える分の画像だけを先読みする。** 全件を先読みすると、画面外の画像が最初の表示と帯域を奪い合う。先読みする件数は、最も狭い器で最初の 1 行に収まる数に合わせる。

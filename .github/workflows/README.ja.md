@@ -86,16 +86,13 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
-| CI | `ci.yaml` | `static` / `report` / `ci-gate` | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。`ci-gate` は `static` と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
+| CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `ci-gate` | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。`ci-gate` は `static` と `app-build`、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
 | Lint | `lint.yaml` | `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
 | Typecheck | `typecheck.yaml` | `typecheck` | `tsc --noEmit` で型を検査する |
 | Test | `test.yaml` | `test` | アプリ本体（`src` / `docs-viewer` / `tokens` / `mocks`）の Vitest をカバレッジ 100% のハードゲートで実行し、octocov が coverage・差分・実行時間を PR へ報告する |
 | Scripts Check | `scripts-check.yaml` | `scripts-check` | 補助スクリプト（`scripts/**`）の Vitest をカバレッジ 100% で実行し、export と describe の 1:1 対応ゲートをリポジトリ全体へ掛ける |
-| Build | `build.yaml` | `build` | `next build` が通ることを検査する |
-| Bundle Budget | `bundle-budget.yaml` | `bundle-budget` | route ごとに browser が最初に読む client JS を測り、`performance-budget.yaml` の上限と base からの増分に照らす |
 | Dead Code | `dead-code.yaml` | `dead-code` | どのエントリポイントからも到達しない file / export / dependency を検出する。`src/components/**` はユーザーが使う面としてエントリポイントに宣言し、未使用を問わない |
-| Smoke | `smoke.yaml` | `smoke` | `next start` を起動し `/` が応答することを検査する |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | `build-storybook` が通ることを検査する。Vitest は story を直接 import するので addon やビルダーの解決までは見ず、`vrt` の build は「比較の前段」なので失敗が別の意味に読める。配信（`deploy-docs`）とは分けている |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | 使い捨てチェックアウトで 該当する事前セットアップを実行し、続けて同梱サンプルを破棄し、破棄後のツリーで整形・検査・build・test が通ることと、過不足・残留参照が無いことを検査する <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない。**起動するのは昇格 PR（base が `develop` / `staging` / `production`）と `workflow_dispatch` だけ**で、ほかの PR では起動しない <!-- boilerplate-only:line --> |
@@ -308,8 +305,7 @@ Node / pnpm などの供給は composite action [`../actions/setup-mise`](../act
 | --- | --- | --- |
 | `lint` / `md-lint` / `typecheck` / `test` / `scripts-check` | CI のみ | 見つかったものは後のコミットで直せるので、push の後に知っても失うものが無い。手元でも走らせれば同じ時間を 2 度使う |
 | `actions-pin` / `images-pin` / `egress-check` / `actions-comment-secret-lint` | pre-push + CI | GitHub は push されたバージョンのワークフローをすぐに走らせる。CI が報告する頃には、固定していない action や通信の許可リストが無い job がもう走っている |
-| `build` / `smoke` | CI のみ | `lint` などと同じ。加えてフルビルドは遅い |
-| `bundle-budget` | CI のみ | 同上。しかも base ブランチの build も要るため、手元では 2 回分かかる |
+| `app-build` | CI のみ | `lint` などと同じ。加えて、head と base で 2 回 build する |
 | `lighthouse` | CI のみ | 同上に加えて、画面数 × 試行回数だけブラウザーを回す。**PR では走らない**（下の「イベント駆動」を参照）。手元のエントリポイントは `make lighthouse` |
 | `dead-code` | CI のみ | 到達可能性はワークスペース全体を解決してから判定する。作業中のツリーでは書きかけの import が未使用として鳴り、hook で止めると押し切る癖が付く |
 | `purge-verify` | CI のみ | 破棄は取り消せないので、hook では走らせない。使い捨てチェックアウトを前提にした検査であり、手元のツリーで回すと作業中のサンプルが消える <!-- sample:line --> |
@@ -354,8 +350,8 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 | job | 外している範囲 |
 | --- | --- |
-| `bundle-budget` | ドキュメントと AI エージェント設定 + 絵にしか効かないもの（CSS / token / story / テスト） |
-| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `build` / `smoke` / `dead-code` | ドキュメントと AI エージェント設定だけ |
+| `app-build` の `bundle-budget` の step | ドキュメントと AI エージェント設定 + 絵にしか効かないもの（CSS / token / story / テスト） |
+| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `app-build` / `dead-code` | ドキュメントと AI エージェント設定だけ |
 | `storybook-build` | 同上 + Storybook のバンドルが一切 import しないもの |
 | `gen-drift` | 同上 + ジェネレータもその後の整形パスも、生成ディレクトリの変更に変えられないもの |
 | `sast` / `devskim` | ドキュメントと AI エージェント設定（+ SAST は `public/`） |
@@ -395,7 +391,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 ## PR コメント（検査ログ: upsert-pr-comment）
 
-coverage と `static` 以外の各 job は検査結果を即 fail させず、いったん capture して [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml) で PR コメントを upsert し、最後に fail-closed で落とす。
+coverage、`static`、`app-build` 以外の各 job は検査結果を即 fail させず、いったん capture して [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml) で PR コメントを upsert し、最後に fail-closed で落とす。
 
 - コメントは HTML マーカー（`<!-- lint-result -->` 等）で同定し、**同一 PR では増やさず更新する**。マーカーは job ごとに一意
 - **緑のときはコメントを作らない。** 呼び出し側が `status:` に判定を渡し、`success` のときだけ新規作成を抑止する。すべての job が毎回コメントを残すと、PR の会話は 20 件を超える「PASS」で埋まり、その中に混ざった 1 件の FAIL が読み手に届かない。**通知の価値は件数ではなく信号対雑音比**で決まる

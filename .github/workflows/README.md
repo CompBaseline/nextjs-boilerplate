@@ -87,16 +87,13 @@ or filter it down to a character set that cannot form markup before passing it (
 
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
-| CI | `ci.yaml` | `static` / `report` / `ci-gate` | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `report` starts only when there is a result to post or an earlier red comment to settle, and checks out the base. `ci-gate` gathers the result of `static` and of the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
+| CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `ci-gate` | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `app-build` builds the app once, and checks the render modes, the bundle size against base and the startup on that output, each as a step with its own verdict. `report` and `app-report` start only when there is a result to post or an earlier red comment to settle, and check out the base. `ci-gate` gathers the results of `static`, `app-build` and the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
 | Lint | `lint.yaml` | `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
 | Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
 | Test | `test.yaml` | `test` | Runs Vitest for the application itself (`src` / `docs-viewer` / `tokens` / `mocks`) with a 100% coverage hard gate, and octocov reports coverage, diff, and run time to the PR |
 | Scripts Check | `scripts-check.yaml` | `scripts-check` | Runs Vitest for the helper scripts (`scripts/**`) at 100% coverage, and applies the export-to-describe 1:1 gate across the whole repository |
-| Build | `build.yaml` | `build` | Checks that `next build` passes |
-| Bundle Budget | `bundle-budget.yaml` | `bundle-budget` | Measures, per route, the client JS the browser loads first, and compares it with the limits in `performance-budget.yaml` and the increase from base |
 | Dead Code | `dead-code.yaml` | `dead-code` | Detects files / exports / dependencies unreachable from any entry point. `src/components/**` is declared as an entry point, being the surface consumers use, and unused items there are not questioned |
-| Smoke | `smoke.yaml` | `smoke` | Starts `next start` and checks that `/` responds |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | Checks that `build-storybook` passes. Vitest imports stories directly so it does not reach addon or builder resolution, and the `vrt` build is "the stage before comparison", so its failure reads as something else. Kept separate from delivery (`deploy-docs`) |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | In a throwaway checkout, runs the preliminary setup step when present, purges the sample, and checks that formatting, checks, build, and test pass on the purged tree, and that nothing is missing or excess and no dangling references remain <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify. **It starts only on promotion PRs (base is `develop` / `staging` / `production`) and by `workflow_dispatch`**, and does not start on any other PR <!-- boilerplate-only:line --> |
@@ -309,8 +306,7 @@ CI is the authority for every check but one. [lefthook](../../.lefthook.yaml) ho
 | --- | --- | --- |
 | `lint` / `md-lint` / `typecheck` / `test` / `scripts-check` | CI only | A later commit fixes what they find, so nothing is lost by learning it after the push. Running them locally as well costs the same time twice |
 | `actions-pin` / `images-pin` / `egress-check` / `actions-comment-secret-lint` | pre-push + CI | GitHub runs the pushed version of a workflow at once. By the time CI reports, an unpinned action or a job without an egress allowlist has already run |
-| `build` / `smoke` | CI only | Same as `lint` and the others, and a full build is slow |
-| `bundle-budget` | CI only | Same as above. It also needs a build of the base branch, so locally it costs two builds |
+| `app-build` | CI only | Same as `lint` and the others. It also builds twice, the head and the base branch |
 | `lighthouse` | CI only | In addition to the above, it runs the browser screens × attempts times, **It does not run on PRs** (see "Event-Driven" below). The local entry is `make lighthouse` |
 | `dead-code` | CI only | Reachability is decided after resolving the whole workspace. In a work-in-progress tree, half-written imports sound as unused, and stopping on them in a hook builds a habit of pushing through |
 | `purge-verify` | CI only | Purging is irreversible, so it is not run in hooks. It is a check that assumes a throwaway checkout; run on the local tree it would delete the sample being worked on <!-- sample:line --> |
@@ -355,8 +351,8 @@ What is passed is a list of "**what cannot affect me**", not a list of what does
 
 | job | Excluded scope |
 | --- | --- |
-| `bundle-budget` | Documentation and AI agent configuration + what only affects pictures (CSS / tokens / stories / tests) |
-| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `build` / `smoke` / `dead-code` | Documentation and AI agent configuration only |
+| The `bundle-budget` step of `app-build` | Documentation and AI agent configuration + what only affects pictures (CSS / tokens / stories / tests) |
+| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `app-build` / `dead-code` | Documentation and AI agent configuration only |
 | `storybook-build` | Same as above + what the Storybook bundle never imports |
 | `gen-drift` | Same as above + what neither the generator nor the formatting pass after it can turn into a change in the generated directories |
 | `sast` / `devskim` | Documentation and AI agent configuration (+ `public/` for SAST) |
@@ -396,7 +392,7 @@ Only `deploy-docs` has `paths:`, and it **chooses the latter (removing it from t
 
 ## PR Comments (Check Logs: upsert-pr-comment)
 
-Every job other than coverage and `static` does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
+Every job other than coverage, `static` and `app-build` does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
 
 - A comment is identified by an HTML marker (`<!-- lint-result -->`, etc.), and **within the same PR it is updated rather than multiplied**. Markers are unique per job
 - **No comment is created when green.** The caller passes the verdict to `status:`, and new creation is suppressed only on `success`. If every job left a comment every time, the PR conversation would fill with 20+ "PASS" entries, and the one FAIL among them would not reach the reader. **The value of a notification is decided by signal-to-noise ratio, not by count**
