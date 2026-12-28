@@ -248,7 +248,7 @@ story 単位の visual regression の機構（撮る・比べる・撮り直す�
 
 ### `"use client"` の有無はレイヤーで決まらない
 
-`design-system` の実装 85 ファイルのうち、`"use client"` を持つものと持たないものはほぼ半々である。レイヤーが Client かどうかを決めているのではなく、**コンポーネントごとに native で足りるかどうか**が決めている。同じ概念に `<concept>-native` / `<concept>-client` の対があるのはそのためで、`select-native` は素の `select` を Server Component として描き、`select-client` は Radix の popup を client island で描く。**見た目が豊かに見える方を選ばない** —— 候補が静的で件数も固定なら native で、初期配置だけを理由に client へ寄せない（[`docs/rules.md`](../rules.ja.md)「UI コンポーネントと操作」）。
+`design-system` の実装 87 ファイルのうち、`"use client"` を持つものと持たないものはほぼ半々である。レイヤーが Client かどうかを決めているのではなく、**コンポーネントごとに native で足りるかどうか**が決めている。同じ概念に `<concept>-native` / `<concept>-client` の対があるのはそのためで、`select-native` は素の `select` を Server Component として描き、`select-client` は Radix の popup を client island で描く。**見た目が豊かに見える方を選ばない** —— 候補が静的で件数も固定なら native で、初期配置だけを理由に client へ寄せない（[`docs/rules.md`](../rules.ja.md)「UI コンポーネントと操作」）。
 
 ### `data-surface` を本文の内側に置くと、overlay だけデフォルトの系統で描かれる
 

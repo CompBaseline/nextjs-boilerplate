@@ -91,7 +91,7 @@ export function AdminProductCreateView({
   );
 
   return (
-    <form action={formAction} className="grid gap-8" onInput={dismiss}>
+    <form action={formAction} className="grid gap-8" onChange={dismiss}>
       <ProductFormFeedback
         dismissed={dismissed}
         idPrefix={idPrefix}
