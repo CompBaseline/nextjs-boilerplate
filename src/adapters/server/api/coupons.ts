@@ -19,6 +19,7 @@ import {
 import type { CouponBulkIssuePostRequest, CouponsPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient } from "../http/user-scoped-client";
+import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount, toCouponDiscountInput } from "./coupon-discount";
 import { toCouponScopeInput } from "./coupon-scope";
 
@@ -127,17 +128,17 @@ export async function readMyCartCoupons(): Promise<readonly CartCoupon[] | null>
  *
  * @param recipient - 発行先の利用者。退会していない人に限られる
  * @param draft - 発行する内容
- * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param send - 記録した送信。冪等キーを持ち、要求の行方を記録へ伝える
  */
 export async function issueCoupon(
   recipient: UserId,
   draft: CouponIssueDraft,
-  idempotencyKey: string,
+  send: RecordedSend,
 ): Promise<void> {
   await getUserScopedClient().request({
     path: "/v1/coupons",
     method: "POST",
-    headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       userId: recipient,
       discount: toCouponDiscountInput(draft.discount),
@@ -147,6 +148,7 @@ export async function issueCoupon(
       expiresAt: draft.expiresAt.toISOString(),
     } satisfies CouponsPostRequest,
     idempotent: true,
+    onAttempt: send.onAttempt,
     schema: PostCouponsResponse,
   });
 }
@@ -159,23 +161,24 @@ export async function issueCoupon(
  * なくバックエンドが確定した値です。
  *
  * @param draft - 共通して発行するクーポンの条件
- * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param send - 記録した送信。冪等キーを持ち、要求の行方を記録へ伝える
  * @returns 発行日時・期限・受給者数・発行枚数
  */
 export async function bulkIssueCoupons(
   draft: CouponBulkIssueDraft,
-  idempotencyKey: string,
+  send: RecordedSend,
 ): Promise<CouponBulkIssueResult> {
   const wire = await getUserScopedClient().request({
     path: "/v1/coupons/bulk-issue",
     method: "POST",
-    headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       discount: toCouponDiscountInput(draft.discount),
       scope: toCouponScopeInput(draft.scope),
       expiresAt: draft.expiresAt.toISOString(),
     } satisfies CouponBulkIssuePostRequest,
     idempotent: true,
+    onAttempt: send.onAttempt,
     keepsOpenOutcome: true,
     schema: PostCouponsBulkIssueResponse,
   });

@@ -239,6 +239,13 @@ The shape for placing an endpoint that, separately from authentication, entrusts
 - **Do not place it where the browser can read it.** Since that value is the only means of access, exposing it directly becomes a path
   to someone else's data.
 
+## Recording a submission before it is sent
+
+[`server/submission-record`](server/submission-record/README.md) keeps the record that
+[0083](../../docs/adr/0083-submission-record.md) requires, for the operations that meet its criteria. **The endpoint of such an operation takes a
+`RecordedSend` instead of an idempotency key.** Only that module can make one, so a call without a record does not compile. The client side of
+the report is `client/api/submissions.ts`.
+
 ## URL Budget
 
 **A request that carries conditions in its URL has a budget of one.** Every hop on the path — browser / CDN /
@@ -284,8 +291,8 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 
 ## Browser-Originated Fetch Endpoints
 
-`client/api/<resource>.ts` holds only the endpoints that call the same-origin BFF (`app/api/**`) with `request()` in
-[`client/http/request.ts`](client/http/request.ts), and the shape of the bodies a subscription carries
+`client/api/<resource>.ts` holds only the endpoints that call the same-origin BFF (`app/api/**`) with the functions in
+[`client/http/`](client/http), and the shape of the bodies a subscription carries
 ([0039](../../docs/adr/0039-pagination-fetch-boundary.md)).
 
 - **Write the validation schema by hand.** What this path receives is not the backend's response but the display shape the BFF built,
@@ -296,8 +303,12 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
   strings through JSON are restored here with `z.coerce.date()`.
 - **`client/` uses `zod/mini`.** `request()` accepts `zod/v4/core`'s `$ZodType`, so
   the flavour does not matter — if a shared layer required one flavour, callers' migration would stall on that one place.
-- **No endpoint carries a body.** Operations that create state from the browser belong to Server Actions. What passes here is only
-  fetches and argument-less `POST`s such as ticket issuance.
+- **`request()` carries no body.** Operations that create state in the backend from the browser belong to Server Actions. What passes through it is
+  only fetches and argument-less `POST`s such as ticket issuance. Apart from the telemetry reports, the one function that sends a body is `deliver()`: a report to this application
+  itself that must arrive even when the user leaves the page right after, so it sets `keepalive` and reads no response body.
+- **A yes-or-no question is asked with `holds()`.** It sends the premise in a header and reads only the status: `204` means it holds,
+  `412` means it does not, and any other status counts as a failure to find out. With no body to validate, the validation library stays
+  out of the bundle of a screen that needs nothing else from it.
 - **No timeout, retry or circuit breaking.** `adapters/server` holds those behind the BFF, and holding them here too
   would run two retries with separate accounting on the same request.
 - **Do not fold `401` / `403` / `404` into internal failures** ([0046](../../docs/adr/0046-error-handling.md)).

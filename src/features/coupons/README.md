@@ -3,7 +3,7 @@ imports-allowed: [model, components, adapters, capabilities, stores, errors, log
 forbidden: [features]
 test-requirement: [feature, component, unit]
 coverage-exclusions:
-  - "src/features/coupons/__mocks__/**"
+  - "src/features/coupons/claim-stage.fixture.tsx"
   - "src/features/coupons/coupons.fixture.ts"
 ---
 
@@ -50,17 +50,19 @@ operationIds used.
 | | code rejected (`422`) | `Features/Coupons/Wallet/ClaimForm/Rejected` |
 | | conflict (`409`) / unavailable, both holding the code until the outcome is known / unreadable request | `Features/Coupons/Wallet/ClaimForm/{InProgress,Unavailable,Malformed}` |
 | | narrow tier | `Features/Coupons/Wallet/ClaimForm/Mobile` |
+| Notice | an earlier claim, and a stopped one | `Features/Coupons/Wallet/ClaimRecord` |
 | Coupon list | all statuses / empty / long values / narrow tier | `Features/Coupons/Wallet/CouponList/{AllStates,Empty,LongValues,Mobile}` |
 | Submit button | enabled | `Features/Coupons/Wallet/SubmitButton/Default` |
 
-**The screen has no error state of its own.** A claim failure is shown beside the claim field, and a fetch failure is caught by the
-route's `error` boundary (`src/app/(shop)/mypage/coupons/error.tsx`).
+**The screen has no error state of its own.** A claim failure is shown beside the claim field, and a failure to fetch the list is
+caught inside the screen by `src/app/content-boundary.tsx`, so the heading and the notice of an earlier claim stay. Anything else goes
+to the route's `error` boundary (`error.tsx`).
 
 ## Structure
 
 | File | Role |
 | --- | --- |
-| `actions.ts` | The Server Action for claiming |
+| `submission-words.ts` | The wording of the notice about an earlier claim |
 | `form-names.ts` | The name of the field a claim carries. **Holds no validation** — the input needs only the spelling |
 | `form-state.ts` | The Server Action's return type |
 | `parse-claim-form.ts` | Extracts the code and the idempotency key from the submitted content |
@@ -68,12 +70,13 @@ route's `error` boundary (`src/app/(shop)/mypage/coupons/error.tsx`).
 | `facade/paths/` | The route this feature owns. **The entry My Page points at** |
 | `wallet/page-content.tsx` | Fetches the held coupons and assembles the screen |
 | `wallet/view.tsx` | The screen. Owns the breadcrumbs, and places the claim field above the list |
+| `wallet/ui/claim-record/` | The record of the claim and its notice. Placed by the route outside the content, so it stays when the list cannot be read |
 | `wallet/ui/claim-form/` | The claim field. A client island holding the input and the idempotency key |
 | `wallet/ui/submit-button/` | The claim control. Reads the sending state as a child of the `form` |
 | `wallet/ui/coupon-list/` | The held coupons with their status. Rows are for reading and are not pressable |
 | `wallet/ui/skeleton/` | Loading UI. Keeps the claim field's place so it does not move when the list arrives |
 | `coupons.fixture.ts` | Fixed held coupons read by stories and tests |
-| `__mocks__/actions.ts` | Replaces the Server Action in the catalog |
+| `claim-stage.fixture.tsx` | The record of a claim around a part, with a replaceable answer. Read by stories and tests |
 
 ## Kernel Dependencies
 
@@ -91,12 +94,13 @@ It also draws on other features' `facade/` — login (`auth`), and the My Page r
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `claimCouponAction` | `actions.ts` | `ActionState<void, "code">` | `refresh()`. Stays on the screen with a toast | A field message for an empty or rejected code (one wording, whatever the reason), or a message beside the form. If authentication has expired, `redirect` to login with this screen as the return destination |
+| `reserveClaimAction` / `sendClaimAction` / `endClaimAction` | `src/app/(shop)/mypage/coupons/actions.ts`, passed through props | `ActionState<void, "code">`, or why the claim was stopped | `refresh()`. Stays on the screen with a toast | A field message for an empty or rejected code (one wording, whatever the reason), or a message beside the form. If authentication has expired, `redirect` to login with this screen as the return destination |
 
 **An idempotency key is always attached, and it is renewed once a response settles the claim.** A claim cannot be undone, and one
 sent again under another key yields another coupon. The contract's `409` answers a claim still being processed under the same key, so
 the form declares that meaning to `useSubmissionKey`. After a `409`, an unavailable service or a network failure the same key is sent
-again, so a claim that went through whose response was lost is not claimed twice. After a success, a rejected code (`422`) or an
+again, so a claim that went through whose response was lost is not claimed twice. This holds after the screen was reopened as well,
+because the claim is recorded before it is sent ([0083](../../../docs/adr/0083-submission-record.md)). After a success, a rejected code (`422`) or an
 unreadable request (`400`) the next claim carries a new key. While the outcome is open the field is `readOnly` and says why, so the
 resend carries the code that was sent.
 
@@ -108,6 +112,7 @@ resend carries the code that was sent.
 - [ ] Sending again after a conflict, an unavailable service or a lost response carries the same idempotency key; after a success, a rejected code or an unreadable request, the key changes
 - [ ] While the outcome of a claim is open, the code cannot be edited and the field says why
 - [ ] A success clears the input and reports it in a toast; a failure keeps the input
+- [ ] The notice of an earlier claim stays when the list cannot be read
 
 ## Operations
 
@@ -115,10 +120,9 @@ resend carries the code that was sent.
   impossible to fix in verification
 - **The status says nothing about the cart.** 「未使用」 means the coupon itself is unused, not that the current cart can use it; the
   purchase procedure answers the latter with its own contract
-- **The code is sent as typed.** Whitespace and letter case are ignored by the contract, so normalizing here would be a second copy of a
-  rule the backend owns. Only an empty code is stopped, because it is always rejected — on pressing, with a message beside the field, never by disabling the button
-- **A lost response is not recovered by a mechanism.** When a claim's response never arrived, the user checks the list before claiming
-  again; the list is the only place a claim leaves a trace
+- **The code is sent without its surrounding whitespace, otherwise as typed.** The contract ignores letter case, so normalizing it here would be
+  a second copy of a rule the backend owns. An empty code is stopped because it is always rejected, and a code too long to be recorded because
+  it could not be settled later — both on pressing, with a message beside the field, never by disabling the button
 
 ## Related ADRs
 
@@ -127,3 +131,4 @@ resend carries the code that was sent.
 - [0035](../../../docs/adr/0035-mutation-result-notification.md) — A success that stays on the screen is reported in a toast
 - [0046](../../../docs/adr/0046-error-handling.md) — The route boundary receives a fetch failure
 - [0014](../../../docs/adr/0014-directory-structure.md) — Physical placement and co-location
+- [0083](../../../docs/adr/0083-submission-record.md) — A claim is recorded before it is sent

@@ -18,13 +18,12 @@ vi.mock("@/adapters/server/api/cart", () => ({ getMyCart }));
 vi.mock("@/adapters/server/api/users", () => ({ getMyProfile }));
 vi.mock("@/adapters/server/api/coupons", () => ({ readMyCartCoupons }));
 vi.mock("@/adapters/server/api/exchange-rates", () => ({ readReferenceAmount }));
-vi.mock("../actions", () => ({ placeOrderAction: vi.fn() }));
 
 import { formatMoney } from "@/model/money";
 
 import { CART_COUPONS, ORDERABLE_CART, PROFILE, SUBTOTAL_REFERENCE } from "../checkout.fixture";
+import { OrderStage } from "../order-stage.fixture";
 import { CheckoutConfirmPageContent } from "./page-content";
-import { PlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,21 +38,21 @@ beforeEach(() => {
 describe("CheckoutConfirmPageContent", () => {
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(await CheckoutConfirmPageContent(), {
-      wrapper: PlaceOrderSubmission,
+      wrapper: OrderStage,
     });
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("届け先と明細を組み立てる", async () => {
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     expect(screen.getByText("山田 太郎")).toBeVisible();
     expect(screen.getByText("ワイヤレスイヤホン")).toBeVisible();
   });
 
   it("小計の参考換算額を、小計の金額から引く", async () => {
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     expect(readReferenceAmount).toHaveBeenCalledWith(ORDERABLE_CART.subtotalAmount);
     expect(screen.getAllByRole("button", { name: "円で見る" })).toHaveLength(2);
@@ -61,10 +60,10 @@ describe("CheckoutConfirmPageContent", () => {
 
   it("画面を開くたびに別の鍵で送る", async () => {
     const { container: first } = render(await CheckoutConfirmPageContent(), {
-      wrapper: PlaceOrderSubmission,
+      wrapper: OrderStage,
     });
     const { container: second } = render(await CheckoutConfirmPageContent(), {
-      wrapper: PlaceOrderSubmission,
+      wrapper: OrderStage,
     });
 
     const keyOf = (container: HTMLElement) =>
@@ -77,7 +76,7 @@ describe("CheckoutConfirmPageContent", () => {
   it("参考換算額を引けなくても組み立てる", async () => {
     readReferenceAmount.mockResolvedValue(null);
 
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     expect(screen.queryByRole("button", { name: "円で見る" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "注文を確定する" })).toHaveLength(2);
@@ -103,7 +102,7 @@ describe("CheckoutConfirmPageContent", () => {
   it("候補ごとの値引き額を、受け取った額のまま出す", async () => {
     readMyCartCoupons.mockResolvedValue(CART_COUPONS);
 
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     for (const coupon of CART_COUPONS) {
       expect(screen.getByText(formatMoney(-coupon.discountAmount))).toBeVisible();
@@ -114,7 +113,7 @@ describe("CheckoutConfirmPageContent", () => {
   it("クーポンを読めなくても、使わずに注文できることを告げて組み立てる", async () => {
     readMyCartCoupons.mockResolvedValue(null);
 
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     expect(
       screen.getByText("クーポンを読み込めませんでした。クーポンを使わずに注文できます。"),
@@ -124,7 +123,7 @@ describe("CheckoutConfirmPageContent", () => {
 
   // ----- 使えるクーポンが無いとき -----
   it("使えるクーポンが無ければ、クーポンの欄を置かずに組み立てる", async () => {
-    render(await CheckoutConfirmPageContent(), { wrapper: PlaceOrderSubmission });
+    render(await CheckoutConfirmPageContent(), { wrapper: OrderStage });
 
     expect(screen.queryByRole("radiogroup", { name: "クーポン" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();

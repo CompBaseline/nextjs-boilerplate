@@ -35,3 +35,26 @@ export function parseClaimCouponForm(formData: FormData): ClaimCouponFormResult 
 
   return { ok: true, code: code.data, idempotencyKey: idempotencyKey.data };
 }
+
+/** 送信の記録に残す、コードの項目名。 */
+const CODE_CONTENT = "code";
+
+/**
+ * 送信の記録に残す、受け取りの内容を作る。
+ *
+ * @param code - 受け取り欄に入ったコード
+ * @returns 項目の名前と値
+ */
+export function claimContentOf(code: string): readonly (readonly [name: string, value: string])[] {
+  return [[CODE_CONTENT, code.trim()]];
+}
+
+/**
+ * 送信の記録から、受け取るコードを読む。
+ *
+ * @param content - 記録した項目
+ * @returns コード。項目が無ければ空文字列
+ */
+export function claimCodeOf(content: readonly (readonly [name: string, value: string])[]): string {
+  return new Map(content).get(CODE_CONTENT) ?? "";
+}

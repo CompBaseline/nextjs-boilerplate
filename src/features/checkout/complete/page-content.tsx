@@ -8,6 +8,7 @@ import type { Purchase } from "@/model/purchase/purchase";
 
 import type { RawSearchParams } from "@/model/search-params";
 import { withScreenSpan } from "@/observability/render-span";
+import { readCompletionNotice } from "./completion-notice";
 import { readPurchaseCode } from "./purchase-code";
 import { CheckoutCompleteView } from "./view";
 
@@ -60,6 +61,7 @@ export const CheckoutCompletePageContent = withScreenSpan(
 
     return (
       <CheckoutCompleteView
+        notice={await readCompletionNotice(searchParams, purchaseCode)}
         purchase={purchase}
         reference={await readReferenceAmount(purchase.totalAmount)}
       />

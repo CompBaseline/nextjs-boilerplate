@@ -109,3 +109,4 @@
 - [0080-agent-environment-loop.md](0080-agent-environment-loop.ja.md) - エージェント環境の改善をループにする（観測 → 改善 → 再計測 / 利用の型で判定する / 状態の 3 つの置き場）
 - [0081-development-window-as-feedback-unit.md](0081-development-window-as-feedback-unit.ja.md) - 開発のウィンドウをフィードバックの単位とする（セッション・コミット・PR を母数にしない理由 / 打刻が第一で記録は補完）
 - [0082-application-independence-from-ai.md](0082-application-independence-from-ai.ja.md) - アプリケーションは AI に依存しない（成立の条件にエージェントを置かない / 依存は開発の流れに閉じる / 経路に自分を置く道具を採らない）
+- [0083-submission-record.md](0083-submission-record.ja.md) - 二重に成立させてはいけない送信の記録（送る前に記録する / 足すだけで書き換えない / 同じキーで確定する / 画面が見せた後に消す / 古くなった画面を止める）

@@ -12,8 +12,13 @@ import type { ReferenceAmount } from "@/model/money";
 import type { Purchase } from "@/model/purchase/purchase";
 import { withScreenSpan } from "@/observability/render-span";
 
+import type { CompletionNotice } from "./completion-notice";
+import { CompletedHeading } from "./ui/completed-heading/completed-heading";
+
 /** `CheckoutCompleteView` の props。 */
 export type CheckoutCompleteViewProps = {
+  /** 記録する成立。証拠が無ければ null。 */
+  notice: CompletionNotice | null;
   /** 成立した購入。 */
   purchase: Purchase;
   /** 合計の参考換算額。読めなければ null。 */
@@ -32,12 +37,12 @@ export type CheckoutCompleteViewProps = {
  */
 export const CheckoutCompleteView = withScreenSpan(
   "features/checkout/complete/view",
-  ({ purchase, reference }: CheckoutCompleteViewProps) => {
+  ({ notice, purchase, reference }: CheckoutCompleteViewProps) => {
     return (
       <div className="flex flex-col gap-6">
         <p className="flex items-center gap-2 font-emphasis text-lg">
           <CircleCheckIcon aria-hidden="true" className="size-5 text-primary" />
-          ご注文ありがとうございます。
+          <CompletedHeading notice={notice}>ご注文ありがとうございます。</CompletedHeading>
         </p>
 
         <div className="grid items-start gap-6 lg:grid-cols-2">

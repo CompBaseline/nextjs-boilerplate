@@ -26,6 +26,15 @@ describe("classifyFailure", () => {
     ).toBe(true);
   });
 
+  // sample:begin
+  it("二重の成立の失敗も同じ種別へ入れ、置き場を名指しする", () => {
+    const kinds = classifyFailure("✘ 4 [chromium] › e2e/submissions/outcome.spec.ts:7:5");
+
+    expect(kinds.unretakable).toBe(true);
+    expect(composeNotes({ kinds, ...REVIEW })).toContain("二重の成立（`e2e/submissions/`）");
+  });
+  // sample:end
+
   it("公開面の失敗も同じ種別へ入れる", () => {
     expect(
       classifyFailure("✘ 3 [chromium] › e2e/metadata/public-surface.spec.ts:25:5").unretakable,
@@ -81,7 +90,7 @@ describe("composeNotes", () => {
     expect(notes).not.toContain("### 種別を判定できませんでした");
   });
 
-  it("撮り直しで直らない失敗には、3 つの置き場を名指しする", () => {
+  it("撮り直しで直らない失敗には、置き場を名指しする", () => {
     const notes = composeNotes({ kinds: { ...NONE, unretakable: true }, ...REVIEW });
 
     expect(notes).toContain("`e2e/maintenance/`");
