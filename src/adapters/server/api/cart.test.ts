@@ -252,6 +252,7 @@ describe("setMyCartItem", () => {
     await setMyCartItem(PRODUCT_ID, 1);
 
     expect(storeCartSession).not.toHaveBeenCalled();
+    expect(clearCartSession).not.toHaveBeenCalled();
   });
 
   it.each([
