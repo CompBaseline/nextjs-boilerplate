@@ -86,7 +86,7 @@
     "hast-util-sanitize": "5.0.2",
     "hast-util-to-jsx-runtime": "2.3.7",
     "input-otp": "1.5.0",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "next": "16.5.3",
     "pino": "10.4.0",
     "radix-ui": "1.8.1",
