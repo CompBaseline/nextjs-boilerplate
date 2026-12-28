@@ -6,14 +6,19 @@ import {
   BODY_SECTIONS,
   buildPrompt,
   containsQuote,
+  DROPPED_NOTICE,
   dropSecretSections,
   FINDING_KINDS,
+  findingIn,
   IMPROVEMENT_SECTION,
   issueLabels,
   kindLabels,
+  MODEL_ARGS,
   parseSections,
   parseSummary,
   readingGap,
+  UNWRITTEN_NOTICE,
+  withoutNotice,
 } from "./summarize";
 
 const OBSERVATION: Observation = {
@@ -27,6 +32,20 @@ const OBSERVATION: Observation = {
   interrupts: 1,
 };
 
+describe("MODEL_ARGS", () => {
+  // ----- 正常系 -----
+  it("道具も MCP も個人の設定も使わせず、会話を残さない", () => {
+    expect(MODEL_ARGS).toEqual([
+      "-p",
+      "--safe-mode",
+      "--tools",
+      "",
+      "--strict-mcp-config",
+      "--no-session-persistence",
+    ]);
+  });
+});
+
 describe("BODY_SECTIONS", () => {
   // ----- 正常系 -----
   it("週次が拾う節を含む", () => {
@@ -39,6 +58,49 @@ describe("IMPROVEMENT_SECTION", () => {
   it("節の一覧と綴りが一致する", () => {
     expect(BODY_SECTIONS.filter((section) => section === IMPROVEMENT_SECTION)).toHaveLength(1);
   });
+});
+
+describe("DROPPED_NOTICE", () => {
+  // ----- 正常系 -----
+  it("書かれなかった節の告知と区別できる", () => {
+    expect(DROPPED_NOTICE).not.toBe(UNWRITTEN_NOTICE);
+  });
+});
+
+describe("UNWRITTEN_NOTICE", () => {
+  // ----- 正常系 -----
+  it("モデルが書く「該当なし」と区別できる", () => {
+    expect(UNWRITTEN_NOTICE).not.toContain("該当なし");
+  });
+});
+
+describe("withoutNotice", () => {
+  // ----- 正常系 -----
+  it.each([DROPPED_NOTICE, UNWRITTEN_NOTICE])("先頭の告知文「%s」を外す", (notice) => {
+    expect(withoutNotice(notice)).toBe("");
+    expect(withoutNotice(`${notice}\n\n追記`)).toBe("追記");
+  });
+
+  it("「該当なし」と、告知文を文中で引いた本文は、そのまま返す", () => {
+    const quoted = `「${UNWRITTEN_NOTICE}」と出る節を減らす`;
+
+    expect(withoutNotice("該当なし")).toBe("該当なし");
+    expect(withoutNotice(quoted)).toBe(quoted);
+  });
+});
+
+describe("findingIn", () => {
+  // ----- 正常系 -----
+  it("中身のある節は、その本文を返す", () => {
+    expect(findingIn("手順を 1 つにする")).toBe("手順を 1 つにする");
+  });
+
+  it.each([undefined, "", "該当なし", "該当なし。根拠が無い", DROPPED_NOTICE, UNWRITTEN_NOTICE])(
+    "中身の無い節「%s」からは所見を返さない",
+    (section) => {
+      expect(findingIn(section)).toBeUndefined();
+    },
+  );
 });
 
 describe("FINDING_KINDS", () => {
