@@ -49,6 +49,20 @@ export async function runLabelGate(subject: Subject, ports: Ports): Promise<Conc
 }
 
 /**
+ * 1 回分の読み取りから分かったこと。
+ *
+ * - `stale`: 途中で待ったので、読んだラベルが古いかもしれない
+ * - `answered`: 結論が出た
+ * - `waiting`: 終わりを待つものがある
+ * - `settled`: 全部通っている。同じ `snapshot` が続けば `conclusion` が答えになる
+ */
+type Reading =
+  | { readonly kind: "stale" }
+  | { readonly kind: "answered"; readonly conclusion: Conclusion }
+  | { readonly kind: "waiting"; readonly unsettled: readonly string[] }
+  | { readonly kind: "settled"; readonly snapshot: string; readonly conclusion: Conclusion };
+
+/**
  * 計測が終わるまで読み直し、結論を出す。
  *
  * @param subject - 答える対象
@@ -62,56 +76,75 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
   let settled: string | null = null;
 
   for (;;) {
-    const requests = await untilRead(() => readLabels(subject.pullRequest, session));
-    const { pauses } = session;
-    const listing = await readCompleteListing(subject, session);
-    // 途中で待つと、その間に付いたラベルを知らないまま結論を出してしまう。
-    if (session.pauses !== pauses) {
+    const reading = await readMeasurements(subject, session);
+    if (reading.kind === "answered") return reading.conclusion;
+
+    if (reading.kind === "stale") {
       settled = null;
       continue;
     }
-
-    const { runs } = listing;
-    const { failed, pending, missing, judged } = judgeMeasurements(
-      runs,
-      listing.self,
-      subject.pullRequest,
-      requests,
-    );
-    if (failed.length > 0) {
-      return {
-        passed: false,
-        reason: `通っていない計測: ${describeRuns(failed)}。再実行して直したら、この検査も再実行してください`,
-      };
-    }
-
-    const unanswered = [describeRuns(pending), ...missing].filter(Boolean);
-    const unsettled =
-      unanswered.length > 0
-        ? unanswered
-        : await readMismatches(subject.headSha, listing, judged, session);
-    if (session.pauses !== pauses) {
+    if (reading.kind === "waiting") {
       settled = null;
+      ports.log(`待っています: ${reading.unsettled.join("、")}`);
+      await pause(pollInterval(ports.now() - startedAt), session);
       continue;
     }
 
-    const waiting = unsettled.length > 0;
-    const asked = requests.filter(wasAsked).map(({ label }) => label);
-    if (!waiting && asked.length === 0) {
+    if (reading.snapshot === settled) {
       ensureInTime(session);
-      return { passed: true, reason: "計測を頼むラベルはありません" };
+      return reading.conclusion;
     }
-
-    const snapshot = waiting ? null : fingerprint(judged);
-    if (snapshot !== null && snapshot === settled) {
-      ensureInTime(session);
-      return { passed: true, reason: `頼まれた計測は通っています: ${asked.join("、")}` };
-    }
-    settled = snapshot;
-
-    if (waiting) ports.log(`待っています: ${unsettled.join("、")}`);
-    await pause(waiting ? pollInterval(ports.now() - startedAt) : CONFIRM_INTERVAL, session);
+    settled = reading.snapshot;
+    await pause(CONFIRM_INTERVAL, session);
   }
+}
+
+/**
+ * ラベルと実行を 1 回読み、分かったことを返す。
+ *
+ * @param subject - 答える対象
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns 1 回分の読み取りから分かったこと
+ * @throws 時間切れのとき、読めないとき
+ */
+async function readMeasurements(subject: Subject, session: Session): Promise<Reading> {
+  const requests = await untilRead(() => readLabels(subject.pullRequest, session));
+  const { pauses } = session;
+  const listing = await readCompleteListing(subject, session);
+  // 途中で待つと、その間に付いたラベルを知らないまま結論を出してしまう。
+  if (session.pauses !== pauses) return { kind: "stale" };
+
+  const { failed, pending, missing, judged } = judgeMeasurements(
+    listing.runs,
+    listing.self,
+    subject.pullRequest,
+    requests,
+  );
+  if (failed.length > 0) {
+    const reason = `通っていない計測: ${describeRuns(failed)}。再実行して直したら、この検査も再実行してください`;
+    return { kind: "answered", conclusion: { passed: false, reason } };
+  }
+
+  const unanswered = [describeRuns(pending), ...missing].filter(Boolean);
+  if (unanswered.length > 0) return { kind: "waiting", unsettled: unanswered };
+
+  const mismatches = await readMismatches(subject.headSha, listing, judged, session);
+  if (session.pauses !== pauses) return { kind: "stale" };
+  if (mismatches.length > 0) return { kind: "waiting", unsettled: mismatches };
+
+  const asked = requests.filter(wasAsked).map(({ label }) => label);
+  if (asked.length === 0) {
+    ensureInTime(session);
+    const reason = "計測を頼むラベルはありません";
+    return { kind: "answered", conclusion: { passed: true, reason } };
+  }
+
+  const reason = `頼まれた計測は通っています: ${asked.join("、")}`;
+  return {
+    kind: "settled",
+    snapshot: fingerprint(judged),
+    conclusion: { passed: true, reason },
+  };
 }
 
 /**
