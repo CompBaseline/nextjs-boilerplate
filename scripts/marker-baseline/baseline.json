@@ -136,7 +136,7 @@
   "src/app/api/README.ja.md": 2,
   "src/app/api/README.md": 2,
   "src/app/api/auth/callback/route.test.ts": 23,
-  "src/app/api/auth/callback/route.ts": 18,
+  "src/app/api/auth/callback/route.ts": 19,
   "src/app/api/auth/login/route.test.ts": 4,
   "src/app/api/auth/login/route.ts": 1,
   "src/app/api/auth/logout/route.test.ts": 7,
