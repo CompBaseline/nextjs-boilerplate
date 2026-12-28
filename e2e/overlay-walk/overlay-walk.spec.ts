@@ -25,6 +25,10 @@ for (const { label, api } of MODES) {
         console.log(
           `[walk] ${info.project.name} / ${label} / ${name}: ${result.bad ?? "ok"}（bfcache ${result.restored}）`,
         );
+        for (const line of result.trail) {
+          console.log(`[trail] ${info.project.name} / ${label} / ${name}: ${line}`);
+        }
+
         expect(result.bad ?? "", result.done.join(" → ")).toBe("");
         expect(result.errors).toEqual([]);
       });

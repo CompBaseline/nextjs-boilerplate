@@ -61,6 +61,18 @@ export const KNOWN = {
     ["open", ["wall"]],
     ["backReplace", "b"],
   ],
+  "1-7 戻って 150 ms 後に push": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backPush", "b", 150],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 戻って 150 ms 後に replace": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backReplace", "b", 150],
+  ],
   "2-2 面を開いたまま別の文書へ": [
     ["push", "a"],
     ["open", ["side"]],
@@ -104,8 +116,8 @@ const see = (page) =>
 const SLOW_FORWARD = 400;
 
 /** 見えるものが続けて同じになるまで待つ。 */
-async function settled(page, slow) {
-  await page.waitForTimeout(slow ? SLOW_FORWARD + 400 : 180);
+async function settled(page, slow, after = 0) {
+  await page.waitForTimeout((slow ? SLOW_FORWARD + 400 : 180) + after);
   let last = "";
   let calm = 0;
   let now;
@@ -135,7 +147,7 @@ const flip = (page, names, on) =>
     [names, on, SHELL],
   );
 
-async function act(page, [name, arg], top, late) {
+async function act(page, [name, arg, after], top, late) {
   const url = typeof arg === "string" ? `${PREFIX}r/${arg}` : null;
   switch (name) {
     case "open":
@@ -179,11 +191,11 @@ async function act(page, [name, arg], top, late) {
           window.labOnPop = () => {
             window.labOnPop = undefined;
             const go = () => window.next.router[how](to);
-            wait ? setTimeout(go, 0) : go();
+            wait === null ? go() : setTimeout(go, wait);
           };
           history.back();
         },
-        [name === "backPush" ? "push" : "replace", url, late],
+        [name === "backPush" ? "push" : "replace", url, after ?? (late ? 0 : null)],
       );
     case "back":
       return page.evaluate(() => history.back());
@@ -211,7 +223,43 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
   await page.addInitScript((noKey) => {
     window.noKey = noKey;
-    addEventListener("popstate", () => window.labOnPop?.(), { capture: true });
+    // 起きた順を残す。落ちたときに、どこで移動が消えたかを記録から読むため。
+    const trail = [];
+    const from = performance.now();
+    const note = (text) => trail.push(`${Math.round(performance.now() - from)} ${text}`);
+    const mark = () => JSON.stringify(history.state?.overlayHistory ?? null);
+    window.labTrail = trail;
+    addEventListener(
+      "popstate",
+      () => {
+        note(`popstate ${location.pathname} ${mark()}`);
+        queueMicrotask(() => note(`popstate の直後の microtask: event=${window.event?.type}`));
+        window.labOnPop?.();
+      },
+      { capture: true },
+    );
+    for (const name of ["pushState", "replaceState", "go", "back"]) {
+      const original = History.prototype[name];
+      History.prototype[name] = function (...args) {
+        note(`${name} ${name === "go" ? args[0] : (args[2] ?? "")}`);
+        return original.apply(this, args);
+      };
+    }
+    const request = window.fetch;
+    window.fetch = (...args) => {
+      const url = String(args[0]?.url ?? args[0]).replace(location.origin, "");
+      note(`fetch ${url}`);
+      return request(...args).then(
+        (response) => {
+          note(`fetch 済 ${response.status} ${url}`);
+          return response;
+        },
+        (error) => {
+          note(`fetch 失敗 ${error} ${url}`);
+          throw error;
+        },
+      );
+    };
     addEventListener("pageshow", (e) => {
       if (e.persisted) console.log("lab:restored");
     });
@@ -231,6 +279,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   const env = { api };
   let model = begin();
   let bad = null;
+  let trail = [];
   const done = [];
   for (let i = 0; i < (given?.length ?? length) && bad === null; i++) {
     let op = given?.[i];
@@ -243,15 +292,19 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
           return r < 0;
         })?.[1] ?? list.at(-1)[1];
     }
+    // 前の画面へ着いたら終わる。その先には、比べる相手が無い。
+    if (given && op[0] === "back" && model.at === 0) break;
     const late = random() < 0.5;
     done.push(op.flat().join(" ") + (late && /^(back[PR]|resize)/.test(op[0]) ? "（遅）" : ""));
     await act(page, op, model.open.at(-1), late).catch((e) =>
       errors.push(`操作 ${op[0]}: ${String(e).slice(0, 200)}`),
     );
-    const result = step(model, op, await settled(page, slow), env);
-    if (result.bad) bad = result.bad;
-    else model = result.next;
+    const result = step(model, op, await settled(page, slow, op[2]), env);
+    if (result.bad) {
+      bad = result.bad;
+      trail = await page.evaluate(() => window.labTrail.slice(-40)).catch(() => []);
+    } else model = result.next;
   }
   await context.close();
-  return { bad, done, errors, restored };
+  return { bad, done, errors, restored, trail };
 }
