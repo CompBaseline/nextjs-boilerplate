@@ -256,7 +256,7 @@ On a PR that edits this workflow itself, only `build` runs as a self-check (`dep
 
 ## required status check
 
-[`../settings/rulesets/`](../settings/rulesets/), one ruleset per branch prefix, makes **the CI Checks group required**, and with `strict` requires the branch to be up to date. This is also the condition under which VRT holds — what is judged is the tree resulting from merging into base (`refs/pull/N/merge`), so passing a green result as is after base moved would put the baseline images out of step with "the tree that actually gets merged".
+[`../settings/rulesets/`](../settings/rulesets/), one ruleset per branch prefix, makes **`ci-gate` and `baseline-approval` required**, and with `strict` requires the branch to be up to date. `ci-gate` answers for the other checks; `baseline-approval` stands apart because it waits for a person. This is also the condition under which VRT holds — what is judged is the tree resulting from merging into base (`refs/pull/N/merge`), so passing a green result as is after base moved would put the baseline images out of step with "the tree that actually gets merged".
 
 **Only jobs that keep reporting their name on every PR may be registered.** Registering a context that is not reported blocks the PR forever ("Do not use `paths:` filters" below). `deploy-docs`'s `docs-build` is narrowed by `paths:` to changes to itself, so it is not registered.
 
@@ -451,7 +451,7 @@ can also only be decided by the side that holds the contract.
 
 | What | Default | Where to change |
 | --- | --- | --- |
-| The set of required checks and the protected branch names | [`../settings/rulesets/`](../settings/rulesets/) makes the CI Checks group required on every protected branch, with one file per branch prefix | Those files. Apply with `make branch-protection-apply`. The conditions for registration are [above](#required-status-check) |
+| The set of required checks and the protected branch names | [`../settings/rulesets/`](../settings/rulesets/) makes `ci-gate` and `baseline-approval` required on every protected branch, with one file per branch prefix | Those files. Apply with `make branch-protection-apply`. The conditions for registration are [above](#required-status-check) |
 | Labels | [`../settings/labels.json`](../settings/labels.json) | That file |
 | Optional scanners | When present, they skip scans whose prerequisites are missing | See [scanner setup](../../docs/get-started/setup-repository.md) for each prerequisite and how to remove the scanners |
 | Notification destination | `SLACK_WEBHOOK_URL`. If unset, delivery is skipped and it stays green | A repository secret. To replace the transport entirely, the last 2 steps of [`notify.yaml`](notify.yaml) and the callers' `secrets:` lines ([above](#notifications)) |

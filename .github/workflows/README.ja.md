@@ -255,7 +255,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 ## required status check
 
-[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **CI Checks 群を必須**にし、`strict` でブランチが最新であることを要求する。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
+[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **`ci-gate` と `baseline-approval` を必須**にし、`strict` でブランチが最新であることを要求する。ほかの検査の結果は `ci-gate` がまとめて答える。`baseline-approval` は人の承認を待つので、別に必須にする。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
 
 **登録してよいのは、すべての PR でその名前を報告し続ける job だけ。**報告されない context を登録すると PR は永久に止まる（下記「`paths:` フィルターを使わない」）。`deploy-docs` の `docs-build` は `paths:` で自分自身の変更に絞ってあるため登録しない。
 
@@ -450,7 +450,7 @@ coverage、`static`、`app-build` 以外の各 job は検査結果を即 fail �
 
 | 何を | デフォルト | 変更する箇所 |
 | --- | --- | --- |
-| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで CI Checks 群を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
+| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで `ci-gate` と `baseline-approval` を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
 | ラベル | [`../settings/labels.json`](../settings/labels.json) | 同ファイル |
 | 任意のスキャナ | 導入済みのスキャナは、前提条件を満たさない場合にスキャンをスキップする | スキャナごとの前提条件と撤去手順は [セットアップガイド](../../docs/get-started/setup-repository.ja.md) を参照 |
 | 通知の宛先 | `SLACK_WEBHOOK_URL`。未設定なら配送を飛ばして緑のまま | repository secret。transport ごと替えるなら [`notify.yaml`](notify.yaml) の後半 2 ステップと呼び出し側の `secrets:` 行（[上記](#通知)） |
