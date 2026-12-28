@@ -578,6 +578,7 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `submissions/` | 送信が二重に成立しないこと。成立を数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、ベースライン画像は撮らない <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | build・起動・後片付け。画面ごとの Core Web Vitals（`make lighthouse`）も同じ起動に相乗りする |
 
 ## spec が指す経路は、実在する route でなければならない
@@ -600,8 +601,8 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 <!-- sample:begin -->
 ## 同梱サンプルを破棄すると何が消えるか
 
-**消えるのは、確かめる相手が題材と一緒に居なくなる spec だけである。**該当するのは 13 本で、
-いずれも `journeys/` に居る。
+**消えるのは、確かめる相手が題材と一緒に居なくなる spec だけである。**該当するのは、
+`journeys/` の 13 本と、`submissions/` の全部である。
 
 | spec | 消える理由 |
 | --- | --- |
@@ -618,6 +619,7 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 | `journeys/coupons` | 経由するマイページ・クーポンの画面・受け取りの Server Action が、題材の画面そのものである |
 | `journeys/checkout-coupon` | 経由するカート・クーポンを選ぶ購入確認・確定の Server Action が、題材の画面そのものである |
 | `journeys/form-before-hydration` | 開くカートと発送の一覧、送信する Server Action が、題材の画面そのものである |
+| `submissions/` | 送る対象の購入、クーポンの受け取り、2 つのクーポン発行が、サンプルの画面そのもの |
 
 **残る spec は、残る画面しか指してはならない。**機構を見る spec（同意・CSP・別 origin・公開面・
 認証の前捌き）はどれも題材を要求していないので、入口（`/`）・停止画面・ログインのいずれかを

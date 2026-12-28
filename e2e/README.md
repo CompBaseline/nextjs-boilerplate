@@ -645,6 +645,7 @@ What matters on the capturing side.
 | `submissions/` | That a submission does not complete twice. **Runs in a separate startup** connected to a receiver that counts completions, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | Build, startup, teardown. Per-screen Core Web Vitals (`make lighthouse`) ride on the same startup |
 
 ## Paths a spec points at must be real routes
@@ -668,8 +669,8 @@ where routes without declarations and declarations without a target both fail ([
 <!-- sample:begin -->
 ## What disappears when the bundled sample is purged
 
-**Only specs whose subject disappears together with the sample disappear.** There are thirteen, all in
-`journeys/`.
+**Only specs whose subject disappears together with the sample disappear.** There are thirteen in
+`journeys/`, and everything in `submissions/`.
 
 | spec | Why it disappears |
 | --- | --- |
@@ -686,6 +687,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
 | `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
+| `submissions/` | The purchase, the coupon claim and the two coupon issues it submits are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry
