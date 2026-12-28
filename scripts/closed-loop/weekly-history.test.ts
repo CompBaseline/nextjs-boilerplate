@@ -8,6 +8,7 @@ function page(numbers: readonly number[], cursor: string | null, createdAt = CRE
   return JSON.stringify({
     data: {
       repository: {
+        nameWithOwner: "Owner/Repo",
         issues: {
           nodes: numbers.map((number) => ({
             number,
@@ -25,6 +26,7 @@ function page(numbers: readonly number[], cursor: string | null, createdAt = CRE
 }
 
 describe("fetchWeeklyHistory", () => {
+  // ----- 正常系 -----
   it("200件を超えた先のページから過去の所見も取得する", () => {
     const gh = vi
       .fn<(args: readonly string[]) => string>()
@@ -67,6 +69,49 @@ describe("fetchWeeklyHistory", () => {
     ]);
   });
 
+  it("投稿が 0 件でも、最後まで取得した履歴とする", () => {
+    expect(fetchWeeklyHistory("owner/repo", () => page([], null))).toEqual({
+      complete: true,
+      issues: [],
+    });
+  });
+
+  // ----- 異常系 -----
+  it.each(["owner/renamed", "moved/repo"])(
+    "GitHub が別の名前 %s で答えたら、名前を出さずに、origin を直すよう伝えて止まる",
+    (name) => {
+      const gh = vi.fn(() => page([12], "page-2").replace("Owner/Repo", name));
+      const result = fetchWeeklyHistory("owner/repo", gh);
+
+      expect(result).toEqual({
+        complete: false,
+        diagnostic: expect.stringContaining(
+          "origin の取得先と push 先を、いまの名前に直してください",
+        ),
+      });
+      expect(JSON.stringify(result)).not.toContain(name);
+      expect(gh).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("名前を毎ページ問い合わせ、2 ページ目で別の名前になっても止まる", () => {
+    const gh = vi
+      .fn<(args: readonly string[]) => string>()
+      .mockReturnValueOnce(page([12], "page-2"))
+      .mockReturnValueOnce(page([11], null).replace("Owner/Repo", "owner/renamed"));
+
+    expect(fetchWeeklyHistory("owner/repo", gh)).toEqual({
+      complete: false,
+      diagnostic: expect.stringContaining("いまの名前に直してください"),
+    });
+    for (const [args] of gh.mock.calls) {
+      const query = args.find((arg) => arg.startsWith("query="))?.replaceAll(/#.*/g, "");
+      expect(query).toMatch(
+        /repository\(\s*owner:\s*\$owner,\s*name:\s*\$repo\s*\)\s*\{\s*nameWithOwner\s+issues\(/,
+      );
+    }
+  });
+
   it("途中失敗では取得済みの範囲だけを知らせる", () => {
     const gh = vi
       .fn<(args: readonly string[]) => string>()
@@ -81,15 +126,11 @@ describe("fetchWeeklyHistory", () => {
     });
   });
 
-  it("GraphQL エラーと投稿0件を区別する", () => {
+  it("GraphQL エラーを、投稿 0 件と取り違えない", () => {
     expect(fetchWeeklyHistory("owner/repo", () => JSON.stringify({ errors: [{}] }))).toEqual({
       complete: false,
       diagnostic:
         "履歴取得が不完全です。1 ページ目を取得または検証できません。取得済み 0 件（取得範囲なし）。",
-    });
-    expect(fetchWeeklyHistory("owner/repo", () => page([], null))).toEqual({
-      complete: true,
-      issues: [],
     });
   });
 

@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { errorMessage } from "../lib/error-message.js";
 import { collectWindows, type MarksReader, toWorktreePaths } from "./marks-store.js";
+import { gitEnv } from "./remote.js";
 import { reportAll, reportTranscript, reportWindowObservation } from "./report.js";
 import { countEvents, neverInvoked } from "./transcript.js";
 import { readWindowObservation } from "./window-observation.js";
@@ -63,6 +64,7 @@ function workingTreeRoots(): readonly string[] {
       execFileSync("git", ["worktree", "list", "--porcelain"], {
         cwd: REPO_ROOT,
         encoding: "utf8",
+        env: gitEnv(process.env),
       }),
     );
   } catch {
