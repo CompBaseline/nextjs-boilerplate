@@ -406,6 +406,25 @@ describe("OnboardingView", () => {
     expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
   });
 
+  it("拒まれた後も選んだ都道府県を残し、押し直すとその値を送る", async () => {
+    const user = userEvent.setup();
+
+    registerAction.mockResolvedValue(
+      failedActionState({ formError: "入力内容を確認してください。", kind: ErrorKind.VALIDATION }),
+    );
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("入力内容を確認してください。");
+
+    expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
+
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
+
+    expect(registerAction.mock.calls[1]?.[1].get("prefecture")).toBe(PROFILE.prefecture);
+  });
+
   it("埋まっていない段からは進めない", () => {
     renderView();
 
