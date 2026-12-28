@@ -2,6 +2,8 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 
+import { KeepCheckedInput } from "../keep-checked-input";
+
 /** {@link RadioGroupNative} の props。 */
 export type RadioGroupNativeProps = ComponentProps<"fieldset">;
 
@@ -22,11 +24,17 @@ export type RadioGroupNativeItemProps = Omit<ComponentProps<"input">, "type">;
 /**
  * SSR first の native radio input。複数項目で同じ `name` を指定する。
  *
+ * @remarks
+ * `checked` を渡すと、form がリセットされても選択を残す。`defaultChecked` を渡すと、native と同じく
+ * 初期値へ戻る。
+ *
  * @see Storybook `Form/RadioGroupNative`
  */
 export function RadioGroupNativeItem({ className, ...props }: RadioGroupNativeItemProps) {
+  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+
   return (
-    <input
+    <Input
       className={cn(
         "aspect-square size-4 shrink-0 appearance-none rounded-full border border-input bg-background shadow-xs transition-[border-color,box-shadow] checked:border-[5px] checked:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-active focus-visible:shadow-glow-primary disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:ring-destructive/40",
         className,

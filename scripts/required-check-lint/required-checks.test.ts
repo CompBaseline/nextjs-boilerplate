@@ -339,11 +339,13 @@ describe("readWorkflowContexts", () => {
   });
 
   it.each([
+    ["run: node scripts/ci-gate/index.ts", true],
     ["run: pnpm exec tsx scripts/ci-gate", true],
     ["run: tsx ./scripts/ci-gate/index.ts", true],
     ["run: echo ok\n      - run: |\n          echo ok\n          tsx scripts/ci-gate", true],
     ["run: echo scripts/ci-gate", false],
     ["run: tsx scripts/ci-gate-report", false],
+    ["run: node scripts/ci-gate/index.test.ts", false],
     ["name: pnpm exec tsx scripts/ci-gate", false],
   ])("%s の step を持つ job が、ほかの結果を読むかを見分ける", (step, expected) => {
     const source = `on:\n  pull_request:\njobs:\n  ci-gate:\n    steps:\n      - ${step}\n`;

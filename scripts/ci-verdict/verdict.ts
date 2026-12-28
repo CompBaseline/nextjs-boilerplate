@@ -15,8 +15,11 @@ import {
   type Scan,
 } from "./answers.js";
 
-/** 承認のラベルが新しい run を始めるので、いちばん新しい run だけで決める workflow。 */
-export const APPROVAL_WORKFLOW = ".github/workflows/baseline-approval.yaml";
+/** どの run も初めから判断し直すので、飛ばされていない中でいちばん新しい run だけで決める workflow。 */
+export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
+  ".github/workflows/baseline-approval.yaml",
+  ".github/workflows/label-gate.yaml",
+]);
 
 /**
  * PR で走査をして、code scanning へ報告を送る workflow。
@@ -179,10 +182,10 @@ function runReasons({ runs, unowned, stale }: Reading, now: number): readonly st
  * @returns 選んだ run
  */
 function decisive(runs: readonly Run[]): readonly Run[] {
-  const approvals = runs.filter(({ workflow }) => workflow === APPROVAL_WORKFLOW);
-  const others = runs.filter(({ workflow }) => workflow !== APPROVAL_WORKFLOW);
+  const rejudged = runs.filter(({ workflow }) => REJUDGING_WORKFLOWS.has(workflow));
+  const others = runs.filter(({ workflow }) => !REJUDGING_WORKFLOWS.has(workflow));
 
-  return [...others, ...currentRuns(approvals)];
+  return [...others, ...currentRuns(rejudged)];
 }
 
 /**

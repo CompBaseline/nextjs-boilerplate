@@ -28,9 +28,11 @@ inputs:
       Reads the labels the pull request carries at the moment of asking (`pull-requests: read`).
       Required together with `label`.
 
-      Not the labels in the event: a run can wait for the one before it, and labels added
-      together arrive as separate events, so the list an event was sent with may lack the label
-      that asks for this check.
+      Asked in addition to the labels in the event. A run can wait for the one before it, and
+      labels added together arrive as separate events, so the event may lack the label that
+      asks for this check. Unless the run is the first one for a push, every label the pull
+      request ever carried counts too: the commit may already have a failed or cut-off run, and
+      standing down once the label is gone would pass without checking anything.
 
 outputs:
   run:
@@ -48,10 +50,12 @@ runs:
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
+        EVENT_ACTION: ${{ github.event.action }}
         BASE_REF: ${{ github.base_ref }}
         LABEL: ${{ inputs.label }}
         GH_TOKEN: ${{ inputs.github-token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
       run: |
         set -euo pipefail
 
@@ -84,10 +88,25 @@ runs:
         esac
 
         labels=''
+        if [ -n "${LABEL}" ]; then
+          labels="$(jq -r '.[]' <<< "${EVENT_LABELS}")"
+        fi
+
         # Not knowing is red: standing down here would report a success that checked nothing.
-        if [ -n "${LABEL}" ] && ! labels="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')"; then
-          echo "::error::check-trigger could not read the labels of this pull request."
-          exit 1
+        add_labels() {
+          local kind="$1" query="$2" listed
+          if ! listed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/${kind}?per_page=100" --jq "${query}")"; then
+            echo "::error::check-trigger could not read the ${kind} of this pull request."
+            exit 1
+          fi
+          labels+=$'\n'"${listed}"
+        }
+
+        if [ -n "${LABEL}" ]; then
+          add_labels labels '.[].name'
+          if [ "${EVENT_ACTION}" != synchronize ] || [ "${GITHUB_RUN_ATTEMPT}" != 1 ]; then
+            add_labels events '.[] | select(.event == "labeled") | .label.name'
+          fi
         fi
 
         while IFS= read -r wanted; do

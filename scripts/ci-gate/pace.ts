@@ -4,6 +4,9 @@ const SECOND = 1000;
 /** 起動からこの時間で結論が出なければ、赤で終える。job の `timeout-minutes` より短く保つ。 */
 export const DEADLINE = 25 * 60 * SECOND;
 
+/** 計測の workflow が終わるのを待つ期限。前後の job と、順番を待つ時間も含む。job の `timeout-minutes` より短く保つ。 */
+export const MEASUREMENT_DEADLINE = 60 * 60 * SECOND;
+
 /** 1 回の通信に許す時間。 */
 export const REQUEST_TIMEOUT = 30 * SECOND;
 

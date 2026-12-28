@@ -278,15 +278,17 @@ jobs:
           set -euo pipefail
 
           newest_run() {
+            local workflow="$1"
             bash -c "$GH_READ" gh-read \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
               | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
                 | select(.head_branch == $ref and .head_repository.full_name == $repo)][0] // empty
                 | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.updated_at)"'
           }
           step_down() {
+            local message="$1"
             echo 'act=false' >> "$GITHUB_OUTPUT"
-            echo "$1"
+            echo "$message"
             exit 0
           }
 
@@ -478,11 +480,12 @@ jobs:
           }
 
           defer() {
+            local output="$1" value="$2" message="$3"
             {
               echo "deferred=true"
-              echo "$1=$2"
+              echo "${output}=${value}"
             } >> "$GITHUB_OUTPUT"
-            echo "⏸️ $3: $2"
+            echo "⏸️ ${message}: ${value}"
             exit 0
           }
 

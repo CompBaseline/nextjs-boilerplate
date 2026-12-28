@@ -2,14 +2,13 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import type { ProductFormState } from "../form-state";
 import { AdminProductCreateView } from "./view";
 
 // 申告の宛先は器で、器が何を見張っているかは `NavigationGuard` へ渡る `when` に現れる。
@@ -62,12 +61,17 @@ beforeEach(() => {
 });
 
 const CATEGORY_OPTIONS = [{ value: "category-1", label: "電子機器" }];
-const STATUS_OPTIONS = [{ value: "status-1", label: "在庫あり" }];
+const STATUS_OPTIONS = [
+  { value: "status-1", label: "在庫あり" },
+  { value: "status-2", label: "予約受付中" },
+];
 
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
 
-function renderView(createAction: () => Promise<ProductFormState> = idle) {
+type CreateAction = ComponentProps<typeof AdminProductCreateView>["createAction"];
+
+function renderView(createAction: CreateAction = idle) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductCreateView
@@ -200,6 +204,59 @@ describe("AdminProductCreateView", () => {
     await userEvent.click(screen.getByRole("button", { name: "登録する" }));
 
     expect(await screen.findByRole("link", { name: /価格/ })).toBeInTheDocument();
+  });
+
+  it("開いて最初に選んだ分類を、そのまま残す", async () => {
+    renderView();
+
+    await userEvent.selectOptions(screen.getByLabelText("分類"), "category-1");
+
+    expect(screen.getByLabelText("分類")).toHaveValue("category-1");
+  });
+
+  it("失敗した後も選んだ分類と状態を残し、押し直すとその値を送る", async () => {
+    const createAction = vi.fn<CreateAction>(() =>
+      Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })),
+    );
+
+    renderView(createAction);
+    await fillBasics();
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.selectOptions(screen.getByLabelText("状態"), "status-1");
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+    await userEvent.click(screen.getByRole("button", { name: "登録する" }));
+    await screen.findByText("失敗しました。");
+
+    expect(screen.getByLabelText("分類")).toHaveValue("category-1");
+    expect(screen.getByLabelText("状態")).toHaveValue("status-1");
+
+    await userEvent.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(createAction).toHaveBeenCalledTimes(2));
+
+    const sent = createAction.mock.calls[1]?.[1];
+
+    expect(sent?.get("categoryId")).toBe("category-1");
+    expect(sent?.get("statusId")).toBe("status-1");
+  });
+
+  it("失敗した後に段を戻って選び直すと、直前の結果を下げ、選んだ値を残す", async () => {
+    renderView(() => Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })));
+
+    await fillBasics();
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.selectOptions(screen.getByLabelText("状態"), "status-1");
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+    await userEvent.click(screen.getByRole("button", { name: "登録する" }));
+    await screen.findByText("失敗しました。");
+    await userEvent.click(screen.getByRole("button", { name: "戻る" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "状態" }), "status-2");
+
+    expect(screen.queryByText("失敗しました。")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "状態" })).toHaveValue("status-2");
   });
 
   it("a11y 自動検査に違反しない", async () => {
