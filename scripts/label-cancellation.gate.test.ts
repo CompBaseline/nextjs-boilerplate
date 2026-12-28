@@ -113,6 +113,7 @@ describe("check-trigger", () => {
         GITHUB_REPOSITORY: "owner/repo",
         GITHUB_RUN_ATTEMPT: "1",
         EVENT_NAME: "pull_request",
+        EVENT_ACTION: "synchronize",
         BASE_REF: "release/v1.0.0",
         PR_NUMBER: "7",
         EVENT_LABELS: "[]",
@@ -128,6 +129,7 @@ describe("check-trigger", () => {
   // ----- 正常系 -----
   it("読む PR と token を、起動した PR と渡された入力から取る", () => {
     expect(action.runs.steps[0]?.env).toMatchObject({
+      EVENT_ACTION: `\${{ github.event.action }}`,
       LABEL: `\${{ inputs.label }}`,
       GH_TOKEN: `\${{ inputs.github-token }}`,
       PR_NUMBER: `\${{ github.event.pull_request.number }}`,
@@ -148,14 +150,18 @@ exit 0`;
     expect(decide("echo Run-A11y")).toEqual({ status: 0, run: "true" });
   });
 
-  describe("再実行", () => {
-    /** 履歴だけを返す `gh`。`--jq` の式は本物の `jq` で当てる。 */
+  describe.each([
+    ["再実行", { GITHUB_RUN_ATTEMPT: "2" }],
+    ["ラベルで始まった実行", { EVENT_ACTION: "labeled" }],
+    ["開き直しで始まった実行", { EVENT_ACTION: "reopened" }],
+  ])("%s", (_started, again) => {
+    /** いまのラベルは空で、履歴だけを返す `gh`。`--jq` の式は本物の `jq` で当てる。 */
     const history = (...events: readonly (readonly [string, string])[]): string => {
       const page = JSON.stringify(events.map(([event, name]) => ({ event, label: { name } })));
-      return `[[ "$*" == *"repos/owner/repo/issues/7/events"* && "$*" == *--paginate* ]] || exit 1
+      return `[[ "$*" == *"repos/owner/repo/issues/7/labels"* ]] && exit 0
+[[ "$*" == *"repos/owner/repo/issues/7/events"* && "$*" == *--paginate* ]] || exit 1
 jq -r "\${@: -1}" <<< '${page}'`;
     };
-    const again = { GITHUB_RUN_ATTEMPT: "2" };
 
     it.each([
       [
@@ -185,8 +191,18 @@ jq -r "\${@: -1}" <<< '${page}'`;
     });
 
     it("履歴を読めなければ、見送りの緑にせず落ちる", () => {
-      expect(decide("echo run-a11y; exit 1", again)).toEqual({ status: 1, run: undefined });
+      const gh = `[[ "$*" == *"/labels"* ]] && exit 0
+echo run-a11y; exit 1`;
+
+      expect(decide(gh, again)).toEqual({ status: 1, run: undefined });
     });
+  });
+
+  it("push の初回は、外されたラベルでは走らせない", () => {
+    const gh = `[[ "$*" == *"/events"* ]] && echo run-a11y
+exit 0`;
+
+    expect(decide(gh)).toEqual({ status: 0, run: "false" });
   });
 
   it("起動したときに付いていたラベルなら、外された後でも走らせる", () => {

@@ -174,7 +174,7 @@ describe("runGate", () => {
     const ports = world(listing(SELF, RUNNING), listing(SELF, raw()));
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: true });
-    expect(ports.lines).toEqual(["待っています: Lint（実行中）"]);
+    expect(ports.lines).toEqual(["待っています: Lint #1（実行中）"]);
     expect(ports.elapsed()).toBe(20_000 + CONFIRM_INTERVAL);
   });
 
@@ -206,7 +206,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Lint（failure）",
+      reason: "通っていない workflow: Lint #1（failure）",
     });
   });
 
@@ -221,7 +221,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Lint（failure）",
+      reason: "通っていない workflow: Lint #1（failure）",
     });
     expect(ports.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2"]);
   });
@@ -275,7 +275,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Lint（failure）",
+      reason: "通っていない workflow: Lint #1（failure）",
     });
     expect(ports.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2", "page=1"]);
   });
@@ -311,7 +311,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, world(listing(SELF, RUNNING, red)))).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Test（failure）",
+      reason: "通っていない workflow: Test #1（failure）",
     });
   });
 
@@ -360,7 +360,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: CI（failure）",
+      reason: "通っていない workflow: CI #6（failure）",
     });
     expect(listings(ports)).toHaveLength(4);
   });

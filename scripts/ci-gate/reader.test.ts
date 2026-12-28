@@ -354,7 +354,13 @@ describe("describeRuns", () => {
   it("名前と結論を並べ、終わっていないものは実行中と書く", () => {
     const runs = [run({ conclusion: "failure" }), run({ name: "Test", conclusion: null })];
 
-    expect(describeRuns(runs)).toBe("Lint（failure）、Test（実行中）");
+    expect(describeRuns(runs)).toBe("Lint #1（failure）、Test #1（実行中）");
+  });
+
+  it("再実行は、何度目の試行かも書く", () => {
+    const retried = run({ runNumber: 8, attempt: 2, conclusion: "cancelled" });
+
+    expect(describeRuns([retried])).toBe("Lint #8（cancelled、2 回目の試行）");
   });
 });
 

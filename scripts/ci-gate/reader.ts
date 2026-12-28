@@ -275,11 +275,20 @@ export async function pause(milliseconds: number, session: Session): Promise<voi
 /**
  * 実行の並びを 1 行にする。
  *
+ * @remarks
+ * 同じ workflow の実行が並ぶことがあるので、どれを再実行するかが分かるように番号を付けます。
+ *
  * @param runs - 実行
- * @returns 名前と結論の並び
+ * @returns 名前、番号、結論、再実行なら何度目の試行か、の並び
  */
 export function describeRuns(runs: readonly Run[]): string {
-  return runs.map(({ name, conclusion }) => `${name}（${conclusion ?? "実行中"}）`).join("、");
+  return runs
+    .map((run) => {
+      const retried = run.attempt > 1 ? `、${run.attempt} 回目の試行` : "";
+
+      return `${run.name} #${run.runNumber}（${run.conclusion ?? "実行中"}${retried}）`;
+    })
+    .join("、");
 }
 
 /**

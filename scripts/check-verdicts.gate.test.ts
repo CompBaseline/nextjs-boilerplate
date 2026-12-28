@@ -234,7 +234,7 @@ describe("ci-gate の終了コード", () => {
   it("ほかの workflow が落ちていれば 1 で終える", async () => {
     expect(await gate("success", "failure")).toEqual({
       status: 1,
-      output: expect.stringContaining("通っていない workflow: workflow 2（failure）"),
+      output: expect.stringContaining("通っていない workflow: workflow 2 #1（failure）"),
       urls: [LISTING],
     });
   });
@@ -256,7 +256,7 @@ describe("ci-gate の終了コード", () => {
   it("ラベルの計測が落ちていれば 1 で終える", async () => {
     expect(await labelGate("failure")).toEqual({
       status: 1,
-      output: expect.stringContaining("通っていない計測: workflow 2（failure）"),
+      output: expect.stringContaining("通っていない計測: workflow 2 #1（failure）"),
       urls: [LABELS, EVENTS, LISTING],
     });
   });

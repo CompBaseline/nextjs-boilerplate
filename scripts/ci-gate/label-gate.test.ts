@@ -111,8 +111,8 @@ function world(...moments: Moment[]): World {
 
 const asked = { labels: ["run-a11y"], events: [labeled("run-a11y")] };
 
-const FAILED =
-  "通っていない計測: Accessibility（failure）。再実行して直したら、この検査も再実行してください";
+const failedAs = (runNumber: number): string =>
+  `通っていない計測: Accessibility #${runNumber}（failure）。再実行して直したら、この検査も再実行してください`;
 
 describe("runLabelGate", () => {
   // --- 正常系 -------------------------------------------------------
@@ -141,7 +141,7 @@ describe("runLabelGate", () => {
     });
     expect(ports.lines).toEqual([
       "待っています: run-a11y",
-      "待っています: Accessibility（実行中）",
+      "待っています: Accessibility #2（実行中）",
     ]);
     expect(ports.elapsed()).toBe(40_000 + CONFIRM_INTERVAL);
   });
@@ -156,7 +156,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: FAILED,
+      reason: failedAs(3),
     });
   });
 
@@ -249,7 +249,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: FAILED,
+      reason: failedAs(1),
     });
   });
 
@@ -262,7 +262,7 @@ describe("runLabelGate", () => {
     );
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: false });
-    expect(ports.lines).toEqual(["待っています: Accessibility（実行中）"]);
+    expect(ports.lines).toEqual(["待っています: Accessibility #2（実行中）"]);
   });
 
   it("計測が一覧に出る前にラベルが外れても、出て終わるまで待ち、落ちれば赤にする", async () => {
@@ -276,11 +276,11 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: FAILED,
+      reason: failedAs(2),
     });
     expect(ports.lines).toEqual([
       "待っています: run-a11y",
-      "待っています: Accessibility（実行中）",
+      "待っています: Accessibility #2（実行中）",
     ]);
   });
 
@@ -334,7 +334,10 @@ describe("runLabelGate", () => {
       { ...moment, runs: [DONE, failed] },
     );
 
-    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({ passed: false, reason: FAILED });
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: failedAs(3),
+    });
     expect(ports.lines).toEqual(["待っています: 一覧に無い実行（suite 3）"]);
   });
 
@@ -369,7 +372,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, troubled)).resolves.toEqual({
       passed: false,
-      reason: FAILED,
+      reason: failedAs(3),
     });
   });
 

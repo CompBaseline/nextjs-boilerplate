@@ -30,9 +30,9 @@ inputs:
 
       Asked in addition to the labels in the event. A run can wait for the one before it, and
       labels added together arrive as separate events, so the event may lack the label that
-      asks for this check. A re-run reads every label the pull request ever carried instead of
-      the current ones: otherwise removing the label and re-running a failed run would pass
-      without checking anything.
+      asks for this check. Unless the run is the first one for a push, every label the pull
+      request ever carried counts too: the commit may already have a failed or cut-off run, and
+      standing down once the label is gone would pass without checking anything.
 
 outputs:
   run:
@@ -50,6 +50,7 @@ runs:
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
+        EVENT_ACTION: ${{ github.event.action }}
         BASE_REF: ${{ github.base_ref }}
         LABEL: ${{ inputs.label }}
         GH_TOKEN: ${{ inputs.github-token }}
@@ -91,19 +92,22 @@ runs:
           labels="$(jq -r '.[]' <<< "${EVENT_LABELS}")"
         fi
 
-        path=labels
-        names='.[].name'
-        if [ "${GITHUB_RUN_ATTEMPT}" != 1 ]; then
-          path=events
-          names='.[] | select(.event == "labeled") | .label.name'
-        fi
-
         # Not knowing is red: standing down here would report a success that checked nothing.
-        if [ -n "${LABEL}" ] && ! listed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/${path}?per_page=100" --jq "${names}")"; then
-          echo "::error::check-trigger could not read the ${path} of this pull request."
-          exit 1
+        add_labels() {
+          local listed
+          if ! listed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/$1?per_page=100" --jq "$2")"; then
+            echo "::error::check-trigger could not read the $1 of this pull request."
+            exit 1
+          fi
+          labels+=$'\n'"${listed}"
+        }
+
+        if [ -n "${LABEL}" ]; then
+          add_labels labels '.[].name'
+          if [ "${EVENT_ACTION}" != synchronize ] || [ "${GITHUB_RUN_ATTEMPT}" != 1 ]; then
+            add_labels events '.[] | select(.event == "labeled") | .label.name'
+          fi
         fi
-        labels+=$'\n'"${listed:-}"
 
         while IFS= read -r wanted; do
           [ -n "${wanted}" ] || continue
