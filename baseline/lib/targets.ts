@@ -5,8 +5,7 @@
 // 数え方ごとに分かれる（[vrt](../../vrt/lib/expected-baselines.ts) /
 // [e2e](../../e2e/lib/screen-baselines.ts)）が、その逆は区画割りだけで決まるのでここが持つ。
 
-import { EXTENSION } from "./orphans";
-import { SCREEN_AREA } from "./store";
+import { EXTENSION, SCREEN_AREA } from "./store";
 
 /** 消えた画像を表す状態。`git diff --name-status` が行頭に置く。 */
 const DELETED = "D";

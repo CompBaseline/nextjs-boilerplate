@@ -15,7 +15,14 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { collectWindows, type MarksReader, toWorktreePaths } from "./marks-store";
+import {
+  collectWindows,
+  type MarksReader,
+  readableWindows,
+  toEpochs,
+  toWorktreePaths,
+  unlistedNotice,
+} from "./marks-store";
 
 /** 作業ツリー → 窓 id → 打刻名 → 中身、を持つ作り物の読み手。 */
 function readerOf(tree: Record<string, Record<string, Record<string, string>>>): MarksReader {
@@ -83,14 +90,14 @@ describe("toWorktreePaths", () => {
       "",
       "worktree /b",
       "bare",
-    ].join("\n");
+    ].join("\0");
 
     expect(toWorktreePaths(stdout)).toEqual(["/a", "/b"]);
   });
 
   // ----- 異常系 -----
   it("知らない行が増えても 0 件へ縮退しない", () => {
-    expect(toWorktreePaths(["未知の行", "worktree /a", "もっと未知の行"].join("\n"))).toEqual([
+    expect(toWorktreePaths(["未知の行", "worktree /a", "もっと未知の行"].join("\0"))).toEqual([
       "/a",
     ]);
   });
@@ -99,8 +106,25 @@ describe("toWorktreePaths", () => {
     expect(toWorktreePaths("")).toEqual([]);
   });
 
-  it("パスが空の行を落とす", () => {
-    expect(toWorktreePaths("worktree   \nworktree /a")).toEqual(["/a"]);
+  it("パスの空白と改行を削らない", () => {
+    expect(toWorktreePaths("worktree /a \0worktree /b\nc\0")).toEqual(["/a ", "/b\nc"]);
+  });
+
+  it("パスが空の項目を落とす", () => {
+    expect(toWorktreePaths("worktree \0worktree /a\0")).toEqual(["/a"]);
+  });
+});
+
+describe("toEpochs", () => {
+  // ----- 正常系 -----
+  it("整数の行を、書かれた順の並びにする", () => {
+    expect(toEpochs("120\n110\n")).toEqual([120, 110]);
+  });
+
+  // ----- 異常系 -----
+  it("読めない行を落とし、読める行だけを残す", () => {
+    expect(toEpochs("x\n\n 110 \n")).toEqual([110]);
+    expect(toEpochs("x\n")).toEqual([]);
   });
 });
 
@@ -358,5 +382,56 @@ describe("collectWindows", () => {
 
   it("窓が 1 つも無い作業ツリーを空にする", () => {
     expect(collectWindows(["/a", "/b"], readerOf({}))).toEqual([]);
+  });
+});
+
+describe("readableWindows", () => {
+  const tree = {
+    "/a": { "w3-c": { openedAt: "3" }, "w1-a": { openedAt: "1" } },
+    "/b": { "w2-b": { openedAt: "2" }, "w1-a": { openedAt: "9" } },
+  };
+
+  // ----- 正常系 -----
+  it("すべての打刻を読めれば、窓を開いた順に並べ、読めない窓を空にする", () => {
+    const { windows, broken } = readableWindows(["/a", "/b"], readerOf(tree));
+
+    expect(windows.map(({ id }) => id)).toEqual(["w1-a", "w1-a", "w2-b", "w3-c"]);
+    expect(broken).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it("1 つの作業ツリーで読めない窓は、どの作業ツリーの分も除き、ID を 1 度だけ返す", () => {
+    const base = readerOf(tree);
+    const { windows, broken } = readableWindows(["/a", "/b"], {
+      ...base,
+      readMark: (root, id, name) => {
+        if (root === "/a" && id === "w1-a") throw new TypeError("読めない");
+
+        return base.readMark(root, id, name);
+      },
+    });
+
+    expect(windows.map(({ id }) => id)).toEqual(["w2-b", "w3-c"]);
+    expect(broken).toEqual(["w1-a"]);
+  });
+
+  it("置き場を読めない作業ツリーを数え、ほかの作業ツリーの窓は集める", () => {
+    const reader = readerOf({ "/a": { "w1-a": { openedAt: "1\n" } } });
+    const result = readableWindows(["/x", "/a", "/y"], {
+      ...reader,
+      listWindowIds: (root) => {
+        if (root !== "/a") throw new TypeError("読めない");
+
+        return reader.listWindowIds(root);
+      },
+    });
+
+    expect(result).toMatchObject({ windows: [{ id: "w1-a" }], broken: [], unlisted: 2 });
+  });
+});
+
+describe("unlistedNotice", () => {
+  it("数と、確かめる所を伝える", () => {
+    expect(unlistedNotice(2)).toMatch(/作業ツリー: 2 つ（tmp\/closed-loop\/marks/);
   });
 });

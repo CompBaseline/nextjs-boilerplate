@@ -11,7 +11,7 @@ import { COUPON_SCOPE_FORM_NAMES } from "../../coupon-scope";
 import { ISSUE_CONFIRMED_VALUE, ISSUE_FORM_NAMES } from "./form-names";
 import { ISSUE_TARGET_LOST_MESSAGE } from "./form-state";
 import { ISSUE_EXPIRES_AT_MISSING_MESSAGE } from "./issue-rules";
-import { parseIssueForm } from "./parse-issue-form";
+import { issueContentOf, parseIssueContent, parseIssueForm } from "./parse-issue-form";
 
 const USER_ID = "0195f0c2-0000-7000-8000-000000000001";
 const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-8000-0000000000aa";
@@ -155,5 +155,41 @@ describe("parseIssueForm", () => {
       recipient: USER_ID,
       formError: ISSUE_TARGET_LOST_MESSAGE,
     });
+  });
+});
+
+describe("issueContentOf", () => {
+  it("宛先と発行する内容の項目だけを、空の項目と確認の合図とキーを除いて取り出す", () => {
+    expect(Object.fromEntries(issueContentOf(formData({ usableFrom: "" })))).toEqual({
+      [ISSUE_FORM_NAMES.userId]: USER_ID,
+      [ISSUE_FORM_NAMES.expiresAt]: "2026-12-31T14:59:00.000Z",
+      [ISSUE_FORM_NAMES.minPurchaseAmount]: "50",
+      [COUPON_DISCOUNT_FORM_NAMES.kind]: "flat",
+      [COUPON_DISCOUNT_FORM_NAMES.value]: "5",
+      [COUPON_SCOPE_FORM_NAMES.kind]: "category",
+      [COUPON_SCOPE_FORM_NAMES.categoryId]: CATEGORY_ID,
+    });
+  });
+});
+
+describe("parseIssueContent", () => {
+  // ----- 正常系 -----
+  it("記録した項目から、送ったときと同じ宛先と発行する内容を読む", () => {
+    const sent = parseIssueForm(formData());
+
+    if (!sent.ok) throw new Error("送った内容を読めません");
+
+    expect(parseIssueContent(issueContentOf(formData()))).toEqual({
+      recipient: sent.recipient,
+      draft: sent.draft,
+    });
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["宛先", { userId: "wrong" }],
+    ["発行する内容", { expiresAt: "" }],
+  ])("%sを読めなければ null を返す", (_, change) => {
+    expect(parseIssueContent(issueContentOf(formData(change)))).toBeNull();
   });
 });

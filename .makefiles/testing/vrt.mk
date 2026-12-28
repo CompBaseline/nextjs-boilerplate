@@ -51,16 +51,17 @@ VRT_RUN := $(DEV_TOOLS_COMPOSE) run --rm -T \
 # （playwright の `takeFirst`）。blob だけを渡すと `list` まで消え、blob は標準出力へ何も書かない
 # ので、実行ログに残るのが build のログだけになる。どの story で詰まったかは、そこにしか出ない。
 VRT_SHARD ?=
+export VRT_SHARD
 # reporter の区切りのカンマ。`$(if ...)` の引数の区切りと同じ文字なので、直に書くと
 # そこで切られて blob が落ちる。
 COMMA := ,
 
-VRT_SHARD_ARGS := $(if $(VRT_SHARD),--shard=$(VRT_SHARD) --reporter=list$(COMMA)blob,)
+VRT_SHARD_ARGS := $(if $(VRT_SHARD),--shard="$$VRT_SHARD" --reporter=list$(COMMA)blob,)
 
 # 割っていないか、割った 1 台目か。比較を省いたときに残る対応の検査を担う側である。
 # 数える相手は置き場のファイルと story の全目録で、その実行で走った test ではないため、
 # 台の数だけ繰り返しても同じ答えが出るだけになる。
-VRT_LEAD_SHARD := $(if $(VRT_SHARD),$(filter 1/%,$(VRT_SHARD)),lead)
+VRT_LEAD_SHARD := $(if $(VRT_SHARD),$(if $(filter 1/%,$(VRT_SHARD)),lead),lead)
 
 # 基準画像を撮った時点の入力のハッシュ。置き場が画像と同じコミットで持つ (vrt/README.md)。
 VRT_INPUTS_FILE := baseline/images/render-inputs.sha256
@@ -105,7 +106,7 @@ vrt: build-storybook
 	@if [ -z "$$(ls -A baseline/images 2>/dev/null)" ]; then \
 		echo "❌ baseline/images が空です。git submodule update --init baseline/images を実行してください。"; exit 1; \
 	fi
-	@decision="$$(if [ -n "$(VRT_ONLY)" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
+	@decision="$$(if [ -n "$$VRT_ONLY" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
 	echo "$(VRT_GATE_MARKER) $$decision"; \
 	if [ "$$decision" = "skip" ]; then \
 		echo "⏭️ 絵を決める入力が前に判定した時点と同じです。比較を省き、対応の検査だけを行います。"; \

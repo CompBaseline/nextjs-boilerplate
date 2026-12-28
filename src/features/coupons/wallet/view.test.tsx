@@ -1,22 +1,23 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
 import type { HeldCoupon } from "@/model/coupon/coupon";
 
-vi.mock("../actions", () => ({ claimCouponAction: vi.fn() }));
-
+import { CLAIM_ACTIONS, ClaimStage } from "../claim-stage.fixture";
 import { FIXTURE_NOW, HELD_COUPONS, UNUSED_COUPON } from "../coupons.fixture";
 import { WalletView } from "./view";
 
 function renderView(coupons: readonly HeldCoupon[] = HELD_COUPONS, now: Date = FIXTURE_NOW) {
   return render(
     <ToastProvider>
-      <WalletView coupons={coupons} now={now} />
+      <ClaimStage>
+        <WalletView actions={CLAIM_ACTIONS} coupons={coupons} now={now} />
+      </ClaimStage>
     </ToastProvider>,
   );
 }

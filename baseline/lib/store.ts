@@ -7,6 +7,9 @@
 /** 置き場の位置。リポジトリルートからの相対。 */
 export const STORE_PATH = "baseline/images";
 
+/** 基準画像の拡張子。 */
+export const EXTENSION = ".png";
+
 /**
  * 画面単位の基準画像が占める区画。
  *

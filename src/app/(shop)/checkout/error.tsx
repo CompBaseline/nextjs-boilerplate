@@ -1,6 +1,7 @@
 "use client";
 
 import { boundaryFeedback } from "@/app/boundary-feedback";
+import { useBoundaryRetry } from "@/app/use-boundary-retry";
 import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 
@@ -21,9 +22,11 @@ export default function CheckoutError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const retry = useBoundaryRetry(reset);
+
   return (
     <ContentContainer className="py-8">
-      <ApiErrorAlert {...boundaryFeedback(error, reset)} />
+      <ApiErrorAlert {...boundaryFeedback(error, retry)} />
     </ContentContainer>
   );
 }

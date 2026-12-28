@@ -63,3 +63,28 @@ export const Default: Story = { render: () => <DeleteConfirmation /> };
  * 何が起きるかを書く。
  */
 export const Open: Story = { render: () => <DeleteConfirmation defaultOpen /> };
+
+const LONG_CONTENT_ITEMS = Array.from({ length: 24 }, (_, index) => `対象 ${index + 1}`);
+
+/** 画面より高い内容。本体の中で送ると、操作に届く。 */
+export const LongContent: Story = {
+  render: () => (
+    <AlertDialog defaultOpen>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>まとめて削除しますか？</AlertDialogTitle>
+          <AlertDialogDescription>この操作は取り消せません。</AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="grid gap-2">
+          {LONG_CONTENT_ITEMS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <AlertDialogFooter>
+          <AlertDialogCancel>キャンセル</AlertDialogCancel>
+          <AlertDialogAction variant={BUTTON_VARIANT.DESTRUCTIVE}>削除する</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  ),
+};

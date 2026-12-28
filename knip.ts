@@ -55,11 +55,17 @@ const config: KnipConfig = {
         ...PUBLISHED_SURFACE,
         ...CONNECTION_PORTS,
         "vrt/*.spec.ts",
+        "baseline/viewer/src/main.tsx",
+        "baseline/viewer/vite.config.mts",
         "playwright.config.ts",
         "e2e/**/*.spec.ts",
         "playwright.e2e.config.ts",
         "playwright.maintenance.config.ts",
         "playwright.metadata.config.ts",
+        // sample:begin
+        "playwright.submissions.config.ts",
+        "e2e/submissions/serve.ts",
+        // sample:end
       ],
       ignore: [...GENERATED_MODULES],
       ignoreDependencies: NON_IMPORTED_DEPENDENCIES,

@@ -208,5 +208,5 @@ The table in `/resolve-merge` says how each class is rebuilt. Take in the releas
 
 | File | Contents |
 | --- | --- |
-| `.claude/skills/cluster-lead/references/local-merge.md` | what the lead adds to the merge queue: checks, the update label, retargeting |
-| `.claude/skills/cluster-worker/references/local-checks.md` | what a worker does between the PR and the `merge 可` report |
+| `.claude/skills/cluster-lead/references/local-merge.md` | what the lead adds to the merge queue: checks, the update label, retargeting, CI slots |
+| `.claude/skills/cluster-worker/references/local-checks.md` | what a worker does between the PR and the `merge 可` report, and when the lead stops its CI |

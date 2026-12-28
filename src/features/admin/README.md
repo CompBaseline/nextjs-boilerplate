@@ -122,6 +122,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | Confirmation, sending, issued (stays on the screen) | `Page/Admin/Users/CouponNew/{Confirming,ConfirmingMobile,Submitting,Issued}` |
 | | Recipient already closed at load / lost when sending / scope target lost when sending | `Page/Admin/Users/CouponNew/{RecipientWithdrawn,RecipientLost,ScopeTargetLost}` |
 | | Rejected fields, other rejection, outcome open (inputs held), a request under the same key still in progress | `Page/Admin/Users/CouponNew/{RejectedFields,Rejected,Unavailable,ResendConflicted}` |
+| | The notice of an earlier issue, and of a stopped one | `Features/Admin/Users/CouponNew/IssueRecord` |
 | | loading | `Features/Admin/Users/CouponNew/Skeleton/Default` |
 | Campaigns | success (every status, a fully distributed row) / empty | `Page/Admin/Campaigns/List/{Default,Empty}` |
 | | Pagination, a long code | `Page/Admin/Campaigns/List/{MiddlePage,LastPage,SinglePage,LongCode}` |
@@ -257,6 +258,7 @@ defines or issues a coupon asks for.
 | `wall-clock.ts` | Fixes a `datetime-local` wall-clock value into an instant in the time zone of the person who typed it, and reads that instant back. Called in the browser. A value it cannot read is kept as typed, so the reader rejects it instead of it passing as an empty optional field |
 | `use-coupon-form-values.ts` | Input values, touched markers and per-field errors of a form that takes the discount and scope from the shared fields. The screen supplies its own empty values and its judgment |
 | `open-outcome.ts` | The heading of a failure whose outcome is open, shared by the screens that hold a submission until its outcome is known |
+| `recorded-fields.ts` | Turns a submitted form into the fields a record keeps, and back |
 | `confirmation-feedback.ts` | Where each failure message of a confirmed submission is shown — in the confirmation or beside the field — and how a resend's conflict is read. The screen decides which result closes the confirmation |
 | `ui/coupon-discount-fields/` | The discount kind, amount and cap. The amount field appears once a kind is chosen; the cap only for a rate |
 | `ui/coupon-scope-fields/` | The scope kind and its target — a category choice, or a product search |
@@ -293,6 +295,7 @@ defines or issues a coupon asks for.
 | `users/coupon-new/view.tsx` | The only client island. Holds the submission state, the key and the values being typed; holds the inputs while an outcome is open, and swaps the form for the issued result after success |
 | `users/coupon-new/breadcrumb-content.tsx` | The hierarchy down to the issuing screen. Shows no trail when the recipient does not exist, and a trail without the name when it cannot be read otherwise |
 | `users/coupon-new/ui/recipient-card/` | The recipient. Shown, never chosen |
+| `users/coupon-new/ui/issue-record/` `users/coupon-new/submission-words.ts` | The record of the issue, its notice and the wording. On the screen of another recipient, the notice leads to the recorded one |
 | `users/coupon-new/ui/validity-fields/` | The expiry, usable-from and minimum purchase. The caller holds the values |
 | `users/coupon-new/ui/confirm-dialog/` | The confirmation. Names the recipient and states that an issue cannot be undone. Receives only `formAction` |
 | `users/coupon-new/ui/issued-result/` | What was issued and to whom. A place that remains after the confirmation closes; offers issuing another and going back to the list |
@@ -304,7 +307,7 @@ defines or issues a coupon asks for.
 | `coupons/bulk-issue/page-content.tsx` | Fetches categories for the scope choices |
 | `coupons/bulk-issue/view.tsx` | Holds the form, confirmation, idempotency key and result; locks terms while an outcome is uncertain |
 | `coupons/bulk-issue/breadcrumb-content.tsx` | The promotion hierarchy for the route |
-| `coupons/bulk-issue/ui/` | The confirmation, issuance result and loading skeleton |
+| `coupons/bulk-issue/ui/` `coupons/bulk-issue/submission-words.ts` | The confirmation, issuance result, loading skeleton, and the record of the issuance with its notice and wording |
 | `campaigns/list/query.ts` | The campaign list URL contract (page number) and the key name |
 | `campaigns/list/read-location.ts` | Reading the list URL back into a location. Receives the upper bound from the caller |
 | `campaigns/list/page-size.ts` | How many items one page lists |
@@ -374,8 +377,8 @@ drawn: the user-facing screen for viewing one product comes from `products`' `fa
 | `adjustProductStockAction` | Same as above | `StockFormState` | Same as above | Same as above |
 | `discontinueProductAction` | Same as above | `DiscontinueProductState` | **Stays, has the screen refetched with `refresh()`, and returns what the execution reported** | A conflict (in-progress purchases) is told apart and also has the screen refetched. Fields the connection target named go to their input fields |
 | `withdrawUserAction` | `src/app/admin/users/actions.ts` | `WithdrawUserState` | **Does not make the list refetch** | A conflict is told apart, and shown in a place that remains after the confirmation closes |
-| `issueUserCouponAction` | `src/app/admin/users/actions.ts` | `IssueCouponState` | **Stays on the screen** and refetches nothing; the screen shows what was issued | A lost recipient replaces the form; a lost scope target goes to its field; fields the connection target named go to their input fields; a `409` is read as a request under the same key still in progress and keeps the inputs held; anything else is shown in the confirmation |
-| `bulkIssueCouponsAction` | `src/app/admin/coupons/actions.ts` | `BulkIssueState` | **Stays on the screen** and reports the backend's recipient and coupon counts | A `409` is a settled recipient-limit refusal — except on a resend while the outcome is open, where it is worded for a submission still being processed as well and the inputs stay held; a missing scope target goes to its field; an uncertain outcome holds the inputs and key for an identical retry |
+| `reserveIssueAction` / `sendIssueAction` / `endIssueAction` | `src/app/admin/users/actions.ts` | `IssueCouponState`, or why the issue was stopped | **Stays on the screen** and refetches nothing; the screen shows what was issued | A lost recipient replaces the form; a lost scope target goes to its field; fields the connection target named go to their input fields; a `409` is read as a request under the same key still in progress and keeps the inputs held; anything else is shown in the confirmation |
+| `reserveBulkIssueAction` / `sendBulkIssueAction` / `endBulkIssueAction` | `src/app/admin/coupons/actions.ts` | `BulkIssueState`, or why the issue was stopped | **Stays on the screen** and reports the backend's recipient and coupon counts | A `409` is a settled recipient-limit refusal — except on a resend while the outcome is open, where it is worded for a submission still being processed as well and the inputs stay held; a missing scope target goes to its field; an uncertain outcome holds the inputs and key for an identical retry |
 | `createCampaignAction` | `src/app/admin/campaigns/actions.ts` | `CreateCampaignState` | Has the list refetched, then `redirect` to it | A code already used (conflict) goes to the code field — except a conflict on a resend while the outcome is open, which is shown in the confirmation with the inputs still held; fields the connection target named go to their input fields; anything else is shown in the confirmation. While the outcome is open the inputs are held |
 | `suspendCampaignAction` | `src/app/admin/campaigns/actions.ts` | `SuspendCampaignState` | Stays on the list and has it refetched with `refresh()` | An already suspended campaign (conflict) is told apart and also has the list refetched; shown in a place that remains after the confirmation closes |
 
@@ -394,6 +397,10 @@ issued coupon cannot be undone, so the form is emptied rather than left filled f
 its response — the contract has no endpoint to read them back, and running it again reports zeros — so a
 destination screen could not show them. What a reload keeps is the fact of discontinuation (`discontinuedAt`),
 which the refetched screen shows; the counts disappear with the reload.
+
+**Both coupon issues are recorded before they are sent** ([0083](../../../docs/adr/0083-submission-record.md)). The route places the
+record and its notice outside the screen's content: an issue whose outcome is unknown has to be settled even when the recipient closed
+the account or cannot be found.
 
 Screens only receive Actions through props. **The `route` layout shell holds the Actions because an `actions.ts`
 placed at the same level as `page.tsx` corresponds one-to-one with the route's entry point**; judgment and
@@ -417,10 +424,11 @@ route hands the Action down.
 - [ ] The order of the period and the limits is shown before sending; the connection target still judges it
 - [ ] A resend while the outcome is open carries the same idempotency key and the inputs stay held; the next screen opened carries a new key
 - [ ] A bulk issue's 409 on a resend while the outcome is open keeps the key and the inputs held; on a key's first submission it unlocks them
-- [ ] On the campaign definition, the bulk issue and the inquiry reply, a failure whose outcome is open is not headed as a failed operation
+- [ ] On the campaign definition, both coupon issues and the inquiry reply, a failure whose outcome is open is not headed as a failed operation
 - [ ] The coupon issue's recipient is fixed by the URL: the screen offers no way to choose it, and the submission carries the recipient the route named
 - [ ] The two `404`s of a coupon issue are told apart: a closed or absent recipient replaces the form, a missing scope target goes to its field, and when the recipient cannot be reread neither is claimed
 - [ ] A coupon issue resent while the outcome is open, or after a `409`, carries the same idempotency key; the issue after a success carries a new one
+- [ ] The notice of an earlier coupon issue stays on the closed-account and not-found surfaces, and can end the record there
 
 The layer assignment (`feature` / `component` / `unit`) is at the end of Structure.
 
@@ -447,7 +455,8 @@ screen side leaves only the copying logic on the old range even when the contrac
 that could not be mapped are not discarded;
 that fact is shown in place of the list.
 
-Fetch failures are taken by `src/app/admin/error.tsx`. Without it they fall through to `global-error`, leaving
+Fetch failures are taken by `src/app/admin/error.tsx`, except on the bulk issuance screen, where
+`src/app/content-boundary.tsx` takes them inside the screen so that the notice of an earlier issuance stays. Without `error.tsx` they fall through to `global-error`, leaving
 a bare screen without the side navigation or the header.
 
 ## Points to Watch Against the Contract

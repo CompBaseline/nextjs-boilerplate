@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
 import { ORDERABLE_CART } from "../../../checkout.fixture";
+import { OrderStage } from "../../../order-stage.fixture";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderSubmit } from "./place-order-submit";
 
 /** 送信先は器が配る。押した先が無い form に置くと、押した瞬間に画面ごと読み込み直される。 */
@@ -18,11 +18,11 @@ function OrderForm({ children }: { children: ReactElement }) {
 /** 送信状態は画面が 1 つだけ持つ。器の外では読めないので、包まないと描けない。 */
 function withPlaceOrderState(Story: () => ReactElement) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
         <OrderForm>{Story()}</OrderForm>
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 

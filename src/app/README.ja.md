@@ -22,6 +22,8 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
 - **複数の error 境界が共有する組み立て**（`boundary-feedback.ts`）。境界が受け取った失敗を表示できる形と
   再試行の導線へ組む 1 か所で、バージョンが揃わない失敗（[docs/rules.ja.md](../../docs/rules.ja.md#forms)）
   の扱いをここだけが持つ。境界ごとに書くと、その扱いが 1 か所だけ古くなる。テストは `unit` として扱う
+- **中身の失敗を画面の中で受ける境界**（`content-boundary.tsx`）。送信の記録と案内のように、中身の外にあるものを残すときに
+  使う。`error.tsx` に任せると画面全体が差し替わる。テストは `component` として扱う
 - **セクションの Server Action が共有する主体の断言**（`<section>/assert-<role>.ts`）。各 action は自分のエントリポイントで主体を
   改めて確かめ、`actions.ts` ごとに書くと 1 つのコピーだけが動く。このレイヤーに置くのは、`adapters/server/auth` を
   引けるのが `app` と `adapters` だけだからである（共有する形は *運用* にある）。テストは `unit` として扱う
