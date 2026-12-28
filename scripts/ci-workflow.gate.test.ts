@@ -809,6 +809,8 @@ describe("前段の後に起動する検査", () => {
       "*.test.tsx",
     ]);
     for (const id of ["heavy-scope", "dast-scope"]) {
+      expect(step(id)?.uses).toBe("./.github/actions/diff-scope");
+      expect(step(id)?.with?.["base-ref"]).toBe(`\${{ github.base_ref }}`);
       expect(step(id)?.with).not.toHaveProperty("only");
       expect(step(id)?.if).toBeUndefined();
       expect(step(id)?.["continue-on-error"]).toBeUndefined();
@@ -904,6 +906,20 @@ function artifactsOf({ steps, strategy }: Job): string[] {
 }
 
 describe("呼ばれる側の workflow", () => {
+  it.each(SCOPED)("%s は、呼ばれたら、検査の step を必ず起動する", (id) => {
+    const { jobs } = calledBy(job(ci, id));
+    const checking = Object.values(jobs).flatMap((body) =>
+      body.steps.filter((entry) => entry.id === id).map((entry) => ({ body, entry })),
+    );
+    const answering = id === "dast" ? "steps.server.outputs.up == 'true'" : undefined;
+
+    expect(checking.length).toBeGreaterThan(0);
+    for (const { body, entry } of checking) {
+      expect(entry.if).toBe(answering);
+      expect(body.if ?? "always()").toMatch(/^(always|!cancelled)\(\)$/);
+    }
+  });
+
   it.each(heavy)("%s へは、呼ばれる側が求める権限を、過不足なく渡す", (_id, body) => {
     expect(body.permissions).toEqual(permissionsOf(calledBy(body)));
   });
@@ -978,6 +994,32 @@ describe("呼ばれる側の workflow", () => {
 
       expect(new Set(taken.map((upload) => upload.owner))).toEqual(new Set([owner]));
     }
+  });
+});
+
+describe("呼ばれた SonarQube Cloud", { skip: !("sonarcloud" in ci.jobs) }, () => {
+  const called = "sonarcloud" in ci.jobs ? calledBy(job(ci, "sonarcloud")) : ci;
+
+  it("品質ゲートが赤でも、要約が無くても、SARIF があれば送る", () => {
+    const scanning = job(called, "sonarcloud");
+    const sending = job(called, "sonarcloud-report");
+
+    expect(sending.if).toBe(`\${{ !cancelled() && needs.sonarcloud.outputs.sarif != '' }}`);
+    expect(scanning.outputs?.["sarif"]).toBe(
+      `\${{ steps.upload.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}`,
+    );
+    expect(step("upload", scanning)?.if).toBe("always() && hashFiles('sonarcloud.sarif') != ''");
+  });
+
+  it("未設定の案内だけをそのまま載せ、走査の結果は囲んで載せる", () => {
+    const posting = heavyReport.steps.find(
+      ({ with: input }) => input?.["marker"] === "<!-- sonarcloud-result -->",
+    );
+    const unconfigured = "needs.sonarcloud.outputs.status == 'unconfigured'";
+
+    expect(job(called, "preflight").outputs?.["status"]).toBe("unconfigured");
+    expect(job(called, "sonarcloud").outputs?.["status"]).not.toContain("unconfigured");
+    expect(posting?.with?.["body-sanitized"]).toBe(`\${{ ${unconfigured} }}`);
   });
 });
 
@@ -1059,17 +1101,52 @@ describe("検査の結果を投稿する heavy-report", () => {
       called.on as { workflow_call: { outputs: Record<string, { readonly value: string }> } }
     ).workflow_call.outputs;
     const makers = [...(declared["report"]?.value ?? "").matchAll(/jobs\.([\w-]+)\.outputs/g)];
-    const given = Object.values(called.jobs).flatMap(artifactsOf);
 
     expect(Object.keys(declared).toSorted()).toEqual(["report", "status", "title"]);
     expect(makers.length).toBeGreaterThan(0);
-    for (const [, maker] of makers) {
-      const output = job(called, String(maker)).outputs?.["report"] ?? "";
-      const prefix = /format\('([\w-]+-)\{0\}', github\.run_attempt\) \|\| ''/.exec(output)?.[1];
+    for (const [key, { value }] of Object.entries(declared)) {
+      const sources = makers.map(([, maker]) => `jobs.${maker}.outputs.${key}`);
 
-      expect(output).toMatch(/^\$\{\{ steps\.\w+\.outcome == 'success' && /);
-      expect(given).toContain(`${prefix}\${{ github.run_attempt }}`);
+      expect(value).toBe(`\${{ ${sources.join(" || ")} }}`);
     }
+    for (const [, maker] of makers) {
+      const making = job(called, String(maker));
+      const [, uploading, prefix] =
+        /^\$\{\{ steps\.([\w-]+)\.outcome == 'success' && .*format\('([\w-]+-)\{0\}', github\.run_attempt\) \|\| '' \}\}$/.exec(
+          making.outputs?.["report"] ?? "",
+        ) ?? [];
+      const upload = step(uploading ?? "", making);
+
+      expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
+      expect(upload?.with?.["name"]).toBe(`${prefix}\${{ github.run_attempt }}`);
+    }
+  });
+
+  it("失敗だけを再実行しても、前に通った検査の本文を受け取れる間、残しておく", () => {
+    const bodies = posted.flatMap((id) =>
+      Object.values(calledBy(job(ci, id)).jobs).flatMap(({ steps }) =>
+        steps.filter(({ with: input }) => input?.["name"]?.startsWith(`${id}-comment-`)),
+      ),
+    );
+
+    expect(bodies).toHaveLength(posted.length);
+    for (const { with: input } of bodies) expect(input?.["retention-days"]).toBe(30);
+  });
+
+  it.each(posted)("%s の見出しは、届かないと答えたときは SKIP、ほかは検査の見出しにする", (id) => {
+    const title = posting(id)?.with?.["title"] ?? "";
+    const own = `needs.${id}.outputs.title`;
+
+    if (!SCOPED.includes(id)) {
+      expect(title).toBe(`\${{ ${own} }}`);
+      return;
+    }
+    const [, skipped] =
+      /^\$\{\{ needs\.static\.outputs\.\w+ == 'false' && '([^']+)' \|\| \S+ \}\}$/.exec(title) ??
+      [];
+
+    expect(skipped).toMatch(new RegExp(`^## ⏭️ ${id}: SKIP`, "i"));
+    expect(title).toBe(`\${{ needs.static.outputs.${id} == 'false' && '${skipped}' || ${own} }}`);
   });
 
   it("起動しなかった検査の本文は、投稿が読む場所に置く", () => {

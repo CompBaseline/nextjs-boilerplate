@@ -475,7 +475,8 @@ jobs:
         with:
           name: vrt-comment-${{ github.run_attempt }}
           path: /tmp/vrt-comment/
-          retention-days: 1
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
           if-no-files-found: error
 
       - name: Fail if a story changed

@@ -276,7 +276,8 @@ jobs:
         with:
           name: e2e-comment-${{ github.run_attempt }}
           path: /tmp/e2e-comment/
-          retention-days: 1
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
           if-no-files-found: error
 
       # Outside a PR, publish failures through the branch issue so scheduled runs are visible.
