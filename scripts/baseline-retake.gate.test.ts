@@ -109,6 +109,9 @@ type Check = {
   readonly conclusion: string | null;
   /** 検査を始めた PR の branch と repository。無ければ、撮り直す PR のもの。 */
   readonly from?: { readonly branch: string; readonly repository: string };
+  /** 検査を始めた実行の番号。無ければ 5。 */
+  readonly run?: number;
+  readonly started_at?: string;
 };
 
 const directories: string[] = [];
@@ -271,10 +274,11 @@ function runStep(
     ["later-checks.json", answers.laterChecks],
   ] as const) {
     if (checks === undefined) continue;
-    const suites = checks.map(({ from, ...check }) => ({
+    const suites = checks.map(({ from, run, ...check }) => ({
       check_runs: [{ ...check, check_suite: { id: check.id + 100 } }],
       workflow_runs: [
         {
+          id: run ?? 5,
           check_suite_id: check.id + 100,
           head_branch: from?.branch ?? "feature/head",
           head_repository: { full_name: from?.repository ?? "owner/name" },
@@ -1238,6 +1242,13 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(decide([{ ...red("lint", 1), from }])).toEqual(GO);
   });
 
+  it("始まった時刻が前後していても、番号が最大の検査を最新とする", () => {
+    const passed = { ...red("lint", 1, "success"), started_at: LATE };
+    const failed = { ...red("lint", 2), started_at: EARLY };
+
+    expect(decide([failed, passed])).toEqual(wait("lint"));
+  });
+
   it.each(["in_progress", "queued"])("再実行が %s なら、前の結論を使わない", (state) => {
     const checks = [running("lint", 2, state), red("lint", 1)];
 
@@ -1257,6 +1268,26 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
       unfinished: "app-build, static",
     });
     expect(judge({ checks: [] })).toEqual({ ...GO, waits: 0 });
+  });
+
+  it("同じ commit の前の CI が通っていても、動いている CI の job を待つ", () => {
+    const earlier = [red("static", 1, "success"), red("app-build", 2, "success")];
+    const checks = earlier.map((check) => ({ ...check, run: 4 }));
+    const listed = [red("static", 3, "success"), red("app-build", 4, "success")];
+
+    expect(judge({ checks, laterChecks: [...checks, ...listed] }, { RUNNING_CI: "5" })).toEqual({
+      ...GO,
+      waits: 1,
+    });
+  });
+
+  it("CI へ譲るときは、落ちた検査や終わらない検査があっても知らせない", () => {
+    const ci = { id: 5, plan: "{}" };
+    const handedOver = { deferred: "true", handed_over: "5" };
+    const env = { RUNNING_CI: "5", WAIT_SECONDS: "0" };
+
+    expect(judge({ checks: [red("lint", 1)], ci }, env).outputs).toEqual(handedOver);
+    expect(judge({ checks: [running("lint", 1)], ci }, env).outputs).toEqual(handedOver);
   });
 
   it("待っている間に CI が比較を持つと分かれば、知らせずに CI へ譲る", () => {

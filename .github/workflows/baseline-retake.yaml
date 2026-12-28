@@ -438,20 +438,24 @@ jobs:
           # across the commit. A rerun gives every check of its run a new, larger id. Another
           # branch can carry the same commit, so only the checks of this branch's runs count.
           #
-          # When `CI` was still running, a job of `PIXEL_STEPS` that is not listed is unfinished.
+          # When `CI` was still running, a job of `PIXEL_STEPS` that this very run has not listed is
+          # unfinished. An earlier run of the same commit does not answer for it.
           read_checks() {
-            suites="$(bash -c "$GH_READ" gh-read --paginate --slurp \
+            runs="$(bash -c "$GH_READ" gh-read --paginate --slurp \
               "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
               | jq -c --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.[].workflow_runs[]
-                | select(.head_branch == $ref and .head_repository.full_name == $repo) | .check_suite_id]')"
-            checks="$(bash -c "$GH_READ" gh-read --paginate --slurp \
+                | select(.head_branch == $ref and .head_repository.full_name == $repo) | {id, suite: .check_suite_id}]')"
+            listed="$(bash -c "$GH_READ" gh-read --paginate --slurp \
               "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-              | jq -c --argjson names "$DECIDES_PIXELS" --argjson suites "$suites" '[.[].check_runs[]
-                | select((.name | IN($names[])) and (.check_suite.id | IN($suites[])))]
-                | group_by(.name) | map(max_by(.id))')"
-            unfinished="$(jq -r --argjson table "$PIXEL_STEPS" --arg ci "$RUNNING_CI" '
-              (if $ci == "" then [] else ($table | keys) - map(.name) end)
-              + map(select(.status != "completed") | .name) | join(", ")' <<<"$checks")"
+              | jq -c --argjson names "$DECIDES_PIXELS" --argjson runs "$runs" '[.[].check_runs[]
+                | select((.name | IN($names[])) and (.check_suite.id | IN($runs[].suite)))]')"
+            checks="$(jq -c 'group_by(.name) | map(max_by(.id))' <<<"$listed")"
+            unlisted="$(jq -c --argjson table "$PIXEL_STEPS" --argjson runs "$runs" --arg ci "$RUNNING_CI" '
+              [$runs[] | select((.id | tostring) == $ci) | .suite] as $suite
+              | if $ci == "" then [] else ($table | keys)
+                - map(select(.check_suite.id | IN($suite[])) | .name) end' <<<"$listed")"
+            unfinished="$(jq -r --argjson unlisted "$unlisted" '$unlisted
+              + map(select(.status != "completed") | .name) | unique | join(", ")' <<<"$checks")"
             red="$(jq -c 'map(select(.status == "completed"
               and (.conclusion | IN("success", "skipped", "neutral") | not)) | {name, id})' <<<"$checks")"
 
@@ -491,17 +495,18 @@ jobs:
             read_checks
           done
 
-          failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
-          [ -z "$failed" ] || defer failed "$failed" '他のチェックが通っていないため撮り直しません'
-          [ -z "$unfinished" ] || defer unfinished "$unfinished" '他のチェックが終わらないため撮り直しません'
-
           # A `CI` that was still running may have published `heavy-plan` since the turn was
-          # decided. The end of that run retakes then, and going on here would retake twice.
+          # decided. The end of that run gives the answer then, so this one neither retakes nor
+          # comments.
           if [ -n "$RUNNING_CI" ]; then
             plans="$(bash -c "$GH_READ" gh-read \
               "repos/$GITHUB_REPOSITORY/actions/runs/${RUNNING_CI}/artifacts?name=heavy-plan&per_page=100" --jq .total_count)"
-            [ "$plans" = '0' ] || defer handed_over "$RUNNING_CI" '比較を含む CI の完了が撮り直します'
+            [ "$plans" = '0' ] || defer handed_over "$RUNNING_CI" '比較を含む CI の完了が決めます'
           fi
+
+          failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
+          [ -z "$failed" ] || defer failed "$failed" '他のチェックが通っていないため撮り直しません'
+          [ -z "$unfinished" ] || defer unfinished "$unfinished" '他のチェックが終わらないため撮り直しません'
 
           echo "deferred=false" >> "$GITHUB_OUTPUT"
 
