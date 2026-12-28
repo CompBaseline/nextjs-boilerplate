@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process"; // boilerplate-only:line
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
