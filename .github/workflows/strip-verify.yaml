@@ -133,7 +133,7 @@ jobs:
     # the test that broke is never replayed — a reader gets `Error 1` and nothing else.
     #
     # Not a bare `always()`: this context is not required, so a cancelled run has nothing it
-    # owes the pull request (`test.yaml` states the other side).
+    # owes the pull request.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:

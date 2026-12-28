@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -941,6 +949,58 @@ describe("呼ばれる側の workflow", () => {
           .map((name) => [name, `\${{ secrets.${name} }}`]),
       ),
     );
+  });
+
+  it("test は、集約が落ちても、shard だけが落ちても、赤で終わる", () => {
+    const failing = calledBy(job(ci, "test")).jobs["test"]?.steps.at(-1);
+
+    expect(failing?.run).toBe("exit 1");
+    expect(failing?.if).toBe(
+      "always() && (steps.test.outputs.status != 'success' || needs.test-shard.result != 'success')",
+    );
+  });
+
+  it.each([
+    ["shard が落ちれば、比較を省いていても失敗", "failure", "vrt-gate: skip", "failure", "FAIL"],
+    [
+      "全部の shard が省けば、省いたと書いて成功",
+      "success",
+      "vrt-gate: skip",
+      "success",
+      "skipped",
+    ],
+    [
+      "1 つでも比べていれば、違いが無いと書いて成功",
+      "success",
+      "vrt-gate: skip\nvrt-gate: run",
+      "success",
+      "no visual change",
+    ],
+  ])("vrt は、%sにする", (_name, shards, log, status, title) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const deciding = step("verdict", job(calledBy(job(ci, "vrt")), "vrt"));
+    const output = join(room, "output");
+    mkdirSync(join(room, "tmp/vrt/logs"), { recursive: true });
+    writeFileSync(join(room, "tmp/vrt/logs/1.log"), `${log}\n`);
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (deciding?.run ?? "exit 1").replaceAll("/tmp/vrt-comment", join(room, "comment"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: "/usr/bin:/bin",
+          SHARDS: shards,
+          GITHUB_OUTPUT: output,
+        },
+      },
+    );
+
+    expect(ended.status).toBe(0);
+    expect(readFileSync(output, "utf8")).toContain(`status=${status}\n`);
+    expect(readFileSync(output, "utf8")).toMatch(new RegExp(`title=.*${title}`));
   });
 
   it("どれも pull_request では起動せず、呼ばれて走る", () => {
