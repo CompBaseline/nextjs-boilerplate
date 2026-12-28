@@ -29,6 +29,9 @@ import {
  * ラベルが始めた計測を待ち、結論を出す。
  *
  * @remarks
+ * 防ぐのは、頼んだ計測が落ちたのに、気づかずに merge することまでです。書き込みのできる人が、
+ * ラベルや PR を操作して計測を避けることは防ぎません。
+ *
  * どのラベルで起動しても、いまのラベルと head から決め直します。前の起動が待っていたものを、
  * それを取り消した次の起動が引き継ぐためです。
  *
@@ -59,7 +62,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
   let settled: string | null = null;
 
   for (;;) {
-    const requests = await untilRead(() => readLabels(subject.pullRequest, session), session);
+    const requests = await untilRead(() => readLabels(subject.pullRequest, session));
     const { pauses } = session;
     const listing = await readCompleteListing(subject, session);
     // 途中で待つと、その間に付いたラベルを知らないまま結論を出してしまう。
@@ -99,7 +102,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
       return { passed: true, reason: "計測を頼むラベルはありません" };
     }
 
-    const snapshot = waiting ? null : fingerprint(runs);
+    const snapshot = waiting ? null : fingerprint(judged);
     if (snapshot !== null && snapshot === settled) {
       ensureInTime(session);
       return { passed: true, reason: `頼まれた計測は通っています: ${asked.join("、")}` };

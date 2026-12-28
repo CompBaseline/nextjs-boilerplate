@@ -19,6 +19,7 @@ function run(suiteId: number, conclusion: string | null): Run {
     id: suiteId + 100,
     workflowId: 7,
     runNumber: 1,
+    attempt: 1,
     suiteId,
     event: "pull_request",
     createdAt: 0,

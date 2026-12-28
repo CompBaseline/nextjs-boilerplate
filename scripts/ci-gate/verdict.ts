@@ -48,6 +48,9 @@ export type RunsVerdict = {
  * workflow では、後の実行が何も検査せずに緑で終わることがあるためです。消えるのは、その実行を
  * 再実行して緑になったときで、id が同じなので一覧の結論が入れ替わります。
  *
+ * 再実行を取り消したときは、後の実行があっても赤です。前の試行が失敗していても、一覧に残るのは
+ * 取り消しだけになるためです。
+ *
  * PR に結び付いていない実行は、この PR のものかもしれないので、赤と未完了には数えます。この gate の
  * workflow の後の実行も同じです。取り消しを消す側には使いません。
  *
@@ -84,7 +87,7 @@ function isRed(run: Run, runs: readonly Run[], pullRequest: number): boolean {
   if (run.conclusion === null || PASSING.has(run.conclusion)) return false;
   if (run.conclusion !== "cancelled") return true;
 
-  if (!run.pullRequests.includes(pullRequest)) return true;
+  if (run.attempt > 1 || !run.pullRequests.includes(pullRequest)) return true;
 
   // 同じ PR の後の実行に場所を譲った取り消しは、結論を持たないだけで失敗ではない。
   return !runs.some(

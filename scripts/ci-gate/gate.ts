@@ -79,7 +79,7 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
         ? await readMismatches(subject.headSha, listing, verdict.judged, session)
         : [];
     const waiting = [describeRuns(verdict.pending), ...mismatches].filter(Boolean).join("、");
-    const snapshot = waiting === "" ? fingerprint(runs) : null;
+    const snapshot = waiting === "" ? fingerprint(verdict.judged) : null;
     if (snapshot !== null && snapshot === settled) {
       ensureInTime(session);
       return { passed: true, reason: `ほかの workflow ${verdict.judged.length} 件は通っています` };
@@ -106,7 +106,7 @@ async function ensureNewest(self: Run, subject: Subject, session: Session): Prom
   const branch = encodeURIComponent(subject.headBranch);
   const query = `branch=${branch}&event=pull_request&per_page=${PAGE_SIZE}`;
   const path = `/actions/workflows/${self.workflowId}/runs?${query}`;
-  const { runs } = await untilRead(() => readPage(path, parseRunsPage, session), session);
+  const { runs } = await untilRead(() => readPage(path, parseRunsPage, session));
 
   if (isSuperseded(runs, self, subject.pullRequest)) throw new Undecided(SUPERSEDED);
 }

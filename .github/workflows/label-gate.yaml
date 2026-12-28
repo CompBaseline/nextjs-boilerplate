@@ -3,6 +3,9 @@ name: Label Gate
 # Waits for the measurements that `run-a11y` and `run-lighthouse` start. Such a label can be
 # applied after `ci-gate` has given its verdict, so this is a required check of its own.
 #
+# It keeps a measurement that was asked for and failed from being merged unnoticed, and nothing
+# more: someone with write access can still avoid a measurement through labels and pull requests.
+#
 # It starts on every label and judges from scratch each time: the labels the pull request carries
 # now, the ones that were removed, and the measurement runs on its head. A run that replaces a
 # waiting one therefore takes over what that one was waiting for. How it decides is in

@@ -5,6 +5,8 @@ export type Run = {
   readonly id: number;
   readonly workflowId: number;
   readonly runNumber: number;
+  /** 何度目の試行か。再実行すると増える。 */
+  readonly attempt: number;
   /** この実行の結果をまとめる check suite の id。 */
   readonly suiteId: number;
   /** 起動した出来事。 */
@@ -53,6 +55,7 @@ function parseRun(value: unknown): Run {
     id: asNumber(run["id"], "id"),
     workflowId: asNumber(run["workflow_id"], "workflow_id"),
     runNumber: asNumber(run["run_number"], "run_number"),
+    attempt: asNumber(run["run_attempt"], "run_attempt"),
     suiteId: asNumber(run["check_suite_id"], "check_suite_id"),
     event: asString(run["event"], "event"),
     createdAt: asTime(run["created_at"], "created_at"),

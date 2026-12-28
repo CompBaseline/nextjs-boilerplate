@@ -10,6 +10,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    attempt: 1,
     suiteId: 1,
     event: "pull_request",
     createdAt: 0,
@@ -122,6 +123,13 @@ describe("judgeRuns", () => {
       failed: conclusion === "failure" ? [newer] : [],
       pending: conclusion === null ? [newer] : [],
     });
+  });
+
+  it("再実行を取り消したら、後ろに通った実行があっても赤と数える", () => {
+    const retried = run({ conclusion: "cancelled", attempt: 2 });
+    const newer = run({ id: 2, runNumber: 2 });
+
+    expect(judgeRuns([SELF, newer, retried], SELF, PULL_REQUEST).failed).toEqual([retried]);
   });
 
   it.each([

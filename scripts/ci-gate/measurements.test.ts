@@ -21,6 +21,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    attempt: 1,
     suiteId: 1,
     event: "pull_request",
     createdAt: 100,
@@ -190,6 +191,27 @@ describe("judgeMeasurements", () => {
     const quiet = request({ attached: false, since: null });
 
     expect(judge([run({ conclusion: null })], quiet)).toEqual(CLEAR);
+  });
+
+  it.each([
+    ["頼まれていて、後の計測が通っていても", request()],
+    ["頼まれていて、答える計測がまだ無くても", request({ since: 9_999 })],
+    ["頼まれていなくても", request({ attached: false, since: null })],
+  ])("再実行を取り消した計測は、%s赤と数える", (_name, asked) => {
+    const retried = run({ conclusion: "cancelled", attempt: 2 });
+    const newer = run({ id: 2, runNumber: 2 });
+
+    expect(judge([newer, retried], asked).failed).toEqual([retried]);
+  });
+
+  it("頼まれていなくても、再実行した計測だけは終わるまで待つ", () => {
+    const first = run({ conclusion: null });
+    const retried = run({ id: 2, runNumber: 2, conclusion: null, attempt: 2 });
+
+    expect(judge([retried, first], request({ attached: false, since: null }))).toEqual({
+      ...CLEAR,
+      pending: [retried],
+    });
   });
 
   it("譲った相手がまだ終わっていなければ、相手だけを待つ", () => {

@@ -67,7 +67,7 @@ export async function readLists(
 ): Promise<{ readonly runs: readonly Run[]; readonly suites: readonly Suite[] }> {
   const session: Session = { ports, deadline, resumeAt: 0, pauses: 0 };
   const { runs } = await readCompleteListing(subject, session);
-  const pages = await untilRead(() => readSuites(subject.headSha, session), session);
+  const pages = await untilRead(() => readSuites(subject.headSha, session));
   return { runs, suites: pages.flatMap((page) => page.suites) };
 }
 
@@ -87,7 +87,7 @@ export async function readCompleteListing(
 
   for (let count = 0; count < ATTEMPTS; count += 1) {
     if (count > 0) await pause(pollInterval(0), session);
-    const pages = await untilRead(() => readPages(subject.headSha, session), session);
+    const pages = await untilRead(() => readPages(subject.headSha, session));
     const listing = assembleRuns(pages, subject.runId);
     if (listing.kind === "complete") return listing;
     reason = listing.reason;
@@ -113,7 +113,7 @@ export async function readMismatches(
   judged: readonly Run[],
   session: Session,
 ): Promise<string[]> {
-  const pages = await untilRead(() => readSuites(headSha, session), session);
+  const pages = await untilRead(() => readSuites(headSha, session));
   if (!isWhole(pages)) return ["check suite の一覧の件数が合いません"];
   const suites = pages.flatMap((page) => page.suites);
   return findMismatches(suites, suiteIds, [...judged, self]);
@@ -144,11 +144,10 @@ async function readSuites(headSha: string, session: Session): Promise<SuitesPage
  *
  * @typeParam T - 読めたもの
  * @param read - ひとまとまりの読み取り。途中で待ったときは、読みかけを捨てて null を返す
- * @param session - 読み続ける間に持ち回るもの
  * @returns 途中で待たずに読めたもの
  * @throws 時間切れのとき、読み直しても直らない失敗のとき
  */
-export async function untilRead<T>(read: () => Promise<T | null>, session: Session): Promise<T> {
+export async function untilRead<T>(read: () => Promise<T | null>): Promise<T> {
   for (;;) {
     const result = await read();
     if (result !== null) return result;

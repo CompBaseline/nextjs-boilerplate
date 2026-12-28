@@ -24,6 +24,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    attempt: 1,
     suiteId: 1,
     event: "pull_request",
     createdAt: 0,
@@ -40,6 +41,7 @@ function raw(id: number): Record<string, unknown> {
     id,
     workflow_id: 7,
     run_number: 1,
+    run_attempt: 1,
     check_suite_id: id,
     event: "pull_request",
     created_at: "2026-01-01T00:00:00Z",
@@ -245,9 +247,7 @@ describe("untilRead", () => {
   it("読めるまで、最初から読み直す", async () => {
     const results = [null, null, "読めた"];
 
-    await expect(untilRead(() => Promise.resolve(results.shift() ?? null), world())).resolves.toBe(
-      "読めた",
-    );
+    await expect(untilRead(() => Promise.resolve(results.shift() ?? null))).resolves.toBe("読めた");
     expect(results).toEqual([]);
   });
 });

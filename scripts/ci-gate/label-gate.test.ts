@@ -21,6 +21,7 @@ function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     id: 1,
     workflow_id: 7,
     run_number: 1,
+    run_attempt: 1,
     check_suite_id: overrides["id"] ?? 1,
     event: "pull_request",
     created_at: AFTER,
@@ -385,6 +386,26 @@ describe("runLabelGate", () => {
     };
 
     await expect(runLabelGate(SUBJECT, troubled)).resolves.toMatchObject({ passed: true });
+  });
+
+  it("別の PR の計測が変わり続けても、この PR の計測が通っていれば緑にする", async () => {
+    const other = (id: number) => raw({ id, pull_requests: [{ number: 99 }] });
+    const ports = world(
+      { ...asked, runs: [DONE, other(3)] },
+      { ...asked, runs: [DONE, other(3), other(4)] },
+      {
+        ...asked,
+        runs: [
+          DONE,
+          other(3),
+          other(4),
+          raw({ id: 5, conclusion: "failure", pull_requests: [{ number: 99 }] }),
+        ],
+      },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
   });
 
   it.each([

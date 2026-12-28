@@ -121,6 +121,9 @@ export function readRequests(
  * 答える実行に場所を譲った取り消しは、赤と数えません。答える実行が一覧に無い間も同じです。譲った
  * 相手が、まだ見えていないだけのことがあるためです。
  *
+ * 再実行した計測は、頼まれていなくても終わるまで待ち、取り消されていれば赤と数えます。前の試行が
+ * 落ちていたことが、一覧からは分からないためです。
+ *
  * @param runs - 同じ head の実行の一覧
  * @param self - この gate が動いている実行
  * @param pullRequest - この gate が答える PR の番号
@@ -136,7 +139,8 @@ export function judgeMeasurements(
   const verdicts = requests.map((request) => {
     const own = runs.filter((run) => run.path.split("@")[0] === request.workflow);
     const { failed, pending, judged } = judgeRuns(own, self, pullRequest);
-    if (!wasAsked(request)) return { failed, pending: [], missing: [], judged };
+    const retried = pending.filter(({ attempt }) => attempt > 1);
+    if (!wasAsked(request)) return { failed, pending: retried, missing: [], judged };
 
     const { label, since } = request;
     const answers = own.filter(
@@ -148,6 +152,7 @@ export function judgeMeasurements(
 
     const yielded = (run: Run): boolean =>
       run.conclusion === "cancelled" &&
+      run.attempt === 1 &&
       (answers.length === 0 ||
         answers.some(
           (other) => other.runNumber > run.runNumber && other.conclusion !== "cancelled",

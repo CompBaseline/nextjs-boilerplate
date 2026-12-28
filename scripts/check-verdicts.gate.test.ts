@@ -114,6 +114,7 @@ describe("ci-gate の終了コード", () => {
     id,
     workflow_id: id,
     run_number: 1,
+    run_attempt: 1,
     check_suite_id: id,
     event: "pull_request",
     created_at: "2026-01-01T00:00:00Z",

@@ -18,6 +18,7 @@ function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     id: 1,
     workflow_id: 7,
     run_number: 1,
+    run_attempt: 1,
     check_suite_id: overrides["id"] ?? 1,
     event: "pull_request",
     created_at: "2026-01-01T00:00:00Z",
@@ -419,6 +420,14 @@ describe("runGate", () => {
     };
 
     await expect(runGate(NEEDS, SUBJECT, differing)).resolves.toMatchObject({ passed: true });
+  });
+
+  it("別の PR の実行が増えても、この PR の実行が通っていれば緑にする", async () => {
+    const other = raw({ id: 3, pull_requests: [{ number: 99 }] });
+    const ports = world(listing(SELF, raw()), listing(SELF, raw(), other));
+
+    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
   });
 
   it("一覧から落ちた実行が現れないまま期限を越えたら、赤にする", async () => {
