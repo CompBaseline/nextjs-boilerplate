@@ -90,18 +90,26 @@ test("カートが引き出しで出る狭い幅で、一覧から数量を変�
 
   const drawer = page.getByRole("dialog", { name: "カート" });
 
-  // 画面がつながる前に押した分は届かない。
+  // 画面がつながる前に押した分は届かないことがある。遅れて開いたら、背面になったボタンは押さない。
   await expect(async () => {
-    await page.getByRole("button", { name: /^カート .+を開く$/ }).click();
+    if (!(await drawer.isVisible())) {
+      await page.getByRole("button", { name: /^カート .+を開く$/ }).click();
+    }
+
     await expect(drawer).toBeVisible({ timeout: 2_000 });
   }).toPass();
 
   const increase = drawer.getByRole("button", { name: /を 1 つ増やす$/ }).first();
 
-  const saved = page.waitForResponse((response) => response.request().method() === "POST");
+  const saved = page.waitForResponse(
+    (response) => response.request().headers()["next-action"] !== undefined,
+  );
   await increase.click();
   await saved;
   await expect(increase).not.toHaveAttribute("aria-disabled", "true");
+  // 断られた送信では画面が更新されず、履歴も増えないので、何も確かめずに通ってしまう。
+  await expect(drawer.getByRole("alert")).toHaveCount(0);
+  await expect(drawer).toBeVisible();
 
   // 1 回で閉じること自体が判定である。数量の変更で履歴が増えると、ここは引き出しが開いたままになる。
   await page.goBack();

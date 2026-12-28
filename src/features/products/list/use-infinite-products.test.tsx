@@ -363,6 +363,7 @@ describe("useInfiniteProducts", () => {
     expect(screen.getByText("idle")).toBeVisible();
     expect(screen.getByText("スタンドライト")).toBeVisible();
     expect(observers).toHaveLength(observed + 1);
+    expect(observers.at(-1)?.targets).toEqual([screen.getByTestId("sentinel")]);
     seeSentinel(true);
 
     expect(await screen.findByText("本棚")).toBeVisible();
