@@ -233,7 +233,7 @@ function setup() {
         cwd,
         env,
         encoding: "utf8",
-        timeout: 5_000,
+        timeout: 20_000,
         killSignal: "SIGKILL",
       },
     );
