@@ -1,4 +1,5 @@
 import { isDevelopmentAccessAllowed } from "@/adapters/server/auth/development-access";
+import { redirectToPath } from "@/adapters/server/http/path-redirect";
 
 import { authorizeDevelopmentSession } from "../authorize-development-session";
 
@@ -28,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
   switch (outcome.kind) {
     case "redirect":
       // 認可フォームの POST に続く遷移を GET にするため、303 を返す。
-      return Response.redirect(new URL(outcome.destination, request.url), 303);
+      return redirectToPath(outcome.destination, 303);
     case "too-large":
       return new Response(null, { status: 413 });
     default:

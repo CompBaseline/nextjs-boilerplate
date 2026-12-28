@@ -24,6 +24,7 @@ are added here, only those modules go back to `integration`.
 | [`data-scope.ts`](data-scope.ts) | `unit` | The fetch endpoint's classification, and the gate on caching and credential headers |
 | [`error-status.ts`](error-status.ts) | `unit` | The table from classification to status |
 | [`error-response.ts`](error-response.ts) | `unit` | Builds a response from a classification |
+| [`path-redirect.ts`](path-redirect.ts) | `unit` | Builds a redirect that carries only a path, for destinations inside this app |
 | [`json-request.ts`](json-request.ts) | `unit` | Checks the type and size of a received request |
 | [`public-client.ts`](public-client.ts) | `integration` | The connection point for what can be fetched without naming a principal |
 | [`request.ts`](request.ts) | `integration` | Calls the external API. Also holds the header name that carries the idempotency key |

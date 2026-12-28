@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import {
   getProductListPage,
   getProductRanking,
@@ -6,6 +7,7 @@ import {
 import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
+import type { ProductListItem, ProductRankingEntry } from "@/model/product/product";
 import { withScreenSpan } from "@/observability/render-span";
 import { HomeView, type SectionState } from "./view";
 
@@ -24,12 +26,14 @@ const NEW_ARRIVAL_COUNT = 8;
  * @param section - ログに残す系統名。
  * @param settled - `Promise.allSettled` が返した、1 系統ぶんの結果。
  * @returns 節が扱える形に写した状態。
+ * @throws Next.js が取得を取りやめたとき
  */
 function toSectionState<T>(section: string, settled: PromiseSettledResult<T>): SectionState<T> {
   if (settled.status === "fulfilled") {
     return { status: "ready", value: settled.value };
   }
 
+  unstable_rethrow(settled.reason);
   reportQuietly(() =>
     getLogger().warn("トップの節を読めませんでした", {
       section,
@@ -60,10 +64,14 @@ export const HomePageContent = withScreenSpan("features/home/page-content", asyn
     getProductRanking({ limit: RANKING_LIMIT }),
   ]);
 
-  return (
-    <HomeView
-      newArrivals={toSectionState("new-arrivals", newArrivals)}
-      ranking={toSectionState("ranking", ranking)}
-    />
-  );
+  let newArrivalsState: SectionState<readonly ProductListItem[]>;
+  let rankingState: SectionState<readonly ProductRankingEntry[]>;
+  // 片方の取りやめで投げても、もう片方の失敗は記録する。
+  try {
+    newArrivalsState = toSectionState("new-arrivals", newArrivals);
+  } finally {
+    rankingState = toSectionState("ranking", ranking);
+  }
+
+  return <HomeView newArrivals={newArrivalsState} ranking={rankingState} />;
 });

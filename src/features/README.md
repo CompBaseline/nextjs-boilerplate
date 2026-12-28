@@ -123,7 +123,7 @@ loading UI, and the foothold for continuing to filter disappears.
   `error` boundary. When independent streams are each shown as a body, receive them with `Promise.allSettled`,
   map them to a per-stream state (`ready` / `failed`) and pass that to `view` — `Promise.all` abandons the wait
   at the first failure, and the results of the streams that succeeded cannot be used even though they are at
-  hand
+  hand. In both forms, pass the reason to `unstable_rethrow` before falling back or recording. Next.js ends a call it no longer needs by throwing, and that is not a failure
 - **`page-content` takes the `not-found` classification.** It classifies a fetch failure with `findAppError`,
   calls `notFound()` for `NOT_FOUND`, and rethrows anything else. The route's `not-found.tsx` renders the
   not-found surface; this layer holds only the classification
