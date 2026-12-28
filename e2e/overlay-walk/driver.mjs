@@ -61,6 +61,38 @@ export const KNOWN = {
     ["open", ["wall"]],
     ["backReplace", "b"],
   ],
+  "1-7 戻って 150 ms 後に push": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backPush", "b", 150],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 戻って 150 ms 後に replace": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backReplace", "b", 150],
+  ],
+  // 応答は戻る操作の 150 ms 後に届く。進みを遅らせると、進みの途中に届く。
+  "1-7 移動の応答を待つ間に戻る push": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["pushBack", "b", 300],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 移動の応答を待つ間に戻る replace": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["replaceBack", "b", 300],
+  ],
+  "1-7 送信の応答を待つ間に戻る": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["sendBack", "b", 300],
+    ["open", ["side"]],
+    ["back"],
+  ],
   "2-2 面を開いたまま別の文書へ": [
     ["push", "a"],
     ["open", ["side"]],
@@ -104,8 +136,8 @@ const see = (page) =>
 const SLOW_FORWARD = 400;
 
 /** 見えるものが続けて同じになるまで待つ。 */
-async function settled(page, slow) {
-  await page.waitForTimeout(slow ? SLOW_FORWARD + 400 : 180);
+async function settled(page, slow, after = 0) {
+  await page.waitForTimeout((slow ? SLOW_FORWARD + 400 : 180) + after);
   let last = "";
   let calm = 0;
   let now;
@@ -135,7 +167,7 @@ const flip = (page, names, on) =>
     [names, on, SHELL],
   );
 
-async function act(page, [name, arg], top, late) {
+async function act(page, [name, arg, after], top, late) {
   const url = typeof arg === "string" ? `${PREFIX}r/${arg}` : null;
   switch (name) {
     case "open":
@@ -179,11 +211,27 @@ async function act(page, [name, arg], top, late) {
           window.labOnPop = () => {
             window.labOnPop = undefined;
             const go = () => window.next.router[how](to);
-            wait ? setTimeout(go, 0) : go();
+            wait === null ? go() : setTimeout(go, wait);
           };
           history.back();
         },
-        [name === "backPush" ? "push" : "replace", url, late],
+        [name === "backPush" ? "push" : "replace", url, after ?? (late ? 0 : null)],
+      );
+    case "pushBack":
+    case "replaceBack":
+    case "sendBack":
+      return page.evaluate(
+        ([how, to, hold]) => {
+          window.labHold = hold;
+          if (how === "sendBack") window.labScreen.send(to);
+          else window.next.router[how === "pushBack" ? "push" : "replace"](to);
+          setTimeout(() => {
+            window.labTrail.push(`待っている応答 ${window.labWaiting}`);
+            window.labHeld = window.labWaiting > 0;
+            history.back();
+          }, hold / 2);
+        },
+        [name, url, after],
       );
     case "back":
       return page.evaluate(() => history.back());
@@ -211,7 +259,79 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
   await page.addInitScript((noKey) => {
     window.noKey = noKey;
-    addEventListener("popstate", () => window.labOnPop?.(), { capture: true });
+    // 起きた順を残す。落ちたときに、どこで移動が消えたかを記録から読むため。
+    const trail = [];
+    const from = performance.now();
+    const note = (text) => trail.push(`${Math.round(performance.now() - from)} ${text}`);
+    const mark = () => JSON.stringify(history.state?.overlayHistory ?? null);
+    window.labTrail = trail;
+    addEventListener(
+      "popstate",
+      () => {
+        note(`popstate ${location.pathname} ${mark()}`);
+        queueMicrotask(() => note(`popstate の直後の microtask: event=${window.event?.type}`));
+        window.labOnPop?.();
+      },
+      { capture: true },
+    );
+    // アプリが登録した受け手へ、実際に届いた分だけを残す。先の受け手が止めていれば、ここには出ない。
+    const wrapped = new WeakMap();
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      if (type !== "popstate" || typeof listener !== "function")
+        return add.call(this, type, listener, options);
+      const who = options?.capture ? "面の持ち主" : "ルーター";
+      const run = (event) => {
+        note(`受信: ${who}`);
+        listener.call(this, event);
+        note(`受信おわり: ${who} 止めた=${event.cancelBubble}`);
+      };
+      wrapped.set(listener, run);
+      return add.call(this, type, run, options);
+    };
+    EventTarget.prototype.removeEventListener = function (type, listener, options) {
+      const run = type === "popstate" && listener ? wrapped.get(listener) : undefined;
+      return remove.call(this, type, run ?? listener, options);
+    };
+    const treeOf = (state) => {
+      const text = JSON.stringify(state?.__PRIVATE_NEXTJS_INTERNALS_TREE?.tree ?? null);
+      return ["start", "a", "b"].filter((name) => text.includes(`"${name}"`)).join("+") || "なし";
+    };
+    for (const name of ["pushState", "replaceState", "go", "back"]) {
+      const original = History.prototype[name];
+      History.prototype[name] = function (...args) {
+        const detail =
+          name === "go"
+            ? args[0]
+            : name === "back"
+              ? ""
+              : `${args[2] ?? "(URL なし)"} 木=${treeOf(args[0])} 名札=${JSON.stringify(args[0]?.overlayHistory ?? null)} event=${window.event?.type}`;
+        note(`${name} ${detail}`);
+        return original.apply(this, args);
+      };
+    }
+    const request = window.fetch;
+    window.fetch = (...args) => {
+      const url = String(args[0]?.url ?? args[0]).replace(location.origin, "");
+      note(`fetch ${url}`);
+      const hold = window.labHold ?? 0;
+      window.labHold = 0;
+      window.labWaiting = (window.labWaiting ?? 0) + 1;
+      const answered = request(...args);
+      return Promise.all([answered, new Promise((done) => setTimeout(done, hold))]).then(
+        ([response]) => {
+          window.labWaiting--;
+          note(`fetch 済 ${response.status} ${url}`);
+          return response;
+        },
+        (error) => {
+          window.labWaiting--;
+          note(`fetch 失敗 ${error} ${url}`);
+          throw error;
+        },
+      );
+    };
     addEventListener("pageshow", (e) => {
       if (e.persisted) console.log("lab:restored");
     });
@@ -231,6 +351,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   const env = { api };
   let model = begin();
   let bad = null;
+  let trail = [];
   const done = [];
   for (let i = 0; i < (given?.length ?? length) && bad === null; i++) {
     let op = given?.[i];
@@ -243,15 +364,24 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
           return r < 0;
         })?.[1] ?? list.at(-1)[1];
     }
+    // 前の画面へ着いたら終わる。その先には、比べる相手が無い。
+    if (given && op[0] === "back" && model.at === 0) break;
     const late = random() < 0.5;
     done.push(op.flat().join(" ") + (late && /^(back[PR]|resize)/.test(op[0]) ? "（遅）" : ""));
     await act(page, op, model.open.at(-1), late).catch((e) =>
       errors.push(`操作 ${op[0]}: ${String(e).slice(0, 200)}`),
     );
-    const result = step(model, op, await settled(page, slow), env);
+    const seen = await settled(page, slow, op[2]);
+    // 応答を待っていなければ、見たい場面になっていない。通ったことにしない。
+    if (/Back$/.test(op[0]) && !(await page.evaluate(() => window.labHeld)))
+      errors.push(`操作 ${op[0]}: 応答を待っていなかった`);
+    const result = step(model, op, seen, env);
+    // 通った列の順も、落ちた列と比べるために返す。
+    if (result.bad || /^back[PR]|Back$/.test(op[0]))
+      trail = await page.evaluate(() => window.labTrail.slice(-50)).catch(() => []);
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
   await context.close();
-  return { bad, done, errors, restored };
+  return { bad, done, errors, restored, trail };
 }

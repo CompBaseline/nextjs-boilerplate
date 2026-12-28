@@ -1,6 +1,6 @@
 import type { Browser } from "@playwright/test";
 
-type Operation = [name: string, argument?: string | string[]];
+type Operation = [name: string, argument?: string | string[], after?: number];
 
 export const KNOWN: Record<string, Operation[]>;
 export function rng(seed: number): () => number;
@@ -14,4 +14,10 @@ export function walk(
     length?: number;
     slow?: boolean;
   },
-): Promise<{ bad: string | null; done: string[]; errors: string[]; restored: number }>;
+): Promise<{
+  bad: string | null;
+  done: string[];
+  errors: string[];
+  restored: number;
+  trail: string[];
+}>;

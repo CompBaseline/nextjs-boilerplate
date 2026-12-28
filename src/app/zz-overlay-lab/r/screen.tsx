@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -12,6 +12,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/design-system/overlay/dialog/dialog";
+import { sendAndMove } from "../actions";
 
 const NAMES = ["outer", "inner", "wall", "side"] as const;
 type Name = (typeof NAMES)[number];
@@ -24,6 +25,7 @@ export function Screen({ name }: { name: string }) {
       labScreen: {
         name,
         set: (p: Partial<Record<Name, boolean>>) => setOn((now) => ({ ...now, ...p })),
+        send: (to: string) => startTransition(() => sendAndMove(to)),
       },
     });
     return () => {
