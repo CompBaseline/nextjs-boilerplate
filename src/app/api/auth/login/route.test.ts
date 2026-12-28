@@ -122,14 +122,21 @@ describe("GET", () => {
     expect(startAuthorization).not.toHaveBeenCalled();
   });
 
-  it("復帰先に / を指定した要求では、準備後のログインにも / を付けて戻す", async () => {
-    ownedSignInEnabled.mockReturnValue(true);
-    prepareBrowserAttempt.mockResolvedValue("browser");
-    const response = await GET(
-      new Request("http://localhost:3000/api/auth/login?returnUrl=%2F&prepare=1"),
-    );
-    expect(response.headers.get("location")).toBe("/login?returnUrl=%2F");
-  });
+  it.each([
+    ["/", "%2F"],
+    ["空文字", ""],
+    ["別の origin", "https%3A%2F%2Fexample.test"],
+  ])(
+    "復帰先に %s を指定した要求では、準備後のログインに / を付けて戻す",
+    async (_label, supplied) => {
+      ownedSignInEnabled.mockReturnValue(true);
+      prepareBrowserAttempt.mockResolvedValue("browser");
+      const response = await GET(
+        new Request(`http://localhost:3000/api/auth/login?returnUrl=${supplied}&prepare=1`),
+      );
+      expect(response.headers.get("location")).toBe("/login?returnUrl=%2F");
+    },
+  );
 
   it("登録待ちなら認可を開始せず登録画面へ送る", async () => {
     ownedSignInEnabled.mockReturnValue(true);

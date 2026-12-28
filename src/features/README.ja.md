@@ -115,7 +115,7 @@ slice に固有の線引きと、契約・仕様・デザインへのインデ�
   `undefined` へ倒して `reportQuietly(() => getLogger().warn(...))` に残し、本体の失敗はそのまま投げて
   route の `error` 境界へ渡す。互いに依存しない系統をどれも本体として出すなら `Promise.allSettled`
   で受け、系統ごとの状態（`ready` / `failed`）へ写して `view` に渡す —— `Promise.all` は最初の失敗で
-  待機を打ち切り、成功した系統の結果が手元にあっても使えない
+  待機を打ち切り、成功した系統の結果が手元にあっても使えない。どちらの形でも、値へ倒したり記録したりする前に、理由を `unstable_rethrow` へ通す。Next.js は要らなくなった通信を、投げて終わらせる。これは失敗ではない
 - **`not-found` の分類は `page-content` が受ける。** 取得の失敗を `findAppError` で分類し、
   `NOT_FOUND` なら `notFound()`、それ以外は投げ直す。見つからない面をレンダリングするのは route の
   `not-found.tsx` で、このレイヤーは分類だけを持つ
