@@ -212,7 +212,9 @@ export const LoginView = withScreenSpan(
         <CardContent className="space-y-4">
           {notice === null ? null : (
             <Alert variant="destructive">
-              <AlertTitle>{NOTICE_TEXT[notice].title}</AlertTitle>
+              <AlertTitle className="line-clamp-none break-words">
+                {NOTICE_TEXT[notice].title}
+              </AlertTitle>
               <AlertDescription>
                 <p>{NOTICE_TEXT[notice].description}</p>
               </AlertDescription>
