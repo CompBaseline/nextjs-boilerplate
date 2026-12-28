@@ -82,7 +82,6 @@ beforeEach(() => {
 
 /** session の cookie では超え、認可の一時状態の cookie では収まる長さ。 */
 const oversizedSession = "a".repeat(4085);
-const oversized = "a".repeat(4090);
 
 const pending = {
   ...session,
@@ -880,6 +879,7 @@ describe("discardBrowserSession", () => {
     expect(attempts.currentSessionBinding(binding, "running")).toBe(false);
   });
   describe("保存できない大きさで断ったとき", () => {
+    const oversized = "a".repeat(4090);
     const store = {
       running: (binding: attempts.SessionBinding) => storeBoundSession(record, binding, "running"),
       federation: (binding: attempts.SessionBinding) =>

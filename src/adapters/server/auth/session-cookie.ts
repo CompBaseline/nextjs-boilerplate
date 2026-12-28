@@ -64,7 +64,7 @@ export function baseCookieOptions(): {
  * @remarks
  * 超えた `Set-Cookie` は知らせずに捨てられます。書く前に {@link assertCookieFits} で確かめます。
  */
-export const MAX_COOKIE_BYTES = 4096;
+const MAX_COOKIE_BYTES = 4096;
 
 /**
  * ブラウザが保存できない大きさの cookie を書こうとした失敗。
