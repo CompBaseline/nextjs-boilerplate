@@ -63,12 +63,14 @@ const TOOL_OUTPUT_INDENT = "    ";
 
 /** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
 const THREAD_URL =
-  /(?:(?:https?:)?\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
+  /(?:https?:\/\/(?:www\.)?|(?<![A-Za-z\d/:])\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
 
-/** URL を綴る文字。括弧は対のときだけ含め、文字参照の手前と、文の区切りになる末尾は含めない。 */
-const URL_ENTITY_FREE = String.raw`&(?!#?\w+;)`;
-const URL_PARENS = String.raw`\([\w!#$%'*+,./:;=?@~-]*\)`;
-const URL_SOURCE = String.raw`(?:https?:\/\/|www\.)(?:[\w!#$%'*+,./:;=?@~-]|${URL_ENTITY_FREE}|${URL_PARENS})*(?:[A-Za-z\d#$%+/=@-]|${URL_ENTITY_FREE}|${URL_PARENS})`;
+/** URL を綴る文字。文字参照の始まりになる `&` は含めない。 */
+const URL_CHAR = String.raw`(?:[\w!#$%'*+,./:;=?@~{}|^-]|&(?!#?\w+;))`;
+/** URL の中の括弧。対のときだけ含め、丸括弧は 2 段まで認める。 */
+const URL_PARENS = String.raw`\((?:${URL_CHAR}|\(${URL_CHAR}*\))*\)|\[${URL_CHAR}*\]`;
+/** 文の区切りになる記号では終わらない URL。 */
+const URL_SOURCE = String.raw`(?:https?:\/\/|www\.)(?:${URL_CHAR}|${URL_PARENS})*(?:[A-Za-z\d#$%+/=@{}^-]|&(?!#?\w+;)|${URL_PARENS})`;
 
 /** 1 つの URL だけの文字列。山括弧で囲んだ形も含む。 */
 const URL_ONLY = new RegExp(`^(?:<(${URL_SOURCE})>|(${URL_SOURCE}))$`, "i");
@@ -78,26 +80,30 @@ const URL_ONLY = new RegExp(`^(?:<(${URL_SOURCE})>|(${URL_SOURCE}))$`, "i");
  *
  * @remarks
  * 参照の前後に何が続くかを場合分けしないために、綴れる文字が続くかぎりを 1 語とします。
+ * 英数字に続かない URL だけは、別の語にします。
  */
 const WORD = new RegExp(
-  String.raw`(<${URL_SOURCE}>|${URL_SOURCE}|(?:\\[!-_a-~]|[\w@./#-])+)`,
+  String.raw`(<${URL_SOURCE}>|${URL_SOURCE}|(?:(?!(?<![A-Za-z\d])${URL_SOURCE})(?:\\[!-_a-~]|[\w@./#-]))+)`,
   "gi",
 );
 
 /** mention か、他のスレッドを指す短縮形（`owner/repo#12`・`name#12`）を含む語。名前の無い `#12` は含まない。 */
-const REFERENCE = /(?<![A-Za-z\d])@[A-Za-z\d]|\w\\*#\d|\/[\w.\\-]+#\d/;
+const REFERENCE = /(?<![A-Za-z\d])@[A-Za-z\d]|[A-Za-z\d][\\_]*#\d|\/[\w.\\-]+#\d/;
 
 /** 行の中を左から読む単位。打ち消した記号、バッククォートの連なり（対があればコードスパン）、残りの文字。 */
 const INLINE = /\\[!-~]|(`+)(?:(.*?[^`])\1(?!`))?|[^\\`]+|\\/g;
 
-/** 行の頭に重ねて置ける記法。字下げ、引用、箇条書き。 */
-const BLOCK_PREFIX = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)*/;
+/** 行の頭に重ねて置ける記法。字下げ、引用、箇条書き。最後にチェック欄を置ける。 */
+const BLOCK_PREFIX = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)*(?:\[[ xX]\][ \t]+)?/;
 
 /** 残すと決めた記法のほかに、記法として読まれうる記号。`\*` と `\_` と `\\` は打ち消し済みとして読む。 */
 const UNKEPT_MARKUP = /\\[\\*_]|[\\`<[\]|~$&]|:(?=\/\/|$)|(?<=www)\./gi;
 
-/** 字下げの無いコードフェンスの始まり。縦棒のある行は、表の見出しと読まれうるので認めない。 */
-const FENCE_OPEN = /^(?:(`{3,})[^`|]*|(~{3,})[^|]*)$/;
+/** 文字として書いた、行の頭の記号。 */
+const WRITTEN_PREFIX = /^(?:\\[#>+]|\d{1,9}\\[.)])/;
+
+/** 字下げの無いコードフェンスの始まり。 */
+const FENCE_OPEN = /^(?:(`{3,})[^`]*|(~{3,}).*)$/;
 
 /**
  * 描いた部分をつなぐ。
@@ -180,7 +186,7 @@ function drawProseLine(line: string): string {
     const written = prose.replace(/\\([!-/:-@[-`{-~])/g, (pair, mark: string) =>
       /[\\*_]/.test(mark) ? pair : mark,
     );
-    parts.push(...drawReferenceParts(written, drawKeptInline));
+    for (const part of drawReferenceParts(written, drawKeptInline)) parts.push(part);
     prose = "";
   };
 
@@ -194,8 +200,10 @@ function drawProseLine(line: string): string {
   }
   flush();
 
-  // 下線の見出しと、表の区切りにさせない。
-  return prefix + joinDrawn(parts).replace(/^[-=]/, "\\$&");
+  // 下線の見出し、表の区切り、文字として書いた行の頭の記号を、記法にさせない。
+  const leading = WRITTEN_PREFIX.test(inline) ? /^(\d*)([#>+.)])/ : /^()([-=])/;
+
+  return prefix + joinDrawn(parts).replace(leading, "$1\\$2");
 }
 
 /**
