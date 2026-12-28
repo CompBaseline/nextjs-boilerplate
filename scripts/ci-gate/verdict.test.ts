@@ -72,10 +72,12 @@ describe("judgeRuns", () => {
   // --- 正常系 -------------------------------------------------------
 
   it.each(["success", "skipped", "neutral"])("%s の実行は赤と数えない", (conclusion) => {
-    expect(judgeRuns([SELF, run({ conclusion })], SELF, PULL_REQUEST)).toEqual({
+    const passed = run({ conclusion });
+
+    expect(judgeRuns([SELF, passed], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [],
-      judged: 1,
+      judged: [passed],
     });
   });
 
@@ -88,7 +90,7 @@ describe("judgeRuns", () => {
     expect(judgeRuns([SELF, running], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [running],
-      judged: 1,
+      judged: [running],
     });
   });
 
@@ -104,7 +106,7 @@ describe("judgeRuns", () => {
     expect(judgeRuns([SELF, other], SELF, PULL_REQUEST)).toEqual({
       failed: [],
       pending: [],
-      judged: 0,
+      judged: [],
     });
   });
 
@@ -133,7 +135,7 @@ describe("judgeRuns", () => {
       const verdict = judgeRuns([SELF, newer], SELF, PULL_REQUEST);
 
       expect({ failed: verdict.failed.length, pending: verdict.pending.length }).toEqual(expected);
-      expect(verdict.judged).toBe(1);
+      expect(verdict.judged).toEqual([newer]);
     },
   );
 
@@ -143,7 +145,7 @@ describe("judgeRuns", () => {
   ])("この gate の workflow の%sは、失敗していても数えない", (_name, overrides) => {
     const other = { ...SELF, id: 101, conclusion: "failure", ...overrides };
 
-    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST).judged).toBe(0);
+    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST).judged).toEqual([]);
   });
 
   // --- 異常系 -------------------------------------------------------

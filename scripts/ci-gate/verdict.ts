@@ -36,8 +36,8 @@ export type RunsVerdict = {
   readonly failed: readonly Run[];
   /** まだ終わっていない実行。 */
   readonly pending: readonly Run[];
-  /** 判定の対象にした実行の数。 */
-  readonly judged: number;
+  /** 判定の対象にした実行。 */
+  readonly judged: readonly Run[];
 };
 
 /**
@@ -68,7 +68,7 @@ export function judgeRuns(runs: readonly Run[], self: Run, pullRequest: number):
   return {
     failed: judged.filter((run) => isRed(run, judged, pullRequest)),
     pending: judged.filter(({ conclusion }) => conclusion === null),
-    judged: judged.length,
+    judged,
   };
 }
 

@@ -1,7 +1,7 @@
 import { errorMessage } from "../lib/error-message.ts";
 import { pollInterval, requestedPause } from "./pace.ts";
 import { assembleRuns, type Listing, parseRunsPage, type Run, type RunsPage } from "./runs.ts";
-import { findMismatches, parseSuitesPage, type Suite } from "./suites.ts";
+import { findMismatches, isWhole, parseSuitesPage, type Suite, type SuitesPage } from "./suites.ts";
 
 export const PAGE_SIZE = 100;
 
@@ -47,6 +47,8 @@ export type Session = {
   readonly deadline: number;
   /** 利用枠が戻り、次に読んでよくなる時刻。 */
   resumeAt: number;
+  /** 待った回数。読み取りの途中で待ったかを、前後で比べて知る。 */
+  pauses: number;
 };
 
 /**
@@ -63,9 +65,10 @@ export async function readLists(
   ports: Ports,
   deadline: number,
 ): Promise<{ readonly runs: readonly Run[]; readonly suites: readonly Suite[] }> {
-  const session: Session = { ports, deadline, resumeAt: 0 };
+  const session: Session = { ports, deadline, resumeAt: 0, pauses: 0 };
   const { runs } = await readCompleteListing(subject, session);
-  return { runs, suites: await untilRead(() => readSuites(subject.headSha, session), session) };
+  const pages = await untilRead(() => readSuites(subject.headSha, session), session);
+  return { runs, suites: pages.flatMap((page) => page.suites) };
 }
 
 /**
@@ -110,7 +113,9 @@ export async function readMismatches(
   judged: readonly Run[],
   session: Session,
 ): Promise<string[]> {
-  const suites = await untilRead(() => readSuites(headSha, session), session);
+  const pages = await untilRead(() => readSuites(headSha, session), session);
+  if (!isWhole(pages)) return ["check suite の一覧の件数が合いません"];
+  const suites = pages.flatMap((page) => page.suites);
   return findMismatches(suites, suiteIds, [...judged, self]);
 }
 
@@ -119,27 +124,23 @@ export async function readMismatches(
  *
  * @param headSha - PR の head
  * @param session - 読み続ける間に持ち回るもの
- * @returns GitHub Actions の check suite。途中で待ったときは null
+ * @returns 読んだ順のページ。途中で待ったときは null
  * @throws 時間切れのとき、読み直しても直らない失敗のとき、応答が読めないとき
  */
-async function readSuites(headSha: string, session: Session): Promise<Suite[] | null> {
-  const suites: Suite[] = [];
+async function readSuites(headSha: string, session: Session): Promise<SuitesPage[] | null> {
+  const pages: SuitesPage[] = [];
   const path = `/commits/${encodeURIComponent(headSha)}/check-suites?per_page=${PAGE_SIZE}`;
 
   for (let page = 1; ; page += 1) {
     const read = await readPage(`${path}&page=${page}`, parseSuitesPage, session);
     if (read === null) return null;
-    suites.push(...read.suites);
-    if (read.size === 0 || page * PAGE_SIZE >= read.total) return suites;
+    pages.push(read);
+    if (read.ids.length === 0 || page * PAGE_SIZE >= read.total) return pages;
   }
 }
 
 /**
  * 読めるまで、最初から読み直す。
- *
- * @remarks
- * 利用枠が戻るのは、読み始める前に待ちます。読んだ後に待つと、待つ間に始まった実行の無い古い一覧で
- * 結論を出してしまうためです。
  *
  * @typeParam T - 読めたもの
  * @param read - ひとまとまりの読み取り。途中で待ったときは、読みかけを捨てて null を返す
@@ -149,9 +150,6 @@ async function readSuites(headSha: string, session: Session): Promise<Suite[] | 
  */
 export async function untilRead<T>(read: () => Promise<T | null>, session: Session): Promise<T> {
   for (;;) {
-    const rest = session.resumeAt - session.ports.now();
-    if (rest > 0) await pause(rest, session);
-
     const result = await read();
     if (result !== null) return result;
   }
@@ -180,11 +178,15 @@ async function readPages(headSha: string, session: Session): Promise<RunsPage[] 
 /**
  * 応答 1 つを読む。一時的な失敗なら、求められた時間か、読み直しの間隔の長い方だけ待つ。
  *
+ * @remarks
+ * 前の応答で枠の残りが少なければ、読まずに枠が戻るまで待ちます。読んだ後に待つと、待つ間に始まった
+ * 実行の無い古い一覧で結論を出してしまうためです。
+ *
  * @typeParam T - 応答の本文を読んだもの
  * @param path - `/repos/<owner>/<repo>` の後ろのパス
  * @param parse - 応答の本文の読み方
  * @param session - 読み続ける間に持ち回るもの
- * @returns 読んだもの。一時的な失敗で待ったときは null
+ * @returns 読んだもの。待ったときは null
  * @throws 読み直しても直らない失敗のとき、時間切れのとき、応答が読めないとき
  */
 export async function readPage<T>(
@@ -194,6 +196,12 @@ export async function readPage<T>(
 ): Promise<T | null> {
   const { ports } = session;
   ensureInTime(session);
+  const rest = session.resumeAt - ports.now();
+  if (rest > 0) {
+    await pause(rest, session);
+    return null;
+  }
+
   const response = await attempt(path, ports);
   const requested = response === null ? 0 : requestedPause(response.header, ports.now());
 
@@ -258,8 +266,10 @@ export function ensureInTime({ ports, deadline }: Session): void {
  * @param session - 読み続ける間に持ち回るもの
  * @throws 期限を越えるとき
  */
-export async function pause(milliseconds: number, { ports, deadline }: Session): Promise<void> {
+export async function pause(milliseconds: number, session: Session): Promise<void> {
+  const { ports, deadline } = session;
   if (ports.now() + milliseconds > deadline) throw new Undecided(TIMED_OUT);
+  session.pauses += 1;
   await ports.sleep(milliseconds);
 }
 

@@ -40,7 +40,12 @@ export async function runGate(needs: string, subject: Subject, ports: Ports): Pr
     if (failedNeeds.length > 0) {
       return { passed: false, reason: `通っていない job: ${failedNeeds.join("、")}` };
     }
-    return await waitForRuns(subject, { ports, deadline: ports.now() + DEADLINE, resumeAt: 0 });
+    return await waitForRuns(subject, {
+      ports,
+      deadline: ports.now() + DEADLINE,
+      resumeAt: 0,
+      pauses: 0,
+    });
   } catch (error) {
     return { passed: false, reason: `結論を出せません: ${errorMessage(error)}` };
   }
@@ -71,13 +76,13 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
     // 読んだ直後に増えた実行を見落とさないよう、同じ答えが 2 度続いてから緑にする。
     const mismatches =
       verdict.pending.length === 0
-        ? await readMismatches(subject.headSha, listing, runs, session)
+        ? await readMismatches(subject.headSha, listing, verdict.judged, session)
         : [];
     const waiting = [describeRuns(verdict.pending), ...mismatches].filter(Boolean).join("、");
     const snapshot = waiting === "" ? fingerprint(runs) : null;
     if (snapshot !== null && snapshot === settled) {
       ensureInTime(session);
-      return { passed: true, reason: `ほかの workflow ${verdict.judged} 件は通っています` };
+      return { passed: true, reason: `ほかの workflow ${verdict.judged.length} 件は通っています` };
     }
     settled = snapshot;
 

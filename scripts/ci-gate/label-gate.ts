@@ -40,7 +40,7 @@ import {
 export async function runLabelGate(subject: Subject, ports: Ports): Promise<Conclusion> {
   const deadline = ports.now() + MEASUREMENT_DEADLINE;
   try {
-    return await waitForMeasurements(subject, { ports, deadline, resumeAt: 0 });
+    return await waitForMeasurements(subject, { ports, deadline, resumeAt: 0, pauses: 0 });
   } catch (error) {
     return { passed: false, reason: `結論を出せません: ${errorMessage(error)}` };
   }
@@ -61,6 +61,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
 
   for (;;) {
     const requests = await untilRead(() => readLabels(subject.pullRequest, session), session);
+    const { pauses } = session;
     const listing = await readCompleteListing(subject, session);
     const { runs } = listing;
     const { failed, pending, missing } = judgeMeasurements(
@@ -81,6 +82,12 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
       unanswered.length > 0
         ? unanswered
         : await readMismatches(subject.headSha, listing, onlyMeasurements(runs), session);
+    // 途中で待つと、その間に付いたラベルを知らないまま緑にしてしまう。
+    if (session.pauses !== pauses) {
+      settled = null;
+      continue;
+    }
+
     const waiting = unsettled.length > 0;
     const asked = requests.filter(wasAsked).map(({ label }) => label);
     if (!waiting && asked.length === 0) {

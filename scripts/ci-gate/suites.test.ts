@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Run } from "./runs";
-import { findMismatches, parseSuitesPage } from "./suites";
+import { findMismatches, isWhole, parseSuitesPage } from "./suites";
 
 const RAW = {
   id: 21,
@@ -37,7 +37,7 @@ describe("parseSuitesPage", () => {
 
     expect(parseSuitesPage(page(RAW, other))).toEqual({
       total: 9,
-      size: 2,
+      ids: [21, 22],
       suites: [{ id: 21, conclusion: "success" }],
     });
   });
@@ -58,6 +58,26 @@ describe("parseSuitesPage", () => {
     ["終わったのに結論が無い", page({ ...RAW, conclusion: null }), "conclusion が文字列"],
   ])("%s応答は例外にする", (_name, body, message) => {
     expect(() => parseSuitesPage(body)).toThrow(message);
+  });
+});
+
+describe("isWhole", () => {
+  const pageOf = (total: number, ...ids: number[]) => ({ total, ids, suites: [] });
+
+  // --- 正常系 -------------------------------------------------------
+
+  it("どのページの件数も、読んだ数と同じなら true", () => {
+    expect(isWhole([pageOf(3, 1, 2), pageOf(3, 3)])).toBe(true);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it.each([
+    ["件数より少ない", [pageOf(3, 1, 2)]],
+    ["重なりがある", [pageOf(3, 1, 2), pageOf(3, 2)]],
+    ["1 ページだけ件数が違う", [pageOf(2, 1), pageOf(3, 2)]],
+  ])("%sなら false", (_name, pages) => {
+    expect(isWhole(pages)).toBe(false);
   });
 });
 

@@ -8,10 +8,10 @@ export type Suite = {
   readonly conclusion: string | null;
 };
 
-/** 一覧の 1 ページ。`size` は、GitHub Actions でないものも含めた件数。 */
+/** 一覧の 1 ページ。`ids` は、GitHub Actions でないものも含めた全部の id。 */
 export type SuitesPage = {
   readonly total: number;
-  readonly size: number;
+  readonly ids: readonly number[];
   readonly suites: readonly Suite[];
 };
 
@@ -30,7 +30,7 @@ export function parseSuitesPage(body: string): SuitesPage {
 
   return {
     total: asNumber(page["total_count"], "total_count"),
-    size: entries.length,
+    ids: entries.map(({ id }) => asNumber(id, "id")),
     suites: entries
       .filter(({ app }) => asRecord(app, "app")["slug"] === "github-actions")
       .map((suite) => ({
@@ -39,6 +39,17 @@ export function parseSuitesPage(body: string): SuitesPage {
           suite["status"] === "completed" ? asString(suite["conclusion"], "conclusion") : null,
       })),
   };
+}
+
+/**
+ * check suite の一覧に、欠けと重なりが無いか。
+ *
+ * @param pages - 読んだ順のページ
+ * @returns どのページの件数も、重なりを除いて読んだ数と同じなら true
+ */
+export function isWhole(pages: readonly SuitesPage[]): boolean {
+  const ids = new Set(pages.flatMap((page) => page.ids));
+  return pages.every(({ total }) => total === ids.size);
 }
 
 /**

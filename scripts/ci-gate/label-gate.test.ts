@@ -354,6 +354,24 @@ describe("runLabelGate", () => {
     expect(ports.lines).toEqual([expect.stringContaining("2 つの一覧で結論が違う")]);
   });
 
+  it("check suite を読む前に待ったら、待つ間に付いたラベルから読み直す", async () => {
+    const failed = raw({ id: 3, run_number: 3, conclusion: "failure" });
+    const ports = world({}, { ...asked, runs: [failed] });
+    let reads = 0;
+    const troubled: Ports = {
+      ...ports,
+      get: (path) => {
+        if (path === SUITES) reads += 1;
+        return path === SUITES && reads === 1 ? Promise.resolve(answer({}, 503)) : ports.get(path);
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, troubled)).resolves.toEqual({
+      passed: false,
+      reason: FAILED,
+    });
+  });
+
   it("計測でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
     const lint = raw({ id: 3, path: ".github/workflows/lint.yaml", conclusion: "neutral" });
     const ports = world({ runs: [lint] });

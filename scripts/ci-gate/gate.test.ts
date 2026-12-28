@@ -409,6 +409,18 @@ describe("runGate", () => {
     expect(listings(ports)).toHaveLength(2);
   });
 
+  it("判定の対象でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
+    const approval = raw({ path: ".github/workflows/baseline-approval.yaml" });
+    const ports = world(listing(SELF, approval));
+    const skipped = listing(SELF, { ...approval, conclusion: "skipped" });
+    const differing: Ports = {
+      ...ports,
+      get: (path) => (path === SUITES ? Promise.resolve(suitesOf(skipped)) : ports.get(path)),
+    };
+
+    await expect(runGate(NEEDS, SUBJECT, differing)).resolves.toMatchObject({ passed: true });
+  });
+
   it("一覧から落ちた実行が現れないまま期限を越えたら、赤にする", async () => {
     const ports = world(listing(SELF, raw()));
     const hidden = listing(SELF, raw(), raw({ id: 2, conclusion: "failure" }));

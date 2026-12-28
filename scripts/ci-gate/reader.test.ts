@@ -80,6 +80,7 @@ function world(...responses: (ApiResponse | Error)[]): World {
     slept,
     deadline: DEADLINE,
     resumeAt: 0,
+    pauses: 0,
     ports: {
       get: (path) => {
         const next = responses[Math.min(paths.length, responses.length - 1)];
@@ -177,6 +178,11 @@ describe("readMismatches", () => {
         app: { slug: "github-actions" },
       })),
     });
+  const FILL = Array.from({ length: 98 }, (_, index): [number, string] => [
+    index + 1000,
+    "success",
+  ]);
+  const filled = { ...found, suiteIds: new Set([100, 1, ...FILL.map(([id]) => id)]) };
   const all: [number, string | null][] = [
     [100, null],
     [1, "success"],
@@ -192,19 +198,12 @@ describe("readMismatches", () => {
   });
 
   it("全部のページを読む", async () => {
-    const session = world(suites(101, ...all), suites(101, [2, "failure"]));
+    const session = world(suites(101, ...FILL, ...all), suites(101, [2, "failure"]));
 
-    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([
+    await expect(readMismatches("a", filled, [run()], session)).resolves.toEqual([
       "一覧に無い実行（suite 2）",
     ]);
     expect(session.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2"]);
-  });
-
-  it("件数より早く空のページが来たら、そこで終える", async () => {
-    const session = world(suites(500, ...all), suites(500));
-
-    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([]);
-    expect(session.paths).toHaveLength(2);
   });
 
   it("途中で待ったら、最初のページから読み直す", async () => {
@@ -219,6 +218,19 @@ describe("readMismatches", () => {
   });
 
   // --- 異常系 -------------------------------------------------------
+
+  it.each([
+    ["件数より少ない", [suites(500, ...all), suites(500)]],
+    ["重なりのある", [suites(3, ...all, [1, "success"])]],
+    ["ページごとに件数の違う", [suites(101, ...FILL, ...all), suites(102, [2, "success"])]],
+  ])("%s一覧は、食い違いとする", async (_name, responses) => {
+    const session = world(...responses);
+
+    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([
+      "check suite の一覧の件数が合いません",
+    ]);
+    expect(session.paths).toHaveLength(responses.length);
+  });
 
   it("この gate の check suite が無ければ、食い違いとする", async () => {
     const session = world(suites(1, [1, "success"]));
@@ -238,15 +250,6 @@ describe("untilRead", () => {
     );
     expect(results).toEqual([]);
   });
-
-  it("利用枠が戻る時刻まで待ってから読む", async () => {
-    const session = world();
-    session.resumeAt = 5_000;
-
-    await expect(untilRead(() => Promise.resolve(session.ports.now()), session)).resolves.toBe(
-      5_000,
-    );
-  });
 });
 
 describe("readPage", () => {
@@ -260,6 +263,16 @@ describe("readPage", () => {
     await expect(readPage("/x", parse, session)).resolves.toEqual({ a: 1 });
     expect(session.paths).toEqual(["/x"]);
     expect(session.slept).toEqual([]);
+  });
+
+  it("利用枠が戻る前なら、読まずに待って null を返す", async () => {
+    const session = world(response(200, {}));
+    session.resumeAt = 5_000;
+
+    await expect(readPage("/x", parse, session)).resolves.toBeNull();
+    expect(session.paths).toEqual([]);
+    expect(session.slept).toEqual([5_000]);
+    expect(session.pauses).toBe(1);
   });
 
   it("利用枠の残りが少なければ、読めたものを返し、次に読める時刻を残す", async () => {
