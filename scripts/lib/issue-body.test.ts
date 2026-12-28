@@ -274,8 +274,14 @@ describe("drawModelProse", () => {
     expect(drawModelProse(`${fence}\u2028`)).toBe(`${fence}\u2028\n${fence}`);
   });
 
-  it("行区切り文字をまたぐコードスパンも、コードとして残す", () => {
-    expect(drawModelProse("`a\u2028b` @octocat")).toBe("`a\u2028b` `@octocat`");
+  it.each(["\u2028", "\u2029"])("行区切り文字 %j を、行の終わりとして数えない", (separator) => {
+    expect(drawModelProse(`\`a${separator}@octocat\` @octocat`)).toBe(
+      `\`a${separator}@octocat\` \`@octocat\``,
+    );
+    expect(drawModelProse(`~~~ a${separator}\n@octocat\n~~~\n@octocat`)).toBe(
+      `~~~ a${separator}\n@octocat\n~~~\n\`@octocat\``,
+    );
+    expect(drawModelProse(`a${separator}@octocat`)).toBe(`a${separator}\`@octocat\``);
   });
 
   it("コードフェンスと認めない行の後を、散文として描く", () => {
