@@ -1,3 +1,4 @@
+import { compareText } from "@/model/compare-text";
 import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 const HOUR_MS = 3_600_000;
@@ -37,7 +38,7 @@ export type SentRecord = RecordBase & {
 };
 
 /** 成立したことの記録。 */
-export type CompletedRecord = RecordBase & {
+type CompletedRecord = RecordBase & {
   readonly kind: "completed";
   readonly receipt: string | null;
 };
@@ -81,7 +82,7 @@ export type Viewer = { readonly person: string; readonly now: number };
 export type RecordedContent = Pick<SentRecord, "content" | "target">;
 
 /** 送信を止めた結果。 */
-export type Stopped = { readonly stop: SubmissionStop; readonly change: RecordChange };
+type Stopped = { readonly stop: SubmissionStop; readonly change: RecordChange };
 
 /** 1 段目の結果。 */
 export type Reservation = Stopped | { readonly stop: null; readonly change: RecordChange };
@@ -386,8 +387,8 @@ function read(records: readonly SubmissionRecord[], { person, now }: Viewer): Re
     endedRefs,
     completed,
     sent,
-    marks: [...shownRefs].sort(),
-    unsettled: [...new Set([...completed, ...sent].map(({ ref }) => ref))].sort(),
+    marks: [...shownRefs].sort(compareText),
+    unsettled: [...new Set([...completed, ...sent].map(({ ref }) => ref))].sort(compareText),
   };
 }
 
@@ -490,19 +491,6 @@ function refsOf(
  */
 function shortRef(ref: string): string {
   return ref.slice(0, SHORT_REF_LENGTH);
-}
-
-/**
- * 文字列を、実行する機械の言語に左右されない順で比べる。
- *
- * @param a - 片方
- * @param b - もう片方
- * @returns `a` が先なら負、同じなら 0、後なら正
- */
-function compareText(a: string, b: string): number {
-  if (a === b) return 0;
-
-  return a < b ? -1 : 1;
 }
 
 /**

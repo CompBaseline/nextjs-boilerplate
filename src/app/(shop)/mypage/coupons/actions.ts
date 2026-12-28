@@ -25,7 +25,11 @@ import {
   type ClaimCouponFormState,
   LONG_CODE_MESSAGE,
 } from "@/features/coupons/form-state";
-import { parseClaimCouponForm } from "@/features/coupons/parse-claim-form";
+import {
+  claimCodeOf,
+  claimContentOf,
+  parseClaimCouponForm,
+} from "@/features/coupons/parse-claim-form";
 import {
   actionStateFromError,
   failedActionState,
@@ -49,9 +53,6 @@ const REJECTED_CODE_MESSAGE = "このコードでは受け取れません。コ�
 /** 競合（409）の文言。読み込み直しへは導かず、待ってからの送り直しを促す（仕様 Failures）。 */
 const IN_PROGRESS_MESSAGE =
   "受け取りの処理が終わっていません。少し待ってから一覧を確かめ、もう一度お試しください。";
-
-/** 受け取りの記録に残す、コードの項目。 */
-const CODE_CONTENT = "code";
 
 /**
  * 受け取りを送る前に、入力を確かめて記録する。
@@ -86,7 +87,7 @@ export async function reserveClaimAction(
     await reserve(
       COUPON_CLAIM,
       { ...context, key: parsed.idempotencyKey },
-      { content: [[CODE_CONTENT, parsed.code.trim()]], target: null },
+      { content: claimContentOf(parsed.code), target: null },
     ),
     COUPONS_PATH,
   );
@@ -115,7 +116,7 @@ export async function sendClaimAction(
   const result = await sendRecorded<ClaimCouponFormState>(COUPON_CLAIM, recorded, {
     run: async (send, content) => {
       try {
-        await claimCampaignCoupon(new Map(content).get(CODE_CONTENT) ?? "", send);
+        await claimCampaignCoupon(claimCodeOf(content), send);
       } catch (error) {
         return claimFailureState(error);
       }

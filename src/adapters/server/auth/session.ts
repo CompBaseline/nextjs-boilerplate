@@ -111,7 +111,7 @@ const PERSON_REFERENCE_LENGTH = 22;
  */
 export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
   const record = await currentRecord(await readSessionRecord());
-  if (record === null || record.session.role === null) return { kind: "signed-out" };
+  if (!record?.session.role) return { kind: "signed-out" };
 
   const issuer = issuerOf(record);
   if (issuer === null) return { kind: "unidentified" };
@@ -132,6 +132,13 @@ export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
   return { kind: "identified", reference: signature.slice(0, PERSON_REFERENCE_LENGTH) };
 });
 
+/** いま認可に使える記録。 */
+// sample:replace-begin
+type CurrentRecord = AuthorizationRecord;
+// sample:replace-with
+// = type CurrentRecord = Exclude<AuthorizationRecord, { readonly source: "owned" }>;
+// sample:replace-end
+
 /**
  * 認証の記録から、身元の発行者を読む。
  *
@@ -141,8 +148,8 @@ export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
  * @param record - 復元した認証の記録
  * @returns 発行者。読めなければ null
  */
-function issuerOf(record: AuthorizationRecord): string | null {
-  if (record.source === "owned") return record.issuer;
+function issuerOf(record: CurrentRecord): string | null {
+  if (record.source === "owned") return record.issuer; // sample:line
   if (record.idToken.startsWith(TEST_ID_TOKEN_PREFIX)) return TEST_ID_TOKEN_PREFIX;
 
   try {
@@ -450,9 +457,7 @@ export async function beginDevelopmentSession(): Promise<SessionBinding | undefi
  * @param record - Cookie から復元した記録
  * @returns モードと世代・段階が一致する記録
  */
-async function currentRecord(
-  record: AuthorizationRecord | null,
-): Promise<AuthorizationRecord | null> {
+async function currentRecord(record: AuthorizationRecord | null): Promise<CurrentRecord | null> {
   if (record === null) return null;
   const binding = record.binding;
   // sample:begin

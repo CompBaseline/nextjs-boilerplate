@@ -27,7 +27,7 @@ export async function readCompletionNotice(
 
   const proof = await openProof(sealed.data);
 
-  return proof === null || proof.receipt !== purchaseCode
-    ? null
-    : { operation: proof.operation, ref: proof.ref, proof: sealed.data };
+  return proof?.receipt === purchaseCode
+    ? { operation: proof.operation, ref: proof.ref, proof: sealed.data }
+    : null;
 }

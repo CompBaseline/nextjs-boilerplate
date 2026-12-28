@@ -1,3 +1,5 @@
+import { compareText } from "@/model/compare-text";
+
 import type { ShownLine } from "./shown-lines";
 
 /**
@@ -9,7 +11,7 @@ import type { ShownLine } from "./shown-lines";
 export async function linesDigestOf(lines: readonly ShownLine[]): Promise<string> {
   const spelled = lines
     .map(({ productId, unitPrice, quantity }) => JSON.stringify([productId, unitPrice, quantity]))
-    .sort()
+    .sort(compareText)
     .join();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(spelled));
 
