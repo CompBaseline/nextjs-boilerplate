@@ -236,5 +236,6 @@ describe("runLabelGate", () => {
       passed: true,
       reason: "頼まれた計測は通っています: run-a11y",
     });
+    expect(ports.lines).toEqual(["読み直します: 502"]);
   });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -109,10 +109,9 @@ describe("待つ計測", () => {
   });
 
   it("ラベルで計測を始める workflow の全部を待つ", () => {
-    const files = spawnSync("git", ["ls-files", ".github/workflows/*.yaml"], { encoding: "utf8" });
-    const labelled = files.stdout
-      .trim()
-      .split("\n")
+    const labelled = readdirSync(".github/workflows")
+      .filter((name) => name.endsWith(".yaml"))
+      .map((name) => `.github/workflows/${name}`)
       .filter((file) => {
         const text = readFileSync(file, "utf8");
         const { on } = parse(text) as Workflow;
