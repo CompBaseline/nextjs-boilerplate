@@ -603,6 +603,7 @@ jobs:
       # - `set -m` gives the server a process group of its own, so its children stop with it.
       #   `KILL`, because a child that ignored `TERM` would hold the pipe to `tee` open.
       # - The script gives up before the step's own limit, which would cut off the clean-up.
+      # - Only the last refusal is printed. One line per second would bury what the server wrote.
       - name: Smoke
         id: smoke
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -618,19 +619,20 @@ jobs:
             set +m
 
             code=1
+            refusal=''
             deadline=$((SECONDS + BOOT_SECONDS))
             while [ "${SECONDS}" -lt "${deadline}" ]; do
               kill -0 "${server}" 2>/dev/null || {
                 echo '--- the server exited before it answered a request ---'
                 break
               }
-              if curl --fail --location --silent --show-error --max-time 5 --output /dev/null http://127.0.0.1:3000/; then
+              if refusal="$(curl --fail --location --silent --show-error --max-time 5 --output /dev/null http://127.0.0.1:3000/ 2>&1)"; then
                 code=0
                 break
               fi
               sleep 1
             done
-            [ "${code}" -eq 0 ] || echo '--- the server never answered / ---'
+            [ "${code}" -eq 0 ] || printf '%s\n' '--- the server never answered / ---' "${refusal##*$'\n'}"
 
             kill -KILL -- "-${server}" 2>/dev/null || true
             wait "${server}" 2>/dev/null || true

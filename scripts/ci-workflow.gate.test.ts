@@ -475,6 +475,30 @@ describe("app-build の起動の確認", { timeout: 30_000 }, () => {
     await expect.poll(() => isRunning(child), { timeout: 5000 }).toBe(false);
   });
 
+  it("応答を待つ間の失敗は記録に並べず、諦めたときに最後の 1 行だけを残す", () => {
+    const refusing = `echo x >> "$ROOM/tries"
+n=$(wc -l < "$ROOM/tries" | tr -d ' ')
+printf 'note %s\\nrefused %s\\n' "$n" "$n" >&2
+/bin/sleep 0.2
+exit 7`;
+    const { status, log } = boot(SERVING, `${ONCE_UP}\n${refusing}`, 2);
+    const refusals = log.match(/^(?:note|refused) \d+$/gm) ?? [];
+
+    expect(status).toBe(1);
+    expect(refusals).toHaveLength(1);
+    expect(Number(/^refused (\d+)$/.exec(refusals[0] ?? "")?.[1])).toBeGreaterThan(1);
+  });
+
+  it("途中で応答すれば、それまでの失敗を記録に残さない", () => {
+    const { status, log } = boot(
+      SERVING,
+      `${ONCE_UP}\n[ -e "$ROOM/tried" ] && exit 0\ntouch "$ROOM/tried"\necho refused >&2\nexit 7`,
+    );
+
+    expect(status).toBe(0);
+    expect(log).not.toContain("refused");
+  });
+
   it("諦めるまでの時間は、回数でなく期限で決まる", () => {
     const { status, log, request } = boot(SERVING, "exit 22", 0);
 
