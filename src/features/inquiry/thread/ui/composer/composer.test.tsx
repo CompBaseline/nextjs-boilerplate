@@ -5,9 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { useActionState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { InquiryComposer } from "./composer";
 
@@ -24,7 +24,7 @@ function renderComposer(overrides: Partial<Parameters<typeof InquiryComposer>[0]
     ...overrides,
   };
 
-  return { ...render(<InquiryComposer {...props} />), props };
+  return { ...render(<InquiryComposer {...props} />, { wrapper: ScreenPersonBoundary }), props };
 }
 
 const ignoreKeyRef = () => undefined;
@@ -380,5 +380,11 @@ describe("InquiryComposer", () => {
 
     expect(textarea).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("本文を入力してください。")).toBeVisible();
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    renderComposer();
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

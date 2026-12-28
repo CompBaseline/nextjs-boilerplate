@@ -7,9 +7,9 @@ import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedba
 import { Button } from "@/components/design-system/action/button/button";
 import { ShoppingCartIcon } from "@/components/icon";
 import { useSingleSubmission } from "@/components/use-single-submission";
+import { ViewerField } from "@/components/viewer-boundary";
 import { type ActionState, idleActionState } from "@/model/action-state";
 import { useCartStore } from "@/stores/cart-store";
-
 import { addToCartAction } from "./add-to-cart";
 
 /** `AddToCartButton` の props。 */
@@ -99,6 +99,7 @@ export function AddToCartButton({
 
   return (
     <form action={formAction} className={placement === "list" ? undefined : "w-full lg:w-auto"}>
+      <ViewerField />
       <input name="productId" type="hidden" value={productId} />
       <AddSubmit disabled={stockQuantity <= 0} placement={placement} />
       {state.status === "error" && state.formError !== null ? (

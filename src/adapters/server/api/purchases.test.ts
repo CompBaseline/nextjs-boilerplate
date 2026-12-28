@@ -16,9 +16,9 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
 vi.mock("../auth/session", async () => {
-  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+  const { signedInAs } = await import("../auth/session.fixture");
 
-  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+  return signedInAs(getAccessToken);
 });
 vi.mock("../submission-record/record-cookie", async () => {
   const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
@@ -28,6 +28,7 @@ vi.mock("../submission-record/record-cookie", async () => {
 
 import { toCouponId } from "@/model/coupon/coupon";
 import { toProductId } from "@/model/product/product";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   cancelMyPurchase,
@@ -558,7 +559,7 @@ describe("cancelMyPurchase", () => {
   it("購入コードを載せた取り消しの要求を送る", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/cancel`, wireTransitioned);
 
-    await cancelMyPurchase(wireTransitioned.code);
+    await cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/cancel`);
     expect(requests[0]?.method).toBe("PATCH");
@@ -568,26 +569,32 @@ describe("cancelMyPurchase", () => {
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/cancel`, 409);
 
-    expect(await kindOf(() => cancelMyPurchase(wireTransitioned.code))).toBe(ErrorKind.CONFLICT);
+    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("路を畳む購入コードを、送らずに落とす", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/cancel`, wireTransitioned);
 
-    expect(await kindOf(() => cancelMyPurchase(".."))).toBe(ErrorKind.INVALID_ARGUMENT);
+    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, ".."))).toBe(
+      ErrorKind.INVALID_ARGUMENT,
+    );
     expect(requests).toHaveLength(0);
   });
 
   it("契約に無い形の応答を内層へ渡さない", async () => {
     serveWrite("patch", `${PURCHASE_URL}/cancel`, { ...wireTransitioned, totalAmount: "21287" });
 
-    expect(await kindOf(() => cancelMyPurchase(wireTransitioned.code))).toBe(ErrorKind.INTERNAL);
+    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
+      ErrorKind.INTERNAL,
+    );
   });
 
   it("再送しない", async () => {
     const requests = serveStatus("patch", `${PURCHASE_URL}/cancel`, 503);
 
-    await kindOf(() => cancelMyPurchase(wireTransitioned.code));
+    await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code));
 
     expect(requests).toHaveLength(1);
   });
@@ -605,7 +612,7 @@ describe("payMyPurchase", () => {
   it("購入コードを載せた支払いの要求を送る", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/pay`, wirePaid);
 
-    await payMyPurchase(wirePaid.code);
+    await payMyPurchase(SCREEN_PERSON, wirePaid.code);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wirePaid.code}/pay`);
     expect(requests[0]?.method).toBe("PATCH");
@@ -615,13 +622,17 @@ describe("payMyPurchase", () => {
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/pay`, 409);
 
-    expect(await kindOf(() => payMyPurchase(wirePaid.code))).toBe(ErrorKind.CONFLICT);
+    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code))).toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("契約に無い形の応答を内層へ渡さない", async () => {
     serveWrite("patch", `${PURCHASE_URL}/pay`, { ...wirePaid, totalAmount: "21287" });
 
-    expect(await kindOf(() => payMyPurchase(wirePaid.code))).toBe(ErrorKind.INTERNAL);
+    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code))).toBe(
+      ErrorKind.INTERNAL,
+    );
   });
 });
 
@@ -714,7 +725,7 @@ describe("shipPurchase", () => {
       shippedAt: "2026-08-18T01:30:00.000Z",
     });
 
-    await shipPurchase(wireTransitioned.code);
+    await shipPurchase(SCREEN_PERSON, wireTransitioned.code);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/ship`);
     expect(requests[0]?.method).toBe("PATCH");
@@ -724,13 +735,15 @@ describe("shipPurchase", () => {
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/ship`, 409);
 
-    expect(await kindOf(() => shipPurchase(wireTransitioned.code))).toBe(ErrorKind.CONFLICT);
+    expect(await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("役割が足りない要求を、権限なしとして返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/ship`, 403);
 
-    expect(await kindOf(() => shipPurchase(wireTransitioned.code))).toBe(
+    expect(await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
       ErrorKind.PERMISSION_DENIED,
     );
   });
@@ -833,7 +846,7 @@ describe("deliverPurchase", () => {
       deliveredAt: "2026-08-20T01:30:00.000Z",
     });
 
-    await deliverPurchase(wireTransitioned.code);
+    await deliverPurchase(SCREEN_PERSON, wireTransitioned.code);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/deliver`);
     expect(requests[0]?.method).toBe("PATCH");
@@ -843,13 +856,15 @@ describe("deliverPurchase", () => {
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/deliver`, 409);
 
-    expect(await kindOf(() => deliverPurchase(wireTransitioned.code))).toBe(ErrorKind.CONFLICT);
+    expect(await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("役割が足りない要求を、権限なしとして返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/deliver`, 403);
 
-    expect(await kindOf(() => deliverPurchase(wireTransitioned.code))).toBe(
+    expect(await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
       ErrorKind.PERMISSION_DENIED,
     );
   });

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -11,7 +11,6 @@ import { MAX_UPLOAD_BYTES } from "@/config/http/http.client";
 import { AdminProductEditPageContent } from "@/features/admin/products/edit/page-content";
 import { AdminProductEditSkeleton } from "@/features/admin/products/edit/ui/skeleton/skeleton";
 import { toProductId } from "@/model/product/product";
-
 import { updateProductAction, uploadProductImageAction } from "../../actions";
 
 export const metadata: Metadata = {
@@ -26,12 +25,14 @@ async function AdminProductEditContent({ params }: { params: Promise<{ id: strin
   const { id } = await params;
 
   return (
-    <AdminProductEditPageContent
-      id={toProductId(id)}
-      maxUploadBytes={MAX_UPLOAD_BYTES}
-      updateAction={updateProductAction}
-      uploadAction={uploadProductImageAction}
-    />
+    <ScreenViewer>
+      <AdminProductEditPageContent
+        id={toProductId(id)}
+        maxUploadBytes={MAX_UPLOAD_BYTES}
+        updateAction={updateProductAction}
+        uploadAction={uploadProductImageAction}
+      />
+    </ScreenViewer>
   );
 }
 

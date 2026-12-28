@@ -4,15 +4,16 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
   setCartItemQuantityAction:
     vi.fn<(previous: ActionState<void>, formData: FormData) => Promise<ActionState<void>>>(),
 }));
 
-vi.mock("../../actions", () => ({ setCartItemQuantityAction }));
+vi.mock("../../actions", () => ({ setCartItemQuantityAction, removeCartItemAction: vi.fn() }));
 
 import { CartMatchStockButton } from "./match-stock-button";
 
@@ -22,6 +23,7 @@ const PRODUCT_ID = "0195f0c2-0000-7000-8000-000000000001";
 function renderButton() {
   return render(
     <CartMatchStockButton availableQuantity={2} label="イヤホン" productId={PRODUCT_ID} />,
+    { wrapper: ScreenPersonBoundary },
   );
 }
 
@@ -83,6 +85,34 @@ describe("CartMatchStockButton", () => {
     expect(screen.getByText("現在サービスを利用できません。")).toBeVisible();
   });
 
+  it("失敗した後に合わせる数が無くなっても、理由を残す", async () => {
+    const user = userEvent.setup();
+    setCartItemQuantityAction.mockResolvedValue(
+      failedActionState({ formError: "現在サービスを利用できません。" }),
+    );
+    const { rerender } = renderButton();
+    await user.click(screen.getByRole("button"));
+
+    rerender(
+      <CartMatchStockButton availableQuantity={null} label="イヤホン" productId={PRODUCT_ID} />,
+    );
+
+    expect(screen.getByText("現在サービスを利用できません。")).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([null, 0])("合わせる数が %s なら、何も出さない", (availableQuantity) => {
+    const { container } = render(
+      <CartMatchStockButton
+        availableQuantity={availableQuantity}
+        label="イヤホン"
+        productId={PRODUCT_ID}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("送信していない間は失敗の文言を出さない", () => {
     renderButton();
 
@@ -93,5 +123,11 @@ describe("CartMatchStockButton", () => {
     const { container } = renderButton();
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    renderButton();
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

@@ -5,10 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { useActionState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { toInquiryId } from "@/model/inquiry/inquiry";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { REPLY_BODY_FIELD } from "../../../form-names";
 import { AdminInquiryReplyForm } from "./reply-form";
 
@@ -28,6 +28,7 @@ function renderForm(overrides: Partial<Parameters<typeof AdminInquiryReplyForm>[
       state={idleActionState<void, typeof REPLY_BODY_FIELD>()}
       {...overrides}
     />,
+    { wrapper: ScreenPersonBoundary },
   );
 }
 
@@ -333,5 +334,11 @@ describe("AdminInquiryReplyForm", () => {
     const { container } = renderForm();
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    renderForm();
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

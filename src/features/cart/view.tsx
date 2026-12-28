@@ -12,6 +12,7 @@ import { CartClearButton } from "./ui/clear-button/clear-button";
 import { CartLineList } from "./ui/line-list/line-list";
 import { CartLineRow } from "./ui/line-row/line-row";
 import { CartRemovalNoticeList } from "./ui/removal-notice/removal-notice";
+import { CartRowResults } from "./ui/row-results/row-results";
 import { CartSummaryCard } from "./ui/summary-card/summary-card";
 import { CartSummaryDock } from "./ui/summary-dock/summary-dock";
 
@@ -35,18 +36,20 @@ export const CartView = withScreenSpan("features/cart/view", ({ cart }: CartView
 
   if (cart.lines.length === 0) {
     return (
-      <div className="flex flex-col items-start gap-4 py-8">
-        <CartRemovalNoticeList presentProductIds={presentProductIds} />
-        <p className="text-muted-foreground">カートに商品が入っていません。</p>
-        <Button asChild variant="outline">
-          <Link href={PRODUCT_LIST_PATH}>商品を探す</Link>
-        </Button>
-      </div>
+      <CartRowResults presentProductIds={presentProductIds}>
+        <div className="flex flex-col items-start gap-4 py-8">
+          <CartRemovalNoticeList presentProductIds={presentProductIds} />
+          <p className="text-muted-foreground">カートに商品が入っていません。</p>
+          <Button asChild variant="outline">
+            <Link href={PRODUCT_LIST_PATH}>商品を探す</Link>
+          </Button>
+        </div>
+      </CartRowResults>
     );
   }
 
   return (
-    <>
+    <CartRowResults presentProductIds={presentProductIds}>
       <div className="flex flex-col gap-8 pb-24 lg:flex-row lg:items-start lg:pb-0">
         <section aria-label="カートの明細" className="flex min-w-0 flex-1 flex-col gap-4">
           <CartLineList
@@ -73,6 +76,6 @@ export const CartView = withScreenSpan("features/cart/view", ({ cart }: CartView
       <CartSummaryDock>
         <CartSummaryCard cart={cart} />
       </CartSummaryDock>
-    </>
+    </CartRowResults>
   );
 });

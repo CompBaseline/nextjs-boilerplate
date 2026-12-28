@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -24,7 +24,11 @@ export const metadata: Metadata = {
 async function ProfileEditContent() {
   await requireRegisteredUser(PROFILE_EDIT_PATH);
 
-  return <ProfileEditPageContent />;
+  return (
+    <ScreenViewer>
+      <ProfileEditPageContent />
+    </ScreenViewer>
+  );
 }
 
 /**

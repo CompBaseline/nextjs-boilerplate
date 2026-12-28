@@ -12,14 +12,14 @@ import { isTest } from "./test-file";
  *
  * | 綴り | 通すもの | 理由 |
  * | --- | --- | --- |
- * | `getBearerToken` | import した口 | 宣言が 1 か所にあり、そこを読めば解決の経路が分かる |
+ * | `getBearerToken`、`authorizeWrite` | import した口 | 宣言が 1 か所にあり、そこを読めば解決の経路が分かる |
  * | `bearerToken` | 囲む関数の引数 | 確立中の 1 往復は、トークンが呼び出しと一緒に届く |
  *
  * テストは対象外にする。取得口の振る舞いを確かめる側であり、束には載らない。
  */
 
 /** 使用地点で資格情報を解決する取得口を渡す綴り。 */
-const RESOLVER_PROPERTY = "getBearerToken";
+const RESOLVER_PROPERTIES: ReadonlySet<string> = new Set(["getBearerToken", "authorizeWrite"]);
 
 /** 解決済みの資格情報を渡す、確立中だけの綴り。 */
 const ESTABLISHING_PROPERTY = "bearerToken";
@@ -72,7 +72,7 @@ const noCapturedBearerToken: Rule.RuleModule = {
     schema: [],
     messages: {
       noCapturedResolver:
-        "`getBearerToken` には import した取得口を渡してください。掴んだ値を返す関数を渡すと `cookies()` が読まれず、cached scope の防御が黙って外れます。確立中の 1 往復は `bearerToken` を使ってください。",
+        "`{{name}}` には import した取得口を渡してください。掴んだ値を返す関数を渡すと `cookies()` が読まれず、cached scope の防御が黙って外れます。確立中の 1 往復は `bearerToken` を使ってください。",
       noCapturedToken:
         "`bearerToken` には、囲む関数がその呼び出しで受け取った引数を渡してください。掴んだ値を渡すと、最初の要求の資格情報がプロセスの寿命だけ居座り、以後の全員がその主体として出ていきます。",
     },
@@ -89,12 +89,12 @@ const noCapturedBearerToken: Rule.RuleModule = {
         const spelled = spelledProperty(node.key, node.computed);
         const value = node.value;
 
-        if (spelled === RESOLVER_PROPERTY) {
+        if (spelled !== undefined && RESOLVER_PROPERTIES.has(spelled)) {
           if (
             value.type !== "Identifier" ||
             !boundAs(context.sourceCode.getScope(node), value.name, "ImportBinding")
           ) {
-            context.report({ node, messageId: "noCapturedResolver" });
+            context.report({ node, messageId: "noCapturedResolver", data: { name: spelled } });
           }
 
           return;

@@ -9,6 +9,7 @@ import {
   readContext,
   readTicket,
   reserveAgain,
+  stopFor,
   toReserveReply,
   toSendReply,
   UNREADABLE,
@@ -57,10 +58,12 @@ export async function reserveBulkIssueAction(
   screen: ScreenContext,
   source: SubmissionSource,
 ): Promise<ReserveReply<BulkIssueState>> {
+  const context = readContext(screen);
+  const stopped = context === null ? null : await stopFor(context.person, ADMIN_BULK_ISSUE_PATH);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
   if (refusal !== null) return { status: "rejected", state: refusal };
-
-  const context = readContext(screen);
   if (context === null) return UNREADABLE;
   if (!(source instanceof FormData)) {
     return reserveAgain(COUPON_BULK_ISSUE, context, source, ADMIN_BULK_ISSUE_PATH);
@@ -93,10 +96,12 @@ export async function reserveBulkIssueAction(
 export async function sendBulkIssueAction(
   ticket: SubmissionTicket,
 ): Promise<SendReply<BulkIssueState>> {
+  const recorded = readTicket(ticket);
+  const stopped = recorded === null ? null : await stopFor(recorded.person, ADMIN_BULK_ISSUE_PATH);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
   if (refusal !== null) return { status: "failed", state: refusal, view: null };
-
-  const recorded = readTicket(ticket);
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<BulkIssueState>(COUPON_BULK_ISSUE, recorded, {
@@ -126,6 +131,9 @@ export async function endBulkIssueAction(
   person: string,
   refs: readonly string[],
 ): Promise<EndReply> {
+  const stopped = await stopFor(person, ADMIN_BULK_ISSUE_PATH);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
   if (refusal !== null) return UNREADABLE;
 

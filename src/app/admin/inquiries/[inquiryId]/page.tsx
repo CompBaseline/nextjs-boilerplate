@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { AdminInquiryDetailPageContent } from "@/features/admin/inquiries/detail/page-content";
 import { AdminInquiryDetailSkeleton } from "@/features/admin/inquiries/detail/ui/skeleton/skeleton";
 import { toInquiryId } from "@/model/inquiry/inquiry";
-
 import { replyInquiryAction } from "../actions";
 
 export const metadata: Metadata = {
@@ -23,10 +22,12 @@ async function AdminInquiryDetailContent({ params }: { params: Promise<{ inquiry
   const { inquiryId } = await params;
 
   return (
-    <AdminInquiryDetailPageContent
-      inquiryId={toInquiryId(inquiryId)}
-      replyAction={replyInquiryAction}
-    />
+    <ScreenViewer>
+      <AdminInquiryDetailPageContent
+        inquiryId={toInquiryId(inquiryId)}
+        replyAction={replyInquiryAction}
+      />
+    </ScreenViewer>
   );
 }
 

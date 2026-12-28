@@ -22,7 +22,7 @@ import { CartPanel } from "./panel";
 function NotifyButton() {
   const notice = useCartRemovalNotice();
   const notify = useCallback(
-    () => notice?.notify({ productId: "p-9", name: "イヤホン", quantity: 1 }, []),
+    () => notice?.notify({ productId: "p-9", name: "イヤホン", quantity: 1, viewer: "" }, []),
     [notice],
   );
 

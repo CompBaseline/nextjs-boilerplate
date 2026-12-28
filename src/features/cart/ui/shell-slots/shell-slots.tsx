@@ -1,4 +1,5 @@
 import { readShellCart } from "../../shell-cart";
+import { CartViewer } from "../cart-viewer/cart-viewer";
 import { CartHeaderAction } from "../header-action/header-action";
 import { CartPanel } from "../panel/panel";
 
@@ -17,7 +18,11 @@ import { CartPanel } from "../panel/panel";
 export async function CartHeaderSlot() {
   const cart = await readShellCart();
 
-  return cart === null ? null : <CartHeaderAction cart={cart} />;
+  return cart === null ? null : (
+    <CartViewer>
+      <CartHeaderAction cart={cart} />
+    </CartViewer>
+  );
 }
 
 /**
@@ -32,5 +37,9 @@ export async function CartHeaderSlot() {
 export async function CartPanelSlot() {
   const cart = await readShellCart();
 
-  return cart === null ? null : <CartPanel cart={cart} />;
+  return cart === null ? null : (
+    <CartViewer>
+      <CartPanel cart={cart} />
+    </CartViewer>
+  );
 }

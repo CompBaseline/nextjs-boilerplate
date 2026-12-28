@@ -5,12 +5,12 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
 import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "../form-state";
 import { AdminProductEditView } from "./view";
@@ -99,6 +99,7 @@ function renderView(updateAction: UpdateAction = idle) {
         uploadAction={uploaded}
       />
     </UnsavedChangesGuard>,
+    { wrapper: ScreenPersonBoundary },
   );
 }
 
@@ -328,5 +329,11 @@ describe("AdminProductEditView", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    renderView();
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

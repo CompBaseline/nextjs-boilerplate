@@ -34,6 +34,9 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **The boundary that takes a content failure inside the screen** (`content-boundary.tsx`). Used where something outside the content,
   such as the record of a submission and its notice, must stay; `error.tsx` would replace the whole screen. Tests are treated as
   `component`
+- **The value of the person who opened the screen** (`screen-viewer.tsx`). A page whose content holds a form that writes wraps that content in
+  `ScreenViewer`, inside the same `Suspense`, so that the value and the content come from one render. It sits here because only `app` and
+  `adapters` can take `adapters/server/auth`. Tests are treated as `component`
 - **The principal assertion shared by a section's Server Actions** (`<section>/assert-<role>.ts`). Each action checks the principal
   again at its own entry point, and written per `actions.ts` only one copy moves. It sits in this layer because only `app` and
   `adapters` can take `adapters/server/auth` (the shape it shares is under *Operations*). Tests are treated as `unit`
@@ -321,7 +324,8 @@ allowed origins ([`src/config/README.md`](../config/README.md#what-to-change-whe
 - **Server Actions share one shape.** Each exported action starts by calling an assertion helper (`assertXxx`).
   **A section whose actions require the same principal holds that helper once, at the section's root**
   (`<section>/assert-<role>.ts`), and every `actions.ts` beneath it calls it — written per file, a check every entry point must hold
-  drifts apart in one copy. The helper treats a request with no session and a session without the role differently.
+  drifts apart in one copy. **It also takes the person who opened the screen and compares that before the role**, so that someone else signing in is
+  not reported as a missing role. The helper treats a request with no session and a session without the role differently.
   **With no session it redirects to sign-in, carrying the screen the form lives on as the return destination** (`loginPath`) — a
   `401` is resolved by authenticating again and repeating the request ([RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)),
   and shown next to the form it leaves the user nothing to do there. Each action passes that screen's path; an action whose screen is per item

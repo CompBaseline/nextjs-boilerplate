@@ -131,6 +131,8 @@
   "src/adapters/server/auth/session.ts": 41,
   "src/adapters/server/auth/test-session-record.test.ts": 5,
   "src/adapters/server/auth/test-session-record.ts": 9,
+  "src/adapters/server/http/user-scoped-client.test.ts": 3,
+  "src/adapters/server/http/user-scoped-client.ts": 6,
   "src/app/README.ja.md": 1,
   "src/app/README.md": 1,
   "src/app/api/README.ja.md": 2,
