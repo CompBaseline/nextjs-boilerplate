@@ -49,6 +49,7 @@ export function useInfiniteProducts(
   query: ProductListSelection,
 ): InfiniteProducts {
   const [page, setPage] = useState(initial);
+  const [initialCount] = useState(initial.items.length);
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
@@ -77,10 +78,8 @@ export function useInfiniteProducts(
         setPhase("idle");
       })
       .catch(() => {
-        // 打ち切りは失敗ではない。条件が変わったか画面を離れたかで、伝える相手がもういない。
-        if (!controller.signal.aborted) {
-          setPhase("failed");
-        }
+        // 打ち切りは失敗ではない。画面は隠れただけで戻ってくることがあるため、読める状態へ戻す。
+        setPhase(controller.signal.aborted ? "idle" : "failed");
       });
   }, [page.nextCursor, phase, query]);
 
@@ -93,12 +92,19 @@ export function useInfiniteProducts(
 
   const loadedCount = page.items.length;
 
+  // 読み進めるまで書かない。この書き込みはルーターへ伝わらず、URL が食い違ったまま Server Action が
+  // 画面を更新すると、履歴が 1 件増える。それでも `history.state` を渡すのは、`null` を渡すとルーター
+  // へ伝わり、応答を待っている遷移が取り消されるため。
   useEffect(() => {
+    if (loadedCount <= initialCount) {
+      return;
+    }
+
     const url = new URL(window.location.href);
 
     url.searchParams.set(COUNT_KEY, String(Math.min(loadedCount, PRODUCT_LIST_MAX_ITEMS)));
     window.history.replaceState(window.history.state, "", url);
-  }, [loadedCount]);
+  }, [initialCount, loadedCount]);
 
   if (page.nextCursor === null) {
     return { items: page.items, loadMore: { status: "exhausted" }, sentinelRef };
