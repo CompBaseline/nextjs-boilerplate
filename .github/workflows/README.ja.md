@@ -88,7 +88,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
-| CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `heavy-report` / `ci-gate` と、呼び出す検査ごとの job | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。**重い検査は `static` が通ってから起動する。** `test.yaml`、`vrt.yaml`、`e2e.yaml`、`dast.yaml` など、`workflow_call` で起動するファイルを呼ぶ。`static` が「変更が届かない」と答えたものは呼ばない。結果は `heavy-report` が投稿する。secret を受け取るファイルには投稿させないためである。`ci-gate` は上の job と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
+| CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `heavy-report` / `ci-gate` と、呼び出す検査ごとの job | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。**重い検査は `static` が通ってから起動する。** `test.yaml`、`vrt.yaml`、`e2e.yaml`、`dast.yaml` など、`workflow_call` で起動するファイルを呼ぶ。`static` が「変更が届かない」と答えたものは呼ばない。結果は `heavy-report` が投稿する。secret を受け取るファイルには投稿させないためである。`ci-gate` は、上の job のうち投稿だけをするものを除いた検査と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
 | Label Gate | `label-gate.yaml` | `label-gate` | `run-a11y` と `run-lighthouse` で頼んだ計測が落ちたのを、見落とさないようにする。計測を待ち、落ちたものがあれば赤になる。書き込みのできる人が計測を避けることは防がない。`ci-gate` が答えた後にラベルが付くことがあるので、push とラベルのたびに始まる。非公開のリポジトリでは、始まるたびに 1 分以上の課金になる（[`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md)） |
 | Lint | `lint.yaml` | `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
@@ -340,7 +340,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 `paths:` で絞られたワークフローは、条件に合わない PR では**実行されず、status context も報告しない**。required check に指定した context が報告されないと、GitHub はその PR を「必須チェック待ち」のまま永久にブロックする。埋めるには、同名 job を即成功させる guard ワークフロー（`paths-ignore` に本体の `paths` を裏返しで書いたもの）を対で置くことになる。
 
-本リポの CI Checks はどれも数分で終わり、実行コストよりも「本体と guard の 2 ファイルを常に裏返しの関係に保つ」保守コストのほうが高い。よってフィルターを付けず、全 PR で全 job を走らせる。
+本リポの CI Checks はどれも数分で終わり、実行コストよりも「本体と guard の 2 ファイルを常に裏返しの関係に保つ」保守コストのほうが高い。よってフィルターを付けず、どの PR でも workflow を起動し、変更が届かない検査はその中で飛ばす。
 
 将来 `paths:` で絞りたくなるほど重い job（e2e 等）を足す場合は、**guard を対で用意するか、required check から外すか**のどちらかを必ず選ぶこと。片方だけを入れると即座にマージ不能になる。
 

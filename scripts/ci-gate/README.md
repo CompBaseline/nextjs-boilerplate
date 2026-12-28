@@ -1,6 +1,6 @@
 # ci-gate
 
-Gathers the checks of one pull request into one verdict, so that a ruleset needs to require only one name.
+Gathers the checks of one pull request into one verdict, so that a ruleset can require one name for all of them.
 The implementation behind the `ci-gate` job of [`ci.yaml`](../../.github/workflows/ci.yaml).
 
 `label-gate` ([`label-gate.yaml`](../../.github/workflows/label-gate.yaml)) uses the same implementation for one question
@@ -36,7 +36,7 @@ when a label is there, so the later run may have passed without checking anythin
 
 - **Earlier runs of its own workflow.** A later run starts the same jobs again and answers for the same commit. That a
   failure stays red is about the other workflows.
-- **A check that did not start.** It counts what ran and cannot know what should have run.
+- **Another workflow that did not start.** It counts what ran and cannot know what should have run.
 - **A workflow re-run by hand after the verdict.** It does not change a verdict already given. Re-run the gate to have it
   counted.
 - **A measurement a label starts**, when it starts after the verdict. `label-gate` waits for it. Require it separately.
