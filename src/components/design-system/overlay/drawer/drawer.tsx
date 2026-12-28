@@ -5,7 +5,7 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/components/cn";
 
-import { useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, useOverlayHistory } from "../use-overlay-history";
 
 /**
  * 画面端から引き出し、drag でも閉じられる modal panel の root。
@@ -35,12 +35,14 @@ function Drawer({
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (
-    <DrawerPrimitive.Root
-      data-slot="drawer"
-      onOpenChange={history.setOpen}
-      open={history.open}
-      {...props}
-    />
+    <OverlayDepth value={history.innerDepth}>
+      <DrawerPrimitive.Root
+        data-slot="drawer"
+        onOpenChange={history.setOpen}
+        open={history.open}
+        {...props}
+      />
+    </OverlayDepth>
   );
 }
 

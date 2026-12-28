@@ -1,6 +1,5 @@
 "use client";
-import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import {
   Drawer,
@@ -33,23 +32,9 @@ function CartDrawer() {
   );
 }
 export function Shell() {
-  const pathname = usePathname();
   const [bar, setBar] = useState(false);
-  const [shownAt, setShownAt] = useState(pathname);
   const [narrow, setNarrow] = useState(true);
   const setCart = useCart((s) => s.set);
-  if (shownAt !== pathname) {
-    setShownAt(pathname);
-    setBar(false);
-  }
-  // 画面が変わったら閉じる。幅を変えて引き出しが外れただけでは閉じない。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 試作
-  useLayoutEffect(
-    () => () => {
-      setCart(false);
-    },
-    [pathname, setCart],
-  );
   useEffect(() => {
     Object.assign(window, {
       labShell: {

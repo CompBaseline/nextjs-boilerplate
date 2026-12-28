@@ -1,16 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { overlayHistoryStore, type Surface } from "./overlay-history-store";
 
-/**
- * 履歴に積んだ 1 件が、どの overlay のものかを示す印。
- *
- * @remarks
- * 印は overlay ごとに異なる値を持ちます。有無だけを見ると、重ねて開いた内側から戻ったときに
- * 外側の印を自分のものと読み違えます。
- */
-const OVERLAY_HISTORY_MARKER = "overlayHistory";
+/** 面の重なりの深さ。面の部品が 1 つ被せるごとに 1 増える。 */
+export const OverlayDepth = createContext(0);
 
 /** {@link useOverlayHistory} が受け取る開閉の指定。Radix の Root と同じ形。 */
 export type OverlayHistoryOptions = {
@@ -30,29 +24,14 @@ export type OverlayHistoryOptions = {
 export type OverlayHistory = {
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** 中に置く面へ渡す深さ。{@link OverlayDepth} に入れる。 */
+  innerDepth: number;
 };
 
 /**
  * 背面を塞ぐ overlay を、戻る操作で閉じられるようにする。
  *
- * @remarks
- * **開いた時点で履歴を 1 つ積みます。** 戻る操作の意味は「いま被さっているものを外す」であって
- * 「前の画面へ移る」ではありません。積まないと、被せたまま戻ったときに画面ごと移り、読んでいた
- * 内容も入力も失われます。
- *
- * **閉じる操作で閉じたときは、積んだぶんを戻します。** 打ち消さないと、開いて閉じただけで履歴が
- * 1 つ増え、戻る操作が何も起きない回になります。
- *
- * **画面を移す操作で閉じたときは戻しません。** 移った先で戻すと、遷移そのものが取り消されます。
- * 積んだ時点の URL と印の両方を見て、自分の 1 件がまだ最前面にあるときだけ戻します。
- *
- * **この判定が見分けられるのは、URL が既に動いた遷移だけです。** 閉じる操作と client 側の遷移を
- * 同時に撃つと、戻しが遷移を消します。overlay の中から遷移するときは、遷移が届いたことで閉じて
- * ください（`docs/rules.md#ui-parts`）。
- *
- * 制御されている（`open` を渡された）場合も同じように積みます。開閉の持ち主が誰であっても、
- * 戻る操作の意味は変わらないためです。
- *
+ * @param options - 開閉の指定
  * @returns 開閉状態と、その切り替え口
  */
 export function useOverlayHistory({
@@ -62,18 +41,30 @@ export function useOverlayHistory({
 }: OverlayHistoryOptions): OverlayHistory {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const [asked, setAsked] = useState(0);
+  const [isDismissed, setDismissed] = useState(false);
+  const depth = useContext(OverlayDepth);
   const isControlled = open !== undefined;
-  const currentOpen = isControlled ? open : uncontrolledOpen;
+  const requested = isControlled ? open : uncontrolledOpen;
   const surfaceRef = useRef<Surface | null>(null);
+
+  // 画面を離れて閉じた面は、持ち主が一度閉じてから開き直すまで出さない。
+  if (!requested && isDismissed) {
+    setDismissed(false);
+  }
+
+  const currentOpen = requested && !isDismissed;
 
   const setOpen = useCallback(
     (next: boolean) => {
-      if (!isControlled) setUncontrolledOpen(next);
+      if (!isControlled) {
+        setUncontrolledOpen(next);
+      }
       onOpenChange?.(next);
     },
     [isControlled, onOpenChange],
   );
   const setOpenRef = useRef(setOpen);
+
   useEffect(() => {
     setOpenRef.current = setOpen;
   }, [setOpen]);
@@ -81,19 +72,33 @@ export function useOverlayHistory({
   useEffect(() => overlayHistoryStore.listen(), []);
 
   useEffect(() => {
-    if (!currentOpen) return;
-    surfaceRef.current ??= overlayHistoryStore.create(() => {
-      setOpenRef.current(false);
-      setAsked((n) => n + 1);
-    });
-    const surface = surfaceRef.current;
+    if (!currentOpen) {
+      return;
+    }
+
+    const surface: Surface = {
+      depth,
+      ask: () => {
+        setOpenRef.current(false);
+        setAsked((count) => count + 1);
+      },
+      dismiss: () => {
+        setDismissed(true);
+        setOpenRef.current(false);
+      },
+    };
+
+    surfaceRef.current = surface;
     overlayHistoryStore.show(surface);
+
     return () => overlayHistoryStore.hide(surface);
-  }, [currentOpen]);
+  }, [currentOpen, depth]);
 
   useEffect(() => {
-    if (asked > 0 && surfaceRef.current !== null) overlayHistoryStore.answer(surfaceRef.current);
+    if (asked > 0 && surfaceRef.current !== null) {
+      overlayHistoryStore.answer(surfaceRef.current);
+    }
   }, [asked]);
 
-  return { open: currentOpen, setOpen };
+  return { open: currentOpen, setOpen, innerDepth: depth + 1 };
 }

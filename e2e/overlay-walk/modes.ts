@@ -1,8 +1,2 @@
-/**
- * 流し方。`api` は「何も開いていないときの空振りを 1 回も許さない」ことと、
- * Navigation API を使わせるかどうかの両方を表す。
- */
-export const MODES = [
-  { label: "Navigation API あり", api: true },
-  { label: "Navigation API なし", api: false },
-];
+/** 流し方。作り直した形は Navigation API を使わないので、どのブラウザーでも空振りを許さない。 */
+export const MODES = [{ label: "空振り 0 回", api: true }];
