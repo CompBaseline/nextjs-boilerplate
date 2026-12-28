@@ -79,6 +79,8 @@ type Answers = {
   readonly pulls?: string;
   /** この commit の検査。 */
   readonly checks?: readonly Check[];
+  /** 待った後に見える、この commit の検査。渡さなければ、待った step は失敗する。 */
+  readonly laterChecks?: readonly Check[];
   /** 検査の id ごとの、job の step の結論。無い id は読めない。 */
   readonly steps?: Readonly<Record<number, Readonly<Record<string, string | null>>>>;
 };
@@ -87,8 +89,9 @@ type Answers = {
 type Check = {
   readonly name: string;
   readonly id: number;
-  readonly conclusion: string;
-  readonly started_at: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly started_at: string | null;
 };
 
 const directories: string[] = [];
@@ -97,7 +100,7 @@ const START = "2026-01-02T00:00:00Z";
 const EARLY = "2026-01-02T00:20:00Z";
 const LATE = "2026-01-02T00:30:00Z";
 
-/** 引数で応えを選ぶ、代わりの `gh` / `pnpm` / `make` / `unzip`。 */
+/** 引数で応えを選ぶ、代わりの `gh` / `pnpm` / `make` / `unzip` / `sleep`。 */
 const STUB = `#!/usr/bin/env bash
 name="$(basename "$0")"
 echo "$name $*" >> "$STUB_DIR/calls"
@@ -115,6 +118,7 @@ case "$name $*" in
   *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
   *"workflows/ci.yaml/runs"*) file=ci-runs.json; answer "$@" ;;
   *"/artifacts?name=heavy-plan"*) file=plans.json; answer "$@" ;;
+  "sleep "*) mv "$STUB_DIR/later-checks.json" "$STUB_DIR/checks.json" ;;
   "unzip -p "*) printf '%s' "$PLAN" ;;
   *"/jobs?filter=latest"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
   *"/attempts/"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
@@ -160,7 +164,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
     writeFileSync(join(directory, "work", path), content);
   }
 
-  for (const name of ["gh", "pnpm", "make", "unzip"]) {
+  for (const name of ["gh", "pnpm", "make", "unzip", "sleep"]) {
     writeFileSync(join(directory, "bin", name), STUB);
     chmodSync(join(directory, "bin", name), 0o755);
   }
@@ -210,10 +214,14 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
     writeFileSync(join(directory, `jobs-${ci.id}.json`), JSON.stringify({ jobs }));
   }
 
-  writeFileSync(
-    join(directory, "checks.json"),
-    JSON.stringify((answers.checks ?? []).map((check) => ({ check_runs: [check] }))),
-  );
+  for (const [file, checks] of [
+    ["checks.json", answers.checks ?? []],
+    ["later-checks.json", answers.laterChecks],
+  ] as const) {
+    if (checks === undefined) continue;
+    const pages = checks.map((check) => ({ check_runs: [check] }));
+    writeFileSync(join(directory, file), JSON.stringify(pages));
+  }
   for (const [job, conclusions] of Object.entries(answers.steps ?? {})) {
     const steps = Object.entries(conclusions).map(([name, conclusion]) => ({ name, conclusion }));
     writeFileSync(join(directory, `steps-${job}.json`), JSON.stringify({ steps }));
@@ -848,16 +856,35 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   const red = (name: string, id: number, at = START, conclusion = "failure"): Check => ({
     name,
     id,
+    status: "completed",
     conclusion,
+    started_at: at,
+  });
+  const running = (name: string, id: number, at: string | null = START): Check => ({
+    name,
+    id,
+    status: at === null ? "queued" : "in_progress",
+    conclusion: null,
     started_at: at,
   });
   const wait = (failed: string) => ({ status: 0, outputs: { deferred: "true", failed } });
 
-  function decide(checks: readonly Check[], steps: Answers["steps"] = {}) {
+  function judge(answers: Answers, seconds = "600") {
     const { DECIDES_PIXELS = "", PIXEL_STEPS = "" } = gate?.env ?? {};
-    const { status, outputs } = runStep("gate", { checks, steps }, { DECIDES_PIXELS, PIXEL_STEPS });
+    const { status, outputs, calls } = runStep("gate", answers, {
+      DECIDES_PIXELS,
+      PIXEL_STEPS,
+      WAIT_SECONDS: seconds,
+    });
 
-    return { status, outputs };
+    return { status, outputs, waits: calls.match(/^sleep /gm)?.length ?? 0 };
+  }
+
+  function decide(checks: readonly Check[], steps: Answers["steps"] = {}) {
+    const { waits, ...decision } = judge({ checks, steps });
+    expect(waits).toBe(0);
+
+    return decision;
   }
 
   it("画素を決める検査が落ちていれば待ち、名指ししていない検査では待たない", () => {
@@ -867,8 +894,62 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(decide([red("baseline-approval", 3)])).toEqual(GO);
   });
 
-  it("時間切れも、落ちたものとして数える", () => {
-    expect(decide([red("lint", 1, START, "timed_out")])).toEqual(wait("lint"));
+  it.each(["timed_out", "cancelled", "action_required", "知らない結論"])(
+    "%s も、通っていないものとして数える",
+    (conclusion) => {
+      expect(decide([red("lint", 1, START, conclusion)])).toEqual(wait("lint"));
+    },
+  );
+
+  it.each(["success", "skipped", "neutral"])("%s なら待たない", (conclusion) => {
+    expect(decide([red("lint", 1, START, conclusion)])).toEqual(GO);
+  });
+
+  it("終わっていない検査は、終わるまで待ってから決める", () => {
+    const checks = [running("storybook-build", 1)];
+    const done = (conclusion: string) => [red("storybook-build", 1, START, conclusion)];
+
+    expect(judge({ checks, laterChecks: done("success") })).toEqual({ ...GO, waits: 1 });
+    expect(judge({ checks, laterChecks: done("failure") })).toEqual({
+      ...wait("storybook-build"),
+      waits: 1,
+    });
+  });
+
+  it("期限までに終わらなければ、終わっていない検査を挙げて撮らない", () => {
+    expect(judge({ checks: [running("lint", 1), running("baseline-approval", 2)] }, "0")).toEqual({
+      status: 0,
+      outputs: { deferred: "true", unfinished: "lint" },
+      waits: 0,
+    });
+  });
+
+  it("落ちた検査があれば、終わっていない検査を待たずに撮らない", () => {
+    expect(judge({ checks: [running("storybook-build", 1), red("lint", 2)] })).toEqual({
+      ...wait("lint"),
+      waits: 0,
+    });
+  });
+
+  it("画素に関わらない失敗だけなら、終わっていない検査を待つ", () => {
+    const steps = { 7: { Build: "success", "Render mode": "success", Smoke: "failure" } };
+    const checks = [red("app-build", 7), running("storybook-build", 1)];
+    const laterChecks = [red("app-build", 7), red("storybook-build", 1, START, "success")];
+
+    expect(judge({ checks, laterChecks, steps })).toEqual({ ...GO, waits: 1 });
+  });
+
+  it.each([
+    ["始まった", LATE],
+    ["始まっていない", null],
+  ])("再実行の、%s試行があれば、前の結論を使わない", (_name, at) => {
+    const checks = [red("lint", 1), running("lint", 2, at)];
+
+    expect(judge({ checks }, "0").outputs).toEqual({ deferred: "true", unfinished: "lint" });
+  });
+
+  it("同じ時刻に始まった試行は、後に作られたほうで決める", () => {
+    expect(decide([red("lint", 2, START, "success"), red("lint", 1)])).toEqual(GO);
   });
 
   it("後の試行が通っていれば待たない", () => {
@@ -911,6 +992,19 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(decide([red("app-build", 7)], { 7: steps })).toEqual(wait("app-build"));
   });
 
+  it.each(table["static"]?.inside ?? [])("static で、%s が落ちていれば待つ", (name) => {
+    const passed = Object.fromEntries(
+      (table["static"]?.inside ?? []).map((step) => [step, "success"]),
+    );
+
+    expect(decide([red("static", 7)], { 7: { ...passed, [name]: "failure" } })).toEqual(
+      wait("static"),
+    );
+    expect(decide([red("static", 7)], { 7: { ...passed, "Markdown lint": "failure" } })).toEqual(
+      GO,
+    );
+  });
+
   it("app-build で落ちたのが画素に関わらない検査だけなら待たない", () => {
     const steps = {
       Build: "success",
@@ -931,6 +1025,37 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(outputs).toEqual({});
   });
 
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])(
+    "終わらない検査があって見送ったことを、ラベルの有無（%s）に合わせて伝える",
+    (labelled, kept) => {
+      const { status, fileAt } = runStep(
+        "outcome",
+        {},
+        {
+          DEFERRED: "true",
+          FAILED: "",
+          UNFINISHED: "lint",
+          LABELLED: labelled,
+          SHA: "",
+          REASON: "",
+        },
+      );
+
+      const comment = fileAt("comment.md") ?? "";
+      const env = workflow.jobs.retake.steps.find((step) => step.id === "outcome")?.env;
+
+      expect(status).toBe(0);
+      expect(comment).toContain("他のチェックが終わらないため");
+      expect(comment).toContain("撮り直していません: lint");
+      expect(comment).toContain("比較を再実行すると");
+      expect(comment.includes("ラベルは付けたままです")).toBe(kept);
+      expect(env).toMatchObject({ UNFINISHED: `\${{ steps.gate.outputs.unfinished }}` });
+    },
+  );
+
   it.each(Object.keys(table))("%s の検査は、止めるものと止めないものに漏れなく分かれる", (job) => {
     const { jobs } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as {
       readonly jobs: Readonly<Record<string, { readonly steps: readonly Step[] }>>;
@@ -940,7 +1065,12 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     const checks = isJobId(job) ? CHECKS[job] : [];
     const names = checks.map((check) => steps.find(({ id }) => id === check.id)?.name);
 
+    const mayStandDown = checks.filter(({ standsDown }) => standsDown !== undefined);
+
     expect(listed.toSorted()).toEqual(names.toSorted());
+    for (const { id } of mayStandDown) {
+      expect(table[job]?.inside).not.toContain(steps.find((step) => step.id === id)?.name);
+    }
     for (const listedName of [...listed, VERDICT]) {
       expect(steps.filter(({ name }) => name === listedName)).toHaveLength(1);
     }

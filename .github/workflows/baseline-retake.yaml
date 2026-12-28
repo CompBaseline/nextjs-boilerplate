@@ -58,7 +58,7 @@ jobs:
     # A run outside a pull request has no branch to push a pointer onto.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     # `GITHUB_TOKEN` only reads here and comments: every push goes out with the App token
     # that `setup-baselines` mints below.
     permissions:
@@ -384,50 +384,72 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
-            ["lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
+            ["static","lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
           # A job that holds several checks counts unless every step under `inside` passed and every
           # step that failed is under `outside`. A step that is new or renamed is in neither, so
           # its failure counts.
           PIXEL_STEPS: >-
-            {"app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
+            {"static":{
+              "inside":["Tokens drift","Component classes","shadcn manifest","Typecheck","Lint"],
+              "outside":["Lockfile drift","Package version","Actions pin","Images pin","Deferred checks",
+                "Actions lint","Markdown lint","Dead code","Gen drift"]},
+            "app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
+          WAIT_SECONDS: 600
         run: |
           set -euo pipefail
 
           # `--slurp` and a real jq: `gh api --jq` takes no `--argjson`, and applies its
           # filter per page, so the names would be deduplicated within a page instead of
-          # across the commit.
-          red="$(gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-            | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
-              | select(.name | IN($names[]))]
-              | group_by(.name) | map(max_by(.started_at))
-              | map(select(.conclusion == "failure" or .conclusion == "timed_out"))
-              | map({name, id})')"
+          # across the commit. An attempt that has not started has no time yet and is the latest.
+          read_checks() {
+            checks="$(gh api --paginate --slurp \
+              "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
+              | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
+                | select(.name | IN($names[]))]
+                | group_by(.name) | map(max_by([.started_at == null, .started_at, .id]))')"
+            unfinished="$(jq -r 'map(select(.status != "completed") | .name) | join(", ")' <<<"$checks")"
+            red="$(jq -c 'map(select(.status == "completed"
+              and (.conclusion | IN("success", "skipped", "neutral") | not)) | {name, id})' <<<"$checks")"
 
-          # The step that adds up the verdicts fails along with any check, so it is left out. A
-          # job where it alone failed has a check without a verdict, and that counts.
-          jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
-            '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
-          while read -r job id; do
-            [ -n "$job" ] || continue
-            harmless="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
-              | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
-                | [.steps[] | select(.conclusion == "success") | .name] as $passed
-                | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
-                - ["Verify that every check has a verdict"]
-                | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
-            if [ "$harmless" = 'true' ]; then
-              red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
-            fi
-          done <<<"$jobs"
+            # The step that adds up the verdicts fails along with any check, so it is left out. A
+            # job where it alone failed has a check without a verdict, and that counts.
+            jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
+              '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
+            while read -r job id; do
+              [ -n "$job" ] || continue
+              harmless="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
+                | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
+                  | [.steps[] | select(.conclusion == "success") | .name] as $passed
+                  | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
+                  - ["Verify that every check has a verdict"]
+                  | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
+              if [ "$harmless" = 'true' ]; then
+                red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
+              fi
+            done <<<"$jobs"
+          }
+
+          defer() {
+            {
+              echo "deferred=true"
+              echo "$1=$2"
+            } >> "$GITHUB_OUTPUT"
+            echo "⏸️ $3: $2"
+            exit 0
+          }
+
+          # A check that has not finished may still turn out red. A red one is not waited on:
+          # nothing that finishes later can clear it.
+          read_checks
+          while [ -n "$unfinished" ] && [ "$red" = '[]' ] && [ "$SECONDS" -lt "$WAIT_SECONDS" ]; do
+            echo "待っています: ${unfinished}"
+            sleep 30
+            read_checks
+          done
 
           failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
-          if [ -n "$failed" ]; then
-            echo "deferred=true" >> "$GITHUB_OUTPUT"
-            echo "failed=${failed}" >> "$GITHUB_OUTPUT"
-            echo "⏸️ 他のチェックが落ちているため撮り直しません: ${failed}"
-            exit 0
-          fi
+          [ -z "$failed" ] || defer failed "$failed" '他のチェックが通っていないため撮り直しません'
+          [ -z "$unfinished" ] || defer unfinished "$unfinished" '他のチェックが終わらないため撮り直しません'
 
           echo "deferred=false" >> "$GITHUB_OUTPUT"
 
@@ -862,6 +884,7 @@ jobs:
           REASON: ${{ steps.retake.outputs.reason }}
           DEFERRED: ${{ steps.gate.outputs.deferred }}
           FAILED: ${{ steps.gate.outputs.failed }}
+          UNFINISHED: ${{ steps.gate.outputs.unfinished }}
           # A full retake takes both kinds whatever was reported.
           STORIES_UNREPORTED: >-
             ${{ steps.mode.outputs.mode == 'reported' &&
@@ -881,15 +904,22 @@ jobs:
           UNPAIRED: ${{ steps.push-store.outputs.unpaired }}
         shell: bash
         run: |
-          # The three branches differ in what they can even reach. Only the branch that
+          # The branches differ in what they can even reach. Only the branch that
           # actually retook has both the repository and `node_modules` on the runner, so only
           # it hands the composition to the decision module, where the image table and the
-          # review lines are pinned down by cases. The other two say their piece in plain
+          # review lines are pinned down by cases. The others say their piece in plain
           # shell, which holds whether the deferral gate kept the checkout from happening at
           # all or the retake itself failed after installing.
-          if [ "$DEFERRED" = 'true' ]; then
+          if [ -n "$UNFINISHED" ]; then
             {
-              echo "⏸️ 他のチェックが落ちているため、基準画像は撮り直していません: ${FAILED}"
+              echo "⏸️ 他のチェックが終わらないため、基準画像は撮り直していません: ${UNFINISHED}"
+              echo
+              [ "$LABELLED" != 'true' ] || echo 'ラベルは付けたままです。'
+              echo 'チェックが終わった後に、このコミットの比較を再実行すると、撮り直せるか再判定します。'
+            } > comment.md
+          elif [ "$DEFERRED" = 'true' ]; then
+            {
+              echo "⏸️ 他のチェックが通っていないため、基準画像は撮り直していません: ${FAILED}"
               echo
               if [ "$LABELLED" = 'true' ]; then
                 echo 'ラベルは付けたままです。修正を push すると、比較の完了時に再判定します。'
