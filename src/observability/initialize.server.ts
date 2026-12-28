@@ -14,6 +14,7 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { NodeSDK } from "@opentelemetry/sdk-node";
+import { NoopSpanProcessor } from "@opentelemetry/sdk-trace";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 /** 起動境界が observability SDK へ注入する構成です。 */
@@ -75,29 +76,25 @@ export function initializeObservability({
             url: getSignalEndpoint(otlpEndpoint, OtelSignal.TRACES),
           }),
         }
-      : {}),
-    ...(metricsEnabled
-      ? {
-          metricReaders: [
-            new PeriodicExportingMetricReader({
-              exporter: new OTLPMetricExporter({
-                url: getSignalEndpoint(otlpEndpoint, OtelSignal.METRICS),
-              }),
+      : { spanProcessors: [new NoopSpanProcessor()] }),
+    metricReaders: metricsEnabled
+      ? [
+          new PeriodicExportingMetricReader({
+            exporter: new OTLPMetricExporter({
+              url: getSignalEndpoint(otlpEndpoint, OtelSignal.METRICS),
             }),
-          ],
-        }
-      : {}),
-    ...(logsEnabled
-      ? {
-          logRecordProcessors: [
-            new BatchLogRecordProcessor({
-              exporter: new OTLPLogExporter({
-                url: getSignalEndpoint(otlpEndpoint, OtelSignal.LOGS),
-              }),
+          }),
+        ]
+      : [],
+    logRecordProcessors: logsEnabled
+      ? [
+          new BatchLogRecordProcessor({
+            exporter: new OTLPLogExporter({
+              url: getSignalEndpoint(otlpEndpoint, OtelSignal.LOGS),
             }),
-          ],
-        }
-      : {}),
+          }),
+        ]
+      : [],
   });
   sdk.start();
 }
