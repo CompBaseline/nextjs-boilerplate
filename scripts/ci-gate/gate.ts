@@ -52,6 +52,23 @@ export async function runGate(needs: string, subject: Subject, ports: Ports): Pr
 }
 
 /**
+ * 1 回分の読み取りから分かったこと。
+ *
+ * - `failed`: 通っていない実行がある
+ * - `waiting`: 終わりを待つものがある
+ * - `settled`: 全部通っている。同じ `snapshot` が続けば `conclusion` が答えになる
+ */
+type Reading =
+  | { readonly kind: "failed"; readonly conclusion: Conclusion }
+  | { readonly kind: "waiting"; readonly self: Run; readonly unsettled: readonly string[] }
+  | {
+      readonly kind: "settled";
+      readonly self: Run;
+      readonly snapshot: string;
+      readonly conclusion: Conclusion;
+    };
+
+/**
  * ほかの実行が終わるまで読み直し、結論を出す。
  *
  * @param subject - 答える対象
@@ -65,33 +82,56 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
   let settled: string | null = null;
 
   for (;;) {
-    const listing = await readCompleteListing(subject, session);
-    const { runs, self } = listing;
-    const verdict = judgeRuns(runs, self, subject.pullRequest);
-    if (verdict.failed.length > 0) {
-      return { passed: false, reason: `通っていない workflow: ${describeRuns(verdict.failed)}` };
-    }
-    if (isSuperseded(runs, self, subject.pullRequest)) throw new Undecided(SUPERSEDED);
+    const reading = await readRuns(subject, session);
+    if (reading.kind === "failed") return reading.conclusion;
 
-    // 読んだ直後に増えた実行を見落とさないよう、同じ答えが 2 度続いてから緑にする。
-    const mismatches =
-      verdict.pending.length === 0
-        ? await readMismatches(subject.headSha, listing, verdict.judged, session)
-        : [];
-    const waiting = [describeRuns(verdict.pending), ...mismatches].filter(Boolean).join("、");
-    const snapshot = waiting === "" ? fingerprint(verdict.judged) : null;
-    if (snapshot !== null && snapshot === settled) {
-      ensureInTime(session);
-      return { passed: true, reason: `ほかの workflow ${verdict.judged.length} 件は通っています` };
+    if (reading.kind === "waiting") {
+      settled = null;
+      ports.log(`待っています: ${reading.unsettled.join("、")}`);
+      await pause(pollInterval(ports.now() - startedAt), session);
+    } else {
+      // 読んだ直後に増えた実行を見落とさないよう、同じ答えが 2 度続いてから緑にする。
+      if (reading.snapshot === settled) {
+        ensureInTime(session);
+        return reading.conclusion;
+      }
+      settled = reading.snapshot;
+      await pause(CONFIRM_INTERVAL, session);
     }
-    settled = snapshot;
-
-    if (snapshot === null) ports.log(`待っています: ${waiting}`);
-    const interval = snapshot === null ? pollInterval(ports.now() - startedAt) : CONFIRM_INTERVAL;
-    await pause(interval, session);
     // 緑を決める一覧が最後に読んだものになるよう、一覧より先に読む。
-    await ensureNewest(self, subject, session);
+    await ensureNewest(reading.self, subject, session);
   }
+}
+
+/**
+ * 実行の一覧を 1 回読み、分かったことを返す。
+ *
+ * @param subject - 答える対象
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns 1 回分の読み取りから分かったこと
+ * @throws 時間切れのとき、一覧を読めないとき、同じ PR に新しい実行があるとき
+ */
+async function readRuns(subject: Subject, session: Session): Promise<Reading> {
+  const listing = await readCompleteListing(subject, session);
+  const { runs, self } = listing;
+  const { failed, pending, judged } = judgeRuns(runs, self, subject.pullRequest);
+  if (failed.length > 0) {
+    const reason = `通っていない workflow: ${describeRuns(failed)}`;
+    return { kind: "failed", conclusion: { passed: false, reason } };
+  }
+  if (isSuperseded(runs, self, subject.pullRequest)) throw new Undecided(SUPERSEDED);
+  if (pending.length > 0) return { kind: "waiting", self, unsettled: [describeRuns(pending)] };
+
+  const mismatches = await readMismatches(subject.headSha, listing, judged, session);
+  if (mismatches.length > 0) return { kind: "waiting", self, unsettled: mismatches };
+
+  const reason = `ほかの workflow ${judged.length} 件は通っています`;
+  return {
+    kind: "settled",
+    self,
+    snapshot: fingerprint(judged),
+    conclusion: { passed: true, reason },
+  };
 }
 
 /**
