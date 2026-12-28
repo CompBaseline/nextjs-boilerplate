@@ -1165,7 +1165,7 @@ describe("検査の結果を投稿する heavy-report", () => {
     );
   });
 
-  it.each(posted)("%s の成果物の名前は、作った側が試行の番号を付けて渡す", (id) => {
+  it.each(posted)("%s の成果物の名前は、作った job が試行の番号を付けて渡す", (id) => {
     const called = calledBy(job(ci, id));
     const declared = (
       called.on as { workflow_call: { outputs: Record<string, { readonly value: string }> } }
