@@ -106,6 +106,7 @@ describe("ci-gate の終了コード", () => {
     id,
     workflow_id: id,
     run_number: 1,
+    created_at: "2026-01-01T00:00:00Z",
     name: `workflow ${id}`,
     path: `.github/workflows/w${id}.yaml`,
     status: conclusion === null ? "in_progress" : "completed",

@@ -10,6 +10,7 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    createdAt: 0,
     name: "Lint",
     path: ".github/workflows/lint.yaml",
     conclusion: "success",
@@ -92,6 +93,7 @@ describe("judgeRuns", () => {
   it.each([
     ["この gate の workflow", { workflowId: SELF.workflowId }],
     ["画像の承認", { path: ".github/workflows/baseline-approval.yaml" }],
+    ["ラベルの計測を待つ検査", { path: ".github/workflows/label-gate.yaml" }],
     ["ref の付いた画像の承認", { path: ".github/workflows/baseline-approval.yaml@refs/pull/1" }],
     ["別の PR", { pullRequests: [99] }],
   ])("%sの実行は、失敗していても数えない", (_name, overrides) => {

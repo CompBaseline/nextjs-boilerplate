@@ -1,0 +1,240 @@
+import { describe, expect, it } from "vitest";
+
+import { runLabelGate } from "./label-gate";
+import { CONFIRM_INTERVAL, MEASUREMENT_DEADLINE } from "./pace";
+import type { ApiResponse, Ports, Subject } from "./reader";
+
+const SUBJECT: Subject = { runId: 100, pullRequest: 42, headSha: "abc", headBranch: "x" };
+const LABELS = "/issues/42/labels?per_page=100";
+const EVENTS = "/issues/42/events?per_page=100&page=1";
+const MORE_EVENTS = "/issues/42/events?per_page=100&page=2";
+const RUNS = "/actions/runs?head_sha=abc&event=pull_request&per_page=100&page=1";
+
+const BEFORE = "2026-01-01T00:00:00Z";
+const LABELED = "2026-01-01T00:00:10Z";
+const AFTER = "2026-01-01T00:00:12Z";
+
+function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 1,
+    workflow_id: 7,
+    run_number: 1,
+    created_at: AFTER,
+    name: "Accessibility",
+    path: ".github/workflows/a11y.yaml",
+    status: "completed",
+    conclusion: "success",
+    pull_requests: [{ number: SUBJECT.pullRequest }],
+    ...overrides,
+  };
+}
+
+const SELF = raw({
+  id: 100,
+  workflow_id: 9,
+  name: "Label Gate",
+  path: ".github/workflows/label-gate.yaml",
+  status: "in_progress",
+});
+const EARLIER = raw({ created_at: BEFORE });
+const RUNNING = raw({ id: 2, run_number: 2, status: "in_progress" });
+const DONE = raw({ id: 2, run_number: 2 });
+
+/** 1 度の読み取りで見える、GitHub の状態。 */
+type Moment = {
+  readonly labels?: readonly string[];
+  readonly events?: readonly Record<string, unknown>[];
+  readonly runs?: readonly Record<string, unknown>[];
+};
+
+const labeled = (name: string, at = LABELED): Record<string, unknown> => ({
+  event: "labeled",
+  label: { name },
+  created_at: at,
+});
+
+function answer(body: unknown, status = 200): ApiResponse {
+  return { status, body: JSON.stringify(body), header: () => null };
+}
+
+type World = Ports & { readonly paths: string[]; readonly lines: string[]; elapsed: () => number };
+
+/** 状態を順に見せ、最後の 1 つを見せ続ける。ラベルを読むたびに次へ進む。 */
+function world(...moments: Moment[]): World {
+  let clock = 0;
+  let index = -1;
+  const paths: string[] = [];
+  const lines: string[] = [];
+
+  return {
+    paths,
+    lines,
+    elapsed: () => clock,
+    now: () => clock,
+    sleep: (milliseconds) => {
+      clock += milliseconds;
+      return Promise.resolve();
+    },
+    log: (line) => {
+      lines.push(line);
+    },
+    get: (path) => {
+      paths.push(path);
+      if (path === LABELS) index = Math.min(index + 1, moments.length - 1);
+      const { labels = [], events = [], runs = [] } = moments[index] ?? {};
+      if (path === LABELS) return Promise.resolve(answer(labels.map((name) => ({ name }))));
+      if (path === EVENTS) return Promise.resolve(answer(events.slice(0, 100)));
+      if (path === MORE_EVENTS) return Promise.resolve(answer(events.slice(100)));
+      if (path !== RUNS) return Promise.resolve(answer(null, 404));
+      return Promise.resolve(
+        answer({ total_count: runs.length + 1, workflow_runs: [SELF, ...runs] }),
+      );
+    },
+  };
+}
+
+const asked = { labels: ["run-a11y"], events: [labeled("run-a11y")] };
+
+describe("runLabelGate", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it("計測を頼むラベルが無ければ、1 度読んで通す", async () => {
+    const ports = world({ labels: ["chore"], runs: [EARLIER] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: true,
+      reason: "計測を頼むラベルはありません",
+    });
+    expect(ports.paths).toEqual([LABELS, EVENTS, RUNS]);
+    expect(ports.elapsed()).toBe(0);
+  });
+
+  it("計測が一覧に出て、終わり、答えが変わらないことを確かめてから通す", async () => {
+    const ports = world(
+      { ...asked, runs: [EARLIER] },
+      { ...asked, runs: [RUNNING, EARLIER] },
+      { ...asked, runs: [DONE, EARLIER] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: true,
+      reason: "頼まれた計測は通っています: run-a11y",
+    });
+    expect(ports.lines).toEqual([
+      "待っています: run-a11y",
+      "待っています: Accessibility（実行中）",
+    ]);
+    expect(ports.elapsed()).toBe(40_000 + CONFIRM_INTERVAL);
+  });
+
+  it("確かめる間に計測がもう 1 つ始まれば、それも待つ", async () => {
+    const again = raw({ id: 3, run_number: 3, status: "queued" });
+    const ports = world(
+      { ...asked, runs: [DONE] },
+      { ...asked, runs: [again, DONE] },
+      { ...asked, runs: [raw({ id: 3, run_number: 3, conclusion: "failure" }), DONE] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "通っていない計測: Accessibility（failure）",
+    });
+  });
+
+  it("付け外しの記録を、全部のページから読む", async () => {
+    const events = [...Array.from({ length: 100 }, () => ({ event: "renamed" })), ...asked.events];
+    const ports = world({ ...asked, events, runs: [DONE] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.paths.slice(0, 4)).toEqual([LABELS, EVENTS, MORE_EVENTS, RUNS]);
+  });
+
+  it("待つ間に付いたラベルの計測も待つ", async () => {
+    const both = {
+      labels: ["run-a11y", "run-lighthouse"],
+      events: [labeled("run-a11y"), labeled("run-lighthouse")],
+    };
+    const lighthouse = raw({
+      id: 3,
+      workflow_id: 8,
+      name: "Lighthouse",
+      path: ".github/workflows/lighthouse.yaml",
+    });
+    const ports = world(
+      { ...asked, runs: [DONE] },
+      { ...both, runs: [DONE] },
+      { ...both, runs: [DONE, lighthouse] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: true,
+      reason: "頼まれた計測は通っています: run-a11y、run-lighthouse",
+    });
+    expect(ports.lines).toEqual(["待っています: run-lighthouse"]);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it("計測が落ちていれば、ラベルが外れていても赤にする", async () => {
+    const ports = world({ runs: [raw({ conclusion: "failure" })] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "通っていない計測: Accessibility（failure）",
+    });
+  });
+
+  it("計測の途中でラベルが外れても、終わるまで待ち、落ちれば赤にする", async () => {
+    const removed = { event: "unlabeled", label: { name: "run-a11y" }, created_at: AFTER };
+    const events = [...asked.events, removed];
+    const ports = world(
+      { events, runs: [RUNNING] },
+      { events, runs: [raw({ id: 2, run_number: 2, conclusion: "failure" })] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: false });
+    expect(ports.lines).toEqual(["待っています: Accessibility（実行中）"]);
+  });
+
+  it("計測が一覧に出ないまま期限を越えたら、赤にする", async () => {
+    const ports = world({ ...asked, runs: [EARLIER] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: 時間切れです",
+    });
+    expect(ports.elapsed()).toBeGreaterThan(MEASUREMENT_DEADLINE - 60_001);
+    expect(ports.elapsed()).toBeLessThanOrEqual(MEASUREMENT_DEADLINE);
+  });
+
+  it.each([LABELS, EVENTS, RUNS])("%s を読む権限が無ければ、赤にする", async (refused) => {
+    const ports = world({ ...asked, runs: [DONE] });
+    const refusing: Ports = {
+      ...ports,
+      get: (path) => (path === refused ? Promise.resolve(answer({}, 403)) : ports.get(path)),
+    };
+
+    await expect(runLabelGate(SUBJECT, refusing)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: GitHub が 403 を返しました",
+    });
+  });
+
+  it.each([LABELS, EVENTS])("%s が一時的に読めなければ、読み直す", async (flaky) => {
+    let failures = 1;
+    const ports = world({ ...asked, runs: [DONE] });
+    const recovering: Ports = {
+      ...ports,
+      get: (path) => {
+        if (path !== flaky || failures === 0) return ports.get(path);
+        failures -= 1;
+        return Promise.resolve(answer({}, 502));
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, recovering)).resolves.toEqual({
+      passed: true,
+      reason: "頼まれた計測は通っています: run-a11y",
+    });
+  });
+});

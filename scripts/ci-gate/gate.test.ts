@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { type ApiResponse, type Ports, readRuns, runGate, type Subject } from "./gate";
+import { runGate } from "./gate";
 import { CONFIRM_INTERVAL, DEADLINE } from "./pace";
+import { type ApiResponse, type Ports, readRuns, type Subject } from "./reader";
 
 const SUBJECT: Subject = {
   runId: 100,
@@ -17,6 +18,7 @@ function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     id: 1,
     workflow_id: 7,
     run_number: 1,
+    created_at: "2026-01-01T00:00:00Z",
     name: "Lint",
     path: ".github/workflows/lint.yaml",
     status: "completed",
