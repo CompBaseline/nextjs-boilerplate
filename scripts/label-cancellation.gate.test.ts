@@ -111,9 +111,12 @@ describe("check-trigger", () => {
         PATH: `${root}:${process.env["PATH"]}`,
         GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ATTEMPT: "1",
         EVENT_NAME: "pull_request",
+        EVENT_ACTION: "synchronize",
         BASE_REF: "release/v1.0.0",
         PR_NUMBER: "7",
+        EVENT_LABELS: "[]",
         LABEL: "run-a11y",
         GH_TOKEN: "token",
         ...env,
@@ -126,9 +129,11 @@ describe("check-trigger", () => {
   // ----- 正常系 -----
   it("読む PR と token を、起動した PR と渡された入力から取る", () => {
     expect(action.runs.steps[0]?.env).toMatchObject({
+      EVENT_ACTION: `\${{ github.event.action }}`,
       LABEL: `\${{ inputs.label }}`,
       GH_TOKEN: `\${{ inputs.github-token }}`,
       PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+      EVENT_LABELS: `\${{ toJSON(github.event.pull_request.labels.*.name) }}`,
     });
   });
 
@@ -143,6 +148,77 @@ exit 0`;
 
   it("取り消しの条件と同じく、ラベルの大文字と小文字を区別しない", () => {
     expect(decide("echo Run-A11y")).toEqual({ status: 0, run: "true" });
+  });
+
+  describe.each([
+    ["再実行", { GITHUB_RUN_ATTEMPT: "2" }],
+    ["ラベルで始まった実行", { EVENT_ACTION: "labeled" }],
+    ["開き直しで始まった実行", { EVENT_ACTION: "reopened" }],
+  ])("%s", (_started, again) => {
+    /** いまのラベルは空で、履歴だけを返す `gh`。`--jq` の式は本物の `jq` で当てる。 */
+    const history = (...events: readonly (readonly [string, string])[]): string => {
+      const page = JSON.stringify(events.map(([event, name]) => ({ event, label: { name } })));
+      return `[[ "$*" == *"repos/owner/repo/issues/7/labels"* ]] && exit 0
+[[ "$*" == *"repos/owner/repo/issues/7/events"* && "$*" == *--paginate* ]] || exit 1
+jq -r "\${@: -1}" <<< '${page}'`;
+    };
+
+    it.each([
+      [
+        "外されたラベル",
+        [
+          ["labeled", "run-a11y"],
+          ["unlabeled", "run-a11y"],
+        ],
+      ],
+      ["大文字と小文字の違うラベル", [["labeled", "Run-A11y"]]],
+    ] as const)("履歴にある%sでも走らせる", (_, events) => {
+      expect(decide(history(...events), again)).toEqual({ status: 0, run: "true" });
+    });
+
+    it("後から名前の変わったラベルも、起動したときの名前で走らせる", () => {
+      const env = { ...again, EVENT_LABELS: '["run-a11y"]' };
+
+      expect(decide(history(["labeled", "axe"]), env)).toEqual({ status: 0, run: "true" });
+    });
+
+    it.each([
+      ["ほかのラベル", [["labeled", "run-a11y-later"]]],
+      ["付いた記録の無いラベル", [["unlabeled", "run-a11y"]]],
+      ["ラベルでない記録", [["renamed", "run-a11y"]]],
+    ] as const)("履歴に%sしか無ければ見送る", (_, events) => {
+      expect(decide(history(...events), again)).toEqual({ status: 0, run: "false" });
+    });
+
+    it("履歴を読めなければ、見送りの緑にせず落ちる", () => {
+      const gh = `[[ "$*" == *"/labels"* ]] && exit 0
+echo run-a11y; exit 1`;
+
+      expect(decide(gh, again)).toEqual({ status: 1, run: undefined });
+    });
+  });
+
+  it("push の初回は、外されたラベルでは走らせない", () => {
+    const gh = `[[ "$*" == *"/events"* ]] && echo run-a11y
+exit 0`;
+
+    expect(decide(gh)).toEqual({ status: 0, run: "false" });
+  });
+
+  it("起動したときに付いていたラベルなら、外された後でも走らせる", () => {
+    const env = { EVENT_LABELS: JSON.stringify(["chore", "Run-A11y"]) };
+
+    expect(decide("exit 0", env)).toEqual({ status: 0, run: "true" });
+  });
+
+  it.each([
+    ["ほかのラベルだけ", ["chore"]],
+    ["名前の一部だけが同じ", ["run-a11y-later"]],
+  ])("起動したときのラベルが%sなら見送る", (_, labels) => {
+    expect(decide("exit 0", { EVENT_LABELS: JSON.stringify(labels) })).toEqual({
+      status: 0,
+      run: "false",
+    });
   });
 
   it.each([
@@ -164,6 +240,13 @@ exit 0`;
   // ----- 異常系 -----
   it("ラベルを読めなければ、見送りの緑にせず落ちる", () => {
     expect(decide("exit 1")).toEqual({ status: 1, run: undefined });
+  });
+
+  it("起動したときのラベルを読めなければ、見送りの緑にせず落ちる", () => {
+    const { status, run } = decide("exit 0", { EVENT_LABELS: "x" });
+
+    expect(status).not.toBe(0);
+    expect(run).toBeUndefined();
   });
 
   it("ラベルを渡して token を渡さなければ落ちる", () => {
