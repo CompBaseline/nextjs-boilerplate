@@ -36,7 +36,7 @@ Once you have the order, most later misunderstandings disappear.
 
 There are two exceptions.
 
-- **Parts inside Suspense that have not resolved yet** show the fallback (loading UI). Their contents are rendered by the server too, but arrive later
+- **Parts inside Suspense that have not resolved yet** show the fallback (loading UI). Their contents are rendered by the server too, but arrive later. A script embedded in the HTML swaps them in, so without JavaScript the fallback stays
 - **Branches that depend on values only the browser knows** are rendered in their server-side form. Screen width, pointer type and whether `window` exists are such values (see below)
 
 Apart from these two, **the screen is complete before a single line of JavaScript has run**. This is the state seen by search engines, and by users on slow connections whose JavaScript arrives late.

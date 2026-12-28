@@ -120,7 +120,7 @@ Server Actions と Server Component fetch をデフォルトに置くのは、**
 - ❌ zod を経由しない独自バリデーションロジックを各フォームに散らすこと(スキーマを SSOT にする)（強制: 散文 —— **寄せられない**。条件式が検証かどうかは意味で決まり、コードの形からは決まらない）
 - ❌ react-hook-form で送信機構そのものを置換して二重化すること(送信は [0033](0033-form-mutation-ux.ja.md) の `<form action>` + `useActionState` に 1 本化)（強制: 散文 —— **寄せられる**（`useForm` の `handleSubmit` の呼び出しを `features` / `components` で拾えば落とせる。規則は無い））
 - ❌ 生成 wire スキーマを `zodResolver` へ直接食わせること(表示検証は `model` 手書きスキーマ / 契約検証は `adapters` 境界。[0034](0034-form-input-validation.ja.md) / [0038](0038-api-type-generation.ja.md))（強制: ESLint boundaries（`architecture.ts` の `adapters-gen` は `adapters` からだけ import できる）が feature / component から生成スキーマを直接引くことを落とす。`adapters` が公開した生成スキーマを resolver へ渡すことは散文 —— **寄せられない**。スキーマが生成物由来かは公開面の型に現れない）
-- ❌ 状態ライブラリを exact-pin / `pnpm audit` を経ずに追加すること([0004](0004-library-management.ja.md))（強制: `dependency-audit` job（`make audit`）が lockfile に届く PR で `pnpm audit` を走らせ、修正版のある high / critical を落とす。exact-pin は散文 —— **寄せられる**（`package.json` のバージョン指定に `^` / `~` などの範囲があるかで落とせる。規則は無い））
+- ❌ 状態ライブラリを exact-pin / `pnpm audit` を経ずに追加すること([0004](0004-library-management.ja.md))（強制: `dependency-audit` 検査（`make audit`）が lockfile に届く PR で `pnpm audit` を走らせ、修正版のある high / critical を落とす。exact-pin は散文 —— **寄せられる**（`package.json` のバージョン指定に `^` / `~` などの範囲があるかで落とせる。規則は無い））
 
 ## 関連 ADR
 
