@@ -22,6 +22,7 @@ import type {
   SubmissionTicket,
 } from "@/model/submission-record";
 
+// sample:begin
 /** 購入。 */
 export const ORDER = { name: "order", stopsOutdated: true } as const satisfies RecordedOperation;
 /** キャンペーンコードの受け取り。 */
@@ -39,6 +40,7 @@ export const COUPON_BULK_ISSUE = {
   name: "bulk",
   stopsOutdated: true,
 } as const satisfies RecordedOperation;
+// sample:end
 
 /** 画面から届いた値を読めなかったときの返事。 */
 export const UNREADABLE: StoppedReply = { status: "stopped", stop: "record-missing", view: null };

@@ -70,7 +70,7 @@ describe("ContentBoundary", () => {
   });
 
   // ----- 異常系 -----
-  it("中身を読めなければ、外側を残し、生の本文を出さずに失敗と問い合わせ番号を出す", () => {
+  it("中身を読めなければ、外側を残し、生の本文を出さずに失敗と識別子を出す", () => {
     failure = Object.assign(new Error("connect ECONNREFUSED"), { digest: "2741564515" });
     render(tree());
 
