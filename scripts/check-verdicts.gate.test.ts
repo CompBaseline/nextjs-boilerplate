@@ -191,7 +191,7 @@ describe("required-check-lint の終了コード", () => {
     }
     const gate = `    name: ci-gate\n    needs: ${needs}\n`;
     writeFileSync(
-      join(root, ".github/workflows/zz-gate.yaml"),
+      join(root, ".github/workflows/ci.yaml"),
       `on:\n  pull_request:\njobs:\n  first: {}\n  second:\n    name: Second\n  gate:\n${gate}`,
     );
     return root;

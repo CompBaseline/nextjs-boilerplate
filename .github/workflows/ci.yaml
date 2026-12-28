@@ -816,7 +816,7 @@ jobs:
 
       # boilerplate-only:replace-begin
       - name: Pass without reading the other checks
-        run: echo 'Each check is required on its own here.'
+        run: echo 'This check reads nothing here. Read the others with make ci-verdict before a merge.'
       # boilerplate-only:replace-with
       # = - name: Setup mise and the pinned tools
       # =   uses: ./.github/actions/setup-mise
