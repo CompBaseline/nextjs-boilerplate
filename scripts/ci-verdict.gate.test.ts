@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isMap } from "yaml";
 
+import { readScanSteps } from "./ci-verdict/answers";
 import { APPROVAL_WORKFLOW, SCANS } from "./ci-verdict/verdict";
 import { startsOnPullRequest } from "./lib/workflow-cancellation";
 import {
@@ -103,6 +104,17 @@ describe("ci-verdict が前提にする workflow", () => {
 
     expect(on).toHaveProperty("pull_request", null);
   });
+
+  it.each(SCANS)(
+    "$check の走査の job が run に無ければ、送ったとも、飛ばされたとも答えない",
+    (scan) => {
+      const others = [{ id: 1, name: "static", conclusion: "success", steps: [] }];
+
+      expect(() => readScanSteps([{ total_count: others.length, jobs: others }], scan)).toThrow(
+        `job の ${scan.scan.job} がありません`,
+      );
+    },
+  );
 
   it("承認の workflow がある", () => {
     expect(workflows.map(({ file }) => file)).toContain(APPROVAL_WORKFLOW);

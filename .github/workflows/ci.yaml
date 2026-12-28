@@ -1033,8 +1033,7 @@ jobs:
           status: ${{ needs.static.outputs.e2e == 'false' && 'success' || needs.e2e.outputs.status }}
           title: "${{ needs.static.outputs.e2e == 'false' && '## ⏭️ E2E: SKIP (diff cannot reach a journey)' || needs.e2e.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/e2e/e2e.log
-          # `scripts/test-report` fences each unaltered value to its own content, which is the second way
-          # the input's contract can be met.
+          # Fenced by `scripts/test-report`, as in the test result above.
           body-sanitized: 'true'
           notes-file: ${{ runner.temp }}/heavy/e2e/e2e-notes.md
           details-summary: 'E2E の失敗（全件）'

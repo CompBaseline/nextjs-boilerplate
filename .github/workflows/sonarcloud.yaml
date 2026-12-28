@@ -9,8 +9,8 @@ name: SonarQube Cloud Scan
 #
 #   1. NO TOKEN, NO RED. `preflight` reads `SONAR_TOKEN` and, when it is unset, every job
 #      below is skipped and the run stays green. A missing account is a setup gap, not a
-#      scan result. It then hands over a notice for the pull
-#      request, for the reason that step gives. This also covers a pull request from a fork, which never receives
+#      scan result. It then hands over a notice for the pull request, for the reason that
+#      step gives. This also covers a pull request from a fork, which never receives
 #      repository secrets.
 #   2. REMOVABLE, AS A CHOICE. Whether to keep this layer belongs to whoever owns the
 #      repository, so `make setup-remove-licensed-scanners` takes this file and
@@ -58,8 +58,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Written out: `github.workflow` is the caller's name when `ci.yaml` calls this file, and a group
-  # shared with the caller would cancel it.
+  # Written out, not `github.workflow` — README.md says why, under concurrency.
   group: sonarcloud-${{ github.ref }}
   cancel-in-progress: true
 
@@ -123,8 +122,8 @@ jobs:
 
       # A missing token leaves the scan skipped and the run green, and green is the right answer.
       # Silence is not — a pull request with no comment is indistinguishable from one that was
-      # scanned and came back clean. This posts under the same marker the verdict would use, so
-      # the notice and a verdict can never both stand.
+      # scanned and came back clean. The notice is posted under the marker the verdict would use, so
+      # the two can never both stand.
       - name: Describe the gap
         if: steps.token.outputs.configured == 'false' && github.event_name == 'pull_request'
         shell: bash

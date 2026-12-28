@@ -41,8 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Written out: `github.workflow` is the caller's name when `ci.yaml` calls this file, and a group
-  # shared with the caller would cancel it.
+  # Written out, not `github.workflow` — README.md says why, under concurrency.
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
