@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { getInProgressPurchasesOfProduct } from "@/adapters/server/api/purchases";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import type { ProductId } from "@/model/product/product";
@@ -41,6 +42,7 @@ export const RemainingPurchasesSection = withScreenSpan(
         partial: page.nextCursor !== null || page.items.length < expectedCount,
       };
     } catch (cause) {
+      unstable_rethrow(cause);
       reportQuietly(() =>
         getLogger().warn("廃番を拒ませている購入を読めませんでした", { cause: String(cause) }),
       );

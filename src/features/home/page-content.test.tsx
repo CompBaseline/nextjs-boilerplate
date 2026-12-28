@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -10,14 +11,19 @@ import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem, ProductRankingEntry } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
 
-const { getProductListPage, getProductRanking } = vi.hoisted(() => ({
+const { getProductListPage, getProductRanking, warn } = vi.hoisted(() => ({
   getProductListPage: vi.fn(),
   getProductRanking: vi.fn(),
+  warn: vi.fn(),
 }));
 vi.mock("@/adapters/server/api/products", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/products")>()),
   getProductListPage,
   getProductRanking,
+}));
+vi.mock("@/logging/logging.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/logging/logging.server")>()),
+  getLogger: () => ({ warn }),
 }));
 
 import { HomePageContent } from "./page-content";
@@ -42,6 +48,7 @@ const ENTRY: ProductRankingEntry = {
 };
 
 beforeEach(() => {
+  warn.mockReset();
   getProductListPage.mockReset().mockResolvedValue(PAGE);
   getProductRanking.mockReset().mockResolvedValue([ENTRY]);
 });
@@ -139,6 +146,30 @@ describe("HomePageContent", () => {
 
     expect(screen.getByText("新着商品を表示できませんでした")).toBeVisible();
     expect(screen.getByText("売れ筋ランキングを表示できませんでした")).toBeVisible();
+  });
+
+  it("読めなかった系統を、原因を添えて警告として記録する", async () => {
+    getProductRanking.mockRejectedValue(new Error("生の失敗"));
+
+    await HomePageContent();
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith("トップの節を読めませんでした", {
+      section: "ranking",
+      cause: "Error: 生の失敗",
+    });
+  });
+
+  it.each([
+    { name: "新着", fetchSection: getProductListPage },
+    { name: "ランキング", fetchSection: getProductRanking },
+  ])("Next.js が取りやめた$nameの取得は、記録せずに投げ直す", async ({ fetchSection }) => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    fetchSection.mockRejectedValue(calledOff);
+
+    await expect(HomePageContent()).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("a11y 違反を持たない", async () => {

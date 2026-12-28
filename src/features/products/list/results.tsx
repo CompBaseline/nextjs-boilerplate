@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import {
   getProductCount,
   getProductListPage,
@@ -33,6 +34,7 @@ export async function ProductListResults({ query, selection }: ProductListResult
   const [page, total] = await Promise.all([
     getProductListPage(query),
     getProductCount(query).catch((cause: unknown) => {
+      unstable_rethrow(cause);
       reportQuietly(() =>
         getLogger().warn("一覧の件数を読めませんでした", { cause: String(cause) }),
       );

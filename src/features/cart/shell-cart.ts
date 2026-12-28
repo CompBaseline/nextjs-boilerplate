@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 
 import { getMyCart } from "@/adapters/server/api/cart";
@@ -21,11 +22,13 @@ import type { Cart } from "@/model/cart/cart";
  * 呼び出しごとに走るので、畳む場所はここでなければなりません。
  *
  * @returns 読めなければ null
+ * @throws Next.js が取得を取りやめたとき
  */
 export const readShellCart = cache(async (): Promise<Cart | null> => {
   try {
     return await getMyCart();
   } catch (cause) {
+    unstable_rethrow(cause);
     reportQuietly(() =>
       getLogger().warn("外枠に出すカートを読めませんでした", { cause: String(cause) }),
     );

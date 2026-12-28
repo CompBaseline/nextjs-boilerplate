@@ -1,3 +1,4 @@
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
@@ -215,6 +216,16 @@ describe("readMyCartCoupons", () => {
     serveStatus("get", CART_COUPONS_URL, 401);
 
     await expect(readMyCartCoupons()).resolves.toBeNull();
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(calledOff);
+
+    await expect(readMyCartCoupons()).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

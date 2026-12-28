@@ -64,7 +64,7 @@ that is not a compartment — one that merely divides placement within this laye
 - **A `read*` endpoint folds an auxiliary value exactly once.** For a value the screen can stand without (such as a reference value accompanying the main subject), stack an endpoint that
   "records and returns `null` if it cannot be read" on top of the throwing endpoint, and the screen takes only that one. Letting each screen
   decide whether it may drop the value multiplies the same judgment by the number of screens and produces screens where only one side drops. The
-  fact that it could not be read is recorded with `logging`'s `reportQuietly`.
+  fact that it could not be read is recorded with `logging`'s `reportQuietly`. Pass what was caught to `unstable_rethrow` first: Next.js ends a call it no longer needs by throwing, and that is not a failure to read.
 - **Wrap variable path segments in `encodeURIComponent`.** The request boundary rejects `.` / `..` segments, but anything
   else is the wrapping side's responsibility.
 - **Pass contract-defined headers per request through `headers`** (idempotency keys, identifiers the contract defines on

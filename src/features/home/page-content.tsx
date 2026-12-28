@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import {
   getProductListPage,
   getProductRanking,
@@ -24,12 +25,14 @@ const NEW_ARRIVAL_COUNT = 8;
  * @param section - ログに残す系統名。
  * @param settled - `Promise.allSettled` が返した、1 系統ぶんの結果。
  * @returns 節が扱える形に写した状態。
+ * @throws Next.js が取得を取りやめたとき
  */
 function toSectionState<T>(section: string, settled: PromiseSettledResult<T>): SectionState<T> {
   if (settled.status === "fulfilled") {
     return { status: "ready", value: settled.value };
   }
 
+  unstable_rethrow(settled.reason);
   reportQuietly(() =>
     getLogger().warn("トップの節を読めませんでした", {
       section,
