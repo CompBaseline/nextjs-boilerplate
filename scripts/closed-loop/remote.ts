@@ -168,7 +168,10 @@ function linesOf(output: string): readonly string[] {
  */
 export function isCheckoutRoot(git: (args: readonly string[]) => string): boolean {
   try {
-    return git(["rev-parse", "--show-prefix"]).trim() === "";
+    return (
+      git(["rev-parse", "--is-inside-work-tree"]).trim() === "true" &&
+      git(["rev-parse", "--show-prefix"]).trim() === ""
+    );
   } catch {
     return false;
   }
@@ -258,17 +261,13 @@ export function isIssueOf(url: string, slug: string): boolean {
  * GitHub の Issue URL から番号を取り出す。
  *
  * @param url - GitHub が返した Issue の URL
- * @param slug - 照合する送出先。省略時は GitHub の Issue URL であることを確認する
  * @returns issue 番号
- * @throws URL が不正か指定した送出先と一致しないとき
+ * @throws GitHub の Issue の URL でないか、番号を読めないとき
  */
-export function issueNumberFrom(url: string, slug?: string): number {
-  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)$/i.exec(url);
-  const number = Number(match?.[2]);
-  if (
-    !Number.isSafeInteger(number) ||
-    (slug !== undefined && match?.[1]?.toLowerCase() !== slug.toLowerCase())
-  ) {
+export function issueNumberFrom(url: string): number {
+  const match = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/([1-9]\d*)$/i.exec(url);
+  const number = Number(match?.[1]);
+  if (!Number.isSafeInteger(number)) {
     throw new TypeError("URL から issue の番号を読めない");
   }
 
