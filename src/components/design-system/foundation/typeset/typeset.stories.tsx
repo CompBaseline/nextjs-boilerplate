@@ -17,7 +17,7 @@ const detailsLink = { href: "https://github.com/", label: "GitHub" };
 // portal:replace-end
 
 /** Markdown から得た一般的な HTML 要素の組版例。 */
-export const Docs: Story = {
+export const Default: Story = {
   render: () => (
     <article className="typeset typeset-docs max-w-2xl">
       <h1>ドキュメントの書き方</h1>
