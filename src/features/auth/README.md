@@ -10,7 +10,7 @@ The login screen slice. It holds only the path that "starts authentication".
 
 ## What Belongs Here
 
-- The operation that starts authentication, and presenting why the user got here (rejected while unauthenticated, right after logging out, sent back without being able to start)
+- The operation that starts authentication, and presenting why the user got here (rejected while unauthenticated, right after logging out, sent back without being able to start or complete it)
 - Explaining that no account is created on this screen. It states only what is true whichever IdP is connected, with no names or per-environment guidance
 - Handing over where to return after authentication
 
@@ -39,6 +39,7 @@ backend's response to a screen state. The view only receives the action and noti
 | Login | Arrived directly | `Features/Auth/LoginView/Default` |
 | | Rejected at a protected route (with a return destination) | `Features/Auth/LoginView/WithReturnUrl` |
 | | Could not start authentication | `Features/Auth/LoginView/Unavailable` |
+| | Could not store the sign-in state | `Features/Auth/LoginView/NotSaved` |
 
 It has none of loading / empty / error. **That is because there is no fetching** — the screen appears after the
 case is settled, and there is nothing to wait for and nothing to be empty.
@@ -49,10 +50,10 @@ There is only one screen, so files sit directly under the slice without a screen
 
 | Module | Role |
 | --- | --- |
-| `login-view.tsx` | The login screen. The form that starts authentication, and the guidance when it could not start |
+| `login-view.tsx` | The login screen. The form that starts authentication, and the guidance when it could not start or be completed |
 | `read-login-notice.ts` | Reads the reason to show from the URL (the reading side) |
 | `facade/paths.ts` | The destination for this screen, for other features to point at |
-| `facade/login-notice.ts` | The guidance vocabulary and the destination when authentication could not start (the building side). **The Route Handler builds the destination** (`app/api/auth/login`), and a Route Handler can draw only on a feature's `facade/` |
+| `facade/login-notice.ts` | The guidance vocabulary and the destinations when authentication could not start or be completed (the building side). **The Route Handlers build the destination** (`app/api/auth/{login,callback}`), and a Route Handler can draw only on a feature's `facade/` |
 
 ## Kernel Dependencies
 

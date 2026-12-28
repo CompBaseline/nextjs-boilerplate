@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LOGIN_NOTICE, unavailableLoginPath } from "./facade/login-notice";
+import { LOGIN_NOTICE, notSavedLoginPath, unavailableLoginPath } from "./facade/login-notice";
 import { readLoginNotice } from "./read-login-notice";
 
 describe("readLoginNotice", () => {
@@ -9,10 +9,13 @@ describe("readLoginNotice", () => {
     expect(readLoginNotice({ error: "unavailable" })).toBe(LOGIN_NOTICE.UNAVAILABLE);
   });
 
-  it("組む側が付けた理由を、そのまま読み取れる", () => {
-    const query = new URL(unavailableLoginPath("/account"), "http://localhost").searchParams;
+  it.each([
+    { path: unavailableLoginPath("/account"), notice: LOGIN_NOTICE.UNAVAILABLE },
+    { path: notSavedLoginPath(), notice: LOGIN_NOTICE.NOT_SAVED },
+  ])("組む側が付けた理由を、そのまま読み取れる（$notice）", ({ path, notice }) => {
+    const query = new URL(path, "http://localhost").searchParams;
 
-    expect(readLoginNotice(Object.fromEntries(query))).toBe(LOGIN_NOTICE.UNAVAILABLE);
+    expect(readLoginNotice(Object.fromEntries(query))).toBe(notice);
   });
 
   it("前後の空白を落として読む", () => {

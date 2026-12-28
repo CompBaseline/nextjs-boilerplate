@@ -11,7 +11,7 @@ const RESPONSE_LIMIT = 64 * 1024;
 /**
  * 専用の信頼先で、認証開始と追加入力だけを中継する。
  * @param config - ローカル専用接続の設定
- * @returns 共通クライアントに渡す TLS 接続。応答から別の宛先へ追従しない
+ * @returns 共通クライアントに渡す TLS 接続。応答から別の宛先へ追従しない。CA の読み込みに失敗したら、次の要求で読み直す
  */
 export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
   const serviceCredential = createServiceCredential(config.keyFile);
@@ -33,7 +33,11 @@ export function createSignInTransport(config: LocalSignInConfig): typeof fetch {
       throw new Error("認証の接続先が不正です");
     }
     const payload = init.body;
-    certificate ??= readFile(config.caFile);
+    certificate ??= readFile(config.caFile).catch((cause: unknown) => {
+      certificate = undefined;
+
+      throw cause;
+    });
     const [ca, credential] = await Promise.all([certificate, serviceCredential()]);
 
     return new Promise<Response>((resolve, reject) => {

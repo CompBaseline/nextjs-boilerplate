@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { adminProductDiscontinuePath } from "../../paths";
@@ -105,6 +106,16 @@ describe("RemainingPurchasesSection", () => {
     expect(logger.warn).toHaveBeenCalledWith("廃番を拒ませている購入を読めませんでした", {
       cause: "Error: 接続できません",
     });
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    getInProgressPurchasesOfProduct.mockRejectedValue(calledOff);
+
+    await expect(section()).rejects.toBe(calledOff);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("記録に失敗しても、読めなかったことの表示は崩さない", async () => {

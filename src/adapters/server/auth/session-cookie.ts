@@ -57,3 +57,36 @@ export function baseCookieOptions(): {
     path: "/",
   };
 }
+
+/**
+ * ブラウザが 1 つの cookie に保存できるバイト数。名前と値の合計で数える。
+ *
+ * @remarks
+ * 超えた `Set-Cookie` は知らせずに捨てられます。書く前に {@link assertCookieFits} で確かめます。
+ */
+const MAX_COOKIE_BYTES = 4096;
+
+/**
+ * ブラウザが保存できない大きさの cookie を書こうとした失敗。
+ *
+ * @remarks
+ * 文は記録にそのまま残るので、持つのは名前と大きさだけです。値は資格情報を含みます。
+ */
+export class CookieTooLargeError extends Error {
+  constructor(name: string, bytes: number) {
+    super(`${name} は ${bytes} バイトで、上限の ${MAX_COOKIE_BYTES} バイトを超えています`);
+    this.name = "CookieTooLargeError";
+  }
+}
+
+/**
+ * cookie がブラウザに保存できる大きさであることを確かめる。
+ *
+ * @param name - cookie の名前
+ * @param value - 符号化する前の値。大きさは、書き出すときと同じ符号化をしてから数える
+ * @throws {CookieTooLargeError} 上限を超えるとき
+ */
+export function assertCookieFits(name: string, value: string): void {
+  const bytes = name.length + encodeURIComponent(value).length;
+  if (bytes > MAX_COOKIE_BYTES) throw new CookieTooLargeError(name, bytes);
+}

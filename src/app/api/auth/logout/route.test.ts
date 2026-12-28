@@ -19,7 +19,7 @@ vi.mock("@/adapters/server/auth/session", () => ({
 vi.mock("@/adapters/server/api/cart-session", () => ({ clearCartSession })); // sample:line
 
 function logout(): Request {
-  return new Request("http://localhost:3000/api/auth/logout", { method: "POST" });
+  return new Request("https://internal.example.test:3000/api/auth/logout", { method: "POST" });
 }
 
 const IDP_LOGOUT = "https://idp.example.test/oidc/logout?id_token_hint=token";
@@ -62,7 +62,7 @@ describe("POST", () => {
     }
 
     const stale = await POST(form("old-form"));
-    expect(stale.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(stale.headers.get("location")).toBe("/login");
     expect(signOut).not.toHaveBeenCalled();
     expect(clearCartSession).not.toHaveBeenCalled(); // sample:line
 
@@ -70,6 +70,22 @@ describe("POST", () => {
     expect(current.status).toBe(303);
     expect(signOut).toHaveBeenCalledWith("current-generation");
     expect(clearCartSession).toHaveBeenCalledOnce(); // sample:line
+  });
+
+  it("所有ログインで IdP の送り先が無ければ、ログイン画面へ戻す", async () => {
+    ownedSignInEnabled.mockReturnValue(true);
+    browserAttemptContext.mockResolvedValue({ formKey: "form", generation: "generation" });
+
+    const response = await POST(
+      new Request("http://localhost:3000/api/auth/logout", {
+        method: "POST",
+        body: new URLSearchParams({ formKey: "form" }),
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/login");
+    expect(signOut).toHaveBeenCalledWith("generation");
   });
 
   it("IdP のログアウトへ送り出す", async () => {
@@ -85,7 +101,7 @@ describe("POST", () => {
     const response = await POST(logout());
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("location")).toBe("/");
   });
 
   // ----- 異常系 -----
@@ -95,7 +111,7 @@ describe("POST", () => {
     const response = await POST(logout());
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("location")).toBe("/");
   });
   it("所有ログインを使う場合は別の origin からセッションを破棄できない", async () => {
     ownedSignInEnabled.mockReturnValue(true);
@@ -120,7 +136,7 @@ describe("POST", () => {
         body: new URLSearchParams({ formKey: "old" }),
       }),
     );
-    expect(result.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(result.headers.get("location")).toBe("/login");
     expect(signOut).not.toHaveBeenCalled();
   });
 
@@ -133,7 +149,7 @@ describe("POST", () => {
         body: new URLSearchParams({ formKey: "valid", extra: "value" }),
       }),
     );
-    expect(result.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(result.headers.get("location")).toBe("/login");
     expect(signOut).not.toHaveBeenCalled();
   });
 });

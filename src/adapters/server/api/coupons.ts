@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import type { z } from "zod";
 
@@ -102,11 +103,13 @@ export const getMyCartCoupons = cache(async (): Promise<readonly CartCoupon[]> =
  * 記録に残します。
  *
  * @returns 使えるクーポンと値引き額。読めなければ null
+ * @throws Next.js が取得を取りやめたとき
  */
 export async function readMyCartCoupons(): Promise<readonly CartCoupon[] | null> {
   try {
     return await getMyCartCoupons();
   } catch (cause) {
+    unstable_rethrow(cause);
     reportQuietly(() =>
       getLogger().warn("使えるクーポンを読めませんでした", { cause: String(cause) }),
     );

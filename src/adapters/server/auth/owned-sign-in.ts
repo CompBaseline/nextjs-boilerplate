@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
+import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { toSignInReturnUrl } from "@/model/return-url";
 import { SIGN_IN_FIELD, SIGN_IN_INTENT } from "@/model/sign-in-form";
 import { fetchInitialRegistrationStatus } from "../api/registration-status";
@@ -9,6 +10,7 @@ import { readSignInForm } from "../http/form-request";
 import { SignInRejection } from "../http/sign-in-client";
 import { createRandomToken } from "./random-token";
 import { readBrowserCookie, storeBoundSession } from "./session";
+import { CookieTooLargeError } from "./session-cookie";
 import {
   beginBrowserAttempt,
   currentSessionBinding,
@@ -168,6 +170,12 @@ function rejectAttempt(
   const rejection = error instanceof SignInRejection ? error : null;
   if (binding !== null) {
     resetBrowserAttempt(binding.browser, binding.generation, rejection?.retryAt);
+  }
+  if (error instanceof CookieTooLargeError) {
+    reportQuietly(() =>
+      getLogger().warn("ログインの状態を保存できませんでした", { cause: String(error) }),
+    );
+    return loginReply(url, "/", "not-saved");
   }
   return loginReply(url, returnUrl, rejection?.reason ?? "unavailable");
 }

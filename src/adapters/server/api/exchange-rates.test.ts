@@ -1,3 +1,4 @@
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { describe, expect, it, vi } from "vitest";
 
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
@@ -115,5 +116,17 @@ describe("readReferenceAmount", () => {
     await readReferenceAmount(18_897);
 
     expect(warn).toHaveBeenCalledWith("参考換算額を読めませんでした", expect.anything());
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    warn.mockClear();
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(calledOff);
+
+    await expect(readReferenceAmount(18_897)).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
+    fetch.mockRestore();
   });
 });

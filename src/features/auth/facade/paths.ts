@@ -13,9 +13,11 @@ export const LOGIN_PATH = "/login";
  * `proxy.ts` は同じ行き先を自前で組みます。前捌きはカーネルの外にあり `features` を
  * 参照できないためで、これは重複ではなく層の境界です。
  *
- * @param returnTo - 認証後に戻す先。同一 origin の相対パスでなければ `/` へ倒れる
+ * @param returnTo - 認証後に戻す先。同一 origin の相対パスでなければ `/` へ倒れる。null なら載せない
  * @returns ログイン画面の URL
  */
-export function loginPath(returnTo: string): string {
+export function loginPath(returnTo: string | null): string {
+  if (returnTo === null) return LOGIN_PATH;
+
   return `${LOGIN_PATH}?returnUrl=${encodeURIComponent(toSafeReturnUrl(returnTo))}`;
 }

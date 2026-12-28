@@ -21,7 +21,7 @@ zero. Describe provider-neutral actions and keep fixture credentials out of the 
 
 ## Notice
 
-The notice shown when authentication could not start is placed **before the action that starts authentication**. The user was sent
+The notice shown when authentication could not start or could not be completed is placed **before the action that starts authentication**. The user was sent
 back as the result of pressing, so unless it is where it is read before pressing, the reason is not seen until the same action is
 pressed again.
 

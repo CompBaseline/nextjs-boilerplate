@@ -1,9 +1,13 @@
 import { exportPKCS8, generateKeyPair, jwtVerify } from "jose";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createServiceCredential } from "./service-credential";
 
 const readFile = vi.hoisted(() => vi.fn());
 vi.mock("node:fs/promises", () => ({ readFile }));
+
+beforeEach(() => {
+  readFile.mockReset();
+});
 
 describe("createServiceCredential", () => {
   it("鍵を一度だけ読み、発行のたびに専用の宛先で30秒間有効な資格情報を返す", async () => {
@@ -42,5 +46,36 @@ describe("createServiceCredential", () => {
     const error = new Error("鍵を読み込めません");
     readFile.mockRejectedValueOnce(error);
     await expect(createServiceCredential("/test/missing.pem")()).rejects.toBe(error);
+  });
+
+  it.each([
+    ["ファイルが無かった", () => Promise.reject(new Error("ENOENT"))],
+    ["形式が不正だった", () => Promise.resolve("鍵ではない文字列")],
+  ])("%s鍵を置き直したら、次の発行で読み直し、その後は読まない", async (_reason, fail) => {
+    const { privateKey, publicKey } = await generateKeyPair("RS256", { extractable: true });
+    readFile.mockImplementationOnce(fail).mockResolvedValue(await exportPKCS8(privateKey));
+    const issue = createServiceCredential("/test/service.pem");
+
+    await expect(issue()).rejects.toThrow();
+    await expect(jwtVerify(await issue(), publicKey)).resolves.toBeDefined();
+    await issue();
+
+    expect(readFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("同時に発行して失敗しても 1 回だけ読み、次の発行で読み直す", async () => {
+    const { privateKey, publicKey } = await generateKeyPair("RS256", { extractable: true });
+    const error = new Error("鍵を読み込めません");
+    readFile.mockRejectedValueOnce(error).mockResolvedValue(await exportPKCS8(privateKey));
+    const issue = createServiceCredential("/test/service.pem");
+
+    await expect(Promise.allSettled([issue(), issue()])).resolves.toEqual([
+      { status: "rejected", reason: error },
+      { status: "rejected", reason: error },
+    ]);
+    expect(readFile).toHaveBeenCalledOnce();
+
+    await expect(jwtVerify(await issue(), publicKey)).resolves.toBeDefined();
+    expect(readFile).toHaveBeenCalledTimes(2);
   });
 });
