@@ -116,8 +116,8 @@ export function readRequests(
  * 計測は、始まった後にラベルを読みます。だから、最後に付いた時刻以降に作られた実行なら、同じ秒で
  * あっても、何で始まったかによらず、そのラベルに答えています。終わったか、通ったかは別に見ます。
  *
- * 答える実行が一覧に無い間は、取り消しを赤と数えません。新しい計測に場所を譲ったのに、その計測が
- * まだ見えていないだけのことがあるためです。
+ * 答える実行に場所を譲った取り消しは、赤と数えません。答える実行が一覧に無い間も同じです。譲った
+ * 相手が、まだ見えていないだけのことがあるためです。
  *
  * @param runs - 同じ head の実行の一覧
  * @param self - この gate が動いている実行
@@ -137,20 +137,25 @@ export function judgeMeasurements(
     if (!wasAsked(request)) return { failed, pending: [], missing: [] };
 
     const { label, since } = request;
-    const answered = own.some(
+    const answers = own.filter(
       (run) =>
         (run.pullRequests.length === 0 || run.pullRequests.includes(pullRequest)) &&
         since !== null &&
         run.createdAt >= since,
     );
 
-    return answered
-      ? { failed, pending, missing: [] }
-      : {
-          failed: failed.filter(({ conclusion }) => conclusion !== "cancelled"),
-          pending,
-          missing: [label],
-        };
+    const yielded = (run: Run): boolean =>
+      run.conclusion === "cancelled" &&
+      (answers.length === 0 ||
+        answers.some(
+          (other) => other.runNumber > run.runNumber && other.conclusion !== "cancelled",
+        ));
+
+    return {
+      failed: failed.filter((run) => !yielded(run)),
+      pending,
+      missing: answers.length === 0 ? [label] : [],
+    };
   });
 
   return {

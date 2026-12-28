@@ -95,6 +95,9 @@ function world(...moments: Moment[]): World {
 
 const asked = { labels: ["run-a11y"], events: [labeled("run-a11y")] };
 
+const FAILED =
+  "通っていない計測: Accessibility（failure）。再実行して直したら、この検査も再実行してください";
+
 describe("runLabelGate", () => {
   // --- 正常系 -------------------------------------------------------
 
@@ -137,7 +140,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない計測: Accessibility（failure）",
+      reason: FAILED,
     });
   });
 
@@ -230,7 +233,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない計測: Accessibility（failure）",
+      reason: FAILED,
     });
   });
 
@@ -257,7 +260,7 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない計測: Accessibility（failure）",
+      reason: FAILED,
     });
     expect(ports.lines).toEqual([
       "待っています: run-a11y",
@@ -290,6 +293,19 @@ describe("runLabelGate", () => {
       reason: "結論を出せません: 時間切れです",
     });
     expect(ports.paths.filter((path) => path === RUNS)).toHaveLength(2);
+  });
+
+  it("頼まれた計測が無くても、応答が期限を越えて届けば、赤にする", async () => {
+    const ports = world({ runs: [EARLIER] });
+    const slow: Ports = {
+      ...ports,
+      now: () => (ports.paths.includes(RUNS) ? MEASUREMENT_DEADLINE + 1 : 0),
+    };
+
+    await expect(runLabelGate(SUBJECT, slow)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: 時間切れです",
+    });
   });
 
   it("計測が一覧に出ないまま期限を越えたら、赤にする", async () => {

@@ -189,9 +189,12 @@ describe("judgeMeasurements", () => {
     expect(judge([run(), lint], request())).toEqual(CLEAR);
   });
 
-  it("後の計測に場所を譲った取り消しは、赤と数えない", () => {
-    const cancelled = run({ conclusion: "cancelled" });
-    const newer = run({ id: 2, runNumber: 2 });
+  it.each([
+    ["PR に結び付いた", [PULL_REQUEST]],
+    ["fork の PR のように、PR に結び付いていない", []],
+  ])("%s計測が後の計測に場所を譲った取り消しは、赤と数えない", (_name, pullRequests) => {
+    const cancelled = run({ conclusion: "cancelled", pullRequests });
+    const newer = run({ id: 2, runNumber: 2, pullRequests });
 
     expect(judge([newer, cancelled], request())).toEqual(CLEAR);
   });
@@ -220,10 +223,15 @@ describe("judgeMeasurements", () => {
     });
   });
 
-  it("答える計測が取り消されていれば、赤と数える", () => {
-    const cancelled = run({ conclusion: "cancelled" });
+  it.each([
+    ["ほかに無ければ", []],
+    ["後の計測も取り消されていれば", [run({ id: 2, runNumber: 2, conclusion: "cancelled" })]],
+    ["前の計測しか通っていなければ", [run({ id: 2, runNumber: 0 })]],
+    ["後の計測が別の PR のものなら", [run({ id: 2, runNumber: 2, pullRequests: [99] })]],
+  ])("答える計測の取り消しは、%s、赤と数える", (_name, others) => {
+    const cancelled = run({ conclusion: "cancelled", pullRequests: [] });
 
-    expect(judge([cancelled], request()).failed).toEqual([cancelled]);
+    expect(judge([cancelled, ...others], request()).failed).toContainEqual(cancelled);
   });
 
   it("ラベルが付いた時刻が分からなければ、計測があっても、そのラベルを挙げる", () => {

@@ -67,12 +67,16 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
       requests,
     );
     if (failed.length > 0) {
-      return { passed: false, reason: `通っていない計測: ${describeRuns(failed)}` };
+      return {
+        passed: false,
+        reason: `通っていない計測: ${describeRuns(failed)}。再実行して直したら、この検査も再実行してください`,
+      };
     }
 
     const waiting = pending.length + missing.length > 0;
     const asked = requests.filter(wasAsked).map(({ label }) => label);
     if (!waiting && asked.length === 0) {
+      ensureInTime(session);
       return { passed: true, reason: "計測を頼むラベルはありません" };
     }
 
