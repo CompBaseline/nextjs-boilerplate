@@ -95,8 +95,8 @@ jobs:
           persist-credentials: false
 
       # What cannot change a single pixel of a single story. The list is far shorter than
-      # `bundle-budget`'s: that job measures `.js` alone, whereas everything a story renders
-      # from — `*.css`, `tokens/*`, `.storybook/*`, `*.stories.tsx` — decides a picture here.
+      # `bundle-budget`'s: stories never reach what that one measures, whereas everything a story
+      # renders from — `.storybook/*` and `*.stories.tsx` included — decides a picture here.
       # `.github/**` and `scripts/**` are not listed either, because a change to this
       # workflow or to how the comparison runs has to be compared.
       - name: Decide whether the diff can reach a picture

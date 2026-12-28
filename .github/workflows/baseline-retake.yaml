@@ -236,14 +236,27 @@ jobs:
           # `--slurp` and a real jq: `gh api --jq` takes no `--argjson`, and applies its
           # filter per page, so the names would be deduplicated within a page instead of
           # across the commit.
-          failed="$(gh api --paginate --slurp \
+          red="$(gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-            | jq -r --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
+            | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
               | select(.name | IN($names[]))]
               | group_by(.name) | map(max_by(.started_at))
               | map(select(.conclusion == "failure" or .conclusion == "timed_out"))
-              | map(.name) | unique | join(", ")')"
+              | map({name, id})')"
 
+          # `app-build` also holds checks that say nothing about the picture, such as the bundle
+          # size. It counts only when the build or the render modes did not pass.
+          app_build="$(jq -r '.[] | select(.name == "app-build") | .id' <<<"$red")"
+          if [ -n "$app_build" ]; then
+            passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$app_build" \
+              | jq '[.steps[] | select(.name == "Build" or .name == "Render mode")
+                | select(.conclusion == "success")] | length')"
+            if [ "$passed" = 2 ]; then
+              red="$(jq -c 'map(select(.name != "app-build"))' <<<"$red")"
+            fi
+          fi
+
+          failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
           if [ -n "$failed" ]; then
             echo "deferred=true" >> "$GITHUB_OUTPUT"
             echo "failed=${failed}" >> "$GITHUB_OUTPUT"
