@@ -213,6 +213,16 @@ describe("composeRetakeOutcome", () => {
     expect(composeRetakeOutcome({ ...BASE, ...state })).toContain(text);
   });
 
+  it.each([
+    ["何も欠けていない", {}, 1],
+    ["画面の報告が無い", { screensUnreported: true, screens: "", stories: "a" }, 2],
+    ["story の報告が無い", { storiesUnreported: true }, 2],
+  ])("%sとき、頼み直す先として CI の再実行を、案内の数だけ書く", (_name, state, count) => {
+    const asked = composeRetakeOutcome({ ...BASE, ...state }).match(/CI を再実行してください/g);
+
+    expect(asked).toHaveLength(count);
+  });
+
   it("動いた画像が無ければ、表を出さない", () => {
     expect(composeRetakeOutcome({ ...BASE, images: "" })).not.toContain("### 動いた画像");
   });

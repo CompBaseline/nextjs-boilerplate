@@ -58,7 +58,7 @@ const jobsIn = (file: string, prefix = ""): readonly Listed[] =>
   (definitions.get(file)?.jobs ?? []).flatMap(({ id, job }) =>
     job.uses === undefined
       ? [{ id: `${prefix}${id}`, name: job.name, strategy: job.strategy, steps: job.steps ?? [] }]
-      : jobsIn(job.uses.replace(/^\.\//, ""), `${prefix}${id} / `),
+      : jobsIn(job.uses.replace(/^\.\//, ""), `${prefix}${job.name ?? id} / `),
   );
 
 const workflows = [...definitions]
@@ -115,6 +115,21 @@ describe("ci-verdict が前提にする workflow", () => {
       );
     },
   );
+
+  it.each(SCANS)("$check の走査と報告は、run の job から、したか飛ばしたかを読める", (scan) => {
+    const page = (conclusion: string) => {
+      const names = [...new Set([scan.scan.job, scan.report.job])];
+      const steps = [scan.scan, scan.report].map(({ name }) => ({ name, conclusion }));
+
+      return {
+        total_count: names.length,
+        jobs: names.map((name, index) => ({ id: index + 1, name, conclusion, steps })),
+      };
+    };
+
+    expect(readScanSteps([page("success")], scan)).toEqual({ scanned: true, reported: true });
+    expect(readScanSteps([page("skipped")], scan)).toEqual({ scanned: false, reported: false });
+  });
 
   it("承認の workflow がある", () => {
     expect(workflows.map(({ file }) => file)).toContain(APPROVAL_WORKFLOW);

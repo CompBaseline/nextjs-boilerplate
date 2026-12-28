@@ -66,6 +66,11 @@ describe("findFailedNeeds", () => {
       { result: "failure", outputs: { vrt: "false" } },
       ["static（failure）", "vrt（skipped）"],
     ],
+    [
+      "届かないと答えた後に取り消された",
+      { result: "cancelled", outputs: { vrt: "false" } },
+      ["static（cancelled）", "vrt（skipped）"],
+    ],
   ])("static が%sとき、起動しなかった job を挙げる", (_name, deciding, expected) => {
     const needs = { static: deciding, vrt: { result: "skipped" } };
 
