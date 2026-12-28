@@ -129,7 +129,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       return;
     }
 
-    const pair = crypto.randomUUID();
+    // `randomUUID` は安全でない接続（LAN の http など）に無い。
+    const pair = crypto.getRandomValues(new Uint32Array(2)).join("-");
     stamp({ pair, step: 0 });
     window.history.pushState(stateWith({ pair, step: 1 }), "");
     settleAt({ pair, step: 1 });
