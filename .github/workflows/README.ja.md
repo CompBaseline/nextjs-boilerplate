@@ -44,6 +44,8 @@ base が更新されたときと、既定ブランチで10分おきに待機中�
 （`run-a11y` / `run-lighthouse`）/ `workflow_dispatch` —— で、判定は
 [`../actions/check-trigger`](../actions/check-trigger/action.yaml) 1 箇所が持つ。
 
+**ラベルは、実行が始まったときに付いていたものも、いま付いているものも数える。push の初回を除いて、その PR に 1 度でも付いたものも数える。** だから、ラベルを外しても、始まった実行は止まらず、落ちた実行が測らずに通ることもない。止めるには、実行を取り消す。
+
 **降りるのは `if:` であって `on:` ではない。**job は必ず起動して context を報告する。理由は下記
 「`paths:` フィルターを使わない」と同じで、必須 check に登録した context が報告されないと PR は
 永久に止まる。
@@ -87,6 +89,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
 | CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `ci-gate` | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。`ci-gate` は `static` と `app-build`、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
+| Label Gate | `label-gate.yaml` | `label-gate` | `run-a11y` と `run-lighthouse` で頼んだ計測が落ちたのを、見落とさないようにする。計測を待ち、落ちたものがあれば赤になる。書き込みのできる人が計測を避けることは防がない。`ci-gate` が答えた後にラベルが付くことがあるので、push とラベルのたびに始まる。非公開のリポジトリでは、始まるたびに 1 分以上の課金になる（[`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md)） |
 | Lint | `lint.yaml` | `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
 | Typecheck | `typecheck.yaml` | `typecheck` | `tsc --noEmit` で型を検査する |
@@ -110,7 +113,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 `e2e` は巡回のあとに、成立を数える受け手へ繋いだ起動（`make e2e-submissions`）も、同じ build で回す。 <!-- sample:line -->
 
-**ここでは、`ci-gate` は何も読まずにすぐ通る。** 結果を読む形は、boilerplate 限定のものを剥がしたときに有効になる。 <!-- boilerplate-only:line -->
+**ここでは、`ci-gate` と `label-gate` は何も読まずにすぐ通る。** 結果を読む形は、boilerplate 限定のものを剥がしたときに有効になる。 <!-- boilerplate-only:line -->
 
 ### 並列度に台数を書かない
 
@@ -256,7 +259,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 ## required status check
 
-[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **`ci-gate` と `baseline-approval` を必須**にし、`strict` でブランチが最新であることを要求する。ほかの検査の結果は `ci-gate` がまとめて答える。`baseline-approval` は人の承認を待つので、別に必須にする。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
+[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **`ci-gate`、`label-gate`、`baseline-approval` を必須**にし、`strict` でブランチが最新であることを要求する。ほかの検査の結果は `ci-gate` がまとめて答える。`label-gate` を分けているのは、`ci-gate` が答えた後にラベルが計測を始めることがあるため、`baseline-approval` を分けているのは、人を待つためである。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
 
 **登録してよいのは、すべての PR でその名前を報告し続ける job だけ。**報告されない context を登録すると PR は永久に止まる（下記「`paths:` フィルターを使わない」）。`deploy-docs` の `docs-build` は `paths:` で自分自身の変更に絞ってあるため登録しない。
 
@@ -451,7 +454,7 @@ coverage、`static`、`app-build` 以外の各 job は検査結果を即 fail �
 
 | 何を | デフォルト | 変更する箇所 |
 | --- | --- | --- |
-| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで `ci-gate` と `baseline-approval` を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
+| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで `ci-gate`、`label-gate`、`baseline-approval` を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
 | ラベル | [`../settings/labels.json`](../settings/labels.json) | 同ファイル |
 | 任意のスキャナ | 導入済みのスキャナは、前提条件を満たさない場合にスキャンをスキップする | スキャナごとの前提条件と撤去手順は [セットアップガイド](../../docs/get-started/setup-repository.ja.md) を参照 |
 | 通知の宛先 | `SLACK_WEBHOOK_URL`。未設定なら配送を飛ばして緑のまま | repository secret。transport ごと替えるなら [`notify.yaml`](notify.yaml) の後半 2 ステップと呼び出し側の `secrets:` 行（[上記](#通知)） |

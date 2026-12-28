@@ -43,6 +43,8 @@ path if you still want automatic resolution of image pointer conflicts before qu
 (`run-a11y` / `run-lighthouse`) / `workflow_dispatch` — and the decision is held in one place,
 [`../actions/check-trigger`](../actions/check-trigger/action.yaml).
 
+**A label counts when it was attached as the run started, or is attached now. Any run but the first one for a push also counts every label the PR ever carried.** Removing a label therefore neither stops a run it started nor lets a failed one pass without measuring. Cancel the run to stop it.
+
 **What skips is `if:`, not `on:`.** The job always starts and reports its context. The reason is the same as in
 "Do not use `paths:` filters" below: if a context registered as a required check is not reported, the PR is
 blocked forever.
@@ -88,6 +90,7 @@ or filter it down to a character set that cannot form markup before passing it (
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
 | CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `ci-gate` | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `app-build` builds the app once, and checks the render modes, the bundle size against base and the startup on that output, each as a step with its own verdict. `report` and `app-report` start only when there is a result to post or an earlier red comment to settle, and check out the base. `ci-gate` gathers the results of `static`, `app-build` and the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
+| Label Gate | `label-gate.yaml` | `label-gate` | Keeps a measurement that `run-a11y` or `run-lighthouse` asked for from failing unnoticed: waits for it, and turns red when it failed. It does not stop someone with write access from avoiding a measurement. It starts on every push and every label, because a label can be applied after `ci-gate` has answered. In a private repository each start is billed as at least one minute ([`scripts/ci-gate`](../../scripts/ci-gate/README.md)) |
 | Lint | `lint.yaml` | `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
 | Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
@@ -111,7 +114,7 @@ or filter it down to a character set that cannot form markup before passing it (
 
 After the walk-through, `e2e` also runs a start connected to a receiver that counts completions (`make e2e-submissions`), reusing the same build. <!-- sample:line -->
 
-**Here `ci-gate` reads nothing and passes at once**; the reading form takes effect when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
+**Here `ci-gate` and `label-gate` read nothing and pass at once**; the reading form takes effect when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 
 ### Do not write a machine count into parallelism
 
@@ -257,7 +260,7 @@ On a PR that edits this workflow itself, only `build` runs as a self-check (`dep
 
 ## required status check
 
-[`../settings/rulesets/`](../settings/rulesets/), one ruleset per branch prefix, makes **`ci-gate` and `baseline-approval` required**, and with `strict` requires the branch to be up to date. `ci-gate` answers for the other checks; `baseline-approval` stands apart because it waits for a person. This is also the condition under which VRT holds — what is judged is the tree resulting from merging into base (`refs/pull/N/merge`), so passing a green result as is after base moved would put the baseline images out of step with "the tree that actually gets merged".
+[`../settings/rulesets/`](../settings/rulesets/), one ruleset per branch prefix, makes **`ci-gate`, `label-gate` and `baseline-approval` required**, and with `strict` requires the branch to be up to date. `ci-gate` answers for the other checks; `label-gate` stands apart because a label can start a measurement after `ci-gate` has answered, and `baseline-approval` because it waits for a person. This is also the condition under which VRT holds — what is judged is the tree resulting from merging into base (`refs/pull/N/merge`), so passing a green result as is after base moved would put the baseline images out of step with "the tree that actually gets merged".
 
 **Only jobs that keep reporting their name on every PR may be registered.** Registering a context that is not reported blocks the PR forever ("Do not use `paths:` filters" below). `deploy-docs`'s `docs-build` is narrowed by `paths:` to changes to itself, so it is not registered.
 
@@ -452,7 +455,7 @@ can also only be decided by the side that holds the contract.
 
 | What | Default | Where to change |
 | --- | --- | --- |
-| The set of required checks and the protected branch names | [`../settings/rulesets/`](../settings/rulesets/) makes `ci-gate` and `baseline-approval` required on every protected branch, with one file per branch prefix | Those files. Apply with `make branch-protection-apply`. The conditions for registration are [above](#required-status-check) |
+| The set of required checks and the protected branch names | [`../settings/rulesets/`](../settings/rulesets/) makes `ci-gate`, `label-gate` and `baseline-approval` required on every protected branch, with one file per branch prefix | Those files. Apply with `make branch-protection-apply`. The conditions for registration are [above](#required-status-check) |
 | Labels | [`../settings/labels.json`](../settings/labels.json) | That file |
 | Optional scanners | When present, they skip scans whose prerequisites are missing | See [scanner setup](../../docs/get-started/setup-repository.md) for each prerequisite and how to remove the scanners |
 | Notification destination | `SLACK_WEBHOOK_URL`. If unset, delivery is skipped and it stays green | A repository secret. To replace the transport entirely, the last 2 steps of [`notify.yaml`](notify.yaml) and the callers' `secrets:` lines ([above](#notifications)) |
