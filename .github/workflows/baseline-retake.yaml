@@ -320,7 +320,7 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
-            ["lint","typecheck","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
+            ["lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
           # A job that holds several checks counts unless every step under `inside` passed and every
           # step that failed is under `outside`. A step that is new or renamed is in neither, so
           # its failure counts.
