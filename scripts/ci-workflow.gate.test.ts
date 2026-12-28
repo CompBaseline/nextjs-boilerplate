@@ -255,7 +255,7 @@ describe("ci.yaml の app-build", () => {
   it("font の配信元が開くのは、この job だけ", () => {
     const open = Object.entries(ci.jobs).filter(([, { steps }]) =>
       steps
-        ?.flatMap((step) => (step.with?.["allowed-domains"] ?? "").split("\n"))
+        .flatMap((entry) => (entry.with?.["allowed-domains"] ?? "").split("\n"))
         .some((domain) => domain.trim() === "fonts.googleapis.com"),
     );
 
