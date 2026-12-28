@@ -41,7 +41,7 @@ function Row({ productId }: { productId: string }) {
   );
 }
 
-/** 画面がつながる前の送信への応答として描き、つなぐときに渡す結果を返す。 */
+/** 画面がつながる前の送信への応答として描き、つなぐ先の要素と、つなぐときに渡す結果を返す。 */
 async function answer(
   element: ReactElement,
   state: CartActionState,
@@ -51,13 +51,13 @@ async function answer(
   const formState: ReactFormState = JSON.parse(
     JSON.stringify([state, `p${resultPath}`, actionId, 0]),
   );
-  const stream = await renderToReadableStream(element, { formState });
-  const markup = `<body>${await new Response(stream).text()}`;
+  const stream = await renderToReadableStream(<main>{element}</main>, { formState });
+  const markup = await new Response(stream).text();
   document.body.replaceChildren(
     ...new DOMParser().parseFromString(markup, "text/html").body.childNodes,
   );
 
-  return { formState };
+  return { container: screen.getByRole("main"), formState };
 }
 
 describe("CartMissingRowError", () => {
@@ -98,13 +98,13 @@ describe("CartRowResults", () => {
         <Row productId="p-1" />
       </CartRowResults>
     );
-    const { formState } = await answer(
+    const { container, formState } = await answer(
       withRow,
       REFUSED,
       CART_ROW_OPERATION.setQuantity.resultPath,
       "set-quantity",
     );
-    const root = await act(async () => hydrateRoot(document.body, withRow, { formState }));
+    const root = await act(async () => hydrateRoot(container, withRow, { formState }));
     expect(screen.getByRole("region", { name: "p-1" })).toHaveTextContent(REASON);
 
     await act(async () =>

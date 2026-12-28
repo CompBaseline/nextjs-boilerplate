@@ -59,7 +59,7 @@ describe("CartRowResultsContext", () => {
         </CartRowResultsContext>,
         { formState },
       );
-      const markup = `<body>${await new Response(stream).text()}`;
+      const markup = await new Response(stream).text();
       document.body.replaceChildren(
         ...new DOMParser().parseFromString(markup, "text/html").body.childNodes,
       );
