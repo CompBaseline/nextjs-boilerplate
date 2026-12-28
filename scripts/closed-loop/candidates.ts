@@ -12,6 +12,7 @@
 // それだけでは作業の進み方とスキルの使われ方が分からないので、残りの枠は通常の発話で埋める。
 
 import type { Event } from "./events.js";
+import { namesSecret } from "./secret-name.js";
 
 /** なぜこのターンが選ばれたか。モデルへ渡すときに添える。 */
 type CandidateReason = "是正" | "中断の直前" | "失敗の直後" | "スキルの前後" | "通常の発話";
@@ -47,155 +48,6 @@ const CORRECTIVE_MARKERS: readonly string[] = [
 /** 鍵や鍵名の手前に来る区切り。 */
 const BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|\\[nrt]|%[0-9A-Fa-f]{2})`;
 
-/** 秘密の値を持つ項目の名前。ふつうの文で、その件数も書く。 */
-const COUNTED_NAME =
-  "token|secret(?:[_-]?(?:access[_-]?)?key)?|(?:access|private|api)[_-]?key|credentials?";
-
-/** 秘密の値を持つ項目の名前。`pwd` は `cwd` などに当たるので、前を区切る。 */
-const SECRET_NAME = `(?:${COUNTED_NAME}|authorization|cookie|passwords?|passwd|passphrase|${BOUNDARY}(?:pass|pwd))`;
-
-/** 項目の名前から、値の手前まで。`:=` と `=>` の 2 文字目は、値の側に含める。 */
-const NAMED = new RegExp(
-  String.raw`(?:(?<=--[\w-]{0,30})(?:${SECRET_NAME}|pass|pwd)\s+|(?<name>${SECRET_NAME})(?<close>[\s"'\x60*_\]]*)(?<sign>[:=：＝]|%3[AD]))(?<open>["'\x60\s*]*)`,
-  "gi",
-);
-
-/** 空行。 */
-const BLANK_LINE = /\n[ \t]*\n/;
-
-/** 空行の後に書いた値。次の節の見出しは値とみなさない。 */
-const BLOCK = /^[\w\-.+/]{12,}/;
-
-/** 空行の後に書いた、短い名前の項目の値。 */
-const SHORT_NAME_BLOCK = /^[\w\-.+/]{8,}/;
-
-/** 続けて書いた並び。 */
-const RUN = /\S*/y;
-
-/** JSON の次の項目の始まり。 */
-const NEXT_ITEM = String.raw`,\{?"(?:[^"\\\n]|\\.)*"\s*:`;
-
-/** JSON の項目の値から、次の項目の手前まで。 */
-const JSON_RUN = new RegExp(String.raw`(?:(?!(?=,)(?<="[}\]]*)${NEXT_ITEM})\S)*`, "y");
-
-/** 件数を書いた値の全体。 */
-const COUNT = /^\d{1,3}(?:[,}\])][,.;:}\])"'`]*|\.)?$/;
-
-/** JSON の項目に書いた件数。 */
-const JSON_COUNT = new RegExp(String.raw`\d{1,3}[}\]]*(?=${NEXT_ITEM})`, "y");
-
-/** JSON の項目の区切りから、値の手前まで。 */
-const ITEM_OPEN = /^(?:\s*"[\s*]*|[\s*]*)$/;
-
-/** 件数も書く項目の名前か。 */
-const COUNTED = new RegExp(`^(?:${COUNTED_NAME})$`, "i");
-
-/** 短い名前か。 */
-const SHORT_NAME = /(?:pass|pwd)$/i;
-
-/** ふつうの文にも現れる `pass` か。 */
-const PASS = /(?:(?<![\w-])|\\[nrt]|%[0-9A-F]{2})pass$/i;
-
-/** `pass` の後に続く、ふつうの文。 */
-const PROSE = /^(?=.{1,7}$)\**(?:[A-Za-z]+|\d{1,3})[,.;:)\]}"'`*]*$/;
-
-/** 囲んで書いた値の終わりまで。閉じていなければ行の終わりまで。 */
-const QUOTED_VALUE: Readonly<Record<string, RegExp>> = {
-  '"': /(?:\\.?|(?!"(?![A-Za-z0-9]))[^\n])*/y,
-  "'": /(?:\\.?|(?!'(?![A-Za-z0-9]))[^\n])*/y,
-  "`": /(?:\\.?|(?!`(?![A-Za-z0-9]))[^\n])*/y,
-};
-
-/**
- * 決めた位置から始まる値を読む。
- *
- * @param text - 判定する本文
- * @param pattern - 値の範囲を決める正規表現
- * @param at - 値の始まる位置
- * @returns 値。何も無ければ空文字列
- */
-function readAt(text: string, pattern: RegExp, at: number): string {
-  pattern.lastIndex = at;
-
-  return pattern.exec(text)?.[0] ?? "";
-}
-
-/**
- * 読み取った並びが、値と言えるか。
- *
- * @param value - 値の範囲から読み取った並び
- * @returns 値と言えるなら true
- */
-function hasValue(value: string): boolean {
-  return /(?:^[!-~])|[A-Za-z0-9]/.test(value);
-}
-
-/**
- * 名前を付けた並びを取り出す。
- *
- * @param match - 正規表現に当たった結果
- * @param name - 並びの名前
- * @returns 取り出した並び。当たっていなければ空文字列
- */
-function groupOf(match: RegExpExecArray, name: string): string {
-  return match.groups?.[name] ?? "";
-}
-
-/**
- * `Two forms pass: a …` のような、値を持たないふつうの文か。
- *
- * @param text - 判定する本文
- * @param match - 項目の名前から、値の手前までに当たった結果
- * @param run - 続けて書いた並び
- * @returns ふつうの文なら true
- */
-function isPlainPass(text: string, match: RegExpExecArray, run: string): boolean {
-  const end = match.index + groupOf(match, "name").length;
-  const label = text.slice(Math.max(0, match.index - 1), end);
-  const open = groupOf(match, "open");
-  const marks = open.slice(open.search(/(?<!\*)\**$/));
-
-  return /[:：]/.test(groupOf(match, "sign")) && PASS.test(label) && PROSE.test(marks + run);
-}
-
-/**
- * 秘密の値を持つ項目に、値が書かれているか。
- *
- * @remarks
- * 値の範囲を先に決め、その全体で判定します。
- *
- * @param text - 判定する本文
- * @returns 値を 1 つでも含めば true
- */
-function hasNamedValue(text: string): boolean {
-  return Array.from(text.matchAll(NAMED)).some((match) => {
-    const name = groupOf(match, "name");
-    const sign = groupOf(match, "sign");
-    const open = groupOf(match, "open");
-    const at = match.index + match[0].length;
-    const quote = /["'`](?=[\s*]*$)/.exec(open)?.[0] ?? "";
-    const quoted = QUOTED_VALUE[quote];
-    const isJson = sign === ":" && /^"\s*$/.test(groupOf(match, "close")) && ITEM_OPEN.test(open);
-    const isShort = SHORT_NAME.test(name);
-
-    if (BLANK_LINE.test(open) && !(sign === "=" && isShort)) {
-      return (isShort ? SHORT_NAME_BLOCK : BLOCK).test(readAt(text, RUN, at));
-    }
-
-    if (quoted === undefined) {
-      const run = readAt(text, RUN, at);
-      const isCount = COUNT.test(run) || (isJson && readAt(text, JSON_COUNT, at) !== "");
-      if (COUNTED.test(name) && isCount) return false;
-
-      return !isPlainPass(text, match, run) && hasValue(run);
-    }
-
-    const run = readAt(text, isJson && quote === '"' ? JSON_RUN : RUN, at);
-
-    return hasValue(run) || hasValue(readAt(text, quoted, at));
-  });
-}
-
 /**
  * 秘密らしき形。
  *
@@ -226,6 +78,9 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 
 /** Markdown で記号の前に置くエスケープ。表示すると外れるので、鍵の形は外した後でも見る。 */
 const MARKDOWN_ESCAPE = /\\([!-/:-@[-`{-~])/g;
+
+/** 文字を番号で書く、JSON のエスケープ。 */
+const CODE_ESCAPE = /\\u([0-9A-Fa-f]{4})/g;
 
 /** 接頭辞の分からない鍵とみなす、英数字の並び。32 文字は、本文に現れるふつうの名前より長い値として置く。 */
 const LONG_RUN = /[A-Za-z0-9]{32,}/g;
@@ -283,10 +138,19 @@ const DEFAULT_EXCERPT_CHARS = 600;
  * @returns 秘密らしき形を 1 つでも含めば true
  */
 export function looksSecret(text: string): boolean {
-  return [text, text.replace(MARKDOWN_ESCAPE, "$1")].some(
+  const written = [text, text.replace(MARKDOWN_ESCAPE, "$1")];
+  const decoded = written.map((form) =>
+    form.replace(CODE_ESCAPE, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16))),
+  );
+
+  const visible = [...written, ...decoded].map((form) =>
+    form.replace(/\p{Default_Ignorable_Code_Point}/gu, ""),
+  );
+
+  return [...new Set([...written, ...decoded, ...visible])].some(
     (form) =>
       SECRET_PATTERNS.some((pattern) => pattern.test(form)) ||
-      hasNamedValue(form) ||
+      namesSecret(form) ||
       hasJwt(form) ||
       hasMixedRun(form),
   );

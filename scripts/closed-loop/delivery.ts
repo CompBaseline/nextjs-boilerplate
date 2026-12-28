@@ -1,5 +1,8 @@
+import { z } from "zod";
+
+import { INTEGRATION_NOTICE } from "./integration.js";
 import { parseObservation } from "./observation.js";
-import { issueNumberFrom } from "./remote.js";
+import { isIssueOf, issueNumberFrom } from "./remote.js";
 
 const FAILURE_STAGES = [
   "dependency",
@@ -44,6 +47,15 @@ export function isWindowId(value: string): boolean {
   return WINDOW_ID.test(value);
 }
 
+/** 照合に使う issue 1 件の形。 */
+export const listedIssue = z.object({
+  number: z.number().int().positive(),
+  title: z.string(),
+  body: z.string(),
+});
+
+type ListedIssue = z.infer<typeof listedIssue>;
+
 type IssueScan = {
   readonly numbers: Map<string, Set<number>>;
   readonly conflicts: Set<string>;
@@ -52,33 +64,20 @@ type IssueScan = {
 
 /**
  * Issue 1 件の窓 ID を照合し、番号の取り違えや矛盾を保留対象に記録する。
- * @param row - Issues API の一覧行
+ *
+ * @remarks
+ * 週次の統合が作った issue は、窓の送出先ではないので数えません。
+ *
+ * @param issue - 一覧の issue
  * @param scan - ページ間で引き継ぐ照合結果
- * @throws Issue の行を検証できない場合
  */
-function recordIssueMatch(row: unknown, scan: IssueScan): void {
-  if (typeof row !== "object" || row === null) {
-    throw new SyntaxError("Issue 一覧の行が不正です");
-  }
-  if ("pull_request" in row) return;
-
-  const number: unknown = Reflect.get(row, "number");
-  const title: unknown = Reflect.get(row, "title");
-  const body: unknown = Reflect.get(row, "body");
-  if (
-    typeof number !== "number" ||
-    !Number.isSafeInteger(number) ||
-    number < 1 ||
-    typeof title !== "string" ||
-    (body !== null && typeof body !== "string")
-  ) {
-    throw new SyntaxError("Issue 一覧の行が不正です");
-  }
+function recordIssueMatch({ number, title, body }: ListedIssue, scan: IssueScan): void {
+  if (body.startsWith(INTEGRATION_NOTICE)) return;
 
   const titleId = /^\[feedback\] 開発の窓 (w\d+(?:-[a-z0-9]+)?)(?:（\d{4}-\d{2}-\d{2}）)?$/.exec(
     title,
   )?.[1];
-  const bodyId = typeof body === "string" ? parseObservation(body)?.windowId : undefined;
+  const bodyId = parseObservation(body)?.windowId;
   const { numbers, conflicts, observed } = scan;
   if (titleId !== undefined && bodyId !== undefined && titleId !== bodyId) {
     conflicts.add(titleId);
@@ -99,23 +98,22 @@ function recordIssueMatch(row: unknown, scan: IssueScan): void {
   numbers.set(id, issues);
 }
 
+/** ヘッダー付きの HTTP 応答の、本文より前。 */
+const RESPONSE_HEADER = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/;
+
 /**
- * GitHub の全ページ応答を、窓 ID と Issue 番号の対応へ変換する。
- * @param pages - ページ単位の GitHub Issues API 応答
- * @returns 完全一致する Issue 番号と、対応が矛盾する窓 ID
- * @throws 一覧の形式が不正で、未送出かどうかを判定できないとき
+ * 一覧の issue を、窓 ID と issue 番号の対応へ変換する。
+ *
+ * @param pages - 確かめ終えたページの列
+ * @returns 完全一致する issue 番号と、対応が矛盾する窓 ID
  */
-export function parseIssuePages(pages: Iterable<unknown>): IssueMatches {
+export function matchIssues(pages: Iterable<readonly ListedIssue[]>): IssueMatches {
   const scan: IssueScan = { numbers: new Map(), conflicts: new Set(), observed: new Map() };
-  let fetched = false;
 
   for (const page of pages) {
-    fetched = true;
-    if (!Array.isArray(page)) throw new SyntaxError("Issue のページが不正です");
-    for (const row of page) recordIssueMatch(row, scan);
+    for (const issue of page) recordIssueMatch(issue, scan);
   }
 
-  if (!fetched) throw new SyntaxError("Issue 一覧が不正です");
   return { numbers: scan.numbers, conflicts: scan.conflicts };
 }
 
@@ -159,17 +157,15 @@ export function parseFailure(raw: string): DeliveryFailure | undefined {
  * GitHub の HTTP 応答から作成結果を確定できるか調べる。
  * @param response - ヘッダー付きの Issue 作成応答
  * @param slug - 作成先のオーナーとリポジトリ
- * @returns 作成済み、確定した拒否、または結果不明
+ * @returns 作成済み、別の名前のリポジトリへの作成、確定した拒否、または結果不明
  */
 export function parseCreateResponse(
   response: string,
   slug: string,
 ):
-  | { readonly kind: "created"; readonly issue: number }
+  | { readonly kind: "created" | "renamed"; readonly issue: number }
   | { readonly kind: "rejected" | "unknown" } {
-  const header = /^(?:HTTP\/\d(?:\.\d)? )(\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n/.exec(
-    response,
-  );
+  const header = RESPONSE_HEADER.exec(response);
   if (header === null) return { kind: "unknown" };
   const status = Number(header[1]);
   if ([400, 401, 403, 404, 410, 422, 429].includes(status)) return { kind: "rejected" };
@@ -177,7 +173,8 @@ export function parseCreateResponse(
   try {
     const body: { html_url?: unknown } | null = JSON.parse(response.slice(header[0].length));
     if (typeof body?.html_url !== "string") return { kind: "unknown" };
-    return { kind: "created", issue: issueNumberFrom(body.html_url, slug) };
+    const issue = issueNumberFrom(body.html_url);
+    return { kind: isIssueOf(body.html_url, slug) ? "created" : "renamed", issue };
   } catch {
     return { kind: "unknown" };
   }

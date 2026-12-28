@@ -130,8 +130,9 @@ See the [Make command reference](../../.makefiles/README.md) for the reporting p
 
 Automatic feedback delivery is off by default. If you want this clone to post feedback when a session
 starts, first decide whether its content may be public: the issue carries counts and a model's findings about how the work went,
-and everyone who can read the repository's issues can read them. The findings leave out message excerpts and sections that look like
-secrets, but a paraphrase of something confidential is not detected. The excerpts themselves go to your Claude CLI. Then prepare the repository's feedback labels with `make labels-create-default`, authenticate `gh` for that
+and everyone who can read the repository's issues can read them. The findings leave out message excerpts, and sections that look like
+secrets or label a value with a secret's name such as a token, even when the value is only a count.
+A paraphrase of something confidential is not detected. The excerpts themselves go to your Claude CLI. Then prepare the repository's feedback labels with `make labels-create-default`, authenticate `gh` for that
 repository, and run:
 
 ```sh

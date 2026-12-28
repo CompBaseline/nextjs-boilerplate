@@ -5,6 +5,7 @@ import { useActionState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { useSingleSubmission } from "@/components/use-single-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
@@ -38,10 +39,11 @@ export type AdminProductStockViewProps = {
  * @see Storybook `Page/Admin/Products/Stock`
  */
 export function AdminProductStockView({ adjustAction, product }: AdminProductStockViewProps) {
-  const [state, formAction] = useActionState<StockFormState, FormData>(
+  const [state, dispatch, pending] = useActionState<StockFormState, FormData>(
     adjustAction,
     idleActionState(),
   );
+  const formAction = useSingleSubmission(dispatch, pending);
   const { dismiss, dismissed } = useActionResultFreshness(state);
 
   const failed = !dismissed && state.status === "error";

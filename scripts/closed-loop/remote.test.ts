@@ -154,16 +154,18 @@ describe("originSlug", () => {
 });
 
 describe("isCheckoutRoot", () => {
+  const INSIDE = "rev-parse --is-inside-work-tree";
   const PREFIX = "rev-parse --show-prefix";
 
   // ----- 正常系 -----
   it("作業ツリーの根なら、根と答える", () => {
-    expect(isCheckoutRoot(gitAnswering({ [PREFIX]: "\n" }))).toBe(true);
+    expect(isCheckoutRoot(gitAnswering({ [INSIDE]: "true\n", [PREFIX]: "\n" }))).toBe(true);
   });
 
   // ----- 異常系 -----
   it.each([
-    ["ほかのリポジトリの中", { [PREFIX]: "vendor/copy/\n" }],
+    ["ほかのリポジトリの中", { [INSIDE]: "true\n", [PREFIX]: "vendor/copy/\n" }],
+    ["Git の管理フォルダの中", { [INSIDE]: "false\n", [PREFIX]: "\n" }],
     ["Git が答えられない場所", {}],
   ])("%sなら、根と答えない", (_, answers) => {
     expect(isCheckoutRoot(gitAnswering(answers))).toBe(false);
@@ -266,17 +268,7 @@ describe("issueNumberFrom", () => {
     expect(issueNumberFrom("https://github.com/o/r/issues/581")).toBe(581);
   });
 
-  it("送出先が指定されているときは一致する Issue だけを読む", () => {
-    expect(issueNumberFrom("https://github.com/Owner/Repo/issues/12", "owner/repo")).toBe(12);
-  });
-
   // ----- 異常系 -----
-  it("送出先と違うリポジトリの Issue は読まない", () => {
-    expect(() => issueNumberFrom("https://github.com/other/repo/issues/12", "owner/repo")).toThrow(
-      TypeError,
-    );
-  });
-
   it("番号を読めなければ、落として先へ進まず例外で止める", () => {
     expect(() => issueNumberFrom("https://github.com/o/r/issues/")).toThrow(TypeError);
     expect(() => issueNumberFrom("まったく URL でない")).toThrow("番号を読めない");
