@@ -8,6 +8,7 @@ import {
   parseChangesPage,
   parseLabels,
   readRequests,
+  wasAsked,
 } from "./measurements";
 import type { Run } from "./runs";
 
@@ -37,7 +38,6 @@ function request(overrides: Partial<MeasurementRequest> = {}): MeasurementReques
     workflow: A11Y,
     attached: true,
     since: 100,
-    until: null,
     ...overrides,
   };
 }
@@ -122,10 +122,10 @@ describe("readRequests", () => {
     ]);
   });
 
-  it("外れたラベルには、付いてから外れるまでの時刻を添える", () => {
+  it("外れたラベルにも、最後に付いた時刻を添える", () => {
     const changes = [change("run-a11y", true, 1), change("run-a11y", false, 2)];
 
-    expect(a11y([], changes)).toEqual(request({ attached: false, since: 1, until: 2 }));
+    expect(a11y([], changes)).toEqual(request({ attached: false, since: 1 }));
   });
 
   it("付いたことのないラベルには、時刻を付けない", () => {
@@ -145,11 +145,24 @@ describe("readRequests", () => {
   });
 });
 
+describe("wasAsked", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it.each([
+    ["付いている", request(), true],
+    ["付いているが、時刻が分からない", request({ since: null }), true],
+    ["外れた", request({ attached: false }), true],
+    ["付いたことがない", request({ attached: false, since: null }), false],
+  ])("ラベルが%sとき", (_name, asked, expected) => {
+    expect(wasAsked(asked)).toBe(expected);
+  });
+});
+
 describe("judgeMeasurements", () => {
   const judge = (runs: Run[], ...requests: MeasurementRequest[]) =>
     judgeMeasurements([SELF, ...runs], SELF, PULL_REQUEST, requests);
   const CLEAR = { failed: [], pending: [], missing: [] };
-  const detached = request({ attached: false, since: 100, until: 200 });
+  const detached = request({ attached: false, since: 100 });
 
   // --- 正常系 -------------------------------------------------------
 
@@ -168,10 +181,6 @@ describe("judgeMeasurements", () => {
     const quiet = request({ attached: false, since: null });
 
     expect(judge([run({ conclusion: null })], quiet)).toEqual(CLEAR);
-  });
-
-  it("ラベルが外れた後に作られた計測は待たない", () => {
-    expect(judge([run({ createdAt: 201, conclusion: null })], detached)).toEqual(CLEAR);
   });
 
   it("ほかの workflow の失敗は見ない", () => {
@@ -194,24 +203,40 @@ describe("judgeMeasurements", () => {
     ["ラベルが付く前のものしか無い", [run({ createdAt: 99 })]],
     ["別の PR のものしか無い", [run({ pullRequests: [99] })]],
     ["別の計測のものしか無い", [run({ path: LIGHTHOUSE })]],
-  ])("ラベルの計測が%sなら、そのラベルを挙げる", (_name, runs) => {
-    expect(judge(runs, request())).toEqual({ ...CLEAR, missing: ["run-a11y"] });
+  ])("ラベルの計測が%sなら、外れた後も、そのラベルを挙げる", (_name, runs) => {
+    for (const asked of [request(), detached]) {
+      expect(judge(runs, asked)).toEqual({ ...CLEAR, missing: ["run-a11y"] });
+    }
+  });
+
+  it("答える計測がまだ無い間は、前の計測の取り消しだけを赤と数えない", () => {
+    const cancelled = run({ createdAt: 99, conclusion: "cancelled" });
+    const failed = run({ id: 2, createdAt: 99, conclusion: "failure" });
+
+    expect(judge([cancelled, failed], request())).toEqual({
+      failed: [failed],
+      pending: [],
+      missing: ["run-a11y"],
+    });
+  });
+
+  it("答える計測が取り消されていれば、赤と数える", () => {
+    const cancelled = run({ conclusion: "cancelled" });
+
+    expect(judge([cancelled], request()).failed).toEqual([cancelled]);
   });
 
   it("ラベルが付いた時刻が分からなければ、計測があっても、そのラベルを挙げる", () => {
     expect(judge([run()], request({ since: null })).missing).toEqual(["run-a11y"]);
   });
 
-  it("ラベルが付いていれば、前に始まった計測も待つ", () => {
+  it.each([
+    ["付いている", request()],
+    ["外れた", detached],
+  ])("ラベルが%sとき、付く前に作られた計測も待つ", (_name, asked) => {
     const earlier = run({ createdAt: 99, conclusion: null });
 
-    expect(judge([run({ id: 2 }), earlier], request()).pending).toEqual([earlier]);
-  });
-
-  it.each([100, 200])("ラベルが付いている間に作られた計測は、外れた後も待つ: %d", (createdAt) => {
-    const running = run({ createdAt, conclusion: null });
-
-    expect(judge([running], detached).pending).toEqual([running]);
+    expect(judge([run({ id: 2 }), earlier], asked).pending).toEqual([earlier]);
   });
 
   it.each([
@@ -222,6 +247,22 @@ describe("judgeMeasurements", () => {
     const failed = run({ conclusion: "failure" });
 
     expect(judge([run({ id: 2, runNumber: 2 }), failed], asked).failed).toEqual([failed]);
+  });
+
+  it.each([
+    ["failed", "failure"],
+    ["pending", null],
+  ] as const)("2 つの計測が同時に %s なら、両方を挙げる", (kind, conclusion) => {
+    const lighthouse = request({ label: "run-lighthouse", workflow: LIGHTHOUSE });
+    const both = [run({ conclusion }), run({ id: 2, workflowId: 8, path: LIGHTHOUSE, conclusion })];
+
+    expect(judge(both, request(), lighthouse)).toEqual({ ...CLEAR, [kind]: both });
+  });
+
+  it("2 つの計測がどちらもまだ無ければ、両方のラベルを挙げる", () => {
+    const lighthouse = request({ label: "run-lighthouse", workflow: LIGHTHOUSE });
+
+    expect(judge([], request(), lighthouse).missing).toEqual(["run-a11y", "run-lighthouse"]);
   });
 
   it("2 つのラベルを、それぞれの計測で見る", () => {

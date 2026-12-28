@@ -141,6 +141,56 @@ describe("runLabelGate", () => {
     });
   });
 
+  it("確かめる間に、終わった計測が増えれば、その一覧がもう 1 度続くまで通さない", async () => {
+    const more = { ...asked, runs: [raw({ id: 3, run_number: 3 }), DONE] };
+    const ports = world({ ...asked, runs: [DONE] }, more, more);
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL * 2);
+  });
+
+  it("確かめる間に計測がやり直されれば、確認を最初からやり直す", async () => {
+    const done = { ...asked, runs: [DONE] };
+    const ports = world(done, { ...asked, runs: [RUNNING] }, done, done);
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL + 20_000 + CONFIRM_INTERVAL);
+  });
+
+  it("記録の途中のページで待ったら、ラベルから読み直す", async () => {
+    const renamed = Array.from({ length: 100 }, () => ({ event: "renamed" }));
+    const both = {
+      labels: ["run-a11y", "run-lighthouse"],
+      events: [...renamed, labeled("run-a11y"), labeled("run-lighthouse")],
+      runs: [DONE, raw({ id: 3, workflow_id: 8, path: ".github/workflows/lighthouse.yaml" })],
+    };
+    const ports = world({ ...asked, events: [...renamed, ...asked.events], runs: [DONE] }, both);
+    let failures = 1;
+    const recovering: Ports = {
+      ...ports,
+      get: async (path) => {
+        const read = await ports.get(path);
+        if (path !== MORE_EVENTS || failures === 0) return read;
+        failures -= 1;
+        return answer({}, 503);
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, recovering)).resolves.toEqual({
+      passed: true,
+      reason: "頼まれた計測は通っています: run-a11y、run-lighthouse",
+    });
+    expect(ports.paths.slice(0, 7)).toEqual([
+      LABELS,
+      EVENTS,
+      MORE_EVENTS,
+      LABELS,
+      EVENTS,
+      MORE_EVENTS,
+      RUNS,
+    ]);
+  });
+
   it("付け外しの記録を、全部のページから読む", async () => {
     const events = [...Array.from({ length: 100 }, () => ({ event: "renamed" })), ...asked.events];
     const ports = world({ ...asked, events, runs: [DONE] });
@@ -194,6 +244,52 @@ describe("runLabelGate", () => {
 
     await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: false });
     expect(ports.lines).toEqual(["待っています: Accessibility（実行中）"]);
+  });
+
+  it("計測が一覧に出る前にラベルが外れても、出て終わるまで待ち、落ちれば赤にする", async () => {
+    const removed = { event: "unlabeled", label: { name: "run-a11y" }, created_at: LABELED };
+    const events = [...asked.events, removed];
+    const ports = world(
+      { events, runs: [EARLIER] },
+      { events, runs: [RUNNING, EARLIER] },
+      { events, runs: [raw({ id: 2, run_number: 2, conclusion: "failure" }), EARLIER] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "通っていない計測: Accessibility（failure）",
+    });
+    expect(ports.lines).toEqual([
+      "待っています: run-a11y",
+      "待っています: Accessibility（実行中）",
+    ]);
+  });
+
+  it("取り消しが、後の計測より先に見えても、後の計測を待つ", async () => {
+    const cancelled = raw({ created_at: BEFORE, conclusion: "cancelled" });
+    const ports = world({ ...asked, runs: [cancelled] }, { ...asked, runs: [DONE, cancelled] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.lines).toEqual(["待っています: run-a11y"]);
+  });
+
+  it("最後の応答が期限を越えて届けば、通っていても赤にする", async () => {
+    const ports = world({ ...asked, runs: [DONE] });
+    let late = 0;
+    const slow: Ports = {
+      ...ports,
+      now: () => ports.now() + late,
+      get: (path) => {
+        if (path === RUNS && ports.paths.includes(RUNS)) late = MEASUREMENT_DEADLINE;
+        return ports.get(path);
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, slow)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: 時間切れです",
+    });
+    expect(ports.paths.filter((path) => path === RUNS)).toHaveLength(2);
   });
 
   it("計測が一覧に出ないまま期限を越えたら、赤にする", async () => {

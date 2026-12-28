@@ -15,7 +15,7 @@ import {
   type Scan,
 } from "./answers.js";
 
-/** どの run も初めから判断し直すので、いちばん新しい run だけで決める workflow。 */
+/** どの run も初めから判断し直すので、飛ばされていない中でいちばん新しい run だけで決める workflow。 */
 export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
   ".github/workflows/baseline-approval.yaml",
   ".github/workflows/label-gate.yaml",

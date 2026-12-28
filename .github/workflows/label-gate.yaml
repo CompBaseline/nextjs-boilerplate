@@ -4,14 +4,15 @@ name: Label Gate
 # applied after `ci-gate` has given its verdict, so this is a required check of its own.
 #
 # It starts on every label and judges from scratch each time: the labels the pull request carries
-# now and every run on its head. A run that replaces a waiting one therefore takes over what that
-# one was waiting for. How it decides is in `scripts/ci-gate/README.md`.
+# now, the ones that were removed, and the measurement runs on its head. A run that replaces a
+# waiting one therefore takes over what that one was waiting for. How it decides is in
+# `scripts/ci-gate/README.md`.
 #
 # No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
 
 on:
   pull_request:
-    # Not `unlabeled`: a measurement that failed stays red after its label is gone.
+    # Not `unlabeled`: a measurement that was asked for still counts after its label is gone.
     types: [opened, synchronize, reopened, labeled]
 
 permissions:

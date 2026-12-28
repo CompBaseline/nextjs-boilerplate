@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { runGate } from "./gate";
 import { CONFIRM_INTERVAL, DEADLINE } from "./pace";
-import { type ApiResponse, type Ports, readRuns, type Subject } from "./reader";
+import type { ApiResponse, Ports, Subject } from "./reader";
 
 const SUBJECT: Subject = {
   runId: 100,
@@ -230,7 +230,10 @@ describe("runGate", () => {
     const changed = [SELF, raw({ conclusion: "failure" })];
     const ports = world(first, response(503, {}), listing(...changed));
 
-    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: false });
+    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "通っていない workflow: Lint（failure）",
+    });
     expect(ports.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2", "page=1"]);
   });
 
@@ -395,35 +398,5 @@ describe("runGate", () => {
       passed: false,
       reason: expect.stringContaining("結論を出せません"),
     });
-  });
-});
-
-describe("readRuns", () => {
-  // --- 正常系 -------------------------------------------------------
-
-  it("揃わない一覧は、読み直す", async () => {
-    const short = response(200, { total_count: 2, workflow_runs: [SELF] });
-    const ports = world(
-      short,
-      response(200, { total_count: 2, workflow_runs: [] }),
-      listing(SELF, raw()),
-    );
-
-    await expect(readRuns(SUBJECT, ports, STARTED_AT + DEADLINE)).resolves.toMatchObject({
-      self: { id: SUBJECT.runId },
-      runs: [{ id: SUBJECT.runId }, { id: 1 }],
-    });
-  });
-
-  // --- 異常系 -------------------------------------------------------
-
-  it("3 度読んでも揃わなければ、理由を付けて諦める", async () => {
-    const ports = world(listing(raw()));
-
-    await expect(readRuns(SUBJECT, ports, STARTED_AT + DEADLINE)).rejects.toThrow(
-      "この gate の実行がありません",
-    );
-    expect(ports.paths).toHaveLength(3);
-    expect(ports.elapsed()).toBe(40_000);
   });
 });

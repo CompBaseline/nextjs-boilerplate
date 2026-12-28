@@ -38,7 +38,7 @@ export function parseRunsPage(body: string): RunsPage {
  *
  * @param value - 応答の 1 件
  * @returns 読んだ実行
- * @throws 欠けた項目があるとき
+ * @throws 項目が欠けているか、読めないとき
  */
 function parseRun(value: unknown): Run {
   const run = asRecord(value, "実行");

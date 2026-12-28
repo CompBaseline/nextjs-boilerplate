@@ -7,10 +7,12 @@ import {
   parseChangesPage,
   parseLabels,
   readRequests,
+  wasAsked,
 } from "./measurements.ts";
 import { CONFIRM_INTERVAL, MEASUREMENT_DEADLINE, pollInterval } from "./pace.ts";
 import {
-  describe,
+  describeRuns,
+  ensureInTime,
   fingerprint,
   PAGE_SIZE,
   type Ports,
@@ -65,23 +67,24 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
       requests,
     );
     if (failed.length > 0) {
-      return { passed: false, reason: `通っていない計測: ${describe(failed)}` };
+      return { passed: false, reason: `通っていない計測: ${describeRuns(failed)}` };
     }
 
     const waiting = pending.length + missing.length > 0;
-    const asked = requests.filter(({ attached }) => attached).map(({ label }) => label);
+    const asked = requests.filter(wasAsked).map(({ label }) => label);
     if (!waiting && asked.length === 0) {
       return { passed: true, reason: "計測を頼むラベルはありません" };
     }
 
     const snapshot = waiting ? null : fingerprint(runs);
     if (snapshot !== null && snapshot === settled) {
+      ensureInTime(session);
       return { passed: true, reason: `頼まれた計測は通っています: ${asked.join("、")}` };
     }
     settled = snapshot;
 
     if (waiting)
-      ports.log(`待っています: ${[describe(pending), ...missing].filter(Boolean).join("、")}`);
+      ports.log(`待っています: ${[describeRuns(pending), ...missing].filter(Boolean).join("、")}`);
     await pause(waiting ? pollInterval(ports.now() - startedAt) : CONFIRM_INTERVAL, session);
   }
 }
@@ -92,6 +95,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
  * @param pullRequest - PR の番号
  * @param session - 読み続ける間に持ち回るもの
  * @returns 計測の頼み。途中で待ったときは null
+ * @throws 時間切れのとき、読み直しても直らない失敗のとき、応答が読めないとき
  */
 async function readLabels(
   pullRequest: number,

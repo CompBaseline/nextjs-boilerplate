@@ -76,7 +76,11 @@ function readSubject(): Subject {
   };
 }
 
-/** 引数に応じて、結論を出すか、一覧を 1 度だけ読む。 */
+/**
+ * 引数に応じて、結論を出すか、一覧を 1 度だけ読む。
+ *
+ * @throws 必要な環境変数が無いとき、`--once` で一覧を読めないとき
+ */
 async function main(): Promise<void> {
   const ports = connect();
   const subject = readSubject();

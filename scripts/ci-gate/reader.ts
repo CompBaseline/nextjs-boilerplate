@@ -7,7 +7,7 @@ export const PAGE_SIZE = 100;
 /** 読み直しても一覧が揃わないとき、諦めるまでの回数。 */
 const ATTEMPTS = 3;
 
-export const TIMED_OUT = "時間切れです";
+const TIMED_OUT = "時間切れです";
 
 /** 欠けの無い一覧。 */
 export type CompleteListing = Extract<Listing, { kind: "complete" }>;
@@ -95,10 +95,11 @@ export async function readCompleteListing(
  * 読めるまで、最初から読み直す。
  *
  * @remarks
- * 利用枠が戻るのを待つのは、読み始める前だけです。読んだ後に待つと、待つ間に始まった実行の無い
- * 古い一覧で結論を出してしまうためです。
+ * 利用枠が戻るのは、読み始める前に待ちます。読んだ後に待つと、待つ間に始まった実行の無い古い一覧で
+ * 結論を出してしまうためです。
  *
- * @param read - ひとまとまりの読み取り。途中で待ったときは null
+ * @typeParam T - 読めたもの
+ * @param read - ひとまとまりの読み取り。途中で待ったときは、読みかけを捨てて null を返す
  * @param session - 読み続ける間に持ち回るもの
  * @returns 途中で待たずに読めたもの
  * @throws 時間切れのとき、読み直しても直らない失敗のとき
@@ -119,6 +120,7 @@ export async function untilRead<T>(read: () => Promise<T | null>, session: Sessi
  * @param headSha - PR の head
  * @param session - 読み続ける間に持ち回るもの
  * @returns 読んだ順のページ。途中で待ったときは null
+ * @throws 時間切れのとき、読み直しても直らない失敗のとき、応答が読めないとき
  */
 async function readPages(headSha: string, session: Session): Promise<RunsPage[] | null> {
   const pages: RunsPage[] = [];
@@ -133,13 +135,14 @@ async function readPages(headSha: string, session: Session): Promise<RunsPage[] 
 }
 
 /**
- * 一覧の 1 ページを読む。一時的な失敗なら、求められた時間だけ待つ。
+ * 応答 1 つを読む。一時的な失敗なら、求められた時間か、読み直しの間隔の長い方だけ待つ。
  *
+ * @typeParam T - 応答の本文を読んだもの
  * @param path - `/repos/<owner>/<repo>` の後ろのパス
  * @param parse - 応答の本文の読み方
  * @param session - 読み続ける間に持ち回るもの
- * @returns 読んだページ。一時的な失敗で待ったときは null
- * @throws 読み直しても直らない失敗のとき、時間切れのとき
+ * @returns 読んだもの。一時的な失敗で待ったときは null
+ * @throws 読み直しても直らない失敗のとき、時間切れのとき、応答が読めないとき
  */
 export async function readPage<T>(
   path: string,
@@ -147,7 +150,7 @@ export async function readPage<T>(
   session: Session,
 ): Promise<T | null> {
   const { ports } = session;
-  if (ports.now() > session.deadline) throw new Undecided(TIMED_OUT);
+  ensureInTime(session);
   const response = await attempt(path, ports);
   const requested = response === null ? 0 : requestedPause(response.header, ports.now());
 
@@ -196,6 +199,16 @@ function isTemporary({ status, body }: ApiResponse, requested: number): boolean 
 }
 
 /**
+ * 期限を越えていないことを確かめる。
+ *
+ * @param session - 読み続ける間に持ち回るもの
+ * @throws 期限を越えているとき
+ */
+export function ensureInTime({ ports, deadline }: Session): void {
+  if (ports.now() > deadline) throw new Undecided(TIMED_OUT);
+}
+
+/**
  * 待つ。終わりが期限を越えるなら、待たずに諦める。
  *
  * @param milliseconds - 待つ時間
@@ -213,7 +226,7 @@ export async function pause(milliseconds: number, { ports, deadline }: Session):
  * @param runs - 実行
  * @returns 名前と結論の並び
  */
-export function describe(runs: readonly Run[]): string {
+export function describeRuns(runs: readonly Run[]): string {
   return runs.map(({ name, conclusion }) => `${name}（${conclusion ?? "実行中"}）`).join("、");
 }
 
@@ -221,7 +234,7 @@ export function describe(runs: readonly Run[]): string {
  * 一覧が変わったかを比べるための文字列を作る。
  *
  * @param runs - 実行
- * @returns id と結論の並び
+ * @returns id と結論の組。一覧の順にはよらない
  */
 export function fingerprint(runs: readonly Run[]): string {
   return runs
