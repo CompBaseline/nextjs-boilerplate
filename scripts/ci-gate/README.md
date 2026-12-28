@@ -7,7 +7,8 @@ The implementation behind the `ci-gate` job of [`ci.yaml`](../../.github/workflo
 
 ## What it looks at
 
-- **The jobs it waits for** (`needs`) — every one has to be `success`. A skipped job is red too.
+- **The jobs it waits for** (`needs`) — every one has to be `success`. A skipped job is red too, unless `static` passed and
+  answered `false` under the name of that job. The answer means that the change cannot reach the check, and no answer leaves it red.
 - **The other workflow runs** that a `pull_request` event started on the same head commit of the same pull request
 
 It reads the list again until nothing is unfinished and two readings in a row agree, because a run can be added while it

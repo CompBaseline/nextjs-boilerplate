@@ -133,7 +133,7 @@ they do not widen the scope.
 
 **PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** It starts then even
 when both passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
-To retry the capture, attach `baseline-retake` before rerunning either comparison. When CI runs the comparisons, rerun one of its jobs instead.
+To retry the capture, attach `baseline-retake` before rerunning either comparison in the CI run.
 
 **A failure that is not about a picture does not stop the other kind.** When E2E fails on a journey alone, the reported stories
 are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure. The same holds the other way round,
@@ -185,7 +185,7 @@ The procedure is as follows.
    does nothing until the next comparison completes
 2. If you forgot and both have already finished, apply the label and then **re-run either one**
    (`gh run rerun <run-id>`). The completion event fires again, and the label is read then.
-   When CI runs the comparisons, `<run-id>` is the CI run. `gh run rerun --job <job-id>` reruns one comparison only
+   `<run-id>` is the CI run. `gh run rerun --job <job-id>` reruns one comparison only
 3. **When both VRT and E2E are green, the label is not consumed and stays attached** (nothing is captured).
    Leaving it attached would automatically retake even unintended visual changes later, so remove it while you have no
    diff planned

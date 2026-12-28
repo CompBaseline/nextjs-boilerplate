@@ -146,12 +146,12 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
       {
         file: ".github/workflows/README.md",
         block:
-          '| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |\n',
+          '| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |\n',
       },
       {
         file: ".github/workflows/README.ja.md",
         block:
-          "| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |\n",
+          "| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |\n",
       },
       {
         file: ".github/workflows/README.md",
