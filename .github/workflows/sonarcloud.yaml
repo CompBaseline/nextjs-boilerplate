@@ -20,7 +20,8 @@ name: SonarQube Cloud Scan
 #
 # It is NOT a required status check, and must not become one: a check whose verdict depends
 # on a third-party account cannot be a condition for merging in a repository that ships to
-# people who do not have that account.
+# people who do not have that account. Where the account exists, `ci-gate` counts a failure of
+# this scan like any other.
 #
 # PULL REQUESTS EVERYWHERE, PUSH ON THE TRUNK ALONE. On the free plan SonarCloud analyses
 # one branch per organization and refuses the rest, while pull-request analysis is exempt.
@@ -161,7 +162,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # A name of its own for each attempt: after a re-run, two artifacts of one name stay in the run.
       sarif: ${{ steps.upload.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}
       report: ${{ steps.upload.outcome == 'success' && steps.summarize.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}
       status: ${{ steps.gate.outputs.status == 'OK' && 'success' || 'findings' }}

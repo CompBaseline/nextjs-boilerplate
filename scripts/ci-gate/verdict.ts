@@ -46,7 +46,7 @@ export function findFailedNeeds(source: string): string[] {
  * @param id - job の id。答えの名前も同じ
  * @param job - 見る job
  * @param deciding - 答えを出した job
- * @returns 答えを出した job が通り、この job について `false` と答えていれば true
+ * @returns 起動せず、答えを出した job が通っていて、その答えが `false` なら true
  */
 function isOutOfScope(id: string, job: NeededJob, deciding: NeededJob | undefined): boolean {
   return (

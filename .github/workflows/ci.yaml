@@ -83,7 +83,7 @@ jobs:
           # cannot resolve it.
           fetch-depth: 0
 
-      # Before anything of the pull request runs on this machine.
+      # Before the install, so that nothing the pull request installs can change the answer.
       #
       # What no test, no story and no journey reads. `scripts/**` and `.github/**` are not listed: a
       # change to how these checks run has to be checked by them.
@@ -100,8 +100,8 @@ jobs:
             .cursor/*
             .gemini/*
 
-      # What is not part of the delivered response. CSS and tokens are delivered, but cannot change a
-      # header or a status code, which is all this scan reads.
+      # What is not part of the delivered response. CSS and tokens are delivered, but change
+      # neither the headers nor the markup, which are what this scan reads.
       - name: Decide whether the diff can reach the delivered response
         id: dast-scope
         uses: ./.github/actions/diff-scope
@@ -894,8 +894,9 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  # Posts the results of the heavy checks. It runs none of the code of the pull request, and it is the
-  # one place that posts them, because a file that receives a secret must not post.
+  # Posts the verdicts of the heavy checks. It runs none of the code of the pull request, and a file
+  # that receives a secret of a scan or of the baselines leaves its posting to this job. The coverage
+  # is posted by octocov in `test`.
   heavy-report:
     needs: [static, test, vrt, e2e, dast, sonarcloud]
     # Nothing to say when `static` failed: no heavy check started, and what an earlier commit left on
@@ -942,7 +943,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
 
-      # A run that is no longer the newest would overwrite the comment with an old result.
+      # A result of a commit that is no longer the head would overwrite the comment.
       - name: Check that the pull request still points at this commit
         id: head
         shell: bash
@@ -1079,8 +1080,8 @@ jobs:
           body-sanitized: ${{ needs.sonarcloud.outputs.status == 'unconfigured' }}
           details-summary: ${{ needs.sonarcloud.outputs.status != 'unconfigured' && 'SonarQube Cloud summary' || '' }}
 
-      # A check that ran and named no result has nothing to post. Without this, the comment of an
-      # earlier commit would stay as if it were the answer.
+      # A check that ran and named no result has nothing to post, and the comment of an earlier
+      # commit stays. The red job is what says that it is not the answer.
       - name: Fail if a check that ran left no result
         if: ${{ !cancelled() && steps.head.outputs.current == 'true' }}
         env:
