@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { getMyPurchases as getMyPurchasesType } from "@/adapters/server/api/purchases";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
+import { SCREEN_VIEWER_HEADER, type ScreenViewer } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { getMyPurchases } = vi.hoisted(() => ({
+const { assertViewer, getMyPurchases } = vi.hoisted(() => ({
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   getMyPurchases: vi.fn<typeof getMyPurchasesType>(),
 }));
 
@@ -12,6 +15,8 @@ vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/purchases")>()),
   getMyPurchases,
 }));
+
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
 
@@ -31,10 +36,13 @@ const page = {
 };
 
 function request(query: string): Request {
-  return new Request(`https://app.example.test/api/purchases?${query}`);
+  return new Request(`https://app.example.test/api/purchases?${query}`, {
+    headers: { [SCREEN_VIEWER_HEADER]: SCREEN_PERSON.reference },
+  });
 }
 
 beforeEach(() => {
+  assertViewer.mockReset().mockResolvedValue();
   getMyPurchases.mockReset().mockResolvedValue(page);
 });
 
@@ -63,7 +71,31 @@ describe("GET", () => {
     );
   });
 
+  it("ヘッダーの値を、画面を開いた人として確かめる", async () => {
+    await GET(request("first=20"));
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+  });
+
   // ----- 異常系 -----
+  it.each(["first=20", "first=20&after=cursor"])(
+    "画面を開いた人が変わっていたら、%s の取得を始めずに 412 で返す",
+    async (query) => {
+      assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+      const response = await GET(request(query));
+
+      expect(response.status).toBe(412);
+      expect(getMyPurchases).not.toHaveBeenCalled();
+    },
+  );
+
+  it("画面を開いた人の値が無ければ、読めない値として確かめる", async () => {
+    await GET(new Request("https://app.example.test/api/purchases?first=20&after=cursor"));
+
+    expect(assertViewer).toHaveBeenCalledExactlyOnceWith({ kind: "unreadable" });
+  });
+
   it("契約の範囲を外れた条件は取得を始めずに拒む", async () => {
     const response = await GET(request("first=0"));
 

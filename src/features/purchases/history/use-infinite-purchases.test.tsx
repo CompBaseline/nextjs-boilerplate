@@ -2,8 +2,9 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { ViewerBoundary } from "@/components/viewer-boundary";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import type { CursorPage } from "@/model/pagination";
@@ -16,7 +17,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const { fetchPurchaseHistoryPage } = vi.hoisted(() => ({
   fetchPurchaseHistoryPage:
-    vi.fn<(query: URLSearchParams, signal?: AbortSignal) => Promise<unknown>>(),
+    vi.fn<(query: URLSearchParams, viewer: string, signal?: AbortSignal) => Promise<unknown>>(),
 }));
 
 vi.mock("@/adapters/client/api/purchases", async (importOriginal) => ({
@@ -42,7 +43,9 @@ class IntersectionObserverStub {
 
   observe() {}
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observers.splice(observers.indexOf(this.record), 1);
+  }
   takeRecords() {
     return [];
   }
@@ -88,6 +91,7 @@ function Subject({
     <>
       <span data-testid="codes">{items.map((item) => item.code).join(",")}</span>
       <span data-testid="status">{loadMore.status}</span>
+      {loadMore.status === "stopped" ? <p>{loadMore.message}</p> : null}
       {loadMore.status === "failed" ? (
         <button onClick={loadMore.onRetry} type="button">
           読み直す
@@ -155,6 +159,20 @@ describe("useInfinitePurchases", () => {
     expect(params?.get("after")).toBe("cursor-1");
   });
 
+  it("続きの取得へ、画面を開いた人の値を渡す", async () => {
+    fetchPurchaseHistoryPage.mockResolvedValue(pageOf(["c"]));
+
+    render(
+      <ViewerBoundary viewer="person-reference-00001">
+        <Subject initial={pageOf(["a"], "cursor-1")} />
+      </ViewerBoundary>,
+    );
+    reachEnd();
+
+    await waitFor(() => expect(fetchPurchaseHistoryPage).toHaveBeenCalled());
+    expect(fetchPurchaseHistoryPage.mock.calls[0]?.[1]).toBe("person-reference-00001");
+  });
+
   it("境界の無い区間では、期間の条件を載せない", async () => {
     fetchPurchaseHistoryPage.mockResolvedValue(pageOf(["c"]));
 
@@ -205,6 +223,27 @@ describe("useInfinitePurchases", () => {
     expect(screen.queryByRole("button", { name: "読み直す" })).not.toBeInTheDocument();
   });
 
+  it("画面を開いた人が変わったら、読み直しを出さずに案内し、続きを取りに行かない", async () => {
+    fetchPurchaseHistoryPage
+      .mockResolvedValueOnce(pageOf(["b"], "cursor-2"))
+      .mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+    reachEnd();
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    reachEnd();
+
+    expect(
+      await screen.findByText("ログインしている人が変わりました。画面を読み込み直してください。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "読み直す" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("codes")).toHaveTextContent(/^a,b$/);
+
+    reachEnd();
+
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
   it("読み直すと、同じ鍵で取り直す", async () => {
     fetchPurchaseHistoryPage.mockRejectedValueOnce(new Error("失敗"));
 
@@ -216,6 +255,10 @@ describe("useInfinitePurchases", () => {
     await userEvent.click(screen.getByRole("button", { name: "読み直す" }));
 
     await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    expect(fetchPurchaseHistoryPage.mock.calls.map(([query]) => query.get("after"))).toEqual([
+      "cursor-1",
+      "cursor-1",
+    ]);
   });
 
   it("画面を離れたあとの失敗は、失敗として扱わない", async () => {
@@ -232,15 +275,42 @@ describe("useInfinitePurchases", () => {
     reachEnd();
     await waitFor(() => expect(fetchPurchaseHistoryPage).toHaveBeenCalled());
 
-    const signal = fetchPurchaseHistoryPage.mock.calls[0]?.[1];
+    const signal = fetchPurchaseHistoryPage.mock.calls[0]?.[2];
 
     unmount();
 
     expect(signal?.aborted).toBe(true);
 
-    reject(new Error("打ち切り"));
+    await act(async () => reject(createAppError(ErrorKind.UNAUTHENTICATED)));
 
-    await expect(Promise.resolve().then(() => undefined)).resolves.toBeUndefined();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("取得の最中に画面を離れて戻ったら、離れる前の取得を捨てて、続きを取り直せる", async () => {
+    let answerLeft!: (page: CursorPage<PurchaseHistoryEntry>) => void;
+    fetchPurchaseHistoryPage
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerLeft = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(pageOf(["b"], null));
+    const screenOf = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Subject initial={pageOf(["a"], "cursor-1")} />
+      </Activity>
+    );
+
+    const { rerender } = render(screenOf("visible"));
+    reachEnd();
+    await waitFor(() => expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce());
+    rerender(screenOf("hidden"));
+    rerender(screenOf("visible"));
+    reachEnd();
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    await act(async () => answerLeft(pageOf(["c"], null)));
+
+    expect(screen.getByTestId("codes")).toHaveTextContent(/^a,b$/);
   });
 
   it("取得の最中に重ねて取りに行かない", async () => {

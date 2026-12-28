@@ -40,6 +40,7 @@ function Probe({
 }) {
   const { state, resume: resumeAt } = useStream<Event>({
     ticketPath: "/api/resource/stream-ticket",
+    viewer: VIEWER,
     initialCursor: toStreamCursor(cursor),
     schema,
     onEvents,
@@ -62,6 +63,7 @@ function Probe({
 function DefaultProbe() {
   const { state } = useStream<Event>({
     ticketPath: "/api/resource/stream-ticket",
+    viewer: VIEWER,
     initialCursor: toStreamCursor(1),
     schema,
     onEvents: ignoreEvents,
@@ -81,11 +83,14 @@ beforeEach(() => {
   });
 });
 
+/** 画面を開いた人の値。 */
+const VIEWER = "person-reference-00001";
+
 describe("useStream", () => {
-  it("開始位置を渡して購読を開く", () => {
+  it("開始位置と、画面を開いた人の値を渡して購読を開く", () => {
     render(<Probe cursor={5} />);
 
-    expect(opened?.cursor).toBe("5");
+    expect(opened).toMatchObject({ cursor: "5", viewer: VIEWER });
   });
 
   it("条件を指定しなければ購読する", () => {

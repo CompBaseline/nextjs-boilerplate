@@ -20,6 +20,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
 import { useSubmissionKey } from "@/components/use-submission-key";
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { mergeMessages, pruneApplied, toConversationDays } from "@/model/inquiry/conversation";
@@ -67,6 +68,7 @@ export type InquiryConversationProps = {
 export function InquiryConversation({ history }: InquiryConversationProps) {
   const router = useRouter();
   const online = useOnlineStatus();
+  const viewer = useViewerValue();
 
   const [appended, setAppended] = useState<readonly InquiryMessage[]>(NO_MESSAGES);
   const [state, formAction, pending] = useActionState(sendInquiryMessageAction, idleActionState());
@@ -81,6 +83,7 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
 
   const { state: streamState, resume } = useStream({
     ticketPath: INQUIRY_STREAM_TICKET_PATH,
+    viewer,
     initialCursor: toStreamCursor(history.streamCursor),
     schema: inquiryConversationEventSchema,
     enabled: history.inquiryId !== null,

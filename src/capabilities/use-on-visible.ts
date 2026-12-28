@@ -62,9 +62,10 @@ export function useOnVisible(
       return;
     }
 
+    let watching = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        if (watching && entries.some((entry) => entry.isIntersecting)) {
           latest.current();
         }
       },
@@ -73,7 +74,11 @@ export function useOnVisible(
 
     observer.observe(target);
 
-    return () => observer.disconnect();
+    return () => {
+      // `disconnect()` は、すでに予約された通知を取り消さない。
+      watching = false;
+      observer.disconnect();
+    };
   }, [enabled, rootMargin]);
 
   return ref;

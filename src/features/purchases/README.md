@@ -52,6 +52,7 @@ transitions owned by `admin`.
 | | loading | `Features/Purchases/History/Skeleton/Default` |
 | | loading more | `Page/Purchases/History/LoadingMore` |
 | | failed to load more | `Page/Purchases/History/LoadMoreFailed` |
+| | someone else signed in | `Page/Purchases/History/ViewerChanged` |
 | | reached the end | `Page/Purchases/History/ReachedEnd` |
 | Detail | success | `Page/Purchases/Detail/Default` |
 | | paid / delivered | `Page/Purchases/Detail/{Paid,Delivered}` |
