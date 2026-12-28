@@ -262,7 +262,10 @@ export async function cookieOf(context: BrowserContext): Promise<string> {
 export async function watchShown(context: BrowserContext): Promise<() => Promise<void>> {
   const before = await shownRecordsOf(context);
 
-  return () => expect.poll(() => shownRecordsOf(context)).not.toEqual(before);
+  return () =>
+    expect
+      .poll(async () => (await shownRecordsOf(context)).filter((name) => !before.includes(name)))
+      .not.toEqual([]);
 }
 
 /**
@@ -274,7 +277,7 @@ export async function watchShown(context: BrowserContext): Promise<() => Promise
 async function shownRecordsOf(context: BrowserContext): Promise<string[]> {
   const names = (await context.cookies()).map(({ name }) => name);
 
-  return names.filter((name) => SHOWN_RECORD_NAME.test(name)).sort();
+  return names.filter((name) => SHOWN_RECORD_NAME.test(name));
 }
 
 /**

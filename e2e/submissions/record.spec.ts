@@ -176,9 +176,9 @@ test("成立の見出しが途中までしか見えていなければ見せた�
   await expect(heading).toBeInViewport({ ratio: 0.2 });
   await expect(heading).not.toBeInViewport({ ratio: 0.8 });
   await page.waitForTimeout(500);
+  const untilSecondShown = await watchShown(context);
   expect(notices).toHaveLength(1);
 
-  const untilSecondShown = await watchShown(context);
   await page.setViewportSize({ width: 1280, height: 800 });
   await untilSecondShown();
   expect(notices).toHaveLength(2);
