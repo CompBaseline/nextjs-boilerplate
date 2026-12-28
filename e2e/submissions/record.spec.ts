@@ -20,7 +20,7 @@ const { path, role, submit, succeeded } = ORDER_SCREEN;
 const UNKNOWN = "前の注文の結果を確認できていません。";
 const COMPLETED = "前の注文は成立しています。";
 const CONFIRM = "前の注文の結果を確かめる";
-const UNCLEAR = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
+const REFUSED = getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message;
 
 for (const { change, firstLine } of [
   { change: "単価", firstLine: { unitPrice: "1.23" } },
@@ -63,7 +63,7 @@ test("結果の分からない注文は、確かめて断られても残り、�
   await backend.plan({ refuse: 403 });
   const before = (await backend.report()).sent.length;
   await visibleButton(page, CONFIRM).click();
-  await expect(noticeOf(page, UNCLEAR)).toBeVisible();
+  await expect(noticeOf(page, REFUSED)).toBeVisible();
   await expect(visibleButton(page, CONFIRM)).toBeEnabled();
   expect((await backend.report()).sent).toHaveLength(before + 1);
   await backend.plan({});
