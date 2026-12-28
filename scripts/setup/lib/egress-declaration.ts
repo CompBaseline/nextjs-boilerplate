@@ -1,11 +1,11 @@
-// `.github/egress.yaml` から、参照が消えた workflow の宣言（宛先・監査のまま・sudo の例外）を
+// `.github/egress.yaml` から、参照が消えた workflow の宣言（宛先・job の宛先・監査のまま・sudo の例外）を
 // 落とす判定。
 //
 // セットアップが workflow を消す 2 つの道具が使う。どちらも「workflow を 1 本消すと、その workflow
 // のためだけに置いた宣言が孤児になる」という同じ形を持ち、`make egress-check` は
 // 「どの workflow・job も対応しないキー」で落ちる。
 
-/** workflow のキーが立つ字下げ。`workflows:` / `audit:` / `sudo:` の直下。 */
+/** workflow のキーが立つ字下げ。`workflows:` / `jobs:` / `audit:` / `sudo:` の直下。 */
 const WORKFLOW_INDENT = 2;
 
 /**
@@ -16,7 +16,7 @@ const WORKFLOW_INDENT = 2;
  * @returns 書き戻す中身。落とす塊が無ければ元のまま。
  *
  * @remarks
- * 落とすのは**字下げ 2 のキー**だけです。それより深い同名のキー（`sudo:` の下の job 名）は、
+ * 落とすのは**字下げ 2 のキー**だけです。それより深い同名のキー（`jobs:` と `sudo:` の下の job 名）は、
  * 残る workflow に属するので触りません。1 つのキーが持つのは「キーの行」と、それに続く
  * **より深く字下げされた行**です。空行は塊の切れ目として扱いません —— 続きの前に空行を置いた
  * 宣言でも、同じ塊として落とす必要があります。末尾の改行は残します。

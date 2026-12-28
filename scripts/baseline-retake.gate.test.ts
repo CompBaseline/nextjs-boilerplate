@@ -14,8 +14,11 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { CHECKS, isJobId } from "./static-checks/outcomes";
+
 type Step = {
   readonly id?: string;
+  readonly name?: string;
   readonly if?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly run?: string;
@@ -58,6 +61,18 @@ type Answers = {
   readonly failed?: string | null;
   readonly missing?: string;
   readonly orphans?: string;
+  /** この commit の検査。 */
+  readonly checks?: readonly Check[];
+  /** 検査の id ごとの、job の step の結論。無い id は読めない。 */
+  readonly steps?: Readonly<Record<number, Readonly<Record<string, string | null>>>>;
+};
+
+/** commit に付いた検査の 1 回の試行。 */
+type Check = {
+  readonly name: string;
+  readonly id: number;
+  readonly conclusion: string;
+  readonly started_at: string;
 };
 
 const directories: string[] = [];
@@ -82,6 +97,9 @@ case "$name $*" in
   *"workflows/vrt.yaml/runs"*) file=vrt-runs.json; answer "$@" ;;
   *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
   *"/attempts/"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
+  *"--paginate --slurp"*"/check-runs?"*) file=checks.json; answer "$@" ;;
+  *"/check-runs?"*) file=checks.json; answer --jq '.[0]' ;;
+  *"/actions/jobs/"*) file="steps-\${2##*/}.json"; answer "$@" ;;
   *"/artifacts?"*) file=artifacts.json; answer "$@" ;;
   *" names "* | *" ids "*) [ "$FAILED" != '!' ] || exit 1; echo "$FAILED" ;;
   *" missing "*) printf '%s\\n' "$MISSING" ;;
@@ -138,6 +156,15 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
       })),
     }),
   );
+
+  writeFileSync(
+    join(directory, "checks.json"),
+    JSON.stringify((answers.checks ?? []).map((check) => ({ check_runs: [check] }))),
+  );
+  for (const [job, conclusions] of Object.entries(answers.steps ?? {})) {
+    const steps = Object.entries(conclusions).map(([name, conclusion]) => ({ name, conclusion }));
+    writeFileSync(join(directory, `steps-${job}.json`), JSON.stringify({ steps }));
+  }
 
   for (const name of ["vrt", "e2e"] as const) {
     const run = answers[name];
@@ -569,4 +596,114 @@ describe("撮った対象をまとめる step", () => {
       }
     },
   );
+});
+
+describe("画素を決める検査が落ちているあいだ待つ step", () => {
+  const gate = workflow.jobs.retake.steps.find(({ id }) => id === "gate");
+  const table = JSON.parse(gate?.env?.["PIXEL_STEPS"] ?? "{}") as Readonly<
+    Record<string, { readonly inside: readonly string[]; readonly outside: readonly string[] }>
+  >;
+  const VERDICT = "Verify that every check has a verdict";
+  const GO = { status: 0, outputs: { deferred: "false" } };
+
+  const red = (name: string, id: number, at = START, conclusion = "failure"): Check => ({
+    name,
+    id,
+    conclusion,
+    started_at: at,
+  });
+  const wait = (failed: string) => ({ status: 0, outputs: { deferred: "true", failed } });
+
+  function decide(checks: readonly Check[], steps: Answers["steps"] = {}) {
+    const { DECIDES_PIXELS = "", PIXEL_STEPS = "" } = gate?.env ?? {};
+    const { status, outputs } = runStep("gate", { checks, steps }, { DECIDES_PIXELS, PIXEL_STEPS });
+
+    return { status, outputs };
+  }
+
+  it("画素を決める検査が落ちていれば待ち、名指ししていない検査では待たない", () => {
+    expect(decide([red("typecheck", 1), red("lint", 2), red("baseline-approval", 3)])).toEqual(
+      wait("lint, typecheck"),
+    );
+    expect(decide([red("baseline-approval", 3)])).toEqual(GO);
+  });
+
+  it("時間切れも、落ちたものとして数える", () => {
+    expect(decide([red("lint", 1, START, "timed_out")])).toEqual(wait("lint"));
+  });
+
+  it("後の試行が通っていれば待たない", () => {
+    expect(decide([red("lint", 1), red("lint", 2, LATE, "success")])).toEqual(GO);
+  });
+
+  it.each([
+    ["build が落ちている", { Build: "failure", "Render mode": "skipped", [VERDICT]: "failure" }],
+    ["準備が落ちている", { "Install dependencies": "failure", Build: "skipped" }],
+    ["描画モードが落ちている", { Build: "success", "Render mode": "failure" }],
+    ["build と容量が落ちている", { Build: "failure", "Bundle budget": "failure" }],
+    [
+      "一覧に無い step が落ちている",
+      { Build: "success", "Render mode": "success", "New check": "failure" },
+    ],
+    ["途中で打ち切られている", { Build: "cancelled", "Render mode": null }],
+    [
+      "容量が落ち、描画モードが打ち切られている",
+      { "Render mode": "cancelled", "Bundle budget": "failure" },
+    ],
+    [
+      "容量が落ち、一覧に無い step が打ち切られている",
+      {
+        Build: "success",
+        "Render mode": "success",
+        "Bundle budget": "failure",
+        "New check": "cancelled",
+      },
+    ],
+    [
+      "描画モードが走らず、起動が落ちている",
+      { Build: "success", "Render mode": "skipped", Smoke: "failure" },
+    ],
+    [
+      "結論の無い検査だけがある",
+      { Build: "success", "Render mode": "success", [VERDICT]: "failure" },
+    ],
+    ["落ちた step が見つからない", { Build: "success", "Render mode": "success" }],
+  ])("app-build で、%sなら待つ", (_name, steps) => {
+    expect(decide([red("app-build", 7)], { 7: steps })).toEqual(wait("app-build"));
+  });
+
+  it("app-build で落ちたのが画素に関わらない検査だけなら待たない", () => {
+    const steps = {
+      Build: "success",
+      "Render mode": "success",
+      "Bundle budget": "failure",
+      Smoke: "failure",
+    };
+    const all = { ...steps, [VERDICT]: "failure" };
+
+    expect(decide([red("app-build", 7)], { 7: all })).toEqual(GO);
+    expect(decide([red("app-build", 7), red("lint", 1)], { 7: all })).toEqual(wait("lint"));
+  });
+
+  it("job の step を読めなければ、撮り直さずに失敗する", () => {
+    const { status, outputs } = decide([red("app-build", 7)]);
+
+    expect(status).not.toBe(0);
+    expect(outputs).toEqual({});
+  });
+
+  it.each(Object.keys(table))("%s の検査は、止めるものと止めないものに漏れなく分かれる", (job) => {
+    const { jobs } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as {
+      readonly jobs: Readonly<Record<string, { readonly steps: readonly Step[] }>>;
+    };
+    const steps = jobs[job]?.steps ?? [];
+    const listed = [...(table[job]?.inside ?? []), ...(table[job]?.outside ?? [])];
+    const checks = isJobId(job) ? CHECKS[job] : [];
+    const names = checks.map((check) => steps.find(({ id }) => id === check.id)?.name);
+
+    expect(listed.toSorted()).toEqual(names.toSorted());
+    for (const listedName of [...listed, VERDICT]) {
+      expect(steps.filter(({ name }) => name === listedName)).toHaveLength(1);
+    }
+  });
 });
