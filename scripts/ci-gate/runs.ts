@@ -96,6 +96,12 @@ export type Listing =
  */
 export function assembleRuns(pages: readonly RunsPage[], selfId: number): Listing {
   const runs = pages.flatMap((page) => page.runs);
+  /**
+   * 欠けがありうる一覧として返す。
+   *
+   * @param reason - 欠けがありうる理由
+   * @returns 理由だけを持つ結果
+   */
   const inconsistent = (reason: string): Listing => ({ kind: "inconsistent", reason });
 
   if (pages.some(({ total }) => total !== runs.length)) {

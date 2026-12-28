@@ -150,6 +150,12 @@ export function judgeMeasurements(
         run.createdAt >= since,
     );
 
+    /**
+     * 答える実行に場所を譲った取り消しか。
+     *
+     * @param run - 見る実行
+     * @returns 譲ったか、譲った相手がまだ一覧に見えていないだけでありうれば true
+     */
     const yielded = (run: Run): boolean =>
       run.conclusion === "cancelled" &&
       run.attempt === 1 &&
