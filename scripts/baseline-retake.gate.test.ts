@@ -97,7 +97,8 @@ case "$name $*" in
   *"workflows/vrt.yaml/runs"*) file=vrt-runs.json; answer "$@" ;;
   *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
   *"/attempts/"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
-  *"/check-runs?"*) file=checks.json; answer "$@" ;;
+  *"--paginate --slurp"*"/check-runs?"*) file=checks.json; answer "$@" ;;
+  *"/check-runs?"*) file=checks.json; answer --jq '.[0]' ;;
   *"/actions/jobs/"*) file="steps-\${2##*/}.json"; answer "$@" ;;
   *"/artifacts?"*) file=artifacts.json; answer "$@" ;;
   *" names "* | *" ids "*) [ "$FAILED" != '!' ] || exit 1; echo "$FAILED" ;;
@@ -599,7 +600,9 @@ describe("撮った対象をまとめる step", () => {
 
 describe("画素を決める検査が落ちているあいだ待つ step", () => {
   const gate = workflow.jobs.retake.steps.find(({ id }) => id === "gate");
-  const outside = JSON.parse(gate?.env?.["OUTSIDE_PIXELS"] ?? "{}") as Record<string, string[]>;
+  const table = JSON.parse(gate?.env?.["PIXEL_STEPS"] ?? "{}") as Readonly<
+    Record<string, { readonly inside: readonly string[]; readonly outside: readonly string[] }>
+  >;
   const VERDICT = "Verify that every check has a verdict";
   const GO = { status: 0, outputs: { deferred: "false" } };
 
@@ -612,12 +615,8 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   const wait = (failed: string) => ({ status: 0, outputs: { deferred: "true", failed } });
 
   function decide(checks: readonly Check[], steps: Answers["steps"] = {}) {
-    const { DECIDES_PIXELS = "", OUTSIDE_PIXELS = "" } = gate?.env ?? {};
-    const { status, outputs } = runStep(
-      "gate",
-      { checks, steps },
-      { DECIDES_PIXELS, OUTSIDE_PIXELS },
-    );
+    const { DECIDES_PIXELS = "", PIXEL_STEPS = "" } = gate?.env ?? {};
+    const { status, outputs } = runStep("gate", { checks, steps }, { DECIDES_PIXELS, PIXEL_STEPS });
 
     return { status, outputs };
   }
@@ -642,20 +641,44 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     ["準備が落ちている", { "Install dependencies": "failure", Build: "skipped" }],
     ["描画モードが落ちている", { Build: "success", "Render mode": "failure" }],
     ["build と容量が落ちている", { Build: "failure", "Bundle budget": "failure" }],
-    ["一覧に無い step が落ちている", { Build: "success", "New check": "failure" }],
+    [
+      "一覧に無い step が落ちている",
+      { Build: "success", "Render mode": "success", "New check": "failure" },
+    ],
     ["途中で打ち切られている", { Build: "cancelled", "Render mode": null }],
     [
       "容量が落ち、描画モードが打ち切られている",
       { "Render mode": "cancelled", "Bundle budget": "failure" },
     ],
-    ["結論の無い検査だけがある", { Build: "success", [VERDICT]: "failure" }],
-    ["落ちた step が見つからない", { Build: "success" }],
+    [
+      "容量が落ち、一覧に無い step が打ち切られている",
+      {
+        Build: "success",
+        "Render mode": "success",
+        "Bundle budget": "failure",
+        "New check": "cancelled",
+      },
+    ],
+    [
+      "描画モードが走らず、起動が落ちている",
+      { Build: "success", "Render mode": "skipped", Smoke: "failure" },
+    ],
+    [
+      "結論の無い検査だけがある",
+      { Build: "success", "Render mode": "success", [VERDICT]: "failure" },
+    ],
+    ["落ちた step が見つからない", { Build: "success", "Render mode": "success" }],
   ])("app-build で、%sなら待つ", (_name, steps) => {
     expect(decide([red("app-build", 7)], { 7: steps })).toEqual(wait("app-build"));
   });
 
   it("app-build で落ちたのが画素に関わらない検査だけなら待たない", () => {
-    const steps = { Build: "success", "Bundle budget": "failure", Smoke: "failure" };
+    const steps = {
+      Build: "success",
+      "Render mode": "success",
+      "Bundle budget": "failure",
+      Smoke: "failure",
+    };
     const all = { ...steps, [VERDICT]: "failure" };
 
     expect(decide([red("app-build", 7)], { 7: all })).toEqual(GO);
@@ -669,25 +692,18 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(outputs).toEqual({});
   });
 
-  /** 落ちたら撮り直しを止める検査。`ci.yaml` の検査は、ここか workflow の一覧のどちらかに載る。 */
-  const INSIDE: Readonly<Record<string, readonly string[]>> = {
-    "app-build": ["Build", "Render mode"],
-  };
+  it.each(Object.keys(table))("%s の検査は、止めるものと止めないものに漏れなく分かれる", (job) => {
+    const { jobs } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as {
+      readonly jobs: Readonly<Record<string, { readonly steps: readonly Step[] }>>;
+    };
+    const steps = jobs[job]?.steps ?? [];
+    const listed = [...(table[job]?.inside ?? []), ...(table[job]?.outside ?? [])];
+    const checks = isJobId(job) ? CHECKS[job] : [];
+    const names = checks.map((check) => steps.find(({ id }) => id === check.id)?.name);
 
-  it.each(Object.keys(outside))(
-    "%s の検査は、止めるものと止めないものに漏れなく分かれる",
-    (job) => {
-      const { jobs } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as {
-        readonly jobs: Readonly<Record<string, { readonly steps: readonly Step[] }>>;
-      };
-      const steps = jobs[job]?.steps ?? [];
-      const checks = isJobId(job) ? CHECKS[job] : [];
-      const names = checks.map((check) => steps.find(({ id }) => id === check.id)?.name);
-
-      expect([...(outside[job] ?? []), ...(INSIDE[job] ?? [])].toSorted()).toEqual(
-        names.toSorted(),
-      );
-      expect(steps.filter(({ name }) => name === VERDICT)).toHaveLength(1);
-    },
-  );
+    expect(listed.toSorted()).toEqual(names.toSorted());
+    for (const listedName of [...listed, VERDICT]) {
+      expect(steps.filter(({ name }) => name === listedName)).toHaveLength(1);
+    }
+  });
 });

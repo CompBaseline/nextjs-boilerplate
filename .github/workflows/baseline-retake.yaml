@@ -321,10 +321,11 @@ jobs:
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
             ["lint","typecheck","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
-          # A job that holds several checks counts unless every step that failed is listed here.
-          # A step that is new or renamed is not listed, so it counts.
-          OUTSIDE_PIXELS: >-
-            {"app-build":["Bundle budget","Smoke"]}
+          # A job that holds several checks counts unless every step under `inside` passed and every
+          # step that failed is under `outside`. A step that is new or renamed is in neither, so
+          # its failure counts.
+          PIXEL_STEPS: >-
+            {"app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
         run: |
           set -euo pipefail
 
@@ -341,15 +342,16 @@ jobs:
 
           # The step that adds up the verdicts fails along with any check, so it is left out. A
           # job where it alone failed has a check without a verdict, and that counts.
-          jobs="$(jq -r --argjson outside "$OUTSIDE_PIXELS" \
-            '.[] | select($outside[.name]) | "\(.name) \(.id)"' <<<"$red")"
+          jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
+            '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
           while read -r job id; do
             [ -n "$job" ] || continue
             harmless="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
-              | jq --argjson outside "$OUTSIDE_PIXELS" --arg job "$job" '[.steps[]
-                | select(.conclusion != "success" and .conclusion != "skipped") | .name]
+              | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
+                | [.steps[] | select(.conclusion == "success") | .name] as $passed
+                | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
                 - ["Verify that every check has a verdict"]
-                | length > 0 and all(IN($outside[$job][]))')"
+                | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
             if [ "$harmless" = 'true' ]; then
               red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
             fi
