@@ -170,7 +170,7 @@ function drawKeptInline(part: string): string {
   const [, bracketed, bare] = URL_ONLY.exec(part) ?? [];
   const url = bracketed ?? bare;
   if (url !== undefined) {
-    const target = /^www/i.test(url) ? `http://${url}` : url;
+    const target = /^www/i.test(url) ? `https://${url}` : url;
 
     return `<${target}>`;
   }

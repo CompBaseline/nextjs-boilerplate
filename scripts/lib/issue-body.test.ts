@@ -158,8 +158,9 @@ describe("drawModelProse", () => {
     expect(drawModelProse(`<${url}>`)).toBe(`<${url}>`);
   });
 
-  it("www. で始まる URL を、リンクにする", () => {
-    expect(drawModelProse("WWW.example.test/a を見る")).toBe("<http://WWW.example.test/a> を見る");
+  it("www. で始まる URL を、https のリンクにする", () => {
+    expect(drawModelProse("WWW.example.test/a を見る")).toBe("<https://WWW.example.test/a> を見る");
+    expect(drawModelProse("www.example.test")).toBe("<https://www.example.test>");
   });
 
   it.each([
