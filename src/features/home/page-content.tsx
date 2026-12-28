@@ -7,6 +7,7 @@ import {
 import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
+import type { ProductListItem, ProductRankingEntry } from "@/model/product/product";
 import { withScreenSpan } from "@/observability/render-span";
 import { HomeView, type SectionState } from "./view";
 
@@ -63,10 +64,14 @@ export const HomePageContent = withScreenSpan("features/home/page-content", asyn
     getProductRanking({ limit: RANKING_LIMIT }),
   ]);
 
-  return (
-    <HomeView
-      newArrivals={toSectionState("new-arrivals", newArrivals)}
-      ranking={toSectionState("ranking", ranking)}
-    />
-  );
+  let newArrivalsState: SectionState<readonly ProductListItem[]>;
+  let rankingState: SectionState<readonly ProductRankingEntry[]>;
+  // 片方の取りやめで投げても、もう片方の失敗は記録する。
+  try {
+    newArrivalsState = toSectionState("new-arrivals", newArrivals);
+  } finally {
+    rankingState = toSectionState("ranking", ranking);
+  }
+
+  return <HomeView newArrivals={newArrivalsState} ranking={rankingState} />;
 });

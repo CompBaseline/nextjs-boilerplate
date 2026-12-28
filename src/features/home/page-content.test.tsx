@@ -172,6 +172,27 @@ describe("HomePageContent", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { calledOffName: "新着", failedName: "ランキング", section: "ranking" },
+    { calledOffName: "ランキング", failedName: "新着", section: "new-arrivals" },
+  ])(
+    "$calledOffNameの取りやめと同時でも、$failedNameの普通の失敗は記録に残す",
+    async ({ section }) => {
+      const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+        (error: unknown) => error,
+      );
+      const failure = new Error("生の失敗");
+      getProductListPage.mockRejectedValue(section === "new-arrivals" ? failure : calledOff);
+      getProductRanking.mockRejectedValue(section === "ranking" ? failure : calledOff);
+
+      await expect(HomePageContent()).rejects.toBe(calledOff);
+      expect(warn).toHaveBeenCalledExactlyOnceWith("トップの節を読めませんでした", {
+        section,
+        cause: "Error: 生の失敗",
+      });
+    },
+  );
+
   it("a11y 違反を持たない", async () => {
     const { container } = render(await HomePageContent());
 
