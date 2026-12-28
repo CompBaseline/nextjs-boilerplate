@@ -1,0 +1,14 @@
+{
+  // root の `**/*.ts` は、点で始まるこのディレクトリを拾わない。
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // `sb.mock()` へ渡すパスは、拡張子まで要る。
+    "allowImportingTsExtensions": true,
+    // root と同じ場所へ途中の結果を書かない。
+    "incremental": false,
+    // `next-env.d.ts` は git に無いので、型の出どころを名指しする。
+    "types": ["node", "next", "next/image-types/global", "@testing-library/jest-dom/vitest"]
+  },
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": []
+}

@@ -81,12 +81,12 @@ const preview: Preview = {
       writeAttribute(
         document.documentElement,
         "data-theme",
-        attributeValue(context.globals.theme, SYSTEM_THEME),
+        attributeValue(context.globals["theme"], SYSTEM_THEME),
       );
       writeAttribute(
         document.body,
         "data-surface",
-        attributeValue(context.globals.surface, DEFAULT_SURFACE),
+        attributeValue(context.globals["surface"], DEFAULT_SURFACE),
       );
 
       return Story(context);
