@@ -28,14 +28,19 @@ services:
     # Docker Desktop はこの名前を自分で解決するが、Linux では明示しないと引けない。
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # ここから引く名前は extra_hosts に書いた 1 つだけなので、DNS へは問い合わせず、その場で失敗させる。
-    # DNS が答えない環境では、書いていない IPv6 の宛先を引くたびに、時間切れまで待つ。
-    dns:
-      - "127.0.0.1"
     # 実行結果の HTML レポートを配る口。`make vrt-report` が --service-ports で
     # 明示したときだけ公開され、比較そのものの起動では開かない。
     ports:
       - "9323:9323"
+
+  # E2E 用。引く名前は extra_hosts に書いた 1 つだけなので、外の DNS へは転送しない。
+  # DNS が答えない環境では、書いていない IPv6 の宛先を引くたびに、時間切れまで待つ。
+  # browser_runner に書かないのは、VRT の Storybook が等幅の書体を外から読むためである。
+  e2e_runner:
+    extends:
+      service: browser_runner
+    dns:
+      - "127.0.0.1"
 
   # 走っているアプリへ HTTP を撃つ検査（`make dast`）。ここだけが**ファイルではなく応答**を読む。
   #
