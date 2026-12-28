@@ -25,7 +25,17 @@ type Step = {
 };
 
 const workflow = parse(readFileSync(".github/workflows/baseline-retake.yaml", "utf8")) as {
-  readonly jobs: { readonly retake: { readonly steps: readonly Step[] } };
+  readonly env: Readonly<Record<string, string>>;
+  readonly jobs: Readonly<
+    Record<
+      "retake" | "report",
+      {
+        readonly if: string;
+        readonly outputs?: Readonly<Record<string, string>>;
+        readonly steps: readonly Step[];
+      }
+    >
+  >;
 };
 
 /** 比較の 1 回の実行。 */
@@ -75,6 +85,10 @@ type Answers = {
   readonly failed?: string | null;
   readonly missing?: string;
   readonly orphans?: string;
+  /** `gh` が先に返す失敗の文。1 回の呼び出しで 1 つずつ使う。 */
+  readonly outages?: readonly string[];
+  /** 撮り直しに当たる commit か。 */
+  readonly grants?: boolean;
   /** 開いている PR の一覧。 */
   readonly pulls?: string;
   /** この commit の検査。 */
@@ -104,6 +118,12 @@ const LATE = "2026-01-02T00:30:00Z";
 const STUB = `#!/usr/bin/env bash
 name="$(basename "$0")"
 echo "$name $*" >> "$STUB_DIR/calls"
+if [ "$name" = gh ] && [ -s "$STUB_DIR/outages" ]; then
+  echo partial
+  head -n 1 "$STUB_DIR/outages" >&2
+  sed 1d "$STUB_DIR/outages" > "$STUB_DIR/rest" && mv "$STUB_DIR/rest" "$STUB_DIR/outages"
+  exit 1
+fi
 answer() {
   local filter=.
   while [ $# -gt 0 ]; do
@@ -114,6 +134,7 @@ answer() {
 }
 case "$name $*" in
   *"/pulls "*) file=pulls.json; answer "$@" ;;
+  *"/commits/"*" --jq "*) echo "$GRANTS" ;;
   *"workflows/vrt.yaml/runs"*) file=vrt-runs.json; answer "$@" ;;
   *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
   *"workflows/ci.yaml/runs"*) file=ci-runs.json; answer "$@" ;;
@@ -135,15 +156,21 @@ esac
 `;
 
 /**
- * 撮り直しの 1 つの step を、代わりのコマンドで動かす。
+ * 1 つの step を、代わりのコマンドで動かす。
  *
  * @param id - step の id
  * @param answers - 代わりのコマンドが返すもの
  * @param env - step に渡す環境変数
+ * @param owner - step を持つ job
  * @returns 終了コード、書き出した出力、画面への出力、呼ばれたコマンド、終わった後のファイルの読み取り
  */
-function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string, string>> = {}) {
-  const source = workflow.jobs.retake.steps.find((step) => step.id === id)?.run;
+function runStep(
+  id: string,
+  answers: Answers = {},
+  env: Readonly<Record<string, string>> = {},
+  owner: keyof typeof workflow.jobs = "retake",
+) {
+  const source = workflow.jobs[owner].steps.find((step) => step.id === id)?.run;
   const script =
     answers.kinds === undefined
       ? source
@@ -170,6 +197,10 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
   }
 
   writeFileSync(join(directory, "calls"), "");
+  writeFileSync(
+    join(directory, "outages"),
+    (answers.outages ?? []).map((line) => `${line}\n`).join(""),
+  );
   writeFileSync(join(directory, "output"), "");
   writeFileSync(
     join(directory, "artifacts.json"),
@@ -287,6 +318,8 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         ...process.env,
         PATH: `${join(directory, "bin")}:${process.env["PATH"] ?? ""}`,
         STUB_DIR: directory,
+        GH_READ: workflow.env["GH_READ"] ?? "",
+        GRANTS: String(answers.grants ?? false),
         RUNNER_TEMP: directory,
         TRIGGER: "VisualRegressionTest",
         PLAN: answers.ci?.plan ?? "",
@@ -312,6 +345,7 @@ function runStep(id: string, answers: Answers = {}, env: Readonly<Record<string,
         .filter((line) => line !== "")
         .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
     ),
+    output: readFileSync(join(directory, "output"), "utf8"),
     calls: readFileSync(join(directory, "calls"), "utf8"),
     /** 残っていれば中身、無ければ `null`。 */
     fileAt: (path: string): string | null =>
@@ -610,6 +644,158 @@ describe("fork の PR を断る前の step", () => {
   );
 });
 
+describe("PR を引き当てる step", () => {
+  const TIMEOUT = "Get https://api.github.com: net/http: TLS handshake timeout";
+  const pull = (
+    labels: readonly string[],
+    ref = "feature/head",
+    repo = "owner/name",
+    sha = "head",
+  ) =>
+    JSON.stringify([
+      {
+        number: 9,
+        labels: labels.map((name) => ({ name })),
+        head: { sha, ref, repo: { full_name: repo } },
+        base: { ref: "main" },
+      },
+    ]);
+  const env = {
+    RUN_ID: "5",
+    RUN_HEAD: "head",
+    RUN_ACTOR: "someone",
+    RUN_CONCLUSION: "failure",
+    RUN_URL: "https://example.com/run",
+    HEAD_OWNER: "owner",
+    HEAD_BRANCH: "feature/head",
+    APP_SLUG: "",
+    MINTED: "skipped",
+  };
+
+  it("通信の失敗とサーバーの失敗は、間を空けてやり直す", () => {
+    const answers = { outages: [TIMEOUT, "gh: Bad Gateway (HTTP 502)", TIMEOUT], pulls: pull([]) };
+    const { status, outputs, calls } = runStep("pr", answers, env);
+
+    expect(status).toBe(0);
+    expect(outputs).toMatchObject({ found: "true", number: "9" });
+    expect(calls.match(/^sleep .*/gm)).toEqual(["sleep 2", "sleep 5", "sleep 10"]);
+  });
+
+  it("4 回とも失敗すれば、対象なしと読まずに失敗する", () => {
+    const answers = { outages: Array<string>(4).fill(TIMEOUT), pulls: pull([]) };
+    const { status, outputs, calls } = runStep("pr", answers, env);
+
+    expect(status).not.toBe(0);
+    expect(outputs).toEqual({});
+    expect(calls.match(/^gh /gm)).toHaveLength(4);
+  });
+
+  it.each(["gh: Not Found (HTTP 404)", "gh: API rate limit exceeded (HTTP 403)"])(
+    "%s は答えなので、やり直さない",
+    (outage) => {
+      const { status, calls } = runStep("pr", { outages: [outage], pulls: pull([]) }, env);
+
+      expect(status).not.toBe(0);
+      expect(calls.match(/^gh /gm)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    { name: "App の commit", actor: "app[bot]", slug: "app", minted: "success", granted: "true" },
+    {
+      name: "別の bot の commit",
+      actor: "x[bot]",
+      slug: "app",
+      minted: "success",
+      granted: "false",
+    },
+    { name: "人の commit", actor: "someone", slug: "", minted: "failure", granted: "false" },
+    {
+      name: "App の無いリポジトリ",
+      actor: "x[bot]",
+      slug: "",
+      minted: "skipped",
+      granted: "false",
+    },
+  ])("$name なら、撮り直してよいかは $granted", ({ actor, slug, minted, granted }) => {
+    const { status, outputs } = runStep(
+      "pr",
+      { pulls: pull([]), grants: true },
+      { ...env, RUN_ACTOR: actor, APP_SLUG: slug, MINTED: minted },
+    );
+
+    expect(status).toBe(0);
+    expect(outputs["auto_retake"]).toBe(granted);
+  });
+
+  it("App の名前を得られないときは、撮り直してよい commit なら理由を残して止まる", () => {
+    const failed = { ...env, RUN_ACTOR: "app[bot]", MINTED: "failure" };
+    const stopped = runStep("pr", { pulls: pull([]), grants: true }, failed);
+    const ordinary = runStep("pr", { pulls: pull([]), grants: false }, failed);
+
+    expect(stopped.status).not.toBe(0);
+    expect(stopped.outputs["found"]).toBeUndefined();
+    expect(stopped.outputs["comment"]).toContain(env.RUN_URL);
+    expect(ordinary.outputs).toMatchObject({ found: "true", auto_retake: "false" });
+  });
+
+  it.each([
+    ["ラベルの付いた PR", pull(["baseline-retake"]), true],
+    ["取り消しの PR", pull([], "revert-1-x"), true],
+    ["ラベルの無い PR", pull(["other"]), false],
+    ["先へ進んだ PR", pull(["baseline-retake"], "feature/head", "owner/name", "newer"), false],
+    ["fork の PR", pull(["baseline-retake"], "feature/head", "someone/name"), false],
+    ["閉じた PR", "[]", false],
+  ])("理由を残せずに失敗したとき、%s へ知らせるかを決める", (_name, pulls, told) => {
+    const { status, stdout, outputs } = runStep("pr", { pulls }, { ...env, COMMENT: "" }, "report");
+
+    expect({ status, stdout }).toEqual({ status: 0, stdout: "" });
+    expect(outputs["number"]).toBe(told ? "9" : undefined);
+  });
+
+  it("残した理由があれば、ラベルを見ずにそのまま渡す", () => {
+    const answers = { outages: [TIMEOUT], pulls: pull([]) };
+    const { outputs, output } = runStep(
+      "pr",
+      answers,
+      { ...env, COMMENT: "1 行目\n2 行目" },
+      "report",
+    );
+
+    expect(outputs["number"]).toBe("9");
+    expect(output).toContain("comment<<RETAKE_EOF\n1 行目\n2 行目\nRETAKE_EOF\n");
+  });
+
+  it("失敗した撮り直しは、理由が無くても知らせる job へ渡る", () => {
+    expect(workflow.jobs.report.if.replaceAll(/\s+/g, " ")).toBe(
+      "always() && needs.retake.result != 'skipped' && (needs.retake.outputs.comment != '' || needs.retake.result == 'failure')",
+    );
+    expect(workflow.jobs.retake.outputs?.["comment"]).toBe(
+      `\${{ steps.outcome.outputs.comment || steps.pr.outputs.comment }}`,
+    );
+    expect(workflow.jobs.report.steps.at(-1)?.env).toMatchObject({
+      BODY: `\${{ steps.pr.outputs.comment }}`,
+    });
+  });
+
+  it("やり直す呼び出しは読むだけで、読む呼び出しはすべてやり直す", () => {
+    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
+    const scripts = steps.map(({ run = "" }) =>
+      run.replaceAll(/^\s*#.*$/gm, "").replaceAll(/\\\n\s*/g, " "),
+    );
+    const reads = scripts.flatMap((script) => script.match(/gh-read .*/g) ?? []);
+
+    expect(reads.length).toBeGreaterThan(0);
+    expect(scripts.filter((script) => /\bgh api\b/.test(script))).toEqual([]);
+    for (const read of reads) {
+      expect(read).not.toMatch(/ (?:-X|--input)\b|--method (?!GET\b)/);
+      expect(/ (?:-f|-F|--field|--raw-field) /.test(read) && !read.includes("--method GET")).toBe(
+        false,
+      );
+    }
+  });
+});
+
 describe("起動の条件", () => {
   const source = parse(readFileSync(".github/workflows/baseline-retake.yaml", "utf8")) as {
     readonly on: { readonly workflow_run: { readonly workflows: readonly string[] } };
@@ -877,7 +1063,7 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
       WAIT_SECONDS: seconds,
     });
 
-    return { status, outputs, waits: calls.match(/^sleep /gm)?.length ?? 0 };
+    return { status, outputs, waits: calls.match(/^sleep 30$/gm)?.length ?? 0 };
   }
 
   function decide(checks: readonly Check[], steps: Answers["steps"] = {}) {
