@@ -1,4 +1,5 @@
 import { expect, test } from "../lib/test";
+import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 商品を探して 1 件へ辿り着くまで。
@@ -13,8 +14,7 @@ test("トップから一覧へ入り、1 件の詳細まで辿り着く", async 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("ようこそ");
 
   await page.getByRole("navigation").getByRole("link", { name: "商品", exact: true }).click();
-  // 読み進めた件数は URL へ書き戻されるため、着いた直後の URL に条件が付く。
-  await expect(page).toHaveURL(/\/products(\?|$)/);
+  await expect(page).toHaveURL("/products");
 
   const link = page.getByRole("list", { name: "商品の一覧" }).getByRole("link").first();
   // 遷移先は一覧が組み立てた href そのもの。名前で照合しないのは、モックが口ごとに独立して応答を
@@ -77,4 +77,35 @@ test("存在しない経路が 404 の面になる", async ({ page }) => {
   const response = await page.goto("/この経路は存在しない");
 
   expect(response?.status()).toBe(404);
+});
+
+test("カートが引き出しで出る狭い幅で、一覧から数量を変えても、戻る 1 回で引き出しだけが閉じる", async ({
+  page,
+}) => {
+  await page.setViewportSize({
+    width: (loadBreakpoints().get("md") as number) - 1,
+    height: VIEWPORT_HEIGHT,
+  });
+  await page.goto("/products");
+
+  const drawer = page.getByRole("dialog", { name: "カート" });
+
+  // 画面がつながる前に押した分は届かない。
+  await expect(async () => {
+    await page.getByRole("button", { name: /^カート .+を開く$/ }).click();
+    await expect(drawer).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+
+  const increase = drawer.getByRole("button", { name: /を 1 つ増やす$/ }).first();
+
+  const saved = page.waitForResponse((response) => response.request().method() === "POST");
+  await increase.click();
+  await saved;
+  await expect(increase).not.toHaveAttribute("aria-disabled", "true");
+
+  // 1 回で閉じること自体が判定である。数量の変更で履歴が増えると、ここは引き出しが開いたままになる。
+  await page.goBack();
+
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL("/products");
 });
