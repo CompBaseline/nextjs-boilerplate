@@ -46,9 +46,9 @@ export async function POST(request: Request): Promise<Response> {
   await clearCartSession(); // sample:line
 
   const destination = await resolveDestination(expectedGeneration);
-  return destination === null
-    ? redirectToPath(localSignIn ? "/login" : HOME_PATH, 303)
-    : Response.redirect(destination, 303);
+  if (destination !== null) return Response.redirect(destination, 303);
+
+  return redirectToPath(localSignIn ? "/login" : HOME_PATH, 303);
 }
 
 /**
