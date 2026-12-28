@@ -205,8 +205,11 @@ describe("listInquiries", () => {
     });
   });
 
-  it("次が無いページを null で返す", async () => {
-    serveJson(INQUIRIES_URL, { items: [], nextCursor: null });
+  it.each([
+    ["null の", null],
+    ["項目ごと無い", undefined],
+  ])("続きの起点が%sページを、null で返す", async (_label, nextCursor) => {
+    serveJson(INQUIRIES_URL, { items: [], nextCursor });
 
     await expect(listInquiries()).resolves.toMatchObject({ nextCursor: null });
   });

@@ -243,16 +243,22 @@ describe("setMyCartItem", () => {
     expect(storeCartSession).toHaveBeenCalledWith(TOKEN, new Date("2026-09-14T16:31:59+09:00"));
   });
 
-  it("識別子が載っていない応答では cookie を触らない", async () => {
-    serveWrite("put", CART_ITEM_URL, wireCart);
+  it.each([
+    ["null の", null],
+    ["項目ごと無い", undefined],
+  ])("識別子が%s応答では cookie を触らない", async (_label, sessionToken) => {
+    serveWrite("put", CART_ITEM_URL, { ...wireCart, sessionToken });
 
     await setMyCartItem(PRODUCT_ID, 1);
 
     expect(storeCartSession).not.toHaveBeenCalled();
   });
 
-  it("有効期限が判らないまま識別子だけ載っているとき、寿命を渡さない", async () => {
-    serveWrite("put", CART_ITEM_URL, { ...wireCart, sessionToken: TOKEN, expiresAt: null });
+  it.each([
+    ["null の", null],
+    ["項目ごと無い", undefined],
+  ])("有効期限が%s応答に識別子だけ載っているとき、寿命を渡さない", async (_label, expiresAt) => {
+    serveWrite("put", CART_ITEM_URL, { ...wireCart, sessionToken: TOKEN, expiresAt });
 
     await setMyCartItem(PRODUCT_ID, 1);
 
