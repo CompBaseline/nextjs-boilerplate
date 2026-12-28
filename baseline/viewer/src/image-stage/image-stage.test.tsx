@@ -56,6 +56,12 @@ describe("ImageStage", () => {
     }
   });
 
+  it("違う所を見せるときは、塗る先を隠さない", () => {
+    render(<ImageStage fit name="a" pair={pair} view="diff" />);
+
+    expect(pictureNamed(DIFF).querySelector("canvas")).toBeVisible();
+  });
+
   it("幅の違う 2 枚を、広いほうを基準に同じ縮尺で重ねる", () => {
     render(<ImageStage fit name="a" pair={pair} view="after" />);
 

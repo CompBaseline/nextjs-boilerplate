@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -8,9 +9,10 @@ import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
 
-const { getProductListPage, getProductCount } = vi.hoisted(() => ({
+const { getProductListPage, getProductCount, warn } = vi.hoisted(() => ({
   getProductListPage: vi.fn(),
   getProductCount: vi.fn(),
+  warn: vi.fn(),
 }));
 
 vi.mock("@/adapters/server/api/products", async (importOriginal) => ({
@@ -18,7 +20,14 @@ vi.mock("@/adapters/server/api/products", async (importOriginal) => ({
   getProductListPage,
   getProductCount,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("@/logging/logging.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/logging/logging.server")>()),
+  getLogger: () => ({ warn }),
+}));
 
 import { ProductListResults } from "./results";
 
@@ -52,6 +61,7 @@ function pageOf(
 }
 
 beforeEach(() => {
+  warn.mockReset();
   vi.stubGlobal("IntersectionObserver", IntersectionObserverStub);
   getProductListPage.mockReset().mockResolvedValue(pageOf([itemOf()]));
   getProductCount.mockReset().mockResolvedValue(10);
@@ -97,6 +107,64 @@ describe("ProductListResults", () => {
 
     expect(screen.getByRole("link", { name: "ワイヤレスイヤホン" })).toBeVisible();
     expect(screen.getByText("1 件を表示中")).toBeVisible();
+  });
+
+  it("件数を読めなかったことを、原因を添えて警告として記録する", async () => {
+    getProductCount.mockRejectedValue(new Error("count unavailable"));
+
+    await ProductListResults({ query: {}, selection: {} });
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith("一覧の件数を読めませんでした", {
+      cause: "Error: count unavailable",
+    });
+  });
+
+  it("Next.js が取りやめた件数の取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    getProductCount.mockRejectedValue(calledOff);
+
+    await expect(ProductListResults({ query: {}, selection: {} })).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("件数の取りやめが先に届いても、後から届く一覧の失敗を先に伝える", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    const failure = new Error("list unavailable");
+    const page = Promise.withResolvers<CursorPage<ProductListItem>>();
+    getProductListPage.mockReturnValue(page.promise);
+    getProductCount.mockRejectedValue(calledOff);
+
+    const settled = vi.fn();
+    const rendering = ProductListResults({ query: {}, selection: {} }).finally(settled);
+    const expectation = expect(rendering).rejects.toBe(failure);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(settled).not.toHaveBeenCalled();
+    page.reject(failure);
+
+    await expectation;
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("一覧の取りやめが先に届いても、後から届く件数の失敗を記録に残す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    const count = Promise.withResolvers<number>();
+    getProductListPage.mockRejectedValue(calledOff);
+    getProductCount.mockReturnValue(count.promise);
+
+    await expect(ProductListResults({ query: {}, selection: {} })).rejects.toBe(calledOff);
+    count.reject(new Error("count unavailable"));
+
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledExactlyOnceWith("一覧の件数を読めませんでした", {
+        cause: "Error: count unavailable",
+      }),
+    );
   });
 
   it("一覧そのものが取れなければ失敗を通す", async () => {
