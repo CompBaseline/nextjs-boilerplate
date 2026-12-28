@@ -60,10 +60,13 @@ export function step(m0, op, seen, env) {
     case "push":
     case "closePush":
     case "backPush":
+    case "pushBack":
+    case "sendBack":
       return go(arg, "push");
     case "replace":
     case "closeReplace":
     case "backReplace":
+    case "replaceBack":
       return go(arg, "replace");
     case "doc":
       if (seen.url !== cur.url) return no("④", cur.url);

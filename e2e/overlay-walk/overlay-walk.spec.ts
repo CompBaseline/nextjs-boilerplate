@@ -43,7 +43,7 @@ for (const { label, api } of MODES) {
 
         for (let seed = group * EACH + 1; seed <= (group + 1) * EACH; seed++) {
           const random = rng(seed * 7919);
-          const { bad, done, errors } = await walk(browser, {
+          const { bad, done, errors, trail } = await walk(browser, {
             baseURL,
             api,
             random,
@@ -52,6 +52,9 @@ for (const { label, api } of MODES) {
 
           if (bad !== null || errors.length > 0) {
             broken.push(`種 ${seed}: ${done.join(" → ")} / ${bad ?? ""} ${errors.join(" | ")}`);
+            for (const line of trail) {
+              console.log(`[trail] ${info.project.name} / ${label} / 種 ${seed}: ${line}`);
+            }
           }
         }
 
