@@ -254,7 +254,9 @@ describe("ci.yaml の app-build", () => {
 
   it("font の配信元が開くのは、この job だけ", () => {
     const open = Object.entries(ci.jobs).filter(([, { steps }]) =>
-      JSON.stringify(steps).includes("fonts.googleapis.com"),
+      steps
+        ?.flatMap((step) => (step.with?.["allowed-domains"] ?? "").split("\n"))
+        .some((domain) => domain.trim() === "fonts.googleapis.com"),
     );
 
     expect(open.map(([id]) => id)).toEqual(["app-build"]);
