@@ -612,6 +612,65 @@ function sendPlannedWindows(
 }
 
 /**
+ * 索引を作り直す前に、送出済みか確かめられない窓を確認待ちにする。
+ *
+ * @param file - 送出済みインデックスのパス
+ * @param unconfirmed - ほかの origin の作業ツリーにある窓、読めない作業ツリーの数、記録を読めない窓
+ * @throws 確かめられない窓を挙げきれないとき
+ */
+function holdUnconfirmed(
+  file: string,
+  {
+    left,
+    unseen,
+    unreadable,
+  }: Pick<SharedRoots, "left" | "unseen"> & { readonly unreadable: readonly { id: string }[] },
+): void {
+  if (unseen > 0) {
+    console.error(
+      `登録されている作業ツリーのうち ${unseen} つを、作業ツリーとして読めないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
+    );
+    throw new DeliveryError("index-corrupt");
+  }
+  if (left === undefined) throw new DeliveryError("index-corrupt");
+
+  const held = [...left, ...unreadable.map(({ id }) => id)];
+  holdForRebuild(file, held, INDEX_REBUILT);
+  if (held.length > 0) {
+    console.error(`送出済みか確かめられないので、確認待ちにしました: ${held.join(" ")}`);
+  }
+}
+
+/**
+ * 窓 1 つの扱いを決める。
+ *
+ * @param file - 送出済みインデックスのパス
+ * @param id - 打刻の窓 ID
+ * @param known - 公開済みの issue、送出先、送出索引
+ * @returns 扱い。照合した issue がほかの窓のものなら保留
+ */
+function plannedAction(
+  file: string,
+  id: string,
+  {
+    matches,
+    repository,
+    state,
+  }: {
+    readonly matches: IssueMatches;
+    readonly repository: string;
+    readonly state: IndexState;
+  },
+): DeliveryAction {
+  const action = deliveryAction(id, matches, state.kind === "corrupt" || hasAttempt(file, id));
+  if (action.kind !== "recover") return action;
+
+  const owner = occupantOf(state.index, { repository, issue: action.issue });
+
+  return owner === undefined || owner === id ? action : { kind: "hold" };
+}
+
+/**
  * 未送出の閉じた窓を issue として立て、索引に記録する。
  *
  * @param file - 送出済みインデックスのパス
@@ -656,37 +715,14 @@ function deliver(file: string): boolean {
   if (state.kind === "corrupt") {
     recordFailure(file, "index-corrupt");
     if (unread) throw new DeliveryError("index-corrupt");
-    if (unseen > 0) {
-      console.error(
-        `登録されている作業ツリーのうち ${unseen} つを、作業ツリーとして読めないので、索引を作り直さずに止まりました。別の場所や外付けのディスクにあるなら、見えるようにしてからもう一度送ってください。どれも使わないと git worktree list で確かめた場合だけ、git worktree prune で登録を外せます`,
-      );
-      throw new DeliveryError("index-corrupt");
-    }
-    if (left === undefined) throw new DeliveryError("index-corrupt");
-    const held = [...left, ...unreadable.map(({ id }) => id)];
-    holdForRebuild(file, held, INDEX_REBUILT);
-    if (held.length > 0) {
-      console.error(`送出済みか確かめられないので、確認待ちにしました: ${held.join(" ")}`);
-    }
+    holdUnconfirmed(file, { left, unseen, unreadable });
   }
   const matches = atStage("lookup", () => lookUpIssues(slug));
   const repository = slug.toLowerCase();
-  const actions = pending.map((candidate): PlannedDelivery => {
-    const { window } = candidate;
-    const action = deliveryAction(
-      window.id,
-      matches,
-      state.kind === "corrupt" || hasAttempt(file, window.id),
-    );
-    const owner =
-      action.kind === "recover"
-        ? occupantOf(state.index, { repository, issue: action.issue })
-        : undefined;
-    if (owner !== undefined && owner !== window.id) {
-      return { ...candidate, action: { kind: "hold" } };
-    }
-    return { ...candidate, action };
-  });
+  const actions = pending.map((candidate) => ({
+    ...candidate,
+    action: plannedAction(file, candidate.window.id, { matches, repository, state }),
+  }));
 
   const held = actions
     .filter(({ action }) => action.kind === "hold")

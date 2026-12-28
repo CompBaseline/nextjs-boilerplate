@@ -17,7 +17,7 @@ const NAME_TAIL_CHARS = 32;
 const SHORT_NAME = /(?:pass|pwd)$/i;
 
 /** 前に英数字が続かない、短い名前。 */
-const SEPARATE_SHORT_NAME = /(?<![A-Za-z0-9])(?:pass|pwd)$/i;
+const SEPARATE_SHORT_NAME = /(?<![a-z0-9])(?:pass|pwd)$/i;
 
 /** 名前と値との区切り。 */
 const SEPARATOR = /[:=：＝]/;
@@ -38,12 +38,26 @@ const ENCODED_CHARACTER = /%[0-9A-F]{2}|\\[nrt]/gi;
  * @returns key の前が、文の先頭か、語でない文字なら true
  */
 function endsWithBareKey(before: string): boolean {
-  if (!/key$/i.test(before)) return false;
+  if (!/^key$/i.test(before.slice(-"key".length))) return false;
 
   let end = before.length - "key".length;
   while (before[end - 1] === "-" || before[end - 1] === "_") end -= 1;
 
   return !/[\p{L}\p{N}\p{M}]$/u.test(before.slice(Math.max(0, end - 2), end));
+}
+
+/**
+ * 秘密の値を持つ名前で終わるか。
+ *
+ * @param before - 名前の終わりまでの文
+ * @param option - オプションの名前として読むか
+ * @returns 秘密を指す名前で終われば true
+ */
+function endsWithSecretName(before: string, option: boolean): boolean {
+  const tail = before.slice(-NAME_TAIL_CHARS);
+  const short = option ? SHORT_NAME : SEPARATE_SHORT_NAME;
+
+  return LONG_NAME.test(tail) || short.test(tail) || endsWithBareKey(before);
 }
 
 /**
@@ -65,14 +79,8 @@ function namesSecretAsWritten(text: string): boolean {
     const assigned = SEPARATOR.test(gap);
     const spaced = /\s/.test(gap);
 
-    if (word !== "" && (assigned || (option && spaced))) {
-      const tail = text.slice(Math.max(0, end - NAME_TAIL_CHARS), end);
-      const short = option ? SHORT_NAME : SEPARATE_SHORT_NAME;
-
-      if (LONG_NAME.test(tail) || short.test(tail) || endsWithBareKey(text.slice(0, end))) {
-        return true;
-      }
-    }
+    const valued = word !== "" && (assigned || (option && spaced));
+    if (valued && endsWithSecretName(text.slice(0, end), option)) return true;
 
     const start = spaced || end === 0;
     const mark = start ? ` ${gap.split(/\s/).at(-1)}` : gap;

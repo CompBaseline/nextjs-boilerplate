@@ -270,8 +270,9 @@ function createIntegrations(
 
       if (taken || !isIssueOf(url, slug)) {
         const made = [...created.map(({ issue }) => issue), ...(taken ? [] : [number])];
+        const reason = taken ? `起票の返事が、既にある #${number} を指しています` : ORIGIN_RENAMED;
         console.error(
-          `${taken ? `起票の返事が、既にある #${number} を指しています` : ORIGIN_RENAMED}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${issueRefs(made) || "なし"}`,
+          `${reason}。残りの起票を止め、大元は 1 つも閉じていません。作った issue: ${issueRefs(made) || "なし"}`,
         );
 
         return undefined;

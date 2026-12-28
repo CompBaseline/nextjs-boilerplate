@@ -140,7 +140,7 @@ const DEFAULT_EXCERPT_CHARS = 600;
 export function looksSecret(text: string): boolean {
   const written = [text, text.replace(MARKDOWN_ESCAPE, "$1")];
   const decoded = written.map((form) =>
-    form.replace(CODE_ESCAPE, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16))),
+    form.replace(CODE_ESCAPE, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16))),
   );
 
   const visible = [...written, ...decoded].map((form) =>

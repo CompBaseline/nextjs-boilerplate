@@ -84,7 +84,7 @@ const TITLE_CHARS = 256;
 const CONTROL = /[^\P{Cc}\n\r\t]/u;
 
 /** 所見の issue の題の始まり。 */
-const RESERVED_TITLE = /^\[feedback\]/;
+const RESERVED_TITLE = "[feedback]";
 
 /**
  * 畳む対象を選ぶ。
@@ -187,7 +187,7 @@ function isReadable({ title, body }: Concern): boolean {
     !/\p{Cc}/u.test(title) &&
     [...title].length <= TITLE_CHARS &&
     !CONTROL.test(body) &&
-    !RESERVED_TITLE.test(head) &&
+    !head.startsWith(RESERVED_TITLE) &&
     [head, text].every((part) => /[\p{L}\p{N}]/u.test(part)) &&
     findingIn(text) !== undefined
   );
@@ -246,7 +246,7 @@ const MARKUP = /(?!#\d|(?<=\w)-\w)[!-/:-@[-`{-~]/g;
 function drawPlainText(text: string): string {
   return text
     .split(/\r\n?|\n/)
-    .map((line) => drawReferences(line.trim(), (part) => part.replace(MARKUP, "\\$&")))
+    .map((line) => drawReferences(line.trim(), (part) => part.replace(MARKUP, String.raw`\$&`)))
     .join("\n")
     .trim();
 }
