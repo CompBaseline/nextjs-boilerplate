@@ -427,6 +427,23 @@ describe("runLabelGate", () => {
     await expect(runLabelGate(SUBJECT, ahead)).resolves.toMatchObject({ passed: true });
   });
 
+  it.each(["failure", "cancelled"])(
+    "ラベルが 1 度も付いていなくても、再実行した計測は終わるまで待ち、%s なら赤にする",
+    async (conclusion) => {
+      const retried = { ...RUNNING, run_attempt: 2 };
+      const ports = world(
+        { runs: [retried] },
+        { runs: [{ ...retried, status: "completed", conclusion }] },
+      );
+
+      await expect(runLabelGate(SUBJECT, ports)).resolves.toMatchObject({
+        passed: false,
+        reason: expect.stringContaining(conclusion),
+      });
+      expect(ports.lines).toHaveLength(1);
+    },
+  );
+
   it("計測が一覧に出ないまま期限を越えたら、赤にする", async () => {
     const ports = world({ ...asked, runs: [EARLIER] });
 
