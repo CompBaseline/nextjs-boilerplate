@@ -21,17 +21,36 @@ type Step = {
   readonly "continue-on-error"?: boolean;
   readonly with?: Readonly<Record<string, string>>;
 };
+type Matrix = Readonly<Record<string, readonly (string | number)[]>>;
 type Job = {
+  readonly uses?: string;
+  readonly secrets?: Readonly<Record<string, string>>;
+  readonly strategy?: { readonly matrix?: Matrix };
   readonly if?: string;
   readonly needs?: string | readonly string[];
   readonly outputs?: Readonly<Record<string, string>>;
   readonly permissions?: Readonly<Record<string, string>>;
   readonly steps: readonly Step[];
 };
-type Workflow = { readonly on: unknown; readonly jobs: Readonly<Record<string, Job>> };
+type Workflow = {
+  readonly on: unknown;
+  readonly permissions?: Readonly<Record<string, string>>;
+  readonly concurrency?: { readonly group: string };
+  readonly jobs: Readonly<Record<string, Job>>;
+};
+
+/** ほかの workflow を呼ぶ job は `steps` を持たないので、空の並びとして読む。 */
+function parseWorkflow(text: string): Workflow {
+  const written = parse(text) as Omit<Workflow, "jobs"> & {
+    readonly jobs: Readonly<Record<string, Omit<Job, "steps"> & Partial<Pick<Job, "steps">>>>;
+  };
+  const jobs = Object.entries(written.jobs).map(([id, body]) => [id, { steps: [], ...body }]);
+
+  return { ...written, jobs: Object.fromEntries(jobs) as Workflow["jobs"] };
+}
 
 function read(file: string): Workflow {
-  return parse(readFileSync(`.github/workflows/${file}.yaml`, "utf8")) as Workflow;
+  return parseWorkflow(readFileSync(`.github/workflows/${file}.yaml`, "utf8"));
 }
 
 function job(workflow: Workflow, id: string): Job {
@@ -61,7 +80,7 @@ const everyCheck = PAIRS.flatMap(({ checking }) =>
 );
 
 describe("外への通信の遮断", () => {
-  it.each(Object.entries(ci.jobs))(
+  it.each(Object.entries(ci.jobs).filter(([, { uses }]) => uses === undefined))(
     "%s は、条件を付けずに最初の step で遮断する",
     (_id, { steps }) => {
       expect(steps[0]?.uses).toMatch(/^bullfrogsec\/bullfrog@/);
@@ -631,11 +650,13 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
       uses?.startsWith("actions/download-artifact@"),
     );
 
-    const upload = running.steps.find(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+    const upload = running.steps.find(
+      ({ uses, with: input }) =>
+        uses?.startsWith("actions/upload-artifact@") && input?.["name"] === artifact,
+    );
 
     // 投稿は結論ではないので、渡せなくても検査の job を落とさない。
     expect(upload?.["continue-on-error"]).toBe(true);
-    expect(upload?.with?.["name"]).toBe(artifact);
     expect(download?.with?.["name"]).toBe(artifact);
     expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/${artifact}`);
     expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/${artifact}/report.md`);
@@ -710,12 +731,409 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
   });
 });
 
+/** 前段が通ってから起動する検査。別のファイルを呼ぶ job の全部。 */
+const heavy = Object.entries(ci.jobs).filter(([, { uses }]) => uses !== undefined);
+const heavyReport = job(ci, "heavy-report");
+/** `static` が、差分が届くかを答える検査。 */
+const SCOPED = ["test", "vrt", "e2e", "dast"];
+/** 結果を PR に投稿しない検査。 */
+const SILENT = ["purge-verify"];
+
+const calledBy = ({ uses }: Job): Workflow =>
+  read((uses ?? "").replace("./.github/workflows/", "").replace(".yaml", ""));
+
+type State = { readonly result: string; readonly answer: string };
+
+/** `==`、`!=` と `&&` だけでできた条件を、`static` の結論と答えで評価する。 */
+function starts(condition: string, { result, answer }: State): boolean {
+  return condition.split(" && ").every((term) => {
+    const [, subject, operator, expected] = /^(\S+) ([!=]=) '([^']*)'$/.exec(term) ?? [];
+    if (subject === undefined) throw new Error(`読めない条件です: ${term}`);
+    const actual = subject === "needs.static.result" ? result : answer;
+
+    return (actual === expected) === (operator === "==");
+  });
+}
+
+describe("前段の後に起動する検査", () => {
+  it("test、vrt、e2e、dast のほかにもあり、どれも static だけを待つ", () => {
+    expect(heavy.map(([id]) => id)).toEqual(expect.arrayContaining(SCOPED));
+    for (const [id, body] of heavy) expect([id, body.needs]).toEqual([id, "static"]);
+  });
+
+  it.each(heavy)(
+    "%s は、static が通り、届かないとはっきり答えていないときだけ起動する",
+    (id, body) => {
+      const scoped = SCOPED.includes(id);
+
+      if (scoped) expect(body.if).toContain(`needs.static.outputs.${id} `);
+      for (const answer of ["true", "", "false"]) {
+        const expected = !(scoped && answer === "false");
+        expect([answer, starts(body.if ?? "", { result: "success", answer })]).toEqual([
+          answer,
+          expected,
+        ]);
+        for (const result of ["failure", "cancelled", "skipped"]) {
+          expect([result, answer, starts(body.if ?? "", { result, answer })]).toEqual([
+            result,
+            answer,
+            false,
+          ]);
+        }
+      }
+    },
+  );
+
+  it.each(SCOPED)("%s が届くかの答えは、同じ名前の出力で渡す", (id) => {
+    const asked = id === "dast" ? "dast-scope" : "heavy-scope";
+
+    expect(staticJob.outputs?.[id]).toBe(`\${{ steps.${asked}.outputs.relevant }}`);
+  });
+
+  it("届かないと答える差分は、文書とエージェントの設定だけで、dast では配信しないものも含む", () => {
+    const paths = (id: string): string[] =>
+      (step(id)?.with?.["ignore"] ?? "").split("\n").filter(Boolean);
+    const unread = ["docs/*", "*.md", ".claude/*", ".agents/*", ".cursor/*", ".gemini/*"];
+
+    expect(paths("heavy-scope")).toEqual(unread);
+    expect(paths("dast-scope")).toEqual([
+      ...unread,
+      "vrt/*",
+      "e2e/*",
+      ".storybook/*",
+      "docs-viewer/*",
+      "tokens/*",
+      "*.css",
+      "*.stories.tsx",
+      "*.test.ts",
+      "*.test.tsx",
+    ]);
+    for (const id of ["heavy-scope", "dast-scope"]) {
+      expect(step(id)?.with).not.toHaveProperty("only");
+      expect(step(id)?.if).toBeUndefined();
+      expect(step(id)?.["continue-on-error"]).toBeUndefined();
+    }
+  });
+
+  it("届くかは、PR のコードが動く前に決める", () => {
+    const first = staticJob.steps.findIndex(({ id }) => id === "heavy-scope");
+    const before = staticJob.steps.slice(0, first);
+
+    expect(first).toBeGreaterThan(0);
+    expect(
+      before.every(({ uses }) => /^(bullfrogsec\/bullfrog|actions\/checkout)@/.test(uses ?? "")),
+    ).toBe(true);
+    expect(staticJob.steps[first + 1]?.id).toBe("dast-scope");
+  });
+
+  it.each([
+    ["true", { vrt: true, e2e: true }],
+    ["", { vrt: true, e2e: true }],
+    ["false", { vrt: false, e2e: false }],
+  ])("撮り直しに渡す予定は、答えが「%s」のとき、起動の有無と一致する", (answer, expected) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-plan-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const writing = staticJob.steps.find(({ run }) => run?.includes("heavy-plan.json"));
+    const handing = staticJob.steps.find(({ with: input }) => input?.["name"] === "heavy-plan");
+    const starting = (id: string): string =>
+      String(starts(job(ci, id).if ?? "", { result: "success", answer }));
+
+    const { status } = spawnSync("bash", ["-eo", "pipefail", "-c", writing?.run ?? "exit 1"], {
+      env: {
+        NODE_ENV: "test",
+        PATH: "/usr/bin:/bin",
+        RUNNER_TEMP: room,
+        VRT: starting("vrt"),
+        E2E: starting("e2e"),
+      },
+    });
+
+    expect(status).toBe(0);
+    expect(JSON.parse(readFileSync(join(room, "heavy-plan.json"), "utf8"))).toEqual(expected);
+    for (const name of ["VRT", "E2E"]) {
+      expect(writing?.env?.[name]).toBe(`\${{ steps.heavy-scope.outputs.relevant != 'false' }}`);
+    }
+    expect(handing?.with?.["path"]).toBe(`\${{ runner.temp }}/heavy-plan.json`);
+    expect(handing?.["continue-on-error"]).toBeUndefined();
+  });
+});
+
+/** 権限の強さ。 */
+const STRENGTH = ["none", "read", "write"];
+
+/** 呼ばれる側の job の全部が求める権限を、いちばん強いものへまとめる。 */
+function permissionsOf(workflow: Workflow): Readonly<Record<string, string>> {
+  const asked = Object.values(workflow.jobs).flatMap((body) =>
+    body.uses === undefined
+      ? [body.permissions ?? workflow.permissions ?? {}]
+      : [body.permissions ?? {}, permissionsOf(calledBy(body))],
+  );
+  const strongest: Record<string, string> = {};
+  for (const [scope, access] of asked.flatMap((entry) => Object.entries(entry))) {
+    const known = STRENGTH.indexOf(strongest[scope] ?? "none");
+    strongest[scope] = STRENGTH[Math.max(known, STRENGTH.indexOf(access))] ?? "none";
+  }
+
+  return strongest;
+}
+
+/** 呼ばれる側が読むのに、`ci.yaml` が渡さない secret と、その理由。 */
+const WITHHELD: Readonly<Record<string, string>> = {
+  SLACK_WEBHOOK_URL: "定期実行の失敗の知らせだけで使う",
+};
+
+/** matrix の値ごとに、成果物の名前を展開する。1 つの値だけで動く step は、その値の分だけを数える。 */
+function artifactsOf({ steps, strategy }: Job): string[] {
+  const axes = Object.entries(strategy?.matrix ?? {});
+
+  return steps
+    .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"))
+    .flatMap(({ if: condition = "", with: input }) =>
+      axes.reduce<string[]>(
+        (names, [axis, values]) => {
+          const only = new RegExp(`matrix\\.${axis} == (\\w+)`).exec(condition)?.[1];
+          const running = values.filter((value) => only === undefined || String(value) === only);
+
+          return names.flatMap((name) =>
+            running.map((value) => name.replace(`\${{ matrix.${axis} }}`, String(value))),
+          );
+        },
+        [input?.["name"] ?? "artifact"],
+      ),
+    );
+}
+
+describe("呼ばれる側の workflow", () => {
+  it.each(heavy)("%s へは、呼ばれる側が求める権限を、過不足なく渡す", (_id, body) => {
+    expect(body.permissions).toEqual(permissionsOf(calledBy(body)));
+  });
+
+  it.each(heavy)("%s へは、受け取ると宣言された secret だけを、同じ名前で渡す", (_id, body) => {
+    const called = calledBy(body);
+    const declared = Object.keys(
+      (called.on as { workflow_call?: { secrets?: object } | null }).workflow_call?.secrets ?? {},
+    );
+    const used = [...JSON.stringify(called.jobs).matchAll(/secrets\.(\w+)/g)].flatMap(([, name]) =>
+      name === undefined || name === "GITHUB_TOKEN" ? [] : [name],
+    );
+
+    expect(new Set(used)).toEqual(new Set(declared));
+    expect(body.secrets ?? {}).toEqual(
+      Object.fromEntries(
+        declared
+          .filter((name) => !(name in WITHHELD))
+          .map((name) => [name, `\${{ secrets.${name} }}`]),
+      ),
+    );
+  });
+
+  it("どれも pull_request では起動せず、呼ばれて走る", () => {
+    for (const [id, body] of heavy) {
+      const events = Object.keys(calledBy(body).on as object);
+
+      expect([id, events.includes("workflow_call"), events.includes("pull_request")]).toEqual([
+        id,
+        true,
+        false,
+      ]);
+    }
+  });
+
+  it("互いにも、呼ぶ側とも違う group を持ち、呼ぶ側の実行を取り消さない", () => {
+    const groups = heavy.map(([, body]) => calledBy(body).concurrency?.group);
+
+    expect(groups).toEqual(heavy.map(([id]) => `${id}-\${{ github.ref }}`));
+  });
+
+  it("1 つの実行の中で、成果物の名前が重ならない", () => {
+    const jobs = [ci, ...heavy.map(([, body]) => calledBy(body))].flatMap(({ jobs: own }) =>
+      Object.values(own),
+    );
+    const names = jobs.flatMap(artifactsOf);
+
+    expect(names.length).toBeGreaterThan(heavy.length);
+    expect(names.toSorted()).toEqual([...new Set(names)].toSorted());
+  });
+
+  it("まとめて受け取る指定は、ほかの検査の成果物を拾わない", () => {
+    const owners = [
+      ["ci", ci] as const,
+      ...heavy.map(([id, body]) => [id, calledBy(body)] as const),
+    ];
+    const uploads = owners.flatMap(([owner, { jobs }]) =>
+      Object.values(jobs).flatMap((body) => artifactsOf(body).map((name) => ({ owner, name }))),
+    );
+    const patterns = owners.flatMap(([owner, { jobs }]) =>
+      Object.values(jobs).flatMap(({ steps }) =>
+        steps.flatMap(({ with: input }) => {
+          const pattern = input?.["pattern"];
+          return pattern === undefined ? [] : [{ owner, prefix: pattern.replace(/\*$/, "") }];
+        }),
+      ),
+    );
+
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const { owner, prefix } of patterns) {
+      const taken = uploads.filter(({ name }) => name.startsWith(prefix));
+
+      expect(new Set(taken.map((upload) => upload.owner))).toEqual(new Set([owner]));
+    }
+  });
+});
+
+describe("検査の結果を投稿する heavy-report", () => {
+  const posted = heavy.map(([id]) => id).filter((id) => !SILENT.includes(id));
+  const taking = (id: string): Step | undefined => step(id, heavyReport);
+  const posting = (id: string): Step | undefined =>
+    heavyReport.steps.find(({ with: input }) => input?.["marker"] === `<!-- ${id}-result -->`);
+
+  it("書き込みの権限を持つので、base だけを取り出し、決めた action のほかは使わない", () => {
+    const uses = heavyReport.steps.flatMap(({ uses: action }) => action?.split("@")[0] ?? []);
+    const checkout = heavyReport.steps.find(({ uses: action }) =>
+      action?.startsWith("actions/checkout@"),
+    );
+
+    expect(heavyReport.permissions).toEqual({ contents: "read", "pull-requests": "write" });
+    expect(new Set(uses)).toEqual(
+      new Set([
+        "bullfrogsec/bullfrog",
+        "actions/checkout",
+        "actions/download-artifact",
+        "./.github/actions/upsert-pr-comment",
+      ]),
+    );
+    expect(checkout?.with?.["ref"]).toBe(`\${{ github.event.pull_request.base.sha }}`);
+  });
+
+  it("結果を投稿する検査の全部を待ち、static が通ったときだけ、fork と Dependabot のほかで走る", () => {
+    expect(heavyReport.needs).toEqual(["static", ...posted]);
+    expect(heavyReport.if?.replaceAll(/\s+/g, " ").trim()).toBe(
+      [
+        `\${{ !cancelled()`,
+        "needs.static.result == 'success'",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "github.event.pull_request.user.login != 'dependabot[bot]' }}",
+      ].join(" && "),
+    );
+  });
+
+  it("PR の head を読む step は、ほかの投稿の job と同じ", () => {
+    expect(step("head", heavyReport)).toEqual(step("head", job(ci, "report")));
+  });
+
+  it.each(posted)("%s の本文は、名前を渡されたものだけを受け取り、ほかの検査を待たない", (id) => {
+    const report = `needs.${id}.outputs.report`;
+
+    expect(taking(id)?.if).toBe(
+      `\${{ !cancelled() && steps.head.outputs.current == 'true' && ${report} != '' }}`,
+    );
+    expect(taking(id)?.with).toEqual({
+      name: `\${{ ${report} }}`,
+      path: `\${{ runner.temp }}/heavy/${id}`,
+    });
+    expect(taking(id)?.["continue-on-error"]).toBeUndefined();
+    expect(posting(id)?.with?.["body-file"]).toMatch(
+      new RegExp(`^\\$\\{\\{ runner\\.temp \\}\\}/heavy/${id}/[\\w.-]+$`),
+    );
+  });
+
+  it.each(posted)("%s の結果は、受け取れたときと、届かないと答えたときだけ投稿する", (id) => {
+    const outOfScope = `needs.static.outputs.${id} == 'false'`;
+    const taken = `steps.${id}.outcome == 'success'`;
+
+    expect(posting(id)?.if).toBe(
+      SCOPED.includes(id)
+        ? `\${{ !cancelled() && (${taken} || steps.head.outputs.current == 'true' && ${outOfScope}) }}`
+        : `\${{ !cancelled() && ${taken} }}`,
+    );
+    expect(posting(id)?.with?.["status"]).toBe(
+      SCOPED.includes(id)
+        ? `\${{ ${outOfScope} && 'success' || needs.${id}.outputs.status }}`
+        : `\${{ needs.${id}.outputs.status }}`,
+    );
+  });
+
+  it.each(posted)("%s の成果物の名前は、作った側が試行の番号を付けて渡す", (id) => {
+    const called = calledBy(job(ci, id));
+    const declared = (
+      called.on as { workflow_call: { outputs: Record<string, { readonly value: string }> } }
+    ).workflow_call.outputs;
+    const makers = [...(declared["report"]?.value ?? "").matchAll(/jobs\.([\w-]+)\.outputs/g)];
+    const given = Object.values(called.jobs).flatMap(artifactsOf);
+
+    expect(Object.keys(declared).toSorted()).toEqual(["report", "status", "title"]);
+    expect(makers.length).toBeGreaterThan(0);
+    for (const [, maker] of makers) {
+      const output = job(called, String(maker)).outputs?.["report"] ?? "";
+      const prefix = /format\('([\w-]+-)\{0\}', github\.run_attempt\) \|\| ''/.exec(output)?.[1];
+
+      expect(output).toMatch(/^\$\{\{ steps\.\w+\.outcome == 'success' && /);
+      expect(given).toContain(`${prefix}\${{ github.run_attempt }}`);
+    }
+  });
+
+  it("起動しなかった検査の本文は、投稿が読む場所に置く", () => {
+    const room = mkdtempSync(join(tmpdir(), "ci-heavy-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const writing = heavyReport.steps.find(({ env }) => env?.["HEAVY"] !== undefined);
+
+    const { status } = spawnSync("bash", ["-eo", "pipefail", "-c", writing?.run ?? "exit 1"], {
+      env: { NODE_ENV: "test", PATH: "/usr/bin:/bin", HEAVY: join(room, "heavy") },
+    });
+
+    expect(status).toBe(0);
+    for (const id of SCOPED) {
+      const place = (input: string): string =>
+        (posting(id)?.with?.[input] ?? "").replace(`\${{ runner.temp }}`, room);
+
+      expect(readFileSync(place("body-file"), "utf8")).toContain("ません");
+      if (posting(id)?.with?.["notes-file"] !== undefined) {
+        expect(readFileSync(place("notes-file"), "utf8")).toBe("");
+      }
+    }
+  });
+
+  type Need = { readonly result: string; readonly outputs: Readonly<Record<string, string>> };
+  const checking = heavyReport.steps.find(({ env }) => env?.["NEEDS"] !== undefined);
+  const missing = (over: Readonly<Record<string, Need>>) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", checking?.run ?? "exit 99"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        NEEDS: JSON.stringify({
+          static: { result: "success", outputs: {} },
+          test: { result: "failure", outputs: { report: "test-comment-1" } },
+          vrt: { result: "skipped", outputs: {} },
+          ...over,
+        }),
+      },
+    });
+
+  it("走った検査の名前がそろい、残りが起動していなければ通る", () => {
+    expect(checking?.if).toBe(`\${{ !cancelled() && steps.head.outputs.current == 'true' }}`);
+    expect(missing({}).status).toBe(0);
+  });
+
+  it.each(["success", "failure", "cancelled"])(
+    "%s で終わった検査が名前を渡していなければ、検査の名前を挙げて落ちる",
+    (result) => {
+      const { status, stdout } = missing({
+        e2e: { result, outputs: { report: "" } },
+        dast: { result, outputs: {} },
+      });
+
+      expect(status).toBe(1);
+      expect(stdout).toContain("結果を受け取れなかった検査: e2e、dast");
+    },
+  );
+});
+
 /** 結果を読む形の `ci-gate`。 */
 // boilerplate-only:replace-begin
 const reading = job(
-  parse(
+  parseWorkflow(
     stripMarkers(readFileSync(".github/workflows/ci.yaml", "utf8"), "boilerplate-only").content,
-  ) as Workflow,
+  ),
   "ci-gate",
 );
 // boilerplate-only:replace-with
@@ -736,12 +1154,12 @@ describe("ci.yaml の ci-gate", () => {
 
   // boilerplate-only:end
   it("結果を読む形は、投稿だけの job を除く全部を待ち、必ず走る", () => {
-    const posting = new Set(PAIRS.map((pair) => pair.posting));
+    const posting = new Set([...PAIRS.map((pair) => pair.posting), "heavy-report"]);
     const others = Object.keys(ci.jobs).filter((id) => id !== "ci-gate" && !posting.has(id));
 
     // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(reading.if).toBe("always()");
-    expect(reading.needs).toEqual(others);
+    expect([...(reading.needs ?? [])].toSorted()).toEqual(others.toSorted());
     expect(reading.permissions).toEqual({ contents: "read", actions: "read" });
   });
 

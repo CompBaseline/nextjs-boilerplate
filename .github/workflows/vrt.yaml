@@ -30,14 +30,27 @@ name: VisualRegressionTest
 # holding a secret must not also produce a comment body, because secret masking does
 # not survive a `tee` to a file.
 #
-# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
-# `vrt-scope` always starts and asks `diff-scope` whether the diff can reach a picture, so the
-# context is reported even when the expensive steps stand down. That gate and the input hash
-# `make vrt` computes are two different layers of the same question — which layer decides what
-# is in `vrt/README.md`.
+# On a pull request `ci.yaml` calls this after its light checks, and does not when the diff cannot
+# reach a picture. That gate and the input hash `make vrt` computes are two different layers of the
+# same question — which layer decides what is in `vrt/README.md`.
 
 on:
-  pull_request:
+  workflow_call:
+    secrets:
+      BASELINE_APP_ID:
+        required: false
+      BASELINE_APP_PRIVATE_KEY:
+        required: false
+    outputs:
+      report:
+        description: Name of the artifact that holds the comment body, empty when there is none
+        value: ${{ jobs.vrt.outputs.report }}
+      status:
+        description: Verdict for the comment
+        value: ${{ jobs.vrt.outputs.status }}
+      title:
+        description: Heading of the comment
+        value: ${{ jobs.vrt.outputs.title }}
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci).
@@ -48,74 +61,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out: `github.workflow` is the caller's name when `ci.yaml` calls this file, and a group
+  # shared with the caller would cancel it.
+  group: vrt-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Asked once, for every job below. Deciding it per shard would be four answers to one
-  # question, and `vrt` would need a fifth to know whether the others were even asked.
-  vrt-scope:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-
-    outputs:
-      relevant: ${{ steps.scope.outputs.relevant }}
-
-    steps:
-      - name: Harden the runner
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-            172.17.0.1
-          allowed-domains: |
-            github.com
-            api.github.com
-            codeload.github.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            *.blob.core.windows.net
-            *.githubapp.com
-            mise-versions.jdx.dev
-            nodejs.org
-            registry.npmjs.org
-            fonts.googleapis.com
-            fonts.gstatic.com
-            mcr.microsoft.com
-            *.data.mcr.microsoft.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # What cannot change a single pixel of a single story. The list is far shorter than
-      # `bundle-budget`'s: stories never reach what that one measures, whereas everything a story
-      # renders from — `.storybook/*` and `*.stories.tsx` included — decides a picture here.
-      # `.github/**` and `scripts/**` are not listed either, because a change to this
-      # workflow or to how the comparison runs has to be compared.
-      - name: Decide whether the diff can reach a picture
-        id: scope
-        uses: ./.github/actions/diff-scope
-        with:
-          base-ref: ${{ github.base_ref }}
-          ignore: |
-            docs/*
-            *.md
-            .claude/*
-            .agents/*
-            .cursor/*
-            .gemini/*
-
   # One machine per slice of the story list. Not the verdict — `vrt` below is.
   vrt-shard:
-    needs: vrt-scope
-    if: needs.vrt-scope.outputs.relevant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -290,12 +243,10 @@ jobs:
         if: steps.vrt.outputs.status != 'success'
         run: exit 1
 
-  # **The verdict.** Runs on every pull request except a cancelled one, including the ones
-  # where every shard stood down, so that standing down is reported and not left to be guessed
-  # from a missing check. Holds no App secret, because it builds the
-  # comment body (header: the comparison and the comment are separate jobs).
+  # **The verdict.** Runs whatever the shards did, except in a cancelled run. Holds no App secret,
+  # because it builds the comment body (header: the comparison and the comment are separate jobs).
   vrt:
-    needs: [vrt-scope, vrt-shard]
+    needs: vrt-shard
     # Not `always()`: reading a cancelled run as a failure is the condition's responsibility to
     # avoid (README.md, concurrency). A superseded run has no business leaving a red comment.
     if: '!cancelled()'
@@ -306,10 +257,8 @@ jobs:
 
     outputs:
       title: ${{ steps.verdict.outputs.title }}
-      # Standing down is a success for the comment: nothing is created on a quiet PR,
-      # and an earlier FAIL comment is overwritten by the stand-down body instead of
-      # being left beside a green check. Only a real failure has to be announced.
-      status: ${{ steps.verdict.outputs.status == 'failure' && 'failure' || 'success' }}
+      status: ${{ steps.verdict.outputs.status }}
+      report: ${{ steps.handover.outcome == 'success' && format('vrt-comment-{0}', github.run_attempt) || '' }}
 
     steps:
       - name: Harden the runner
@@ -343,18 +292,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise and the pinned tools
-        if: needs.vrt-scope.outputs.relevant == 'true'
         uses: ./.github/actions/setup-mise
         with:
           tools: core:node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
-        if: needs.vrt-scope.outputs.relevant == 'true'
         uses: ./.github/actions/setup-deps
 
       - name: Collect what the shards left behind
-        if: needs.vrt-scope.outputs.relevant == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: vrt-blob-*
@@ -362,7 +308,6 @@ jobs:
           merge-multiple: true
 
       - name: Collect the diff images
-        if: needs.vrt-scope.outputs.relevant == 'true'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -371,7 +316,6 @@ jobs:
           merge-multiple: true
 
       - name: Collect the log tails
-        if: needs.vrt-scope.outputs.relevant == 'true'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -383,7 +327,6 @@ jobs:
       # is what puts `report.json` and `report/` at the paths the config declares —
       # `scripts/vrt table|ids|orphans` and `baseline-retake.yaml` both read those paths.
       - name: Merge the shard reports into one
-        if: needs.vrt-scope.outputs.relevant == 'true'
         continue-on-error: true
         run: pnpm exec playwright merge-reports --config playwright.config.ts tmp/vrt/blob
 
@@ -394,36 +337,11 @@ jobs:
         id: verdict
         shell: bash
         env:
-          RELEVANT: ${{ needs.vrt-scope.outputs.relevant }}
-          SCOPE: ${{ needs.vrt-scope.result }}
           SHARDS: ${{ needs.vrt-shard.result }}
         run: |
           set -euo pipefail
 
           mkdir -p /tmp/vrt-comment
-
-          # Reading a run whose scope never resolved as "cannot reach a picture" reports green
-          # without ever looking at the diff. Stand down only when it ANSWERED that it cannot.
-          if [ "${SCOPE}" != "success" ]; then
-            echo 'title=## ❌ VRT: FAIL (scope could not be decided)' >> "$GITHUB_OUTPUT"
-            echo 'status=failure' >> "$GITHUB_OUTPUT"
-            echo '差分が絵に届くかを判定できませんでした。vrt-scope ジョブのログを見てください。' \
-              > /tmp/vrt-comment/vrt.log
-            : > /tmp/vrt-comment/vrt-notes.md
-            exit 0
-          fi
-
-          if [ "${RELEVANT}" != "true" ]; then
-            # A job that stood down still owes the pull request a verdict. Without this, the
-            # ❌ comment an earlier push produced stays beside a green check once the diff
-            # stops reaching a picture — README.md's "update the comment on success too"
-            # invariant, applied to standing down.
-            echo 'title=## ⏭️ VRT: SKIP (diff cannot reach a picture)' >> "$GITHUB_OUTPUT"
-            echo 'status=standdown' >> "$GITHUB_OUTPUT"
-            echo 'この PR の差分は絵に届かないため、比較していません。' > /tmp/vrt-comment/vrt.log
-            : > /tmp/vrt-comment/vrt-notes.md
-            exit 0
-          fi
 
           cat tmp/vrt/logs/*.log > /tmp/vrt-comment/vrt.log 2>/dev/null || true
 
@@ -506,7 +424,7 @@ jobs:
           `vrt-diff` artifact に期待 / 実際 / 差分の 3 枚と HTML レポートが入っています。
           意図した変更なら `baseline-retake` ラベルを付けてください。上の story だけを撮り直して push します。
 
-          - **ラベルは引き金ではありません。** VRT / E2E の完了時に読まれる条件なので、完了したあとに付けたなら再実行が要ります（`gh run rerun <run-id>`）
+          - **ラベルは引き金ではありません。** CI の完了時に読まれる条件なので、完了したあとに付けたなら CI の再実行が要ります（`gh run rerun <run-id>`）
           - **ラベルは撮り直しが置き場へ push した時点で外れます。** もう一度撮るには付け直してください
           - **撮り直しは承認ではありません。** 画素を見て `baseline-approve` を付けるのが承認です（`vrt/README.md` の "Retaking and approving are separate operations"）
 
@@ -552,10 +470,11 @@ jobs:
       # Handed to the commenting job through an artifact rather than a job output,
       # because the body is a file whose size is not bounded by the output limit.
       - name: Hand the comment body to the commenting job
+        id: handover
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vrt-comment
+          name: vrt-comment-${{ github.run_attempt }}
           path: /tmp/vrt-comment/
           retention-days: 1
           if-no-files-found: error
@@ -563,64 +482,3 @@ jobs:
       - name: Fail if a story changed
         if: steps.verdict.outputs.status == 'failure'
         run: exit 1
-
-  # Holds no secret beyond `GITHUB_TOKEN`, so the body it publishes cannot carry one.
-  vrt-comment:
-    if: always() && github.event_name == 'pull_request'
-    needs: vrt
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
-
-    steps:
-      - name: Harden the runner
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-            172.17.0.1
-          allowed-domains: |
-            github.com
-            api.github.com
-            codeload.github.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            *.blob.core.windows.net
-            *.githubapp.com
-            mise-versions.jdx.dev
-            nodejs.org
-            registry.npmjs.org
-            fonts.googleapis.com
-            fonts.gstatic.com
-            mcr.microsoft.com
-            *.data.mcr.microsoft.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Download the comment body
-        id: body
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: vrt-comment
-          path: /tmp/vrt-comment
-
-      - name: Comment the VRT result on PR
-        if: steps.body.outcome == 'success'
-        continue-on-error: true
-        uses: ./.github/actions/upsert-pr-comment
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- vrt-result -->'
-          status: ${{ needs.vrt.outputs.status }}
-          title: ${{ needs.vrt.outputs.title }}
-          body-file: /tmp/vrt-comment/vrt.log
-          notes-file: /tmp/vrt-comment/vrt-notes.md
-          details-summary: 'VRT の実行ログ'

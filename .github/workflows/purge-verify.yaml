@@ -22,17 +22,19 @@ name: Purge Verify
 # resolves every path literal in `e2e/**/*.spec.ts` against the routes that actually exist
 # under `src/app`, and it runs as part of `pnpm test:scripts` below — on the purged tree.
 #
-# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
+# On a pull request `ci.yaml` calls this after its light checks, whatever the diff is.
 
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out: `github.workflow` is the caller's name when `ci.yaml` calls this file, and a group
+  # shared with the caller would cancel it.
+  group: purge-verify-${{ github.ref }}
   cancel-in-progress: true
 
 # Select the CI environment file (env/.env.ci).

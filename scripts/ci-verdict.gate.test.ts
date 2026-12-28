@@ -17,31 +17,52 @@ const ROOT = resolve(import.meta.dirname, "..");
 const REPORTING = /^github\/codeql-action\/(analyze|upload-sarif)@/;
 
 type WorkflowStep = { readonly name?: string; readonly uses?: string };
+type Job = {
+  readonly name?: string;
+  readonly strategy?: unknown;
+  readonly uses?: string;
+  readonly steps?: readonly WorkflowStep[];
+};
+type Listed = Pick<Job, "name" | "strategy"> & {
+  readonly id: string;
+  readonly steps: readonly WorkflowStep[];
+};
 
 const STEPS = SCANS.flatMap(({ workflow, scan, report }) => [
   { workflow, ...scan },
   { workflow, ...report },
 ]);
 
-const workflows = listWorkflowFiles(ROOT)
-  .map((file) => {
+const definitions = new Map(
+  listWorkflowFiles(ROOT).map((file) => {
     const doc = parseWorkflowDocument(file, readFileSync(join(ROOT, file), "utf8"));
     const { root, jobs } = readWorkflowMaps(file, doc);
     const { on } = root.toJS(doc);
 
-    return {
+    return [
       file,
-      onPullRequest: startsOnPullRequest(on),
-      on,
-      jobs: jobs.items.map(({ key, value }) => {
-        const job = isMap(value) ? value.toJS(doc) : {};
-        const steps: readonly WorkflowStep[] = job.steps ?? [];
+      {
+        on,
+        jobs: jobs.items.map(({ key, value }) => ({
+          id: readJobId(file, key),
+          job: (isMap(value) ? value.toJS(doc) : {}) as Job,
+        })),
+      },
+    ];
+  }),
+);
 
-        return { id: readJobId(file, key), name: job.name, strategy: job.strategy, steps };
-      }),
-    };
-  })
-  .filter(({ onPullRequest }) => onPullRequest);
+/** run の job を並べる。呼ばれた側の job は、GitHub が付ける「呼ぶ job / 呼ばれた job」の名前で並べる。 */
+const jobsIn = (file: string, prefix = ""): readonly Listed[] =>
+  (definitions.get(file)?.jobs ?? []).flatMap(({ id, job }) =>
+    job.uses === undefined
+      ? [{ id: `${prefix}${id}`, name: job.name, strategy: job.strategy, steps: job.steps ?? [] }]
+      : jobsIn(job.uses.replace(/^\.\//, ""), `${prefix}${id} / `),
+  );
+
+const workflows = [...definitions]
+  .filter(([, { on }]) => startsOnPullRequest(on))
+  .map(([file, { on }]) => ({ file, on, jobs: jobsIn(file) }));
 
 describe("ci-verdict が前提にする workflow", () => {
   // ----- 正常系 -----
