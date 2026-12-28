@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   deliveryAction,
   isWindowId,
+  listedIssue,
+  matchIssues,
   parseCreateResponse,
   parseFailure,
-  parseIssuePages,
 } from "./delivery";
+import { INTEGRATION_NOTICE } from "./integration";
 import { renderObservation } from "./observation";
 
 function title(id: string): string {
@@ -27,13 +29,24 @@ describe("isWindowId", () => {
   });
 });
 
-describe("parseIssuePages", () => {
-  it("旧形式と観測ブロックを全ページから読み、PR と無関係なタイトルを除く", () => {
-    const result = parseIssuePages([
+describe("listedIssue", () => {
+  it.each([
+    null,
+    { number: 0, title: "無効", body: "" },
+    { number: 1.5, title: "無効", body: "" },
+    { number: 1, body: "" },
+    { number: 1, title: "無効", body: null },
+  ])("形が不明な issue を拒む", (issue) => {
+    expect(listedIssue.safeParse(issue).success).toBe(false);
+  });
+});
+
+describe("matchIssues", () => {
+  it("旧形式と観測ブロックを全ページから読み、無関係なタイトルを除く", () => {
+    const result = matchIssues([
       [
-        { number: 1, title: title("w1234"), body: null },
-        { number: 2, title: `別件 ${title("w2")}`, body: null },
-        { number: 3, title: title("w3"), body: body("w3"), pull_request: {} },
+        { number: 1, title: title("w1234"), body: "" },
+        { number: 2, title: `別件 ${title("w2")}`, body: "" },
       ],
       [
         { number: 4, title: "変更されたタイトル", body: body("w123") },
@@ -48,26 +61,23 @@ describe("parseIssuePages", () => {
   });
 
   it("空ページは正常な一覧として読む", () => {
-    expect(parseIssuePages([[]]).numbers.size).toBe(0);
+    expect(matchIssues([[]]).numbers.size).toBe(0);
+  });
+
+  it("統合が作った issue は、題や本文が窓を指していても数えない", () => {
+    const written = `${INTEGRATION_NOTICE}\n\n${body("w1")}`;
+    const result = matchIssues([[{ number: 7, title: title("w1"), body: written }]]);
+
+    expect(result.numbers.size).toBe(0);
+    expect(result.conflicts.size).toBe(0);
   });
 
   it("ページをまたいで同じ Issue 番号の窓 ID が変わった場合は両方を保留する", () => {
-    const result = parseIssuePages([
-      [{ number: 12, title: title("w1"), body: null }],
-      [{ number: 12, title: title("w2"), body: null }],
+    const result = matchIssues([
+      [{ number: 12, title: title("w1"), body: "" }],
+      [{ number: 12, title: title("w2"), body: "" }],
     ]);
     expect([...result.conflicts]).toEqual(["w1", "w2"]);
-  });
-
-  it.each([
-    { pages: [] },
-    { pages: [null] },
-    { pages: [[null]] },
-    { pages: [[{ number: 0, title: "無効", body: null }]] },
-    { pages: [[{ number: 1, body: null }]] },
-    { pages: [[{ number: 1, title: "無効", body: {} }]] },
-  ])("形が不明な一覧を未送信の根拠にしない", ({ pages }) => {
-    expect(() => parseIssuePages(pages)).toThrow(SyntaxError);
   });
 });
 
@@ -115,6 +125,15 @@ describe("parseCreateResponse", () => {
     ).toEqual({ kind: "created", issue: 7 });
   });
 
+  it("別の名前のリポジトリに作られた応答を、番号とともに見分ける", () => {
+    expect(
+      parseCreateResponse(
+        'HTTP/2 201 Created\n\n{"html_url":"https://github.com/another/r/issues/7"}',
+        "o/r",
+      ),
+    ).toEqual({ kind: "renamed", issue: 7 });
+  });
+
   it("確定したクライアントエラーだけを拒否として分類する", () => {
     expect(parseCreateResponse("HTTP/2 422 Unprocessable Entity\n\n{}", "o/r")).toEqual({
       kind: "rejected",
@@ -129,7 +148,7 @@ describe("parseCreateResponse", () => {
     "HTTP/2 403 Forbidden",
     "HTTP/2 201 Created\n\n{",
     "HTTP/2 201 Created\n\nnull",
-    'HTTP/2 201 Created\n\n{"html_url":"https://github.com/another/r/issues/7"}',
+    'HTTP/2 201 Created\n\n{"html_url":"https://example.com/o/r/issues/7"}',
   ])("作成結果を断定できない応答を保留する", (raw) => {
     expect(parseCreateResponse(raw, "o/r")).toEqual({ kind: "unknown" });
   });

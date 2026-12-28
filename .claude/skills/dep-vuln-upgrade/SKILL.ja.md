@@ -21,7 +21,7 @@
 
 - ユーザーが脆弱性の報告 —— `pnpm audit`、Trivy / OSV の所見、Dependabot alert、手書きの一覧 ——
   を貼り、指摘されたパッケージを塞ぎたいとき。
-- `.github/workflows/dependency-scan.yaml` の `dependency-audit` job が修正版のある high / critical で
+- `.github/workflows/dependency-and-secrets.yaml` の `dependency-audit` 検査が修正版のある high / critical で
   落ちたとき、または PR 上の OSV / Trivy の報告が、この変更で塞ぐべきものを名指ししたとき。
 - Dependabot のセキュリティ更新が単独では着地できないとき —— 修正が推移的依存で override が要る、
   または修正版がまだ公開経過のウィンドウの内側にある。
@@ -305,8 +305,8 @@ pnpm why <pkg> -r                                 # every resolution now at or a
 - **動かしたパッケージが `make api-gen` の経路に居るなら**、それを回して書き出したものを残す。
   `gen-drift` workflow は、生成物がそのターゲットの出力と違う PR を落とす。
 
-CI は、このスキルが触ったパスについて、PR 上で `dependency-scan.yaml`（Trivy fs の報告と、
-修正版のある high / critical で失敗する `make audit`）と `osv-scan.yaml` を実行する。
+CI は、このスキルが触ったパスについて、PR 上で `dependency-and-secrets.yaml`（Trivy fs と OSV の
+報告と、修正版のある high / critical で失敗する `make audit`）を実行する。
 Dependency Review が有効な場合は、PR が追加した依存関係に high / critical の脆弱性があると失敗する。
 実行された各チェックの結果を CI の報告どおりに伝える。major 更新の型検査とテストも CI が実行する。
 
