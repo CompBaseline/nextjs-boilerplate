@@ -66,7 +66,7 @@ type Story = StoryObj<typeof meta>;
 
 /** 既定。PC 幅で控えと内訳が横に並ぶ。 */
 export const Default: Story = {
-  args: { purchase: PURCHASE, reference: TOTAL_REFERENCE },
+  args: { notice: null, purchase: PURCHASE, reference: TOTAL_REFERENCE },
   globals: { viewport: { value: "desktop", isRotated: false } },
 };
 
@@ -78,12 +78,12 @@ export const Mobile: Story = {
 
 /** 参考換算額を引けなかった状態。円で見る操作が消える。 */
 export const WithoutReference: Story = {
-  args: { purchase: PURCHASE, reference: null },
+  args: { notice: null, purchase: PURCHASE, reference: null },
   globals: { viewport: { value: "desktop", isRotated: false } },
 };
 
 /** クーポンで値引きした購入。値引きの行は金額だけで、クーポンの中身は添えない。 */
 export const WithDiscount: Story = {
-  args: { purchase: DISCOUNTED_PURCHASE, reference: TOTAL_REFERENCE },
+  args: { notice: null, purchase: DISCOUNTED_PURCHASE, reference: TOTAL_REFERENCE },
   globals: { viewport: { value: "desktop", isRotated: false } },
 };

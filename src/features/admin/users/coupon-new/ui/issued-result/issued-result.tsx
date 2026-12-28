@@ -4,12 +4,16 @@ import Link from "next/link";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { CompletionHeading } from "@/components/patterns/submission-notice/completion-heading";
+import type { SubmissionCompletion } from "@/components/use-recorded-submission";
 
 import { ADMIN_USER_LIST_PATH } from "../../../../paths";
 import type { IssueSummaryRow } from "../../issue-summary";
 
 /** `IssuedResult` の props。 */
 export type IssuedResultProps = {
+  /** この報せが伝える成立。見えたときに記録する。 */
+  completion: SubmissionCompletion | null;
   /** 発行した相手の姓名。 */
   recipientName: string;
   /** 送ったときの復唱。発行後に空へ戻した入力からは作らない。 */
@@ -27,10 +31,21 @@ export type IssuedResultProps = {
  * @param props - {@link IssuedResultProps} を参照。
  * @see Storybook `Features/Admin/Users/CouponNew/IssuedResult`
  */
-export function IssuedResult({ onIssueAnother, recipientName, summary }: IssuedResultProps) {
+export function IssuedResult({
+  completion,
+  onIssueAnother,
+  recipientName,
+  summary,
+}: IssuedResultProps) {
   return (
     <div className="grid gap-4">
-      <FormFeedback title={`${recipientName} さんにクーポンを 1 枚発行しました`}>
+      <FormFeedback
+        title={
+          <CompletionHeading
+            completion={completion}
+          >{`${recipientName} さんにクーポンを 1 枚発行しました`}</CompletionHeading>
+        }
+      >
         <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
           {summary.map(({ detail, term }) => (
             <div className="contents" key={term}>

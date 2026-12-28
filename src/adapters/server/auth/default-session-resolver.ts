@@ -21,6 +21,7 @@ import type {
   SessionRecord,
   SessionResolver,
 } from "./session-resolver";
+import { TEST_ID_TOKEN_PREFIX } from "./test-session-record";
 
 /** ID Token の署名に許す方式。IdP が非対称鍵で署名する前提を、検証側からも固定する。 */
 const ID_TOKEN_ALGORITHMS = ["RS256", "ES256"];
@@ -372,7 +373,7 @@ export function createDefaultSessionResolver(deps: DefaultSessionResolverDeps): 
       if (
         record.source === "owned" ||
         record.source === "development" ||
-        (record.source === undefined && record.idToken.startsWith("test-id-token:"))
+        (record.source === undefined && record.idToken.startsWith(TEST_ID_TOKEN_PREFIX))
       )
         return null;
       const { endSessionEndpoint } = await resolveEndpoints();

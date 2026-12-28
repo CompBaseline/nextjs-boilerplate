@@ -5,11 +5,16 @@ import type { CouponIssueDraft } from "@/model/coupon/coupon-issue-draft";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toUserId, type UserId } from "@/model/user/user";
 
-import { readCouponDiscountValues } from "../../coupon-discount";
-import { readCouponScopeValues } from "../../coupon-scope";
+import { COUPON_DISCOUNT_FORM_NAMES, readCouponDiscountValues } from "../../coupon-discount";
+import { COUPON_SCOPE_FORM_NAMES, readCouponScopeValues } from "../../coupon-scope";
+import { formDataOf, recordedFieldsOf } from "../../recorded-fields";
 import { ISSUE_CONFIRMED_VALUE, ISSUE_FORM_NAMES } from "./form-names";
 import { ISSUE_TARGET_LOST_MESSAGE, type IssueCouponField } from "./form-state";
-import { type IssueOwnValues, toCouponIssueDraft } from "./issue-rules";
+import {
+  type CouponIssueDraftReading,
+  type IssueOwnValues,
+  toCouponIssueDraft,
+} from "./issue-rules";
 
 export type IssueFormParseResult =
   | {
@@ -39,6 +44,26 @@ function textOf(formData: FormData, name: string): string {
 }
 
 /**
+ * 発行する内容の欄を読む。
+ *
+ * @param formData - 送られた値
+ * @returns 発行する内容か、欄ごとの文言
+ */
+function readDraft(formData: FormData): CouponIssueDraftReading {
+  const own: IssueOwnValues = {
+    expiresAt: textOf(formData, ISSUE_FORM_NAMES.expiresAt),
+    usableFrom: textOf(formData, ISSUE_FORM_NAMES.usableFrom),
+    minPurchaseAmount: textOf(formData, ISSUE_FORM_NAMES.minPurchaseAmount),
+  };
+
+  return toCouponIssueDraft({
+    own,
+    discount: readCouponDiscountValues(formData),
+    scope: readCouponScopeValues(formData),
+  });
+}
+
+/**
  * 送られた発行の内容を読む。
  *
  * @remarks
@@ -58,16 +83,7 @@ export function parseIssueForm(formData: FormData): IssueFormParseResult {
     return { ok: false, recipient, formError: ISSUE_TARGET_LOST_MESSAGE };
   }
 
-  const own: IssueOwnValues = {
-    expiresAt: textOf(formData, ISSUE_FORM_NAMES.expiresAt),
-    usableFrom: textOf(formData, ISSUE_FORM_NAMES.usableFrom),
-    minPurchaseAmount: textOf(formData, ISSUE_FORM_NAMES.minPurchaseAmount),
-  };
-  const reading = toCouponIssueDraft({
-    own,
-    discount: readCouponDiscountValues(formData),
-    scope: readCouponScopeValues(formData),
-  });
+  const reading = readDraft(formData);
 
   if (!reading.ok) {
     const fieldErrors: FieldErrors<IssueCouponField> = Object.fromEntries(
@@ -78,4 +94,44 @@ export function parseIssueForm(formData: FormData): IssueFormParseResult {
   }
 
   return { ok: true, recipient, draft: reading.draft, idempotencyKey: idempotencyKey.data };
+}
+
+/** 記録に残す項目。値が空の項目は残さない。 */
+const RECORDED_FIELDS: readonly string[] = [
+  ISSUE_FORM_NAMES.userId,
+  ISSUE_FORM_NAMES.expiresAt,
+  ISSUE_FORM_NAMES.usableFrom,
+  ISSUE_FORM_NAMES.minPurchaseAmount,
+  ...Object.values(COUPON_DISCOUNT_FORM_NAMES),
+  ...Object.values(COUPON_SCOPE_FORM_NAMES),
+];
+
+/**
+ * 送信の記録に残す、宛先と発行する内容の項目を取り出す。
+ *
+ * @param formData - 確認の form が送った値
+ * @returns 項目の名前と値
+ */
+export function issueContentOf(
+  formData: FormData,
+): readonly (readonly [name: string, value: string])[] {
+  return recordedFieldsOf(formData, RECORDED_FIELDS);
+}
+
+/**
+ * 送信の記録から、宛先と発行する内容を読む。
+ *
+ * @param content - 記録した項目
+ * @returns 宛先と発行する内容。読めなければ null
+ */
+export function parseIssueContent(
+  content: readonly (readonly [name: string, value: string])[],
+): { readonly recipient: UserId; readonly draft: CouponIssueDraft } | null {
+  const formData = formDataOf(content);
+  const recipient = z.uuid().safeParse(formData.get(ISSUE_FORM_NAMES.userId));
+  const reading = readDraft(formData);
+
+  return recipient.success && reading.ok
+    ? { recipient: toUserId(recipient.data), draft: reading.draft }
+    : null;
 }

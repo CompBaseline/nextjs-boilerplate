@@ -66,6 +66,8 @@ export function AlertDialogOverlay({
  * `AlertDialogDescription` を添え、不要な場合は `aria-describedby={undefined}` を明示する。
  * どちらも無いと Radix が警告する。
  *
+ * 画面より高くなる内容は、本体の中で送れる。
+ *
  * 閉じると、開いたときに focus があった要素へ focus を戻す（消えていれば、focus を受けられる最も
  * 近い祖先へ）。`onCloseAutoFocus` で `preventDefault()` すれば、戻し先は呼び出し側が決める。
  *
@@ -84,7 +86,7 @@ export function AlertDialogContent({
       <AlertDialogOverlay />
       <Primitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-lg border border-border bg-background p-6 text-foreground shadow-lg",
           className,
         )}
         data-slot="alert-dialog-content"

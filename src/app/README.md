@@ -31,6 +31,9 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **Assembly shared by several error boundaries** (`boundary-feedback.ts`). The one place that turns a failure a boundary received into a displayable shape and
   a retry link, and the only place that handles failures from mismatched versions ([docs/rules.md](../../docs/rules.md#forms)).
   Written per boundary, that handling goes stale in one place only. Tests are treated as `unit`
+- **The boundary that takes a content failure inside the screen** (`content-boundary.tsx`). Used where something outside the content,
+  such as the record of a submission and its notice, must stay; `error.tsx` would replace the whole screen. Tests are treated as
+  `component`
 - **The principal assertion shared by a section's Server Actions** (`<section>/assert-<role>.ts`). Each action checks the principal
   again at its own entry point, and written per `actions.ts` only one copy moves. It sits in this layer because only `app` and
   `adapters` can take `adapters/server/auth` (the shape it shares is under *Operations*). Tests are treated as `unit`

@@ -1,3 +1,4 @@
+import { UnsecuredJWT } from "jose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_ROLE } from "@/model/session";
 import {
@@ -9,6 +10,7 @@ import {
   getAccessToken,
   getAuthRedirectOrigin,
   getRegistrationAccessToken,
+  identifyPerson,
   matchesLocalAuthOrigin,
   ownedSignInEnabled,
   prepareBrowserAttempt,
@@ -24,6 +26,7 @@ import {
 import { CookieTooLargeError } from "./session-cookie";
 import * as attempts from "./sign-in-attempt";
 
+const sessionSecret = vi.hoisted(() => vi.fn());
 const localSignIn = vi.hoisted(() => vi.fn()); // sample:line
 
 const cookieStore = vi.hoisted(() => ({
@@ -46,6 +49,7 @@ vi.mock("./resolver", () => ({ getSessionResolver: () => resolver }));
 vi.mock("@/config/auth/auth.server", () => ({
   getAuthConfig: () => ({
     redirectUri: "http://localhost:3000/api/auth/callback",
+    sessionSecret: sessionSecret(),
     localSignIn: localSignIn(), // sample:line
   }),
 }));
@@ -66,6 +70,7 @@ const transaction = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionSecret.mockReset().mockReturnValue("session-secret");
   localSignIn.mockReset(); // sample:line
   cookieStore.get.mockReset().mockReturnValue(undefined);
   cookieStore.delete.mockReset();
@@ -110,6 +115,107 @@ function beginLocal(stage: "running" | "federation" = "running") {
   }));
   return binding;
 }
+
+describe("identifyPerson", () => {
+  const signInAs = (over: object = {}) => {
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    resolver.restore.mockResolvedValue({ ...record, ...over });
+  };
+  const issuedBy = (issuer: string) => ({
+    idToken: new UnsecuredJWT({}).setIssuer(issuer).encode(),
+  });
+  const referenceFor = async (over: object) => {
+    signInAs(over);
+    const person = await identifyPerson();
+    if (person.kind !== "identified") throw new Error(`照合値がありません: ${person.kind}`);
+
+    return person.reference;
+  };
+
+  // ----- 正常系 -----
+  it("同じ発行者の同じ人は、トークンが新しくなっても同じ照合値にする", async () => {
+    const first = await referenceFor(issuedBy("https://idp.example.test"));
+    const again = await referenceFor({
+      ...issuedBy("https://idp.example.test"),
+      accessToken: "renewed",
+    });
+
+    expect(again).toBe(first);
+    expect(first).toMatch(/^[\w-]{22}$/);
+  });
+
+  it("識別子が同じでも、発行者が違えば別の照合値にする", async () => {
+    expect(await referenceFor(issuedBy("https://a.example.test"))).not.toBe(
+      await referenceFor(issuedBy("https://b.example.test")),
+    );
+  });
+
+  it("発行者が同じでも、識別子が違えば別の照合値にする", async () => {
+    const issued = issuedBy("https://idp.example.test");
+
+    expect(await referenceFor(issued)).not.toBe(
+      await referenceFor({ ...issued, session: { ...session, userId: "user-2" } }),
+    );
+  });
+
+  it("封の秘密が違えば、別の照合値にする", async () => {
+    const issued = issuedBy("https://idp.example.test");
+    const before = await referenceFor(issued);
+    sessionSecret.mockReturnValue("another-secret");
+
+    expect(await referenceFor(issued)).not.toBe(before);
+  });
+
+  // sample:begin
+  it("ID Token を JWT で持たないログインも、記録の発行者で照合値を作る", async () => {
+    const binding = beginLocal();
+    attempts.advanceSessionBinding(binding, "running", "active");
+    const ownedBy = async (issuer: string) => {
+      resolver.restore.mockResolvedValue({
+        ...record,
+        source: "owned",
+        issuer,
+        idToken: "",
+        binding,
+      });
+
+      return identifyPerson();
+    };
+    const first = await ownedBy("https://owned.example.test");
+
+    expect(first).toMatchObject({ kind: "identified" });
+    expect(await ownedBy("https://owned.example.test")).toEqual(first);
+    expect(await ownedBy("https://other.example.test")).not.toEqual(first);
+  });
+  // sample:end
+
+  it("IdP を通さない検証用のログインも、人を言い切れる", async () => {
+    signInAs({ idToken: "test-id-token:user-1" });
+
+    expect(await identifyPerson()).toMatchObject({ kind: "identified" });
+  });
+
+  // ----- 異常系 -----
+  it("cookie が無ければ、ログインしていないとする", async () => {
+    expect(await identifyPerson()).toEqual({ kind: "signed-out" });
+  });
+
+  it("登録の途中の身元は、ログインしていないとする", async () => {
+    signInAs({ session: { ...session, role: null } });
+
+    expect(await identifyPerson()).toEqual({ kind: "signed-out" });
+  });
+
+  it.each([
+    ["JWT として読めない", "id-token"],
+    ["発行者を持たない", new UnsecuredJWT({}).encode()],
+    ["発行者が空の", new UnsecuredJWT({}).setIssuer("").encode()],
+  ])("%s ID Token では、誰かを言い切らない", async (_, idToken) => {
+    signInAs({ idToken });
+
+    expect(await identifyPerson()).toEqual({ kind: "unidentified" });
+  });
+});
 
 describe("verifySession", () => {
   // ----- 正常系 -----

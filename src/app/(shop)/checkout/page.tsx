@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
 
+import { readView } from "@/adapters/server/submission-record/submission-record";
+import { ORDER } from "@/app/recorded-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -10,9 +11,17 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { CheckoutConfirmPageContent } from "@/features/checkout/confirm/page-content";
+import { OrderRecord } from "@/features/checkout/confirm/ui/order-record/order-record";
 import { CheckoutConfirmSkeleton } from "@/features/checkout/confirm/ui/skeleton/skeleton";
 import { CHECKOUT_PATH } from "@/features/checkout/facade/paths/paths";
+import { endOrderAction, reserveOrderAction, sendOrderAction } from "./actions";
 import { CheckoutContentBoundary } from "./content-boundary";
+
+const ORDER_ACTIONS = {
+  reserve: reserveOrderAction,
+  send: sendOrderAction,
+  end: endOrderAction,
+} as const;
 
 export const metadata: Metadata = {
   title: "購入確認",
@@ -30,15 +39,19 @@ async function CheckoutConfirmContent() {
 }
 
 /**
- * 確定の送信を残す境界を、要求ごとに描く。
+ * 購入の記録と、確定の送信を残す境界を、要求ごとに描く。
  *
  * @remarks
- * `connection()` を待つのは、冪等キーを静的に配る HTML に焼き込まないためです。
+ * 要求ごとの値（記録の cookie）を先に読むので、冪等キーは静的に配る HTML に焼き込まれません。
  */
 async function CheckoutSubmission({ children }: { children: ReactNode }) {
-  await connection();
+  const opened = await readView(ORDER);
 
-  return <CheckoutContentBoundary>{children}</CheckoutContentBoundary>;
+  return (
+    <OrderRecord actions={ORDER_ACTIONS} opened={opened} operation={ORDER.name}>
+      <CheckoutContentBoundary actions={ORDER_ACTIONS}>{children}</CheckoutContentBoundary>
+    </OrderRecord>
+  );
 }
 
 /**

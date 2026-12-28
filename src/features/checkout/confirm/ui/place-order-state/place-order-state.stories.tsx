@@ -1,18 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactNode } from "react";
-import { mocked, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { placeOrderAction } from "../../../actions";
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import type { PlaceOrderFormState } from "../../../form-state";
-import {
-  PlaceOrderSubmission,
-  usePlaceOrderSubmission,
-} from "../place-order-submission/place-order-submission";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import {
   PlaceOrderError,
   PlaceOrderSubmit,
@@ -123,9 +120,9 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <PlaceOrderSubmission>
+      <OrderStage>
         <div className="max-w-md">{Story()}</div>
-      </PlaceOrderSubmission>
+      </OrderStage>
     ),
   ],
 } satisfies Meta<typeof PlaceOrderStateProvider>;
@@ -145,7 +142,7 @@ export const Idle: Story = {};
  */
 export const Failed: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "在庫が変わったため確定できませんでした。" }),
     );
   },
@@ -163,7 +160,7 @@ export const Failed: Story = {
 /** 応答が返らず、注文が成立したか分からない状態。見出しは失敗と言い切らない。 */
 export const OutcomeOpen: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -184,7 +181,7 @@ export const OutcomeOpen: Story = {
 /** 結果が分からないまま送り直したが、カートを読めず注文を送れなかった状態。前回の結果は未確定のままなので、見出しも変わらない。 */
 export const UnsentAfterOpenOutcome: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction)
+    placeOrderAnswer
       .mockResolvedValue(
         failedActionState({
           formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
@@ -213,7 +210,7 @@ export const UnsentAfterOpenOutcome: Story = {
 /** 結果が分からないまま送り直し、409 が返った状態。前回の注文が処理中の場合とどちらとも読める文言を出す。 */
 export const ResendConflicted: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction)
+    placeOrderAnswer
       .mockResolvedValue(
         failedActionState({
           formError:
@@ -249,7 +246,7 @@ export const ContentChanged: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(() => Promise.resolve({ ...STOPPED }));
+    placeOrderAnswer.mockImplementation(() => Promise.resolve({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -269,7 +266,7 @@ export const ContentChangedWhileOutcomeOpen: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction)
+    placeOrderAnswer
       .mockImplementation(() => Promise.resolve({ ...STOPPED }))
       .mockResolvedValueOnce(
         failedActionState({
@@ -298,7 +295,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
     </Refetched>
   ),
   beforeEach: () => {
-    mocked(placeOrderAction)
+    placeOrderAnswer
       .mockImplementation(() => Promise.resolve({ ...STOPPED }))
       .mockResolvedValueOnce(NO_RESPONSE);
   },
@@ -318,7 +315,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
 export const RefetchFailedAfterChange: Story = {
   render: () => <RefetchFailed />,
   beforeEach: () => {
-    mocked(placeOrderAction).mockImplementation(() => Promise.resolve({ ...STOPPED }));
+    placeOrderAnswer.mockImplementation(() => Promise.resolve({ ...STOPPED }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

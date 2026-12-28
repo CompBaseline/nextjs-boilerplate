@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { CLAIM_CODE_FIELD } from "./form-names";
-import { parseClaimCouponForm } from "./parse-claim-form";
+import { claimCodeOf, claimContentOf, parseClaimCouponForm } from "./parse-claim-form";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
 
@@ -89,5 +89,23 @@ describe("parseClaimCouponForm", () => {
       ok: false,
       reason: "unreadable",
     });
+  });
+});
+
+describe("claimContentOf", () => {
+  // ----- 正常系 -----
+  it("前後の空白を落としたコードを、1 項目で残す", () => {
+    expect(claimContentOf("  Abc ")).toEqual([["code", "Abc"]]);
+  });
+});
+
+describe("claimCodeOf", () => {
+  // ----- 正常系 -----
+  it("残したコードを読み戻す", () => {
+    expect(claimCodeOf(claimContentOf("SPRING"))).toBe("SPRING");
+  });
+
+  it("コードの項目が無ければ、空文字列を返す", () => {
+    expect(claimCodeOf([["other", "SPRING"]])).toBe("");
   });
 });

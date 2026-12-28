@@ -3,6 +3,10 @@ test-requirement: unit
 coverage-exclusions:
   - "e2e/**/*.spec.ts"
   - "e2e/lib/test.ts"
+  # sample:begin
+  - "e2e/submissions/serve.ts"
+  - "e2e/submissions/test.ts"
+  # sample:end
 ---
 
 # e2e
@@ -138,6 +142,7 @@ subject.
 make e2e          # 主要ジャーニーを回し、画面の見た目を基準画像と比較する
 make e2e-maintenance  # 配信を止めた状態で起動し、停止の機構が成立することを確かめる
 make e2e-metadata # 索引させる設定で build して起動し、公開面が成立することを確かめる
+make e2e-submissions # 成立を数える受け手へ繋いで起動し、二重に成立しないことを確かめる # sample:line
 make e2e-update   # 画面の基準画像を撮り直す（置き場へ送るのは make baseline-push）
 make e2e-retake   # 撮り直して置き場へ送る（e2e-update → baseline-push）。手元から撮り直す入口
 make e2e-report   # 直前の実行の HTML レポートを開く
@@ -371,7 +376,7 @@ The watcher applies to every spec. Having each spec write it would make only the
 | Source | Counted | Not counted |
 | --- | --- | --- |
 | console error | Lines written by JavaScript (React's hydration mismatch is one) | Lines written by the browser itself (narration of subresource fetch failures) |
-| Exceptions during rendering | All | — |
+| Exceptions during rendering | All except the one on the right | WebKit's report that leaving the screen cut off a read by the router |
 | Network | 5xx and transport failures | Aborts (`net::ERR_ABORTED` and the like; the spelling varies by rendering engine) and 4xx |
 | CSP violations | All (`securitypolicyviolation`) | — |
 
@@ -596,8 +601,8 @@ The retake path is the same too. **The `baseline-retake` label retakes both stor
 store and one approval label, there is no reason to split only the retake in two. The scope is decided the
 same way: only the screens reported by E2E's report (artifact `e2e-report`) are retaken. **The reported set
 and the retaken set come from the same source** so that pixels the PR comment never showed do not silently
-enter the store; on a commit with no E2E report, not a single screen is retaken. Only when the 1:1
-correspondence fails does it fall to a full retake — because orphans do not disappear in a narrowed retake.
+enter the store; on a commit with no E2E report, not a single screen is retaken. When the 1:1
+correspondence fails, the orphans the report names are deleted and the screens without an image are captured. The scope does not widen.
 
 The relationship between retake and approval is also the same as at the story level — **retaking is not
 approval**. Details in [vrt/README.md](../vrt/README.md#retaking-and-approving-are-separate-operations).
@@ -637,8 +642,10 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
+| `submissions/` | That a submission does not complete twice. **Runs in a separate startup** connected to a receiver that counts completions, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | Build, startup, teardown. Per-screen Core Web Vitals (`make lighthouse`) ride on the same startup |
 
 ## Paths a spec points at must be real routes
@@ -662,8 +669,8 @@ where routes without declarations and declarations without a target both fail ([
 <!-- sample:begin -->
 ## What disappears when the bundled sample is purged
 
-**Only specs whose subject disappears together with the sample disappear.** There are thirteen, all in
-`journeys/`.
+**Only specs whose subject disappears together with the sample disappear.** There are thirteen in
+`journeys/`, and everything in `submissions/`.
 
 | spec | Why it disappears |
 | --- | --- |
@@ -680,6 +687,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
 | `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
+| `submissions/` | The purchase, the coupon claim and the two coupon issues it submits are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry
