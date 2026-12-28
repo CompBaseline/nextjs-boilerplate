@@ -88,12 +88,15 @@ describe("DeliveryListCard", () => {
     expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[1]?.code]);
   });
 
-  it("成立すると配達確認の見出しを出す", async () => {
+  it("成立すると、確認した注文の番号を添えて配達確認の見出しを出す", async () => {
+    const code = SHIPPED_PURCHASES[1]?.code ?? "";
+    deliverAction.mockResolvedValue(succeededActionState({ purchaseCode: code }));
     render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
 
-    await userEvent.click(deliverActionAt(0));
+    await userEvent.click(deliverActionAt(1));
 
     expect(await screen.findByText("配達を確認しました")).toBeVisible();
+    expect(screen.getByText(`注文 ${code} を配達済みにしました。`)).toBeVisible();
   });
 
   it("配達を待っている注文が無ければ、その旨を述べる", () => {

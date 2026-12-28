@@ -12,7 +12,7 @@ import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import type { ProductFormState } from "../form-state";
+import type { UpdateProductAction } from "../form-state";
 import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "../form-state";
 import { AdminProductEditView } from "./view";
 
@@ -82,7 +82,7 @@ const SAVED_IMAGES = [{ imagePath: "products/saved.png", url: "/saved.png" }];
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
 
-function renderView(updateAction: () => Promise<ProductFormState> = idle) {
+function renderView(updateAction: UpdateProductAction = idle) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductEditView
@@ -123,8 +123,8 @@ describe("AdminProductEditView", () => {
     expect(screen.queryByLabelText("在庫数")).not.toBeInTheDocument();
   });
 
-  it("続けて送っても 1 回だけ更新し、応答の後はもう一度送れる", async () => {
-    const update = vi.fn(idle);
+  it("続けて送っても、読み込んだ版と商品名で 1 回だけ更新し、応答の後はもう一度送れる", async () => {
+    const update = vi.fn<UpdateProductAction>(idle);
     const { container } = renderView(update);
     const form = container.querySelector("form");
 
@@ -138,6 +138,12 @@ describe("AdminProductEditView", () => {
     await act(async () => form?.requestSubmit());
 
     expect(update).toHaveBeenCalledTimes(2);
+    expect(
+      update.mock.calls.map(([, formData]) => [formData.get("version"), formData.get("name")]),
+    ).toEqual([
+      ["4", "ワイヤレスイヤホン"],
+      ["4", "ワイヤレスイヤホン"],
+    ]);
   });
 
   it("読み込んだ時点の版を送信へ載せる", () => {

@@ -111,7 +111,7 @@ describe("DispatchGroupCard", () => {
     expect(screen.queryByRole("button", { name: /発送しています…/ })).not.toBeInTheDocument();
   });
 
-  it("2 件を送る間も、残りの行とまとめる操作は押せて、残りだけを送る", async () => {
+  it("2 件を送る間も、残りの行とまとめる操作は押せて、まとめると残りだけを送り、すべて進行中になる", async () => {
     const { promise, resolve } = Promise.withResolvers<ShipmentState>();
     shipAction.mockReturnValueOnce(promise);
     render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
@@ -123,12 +123,18 @@ describe("DispatchGroupCard", () => {
     const marked = [first, second, third, bulk].map((button) =>
       button?.getAttribute("aria-disabled"),
     );
-    const blocked = [third, bulk].map((button) => button?.hasAttribute("disabled"));
+    const blocked = [first, third, bulk].map((button) => button?.hasAttribute("disabled"));
+    const focused = document.activeElement;
     await userEvent.click(bulk);
+    const markedAfterBulk = [first, second, third, bulk].map((button) =>
+      button?.getAttribute("aria-disabled"),
+    );
     await act(async () => resolve(succeededActionState({ shipped: 1, refused: 0 })));
 
     expect(marked).toEqual(["true", "true", null, null]);
-    expect(blocked).toEqual([false, false]);
+    expect(blocked).toEqual([false, false, false]);
+    expect(focused).toBe(first);
+    expect(markedAfterBulk).toEqual(["true", "true", "true", "true"]);
     expect(submittedCodes(2)).toEqual([MULTI_PURCHASE_GROUP.purchases[2]?.code]);
     expect(shipAction).toHaveBeenCalledTimes(3);
   });
@@ -165,6 +171,17 @@ describe("DispatchGroupCard", () => {
 
     expect(screen.queryByRole("button", { name: "この便をまとめて発送" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "発送する" })).toBeVisible();
+  });
+
+  it("注文が 2 件の便では、まとめる操作から両方を送る", async () => {
+    const purchases = MULTI_PURCHASE_GROUP.purchases.slice(0, 2);
+    render(
+      <DispatchGroupCard group={{ ...MULTI_PURCHASE_GROUP, purchases }} shipAction={shipAction} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+
+    expect(submittedCodes(0)).toEqual(purchases.map(({ code }) => code));
   });
 
   it("途中まで通った送信を、通った件数と通らなかった件数の両方で伝える", async () => {
