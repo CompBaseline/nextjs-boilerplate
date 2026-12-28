@@ -822,14 +822,11 @@ jobs:
       - name: Pass without reading the other checks
         run: echo 'This check reads nothing here. Read the others with make ci-verdict before a merge.'
       # boilerplate-only:replace-with
-      # = - name: Setup mise and the pinned tools
+      # = - name: Set up the pinned Node
       # =   uses: ./.github/actions/setup-mise
       # =   with:
-      # =     tools: core:node aqua:pnpm/pnpm
+      # =     tools: core:node
       # =     github-token: ${{ secrets.GITHUB_TOKEN }}
-      # =
-      # = - name: Install dependencies
-      # =   uses: ./.github/actions/setup-deps
       # =
       # = - name: Wait for the other checks and gather one verdict
       # =   env:
@@ -838,5 +835,5 @@ jobs:
       # =     PR_NUMBER: ${{ github.event.pull_request.number }}
       # =     HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # =     HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-      # =   run: pnpm exec tsx scripts/ci-gate
+      # =   run: node scripts/ci-gate/index.ts
       # boilerplate-only:replace-end

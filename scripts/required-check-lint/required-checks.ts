@@ -304,7 +304,7 @@ function readNeeds(needs: unknown): string[] | null {
 }
 
 /** 全体の結論を出す script の呼び出し。 */
-const GATE_COMMAND = /\btsx (?:\.\/)?scripts\/ci-gate(?:\/index\.ts)?(?=\s|$)/;
+const GATE_COMMAND = /\b(?:node|tsx) (?:\.\/)?scripts\/ci-gate(?:\/index\.ts)?(?=\s|$)/;
 
 /**
  * job の step が、全体の結論を出す script を走らせるか。

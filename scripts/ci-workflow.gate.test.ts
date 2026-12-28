@@ -755,7 +755,7 @@ describe("ci.yaml の ci-gate", () => {
         HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
         HEAD_BRANCH: `\${{ github.event.pull_request.head.ref }}`,
       },
-      run: "pnpm exec tsx scripts/ci-gate",
+      run: "node scripts/ci-gate/index.ts",
     });
   });
 });
