@@ -36,6 +36,8 @@ export type MeasurementVerdict = {
   readonly pending: readonly Run[];
   /** 付いたのに、答える計測の実行がまだ一覧に無いラベル。外れていても挙げる。 */
   readonly missing: readonly string[];
+  /** 判定に使った計測の実行。 */
+  readonly judged: readonly Run[];
 };
 
 /**
@@ -46,17 +48,6 @@ export type MeasurementVerdict = {
  */
 export function wasAsked({ attached, since }: MeasurementRequest): boolean {
   return attached || since !== null;
-}
-
-/**
- * 計測の実行だけを取り出す。
- *
- * @param runs - 実行の一覧
- * @returns ラベルが始める workflow の実行
- */
-export function onlyMeasurements(runs: readonly Run[]): Run[] {
-  const workflows = new Set(MEASUREMENTS.values());
-  return runs.filter(({ path }) => workflows.has(path.replace(/@.*$/, "")));
 }
 
 /**
@@ -144,8 +135,8 @@ export function judgeMeasurements(
 ): MeasurementVerdict {
   const verdicts = requests.map((request) => {
     const own = runs.filter((run) => run.path.split("@")[0] === request.workflow);
-    const { failed, pending } = judgeRuns(own, self, pullRequest);
-    if (!wasAsked(request)) return { failed, pending: [], missing: [] };
+    const { failed, pending, judged } = judgeRuns(own, self, pullRequest);
+    if (!wasAsked(request)) return { failed, pending: [], missing: [], judged };
 
     const { label, since } = request;
     const answers = own.filter(
@@ -166,6 +157,7 @@ export function judgeMeasurements(
       failed: failed.filter((run) => !yielded(run)),
       pending,
       missing: answers.length === 0 ? [label] : [],
+      judged,
     };
   });
 
@@ -173,5 +165,6 @@ export function judgeMeasurements(
     failed: verdicts.flatMap(({ failed }) => failed),
     pending: verdicts.flatMap(({ pending }) => pending),
     missing: verdicts.flatMap(({ missing }) => missing),
+    judged: verdicts.flatMap(({ judged }) => judged),
   };
 }

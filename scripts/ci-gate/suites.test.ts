@@ -75,6 +75,7 @@ describe("isWhole", () => {
   it.each([
     ["件数より少ない", [pageOf(3, 1, 2)]],
     ["重なりがある", [pageOf(3, 1, 2), pageOf(3, 2)]],
+    ["重なりを除いた数だけが件数と同じ", [pageOf(2, 1, 2, 2)]],
     ["1 ページだけ件数が違う", [pageOf(2, 1), pageOf(3, 2)]],
   ])("%sなら false", (_name, pages) => {
     expect(isWhole(pages)).toBe(false);

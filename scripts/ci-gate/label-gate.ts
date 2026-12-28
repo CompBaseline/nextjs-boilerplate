@@ -4,7 +4,6 @@ import {
   judgeMeasurements,
   type LabelChange,
   type MeasurementRequest,
-  onlyMeasurements,
   parseChangesPage,
   parseLabels,
   readRequests,
@@ -63,8 +62,14 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
     const requests = await untilRead(() => readLabels(subject.pullRequest, session), session);
     const { pauses } = session;
     const listing = await readCompleteListing(subject, session);
+    // 途中で待つと、その間に付いたラベルを知らないまま結論を出してしまう。
+    if (session.pauses !== pauses) {
+      settled = null;
+      continue;
+    }
+
     const { runs } = listing;
-    const { failed, pending, missing } = judgeMeasurements(
+    const { failed, pending, missing, judged } = judgeMeasurements(
       runs,
       listing.self,
       subject.pullRequest,
@@ -81,8 +86,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
     const unsettled =
       unanswered.length > 0
         ? unanswered
-        : await readMismatches(subject.headSha, listing, onlyMeasurements(runs), session);
-    // 途中で待つと、その間に付いたラベルを知らないまま緑にしてしまう。
+        : await readMismatches(subject.headSha, listing, judged, session);
     if (session.pauses !== pauses) {
       settled = null;
       continue;

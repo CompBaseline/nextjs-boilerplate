@@ -45,11 +45,11 @@ export function parseSuitesPage(body: string): SuitesPage {
  * check suite の一覧に、欠けと重なりが無いか。
  *
  * @param pages - 読んだ順のページ
- * @returns どのページの件数も、重なりを除いて読んだ数と同じなら true
+ * @returns 重なりが無く、どのページの件数も読んだ数と同じなら true
  */
 export function isWhole(pages: readonly SuitesPage[]): boolean {
-  const ids = new Set(pages.flatMap((page) => page.ids));
-  return pages.every(({ total }) => total === ids.size);
+  const ids = pages.flatMap((page) => page.ids);
+  return new Set(ids).size === ids.length && pages.every(({ total }) => total === ids.length);
 }
 
 /**

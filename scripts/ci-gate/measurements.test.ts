@@ -5,7 +5,6 @@ import {
   type LabelChange,
   MEASUREMENTS,
   type MeasurementRequest,
-  onlyMeasurements,
   parseChangesPage,
   parseLabels,
   readRequests,
@@ -148,17 +147,6 @@ describe("readRequests", () => {
   });
 });
 
-describe("onlyMeasurements", () => {
-  // --- 正常系 -------------------------------------------------------
-
-  it("ref が付いていても、計測の実行だけを残す", () => {
-    const a11y = run({ path: `${A11Y}@refs/pull/42/merge` });
-    const lighthouse = run({ path: LIGHTHOUSE });
-
-    expect(onlyMeasurements([SELF, a11y, lighthouse])).toEqual([a11y, lighthouse]);
-  });
-});
-
 describe("wasAsked", () => {
   // --- 正常系 -------------------------------------------------------
 
@@ -173,8 +161,11 @@ describe("wasAsked", () => {
 });
 
 describe("judgeMeasurements", () => {
-  const judge = (runs: Run[], ...requests: MeasurementRequest[]) =>
-    judgeMeasurements([SELF, ...runs], SELF, PULL_REQUEST, requests);
+  const judge = (runs: Run[], ...requests: MeasurementRequest[]) => {
+    const all = [SELF, ...runs];
+    const { failed, pending, missing } = judgeMeasurements(all, SELF, PULL_REQUEST, requests);
+    return { failed, pending, missing };
+  };
   const CLEAR = { failed: [], pending: [], missing: [] };
   const detached = request({ attached: false, since: 100 });
 
@@ -206,6 +197,19 @@ describe("judgeMeasurements", () => {
     const newer = run({ id: 2, runNumber: 2, conclusion: null, pullRequests: [] });
 
     expect(judge([newer, cancelled], request())).toEqual({ ...CLEAR, pending: [newer] });
+  });
+
+  it.each([
+    ["ラベルが付いていても", request()],
+    ["ラベルが無くても", request({ attached: false, since: null })],
+  ])("%s、この PR の計測だけを、判定に使ったものとして挙げる", (_name, asked) => {
+    const own = run();
+    const lint = run({ id: 2, path: ".github/workflows/lint.yaml" });
+    const other = run({ id: 3, pullRequests: [99] });
+
+    expect(judgeMeasurements([own, lint, other], SELF, PULL_REQUEST, [asked]).judged).toEqual([
+      own,
+    ]);
   });
 
   it("ほかの workflow の失敗は見ない", () => {

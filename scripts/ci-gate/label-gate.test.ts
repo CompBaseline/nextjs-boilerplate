@@ -372,9 +372,27 @@ describe("runLabelGate", () => {
     });
   });
 
-  it("計測でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
-    const lint = raw({ id: 3, path: ".github/workflows/lint.yaml", conclusion: "neutral" });
-    const ports = world({ runs: [lint] });
+  it("実行の一覧を読む間に待ったら、古いラベルで赤にせず、読み直す", async () => {
+    const cancelled = raw({ created_at: BEFORE, conclusion: "cancelled" });
+    const ports = world({ runs: [cancelled] }, { ...asked, runs: [cancelled, DONE] });
+    let reads = 0;
+    const troubled: Ports = {
+      ...ports,
+      get: (path) => {
+        if (path === RUNS) reads += 1;
+        return path === RUNS && reads === 1 ? Promise.resolve(answer({}, 503)) : ports.get(path);
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, troubled)).resolves.toMatchObject({ passed: true });
+  });
+
+  it.each([
+    ["計測でない", { path: ".github/workflows/lint.yaml" }],
+    ["別の PR の計測の", { pull_requests: [{ number: 99 }] }],
+  ])("%s実行の結論が 2 つの一覧で違っても、待たない", async (_name, overrides) => {
+    const other = raw({ id: 3, conclusion: "neutral", ...overrides });
+    const ports = world({ runs: [other] });
     const ahead: Ports = {
       ...ports,
       get: async (path) => {
