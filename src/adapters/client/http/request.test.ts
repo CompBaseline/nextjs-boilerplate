@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
@@ -133,5 +134,23 @@ describe("request", () => {
     vi.stubGlobal("fetch", async () => new Response(stopped));
 
     await expect(request("/api/ping", schema)).rejects.toBe(thrown);
+  });
+
+  it("本文の途中で通信が切れた失敗に、届いた分の本文を載せない", async () => {
+    const received = "届いた分の本文";
+    const chunks = [new TextEncoder().encode(received)];
+    const cut = new ReadableStream({
+      pull(body) {
+        const chunk = chunks.pop();
+        if (chunk === undefined) body.error(new TypeError("切断"));
+        else body.enqueue(chunk);
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response(cut));
+
+    const error = await request("/api/ping", schema).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(inspect(error, { depth: null })).not.toContain(received);
   });
 });
