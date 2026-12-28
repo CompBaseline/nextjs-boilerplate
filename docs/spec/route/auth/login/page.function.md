@@ -54,8 +54,13 @@ attempt. Logout invalidates the current attempt and prevents a delayed result fr
 to the site. Logout ends the provider's browser session when the active authentication used federation.
 
 **Configuration determines the available actions.** The owned form is available when the local backend connection is configured.
-An existing session can be continued or ended via POST. The login-result redirect to this screen carries only a fixed notice and a
-validated return destination. The local federation form submission also carries the identifier of the current form.
+An existing session can be continued through a link that keeps the return destination as it is, or ended via POST. The login-result
+redirect to this screen carries only a fixed notice and a validated return destination. The local federation form submission also
+carries the identifier of the current form.
+
+**A sign-in the browser cannot store ends with a notice.** When the sign-in state exceeds what a browser stores in one cookie, the
+user returns to this screen with a notice that the sign-in could not be completed. The return destination falls back to `/`: it is
+part of that state, so keeping it could repeat the same failure. The size and the cause are recorded, not shown.
 
 ## Search Indexing
 

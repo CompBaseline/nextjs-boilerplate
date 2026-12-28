@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { unavailableLoginPath } from "./login-notice";
+import { notSavedLoginPath, unavailableLoginPath } from "./login-notice";
 
 describe("unavailableLoginPath", () => {
   // ----- 正常系 -----
@@ -17,5 +17,12 @@ describe("unavailableLoginPath", () => {
     expect(unavailableLoginPath("https://evil.test/steal")).toBe(
       "/login?returnUrl=%2F&error=unavailable",
     );
+  });
+});
+
+describe("notSavedLoginPath", () => {
+  // ----- 正常系 -----
+  it("保存できなかった理由を載せ、戻り先は出発点にする", () => {
+    expect(notSavedLoginPath()).toBe("/login?returnUrl=%2F&error=not-saved");
   });
 });

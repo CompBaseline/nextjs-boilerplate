@@ -8,7 +8,7 @@
 
 ## 受け入れるもの
 
-- 認証を始める操作と、そこへ至った理由（未認証で弾かれた、ログアウト直後、始められずに戻された）の提示
+- 認証を始める操作と、そこへ至った理由（未認証で弾かれた、ログアウト直後、始められずに、または完了できずに戻された）の提示
 - この画面ではアカウントを作らないことの説明。どの IdP を繋いでも真である範囲だけを書き、名前や環境ごとの案内は入れません
 - 認証後に戻る先の受け渡し
 
@@ -37,6 +37,7 @@
 | ログイン | 直接来た | `Features/Auth/LoginView/Default` |
 | | 保護ルートで弾かれた（戻り先つき） | `Features/Auth/LoginView/WithReturnUrl` |
 | | 認証を始められなかった | `Features/Auth/LoginView/Unavailable` |
+| | ログインの状態を保存できなかった | `Features/Auth/LoginView/NotSaved` |
 
 loading / empty / error の 3 つは持ちません。**取得が無いためです** —— 画面が出るのは case が
 確定した後で、待つものも、空になるものもありません。
@@ -47,10 +48,10 @@ loading / empty / error の 3 つは持ちません。**取得が無いためで
 
 | モジュール | 役割 |
 | --- | --- |
-| `login-view.tsx` | ログイン画面。認証を始める form と、始められなかったときの案内 |
+| `login-view.tsx` | ログイン画面。認証を始める form と、始められなかったときや完了できなかったときの案内 |
 | `read-login-notice.ts` | URL から案内する理由を読む（読む側） |
 | `facade/paths.ts` | 他の feature が指すための、この画面への行き先 |
-| `facade/login-notice.ts` | 案内の語彙と、始められなかったときの行き先（組む側）。**行き先を組むのは Route Handler**（`app/api/auth/login`）で、Route Handler が引けるのは feature の `facade/` だけ |
+| `facade/login-notice.ts` | 案内の語彙と、始められなかったときや完了できなかったときの行き先（組む側）。**行き先を組むのは Route Handler**（`app/api/auth/{login,callback}`）で、Route Handler が引けるのは feature の `facade/` だけ |
 
 ## 依存カーネル
 

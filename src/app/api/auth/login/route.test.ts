@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import {
   createBrowserAttempt,
   readBrowserAttempt,
@@ -14,6 +15,7 @@ const relayOwnedSignIn = vi.hoisted(() => vi.fn());
 vi.mock("@/adapters/server/auth/owned-sign-in", () => ({ relayOwnedSignIn }));
 // sample:end
 
+const logger = vi.hoisted(() => ({ warn: vi.fn() }));
 const startAuthorization = vi.hoisted(() => vi.fn());
 const storeTransaction = vi.hoisted(() => vi.fn());
 const ownedSignInEnabled = vi.hoisted(() => vi.fn());
@@ -28,6 +30,11 @@ vi.mock("@/adapters/server/auth/session", () => ({
   browserAttemptContext,
   matchesLocalAuthOrigin,
   storeTransaction,
+}));
+
+vi.mock("@/logging/logging.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/logging/logging.server")>()),
+  getLogger: () => logger,
 }));
 
 const transaction = {
@@ -236,6 +243,21 @@ describe("GET", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/login?returnUrl=%2F&error=unavailable");
+  });
+
+  it("一時状態をブラウザが保存できなければ、大きさを記録し、復帰先を持ち回らずログインへ戻す", async () => {
+    const tooLarge = new CookieTooLargeError("auth_tx", 4097);
+    storeTransaction.mockRejectedValue(tooLarge);
+
+    const response = await GET(
+      new Request("https://internal.example.test:3000/api/auth/login?returnUrl=%2Faccount"),
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2F&error=not-saved");
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith("ログインの状態を保存できませんでした", {
+      cause: String(tooLarge),
+    });
   });
 });
 
