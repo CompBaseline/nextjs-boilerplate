@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -32,8 +33,17 @@ const fixture = process.env.FIXTURE_831;
 const file = (name) => path.join(fixture, name);
 const args = process.argv.slice(2);
 if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== "github.com") process.exit(99);
+fs.appendFileSync(file("environments"), [process.env.GH_HOST, process.env.GH_PROMPT_DISABLED, process.env.GH_REPO ?? "-"].join(" ") + "\\n");
+if (process.env.GH_TOKEN !== "fixture") process.exit(98);
 const state = JSON.parse(fs.readFileSync(file("remote.json"), "utf8"));
-if (args.includes("GET")) {
+if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
+  if (fs.existsSync(file("deny-name"))) {
+    console.error("SECRET_TOKEN_AND_RAW_BODY");
+    process.exit(1);
+  }
+  const renamed = fs.existsSync(file("renamed"));
+  console.log(JSON.stringify({ full_name: renamed ? "example/renamed" : "Example/Mock-831" }));
+} else if (args.includes("GET")) {
   const prefix = "repos/example/mock-831/issues?state=all&sort=created&direction=asc&per_page=100&page=";
   const endpoint = args.at(-1);
   const page = Number(endpoint.slice(prefix.length));
@@ -46,6 +56,7 @@ if (args.includes("GET")) {
   console.log(JSON.stringify(state.filter((issue) => !issue.hidden).slice((page - 1) * 100, page * 100)));
 } else if (args.includes("POST")) {
   if (args.at(-1) !== "repos/example/mock-831/issues") process.exit(99);
+  if (args[args.indexOf("--input") + 1] !== "-") process.exit(97);
   const data = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!data.labels.includes("feedback")) process.exit(99);
   const id = /^\\[feedback\\] 開発の窓 (w[\\w-]+)/.exec(data.title)?.[1];
@@ -105,6 +116,7 @@ function setup() {
   const env = {
     ...process.env,
     FIXTURE_831: root,
+    GH_TOKEN: "fixture",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     // 未指定だと git はメールの既定値を DNS で求め、応答が無い環境では期限まで戻らない。
@@ -122,9 +134,10 @@ function setup() {
   for (const key of gitVariables) Reflect.deleteProperty(env, key);
 
   function git(...args: string[]) {
-    execFileSync("git", args, {
+    return execFileSync("git", args, {
       cwd: main,
       env,
+      encoding: "utf8",
       stdio: "pipe",
       timeout: 5_000,
       killSignal: "SIGKILL",
@@ -160,8 +173,8 @@ function setup() {
       writeFileSync(path.join(dir, String(name)), `${stamp}\n`);
     }
   }
-  function converse(id: string, ...messages: object[]) {
-    const cwd = realpathSync(main);
+  function converseIn(checkout: string, id: string, ...messages: object[]) {
+    const cwd = realpathSync(checkout);
     const claudeHome = path.join(realpathSync(root), "claude");
     const transcript = path.join(claudeHome, "projects", toProjectSlug(cwd), `${id}.jsonl`);
     Object.assign(env, { CLAUDE_CONFIG_DIR: claudeHome });
@@ -180,9 +193,12 @@ function setup() {
         .join("\n"),
     );
     writeFileSync(
-      path.join(main, "tmp/closed-loop/marks", id, "claude"),
+      path.join(cwd, "tmp/closed-loop/marks", id, "claude"),
       `session-a\n${transcript}\n`,
     );
+  }
+  function converse(id: string, ...messages: object[]) {
+    converseIn(main, id, ...messages);
   }
   function sender(cwd = main, ...args: string[]) {
     const result = spawnSync(
@@ -248,6 +264,7 @@ function setup() {
     addWorktree,
     mark,
     converse,
+    converseIn,
     sender,
     hook,
     status,
@@ -290,7 +307,7 @@ describe("閉じた作業窓の送出と復旧", { timeout }, () => {
     expect(second.status).toBe(0);
     expect(fixture.lines("posts")).toEqual(["w1-test"]);
     expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toEqual([
-      { windowId: "w1-test", issue: 1, sentAt: expect.any(Number) },
+      { repository: "example/mock-831", windowId: "w1-test", issue: 1, sentAt: expect.any(Number) },
     ]);
     expect(fixture.hasAttempt("w1-test")).toBe(false);
   });
@@ -358,7 +375,7 @@ ${transcript}
     expect(fixture.sender().status).toBe(1);
     expect(fixture.lines("posts")).toEqual([]);
     expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toEqual([
-      { windowId: "w1-old", issue: 51, sentAt: expect.any(Number) },
+      { repository: "example/mock-831", windowId: "w1-old", issue: 51, sentAt: expect.any(Number) },
     ]);
     expect(fixture.hasAttempt("w2-unknown")).toBe(true);
   });
@@ -382,8 +399,37 @@ ${transcript}
     expect(fixture.lines("posts")).toEqual([]);
     expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toEqual([
       { windowId: "w9-old", issue: 101, sentAt: 1 },
-      { windowId: "w2-page", issue: 102, sentAt: expect.any(Number) },
+      {
+        repository: "example/mock-831",
+        windowId: "w2-page",
+        issue: 102,
+        sentAt: expect.any(Number),
+      },
     ]);
+  });
+
+  it("別の宛先へ送った窓と同じ番号でも送出を終え、送出済みの窓は送り直さず、宛先を表示しない", () => {
+    const fixture = setup();
+    const sent = { repository: "example/elsewhere", windowId: "w1-sent", issue: 101, sentAt: 1 };
+    fixture.mark("w1-sent");
+    fixture.mark("w2-own");
+    mkdirSync(path.dirname(fixture.index), { recursive: true });
+    writeFileSync(fixture.index, JSON.stringify({ entries: [sent] }));
+    fixture.setRemote([{ number: 101, title: "[feedback] 開発の窓 w2-own", body: null }]);
+    const result = fixture.sender();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(fixture.lines("posts")).toEqual([]);
+    expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toEqual([
+      sent,
+      {
+        repository: "example/mock-831",
+        windowId: "w2-own",
+        issue: 101,
+        sentAt: expect.any(Number),
+      },
+    ]);
+    expect(result.stdout + result.stderr + fixture.status()).not.toContain("example/");
   });
 
   it("認証や一覧取得に失敗したら起票せず、診断に生の出力を残さない", () => {
@@ -535,6 +581,34 @@ ${transcript}
       expect(read(fixture.root, "model-args")).toContain("--tools\n\n");
     });
 
+    it("組み立てた本文に秘密らしい形があれば、投稿せずに失敗とする", () => {
+      const fixture = setup();
+      const secret = "Ab3".repeat(20);
+      const skill = path.join(fixture.main, ".claude/skills", secret);
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(path.join(skill, "SKILL.md"), "");
+      fixture.git("add", ".claude/skills");
+      fixture.git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.com",
+        "commit",
+        "-qm",
+        "fixture",
+      );
+      fixture.mark("w1-secret");
+      fixture.converse(
+        "w1-secret",
+        ...JSON.parse(JSON.stringify(talk).replaceAll('"known"', `"${secret}"`)),
+      );
+      const result = fixture.sender();
+
+      expect(result.status).toBe(1);
+      expect(result.stdout + result.stderr).not.toContain(secret);
+      expect(fixture.lines("posts")).toEqual([]);
+    });
+
     it("モデルが失敗したら、発話を載せずに集計だけを送る", () => {
       const fixture = setup();
       fixture.mark("w1-failed");
@@ -562,6 +636,300 @@ ${transcript}
     });
   });
 
+  it("引き継いだ環境変数が別のリポジトリを指していても、自分の origin へ自分の窓だけを送る", () => {
+    const fixture = setup();
+    const other = path.join(fixture.root, "other");
+    mkdirSync(other);
+    fixture.git("init", "-q", other);
+    fixture.git("-C", other, "remote", "add", "origin", "https://github.com/example/other.git");
+    fixture.git("config", "--local", "closedLoop.autoSend", "true");
+    fixture.mark("w1-own");
+    fixture.mark("w1-other", other);
+    Object.assign(fixture.env, {
+      GIT_DIR: path.join(other, ".git"),
+      GIT_WORK_TREE: other,
+      GH_REPO: "example/other",
+      GH_HOST: "git.example.com",
+    });
+
+    expect(fixture.status()).toContain("自動送出: 有効");
+    fixture.hook();
+    waitForBackground(() => fixture.lines("posts").length === 1, "自動送出の POST");
+    waitForBackground(() => !existsSync(`${fixture.index}.lock`), "共有ロックの解放");
+    fixture.mark("w1-manual");
+    expect(fixture.sender().status).toBe(0);
+    expect(fixture.lines("posts")).toEqual(["w1-own", "w1-manual"]);
+    expect(new Set(fixture.lines("environments"))).toEqual(new Set(["github.com 1 -"]));
+  });
+
+  it("origin を変えた作業ツリーの窓は送らず、残した数だけを示す", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    fixture.mark("w1-elsewhere", second);
+    fixture.git("config", "extensions.worktreeConfig", "true");
+    const own = fixture.git("config", "--local", "--get", "remote.origin.url").trim();
+    fixture.git("config", "--local", "--unset", "remote.origin.url");
+    fixture.git("config", "--worktree", "remote.origin.url", own);
+    const moved = "https://github.com/example/elsewhere.git";
+    fixture.git("-C", second, "config", "--worktree", "remote.origin.url", moved);
+
+    expect(fixture.git("-C", second, "remote", "get-url", "origin").trim()).toBe(moved);
+    expect(fixture.status()).toContain("未送出候補: 1 件");
+
+    const result = fixture.sender();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("宛先が違う作業ツリーの窓: 1 件");
+    expect(result.stdout + result.stderr).not.toContain("example/elsewhere");
+    expect(fixture.lines("posts")).toEqual(["w1-same"]);
+  });
+
+  it("壊れた索引を作り直すときは、宛先が違う作業ツリーの窓も保留にし、次に送り直さない", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    fixture.mark("w1-elsewhere", second);
+    const own = "https://github.com/example/mock-831.git";
+    fixture.git("config", "extensions.worktreeConfig", "true");
+    fixture.git(
+      "-C",
+      second,
+      "config",
+      "--worktree",
+      "remote.origin.url",
+      "https://github.com/example/elsewhere.git",
+    );
+    mkdirSync(path.dirname(fixture.index), { recursive: true });
+    writeFileSync(fixture.index, "{bad");
+    fixture.setRemote([{ number: 7, title: "[feedback] 開発の窓 w1-same", body: null }]);
+    const unmarked = ["w1-calm", "w1-open"];
+    for (const id of ["w1-unread", ...unmarked]) {
+      fixture.mark(id, second);
+      rmSync(path.join(second, "tmp/closed-loop/marks", id, "implStartedAt"));
+    }
+    rmSync(path.join(second, "tmp/closed-loop/marks/w1-open/closedAt"));
+    fixture.converseIn(second, "w1-calm", { type: "user", message: { content: "作業" } });
+    const rebuilt = fixture.sender();
+
+    expect(rebuilt.status, rebuilt.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toEqual([
+      { repository: "example/mock-831", windowId: "w1-same", issue: 7, sentAt: expect.any(Number) },
+    ]);
+    expect(fixture.hasAttempt("w1-elsewhere")).toBe(true);
+    expect(fixture.hasAttempt("w1-unread")).toBe(true);
+    expect(unmarked.filter((id) => fixture.hasAttempt(id))).toEqual([]);
+
+    fixture.git("-C", second, "config", "--worktree", "remote.origin.url", own);
+    const result = fixture.sender(second);
+
+    expect(result.status).toBe(1);
+    for (const id of ["w1-elsewhere", "w1-unread"]) {
+      expect(result.stderr).toContain(`送出は確認待ちです: ${id}（索引を作り直したとき`);
+      expect(result.stderr).toContain(`共有索引の .attempts にある ${id} の印を消してください`);
+    }
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it.each([
+    ["別の名前で答えた", "renamed", "location"],
+    ["名前を答えない", "deny-name", "lookup"],
+  ])("GitHub が%sら、照合も送出もせず、索引も保留の印も書かずに止まる", (_, flag, stage) => {
+    for (const index of [undefined, "{bad"]) {
+      const fixture = setup();
+      fixture.mark("w1-named");
+      if (index !== undefined) {
+        const second = fixture.addWorktree();
+        fixture.mark("w1-elsewhere", second);
+        fixture.git("config", "extensions.worktreeConfig", "true");
+        const moved = "https://github.com/example/elsewhere.git";
+        fixture.git("-C", second, "config", "--worktree", "remote.origin.url", moved);
+        mkdirSync(path.dirname(fixture.index), { recursive: true });
+        writeFileSync(fixture.index, index);
+      }
+      fixture.touch(flag);
+      const result = fixture.sender();
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`送出失敗: ${stage}`);
+      expect(result.stderr.includes("いまの名前に直してください")).toBe(flag === "renamed");
+      expect(result.stdout + result.stderr).not.toMatch(/example\/renamed|SECRET_TOKEN/);
+      expect(fixture.lines("lookups")).toEqual([]);
+      expect(fixture.lines("posts")).toEqual([]);
+      expect(existsSync(`${fixture.index}.attempts`)).toBe(false);
+      expect(existsSync(fixture.index) ? readFileSync(fixture.index, "utf8") : undefined).toBe(
+        index,
+      );
+    }
+  });
+
+  it("壊れた索引があり、登録された作業ツリーのフォルダが見えなければ、作り直さずに直し方を示す", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    fixture.mark("w1-away", second);
+    renameSync(second, `${second}-away`);
+    mkdirSync(path.dirname(fixture.index), { recursive: true });
+    writeFileSync(fixture.index, "{bad");
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/1 つのフォルダが見えない.*見えるようにしてから.*prune/);
+    expect(result.stderr).not.toContain(path.basename(second));
+    expect(readFileSync(fixture.index, "utf8")).toBe("{bad");
+    expect(fixture.git("worktree", "list")).toContain(path.basename(second));
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("フォルダが見えない作業ツリーがあっても、索引が読めれば送る", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    renameSync(second, `${second}-away`);
+    mkdirSync(path.dirname(fixture.index), { recursive: true });
+    const sent = { windowId: "w9-old", issue: 101, sentAt: 1 };
+    writeFileSync(fixture.index, JSON.stringify({ entries: [sent] }));
+    const result = fixture.sender();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(fixture.lines("posts")).toEqual(["w1-same"]);
+    expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toMatchObject([
+      sent,
+      { windowId: "w1-same" },
+    ]);
+  });
+
+  it("保留の印を読めない窓は、番号を示して残し、後の窓は送る", () => {
+    const fixture = setup();
+    fixture.mark("w1-first");
+    fixture.mark("w2-next");
+    mkdirSync(path.join(`${fixture.index}.attempts`, "w1-first"), { recursive: true });
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("送出は確認待ちです: w1-first（保留の印を読めません）");
+    expect(fixture.lines("posts")).toEqual(["w2-next"]);
+    expect(JSON.parse(readFileSync(fixture.index, "utf8")).entries).toMatchObject([
+      { windowId: "w2-next" },
+    ]);
+    expect(fixture.sender().stderr).toContain("送出は確認待ちです: w1-first");
+    expect(fixture.lines("posts")).toEqual(["w2-next"]);
+  });
+
+  it("壊れた索引があり、宛先が違う作業ツリーの窓も読めなければ、索引を作り直さずに止まる", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    const mark = path.join(second, "tmp/closed-loop/marks/w1-broken/openedAt");
+    mkdirSync(mark, { recursive: true });
+    fixture.git("config", "extensions.worktreeConfig", "true");
+    fixture.git(
+      "-C",
+      second,
+      "config",
+      "--worktree",
+      "remote.origin.url",
+      "https://github.com/example/elsewhere.git",
+    );
+    mkdirSync(path.dirname(fixture.index), { recursive: true });
+    writeFileSync(fixture.index, "{bad");
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(readFileSync(fixture.index, "utf8")).toBe("{bad");
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("ほかのリポジトリの中に置いた写しでは、親の設定も索引も使わずに止まる", () => {
+    const fixture = setup();
+    fixture.mark("w1-copy");
+    rmSync(path.join(fixture.main, ".git"), { recursive: true });
+    fixture.git("-C", fixture.root, "init", "-q");
+    fixture.git("-C", fixture.root, "config", "--local", "closedLoop.autoSend", "true");
+    fixture.git(
+      "-C",
+      fixture.root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/example/mock-831.git",
+    );
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("作業ツリーの根");
+    expect(existsSync(path.join(fixture.root, ".agents"))).toBe(false);
+    expect(fixture.lines("lookups")).toEqual([]);
+    fixture.hook();
+    const status = spawnSync("/bin/sh", [".agents/closed-loop/send.sh", "--status"], {
+      cwd: fixture.main,
+      env: fixture.env,
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    expect(status.stdout).toContain("自動送出: 無効");
+    expect(fixture.lines("launches")).toEqual(["--status"]);
+  });
+
+  it("宛先が違う作業ツリーの窓を数えられなくても、自分の窓は送る", () => {
+    const fixture = setup();
+    const second = fixture.addWorktree();
+    fixture.mark("w1-same");
+    fixture.mark("w1-broken", second);
+    const mark = path.join(second, "tmp/closed-loop/marks/w1-broken/openedAt");
+    rmSync(mark, { force: true });
+    mkdirSync(mark);
+    fixture.git("config", "extensions.worktreeConfig", "true");
+    fixture.git(
+      "-C",
+      second,
+      "config",
+      "--worktree",
+      "remote.origin.url",
+      "https://github.com/example/elsewhere.git",
+    );
+    const result = fixture.sender();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("件数を読めません");
+    expect(fixture.lines("posts")).toEqual(["w1-same"]);
+  });
+
+  it("dry-run の送出先に秘密らしい形があれば、表示しない", () => {
+    const fixture = setup();
+    const secret = "Ab3".repeat(20);
+    fixture.git("remote", "set-url", "origin", `https://github.com/example/${secret}.git`);
+    const result = fixture.sender(fixture.main, "--dry-run", "--no-summary");
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("送出先: （秘密らしい形を含むため表示しない）");
+    expect(result.stdout + result.stderr).not.toContain(secret);
+  });
+
+  it("取得先と push 先が違うリポジトリなら、GitHub に問い合わせずに理由を示して止まる", () => {
+    const fixture = setup();
+    fixture.mark("w1-split");
+    fixture.git("remote", "set-url", "--push", "origin", "https://github.com/example/pushed.git");
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("取得先と push 先");
+    expect(result.stdout + result.stderr).not.toContain("example/");
+    expect(fixture.lines("lookups")).toEqual([]);
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("Git が作業ツリーを読めなければ、確かめる設定を示して止まる", () => {
+    const fixture = setup();
+    fixture.mark("w1-unreadable");
+    rmSync(path.join(fixture.main, ".git"), { recursive: true });
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("safe.directory");
+    expect(fixture.lines("lookups")).toEqual([]);
+  });
+
   // boilerplate-only:begin
   it("テンプレートの配布元のクローンだけが既定で有効になり、明示した無効を優先する", () => {
     const fixture = setup();
@@ -575,11 +943,84 @@ ${transcript}
       expect(fixture.status(), origin).toContain(`自動送出: ${expected}`);
     }
 
+    fixture.git("remote", "set-url", "origin", "https://github.com/Tomy-ch/nextjs-boilerplate.git");
+    fixture.git("remote", "set-url", "--push", "origin", "https://github.com/example/pushed.git");
+    expect(fixture.status()).toContain("自動送出: 無効");
+    fixture.git(
+      "remote",
+      "set-url",
+      "--push",
+      "origin",
+      "git@github.com:tomy-ch/nextjs-boilerplate/",
+    );
+    expect(fixture.status()).toContain("自動送出: 有効");
+    fixture.git(
+      "remote",
+      "set-url",
+      "--push",
+      "origin",
+      "ssh://git@ssh.github.com:443/Tomy-ch/nextjs-boilerplate.git",
+    );
+    expect(fixture.status()).toContain("自動送出: 有効");
+    fixture.git(
+      "remote",
+      "set-url",
+      "--push",
+      "origin",
+      "https://github.com:8443/Tomy-ch/nextjs-boilerplate.git",
+    );
+    expect(fixture.status()).toContain("自動送出: 無効");
+    fixture.git(
+      "remote",
+      "set-url",
+      "--push",
+      "origin",
+      "git@github.com:tomy-ch/nextjs-boilerplate/",
+    );
+    fixture.git(
+      "remote",
+      "set-url",
+      "--add",
+      "--push",
+      "origin",
+      "https://github.com/example/b.git",
+    );
+    expect(fixture.status()).toContain("自動送出: 無効");
+    fixture.git("config", "--local", "--unset-all", "remote.origin.pushurl");
+
     fixture.git("remote", "set-url", "origin", "git@github.com:Tomy-ch/nextjs-boilerplate.git");
     fixture.git("config", "--local", "closedLoop.autoSend", "false");
     expect(fixture.status()).toContain("自動送出: 無効");
   });
   // boilerplate-only:end
+
+  it("パイプの最後を同じプロセスで動かすシェルでも、既定を正しく判定する", () => {
+    const fixture = setup();
+    const shell = [["/bin/ksh"], ["bash", "-O", "lastpipe"]].find(
+      ([candidate = "", ...flags]) =>
+        spawnSync(candidate, [...flags, "-c", 'x=1; echo 2 | read x; test "$x" = 2']).status === 0,
+    );
+    const [command = "", ...options] = shell ?? [];
+    const run = (flag: string) =>
+      spawnSync(command, [...options, ".agents/closed-loop/send.sh", flag], {
+        cwd: fixture.main,
+        env: fixture.env,
+        encoding: "utf8",
+        input: "",
+        timeout: 5_000,
+      });
+
+    expect(shell).toBeDefined();
+    expect(run("--status").stdout).toContain("自動送出: 無効");
+    expect(run("--hook").status).toBe(0);
+    expect(fixture.lines("launches").filter((line) => !line.includes("--status"))).toEqual([]);
+    // boilerplate-only:begin
+    fixture.git("remote", "set-url", "origin", "https://github.com/Tomy-ch/nextjs-boilerplate.git");
+    expect(run("--status").stdout).toContain("自動送出: 有効");
+    fixture.git("remote", "set-url", "--push", "origin", "https://github.com/example/pushed.git");
+    expect(run("--status").stdout).toContain("自動送出: 無効");
+    // boilerplate-only:end
+  });
 
   it("有効と設定したクローンだけがフックから送出する", () => {
     const fixture = setup();
@@ -600,6 +1041,31 @@ ${transcript}
     waitForBackground(() => !existsSync(`${fixture.index}.lock`), "共有ロックの解放");
     expect(fixture.lines("posts")).toEqual(["w1-config"]);
     expect(fixture.lines("launches").filter((args) => args === "--background")).toHaveLength(1);
+  });
+
+  it("Git が無くても、フックは何も出さずに終わり、使い方は表示できる", () => {
+    const fixture = setup();
+    fixture.git("config", "--local", "closedLoop.autoSend", "true");
+    const bin = path.join(fixture.root, "without-git");
+    mkdirSync(bin);
+    for (const tool of ["dirname", "cat"]) {
+      const target = execFileSync("sh", ["-c", 'command -v "$1"', "sh", tool], {
+        encoding: "utf8",
+      }).trim();
+      symlinkSync(target, path.join(bin, tool));
+    }
+    const run = (option: string) =>
+      spawnSync("/bin/sh", [".agents/closed-loop/send.sh", option], {
+        cwd: fixture.main,
+        env: { ...fixture.env, PATH: bin },
+        encoding: "utf8",
+        timeout: 5_000,
+      });
+
+    expect(run("--hook")).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    expect(run("--help")).toMatchObject({ status: 0, stderr: "" });
+    expect(run("--help").stdout).toContain("使い方");
+    expect(fixture.lines("launches")).toEqual([]);
   });
 
   it("依存が無いフックは正常終了し、固定の診断だけを残す", async () => {

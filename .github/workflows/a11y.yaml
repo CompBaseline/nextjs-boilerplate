@@ -52,7 +52,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Any other label waits for the run in progress.
+  cancel-in-progress: ${{ github.event.action != 'labeled' || github.event.label.name == 'run-a11y' }}
 
 jobs:
   a11y:
@@ -60,6 +61,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      # `check-trigger` reads the labels.
+      pull-requests: read
       # Only for the branch issue a failure off a pull request raises; the reporting of a
       # pull-request result stays in the `a11y-comment` job below.
       issues: write
@@ -111,7 +114,7 @@ jobs:
         uses: ./.github/actions/check-trigger
         with:
           label: run-a11y
-          labels: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Only asked once the cadence says this event pays. Identical to VRT's list, and
       # identical for the same reason: axe reads the rendered page, so anything a story

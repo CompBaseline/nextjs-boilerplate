@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { issueTitle, renderIssueBody } from "./issue";
+import { issueTitle, parseIssueSections, renderIssueBody } from "./issue";
 import { toObservation } from "./observation";
 import type { WindowMarks } from "./phases";
-import type { Summary } from "./summarize";
+import { findingIn, type Summary } from "./summarize";
 import type { TranscriptCounts } from "./transcript";
 
 function windowOf(marks: Record<string, readonly number[]>): WindowMarks {
@@ -108,7 +108,7 @@ describe("renderIssueBody", () => {
 
     expect(body).toContain("## 摩擦\n\nゲートを 2 回回した");
     expect(body).toContain("## 改善案\n\ncommit スキルへ寄せる");
-    expect(body).toContain("## 根拠\n\n該当なし");
+    expect(body).toContain("## 根拠\n\nモデルの出力なし");
   });
 
   it("記録から数えた値が在れば、回数に添える", () => {
@@ -177,12 +177,17 @@ describe("renderIssueBody", () => {
     ).toContain("読解なし — 読解を省いて送出した");
   });
 
-  it("落とした節を、書かれなかった節と混ぜない", () => {
-    const summary: Summary = { sections: { 摩擦: "x" }, kinds: [], dropped: ["根拠"] };
+  it("落とした節、書かれなかった節、該当なしと書かれた節を区別する", () => {
+    const summary: Summary = {
+      sections: { 摩擦: "x", 人の介入: "該当なし" },
+      kinds: [],
+      dropped: ["根拠"],
+    };
     const body = renderIssueBody(full, toObservation(full, undefined), summary, "読解済み");
 
     expect(body).toContain("## 根拠\n\n**この節は出口の関門で落とした**");
-    expect(body).toContain("## 結果\n\n該当なし");
+    expect(body).toContain("## 結果\n\nモデルの出力なし");
+    expect(body).toContain("## 人の介入\n\n該当なし");
   });
 
   it("区間を作れない窓はそう書く", () => {
@@ -195,5 +200,68 @@ describe("renderIssueBody", () => {
     expect(body).toContain("セッション記録の観測: 未計測");
     expect(body).not.toContain("道具の呼び出し");
     expect(body).not.toContain("- 中断:");
+  });
+});
+
+describe("parseIssueSections", () => {
+  const PUBLISHED = [
+    "## 改善案",
+    "",
+    "手順を 1 つにする",
+    "",
+    "## 根拠",
+    "",
+    "**この節は出口の関門で落とした**（秘密らしき形、または記録の逐語を含んでいた）。書かれなかったのではない。",
+    "",
+    "---",
+    "",
+    "上半分は打刻と記録から機械が数えた事実、下半分は手元のモデルが読んだ結果である（ADR 0160 決定 2）。",
+    "所見の正はこの issue が持ち、リポジトリの中には置かない（同 決定 4）。",
+    "改善が着地したらこの issue を閉じる —— 着地の記録を別に持たない（同 決定 1）。",
+    "",
+  ].join("\n");
+
+  // ----- 正常系 -----
+  it("投稿済みの本文から節だけを読み、末尾の説明を最後の節に含めない", () => {
+    const sections = parseIssueSections(PUBLISHED);
+
+    expect(sections["改善案"]).toBe("手順を 1 つにする");
+    expect(findingIn(sections["根拠"])).toBeUndefined();
+  });
+
+  it("改行が CRLF に変わった本文も同じに読む", () => {
+    expect(parseIssueSections(PUBLISHED.replaceAll("\n", "\r\n"))).toEqual(
+      parseIssueSections(PUBLISHED),
+    );
+  });
+
+  it("末尾の説明より後に人が足した文は残す", () => {
+    expect(parseIssueSections(`${PUBLISHED}\n追記した根拠`)["根拠"]).toContain("追記した根拠");
+  });
+
+  it("改善案が末尾の説明を引用していても、本物の末尾だけを除く", () => {
+    const [, footer = ""] = PUBLISHED.split("\n---\n");
+    const sections = parseIssueSections(
+      PUBLISHED.replace("手順を 1 つにする", `次の説明を短くする\n\n---\n${footer.trimEnd()}`),
+    );
+
+    expect(sections["改善案"]).toContain("所見の正は");
+    expect(findingIn(sections["根拠"])).toBeUndefined();
+  });
+
+  it("いま書く本文でも、中身の無い最後の節を中身があると読まない", () => {
+    const window = windowOf({ openedAt: [0] });
+    const summary: Summary = { sections: { 改善案: "x" }, kinds: [], dropped: [] };
+    const sections = parseIssueSections(
+      renderIssueBody(window, toObservation(window, undefined), summary, "読解済み"),
+    );
+
+    expect(findingIn(sections["改善案"])).toBe("x");
+    expect(findingIn(sections["根拠"])).toBeUndefined();
+  });
+
+  // ----- 異常系 -----
+  it("節の無い本文からは何も読まない", () => {
+    expect(parseIssueSections("本文だけ")).toEqual({});
   });
 });

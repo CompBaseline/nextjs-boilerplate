@@ -224,7 +224,7 @@ describe("BOILERPLATE_ONLY_MARKER", () => {
         "closed-loop-weekly-consolidate",
       ],
       hooks: [1, 1],
-      weekly: ["pnpm exec tsx scripts/closed-loop/weekly"],
+      weekly: ["pnpm exec tsx scripts/closed-loop/weekly --event"],
       labels: [
         "feedback",
         INTEGRATION_LABEL,
