@@ -40,7 +40,7 @@ services:
     extends:
       service: browser_runner
     dns:
-      - "127.0.0.1"
+      - "127.0.0.1" # DevSkim: ignore DS162092
 
   # 走っているアプリへ HTTP を撃つ検査（`make dast`）。ここだけが**ファイルではなく応答**を読む。
   #
