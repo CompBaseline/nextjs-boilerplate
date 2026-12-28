@@ -18,26 +18,45 @@ import { WITHDRAW_CONFLICT_MESSAGE } from "@/features/admin/users/list/form-stat
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { SESSION_ROLE } from "@/model/session";
+import type { SubmissionSource } from "@/model/submission-record";
 import { toUserId } from "@/model/user/user";
 
-const { getManagedUser, issueCoupon, redirect, unstable_rethrow, verifySession, withdrawUser } =
-  vi.hoisted(() => ({
-    getManagedUser: vi.fn(),
-    issueCoupon: vi.fn(),
-    redirect: vi.fn((path: string) => {
-      throw new Error(`NEXT_REDIRECT:${path}`);
-    }),
-    unstable_rethrow: vi.fn((error: unknown) => {
-      if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
-        throw error;
-      }
-    }),
-    verifySession: vi.fn(),
-    withdrawUser: vi.fn(),
-  }));
+const {
+  getManagedUser,
+  identifyPerson,
+  issueCoupon,
+  redirect,
+  unstable_rethrow,
+  verifySession,
+  withdrawUser,
+} = vi.hoisted(() => ({
+  getManagedUser: vi.fn(),
+  identifyPerson: vi.fn(),
+  issueCoupon: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
+      throw error;
+    }
+  }),
+  verifySession: vi.fn(),
+  withdrawUser: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
-vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson, verifySession }));
+vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
+  sealProof: () => Promise.resolve("proof"),
+}));
+vi.mock("@/adapters/server/submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import(
+    "@/adapters/server/submission-record/recorded-send.fixture"
+  );
+
+  return recordsInMemory();
+});
 vi.mock("@/adapters/server/api/users", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/users")>()),
   getManagedUser,
@@ -48,11 +67,29 @@ vi.mock("@/adapters/server/api/coupons", async (importOriginal) => ({
   issueCoupon,
 }));
 
-import { issueUserCouponAction, withdrawUserAction } from "./actions";
+import {
+  answering,
+  forgetRecords,
+  recordedReply,
+  SCREEN,
+  SIGNED_IN,
+} from "@/adapters/server/submission-record/recorded-send.fixture";
+import { reserve } from "@/adapters/server/submission-record/submission-record";
+import { COUPON_ISSUE } from "@/app/recorded-submission";
+
+import { endIssueAction, reserveIssueAction, sendIssueAction, withdrawUserAction } from "./actions";
+
+const USER_SESSION = {
+  userId: "0195f0c2-0000-7000-9000-0000000000a1",
+  role: SESSION_ROLE.user,
+  expiresAt: new Date("2099-01-01T00:00:00Z"),
+};
+const ADMIN_SESSION = { ...USER_SESSION, role: SESSION_ROLE.admin };
 
 const USER_ID = "0195f0c2-0000-7000-8000-000000000001";
 const USER_NAME = "山田 太郎";
 const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-8000-0000000000f1";
+const OTHER_KEY = "0195f0c2-0000-7000-8000-0000000000f2";
 const CATEGORY_ID = "0195f0c2-0000-7000-8000-0000000000c1";
 const PRODUCT_ID = "0195f0c2-0000-7000-8000-0000000000d1";
 const ISSUE_SCREEN_PATH = adminUserCouponNewPath(toUserId(USER_ID));
@@ -106,10 +143,38 @@ function rejectedWithDetails(details: readonly string[]): Error {
 
 const CATEGORY_SCOPE = { scopeKind: "category", scopeCategoryId: CATEGORY_ID };
 
+/** 画面と同じ順に、記録してから送った返事。 */
+const reply = (source: SubmissionSource, beforeSend?: () => void) =>
+  recordedReply(
+    { reserve: reserveIssueAction.bind(null, USER_ID), send: sendIssueAction.bind(null, USER_ID) },
+    source,
+    { beforeSend },
+  );
+
+/** 記録してから送った結果。止まったなら、その返事。 */
+async function issue(source: SubmissionSource) {
+  const replied = await reply(source);
+
+  return replied.status === "stopped" ? replied : replied.state;
+}
+
+/** 応答の届かない発行を 1 つ送り、画面が見せる照合値を返す。 */
+async function leaveOpen(): Promise<string> {
+  issueCoupon.mockImplementationOnce(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+  const replied = await reply(issueForm());
+  if (replied.status !== "failed" || replied.view?.state !== "sent") {
+    throw new Error("結果の分からない発行が残っていません");
+  }
+
+  return replied.view.ref;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  verifySession.mockResolvedValue({ subject: "admin", role: SESSION_ROLE.admin });
-  issueCoupon.mockResolvedValue(undefined);
+  verifySession.mockResolvedValue(ADMIN_SESSION);
+  forgetRecords();
+  identifyPerson.mockResolvedValue(SIGNED_IN);
+  issueCoupon.mockImplementation(answering(undefined, "sent", "completed"));
 });
 
 describe("withdrawUserAction", () => {
@@ -137,7 +202,7 @@ describe("withdrawUserAction", () => {
   });
 
   it("役割が足りなければ送らずに拒む", async () => {
-    verifySession.mockResolvedValue({ subject: "user", role: SESSION_ROLE.user });
+    verifySession.mockResolvedValue(USER_SESSION);
 
     const state = await withdrawUserAction(idleActionState(), withdrawForm());
 
@@ -196,17 +261,116 @@ describe("withdrawUserAction", () => {
   });
 });
 
-describe("issueUserCouponAction", () => {
+describe("reserveIssueAction", () => {
+  // ----- 正常系 -----
+  it("送らずに、記録した送信を指す値を返す", async () => {
+    expect(await reserveIssueAction(USER_ID, SCREEN, issueForm())).toMatchObject({
+      status: "reserved",
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("前の発行の照合値を渡すと、同じ送信を送り直すために記録する", async () => {
+    const ref = await leaveOpen();
+
+    expect(await reserveIssueAction(USER_ID, SCREEN, { ref })).toMatchObject({
+      status: "reserved",
+      ref,
+    });
+  });
+
+  // ----- 異常系 -----
+  it("画面の前提を読めなければ、記録せずに止める", async () => {
+    expect(await reserveIssueAction(USER_ID, JSON.parse("{}"), issueForm())).toMatchObject({
+      stop: "record-missing",
+    });
+  });
+
+  it("前の発行の結果が分からないあいだは、新しい発行を記録しない", async () => {
+    const ref = await leaveOpen();
+
+    expect(
+      await reserveIssueAction(USER_ID, SCREEN, issueForm({ idempotencyKey: OTHER_KEY })),
+    ).toMatchObject({
+      stop: "unsettled",
+      view: { ref },
+    });
+  });
+
+  it("管理の役割を持たない session なら、送信が崩れていても先に PERMISSION_DENIED で拒み、何も読み書きしない", async () => {
+    verifySession.mockResolvedValue(USER_SESSION);
+
+    const state = await issue(issueForm({ confirmed: null }));
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(issueCoupon).not.toHaveBeenCalled();
+    expect(getManagedUser).not.toHaveBeenCalled();
+  });
+
+  it("session が無ければ、送らずにこの利用者の発行画面へ戻る入り直しへ送る", async () => {
+    verifySession.mockResolvedValue(null);
+
+    await expect(issue(issueForm())).rejects.toThrow(
+      `NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`,
+    );
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("宛先の隠し項目が UUID の形でなければ、項目ごとの文言を付けずに開き直す案内を返して送らない", async () => {
+    const state = await issue(issueForm({ userId: "not-a-uuid" }));
+
+    expect(state).toEqual({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it.each<{ name: string; overrides: Readonly<Record<string, string | null>> }>([
+    { name: "冪等キーが届かない", overrides: { idempotencyKey: null } },
+    { name: "冪等キーが UUID の形でない", overrides: { idempotencyKey: "not-a-uuid" } },
+  ])("$name なら、開き直す案内を返して送らない", async ({ overrides }) => {
+    const state = await issue(issueForm(overrides));
+
+    expect(state).toMatchObject({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("確認を通った合図が届かなければ、開き直す案内を返して送らない", async () => {
+    const state = await issue(issueForm({ confirmed: null }));
+
+    expect(state).toMatchObject({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("読めない入力は、全体の文言を出さずに項目ごとに返して送らない", async () => {
+    const state = await issue(issueForm({ expiresAt: null }));
+
+    expect(state).toEqual({
+      status: "error",
+      formError: null,
+      fieldErrors: { expiresAt: [ISSUE_EXPIRES_AT_MISSING_MESSAGE] },
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("画面の URL が受給者を指さず、session も無ければ、利用者の一覧へ戻る入り直しへ送る", async () => {
+    verifySession.mockResolvedValue(null);
+
+    await expect(reserveIssueAction("not-a-uuid", SCREEN, issueForm())).rejects.toThrow(
+      `NEXT_REDIRECT:${loginPath(ADMIN_USER_LIST_PATH)}`,
+    );
+  });
+});
+
+describe("sendIssueAction", () => {
   // ----- 正常系 -----
   it("成立したら、値を持たない成功の状態を返し、どこへも送らない", async () => {
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({ status: "success", value: undefined });
     expect(redirect).not.toHaveBeenCalled();
   });
 
   it("隠し項目で受け取った宛先を、そのまま宛先として渡す", async () => {
-    await issueUserCouponAction(idleActionState(), issueForm());
+    await issue(issueForm());
 
     expect(issueCoupon).toHaveBeenCalledWith(
       toUserId(USER_ID),
@@ -216,7 +380,7 @@ describe("issueUserCouponAction", () => {
   });
 
   it("読めた発行内容を、そのまま発行内容として渡す", async () => {
-    await issueUserCouponAction(idleActionState(), issueForm());
+    await issue(issueForm());
 
     expect(issueCoupon).toHaveBeenCalledWith(
       expect.anything(),
@@ -232,91 +396,77 @@ describe("issueUserCouponAction", () => {
   });
 
   it("受け取った冪等キーを、そのまま冪等キーとして渡す", async () => {
-    await issueUserCouponAction(idleActionState(), issueForm());
+    await issue(issueForm());
 
-    expect(issueCoupon).toHaveBeenCalledWith(expect.anything(), expect.anything(), IDEMPOTENCY_KEY);
+    expect(issueCoupon).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ idempotencyKey: IDEMPOTENCY_KEY }),
+    );
+  });
+
+  it("前の発行を確かめるときは、記録した内容を同じ冪等キーで送る", async () => {
+    const ref = await leaveOpen();
+    const [first] = issueCoupon.mock.calls;
+    issueCoupon.mockClear();
+
+    expect(await reply({ ref })).toMatchObject({ status: "completed", ref, proof: "proof" });
+    expect(issueCoupon.mock.calls.map((sent) => sent.slice(0, -1))).toEqual([first?.slice(0, -1)]);
+    expect(issueCoupon.mock.lastCall?.at(-1)).toMatchObject({ idempotencyKey: IDEMPOTENCY_KEY });
   });
 
   // ----- 異常系 -----
-  it("管理の役割を持たない session なら、送信が崩れていても先に PERMISSION_DENIED で拒み、何も読み書きしない", async () => {
-    verifySession.mockResolvedValue({ subject: "user", role: SESSION_ROLE.user });
+  it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
+    const beforeSend = () => {
+      verifySession.mockResolvedValue(USER_SESSION);
+    };
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm({ confirmed: null }));
-
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
-    expect(issueCoupon).not.toHaveBeenCalled();
-    expect(getManagedUser).not.toHaveBeenCalled();
-  });
-
-  it("session が無ければ、送らずにこの利用者の発行画面へ戻る入り直しへ送る", async () => {
-    verifySession.mockResolvedValue(null);
-
-    await expect(issueUserCouponAction(idleActionState(), issueForm())).rejects.toThrow(
-      `NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`,
-    );
-    expect(issueCoupon).not.toHaveBeenCalled();
-  });
-
-  it("宛先が読めずに session も無ければ、利用者の一覧へ戻る入り直しへ送る", async () => {
-    verifySession.mockResolvedValue(null);
-
-    await expect(
-      issueUserCouponAction(idleActionState(), issueForm({ userId: "not-a-uuid" })),
-    ).rejects.toThrow(`NEXT_REDIRECT:${loginPath(ADMIN_USER_LIST_PATH)}`);
-    expect(issueCoupon).not.toHaveBeenCalled();
-  });
-
-  it("宛先の隠し項目が UUID の形でなければ、項目ごとの文言を付けずに開き直す案内を返して送らない", async () => {
-    const state = await issueUserCouponAction(
-      idleActionState(),
-      issueForm({ userId: "not-a-uuid" }),
-    );
-
-    expect(state).toEqual({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
-    expect(issueCoupon).not.toHaveBeenCalled();
-  });
-
-  it.each<{ name: string; overrides: Readonly<Record<string, string | null>> }>([
-    { name: "冪等キーが届かない", overrides: { idempotencyKey: null } },
-    { name: "冪等キーが UUID の形でない", overrides: { idempotencyKey: "not-a-uuid" } },
-  ])("$name なら、開き直す案内を返して送らない", async ({ overrides }) => {
-    const state = await issueUserCouponAction(idleActionState(), issueForm(overrides));
-
-    expect(state).toMatchObject({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
-    expect(issueCoupon).not.toHaveBeenCalled();
-  });
-
-  it("確認を通った合図が届かなければ、開き直す案内を返して送らない", async () => {
-    const state = await issueUserCouponAction(idleActionState(), issueForm({ confirmed: null }));
-
-    expect(state).toMatchObject({ status: "error", formError: ISSUE_TARGET_LOST_MESSAGE });
-    expect(issueCoupon).not.toHaveBeenCalled();
-  });
-
-  it("読めない入力は、全体の文言を出さずに項目ごとに返して送らない", async () => {
-    const state = await issueUserCouponAction(idleActionState(), issueForm({ expiresAt: null }));
-
-    expect(state).toEqual({
-      status: "error",
-      formError: null,
-      fieldErrors: { expiresAt: [ISSUE_EXPIRES_AT_MISSING_MESSAGE] },
+    expect(await reply(issueForm(), beforeSend)).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.PERMISSION_DENIED },
+      view: null,
     });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
 
-  it("接続先が認証切れで拒んだら、宛先を読み直さずにこの画面へ戻る入り直しへ送る", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+  it("記録した送信を指す値を読めなければ、送らずに止める", async () => {
+    expect(await sendIssueAction(USER_ID, JSON.parse("{}"))).toMatchObject({
+      stop: "record-missing",
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
 
-    await expect(issueUserCouponAction(idleActionState(), issueForm())).rejects.toThrow(
+  it("記録した内容を発行の内容として読めなければ、送らずに記録を消す", async () => {
+    const reserved = await reserve(
+      COUPON_ISSUE,
+      { ...SCREEN, key: IDEMPOTENCY_KEY },
+      { content: [["discountKind", "broken"]], target: null },
+    );
+    if (reserved.status !== "reserved") throw new Error("記録できませんでした");
+
+    expect(
+      await sendIssueAction(USER_ID, { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt }),
+    ).toMatchObject({ status: "failed", view: { state: "none" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("接続先が認証切れで拒んだら、宛先を読み直さずにこの画面へ戻る入り直しへ送る", async () => {
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
+
+    await expect(issue(issueForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`,
     );
     expect(getManagedUser).not.toHaveBeenCalled();
   });
 
   it("409 で拒まれたら、同じ内容で送り直す案内を競合の分類で返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -326,9 +476,11 @@ describe("issueUserCouponAction", () => {
   });
 
   it("接続先がこの画面の欄を名指しして拒んだら、その欄あてに返し、全体の文言は出さない", async () => {
-    issueCoupon.mockRejectedValue(rejectedWithDetails(["expiresAt"]));
+    issueCoupon.mockImplementation(
+      answering(rejectedWithDetails(["expiresAt"]), "sent", "refused"),
+    );
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -341,9 +493,11 @@ describe("issueUserCouponAction", () => {
   });
 
   it("名指しにこの画面の欄でない名前が混ざっていたら、読める欄だけを返す", async () => {
-    issueCoupon.mockRejectedValue(rejectedWithDetails(["minPurchaseAmount", "discountValue"]));
+    issueCoupon.mockImplementation(
+      answering(rejectedWithDetails(["minPurchaseAmount", "discountValue"]), "sent", "refused"),
+    );
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -362,9 +516,9 @@ describe("issueUserCouponAction", () => {
       error: rejectedWithDetails(["discount.value"]),
     },
   ])("接続先が$name拒んだら、組み合わせを見直す全体の文言を返す", async ({ error }) => {
-    issueCoupon.mockRejectedValue(error);
+    issueCoupon.mockImplementation(answering(error, "sent", "refused"));
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -374,9 +528,11 @@ describe("issueUserCouponAction", () => {
   });
 
   it("対象が全商品のまま 404 で拒まれたら、宛先を読み直さずに宛先が失われた文言を返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -401,10 +557,12 @@ describe("issueUserCouponAction", () => {
   ])(
     "対象を$nameに絞って 404 で拒まれ、宛先が残っていれば、その対象の欄へ失われた文言を返す",
     async ({ overrides, fieldErrors }) => {
-      issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+      issueCoupon.mockImplementation(
+        answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+      );
       getManagedUser.mockResolvedValue({ deletedAt: null });
 
-      const state = await issueUserCouponAction(idleActionState(), issueForm(overrides));
+      const state = await issue(issueForm(overrides));
 
       expect(state).toEqual({
         status: "error",
@@ -416,20 +574,24 @@ describe("issueUserCouponAction", () => {
   );
 
   it("対象を絞って 404 で拒まれたら、送った宛先を 1 回だけ読み直す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
     getManagedUser.mockResolvedValue({ deletedAt: null });
 
-    await issueUserCouponAction(idleActionState(), issueForm(CATEGORY_SCOPE));
+    await issue(issueForm(CATEGORY_SCOPE));
 
     expect(getManagedUser).toHaveBeenCalledOnce();
     expect(getManagedUser).toHaveBeenCalledWith(toUserId(USER_ID));
   });
 
   it("対象を絞って 404 で拒まれ、読み直した宛先が退会済みなら、宛先が失われた文言を返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
     getManagedUser.mockResolvedValue({ deletedAt: "2026-10-01T00:00:00.000Z" });
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm(CATEGORY_SCOPE));
+    const state = await issue(issueForm(CATEGORY_SCOPE));
 
     expect(state).toEqual({
       status: "error",
@@ -440,10 +602,12 @@ describe("issueUserCouponAction", () => {
   });
 
   it("対象を絞って 404 で拒まれ、読み直した宛先も 404 なら、宛先が失われた文言を返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
     getManagedUser.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm(CATEGORY_SCOPE));
+    const state = await issue(issueForm(CATEGORY_SCOPE));
 
     expect(state).toEqual({
       status: "error",
@@ -454,19 +618,23 @@ describe("issueUserCouponAction", () => {
   });
 
   it("対象を絞って 404 で拒まれ、読み直しが認証切れで拒まれたら、この画面へ戻る入り直しへ送る", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
     getManagedUser.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(
-      issueUserCouponAction(idleActionState(), issueForm(CATEGORY_SCOPE)),
-    ).rejects.toThrow(`NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`);
+    await expect(issue(issueForm(CATEGORY_SCOPE))).rejects.toThrow(
+      `NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`,
+    );
   });
 
   it("対象を絞って 404 で拒まれ、読み直しがほかの理由で失敗したら、どちらが失われたか判らない文言を返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
     getManagedUser.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm(CATEGORY_SCOPE));
+    const state = await issue(issueForm(CATEGORY_SCOPE));
 
     expect(state).toEqual({
       status: "error",
@@ -476,9 +644,9 @@ describe("issueUserCouponAction", () => {
   });
 
   it("404・409・422 以外の分類で拒まれたら、宛先を読み直さずに分類の既定の文言を返す", async () => {
-    issueCoupon.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -489,9 +657,9 @@ describe("issueUserCouponAction", () => {
   });
 
   it("分類の無い例外で失敗したら、宛先を読み直さずに internal として返す", async () => {
-    issueCoupon.mockRejectedValue(new Error("unexpected"));
+    issueCoupon.mockImplementation(answering(new Error("unexpected"), "sent"));
 
-    const state = await issueUserCouponAction(idleActionState(), issueForm());
+    const state = await issue(issueForm());
 
     expect(state).toEqual({
       status: "error",
@@ -499,5 +667,34 @@ describe("issueUserCouponAction", () => {
       formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
     });
     expect(getManagedUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("endIssueAction", () => {
+  // ----- 正常系 -----
+  it("結果の分からない発行を終わらせ、次の発行を記録できるようにする", async () => {
+    const ref = await leaveOpen();
+
+    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({ status: "ended" });
+    expect(
+      await reserveIssueAction(USER_ID, SCREEN, issueForm({ idempotencyKey: OTHER_KEY })),
+    ).toMatchObject({
+      status: "reserved",
+    });
+  });
+
+  // ----- 異常系 -----
+  it("管理者でなければ、終わらせずに止める", async () => {
+    const ref = await leaveOpen();
+    verifySession.mockResolvedValue(USER_SESSION);
+
+    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({
+      stop: "record-missing",
+    });
+
+    verifySession.mockResolvedValue(ADMIN_SESSION);
+    expect(await reserveIssueAction(USER_ID, SCREEN, { ref })).toMatchObject({
+      status: "reserved",
+    });
   });
 });

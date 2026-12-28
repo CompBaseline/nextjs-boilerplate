@@ -1,4 +1,6 @@
 import type { ActionState } from "@/model/action-state";
+import type { ConflictMeaning } from "@/model/idempotency-key";
+import type { RecordedActions } from "@/model/submission-record";
 
 import type { CouponDiscountField } from "../../coupon-discount";
 import type { CouponScopeField } from "../../coupon-scope";
@@ -19,10 +21,10 @@ export type IssueCouponField = IssueDraftField | "userId";
 
 export type IssueCouponState = ActionState<void, IssueCouponField>;
 
-export type IssueCouponAction = (
-  state: IssueCouponState,
-  formData: FormData,
-) => Promise<IssueCouponState>;
+export type IssueCouponActions = RecordedActions<IssueCouponState>;
+
+/** 発行の送信先が、競合（409）を何に充てているか。 */
+export const ISSUE_CONFLICT = "in-progress" satisfies ConflictMeaning;
 
 /** 接続先が名指しした欄を文言にするときの、欄の名前。 */
 export const ISSUE_FIELD_LABELS: Readonly<Record<IssueOwnField, string>> = {

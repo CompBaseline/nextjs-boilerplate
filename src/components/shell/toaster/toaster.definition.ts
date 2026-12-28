@@ -119,7 +119,7 @@ export type Toast = {
   /** 通知を識別する値。React の key にも使われるため queue 内で一意にする。 */
   id: string;
   /** 何が起きたかを一行で示す見出し。 */
-  title: string;
+  title: ReactNode;
   /** 見出しを補う説明。 */
   description?: ReactNode;
   /** 通知の意味づけ。値の一覧は {@link TOAST_VARIANT}。 */

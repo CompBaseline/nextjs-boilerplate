@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { SeenObserver } from "@/components/recorded-submission.fixture";
 import { ADMIN_USER_LIST_PATH } from "../../../../paths";
 import { ISSUE_RECIPIENT } from "../../coupon-new.fixture";
 import type { IssueSummaryRow } from "../../issue-summary";
@@ -18,6 +19,7 @@ const SUMMARY: readonly IssueSummaryRow[] = [
 
 function renderResult(overrides: Partial<IssuedResultProps> = {}) {
   const props: IssuedResultProps = {
+    completion: null,
     recipientName: ISSUE_RECIPIENT.name,
     summary: SUMMARY,
     onIssueAnother: vi.fn(),
@@ -84,5 +86,14 @@ describe("IssuedResult", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("報せが見えたら、成立を見せたことを 1 回だけ伝える", async () => {
+    vi.stubGlobal("IntersectionObserver", SeenObserver);
+    const onShown = vi.fn();
+    renderResult({ completion: { path: null, onShown } });
+
+    await waitFor(() => expect(onShown).toHaveBeenCalledOnce());
+    vi.unstubAllGlobals();
   });
 });

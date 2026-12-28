@@ -2,8 +2,9 @@
 
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordedActions } from "@/components/recorded-submission.fixture";
 import { idleActionState } from "@/model/action-state";
-import type { BulkIssueAction } from "./form-state";
+import type { BulkIssueActions } from "./form-state";
 
 const { getProductCategories } = vi.hoisted(() => ({ getProductCategories: vi.fn() }));
 
@@ -20,10 +21,10 @@ vi.mock("./view", () => ({
 
 import { BulkIssuePageContent } from "./page-content";
 
-const issueAction: BulkIssueAction = () => Promise.resolve(idleActionState());
+const actions: BulkIssueActions = recordedActions(() => Promise.resolve(idleActionState()));
 
 function assemble() {
-  return BulkIssuePageContent({ issueAction });
+  return BulkIssuePageContent({ actions });
 }
 
 beforeEach(() => {
@@ -41,7 +42,7 @@ describe("BulkIssuePageContent", () => {
   });
 
   it("発行の Action を画面へそのまま渡す", async () => {
-    expect((await assemble()).props.issueAction).toBe(issueAction);
+    expect((await assemble()).props.actions).toBe(actions);
   });
 
   it("カテゴリがなければ空の選択肢を渡す", async () => {

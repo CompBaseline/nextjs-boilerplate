@@ -108,6 +108,8 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | VisualRegressionTest | `vrt.yaml` | `vrt-scope` / `vrt-shard` / `vrt` / `vrt-comment` | Storybook を build し、digest 固定した Playwright コンテナーで全 story をベースライン画像と比較する。差分のあった story を一覧表で PR へ報告し、画像は artifact（`vrt-diff`）で出す。全数実行では、ベースライン画像と撮影対象が 1 対 1 で対応することも併せて検査する。省く判定は 2 層ある — PR の差分が絵に届かなければ CI のエントリポイントで丸ごと降り、届いても `make vrt` が絵を決める入力のハッシュをベースライン画像を撮った時点の値と突き合わせ、一致していれば比較を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。比較とコメントを別ジョブに割るのは、ベースライン画像の置き場が非公開なら比較側が App の secret を持つため（secret を持つジョブにコメント本文を作らせない）。**撮影は `vrt-shard` が 4 台に割る** —— 費用が story 数に比例する一方、1 台の 4 コアは `playwright.config.ts` が既に埋めているため、実時間を縮める手は台数しかない。**結論を持つのは matrix の側ではなく、束ねる `vrt`** —— matrix は `vrt-shard (1)` のように 1 つずつ報告し、どれも全 story の結論ではない |
 | Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
 
+`e2e` は巡回のあとに、成立を数える受け手へ繋いだ起動（`make e2e-submissions`）も、同じ build で回す。 <!-- sample:line -->
+
 **ここでは、`ci-gate` は何も読まずにすぐ通る。** 結果を読む形は、boilerplate 限定のものを剥がしたときに有効になる。 <!-- boilerplate-only:line -->
 
 ### 並列度に台数を書かない

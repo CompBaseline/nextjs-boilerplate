@@ -5,7 +5,7 @@ import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
 import { resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
-import { createHttpClient, type PublicHttpClient } from "./request";
+import { type AttemptReport, createHttpClient, type PublicHttpClient } from "./request";
 import { DEFAULT_PROFILE, type ResilienceProfile } from "./resilience-profile";
 
 const schema = z.object({ ok: z.boolean() });
@@ -288,6 +288,22 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** 冪等な POST を 1 回呼び、知らされたことを順に返す。 */
+async function reportsOf(fetchImpl: typeof fetch): Promise<readonly AttemptReport[]> {
+  const reports: AttemptReport[] = [];
+  await createClient(fetchImpl)
+    .request({
+      path: "/v1/items",
+      method: "POST",
+      schema,
+      idempotent: true,
+      onAttempt: (report) => reports.push(report),
+    })
+    .catch(() => {});
+
+  return reports;
+}
 
 describe("createHttpClient", () => {
   it("接続先が分類した拒否はそのまま返し、再試行しない", async () => {
@@ -1545,5 +1561,84 @@ describe("createHttpClient", () => {
 
     expect(await kindOf(() => client.request(get))).toBe(ErrorKind.TOO_MANY_REQUESTS);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("成功した送信は、送ることと、応答を読めたことを順に知らせる", async () => {
+    expect(await reportsOf(respondingInOrder(200))).toEqual(["sent", "completed"]);
+  });
+
+  it("試行のたびに、送ることを知らせる", async () => {
+    expect(await reportsOf(respondingInOrder(503, 200))).toEqual(["sent", "sent", "completed"]);
+  });
+
+  it("再送が拒まれたら、前の試行の結果が分からないことと区別できる順に知らせる", async () => {
+    expect(await reportsOf(respondingInOrder(NO_RESPONSE, 422))).toEqual([
+      "sent",
+      "sent",
+      "refused",
+    ]);
+  });
+
+  it.each([400, 401, 403, 404, 422])(
+    "%i の応答は、成立しなかった拒否と知らせる",
+    async (status) => {
+      expect(await reportsOf(respondingInOrder(status))).toEqual(["sent", "refused"]);
+    },
+  );
+
+  it("処理中でない競合は、成立しなかった拒否と知らせる", async () => {
+    expect(await reportsOf(async () => jsonResponse(409, { code: "OUT_OF_STOCK" }))).toEqual([
+      "sent",
+      "refused",
+    ]);
+  });
+
+  it.each([
+    ["処理中を表す識別子", () => jsonResponse(409, { code: "IDEMPOTENCY_KEY_IN_PROGRESS" })],
+    ["識別子の無い本文", () => jsonResponse(409, {})],
+    ["JSON でない本文", () => new Response("<html>", { status: 409 })],
+  ])("%sの競合では、拒否と知らせない", async (_, respond) => {
+    expect(await reportsOf(async () => respond())).toEqual(["sent"]);
+  });
+
+  it.each([429, 500])("%i の応答では、拒否とも成功とも知らせない", async (status) => {
+    const reports = await reportsOf(async () => jsonResponse(status, {}));
+
+    expect(new Set(reports)).toEqual(new Set(["sent"]));
+  });
+
+  it.each([
+    ["契約と違う形の成功", async () => jsonResponse(200, { ok: "yes" })],
+    ["本文が途中で切れた成功", () => respondWith(BODY_CUT)],
+  ])("%sは、読めたと知らせない", async (_, respond) => {
+    expect(await reportsOf(respond)).toEqual(["sent"]);
+  });
+
+  it("拒否を知らせても、名指しされた項目名は失敗に載る", async () => {
+    const client = createClient(async () => jsonResponse(422, { details: ["name"] }));
+
+    expect(
+      await detailsOf(() =>
+        client.request({ path: "/v1/items", method: "POST", schema, onAttempt: () => {} }),
+      ),
+    ).toEqual(["name"]);
+  });
+
+  it("送らずに落とした要求では、何も知らせない", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const reports: AttemptReport[] = [];
+    const client = createClient(fetchImpl, { getBearerToken: async () => null });
+
+    await client
+      .request({
+        path: "/v1/items",
+        method: "POST",
+        schema,
+        onAttempt: (report) => reports.push(report),
+      })
+      .catch(() => {});
+
+    expect(reports).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
