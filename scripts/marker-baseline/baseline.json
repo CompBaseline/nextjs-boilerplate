@@ -101,7 +101,7 @@
   "scripts/ci-gate/README.md": 1,
   "scripts/ci-queue/runs.ts": 3,
   "scripts/ci-workflow.gate.test.ts": 6,
-  "scripts/closed-loop-send.gate.test.ts": 2,
+  "scripts/closed-loop-send.gate.test.ts": 4,
   "scripts/e2e-routes.gate.test.ts": 2,
   "scripts/gen/plan.test.ts": 2,
   "scripts/lib/untested-modules.ts": 24,

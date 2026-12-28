@@ -21,11 +21,41 @@ describe("resolvePeriod", () => {
     expect(period.to).toBe(JST_DAY_START + 86_400 - 1);
   });
 
-  it("省略時は、基準時刻の日を含めて 7 日ぶんを取る", () => {
-    const period = resolvePeriod(undefined, undefined, JST_DAY_START + 3600);
+  it.each([
+    ["定期実行の時刻", "2026-09-06T22:00:00Z", "2026-08-31", "2026-09-06"],
+    ["月曜の始まり", "2026-09-06T15:00:00Z", "2026-08-31", "2026-09-06"],
+    ["日曜の終わり", "2026-09-06T14:59:59Z", "2026-08-24", "2026-08-30"],
+    ["週の途中", "2026-09-09T03:00:00Z", "2026-08-31", "2026-09-06"],
+    ["年をまたいだ週の後", "2027-01-05T03:00:00Z", "2026-12-28", "2027-01-03"],
+  ])("省略時は、%sから見て直前に終わった月曜から日曜を取る", (_, now, from, to) => {
+    expect(resolvePeriod(undefined, undefined, Date.parse(now) / 1000)).toEqual({
+      from: Date.parse(`${from}T00:00:00+09:00`) / 1000,
+      to: Date.parse(`${to}T23:59:59+09:00`) / 1000,
+    });
+  });
 
-    expect(period.from).toBe(JST_DAY_START - 6 * 86_400);
-    expect(period.to).toBe(JST_DAY_START + 86_400 - 1);
+  it("省略した実行を毎週続けると、期間に隙間も重なりも出ない", () => {
+    const first = resolvePeriod(undefined, undefined, JST_DAY_START);
+    const second = resolvePeriod(undefined, undefined, JST_DAY_START + 7 * 86_400);
+
+    expect(second.from).toBe(first.to + 1);
+  });
+
+  it.each([
+    ["from だけなら、その日から始まる 7 日", "2026-09-02", undefined, "2026-09-02", "2026-09-08"],
+    ["to だけなら、その日で終わる 7 日", undefined, "2026-09-08", "2026-09-02", "2026-09-08"],
+  ])("%sを、基準時刻に依らず取る", (_, from, to, first, last) => {
+    const expected = {
+      from: Date.parse(`${first}T00:00:00+09:00`) / 1000,
+      to: Date.parse(`${last}T23:59:59+09:00`) / 1000,
+    };
+
+    expect(resolvePeriod(from, to, 0)).toEqual(expected);
+    expect(resolvePeriod(from, to, JST_DAY_START)).toEqual(expected);
+  });
+
+  it("うるう年の 2 月 29 日を受け取る", () => {
+    expect(toDay(resolvePeriod("2028-02-29", "2028-02-29", 0).from)).toBe("2028-02-29");
   });
 
   it("同じ引数なら、基準時刻が動いても同じ期間になる", () => {
@@ -44,12 +74,19 @@ describe("resolvePeriod", () => {
     expect(() => resolvePeriod("2026-13-45", undefined, 0)).toThrow("解釈できない");
   });
 
-  it("期間が逆転していれば落とす", () => {
-    expect(() => resolvePeriod("2026-09-10", "2026-09-01", 0)).toThrow("逆転");
+  it("平年の 2 月 29 日を、翌日に読み替えず落とす", () => {
+    expect(() => resolvePeriod("2026-02-29", undefined, 0)).toThrow("解釈できない");
+    expect(() => resolvePeriod(undefined, "2026-02-29", 0)).toThrow("解釈できない");
   });
 
-  it("to を省いた逆転も、既定と分かる形で落とす", () => {
-    expect(() => resolvePeriod("2099-01-01", undefined, 0)).toThrow("to=(既定)");
+  it.each(["memo-2026", "2026-13-45"])("読めない指定 %s を、文言に写さない", (day) => {
+    expect(() => resolvePeriod(day, undefined, 0)).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(day) }),
+    );
+  });
+
+  it("期間が逆転していれば落とす", () => {
+    expect(() => resolvePeriod("2026-09-10", "2026-09-01", 0)).toThrow("逆転");
   });
 });
 

@@ -17,7 +17,18 @@ import {
   toPhases,
   type WindowMarks,
 } from "./phases.js";
-import { BODY_SECTIONS, type ReadingGap, type Summary } from "./summarize.js";
+import {
+  BODY_SECTIONS,
+  DROPPED_NOTICE,
+  parseSections,
+  type ReadingGap,
+  type Summary,
+  UNWRITTEN_NOTICE,
+} from "./summarize.js";
+
+/** 本文の末尾の説明。投稿済みの本文も読むので、ADR の番号など変わりうる所は見ない。 */
+const FOOTER =
+  /^---\n\n上半分は打刻と記録から機械が数えた事実[^\n]*\n所見の正は[^\n]*\n改善が着地したら[^\n]*$/gm;
 
 /**
  * epoch を `YYYY-MM-DD` にする。時刻までは題に要らない。
@@ -125,8 +136,8 @@ function readingLines(summary: Summary | undefined, gap: ReadingGap): readonly s
 
   return BODY_SECTIONS.flatMap((section) => {
     const text = summary.dropped.includes(section)
-      ? "**この節は出口の関門で落とした**（秘密らしき形、または記録の逐語を含んでいた）。書かれなかったのではない。"
-      : drawModelProse(summary.sections[section] ?? "該当なし");
+      ? DROPPED_NOTICE
+      : drawModelProse(summary.sections[section] ?? UNWRITTEN_NOTICE);
 
     return [`## ${section}`, "", text, ""];
   });
@@ -205,4 +216,24 @@ export function renderIssueBody(
   ];
 
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * 投稿済みの本文から、読解の節を読み戻す。
+ *
+ * @remarks
+ * 末尾の説明を除いてから読みます。除かないと最後の節に混ざり、中身の無い節が中身を持って見えます。
+ *
+ * @param body - issue の本文
+ * @returns 既知の見出しごとの本文
+ */
+export function parseIssueSections(body: string): Readonly<Record<string, string>> {
+  const text = body.replaceAll("\r\n", "\n");
+  const footer = [...text.matchAll(FOOTER)].at(-1);
+
+  return parseSections(
+    footer === undefined
+      ? text
+      : text.slice(0, footer.index) + text.slice(footer.index + footer[0].length),
+  );
 }
