@@ -9,7 +9,7 @@ import {
 import { beginBrowserAttempt, currentSessionBinding } from "@/adapters/server/auth/sign-in-attempt";
 import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { unavailableLoginPath } from "@/features/auth/facade/login-notice";
-import { LOGIN_PATH, loginPath } from "@/features/auth/facade/paths";
+import { loginPath } from "@/features/auth/facade/paths";
 import { toSignInReturnUrl } from "@/model/return-url";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form";
 
@@ -52,7 +52,7 @@ export async function GET(request: Request): Promise<Response> {
   const suppliedReturnUrl = url.searchParams.get(SIGN_IN_FIELD.RETURN_URL);
   const returnUrl = toSignInReturnUrl(suppliedReturnUrl);
 
-  const login = suppliedReturnUrl === null ? LOGIN_PATH : loginPath(returnUrl);
+  const login = loginPath(suppliedReturnUrl === null ? null : returnUrl);
   const binding = ownedSignInEnabled() ? await prepareFederation(request, url, login) : undefined;
   if (binding instanceof Response) return binding;
 

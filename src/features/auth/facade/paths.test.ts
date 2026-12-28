@@ -19,6 +19,10 @@ describe("loginPath", () => {
     expect(loginPath("/account?page=2")).toBe("/login?returnUrl=%2Faccount%3Fpage%3D2");
   });
 
+  it("戻り先が null なら、ログイン画面だけを指す", () => {
+    expect(loginPath(null)).toBe("/login");
+  });
+
   // ----- 異常系 -----
   it("外部の URL を渡されても自サイトの既定へ倒す", () => {
     expect(loginPath("https://evil.test/steal")).toBe("/login?returnUrl=%2F");
