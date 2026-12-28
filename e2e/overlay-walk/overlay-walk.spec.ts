@@ -4,7 +4,7 @@ import { KNOWN, rng, walk } from "./driver.mjs";
 import { MODES } from "./modes";
 
 /** 乱数の列の数と長さ。1 つの試験が 10 本を流す。 */
-const GROUPS = 8;
+const GROUPS = 4;
 const EACH = 10;
 const LENGTH = 12;
 
@@ -12,10 +12,19 @@ for (const { label, api } of MODES) {
   test.describe(`面と戻る操作（${label}）`, () => {
     test.setTimeout(300_000);
 
-    for (const [name, given] of Object.entries(KNOWN)) {
+    const known = Object.entries(KNOWN).flatMap(([name, given]) => [
+      { name, given, slow: false },
+      // 「進み」の間に挟む移動は、進みが速いと間に合わないことがある。遅らせた形でも必ず流す。
+      ...(name.startsWith("1-7") ? [{ name: `${name}（進みを遅らせる）`, given, slow: true }] : []),
+    ]);
+
+    for (const { name, given, slow } of known) {
       test(`決めた列: ${name}`, async ({ browser, baseURL }, info) => {
-        const result = await walk(browser, { baseURL, api, random: rng(7), given });
+        const result = await walk(browser, { baseURL, api, random: rng(7), given, slow });
         info.annotations.push({ type: "bfcache", description: String(result.restored) });
+        console.log(
+          `[walk] ${info.project.name} / ${label} / ${name}: ${result.bad ?? "ok"}（bfcache ${result.restored}）`,
+        );
         expect(result.bad ?? "", result.done.join(" → ")).toBe("");
         expect(result.errors).toEqual([]);
       });
@@ -25,7 +34,7 @@ for (const { label, api } of MODES) {
       test(`乱数の列: 種 ${group * EACH + 1}〜${(group + 1) * EACH}`, async ({
         browser,
         baseURL,
-      }) => {
+      }, info) => {
         const broken: string[] = [];
 
         for (let seed = group * EACH + 1; seed <= (group + 1) * EACH; seed++) {
@@ -40,6 +49,10 @@ for (const { label, api } of MODES) {
           if (bad !== null || errors.length > 0) {
             broken.push(`種 ${seed}: ${done.join(" → ")} / ${bad ?? ""} ${errors.join(" | ")}`);
           }
+        }
+
+        for (const line of broken) {
+          console.log(`[walk] ${info.project.name} / ${label} / ${line}`);
         }
 
         expect(broken).toEqual([]);

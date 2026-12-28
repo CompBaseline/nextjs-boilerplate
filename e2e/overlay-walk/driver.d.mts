@@ -12,5 +12,6 @@ export function walk(
     random: () => number;
     given?: Operation[];
     length?: number;
+    slow?: boolean;
   },
 ): Promise<{ bad: string | null; done: string[]; errors: string[]; restored: number }>;

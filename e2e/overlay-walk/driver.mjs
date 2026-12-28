@@ -100,9 +100,12 @@ const see = (page) =>
     )
     .catch(() => ({ url: "(読めない)", open: [] }));
 
+/** 進む操作を遅らせる時間。断る面を元へ戻す「進み」の間に、別の移動を挟めるようにする。 */
+const SLOW_FORWARD = 400;
+
 /** 見えるものが続けて同じになるまで待つ。 */
-async function settled(page) {
-  await page.waitForTimeout(180);
+async function settled(page, slow) {
+  await page.waitForTimeout(slow ? SLOW_FORWARD + 400 : 180);
   let last = "";
   let calm = 0;
   let now;
@@ -195,7 +198,7 @@ async function act(page, [name, arg], top, late) {
  * 1 本を流す。`given` があればその列を、無ければ乱数で `length` 手を流す。
  * 返す `bad` が `null` でなければ、最後の手で約束が破れている。
  */
-export async function walk(browser, { baseURL, api, random, given, length }) {
+export async function walk(browser, { baseURL, api, random, given, length, slow }) {
   const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
   await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
   const page = await context.newPage();
@@ -213,6 +216,15 @@ export async function walk(browser, { baseURL, api, random, given, length }) {
       if (e.persisted) console.log("lab:restored");
     });
   }, !api);
+  if (slow) {
+    await page.addInitScript((wait) => {
+      const go = History.prototype.go;
+      History.prototype.go = function (delta) {
+        if (delta > 0) setTimeout(() => go.call(this, delta), wait);
+        else go.call(this, delta);
+      };
+    }, SLOW_FORWARD);
+  }
   await page.goto(`${PREFIX}start`, { waitUntil: "load" });
   await page.waitForFunction(() => window.next?.router?.push);
   await page.waitForTimeout(150);
@@ -236,7 +248,7 @@ export async function walk(browser, { baseURL, api, random, given, length }) {
     await act(page, op, model.open.at(-1), late).catch((e) =>
       errors.push(`操作 ${op[0]}: ${String(e).slice(0, 200)}`),
     );
-    const result = step(model, op, await settled(page), env);
+    const result = step(model, op, await settled(page, slow), env);
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
