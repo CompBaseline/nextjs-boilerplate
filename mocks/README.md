@@ -112,7 +112,7 @@ file, making Vitest's setup longer than the tests themselves. The files that loa
 
 **The mock app is not a separate application.** The mock app is the same application started with `APP_API_MODE=mock`,
 and it adds no deliverable. That the build passes without a backend and that it starts and returns responses is checked by
-[`smoke.yaml`](../.github/workflows/smoke.yaml) (`APP_ENV=ci` = mock mode),
+the `app-build` job of [`ci.yaml`](../.github/workflows/ci.yaml) (`APP_ENV=ci` = mock mode),
 and verification through the screens ([e2e](../e2e/README.md)) also rests on this form.
 
 **It is not published.** What is published is Storybook and the portal, both of which are this repository's

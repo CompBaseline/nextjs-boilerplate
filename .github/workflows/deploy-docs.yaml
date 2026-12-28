@@ -21,9 +21,9 @@ name: Deploy Docs
 # publish from its branch.
 #
 # The jobs are named for the site they publish rather than for what they do. A
-# status context is named after the job, so a bare `build` here and a bare `build`
-# in build.yaml would report two check runs under one name, and a required check by
-# that name could not say which of the two it means.
+# status context is named after the job, so a bare `build` here would share
+# its name with a job of the same name in any other workflow, and a check by that name
+# could not say which of the two it means.
 
 on:
   push:

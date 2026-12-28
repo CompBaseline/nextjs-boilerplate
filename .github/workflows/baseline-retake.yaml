@@ -384,21 +384,44 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
-            ["lint","typecheck","build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
+            ["lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
+          # A job that holds several checks counts unless every step under `inside` passed and every
+          # step that failed is under `outside`. A step that is new or renamed is in neither, so
+          # its failure counts.
+          PIXEL_STEPS: >-
+            {"app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
         run: |
           set -euo pipefail
 
           # `--slurp` and a real jq: `gh api --jq` takes no `--argjson`, and applies its
           # filter per page, so the names would be deduplicated within a page instead of
           # across the commit.
-          failed="$(gh api --paginate --slurp \
+          red="$(gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-            | jq -r --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
+            | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
               | select(.name | IN($names[]))]
               | group_by(.name) | map(max_by(.started_at))
               | map(select(.conclusion == "failure" or .conclusion == "timed_out"))
-              | map(.name) | unique | join(", ")')"
+              | map({name, id})')"
 
+          # The step that adds up the verdicts fails along with any check, so it is left out. A
+          # job where it alone failed has a check without a verdict, and that counts.
+          jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
+            '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
+          while read -r job id; do
+            [ -n "$job" ] || continue
+            harmless="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
+              | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
+                | [.steps[] | select(.conclusion == "success") | .name] as $passed
+                | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
+                - ["Verify that every check has a verdict"]
+                | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
+            if [ "$harmless" = 'true' ]; then
+              red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
+            fi
+          done <<<"$jobs"
+
+          failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
           if [ -n "$failed" ]; then
             echo "deferred=true" >> "$GITHUB_OUTPUT"
             echo "failed=${failed}" >> "$GITHUB_OUTPUT"
