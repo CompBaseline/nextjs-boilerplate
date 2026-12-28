@@ -54,7 +54,7 @@ To deliver from a branch other than `production`, change `PAGES_DELIVERY_BRANCH`
 1. **Enable Actions** — it may be disabled right after creation
 2. **Enable the Dependency graph** — Settings → Security → Dependency graph. Dependabot needs it to read the dependency
    tree ([0054](../adr/0054-security-operations.md)). Enabling it costs nothing
-   (**in this repository the `dependency-review` job also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)
+   (**in this repository the `dependency-review` check also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)
 3. **Confirm the required checks** — after running CI once, check that the `required_status_checks` of each protected-branch ruleset `make setup-repo` applied
    match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md))
 
@@ -150,7 +150,7 @@ Three scanners require something this repository alone cannot supply.
 | --- | --- |
 | [`codeql.yaml`](../../.github/workflows/codeql.yaml) | GitHub Advanced Security. Free for public, paid for private |
 | [`sonarcloud.yaml`](../../.github/workflows/sonarcloud.yaml) | A SonarQube Cloud account and `SONAR_TOKEN` |
-| [`dependency-review.yaml`](../../.github/workflows/dependency-review.yaml) | The Dependency graph enabled (step 3). The API it calls is free only for public repositories |
+| `dependency-review` in [`dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) | The Dependency graph enabled (step 3). The API it calls is free only for public repositories |
 
 **Nothing breaks until you decide.** Each confirms before scanning that what it needs is in place, and if not,
 skips itself and leaves the run green — missing credentials are unfinished setup, not a scan result.

@@ -58,7 +58,7 @@ make setup-repo
 1. **Actions を有効にする** — 作成直後は無効になっていることがある
 2. **Dependency graph を有効にする** — Settings → Security → Dependency graph。Dependabot が依存のツリーを
    読むのに要る（[0054](../adr/0054-security-operations.ja.md)）。有効化そのものに課金は無い
-   （**このリポジトリでは `dependency-review` job もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）
+   （**このリポジトリでは `dependency-review` 検査もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）
 3. **必須チェックを確認する** — `make setup-repo` が適用した保護ブランチごとのルールセットの `required_status_checks` が、
    1 度 CI を回した後に実際の context 名と一致しているか見る（[`.github/workflows/README.md`](../../.github/workflows/README.ja.md)）
 
@@ -153,7 +153,7 @@ make closed-loop-send-status
 | --- | --- |
 | [`codeql.yaml`](../../.github/workflows/codeql.yaml) | GitHub Advanced Security。public は無料、private は課金 |
 | [`sonarcloud.yaml`](../../.github/workflows/sonarcloud.yaml) | SonarQube Cloud のアカウントと `SONAR_TOKEN` |
-| [`dependency-review.yaml`](../../.github/workflows/dependency-review.yaml) | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |
+| [`dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) の `dependency-review` | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |
 
 **決めるまでの間、壊れるものは無い。** どれもスキャン前に必要なものが揃っているかを確かめ、無ければ
 自分を飛ばして実行を緑のまま残す —— 資格情報の欠如はスキャン結果ではなくセットアップの未了だからで

@@ -123,7 +123,7 @@ GitHub Releases は全ページ、npm は配布中のバージョン、PyPI は�
 ## 呼び出し元
 
 - [`.makefiles/security/tools-cooldown.mk`](../../.makefiles/security/tools-cooldown.mk)
-- [`.github/workflows/tools-cooldown.yaml`](../../.github/workflows/tools-cooldown.yaml) — PR では
+- [`.github/workflows/dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) — PR では
   `check`、週次と手動では `audit`
 - [`.github/workflows/tools-outdated-report.yaml`](../../.github/workflows/tools-outdated-report.yaml) は週次と手動で `outdated` を実行する
 

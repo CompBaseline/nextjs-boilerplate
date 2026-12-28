@@ -87,6 +87,7 @@ or filter it down to a character set that cannot form markup before passing it (
 
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
+| CI | `ci.yaml` | `static` / `report` / `ci-gate` | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `report` starts only when there is a result to post or an earlier red comment to settle, and checks out the base. `ci-gate` gathers the result of `static` and of the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
 | Lint | `lint.yaml` | `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
 | Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
@@ -98,7 +99,7 @@ or filter it down to a character set that cannot form markup before passing it (
 | Smoke | `smoke.yaml` | `smoke` | Starts `next start` and checks that `/` responds |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | Checks that `build-storybook` passes. Vitest imports stories directly so it does not reach addon or builder resolution, and the `vrt` build is "the stage before comparison", so its failure reads as something else. Kept separate from delivery (`deploy-docs`) |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | In a throwaway checkout, runs the preliminary setup step when present, purges the sample, and checks that formatting, checks, build, and test pass on the purged tree, and that nothing is missing or excess and no dangling references remain <!-- sample:line --> |
-| Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify <!-- boilerplate-only:line --> |
+| Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify. **It starts only on promotion PRs (base is `develop` / `staging` / `production`) and by `workflow_dispatch`**, and does not start on any other PR <!-- boilerplate-only:line --> |
 | Lockfile Drift | `lockfile-drift.yaml` | `lockfile-drift` | Checks that the lockfile matches `package.json` and that install does not rewrite tracked files |
 | Package Version | `package-version.yaml` | `package-version` | Checks that `version` in `package.json` matches the version the PR's base claims. The version has one source, the release branch name (= the next version counted from the tag), and stamping happens inside the procedure in which `make branch-*` cuts the branch. A PR whose base is not a release branch returns green as unchanged |
 | Tokens Drift | `tokens-drift.yaml` | `tokens-drift` | Checks that the hand-written token SSOT and the tracked generated CSS match |
@@ -110,6 +111,8 @@ or filter it down to a character set that cannot form markup before passing it (
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | Requires the `baseline-approve` label on PRs where baseline images move. It checks not only whether the label is present but that it was applied to the images the PR points at now (an old approval is not carried over to a new set), and removing the label withdraws the approval. PR review approval is not used because what is approved is the baseline images, not the whole PR ([`vrt/README.md`](../../vrt/README.md)) |
 | VisualRegressionTest | `vrt.yaml` | `vrt-scope` / `vrt-shard` / `vrt` / `vrt-comment` | Builds Storybook and compares every story with baseline images in a digest-pinned Playwright container. Reports stories with differences to the PR as a table, and outputs images as an artifact (`vrt-diff`). A full run also checks that baseline images and capture targets correspond 1:1. The skip decision has 2 layers — if the PR's diff does not reach pictures it skips entirely at the CI entry, and even if it does, `make vrt` checks the hash of the inputs that decide the picture against the value at the time the baseline images were captured, and omits the comparison if they match ([`vrt/README.md`](../../vrt/README.md)). Comparison and commenting are split into separate jobs because, if the baseline store is private, the comparing side holds the App's secret (a job holding a secret must not compose comment bodies). **Capture is split across 4 machines by `vrt-shard`** — cost is proportional to the number of stories, while the 4 cores of one machine are already filled by `playwright.config.ts`, so the only lever to shorten wall time is the number of machines. **The required context is the aggregating `vrt`, not the matrix side** — the matrix reports one by one, as in `vrt-shard (1)`, and a required check cannot name those |
 | Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
+
+**Here `ci-gate` reads nothing and passes at once**; the reading form takes effect when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 
 ### Do not write a machine count into parallelism
 
@@ -124,24 +127,35 @@ The knob for tuning on larger runners is `VRT_ARGS`, which both `make vrt` / `ma
 Defense in depth ([0054](../../docs/adr/0054-security-operations.md)). Runs on **a weekly schedule + PRs whose diff reaches it**. The weekly run exists because
 a CVE can be published even against a tree where not a single line of code moved, which checks triggered by changes alone cannot reach.
 
-**And precisely because the weekly run exists, the PR side can be narrowed.** Each job uses `diff-scope` to decide "diffs that do not reach me" and skips
+**And precisely because the weekly run exists, the PR side can be narrowed.** Each check uses `diff-scope` to decide "diffs that do not reach me" and skips
 ("Do not use `paths:` filters" below). The precise meaning of the narrowing is that the skipped scans do not vanish but **move to the weekly run**;
 if the weekly run were stopped, the narrowing would no longer hold. None of them is registered as a required status check, so skipping does not stop a PR.
 
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
-| Secret Scan | `gitleaks.yaml` | `secret-scan` | Scans the commits a PR added with gitleaks. Weekly covers the whole history. Detection is fail-closed |
+| Dependency and Secrets | `dependency-and-secrets.yaml` | `dependency-and-secrets` / `dependency-and-secrets-report` | Runs the short checks over secrets and dependencies one after another in one job (below). Each check has its own verdict, and the rest run even when one fails |
 | SAST | `sast.yaml` | `sast` | Looks at the code we wrote with opengrep. **It keeps a baseline of 0**, so a detection fails it. Accepted findings are placed in the source as `// nosemgrep:` with a reason. **Rules are not pulled from the registry**; it reads `opengrep/opengrep-rules` at a pinned commit ("Do not pull SAST rules from a registry" below) |
 | CodeQL Scan | `codeql.yaml` | `codeql` | Answers the same question with GitHub's analysis. Stopping the merge on a high detection is a code scanning setting; this job fails only when the analysis itself did not run |
-| Dependency Scan | `dependency-scan.yaml` | `dependency-scan` / `dependency-audit` / `dependency-gate` | Dependency vulnerabilities with Trivy and `pnpm audit`. Three different verdicts on the same target (below) |
-| OSV Scan | `osv-scan.yaml` | `osv-scan` / `osv-gate` | Reads the same dependencies with the OSV database. The two stages of report and promotion gate have the same shape as Trivy |
-| Dependency Review | `dependency-review.yaml` | `dependency-review` | Looks only at **the dependencies this PR added**. The other dependency scanners look at the current state of the tree and cannot separate carried-over from added. The API it calls is free only when public; private requires a Code Security license. Whether to remove it is chosen in one step of setup |
 | Bearer Scan | `bearer.yaml` | `bearer` | Looks at the points where values leave the process, together with the classification of those values. **Does not fail** (below) |
 | DevSkim Scan | `devskim.yaml` | `devskim` | Regex checks with no language front end. Reads **files that checks building a syntax tree do not open**. **Does not fail** (below) |
-| Tools Cooldown | `tools-cooldown.yaml` | `tools-cooldown` | Checks whether the pins in `mise.toml` satisfy the cooldown period per distribution channel, by fetching the version's publish time from upstream. On PRs **only the pins the diff moved**; weekly, all pins. A backend whose publish time cannot be fetched fails as an inconclusive check, not as "no violations". Exemptions are a comment directly above the pin ([`scripts/tools-cooldown/README.md`](../../scripts/tools-cooldown/README.md)) |
 | OpenSSF Scorecard | `scorecard.yaml` | `scorecard` | Measures the repository's own settings. Does not run on PRs |
 | SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |
 | DAST | `dast.yaml` | `dast` | **The only one that reads responses.** Starts the app, fires HTTP at it with OWASP ZAP, and looks at the delivered surface. Known gaps are held by the list in `.github/zap/rules.tsv`, and **findings not on the list turn it red** |
+
+### The dependency and secret checks share one job
+
+They share a setup and a trigger, so one runner carries them all. The checks that need `pnpm install` come last — on a runner after the install, a dependency the PR chose could touch the verdict.
+
+| Check | Contents |
+| --- | --- |
+| `secret-scan` | Scans the commits a PR added with gitleaks. Weekly covers the whole history. Detection is fail-closed. **It does not skip on any diff** |
+| `dependency-review` | Looks only at **the dependencies this PR added**. The other dependency scanners look at the current state of the tree and cannot separate carried-over from added. The API it calls is free only when public; private requires a Code Security license. Whether to remove it is chosen in one step of setup |
+| `dependency-scan` / `dependency-gate` | Dependency vulnerabilities with Trivy. Two stages: report and promotion gate |
+| `osv-scan` / `osv-gate` | Reads the same dependencies with the OSV database. The two stages have the same shape as Trivy |
+| `dependency-audit` | Dependency vulnerabilities with `pnpm audit` |
+| `tools-cooldown` | Checks whether the pins in `mise.toml` satisfy the cooldown period per distribution channel, by fetching the version's publish time from upstream. On PRs **only the pins the diff moved**; weekly, all pins. A backend whose publish time cannot be fetched fails as an inconclusive check, not as "no violations". Exemptions are a comment directly above the pin ([`scripts/tools-cooldown/README.md`](../../scripts/tools-cooldown/README.md)) |
+
+Posting to the PR is done by `dependency-and-secrets-report`. The job that runs the checks holds only read permissions, and this job starts only when there is a result to post. The posting job **checks out the base** — `./.github/actions/**` runs from the checked-out tree, so taking the PR's tree would run the PR's code with write permission.
 
 ### Known gaps in the delivered surface are kept as a list
 
@@ -157,10 +171,11 @@ Each line has its reversal condition written on it. A line whose condition is me
 
 **Not every layer is a gate.** Only layers that can keep a baseline of 0, or that ask only "did this change add it", may be gates ([0054](../../docs/adr/0054-security-operations.md)). Turning anything else red makes red the norm, and the habit of stopping at red breaks first.
 
-| Wiring | Jobs | What turns it red |
+| Wiring | Jobs / checks | What turns it red |
 | --- | --- | --- |
-| Gate | `secret-scan` / `sast` / `dependency-audit` / `dependency-gate` / `osv-gate` / `dast` | The job's exit code |
-| Gate | `dependency-review` | The job's exit code |
+| Gate | `sast` / `dast` | The job's exit code |
+| Gate | `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | The check's verdict. The job fails if any one of them fails |
+| Gate | `dependency-review` | The check's verdict. The job fails if it fails |
 | Report only | `dependency-scan` / `osv-scan` | Nothing turns it red (fails only when the scanner did not run) |
 | Sent to code scanning | `bearer` / `devskim` | GitHub's check on **alerts newly introduced by the diff** |
 | Sent to code scanning | `codeql` / `sonarcloud` | Same as above |
@@ -171,13 +186,13 @@ The third is wiring that separates "does not fail" from "does not show": the job
 
 ### Three verdicts look at the same dependency vulnerabilities
 
-| job | Means | When it fails |
+| Check | Means | When it fails |
 | --- | --- | --- |
 | `dependency-scan` | `make trivy-fs` | **Does not fail on detection.** Fails only when the scanner did not run |
 | `dependency-audit` | `make audit` | Fails if there is even one `high` / `critical` with a fixed version available |
 | `dependency-gate` | `make trivy-fs-release` | Starts only on PRs targeting a protected branch, and fails on any detection |
 
-**A report-only job is needed because vulnerabilities "cannot be resolved on the spot by the change's author" and "change state independently of the change".**
+**A report-only check is needed because vulnerabilities "cannot be resolved on the spot by the change's author" and "change state independently of the change".**
 Building a gate from that creates the same path as `--no-verify` on the CI side. The one place to stop is promotion (a PR targeting a protected branch),
 which is where someone takes on the risk and decides ([0054](../../docs/adr/0054-security-operations.md)).
 
@@ -185,7 +200,7 @@ which is where someone takes on the risk and decides ([0054](../../docs/adr/0054
 the databases they consult differ, so treating only one as authoritative makes the area that tool does not see a permanent blind spot. **The union is authoritative**, and anything
 that reaches the threshold in either one is treated as blocking.
 
-`dependency-gate` skips with `if:` rather than a `branches:` filter because of how required checks work ("required status check" below).
+`dependency-gate` skips with a step `if:` rather than a `branches:` filter because checks that do not skip share the same job.
 
 ## Workflow List (Components)
 
@@ -254,9 +269,9 @@ Jobs that skip via `diff-scope` may be registered, because neither the job name 
 
 Note that the context name is **the job name, not the workflow name**. Renaming a job silently disables the required status check setting. For the same reason, **do not give jobs that can report on PRs the same name in different workflows** — two check runs would appear under one name, and which one the requirement points to would be undecidable. That is why `deploy-docs`'s jobs are named after their destination, `docs-build` / `docs-deploy`.
 
-**Jobs that do not report a context to PRs are outside this constraint.** `notify-failure` / `notify-detection` start only on scheduled runs and carry the same name across 10 workflows — this is not duplication but **the same role carrying the same name**. Splitting the name per workflow would make the single concern of notification look like 10 different things. The `report` of `baseline-prune` / `baseline-retake` sits side by side for the same reason.
+**Jobs that do not report a context to PRs are outside this constraint.** `notify-failure` / `notify-detection-*` start only on scheduled runs, and `notify-failure` carries the same name across several workflows — this is not duplication but **the same role carrying the same name**. Splitting the name per workflow would make the single concern of notification look like 10 different things. The `report` of `baseline-prune` / `baseline-retake` sits side by side for the same reason.
 
-**`strip-verify` is omitted from required checks** because the workflow is removed when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
+**`strip-verify` is omitted from required checks** because it does not start on PRs other than promotions, and because the workflow is removed when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
 
 **`purge-verify` is omitted from required checks** because the workflow is removed with the sample. <!-- sample:line -->
 
@@ -367,7 +382,7 @@ It is not applied to `sonarcloud`. Its quality gate is computed on SonarCloud's 
 
 `md-lint` and `scripts-check` cover the whole tree, so no path can be declared unable to reach them.
 
-`strip-verify` covers the whole stripped tree. <!-- boilerplate-only:line -->
+`strip-verify` covers the whole stripped tree. To avoid taking runners on every PR, it narrows `on:` to promotion PRs instead of standing down inside the job. A leftover marker is therefore found at promotion; fix it in a PR to the release line, then promote. <!-- boilerplate-only:line -->
 
 `purge-verify` covers the whole purged tree. <!-- sample:line -->
 
@@ -381,15 +396,15 @@ Only `deploy-docs` has `paths:`, and it **chooses the latter (removing it from t
 
 ## PR Comments (Check Logs: upsert-pr-comment)
 
-Every job other than coverage does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
+Every job other than coverage and `static` does not fail on its check result immediately; it first captures it, upserts a PR comment with [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml), and then fails fail-closed at the end.
 
 - A comment is identified by an HTML marker (`<!-- lint-result -->`, etc.), and **within the same PR it is updated rather than multiplied**. Markers are unique per job
 - **No comment is created when green.** The caller passes the verdict to `status:`, and new creation is suppressed only on `success`. If every job left a comment every time, the PR conversation would fill with 20+ "PASS" entries, and the one FAIL among them would not reach the reader. **The value of a notification is decided by signal-to-noise ratio, not by count**
-- **But only "creating" is suppressed, not "updating".** If a comment already exists, it is overwritten even on `success`. This avoids leaving an old FAIL after fixing FAIL → PASS, which "do nothing when green" cannot achieve
+- **But only "creating" is suppressed, not "updating".** If a comment already exists, it is overwritten even on `success`. This avoids leaving an old FAIL after fixing FAIL → PASS, which "do nothing when green" cannot achieve. In a workflow that splits posting into a separate job, [`../actions/comment-need`](../actions/comment-need/action.yaml) decides first whether anything needs posting, and **the posting job does not start when nothing does**. What needs it is a result that is not `success`, and a result whose previous comment is not `success`. The previous comment's result is read from the `<!-- result: … -->` on the line after the marker. Green to green does not update, so the commit left in a comment is the one where the result last changed
 - **Jobs that call REST use the App's installation token.** The `GITHUB_TOKEN` limit is **1,000 req/h per repository**, shared by all workflows and all open PRs. An installation token has 5,000 req/h. `baseline-retake` fires on every VRT / E2E completion and makes about 10 calls each time, so it is the side that runs dry first, and retakes actually stopped with `API rate limit exceeded for installation`. The permissions at minting **name only what that job's calls need** (minting for push is on the `setup-baselines` side, obtained separately with different permissions). **Minting is allowed to fail** (`continue-on-error`) — requesting a permission the installation does not grant returns 422, which as is would fail the whole job, worse than the quota exhaustion it tried to avoid. If it fails, the output is empty, the calls fall back to `GITHUB_TOKEN`, and the retake proceeds. Even without registering the App it keeps working on the same path — only the quota is smaller. **Jobs that post comments are excluded from this**: a long-lived private key would enter a job that composes bodies, contradicting "do not pass `secrets.*` through `env:`" below. `a11y` / `e2e` already split commenting into a separate job in this shape, and only the side that opens issues holds the token. `lighthouse` does both in the same job and so has not been aligned — aligning it would mean splitting the job
 - **A missing body file is treated not as a failure of the posting step but as the job having been cut short.** A cut-short job never reaches the step that writes the body. Failing here would turn only the posting step red on a run that merely produced no result. **Return without posting anything** — the check list already shows it was cut short, and the comment would only restate that. The cost shape is bad too: a cut-short run has no verdict, so it slips past the `success` suppression and always triggers a write, and the situation where it happens (an interrupted job) coincides with consecutive pushes, so **consumption spikes exactly when the API quota is tightest**
 - **When skipping via `diff-scope`, pass `status: success` and update.** A skipped job reports green, so dropping the post entirely would leave the FAIL comment from the previous push sitting next to a green check. It is a path you always hit when fixing a red change by reverting it to content identical to base (the correct way in this repository, which does not rewrite history). Upserting a body stating that it skipped attaches nothing to a PR with no comment, and replaces the red one on a PR where it remains
-- **Report-only scanners pass their verdict as "found something", not "ran".** The `dependency-scan` / `osv-scan` jobs are designed not to fail on detection, so passing the job's success as `status` would let a run that found vulnerabilities suppress the comment as `success`. It is split into 3 values (`success` / `findings` / `failure`), distinguished by the scanner's exit code (`TRIVY_FS_DETECT_EXIT` / `OSV_DETECT_EXIT`)
+- **Report-only scanners pass their verdict as "found something", not "ran".** `dependency-scan` / `osv-scan` are designed not to fail on detection, so passing their success as `status` would let a run that found vulnerabilities suppress the comment as `success`. It is split into 3 values (`success` / `findings` / `failure`), distinguished by a file the make target writes when it detects something (`TRIVY_FS_DETECT_FILE` / `OSV_DETECT_FILE`). The exit code of make cannot tell them apart — make always returns 2 when a recipe fails
 - The posting step is `continue-on-error: true`. PRs from forks have a read-only token and cannot post, but that does not fail the check's verdict
 - **Do not pass `secrets.*` to check commands through `env:`**. Actions secret masking only applies to the path the runner captures for log display; content dropped into a file with `tee` passes straight through. That file is posted as is into PR comments on this (public) repository. Only `GITHUB_TOKEN` is an exception (a short-lived token needed for the posting itself). This convention is checked mechanically by `make actions-comment-secret-lint`, but it can only follow direct references in `${{ }}` expressions; indirect passing via `needs.<job>.outputs` passes the check — **the convention is authoritative, and the check is a regression guard**. **The other blind spot is jobs that call `gh pr comment` directly**: the check only covers jobs that reach `upsert-pr-comment`. `baseline-retake`'s `retake` is one of these, and since it is the only job that posts to the PR while holding the App token, its bodies are all kept as literals written in the workflow (the job says the same)
 - **Identifying an existing comment requires both "the bot as poster" and "starts with the marker"**. In a public repository a third party can post a comment containing the marker first, and every workflow posts as the same bot, so either one alone is not an identification (getting a check log to print another workflow's marker could steer that workflow to the wrong comment). As a premise for this, **pass `github-token` a token that posts as the bot** — with a personal PAT it can post but never update again
@@ -517,7 +532,7 @@ The destination is held by the reusable workflow [`notify.yaml`](notify.yaml), c
 | Mode | Caller | What it conveys |
 | --- | --- | --- |
 | failure | Every security check that runs weekly | That the job failed (or was cancelled). **Scan output is not included** — only the run URL is passed, so there is no path by which secrets or vulnerability details reach the destination |
-| detection | `dependency-scan` / `osv-scan` | That **a check designed not to fail found something**. The job ends green, so failure mode would never fire |
+| detection | `dependency-scan` / `osv-scan` | That **a check designed not to fail found something**. These checks do not fail the job, so failure mode would not convey it |
 
 Unless detection can say "what was found", it cannot identify the event it reports. So it carries a body, but **only identifiers go into it** ([`../actions/notify-detail`](../actions/notify-detail/action.yaml) extracts from the log only strings shaped like advisory identifiers). A rule like "the first N lines" would eventually carry the values themselves. `secret-scan` is not given detection mode for the same reason: what can appear in its log is the detected secret itself.
 

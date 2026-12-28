@@ -120,7 +120,7 @@ The following codes apply to `check` and `audit`. The report has [its own exit c
 ## Callers
 
 - [`.makefiles/security/tools-cooldown.mk`](../../.makefiles/security/tools-cooldown.mk)
-- [`.github/workflows/tools-cooldown.yaml`](../../.github/workflows/tools-cooldown.yaml) — `check` on PRs,
+- [`.github/workflows/dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) — `check` on PRs,
   `audit` weekly and on manual runs
 - [`.github/workflows/tools-outdated-report.yaml`](../../.github/workflows/tools-outdated-report.yaml) runs `outdated` weekly and on manual dispatch
 

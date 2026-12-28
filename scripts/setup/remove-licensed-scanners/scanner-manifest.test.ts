@@ -1,16 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import commitlint from "../../../commitlint.config";
 import { parseDeclaration } from "../../egress/declaration";
 import { ROOT_DIR } from "../lib/runtime";
 import { SCANNER_DOMAINS } from "./scanner-manifest";
+import { applyDeclarations, isPresent } from "./scanner-removal";
+
+type Workflow = { jobs: Record<string, { steps?: { name: string }[] }> };
 
 const exists = (relativePath: string): boolean => fs.existsSync(path.join(ROOT_DIR, relativePath));
 
 const read = (relativePath: string): string =>
   fs.readFileSync(path.join(ROOT_DIR, relativePath), "utf8");
+
+/** 撤去していない製品。撤去した後のリポジトリでは、宣言が現物に無いことが正しい。 */
+const remaining = SCANNER_DOMAINS.filter((domain) =>
+  isPresent(domain, exists(domain.presenceMarker) ? read(domain.presenceMarker) : null),
+);
 
 describe("SCANNER_DOMAINS", () => {
   // ----- 正常系 -----
@@ -23,17 +32,57 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   it("宣言したパスがすべて実在する", () => {
-    const missing = SCANNER_DOMAINS.flatMap((domain) => domain.paths).filter(
-      (target) => !exists(target),
-    );
+    const missing = remaining.flatMap((domain) => domain.paths).filter((target) => !exists(target));
 
     expect(missing).toEqual([]);
   });
 
   it("在否の目印を、自分の削除対象の中から採る", () => {
     for (const domain of SCANNER_DOMAINS) {
-      expect(domain.paths).toContain(domain.presenceMarker);
+      const removed = domain.docBlocks
+        .filter(({ file }) => file === domain.presenceMarker)
+        .map(({ block }) => block);
+
+      if (domain.presenceText === undefined) {
+        expect(domain.paths).toContain(domain.presenceMarker);
+      } else {
+        expect(removed.join("\n")).toContain(domain.presenceText);
+      }
     }
+  });
+
+  it("ファイルを分け合う製品は、撤去した後に目印が残らない", () => {
+    for (const domain of remaining.filter((each) => each.presenceText !== undefined)) {
+      const content = read(domain.presenceMarker);
+
+      expect(isPresent(domain, content)).toBe(true);
+      expect(isPresent(domain, applyDeclarations(domain, domain.presenceMarker, content))).toBe(
+        false,
+      );
+    }
+  });
+
+  it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", ({
+    skip,
+  }) => {
+    const domain = SCANNER_DOMAINS.find((each) => each.key === "dependency-review");
+    const file = ".github/workflows/dependency-and-secrets.yaml";
+
+    if (domain === undefined) throw new Error("Dependency Review の宣言がありません");
+    skip(!remaining.includes(domain));
+
+    const before = parse(read(file));
+    const removed = applyDeclarations(domain, file, read(file));
+    const after = parse(removed);
+    const names = (workflow: Workflow) =>
+      Object.values(workflow.jobs).flatMap((job) => (job.steps ?? []).map(({ name }) => name));
+
+    expect(removed.toLowerCase()).not.toMatch(/dependency[-_ ]review/);
+    expect(names(before).filter((name) => !names(after).includes(name))).toEqual([
+      "dependency-review",
+      "Write the dependency review log",
+      "Comment dependency-review",
+    ]);
   });
 
   it("コミット件名の prefix が、commitlint の enum に在る", () => {
@@ -57,7 +106,7 @@ describe("SCANNER_DOMAINS", () => {
     const declaration = parseDeclaration(read(".github/egress.yaml"));
     const keys = [...Object.keys(declaration.workflows), ...Object.keys(declaration.audit)];
 
-    for (const domain of SCANNER_DOMAINS) {
+    for (const domain of remaining) {
       for (const name of domain.egressWorkflows) {
         expect(keys, name).toContain(name);
       }
@@ -65,7 +114,7 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   it("宣言した塊が、現物に完全一致で在る", () => {
-    for (const domain of SCANNER_DOMAINS) {
+    for (const domain of remaining) {
       for (const { file, block } of domain.docBlocks) {
         expect(read(file), `${file}: ${block.trim().slice(0, 50)}`).toContain(block);
       }
@@ -73,7 +122,7 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   it("宣言した語句が、現物に完全一致で在る", () => {
-    for (const domain of SCANNER_DOMAINS) {
+    for (const domain of remaining) {
       for (const { file, fragment } of domain.docFragments) {
         expect(read(file), `${file}: ${fragment.slice(0, 50)}`).toContain(fragment);
       }
@@ -81,7 +130,7 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   it("宣言した見出しが、現物に在る", () => {
-    for (const domain of SCANNER_DOMAINS) {
+    for (const domain of remaining) {
       for (const { file, heading } of domain.docSections) {
         expect(read(file).split("\n"), `${file}: ${heading}`).toContain(heading);
       }
@@ -117,6 +166,30 @@ describe("SCANNER_DOMAINS", () => {
   });
 
   // ----- 異常系 -----
+  it("目印が無い製品は、宣言したものが 1 つも残っていない（目印だけのずれを、撤去済みと読まない）", () => {
+    const { workflows, audit } = parseDeclaration(read(".github/egress.yaml"));
+
+    for (const domain of SCANNER_DOMAINS.filter((each) => !remaining.includes(each))) {
+      expect(domain.paths.filter(exists)).toEqual([]);
+      expect(domain.egressWorkflows.filter((name) => name in workflows || name in audit)).toEqual(
+        [],
+      );
+      expect(
+        domain.docFragments.filter(
+          ({ file, fragment }) => exists(file) && read(file).includes(fragment),
+        ),
+      ).toEqual([]);
+      expect(
+        domain.docSections.filter(
+          ({ file, heading }) => exists(file) && read(file).split("\n").includes(heading),
+        ),
+      ).toEqual([]);
+      expect(
+        domain.docBlocks.filter(({ file, block }) => exists(file) && read(file).includes(block)),
+      ).toEqual([]);
+    }
+  });
+
   it("名前を探す文書が空でない", () => {
     for (const domain of SCANNER_DOMAINS) {
       expect(domain.docMentions.length).toBeGreaterThan(0);

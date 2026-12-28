@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+
+import type { Run } from "./runs";
+import { findFailedNeeds, isSuperseded, judgeRuns } from "./verdict";
+
+const PULL_REQUEST = 42;
+
+function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: 1,
+    workflowId: 7,
+    runNumber: 1,
+    name: "Lint",
+    path: ".github/workflows/lint.yaml",
+    conclusion: "success",
+    pullRequests: [PULL_REQUEST],
+    ...overrides,
+  };
+}
+
+const SELF = run({
+  id: 100,
+  workflowId: 9,
+  runNumber: 5,
+  name: "CI",
+  path: ".github/workflows/ci.yaml",
+  conclusion: null,
+});
+
+describe("findFailedNeeds", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it("全部の job が通っていれば、何も挙げない", () => {
+    expect(findFailedNeeds('{"static":{"result":"success"}}')).toEqual([]);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it.each(["failure", "cancelled", "skipped"])("%s の job を挙げる", (outcome) => {
+    const needs = { build: { result: "success" }, static: { result: outcome } };
+
+    expect(findFailedNeeds(JSON.stringify(needs))).toEqual([`static（${outcome}）`]);
+  });
+
+  it("通っていない job が 2 つあれば、両方を挙げる", () => {
+    const needs = { static: { result: "failure" }, build: { result: "cancelled" } };
+
+    expect(findFailedNeeds(JSON.stringify(needs))).toEqual([
+      "static（failure）",
+      "build（cancelled）",
+    ]);
+  });
+
+  it.each(['{"static":{}}', '{"static":null}'])("結果の無い job %s を挙げる", (needs) => {
+    expect(findFailedNeeds(needs)).toEqual(["static（undefined）"]);
+  });
+
+  it.each([
+    ["1 つも載っていない needs", "{}", "job が 1 つもありません"],
+    ["null の needs", "null", "object として読めません"],
+    ["配列の needs", "[]", "object として読めません"],
+    ["文字列の needs", '"static"', "object として読めません"],
+  ])("%sは例外にする", (_name, needs, message) => {
+    expect(() => findFailedNeeds(needs)).toThrow(message);
+  });
+});
+
+describe("judgeRuns", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it.each(["success", "skipped", "neutral"])("%s の実行は赤と数えない", (conclusion) => {
+    expect(judgeRuns([SELF, run({ conclusion })], SELF, PULL_REQUEST)).toEqual({
+      failed: [],
+      pending: [],
+      judged: 1,
+    });
+  });
+
+  it.each([
+    ["この PR の", [PULL_REQUEST]],
+    ["PR に結び付いていない", []],
+  ])("まだ終わっていない%s実行を、赤と分けて挙げる", (_name, pullRequests) => {
+    const running = run({ conclusion: null, pullRequests });
+
+    expect(judgeRuns([SELF, running], SELF, PULL_REQUEST)).toEqual({
+      failed: [],
+      pending: [running],
+      judged: 1,
+    });
+  });
+
+  it.each([
+    ["この gate の workflow", { workflowId: SELF.workflowId }],
+    ["画像の承認", { path: ".github/workflows/baseline-approval.yaml" }],
+    ["ref の付いた画像の承認", { path: ".github/workflows/baseline-approval.yaml@refs/pull/1" }],
+    ["別の PR", { pullRequests: [99] }],
+  ])("%sの実行は、失敗していても数えない", (_name, overrides) => {
+    const other = run({ conclusion: "failure", ...overrides });
+
+    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST)).toEqual({
+      failed: [],
+      pending: [],
+      judged: 0,
+    });
+  });
+
+  it.each([
+    ["通った", "success"],
+    ["失敗した", "failure"],
+    ["実行中の", null],
+  ])("後ろに%s実行がある取り消しは、赤と数えない", (_name, conclusion) => {
+    const cancelled = run({ conclusion: "cancelled" });
+    const newer = run({ id: 2, runNumber: 2, conclusion });
+
+    expect(judgeRuns([SELF, newer, cancelled], SELF, PULL_REQUEST)).toMatchObject({
+      failed: conclusion === "failure" ? [newer] : [],
+      pending: conclusion === null ? [newer] : [],
+    });
+  });
+
+  it.each([
+    ["通った", "success", { failed: 0, pending: 0 }],
+    ["実行中の", null, { failed: 0, pending: 1 }],
+    ["失敗した", "failure", { failed: 1, pending: 0 }],
+  ])(
+    "この gate の workflow の、PR の分からない%s後の実行を、ほかの workflow と同じに数える",
+    (_name, conclusion, expected) => {
+      const newer = { ...SELF, id: 101, runNumber: 6, pullRequests: [], conclusion };
+      const verdict = judgeRuns([SELF, newer], SELF, PULL_REQUEST);
+
+      expect({ failed: verdict.failed.length, pending: verdict.pending.length }).toEqual(expected);
+      expect(verdict.judged).toBe(1);
+    },
+  );
+
+  it.each([
+    ["PR の分からない前の実行", { runNumber: 4, pullRequests: [] }],
+    ["別の PR の後の実行", { runNumber: 6, pullRequests: [99] }],
+  ])("この gate の workflow の%sは、失敗していても数えない", (_name, overrides) => {
+    const other = { ...SELF, id: 101, conclusion: "failure", ...overrides };
+
+    expect(judgeRuns([SELF, other], SELF, PULL_REQUEST).judged).toBe(0);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it.each(["failure", "timed_out", "action_required", "startup_failure", "stale", "未知の結論"])(
+    "%s の実行を赤と数える",
+    (conclusion) => {
+      const red = run({ conclusion });
+
+      expect(judgeRuns([SELF, red], SELF, PULL_REQUEST).failed).toEqual([red]);
+    },
+  );
+
+  it.each([
+    ["PR に結び付いていない", { pullRequests: [] }],
+    ["ほかの PR にも結び付いた", { pullRequests: [99, PULL_REQUEST] }],
+    ["画像の承認に似た名前の", { path: ".github/workflows/baseline-approval-retake.yaml" }],
+  ])("%s実行の失敗を、赤と数える", (_name, overrides) => {
+    const red = run({ conclusion: "failure", ...overrides });
+
+    expect(judgeRuns([SELF, red], SELF, PULL_REQUEST).failed).toEqual([red]);
+  });
+
+  it("失敗した実行は、同じ workflow の後の実行が通っていても赤と数える", () => {
+    const red = run({ conclusion: "failure" });
+    const newer = run({ id: 2, runNumber: 2 });
+
+    expect(judgeRuns([SELF, newer, red], SELF, PULL_REQUEST).failed).toEqual([red]);
+  });
+
+  it.each([
+    ["後の実行が無い", []],
+    ["前の実行だけがある", [run({ id: 2, runNumber: 0 })]],
+    ["別の workflow の実行だけがある", [run({ id: 2, runNumber: 2, workflowId: 8 })]],
+    ["別の PR の実行だけがある", [run({ id: 2, runNumber: 2, pullRequests: [99] })]],
+    ["PR に結び付いていない後の実行だけがある", [run({ id: 2, runNumber: 2, pullRequests: [] })]],
+  ])("%s取り消しを、赤と数える", (_name, others) => {
+    const cancelled = run({ conclusion: "cancelled" });
+
+    expect(judgeRuns([SELF, cancelled, ...others], SELF, PULL_REQUEST).failed).toEqual([cancelled]);
+  });
+
+  it("PR に結び付いていない取り消しは、後の実行があっても赤と数える", () => {
+    const cancelled = run({ conclusion: "cancelled", pullRequests: [] });
+    const newer = run({ id: 2, runNumber: 2 });
+
+    expect(judgeRuns([SELF, newer, cancelled], SELF, PULL_REQUEST).failed).toEqual([cancelled]);
+  });
+
+  it("後の実行も取り消されていれば、両方を赤と数える", () => {
+    const first = run({ conclusion: "cancelled" });
+    const second = run({ id: 2, runNumber: 2, conclusion: "cancelled" });
+
+    expect(judgeRuns([SELF, first, second], SELF, PULL_REQUEST).failed).toEqual([first, second]);
+  });
+});
+
+describe("isSuperseded", () => {
+  const newer = { ...SELF, id: 101, runNumber: 6 };
+
+  it.each([
+    ["同じ PR だけ", [PULL_REQUEST]],
+    ["ほかの PR と同じ PR", [99, PULL_REQUEST]],
+  ])("%sに結び付いた新しい実行があれば true", (_name, pullRequests) => {
+    expect(isSuperseded([SELF, { ...newer, pullRequests }], SELF, PULL_REQUEST)).toBe(true);
+  });
+
+  it.each([
+    ["自分だけ", SELF],
+    ["前の実行だけ", { ...SELF, id: 99, runNumber: 4 }],
+    ["別の workflow の実行だけ", { ...newer, workflowId: 8 }],
+    ["別の PR の実行だけ", { ...newer, pullRequests: [99] }],
+    ["PR に結び付いていない実行だけ", { ...newer, pullRequests: [] }],
+  ])("%sなら false", (_name, other) => {
+    expect(isSuperseded([other], SELF, PULL_REQUEST)).toBe(false);
+  });
+});
