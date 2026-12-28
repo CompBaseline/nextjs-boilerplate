@@ -38,7 +38,7 @@ routes:
       残りから同意を尋ねる面を遅らせて読むと 169.4 KB になるが、ほかの画面の初期 JS が約 3 KB 増え、初めて
       来た人には面が遅れて出る。**本体が軽くなったら、実測し直して下げる**
   "/_global-error":
-    gzipKb: 1
+    gzipKb: 161
     reason: 実測 146.0 KB に約 10% の余裕。client component をほぼ持たない下限に近い route である
 
 growth:
