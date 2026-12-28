@@ -1,3 +1,4 @@
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppError } from "@/errors/app-error";
@@ -38,6 +39,16 @@ describe("readShellCart", () => {
     await readShellCart();
 
     expect(warn).toHaveBeenCalledWith(expect.any(String), { cause: expect.any(String) });
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    getMyCart.mockRejectedValue(calledOff);
+
+    await expect(readShellCart()).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("記録そのものが失敗しても null を返す", async () => {
