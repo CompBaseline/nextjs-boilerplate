@@ -758,4 +758,11 @@ describe("ci.yaml の ci-gate", () => {
       run: "node scripts/ci-gate/index.ts",
     });
   });
+
+  it("結果を読む前に、固定した Node を用意する", () => {
+    expect(reading.steps.at(-2)).toMatchObject({
+      uses: "./.github/actions/setup-mise",
+      with: { tools: "core:node" },
+    });
+  });
 });

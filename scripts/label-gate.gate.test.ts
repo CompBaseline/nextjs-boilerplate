@@ -27,6 +27,12 @@ type Workflow = {
   readonly jobs: Readonly<Record<string, Job>>;
 };
 
+type Rule = {
+  readonly parameters?: {
+    readonly required_status_checks?: readonly { readonly context: string }[];
+  };
+};
+
 const source = readFileSync(".github/workflows/label-gate.yaml", "utf8");
 const workflow = parse(source) as Workflow;
 
@@ -54,7 +60,6 @@ describe("label-gate.yaml", () => {
 
   // boilerplate-only:end
   it("push とラベルのどれでも起動し、起動したら必ず走る", () => {
-    // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(waiting.on).toEqual({
       pull_request: { types: ["opened", "synchronize", "reopened", "labeled"] },
     });
@@ -90,9 +95,34 @@ describe("label-gate.yaml", () => {
     });
   });
 
+  it("gate を動かす前に、固定した Node を用意する", () => {
+    expect(gate(waiting).steps.at(-2)).toMatchObject({
+      uses: "./.github/actions/setup-mise",
+      with: { tools: "core:node" },
+    });
+  });
+
   it("job の上限が、script の期限より長い", () => {
     expect(gate(waiting)["timeout-minutes"]).toBeGreaterThan(MEASUREMENT_DEADLINE / 60_000);
   });
+});
+
+describe("保護された branch の宣言", () => {
+  it.each(["develop", "hotfix", "production", "release", "staging"])(
+    "%s は、3 つの検査を必須にする",
+    (name) => {
+      const { rules } = JSON.parse(
+        readFileSync(`.github/settings/rulesets/${name}.json`, "utf8"),
+      ) as { readonly rules: readonly Rule[] };
+      const required = rules.flatMap(({ parameters }) => parameters?.required_status_checks ?? []);
+
+      expect(required.map(({ context }) => context)).toEqual([
+        "ci-gate",
+        "label-gate",
+        "baseline-approval",
+      ]);
+    },
+  );
 });
 
 describe("待つ計測", () => {

@@ -106,6 +106,18 @@ describe("verdictOf", () => {
     },
   );
 
+  it.each([APPROVAL_WORKFLOW, ".github/workflows/label-gate.yaml"])(
+    "%s は、古い run が通っていても、いちばん新しい run が落ちていれば不可と答える",
+    (workflow) => {
+      const runs = [
+        run({ workflow }),
+        run({ workflow, id: 2, state: "failed", createdAt: "2026-01-01T00:10:00Z" }),
+      ];
+
+      expect(judge({ runs }).reasons).toEqual([expect.stringContaining("2")]);
+    },
+  );
+
   it("code scanning でない検査は、中立でも注釈があっても可と答える", () => {
     const checks = [check({ app: "外の app", conclusion: "neutral", annotations: 3 })];
 
