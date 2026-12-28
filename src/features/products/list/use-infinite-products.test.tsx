@@ -222,7 +222,6 @@ describe("useInfiniteProducts", () => {
   it("読み進めた件数を URL へ書き戻す", async () => {
     fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
     render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
-    expect(loadedCountInUrl()).toBe("1");
 
     seeSentinel(true);
     await screen.findByText("スタンドライト");
@@ -231,12 +230,33 @@ describe("useInfiniteProducts", () => {
     expect(window.location.pathname).toBe("/products");
   });
 
-  it("上限を超えて読み込んでも URL へは上限までしか書かない", () => {
-    const names = Array.from({ length: PRODUCT_LIST_MAX_ITEMS + 1 }, (_, index) => `商品 ${index}`);
+  it("開いただけでは URL も履歴の件数も変えない", () => {
+    const entries = window.history.length;
 
-    render(<Probe initial={pageOf(names, null)} />);
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
 
-    expect(loadedCountInUrl()).toBe(String(PRODUCT_LIST_MAX_ITEMS));
+    expect(window.location.href).toBe(new URL("/products", window.location.origin).href);
+    expect(window.history).toHaveLength(entries);
+  });
+
+  it("件数を持つ URL で開いて読み進めなければ、その件数を残す", () => {
+    window.history.replaceState(null, "", `/products?${COUNT_KEY}=48`);
+
+    render(<Probe initial={pageOf(["折りたたみ椅子"], null)} />);
+
+    expect(loadedCountInUrl()).toBe("48");
+  });
+
+  it("上限を超えて読み進めても URL へは上限までしか書かない", async () => {
+    const names = Array.from({ length: PRODUCT_LIST_MAX_ITEMS }, (_, index) => `商品 ${index}`);
+
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    render(<Probe initial={pageOf(names, "cursor-1")} />);
+
+    seeSentinel(true);
+    await screen.findByText("スタンドライト");
+
+    await waitFor(() => expect(loadedCountInUrl()).toBe(String(PRODUCT_LIST_MAX_ITEMS)));
   });
 
   it("読み終えた後に目印が見えても読まない", async () => {
