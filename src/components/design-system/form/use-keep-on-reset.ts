@@ -25,7 +25,7 @@ export function useKeepOnReset(rootRef: RefObject<HTMLElement | null>): void {
     const keep = (event: Event) => {
       const control = root instanceof HTMLInputElement ? root : root?.querySelector("select");
 
-      if (!control || event.target !== control.form) {
+      if (event.target !== control?.form) {
         return;
       }
 
