@@ -10,15 +10,7 @@ minimumReleaseAge: 10080
 # 緊急のセキュリティ修正は、影響を受ける特定バージョンだけを一時的に例外化する。(パッケージ名だけの例外は禁止)
 # 項目は `name@version` で書き、直上のコメントに理由と、窓が明ける日（YYYY-MM-DD）を添える。
 # 週次の棚卸し（make suppression-expiry）が宣言単位で読み、どちらか欠けていれば落ちる。
-minimumReleaseAgeExclude:
-  # GHSA-3924-r96c-gp9w (low) の修正版。lint と開発用 CLI で走り、配信物には入らない。
-  # /supply-chain-triage は LOW。窓が明けた翌日の 2026-12-09 に外す。
-  - "minimatch@11.0.10"
-  # GHSA-ghv9-86vm-4v8m (critical) / GHSA-m6qr-m48x-3xhh /
-  # GHSA-w3gc-668g-rf8f (high) の修正版。lint と開発用 CLI で走り、配信物には入らない。
-  # /supply-chain-triage は 2/12 LOW (発行者は継続、tarball の全9ファイルが上流 v7 ブランチの
-  # ソースと一致。出所証明は無い)。窓が明ける 2026-12-07 に外す。
-  - "cross-spawn@7.1.1"
+minimumReleaseAgeExclude: []
 # 冷却期間を満たす版がなければ解決を失敗させる。
 minimumReleaseAgeStrict: true
 # 公開日時を返さないレジストリの依存は解決を失敗させる。
@@ -85,13 +77,6 @@ overrides:
   # 11.0.10 で塞ぐ。
   # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.10 以上を要求したら撤去する。
   "minimatch@>=11 <11.0.10": ">=11.0.10 <12"
-  # minimatch (glob 経由で Storybook の依存、typescript-eslint、eslint が引く) の推移的依存。
-  # GHSA-cchq-frgv-rjh5 (high): 展開の中間結果に上限が無く、短い入力で処理が止まらなくなる。
-  # GHSA-6j4f-fj2g-mc7p / GHSA-qhr7-859c-m2p7 (high): カンマ区切りと入れ子の波括弧の再帰に上限が
-  # 無く、スタックを使い切る。GHSA-q2hr-2g5m-vwhr (moderate): `{a},b}` の書き換えが入力長に対して
-  # 二次で伸びる。5.0.12 で 3 件とも塞がれた。
-  # minimatch の宣言は ^5.0.5 / ^5.0.8 で 5.0.12 はその内側。minimatch が 5.0.12 以上を要求したら撤去する。
-  "brace-expansion@<5.0.12": ">=5.0.12 <6"
   # cosmiconfig (commitlint が引く) の推移的依存。
   # GHSA-pmgw-qhcx-hj4c (high): !!omap の解決が入力長に対して二次で伸びる。
   # cosmiconfig の宣言は ^4.1.0 で 4.3.1 はその内側。cosmiconfig が 4.3.1 以上を要求したら撤去する。
@@ -102,13 +87,6 @@ overrides:
   # GHSA-vfgh-jcmw-g37q (low): html を有効にするとインライン HTML の解析が二次で伸びる。14.3.3 で塞がれた。
   # typedoc の宣言は ^14.3.0 で 14.3.3 はその内側。typedoc が 14.3.3 以上を要求したら撤去する。
   "markdown-it@<14.3.3": ">=14.3.3 <15"
-  # markdownlint-cli2 の推移的依存。lint の実行時にしか走らない。
-  # GHSA-gfr2-rv44-r23c / GHSA-vfgh-jcmw-g37q に加え、GHSA-r7fv-28h4-cvq7 (high): smartquotes が
-  # 閉じない引用符で二次で伸びる。15.0.3 で 3 件とも塞がれた。
-  # **この宣言は上流の宣言範囲の内側から外れる。** markdownlint-cli2 は 15.0.1 の完全固定で、
-  # 内側に留まると塞げない。15.0.3 は 15.0.x の patch で、組み合わせの検証は pnpm lint:md が代える。
-  # markdownlint-cli2 が 15.0.3 以上を要求したら撤去する。
-  "markdown-it@>=15.0.0 <15.0.3": ">=15.0.3 <16"
   # postcss の推移的依存。
   # GHSA-8v8w-v8xg-79rf (high): 自前の生成器を渡すと終わらない場合がある。
   # postcss の宣言は ^3.3.6 で 3.3.18 はその内側。postcss が 3.3.18 以上を要求したら撤去する。
@@ -125,13 +103,6 @@ overrides:
   # GHSA-hxh3-vqpv-xpqv (moderate): hono/jsx の境界コンポーネントが文字列をエスケープせずに描き XSS になる。
   # sdk の宣言は ^4.11.4 で 4.13.7 はその内側。@modelcontextprotocol/sdk が 4.13.7 以上を要求したら撤去する。
   "hono@<4.13.7": ">=4.13.7 <5"
-  # @grpc/grpc-js (@opentelemetry/otlp-grpc-exporter-base 経由で @opentelemetry/sdk-node が引く) の推移的依存。
-  # 計測を OTLP/gRPC で送り出すサーバ側の経路で走る。
-  # GHSA-m9gg-hp2v-232j (high): 設定によって getAuthContext が未認可の証明書を認可済みとして返す。
-  # GHSA-f596-whhp-79r4 (low): method handler が投げたエラーの文言を status message でクライアントへ返す。
-  # otlp-grpc-exporter-base の宣言は ^1.14.3 で 1.14.5 はその内側。
-  # @opentelemetry/otlp-grpc-exporter-base が 1.14.5 以上を要求したら撤去する。
-  "@grpc/grpc-js@>=1.14.0 <1.14.5": ">=1.14.5 <2"
   # @grpc/proto-loader が引く実行時の推移的依存。GHSA-85hq-9rm8-3w8q / GHSA-vr58-973w-rrxh を 7.6.6 で塞ぐ。
   # 親の宣言 ^7.5.5 の内側。親が 7.6.6 以上を要求したら撤去する。
   "protobufjs@>=7 <7.6.6": ">=7.6.6 <8"
@@ -199,25 +170,6 @@ overrides:
   # event loop を長時間塞ぐ。宣言はいずれも ^1.2.1 で 1.2.2 はその内側。
   # 4 つがすべて 1.2.2 以上を要求したら撤去する。
   "source-map-js@>=1.0.0 <1.2.2": ">=1.2.2 <2"
-  # markdownlint-cli2 / knip の推移的依存で、直接依存でもある。lint と未使用検査の実行時にしか走らない。
-  # GHSA-r4xh-jqrq-34v2 (moderate): parse() が鍵の行ごとに文書の末尾まで走査し直し、二次で伸びる。
-  # **この宣言は上流の宣言範囲の内側から外れる。** markdownlint-cli2 は範囲ではなく 1.8.0 の完全
-  # 固定で、最新の 0.23.3 でも同じなので、内側に留まると塞げない。組み合わせの検証は、markdown を
-  # 触る変更ごとに走る pnpm lint:md で代える。markdownlint-cli2 が 1.9.0 以上を要求したら撤去する。
-  "smol-toml@<1.9.0": ">=1.9.0 <2"
-  # eslint-plugin-boundaries の推移的依存。lint の実行時にしか走らず、配信物には入らない。
-  # GHSA-8r5x-fm3f-whwj / GHSA-p8wg-vrv2-v86f (critical): AST の型の取り違えと own property 検査の
-  # 迂回で、compile が任意の JavaScript を差し込める。GHSA-xw65-4hp5-5hc7 (moderate): 事前コンパイル
-  # 済みテンプレートのインライン埋め込みで同じことが起きる。
-  # **この宣言は上流の宣言範囲の内側から外れる。** eslint-plugin-boundaries は 4.7.9 の完全固定で、
-  # 内側に留まると塞げない。4.7.10 は 4.7.x の patch で、組み合わせの検証は lint:ci が代える。
-  # eslint-plugin-boundaries が 4.7.10 以上を要求したら撤去する。
-  "handlebars@<4.7.10": ">=4.7.10 <5"
-  # lighthouse の推移的依存。Lighthouse の計測時にしか走らず、配信物には入らない。
-  # GHSA-mrhx-c7xc-m3w5 (high): 25.13.0 未満が引く chromium-bidi 17 は zod 3 を引き、3.x に修正版が無い。
-  # 25.13.0 以降は zod 4 系の chromium-bidi 157.0.8090-0 を引く (trustPolicyExclude を参照)。
-  # lighthouse の宣言は ^25.3.0 で 25.13.0 はその内側。lighthouse が 25.13.0 以上を要求したら撤去する。
-  "puppeteer-core@>=25 <25.13.0": ">=25.13.0 <26"
   # @dotenvx/dotenvx (shadcn CLI の推移的依存) の推移的依存。配信物には入らない。
   # GHSA-3f7j-7jwc-fxfj (high) / GHSA-7648-jmwf-vw7j (moderate) /
   # GHSA-4vjg-vx72-qq4g (low): 5.33.16 で塞ぐ。宣言 ^5.22.11 の内側。
