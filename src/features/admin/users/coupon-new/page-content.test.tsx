@@ -28,13 +28,14 @@ vi.mock("./view", () => ({
   ),
 }));
 
+import { recordedActions } from "@/components/recorded-submission.fixture";
 import { createAppError, findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { ManagedUser } from "@/model/user/user";
 
 import { ISSUE_RECIPIENT } from "./coupon-new.fixture";
-import type { IssueCouponAction } from "./form-state";
+import type { IssueCouponActions } from "./form-state";
 import { AdminUserCouponNewPageContent } from "./page-content";
 
 const USER: ManagedUser = {
@@ -46,10 +47,10 @@ const USER: ManagedUser = {
   deletedAt: null,
 };
 
-const issueAction: IssueCouponAction = () => Promise.resolve(idleActionState());
+const actions: IssueCouponActions = recordedActions(() => Promise.resolve(idleActionState()));
 
 function assemble() {
-  return AdminUserCouponNewPageContent({ id: ISSUE_RECIPIENT.id, issueAction });
+  return AdminUserCouponNewPageContent({ actions, id: ISSUE_RECIPIENT.id });
 }
 
 function passed(): { recipient: unknown; options: unknown } {
@@ -95,7 +96,7 @@ describe("AdminUserCouponNewPageContent", () => {
   it("送信先を受け取ったまま画面へ渡す", async () => {
     const element = await assemble();
 
-    expect(element.props.issueAction).toBe(issueAction);
+    expect(element.props.actions).toBe(actions);
   });
 
   // ----- 取得に失敗したとき -----

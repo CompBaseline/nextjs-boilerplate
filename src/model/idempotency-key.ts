@@ -55,6 +55,20 @@ const SUBMISSION_OUTCOME = {
 } as const satisfies Record<ErrorKind, "settled" | "open">;
 
 /**
+ * 失敗の分類だけで、送信が成立しなかったと言い切れるか。
+ *
+ * @remarks
+ * 同じ鍵の要求が処理中であることを表す競合は、分類では見分けられません。呼び出し側が、接続先の
+ * 返した識別子で除きます。
+ *
+ * @param kind - 失敗の分類
+ * @returns 言い切れるなら true
+ */
+export function rulesOutSubmission(kind: ErrorKind): boolean {
+  return SUBMISSION_OUTCOME[kind] === "settled";
+}
+
+/**
  * エンドポイントが競合（409）を何に充てているか。
  *
  * @remarks

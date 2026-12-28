@@ -5,6 +5,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh }),
+}));
+
 import CheckoutError from "./error";
 
 describe("CheckoutError", () => {
@@ -33,7 +39,7 @@ describe("CheckoutError", () => {
     expect(screen.getByText(/2741564515/)).toBeInTheDocument();
   });
 
-  it("再試行が境界の reset を呼ぶ", async () => {
+  it("再試行で、取り直してから境界の reset を呼ぶ", async () => {
     const user = userEvent.setup();
     const reset = vi.fn();
 
@@ -42,6 +48,7 @@ describe("CheckoutError", () => {
     await user.click(screen.getByRole("button", { name: "再試行" }));
 
     expect(reset).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("a11y 違反を持たない", async () => {

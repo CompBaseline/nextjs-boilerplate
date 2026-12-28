@@ -36,7 +36,7 @@
 | event の畳み込み（どの event で何をどう変えるか） | `src/features/<feature>/` |
 | 送信（Server Action → `adapters/server` の冪等な POST） | `src/app/**/actions.ts` → `src/adapters/server/api/<資源>.ts` |
 | CSP の `connect-src` にバックエンドの origin を載せる箇所 | [`src/config/security-headers/security-headers.ts`](../../src/config/security-headers/security-headers.ts) |
-| status → 分類の対応（ブラウザー側） | [`src/adapters/client/http/request.ts`](../../src/adapters/client/http/request.ts) の `KIND_BY_STATUS` |
+| status → 分類の対応（ブラウザー側） | [`src/adapters/client/http/failure.ts`](../../src/adapters/client/http/failure.ts) の `KIND_BY_STATUS` |
 
 React への束ねの置き場は依存表から導ける。`capabilities` と `components` は `adapters` を import できず（`architecture.ts` の `DEPENDENCIES`）、stream の生死は通信機構の状態として `adapters/client` に属する（[ADR 0009](../adr/0009-capabilities-kernel.ja.md)）。したがって hook は feature か `adapters/client` のどちらかにしか置けず、`use-media-query` と同じ `useSyncExternalStore` の形で束ねる。
 

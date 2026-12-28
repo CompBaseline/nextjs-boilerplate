@@ -2,12 +2,8 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
-
-vi.mock("../../../actions", () => ({ placeOrderAction }));
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
@@ -17,9 +13,9 @@ import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
 
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponField } from "./coupon-field";
 
 const UNAVAILABLE_MESSAGE = "クーポンを読み込めませんでした。クーポンを使わずに注文できます。";
@@ -30,23 +26,23 @@ const FACE_VALUE_DISCOUNT = 1_000;
 
 function renderField(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
         <CouponField coupons={coupons} />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
 /** 結果の定まらない状態を作れるよう、確定の操作も並べる。 */
 function renderFieldWithForm(coupons: readonly CartCoupon[] | null) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
         <CouponField coupons={coupons} />
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -66,8 +62,8 @@ function couponRadio(coupon: CartCoupon) {
 }
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
-  placeOrderAction.mockResolvedValue(idleActionState());
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
 });
 
 describe("CouponField", () => {
@@ -176,7 +172,7 @@ describe("CouponField", () => {
   });
 
   it("使えるクーポンが無くても結果が定まらないあいだは、見出しと選び直せない理由の文だけを出す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
     );
 

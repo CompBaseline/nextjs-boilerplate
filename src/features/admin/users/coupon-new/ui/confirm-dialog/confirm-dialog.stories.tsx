@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-
+import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
+import { idleActionState } from "@/model/action-state";
 import {
   FILLED_ISSUE_DISCOUNT_VALUES,
   FILLED_ISSUE_OWN_VALUES,
@@ -8,8 +9,10 @@ import {
   ISSUE_RECIPIENT,
   LONG_NAME_RECIPIENT,
 } from "../../coupon-new.fixture";
+
 import { ISSUE_RESEND_CONFLICT_MESSAGE } from "../../form-state";
 import { confirmationOf } from "../../issue-summary";
+import { IssueRecord } from "../issue-record/issue-record";
 import { IssueConfirmDialog } from "./confirm-dialog";
 
 const CONFIRMATION = confirmationOf(
@@ -42,7 +45,20 @@ const meta = {
     confirmation: CONFIRMATION,
     idempotencyKey: "0195f0c2-0000-7000-a000-000000000003",
     failures: [],
+    outcomeOpen: false,
   },
+  decorators: [
+    (Story) => (
+      <IssueRecord
+        actions={recordedActions(() => Promise.resolve(idleActionState()))}
+        opened={openedWith()}
+        operation="issue"
+        target={ISSUE_RECIPIENT.id}
+      >
+        <Story />
+      </IssueRecord>
+    ),
+  ],
 } satisfies Meta<typeof IssueConfirmDialog>;
 
 export default meta;
@@ -61,7 +77,7 @@ export const LongName: Story = {
   args: { recipient: LONG_NAME_RECIPIENT },
 };
 
-/** 確認の中で失敗した状態。 */
-export const Failed: Story = {
-  args: { failures: [ISSUE_RESEND_CONFLICT_MESSAGE] },
+/** 送り直しも処理中で、結果が分からないままの状態。 */
+export const OutcomeOpen: Story = {
+  args: { failures: [ISSUE_RESEND_CONFLICT_MESSAGE], outcomeOpen: true },
 };

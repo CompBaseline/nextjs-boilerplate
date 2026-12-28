@@ -62,6 +62,10 @@ const config: KnipConfig = {
         "playwright.e2e.config.ts",
         "playwright.maintenance.config.ts",
         "playwright.metadata.config.ts",
+        // sample:begin
+        "playwright.submissions.config.ts",
+        "e2e/submissions/serve.ts",
+        // sample:end
       ],
       ignore: [...GENERATED_MODULES],
       ignoreDependencies: NON_IMPORTED_DEPENDENCIES,

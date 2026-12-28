@@ -98,8 +98,14 @@ export default defineConfig({
       // こちらの起動では成立しない（`playwright.maintenance.config.ts` / `playwright.metadata.config.ts`）。
       testIgnore:
         engine === ENGINES[0]
-          ? ["**/visual/**", "**/maintenance/**", "**/metadata/**"]
-          : ["**/visual/**", "**/a11y/**", "**/maintenance/**", "**/metadata/**"],
+          ? ["**/visual/**", "**/maintenance/**", "**/metadata/**", "**/submissions/**"]
+          : [
+              "**/visual/**",
+              "**/a11y/**",
+              "**/maintenance/**",
+              "**/metadata/**",
+              "**/submissions/**",
+            ],
       use: { ...devices[deviceFor(engine)], viewport: { width: 1280, height: VIEWPORT_HEIGHT } },
     })),
     // 画面の比較は 1 つのエンジンで、帯の数だけ回す。project 名がそのまま基準画像を分ける区画に

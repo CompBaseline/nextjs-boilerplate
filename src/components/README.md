@@ -3,6 +3,7 @@ imports-allowed: [model, errors] # Generated: regenerate with `pnpm gen:architec
 forbidden: [fetch, config, capabilities, stores, business-state]
 coverage-exclusions:
   - "src/components/icon.ts"
+  - "src/components/recorded-submission.fixture.ts"
 test-requirement: component
 ---
 
@@ -55,6 +56,7 @@ contract live there, so when the contract changes they are rebuilt ([Placement a
 - For the decision "once satisfied, keep it mounted from then on", use [`use-latched.ts`](./use-latched.ts). If the content is removed every time its container closes, **things that cannot be restored once removed** (an editing surface that can only be built from the content at the time it opened, an input that must be included in the submission) are rebuilt. It is needed across layers, so it lives here rather than under a layer
 - A form that sends an idempotency key holds it through [`use-submission-key.ts`](./use-submission-key.ts): it pins the first key, renews it once a response settles the submission, says whether the outcome is still open so the inputs can be kept as sent, and says whether the latest result is a conflict that left it open. The hidden field that carries the key takes the hook's `keyRef` whenever the server can render the form: the server render and the browser each create a key, and the ref makes the browser take over the one already in the field when it attaches. While the outcome is open on that page, a resend then carries the key the first press sent. Whether the key is renewed is `model/idempotency-key.ts`'s classification; the hook only keeps the key and that classification on one `state`. Forms in several features need it, so it lives here rather than under a layer
 - A form in the served HTML that sends an idempotency key, or that is applied again when it arrives twice, passes the function that [`use-single-submission.ts`](./use-single-submission.ts) returns to `<form action>`: it drops a submission that arrives while one is in flight. Presses made before hydration are replayed one after another before the button can stop them, and the screen would see only the last result. Such forms in several features need it for that same reason, so it lives here rather than under a layer
+- A form of an operation that must not go through twice ([ADR 0083](../../docs/adr/0083-submission-record.md)) sends through [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) in place of `useActionState` and `useSubmissionKey`. Place `SubmissionRecordProvider` and [`submission-notice`](./patterns/submission-notice/README.md) outside whatever can fail or be replaced: the notice is the only way to settle an earlier submission, so it must outlive the content. Pass the `completion` the hook returns to the heading that shows the success; the record ends only once that heading was in view. The provider receives its connections to the BFF as `ports`, because this layer owns no fetch
 - For a required field that must not be sent empty, use [`use-empty-guard.ts`](./use-empty-guard.ts) rather than disabling the submit control. A `disabled` control takes no focus, so keyboard and assistive-technology users never reach why; the hook stops the submission when pressed and returns the wording to attach to the field. It is needed by forms in several features, so it lives here rather than under a layer
 - Colors, spacing and the like use the semantic tokens of [`tokens/`](../../tokens/README.md). Do not use primitive tokens directly
 - Add shadcn/ui components with `pnpm add:ui <component> --as=<heading> [--layer=<layer>] [-- <shadcn add options>]`. It copies in one component at a time to the place matching its layer and heading, and on success records the layer, heading, registry, time added and CLI version in [`shadcn-manifest.yaml`](./shadcn-manifest.yaml), so do not run `pnpm exec shadcn add` directly. `--as` is required and `--layer` defaults to `design-system`; an invalid value for either is rejected before `shadcn add` runs
@@ -325,6 +327,7 @@ components/
 ├── icon.ts
 ├── use-empty-guard.ts
 ├── use-latched.ts
+├── use-recorded-submission.tsx
 ├── use-single-submission.ts
 ├── use-submission-key.ts
 └── shadcn-manifest.yaml
@@ -560,6 +563,7 @@ Components that compose several roles without knowing the contract ([Layers](#la
 | [`filter-bar`](./patterns/filter-bar/README.md) | Displays a list's filtering controls together with the conditions currently in effect |
 | [`form-field`](./patterns/form-field/README.md) | Builds the item name, required marker, input, supplement and error in the same order regardless of input type |
 | [`selection-toolbar`](./patterns/selection-toolbar/README.md) | Gathers the number of items selected in a list and the actions available on that selection |
+| [`submission-notice`](./patterns/submission-notice/README.md) | Tells the user about an earlier submission that is not settled or one that was stopped, with what they can do |
 | [`table`](./patterns/table/README.md) | Displays structured data where the relation between columns and rows is needed for the user's understanding |
 | [`table-view-options`](./patterns/table-view-options/README.md) | Sets together a table's visible columns, display density, pinned columns and per-width visibility |
 | [`editable-data`](./patterns/table/editable-data/README.md) | Builds a native form and table from column definitions that include editable cells |

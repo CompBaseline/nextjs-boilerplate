@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 /** {@link FormFeedback} の props。 */
 export type FormFeedbackProps = {
   /** 表示する要約。 */
-  title: string;
+  title: ReactNode;
   /** 影響や次の行動を示す説明。 */
   description?: ReactNode;
   /** 連絡のときに伝える request ID。 */
@@ -40,7 +40,7 @@ export function FormFeedback({
 }: FormFeedbackProps) {
   return (
     <Alert variant={variant}>
-      <AlertTitle>{title}</AlertTitle>
+      <AlertTitle className="line-clamp-none break-words">{title}</AlertTitle>
       <AlertDescription>
         {description}
         {requestId === undefined ? null : <p>リクエスト ID: {requestId}</p>}

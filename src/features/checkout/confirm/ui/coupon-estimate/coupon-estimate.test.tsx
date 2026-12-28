@@ -3,20 +3,18 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-vi.mock("../../../actions", () => ({ placeOrderAction: vi.fn() }));
 
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
 import { formatMoney } from "@/model/money";
 
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
+import { OrderStage } from "../../../order-stage.fixture";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponEstimate } from "./coupon-estimate";
 
 const LABEL = "クーポン値引き（見込み）";
@@ -46,14 +44,14 @@ function couponAt(index: number): CartCoupon {
 
 function renderEstimate(coupons: readonly CartCoupon[] | null = CART_COUPONS) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={couponAt(0).id} label="1 枚目を選ぶ" />
         <SelectCouponButton couponId={couponAt(1).id} label="2 枚目を選ぶ" />
         <SelectCouponButton couponId={null} label="使わない" />
         <CouponEstimate />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
