@@ -8,7 +8,7 @@
 // 判定の中身は apply-check.ts と failures.ts が持ち、宣言の読み取りは declaration.ts が持つ。
 import { resolve } from "node:path";
 import { runEgress, workflowNames } from "./apply-check.js";
-import { DECLARATION_FILE, orphanKeys, orphanSudo, readDeclaration } from "./declaration.js";
+import { DECLARATION_FILE, orphanJobs, orphanKeys, readDeclaration } from "./declaration.js";
 import { failures } from "./failures.js";
 
 const USAGE = "usage: egress <apply|check>";
@@ -42,7 +42,7 @@ function main(): void {
 
   const orphans = orphanKeys(declaration, names);
   const report = runEgress(root, declaration, command === "check");
-  const stops = failures(report, orphans, orphanSudo(declaration, report.jobs));
+  const stops = failures(report, orphans, orphanJobs(declaration, report.jobs));
 
   for (const message of stops) console.error(message);
 

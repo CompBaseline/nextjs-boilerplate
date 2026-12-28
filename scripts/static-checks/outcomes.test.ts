@@ -5,23 +5,26 @@ import {
   type CheckResult,
   findBroken,
   formatSummary,
+  isJobId,
+  type JobId,
   readOutcomes,
   type Verdict,
 } from "./outcomes";
 
 type Steps = Record<string, { outcome?: string; outputs?: Record<string, string> }>;
 
-function allGreen(): Steps {
+function allGreen(job: JobId = "static"): Steps {
   const steps: Steps = {
+    "bundle-budget-scope": { outcome: "success", outputs: { relevant: "true" } },
     "dead-code-scope": { outcome: "success", outputs: { relevant: "true" } },
     "gen-drift-scope": { outcome: "success", outputs: { relevant: "true" } },
   };
-  for (const { id } of CHECKS) steps[id] = { outcome: "success" };
+  for (const { id } of CHECKS[job]) steps[id] = { outcome: "success" };
   return steps;
 }
 
-function verdictOf(id: string, overrides: Steps): Verdict | undefined {
-  const results = readOutcomes(JSON.stringify({ ...allGreen(), ...overrides }));
+function verdictOf(id: string, overrides: Steps, job: JobId = "static"): Verdict | undefined {
+  const results = readOutcomes(job, JSON.stringify({ ...allGreen(job), ...overrides }));
   return results.find((entry) => entry.id === id)?.verdict;
 }
 
@@ -29,13 +32,27 @@ function result(id: string, verdict: Verdict, advisory = false): CheckResult {
   return { id, verdict, advisory };
 }
 
+describe("isJobId", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it.each(["static", "app-build"])("検査の一覧を持つ %s を受ける", (value) => {
+    expect(isJobId(value)).toBe(true);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it.each([undefined, "", "report", "toString"])("一覧を持たない %s を拒む", (value) => {
+    expect(isJobId(value)).toBe(false);
+  });
+});
+
 describe("readOutcomes", () => {
   // --- 正常系 -------------------------------------------------------
 
-  it("宣言した検査の全部を、宣言の順に返す", () => {
-    const results = readOutcomes(JSON.stringify(allGreen()));
+  it.each(["static", "app-build"] as const)("%s の検査の全部を、宣言の順に返す", (job) => {
+    const results = readOutcomes(job, JSON.stringify(allGreen(job)));
 
-    expect(results.map(({ id }) => id)).toEqual(CHECKS.map(({ id }) => id));
+    expect(results.map(({ id }) => id)).toEqual(CHECKS[job].map(({ id }) => id));
     expect(results.every(({ verdict }) => verdict === "success")).toBe(true);
   });
 
@@ -67,19 +84,68 @@ describe("readOutcomes", () => {
   });
 
   it("助言だけの検査に、その旨を付ける", () => {
-    const advisory = readOutcomes(JSON.stringify(allGreen())).filter((entry) => entry.advisory);
+    const advisory = readOutcomes("static", JSON.stringify(allGreen())).filter(
+      (entry) => entry.advisory,
+    );
 
     expect(advisory.map(({ id }) => id)).toEqual(["deferred-checks"]);
   });
 
+  it("差分が届かないと答えが出た容量の計測だけを対象外と読み、残りの結論はそのまま読む", () => {
+    const steps = {
+      ...allGreen("app-build"),
+      "bundle-budget": { outcome: "skipped" },
+      "bundle-budget-scope": { outcome: "success", outputs: { relevant: "false" } },
+    };
+
+    expect(
+      readOutcomes("app-build", JSON.stringify(steps)).map(({ id, verdict }) => [id, verdict]),
+    ).toEqual([
+      ["build", "success"],
+      ["render-mode", "success"],
+      ["bundle-budget", "out-of-scope"],
+      ["smoke", "success"],
+    ]);
+  });
+
   // --- 異常系 -------------------------------------------------------
+
+  it("build が失敗して後ろの検査が走らなければ、結論なしと読む", () => {
+    const steps = {
+      build: { outcome: "failure" },
+      "render-mode": { outcome: "skipped" },
+      "bundle-budget": { outcome: "skipped" },
+      "bundle-budget-scope": { outcome: "success", outputs: { relevant: "true" } },
+      smoke: { outcome: "skipped" },
+    };
+
+    expect(readOutcomes("app-build", JSON.stringify(steps)).map(({ verdict }) => verdict)).toEqual([
+      "failure",
+      "missing",
+      "missing",
+      "missing",
+    ]);
+  });
+
+  it("容量の計測は、対象かどうかの判定が失敗したら、結論なしと読む", () => {
+    expect(
+      verdictOf(
+        "bundle-budget",
+        {
+          "bundle-budget": { outcome: "skipped" },
+          "bundle-budget-scope": { outcome: "failure", outputs: { relevant: "false" } },
+        },
+        "app-build",
+      ),
+    ).toBe("missing");
+  });
 
   it("steps に無い検査は、結論なしと読む", () => {
     const { typecheck: _absent, ...steps } = allGreen();
 
-    expect(readOutcomes(JSON.stringify(steps)).find(({ id }) => id === "typecheck")?.verdict).toBe(
-      "missing",
-    );
+    const results = readOutcomes("static", JSON.stringify(steps));
+
+    expect(results.find(({ id }) => id === "typecheck")?.verdict).toBe("missing");
   });
 
   it.each([
@@ -104,11 +170,11 @@ describe("readOutcomes", () => {
   });
 
   it.each(["null", "[]", '"steps"'])("object でない %s は例外にする", (source) => {
-    expect(() => readOutcomes(source)).toThrow("steps が object として読めません");
+    expect(() => readOutcomes("static", source)).toThrow("steps が object として読めません");
   });
 
   it("JSON として読めない文字列は例外にする", () => {
-    expect(() => readOutcomes("")).toThrow(SyntaxError);
+    expect(() => readOutcomes("static", "")).toThrow(SyntaxError);
   });
 });
 

@@ -14,7 +14,7 @@ name: Gen Drift
 # the network: the contract itself is committed, and fetching it is a deliberate act (make api-fetch).
 #
 # The job always starts and then asks `diff-scope` whether the diff can reach the generated
-# artifacts, so the required context is reported even when the expensive steps stand down. No
+# artifacts, so its context is reported even when the expensive steps stand down. No
 # `paths:` filter, deliberately — README.md says why.
 
 on:

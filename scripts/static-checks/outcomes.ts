@@ -11,36 +11,61 @@ type Check = {
   readonly advisory?: true;
 };
 
-/** `static` が走らせる検査。並びは `ci.yaml` の step の並びと同じ。 */
-export const CHECKS: readonly Check[] = [
-  { id: "lockfile-drift" },
-  { id: "tokens-drift" },
-  { id: "package-version" },
-  { id: "component-classes" },
-  { id: "shadcn-manifest" },
-  { id: "actions-pin" },
-  { id: "images-pin" },
-  {
-    id: "deferred-checks",
-    advisory: true,
-    standsDown: [
-      { step: "deferred-checks-cadence", output: "run", value: "true" },
-      { step: "deferred-checks-scope", output: "relevant", value: "false" },
-    ],
-  },
-  { id: "actions-lint" },
-  { id: "md-lint" },
-  {
-    id: "dead-code",
-    standsDown: [{ step: "dead-code-scope", output: "relevant", value: "false" }],
-  },
-  { id: "typecheck" },
-  { id: "lint" },
-  {
-    id: "gen-drift",
-    standsDown: [{ step: "gen-drift-scope", output: "relevant", value: "false" }],
-  },
-];
+/** 結論を照合する `ci.yaml` の job。 */
+export type JobId = "static" | "app-build";
+
+/** job ごとの、走らせる検査。並びは `ci.yaml` の step の並びと同じ。 */
+export const CHECKS: Readonly<Record<JobId, readonly Check[]>> = {
+  static: [
+    { id: "lockfile-drift" },
+    { id: "tokens-drift" },
+    { id: "package-version" },
+    { id: "component-classes" },
+    { id: "shadcn-manifest" },
+    { id: "actions-pin" },
+    { id: "images-pin" },
+    {
+      id: "deferred-checks",
+      advisory: true,
+      standsDown: [
+        { step: "deferred-checks-cadence", output: "run", value: "true" },
+        { step: "deferred-checks-scope", output: "relevant", value: "false" },
+      ],
+    },
+    { id: "actions-lint" },
+    { id: "md-lint" },
+    {
+      id: "dead-code",
+      standsDown: [{ step: "dead-code-scope", output: "relevant", value: "false" }],
+    },
+    { id: "typecheck" },
+    { id: "lint" },
+    {
+      id: "gen-drift",
+      standsDown: [{ step: "gen-drift-scope", output: "relevant", value: "false" }],
+    },
+  ],
+  // 差分が build に届かないときは job が準備の前に降りるので、降りてよい検査は容量の計測だけ。
+  "app-build": [
+    { id: "build" },
+    { id: "render-mode" },
+    {
+      id: "bundle-budget",
+      standsDown: [{ step: "bundle-budget-scope", output: "relevant", value: "false" }],
+    },
+    { id: "smoke" },
+  ],
+};
+
+/**
+ * 結論を照合する job の名前かを判定する。
+ *
+ * @param value - 渡された名前
+ * @returns {@link CHECKS} が検査を持つ job なら `true`
+ */
+export function isJobId(value: string | undefined): value is JobId {
+  return value !== undefined && Object.hasOwn(CHECKS, value);
+}
 
 /** 検査 1 つの結論。 */
 export type Verdict =
@@ -66,20 +91,21 @@ type StepRecord = {
  * `toJSON(steps)` を、検査ごとの結論にする。
  *
  * @remarks
- * 起点は {@link CHECKS} です。`steps` に無い検査は、走らなかったのであって、通ったのではありません。
+ * 起点は {@link CHECKS} の、その job の一覧です。`steps` に無い検査は、走らなかったのであって、通ったのではありません。
  *
+ * @param job - 検査を走らせた job
  * @param source - `toJSON(steps)` の文字列
  * @returns 宣言の順に並べた結論
  * @throws JSON の object として読めないとき
  */
-export function readOutcomes(source: string): CheckResult[] {
+export function readOutcomes(job: JobId, source: string): CheckResult[] {
   const steps: unknown = JSON.parse(source);
   if (typeof steps !== "object" || steps === null || Array.isArray(steps)) {
     throw new TypeError("steps が object として読めません");
   }
 
   const records = steps as Readonly<Record<string, StepRecord | undefined>>;
-  return CHECKS.map((check) => ({
+  return CHECKS[job].map((check) => ({
     id: check.id,
     verdict: judge(check, records),
     advisory: check.advisory === true,

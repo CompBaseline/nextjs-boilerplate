@@ -20,6 +20,7 @@ describe("ORPHANED_WORKFLOWS", () => {
     const declaration = parseDeclaration(stripped);
     const keys = [
       ...Object.keys(declaration.workflows),
+      ...Object.keys(declaration.jobs),
       ...Object.keys(declaration.audit),
       ...Object.keys(declaration.sudo),
     ];

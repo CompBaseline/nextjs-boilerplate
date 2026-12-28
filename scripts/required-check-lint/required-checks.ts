@@ -321,7 +321,7 @@ function runsGate(steps: unknown): boolean {
 const GATE_CONTEXT = "ci-gate";
 
 /** gate が待たなくてよい job。結果を投稿するだけで、検査の結論を持たない。 */
-const VERDICTLESS_JOBS: ReadonlySet<string> = new Set(["report"]);
+const VERDICTLESS_JOBS: ReadonlySet<string> = new Set(["report", "app-report"]);
 
 /**
  * gate が待ち漏らしている job を違反として挙げる。
