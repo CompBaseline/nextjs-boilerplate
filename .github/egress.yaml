@@ -58,13 +58,10 @@ ips:
 # ここに無い workflow は baseline だけで足りる。
 workflows:
   # `next/font` が build 時に取りに行く。
-  build: &fonts
+  storybook-build: &fonts
     - fonts.googleapis.com
     - fonts.gstatic.com
-  bundle-budget: *fonts
   purge-verify: *fonts # sample:line
-  smoke: *fonts
-  storybook-build: *fonts
   deploy-docs: *fonts
 
   # 剥がした木の build が font を、actionlint などが署名の検証先を要る。
