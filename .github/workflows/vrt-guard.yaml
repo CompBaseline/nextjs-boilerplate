@@ -18,7 +18,7 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci).
@@ -188,7 +188,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[VRT] ${{ github.ref_name }} で基準画像と食い違いが出ている'
+          title: "[VRT] ${{ github.ref_name }} で基準画像と食い違いが出ている"
           body-file: /tmp/vrt-guard.md
           label: test
 

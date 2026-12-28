@@ -14,7 +14,7 @@ description: Decide whether an expensive check has to run on this event, or can 
 inputs:
   label:
     required: false
-    default: ''
+    default: ""
     description: |
       Newline-separated labels, ANY of which makes a pull request run now (e.g. `run-a11y`).
 
@@ -23,7 +23,7 @@ inputs:
       label forcing one of them must not answer for the rest.
   github-token:
     required: false
-    default: ''
+    default: ""
     description: |
       Reads the labels the pull request carries at the moment of asking (`pull-requests: read`).
       Required together with `label`.
@@ -35,7 +35,7 @@ inputs:
 outputs:
   run:
     value: ${{ steps.decide.outputs.run }}
-    description: '`true` when the expensive steps have to run on this event'
+    description: "`true` when the expensive steps have to run on this event"
   reason:
     value: ${{ steps.decide.outputs.reason }}
     description: Why, in one line. Written for a human reading the log, not parsed anywhere.

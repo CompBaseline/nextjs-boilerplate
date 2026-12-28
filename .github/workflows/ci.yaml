@@ -187,7 +187,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           # The same number as in `deferred-checks.yaml`, which says what it is for.
-          ALERT_AT: '400'
+          ALERT_AT: "400"
         run: >-
           pnpm exec tsx scripts/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
@@ -419,12 +419,12 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- static-result -->'
+          marker: "<!-- static-result -->"
           status: ${{ needs.static.outputs.status }}
           title: >-
             ${{ needs.static.outputs.status == 'success' && '## ✅ Static checks: PASS' || '## ❌ Static checks: FAIL' }}
           body-file: ${{ runner.temp }}/static-report/report.md
-          details-summary: 'static checks log'
+          details-summary: "static checks log"
 
   # The one verdict for the pull request: `static`, and the other workflows that ran for the same
   # commit. How it decides is in `scripts/ci-gate/README.md`.

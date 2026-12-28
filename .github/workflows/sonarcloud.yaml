@@ -328,14 +328,14 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- sonarcloud-result -->'
+          marker: "<!-- sonarcloud-result -->"
           status: ${{ needs.sonarcloud.outputs.gate == 'OK' && 'success' || 'findings' }}
           title: >-
             ${{ needs.sonarcloud.outputs.gate == 'OK'
             && '## ✅ SonarQube Cloud: PASS (quality gate OK)'
             || '## ❌ SonarQube Cloud: FAIL (quality gate)' }}
           body-file: reports/sonarcloud-summary.md
-          details-summary: 'SonarQube Cloud summary'
+          details-summary: "SonarQube Cloud summary"
 
       - name: Upload the SonarCloud SARIF to code scanning
         if: always() && hashFiles('reports/sonarcloud.sarif') != ''
@@ -415,11 +415,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- sonarcloud-result -->'
+          marker: "<!-- sonarcloud-result -->"
           # Not `success`: the point of this comment is that no verdict exists, and a
           # verdict-suppressing status would leave the pull request silent about it.
           status: unconfigured
-          title: '## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)'
+          title: "## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)"
           body-file: /tmp/sonarcloud-notice.md
           # Workflow-authored prose; nothing here comes from the pull request.
-          body-sanitized: 'true'
+          body-sanitized: "true"

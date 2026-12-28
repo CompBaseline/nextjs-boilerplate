@@ -24,8 +24,7 @@ export type AdminUserCouponNewBreadcrumbContentProps = {
 
 /** 階層に出す受給者の読み取り結果。見つからなかったかと、出せる名前。 */
 type RecipientReading =
-  | { readonly found: false }
-  | { readonly found: true; readonly name: string | undefined };
+  { readonly found: false } | { readonly found: true; readonly name: string | undefined };
 
 /**
  * 階層に出す受給者の名前を読む。

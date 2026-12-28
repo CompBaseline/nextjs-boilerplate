@@ -20,13 +20,13 @@ inputs:
     description: Branch the diff is taken against (`github.base_ref`)
   ignore:
     required: false
-    default: ''
+    default: ""
     description: |
       Newline-separated patterns for paths that cannot affect this job. Matched with bash `[[ ==
       ]]`, where `*` also spans `/` — write `docs/*`, not `docs/**`.
   only:
     required: false
-    default: ''
+    default: ""
     description: |
       Newline-separated patterns for the only paths that CAN affect this job; everything else
       stands the job down. Same matching as `ignore`, and mutually exclusive with it. Use only
@@ -35,7 +35,7 @@ inputs:
 outputs:
   relevant:
     value: ${{ steps.decide.outputs.relevant }}
-    description: '`true` when at least one changed path is not covered by `ignore`, or when the diff could not be taken'
+    description: "`true` when at least one changed path is not covered by `ignore`, or when the diff could not be taken"
 
 runs:
   using: composite

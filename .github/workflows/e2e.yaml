@@ -35,10 +35,10 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   schedule:
     # 18:00 UTC daily (03:00 JST), alongside the other deferred checks.
-    - cron: '0 18 * * *'
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci), which is the one that puts the API in
@@ -342,7 +342,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[E2E] ${{ github.ref_name }} でジャーニーまたは画面が落ちている'
+          title: "[E2E] ${{ github.ref_name }} でジャーニーまたは画面が落ちている"
           body-file: /tmp/e2e-guard.md
           label: bug
 
@@ -407,13 +407,13 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- e2e-result -->'
+          marker: "<!-- e2e-result -->"
           status: ${{ needs.e2e.outputs.status }}
           title: ${{ needs.e2e.outputs.title }}
           body-file: /tmp/e2e-comment/e2e.log
           # Every failing stage writes its half through `scripts/test-report`, which fences
           # each unaltered value to its own content — the second way the input's contract can
           # be met. The stand-down and success bodies are workflow-authored prose.
-          body-sanitized: 'true'
+          body-sanitized: "true"
           notes-file: /tmp/e2e-comment/e2e-notes.md
-          details-summary: 'E2E の失敗（全件）'
+          details-summary: "E2E の失敗（全件）"

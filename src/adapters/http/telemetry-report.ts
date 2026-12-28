@@ -15,12 +15,7 @@ export type WebVitalRating = "good" | "needs-improvement" | "poor";
 
 /** その測定がどの遷移で得られたか。 */
 export type NavigationType =
-  | "navigate"
-  | "reload"
-  | "back-forward"
-  | "back-forward-cache"
-  | "prerender"
-  | "restore";
+  "navigate" | "reload" | "back-forward" | "back-forward-cache" | "prerender" | "restore";
 
 /** `route` に許す長さ。 */
 export const MAX_ROUTE_LENGTH = 200;

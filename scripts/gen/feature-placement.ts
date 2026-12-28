@@ -20,8 +20,7 @@ export type FeaturePlacement = {
 
 /** 読み取りの結果。配置が定まったか、利用者へ見せる 1 行か。 */
 export type FeaturePlacementResult =
-  | { readonly placement: FeaturePlacement }
-  | { readonly error: string };
+  { readonly placement: FeaturePlacement } | { readonly error: string };
 
 /**
  * オプション列から、feature に足す画面を決める。

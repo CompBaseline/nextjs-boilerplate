@@ -36,7 +36,7 @@ name: DevSkim Scan
 on:
   pull_request:
   schedule:
-    - cron: '45 3 * * 1'
+    - cron: "45 3 * * 1"
   workflow_dispatch:
 
 permissions:

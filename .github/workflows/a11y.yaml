@@ -37,10 +37,10 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   schedule:
     # 18:00 UTC daily (03:00 JST), alongside the other deferred checks.
-    - cron: '0 18 * * *'
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci).
@@ -307,7 +307,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[Accessibility] ${{ github.ref_name }} で axe が違反を報告している'
+          title: "[Accessibility] ${{ github.ref_name }} で axe が違反を報告している"
           body-file: /tmp/a11y-guard.md
           label: bug
 
@@ -373,8 +373,8 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- a11y-result -->'
+          marker: "<!-- a11y-result -->"
           status: ${{ needs.a11y.outputs.status }}
           title: ${{ needs.a11y.outputs.title }}
           body-file: /tmp/a11y-comment/a11y-full.log
-          details-summary: 'axe log'
+          details-summary: "axe log"

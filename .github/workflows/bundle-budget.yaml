@@ -187,11 +187,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- bundle-budget-result -->'
+          marker: "<!-- bundle-budget-result -->"
           status: ${{ steps.budget.outputs.status || 'success' }}
           title: ${{ steps.budget.outputs.title || steps.standdown.outputs.title }}
           body-file: /tmp/bundle-budget.log
-          details-summary: 'route ごとの初期 / 遅延 / 合計 JS と CSS'
+          details-summary: "route ごとの初期 / 遅延 / 合計 JS と CSS"
 
       - name: Fail if a route is over its budget
         if: always() && steps.scope.outputs.relevant == 'true' && steps.budget.outputs.status != 'success'

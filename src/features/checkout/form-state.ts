@@ -27,8 +27,7 @@ export type ContentChangedState = {
  * ありません。ここに現れるのは失敗だけです。
  */
 export type PlaceOrderFormState =
-  | (ActionState<void, PlaceOrderField> & { readonly contentChanged?: never })
-  | ContentChangedState;
+  (ActionState<void, PlaceOrderField> & { readonly contentChanged?: never }) | ContentChangedState;
 
 /**
  * 結果が分からないまま送り直した確定が、409 で拒まれたときの文言。

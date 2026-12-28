@@ -320,7 +320,7 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- test-result -->'
+          marker: "<!-- test-result -->"
           status: ${{ steps.standdown.outputs.status || steps.test.outputs.status }}
           title: ${{ steps.standdown.outputs.title || steps.test.outputs.title }}
           body-file: /tmp/test-comment.log
@@ -328,8 +328,8 @@ jobs:
           # every unaltered value inside a fence sized to its own content. That is the second
           # way the input's contract can be met, and it is what lets the counts and the
           # per-case headings read as markup instead of as literal characters.
-          body-sanitized: 'true'
-          details-summary: 'Vitest の失敗（全件）'
+          body-sanitized: "true"
+          details-summary: "Vitest の失敗（全件）"
 
       # Two conditions, because they fail for different reasons. The merge speaks for the
       # tests and the threshold; `needs` speaks for a machine that never got that far — a

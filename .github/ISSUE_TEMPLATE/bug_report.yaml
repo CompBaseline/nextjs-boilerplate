@@ -14,7 +14,7 @@ body:
     attributes:
       label: 簡潔な概要
       description: 起きている事象を短く説明してください
-      placeholder: '例: アプリが起動しない'
+      placeholder: "例: アプリが起動しない"
     validations:
       required: true
 
@@ -51,7 +51,7 @@ body:
     attributes:
       label: バージョン
       description: 問題が起きたアプリまたはテンプレートのバージョンを記述してください
-      placeholder: '例: v1.0.0'
+      placeholder: "例: v1.0.0"
     validations:
       required: false
 

@@ -83,11 +83,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- typecheck-result -->'
+          marker: "<!-- typecheck-result -->"
           status: ${{ steps.typecheck.outputs.status }}
           title: ${{ steps.typecheck.outputs.title }}
           body-file: /tmp/typecheck.log
-          details-summary: 'tsc log'
+          details-summary: "tsc log"
 
       - name: Fail if tsc failed
         if: always() && steps.typecheck.outputs.status != 'success'

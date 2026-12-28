@@ -42,21 +42,21 @@ on:
           mode. Mutually exclusive with `detected`.
         required: false
         type: string
-        default: ''
+        default: ""
       detected:
         description: >-
           One-line description of what was detected, e.g. "OSV scan found 2
           vulnerabilities". Selects detection mode. Mutually exclusive with `failed-job`.
         required: false
         type: string
-        default: ''
+        default: ""
       details:
         description: >-
           Markdown body naming what was detected, one item per line. Detection mode only.
           Identifiers only — never a matched secret value.
         required: false
         type: string
-        default: ''
+        default: ""
     secrets:
       slack-webhook-url:
         description: >-

@@ -339,8 +339,8 @@ jobs:
         with:
           app-id: ${{ secrets.BASELINE_APP_ID }}
           private-key: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
-          persist-credentials: 'true'
-          push: 'true'
+          persist-credentials: "true"
+          push: "true"
           # Only on the route that opens one. Unconditional, the mint 422s on an installation
           # that has not granted it and takes the push route down with it.
           pull-requests: ${{ steps.route.outputs.route == 'pull-request' && 'write' || '' }}
@@ -693,7 +693,7 @@ jobs:
             Test: 基準画像を撮り直す
 
             撮り直し: ${{ github.event.workflow_run.name }} / 対象: ${{ steps.retake.outputs.ids }}
-          title: 'Test: 基準画像を撮り直す (#${{ steps.pr.outputs.number }})'
+          title: "Test: 基準画像を撮り直す (#${{ steps.pr.outputs.number }})"
           body: ${{ steps.pointer-body.outputs.body }}
 
       # The body is built here but published by a job that holds no App secret, so a

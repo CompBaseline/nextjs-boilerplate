@@ -161,11 +161,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- build-result -->'
+          marker: "<!-- build-result -->"
           status: ${{ steps.render-mode.outputs.status || steps.build.outputs.status || 'success' }}
           title: ${{ steps.render-mode.outputs.title || steps.build.outputs.title || steps.standdown.outputs.title }}
           body-file: /tmp/build.log
-          details-summary: 'next build log'
+          details-summary: "next build log"
 
       - name: Fail if the build or the render-mode check failed
         if: >-

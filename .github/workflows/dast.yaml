@@ -28,7 +28,7 @@ on:
   pull_request:
   schedule:
     # ZAP's own rules and add-ons change while the code stands still.
-    - cron: '0 3 * * 1'
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -222,11 +222,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- dast-result -->'
+          marker: "<!-- dast-result -->"
           status: ${{ steps.dast.outputs.status || (steps.standdown.outcome == 'success' && 'success') || '' }}
           title: "${{ steps.dast.outputs.title || steps.standdown.outputs.title || '## ⚠️ DAST: CUT OFF (the application never answered)' }}"
           body-file: /tmp/dast.log
-          details-summary: 'ZAP log'
+          details-summary: "ZAP log"
 
       - name: Fail if a new finding was reported
         if: always() && steps.scope.outputs.relevant == 'true' && steps.dast.outputs.status != 'success'

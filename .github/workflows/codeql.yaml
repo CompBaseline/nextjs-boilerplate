@@ -20,9 +20,9 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   schedule:
-    - cron: '15 1 * * 1'
+    - cron: "15 1 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -83,7 +83,7 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
-          category: '/language:javascript-typescript'
+          category: "/language:javascript-typescript"
 
   # See README.md § Notifications (why only scheduled runs notify, and why cancelled counts).
   notify-failure:

@@ -166,11 +166,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- smoke-result -->'
+          marker: "<!-- smoke-result -->"
           status: ${{ steps.smoke.outputs.status || 'success' }}
           title: ${{ steps.smoke.outputs.title || steps.standdown.outputs.title }}
           body-file: /tmp/smoke.log
-          details-summary: 'next start log'
+          details-summary: "next start log"
 
       - name: Fail if the server never answered
         if: always() && steps.scope.outputs.relevant == 'true' && steps.smoke.outputs.status != 'success'

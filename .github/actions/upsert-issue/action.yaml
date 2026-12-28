@@ -21,7 +21,7 @@ description: Raise one issue per title, commenting on the open one rather than o
 inputs:
   github-token:
     required: true
-    description: 'Token used to search, create and comment. Needs `issues: write`.'
+    description: "Token used to search, create and comment. Needs `issues: write`."
   title:
     required: true
     description: >-

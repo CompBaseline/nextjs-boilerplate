@@ -9,7 +9,7 @@ body:
     attributes:
       label: PBIの概要
       description: この機能で実現したいことを簡潔に書いてください
-      placeholder: '例: ユーザーがプロフィール画像を設定できるようにしたい'
+      placeholder: "例: ユーザーがプロフィール画像を設定できるようにしたい"
     validations:
       required: true
 
