@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { ShoppingCartIcon } from "@/components/icon";
+import { useSingleSubmission } from "@/components/use-single-submission";
 import { type ActionState, idleActionState } from "@/model/action-state";
 import { useCartStore } from "@/stores/cart-store";
 
@@ -36,9 +37,6 @@ const PENDING_LABEL = "カートに追加しています";
  * 送信部。
  *
  * @remarks
- * 押した時点でカートを開きます。結果を待って開くと、往復のあいだ何も起きていないように見えます。
- * 失敗した場合はこのボタンの下に理由が出ます。
- *
  * `useFormStatus` は form の子でしか状態を読めないため、別の部品に切り出しています。
  *
  * 送信中も `Button` の `pending` で表示ラベルの幅を保ちます。一覧では、ボタンの幅が変わると
@@ -46,14 +44,11 @@ const PENDING_LABEL = "カートに追加しています";
  */
 function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "detail" | "list" }) {
   const { pending } = useFormStatus();
-  const setOpen = useCartStore((state) => state.setOpen);
-  const open = useCallback(() => setOpen(true), [setOpen]);
 
   return (
     <Button
       className={placement === "list" ? undefined : "w-full lg:w-auto"}
       disabled={disabled}
-      onClick={open}
       pending={pending}
       pendingLabel={PENDING_LABEL}
       size={placement === "list" ? "default" : "lg"}
@@ -76,6 +71,9 @@ function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "det
  * バックエンドが持ちますが、1 つも無いと判っている商品にまで操作を残すと、押しても結果が
  * 変わらない操作が画面に残ります。
  *
+ * 送信を受け付けた時点でカートを開きます。結果を待って開くと、往復のあいだ何も起きていないように
+ * 見えます。失敗した場合はボタンの下に理由が出ます。
+ *
  * 詳細と一覧の両方から使うため、置き場所は呼び出し元が決めます。
  *
  * @see Storybook `Features/Cart/AddToCartButton`
@@ -85,10 +83,19 @@ export function AddToCartButton({
   stockQuantity,
   placement = "detail",
 }: AddToCartButtonProps) {
-  const [state, formAction] = useActionState<ActionState<void>, FormData>(
+  const [state, dispatch, pending] = useActionState<ActionState<void>, FormData>(
     addToCartAction,
     idleActionState(),
   );
+  const setOpen = useCartStore((store) => store.setOpen);
+  const openAndSend = useCallback(
+    (formData: FormData) => {
+      setOpen(true);
+      dispatch(formData);
+    },
+    [dispatch, setOpen],
+  );
+  const formAction = useSingleSubmission(openAndSend, pending);
 
   return (
     <form action={formAction} className={placement === "list" ? undefined : "w-full lg:w-auto"}>
