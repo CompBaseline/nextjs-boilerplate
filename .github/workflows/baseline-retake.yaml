@@ -28,10 +28,15 @@ name: Baseline Retake
 # the base repository and would hand a fork's head a token with `contents: write`.
 # The refusal therefore runs before anything is checked out. Those contributors run
 # `make vrt-update` locally instead.
+#
+# The comparisons come in two shapes. In one, VRT and E2E are workflows of their own. In the
+# other, `CI` calls both after its light checks, so they leave no run of their own and only the
+# end of `CI` tells that they finished. Such a run carries the artifact `heavy-plan`:
+# `heavy-plan.json` with `vrt` and `e2e`, each `false` when the diff cannot reach that comparison.
 
 on:
   workflow_run:
-    workflows: [VisualRegressionTest, E2E]
+    workflows: [VisualRegressionTest, E2E, CI]
     types: [completed]
 
 # Select the CI environment file (env/.env.ci).
@@ -41,8 +46,10 @@ env:
 permissions:
   contents: read
 
+# GitHub keeps one waiting run per group, and most ends of `CI` have nothing to retake. In a
+# group of their own they cannot push out a waiting retake.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.name == 'CI' && 'ci' || 'comparison' }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -132,6 +139,8 @@ jobs:
           RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
           RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER: ${{ github.event.workflow_run.name }}
           APP_SLUG: ${{ steps.api-token.outputs.app-slug }}
         run: |
           set -euo pipefail
@@ -150,11 +159,19 @@ jobs:
             exit 0
           fi
 
-          # The refusal below answers a failed comparison, so a green one stays silent.
-          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" != "$GITHUB_REPOSITORY" ] &&
-              [ "$RUN_CONCLUSION" != 'failure' ]; then
-            echo 'found=false' >> "$GITHUB_OUTPUT"
-            exit 0
+          # The refusal below answers a failed comparison, so a green one stays silent. `CI` also
+          # fails on checks that are not comparisons.
+          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" != "$GITHUB_REPOSITORY" ]; then
+            compared="$RUN_CONCLUSION"
+            if [ "$TRIGGER" = 'CI' ]; then
+              compared="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" \
+                | jq -r 'if any(.jobs[]; (.name == "vrt / vrt" or .name == "e2e / e2e")
+                  and .conclusion == "failure") then "failure" else "none" end')"
+            fi
+            if [ "$compared" != 'failure' ]; then
+              echo 'found=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
           # Verify the App actor from the run event before using the commit subject.
@@ -214,6 +231,10 @@ jobs:
       # The attempt is part of the identity, because a rerun keeps the run id. What the steps
       # below read is pinned to the attempts chosen here. A commit can also be the head of a
       # pull request from a fork or from another branch, so only the runs of this branch count.
+      #
+      # When the newest `CI` of the commit carries `heavy-plan`, that run answers for both and
+      # the ends of the other two workflows step down. A job that the plan promises and the run
+      # does not have was renamed or broken, so it fails here instead of passing for "no run".
       - name: Decide whether this run is the one that retakes
         id: turn
         if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
@@ -223,13 +244,48 @@ jobs:
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          TRIGGER: ${{ github.event.workflow_run.name }}
         shell: bash
         run: |
           set -euo pipefail
 
+          newest_run() {
+            gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
+                | select(.head_branch == $ref and .head_repository.full_name == $repo)][0] // empty
+                | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.updated_at)"'
+          }
+          step_down() {
+            echo 'act=false' >> "$GITHUB_OUTPUT"
+            echo "$1"
+            exit 0
+          }
+
           last=''
           last_ended=''
           failed=false
+
+          plan=''
+          ci="$(newest_run ci.yaml)"
+          if [ -n "$ci" ]; then
+            read -r ci_id ci_attempt _ <<<"$ci"
+            plan="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${ci_id}/artifacts?name=heavy-plan&per_page=100" \
+              | jq -r '.artifacts | max_by(.created_at) | .id // empty')"
+          fi
+
+          if [ "$TRIGGER" != 'CI' ]; then
+            [ -z "$plan" ] || step_down 'ℹ️ この commit の比較は CI の中で走ります。撮り直しは、CI の完了で起動した実行が行います。'
+          else
+            [ -n "$plan" ] || step_down 'ℹ️ この CI は比較を含みません。何もしません。'
+            [ "${ci_id}/${ci_attempt}" = "${RUN_ID}/${RUN_ATTEMPT}" ] ||
+              step_down 'ℹ️ この commit には、より新しい CI の実行があります。撮り直しは、その実行が行います。'
+            last="${ci_id}/${ci_attempt}"
+
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${plan}/zip" > "$RUNNER_TEMP/heavy-plan.zip"
+            plan="$(unzip -p "$RUNNER_TEMP/heavy-plan.zip" heavy-plan.json | jq -c 'objects')"
+            [ -n "$plan" ] || { echo '❌ heavy-plan を読めません。'; exit 1; }
+          fi
 
           for kind in stories screens; do
             case "$kind" in
@@ -241,25 +297,33 @@ jobs:
                 ;;
             esac
 
-            run="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
-              | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
-                | select(.head_branch == $ref and .head_repository.full_name == $repo)][0] // empty
-                | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.updated_at)"')"
+            if [ -z "$plan" ]; then
+              run="$(newest_run "$workflow")"
+            elif [ "$(jq --arg name "$name" '.[$name] == false' <<<"$plan")" = 'true' ]; then
+              run=''
+            else
+              run="$ci"
+            fi
             if [ -z "$run" ]; then
               echo "${kind}=absent" >> "$GITHUB_OUTPUT"
               continue
             fi
             read -r id attempt status conclusion updated <<<"$run"
 
-            if [ "$status" != 'completed' ]; then
-              echo 'act=false' >> "$GITHUB_OUTPUT"
-              echo "⏸️ ${workflow} がまだ終わっていません。終わった側の実行が、story と画面をまとめて撮り直します。"
-              exit 0
-            fi
+            [ "$status" = 'completed' ] ||
+              step_down "⏸️ ${workflow} がまだ終わっていません。終わった側の実行が、story と画面をまとめて撮り直します。"
 
-            jobs="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
+            # A rerun of some jobs of `CI` lists the others as they ended, times included. A
+            # comparison that did not start is listed under the name of the job that calls it.
+            if [ -z "$plan" ]; then
+              jobs="$(gh api \
+                "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
+            else
+              jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${id}/jobs?filter=latest&per_page=100" \
+                | jq -c --arg name "$name" '.jobs |= map(
+                  if .name == "\($name) / \($name)" or (.name == $name and .conclusion == "skipped")
+                  then .name = $name else select(.name != $name) end)')"
+            fi
             job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
               | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
             # A run cancelled before it created a job has no job to read an end time from.
