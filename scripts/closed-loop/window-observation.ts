@@ -14,6 +14,7 @@ import { type Event, parseTranscript, withinWindow } from "./events.js";
 import type { ClosedLoopWindow } from "./marks-store.js";
 import { toObservation } from "./observation.js";
 import { markAt } from "./phases.js";
+import { gitEnv } from "./remote.js";
 import { countEvents, toProjectSlug } from "./transcript.js";
 
 /**
@@ -65,6 +66,7 @@ function ownsDirectory(root: string, cwd: string): boolean {
     const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], {
       cwd: candidate,
       encoding: "utf8",
+      env: gitEnv(process.env),
       stdio: ["ignore", "pipe", "ignore"],
     }).trimEnd();
     return fs.realpathSync(checkout) === root;
