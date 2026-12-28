@@ -227,8 +227,8 @@ describe("LoginView", () => {
     { stage: "pending", href: "/onboarding", returnUrl: toSafeReturnUrl("/account/settings") },
     {
       stage: "active",
-      href: "/products?q=a%20b&q=c&all#list",
-      returnUrl: toSafeReturnUrl("/products?q=a%20b&q=c&all#list"),
+      href: "/account?q=a%20b&q=c&all#list",
+      returnUrl: toSafeReturnUrl("/account?q=a%20b&q=c&all#list"),
     },
     { stage: "active", href: "/mypage", returnUrl: undefined },
   ] as const)(
@@ -350,7 +350,7 @@ describe("LoginView", () => {
       notice: LOGIN_NOTICE.NOT_SAVED,
       title: "ログインを完了できませんでした",
       description:
-        "ログインの情報を保存できませんでした。もう一度試しても直らないときは、管理者にお問い合わせください。",
+        "ログインの情報を保存できませんでした。もう一度試しても直らないときは、管理者にご連絡ください。",
     },
     {
       notice: LOGIN_NOTICE.REJECTED,

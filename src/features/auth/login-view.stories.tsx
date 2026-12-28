@@ -51,7 +51,7 @@ export const NotSaved: Story = {
 /** ログイン済みの場合。続けるかログアウトするかを選べ、続けるほうが主な操作に見えるかを見る。 */
 export const Active: Story = {
   args: {
-    returnUrl: toSafeReturnUrl("/products?sort=price"),
+    returnUrl: toSafeReturnUrl("/account?sort=price"),
     notice: null,
     owned: { stage: "active", formKey: "form-key" },
   },
