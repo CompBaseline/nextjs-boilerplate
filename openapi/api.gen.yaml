@@ -143,14 +143,14 @@ paths:
       description: サーバーが正常に稼働しているかを確認するためのECSやALB向けのヘルスチェックエンドポイントです。
       security: []
       responses:
-        '200':
+        "200":
           description: サーバーは正常に稼働しています。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
   /healthz:
     get:
       operationId: GetHealthz
@@ -160,14 +160,14 @@ paths:
       description: サーバーが正常に稼働しているかを確認するためのEKS向けのヘルスチェックエンドポイントです。
       security: []
       responses:
-        '200':
+        "200":
           description: サーバーは正常に稼働しています。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
+                $ref: "#/components/schemas/HealthResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
   /metrics:
     get:
       operationId: GetMetrics
@@ -178,15 +178,15 @@ paths:
       summary: サーバーのメトリクス取得
       description: サーバーのメトリクス情報を取得するためのエンドポイントです。
       responses:
-        '200':
+        "200":
           description: サーバーは正常に稼働しています。
           content:
             text/plain:
               schema:
                 type: string
                 description: メトリクス情報を含むプレーンテキスト
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
   /ready:
     get:
       operationId: GetReady
@@ -196,14 +196,14 @@ paths:
       description: サーバー全体がリクエストを受け付ける準備ができているかを確認するためのレディネスチェックエンドポイントです。
       security: []
       responses:
-        '200':
+        "200":
           description: サーバーはリクエストを受け付ける準備ができています。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReadyResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
+                $ref: "#/components/schemas/ReadyResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
   /version:
     get:
       operationId: GetVersion
@@ -213,14 +213,14 @@ paths:
       description: サーバーのバージョン情報を取得するためのエンドポイントです。
       security: []
       responses:
-        '200':
+        "200":
           description: サーバーのバージョン情報を返します。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VersionResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
+                $ref: "#/components/schemas/VersionResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
   /_internal/types/error-response:
     get:
       summary: （内部用）ErrorResponse型生成用エンドポイント
@@ -231,12 +231,12 @@ paths:
       operationId: GenerateErrorSchema
       security: []
       responses:
-        '200':
+        "200":
           description: このレスポンスの型を生成するためです。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponseWithDetails'
+                $ref: "#/components/schemas/ErrorResponseWithDetails"
   /v1/streams/{destination}:
     get:
       operationId: GetStream
@@ -253,11 +253,11 @@ paths:
       security:
         - StreamTicket: []
       parameters:
-        - $ref: '#/components/parameters/StreamDestinationParam'
-        - $ref: '#/components/parameters/StreamAfterParam'
-        - $ref: '#/components/parameters/LastEventIdParam'
+        - $ref: "#/components/parameters/StreamDestinationParam"
+        - $ref: "#/components/parameters/StreamAfterParam"
+        - $ref: "#/components/parameters/LastEventIdParam"
       responses:
-        '200':
+        "200":
           description: |
             SSE stream。business event は `id` に sequence を持ち `data` が DeliveryEvent、制御指示は `event: control` で `data` が
             ControlEvent です。`id` を持たないコメント行が 15 秒ごとの heartbeat として流れます。
@@ -267,20 +267,20 @@ paths:
             text/event-stream:
               schema:
                 oneOf:
-                  - $ref: '#/components/schemas/DeliveryEvent'
-                  - $ref: '#/components/schemas/ControlEvent'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '410':
-          $ref: '#/components/responses/Gone410'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                  - $ref: "#/components/schemas/DeliveryEvent"
+                  - $ref: "#/components/schemas/ControlEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "410":
+          $ref: "#/components/responses/Gone410"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/sign-ins:
     post:
       operationId: PostSignIns
@@ -300,13 +300,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SignInsPostRequest'
+              $ref: "#/components/schemas/SignInsPostRequest"
             example:
               attemptId: attempt-example-0001
               loginId: example
               password: example-only
       responses:
-        '200':
+        "200":
           description: 認証が完了したか、追加入力が必要です。
           headers:
             Access-Control-Allow-Origin:
@@ -322,13 +322,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SignInResponse'
+                $ref: "#/components/schemas/SignInResponse"
               examples:
                 authenticated:
                   value:
                     status: authenticated
                     accessToken: synthetic-only
-                    expiresAt: '2030-01-01T00:30:00Z'
+                    expiresAt: "2030-01-01T00:30:00Z"
                     issuer: https://issuer.example
                     subject: subject-example
                 challenge:
@@ -336,26 +336,26 @@ paths:
                     status: challenge
                     challenge: totp
                     continuation: handle-example-0001
-                    expiresAt: '2030-01-01T00:03:00Z'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
+                    expiresAt: "2030-01-01T00:03:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
           description: UNAUTHORIZED は BFF の資格情報の拒否、AUTH_REJECTED は利用者の入力の拒否です。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '410':
+                $ref: "#/components/schemas/ErrorResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "410":
           description: AUTH_ATTEMPT_EXPIRED は試行や継続値の失効、不一致、使用済みを含みます。最初から認証を開始します。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge413'
-        '429':
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge413"
+        "429":
           description: |
             試行制限。GBP のエラーコードは TOO_MANY_REQUESTS です。
             入口の応答が JSON で扱えない場合も、BFF は 429 のステータスを使って待機し、新しい試行を開始します。
@@ -372,15 +372,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
           description: SERVICE_UNAVAILABLE は未構成、AUTH_PROVIDER_UNAVAILABLE は上流の障害、AUTH_CHALLENGE_UNSUPPORTED は対応外の追加入力です。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/sign-ins/challenges:
     post:
       operationId: PostSignInChallenges
@@ -399,14 +399,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SignInChallengesPostRequest'
+              $ref: "#/components/schemas/SignInChallengesPostRequest"
             example:
               attemptId: attempt-example-0001
               continuation: handle-example-0001
               challenge: totp
-              code: '012345'
+              code: "012345"
       responses:
-        '200':
+        "200":
           description: 認証が完了したか、追加入力が必要です。
           headers:
             Access-Control-Allow-Origin:
@@ -422,13 +422,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SignInResponse'
+                $ref: "#/components/schemas/SignInResponse"
               examples:
                 authenticated:
                   value:
                     status: authenticated
                     accessToken: synthetic-only
-                    expiresAt: '2030-01-01T00:30:00Z'
+                    expiresAt: "2030-01-01T00:30:00Z"
                     issuer: https://issuer.example
                     subject: subject-example
                 challenge:
@@ -436,26 +436,26 @@ paths:
                     status: challenge
                     challenge: totp
                     continuation: handle-example-0002
-                    expiresAt: '2030-01-01T00:03:00Z'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
+                    expiresAt: "2030-01-01T00:03:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
           description: UNAUTHORIZED は BFF の資格情報の拒否、AUTH_REJECTED は利用者の入力の拒否です。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '410':
+                $ref: "#/components/schemas/ErrorResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "410":
           description: AUTH_ATTEMPT_EXPIRED は試行や継続値の失効、不一致、使用済みを含みます。最初から認証を開始します。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge413'
-        '429':
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge413"
+        "429":
           description: |
             試行制限。GBP のエラーコードは TOO_MANY_REQUESTS です。
             入口の応答が JSON で扱えない場合も、BFF は 429 のステータスを使って待機し、継続値を再送せず新しい試行を開始します。
@@ -472,15 +472,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
           description: SERVICE_UNAVAILABLE は未構成、AUTH_PROVIDER_UNAVAILABLE は上流の障害、AUTH_CHALLENGE_UNSUPPORTED は対応外の追加入力です。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/users:
     get:
       operationId: GetUsers
@@ -491,28 +491,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ActiveParam'
-        - $ref: '#/components/parameters/PageParam'
-        - $ref: '#/components/parameters/PerPageParam'
+        - $ref: "#/components/parameters/ActiveParam"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
       responses:
-        '200':
+        "200":
           description: 取得に成功したユーザー一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UsersResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UsersResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     post:
       operationId: PostUsers
       tags:
@@ -527,36 +527,36 @@ paths:
       security:
         - BearerAuthRegistration: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UsersPostRequest'
+              $ref: "#/components/schemas/UsersPostRequest"
       responses:
-        '201':
+        "201":
           description: ユーザーの作成に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/{userId}:
     get:
       operationId: GetUsersDetail
@@ -567,28 +567,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: "#/components/parameters/UserIdParam"
       responses:
-        '200':
+        "200":
           description: ユーザーの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     put:
       operationId: PutUsersDetail
       tags:
@@ -598,38 +598,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: "#/components/parameters/UserIdParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserPutRequest'
+              $ref: "#/components/schemas/UserPutRequest"
       responses:
-        '200':
+        "200":
           description: ユーザーの更新に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     patch:
       operationId: PatchUsersDetail
       tags:
@@ -639,38 +639,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: "#/components/parameters/UserIdParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserPatchRequest'
+              $ref: "#/components/schemas/UserPatchRequest"
       responses:
-        '200':
+        "200":
           description: ユーザーの部分更新に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     delete:
       operationId: DeleteUsersDetail
       tags:
@@ -687,26 +687,26 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: "#/components/parameters/UserIdParam"
       responses:
-        '204':
+        "204":
           description: ユーザーの退会に成功しました
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/me:
     get:
       operationId: GetUsersMe
@@ -717,22 +717,22 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '200':
+        "200":
           description: ユーザーの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/me/purchases/summary:
     get:
       operationId: GetUsersMePurchasesSummary
@@ -756,26 +756,26 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/OrderedAfterParam'
-        - $ref: '#/components/parameters/OrderedBeforeParam'
-        - $ref: '#/components/parameters/PurchaseGroupByParam'
+        - $ref: "#/components/parameters/OrderedAfterParam"
+        - $ref: "#/components/parameters/OrderedBeforeParam"
+        - $ref: "#/components/parameters/PurchaseGroupByParam"
       responses:
-        '200':
+        "200":
           description: 認証ユーザー自身の購入集計の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseAggregateResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseAggregateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/me/roles:
     get:
       operationId: GetUsersMeRoles
@@ -794,20 +794,20 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '200':
+        "200":
           description: 認証ユーザー自身のロールの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserRolesResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UserRolesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/me/registration-status:
     get:
       operationId: GetUsersMeRegistrationStatus
@@ -820,7 +820,7 @@ paths:
       security:
         - BearerAuthRegistrationStatus: []
       responses:
-        '200':
+        "200":
           description: 本人の登録状態を取得しました。
           headers:
             Access-Control-Allow-Origin:
@@ -836,7 +836,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserRegistrationStatusResponse'
+                $ref: "#/components/schemas/UserRegistrationStatusResponse"
               examples:
                 eligible:
                   value:
@@ -847,14 +847,14 @@ paths:
                 unavailable:
                   value:
                     status: unavailable
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/me/coupons:
     get:
       operationId: GetUsersMeCoupons
@@ -872,20 +872,20 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '200':
+        "200":
           description: 保有クーポンの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CouponListResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CouponListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/search:
     get:
       operationId: GetUsersSearch
@@ -896,29 +896,29 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/KeywordParam'
-        - $ref: '#/components/parameters/ActiveParam'
-        - $ref: '#/components/parameters/PageParam'
-        - $ref: '#/components/parameters/PerPageParam'
+        - $ref: "#/components/parameters/KeywordParam"
+        - $ref: "#/components/parameters/ActiveParam"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
       responses:
-        '200':
+        "200":
           description: 検索条件に基づいて取得したユーザー一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UsersSearchResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UsersSearchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/users/feed:
     get:
       operationId: GetUsersFeed
@@ -929,27 +929,27 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CursorAfterParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
+        - $ref: "#/components/parameters/CursorAfterParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
       responses:
-        '200':
+        "200":
           description: cursor ページネーションで取得したユーザーフィード
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UsersFeedResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/UsersFeedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/prefectures:
     get:
       operationId: GetPrefectures
@@ -961,18 +961,18 @@ paths:
         認証不要の公開エンドポイントであり、ページネーションは行いません（全 47 件を返します）。
       security: []
       responses:
-        '200':
+        "200":
           description: 都道府県マスタの一覧（code 昇順）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PrefecturesResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PrefecturesResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/statuses:
     get:
       operationId: GetProductStatuses
@@ -984,18 +984,18 @@ paths:
         認証不要の公開エンドポイントであり、ページネーションは行いません（全 10 件を返します）。
       security: []
       responses:
-        '200':
+        "200":
           description: 商品ステータスマスタの一覧（sortKey 昇順）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductsStatusesResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductsStatusesResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/categories:
     get:
       operationId: GetProductCategories
@@ -1007,18 +1007,18 @@ paths:
         認証不要の公開エンドポイントであり、ページネーションは行いません（全件を返します）。
       security: []
       responses:
-        '200':
+        "200":
           description: 商品カテゴリマスタの一覧（sortKey 昇順）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductsCategoriesResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductsCategoriesResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products:
     get:
       operationId: GetProducts
@@ -1046,39 +1046,39 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/CursorAfterParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
-        - $ref: '#/components/parameters/CategoryIdParam'
-        - $ref: '#/components/parameters/StatusIdParam'
-        - $ref: '#/components/parameters/CategoryCodesParam'
-        - $ref: '#/components/parameters/StatusCodesParam'
-        - $ref: '#/components/parameters/KeywordParam'
-        - $ref: '#/components/parameters/MinPriceParam'
-        - $ref: '#/components/parameters/MaxPriceParam'
-        - $ref: '#/components/parameters/MinQuantityParam'
-        - $ref: '#/components/parameters/MaxQuantityParam'
-        - $ref: '#/components/parameters/SortParam'
-        - $ref: '#/components/parameters/IncludeUnpublishedParam'
-        - $ref: '#/components/parameters/DiscontinuedParam'
+        - $ref: "#/components/parameters/CursorAfterParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
+        - $ref: "#/components/parameters/CategoryIdParam"
+        - $ref: "#/components/parameters/StatusIdParam"
+        - $ref: "#/components/parameters/CategoryCodesParam"
+        - $ref: "#/components/parameters/StatusCodesParam"
+        - $ref: "#/components/parameters/KeywordParam"
+        - $ref: "#/components/parameters/MinPriceParam"
+        - $ref: "#/components/parameters/MaxPriceParam"
+        - $ref: "#/components/parameters/MinQuantityParam"
+        - $ref: "#/components/parameters/MaxQuantityParam"
+        - $ref: "#/components/parameters/SortParam"
+        - $ref: "#/components/parameters/IncludeUnpublishedParam"
+        - $ref: "#/components/parameters/DiscontinuedParam"
       responses:
-        '200':
+        "200":
           description: cursor ページネーションで取得した商品一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductListResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     post:
       operationId: PostProducts
       tags:
@@ -1096,28 +1096,28 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductsPostRequest'
+              $ref: "#/components/schemas/ProductsPostRequest"
       responses:
-        '201':
+        "201":
           description: 商品の作成に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/count:
     get:
       operationId: GetProductsCount
@@ -1139,36 +1139,36 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/CategoryIdParam'
-        - $ref: '#/components/parameters/StatusIdParam'
-        - $ref: '#/components/parameters/CategoryCodesParam'
-        - $ref: '#/components/parameters/StatusCodesParam'
-        - $ref: '#/components/parameters/KeywordParam'
-        - $ref: '#/components/parameters/MinPriceParam'
-        - $ref: '#/components/parameters/MaxPriceParam'
-        - $ref: '#/components/parameters/MinQuantityParam'
-        - $ref: '#/components/parameters/MaxQuantityParam'
-        - $ref: '#/components/parameters/IncludeUnpublishedParam'
-        - $ref: '#/components/parameters/DiscontinuedParam'
+        - $ref: "#/components/parameters/CategoryIdParam"
+        - $ref: "#/components/parameters/StatusIdParam"
+        - $ref: "#/components/parameters/CategoryCodesParam"
+        - $ref: "#/components/parameters/StatusCodesParam"
+        - $ref: "#/components/parameters/KeywordParam"
+        - $ref: "#/components/parameters/MinPriceParam"
+        - $ref: "#/components/parameters/MaxPriceParam"
+        - $ref: "#/components/parameters/MinQuantityParam"
+        - $ref: "#/components/parameters/MaxQuantityParam"
+        - $ref: "#/components/parameters/IncludeUnpublishedParam"
+        - $ref: "#/components/parameters/DiscontinuedParam"
       responses:
-        '200':
+        "200":
           description: 検索条件に一致する商品の件数
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductCountResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductCountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/{productId}:
     get:
       operationId: GetProductsDetail
@@ -1189,29 +1189,29 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
-        - $ref: '#/components/parameters/IncludeUnpublishedParam'
+        - $ref: "#/components/parameters/ProductIdParam"
+        - $ref: "#/components/parameters/IncludeUnpublishedParam"
       responses:
-        '200':
+        "200":
           description: 商品の詳細取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     patch:
       operationId: PatchProductsDetail
       tags:
@@ -1230,38 +1230,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
+        - $ref: "#/components/parameters/ProductIdParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductPatchRequest'
+              $ref: "#/components/schemas/ProductPatchRequest"
       responses:
-        '200':
+        "200":
           description: 商品の部分更新に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/{productId}/discontinue:
     post:
       operationId: PostProductsDiscontinue
@@ -1291,39 +1291,39 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/ProductIdParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductDiscontinuePostRequest'
+              $ref: "#/components/schemas/ProductDiscontinuePostRequest"
       responses:
-        '200':
+        "200":
           description: 商品の廃番に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductDiscontinueResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductDiscontinueResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/{productId}/discontinue-impact:
     get:
       operationId: GetProductsDiscontinueImpact
@@ -1347,28 +1347,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
+        - $ref: "#/components/parameters/ProductIdParam"
       responses:
-        '200':
+        "200":
           description: 影響の見積もりの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductDiscontinueImpactResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductDiscontinueImpactResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/{productId}/stock:
     patch:
       operationId: PatchProductsStock
@@ -1389,38 +1389,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
+        - $ref: "#/components/parameters/ProductIdParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductStockPatchRequest'
+              $ref: "#/components/schemas/ProductStockPatchRequest"
       responses:
-        '200':
+        "200":
           description: 商品在庫の補充に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/ranking/quantity:
     get:
       operationId: GetProductsRankingQuantity
@@ -1440,24 +1440,24 @@ paths:
         同一販売数量の商品は商品 ID の昇順で安定的に並びます。
       security: []
       parameters:
-        - $ref: '#/components/parameters/OrderedAfterParam'
-        - $ref: '#/components/parameters/OrderedBeforeParam'
-        - $ref: '#/components/parameters/RankingLimitParam'
+        - $ref: "#/components/parameters/OrderedAfterParam"
+        - $ref: "#/components/parameters/OrderedBeforeParam"
+        - $ref: "#/components/parameters/RankingLimitParam"
       responses:
-        '200':
+        "200":
           description: 販売数量の降順で取得した商品ランキング
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductQuantityRankingResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductQuantityRankingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/ranking/amount:
     get:
       operationId: GetProductsRankingAmount
@@ -1480,26 +1480,26 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/OrderedAfterParam'
-        - $ref: '#/components/parameters/OrderedBeforeParam'
-        - $ref: '#/components/parameters/RankingLimitParam'
+        - $ref: "#/components/parameters/OrderedAfterParam"
+        - $ref: "#/components/parameters/OrderedBeforeParam"
+        - $ref: "#/components/parameters/RankingLimitParam"
       responses:
-        '200':
+        "200":
           description: 売上金額の降順で取得した商品ランキング
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductAmountRankingResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductAmountRankingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/low-stock:
     get:
       operationId: GetProductsLowStock
@@ -1518,26 +1518,26 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/LowStockLimitParam'
+        - $ref: "#/components/parameters/LowStockLimitParam"
       responses:
-        '200':
+        "200":
           description: 在庫数の昇順で取得した在庫僅少商品一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductLowStockResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductLowStockResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/products/images:
     post:
       operationId: PostProductsImages
@@ -1556,32 +1556,32 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ProductImagePostRequest'
+              $ref: "#/components/schemas/ProductImagePostRequest"
       responses:
-        '201':
+        "201":
           description: 画像のアップロードに成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProductImageResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge413'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType415'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ProductImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge413"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType415"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/exchange-rates:
     get:
       operationId: GetExchangeRates
@@ -1617,7 +1617,7 @@ paths:
             type: string
             maxLength: 40
             pattern: ^\d{1,20}(\.\d{1,18})?$
-            example: '100'
+            example: "100"
         - name: displayCurrency
           in: query
           required: false
@@ -1630,20 +1630,20 @@ paths:
               - JPY
             example: JPY
       responses:
-        '200':
+        "200":
           description: 換算結果を返します。
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExchangeRateResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/ExchangeRateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/addresses:
     get:
       operationId: GetAddresses
@@ -1657,22 +1657,22 @@ paths:
         503 ではなく `200 + 空 candidates + isFallback: true` で degrade します（外部が落ちても登録を止めない）。
       security: []
       parameters:
-        - $ref: '#/components/parameters/PostalCodeParam'
+        - $ref: "#/components/parameters/PostalCodeParam"
       responses:
-        '200':
-          description: '住所候補（degrade 時は空 candidates + isFallback: true）を返します。'
+        "200":
+          description: "住所候補（degrade 時は空 candidates + isFallback: true）を返します。"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AddressCandidatesResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/AddressCandidatesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases:
     get:
       operationId: GetPurchases
@@ -1698,32 +1698,32 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CursorAfterParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
-        - $ref: '#/components/parameters/OrderedAfterParam'
-        - $ref: '#/components/parameters/OrderedBeforeParam'
-        - $ref: '#/components/parameters/PurchaseStatusCodesParam'
-        - $ref: '#/components/parameters/IncludeOtherUsersParam'
-        - $ref: '#/components/parameters/PurchaseProductIdParam'
+        - $ref: "#/components/parameters/CursorAfterParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
+        - $ref: "#/components/parameters/OrderedAfterParam"
+        - $ref: "#/components/parameters/OrderedBeforeParam"
+        - $ref: "#/components/parameters/PurchaseStatusCodesParam"
+        - $ref: "#/components/parameters/IncludeOtherUsersParam"
+        - $ref: "#/components/parameters/PurchaseProductIdParam"
       responses:
-        '200':
+        "200":
           description: cursor ページネーションで取得した購入履歴一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseListResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     post:
       operationId: PostPurchases
       tags:
@@ -1739,35 +1739,35 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
-        - $ref: '#/components/parameters/DisplayCurrencyParam'
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
+        - $ref: "#/components/parameters/DisplayCurrencyParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PurchasesPostRequest'
+              $ref: "#/components/schemas/PurchasesPostRequest"
       responses:
-        '201':
+        "201":
           description: 購入の作成に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/statuses:
     get:
       operationId: GetPurchaseStatuses
@@ -1779,18 +1779,18 @@ paths:
         認証不要の公開エンドポイントであり、ページネーションは行いません（全 9 件を返します）。
       security: []
       responses:
-        '200':
+        "200":
           description: 購入ステータスマスタの一覧（sortKey 昇順）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchasesStatusesResponse'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchasesStatusesResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/shippable:
     get:
       operationId: GetPurchasesShippable
@@ -1813,26 +1813,26 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/ShippableLimitParam'
+        - $ref: "#/components/parameters/ShippableLimitParam"
       responses:
-        '200':
+        "200":
           description: まとめて発送してよい組に分けた発送待ち購入の一覧
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseShippableResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseShippableResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/{purchaseCode}:
     get:
       operationId: GetPurchasesDetail
@@ -1848,24 +1848,24 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PurchaseCodeParam'
+        - $ref: "#/components/parameters/PurchaseCodeParam"
       responses:
-        '200':
+        "200":
           description: 購入詳細の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseGetDetailResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseGetDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/{purchaseCode}/cancel:
     patch:
       operationId: PatchPurchasesCancel
@@ -1882,28 +1882,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PurchaseCodeParam'
+        - $ref: "#/components/parameters/PurchaseCodeParam"
       responses:
-        '200':
+        "200":
           description: 購入のキャンセルに成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseCancelResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchaseCancelResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/{purchaseCode}/pay:
     patch:
       operationId: PatchPurchasesPay
@@ -1922,28 +1922,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PurchaseCodeParam'
+        - $ref: "#/components/parameters/PurchaseCodeParam"
       responses:
-        '200':
+        "200":
           description: 購入の支払いに成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchasePayResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/PurchasePayResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/purchases/{purchaseCode}/ship:
     patch:
       operationId: PatchPurchasesShip
@@ -1959,28 +1959,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PurchaseCodeParam'
+        - $ref: "#/components/parameters/PurchaseCodeParam"
       responses:
-        '200':
+        "200":
           description: 購入の発送に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseShipResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
+                $ref: "#/components/schemas/PurchaseShipResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
   /v1/purchases/{purchaseCode}/deliver:
     patch:
       operationId: PatchPurchasesDeliver
@@ -1996,28 +1996,28 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PurchaseCodeParam'
+        - $ref: "#/components/parameters/PurchaseCodeParam"
       responses:
-        '200':
+        "200":
           description: 購入の配達完了に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PurchaseDeliverResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
+                $ref: "#/components/schemas/PurchaseDeliverResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
   /v1/dashboard/summary:
     get:
       operationId: GetDashboardSummary
@@ -2039,27 +2039,27 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/OrderedAfterParam'
-        - $ref: '#/components/parameters/OrderedBeforeParam'
+        - $ref: "#/components/parameters/OrderedAfterParam"
+        - $ref: "#/components/parameters/OrderedBeforeParam"
       responses:
-        '200':
+        "200":
           description: admin ダッシュボードの横断集計の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DashboardSummaryResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/DashboardSummaryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/carts/me:
     get:
       operationId: GetCartsMe
@@ -2086,24 +2086,24 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/CartSessionParam'
+        - $ref: "#/components/parameters/CartSessionParam"
       responses:
-        '200':
+        "200":
           description: 自分のカートの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CartResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CartResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     delete:
       operationId: DeleteCartsMe
       tags:
@@ -2129,20 +2129,20 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/CartSessionParam'
+        - $ref: "#/components/parameters/CartSessionParam"
       responses:
-        '204':
+        "204":
           description: カートを空にしました（既に空だった場合とカートが無い場合を含みます）
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/carts/me/items/{productId}:
     put:
       operationId: PutCartsMeItem
@@ -2171,35 +2171,35 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
-        - $ref: '#/components/parameters/CartSessionParam'
+        - $ref: "#/components/parameters/ProductIdParam"
+        - $ref: "#/components/parameters/CartSessionParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CartItemPutRequest'
+              $ref: "#/components/schemas/CartItemPutRequest"
       responses:
-        '200':
+        "200":
           description: 明細の設定に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CartResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CartResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     delete:
       operationId: DeleteCartsMeItem
       tags:
@@ -2226,21 +2226,21 @@ paths:
         - BearerAuth: []
         - {}
       parameters:
-        - $ref: '#/components/parameters/ProductIdParam'
-        - $ref: '#/components/parameters/CartSessionParam'
+        - $ref: "#/components/parameters/ProductIdParam"
+        - $ref: "#/components/parameters/CartSessionParam"
       responses:
-        '204':
+        "204":
           description: 明細を取り除きました（対象が無かった場合を含みます）
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/carts/me/merge:
     post:
       operationId: PostCartsMeMerge
@@ -2270,29 +2270,29 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CartSessionRequiredParam'
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/CartSessionRequiredParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       responses:
-        '200':
+        "200":
           description: 引き継ぎに成功しました（引き継ぐカートが無かった場合を含みます）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CartMergeResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CartMergeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/carts/me/coupons:
     get:
       operationId: GetCartsMeCoupons
@@ -2319,20 +2319,20 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '200':
+        "200":
           description: 使えるクーポンの取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CartCouponListResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CartCouponListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/coupons:
     post:
       operationId: PostCoupons
@@ -2359,38 +2359,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequiredParam'
+        - $ref: "#/components/parameters/IdempotencyKeyRequiredParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CouponsPostRequest'
+              $ref: "#/components/schemas/CouponsPostRequest"
       responses:
-        '201':
+        "201":
           description: クーポンの発行に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CouponResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CouponResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/coupons/bulk-issue:
     post:
       operationId: PostCouponsBulkIssue
@@ -2419,38 +2419,38 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequiredParam'
+        - $ref: "#/components/parameters/IdempotencyKeyRequiredParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CouponBulkIssuePostRequest'
+              $ref: "#/components/schemas/CouponBulkIssuePostRequest"
       responses:
-        '200':
+        "200":
           description: 販促クーポンの一括発行に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CouponBulkIssueResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CouponBulkIssueResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/campaigns:
     post:
       operationId: PostCampaigns
@@ -2473,36 +2473,36 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequiredParam'
+        - $ref: "#/components/parameters/IdempotencyKeyRequiredParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CampaignsPostRequest'
+              $ref: "#/components/schemas/CampaignsPostRequest"
       responses:
-        '201':
+        "201":
           description: キャンペーンの定義に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CampaignResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CampaignResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     get:
       operationId: GetCampaigns
       tags:
@@ -2518,29 +2518,29 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/PageParam'
-        - $ref: '#/components/parameters/PerPageParam'
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PerPageParam"
       responses:
-        '200':
+        "200":
           description: キャンペーンの一覧の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CampaignListResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CampaignListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/campaigns/claims:
     post:
       operationId: PostCampaignsClaims
@@ -2566,34 +2566,34 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequiredParam'
+        - $ref: "#/components/parameters/IdempotencyKeyRequiredParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CampaignClaimsPostRequest'
+              $ref: "#/components/schemas/CampaignClaimsPostRequest"
       responses:
-        '201':
+        "201":
           description: クーポンの受け取りに成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CouponResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CouponResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/campaigns/{campaignId}/suspend:
     post:
       operationId: PostCampaignsSuspend
@@ -2614,33 +2614,33 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CampaignIdParam'
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/CampaignIdParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       responses:
-        '200':
+        "200":
           description: キャンペーンの停止に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CampaignResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/CampaignResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/inquiries:
     get:
       operationId: GetInquiries
@@ -2658,27 +2658,27 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CursorAfterParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
+        - $ref: "#/components/parameters/CursorAfterParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
       responses:
-        '200':
+        "200":
           description: 一覧の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryListResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/inquiries/me/messages:
     get:
       operationId: GetInquiriesMeMessages
@@ -2698,25 +2698,25 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/AfterSequenceParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
+        - $ref: "#/components/parameters/AfterSequenceParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
       responses:
-        '200':
+        "200":
           description: 履歴の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryHistoryResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     post:
       operationId: PostInquiriesMeMessages
       tags:
@@ -2735,34 +2735,34 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/InquiryMessagePostRequest'
+              $ref: "#/components/schemas/InquiryMessagePostRequest"
       responses:
-        '201':
+        "201":
           description: 投稿に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryMessageResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '409':
-          $ref: '#/components/responses/Conflict409'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/inquiries/me/stream-ticket:
     post:
       operationId: PostInquiriesMeStreamTicket
@@ -2784,24 +2784,24 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '201':
+        "201":
           description: ticket の発行に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryStreamTicketResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryStreamTicketResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/inquiries/feed/stream-ticket:
     post:
       operationId: PostInquiriesFeedStreamTicket
@@ -2818,24 +2818,24 @@ paths:
       security:
         - BearerAuth: []
       responses:
-        '201':
+        "201":
           description: ticket の発行に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryStreamTicketResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryStreamTicketResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
   /v1/inquiries/{inquiryId}/messages:
     get:
       operationId: GetInquiriesDetailMessages
@@ -2851,30 +2851,30 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/InquiryIdParam'
-        - $ref: '#/components/parameters/AfterSequenceParam'
-        - $ref: '#/components/parameters/CursorFirstParam'
+        - $ref: "#/components/parameters/InquiryIdParam"
+        - $ref: "#/components/parameters/AfterSequenceParam"
+        - $ref: "#/components/parameters/CursorFirstParam"
       responses:
-        '200':
+        "200":
           description: 履歴の取得に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryHistoryResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
     post:
       operationId: PostInquiriesDetailMessages
       tags:
@@ -2892,37 +2892,37 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/InquiryIdParam'
-        - $ref: '#/components/parameters/IdempotencyKeyParam'
+        - $ref: "#/components/parameters/InquiryIdParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/InquiryMessagePostRequest'
+              $ref: "#/components/schemas/InquiryMessagePostRequest"
       responses:
-        '201':
+        "201":
           description: 回答に成功しました
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InquiryMessageResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest400'
-        '401':
-          $ref: '#/components/responses/Unauthorized401'
-        '403':
-          $ref: '#/components/responses/Forbidden403'
-        '404':
-          $ref: '#/components/responses/NotFound404'
-        '405':
-          $ref: '#/components/responses/MethodNotAllowed405'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity422'
-        '500':
-          $ref: '#/components/responses/InternalServerError500'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable503'
+                $ref: "#/components/schemas/InquiryMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed405"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity422"
+        "500":
+          $ref: "#/components/responses/InternalServerError500"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable503"
 components:
   parameters:
     PageParam:
@@ -3005,14 +3005,14 @@ components:
       required: false
       description: この位置より後の event から配信を再開します。`Last-Event-ID` があればそちらが優先され、どちらも無ければ ticket に許可された初期位置から始まります。
       schema:
-        $ref: '#/components/schemas/StreamCursor'
+        $ref: "#/components/schemas/StreamCursor"
     LastEventIdParam:
       name: Last-Event-ID
       in: header
       required: false
       description: ブラウザの EventSource が自動再接続時に付ける、最後に受け取った business event の `id`（sequence）。`after` より優先されます。
       schema:
-        $ref: '#/components/schemas/StreamCursor'
+        $ref: "#/components/schemas/StreamCursor"
     KeywordParam:
       name: keyword
       in: query
@@ -3139,7 +3139,7 @@ components:
       schema:
         type: string
         format: date-time
-        example: '2026-07-01T00:00:00+09:00'
+        example: "2026-07-01T00:00:00+09:00"
     OrderedBeforeParam:
       name: orderedBefore
       in: query
@@ -3152,7 +3152,7 @@ components:
       schema:
         type: string
         format: date-time
-        example: '2026-08-01T00:00:00+09:00'
+        example: "2026-08-01T00:00:00+09:00"
     PurchaseGroupByParam:
       name: groupBy
       in: query
@@ -3229,7 +3229,7 @@ components:
         type: string
         maxLength: 40
         pattern: ^\d{1,20}(\.\d{1,18})?$
-      example: '10.00'
+      example: "10.00"
     MaxPriceParam:
       name: maxPrice
       in: query
@@ -3239,7 +3239,7 @@ components:
         type: string
         maxLength: 40
         pattern: ^\d{1,20}(\.\d{1,18})?$
-      example: '100.00'
+      example: "100.00"
     MinQuantityParam:
       name: minQuantity
       in: query
@@ -3549,11 +3549,11 @@ components:
           description: リクエストID
           example: abcdefghijklmnopqrstuvwxyz
     ResponseHealth:
-      $ref: '#/components/schemas/HealthResponse'
+      $ref: "#/components/schemas/HealthResponse"
     ResponseReady:
-      $ref: '#/components/schemas/ReadyResponse'
+      $ref: "#/components/schemas/ReadyResponse"
     ResponseVersion:
-      $ref: '#/components/schemas/VersionResponse'
+      $ref: "#/components/schemas/VersionResponse"
     ReadyDependency:
       type: object
       description: readiness に加わる依存 1 つの状態です。ここに並ぶのは、落ちていても通常の HTTP 応答を続けられる 依存だけで、不可欠な依存は起動時に fail-fast します。
@@ -3579,7 +3579,7 @@ components:
         business event の SSE `id` と同じ値で、`0` は stream の先頭を意味します。
       pattern: ^(0|[1-9][0-9]{0,18})$
       maxLength: 19
-      example: '1001'
+      example: "1001"
     DeliveryEvent:
       type: object
       description: |
@@ -3604,7 +3604,7 @@ components:
           description: この event が属する stream の識別子。接続先の destination と一致します。
           example: resource-8f3c
         sequence:
-          $ref: '#/components/schemas/StreamCursor'
+          $ref: "#/components/schemas/StreamCursor"
         type:
           type: string
           description: feature が定める event 種別。末尾の `.vN` で契約の世代を表します。
@@ -3613,7 +3613,7 @@ components:
           type: string
           format: date-time
           description: event が発生した時刻（UTC）。
-          example: '2026-08-15T12:00:00Z'
+          example: "2026-08-15T12:00:00Z"
         schemaVersion:
           type: integer
           minimum: 1
@@ -3692,7 +3692,7 @@ components:
           description: 電話番号
           type: string
           pattern: ^\+?[0-9]{10,15}$
-          example: '09012345678'
+          example: "09012345678"
         postalCode:
           description: 郵便番号
           type: string
@@ -3758,7 +3758,7 @@ components:
           type: string
           description: 電話番号
           pattern: ^\+?[0-9]{10,15}$
-          example: '09012345678'
+          example: "09012345678"
         postalCode:
           description: 郵便番号
           type: string
@@ -3799,8 +3799,8 @@ components:
             users:
               type: array
               items:
-                $ref: '#/components/schemas/UsersSearchResponseItem'
-        - $ref: '#/components/schemas/PaginationMetadataResponse'
+                $ref: "#/components/schemas/UsersSearchResponseItem"
+        - $ref: "#/components/schemas/PaginationMetadataResponse"
     UsersFeedResponse:
       description: ユーザーフィード（cursor ページネーション）のレスポンススキーマ
       allOf:
@@ -3811,8 +3811,8 @@ components:
             users:
               type: array
               items:
-                $ref: '#/components/schemas/UserResponse'
-        - $ref: '#/components/schemas/CursorPaginationMetadataResponse'
+                $ref: "#/components/schemas/UserResponse"
+        - $ref: "#/components/schemas/CursorPaginationMetadataResponse"
     CursorPaginationMetadataResponse:
       type: object
       required:
@@ -3829,19 +3829,19 @@ components:
           description: 次ページが存在するかどうか
           example: true
     UserSearchResponseItem:
-      $ref: '#/components/schemas/UsersSearchResponseItem'
+      $ref: "#/components/schemas/UsersSearchResponseItem"
     ResponseV1User:
-      $ref: '#/components/schemas/UserResponse'
+      $ref: "#/components/schemas/UserResponse"
     ResponseV1Users:
-      $ref: '#/components/schemas/UsersResponse'
+      $ref: "#/components/schemas/UsersResponse"
     RequestPostV1Users:
-      $ref: '#/components/schemas/UsersPostRequest'
+      $ref: "#/components/schemas/UsersPostRequest"
     RequestPutV1User:
-      $ref: '#/components/schemas/UserPutRequest'
+      $ref: "#/components/schemas/UserPutRequest"
     RequestPatchV1User:
-      $ref: '#/components/schemas/UserPatchRequest'
+      $ref: "#/components/schemas/UserPatchRequest"
     ResponseV1ExchangeRate:
-      $ref: '#/components/schemas/ExchangeRateResponse'
+      $ref: "#/components/schemas/ExchangeRateResponse"
     PrefectureResponse:
       type: object
       description: 都道府県マスタ 1 件分のレスポンスです。
@@ -3864,7 +3864,7 @@ components:
           description: 都道府県名
           example: 東京都
     ResponseV1Prefectures:
-      $ref: '#/components/schemas/PrefecturesResponse'
+      $ref: "#/components/schemas/PrefecturesResponse"
     ProductStatusRef:
       type: object
       description: 商品に紐づくステータスです。
@@ -3885,7 +3885,7 @@ components:
       type: object
       description: 商品ステータスマスタ 1 件分のレスポンスです。
       allOf:
-        - $ref: '#/components/schemas/ProductStatusRef'
+        - $ref: "#/components/schemas/ProductStatusRef"
         - type: object
           description: 商品ステータスマスタの詳細情報です。
           required:
@@ -3896,7 +3896,7 @@ components:
               description: 商品ステータスコード（正の SMALLINT）
               example: 1
     ResponseV1ProductsStatuses:
-      $ref: '#/components/schemas/ProductsStatusesResponse'
+      $ref: "#/components/schemas/ProductsStatusesResponse"
     ProductCategoryRef:
       type: object
       description: 商品に紐づくカテゴリです。
@@ -3917,7 +3917,7 @@ components:
       type: object
       description: 商品カテゴリマスタ 1 件分のレスポンスです。
       allOf:
-        - $ref: '#/components/schemas/ProductCategoryRef'
+        - $ref: "#/components/schemas/ProductCategoryRef"
         - type: object
           description: 商品カテゴリマスタの詳細情報です。
           required:
@@ -3928,7 +3928,7 @@ components:
               description: 商品カテゴリコード
               example: 1
     ResponseV1ProductsCategories:
-      $ref: '#/components/schemas/ProductsCategoriesResponse'
+      $ref: "#/components/schemas/ProductsCategoriesResponse"
     ProductResponse:
       type: object
       description: 商品情報のレスポンススキーマ
@@ -3965,7 +3965,7 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 価格。サブセント精度を保持する decimal 文字列で表します（例 "19.99" は 19.99 ドル）。 JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '19.99'
+          example: "19.99"
         quantity:
           type: integer
           format: int32
@@ -3978,26 +3978,26 @@ components:
           description: 在庫警告閾値。未設定の場合は null です。
           example: 10
         status:
-          $ref: '#/components/schemas/ProductStatusRef'
+          $ref: "#/components/schemas/ProductStatusRef"
         category:
-          $ref: '#/components/schemas/ProductCategoryRef'
+          $ref: "#/components/schemas/ProductCategoryRef"
         publishedAt:
           type: string
           format: date-time
           nullable: true
           description: 公開日時。未公開の場合は null です。
-          example: '2026-01-01T00:00:00Z'
+          example: "2026-01-01T00:00:00Z"
         discontinuedAt:
           type: string
           format: date-time
           nullable: true
           description: 廃番日時。廃番でない場合は null です。廃番は取り消せず、廃番の商品は公開日時を持てません （publishedAt は必ず null になります）。 廃番にする操作は日時を受け取らずサーバーの時刻で確定するため、**未来の日時にはなりません**。 したがって廃番かどうかは現在時刻との比較ではなく null かどうかで判定できます。
-          example: '2026-01-01T00:00:00Z'
+          example: "2026-01-01T00:00:00Z"
         images:
           type: array
           description: 商品画像。displaySort の昇順で返します。画像が 1 枚も無い場合は空配列です。 表示 URL はフロントが配信ベース URL と各要素の imagePath から組み立てます。
           items:
-            $ref: '#/components/schemas/ProductImageItem'
+            $ref: "#/components/schemas/ProductImageItem"
         version:
           type: integer
           format: int32
@@ -4013,8 +4013,8 @@ components:
             products:
               type: array
               items:
-                $ref: '#/components/schemas/ProductResponse'
-        - $ref: '#/components/schemas/CursorPaginationMetadataResponse'
+                $ref: "#/components/schemas/ProductResponse"
+        - $ref: "#/components/schemas/CursorPaginationMetadataResponse"
     ProductCountResponse:
       description: 商品検索の一致件数レスポンス
       type: object
@@ -4050,7 +4050,7 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 価格。サブセント精度を保持する decimal 文字列で表します（例 "19.99" は 19.99 ドル）。 JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '19.99'
+          example: "19.99"
         soldQuantity:
           type: integer
           format: int64
@@ -4079,12 +4079,12 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 商品の単価。サブセント精度を保持する decimal 文字列で表します（例 "19.99" は 19.99 ドル）。 JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。 集計値ではなく商品の属性であり、salesAmount とは役割が異なります。
-          example: '19.99'
+          example: "19.99"
         salesAmount:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 集計期間内の売上金額（明細の単価 × 数量の総和、キャンセル済みの購入を除く）。 価格スケールの正確な decimal 文字列で、決済スケール（セント整数）へは丸めません （丸めは決済確定の 1 箇所のみ・ADR-0038）。順位はこの正確な値で決まります。
-          example: '839.58'
+          example: "839.58"
     ProductQuantityRankingResponse:
       type: object
       description: 販売数量ランキングのレスポンススキーマ。販売数量の降順（同数量は商品 ID 昇順）で並びます。
@@ -4095,7 +4095,7 @@ components:
           type: array
           description: 販売数量の降順で並んだ商品ランキングです。
           items:
-            $ref: '#/components/schemas/ProductQuantityRankingItem'
+            $ref: "#/components/schemas/ProductQuantityRankingItem"
     ProductAmountRankingResponse:
       type: object
       description: 売上金額ランキングのレスポンススキーマ。売上金額の降順（同額は商品 ID 昇順）で並びます。
@@ -4106,7 +4106,7 @@ components:
           type: array
           description: 売上金額の降順で並んだ商品ランキングです。
           items:
-            $ref: '#/components/schemas/ProductAmountRankingItem'
+            $ref: "#/components/schemas/ProductAmountRankingItem"
     ProductLowStockResponse:
       type: object
       description: 在庫僅少商品一覧のレスポンススキーマ。在庫数の昇順（同数は商品 ID 昇順）で並びます。
@@ -4117,7 +4117,7 @@ components:
           type: array
           description: 在庫数の昇順で並んだ在庫僅少商品の一覧です。
           items:
-            $ref: '#/components/schemas/ProductResponse'
+            $ref: "#/components/schemas/ProductResponse"
     ProductImageResponse:
       type: object
       description: |
@@ -4131,9 +4131,9 @@ components:
           description: 格納されたオブジェクトのパス（オブジェクトキー）。
           example: products/b1d4e0f2-3c5a-4b6d-8e7f-1a2b3c4d5e6f.png
     RequestPostV1ProductImages:
-      $ref: '#/components/schemas/ProductImagePostRequest'
+      $ref: "#/components/schemas/ProductImagePostRequest"
     RequestPostV1Products:
-      $ref: '#/components/schemas/ProductsPostRequest'
+      $ref: "#/components/schemas/ProductsPostRequest"
     AddressCandidate:
       type: object
       description: |
@@ -4164,7 +4164,7 @@ components:
           description: 町域
           example: 千代田
     ResponseV1Addresses:
-      $ref: '#/components/schemas/AddressCandidatesResponse'
+      $ref: "#/components/schemas/AddressCandidatesResponse"
     PurchaseResponse:
       type: object
       description: |
@@ -4215,7 +4215,7 @@ components:
           type: object
           nullable: true
           allOf:
-            - $ref: '#/components/schemas/AppliedCouponResponse'
+            - $ref: "#/components/schemas/AppliedCouponResponse"
           description: |
             適用したクーポン。未使用の場合は null です。値引きと適用範囲は結合で解決した現在値です。
         taxAmount:
@@ -4237,14 +4237,14 @@ components:
           type: array
           description: 購入明細の配列
           items:
-            $ref: '#/components/schemas/PurchaseDetailResponse'
+            $ref: "#/components/schemas/PurchaseDetailResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         referenceAmount:
-          $ref: '#/components/schemas/ReferenceAmount'
+          $ref: "#/components/schemas/ReferenceAmount"
     PurchaseStatusRef:
       type: object
       description: |
@@ -4270,7 +4270,7 @@ components:
           description: 購入ステータス名
           example: 完了
     ResponseV1PurchasesStatuses:
-      $ref: '#/components/schemas/PurchasesStatusesResponse'
+      $ref: "#/components/schemas/PurchasesStatusesResponse"
     PurchaseSummaryResponse:
       type: object
       description: |
@@ -4295,7 +4295,7 @@ components:
           description: 合計（小計 - 値引き額 + 税額 + 送料）。税額は値引き後の金額に対する額です。USD セント単位の整数です。
           example: 176500
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         firstItemName:
           type: string
           description: 明細の先頭 1 件の商品名。先頭の選び方に業務的な意味はありません（明細の並びの先頭です）。
@@ -4309,7 +4309,7 @@ components:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
     PurchaseListResponse:
       description: 購入履歴一覧（cursor ページネーション）のレスポンススキーマ
       allOf:
@@ -4321,8 +4321,8 @@ components:
               type: array
               description: 購入履歴の概要一覧（注文日時の降順）。購入がない場合は空配列です。
               items:
-                $ref: '#/components/schemas/PurchaseSummaryResponse'
-        - $ref: '#/components/schemas/CursorPaginationMetadataResponse'
+                $ref: "#/components/schemas/PurchaseSummaryResponse"
+        - $ref: "#/components/schemas/CursorPaginationMetadataResponse"
     PurchaseDetailResponse:
       type: object
       description: 購入明細のレスポンス。unitPrice は購入時点の価格スナップショットです。
@@ -4347,7 +4347,7 @@ components:
           description: |
             購入時点の単価スナップショット。サブセント精度を保持する decimal 文字列（USD ドル）で表します（例 "800.00"）。
             購入成立後に商品価格が変わっても本値は不変です。
-          example: '800.00'
+          example: "800.00"
     PurchaseGetDetailResponse:
       type: object
       description: |
@@ -4378,7 +4378,7 @@ components:
           description: 購入したユーザーのID
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         subtotalAmount:
           type: integer
           format: int64
@@ -4396,7 +4396,7 @@ components:
           type: object
           nullable: true
           allOf:
-            - $ref: '#/components/schemas/AppliedCouponResponse'
+            - $ref: "#/components/schemas/AppliedCouponResponse"
           description: |
             適用したクーポン。未使用の場合は null です。値引きと適用範囲は結合で解決した現在値です。
         taxAmount:
@@ -4418,24 +4418,24 @@ components:
           type: array
           description: 購入明細の配列（商品名込み）
           items:
-            $ref: '#/components/schemas/PurchaseDetailItemResponse'
+            $ref: "#/components/schemas/PurchaseDetailItemResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         paidAt:
           type: string
           format: date-time
           nullable: true
           description: 支払日時。未支払いの場合は null です。
-          example: '2026-07-25T00:00:00Z'
+          example: "2026-07-25T00:00:00Z"
         canceledAt:
           type: string
           format: date-time
           nullable: true
           description: キャンセル日時。未キャンセルの場合は null です。
-          example: '2026-07-26T00:00:00Z'
+          example: "2026-07-26T00:00:00Z"
     PurchaseDetailItemResponse:
       type: object
       description: |
@@ -4467,7 +4467,7 @@ components:
           description: |
             購入時点の単価スナップショット。サブセント精度を保持する decimal 文字列（USD ドル）で表します（例 "800.00"）。
             購入成立後に商品価格が変わっても本値は不変です。
-          example: '800.00'
+          example: "800.00"
     PurchaseDetailInput:
       type: object
       description: 購入明細の入力。購入する商品IDと数量の組です。
@@ -4489,7 +4489,7 @@ components:
           description: 購入数量。1 以上の整数です（0 以下はドメインで検証し 422 を返します）。
           example: 2
     RequestPostV1Purchases:
-      $ref: '#/components/schemas/PurchasesPostRequest'
+      $ref: "#/components/schemas/PurchasesPostRequest"
     PurchaseCancelResponse:
       type: object
       description: |
@@ -4519,7 +4519,7 @@ components:
           description: 購入したユーザーのID
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         subtotalAmount:
           type: integer
           format: int64
@@ -4544,17 +4544,17 @@ components:
           type: array
           description: 購入明細の配列
           items:
-            $ref: '#/components/schemas/PurchaseDetailResponse'
+            $ref: "#/components/schemas/PurchaseDetailResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         canceledAt:
           type: string
           format: date-time
           description: キャンセル日時
-          example: '2026-07-25T00:00:00Z'
+          example: "2026-07-25T00:00:00Z"
     PurchaseStatusBreakdownResponse:
       type: object
       description: |
@@ -4565,7 +4565,7 @@ components:
         - totalAmount
       properties:
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         count:
           type: integer
           format: int64
@@ -4609,14 +4609,14 @@ components:
             ため含まず、totalAmount とは一致しません。groups の itemsTotal の総和と正確に一致します。
             価格スケール（USD ドルの正確な decimal）を文字列で表現します。決済スケール（セント整数）の
             totalAmount とは尺度が異なる点に注意してください。対象がない場合は "0" です。
-          example: '19200.00'
+          example: "19200.00"
         statusBreakdown:
           type: array
           description: |
             ステータス別の内訳（購入ステータスマスタの表示順）。対象期間に出現したステータスのみを含むため、
             対象がない場合は空配列です。キャンセル済みは集計対象外のため、キャンセルのステータスは現れません。
           items:
-            $ref: '#/components/schemas/PurchaseStatusBreakdownResponse'
+            $ref: "#/components/schemas/PurchaseStatusBreakdownResponse"
         groups:
           type: object
           description: |
@@ -4624,7 +4624,7 @@ components:
             キーはグループ化単位の識別子（category はカテゴリ名称、product は商品 ID）です。
             対象がない場合は空オブジェクトです。
           additionalProperties:
-            $ref: '#/components/schemas/PurchaseGroupResponse'
+            $ref: "#/components/schemas/PurchaseGroupResponse"
     DashboardPurchaseStatusCountResponse:
       type: object
       description: |
@@ -4634,7 +4634,7 @@ components:
         - count
       properties:
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         count:
           type: integer
           format: int64
@@ -4674,7 +4674,7 @@ components:
             salesAmount / salesCount とは異なりキャンセル済みも 1 ステータスとして含みます。
             期間内に購入が出現したステータスのみを含むため、購入がない場合は空配列です。
           items:
-            $ref: '#/components/schemas/DashboardPurchaseStatusCountResponse'
+            $ref: "#/components/schemas/DashboardPurchaseStatusCountResponse"
         totalProductCount:
           type: integer
           format: int64
@@ -4745,14 +4745,14 @@ components:
             取得時点の商品の単価。サブセント精度を保持する decimal 文字列（USD ドル）で表します（例 "19.99"）。
             商品を引けなかった場合（issues に notFound）は null です。
             JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '19.99'
+          example: "19.99"
         issues:
           type: array
           description: |
             この明細の再評価結果。空配列なら現時点で購入可能です。
             subtotalAmount の合算対象になるのは、この配列が空の明細だけです。
           items:
-            $ref: '#/components/schemas/CartItemIssue'
+            $ref: "#/components/schemas/CartItemIssue"
         availableQuantity:
           type: integer
           format: int32
@@ -4785,7 +4785,7 @@ components:
           description: |
             カートの明細。1 件も入っていない場合、およびカートがまだ無い場合は空配列です。
           items:
-            $ref: '#/components/schemas/CartItemResponse'
+            $ref: "#/components/schemas/CartItemResponse"
         subtotalAmount:
           type: integer
           format: int64
@@ -4803,7 +4803,7 @@ components:
             カートの有効期限。操作のたびに延長されます。
             カートがまだ無い場合は行そのものが存在しないため null です
             （明細を空にしただけの場合はカート行が残るため null になりません）。
-          example: '2026-09-13T00:00:00Z'
+          example: "2026-09-13T00:00:00Z"
     HealthResponse:
       type: object
       description: サーバーのヘルスチェック用のレスポンスです。
@@ -4835,12 +4835,12 @@ components:
           type: string
           format: date-time
           description: アプリケーションサーバーの現在時刻
-          example: '2024-06-01T12:00:01Z'
+          example: "2024-06-01T12:00:01Z"
         dbRespondedAt:
           type: string
           format: date-time
           description: データベースが最後に正常に応答した日時
-          example: '2024-06-01T12:00:00Z'
+          example: "2024-06-01T12:00:00Z"
         dbLatencyMs:
           type: integer
           format: int64
@@ -4850,7 +4850,7 @@ components:
           type: array
           description: 通常の HTTP 応答は続けられるが、落ちていれば縮退する依存の状態です。 該当する依存が結線されていなければ現れません。
           items:
-            $ref: '#/components/schemas/ReadyDependency'
+            $ref: "#/components/schemas/ReadyDependency"
     VersionResponse:
       type: object
       description: サーバーのバージョン情報用のレスポンスです。
@@ -4873,7 +4873,7 @@ components:
           type: string
           format: date-time
           description: アプリケーションのビルド日時
-          example: '2026-01-01T00:00:00Z'
+          example: "2026-01-01T00:00:00Z"
         environment:
           type: string
           description: 実行環境
@@ -4995,8 +4995,8 @@ components:
     SignInResponse:
       description: 認証の完了、または最新の追加入力要求。
       oneOf:
-        - $ref: '#/components/schemas/SignInAuthenticated'
-        - $ref: '#/components/schemas/SignInChallenge'
+        - $ref: "#/components/schemas/SignInAuthenticated"
+        - $ref: "#/components/schemas/SignInChallenge"
     SignInChallengesPostRequest:
       type: object
       additionalProperties: false
@@ -5057,12 +5057,12 @@ components:
             users:
               type: array
               items:
-                $ref: '#/components/schemas/UserResponse'
-        - $ref: '#/components/schemas/PaginationMetadataResponse'
+                $ref: "#/components/schemas/UserResponse"
+        - $ref: "#/components/schemas/PaginationMetadataResponse"
     UsersPostRequest:
       description: ユーザー情報の新規作成
       allOf:
-        - $ref: '#/components/schemas/UserBaseInputRequest'
+        - $ref: "#/components/schemas/UserBaseInputRequest"
         - required:
             - firstName
             - lastName
@@ -5076,11 +5076,11 @@ components:
     UserPatchRequest:
       description: ユーザー情報の部分更新
       allOf:
-        - $ref: '#/components/schemas/UserBaseInputRequest'
+        - $ref: "#/components/schemas/UserBaseInputRequest"
     UserPutRequest:
       description: ユーザー情報の更新
       allOf:
-        - $ref: '#/components/schemas/UserPatchRequest'
+        - $ref: "#/components/schemas/UserPatchRequest"
         - required:
             - firstName
             - lastName
@@ -5111,7 +5111,7 @@ components:
             当該グループの明細金額の合計（単価 × 数量の総和）。税額・送料は明細に按分できないため含みません。
             価格スケール（USD ドルの正確な decimal）を文字列で表現します。決済スケール（セント整数）へは
             丸めません（丸めは決済確定の 1 箇所のみ）。
-          example: '800.00'
+          example: "800.00"
     PurchaseGroupResponse:
       type: object
       description: |
@@ -5133,14 +5133,14 @@ components:
             当該グループの明細金額の合計（単価 × 数量の総和）。税額・送料は明細に按分できないため含みません。
             価格スケール（USD ドルの正確な decimal）を文字列で表現します。決済スケール（セント整数）へは
             丸めません（丸めは決済確定の 1 箇所のみ）。下位グループを持つ場合、その itemsTotal の総和と正確に一致します。
-          example: '1200.50'
+          example: "1200.50"
         groups:
           type: object
           description: |
             下位のグループ化単位ごとのノード。groupBy に 2 番目の単位が指定されている場合のみ含みます。
             キーはグループ化単位の識別子（category はカテゴリ名称、product は商品 ID）です。
           additionalProperties:
-            $ref: '#/components/schemas/PurchaseSubGroupResponse'
+            $ref: "#/components/schemas/PurchaseSubGroupResponse"
     RoleRef:
       type: object
       description: |
@@ -5176,7 +5176,7 @@ components:
           type: array
           description: 認証ユーザー自身に割り当てられた全ロール。ロールが 1 つも割り当てられていない場合は空配列です。
           items:
-            $ref: '#/components/schemas/RoleRef'
+            $ref: "#/components/schemas/RoleRef"
     UserRegistrationStatusResponse:
       type: object
       additionalProperties: false
@@ -5221,7 +5221,7 @@ components:
             定額で引く額は対象額が上限で、セント未満の桁は値引き額を求める時点で切り捨てられます
             （四捨五入ではありません）。
             JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '0.10'
+          example: "0.10"
         maxAmount:
           type: integer
           format: int64
@@ -5278,16 +5278,16 @@ components:
           description: クーポンID
           example: 0193a1c0-0001-7000-8000-000000000002
         discount:
-          $ref: '#/components/schemas/CouponDiscount'
+          $ref: "#/components/schemas/CouponDiscount"
         scope:
-          $ref: '#/components/schemas/CouponScope'
+          $ref: "#/components/schemas/CouponScope"
         expiresAt:
           type: string
           format: date-time
           description: |
             有効期限。この時刻ちょうどを含めて以降は失効として扱います。
             失効を一括更新する機構は持たず、判定のたびに現在時刻と突き合わせます。
-          example: '2026-10-01T00:00:00Z'
+          example: "2026-10-01T00:00:00Z"
         usedAt:
           type: string
           format: date-time
@@ -5298,7 +5298,7 @@ components:
           type: string
           format: date-time
           description: 発行日時
-          example: '2026-09-01T00:00:00Z'
+          example: "2026-09-01T00:00:00Z"
         minPurchaseAmount:
           type: integer
           format: int64
@@ -5327,11 +5327,11 @@ components:
           type: array
           description: 保有クーポンの配列。1 枚も持たない場合は空配列です。
           items:
-            $ref: '#/components/schemas/CouponResponse'
+            $ref: "#/components/schemas/CouponResponse"
     UsersSearchResponseItem:
       description: 検索条件に基づいて取得したユーザー情報
       allOf:
-        - $ref: '#/components/schemas/UserResponse'
+        - $ref: "#/components/schemas/UserResponse"
         - type: object
           required:
             - registeredAt
@@ -5344,17 +5344,17 @@ components:
       type: array
       description: 都道府県マスタの一覧（code 昇順）。全件を返し、ページネーションは行いません。
       items:
-        $ref: '#/components/schemas/PrefectureResponse'
+        $ref: "#/components/schemas/PrefectureResponse"
     ProductsStatusesResponse:
       type: array
       description: 商品ステータスマスタの一覧。マスタが定める表示順で並べて全件を返し、ページネーションは行いません。
       items:
-        $ref: '#/components/schemas/ProductStatusResponse'
+        $ref: "#/components/schemas/ProductStatusResponse"
     ProductsCategoriesResponse:
       type: array
       description: 商品カテゴリマスタの一覧。マスタが定める表示順で並べて全件を返し、ページネーションは行いません。
       items:
-        $ref: '#/components/schemas/ProductCategoryResponse'
+        $ref: "#/components/schemas/ProductCategoryResponse"
     ProductImageItem:
       type: object
       description: |
@@ -5424,7 +5424,7 @@ components:
           type: string
           pattern: ^-?\d+(\.\d+)?$
           description: 価格。サブセント精度を保持する decimal 文字列で表します（例 "19.99"）。 非数値は 400、負値は業務不変条件違反として 422 を返します。
-          example: '19.99'
+          example: "19.99"
         quantity:
           type: integer
           format: int32
@@ -5455,13 +5455,13 @@ components:
           format: date-time
           nullable: true
           description: 公開日時。未公開の場合は null です。
-          example: '2026-01-01T00:00:00Z'
+          example: "2026-01-01T00:00:00Z"
         images:
           type: array
           description: 商品画像。未指定の場合は画像を持たない商品として作成します。1 商品あたり 20 枚までです。 同じ商品の中で displaySort が重複する場合は業務不変条件違反として 422 を返します。
           maxItems: 20
           items:
-            $ref: '#/components/schemas/ProductImageInput'
+            $ref: "#/components/schemas/ProductImageInput"
     ProductPatchRequest:
       type: object
       description: |
@@ -5500,7 +5500,7 @@ components:
           type: string
           pattern: ^-?\d+(\.\d+)?$
           description: 価格。サブセント精度を保持する decimal 文字列で表します（例 "19.99"）。 非数値は 400、負値は業務不変条件違反として 422 を返します。
-          example: '19.99'
+          example: "19.99"
         quantity:
           type: integer
           format: int32
@@ -5535,7 +5535,7 @@ components:
           format: date-time
           nullable: true
           description: 公開日時。null を指定すると未公開に戻します。
-          example: '2026-01-01T00:00:00Z'
+          example: "2026-01-01T00:00:00Z"
           x-go-type: nullable.Nullable[time.Time]
           x-go-type-import:
             path: github.com/oapi-codegen/nullable
@@ -5546,7 +5546,7 @@ components:
           description: 商品画像。送ると集合ごと置き換えます（差分更新ではありません）。null を指定すると画像を全て取り除きます。 置き換え後の枚数は 1 商品あたり 20 枚までです。 同じ商品の中で displaySort が重複する場合は業務不変条件違反として 422 を返します。 置き換えで外れた画像は、猶予期間の経過後に未参照オブジェクトの回収（product-image-gc）が ストレージから削除します。
           maxItems: 20
           items:
-            $ref: '#/components/schemas/ProductImageInput'
+            $ref: "#/components/schemas/ProductImageInput"
           x-go-type: nullable.Nullable[[]ProductImageInput]
           x-go-type-import:
             path: github.com/oapi-codegen/nullable
@@ -5568,7 +5568,7 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 代替クーポンの値引き率。対象額に掛ける乗数を、正確な十進量を保つ decimal 文字列で表します （例 "0.10" は 10% 引き）。0 より大きく 1 以下である必要があり、範囲外は 422 を返します。 JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '0.10'
+          example: "0.10"
         couponValidityDays:
           type: integer
           format: int32
@@ -5592,7 +5592,7 @@ components:
           type: string
           format: date-time
           description: 廃番が確定した日時。サーバーの時刻で決まるため、要求では指定できません。
-          example: '2026-09-05T00:00:00Z'
+          example: "2026-09-05T00:00:00Z"
         affectedCartCount:
           type: integer
           format: int64
@@ -5691,11 +5691,11 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 換算に用いたレート（base 1 単位あたりの表示通貨換算値）。正確な十進量を保つため decimal 文字列で表します。
-          example: '150.5'
+          example: "150.5"
         rateDate:
           type: string
           description: レートの基準日（外部レートサービスの公表日）
-          example: '2026-07-21'
+          example: "2026-07-21"
     ExchangeRateResponse:
       type: object
       description: 為替換算結果のレスポンスです。
@@ -5718,14 +5718,14 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 換算元の金額。正確な十進量を保つため decimal 文字列で表します。
-          example: '100'
+          example: "100"
         converted:
           type: string
           pattern: ^-?\d+(\.\d+)?$
           description: 換算後の金額。正確な十進量を保つため decimal 文字列で表します。
-          example: '15050'
+          example: "15050"
         referenceAmount:
-          $ref: '#/components/schemas/ReferenceAmount'
+          $ref: "#/components/schemas/ReferenceAmount"
     AddressCandidatesResponse:
       type: object
       description: |
@@ -5740,7 +5740,7 @@ components:
           type: array
           description: 住所候補の一覧。該当なし・degrade 時は空配列。
           items:
-            $ref: '#/components/schemas/AddressCandidate'
+            $ref: "#/components/schemas/AddressCandidate"
         isFallback:
           type: boolean
           description: |
@@ -5763,7 +5763,7 @@ components:
             購入明細の配列。1 件以上必須で、同一 productId の重複は不可です。
             空配列・重複はドメインで検証し 422 を返します（スキーマでは制約せず単一の検証責務に集約）。
           items:
-            $ref: '#/components/schemas/PurchaseDetailInput'
+            $ref: "#/components/schemas/PurchaseDetailInput"
         couponId:
           type: string
           format: uuid
@@ -5792,14 +5792,14 @@ components:
           description: 適用したクーポンのID
           example: 0193a1c0-0001-7000-8000-000000000002
         discount:
-          $ref: '#/components/schemas/CouponDiscount'
+          $ref: "#/components/schemas/CouponDiscount"
         scope:
-          $ref: '#/components/schemas/CouponScope'
+          $ref: "#/components/schemas/CouponScope"
     PurchasesStatusesResponse:
       type: array
       description: 購入ステータスマスタの一覧。マスタが定める表示順で並べて全件を返し、ページネーションは行いません。
       items:
-        $ref: '#/components/schemas/PurchaseStatusRef'
+        $ref: "#/components/schemas/PurchaseStatusRef"
     PurchaseShippableItemResponse:
       type: object
       description: |
@@ -5823,7 +5823,7 @@ components:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
     PurchaseDispatchGroupResponse:
       type: object
       description: |
@@ -5843,7 +5843,7 @@ components:
           minItems: 1
           description: 組に含まれる購入。注文日時の古い順（同時刻は購入 ID の昇順）で並びます。
           items:
-            $ref: '#/components/schemas/PurchaseShippableItemResponse'
+            $ref: "#/components/schemas/PurchaseShippableItemResponse"
     PurchaseShippableResponse:
       type: object
       description: |
@@ -5856,7 +5856,7 @@ components:
           type: array
           description: まとめ発送の組の一覧。発送待ちの購入がない場合は空配列です。
           items:
-            $ref: '#/components/schemas/PurchaseDispatchGroupResponse'
+            $ref: "#/components/schemas/PurchaseDispatchGroupResponse"
     PurchasePayResponse:
       type: object
       description: |
@@ -5886,7 +5886,7 @@ components:
           description: 購入したユーザーのID
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         subtotalAmount:
           type: integer
           format: int64
@@ -5911,17 +5911,17 @@ components:
           type: array
           description: 購入明細の配列
           items:
-            $ref: '#/components/schemas/PurchaseDetailResponse'
+            $ref: "#/components/schemas/PurchaseDetailResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         paidAt:
           type: string
           format: date-time
           description: 支払日時
-          example: '2026-07-25T00:00:00Z'
+          example: "2026-07-25T00:00:00Z"
     PurchaseShipResponse:
       type: object
       description: |
@@ -5951,7 +5951,7 @@ components:
           description: 購入したユーザーのID
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         subtotalAmount:
           type: integer
           format: int64
@@ -5976,17 +5976,17 @@ components:
           type: array
           description: 購入明細の配列
           items:
-            $ref: '#/components/schemas/PurchaseDetailResponse'
+            $ref: "#/components/schemas/PurchaseDetailResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         shippedAt:
           type: string
           format: date-time
           description: 発送日時
-          example: '2026-07-26T00:00:00Z'
+          example: "2026-07-26T00:00:00Z"
     PurchaseDeliverResponse:
       type: object
       description: |
@@ -6016,7 +6016,7 @@ components:
           description: 購入したユーザーのID
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
-          $ref: '#/components/schemas/PurchaseStatusRef'
+          $ref: "#/components/schemas/PurchaseStatusRef"
         subtotalAmount:
           type: integer
           format: int64
@@ -6041,17 +6041,17 @@ components:
           type: array
           description: 購入明細の配列
           items:
-            $ref: '#/components/schemas/PurchaseDetailResponse'
+            $ref: "#/components/schemas/PurchaseDetailResponse"
         orderedAt:
           type: string
           format: date-time
           description: 注文日時
-          example: '2026-07-23T00:00:00Z'
+          example: "2026-07-23T00:00:00Z"
         deliveredAt:
           type: string
           format: date-time
           description: 配達日時
-          example: '2026-07-28T00:00:00Z'
+          example: "2026-07-28T00:00:00Z"
     CartItemPutRequest:
       type: object
       description: |
@@ -6107,7 +6107,7 @@ components:
         - discountAmount
       properties:
         coupon:
-          $ref: '#/components/schemas/CouponResponse'
+          $ref: "#/components/schemas/CouponResponse"
         discountAmount:
           type: integer
           format: int64
@@ -6133,7 +6133,7 @@ components:
           type: array
           description: 使えるクーポンと値引き額の配列。1 枚も使えない場合は空配列です。
           items:
-            $ref: '#/components/schemas/CartCouponResponse'
+            $ref: "#/components/schemas/CartCouponResponse"
     CouponDiscountInput:
       type: object
       description: |
@@ -6156,7 +6156,7 @@ components:
           type: string
           pattern: ^\d+(\.\d+)?$
           description: 種別における値。定額なら差し引く金額、定率なら対象額に掛ける率を、 正確な十進量を保つ decimal 文字列で表します（例 `"0.15"` は 15% 引き）。 定額の金額は商品の price と同じ USD のドル建てで（例 `"5.00"` は 5 ドル引き）、 USD セント単位の整数で表す maxAmount や minPurchaseAmount とは桁が違います。 定額で引く額は対象額が上限です。セント未満の桁も受け付けますが、値引き額を求める時点で セント未満は切り捨てられます（四捨五入ではありません）。 ドメインの検証に落ちる値（定率で 0 以下または 1 超など）は 422 を返します。 JSON number は IEEE754 double として復元され精度を失うため、文字列で表現します。
-          example: '0.15'
+          example: "0.15"
         maxAmount:
           type: integer
           format: int64
@@ -6208,14 +6208,14 @@ components:
           description: 受給者の利用者 ID。退会していない利用者に限ります。存在しない、または退会済みの ID を 指定した場合は 404 を返します。受給者は発行時に確定し、以後移りません。
           example: 0193a1c0-0000-7000-8000-000000000001
         discount:
-          $ref: '#/components/schemas/CouponDiscountInput'
+          $ref: "#/components/schemas/CouponDiscountInput"
         scope:
-          $ref: '#/components/schemas/CouponScopeInput'
+          $ref: "#/components/schemas/CouponScopeInput"
         expiresAt:
           type: string
           format: date-time
           description: 発行するクーポンの有効期限。締切を名指しする操作なので、日数ではなく絶対時刻で受け取ります。 現在時刻以前を指定した場合は、発行した瞬間に失効するクーポンになるため 422 を返します。
-          example: '2026-12-31T14:59:59Z'
+          example: "2026-12-31T14:59:59Z"
         minPurchaseAmount:
           type: integer
           format: int64
@@ -6227,7 +6227,7 @@ components:
           format: date-time
           nullable: true
           description: 発行するクーポンが使えるようになる日時。任意で、省略または null なら発行した時点から使えます。 有効期限（expiresAt）以降を指定した場合は、一度も使えないクーポンになるため 422 を返します。
-          example: '2026-10-01T00:00:00Z'
+          example: "2026-10-01T00:00:00Z"
     CouponBulkIssuePostRequest:
       type: object
       description: |
@@ -6242,14 +6242,14 @@ components:
         - expiresAt
       properties:
         discount:
-          $ref: '#/components/schemas/CouponDiscountInput'
+          $ref: "#/components/schemas/CouponDiscountInput"
         scope:
-          $ref: '#/components/schemas/CouponScopeInput'
+          $ref: "#/components/schemas/CouponScopeInput"
         expiresAt:
           type: string
           format: date-time
           description: 発行するクーポンの有効期限。販促の終了日を名指しする操作なので、日数ではなく絶対時刻で 受け取ります。現在時刻以前を指定した場合は、発行した瞬間に失効するクーポンになるため 422 を返します。
-          example: '2026-12-31T14:59:59Z'
+          example: "2026-12-31T14:59:59Z"
     CouponBulkIssueResponse:
       type: object
       description: |
@@ -6266,12 +6266,12 @@ components:
           type: string
           format: date-time
           description: 発行が確定した日時。サーバーの時刻で決まるため、要求では指定できません。
-          example: '2026-09-07T00:00:00Z'
+          example: "2026-09-07T00:00:00Z"
         expiresAt:
           type: string
           format: date-time
           description: 発行したクーポンの有効期限。要求で指定した値をそのまま返します。
-          example: '2026-12-31T14:59:59Z'
+          example: "2026-12-31T14:59:59Z"
         recipientCount:
           type: integer
           format: int64
@@ -6315,9 +6315,9 @@ components:
             受け取り時のコードも同じ正規化を経るため、大文字・小文字の違いは同じコードとして扱われます。
           example: WELCOME-2026
         discount:
-          $ref: '#/components/schemas/CouponDiscount'
+          $ref: "#/components/schemas/CouponDiscount"
         scope:
-          $ref: '#/components/schemas/CouponScope'
+          $ref: "#/components/schemas/CouponScope"
         minPurchaseAmount:
           type: integer
           format: int64
@@ -6336,17 +6336,17 @@ components:
           description: |
             配るクーポンの有効期限。配布期間の終了より後である必要があります。
             期間の終わりぎわに受け取った利用者へ、その時点で既に失効しているクーポンを渡さないためです。
-          example: '2026-12-31T14:59:59Z'
+          example: "2026-12-31T14:59:59Z"
         startsAt:
           type: string
           format: date-time
           description: 配布期間の開始日時。この時刻ちょうどを含めて以降に受け取れます。
-          example: '2026-10-01T00:00:00Z'
+          example: "2026-10-01T00:00:00Z"
         endsAt:
           type: string
           format: date-time
           description: 配布期間の終了日時。この時刻ちょうどを含めて以降は受け取れません。
-          example: '2026-11-30T14:59:59Z'
+          example: "2026-11-30T14:59:59Z"
         totalLimit:
           type: integer
           format: int32
@@ -6381,7 +6381,7 @@ components:
           type: array
           description: 配布期間の開始が新しい順に並んだキャンペーンです。
           items:
-            $ref: '#/components/schemas/CampaignResponse'
+            $ref: "#/components/schemas/CampaignResponse"
         total:
           type: integer
           format: int32
@@ -6408,9 +6408,9 @@ components:
           description: キャンペーンコード。前後の空白を落とし大文字に揃えた結果が 8〜32 文字で、 英数字とハイフンのみである必要があります。総当たりの抑止をアプリケーション内に持たないため、 コードは推測されにくさを自分の長さで持ちます。既に使われているコードは 409 を返します。
           example: welcome-2026
         discount:
-          $ref: '#/components/schemas/CouponDiscountInput'
+          $ref: "#/components/schemas/CouponDiscountInput"
         scope:
-          $ref: '#/components/schemas/CouponScopeInput'
+          $ref: "#/components/schemas/CouponScopeInput"
         minPurchaseAmount:
           type: integer
           format: int64
@@ -6427,17 +6427,17 @@ components:
           type: string
           format: date-time
           description: 配るクーポンの有効期限。endsAt より後である必要があります（満たさない場合は 422）。
-          example: '2026-12-31T14:59:59Z'
+          example: "2026-12-31T14:59:59Z"
         startsAt:
           type: string
           format: date-time
           description: 配布期間の開始日時。この時刻ちょうどを含めて以降に受け取れます。
-          example: '2026-10-01T00:00:00Z'
+          example: "2026-10-01T00:00:00Z"
         endsAt:
           type: string
           format: date-time
           description: 配布期間の終了日時。startsAt より後である必要があります（満たさない場合は 422）。
-          example: '2026-11-30T14:59:59Z'
+          example: "2026-11-30T14:59:59Z"
         totalLimit:
           type: integer
           format: int32
@@ -6487,12 +6487,12 @@ components:
           type: string
           format: date-time
           description: 作成日時。
-          example: '2026-09-01T10:00:00Z'
+          example: "2026-09-01T10:00:00Z"
         updatedAt:
           type: string
           format: date-time
           description: 最後にメッセージが追加された日時。一覧の並び順の基準。
-          example: '2026-09-01T12:34:56.789Z'
+          example: "2026-09-01T12:34:56.789Z"
     InquiryListResponse:
       type: object
       description: 運営向け一覧 1 ページ。更新日時の新しい順。
@@ -6502,7 +6502,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/InquirySummary'
+            $ref: "#/components/schemas/InquirySummary"
         nextCursor:
           type: string
           nullable: true
@@ -6552,7 +6552,7 @@ components:
           type: string
           format: date-time
           description: 作成日時。
-          example: '2026-09-01T12:34:56.789Z'
+          example: "2026-09-01T12:34:56.789Z"
     InquiryHistoryResponse:
       type: object
       description: |
@@ -6573,7 +6573,7 @@ components:
           type: array
           description: 位置の昇順に並んだメッセージ。
           items:
-            $ref: '#/components/schemas/InquiryMessage'
+            $ref: "#/components/schemas/InquiryMessage"
         nextAfterSequence:
           type: integer
           format: int64
@@ -6609,7 +6609,7 @@ components:
         - message
       properties:
         message:
-          $ref: '#/components/schemas/InquiryMessage'
+          $ref: "#/components/schemas/InquiryMessage"
     InquiryStreamTicketResponse:
       type: object
       description: |
@@ -6633,77 +6633,77 @@ components:
           type: string
           format: date-time
           description: この ticket で新しい接続を始められる期限。確立済みの接続は別に最大接続時間で区切られる。
-          example: '2026-09-01T12:39:56Z'
+          example: "2026-09-01T12:39:56Z"
   responses:
     MethodNotAllowed405:
       description: 許可されていないリクエスト方法です。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     BadRequest400:
       description: リクエストが不正です。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     Unauthorized401:
       description: 認証が必要です。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     Gone410:
       description: 要求した位置の情報は既に利用できません。正本を取得し直してから接続し直してください。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     InternalServerError500:
       description: サーバーエラーが発生しました。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     ServiceUnavailable503:
       description: サービスが一時的に利用できません。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     PayloadTooLarge413:
       description: ファイルサイズが大きすぎます。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     Forbidden403:
       description: 権限が必要です。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     Conflict409:
       description: リソースが競合しています。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     UnprocessableEntity422:
       description: 入力値が要件を満たしていません。details に不正なフィールド名が入ります。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponseWithDetails'
+            $ref: "#/components/schemas/ErrorResponseWithDetails"
     NotFound404:
       description: 指定されたリソースが存在しません。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
     UnsupportedMediaType415:
       description: サポートされていないファイル形式です。
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorResponse'
+            $ref: "#/components/schemas/ErrorResponse"
