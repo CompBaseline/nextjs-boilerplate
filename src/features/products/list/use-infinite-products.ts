@@ -49,9 +49,9 @@ export function useInfiniteProducts(
   query: ProductListSelection,
 ): InfiniteProducts {
   const [page, setPage] = useState(initial);
+  const [initialCount] = useState(initial.items.length);
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
-  const reflectedCountRef = useRef(initial.items.length);
 
   const loadMore = useCallback(() => {
     const cursor = page.nextCursor;
@@ -96,7 +96,7 @@ export function useInfiniteProducts(
   // 画面を更新すると、履歴が 1 件増える。それでも `history.state` を渡すのは、`null` を渡すとルーター
   // へ伝わり、応答を待っている遷移が取り消されるため。
   useEffect(() => {
-    if (loadedCount <= reflectedCountRef.current) {
+    if (loadedCount <= initialCount) {
       return;
     }
 
@@ -104,8 +104,7 @@ export function useInfiniteProducts(
 
     url.searchParams.set(COUNT_KEY, String(Math.min(loadedCount, PRODUCT_LIST_MAX_ITEMS)));
     window.history.replaceState(window.history.state, "", url);
-    reflectedCountRef.current = loadedCount;
-  }, [loadedCount]);
+  }, [initialCount, loadedCount]);
 
   if (page.nextCursor === null) {
     return { items: page.items, loadMore: { status: "exhausted" }, sentinelRef };

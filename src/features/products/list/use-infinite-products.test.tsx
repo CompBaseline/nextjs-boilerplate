@@ -341,14 +341,18 @@ describe("useInfiniteProducts", () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it("取得中に隠れた画面が戻ってきたら、続きを読み直せる", async () => {
+  it("取得中に隠れた画面が戻ってきたら、読み込み済みを保ったまま続きを読み直せる", async () => {
     const pending = deferredPage();
 
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["スタンドライト"], "cursor-2"));
     fetchProductListPage.mockReturnValueOnce(pending.promise);
-    fetchProductListPage.mockResolvedValueOnce(pageOf(["スタンドライト"]));
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["本棚"]));
     const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
     const view = render(<Activity mode="visible">{probe}</Activity>);
     seeSentinel(true);
+    await screen.findByText("スタンドライト");
+    seeSentinel(true);
+    const observed = observers.length;
 
     view.rerender(<Activity mode="hidden">{probe}</Activity>);
     await act(async () => {
@@ -357,9 +361,12 @@ describe("useInfiniteProducts", () => {
     });
     view.rerender(<Activity mode="visible">{probe}</Activity>);
     expect(screen.getByText("idle")).toBeVisible();
+    expect(screen.getByText("スタンドライト")).toBeVisible();
+    expect(observers).toHaveLength(observed + 1);
     seeSentinel(true);
 
-    expect(await screen.findByText("スタンドライト")).toBeVisible();
+    expect(await screen.findByText("本棚")).toBeVisible();
+    expect(fetchProductListPage.mock.calls.at(-1)?.[0].get(CURSOR_KEY)).toBe("cursor-2");
   });
 
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {
