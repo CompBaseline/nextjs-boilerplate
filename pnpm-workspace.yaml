@@ -87,9 +87,10 @@ overrides:
   # GHSA-vfgh-jcmw-g37q (low): html を有効にするとインライン HTML の解析が二次で伸びる。14.3.3 で塞がれた。
   # typedoc の宣言は ^14.3.0 で 14.3.3 はその内側。typedoc が 14.3.3 以上を要求したら撤去する。
   "markdown-it@<14.3.3": ">=14.3.3 <15"
-  # postcss の推移的依存。
+  # postcss（直接依存と、next が引くもの）の推移的依存。
   # GHSA-8v8w-v8xg-79rf (high): 自前の生成器を渡すと終わらない場合がある。
-  # postcss の宣言は ^3.3.6 で 3.3.18 はその内側。postcss が 3.3.18 以上を要求したら撤去する。
+  # 最も狭いのは next が引く postcss の ^3.3.16 で、3.3.18 はその内側。
+  # 木にあるすべての postcss が 3.3.18 以上を要求したら撤去する。
   "nanoid@>=3 <3.3.18": ">=3.3.18 <4"
   # body-parser（shadcn CLI > @modelcontextprotocol/sdk > express が引く）の推移的依存。
   # GHSA-4mjr-xmp4-gh2g / GHSA-x5fp-wj9c-mxmx (high): 配列・オブジェクトの解析が入力長に対して
@@ -152,8 +153,8 @@ overrides:
   "probe-image-size@>=7 <7.5.0": ">=7.5.0 <8"
   # @tiptap/pm ほか prosemirror の各パッケージが引く。リッチテキストの編集面で browser 上を走る。
   # GHSA-c8x8-7fp4-3x9w (high): 攻撃者が用意した HTML を貼り付けると、編集面のある window で
-  # スクリプトが走る。宣言は最も狭い @tiptap/pm でも ^1.41.9 で 1.42.3 はその内側。
-  # @tiptap/pm が 1.42.3 以上を要求したら撤去する。
+  # スクリプトが走る。@tiptap/pm は 1.42.3 以上を要求するが、prosemirror-tables の
+  # ^1.41.4 など、下回る宣言が残る。引く側のすべてが 1.42.3 以上を要求したら撤去する。
   "prosemirror-view@<1.42.3": ">=1.42.3 <2"
   # express（shadcn CLI > @modelcontextprotocol/sdk が引く）の推移的依存。
   # GHSA-jqcg-44mw-7w3h (critical): IPv4-mapped IPv6 で短い prefix の信頼サブネットを書くと、
