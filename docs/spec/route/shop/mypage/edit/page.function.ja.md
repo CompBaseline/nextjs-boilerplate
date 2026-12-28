@@ -51,7 +51,7 @@ client 側は即時に返すためのもので、**通ったことは保証に�
 ## 送信
 
 `<form action>` + `useActionState` + `useFormStatus`（[0033](../../../../../adr/0033-form-mutation-ux.ja.md)）。
-入力中の検証は送信機構を置き換えない。JavaScript が動かない環境でも form はそのまま送信され、
+入力中の検証は送信機構を置き換えない。hydration の前でも form はそのまま送信され、
 server 側が同じスキーマで検証する。
 
 **更新の対象を指す識別子を画面へ渡さない。** `adapters` の中で解決する。フォームの hidden に

@@ -12,6 +12,7 @@
 // それだけでは作業の進み方とスキルの使われ方が分からないので、残りの枠は通常の発話で埋める。
 
 import type { Event } from "./events.js";
+import { namesSecret } from "./secret-name.js";
 
 /** なぜこのターンが選ばれたか。モデルへ渡すときに添える。 */
 type CandidateReason = "是正" | "中断の直前" | "失敗の直後" | "スキルの前後" | "通常の発話";
@@ -44,6 +45,9 @@ const CORRECTIVE_MARKERS: readonly string[] = [
   "不要",
 ];
 
+/** 鍵や鍵名の手前に来る区切り。 */
+const BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|\\[nrt]|%[0-9A-Fa-f]{2})`;
+
 /**
  * 秘密らしき形。
  *
@@ -60,15 +64,9 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /xox[abposr]-[A-Za-z0-9-]{10,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /:\/\/(?!\[(?:[0-9A-Fa-f.]*:){2,}[0-9A-Fa-f.]*\])[^\s:/]*:[^\s/]+@/,
-  // 単語境界を前に置かないのは、環境変数名の形をした鍵を取り逃さないため —— `\btoken\b` は
-  // `SONAR_TOKEN=` に当たらない。
-  /(?:token|secret|credential|password|passwd|api[_-]?key)\s*[:=]\s*["']?[\w\-.+/]{12,}/i,
-  // `pass` / `pwd` は語として短く、`passing` や `cwd` に当たる。前後を区切って
-  // `DB_PASS=` や `pwd:` の形だけを拾う。
-  /(?:^|[\s_\-.])(?:pass|pwd)\s*[:=]\s*["']?[\w\-.+/]{8,}/i,
   // `curl -u user:secret` の形。URL の userinfo とは別の経路で、こちらは `://` を持たない。
-  /\s-u\s+[^\s:@/]+:[^\s]{6,}/,
-  /\bBearer\s+[\w\-.=]{20,}/i,
+  new RegExp(String.raw`${BOUNDARY}-u\s+[^\s:@/]+:[^\s]{6,}`),
+  new RegExp(String.raw`${BOUNDARY}Bearer\s+(?:[!-~]{20,}|(?=[A-Za-z]*[^A-Za-z\s])[!-~]{8,})`, "i"),
   // ここから下は、鍵名が無くても接頭辞で分かる鍵。前を区切らないのは、ログの `\n` や URL の `%3D` の
   // 直後に続く鍵を取り逃さないため。
   /(?:sk|pk|rk)_(?:org_)?(?:test|live|prod)_[A-Za-z0-9]{10,}/,
@@ -80,6 +78,9 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 
 /** Markdown で記号の前に置くエスケープ。表示すると外れるので、鍵の形は外した後でも見る。 */
 const MARKDOWN_ESCAPE = /\\([!-/:-@[-`{-~])/g;
+
+/** 文字を番号で書く、JSON のエスケープ。 */
+const CODE_ESCAPE = /\\u([0-9A-Fa-f]{4})/g;
 
 /** 接頭辞の分からない鍵とみなす、英数字の並び。32 文字は、本文に現れるふつうの名前より長い値として置く。 */
 const LONG_RUN = /[A-Za-z0-9]{32,}/g;
@@ -137,10 +138,32 @@ const DEFAULT_EXCERPT_CHARS = 600;
  * @returns 秘密らしき形を 1 つでも含めば true
  */
 export function looksSecret(text: string): boolean {
-  return [text, text.replace(MARKDOWN_ESCAPE, "$1")].some(
-    (form) =>
-      SECRET_PATTERNS.some((pattern) => pattern.test(form)) || hasJwt(form) || hasMixedRun(form),
+  const written = [text, text.replace(MARKDOWN_ESCAPE, "$1")];
+  const decoded = written.map((form) =>
+    form.replace(CODE_ESCAPE, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16))),
   );
+
+  const visible = [...written, ...decoded].map((form) =>
+    form.replace(/\p{Default_Ignorable_Code_Point}/gu, ""),
+  );
+
+  return [...new Set([...written, ...decoded, ...visible])].some(
+    (form) =>
+      SECRET_PATTERNS.some((pattern) => pattern.test(form)) ||
+      namesSecret(form) ||
+      hasJwt(form) ||
+      hasMixedRun(form),
+  );
+}
+
+/**
+ * 秘密らしき形を含む値を、表示しない文に替える。
+ *
+ * @param text - 端末や報告に出す値
+ * @returns 元の値。秘密らしき形を含めば、表示しないことを伝える文
+ */
+export function withoutSecret(text: string): string {
+  return looksSecret(text) ? "（秘密らしい形を含むため表示しない）" : text;
 }
 
 /**

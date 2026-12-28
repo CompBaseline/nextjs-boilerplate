@@ -28,7 +28,8 @@ Accepted
 ### 3. 切り捨て条件
 
 - 具体的なサポート下限(レガシーブラウザーの切り捨てライン)は**用途依存**のため、ここでは決めない。本リポジトリはモダンブラウザー前提をデフォルトとする
-- **JavaScript の無い環境は、読む・辿る経路だけを支持する。** 一覧の閲覧・URL に載せた条件の表示・遷移は JavaScript 無しでも成立させる。一方、条件を組み立ててからまとめて確定する操作は browser 側で状態を保持する必要があり、JavaScript 無しで送信できる form とは両立しない —— 途中の条件だけが先に効いて一覧が入れ替わることを避けるため前者を採り、JavaScript 無しの送信は落とす
+- **JavaScript の無い環境は、読む・辿る経路だけを、本文を `Suspense` の中から後で送らないページに限って支持する。** 最初の HTML に本文が揃っているページでは、閲覧・URL に載せた条件の表示・リンクでの遷移が JavaScript 無しでも成立する。`Suspense` の中から後で送る本文は、HTML に埋め込まれた script が表に出すため、JavaScript 無しでは隠れたままになる。静的な外枠を先に返すこと（[0020](0020-cache-components-decision.ja.md)）を保ち、その本文を JavaScript 無しで読めることは落とす
+- **条件を組み立ててからまとめて確定する操作は、どのページでも JavaScript を要する。** browser 側で状態を保持する必要があり、JavaScript 無しで送信できる form とは両立しない —— 途中の条件だけが先に効いて一覧が入れ替わることを避けるため前者を採り、JavaScript 無しの送信は落とす
 
 ## 禁止事項
 
@@ -37,5 +38,6 @@ Accepted
 ## 関連 ADR
 
 - [0019-routing-rendering-strategy.md](0019-routing-rendering-strategy.ja.md) — Next.js のビルド / トランスパイル前提
+- [0020-cache-components-decision.md](0020-cache-components-decision.ja.md) — 静的な外枠を先に返すこと(`Suspense` の中の本文を JavaScript 無しで読めない理由)
 - [0006-no-docker.md](0006-no-docker.ja.md) — 用途未定のプレゼンテーションレイヤー(切り捨て条件をここで定めない根拠)
 - [0052-performance-budget.md](0052-performance-budget.ja.md) — ターゲットとバンドル / パフォーマンスの交差

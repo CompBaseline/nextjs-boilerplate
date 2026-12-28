@@ -14,36 +14,18 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { errorMessage } from "../lib/error-message.js";
-import { collectWindows, type MarksReader, toWorktreePaths } from "./marks-store.js";
+import { withoutSecret } from "./candidates.js";
+import { marksReader } from "./marks-reader.js";
+import { readableWindows, toWorktreePaths, unlistedNotice } from "./marks-store.js";
+import { gitEnv } from "./remote.js";
 import { reportAll, reportTranscript, reportWindowObservation } from "./report.js";
 import { countEvents, neverInvoked } from "./transcript.js";
 import { readWindowObservation } from "./window-observation.js";
-
-/** 打刻の置き場（リポジトリルート相対）。 */
-const MARKS_DIR = "tmp/closed-loop/marks";
 
 /** 宣言されたスキルの置き場（リポジトリルート相対）。 */
 const SKILLS_DIR = ".claude/skills";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
-
-const reader: MarksReader = {
-  listWindowIds: (root) => {
-    const dir = path.join(root, MARKS_DIR);
-
-    return fs.existsSync(dir)
-      ? fs
-          .readdirSync(dir, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name)
-      : [];
-  },
-  readMark: (root, id, name) => {
-    const file = path.join(root, MARKS_DIR, id, name);
-
-    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-  },
-};
 
 /**
  * このリポジトリの作業ツリー。
@@ -60,9 +42,10 @@ const reader: MarksReader = {
 function workingTreeRoots(): readonly string[] {
   try {
     return toWorktreePaths(
-      execFileSync("git", ["worktree", "list", "--porcelain"], {
+      execFileSync("git", ["worktree", "list", "--porcelain", "-z"], {
         cwd: REPO_ROOT,
         encoding: "utf8",
+        env: gitEnv(process.env),
       }),
     );
   } catch {
@@ -91,7 +74,11 @@ function declaredSkills(): readonly string[] {
 
 /** 窓の段の区間と、記録の数え上げを端末へ報告する。 */
 function main(): void {
-  const windows = collectWindows(workingTreeRoots(), reader);
+  const { windows, broken, unlisted } = readableWindows(workingTreeRoots(), marksReader);
+  if (broken.length > 0) {
+    console.error(`打刻を読めない窓は報告に含めません: ${broken.map(withoutSecret).join(" ")}`);
+  }
+  if (unlisted > 0) console.error(unlistedNotice(unlisted));
   for (const line of reportAll(windows)) {
     console.log(line);
   }
