@@ -140,7 +140,7 @@ jobs:
           permission-contents: read
 
       # `workflow_run` carries the commit but not the pull request, so everything the
-      # later steps branch on is resolved here in one API call.
+      # later steps branch on is resolved here.
       #
       # RESOLVED BY BRANCH, NOT BY COMMIT. `/commits/<sha>/pulls` answers "which pull
       # request introduced this commit", which is not the same question. On a release
@@ -195,9 +195,9 @@ jobs:
             fi
           fi
 
-          # Verify the App actor from the run event before using the commit subject. When the mint
-          # failed there is no name to compare with, so a commit that would grant the retake
-          # stops here instead of passing for an ordinary one.
+          # A commit subject grants a retake only when the run event names the App as its actor.
+          # When the mint failed there is no name to compare with, so a bot commit with that
+          # subject stops here instead of passing for an ordinary one.
           auto_retake=false
           if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" = "$GITHUB_REPOSITORY" ] &&
               { { [ -n "$APP_SLUG" ] && [ "$RUN_ACTOR" = "${APP_SLUG}[bot]" ]; } ||
@@ -257,12 +257,12 @@ jobs:
       # they agree on which of them goes on. An equal time goes to the stories.
       #
       # The attempt is part of the identity, because a rerun keeps the run id. What the steps
-      # below read is pinned to the attempts chosen here. A commit can also be the head of a
+      # below read of the two workflows is pinned to the attempts chosen here. A commit can also be the head of a
       # pull request from a fork or from another branch, so only the runs of this branch count.
       #
       # When the newest `CI` of the commit carries `heavy-plan`, that run answers for both and
-      # the ends of the other two workflows step down. A job that the plan promises and the run
-      # does not have was renamed or broken, so it fails here instead of passing for "no run".
+      # the ends of the other two workflows step down. A job that the plan promises and a run
+      # that ended does not have was renamed or broken, so it fails here instead of passing for "no run".
       - name: Decide whether this run is the one that retakes
         id: turn
         if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
@@ -440,7 +440,7 @@ jobs:
               and (.conclusion | IN("success", "skipped", "neutral") | not)) | {name, id})' <<<"$checks")"
 
             # The step that adds up the verdicts fails along with any check, so it is left out. A
-            # job where it alone failed has a check without a verdict, and that counts.
+            # job where it alone failed has no failed check to excuse it, and that counts.
             jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
               '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
             while read -r job id; do
@@ -466,8 +466,8 @@ jobs:
             exit 0
           }
 
-          # A check that has not finished may still turn out red. A red one is not waited on:
-          # nothing that finishes later can clear it.
+          # A check that has not finished may still turn out red. Once one is red, the others
+          # cannot change the answer.
           read_checks
           while [ -n "$unfinished" ] && [ "$red" = '[]' ] && [ "$SECONDS" -lt "$WAIT_SECONDS" ]; do
             echo "待っています: ${unfinished}"
@@ -936,8 +936,7 @@ jobs:
           # actually retook has both the repository and `node_modules` on the runner, so only
           # it hands the composition to the decision module, where the image table and the
           # review lines are pinned down by cases. The others say their piece in plain
-          # shell, which holds whether the deferral gate kept the checkout from happening at
-          # all or the retake itself failed after installing.
+          # shell, which holds however early the job stopped.
           if [ -n "$UNFINISHED" ]; then
             {
               echo "⏸️ 他のチェックが終わらないため、基準画像は撮り直していません: ${UNFINISHED}"
@@ -990,7 +989,8 @@ jobs:
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label baseline-retake
 
   report:
-    # A retake that failed before it could say anything is still told to whoever asked for it.
+    # A retake that failed before it wrote a comment starts this too; the step below decides
+    # whether anyone is waiting for it.
     if: >-
       always() && needs.retake.result != 'skipped' &&
       (needs.retake.outputs.comment != '' || needs.retake.result == 'failure')
@@ -1045,7 +1045,7 @@ jobs:
             -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" -f state=open --jq '.[0] // empty')"
 
           # Without a comment, only the pull request that is waiting for this retake is told. A
-          # fork has been answered by the retake job already.
+          # fork is refused by the retake job itself.
           if [ -z "$COMMENT" ]; then
             waiting="$(jq -r --arg head "$RUN_HEAD" --arg repo "$GITHUB_REPOSITORY" '
               .head.sha == $head and .head.repo.full_name == $repo

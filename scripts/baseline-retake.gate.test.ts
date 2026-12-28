@@ -67,7 +67,7 @@ type CiRun = {
   readonly jobs?: Readonly<Record<string, string>>;
 };
 
-/** 代わりのコマンドが返すもの。書かなかったものは空を返す。 */
+/** 代わりのコマンドが返すもの。書かなかったものは、空か `false` を返す。 */
 type Answers = {
   /** この commit の比較の実行。無ければ、実行が無い。 */
   readonly vrt?: Run | undefined;
@@ -87,13 +87,13 @@ type Answers = {
   readonly orphans?: string;
   /** `gh` が先に返す失敗の文。1 回の呼び出しで 1 つずつ使う。 */
   readonly outages?: readonly string[];
-  /** 撮り直しに当たる commit か。 */
+  /** commit の親の数と件名が、自動の撮り直しの条件に合うか。 */
   readonly grants?: boolean;
   /** 開いている PR の一覧。 */
   readonly pulls?: string;
   /** この commit の検査。 */
   readonly checks?: readonly Check[];
-  /** 待った後に見える、この commit の検査。渡さなければ、待った step は失敗する。 */
+  /** 最初の `sleep` の後に見える、この commit の検査。渡さなければ `sleep` は失敗する。 */
   readonly laterChecks?: readonly Check[];
   /** 検査の id ごとの、job の step の結論。無い id は読めない。 */
   readonly steps?: Readonly<Record<number, Readonly<Record<string, string | null>>>>;
@@ -495,7 +495,7 @@ describe("2 つの比較が CI の中で走るとき、撮り直す実行を決�
    * CI の完了が起こした実行で、撮り直すかどうかを決める。
    *
    * @param ci - 起こした CI
-   * @param answers - その時点で見える、ほかの実行
+   * @param answers - その時点で見える、ほかの実行。`ci` を渡すと、起こした CI の代わりにそれが見える
    * @returns step の結果
    */
   function decideInCi(ci: CiRun, answers: Answers = {}) {
