@@ -1,0 +1,16 @@
+import type { Browser } from "@playwright/test";
+
+type Operation = [name: string, argument?: string | string[]];
+
+export const KNOWN: Record<string, Operation[]>;
+export function rng(seed: number): () => number;
+export function walk(
+  browser: Browser,
+  options: {
+    baseURL: string | undefined;
+    api: boolean;
+    random: () => number;
+    given?: Operation[];
+    length?: number;
+  },
+): Promise<{ bad: string | null; done: string[]; errors: string[]; restored: number }>;

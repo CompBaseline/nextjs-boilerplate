@@ -1,0 +1,245 @@
+// 1 本の操作の列を流し、操作のたびに、利用者から見た姿を模型と突き合わせる。
+import { begin, choices, step } from "./model.mjs";
+
+const PREFIX = "/zz-overlay-lab/";
+const SHELL = ["bar", "cart"];
+
+/** 種から決まる乱数。同じ種なら同じ列になる。 */
+export const rng = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+/** 前の見直しで見つかった操作の列。乱数で出ない組み合わせも、ここで必ず流す。 */
+export const KNOWN = {
+  "1-1 同じ URL へ来直して開く": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["close", "side"],
+    ["push", "b"],
+    ["push", "a"],
+    ["open", ["side"]],
+    ["back"],
+    ["back"],
+  ],
+  "1-2 取り直しの後に往復して開閉": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["close", "side"],
+    ["refresh"],
+    ["push", "b"],
+    ["back"],
+    ["open", ["side"]],
+    ["close", "side"],
+    ["refresh"],
+    ["push", "b"],
+    ["back"],
+    ["open", ["side"]],
+    ["close", "side"],
+    ["back"],
+    ["back"],
+  ],
+  "1-5 断る面のまま移る": [["push", "a"], ["open", ["wall"]], ["push", "b"], ["back"], ["back"]],
+  "1-6 親子を同時に開く": [
+    ["push", "a"],
+    ["open", ["outer", "inner"]],
+    ["back"],
+    ["back"],
+    ["back"],
+  ],
+  "1-7 進みを待つ間に push": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backPush", "b"],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 進みを待つ間に replace": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backReplace", "b"],
+  ],
+  "2-2 面を開いたまま別の文書へ": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["doc"],
+    ["open", ["side"]],
+    ["back"],
+    ["back"],
+  ],
+  "2-2 断る面を開いたまま別の文書へ": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["doc"],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "2-3 手前が替わった 1 件へ進む": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["back"],
+    ["replace", "b"],
+    ["forward"],
+    ["open", ["side"]],
+    ["back"],
+  ],
+};
+
+const see = (page) =>
+  page
+    .evaluate(
+      (prefix) => ({
+        url: (location.pathname + location.search).replace(prefix, "").replace(/^r\//, ""),
+        open: [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')]
+          .filter((e) => e.dataset.state === "open" && e.checkVisibility?.() !== false)
+          .map((e) => e.querySelector("h2")?.textContent ?? "?"),
+      }),
+      PREFIX,
+    )
+    .catch(() => ({ url: "(読めない)", open: [] }));
+
+/** 見えるものが続けて同じになるまで待つ。 */
+async function settled(page) {
+  await page.waitForTimeout(180);
+  let last = "";
+  let calm = 0;
+  let now;
+  for (let i = 0; i < 60 && calm < 4; i++) {
+    now = await see(page);
+    const text = JSON.stringify(now);
+    calm = text === last ? calm + 1 : 0;
+    last = text;
+    await page.waitForTimeout(60);
+  }
+  return now;
+}
+
+const ready = (page) =>
+  page.waitForFunction(() => window.labScreen && window.labShell, null, { timeout: 15_000 });
+
+const flip = (page, names, on) =>
+  page.evaluate(
+    ([list, value, shell]) => {
+      const pick = (inShell) =>
+        Object.fromEntries(
+          list.filter((n) => shell.includes(n) === inShell).map((n) => [n, value]),
+        );
+      window.labScreen.set(pick(false));
+      window.labShell.set(pick(true));
+    },
+    [names, on, SHELL],
+  );
+
+async function act(page, [name, arg], top, late) {
+  const url = typeof arg === "string" ? `${PREFIX}r/${arg}` : null;
+  switch (name) {
+    case "open":
+      // 画面を離れて閉じた断る面は、持ち主の値が「開く」のまま残る。開き直す前に一度下ろす。
+      await flip(page, arg, false);
+      await page.waitForTimeout(60);
+      return flip(page, arg, true);
+    case "close":
+      return flip(page, [arg], false);
+    case "refresh":
+      return page.evaluate(() => window.next.router.refresh());
+    case "write":
+      return page.evaluate(() => history.replaceState(history.state, "", location.href));
+    case "resize":
+      await page.evaluate(() => window.labShell.narrow(false));
+      await page.waitForTimeout(late ? 0 : 120);
+      return page.evaluate(() => window.labShell.narrow(true));
+    case "reload":
+      await page.reload({ waitUntil: "load" });
+      return ready(page);
+    case "doc":
+      await page.goto("/about", { waitUntil: "load" });
+      await page.goBack({ waitUntil: "commit" });
+      return ready(page);
+    case "push":
+    case "replace":
+      return page.evaluate(([how, to]) => window.next.router[how](to), [name, url]);
+    case "closePush":
+    case "closeReplace":
+      return page.evaluate(
+        ([how, to, n, shell]) => {
+          (shell ? window.labShell : window.labScreen).set({ [n]: false });
+          window.next.router[how](to);
+        },
+        [name === "closePush" ? "push" : "replace", url, top, SHELL.includes(top)],
+      );
+    case "backPush":
+    case "backReplace":
+      return page.evaluate(
+        ([how, to, wait]) => {
+          window.labOnPop = () => {
+            window.labOnPop = undefined;
+            const go = () => window.next.router[how](to);
+            wait ? setTimeout(go, 0) : go();
+          };
+          history.back();
+        },
+        [name === "backPush" ? "push" : "replace", url, late],
+      );
+    case "back":
+      return page.evaluate(() => history.back());
+    case "forward":
+      return page.evaluate(() => history.forward());
+    default:
+      throw new Error(name);
+  }
+}
+
+/**
+ * 1 本を流す。`given` があればその列を、無ければ乱数で `length` 手を流す。
+ * 返す `bad` が `null` でなければ、最後の手で約束が破れている。
+ */
+export async function walk(browser, { baseURL, api, random, given, length }) {
+  const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
+  await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
+  const page = await context.newPage();
+  const errors = [];
+  let restored = 0;
+  page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
+  page.on("console", (m) => {
+    if (m.text() === "lab:restored") restored++;
+  });
+  // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
+  await page.addInitScript((noKey) => {
+    window.noKey = noKey;
+    addEventListener("popstate", () => window.labOnPop?.(), { capture: true });
+    addEventListener("pageshow", (e) => {
+      if (e.persisted) console.log("lab:restored");
+    });
+  }, !api);
+  await page.goto(`${PREFIX}start`, { waitUntil: "load" });
+  await page.waitForFunction(() => window.next?.router?.push);
+  await page.waitForTimeout(150);
+  const env = { api };
+  let model = begin();
+  let bad = null;
+  const done = [];
+  for (let i = 0; i < (given?.length ?? length) && bad === null; i++) {
+    let op = given?.[i];
+    if (!op) {
+      const list = choices(model, env);
+      let r = random() * list.reduce((sum, [w]) => sum + w, 0);
+      op =
+        list.find(([w]) => {
+          r -= w;
+          return r < 0;
+        })?.[1] ?? list.at(-1)[1];
+    }
+    const late = random() < 0.5;
+    done.push(op.flat().join(" ") + (late && /^(back[PR]|resize)/.test(op[0]) ? "（遅）" : ""));
+    await act(page, op, model.open.at(-1), late).catch((e) =>
+      errors.push(`操作 ${op[0]}: ${String(e).slice(0, 200)}`),
+    );
+    const result = step(model, op, await settled(page), env);
+    if (result.bad) bad = result.bad;
+    else model = result.next;
+  }
+  await context.close();
+  return { bad, done, errors, restored };
+}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { overlayHistoryStore, type Surface } from "./overlay-history-store";
 
 /**
  * 履歴に積んだ 1 件が、どの overlay のものかを示す印。
@@ -59,71 +60,40 @@ export function useOverlayHistory({
   defaultOpen = false,
   onOpenChange,
 }: OverlayHistoryOptions): OverlayHistory {
-  const historyId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const [asked, setAsked] = useState(0);
   const isControlled = open !== undefined;
   const currentOpen = isControlled ? open : uncontrolledOpen;
-  const pushedRef = useRef(false);
+  const surfaceRef = useRef<Surface | null>(null);
 
   const setOpen = useCallback(
     (next: boolean) => {
-      if (!isControlled) {
-        setUncontrolledOpen(next);
-      }
-
+      if (!isControlled) setUncontrolledOpen(next);
       onOpenChange?.(next);
     },
     [isControlled, onOpenChange],
   );
-
-  // 積むのは開いた 1 回だけにする。切り替え口を効果の依存に置くと、呼び出し側が毎回作り直す
-  // `onOpenChange` を渡しただけで積み直しが起き、打ち消しのために積んだぶんを戻す動きが遅れて
-  // 届いて overlay がひとりでに閉じる。
   const setOpenRef = useRef(setOpen);
-
   useEffect(() => {
     setOpenRef.current = setOpen;
   }, [setOpen]);
 
+  useEffect(() => overlayHistoryStore.listen(), []);
+
   useEffect(() => {
-    if (!currentOpen) {
-      return;
-    }
-
-    const pushedHref = window.location.href;
-
-    window.history.pushState({ ...window.history.state, [OVERLAY_HISTORY_MARKER]: historyId }, "");
-    pushedRef.current = true;
-
-    /** 戻る操作を受けて、自分が積んだ 1 件から離れたときだけ閉じる。 */
-    const handlePopState = () => {
-      // 自分の印が残っているなら、離れたのは自分の 1 件ではない。同じ文書の中での移動でも
-      // popstate は届くため、届いたことだけを閉じる合図にすると、開いた直後に閉じる。
-      if (window.history.state?.[OVERLAY_HISTORY_MARKER] === historyId) {
-        return;
-      }
-
-      pushedRef.current = false;
+    if (!currentOpen) return;
+    surfaceRef.current ??= overlayHistoryStore.create(() => {
       setOpenRef.current(false);
-    };
+      setAsked((n) => n + 1);
+    });
+    const surface = surfaceRef.current;
+    overlayHistoryStore.show(surface);
+    return () => overlayHistoryStore.hide(surface);
+  }, [currentOpen]);
 
-    window.addEventListener("popstate", handlePopState);
-
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-
-      const isStillOnTop =
-        pushedRef.current &&
-        window.location.href === pushedHref &&
-        window.history.state?.[OVERLAY_HISTORY_MARKER] === historyId;
-
-      pushedRef.current = false;
-
-      if (isStillOnTop) {
-        window.history.back();
-      }
-    };
-  }, [currentOpen, historyId]);
+  useEffect(() => {
+    if (asked > 0 && surfaceRef.current !== null) overlayHistoryStore.answer(surfaceRef.current);
+  }, [asked]);
 
   return { open: currentOpen, setOpen };
 }
