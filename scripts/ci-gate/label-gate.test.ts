@@ -253,6 +253,16 @@ describe("runLabelGate", () => {
     });
   });
 
+  it("落ちた計測があれば、ほかの計測が終わるのを待たずに赤にする", async () => {
+    const ports = world({ ...asked, runs: [raw({ conclusion: "failure" }), RUNNING] });
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: failedAs(1),
+    });
+    expect(ports.elapsed()).toBe(0);
+  });
+
   it("計測の途中でラベルが外れても、終わるまで待ち、落ちれば赤にする", async () => {
     const removed = { event: "unlabeled", label: { name: "run-a11y" }, created_at: AFTER };
     const events = [...asked.events, removed];
@@ -294,12 +304,12 @@ describe("runLabelGate", () => {
 
   it("最後の応答が期限を越えて届けば、通っていても赤にする", async () => {
     const ports = world({ ...asked, runs: [DONE] });
-    let late = 0;
+    let reads = 0;
     const slow: Ports = {
       ...ports,
-      now: () => ports.now() + late,
+      now: () => ports.now() + (reads < 2 ? 0 : MEASUREMENT_DEADLINE),
       get: (path) => {
-        if (path === RUNS && ports.paths.includes(RUNS)) late = MEASUREMENT_DEADLINE;
+        if (path === SUITES) reads += 1;
         return ports.get(path);
       },
     };
@@ -313,9 +323,14 @@ describe("runLabelGate", () => {
 
   it("頼まれた計測が無くても、応答が期限を越えて届けば、赤にする", async () => {
     const ports = world({ runs: [EARLIER] });
+    let late = 0;
     const slow: Ports = {
       ...ports,
-      now: () => (ports.paths.includes(RUNS) ? MEASUREMENT_DEADLINE + 1 : 0),
+      now: () => late,
+      get: (path) => {
+        if (path === SUITES) late = MEASUREMENT_DEADLINE + 1;
+        return ports.get(path);
+      },
     };
 
     await expect(runLabelGate(SUBJECT, slow)).resolves.toEqual({
@@ -389,6 +404,24 @@ describe("runLabelGate", () => {
     };
 
     await expect(runLabelGate(SUBJECT, troubled)).resolves.toMatchObject({ passed: true });
+  });
+
+  it.each([
+    ["実行の一覧", RUNS],
+    ["check suite の一覧", SUITES],
+  ])("確かめる間に%sを読み直したら、確認を最初からやり直す", async (_name, flaky) => {
+    const ports = world({ ...asked, runs: [DONE] });
+    let reads = 0;
+    const troubled: Ports = {
+      ...ports,
+      get: (path) => {
+        if (path === flaky) reads += 1;
+        return path === flaky && reads === 2 ? Promise.resolve(answer({}, 503)) : ports.get(path);
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, troubled)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL + 20_000 + CONFIRM_INTERVAL);
   });
 
   it("別の PR の計測が変わり続けても、この PR の計測が通っていれば緑にする", async () => {
