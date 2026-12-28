@@ -84,12 +84,10 @@ runs:
         esac
 
         labels=''
-        if [ -n "${LABEL}" ]; then
-          # Not knowing is red: standing down here would report a success that checked nothing.
-          if ! labels="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')"; then
-            echo "::error::check-trigger could not read the labels of this pull request."
-            exit 1
-          fi
+        # Not knowing is red: standing down here would report a success that checked nothing.
+        if [ -n "${LABEL}" ] && ! labels="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')"; then
+          echo "::error::check-trigger could not read the labels of this pull request."
+          exit 1
         fi
 
         while IFS= read -r wanted; do
