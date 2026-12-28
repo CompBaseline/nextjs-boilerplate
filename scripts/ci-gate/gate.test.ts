@@ -393,12 +393,12 @@ describe("runGate", () => {
 
   it("最後の応答が期限を越えて届けば、通っていても赤にする", async () => {
     const ports = world(listing(SELF, raw()));
-    let late = 0;
+    let reads = 0;
     const slow: Ports = {
       ...ports,
-      now: () => ports.now() + late,
+      now: () => ports.now() + (reads < 2 ? 0 : DEADLINE),
       get: (path) => {
-        if (listings(ports).length === 1 && path === LISTING) late = DEADLINE;
+        if (path === SUITES) reads += 1;
         return ports.get(path);
       },
     };
