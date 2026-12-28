@@ -48,6 +48,15 @@ export const NotSaved: Story = {
   args: { returnUrl: toSafeReturnUrl("/"), notice: LOGIN_NOTICE.NOT_SAVED },
 };
 
+/** ログイン済みの場合。続けるかログアウトするかを選べ、続けるほうが主な操作に見えるかを見る。 */
+export const Active: Story = {
+  args: {
+    returnUrl: toSafeReturnUrl("/products?sort=price"),
+    notice: null,
+    owned: { stage: "active", formKey: "form-key" },
+  },
+};
+
 /**
  * 狭い幅。カードが画面幅いっぱいまで縮み、ボタンの押しやすさが保たれることを見る。案内を出した
  * 状態で見るのは、この画面で最も長い文がそこにあり、あふれるならここだからである。
