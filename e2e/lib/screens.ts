@@ -229,6 +229,18 @@ export const SCREENS: readonly ScreenDeclaration[] = [
   // `APP_MAINTENANCE_MODE` を立てずに撮れる（判定は入口が持つ。理由は
   // `src/features/maintenance/README.md#states-and-design-references`）。
   { route: "/maintenance", name: "maintenance", path: "/maintenance" },
+  {
+    route: "/zz-overlay-lab/start",
+    skip: "「面と戻る操作」の検査（`e2e/overlay-walk/`）だけが開く、試しの画面。撤去条件は、試しの終わり",
+  },
+  {
+    route: "/zz-overlay-lab/r/a",
+    skip: "「面と戻る操作」の検査（`e2e/overlay-walk/`）だけが開く、試しの画面。撤去条件は、試しの終わり",
+  },
+  {
+    route: "/zz-overlay-lab/r/b",
+    skip: "「面と戻る操作」の検査（`e2e/overlay-walk/`）だけが開く、試しの画面。撤去条件は、試しの終わり",
+  },
   { route: DEV_SESSION_PATH, name: "dev-session", path: DEV_SESSION_PATH },
   { route: "/_not-found", name: "not-found", path: "/この経路は存在しない" },
   {
