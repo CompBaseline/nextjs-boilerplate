@@ -1,9 +1,10 @@
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 import { verifySession } from "@/adapters/server/auth/session";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { loginPath } from "@/features/auth/facade/paths";
+import { type ActionState, actionStateFromError } from "@/model/action-state";
 import { isAdmin } from "@/model/authz";
 
 /**
@@ -27,5 +28,26 @@ export async function assertAdmin(returnTo: string): Promise<void> {
     throw createAppError(ErrorKind.PERMISSION_DENIED, {
       cause: new Error("管理の操作に必要な役割がありません"),
     });
+  }
+}
+
+/**
+ * 管理の操作に進めない主体なら、画面へ返す拒否を返す。
+ *
+ * @remarks
+ * session が無ければ {@link assertAdmin} と同じく、入り直しへ送ります。
+ *
+ * @param returnTo - 入り直した後に戻す画面のパス。
+ * @returns 拒否。進めるなら null
+ */
+export async function refusalOf(returnTo: string): Promise<ActionState<never, never> | null> {
+  try {
+    await assertAdmin(returnTo);
+
+    return null;
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return actionStateFromError(error);
   }
 }

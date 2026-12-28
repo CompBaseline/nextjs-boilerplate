@@ -5,13 +5,19 @@ import { importPKCS8, SignJWT } from "jose";
 /**
  * GBP の専用リスナーへ渡すサービス資格情報の発行口を作る。
  * @param keyFile - サーバー専用の署名鍵ファイルの絶対パス
- * @returns 呼び出すたびに短命の資格情報を発行する関数
+ * @returns 呼び出すたびに短命の資格情報を発行する関数。鍵の読み込みに失敗したら、次の呼び出しで読み直す
  */
 export function createServiceCredential(keyFile: string) {
   let key: ReturnType<typeof importPKCS8> | undefined;
 
   return async () => {
-    key ??= readFile(keyFile, "utf8").then((pem) => importPKCS8(pem, "RS256"));
+    key ??= readFile(keyFile, "utf8")
+      .then((pem) => importPKCS8(pem, "RS256"))
+      .catch((cause: unknown) => {
+        key = undefined;
+
+        throw cause;
+      });
     const signingKey = await key;
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT()

@@ -6,6 +6,9 @@ import type { SessionRole } from "@/model/session";
 import { createRandomToken } from "./random-token"; // sample:line
 import type { AuthorizationRecord, SessionRecord } from "./session-resolver";
 
+/** IdP を通さずに組み立てた ID Token の頭。JWT ではない。 */
+export const TEST_ID_TOKEN_PREFIX = "test-id-token:";
+
 /** IdP を通さずに発行する session の指定。 */
 export type TestSessionSpec = {
   /** 誰として振る舞うか。 */
@@ -44,7 +47,7 @@ export function toTestSessionRecord(spec: TestSessionSpec): SessionRecord {
       expiresAt: new Date(Date.now() + spec.expiresInSeconds * 1000),
     },
     accessToken: spec.accessToken ?? `test-access-token:${spec.subject}`,
-    idToken: `test-id-token:${spec.subject}`,
+    idToken: `${TEST_ID_TOKEN_PREFIX}${spec.subject}`,
   };
 }
 

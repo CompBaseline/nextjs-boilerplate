@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 
 import { getManagedUser } from "@/adapters/server/api/users";
 import {
@@ -31,15 +32,17 @@ type RecipientReading =
  * 階層に出す受給者の名前を読む。
  *
  * @remarks
- * 投げません。階層が落ちると画面の外枠ごと崩れるため、見つからない以外の失敗では名前を省きます。
+ * 読めなくても投げません。階層が落ちると画面の外枠ごと崩れるため、見つからない以外の失敗では名前を省きます。
  *
  * @param id - URL が名指しした受給者
  * @returns 見つからなければ見つからなかったこと。それ以外は姓名で、読めなければ undefined
+ * @throws Next.js が取得を取りやめたとき
  */
 async function recipientOf(id: UserId): Promise<RecipientReading> {
   try {
     return { found: true, name: displayNameOf(await getManagedUser(id)) };
   } catch (cause) {
+    unstable_rethrow(cause);
     if (findAppError(cause)?.kind === ErrorKind.NOT_FOUND) {
       return { found: false };
     }

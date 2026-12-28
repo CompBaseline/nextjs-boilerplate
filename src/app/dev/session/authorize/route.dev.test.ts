@@ -11,7 +11,9 @@ vi.mock("../authorize-development-session", () => ({ authorizeDevelopmentSession
 import { POST } from "./route.dev";
 
 function submission(): Request {
-  return new Request("http://localhost:3000/dev/session/authorize", { method: "POST" });
+  return new Request("https://internal.example.test:3000/dev/session/authorize", {
+    method: "POST",
+  });
 }
 
 beforeEach(() => {
@@ -30,7 +32,7 @@ describe("POST", () => {
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      "http://localhost:3000/api/auth/callback?code=sealed-code&state=tx-state",
+      "/api/auth/callback?code=sealed-code&state=tx-state",
     );
   });
 

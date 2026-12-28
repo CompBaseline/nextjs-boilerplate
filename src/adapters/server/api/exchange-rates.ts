@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { BASE_CURRENCY, type ReferenceAmount } from "@/model/money";
@@ -70,11 +71,13 @@ export async function convertToReferenceAmount(
  *
  * @param minorUnits - 最小単位（セント）の整数で表した基準通貨の金額
  * @returns 読めなければ null
+ * @throws Next.js が取得を取りやめたとき
  */
 export async function readReferenceAmount(minorUnits: number): Promise<ReferenceAmount | null> {
   try {
     return await convertToReferenceAmount(minorUnits);
   } catch (cause) {
+    unstable_rethrow(cause);
     reportQuietly(() => getLogger().warn("参考換算額を読めませんでした", { cause: String(cause) }));
 
     return null;

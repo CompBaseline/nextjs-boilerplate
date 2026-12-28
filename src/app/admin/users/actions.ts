@@ -1,13 +1,26 @@
 "use server";
 
 import { redirect, unstable_rethrow } from "next/navigation";
+import { z } from "zod";
 
 import { issueCoupon } from "@/adapters/server/api/coupons";
 import { getManagedUser, withdrawUser } from "@/adapters/server/api/users";
+import { reserve, sendRecorded } from "@/adapters/server/submission-record/submission-record";
+import {
+  COUPON_ISSUE,
+  endSubmission,
+  readContext,
+  readTicket,
+  reserveAgain,
+  toReserveReply,
+  toSendReply,
+  UNREADABLE,
+} from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { ADMIN_USER_LIST_PATH, adminUserCouponNewPath } from "@/features/admin/paths";
 import {
+  ISSUE_CONFLICT,
   ISSUE_RESEND_CONFLICT_MESSAGE,
   type IssueCouponState,
 } from "@/features/admin/users/coupon-new/form-state";
@@ -16,7 +29,11 @@ import {
   type RecipientReread,
   toIssueFieldErrors,
 } from "@/features/admin/users/coupon-new/issue-rejection";
-import { parseIssueForm } from "@/features/admin/users/coupon-new/parse-issue-form";
+import {
+  issueContentOf,
+  parseIssueContent,
+  parseIssueForm,
+} from "@/features/admin/users/coupon-new/parse-issue-form";
 import { WITHDRAW_FORM_NAMES } from "@/features/admin/users/list/form-names";
 import type { WithdrawUserState } from "@/features/admin/users/list/form-state";
 import {
@@ -29,8 +46,17 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import type { CouponIssueDraft } from "@/model/coupon/coupon-issue-draft";
+import type {
+  EndReply,
+  ReserveReply,
+  ScreenContext,
+  SendReply,
+  SubmissionSource,
+  SubmissionTicket,
+} from "@/model/submission-record";
 import { toUserId, type UserId } from "@/model/user/user";
-import { assertAdmin } from "../assert-admin";
+import { assertAdmin, refusalOf } from "../assert-admin";
 
 const INVALID_INPUT_MESSAGE =
   "入力内容を受け付けられませんでした。値引き・対象・期限の組み合わせを確認してください。";
@@ -107,66 +133,159 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
 }
 
 /**
- * 利用者 1 人にクーポンを 1 枚発行する。
+ * 発行を送る前に、管理者と入力を確かめて記録する。
  *
  * @remarks
  * **役割の判定は、送信内容を読めたかに関わらず先に行います。** 送信の口は画面を経ずに呼べる
  * ため、読めない送信への応答から先に役割の無い者へ返さないためです。
  *
+ * @param pageId - 画面の URL が名指しした受給者。入り直した後に戻る先にだけ使う
+ * @param screen - 画面の前提
+ * @param source - 発行の確認が送った値。前の発行を確かめるなら、その照合値
+ * @returns 記録した送信を指す値。止めたか断ったなら、その理由
+ */
+export async function reserveIssueAction(
+  pageId: string,
+  screen: ScreenContext,
+  source: SubmissionSource,
+): Promise<ReserveReply<IssueCouponState>> {
+  const screenPath = issuePathOf(pageId);
+  const refusal = await refusalOf(screenPath);
+  if (refusal !== null) return { status: "rejected", state: refusal };
+
+  const context = readContext(screen);
+  if (context === null) return UNREADABLE;
+  if (!(source instanceof FormData)) {
+    return reserveAgain(COUPON_ISSUE, context, source, screenPath);
+  }
+
+  const parsed = parseIssueForm(source);
+  if (!parsed.ok) {
+    return {
+      status: "rejected",
+      state: failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors }),
+    };
+  }
+
+  return toReserveReply(
+    await reserve(
+      COUPON_ISSUE,
+      { ...context, key: parsed.idempotencyKey },
+      { content: issueContentOf(source), target: parsed.recipient },
+    ),
+    screenPath,
+  );
+}
+
+/**
+ * 管理者を確かめ、記録した内容で利用者 1 人にクーポンを 1 枚発行する。
+ *
+ * @remarks
  * 成立しても移らず、取り直しもしません（`docs/spec/route/admin/users/[id]/coupons/new/page.function.md#on-success-stay`）。
  * 404 は、宛先と範囲の対象のどちらに由来するかを言い分けて返します。
  *
- * @param _previous - 直前の結果。使わない
- * @param formData - 発行の確認が送った値
- * @returns 発行の結果
+ * @param pageId - 画面の URL が名指しした受給者。入り直した後に戻る先にだけ使う
+ * @param ticket - 記録した送信を指す値
+ * @returns 発行の結果。止めたなら、その理由
  */
-export async function issueUserCouponAction(
-  _previous: IssueCouponState,
-  formData: FormData,
+export async function sendIssueAction(
+  pageId: string,
+  ticket: SubmissionTicket,
+): Promise<SendReply<IssueCouponState>> {
+  const screenPath = issuePathOf(pageId);
+  const refusal = await refusalOf(screenPath);
+  if (refusal !== null) return { status: "failed", state: refusal, view: null };
+
+  const recorded = readTicket(ticket);
+  if (recorded === null) return UNREADABLE;
+
+  const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
+    run: async (send, content) => {
+      const issue = parseIssueContent(content);
+      if (issue === null) return failedActionState({ formError: null });
+
+      try {
+        await issueCoupon(issue.recipient, issue.draft, send);
+      } catch (error) {
+        return issueFailureState(error, issue.recipient, issue.draft, screenPath);
+      }
+
+      return succeededActionState(undefined);
+    },
+  });
+
+  return toSendReply(result, ISSUE_CONFLICT, screenPath);
+}
+
+/**
+ * 管理者を確かめ、結果の分からない発行を終わらせる。
+ *
+ * @param pageId - 画面の URL が名指しした受給者。入り直した後に戻る先にだけ使う
+ * @param person - 画面を開いた人の照合値
+ * @param refs - 画面が見せていた発行
+ * @returns 終わらせた後の状態。止めたなら、その理由
+ */
+export async function endIssueAction(
+  pageId: string,
+  person: string,
+  refs: readonly string[],
+): Promise<EndReply> {
+  const screenPath = issuePathOf(pageId);
+  const refusal = await refusalOf(screenPath);
+  if (refusal !== null) return UNREADABLE;
+
+  return endSubmission(COUPON_ISSUE, person, refs, screenPath);
+}
+
+/**
+ * 発行の画面のパスを組む。
+ *
+ * @param pageId - 画面の URL が名指しした受給者
+ * @returns 発行の画面のパス。識別子として読めなければ、利用者一覧のパス
+ */
+function issuePathOf(pageId: unknown): string {
+  const id = z.uuid().safeParse(pageId);
+
+  return id.success ? adminUserCouponNewPath(toUserId(id.data)) : ADMIN_USER_LIST_PATH;
+}
+
+/**
+ * 発行で投げられたエラーを、画面へ返す状態に写す。
+ *
+ * @remarks
+ * 認証が切れていればログイン画面へ送るため、戻りません。
+ *
+ * @param error - 発行で投げられたエラー
+ * @param recipient - 送った宛先
+ * @param draft - 送った内容
+ * @param screenPath - 認証が切れていたときに戻す画面
+ * @returns 発行の失敗。分類つき
+ */
+async function issueFailureState(
+  error: unknown,
+  recipient: UserId,
+  draft: CouponIssueDraft,
+  screenPath: string,
 ): Promise<IssueCouponState> {
-  const parsed = parseIssueForm(formData);
-  const screenPath =
-    parsed.recipient === null ? ADMIN_USER_LIST_PATH : adminUserCouponNewPath(parsed.recipient);
+  if (isUnauthenticated(error)) redirect(loginPath(screenPath));
 
-  try {
-    await assertAdmin(screenPath);
-  } catch (error) {
-    unstable_rethrow(error);
+  const kind = findAppError(error)?.kind;
 
-    return actionStateFromError(error);
+  if (kind === ErrorKind.NOT_FOUND) {
+    return notFoundStateOf(draft.scope, () => rereadRecipient(recipient, screenPath));
   }
 
-  if (!parsed.ok) {
-    return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
+  if (kind === ErrorKind.CONFLICT) {
+    return failedActionState({ formError: ISSUE_RESEND_CONFLICT_MESSAGE, kind });
   }
 
-  const { draft, idempotencyKey, recipient } = parsed;
+  if (kind === ErrorKind.VALIDATION) {
+    const fieldErrors = toIssueFieldErrors(error);
 
-  try {
-    await issueCoupon(recipient, draft, idempotencyKey);
-  } catch (error) {
-    if (isUnauthenticated(error)) redirect(loginPath(screenPath));
-
-    const kind = findAppError(error)?.kind;
-
-    if (kind === ErrorKind.NOT_FOUND) {
-      return notFoundStateOf(draft.scope, () => rereadRecipient(recipient, screenPath));
-    }
-
-    if (kind === ErrorKind.CONFLICT) {
-      return failedActionState({ formError: ISSUE_RESEND_CONFLICT_MESSAGE, kind });
-    }
-
-    if (kind === ErrorKind.VALIDATION) {
-      const fieldErrors = toIssueFieldErrors(error);
-
-      return Object.keys(fieldErrors).length > 0
-        ? failedActionState({ formError: null, fieldErrors, kind })
-        : failedActionState({ formError: INVALID_INPUT_MESSAGE, kind });
-    }
-
-    return actionStateFromError(error);
+    return Object.keys(fieldErrors).length > 0
+      ? failedActionState({ formError: null, fieldErrors, kind })
+      : failedActionState({ formError: INVALID_INPUT_MESSAGE, kind });
   }
 
-  return succeededActionState(undefined);
+  return actionStateFromError(error);
 }

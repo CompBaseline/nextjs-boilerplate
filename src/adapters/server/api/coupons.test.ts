@@ -1,3 +1,4 @@
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
@@ -20,12 +21,22 @@ const { getAccessToken, getEnvironment, warn } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+
+  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+});
+vi.mock("../submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
+
+  return recordsInMemory();
+});
 vi.mock("@/logging/logging.server", () => ({
   getLogger: () => ({ warn }),
   reportQuietly: (run: () => void) => run(),
 }));
 
+import { recordedSend } from "../submission-record/recorded-send.fixture";
 import { getMyCartCoupons, getMyCoupons, readMyCartCoupons } from "./coupons";
 
 const MY_COUPONS_URL = `${PARSED_ENVIRONMENT.APP_API_BASE_URL}/v1/users/me/coupons`;
@@ -216,6 +227,16 @@ describe("readMyCartCoupons", () => {
 
     await expect(readMyCartCoupons()).resolves.toBeNull();
   });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(calledOff);
+
+    await expect(readMyCartCoupons()).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
+  });
 });
 
 const COUPONS_URL = `${PARSED_ENVIRONMENT.APP_API_BASE_URL}/v1/coupons`;
@@ -273,7 +294,7 @@ describe("issueCoupon", () => {
   it("受給者と発行する内容を、日時を瞬間の文字列にして本文で送る", async () => {
     const requests = serveWrite("post", COUPONS_URL, issuedCoupon);
 
-    await issueCoupon(RECIPIENT, issueDraft, "idempotency-key");
+    await issueCoupon(RECIPIENT, issueDraft, await recordedSend("idempotency-key"));
 
     await expect(requests[0]?.json()).resolves.toEqual({
       userId: RECIPIENT,
@@ -291,7 +312,7 @@ describe("issueCoupon", () => {
     await issueCoupon(
       RECIPIENT,
       { ...issueDraft, minPurchaseAmount: null, usableFrom: null },
-      "key",
+      await recordedSend("key"),
     );
 
     const body = await requests[0]?.json();
@@ -303,34 +324,43 @@ describe("issueCoupon", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", COUPONS_URL, issuedCoupon);
 
-    await issueCoupon(RECIPIENT, issueDraft, "idempotency-key");
+    await issueCoupon(RECIPIENT, issueDraft, await recordedSend("idempotency-key"));
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+  });
+
+  it("成立したことを、記録へ伝える", async () => {
+    serveWrite("post", COUPONS_URL, issuedCoupon);
+    const send = await recordedSend("idempotency-key");
+
+    await issueCoupon(RECIPIENT, issueDraft, send);
+
+    expect(send.kind).toBe("completed");
   });
 
   // ----- 異常系 -----
   it("受給者か範囲の対象が見つからなければ、その分類のまま投げる", async () => {
     serveStatus("post", COUPONS_URL, 404);
 
-    await expect(kindOfIssue(() => issueCoupon(RECIPIENT, issueDraft, "key"))).resolves.toBe(
-      ErrorKind.NOT_FOUND,
-    );
+    await expect(
+      kindOfIssue(async () => issueCoupon(RECIPIENT, issueDraft, await recordedSend("key"))),
+    ).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 
   it("同じ鍵の要求と競合したら、その分類のまま投げる", async () => {
     serveStatus("post", COUPONS_URL, 409);
 
-    await expect(kindOfIssue(() => issueCoupon(RECIPIENT, issueDraft, "key"))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOfIssue(async () => issueCoupon(RECIPIENT, issueDraft, await recordedSend("key"))),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("内容が条件を満たさないという拒否を、入力の誤りとして分類する", async () => {
     serveStatus("post", COUPONS_URL, 422);
 
-    await expect(kindOfIssue(() => issueCoupon(RECIPIENT, issueDraft, "key"))).resolves.toBe(
-      ErrorKind.VALIDATION,
-    );
+    await expect(
+      kindOfIssue(async () => issueCoupon(RECIPIENT, issueDraft, await recordedSend("key"))),
+    ).resolves.toBe(ErrorKind.VALIDATION);
   });
 });
 
@@ -353,7 +383,9 @@ describe("bulkIssueCoupons", () => {
     const requests = serveWrite("post", bulkUrl, response);
     const { bulkIssueCoupons } = await loadIssueCoupon();
 
-    await expect(bulkIssueCoupons(draft, "bulk-key")).resolves.toEqual(response);
+    await expect(bulkIssueCoupons(draft, await recordedSend("bulk-key"))).resolves.toEqual(
+      response,
+    );
     await expect(requests[0]?.json()).resolves.toEqual({
       discount: { kind: "rate", value: "0.15", maxAmount: 2000 },
       scope: { kind: "all", targetId: null },
@@ -362,10 +394,20 @@ describe("bulkIssueCoupons", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("bulk-key");
   });
 
+  it("成立したことを、記録へ伝える", async () => {
+    serveWrite("post", bulkUrl, response);
+    const { bulkIssueCoupons } = await loadIssueCoupon();
+    const send = await recordedSend("bulk-key");
+
+    await bulkIssueCoupons(draft, send);
+
+    expect(send.kind).toBe("completed");
+  });
+
   it("受給者0人の応答を0人と0枚のまま返す", async () => {
     serveWrite("post", bulkUrl, { ...response, recipientCount: 0, issuedCouponCount: 0 });
     const { bulkIssueCoupons } = await loadIssueCoupon();
-    await expect(bulkIssueCoupons(draft, "bulk-key")).resolves.toMatchObject({
+    await expect(bulkIssueCoupons(draft, await recordedSend("bulk-key"))).resolves.toMatchObject({
       recipientCount: 0,
       issuedCouponCount: 0,
     });
@@ -379,7 +421,9 @@ describe("bulkIssueCoupons", () => {
   ])("HTTP $status を $kind のまま返す", async ({ status, kind }) => {
     serveStatus("post", bulkUrl, status);
     const { bulkIssueCoupons, kindOfIssue } = await loadIssueCoupon();
-    await expect(kindOfIssue(() => bulkIssueCoupons(draft, "bulk-key"))).resolves.toBe(kind);
+    await expect(
+      kindOfIssue(async () => bulkIssueCoupons(draft, await recordedSend("bulk-key"))),
+    ).resolves.toBe(kind);
   });
 
   it("応答の無い試行のあと、同じキーと本文で自動で再送し、409 を受けても結果の定まらない失敗として返す", async () => {
@@ -387,9 +431,12 @@ describe("bulkIssueCoupons", () => {
     const { bulkIssueCoupons, kindOfIssue } = await loadIssueCoupon();
     const lost = serveNoResponseOnce("post", bulkUrl);
 
-    await expect(kindOfIssue(() => bulkIssueCoupons(draft, "bulk-key"))).resolves.toBe(
+    const send = await recordedSend("bulk-key");
+
+    await expect(kindOfIssue(() => bulkIssueCoupons(draft, send))).resolves.toBe(
       ErrorKind.UNAVAILABLE,
     );
+    expect(send.kind).toBe("open");
     expect(lost).toHaveLength(1);
     expect(conflicts).toHaveLength(1);
     expect(lost[0]?.headers.get("Idempotency-Key")).toBe("bulk-key");

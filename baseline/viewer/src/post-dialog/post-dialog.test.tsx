@@ -472,6 +472,20 @@ describe("PostDialog", () => {
     expect(client.post.mock.lastCall?.[1]).toEqual({ comments: [], accepted: [] });
   });
 
+  it("コメントは無く、状況だけ送れてラベルを付けられなかった後に、承認を全部外しても、0 枚の状況を送れる", async () => {
+    const user = userEvent.setup();
+    client.post.mockResolvedValueOnce({ ...SENT, comments: 0, failure: "権限がありません。" });
+    const { change } = show(acceptAll(EMPTY_REVIEW));
+    await user.click(yes());
+    await screen.findByRole("alert");
+
+    change(() => EMPTY_REVIEW);
+    expect(yes()).toBeEnabled();
+    await user.click(yes());
+
+    expect(client.post.mock.lastCall?.[1]).toEqual({ comments: [], accepted: [] });
+  });
+
   it("前に状況を送っていても、画像が 1 枚も無ければ送らせない", () => {
     show(EMPTY_REVIEW, { statusPosted: true, comparison: { ...comparison, images: [] } });
 

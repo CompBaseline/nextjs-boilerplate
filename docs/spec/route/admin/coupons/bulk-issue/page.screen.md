@@ -10,6 +10,8 @@ The discount and scope controls reuse the management forms. No discount, scope o
 
 While a response is uncertain, the form is disabled and the confirmation remains available for retry with unchanged content. The heading of its message then says that the result could not be confirmed, not that the issuance failed. A settled field rejection closes confirmation and leaves the fields editable.
 
+A notice appears above the form when an earlier issuance is not settled or an issuance was stopped, and stays when the categories cannot be read. While the confirmation is open, the notice is shown inside it instead. When another tab completed an issuance, the notice takes the place of the confirmation's own actions and offers stopping or issuing anyway, which says that everyone receives one more coupon. Ending an earlier issuance from inside the confirmation closes it and unlocks the fields.
+
 ## Result and Navigation
 
 The result reports recipient and issued coupon counts and the issue time. Zero counts are shown as a successful issuance with no coupons. It says that the result disappears on reload and offers a new issuance and a link to the campaign list. Leaving with unsaved input asks for confirmation.

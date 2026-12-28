@@ -5,8 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
+import { idleActionState } from "@/model/action-state";
+
 import { ISSUE_RECIPIENT } from "../../coupon-new.fixture";
+import type { IssueCouponState } from "../../form-state";
 import type { IssueConfirmation } from "../../issue-summary";
+import { IssueRecord } from "../issue-record/issue-record";
 import { IssueConfirmDialog, type IssueConfirmDialogProps } from "./confirm-dialog";
 
 const CONFIRMATION: IssueConfirmation = {
@@ -38,6 +43,8 @@ afterEach(async () => {
   settlePending = undefined;
 });
 
+const ACTIONS = recordedActions(() => Promise.resolve<IssueCouponState>(idleActionState()));
+
 function renderDialog(overrides: Partial<IssueConfirmDialogProps> = {}) {
   const props: IssueConfirmDialogProps = {
     open: true,
@@ -47,10 +54,23 @@ function renderDialog(overrides: Partial<IssueConfirmDialogProps> = {}) {
     confirmation: CONFIRMATION,
     idempotencyKey: IDEMPOTENCY_KEY,
     failures: [],
+    outcomeOpen: false,
     ...overrides,
   };
 
-  return { ...render(<IssueConfirmDialog {...props} />), props };
+  return {
+    ...render(
+      <IssueRecord
+        actions={ACTIONS}
+        opened={openedWith()}
+        operation="issue"
+        target={ISSUE_RECIPIENT.id}
+      >
+        <IssueConfirmDialog {...props} />
+      </IssueRecord>,
+    ),
+    props,
+  };
 }
 
 describe("IssueConfirmDialog", () => {
@@ -191,6 +211,15 @@ describe("IssueConfirmDialog", () => {
     expect(alert).toHaveTextContent("発行できませんでした");
     expect(within(alert).getByText("全体の文言")).toBeInTheDocument();
     expect(within(alert).getByText("対象の組み合わせを確認してください。")).toBeInTheDocument();
+  });
+
+  it("結果が定まらない失敗の見出しでは、発行できなかったと言い切らない", async () => {
+    renderDialog({ failures: ["全体の文言"], outcomeOpen: true });
+
+    const alert = within(await screen.findByRole("alertdialog")).getByRole("alert");
+
+    expect(alert).toHaveTextContent("結果を確認できませんでした");
+    expect(alert).not.toHaveTextContent("発行できませんでした");
   });
 
   it("失敗を出した状態で a11y 検査を通る", async () => {

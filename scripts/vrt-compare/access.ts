@@ -85,7 +85,7 @@ export function readOnlyReasonFor(
   if (!hasTerminal) {
     return "端末から起動していないため、投稿できません。端末で make vrt-compare を実行すると投稿できます。";
   }
-  // 手元の機械だけで待ち受けているかを見分けるための比較。
+  // 指定が無くても書き込みを許す、ただ 1 つの待ち受け先との比較。
   if (address === "127.0.0.1" || write) return null; // DevSkim: ignore DS162092
 
   // 伝える文に出す宛先で、接続はしない。

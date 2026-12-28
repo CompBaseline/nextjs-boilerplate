@@ -3,13 +3,10 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
-const { placeOrderAction } = vi.hoisted(() => ({ placeOrderAction: vi.fn() }));
-
-vi.mock("../../../actions", () => ({ placeOrderAction }));
-
+import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
@@ -18,12 +15,12 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { PARTIALLY_ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
 } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PriceChangeConfirm } from "./price-change-confirm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,11 +35,11 @@ const COUPON: CartCoupon = {
 
 function renderConfirm(orderable = true) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
         <PriceChangeConfirm changedNames={NAMES} orderable={orderable} />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -60,12 +57,12 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
 
 function renderWithCoupon() {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[COUPON]} lines={PARTIALLY_ORDERABLE_CART.lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <PriceChangeConfirm changedNames={NAMES} orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
@@ -80,7 +77,7 @@ function stoppedByChanges(): PlaceOrderFormState {
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
 function sent(call: number): [string, FormDataEntryValue][] {
-  return [...(placeOrderAction.mock.calls[call]?.[1] ?? [])];
+  return [...(placeOrderAnswer.mock.calls[call]?.[0] ?? [])];
 }
 
 async function open() {
@@ -91,7 +88,7 @@ async function open() {
 let settle = () => {};
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
+  placeOrderAnswer.mockReset();
 });
 
 afterEach(async () => {
@@ -134,7 +131,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("確かめの中から、画面で見せた明細と鍵だけを送る", async () => {
-    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    placeOrderAnswer.mockImplementation(async () => stoppedByChanges());
     renderWithCoupon();
 
     await open();
@@ -147,7 +144,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("クーポンを選んでいれば、それも確かめの中から送る", async () => {
-    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    placeOrderAnswer.mockImplementation(async () => stoppedByChanges());
     renderWithCoupon();
 
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
@@ -171,11 +168,11 @@ describe("PriceChangeConfirm", () => {
       ?.getAttribute("value");
     await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
     rerender(
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
           <PriceChangeConfirm changedNames={NAMES} orderable />
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>,
+      </OrderStage>,
     );
     await open();
 
@@ -195,7 +192,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("見せた内容との違いで止まったら、確かめを閉じて理由を画面に出し、そこへ focus を移す", async () => {
-    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    placeOrderAnswer.mockImplementation(async () => stoppedByChanges());
     renderConfirm();
 
     await open();
@@ -208,9 +205,30 @@ describe("PriceChangeConfirm", () => {
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
   });
 
+  it("送信の記録で止まったら、確かめを閉じて、止めた理由を画面に出す", async () => {
+    render(
+      <OrderStage
+        actions={recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("collided") })}
+      >
+        <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
+          <PriceChangeConfirm changedNames={NAMES} orderable />
+        </PlaceOrderStateProvider>
+      </OrderStage>,
+    );
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(
+      await screen.findByText("ほかの画面と同時に送ろうとしたため、送っていません。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(placeOrderAnswer).not.toHaveBeenCalled();
+  });
+
   it("止まるときに確かめの中の別の操作へ移っていても、理由へ focus を移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
     renderConfirm();
 
     await open();
@@ -222,7 +240,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("違いで止まった後も、もう一度確かめを開いて送れる", async () => {
-    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    placeOrderAnswer.mockImplementation(async () => stoppedByChanges());
     renderConfirm();
 
     await open();
@@ -234,12 +252,12 @@ describe("PriceChangeConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(placeOrderAction).toHaveBeenCalledTimes(2);
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
   });
 
   it("違いで止まった後の送信が別の失敗になったら、確かめを開いたまま中に理由を出す", async () => {
-    placeOrderAction.mockResolvedValueOnce(stoppedByChanges());
-    placeOrderAction.mockResolvedValueOnce(
+    placeOrderAnswer.mockResolvedValueOnce(stoppedByChanges());
+    placeOrderAnswer.mockResolvedValueOnce(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
     );
     renderConfirm();
@@ -257,7 +275,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("違いで止まった後に開き直した確かめから戻ったら、開いた操作へ focus を返す", async () => {
-    placeOrderAction.mockImplementation(async () => stoppedByChanges());
+    placeOrderAnswer.mockImplementation(async () => stoppedByChanges());
     renderConfirm();
 
     await open();
@@ -272,7 +290,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("それ以外の失敗では、確かめを開いたまま中に理由を出す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
     );
     renderConfirm();
@@ -287,7 +305,7 @@ describe("PriceChangeConfirm", () => {
 
   it("応答を待つあいだに確かめを閉じていたら、その後の失敗を画面に出す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
     settle = () => response.resolve(idleActionState());
     renderConfirm();
 
@@ -305,7 +323,7 @@ describe("PriceChangeConfirm", () => {
   });
 
   it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
     );
     renderConfirm();

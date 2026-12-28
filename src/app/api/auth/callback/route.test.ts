@@ -68,7 +68,7 @@ const record = {
 };
 
 function callback(query: string): Request {
-  return new Request(`http://localhost:3000/api/auth/callback${query}`);
+  return new Request(`https://internal.example.test:3000/api/auth/callback${query}`);
 }
 
 beforeEach(() => {
@@ -137,7 +137,7 @@ describe("GET", () => {
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/onboarding");
+    expect(response.headers.get("location")).toBe("/onboarding");
     expect(storeSession).toHaveBeenCalledWith({
       ...record,
       session: {
@@ -181,7 +181,7 @@ describe("GET", () => {
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/account");
+    expect(response.headers.get("location")).toBe("/account");
   });
 
   it("現在の state で取得した世代と一致するときだけ callback の結果を保存する", async () => {
@@ -194,7 +194,7 @@ describe("GET", () => {
     expect(takeTransaction).toHaveBeenCalledWith("state-value");
     expect(storeBoundSession).toHaveBeenCalledWith(record, binding, "running");
     expect(storeSession).not.toHaveBeenCalled();
-    expect(response.headers.get("location")).toBe("http://localhost:3000/account");
+    expect(response.headers.get("location")).toBe("/account");
   });
 
   // ----- 異常系 -----
@@ -202,7 +202,7 @@ describe("GET", () => {
     const response = await GET(callback("?state=state-value"));
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(completeAuthorization).not.toHaveBeenCalled();
   });
 
@@ -239,7 +239,7 @@ describe("GET", () => {
       const response = await GET(callback(query));
 
       expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+      expect(response.headers.get("location")).toBe("/login");
       expect(clearSession).not.toHaveBeenCalled();
       expect(completeAuthorization).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), detail);
@@ -251,7 +251,7 @@ describe("GET", () => {
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(completeAuthorization).not.toHaveBeenCalled();
   });
 
@@ -261,7 +261,7 @@ describe("GET", () => {
       ownedSignInEnabled.mockReturnValue(true);
       const response = await GET(callback(query));
 
-      expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+      expect(response.headers.get("location")).toBe("/login");
       expect(takeTransaction).toHaveBeenCalledWith(
         new URL(callback(query).url).searchParams.get("state") ?? undefined,
       );
@@ -277,7 +277,7 @@ describe("GET", () => {
     expect(completeAuthorization).toHaveBeenCalledOnce();
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(storeSession).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
       cause: "Error: state が一致しません",
@@ -298,7 +298,7 @@ describe("GET", () => {
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(completeAuthorization).not.toHaveBeenCalled();
     expect(storeSession).not.toHaveBeenCalled();
   });
@@ -311,7 +311,7 @@ describe("GET", () => {
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(clearSession).not.toHaveBeenCalled();
     expect(storeBoundSession).not.toHaveBeenCalled();
   });
@@ -322,7 +322,7 @@ describe("GET", () => {
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/account");
+    expect(response.headers.get("location")).toBe("/account");
     expect(logger.warn).toHaveBeenCalled();
   });
 
@@ -334,7 +334,7 @@ describe("GET", () => {
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/account");
+    expect(response.headers.get("location")).toBe("/account");
   });
   // sample:end
 
@@ -350,7 +350,7 @@ describe("GET", () => {
     expect(storeSession).not.toHaveBeenCalled();
     expect(mergeGuestCart).not.toHaveBeenCalled(); // sample:line
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
   });
 
   it("一時状態の復帰先が外部 URL でも自分の中へ戻す", async () => {
@@ -358,7 +358,7 @@ describe("GET", () => {
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("location")).toBe("/");
   });
 });
 
@@ -373,7 +373,7 @@ describe("POST", () => {
   };
 
   function continuation(attempt = pending.attempt, origin = "http://localhost:3000") {
-    return new Request("http://localhost:3000/api/auth/callback", {
+    return new Request("https://internal.example.test:3000/api/auth/callback", {
       method: "POST",
       headers: { origin },
       body: new URLSearchParams({ attempt }),
@@ -393,7 +393,7 @@ describe("POST", () => {
     const response = await POST(continuation());
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/checkout");
+    expect(response.headers.get("location")).toBe("/checkout");
     expect(activateRegistrationSession).toHaveBeenCalledWith("attempt-1", SESSION_ROLE.user);
     expect(mergeGuestCart).toHaveBeenCalledWith("attempt-1");
     expect(activateRegistrationSession.mock.invocationCallOrder[0]).toBeLessThan(
@@ -406,7 +406,7 @@ describe("POST", () => {
 
     const response = await POST(continuation());
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("location")).toBe("/");
   });
 
   it("公開 URL からの送信はリバースプロキシ配下でも継続する", async () => {
@@ -415,16 +415,14 @@ describe("POST", () => {
     const response = await POST(continuation("attempt-1", "https://shop.example.test"));
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("https://shop.example.test/checkout");
+    expect(response.headers.get("location")).toBe("/checkout");
     expect(activateRegistrationSession).toHaveBeenCalledWith("attempt-1", SESSION_ROLE.user);
   });
 
   // ----- 異常系 -----
   it("別の origin と別の試みの送信は本人情報を引かない", async () => {
     expect((await POST(continuation("attempt-1", "http://other.example.test"))).status).toBe(403);
-    expect((await POST(continuation("attempt-2"))).headers.get("location")).toBe(
-      "http://localhost:3000/login",
-    );
+    expect((await POST(continuation("attempt-2"))).headers.get("location")).toBe("/login");
     expect(fetchPendingRegistrationStatus).not.toHaveBeenCalled();
     expect(activateRegistrationSession).not.toHaveBeenCalled();
   });
@@ -454,9 +452,7 @@ describe("POST", () => {
   it("未登録のままならロールを取得しない", async () => {
     fetchPendingRegistrationStatus.mockResolvedValue("eligible");
 
-    expect((await POST(continuation())).headers.get("location")).toBe(
-      "http://localhost:3000/onboarding",
-    );
+    expect((await POST(continuation())).headers.get("location")).toBe("/onboarding");
     expect(fetchSessionRole).not.toHaveBeenCalled();
   });
 
@@ -466,7 +462,7 @@ describe("POST", () => {
     const response = await POST(continuation());
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(mergeGuestCart).not.toHaveBeenCalled();
   });
 
@@ -477,9 +473,7 @@ describe("POST", () => {
     const response = await POST(continuation());
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(
-      "http://localhost:3000/login?returnUrl=%2Fcheckout",
-    );
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2Fcheckout");
     expect(discardBrowserSession).toHaveBeenCalledWith("current-generation");
     expect(clearSession).not.toHaveBeenCalled();
     expect(mergeGuestCart).not.toHaveBeenCalled();
@@ -494,7 +488,7 @@ describe("POST", () => {
 
     const response = await POST(continuation());
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login?returnUrl=%2F");
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2F");
   });
 
   it("同じ項目が重複する継続フォームは照会しない", async () => {
@@ -516,9 +510,7 @@ describe("POST", () => {
   it("ロール取得に失敗したら登録をやり直さず継続できる", async () => {
     fetchSessionRole.mockRejectedValue(new Error("GBP unavailable"));
 
-    expect((await POST(continuation())).headers.get("location")).toBe(
-      "http://localhost:3000/onboarding?retry=1",
-    );
+    expect((await POST(continuation())).headers.get("location")).toBe("/onboarding?retry=1");
     expect(activateRegistrationSession).not.toHaveBeenCalled();
     expect(mergeGuestCart).not.toHaveBeenCalled();
   });
@@ -539,7 +531,7 @@ describe("POST", () => {
 
     const response = await POST(continuation());
 
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(response.headers.get("location")).toBe("/login");
     expect(fetchPendingRegistrationStatus).not.toHaveBeenCalled();
   });
 
@@ -548,9 +540,7 @@ describe("POST", () => {
 
     const response = await POST(continuation());
 
-    expect(response.headers.get("location")).toBe(
-      "http://localhost:3000/login?returnUrl=%2Fcheckout",
-    );
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2Fcheckout");
     expect(clearSession).toHaveBeenCalledOnce();
     expect(discardBrowserSession).not.toHaveBeenCalled();
   });

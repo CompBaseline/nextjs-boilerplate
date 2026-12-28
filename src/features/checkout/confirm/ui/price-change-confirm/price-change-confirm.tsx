@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { CART_PATH } from "@/features/cart/facade/paths/paths";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
@@ -40,7 +41,7 @@ const FIX_CART_LABEL = "カートを修正する";
  * @remarks
  * **カートへ入れたときと違う金額で請求されることを、確定してから知らせるわけにいきません。**
  * 確かめるのは画面だけです。Server Action は確かめを経たかを見ず、見せた内容がいまのカートと同じかを
- * 見ます。見せた内容との違いで止まったら閉じ、理由は背後の画面に出します。ほかの失敗は確かめの中に
+ * 見ます。見せた内容との違いか、送信の記録で止まったら閉じ、理由は背後の画面に出します。ほかの失敗は確かめの中に
  * 出し、閉じてあれば背後の画面に出します。
  *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
@@ -59,8 +60,10 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
   const { formAction, idempotencyKey, couponId, shownLines, priceCheckOpen, setPriceCheckOpen } =
     usePlaceOrderState();
   const { contentChanged } = usePlaceOrderSubmission();
+  const { halted } = useSubmissionRecord();
+  const stop = contentChanged ?? halted;
   const [open, setOpen] = useState(false);
-  const [stoppedBy, setStoppedBy] = useState(contentChanged);
+  const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);
   const changeOpen = useCallback((next: boolean) => {
     setOpen(next);
@@ -84,10 +87,10 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
     return () => setPriceCheckOpen(false);
   }, [open, setPriceCheckOpen]);
 
-  if (stoppedBy !== contentChanged) {
-    setStoppedBy(contentChanged);
+  if (stoppedBy !== stop) {
+    setStoppedBy(stop);
 
-    if (contentChanged !== null && open) {
+    if (stop !== null && open) {
       setOpen(false);
       setClosedByStop(true);
     }

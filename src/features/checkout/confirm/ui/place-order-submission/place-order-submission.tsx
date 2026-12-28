@@ -4,25 +4,24 @@ import {
   createContext,
   type ReactNode,
   type RefCallback,
-  useActionState,
   useContext,
   useMemo,
   useState,
 } from "react";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
 import type { CouponId } from "@/model/coupon/coupon";
-import type { ConflictMeaning } from "@/model/idempotency-key";
-import { placeOrderAction } from "../../../actions";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import {
   type ContentChangedState,
+  PLACE_ORDER_CONFLICT,
   PLACE_ORDER_RESEND_CONFLICT_MESSAGE,
+  type PlaceOrderActions,
   type PlaceOrderFormState,
 } from "../../../form-state";
 import type { ShownLine } from "../../../shown-lines";
 
-const PLACE_ORDER_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
+const INITIAL_STATE: PlaceOrderFormState = idleActionState();
 
 /** 確定の送信のうち、画面の中身を取り直せなくても残すもの。 */
 export type PlaceOrderSubmissionState = {
@@ -56,6 +55,8 @@ const PlaceOrderSubmissionContext = createContext<PlaceOrderSubmissionState | nu
 
 /** {@link PlaceOrderSubmission} の props。 */
 export type PlaceOrderSubmissionProps = {
+  /** 確定を送る Server Action の組。 */
+  actions: PlaceOrderActions;
   /** 内側に描く木。画面の中身と、それを読めなかったときの表示。 */
   children: ReactNode;
 };
@@ -70,14 +71,14 @@ export type PlaceOrderSubmissionProps = {
  *
  * **静的に配る HTML の中では描きません。** ここがキーを作るため、同じキーが全員に配られます。
  */
-export function PlaceOrderSubmission({ children }: PlaceOrderSubmissionProps) {
-  const [state, dispatch, isPending] = useActionState<PlaceOrderFormState, FormData>(
-    placeOrderAction,
-    idleActionState(),
-  );
-  const { conflictOpen, idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
-    conflict: PLACE_ORDER_CONFLICT,
-  });
+export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmissionProps) {
+  const { conflictOpen, dispatch, idempotencyKey, isPending, keyRef, outcomeOpen, state } =
+    useRecordedSubmission({
+      actions,
+      initial: INITIAL_STATE,
+      conflict: PLACE_ORDER_CONFLICT,
+    });
+  const { withdraw } = useSubmissionRecord();
   const [sentLines, setSentLines] = useState<readonly ShownLine[]>([]);
   const [couponSelection, setCouponSelection] = useState<CouponId | null | undefined>(undefined);
   const [answeredState, setAnsweredState] = useState<PlaceOrderFormState | null>(null);
@@ -106,9 +107,11 @@ export function PlaceOrderSubmission({ children }: PlaceOrderSubmissionProps) {
       chooseCoupon: (next: CouponId | null) => {
         setCouponSelection(next);
         setAnsweredState(state);
+        withdraw();
       },
       dropCoupon: () => {
         setCouponSelection(undefined);
+        withdraw();
       },
       contentChanged,
       sentLines,
@@ -116,6 +119,7 @@ export function PlaceOrderSubmission({ children }: PlaceOrderSubmissionProps) {
     [
       dispatch,
       state,
+      withdraw,
       isPending,
       idempotencyKey,
       keyRef,

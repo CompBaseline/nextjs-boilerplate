@@ -3,9 +3,9 @@ import { userEvent, within } from "storybook/test";
 
 import { formatMoney } from "@/model/money";
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
+import { OrderStage } from "../../../order-stage.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponEstimate } from "./coupon-estimate";
 
 function firstCouponName(): string {
@@ -33,7 +33,7 @@ const meta = {
   decorators: [
     // 選ぶ欄を並べ、選んだクーポンの見込みを出せるようにする。
     (Story) => (
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
           <div className="flex max-w-md flex-col gap-4">
             <CouponChoices title="クーポン">
@@ -48,7 +48,7 @@ const meta = {
             </div>
           </div>
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>
+      </OrderStage>
     ),
   ],
 } satisfies Meta<typeof CouponEstimate>;

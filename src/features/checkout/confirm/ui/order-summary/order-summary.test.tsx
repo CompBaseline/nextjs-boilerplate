@@ -3,10 +3,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-vi.mock("../../../actions", () => ({ placeOrderAction: vi.fn() }));
 
 import type { CartCoupon } from "@/model/coupon/coupon";
 import { formatMoney } from "@/model/money";
@@ -18,9 +16,9 @@ import {
   PARTIALLY_ORDERABLE_CART,
   SUBTOTAL_REFERENCE,
 } from "../../../checkout.fixture";
+import { OrderStage } from "../../../order-stage.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { OrderSummary } from "./order-summary";
 
 const ESTIMATE_LABEL = "クーポン値引き（見込み）";
@@ -28,11 +26,11 @@ const ESTIMATE_LABEL = "クーポン値引き（見込み）";
 /** 送信の状態は画面が 1 つだけ持つ。実画面と同じ位置に器を置いて描く。 */
 function renderSummary(ui: ReactNode, coupons: readonly CartCoupon[] | null = null) {
   return render(
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
         {ui}
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>,
+    </OrderStage>,
   );
 }
 
