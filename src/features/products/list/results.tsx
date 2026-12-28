@@ -37,10 +37,10 @@ export async function ProductListResults({ query, selection }: ProductListResult
     getProductCount(query).catch(async (cause: unknown) => {
       try {
         unstable_rethrow(cause);
-      } catch (calledOff) {
+      } catch (calledOffError) {
         // 件数の取りやめより、一覧の失敗を先に伝える。
         await pageReading;
-        throw calledOff;
+        throw calledOffError;
       }
       reportQuietly(() =>
         getLogger().warn("一覧の件数を読めませんでした", { cause: String(cause) }),
