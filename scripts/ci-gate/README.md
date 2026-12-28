@@ -59,7 +59,7 @@ It starts on every push and on every label, and judges from scratch each time. A
 
 **Removing a label does not take the request back.** A measurement that was asked for is waited for, and counts, after its label is gone. A run that starts again on the same commit measures again too, whether it was re-run or started by another label or by reopening the pull request. Only a new push starts from the labels attached now.
 
-`MEASUREMENTS` in [`measurements.ts`](measurements.ts) names the labels and the workflow each one starts. Another label that starts a measurement has to be added there.
+`MEASUREMENTS` in [`measurements.ts`](measurements.ts) names the labels and the workflow each one starts. When another label starts a measurement, add it there.
 
 ## It turns red when it cannot answer
 
