@@ -23,17 +23,20 @@ export function whenShown(element: Element, path: string, onShown: () => void): 
    */
   const isShown = () =>
     isInView && document.visibilityState === "visible" && window.location.pathname === path;
-  /** 描き終えた後にもう一度確かめ、見えていれば知らせる。 */
+  /** 見えていれば、見るのをやめて知らせる。 */
+  const reveal = () => {
+    if (!isShown()) return;
+
+    stop();
+    onShown();
+  };
+  /** 描き終えた後にもう一度確かめる。 */
   const confirmLater = () => {
     clearTimeout(timer);
     if (!isShown()) return;
 
-    timer = setTimeout(() => {
-      if (!isShown()) return;
-
-      stop();
-      onShown();
-    }, 0);
+    // 呼ぶのは上の reveal だけで、外から受け取った文字列は渡らない。
+    timer = setTimeout(reveal, 0); // DevSkim: ignore DS172411
   };
   const observer = new IntersectionObserver(
     (entries) => {
