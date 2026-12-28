@@ -191,8 +191,12 @@ jobs:
           #
           # The report paths are the `json` reporter's `outputFile` in each stage's config.
           # They differ per stage on purpose: one shared path would leave the last stage's
-          # report standing in for all three.
+          # report standing in for all of them.
           stage journeys tmp/e2e/report.json make e2e
+          # sample:begin
+          # Reuses the build above: only the API endpoint differs, and it is read at startup.
+          stage submissions tmp/e2e/submissions-report.json make e2e-submissions E2E_PORT=3104 E2E_REUSE_BUILD=1
+          # sample:end
           stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101
           stage metadata tmp/e2e/metadata-report.json make e2e-metadata E2E_PORT=3103
 

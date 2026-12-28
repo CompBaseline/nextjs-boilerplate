@@ -136,7 +136,7 @@ jobs:
 
       # The server is polled rather than slept at, and the process is checked for
       # liveness so a server that dies on startup is not mistaken for one still
-      # booting — the same shape smoke.yaml uses, for the same reasons.
+      # booting — the same shape the `smoke` step of ci.yaml uses, for the same reasons.
       - name: Start the server
         id: server
         if: steps.scope.outputs.relevant == 'true'

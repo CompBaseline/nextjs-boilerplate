@@ -5,26 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
-import type { CartLine } from "@/model/cart/cart";
-import { ORDERABLE_CART } from "../../../checkout.fixture";
-import type { PlaceOrderFormState } from "../../../form-state";
-
-const { placeOrderAction } = vi.hoisted(() => ({
-  placeOrderAction:
-    vi.fn<(previous: PlaceOrderFormState, formData: FormData) => Promise<PlaceOrderFormState>>(),
-}));
-
-vi.mock("../../../actions", () => ({ placeOrderAction }));
-
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, toCouponId } from "@/model/coupon/coupon";
-
+import { ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponChoice, CouponChoices, CouponLockedNotice } from "./coupon-choices";
 
 const FIRST: CartCoupon = {
@@ -49,7 +38,7 @@ const SOLD_OUT = ORDERABLE_CART.lines.map(
 /** 選択は送信状態の器が持つ。拒まれた状態を作れるよう、確定の操作も並べる。 */
 function choicesWith(lines: readonly CartLine[]) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={lines}>
         <CouponChoices title="クーポン">
           <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
@@ -57,7 +46,7 @@ function choicesWith(lines: readonly CartLine[]) {
         </CouponChoices>
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 
@@ -68,12 +57,12 @@ function renderChoices() {
 /** 候補が無いときの案内。結果の定まらない状態を作れるよう、確定の操作も並べる。 */
 function noticeWith(lines: readonly CartLine[]) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={[]} lines={lines}>
         <CouponLockedNotice title="クーポン" />
         <PlaceOrderForm orderable />
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 
@@ -82,7 +71,7 @@ function renderNotice() {
 }
 
 async function leaveOutcomeOpenWithoutChoices() {
-  placeOrderAction.mockResolvedValue(
+  placeOrderAnswer.mockResolvedValue(
     failedActionState({
       formError: "いまは確定できません。",
       kind: ErrorKind.UNAVAILABLE,
@@ -99,7 +88,7 @@ function radio(name: string) {
 }
 
 async function rejectSelected() {
-  placeOrderAction.mockResolvedValue(
+  placeOrderAnswer.mockResolvedValue(
     failedActionState({
       formError: "選んだクーポンを使えなかったため、注文は確定していません。",
       fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
@@ -114,7 +103,7 @@ async function rejectSelected() {
 }
 
 async function leaveOutcomeOpen() {
-  placeOrderAction.mockResolvedValue(
+  placeOrderAnswer.mockResolvedValue(
     failedActionState({
       formError: "いまは確定できません。",
       kind: ErrorKind.UNAVAILABLE,
@@ -128,8 +117,8 @@ async function leaveOutcomeOpen() {
 }
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
-  placeOrderAction.mockResolvedValue(idleActionState());
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
 });
 
 describe("CouponChoices", () => {
@@ -174,7 +163,7 @@ describe("CouponChoices", () => {
     await userEvent.click(radio("使わない"));
     await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 
-    expect(placeOrderAction.mock.calls.at(-1)?.[1].get(COUPON_ID_FIELD)).toBeNull();
+    expect(placeOrderAnswer.mock.calls.at(-1)?.[0].get(COUPON_ID_FIELD)).toBeNull();
   });
 
   it("拒まれていなければ、欄を不正とも示さず説明も結ばない", () => {
@@ -301,14 +290,14 @@ describe("CouponChoices", () => {
   // ----- server で描くとき -----
   it("server で描いた時点では欄を操作できない", () => {
     const markup = renderToStaticMarkup(
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={[FIRST, SECOND]} lines={ORDERABLE_CART.lines}>
           <CouponChoices title="クーポン">
             <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
             <CouponChoice couponId={SECOND.id}>2 枚目のクーポン</CouponChoice>
           </CouponChoices>
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>,
+      </OrderStage>,
     );
 
     expect(markup).toMatch(/<fieldset[^>]*\sdisabled=""/);
@@ -331,7 +320,7 @@ describe("CouponChoice", () => {
     await userEvent.click(radio("2 枚目のクーポン"));
     await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 
-    expect(placeOrderAction.mock.calls.at(-1)?.[1].get(COUPON_ID_FIELD)).toBe(SECOND.id);
+    expect(placeOrderAnswer.mock.calls.at(-1)?.[0].get(COUPON_ID_FIELD)).toBe(SECOND.id);
   });
 
   // ----- CouponChoices の外に置いたとき -----
@@ -340,11 +329,11 @@ describe("CouponChoice", () => {
 
     expect(() =>
       render(
-        <PlaceOrderSubmission>
+        <OrderStage>
           <PlaceOrderStateProvider coupons={[FIRST]} lines={ORDERABLE_CART.lines}>
             <CouponChoice couponId={FIRST.id}>1 枚目のクーポン</CouponChoice>
           </PlaceOrderStateProvider>
-        </PlaceOrderSubmission>,
+        </OrderStage>,
       ),
     ).toThrow("CouponChoices の外にクーポンの選択肢を置こうとしました");
 

@@ -4,7 +4,7 @@ name: VRT Guard
 #
 # In normal operation this never reports anything. Pull requests are judged against
 # `refs/pull/N/merge` and the ruleset requires the branch to be up to date, so what
-# merges is the tree that was already green. This job exists to catch the case where
+# merges is the tree that was already compared. This job exists to catch the case where
 # that premise breaks — a story that renders non-deterministically, a merge that
 # bypassed the checks, a non-reproducible Storybook build.
 #

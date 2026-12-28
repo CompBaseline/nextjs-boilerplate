@@ -38,7 +38,7 @@ name: Actions Lint
 #
 # All of them are reported through a single PR comment: they answer the same question
 # — is the automation we are about to execute correct — and splitting them would add
-# further required checks for one concern.
+# further checks for one concern.
 #
 # No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
 

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
 import { closesConfirmation, failuresOf, fieldMessagesOf } from "../../confirmation-feedback";
 import type { CouponDiscountField, CouponDiscountValues } from "../../coupon-discount";
@@ -16,7 +16,12 @@ import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
 import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
-import type { IssueCouponAction, IssueCouponState, IssueOwnField } from "./form-state";
+import {
+  ISSUE_CONFLICT,
+  type IssueCouponActions,
+  type IssueCouponState,
+  type IssueOwnField,
+} from "./form-state";
 import { recipientLostIn } from "./issue-feedback";
 import { confirmationOf, type IssueSummaryRow } from "./issue-summary";
 import type { IssueRecipient } from "./recipient";
@@ -30,14 +35,16 @@ import { useIssueValues } from "./use-issue-values";
 const LOCKED_MESSAGE =
   "前回の発行の結果が分かるまで、内容は変えられません。同じ内容でもう一度発行してください。";
 
+const INITIAL_STATE: IssueCouponState = idleActionState();
+
 /** `AdminUserCouponNewView` の props。 */
 export type AdminUserCouponNewViewProps = {
   /** URL が名指しした受給者。画面では変えられない。 */
   recipient: IssueRecipient;
   /** 範囲に選べるカテゴリ。 */
   categoryOptions: readonly AdminSelectOption[];
-  /** 発行を送る Server Action。 */
-  issueAction: IssueCouponAction;
+  /** 発行を送る Server Action の組。 */
+  actions: IssueCouponActions;
 };
 
 type IssueCouponFormProps = Omit<AdminUserCouponNewViewProps, "recipient"> & {
@@ -54,12 +61,14 @@ type IssueCouponFormProps = Omit<AdminUserCouponNewViewProps, "recipient"> & {
  *
  * @param props - 受給者・カテゴリ・Server Action
  */
-function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCouponFormProps) {
-  const [state, formAction] = useActionState<IssueCouponState, FormData>(
-    issueAction,
-    idleActionState(),
-  );
-  const { idempotencyKey, outcomeOpen } = useSubmissionKey(state, { conflict: "in-progress" });
+function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFormProps) {
+  const { completion, dispatch, idempotencyKey, outcomeOpen, state } = useRecordedSubmission({
+    actions,
+    initial: INITIAL_STATE,
+    conflict: ISSUE_CONFLICT,
+  });
+  const { releasedRefs } = useSubmissionRecord();
+  const [seenRelease, setSeenRelease] = useState(releasedRefs);
   const [confirming, setConfirming] = useState(false);
   const [productKeyword, setProductKeyword] = useState("");
   const [sentSummary, setSentSummary] = useState<readonly IssueSummaryRow[]>([]);
@@ -79,6 +88,11 @@ function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCoupo
   if (resultIsNew && state.status === "success") {
     setIssuedSummary(sentSummary);
     values.reset();
+  }
+
+  if (seenRelease !== releasedRefs) {
+    setSeenRelease(releasedRefs);
+    setConfirming(false);
   }
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
@@ -126,9 +140,9 @@ function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCoupo
   const submit = useCallback(
     (formData: FormData) => {
       setSentSummary(confirmation.summary);
-      formAction(formData);
+      dispatch(formData);
     },
-    [confirmation.summary, formAction],
+    [confirmation.summary, dispatch],
   );
 
   if (recipientLost) {
@@ -138,6 +152,7 @@ function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCoupo
   if (issuedSummary !== null) {
     return (
       <IssuedResult
+        completion={completion}
         onIssueAnother={issueAnother}
         recipientName={recipient.name}
         summary={issuedSummary}
@@ -188,6 +203,7 @@ function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCoupo
         idempotencyKey={idempotencyKey}
         onDismiss={closeConfirmation}
         open={confirming}
+        outcomeOpen={outcomeOpen}
         recipient={recipient}
       />
     </div>
@@ -204,8 +220,8 @@ function IssueCouponForm({ categoryOptions, issueAction, recipient }: IssueCoupo
  * @see Storybook `Page/Admin/Users/CouponNew`
  */
 export function AdminUserCouponNewView({
+  actions,
   categoryOptions,
-  issueAction,
   recipient,
 }: AdminUserCouponNewViewProps) {
   return (
@@ -215,8 +231,8 @@ export function AdminUserCouponNewView({
         <UnavailableRecipient reason="withdrawn" />
       ) : (
         <IssueCouponForm
+          actions={actions}
           categoryOptions={categoryOptions}
-          issueAction={issueAction}
           recipient={recipient}
         />
       )}

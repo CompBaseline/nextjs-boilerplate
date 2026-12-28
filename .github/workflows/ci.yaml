@@ -1,7 +1,8 @@
 name: CI
 
-# The checks that take about a minute each and need the same preparation, run as steps of one job,
-# and the one verdict for the whole pull request.
+# The checks that share a job, and the one verdict for the whole pull request. `static` holds the
+# ones that take about a minute each and need the same preparation, `app-build` the ones that read
+# the same production build.
 #
 # A job per check costs a runner and a full preparation each, and a private repository is billed
 # for each job rounded up to a minute. Each check stays a step of its own, so what failed is
@@ -307,7 +308,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/static-checks
+        run: pnpm exec tsx scripts/static-checks static
 
       # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
       - name: Write the report when the preparation failed
@@ -426,8 +427,350 @@ jobs:
           body-file: ${{ runner.temp }}/static-report/report.md
           details-summary: "static checks log"
 
-  # The one verdict for the pull request: `static`, and the other workflows that ran for the same
-  # commit. How it decides is in `scripts/ci-gate/README.md`.
+  # The production build of this commit, and every check that reads it, so the head is built once.
+  # The rules of `static` hold here too, and the order of the steps adds these:
+  #
+  # - A diff that cannot reach the build stands the whole job down before the preparation.
+  # - `bundle-budget` comes before `smoke`, because a running server writes into `.next`.
+  # - The base is checked out after the checks of the head's own tree. `next build` type-checks
+  #   everything the tsconfig reaches, and a second tree without its dependencies would fail it.
+  app-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Reads the comment that is already there.
+      pull-requests: read
+    outputs:
+      needed: ${{ steps.need.outputs.needed }}
+      status: ${{ job.status }}
+
+    env:
+      # Selects env/.env.ci.
+      APP_ENV: ci
+      LOGS: /tmp/app-build
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            fonts.googleapis.com
+            fonts.gstatic.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare the log directory
+        run: mkdir -p "${LOGS}"
+
+      # What cannot change the build output. Tests, stories and `scripts/**` are not listed:
+      # `next build` type-checks every file the tsconfig reaches, and `public/**` is copied into
+      # the output.
+      - name: Decide whether the diff can reach the build
+        id: scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+
+      # What cannot change what a route downloads. Stories and tests never reach the application
+      # bundle. `.github/**`, `scripts/**`, CSS and the design tokens are not listed: a change to
+      # the measurement has to be measured, and the budget covers stylesheets.
+      - name: Decide whether the diff can reach the bundle
+        id: bundle-budget-scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+            vrt/*
+            .storybook/*
+            *.test.ts
+            *.test.tsx
+            *.stories.tsx
+
+      # Only two clear answers of "no" stand the job down. The two take the diff separately, so
+      # they can disagree when the base moves or a fetch fails in between.
+      - name: Setup mise and the pinned tools
+        if: steps.scope.outputs.relevant != 'false' || steps.bundle-budget-scope.outputs.relevant != 'false'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache the Next.js build cache
+        if: steps.scope.outputs.relevant != 'false' || steps.bundle-budget-scope.outputs.relevant != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx') }}
+          restore-keys: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Install dependencies
+        id: deps
+        if: steps.scope.outputs.relevant != 'false' || steps.bundle-budget-scope.outputs.relevant != 'false'
+        uses: ./.github/actions/setup-deps
+
+      - name: Build
+        id: build
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: pnpm build 2>&1 | tee "${LOGS}/build.log"
+
+      - name: Render mode
+        id: render-mode
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: pnpm render-mode 2>&1 | tee "${LOGS}/render-mode.log"
+
+      - name: Checkout the base branch
+        id: base-checkout
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.bundle-budget-scope.outputs.relevant == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+          persist-credentials: false
+
+      # Its failure belongs to the base branch, not to this pull request. The measurement then
+      # holds the ceilings only, and reports the missing comparison in its table.
+      - name: Build the base branch
+        id: base-build
+        if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
+        continue-on-error: true
+        # Leaves the measurement and `smoke` their share of the job's time.
+        timeout-minutes: 6
+        working-directory: base
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+
+      # Whether the increments fail the pull request or are only reported is decided by
+      # `scripts/bundle-budget/budget.ts`, from `GITHUB_BASE_REF`.
+      - name: Bundle budget
+        id: bundle-budget
+        if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE_BUILD: ${{ steps.base-build.outcome }}
+        run: |
+          builds=(.next)
+          if [ "${BASE_BUILD}" = success ]; then
+            builds+=(base/.next)
+          else
+            echo '::warning::The base branch did not build, so only the ceilings were held.'
+          fi
+
+          pnpm bundle-budget "${builds[@]}" 2>&1 | tee "${LOGS}/bundle-budget.log"
+
+      # A green build only proves that the bundle compiled. A provider that throws on mount, a
+      # missing runtime value or a server component that fails to render surfaces at boot.
+      #
+      # - The process is looked at before each request, so that a server that died is told apart
+      #   from one that is still booting.
+      # - `--location`, because a redirect to a page that fails would otherwise count as an answer.
+      # - `set -m` gives the server a process group of its own, so its children stop with it.
+      #   `KILL`, because a child that ignored `TERM` would hold the pipe to `tee` open.
+      # - The script gives up before the step's own limit, which would cut off the clean-up.
+      # - Only the last refusal is printed. One line per second would bury what the server wrote.
+      # - The address is the server this step has just started, so the DevSkim finding on it does not
+      #   apply.
+      - name: Smoke
+        id: smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        env:
+          BOOT_SECONDS: 180
+        run: |
+          check() {
+            set -m
+            pnpm start &
+            server=$!
+            set +m
+
+            code=1
+            refusal=''
+            deadline=$((SECONDS + BOOT_SECONDS))
+            while [ "${SECONDS}" -lt "${deadline}" ]; do
+              kill -0 "${server}" 2>/dev/null || {
+                echo '--- the server exited before it answered a request ---'
+                break
+              }
+              if refusal="$(curl --fail --location --silent --show-error --max-time 5 --output /dev/null http://127.0.0.1:3000/ 2>&1)"; then # DevSkim: ignore DS162092
+                code=0
+                break
+              fi
+              sleep 1
+            done
+            [ "${code}" -eq 0 ] || printf '%s\n' '--- the server never answered / ---' "${refusal##*$'\n'}"
+
+            kill -KILL -- "-${server}" 2>/dev/null || true
+            wait "${server}" 2>/dev/null || true
+            return "${code}"
+          }
+
+          check 2>&1 | tee "${LOGS}/smoke.log"
+
+      - name: Verify that every check has a verdict
+        id: outcomes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: pnpm exec tsx scripts/static-checks app-build
+
+      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      - name: Write the report when no check ran
+        if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
+        shell: bash
+        env:
+          OUT_OF_SCOPE: ${{ steps.scope.outputs.relevant == 'false' && steps.bundle-budget-scope.outputs.relevant == 'false' }}
+        run: |
+          if [ "${OUT_OF_SCOPE}" = true ]; then
+            message='差分が build の出力に届かないので、build とその成果物の検査は対象外です。'
+          else
+            message='準備が失敗したので、build とその成果物の検査は走っていません。'
+          fi
+
+          echo "${message}" | tee "${LOGS}/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Decide whether the result needs a comment
+        id: need
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/comment-need
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          checks: >-
+            [{
+              "marker": "<!-- app-build-result -->",
+              "status": "${{ job.status }}"
+            }]
+
+      # `app-report` turns red when this is missing, so a failed transfer stays out of the verdict.
+      - name: Hand the report to the posting job
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.need.outputs.needed != '' && steps.need.outputs.needed != '[]' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-build-report
+          path: ${{ env.LOGS }}/report.md
+          retention-days: 1
+          if-no-files-found: error
+
+  # Posts the result of `app-build`, under the same rules as `report`.
+  app-report:
+    needs: app-build
+    if: >-
+      ${{
+        !cancelled()
+        && needs.app-build.outputs.needed != ''
+        && needs.app-build.outputs.needed != '[]'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Take the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: app-build-report
+          path: ${{ runner.temp }}/app-build-report
+
+      # A run that is no longer the newest would overwrite the comment with an old result.
+      - name: Check that the pull request still points at this commit
+        id: head
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+
+          if [ "${current}" = "${HEAD_SHA}" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit was pushed; leaving the comment to its run.'
+          fi
+
+      - name: Comment the result on PR
+        if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: '<!-- app-build-result -->'
+          status: ${{ needs.app-build.outputs.status }}
+          title: >-
+            ${{ needs.app-build.outputs.status == 'success' && '## ✅ App build: PASS' || '## ❌ App build: FAIL' }}
+          body-file: ${{ runner.temp }}/app-build-report/report.md
+          details-summary: 'app build log'
+
+  # The one verdict for the pull request: `static`, `app-build`, and the other workflows that ran
+  # for the same commit. How it decides is in `scripts/ci-gate/README.md`.
   ci-gate:
     # boilerplate-only:replace-begin
     # Reads nothing here and passes at once. A public repository is not billed for its jobs, but a
@@ -435,7 +778,7 @@ jobs:
     permissions:
       contents: read
     # boilerplate-only:replace-with
-    # = needs: [static]
+    # = needs: [static, app-build]
     # = # A skipped required check counts as passed, so this job must never be skipped.
     # = if: always()
     # = permissions:
@@ -477,7 +820,7 @@ jobs:
 
       # boilerplate-only:replace-begin
       - name: Pass without reading the other checks
-        run: echo 'Each check is required on its own here.'
+        run: echo 'This check reads nothing here. Read the others with make ci-verdict before a merge.'
       # boilerplate-only:replace-with
       # = - name: Setup mise and the pinned tools
       # =   uses: ./.github/actions/setup-mise

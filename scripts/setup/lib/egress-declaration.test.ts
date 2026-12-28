@@ -11,6 +11,13 @@ const DECLARATION = [
   "    - mcr.microsoft.com",
   "  strip-verify:",
   "    - fonts.googleapis.com",
+  "jobs:",
+  "  strip-verify:",
+  "    build:",
+  "      - tuf.example",
+  "  ci:",
+  "    app-build:",
+  "      - fonts.gstatic.com",
   "audit:",
   "  strip-verify: 宛先を実測できていない",
   "  notify: 宛先を実測できていない",
@@ -31,6 +38,12 @@ describe("dropOrphanedDeclarations", () => {
     expect(out).not.toContain("fonts.googleapis.com");
   });
 
+  it("job の固有分も、job と宛先ごと落とす", () => {
+    const out = dropOrphanedDeclarations(DECLARATION, ["strip-verify"]);
+
+    expect(out).toContain("jobs:\n  ci:\n    app-build:\n      - fonts.gstatic.com\naudit:");
+  });
+
   it("監査のままの宣言も落とす", () => {
     const out = dropOrphanedDeclarations(DECLARATION, ["strip-verify"]);
 
@@ -47,7 +60,7 @@ describe("dropOrphanedDeclarations", () => {
   it("残す塊には手を付けない", () => {
     const out = dropOrphanedDeclarations(DECLARATION, ["strip-verify"]);
 
-    expect(out).toContain("workflows:\n  vrt:\n    - mcr.microsoft.com\naudit:");
+    expect(out).toContain("workflows:\n  vrt:\n    - mcr.microsoft.com\njobs:");
     expect(out).toContain("baseline:\n  - github.com");
   });
 
@@ -81,6 +94,7 @@ describe("dropOrphanedDeclarations", () => {
       baseline: ["github.com"],
       ips: {},
       workflows: {},
+      jobs: {},
       audit: {},
       sudo: {},
     });

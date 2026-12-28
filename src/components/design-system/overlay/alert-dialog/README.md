@@ -10,7 +10,7 @@ Confirms an irreversible operation, such as deletion, before it runs.
 | --- | --- |
 | `AlertDialog` | The client-side root that provides the open state of the confirmation dialog. |
 | `AlertDialogTrigger` | The trigger that wraps the action opening the dialog. When using `Button`, compose it with `asChild`. |
-| `AlertDialogContent` | Renders the dialog body together with the Portal and overlay. |
+| `AlertDialogContent` | Renders the dialog body together with the Portal and overlay. Content taller than the screen scrolls inside it. |
 | `AlertDialogOverlay` | Covers what is behind the dialog. `AlertDialogContent` uses it internally. |
 | `AlertDialogPortal` | The Portal it renders into. `AlertDialogContent` uses it internally. |
 | `AlertDialogHeader` | The area that groups the title and description. |
@@ -48,4 +48,4 @@ The vendor is currently Radix, but the public API contains no vendor name.
 
 ## Storybook and Tests
 
-Storybook checks the basic composition of confirming a destructive operation (`Default`). The tests check opening / closing from the trigger, the `alertdialog` role and the accessible name from the title, closing with `AlertDialogCancel`, where focus returns on close (the trigger, the element focused at opening when there is no trigger, and its focusable ancestor when that element is gone), and the automated a11y check.
+Storybook checks the basic composition of confirming a destructive operation (`Default`) and content taller than the screen (`LongContent`). The tests check opening / closing from the trigger, the `alertdialog` role and the accessible name from the title, closing with `AlertDialogCancel`, where focus returns on close (the trigger, the element focused at opening when there is no trigger, and its focusable ancestor when that element is gone), and the automated a11y check.

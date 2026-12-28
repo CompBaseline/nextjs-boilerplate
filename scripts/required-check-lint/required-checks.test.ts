@@ -687,8 +687,8 @@ describe("findGateOmissions", () => {
     expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
   });
 
-  it("結果を投稿するだけの job は、待たなくてよい", () => {
-    const jobs = [job("static"), job("report", ["static"]), job("ci-gate", ["static"])];
+  it.each(["report", "app-report"])("結果を投稿するだけの %s は、待たなくてよい", (id) => {
+    const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
 
     expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
   });

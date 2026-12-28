@@ -5,6 +5,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh }),
+}));
+
 import AdminError from "./error";
 
 function renderError(digest?: string) {
@@ -34,12 +40,13 @@ describe("AdminError", () => {
     expect(screen.getByText("abc123")).toBeInTheDocument();
   });
 
-  it("再試行で境界を作り直す", async () => {
+  it("再試行で、取り直してから境界を作り直す", async () => {
     const { reset } = renderError();
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
     expect(reset).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("a11y 検査を通る", async () => {

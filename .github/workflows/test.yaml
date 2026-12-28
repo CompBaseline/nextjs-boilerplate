@@ -9,9 +9,9 @@ name: Test
 # `test-shard` is that fan-out; `test` collects what came back. This workflow only ever
 # starts on a pull request, which is the one path where a person is waiting.
 #
-# **The required status check is `test`, and it must stay that way.** A matrix job reports
-# one context per entry (`test-shard (1)` …), which no required check can name — so the
-# collecting job carries the name, and what it guarantees is stated on the job itself.
+# **The verdict is the check named `test`, and it must stay that way.** A matrix job reports
+# one context per entry (`test-shard (1)` …), and no single one of them speaks for the whole
+# suite — so the collecting job carries the name, and what it guarantees is stated on it.
 #
 # **The coverage threshold is the collecting job's, not each machine's.** A shard reaches
 # only the files it was given; everything covered by its siblings reads as unreached. The
@@ -185,8 +185,8 @@ jobs:
     needs: [test-scope, test-shard]
     # The collecting job runs whatever the shards did, including when none started. A shard
     # that failed still has to produce a red `test` and a comment saying which test broke; a
-    # job that never starts reports nothing, and a required context that never arrives blocks
-    # the merge forever.
+    # job that never starts reports nothing, and a missing check does not say that the suite
+    # was never judged.
     if: always()
     runs-on: ubuntu-24.04
     permissions:

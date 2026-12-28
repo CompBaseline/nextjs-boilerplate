@@ -10,19 +10,13 @@ import { Suspense, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import type { PlaceOrderFormState } from "@/features/checkout/form-state";
-
-const { placeOrderAction } = vi.hoisted(() => ({
-  placeOrderAction:
-    vi.fn<(previous: PlaceOrderFormState, formData: FormData) => Promise<PlaceOrderFormState>>(),
-}));
-
-vi.mock("@/features/checkout/actions", () => ({ placeOrderAction }));
-
+import { openedWith } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { CART_COUPONS, ORDERABLE_CART, PROFILE } from "@/features/checkout/checkout.fixture";
+import { OrderRecord } from "@/features/checkout/confirm/ui/order-record/order-record";
 import { CheckoutConfirmView } from "@/features/checkout/confirm/view";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "@/features/checkout/form-fields";
+import { PLACE_ORDER_ACTIONS, placeOrderAnswer } from "@/features/checkout/order-stage.fixture";
 import { encodeShownLines } from "@/features/checkout/shown-lines";
 import { failedActionState } from "@/model/action-state";
 import type { CartCoupon } from "@/model/coupon/coupon";
@@ -68,9 +62,11 @@ function tree() {
   return (
     <AppRouterContext value={ROUTER}>
       <Suspense fallback={null}>
-        <CheckoutContentBoundary>
-          <Content />
-        </CheckoutContentBoundary>
+        <OrderRecord actions={PLACE_ORDER_ACTIONS} opened={openedWith()} operation="order">
+          <CheckoutContentBoundary actions={PLACE_ORDER_ACTIONS}>
+            <Content />
+          </CheckoutContentBoundary>
+        </OrderRecord>
       </Suspense>
     </AppRouterContext>
   );
@@ -84,7 +80,7 @@ async function confirm() {
 
 /** 確定の送信のうち、0 始まりで call 番目に載った鍵とクーポンと明細。 */
 function sent(call: number) {
-  const formData = placeOrderAction.mock.calls[call]?.[1];
+  const formData = placeOrderAnswer.mock.calls[call]?.[0];
 
   return [IDEMPOTENCY_KEY_FIELD, COUPON_ID_FIELD, SHOWN_LINES_FIELD].map((name) =>
     formData?.getAll(name),
@@ -99,7 +95,7 @@ beforeEach(() => {
   refresh.mockImplementation(() => {
     failure = undefined;
   });
-  placeOrderAction.mockReset();
+  placeOrderAnswer.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -134,7 +130,7 @@ describe("CheckoutContentBoundary", () => {
   });
 
   it("違いで止まった後の取り直しに失敗しても結果を残し、再試行で戻った画面では、選んだクーポンが候補から消えていても選び直させず、最初と同じ中身を送る", async () => {
-    placeOrderAction
+    placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
       .mockResolvedValue({ status: "error", formError: "変わりました", contentChanged: true });
     const { rerender } = render(tree());
@@ -163,7 +159,7 @@ describe("CheckoutContentBoundary", () => {
     await confirm();
 
     expect(refresh).toHaveBeenCalledOnce();
-    expect(placeOrderAction).toHaveBeenCalledTimes(3);
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(3);
     expect(sent(0)).toEqual([
       [expect.stringMatching(UUID)],
       [CART_COUPONS[0]?.id],

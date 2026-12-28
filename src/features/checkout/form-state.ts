@@ -1,5 +1,10 @@
 import type { ActionState } from "@/model/action-state";
+import type { ConflictMeaning } from "@/model/idempotency-key";
+import type { RecordedActions } from "@/model/submission-record";
 import type { COUPON_ID_FIELD } from "./form-fields";
+
+/** 購入の送信先が、競合（409）を何に充てているか。 */
+export const PLACE_ORDER_CONFLICT = "in-progress-on-resend" satisfies ConflictMeaning;
 
 /** 確定の結果が名指しし得る項目。 */
 type PlaceOrderField = typeof COUPON_ID_FIELD;
@@ -23,11 +28,12 @@ export type ContentChangedState = {
  * 購入確定の結果。
  *
  * @remarks
- * 成功値を持ちません。成立したら完了画面へ送るため、成功した状態がこの画面に現れることが
- * ありません。ここに現れるのは失敗だけです。
+ * 成功値は、成立した購入の購入コードです。成立したら完了画面へ送るため、成功した状態はこの画面に
+ * 現れません。
  */
 export type PlaceOrderFormState =
-  (ActionState<void, PlaceOrderField> & { readonly contentChanged?: never }) | ContentChangedState;
+  | (ActionState<string, PlaceOrderField> & { readonly contentChanged?: never })
+  | ContentChangedState;
 
 /**
  * 結果が分からないまま送り直した確定が、409 で拒まれたときの文言。
@@ -42,3 +48,6 @@ export const PLACE_ORDER_RESEND_CONFLICT_MESSAGE =
 /** 購入に載る明細が 1 つも無いときの文言。 */
 export const NOTHING_TO_ORDER_MESSAGE =
   "購入できる商品がありません。カートの内容を確かめてから、もう一度お試しください。";
+
+/** 送信を記録してから送る Server Action の組。 */
+export type PlaceOrderActions = RecordedActions<PlaceOrderFormState>;

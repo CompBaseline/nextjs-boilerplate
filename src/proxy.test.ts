@@ -264,6 +264,15 @@ describe("proxy", () => {
     expect(response.headers.get("access-control-max-age")).toBe("600");
   });
 
+  it.each(["/api/submissions/shown", "/api/submissions/who"])(
+    "同じ origin だけと宣言した %s も、自分自身からの書き込みは通す",
+    async (path) => {
+      const response = await proxy(crossOrigin(path, "http://localhost:3000", { method: "POST" }));
+
+      expect(response.status).toBe(200);
+    },
+  );
+
   it("自分自身からの書き込みは通す", async () => {
     const response = await proxy(
       crossOrigin("/api/telemetry", "http://localhost:3000", { method: "POST" }),
@@ -619,6 +628,37 @@ describe("proxy", () => {
 
     expect(response.status).toBe(403);
     expect(response.headers.get("location")).toBeNull();
+  });
+
+  it.each(["POST", "OPTIONS"])(
+    "同じ origin だけと宣言した経路への %s は、許した origin からでも 403 で止める",
+    async (method) => {
+      allowedOrigins.current = [PARTNER_ORIGIN];
+
+      const response = await proxy(
+        crossOrigin("/api/submissions/shown", PARTNER_ORIGIN, { method }),
+      );
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    },
+  );
+
+  it("同じ origin だけと宣言した経路への書き込みは、Origin が無ければ 403 で止める", async () => {
+    const response = await proxy(
+      new NextRequest("http://localhost:3000/api/submissions/shown", { method: "POST" }),
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  it("同じ origin だけと宣言した経路の読み取りには、許した origin でも CORS ヘッダを付けない", async () => {
+    allowedOrigins.current = [PARTNER_ORIGIN];
+
+    const response = await proxy(crossOrigin("/api/submissions/who", PARTNER_ORIGIN));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
   });
 
   it("宣言に無い origin からの書き込みは 403 で止める", async () => {

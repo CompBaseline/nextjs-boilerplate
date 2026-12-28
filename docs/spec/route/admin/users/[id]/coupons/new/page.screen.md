@@ -16,6 +16,10 @@ defaults are placed.** The discount and scope fields behave as on the campaign d
 **A closed account shows no form** — only the recipient, a plain statement that a coupon cannot be issued to a closed account, and a
 way back to the list.
 
+**The notice of an earlier issuance is placed above all of it.** It appears when an earlier issuance is not settled or an issuance was stopped,
+and stays on the closed-account and not-found surfaces, because the issuance has to be ended there too. While the confirmation is open, it is
+shown inside the confirmation instead.
+
 ## How Errors Are Shown
 
 **An error appears only after the field is touched, and opening the confirmation shows every remaining one.**
@@ -30,6 +34,7 @@ way back to the list.
 value in words, and an empty optional field as what it means (「発行した時点から」 / 「なし」).
 
 **Failures that do not point at a field are shown inside the confirmation**, beside the send control.
+While the outcome is open, the heading says that the result could not be confirmed, not that the issuance failed.
 
 **While the outcome of a submission is open, the form is held.** A line above the form says why — 「前回の発行の結果が分かるまで、
 内容は変えられません。同じ内容でもう一度発行してください。」 — and the fields cannot be changed.

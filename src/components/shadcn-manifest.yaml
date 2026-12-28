@@ -423,6 +423,14 @@ components:
     as: container
     directory: src/components/patterns/selection-toolbar
     addedAt: 2026-08-04T01:05:00.000Z
+  submission-notice:
+    kind: original
+    layer: patterns
+    as: feedback
+    directory: src/components/patterns/submission-notice
+    addedAt: 2026-12-28T08:30:00.000Z
+    dependencies:
+      - next
   table-view-options:
     kind: original
     layer: patterns

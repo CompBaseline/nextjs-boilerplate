@@ -14,7 +14,7 @@
 | --- | --- |
 | `AlertDialog` | 確認 dialog の開閉状態を提供する client-side root です。 |
 | `AlertDialogTrigger` | dialog を開く操作を包む trigger です。`Button` を使う場合は `asChild` で合成します。 |
-| `AlertDialogContent` | Portal と overlay とともに dialog 本体をレンダリングします。 |
+| `AlertDialogContent` | Portal と overlay とともに dialog 本体をレンダリングします。画面より高い中身は、その内側でスクロールします。 |
 | `AlertDialogOverlay` | dialog の背面を覆います。`AlertDialogContent` が内部で使います。 |
 | `AlertDialogPortal` | レンダリング先の Portal です。`AlertDialogContent` が内部で使います。 |
 | `AlertDialogHeader` | title と説明をまとめる領域です。 |
@@ -56,4 +56,4 @@ vendor は現在 Radix ですが、公開 API に vendor 名は含めません�
 
 ## Storybook とテスト
 
-Storybook は破壊的操作の確認という基本構成（`Default`）を確認します。テストは trigger からの開閉、`alertdialog` role と title によるアクセシブルな名前、`AlertDialogCancel` で閉じること、閉じたときのフォーカスの戻り先（trigger、trigger が無いときは開いた時点でフォーカスしていた要素、その要素が消えているときはフォーカス可能な祖先）、a11y 自動検査を確認します。
+Storybook は破壊的操作の確認という基本構成（`Default`）と、画面より高い中身（`LongContent`）を確認します。テストは trigger からの開閉、`alertdialog` role と title によるアクセシブルな名前、`AlertDialogCancel` で閉じること、閉じたときのフォーカスの戻り先（trigger、trigger が無いときは開いた時点でフォーカスしていた要素、その要素が消えているときはフォーカス可能な祖先）、a11y 自動検査を確認します。

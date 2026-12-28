@@ -70,6 +70,15 @@ const STOPPED_STATUS = 503;
 const BFF_PREFIX = "/api/";
 
 /**
+ * 許可した別 origin からも受けない経路の接頭辞（`docs/rules.md#authorization`）。
+ *
+ * @remarks
+ * このアプリケーションの画面だけが呼ぶ経路を並べます。書き込みは、自分自身から来たと `Origin` で
+ * 分かるものだけを通し、読み取りには CORS のヘッダーを付けません。
+ */
+const SAME_ORIGIN_ONLY_PREFIXES: readonly string[] = ["/api/submissions/"];
+
+/**
  * 資格情報を載せた要求への応答に付ける `Cache-Control`。画面や handler ごとには書かない
  * （{@link finalize}）。
  */
@@ -145,6 +154,18 @@ export async function proxy(request: NextRequest): Promise<Response> {
     return new NextResponse(null, { status: 403 });
   }
 
+  const isSameOriginOnly = SAME_ORIGIN_ONLY_PREFIXES.some((prefix) =>
+    url.pathname.startsWith(prefix),
+  );
+  const isOwnWrite = verdict.kind === "same-origin" && request.headers.has("origin");
+  if (
+    isSameOriginOnly &&
+    !isOwnWrite &&
+    (isStateChanging(request.method) || request.method === "OPTIONS")
+  ) {
+    return new NextResponse(null, { status: 403 });
+  }
+
   // sample:begin
   if (
     url.pathname === "/login" &&
@@ -162,7 +183,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
   // sample:end
 
   const response =
-    verdict.kind === "allowed" && url.pathname.startsWith(BFF_PREFIX)
+    verdict.kind === "allowed" && url.pathname.startsWith(BFF_PREFIX) && !isSameOriginOnly
       ? await openCors(request, verdict.origin)
       : await authorize(request);
 
@@ -177,7 +198,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
  * 停止が明けるまで消えません —— 差し替えは URL を動かさないので、開いたままの経路への要求は
  * 止まっているあいだ何度でもあの分岐へ落ちます。
  *
- * **通らない出口が一つあります。** 宣言に無い origin からの書き込みを断る 403 は、cookie を
+ * **通らない出口があります。** 送信元を理由に断る 403 は、cookie を
  * 書き換えず本文も持たないため、ここへ回さず直接返します。
  *
  * **cookie を書き換えた応答は共有キャッシュへ載せません。** 資格情報を載せた要求への応答だけを

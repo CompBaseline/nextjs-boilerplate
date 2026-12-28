@@ -13,7 +13,7 @@ name: Storybook Build
 # reader to the wrong place. This job answers the narrower question on its own.
 #
 # The job always starts and then asks `diff-scope` whether the diff can reach the Storybook
-# bundle, so the required context is reported even when the expensive steps stand down. No
+# bundle, so its context is reported even when the expensive steps stand down. No
 # `paths:` filter, deliberately — README.md says why.
 
 on:

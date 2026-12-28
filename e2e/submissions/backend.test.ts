@@ -1,0 +1,250 @@
+import type { Server } from "node:http";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  CONTROL_PATH,
+  COUPONS_PATH,
+  OPERATION,
+  type Plan,
+  reportSchema,
+  serveSubmissionBackend,
+  type Upstream,
+} from "./backend";
+
+const TOKEN = "Bearer test-access-token:one";
+const USER_ID = "0195f0c2-0000-7000-8000-00000000000a";
+
+const realFetch = globalThis.fetch;
+const servers: Server[] = [];
+
+async function start(upstream: Upstream) {
+  const server = await serveSubmissionBackend("127.0.0.1", 0, upstream);
+  servers.push(server);
+
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("ポートを読めません");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const control = (token: string) => `${origin}${CONTROL_PATH}${encodeURIComponent(token)}`;
+
+  return {
+    port: address.port,
+    get: (path: string, headers: Record<string, string> = { authorization: TOKEN }) =>
+      realFetch(`${origin}${path}`, { headers }),
+    submit: (key: string | null, body: string, token = TOKEN) =>
+      realFetch(`${origin}${OPERATION.order}`, {
+        method: "POST",
+        headers: { authorization: token, ...(key === null ? {} : { "idempotency-key": key }) },
+        body,
+      }),
+    plan: (plan: Plan, token = TOKEN) =>
+      realFetch(control(token), { method: "PUT", body: JSON.stringify(plan) }),
+    report: async (token = TOKEN) =>
+      reportSchema.parse(await (await realFetch(control(token))).json()),
+  };
+}
+
+const answering = (value: unknown, status = 200) =>
+  vi.fn<Upstream>(async () => Response.json(value, { status }));
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map((server) => {
+      server.closeAllConnections();
+
+      return new Promise((resolve) => server.close(resolve));
+    }),
+  );
+});
+
+describe("serveSubmissionBackend", () => {
+  // ----- 正常系 -----
+  it("操作ではない要求は、中身を変えずに中継して数えない", async () => {
+    const upstream = answering({ name: "a" }, 404);
+    const backend = await start(upstream);
+
+    const answered = await backend.get("/v1/products?page=2");
+
+    expect(answered.status).toBe(404);
+    await expect(answered.json()).resolves.toEqual({ name: "a" });
+    expect(upstream.mock.calls[0]?.[0]).toBe("http://localhost/v1/products?page=2");
+    await expect(backend.report()).resolves.toEqual({ sent: [], completed: [] });
+  });
+
+  it("接続の都合のヘッダーは中継せず、ほかは渡す", async () => {
+    const upstream = answering({});
+    const backend = await start(upstream);
+
+    await backend.get("/v1/products");
+
+    const headers = new Headers(upstream.mock.calls[0]?.[1].headers);
+    expect(headers.get("authorization")).toBe(TOKEN);
+    expect(headers.has("host")).toBe(false);
+    expect(headers.has("connection")).toBe(false);
+  });
+
+  it("違うキーの操作は、内容が同じでも別に成立する", async () => {
+    const backend = await start(answering({ id: "p" }, 201));
+
+    await backend.submit("k1", "{}");
+    const second = await backend.submit("k2", "{}");
+
+    expect(second.status).toBe(201);
+    const { completed } = await backend.report();
+    expect(completed.map(({ key }) => key)).toEqual(["k1", "k2"]);
+  });
+
+  it("同じキーと内容の再送は、送信だけを数え、成立は増やさない", async () => {
+    const backend = await start(answering({ id: "p" }, 201));
+
+    await backend.submit("k1", "{}");
+    const again = await backend.submit("k1", "{}");
+
+    expect(again.status).toBe(201);
+    const { sent, completed } = await backend.report();
+    expect(sent).toHaveLength(2);
+    expect(completed).toEqual([{ operation: OPERATION.order, key: "k1", body: "{}" }]);
+  });
+
+  it("ログインしている人ごとに分けて数える", async () => {
+    const backend = await start(answering({}));
+
+    await backend.submit("k1", "{}");
+    await backend.submit("k1", "{}", "Bearer test-access-token:two");
+    await backend.submit("k2", "{}", "Bearer test-access-token:two");
+
+    expect((await backend.report()).completed).toHaveLength(1);
+    expect((await backend.report("Bearer test-access-token:two")).completed).toHaveLength(2);
+  });
+
+  it("カートの先頭の行だけを、指示した値に変える", async () => {
+    const items = [
+      { id: "a", unitPrice: "100", quantity: 1 },
+      { id: "b", unitPrice: "200", quantity: 1 },
+    ];
+    const backend = await start(answering({ id: "cart", items }));
+
+    await expect((await backend.get("/v1/carts/me")).json()).resolves.toEqual({
+      id: "cart",
+      items,
+    });
+    await backend.plan({ firstLine: { quantity: 3 } });
+
+    await expect((await backend.get("/v1/carts/me")).json()).resolves.toEqual({
+      id: "cart",
+      items: [{ id: "a", unitPrice: "100", quantity: 3 }, items[1]],
+    });
+  });
+
+  it("利用者の応答の id を、要求した id に揃える", async () => {
+    const backend = await start(answering({ id: "other", name: "a" }));
+
+    await expect((await backend.get(`/v1/users/${USER_ID}`)).json()).resolves.toEqual({
+      id: USER_ID,
+      name: "a",
+    });
+  });
+
+  it("答えない指示では、成立させてから、次の指示が届くまで待つ", async () => {
+    const upstream = answering({});
+    const backend = await start(upstream);
+    await backend.plan({ held: true });
+
+    const pending = backend.submit("k1", "{}");
+    await vi.waitFor(async () => expect((await backend.report()).completed).toHaveLength(1));
+
+    expect(upstream).not.toHaveBeenCalled();
+    await backend.plan({});
+    await pending;
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  // ----- 異常系 -----
+  it("断る指示では、その状態を返し、送信だけを数える", async () => {
+    const backend = await start(answering({}));
+    await backend.plan({ refuse: 503 });
+
+    expect((await backend.submit("k1", "{}")).status).toBe(503);
+
+    const { sent, completed } = await backend.report();
+    expect(sent).toHaveLength(1);
+    expect(completed).toEqual([]);
+  });
+
+  it("同じキーで内容が違えば 422 を返し、成立を増やさない", async () => {
+    const backend = await start(answering({}));
+
+    await backend.submit("k1", '{"a":1}');
+
+    expect((await backend.submit("k1", '{"a":2}')).status).toBe(422);
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+
+  it("応答を返さない指示では、成立させてから接続を切る", async () => {
+    const backend = await start(answering({}));
+    await backend.plan({ answer: "none" });
+
+    await expect(backend.submit("k1", "{}")).rejects.toThrow("fetch failed");
+
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+
+  it("途中で切る指示では、成立させてから読めない本文を返す", async () => {
+    const backend = await start(answering({ id: "p" }, 201));
+    await backend.plan({ answer: "cut" });
+
+    const answered = await backend.submit("k1", "{}");
+
+    expect(answered.status).toBe(201);
+    await expect(answered.text()).resolves.toBe("{");
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+
+  it("読めないと指示した経路だけを 503 にする", async () => {
+    const backend = await start(answering({}));
+    await backend.plan({ unreadable: COUPONS_PATH });
+
+    expect((await backend.get(COUPONS_PATH)).status).toBe(503);
+    expect((await backend.get("/v1/products")).status).toBe(200);
+  });
+
+  it("利用者が見つからない応答は、そのまま中継する", async () => {
+    const backend = await start(answering({ code: "NOT_FOUND" }, 404));
+
+    const answered = await backend.get(`/v1/users/${USER_ID}`);
+
+    expect(answered.status).toBe(404);
+    await expect(answered.json()).resolves.toEqual({ code: "NOT_FOUND" });
+  });
+
+  it("キーもログインも無い送信は、空のまま数え、400 で断る", async () => {
+    const backend = await start(answering({}));
+
+    expect((await backend.submit(null, "{}", "")).status).toBe(400);
+
+    await expect(backend.report("")).resolves.toEqual({
+      sent: [{ operation: OPERATION.order, key: "", body: "{}" }],
+      completed: [],
+    });
+  });
+
+  it("中継先が失敗したら 502 を返す", async () => {
+    const backend = await start(vi.fn<Upstream>().mockRejectedValue(new Error("届かない")));
+
+    const answered = await backend.get("/v1/products", {});
+
+    expect(answered.status).toBe(502);
+    await expect(answered.json()).resolves.toEqual({ message: "Error: 届かない" });
+  });
+
+  it("使われているポートでは、始めずに失敗する", async () => {
+    const upstream = answering({});
+    const backend = await start(upstream);
+
+    await expect(serveSubmissionBackend("127.0.0.1", backend.port, upstream)).rejects.toMatchObject(
+      {
+        code: "EADDRINUSE",
+      },
+    );
+  });
+});
