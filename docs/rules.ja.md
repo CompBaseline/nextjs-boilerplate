@@ -50,7 +50,7 @@
 
 ## レンダリングとキャッシュ
 
-> Rationale: [ADR 0020](adr/0020-cache-components-decision.ja.md) / [ADR 0037](adr/0037-bff-api-integration.ja.md) / [ADR 0056](adr/0056-data-classification-cache-boundary.ja.md); enforced via `scripts/render-mode`（`Build` job。宣言なしにブロックしている route と、宣言が余っている route の双方を `prerender-manifest.json` の `compute` と突き合わせる）、ESLint `project-rules/no-user-scoped-in-cached-module` / `no-cache-option-in-use-cache` / `no-app-wide-revalidate` / `no-ad-hoc-cache-tag`、framework の `next-request-in-use-cache`、adapter / feature テスト。
+> Rationale: [ADR 0020](adr/0020-cache-components-decision.ja.md) / [ADR 0037](adr/0037-bff-api-integration.ja.md) / [ADR 0056](adr/0056-data-classification-cache-boundary.ja.md); enforced via `scripts/render-mode`（`app-build` の `render-mode` の step。宣言なしにブロックしている route と、宣言が余っている route の双方を `prerender-manifest.json` の `compute` と突き合わせる）、ESLint `project-rules/no-user-scoped-in-cached-module` / `no-cache-option-in-use-cache` / `no-app-wide-revalidate` / `no-ad-hoc-cache-tag`、framework の `next-request-in-use-cache`、adapter / feature テスト。
 
 - **レンダリングするモードを画面が宣言しない。** Cache Components が有効なので、シェルとダイナミックホールの分かれ目はレイアウトシェルの形そのもの —— 何を `Suspense` の外に置き、何を内に置くか —— で決まる。`params` / `searchParams` / cookie / 認可の判定 / 実時計は、**すべてダイナミックホールの内側**で解く（実時計は、要求ごとの値 —— cookie や `searchParams` —— を待った後か、それが無ければ `await io()` の後に読む。`connection()` はプリフェッチも止めるので、実際の要求を待つ必要があるときに限る）。レイアウトシェルの側で待つと、待っている間はシェルすら配れない。**シェルを配れない画面だけが `export const instant = false` を理由つきで宣言する** —— 「まだ手を付けていない」ではなく「分けても得るものが無い」「シェルを配ること自体が要件に反する」を書く。
 - **実時計を読む場所は 1 つに固定し、URL を解釈するレイヤー（合成のエントリポイント `app`）が読んで props で配る。** `features` は `config` を参照できない（`architecture.ts`）。レンダリングのたびに実時計を読むコンポーネントにすると、ベースライン画像が撮った時刻に依存する。
