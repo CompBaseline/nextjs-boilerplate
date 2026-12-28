@@ -1,0 +1,289 @@
+name: Old Dependency Scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.trivy.outputs.status }}
+      detail: ${{ steps.detail.outputs.markdown }}
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            check.trivy.dev
+            mirror.gcr.io
+            ghcr.io
+            pkg-containers.githubusercontent.com
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Decide whether the diff can reach the dependency graph
+        id: scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          only: |
+            pnpm-lock.yaml
+            package.json
+            docs-viewer/package.json
+            pnpm-workspace.yaml
+            .trivyignore.yaml
+            osv-scanner.toml
+            .makefiles/security/trivy.mk
+            .makefiles/security/osv.mk
+            .makefiles/security/audit.mk
+            scripts/audit-gate/*
+            .github/actions/diff-scope/*
+
+      - name: Setup mise and the pinned tools
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:aquasecurity/trivy
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run Trivy
+        id: trivy
+        if: steps.scope.outputs.relevant == 'true'
+        shell: bash
+        env:
+          TRIVY_FS_DETECT_EXIT: '1'
+        run: |
+          set +e
+
+          make trivy-fs 2>&1 | tee /tmp/trivy.log
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## 📋 Dependency scan: report (Trivy fs)" >> "$GITHUB_OUTPUT"
+          elif [ "${code}" -eq 1 ]; then
+            echo "status=findings" >> "$GITHUB_OUTPUT"
+            echo "title=## ⚠️ Dependency scan: 修正版のある脆弱性を検出 (Trivy fs)" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## ⚠️ Dependency scan: the scan itself failed" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Build the detection detail
+        id: detail
+        if: steps.trivy.outputs.status == 'findings'
+        uses: ./.github/actions/notify-detail
+        with:
+          log-file: /tmp/trivy.log
+
+      - name: Note that the diff cannot reach the dependency graph
+        id: standdown
+        if: steps.scope.outputs.relevant != 'true'
+        shell: bash
+        run: |
+          echo 'title=## ⏭️ Dependency scan: SKIP (依存グラフに届かない差分)' >> "$GITHUB_OUTPUT"
+          echo 'この PR の差分は lockfile に届かないため、走査していません。木そのものは週次で走査します。' > /tmp/trivy.log
+
+      - name: Fail if the scan could not run
+        if: always() && steps.scope.outputs.relevant == 'true' && steps.trivy.outputs.status != 'success' && steps.trivy.outputs.status != 'findings'
+        run: exit 1
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            check.trivy.dev
+            mirror.gcr.io
+            ghcr.io
+            pkg-containers.githubusercontent.com
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Decide whether the diff can reach the dependency graph
+        id: scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          only: |
+            pnpm-lock.yaml
+            package.json
+            docs-viewer/package.json
+            pnpm-workspace.yaml
+            .trivyignore.yaml
+            osv-scanner.toml
+            .makefiles/security/trivy.mk
+            .makefiles/security/osv.mk
+            .makefiles/security/audit.mk
+            scripts/audit-gate/*
+            .github/actions/diff-scope/*
+
+      - name: Setup mise and the pinned tools
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-deps
+
+      - name: Run the dependency audit gate
+        id: audit
+        if: steps.scope.outputs.relevant == 'true'
+        shell: bash
+        run: |
+          set +e
+
+          make audit 2>&1 | tee /tmp/audit.log
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## ✅ Dependency audit: PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## ❌ Dependency audit: FAIL" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Note that the diff cannot reach the dependency graph
+        id: standdown
+        if: steps.scope.outputs.relevant != 'true'
+        shell: bash
+        run: |
+          echo 'title=## ⏭️ Dependency audit: SKIP (依存グラフに届かない差分)' >> "$GITHUB_OUTPUT"
+          echo 'この PR の差分は lockfile に届かないため、監査していません。木そのものは週次と昇格ゲートが見ます。' > /tmp/audit.log
+
+      - name: Fail if a fixable high or critical was found
+        if: always() && steps.scope.outputs.relevant == 'true' && steps.audit.outputs.status != 'success'
+        run: exit 1
+
+  dependency-gate:
+    if: ${{ github.event_name != 'pull_request' || contains(fromJSON('["production", "staging", "develop"]'), github.base_ref) || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            check.trivy.dev
+            mirror.gcr.io
+            ghcr.io
+            pkg-containers.githubusercontent.com
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and the pinned tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:aquasecurity/trivy
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run Trivy in release mode
+        id: trivy
+        shell: bash
+        run: |
+          set +e
+
+          make trivy-fs-release 2>&1 | tee /tmp/trivy-release.log
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## ✅ Release dependency gate: PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## 🚨 Release dependency gate: FAIL" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Fail if the release gate did not pass
+        if: always() && steps.trivy.outputs.status != 'success'
+        run: exit 1

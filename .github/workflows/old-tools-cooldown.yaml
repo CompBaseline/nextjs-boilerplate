@@ -1,0 +1,99 @@
+name: Old Tools Cooldown
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools-cooldown:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: audit
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Decide whether the diff can reach the pins
+        id: scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          only: |
+            mise.toml
+            scripts/tools-cooldown/*
+            scripts/lib/*
+            .makefiles/security/tools-cooldown.mk
+            .github/actions/diff-scope/*
+
+      - name: Setup mise and the pinned tools
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-deps
+
+      - name: Check the pins against the cooldown window
+        id: cooldown
+        if: steps.scope.outputs.relevant == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            export TOOLS_COOLDOWN_BASE="origin/${BASE_REF}"
+            make tools-cooldown-check 2>&1 | tee /tmp/tools-cooldown.log
+          else
+            make tools-cooldown-audit 2>&1 | tee /tmp/tools-cooldown.log
+          fi
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## ✅ Tools cooldown: PASS" >> "$GITHUB_OUTPUT"
+          elif [ "${code}" -eq 1 ]; then
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## ❌ Tools cooldown: FAIL (a pin is inside its window)" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## ❌ Tools cooldown: FAIL (the check could not run)" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Note that the diff cannot reach the pins
+        id: standdown
+        if: steps.scope.outputs.relevant != 'true'
+        shell: bash
+        run: |
+          echo 'title=## ⏭️ Tools cooldown: SKIP (mise.toml に届かない差分)' >> "$GITHUB_OUTPUT"
+          echo 'この PR の差分は mise.toml に届かないため、検査していません。全 pin は週次で棚卸しします。' > /tmp/tools-cooldown.log
+
+      - name: Fail if a pin is inside its window or the check could not run
+        if: always() && steps.scope.outputs.relevant == 'true' && steps.cooldown.outputs.status != 'success'
+        run: exit 1

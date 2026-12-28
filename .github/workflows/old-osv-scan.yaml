@@ -1,0 +1,184 @@
+name: Old OSV Scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  osv-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.osv.outputs.status }}
+      detail: ${{ steps.detail.outputs.markdown }}
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            api.osv.dev
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Decide whether the diff can reach the dependency graph
+        id: scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          only: |
+            pnpm-lock.yaml
+            package.json
+            docs-viewer/package.json
+            pnpm-workspace.yaml
+            .trivyignore.yaml
+            osv-scanner.toml
+            .makefiles/security/trivy.mk
+            .makefiles/security/osv.mk
+            .makefiles/security/audit.mk
+            scripts/audit-gate/*
+            .github/actions/diff-scope/*
+
+      - name: Setup mise and the pinned tools
+        if: steps.scope.outputs.relevant == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:google/osv-scanner
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the OSV scan
+        id: osv
+        if: steps.scope.outputs.relevant == 'true'
+        shell: bash
+        env:
+          OSV_DETECT_EXIT: '1'
+        run: |
+          set +e
+
+          make osv-scan 2>&1 | tee /tmp/osv.log
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## 📋 OSV scan: report" >> "$GITHUB_OUTPUT"
+          elif [ "${code}" -eq 1 ]; then
+            echo "status=findings" >> "$GITHUB_OUTPUT"
+            echo "title=## ⚠️ OSV scan: 脆弱性を検出" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## ⚠️ OSV scan: the scan itself failed" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Build the detection detail
+        id: detail
+        if: steps.osv.outputs.status == 'findings'
+        uses: ./.github/actions/notify-detail
+        with:
+          log-file: /tmp/osv.log
+
+      - name: Note that the diff cannot reach the dependency graph
+        id: standdown
+        if: steps.scope.outputs.relevant != 'true'
+        shell: bash
+        run: |
+          echo 'title=## ⏭️ OSV scan: SKIP (依存グラフに届かない差分)' >> "$GITHUB_OUTPUT"
+          echo 'この PR の差分は lockfile に届かないため、走査していません。木そのものは週次で走査します。' > /tmp/osv.log
+
+      - name: Fail if the scan could not run
+        if: always() && steps.scope.outputs.relevant == 'true' && steps.osv.outputs.status != 'success' && steps.osv.outputs.status != 'findings'
+        run: exit 1
+
+  osv-gate:
+    if: ${{ github.event_name != 'pull_request' || contains(fromJSON('["production", "staging", "develop"]'), github.base_ref) || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            api.osv.dev
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and the pinned tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:google/osv-scanner
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the OSV release gate
+        id: osv
+        shell: bash
+        run: |
+          set +e
+
+          make osv-scan-release 2>&1 | tee /tmp/osv-release.log
+          code=${PIPESTATUS[0]}
+
+          if [ "${code}" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "title=## ✅ OSV release gate: PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "title=## 🚨 OSV release gate: FAIL" >> "$GITHUB_OUTPUT"
+          fi
+
+          exit 0
+
+      - name: Fail if a vulnerability was found
+        if: always() && steps.osv.outputs.status != 'success'
+        run: exit 1

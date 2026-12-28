@@ -193,6 +193,20 @@ workflows:
   shadcn-drift:
     - cafe.github.com
 
+  # 旧い定義と結論を比べる間だけ置く。
+  old-dependency-review:
+    - api.deps.dev
+    - api.securityscorecards.dev
+  old-dependency-scan:
+    - check.trivy.dev
+    - mirror.gcr.io
+    - ghcr.io
+    - pkg-containers.githubusercontent.com
+    - tuf-repo-cdn.sigstore.dev
+  old-osv-scan:
+    - api.osv.dev
+    - tuf-repo-cdn.sigstore.dev
+
 # job 固有。workflow の 1 つの job だけが要る宛先は、ほかの job に開かないようにここへ書く。
 # キーは workflow のファイル名 → `jobs:` の下のキー。
 jobs:
@@ -202,6 +216,8 @@ jobs:
 # まだ遮断しない workflow。**理由と、外す条件をここに書く。**
 # 記録が揃っていないものを推測で並べると、止めてはいけない実行を止める。
 audit:
+  old-tools-cooldown: >-
+    旧い定義が遮断していなかったので、比べる間は同じ条件で走らせる。外す条件は、比較が終わること。
   notify: >-
     Slack の incoming webhook へ出るが、実行の記録がまだ 1 件も無い（週次のスキャンが落ちた
     ときにしか動かない）。外す条件は、実際に通知が飛んだ実行のログで宛先を確認すること。
