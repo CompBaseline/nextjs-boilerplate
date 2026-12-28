@@ -337,6 +337,23 @@ describe("runLabelGate", () => {
     expect(ports.lines).toEqual(["待っています: 一覧に無い実行（suite 3）"]);
   });
 
+  it("通った計測のやり直しが、check suite の一覧にだけ現れている間は待つ", async () => {
+    const ports = world({ ...asked, runs: [DONE] });
+    let reads = 0;
+    const rerunning: Ports = {
+      ...ports,
+      get: async (path) => {
+        const read = await ports.get(path);
+        if (path !== SUITES) return read;
+        reads += 1;
+        return reads === 1 ? { ...read, body: read.body.replaceAll("success", "failure") } : read;
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, rerunning)).resolves.toMatchObject({ passed: true });
+    expect(ports.lines).toEqual([expect.stringContaining("2 つの一覧で結論が違う")]);
+  });
+
   it("計測でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
     const lint = raw({ id: 3, path: ".github/workflows/lint.yaml", conclusion: "neutral" });
     const ports = world({ runs: [lint] });
