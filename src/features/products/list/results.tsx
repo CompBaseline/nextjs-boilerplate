@@ -31,10 +31,17 @@ export type ProductListResultsProps = {
  * 中身が無いので、そちらは通します。
  */
 export async function ProductListResults({ query, selection }: ProductListResultsProps) {
+  const pageReading = getProductListPage(query);
   const [page, total] = await Promise.all([
-    getProductListPage(query),
-    getProductCount(query).catch((cause: unknown) => {
-      unstable_rethrow(cause);
+    pageReading,
+    getProductCount(query).catch(async (cause: unknown) => {
+      try {
+        unstable_rethrow(cause);
+      } catch (calledOff) {
+        // 件数の取りやめより、一覧の失敗を先に伝える。
+        await pageReading;
+        throw calledOff;
+      }
       reportQuietly(() =>
         getLogger().warn("一覧の件数を読めませんでした", { cause: String(cause) }),
       );

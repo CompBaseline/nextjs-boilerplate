@@ -129,6 +129,44 @@ describe("ProductListResults", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("件数の取りやめが先に届いても、後から届く一覧の失敗を先に伝える", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    const failure = new Error("list unavailable");
+    const page = Promise.withResolvers<CursorPage<ProductListItem>>();
+    getProductListPage.mockReturnValue(page.promise);
+    getProductCount.mockRejectedValue(calledOff);
+
+    const settled = vi.fn();
+    const rendering = ProductListResults({ query: {}, selection: {} }).finally(settled);
+    const expectation = expect(rendering).rejects.toBe(failure);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(settled).not.toHaveBeenCalled();
+    page.reject(failure);
+
+    await expectation;
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("一覧の取りやめが先に届いても、後から届く件数の失敗を記録に残す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    const count = Promise.withResolvers<number>();
+    getProductListPage.mockRejectedValue(calledOff);
+    getProductCount.mockReturnValue(count.promise);
+
+    await expect(ProductListResults({ query: {}, selection: {} })).rejects.toBe(calledOff);
+    count.reject(new Error("count unavailable"));
+
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledExactlyOnceWith("一覧の件数を読めませんでした", {
+        cause: "Error: count unavailable",
+      }),
+    );
+  });
+
   it("一覧そのものが取れなければ失敗を通す", async () => {
     getProductListPage.mockRejectedValue(new Error("list unavailable"));
 
