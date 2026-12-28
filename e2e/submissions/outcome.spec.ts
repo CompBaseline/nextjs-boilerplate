@@ -1,4 +1,13 @@
-import { expect, noticeOf, openAnother, SCREENS, test, visibleButton, visibleText } from "./test";
+import {
+  expect,
+  noticeOf,
+  openAnother,
+  SCREENS,
+  test,
+  visibleButton,
+  visibleText,
+  watchShown,
+} from "./test";
 
 for (const screen of SCREENS) {
   const { noun, path, role, submit, succeeded, confirmed } = screen;
@@ -7,17 +16,18 @@ for (const screen of SCREENS) {
   test.describe(noun, () => {
     test("続けて 2 回送ると、案内を挟まずに 1 件ずつ成立する", async ({
       page,
+      context,
       backend,
       signInAs,
     }) => {
       await signInAs(role);
 
       for (const count of [1, 2]) {
-        const acknowledged = page.waitForResponse("**/api/submissions/shown");
+        const untilShown = await watchShown(context);
         await page.goto(path);
         await submit(page);
         await expect(visibleText(page, succeeded)).toBeVisible();
-        await acknowledged;
+        await untilShown();
 
         expect((await backend.report()).completed).toHaveLength(count);
       }

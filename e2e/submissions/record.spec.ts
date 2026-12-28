@@ -13,6 +13,7 @@ import {
   test,
   visibleButton,
   visibleText,
+  watchShown,
 } from "./test";
 
 const { path, role, submit, succeeded } = ORDER_SCREEN;
@@ -113,6 +114,7 @@ for (const screen of SCREENS) {
 
 test("見せた知らせが届かなければ成立を案内し、別の origin からの知らせでは記録を変えない", async ({
   page,
+  context,
   backend,
   signInAs,
 }) => {
@@ -134,10 +136,10 @@ test("見せた知らせが届かなければ成立を案内し、別の origin 
   expect(forged.status()).toBe(403);
 
   await page.unroute("**/api/submissions/shown");
-  const acknowledged = page.waitForResponse("**/api/submissions/shown");
+  const untilShown = await watchShown(context);
   await page.goto(path);
   await expect(noticeOf(page, COMPLETED)).toBeVisible();
-  await acknowledged;
+  await untilShown();
 
   await page.goto(path);
   await expect(visibleButton(page, "注文を確定する")).toBeVisible();
@@ -147,6 +149,7 @@ test("見せた知らせが届かなければ成立を案内し、別の origin 
 
 test("成立の見出しが途中までしか見えていなければ見せたことにせず、全部見えたときに記録する", async ({
   page,
+  context,
   backend,
   signInAs,
 }) => {
@@ -158,9 +161,9 @@ test("成立の見出しが途中までしか見えていなければ見せた�
   const heading = visibleText(page, succeeded);
   await signInAs(role);
   await page.goto(path);
-  const first = page.waitForResponse("**/api/submissions/shown");
+  const untilFirstShown = await watchShown(context);
   await submit(page);
-  await first;
+  await untilFirstShown();
   const box = await heading.evaluate((element) => {
     const { top, height } = element.getBoundingClientRect();
 
@@ -175,9 +178,9 @@ test("成立の見出しが途中までしか見えていなければ見せた�
   await page.waitForTimeout(500);
   expect(notices).toHaveLength(1);
 
-  const second = page.waitForResponse("**/api/submissions/shown");
+  const untilSecondShown = await watchShown(context);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await second;
+  await untilSecondShown();
   expect(notices).toHaveLength(2);
 
   await page.goto(path);

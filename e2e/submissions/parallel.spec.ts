@@ -12,6 +12,7 @@ import {
   test,
   visibleButton,
   visibleText,
+  watchShown,
 } from "./test";
 
 for (const screen of SCREENS) {
@@ -93,10 +94,10 @@ for (const { screen, proceed } of [
     const old = await openAnother(context, screen);
     const current = await openAnother(context, screen);
 
-    const acknowledged = current.waitForResponse("**/api/submissions/shown");
+    const untilShown = await watchShown(context);
     await submit(current);
     await expect(visibleText(current, succeeded)).toBeVisible();
-    await acknowledged;
+    await untilShown();
 
     await submit(old);
     await expect(noticeOf(old, `別の画面で${noun}が成立しています`)).toBeVisible();
@@ -120,10 +121,10 @@ for (const screen of [CLAIM_SCREEN, ISSUE_SCREEN]) {
     const tabs = [await openAnother(context, screen), await openAnother(context, screen)];
 
     for (const tab of tabs) {
-      const acknowledged = tab.waitForResponse("**/api/submissions/shown");
+      const untilShown = await watchShown(context);
       await submit(tab);
       await expect(visibleText(tab, succeeded)).toBeVisible();
-      await acknowledged;
+      await untilShown();
     }
 
     expect((await backend.report()).completed).toHaveLength(2);

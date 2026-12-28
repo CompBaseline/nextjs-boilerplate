@@ -33,6 +33,8 @@ export type Screen = {
 /** アプリへ送り直す回数。使い回しの接続が切れる瞬間に送ると、アプリに届かないまま失敗する。 */
 export const RESET_RETRIES = 1;
 
+const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
+
 const USER_ID = "0195f0c2-0000-7000-8000-00000000000a";
 
 export const ORDER_SCREEN: Screen = {
@@ -246,6 +248,33 @@ function holdAction(): HeldAction & { readonly take: (route: Route) => void } {
  */
 export async function cookieOf(context: BrowserContext): Promise<string> {
   return (await context.cookies()).map(({ name, value }) => `${name}=${value}`).join("; ");
+}
+
+/**
+ * 成立を見せたことが、これから新しく記録されるのを待てるようにする。
+ *
+ * @remarks
+ * 知らせの応答では待たない。前の画面の知らせへの応答が後から届くと、それで待ち終わってしまう。
+ *
+ * @param context - ブラウザの文脈
+ * @returns 新しい記録が Cookie に書かれるまで待つ関数
+ */
+export async function watchShown(context: BrowserContext): Promise<() => Promise<void>> {
+  const before = await shownRecordsOf(context);
+
+  return () => expect.poll(() => shownRecordsOf(context)).not.toEqual(before);
+}
+
+/**
+ * 成立を見せた記録の、Cookie の名前を読む。
+ *
+ * @param context - ブラウザの文脈
+ * @returns 名前
+ */
+async function shownRecordsOf(context: BrowserContext): Promise<string[]> {
+  const names = (await context.cookies()).map(({ name }) => name);
+
+  return names.filter((name) => SHOWN_RECORD_NAME.test(name)).sort();
 }
 
 /**
