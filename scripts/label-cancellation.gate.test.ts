@@ -111,6 +111,7 @@ describe("check-trigger", () => {
         PATH: `${root}:${process.env["PATH"]}`,
         GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ATTEMPT: "1",
         EVENT_NAME: "pull_request",
         BASE_REF: "release/v1.0.0",
         PR_NUMBER: "7",
@@ -145,6 +146,47 @@ exit 0`;
 
   it("取り消しの条件と同じく、ラベルの大文字と小文字を区別しない", () => {
     expect(decide("echo Run-A11y")).toEqual({ status: 0, run: "true" });
+  });
+
+  describe("再実行", () => {
+    /** 履歴だけを返す `gh`。`--jq` の式は本物の `jq` で当てる。 */
+    const history = (...events: readonly (readonly [string, string])[]): string => {
+      const page = JSON.stringify(events.map(([event, name]) => ({ event, label: { name } })));
+      return `[[ "$*" == *"repos/owner/repo/issues/7/events"* && "$*" == *--paginate* ]] || exit 1
+jq -r "\${@: -1}" <<< '${page}'`;
+    };
+    const again = { GITHUB_RUN_ATTEMPT: "2" };
+
+    it.each([
+      [
+        "外されたラベル",
+        [
+          ["labeled", "run-a11y"],
+          ["unlabeled", "run-a11y"],
+        ],
+      ],
+      ["大文字と小文字の違うラベル", [["labeled", "Run-A11y"]]],
+    ] as const)("履歴にある%sでも走らせる", (_, events) => {
+      expect(decide(history(...events), again)).toEqual({ status: 0, run: "true" });
+    });
+
+    it("後から名前の変わったラベルも、起動したときの名前で走らせる", () => {
+      const env = { ...again, EVENT_LABELS: '["run-a11y"]' };
+
+      expect(decide(history(["labeled", "axe"]), env)).toEqual({ status: 0, run: "true" });
+    });
+
+    it.each([
+      ["ほかのラベル", [["labeled", "run-a11y-later"]]],
+      ["付いた記録の無いラベル", [["unlabeled", "run-a11y"]]],
+      ["ラベルでない記録", [["renamed", "run-a11y"]]],
+    ] as const)("履歴に%sしか無ければ見送る", (_, events) => {
+      expect(decide(history(...events), again)).toEqual({ status: 0, run: "false" });
+    });
+
+    it("履歴を読めなければ、見送りの緑にせず落ちる", () => {
+      expect(decide("echo run-a11y; exit 1", again)).toEqual({ status: 1, run: undefined });
+    });
   });
 
   it("起動したときに付いていたラベルなら、外された後でも走らせる", () => {
