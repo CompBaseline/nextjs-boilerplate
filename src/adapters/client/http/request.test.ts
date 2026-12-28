@@ -115,21 +115,23 @@ describe("request", () => {
   });
 
   it("JSON として読めない応答を、クエリを除いた送り先と状態コードと種類だけを残した internal として落とす", async () => {
-    vi.stubGlobal("fetch", async () => new Response("<html>"));
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 201 }));
 
     const error = await request("/api/ping?keyword=x", schema).catch((thrown: unknown) => thrown);
 
     expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
     expect(findAppError(error)?.cause).toStrictEqual(
-      new Error("応答を読めませんでした: /api/ping（200、SyntaxError）"),
+      new Error("応答を読めませんでした: /api/ping（201、SyntaxError）"),
     );
   });
 
-  it("本文を読むあいだの打ち切りは、届いたエラーそのものを投げる", async () => {
-    const aborted = new DOMException("打ち切り", "AbortError");
-    const stopped = new ReadableStream({ start: (body) => body.error(aborted) });
+  it.each([
+    { name: "打ち切り", thrown: new DOMException("打ち切り", "AbortError") },
+    { name: "通信の失敗", thrown: new TypeError("切断") },
+  ])("本文を読むあいだの$nameは、届いたエラーそのものを投げる", async ({ thrown }) => {
+    const stopped = new ReadableStream({ start: (body) => body.error(thrown) });
     vi.stubGlobal("fetch", async () => new Response(stopped));
 
-    await expect(request("/api/ping", schema)).rejects.toBe(aborted);
+    await expect(request("/api/ping", schema)).rejects.toBe(thrown);
   });
 });

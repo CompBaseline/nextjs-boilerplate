@@ -293,6 +293,7 @@ describe("registerAction", () => {
       "NEXT_REDIRECT:/onboarding",
     );
     expect(registerUser).toHaveBeenCalledOnce();
+    expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
   });
 
   it("登録の応答を読めず、登録済みとも確認できなければ、結果の分からない失敗として伝える", async () => {
@@ -303,7 +304,7 @@ describe("registerAction", () => {
       kind: ErrorKind.INTERNAL,
       formError: "問題が発生しました。時間をおいて再試行してください。",
     });
-    expect(findRegistrationForAttempt).toHaveBeenCalledTimes(2);
+    expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
     expect(redirect).not.toHaveBeenCalled();
   });
 

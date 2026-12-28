@@ -1133,6 +1133,17 @@ describe("createHttpClient", () => {
     },
   );
 
+  it("読めなかった応答の失敗には、送り先のクエリを残さない", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("<html>"));
+    const target = "https://idp.example.test/token?tenant=demo";
+    const send = () => createClient(fetchImpl).request({ path: target, schema });
+
+    expect(await causeOf(send)).toStrictEqual(
+      new Error("応答を読めませんでした: /token（200、SyntaxError）"),
+    );
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(target);
+  });
+
   it("Error でない値で読み取りが止まっても、その型だけを残す", async () => {
     const stopped = new ReadableStream({ start: (body) => body.error("切断") });
     const send = () => createClient(async () => new Response(stopped)).request(get);
@@ -1386,6 +1397,21 @@ describe("createHttpClient", () => {
       await expect(createClient(async () => new Response(stopped)).request(get)).rejects.toBe(
         thrown,
       );
+    },
+  );
+
+  it.each(
+    [409, 422].flatMap((status) =>
+      ([CALLED_OFF, NOT_FOUND] as const).map((outcome) => ({ status, outcome })),
+    ),
+  )(
+    "$status の本文を読むあいだの$outcomeは、届いたエラーそのものを投げる",
+    async ({ status, outcome }) => {
+      const thrown = await FAILURES[outcome]().catch((error: unknown) => error);
+      const stopped = new ReadableStream({ start: (body) => body.error(thrown) });
+      const client = createClient(async () => new Response(stopped, { status }));
+
+      await expect(client.request({ ...post, onAttempt: () => {} })).rejects.toBe(thrown);
     },
   );
 
