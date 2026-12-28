@@ -317,7 +317,8 @@ const NO_CONTENT_STATUS = 204;
  * @param response - 読む対象の応答
  * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 本文が無ければ undefined、あれば JSON として読んだ値
- * @throws 本文を読めなかったとき（`internal`）。Next.js が通信を取りやめたとき（そのエラーのまま）
+ * @throws 本文を読めなかったとき（`internal`）。Next.js の制御のエラー（通信の
+ *   取りやめなど）が届いたとき（そのエラーのまま）
  */
 async function readBody(response: Response, pathname: string): Promise<unknown> {
   if (response.status === NO_CONTENT_STATUS) return undefined;
@@ -361,9 +362,9 @@ const errorCodeSchema = z.object({ code: z.string() });
  * @remarks
  * 競合は、識別子を読めて、それが処理中を表すものでないときだけ拒否とみなします。
  *
- * @param response - 失敗の応答。本文は読み終わる
+ * @param response - 失敗の応答。競合なら本文を読み終える
  * @returns 言い切れるなら true
- * @throws Next.js が通信を取りやめたとき（そのエラーのまま）
+ * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
  */
 async function isCertainRefusal(response: Response): Promise<boolean> {
   if (response.status !== CONFLICT_STATUS) {
@@ -389,7 +390,7 @@ async function isCertainRefusal(response: Response): Promise<boolean> {
  *
  * @param response - 詳細を読む対象の失敗応答
  * @returns 名指しされた項目名。読めなければ空
- * @throws Next.js が通信を取りやめたとき（そのエラーのまま）
+ * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
  */
 async function readErrorDetails(response: Response): Promise<readonly string[]> {
   if (response.status !== UNPROCESSABLE_ENTITY_STATUS) {

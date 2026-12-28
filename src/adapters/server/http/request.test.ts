@@ -1401,17 +1401,25 @@ describe("createHttpClient", () => {
   );
 
   it.each(
-    [409, 422].flatMap((status) =>
-      ([CALLED_OFF, NOT_FOUND] as const).map((outcome) => ({ status, outcome })),
+    [
+      { status: 409, reports: ["sent"] },
+      { status: 422, reports: ["sent", "refused"] },
+    ].flatMap((refusal) =>
+      ([CALLED_OFF, NOT_FOUND] as const).map((outcome) => ({ ...refusal, outcome })),
     ),
   )(
-    "$status の本文を読むあいだの$outcomeは、届いたエラーそのものを投げる",
-    async ({ status, outcome }) => {
+    "$status の本文を読むあいだの$outcomeは、再送せず、届いたエラーそのものを投げる",
+    async ({ status, reports, outcome }) => {
       const thrown = await FAILURES[outcome]().catch((error: unknown) => error);
       const stopped = new ReadableStream({ start: (body) => body.error(thrown) });
-      const client = createClient(async () => new Response(stopped, { status }));
+      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(stopped, { status }));
+      const onAttempt = vi.fn<(report: AttemptReport) => void>();
 
-      await expect(client.request({ ...post, onAttempt: () => {} })).rejects.toBe(thrown);
+      await expect(createClient(fetchImpl).request({ ...keyedPost, onAttempt })).rejects.toBe(
+        thrown,
+      );
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(onAttempt.mock.calls.flat()).toEqual(reports);
     },
   );
 

@@ -187,7 +187,7 @@ describe("issueDevelopmentAccessToken", () => {
     ).toBe(ErrorKind.INTERNAL);
   });
 
-  it("JSON でない応答でも、宛先と段を名指しした文言を画面へ届ける", async () => {
+  it("JSON でない応答でも、宛先と段を名指しした文言を表示用に残す", async () => {
     stubFetch(new Response("<html>"));
 
     const error = await issueDevelopmentAccessToken({ subject: "user-john-doe", issuer }).catch(

@@ -540,7 +540,10 @@ describe("registerUser", () => {
     expect(findAppError(error)?.cause).toStrictEqual(
       new Error("応答を読めませんでした: /v1/users（201、SyntaxError）"),
     );
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe(USERS_URL);
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      USERS_URL,
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });
 
