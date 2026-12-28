@@ -762,12 +762,12 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- app-build-result -->'
+          marker: "<!-- app-build-result -->"
           status: ${{ needs.app-build.outputs.status }}
           title: >-
             ${{ needs.app-build.outputs.status == 'success' && '## ✅ App build: PASS' || '## ❌ App build: FAIL' }}
           body-file: ${{ runner.temp }}/app-build-report/report.md
-          details-summary: 'app build log'
+          details-summary: "app build log"
 
   # The one verdict for the pull request: `static`, `app-build`, and the other workflows that ran
   # for the same commit. How it decides is in `scripts/ci-gate/README.md`.

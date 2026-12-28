@@ -54,8 +54,7 @@ export type SubmissionHalt = { readonly status: "signed-out" } | StoppedReply;
 
 /** 送る前の記録の結果。 */
 export type ReservationResult =
-  | SubmissionHalt
-  | { readonly status: "reserved"; readonly ref: string; readonly attempt: string };
+  SubmissionHalt | { readonly status: "reserved"; readonly ref: string; readonly attempt: string };
 
 /** 送信の結果。 */
 export type SendResult<T> =
