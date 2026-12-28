@@ -58,7 +58,7 @@ export type RunsVerdict = {
  */
 export function judgeRuns(runs: readonly Run[], self: Run, pullRequest: number): RunsVerdict {
   const judged = runs.filter((run) => {
-    if (REQUIRED_SEPARATELY.has(run.path.split("@")[0] ?? "")) return false;
+    if (REQUIRED_SEPARATELY.has(run.path.replace(/@.*$/, ""))) return false;
     if (run.pullRequests.length === 0) {
       return run.workflowId !== self.workflowId || isNewer(run, self);
     }

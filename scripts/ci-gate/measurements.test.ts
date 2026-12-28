@@ -177,6 +177,10 @@ describe("judgeMeasurements", () => {
     expect(judge([run({ pullRequests: [] })], request())).toEqual(CLEAR);
   });
 
+  it("workflow のパスに ref が付いていても、計測と見分ける", () => {
+    expect(judge([run({ path: `${A11Y}@refs/pull/42/merge` })], request())).toEqual(CLEAR);
+  });
+
   it("ラベルが無ければ、頼まれていない計測を待たない", () => {
     const quiet = request({ attached: false, since: null });
 
