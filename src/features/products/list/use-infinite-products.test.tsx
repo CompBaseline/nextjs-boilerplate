@@ -2,6 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
@@ -220,14 +221,20 @@ describe("useInfiniteProducts", () => {
   });
 
   it("読み進めた件数を URL へ書き戻す", async () => {
-    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    const routerState = { router: "印" };
+
+    window.history.replaceState(routerState, "", "/products");
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
     render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+    const entries = window.history.length;
 
     seeSentinel(true);
     await screen.findByText("スタンドライト");
 
     await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
     expect(window.location.pathname).toBe("/products");
+    expect(window.history).toHaveLength(entries);
+    expect(window.history.state).toEqual(routerState);
   });
 
   it("開いただけでは URL も履歴の件数も変えない", () => {
@@ -332,6 +339,27 @@ describe("useInfiniteProducts", () => {
     });
 
     expect(signal.aborted).toBe(true);
+  });
+
+  it("取得中に隠れた画面が戻ってきたら、続きを読み直せる", async () => {
+    const pending = deferredPage();
+
+    fetchProductListPage.mockReturnValueOnce(pending.promise);
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["スタンドライト"]));
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    await act(async () => {
+      pending.reject(new Error("打ち切りました"));
+      await Promise.resolve();
+    });
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+    expect(screen.getByText("idle")).toBeVisible();
+    seeSentinel(true);
+
+    expect(await screen.findByText("スタンドライト")).toBeVisible();
   });
 
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {
