@@ -8,15 +8,15 @@ import type { ManagedUser, UserId } from "@/model/user/user";
 import { withScreenSpan } from "@/observability/render-span";
 
 import { toMasterOptions } from "../../master-option";
-import type { IssueCouponAction } from "./form-state";
+import type { IssueCouponActions } from "./form-state";
 import { toIssueRecipient } from "./recipient";
 import { AdminUserCouponNewView } from "./view";
 
 export type AdminUserCouponNewPageContentProps = {
   /** URL が名指しした受給者。 */
   id: UserId;
-  /** 発行を送る Server Action。 */
-  issueAction: IssueCouponAction;
+  /** 発行を送る Server Action の組。 */
+  actions: IssueCouponActions;
 };
 
 /**
@@ -47,13 +47,13 @@ async function loadRecipient(id: UserId): Promise<ManagedUser> {
  */
 export const AdminUserCouponNewPageContent = withScreenSpan(
   "features/admin/users/coupon-new/page-content",
-  async ({ id, issueAction }: AdminUserCouponNewPageContentProps) => {
+  async ({ actions, id }: AdminUserCouponNewPageContentProps) => {
     const [user, categories] = await Promise.all([loadRecipient(id), getProductCategories()]);
 
     return (
       <AdminUserCouponNewView
+        actions={actions}
         categoryOptions={toMasterOptions(categories)}
-        issueAction={issueAction}
         recipient={toIssueRecipient(user)}
       />
     );

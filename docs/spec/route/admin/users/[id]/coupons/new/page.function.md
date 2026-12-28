@@ -58,6 +58,22 @@ key's request still being processed**: the key and the content stay held, and th
 later. Once a response settles the outcome — success included — the next submission carries a new key. A screen opened again
 carries a new key.
 
+## An Earlier Issuance Whose Result Is Not Known
+
+**Every issuance is recorded in the browser before it is sent** ([0083](../../../../../../../adr/0083-submission-record.md)), together with
+its recipient, so it can still be settled after the screen was reopened. While the administrator has an issuance whose outcome is unknown, or
+one that went through and has not been shown to them, no new issuance is sent, to anyone.
+
+- **On the screen of the same recipient**, the administrator checks the result, which sends the same content again under the same key and
+  issues now if it had not gone through (for less than 23 hours), or starts over.
+- **On the screen of another recipient**, the result cannot be checked. The notice leads to the screen of that recipient, or starts over.
+- **The record can be ended even when its recipient closed the account or no longer exists.**
+
+No admin screen lists the coupons a user holds, so when the result can no longer be checked from here, the notice points to the person in charge of
+operations. When the person signed in is no longer the one the screen was opened for, nothing is sent.
+
+**An issuance made after another tab completed one and showed it is not stopped.** It is one more coupon.
+
 ## On success, stay
 
 **On success the screen stays and says who received what.** The result confirms the issuance immediately.
@@ -76,6 +92,7 @@ issuance is never sent by pressing the same control again without noticing; it c
 | The backend named fields | On those fields |
 | The backend rejected the content without naming a field | One message for the whole, in the confirmation |
 | The outcome is open (connection dropped, service unavailable) | In the confirmation; the content is held until it is sent again |
+| An earlier issuance is not settled, or the issuance was stopped | Nothing is sent. The notice says why and offers what the administrator can do |
 | Insufficient role | Only that the submission itself did not go through |
 
 **The two "not found" answers are told apart by the screen, not by the response.** The contract returns the same status for a

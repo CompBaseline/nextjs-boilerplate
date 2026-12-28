@@ -47,6 +47,8 @@ const CANCELLED: ReadonlySet<string> = new Set([
   "net::ERR_ABORTED",
   // Firefox
   "NS_BINDING_ABORTED",
+  // Firefox。応答が始まった後に、ページが本文を捨てた
+  "NS_BASE_STREAM_CLOSED",
   // WebKit
   "Load request cancelled",
 ]);
@@ -62,6 +64,29 @@ const SERVER_ERROR_STATUS = 500;
  */
 export function isTransportFailure(errorText: string | undefined): boolean {
   return errorText !== undefined && !CANCELLED.has(errorText);
+}
+
+/** WebKit が、画面を離れて打ち切った読み込みを報せる例外の文。 */
+const WEBKIT_CANCELLED_FETCH = /^Fetch API cannot load (?<url>\S+) due to access control checks\./;
+
+/**
+ * 画面を離れたために打ち切られた、router の読み込みの例外か。
+ *
+ * @remarks
+ * WebKit は、この打ち切りを通信の失敗ではなく例外として報せます。同じ文は別の origin に拒まれた
+ * ときにも出るので、アプリと同じ origin の、router が付ける `_rsc` を持つものだけに絞ります。
+ *
+ * @param detail - 例外の説明
+ * @param origin - アプリの origin
+ * @returns router の読み込みの打ち切りなら true
+ */
+export function isCancelledNavigation(detail: string, origin: string): boolean {
+  const url = WEBKIT_CANCELLED_FETCH.exec(detail)?.groups?.["url"];
+  if (url === undefined || !URL.canParse(url)) return false;
+
+  const target = new URL(url);
+
+  return target.origin === origin && target.searchParams.has("_rsc");
 }
 
 /**

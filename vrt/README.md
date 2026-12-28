@@ -28,6 +28,7 @@ make a11y         # 同じ story 全数に axe を掛ける（後述 "a11y check
 make vrt-retake   # 撮り直して置き場へ送る（手元からの撮り直しはこれ）
 make vrt-report   # 直前の実行の HTML レポートを開く
 make vrt-review   # CI が落とした story を手元で開く（後述 "Opening failed stories locally"）
+make vrt-compare  # PR の前後の画像を 1 画面で見比べる（baseline/README.md の "Comparing before and after"）
 make review-clean # 見直しで生やした作業ツリーを片付ける
 ```
 
@@ -106,7 +107,10 @@ make review-clean
 
 > **What you see here is "why it changed", not a pixel match.** The local Storybook renders with the host's
 > fonts, so it never matched the images CI captured in the first place (see "Capture only inside the container" above).
-> The surface for judging pixels remains the before/after list the retake comment lays out.
+> The surfaces for judging pixels are the before/after list the retake comment lays out and
+> `make vrt-compare` ([baseline/README.md](../baseline/README.md#comparing-before-and-after)). The comment
+> lists what that one retake changed. `make vrt-compare` compares the current tip of the base branch with the PR, so its
+> list also changes after another retake or when the base moves.
 
 ### Retaking and approving are separate operations
 
@@ -124,12 +128,17 @@ and that one comment is what the approver looks at.
 
 **The scope is taken from the same source as the report.** For stories, the report the VRT run produced; for screens, the report the E2E run produced;
 both are the very report for that commit. Targets not in the report are excluded from the retake
-to keep pixels the PR comment did not show from silently entering the store. Only when orphans are reported
-does that family fall back to the full set.
+to keep pixels the PR comment did not show from silently entering the store. Orphans in the report are deleted by name;
+they do not widen the scope.
 
-**PR E2E runs automatically for relevant changes.** The retake waits while the comparison is running and keeps the label for retry.
-If no E2E run exists for the commit, the retake comment reports that screen images were left out. To retry the capture, attach
-`baseline-retake` before rerunning the PR's E2E workflow.
+**PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** The one that finishes last
+starts it, even when that one passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
+To retry the capture, attach `baseline-retake` before rerunning either comparison.
+
+**A failure that is not about a picture does not stop the other kind.** When E2E fails on a journey alone, the reported stories
+are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure. The same holds the other way round,
+and when a comparison leaves no report, the comment says that its difference is unknown.
+When a comparison failed and neither side reports a picture difference, nothing is retaken, the run fails, and the label stays attached. When neither comparison failed, nothing is retaken and the label stays attached, but the run does not fail.
 
 **Neither is approval.** A retake is only an operation that "puts the pixels into a viewable form". The retaken set is
 pushed to the store, and the PR comment gets **a table listing the moved images one by one**. Each row links to the picture before the retake
@@ -143,7 +152,8 @@ and a label there remains effective on later PRs that inherit the same pointer (
 pointer arrives through a PR" below). PR review approval is not used because it
 approves the PR as a whole, not the baseline images — approval resets on unrelated pushes, while
 "someone looked at the pixels" is recorded nowhere. **It works even in a one-person repository** (a PR's author cannot
-review-approve their own PR).
+review-approve their own PR). You can attach the label from `make vrt-compare` as well, after accepting every image
+there.
 
 **A stale approval does not pass.** The check looks not only at whether the label is present but at **whether the label was applied to the images the PR
 points at now**. After a retake runs, `baseline-approve` stays attached, so for the new set
@@ -168,20 +178,20 @@ Two constraints apply to retakes.
 - **A branch behind its base cannot retake**. What is judged is the tree resulting from merging into the base
   (`refs/pull/N/merge`), so images captured on a lagging head disagree with the tree being judged
 
-**The label is a condition read when VRT completes, not a trigger.** Nothing happens the moment you apply it.
+**The label is a condition read when the later of VRT and E2E completes, not a trigger.** Nothing happens the moment you apply it.
 The procedure is as follows.
 
-1. **Apply the label before VRT finishes. Applying it when creating the PR is the most reliable.** Applying it after completion
-   does nothing until the next VRT run comes
-2. If you forgot and VRT has already finished, apply the label and then **re-run VRT**
+1. **Apply the label before both have finished. Applying it when creating the PR is the most reliable.** Applying it after that
+   does nothing until the next comparison completes
+2. If you forgot and both have already finished, apply the label and then **re-run either one**
    (`gh run rerun <run-id>`). The completion event fires again, and the label is read then
-3. **On a run where VRT is green, the label is not consumed and stays attached** (the whole retake job does not run).
+3. **When both VRT and E2E are green, the label is not consumed and stays attached** (nothing is captured).
    Leaving it attached would automatically retake even unintended visual changes later, so remove it while you have no
    diff planned
 
 The label comes off **only when a retake has pushed to the store and placed the pointer**. When it is skipped because other checks
 failed, and when it is refused because the branch is behind its base, the label stays attached. Fix the cause and
-push, and the next VRT completion picks it up automatically.
+push, and the next comparisons pick it up automatically.
 
 ### On protected branches, the pointer arrives through a PR
 
@@ -229,14 +239,14 @@ So that no retake runs during review, `baseline-retake` comes off after a single
   or declaring an exclusion, leaves images that no comparison touches, and the store's contents drift from reality.
   It is checked only on full runs (on a run narrowed with `VRT_ONLY`, images of out-of-scope stories cannot be told apart from
   orphans). If it fails, retake with `make vrt-retake` or restore the corresponding story.
-  **A retake when orphans appear is not narrowed** — a narrowed retake only overwrites what it captured and
+  **A local retake when orphans appear is not narrowed** — a narrowed retake only overwrites what it captured and
   does not remove orphans; only a full retake empties the partition before capturing (`vrt clear-stories` for stories,
   `e2e clear-screens` for screens). **It empties only when no arguments at all are given.** Narrowing happens
   not only through `VRT_ONLY` / `E2E_ONLY` but also through `--grep` / `--project` in `VRT_ARGS` / `E2E_ARGS`,
   so deciding by enumerating which arguments narrow the capture targets would make any argument missing from that enumeration "delete everything
   and retake only part". Unknown arguments fall toward not deleting — deleting and then capturing only part
   loses the baseline images of the stories not captured from the store.
-  CI's retake has this decision too, and captures without narrowing when the report contains orphans.
+  CI's retake stays narrowed to the report. It deletes the orphans the report names, so it does not need to empty the partition.
 - The viewport is one band by default (1280×720), with a single browser. Adding bands and adding rendering engines
   belongs to **the per-screen side** ([e2e/README.md](../e2e/README.md)). The convention is that components branch on their container's width
   ([`docs/rules.md`](../docs/rules.md#layout) — a component's contents do not branch on the band (viewport)),

@@ -8,21 +8,23 @@
 # --skip-version-check: trivy 自身の更新確認の通信を止める（版は mise.toml が SSOT）。
 TRIVY_SKIP_FLAGS := --skip-dirs node_modules --skip-dirs .claude/worktrees --skip-version-check
 
-# 報告専用の走査が、検出を exit code で伝えるかどうか。既定の 0 は「伝えない」で、手元で
-# `make trivy-fs` を叩いたときに落ちない従来の挙動を保つ。CI だけが 1 を渡す —— 検出の有無を
-# 知らないと「走らなかった」と「見つかった」が同じ緑になり、PR コメントを出すべきかを決められない。
-# **これは報告専用をゲートへ変える設定ではない**。ジョブを落とすかどうかは呼び出し側が決める。
-TRIVY_FS_DETECT_EXIT ?= 0
+# `TRIVY_FS_DETECT_FILE` は、検出があったときに空のファイルを作る先。渡すのは CI だけで、検出の有無を
+# 知らないと、PR コメントと週次の通知を出すべきかを決められない。
+# **exit code では伝えない** —— レシピが失敗すると make は必ず 2 を返すので、呼び出し側では
+# 「見つかった」と「走らなかった」を区別できない。検出は 0、走らなかったときだけ非ゼロで終わる。
 
 # 報告専用（exit code では落とさない）。脆弱性は「その変更の作者がその場で解消できない」うえ、
 # 変更と無関係に時間で状態が変わるため、変更を対象とするゲートには載せられない。
 # 止めるのは昇格（保護ブランチ宛 PR）の一点で、そこが CI 側の責務になる
 # （判断の全文は [README](../README.md) が挙げる決定）。
 # --ignore-unfixed: 修正版のある脆弱性だけを報告する。
+# --exit-code 10: 検出を、trivy 自身の失敗（1）と分ける。
 # .trivyignore.yaml は自動検出に頼らず --ignorefile で明示し、抑止の適用先を本ターゲットに閉じる。
 trivy-fs:
 	@command -v trivy >/dev/null 2>&1 || { echo "❌ trivy が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }
-	@trivy fs --scanners vuln --pkg-types library --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --exit-code $(TRIVY_FS_DETECT_EXIT) --ignorefile .trivyignore.yaml $(TRIVY_SKIP_FLAGS) .
+	@trivy fs --scanners vuln --pkg-types library --severity CRITICAL,HIGH,MEDIUM --ignore-unfixed --exit-code 10 --ignorefile .trivyignore.yaml $(TRIVY_SKIP_FLAGS) .; code=$$?; \
+	if [ $$code -ne 10 ]; then exit $$code; fi; \
+	if [ -n "$${TRIVY_FS_DETECT_FILE:-}" ]; then touch "$$TRIVY_FS_DETECT_FILE"; fi
 
 # 昇格（保護ブランチ宛 PR）の一点だけがゲートになる。
 # 上の報告専用との差分は --ignore-unfixed を外すことだけで、severity の範囲は同じ。修正版の無い

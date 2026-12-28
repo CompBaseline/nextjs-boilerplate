@@ -26,6 +26,7 @@ export const SELF_DESTRUCT_PATHS: readonly string[] = [
   "scripts/setup/remove-boilerplate-only",
   // 剥がしそのものを検証する CI。理由は冒頭の @remarks が持つ。
   ".github/workflows/strip-verify.yaml",
+  "scripts/strip-verify-trigger.gate.test.ts",
   // 上流でしか成り立たない記述を 1 本に集めた文書。残る側にはその指し先しか置かず、指し先は
   // 行ごと消えるので、本体はここで消す以外に消える道が無い。
   "docs/get-started/boilerplate-only-conventions.md",

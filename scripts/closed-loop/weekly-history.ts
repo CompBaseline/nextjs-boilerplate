@@ -1,28 +1,10 @@
 import { z } from "zod";
 
-const MAX_PAGES = 50;
+import { pagesFailureOf, readIssuePages } from "./issue-pages.js";
+import { ORIGIN_RENAMED } from "./remote.js";
 
-const QUERY = `
-  query($owner: String!, $repo: String!, $cursor: String) {
-    repository(owner: $owner, name: $repo) {
-      issues(first: 50, after: $cursor, filterBy: { labels: ["feedback"] },
-             orderBy: { field: CREATED_AT, direction: DESC }) {
-        nodes {
-          number
-          body
-          createdAt
-          closedAt
-          stateReason
-          labels(first: 100) {
-            nodes { name }
-            pageInfo { hasNextPage }
-          }
-        }
-        pageInfo { hasNextPage endCursor }
-      }
-    }
-  }
-`;
+const MAX_PAGES = 50;
+const PAGE_SIZE = 50;
 
 const issue = z.object({
   number: z.number().int().positive(),
@@ -33,18 +15,6 @@ const issue = z.object({
   labels: z.object({
     nodes: z.array(z.object({ name: z.string() })),
     pageInfo: z.object({ hasNextPage: z.literal(false) }),
-  }),
-});
-
-const response = z.object({
-  errors: z.array(z.unknown()).length(0).optional(),
-  data: z.object({
-    repository: z.object({
-      issues: z.object({
-        nodes: z.array(issue),
-        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().min(1).nullable() }),
-      }),
-    }),
   }),
 });
 
@@ -67,48 +37,51 @@ type History =
  * @remarks
  * 再計測は期間より前に着地した改善と、窓の終了より遅れて投稿された所見を使います。
  * 投稿時刻で API の取得範囲を絞ると、この両方を集計から落とします。
+ *
+ * 改名されたリポジトリは、古い名前でも読めます。そのまま書き込むと、返る URL が `slug` と食い違い、
+ * 途中で止めることになるので、読む段で止めます。
  */
 export function fetchWeeklyHistory(
   slug: string,
   gh: (args: readonly string[]) => string,
   maxPages = MAX_PAGES,
 ): History {
-  const [owner, repo] = slug.split("/");
   const issues = new Map<number, Issue>();
-  const cursors = new Set<string>();
-  let cursor: string | null = null;
+  let pages = 0;
 
-  for (let page = 1; page <= maxPages; page += 1) {
-    try {
-      const raw: unknown = JSON.parse(
-        gh([
-          "api",
-          "graphql",
-          "-f",
-          `query=${QUERY}`,
-          "-f",
-          `owner=${owner}`,
-          "-f",
-          `repo=${repo}`,
-          ...(cursor === null ? [] : ["-f", `cursor=${cursor}`]),
-        ]),
-      );
-      const { nodes, pageInfo } = response.parse(raw).data.repository.issues;
-
+  try {
+    for (const nodes of readIssuePages(
+      {
+        slug,
+        size: PAGE_SIZE,
+        args: 'filterBy: { labels: ["feedback"] }, orderBy: { field: CREATED_AT, direction: DESC }',
+        fields: `number body createdAt closedAt stateReason
+          labels(first: 100) { nodes { name } pageInfo { hasNextPage } }`,
+        issue,
+        maxPages,
+      },
+      gh,
+    )) {
+      pages += 1;
       for (const item of nodes) issues.set(item.number, item);
-      if (!pageInfo.hasNextPage) return { complete: true, issues: [...issues.values()] };
-
-      cursor = pageInfo.endCursor;
-      if (cursor === null || cursors.has(cursor)) {
-        return incomplete(issues, `${page} ページ目の次ページを特定できません`);
-      }
-      cursors.add(cursor);
-    } catch {
-      return incomplete(issues, `${page} ページ目を取得または検証できません`);
     }
+  } catch (error) {
+    const reason = pagesFailureOf(error);
+    if (reason === "renamed") {
+      return { complete: false, diagnostic: `何も書かずに止まりました。${ORIGIN_RENAMED}` };
+    }
+
+    return incomplete(
+      issues,
+      {
+        cursor: `${pages} ページ目の次ページを特定できません`,
+        limit: `取得上限の ${maxPages} ページに達しました`,
+        unreadable: `${pages + 1} ページ目を取得または検証できません`,
+      }[reason],
+    );
   }
 
-  return incomplete(issues, `取得上限の ${maxPages} ページに達しました`);
+  return { complete: true, issues: [...issues.values()] };
 }
 
 /**

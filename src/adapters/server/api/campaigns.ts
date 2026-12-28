@@ -17,6 +17,7 @@ import {
 import type { CampaignClaimsPostRequest, CampaignsPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient } from "../http/user-scoped-client";
+import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount, toCouponDiscountInput } from "./coupon-discount";
 import { toCouponScopeInput } from "./coupon-scope";
 
@@ -132,15 +133,16 @@ export async function suspendCampaign(id: CampaignId, idempotencyKey: string): P
  * 受け取った 1 枚は保有一覧の取り直しに現れるため、応答は検証だけして返しません。
  *
  * @param code - 利用者が入力したキャンペーンコード
- * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param send - 記録した送信。冪等キーを持ち、要求の行方を記録へ伝える
  */
-export async function claimCampaignCoupon(code: string, idempotencyKey: string): Promise<void> {
+export async function claimCampaignCoupon(code: string, send: RecordedSend): Promise<void> {
   await getUserScopedClient().request({
     path: "/v1/campaigns/claims",
     method: "POST",
-    headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: { code } satisfies CampaignClaimsPostRequest,
     idempotent: true,
+    onAttempt: send.onAttempt,
     schema: PostCampaignsClaimsResponse,
   });
 }

@@ -10,6 +10,7 @@ import {
   type CspViolation,
   formatCspViolation,
   formatProblems,
+  isCancelledNavigation,
   isReportableConsoleError,
   isServerError,
   isTransportFailure,
@@ -53,7 +54,11 @@ export const test = base.extend<Fixtures>({
       }
     });
     page.on("pageerror", (error) => {
-      problems.push({ kind: "exception", detail: error.stack ?? error.message });
+      const detail = error.stack ?? error.message;
+
+      if (!isCancelledNavigation(detail, new URL(page.url()).origin)) {
+        problems.push({ kind: "exception", detail });
+      }
     });
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText;

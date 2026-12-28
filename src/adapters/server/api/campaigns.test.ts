@@ -18,8 +18,18 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
 
+  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+});
+vi.mock("../submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
+
+  return recordsInMemory();
+});
+
+import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   CAMPAIGN_PAGE_MAX,
   claimCampaignCoupon,
@@ -261,7 +271,7 @@ describe("claimCampaignCoupon", () => {
   it("入力されたコードを手を加えずに送る", async () => {
     const requests = serveWrite("post", CLAIMS_URL, wireCoupon);
 
-    await claimCampaignCoupon(" welcome-2026 ", KEY);
+    await claimCampaignCoupon(" welcome-2026 ", await recordedSend(KEY));
 
     await expect(requests[0]?.json()).resolves.toEqual({ code: " welcome-2026 " });
   });
@@ -269,9 +279,18 @@ describe("claimCampaignCoupon", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", CLAIMS_URL, wireCoupon);
 
-    await claimCampaignCoupon("WELCOME-2026", KEY);
+    await claimCampaignCoupon("WELCOME-2026", await recordedSend(KEY));
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe(KEY);
+  });
+
+  it("成立したことを、記録へ伝える", async () => {
+    serveWrite("post", CLAIMS_URL, wireCoupon);
+    const send = await recordedSend(KEY);
+
+    await claimCampaignCoupon("WELCOME-2026", send);
+
+    expect(send.kind).toBe("completed");
   });
 
   // ----- 異常系 -----
@@ -283,7 +302,9 @@ describe("claimCampaignCoupon", () => {
     serveStatus("post", CLAIMS_URL, status);
 
     await expect(
-      claimCampaignCoupon("WELCOME-2026", KEY).catch((error) => findAppError(error)?.kind),
+      claimCampaignCoupon("WELCOME-2026", await recordedSend(KEY)).catch(
+        (error) => findAppError(error)?.kind,
+      ),
     ).resolves.toBe(kind);
   });
 });

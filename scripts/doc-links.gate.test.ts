@@ -29,6 +29,7 @@ const SCAN_ROOTS = [
   "docs-viewer/src",
   "eslint-rules",
   "baseline/lib",
+  "baseline/viewer/src",
   "vrt",
   "e2e",
   ".storybook",

@@ -286,7 +286,7 @@ worktrees the review targets leave under `tmp/review/` — Ctrl-C does not, and 
 on success, exit code passed through, and one line naming the log on failure. **This is the default,
 not a judgment about which targets look noisy.** The exceptions are a closed list: targets whose
 output is the answer (`help`, `load-status`, `base-branch`, `lighthouse-report`), and targets that
-never return (`e2e-report`, `vrt-report`). `make clean-ai-logs` clears the directory.
+never return (`e2e-report`, `vrt-report`, `vrt-compare`). `make clean-ai-logs` clears the directory.
 
 #### Read a CI run with `--log-failed`, not `--log`
 

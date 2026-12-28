@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBulkIssueForm } from "./parse-issue-form";
+import { bulkIssueContentOf, parseBulkIssueContent, parseBulkIssueForm } from "./parse-issue-form";
 
 const values = {
   idempotencyKey: "0195f0c2-0000-7000-9000-0000000000f1",
@@ -51,5 +51,30 @@ describe("parseBulkIssueForm", () => {
         expiresAt: [expect.any(String)],
       },
     });
+  });
+});
+
+describe("bulkIssueContentOf", () => {
+  it("発行条件の項目だけを、空の項目と確認信号とキーを除いて取り出す", () => {
+    expect(Object.fromEntries(bulkIssueContentOf(form({ discountValue: "" })))).toEqual({
+      discountKind: values.discountKind,
+      scopeKind: values.scopeKind,
+      expiresAt: values.expiresAt,
+    });
+  });
+});
+
+describe("parseBulkIssueContent", () => {
+  it("記録した項目から、送ったときと同じ発行条件を読む", () => {
+    const sent = parseBulkIssueForm(form());
+
+    expect(sent.ok && parseBulkIssueContent(bulkIssueContentOf(form()))).toEqual(
+      sent.ok && sent.draft,
+    );
+    expect(sent.ok).toBe(true);
+  });
+
+  it("発行条件として読めなければ null を返す", () => {
+    expect(parseBulkIssueContent(bulkIssueContentOf(form({ expiresAt: "" })))).toBeNull();
   });
 });

@@ -24,7 +24,8 @@ The lower bound of support depends on the use case. This repository holds only a
 ### 3. Cut-off conditions
 
 - The concrete lower bound of support (the cut-off line for legacy browsers) **depends on the use case**, so it is not decided here. This repository defaults to assuming modern browsers
-- **Environments without JavaScript are supported only on the paths for reading and navigating.** Browsing a list, displaying conditions carried in the URL, and navigation work without JavaScript. On the other hand, an operation that assembles conditions and then commits them together needs to hold state on the browser side, and is incompatible with a form that can be submitted without JavaScript — to avoid only some of the in-progress conditions taking effect first and swapping the list, the former is adopted and submission without JavaScript is dropped
+- **Environments without JavaScript are supported only on the paths for reading and navigating, and only on pages that do not send their content later from inside `Suspense`.** On a page whose content is in place in the initial HTML, reading, displaying conditions carried in the URL, and following links work without JavaScript. Content sent later from inside `Suspense` is revealed by a script embedded in the HTML, so without JavaScript it stays hidden. Returning the static shell first ([0020](0020-cache-components-decision.md)) is kept, and reading such content without JavaScript is dropped
+- **An operation that assembles conditions and then commits them together requires JavaScript on every page.** It needs to hold state on the browser side, and is incompatible with a form that can be submitted without JavaScript — to avoid only some of the in-progress conditions taking effect first and swapping the list, the former is adopted and submission without JavaScript is dropped
 
 ## Prohibitions
 
@@ -33,5 +34,6 @@ The lower bound of support depends on the use case. This repository holds only a
 ## Related ADRs
 
 - [0019-routing-rendering-strategy.md](0019-routing-rendering-strategy.md) — Next.js build / transpilation assumptions
+- [0020-cache-components-decision.md](0020-cache-components-decision.md) — returning the static shell first (why content inside `Suspense` cannot be read without JavaScript)
 - [0006-no-docker.md](0006-no-docker.md) — a presentation layer with an undetermined use case (grounds for not defining cut-off conditions here)
 - [0052-performance-budget.md](0052-performance-budget.md) — where targets intersect with bundle / performance

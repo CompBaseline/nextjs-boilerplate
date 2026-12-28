@@ -1,12 +1,25 @@
-import { type Context, ROOT_CONTEXT, type Span, TraceFlags, trace } from "@opentelemetry/api";
+import {
+  type Context,
+  context,
+  propagation,
+  ROOT_CONTEXT,
+  type Span,
+  TraceFlags,
+  trace,
+} from "@opentelemetry/api";
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from "@opentelemetry/core";
 import { FetchInstrumentation } from "@opentelemetry/instrumentation-fetch";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 import {
   BatchSpanProcessor,
   type ReadableSpan,
   StackContextManager,
-  WebTracerProvider,
-} from "@opentelemetry/sdk-trace-web";
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import { ATTR_URL_PATH } from "@opentelemetry/semantic-conventions";
 
 /** span の送り先。同一オリジンの中継で、collector の endpoint はブラウザへ出さない。 */
@@ -58,8 +71,8 @@ class DocumentRootContextManager extends StackContextManager {
  *
  * @remarks
  * **2 度目の呼び出しを黙って壊れた状態にしないための番人です。** React の Strict Mode は effect を
- * mount のたびに 2 度実行するので、素通しにすると立ち上げが 2 回走ります。そのとき
- * `provider.register()` の 2 回目は OTel API が上書きを許さず**黙って失敗**する一方、`fetch` の計装は
+ * mount のたびに 2 度実行するので、素通しにすると立ち上げが 2 回走ります。そのとき大域への登録の
+ * 2 回目は OTel API が上書きを許さず**例外を出さずに失敗**する一方、`fetch` の計装は
  * インスタンスごとの状態しか見ないので、**すでに包まれた `fetch` をさらに包みます** —— 以後その画面が
  * 出す要求はすべて親子 2 本の span になります。
  *
@@ -79,7 +92,6 @@ const relayExporter = {
     done({ code: 0 });
   },
   shutdown: async (): Promise<void> => undefined,
-  forceFlush: async (): Promise<void> => undefined,
 };
 
 /**
@@ -102,17 +114,24 @@ export function startBrowserTracing(traceparent: string | undefined): void {
 
   started = true;
 
-  const provider = new WebTracerProvider({
+  const provider = new TracerProvider({
     spanProcessors: [
-      new BatchSpanProcessor(relayExporter, {
+      new BatchSpanProcessor({
+        exporter: relayExporter,
         maxExportBatchSize: MAX_EXPORT_BATCH_SIZE,
       }),
     ],
   });
 
-  provider.register({
-    contextManager: new DocumentRootContextManager(toDocumentContext(traceparent)).enable(),
-  });
+  trace.setGlobalTracerProvider(provider);
+  context.setGlobalContextManager(
+    new DocumentRootContextManager(toDocumentContext(traceparent)).enable(),
+  );
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
+      propagators: [new W3CTraceContextPropagator(), new W3CBaggagePropagator()],
+    }),
+  );
 
   new FetchInstrumentation({ applyCustomAttributesOnSpan: nameByPath }).enable();
 
@@ -131,8 +150,8 @@ const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
  * サーバーが配った `traceparent` を文脈へ読み替える。渡っていなければ新しい trace を始める。
  *
  * @remarks
- * **伝播器を通しません。** 大域に登録されたものは `register()` が済むまで何もしない実装のままで、
- * この読み替えはその前に要ります（登録の引数に渡す文脈だからです）。読む形式は 1 つだけなので、
+ * **伝播器を通しません。** 大域の伝播器は登録が済むまで何もしない実装のままで、この読み替えは
+ * その前に要ります（文脈の実装を登録するときに渡す文脈だからです）。読む形式は 1 つだけなので、
  * 書式を確かめて位置で切り出します。
  *
  * @param traceparent - サーバーから渡された `traceparent`。無ければ `undefined`

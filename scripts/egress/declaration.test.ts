@@ -8,8 +8,9 @@ import {
   allowedIps,
   DECLARATION_FILE,
   domainsFor,
+  isAudited,
+  orphanJobs,
   orphanKeys,
-  orphanSudo,
   parseDeclaration,
   readDeclaration,
   sudoFor,
@@ -24,6 +25,10 @@ const YAML = [
   "workflows:",
   "  vrt:",
   "    - mcr.microsoft.com",
+  "jobs:",
+  "  vrt:",
+  "    capture:",
+  "      - fonts.example",
   "audit:",
   "  notify: 実行の記録がまだ無い",
   "sudo:",
@@ -64,33 +69,36 @@ describe("DECLARATION_FILE", () => {
 
 describe("parseDeclaration", () => {
   // ----- 正常系 -----
-  it("土台と IP と固有分と監査のままと sudo の例外を読む", () => {
+  it("土台と IP と固有分と job の固有分と監査のままと sudo の例外を読む", () => {
     expect(parseDeclaration(YAML)).toEqual({
       baseline: ["github.com", "api.github.com"],
       ips: { "127.0.0.100": "ローカルの DNS 転送役" },
       workflows: { vrt: ["mcr.microsoft.com"] },
+      jobs: { vrt: { capture: ["fonts.example"] } },
       audit: { notify: "実行の記録がまだ無い" },
       sudo: { vrt: { capture: "ホストのパスをマウントする" } },
     });
   });
 
-  it("IP と固有分と監査と sudo の例外は省ける", () => {
+  it("IP と 2 つの固有分と監査と sudo の例外は省ける", () => {
     expect(parseDeclaration("baseline:\n  - github.com")).toEqual({
       baseline: ["github.com"],
       ips: {},
       workflows: {},
+      jobs: {},
       audit: {},
       sudo: {},
     });
   });
 
   it("キーだけが残った対応表を空として読む", () => {
-    const text = "baseline:\n  - github.com\nips:\nworkflows:\naudit:\nsudo:";
+    const text = "baseline:\n  - github.com\nips:\nworkflows:\njobs:\naudit:\nsudo:";
 
     expect(parseDeclaration(text)).toEqual({
       baseline: ["github.com"],
       ips: {},
       workflows: {},
+      jobs: {},
       audit: {},
       sudo: {},
     });
@@ -171,6 +179,33 @@ describe("parseDeclaration", () => {
     });
   });
 
+  it("job の固有分の宛先に port を付けても落ちる", () => {
+    const text = `${BASE}jobs:\n  vrt:\n    capture:\n      - fonts.example:443`;
+
+    expect(rejection(text)[0]).toMatchObject({
+      path: ["jobs", "vrt", "capture", 0],
+      message: "ドメイン名だけを書く必要があります（port は書けません）",
+    });
+  });
+
+  it("job の固有分が空配列なら落ちる", () => {
+    expect(rejection(`${BASE}jobs:\n  vrt:\n    capture: []`)[0]).toMatchObject({
+      path: ["jobs", "vrt", "capture"],
+      message: "job の固有分は 1 件以上要ります",
+    });
+  });
+
+  it("監査のままの workflow に job の固有分を書けば落ちる", () => {
+    const text = `${BASE}jobs:\n  notify:\n    notify:\n      - a.example\naudit:\n  notify: 理由`;
+
+    expect(rejection(text)).toEqual([
+      expect.objectContaining({
+        path: ["jobs", "notify"],
+        message: "監査のままの workflow に、job の固有分は書けません",
+      }),
+    ]);
+  });
+
   it("監査のままにする理由が空なら落ちる", () => {
     expect(rejection(`${BASE}audit:\n  notify: '   '`)[0]).toMatchObject({
       path: ["audit", "notify"],
@@ -230,21 +265,26 @@ describe("domainsFor", () => {
   const declaration = parseDeclaration(YAML);
 
   // ----- 正常系 -----
-  it("土台の後ろに固有分を並べる", () => {
-    expect(domainsFor(declaration, "vrt")).toEqual([
+  it("土台、workflow の固有分、job の固有分の順に並べる", () => {
+    expect(domainsFor(declaration, "vrt", "capture")).toEqual([
       "github.com",
       "api.github.com",
       "mcr.microsoft.com",
+      "fonts.example",
     ]);
   });
 
-  it("固有分の宣言が無ければ土台だけを返す", () => {
-    expect(domainsFor(declaration, "lint")).toEqual(["github.com", "api.github.com"]);
+  it("同じ workflow のほかの job には、job の固有分を渡さない", () => {
+    expect(domainsFor(declaration, "vrt", "scope")).not.toContain("fonts.example");
+  });
+
+  it("ほかの workflow の同じ名前の job には、job の固有分を渡さない", () => {
+    expect(domainsFor(declaration, "lint", "capture")).toEqual(["github.com", "api.github.com"]);
   });
 
   // ----- 異常系 -----
   it("監査のままと宣言された workflow には null を返す", () => {
-    expect(domainsFor(declaration, "notify")).toBeNull();
+    expect(domainsFor(declaration, "notify", "notify")).toBeNull();
   });
 
   it("固有分を持っていても監査のままと宣言されていれば null を返す", () => {
@@ -252,7 +292,27 @@ describe("domainsFor", () => {
       `${BASE}workflows:\n  vrt:\n    - a.example\naudit:\n  vrt: 理由`,
     );
 
-    expect(domainsFor(both, "vrt")).toBeNull();
+    expect(domainsFor(both, "vrt", "capture")).toBeNull();
+  });
+});
+
+describe("isAudited", () => {
+  const declaration = parseDeclaration(YAML);
+
+  // ----- 正常系 -----
+  it("監査のままと宣言された workflow には true を返す", () => {
+    expect(isAudited(declaration, "notify")).toBe(true);
+  });
+
+  // ----- 異常系 -----
+  it("object が元から持つ名前の workflow を、宣言されたものと取り違えない", () => {
+    const text = `${BASE}jobs:\n  constructor:\n    build:\n      - a.example`;
+
+    expect(isAudited(parseDeclaration(text), "constructor")).toBe(false);
+  });
+
+  it("宣言に無い workflow には false を返す", () => {
+    expect(isAudited(declaration, "vrt")).toBe(false);
   });
 });
 
@@ -300,24 +360,32 @@ describe("orphanKeys", () => {
   });
 });
 
-describe("orphanSudo", () => {
+describe("orphanJobs", () => {
   const declaration = parseDeclaration(YAML);
 
   // ----- 正常系 -----
   it("宣言した job が見つかっていれば空を返す", () => {
-    expect(orphanSudo(declaration, ["vrt/scope", "vrt/capture"])).toEqual([]);
+    expect(orphanJobs(declaration, ["vrt/scope", "vrt/capture"])).toEqual([]);
   });
 
   // ----- 異常系 -----
-  it("見つからない job が複数あれば workflow/job の順に並べる", () => {
+  it("見つからない job が複数あれば、節ごとに workflow/job の順に並べる", () => {
     const many = parseDeclaration(
-      `${BASE}sudo:\n  vrt:\n    shard: 理由\n    capture: 理由\n  a11y:\n    a11y: 理由`,
+      `${BASE}sudo:\n  vrt:\n    shard: 理由\n    capture: 理由\n  a11y:\n    a11y: 理由\njobs:\n  a11y:\n    scope:\n      - a.example`,
     );
 
-    expect(orphanSudo(many, [])).toEqual(["a11y/a11y", "vrt/capture", "vrt/shard"]);
+    expect(orphanJobs(many, [])).toEqual([
+      "sudo の a11y/a11y",
+      "sudo の vrt/capture",
+      "sudo の vrt/shard",
+      "jobs の a11y/scope",
+    ]);
   });
 
-  it("見つからない job を workflow/job の形で挙げる", () => {
-    expect(orphanSudo(declaration, ["vrt/scope", "lint/capture"])).toEqual(["vrt/capture"]);
+  it("ほかの workflow に同じ名前の job があっても、見つからないものとして挙げる", () => {
+    expect(orphanJobs(declaration, ["vrt/scope", "lint/capture"])).toEqual([
+      "sudo の vrt/capture",
+      "jobs の vrt/capture",
+    ]);
   });
 });

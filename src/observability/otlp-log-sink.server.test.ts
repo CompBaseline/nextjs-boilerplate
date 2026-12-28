@@ -5,8 +5,8 @@ const mocks = vi.hoisted(() => ({
   getLogger: vi.fn(),
 }));
 
-vi.mock("@opentelemetry/api-logs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@opentelemetry/api-logs")>();
+vi.mock("@opentelemetry/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@opentelemetry/api")>();
   return {
     ...actual,
     logs: { getLogger: mocks.getLogger },

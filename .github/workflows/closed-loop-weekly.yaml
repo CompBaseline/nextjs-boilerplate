@@ -28,11 +28,11 @@ on:
   workflow_dispatch:
     inputs:
       from:
-        description: 'Start of the period (YYYY-MM-DD). Defaults to seven days before `to`.'
+        description: 'Start of the period (YYYY-MM-DD). Alone, covers 7 days from it. With neither, the last complete week (Mon-Sun, JST).'
         required: false
         type: string
       to:
-        description: 'End of the period (YYYY-MM-DD). Defaults to today.'
+        description: 'End of the period (YYYY-MM-DD). Alone, covers the 7 days ending on it.'
         required: false
         type: string
 
@@ -91,19 +91,15 @@ jobs:
       # The report goes to the job summary rather than to an issue. The decision keeps the
       # findings themselves in the tracker, but this is a view over them — writing the view
       # back as another issue would put a second, staler copy beside the thing it summarises.
+      #
+      # `--event` reads the dates from the event file. Keep the inputs out of `env` and expressions,
+      # so that only validated dates reach the log.
       - name: Re-measure the period
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PERIOD_FROM: ${{ inputs.from }}
-          PERIOD_TO: ${{ inputs.to }}
         run: |
-          args=''
-          [ -n "${PERIOD_FROM}" ] && args="${args} --from ${PERIOD_FROM}"
-          [ -n "${PERIOD_TO}" ] && args="${args} --to ${PERIOD_TO}"
-
           status=0
-          # shellcheck disable=SC2086 # the period flags are two optional words, not a path
-          pnpm exec tsx scripts/closed-loop/weekly ${args} > /tmp/closed-loop-weekly.txt || status=$?
+          pnpm exec tsx scripts/closed-loop/weekly --event > /tmp/closed-loop-weekly.txt || status=$?
 
           cat /tmp/closed-loop-weekly.txt
 

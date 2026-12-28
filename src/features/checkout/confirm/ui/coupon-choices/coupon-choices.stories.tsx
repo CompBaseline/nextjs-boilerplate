@@ -1,15 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { mocked, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import { formatMoney } from "@/model/money";
-import { placeOrderAction } from "../../../actions";
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { CouponChoice, CouponChoices } from "./coupon-choices";
 
 function firstCouponName(): string {
@@ -46,14 +45,14 @@ const meta = {
   decorators: [
     // 確定の操作を並べ、拒まれた状態を作れるようにする。
     (Story) => (
-      <PlaceOrderSubmission>
+      <OrderStage>
         <PlaceOrderStateProvider coupons={CART_COUPONS} lines={ORDERABLE_CART.lines}>
           <div className="flex max-w-md flex-col gap-4">
             <Story />
             <PlaceOrderForm orderable />
           </div>
         </PlaceOrderStateProvider>
-      </PlaceOrderSubmission>
+      </OrderStage>
     ),
   ],
 } satisfies Meta<typeof CouponChoices>;
@@ -82,7 +81,7 @@ export const Chosen: Story = {
  */
 export const Rejected: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: "選んだクーポンを使えなかったため、注文は確定していません。",
         fieldErrors: {
@@ -111,7 +110,7 @@ export const Rejected: Story = {
  */
 export const OutcomeOpen: Story = {
   beforeEach: () => {
-    mocked(placeOrderAction).mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: "いまは確定できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,

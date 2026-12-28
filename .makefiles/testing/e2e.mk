@@ -11,6 +11,7 @@
 .PHONY: e2e-update ## 画面の基準画像を撮り直す (置き場へは送らない)
 .PHONY: e2e-maintenance ## 配信を止めた状態で起動し、停止の機構が成立することを確かめる
 .PHONY: e2e-metadata ## 索引させる設定で build して起動し、公開面 (robots / sitemap / canonical / OG 画像) が成立することを確かめる
+.PHONY: e2e-submissions ## 成立を数える受け手へ繋いで起動し、二重に成立しないことを確かめる # sample:line
 .PHONY: e2e-report ## 直前の実行の HTML レポートを開く
 
 # 相手はモックでなければならない。既定の local は live を指すので、明示していない呼び出しを
@@ -67,7 +68,7 @@ E2E_ARGS ?=
 export E2E_ARGS
 
 E2E_RUN := $(DEV_TOOLS_COMPOSE) run --rm -T \
-	-e E2E_BASE_URL=$(E2E_BASE_URL) -e E2E_ALLOWED_ORIGIN=$(E2E_ALLOWED_ORIGIN) -e APP_ENV=$(E2E_APP_ENV) -e BASELINE_RETAKE -e E2E_ONLY browser_runner
+	-e E2E_BASE_URL=$(E2E_BASE_URL) -e E2E_ALLOWED_ORIGIN=$(E2E_ALLOWED_ORIGIN) -e APP_ENV=$(E2E_APP_ENV) -e BASELINE_RETAKE -e E2E_ONLY e2e_runner
 
 E2E_CONFIG := --config=playwright.e2e.config.ts
 
@@ -77,6 +78,19 @@ E2E_CONFIG := --config=playwright.e2e.config.ts
 #
 # アプリの待ち受け先は recipe が解決する `$$hostname` に入っている。
 E2E_COMMAND ?= $(E2E_RUN) ./node_modules/.bin/playwright test $(E2E_CONFIG) $(E2E_UPDATE) $$E2E_ARGS
+
+# アプリの相手として立てる受け手と、そのポート。空なら立てず、アプリの中のモックが答える。
+E2E_API_COMMAND ?=
+E2E_API_PORT ?=
+
+# 空でなければ、既にある build の結果をそのまま起動する。接続先とモードは起動の環境で決まるので、
+# それだけを変える検証は build をやり直さずに済む。
+E2E_KEEP_BUILD :=
+
+# e2e-run とその前提、それを前提に持つ target。前提は 1 回の make で 1 度しか走らないので、2 つ
+# 並べると後の検証が走らないまま成功する。
+E2E_RUN_GOALS := e2e-build e2e-run e2e e2e-update e2e-maintenance e2e-metadata lighthouse
+E2E_REQUESTED = $(filter $(E2E_RUN_GOALS),$(MAKECMDGOALS))
 
 # 起動の手前で確かめること。基準画像を要求するのは撮る側だけなので、呼ぶ側が差し替える。
 E2E_PRECHECK ?= $(E2E_REQUIRE_BASELINES)
@@ -120,12 +134,16 @@ E2E_HOSTNAME ?=
 # build はホストで行う。生成物を先に作ってからコンテナへ見せる (vrt の build-storybook と同じ形)。
 .PHONY: e2e-build ## 画面を通した検証が使う本番ビルドを作る (e2e / lighthouse から呼ばれる)
 e2e-build:
+	$(if $(word 2,$(E2E_REQUESTED)),$(error ❌ $(E2E_REQUESTED) は 1 回の make に 1 つだけ指定してください))
 	@command -v pnpm >/dev/null 2>&1 || { echo "❌ pnpm が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }
 	@# 取得結果のキャッシュを捨ててから build する。`cache: "force-cache"` を指定した取得は
 	@# .next/cache へ残り、CI では別のブランチの build が作ったものが復元される。残したまま撮ると、
 	@# 絵が木の状態ではなく「前の build が何をキャッシュしたか」で決まる。
-	@rm -rf .next/cache/fetch-cache
-	@APP_ENV=$(E2E_APP_ENV) $(E2E_BUILD_ENV_EXTRA) pnpm build
+	@if [ -n "$(E2E_KEEP_BUILD)" ] && [ -d .next/server/app ]; then \
+		echo "♻️ 既にある build の結果を使います。"; \
+	else \
+		rm -rf .next/cache/fetch-cache && APP_ENV=$(E2E_APP_ENV) $(E2E_BUILD_ENV_EXTRA) pnpm build; \
+	fi
 	@if [ ! -d .next/server/app ]; then \
 		echo "❌ アプリの build 生成物がありません（.next/server/app）。"; exit 1; \
 	fi
@@ -142,24 +160,34 @@ e2e-run: e2e-build
 	@mkdir -p tmp/e2e
 	@set -e; \
 	$(E2E_RESOLVE_HOSTNAME); \
-	for port in $(E2E_PORT) $(E2E_PARTNER_PORT); do \
+	for port in $(E2E_PORT) $(E2E_PARTNER_PORT) $(E2E_API_PORT); do \
 		if curl -s --max-time 2 "http://$$hostname:$$port/" >/dev/null 2>&1; then \
 			echo "❌ $$hostname:$$port を既に何かが使っています。空いているポートを E2E_PORT / E2E_PARTNER_PORT で指定してください。"; \
 			exit 1; \
 		fi; \
 	done; \
+	api_pid=; \
+	if [ -n "$(E2E_API_PORT)" ]; then \
+		$(E2E_API_COMMAND) > tmp/e2e/api.log 2>&1 & \
+		api_pid=$$!; \
+	fi; \
 	APP_ENV=$(E2E_APP_ENV) HTTP_ALLOWED_ORIGINS=$(E2E_ALLOWED_ORIGIN) $(E2E_APP_ENV_EXTRA) pnpm start --hostname "$$hostname" --port $(E2E_PORT) > tmp/e2e/server.log 2>&1 & \
 	server_pid=$$!; \
 	pnpm exec tsx scripts/e2e serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
 	partner_pid=$$!; \
-	trap 'kill $$server_pid $$partner_pid 2>/dev/null || true' EXIT INT TERM; \
+	trap 'kill $$server_pid $$partner_pid $$api_pid 2>/dev/null || true' EXIT INT TERM; \
 	booted=0; \
 	for _ in $$(seq 1 $(E2E_BOOT_TIMEOUT)); do \
 		if ! kill -0 $$server_pid 2>/dev/null; then \
 			cat tmp/e2e/server.log; \
 			echo "❌ アプリが応答を返す前に終了しました。"; exit 1; \
 		fi; \
-		if curl -fs -o /dev/null --max-time 5 "http://$$hostname:$(E2E_PORT)/"; then booted=1; break; fi; \
+		if [ -n "$$api_pid" ] && ! kill -0 $$api_pid 2>/dev/null; then \
+			cat tmp/e2e/api.log; \
+			echo "❌ 受け手が応答を返す前に終了しました。"; exit 1; \
+		fi; \
+		if { [ -z "$$api_pid" ] || curl -s -o /dev/null --max-time 5 "http://$$hostname:$(E2E_API_PORT)/"; } \
+			&& curl -fs -o /dev/null --max-time 5 "http://$$hostname:$(E2E_PORT)/"; then booted=1; break; fi; \
 		sleep 1; \
 	done; \
 	if [ "$$booted" != "1" ]; then \
@@ -210,6 +238,23 @@ e2e-metadata: E2E_APP_ENV_EXTRA = $(E2E_METADATA_ENV)
 e2e-metadata: E2E_PRECHECK := true
 e2e-metadata: E2E_COMMAND = $(E2E_RUN) ./node_modules/.bin/playwright test --config=playwright.metadata.config.ts $$E2E_ARGS
 e2e-metadata: e2e-run
+
+# sample:begin
+# 二重の成立の検証。アプリの中のモックは要求をまたいで覚えないので、成立を数える受け手
+# (e2e/submissions/) を立て、起動の接続先だけをそこへ向ける。
+# E2E_REUSE_BUILD=1 なら、make e2e が残した build を使う。
+E2E_RUN_GOALS += e2e-submissions
+E2E_REUSE_BUILD ?=
+e2e-submissions: E2E_KEEP_BUILD = $(filter 1,$(E2E_REUSE_BUILD))
+E2E_SUBMISSIONS_API_PORT ?= 3105
+E2E_SUBMISSIONS_ENV = -e E2E_SUBMISSIONS_URL=http://host.docker.internal:$(E2E_SUBMISSIONS_API_PORT)
+e2e-submissions: E2E_API_PORT = $(E2E_SUBMISSIONS_API_PORT)
+e2e-submissions: E2E_API_COMMAND = pnpm exec tsx e2e/submissions/serve.ts "$$hostname" $(E2E_SUBMISSIONS_API_PORT)
+e2e-submissions: E2E_APP_ENV_EXTRA = APP_API_MODE=live APP_API_BASE_URL="http://$$hostname:$(E2E_SUBMISSIONS_API_PORT)"
+e2e-submissions: E2E_PRECHECK := true
+e2e-submissions: E2E_COMMAND = $(subst e2e_runner,$(E2E_SUBMISSIONS_ENV) e2e_runner,$(E2E_RUN)) ./node_modules/.bin/playwright test --config=playwright.submissions.config.ts $$E2E_ARGS
+e2e-submissions: e2e-run
+# sample:end
 
 e2e-report:
 	@$(DEV_TOOLS_COMPOSE) run --rm --service-ports browser_runner \

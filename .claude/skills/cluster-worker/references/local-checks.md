@@ -22,3 +22,4 @@ Every push, edit and comment goes through the lead.
 - When the work needs a file another window is changing, or a serial resource, tell the lead before editing.
 - Use only the assigned ports.
 - After a new branch is cut in the same worktree, run `pnpm install --frozen-lockfile` again.
+- **CI may be stopped by the lead** to keep the number of PRs in CI down (`.claude/skills/cluster-lead/references/local-merge.md` §6). Ask for a publication without waiting for a free slot. Tell the lead in one line when CI starts and when it ends, green or red. After the lead says it stopped your CI, do not chase the cancelled checks, rerun them, or ask for a push to restart them: go on with other work. A failed check is still yours to fix. The report waits until everything has run again.

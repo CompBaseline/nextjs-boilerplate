@@ -69,8 +69,8 @@ conflict in stock or price — the next submission takes a new key**, since it m
 (the backend unavailable, an internal error) keeps the key so the same submission can be resent. **A conflict returned to such a resend is not
 read as a refusal**: the backend returns the same conflict while the first submission is still being processed, so the key stays, and the
 message says that either may be the case and points to the purchase history for an order that went through. **While that outcome is open, the
-submission's content does not change**: the backend replays the first result for a repeated key, so a different coupon under it would
-silently return the purchase made with the earlier one. This holds even when the candidates were fetched again
+submission's content does not change**: the backend refuses different content under the key of a purchase that went through, so a different
+coupon would turn a resend that could have settled the outcome into a refusal. This holds even when the candidates were fetched again
 meanwhile and no longer list the chosen coupon: it is still sent.
 
 **A coupon refused at confirmation refetches the candidates.** Every reason the backend refuses one for (expired, used, not held, zero
@@ -79,6 +79,22 @@ idempotency key, as above.
 
 If stock runs short at the moment of placing the order, it comes back as a failure. This margin remains even after passing the cart's
 re-evaluation.
+
+## An Earlier Order Whose Result Is Not Known
+
+**Every order is recorded in the browser before it is sent** ([0083](../../../../adr/0083-submission-record.md)), so an earlier order
+can still be settled after the screen was reopened or the user signed in again. While the user has an order whose outcome is unknown, or
+one that went through and has not been shown to them, no new order is sent.
+
+| What the user can do | What happens |
+| --- | --- |
+| Check the result of the earlier order | It is sent again under its own key. If it had not gone through, it goes through now. Possible for less than 23 hours, and only while the products, quantities and unit prices in the cart are those of the earlier order; otherwise nothing is sent |
+| Start over after checking the purchase history | The earlier order is given up, and the next one is a new order. If the earlier one had gone through, there are two orders |
+
+**When another tab completed an order after this screen was opened, the next order is stopped once.** Nothing is sent until the user chooses to
+go on.
+
+**When the person signed in is no longer the one the screen was opened for, nothing is sent**, and the earlier person's order is not shown.
 
 ## After It Succeeds
 
@@ -101,4 +117,5 @@ The cart shown in the outer frame is refetched too.
 | The content differs from what the screen showed, so no order is sent | The content is fetched again, and the reason and each difference are shown next to the confirm operation. The idempotency key is kept; when an earlier outcome is open, it stays open and the reason says so |
 | The cart cannot be read while submitting, so no order is sent | The reason is shown next to the confirm operation. The screen and the idempotency key are kept; when an earlier outcome is open, it stays open |
 | The session has ended when the order is submitted | Sent to login, returning to this screen |
+| An earlier order is not settled, or the order was stopped | Nothing is sent. A notice above the content says why and offers what the user can do |
 | The order does not go through | The reason is shown next to the confirm operation. The screen is kept |

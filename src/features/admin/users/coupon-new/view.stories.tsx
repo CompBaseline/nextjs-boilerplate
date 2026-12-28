@@ -10,6 +10,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/design-system/navigation/breadcrumb/breadcrumb";
+import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -35,11 +36,14 @@ import {
   WITHDRAWN_RECIPIENT,
 } from "./coupon-new.fixture";
 import {
+  ISSUE_CONFLICT,
   ISSUE_RECIPIENT_LOST_MESSAGE,
   ISSUE_RESEND_CONFLICT_MESSAGE,
   ISSUE_SCOPE_CATEGORY_LOST_MESSAGE,
+  type IssueCouponActions,
   type IssueCouponState,
 } from "./form-state";
+import { IssueRecord } from "./ui/issue-record/issue-record";
 import { AdminUserCouponNewView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -50,13 +54,20 @@ const NAV_GROUPS: readonly AdminShellNavGroup[] = [
 
 const idle = () => Promise.resolve<IssueCouponState>(idleActionState());
 
-const pending = () => neverSettlingAction().then(idle);
-
-function returning(state: IssueCouponState) {
-  return () => Promise.resolve(state);
+function answering(answer: () => Promise<IssueCouponState>): IssueCouponActions {
+  return recordedActions(answer, { conflict: ISSUE_CONFLICT });
 }
 
-function withPageFrame(Story: () => React.ReactElement) {
+const pending = answering(() => neverSettlingAction().then(idle));
+
+function returning(state: IssueCouponState) {
+  return answering(() => Promise.resolve(state));
+}
+
+function withPageFrame(
+  Story: () => React.ReactElement,
+  { args }: { args: { actions: IssueCouponActions } },
+) {
   return (
     <AdminShell
       breadcrumb={
@@ -98,7 +109,14 @@ function withPageFrame(Story: () => React.ReactElement) {
             </PageHeaderDescription>
           </div>
         </PageHeader>
-        <Story />
+        <IssueRecord
+          actions={args.actions}
+          opened={openedWith()}
+          operation="issue"
+          target={ISSUE_RECIPIENT.id}
+        >
+          <Story />
+        </IssueRecord>
       </ContentContainer>
     </AdminShell>
   );
@@ -168,7 +186,7 @@ const meta = {
   args: {
     recipient: ISSUE_RECIPIENT,
     categoryOptions: ISSUE_CATEGORY_OPTIONS,
-    issueAction: idle,
+    actions: answering(idle),
   },
 } satisfies Meta<typeof AdminUserCouponNewView>;
 
@@ -227,14 +245,14 @@ export const ConfirmingMobile: Story = {
 
 /** 送信中。 */
 export const Submitting: Story = {
-  args: { issueAction: pending },
+  args: { actions: pending },
   globals: { viewport: { value: "desktop", isRotated: false } },
   play: openAndSubmit,
 };
 
 /** 発行した。欄の代わりに、発行した内容と次の行き先が出る。 */
 export const Issued: Story = {
-  args: { issueAction: returning(succeededActionState(undefined)) },
+  args: { actions: returning(succeededActionState(undefined)) },
   globals: { viewport: { value: "desktop", isRotated: false } },
   play: openAndSubmit,
 };
@@ -248,7 +266,7 @@ export const RecipientWithdrawn: Story = {
 /** 送ったときに発行先が退会していたか、見つからなかった。 */
 export const RecipientLost: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: null,
         fieldErrors: { userId: [ISSUE_RECIPIENT_LOST_MESSAGE] },
@@ -263,7 +281,7 @@ export const RecipientLost: Story = {
 /** 送ったときに値引きの対象のカテゴリが見つからなかった。確認が閉じ、カテゴリの欄に出る。 */
 export const ScopeTargetLost: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: null,
         fieldErrors: { scopeCategoryId: [ISSUE_SCOPE_CATEGORY_LOST_MESSAGE] },
@@ -278,7 +296,7 @@ export const ScopeTargetLost: Story = {
 /** 接続先が欄を名指しして拒んだ。 */
 export const RejectedFields: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: null,
         fieldErrors: {
@@ -295,7 +313,7 @@ export const RejectedFields: Story = {
 /** 接続先が欄を名指しせずに拒んだ。確認の中に全体の文言が出る。 */
 export const Rejected: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError:
           "入力内容を受け付けられませんでした。値引き・対象・期限の組み合わせを確認してください。",
@@ -315,7 +333,7 @@ export const Rejected: Story = {
 /** 結果が定まらない失敗。欄を止め、同じ内容の再送だけを受け付ける。 */
 export const Unavailable: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({
         formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -334,7 +352,7 @@ export const Unavailable: Story = {
 /** 同じ鍵の前回の発行がまだ処理中だった。欄を止めたまま、確認の中に出す。 */
 export const ResendConflicted: Story = {
   args: {
-    issueAction: returning(
+    actions: returning(
       failedActionState({ formError: ISSUE_RESEND_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
     ),
   },

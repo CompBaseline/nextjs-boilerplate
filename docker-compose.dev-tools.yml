@@ -33,6 +33,15 @@ services:
     ports:
       - "9323:9323"
 
+  # E2E 用。引く名前は extra_hosts に書いた 1 つだけなので、外の DNS へは転送しない。
+  # DNS が答えない環境では、書いていない IPv6 の宛先を引くたびに、時間切れまで待つ。
+  # browser_runner に書かないのは、VRT の Storybook が等幅の書体を外から読むためである。
+  e2e_runner:
+    extends:
+      service: browser_runner
+    dns:
+      - "127.0.0.1" # DevSkim: ignore DS162092
+
   # 走っているアプリへ HTTP を撃つ検査（`make dast`）。ここだけが**ファイルではなく応答**を読む。
   #
   # 公式の `zaproxy/action-*` を使わないのは、あの action が受け取る `docker_name` が tag であって

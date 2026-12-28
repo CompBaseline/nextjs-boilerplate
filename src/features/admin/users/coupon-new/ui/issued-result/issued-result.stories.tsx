@@ -33,6 +33,7 @@ const meta = {
     },
   },
   args: {
+    completion: null,
     recipientName: ISSUE_RECIPIENT.name,
     summary: SUMMARY,
     onIssueAnother: () => undefined,

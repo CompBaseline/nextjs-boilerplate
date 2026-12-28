@@ -6,6 +6,8 @@
 //
 // 文書の書き換えは**完全一致に限り、一致しなければ投げる**（理由は [scanner-manifest.ts](scanner-manifest.ts)）。
 
+import type { ScannerDomain } from "./scanner-manifest.js";
+
 /** 宣言した本文が現物に無いことを表す。 */
 export class MissingDeclarationError extends Error {
   /**
@@ -128,6 +130,59 @@ export function isPinReferenced(action: string, survivingContents: readonly stri
   const repo = repoOf(action);
 
   return survivingContents.some((content) => content.includes(`uses: ${repo}`));
+}
+
+/**
+ * その製品が撤去されずに残っているか。
+ *
+ * @param domain - 製品の宣言
+ * @param content - 目印のファイルの本文。ファイルが無ければ `null`
+ * @returns 残っていれば真
+ */
+export function isPresent(domain: ScannerDomain, content: string | null): boolean {
+  return content?.includes(domain.presenceText ?? "") ?? false;
+}
+
+/**
+ * 1 つのファイルに向けた宣言（塊・語句・節）をすべて当てる。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @param file - 本文のファイル
+ * @param content - 書き換える前の本文
+ * @returns 書き換えた本文。そのファイルに宣言が無ければ元のまま
+ * @throws MissingDeclarationError 宣言した本文が現物に無いとき。
+ * @throws MalformedHeadingError 宣言した見出しが見出しの形でないとき。
+ */
+export function applyDeclarations(domain: ScannerDomain, file: string, content: string): string {
+  let result = content;
+
+  for (const { block } of domain.docBlocks.filter((entry) => entry.file === file)) {
+    result = replaceExact(result, block, "", file, "塊");
+  }
+
+  for (const entry of domain.docFragments.filter((candidate) => candidate.file === file)) {
+    result = replaceExact(result, entry.fragment, entry.replacement, file, "語句");
+  }
+
+  for (const { heading } of domain.docSections.filter((entry) => entry.file === file)) {
+    result = removeSection(result, heading, file);
+  }
+
+  return result;
+}
+
+/**
+ * 宣言が書き換えるファイルを、重複なく並べる。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @returns リポジトリ相対のパス
+ */
+export function declaredFiles(domain: ScannerDomain): readonly string[] {
+  return [
+    ...new Set(
+      [...domain.docBlocks, ...domain.docFragments, ...domain.docSections].map(({ file }) => file),
+    ),
+  ];
 }
 
 /** 文書 1 件に残った製品名。 */

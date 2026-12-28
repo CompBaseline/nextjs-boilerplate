@@ -76,12 +76,16 @@ export const GENERATED_MODULES = ["src/adapters/gen/**", "mocks/api/**"] as cons
  *   SSOT と一致することは `check:tokens` の再生成比較が見ている。
  * - `docs-viewer/src/main.tsx` — ビューアーの entry。読み込まれた時点で DOM を触るため、
  *   判断はすべて `mount/` 側に置いてある。
+ * - `baseline/viewer/src/main.tsx` — 見比べる画面の entry。読み込まれた時点で DOM を触るため、
+ *   判断はすべて `compare-app/` と `access/` の側に置いてある。
  * - `vrt/lib/settle.ts` — Playwright の Page が描き切るのを待ち、スクロールを先頭へ戻すだけ。
  *   分岐を持たず、Vitest からは呼べない。撮影と a11y 検査が同じ待ち方をする必要があるため
  *   spec から切り出してあるだけで、判断は持たない。
  * - `e2e/lib/test.ts` — Playwright の Page へ購読を張り、fixture を組み立てるだけ。何を異常と
  *   数えるかは `e2e/lib/browser-errors.ts` が持つ。全 spec へ同じ見張りを効かせるため spec から
  *   切り出してあるだけで、Vitest からは呼べない。
+ * - `e2e/submissions/serve.ts` / `test.ts` — 受け手の起動と、Playwright の fixture の組み立てだけ。 // sample:line
+ *   受け手の判定は `e2e/submissions/backend.ts` が持つ。 // sample:line
  * - `.storybook/main.ts` / `preview.tsx` / `manager.ts` — カタログの設定。読み込まれた時点で
  *   副作用を起こす（資材の複製・書体の class 付与・mock の宣言）ため単体では回せない。**判定は
  *   `lib/` へ置く**という規約を `.storybook/README.md` が持ち、ここに残るのは設定だけである。
@@ -107,8 +111,13 @@ const NON_DECIDING_MODULES = [
   "src/components/icon.ts",
   "src/model/generated/design-token.ts",
   "docs-viewer/src/main.tsx",
+  "baseline/viewer/src/main.tsx",
   "vrt/lib/settle.ts",
   "e2e/lib/test.ts",
+  // sample:begin
+  "e2e/submissions/serve.ts",
+  "e2e/submissions/test.ts",
+  // sample:end
   ".storybook/main.ts",
   ".storybook/preview.tsx",
   ".storybook/manager.ts",
@@ -142,9 +151,12 @@ const NON_DECIDING_MODULES = [
 const TEST_FIXTURE_MODULES = [
   "src/config/environment.fixture.ts",
   "src/adapters/server/taint/experimental-react.fixture.ts",
+  "src/adapters/server/submission-record/recorded-send.fixture.ts",
+  "src/components/recorded-submission.fixture.ts",
   "src/features/account/account.fixture.ts", // sample:line
   "src/features/cart/cart.fixture.ts", // sample:line
   "src/features/checkout/checkout.fixture.ts", // sample:line
+  "src/features/checkout/order-stage.fixture.tsx", // sample:line
   "src/features/admin/analytics/analytics.fixture.ts", // sample:line
   "src/features/admin/products/products.fixture.ts", // sample:line
   "src/features/admin/products/list/list.fixture.ts", // sample:line
@@ -156,6 +168,7 @@ const TEST_FIXTURE_MODULES = [
   "src/features/admin/inquiries/inquiries.fixture.ts", // sample:line
   "src/features/inquiry/inquiry.fixture.ts", // sample:line
   "src/features/coupons/coupons.fixture.ts", // sample:line
+  "src/features/coupons/claim-stage.fixture.tsx", // sample:line
 ] as const;
 
 /**
@@ -175,8 +188,6 @@ const CATALOG_MOCK_MODULES = [
   "src/features/account/__mocks__/**", // sample:line
   "src/features/cart/__mocks__/**", // sample:line
   "src/features/cart/facade/add-to-cart/__mocks__/**", // sample:line
-  "src/features/checkout/__mocks__/**", // sample:line
-  "src/features/coupons/__mocks__/**", // sample:line
   "src/features/inquiry/__mocks__/**", // sample:line
   "src/features/purchases/__mocks__/**", // sample:line
 ] as const;

@@ -3,10 +3,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { SCREEN_AREA } from "./store";
-
-/** 基準画像の拡張子。 */
-export const EXTENSION = ".png";
+import { EXTENSION, SCREEN_AREA } from "./store";
 
 /**
  * 孤児になった基準画像を、レポートへ運ぶための注記の型。
