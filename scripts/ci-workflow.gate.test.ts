@@ -1006,6 +1006,8 @@ describe("呼ばれる側の workflow", () => {
       if: "steps.verdict.outputs.status == 'failure'",
       run: "exit 1",
     });
+    expect(collecting.steps.at(-1)).not.toHaveProperty("continue-on-error");
+    expect(collecting).not.toHaveProperty("continue-on-error");
   });
 
   it("どれも pull_request では起動せず、呼ばれて走る", () => {
@@ -1246,6 +1248,7 @@ describe("検査の結果を投稿する heavy-report", () => {
 
   it("走った検査の名前がそろい、残りが起動していなければ通る", () => {
     expect(checking?.if).toBe(`\${{ !cancelled() && steps.head.outputs.current == 'true' }}`);
+    expect(checking?.env?.["NEEDS"]).toBe(`\${{ toJSON(needs) }}`);
     expect(missing({}).status).toBe(0);
   });
 
