@@ -269,6 +269,11 @@ describe("drawModelProse", () => {
     expect(drawModelProse("\\``".repeat(100_000))).toBe("\\`\\`".repeat(100_000));
   });
 
+  it("文字として書いた番号で始まり、数字が続く長い行を、時間内に描く", () => {
+    const digits = "9".repeat(300_000);
+    expect(drawModelProse(`1\\.@a ${digits}`)).toBe(`\`1.@a\` ${digits}`);
+  });
+
   it("行区切り文字で終わる長いコードフェンスの始まりを、時間内に描く", () => {
     const fence = "~".repeat(150_000);
 

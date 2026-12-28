@@ -61,9 +61,13 @@ export type IssueBodyInput = {
 /** 道具の出力へ掛ける字下げ。 */
 const TOOL_OUTPUT_INDENT = "    ";
 
+/** GitHub を指す URL の頭。`//` か `www.` が前に付くものだけを指す。 */
+const GITHUB_ORIGIN = String.raw`(?:(?:https?:|(?<![a-z\d/:]))//(?:www\.)?|(?<![\w./-])www\.)github\.com`;
 /** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
-const THREAD_URL =
-  /(?:(?:https?:|(?<![a-z\d/:]))\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
+const THREAD_URL = new RegExp(
+  String.raw`${GITHUB_ORIGIN}/([\w.-]+/[\w.-]+/(?:issues|pull|discussions)/\d+)`,
+  "gi",
+);
 
 /** URL を綴る文字。文字参照の始まりになる `&` は含めない。 */
 const URL_CHAR = String.raw`(?:[\w!#$%'*+,./:;=?@~{}|^-]|&(?!#?\w+;))`;
@@ -242,9 +246,9 @@ function drawProseLine(line: string): string {
   flush();
 
   // 下線の見出し、表の区切り、文字として書いた行の頭の記号を、記法にさせない。
-  const leading = WRITTEN_PREFIX.test(inline) ? /(?<=^\d*)[#>+.)]/ : /^[-=]/;
+  const leading = WRITTEN_PREFIX.test(inline) ? /^\d{0,9}(?=[#>+.)])/ : /^(?=[-=])/;
 
-  return prefix + joinDrawn(parts).replace(leading, String.raw`\$&`);
+  return prefix + joinDrawn(parts).replace(leading, "$&\\");
 }
 
 /**
