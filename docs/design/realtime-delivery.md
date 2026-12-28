@@ -32,7 +32,7 @@ What the same asymmetry makes impossible is **filling in the stream's contents o
 | Folding events (which event changes what, and how) | `src/features/<feature>/` |
 | Submission (Server Action → an idempotent POST in `adapters/server`) | `src/app/**/actions.ts` → `src/adapters/server/api/<resource>.ts` |
 | The place that adds the backend's origin to the CSP's `connect-src` | [`src/config/security-headers/security-headers.ts`](../../src/config/security-headers/security-headers.ts) |
-| The status → classification mapping (browser side) | `KIND_BY_STATUS` in [`src/adapters/client/http/request.ts`](../../src/adapters/client/http/request.ts) |
+| The status → classification mapping (browser side) | `KIND_BY_STATUS` in [`src/adapters/client/http/failure.ts`](../../src/adapters/client/http/failure.ts) |
 
 Where the binding to React goes can be derived from the dependency table. `capabilities` and `components` cannot import `adapters` (`DEPENDENCIES` in `architecture.ts`), and whether a stream is alive belongs to `adapters/client` as the state of a communication mechanism ([ADR 0009](../adr/0009-capabilities-kernel.md)). So the hook can go only in the feature or in `adapters/client`, and it binds in the same `useSyncExternalStore` shape as `use-media-query`.
 

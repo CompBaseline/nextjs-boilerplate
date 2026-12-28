@@ -85,6 +85,22 @@ current contents above it can still be read. The space left at the bottom of the
 When the screen is too short for the band, the band stops at the height of the screen and scrolls as a whole, so the confirm operation can
 always be reached.
 
+## The Notice of an Earlier Order
+
+**A notice appears above the content, and stays when the content cannot be read or the cart is empty.** It appears when an earlier order is
+not settled or when an order was stopped. When nothing is open, nothing is shown.
+
+| When | What it offers |
+| --- | --- |
+| The outcome of an earlier order is unknown | Checking its result, which says that the order goes through now if it had not, and starting over |
+| It can no longer be checked from here (23 hours have passed, or checking found that the cart had changed), or two tabs each left an unknown outcome | The purchase history, and starting over. It says that an order still being processed may not be listed yet |
+| An earlier order went through and the user has not seen it | The receipt |
+| Another tab completed an order after this screen was opened | Stopping, the purchase history, and ordering anyway, which says that it becomes one more order |
+| The person signed in has changed | Reloading |
+
+When an order was stopped, the notice says that this order was not sent, and receives focus when focus was on a button or on nothing.
+Stopping keeps what was entered.
+
 **When the chosen coupon is refused at confirmation**, the reason is shown next to the confirm operation and the order is not placed.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.

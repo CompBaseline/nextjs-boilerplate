@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
+
+import { readView } from "@/adapters/server/submission-record/submission-record";
+import { ContentBoundary } from "@/app/content-boundary";
+import { COUPON_BULK_ISSUE } from "@/app/recorded-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -7,13 +11,33 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { BulkIssuePageContent } from "@/features/admin/coupons/bulk-issue/page-content";
+import { BulkIssueRecord } from "@/features/admin/coupons/bulk-issue/ui/bulk-issue-record/bulk-issue-record";
 import { BulkIssueSkeleton } from "@/features/admin/coupons/bulk-issue/ui/skeleton/skeleton";
-import { bulkIssueCouponsAction } from "../actions";
+import { endBulkIssueAction, reserveBulkIssueAction, sendBulkIssueAction } from "../actions";
+
+const BULK_ISSUE_ACTIONS = {
+  reserve: reserveBulkIssueAction,
+  send: sendBulkIssueAction,
+  end: endBulkIssueAction,
+} as const;
 
 export const metadata: Metadata = {
   title: "クーポン一括発行",
   robots: { index: false, follow: false },
 };
+
+/** 一括発行の記録と、その内側に描く画面の中身。 */
+async function BulkIssueSubmission({ children }: { children: ReactNode }) {
+  return (
+    <BulkIssueRecord
+      actions={BULK_ISSUE_ACTIONS}
+      opened={await readView(COUPON_BULK_ISSUE)}
+      operation={COUPON_BULK_ISSUE.name}
+    >
+      {children}
+    </BulkIssueRecord>
+  );
+}
 
 export default function AdminBulkIssuePage() {
   return (
@@ -27,7 +51,13 @@ export default function AdminBulkIssuePage() {
         </div>
       </PageHeader>
       <Suspense fallback={<BulkIssueSkeleton />}>
-        <BulkIssuePageContent issueAction={bulkIssueCouponsAction} />
+        <BulkIssueSubmission>
+          <ContentBoundary>
+            <Suspense fallback={<BulkIssueSkeleton />}>
+              <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
+            </Suspense>
+          </ContentBoundary>
+        </BulkIssueSubmission>
       </Suspense>
     </ContentContainer>
   );

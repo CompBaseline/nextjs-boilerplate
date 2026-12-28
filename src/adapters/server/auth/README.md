@@ -30,6 +30,9 @@ does not go outside itself (what `startAuthorization` returns is a surface on th
 - The session storage format, and sealing and restoring it
 - Round trips with the IdP (Discovery / authorization request / token exchange), and assembling where to send the user (authorization, logout)
 - The entry point for definitive authorization (`verifySession()`), and the getter for the Bearer token
+- A value that stands for the person signed in (`identifyPerson()`). It is derived from the issuer verified at sign-in and the subject, because a
+  subject is unique only within its issuer. When the issuer cannot be read, the person is reported as unidentified; the configured issuer is not
+  used in its place
 
 ## What Does Not Belong Here
 

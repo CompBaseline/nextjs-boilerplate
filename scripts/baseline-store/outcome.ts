@@ -31,10 +31,16 @@ export type RetakeOutcomeInput = {
   readonly ids: string;
   /** ポインタを PR で入れる場合の、その PR の URL。直接 push した場合は空。 */
   readonly pointerPrUrl: string;
-  /** 画面の判定がまだ届いていないか。 */
-  readonly screensPending: boolean;
   /** この commit で E2E が一度も走っておらず、画面を撮り直す余地そのものが無かったか。 */
   readonly screensAbsent: boolean;
+  /** VRT が story の報告を残さず、story に差分があるか分からないか。 */
+  readonly storiesUnreported: boolean;
+  /** E2E が画面の報告を残さず、画面に差分があるか分からないか。 */
+  readonly screensUnreported: boolean;
+  /** E2E が落ちた原因が、画面の画像の差分ではなかったか。 */
+  readonly screensUnchanged: boolean;
+  /** VRT が落ちた原因が、story の画像の差分ではなかったか。 */
+  readonly storiesUnchanged: boolean;
   /** 作業ツリーが指すブランチ。 */
   readonly headRef: string;
   /** 撮り直した story の id をカンマで並べたもの。 */
@@ -196,12 +202,6 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
     blocks.push(...composeImageTable(input));
   }
 
-  if (input.screensPending) {
-    blocks.push(
-      "画面は E2E がまだ判定していないため撮り直していません。**ラベルは付けたままです** — E2E の完了に合わせて自動で撮り直します。",
-    );
-  }
-
   if (input.screensAbsent) {
     blocks.push(
       [
@@ -212,6 +212,32 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
         "",
         "このまま merge すると、画面の基準が古いまま release へ入り、**merge 後の全数で落ちます**。",
       ].join("\n"),
+    );
+  }
+
+  if (input.screensUnreported) {
+    blocks.push(
+      "⚠️ **E2E の実行に、画面の報告が残っていません。** 画面に差分があるかどうかは分からないため、画面の基準画像は撮り直していません。" +
+        "E2E の実行ログで原因を確認してください。直した後も画面の差分で落ちる場合は、`baseline-retake` ラベルを付けてから E2E を再実行してください。",
+    );
+  }
+
+  if (input.storiesUnreported) {
+    blocks.push(
+      "⚠️ **VRT の実行に、story の報告が残っていません。** story に差分があるかどうかは分からないため、story の基準画像は撮り直していません。" +
+        "VRT の実行ログで原因を確認してください。直した後も story の差分で落ちる場合は、`baseline-retake` ラベルを付けてから VRT を再実行してください。",
+    );
+  }
+
+  if (input.screensUnchanged) {
+    blocks.push(
+      "⚠️ **E2E の失敗は、画面の画像の差分ではありません。** 画面は撮り直していません。撮り直しでは直らないので、E2E のコメントで落ちた内容を確認してください。",
+    );
+  }
+
+  if (input.storiesUnchanged) {
+    blocks.push(
+      "⚠️ **VRT の失敗は、story の画像の差分ではありません。** story は撮り直していません。撮り直しでは直らないので、VRT のコメントで落ちた内容を確認してください。",
     );
   }
 

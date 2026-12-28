@@ -38,14 +38,18 @@ describe("failures", () => {
     ]);
   });
 
-  it("対応する job の無い sudo の例外を挙げる", () => {
-    expect(failures(CLEAN, [], ["vrt/capture"])).toEqual([
+  it("対応する job の無い宣言を、節の名前と一緒に挙げる", () => {
+    expect(failures(CLEAN, [], ["sudo の vrt/capture"])).toEqual([
       "❌ .github/egress.yaml: sudo の vrt/capture に合う job がありません。",
     ]);
   });
 
-  it("理由が重なれば、形・job・宣言・sudo の順にすべて挙げる", () => {
-    const messages = failures({ malformed: ["a.yaml:1"], missing: ["a/b"] }, ["c"], ["d/e"]);
+  it("理由が重なれば、形・job・workflow の宣言・job の宣言の順にすべて挙げる", () => {
+    const messages = failures(
+      { malformed: ["a.yaml:1"], missing: ["a/b"] },
+      ["c"],
+      ["jobs の d/e"],
+    );
 
     expect(messages).toHaveLength(4);
     expect(messages[0]).toContain("a.yaml:1");

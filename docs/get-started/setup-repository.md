@@ -56,7 +56,8 @@ To deliver from a branch other than `production`, change `PAGES_DELIVERY_BRANCH`
    tree ([0054](../adr/0054-security-operations.md)). Enabling it costs nothing
    (**in this repository the `dependency-review` check also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)
 3. **Confirm the required checks** — after running CI once, check that the `required_status_checks` of each protected-branch ruleset `make setup-repo` applied
-   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md))
+   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md)). `ci-gate` is the one that answers for the other checks.
+   **Until boilerplate-only material is stripped in step 4, it passes without reading them**, so confirm again after stripping that a failed check turns `ci-gate` red. <!-- boilerplate-only:line -->
 
 ### Choose how to keep PRs current before merging
 

@@ -10,11 +10,14 @@ import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
 import type { HeldCoupon } from "@/model/coupon/coupon";
 import { withScreenSpan } from "@/observability/render-span";
 
+import type { ClaimCouponActions } from "../form-state";
 import { ClaimForm } from "./ui/claim-form/claim-form";
 import { CouponList } from "./ui/coupon-list/coupon-list";
 
 /** `WalletView` の props。 */
 export type WalletViewProps = {
+  /** 受け取りを送る Server Action の組。 */
+  readonly actions: ClaimCouponActions;
   /** 保有クーポン。応答の順序のまま。 */
   readonly coupons: readonly HeldCoupon[];
   /** 状態を決める時刻。 */
@@ -24,7 +27,7 @@ export type WalletViewProps = {
 /** 受け取り欄を上に、保有一覧を下に置く保有クーポンの器。 */
 export const WalletView = withScreenSpan(
   "features/coupons/wallet/view",
-  ({ coupons, now }: WalletViewProps) => {
+  ({ actions, coupons, now }: WalletViewProps) => {
     return (
       <div className="flex flex-col gap-8">
         <Breadcrumb>
@@ -38,7 +41,7 @@ export const WalletView = withScreenSpan(
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        <ClaimForm />
+        <ClaimForm actions={actions} />
         <CouponList coupons={coupons} now={now} />
       </div>
     );

@@ -7,7 +7,8 @@ import { axe } from "vitest-axe";
 import { createAppError, findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
-const { readReferenceAmount, getMyPurchase, notFound } = vi.hoisted(() => ({
+const { readCompletionNotice, readReferenceAmount, getMyPurchase, notFound } = vi.hoisted(() => ({
+  readCompletionNotice: vi.fn(),
   readReferenceAmount: vi.fn(),
   getMyPurchase: vi.fn(),
   notFound: vi.fn(() => {
@@ -20,6 +21,7 @@ vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
   getMyPurchase,
 }));
 vi.mock("@/adapters/server/api/exchange-rates", () => ({ readReferenceAmount }));
+vi.mock("./completion-notice", () => ({ readCompletionNotice }));
 vi.mock("next/navigation", () => ({ notFound }));
 
 import { PURCHASE, TOTAL_REFERENCE } from "../checkout.fixture";
@@ -30,6 +32,7 @@ const searchParams = { [PURCHASE_PARAM]: PURCHASE.code };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readCompletionNotice.mockResolvedValue(null);
   getMyPurchase.mockResolvedValue(PURCHASE);
   readReferenceAmount.mockResolvedValue(TOTAL_REFERENCE);
 });
@@ -53,6 +56,13 @@ describe("CheckoutCompletePageContent", () => {
 
     expect(readReferenceAmount).toHaveBeenCalledWith(PURCHASE.totalAmount);
   });
+
+  it("見せる成立を、検索条件とこの購入から読む", async () => {
+    render(await CheckoutCompletePageContent({ searchParams }));
+
+    expect(readCompletionNotice).toHaveBeenCalledExactlyOnceWith(searchParams, PURCHASE.code);
+  });
+
   it("指し先が読めなければ見つからないにする", async () => {
     await expect(CheckoutCompletePageContent({ searchParams: {} })).rejects.toThrow(
       "NEXT_NOT_FOUND",

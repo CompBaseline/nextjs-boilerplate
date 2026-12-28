@@ -29,10 +29,15 @@ const FAILURE_MARK = "✘";
  * 撮り直しでは直らない失敗が出る置き場。
  *
  * @remarks
- * **3 つとも見ます。** 停止中の扱いと公開面はジャーニーと同じ落ち方をし、同じ直し方をします。
- * ジャーニーだけを名指しすると、残る 2 つの失敗が画素のずれと見分けられなくなります。
+ * **どれも見ます。** ほかの置き場はジャーニーと同じ落ち方をし、同じ直し方をします。
+ * ジャーニーだけを名指しすると、残りの失敗が画素のずれと見分けられなくなります。
  */
-const UNRETAKABLE_DIRECTORIES = ["e2e/journeys/", "e2e/maintenance/", "e2e/metadata/"] as const;
+const UNRETAKABLE_AREAS = [
+  { name: "ジャーニー", directory: "e2e/journeys/" },
+  { name: "二重の成立", directory: "e2e/submissions/" }, // sample:line
+  { name: "停止中の扱い", directory: "e2e/maintenance/" },
+  { name: "公開面", directory: "e2e/metadata/" },
+] as const;
 
 /** 画素の比較が落ちたときに Playwright が書く綴り。 */
 const PIXEL_PATTERN = /toHaveScreenshot|A snapshot doesn't exist|@screen-baselines/;
@@ -67,7 +72,9 @@ export function classifyFailure(log: string): FailureKinds {
 function isUnretakableLine(line: string): boolean {
   const marked = line.indexOf(FAILURE_MARK);
 
-  return marked !== -1 && UNRETAKABLE_DIRECTORIES.some((area) => line.includes(area, marked));
+  return (
+    marked !== -1 && UNRETAKABLE_AREAS.some(({ directory }) => line.includes(directory, marked))
+  );
 }
 
 const ARTIFACT_NOTE =
@@ -77,9 +84,13 @@ const UNDECLARED_NOTE = `### 画面の宣言が足りていません
 
 \`e2e/lib/screens.ts\` へ宣言を足してください。巡回の対象は build の出力から取り、宣言と突き合わせています。**撮り直しでは直りません。**`;
 
+const UNRETAKABLE_NAMES = UNRETAKABLE_AREAS.map(
+  ({ name, directory }) => `${name}（\`${directory}\`）`,
+).join("・");
+
 const UNRETAKABLE_NOTE = `### 撮り直しでは直らない失敗があります
 
-ジャーニー（\`e2e/journeys/\`）・停止中の扱い（\`e2e/maintenance/\`）・公開面（\`e2e/metadata/\`）のいずれかが落ちています。trace を開いて原因を特定してください。1 つの描画エンジンだけが落ちているなら、その engine 固有の挙動か実行環境のゆらぎです。落ちた検証を名指しで実行し直して切り分けてください。`;
+${UNRETAKABLE_NAMES}のいずれかが落ちています。trace を開いて原因を特定してください。1 つの描画エンジンだけが落ちているなら、その engine 固有の挙動か実行環境のゆらぎです。落ちた検証を名指しで実行し直して切り分けてください。`;
 
 const PIXEL_NOTE = `### 画面の見た目が基準画像と違います
 

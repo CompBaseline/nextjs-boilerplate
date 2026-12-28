@@ -1,0 +1,281 @@
+import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
+
+/** 案内から開く画面。 */
+export type NoticeLink = { readonly href: string; readonly label: string };
+
+/** 案内の文のうち、操作ごとに変わるもの。 */
+export type SubmissionWords = {
+  /** 操作の呼び名。「前の◯◯」の◯◯に入る。 */
+  readonly noun: string;
+  /** ここから確かめられないときに、確かめる先を示す文。 */
+  readonly whereToCheck: string;
+  /** 確かめる先の画面。操作に画面が無いか、同じ画面にあれば省く。 */
+  readonly history?: NoticeLink;
+  /** 確かめる先に、まだ出ないことがあるのを断る文。 */
+  readonly historyDelay?: string;
+  /** 送った内容と、いま送れる内容が違うときの文。 */
+  readonly contentChanged?: string;
+  /** 記録できないほど長い内容を断る文。 */
+  readonly contentTooLong: string;
+  /** 画面を開いた後に、別の画面で成立していたときの文と、それでも送る操作の文言。 */
+  readonly outdated?: { readonly title: string; readonly body: string; readonly proceed: string };
+  /** 控えを開く先。 */
+  readonly receiptLinkOf?: (receipt: string) => NoticeLink;
+  /** 別の相手への操作が片付いていないときの文と、その相手の画面。 */
+  readonly otherTarget?: {
+    readonly title: string;
+    readonly linkOf: (target: string) => NoticeLink;
+  };
+};
+
+/** 案内に置く操作。 */
+export type NoticeAction =
+  | { readonly kind: "confirm"; readonly label: string; readonly ref: string }
+  | { readonly kind: "end"; readonly label: string; readonly refs: readonly string[] }
+  | { readonly kind: "proceed" | "dismiss" | "reload"; readonly label: string }
+  | ({ readonly kind: "link" } & NoticeLink);
+
+/** 案内 1 つぶんの中身。 */
+export type NoticeContent = {
+  readonly tone: "default" | "warning";
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly actions: readonly NoticeAction[];
+  /** この案内が成立を伝えるなら、その操作の照合値。 */
+  readonly completedRef: string | null;
+};
+
+/** 案内の中身を決めるもの。 */
+export type NoticeSource = {
+  readonly view: SubmissionView | null;
+  readonly stop: SubmissionStop | null;
+  /** 止めたのが新しい送信か。前の操作を確かめる送り直しなら false。 */
+  readonly isNewSend: boolean;
+  readonly isPersonChanged: boolean;
+  /** 直前の、確かめるか終わらせる操作が失敗した文言。 */
+  readonly failure: string | null;
+  /** この画面が扱う操作の相手。 */
+  readonly target: string | null;
+};
+
+const RELOAD: NoticeAction = { kind: "reload", label: "読み込み直す" };
+const RESTART_LABEL = "確かめたので、新しく始める";
+
+/**
+ * 記録の状態と、止めた理由から、案内の中身を決める。
+ *
+ * @param source - 記録の状態と、止めた理由
+ * @param words - 操作ごとの文
+ * @returns 案内の中身。出すものが無ければ null
+ */
+export function noticeContentOf(
+  { view, stop, isNewSend, isPersonChanged, failure, target }: NoticeSource,
+  words: SubmissionWords,
+): NoticeContent | null {
+  if (isPersonChanged && stop !== "person-changed" && stop !== "person-unidentified") {
+    return warning(
+      ["ログインしている人が変わりました。", "画面を読み込み直してください。"],
+      [RELOAD],
+    );
+  }
+
+  const own = stop === null ? null : stopContentOf(stop, words);
+  if (own !== null) {
+    return stop === "already-completed" && view?.state === "completed"
+      ? { ...own, completedRef: view.ref }
+      : own;
+  }
+
+  const content = view === null ? null : viewContentOf(view, stop, target, words);
+
+  if (content === null) return failure === null ? null : warning([failure]);
+
+  const lines = failure === null ? content.lines : [...content.lines, failure];
+
+  return stop === null || !isNewSend
+    ? { ...content, lines }
+    : { ...content, lines: [...lines, `今回の${words.noun}は送っていません。`] };
+}
+
+/**
+ * 記録の状態によらず、止めた理由だけで決まる案内を組む。
+ *
+ * @param stop - 止めた理由
+ * @param words - 操作ごとの文
+ * @returns 案内の中身。記録の状態で決まる理由なら null
+ */
+function stopContentOf(stop: SubmissionStop, words: SubmissionWords): NoticeContent | null {
+  const { noun, outdated, history } = words;
+  const unsent = `今回の${noun}は送っていません。`;
+
+  switch (stop) {
+    case "person-changed":
+      return warning(
+        ["ログインしている人が変わったため、送っていません。", "画面を読み込み直してください。"],
+        [RELOAD],
+      );
+    case "person-unidentified":
+      return warning([
+        "ログインしている人を確かめられないため、送っていません。",
+        "ログインし直してください。",
+      ]);
+    case "record-missing":
+      return warning(
+        [
+          `送信の記録を確かめられないため、${unsent}`,
+          "画面を読み込み直して、もう一度お試しください。",
+        ],
+        [RELOAD],
+      );
+    case "already-completed":
+      return warning([`前の${noun}は、別の画面で成立しています。`, unsent]);
+    case "already-ended":
+      return warning([
+        `前の${noun}は、別の画面で終わらせています。`,
+        unsent,
+        "もう一度押すと、新しく送ります。",
+      ]);
+    case "outdated":
+      return outdated === undefined
+        ? null
+        : warning(
+            [outdated.title, outdated.body],
+            [
+              { kind: "dismiss", label: "やめる" },
+              ...linksOf(history),
+              { kind: "proceed", label: outdated.proceed },
+            ],
+          );
+    case "collided":
+      return warning([
+        "ほかの画面と同時に送ろうとしたため、送っていません。",
+        "もう一度お試しください。",
+      ]);
+    case "collided-with-completed":
+      return warning([
+        `別の画面で${noun}が成立しています。`,
+        unsent,
+        `もう一度押すと、もう 1 件の${noun}になります。`,
+      ]);
+    case "content-too-long":
+      return warning([words.contentTooLong, "入力を確かめてください。"]);
+    case "no-room":
+      return warning([
+        "結果を確認できていない操作が多いため、送れません。",
+        "先に、前の操作の結果を確かめてください。",
+      ]);
+    case "unsettled":
+    case "expired":
+    case "content-changed":
+      return null;
+  }
+}
+
+/**
+ * 記録の状態を伝える案内を組む。
+ *
+ * @param view - 記録の状態
+ * @param stop - 止めた理由
+ * @param target - この画面が扱う操作の相手
+ * @param words - 操作ごとの文
+ * @returns 案内の中身。伝える状態が無ければ null
+ */
+function viewContentOf(
+  view: SubmissionView,
+  stop: SubmissionStop | null,
+  target: string | null,
+  words: SubmissionWords,
+): NoticeContent | null {
+  const { noun, history, whereToCheck, historyDelay } = words;
+  /**
+   * 前の操作を終わらせて、新しく始める操作を作る。
+   *
+   * @param refs - 終わらせる操作の照合値
+   * @returns 案内に出す操作
+   */
+  const restart = (refs: readonly string[]): NoticeAction => ({
+    kind: "end",
+    label: RESTART_LABEL,
+    refs,
+  });
+  const elsewhere = [whereToCheck, ...(historyDelay === undefined ? [] : [historyDelay])];
+
+  switch (view.state) {
+    case "none":
+      return null;
+    case "completed":
+      return {
+        tone: "default",
+        title: `前の${noun}は成立しています。`,
+        lines: [],
+        actions: linksOf(view.receipt === null ? undefined : words.receiptLinkOf?.(view.receipt)),
+        completedRef: view.ref,
+      };
+    case "parallel":
+      return warning(
+        [
+          `2 つの画面から${noun}を送ろうとして、どちらの結果も確認できていません。`,
+          "ここからは確かめられません。",
+          ...elsewhere,
+        ],
+        [...linksOf(history), restart(view.refs)],
+      );
+    case "sent": {
+      const { ref } = view;
+      const unknown = `前の${noun}の結果を確認できていません。`;
+
+      if (view.target !== null && view.target !== target && words.otherTarget !== undefined) {
+        const { title, linkOf } = words.otherTarget;
+
+        return warning([title], [...linksOf(linkOf(view.target)), restart([ref])]);
+      }
+
+      if (stop === "content-changed" && words.contentChanged !== undefined) {
+        return warning(
+          [unknown, words.contentChanged, ...elsewhere],
+          [...linksOf(history), restart([ref])],
+        );
+      }
+
+      if (view.expired) {
+        return warning(
+          [unknown, "時間がたったため、ここからは確かめられません。", ...elsewhere],
+          [...linksOf(history), restart([ref])],
+        );
+      }
+
+      return warning(
+        [
+          unknown,
+          `確かめると、前の${noun}が成立していなかった場合は、ここで成立します。`,
+          ...(historyDelay === undefined ? [] : [historyDelay]),
+        ],
+        [{ kind: "confirm", label: `前の${noun}の結果を確かめる`, ref }, restart([ref])],
+      );
+    }
+  }
+}
+
+/**
+ * 注意として見せる案内を組む。
+ *
+ * @param sentences - 文。先頭を見出しにする
+ * @param actions - 置く操作
+ * @returns 案内の中身
+ */
+function warning(
+  [title, ...lines]: readonly [string, ...string[]],
+  actions: readonly NoticeAction[] = [],
+): NoticeContent {
+  return { tone: "warning", title, lines, actions, completedRef: null };
+}
+
+/**
+ * 画面を開く操作を組む。
+ *
+ * @param link - 開く画面
+ * @returns 操作。画面が無ければ空
+ */
+function linksOf(link: NoticeLink | undefined): readonly NoticeAction[] {
+  return link === undefined ? [] : [{ kind: "link", ...link }];
+}

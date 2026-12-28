@@ -20,10 +20,10 @@ function room(): string {
 function runTool(
   tool: string,
   env: Readonly<Record<string, string>>,
-  cwd = process.cwd(),
+  { cwd = process.cwd(), args = [] }: { cwd?: string; args?: readonly string[] } = {},
 ): Promise<Result> {
   return new Promise((settle, reject) => {
-    const child = spawn(resolve("node_modules/.bin/tsx"), [resolve("scripts", tool)], {
+    const child = spawn(resolve("node_modules/.bin/tsx"), [resolve("scripts", tool), ...args], {
       cwd,
       env: { NODE_ENV: "test", PATH: process.env["PATH"], ...env },
     });
@@ -42,15 +42,21 @@ function runTool(
 describe("static-checks の終了コード", () => {
   const steps = (overrides: Readonly<Record<string, unknown>> = {}): string =>
     JSON.stringify({
-      ...Object.fromEntries(CHECKS.map(({ id }) => [id, { outcome: "success", outputs: {} }])),
+      ...Object.fromEntries(
+        CHECKS.static.map(({ id }) => [id, { outcome: "success", outputs: {} }]),
+      ),
       ...overrides,
     });
-  const check = (input: string, logs: string): Promise<Result> =>
-    runTool("static-checks", {
-      STEPS: input,
-      LOGS: logs,
-      GITHUB_STEP_SUMMARY: join(logs, "summary.md"),
-    });
+  const check = (
+    input: string,
+    logs: string,
+    args: readonly string[] = ["static"],
+  ): Promise<Result> =>
+    runTool(
+      "static-checks",
+      { STEPS: input, LOGS: logs, GITHUB_STEP_SUMMARY: join(logs, "summary.md") },
+      { args },
+    );
 
   it("全部通っていれば 0 で終え、投稿する本文を残す", async () => {
     const logs = room();
@@ -79,6 +85,19 @@ describe("static-checks の終了コード", () => {
 
   it("結論を読めなければ 2 で終える", async () => {
     expect((await check("", room())).status).toBe(2);
+  });
+
+  it.each([{ args: [] }, { args: ["report"] }])(
+    "検査の一覧を持つ job を渡さなければ 2 で終える: $args",
+    async ({ args }) => {
+      expect((await check(steps(), room(), args)).status).toBe(2);
+    },
+  );
+
+  it("渡した job の検査で照合する", async () => {
+    const result = await check(steps(), room(), ["app-build"]);
+
+    expect(result.output).toContain("通っていない検査: build、render-mode、bundle-budget、smoke");
   });
 });
 
@@ -171,6 +190,7 @@ describe("required-check-lint の終了コード", () => {
       cpSync(path, join(root, path), { recursive: true });
     }
     const gate = `    name: ci-gate\n    needs: ${needs}\n`;
+    rmSync(join(root, ".github/workflows/ci.yaml"));
     writeFileSync(
       join(root, ".github/workflows/zz-gate.yaml"),
       `on:\n  pull_request:\njobs:\n  first: {}\n  second:\n    name: Second\n  gate:\n${gate}`,
@@ -179,11 +199,13 @@ describe("required-check-lint の終了コード", () => {
   }
 
   it("gate が全部の job を待っていれば 0 で終える", async () => {
-    expect((await runTool("required-check-lint", {}, tree("[first, second]"))).status).toBe(0);
+    expect(
+      (await runTool("required-check-lint", {}, { cwd: tree("[first, second]") })).status,
+    ).toBe(0);
   });
 
   it("gate が待ち漏らしていれば、その job を挙げて 1 で終える", async () => {
-    expect(await runTool("required-check-lint", {}, tree("[first]"))).toEqual({
+    expect(await runTool("required-check-lint", {}, { cwd: tree("[first]") })).toEqual({
       status: 1,
       output: expect.stringContaining("second"),
     });

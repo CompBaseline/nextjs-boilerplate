@@ -8,8 +8,11 @@ const BASE: RetakeOutcomeInput = {
   count: "1",
   ids: "home",
   pointerPrUrl: "",
-  screensPending: false,
   screensAbsent: false,
+  storiesUnreported: false,
+  screensUnreported: false,
+  screensUnchanged: false,
+  storiesUnchanged: false,
   headRef: "release/v0.6.0",
   stories: "",
   screens: "home",
@@ -177,12 +180,6 @@ describe("composeRetakeOutcome", () => {
     expect(outcome).toContain("**上のポインタ PR に**");
   });
 
-  it("画面の判定が届いていなければ、撮っていないことを書く", () => {
-    expect(composeRetakeOutcome({ ...BASE, screensPending: true })).toContain(
-      "画面は E2E がまだ判定していないため撮り直していません。",
-    );
-  });
-
   it("E2E が走っていなければ、画面が古いまま残ることと次の一手を書く", () => {
     const outcome = composeRetakeOutcome({ ...BASE, screensAbsent: true });
 
@@ -195,6 +192,25 @@ describe("composeRetakeOutcome", () => {
 
   it("E2E が走っていれば、走っていないときの断りを出さない", () => {
     expect(composeRetakeOutcome(BASE)).not.toContain("E2E が走っていないため");
+  });
+
+  it.each([
+    {
+      state: { screensUnreported: true, screens: "", stories: "a" },
+      text: "画面に差分があるかどうかは分からない",
+    },
+    { state: { storiesUnreported: true }, text: "story に差分があるかどうかは分からない" },
+    {
+      state: { screensUnchanged: true, screens: "", stories: "a" },
+      text: "**E2E の失敗は、画面の画像の差分ではありません。**",
+    },
+    {
+      state: { storiesUnchanged: true },
+      text: "**VRT の失敗は、story の画像の差分ではありません。**",
+    },
+  ])("$state なら、撮っていない側の理由を書く", ({ state, text }) => {
+    expect(composeRetakeOutcome(BASE)).not.toContain(text);
+    expect(composeRetakeOutcome({ ...BASE, ...state })).toContain(text);
   });
 
   it("動いた画像が無ければ、表を出さない", () => {

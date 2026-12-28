@@ -2,24 +2,13 @@
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-import type { PlaceOrderFormState } from "../form-state";
-
-const { placeOrderAction } = vi.hoisted(() => ({
-  placeOrderAction:
-    vi.fn<(previous: PlaceOrderFormState, formData: FormData) => Promise<PlaceOrderFormState>>(),
-}));
-
-vi.mock("../actions", () => ({ placeOrderAction }));
-
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import type { Cart } from "@/model/cart/cart";
 import type { CartCoupon } from "@/model/coupon/coupon";
 import { formatMoney } from "@/model/money";
-
 import {
   CART_COUPONS,
   EMPTY_CART,
@@ -29,7 +18,8 @@ import {
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
 import { COUPON_ID_FIELD } from "../form-fields";
-import { PlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
+import type { PlaceOrderFormState } from "../form-state";
+import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
 import { CheckoutConfirmView } from "./view";
 
 const REJECTED_FORM_ERROR = "選んだクーポンを使えなかったため、注文は確定していません。";
@@ -56,7 +46,7 @@ function stopped(): PlaceOrderFormState {
 
 /** 結果の定まらない失敗の後に、送り直しが違いで止まったところまで進める。 */
 async function stopWhileOutcomeOpen() {
-  placeOrderAction
+  placeOrderAnswer
     .mockResolvedValueOnce(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     )
@@ -69,14 +59,14 @@ async function stopWhileOutcomeOpen() {
 
 function viewOf(cart: Cart, coupons: readonly CartCoupon[] | null) {
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <CheckoutConfirmView
         cart={cart}
         coupons={coupons}
         profile={PROFILE}
         reference={SUBTOTAL_REFERENCE}
       />
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 
@@ -121,8 +111,8 @@ function bandSubmit(): HTMLElement {
 let settle = () => {};
 
 beforeEach(() => {
-  placeOrderAction.mockReset();
-  placeOrderAction.mockResolvedValue(idleActionState());
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
 });
 
 afterEach(async () => {
@@ -153,7 +143,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("片方の姿から送った失敗を、もう片方の姿も出す", async () => {
-    placeOrderAction.mockResolvedValue(failedActionState({ formError: "在庫が変わりました。" }));
+    placeOrderAnswer.mockResolvedValue(failedActionState({ formError: "在庫が変わりました。" }));
 
     renderView();
     const aside = screen.getByRole("complementary", { name: "お支払い金額" });
@@ -184,7 +174,7 @@ describe("CheckoutConfirmView", () => {
     await userEvent.click(couponRadio(coupon));
     await userEvent.click(asideSubmit());
 
-    expect(placeOrderAction.mock.calls.at(-1)?.[1].get(COUPON_ID_FIELD)).toBe(coupon.id);
+    expect(placeOrderAnswer.mock.calls.at(-1)?.[0].get(COUPON_ID_FIELD)).toBe(coupon.id);
   });
 
   it("選んだクーポンを、下端の帯の確定からも送る", async () => {
@@ -194,7 +184,7 @@ describe("CheckoutConfirmView", () => {
     await userEvent.click(couponRadio(coupon));
     await userEvent.click(bandSubmit());
 
-    expect(placeOrderAction.mock.calls.at(-1)?.[1].get(COUPON_ID_FIELD)).toBe(coupon.id);
+    expect(placeOrderAnswer.mock.calls.at(-1)?.[0].get(COUPON_ID_FIELD)).toBe(coupon.id);
   });
 
   it("選んだクーポンの値引きの見込みを、脇と下端の帯の両方に出す", async () => {
@@ -214,7 +204,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("クーポンが拒まれて候補が無くなったら欄を外し、理由は確定の隣に残す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: REJECTED_FORM_ERROR,
         fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
@@ -249,7 +239,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("結果の定まらない失敗の後に候補が無くなったら、見出しと選び直せない理由の文だけを残す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -266,7 +256,7 @@ describe("CheckoutConfirmView", () => {
 
   it("結果の定まらない失敗の後に候補が無くなっても、選んでいたクーポンを次の確定に載せ、見込みの行は外す", async () => {
     const coupon = couponAt(0);
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -280,8 +270,8 @@ describe("CheckoutConfirmView", () => {
 
     await userEvent.click(asideSubmit());
 
-    expect(placeOrderAction).toHaveBeenCalledTimes(2);
-    expect(placeOrderAction.mock.calls.at(-1)?.[1].get(COUPON_ID_FIELD)).toBe(coupon.id);
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+    expect(placeOrderAnswer.mock.calls.at(-1)?.[0].get(COUPON_ID_FIELD)).toBe(coupon.id);
   });
 
   // ----- 使えるクーポンを読めなかったとき -----
@@ -295,7 +285,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("確定の結果が定まらないあいだに読めなくなったら、使わずに注文できるとは言わない", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -310,7 +300,7 @@ describe("CheckoutConfirmView", () => {
 
   it("結果の定まらない失敗の後に候補を読めなくなっても、選んでいたクーポンを次の確定に載せる", async () => {
     const coupon = couponAt(0);
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -321,14 +311,14 @@ describe("CheckoutConfirmView", () => {
     rerender(viewOf(ORDERABLE_CART, null));
     await userEvent.click(asideSubmit());
 
-    expect(placeOrderAction).toHaveBeenCalledTimes(2);
-    expect(placeOrderAction.mock.calls[1]?.[1].getAll(COUPON_ID_FIELD)).toEqual([coupon.id]);
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+    expect(placeOrderAnswer.mock.calls[1]?.[0].getAll(COUPON_ID_FIELD)).toEqual([coupon.id]);
   });
 
   // ----- 確かめを開いて確定したとき -----
   it("確かめから Enter で確定して止まり、値上がりの印も消えたら、残った画面の理由へ focus を移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
     settle = () => response.resolve(stopped());
 
     const { rerender } = renderView(PARTIALLY_ORDERABLE_CART);
@@ -341,7 +331,7 @@ describe("CheckoutConfirmView", () => {
       rerender(viewOf(ORDERABLE_CART, []));
     });
 
-    expect(placeOrderAction).toHaveBeenCalledOnce();
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(document.activeElement).toHaveTextContent(/^注文の内容が変わりました/),
@@ -349,7 +339,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("確かめの中で失敗したら、理由は中だけに出し、閉じたら脇と下端の両方に出す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -367,7 +357,7 @@ describe("CheckoutConfirmView", () => {
   });
 
   it("確かめを開いたまま値上がりの印が消えても、その後の失敗を脇と下端の両方に出す", async () => {
-    placeOrderAction.mockResolvedValue(
+    placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: UNAVAILABLE_FORM_ERROR, kind: ErrorKind.UNAVAILABLE }),
     );
 
@@ -385,7 +375,7 @@ describe("CheckoutConfirmView", () => {
   // ----- 買える商品が無くなったとき -----
   it("違いで止まり、買える商品が無くなって押したボタンが使えなくなったら、理由へ focus を移す", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
-    placeOrderAction.mockReturnValue(response.promise);
+    placeOrderAnswer.mockReturnValue(response.promise);
     settle = () => response.resolve(stopped());
 
     const { rerender } = renderView(ORDERABLE_CART);
@@ -441,7 +431,7 @@ describe("CheckoutConfirmView", () => {
 
   // ----- カートが空のとき -----
   it("確定が違いで止まってカートが空になったら、理由と無くなった商品を、空であることの上に出す", async () => {
-    placeOrderAction.mockResolvedValue({
+    placeOrderAnswer.mockResolvedValue({
       status: "error",
       formError: "変わりました",
       contentChanged: true,
