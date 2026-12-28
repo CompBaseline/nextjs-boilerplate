@@ -6,6 +6,8 @@ const RAW = {
   id: 11,
   workflow_id: 7,
   run_number: 3,
+  check_suite_id: 21,
+  event: "pull_request",
   created_at: "2026-01-01T00:00:10Z",
   name: "Lint",
   path: ".github/workflows/lint.yaml",
@@ -23,6 +25,8 @@ function run(id: number): Run {
     id,
     workflowId: 7,
     runNumber: id,
+    suiteId: id + 100,
+    event: "pull_request",
     createdAt: 0,
     name: "Lint",
     path: ".github/workflows/lint.yaml",
@@ -42,6 +46,8 @@ describe("parseRunsPage", () => {
           id: 11,
           workflowId: 7,
           runNumber: 3,
+          suiteId: 21,
+          event: "pull_request",
           createdAt: Date.UTC(2026, 0, 1, 0, 0, 10),
           name: "Lint",
           path: ".github/workflows/lint.yaml",
@@ -76,6 +82,8 @@ describe("parseRunsPage", () => {
     ["id が無い", page({ ...RAW, id: undefined }), "id が数として読めません"],
     ["workflow の id が無い", page({ ...RAW, workflow_id: undefined }), "workflow_id が数"],
     ["実行の番号が無い", page({ ...RAW, run_number: undefined }), "run_number が数"],
+    ["check suite が無い", page({ ...RAW, check_suite_id: undefined }), "check_suite_id が数"],
+    ["起動した出来事が無い", page({ ...RAW, event: undefined }), "event が文字列"],
     ["作られた時刻が無い", page({ ...RAW, created_at: undefined }), "created_at が文字列"],
     ["作られた時刻が読めない", page({ ...RAW, created_at: "昨日" }), "created_at が時刻"],
     ["状態が無い", page({ ...RAW, status: undefined }), "status が文字列"],
@@ -101,6 +109,16 @@ describe("assembleRuns", () => {
       kind: "complete",
       runs: [run(3), run(2), run(1)],
       self: run(1),
+      suiteIds: new Set([103, 102, 101]),
+    });
+  });
+
+  it("PR 以外で起動した実行は、check suite だけを残す", () => {
+    const pushed: Run = { ...run(2), event: "push" };
+
+    expect(assembleRuns([{ total: 2, runs: [run(1), pushed] }], 1)).toMatchObject({
+      runs: [run(1)],
+      suiteIds: new Set([101, 102]),
     });
   });
 

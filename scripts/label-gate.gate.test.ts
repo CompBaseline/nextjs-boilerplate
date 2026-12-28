@@ -78,6 +78,7 @@ describe("label-gate.yaml", () => {
     expect(gate(waiting).permissions).toEqual({
       contents: "read",
       actions: "read",
+      checks: "read",
       "pull-requests": "read",
     });
   });

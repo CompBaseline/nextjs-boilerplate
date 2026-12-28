@@ -10,6 +10,8 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    suiteId: 1,
+    event: "pull_request",
     createdAt: 0,
     name: "Lint",
     path: ".github/workflows/lint.yaml",

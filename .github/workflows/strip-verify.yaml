@@ -138,8 +138,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      # Reads the run list that the stripped `ci-gate` judges.
+      # Read the two lists that the stripped `ci-gate` judges.
       actions: read
+      checks: read
 
     steps:
       - name: Harden the runner
@@ -247,8 +248,8 @@ jobs:
       - name: Lint the workflows of the stripped tree
         run: make actionlint actions-required-check-lint actions-zizmor
 
-      # The stripped `ci-gate` never runs here. This shows that it can read the real list.
-      - name: Read the run list as the stripped gate does
+      # The stripped `ci-gate` never runs here. This shows that it can read the real lists.
+      - name: Read the lists as the stripped gate does
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

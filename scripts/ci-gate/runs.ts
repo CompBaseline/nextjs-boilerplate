@@ -5,6 +5,10 @@ export type Run = {
   readonly id: number;
   readonly workflowId: number;
   readonly runNumber: number;
+  /** この実行の結果をまとめる check suite の id。 */
+  readonly suiteId: number;
+  /** 起動した出来事。 */
+  readonly event: string;
   /** 作られた時刻。再実行しても変わらない。 */
   readonly createdAt: number;
   readonly name: string;
@@ -49,6 +53,8 @@ function parseRun(value: unknown): Run {
     id: asNumber(run["id"], "id"),
     workflowId: asNumber(run["workflow_id"], "workflow_id"),
     runNumber: asNumber(run["run_number"], "run_number"),
+    suiteId: asNumber(run["check_suite_id"], "check_suite_id"),
+    event: asString(run["event"], "event"),
     createdAt: asTime(run["created_at"], "created_at"),
     name: typeof run["name"] === "string" ? run["name"] : path,
     path,
@@ -64,7 +70,14 @@ function parseRun(value: unknown): Run {
 
 /** ページを 1 つの一覧にまとめた結果。 */
 export type Listing =
-  | { readonly kind: "complete"; readonly runs: readonly Run[]; readonly self: Run }
+  | {
+      readonly kind: "complete";
+      /** `pull_request` で起動した実行。 */
+      readonly runs: readonly Run[];
+      readonly self: Run;
+      /** 何で起動したかによらず、一覧にある実行の全部の check suite。 */
+      readonly suiteIds: ReadonlySet<number>;
+    }
   | { readonly kind: "inconsistent"; readonly reason: string };
 
 /**
@@ -91,5 +104,10 @@ export function assembleRuns(pages: readonly RunsPage[], selfId: number): Listin
   const self = runs.find(({ id }) => id === selfId);
   return self === undefined
     ? inconsistent("一覧に、この gate の実行がありません")
-    : { kind: "complete", runs, self };
+    : {
+        kind: "complete",
+        runs: runs.filter(({ event }) => event === "pull_request"),
+        self,
+        suiteIds: new Set(runs.map(({ suiteId }) => suiteId)),
+      };
 }

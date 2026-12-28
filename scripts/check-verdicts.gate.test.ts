@@ -114,6 +114,8 @@ describe("ci-gate の終了コード", () => {
     id,
     workflow_id: id,
     run_number: 1,
+    check_suite_id: id,
+    event: "pull_request",
     created_at: "2026-01-01T00:00:00Z",
     name: `workflow ${id}`,
     path: `.github/workflows/w${id}.yaml`,
@@ -122,11 +124,11 @@ describe("ci-gate の終了コード", () => {
     pull_requests: [{ number: 42 }],
   });
 
-  const LISTING =
-    "/repos/owner/name/actions/runs?head_sha=abc&event=pull_request&per_page=100&page=1";
+  const LISTING = "/repos/owner/name/actions/runs?head_sha=abc&per_page=100&page=1";
   const NEWER =
     "/repos/owner/name/actions/workflows/1/runs?branch=feature%2Fx&event=pull_request&per_page=100";
 
+  const SUITES = "/repos/owner/name/commits/abc/check-suites?per_page=100&page=1";
   const LABELS = "/repos/owner/name/issues/42/labels?per_page=100";
   const EVENTS = "/repos/owner/name/issues/42/events?per_page=100&page=1";
 
@@ -135,10 +137,16 @@ describe("ci-gate の終了コード", () => {
     workflow_runs: runs,
   });
 
+  const suites = (...runs: Readonly<Record<string, unknown>>[]): unknown => ({
+    total_count: runs.length,
+    check_suites: runs.map((entry) => ({ ...entry, app: { slug: "github-actions" } })),
+  });
+
   const gate = (result: string, conclusion: string): Promise<Served> =>
     serve(
       new Map([
         [LISTING, page(run(1, null), run(2, conclusion))],
+        [SUITES, suites(run(1, null), run(2, conclusion))],
         [NEWER, page(run(1, null))],
       ]),
       { NEEDS: JSON.stringify({ static: { result } }) },
@@ -165,6 +173,7 @@ describe("ci-gate の終了コード", () => {
             path: ".github/workflows/a11y.yaml",
           }),
         ],
+        [SUITES, suites(run(1, null), run(2, conclusion))],
       ]),
       {},
       ["--labels"],
@@ -209,7 +218,7 @@ describe("ci-gate の終了コード", () => {
     expect(await gate("success", "success")).toEqual({
       status: 0,
       output: expect.stringContaining("ほかの workflow 1 件は通っています"),
-      urls: [LISTING, NEWER, LISTING],
+      urls: [LISTING, SUITES, NEWER, LISTING, SUITES],
     });
   });
 
@@ -239,7 +248,7 @@ describe("ci-gate の終了コード", () => {
     expect(await labelGate("success")).toEqual({
       status: 0,
       output: expect.stringContaining("頼まれた計測は通っています: run-a11y"),
-      urls: [LABELS, EVENTS, LISTING, LABELS, EVENTS, LISTING],
+      urls: [LABELS, EVENTS, LISTING, SUITES, LABELS, EVENTS, LISTING, SUITES],
     });
   });
 
@@ -252,12 +261,15 @@ describe("ci-gate の終了コード", () => {
   });
 
   it("一覧を読むだけの起動は、落ちた workflow があっても 0 で終える", async () => {
-    const answers = new Map([[LISTING, page(run(1, null), run(2, "failure"))]]);
+    const answers = new Map([
+      [LISTING, page(run(1, null), run(2, "failure"))],
+      [SUITES, suites(run(1, null), run(2, "failure"))],
+    ]);
 
     expect(await serve(answers, {}, ["--once"])).toEqual({
       status: 0,
-      output: expect.stringContaining("同じ head の実行 2 件を読めました"),
-      urls: [LISTING],
+      output: expect.stringContaining("同じ head の実行 2 件と check suite 2 件を読めました"),
+      urls: [LISTING, SUITES],
     });
   });
 

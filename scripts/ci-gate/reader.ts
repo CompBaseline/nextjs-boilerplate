@@ -1,6 +1,7 @@
 import { errorMessage } from "../lib/error-message.ts";
 import { pollInterval, requestedPause } from "./pace.ts";
 import { assembleRuns, type Listing, parseRunsPage, type Run, type RunsPage } from "./runs.ts";
+import { findMismatches, parseSuitesPage, type Suite } from "./suites.ts";
 
 export const PAGE_SIZE = 100;
 
@@ -49,20 +50,22 @@ export type Session = {
 };
 
 /**
- * 同じ head の実行の一覧を、欠けの無い形で読む。
+ * 結論に使う 2 つの一覧を読む。
  *
  * @param subject - 答える対象
  * @param ports - 外との受け渡し
  * @param deadline - 諦める時刻
- * @returns 一覧と、その中のこの gate の実行
- * @throws 読み直しても揃わないとき
+ * @returns 一覧にある実行と、GitHub Actions の check suite
+ * @throws 読めないとき
  */
-export function readRuns(
+export async function readLists(
   subject: Pick<Subject, "headSha" | "runId">,
   ports: Ports,
   deadline: number,
-): Promise<CompleteListing> {
-  return readCompleteListing(subject, { ports, deadline, resumeAt: 0 });
+): Promise<{ readonly runs: readonly Run[]; readonly suites: readonly Suite[] }> {
+  const session: Session = { ports, deadline, resumeAt: 0 };
+  const { runs } = await readCompleteListing(subject, session);
+  return { runs, suites: await untilRead(() => readSuites(subject.headSha, session), session) };
 }
 
 /**
@@ -89,6 +92,46 @@ export async function readCompleteListing(
   }
 
   throw new Undecided(reason);
+}
+
+/**
+ * 緑にする前に、実行の一覧を check suite の一覧と突き合わせる。
+ *
+ * @param headSha - PR の head
+ * @param listing - 結論を出した一覧
+ * @param judged - 結論に使った実行
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns 食い違いごとの 1 行。無ければ空
+ * @throws 時間切れのとき、読めないとき
+ */
+export async function readMismatches(
+  headSha: string,
+  { self, suiteIds }: CompleteListing,
+  judged: readonly Run[],
+  session: Session,
+): Promise<string[]> {
+  const suites = await untilRead(() => readSuites(headSha, session), session);
+  return findMismatches(suites, suiteIds, [...judged, self]);
+}
+
+/**
+ * check suite の一覧の全部のページを読む。
+ *
+ * @param headSha - PR の head
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns GitHub Actions の check suite。途中で待ったときは null
+ * @throws 時間切れのとき、読み直しても直らない失敗のとき、応答が読めないとき
+ */
+async function readSuites(headSha: string, session: Session): Promise<Suite[] | null> {
+  const suites: Suite[] = [];
+  const path = `/commits/${encodeURIComponent(headSha)}/check-suites?per_page=${PAGE_SIZE}`;
+
+  for (let page = 1; ; page += 1) {
+    const read = await readPage(`${path}&page=${page}`, parseSuitesPage, session);
+    if (read === null) return null;
+    suites.push(...read.suites);
+    if (read.size === 0 || page * PAGE_SIZE >= read.total) return suites;
+  }
 }
 
 /**
@@ -124,7 +167,7 @@ export async function untilRead<T>(read: () => Promise<T | null>, session: Sessi
  */
 async function readPages(headSha: string, session: Session): Promise<RunsPage[] | null> {
   const pages: RunsPage[] = [];
-  const query = `head_sha=${encodeURIComponent(headSha)}&event=pull_request&per_page=${PAGE_SIZE}`;
+  const query = `head_sha=${encodeURIComponent(headSha)}&per_page=${PAGE_SIZE}`;
 
   for (let page = 1; ; page += 1) {
     const read = await readPage(`/actions/runs?${query}&page=${page}`, parseRunsPage, session);

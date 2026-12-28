@@ -57,6 +57,6 @@ describe("Strip Verify が剥がした木の workflow に行う検査", () => {
     expect(read).toBeGreaterThan(strip);
     expect(steps[read]?.if).toBe("github.event_name == 'pull_request'");
     expect(steps[read]?.env?.["HEAD_SHA"]).toBe(`\${{ github.event.pull_request.head.sha }}`);
-    expect(job?.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(job?.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
   });
 });

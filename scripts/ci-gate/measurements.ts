@@ -49,6 +49,17 @@ export function wasAsked({ attached, since }: MeasurementRequest): boolean {
 }
 
 /**
+ * 計測の実行だけを取り出す。
+ *
+ * @param runs - 実行の一覧
+ * @returns ラベルが始める workflow の実行
+ */
+export function onlyMeasurements(runs: readonly Run[]): Run[] {
+  const workflows = new Set(MEASUREMENTS.values());
+  return runs.filter(({ path }) => workflows.has(path.replace(/@.*$/, "")));
+}
+
+/**
  * PR に付いているラベルの名前を読む。
  *
  * @param body - GitHub の応答の本文

@@ -7,8 +7,9 @@ import {
   fingerprint,
   pause,
   readCompleteListing,
+  readLists,
+  readMismatches,
   readPage,
-  readRuns,
   type Session,
   Undecided,
   untilRead,
@@ -23,6 +24,8 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    suiteId: 1,
+    event: "pull_request",
     createdAt: 0,
     name: "Lint",
     path: ".github/workflows/lint.yaml",
@@ -37,6 +40,8 @@ function raw(id: number): Record<string, unknown> {
     id,
     workflow_id: 7,
     run_number: 1,
+    check_suite_id: id,
+    event: "pull_request",
     created_at: "2026-01-01T00:00:00Z",
     path: ".github/workflows/lint.yaml",
     status: "in_progress",
@@ -104,17 +109,24 @@ describe("Undecided", () => {
   });
 });
 
-describe("readRuns", () => {
+describe("readLists", () => {
   // --- 正常系 -------------------------------------------------------
 
   it("揃わない一覧は、読み直す", async () => {
-    const { ports, paths } = world(listing(2, 100), listing(2), listing(2, 100, 1));
+    const suite = { id: 5, status: "queued", app: { slug: "github-actions" } };
+    const { ports, paths } = world(
+      listing(2, 100),
+      listing(2),
+      listing(2, 100, 1),
+      response(200, { total_count: 1, check_suites: [suite] }),
+    );
 
-    await expect(readRuns(SUBJECT, ports, DEADLINE)).resolves.toMatchObject({
-      self: { id: 100 },
+    await expect(readLists(SUBJECT, ports, DEADLINE)).resolves.toMatchObject({
       runs: [{ id: 100 }, { id: 1 }],
+      suites: [{ id: 5, conclusion: null }],
     });
-    expect(paths[0]).toBe("/actions/runs?head_sha=a%2Fb&event=pull_request&per_page=100&page=1");
+    expect(paths[0]).toBe("/actions/runs?head_sha=a%2Fb&per_page=100&page=1");
+    expect(paths.at(-1)).toBe("/commits/a%2Fb/check-suites?per_page=100&page=1");
   });
 
   // --- 異常系 -------------------------------------------------------
@@ -122,7 +134,7 @@ describe("readRuns", () => {
   it("渡した期限を越えていれば、読まずに諦める", async () => {
     const { ports, paths } = world(listing(1, 100));
 
-    await expect(readRuns(SUBJECT, ports, -1)).rejects.toThrow("時間切れです");
+    await expect(readLists(SUBJECT, ports, -1)).rejects.toThrow("時間切れです");
     expect(paths).toEqual([]);
   });
 });
@@ -149,6 +161,69 @@ describe("readCompleteListing", () => {
     );
     expect(session.paths).toHaveLength(3);
     expect(session.slept).toEqual([20_000, 20_000]);
+  });
+});
+
+describe("readMismatches", () => {
+  const self = run({ id: 100, suiteId: 100, conclusion: null });
+  const found = { kind: "complete", runs: [], self, suiteIds: new Set([100, 1]) } as const;
+  const suites = (total: number, ...entries: [number, string | null][]): ApiResponse =>
+    response(200, {
+      total_count: total,
+      check_suites: entries.map(([id, conclusion]) => ({
+        id,
+        status: conclusion === null ? "in_progress" : "completed",
+        conclusion,
+        app: { slug: "github-actions" },
+      })),
+    });
+  const all: [number, string | null][] = [
+    [100, null],
+    [1, "success"],
+  ];
+
+  // --- 正常系 -------------------------------------------------------
+
+  it("食い違いが無ければ、空を返す", async () => {
+    const session = world(suites(2, ...all));
+
+    await expect(readMismatches("a/b", found, [run()], session)).resolves.toEqual([]);
+    expect(session.paths).toEqual(["/commits/a%2Fb/check-suites?per_page=100&page=1"]);
+  });
+
+  it("全部のページを読む", async () => {
+    const session = world(suites(101, ...all), suites(101, [2, "failure"]));
+
+    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([
+      "一覧に無い実行（suite 2）",
+    ]);
+    expect(session.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2"]);
+  });
+
+  it("件数より早く空のページが来たら、そこで終える", async () => {
+    const session = world(suites(500, ...all), suites(500));
+
+    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([]);
+    expect(session.paths).toHaveLength(2);
+  });
+
+  it("途中で待ったら、最初のページから読み直す", async () => {
+    const session = world(
+      suites(101, ...all, [9, "failure"]),
+      response(503, {}),
+      suites(2, ...all),
+    );
+
+    await expect(readMismatches("a", found, [run()], session)).resolves.toEqual([]);
+    expect(session.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2", "page=1"]);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it("この gate の check suite が無ければ、食い違いとする", async () => {
+    const session = world(suites(1, [1, "success"]));
+
+    await expect(readMismatches("a", found, [run()], session)).resolves.toHaveLength(1);
   });
 });
 

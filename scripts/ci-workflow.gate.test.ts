@@ -742,7 +742,7 @@ describe("ci.yaml の ci-gate", () => {
     // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(reading.if).toBe("always()");
     expect(reading.needs).toEqual(others);
-    expect(reading.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(reading.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
   });
 
   it("結果を読む step は、失敗をそのまま伝え、PR の head と番号を渡す", () => {

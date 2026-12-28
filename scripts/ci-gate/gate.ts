@@ -8,6 +8,7 @@ import {
   type Ports,
   pause,
   readCompleteListing,
+  readMismatches,
   readPage,
   type Session,
   type Subject,
@@ -59,7 +60,8 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
   let settled: string | null = null;
 
   for (;;) {
-    const { runs, self } = await readCompleteListing(subject, session);
+    const listing = await readCompleteListing(subject, session);
+    const { runs, self } = listing;
     const verdict = judgeRuns(runs, self, subject.pullRequest);
     if (verdict.failed.length > 0) {
       return { passed: false, reason: `通っていない workflow: ${describeRuns(verdict.failed)}` };
@@ -67,14 +69,19 @@ async function waitForRuns(subject: Subject, session: Session): Promise<Conclusi
     if (isSuperseded(runs, self, subject.pullRequest)) throw new Undecided(SUPERSEDED);
 
     // 読んだ直後に増えた実行を見落とさないよう、同じ答えが 2 度続いてから緑にする。
-    const snapshot = verdict.pending.length === 0 ? fingerprint(runs) : null;
+    const mismatches =
+      verdict.pending.length === 0
+        ? await readMismatches(subject.headSha, listing, runs, session)
+        : [];
+    const waiting = [describeRuns(verdict.pending), ...mismatches].filter(Boolean).join("、");
+    const snapshot = waiting === "" ? fingerprint(runs) : null;
     if (snapshot !== null && snapshot === settled) {
       ensureInTime(session);
       return { passed: true, reason: `ほかの workflow ${verdict.judged} 件は通っています` };
     }
     settled = snapshot;
 
-    if (snapshot === null) ports.log(`待っています: ${describeRuns(verdict.pending)}`);
+    if (snapshot === null) ports.log(`待っています: ${waiting}`);
     const interval = snapshot === null ? pollInterval(ports.now() - startedAt) : CONFIRM_INTERVAL;
     await pause(interval, session);
     // 緑を決める一覧が最後に読んだものになるよう、一覧より先に読む。

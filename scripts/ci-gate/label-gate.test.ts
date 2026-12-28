@@ -8,7 +8,9 @@ const SUBJECT: Subject = { runId: 100, pullRequest: 42, headSha: "abc", headBran
 const LABELS = "/issues/42/labels?per_page=100";
 const EVENTS = "/issues/42/events?per_page=100&page=1";
 const MORE_EVENTS = "/issues/42/events?per_page=100&page=2";
-const RUNS = "/actions/runs?head_sha=abc&event=pull_request&per_page=100&page=1";
+const RUNS = "/actions/runs?head_sha=abc&per_page=100&page=1";
+
+const SUITES = "/commits/abc/check-suites?per_page=100&page=1";
 
 const BEFORE = "2026-01-01T00:00:00Z";
 const LABELED = "2026-01-01T00:00:10Z";
@@ -19,6 +21,8 @@ function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     id: 1,
     workflow_id: 7,
     run_number: 1,
+    check_suite_id: overrides["id"] ?? 1,
+    event: "pull_request",
     created_at: AFTER,
     name: "Accessibility",
     path: ".github/workflows/a11y.yaml",
@@ -45,6 +49,8 @@ type Moment = {
   readonly labels?: readonly string[];
   readonly events?: readonly Record<string, unknown>[];
   readonly runs?: readonly Record<string, unknown>[];
+  /** 実行の一覧から落ちている実行。check suite の一覧にだけ載る。 */
+  readonly hidden?: readonly Record<string, unknown>[];
 };
 
 const labeled = (name: string, at = LABELED): Record<string, unknown> => ({
@@ -59,7 +65,7 @@ function answer(body: unknown, status = 200): ApiResponse {
 
 type World = Ports & { readonly paths: string[]; readonly lines: string[]; elapsed: () => number };
 
-/** 状態を順に見せ、最後の 1 つを見せ続ける。ラベルを読むたびに次へ進む。 */
+/** 状態を順に見せ、最後の 1 つを見せ続ける。ラベルを読むたびに次へ進む。check suite の読み取りは `paths` に残さない。 */
 function world(...moments: Moment[]): World {
   let clock = 0;
   let index = -1;
@@ -79,9 +85,18 @@ function world(...moments: Moment[]): World {
       lines.push(line);
     },
     get: (path) => {
-      paths.push(path);
+      if (path !== SUITES) paths.push(path);
       if (path === LABELS) index = Math.min(index + 1, moments.length - 1);
-      const { labels = [], events = [], runs = [] } = moments[index] ?? {};
+      const { labels = [], events = [], runs = [], hidden = [] } = moments[index] ?? {};
+      if (path === SUITES) {
+        const suites = [SELF, ...runs, ...hidden].map((entry) => ({
+          id: entry["check_suite_id"],
+          status: entry["status"],
+          conclusion: entry["conclusion"],
+          app: { slug: "github-actions" },
+        }));
+        return Promise.resolve(answer({ total_count: suites.length, check_suites: suites }));
+      }
       if (path === LABELS) return Promise.resolve(answer(labels.map((name) => ({ name }))));
       if (path === EVENTS) return Promise.resolve(answer(events.slice(0, 100)));
       if (path === MORE_EVENTS) return Promise.resolve(answer(events.slice(100)));
@@ -306,6 +321,36 @@ describe("runLabelGate", () => {
       passed: false,
       reason: "結論を出せません: 時間切れです",
     });
+  });
+
+  it.each([
+    ["頼まれた計測が無くても", {}],
+    ["頼まれた計測が通っていても", asked],
+  ])("%s、落ちた計測が一覧から落ちている間は待ち、現れたら赤にする", async (_name, moment) => {
+    const failed = raw({ id: 3, run_number: 3, conclusion: "failure" });
+    const ports = world(
+      { ...moment, runs: [DONE], hidden: [failed] },
+      { ...moment, runs: [DONE, failed] },
+    );
+
+    await expect(runLabelGate(SUBJECT, ports)).resolves.toEqual({ passed: false, reason: FAILED });
+    expect(ports.lines).toEqual(["待っています: 一覧に無い実行（suite 3）"]);
+  });
+
+  it("計測でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
+    const lint = raw({ id: 3, path: ".github/workflows/lint.yaml", conclusion: "neutral" });
+    const ports = world({ runs: [lint] });
+    const ahead: Ports = {
+      ...ports,
+      get: async (path) => {
+        const read = await ports.get(path);
+        return path === SUITES
+          ? { ...read, body: read.body.replaceAll("neutral", "failure") }
+          : read;
+      },
+    };
+
+    await expect(runLabelGate(SUBJECT, ahead)).resolves.toMatchObject({ passed: true });
   });
 
   it("計測が一覧に出ないまま期限を越えたら、赤にする", async () => {

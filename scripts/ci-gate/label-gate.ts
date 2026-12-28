@@ -4,6 +4,7 @@ import {
   judgeMeasurements,
   type LabelChange,
   type MeasurementRequest,
+  onlyMeasurements,
   parseChangesPage,
   parseLabels,
   readRequests,
@@ -18,6 +19,7 @@ import {
   type Ports,
   pause,
   readCompleteListing,
+  readMismatches,
   readPage,
   type Session,
   type Subject,
@@ -59,10 +61,11 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
 
   for (;;) {
     const requests = await untilRead(() => readLabels(subject.pullRequest, session), session);
-    const { runs, self } = await readCompleteListing(subject, session);
+    const listing = await readCompleteListing(subject, session);
+    const { runs } = listing;
     const { failed, pending, missing } = judgeMeasurements(
       runs,
-      self,
+      listing.self,
       subject.pullRequest,
       requests,
     );
@@ -73,7 +76,12 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
       };
     }
 
-    const waiting = pending.length + missing.length > 0;
+    const unanswered = [describeRuns(pending), ...missing].filter(Boolean);
+    const unsettled =
+      unanswered.length > 0
+        ? unanswered
+        : await readMismatches(subject.headSha, listing, onlyMeasurements(runs), session);
+    const waiting = unsettled.length > 0;
     const asked = requests.filter(wasAsked).map(({ label }) => label);
     if (!waiting && asked.length === 0) {
       ensureInTime(session);
@@ -87,8 +95,7 @@ async function waitForMeasurements(subject: Subject, session: Session): Promise<
     }
     settled = snapshot;
 
-    if (waiting)
-      ports.log(`待っています: ${[describeRuns(pending), ...missing].filter(Boolean).join("、")}`);
+    if (waiting) ports.log(`待っています: ${unsettled.join("、")}`);
     await pause(waiting ? pollInterval(ports.now() - startedAt) : CONFIRM_INTERVAL, session);
   }
 }

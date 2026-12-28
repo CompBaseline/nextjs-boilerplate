@@ -5,6 +5,7 @@ import {
   type LabelChange,
   MEASUREMENTS,
   type MeasurementRequest,
+  onlyMeasurements,
   parseChangesPage,
   parseLabels,
   readRequests,
@@ -21,6 +22,8 @@ function run(overrides: Partial<Run> = {}): Run {
     id: 1,
     workflowId: 7,
     runNumber: 1,
+    suiteId: 1,
+    event: "pull_request",
     createdAt: 100,
     name: "Accessibility",
     path: A11Y,
@@ -145,6 +148,17 @@ describe("readRequests", () => {
   });
 });
 
+describe("onlyMeasurements", () => {
+  // --- 正常系 -------------------------------------------------------
+
+  it("ref が付いていても、計測の実行だけを残す", () => {
+    const a11y = run({ path: `${A11Y}@refs/pull/42/merge` });
+    const lighthouse = run({ path: LIGHTHOUSE });
+
+    expect(onlyMeasurements([SELF, a11y, lighthouse])).toEqual([a11y, lighthouse]);
+  });
+});
+
 describe("wasAsked", () => {
   // --- 正常系 -------------------------------------------------------
 
@@ -185,6 +199,13 @@ describe("judgeMeasurements", () => {
     const quiet = request({ attached: false, since: null });
 
     expect(judge([run({ conclusion: null })], quiet)).toEqual(CLEAR);
+  });
+
+  it("譲った相手がまだ終わっていなければ、相手だけを待つ", () => {
+    const cancelled = run({ conclusion: "cancelled", pullRequests: [] });
+    const newer = run({ id: 2, runNumber: 2, conclusion: null, pullRequests: [] });
+
+    expect(judge([newer, cancelled], request())).toEqual({ ...CLEAR, pending: [newer] });
   });
 
   it("ほかの workflow の失敗は見ない", () => {
