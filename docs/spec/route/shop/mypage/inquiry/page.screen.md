@@ -52,7 +52,8 @@ Failures are shown next to the submission field. If the body did not pass the co
 above the field.
 
 **When the outcome is not known (a post still being processed, a temporary failure, a lost response), the body cannot be edited.** It
-stays as sent, and a line under the field, tied to it, says to send the same body again.
+stays as sent, and a line under the field, tied to it, says to send the same body again. The failure is headed
+「結果を確認できませんでした」 (the result could not be confirmed), not as a failed submission.
 
 ## How the Receiving Status Looks
 

@@ -48,6 +48,8 @@
 
 **2 つの型を分けている。** `Session`（`userId` / `role` / `expiresAt`）は内側のレイヤーへ渡してよい身元で、`SessionRecord` はそれに Access Token と ID Token を足したものである。`verifySession()` が返すのは前者だけで、後者は `adapters/server/auth` の外へ出ない。`readSessionRecord` は復元した記録を taint に登録するので、記録そのものを Client Component へ渡すとレンダリングが落ちる —— ただし参照でしか追えないため、項目を抜き出したコピーには及ばない。約束が主で、taint は補助である。
 
+**人を表す値は、資格情報ではない。** `identifyPerson()` が、発行者と subject から、`AUTH_SESSION_SECRET` で作ったキーを使って導く。同じ人ならログインし直しても同じ値で、元の値は読み取れない。画面が持ってよい。サーバーはいつも session から計算する。画面が送った値は、書き込みを止めることはできても、誰がログインしているかの証拠にはならない。
+
 **federation は以下の 2 つの Cookie を使います。**
 
 <!-- sample:begin -->
@@ -174,7 +176,7 @@ matcher は `_next/static` / `_next/image` / metadata ファイルを外して�
 | --- | --- |
 | **ブラウザー** | Access Token は `Session` 型に含めない。cookie は httpOnly。`SessionRecord` と `AUTH_SESSION_SECRET` は taint に登録され、Client Component へ渡した時点でレンダリングが落ちる。`/dev/session` は貼った Access Token を読み返す欄を持たない |
 | **ログ・span** | `authorization` / `cookie` / `password` / `token` の名前を持つ項目を一律に伏せる（`src/logging/logger.ts` の `REDACTED_FIELD_NAMES`。値の形は見ない）。callback が記録するのは何が欠けたかの booleans と `cause` の文字列だけで、トークンは持ち回らない |
-| **外向きの要求** | Bearer を付けるのは `baseUrl` と同じ origin へ出る要求だけ（`request.ts` の `authorizationHeader`）。Discovery が返す絶対 URL のように接続先を離れる宛先には載せない。取得エンドポイントへ渡せるのは import した `getBearerToken` だけで、掴んだ値・引数で持ち回った値は lint が落とす |
+| **外向きの要求** | Bearer を付けるのは `baseUrl` と同じ origin へ出る要求だけ（`request.ts` の `authorizationHeader`）。Discovery が返す絶対 URL のように接続先を離れる宛先には載せない。取得エンドポイントへ渡せるのは import した `getBearerToken` と `authorizeWrite` だけで、掴んだ値・引数で持ち回った値は lint が落とす |
 | **第三者のクライアント** | `/api/*` への CORS は `HTTP_ALLOWED_ORIGINS` に宣言した origin にしか開かず、宣言に無い origin からの状態を変える要求は前捌きが 403 で止める。ログアウトは POST だけを受ける（GET で消せると `<img src>` だけでログアウトさせられる） |
 | **設定** | 同梱の `AUTH_SESSION_SECRET` は `local` / `ci` 以外で起動を拒む。公開リポジトリに平文で載っている値なので、それで封緘した cookie は誰でも偽造できる |
 
