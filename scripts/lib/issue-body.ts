@@ -40,9 +40,9 @@ export type IssueEvidence =
    * （週次は公開済みの issue から `## <節>` を拾い直す）、`#12` のような参照も死にます。
    * 道具の出力と違って、この散文は**読まれること自体が用途**です。
    *
-   * 代わりに、公開の面で**取り消せない 2 つ**だけを潰します —— mention と、他スレッドを
-   * 指す生のリンクです。どちらも上流へ通知や逆参照を残し、本文を後から直しても取り消せません。
-   * 見た目が崩れるだけの記法は潰しません。
+   * 代わりに、公開の面で**取り消せないもの**だけを潰します —— mention と、他スレッドを指す
+   * リンクと短縮形です。どれも上流へ通知や逆参照を残し、本文を後から直しても取り消せません。
+   * 効かせる記法は {@link drawModelProse} が決めます。
    */
   | { readonly kind: "model-prose"; readonly text: string };
 
@@ -61,26 +61,219 @@ export type IssueBodyInput = {
 /** 道具の出力へ掛ける字下げ。 */
 const TOOL_OUTPUT_INDENT = "    ";
 
+/** GitHub を指す URL の頭。`//` か `www.` が前に付くものだけを指す。 */
+const GITHUB_ORIGIN = String.raw`(?:(?:https?:|(?<![a-z\d/:]))//(?:www\.)?|(?<![\w./-])www\.)github\.com`;
+/** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
+const THREAD_URL = new RegExp(
+  String.raw`${GITHUB_ORIGIN}/([\w.-]+/[\w.-]+/(?:issues|pull|discussions)/\d+)`,
+  "gi",
+);
+
+/** URL を綴る文字。文字参照の始まりになる `&` は含めない。 */
+const URL_CHAR = String.raw`(?:[\w!#$%'*+,./:;=?@~{}|^-]|&(?!#?\w+;))`;
+/** URL の中の括弧。対のときだけ含め、丸括弧は 2 段まで認める。 */
+const URL_PARENS = String.raw`\((?:${URL_CHAR}|\(${URL_CHAR}*\))*\)|\[${URL_CHAR}*\]`;
+/** 文の区切りになる記号では終わらない URL。 */
+const URL_SOURCE = String.raw`(?:https?:\/\/|www\.)(?:${URL_CHAR}|${URL_PARENS})*(?:[A-Za-z\d#$%+/=@{}^-]|&(?!#?\w+;)|${URL_PARENS})`;
+
+/** 1 つの URL だけの文字列。山括弧で囲んだ形も含む。 */
+const URL_ONLY = new RegExp(`^(?:<(${URL_SOURCE})>|(${URL_SOURCE}))$`, "i");
+
 /**
- * mention として解釈される綴り。
+ * 参照を探す単位になる、1 続きの語。URL か、参照を綴れる文字の並び。
  *
  * @remarks
- * GitHub の利用者名は英数と `-` で、`-` は端に置けません。直前が語の文字・バッククォート・
- * `/` のときは外します —— メールアドレス、既にコードスパンへ入れたもの、パスの一部を
- * 二重に囲まないためです。
+ * 参照の前後に何が続くかを場合分けしないために、綴れる文字が続くかぎりを 1 語とします。
+ * 英数字に続かない URL だけは、別の語にします。
  */
-const MENTION = /(^|[^\w`/])@([A-Za-z\d](?:[A-Za-z\d-]{0,37}[A-Za-z\d])?)\b/g;
+const WORD = new RegExp(
+  String.raw`(<${URL_SOURCE}>|${URL_SOURCE}|(?:(?!(?<![A-Za-z\d])${URL_SOURCE})(?:\\[!-_a-~]|[\w@./#-]))+)`,
+  "gi",
+);
 
-/** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
-const THREAD_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+)/g;
+/** mention か、他のスレッドを指す短縮形（`owner/repo#12`・`name#12`）を含む語。名前の無い `#12` は含まない。 */
+const REFERENCE = /(?<![A-Za-z\d])@[A-Za-z\d]|[A-Za-z\d][\\_]*#\d|\/[\w.\\-]+#\d/;
+
+/** 行の中を左から読む単位。打ち消した記号、バッククォートの連なり、残りの文字。 */
+const INLINE = /\\[!-~]|`+|[^\\`]+|\\/y;
+
+/** 行の頭に重ねて置ける記法。字下げ、引用、箇条書き。 */
+const BLOCK_PREFIX = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)*/;
+
+/** 行の頭の記法の後に置けるチェック欄。 */
+const TASK_BOX = /^\[[ xX]\][ \t]+/;
+
+/** 残すと決めた記法のほかに、記法として読まれうる記号。`\*` と `\_` と `\\` は打ち消し済みとして読む。 */
+const UNKEPT_MARKUP = /\\[\\*_]|[\\`<[\]|~$&]|:(?=\/\/|$)|(?<=www)\./gi;
+
+/** 文字として書いた、行の頭の記号。 */
+const WRITTEN_PREFIX = /^(?:\\[#>+]|\d{1,9}\\[.)])/;
+
+/** 字下げの無いコードフェンスの始まりになりうる、行の頭の連なり。 */
+const FENCE_RUN = /^(?:`{3,}|~{3,})/;
+
+/**
+ * 描いた部分をつなぐ。
+ *
+ * @remarks
+ * 隣り合うコードスパンは、囲みが 1 つにつながると別の対になるので、空白で離します。
+ *
+ * @param parts - 描いた部分。コードスパンは、それだけで 1 つの部分にする
+ * @returns つないだ文
+ */
+function joinDrawn(parts: readonly string[]): string {
+  return parts
+    .filter((part) => part !== "")
+    .map((part, at, all) =>
+      part.startsWith("`") && all[at - 1]?.startsWith("`") ? ` ${part}` : part,
+    )
+    .join("");
+}
+
+/**
+ * 参照を含む語をコードスパンへ入れ、残りを渡された描き方で描く。
+ *
+ * @param text - コードスパンを含まない散文
+ * @param plain - 参照を含まない部分の描き方
+ * @returns 描いた部分。つなぐのは {@link joinDrawn}
+ */
+function drawReferenceParts(text: string, plain: (part: string) => string): string[] {
+  return text
+    .replace(THREAD_URL, "https://redirect.github.com/$1")
+    .split(WORD)
+    .map((part, at) => (at % 2 === 1 && REFERENCE.test(part) ? `\`${part}\`` : plain(part)));
+}
+
+/**
+ * 他スレッドへの生のリンクを `redirect.github.com` へ寄せ、参照を含む語をコードスパンへ入れる。
+ *
+ * @remarks
+ * `redirect.github.com` は `github.com` の subdomain で、同じ先へ 301 します。読み手には届き、
+ * GitHub は autolink しないので逆参照が残りません。
+ *
+ * コードスパンが途切れないよう、`plain` は残りの文の記法を打ち消して返します。
+ *
+ * @param text - このリポジトリが書いていない散文。コードスパンを含まない部分
+ * @param plain - 参照を含まない部分の描き方。URL は 1 つずつ渡す
+ * @returns 通知も逆参照も起こさない形
+ */
+export function drawReferences(text: string, plain: (part: string) => string): string {
+  return joinDrawn(drawReferenceParts(text, plain));
+}
+
+/**
+ * 参照を含まない部分を、強調と URL だけが効く形で描く。
+ *
+ * @remarks
+ * URL は山括弧で囲みます。どこまでが URL かを、後に続く文字に左右されずに決めるためです。
+ *
+ * @param part - 参照もコードスパンも含まない部分
+ * @returns 描いた文
+ */
+function drawKeptInline(part: string): string {
+  const [, bracketed, bare] = URL_ONLY.exec(part) ?? [];
+  const url = bracketed ?? bare;
+  if (url !== undefined) {
+    const target = /^www/i.test(url) ? `https://${url}` : url;
+
+    return `<${target}>`;
+  }
+
+  return part.replace(UNKEPT_MARKUP, (mark) => (/^\\./.test(mark) ? mark : `\\${mark}`));
+}
+
+/**
+ * 行の中を、コードスパンと、それ以外とに分ける。
+ *
+ * @remarks
+ * コードスパンは、同じ長さのバッククォートの連なりで閉じます。連なりの位置を先に数えておき、行を
+ * 1 度だけ読みます。閉じる相手を連なりごとに行の終わりまで探すと、行が長いほど遅くなるためです。
+ *
+ * @param inline - 行の頭の記法を除いた行
+ * @returns 左からの並び。対の無いバッククォートは、コードスパンの外に入る
+ */
+function splitCodeSpans(inline: string): { readonly text: string; readonly code: boolean }[] {
+  const closings = new Map<number, number[]>();
+  for (const { 0: run, index } of [...inline.matchAll(/`+/g)].reverse()) {
+    const same = closings.get(run.length);
+    if (same === undefined) closings.set(run.length, [index]);
+    else same.push(index);
+  }
+
+  const pieces: { text: string; code: boolean }[] = [];
+  for (let found = INLINE.exec(inline); found !== null; found = INLINE.exec(inline)) {
+    const [token] = found;
+    const after = INLINE.lastIndex;
+    const same = token.startsWith("`") ? (closings.get(token.length) ?? []) : [];
+    while ((same.at(-1) ?? after) < after) same.pop();
+
+    const closing = same.at(-1);
+    const end = closing === undefined ? after : closing + token.length;
+    pieces.push({ text: inline.slice(found.index, end), code: closing !== undefined });
+    INLINE.lastIndex = end;
+  }
+
+  return pieces;
+}
+
+/**
+ * 散文の 1 行を描く。
+ *
+ * @param line - コードフェンスの外の行
+ * @returns 残すと決めた記法だけが効き、参照がコードスパンの外に残らない形
+ */
+function drawProseLine(line: string): string {
+  const inline = line.replace(BLOCK_PREFIX, "").replace(TASK_BOX, "");
+  const prefix = line.slice(0, line.length - inline.length);
+  const parts: string[] = [];
+  let prose = "";
+  const flush = () => {
+    const written = prose.replace(/\\([!-/:-@[-`{-~])/g, (pair, mark: string) =>
+      /[\\*_]/.test(mark) ? pair : mark,
+    );
+    for (const part of drawReferenceParts(written, drawKeptInline)) parts.push(part);
+    prose = "";
+  };
+
+  for (const { text, code } of splitCodeSpans(inline)) {
+    if (!code) {
+      prose += text;
+      continue;
+    }
+    flush();
+    parts.push(text);
+  }
+  flush();
+
+  // 下線の見出し、表の区切り、文字として書いた行の頭の記号を、記法にさせない。
+  const leading = WRITTEN_PREFIX.test(inline) ? /^\d{0,9}(?=[#>+.)])/ : /^(?=[-=])/;
+
+  return prefix + joinDrawn(parts).replace(leading, "$&\\");
+}
+
+/**
+ * 行が始めるコードフェンスの連なり。
+ *
+ * @param line - コードフェンスの外の行
+ * @returns 連なり。始めない行なら空
+ */
+function openingFence(line: string): string {
+  const run = FENCE_RUN.exec(line)?.[0] ?? "";
+
+  // バッククォートで始めるフェンスは、同じ行の後ろにバッククォートを置けない。
+  return run.startsWith("`") && line.includes("`", run.length) ? "" : run;
+}
 
 /**
  * このリポジトリが書いていない散文から、公開の面で取り消せないものだけを外す。
  *
  * @remarks
- * mention はコードスパンへ入れて通知を殺し、名前は読めるまま残します。他スレッドへの生の
- * リンクは `redirect.github.com` へ寄せます —— `github.com` の subdomain で同じ先へ 301 する
- * ので読み手には届き、GitHub は autolink しないので逆参照が残りません。
+ * mention と、`owner/repo#12` のような短縮形は、必ずコードスパンへ入れます。名前は読めるまま
+ * 残ります。他スレッドへの生のリンクは `redirect.github.com` へ寄せます（{@link drawReferences}）。
+ *
+ * 効かせる記法は、見出し、箇条書き、引用、強調、1 行の中のコード、字下げの無いコードフェンス、
+ * そのまま書いた URL だけです。ほかは文字として見せ、どこがコードの中かを、GitHub の読み方と
+ * 同じに決めます。
  *
  * **同じリポジトリを指す `#12` は触りません。**それは読み手に辿らせるための参照で、
  * このリポジトリの中に閉じています。
@@ -89,9 +282,21 @@ const THREAD_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull)\/\
  * @returns 公開の面へ載せてよい形
  */
 export function drawModelProse(text: string): string {
-  return text
-    .replace(MENTION, (_match, before: string, name: string) => `${before}\`@${name}\``)
-    .replace(THREAD_URL, "https://redirect.github.com/$1");
+  let fence = "";
+  const lines = text.split(/\r\n?|\n/).map((line) => {
+    if (fence !== "") {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (closing?.startsWith(fence)) fence = "";
+
+      return line;
+    }
+
+    fence = openingFence(line);
+
+    return fence === "" ? drawProseLine(line) : line;
+  });
+
+  return [...lines, ...(fence === "" ? [] : [fence])].join("\n");
 }
 
 /**
