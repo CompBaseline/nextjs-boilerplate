@@ -17,6 +17,11 @@ export function useKeepOnReset(rootRef: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const root = rootRef.current;
 
+    /**
+     * リセットされる form がこの欄のものなら、戻り先を今の選択に揃える。
+     *
+     * @param event - document で受けた `reset`。ほかの form のものも届く
+     */
     const keep = (event: Event) => {
       const control = root instanceof HTMLInputElement ? root : root?.querySelector("select");
 
