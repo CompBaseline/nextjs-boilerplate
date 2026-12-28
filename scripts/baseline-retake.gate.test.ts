@@ -111,6 +111,8 @@ type Check = {
   readonly from?: { readonly branch: string; readonly repository: string };
   /** 検査を始めた実行の番号。無ければ 5。 */
   readonly run?: number;
+  /** 実行と検査を結ぶ番号。無ければ、検査の番号から決める。 */
+  readonly suite?: number;
   readonly started_at?: string;
 };
 
@@ -274,12 +276,12 @@ function runStep(
     ["later-checks.json", answers.laterChecks],
   ] as const) {
     if (checks === undefined) continue;
-    const suites = checks.map(({ from, run, ...check }) => ({
-      check_runs: [{ ...check, check_suite: { id: check.id + 100 } }],
+    const suites = checks.map(({ from, run, suite, ...check }) => ({
+      check_runs: [{ ...check, check_suite: { id: suite ?? check.id + 100 } }],
       workflow_runs: [
         {
           id: run ?? 5,
-          check_suite_id: check.id + 100,
+          check_suite_id: suite ?? check.id + 100,
           head_branch: from?.branch ?? "feature/head",
           head_repository: { full_name: from?.repository ?? "owner/name" },
         },
@@ -1242,9 +1244,9 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(decide([{ ...red("lint", 1), from }])).toEqual(GO);
   });
 
-  it("始まった時刻が前後していても、番号が最大の検査を最新とする", () => {
-    const passed = { ...red("lint", 1, "success"), started_at: LATE };
-    const failed = { ...red("lint", 2), started_at: EARLY };
+  it("始まった時刻や suite の番号が前後していても、番号が最大の検査を最新とする", () => {
+    const passed = { ...red("lint", 1, "success"), started_at: LATE, suite: 200 };
+    const failed = { ...red("lint", 2), started_at: EARLY, suite: 100 };
 
     expect(decide([failed, passed])).toEqual(wait("lint"));
   });
@@ -1275,7 +1277,11 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     const checks = earlier.map((check) => ({ ...check, run: 4 }));
     const listed = [red("static", 3, "success"), red("app-build", 4, "success")];
 
-    expect(judge({ checks, laterChecks: [...checks, ...listed] }, { RUNNING_CI: "5" })).toEqual({
+    const laterChecks = [...checks, ...listed];
+    const partly = [...checks, ...listed.slice(0, 1)];
+
+    expect(judge({ checks, laterChecks }, { RUNNING_CI: "5" })).toEqual({ ...GO, waits: 1 });
+    expect(judge({ checks: partly, laterChecks }, { RUNNING_CI: "5" })).toEqual({
       ...GO,
       waits: 1,
     });
