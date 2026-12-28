@@ -42,8 +42,8 @@ on:
 # Select the CI environment file (env/.env.ci).
 env:
   APP_ENV: ci
-  # `gh api` for reads, tried again when the request got no answer or a server error. An answer
-  # such as 404 or a spent rate limit is final. Never for a write: one that reached the server
+  # `gh api` for reads, tried again unless the server answered with a status below 500, such as
+  # 404 or a spent rate limit. Never for a write: one that reached the server
   # before the connection dropped would be made twice.
   GH_READ: |
     set -uo pipefail
@@ -51,10 +51,10 @@ env:
     err="$(mktemp)"
     for pause in 2 5 10 ''; do
       if gh api "$@" > "$out" 2> "$err"; then
-        cat "$out"
-        exit 0
+        exec cat "$out"
       fi
-      cat "$err" >&2
+      # An error can quote the address it failed on, and the query of one is a signature.
+      sed -E 's/\?[^" ]*/?…/g' "$err" >&2
       if [ -z "$pause" ] || grep -q '(HTTP [1-4]' "$err"; then
         exit 1
       fi
@@ -257,7 +257,7 @@ jobs:
       # they agree on which of them goes on. An equal time goes to the stories.
       #
       # The attempt is part of the identity, because a rerun keeps the run id. What the steps
-      # below read of the two workflows is pinned to the attempts chosen here. A commit can also be the head of a
+      # below read is pinned to the attempts chosen here. A commit can also be the head of a
       # pull request from a fork or from another branch, so only the runs of this branch count.
       #
       # When the newest `CI` of the commit carries `heavy-plan`, that run answers for both and
@@ -295,9 +295,11 @@ jobs:
           failed=false
 
           plan=''
+          running=''
           ci="$(newest_run ci.yaml)"
           if [ -n "$ci" ]; then
-            read -r ci_id ci_attempt _ <<<"$ci"
+            read -r ci_id ci_attempt ci_status _ <<<"$ci"
+            [ "$TRIGGER" = 'CI' ] || [ "$ci_status" = 'completed' ] || running="$ci_id"
             plan="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/runs/${ci_id}/artifacts?name=heavy-plan&per_page=100" \
               | jq -r '.artifacts | max_by(.created_at) | .id // empty')"
           fi
@@ -311,7 +313,8 @@ jobs:
             last="${ci_id}/${ci_attempt}"
 
             bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/artifacts/${plan}/zip" > "$RUNNER_TEMP/heavy-plan.zip"
-            plan="$(unzip -p "$RUNNER_TEMP/heavy-plan.zip" heavy-plan.json | jq -c 'objects')"
+            plan="$(unzip -p "$RUNNER_TEMP/heavy-plan.zip" heavy-plan.json |
+              jq -cs 'select(length == 1) | .[0] | objects | select([.vrt, .e2e] | all(type == "boolean"))')"
             [ -n "$plan" ] || { echo '❌ heavy-plan を読めません。'; exit 1; }
           fi
 
@@ -341,16 +344,15 @@ jobs:
             [ "$status" = 'completed' ] ||
               step_down "⏸️ ${workflow} がまだ終わっていません。終わった側の実行が、story と画面をまとめて撮り直します。"
 
-            # A rerun of some jobs of `CI` lists the others as they ended, times included. A
-            # comparison that did not start is listed under the name of the job that calls it.
-            if [ -z "$plan" ]; then
-              jobs="$(bash -c "$GH_READ" gh-read \
-                "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
-            else
-              jobs="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/runs/${id}/jobs?filter=latest&per_page=100" \
-                | jq -c --arg name "$name" '.jobs |= map(
-                  if .name == "\($name) / \($name)" or (.name == $name and .conclusion == "skipped")
-                  then .name = $name else select(.name != $name) end)')"
+            # An attempt that reran some jobs lists the others as they ended, times included.
+            jobs="$(bash -c "$GH_READ" gh-read \
+              "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
+            # In `CI`, a comparison that did not start is listed under the name of the job that
+            # calls it.
+            if [ -n "$plan" ]; then
+              jobs="$(jq -c --arg name "$name" '.jobs |= map(
+                if .name == "\($name) / \($name)" or (.name == $name and .conclusion == "skipped")
+                then .name = $name else select(.name != $name) end)' <<<"$jobs")"
             fi
             job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
               | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
@@ -395,7 +397,10 @@ jobs:
             echo 'act=false' >> "$GITHUB_OUTPUT"
             echo 'ℹ️ 落ちた比較がありません。撮り直しません。'
           else
-            echo 'act=true' >> "$GITHUB_OUTPUT"
+            {
+              echo 'act=true'
+              echo "running_ci=${running}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       # Baselines taken from a failing tree bake that failure into the store, so the
@@ -422,20 +427,31 @@ jobs:
               "outside":["Lockfile drift","Package version","Actions pin","Images pin","Deferred checks",
                 "Actions lint","Markdown lint","Dead code","Gen drift"]},
             "app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          RUNNING_CI: ${{ steps.turn.outputs.running_ci }}
           WAIT_SECONDS: 600
         run: |
           set -euo pipefail
 
           # `--slurp` and a real jq: `gh api --jq` takes no `--argjson`, and applies its
           # filter per page, so the names would be deduplicated within a page instead of
-          # across the commit. An attempt that has not started has no time yet and is the latest.
+          # across the commit. A rerun gives every check of its run a new, larger id. Another
+          # branch can carry the same commit, so only the checks of this branch's runs count.
+          #
+          # When `CI` was still running, a job of `PIXEL_STEPS` that is not listed is unfinished.
           read_checks() {
+            suites="$(bash -c "$GH_READ" gh-read --paginate --slurp \
+              "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              | jq -c --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.[].workflow_runs[]
+                | select(.head_branch == $ref and .head_repository.full_name == $repo) | .check_suite_id]')"
             checks="$(bash -c "$GH_READ" gh-read --paginate --slurp \
               "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-              | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
-                | select(.name | IN($names[]))]
-                | group_by(.name) | map(max_by([.started_at == null, .started_at, .id]))')"
-            unfinished="$(jq -r 'map(select(.status != "completed") | .name) | join(", ")' <<<"$checks")"
+              | jq -c --argjson names "$DECIDES_PIXELS" --argjson suites "$suites" '[.[].check_runs[]
+                | select((.name | IN($names[])) and (.check_suite.id | IN($suites[])))]
+                | group_by(.name) | map(max_by(.id))')"
+            unfinished="$(jq -r --argjson table "$PIXEL_STEPS" --arg ci "$RUNNING_CI" '
+              (if $ci == "" then [] else ($table | keys) - map(.name) end)
+              + map(select(.status != "completed") | .name) | join(", ")' <<<"$checks")"
             red="$(jq -c 'map(select(.status == "completed"
               and (.conclusion | IN("success", "skipped", "neutral") | not)) | {name, id})' <<<"$checks")"
 
@@ -478,6 +494,14 @@ jobs:
           failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
           [ -z "$failed" ] || defer failed "$failed" '他のチェックが通っていないため撮り直しません'
           [ -z "$unfinished" ] || defer unfinished "$unfinished" '他のチェックが終わらないため撮り直しません'
+
+          # A `CI` that was still running may have published `heavy-plan` since the turn was
+          # decided. The end of that run retakes then, and going on here would retake twice.
+          if [ -n "$RUNNING_CI" ]; then
+            plans="$(bash -c "$GH_READ" gh-read \
+              "repos/$GITHUB_REPOSITORY/actions/runs/${RUNNING_CI}/artifacts?name=heavy-plan&per_page=100" --jq .total_count)"
+            [ "$plans" = '0' ] || defer handed_over "$RUNNING_CI" '比較を含む CI の完了が撮り直します'
+          fi
 
           echo "deferred=false" >> "$GITHUB_OUTPUT"
 
@@ -900,7 +924,7 @@ jobs:
         id: outcome
         if: >-
           always() && steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != '' &&
-          steps.turn.outputs.act != 'false'
+          steps.turn.outputs.act != 'false' && steps.gate.outputs.handed_over == ''
         continue-on-error: true
         env:
           IDS: ${{ steps.retake.outputs.ids }}

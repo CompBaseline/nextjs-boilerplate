@@ -85,10 +85,12 @@ type Answers = {
   readonly failed?: string | null;
   readonly missing?: string;
   readonly orphans?: string;
+  /** 一覧で `ci` の後ろに並ぶ、前の CI の実行。 */
+  readonly olderCi?: CiRun;
   /** `gh` が先に返す失敗の文。1 回の呼び出しで 1 つずつ使う。 */
   readonly outages?: readonly string[];
-  /** commit の親の数と件名が、自動の撮り直しの条件に合うか。 */
-  readonly grants?: boolean;
+  /** 起こした commit の、親の数と件名。 */
+  readonly commit?: { readonly parents: number; readonly message: string };
   /** 開いている PR の一覧。 */
   readonly pulls?: string;
   /** この commit の検査。 */
@@ -105,7 +107,8 @@ type Check = {
   readonly id: number;
   readonly status: string;
   readonly conclusion: string | null;
-  readonly started_at: string | null;
+  /** 検査を始めた PR の branch と repository。無ければ、撮り直す PR のもの。 */
+  readonly from?: { readonly branch: string; readonly repository: string };
 };
 
 const directories: string[] = [];
@@ -134,16 +137,18 @@ answer() {
 }
 case "$name $*" in
   *"/pulls "*) file=pulls.json; answer "$@" ;;
-  *"/commits/"*" --jq "*) echo "$GRANTS" ;;
+  *"/commits/"*" --jq "*) file=commit.json; answer "$@" ;;
   *"workflows/vrt.yaml/runs"*) file=vrt-runs.json; answer "$@" ;;
   *"workflows/e2e.yaml/runs"*) file=e2e-runs.json; answer "$@" ;;
   *"workflows/ci.yaml/runs"*) file=ci-runs.json; answer "$@" ;;
   *"/artifacts?name=heavy-plan"*) file=plans.json; answer "$@" ;;
-  "sleep "*) mv "$STUB_DIR/later-checks.json" "$STUB_DIR/checks.json" ;;
+  "sleep "*) /bin/sleep "\${PASSES:-0}"; mv "$STUB_DIR/later-checks.json" "$STUB_DIR/checks.json" ;;
   "unzip -p "*) printf '%s' "$PLAN" ;;
-  *"/jobs?filter=latest"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
+  *"/runs/5/jobs?filter=latest"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
   *"/attempts/"*) run="\${2#*/runs/}"; file="jobs-\${run%%/*}.json"; answer "$@" ;;
   *"--paginate --slurp"*"/check-runs?"*) file=checks.json; answer "$@" ;;
+  *"--paginate --slurp"*"/actions/runs?"*) file=checks.json; answer "$@" ;;
+  *"/actions/runs?"*) file=checks.json; answer --jq '.[0]' ;;
   *"/check-runs?"*) file=checks.json; answer --jq '.[0]' ;;
   *"/actions/jobs/"*) file="steps-\${2##*/}.json"; answer "$@" ;;
   *"/artifacts?"*) file=artifacts.json; answer "$@" ;;
@@ -214,26 +219,42 @@ function runStep(
   );
 
   writeFileSync(join(directory, "pulls.json"), answers.pulls ?? "[]");
+  writeFileSync(
+    join(directory, "commit.json"),
+    JSON.stringify({
+      parents: Array.from({ length: answers.commit?.parents ?? 1 }, () => ({})),
+      commit: { message: answers.commit?.message ?? "" },
+    }),
+  );
 
   const { ci } = answers;
-  const ciRuns =
-    ci === undefined
+  const ciRuns = [ci, answers.olderCi].flatMap((run) =>
+    run === undefined
       ? []
       : [
           {
-            id: ci.id,
-            run_attempt: ci.attempt ?? 1,
-            status: ci.endedAt === undefined ? "in_progress" : "completed",
-            conclusion: ci.endedAt === undefined ? null : (ci.conclusion ?? "failure"),
-            updated_at: ci.endedAt ?? START,
+            id: run.id,
+            run_attempt: run.attempt ?? 1,
+            status: run.endedAt === undefined ? "in_progress" : "completed",
+            conclusion: run.endedAt === undefined ? null : (run.conclusion ?? "failure"),
+            updated_at: run.endedAt ?? START,
             head_branch: "feature/head",
             head_repository: { full_name: "owner/name" },
           },
-        ];
+        ],
+  );
   writeFileSync(join(directory, "ci-runs.json"), JSON.stringify({ workflow_runs: ciRuns }));
+  const plans =
+    ci?.plan === undefined
+      ? []
+      : [
+          { id: 49, created_at: "2026-01-01T00:00:00Z" },
+          { id: 50, created_at: START },
+          { id: 48, created_at: "2026-01-01T00:00:01Z" },
+        ];
   writeFileSync(
     join(directory, "plans.json"),
-    JSON.stringify({ artifacts: ci?.plan === undefined ? [] : [{ id: 50, created_at: START }] }),
+    JSON.stringify({ total_count: plans.length, artifacts: plans }),
   );
   if (ci !== undefined) {
     const jobs = Object.entries(ci.jobs ?? {}).map(([name, conclusion]) => ({
@@ -250,8 +271,17 @@ function runStep(
     ["later-checks.json", answers.laterChecks],
   ] as const) {
     if (checks === undefined) continue;
-    const pages = checks.map((check) => ({ check_runs: [check] }));
-    writeFileSync(join(directory, file), JSON.stringify(pages));
+    const suites = checks.map(({ from, ...check }) => ({
+      check_runs: [{ ...check, check_suite: { id: check.id + 100 } }],
+      workflow_runs: [
+        {
+          check_suite_id: check.id + 100,
+          head_branch: from?.branch ?? "feature/head",
+          head_repository: { full_name: from?.repository ?? "owner/name" },
+        },
+      ],
+    }));
+    writeFileSync(join(directory, file), JSON.stringify(suites));
   }
   for (const [job, conclusions] of Object.entries(answers.steps ?? {})) {
     const steps = Object.entries(conclusions).map(([name, conclusion]) => ({ name, conclusion }));
@@ -308,7 +338,7 @@ function runStep(
     }
   }
 
-  const { status, stdout } = spawnSync(
+  const { status, stdout, stderr } = spawnSync(
     "bash",
     ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
     {
@@ -319,7 +349,6 @@ function runStep(
         PATH: `${join(directory, "bin")}:${process.env["PATH"] ?? ""}`,
         STUB_DIR: directory,
         GH_READ: workflow.env["GH_READ"] ?? "",
-        GRANTS: String(answers.grants ?? false),
         RUNNER_TEMP: directory,
         TRIGGER: "VisualRegressionTest",
         PLAN: answers.ci?.plan ?? "",
@@ -339,6 +368,7 @@ function runStep(
   return {
     status,
     stdout,
+    stderr,
     outputs: Object.fromEntries(
       readFileSync(join(directory, "output"), "utf8")
         .split("\n")
@@ -511,6 +541,7 @@ describe("2 つの比較が CI の中で走るとき、撮り直す実行を決�
 
     expect(decideInCi(ci).outputs).toEqual({
       act: "true",
+      running_ci: "",
       stories: "failed",
       stories_run: "5",
       stories_since: START,
@@ -601,6 +632,53 @@ describe("2 つの比較が CI の中で走るとき、撮り直す実行を決�
     expect(decideTurn(vrt, { vrt, ci }).outputs).toEqual({ act: "false" });
     expect(decideInCi(ci, { vrt }).outputs).toMatchObject({ act: "true", stories_run: "5" });
   });
+
+  it.each([
+    "{}",
+    "[]",
+    '{"vrt":true}',
+    '{"vrt":"false","e2e":null}',
+    '{"vrt":true,"e2e":true} {"vrt":false,"e2e":false}',
+  ])("heavy-plan が %s なら、読めないものとして失敗する", (plan) => {
+    const { status, outputs } = decideInCi({
+      id: 5,
+      plan,
+      endedAt: LATE,
+      jobs: both("failure", "failure"),
+    });
+
+    expect(status).not.toBe(0);
+    expect(outputs["act"]).toBeUndefined();
+  });
+
+  it("CI が 2 つ並んでいれば、新しいほうの答えだけを使う", () => {
+    const newer = { id: 6, endedAt: LATE };
+    const older = { id: 5, plan: PLAN, endedAt: EARLY, jobs: both("failure", "failure") };
+    const { outputs, calls } = decideInCi(older, { ci: newer, olderCi: older });
+
+    expect(outputs).toEqual({ act: "false" });
+    expect(calls).toContain("/runs/6/artifacts");
+    expect(calls).not.toContain("/runs/5/");
+  });
+
+  it("呼び出し側の名前の job は、始まらなかったとき以外は比較の結果にしない", () => {
+    const jobs = { vrt: "failure", ...both("success", "success") };
+
+    expect(decideInCi({ id: 5, plan: PLAN, endedAt: LATE, jobs }).outputs).toMatchObject({
+      act: "false",
+      stories: "passed",
+    });
+  });
+
+  it("job の一覧は、起こした試行のものを読む", () => {
+    const ci = { id: 5, attempt: 2, plan: PLAN, endedAt: LATE, jobs: both("failure", "failure") };
+    const { outputs, calls } = decideInCi(ci);
+
+    expect(outputs).toMatchObject({ act: "true" });
+    expect(calls.match(/\/runs\/5\/.*jobs/g)).toEqual(Array(2).fill("/runs/5/attempts/2/jobs"));
+    expect(calls).toContain("/artifacts/50/zip");
+    expect(calls).toMatch(/^unzip -p \S+ heavy-plan\.json$/m);
+  });
 });
 
 describe("fork の PR を断る前の step", () => {
@@ -681,6 +759,14 @@ describe("PR を引き当てる step", () => {
     expect(calls.match(/^sleep .*/gm)).toEqual(["sleep 2", "sleep 5", "sleep 10"]);
   });
 
+  it("失敗の文に入った宛先の、? から後ろは残さない", () => {
+    const outage = 'Get "https://example.com/a.zip?mark=1&other=2": EOF';
+    const { stderr } = runStep("pr", { outages: [outage], pulls: pull([]) }, env);
+
+    expect(stderr).toContain('"https://example.com/a.zip?…": EOF');
+    expect(stderr).not.toContain("mark");
+  });
+
   it("4 回とも失敗すれば、対象なしと読まずに失敗する", () => {
     const answers = { outages: Array<string>(4).fill(TIMEOUT), pulls: pull([]) };
     const { status, outputs, calls } = runStep("pr", answers, env);
@@ -700,38 +786,36 @@ describe("PR を引き当てる step", () => {
     },
   );
 
+  const GRANT = { parents: 2, message: "CI: 基準画像ポインターの競合を解消する\n\n本文" };
+  const app = { ...env, RUN_ACTOR: "app[bot]", APP_SLUG: "app", MINTED: "success" };
+
   it.each([
-    { name: "App の commit", actor: "app[bot]", slug: "app", minted: "success", granted: "true" },
+    { name: "App", given: app, granted: "true" },
+    { name: "別の bot", given: { ...app, RUN_ACTOR: "x[bot]" }, granted: "false" },
+    { name: "鋳造に失敗したときの人", given: { ...env, MINTED: "failure" }, granted: "false" },
     {
-      name: "別の bot の commit",
-      actor: "x[bot]",
-      slug: "app",
-      minted: "success",
+      name: "App の無いリポジトリの bot",
+      given: { ...env, RUN_ACTOR: "x[bot]" },
       granted: "false",
     },
-    { name: "人の commit", actor: "someone", slug: "", minted: "failure", granted: "false" },
-    {
-      name: "App の無いリポジトリ",
-      actor: "x[bot]",
-      slug: "",
-      minted: "skipped",
-      granted: "false",
-    },
-  ])("$name なら、撮り直してよいかは $granted", ({ actor, slug, minted, granted }) => {
-    const { status, outputs } = runStep(
-      "pr",
-      { pulls: pull([]), grants: true },
-      { ...env, RUN_ACTOR: actor, APP_SLUG: slug, MINTED: minted },
-    );
+  ])("条件に合う commit でも、撮り直してよいのは App のものだけ（$name）", ({ given, granted }) => {
+    const { status, outputs } = runStep("pr", { pulls: pull([]), commit: GRANT }, given);
 
     expect(status).toBe(0);
     expect(outputs["auto_retake"]).toBe(granted);
   });
 
+  it.each([
+    ["親が 1 つ", { ...GRANT, parents: 1 }],
+    ["件名が違う", { ...GRANT, message: `Merge\n\n${GRANT.message}` }],
+  ])("App の commit でも、%sなら撮り直さない", (_name, commit) => {
+    expect(runStep("pr", { pulls: pull([]), commit }, app).outputs["auto_retake"]).toBe("false");
+  });
+
   it("App の名前を得られないときは、撮り直してよい commit なら理由を残して止まる", () => {
     const failed = { ...env, RUN_ACTOR: "app[bot]", MINTED: "failure" };
-    const stopped = runStep("pr", { pulls: pull([]), grants: true }, failed);
-    const ordinary = runStep("pr", { pulls: pull([]), grants: false }, failed);
+    const stopped = runStep("pr", { pulls: pull([]), commit: GRANT }, failed);
+    const ordinary = runStep("pr", { pulls: pull([]) }, failed);
 
     expect(stopped.status).not.toBe(0);
     expect(stopped.outputs["found"]).toBeUndefined();
@@ -747,10 +831,13 @@ describe("PR を引き当てる step", () => {
     ["fork の PR", pull(["baseline-retake"], "feature/head", "someone/name"), false],
     ["閉じた PR", "[]", false],
   ])("理由を残せずに失敗したとき、%s へ知らせるかを決める", (_name, pulls, told) => {
-    const { status, stdout, outputs } = runStep("pr", { pulls }, { ...env, COMMENT: "" }, "report");
+    const reported = runStep("pr", { pulls }, { ...env, COMMENT: "" }, "report");
+    const { status, stdout, outputs, output } = reported;
 
     expect({ status, stdout }).toEqual({ status: 0, stdout: "" });
     expect(outputs["number"]).toBe(told ? "9" : undefined);
+    expect(output.includes("始まる前に失敗しました")).toBe(told);
+    expect(output.includes(env.RUN_URL)).toBe(told);
   });
 
   it("残した理由があれば、ラベルを見ずにそのまま渡す", () => {
@@ -785,6 +872,9 @@ describe("PR を引き当てる step", () => {
     );
     const reads = scripts.flatMap((script) => script.match(/gh-read .*/g) ?? []);
 
+    expect(workflow.env["GH_READ"]?.match(/\bgh .*/g)).toEqual([
+      'gh api "$@" > "$out" 2> "$err"; then',
+    ]);
     expect(reads.length).toBeGreaterThan(0);
     expect(scripts.filter((script) => /\bgh api\b/.test(script))).toEqual([]);
     for (const read of reads) {
@@ -1039,28 +1129,28 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   const VERDICT = "Verify that every check has a verdict";
   const GO = { status: 0, outputs: { deferred: "false" } };
 
-  const red = (name: string, id: number, at = START, conclusion = "failure"): Check => ({
+  const red = (name: string, id: number, conclusion = "failure"): Check => ({
     name,
     id,
     status: "completed",
     conclusion,
-    started_at: at,
   });
-  const running = (name: string, id: number, at: string | null = START): Check => ({
+  const running = (name: string, id: number, status = "in_progress"): Check => ({
     name,
     id,
-    status: at === null ? "queued" : "in_progress",
+    status,
     conclusion: null,
-    started_at: at,
   });
   const wait = (failed: string) => ({ status: 0, outputs: { deferred: "true", failed } });
 
-  function judge(answers: Answers, seconds = "600") {
+  function judge(answers: Answers, env: Readonly<Record<string, string>> = {}) {
     const { DECIDES_PIXELS = "", PIXEL_STEPS = "" } = gate?.env ?? {};
     const { status, outputs, calls } = runStep("gate", answers, {
       DECIDES_PIXELS,
       PIXEL_STEPS,
-      WAIT_SECONDS: seconds,
+      RUNNING_CI: "",
+      WAIT_SECONDS: "600",
+      ...env,
     });
 
     return { status, outputs, waits: calls.match(/^sleep 30$/gm)?.length ?? 0 };
@@ -1083,17 +1173,17 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   it.each(["timed_out", "cancelled", "action_required", "知らない結論"])(
     "%s も、通っていないものとして数える",
     (conclusion) => {
-      expect(decide([red("lint", 1, START, conclusion)])).toEqual(wait("lint"));
+      expect(decide([red("lint", 1, conclusion)])).toEqual(wait("lint"));
     },
   );
 
   it.each(["success", "skipped", "neutral"])("%s なら待たない", (conclusion) => {
-    expect(decide([red("lint", 1, START, conclusion)])).toEqual(GO);
+    expect(decide([red("lint", 1, conclusion)])).toEqual(GO);
   });
 
   it("終わっていない検査は、終わるまで待ってから決める", () => {
     const checks = [running("storybook-build", 1)];
-    const done = (conclusion: string) => [red("storybook-build", 1, START, conclusion)];
+    const done = (conclusion: string) => [red("storybook-build", 1, conclusion)];
 
     expect(judge({ checks, laterChecks: done("success") })).toEqual({ ...GO, waits: 1 });
     expect(judge({ checks, laterChecks: done("failure") })).toEqual({
@@ -1103,11 +1193,24 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   });
 
   it("期限までに終わらなければ、終わっていない検査を挙げて撮らない", () => {
-    expect(judge({ checks: [running("lint", 1), running("baseline-approval", 2)] }, "0")).toEqual({
+    expect(
+      judge(
+        { checks: [running("lint", 1), running("baseline-approval", 2)] },
+        { WAIT_SECONDS: "0" },
+      ),
+    ).toEqual({
       status: 0,
       outputs: { deferred: "true", unfinished: "lint" },
       waits: 0,
     });
+  });
+
+  it("待ち始めた後に期限が来れば、そこで打ち切る", () => {
+    const checks = [running("lint", 1)];
+
+    expect(
+      judge({ checks, laterChecks: checks }, { WAIT_SECONDS: "2", PASSES: "2" }).outputs,
+    ).toEqual({ deferred: "true", unfinished: "lint" });
   });
 
   it("落ちた検査があれば、終わっていない検査を待たずに撮らない", () => {
@@ -1120,26 +1223,66 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   it("画素に関わらない失敗だけなら、終わっていない検査を待つ", () => {
     const steps = { 7: { Build: "success", "Render mode": "success", Smoke: "failure" } };
     const checks = [red("app-build", 7), running("storybook-build", 1)];
-    const laterChecks = [red("app-build", 7), red("storybook-build", 1, START, "success")];
+    const laterChecks = [red("app-build", 7), red("storybook-build", 1, "success")];
 
     expect(judge({ checks, laterChecks, steps })).toEqual({ ...GO, waits: 1 });
   });
 
   it.each([
-    ["始まった", LATE],
-    ["始まっていない", null],
-  ])("再実行の、%s試行があれば、前の結論を使わない", (_name, at) => {
-    const checks = [red("lint", 1), running("lint", 2, at)];
+    { branch: "feature/other", repository: "owner/name" },
+    { branch: "feature/head", repository: "someone/name" },
+  ])("同じ commit でも、$repository の $branch の検査では決めない", (from) => {
+    const passed = { ...red("lint", 2, "success"), from };
 
-    expect(judge({ checks }, "0").outputs).toEqual({ deferred: "true", unfinished: "lint" });
+    expect(decide([red("lint", 1), passed])).toEqual(wait("lint"));
+    expect(decide([{ ...red("lint", 1), from }])).toEqual(GO);
   });
 
-  it("同じ時刻に始まった試行は、後に作られたほうで決める", () => {
-    expect(decide([red("lint", 2, START, "success"), red("lint", 1)])).toEqual(GO);
+  it.each(["in_progress", "queued"])("再実行が %s なら、前の結論を使わない", (state) => {
+    const checks = [running("lint", 2, state), red("lint", 1)];
+
+    expect(judge({ checks }, { WAIT_SECONDS: "0" }).outputs).toEqual({
+      deferred: "true",
+      unfinished: "lint",
+    });
+  });
+
+  it("CI が動いている間は、まだ一覧に無い job を、終わっていないものとして待つ", () => {
+    const listed = [red("static", 1, "success"), red("app-build", 2, "success")];
+    const ci = { RUNNING_CI: "5" };
+
+    expect(judge({ checks: [], laterChecks: listed }, ci)).toEqual({ ...GO, waits: 1 });
+    expect(judge({ checks: [] }, { ...ci, WAIT_SECONDS: "0" }).outputs).toEqual({
+      deferred: "true",
+      unfinished: "app-build, static",
+    });
+    expect(judge({ checks: [] })).toEqual({ ...GO, waits: 0 });
+  });
+
+  it("待っている間に CI が比較を持つと分かれば、知らせずに CI へ譲る", () => {
+    const checks = [red("static", 1, "success"), red("app-build", 2, "success")];
+    const ci = { id: 5, plan: "{}" };
+    const outcome = workflow.jobs.retake.steps.find((step) => step.id === "outcome");
+
+    expect(judge({ checks, ci }, { RUNNING_CI: "5" })).toEqual({
+      status: 0,
+      outputs: { deferred: "true", handed_over: "5" },
+      waits: 0,
+    });
+    expect(judge({ checks, ci: { id: 5 } }, { RUNNING_CI: "5" })).toEqual({ ...GO, waits: 0 });
+    expect(outcome?.if).toContain("steps.gate.outputs.handed_over == ''");
+    expect(gate?.env?.["RUNNING_CI"]).toBe(`\${{ steps.turn.outputs.running_ci }}`);
+  });
+
+  it("動いている CI の番号は、それを待つ側だけに渡す", () => {
+    const vrt = { id: 1, job: "failure", endedAt: LATE } as const;
+
+    expect(decideTurn(vrt, { vrt, ci: { id: 5 } }).outputs["running_ci"]).toBe("5");
+    expect(decideTurn(vrt, { vrt, ci: { id: 5, endedAt: LATE } }).outputs["running_ci"]).toBe("");
   });
 
   it("後の試行が通っていれば待たない", () => {
-    expect(decide([red("lint", 1), red("lint", 2, LATE, "success")])).toEqual(GO);
+    expect(decide([red("lint", 1), red("lint", 2, "success")])).toEqual(GO);
   });
 
   it.each([
@@ -1178,14 +1321,20 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     expect(decide([red("app-build", 7)], { 7: steps })).toEqual(wait("app-build"));
   });
 
-  it.each(table["static"]?.inside ?? [])("static で、%s が落ちていれば待つ", (name) => {
-    const passed = Object.fromEntries(
-      (table["static"]?.inside ?? []).map((step) => [step, "success"]),
-    );
+  const STATIC = ["Tokens drift", "Component classes", "shadcn manifest", "Typecheck", "Lint"];
 
-    expect(decide([red("static", 7)], { 7: { ...passed, [name]: "failure" } })).toEqual(
-      wait("static"),
-    );
+  it.each([...STATIC, "New check"])("static で、%s が通っていなければ待つ", (name) => {
+    const passed = Object.fromEntries(STATIC.map((step) => [step, "success"]));
+
+    for (const conclusion of ["failure", "cancelled"]) {
+      const steps = { 7: { ...passed, "Markdown lint": "failure", [name]: conclusion } };
+      expect(decide([red("static", 7)], steps)).toEqual(wait("static"));
+    }
+  });
+
+  it("static で落ちたのが画素に関わらない検査だけなら待たない", () => {
+    const passed = Object.fromEntries(STATIC.map((step) => [step, "success"]));
+
     expect(decide([red("static", 7)], { 7: { ...passed, "Markdown lint": "failure" } })).toEqual(
       GO,
     );
@@ -1241,6 +1390,18 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
       expect(env).toMatchObject({ UNFINISHED: `\${{ steps.gate.outputs.unfinished }}` });
     },
   );
+
+  it("通っていない検査があって見送ったことを、その名前とともに伝える", () => {
+    const { status, fileAt } = runStep(
+      "outcome",
+      {},
+      { DEFERRED: "true", FAILED: "lint, static", UNFINISHED: "", LABELLED: "true", SHA: "" },
+    );
+
+    expect(status).toBe(0);
+    expect(fileAt("comment.md")).toContain("撮り直していません: lint, static");
+    expect(fileAt("comment.md")).toContain("ラベルは付けたままです");
+  });
 
   it.each(Object.keys(table))("%s の検査は、止めるものと止めないものに漏れなく分かれる", (job) => {
     const { jobs } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as {
