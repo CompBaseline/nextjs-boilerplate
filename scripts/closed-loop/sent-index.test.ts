@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { WindowMarks } from "./phases";
-import { parseSent, selectSendWindows, withSent } from "./sent-index";
+import { occupantOf, parseSent, selectSendWindows, withSent } from "./sent-index";
 
 function windowOf(id: string, marks: Record<string, readonly number[]>): WindowMarks {
   return { id, marks };
@@ -48,6 +48,7 @@ describe("selectSendWindows", () => {
         { window: interrupted, measured: interruption },
       ],
       excluded: { sent: 1, open: 1, noStumble: 1, unmeasured: 2 },
+      unreadable: [partial, unknown],
     });
     expect(measure.mock.calls).toEqual([[failed], [interrupted], [quiet], [partial], [unknown]]);
   });
@@ -69,6 +70,7 @@ describe("selectSendWindows", () => {
     ).toEqual({
       pending: [{ window: attempted }],
       excluded: { sent: 1, open: 1, noStumble: 0, unmeasured: 0 },
+      unreadable: [],
     });
     expect(measure).not.toHaveBeenCalled();
   });
@@ -80,6 +82,19 @@ describe("parseSent", () => {
     const index = parseSent({ entries: [{ windowId: "w1", issue: 7, sentAt: 100 }] });
 
     expect(index.entries).toEqual([{ windowId: "w1", issue: 7, sentAt: 100 }]);
+  });
+
+  it("宛先を小文字で読み、宛先が違えば同じ番号を並べて読む", () => {
+    const entries = [
+      { repository: "Example/A", windowId: "w1", issue: 7, sentAt: 1 },
+      { repository: "example/b", windowId: "w2", issue: 7, sentAt: 2 },
+      { windowId: "w3", issue: 8, sentAt: 3 },
+    ];
+
+    expect(parseSent({ entries }).entries).toEqual([
+      { ...entries[0], repository: "example/a" },
+      ...entries.slice(1),
+    ]);
   });
 
   it("時刻が無い項目を 0 で読む", () => {
@@ -99,6 +114,35 @@ describe("parseSent", () => {
     { entries: [{ windowId: "w1" }] },
     { entries: [{ windowId: "w1", issue: 0 }] },
     { entries: [{ windowId: "w1", issue: 1, sentAt: "1" }] },
+    { entries: [{ repository: 1, windowId: "w1", issue: 1 }] },
+    { entries: [{ repository: "", windowId: "w1", issue: 1 }] },
+    { entries: [{ repository: "example", windowId: "w1", issue: 1 }] },
+    { entries: [{ repository: "example/a.git", windowId: "w1", issue: 1 }] },
+    { entries: [{ repository: "https://github.com/example/a", windowId: "w1", issue: 1 }] },
+    {
+      entries: [
+        { repository: "example/a", windowId: "w1", issue: 1 },
+        { repository: "Example/A", windowId: "w2", issue: 1 },
+      ],
+    },
+    {
+      entries: [
+        { windowId: "w1", issue: 1 },
+        { repository: "example/a", windowId: "w2", issue: 1 },
+      ],
+    },
+    {
+      entries: [
+        { repository: "example/a", windowId: "w1", issue: 1 },
+        { windowId: "w2", issue: 1 },
+      ],
+    },
+    {
+      entries: [
+        { repository: "example/a", windowId: "w1", issue: 1 },
+        { repository: "example/b", windowId: "w1", issue: 2 },
+      ],
+    },
     { entries: [{ windowId: "w1", issue: 1, sentAt: -1 }] },
     { entries: [{ windowId: "w1", issue: 1, sentAt: 0.5 }] },
     {
@@ -118,12 +162,26 @@ describe("parseSent", () => {
   });
 });
 
-describe("withSent", () => {
-  it("別の窓が使用する Issue 番号は登録しない", () => {
-    const existing = { entries: [{ windowId: "w1", issue: 3, sentAt: 1 }] };
-    expect(() => withSent(existing, { windowId: "w2", issue: 3, sentAt: 2 })).toThrow(SyntaxError);
+describe("occupantOf", () => {
+  const index = parseSent({
+    entries: [
+      { repository: "example/a", windowId: "w1", issue: 3 },
+      { windowId: "w2", issue: 4 },
+    ],
   });
 
+  // ----- 正常系 -----
+  it.each([
+    ["宛先と番号が同じなら、その窓", "Example/A", 3, "w1"],
+    ["宛先が違えば、無し", "example/b", 3, undefined],
+    ["宛先の無い項目と番号が同じなら、その窓", "example/b", 4, "w2"],
+    ["番号が違えば、無し", "example/a", 5, undefined],
+  ])("%sと答える", (_, repository, issue, expected) => {
+    expect(occupantOf(index, { repository, issue })).toBe(expected);
+  });
+});
+
+describe("withSent", () => {
   // ----- 正常系 -----
   it("送出済みを足す", () => {
     const index = withSent(parseSent({ entries: [] }), { windowId: "w1", issue: 3, sentAt: 1 });
@@ -131,11 +189,28 @@ describe("withSent", () => {
     expect(index.entries).toEqual([{ windowId: "w1", issue: 3, sentAt: 1 }]);
   });
 
-  // ----- 異常系 -----
+  it("宛先が違えば、同じ番号の窓を足す", () => {
+    const first = { repository: "example/a", windowId: "w1", issue: 3, sentAt: 1 };
+    const second = { repository: "example/b", windowId: "w2", issue: 3, sentAt: 2 };
+
+    expect(withSent({ entries: [first] }, second).entries).toEqual([first, second]);
+  });
+
   it("同じ窓は置き換える", () => {
     const first = withSent(parseSent({ entries: [] }), { windowId: "w1", issue: 3, sentAt: 1 });
     const second = withSent(first, { windowId: "w1", issue: 4, sentAt: 2 });
 
     expect(second.entries).toEqual([{ windowId: "w1", issue: 4, sentAt: 2 }]);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["同じ宛先の", { repository: "Example/A" }],
+    ["宛先の無い", {}],
+  ])("別の窓が使う、%s同じ番号は登録しない", (_, destination) => {
+    const existing = { entries: [{ ...destination, windowId: "w1", issue: 3, sentAt: 1 }] };
+    const entry = { repository: "example/a", windowId: "w2", issue: 3, sentAt: 2 };
+
+    expect(() => withSent(existing, entry)).toThrow(SyntaxError);
   });
 });

@@ -3,111 +3,126 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  register: vi.fn<(config: { contextManager: ContextManager }) => void>(),
-  forceFlush: vi.fn(),
-  updateName: vi.fn(),
-  setAttribute: vi.fn(),
-  enableInstrumentation: vi.fn(),
-  provider: vi.fn(),
-  processor: vi.fn(),
   serialize: vi.fn(),
-  sendBeacon: vi.fn(),
-  instrumentation: vi.fn(),
-  stackActive: vi.fn(),
+  instrumentation: vi.fn<(config: unknown, created: { disable: () => void }) => void>(),
 }));
-
-const SPAN_CONTEXT = {
-  traceId: "0af7651916cd43dd8448eb211c80319c",
-  spanId: "b7ad6b7169203331",
-  traceFlags: 1,
-};
 
 vi.mock("@opentelemetry/otlp-transformer", () => ({
   JsonTraceSerializer: { serializeRequest: mocks.serialize },
 }));
 
-vi.mock("@opentelemetry/sdk-trace-web", () => ({
-  WebTracerProvider: class {
-    constructor(options: unknown) {
-      mocks.provider(options);
-    }
-    register = mocks.register;
-    forceFlush = mocks.forceFlush;
-  },
-  BatchSpanProcessor: class {
-    constructor(exporter: unknown, options: unknown) {
-      mocks.processor(exporter, options);
-    }
-  },
-  StackContextManager: class {
-    active(): unknown {
-      return mocks.stackActive();
-    }
-    enable(): this {
-      return this;
-    }
-  },
-}));
+vi.mock("@opentelemetry/instrumentation-fetch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@opentelemetry/instrumentation-fetch")>();
 
-vi.mock("@opentelemetry/instrumentation-fetch", () => ({
-  FetchInstrumentation: class {
-    constructor(config: unknown) {
-      mocks.instrumentation(config);
-    }
-    enable = mocks.enableInstrumentation;
-  },
-}));
+  return {
+    ...actual,
+    FetchInstrumentation: class extends actual.FetchInstrumentation {
+      constructor(config: ConstructorParameters<typeof actual.FetchInstrumentation>[0]) {
+        super(config);
+        mocks.instrumentation(config, this);
+      }
+    },
+  };
+});
 
-import { type Context, type ContextManager, ROOT_CONTEXT, trace } from "@opentelemetry/api";
+import { context, ProxyTracerProvider, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
+import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { z } from "zod";
+import { serveJson } from "../../../../vitest.setup.msw";
+
+const TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+const DOCUMENT_SPAN_ID = "b7ad6b7169203331";
+const TRACEPARENT = `00-${TRACE_ID}-${DOCUMENT_SPAN_ID}-01`;
+
+/** 中継が受け取る OTLP JSON のうち、ここで確かめる項目。 */
+const OTLP_BODY = z.object({
+  resourceSpans: z.array(
+    z.object({
+      scopeSpans: z.array(
+        z.object({
+          spans: z.array(
+            z.object({
+              name: z.string(),
+              traceId: z.string(),
+              spanId: z.string(),
+              parentSpanId: z.string().optional(),
+              attributes: z.array(z.object({ key: z.string(), value: z.unknown() })),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+type SentSpan = z.infer<
+  typeof OTLP_BODY
+>["resourceSpans"][number]["scopeSpans"][number]["spans"][number];
+
+const sendBeacon = vi.fn<(url: string, body: Blob) => boolean>();
 
 /** 立ち上げ済みかを覚えるので、1 件ごとに読み直す。 */
 async function load(): Promise<typeof import("./browser-tracer")> {
   return import("./browser-tracer");
 }
 
-const TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-
-/** 立ち上げ時に登録された文脈の実装から、有効な文脈を読む。 */
-function activeContext(): Context {
-  const manager = mocks.register.mock.calls[0]?.[0].contextManager;
-
-  if (manager === undefined) {
-    throw new Error("文脈の実装が登録されていない");
-  }
-
-  return manager.active();
+/** 画面が隠れたことにする。 */
+function hideDocument(): void {
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
 }
 
-/** 立ち上げ時に組まれた送出の口へ、span を渡す。 */
-function exportSpans(spans: unknown[], done: (result: { code: number }) => void): void {
-  const built: unknown = mocks.processor.mock.calls[0]?.[0];
-
-  if (
-    typeof built !== "object" ||
-    built === null ||
-    !("export" in built) ||
-    typeof built.export !== "function"
-  ) {
-    throw new Error("送出の口が組まれていない");
-  }
-
-  built.export(spans, done);
+/** 中継へ送られた本文を、送信ごとの span の一覧として読む。 */
+async function sentBatches(): Promise<SentSpan[][]> {
+  return Promise.all(
+    sendBeacon.mock.calls.map(async ([, body]) =>
+      OTLP_BODY.parse(JSON.parse(await body.text())).resourceSpans.flatMap(({ scopeSpans }) =>
+        scopeSpans.flatMap(({ spans }) => spans),
+      ),
+    ),
+  );
 }
 
-/** 送出の口が持つ、待ちの口を呼ぶ。 */
-async function awaitExporter(name: "shutdown" | "forceFlush"): Promise<unknown> {
-  const built: Readonly<Record<string, unknown>> = mocks.processor.mock.calls[0]?.[0];
-  const method = built[name];
+/** 計装した要求を 1 件出し、その span が閉じるまで待って、サーバーへ届いた要求を返す。 */
+async function sendRequest(path: string): Promise<Request | undefined> {
+  const requests = serveJson(`${location.origin}${path.split("?")[0]}`, {});
+  const ended = vi.spyOn(BatchSpanProcessor.prototype, "onEnd");
 
-  if (typeof method !== "function") {
-    throw new Error("送出の口が組まれていない");
-  }
+  await (await fetch(new URL(path, location.origin))).text();
+  await vi.waitFor(
+    () => {
+      expect(ended).toHaveBeenCalled();
+    },
+    { timeout: 4000 },
+  );
 
-  return method();
+  return requests[0];
 }
 
-/** 立ち上げ時に渡された、span を名づけるフックを取り出す。 */
-function nameSpan(request: Request | RequestInit, result: unknown): void {
+/** 画面を 1 度だけ隠し、中継へ届いた span を読む。 */
+async function leaveDocument(): Promise<SentSpan[]> {
+  hideDocument();
+  await vi.waitFor(() => {
+    expect(sendBeacon).toHaveBeenCalled();
+  });
+
+  return (await sentBatches()).flat();
+}
+
+/** 大域に登録された、本物の provider を取り出す。 */
+function registeredProvider(): TracerProvider {
+  const proxy = trace.getTracerProvider();
+  const provider = proxy instanceof ProxyTracerProvider ? proxy.getDelegate() : proxy;
+
+  if (!(provider instanceof TracerProvider)) {
+    throw new Error("provider が登録されていない");
+  }
+
+  return provider;
+}
+
+/** 立ち上げ時に渡された、span を名づけるフックを呼び、付いた名前を返す。 */
+function nameSpan(request: Request | RequestInit, result: unknown): string | undefined {
   const config: unknown = mocks.instrumentation.mock.calls[0]?.[0];
   const hook =
     typeof config === "object" && config !== null && "applyCustomAttributesOnSpan" in config
@@ -118,20 +133,38 @@ function nameSpan(request: Request | RequestInit, result: unknown): void {
     throw new Error("span を名づけるフックが渡されていない");
   }
 
-  hook({ updateName: mocks.updateName, setAttribute: mocks.setAttribute }, request, result);
+  const updateName = vi.fn<(name: string) => void>();
+  hook({ updateName, setAttribute: vi.fn() }, request, result);
+
+  return updateName.mock.calls[0]?.[0];
 }
+
+const originalFetch = globalThis.fetch;
 
 let listeners: (() => void)[] = [];
 
-afterEach(() => {
-  for (const remove of listeners) {
-    remove();
+afterEach(async () => {
+  try {
+    await registeredProvider().shutdown();
+  } finally {
+    for (const [, created] of mocks.instrumentation.mock.calls) {
+      created.disable();
+    }
+    globalThis.fetch = originalFetch;
+    for (const remove of listeners) {
+      remove();
+    }
+    listeners = [];
+    trace.disable();
+    context.disable();
+    propagation.disable();
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
-  listeners = [];
-  vi.restoreAllMocks();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
 
   // production は畳む口を持たないので、登録そのものをここで捕まえて afterEach で外す。
@@ -143,144 +176,186 @@ beforeEach(() => {
     });
   });
 
-  for (const mock of Object.values(mocks)) {
-    mock.mockReset();
-  }
-
-  mocks.stackActive.mockReturnValue(ROOT_CONTEXT);
-  mocks.serialize.mockReturnValue(new TextEncoder().encode('{"resourceSpans":[]}'));
-  vi.stubGlobal("navigator", { sendBeacon: mocks.sendBeacon });
+  const { JsonTraceSerializer } = await vi.importActual<
+    typeof import("@opentelemetry/otlp-transformer")
+  >("@opentelemetry/otlp-transformer");
+  mocks.serialize.mockReset().mockImplementation(JsonTraceSerializer.serializeRequest);
+  mocks.instrumentation.mockReset();
+  sendBeacon.mockReset().mockReturnValue(true);
+  vi.stubGlobal("navigator", { sendBeacon });
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
 });
 
 describe("startBrowserTracing", () => {
   // ----- 正常系 -----
-  it("計装を大域へ登録する", async () => {
+  it("要求を span にし、画面を組んだ要求の子として中継へ送る", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
 
-    expect(mocks.register).toHaveBeenCalled();
+    await sendRequest("/api/docs?first=20");
+    const [span] = await leaveDocument();
+
+    expect(sendBeacon.mock.calls[0]?.[0]).toBe("/api/telemetry/traces");
+    expect(sendBeacon.mock.calls[0]?.[1].type).toBe("application/json");
+    expect(span).toMatchObject({ traceId: TRACE_ID, parentSpanId: DOCUMENT_SPAN_ID });
   });
 
-  it("一度に出力する上限を 32 span に設定する", async () => {
+  it("要求に traceparent を付け、サーバーの span をブラウザの span の子にできる", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
 
-    expect(mocks.processor.mock.calls[0]?.[1]).toEqual({ maxExportBatchSize: 32 });
+    const request = await sendRequest("/api/docs");
+    const [span] = await leaveDocument();
+
+    expect(request?.headers.get("traceparent")).toBe(`00-${TRACE_ID}-${span?.spanId}-01`);
   });
 
-  it("FetchInstrumentation を有効にする", async () => {
+  it("span を要求の方式とパスで名づけ、クエリを名前に載せない", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
 
-    expect(mocks.enableInstrumentation).toHaveBeenCalled();
+    await sendRequest("/api/docs?first=20");
+    const [span] = await leaveDocument();
+
+    expect(span?.name).toBe("GET /api/docs");
+    expect(span?.attributes).toContainEqual({
+      key: "url.path",
+      value: { stringValue: "/api/docs" },
+    });
+  });
+
+  it("1 回の送信に載せる span を 32 件までにする", async () => {
+    (await load()).startBrowserTracing(TRACEPARENT);
+    const tracer = trace.getTracer("test");
+
+    for (let index = 0; index < 33; index += 1) {
+      tracer.startSpan(`span ${index}`).end();
+    }
+    hideDocument();
+
+    await vi.waitFor(async () => {
+      expect((await sentBatches()).map((spans) => spans.length)).toEqual([32, 1]);
+    });
   });
 
   it("何も囲まれていないとき、画面を組んだ要求を親にする", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
 
-    expect(trace.getSpanContext(activeContext())).toMatchObject({
-      traceId: "0af7651916cd43dd8448eb211c80319c",
-      spanId: "b7ad6b7169203331",
+    expect(trace.getSpanContext(context.active())).toMatchObject({
+      traceId: TRACE_ID,
+      spanId: DOCUMENT_SPAN_ID,
     });
   });
 
   it("囲まれている間は、その内側の文脈を親にする", async () => {
-    const inner = trace.setSpanContext(ROOT_CONTEXT, SPAN_CONTEXT);
+    const inner = trace.setSpanContext(ROOT_CONTEXT, {
+      traceId: "11111111111111111111111111111111",
+      spanId: "2222222222222222",
+      traceFlags: 1,
+    });
     (await load()).startBrowserTracing(TRACEPARENT);
-    mocks.stackActive.mockReturnValue(inner);
 
-    expect(activeContext()).toBe(inner);
+    expect(context.with(inner, () => context.active())).toBe(inner);
   });
 
-  it("span を要求の方式とパスで名づけ、クエリを名前に載せない", async () => {
+  it("要求先を Request からも応答からも読む", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
-    nameSpan(new Request("http://localhost/api/docs?first=20"), undefined);
 
-    expect(mocks.updateName).toHaveBeenCalledWith("GET /api/docs");
-    expect(mocks.setAttribute).toHaveBeenCalledWith("url.path", "/api/docs");
-  });
-
-  it("要求先を応答からも読む", async () => {
-    (await load()).startBrowserTracing(TRACEPARENT);
-    nameSpan({ method: "POST" }, { url: "http://localhost/api/telemetry" });
-
-    expect(mocks.updateName).toHaveBeenCalledWith("POST /api/telemetry");
+    expect(nameSpan(new Request("http://localhost/api/docs?first=20"), undefined)).toBe(
+      "GET /api/docs",
+    );
+    expect(nameSpan({ method: "POST" }, { url: "http://localhost/api/telemetry" })).toBe(
+      "POST /api/telemetry",
+    );
   });
 
   it("方式を名乗らない要求を GET として名づける", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
-    nameSpan({}, { url: "http://localhost/docs/42?_rsc=abc" });
 
-    expect(mocks.updateName).toHaveBeenCalledWith("GET /docs/42");
-  });
-
-  it("span を OTLP へ直列化して中継へ送る", async () => {
-    (await load()).startBrowserTracing(TRACEPARENT);
-    const done = vi.fn();
-
-    exportSpans([{ name: "GET /api/docs" }], done);
-
-    expect(mocks.serialize).toHaveBeenCalledWith([{ name: "GET /api/docs" }]);
-    expect(mocks.sendBeacon.mock.calls[0]?.[0]).toBe("/api/telemetry/traces");
-    expect(done).toHaveBeenCalledWith({ code: 0 });
-  });
-
-  it("画面が隠れたときに forceFlush を呼ぶ", async () => {
-    (await load()).startBrowserTracing(TRACEPARENT);
-    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-
-    expect(mocks.forceFlush).toHaveBeenCalled();
+    expect(nameSpan({}, { url: "http://localhost/docs/42?_rsc=abc" })).toBe("GET /docs/42");
   });
 
   it("画面が見えている間は送り切らない", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
+    trace.getTracer("test").startSpan("span").end();
+    const flush = vi.spyOn(registeredProvider(), "forceFlush");
+
     document.dispatchEvent(new Event("visibilitychange"));
 
-    expect(mocks.forceFlush).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
   });
 
-  it("2 度目の呼び出しでは何もしない", async () => {
+  it("2 度目の呼び出しでは何もせず、1 件の要求を 1 本の span にする", async () => {
     const tracing = await load();
 
     tracing.startBrowserTracing(TRACEPARENT);
     tracing.startBrowserTracing(TRACEPARENT);
 
-    expect(mocks.provider).toHaveBeenCalledTimes(1);
-    expect(mocks.register).toHaveBeenCalledTimes(1);
-    expect(mocks.enableInstrumentation).toHaveBeenCalledTimes(1);
+    await sendRequest("/api/docs");
+
+    expect(await leaveDocument()).toHaveLength(1);
+    expect(mocks.instrumentation).toHaveBeenCalledTimes(1);
   });
 
-  // ----- 異常系 -----
   it("画面を組んだ要求が渡らないときは、新しい trace を始める", async () => {
     (await load()).startBrowserTracing(undefined);
 
-    expect(activeContext()).toBe(ROOT_CONTEXT);
+    await sendRequest("/api/docs");
+    const [span] = await leaveDocument();
+
+    expect(context.active()).toBe(ROOT_CONTEXT);
+    expect(span?.traceId).not.toBe(TRACE_ID);
+    expect(span?.parentSpanId).toBeUndefined();
   });
 
+  it("採取しない要求が組んだ画面では、採取しないまま trace をつなぎ、span を送らない", async () => {
+    (await load()).startBrowserTracing(`00-${TRACE_ID}-${DOCUMENT_SPAN_ID}-00`);
+    const span = trace.getTracer("test").startSpan("span");
+    span.end();
+    await registeredProvider().forceFlush();
+
+    expect(span.spanContext()).toMatchObject({ traceId: TRACE_ID, traceFlags: 0 });
+    expect(sendBeacon).not.toHaveBeenCalled();
+  });
+
+  it("伝播器に Baggage を含める", async () => {
+    (await load()).startBrowserTracing(TRACEPARENT);
+    const headers: Record<string, string> = {};
+
+    propagation.inject(
+      propagation.setBaggage(
+        context.active(),
+        propagation.createBaggage({ tenant: { value: "t-1" } }),
+      ),
+      headers,
+    );
+
+    expect(headers["baggage"]).toBe("tenant=t-1");
+  });
+
+  it("溜まった span を、閉じるときに送り切る", async () => {
+    (await load()).startBrowserTracing(TRACEPARENT);
+    trace.getTracer("test").startSpan("span").end();
+
+    await registeredProvider().shutdown();
+
+    expect((await sentBatches()).flat()).toHaveLength(1);
+  });
+
+  // ----- 異常系 -----
   it("直列化できない span を送らず、送出を終わったものとして閉じる", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
     mocks.serialize.mockReturnValue(undefined);
-    const done = vi.fn();
+    trace.getTracer("test").startSpan("span").end();
 
-    exportSpans([], done);
-
-    expect(mocks.sendBeacon).not.toHaveBeenCalled();
-    expect(done).toHaveBeenCalledWith({ code: 0 });
-  });
-
-  it("送出は beacon が引き受けるので、待つ口は何もしない", async () => {
-    (await load()).startBrowserTracing(TRACEPARENT);
-
-    await expect(awaitExporter("shutdown")).resolves.toBeUndefined();
-    await expect(awaitExporter("forceFlush")).resolves.toBeUndefined();
+    await expect(registeredProvider().forceFlush()).resolves.toBeUndefined();
+    expect(mocks.serialize).toHaveBeenCalled();
+    expect(sendBeacon).not.toHaveBeenCalled();
   });
 
   it("要求先が読めないときは名づけ直さない", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
-    nameSpan({}, { message: "取得できない" });
-    nameSpan({}, { url: "" });
-    nameSpan({}, null);
-    nameSpan({}, "応答ではない値");
 
-    expect(mocks.updateName).not.toHaveBeenCalled();
+    expect(nameSpan({}, { message: "取得できない" })).toBeUndefined();
+    expect(nameSpan({}, { url: "" })).toBeUndefined();
+    expect(nameSpan({}, null)).toBeUndefined();
+    expect(nameSpan({}, "応答ではない値")).toBeUndefined();
   });
 });

@@ -5,6 +5,12 @@
 
 set -eu
 
+# 引き継いだ環境変数に、別のリポジトリを選ばせない。
+git_variables=$(git rev-parse --local-env-vars 2>/dev/null) || git_variables=''
+for name in ${git_variables}; do
+  unset "${name}"
+done
+
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH='' cd -- "${SCRIPT_DIR}/../.." && pwd)
 ENTRY="scripts/closed-loop/send"
@@ -17,18 +23,27 @@ run() {
 # 明示した設定が無いクローンの既定。
 auto_send_by_default() {
   # boilerplate-only:begin
-  case "$(git -C "${REPO_ROOT}" remote get-url origin 2>/dev/null)" in
-    https://github.com/Tomy-ch/nextjs-boilerplate | https://github.com/Tomy-ch/nextjs-boilerplate.git | \
-      git@github.com:Tomy-ch/nextjs-boilerplate.git | ssh://git@github.com/Tomy-ch/nextjs-boilerplate.git)
-      return 0
-      ;;
-    *) ;;
-  esac
+  fetched=$(git -C "${REPO_ROOT}" remote get-url origin 2>/dev/null) || return 1
+  pushed=$(git -C "${REPO_ROOT}" remote get-url --push --all origin 2>/dev/null) || return 1
+  printf '%s\n%s\n' "${fetched}" "${pushed}" | (
+    while IFS= read -r url; do
+      repository=$(printf '%s\n' "${url}" | tr '[:upper:]' '[:lower:]' | sed -e 's#/*$##' -e 's#\.git$##')
+      case "${repository}" in
+        https://github.com/tomy-ch/nextjs-boilerplate | git@github.com:tomy-ch/nextjs-boilerplate | \
+          ssh://git@github.com/tomy-ch/nextjs-boilerplate | \
+          ssh://git@ssh.github.com:443/tomy-ch/nextjs-boilerplate) ;;
+        *) exit 1 ;;
+      esac
+    done
+  ) && return 0
   # boilerplate-only:end
   return 1
 }
 
 auto_send_enabled() {
+  # `.git` の無い写しでは、親のリポジトリの設定を読まない。
+  prefix=$(git -C "${REPO_ROOT}" rev-parse --show-prefix 2>/dev/null) || return 1
+  [ -z "${prefix}" ] || return 1
   found=0
   value=$(git -C "${REPO_ROOT}" config --local --type=bool --get closedLoop.autoSend 2>/dev/null) || found=$?
   # 1 は鍵が無いことを表す。読めない値は有効とみなさない。

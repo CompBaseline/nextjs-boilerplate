@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Observation } from "./observation";
 import { resolvePeriod } from "./period";
 import { clusterIssues, type FeedbackIssue, reevaluations } from "./score";
+import { DROPPED_NOTICE, UNWRITTEN_NOTICE } from "./summarize";
 import {
   NO_ISSUES_MESSAGE,
   REEVALUATION_NOTE,
@@ -67,6 +68,20 @@ describe("reportWeekly", () => {
     expect(lines.some((line) => line.includes("skill  件数1"))).toBe(true);
     expect(lines.some((line) => line.includes("#1 commit スキルへ寄せる"))).toBe(true);
   });
+
+  it.each([DROPPED_NOTICE, UNWRITTEN_NOTICE])(
+    "告知文「%s」だけの改善案を並べず、束の順位と番号は変えない",
+    (notice) => {
+      const labels = ["feedback/skill"];
+      const real = issueOf(1, { labels, sections: { 改善案: "手順を 1 つにする" } });
+      const lines = reportOf([real, issueOf(2, { labels, sections: { 改善案: notice } })]);
+      const silent = reportOf([real, issueOf(2, { labels })]);
+
+      expect(lines).toEqual(silent);
+      expect(lines.some((line) => line.includes("件数2"))).toBe(true);
+      expect(lines.some((line) => line.includes("#1 #2"))).toBe(true);
+    },
+  );
 
   it("測り直しに、決めるのが人であることを添える", () => {
     const lines = reportOf([issueOf(1)], {
@@ -133,6 +148,94 @@ describe("reportWeekly", () => {
   });
 
   // ----- 異常系 -----
+  it("秘密らしい形を含む改善案と窓の ID は表示せず、件数と順位は変えない", () => {
+    const secret = "Ab3".repeat(20);
+    const labels = ["feedback/skill"];
+    const lines = reportOf([
+      issueOf(1, {
+        labels,
+        observation: observationOf({ windowId: secret }),
+        sections: { 改善案: `一行目\n値は ${secret}` },
+      }),
+      issueOf(2, { labels, sections: { 改善案: "手順を 1 つにする" } }),
+    ]);
+
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.filter((line) => line.includes("表示しない"))).toHaveLength(2);
+    expect(lines.some((line) => line.includes("件数2"))).toBe(true);
+    expect(lines.some((line) => line.includes("#2 手順を 1 つにする"))).toBe(true);
+  });
+
+  it("測り直しの行でも、秘密らしい形のラベルを表示しない", () => {
+    const secret = "Ab3".repeat(20);
+    const lines = reportOf([], {
+      reevaluated: [
+        {
+          key: secret,
+          landedIssue: 5,
+          landedAt: PERIOD.from,
+          recurred: [],
+          missingClose: [],
+          undated: [],
+          due: true,
+        },
+      ],
+    });
+
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.some((line) => line.includes("表示しない") && line.includes("#5"))).toBe(true);
+  });
+
+  it("分類済みで完了した所見の改善ラベルに秘密らしい形があっても、判定だけを残す", () => {
+    const secret = ["sk", "abcdefghijklmnopqrst"].join("-");
+    const landed = issueOf(5, {
+      labels: ["feedback/skill", `improvement/${secret}`],
+      createdAt: PERIOD.from,
+      resolvedAt: PERIOD.from,
+      completed: true,
+    });
+    const lines = reportOf([], reevaluations([landed], PERIOD.to));
+
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.some((line) => line.includes("#5") && line.includes("再発"))).toBe(true);
+  });
+
+  it("窓の ID だけを伏せ、その窓の実測は残す", () => {
+    const secret = "Ab3".repeat(20);
+    const lines = reportOf([issueOf(1, { observation: observationOf({ windowId: secret }) })]);
+
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines.some((line) => line.startsWith("  #1 ") && line.includes("中断"))).toBe(true);
+  });
+
+  it("改善案は、行に分ける前の形でも確かめる", () => {
+    const value = "x".repeat(12);
+    const lines = reportOf([issueOf(1, { sections: { 改善案: `token:\n${value}` } })]);
+
+    expect(lines.join("\n")).not.toContain(value);
+  });
+
+  it("順位の行でも、秘密らしい形のラベルを表示しない", () => {
+    const secret = "Ab3".repeat(20);
+    const lines = reportOf([issueOf(1, { labels: [`feedback/${secret}`] })], {
+      clusters: [
+        {
+          key: secret,
+          score: 1,
+          frequency: 1,
+          impact: 1,
+          humanIntervention: 0,
+          isRecurring: false,
+          recurrence: 0,
+          issues: [1],
+        },
+      ],
+    });
+
+    expect(lines.join("\n")).not.toContain(secret);
+    expect(lines).toContain("         #1");
+  });
+
   it("0 件を「問題なし」へ倒さない", () => {
     expect(reportOf([])).toEqual([
       "期間 2026-09-01 〜 2026-09-07",

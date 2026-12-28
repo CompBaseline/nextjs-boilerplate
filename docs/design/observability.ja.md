@@ -73,7 +73,7 @@ SSR からブラウザーの取得、その先のバックエンドまでが 1 �
 2. **レンダリング** —— `withScreenSpan` で包まれた画面の最上位が `render <module path>` の span を張る（次セクション）。本体で待つ `fetch` はこの中に入る
 3. **外向き `fetch`** —— `UndiciInstrumentation` が span を張り、`traceparent` / `baggage` を注入する。**注入先は `APP_API_BASE_URL` の origin だけ**で、他の origin へは伝播しない（`ignoreRequestHook` で切っている）
 4. **ブラウザーへ配る** —— root layout の `TelemetryHole` が `findActiveTraceparent()` で現在の span を W3C の `traceparent` 文字列にし、`Telemetry` island へ props で渡す。request-time の値なので `Suspense` の中に置いてあり、シェルのレンダリングを止めない
-5. **ブラウザー側の計装** —— `Telemetry` が mount した後、`adapters/client/telemetry/browser-tracer.ts` を**動的 import** で読み、`startBrowserTracing(traceparent)` を呼ぶ。`WebTracerProvider` を登録し、`FetchInstrumentation` で **`fetch` すべて**（BFF への取得も、router が遷移と先読みで出す RSC の要求も）を span にする
+5. **ブラウザー側の計装** —— `Telemetry` が mount した後、`adapters/client/telemetry/browser-tracer.ts` を**動的 import** で読み、`startBrowserTracing(traceparent)` を呼ぶ。`TracerProvider` を登録し、`FetchInstrumentation` で **`fetch` すべて**（BFF への取得も、router が遷移と先読みで出す RSC の要求も）を span にする
 6. **親の決め方** —— **ブラウザーは自分の trace を始めない。** `DocumentRootContextManager` が「何も囲まれていない文脈」のときだけ、配られた `traceparent` の文脈を返す。`fetch` を包む計装は呼ばれた時点の有効な文脈から親を取るので、これで全部の要求が画面を組んだ要求の子になる
 7. **中継** —— ブラウザーの span は `BatchSpanProcessor` → `relayExporter` で OTLP JSON に直列化され、`navigator.sendBeacon` で同一オリジンの `/api/telemetry/traces` へ送られる。画面が `hidden` になる直前に `forceFlush` する
 8. **collector へ** —— `adapters/server/telemetry/browser-traces.ts` がエンベロープの形を検証し、`service.name` を上書きし、span 属性の伏せ字処理をしてから collector の `/v1/traces` へ POST する
@@ -189,7 +189,7 @@ Next.js が自前で張る `fetch` span は、span 名に query 付きの URL �
 
 ### dev では同じ Web Vitals が 2 回届く
 
-React の Strict Mode が effect を 2 度呼び、`useReportWebVitals` は購読を解除しないため、計測器への登録が 2 つ残る。production build では 1 回になる。ブラウザー側の trace の立ち上げ（`startBrowserTracing`）は `started` の番人で 2 度目を素通しにしている —— 番人が無いと `provider.register()` の 2 回目は黙って失敗し、`fetch` の計装だけが二重に包まれて、以後の要求が親子 2 本の span になる。
+React の Strict Mode が effect を 2 度呼び、`useReportWebVitals` は購読を解除しないため、計測器への登録が 2 つ残る。production build では 1 回になる。ブラウザー側の trace の立ち上げ（`startBrowserTracing`）は `started` の番人で 2 度目を素通しにしている —— 番人が無いと 大域への登録の 2 回目は黙って失敗し、`fetch` の計装だけが二重に包まれて、以後の要求が親子 2 本の span になる。
 
 ### 静的生成された画面ではブラウザーの trace が繋がらない
 
