@@ -34,7 +34,7 @@ function Row({ productId }: { productId: string }) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  document.body.innerHTML = "";
+  document.body.replaceChildren();
 });
 
 describe("CartRowResultsContext", () => {
@@ -59,7 +59,10 @@ describe("CartRowResultsContext", () => {
         </CartRowResultsContext>,
         { formState },
       );
-      document.body.innerHTML = await new Response(stream).text();
+      const markup = `<body>${await new Response(stream).text()}`;
+      document.body.replaceChildren(
+        ...new DOMParser().parseFromString(markup, "text/html").body.childNodes,
+      );
 
       expect(screen.getByTestId("status")).toHaveTextContent(status);
     },
