@@ -84,6 +84,8 @@ export const GENERATED_MODULES = ["src/adapters/gen/**", "mocks/api/**"] as cons
  * - `e2e/lib/test.ts` — Playwright の Page へ購読を張り、fixture を組み立てるだけ。何を異常と
  *   数えるかは `e2e/lib/browser-errors.ts` が持つ。全 spec へ同じ見張りを効かせるため spec から
  *   切り出してあるだけで、Vitest からは呼べない。
+ * - `e2e/submissions/serve.ts` / `test.ts` — 受け手の起動と、Playwright の fixture の組み立てだけ。 // sample:line
+ *   受け手の判定は `e2e/submissions/backend.ts` が持つ。 // sample:line
  * - `.storybook/main.ts` / `preview.tsx` / `manager.ts` — カタログの設定。読み込まれた時点で
  *   副作用を起こす（資材の複製・書体の class 付与・mock の宣言）ため単体では回せない。**判定は
  *   `lib/` へ置く**という規約を `.storybook/README.md` が持ち、ここに残るのは設定だけである。
@@ -112,6 +114,10 @@ const NON_DECIDING_MODULES = [
   "baseline/viewer/src/main.tsx",
   "vrt/lib/settle.ts",
   "e2e/lib/test.ts",
+  // sample:begin
+  "e2e/submissions/serve.ts",
+  "e2e/submissions/test.ts",
+  // sample:end
   ".storybook/main.ts",
   ".storybook/preview.tsx",
   ".storybook/manager.ts",

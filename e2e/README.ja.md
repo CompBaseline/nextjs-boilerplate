@@ -124,6 +124,7 @@ frontmatter の `test-requirement: unit` が掛かるのは、**Vitest から回
 make e2e          # 主要ジャーニーを回し、画面の見た目を基準画像と比較する
 make e2e-maintenance  # 配信を止めた状態で起動し、停止の機構が成立することを確かめる
 make e2e-metadata # 索引させる設定で build して起動し、公開面が成立することを確かめる
+make e2e-submissions # 成立を数える受け手へ繋いで起動し、二重に成立しないことを確かめる # sample:line
 make e2e-update   # 画面の基準画像を撮り直す（置き場へ送るのは make baseline-push）
 make e2e-retake   # 撮り直して置き場へ送る（e2e-update → baseline-push）。手元から撮り直すエントリポイント
 make e2e-report   # 直前の実行の HTML レポートを開く
@@ -334,7 +335,7 @@ eslint の境界検査は `src/**` しか見ないためである（[0008](../do
 | 出所 | 数える | 数えない |
 | --- | --- | --- |
 | console の error | JavaScript が書いた行（React の hydration 不一致はこれ） | ブラウザー自身が書いた行（副資源の取得失敗の narration） |
-| レンダリング中の例外 | すべて | — |
+| レンダリング中の例外 | 右の 1 つを除くすべて | 画面を離れて router の読み込みが打ち切られたことの、WebKit の報告 |
 | 通信 | 5xx と transport の失敗 | 打ち切り（`net::ERR_ABORTED` など。綴りはレンダリングエンジンごとに違う）と 4xx |
 | CSP 違反 | すべて（`securitypolicyviolation`） | — |
 
@@ -574,6 +575,7 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `a11y/` | 画面単位の a11y。1 つのエンジンで回る |
 | `maintenance/` | 配信を止めた状態の成立。**別の起動で回る**（前述） |
 | `metadata/` | インデックスさせる側の公開面。**別の build で回る**（前述） |
+| `submissions/` | 送信が二重に成立しないこと。成立を数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | build・起動・後片付け。画面ごとの Core Web Vitals（`make lighthouse`）も同じ起動に相乗りする |
