@@ -98,8 +98,16 @@ describe("baseline-retake が撮り直しを待つ条件", () => {
     expect(decide([red("app-build", 7)])).toEqual({ status: 1, output: [""] });
   });
 
-  it("名指しする step が app-build にある", () => {
+  it("時間切れも、落ちたものとして数える", () => {
+    const at = "2026-12-28T00:00:00Z";
+    expect(decide([red("lint", 1, at, "timed_out")])).toEqual(wait("lint"));
+  });
+
+  it("名指しする step が app-build に 1 つずつある", () => {
     const names = steps("ci", "app-build").map(({ name }) => name);
-    expect(names).toEqual(expect.arrayContaining(["Build", "Render mode"]));
+    expect(names.filter((name) => name === "Build" || name === "Render mode")).toEqual([
+      "Build",
+      "Render mode",
+    ]);
   });
 });
