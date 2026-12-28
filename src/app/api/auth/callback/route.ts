@@ -15,7 +15,9 @@ import {
   verifyRegistrationSession, // sample:line
 } from "@/adapters/server/auth/session";
 import { readSignInForm } from "@/adapters/server/http/form-request"; // sample:line
+import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { isUnauthenticated } from "@/errors/app-error"; // sample:line
+import { loginPath } from "@/features/auth/facade/paths"; // sample:line
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { toSafeReturnUrl } from "@/model/return-url";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration"; // sample:line
@@ -88,7 +90,7 @@ export async function GET(request: Request): Promise<Response> {
       }),
     );
 
-    return Response.redirect(new URL(LOGIN_PATH, request.url), 302);
+    return redirectToPath(LOGIN_PATH, 302);
   }
 
   try {
@@ -98,23 +100,23 @@ export async function GET(request: Request): Promise<Response> {
     if (transaction.binding === undefined) {
       await storeSession(record);
     } else if (!(await storeBoundSession(record, transaction.binding, "running"))) {
-      return Response.redirect(new URL(LOGIN_PATH, request.url), 302);
+      return redirectToPath(LOGIN_PATH, 302);
     }
     // sample:begin
     if (record.session.role === null) {
-      return Response.redirect(new URL("/onboarding", request.url), 302);
+      return redirectToPath("/onboarding", 302);
     }
     // sample:end
     await takeOverGuestState(); // sample:line
 
     // 認可要求時に検証した復帰先も、cookie から読み戻した後に再検証する。
-    return Response.redirect(new URL(toSafeReturnUrl(transaction.returnUrl), request.url), 302);
+    return redirectToPath(toSafeReturnUrl(transaction.returnUrl), 302);
   } catch (cause) {
     // 画面へは理由を出さないが、記録には残す。残さないと、IdP 側の設定違いで全員が入れない
     // 状態になっても、手掛かりが「ログイン画面へ戻る」だけになる。
     reportQuietly(() => getLogger().warn("認可の完了に失敗しました", { cause: String(cause) }));
 
-    return Response.redirect(new URL(LOGIN_PATH, request.url), 302);
+    return redirectToPath(LOGIN_PATH, 302);
   }
 }
 
@@ -126,8 +128,7 @@ export async function GET(request: Request): Promise<Response> {
  * フォームを開いた後にログインをやり直せるため、送信の試みと現在の cookie を照合してから本人の API を呼ぶ。
  */
 export async function POST(request: Request): Promise<Response> {
-  const url = getAuthRedirectOrigin();
-  if (request.headers.get("origin") !== url) {
+  if (request.headers.get("origin") !== getAuthRedirectOrigin()) {
     return new Response(null, { status: 403 });
   }
 
@@ -138,29 +139,27 @@ export async function POST(request: Request): Promise<Response> {
   const generation = (await browserAttemptContext())?.generation;
   const pending = await verifyRegistrationSession();
   if (typeof attempt !== "string" || attempt !== pending?.attempt) {
-    return Response.redirect(new URL(LOGIN_PATH, url), 303);
+    return redirectToPath(LOGIN_PATH, 303);
   }
 
   try {
     if ((await fetchPendingRegistrationStatus()) !== "registered") {
-      return Response.redirect(new URL("/onboarding", url), 303);
+      return redirectToPath("/onboarding", 303);
     }
     const destination = await activateRegistrationSession(attempt, await fetchSessionRole());
     if (destination === null) {
-      return Response.redirect(new URL(LOGIN_PATH, url), 303);
+      return redirectToPath(LOGIN_PATH, 303);
     }
     await takeOverGuestState(attempt);
-    return Response.redirect(new URL(toSafeReturnUrl(destination), url), 303);
+    return redirectToPath(toSafeReturnUrl(destination), 303);
   } catch (cause) {
     reportQuietly(() => getLogger().warn("ロールを確定できませんでした", { cause: String(cause) }));
     if (isUnauthenticated(cause)) {
       if (generation === undefined) await clearSession();
       else await discardBrowserSession(generation);
-      const login = new URL(LOGIN_PATH, url);
-      login.searchParams.set("returnUrl", toSafeReturnUrl(pending.returnUrl));
-      return Response.redirect(login, 303);
+      return redirectToPath(loginPath(pending.returnUrl), 303);
     }
-    return Response.redirect(new URL("/onboarding?retry=1", url), 303);
+    return redirectToPath("/onboarding?retry=1", 303);
   }
 }
 // sample:end
