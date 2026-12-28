@@ -94,9 +94,9 @@ runs:
 
         # Not knowing is red: standing down here would report a success that checked nothing.
         add_labels() {
-          local listed
-          if ! listed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/$1?per_page=100" --jq "$2")"; then
-            echo "::error::check-trigger could not read the $1 of this pull request."
+          local kind="$1" query="$2" listed
+          if ! listed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/${kind}?per_page=100" --jq "${query}")"; then
+            echo "::error::check-trigger could not read the ${kind} of this pull request."
             exit 1
           fi
           labels+=$'\n'"${listed}"
