@@ -979,7 +979,8 @@ describe("呼ばれる側の workflow", () => {
   ])("vrt は、%sにする", (_name, shards, log, status, title) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
-    const deciding = step("verdict", job(calledBy(job(ci, "vrt")), "vrt"));
+    const collecting = job(calledBy(job(ci, "vrt")), "vrt");
+    const deciding = step("verdict", collecting);
     const output = join(room, "output");
     mkdirSync(join(room, "tmp/vrt/logs"), { recursive: true });
     writeFileSync(join(room, "tmp/vrt/logs/1.log"), `${log}\n`);
@@ -1001,6 +1002,10 @@ describe("呼ばれる側の workflow", () => {
     expect(ended.status).toBe(0);
     expect(readFileSync(output, "utf8")).toContain(`status=${status}\n`);
     expect(readFileSync(output, "utf8")).toMatch(new RegExp(`title=.*${title}`));
+    expect(collecting.steps.at(-1)).toMatchObject({
+      if: "steps.verdict.outputs.status == 'failure'",
+      run: "exit 1",
+    });
   });
 
   it("どれも pull_request では起動せず、呼ばれて走る", () => {
@@ -1060,13 +1065,16 @@ describe("呼ばれる側の workflow", () => {
 describe("呼ばれた SonarQube Cloud", { skip: !("sonarcloud" in ci.jobs) }, () => {
   const called = "sonarcloud" in ci.jobs ? calledBy(job(ci, "sonarcloud")) : ci;
 
-  it("品質ゲートが赤でも、要約が無くても、SARIF があれば送る", () => {
+  it("品質ゲートが赤でも、要約が無くても、SARIF があれば送り、要約が無ければ本文の名前は渡さない", () => {
     const scanning = job(called, "sonarcloud");
     const sending = job(called, "sonarcloud-report");
 
     expect(sending.if).toBe(`\${{ !cancelled() && needs.sonarcloud.outputs.sarif != '' }}`);
     expect(scanning.outputs?.["sarif"]).toBe(
       `\${{ steps.upload.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}`,
+    );
+    expect(scanning.outputs?.["report"]).toBe(
+      `\${{ steps.upload.outcome == 'success' && steps.summarize.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}`,
     );
     expect(step("upload", scanning)?.if).toBe("always() && hashFiles('sonarcloud.sarif') != ''");
   });
@@ -1179,18 +1187,8 @@ describe("検査の結果を投稿する heavy-report", () => {
 
       expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
       expect(upload?.with?.["name"]).toBe(`${prefix}\${{ github.run_attempt }}`);
+      expect([maker, upload?.with?.["retention-days"]]).toEqual([maker, 30]);
     }
-  });
-
-  it("失敗だけを再実行しても、前に通った検査の本文を受け取れる間、残しておく", () => {
-    const bodies = posted.flatMap((id) =>
-      Object.values(calledBy(job(ci, id)).jobs).flatMap(({ steps }) =>
-        steps.filter(({ with: input }) => input?.["name"]?.startsWith(`${id}-comment-`)),
-      ),
-    );
-
-    expect(bodies).toHaveLength(posted.length);
-    for (const { with: input } of bodies) expect(input?.["retention-days"]).toBe(30);
   });
 
   it.each(posted)("%s の見出しは、届かないと答えたときは SKIP、ほかは検査の見出しにする", (id) => {

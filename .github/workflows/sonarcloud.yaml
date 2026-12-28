@@ -20,8 +20,8 @@ name: SonarQube Cloud Scan
 #
 # It is NOT a required status check, and must not become one: a check whose verdict depends
 # on a third-party account cannot be a condition for merging in a repository that ships to
-# people who do not have that account. Where the account exists, `ci-gate` counts a failure of
-# this scan like any other.
+# people who do not have that account. Where the account exists, `ci-gate` of a
+# repository created from this template counts a failure of this scan like any other.
 #
 # PULL REQUESTS EVERYWHERE, PUSH ON THE TRUNK ALONE. On the free plan SonarCloud analyses
 # one branch per organization and refuses the rest, while pull-request analysis is exempt.
@@ -289,6 +289,8 @@ jobs:
             sonarcloud-summary.md
             sonar-issues.json
             sonar-quality-gate.json
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
 
       # Last, so everything above has already reported. NONE fails alongside ERROR: it means
       # the project carries no gate, and a verdict nobody defined is not a pass.
