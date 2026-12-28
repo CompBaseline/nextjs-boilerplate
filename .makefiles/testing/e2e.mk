@@ -252,7 +252,7 @@ e2e-submissions: E2E_API_PORT = $(E2E_SUBMISSIONS_API_PORT)
 e2e-submissions: E2E_API_COMMAND = pnpm exec tsx e2e/submissions/serve.ts "$$hostname" $(E2E_SUBMISSIONS_API_PORT)
 e2e-submissions: E2E_APP_ENV_EXTRA = APP_API_MODE=live APP_API_BASE_URL="http://$$hostname:$(E2E_SUBMISSIONS_API_PORT)"
 e2e-submissions: E2E_PRECHECK := true
-e2e-submissions: E2E_COMMAND = $(subst browser_runner,$(E2E_SUBMISSIONS_ENV) browser_runner,$(E2E_RUN)) ./node_modules/.bin/playwright test --config=playwright.submissions.config.ts $$E2E_ARGS
+e2e-submissions: E2E_COMMAND = $(subst e2e_runner,$(E2E_SUBMISSIONS_ENV) e2e_runner,$(E2E_RUN)) ./node_modules/.bin/playwright test --config=playwright.submissions.config.ts $$E2E_ARGS
 e2e-submissions: e2e-run
 # sample:end
 
