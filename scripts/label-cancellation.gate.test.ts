@@ -114,6 +114,7 @@ describe("check-trigger", () => {
         EVENT_NAME: "pull_request",
         BASE_REF: "release/v1.0.0",
         PR_NUMBER: "7",
+        EVENT_LABELS: "[]",
         LABEL: "run-a11y",
         GH_TOKEN: "token",
         ...env,
@@ -129,6 +130,7 @@ describe("check-trigger", () => {
       LABEL: `\${{ inputs.label }}`,
       GH_TOKEN: `\${{ inputs.github-token }}`,
       PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+      EVENT_LABELS: `\${{ toJSON(github.event.pull_request.labels.*.name) }}`,
     });
   });
 
@@ -143,6 +145,22 @@ exit 0`;
 
   it("取り消しの条件と同じく、ラベルの大文字と小文字を区別しない", () => {
     expect(decide("echo Run-A11y")).toEqual({ status: 0, run: "true" });
+  });
+
+  it("起動したときに付いていたラベルなら、外された後でも走らせる", () => {
+    const env = { EVENT_LABELS: JSON.stringify(["chore", "Run-A11y"]) };
+
+    expect(decide("exit 0", env)).toEqual({ status: 0, run: "true" });
+  });
+
+  it.each([
+    ["ほかのラベルだけ", ["chore"]],
+    ["名前の一部だけが同じ", ["run-a11y-later"]],
+  ])("起動したときのラベルが%sなら見送る", (_, labels) => {
+    expect(decide("exit 0", { EVENT_LABELS: JSON.stringify(labels) })).toEqual({
+      status: 0,
+      run: "false",
+    });
   });
 
   it.each([
@@ -164,6 +182,13 @@ exit 0`;
   // ----- 異常系 -----
   it("ラベルを読めなければ、見送りの緑にせず落ちる", () => {
     expect(decide("exit 1")).toEqual({ status: 1, run: undefined });
+  });
+
+  it("起動したときのラベルを読めなければ、見送りの緑にせず落ちる", () => {
+    const { status, run } = decide("exit 0", { EVENT_LABELS: "x" });
+
+    expect(status).not.toBe(0);
+    expect(run).toBeUndefined();
   });
 
   it("ラベルを渡して token を渡さなければ落ちる", () => {
