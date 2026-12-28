@@ -11,6 +11,7 @@ describe("errorKinds", () => {
       "permission-denied",
       "not-found",
       "conflict",
+      "viewer-changed",
       "validation",
       "unsupported-media-type",
       "payload-too-large",

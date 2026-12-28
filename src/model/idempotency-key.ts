@@ -43,6 +43,7 @@ const SUBMISSION_OUTCOME = {
   [ErrorKind.PERMISSION_DENIED]: "settled",
   [ErrorKind.NOT_FOUND]: "settled",
   [ErrorKind.CONFLICT]: "settled",
+  [ErrorKind.VIEWER_CHANGED]: "settled",
   [ErrorKind.VALIDATION]: "settled",
   [ErrorKind.UNSUPPORTED_MEDIA_TYPE]: "settled",
   [ErrorKind.PAYLOAD_TOO_LARGE]: "settled",
