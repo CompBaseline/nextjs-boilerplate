@@ -3,8 +3,8 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isMap } from "yaml";
 
-import { readScanSteps } from "./ci-verdict/answers";
-import { APPROVAL_WORKFLOW, SCANS } from "./ci-verdict/verdict";
+import { type Reading, readScanSteps } from "./ci-verdict/answers";
+import { APPROVAL_WORKFLOW, SCANS, verdictOf } from "./ci-verdict/verdict";
 import { startsOnPullRequest } from "./lib/workflow-cancellation";
 import {
   listWorkflowFiles,
@@ -17,17 +17,24 @@ const ROOT = resolve(import.meta.dirname, "..");
 /** code scanning へ報告を送る action。 */
 const REPORTING = /^github\/codeql-action\/(analyze|upload-sarif)@/;
 
-type WorkflowStep = { readonly name?: string; readonly uses?: string };
+type WorkflowStep = {
+  readonly name?: string;
+  readonly uses?: string;
+  readonly "continue-on-error"?: boolean;
+};
 type Job = {
   readonly name?: string;
   readonly strategy?: unknown;
   readonly uses?: string;
+  readonly "continue-on-error"?: boolean;
   readonly steps?: readonly WorkflowStep[];
 };
 type Listed = Pick<Job, "name" | "strategy"> & {
   readonly id: string;
   readonly steps: readonly WorkflowStep[];
 };
+
+const CI = ".github/workflows/ci.yaml";
 
 const STEPS = SCANS.flatMap(({ workflow, scan, report }) => [
   { workflow, ...scan },
@@ -129,6 +136,49 @@ describe("ci-verdict が前提にする workflow", () => {
 
     expect(readScanSteps([page("success")], scan)).toEqual({ scanned: true, reported: true });
     expect(readScanSteps([page("skipped")], scan)).toEqual({ scanned: false, reported: false });
+  });
+
+  it("結果を受け取れなかった検査があって heavy-report が落ちたら、CI の失敗として不可と答える", () => {
+    const { job } = definitions.get(CI)?.jobs.find(({ id }) => id === "heavy-report") ?? {};
+    const head = "a".repeat(40);
+    const reading: Reading = {
+      pull: {
+        number: 7,
+        open: true,
+        fork: false,
+        mine: true,
+        mergeability: "clean",
+        autoMerge: false,
+        head: { name: "feature/a", sha: head },
+        base: { name: "release/v1.0.0", sha: "b".repeat(40) },
+      },
+      mergeCommit: "c".repeat(40),
+      behind: 0,
+      runs: [
+        {
+          id: 1,
+          head,
+          workflow: CI,
+          state: "failed",
+          attempt: 1,
+          createdAt: "2026-01-01T00:00:00Z",
+          pullRequests: [7],
+        },
+      ],
+      unowned: [],
+      checks: [],
+      statuses: [],
+      stale: [],
+      unresolved: 0,
+    };
+
+    expect(job?.["continue-on-error"]).toBeUndefined();
+    expect(job?.steps?.at(-1)?.name).toBe("Fail if a check that ran left no result");
+    expect(job?.steps?.at(-1)?.["continue-on-error"]).toBeUndefined();
+    expect(
+      verdictOf({ reading, later: reading, unreported: [] }, Date.parse("2026-01-01T01:00:00Z"))
+        .reasons,
+    ).toEqual([expect.stringMatching(/^失敗: ci（run 1）/)]);
   });
 
   it("承認の workflow がある", () => {
