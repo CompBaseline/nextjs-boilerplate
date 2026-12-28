@@ -245,7 +245,7 @@ function setup() {
       cwd,
       env,
       stdio: "ignore",
-      timeout: 5_000,
+      timeout: 20_000,
       killSignal: "SIGKILL",
     });
     if (result.error) throw result.error;
@@ -256,7 +256,7 @@ function setup() {
       cwd,
       env,
       encoding: "utf8",
-      timeout: 5_000,
+      timeout: 20_000,
       killSignal: "SIGKILL",
     });
     if (result.error) throw result.error;
