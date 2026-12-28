@@ -604,6 +604,8 @@ jobs:
       #   `KILL`, because a child that ignored `TERM` would hold the pipe to `tee` open.
       # - The script gives up before the step's own limit, which would cut off the clean-up.
       # - Only the last refusal is printed. One line per second would bury what the server wrote.
+      # - The address is the server this step has just started, so the DevSkim finding on it does not
+      #   apply.
       - name: Smoke
         id: smoke
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -626,7 +628,7 @@ jobs:
                 echo '--- the server exited before it answered a request ---'
                 break
               }
-              if refusal="$(curl --fail --location --silent --show-error --max-time 5 --output /dev/null http://127.0.0.1:3000/ 2>&1)"; then
+              if refusal="$(curl --fail --location --silent --show-error --max-time 5 --output /dev/null http://127.0.0.1:3000/ 2>&1)"; then # DevSkim: ignore DS162092
                 code=0
                 break
               fi
