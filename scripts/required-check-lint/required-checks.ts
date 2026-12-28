@@ -303,8 +303,8 @@ function readNeeds(needs: unknown): string[] | null {
   return (Array.isArray(needs) ? needs : [needs]).map(String);
 }
 
-/** 全体の結論を出す script の呼び出し。 */
-const GATE_COMMAND = /\btsx (?:\.\/)?scripts\/ci-gate(?:\/index\.ts)?(?=\s|$)/;
+/** `scripts/ci-gate` の呼び出し。引数は見分けない。 */
+const GATE_COMMAND = /\b(?:node|tsx) (?:\.\/)?scripts\/ci-gate(?:\/index\.ts)?(?=\s|$)/;
 
 /**
  * job の step が、全体の結論を出す script を走らせるか。

@@ -17,6 +17,10 @@ const NON_CLIENT_TAGS = [
   // sample:end
 ];
 
+// orval に `tsconfig.json` を読ませない。`allowImportingTsExtensions` を見つけると、生成物の import に
+// 拡張子を付ける。
+const GENERATION_TSCONFIG = { compilerOptions: { esModuleInterop: true } };
+
 // pattern を持つ項目の値の作り方。orval の `faker.helpers.fromRegExp` は `\d` もアンカーも
 // 解釈せず、モックが zod 検証を通らないため、ここで値を与える。
 //
@@ -284,6 +288,7 @@ export default defineConfig({
   api: {
     input: apiInput,
     output: {
+      tsconfig: GENERATION_TSCONFIG,
       client: "fetch",
       mode: "split",
       target: "./mocks/api/endpoints.ts",
@@ -426,6 +431,7 @@ export default defineConfig({
   apiZod: {
     input: apiInput,
     output: {
+      tsconfig: GENERATION_TSCONFIG,
       client: "zod",
       mode: "single",
       target: "./src/adapters/gen/api/endpoints.zod.ts",

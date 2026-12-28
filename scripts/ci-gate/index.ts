@@ -3,14 +3,18 @@
 // PR の全部の検査を 1 つの結論にまとめる入口。
 //
 //   ci-gate           needs と、同じ head のほかの実行を読み、結論が出るまで待つ
-//   ci-gate --once    一覧を 1 度読むだけで、結論は出さない（読めることの確認）
+//   ci-gate --labels  ラベルが始めた計測だけを待つ（label-gate の job）
+//   ci-gate --once    2 つの一覧を読むだけで、結論は出さない（読めることの確認）
 //
-// 進め方は gate.ts、結論の決め方は verdict.ts、待ち方は pace.ts が持つ。
+// 進め方は gate.ts と label-gate.ts、結論の決め方は verdict.ts と measurements.ts、読み方は
+// reader.ts、一覧の突き合わせは suites.ts、待ち方は pace.ts が持つ。
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { errorMessage } from "../lib/error-message.js";
-import { type Ports, readRuns, runGate, type Subject } from "./gate.js";
-import { DEADLINE, REQUEST_TIMEOUT } from "./pace.js";
+import { errorMessage } from "../lib/error-message.ts";
+import { type Conclusion, runGate } from "./gate.ts";
+import { runLabelGate } from "./label-gate.ts";
+import { DEADLINE, REQUEST_TIMEOUT } from "./pace.ts";
+import { type Ports, readLists, type Subject } from "./reader.ts";
 
 /**
  * 環境変数を読む。
@@ -72,18 +76,27 @@ function readSubject(): Subject {
   };
 }
 
-/** 引数に応じて、結論を出すか、一覧を 1 度だけ読む。 */
+/**
+ * 引数に応じて、結論を出すか、一覧だけを読む。
+ *
+ * @throws 必要な環境変数が無いとき、`--once` で一覧を読めないとき
+ */
 async function main(): Promise<void> {
   const ports = connect();
   const subject = readSubject();
 
   if (process.argv[2] === "--once") {
-    const { runs } = await readRuns(subject, ports, Date.now() + DEADLINE);
-    console.log(`✅ 同じ head の実行 ${runs.length} 件を読めました`);
+    const { runs, suites } = await readLists(subject, ports, Date.now() + DEADLINE);
+    console.log(
+      `✅ 同じ head の実行 ${runs.length} 件と check suite ${suites.length} 件を読めました`,
+    );
     return;
   }
 
-  const { passed, reason } = await runGate(required("NEEDS"), subject, ports);
+  const { passed, reason }: Conclusion =
+    process.argv[2] === "--labels"
+      ? await runLabelGate(subject, ports)
+      : await runGate(required("NEEDS"), subject, ports);
   console[passed ? "log" : "error"](`${passed ? "✅" : "❌"} ${reason}`);
   if (!passed) process.exit(1);
 }
