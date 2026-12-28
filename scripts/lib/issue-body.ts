@@ -63,7 +63,7 @@ const TOOL_OUTPUT_INDENT = "    ";
 
 /** 他のスレッドを指す生のリンク。素で置くと、上流へ取り消せない逆参照が残る。 */
 const THREAD_URL =
-  /(?:https?:\/\/(?:www\.)?|(?<![A-Za-z\d/:])\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
+  /(?:(?:https?:|(?<![a-z\d/:]))\/\/(?:www\.)?|(?<![\w./-])www\.)github\.com\/([\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+)/gi;
 
 /** URL を綴る文字。文字参照の始まりになる `&` は含めない。 */
 const URL_CHAR = String.raw`(?:[\w!#$%'*+,./:;=?@~{}|^-]|&(?!#?\w+;))`;
@@ -90,11 +90,14 @@ const WORD = new RegExp(
 /** mention か、他のスレッドを指す短縮形（`owner/repo#12`・`name#12`）を含む語。名前の無い `#12` は含まない。 */
 const REFERENCE = /(?<![A-Za-z\d])@[A-Za-z\d]|[A-Za-z\d][\\_]*#\d|\/[\w.\\-]+#\d/;
 
-/** 行の中を左から読む単位。打ち消した記号、バッククォートの連なり（対があればコードスパン）、残りの文字。 */
-const INLINE = /\\[!-~]|(`+)(?:(.*?[^`])\1(?!`))?|[^\\`]+|\\/g;
+/** 行の中を左から読む単位。打ち消した記号、バッククォートの連なり、残りの文字。 */
+const INLINE = /\\[!-~]|`+|[^\\`]+|\\/y;
 
-/** 行の頭に重ねて置ける記法。字下げ、引用、箇条書き。最後にチェック欄を置ける。 */
-const BLOCK_PREFIX = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)*(?:\[[ xX]\][ \t]+)?/;
+/** 行の頭に重ねて置ける記法。字下げ、引用、箇条書き。 */
+const BLOCK_PREFIX = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)*/;
+
+/** 行の頭の記法の後に置けるチェック欄。 */
+const TASK_BOX = /^\[[ xX]\][ \t]+/;
 
 /** 残すと決めた記法のほかに、記法として読まれうる記号。`\*` と `\_` と `\\` は打ち消し済みとして読む。 */
 const UNKEPT_MARKUP = /\\[\\*_]|[\\`<[\]|~$&]|:(?=\/\/|$)|(?<=www)\./gi;
@@ -102,8 +105,8 @@ const UNKEPT_MARKUP = /\\[\\*_]|[\\`<[\]|~$&]|:(?=\/\/|$)|(?<=www)\./gi;
 /** 文字として書いた、行の頭の記号。 */
 const WRITTEN_PREFIX = /^(?:\\[#>+]|\d{1,9}\\[.)])/;
 
-/** 字下げの無いコードフェンスの始まり。 */
-const FENCE_OPEN = /^(?:(`{3,})[^`]*|(~{3,}).*)$/;
+/** 字下げの無いコードフェンスの始まりになりうる、行の頭の連なり。 */
+const FENCE_RUN = /^(?:`{3,}|~{3,})/;
 
 /**
  * 描いた部分をつなぐ。
@@ -166,9 +169,47 @@ export function drawReferences(text: string, plain: (part: string) => string): s
 function drawKeptInline(part: string): string {
   const [, bracketed, bare] = URL_ONLY.exec(part) ?? [];
   const url = bracketed ?? bare;
-  if (url !== undefined) return /^www/i.test(url) ? `<http://${url}>` : `<${url}>`;
+  if (url !== undefined) {
+    const target = /^www/i.test(url) ? `http://${url}` : url;
+
+    return `<${target}>`;
+  }
 
   return part.replace(UNKEPT_MARKUP, (mark) => (/^\\./.test(mark) ? mark : `\\${mark}`));
+}
+
+/**
+ * 行の中を、コードスパンと、それ以外とに分ける。
+ *
+ * @remarks
+ * コードスパンは、同じ長さのバッククォートの連なりで閉じます。連なりの位置を先に数えておき、行を
+ * 1 度だけ読みます。閉じる相手を連なりごとに行の終わりまで探すと、行が長いほど遅くなるためです。
+ *
+ * @param inline - 行の頭の記法を除いた行
+ * @returns 左からの並び。対の無いバッククォートは、コードスパンの外に入る
+ */
+function splitCodeSpans(inline: string): { readonly text: string; readonly code: boolean }[] {
+  const closings = new Map<number, number[]>();
+  for (const { 0: run, index } of [...inline.matchAll(/`+/g)].reverse()) {
+    const same = closings.get(run.length);
+    if (same === undefined) closings.set(run.length, [index]);
+    else same.push(index);
+  }
+
+  const pieces: { text: string; code: boolean }[] = [];
+  for (let found = INLINE.exec(inline); found !== null; found = INLINE.exec(inline)) {
+    const [token] = found;
+    const after = INLINE.lastIndex;
+    const same = token.startsWith("`") ? (closings.get(token.length) ?? []) : [];
+    while ((same.at(-1) ?? after) < after) same.pop();
+
+    const closing = same.at(-1);
+    const end = closing === undefined ? after : closing + token.length;
+    pieces.push({ text: inline.slice(found.index, end), code: closing !== undefined });
+    INLINE.lastIndex = end;
+  }
+
+  return pieces;
 }
 
 /**
@@ -178,7 +219,7 @@ function drawKeptInline(part: string): string {
  * @returns 残すと決めた記法だけが効き、参照がコードスパンの外に残らない形
  */
 function drawProseLine(line: string): string {
-  const inline = line.replace(BLOCK_PREFIX, "");
+  const inline = line.replace(BLOCK_PREFIX, "").replace(TASK_BOX, "");
   const prefix = line.slice(0, line.length - inline.length);
   const parts: string[] = [];
   let prose = "";
@@ -190,20 +231,33 @@ function drawProseLine(line: string): string {
     prose = "";
   };
 
-  for (const [token, , code] of inline.matchAll(INLINE)) {
-    if (code === undefined) {
-      prose += token;
+  for (const { text, code } of splitCodeSpans(inline)) {
+    if (!code) {
+      prose += text;
       continue;
     }
     flush();
-    parts.push(token);
+    parts.push(text);
   }
   flush();
 
   // 下線の見出し、表の区切り、文字として書いた行の頭の記号を、記法にさせない。
-  const leading = WRITTEN_PREFIX.test(inline) ? /^(\d*)([#>+.)])/ : /^()([-=])/;
+  const leading = WRITTEN_PREFIX.test(inline) ? /(?<=^\d*)[#>+.)]/ : /^[-=]/;
 
-  return prefix + joinDrawn(parts).replace(leading, "$1\\$2");
+  return prefix + joinDrawn(parts).replace(leading, String.raw`\$&`);
+}
+
+/**
+ * 行が始めるコードフェンスの連なり。
+ *
+ * @param line - コードフェンスの外の行
+ * @returns 連なり。始めない行なら空
+ */
+function openingFence(line: string): string {
+  const run = FENCE_RUN.exec(line)?.[0] ?? "";
+
+  // バッククォートで始めるフェンスは、同じ行の後ろにバッククォートを置けない。
+  return run.startsWith("`") && line.includes("`", run.length) ? "" : run;
 }
 
 /**
@@ -233,8 +287,7 @@ export function drawModelProse(text: string): string {
       return line;
     }
 
-    const [, backticks, tildes] = FENCE_OPEN.exec(line) ?? [];
-    fence = backticks ?? tildes ?? "";
+    fence = openingFence(line);
 
     return fence === "" ? drawProseLine(line) : line;
   });

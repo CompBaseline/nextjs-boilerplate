@@ -170,12 +170,10 @@ describe("drawModelProse", () => {
     "//github.com/o/r/issues/1",
     "HTTPS://GitHub.com/o/r/discussions/1",
   ])("ほかのスレッドへのリンク %s を、redirect.github.com へ寄せる", (url) => {
-    const thread = url.slice(url.indexOf("o/r"));
+    const redirected = `https://redirect.github.com/${url.slice(url.indexOf("o/r"))}`;
 
-    expect(drawModelProse(`(${url})`)).toBe(`(<https://redirect.github.com/${thread}>)`);
-    expect(drawModelProse(`${url}#note を見る`)).toBe(
-      `<https://redirect.github.com/${thread}#note> を見る`,
-    );
+    expect(drawModelProse(`(${url})`)).toBe(`(<${redirected}>)`);
+    expect(drawModelProse(`${url}#note を見る`)).toBe(`<${redirected}#note> を見る`);
   });
 
   it.each([
@@ -229,8 +227,8 @@ describe("drawModelProse", () => {
   );
 
   it("リンクと画像を、文字として見せる", () => {
-    expect(drawModelProse("[a](https://example.test/b) と ![c](d.png)")).toBe(
-      "\\[a\\](<https://example.test/b>) と !\\[c\\](d.png)",
+    expect(drawModelProse("[a](https://example.test/b) と ![c](https://example.test/d.png)")).toBe(
+      "\\[a\\](<https://example.test/b>) と !\\[c\\](<https://example.test/d.png>)",
     );
     expect(drawModelProse('[a](/b "`") @octocat `c`')).toBe('\\[a\\](/b "`") @octocat `c\\`');
   });
@@ -264,6 +262,20 @@ describe("drawModelProse", () => {
     expect(drawModelProse("`a`` @octocat ` @octocat")).toBe("`a`` @octocat ` `@octocat`");
     expect(drawModelProse("\\`a @octocat`")).toBe("\\`a `@octocat`\\`");
     expect(drawModelProse("\\\\`a @octocat`")).toBe("\\\\`a @octocat`");
+  });
+
+  it("対の無いバッククォートが続く長い行を、時間内に描く", () => {
+    expect(drawModelProse("\\``".repeat(100_000))).toBe("\\`\\`".repeat(100_000));
+  });
+
+  it("行区切り文字で終わる長いコードフェンスの始まりを、時間内に描く", () => {
+    const fence = "~".repeat(150_000);
+
+    expect(drawModelProse(`${fence}\u2028`)).toBe(`${fence}\u2028\n${fence}`);
+  });
+
+  it("行区切り文字をまたぐコードスパンも、コードとして残す", () => {
+    expect(drawModelProse("`a\u2028b` @octocat")).toBe("`a\u2028b` `@octocat`");
   });
 
   it("コードフェンスと認めない行の後を、散文として描く", () => {
