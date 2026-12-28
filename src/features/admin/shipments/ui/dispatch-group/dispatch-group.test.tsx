@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -19,6 +19,22 @@ function submittedCodes(call: number): readonly string[] {
 
   return formData instanceof FormData ? formData.getAll("purchaseCode").map(String) : [];
 }
+
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
+/** 次の送信の応答を、`settle` を呼ぶまで待たせる。 */
+function hold(): void {
+  const { promise, resolve } = Promise.withResolvers<ShipmentState>();
+
+  settle = () => resolve(succeededActionState({ shipped: 3, refused: 0 }));
+  shipAction.mockReturnValueOnce(promise);
+}
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
+});
 
 beforeEach(() => {
   shipAction.mockReset();
@@ -81,9 +97,8 @@ describe("DispatchGroupCard", () => {
   });
 
   it("まとめて送る間は、行とまとめる操作を別の名前で進行中にし、フォーカスを保ち、押しても送信を始めない", async () => {
-    const { promise, resolve } = Promise.withResolvers<ShipmentState>();
     const submitted = vi.fn();
-    shipAction.mockReturnValueOnce(promise);
+    hold();
     const { container } = render(
       <DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />,
     );
@@ -100,7 +115,7 @@ describe("DispatchGroupCard", () => {
     container.addEventListener("submit", submitted);
     await userEvent.click(row ?? document.body);
     await userEvent.click(bulk);
-    await act(async () => resolve(succeededActionState({ shipped: 3, refused: 0 })));
+    await act(async () => settle());
 
     expect(marked).toEqual([...MULTI_PURCHASE_GROUP.purchases, "まとめて"].map(() => "true"));
     expect(names).toEqual(["発送しています…", "この便をまとめて発送しています…"]);
@@ -111,33 +126,41 @@ describe("DispatchGroupCard", () => {
     expect(screen.queryByRole("button", { name: /発送しています…/ })).not.toBeInTheDocument();
   });
 
-  it("2 件を送る間も、残りの行とまとめる操作は押せて、まとめると残りだけを送り、すべて進行中になる", async () => {
-    const { promise, resolve } = Promise.withResolvers<ShipmentState>();
-    shipAction.mockReturnValueOnce(promise);
-    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
-    const bulk = screen.getByRole("button", { name: "この便をまとめて発送" });
-    const [first, second, third] = screen.getAllByRole("button", { name: "発送する" });
+  it.each([1, 2])(
+    "%i 件を送る間も、残りの行とまとめる操作は押せて、まとめると残りだけを送り、すべて進行中になる",
+    async (count) => {
+      hold();
+      render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+      const bulk = screen.getByRole("button", { name: "この便をまとめて発送" });
+      const rows = screen.getAllByRole("button", { name: "発送する" });
+      const read = (attribute: string) =>
+        [...rows, bulk].map((button) => button.getAttribute(attribute));
 
-    await userEvent.click(second ?? document.body);
-    await userEvent.click(first ?? document.body);
-    const marked = [first, second, third, bulk].map((button) =>
-      button?.getAttribute("aria-disabled"),
-    );
-    const blocked = [first, third, bulk].map((button) => button?.hasAttribute("disabled"));
-    const focused = document.activeElement;
-    await userEvent.click(bulk);
-    const markedAfterBulk = [first, second, third, bulk].map((button) =>
-      button?.getAttribute("aria-disabled"),
-    );
-    await act(async () => resolve(succeededActionState({ shipped: 1, refused: 0 })));
+      for (const row of rows.slice(0, count)) {
+        await userEvent.click(row);
+      }
+      const marked = read("aria-disabled");
+      const blocked = read("disabled");
+      const focused = document.activeElement;
+      await userEvent.click(bulk);
+      const markedAfterBulk = read("aria-disabled");
+      const namesAfterBulk = read("aria-label");
+      await act(async () => settle());
 
-    expect(marked).toEqual(["true", "true", null, null]);
-    expect(blocked).toEqual([false, false, false]);
-    expect(focused).toBe(first);
-    expect(markedAfterBulk).toEqual(["true", "true", "true", "true"]);
-    expect(submittedCodes(2)).toEqual([MULTI_PURCHASE_GROUP.purchases[2]?.code]);
-    expect(shipAction).toHaveBeenCalledTimes(3);
-  });
+      expect(marked).toEqual([...rows.map((_, index) => (index < count ? "true" : null)), null]);
+      expect(blocked).toEqual([...rows, bulk].map(() => null));
+      expect(focused).toBe(rows[count - 1]);
+      expect(markedAfterBulk).toEqual([...rows, bulk].map(() => "true"));
+      expect(namesAfterBulk).toEqual([
+        ...rows.map(() => "発送しています…"),
+        "この便をまとめて発送しています…",
+      ]);
+      expect(submittedCodes(count)).toEqual(
+        MULTI_PURCHASE_GROUP.purchases.slice(count).map(({ code }) => code),
+      );
+      expect(shipAction).toHaveBeenCalledTimes(count + 1);
+    },
+  );
 
   it("応答が返った後は、同じ注文をもう一度送れる", async () => {
     render(<DispatchGroupCard group={SINGLE_PURCHASE_GROUP} shipAction={shipAction} />);

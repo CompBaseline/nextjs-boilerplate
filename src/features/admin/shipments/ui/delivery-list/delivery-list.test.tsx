@@ -7,7 +7,7 @@ import { axe } from "vitest-axe";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 
-import { DELIVERY_CONFLICT_MESSAGE } from "../../form-state";
+import { DELIVERY_CONFLICT_MESSAGE, type DeliveryState } from "../../form-state";
 import { SHIPPED_PURCHASES } from "../../shipments.fixture";
 import { DeliveryListCard } from "./delivery-list";
 
@@ -88,16 +88,21 @@ describe("DeliveryListCard", () => {
     expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[1]?.code]);
   });
 
-  it("成立すると、確認した注文の番号を添えて配達確認の見出しを出す", async () => {
-    const code = SHIPPED_PURCHASES[1]?.code ?? "";
-    deliverAction.mockResolvedValue(succeededActionState({ purchaseCode: code }));
-    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
+  it.each([0, 1])(
+    "%i 番目の注文の確認が成立すると、その番号を添えて配達確認の見出しを出す",
+    async (index) => {
+      const code = SHIPPED_PURCHASES[index]?.code;
+      deliverAction.mockImplementation(async (_state: DeliveryState, formData: FormData) =>
+        succeededActionState({ purchaseCode: String(formData.get("purchaseCode")) }),
+      );
+      render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
 
-    await userEvent.click(deliverActionAt(1));
+      await userEvent.click(deliverActionAt(index));
 
-    expect(await screen.findByText("配達を確認しました")).toBeVisible();
-    expect(screen.getByText(`注文 ${code} を配達済みにしました。`)).toBeVisible();
-  });
+      expect(await screen.findByText("配達を確認しました")).toBeVisible();
+      expect(screen.getByText(`注文 ${code} を配達済みにしました。`)).toBeVisible();
+    },
+  );
 
   it("配達を待っている注文が無ければ、その旨を述べる", () => {
     render(<DeliveryListCard deliverAction={deliverAction} purchases={[]} />);

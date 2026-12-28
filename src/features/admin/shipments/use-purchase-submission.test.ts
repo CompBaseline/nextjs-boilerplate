@@ -116,17 +116,19 @@ describe("usePurchaseSubmission", () => {
     expect(result.current[1]).toEqual([]);
   });
 
-  it("送信中の注文を除いても、ほかの項目はそのまま渡す", () => {
+  it("送信中の注文を除くときも除かないときも、ほかの項目はそのまま渡す", () => {
     const { send, sent, submit } = renderSubmission();
-    const formData = formDataOf("A", "B");
-    formData.append("note", "メモ");
+    const single = formDataOf("A");
+    const bulk = formDataOf("A", "B");
+    single.append("note", "1 件");
+    bulk.append("note", "まとめて");
 
     act(() => {
-      submit(formDataOf("A"));
-      submit(formData);
+      submit(single);
+      submit(bulk);
     });
 
     expect(sent).toEqual([["A"], ["B"]]);
-    expect(send.mock.calls[1]?.[0].get("note")).toBe("メモ");
+    expect(send.mock.calls.map(([formData]) => formData.get("note"))).toEqual(["1 件", "まとめて"]);
   });
 });
