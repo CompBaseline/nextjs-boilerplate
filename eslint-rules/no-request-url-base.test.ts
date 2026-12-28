@@ -44,6 +44,7 @@ describe("noRequestUrlBase", () => {
         'new URL("/login", request[key]);',
         'new URL("/login", unknown);',
         'const url = make(request.url); new URL("/login", url);',
+        'for (const base of bases) { new URL("/login", base); }',
         "new URL(...parts);",
         // 自分自身を指す `const` でも止まる。
         'const url = new URL(url.href); new URL("/login", url);',
