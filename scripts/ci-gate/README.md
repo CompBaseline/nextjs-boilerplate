@@ -26,6 +26,8 @@ when a label is there, so the later run may have passed without checking anythin
 
 ## What it does not look at
 
+- **Earlier runs of its own workflow.** A later run starts the same jobs again and answers for the same commit. That a
+  failure stays red is about the other workflows.
 - **A check that did not start.** It counts what ran and cannot know what should have run.
 - **A check that starts after the verdict.** Adding a label or re-running a workflow by hand does not change a verdict
   already given. Re-run `ci-gate` to have it counted.
