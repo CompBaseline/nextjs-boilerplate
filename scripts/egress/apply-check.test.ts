@@ -64,6 +64,10 @@ const DECLARATION: Declaration = parseDeclaration(
     "workflows:",
     "  vrt:",
     "    - mcr.microsoft.com",
+    "jobs:",
+    "  vrt:",
+    "    build:",
+    "      - fonts.example",
     "audit:",
     "  notify: 実行の記録がまだ無い",
     "sudo:",
@@ -227,6 +231,19 @@ describe("rewriteStep", () => {
     expect(out).toBe(commented);
   });
 
+  it("job の名前として読めない行を挙げ、その step を書き換えない", () => {
+    const quoted = step("x").replace("  x:", '  "report":');
+    const data = `${HEADER}jobs:\n${step("build")}${quoted}`;
+    const policyOf = (job: string): StepPolicy =>
+      job === "build" ? { ...BLOCK, domains: ["fonts.example"] } : BLOCK;
+    const { out, malformed, jobs } = rewriteStep(data, policyOf);
+
+    expect(jobs).toEqual(["build"]);
+    expect(malformed).toEqual([data.split("\n").indexOf('  "report":') + 1]);
+    expect(out.endsWith(quoted)).toBe(true);
+    expect(out.split("fonts.example")).toHaveLength(2);
+  });
+
   it("with が続かない形は書き換えず、行番号を挙げる", () => {
     const odd = `${INDENT}uses: bullfrogsec/bullfrog@7dee337d # v0.11.1\n${INDENT}run: echo\n`;
     const { out, malformed, jobs } = rewriteStep(odd, () => BLOCK);
@@ -305,6 +322,21 @@ describe("runEgress", () => {
     const capture = applied("capture", { ...VRT, sudo: true });
 
     expect(read("vrt")).toBe(`${HEADER}jobs:\n${scope}${capture}`);
+  });
+
+  it("job の固有分は、宣言された job にだけ足す", () => {
+    place("vrt", `${HEADER}jobs:\n${step("scope")}${step("build")}`);
+
+    runEgress(root, DECLARATION, false);
+
+    const scope = applied("scope", { ...VRT, sudo: false });
+    const build = applied("build", {
+      ...VRT,
+      domains: [...VRT.domains, "fonts.example"],
+      sudo: false,
+    });
+
+    expect(read("vrt")).toBe(`${HEADER}jobs:\n${scope}${build}`);
   });
 
   it("固定済みなら書き込まない", () => {

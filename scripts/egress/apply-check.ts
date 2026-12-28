@@ -4,7 +4,7 @@
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { policyBlock, type StepPolicy } from "./bullfrog-step.js";
-import { allowedIps, type Declaration, domainsFor, sudoFor } from "./declaration.js";
+import { allowedIps, type Declaration, domainsFor, isAudited, sudoFor } from "./declaration.js";
 
 const FILE_MODE = 0o644;
 
@@ -20,6 +20,9 @@ const COMMENT = /^\s*#/;
 const JOBS = /^jobs:\s*(#.*)?$/;
 
 const JOB = /^ {2}([A-Za-z0-9_-]+):\s*(#.*)?$/;
+
+/** job のキーが立つ深さにある行。 */
+const JOB_LEVEL = /^ {2}[^\s#]/;
 
 const STEPS = /^ {4}steps:\s*(#.*)?$/;
 
@@ -52,6 +55,9 @@ export type RewriteResult = {
  *   egress-policy: <audit|block>
  * ```
  *
+ * job のキーとして読めない行（引用符で囲んだ名前など）も形の外で、その job の step は
+ * 書き換えません。どの job の方針を書くべきかが決まらないためです。
+ *
  * `steps:` を持つ job に bullfrog が 1 つも無ければ `missing` に挙げます。再利用 workflow を
  * `uses:` で呼ぶ job は `steps:` を持たないので対象外です。
  */
@@ -67,7 +73,7 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
   for (const [at, line] of lines.entries()) {
     if (at <= consumed) continue;
 
-    scope.advance(line);
+    if (!scope.advance(line)) malformed.push(at + 1);
 
     if (!line.includes(MENTION) || COMMENT.test(line)) {
       out.push(line);
@@ -75,6 +81,11 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
     }
 
     scope.guard();
+
+    if (scope.isLost()) {
+      out.push(line);
+      continue;
+    }
 
     const indent = indentOf(line);
 
@@ -98,8 +109,8 @@ export function rewriteStep(data: string, policyOf: (job: string) => StepPolicy)
 /**
  * 行を順に読み、いまどの job の中にいるかと、bullfrog を持たない job を追う。
  *
- * @returns 1 行ずつ進める `advance`、いまの job に bullfrog があったと記す `guard`、
- * いまの job の名前を返す `current`、最後の job を閉じて bullfrog を持たない job を返す `finish`
+ * @returns 1 行ずつ進め、job のキーがあるはずの行を読めなければ `false` を返す `advance`、いまの job に bullfrog があったと記す `guard`、
+ * いまの job の名前を返す `current`、名前を読めない job の中にいるかを返す `isLost`、最後の job を閉じて bullfrog を持たない job を返す `finish`
  */
 function jobScope() {
   const missing: string[] = [];
@@ -107,6 +118,7 @@ function jobScope() {
   let job: string | null = null;
   let hasSteps = false;
   let guarded = false;
+  let lost = false;
 
   /** いまの job を閉じる。`steps:` を持つのに bullfrog が無かったなら `missing` に記す。 */
   const close = (): void => {
@@ -114,10 +126,11 @@ function jobScope() {
     job = null;
     hasSteps = false;
     guarded = false;
+    lost = false;
   };
 
   return {
-    advance(line: string): void {
+    advance(line: string): boolean {
       if (JOBS.test(line)) {
         inJobs = true;
       } else if (/^[^\s#]/.test(line)) {
@@ -125,20 +138,27 @@ function jobScope() {
         inJobs = false;
       }
 
-      const key = inJobs ? JOB.exec(line)?.[1] : undefined;
+      const atJob = inJobs && JOB_LEVEL.test(line);
+      const key = atJob ? JOB.exec(line)?.[1] : undefined;
 
-      if (key !== undefined) {
+      if (atJob) {
         close();
-        job = key;
+        job = key ?? null;
+        lost = key === undefined;
       }
 
       if (job !== null && STEPS.test(line)) hasSteps = true;
+
+      return !atJob || key !== undefined;
     },
     guard(): void {
       guarded = true;
     },
     current(): string | null {
       return job;
+    },
+    isLost(): boolean {
+      return lost;
     },
     finish(): string[] {
       close();
@@ -238,12 +258,11 @@ export function runEgress(root: string, declaration: Declaration, dryRun: boolea
     const relative = `${WORKFLOW_DIR}/${name}.yaml`;
     const file = join(root, relative);
     const data = readFileSync(file, "utf8");
-    const domains = domainsFor(declaration, name);
 
-    if (domains === null) audited.push(name);
+    if (isAudited(declaration, name)) audited.push(name);
 
     const result = rewriteStep(data, (job) => ({
-      domains,
+      domains: domainsFor(declaration, name, job),
       ips,
       sudo: sudoFor(declaration, name, job),
     }));

@@ -86,16 +86,13 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
-| CI | `ci.yaml` | `static` / `report` / `ci-gate` | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。`ci-gate` は `static` と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
+| CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `ci-gate` | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。`ci-gate` は `static` と `app-build`、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
 | Lint | `lint.yaml` | `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
 | Markdown Lint | `md-lint.yaml` | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
 | Typecheck | `typecheck.yaml` | `typecheck` | `tsc --noEmit` で型を検査する |
 | Test | `test.yaml` | `test` | アプリ本体（`src` / `docs-viewer` / `tokens` / `mocks`）の Vitest をカバレッジ 100% のハードゲートで実行し、octocov が coverage・差分・実行時間を PR へ報告する |
 | Scripts Check | `scripts-check.yaml` | `scripts-check` | 補助スクリプト（`scripts/**`）の Vitest をカバレッジ 100% で実行し、export と describe の 1:1 対応ゲートをリポジトリ全体へ掛ける |
-| Build | `build.yaml` | `build` | `next build` が通ることを検査する |
-| Bundle Budget | `bundle-budget.yaml` | `bundle-budget` | route ごとに browser が最初に読む client JS を測り、`performance-budget.yaml` の上限と base からの増分に照らす |
 | Dead Code | `dead-code.yaml` | `dead-code` | どのエントリポイントからも到達しない file / export / dependency を検出する。`src/components/**` はユーザーが使う面としてエントリポイントに宣言し、未使用を問わない |
-| Smoke | `smoke.yaml` | `smoke` | `next start` を起動し `/` が応答することを検査する |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | `build-storybook` が通ることを検査する。Vitest は story を直接 import するので addon やビルダーの解決までは見ず、`vrt` の build は「比較の前段」なので失敗が別の意味に読める。配信（`deploy-docs`）とは分けている |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | 使い捨てチェックアウトで 該当する事前セットアップを実行し、続けて同梱サンプルを破棄し、破棄後のツリーで整形・検査・build・test が通ることと、過不足・残留参照が無いことを検査する <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない。**起動するのは昇格 PR（base が `develop` / `staging` / `production`）と `workflow_dispatch` だけ**で、ほかの PR では起動しない <!-- boilerplate-only:line --> |
@@ -108,7 +105,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | Accessibility | `a11y.yaml` | `a11y` / `a11y-comment` | 全 story に axe を掛ける。撮影と同じ digest 固定コンテナーに相乗りするので追加のランナーを入れない（[0050](../../docs/adr/0050-test-verification-methods.ja.md) の、story 全数を visual regression の実行に相乗りして検査する決定）。**実ブラウザーなので色コントラストまで届く** — component テストの `vitest-axe` は jsdom で走るため contrast を無効化している。検査するのは撮影と同じ 1 テーマだけで、片テーマでだけ出る違反は届かない（[`vrt/README.md`](../../vrt/README.ja.md)）。VRT と job を分けるのは、a11y の失敗が撮り直しの対象に入ると、撮り直しても直らないままベースライン画像だけが承認済みになるため。省く判定は 3 層ある — **普通の PR ではそもそも回さず**（上記「先送りにする検査」）、回す事由があっても差分が story に届かなければ降り、届いても絵を決める入力が前に通った時点と同じなら axe を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。PR 以外で落ちたときはブランチごとに issue を立てる |
 | E2E | `e2e.yaml` | `e2e` / `e2e-comment` | build したアプリを実際のブラウザーで動かす。主要ジャーニー・ブラウザーが報告する異常（hydration の不一致 / レンダリング中の例外 / 通信の失敗 / CSP 違反）・バンドごとの出し分けを 3 つのレンダリングエンジンで回し、画面単位の見た目をベースライン画像と比べる（[`e2e/README.md`](../../e2e/README.ja.md)）。**見ているのは 3 つのレンダリングエンジンだけで、ブラウザーの銘柄もバージョンも見ていない** —— モダンブラウザー（[0053](../../docs/adr/0053-browser-support.ja.md)）が実装として畳まれる先が Chromium / Firefox / WebKit であり、バージョンは digest 固定したイメージが決める。アプリはランナーで起動し、コンテナーで動かすのはブラウザーだけ（`node_modules` は入れた OS と CPU 向けに解決されるため）。巡回のあとに、配信を止めた起動（`make e2e-maintenance`）とインデックスさせる設定の build（`make e2e-metadata`。公開面 —— `robots.txt` / `sitemap.xml` / canonical / OG 画像 —— の成立を見る）を別々に回す。比較とコメントを別ジョブに割る理由は VRT と同じ。**対象に影響する PR で自動実行する。**文書やエージェント設定だけの差分は省略として報告する |
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | ベースライン画像が動いている PR で `baseline-approve` ラベルを要求する。ラベルの有無だけでなく、PR が今指している画像に対して付いたことを見る（古い承認を新しい一式へ持ち越さない）。ラベルを外すと承認は取り消される。PR のレビュー承認を使わないのは、承認の対象が PR 全体ではなくベースライン画像であるため（[`vrt/README.md`](../../vrt/README.ja.md)） |
-| VisualRegressionTest | `vrt.yaml` | `vrt-scope` / `vrt-shard` / `vrt` / `vrt-comment` | Storybook を build し、digest 固定した Playwright コンテナーで全 story をベースライン画像と比較する。差分のあった story を一覧表で PR へ報告し、画像は artifact（`vrt-diff`）で出す。全数実行では、ベースライン画像と撮影対象が 1 対 1 で対応することも併せて検査する。省く判定は 2 層ある — PR の差分が絵に届かなければ CI のエントリポイントで丸ごと降り、届いても `make vrt` が絵を決める入力のハッシュをベースライン画像を撮った時点の値と突き合わせ、一致していれば比較を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。比較とコメントを別ジョブに割るのは、ベースライン画像の置き場が非公開なら比較側が App の secret を持つため（secret を持つジョブにコメント本文を作らせない）。**撮影は `vrt-shard` が 4 台に割る** —— 費用が story 数に比例する一方、1 台の 4 コアは `playwright.config.ts` が既に埋めているため、実時間を縮める手は台数しかない。**必須 context は束ねる側の `vrt` で、matrix の側ではない** —— matrix は `vrt-shard (1)` のように 1 件ずつ報告し、必須 check はその名前を指定できない |
+| VisualRegressionTest | `vrt.yaml` | `vrt-scope` / `vrt-shard` / `vrt` / `vrt-comment` | Storybook を build し、digest 固定した Playwright コンテナーで全 story をベースライン画像と比較する。差分のあった story を一覧表で PR へ報告し、画像は artifact（`vrt-diff`）で出す。全数実行では、ベースライン画像と撮影対象が 1 対 1 で対応することも併せて検査する。省く判定は 2 層ある — PR の差分が絵に届かなければ CI のエントリポイントで丸ごと降り、届いても `make vrt` が絵を決める入力のハッシュをベースライン画像を撮った時点の値と突き合わせ、一致していれば比較を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。比較とコメントを別ジョブに割るのは、ベースライン画像の置き場が非公開なら比較側が App の secret を持つため（secret を持つジョブにコメント本文を作らせない）。**撮影は `vrt-shard` が 4 台に割る** —— 費用が story 数に比例する一方、1 台の 4 コアは `playwright.config.ts` が既に埋めているため、実時間を縮める手は台数しかない。**結論を持つのは matrix の側ではなく、束ねる `vrt`** —— matrix は `vrt-shard (1)` のように 1 つずつ報告し、どれも全 story の結論ではない |
 | Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
 
 **ここでは、`ci-gate` は何も読まずにすぐ通る。** 結果を読む形は、boilerplate 限定のものを剥がしたときに有効になる。 <!-- boilerplate-only:line -->
@@ -203,8 +200,7 @@ DB も違うので、片方だけを正とするとそのツールが見ない�
 
 ## ワークフロー一覧（Components）
 
-design system のコンポーネント（`src/components/**`）を対象にした検査。走るのは他の CI Checks と同じく**全 PR**で、
-どちらも required status check に登録している。
+design system のコンポーネント（`src/components/**`）を対象にした検査。他の CI Checks と同じく**すべての PR** で走る。
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
@@ -227,7 +223,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
 | Baseline Conflict | `baseline-conflict.yaml` | `baseline-conflict` | 保護された base の更新を契機に、同一リポジトリの作業ブランチで `baseline/images` だけが競合する PR に base を取り込む。base のポインターを比較に使い、E2E を実行する。[自動撮り直し](../../docs/design/vrt.ja.md)は生成したコミットに限る |
-| Baseline Retake | `baseline-retake.yaml` | `retake` / `report` | VRT または E2E の**完了**で発火し、`baseline-retake` ラベルが付いているか、App の競合解消コミットが現在の head で比較が落ちた場合は、**story と画面のベースライン画像をまとめて**撮り直し、置き場へ push してサブモジュールのポインターを進める。story も画面も**報告された差分だけ**が対象で、報告はそれぞれの実行の artifact（`vrt-report` / `e2e-report`）から引く。画面の報告が無いときは撮らない —— 全数へ落とすと、コメントが誰にも見せていない画素を正にしてしまう。両方が赤いときは E2E 側の実行が VRT 側へ譲る —— 片方だけでラベルを使い切らないためで、これが「1 ラベル 1 撮り直し」を保つ。ラベルはトリガーではなく条件なので、PR 作成時に付けておける（VRT の完了を待つ必要がない）。**絵を動かしうるチェック**（`baseline-retake.yaml` の `DECIDES_PIXELS` が名指しする）が落ちている間は撮らずに見送り、ラベルを残す（次の実行で自動的に再開する）。見るのは各チェックの最新の試行だけで、名指しは allowlist である — 落ちているもの全部を数えると、撮るまで存在しない画像を待つ `baseline-approval` と互いに待ち合う。`revert-` で始まるブランチではラベル無しで全数を撮り直す（掃除で復帰先の一式が消えているため）。ポインターの push は `GITHUB_TOKEN` ではなく App のトークンで行う（`GITHUB_TOKEN` の push は実行を起こさないため、確認用の VRT が走らない）。**承認ではない** — 画素の判断は、コメントが並べる動いた画像の前後を見て PR レビューで行う |
+| Baseline Retake | `baseline-retake.yaml` | `retake` / `report` | VRT または E2E の**完了**で発火し、両方が終わるまで待つ。`baseline-retake` ラベルが付いているか、App の競合解消コミットが現在の head で比較が落ちた場合は、**story と画面のベースライン画像をまとめて**撮り直し、置き場へ push してサブモジュールのポインターを進める。story も画面も**報告された差分だけ**が対象で、報告はそれぞれの実行の artifact（`vrt-report` / `e2e-report`）から引く。報告が無い側は撮らない —— 全数へ落とすと、コメントが誰にも見せていない画素を正にしてしまう。報告は `vrt` と `e2e` のジョブの最新の試行から取り、片方が画像の差分なしに落ちたときは、もう片方だけを撮り直す。先へ進むのは、成功でも失敗でも、後に終わった比較の実行だけである —— 片方だけでラベルを使い切らないためで、これが「1 ラベル 1 撮り直し」を保つ。ラベルはトリガーではなく条件なので、PR 作成時に付けておける（VRT の完了を待つ必要がない）。**絵を動かしうるチェック**（`baseline-retake.yaml` の `DECIDES_PIXELS` が名指しする）が落ちている間は撮らずに見送り、ラベルを残す（次の実行で自動的に再開する）。見るのは各チェックの最新の試行だけで、名指しは allowlist である — 落ちているもの全部を数えると、撮るまで存在しない画像を待つ `baseline-approval` と互いに待ち合う。`revert-` で始まるブランチではラベル無しで全数を撮り直す（掃除で復帰先の一式が消えているため）。ポインターの push は `GITHUB_TOKEN` ではなく App のトークンで行う（`GITHUB_TOKEN` の push は実行を起こさないため、確認用の VRT が走らない）。**承認ではない** — 画素の判断は、コメントが並べる動いた画像の前後を見て PR レビューで行う |
 | VRT Guard | `vrt-guard.yaml` | `guard` | 保護ブランチへの push 後に story の比較をやり直す。通常は鳴らない（PR はマージ結果に対して判定され、ブランチは最新であることを要求されるため）。鳴ったら前提が崩れた合図として issue を立てる。**ベースライン画像は撮り直さない** |
 | Lighthouse | `lighthouse.yaml` | `lighthouse` | 保護ブランチへの push と毎日 1 回、`e2e/lib/screens.ts` が宣言する画面を 1 枚ずつ Lighthouse で開き、LCP / CLS / TBT を `performance-budget.yaml` の上限と照らす（[0052](../../docs/adr/0052-performance-budget.ja.md)）。落ちたら issue を立てる（ブランチごとに 1 本、2 度目は同じ issue へコメント）。**performance スコアは見ない** —— 5 指標の加重平均は、下がったときにどれが下がったかを答えられない。INP は実ユーザーの操作を要して lab では測れないため TBT が代わる。撮影（`vrt` / `a11y` / `e2e`）と違ってブラウザーをコンテナーへ閉じ込めないのは、比べるのが画素ではなく数値だから —— 固定すべきはフォントのラスタライズではなくブラウザーのバージョンで、それは lockfile が担う。**PR でも起動はするが、測るのは差分が要求したときだけ** —— 画面の宣言かレイアウトシェルが動いていれば待たずに測る。**この job が見るのは、自分で測ると決められる構造だけ**で、ラベルで回すべき差分の名指しは `Deferred Checks` がまとめて行う。ラベル（`run-lighthouse`）でも回る。**全量を PR で回さない理由は実測にある** —— 計測は直列でしか成立せず（同時に測ると並列度そのものが数値へ混ざる）、23 画面 × 3 試行 × 約 14 秒 ≒ 16 分に対し build は約 1 分。費用は `画面数 × 試行回数` に張り付いており、試行を削れば runner のぶれを吸う中央値を失い、画面を削れば宣言から全数を引く意味を失う。**削るなら網羅ではなく頻度**という判断で、払う代償は上記「先送りにする検査」と同じ、買うのは PR が 1 秒も待たないことである |
 | Baseline Prune | `baseline-prune.yaml` | `report` | 月次でベースライン画像の置き場を測り、しきい値を超えたときだけ掃除を促す issue を立てる。**消さない** — 履歴の書き換えは取り消せないので、実行は人が `make baseline-prune` で起こす |
@@ -258,7 +254,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 ## required status check
 
-[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **CI Checks 群を必須**にし、`strict` でブランチが最新であることを要求する。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
+[`../settings/rulesets/`](../settings/rulesets/)（ブランチのプレフィックスごとに 1 ファイル）が **`ci-gate` と `baseline-approval` を必須**にし、`strict` でブランチが最新であることを要求する。ほかの検査の結果は `ci-gate` がまとめて答える。`baseline-approval` は人の承認を待つので、別に必須にする。これは VRT が成立する条件でもある — 判定しているのは base へマージした結果のツリー（`refs/pull/N/merge`）なので、base が動いた後の緑をそのまま通すと、ベースライン画像が「実際にマージされるツリー」とずれる。
 
 **登録してよいのは、すべての PR でその名前を報告し続ける job だけ。**報告されない context を登録すると PR は永久に止まる（下記「`paths:` フィルターを使わない」）。`deploy-docs` の `docs-build` は `paths:` で自分自身の変更に絞ってあるため登録しない。
 
@@ -308,8 +304,7 @@ Node / pnpm などの供給は composite action [`../actions/setup-mise`](../act
 | --- | --- | --- |
 | `lint` / `md-lint` / `typecheck` / `test` / `scripts-check` | CI のみ | 見つかったものは後のコミットで直せるので、push の後に知っても失うものが無い。手元でも走らせれば同じ時間を 2 度使う |
 | `actions-pin` / `images-pin` / `egress-check` / `actions-comment-secret-lint` | pre-push + CI | GitHub は push されたバージョンのワークフローをすぐに走らせる。CI が報告する頃には、固定していない action や通信の許可リストが無い job がもう走っている |
-| `build` / `smoke` | CI のみ | `lint` などと同じ。加えてフルビルドは遅い |
-| `bundle-budget` | CI のみ | 同上。しかも base ブランチの build も要るため、手元では 2 回分かかる |
+| `app-build` | CI のみ | `lint` などと同じ。加えて、head と base で 2 回 build する |
 | `lighthouse` | CI のみ | 同上に加えて、画面数 × 試行回数だけブラウザーを回す。**PR では走らない**（下の「イベント駆動」を参照）。手元のエントリポイントは `make lighthouse` |
 | `dead-code` | CI のみ | 到達可能性はワークスペース全体を解決してから判定する。作業中のツリーでは書きかけの import が未使用として鳴り、hook で止めると押し切る癖が付く |
 | `purge-verify` | CI のみ | 破棄は取り消せないので、hook では走らせない。使い捨てチェックアウトを前提にした検査であり、手元のツリーで回すと作業中のサンプルが消える <!-- sample:line --> |
@@ -331,7 +326,7 @@ Node / pnpm などの供給は composite action [`../actions/setup-mise`](../act
 - **concurrency** — `${{ github.workflow }}-${{ github.ref }}` / `cancel-in-progress: true`。同一 PR への連続 push で古い実行を積まない。**配信系だけは例外**で、group に共有リソース名（`pages`）を置き `cancel-in-progress: false` とする（[0072](../../docs/adr/0072-ci-configuration.ja.md)）。配信先は ref ごとに存在せず 1 つしかなく、走行中の deploy を切ると公開中のサイトが途中まで転送された成果物を配る。ラベルでも起動する workflow が走っている実行を取り消すのは、その検査を求めるラベルのときだけである。ほかのラベルは、その実行の終わりを待つ。測りかけの結果を捨てず、何も検査していない結果で置き換えもしない。**保護ブランチの検査を積むために `false` へ倒すのも禁じる** — 古いツリーの結果が新しいツリーの結果を追い越して報告される。打ち切られた実行を失敗と読まないのは、条件式側（`!cancelled()`）の責任である
 - **bullfrog** — 全 job の checkout より前の第 1 ステップで、外向き通信を**遮断**し（`block`）、sudo を外す（`enable-sudo: false`）。許可した宛先・許可する IP・sudo を残す job の SSOT は [`../egress.yaml`](../egress.yaml) 1 枚で、`make egress-apply` が反映し `make egress-check` が差分で落とす（`actions-pin` と同形。composite action へ寄せられない理由は [0072](../../docs/adr/0072-ci-configuration.ja.md)）。**宛先を足す根拠は実測**で —— run の job summary と debug ログから測る（手順は [`../egress.yaml`](../egress.yaml)）—— 記録が揃っていないものは宣言で `audit` に留める。**sudo を残すのは、ステップが sudo なしでは動かない job だけ** —— ホストパスをマウントする、またはホストの名前空間を共有する Docker 実行が典型で、例外は宣言にその根拠を持つ
 - **絵を動かしうる検査は撮り直しへ登録する** — 落ちたときに story の見た目が変わりうる job を足したら、[`baseline-retake.yaml`](baseline-retake.yaml) の `DECIDES_PIXELS` へその job 名を加える。**job を改名するときは新旧の両方を置く** — この配列を読むのは `workflow_run` で起動する撮り直し側であり、そこで使われるのはデフォルトブランチの定義である（上記）。改名した PR がデフォルトブランチへ入るまで、照合されるのは旧名のままになる。旧名はデフォルトブランチが追いついてから外す。該当する check run が無い名前は、単に一致しないだけで害を持たない。**書き漏らすと、壊れたツリーから撮った絵がベースライン画像になる**（allowlist なので、登録されていないものは黙って無視される）。逆に、落ちても絵が変わらない検査は入れない — 撮り直しが止まるだけで、止まった理由は撮り直しの側からは説明できない
-- **ツールの版数の SSOT は `mise.toml`** — Node / pnpm / actionlint / shellcheck / zizmor のバージョンはワークフロー側に書かない。[`../actions/setup-mise`](../actions/setup-mise/action.yaml) が `mise.toml` から供給する（[0003](../../docs/adr/0003-version-manager.ja.md)）。`matrix` を**バージョンや OS の掛け合わせには使わず**、固定した bullfrog action が Ubuntu 26.04 で初期化できない間は `ubuntu-24.04` 単一とする。仕事を割るための `matrix` は別で、費用が件数に比例し 1 台の並列度を使い切っている検査だけが使う。その場合も **required check にするのは束ねる側の単独 job**で、matrix の側ではない（[0072](../../docs/adr/0072-ci-configuration.ja.md)）
+- **ツールの版数の SSOT は `mise.toml`** — Node / pnpm / actionlint / shellcheck / zizmor のバージョンはワークフロー側に書かない。[`../actions/setup-mise`](../actions/setup-mise/action.yaml) が `mise.toml` から供給する（[0003](../../docs/adr/0003-version-manager.ja.md)）。`matrix` を**バージョンや OS の掛け合わせには使わず**、固定した bullfrog action が Ubuntu 26.04 で初期化できない間は `ubuntu-24.04` 単一とする。仕事を割るための `matrix` は別で、費用が件数に比例し 1 台の並列度を使い切っている検査だけが使う。その場合も **結論を持つのは束ねる 1 つの job** で、matrix の側ではない（[0072](../../docs/adr/0072-ci-configuration.ja.md)）
 - **例外は mise CLI 自身のバージョン** — `mise.toml` は mise が解決する対象を宣言するもので、mise 自身のバージョンを宣言できない。この 1 つだけは `setup-mise` の中に**バージョンと SHA256 の対で**書かれている（[下記](#mise-の導入)）
 
 ## `paths:` フィルターを使わない
@@ -346,16 +341,16 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 **第 3 の道が [`../actions/diff-scope`](../actions/diff-scope/action.yaml)。** job は必ず起動して context を報告し、重いステップだけを `if:` で落とす。job 名が変わらないので required check も guard も触らずに済み、無関係な PR で消えるのは checkout と判定の数十秒だけになる。`ignore:` を渡す job は下の表のとおりで、依存スキャナーは `only:` を渡す（[下記](#依存スキャナーだけは影響しうるものの側を書く)）。
 
-**matrix は shard ごとではなく、前段の scope job で門を掛ける。** 1 つの job が一度だけ問い、shard はその答えに対して `needs:` と `if:` を持つので、無関係な PR ではどの shard も起動しない。手本は [`vrt.yaml`](vrt.yaml)。required context を持つ束ねる側の job はそれでも走って報告し、答えを返さなかった scope job は降りたものではなく失敗として読む。
+**matrix は shard ごとではなく、前段の scope job で門を掛ける。** 1 つの job が一度だけ問い、shard はその答えに対して `needs:` と `if:` を持つので、無関係な PR ではどの shard も起動しない。手本は [`vrt.yaml`](vrt.yaml)。結論を持つ束ねる側の job はそれでも走って報告し、答えを返さなかった scope job は降りたものではなく失敗として読む。
 
 渡すのは「**自分に影響しえないもの**」の一覧であって、影響するものの一覧ではない。書き漏らしは無駄な 1 回で済むが、書き間違いは job が黙って何も検査しなくなる方向へ倒れる。**検査しない gate は「違反なし」と見分けが付かない**。判定の実装はこの action を共有し、job ごとに書き起こさないこと — 3 本に割れた判定は必ずずれ、ずれは黙って進む。
 
-**一覧そのものは共有しない。**呼び出し側が書いた一覧だけが効き、action はデフォルト値を持たない。`bundle-budget` が `*.css` / `tokens/*` / `.storybook/*` / `*.stories.tsx` / `*.test.ts` を外せるのは測るのが `.js` の量だけだからで、同じ行を `vrt` / `a11y` へ持ち込めば絵が変わる PR で検査が止まる。デフォルト値を置けば、呼び出し側が一度も書いていない行が gate を黙らせうる — 一覧は「この job には届かない」という **job ごとの主張**であって、共有できる事実ではない。
+**一覧そのものは共有しない。**呼び出し側が書いた一覧だけが効き、action はデフォルト値を持たない。`bundle-budget` が `.storybook/*` / `*.stories.tsx` / `*.test.ts` を外せるのは、route が読み込むものに届かないからで、同じ行を `vrt` / `a11y` へ持ち込めば絵が変わる PR で検査が止まる。デフォルト値を置けば、呼び出し側が一度も書いていない行が gate を黙らせうる — 一覧は「この job には届かない」という **job ごとの主張**であって、共有できる事実ではない。
 
 | job | 外している範囲 |
 | --- | --- |
-| `bundle-budget` | ドキュメントと AI エージェント設定 + 絵にしか効かないもの（CSS / token / story / テスト） |
-| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `build` / `smoke` / `dead-code` | ドキュメントと AI エージェント設定だけ |
+| `app-build` の `bundle-budget` の step | ドキュメントと AI エージェント設定 + route が読み込むものに届かないもの（story / テスト） |
+| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `app-build` / `dead-code` | ドキュメントと AI エージェント設定だけ |
 | `storybook-build` | 同上 + Storybook のバンドルが一切 import しないもの |
 | `gen-drift` | 同上 + ジェネレータもその後の整形パスも、生成ディレクトリの変更に変えられないもの |
 | `sast` / `devskim` | ドキュメントと AI エージェント設定（+ SAST は `public/`） |
@@ -395,7 +390,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 ## PR コメント（検査ログ: upsert-pr-comment）
 
-coverage と `static` 以外の各 job は検査結果を即 fail させず、いったん capture して [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml) で PR コメントを upsert し、最後に fail-closed で落とす。
+coverage、`static`、`app-build` 以外の各 job は検査結果を即 fail させず、いったん capture して [`../actions/upsert-pr-comment`](../actions/upsert-pr-comment/action.yaml) で PR コメントを upsert し、最後に fail-closed で落とす。
 
 - コメントは HTML マーカー（`<!-- lint-result -->` 等）で同定し、**同一 PR では増やさず更新する**。マーカーは job ごとに一意
 - **緑のときはコメントを作らない。** 呼び出し側が `status:` に判定を渡し、`success` のときだけ新規作成を抑止する。すべての job が毎回コメントを残すと、PR の会話は 20 件を超える「PASS」で埋まり、その中に混ざった 1 件の FAIL が読み手に届かない。**通知の価値は件数ではなく信号対雑音比**で決まる
@@ -454,7 +449,7 @@ coverage と `static` 以外の各 job は検査結果を即 fail させず、�
 
 | 何を | デフォルト | 変更する箇所 |
 | --- | --- | --- |
-| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで CI Checks 群を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
+| 必須チェックの集合と保護対象のブランチ名 | [`../settings/rulesets/`](../settings/rulesets/) が、ブランチのプレフィックスごとに 1 ファイルを持ち、すべての保護ブランチで `ci-gate` と `baseline-approval` を必須にする | 同ディレクトリ。`make branch-protection-apply` で適用する。登録してよい条件は[上記](#required-status-check) |
 | ラベル | [`../settings/labels.json`](../settings/labels.json) | 同ファイル |
 | 任意のスキャナ | 導入済みのスキャナは、前提条件を満たさない場合にスキャンをスキップする | スキャナごとの前提条件と撤去手順は [セットアップガイド](../../docs/get-started/setup-repository.ja.md) を参照 |
 | 通知の宛先 | `SLACK_WEBHOOK_URL`。未設定なら配送を飛ばして緑のまま | repository secret。transport ごと替えるなら [`notify.yaml`](notify.yaml) の後半 2 ステップと呼び出し側の `secrets:` 行（[上記](#通知)） |

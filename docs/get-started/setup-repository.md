@@ -56,7 +56,8 @@ To deliver from a branch other than `production`, change `PAGES_DELIVERY_BRANCH`
    tree ([0054](../adr/0054-security-operations.md)). Enabling it costs nothing
    (**in this repository the `dependency-review` check also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)
 3. **Confirm the required checks** — after running CI once, check that the `required_status_checks` of each protected-branch ruleset `make setup-repo` applied
-   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md))
+   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md)). `ci-gate` is the one that answers for the other checks.
+   **Until boilerplate-only material is stripped in step 4, it passes without reading them**, so confirm again after stripping that a failed check turns `ci-gate` red. <!-- boilerplate-only:line -->
 
 ### Choose how to keep PRs current before merging
 
@@ -129,8 +130,9 @@ See the [Make command reference](../../.makefiles/README.md) for the reporting p
 
 Automatic feedback delivery is off by default. If you want this clone to post feedback when a session
 starts, first decide whether its content may be public: the issue carries counts and a model's findings about how the work went,
-and everyone who can read the repository's issues can read them. The findings leave out message excerpts and sections that look like
-secrets, but a paraphrase of something confidential is not detected. The excerpts themselves go to your Claude CLI. Then prepare the repository's feedback labels with `make labels-create-default`, authenticate `gh` for that
+and everyone who can read the repository's issues can read them. The findings leave out message excerpts, and sections that look like
+secrets or label a value with a secret's name such as a token, even when the value is only a count.
+A paraphrase of something confidential is not detected. The excerpts themselves go to your Claude CLI. Then prepare the repository's feedback labels with `make labels-create-default`, authenticate `gh` for that
 repository, and run:
 
 ```sh
