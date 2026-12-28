@@ -16,7 +16,7 @@ export type CompletionHeadingProps = {
 /**
  * 操作の成立を伝える見出し。見えたときに、成立を見せたことを記録する。
  *
- * @see Storybook `Patterns/SubmissionNotice`
+ * @see Storybook `Feedback/SubmissionNotice`
  */
 export function CompletionHeading({ children, completion }: CompletionHeadingProps) {
   const heading = useRef<HTMLSpanElement>(null);

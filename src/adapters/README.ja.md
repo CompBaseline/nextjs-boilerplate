@@ -286,7 +286,7 @@ cookie がまだ無い session 確立の 1 往復だけは `bearerToken` とい�
 ## ブラウザー発の取得エンドポイント
 
 `client/api/<資源>.ts` が持つのは、同一オリジンの BFF（`app/api/**`）を
-[`client/http/request.ts`](client/http/request.ts) の `request()` で叩くエンドポイントと、購読が運ぶ本文の形だけです
+[`client/http/`](client/http) の関数で叩くエンドポイントと、購読が運ぶ本文の形だけです
 （[0039](../../docs/adr/0039-pagination-fetch-boundary.ja.md)）。
 
 - **検証スキーマは手で書きます。** この経路が受け取るのはバックエンドの応答ではなく BFF が組んだ表示用の

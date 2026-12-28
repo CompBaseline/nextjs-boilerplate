@@ -291,8 +291,8 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 
 ## Browser-Originated Fetch Endpoints
 
-`client/api/<resource>.ts` holds only the endpoints that call the same-origin BFF (`app/api/**`) with `request()` in
-[`client/http/request.ts`](client/http/request.ts), and the shape of the bodies a subscription carries
+`client/api/<resource>.ts` holds only the endpoints that call the same-origin BFF (`app/api/**`) with the functions in
+[`client/http/`](client/http), and the shape of the bodies a subscription carries
 ([0039](../../docs/adr/0039-pagination-fetch-boundary.md)).
 
 - **Write the validation schema by hand.** What this path receives is not the backend's response but the display shape the BFF built,

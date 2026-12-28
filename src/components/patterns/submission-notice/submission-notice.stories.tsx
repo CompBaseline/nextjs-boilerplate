@@ -26,7 +26,7 @@ const ACTIONS = recordedActions(() => Promise.resolve(idleActionState()));
 
 const PORTS = {
   reportShown: () => Promise.resolve(),
-  fetchPerson: () => Promise.resolve(null),
+  isStillSignedIn: () => Promise.resolve(true),
 };
 
 /** 記録の状態を渡して、案内だけを描く。 */
@@ -44,7 +44,7 @@ function Notice({ view }: { view: SubmissionView }) {
 }
 
 const meta = {
-  title: "Patterns/SubmissionNotice",
+  title: "Feedback/SubmissionNotice",
   component: Notice,
   parameters: {
     layout: "padded",

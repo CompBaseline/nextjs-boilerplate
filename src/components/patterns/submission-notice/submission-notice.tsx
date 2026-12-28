@@ -33,7 +33,7 @@ export type SubmissionNoticeProps = {
  *
  * 送信を止めたら focus をここへ移します。ほかの入力へ移っている利用者からは奪いません。
  *
- * @see Storybook `Patterns/SubmissionNotice`
+ * @see Storybook `Feedback/SubmissionNotice`
  */
 export function SubmissionNotice({ words, inDialog = false, onDismiss }: SubmissionNoticeProps) {
   const record = useSubmissionRecord();

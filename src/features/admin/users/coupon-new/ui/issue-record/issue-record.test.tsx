@@ -7,7 +7,7 @@ import { axe } from "vitest-axe";
 const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
 
 vi.mock("@/adapters/client/api/submissions", () => ({
-  submissionRecordPorts: { reportShown, fetchPerson: vi.fn() },
+  submissionRecordPorts: { reportShown, isStillSignedIn: vi.fn() },
 }));
 
 import {

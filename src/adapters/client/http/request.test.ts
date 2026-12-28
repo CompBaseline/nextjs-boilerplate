@@ -3,7 +3,7 @@ import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
-import { deliver, request } from "./request";
+import { request } from "./request";
 
 const schema = z.object({ ok: z.boolean() });
 
@@ -112,32 +112,5 @@ describe("request", () => {
     stubFetch(200, { ok: "yes" });
 
     expect(await kindOf(() => request("/api/ping", schema))).toBe(ErrorKind.INTERNAL);
-  });
-});
-
-describe("deliver", () => {
-  // ----- 正常系 -----
-  it("本文を JSON で、画面を離れても届く送り方で送る", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchImpl);
-
-    await deliver("/api/ping", { ok: true });
-
-    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith("/api/ping", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: '{"ok":true}',
-      keepalive: true,
-    });
-  });
-
-  // ----- 異常系 -----
-  it.each([
-    [403, ErrorKind.PERMISSION_DENIED],
-    [500, ErrorKind.INTERNAL],
-  ])("%i の応答は分類で落とす", async (status, kind) => {
-    stubFetch(status, {});
-
-    expect(await kindOf(() => deliver("/api/ping", {}))).toBe(kind);
   });
 });

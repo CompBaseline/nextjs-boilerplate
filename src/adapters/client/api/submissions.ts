@@ -1,8 +1,7 @@
-import * as z from "zod/mini";
+import { SCREEN_VIEWER_HEADER } from "@/model/submission-record";
 
-import { deliver, request } from "../http/request";
-
-const whoSchema = z.object({ person: z.nullable(z.string()) });
+import { deliver } from "../http/deliver";
+import { holds } from "../http/precondition";
 
 /** 画面が見せた成立。 */
 export type ShownNotice = {
@@ -31,14 +30,15 @@ export async function reportShown(notice: ShownNotice): Promise<void> {
 }
 
 /**
- * いまログインしている人の照合値を読む。
+ * 画面を開いた人が、いまもログインしているかを確かめる。
  *
- * @returns 照合値。誰でもなければ null
- * @throws 読めなかったとき。分類は {@link request} の契約に従う
+ * @param person - 画面を開いた人の照合値
+ * @returns 同じ人なら true。別の人か、誰でもなければ false
+ * @throws 確かめられなかったとき。分類は {@link holds} の契約に従う
  */
-export async function fetchSignedInPerson(): Promise<string | null> {
-  return (await request("/api/submissions/who", whoSchema)).person;
+export function isStillSignedIn(person: string): Promise<boolean> {
+  return holds("/api/submissions/who", { [SCREEN_VIEWER_HEADER]: person });
 }
 
 /** 送信の記録が画面の外とやり取りする口。 */
-export const submissionRecordPorts = { reportShown, fetchPerson: fetchSignedInPerson } as const;
+export const submissionRecordPorts = { reportShown, isStillSignedIn } as const;

@@ -49,8 +49,8 @@ export type ShownCompletion = {
 export type SubmissionRecordPorts = {
   /** 画面が成立を見せたことを知らせる。投げない。 */
   readonly reportShown: (completion: ShownCompletion) => Promise<void>;
-  /** いまログインしている人の照合値を読む。誰でもなければ null。 */
-  readonly fetchPerson: () => Promise<string | null>;
+  /** 画面を開いた人が、いまもログインしているかを確かめる。 */
+  readonly isStillSignedIn: (person: string) => Promise<boolean>;
 };
 
 /** 送信を止めたこと。止めるたびに別の値になる。 */
@@ -166,7 +166,7 @@ export function SubmissionRecordProvider({
     if (opened !== null && opened.person === person) setView(opened.view);
   }
 
-  const { reportShown, fetchPerson } = ports;
+  const { reportShown, isStillSignedIn } = ports;
 
   useEffect(() => {
     if (person === "") return;
@@ -179,8 +179,8 @@ export function SubmissionRecordProvider({
       latest += 1;
       const turn = latest;
       try {
-        const current = await fetchPerson();
-        if (turn === latest) setHasOtherPerson(current !== person);
+        const isSame = await isStillSignedIn(person);
+        if (turn === latest) setHasOtherPerson(!isSame);
       } catch {
         // 確かめられなくても、送る前にサーバーが同じことを確かめる。
       }
@@ -200,7 +200,7 @@ export function SubmissionRecordProvider({
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", checkRestored);
     };
-  }, [person, fetchPerson]);
+  }, [person, isStillSignedIn]);
 
   const contextOf = useCallback(
     (): ScreenContext => ({ person, known: [...known.current, ...knownCompletions] }),

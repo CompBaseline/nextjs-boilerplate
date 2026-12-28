@@ -41,10 +41,10 @@ const reserve = vi.fn<RecordedActions<State>["reserve"]>();
 const send = vi.fn<RecordedActions<State>["send"]>();
 const end = vi.fn<RecordedActions<State>["end"]>();
 const reportShown = vi.fn<() => Promise<void>>();
-const fetchPerson = vi.fn<() => Promise<string | null>>();
+const isStillSignedIn = vi.fn<(person: string) => Promise<boolean>>();
 
 const actions: RecordedActions<State> = { reserve, send, end };
-const ports = { reportShown, fetchPerson };
+const ports = { reportShown, isStillSignedIn };
 
 class Boundary extends Component<{ children: ReactNode }, { readonly failed: boolean }> {
   override state = { failed: false };
@@ -247,25 +247,25 @@ describe("SubmissionRecordProvider", () => {
   });
 
   it.each([
-    ["別の人になっていれば", "person-b", true],
-    ["ログアウトしていれば", null, true],
-    ["同じ人のままなら", PERSON, false],
-  ])("画面が前面に戻ったとき、%s、人が変わったかを配る", async (_, person, changed) => {
-    fetchPerson.mockResolvedValue(person);
+    ["同じ人でなくなっていれば", false, true],
+    ["同じ人のままなら", true, false],
+  ])("画面が前面に戻ったとき、%s、人が変わったかを配る", async (_, isSame, changed) => {
+    isStillSignedIn.mockResolvedValue(isSame);
     const { result } = open();
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
 
+    expect(isStillSignedIn).toHaveBeenCalledExactlyOnceWith(PERSON);
     expect(result.current.record.isPersonChanged).toBe(changed);
   });
 
   it("閲覧の履歴から元の姿で戻った画面でも、いまの人を確かめる", async () => {
-    fetchPerson.mockResolvedValue("person-b");
+    isStillSignedIn.mockResolvedValue(false);
     const { result } = open();
     await act(async () =>
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })),
     );
 
-    expect(fetchPerson).not.toHaveBeenCalled();
+    expect(isStillSignedIn).not.toHaveBeenCalled();
 
     await act(async () =>
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
@@ -279,26 +279,26 @@ describe("SubmissionRecordProvider", () => {
     open();
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
 
-    expect(fetchPerson).not.toHaveBeenCalled();
+    expect(isStillSignedIn).not.toHaveBeenCalled();
   });
 
   it("いまの人を確かめられなければ、人が変わったことにしない", async () => {
-    fetchPerson.mockRejectedValue(new Error("届きません"));
+    isStillSignedIn.mockRejectedValue(new Error("届きません"));
     const { result } = open();
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
 
-    expect(fetchPerson).toHaveBeenCalledOnce();
+    expect(isStillSignedIn).toHaveBeenCalledOnce();
     expect(result.current.record.isPersonChanged).toBe(false);
   });
 
   it("いまの人の確認が重なったら、後から届いた古い返事を使わない", async () => {
-    const answers: ((person: string) => void)[] = [];
-    fetchPerson.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const answers: ((isSame: boolean) => void)[] = [];
+    isStillSignedIn.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     const { result } = open();
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    await act(async () => answers[1]?.("person-b"));
-    await act(async () => answers[0]?.(PERSON));
+    await act(async () => answers[1]?.(false));
+    await act(async () => answers[0]?.(true));
 
     expect(result.current.record.isPersonChanged).toBe(true);
   });
@@ -314,7 +314,7 @@ describe("SubmissionRecordProvider", () => {
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
 
-    expect(fetchPerson).not.toHaveBeenCalled();
+    expect(isStillSignedIn).not.toHaveBeenCalled();
   });
 
   it("確かめる記録を止められたら、送らずに、止めた理由と状態を配る", async () => {

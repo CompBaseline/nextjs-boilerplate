@@ -75,7 +75,7 @@ function open({
       actions={actions}
       opened={openedWith(view)}
       operation="transfer"
-      ports={{ reportShown, fetchPerson: () => Promise.resolve(null) }}
+      ports={{ reportShown, isStillSignedIn: () => Promise.resolve(true) }}
     >
       {notices.map((props) => (
         <SubmissionNotice key={String(props.inDialog)} words={WORDS} {...props} />
