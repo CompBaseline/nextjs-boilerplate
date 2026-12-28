@@ -8,10 +8,20 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+
+  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+});
+vi.mock("../submission-record/record-cookie", async () => {
+  const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
+
+  return recordsInMemory();
+});
 
 import { toUserId } from "@/model/user/user";
 
+import { recordedSend } from "../submission-record/recorded-send.fixture";
 import { getMyCoupons, issueCoupon } from "./coupons";
 
 /** 表示用の保有クーポンが公開する項目。 */
@@ -50,7 +60,7 @@ describe("issueCoupon", () => {
           usableFrom: null,
           expiresAt: new Date("2026-12-31T14:59:59Z"),
         },
-        "idempotency-key",
+        await recordedSend("idempotency-key"),
       ),
     ).resolves.toBeUndefined();
   });

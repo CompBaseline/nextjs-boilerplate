@@ -72,7 +72,7 @@ sequenceDiagram
     actor rev as Reviewer
 
     dev->>main: Add the baseline-retake label
-    Note over dev,main: Not a trigger. A condition read when VRT completes
+    Note over dev,main: Not a trigger. A condition read when the later of VRT and E2E completes
 
     dev->>main: Change a component and push
     main->>gha: Start vrt
@@ -82,8 +82,8 @@ sequenceDiagram
     gha->>gha: Build Storybook and capture every story
     gha->>main: Diff table to the PR / fail red
 
-    main->>gha: vrt completion starts baseline-retake
-    gha->>gha: Read the label → retake only the reported stories
+    main->>gha: Completion of the later comparison starts baseline-retake
+    gha->>gha: Read the label → retake only the reported stories and screens
     gha->>store: Push the set
     store-->>gha: New sha
     alt Branch that accepts direct pushes
@@ -110,9 +110,11 @@ Splitting only the retake in two would mean retaking with two labels the range t
 report for screens. This keeps pixels that are not in a report out of the store, and it is the condition under which the picture the approver saw and the picture that enters the store
 match.
 
-**A missing E2E report needs context.** The E2E check runs automatically when a PR can affect the built screen or a journey.
-The retake waits while the screen comparison is running and keeps the retake label for retry. If no E2E run exists for the commit,
-the retake comment reports that the screen images were left out.
+**The retake waits for both comparisons.** It starts when the later of VRT and E2E finishes, whichever that is and whether or not it passed,
+so one label covers both kinds in one retake. Until then nothing is captured and the label stays attached.
+Each report is read from the latest attempt of its comparison, so once a rerun passes, what an earlier attempt reported is not retaken.
+When a comparison leaves no report, or fails for a reason other than a picture, only the other kind is retaken and the comment says which of the two it was.
+If no E2E run exists for the commit, the comment reports that the screen images were left out.
 
 **The gitlink is part of the tree.** The pointer is carried by merges just like code, so there is no
 synchronization work. A hotfix cut from `production` starts with both code and pointer in production's state,
@@ -169,7 +171,7 @@ A stale approval is renewed by reattaching it (the label is then attached to the
 **Running on `unlabeled` itself is kept.** When a person revokes an approval, it prevents the last green from simply remaining.
 Since the retake no longer removes the label, only a person pulls this trigger.
 
-**The label is a condition, not a trigger, and it is consumed only when the retake lands.** It is read when VRT
+**The label is a condition, not a trigger, and it is consumed only when the retake lands.** It is read when the later of VRT and E2E
 completes, so a person may attach it at any time (including at PR creation), and one attached after completion does not take effect until the next run.
 It comes off only when the pointer is placed; skipping, rejection and failure all leave the label. When going through a PR, it is removed as soon as the PR is
 proposed, even before it has advanced — what the label buys is the retake itself, and that has already happened.

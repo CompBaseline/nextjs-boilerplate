@@ -1,28 +1,26 @@
 "use client";
 
-import {
-  type ChangeEvent,
-  useActionState,
-  useCallback,
-  useEffect,
-  useOptimistic,
-  useState,
-} from "react";
+import { type ChangeEvent, useCallback, useEffect, useOptimistic, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Field, FieldError, FieldLabel } from "@/components/design-system/form/field/field";
 import { Input } from "@/components/design-system/form/input/input";
 import { RequirementBadge } from "@/components/design-system/form/requirement-badge/requirement-badge";
+import { CompletionHeading } from "@/components/patterns/submission-notice/completion-heading";
 import { useToast } from "@/components/shell/toaster/toaster";
 import { useEmptyGuard } from "@/components/use-empty-guard";
+import { useRecordedSubmission } from "@/components/use-recorded-submission";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { useSubmissionKey } from "@/components/use-submission-key";
 import { idleActionState } from "@/model/action-state";
-import { type ConflictMeaning, IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-import { claimCouponAction } from "../../../actions";
 import { CLAIM_CODE_FIELD } from "../../../form-names";
-import { EMPTY_CODE_MESSAGE } from "../../../form-state";
+import {
+  CLAIM_CONFLICT,
+  type ClaimCouponActions,
+  type ClaimCouponFormState,
+  EMPTY_CODE_MESSAGE,
+} from "../../../form-state";
 import { ClaimSubmitButton } from "../submit-button/submit-button";
 
 const LABEL = "キャンペーンコード";
@@ -36,9 +34,17 @@ const LOCKED_MESSAGE =
 
 const FAILED_TITLE = "受け取れませんでした";
 
+const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
+
 const SUCCEEDED_TITLE = "クーポンを受け取りました";
 
-const CLAIM_CONFLICT = "in-progress" satisfies ConflictMeaning;
+const INITIAL_STATE: ClaimCouponFormState = idleActionState();
+
+/** {@link ClaimForm} の props。 */
+export type ClaimFormProps = {
+  /** 受け取りを送る Server Action の組。 */
+  actions: ClaimCouponActions;
+};
 
 /**
  * キャンペーンコードの受け取り欄。入力と冪等キーはここが持つ。
@@ -50,8 +56,9 @@ const CLAIM_CONFLICT = "in-progress" satisfies ConflictMeaning;
  *
  * @see Storybook `Features/Coupons/Wallet/ClaimForm`
  */
-export function ClaimForm() {
-  const [state, dispatch, pending] = useActionState(claimCouponAction, idleActionState());
+export function ClaimForm({ actions }: ClaimFormProps) {
+  const { completion, dispatch, idempotencyKey, isPending, keyRef, outcomeOpen, state } =
+    useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: CLAIM_CONFLICT });
   const [code, setCode] = useState("");
   const [shown, setShown] = useOptimistic(code);
   const sendAsShown = useCallback(
@@ -66,15 +73,12 @@ export function ClaimForm() {
     },
     [dispatch, setShown],
   );
-  const formAction = useSingleSubmission(sendAsShown, pending);
+  const formAction = useSingleSubmission(sendAsShown, isPending);
   const {
     error: emptyError,
     clear: clearEmpty,
     refuseEmpty,
   } = useEmptyGuard(code, EMPTY_CODE_MESSAGE);
-  const { idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
-    conflict: CLAIM_CONFLICT,
-  });
   const [seenState, setSeenState] = useState(state);
   const { toast } = useToast();
 
@@ -87,10 +91,12 @@ export function ClaimForm() {
   }
 
   useEffect(() => {
-    if (state.status === "success") {
-      toast({ title: SUCCEEDED_TITLE });
+    if (completion !== null) {
+      toast({
+        title: <CompletionHeading completion={completion}>{SUCCEEDED_TITLE}</CompletionHeading>,
+      });
     }
-  }, [state, toast]);
+  }, [completion, toast]);
 
   const keepCode = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -127,7 +133,7 @@ export function ClaimForm() {
             id={CLAIM_CODE_FIELD}
             name={CLAIM_CODE_FIELD}
             onChange={keepCode}
-            readOnly={pending || outcomeOpen}
+            readOnly={isPending || outcomeOpen}
             value={shown}
           />
           <ClaimSubmitButton />
@@ -143,7 +149,11 @@ export function ClaimForm() {
       </Field>
 
       {formError === null ? null : (
-        <FormFeedback description={formError} title={FAILED_TITLE} variant="destructive" />
+        <FormFeedback
+          description={formError}
+          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILED_TITLE}
+          variant="destructive"
+        />
       )}
     </form>
   );

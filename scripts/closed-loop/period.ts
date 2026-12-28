@@ -5,6 +5,11 @@
 
 const DAY_SEC = 86_400;
 
+const WEEK_SEC = 7 * DAY_SEC;
+
+/** 1970-01-05。epoch から数えて最初の月曜。 */
+const FIRST_MONDAY_SEC = 4 * DAY_SEC;
+
 /**
  * 日の境目をどこに置くか。
  *
@@ -29,62 +34,67 @@ export type Period = {
  *
  * @param day - `YYYY-MM-DD` の日付
  * @returns その日の始まりの epoch 秒
- * @throws 形が `YYYY-MM-DD` でないとき、日付として解釈できないとき
+ * @throws 形が `YYYY-MM-DD` でないとき、暦に無い日のとき
  */
 function parseDay(day: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-    throw new Error(`日付は YYYY-MM-DD で指定する: ${day}`);
+    throw new Error("日付は YYYY-MM-DD で指定する");
   }
 
   const ms = Date.parse(`${day}T00:00:00Z`);
 
-  if (Number.isNaN(ms)) {
-    throw new TypeError(`日付として解釈できない: ${day}`);
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== day) {
+    throw new TypeError("暦に無い日付は解釈できない");
   }
 
   return Math.floor(ms / 1000) - DAY_BOUNDARY_OFFSET_SEC;
 }
 
 /**
- * ある時刻を含む日の始まりを返す。
+ * ある時刻を含む週の、月曜の始まりを返す。
  *
  * @param epochSec - 時刻（epoch 秒）
- * @returns その日の始まりの epoch 秒
+ * @returns その週の月曜の始まりの epoch 秒
  */
-function startOfDay(epochSec: number): number {
-  const shifted = epochSec + DAY_BOUNDARY_OFFSET_SEC;
+function startOfWeek(epochSec: number): number {
+  const sinceMonday = epochSec + DAY_BOUNDARY_OFFSET_SEC - FIRST_MONDAY_SEC;
 
-  return shifted - (shifted % DAY_SEC) - DAY_BOUNDARY_OFFSET_SEC;
+  return epochSec - (sinceMonday % WEEK_SEC);
 }
 
 /**
  * 期間を決める。
  *
- * @param from - `YYYY-MM-DD`。省略時は `to` を含めて 7 日ぶん遡った日
- * @param to - `YYYY-MM-DD`。省略時は `now` の日
- * @param now - 基準時刻（epoch 秒）。呼び出し側が渡すので、同じ入力は常に同じ期間になる
+ * @param from - `YYYY-MM-DD`。これだけを渡すと、その日から始まる 7 日になる
+ * @param to - `YYYY-MM-DD`。これだけを渡すと、その日で終わる 7 日になる
+ * @param now - 基準時刻（epoch 秒）。両方を省いたときだけ使い、直前に終わった月曜から日曜を選ぶ
  * @returns 両端を含む期間
- * @throws 日付の形が読めないとき、`from` が `to` より後のとき
+ * @throws 日付の形が違うとき、暦に無い日のとき、`from` が `to` より後のとき
  */
 export function resolvePeriod(
   from: string | undefined,
   to: string | undefined,
   now: number,
 ): Period {
-  const endDay = to === undefined ? startOfDay(now) : parseDay(to);
-  // 7 日は**終端を含めて 7 日**である。`endDay - 7` にすると 8 日ぶんになり、両端を含む
-  // `withinPeriod` と合わさって、毎週の実行が 1 日ぶん重なる —— 同じ窓が 2 週続けて数えられ、
-  // 再計測が「増えた」と読める。週ごとの実行が隙間なく敷き詰まる形はこちらだけである。
-  const startDay = from === undefined ? endDay - 6 * DAY_SEC : parseDay(from);
-  const end = endDay + DAY_SEC - 1;
+  if (from !== undefined && to !== undefined) {
+    const period = { from: parseDay(from), to: parseDay(to) + DAY_SEC - 1 };
 
-  // 逆転しうるのは `from` が明示された場合だけ。省略時は `to` の 7 日前を置くので、構造上
-  // そちらが後ろに来ることはない。
-  if (from !== undefined && startDay > end) {
-    throw new Error(`期間が逆転している: from=${from} to=${to ?? "(既定)"}`);
+    if (period.from > period.to) {
+      throw new Error(`期間が逆転している: from=${from} to=${to}`);
+    }
+
+    return period;
   }
 
-  return { from: startDay, to: end };
+  if (to !== undefined) {
+    const end = parseDay(to) + DAY_SEC;
+
+    return { from: end - WEEK_SEC, to: end - 1 };
+  }
+
+  const start = from === undefined ? startOfWeek(now) - WEEK_SEC : parseDay(from);
+
+  return { from: start, to: start + WEEK_SEC - 1 };
 }
 
 /**

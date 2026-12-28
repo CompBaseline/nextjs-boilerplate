@@ -58,9 +58,10 @@ make setup-repo
 1. **Actions を有効にする** — 作成直後は無効になっていることがある
 2. **Dependency graph を有効にする** — Settings → Security → Dependency graph。Dependabot が依存のツリーを
    読むのに要る（[0054](../adr/0054-security-operations.ja.md)）。有効化そのものに課金は無い
-   （**このリポジトリでは `dependency-review` job もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）
+   （**このリポジトリでは `dependency-review` 検査もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）
 3. **必須チェックを確認する** — `make setup-repo` が適用した保護ブランチごとのルールセットの `required_status_checks` が、
-   1 度 CI を回した後に実際の context 名と一致しているか見る（[`.github/workflows/README.md`](../../.github/workflows/README.ja.md)）
+   1 度 CI を回した後に実際の context 名と一致しているか見る（[`.github/workflows/README.md`](../../.github/workflows/README.ja.md)）。ほかの検査の結果は `ci-gate` がまとめて答える。
+   **4 章で上流専用の記述を剥がすまで、`ci-gate` はほかの検査を読まずに通る。** 剥がした後に、検査が落ちると `ci-gate` が赤になることを確かめ直す。 <!-- boilerplate-only:line -->
 
 ### マージ前の PR 更新方法を選ぶ
 
@@ -131,7 +132,8 @@ Closed-loop の読み取り専用コマンドは、セットアップ後も使�
 
 フィードバックの自動送出はデフォルトで無効である。セッション開始時にこのクローンから
 フィードバックを投稿したい場合は、まず内容を公開してよいかを決める。issue には集計と、作業の経緯についてモデルが書いた所見が
-載り、リポジトリの issue を読める人は全員それを読める。発話の抜粋と、秘密らしき形を含むセクションは載せないが、機密を
+載り、リポジトリの issue を読める人は全員それを読める。発話の抜粋は載せない。秘密らしき形を含むセクションと、
+トークンなどの秘密の名前を付けて値を書いたセクションも、値がただの件数であっても載せない。機密を
 言い換えた文章は検出できない。抜粋そのものは手元の Claude CLI に渡る。そのうえで、`make labels-create-default` でリポジトリにフィードバック用のラベルを用意し、
 そのリポジトリに対して `gh` を認証してから、次を実行する。
 
@@ -152,7 +154,7 @@ make closed-loop-send-status
 | --- | --- |
 | [`codeql.yaml`](../../.github/workflows/codeql.yaml) | GitHub Advanced Security。public は無料、private は課金 |
 | [`sonarcloud.yaml`](../../.github/workflows/sonarcloud.yaml) | SonarQube Cloud のアカウントと `SONAR_TOKEN` |
-| [`dependency-review.yaml`](../../.github/workflows/dependency-review.yaml) | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |
+| [`dependency-and-secrets.yaml`](../../.github/workflows/dependency-and-secrets.yaml) の `dependency-review` | Dependency graph の有効化（手順 3）。呼ぶ API が無料なのは public のときだけ |
 
 **決めるまでの間、壊れるものは無い。** どれもスキャン前に必要なものが揃っているかを確かめ、無ければ
 自分を飛ばして実行を緑のまま残す —— 資格情報の欠如はスキャン結果ではなくセットアップの未了だからで

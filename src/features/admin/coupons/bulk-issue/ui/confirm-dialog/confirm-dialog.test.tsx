@@ -4,6 +4,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+
+import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
+import { idleActionState } from "@/model/action-state";
+import type { BulkIssueState } from "../../form-state";
+import { BulkIssueRecord } from "../bulk-issue-record/bulk-issue-record";
 import { BulkIssueConfirmDialog, type BulkIssueConfirmDialogProps } from "./confirm-dialog";
 
 const confirmation = {
@@ -13,6 +18,8 @@ const confirmation = {
   ] as const,
   summary: [{ term: "値引き", detail: "5 ドル引き" }],
 };
+
+const ACTIONS = recordedActions(() => Promise.resolve<BulkIssueState>(idleActionState()));
 
 function renderDialog(overrides: Partial<BulkIssueConfirmDialogProps> = {}) {
   const props: BulkIssueConfirmDialogProps = {
@@ -26,7 +33,11 @@ function renderDialog(overrides: Partial<BulkIssueConfirmDialogProps> = {}) {
     outcomeOpen: false,
     ...overrides,
   };
-  render(<BulkIssueConfirmDialog {...props} />);
+  render(
+    <BulkIssueRecord actions={ACTIONS} opened={openedWith()} operation="bulk-issue">
+      <BulkIssueConfirmDialog {...props} />
+    </BulkIssueRecord>,
+  );
   return props;
 }
 

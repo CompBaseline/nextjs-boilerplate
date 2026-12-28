@@ -66,7 +66,7 @@ Accepted
 - ❌ ドキュメント portal([0063](0063-portal-operations.ja.md))と UI カタログ(Storybook)の役割を混同し、叙述ドキュメントを Storybook へ、視覚カタログを portal へ二重化すること（強制: 散文 —— **寄せられない**。叙述か視覚的仕様かは内容の役割で決まり、置き場の形からは決まらない）
 - ❌ `.stories.*` を co-location 外(集約ディレクトリ等)に散在させること([0014](0014-directory-structure.ja.md) co-location に従う)（強制: scaffold（`pnpm gen`）がコンポーネントの隣に `.stories.tsx` を生成する。生成後の移動と手で作る story は散文 —— **寄せられる**（`.stories.*` の隣に同じ名前の実装が在るかで落とせる。規則は無い））
 - ❌ story を持たない component を新規に作ること(Storybook はコンポーネントの見た目のカタログ)（強制: scaffold（`pnpm gen`）がコンポーネントと同時に story を生成する。手で作るコンポーネントは散文 —— **一部寄せられる**。`src/components` のコンポーネントディレクトリに `.stories.tsx` が在るかは `pnpm check:ui` と同じスキャン単位で落とせるが規則は無い。feature 配下はどのファイルがコンポーネントかが命名から決まらない）
-- ❌ Storybook / addon 依存を exact pin / `pnpm audit` なしに追加すること([0004](0004-library-management.ja.md))（強制: `dependency-audit` job（`make audit`）が lockfile に届く PR で `pnpm audit` を走らせ、修正版のある high / critical を落とす。exact-pin は散文 —— **寄せられる**（`package.json` のバージョン指定に `^` / `~` などの範囲があるかで落とせる。規則は無い））
+- ❌ Storybook / addon 依存を exact pin / `pnpm audit` なしに追加すること([0004](0004-library-management.ja.md))（強制: `dependency-audit` 検査（`make audit`）が lockfile に届く PR で `pnpm audit` を走らせ、修正版のある high / critical を落とす。exact-pin は散文 —— **寄せられる**（`package.json` のバージョン指定に `^` / `~` などの範囲があるかで落とせる。規則は無い））
 - ❌ story の中で `fetch` を差し替えて応答を作ること(コンポーネントが通る経路を迂回する)（強制: 散文 —— **寄せられる**（`*.stories.tsx` での `fetch` への代入や spy を構文木で拾えば落とせる。規則は無い））
 - ❌ 契約から生成したモックの置き場へ、手書きのハンドラーを足すこと（強制: `gen-drift` job（`make api-gen` で出力先を空にして作り直し、`git status --porcelain -- src/adapters/gen mocks` を見る）が生成物の置き場へ足した手書きのファイルを落とす）
 - ❌ カタログのためだけのエンドポイントを本番コードへ足すこと（強制: 散文 —— **寄せられない**。エンドポイントがカタログのためだけかは足した側の意図で決まり、形からは決まらない）

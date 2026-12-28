@@ -103,7 +103,7 @@ socket へ出る前に掴みます。ハンドラーを二重に持たないの�
 
 **mock app は別アプリではありません。**同じアプリを `APP_API_MODE=mock` で起動したものが mock app
 であり、成果物は増えません。バックエンド無しで build が通り、起動して応答を返すことは
-[`smoke.yaml`](../.github/workflows/smoke.yaml)（`APP_ENV=ci` = mock モード）が見ており、
+[`ci.yaml`](../.github/workflows/ci.yaml) の `app-build`（`APP_ENV=ci` = mock モード）が見ており、
 画面を通した検証（[e2e](../e2e/README.ja.md)）もこの形の上に乗ります。
 
 **公開はしません。**公開しているのは Storybook と portal で、どちらもこのリポジトリの

@@ -54,19 +54,21 @@ ips:
     入る新しい接続も判定し、ここに無い送り元を RST で切る。外す条件は、コンテナからホストの
     サービスへ繋ぐ job が 1 つも無くなること。
 
-# job 固有。キーは workflow のファイル名（拡張子を除く）。
+# workflow 固有。キーは workflow のファイル名（拡張子を除く）で、その全部の job に開く。
 # ここに無い workflow は baseline だけで足りる。
 workflows:
   # `next/font` が build 時に取りに行く。
-  build: &fonts
+  storybook-build: &fonts
     - fonts.googleapis.com
     - fonts.gstatic.com
-  bundle-budget: *fonts
   purge-verify: *fonts # sample:line
-  smoke: *fonts
-  strip-verify: *fonts
-  storybook-build: *fonts
   deploy-docs: *fonts
+
+  # 剥がした木の build が font を、actionlint などが署名の検証先を要る。
+  strip-verify:
+    - fonts.googleapis.com
+    - fonts.gstatic.com
+    - tuf-repo-cdn.sigstore.dev
 
   # 固定版 Graphify の Python 配布、aqua の署名検証、手動の文書解析に使う API。
   graphify:
@@ -130,10 +132,20 @@ workflows:
   # aqua が入れる道具の署名を検証する。
   actions-lint:
     - tuf-repo-cdn.sigstore.dev
-  osv-scan:
-    - api.osv.dev
+  ci:
     - tuf-repo-cdn.sigstore.dev
-  dependency-scan:
+
+  dependency-and-secrets:
+    # aqua が入れる道具の署名の検証。
+    - tuf-repo-cdn.sigstore.dev
+    # dependency-review。
+    - api.deps.dev
+    - api.securityscorecards.dev
+    # osv-scan / osv-gate。
+    - api.osv.dev
+    # tools-cooldown が引く、pin の公開日時。
+    - pypi.org
+    # dependency-scan / dependency-gate。
     - check.trivy.dev
     - mirror.gcr.io
     # Trivy は脆弱性 DB を mirror から取り、応えなければ ghcr へ落ちる。2 段目を塞ぐと
@@ -141,7 +153,6 @@ workflows:
     # ghcr の pull は blob を pkg-containers から取るため、2 ホストで 1 組。
     - ghcr.io
     - pkg-containers.githubusercontent.com
-    - tuf-repo-cdn.sigstore.dev
 
   # 各スキャナが自分の索引・DB・テレメトリへ出る。
   bearer:
@@ -151,9 +162,6 @@ workflows:
   devskim:
     - api.nuget.org
     - crl3.digicert.com
-  dependency-review:
-    - api.deps.dev
-    - api.securityscorecards.dev
   scorecard:
     - api.deps.dev
     - api.osv.dev
@@ -185,6 +193,12 @@ workflows:
   shadcn-drift:
     - cafe.github.com
 
+# job 固有。workflow の 1 つの job だけが要る宛先は、ほかの job に開かないようにここへ書く。
+# キーは workflow のファイル名 → `jobs:` の下のキー。
+jobs:
+  ci:
+    app-build: *fonts
+
 # まだ遮断しない workflow。**理由と、外す条件をここに書く。**
 # 記録が揃っていないものを推測で並べると、止めてはいけない実行を止める。
 audit:
@@ -193,9 +207,6 @@ audit:
     ときにしか動かない）。外す条件は、実際に通知が飛んだ実行のログで宛先を確認すること。
   baseline-prune: >-
     月次でしか動かず、実行の記録がまだ無い。外す条件は同上。
-  tools-cooldown: >-
-    pin の公開日時を api.github.com / pypi.org / registry.npmjs.org から引くが、
-    実行の記録がまだ無い。外す条件は、mise.toml を動かした PR の実行ログで宛先を確認すること。
   tools-outdated-report: >-
     上流の版一覧を取得する。初回の手動実行でキャッシュ未使用時の通信先を確認し、
     api.github.com / pypi.org / registry.npmjs.org を含む実測結果を許可リストに反映したら外す。

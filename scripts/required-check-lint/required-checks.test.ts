@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EXPECTED_RULESETS,
+  findGateOmissions,
   findViolations,
   inspectRulesets,
   readGuardedContexts,
@@ -26,7 +27,16 @@ function settings(contexts: unknown, name?: string): string {
 function workflow(overrides: Partial<WorkflowContexts> = {}): WorkflowContexts {
   return {
     file: ".github/workflows/lint.yaml",
-    jobs: [{ context: "lint", matrix: false, reusable: false }],
+    jobs: [
+      {
+        id: "lint",
+        context: "lint",
+        matrix: false,
+        reusable: false,
+        needs: null,
+        readsResults: false,
+      },
+    ],
     pullRequest: { filters: [], types: null },
     ...overrides,
   };
@@ -307,7 +317,38 @@ describe("readWorkflowContexts", () => {
       "on:\n  pull_request:\njobs:\n  lint:\n    runs-on: ubuntu-latest\n",
     );
 
-    expect(parsed.jobs).toEqual([{ context: "lint", matrix: false, reusable: false }]);
+    expect(parsed.jobs).toEqual([
+      {
+        id: "lint",
+        context: "lint",
+        matrix: false,
+        reusable: false,
+        needs: null,
+        readsResults: false,
+      },
+    ]);
+  });
+
+  it.each([
+    ["1 つの文字列", "static", ["static"]],
+    ["配列", "[static, build]", ["static", "build"]],
+  ])("needs を%sで書いた job の、待つ相手を読む", (_name, needs, expected) => {
+    const source = `on:\n  pull_request:\njobs:\n  ci-gate:\n    needs: ${needs}\n`;
+
+    expect(readWorkflowContexts("ci.yaml", source).jobs[0]?.needs).toEqual(expected);
+  });
+
+  it.each([
+    ["run: pnpm exec tsx scripts/ci-gate", true],
+    ["run: tsx ./scripts/ci-gate/index.ts", true],
+    ["run: echo ok\n      - run: |\n          echo ok\n          tsx scripts/ci-gate", true],
+    ["run: echo scripts/ci-gate", false],
+    ["run: tsx scripts/ci-gate-report", false],
+    ["name: pnpm exec tsx scripts/ci-gate", false],
+  ])("%s の step を持つ job が、ほかの結果を読むかを見分ける", (step, expected) => {
+    const source = `on:\n  pull_request:\njobs:\n  ci-gate:\n    steps:\n      - ${step}\n`;
+
+    expect(readWorkflowContexts("ci.yaml", source).jobs[0]?.readsResults).toBe(expected);
   });
 
   it("条件を持たない pull_request を、絞りなしとして読む", () => {
@@ -348,8 +389,22 @@ describe("readWorkflowContexts", () => {
     );
 
     expect(parsed.jobs).toEqual([
-      { context: "spread", matrix: true, reusable: false },
-      { context: "delegated", matrix: false, reusable: true },
+      {
+        id: "spread",
+        context: "spread",
+        matrix: true,
+        reusable: false,
+        needs: null,
+        readsResults: false,
+      },
+      {
+        id: "delegated",
+        context: "delegated",
+        matrix: false,
+        reusable: true,
+        needs: null,
+        readsResults: false,
+      },
     ]);
   });
 
@@ -446,7 +501,16 @@ describe("findViolations", () => {
   it("必須でない job のフィルタや衝突を咎めない", () => {
     const filtered = workflow({
       file: ".github/workflows/deploy-docs.yaml",
-      jobs: [{ context: "docs-build", matrix: false, reusable: false }],
+      jobs: [
+        {
+          id: "docs-build",
+          context: "docs-build",
+          matrix: false,
+          reusable: false,
+          needs: null,
+          readsResults: false,
+        },
+      ],
       pullRequest: { filters: ["paths"], types: null },
     });
 
@@ -470,7 +534,18 @@ describe("findViolations", () => {
 
   it("同じ名前を宣言する workflow が複数あれば、job の中身を見ずに落とす", () => {
     const collided = workflow({ file: ".github/workflows/deploy-docs.yaml" });
-    const dirty = workflow({ jobs: [{ context: "lint", matrix: true, reusable: false }] });
+    const dirty = workflow({
+      jobs: [
+        {
+          id: "lint",
+          context: "lint",
+          matrix: true,
+          reusable: false,
+          needs: null,
+          readsResults: false,
+        },
+      ],
+    });
 
     expect(findViolations(["lint"], [dirty, collided])).toEqual([
       "`lint`: 2 個の job が同じ名前を宣言しています（.github/workflows/lint.yaml / .github/workflows/deploy-docs.yaml）。どの結果を必須にしているのか決まりません",
@@ -480,8 +555,22 @@ describe("findViolations", () => {
   it("1 つの workflow の中で名前が重なっていても落とす", () => {
     const collided = workflow({
       jobs: [
-        { context: "lint", matrix: true, reusable: false },
-        { context: "lint", matrix: false, reusable: false },
+        {
+          id: "lint",
+          context: "lint",
+          matrix: true,
+          reusable: false,
+          needs: null,
+          readsResults: false,
+        },
+        {
+          id: "lint",
+          context: "lint",
+          matrix: false,
+          reusable: false,
+          needs: null,
+          readsResults: false,
+        },
       ],
     });
 
@@ -517,7 +606,18 @@ describe("findViolations", () => {
   });
 
   it("matrix を持つ job の context を落とす", () => {
-    const spread = workflow({ jobs: [{ context: "lint", matrix: true, reusable: false }] });
+    const spread = workflow({
+      jobs: [
+        {
+          id: "lint",
+          context: "lint",
+          matrix: true,
+          reusable: false,
+          needs: null,
+          readsResults: false,
+        },
+      ],
+    });
 
     expect(findViolations(["lint"], [spread])).toEqual([
       "`lint`: .github/workflows/lint.yaml の job が matrix を持ちます。報告される名前が行ごとに枝分かれするため、この名前では報告されません",
@@ -525,7 +625,18 @@ describe("findViolations", () => {
   });
 
   it("reusable workflow を呼び出す job の context を落とす", () => {
-    const delegated = workflow({ jobs: [{ context: "lint", matrix: false, reusable: true }] });
+    const delegated = workflow({
+      jobs: [
+        {
+          id: "lint",
+          context: "lint",
+          matrix: false,
+          reusable: true,
+          needs: null,
+          readsResults: false,
+        },
+      ],
+    });
 
     expect(findViolations(["lint"], [delegated])).toEqual([
       "`lint`: .github/workflows/lint.yaml の job が reusable workflow を呼び出しています。報告される名前が `lint / <呼び出し先の job>` になります",
@@ -534,7 +645,16 @@ describe("findViolations", () => {
 
   it("1 つの context が複数の理由で報告されないとき、理由をすべて並べて報告する", () => {
     const broken = workflow({
-      jobs: [{ context: "lint", matrix: true, reusable: true }],
+      jobs: [
+        {
+          id: "lint",
+          context: "lint",
+          matrix: true,
+          reusable: true,
+          needs: null,
+          readsResults: false,
+        },
+      ],
       pullRequest: { filters: ["paths", "branches"], types: ["labeled"] },
     });
 
@@ -543,6 +663,77 @@ describe("findViolations", () => {
       "`lint`: .github/workflows/lint.yaml の job が reusable workflow を呼び出しています。報告される名前が `lint / <呼び出し先の job>` になります",
       "`lint`: .github/workflows/lint.yaml の pull_request が paths / branches で絞られています。条件に合わない PR では報告されません",
       "`lint`: .github/workflows/lint.yaml の pull_request の types が opened / synchronize を含みません。その活動では報告されません",
+    ]);
+  });
+});
+
+describe("findGateOmissions", () => {
+  type Job = WorkflowContexts["jobs"][number];
+
+  const job = (id: string, needs: string[] | null = null): Job => ({
+    id,
+    context: id,
+    matrix: false,
+    reusable: false,
+    needs,
+    readsResults: false,
+  });
+
+  // --- 正常系 -------------------------------------------------------
+
+  it("同じ workflow の job を全部待つ gate は、違反にしない", () => {
+    const jobs = [job("static"), job("build"), job("ci-gate", ["static", "build"])];
+
+    expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
+  });
+
+  it.each(["report", "app-report"])("結果を投稿するだけの %s は、待たなくてよい", (id) => {
+    const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
+
+    expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
+  });
+
+  it("結果を読まずに通る gate は、needs が無くてよい", () => {
+    expect(findGateOmissions([workflow({ jobs: [job("static"), job("ci-gate")] })])).toEqual([]);
+  });
+
+  it("gate の無い workflow の job は、対象にしない", () => {
+    const gated = workflow({ jobs: [job("static"), job("ci-gate", ["static"])] });
+
+    expect(findGateOmissions([gated, workflow({ jobs: [job("lint")] })])).toEqual([]);
+  });
+
+  it("待つ相手を、job の表示名ではなく id で照合する", () => {
+    const jobs = [{ ...job("build"), context: "Build all" }, job("ci-gate", ["build"])];
+
+    expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it("結果を読むのに needs の無い gate は、全部の job を待ち漏らしている", () => {
+    const jobs = [job("static"), { ...job("ci-gate"), readsResults: true }];
+
+    expect(findGateOmissions([workflow({ jobs })])).toHaveLength(1);
+  });
+
+  it("何も待たない needs の gate は、全部の job を待ち漏らしている", () => {
+    const jobs = [job("static"), job("build"), job("ci-gate", [])];
+
+    expect(findGateOmissions([workflow({ jobs })])).toHaveLength(2);
+  });
+
+  it("gate を、id ではなく報告される名前で見つける", () => {
+    const jobs = [job("static"), { ...job("gate", []), context: "ci-gate" }];
+
+    expect(findGateOmissions([workflow({ jobs })])).toHaveLength(1);
+  });
+
+  it("待ち漏らした job を、ファイルと job の名前で挙げる", () => {
+    const jobs = [job("static"), job("build"), job("ci-gate", ["static"])];
+
+    expect(findGateOmissions([workflow({ file: "ci.yaml", jobs })])).toEqual([
+      "ci.yaml の `ci-gate` が `build` を待っていません。この job の失敗が全体の結論に届きません",
     ]);
   });
 });

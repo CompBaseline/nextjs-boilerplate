@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { CompletionHeading } from "@/components/patterns/submission-notice/completion-heading";
+import type { SubmissionCompletion } from "@/components/use-recorded-submission";
 import type { CouponBulkIssueResult } from "@/model/coupon/coupon-bulk-issue";
 import { formatDateTime } from "@/model/datetime";
 import { formatNumber } from "@/model/number";
@@ -10,6 +12,8 @@ import { ADMIN_CAMPAIGN_LIST_PATH } from "../../../../paths";
 import type { BulkIssueConfirmation } from "../../issue-summary";
 
 export type BulkIssuedResultProps = {
+  /** この報せが伝える成立。見えたときに記録する。 */
+  readonly completion: SubmissionCompletion | null;
   /** backend が確定した日時と件数。 */
   readonly result: CouponBulkIssueResult;
   /** 発行した条件の復唱。 */
@@ -19,10 +23,19 @@ export type BulkIssuedResultProps = {
 };
 
 /** 発行の確定結果を表示し、新しい発行への導線を置く。 */
-export function BulkIssuedResult({ onIssueAnother, result, summary }: BulkIssuedResultProps) {
+export function BulkIssuedResult({
+  completion,
+  onIssueAnother,
+  result,
+  summary,
+}: BulkIssuedResultProps) {
   return (
     <div className="grid gap-4">
-      <FormFeedback title="一括発行が完了しました">
+      <FormFeedback
+        title={
+          <CompletionHeading completion={completion}>一括発行が完了しました</CompletionHeading>
+        }
+      >
         <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
           <dt className="text-muted-foreground">受給対象の利用者</dt>
           <dd className="tabular-nums">{formatNumber(result.recipientCount)} 人</dd>

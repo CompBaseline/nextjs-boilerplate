@@ -11,9 +11,9 @@ import {
   PARTIALLY_ORDERABLE_CART,
   SUBTOTAL_REFERENCE,
 } from "../../../checkout.fixture";
+import { OrderStage } from "../../../order-stage.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
-import { PlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { OrderSummary } from "./order-summary";
 
 function firstCouponName(): string {
@@ -33,7 +33,7 @@ function withPlaceOrderState(
   const coupons = context.parameters.coupons ?? null;
 
   return (
-    <PlaceOrderSubmission>
+    <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
         <div className="flex w-80 flex-col gap-4">
           {coupons === null || coupons.length === 0 ? null : (
@@ -50,7 +50,7 @@ function withPlaceOrderState(
           </div>
         </div>
       </PlaceOrderStateProvider>
-    </PlaceOrderSubmission>
+    </OrderStage>
   );
 }
 

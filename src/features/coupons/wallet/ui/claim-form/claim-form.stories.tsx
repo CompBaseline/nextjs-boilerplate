@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { mocked, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 
-import { claimCouponAction } from "../../../actions";
+import { CLAIM_ACTIONS, ClaimStage, claimAnswer } from "../../../claim-stage.fixture";
 import { ClaimForm } from "./claim-form";
 
 /**
@@ -37,6 +37,14 @@ const meta = {
       },
     },
   },
+  decorators: [
+    (Story) => (
+      <ClaimStage>
+        <Story />
+      </ClaimStage>
+    ),
+  ],
+  args: { actions: CLAIM_ACTIONS },
 } satisfies Meta<typeof ClaimForm>;
 
 export default meta;
@@ -65,9 +73,7 @@ export const Claimed: Story = {
 /** 送信中。文言を保ったまま、操作の印だけを差し替える。 */
 export const Pending: Story = {
   beforeEach: () => {
-    mocked(claimCouponAction).mockImplementation(() =>
-      neverSettlingAction().then(() => idleActionState()),
-    );
+    claimAnswer.mockImplementation(() => neverSettlingAction().then(() => idleActionState()));
   },
   play: claim("WELCOME-2026"),
 };
@@ -75,7 +81,7 @@ export const Pending: Story = {
 /** 受け取れないコード。理由を区別しない 1 つの文言を、入力欄に紐づけて出す。 */
 export const Rejected: Story = {
   beforeEach: () => {
-    mocked(claimCouponAction).mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         fieldErrors: { code: ["このコードでは受け取れません。コードを確かめてください。"] },
         kind: ErrorKind.VALIDATION,
@@ -93,7 +99,7 @@ export const Rejected: Story = {
 /** 受け取りが処理中と返った（409）。結果が分かるまでコードを書き換えさせず、同じコードでの送り直しを促す。 */
 export const InProgress: Story = {
   beforeEach: () => {
-    mocked(claimCouponAction).mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         formError:
           "受け取りの処理が終わっていません。少し待ってから一覧を確かめ、もう一度お試しください。",
@@ -112,7 +118,7 @@ export const InProgress: Story = {
 /** 一時的に受け取れない。結果が分かるまでコードを書き換えさせない。 */
 export const Unavailable: Story = {
   beforeEach: () => {
-    mocked(claimCouponAction).mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -130,7 +136,7 @@ export const Unavailable: Story = {
 /** 解けない送信。入力を直しても通らないので、読み込み直しへ導く。 */
 export const Malformed: Story = {
   beforeEach: () => {
-    mocked(claimCouponAction).mockResolvedValue(
+    claimAnswer.mockResolvedValue(
       failedActionState({
         formError: "受け取りを受け付けられませんでした。画面を読み込み直してください。",
       }),

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { excerpt, isCorrective, looksSecret, selectCandidates, selectMaterial } from "./candidates";
+import {
+  excerpt,
+  isCorrective,
+  looksSecret,
+  selectCandidates,
+  selectMaterial,
+  withoutSecret,
+} from "./candidates";
 import type { Event } from "./events";
 
 function prompt(at: number, text: string): Event {
@@ -17,6 +24,33 @@ const jwt = (head: number, middle: number, tail: number) =>
 
 describe("looksSecret", () => {
   // ----- 正常系 -----
+  it("区切りの続かない名前に触れるだけの本文を秘密と見なさない", () => {
+    const plain = [
+      "`token` と `password` の説明を README に寄せる",
+      "access-token authentication を見直す",
+      "passing: scripts/closed-loop/weekly",
+      "**認証**: token の期限を documentation に書く",
+      "| token | 取得した後に破棄する |",
+      "パスワード: 12 文字以上にする",
+      '{"rotate-token-days": 12}',
+      "cache-key: 12",
+      "monkey: a",
+      "bypass: a",
+      "cwd: src",
+      "sort --keys a",
+      "step--key=",
+      "step---key=",
+      "_cache_key_: 12",
+      "____cache_key____: 12",
+      "--cache-key 12",
+      "---cache-key 12",
+      "a -- token の期限",
+      "最後の語は --db-token",
+    ];
+
+    expect(plain.filter((text) => looksSecret(text))).toEqual([]);
+  });
+
   it("ふつうの本文を秘密と見なさない", () => {
     expect(looksSecret("token の扱いを直したい")).toBe(false);
     expect(looksSecret("cwd を確認する")).toBe(false);
@@ -64,12 +98,24 @@ describe("looksSecret", () => {
       "JWT の先頭が続き、点の後ろが 1 字足りない",
       join(".", `ey${"J"}`.repeat(66_000), LOWER.slice(0, 10), LOWER.slice(0, 9)),
     ],
+    ["オプションの名前になりうる語が続く", "--a-".repeat(50_000)],
+    ["項目の名前の後に空白が続く", `token${" ".repeat(200_000)}`],
+    ["項目の名前の後に強調の印が続く", `token${"* ".repeat(100_000)}`],
+    ["強調の印が続く", `${"_".repeat(200_000)}: `],
+    ["名前の前の印が続く", `a${"-_".repeat(100_000)}key: `],
+    ["項目の名前が続く", "token".repeat(40_000)],
+    ["長い語の後に区切りが続く", `${"a".repeat(200_000)} =`],
     ["URL のスキームになりうる語が続く", "a.".repeat(100_000)],
   ])("%s長い本文を、制限時間の内に判定する", (_, text) => {
     expect(looksSecret(text)).toBe(false);
   });
 
   // ----- 異常系 -----
+  it("表示したときに秘密の名前と値に見える本文を、秘密と見なす", () => {
+    expect(looksSecret(`to${"\u200b"}ken: a`)).toBe(true);
+    expect(looksSecret(String.raw`to\u200bken: a`)).toBe(true);
+  });
+
   it("鍵らしき形を秘密と見なす", () => {
     expect(looksSecret("ghp_0123456789abcdefghij")).toBe(true);
     expect(looksSecret("SONAR_TOKEN=abcdefghijklmnop")).toBe(true);
@@ -158,8 +204,106 @@ describe("looksSecret", () => {
     },
   );
 
-  it("短い名前への代入を秘密と見なす", () => {
-    expect(looksSecret(join("=", "DB_PASS", LOWER.slice(0, 8)))).toBe(true);
+  it.each([
+    ["短い名前への代入", join(": ", "pwd", LOWER.slice(0, 8))],
+    ["コマンドの認証", join(" ", "-u", `user:${LOWER.slice(0, 6)}`)],
+    ["認証のヘッダー", join(" ", "Bearer", LOWER.slice(0, 20))],
+  ])("%sを、文のどこにあっても秘密と見なす", (_, value) => {
+    const befores = ["", "\n", " ", "`", '"', "(", "、", "\\n", "\\t", "%20"];
+
+    expect(befores.filter((before) => !looksSecret(`${before}${value}`))).toEqual([]);
+  });
+
+  it.each([
+    "token",
+    "client_secret",
+    "SECRET_KEY",
+    "secret_access_key",
+    "access-key",
+    "private-key",
+    "api_key",
+    "credential",
+    "credentials",
+    "Authorization",
+    "Set-Cookie",
+    "password",
+    "passwd",
+    "passphrase",
+    "pass",
+    "DB_PASS",
+    "pwd",
+    "key",
+  ])("項目の名前 %s に区切りが続けば、書き方に依らず秘密と見なす", (name) => {
+    const written = [
+      `${name}=`,
+      `${name} : `,
+      `"${name}": "`,
+      `\\"${name}\\": \\"`,
+      `'${name}' => '`,
+      `["${name}"] = "`,
+      `${name} := "`,
+      `\`${name}\`: \``,
+      `**${name}**: `,
+      `**${name}:** `,
+      `_${name}_: `,
+      `__${name}__: `,
+      `___${name}___: `,
+      `${"_".repeat(9)}${name}${"_".repeat(9)}: `,
+      `_${name}: _`,
+      `${name}：`,
+      `${name}＝`,
+      `${name}%3A`,
+      `${name}%3D`,
+      `結果\\n${name}: `,
+      `${name}\n: `,
+    ];
+
+    expect(written.filter((text) => !looksSecret(text))).toEqual([]);
+  });
+
+  it("項目に続く値を見ずに、秘密と見なす", () => {
+    const values = ["", "ab", "12", "鍵", "***", '""', "\n\n次の段落", "ab のような文"];
+    const heads = ["token: ", "password=", '{"token":', "pass: ", "--db-token "];
+    const written = heads.flatMap((head) => values.map((value) => `${head}${value}`));
+
+    expect(written.filter((text) => !looksSecret(text))).toEqual([]);
+  });
+
+  it.each(["--token", "--db-token", "--dbpass", "--db-pwd", "--key", "--設定.token"])(
+    "オプション %s に空白が続けば、秘密と見なす",
+    (option) => {
+      const written = [
+        `${option} ab`,
+        `run ${option}\n\nab`,
+        `'${option} ab'`,
+        `"${option}" ab`,
+        `${option}=`,
+        `_${option}_ ab`,
+        `-${option} ab`,
+      ];
+
+      expect(written.filter((text) => !looksSecret(text))).toEqual([]);
+    },
+  );
+
+  it("オプションの名前が長くても、終わりまで見て秘密と見なす", () => {
+    expect(looksSecret(`--${"a-".repeat(300)}token ab`)).toBe(true);
+  });
+
+  it("名前の文字をエスケープして書いた項目も、秘密と見なす", () => {
+    const written = [
+      String.raw`"\u0074oken": `,
+      String.raw`api\_key: `,
+      String.raw`\u0061pi\_key: `,
+    ];
+
+    expect(written.filter((text) => !looksSecret(text))).toEqual([]);
+  });
+
+  it("Bearer に続く値を秘密と見なす", () => {
+    const values = [..."!#$%&()+,-./:;<=>?@[]^_{|}~"].map((sign) => join(sign, "abcd", "efgh"));
+
+    expect(values.filter((value) => !looksSecret(join(" ", "Bearer", value)))).toEqual([]);
   });
 
   it("エスケープを戻すと下限に届かなくなる値も、書かれたままの形で秘密と見なす", () => {
@@ -182,6 +326,18 @@ describe("looksSecret", () => {
       expect(looksSecret(`値は ${join("-", `gl${kind}`, "aB3._-aB3._-aB3._-aB")} です`)).toBe(true);
     },
   );
+});
+
+describe("withoutSecret", () => {
+  // ----- 正常系 -----
+  it("秘密らしき形が無ければ、そのまま返す", () => {
+    expect(withoutSecret("手順を減らす")).toBe("手順を減らす");
+  });
+
+  // ----- 異常系 -----
+  it("秘密らしき形があれば、値を含まない文に替える", () => {
+    expect(withoutSecret(`値は ${MIXED}`)).toBe("（秘密らしい形を含むため表示しない）");
+  });
 });
 
 describe("isCorrective", () => {

@@ -7,6 +7,7 @@ import { assertRequestTargetWithinBudget } from "@/adapters/http/url-budget";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
+import { rulesOutSubmission } from "@/model/idempotency-key";
 
 import { type AttemptPermit, type CircuitBreaker, createCircuitBreaker } from "./circuit-breaker";
 import { assertNoCredentialHeader, assertSpecWithinScope } from "./data-scope";
@@ -56,6 +57,16 @@ type RequestPayload =
        */
       multipart?: FormData;
     };
+
+/**
+ * 試行 1 回について分かったこと。
+ *
+ * @remarks
+ * `sent` は、これから送ること。その後に `refused` も `completed` も届かなければ、その試行の結果は
+ * 定まっていません。`refused` は、成立しなかったと言い切れる拒否だけです。`completed` は、成功の応答を
+ * 契約どおりに読めたことで、本文が切れたか形が違う応答では届きません。
+ */
+export type AttemptReport = "sent" | "refused" | "completed";
 
 /** 呼び出し 1 件の指定のうち、分類によらず共通のもの。 */
 type BaseRequestSpec<T> = RequestPayload & {
@@ -111,6 +122,8 @@ type BaseRequestSpec<T> = RequestPayload & {
    * @defaultValue false
    */
   keepsOpenOutcome?: boolean;
+  /** 試行ごとに、分かったことを受け取る。投げるエラーの分類は変わらない。 */
+  onAttempt?: (report: AttemptReport) => void;
 };
 
 /**
@@ -321,6 +334,34 @@ const UNPROCESSABLE_ENTITY_STATUS = 422;
  * `message` も `code` も読みません。
  */
 const errorDetailsSchema = z.object({ details: z.array(z.string()).optional() });
+
+const CONFLICT_STATUS = 409;
+/** 同じ冪等キーの要求が処理中であることを表す、契約の識別子。 */
+const IN_PROGRESS_CODE = "IDEMPOTENCY_KEY_IN_PROGRESS";
+const errorCodeSchema = z.object({ code: z.string() });
+
+/**
+ * 失敗の応答が、要求が成立しなかったと言い切れる拒否か。
+ *
+ * @remarks
+ * 競合は、識別子を読めて、それが処理中を表すものでないときだけ拒否とみなします。
+ *
+ * @param response - 失敗の応答。本文は読み終わる
+ * @returns 言い切れるなら true
+ */
+async function isCertainRefusal(response: Response): Promise<boolean> {
+  if (response.status !== CONFLICT_STATUS) {
+    return rulesOutSubmission(toErrorKind(response.status));
+  }
+
+  try {
+    const parsed = errorCodeSchema.safeParse(await response.json());
+
+    return parsed.success && parsed.data.code !== IN_PROGRESS_CODE;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 失敗した応答から、接続先が名指しした項目名を読む。
@@ -624,6 +665,7 @@ export function createHttpClient({
     permit: AttemptPermit,
   ) {
     let response: Response;
+    spec.onAttempt?.("sent");
     try {
       response = await attempt(url, spec, signal, authorization);
     } catch (cause) {
@@ -643,6 +685,10 @@ export function createHttpClient({
     const rejection = classifyRejectedResponse?.(response);
     if (rejection !== undefined) {
       throw rejection;
+    }
+
+    if (spec.onAttempt !== undefined && (await isCertainRefusal(response.clone()))) {
+      spec.onAttempt("refused");
     }
 
     return {
@@ -721,7 +767,10 @@ export function createHttpClient({
         for (let count = 1; count <= profile.maxAttempts; count += 1) {
           const result = await sendAttempt(url, spec, overall, authorization, permit);
           if (result.status === "ok") {
-            return parse(spec.schema, await readBody(result.response), spec.path);
+            const value = parse(spec.schema, await readBody(result.response), spec.path);
+            spec.onAttempt?.("completed");
+
+            return value;
           }
           const { response } = result;
           const outcome = { status: response?.status };

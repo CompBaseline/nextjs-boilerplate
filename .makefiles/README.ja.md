@@ -86,7 +86,7 @@ hook、CI、人が同じコマンドを呼べるよう `make` がエントリポ
 - **`.gitignore` を読まないスキャナーには、スキャンから外す場所を明示する。**`node_modules`（lockfile と同じ依存の
   二重計上）と `.claude/worktrees`（別ブランチの実体）は ignore 済みでも指定しないとスキャンされる
 - **報告専用のスキャンとゲートは別ターゲットにする。**報告専用は exit code で落とさず、CI だけが
-  `<TOOL>_DETECT_EXIT=1` を渡して検出の有無を受け取る —— 「走らなかった」と「見つかった」が同じ緑になると
+  `<TOOL>_DETECT_FILE=<パス>` を渡して検出の有無を受け取る —— 「走らなかった」と「見つかった」が同じ緑になると
   コメントの要否を決められない。これは報告専用をゲートへ変える設定ではなく、ジョブを落とすかは呼び出し側が
   決める。ゲートは昇格（保護ブランチ宛 PR）の一点に置く（[ADR 0054](../docs/adr/0054-security-operations.ja.md)）
 - **同じ検査を別の形式で書き出すターゲットは、検査条件を 1 箇所に持つ。**フラグを変数に括り出して両方が
@@ -222,7 +222,7 @@ CI の `actions-lint` job が実行します。actionlint 側に何が残るか�
 ファイル、ファイル名と違う `name`、必須チェックを持たない保護ブランチの宣言は、それぞれ落ちます。ブランチのプレフィックスを増減するときは、
 ファイルと一緒に一覧も変えます。宣言が対象にするブランチは検査しません。
 
-context について落とすのは次の 6 つ。いずれも登録した時点では緑に見え、条件を満たさない PR が来た瞬間にマージ不能へ変わ
+context について落とすのは次の 7 つ。いずれも登録した時点では緑に見え、条件を満たさない PR が来た瞬間にマージ不能へ変わ
 ります。
 
 - その名前を宣言する job が無い（job の rename が典型）
@@ -231,6 +231,7 @@ context について落とすのは次の 6 つ。いずれも登録した時点
 - `pull_request` が `paths` / `paths-ignore` / `branches` / `branches-ignore` で絞られている
 - `types:` を絞っていて `opened` / `synchronize` を含まない
 - context 名が実行時に枝分かれする（`strategy.matrix` / reusable workflow の呼び出し）
+- `ci-gate` が `needs:` を持つのに、同じ workflow の job を待ち漏らしている（その失敗が gate に届かない）。`report` は例外で、投稿は検査の結論ではないため
 
 `if:` で降りる job は落としません。降りた job は `skipped` を報告し、必須チェックはそれを成功として数える
 ため、報告そのものは途切れないからです。
@@ -238,6 +239,26 @@ context について落とすのは次の 6 つ。いずれも登録した時点
 ワークフローの列挙と `jobs:` へ降りるまでの読み取りは [`../scripts/lib/workflow-files.ts`](../scripts/lib/workflow-files.ts)
 が持ちます。**同じ判断を検査ごとに書き起こすと、片方だけが直った状態が黙って生まれる**ため、
 `make actions-comment-secret-lint` と共有します。
+
+### CI の枠関連
+
+CI を同時に走らせる PR の数を抑えます。枠の意味、止めてよいもの、終わり方は
+[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.ja.md) が持ちます。
+
+| コマンド | 説明 | 備考 |
+| --- | --- | --- |
+| `make ci-queue PRS=<n>,<n> WORKERS=<n>\|SLOTS=<n>` | 担当の PR の CI、枠の空き、止める対象を一覧にします。 | 読むだけです。GitHub の答えを読めないときは、一覧を出さずに失敗します。 |
+| `make ci-hold PR=<n>` | PR 1 本の終わっていない CI を取り消し、止めたものを記録します。 | GitHub へ書き込みます。担当の表にある PR だけに打ちます。 |
+| `make ci-resume PR=<n>` | `ci-hold` がその PR で止めたものを、もう一度走らせます。 | GitHub へ書き込みます。`tmp/ci-queue/` に記録が無ければ断ります。 |
+
+### CI の判定関連
+
+検査の結果から見て、PR を merge してよいかを答えます。何を読み、何を不可とするかは
+[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.ja.md) が持ちます。
+
+| コマンド | 説明 | 備考 |
+| --- | --- | --- |
+| `make ci-verdict PR=<n>` | PR のいまの head の検査をすべて読みます。失敗、取り消し、未完了が 1 つでもあれば失敗します。新しい指摘か未解決の会話が残っていても失敗します。 | 読むだけです。GitHub の答えを読めないときも失敗します。通れば、確かめた head を `gh pr merge --match-head-commit` 用に表示します。 |
 
 ### ベースブランチの解決関連
 
@@ -436,6 +457,7 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 | `make e2e [E2E_ARGS=<args>] [E2E_PORT=<port>] [E2E_HOSTNAME=<addr>]` | build したアプリを実際のブラウザーで動かし、主要ジャーニー・ブラウザーが報告する異常・バンドごとの出し分けを 3 つのレンダリングエンジンで回して、画面単位の見た目をベースライン画像と比べます。 | **アプリはホスト、ブラウザーはコンテナー**で動きます（[`e2e/README.md`](../e2e/README.ja.md)）。`node_modules` は入れた OS と CPU 向けに解決されるため、コンテナー内で `next start` は起動できません。起動と後片付けもこのターゲットが持ちます。相手はモックでなければならず、`APP_ENV` のデフォルトを `ci` に固定します —— デフォルトの `local` は live を指すので、明示していない呼び出しを実物のバックエンドへ向けません。待ち受けるアドレスはコンテナーが到達に使う経路 1 本へ絞ります —— この起動が使う `APP_ENV=ci` ではテスト専用の session 発行のエンドポイントが開いているため、全インターフェースで待ち受けると LAN から叩ける状態になります（Docker Desktop は loopback で届き、Linux では bridge の gateway が宛先になるので OS で解決を分けます）。別 origin から BFF を呼ぶ検証のため、宣言した origin の文書だけを返すサーバーをアプリと同じホストに立て、その origin を `HTTP_ALLOWED_ORIGINS` へ渡します —— ブラウザーの中で文書を偽装する手は採りません。Chromium は偽装した文書を公開ネットワーク由来と扱い、ホストへの fetch を Private Network Access で止めるためです。 |
 | `make e2e-maintenance [E2E_PORT=<port>] [E2E_HOSTNAME=<addr>]` | `APP_MAINTENANCE_MODE=on` でアプリを起動し、全ルートが停止画面へ差し替わること・生存確認が通ること・状態を変える要求が 503 で断られることを確かめます。 | `make e2e` と同じ立て付け（build → 起動 → コンテナーのブラウザーから当てる → 片付け）に、起動の環境と当てる設定だけを差し替えて乗せています。**ベースライン画像を撮らない**ので置き場（submodule）を要求しません。停止は全ルートに効き、切り替えに起動し直しが要るため、通常の巡回へ混ぜられません（[`e2e/README.md`](../e2e/README.ja.md)）。 |
 | `make e2e-metadata [E2E_PORT=<port>] [E2E_HOSTNAME=<addr>]` | `SITE_INDEXABLE=on` でアプリを build して起動し、`robots.txt` が巡回を許すこと・`sitemap.xml` が挙げる URL が実在し自分を正規 URL として名乗ること・アイコンと OG 画像が絵として返ることを確かめます。 | `make e2e-maintenance` と同じ立て付けですが、**build から差し替えます** —— 静的にレンダリングされる画面の metadata は build 時の設定で焼き込まれるためです（[`src/config/site/site.server.ts`](../src/config/site/site.server.ts)）。外から見た origin にはコンテナーから見たアプリの場所を渡し、画面が名乗る URL と開いた URL を同じ綴りにします。インデックスさせない側は通常の巡回が見ます（[`e2e/README.md`](../e2e/README.ja.md)）。 |
+| `make e2e-submissions [E2E_PORT=<port>] [E2E_REUSE_BUILD=1]` | 成立した送信を数える受け手へアプリを繋いで起動し、応答が失われたとき・途中で画面を離れたとき・2 つのタブで同時に送ったときに、購入・コードの受け取り・2 つのクーポン発行が二重に成立しないことを確かめます。 | アプリの中のモックは要求をまたいで覚えないので、受け手（[`e2e/submissions/`](../e2e/README.ja.md)）を並べて立てます。サーバーは接続先を起動時に読むため、`E2E_REUSE_BUILD=1` なら `make e2e` が残した build をそのまま起動します。ベースライン画像は撮りません。 <!-- sample:line --> |
 | `make e2e-update [E2E_ARGS=<args>]` | 画面のベースライン画像を撮り直します（置き場へは送りません）。 | 送るのは `make baseline-push` です。画面のベースライン画像も story と同じ置き場の `screen/` 区画に入ります。撮り直しは承認ではありません。 |
 | `make e2e-retake [E2E_ARGS=<args>]` | 画面のベースライン画像を撮り直して置き場へ送ります（`e2e-update` → `baseline-push`）。 | 手元から撮り直すエントリポイントはこれです。story 側の `make vrt-retake` と同じ関係で、撮って送らないと親の gitlink が古いまま残ります。 |
 | `make e2e-build` | 画面を通した検証が使う本番ビルドを作ります。 | `make e2e` / `make lighthouse` が前段で呼びます。単体で叩くのは、起動だけを繰り返して切り分けるときです。build の前に `.next/cache/fetch-cache` を捨てます —— `cache: "force-cache"` の取得結果はそこに残り、CI では別ブランチの build が作ったものが復元されるため、残したまま撮ると絵がツリーの状態ではなく「前の build が何をキャッシュしたか」で決まります。生成物（`.next/server/app`）の存在を見てから成功を返します。 |
@@ -464,12 +486,12 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 | --- | --- | --- |
 | `make secret-scan` | push 予定のコミット範囲を gitleaks でスキャンします。 | pre-push hook から実行されます。対象は「`HEAD` から辿れてどのリモートにも無いコミット」に、hook が push する ref すべての先端を足した範囲で、作業ツリーを見る dir モードは採りません —— commit 後に作業ツリーから消した秘密（blob は履歴に残り push される）を取りこぼし、push されない gitignore 済みファイルを誤検知して hook の bypass 常用を招くためです。リモート追跡参照が 1 つも無ければ履歴全体が対象になります（広がる向きで、取りこぼす向きではない）。**CI は `SECRET_SCAN_LOG_OPTS` で範囲を差し替えます** —— PR のブランチは `origin` に在るためデフォルトでは対象が 0 件になり、スキャンせずに緑を返します。検出時は exit 1 で失敗します（fail-closed）。検出値は `--redact` で出力せず、`--no-color` で非 TTY のログを化けさせません。 |
 | `make secret-scan-history` | コミット履歴全体を gitleaks でスキャンします。 | CI の週次実行だけが呼びます。マージ済みの履歴に埋もれた秘密を拾う用途で、スキャン時間がコミット数に比例して伸びるため hook には載せません（撤回条件は [0054](../docs/adr/0054-security-operations.ja.md) の 2）。 |
-| `make trivy-fs` | 依存ライブラリの脆弱性を Trivy fs でスキャンします。 | 手動実行専用で、**意図的に hook へ接続していません**。exit code でも落としません。脆弱性は push する当事者がその場で解消できず、diff と独立に状態が変わるためです。ブロックは昇格ゲートが持ちます（[ADR 0054](../docs/adr/0054-security-operations.ja.md)）。 **CI だけが `TRIVY_FS_DETECT_EXIT=1` を渡し**、検出を exit code で受け取ってコメントの要否を決めます（手元のデフォルトは 0 で、従来どおり落ちません）。`--ignore-unfixed` で修正版のあるものだけを報告し、抑止ファイルは自動検出に頼らず `--ignorefile` で名指しして適用先をこのターゲットに閉じます。`--skip-version-check` で trivy 自身の更新確認の通信を止めます（バージョンは `mise.toml` が SSOT）。 |
+| `make trivy-fs` | 依存ライブラリの脆弱性を Trivy fs でスキャンします。 | 手動実行専用で、**意図的に hook へ接続していません**。exit code でも落としません。脆弱性は push する当事者がその場で解消できず、diff と独立に状態が変わるためです。ブロックは昇格ゲートが持ちます（[ADR 0054](../docs/adr/0054-security-operations.ja.md)）。 **CI だけが `TRIVY_FS_DETECT_FILE` を渡し**、検出の有無をそのファイルで受け取ってコメントの要否を決めます（手元では渡さず、従来どおり落ちません）。`--ignore-unfixed` で修正版のあるものだけを報告し、抑止ファイルは自動検出に頼らず `--ignorefile` で名指しして適用先をこのターゲットに閉じます。`--skip-version-check` で trivy 自身の更新確認の通信を止めます（バージョンは `mise.toml` が SSOT）。 |
 | `make trivy-fs-release` | 昇格前の依存脆弱性を Trivy fs で厳格にスキャンします。 | 保護ブランチ宛 PR で CI が呼ぶゲート。上の報告専用との差分は `--ignore-unfixed` を外すことだけで、severity の範囲は同じです。検出で exit 1。 |
 | `make opengrep-rules` | SAST のルールを固定した commit から取り出します。 | `make sast` / `make sast-sarif` の前段で自動的に走ります。レジストリ（semgrep.dev）を引かない理由と、検体を置かない取り出し方は [`.github/workflows/README.md`](../.github/workflows/README.ja.md) の「SAST のルールをレジストリから引かない」が持ちます。固定値は `opengrep-rules-pin.toml`（`.github/actions-pin.toml` と同じ形）が持ち、commit を上げるときは `pnpm exec tsx scripts/opengrep-rules --resolve --commit <sha>` が書き直します。 |
 | `make sast` | 自分が書いたコードの脆弱なパターンを opengrep で検査します。 | **0 件の baseline を前提にしたゲート**で、所見があれば exit 1。許容する所見はソースへ `// nosemgrep: <rule-id>` を理由付きで置きます。GitHub の外へ持ち出せる SAST としてここに置き、ローカルでも CI でも同じコマンドが回ります。手で書いたソースだけを対象にし、生成物（生成した client / モックの handler）は外します —— 編集できないものの所見は行動につながらず、出るなら直す先は契約か生成器です。`--taint-intrafile` でファイル内の taint 追跡を有効にします（パターン一致だけでは、値の出所が別の行にある形を拾えません）。 |
 | `make sast-sarif` | 同じ検査を SARIF で書き出します。 | code scanning への取り込み用。**検査条件は `make sast` と同じ変数を読む** —— ゲートと Security タブの一覧が違うスキャンを指すと、どちらも信用できなくなります。書き出したあと `scripts/sarif` が整えます —— `// nosemgrep:` で抑止した所見は SARIF に残るため、落とさないと Security タブにだけ積み上がります。 |
-| `make osv-scan` | 依存の脆弱性を OSV データベースで見ます。 | 報告専用。Trivy とも `pnpm audit` とも参照先が違うので件数は一致しません。**CI だけが `OSV_DETECT_EXIT=1` を渡し**、検出を exit code で受け取ってコメントの要否を決めます（手元のデフォルトは 0 で、従来どおり落ちません）。 |
+| `make osv-scan` | 依存の脆弱性を OSV データベースで見ます。 | 報告専用。Trivy とも `pnpm audit` とも参照先が違うので件数は一致しません。**CI だけが `OSV_DETECT_FILE` を渡し**、検出の有無をそのファイルで受け取ってコメントの要否を決めます（手元では渡さず、従来どおり落ちません）。 |
 | `make osv-scan-release` | 昇格前の依存脆弱性を OSV で見ます。 | 保護ブランチ宛 PR で CI が呼ぶゲート。検出で exit 1。抑止は `osv-scanner.toml` が持ち、**フィルターした所見は理由付きで出力に残ります**。 |
 | `make dast` | 走っているアプリへ HTTP を撃ち、配信面を検査します。 | **ここだけが成果物ではなく応答を読みます** —— CSP と同伴ヘッダーが宣言どおり配信されているかは、成果物を読んでも分かりません。撃つ相手は `DAST_TARGET` で渡します（デフォルトはコンテナーから見たホストの :3000。走るのがコンテナーの中だからで、CI はランナー内で起動したアプリを、手元では `pnpm start` したものを指します）。受動スキャン（baseline）を採り、OpenAPI 駆動の api-scan は採りません —— このレイヤーはプレゼンテーションレイヤーで API は別リポジトリが持つため、撃つ先が実質ありません。ファイルのパスはすべてマウント点（リポジトリ直下）からの相対で、cwd では動きません。既知の欠落は `.github/zap/rules.tsv` の一覧が持ち、**一覧に無い所見は exit 1**。ZAP は `IGNORE` にした規則も出力に残すので、黙殺と区別が付きます。 |
 | `make bearer-scan` | 値がプロセスの外へ出る地点を、その値の分類と併せて見ます。 | opengrep も CodeQL もパターンや taint 経路をそれ自体の条件で判定するだけで、**logger へ届いた文字列がメールアドレスであること**は知りません。**落としません。** 誤検知の傾向が強く、fail-closed にすると規則単位の無効化へ寄っていくためです（それは禁止）。所見は code scanning へ送り、差分が持ち込んだものを GitHub 側のチェックが赤にします。スキャンから外すパスは「秘密ではないと分かっている値」のファイルだけに限り、**個別の誤検知は `bearer.ignore` がフィンガープリントで受けます** —— パスで外すと、そのファイルに後から入る本物の所見まで消えます。 |
@@ -538,8 +560,8 @@ GitHub は `graph.json` と `metadata.json` を最大90日保持します。取�
 | `make closed-loop-send` | 閉じたまま届いていないウィンドウの所見を issue へ送出します。 | **先に `make labels-create-default` を 1 回通しておくこと。**`feedback` 系のラベルが実在しないと `gh issue create` が拒否し、ウィンドウは未送出のまま溜まり続けます。送出先は `.git` の remote から導き、設定項目で宛先を持ちません（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）。対象は閉じていて未送出のウィンドウのうち、段の打刻があるか、検証済みのツール失敗または中断があるものです。除外したウィンドウは理由ごとに件数を出します。クローンで自動送出を有効にしている場合は、セッション開始時に `.agents/closed-loop/send.sh` が回すので、これを叩くのは取りこぼしを流すときです。有効にしていない場合、送出の手段はこのコマンドだけです。Claude Code のウィンドウでは、選んだ抜粋を手元の Claude CLI で読解し、抜粋ではなく所見を投稿します。 |
 | `make closed-loop-send-dry` | 送出する内容だけを出します。 | 何も投稿せず、送出済みのインデックスにも触れません。公開される本文を確かめられるよう読解は同じように行うので、抜粋は Claude CLI に渡ります。送出が走っている最中でも見られます。 |
 | `make closed-loop-send-status` | 自動送出の設定と、未送出のウィンドウの診断を表示します。 | ローカルの状態を読みます。クローンの自動送出を有効または無効にする手順は[セットアップガイド](../docs/get-started/setup-repository.ja.md#4-自分のリポジトリの姿にする)にあります。 |
-| `make closed-loop-weekly` | 期間ぶんの所見を束ね、点の高い順に並べ、着地した改善を測り直します。 | **週次で `.github/workflows/closed-loop-weekly.yaml` が同じものを回す**ので、手で叩くのは期間を指定して見直すときです。デフォルトは直近 7 日。`ARGS="--from 2026-09-01 --to 2026-09-07"` で期間を指定します。**読むだけで、issue を作りも閉じもしません。**再計測は省略できない段です（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）—— 省略した時点でループは蓄積器へ退化します。 |
-| `make closed-loop-weekly-consolidate` | 同じことをした上で、未クローズの所見を関心へ畳みます。 | **issue を作り、畳んだ大元を閉じます。**畳み込みだけを明示指定にしてあるのは、副作用がデフォルトに入ると意図しない畳み込みに誰も気づかないためです。 |
+| `make closed-loop-weekly` | 期間ぶんの所見を束ね、点の高い順に並べ、着地した改善を測り直します。 | **週次で `.github/workflows/closed-loop-weekly.yaml` が同じものを回す**ので、手で叩くのは期間を指定して見直すときです。デフォルトは、直前に終わった月曜から日曜までの 1 週間（JST）です。`--from` だけ、または `--to` だけを渡すと、その日から始まる、またはその日で終わる 7 日を見ます。`ARGS="--from 2026-09-01 --to 2026-09-07"` で期間を指定します。**読むだけで、issue を作りも閉じもしません。**再計測は省略できない段です（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）—— 省略した時点でループは蓄積器へ退化します。 |
+| `make closed-loop-weekly-consolidate` | 同じことをした上で、未クローズの所見を関心へ畳みます。 | **issue を作り、畳んだ大元を閉じます。**畳み込みだけを明示指定にしてあるのは、副作用がデフォルトに入ると意図しない畳み込みに誰も気づかないためです。秘密らしい形を含む関心と、トークンなどの秘密の名前を付けて値を書いた関心は投稿せず、その大元も閉じません。モデルの答えに決めた形から外れた所が 1 つでもあれば、何も作らず、何も閉じずに失敗として終わり、もう一度実行するよう伝えます。前の統合 issue が既に根拠に挙げている元の所見は、もう一度畳みません。その番号と統合 issue を表示するので、残りが無いことを確かめて閉じてください。 |
 
 ## 関連する ADR
 
