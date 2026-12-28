@@ -137,6 +137,17 @@ export const ConfirmStepFilled: Story = {
   play: fillToConfirm,
 };
 
+/** 送信中。段の移動も登録も押せない。 */
+export const Submitting: Story = {
+  beforeEach: () => {
+    mocked(registerAction).mockReturnValue(new Promise(() => undefined));
+  },
+  play: async (context) => {
+    await fillToConfirm(context);
+    await userEvent.click(within(context.canvasElement).getByRole("button", { name: "登録する" }));
+  },
+};
+
 /**
  * 登録の結果が分からない（一時的に使えない）。同じ内容で送り直すあいだ、前の段へも進捗からも
  * 戻れない。
@@ -153,6 +164,34 @@ export const OutcomeOpen: Story = {
   play: async (context) => {
     await fillToConfirm(context);
     await userEvent.click(within(context.canvasElement).getByRole("button", { name: "登録する" }));
+  },
+};
+
+/** 結果が分からないまま送り直し、権限の不足で断られた。段は止めたまま、入力を直してやり直すことも選べる。 */
+export const ResendRefused: Story = {
+  beforeEach: () => {
+    mocked(registerAction).mockImplementation((previous) =>
+      Promise.resolve(
+        previous.status === "error"
+          ? failedActionState({
+              formError: "この操作を実行する権限がありません。",
+              kind: ErrorKind.PERMISSION_DENIED,
+            })
+          : failedActionState({
+              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+              kind: ErrorKind.UNAVAILABLE,
+            }),
+      ),
+    );
+  },
+  play: async (context) => {
+    const canvas = within(context.canvasElement);
+
+    await fillToConfirm(context);
+    await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
+    await canvas.findByText(/現在サービスを利用できません/);
+    await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
+    await canvas.findByRole("button", { name: "入力を修正してやり直す" });
   },
 };
 

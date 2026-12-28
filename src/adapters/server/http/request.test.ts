@@ -1084,6 +1084,64 @@ describe("createHttpClient", () => {
       },
     );
 
+    it.each([
+      { header: IDEMPOTENCY_KEY_HEADER, status: 403, kind: ErrorKind.UNAVAILABLE },
+      { header: IDEMPOTENCY_KEY_HEADER.toLowerCase(), status: 403, kind: ErrorKind.UNAVAILABLE },
+      { header: IDEMPOTENCY_KEY_HEADER, status: 409, kind: ErrorKind.CONFLICT },
+      { header: "X-Other", status: 403, kind: ErrorKind.PERMISSION_DENIED },
+    ])(
+      "宣言が無く $header を載せた要求では、再送への $status で送るのをやめ、$kind で投げる",
+      async ({ header, status, kind }) => {
+        const fetchImpl = respondingInOrder(NO_RESPONSE, status);
+
+        expect(
+          await kindOf(() =>
+            createClient(fetchImpl, { profile: neverCutOff }).request({
+              ...post,
+              idempotent: true,
+              headers: { [header]: "key" },
+            }),
+          ),
+        ).toBe(kind);
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("ヘッダーの値の検証は fetch に任せ、拒まれたら送れなかった失敗の分類で投げる", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => {
+        const sent = new Headers(init?.headers);
+
+        return jsonResponse(200, { ok: sent.has("X-Other") });
+      });
+      const send = (value: string) =>
+        createClient(fetchImpl).request({ ...post, headers: { "X-Other": value } });
+
+      await expect(send("ab")).resolves.toEqual({ ok: true });
+      expect(await kindOf(() => send("a\nb"))).toBe(ErrorKind.UNAVAILABLE);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { header: IDEMPOTENCY_KEY_HEADER, kind: ErrorKind.UNAVAILABLE },
+      { header: "X-Other", kind: ErrorKind.UNIMPLEMENTED },
+    ])(
+      "宣言が無く $header を載せた要求では、再送への 501 の後も送り直し、続けば $kind で投げる",
+      async ({ header, kind }) => {
+        const keyedOnly = { ...post, idempotent: true, headers: { [header]: "key" } } as const;
+        const recovering = respondingInOrder(NO_RESPONSE, 501);
+        recovering.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+        const failing = respondingInOrder(NO_RESPONSE, 501, 501);
+
+        await expect(
+          createClient(recovering, { profile: neverCutOff }).request(keyedOnly),
+        ).resolves.toEqual({ ok: true });
+        expect(
+          await kindOf(() => createClient(failing, { profile: neverCutOff }).request(keyedOnly)),
+        ).toBe(kind);
+        expect(failing).toHaveBeenCalledTimes(3);
+      },
+    );
+
     it("結果の定まらない試行のあとに再送が成功したら、その値を返す", async () => {
       const fetchImpl = respondingInOrder(NO_RESPONSE);
       fetchImpl.mockResolvedValueOnce(jsonResponse(200, { ok: true }));

@@ -113,9 +113,11 @@ type BaseRequestSpec<T> = RequestPayload & {
    */
   idempotent?: boolean;
   /**
-   * 自動の再送が受けた `409` と `501` で、結果の定まらない前の試行の分類を上書きしないことの宣言。
+   * 自動の再送が受けた `409` で、結果の定まらない前の試行の分類を上書きしないことの宣言。
    *
    * @remarks
+   * `403` と `501` は、冪等キーを載せた要求なら、宣言しなくても上書きしません。
+   *
    * 立てるのは、`409` を業務上の拒否と「同じ鍵の要求が処理中」の両方に充てるエンドポイントで、
    * 呼び出し側が初回の `409` を拒否と読む場合です。立てないと、処理中の `409` が拒否に見え、
    * 呼び出し側が新しい鍵で 2 つ目の操作を始め得ます。`409` を受けて取り直しや確かめ直しをする
@@ -563,7 +565,14 @@ function failureToReport(
   failure: AttemptFailure,
   open: AttemptFailure | null,
 ): AttemptFailure {
-  if (spec.keepsOpenOutcome !== true || open === null || !yieldsToOpenAttempt(outcome)) {
+  const yields = yieldsToOpenAttempt(outcome, {
+    keyed: Object.keys(spec.headers ?? {}).some(
+      (name) => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase(),
+    ),
+    keepsOpenOutcome: spec.keepsOpenOutcome === true,
+  });
+
+  if (open === null || !yields) {
     return failure;
   }
 

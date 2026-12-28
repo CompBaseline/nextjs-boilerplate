@@ -1,5 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { mocked, userEvent, within } from "storybook/test";
 
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
+import { sendInquiryMessageAction } from "../../../actions";
 import { EMPTY_HISTORY, HISTORY, LONG_BODY_HISTORY } from "../../../inquiry.fixture";
 import { InquiryConversation } from "./conversation";
 
@@ -40,3 +44,50 @@ export const Empty: Story = { args: { history: EMPTY_HISTORY } };
 
 /** 長い本文と、区切りの無い連続文字列。枠の中で流れ、送信欄は下端に残る。 */
 export const LongBody: Story = { args: { history: LONG_BODY_HISTORY } };
+
+/** 応答が返らず、送信が届いたか分からない状態。見出しは失敗と言い切らず、本文は書き換えられない。 */
+export const OutcomeOpen: Story = {
+  beforeEach: () => {
+    mocked(sendInquiryMessageAction).mockResolvedValue(
+      failedActionState({
+        formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("お問い合わせ内容"), "在庫はいつ戻りますか。");
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByText("結果を確認できませんでした");
+  },
+};
+
+/** 結果が分からないまま送り直し、権限の不足で断られた状態。本文は止めたまま、送信できなかったとは言わない。 */
+export const ResendRefused: Story = {
+  beforeEach: () => {
+    mocked(sendInquiryMessageAction).mockImplementation((previous) =>
+      Promise.resolve(
+        previous.status === "error"
+          ? failedActionState({
+              formError: "この操作を実行する権限がありません。",
+              kind: ErrorKind.PERMISSION_DENIED,
+            })
+          : failedActionState({
+              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+              kind: ErrorKind.UNAVAILABLE,
+            }),
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("お問い合わせ内容"), "在庫はいつ戻りますか。");
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByText(/現在サービスを利用できません/);
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByText(/実行する権限がありません/);
+  },
+};

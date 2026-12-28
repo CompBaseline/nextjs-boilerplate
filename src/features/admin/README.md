@@ -111,7 +111,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | Discontinuation | success (can discontinue) / empty (in no cart) | `Page/Admin/Products/Discontinue/{Default,NoImpact}` |
 | | In-progress purchases remain / not all of them listed / they could not be read | `Page/Admin/Products/Discontinue/{InProgressRemaining,InProgressPartial,RemainingUnavailable}` |
 | | Confirmation, sending, unreadable condition, rejected condition | `Page/Admin/Products/Discontinue/{Confirming,Submitting,InvalidCondition,RejectedCondition}` |
-| | In-progress purchase found when sending (conflict) / other failure / conditions held while the outcome is open | `Page/Admin/Products/Discontinue/{Conflicted,Unavailable,UnavailableLocked}` |
+| | In-progress purchase found when sending (conflict) / other failure / conditions held while the outcome is open / a resend refused for lack of permission | `Page/Admin/Products/Discontinue/{Conflicted,Unavailable,UnavailableLocked,ResendRefused}` |
 | | Result shown / already discontinued | `Page/Admin/Products/Discontinue/{Discontinued,AlreadyDiscontinued}` |
 | | loading | `Features/Admin/Products/Discontinue/Skeleton/Default` |
 | Users | success / empty | `Page/Admin/Users/List/{Default,Empty}` |
@@ -121,7 +121,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | Invalid fields, usable from after the expiry | `Page/Admin/Users/CouponNew/{InvalidFields,UsableAfterExpiry}` |
 | | Confirmation, sending, issued (stays on the screen) | `Page/Admin/Users/CouponNew/{Confirming,ConfirmingMobile,Submitting,Issued}` |
 | | Recipient already closed at load / lost when sending / scope target lost when sending | `Page/Admin/Users/CouponNew/{RecipientWithdrawn,RecipientLost,ScopeTargetLost}` |
-| | Rejected fields, other rejection, outcome open (inputs held), a request under the same key still in progress | `Page/Admin/Users/CouponNew/{RejectedFields,Rejected,Unavailable,ResendConflicted}` |
+| | Rejected fields, other rejection, outcome open (inputs held), a request under the same key still in progress, a resend refused for lack of permission | `Page/Admin/Users/CouponNew/{RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | The notice of an earlier issue, and of a stopped one | `Features/Admin/Users/CouponNew/IssueRecord` |
 | | loading | `Features/Admin/Users/CouponNew/Skeleton/Default` |
 | Campaigns | success (every status, a fully distributed row) / empty | `Page/Admin/Campaigns/List/{Default,Empty}` |
@@ -132,7 +132,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | Campaign creation | Input, filled, per band | `Page/Admin/Campaigns/New/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | Invalid fields, period or limits reversed | `Page/Admin/Campaigns/New/{InvalidFields,PeriodReversed}` |
 | | Confirmation, sending | `Page/Admin/Campaigns/New/{Confirming,ConfirmingMobile,Submitting}` |
-| | Code already used (conflict), rejected fields, other rejection, outcome open (inputs held), conflict on a resend | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted}` |
+| | Code already used (conflict), rejected fields, other rejection, outcome open (inputs held), conflict on a resend, a resend refused for lack of permission | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | loading | `Features/Admin/Campaigns/New/Skeleton/Default` |
 | Every screen beneath | error | `Features/Admin/ErrorState/{Default,WithDigest}` |
 

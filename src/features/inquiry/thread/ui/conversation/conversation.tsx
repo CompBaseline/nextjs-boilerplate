@@ -43,6 +43,8 @@ const VIEWPORT_LABEL = "サポートとのやり取り";
 const EMPTY_MESSAGE = "まだやり取りはありません。ご用件をお送りください。";
 
 const FAILURE_TITLE = "送信できませんでした";
+/** 結果の定まらない失敗の見出し。届いていることがあるので、送信できなかったとは言わない。 */
+const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 
 /**
  * 投稿の契約が競合（409）を何に充てているか。
@@ -149,7 +151,11 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
       </MessageScroller>
 
       {state.status === "error" && state.formError !== null ? (
-        <FormFeedback description={state.formError} title={FAILURE_TITLE} variant="destructive" />
+        <FormFeedback
+          description={state.formError}
+          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
+          variant="destructive"
+        />
       ) : null}
 
       <InquiryComposer
