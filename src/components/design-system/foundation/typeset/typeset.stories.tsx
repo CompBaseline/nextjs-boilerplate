@@ -50,6 +50,7 @@ export const Default: Story = {
           </tbody>
         </table>
       </div>
+      <p>表の後にも、ほかの要素と同じ間隔が空きます。</p>
     </article>
   ),
 };
