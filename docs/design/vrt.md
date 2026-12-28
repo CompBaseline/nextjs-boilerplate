@@ -72,7 +72,7 @@ sequenceDiagram
     actor rev as Reviewer
 
     dev->>main: Add the baseline-retake label
-    Note over dev,main: Not a trigger. A condition read when the later of VRT and E2E completes
+    Note over dev,main: Not a trigger. A condition read once VRT and E2E have both finished
 
     dev->>main: Change a component and push
     main->>gha: Start vrt
@@ -82,7 +82,7 @@ sequenceDiagram
     gha->>gha: Build Storybook and capture every story
     gha->>main: Diff table to the PR / fail red
 
-    main->>gha: Completion of the later comparison starts baseline-retake
+    main->>gha: Completion of both comparisons starts baseline-retake
     gha->>gha: Read the label → retake only the reported stories and screens
     gha->>store: Push the set
     store-->>gha: New sha
@@ -110,8 +110,8 @@ Splitting only the retake in two would mean retaking with two labels the range t
 report for screens. This keeps pixels that are not in a report out of the store, and it is the condition under which the picture the approver saw and the picture that enters the store
 match.
 
-**The retake waits for both comparisons.** It starts when the later of VRT and E2E finishes, whichever that is and whether or not it passed,
-so one label covers both kinds in one retake. Until then nothing is captured and the label stays attached.
+**The retake waits for both comparisons.** It starts once VRT and E2E have both finished, whether or not they passed,
+so one label covers both kinds in one retake. When CI runs the two comparisons, that is when the whole CI run finishes. Until then nothing is captured and the label stays attached.
 Each report is read from the latest attempt of its comparison, so once a rerun passes, what an earlier attempt reported is not retaken.
 When a comparison leaves no report, or fails for a reason other than a picture, only the other kind is retaken and the comment says which of the two it was.
 If no E2E run exists for the commit, the comment reports that the screen images were left out.
@@ -136,6 +136,9 @@ that can move the picture**, not everything that is failing. Counting everything
 and approval would wait for the retake while the retake waits for approval. **What is looked at is also each check's latest result.**
 Summing attempts would leave a check that flaked once failing for as long as that commit lives,
 and even rerunning it to green would not allow a retake.
+**A check on that list that has not finished is not a pass either.** The retake waits up to 10 minutes for it. If it is still running then,
+the label stays, and rerunning a comparison after it finishes makes the decision again. A cancelled check holds the retake back in the same way.
+For a job that holds several checks, the failed steps decide.
 
 When a protected base advances, CI can merge it into an open, non-draft same-repository work branch if a three-way merge
 finds only a gitlink conflict at `baseline/images` and the PR also changes other files. It uses the base gitlink as the input for
@@ -171,8 +174,8 @@ A stale approval is renewed by reattaching it (the label is then attached to the
 **Running on `unlabeled` itself is kept.** When a person revokes an approval, it prevents the last green from simply remaining.
 Since the retake no longer removes the label, only a person pulls this trigger.
 
-**The label is a condition, not a trigger, and it is consumed only when the retake lands.** It is read when the later of VRT and E2E
-completes, so a person may attach it at any time (including at PR creation), and one attached after completion does not take effect until the next run.
+**The label is a condition, not a trigger, and it is consumed only when the retake lands.** It is read once VRT and E2E have both
+finished, so a person may attach it at any time (including at PR creation), and one attached after completion does not take effect until the next run.
 It comes off only when the pointer is placed; skipping, rejection and failure all leave the label. When going through a PR, it is removed as soon as the PR is
 proposed, even before it has advanced — what the label buys is the retake itself, and that has already happened.
 Leaving it on would retake on every subsequent comparison and rebuild the PR under review from beneath it. **A label left on is used as is
