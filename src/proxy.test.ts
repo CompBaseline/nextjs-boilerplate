@@ -384,6 +384,17 @@ describe("proxy", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
+  it.each([
+    "/api/submissions/who",
+    "/api/submissions/held/seal",
+    "/api/submissions/held/open",
+    "/api/submissions/held/sweep",
+  ])("送信の結果を扱う %s も、session cookie があれば共有キャッシュへ載せない", async (path) => {
+    const response = await proxy(request(path, "sealed"));
+
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
   it("session cookie を持たない要求の応答には Cache-Control を付けない", async () => {
     const response = await proxy(request("/help"));
 
@@ -419,14 +430,17 @@ describe("proxy", () => {
     expect(response.headers.get("access-control-max-age")).toBe("600");
   });
 
-  it.each(["/api/submissions/shown", "/api/submissions/who"])(
-    "同じ origin だけと宣言した %s も、自分自身からの書き込みは通す",
-    async (path) => {
-      const response = await proxy(crossOrigin(path, "http://localhost:3000", { method: "POST" }));
+  it.each([
+    "/api/submissions/shown",
+    "/api/submissions/who",
+    "/api/submissions/held/seal",
+    "/api/submissions/held/open",
+    "/api/submissions/held/sweep",
+  ])("同じ origin だけと宣言した %s も、自分自身からの書き込みは通す", async (path) => {
+    const response = await proxy(crossOrigin(path, "http://localhost:3000", { method: "POST" }));
 
-      expect(response.status).toBe(200);
-    },
-  );
+    expect(response.status).toBe(200);
+  });
 
   it("自分自身からの書き込みは通す", async () => {
     const response = await proxy(
