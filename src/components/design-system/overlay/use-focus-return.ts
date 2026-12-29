@@ -48,7 +48,9 @@ function moveFocusBack(focusReturn: FocusReturn): boolean {
 
     candidate?.focus();
 
-    return document.activeElement !== before || candidate === before;
+    const after = document.activeElement;
+
+    return after !== document.body && (after !== before || candidate === after);
   });
 }
 
