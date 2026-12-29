@@ -459,28 +459,34 @@ describe("useInfiniteProducts", () => {
     expect(fetchProductListPage.mock.calls.at(-1)?.[0].get(CURSOR_KEY)).toBe("cursor-2");
   });
 
-  it("取得中に隠れた画面へすぐ戻ると、打ち切った結果を待たずに続きを読み直し、打ち切った分は継ぎ足さない", async () => {
+  it("取得中に隠れた画面へすぐ戻ると、打ち切った結果を待たずに続きを読み直し、打ち切った分を失敗にしない", async () => {
     const aborted = deferredPage();
+    const resumed = deferredPage();
 
     fetchProductListPage.mockReturnValueOnce(aborted.promise);
-    fetchProductListPage.mockResolvedValueOnce(pageOf(["本棚"]));
+    fetchProductListPage.mockReturnValueOnce(resumed.promise);
     const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
     const view = render(<Activity mode="visible">{probe}</Activity>);
     seeSentinel(true);
 
     view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    expect(signalOfLastFetch().aborted).toBe(true);
     view.rerender(<Activity mode="visible">{probe}</Activity>);
     seeSentinel(true);
-    expect(await screen.findByText("本棚")).toBeVisible();
-    await act(async () => aborted.resolve(pageOf(["スタンドライト"], "cursor-2")));
+    await act(async () => aborted.reject(new Error("打ち切りました")));
+    expect(screen.getByText("loading")).toBeVisible();
 
-    expect(screen.queryByText("スタンドライト")).not.toBeInTheDocument();
+    await act(async () => resumed.resolve(pageOf(["本棚"])));
+    expect(screen.getByText("本棚")).toBeVisible();
     expect(screen.getByText("exhausted")).toBeVisible();
   });
 
-  it("失敗の後、末尾の通知と読み直しが重なっても、続きを 1 回だけ継ぎ足す", async () => {
+  it("失敗の後、末尾の通知と読み直しが重なっても、後から始めた方だけを継ぎ足す", async () => {
+    const earlier = deferredPage();
+    const later = deferredPage();
     fetchProductListPage.mockRejectedValueOnce(new Error("取得できません"));
-    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    fetchProductListPage.mockReturnValueOnce(earlier.promise);
+    fetchProductListPage.mockReturnValueOnce(later.promise);
     render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
     seeSentinel(true);
     const retry = await screen.findByRole("button", { name: "読み直す" });
@@ -489,9 +495,15 @@ describe("useInfiniteProducts", () => {
       observers.at(-1)?.callback([{ isIntersecting: true }]);
       retry.click();
     });
-
     expect(fetchProductListPage).toHaveBeenCalledTimes(3);
-    expect(screen.getAllByText("スタンドライト")).toHaveLength(1);
+    await act(async () => later.resolve(pageOf(["本棚"])));
+    await act(async () => earlier.resolve(pageOf(["スタンドライト"], "cursor-2")));
+
+    expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "折りたたみ椅子",
+      "本棚",
+    ]);
+    expect(screen.getByText("exhausted")).toBeVisible();
   });
 
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {

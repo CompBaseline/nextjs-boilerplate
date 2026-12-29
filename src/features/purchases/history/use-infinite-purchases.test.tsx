@@ -317,9 +317,12 @@ describe("useInfinitePurchases", () => {
     ]);
   });
 
-  it("失敗の後、末尾の通知と読み直しが重なっても、続きを 1 回だけ継ぎ足す", async () => {
+  it("失敗の後、末尾の通知と読み直しが重なっても、後から始めた方だけを継ぎ足す", async () => {
+    const earlier = Promise.withResolvers<CursorPage<PurchaseHistoryEntry>>();
+    const later = Promise.withResolvers<CursorPage<PurchaseHistoryEntry>>();
     fetchPurchaseHistoryPage.mockRejectedValueOnce(new Error("失敗"));
-    fetchPurchaseHistoryPage.mockResolvedValue(pageOf(["b"], null));
+    fetchPurchaseHistoryPage.mockReturnValueOnce(earlier.promise);
+    fetchPurchaseHistoryPage.mockReturnValueOnce(later.promise);
     render(<Subject initial={pageOf(["a"], "cursor-1")} />);
     reachEnd();
     const retry = await screen.findByRole("button", { name: "読み直す" });
@@ -328,9 +331,12 @@ describe("useInfinitePurchases", () => {
       observers.at(-1)?.callback([{ isIntersecting: true }]);
       retry.click();
     });
-
     expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(3);
+    await act(async () => later.resolve(pageOf(["b"], null)));
+    await act(async () => earlier.resolve(pageOf(["c"], "cursor-2")));
+
     expect(screen.getByTestId("codes")).toHaveTextContent(/^a,b$/);
+    expect(screen.getByTestId("status")).toHaveTextContent("exhausted");
   });
 
   it("画面を離れたあとの失敗は、失敗として扱わない", async () => {
