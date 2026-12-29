@@ -211,7 +211,8 @@ async function act(page, [name, arg, after], top, late) {
           window.labOnPop = () => {
             window.labOnPop = undefined;
             const go = () => window.next.router[how](to);
-            wait === null ? go() : setTimeout(go, wait);
+            if (wait === null) go();
+            else setTimeout(go, wait);
           };
           history.back();
         },
@@ -251,11 +252,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
   const page = await context.newPage();
   const errors = [];
-  let restored = 0;
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
-  page.on("console", (m) => {
-    if (m.text() === "lab:restored") restored++;
-  });
   // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
   await page.addInitScript((noKey) => {
     window.noKey = noKey;
@@ -324,7 +321,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
       window.labHold = 0;
       window.labWaiting = (window.labWaiting ?? 0) + 1;
       const answered = request(...args);
-      return Promise.all([answered, new Promise((done) => setTimeout(done, hold))]).then(
+      return Promise.all([answered, new Promise((resolve) => setTimeout(resolve, hold))]).then(
         ([response]) => {
           window.labWaiting--;
           note(`fetch 済 ${response.status} ${url}`);
@@ -338,7 +335,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
       );
     };
     addEventListener("pageshow", (e) => {
-      if (e.persisted) console.log("lab:restored");
+      if (e.persisted) sessionStorage.labRestored = Number(sessionStorage.labRestored ?? 0) + 1;
     });
   }, !api);
   if (slow) {
@@ -361,7 +358,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
   for (let i = 0; i < (given?.length ?? length) && bad === null; i++) {
     let op = given?.[i];
     if (!op) {
-      const list = choices(model, env);
+      const list = choices(model);
       let r = random() * list.reduce((sum, [w]) => sum + w, 0);
       op =
         list.find(([w]) => {
@@ -387,6 +384,9 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
+  const restored = await page
+    .evaluate(() => Number(sessionStorage.labRestored ?? 0))
+    .catch(() => 0);
   const routerFirst = await page.evaluate(() => window.labRouterFirst).catch(() => 0);
   if (routerFirst > 0) errors.push(`ルーターが先に通知を受けた: ${routerFirst} 回`);
   await context.close();

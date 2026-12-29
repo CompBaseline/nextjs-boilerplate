@@ -8,6 +8,9 @@ const GROUPS = 4;
 const EACH = 10;
 const LENGTH = 12;
 
+/** 流した列の記録を、CI の記録へ 1 行で残す。 */
+const print = (line: string) => process.stdout.write(`${line}\n`);
+
 for (const { label, api } of MODES) {
   test.describe(`面と戻る操作（${label}）`, () => {
     test.setTimeout(300_000);
@@ -22,11 +25,11 @@ for (const { label, api } of MODES) {
       test(`決めた列: ${name}`, async ({ browser, baseURL }, info) => {
         const result = await walk(browser, { baseURL, api, random: rng(7), given, slow });
         info.annotations.push({ type: "bfcache", description: String(result.restored) });
-        console.log(
+        print(
           `[walk] ${info.project.name} / ${label} / ${name}: ${result.bad ?? "ok"}（bfcache ${result.restored}）`,
         );
         for (const line of result.trail) {
-          console.log(`[trail] ${info.project.name} / ${label} / ${name}: ${line}`);
+          print(`[trail] ${info.project.name} / ${label} / ${name}: ${line}`);
         }
 
         expect(result.bad ?? "", result.done.join(" → ")).toBe("");
@@ -53,13 +56,13 @@ for (const { label, api } of MODES) {
           if (bad !== null || errors.length > 0) {
             broken.push(`種 ${seed}: ${done.join(" → ")} / ${bad ?? ""} ${errors.join(" | ")}`);
             for (const line of trail) {
-              console.log(`[trail] ${info.project.name} / ${label} / 種 ${seed}: ${line}`);
+              print(`[trail] ${info.project.name} / ${label} / 種 ${seed}: ${line}`);
             }
           }
         }
 
         for (const line of broken) {
-          console.log(`[walk] ${info.project.name} / ${label} / ${line}`);
+          print(`[walk] ${info.project.name} / ${label} / ${line}`);
         }
 
         expect(broken).toEqual([]);

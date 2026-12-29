@@ -14,9 +14,10 @@ import {
 } from "@/components/design-system/overlay/dialog/dialog";
 import { sendAndMove } from "../actions";
 
-const NAMES = ["outer", "inner", "wall", "side"] as const;
-type Name = (typeof NAMES)[number];
-const NONE = Object.fromEntries(NAMES.map((n) => [n, false])) as Record<Name, boolean>;
+const NONE = { outer: false, inner: false, wall: false, side: false };
+type Name = keyof typeof NONE;
+/** 閉じる頼みを断る。 */
+const refuse = () => undefined;
 
 export function Screen({ name }: { name: string }) {
   const [on, setOn] = useState(NONE);
@@ -54,7 +55,7 @@ export function Screen({ name }: { name: string }) {
           <DialogDescription>説明</DialogDescription>
         </DialogContent>
       </Dialog>
-      <AlertDialog onOpenChange={() => {}} open={on.wall}>
+      <AlertDialog onOpenChange={refuse} open={on.wall}>
         <AlertDialogContent>
           <AlertDialogTitle>wall</AlertDialogTitle>
           <AlertDialogDescription>説明</AlertDialogDescription>

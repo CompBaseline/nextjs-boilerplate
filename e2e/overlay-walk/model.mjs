@@ -1,7 +1,7 @@
 // 利用者から見た履歴の模型。実装の印や番号には触れず、約束①〜⑤だけから許される結果を決める。
 // entry: { url, opened（この画面で面を開いたことがある）, ghost（replace で置き換えたが、下に残ってよい元の画面） }
 const same = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
-export const REFUSES = new Set(["wall"]);
+const REFUSES = new Set(["wall"]);
 export const begin = () => ({
   list: [{ url: "start", opened: false }],
   at: 0,
@@ -117,7 +117,7 @@ export function step(m0, op, seen, env) {
   }
 }
 /** いまできる操作を、重みを付けて並べる。 */
-export function choices(m, env) {
+export function choices(m) {
   const cur = m.list[m.at];
   const out = [];
   const add = (w, ...op) => out.push([w, op]);
