@@ -181,24 +181,27 @@ e2e-run: e2e-build
 	}; \
 	stop_servers() { \
 		status=$$?; \
-		trap '' INT TERM; \
+		trap '' INT TERM PIPE; \
 		status=$${interrupted:-$$status}; \
 		kill $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
 		for _ in $$(seq 1 $(E2E_STOP_TIMEOUT)); do \
 			alive || break; \
-			sleep 1; \
+			sleep 1 || break; \
 		done; \
 		if alive; then \
 			kill -KILL $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
-			echo "⚠️ サーバが $(E2E_STOP_TIMEOUT) 秒で止まらなかったので、強制終了しました。" >&2 || true; \
+			forced=1; \
 		fi; \
 		wait; \
+		if [ -n "$$forced" ]; then \
+			echo "⚠️ サーバが $(E2E_STOP_TIMEOUT) 秒で止まらなかったので、強制終了しました。" >&2 || true; \
+		fi; \
 		exit $$status; \
 	}; \
-	interrupted=; \
+	interrupted=; forced=; \
 	trap stop_servers EXIT; \
-	trap 'interrupted=130' INT; \
-	trap 'interrupted=143' TERM; \
+	trap 'interrupted=$${interrupted:-130}' INT; \
+	trap 'interrupted=$${interrupted:-143}' TERM; \
 	trap ':' PIPE; \
 	if [ -n "$(E2E_API_PORT)" ]; then \
 		$(E2E_API_COMMAND) > tmp/e2e/api.log 2>&1 & \
