@@ -78,13 +78,13 @@ function renderView(
 /** ルーターの代わり。画面の移動と送信の結果が、同じ描画で反映される条件を作る。 */
 function Screens({ away = "/away?", children }: { away?: string; children: ReactNode }) {
   const [isAway, setAway] = useState(false);
-  const move = useCallback(() => startTransition(() => setAway((current) => !current)), []);
+  const toggle = useCallback(() => startTransition(() => setAway((current) => !current)), []);
 
   useLayoutEffect(() => overlayHistoryStore.sync(isAway ? away : "/issue?"), [away, isAway]);
 
   return (
     <>
-      <button onClick={move} type="button">
+      <button onClick={toggle} type="button">
         画面を移る
       </button>
       <Activity mode={isAway && !away.startsWith("/issue?") ? "hidden" : "visible"}>
