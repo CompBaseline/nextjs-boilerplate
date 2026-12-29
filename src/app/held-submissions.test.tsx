@@ -152,6 +152,40 @@ describe("HeldSubmissions", () => {
     expect(sessionStorage.length).toBe(51);
   });
 
+  it("51 件目からの答えでも、消してよいと言われた控えを消す", async () => {
+    for (let at = 1; at <= 51; at += 1) putHeld(at);
+    sweepHeld
+      .mockImplementationOnce((times) => Promise.resolve(times.map(() => false)))
+      .mockImplementationOnce((times) => Promise.resolve(times.map(() => true)));
+
+    render(<p>画面</p>, { wrapper: HeldSubmissions });
+
+    await waitFor(() => expect(sessionStorage.length).toBe(50));
+    const [first = [], second = []] = sweepHeld.mock.calls.map(([times]) => times);
+    expect(second).toHaveLength(1);
+    expect(Object.keys(sessionStorage).sort()).toEqual(first.map(keyOf).sort());
+  });
+
+  it("同じ控えを見ている画面が 2 つあれば、どちらも送れる状態へ戻す", async () => {
+    const answer = Promise.withResolvers<boolean[]>();
+    putHeld(1000);
+    sweepHeld.mockReturnValue(answer.promise);
+    render(
+      <>
+        <Screen index={1000} />
+        <Screen index={1000} />
+      </>,
+      { wrapper: HeldSubmissions },
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "確かめられない" })).toHaveLength(2),
+    );
+
+    await act(async () => answer.resolve([true]));
+
+    expect(await screen.findAllByRole("button", { name: "送れる" })).toHaveLength(2);
+  });
+
   // ----- 画面を移ったとき -----
   it("別の画面へ移るたびに、尋ね直す", async () => {
     putHeld(1000);
@@ -207,6 +241,25 @@ describe("HeldSubmissions", () => {
     await act(async () => undefined);
 
     expect(sweepHeld).not.toHaveBeenCalled();
+  });
+
+  it("1 件だけ読めなくても、読めた控えは尋ねて消す", async () => {
+    const unreadable = putHeld(1000);
+    const readable = putHeld(2000);
+    const { getItem } = Storage.prototype;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (key === unreadable) throw new DOMException("使えません", "SecurityError");
+
+      return getItem.call(this, key);
+    });
+    sweepHeld.mockImplementation((times) => Promise.resolve(times.map(() => true)));
+
+    render(<p>画面</p>, { wrapper: HeldSubmissions });
+
+    await waitFor(() => expect(Object.keys(sessionStorage)).toEqual([unreadable]));
+    expect(sweepHeld).toHaveBeenCalledOnce();
+    expect(sweepHeld.mock.calls[0]?.[0]).toEqual([2000]);
+    expect(Object.keys(sessionStorage)).not.toContain(readable);
   });
 
   it("控えを消せなければ、その控えを見ていた画面を、そのままにする", async () => {

@@ -300,6 +300,23 @@ describe("AdminInquiryConversation", () => {
     expect(screen.getByLabelText("回答")).toHaveValue("承知しました。");
   });
 
+  it("答えを待つ間は、送った本文を送信中としてやり取りの末尾に出し、答えが届くと外す", async () => {
+    const answer = Promise.withResolvers<Awaited<ReturnType<AdminInquiryReplyAction>>>();
+    onTestFinished(() => answer.resolve(succeededActionState(undefined)));
+    replyAction.mockReturnValue(answer.promise);
+    renderIn(Tab);
+    const written = () =>
+      screen.queryAllByText("承知しました。").filter((node) => node.closest("form") === null);
+
+    await reply("承知しました。");
+
+    await waitFor(() => expect(written()).toHaveLength(1));
+
+    await act(async () => answer.resolve(succeededActionState(undefined)));
+
+    await waitFor(() => expect(written()).toHaveLength(0));
+  });
+
   it("送る前に止まった回答のあとは、書き直した本文を別の送信として送る", async () => {
     replyAction.mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
     renderIn(Tab);

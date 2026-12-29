@@ -103,6 +103,13 @@ describe("POST", () => {
     expect(await response.text()).toBe("");
   });
 
+  it("画面を開いた人の無い頼みも、人の照合へ渡す", async () => {
+    openHeld.mockResolvedValue({ kind: "person-mismatch" });
+
+    expect((await ask({ ...ASKED, person: undefined })).status).toBe(412);
+    expect(openHeld.mock.calls[0]?.[0].person).toBeUndefined();
+  });
+
   it.each([
     ["分類のある失敗", createAppError(ErrorKind.UNAVAILABLE), 503],
     ["分類の無い失敗", new Error(MARK), 500],

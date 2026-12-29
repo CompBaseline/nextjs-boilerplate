@@ -38,6 +38,13 @@ describe("POST", () => {
     expect((await ask({ times: times(51) })).status).toBe(400);
   });
 
+  it("2 KiB ちょうどの本文は受け取る", async () => {
+    const body = JSON.stringify({ times: [MARK] }).padEnd(2 * 1024);
+
+    expect((await POST(requestWith(body))).status).toBe(200);
+    expect(sweepHeld).toHaveBeenCalledExactlyOnceWith([MARK]);
+  });
+
   // ----- 異常系 -----
   it.each([
     ["JSON を名乗らない本文", "{}", "text/plain", 415],

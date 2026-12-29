@@ -45,8 +45,8 @@ describe("HeldNotice", () => {
   });
 
   // ----- 前の送信が成立していたとき -----
-  it("前の送信が届いていたことを、状態として伝える", () => {
-    renderNotice({ earlierCompletions: 1 });
+  it.each([1, 2])("前の送信が届いていたことを、状態として伝える（%i 件）", (earlierCompletions) => {
+    renderNotice({ earlierCompletions });
 
     expect(screen.getByRole("status")).toHaveTextContent("前の送信は届いていました");
   });

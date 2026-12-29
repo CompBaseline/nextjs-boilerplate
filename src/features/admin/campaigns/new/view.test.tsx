@@ -1151,6 +1151,20 @@ describe("AdminCampaignCreateView", () => {
     expect(sent(action, 0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
   });
 
+  it("戻した内容を手放した後は、次に打つまで、ブラウザーの復元を止めたままにする", async () => {
+    renderView(sending(), tabWithEarlier(openedHeld(EARLIER)));
+    await waitFor(() => expect(codeField()).toHaveValue("WELCOME-2026"));
+    await send(await openConfirmation());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(codeField()).toHaveValue("");
+    const form = codeField().closest("form");
+    expect(form).toHaveAttribute("autocomplete", "off");
+
+    await userEvent.type(codeField(), "N");
+
+    expect(form).not.toHaveAttribute("autocomplete");
+  });
+
   it("前の送信を確かめているあいだは、欄も確認へ進む操作も止める", async () => {
     renderView(sending(), tabWithEarlier("never"));
 

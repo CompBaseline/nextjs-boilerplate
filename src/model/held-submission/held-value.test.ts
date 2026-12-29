@@ -88,6 +88,7 @@ describe("readHeld", () => {
     ["時刻が整数でない", JSON.stringify({ ...VALUE, at: 1.5 })],
     ["時刻が文字列", JSON.stringify({ ...VALUE, at: "1000" })],
     ["回数が 0", JSON.stringify({ ...VALUE, round: 0 })],
+    ["回数が整数でない", JSON.stringify({ ...VALUE, round: 1.5 })],
     ["封が文字列でない", JSON.stringify({ ...VALUE, seal: null })],
     ["知らない項目がある", JSON.stringify({ ...VALUE, more: 1 })],
   ])("%s値は壊れた物とする", (_, text) => {

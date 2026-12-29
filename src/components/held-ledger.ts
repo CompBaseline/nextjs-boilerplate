@@ -1,10 +1,8 @@
 const settled = new Set<string>();
 const told = new Set<string>();
 const turns = new Set<string>();
-const waiting = new Map<
-  string,
-  { readonly answered: Promise<void>; readonly finish: () => void }
->();
+const answers = new Map<string, Promise<void>>();
+const finishers = new Map<string, () => void>();
 
 /** 預けた送信について、このタブが覚えていること。画面が作り直されても残り、読み込み直すと消える。 */
 export const heldLedger = {
@@ -31,18 +29,18 @@ export const heldLedger = {
     turns.delete(heldKey);
   },
   /** その封の送信の答えを、どこかの画面が待っていれば、待ち終えると解決する Promise を返す。待っていなければ null。 */
-  answerOf: (seal: string): Promise<void> | null => waiting.get(seal)?.answered ?? null,
+  answerOf: (seal: string): Promise<void> | null => answers.get(seal) ?? null,
   /** 送信の答えを待ち始める。同じ封の答えを待っているあいだは呼ばない。 */
   startWaiting: (seal: string): void => {
-    let finish = () => {};
     const answered = new Promise<void>((resolve) => {
-      finish = resolve;
+      finishers.set(seal, resolve);
     });
-    waiting.set(seal, { answered, finish });
+    answers.set(seal, answered);
   },
   /** 送信の答えを待ち終える。 */
   stopWaiting: (seal: string): void => {
-    waiting.get(seal)?.finish();
-    waiting.delete(seal);
+    finishers.get(seal)?.();
+    finishers.delete(seal);
+    answers.delete(seal);
   },
 };

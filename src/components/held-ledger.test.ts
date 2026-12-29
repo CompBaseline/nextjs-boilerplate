@@ -47,4 +47,19 @@ describe("heldLedger", () => {
     await expect(answered).resolves.toBeUndefined();
     expect(heldLedger.answerOf("ledger-waiting")).toBeNull();
   });
+
+  it("1 つの答えを待ち終えても、別の封の答えは待ち続ける", async () => {
+    heldLedger.startWaiting("ledger-first");
+    heldLedger.startWaiting("ledger-second");
+    const second = heldLedger.answerOf("ledger-second");
+
+    heldLedger.stopWaiting("ledger-first");
+
+    expect(heldLedger.answerOf("ledger-first")).toBeNull();
+    expect(heldLedger.answerOf("ledger-second")).toBe(second);
+
+    heldLedger.stopWaiting("ledger-second");
+
+    await expect(second).resolves.toBeUndefined();
+  });
 });
