@@ -114,9 +114,9 @@ Node 側の client（`page.request`）では開く側を通せない —— pref
 
 ## テストの責務
 
-frontmatter の `test-requirement: unit` が掛かるのは、**Vitest から回る `lib/` の判定**である。
-`*.spec.ts` は Playwright が実行する本体で Vitest からは呼べない。何を異常と数えるか・どの画面を
-開くかといった判定を `lib/` へ切り出してあるのは、spec の中に置くと 1:1 の対象にできないためである。
+frontmatter の `test-requirement` は 2 つのレイヤーを挙げる。`unit` が掛かるのは**Vitest から回る
+`lib/` の判定**で、`e2e` が掛かるのは**`*.spec.ts`**、つまり Playwright が実行する本体で、Vitest からは
+呼べない。何を異常と数えるか・どの画面を開くかといった判定を `lib/` へ切り出してあるのは、spec の中に置くと 1:1 の対象にできないためである。
 
 ## 使い方
 

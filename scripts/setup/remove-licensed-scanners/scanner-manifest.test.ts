@@ -62,6 +62,26 @@ describe("SCANNER_DOMAINS", () => {
     }
   });
 
+  it("SonarQube Cloud を外しても、CI の残りの job は 1 つも欠けず、待つ相手も残る", ({ skip }) => {
+    const domain = SCANNER_DOMAINS.find((each) => each.key === "sonarcloud");
+    const file = ".github/workflows/ci.yaml";
+
+    if (domain === undefined) throw new Error("SonarQube Cloud の宣言がありません");
+    skip(!remaining.includes(domain));
+
+    const before = parse(read(file)) as { jobs: Record<string, { needs?: string[] }> };
+    const removed = applyDeclarations(domain, file, read(file));
+    const after = parse(removed) as typeof before;
+
+    expect(removed.toLowerCase()).not.toContain("sonar");
+    expect(Object.keys(after.jobs)).toEqual(
+      Object.keys(before.jobs).filter((id) => id !== "sonarcloud"),
+    );
+    expect(after.jobs["heavy-report"]?.needs).toEqual(
+      before.jobs["heavy-report"]?.needs?.filter((id) => id !== "sonarcloud"),
+    );
+  });
+
   it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", ({
     skip,
   }) => {

@@ -111,7 +111,7 @@ report for screens. This keeps pixels that are not in a report out of the store,
 match.
 
 **The retake waits for both comparisons.** It starts once VRT and E2E have both finished, whether or not they passed,
-so one label covers both kinds in one retake. When CI runs the two comparisons, that is when the whole CI run finishes. Until then nothing is captured and the label stays attached.
+so one label covers both kinds in one retake. CI runs the two comparisons, so that is when the whole CI run finishes. Until then nothing is captured and the label stays attached.
 Each report is read from the latest attempt of its comparison, so once a rerun passes, what an earlier attempt reported is not retaken.
 When a comparison leaves no report, or fails for a reason other than a picture, only the other kind is retaken and the comment says which of the two it was.
 If no E2E run exists for the commit, the comment reports that the screen images were left out.

@@ -1,6 +1,6 @@
 # ci-gate
 
-Gathers the checks of one pull request into one verdict, so that a ruleset needs to require only one name.
+Gathers the checks of one pull request into one verdict, so that a ruleset can require one name for all of them.
 The implementation behind the `ci-gate` job of [`ci.yaml`](../../.github/workflows/ci.yaml).
 
 `label-gate` ([`label-gate.yaml`](../../.github/workflows/label-gate.yaml)) uses the same implementation for one question
@@ -10,7 +10,8 @@ that `ci-gate` cannot answer: whether the measurements that `run-a11y` and `run-
 
 ## What it looks at
 
-- **The jobs it waits for** (`needs`) — every one has to be `success`. A skipped job is red too.
+- **The jobs it waits for** (`needs`) — every one has to be `success`. A skipped job is red too, unless `static` passed and
+  answered `false` under the name of that job. The answer means that the change cannot reach the check, and no answer leaves it red.
 - **The other workflow runs** that a `pull_request` event started on the same head commit of the same pull request
 
 It reads the list again until nothing is unfinished and two readings in a row agree, because a run can be added while it
@@ -33,7 +34,9 @@ when a label is there, so the later run may have passed without checking anythin
 
 ## What it does not look at
 
-- **A check that did not start.** It counts what ran and cannot know what should have run.
+- **Earlier runs of its own workflow.** A later run starts the same jobs again and answers for the same commit. That a
+  failure stays red is about the other workflows.
+- **Another workflow that did not start.** It counts what ran and cannot know what should have run.
 - **A workflow re-run by hand after the verdict.** It does not change a verdict already given. Re-run the gate to have it
   counted.
 - **A measurement a label starts**, when it starts after the verdict. `label-gate` waits for it. Require it separately.

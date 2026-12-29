@@ -96,7 +96,7 @@ const PIXEL_NOTE = `### 画面の見た目が基準画像と違います
 
 変化が意図したものなら \`baseline-retake\` ラベルを付けてください。story と画面の基準画像をまとめて CI が撮り直します。手元で撮るなら \`make e2e-update\` → \`make baseline-push\` です。
 
-- **ラベルは引き金ではありません。** VRT / E2E の完了時に読まれる条件なので、完了したあとに付けたなら再実行が要ります（\`gh run rerun <run-id>\`）
+- **ラベルは引き金ではありません。** CI の完了時に読まれる条件なので、完了したあとに付けたなら CI の再実行が要ります（\`gh run rerun <run-id>\`）
 - **ラベルは撮り直しが置き場へ push した時点で外れます。** もう一度撮るには付け直してください
 - **撮り直しは承認ではありません。** 画素を見て \`baseline-approve\` を付けるのが承認です（\`vrt/README.md\` の "Retaking and approving are separate operations"）
 
