@@ -2,7 +2,7 @@
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, startTransition } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -20,7 +20,7 @@ const CONTENT: HeldContent = [["body", "いま送る文"]];
 const EARLIER: HeldContent = [["body", "前に送った文"]];
 const EARLIER_KEY = "00000000-0000-4000-8000-000000000001";
 const OPENED: HeldOpening = { kind: "opened", key: EARLIER_KEY, content: EARLIER };
-const SUCCESS = succeededActionState(undefined);
+const SUCCESS = succeededActionState<void>(undefined);
 
 /** form の action と同じく、transition の中で送り、終わるまで待つ。 */
 const press = (send: () => Promise<void>) =>
@@ -163,6 +163,7 @@ describe("useHeldSubmission", () => {
   it("答えを待つあいだは、送信中として伝え、ブラウザーに欄を覚えさせない", async () => {
     const { deliver, show } = openTab();
     const answer = Promise.withResolvers<typeof SUCCESS>();
+    onTestFinished(() => answer.resolve(SUCCESS));
     deliver.mockReturnValue(answer.promise);
     const { result } = show();
 
@@ -181,6 +182,8 @@ describe("useHeldSubmission", () => {
   it("押した直後の、封を待つあいだから送信中として伝え、封ができなければ元へ戻す", async () => {
     const { deliver, seal, show } = openTab();
     const answer = Promise.withResolvers<never>();
+    answer.promise.catch(() => undefined);
+    onTestFinished(() => answer.reject(new TypeError("failed to fetch")));
     seal.mockReturnValue(answer.promise);
     const { result } = show();
 
@@ -198,7 +201,10 @@ describe("useHeldSubmission", () => {
 
   it("送信が断られたら、送信中をやめる", async () => {
     const { deliver, show } = openTab();
-    const refused = failedActionState({ formError: "断りました", kind: ErrorKind.VALIDATION });
+    const refused = failedActionState<void>({
+      formError: "断りました",
+      kind: ErrorKind.VALIDATION,
+    });
     deliver.mockResolvedValue(refused);
     const { result } = show();
 
@@ -210,6 +216,7 @@ describe("useHeldSubmission", () => {
   it("答えを待つあいだに離れて戻ったら、前の送信を理由に送信中とは伝えない", async () => {
     const { deliver, open, show } = openTab();
     const answer = Promise.withResolvers<typeof SUCCESS>();
+    onTestFinished(() => answer.resolve(SUCCESS));
     deliver.mockReturnValue(answer.promise);
     open.mockResolvedValue(OPENED);
     const { result } = show();
@@ -253,19 +260,19 @@ describe("useHeldSubmission", () => {
     expect(result.current.outcomeOpen).toBe(false);
   });
 
-  it("前の送信の成立を知らせたと覚えた時には、もう描いてある", async () => {
+  it("前の送信の成立を知らせたと覚えたら、ほかの処理を挟まずに描く", async () => {
     const { open, putEarlier, show } = openTab();
     putEarlier();
     open.mockResolvedValue({ kind: "settled" });
     const drawn: number[] = [];
     const tell = vi.spyOn(heldLedger, "tell");
+    onTestFinished(() => tell.mockRestore());
     const { result } = show();
-    tell.mockImplementation(() => void drawn.push(result.current.earlierCompletions));
+    tell.mockImplementation(() =>
+      queueMicrotask(() => drawn.push(result.current.earlierCompletions)),
+    );
 
-    await waitFor(() => expect(tell).toHaveBeenCalled());
-
-    expect(drawn[0]).toBe(1);
-    tell.mockRestore();
+    await waitFor(() => expect(drawn).toEqual([1]));
   });
 
   it("戻した送信を送ると、前と同じキーと封で送る", async () => {
@@ -332,14 +339,33 @@ describe("useHeldSubmission", () => {
   // ----- 画面の外が替わったとき -----
   it("ログインの印の組が替わったら、中身を捨てて、開け直してもらう", async () => {
     const { open, rerender, result, tab } = await showRestored();
-    open.mockResolvedValue({ kind: "withheld" });
+    const answer = Promise.withResolvers<HeldOpening>();
+    open.mockReturnValue(answer.promise);
 
     tab.pair = "b";
     rerender();
 
-    await waitFor(() => expect(result.current.isUnverifiable).toBe(true));
+    expect(result.current.isChecking).toBe(true);
     expect(result.current.fill).toEqual({ content: null });
     expect(open).toHaveBeenCalledTimes(2);
+
+    await act(async () => answer.resolve({ kind: "withheld" }));
+
+    expect(result.current.isUnverifiable).toBe(true);
+    expect(result.current.fill).toEqual({ content: null });
+  });
+
+  it("ログインの印の組が替わったら、知らせた前の成立も、確かめ終わる前に消す", async () => {
+    const { open, putEarlier, show, tab } = openTab();
+    putEarlier();
+    open.mockResolvedValueOnce({ kind: "settled" });
+    const { rerender, result } = show();
+    await waitFor(() => expect(result.current.earlierCompletions).toBe(1));
+
+    tab.pair = "b";
+    rerender();
+
+    expect(result.current.earlierCompletions).toBe(0);
   });
 
   it("掃除がこの控えを消したら、中身を捨てて、送れる状態に戻る", async () => {
@@ -394,7 +420,10 @@ describe("useHeldSubmission", () => {
   // ----- 送れないとき -----
   it("結果の分からない失敗では、内容を保ち、結果が定まらないことを伝える", async () => {
     const { deliver, show } = openTab();
-    const failed = failedActionState({ formError: "いま使えません", kind: ErrorKind.UNAVAILABLE });
+    const failed = failedActionState<void>({
+      formError: "いま使えません",
+      kind: ErrorKind.UNAVAILABLE,
+    });
     deliver.mockResolvedValue(failed);
     const { result } = show();
 

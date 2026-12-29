@@ -458,7 +458,7 @@ function onChecked(
     case "opened":
       return [{ ...screen, phase: "restored" }, [{ type: "show-content" }]];
     case "found-completed":
-      return tellFound(screen, seal);
+      return tellFound(screen, seal, [{ type: "remember-completed", seal }]);
     case "found-expired":
       return [enter(screen, "clear"), [{ type: "remove", seal }]];
   }
@@ -469,16 +469,13 @@ function onChecked(
  *
  * @param screen - いまの画面
  * @param seal - 成立した封
+ * @param before - 知らせる前に行うこと。省けば無し
  * @returns 次の状態と、行うこと
  */
-function tellFound(screen: HeldScreen, seal: string): HeldStep {
+function tellFound(screen: HeldScreen, seal: string, before: readonly HeldAction[] = []): HeldStep {
   return [
     enter(screen, "clear"),
-    [
-      { type: "remember-completed", seal },
-      { type: "remove-completed", seal },
-      { type: "show-completed", seal },
-    ],
+    [...before, { type: "remove-completed", seal }, { type: "show-completed", seal }],
   ];
 }
 
@@ -582,7 +579,7 @@ function onPressRevise(screen: HeldScreen, around: HeldSurroundings): HeldStep {
   if (stored.kind === "none") {
     return [enter(screen, "clear"), [{ type: "open-fields" }]];
   }
-  if (isItemOf(stored, screen.seal)) {
+  if (holds(stored, screen.seal) && stored.kind !== "settled") {
     return [
       enter(screen, "clear"),
       [{ type: "remove", seal: screen.seal }, { type: "open-fields" }],

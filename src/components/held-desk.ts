@@ -174,6 +174,7 @@ export function createHeldDesk<T, TField extends string>({
   let deliver: HeldDeliver<T, TField> | null = null;
   let requests = new AbortController();
   let shownSeal: string | null = null;
+  let awaitedSeal: string | null = null;
   let onCompleted: HeldSendSignals["onCompleted"];
   let hasTold = false;
 
@@ -262,6 +263,7 @@ export function createHeldDesk<T, TField extends string>({
     const started: Promise<void>[] = [];
     const wasResting = screen.phase === "resting";
     hasTold = false;
+    awaitedSeal = screen.phase === "sending" ? screen.seal : null;
     advance(event, started, answer);
 
     const { phase, revision, round } = screen;
@@ -337,7 +339,7 @@ export function createHeldDesk<T, TField extends string>({
       case "show-completed":
         heldLedger.tell(action.seal);
         hasTold = true;
-        if (answer?.seal === action.seal) {
+        if (answer?.seal === action.seal && awaitedSeal === action.seal) {
           shownSeal = action.seal;
           show({ state: answer.state });
         } else show({ earlierCompletions: view.earlierCompletions + 1 });
@@ -577,10 +579,12 @@ export function createHeldDesk<T, TField extends string>({
       if (!hasAppeared) void appear();
       if (isBeforeAppearing && screen.phase !== "clear") return;
       if (screen.phase === "clear") content = next;
-      deliver = nextDeliver;
-      onCompleted = signals.onCompleted;
 
       const isIdle = !isBusy(screen);
+      if (isIdle) {
+        deliver = nextDeliver;
+        onCompleted = signals.onCompleted;
+      }
       const sending = dispatch({
         type: "press-send",
         revision: isBeforeAppearing ? screen.revision : revision,

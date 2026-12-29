@@ -2,7 +2,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { startTransition } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { HeldFill } from "./held-desk";
 import { useHeldText } from "./use-held-text";
@@ -12,6 +12,22 @@ const EMPTIED: HeldFill = { content: null };
 
 function renderText(fill: HeldFill | null) {
   return renderHook((props) => useHeldText(props.fill, "body"), { initialProps: { fill } });
+}
+
+/** 送り始めて、答えを待つあいだで止める。返す関数を呼ぶと、送り終わる。 */
+function startSending(result: ReturnType<typeof renderText>["result"]) {
+  const sending = Promise.withResolvers<void>();
+  const finish = () => act(async () => sending.resolve());
+  onTestFinished(finish);
+
+  act(() => {
+    startTransition(async () => {
+      result.current.keepSent("送る文");
+      await sending.promise;
+    });
+  });
+
+  return finish;
 }
 
 describe("useHeldText", () => {
@@ -51,24 +67,11 @@ describe("useHeldText", () => {
 
   it("送る文は、送り終わる前から見せ、終わった後も残す", async () => {
     const { result } = renderText(null);
-    let finish: () => void = () => undefined;
-    const sending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-
-    act(() => {
-      startTransition(async () => {
-        result.current.keepSent("送る文");
-        await sending;
-      });
-    });
+    const finish = startSending(result);
 
     expect(result.current.text).toBe("送る文");
 
-    await act(async () => {
-      finish();
-      await sending;
-    });
+    await finish();
 
     expect(result.current.text).toBe("送る文");
   });
@@ -76,10 +79,13 @@ describe("useHeldText", () => {
   it("送っているあいだに欄が空にされたら、送った文を戻さない", async () => {
     const { result, rerender } = renderText(null);
 
-    await act(async () => {
-      startTransition(() => result.current.keepSent("送る文"));
-    });
+    const finish = startSending(result);
+
     rerender({ fill: EMPTIED });
+
+    expect(result.current.text).toBe("");
+
+    await finish();
 
     expect(result.current.text).toBe("");
   });
