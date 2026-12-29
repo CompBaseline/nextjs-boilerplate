@@ -262,7 +262,7 @@ function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings)
     case "press-send":
       return onPressSend(screen, around);
     case "press-recheck":
-      return screen.phase === "unverifiable" ? reread(screen, around) : unchanged(screen);
+      return onPressRecheck(screen, around);
     case "press-revise":
       return onPressRevise(screen, around);
     case "appear":
@@ -556,6 +556,24 @@ function resend(screen: HeldScreen, around: HeldSurroundings): HeldStep {
 }
 
 /**
+ * もう一度確かめるボタンを受ける。
+ *
+ * @remarks
+ * 初めての送信を置けなかった画面は、中身を持ったままここへ来ます。控えが無ければ、その中身を直して送れます。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onPressRecheck(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  if (screen.phase !== "unverifiable") return unchanged(screen);
+
+  return screen.keepsContent && acceptsNew(around)
+    ? [enter(screen, "clear"), []]
+    : reread(screen, around);
+}
+
+/**
  * 入力を修正してやり直すボタンを受ける。
  *
  * @param screen - いまの画面
@@ -630,6 +648,9 @@ function onSwept(screen: HeldScreen, around: HeldSurroundings): HeldStep {
 /**
  * 控えを置けないか、回を増やせなかったことを受ける。まだ送っていない。
  *
+ * @remarks
+ * 初めての送信なら、打った中身は控えに無いので捨てません。送り直しなら、控えから開け直せるので捨てます。
+ *
  * @param screen - いまの画面
  * @returns 次の状態と、行うこと
  */
@@ -638,7 +659,11 @@ function onWriteFailed(screen: HeldScreen): HeldStep {
 
   return [
     enter(advanced(screen), "unverifiable"),
-    [{ type: "return-slot" }, { type: "drop-content" }, { type: "show-unsent" }],
+    [
+      { type: "return-slot" },
+      ...(screen.round > 1 ? [{ type: "drop-content" } as const] : []),
+      { type: "show-unsent" },
+    ],
   ];
 }
 

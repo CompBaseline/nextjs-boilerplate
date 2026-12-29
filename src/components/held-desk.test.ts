@@ -242,7 +242,7 @@ describe("createHeldDesk", () => {
     expect(view().state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
   });
 
-  it("控えを置けなければ送らず、確かめ直すと送れる状態へ戻る", async () => {
+  it("初めての送信の控えを置けなければ送らず、欄は変えない。確かめ直すと送れる", async () => {
     const unit = openTab();
     unit.tab.isWritable = false;
     const { desk, view, press } = unit.show();
@@ -253,12 +253,36 @@ describe("createHeldDesk", () => {
     expect(deliver).not.toHaveBeenCalled();
     expect(view()).toMatchObject({
       phase: "unverifiable",
+      fill: null,
       state: { status: "error", formError: expect.stringContaining("控えを置けなかった") },
     });
 
+    unit.tab.isWritable = true;
     await desk.recheck(press());
 
-    expect(view()).toMatchObject({ phase: "clear", state: { status: "idle" } });
+    expect(view()).toMatchObject({ phase: "clear", fill: null, state: { status: "idle" } });
+
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("送り直しの回を増やせなければ送らず、中身を捨てる。確かめ直すと控えから開く", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.send(CONTENT, 0, replying(UNAVAILABLE));
+    unit.tab.isWritable = false;
+    const deliver = replying(SUCCESS);
+
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(view()).toMatchObject({ phase: "unverifiable", fill: { content: null } });
+
+    unit.open.mockResolvedValueOnce(OPENED);
+    await desk.recheck(press());
+
+    expect(view()).toMatchObject({ phase: "restored", fill: { content: EARLIER } });
   });
 
   it("保存の仕組みが読めなければ、送らない", async () => {

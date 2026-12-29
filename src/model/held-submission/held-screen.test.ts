@@ -84,6 +84,7 @@ const CALM = {
   ほかの回: "飛んでいない",
   順番: "空き",
   この画面の同じ封の送信: "無い",
+  何回目の送信: "送り直し",
   戻した中身: "無い",
   知らせていない成立: "無い",
 };
@@ -109,6 +110,7 @@ const CONDITIONS: Readonly<Record<Condition, readonly string[]>> = {
   ほかの回: ["飛んでいない", "飛んでいる"],
   順番: ["空き", "取られている"],
   この画面の同じ封の送信: ["無い", "飛んでいる"],
+  何回目の送信: ["送り直し", "初めて"],
   戻した中身: ["無い", "ある"],
   知らせていない成立: ["無い", "ある"],
 };
@@ -147,13 +149,14 @@ const pairs = [...new Set(rows.map(({ phase, event }) => `${phase} | ${event}`))
 const variedFor = (phase: string, event: string): readonly Condition[] => [
   "保存値",
   "知らせていない成立",
-  ...(["無し", "預けている", "送っている", "戻した"].includes(phase)
+  ...(["無し", "預けている", "送っている", "戻した", "確かめられない"].includes(phase)
     ? (["戻した中身"] as const)
     : []),
   ...(/^(確かめ|封|押す):/.test(event) ? (["番号"] as const) : []),
   ...(event.startsWith("送信:")
     ? (["封", "画面の回", "送った時の組", "送った時の単位", "ほかの回"] as const)
     : []),
+  ...(event === "保存の失敗:置く・回を増やす" ? (["何回目の送信"] as const) : []),
   ...(event === "保存の失敗:成立の後に消す" ? (["封"] as const) : []),
   ...(event === "押す:送る" ? (["順番", "この画面の同じ封の送信"] as const) : []),
 ];
@@ -234,12 +237,13 @@ const play = (phaseName: string, eventName: string, scene: Scene) => {
   if (phase === undefined) throw new Error(`知らない状態: ${phaseName}`);
   const handlesSeal = ["checking", "sending", "restored", "uncleared"].includes(phase);
   const seal = "mine";
+  const lastRound = scene.何回目の送信 === "初めて" ? 1 : 3;
   const screen: HeldScreen = {
     phase,
     revision: REVISION,
     pair: PAIR,
     seal: handlesSeal ? seal : null,
-    round: handlesSeal && scene.画面の回 !== "開け直して未設定" ? 3 : 0,
+    round: handlesSeal && scene.画面の回 !== "開け直して未設定" ? lastRound : 0,
     keepsContent: scene.戻した中身 === "ある",
   };
   const stored = storedAs(scene.保存値, seal);
