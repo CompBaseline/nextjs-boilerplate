@@ -61,11 +61,12 @@ describe("readDeclarations", () => {
 
   it("関数呼び出しの中の `#` は、コメントの始まりと読まない", () => {
     const { expanded } = readDeclarations([
-      "A := $(subst #,,$(X)) # $(Y)\nB := $(strip $(subst #,,$(Z)))",
+      "A := $(subst #,,$(X)) # $(Y)\nB := $(strip $(subst #,,$(Z)))\nC := $(shell (echo a) #$(W)) # $(V)",
     ]);
 
     expect(expanded.get("A")).toEqual(["X"]);
     expect(expanded.get("B")).toEqual(["Z"]);
+    expect(expanded.get("C")).toEqual(["W"]);
   });
 
   // ----- 異常系 -----

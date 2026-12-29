@@ -39,14 +39,8 @@ const ASSIGNMENT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[
  */
 const EXPORT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*export[ \t]+([^:?+!=]+)/;
 
-/**
- * コメントと、その手前。`\#` と、関数呼び出しの中の `#` は文字として読む。
- *
- * @remarks
- * 括弧を読み切れない行はコメントを残します。残せば余分に報告し、消せば違反を見逃すためです。
- */
-const COMMENT =
-  /^((?:\\.|\$[({](?:[^(){}]|[({](?:[^(){}]|[({][^(){}]*[)}])*[)}])*[)}]|(?!\$[({])[^#\\])*)#.*$/;
+/** コメントの始まりを決める字句。`\` は次の 1 字と組で読む。 */
+const COMMENT_TOKEN = /\\.|\$[({]|[(){}#]/g;
 
 /**
  * 引数を取らない変数の展開。`$(NAME)` と `${NAME}` の両方。
@@ -93,6 +87,27 @@ export interface BareExpansion {
 }
 
 /**
+ * 行の終わりのコメントを除く。`\#` と、関数呼び出しの中の `#` は文字として残す。
+ *
+ * @remarks
+ * 括弧を読み切れない行はコメントを残します。残せば余分に報告し、消せば違反を見逃すためです。
+ *
+ * @param line - 見る行。
+ * @returns コメントを除いた行。
+ */
+function withoutComment(line: string): string {
+  let depth = 0;
+
+  for (const { 0: token, index } of line.matchAll(COMMENT_TOKEN)) {
+    if (token === "#" && depth === 0) return line.slice(0, index);
+    if (token.startsWith("$") || (depth > 0 && "({".includes(token))) depth += 1;
+    else if (depth > 0 && ")}".includes(token)) depth -= 1;
+  }
+
+  return line;
+}
+
+/**
  * 値がそのまま残る変数の展開だけを取り出す。
  *
  * @param text - 見る文字列。
@@ -117,7 +132,7 @@ export function readDeclarations(sources: readonly string[]): Declarations {
 
   for (const source of sources) {
     for (const written of source.replaceAll("\\\n", " ").split("\n")) {
-      const line = written.replace(COMMENT, "$1");
+      const line = withoutComment(written);
       const name = ASSIGNMENT.exec(line)?.[1];
 
       if (name !== undefined) {
