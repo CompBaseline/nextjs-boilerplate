@@ -72,7 +72,7 @@ describe("CartHeaderDrawer", () => {
     expect(within(dialog).getByRole("link", { name: "購入手続きへ" })).toHaveFocus();
   });
 
-  it("購入できる商品が無いときは、次の Tab で「カートを見る」に着く", async () => {
+  it("明細はあっても購入できる商品が無いときは、次の Tab で「カートを見る」に着く", async () => {
     const user = userEvent.setup();
 
     render(<CartHeaderDrawer cart={CART_WITHOUT_PURCHASABLE} />);

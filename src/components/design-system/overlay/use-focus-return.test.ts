@@ -43,24 +43,57 @@ describe("useFocusReturn", () => {
   it("開いたときの要素が消えていたら、開いた時点で focus できた最も近い祖先へ戻す", () => {
     const { invoker, region } = mountInvoker();
     const { result } = renderHook(() => useFocusReturn({}));
+    const closing = autoFocusEvent();
 
     result.current.onOpenAutoFocus(autoFocusEvent());
     invoker.remove();
-    result.current.onCloseAutoFocus(autoFocusEvent());
+    result.current.onCloseAutoFocus(closing);
 
     expect(region).toHaveFocus();
+    expect(closing.defaultPrevented).toBe(true);
   });
 
-  it("開いたときの操作が押せなくなっていたら、開いた時点で focus できた最も近い祖先へ戻す", () => {
+  it("開いたときの要素が disabled になっていたら、開いた時点で focus できた最も近い祖先へ戻す", () => {
     const { invoker, region } = mountInvoker();
+    const { result } = renderHook(() => useFocusReturn({}));
+    const closing = autoFocusEvent();
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.blur();
+    invoker.disabled = true;
+    result.current.onCloseAutoFocus(closing);
+
+    expect(region).toHaveFocus();
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it("開いたときの要素も祖先も focus を受けられなければ、既定の戻し先に任せる", () => {
+    const { invoker, region } = mountInvoker();
+    const { result } = renderHook(() => useFocusReturn({}));
+    const closing = autoFocusEvent();
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.blur();
+    invoker.disabled = true;
+    region.removeAttribute("tabindex");
+    result.current.onCloseAutoFocus(closing);
+
+    expect(closing.defaultPrevented).toBe(false);
+    expect(document.body).toHaveFocus();
+  });
+
+  it("開いたときの要素が focus を別の要素へ渡したら、渡した先に残す", () => {
+    const { invoker } = mountInvoker();
+    const handedTo = document.createElement("button");
+    document.body.append(handedTo);
     const { result } = renderHook(() => useFocusReturn({}));
 
     result.current.onOpenAutoFocus(autoFocusEvent());
-    invoker.disabled = true;
     invoker.blur();
+    invoker.addEventListener("focus", () => handedTo.focus());
     result.current.onCloseAutoFocus(autoFocusEvent());
 
-    expect(region).toHaveFocus();
+    expect(handedTo).toHaveFocus();
   });
 
   it("開いたときの要素も祖先も消えていたら、既定の戻し先に任せる", () => {

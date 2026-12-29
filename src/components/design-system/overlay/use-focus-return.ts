@@ -40,13 +40,15 @@ function focusReturnFrom(element: Element | null): FocusReturn | null {
  * 記録した戻し先のうち、focus を受けられる最初のものへ focus を移す。
  *
  * @param focusReturn - 開いたときに記録した戻し先
- * @returns focus を移せたか。文書から消えた要素と、押せなくなった操作は focus を受けない
+ * @returns focus を移せたか。受けた要素が別の要素へ渡した場合も、移せたとみなす
  */
 function moveFocusBack(focusReturn: FocusReturn): boolean {
   return [focusReturn.invoker, focusReturn.fallback].some((candidate) => {
+    const before = document.activeElement;
+
     candidate?.focus();
 
-    return candidate !== null && candidate === document.activeElement;
+    return document.activeElement !== before || candidate === before;
   });
 }
 

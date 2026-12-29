@@ -41,7 +41,6 @@ export function CartHeaderDrawer({ cart }: CartHeaderDrawerProps) {
   const isOpen = useCartStore((state) => state.isOpen);
   const setOpen = useCartStore((state) => state.setOpen);
   const surfaceRef = useRef<HTMLDivElement>(null);
-  // 既定の行き先はリンクを飛ばすので、任せると「購入手続きへ」を通り過ぎる。
   const focusSurface = useCallback((event: Event) => {
     event.preventDefault();
     surfaceRef.current?.focus();
