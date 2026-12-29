@@ -1139,6 +1139,7 @@ describe("呼ばれる側の workflow", () => {
       `vrt-shard-\${{ matrix.shard }}`,
       "vrt-verified",
     ]);
+    expect(uploads.at(-1)?.with?.["retention-days"]).toBe(30);
     expect(step("gather", shard)).toMatchObject({
       if: "always()",
       env: {
