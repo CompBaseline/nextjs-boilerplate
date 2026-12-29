@@ -2,7 +2,11 @@
 //
 // 出どころは compose-spec の schema/compose-spec.json（commit 6b3a2a93e、2026-11-17）。compose に書ける
 // 場所が増えたら、schema で `image` と、利用者が名前を付けるマッピングを確かめて足す。
-import { keysOf, namesOf, REFERENCE, type YamlQuery } from "../lib/yaml-values.js";
+import { keysOf, namesOf, referenceIn } from "../lib/yaml-shapes.js";
+import type { YamlQuery } from "../lib/yaml-values.js";
+
+/** `image` に書く参照の、書き方の名前。 */
+export const IMAGE_NOTATION = "image";
 
 /** 割り当てる装置。 */
 const DEVICE = keysOf({ options: null });
@@ -16,7 +20,7 @@ const CONTAINER = {
   environment: null,
   extra_hosts: null,
   gpus: DEVICE,
-  image: REFERENCE,
+  image: referenceIn(IMAGE_NOTATION),
   labels: null,
   logging: keysOf({ options: null }),
   models: null,

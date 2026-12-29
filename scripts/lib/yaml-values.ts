@@ -16,6 +16,15 @@ import {
   visit,
 } from "yaml";
 
+import {
+  HARMLESS,
+  isLeaf,
+  isNames,
+  shapeUnder,
+  type YamlLeaf,
+  type YamlShape,
+  type YamlVerdict,
+} from "./yaml-shapes.js";
 import { refusedAt } from "./yaml-source.js";
 
 /** あるキーに書かれた値 1 つ。 */
@@ -28,8 +37,10 @@ export type YamlValue = {
   readonly value: string | undefined;
   /** 参照の場所と決まっていない所に書かれているか。値が読めても、参照かどうかは分からない。 */
   readonly misplaced: boolean;
-  /** 値を読めない理由が決まっているときの、書いた人への直し方。 */
-  readonly advice?: string;
+  /** 参照の書き方の名前。参照と決まっていなければ `undefined` */
+  readonly notation?: string | undefined;
+  /** 値を読めないか、書いてはいけない理由が決まっているときの、書いた人への直し方。 */
+  readonly advice?: string | undefined;
 };
 
 /** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
@@ -60,33 +71,9 @@ function offsetOfNode(node: unknown): number {
   return node.range[0];
 }
 
-/** その場所に書かれた値が、参照であること。 */
-export const REFERENCE = "reference";
-
-/**
- * YAML の、ある場所に置かれるものの形。並びの中身は、並びと同じ形として読む。
- *
- * キーの意味は、名前だけでは決まらない。同じ `networks` でも、設定の項目のこともあれば、利用者が
- * サービスに付けた名前のこともある。どの場所のキーかで読み分ける。
- */
-export type YamlShape =
-  | typeof REFERENCE
-  | {
-      /** 直下のキーが、定義の決めた項目である。 */
-      readonly kind: "keys";
-      /** 項目ごとの中身の形。`null` の中に参照は無い。書かれていない項目は、参照があるかを決められない。 */
-      readonly keys: ReadonlyMap<string, YamlShape | null>;
-    }
-  | {
-      /** 直下のキーが、利用者の付けた名前である。 */
-      readonly kind: "names";
-      /** 名前ごとの中身の形。 */
-      readonly each: YamlShape;
-    };
-
-/** どのキーを、どこから集めるか。 */
+/** 何を、どこから集めるか。 */
 export type YamlQuery = {
-  /** 集めるキー。 */
+  /** 知らない場所に書かれていれば、参照かどうかを決められないと示すキー。 */
   readonly key: string;
   /** どの場所にも書ける、読まれない項目か。その中は見ない。 */
   readonly isExtension: (name: string) => boolean;
@@ -94,50 +81,37 @@ export type YamlQuery = {
   readonly root: YamlShape;
 };
 
-/**
- * 直下のキーが、定義の決めた項目である場所の形を作る。
- *
- * @param keys - 項目ごとの中身の形。`null` の中に参照は無い
- * @returns 形
- */
-export function keysOf(keys: Readonly<Record<string, YamlShape | null>>): YamlShape {
-  return { kind: "keys", keys: new Map(Object.entries(keys)) };
-}
-
-/**
- * 直下のキーが、利用者の付けた名前である場所の形を作る。
- *
- * @param each - 名前ごとの中身の形
- * @returns 形
- */
-export function namesOf(each: YamlShape): YamlShape {
-  return { kind: "names", each };
-}
-
-/** 項目を知らない場所の形。 */
-const UNKNOWN: YamlShape = keysOf({});
-
 /** 見る node と、それが置かれた場所の形。参照の無い場所なら `null`。 */
 type Place = {
   readonly node: unknown;
   readonly shape: YamlShape | null;
 };
 
-/** 集めるキー 1 つと、そこが参照の場所か。 */
-type Found = {
+/** 場所に書かれたものの読み方。`undecided` は、参照の場所か決められないこと。 */
+type Use = YamlVerdict | { readonly kind: "undecided" };
+
+const UNDECIDED: Use = { kind: "undecided" };
+
+/** 場所に書かれたもの 1 つ。 */
+type Entry = {
+  /** 位置を示す node。マッピングの中ならキー、並びの中なら要素。 */
   readonly key: unknown;
+  readonly name: string;
   readonly value: unknown;
-  /** 参照の場所なら `reference`、参照の無い場所なら `ignored`、決められなければ `unknown`。 */
-  readonly use: "reference" | "ignored" | "unknown";
+  /** 値の置かれた場所の形。 */
+  readonly shape: YamlShape | null;
 };
 
+/** 読んだもの 1 つと、その読み方。 */
+type Found = Pick<Entry, "key" | "value"> & { readonly use: Use };
+
 /**
- * 指定したキーに書かれた値を、書き方を問わずに集める。
+ * 参照と、書いてはいけないものを、書き方を問わずに集める。
  *
  * @remarks
  * 参照の場所に書かれた値と、参照の場所か決められない値（`misplaced`）を返します。参照の無い場所に
  * 書かれた値は返しません。1 つの定義が違う場所の両方から使われ、参照かどうかが食い違うときは、
- * 決められない値とします。
+ * 決められない値とします。書いてはいけない場所のものは、値の読めない 1 件として、直し方を添えて返します。
  *
  * YAML として読めなければ、その位置を値の読めない 1 件として返します。0 件に寄せると、壊れた定義が
  * 「参照なし」として通ります。文字列でない値も、読めない値として返します。
@@ -150,7 +124,7 @@ type Found = {
  * 読み違えて、使われる値を落とすより安全です。
  *
  * @param source - YAML の本文
- * @param query - 集めるキーと、文書の形
+ * @param query - 集めるものと、文書の形
  * @returns 値。行の順
  */
 export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
@@ -162,31 +136,59 @@ export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
     return [{ line, value: undefined, misplaced: false, ...broken }];
   }
 
-  const uses = new Map<unknown, Set<Found["use"]>>();
-  const values = new Map<unknown, unknown>();
+  const uses = new Map<unknown, Found>();
 
-  for (const { key, value, use } of foundIn(doc, query)) {
-    uses.set(key, (uses.get(key) ?? new Set()).add(use));
-    values.set(key, value);
+  for (const found of foundIn(doc, query)) {
+    const known = uses.get(found.key);
+    uses.set(
+      found.key,
+      known === undefined ? found : { ...known, use: merged(known.use, found.use) },
+    );
   }
 
-  return [...uses]
-    .filter(([, kinds]) => kinds.size > 1 || !kinds.has("ignored"))
-    .map(([key, kinds]) => ({
+  return [...uses.values()]
+    .filter(({ use }) => use.kind !== "harmless")
+    .map(({ key, value, use }) => ({
       line: lineOfNode(lineCounter, key),
       offset: offsetOfNode(key),
-      value: textOf(values.get(key)),
-      misplaced: kinds.size > 1 || kinds.has("unknown"),
+      value: use.kind === "refused" ? undefined : textOf(value),
+      misplaced: use.kind === "undecided",
+      notation: notationOf(use),
+      advice: use.kind === "refused" ? use.advice : undefined,
     }))
     .sort((a, b) => a.offset - b.offset);
 }
 
 /**
- * 定義を根からたどり、集めるキーを、使われた場所ごとに並べる。
+ * 同じものが違う場所の両方で使われたときの、読み方を決める。
+ *
+ * @param one - 片方の場所での読み方
+ * @param other - もう片方の場所での読み方
+ * @returns どちらかで書いてはいけないなら、その読み方。食い違えば、決められないこと
+ */
+function merged(one: Use, other: Use): Use {
+  if (one.kind === "refused") return one;
+  if (other.kind === "refused") return other;
+
+  return one.kind === other.kind && notationOf(one) === notationOf(other) ? one : UNDECIDED;
+}
+
+/**
+ * 参照の書き方の名前を返す。
+ *
+ * @param use - 読み方
+ * @returns 名前。参照でなければ `undefined`
+ */
+function notationOf(use: Use): string | undefined {
+  return use.kind === "reference" ? use.notation : undefined;
+}
+
+/**
+ * 定義を根からたどり、書かれたものの読み方を、使われた場所ごとに並べる。
  *
  * @param doc - 読んだ文書
- * @param query - 集めるキーと、文書の形
- * @returns 見つけたキー。同じキーが、違う場所の分だけ並びうる
+ * @param query - 集めるものと、文書の形
+ * @returns 読んだもの。同じものが、違う場所の分だけ並びうる
  */
 function foundIn(doc: Document, query: YamlQuery): Found[] {
   const found: Found[] = [];
@@ -201,7 +203,7 @@ function foundIn(doc: Document, query: YamlQuery): Found[] {
     if (shapes.has(shape)) continue;
 
     seen.set(node, shapes.add(shape));
-    found.push(...keysNamed(doc, { node, shape }, query.key));
+    found.push(...usesIn(entriesOf(doc, { node, shape }), { node, shape }, query.key));
     places.push(...placesUnder(doc, { node, shape }, query));
   }
 
@@ -277,46 +279,84 @@ function isMergeable(doc: Document, value: unknown): boolean {
 }
 
 /**
- * マッピングの直下から、集めるキーを取り出す。
+ * マッピングか並びの直下に書かれたものを並べる。
  *
  * @param doc - node を持つ定義
  * @param place - 見る場所
- * @param name - 集めるキー
- * @returns 見つけたキー。利用者がマッピングや並びに付けた名前は含まない
+ * @returns 書かれたもの。取り込む `<<` は含まない
  */
-function keysNamed(doc: Document, { node, shape }: Place, name: string): Found[] {
+function entriesOf(doc: Document, { node, shape }: Place): Entry[] {
+  if (isSeq(node)) {
+    return node.items.map((item) => ({
+      key: item,
+      name: "",
+      value: resolveAlias(doc, item),
+      shape,
+    }));
+  }
   if (!isMap(node)) return [];
 
   return node.items
-    .filter(({ key }) => keyName(resolveAlias(doc, key)) === name)
-    .map(({ key, value }) => ({
-      key,
-      value: resolveAlias(doc, value),
-      use: useOf(shapeUnder(shape, name)),
-    }))
-    .filter(({ value }) => !isNames(shape) || !isCollection(value));
+    .filter(({ key }) => !isMergeKey(key))
+    .map(({ key, value }) => {
+      const name = keyName(resolveAlias(doc, key));
+
+      return { key, name, value: resolveAlias(doc, value), shape: shapeUnder(shape, name) };
+    });
 }
 
 /**
- * 集めるキーの中身の形から、そこが参照の場所かを決める。
+ * 書かれたものを、場所の形に沿って読む。
  *
- * @param shape - 中身の形
- * @returns 参照の場所か
+ * @param entries - 直下に書かれたもの
+ * @param place - それが置かれた場所
+ * @param key - 知らない場所に書かれていれば、決められないと示すキー
+ * @returns 読んだもの
  */
-function useOf(shape: YamlShape | null): Found["use"] {
-  if (shape === null) return "ignored";
+function usesIn(entries: readonly Entry[], place: Place, key: string): Found[] {
+  // 値の場所に並びが書かれていれば、並びのまま 1 件と数えてある。
+  if (isSeq(place.node) && isLeaf(place.shape)) return [];
 
-  return shape === REFERENCE ? "reference" : "unknown";
+  return entries.map((entry) => ({
+    key: entry.key,
+    value: entry.value,
+    use: useOf(entry, isNames(place.shape), key),
+  }));
 }
 
 /**
- * 直下のキーが、利用者の付けた名前である場所か。
+ * 書かれたもの 1 つの読み方を決める。
  *
- * @param shape - 場所の形
- * @returns 名前の場所なら真
+ * @remarks
+ * 読むところの無いものも、参照ではないと答えます。同じものが参照の場所でも使われていれば、
+ * 食い違いとして分かるようにするためです。
+ *
+ * @param entry - 書かれたもの
+ * @param isNamed - キーが、利用者の付けた名前か
+ * @param key - 知らない場所に書かれていれば、決められないと示すキー
+ * @returns 読み方
  */
-function isNames(shape: YamlShape | null): boolean {
-  return shape !== null && shape !== REFERENCE && shape.kind === "names";
+function useOf({ name, value, shape }: Entry, isNamed: boolean, key: string): Use {
+  const leaf = leafFor(shape, value);
+
+  if (leaf !== undefined) return leaf({ name, value: textOf(value), plain: plainOf(value) });
+  if (shape === null || name !== key) return HARMLESS;
+
+  return isNamed && isCollection(value) ? HARMLESS : UNDECIDED;
+}
+
+/**
+ * 値の読み方を、場所の形から取り出す。
+ *
+ * @param shape - 値の置かれた場所の形
+ * @param value - 値の node
+ * @returns 読み方。その場所の値を読まないなら `undefined`
+ */
+function leafFor(shape: YamlShape | null, value: unknown): YamlLeaf | undefined {
+  if (shape === null) return undefined;
+  if (isLeaf(shape)) return shape;
+
+  return isScalar(value) && value.value !== null ? shape.scalar : undefined;
 }
 
 /**
@@ -352,23 +392,6 @@ function placesUnder(doc: Document, { node, shape }: Place, query: YamlQuery): P
       node: value,
       shape: isMergeKey(key) ? shape : shapeUnder(shape, name),
     }));
-}
-
-/**
- * キーの中身の形を返す。
- *
- * @param shape - キーが置かれた場所の形
- * @param name - キーの名前
- * @returns 中身の形。参照の無い場所なら `null`
- */
-function shapeUnder(shape: YamlShape | null, name: string): YamlShape | null {
-  if (shape === null) return null;
-  if (shape === REFERENCE) return UNKNOWN;
-  if (shape.kind === "names") return shape.each;
-
-  const child = shape.keys.get(name);
-
-  return child === undefined ? UNKNOWN : child;
 }
 
 /**
@@ -418,4 +441,14 @@ function isMergeKey(key: unknown): boolean {
  */
 function textOf(node: unknown): string | undefined {
   return isScalar(node) && typeof node.value === "string" ? node.value : undefined;
+}
+
+/**
+ * 引用符の無い値の、書かれた綴りを返す。
+ *
+ * @param node - 値の node
+ * @returns 綴り。引用符があるか、マッピングや並びなら `undefined`
+ */
+function plainOf(node: unknown): string | undefined {
+  return isScalar(node) && node.type === Scalar.PLAIN ? node.source : undefined;
 }

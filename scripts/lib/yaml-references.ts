@@ -12,6 +12,16 @@ export type ReferenceReading = {
   readonly unread: readonly YamlValue[];
 };
 
+/** 参照の書き方 1 つと、その行の読み方。 */
+export type ReferenceNotation = {
+  /** 書き方の名前。{@link YamlValue} の `notation` と比べる。 */
+  readonly name: string;
+  /** 参照の行を捕まえる、`g` 付きのパターンを作る。`lastIndex` を持ち越さないよう、読むたびに作る。 */
+  readonly pattern: () => RegExp;
+  /** 一致から、YAML の値に当たる文字列を組む。固定できない値なら `undefined` を返す。 */
+  readonly textOf: (match: RegExpExecArray) => string | undefined;
+};
+
 /**
  * 行のパターンの一致を、YAML として読んだ参照と突き合わせる。
  *
@@ -20,30 +30,33 @@ export type ReferenceReading = {
  * 挙げます。
  *
  * @param data - 対象ファイルの内容
- * @param pattern - 参照の行を捕まえる、`g` 付きのパターン
+ * @param notations - 書き換えられる書き方
  * @param references - YAML として読んだ参照
- * @param textOf - 一致から、YAML の値に当たる文字列を組む。固定できない値なら `undefined` を返す
  * @returns 読めた一致と、読めていない参照
  */
 export function readReferences(
   data: string,
-  pattern: RegExp,
+  notations: readonly ReferenceNotation[],
   references: readonly YamlValue[],
-  textOf: (match: RegExpExecArray) => string | undefined,
 ): ReferenceReading {
   const used = new Set<YamlValue>();
-  const read = [...data.matchAll(pattern)].filter((match) => {
-    const text = textOf(match);
-    const reference = references.find(
-      ({ misplaced, offset, value }) =>
-        !misplaced && value !== undefined && value === text && isWithin(match, offset),
-    );
-    if (reference !== undefined) used.add(reference);
+  const read = notations.flatMap(({ name, pattern, textOf }) =>
+    [...data.matchAll(pattern())].filter((match) => {
+      const text = textOf(match);
+      const reference = references.find(
+        ({ notation, offset, value }) =>
+          notation === name && value !== undefined && value === text && isWithin(match, offset),
+      );
+      if (reference !== undefined) used.add(reference);
 
-    return reference !== undefined;
-  });
+      return reference !== undefined;
+    }),
+  );
 
-  return { read, unread: references.filter((reference) => !used.has(reference)) };
+  return {
+    read: read.sort((a, b) => a.index - b.index),
+    unread: references.filter((reference) => !used.has(reference)),
+  };
 }
 
 /**
@@ -75,6 +88,7 @@ function isWithin(match: RegExpExecArray, offset: number): boolean {
  * @param matches - 置き換える一致。書かれた順
  * @param rewrite - 一致に代わる文字列を返す
  * @returns 置き換えた内容
+ * @throws 一致が、書かれた順に並んでいないか、重なっているとき
  */
 export function rewriteMatches(
   data: string,
@@ -85,6 +99,8 @@ export function rewriteMatches(
   let end = 0;
 
   for (const match of matches) {
+    if (match.index < end) throw new Error("置き換える範囲が、重なっているか、順に並んでいません");
+
     parts.push(data.slice(end, match.index), rewrite(match));
     end = match.index + match[0].length;
   }

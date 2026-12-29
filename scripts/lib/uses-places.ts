@@ -2,7 +2,13 @@
 //
 // 出どころは schemastore の github-workflow.json と github-action.json（2026-12-29 に参照。版の番号は
 // 無い）。GitHub に書ける場所が増えたら、schema で `uses` と、利用者が名前を付けるマッピングを確かめて足す。
-import { keysOf, namesOf, REFERENCE, type YamlQuery } from "./yaml-values.js";
+import { keysOf, namesOf, referenceIn } from "./yaml-shapes.js";
+import type { YamlQuery } from "./yaml-values.js";
+
+/** `uses` に書く参照の、書き方の名前。 */
+export const USES_NOTATION = "uses";
+
+const REFERENCE = referenceIn(USES_NOTATION);
 
 const STEP = keysOf({ env: null, uses: REFERENCE, with: null });
 

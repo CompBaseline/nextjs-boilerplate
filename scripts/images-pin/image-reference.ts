@@ -7,10 +7,10 @@
 import { actionDefinitions } from "../lib/action-definitions.js";
 import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/uses-places.js";
-import { misplacedAdvice, readReferences } from "../lib/yaml-references.js";
+import { USES_NOTATION, USES_QUERY } from "../lib/uses-places.js";
+import { misplacedAdvice, type ReferenceNotation, readReferences } from "../lib/yaml-references.js";
 import { type YamlValue, yamlValues } from "../lib/yaml-values.js";
-import { COMPOSE_QUERY } from "./compose-places.js";
+import { COMPOSE_QUERY, IMAGE_NOTATION } from "./compose-places.js";
 import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
@@ -250,10 +250,12 @@ export function unparsedReferences(data: string, target: PinTarget): UnparsedRef
  * @returns 読んだ参照
  */
 function readCompose(data: string): PinReading {
-  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), {
-    scheme: "",
-    misplaced: MISPLACED_IMAGE,
-  });
+  return readYamlReferences(
+    data,
+    COMPOSE_NOTATIONS,
+    yamlValues(data, COMPOSE_QUERY),
+    MISPLACED_IMAGE,
+  );
 }
 
 /**
@@ -267,19 +269,31 @@ function readWorkflow(data: string): PinReading {
     ({ misplaced, value }) => misplaced || value === undefined || value.startsWith(DOCKER_SCHEME),
   );
 
-  return readYamlReferences(data, usesDockerPattern(), references, {
-    scheme: DOCKER_SCHEME,
-    misplaced: MISPLACED_USES,
-  });
+  return readYamlReferences(data, WORKFLOW_NOTATIONS, references, MISPLACED_USES);
 }
 
-/** YAML に書く参照の、書き方ごとの違い。 */
-type YamlNotation = {
-  /** 値のうち、パターンの第 2 群より前に付く部分。 */
-  readonly scheme: string;
-  /** 参照の場所か決められない値への説明と直し方。 */
-  readonly misplaced: string;
-};
+/**
+ * YAML に書く参照の、書き方 1 つを組む。
+ *
+ * @param name - 書き方の名前
+ * @param pattern - 参照の行のパターン。第 2 群が参照
+ * @param scheme - 値のうち、第 2 群より前に付く部分
+ * @returns 書き方
+ */
+function notationOf(name: string, pattern: () => RegExp, scheme: string): ReferenceNotation {
+  return {
+    name,
+    pattern,
+    textOf: (match) => {
+      const reference = groupAt(match, 2);
+
+      return parseRef(reference) === null ? undefined : `${scheme}${reference}`;
+    },
+  };
+}
+
+const COMPOSE_NOTATIONS = [notationOf(IMAGE_NOTATION, composeImagePattern, "")];
+const WORKFLOW_NOTATIONS = [notationOf(USES_NOTATION, usesDockerPattern, DOCKER_SCHEME)];
 
 const MISPLACED_IMAGE = misplacedAdvice("image", "scripts/images-pin/compose-places.ts");
 const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
@@ -294,22 +308,18 @@ const UNREADABLE =
  * 数えます。
  *
  * @param data - 対象ファイルの内容
- * @param pattern - 参照行のパターン
+ * @param notations - 書き換えられる書き方
  * @param references - YAML として読んだ参照
- * @param notation - 参照の書き方
+ * @param misplacedText - 参照の場所か決められない値への説明と直し方
  * @returns 読んだ参照
  */
 function readYamlReferences(
   data: string,
-  pattern: RegExp,
+  notations: readonly ReferenceNotation[],
   references: readonly YamlValue[],
-  notation: YamlNotation,
+  misplacedText: string,
 ): PinReading {
-  const { read, unread } = readReferences(data, pattern, references, (match) => {
-    const reference = groupAt(match, 2);
-
-    return parseRef(reference) === null ? undefined : `${notation.scheme}${reference}`;
-  });
+  const { read, unread } = readReferences(data, notations, references);
 
   const broken = references.find(({ misplaced, value }) => misplaced || value === undefined);
 
@@ -317,11 +327,11 @@ function readYamlReferences(
     matches: read,
     unparsed: unread.map(({ line, misplaced, advice }) => ({
       line,
-      advice: misplaced ? notation.misplaced : advice,
+      advice: misplaced ? misplacedText : advice,
     })),
     broken: broken && {
       line: broken.line,
-      reason: broken.misplaced ? notation.misplaced : (broken.advice ?? UNREADABLE),
+      reason: broken.misplaced ? misplacedText : (broken.advice ?? UNREADABLE),
     },
   };
 }

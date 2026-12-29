@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import { lineNumberAt, misplacedAdvice, readReferences, rewriteMatches } from "./yaml-references";
+import {
+  lineNumberAt,
+  misplacedAdvice,
+  type ReferenceNotation,
+  readReferences,
+  rewriteMatches,
+} from "./yaml-references";
 import type { YamlValue } from "./yaml-values";
 
 /** `uses: <値>` の行を捕まえる。 */
 const pattern = (): RegExp => /^([ \t]*uses: )(\S+)$/gm;
 
-/** 一致した値をそのまま返す。 */
-const textOf = (match: RegExpExecArray): string | undefined => match[2];
+/** 一致した値をそのまま参照と読む書き方。 */
+const USES: ReferenceNotation = { name: "uses", pattern, textOf: (match) => match[2] };
 
 /** 参照 1 件を組む。行番号は突き合わせに使わない。 */
 const at = (offset: number, value: string | undefined, misplaced = false): YamlValue => ({
   line: 1,
   misplaced,
+  notation: misplaced ? undefined : "uses",
   offset,
   value,
 });
@@ -22,7 +29,7 @@ describe("readReferences", () => {
   it("範囲の中に同じ値の参照がある一致だけを、書かれた順に読む", () => {
     const data = "uses: a\nuses: b\nuses: c\n";
 
-    const { read, unread } = readReferences(data, pattern(), [at(16, "c"), at(0, "a")], textOf);
+    const { read, unread } = readReferences(data, [USES], [at(16, "c"), at(0, "a")]);
 
     expect(read.map(({ index, 2: value }) => [index, value])).toEqual([
       [0, "a"],
@@ -32,11 +39,29 @@ describe("readReferences", () => {
   });
 
   it("字下げのある一致も、キーの位置で読む", () => {
-    expect(readReferences("  uses: a\n", pattern(), [at(2, "a")], textOf).read).toHaveLength(1);
+    expect(readReferences("  uses: a\n", [USES], [at(2, "a")]).read).toHaveLength(1);
   });
 
   it("参照が無ければ、一致があっても何も読まない", () => {
-    expect(readReferences("uses: a\n", pattern(), [], textOf)).toEqual({ read: [], unread: [] });
+    expect(readReferences("uses: a\n", [USES], [])).toEqual({ read: [], unread: [] });
+  });
+
+  it("書き方が複数あっても、それぞれの行を書かれた順に読む", () => {
+    const image: ReferenceNotation = {
+      ...USES,
+      name: "image",
+      pattern: () => /^(image: )(\S+)$/gm,
+    };
+    const references = [at(0, "a"), { ...at(8, "b"), notation: "image" }, at(17, "c")];
+
+    const { read, unread } = readReferences(
+      "uses: a\nimage: b\nuses: c\n",
+      [image, USES],
+      references,
+    );
+
+    expect(read.map(({ index }) => index)).toEqual([0, 8, 17]);
+    expect(unread).toEqual([]);
   });
 
   // ----- 異常系 -----
@@ -46,8 +71,9 @@ describe("readReferences", () => {
     ["一致より後ろにある", at(15, "a")],
     ["値を読めない", at(8, undefined)],
     ["参照の場所か決められない", at(8, "a", true)],
+    ["書き方の違う", { ...at(8, "a"), notation: "image" }],
   ])("%s参照は、読めていない側に挙げ、一致も読まない", (_, reference) => {
-    expect(readReferences("name: x\nuses: a\n", pattern(), [reference], textOf)).toEqual({
+    expect(readReferences("name: x\nuses: a\n", [USES], [reference])).toEqual({
       read: [],
       unread: [reference],
     });
@@ -56,10 +82,12 @@ describe("readReferences", () => {
   it("固定できない値の一致は、同じ場所に参照があっても読まない", () => {
     const references = [at(0, "a"), at(0, undefined)];
 
-    expect(readReferences("uses: a\n", pattern(), references, () => undefined)).toEqual({
-      read: [],
-      unread: references,
-    });
+    expect(readReferences("uses: a\n", [{ ...USES, textOf: () => undefined }], references)).toEqual(
+      {
+        read: [],
+        unread: references,
+      },
+    );
   });
 });
 
@@ -95,6 +123,18 @@ describe("rewriteMatches", () => {
 
   it("一致が無ければ、内容をそのまま返す", () => {
     expect(rewriteMatches("a\n", [], () => "b")).toBe("a\n");
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["重なる", [0, 0]],
+    ["順に並んでいない", [1, 0]],
+  ])("一致が%sとき、書き換えずに落とす", (_, order) => {
+    const data = "uses: a\nuses: b\n";
+    const all = [...data.matchAll(pattern())];
+    const matches = order.map((position) => all[position]).filter((match) => match !== undefined);
+
+    expect(() => rewriteMatches(data, matches, () => "x")).toThrow("重なっているか");
   });
 });
 
