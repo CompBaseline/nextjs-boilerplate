@@ -272,6 +272,7 @@ export function createHeldDesk<T, TField extends string>({
       revision,
       outcomeOpen: phase === "restored" || (phase === "sending" && round > 1),
     });
+    /** 画面に、いまの様子を伝える。 */
     const notify = () => onChange(view);
     if (!(wasResting && phase === "resting")) {
       if (publish !== undefined) publish(notify);

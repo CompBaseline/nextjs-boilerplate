@@ -157,7 +157,9 @@ export function useHeldSubmission<T, TField extends string = string>({
   }
 
   useLayoutEffect(() => {
+    /** ページが隠れる前に、戻した内容を画面から消し終える。ブラウザーは、隠れた時の画面をそのまま取っておくため。 */
     const leavePage = () => flushSync(desk.leave);
+    /** 画面が見えたことを伝える。 */
     const appear = () => void desk.appear();
     appear();
     window.addEventListener("pagehide", leavePage);

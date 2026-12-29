@@ -53,6 +53,12 @@ export function campaignContentOf({
  */
 export function campaignValuesOf(content: HeldContent): CouponFormInputs<CampaignOwnField> {
   const formData = formDataOf(content);
+  /**
+   * 項目の値を文字列で読む。
+   *
+   * @param name - 項目の名前
+   * @returns 値。無ければ空の文字列
+   */
   const textOf = (name: string): string => {
     const value = formData.get(name);
 
