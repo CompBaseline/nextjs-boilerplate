@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useCallback, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -60,6 +61,25 @@ function DrawerFixture({
         </DrawerFooter>
       </DrawerContent>
     </Drawer>
+  );
+}
+
+function TriggerlessDrawerFixture() {
+  const [open, setOpen] = useState(false);
+  const openSurface = useCallback(() => setOpen(true), []);
+
+  return (
+    <>
+      <button onClick={openSurface} type="button">
+        一覧から開く
+      </button>
+      <Drawer onOpenChange={setOpen} open={open}>
+        <DrawerTrigger>補足を開く</DrawerTrigger>
+        <DrawerContent aria-describedby={undefined}>
+          <DrawerTitle>表示条件</DrawerTitle>
+        </DrawerContent>
+      </Drawer>
+    </>
   );
 }
 
@@ -200,6 +220,34 @@ describe("Drawer", () => {
     rerender(<DrawerFixture dismissible={false} open={false} />);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("開くと、内容の中の操作へ focus を移す", async () => {
+    render(<DrawerFixture />);
+
+    await userEvent.click(screen.getByRole("button", { name: "補足を開く" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "戻る" })).toHaveFocus());
+  });
+
+  it("内容に操作が無ければ、輪を描かない面そのものへ focus を移す", async () => {
+    render(<TriggerlessDrawerFixture />);
+
+    await userEvent.click(screen.getByRole("button", { name: "一覧から開く" }));
+
+    const content = screen.getByRole("dialog", { name: "表示条件" });
+
+    await waitFor(() => expect(content).toHaveFocus());
+    expect(content).toHaveClass("outline-hidden");
+  });
+
+  it("trigger の外から開いたときは、閉じると開いたときに focus があった要素へ戻す", async () => {
+    render(<TriggerlessDrawerFixture />);
+
+    await userEvent.click(screen.getByRole("button", { name: "一覧から開く" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "一覧から開く" })).toHaveFocus());
   });
 
   it("DrawerPortal と DrawerOverlay を明示した構成でも dialog を表示する", () => {

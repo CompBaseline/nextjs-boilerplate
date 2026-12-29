@@ -54,6 +54,20 @@ describe("CartHeaderDrawer", () => {
     expect(within(dialog).getByText("カート")).toBeVisible();
   });
 
+  it("開くと中身の面へ focus を移し、次の Tab で購入手続きへ進める", async () => {
+    const user = userEvent.setup();
+
+    render(<CartHeaderDrawer cart={CART} />);
+    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    await user.tab();
+
+    expect(within(dialog).getByRole("link", { name: "購入手続きへ" })).toHaveFocus();
+  });
+
   it("開いた中身に何点入っているかを添える", async () => {
     useCartStore.setState({ isOpen: true });
 
