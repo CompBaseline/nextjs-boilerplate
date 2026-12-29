@@ -27,6 +27,7 @@ import {
 import { toSafeReturnUrl } from "@/model/return-url";
 import { hasAllowedRole } from "@/model/session";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form"; // sample:line
+import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 /** 認証をやり直させる先。 */
 const LOGIN_PATH = "/login";
@@ -133,7 +134,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
     return finalize(
       request,
       OPEN_METHODS.has(request.method)
-        ? NextResponse.rewrite(new URL(MAINTENANCE_PATH, url))
+        ? NextResponse.rewrite(new URL(MAINTENANCE_PATH, url), withoutTurns(request))
         : new NextResponse(null, { status: STOPPED_STATUS }),
       url,
     );
@@ -268,6 +269,44 @@ function syncMeasurementId(request: NextRequest, response: NextResponse, url: UR
   });
 }
 
+/** 後段へ渡す要求から外す cookie。 */
+const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_TURN_COOKIE_NAME];
+
+/**
+ * 後段へ渡す要求から、ブラウザから読める乱数の cookie を外す。
+ *
+ * @remarks
+ * Next.js の `cookies()` は、要求に載っていた cookie を先に並べ、書いた値をその場所に入れて応答へ載せます。
+ * 乱数の cookie が要求に残っていると、session の cookie より先に返ることがあります。外せば、書いた順に返ります。
+ *
+ * ほかの cookie は、値を読み直さずに文字のまま残します。
+ *
+ * @param request - 受信した要求
+ * @returns 後段へ渡す要求の指定。外すものが無ければ undefined
+ */
+function withoutTurns(request: NextRequest): { request: { headers: Headers } } | undefined {
+  const pairs = request.headers.get("cookie")?.split(";") ?? [];
+  const kept = pairs.filter((pair) => {
+    const written = pair.replace(/^ +/, "");
+
+    return !TURN_COOKIE_NAMES.some((name) => written === name || written.startsWith(`${name}=`));
+  });
+
+  if (kept.length === pairs.length) {
+    return undefined;
+  }
+
+  const headers = new Headers(request.headers);
+
+  if (kept.length === 0) {
+    headers.delete("cookie");
+  } else {
+    headers.set("cookie", kept.join(";"));
+  }
+
+  return { request: { headers } };
+}
+
 /**
  * 許可した別 origin からの BFF への要求。preflight はここで答え、それ以外は CORS ヘッダを添える。
  *
@@ -343,7 +382,7 @@ async function authorize(request: NextRequest): Promise<NextResponse> {
   const allowed = allowedRolesFor(url.pathname);
 
   if (allowed === null || isServerActionCall(request)) {
-    return NextResponse.next();
+    return NextResponse.next(withoutTurns(request));
   }
 
   const sealed = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -359,7 +398,7 @@ async function authorize(request: NextRequest): Promise<NextResponse> {
   if (session.role === null) {
     // sample:replace-begin
     return url.pathname === "/onboarding"
-      ? NextResponse.next()
+      ? NextResponse.next(withoutTurns(request))
       : sendBack(request, new URL("/onboarding", url));
     // sample:replace-with
     // = return sendBack(request, new URL(LOGIN_PATH, url));
@@ -369,7 +408,7 @@ async function authorize(request: NextRequest): Promise<NextResponse> {
     return sendBack(request, new URL(FALLBACK_PATH, url));
   }
 
-  return NextResponse.next();
+  return NextResponse.next(withoutTurns(request));
 }
 
 /**
