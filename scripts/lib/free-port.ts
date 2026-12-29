@@ -2,8 +2,8 @@ import { connect, createServer } from "node:net";
 
 const PROBE_TIMEOUT = 1_000;
 
-// 手元のポートが空いているかを確かめる宛先。
-const LOOPBACK = ["127.0.0.1", "::1"] as const; // DevSkim: ignore DS162092
+/** この機械の中だけに届く宛先。ポートが空いているかは、この両方で確かめる。 */
+export const LOOPBACK = ["127.0.0.1", "::1"] as const; // DevSkim: ignore DS162092
 
 /**
  * ポートが空いているかを確かめ、塞がっていれば止める。
@@ -13,7 +13,7 @@ const LOOPBACK = ["127.0.0.1", "::1"] as const; // DevSkim: ignore DS162092
  * 成功し、`localhost` で開いたブラウザーは相手の側へ届くためである。
  *
  * @param port - 使おうとしているポート
- * @param knob - 空いている番号を渡す make の変数。文面に出す
+ * @param knob - 空いている番号を渡す変数。文面に出す
  * @param host - 待ち受ける宛先
  * @defaultValue host は `127.0.0.1`
  * @throws ループバックか `host` で何かが応答するとき。`host` で待ち受けられないとき
