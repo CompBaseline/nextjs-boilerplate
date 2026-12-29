@@ -23,9 +23,15 @@ const auditSchema = z.object({
   advisories: z.record(z.string(), rawAdvisorySchema),
 });
 
-/** 監査できなかったときに `pnpm audit --json` が出す全体。 */
+/**
+ * 監査できなかったときに `pnpm audit --json` が出す全体。
+ *
+ * @remarks
+ * コードは PR のコメントに載るので、記号の並びだけを受け取ります。文が入っていれば、形の合わない
+ * 出力として落ちます。
+ */
 const failureSchema = z.object({
-  error: z.object({ code: z.string() }),
+  error: z.object({ code: z.string().regex(/^[A-Z0-9_]+$/) }),
 });
 
 /**

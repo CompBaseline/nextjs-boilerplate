@@ -81,8 +81,16 @@ describe("parseAudit", () => {
     const output = JSON.stringify({ error: { code: "ECONNREFUSED", message: "接続できない" } });
 
     expect(() => parseAudit(output)).toThrow(
-      "pnpm audit が失敗しました（ECONNREFUSED）。理由は pnpm audit を直に実行して確かめてください。",
+      new Error(
+        "pnpm audit が失敗しました（ECONNREFUSED）。理由は pnpm audit を直に実行して確かめてください。",
+      ),
     );
+  });
+
+  it("失敗のコードに文が入っていれば、その文を出さずに落とす", () => {
+    const output = JSON.stringify({ error: { code: "接続できない", message: "" } });
+
+    expect(() => parseAudit(output)).toThrow(/^(?!.*接続できない)/s);
   });
 
   it("advisories を欠く出力を、検出なしと読まずに落とす", () => {

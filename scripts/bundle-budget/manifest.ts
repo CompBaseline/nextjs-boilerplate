@@ -35,7 +35,7 @@ export type RouteBuildManifest = {
  */
 export type RouteBundleStats = readonly {
   readonly route: string;
-  readonly firstLoadChunkPaths?: readonly string[];
+  readonly firstLoadChunkPaths?: readonly string[] | null;
 }[];
 
 /**
@@ -47,7 +47,7 @@ export type RouteBundleStats = readonly {
 export function statsChunks(stats: RouteBundleStats | undefined): Map<string, string[]> {
   return new Map(
     (stats ?? []).flatMap(({ route, firstLoadChunkPaths }) =>
-      firstLoadChunkPaths === undefined
+      firstLoadChunkPaths == null
         ? []
         : [[route, firstLoadChunkPaths.map(toArtifactPath)] as const],
     ),

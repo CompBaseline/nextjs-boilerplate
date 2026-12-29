@@ -179,9 +179,12 @@ describe("statsChunks", () => {
     expect(chunks.get("/")).toEqual(["static/chunks/a.js", "static/chunks/b.js"]);
   });
 
-  it("chunk の並びが無い route を載せず、呼び出し側が和集合へ落ちられる", () => {
-    expect(statsChunks([{ route: "/" }]).has("/")).toBe(false);
-  });
+  it.each([{ route: "/" }, { route: "/", firstLoadChunkPaths: null }])(
+    "chunk の並びが無い %j を載せず、呼び出し側が和集合へ落ちられる",
+    (entry) => {
+      expect(statsChunks([entry]).has("/")).toBe(false);
+    },
+  );
 
   it("読めなかった場合は空を返し、呼び出し側が和集合へ落ちられる", () => {
     expect(statsChunks(undefined).size).toBe(0);
