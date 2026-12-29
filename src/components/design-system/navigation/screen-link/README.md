@@ -11,6 +11,7 @@ Leads to a screen. Pressing it opens the destination from the start, even when t
 | `ScreenLink` | A `next/link` for navigation between screens. Pressing it tells the destination to start over. When the destination is the screen already open, it also closes the open surfaces and returns to the top. |
 | `useScreenRestarts` | Counts how many times the screen was told to start over. A component uses it as the `key` of the part whose state should go. |
 | `restartScreen` | Tells the screen at a path to start over. `ScreenLink` calls it. |
+| `restartsOf` | Returns how many times the screen has been told to start over so far. A component about to be discarded uses it to avoid writing an old value to the URL. |
 
 ## Use Cases
 
