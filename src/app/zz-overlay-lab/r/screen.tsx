@@ -1,5 +1,5 @@
 "use client";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -41,9 +41,9 @@ export function Screen({ name }: { name: string }) {
     };
   }, [name]);
   /** 閉じる頼みは断り、画面を離れて閉じたときだけ受け入れる。 */
-  const refuse = (next: boolean, isForced?: boolean) => {
+  const refuse = useCallback((next: boolean, isForced?: boolean) => {
     if (isForced) setOn((now) => ({ ...now, wall: next }));
-  };
+  }, []);
   const change = (n: Name) => (next: boolean) => setOn((now) => ({ ...now, [n]: next }));
   return (
     <main>
