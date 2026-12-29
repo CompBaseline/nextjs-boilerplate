@@ -493,6 +493,9 @@ describe("unparsedReferences", () => {
     ['FROM scratch\nRUN "$A"', "前にコマンドを置き", 'FROM scratch\nRUN exec "$A"'],
     ['FROM scratch\nCOPY "a b" c', '["元", "先"]', 'FROM scratch\nCOPY ["a b", "c"]'],
     ["FROM scratch\nCOPY -a b", "./ を置いて", "FROM scratch\nCOPY ./-a b"],
+    ["FROM scratch\nRUN < a cat", "< で始まるなら", "FROM scratch\nRUN cat < a"],
+    ["FROM scratch\nRUN \\ls", "先頭の \\ は外して", "FROM scratch\nRUN ls"],
+    ["FROM scratch\nCOPY --LINK a b", "英小文字と - だけ", "FROM scratch\nCOPY --link a b"],
     [
       "FROM scratch\nCOPY --from=alpine:3.24 a b",
       "COPY は --from=<名前>",
@@ -504,9 +507,9 @@ describe("unparsedReferences", () => {
       "FROM alpine:3.24 AS a\nFROM scratch\nRUN --mount=from=a,target=/a b",
     ],
     [
-      'FROM scratch\nRUN <<"EOF"\na\nEOF',
+      "FROM scratch\nRUN cat<<EOF",
       "どれか 1 つを空白で区切って",
-      "FROM scratch\nRUN <<'EOF'\na\nEOF",
+      "FROM scratch\nRUN cat <<EOF\na\nEOF",
     ],
     ["FROM scratch\nRUN <<EOF\na", "同じ名前だけの行", "FROM scratch\nRUN <<EOF\na\nEOF"],
     [
@@ -519,7 +522,7 @@ describe("unparsedReferences", () => {
     write("docker/tools/Dockerfile", "");
     const found = unparsedReferences(source, target()).map((each) => each.advice);
 
-    expect(found[0]).toContain(advice);
+    expect(found).toEqual([expect.stringContaining(advice)]);
     expect(unparsedReferences(fixed, target())).toEqual([]);
   });
 
