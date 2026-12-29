@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { type ApplicationEnvironment, applicationEnvironments } from "./application-environment";
 import { stubValidEnvironment, VALID_ENVIRONMENT } from "./environment.fixture";
 
 /** 同梱の秘密値。`AUTH_SESSION_SECRET` の schema が `local` / `ci` 以外で拒否する綴り。 */
 const SHIPPED_SESSION_SECRET = "local-development-session-secret-change-before-production";
+
+/** 同梱の秘密値を通す環境。ほかの環境と、環境の指定が無いときは拒否する。 */
+const SHIPPED_SECRET_ENVIRONMENTS: readonly ApplicationEnvironment[] = ["local", "ci"];
 
 beforeEach(() => {
   vi.resetModules();
@@ -102,8 +106,8 @@ describe("validateEnvironment", () => {
     await expect(bootstrapConfig()).resolves.toBeUndefined();
   });
 
-  it("local では同梱の秘密値をそのまま通す", async () => {
-    vi.stubEnv("APP_ENV", "local");
+  it.each(SHIPPED_SECRET_ENVIRONMENTS)("%s では同梱の秘密値をそのまま通す", async (environment) => {
+    vi.stubEnv("APP_ENV", environment);
     vi.stubEnv("AUTH_SESSION_SECRET", SHIPPED_SESSION_SECRET);
     const { getEnvironment, validateEnvironment } = await import("./environment");
 
@@ -148,8 +152,13 @@ describe("validateEnvironment", () => {
     );
   });
 
-  it("local / ci 以外では同梱の秘密値を拒否する", async () => {
-    vi.stubEnv("APP_ENV", "prd");
+  it.each([
+    ...applicationEnvironments.filter(
+      (environment) => !SHIPPED_SECRET_ENVIRONMENTS.includes(environment),
+    ),
+    undefined,
+  ])("APP_ENV が %s なら同梱の秘密値を拒否する", async (environment) => {
+    vi.stubEnv("APP_ENV", environment);
     vi.stubEnv("AUTH_SESSION_SECRET", SHIPPED_SESSION_SECRET);
     const { validateEnvironment } = await import("./environment");
 
