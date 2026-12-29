@@ -459,6 +459,41 @@ describe("useInfiniteProducts", () => {
     expect(fetchProductListPage.mock.calls.at(-1)?.[0].get(CURSOR_KEY)).toBe("cursor-2");
   });
 
+  it("取得中に隠れた画面へすぐ戻ると、打ち切った結果を待たずに続きを読み直し、打ち切った分は継ぎ足さない", async () => {
+    const aborted = deferredPage();
+
+    fetchProductListPage.mockReturnValueOnce(aborted.promise);
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["本棚"]));
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+    expect(await screen.findByText("本棚")).toBeVisible();
+    await act(async () => aborted.resolve(pageOf(["スタンドライト"], "cursor-2")));
+
+    expect(screen.queryByText("スタンドライト")).not.toBeInTheDocument();
+    expect(screen.getByText("exhausted")).toBeVisible();
+  });
+
+  it("失敗の後、末尾の通知と読み直しが重なっても、続きを 1 回だけ継ぎ足す", async () => {
+    fetchProductListPage.mockRejectedValueOnce(new Error("取得できません"));
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+    seeSentinel(true);
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+
+    await act(async () => {
+      observers.at(-1)?.callback([{ isIntersecting: true }]);
+      retry.click();
+    });
+
+    expect(fetchProductListPage).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByText("スタンドライト")).toHaveLength(1);
+  });
+
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {
     fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
     render(

@@ -74,6 +74,7 @@ export function useInfinitePurchases(
 
     const controller = new AbortController();
 
+    abortRef.current?.abort();
     abortRef.current = controller;
     setPhase("loading");
 

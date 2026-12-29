@@ -66,6 +66,7 @@ export function useInfiniteProducts(
 
     const controller = new AbortController();
 
+    abortRef.current?.abort();
     abortRef.current = controller;
     setPhase("loading");
 
@@ -78,16 +79,28 @@ export function useInfiniteProducts(
 
     fetchProductListPage(params, controller.signal)
       .then((next) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setPage((loaded) => appendCursorPage(loaded, next));
         setPhase("idle");
       })
       .catch(() => {
-        // 打ち切りは失敗ではない。画面は隠れただけで戻ってくることがあるため、読める状態へ戻す。
-        setPhase(controller.signal.aborted ? "idle" : "failed");
+        if (!controller.signal.aborted) {
+          setPhase("failed");
+        }
       });
   }, [page.nextCursor, phase, query]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // 画面を離れても state は残り得る。取得中のまま残すと、戻ったときに続きを取りに行けない。
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      setPhase((current) => (current === "loading" ? "idle" : current));
+    },
+    [],
+  );
 
   const sentinelRef = useOnVisible(loadMore, {
     next: page.nextCursor,

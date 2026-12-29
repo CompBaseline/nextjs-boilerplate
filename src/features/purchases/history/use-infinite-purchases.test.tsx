@@ -317,6 +317,22 @@ describe("useInfinitePurchases", () => {
     ]);
   });
 
+  it("失敗の後、末尾の通知と読み直しが重なっても、続きを 1 回だけ継ぎ足す", async () => {
+    fetchPurchaseHistoryPage.mockRejectedValueOnce(new Error("失敗"));
+    fetchPurchaseHistoryPage.mockResolvedValue(pageOf(["b"], null));
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+    reachEnd();
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+
+    await act(async () => {
+      observers.at(-1)?.callback([{ isIntersecting: true }]);
+      retry.click();
+    });
+
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("codes")).toHaveTextContent(/^a,b$/);
+  });
+
   it("画面を離れたあとの失敗は、失敗として扱わない", async () => {
     let reject!: (reason: unknown) => void;
 

@@ -123,9 +123,11 @@ test("読み足しても終わりが見えたままの高い画面では、送�
   signIn,
 }) => {
   const cursors: (string | null)[] = [];
+  const codes: string[] = [];
   page.on("response", async (response) => {
     if (new URL(response.url()).pathname === "/api/purchases") {
-      const { nextCursor } = await response.json();
+      const { items, nextCursor } = await response.json();
+      codes.push(...items.map((item: { code: string }) => item.code));
       cursors.push(nextCursor);
     }
   });
@@ -136,5 +138,6 @@ test("読み足しても終わりが見えたままの高い画面では、送�
 
   await expect.poll(() => cursors.at(-1)).toBeNull();
   expect(cursors.length).toBeGreaterThan(1);
+  await expect(page.locator(`main a[href="/purchases/${codes.at(-1)}"]`)).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
