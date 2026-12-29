@@ -166,10 +166,19 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     });
   });
 
-  it("分ける先が無ければ、ルートを root という id の 1 単位にする", () => {
+  it("分ける先が無ければ、ルートを _root という id の 1 単位にする", () => {
     const { root, units } = project(["package.json", "src/a.ts"]);
 
-    expect(units()).toEqual([["root", root]]);
+    expect(units()).toEqual([["_root", root]]);
+  });
+
+  it("ルートと、その直下の root という名前のパッケージに、別々の id を付ける", () => {
+    const { root, units } = project(["Cargo.toml", "a.rs", "root/Cargo.toml", "root/b.rs"]);
+
+    expect(units().sort()).toEqual([
+      ["_root", root],
+      ["root", "root"],
+    ]);
   });
 
   it.each([
