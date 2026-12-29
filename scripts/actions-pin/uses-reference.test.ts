@@ -263,7 +263,34 @@ describe("unparsedUsesLines", () => {
   });
 
   it("引用符付きで書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  uses: "actions/checkout@v7"\n`)).toEqual([2]);
+    expect(unparsedUsesLines(`${pinned}  - uses: "actions/checkout@v7"\n`)).toEqual([2]);
+  });
+
+  it("引用符付きのキーで書かれた uses を取りこぼしとして返す", () => {
+    expect(unparsedUsesLines(`${pinned}  - "uses": actions/checkout@v7\n`)).toEqual([2]);
+  });
+
+  it("行の続きを次の行に持つ uses を取りこぼしとして返す", () => {
+    expect(unparsedUsesLines("  - uses: actions/checkout@v7\n      -beta\n")).toEqual([1]);
+  });
+
+  it("owner/repo の形を成さない値を取りこぼしとして返す", () => {
+    expect(unparsedUsesLines(`${pinned}  - uses: checkout\n`)).toEqual([2]);
+  });
+
+  it("YAML として読めない定義を、参照が無いと読まずに返す", () => {
+    expect(unparsedUsesLines("steps: [\n")).toEqual([2]);
+  });
+
+  it.each(["with", "env", "matrix", "outputs", "secrets"])(
+    "%s の下の uses を参照として数えない",
+    (key) => {
+      expect(unparsedUsesLines(`${pinned}    ${key}:\n      uses: "a/b@v1"\n`)).toEqual([]);
+    },
+  );
+
+  it("除くキーと同じ名前の job の uses は、参照として数える", () => {
+    expect(unparsedUsesLines('jobs:\n  env:\n    uses: "a/b/w.yaml@v1"\n')).toEqual([3]);
   });
 
   it("anchor を付けて書かれた uses を取りこぼしとして返す", () => {
@@ -271,6 +298,10 @@ describe("unparsedUsesLines", () => {
   });
 
   it("alias で書かれた uses を取りこぼしとして返す", () => {
+    expect(unparsedUsesLines("- name: &co a/b@v1\n- uses: *co\n")).toEqual([2]);
+  });
+
+  it("指す先の無い alias で書かれた uses を取りこぼしとして返す", () => {
     expect(unparsedUsesLines(`${pinned}  - uses: *co\n`)).toEqual([2]);
   });
 

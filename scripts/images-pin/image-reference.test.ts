@@ -329,6 +329,41 @@ describe("unparsedLines", () => {
     expect(unparsedLines('FROM "alpine:3.24" AS base extra\n', target())).toEqual([1]);
   });
 
+  it.each([
+    ["引用符付きのキー", 'services:\n  a:\n    "image": alpine:3.24\n', 3],
+    ["flow mapping", "services:\n  a: { image: alpine:3.24 }\n", 2],
+    ["次の行に置いた値", "services:\n  a:\n    image:\n      alpine:3.24\n", 3],
+  ])("%s で書かれた compose の image を取りこぼしとして報告する", (_, source, line) => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines(source, target())).toEqual([line]);
+  });
+
+  it("同じ行のパターンが YAML と違う値を読んだら、取りこぼしとして報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(
+      unparsedLines("services:\n  a:\n    image: alpine:3.24\n      -slim\n", target()),
+    ).toEqual([3]);
+  });
+
+  it.each(["environment", "labels", "args", "x-metadata"])(
+    "compose の %s の下の image を参照として数えない",
+    (key) => {
+      write("docker-compose.dev-tools.yml", "");
+
+      expect(
+        unparsedLines(`services:\n  a:\n    ${key}:\n      image: alpine\n`, target()),
+      ).toEqual([]);
+    },
+  );
+
+  it("除くキーと同じ名前のサービスの image は、参照として数える", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  labels:\n    image: alpine\n", target())).toEqual([3]);
+  });
+
   it("tag を持たない compose の image を取りこぼしとして報告する", () => {
     write("docker-compose.dev-tools.yml", "");
 
@@ -376,6 +411,19 @@ describe("unparsedLines", () => {
     expect(unparsedLines("FROM scratch\n", target())).toEqual([]);
   });
 
+  it("取り込まれた拡張の中の image は、参照として数える", () => {
+    write("docker-compose.dev-tools.yml", "");
+    const source = "x-base: &base\n  image: alpine\nservices:\n  a:\n    <<: *base\n";
+
+    expect(unparsedLines(source, target())).toEqual([2]);
+  });
+
+  it("tag のある uses: docker:// は報告しない", () => {
+    write(".github/workflows/test.yaml", "");
+
+    expect(unparsedLines("      - uses: docker://alpine:3.24 # 補助\n", target())).toEqual([]);
+  });
+
   it("tag を持たない uses: docker:// を取りこぼしとして報告する", () => {
     write(".github/workflows/test.yaml", "");
 
@@ -393,6 +441,27 @@ describe("unparsedLines", () => {
 
     expect(unparsedLines("      - {name: X, uses: docker://alpine:3.24}\n", target())).toEqual([1]);
   });
+
+  it.each([
+    ["引用符付きのキーで書かれた uses: docker://", '- "uses": docker://alpine:3.24\n', 1],
+    ["値を次の行に置いた uses: docker://", "- uses:\n    docker://alpine:3.24\n", 1],
+    ["YAML として読めない定義", "steps: [\n", 2],
+  ])("%s を取りこぼしとして報告する", (_, source, line) => {
+    write(".github/workflows/test.yaml", "");
+
+    expect(unparsedLines(source, target())).toEqual([line]);
+  });
+
+  it.each(["with", "env", "matrix", "outputs", "secrets"])(
+    "%s の下の uses を参照として数えない",
+    (key) => {
+      write(".github/workflows/test.yaml", "");
+
+      expect(
+        unparsedLines(`- uses: actions/a@v1\n  ${key}:\n    uses: docker://alpine\n`, target()),
+      ).toEqual([]);
+    },
+  );
 
   it("uses: owner/repo@ref を取りこぼしとして報告しない", () => {
     write(".github/workflows/test.yaml", "");

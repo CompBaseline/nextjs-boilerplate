@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { rewriteStep, runEgress, WORKFLOW_DIR, workflowNames } from "./apply-check";
+import { applyEgress, rewriteStep, runEgress, WORKFLOW_DIR, workflowNames } from "./apply-check";
 import { policyBlock, type StepPolicy } from "./bullfrog-step";
 import { type Declaration, parseDeclaration } from "./declaration";
 
@@ -95,6 +95,11 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(root, { force: true, recursive: true });
 });
+
+/** 全 workflow へ宣言を反映し、書いたファイルを返す。 */
+function applyAll(): string[] {
+  return applyEgress(root, runEgress(root, DECLARATION).changes);
+}
 
 describe("WORKFLOW_DIR", () => {
   // ----- 正常系 -----
@@ -186,6 +191,8 @@ describe("rewriteStep", () => {
       malformed: [],
       jobs: [],
       missing: ["lint"],
+      read: ["lint"],
+      guardLines: [],
     });
   });
 
@@ -293,31 +300,131 @@ describe("workflowNames", () => {
   });
 
   // ----- 異常系 -----
-  it("yaml 以外は数えない", () => {
+  it("yml の定義も数え、YAML 以外は数えない", () => {
     place("vrt");
+    writeFileSync(join(root, WORKFLOW_DIR, "lint.yml"), BULLFROG);
     writeFileSync(join(root, WORKFLOW_DIR, "README.md"), "# not a workflow");
 
-    expect(workflowNames(root)).toEqual(["vrt"]);
+    expect(workflowNames(root)).toEqual(["lint", "vrt"]);
   });
 });
 
 describe("runEgress", () => {
+  // ----- 異常系 -----
+  it("食い違いを挙げるだけで、書き換えない", () => {
+    place("lint");
+
+    expect(runEgress(root, DECLARATION).changes).toEqual([
+      {
+        file: `${WORKFLOW_DIR}/lint.yaml`,
+        content: lintWith({ ...BLOCK, domains: ["github.com"], ips: ["127.0.0.100"] }),
+      },
+    ]);
+    expect(read("lint")).toBe(BULLFROG);
+  });
+
+  it("job・形の外・監査のままを挙げ、固定済みのファイルは食い違いにしない", () => {
+    place("lint");
+    applyAll();
+    place("vrt", `${HEADER}jobs:\n${step("capture")}`);
+    place("notify");
+    place(
+      "odd",
+      "jobs:\n  odd:\n    steps:\n      - uses: bullfrogsec/bullfrog@7dee337d # v0.11.1\n",
+    );
+
+    const report = runEgress(root, DECLARATION);
+
+    expect(report.changes.map(({ file }) => file)).toEqual([
+      `${WORKFLOW_DIR}/notify.yaml`,
+      `${WORKFLOW_DIR}/vrt.yaml`,
+    ]);
+    expect(report.jobs).toEqual(["lint/lint", "notify/lint", "vrt/capture"]);
+    expect(report.malformed).toEqual([`${WORKFLOW_DIR}/odd.yaml:4`]);
+    expect(report.audited).toEqual(["notify"]);
+  });
+
+  it("yml の定義も宣言と突き合わせる", () => {
+    writeFileSync(join(root, WORKFLOW_DIR, "lint.yml"), BULLFROG);
+
+    expect(runEgress(root, DECLARATION).changes.map(({ file }) => file)).toEqual([
+      `${WORKFLOW_DIR}/lint.yml`,
+    ]);
+  });
+
+  it.each([
+    ["4 桁の字下げ", "jobs:\n    lint:\n        steps:\n            - run: echo hi\n", 2],
+    ["1 行で書いた steps", "jobs:\n  lint:\n    steps: [{ run: echo hi }]\n", 2],
+    ["引用符付きの job 名", 'jobs:\n  "lint":\n    steps:\n      - run: echo hi\n', 2],
+  ])("%s の job を、読み飛ばさずに位置で 1 度だけ挙げる", (_, content, line) => {
+    place("lint", content);
+
+    expect(runEgress(root, DECLARATION).malformed).toEqual([`${WORKFLOW_DIR}/lint.yaml:${line}`]);
+  });
+
+  it("bullfrog が最初の step でない job を挙げる", () => {
+    place("lint", BULLFROG.replace("    steps:\n", "    steps:\n      - run: echo hi\n"));
+
+    const report = runEgress(root, DECLARATION);
+
+    expect(report.exposed).toEqual(["lint/lint"]);
+    expect(report.missing).toEqual([]);
+  });
+
+  it("最初の step が alias で、本文の中にだけ bullfrog の形がある job を挙げる", () => {
+    const [, , ...lines] = step("b").split("\n");
+    const quoted = lines.map((line) => `    ${line}`).join("\n");
+    const shared = step("a").replace("- name: Harden", "- &g\n        name: Harden");
+    const source = `${HEADER}jobs:\n${shared}  b:\n    steps:\n      - *g\n      - run: |\n${quoted}\n`;
+
+    place("lint", source);
+
+    expect(rewriteStep(source, () => BLOCK).jobs).toEqual(["a", "b"]);
+    expect(runEgress(root, DECLARATION).exposed).toEqual(["lint/b"]);
+  });
+
+  it("最初の step の bullfrog に方針を書けず、後の bullfrog にだけ書ける job を挙げる", () => {
+    const [name, steps, ...lines] = step("lint").split("\n");
+    const quoted = lines.join("\n").replace("uses: bullfrogsec", '"uses": bullfrogsec');
+
+    place("lint", ["jobs:", name, steps, quoted + lines.join("\n")].join("\n"));
+
+    const report = runEgress(root, DECLARATION);
+
+    expect(report.jobs).toEqual(["lint/lint"]);
+    expect(report.exposed).toEqual(["lint/lint"]);
+  });
+
+  it("YAML として読めない定義を、違反なしと読まずに投げる", () => {
+    place("lint", "jobs: [\n");
+
+    expect(() => runEgress(root, DECLARATION)).toThrow("YAML として読めません");
+  });
+
+  it("bullfrog の無い job を workflow/job の形で挙げる", () => {
+    place("lint", "jobs:\n  lint:\n    steps:\n      - run: echo hi\n");
+
+    const report = runEgress(root, DECLARATION);
+
+    expect(report.missing).toEqual(["lint/lint"]);
+    expect(report.exposed).toEqual([]);
+  });
+});
+
+describe("applyEgress", () => {
   // ----- 正常系 -----
   it("固有分を持つ workflow にはそれを足し、全 job に IP を書き込む", () => {
     place("vrt");
 
-    const report = runEgress(root, DECLARATION, false);
-
-    expect(report.updated).toEqual([`${WORKFLOW_DIR}/vrt.yaml`]);
+    expect(applyAll()).toEqual([`${WORKFLOW_DIR}/vrt.yaml`]);
     expect(read("vrt")).toBe(lintWith({ ...VRT, sudo: false }));
   });
 
   it("sudo を残すと宣言された job にだけ enable-sudo: true を書く", () => {
     place("vrt", `${HEADER}jobs:\n${step("scope")}${step("capture")}`);
 
-    const report = runEgress(root, DECLARATION, false);
+    applyAll();
 
-    expect(report.jobs).toEqual(["vrt/scope", "vrt/capture"]);
     const scope = applied("scope", { ...VRT, sudo: false });
     const capture = applied("capture", { ...VRT, sudo: true });
 
@@ -327,7 +434,7 @@ describe("runEgress", () => {
   it("job の固有分は、宣言された job にだけ足す", () => {
     place("vrt", `${HEADER}jobs:\n${step("scope")}${step("build")}`);
 
-    runEgress(root, DECLARATION, false);
+    applyAll();
 
     const scope = applied("scope", { ...VRT, sudo: false });
     const build = applied("build", {
@@ -341,58 +448,23 @@ describe("runEgress", () => {
 
   it("固定済みなら書き込まない", () => {
     place("lint");
-    runEgress(root, DECLARATION, false);
+    applyAll();
 
-    expect(runEgress(root, DECLARATION, false).updated).toEqual([]);
+    expect(applyAll()).toEqual([]);
   });
 
-  it("監査のままと宣言された workflow はそのまま残し、名前を挙げる", () => {
+  it("監査のままと宣言された workflow には、監査の方針を書く", () => {
     place("notify");
+    applyAll();
 
-    const report = runEgress(root, DECLARATION, false);
-
-    expect(report.audited).toEqual(["notify"]);
     expect(read("notify")).toBe(lintWith(AUDIT));
   });
 
   it("書き換えたファイルの権限を揃える", () => {
     place("lint");
     chmodSync(join(root, WORKFLOW_DIR, "lint.yaml"), 0o600);
-    runEgress(root, DECLARATION, false);
+    applyAll();
 
     expect(statSync(join(root, WORKFLOW_DIR, "lint.yaml")).mode & 0o777).toBe(0o644);
-  });
-
-  // ----- 異常系 -----
-  it("dry run では書かずに食い違いだけを挙げる", () => {
-    place("lint");
-
-    const report = runEgress(root, DECLARATION, true);
-
-    expect(report.drifted).toEqual([`${WORKFLOW_DIR}/lint.yaml`]);
-    expect(report.updated).toEqual([]);
-    expect(read("lint")).toBe(BULLFROG);
-  });
-
-  it("dry run でも job・形の外・監査のままを挙げ、固定済みのファイルは食い違いにしない", () => {
-    place("lint");
-    runEgress(root, DECLARATION, false);
-    place("vrt", `${HEADER}jobs:\n${step("capture")}`);
-    place("notify");
-    place("odd", `${INDENT}uses: bullfrogsec/bullfrog@7dee337d # v0.11.1\n${INDENT}run: echo\n`);
-
-    const report = runEgress(root, DECLARATION, true);
-
-    expect(report.drifted).toEqual([`${WORKFLOW_DIR}/notify.yaml`, `${WORKFLOW_DIR}/vrt.yaml`]);
-    expect(report.jobs).toEqual(["lint/lint", "notify/lint", "vrt/capture"]);
-    expect(report.malformed).toEqual([`${WORKFLOW_DIR}/odd.yaml:1`]);
-    expect(report.audited).toEqual(["notify"]);
-    expect(report.updated).toEqual([]);
-  });
-
-  it("bullfrog の無い job を workflow/job の形で挙げる", () => {
-    place("lint", "jobs:\n  lint:\n    steps:\n      - run: echo hi\n");
-
-    expect(runEgress(root, DECLARATION, true).missing).toEqual(["lint/lint"]);
   });
 });
