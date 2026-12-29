@@ -119,6 +119,7 @@ describe("toSendReply", () => {
     value: conflict,
     isOpen: true,
     isResent: false,
+    isSent: true,
     view: VIEW,
   } as const;
 
@@ -199,6 +200,44 @@ describe("toSendReply", () => {
       state: keepsReason ? refused : actionStateFromError(null),
       view,
     });
+  });
+
+  it("送る前に失敗し、記録も残っていなければ、分類を外して返す", () => {
+    const unavailable = actionStateFromError(createAppError(ErrorKind.UNAVAILABLE));
+
+    expect(
+      toSendReply(
+        { ...failed, value: unavailable, isOpen: false, isSent: false },
+        "state-conflict",
+        RETURN_TO,
+      ),
+    ).toEqual({ status: "failed", state: { ...unavailable, kind: undefined }, view: VIEW });
+  });
+
+  it("送り直しを送る前に失敗しても、結果の分からない記録が残っていれば、分類を外さない", () => {
+    const unavailable = actionStateFromError(createAppError(ErrorKind.UNAVAILABLE));
+    const view = { state: "sent", marks: [], ref: "ref-1", expired: false, target: null } as const;
+
+    expect(
+      toSendReply(
+        { ...failed, value: unavailable, isResent: true, isSent: false, view },
+        "state-conflict",
+        RETURN_TO,
+      ),
+    ).toEqual({ status: "failed", state: unavailable, view });
+  });
+
+  it("送る前に失敗しても、同じ操作の別の記録が残っていれば、分類を外さない", () => {
+    const unavailable = actionStateFromError(createAppError(ErrorKind.UNAVAILABLE));
+    const view = { state: "sent", marks: [], ref: "ref-2", expired: false, target: null } as const;
+
+    expect(
+      toSendReply(
+        { ...failed, value: unavailable, isOpen: false, isSent: false, view },
+        "state-conflict",
+        RETURN_TO,
+      ),
+    ).toEqual({ status: "failed", state: unavailable, view });
   });
 });
 

@@ -52,6 +52,7 @@ vi.mock("../auth/session", async () => ({
 vi.mock("../taint/taint", () => ({ taintObjectReference }));
 
 import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import {
   fetchPendingRegistrationStatus,
   findRegistration,
@@ -299,17 +300,27 @@ describe("updateMyProfile", () => {
     serveWrite("put", USER_URL, { ...wireUser, city: "港区" });
 
     await expect(
-      updateMyProfile(SCREEN_PERSON, { ...profile, city: "港区" }),
+      updateMyProfile(SCREEN_PERSON, { ...profile, city: "港区" }, ignoreAttempts),
     ).resolves.toMatchObject({
       city: "港区",
     });
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveJson(ME_URL, wireUser);
+    serveWrite("put", USER_URL, { ...wireUser, city: "港区" });
+
+    await updateMyProfile(SCREEN_PERSON, { ...profile, city: "港区" }, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("更新後のプロフィールを client へ渡せないものとして登録する", async () => {
     serveJson(ME_URL, wireUser);
     serveWrite("put", USER_URL, wireUser);
 
-    const result = await updateMyProfile(SCREEN_PERSON, profile);
+    const result = await updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts);
 
     expect(taintObjectReference).toHaveBeenCalledTimes(1);
     expect(taintObjectReference).toHaveBeenCalledWith(expect.any(String), result);
@@ -319,7 +330,7 @@ describe("updateMyProfile", () => {
     const resolved = serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await updateMyProfile(SCREEN_PERSON, profile);
+    await updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts);
 
     expect(resolved[0]?.url).toBe(ME_URL);
     expect(updates[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
@@ -330,7 +341,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await updateMyProfile(SCREEN_PERSON, profile);
+    await updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts);
 
     await expect(updates[0]?.json()).resolves.toEqual(profile);
   });
@@ -339,7 +350,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, { ...wireUser, building: undefined });
 
-    await updateMyProfile(SCREEN_PERSON, { ...profile, building: null });
+    await updateMyProfile(SCREEN_PERSON, { ...profile, building: null }, ignoreAttempts);
 
     await expect(updates[0]?.json()).resolves.toMatchObject({ building: null });
   });
@@ -348,7 +359,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveWrite("put", USER_URL, { ...wireUser, building: undefined });
 
-    await expect(updateMyProfile(SCREEN_PERSON, profile)).resolves.toMatchObject({
+    await expect(updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts)).resolves.toMatchObject({
       building: null,
     });
   });
@@ -358,7 +369,7 @@ describe("updateMyProfile", () => {
     const resolved = serveJson(ME_URL, wireUser);
     const writes = serveStatus("put", USER_URL, 204);
 
-    await expect(updateMyProfile(OTHER_PERSON, profile)).rejects.toSatisfy(
+    await expect(updateMyProfile(OTHER_PERSON, profile, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(resolved).toEqual([]);
@@ -369,9 +380,9 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, { ...wireUser, email: "メールではない" });
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await expect(kindOf(() => updateMyProfile(SCREEN_PERSON, profile))).resolves.toBe(
-      ErrorKind.INTERNAL,
-    );
+    await expect(
+      kindOf(() => updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.INTERNAL);
     expect(updates).toHaveLength(0);
   });
 
@@ -379,9 +390,9 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("put", USER_URL, 409);
 
-    await expect(kindOf(() => updateMyProfile(SCREEN_PERSON, profile))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => updateMyProfile(SCREEN_PERSON, profile, ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 });
 
@@ -554,17 +565,27 @@ describe("registerUser", () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("post", USERS_URL, wireUser);
 
-    await registerUser(profile, IDEMPOTENCY_KEY);
+    await registerUser(profile, IDEMPOTENCY_KEY, ignoreAttempts);
 
     expect(requests[0]?.method).toBe("POST");
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer registration-token");
     await expect(requests[0]?.json()).resolves.toEqual(profile);
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    getAccessToken.mockResolvedValue(null);
+    serveWrite("post", USERS_URL, wireUser);
+
+    await registerUser(profile, IDEMPOTENCY_KEY, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("渡された冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", USERS_URL, wireUser);
 
-    await registerUser(profile, IDEMPOTENCY_KEY);
+    await registerUser(profile, IDEMPOTENCY_KEY, ignoreAttempts);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe(IDEMPOTENCY_KEY);
   });
@@ -573,14 +594,18 @@ describe("registerUser", () => {
   it("競合はそのまま分類として投げる", async () => {
     serveStatus("post", USERS_URL, 409);
 
-    expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
+    expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY, ignoreAttempts))).toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("成功の応答を読めなければ、結果の分からない失敗として投げる", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response("<html>", { status: 201 }));
     vi.stubGlobal("fetch", fetchImpl);
 
-    const error = await registerUser(profile, IDEMPOTENCY_KEY).catch((thrown: unknown) => thrown);
+    const error = await registerUser(profile, IDEMPOTENCY_KEY, ignoreAttempts).catch(
+      (thrown: unknown) => thrown,
+    );
 
     expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
     expect(findAppError(error)?.cause).toStrictEqual(
@@ -597,7 +622,7 @@ describe("registerUser", () => {
     const answered = serveWrite("post", USERS_URL, wireUser);
     const lost = serveNoResponseOnce("post", USERS_URL);
 
-    await fresh.registerUser(profile, IDEMPOTENCY_KEY);
+    await fresh.registerUser(profile, IDEMPOTENCY_KEY, ignoreAttempts);
 
     expect(lost).toHaveLength(1);
     expect(answered).toHaveLength(1);
@@ -777,16 +802,25 @@ describe("withdrawUser", () => {
   it("受け取った識別子の口を DELETE で叩く", async () => {
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID), ignoreAttempts);
 
     expect(withdrawals[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
     expect(withdrawals[0]?.method).toBe("DELETE");
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveStatus("delete", USER_URL, 204);
+
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID), onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("操作した側の session は畳まない", async () => {
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID), ignoreAttempts);
 
     expect(signOut).not.toHaveBeenCalled();
   });
@@ -795,7 +829,7 @@ describe("withdrawUser", () => {
     const me = serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID), ignoreAttempts);
 
     expect(me).toHaveLength(0);
   });
@@ -804,17 +838,17 @@ describe("withdrawUser", () => {
   it("進行中の購入が残って拒まれたら、その分類のまま投げる", async () => {
     serveStatus("delete", USER_URL, 409);
 
-    await expect(kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID)))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID), ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("役割が足りなければ、その分類のまま投げる", async () => {
     serveStatus("delete", USER_URL, 403);
 
-    await expect(kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID)))).resolves.toBe(
-      ErrorKind.PERMISSION_DENIED,
-    );
+    await expect(
+      kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID), ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.PERMISSION_DENIED);
   });
 });
 

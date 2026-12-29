@@ -31,7 +31,7 @@ import {
   verifySession,
 } from "../auth/session";
 import { assertViewer } from "../auth/viewer";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import {
   getRegistrationClient,
   getUserScopedClient,
@@ -158,8 +158,13 @@ export const getMyPurchaseSummary = cache(async (): Promise<PurchaseSummary> => 
  *
  * @param profile - 登録する内容
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function registerUser(profile: UserProfile, idempotencyKey: string): Promise<void> {
+export async function registerUser(
+  profile: UserProfile,
+  idempotencyKey: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
   await getRegistrationClient().request({
     path: "/v1/users",
     method: "POST",
@@ -176,6 +181,7 @@ export async function registerUser(profile: UserProfile, idempotencyKey: string)
       street: profile.street,
       building: profile.building,
     } satisfies UsersPostRequest,
+    onAttempt,
     schema: PostUsersResponse,
   });
 }
@@ -210,11 +216,13 @@ export function fetchPendingRegistrationStatus() {
  *
  * @param viewer - 画面を開いた人
  * @param profile - 更新後のプロフィール内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 更新後のプロフィール
  */
 export async function updateMyProfile(
   viewer: ScreenViewer,
   profile: UserProfile,
+  onAttempt: AttemptObserver,
 ): Promise<UserProfile> {
   await assertViewer(viewer);
   const { id } = await getMyUser();
@@ -234,6 +242,7 @@ export async function updateMyProfile(
       street: profile.street,
       building: profile.building,
     } satisfies UserPutRequest,
+    onAttempt,
     schema: PutUsersDetailResponse,
   });
 
@@ -410,12 +419,18 @@ export const getManagedUser = cache(async (id: UserId): Promise<ManagedUser> => 
  *
  * @param viewer - 画面を開いた人
  * @param id - 退会させる利用者
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function withdrawUser(viewer: ScreenViewer, id: UserId): Promise<void> {
+export async function withdrawUser(
+  viewer: ScreenViewer,
+  id: UserId,
+  onAttempt: AttemptObserver,
+): Promise<void> {
   await getViewerWriteClient().request({
     path: `/v1/users/${encodeURIComponent(id)}`,
     method: "DELETE",
     viewer,
+    onAttempt,
     schema: DeleteUsersDetailResponse,
   });
 }

@@ -25,6 +25,7 @@ vi.mock("../auth/session", async () => {
 
 import { toInquiryId } from "@/model/inquiry/inquiry";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import {
   getInquiryHistory,
   getMyInquiryHistory,
@@ -164,16 +165,27 @@ describe("postMyInquiryMessage", () => {
   it("追加された 1 通を返す", async () => {
     serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await expect(postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1")).resolves.toMatchObject({
+    await expect(
+      postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", ignoreAttempts),
+    ).resolves.toMatchObject({
       id: wireMessage.id,
       sequence: 3,
     });
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
+
+    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("本文だけを送る", async () => {
     const requests = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
+    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({ body: "本文" });
   });
@@ -181,7 +193,7 @@ describe("postMyInquiryMessage", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
+    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", ignoreAttempts);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("key-1");
   });
@@ -191,7 +203,7 @@ describe("postMyInquiryMessage", () => {
     serveStatus("post", MY_MESSAGES_URL, 422);
 
     await expect(
-      postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1").catch(
+      postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", ignoreAttempts).catch(
         (error) => findAppError(error)?.kind,
       ),
     ).resolves.toBe(ErrorKind.VALIDATION);
@@ -202,7 +214,7 @@ describe("postMyInquiryMessage", () => {
     const answered = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
     const lost = serveNoResponseOnce("post", MY_MESSAGES_URL);
 
-    await fresh.postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
+    await fresh.postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1", ignoreAttempts);
 
     expect(lost).toHaveLength(1);
     expect(answered).toHaveLength(1);
@@ -290,11 +302,22 @@ describe("postInquiryReply", () => {
     });
 
     await expect(
-      postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2"),
+      postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2", ignoreAttempts),
     ).resolves.toMatchObject({
       authorKind: "operator",
     });
     await expect(requests[0]?.json()).resolves.toEqual({ body: "回答" });
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", DETAIL_MESSAGES_URL, {
+      message: { ...wireMessage, authorKind: "operator" },
+    });
+
+    await postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2", onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("冪等キーをヘッダへ載せる", async () => {
@@ -302,7 +325,7 @@ describe("postInquiryReply", () => {
       message: { ...wireMessage, authorKind: "operator" },
     });
 
-    await postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2");
+    await postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2", ignoreAttempts);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("key-2");
   });
@@ -313,7 +336,7 @@ describe("postInquiryReply", () => {
     const answered = serveWrite("post", DETAIL_MESSAGES_URL, { message: wireMessage });
     const lost = serveNoResponseOnce("post", DETAIL_MESSAGES_URL);
 
-    await fresh.postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2");
+    await fresh.postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2", ignoreAttempts);
 
     expect(lost).toHaveLength(1);
     expect(answered).toHaveLength(1);

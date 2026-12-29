@@ -13,7 +13,7 @@ import type {
 import type { ScreenViewer } from "@/model/viewer";
 
 import { identifyPerson } from "../auth/session";
-import type { AttemptReport } from "../http/request";
+import { createSubmissionTally } from "../http/submission-tally";
 import { openProof, sealProof } from "./completion-proof";
 import {
   type RecordJar,
@@ -70,6 +70,8 @@ export type SendResult<T> =
   | {
       readonly status: "failed";
       readonly value: T;
+      /** 要求を 1 度でも送ったか。 */
+      readonly isSent: boolean;
       /** 成立したかどうかが分からないまま、記録が残っているか。 */
       readonly isOpen: boolean;
       /** 結果の分からない送信を、同じキーで送り直したか。 */
@@ -92,25 +94,24 @@ class Observation {
   readonly idempotencyKey: string;
   /** 記録を開いたときに確かめた、画面を開いた人。 */
   readonly viewer: ScreenViewer;
-  #sent = 0;
-  #refused = 0;
-  #isCompleted = false;
+  readonly #tally = createSubmissionTally();
+  /** 送る関数へ渡し、試行ごとに分かったことを受け取る。 */
+  readonly onAttempt = this.#tally.onAttempt;
 
   constructor(idempotencyKey: string, viewer: ScreenViewer) {
     this.idempotencyKey = idempotencyKey;
     this.viewer = viewer;
   }
 
-  readonly onAttempt = (report: AttemptReport): void => {
-    if (report === "sent") this.#sent += 1;
-    else if (report === "refused") this.#refused += 1;
-    else this.#isCompleted = true;
-  };
+  /** 要求を 1 度でも送ったか。 */
+  get isSent(): boolean {
+    return this.#tally.conclusion !== "unsent";
+  }
 
   get kind(): SubmissionOutcome["kind"] {
-    if (this.#isCompleted) return "completed";
+    const { conclusion } = this.#tally;
 
-    return this.#sent === this.#refused ? "refused" : "open";
+    return conclusion === "unsent" ? "refused" : conclusion;
   }
 }
 
@@ -215,6 +216,7 @@ export async function sendRecorded<T>(
   return {
     status: "failed",
     value,
+    isSent: send.isSent,
     isOpen: desk.records.includes(record),
     isResent: record.resent,
     view: desk.view(record.ref),

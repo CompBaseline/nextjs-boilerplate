@@ -41,7 +41,7 @@ import type {
   ProductsPostRequest,
 } from "../../gen/api/model";
 import { getPublicClient } from "../http/public-client";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import { resolveMediaUrl } from "../media/media-url";
 
@@ -459,6 +459,7 @@ export async function getProductDiscontinueImpact(
  * @param id - 対象の商品
  * @param conditions - 発行する代替クーポンの条件
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 実行の結果
  */
 export async function discontinueProduct(
@@ -466,6 +467,7 @@ export async function discontinueProduct(
   id: ProductId,
   conditions: ProductDiscontinueConditions,
   idempotencyKey: string,
+  onAttempt: AttemptObserver,
 ): Promise<ProductDiscontinueResult> {
   const result = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}/discontinue`,
@@ -477,6 +479,7 @@ export async function discontinueProduct(
       couponValidityDays: conditions.couponValidityDays,
     } satisfies ProductDiscontinuePostRequest,
     idempotent: true,
+    onAttempt,
     schema: PostProductsDiscontinueResponse,
   });
 
@@ -544,9 +547,14 @@ export async function uploadProductImage(viewer: ScreenViewer, image: File): Pro
  *
  * @param viewer - 画面を開いた人
  * @param draft - 作成する商品の内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 作成された商品
  */
-export async function createProduct(viewer: ScreenViewer, draft: ProductDraft): Promise<Product> {
+export async function createProduct(
+  viewer: ScreenViewer,
+  draft: ProductDraft,
+  onAttempt: AttemptObserver,
+): Promise<Product> {
   const wire = await getViewerWriteClient().request({
     path: "/v1/products",
     method: "POST",
@@ -562,6 +570,7 @@ export async function createProduct(viewer: ScreenViewer, draft: ProductDraft): 
       publishedAt: toWirePublishedAt(draft.publishedAt),
       images: draft.images.map(toWireImage),
     } satisfies ProductsPostRequest,
+    onAttempt,
     schema: PostProductsResponse,
   });
 
@@ -582,12 +591,14 @@ export async function createProduct(viewer: ScreenViewer, draft: ProductDraft): 
  * @param viewer - 画面を開いた人
  * @param id - 対象の商品
  * @param edit - 更新後の内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 更新後の商品
  */
 export async function updateProduct(
   viewer: ScreenViewer,
   id: ProductId,
   edit: ProductEdit,
+  onAttempt: AttemptObserver,
 ): Promise<Product> {
   const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}`,
@@ -604,6 +615,7 @@ export async function updateProduct(
       publishedAt: toWirePublishedAt(edit.publishedAt),
       images: edit.images.map(toWireImage),
     } satisfies ProductPatchRequest,
+    onAttempt,
     schema: PatchProductsDetailResponse,
   });
 
@@ -625,18 +637,21 @@ export async function updateProduct(
  * @param viewer - 画面を開いた人
  * @param id - 対象の商品
  * @param delta - 増減量。正で補充、負で差し引き
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 増減後の商品
  */
 export async function adjustProductStock(
   viewer: ScreenViewer,
   id: ProductId,
   delta: number,
+  onAttempt: AttemptObserver,
 ): Promise<Product> {
   const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}/stock`,
     method: "PATCH",
     viewer,
     body: { delta } satisfies ProductStockPatchRequest,
+    onAttempt,
     schema: PatchProductsStockResponse,
   });
 

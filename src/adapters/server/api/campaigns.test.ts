@@ -30,6 +30,7 @@ vi.mock("../submission-record/record-cookie", async () => {
 });
 
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   CAMPAIGN_PAGE_MAX,
@@ -239,16 +240,35 @@ describe("suspendCampaign", () => {
   it("受け取った識別子の停止の口を POST で叩く", async () => {
     const requests = serveWrite("post", SUSPEND_URL, suspended);
 
-    await suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
+    await suspendCampaign(
+      SCREEN_PERSON,
+      toCampaignId(CAMPAIGN_ID),
+      "idempotency-key",
+      ignoreAttempts,
+    );
 
     expect(requests[0]?.url).toBe(`${CAMPAIGNS_URL}/${CAMPAIGN_ID}/suspend`);
     expect(requests[0]?.method).toBe("POST");
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", SUSPEND_URL, suspended);
+
+    await suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key", onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", SUSPEND_URL, suspended);
 
-    await suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
+    await suspendCampaign(
+      SCREEN_PERSON,
+      toCampaignId(CAMPAIGN_ID),
+      "idempotency-key",
+      ignoreAttempts,
+    );
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -258,7 +278,14 @@ describe("suspendCampaign", () => {
     serveStatus("post", SUSPEND_URL, 409);
 
     await expect(
-      kindOf(() => suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key")),
+      kindOf(() =>
+        suspendCampaign(
+          SCREEN_PERSON,
+          toCampaignId(CAMPAIGN_ID),
+          "idempotency-key",
+          ignoreAttempts,
+        ),
+      ),
     ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
@@ -266,7 +293,14 @@ describe("suspendCampaign", () => {
     serveStatus("post", SUSPEND_URL, 404);
 
     await expect(
-      kindOf(() => suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key")),
+      kindOf(() =>
+        suspendCampaign(
+          SCREEN_PERSON,
+          toCampaignId(CAMPAIGN_ID),
+          "idempotency-key",
+          ignoreAttempts,
+        ),
+      ),
     ).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 
@@ -275,7 +309,12 @@ describe("suspendCampaign", () => {
     const answered = serveWrite("post", SUSPEND_URL, suspended);
     const lost = serveNoResponseOnce("post", SUSPEND_URL);
 
-    await fresh.suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
+    await fresh.suspendCampaign(
+      SCREEN_PERSON,
+      toCampaignId(CAMPAIGN_ID),
+      "idempotency-key",
+      ignoreAttempts,
+    );
 
     expect(lost).toHaveLength(1);
     expect(answered).toHaveLength(1);
@@ -350,7 +389,7 @@ describe("createCampaign", () => {
   it("定義する内容を、日時を瞬間の文字列にして本文で送る", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
-    await createCampaign(SCREEN_PERSON, draft, "idempotency-key");
+    await createCampaign(SCREEN_PERSON, draft, "idempotency-key", ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({
       code: "WELCOME-2026",
@@ -366,6 +405,15 @@ describe("createCampaign", () => {
     });
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", CAMPAIGNS_URL, createdCampaign);
+
+    await createCampaign(SCREEN_PERSON, draft, "idempotency-key", onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("任意の最低購入額と利用開始が無ければ null で送る", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
@@ -373,6 +421,7 @@ describe("createCampaign", () => {
       SCREEN_PERSON,
       { ...draft, minPurchaseAmount: null, usableFrom: null },
       "key",
+      ignoreAttempts,
     );
 
     const body = await requests[0]?.json();
@@ -384,7 +433,7 @@ describe("createCampaign", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
-    await createCampaign(SCREEN_PERSON, draft, "idempotency-key");
+    await createCampaign(SCREEN_PERSON, draft, "idempotency-key", ignoreAttempts);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -393,17 +442,17 @@ describe("createCampaign", () => {
   it("コードが既に使われているという拒否を、競合として分類する", async () => {
     serveStatus("post", CAMPAIGNS_URL, 409);
 
-    await expect(kindOf(() => createCampaign(SCREEN_PERSON, draft, "key"))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => createCampaign(SCREEN_PERSON, draft, "key", ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("内容が条件を満たさないという拒否を、入力の誤りとして分類する", async () => {
     serveStatus("post", CAMPAIGNS_URL, 422);
 
-    await expect(kindOf(() => createCampaign(SCREEN_PERSON, draft, "key"))).resolves.toBe(
-      ErrorKind.VALIDATION,
-    );
+    await expect(
+      kindOf(() => createCampaign(SCREEN_PERSON, draft, "key", ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.VALIDATION);
   });
 
   it("応答の無い試行のあと、同じキーと本文で自動で再送し、409 を受けても結果の定まらない失敗として返す", async () => {

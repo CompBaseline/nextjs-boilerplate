@@ -12,7 +12,7 @@ import {
   type SendResult,
 } from "@/adapters/server/submission-record/submission-record";
 import { loginPath } from "@/features/auth/facade/paths";
-import { type ActionState, actionStateFromError } from "@/model/action-state";
+import { type ActionState, actionStateFromError, withoutFailureKind } from "@/model/action-state";
 import { type ConflictMeaning, leavesOutcomeOpen } from "@/model/idempotency-key";
 import type {
   EndReply,
@@ -128,6 +128,10 @@ export function toSendReply<T, TField extends string>(
     case "completed":
       return { status: "completed", state: result.value, ref: result.ref, proof: result.proof };
     case "failed": {
+      if (!result.isSent && !result.isOpen && result.view.state === "none") {
+        return { status: "failed", state: withoutFailureKind(result.value), view: result.view };
+      }
+
       const isMisleading =
         result.isOpen && !leavesOutcomeOpen(result.value, conflict, result.isResent);
 

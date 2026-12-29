@@ -15,6 +15,7 @@ vi.mock("../auth/session", async () => {
 });
 
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import { createCampaign } from "./campaigns";
 
 describe("createCampaign", () => {
@@ -38,6 +39,7 @@ describe("createCampaign", () => {
           perUserLimit: 1,
         },
         "idempotency-key",
+        ignoreAttempts,
       ),
     ).resolves.toBeUndefined();
   });

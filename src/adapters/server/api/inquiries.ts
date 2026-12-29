@@ -19,7 +19,7 @@ import {
   PostInquiriesMeMessagesResponse,
 } from "../../gen/api/endpoints.zod";
 import type { InquiryMessagePostRequest } from "../../gen/api/model";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 
 const MY_MESSAGES_PATH = "/v1/inquiries/me/messages";
@@ -114,12 +114,14 @@ export async function getMyInquiryHistory(afterSequence?: number): Promise<Inqui
  * @param viewer - 画面を開いた人
  * @param body - メッセージの本文
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 追加されたメッセージ。位置と識別子が確定しているため、楽観追加した行を置き換えられる
  */
 export async function postMyInquiryMessage(
   viewer: ScreenViewer,
   body: string,
   idempotencyKey: string,
+  onAttempt: AttemptObserver,
 ): Promise<InquiryMessage> {
   const wire = await getViewerWriteClient().request({
     path: MY_MESSAGES_PATH,
@@ -128,6 +130,7 @@ export async function postMyInquiryMessage(
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
     idempotent: true,
+    onAttempt,
     schema: PostInquiriesMeMessagesResponse,
   });
 
@@ -177,6 +180,7 @@ export async function getInquiryHistory(
  * @param inquiryId - 対象の問い合わせ
  * @param body - 回答の本文
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 追加された回答
  */
 export async function postInquiryReply(
@@ -184,6 +188,7 @@ export async function postInquiryReply(
   inquiryId: InquiryId,
   body: string,
   idempotencyKey: string,
+  onAttempt: AttemptObserver,
 ): Promise<InquiryMessage> {
   const wire = await getViewerWriteClient().request({
     path: `${INQUIRIES_PATH}/${encodeURIComponent(inquiryId)}/messages`,
@@ -192,6 +197,7 @@ export async function postInquiryReply(
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
     idempotent: true,
+    onAttempt,
     schema: PostInquiriesDetailMessagesResponse,
   });
 

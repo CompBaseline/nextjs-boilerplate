@@ -70,6 +70,9 @@ type RequestPayload =
  */
 export type AttemptReport = "sent" | "refused" | "completed";
 
+/** 試行ごとに、分かったことを受け取る。投げると要求の処理が途中で止まるので、投げてはならない。 */
+export type AttemptObserver = (report: AttemptReport) => void;
+
 /** 呼び出し 1 件の指定のうち、分類によらず共通のもの。 */
 type BaseRequestSpec<T> = RequestPayload & {
   /**
@@ -127,7 +130,7 @@ type BaseRequestSpec<T> = RequestPayload & {
    */
   keepsOpenOutcome?: boolean;
   /** 試行ごとに、分かったことを受け取る。投げるエラーの分類は変わらない。 */
-  onAttempt?: (report: AttemptReport) => void;
+  onAttempt?: AttemptObserver;
 };
 
 /**

@@ -17,7 +17,7 @@ import {
 } from "../../gen/api/endpoints.zod";
 import type { CartItemPutRequest } from "../../gen/api/model";
 import { type GuestPass, readViewer } from "../auth/viewer";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import {
   getCarryOverClient,
   getUserScopedClient,
@@ -174,14 +174,16 @@ export async function getSignedInCart(): Promise<Cart> {
  * @param viewer - 画面を開いた人
  * @param productId - 対象の商品
  * @param quantity - 設定後の数量
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 設定後のカート（取得と同じく再評価つき）
  */
 export async function setMyCartItem(
   viewer: ScreenViewer,
   productId: ProductId,
   quantity: number,
+  onAttempt: AttemptObserver,
 ): Promise<Cart> {
-  return putItem(viewer, productId, quantity);
+  return putItem(viewer, productId, quantity, onAttempt);
 }
 
 /**
@@ -199,8 +201,13 @@ export async function setMyCartItem(
  *
  * @param viewer - 画面を開いた人
  * @param productId - 足す商品
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function addToMyCart(viewer: ScreenViewer, productId: ProductId): Promise<void> {
+export async function addToMyCart(
+  viewer: ScreenViewer,
+  productId: ProductId,
+  onAttempt: AttemptObserver,
+): Promise<void> {
   const target = viewer.kind === "guest" ? await readCartViewer() : viewer;
   const { items } = await getUserScopedClient().request({
     path: CART_PATH,
@@ -211,7 +218,7 @@ export async function addToMyCart(viewer: ScreenViewer, productId: ProductId): P
   });
   const inCart = items.find((item) => item.productId === productId)?.quantity ?? 0;
 
-  await putItem(target, productId, inCart + 1);
+  await putItem(target, productId, inCart + 1, onAttempt);
 }
 
 /**
@@ -220,12 +227,14 @@ export async function addToMyCart(viewer: ScreenViewer, productId: ProductId): P
  * @param viewer - 画面を開いた人
  * @param productId - 対象の商品
  * @param quantity - 設定後の数量
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  * @returns 設定後のカート
  */
 async function putItem(
   viewer: ScreenViewer,
   productId: ProductId,
   quantity: number,
+  onAttempt: AttemptObserver,
 ): Promise<Cart> {
   const wire = await getViewerWriteClient().request({
     path: `${CART_PATH}/items/${encodeURIComponent(productId)}`,
@@ -234,6 +243,7 @@ async function putItem(
     guest: await guestPass(),
     headers: await cartSessionHeader(),
     body: { quantity } satisfies CartItemPutRequest,
+    onAttempt,
     schema: PutCartsMeItemResponse,
   });
 
@@ -251,14 +261,20 @@ async function putItem(
  *
  * @param viewer - 画面を開いた人
  * @param productId - 取り除く商品
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function removeMyCartItem(viewer: ScreenViewer, productId: ProductId): Promise<void> {
+export async function removeMyCartItem(
+  viewer: ScreenViewer,
+  productId: ProductId,
+  onAttempt?: AttemptObserver,
+): Promise<void> {
   await getViewerWriteClient().request({
     path: `${CART_PATH}/items/${encodeURIComponent(productId)}`,
     method: "DELETE",
     viewer,
     guest: await guestPass(),
     headers: await cartSessionHeader(),
+    onAttempt,
     schema: DeleteCartsMeItemResponse,
   });
 }
@@ -313,14 +329,16 @@ export async function mergeGuestCart(attempt?: string): Promise<CartMergeResult 
  * 利用者の同一性が切れます。
  *
  * @param viewer - 画面を開いた人
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function clearMyCart(viewer: ScreenViewer): Promise<void> {
+export async function clearMyCart(viewer: ScreenViewer, onAttempt: AttemptObserver): Promise<void> {
   await getViewerWriteClient().request({
     path: CART_PATH,
     method: "DELETE",
     viewer,
     guest: await guestPass(),
     headers: await cartSessionHeader(),
+    onAttempt,
     schema: DeleteCartsMeResponse,
   });
 }

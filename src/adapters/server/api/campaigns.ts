@@ -16,7 +16,7 @@ import {
   PostCampaignsSuspendResponse,
 } from "../../gen/api/endpoints.zod";
 import type { CampaignClaimsPostRequest, CampaignsPostRequest } from "../../gen/api/model";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount, toCouponDiscountInput } from "./coupon-discount";
@@ -112,11 +112,13 @@ export const getCampaignPage = cache(
  * @param viewer - 画面を開いた人
  * @param id - 止めるキャンペーン
  * @param idempotencyKey - この停止の試みを指す鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
 export async function suspendCampaign(
   viewer: ScreenViewer,
   id: CampaignId,
   idempotencyKey: string,
+  onAttempt: AttemptObserver,
 ): Promise<void> {
   await getViewerWriteClient().request({
     path: `/v1/campaigns/${encodeURIComponent(id)}/suspend`,
@@ -124,6 +126,7 @@ export async function suspendCampaign(
     viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     idempotent: true,
+    onAttempt,
     schema: PostCampaignsSuspendResponse,
   });
 }
@@ -167,11 +170,13 @@ export async function claimCampaignCoupon(code: string, send: RecordedSend): Pro
  * @param viewer - 画面を開いた人
  * @param draft - 定義するキャンペーンの内容
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
 export async function createCampaign(
   viewer: ScreenViewer,
   draft: CampaignDraft,
   idempotencyKey: string,
+  onAttempt: AttemptObserver,
 ): Promise<void> {
   await getViewerWriteClient().request({
     path: "/v1/campaigns",
@@ -192,6 +197,7 @@ export async function createCampaign(
     } satisfies CampaignsPostRequest,
     idempotent: true,
     keepsOpenOutcome: true,
+    onAttempt,
     schema: PostCampaignsResponse,
   });
 }

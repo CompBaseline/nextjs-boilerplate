@@ -24,6 +24,7 @@ vi.mock("../auth/session", async () => {
 
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import {
   adjustProductStock,
   createProduct,
@@ -699,14 +700,23 @@ describe("discontinueProduct", () => {
     serveWrite("post", DISCONTINUE_URL, wireResult);
 
     await expect(
-      discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key"),
+      discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts),
     ).resolves.toEqual(wireResult);
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", DISCONTINUE_URL, wireResult);
+
+    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("代替クーポンの条件を本文で送る", async () => {
     const requests = serveWrite("post", DISCONTINUE_URL, wireResult);
 
-    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
+    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({
       couponDiscountRate: "0.10",
@@ -717,7 +727,7 @@ describe("discontinueProduct", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", DISCONTINUE_URL, wireResult);
 
-    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
+    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts);
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -727,7 +737,9 @@ describe("discontinueProduct", () => {
     serveStatus("post", DISCONTINUE_URL, 409);
 
     await expect(
-      kindOf(() => discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key")),
+      kindOf(() =>
+        discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts),
+      ),
     ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
@@ -735,7 +747,9 @@ describe("discontinueProduct", () => {
     serveStatus("post", DISCONTINUE_URL, 422);
 
     await expect(
-      kindOf(() => discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key")),
+      kindOf(() =>
+        discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts),
+      ),
     ).resolves.toBe(ErrorKind.VALIDATION);
   });
 
@@ -744,7 +758,13 @@ describe("discontinueProduct", () => {
     const answered = serveWrite("post", DISCONTINUE_URL, wireResult);
     const lost = serveNoResponseOnce("post", DISCONTINUE_URL);
 
-    await fresh.discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
+    await fresh.discontinueProduct(
+      SCREEN_PERSON,
+      ID,
+      conditions,
+      "idempotency-key",
+      ignoreAttempts,
+    );
 
     expect(lost).toHaveLength(1);
     expect(answered).toHaveLength(1);
@@ -925,16 +945,25 @@ describe("createProduct", () => {
   it("契約の応答を表示用の型へ写して返す", async () => {
     serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await expect(createProduct(SCREEN_PERSON, DRAFT)).resolves.toMatchObject({
+    await expect(createProduct(SCREEN_PERSON, DRAFT, ignoreAttempts)).resolves.toMatchObject({
       name: "商品",
       version: 1,
     });
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("post", PRODUCTS_URL, wireProduct);
+
+    await createProduct(SCREEN_PERSON, DRAFT, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("公開日時を ISO 文字列にして送る", async () => {
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct(SCREEN_PERSON, DRAFT);
+    await createProduct(SCREEN_PERSON, DRAFT, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toMatchObject({
       publishedAt: "2026-08-07T00:00:00.000Z",
@@ -946,7 +975,7 @@ describe("createProduct", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct(SCREEN_PERSON, DRAFT);
+    await createProduct(SCREEN_PERSON, DRAFT, ignoreAttempts);
 
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer access-token");
   });
@@ -954,7 +983,7 @@ describe("createProduct", () => {
   it("未公開のまま作る商品は公開日時を null で送る", async () => {
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct(SCREEN_PERSON, { ...DRAFT, publishedAt: null });
+    await createProduct(SCREEN_PERSON, { ...DRAFT, publishedAt: null }, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toMatchObject({ publishedAt: null });
   });
@@ -964,7 +993,7 @@ describe("createProduct", () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await expect(kindOf(() => createProduct(SCREEN_PERSON, DRAFT))).resolves.toBe(
+    await expect(kindOf(() => createProduct(SCREEN_PERSON, DRAFT, ignoreAttempts))).resolves.toBe(
       ErrorKind.UNAUTHENTICATED,
     );
     expect(requests).toHaveLength(0);
@@ -974,7 +1003,7 @@ describe("createProduct", () => {
     const fresh = await loadWithFreshClient();
     const requests = serveStatus("post", PRODUCTS_URL, 503);
 
-    await expect(fresh.createProduct(SCREEN_PERSON, DRAFT)).rejects.toThrow();
+    await expect(fresh.createProduct(SCREEN_PERSON, DRAFT, ignoreAttempts)).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
@@ -992,17 +1021,26 @@ describe("updateProduct", () => {
   it("契約の応答を表示用の型へ写して返す", async () => {
     serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await expect(updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 })).resolves.toMatchObject(
-      {
-        name: "商品",
-      },
-    );
+    await expect(
+      updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, ignoreAttempts),
+    ).resolves.toMatchObject({
+      name: "商品",
+    });
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", PRODUCT_URL, wireProduct);
+
+    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("読み込んだ時点の版を添えて送る", async () => {
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 });
+    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toMatchObject({ version: 4 });
   });
@@ -1010,7 +1048,7 @@ describe("updateProduct", () => {
   it("在庫数を送らない", async () => {
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 });
+    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.not.toHaveProperty("quantity");
   });
@@ -1020,7 +1058,7 @@ describe("updateProduct", () => {
     serveStatus("patch", PRODUCT_URL, 409);
 
     await expect(
-      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 1 })),
+      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 1 }, ignoreAttempts)),
     ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
@@ -1029,7 +1067,7 @@ describe("updateProduct", () => {
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
     await expect(
-      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 })),
+      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, ignoreAttempts)),
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
   });
@@ -1039,7 +1077,7 @@ describe("updateProduct", () => {
     const requests = serveStatus("patch", PRODUCT_URL, 503);
 
     await expect(
-      fresh.updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }),
+      fresh.updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }, ignoreAttempts),
     ).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
@@ -1059,15 +1097,24 @@ describe("adjustProductStock", () => {
   it("増減後の商品を表示用の型へ写して返す", async () => {
     serveWrite("patch", STOCK_URL, { ...wireProduct, quantity: 53 });
 
-    await expect(adjustProductStock(SCREEN_PERSON, ID, 50)).resolves.toMatchObject({
+    await expect(adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts)).resolves.toMatchObject({
       quantity: 53,
     });
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", STOCK_URL, { ...wireProduct, quantity: 53 });
+
+    await adjustProductStock(SCREEN_PERSON, ID, 50, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("補充は正の増減量として送る", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(SCREEN_PERSON, ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({ delta: 50 });
   });
@@ -1075,7 +1122,7 @@ describe("adjustProductStock", () => {
   it("差し引きは負の増減量として送る", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(SCREEN_PERSON, ID, -50);
+    await adjustProductStock(SCREEN_PERSON, ID, -50, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({ delta: -50 });
   });
@@ -1083,7 +1130,7 @@ describe("adjustProductStock", () => {
   it("版を添えない。相対更新は並行しても失われない", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(SCREEN_PERSON, ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.not.toHaveProperty("version");
   });
@@ -1092,7 +1139,7 @@ describe("adjustProductStock", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(SCREEN_PERSON, ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts);
 
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer access-token");
   });
@@ -1101,27 +1148,27 @@ describe("adjustProductStock", () => {
   it("増減後の在庫が範囲を外れた応答を、入力の誤りとして分類する", async () => {
     serveStatus("patch", STOCK_URL, 422);
 
-    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, -1000))).resolves.toBe(
-      ErrorKind.VALIDATION,
-    );
+    await expect(
+      kindOf(() => adjustProductStock(SCREEN_PERSON, ID, -1000, ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.VALIDATION);
   });
 
   it("資格情報が無ければ送らずに未認証で落とす", async () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
-      ErrorKind.UNAUTHENTICATED,
-    );
+    await expect(
+      kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
   });
 
   it("並行して動かされて拒まれた応答を、競合として分類する", async () => {
     serveStatus("patch", STOCK_URL, 409);
 
-    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts)),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("一時的に受け付けられない応答を、時間を空ける分類にし、送り直さず、冪等キーも載せない", async () => {
@@ -1130,7 +1177,7 @@ describe("adjustProductStock", () => {
     const requests = serveStatus("patch", STOCK_URL, 503);
 
     const error = await fresh
-      .adjustProductStock(SCREEN_PERSON, ID, 50)
+      .adjustProductStock(SCREEN_PERSON, ID, 50, ignoreAttempts)
       .catch((cause: unknown) => cause);
 
     expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
