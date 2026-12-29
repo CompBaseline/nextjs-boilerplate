@@ -252,13 +252,15 @@ jobs:
         run: pnpm exec tsx scripts/sonarcloud gate
 
       # A pull-request analysis is stored against the PR rather than the branch, so the
-      # issues have to be requested the same way the scanner filed them.
+      # issues have to be requested the same way the scanner filed them. Without a pull request the
+      # branch is named: a request that names neither is answered for the main branch.
       - name: Fetch the issues
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SERVER_URL: ${{ steps.task.outputs.serverUrl }}
           PROJECT_KEY: ${{ steps.task.outputs.projectKey }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.ref_name }}
         run: pnpm exec tsx scripts/sonarcloud issues
 
       # The issue list becomes SARIF here. Sonar reports the component as

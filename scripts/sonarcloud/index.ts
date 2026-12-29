@@ -151,17 +151,18 @@ async function readQualityGate(): Promise<void> {
   writeOutput([`status=${readGateStatus(payload)}`]);
 }
 
-/** 未解決の所見を全ページ取る。PR の解析なら PR へ絞る。 */
+/** 走査した PR か branch の、未解決の所見を全ページ取る。 */
 async function fetchIssues(): Promise<void> {
   const serverUrl = required("SERVER_URL");
   const projectKey = required("PROJECT_KEY");
   const token = required("SONAR_TOKEN");
-  const pullRequest = process.env["PR_NUMBER"];
+  const pullRequest = process.env["PR_NUMBER"] ?? "";
+  const target = pullRequest === "" ? { branch: required("BRANCH") } : { pullRequest };
 
-  const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, pullRequest, 1), token);
+  const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, target, 1), token);
   const restPages = await Promise.all(
     Array.from({ length: issuePageCount(firstPage) - 1 }, (_, index) =>
-      getJson(issuesSearchUrl(serverUrl, projectKey, pullRequest, index + 2), token),
+      getJson(issuesSearchUrl(serverUrl, projectKey, target, index + 2), token),
     ),
   );
 

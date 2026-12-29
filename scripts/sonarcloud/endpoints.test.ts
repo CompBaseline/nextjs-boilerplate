@@ -47,33 +47,27 @@ describe("qualityGateUrl", () => {
 describe("issuesSearchUrl", () => {
   // ----- 正常系 -----
   it("PR 番号があれば PR の解析へ絞る", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", "42", 1)).toBe(
+    expect(issuesSearchUrl(SERVER, "example_project", { pullRequest: "42" }, 1)).toBe(
       "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1&pullRequest=42",
     );
   });
 
-  it("PR 番号を省くと pullRequest パラメータを載せない", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", undefined, 1)).toBe(
-      "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1",
-    );
-  });
-
-  it("PR 番号が空文字列でも pullRequest パラメータを載せない", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", "", 1)).toBe(
-      "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1",
+  it("branch の解析なら、その branch へ絞る", () => {
+    expect(issuesSearchUrl(SERVER, "example_project", { branch: "feature/a" }, 1)).toBe(
+      "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1&branch=feature%2Fa",
     );
   });
 
   it("取るページを名指す", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", undefined, 3)).toBe(
-      "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=3",
+    expect(issuesSearchUrl(SERVER, "example_project", { pullRequest: "42" }, 3)).toBe(
+      "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=3&pullRequest=42",
     );
   });
 
   // ----- 異常系 -----
   it("project key に含まれる記号を符号化する", () => {
-    expect(issuesSearchUrl(SERVER, "example&ps=1", undefined, 1)).toBe(
-      "https://sonarcloud.io/api/issues/search?componentKeys=example%26ps%3D1&resolved=false&ps=500&p=1",
+    expect(issuesSearchUrl(SERVER, "example&ps=1", { pullRequest: "42" }, 1)).toBe(
+      "https://sonarcloud.io/api/issues/search?componentKeys=example%26ps%3D1&resolved=false&ps=500&p=1&pullRequest=42",
     );
   });
 });

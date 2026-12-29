@@ -72,23 +72,27 @@ export function qualityGateUrl(serverUrl: string, analysisId: string): string {
   return url.toString();
 }
 
+/** 所見を問う解析。PR の番号か branch の名前の、どちらか 1 つで指す。 */
+export type AnalysisTarget = { readonly pullRequest: string } | { readonly branch: string };
+
 /**
  * 未解決の所見を問う URL を組む。
  *
  * @remarks
  * **PR の解析は branch ではなく PR に紐づいて保存されます。** 走査が置いたのと同じ絞りで
- * 問わないと、所見があっても 0 件が返ります。
+ * 問わないと、所見があっても 0 件が返ります。どちらも指さなければ、走査した branch が何であっても
+ * 主になる branch の所見が返るので、branch の解析も名前で指します。
  *
  * @param serverUrl - 待ち受け先
  * @param projectKey - project key
- * @param pullRequest - PR 番号。branch の解析なら空か `undefined`
+ * @param target - 所見を問う解析
  * @param page - 取るページ。1 始まり
  * @returns `/api/issues/search` の URL
  */
 export function issuesSearchUrl(
   serverUrl: string,
   projectKey: string,
-  pullRequest: string | undefined,
+  target: AnalysisTarget,
   page: number,
 ): string {
   const url = endpoint(serverUrl, "/api/issues/search");
@@ -98,8 +102,8 @@ export function issuesSearchUrl(
   url.searchParams.set("ps", String(ISSUE_PAGE_SIZE));
   url.searchParams.set("p", String(page));
 
-  if (pullRequest !== undefined && pullRequest !== "") {
-    url.searchParams.set("pullRequest", pullRequest);
+  for (const [key, value] of Object.entries(target)) {
+    url.searchParams.set(key, value);
   }
 
   return url.toString();
