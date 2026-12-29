@@ -2,9 +2,13 @@
 
 import { useParams, usePathname } from "next/navigation";
 import { useReportWebVitals } from "next/web-vitals";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-import { reportClientError, reportWebVital } from "@/adapters/client/telemetry/report-telemetry";
+import {
+  reportClientError,
+  reportWebVital,
+  type WebVitalMeasurement,
+} from "@/adapters/client/telemetry/report-telemetry";
 import { toRoutePattern } from "@/adapters/client/telemetry/route-pattern";
 
 /**
@@ -26,8 +30,9 @@ const MAX_ERROR_REPORTS = 8;
  *
  * **Web Vitals はページ読み込みに紐づけます。** LCP / FCP / TTFB はその読み込みの計測であり、
  * CLS / INP は読み込みから離脱までの累積です。client の遷移で route が変わっても測定は続くため、
- * 報告時点の route ではなく**読み込みが始まった route** を載せます。例外は起きた時点の route を
- * 載せます。
+ * 報告時点の route ではなく**読み込みが始まった route** を載せます。ブラウザが client の遷移を計測の
+ * 区切りにするときは、遷移ごとの測定に**その遷移先の route** を載せます。前の画面の測定が次の遷移の後に
+ * 届くので、測定が持つ URL から引き、引けない測定は送りません。例外は起きた時点の route を載せます。
  *
  * 送信そのものは `adapters/client` が持ちます。
  */
@@ -40,17 +45,30 @@ export function Telemetry({
    */
   traceparent?: string;
 }>): null {
-  const route = toRoutePattern(usePathname(), useParams());
+  const pathname = usePathname();
+  const route = toRoutePattern(pathname, useParams());
   const loadRoute = useRef(route);
   const currentRoute = useRef(route);
+  const visitedRoutes = useRef(new Map<string, string>());
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentRoute.current = route;
-  }, [route]);
+    visitedRoutes.current.set(pathname, route);
+  }, [pathname, route]);
 
   useReportWebVitals(
-    useCallback((metric) => {
-      reportWebVital(metric, loadRoute.current);
+    useCallback((metric: WebVitalMeasurement & Readonly<{ navigationURL: string }>) => {
+      if (metric.navigationType !== "soft-navigation") {
+        reportWebVital(metric, loadRoute.current);
+        return;
+      }
+
+      const destination = new URL(metric.navigationURL, window.location.href).pathname;
+      const destinationRoute = visitedRoutes.current.get(destination);
+
+      if (destinationRoute !== undefined) {
+        reportWebVital(metric, destinationRoute);
+      }
     }, []),
   );
 

@@ -178,11 +178,12 @@ describe("GET", () => {
   });
   // sample:end
 
-  it("元の画面へ戻す", async () => {
+  it("元の画面へ戻し、返す応答には cookie を自分で載せない", async () => {
     const response = await GET(callback("?code=authorization-code&state=state-value"));
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/account");
+    expect(response.headers.getSetCookie()).toEqual([]);
   });
 
   it("現在の state で取得した世代と一致するときだけ callback の結果を保存する", async () => {
@@ -270,7 +271,7 @@ describe("GET", () => {
     },
   );
 
-  it("交換に失敗すればログインへ戻し、理由を持ち出さない", async () => {
+  it("交換に失敗すれば、理由も cookie も載せずにログインへ戻す", async () => {
     completeAuthorization.mockRejectedValue(new Error("state が一致しません"));
 
     const response = await GET(callback("?code=authorization-code&state=state-value"));
@@ -279,6 +280,7 @@ describe("GET", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/login");
+    expect(response.headers.getSetCookie()).toEqual([]);
     expect(storeSession).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
       cause: "Error: state が一致しません",

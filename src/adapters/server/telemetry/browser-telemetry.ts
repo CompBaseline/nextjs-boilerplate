@@ -13,7 +13,10 @@ import {
   MAX_ERROR_NAME_LENGTH,
   MAX_ERROR_STACK_LENGTH,
   MAX_ROUTE_LENGTH,
+  NAVIGATION_TYPES,
   type TelemetryReport,
+  WEB_VITAL_NAMES,
+  WEB_VITAL_RATINGS,
 } from "@/adapters/http/telemetry-report";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import { withRemoteTraceContext } from "@/observability/trace-context.server";
@@ -33,17 +36,10 @@ const Report: z.ZodType<TelemetryReport> = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("web-vital"),
     route: z.string().max(MAX_ROUTE_LENGTH),
-    name: z.enum(["LCP", "INP", "CLS", "FCP", "TTFB", "FID"]),
+    name: z.enum(WEB_VITAL_NAMES),
     value: z.number().finite().nonnegative(),
-    rating: z.enum(["good", "needs-improvement", "poor"]),
-    navigationType: z.enum([
-      "navigate",
-      "reload",
-      "back-forward",
-      "back-forward-cache",
-      "prerender",
-      "restore",
-    ]),
+    rating: z.enum(WEB_VITAL_RATINGS),
+    navigationType: z.enum(NAVIGATION_TYPES),
   }),
   z.object({
     kind: z.literal("error"),

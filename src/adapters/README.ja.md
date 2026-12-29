@@ -336,7 +336,7 @@ endpoint も資格情報もブラウザーへ出さず、同一オリジンの B
 
 | 置き場 | 持つもの |
 | --- | --- |
-| `http/telemetry-report.ts` | 送る側と受ける側が共有する報告の形。型と、送る前に切り詰める長さだけ |
+| `http/telemetry-report.ts` | 送る側と受ける側が共有する報告の形。型と、型のもとになる値の一覧と、送る前に切り詰める長さだけ |
 | `client/telemetry/report-telemetry.ts` | 測定と例外を報告へ組み、`sendBeacon` で送る |
 | `client/telemetry/browser-tracer.ts` | ブラウザー側の計装。動的な import でだけ読まれる |
 | `server/telemetry/browser-telemetry.ts` | 報告を検証し、signal へ載せる |

@@ -34,11 +34,15 @@ export type WebVitalMeasurement = Readonly<{
  * 動いたときに 2 か所を揃える必要が出ます。計測器が契約外の綴りを出したときは、受け側が 400 で
  * 落とします。
  *
+ * 計測器は、実際の URL と計測の元になった記録も同じ値に載せて渡します。識別子を含みうるので送りません。
+ *
  * @param measurement - 計測器が報告した 1 件
  * @param route - 測定した画面の route の型
  */
 export function reportWebVital(measurement: WebVitalMeasurement, route: string): void {
-  send({ kind: "web-vital", route, ...measurement });
+  const { name, value, rating, navigationType } = measurement;
+
+  send({ kind: "web-vital", route, name, value, rating, navigationType });
 }
 
 /**

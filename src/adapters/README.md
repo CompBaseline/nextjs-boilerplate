@@ -342,7 +342,7 @@ splits into three, and each boundary holds something different.
 
 | Location | What it holds |
 | --- | --- |
-| `http/telemetry-report.ts` | The report shape shared by the sending and receiving sides. Only the types and the lengths to truncate to before sending |
+| `http/telemetry-report.ts` | The report shape shared by the sending and receiving sides. Only the types, the lists of accepted values the types are built from, and the lengths to truncate to before sending |
 | `client/telemetry/report-telemetry.ts` | Assembles measurements and exceptions into reports and sends them with `sendBeacon` |
 | `client/telemetry/browser-tracer.ts` | Browser-side instrumentation. Loaded only through a dynamic import |
 | `server/telemetry/browser-telemetry.ts` | Validates reports and puts them onto signals |

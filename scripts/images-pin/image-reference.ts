@@ -4,16 +4,14 @@
 // 対象は compose の `image:`、Dockerfile の `FROM`、workflow / composite action の
 // `uses: docker://`。いずれも「接頭辞・参照・接尾辞」の 3 つに割れるため、書き換えは同じ
 // 関数で扱える。
-import fs from "node:fs";
-import path from "node:path";
-import {
-  COMPOSITE_ACTION_DIR,
-  collectActionDefinitions,
-  readDirOrEmpty,
-} from "../lib/composite-action-files.js";
+import { actionDefinitions } from "../lib/action-definitions.js";
+import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/workflow-files.js";
-import { type YamlQuery, type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { USES_QUERY } from "../lib/uses-places.js";
+import { misplacedAdvice, readReferences } from "../lib/yaml-references.js";
+import { type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { COMPOSE_QUERY } from "./compose-places.js";
+import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
 export type ImageRef = {
@@ -23,17 +21,41 @@ export type ImageRef = {
   tag: string;
 };
 
-/** 走査するファイルと、その参照行を捕まえるパターン。 */
+/** 走査するファイルと、その読み方。 */
 export type PinTarget = {
-  file: string;
-  /** 参照行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。 */
-  pattern: RegExp;
-  /** 内容を読み、固定できない参照の行番号を返す。順序と重複は問わない。 */
-  unparsed: (data: string) => number[];
+  file: ContainedPath;
+  /** 内容から参照を読む。 */
+  read: (data: string) => PinReading;
 };
 
-// 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
-// はその時点の値から走査するため、共有すると collectRefs が先頭付近の参照を黙って読み飛ばしうる。
+/** 対象ファイル 1 つから読んだ参照。 */
+type PinReading = {
+  /** 参照の行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。書かれた順。 */
+  readonly matches: readonly RegExpExecArray[];
+  /** 固定できない参照。順序と重複は問わない。 */
+  readonly unparsed: readonly UnparsedReference[];
+  /** 参照を集められない最初の場所。無ければ `undefined` */
+  readonly broken: BrokenPlace | undefined;
+};
+
+/** 参照を集められない場所。 */
+type BrokenPlace = {
+  /** 行番号（1 始まり）。 */
+  readonly line: number;
+  /** 集められない理由。 */
+  readonly reason: string;
+};
+
+/** 固定できない参照 1 件。 */
+export type UnparsedReference = {
+  /** 行番号（1 始まり）。 */
+  readonly line: number;
+  /** その行に限った直し方。どの行も同じ直し方なら `undefined` */
+  readonly advice: string | undefined;
+};
+
+// 走査用パターンは読むたびに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll` は
+// その時点の値から走査するため、共有すると先頭付近の参照を黙って読み飛ばしうる。
 
 /**
  * compose service の `image: <ref>` 行を捕まえるパターンを作る。
@@ -41,7 +63,7 @@ export type PinTarget = {
  * @remarks
  * 接尾辞は行末の空白と行コメントを取り込んで保つ。引用符を参照から締め出すのは、含めると
  * `image: "alpine:3.24"` が引用符ごと一致し、`"alpine` を image 名として固定対象に載せてしまう
- * ため。締め出せば一致しなくなり、unparsedLines が対応記法の外として拾う。
+ * ため。締め出せば一致しなくなり、unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -49,82 +71,41 @@ export function composeImagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
 
-/** compose で、中のキーを利用者が決めるマッピング。 */
-const COMPOSE_FREE_FORM = new Set(["environment", "labels", "args"]);
-
-/** compose が読まない拡張の接頭辞。中の定義は、取り込まれた場所で見る。 */
-const COMPOSE_EXTENSION = "x-";
-
-/** compose の `image` を集める場所。`image` という名前の環境変数や label は参照ではない。 */
-const COMPOSE_QUERY: YamlQuery = {
-  key: "image",
-  freeForm: (name) => COMPOSE_FREE_FORM.has(name) || name.startsWith(COMPOSE_EXTENSION),
-  named: "services",
+/** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
+const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
+  escape: String.raw`escape の宣言か、それに見えるコメントを外し、行の続きには \ を使ってください`,
+  text: "ASCII でない文字か制御文字があります。制御文字は消し、文は英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
+  continuation: String.raw`行末の \ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\ を消してください。FROM は続けられないので、1 行にまとめてください`,
+  name: String.raw`知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \ を付けてください。前の命令が FROM なら、続けずに 1 行にまとめてください。ONBUILD と MAINTAINER は使えません`,
+  from: String.raw`FROM <image>:<tag> AS <名前> の形で、字下げも続きの \ も付けずに 1 行で書いてください。tag を省けるのは、scratch と、前の行で宣言した段だけです。引用符、変数、digest だけの参照は使えません`,
+  stage: "段の名前を、ほかの段と重ならず、scratch でもない名前にしてください",
+  flag: String.raw`フラグは --名前 か --名前=値 の形で書いてください。値が空なら、値を入れるか、フラグごと外してください。名前は英小文字で始め、英小文字と - だけで書きます。値に使えるのは、英数字と . _ / : @ , = + $ { } * ~ - だけです。引用符と \ は外してください`,
+  argument: String.raw`最初のコマンドか引数を、命令と同じ行に置いてください。引用符で始まるなら、RUN では前にコマンドを置き、COPY と ADD では ["元", "先"] の形で書いてください。- か # か < で始まるなら、RUN では前にコマンドを、COPY と ADD ではパスの前に ./ を置いてください。先頭の \ は外してください`,
+  source:
+    "先に FROM <image>:<tag> AS <名前> で宣言し、その段の名前で指してください。COPY は --from=<名前>、RUN は --mount=...,from=<名前> です。番号と、いま作っている段は指せません",
+  heredoc: String.raw`スクリプトを別のファイルに分けて COPY してください。heredoc で書くなら、COPY、ADD、RUN の 1 行目に、<<EOF、<<-EOF、<<'EOF' のどれか 1 つを空白で区切って置き、前に引用符、\、$ を置かず、その行を続けないでください。本文に、FROM、COPY、ADD、RUN、ONBUILD で始まる行は置けません`,
+  unterminated:
+    "heredoc の終わりの行がありません。本文の後に、開始と同じ名前だけの行を置いてください。字下げできるのは <<- のときのタブだけです",
+  nested: String.raw`heredoc の本文か続きの行が、命令の名前で始まっています。スクリプトを別のファイルに分けて COPY してください。新しい命令なら、前の行の末尾の \ を消してください`,
+  expansion:
+    "ファイルを読み込む < なら、< の直後に空白を入れてください。ほかの場所で < と変数が続くときと、既定値などを付けた変数の展開が < と同じ命令にあるときは、RUN ならスクリプトを別のファイルに分けて COPY し、ENV などなら別の命令に分けてください。1 つの値に両方は書けません",
 };
 
 /**
- * Dockerfile の `FROM [--platform=...] <ref> [AS <stage>]` 行を捕まえるパターンを作る。
- *
- * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
- */
-export function dockerfileFromPattern(): RegExp {
-  return /^(FROM[ \t]+(?:--platform=\S+[ \t]+)?)([^\s'"]+)((?:[ \t]+as[ \t]+\S+)?[ \t]*)$/gim;
-}
-
-/** `FROM` で始まる行。固定のパターンに合わない書き方も拾う。 */
-const DOCKERFILE_FROM_LINE = /^[ \t]*FROM[ \t]+\S/i;
-
-// `FROM <ref> AS <stage>` の接尾辞から宣言されたステージ名を取り出す。
-const FROM_STAGE_NAME = /\bas[ \t]+(\S+)/i;
-
-/** 中身を持たない土台。registry には無く、固定するものも無い。 */
-const SCRATCH = "scratch";
-
-/**
- * registry の image を指さない `FROM` の値を集める。
- *
- * @remarks
- * Docker はステージ名の大文字小文字を区別しないため、小文字へ揃えて比べる。
+ * Dockerfile の `FROM` を読み、通さない行に直し方を添える。
  *
  * @param data - Dockerfile の内容
- * @returns `scratch` と、宣言されたステージの名前
+ * @returns 読んだ参照
  */
-function dockerfileStages(data: string): ReadonlySet<string> {
-  const stages = new Set([SCRATCH]);
-
-  for (const match of data.matchAll(dockerfileFromPattern())) {
-    const stage = FROM_STAGE_NAME.exec(groupAt(match, 3))?.[1];
-
-    if (stage) stages.add(stage.toLowerCase());
-  }
-
-  return stages;
-}
-
-/**
- * Dockerfile の `FROM` のうち、固定できない参照の行番号を返す。
- *
- * @remarks
- * tag を持たない `FROM` で固定対象外として正当なのは、`scratch` と宣言されたステージだけです。ほかは
- * `:latest` が動くので落とします。
- *
- * @param data - Dockerfile の内容
- * @returns 固定できない参照の行番号
- */
-function dockerfileUnparsed(data: string): number[] {
-  const stages = dockerfileStages(data);
-
-  return data.split("\n").flatMap((line, index) => {
-    if (!DOCKERFILE_FROM_LINE.test(line)) return [];
-
-    const match = dockerfileFromPattern().exec(line);
-
-    if (match === null) return [index + 1];
-
-    const reference = groupAt(match, 2);
-
-    return parseRef(reference) || stages.has(reference.toLowerCase()) ? [] : [index + 1];
-  });
+function readDockerfile(data: string): PinReading {
+  return {
+    matches: [...data.matchAll(dockerfileFromPattern())],
+    unparsed: dockerfileProblems(data).map(({ line, problem }) => ({
+      line,
+      advice: DOCKERFILE_ADVICE[problem],
+    })),
+    broken: undefined,
+  };
 }
 
 /**
@@ -132,7 +113,7 @@ function dockerfileUnparsed(data: string): number[] {
  *
  * @remarks
  * tag を必須にしてあるのは、省略した参照を通すと parseRef が null を返し、固定対象から静かに
- * 外れるため。一致しなければ unparsedLines が対応記法の外として拾う。
+ * 外れるため。一致しなければ unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -147,7 +128,6 @@ const COMPOSE_PREFIX = "docker-compose";
 const YAML_EXTENSIONS = [".yml", ".yaml"];
 const DOCKER_DIR = "docker";
 const DOCKERFILE = "Dockerfile";
-const WORKFLOW_DIR = ".github/workflows";
 
 /**
  * 参照をロックファイルのキーへ写す。
@@ -194,53 +174,45 @@ export function parseRef(reference: string): ImageRef | null {
  *
  * workflow 側で拾うのは `uses: docker://` の行だけです。
  *
+ * compose と Dockerfile は、リンクをたどった先も対象です。
+ *
  * @param root - リポジトリのルート
  * @returns ファイル名順に並べた固定対象
+ * @throws リンクがたどれないか、リポジトリの外を指すとき。workflow と composite action の中にリンクがあるとき
  */
 export function targetFiles(root: string): PinTarget[] {
-  const targets: PinTarget[] = [];
+  const top = ContainedPath.follow(root, root);
+  const compose = top
+    .names()
+    .filter(isComposeName)
+    .map((name) => top.child(name));
 
-  for (const entry of readDirOrEmpty(root)) {
-    if (!entry.isFile() || !entry.name.startsWith(COMPOSE_PREFIX)) continue;
-    if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
-    targets.push({
-      file: path.join(root, entry.name),
-      pattern: composeImagePattern(),
-      unparsed: (data) =>
-        unreadReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY)),
-    });
-  }
-
-  const dockerDir = path.join(root, DOCKER_DIR);
-  for (const entry of readDirOrEmpty(dockerDir)) {
-    if (!entry.isDirectory()) continue;
-    const file = path.join(dockerDir, entry.name, DOCKERFILE);
-    if (!fs.existsSync(file)) continue;
-    targets.push({
-      file,
-      pattern: dockerfileFromPattern(),
-      unparsed: dockerfileUnparsed,
-    });
-  }
-
-  for (const file of workflowFiles(root)) {
-    targets.push({ file, pattern: usesDockerPattern(), unparsed: usesDockerUnparsed });
-  }
-
-  return targets.sort((a, b) => a.file.localeCompare(b.file));
+  return [
+    ...filesOf(compose, readCompose),
+    ...filesOf(dockerfilePlaces(top.child(DOCKER_DIR)), readDockerfile),
+    ...filesOf(actionDefinitions(root), readWorkflow),
+  ].sort((a, b) => a.file.place.localeCompare(b.file.place));
 }
 
 /**
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーは 1 件に畳む。
  *
+ * @remarks
+ * 参照を集められない定義があれば止めます。読めた分だけを返すと、ロックファイルを書き出す側が、
+ * その定義の参照を黙って落とします。
+ *
  * @param targets - 走査する対象
  * @returns 参照キーから参照への対応
+ * @throws YAML として読めないか、参照の値が文字列でないか、参照の場所か決められない定義があるとき
  */
 export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
   const refs = new Map<string, ImageRef>();
   for (const target of targets) {
-    const data = fs.readFileSync(target.file, "utf8");
-    for (const match of data.matchAll(target.pattern)) {
+    const { matches, broken } = target.read(target.file.read());
+    if (broken !== undefined) {
+      throw new Error(`${target.file.place}:${broken.line}: ${broken.reason}`);
+    }
+    for (const match of matches) {
       const ref = parseRef(groupAt(match, 2));
       if (ref) refs.set(refKey(ref), ref);
     }
@@ -250,95 +222,144 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
 }
 
 /**
- * 固定できない参照の行番号を返す。
+ * 固定できない参照を、1 行に 1 件へ揃えて返す。
  *
  * @remarks
  * 対応記法の外に書かれた参照は、未登録としても未固定としても数えられず、検査が「異常なし」を
  * 返します。固定の網から外れた参照を黙って通さないよう、呼び出し元に落とさせます。
  *
+ * 同じ行に 2 件以上あれば、直し方のあるものを残します。
+ *
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
- * @returns 固定できない参照の行番号（昇順）
+ * @param target - 対象ファイルと、その読み方
+ * @returns 固定できない参照。行の順
  */
-export function unparsedLines(data: string, target: PinTarget): number[] {
-  return [...new Set(target.unparsed(data))].sort((a, b) => a - b);
+export function unparsedReferences(data: string, target: PinTarget): UnparsedReference[] {
+  const byLine = new Map<number, UnparsedReference>();
+  for (const reference of target.read(data).unparsed) {
+    if (byLine.get(reference.line)?.advice === undefined) byLine.set(reference.line, reference);
+  }
+
+  return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /**
- * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものの行番号を返す。
+ * compose の `image` を読む。
+ *
+ * @param data - compose の内容
+ * @returns 読んだ参照
+ */
+function readCompose(data: string): PinReading {
+  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), {
+    scheme: "",
+    misplaced: MISPLACED_IMAGE,
+  });
+}
+
+/**
+ * workflow か composite action の `uses: docker://` を読む。
+ *
+ * @param data - workflow か composite action の内容
+ * @returns 読んだ参照
+ */
+function readWorkflow(data: string): PinReading {
+  const references = yamlValues(data, USES_QUERY).filter(
+    ({ misplaced, value }) => misplaced || value === undefined || value.startsWith(DOCKER_SCHEME),
+  );
+
+  return readYamlReferences(data, usesDockerPattern(), references, {
+    scheme: DOCKER_SCHEME,
+    misplaced: MISPLACED_USES,
+  });
+}
+
+/** YAML に書く参照の、書き方ごとの違い。 */
+type YamlNotation = {
+  /** 値のうち、パターンの第 2 群より前に付く部分。 */
+  readonly scheme: string;
+  /** 参照の場所か決められない値への説明と直し方。 */
+  readonly misplaced: string;
+};
+
+const MISPLACED_IMAGE = misplacedAdvice("image", "scripts/images-pin/compose-places.ts");
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+const UNREADABLE =
+  "YAML として読めないか、参照の値が文字列でないため、参照を集められません。書き方を直してください";
+
+/**
+ * YAML として読んだ参照から、書き換えられるものと、固定できないものを分ける。
  *
  * @remarks
- * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。読めていない側に
+ * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。固定できない側に
  * 数えます。
  *
  * @param data - 対象ファイルの内容
  * @param pattern - 参照行のパターン
- * @param references - YAML として読んだ参照。値は、パターンの第 2 群に当たる部分
- * @returns 読めていない参照の行番号
+ * @param references - YAML として読んだ参照
+ * @param notation - 参照の書き方
+ * @returns 読んだ参照
  */
-function unreadReferences(
+function readYamlReferences(
   data: string,
   pattern: RegExp,
   references: readonly YamlValue[],
-): number[] {
-  const read = new Map<number, string>();
-
-  for (const match of data.matchAll(pattern)) {
+  notation: YamlNotation,
+): PinReading {
+  const { read, unread } = readReferences(data, pattern, references, (match) => {
     const reference = groupAt(match, 2);
 
-    if (parseRef(reference)) read.set(lineNumberAt(data, match.index), reference);
-  }
+    return parseRef(reference) === null ? undefined : `${notation.scheme}${reference}`;
+  });
 
-  return references
-    .filter(({ line, value }) => value === undefined || read.get(line) !== value)
-    .map(({ line }) => line);
+  const broken = references.find(({ misplaced, value }) => misplaced || value === undefined);
+
+  return {
+    matches: read,
+    unparsed: unread.map(({ line, misplaced, advice }) => ({
+      line,
+      advice: misplaced ? notation.misplaced : advice,
+    })),
+    broken: broken && {
+      line: broken.line,
+      reason: broken.misplaced ? notation.misplaced : (broken.advice ?? UNREADABLE),
+    },
+  };
 }
 
 /**
- * `uses: docker://` のうち、固定できないものの行番号を返す。
+ * compose のファイル名か。
  *
- * @param data - workflow か composite action の内容
- * @returns 固定できない参照の行番号
+ * @param name - ファイル名
+ * @returns compose のファイル名なら真
  */
-function usesDockerUnparsed(data: string): number[] {
-  const references = yamlValues(data, USES_QUERY)
-    .filter(({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME))
-    .map(({ line, value }) => ({ line, value: value?.slice(DOCKER_SCHEME.length) }));
-
-  return unreadReferences(data, usesDockerPattern(), references);
+function isComposeName(name: string): boolean {
+  return (
+    name.startsWith(COMPOSE_PREFIX) && YAML_EXTENSIONS.some((extension) => name.endsWith(extension))
+  );
 }
 
 /**
- * 文字位置が何行目にあたるかを返す。
+ * ファイルが置かれている場所だけを、固定対象にする。
  *
- * @param data - 内容
- * @param index - 文字位置
- * @returns 1 始まりの行番号
+ * @param places - 確かめたパス
+ * @param read - 内容の読み方
+ * @returns 固定対象
  */
-function lineNumberAt(data: string, index: number): number {
-  return data.slice(0, index).split("\n").length;
+function filesOf(places: readonly ContainedPath[], read: PinTarget["read"]): PinTarget[] {
+  return places.filter(({ kind }) => kind === "file").map((file) => ({ file, read }));
 }
 
 /**
- * workflow 定義とリポジトリ内 composite action 定義を集める。
+ * Dockerfile を置ける場所 `docker/<用途>/Dockerfile` を並べる。
  *
- * @remarks
- * 対象の決め方は actions-pin と同一でなければならないため、composite action の走査は共通の
- * 実装を使う。
- *
- * @param root - リポジトリのルート
- * @returns 定義ファイルのパス
+ * @param dir - `docker` ディレクトリ
+ * @returns Dockerfile を置けるパス。実際に在るとは限らない
+ * @throws リンクが、たどれないか、リポジトリの外を指すとき
  */
-function workflowFiles(root: string): string[] {
-  const files: string[] = [];
-
-  const workflowDir = path.join(root, WORKFLOW_DIR);
-  for (const entry of readDirOrEmpty(workflowDir)) {
-    if (!entry.isFile()) continue;
-    if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
-    files.push(path.join(workflowDir, entry.name));
-  }
-  collectActionDefinitions(path.join(root, COMPOSITE_ACTION_DIR), files);
-
-  return files;
+function dockerfilePlaces(dir: ContainedPath): ContainedPath[] {
+  return dir
+    .names()
+    .map((name) => dir.child(name))
+    .filter(({ kind }) => kind === "directory")
+    .map((purpose) => purpose.child(DOCKERFILE));
 }

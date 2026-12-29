@@ -234,7 +234,7 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
   載るので、mount の 1 回では届かない。拾うコンポーネントに経路を `key` として渡して遷移ごとに作り直し、渡した
   値は module 変数に控えて同じ値を二度渡さない（コンポーネントの中に控えると作り直しのたびに消える）
 - **ブラウザー側のシグナルを中継へ送るアイランドは、送信を `adapters/client` に持たせ、計装は mount した後に
-  動的な import で読む。** Web Vitals に載せる route は読み込みが始まった route、例外に載せる route は
+  動的な import で読む。** Web Vitals に載せる route は読み込みが始まった route（client 遷移 1 回ぶんの測定では、その遷移先の route）、例外に載せる route は
   起きた時点の route（[docs/design/observability.md](../../docs/design/observability.ja.md)）。
   1 回の読み込みで送る例外は上限で打ち切る —— レンダリングが投げ続ける壊れ方では同じ例外が毎フレーム上がる
 - **横断通知の Provider は、画面本体を包む 1 要素の外へ置く**

@@ -32,6 +32,9 @@ export const TRANSACTION_MAX_AGE_SECONDS = 600;
 /** session を破棄した後に、ブラウザから読める乱数を残す秒数。 */
 export const SIGNED_OUT_TURN_MAX_AGE_SECONDS = 600;
 
+/** ブラウザから読める乱数を、最後に替えてから少なくとも残す秒数。 */
+export const LAST_TURN_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+
 /**
  * cookie に共通で付ける属性。
  *
@@ -62,7 +65,7 @@ export function baseCookieOptions(): {
 }
 
 /**
- * `auth_turn` の cookie に付ける、ブラウザから読める属性。
+ * `auth_turn` と `auth_last_turn` の cookie に付ける、ブラウザから読める属性。
  *
  * @returns cookie に付ける属性
  */

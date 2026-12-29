@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ContainedPath } from "./contained-path";
 import { type LockFormat, readLock, readLockOrEmpty, writeLock } from "./pin-lockfile";
 
 const VALUE = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
@@ -17,6 +18,11 @@ const FORMAT: LockFormat = {
 
 let root: string;
 let lockPath: string;
+
+/** 一時ディレクトリの中のパスを確かめて返す。 */
+const at = (name: string): ContainedPath => ContainedPath.follow(root, join(root, name));
+
+const lockFile = (): ContainedPath => at("pin.toml");
 
 function writeRaw(content: string): void {
   writeFileSync(lockPath, content);
@@ -36,44 +42,44 @@ describe("readLock", () => {
   it("代入行をキー → 値の対応として読む", () => {
     writeRaw(`"alpine:3.24" = "${VALUE}"\n`);
 
-    expect(readLock(lockPath, FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
+    expect(readLock(lockFile(), FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
   });
 
   it("コメント行と空行を読み飛ばす", () => {
     writeRaw(`# 見出し\n\n"alpine:3.24" = "${VALUE}"\n`);
 
-    expect(readLock(lockPath, FORMAT).size).toBe(1);
+    expect(readLock(lockFile(), FORMAT).size).toBe(1);
   });
 
   it("前後の空白を無視して読む", () => {
     writeRaw(`  "alpine:3.24" = "${VALUE}"  \n`);
 
-    expect(readLock(lockPath, FORMAT).size).toBe(1);
+    expect(readLock(lockFile(), FORMAT).size).toBe(1);
   });
 
   it("CRLF で改行されたロックファイルを読む", () => {
     writeRaw(`# 見出し\r\n"alpine:3.24" = "${VALUE}"\r\n`);
 
-    expect(readLock(lockPath, FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
+    expect(readLock(lockFile(), FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
   });
 
   it("BOM で始まるロックファイルを読む", () => {
     writeRaw(`\uFEFF"alpine:3.24" = "${VALUE}"\n`);
 
-    expect(readLock(lockPath, FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
+    expect(readLock(lockFile(), FORMAT)).toEqual(new Map([["alpine:3.24", VALUE]]));
   });
 
   // ----- 異常系 -----
   it("代入形でない行を、正しい書き方を添えて行番号付きで落とす", () => {
     writeRaw(`"alpine:3.24"\n`);
 
-    expect(() => readLock(lockPath, FORMAT)).toThrow(/:1 形式が不正です（"<image>:<tag>"/);
+    expect(() => readLock(lockFile(), FORMAT)).toThrow(/:1 形式が不正です（"<image>:<tag>"/);
   });
 
   it("与えた形に合わない値を落とす", () => {
     writeRaw(`"alpine:3.24" = "3.24"\n`);
 
-    expect(() => readLock(lockPath, FORMAT)).toThrow(
+    expect(() => readLock(lockFile(), FORMAT)).toThrow(
       /:1 digest が sha256 の 64 桁ではありません: 3\.24/,
     );
   });
@@ -81,11 +87,11 @@ describe("readLock", () => {
   it("キーの重複を落とす", () => {
     writeRaw(`"alpine:3.24" = "${VALUE}"\n"alpine:3.24" = "${OTHER_VALUE}"\n`);
 
-    expect(() => readLock(lockPath, FORMAT)).toThrow(/:2 キーが重複しています: alpine:3\.24/);
+    expect(() => readLock(lockFile(), FORMAT)).toThrow(/:2 キーが重複しています: alpine:3\.24/);
   });
 
   it("ファイルが無ければ読み取り失敗を投げる", () => {
-    expect(() => readLock(join(root, "不在.toml"), FORMAT)).toThrow();
+    expect(() => readLock(at("不在.toml"), FORMAT)).toThrow();
   });
 });
 
@@ -94,18 +100,18 @@ describe("readLockOrEmpty", () => {
   it("読めるロックファイルはそのまま読む", () => {
     writeRaw(`"alpine:3.24" = "${VALUE}"\n`);
 
-    expect(readLockOrEmpty(lockPath, FORMAT).size).toBe(1);
+    expect(readLockOrEmpty(lockFile(), FORMAT).size).toBe(1);
   });
 
   // ----- 異常系 -----
   it("ファイル不在だけを空として扱う", () => {
-    expect(readLockOrEmpty(join(root, "不在.toml"), FORMAT)).toEqual(new Map());
+    expect(readLockOrEmpty(at("不在.toml"), FORMAT)).toEqual(new Map());
   });
 
   it("壊れた行は握り潰さずに投げる", () => {
     writeRaw("壊れた行\n");
 
-    expect(() => readLockOrEmpty(lockPath, FORMAT)).toThrow(/形式が不正です/);
+    expect(() => readLockOrEmpty(lockFile(), FORMAT)).toThrow(/形式が不正です/);
   });
 });
 
@@ -113,7 +119,7 @@ describe("writeLock", () => {
   // ----- 正常系 -----
   it("与えた見出しを添えてキー順に書き出す", () => {
     writeLock(
-      lockPath,
+      lockFile(),
       new Map([
         ["alpine:3.24", VALUE],
         ["nginx:1.31", OTHER_VALUE],
@@ -133,20 +139,20 @@ describe("writeLock", () => {
 
   it("書き出した内容を readLock で読み戻せる", () => {
     const lock = new Map([["alpine:3.24", VALUE]]);
-    writeLock(lockPath, lock, FORMAT);
+    writeLock(lockFile(), lock, FORMAT);
 
-    expect(readLock(lockPath, FORMAT)).toEqual(lock);
+    expect(readLock(lockFile(), FORMAT)).toEqual(lock);
   });
 
   it("読み取り専用でない一般的な権限で書き出す", () => {
-    writeLock(lockPath, new Map(), FORMAT);
+    writeLock(lockFile(), new Map(), FORMAT);
 
     expect(statSync(lockPath).mode & 0o777).toBe(0o644);
   });
 
   it("空のロックでも見出しだけを書き出す", () => {
-    writeLock(lockPath, new Map(), FORMAT);
+    writeLock(lockFile(), new Map(), FORMAT);
 
-    expect(readLock(lockPath, FORMAT)).toEqual(new Map());
+    expect(readLock(lockFile(), FORMAT)).toEqual(new Map());
   });
 });

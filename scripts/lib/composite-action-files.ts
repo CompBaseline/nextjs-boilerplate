@@ -23,10 +23,20 @@ export function collectActionDefinitions(dir: string, out: string[]): void {
     const target = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectActionDefinitions(target, out);
-    } else if (entry.isFile() && ACTION_FILENAMES.has(entry.name)) {
+    } else if (entry.isFile() && isActionDefinitionName(entry.name)) {
       out.push(target);
     }
   }
+}
+
+/**
+ * Action 定義のファイル名か。
+ *
+ * @param name - ファイル名
+ * @returns 定義の名前なら真
+ */
+export function isActionDefinitionName(name: string): boolean {
+  return ACTION_FILENAMES.has(name);
 }
 
 /**

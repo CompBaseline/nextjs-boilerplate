@@ -53,6 +53,21 @@ describe("reportWebVital", () => {
     );
   });
 
+  it("計測器が添えた URL と計測の記録は送らない", async () => {
+    const beacon = stubBeacon(true);
+    const measured = {
+      ...measurement,
+      entries: [{ name: "https://example.com/docs/42" }],
+      navigationURL: "https://example.com/docs/42",
+    };
+
+    reportWebVital(measured, "/docs/[slug]");
+
+    await expect(sentBody(beacon)).resolves.toBe(
+      JSON.stringify({ kind: "web-vital", route: "/docs/[slug]", ...measurement }),
+    );
+  });
+
   it("本体の型を JSON として名乗る", async () => {
     const beacon = stubBeacon(true);
 

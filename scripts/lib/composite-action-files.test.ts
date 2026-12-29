@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { collectActionDefinitions, readDirOrEmpty } from "./composite-action-files";
+import {
+  collectActionDefinitions,
+  isActionDefinitionName,
+  readDirOrEmpty,
+} from "./composite-action-files";
 
 let workspace: string;
 
@@ -71,6 +75,18 @@ describe("collectActionDefinitions", () => {
     collectActionDefinitions(join(workspace, "不在"), found);
 
     expect(found).toEqual([]);
+  });
+});
+
+describe("isActionDefinitionName", () => {
+  // ----- 正常系 -----
+  it.each([
+    ["action.yml", true],
+    ["action.yaml", true],
+    ["actions.yml", false],
+    ["action.json", false],
+  ])("%s を定義の名前と見るか: %s", (name, expected) => {
+    expect(isActionDefinitionName(name)).toBe(expected);
   });
 });
 

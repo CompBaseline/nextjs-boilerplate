@@ -1,13 +1,14 @@
 // `uses:` 行の走査と解釈。固定対象ファイルの列挙と、行から参照 1 件を取り出す責務を持つ。
-import fs from "node:fs";
-import path from "node:path";
-import {
-  COMPOSITE_ACTION_DIR,
-  collectActionDefinitions,
-  readDirOrEmpty,
-} from "../lib/composite-action-files.js";
+import { actionDefinitions } from "../lib/action-definitions.js";
+import type { ContainedPath } from "../lib/contained-path.js";
 import { groupsAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/workflow-files.js";
+import { USES_QUERY } from "../lib/uses-places.js";
+import {
+  lineNumberAt,
+  misplacedAdvice,
+  type ReferenceReading,
+  readReferences,
+} from "../lib/yaml-references.js";
 import { yamlValues } from "../lib/yaml-values.js";
 
 /** GitHub Actions の参照 1 件。 */
@@ -27,7 +28,7 @@ export type ActionRef = {
  * 空白を `[ \t]` に限定するのは、`\s` だと改行を食って複数行が 1 マッチに結合するため。
  * 引用符を値から締め出すのは、含めると `uses: "owner/repo@v1"` が引用符ごと一致し、
  * `"owner` を owner として取り込んで固定対象に載せてしまうため。締め出せば一致しなくなり、
- * {@link unparsedUsesLines} が対応記法の外として拾う。
+ * {@link unparsedUses} が対応記法の外として拾う。
  *
  * 呼び出しごとに作るのは、`g` 付きの RegExp が `lastIndex` を持ち回り、`matchAll` はその時点の
  * 値から走査するため。共有すると {@link collectRefs} が先頭付近の `uses:` を黙って読み飛ばしうる。
@@ -61,8 +62,6 @@ const REPO_VALUE_PATTERN = /^[^/\s]+\/[^/\s]+/;
 // 版として受け付ける文字集合。GitHub の tag / branch 名として現実的な範囲だけを通す。
 const TAG_PATTERN = /^[A-Za-z0-9._+/-]+$/;
 
-const WORKFLOW_DIR = ".github/workflows";
-const YAML_EXTENSIONS = [".yml", ".yaml"];
 const REPO_SEGMENTS = 2;
 
 /**
@@ -128,33 +127,24 @@ export function parseUses(
  * 固定対象ファイルの一覧。workflow 定義と、リポジトリ内 composite action の定義を集める。
  *
  * @param root - リポジトリルート
- * @returns 対象ファイルの絶対パス（整列済み）
+ * @returns 対象ファイル（整列済み）
+ * @throws 中にリンクがあるか、ディレクトリがリポジトリの外を指すとき
  */
-export function targetFiles(root: string): string[] {
-  const files: string[] = [];
-
-  const workflowDir = path.join(root, WORKFLOW_DIR);
-  for (const entry of readDirOrEmpty(workflowDir)) {
-    if (entry.isFile() && YAML_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) {
-      files.push(path.join(workflowDir, entry.name));
-    }
-  }
-  collectActionDefinitions(path.join(root, COMPOSITE_ACTION_DIR), files);
-
-  return files.sort();
+export function targetFiles(root: string): ContainedPath[] {
+  return actionDefinitions(root).sort((a, b) => a.place.localeCompare(b.place));
 }
 
 /**
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーが複数箇所に現れても 1 件に畳む。
  *
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @returns 参照キーから参照への対応
  */
-export function collectRefs(files: string[]): Map<string, ActionRef> {
+export function collectRefs(files: ContainedPath[]): Map<string, ActionRef> {
   const refs = new Map<string, ActionRef>();
   for (const file of files) {
-    const data = fs.readFileSync(file, "utf8");
-    for (const match of data.matchAll(usesPattern())) {
+    const data = file.read();
+    for (const match of usesMatches(data)) {
       const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
       const parsed = parseUses(usesPath, ref, comment);
       if (parsed) refs.set(refKey(parsed), parsed);
@@ -164,35 +154,59 @@ export function collectRefs(files: string[]): Map<string, ActionRef> {
 }
 
 /**
- * {@link usesPattern} で解釈できなかった `uses:` の行番号を返す。
+ * 参照として書かれた `uses:` の行を返す。
+ *
+ * @param data - workflow の内容
+ * @returns {@link usesPattern} の一致。書かれた順
+ */
+export function usesMatches(data: string): readonly RegExpExecArray[] {
+  return readUses(data).read;
+}
+
+/**
+ * YAML として読んだ `uses` と、{@link usesPattern} の一致を突き合わせる。
+ *
+ * @param data - workflow の内容
+ * @returns 読めた一致と、読めていない `uses`
+ */
+function readUses(data: string): ReferenceReading {
+  return readReferences(data, usesPattern(), yamlValues(data, USES_QUERY), (match) => {
+    const [usesPath, ref] = groupsAt(match, 2, 3);
+
+    return `${usesPath}@${ref}`;
+  });
+}
+
+/** 参照の場所か決められない `uses` への説明と直し方。 */
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+
+/**
+ * {@link usesPattern} で解釈できなかった `uses:` の位置を返す。
  *
  * @remarks
  * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方には
  * 一致しない。一致しないものは未登録としても未固定としても数えられず、検査が「異常なし」を返す。
- * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ行から同じ値を読めていないものを挙げる。
+ * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ場所から同じ値を読めて
+ * いないものを挙げる。直し方が決まっているものには、それを添える。
  *
  * 除くのは、固定対象になりえないローカル参照と版を持たないリポジトリ参照、そして images-pin が
- * 固定する container image 参照。
+ * 固定する container image 参照。参照の場所か決められないものは、値によらず除かない。
  *
+ * @param relative - workflow のリポジトリ相対パス
  * @param data - workflow の内容
- * @returns 対応記法の外にある `uses:` の行番号（1 始まり）
+ * @returns 対応記法の外にある `uses:` の位置。行の順
  */
-export function unparsedUsesLines(data: string): number[] {
-  const read = new Map<number, string>();
+export function unparsedUses(relative: string, data: string): string[] {
+  const places = readUses(data)
+    .unread.filter(({ misplaced, value }) => misplaced || value === undefined || isPinned(value))
+    .map(({ line, misplaced, advice }) => {
+      const place = `${relative}:${line}`;
+      const fix = misplaced ? MISPLACED_USES : advice;
 
-  for (const match of data.matchAll(usesPattern())) {
-    const [usesPath, ref] = groupsAt(match, 2, 3);
+      return fix === undefined ? place : `${place}（${fix}）`;
+    });
 
-    read.set(lineNumberAt(data, match.index), `${usesPath}@${ref}`);
-  }
-
-  const lines = yamlValues(data, USES_QUERY)
-    .filter(
-      ({ line, value }) => value === undefined || (isPinned(value) && read.get(line) !== value),
-    )
-    .map(({ line }) => line);
-
-  return [...new Set(lines)];
+  return [...new Set(places)];
 }
 
 /**
@@ -211,7 +225,7 @@ function isPinned(value: string): boolean {
  * 対応記法として解釈できたが、版に使えない文字を含む `uses:` の行番号を返す。
  *
  * @remarks
- * 解釈できない記法（{@link unparsedUsesLines}）とは別の失敗である。こちらは記法としては読めて
+ * 解釈できない記法（{@link unparsedUses}）とは別の失敗である。こちらは記法としては読めて
  * おり、読めた版が信頼できないという話なので、直し方も別（記法を直すのではなく版を書き直す）。
  *
  * @param data - workflow の内容
@@ -219,27 +233,11 @@ function isPinned(value: string): boolean {
  */
 export function unsupportedTagLines(data: string): number[] {
   const lines: number[] = [];
-  for (const match of data.matchAll(usesPattern())) {
+  for (const match of usesMatches(data)) {
     const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
     const parsed = parseUses(usesPath, ref, comment);
     if (parsed === null || isSupportedTag(parsed.tag)) continue;
     lines.push(lineNumberAt(data, match.index));
   }
   return lines;
-}
-
-/**
- * 一致位置の行番号（1 始まり）。usesPattern は行頭に一致するため、位置までの改行数で決まる。
- *
- * @param data - 走査した内容
- * @param index - 一致位置
- * @returns 行番号
- */
-function lineNumberAt(data: string, index: number): number {
-  let count = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (data[i] === "\n") count += 1;
-  }
-
-  return count;
 }
