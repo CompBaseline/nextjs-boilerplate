@@ -139,6 +139,10 @@ describe("Lighthouse の見送り", () => {
     expect(body).toContain(expected);
   });
 
+  it("知らない理由では落ちる", () => {
+    expect(compose("").status).toBe(1);
+  });
+
   it("理由を決める条件は、計測しないと決める条件と揃っている", () => {
     expect(jobs?.["plan"]?.outputs?.["run"]).toBe(
       `\${{ steps.scope.outputs.relevant == 'true' && steps.gate.outputs.decision != 'skip' && (steps.cadence.outputs.run == 'true' || steps.trigger.outputs.kind == 'force') }}`,

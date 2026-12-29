@@ -511,6 +511,10 @@ jobs:
               deferred)
                 echo "計測しなかった理由: 計測は、保護ブランチへの merge と日次で回します。この PR で計測するなら、\`run-lighthouse\` ラベルを付けてください。"
                 ;;
+              *)
+                echo "::error::Unknown skip reason: '$REASON'" >&2
+                exit 1
+                ;;
             esac
           } > /tmp/lighthouse-standdown.md
 
