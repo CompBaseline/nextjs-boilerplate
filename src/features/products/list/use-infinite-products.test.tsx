@@ -2,6 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
@@ -220,23 +221,68 @@ describe("useInfiniteProducts", () => {
   });
 
   it("読み進めた件数を URL へ書き戻す", async () => {
-    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    const routerState = { router: "印" };
+
+    window.history.replaceState(routerState, "", "/products");
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
     render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
-    expect(loadedCountInUrl()).toBe("1");
+    const entries = window.history.length;
 
     seeSentinel(true);
     await screen.findByText("スタンドライト");
 
     await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
     expect(window.location.pathname).toBe("/products");
+    expect(window.history).toHaveLength(entries);
+    expect(window.history.state).toEqual(routerState);
   });
 
-  it("上限を超えて読み込んでも URL へは上限までしか書かない", () => {
-    const names = Array.from({ length: PRODUCT_LIST_MAX_ITEMS + 1 }, (_, index) => `商品 ${index}`);
+  it("開いただけでは URL も履歴の件数も変えない", () => {
+    const entries = window.history.length;
 
-    render(<Probe initial={pageOf(names, null)} />);
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
 
-    expect(loadedCountInUrl()).toBe(String(PRODUCT_LIST_MAX_ITEMS));
+    expect(window.location.href).toBe(new URL("/products", window.location.origin).href);
+    expect(window.history).toHaveLength(entries);
+  });
+
+  it("0 件の一覧を開いても URL へ件数を書かない", () => {
+    render(<Probe initial={pageOf([])} />);
+
+    expect(screen.getByText("exhausted")).toBeVisible();
+    expect(loadedCountInUrl()).toBeNull();
+  });
+
+  it("件数を持つ URL で開いて読み進めなければ、その件数を残す", () => {
+    window.history.replaceState(null, "", `/products?${COUNT_KEY}=48`);
+
+    render(<Probe initial={pageOf(["折りたたみ椅子"], null)} />);
+
+    expect(loadedCountInUrl()).toBe("48");
+  });
+
+  it("読めない件数を持つ URL で読み進めたら、ほかの条件を残して件数だけを書き直す", async () => {
+    window.history.replaceState(null, "", `/products?keyword=lamp&${COUNT_KEY}=999`);
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} query={{ keyword: "lamp" }} />);
+
+    seeSentinel(true);
+    await screen.findByText("スタンドライト");
+
+    await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
+    expect(new URL(window.location.href).searchParams.get("keyword")).toBe("lamp");
+  });
+
+  it("上限を超えて読み進めても URL へは上限までしか書かない", async () => {
+    const names = Array.from({ length: PRODUCT_LIST_MAX_ITEMS }, (_, index) => `商品 ${index}`);
+
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"]));
+    render(<Probe initial={pageOf(names, "cursor-1")} />);
+
+    seeSentinel(true);
+    await screen.findByText("スタンドライト");
+
+    await waitFor(() => expect(loadedCountInUrl()).toBe(String(PRODUCT_LIST_MAX_ITEMS)));
   });
 
   it("読み終えた後に目印が見えても読まない", async () => {
@@ -312,6 +358,35 @@ describe("useInfiniteProducts", () => {
     });
 
     expect(signal.aborted).toBe(true);
+  });
+
+  it("取得中に隠れた画面が戻ってきたら、読み込み済みを保ったまま続きを読み直せる", async () => {
+    const pending = deferredPage();
+
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["スタンドライト"], "cursor-2"));
+    fetchProductListPage.mockReturnValueOnce(pending.promise);
+    fetchProductListPage.mockResolvedValueOnce(pageOf(["本棚"]));
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+    await screen.findByText("スタンドライト");
+    seeSentinel(true);
+    const observed = observers.length;
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    await act(async () => {
+      pending.reject(new Error("打ち切りました"));
+      await Promise.resolve();
+    });
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+    expect(screen.getByText("idle")).toBeVisible();
+    expect(screen.getByText("スタンドライト")).toBeVisible();
+    expect(observers).toHaveLength(observed + 1);
+    expect(observers.at(-1)?.targets).toEqual([screen.getByTestId("sentinel")]);
+    seeSentinel(true);
+
+    expect(await screen.findByText("本棚")).toBeVisible();
+    expect(fetchProductListPage.mock.calls.at(-1)?.[0].get(CURSOR_KEY)).toBe("cursor-2");
   });
 
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {

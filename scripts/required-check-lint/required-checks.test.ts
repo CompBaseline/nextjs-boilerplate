@@ -339,11 +339,13 @@ describe("readWorkflowContexts", () => {
   });
 
   it.each([
+    ["run: node scripts/ci-gate/index.ts", true],
     ["run: pnpm exec tsx scripts/ci-gate", true],
     ["run: tsx ./scripts/ci-gate/index.ts", true],
     ["run: echo ok\n      - run: |\n          echo ok\n          tsx scripts/ci-gate", true],
     ["run: echo scripts/ci-gate", false],
     ["run: tsx scripts/ci-gate-report", false],
+    ["run: node scripts/ci-gate/index.test.ts", false],
     ["name: pnpm exec tsx scripts/ci-gate", false],
   ])("%s の step を持つ job が、ほかの結果を読むかを見分ける", (step, expected) => {
     const source = `on:\n  pull_request:\njobs:\n  ci-gate:\n    steps:\n      - ${step}\n`;
@@ -687,11 +689,14 @@ describe("findGateOmissions", () => {
     expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
   });
 
-  it.each(["report", "app-report"])("結果を投稿するだけの %s は、待たなくてよい", (id) => {
-    const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
+  it.each(["report", "app-report", "heavy-report"])(
+    "結果を投稿するだけの %s は、待たなくてよい",
+    (id) => {
+      const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
 
-    expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
-  });
+      expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
+    },
+  );
 
   it("結果を読まずに通る gate は、needs が無くてよい", () => {
     expect(findGateOmissions([workflow({ jobs: [job("static"), job("ci-gate")] })])).toEqual([]);

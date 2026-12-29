@@ -70,3 +70,25 @@ export const Failed: Story = {
     canvas.getByRole("button", { name: `${EARPHONE_LINE.name} を 1 つ増やす` }).focus();
   },
 };
+
+/** 画面を開いた後に、別の人がログインした場合。何も変えずに、読み込み直しを案内する。 */
+export const ViewerChanged: Story = {
+  args: { quantity: 3 },
+  beforeEach: () => {
+    mocked(setCartItemQuantityAction).mockResolvedValue(
+      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.VIEWER_CHANGED).message }),
+    );
+  },
+  play: Failed.play,
+};
+
+/** 画面を開いた後に、ログインが終わっていた場合。何も変えずに、ログインを案内する。 */
+export const SignedOut: Story = {
+  args: { quantity: 3 },
+  beforeEach: () => {
+    mocked(setCartItemQuantityAction).mockResolvedValue(
+      failedActionState({ formError: "ログインしていません。ログインし直してください。" }),
+    );
+  },
+  play: Failed.play,
+};

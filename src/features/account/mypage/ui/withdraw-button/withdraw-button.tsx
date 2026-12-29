@@ -15,8 +15,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
-
 import { withdrawAction } from "../../../actions";
 import type { WithdrawFormState } from "../../../form-state";
 
@@ -57,6 +57,7 @@ function WithdrawDialogBody() {
 
   return (
     <form action={formAction}>
+      <ViewerField />
       <AlertDialogHeader>
         <AlertDialogTitle>退会してもよろしいですか？</AlertDialogTitle>
         <AlertDialogDescription>

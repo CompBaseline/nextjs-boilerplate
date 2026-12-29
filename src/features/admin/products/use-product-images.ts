@@ -7,8 +7,10 @@ import {
   type AttachmentState,
 } from "@/components/app-starter/attachment/attachment.definition";
 import type { UploadPreviewItem } from "@/components/app-starter/upload-preview/upload-preview.definition";
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { newUuid } from "@/model/uuid";
+import { VIEWER_FIELD } from "@/model/viewer";
 import { PRODUCT_FORM_NAMES } from "./form-names";
 import type { ProductImageUploadState, UploadProductImageAction } from "./form-state";
 
@@ -151,6 +153,7 @@ export function useProductImages(
   upload: UploadProductImageAction,
   saved: readonly ProductSavedImage[] = [],
 ): ProductImages {
+  const viewer = useViewerValue();
   const [entries, setEntries] = useState<readonly ProductImageEntry[]>(() =>
     saved.map(({ imagePath, url }) => ({
       id: imagePath,
@@ -167,6 +170,7 @@ export function useProductImages(
       if (entry.file === undefined) return;
 
       const formData = new FormData();
+      formData.append(VIEWER_FIELD, viewer);
       formData.append(PRODUCT_FORM_NAMES.images, entry.file);
 
       // 通信の中断などで action の戻り値を受け取れなかった場合も、画像を送信中のまま残さず
@@ -188,7 +192,7 @@ export function useProductImages(
         current.map((item) => (item.id === entry.id ? { ...item, failure, imagePath } : item)),
       );
     },
-    [upload],
+    [upload, viewer],
   );
 
   const add = useCallback(

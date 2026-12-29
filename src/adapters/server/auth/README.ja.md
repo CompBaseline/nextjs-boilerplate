@@ -16,7 +16,7 @@
 
 | 外部通信を持つ（`integration`） | 持たない（`unit`） |
 | --- | --- |
-| `oidc-discovery.ts` / `default-session-resolver.ts` / `development-token.ts` | `pkce.ts` / `random-token.ts` / `seal-key.ts` / `session-cookie.ts` / `session.ts` / `resolver.ts` / `optimistic-session.ts` / `test-session.ts` / `test-session-record.ts` / `development-session-resolver.ts` / `development-authorization-code.ts` / `development-access.ts` |
+| `oidc-discovery.ts` / `default-session-resolver.ts` / `development-token.ts` | `pkce.ts` / `random-token.ts` / `seal-key.ts` / `session-cookie.ts` / `session.ts` / `resolver.ts` / `optimistic-session.ts` / `test-session.ts` / `test-session-record.ts` / `development-session-resolver.ts` / `development-authorization-code.ts` / `development-access.ts` / `reference.ts` / `viewer.ts` |
 
 宣言を `unit` にしているのは、多数派がそちらであるためです。上の 3 つは HTTP 境界を持つので
 `integration` の要求も併せて満たします。判定は「そのモジュールが外へ出るか」で行い、
@@ -30,6 +30,11 @@
 - 確定認可のエントリポイント（`verifySession()`）と、Bearer の取り出し口
 - ログインしている人を表す値（`identifyPerson()`）。ログインのときに検証した発行者と、subject から作ります。subject は発行者の中で
   だけ一意だからです。発行者を読めないときは「見分けられない」と返し、設定の発行者では補いません
+- 画面を開いた人といまログインしている人の照合（`viewer.ts`）と、そのために画面が持つ値（`readViewer()`）
+
+**封緘した cookie は、書く前に大きさを確かめます。** ブラウザーは上限を超えた `Set-Cookie` をサーバーに知らせずに捨てるので、
+大きすぎる session は、ログインに成功したように見えてしまいます。上限と確かめる処理は `session-cookie.ts` にあります。
+トークンが収まらない IdP は、この保管形式では使えません。
 
 ## 受け入れないもの
 
@@ -62,6 +67,9 @@
 | --- | --- |
 | `default-session-resolver.ts` | デフォルト。Authorization Code + PKCE で実在の IdP と往復する |
 | `development-session-resolver.ts` | `AUTH_MODE=dev` かつ開発専用のエンドポイントが開く環境。IdP の代わりに `/dev/session` へ送り出す |
+
+**差し替える方式は、記録から発行者を読めなければいけません。** 読めないと、ログインしている人が全員「見分けられない」になり、書き込みがすべて
+断られます。OpenID Connect は ID Token に `iss` を必ず求めるので、同梱の実装は満たしています。
 
 **開発用は面を狭めません。** 送り出す先と、認可コードの交換だけを差し替え、封緘・復元はデフォルト
 実装をそのまま借ります。cookie の形が方式で変わると、片方で作った session をもう片方が読めなくなり、

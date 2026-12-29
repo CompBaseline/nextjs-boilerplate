@@ -12,7 +12,7 @@ import type { HoldRecord } from "./record";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const NEXT = "c".repeat(40);
-const TEST = ".github/workflows/test.yaml";
+const TEST = ".github/workflows/a11y.yaml";
 const LINT = ".github/workflows/lint.yaml";
 const DEPLOY = ".github/workflows/deploy-docs.yaml";
 
@@ -366,7 +366,7 @@ describe("hold", () => {
 
     expect((await hold(work.value, 7, null)).settled).toBe(true);
     expect(work.cancelled()).toEqual([1]);
-    expect(work.told).toEqual([`取り消しを送りました: test（1、1 回目）`]);
+    expect(work.told).toEqual([`取り消しを送りました: a11y（1、1 回目）`]);
   });
 
   it("job の件数が合わなくても、決められない run があれば、待たずに判定不能で終える", async () => {
@@ -408,7 +408,7 @@ describe("hold", () => {
   it("取り消しの後も残る job だけの run は、待たずに終える", async () => {
     const work = desk({
       runs: [[run(1, { workflow: TEST })]],
-      jobs: [{ name: "test", finished: false }],
+      jobs: [{ name: "a11y-comment", finished: false }],
     });
 
     expect((await hold(work.value, 7, null)).settled).toBe(true);

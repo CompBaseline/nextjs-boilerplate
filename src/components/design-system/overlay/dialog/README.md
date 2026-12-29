@@ -37,7 +37,7 @@ It is a client island that needs hydration for the focus trap, Escape, opening /
 
 The surface overlaps the page content, so it is rendered opaque with the semantic tokens `bg-background` for the background and `border-border` for the border. For a class not defined in the tokens, Tailwind outputs no CSS, and the surface stays transparent, overlapping the text behind it and losing contrast.
 
-**On close, focus returns to the element that invoked the dialog, with or without `DialogTrigger`.** The rule, shared with `Sheet` and `AlertDialog`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
+**On close, focus returns to the element that invoked the dialog, with or without `DialogTrigger`.** The rule, shared with `Sheet`, `Drawer` and `AlertDialog`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
 
 The vendor is currently Radix, but the public API contains no vendor name. Icons come from [`icon.ts`](../../../icon.ts) in `components`.
 

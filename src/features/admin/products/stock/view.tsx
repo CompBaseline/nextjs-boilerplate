@@ -6,10 +6,10 @@ import { useActionState } from "react";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { useSingleSubmission } from "@/components/use-single-submission";
+import { ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
-
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
 import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { ProductSubmitButton } from "../ui/submit-button/submit-button";
@@ -51,6 +51,7 @@ export function AdminProductStockView({ adjustAction, product }: AdminProductSto
 
   return (
     <form action={formAction} className="grid gap-6" onInput={dismiss}>
+      <ViewerField />
       <input name={STOCK_FORM_NAMES.productId} type="hidden" value={product.id} />
 
       {failed && state.formError !== null ? (

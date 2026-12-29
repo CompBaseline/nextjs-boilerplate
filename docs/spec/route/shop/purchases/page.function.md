@@ -90,6 +90,8 @@ hidden, and only the inquiry number reaches the boundary, so the classification 
 A failure fetching the rest does not bring down the whole list. What has been read stays, and only the end offers a reload.
 Abortion due to changed conditions is not treated as a failure (there is no one left to tell).
 
+When another person has signed in since the screen was opened, the rest is not fetched, and the screen asks to be reloaded instead of offering a retry.
+
 ## Related
 
 - Contract: `GET /v1/purchases` in `openapi/api.gen.yaml`

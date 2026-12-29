@@ -7,9 +7,11 @@ import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import type { InquiryId } from "@/model/inquiry/inquiry";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
   useStream: vi.fn(),
@@ -77,6 +79,19 @@ describe("AdminInquiryConversation", () => {
     );
 
     expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
+  });
+
+  it("画面を開いた人として購読する", () => {
+    render(
+      <AdminInquiryConversation
+        history={ADMIN_INQUIRY_HISTORY}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+      />,
+      { wrapper: ScreenPersonBoundary },
+    );
+
+    expect(lastOptions().viewer).toBe(SCREEN_PERSON.reference);
   });
 
   it("開いている問い合わせが動いたら、正本を取り直す", () => {
@@ -196,7 +211,7 @@ describe("AdminInquiryConversation", () => {
     await user.type(screen.getByLabelText("回答"), "承知しました。");
     await user.click(screen.getByRole("button", { name: "回答する" }));
 
-    expect(keyOf()).not.toBe(before);
+    await vi.waitFor(() => expect(keyOf()).not.toBe(before));
   });
 
   it("回答が拒まれて結果が定まったら、書き直した 1 通は別の鍵で飛ばす", async () => {
@@ -253,6 +268,46 @@ describe("AdminInquiryConversation", () => {
     expect(screen.getByLabelText("回答")).toHaveValue("承知しました。");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
     expect(screen.queryByText("回答を送信できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("結果が定まらない失敗の送り直しが権限の不足で断られても、同じ鍵と本文を保つ", async () => {
+    const user = userEvent.setup();
+
+    replyAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(
+        failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
+      );
+
+    const { container } = render(
+      <AdminInquiryConversation
+        history={ADMIN_INQUIRY_HISTORY}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+      />,
+    );
+    const keyOf = () =>
+      container.querySelector<HTMLInputElement>('input[name="idempotencyKey"]')?.value ?? "";
+    const before = keyOf();
+
+    await user.type(screen.getByLabelText("回答"), "承知しました。");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await screen.findByText("応答がありません");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await screen.findByText("権限がありません");
+    await user.type(screen.getByLabelText("回答"), "追記");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await vi.waitFor(() => expect(replyAction).toHaveBeenCalledTimes(3));
+
+    const third: readonly unknown[] = replyAction.mock.calls[2] ?? [];
+    const last = third[1] instanceof FormData ? third[1] : new FormData();
+    expect(last.get("idempotencyKey")).toBe(before);
+    expect(last.get("body")).toBe("承知しました。");
+    expect(keyOf()).toBe(before);
+    expect(screen.getByLabelText("回答")).toHaveValue("承知しました。");
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
   it("応答を待つあいだに本文を消そうとしても、送った本文が残る", async () => {

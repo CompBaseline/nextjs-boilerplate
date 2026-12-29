@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -10,7 +10,6 @@ import {
 import { MAX_UPLOAD_BYTES } from "@/config/http/http.client";
 import { AdminProductCreatePageContent } from "@/features/admin/products/new/page-content";
 import { AdminProductCreateSkeleton } from "@/features/admin/products/new/ui/skeleton/skeleton";
-
 import { createProductAction, uploadProductImageAction } from "../actions";
 
 export const metadata: Metadata = {
@@ -33,11 +32,13 @@ export default function AdminProductNewPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<AdminProductCreateSkeleton />}>
-        <AdminProductCreatePageContent
-          createAction={createProductAction}
-          maxUploadBytes={MAX_UPLOAD_BYTES}
-          uploadAction={uploadProductImageAction}
-        />
+        <ScreenViewer>
+          <AdminProductCreatePageContent
+            createAction={createProductAction}
+            maxUploadBytes={MAX_UPLOAD_BYTES}
+            uploadAction={uploadProductImageAction}
+          />
+        </ScreenViewer>
       </Suspense>
     </ContentContainer>
   );

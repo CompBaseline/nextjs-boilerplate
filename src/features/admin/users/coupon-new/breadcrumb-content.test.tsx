@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -94,6 +95,16 @@ describe("AdminUserCouponNewBreadcrumbContent", () => {
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith("階層に出す利用者を読めませんでした", {
       cause: String(failure),
     });
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    getManagedUser.mockRejectedValue(calledOff);
+
+    await expect(assemble()).rejects.toBe(calledOff);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("記録そのものが失敗しても、階層を出す", async () => {

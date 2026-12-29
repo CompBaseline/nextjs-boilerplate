@@ -17,6 +17,7 @@ import {
   FILTER_KEY,
   LIST_KEY_LABEL,
   PRODUCT_LIST_PATH,
+  type ProductListSelection,
   toProductListSearchParams,
 } from "../facade/list-url/list-url";
 import { PRODUCT_PAGE_SIZE } from "./page-size";
@@ -51,6 +52,25 @@ function toOptions(categories: readonly ProductCategory[]): readonly FilterOptio
 }
 
 /**
+ * URL の条件を、一覧の取得条件へ写す。
+ *
+ * @remarks
+ * 読み進めた件数だけは、写せなければ最初の件数で読み直します。理由は
+ * `docs/spec/route/shop/products/page.function.md#validating-conditions` が持ちます。
+ *
+ * @param selection - URL から読んだ検索条件
+ * @returns 取得条件。件数のほかに写せない条件があれば、そのキー
+ */
+function readProductQuery(selection: ProductListSelection) {
+  const fromStart = { ...selection, [COUNT_KEY]: String(PRODUCT_PAGE_SIZE) };
+  const parsed = parseProductQuery({ ...fromStart, ...selection });
+
+  return !parsed.ok && parsed.invalidKeys.includes(COUNT_KEY)
+    ? parseProductQuery(fromStart)
+    : parsed;
+}
+
+/**
  * 商品一覧の枠。取得条件の解釈と、画面の組み立てを行う。
  *
  * @remarks
@@ -64,10 +84,7 @@ export const ProductListPageContent = withScreenSpan(
   "features/products/list/page-content",
   async ({ searchParams }: ProductListPageContentProps) => {
     const selection = normalizeSearchParams(searchParams);
-    const parsed = parseProductQuery({
-      ...selection,
-      [COUNT_KEY]: selection[COUNT_KEY] ?? String(PRODUCT_PAGE_SIZE),
-    });
+    const parsed = readProductQuery(selection);
 
     if (!parsed.ok) {
       return (

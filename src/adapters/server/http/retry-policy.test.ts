@@ -98,13 +98,37 @@ describe("leavesAttemptOutcomeOpen", () => {
 
 describe("yieldsToOpenAttempt", () => {
   // ----- 正常系 -----
-  it.each([409, 501])("再送への %s は、前の試行の結果を定めない", (status) => {
-    expect(yieldsToOpenAttempt({ status })).toBe(true);
-  });
+  it.each([
+    { status: 409, keyed: true, keepsOpenOutcome: true },
+    { status: 501, keyed: true, keepsOpenOutcome: false },
+    { status: 501, keyed: false, keepsOpenOutcome: true },
+    { status: 403, keyed: true, keepsOpenOutcome: false },
+  ])(
+    "再送への $status は、前の試行の結果を定めない（冪等キー $keyed、宣言 $keepsOpenOutcome）",
+    ({ status, ...reading }) => {
+      expect(yieldsToOpenAttempt({ status }, reading)).toBe(true);
+    },
+  );
   // ----- 異常系 -----
-  it.each([undefined, 404, 422, 429, 503])("%s は、前の試行の結果に譲らない", (status) => {
-    expect(yieldsToOpenAttempt(status === undefined ? {} : { status })).toBe(false);
+  it.each([undefined, 401, 404, 422, 429, 503])("%s は、前の試行の結果に譲らない", (status) => {
+    expect(
+      yieldsToOpenAttempt(status === undefined ? {} : { status }, {
+        keyed: true,
+        keepsOpenOutcome: true,
+      }),
+    ).toBe(false);
   });
+
+  it.each([
+    { status: 409, keyed: true },
+    { status: 403, keyed: false },
+    { status: 501, keyed: false },
+  ])(
+    "宣言が無く、冪等キーが $keyed なら、$status は前の試行の結果に譲らない",
+    ({ status, keyed }) => {
+      expect(yieldsToOpenAttempt({ status }, { keyed, keepsOpenOutcome: false })).toBe(false);
+    },
+  );
 });
 
 describe("backoffDelayMs", () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -36,9 +36,9 @@ vi.mock("@/logging/logging.server", () => ({
 const browserAttemptContext = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 const verifyRegistrationSession = vi.hoisted(() => vi.fn());
 const getRegistrationAccessToken = vi.hoisted(() => vi.fn());
-vi.mock("../auth/session", () => ({
+vi.mock("../auth/session", async () => ({
+  ...(await import("../auth/session.fixture")).signedInAs(getAccessToken),
   browserAttemptContext,
-  getAccessToken,
   getRegistrationAccessToken,
   signOut,
   verifySession,
@@ -46,6 +46,7 @@ vi.mock("../auth/session", () => ({
 }));
 vi.mock("../taint/taint", () => ({ taintObjectReference }));
 
+import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
 import {
   fetchPendingRegistrationStatus,
   findRegistration,
@@ -130,6 +131,10 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
 
   return undefined;
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   getAccessToken.mockReset();
@@ -278,7 +283,9 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveWrite("put", USER_URL, { ...wireUser, city: "港区" });
 
-    await expect(updateMyProfile({ ...profile, city: "港区" })).resolves.toMatchObject({
+    await expect(
+      updateMyProfile(SCREEN_PERSON, { ...profile, city: "港区" }),
+    ).resolves.toMatchObject({
       city: "港区",
     });
   });
@@ -287,7 +294,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveWrite("put", USER_URL, wireUser);
 
-    const result = await updateMyProfile(profile);
+    const result = await updateMyProfile(SCREEN_PERSON, profile);
 
     expect(taintObjectReference).toHaveBeenCalledTimes(1);
     expect(taintObjectReference).toHaveBeenCalledWith(expect.any(String), result);
@@ -297,7 +304,7 @@ describe("updateMyProfile", () => {
     const resolved = serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await updateMyProfile(profile);
+    await updateMyProfile(SCREEN_PERSON, profile);
 
     expect(resolved[0]?.url).toBe(ME_URL);
     expect(updates[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
@@ -308,7 +315,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await updateMyProfile(profile);
+    await updateMyProfile(SCREEN_PERSON, profile);
 
     await expect(updates[0]?.json()).resolves.toEqual(profile);
   });
@@ -317,7 +324,7 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     const updates = serveWrite("put", USER_URL, { ...wireUser, building: undefined });
 
-    await updateMyProfile({ ...profile, building: null });
+    await updateMyProfile(SCREEN_PERSON, { ...profile, building: null });
 
     await expect(updates[0]?.json()).resolves.toMatchObject({ building: null });
   });
@@ -326,15 +333,30 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveWrite("put", USER_URL, { ...wireUser, building: undefined });
 
-    await expect(updateMyProfile(profile)).resolves.toMatchObject({ building: null });
+    await expect(updateMyProfile(SCREEN_PERSON, profile)).resolves.toMatchObject({
+      building: null,
+    });
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、いまの人の識別子も読まずに断る", async () => {
+    const resolved = serveJson(ME_URL, wireUser);
+    const writes = serveStatus("put", USER_URL, 204);
+
+    await expect(updateMyProfile(OTHER_PERSON, profile)).rejects.toSatisfy(
+      (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
+    );
+    expect(resolved).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
   it("識別子を解決できないとき更新を送らない", async () => {
     serveJson(ME_URL, { ...wireUser, email: "メールではない" });
     const updates = serveWrite("put", USER_URL, wireUser);
 
-    await expect(kindOf(() => updateMyProfile(profile))).resolves.toBe(ErrorKind.INTERNAL);
+    await expect(kindOf(() => updateMyProfile(SCREEN_PERSON, profile))).resolves.toBe(
+      ErrorKind.INTERNAL,
+    );
     expect(updates).toHaveLength(0);
   });
 
@@ -342,7 +364,9 @@ describe("updateMyProfile", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("put", USER_URL, 409);
 
-    await expect(kindOf(() => updateMyProfile(profile))).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => updateMyProfile(SCREEN_PERSON, profile))).resolves.toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 });
 
@@ -352,7 +376,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await withdrawMe();
+    await withdrawMe(SCREEN_PERSON);
 
     expect(withdrawals[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
     expect(withdrawals[0]?.method).toBe("DELETE");
@@ -362,7 +386,7 @@ describe("withdrawMe", () => {
     browserAttemptContext.mockResolvedValueOnce({ generation: "current" });
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
-    await withdrawMe();
+    await withdrawMe(SCREEN_PERSON);
     expect(signOut).toHaveBeenCalledWith("current");
   });
 
@@ -370,7 +394,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawMe();
+    await withdrawMe(SCREEN_PERSON);
 
     expect(signOut).toHaveBeenCalledOnce();
   });
@@ -380,7 +404,7 @@ describe("withdrawMe", () => {
     serveStatus("delete", USER_URL, 204);
     signOut.mockResolvedValue("https://idp.example.test/oidc/logout");
 
-    await expect(withdrawMe()).resolves.toBe("https://idp.example.test/oidc/logout");
+    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBe("https://idp.example.test/oidc/logout");
   });
 
   it("終わらせる口を持たない IdP なら、送り先を返さず記録も残さない", async () => {
@@ -388,17 +412,28 @@ describe("withdrawMe", () => {
     serveStatus("delete", USER_URL, 204);
     signOut.mockResolvedValue(null);
 
-    await expect(withdrawMe()).resolves.toBeNull();
+    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBeNull();
     expect(warn).not.toHaveBeenCalled();
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、いまの人の識別子も読まずに断る", async () => {
+    const resolved = serveJson(ME_URL, wireUser);
+    const writes = serveStatus("delete", USER_URL, 204);
+
+    await expect(withdrawMe(OTHER_PERSON)).rejects.toSatisfy(
+      (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
+    );
+    expect(resolved).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
   it("退会 API が 204 の後に signOut が失敗すると null と警告を返す", async () => {
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
     signOut.mockRejectedValue(new Error("idp down"));
 
-    await expect(withdrawMe()).resolves.toBeNull();
+    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBeNull();
     expect(warn).toHaveBeenCalledWith(
       "退会後の IdP session 終了に失敗しました",
       expect.objectContaining({ cause: expect.stringContaining("idp down") }),
@@ -409,7 +444,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, { ...wireUser, email: "メールではない" });
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await expect(kindOf(withdrawMe)).resolves.toBe(ErrorKind.INTERNAL);
+    await expect(kindOf(() => withdrawMe(SCREEN_PERSON))).resolves.toBe(ErrorKind.INTERNAL);
     expect(withdrawals).toHaveLength(0);
   });
 
@@ -417,7 +452,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 409);
 
-    await expect(kindOf(withdrawMe)).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => withdrawMe(SCREEN_PERSON))).resolves.toBe(ErrorKind.CONFLICT);
     expect(signOut).not.toHaveBeenCalled();
   });
 });
@@ -524,6 +559,22 @@ describe("registerUser", () => {
     serveStatus("post", USERS_URL, 409);
 
     expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
+  });
+
+  it("成功の応答を読めなければ、結果の分からない失敗として投げる", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("<html>", { status: 201 }));
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const error = await registerUser(profile, IDEMPOTENCY_KEY).catch((thrown: unknown) => thrown);
+
+    expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
+    expect(findAppError(error)?.cause).toStrictEqual(
+      new Error("応答を読めませんでした: /v1/users（201、SyntaxError）"),
+    );
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      USERS_URL,
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });
 
@@ -698,7 +749,7 @@ describe("withdrawUser", () => {
   it("受け取った識別子の口を DELETE で叩く", async () => {
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
 
     expect(withdrawals[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
     expect(withdrawals[0]?.method).toBe("DELETE");
@@ -707,7 +758,7 @@ describe("withdrawUser", () => {
   it("操作した側の session は畳まない", async () => {
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
 
     expect(signOut).not.toHaveBeenCalled();
   });
@@ -716,7 +767,7 @@ describe("withdrawUser", () => {
     const me = serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawUser(toUserId(USER_ID));
+    await withdrawUser(SCREEN_PERSON, toUserId(USER_ID));
 
     expect(me).toHaveLength(0);
   });
@@ -725,13 +776,15 @@ describe("withdrawUser", () => {
   it("進行中の購入が残って拒まれたら、その分類のまま投げる", async () => {
     serveStatus("delete", USER_URL, 409);
 
-    await expect(kindOf(() => withdrawUser(toUserId(USER_ID)))).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID)))).resolves.toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("役割が足りなければ、その分類のまま投げる", async () => {
     serveStatus("delete", USER_URL, 403);
 
-    await expect(kindOf(() => withdrawUser(toUserId(USER_ID)))).resolves.toBe(
+    await expect(kindOf(() => withdrawUser(SCREEN_PERSON, toUserId(USER_ID)))).resolves.toBe(
       ErrorKind.PERMISSION_DENIED,
     );
   });

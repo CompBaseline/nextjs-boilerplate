@@ -43,7 +43,7 @@ It does not own the text it displays, fetching, saving, business decisions, or t
 
 `SheetContent` always has a `SheetTitle` child as its accessible name. When a description is needed, add `SheetDescription`; when not, set `aria-describedby={undefined}` explicitly. Radix warns when neither is present. When `showCloseButton` is set to `false`, always provide a closing means with `SheetClose` in the content.
 
-**On close, focus returns to the element that invoked the sheet, with or without `SheetTrigger`.** The rule, shared with `Dialog` and `AlertDialog`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
+**On close, focus returns to the element that invoked the sheet, with or without `SheetTrigger`.** The rule, shared with `Dialog`, `Drawer` and `AlertDialog`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
 
 The content is rendered into the Portal directly under `body`, but in the React tree it stays under the caller. A `form` placed inside the sheet submits normally, and its `name` / `value` become the submitted values as they are.
 

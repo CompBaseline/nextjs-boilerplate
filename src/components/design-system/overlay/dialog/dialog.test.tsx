@@ -112,6 +112,12 @@ describe("Dialog", () => {
     );
   });
 
+  it("focus を受けても、面そのものには輪を描かない", () => {
+    render(<DialogFixture defaultOpen />);
+
+    expect(screen.getByRole("dialog", { name: "表示条件" })).toHaveClass("outline-hidden");
+  });
+
   it("右上の閉じる操作は読み上げ可能な名前を持ち、押すと閉じる", async () => {
     render(<DialogFixture defaultOpen />);
 

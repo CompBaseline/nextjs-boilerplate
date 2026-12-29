@@ -53,6 +53,7 @@
 | `PERMISSION_DENIED` | 権限不足 |
 | `NOT_FOUND` | 対象が存在しない |
 | `CONFLICT` | ユニーク制約違反・同時更新衝突など |
+| `VIEWER_CHANGED` | 画面を開いた人といまログインしている人が違い、送る前に止めた。`CONFLICT` は操作ごとに別の文言を当てているので分ける |
 | `VALIDATION` | ドメインまたはユースケースの検証失敗 |
 | `UNSUPPORTED_MEDIA_TYPE` | サポートしない入力形式 |
 | `PAYLOAD_TOO_LARGE` | 許容サイズを超えた入力 |
@@ -119,7 +120,7 @@ const meta = resolveErrorMeta(error);
 
 | レイヤー | 使うエントリポイント | 形 |
 | --- | --- | --- |
-| `adapters`（分類する側） | `createAppError()` / `withErrorDetails()` | 生の失敗を 1 度だけ分類し、契約が返した詳細識別子は cause 側へ載せて投げる。応答を得られなかった試行は前の試行の詳細を引き継がない（分類と詳細が別々の試行のものになる）。リクエストが `keepsOpenOutcome` を宣言していれば、再送が受けた `409` や `501` は、結果が定まらないまま終わった前の試行の分類も詳細も引き取らない |
+| `adapters`（分類する側） | `createAppError()` / `withErrorDetails()` | 生の失敗を 1 度だけ分類し、契約が返した詳細識別子は cause 側へ載せて投げる。応答を得られなかった試行は前の試行の詳細を引き継がない（分類と詳細が別々の試行のものになる）。リクエストが `keepsOpenOutcome` を宣言していれば、再送が受けた `409` や `501` は、結果が定まらないまま終わった前の試行の分類も詳細も引き取らない。冪等キーを載せたリクエストでは、宣言が無くても、再送が受けた `403` と `501` を同じに扱う |
 | `features` / `model`（分岐する側） | `findAppError(error)?.kind === ErrorKind.X` | **出し分けの合図は分類であって文言ではない**（`docs/rules.ja.md#wording`）。見つからなければ `null` に倒す、認証切れなら読み直す、検証失敗なら `details` を項目へマッピングする、といった分岐をここで行う |
 | 表示・応答の境界 | `resolveErrorMeta()` / `getDefaultErrorMeta()` | 文言はカタログから取り、画面やエンドポイントごとに書かない。未分類は `INTERNAL` へ倒す |
 

@@ -19,6 +19,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
 import { useSubmissionKey } from "@/components/use-submission-key";
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { toConversationDays } from "@/model/inquiry/conversation";
@@ -67,6 +68,7 @@ export function AdminInquiryConversation({
 }: AdminInquiryConversationProps) {
   const router = useRouter();
   const online = useOnlineStatus();
+  const viewer = useViewerValue();
 
   const [state, formAction, pending] = useActionState(replyAction, idleActionState());
   const [sending, addSending] = useOptimistic<readonly AdminInquiryDraft[], AdminInquiryDraft>(
@@ -90,6 +92,7 @@ export function AdminInquiryConversation({
 
   const { state: streamState } = useStream({
     ticketPath: INQUIRY_FEED_STREAM_TICKET_PATH,
+    viewer,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
     onEvents: (events) => {

@@ -26,6 +26,7 @@ import noClientOutsideConnectionPort from "./eslint-rules/no-client-outside-conn
 import noInternalAnchor from "./eslint-rules/no-internal-anchor";
 import noMarkupOutsideUiLayers from "./eslint-rules/no-markup-outside-ui-layers";
 import noRawFontWeight from "./eslint-rules/no-raw-font-weight";
+import noRequestUrlBase from "./eslint-rules/no-request-url-base";
 import noUserScopedInCachedModule from "./eslint-rules/no-user-scoped-in-cached-module";
 
 /** Node の組み込みモジュールの締め出し。 */
@@ -244,6 +245,7 @@ export default [
           "no-internal-anchor": noInternalAnchor,
           "no-markup-outside-ui-layers": noMarkupOutsideUiLayers,
           "no-raw-font-weight": noRawFontWeight,
+          "no-request-url-base": noRequestUrlBase,
           "no-user-scoped-in-cached-module": noUserScopedInCachedModule,
         },
       },
@@ -379,6 +381,15 @@ export default [
     ignores: ["src/**/*.test.{js,jsx,ts,tsx}", "src/**/*.stories.{js,jsx,ts,tsx}"],
     rules: {
       "project-rules/no-raw-font-weight": "error",
+    },
+  },
+  {
+    // 要求を直に受け、アプリの中への行き先を返す場所にだけ当てる。`src/proxy.ts` の redirect は、
+    // Next.js が相対パスに直して返す。test は、要求の URL を作る側である。
+    files: ["src/app/**/*.ts", "src/adapters/server/**/*.ts"],
+    ignores: ["src/**/*.test.ts"],
+    rules: {
+      "project-rules/no-request-url-base": "error",
     },
   },
   {

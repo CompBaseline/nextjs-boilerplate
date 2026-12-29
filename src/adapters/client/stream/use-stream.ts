@@ -12,6 +12,8 @@ const INITIAL_STATE: StreamState = { kind: "connecting" };
 /** {@link useStream} の指定。 */
 export type UseStreamOptions<T> = {
   readonly ticketPath: string;
+  /** 画面を開いた人の値。変わるときは、初期カーソルも取り直すよう、この hook を使う部品ごと作り直す。 */
+  readonly viewer: string;
   /**
    * 購読を始める位置。
    *
@@ -65,6 +67,7 @@ export type UseStreamResult = {
  */
 export function useStream<T>({
   ticketPath,
+  viewer,
   initialCursor,
   schema,
   onEvents,
@@ -87,6 +90,7 @@ export function useStream<T>({
 
     const opened = openStream({
       ticketPath,
+      viewer,
       cursor: cursor.current,
       schema,
       onEvents: (events) => {
@@ -104,7 +108,7 @@ export function useStream<T>({
       opened.close();
       subscription.current = null;
     };
-  }, [ticketPath, schema, enabled]);
+  }, [ticketPath, viewer, schema, enabled]);
 
   const resume = useCallback((next: StreamCursor) => {
     cursor.current = next;

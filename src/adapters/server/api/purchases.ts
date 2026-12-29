@@ -13,6 +13,7 @@ import type {
   PurchaseOrderLine,
 } from "@/model/purchase/purchase";
 import { IN_PROGRESS_PURCHASE_STATUSES, PURCHASE_STATUS } from "@/model/purchase/purchase-status";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   GetPurchasesDetailResponse,
@@ -28,7 +29,7 @@ import {
 import { getPurchasesDetailPathPurchaseCodeMax } from "../../gen/api/limits";
 import type { PurchasesPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount } from "./coupon-discount";
 
@@ -287,9 +288,10 @@ export async function createPurchase(
   send: RecordedSend,
   couponId: CouponId | null,
 ): Promise<string> {
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: PURCHASES_PATH,
     method: "POST",
+    viewer: send.viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       details: lines
@@ -310,18 +312,21 @@ export async function createPurchase(
  * 購入 1 件へ、状態を進める要求を送る。
  *
  * @typeParam T - 遷移応答の契約の形
+ * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
  * @param action - 契約の URL に載せる遷移操作名
  * @param schema - 応答を検証する契約のスキーマ
  */
 async function transition<T>(
+  viewer: ScreenViewer,
   purchaseCode: string,
   action: string,
   schema: ZodType<T>,
 ): Promise<void> {
-  await getUserScopedClient().request({
+  await getViewerWriteClient().request({
     path: `${PURCHASES_PATH}/${encodeURIComponent(purchaseCode)}/${action}`,
     method: "PATCH",
+    viewer,
     schema,
   });
 }
@@ -332,19 +337,21 @@ async function transition<T>(
  * @remarks
  * 存在の秘匿は {@link getMyPurchase} と同じです。
  *
+ * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
  */
-export async function cancelMyPurchase(purchaseCode: string): Promise<void> {
-  await transition(purchaseCode, "cancel", PatchPurchasesCancelResponse);
+export async function cancelMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
+  await transition(viewer, purchaseCode, "cancel", PatchPurchasesCancelResponse);
 }
 
 /**
  * 自分の購入を支払い済みにする。
  *
+ * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
  */
-export async function payMyPurchase(purchaseCode: string): Promise<void> {
-  await transition(purchaseCode, "pay", PatchPurchasesPayResponse);
+export async function payMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
+  await transition(viewer, purchaseCode, "pay", PatchPurchasesPayResponse);
 }
 
 /**
@@ -432,17 +439,19 @@ export async function getInProgressPurchasesOfProduct(
 /**
  * 購入 1 件を配達済みにする。
  *
+ * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
  */
-export async function deliverPurchase(purchaseCode: string): Promise<void> {
-  await transition(purchaseCode, "deliver", PatchPurchasesDeliverResponse);
+export async function deliverPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
+  await transition(viewer, purchaseCode, "deliver", PatchPurchasesDeliverResponse);
 }
 
 /**
  * 購入 1 件を発送済みにする。
  *
+ * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
  */
-export async function shipPurchase(purchaseCode: string): Promise<void> {
-  await transition(purchaseCode, "ship", PatchPurchasesShipResponse);
+export async function shipPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
+  await transition(viewer, purchaseCode, "ship", PatchPurchasesShipResponse);
 }

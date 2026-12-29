@@ -1,6 +1,6 @@
 import "server-only";
 
-import { base64url, decodeJwt } from "jose";
+import { decodeJwt } from "jose";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -9,9 +9,10 @@ import type { PendingSession, Session } from "@/model/session";
 
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
+import { deriveReference } from "./reference";
 import { getSessionResolver } from "./resolver";
-import { deriveSealKey } from "./seal-key";
 import {
+  assertCookieFits,
   BROWSER_ATTEMPT_COOKIE_NAME,
   baseCookieOptions,
   REGISTRATION_COOKIE_NAME,
@@ -97,39 +98,46 @@ export type SignedInPerson =
       readonly reference: string;
     };
 
-/** 人の照合値の長さ。 */
-const PERSON_REFERENCE_LENGTH = 22;
+/** 送信する人と、その資格情報。どちらも同じ 1 つの記録から作る。 */
+export type Requester =
+  | Exclude<SignedInPerson, { readonly kind: "identified" }>
+  | (Extract<SignedInPerson, { readonly kind: "identified" }> & { readonly accessToken: string });
 
 /**
- * ログイン中の人を、照合値で表す。
+ * 送信する人と、その資格情報を、1 回読んだ記録から取り出す。
  *
  * @remarks
- * 識別子は発行者の中でだけ一意なので、発行者と組にする。発行者を読めないとき、設定の値では補わない。
- * 接続先を替えた後に、前の接続先の人と同じ人に見えてしまう。
+ * 人の照合と資格情報の取得を別々の読み取りにすると、間に記録が無効になったとき、照合した人と送る人が
+ * ずれる。識別子は発行者の中でだけ一意なので、発行者と組にする。発行者を読めないとき、設定の値では
+ * 補わない。接続先を替えた後に、前の接続先の人と同じ人に見えてしまう。
  *
- * @returns ログイン中の人
+ * @returns 送信する人
  */
-export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
+export async function readRequester(): Promise<Requester> {
   const record = await currentRecord(await readSessionRecord());
   if (!record?.session.role) return { kind: "signed-out" };
 
   const issuer = issuerOf(record);
   if (issuer === null) return { kind: "unidentified" };
 
-  const secret = await deriveSealKey(`person:${getAuthConfig().sessionSecret}`);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new Uint8Array(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const subject = new TextEncoder().encode(JSON.stringify([issuer, record.session.userId]));
-  const signature = base64url.encode(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, subject)),
-  );
+  return {
+    kind: "identified",
+    reference: await deriveReference("person", [issuer, record.session.userId]),
+    accessToken: record.accessToken,
+  };
+}
 
-  return { kind: "identified", reference: signature.slice(0, PERSON_REFERENCE_LENGTH) };
+/**
+ * ログイン中の人を、照合値で表す。
+ *
+ * @returns ログイン中の人
+ */
+export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
+  const requester = await readRequester();
+
+  return requester.kind === "identified"
+    ? { kind: "identified", reference: requester.reference }
+    : requester;
 });
 
 /** いま認可に使える記録。 */
@@ -195,6 +203,7 @@ export async function getRegistrationAccessToken(): Promise<string | null> {
  * @param attempt - 登録用フォームに結び付けた試行
  * @param role - GBP で確認した通常ロール
  * @returns 実際に切り替えられたときの復帰先
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。登録用セッションは残る
  */
 export async function activateRegistrationSession(attempt: string, role: Session["role"]) {
   const record = await currentRecord(await readRegistrationSessionRecord());
@@ -209,6 +218,7 @@ export async function activateRegistrationSession(attempt: string, role: Session
   }
   // sample:end
   const sealed = await getSessionResolver().seal(promoted);
+  assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
   if (store.get(REGISTRATION_COOKIE_NAME)?.value !== record.registrationReference) return null;
   store.set(SESSION_COOKIE_NAME, sealed, {
@@ -226,6 +236,7 @@ export async function activateRegistrationSession(attempt: string, role: Session
  * 期限切れになった時点で API が通らなくなるだけです。
  *
  * @param record - cookie へ載せる session の記録
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき
  */
 export async function storeSession(record: AuthorizationRecord): Promise<void> {
   if (
@@ -240,6 +251,7 @@ export async function storeSession(record: AuthorizationRecord): Promise<void> {
   const sealed = await getSessionResolver().seal(
     reference === undefined ? record : { ...record, registrationReference: reference },
   );
+  assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
   const options = { ...baseCookieOptions(), maxAge: sessionMaxAge(record.session.expiresAt) };
   if (reference !== undefined) store.set(REGISTRATION_COOKIE_NAME, reference, options);
@@ -301,6 +313,33 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
 }
 
 /**
+ * 封緘した値を保存できることを確かめ、できなければ進行中の試行を終わらせる。
+ *
+ * @remarks
+ * 試行を途中の段階に残すと、ログイン画面が入力を出さず、すぐにはやり直せません。cookie は消しません。
+ * この応答が届く前に次の試行が保存した cookie まで、消してしまうためです。
+ *
+ * @param name - 載せる cookie の名前
+ * @param sealed - 封緘した値
+ * @param binding - この値と結び付いた試行。無ければ undefined
+ * @param stage - 終わらせる段階。試行がほかの段階にあれば、そのまま残す
+ * @throws {CookieTooLargeError} 上限を超えるとき
+ */
+function assertStorable(
+  name: string,
+  sealed: string,
+  binding: SessionBinding | undefined,
+  stage: "federation" | "running",
+): void {
+  try {
+    assertCookieFits(name, sealed);
+  } catch (error) {
+    if (binding !== undefined) advanceSessionBinding(binding, stage, "idle");
+    throw error;
+  }
+}
+
+/**
  * 認可要求の一時状態を cookie へ載せる。
  *
  * @remarks
@@ -308,9 +347,11 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
  * cookie を扱う側も書き直すことになります。
  *
  * @param transaction - cookie へ載せる認可要求の一時状態
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。結び付いた試行は終わる
  */
 export async function storeTransaction(transaction: AuthorizationTransaction): Promise<void> {
   const sealed = await getSessionResolver().sealTransaction(transaction);
+  assertStorable(TRANSACTION_COOKIE_NAME, sealed, transaction.binding, "federation");
 
   (await cookies()).set(TRANSACTION_COOKIE_NAME, sealed, {
     ...baseCookieOptions(),
@@ -481,6 +522,7 @@ async function currentRecord(record: AuthorizationRecord | null): Promise<Curren
  * @param binding - 現在でなければならない試行
  * @param from - 遷移前に期待する段階
  * @returns 世代照合と段階の切り替えが成功した場合は true
+ * @throws {CookieTooLargeError} ブラウザが保存できない大きさのとき。`running` の試行は終わる
  */
 export async function storeBoundSession(
   record: AuthorizationRecord,
@@ -489,6 +531,7 @@ export async function storeBoundSession(
 ): Promise<boolean> {
   const expiresAt = record.session.expiresAt.getTime();
   const sealed = await getSessionResolver().seal({ ...record, binding });
+  assertStorable(SESSION_COOKIE_NAME, sealed, binding, "running");
   const store = await cookies();
   if (
     binding.browser !== store.get(BROWSER_ATTEMPT_COOKIE_NAME)?.value ||

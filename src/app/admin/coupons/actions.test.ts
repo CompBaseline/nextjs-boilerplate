@@ -6,6 +6,7 @@ import { ADMIN_BULK_ISSUE_PATH } from "@/features/admin/paths";
 import { loginPath } from "@/features/auth/facade/paths";
 import { SESSION_ROLE, type Session } from "@/model/session";
 import type { SubmissionSource } from "@/model/submission-record";
+import { OTHER_PERSON } from "@/model/viewer.fixture";
 
 const { bulkIssueCoupons, identifyPerson, redirect, unstable_rethrow, verifySession } = vi.hoisted(
   () => ({
@@ -102,6 +103,12 @@ async function leaveOpen(): Promise<string> {
   return replied.view.ref;
 }
 
+/** 画面を開いた後に、役割を持たない別の人がログインした状態にする。 */
+function switchPerson(): void {
+  identifyPerson.mockResolvedValue({ kind: "identified", reference: OTHER_PERSON.reference });
+  verifySession.mockResolvedValue(USER_SESSION);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   forgetRecords();
@@ -127,6 +134,17 @@ describe("reserveBulkIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、役割を確かめる前に止める", async () => {
+    switchPerson();
+
+    expect(await reserveBulkIssueAction(SCREEN, form())).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(verifySession).not.toHaveBeenCalled();
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveBulkIssueAction(JSON.parse("{}"), form())).toMatchObject({
       stop: "record-missing",
@@ -196,6 +214,15 @@ describe("sendBulkIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("送る直前の照合で断られたら、送らずに止める", async () => {
+    expect(await reply(form(), switchPerson)).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(bulkIssueCoupons).not.toHaveBeenCalled();
+  });
+
   it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
     const beforeSend = () => {
       verifySession.mockResolvedValue(USER_SESSION);
@@ -335,6 +362,17 @@ describe("endBulkIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、役割を確かめる前に止める", async () => {
+    switchPerson();
+
+    expect(await endBulkIssueAction(SCREEN.person, [])).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(verifySession).not.toHaveBeenCalled();
+  });
+
   it("管理者でなければ、終わらせずに止める", async () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);

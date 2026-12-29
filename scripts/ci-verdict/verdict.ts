@@ -15,14 +15,19 @@ import {
   type Scan,
 } from "./answers.js";
 
-/** 承認のラベルが新しい run を始めるので、いちばん新しい run だけで決める workflow。 */
-export const APPROVAL_WORKFLOW = ".github/workflows/baseline-approval.yaml";
+/** どの run も初めから判断し直すので、飛ばされていない中でいちばん新しい run だけで決める workflow。 */
+export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
+  ".github/workflows/baseline-approval.yaml",
+  ".github/workflows/label-gate.yaml",
+]);
 
 /**
  * PR で走査をして、code scanning へ報告を送る workflow。
  *
  * @remarks
  * workflow との一致は [ci-verdict.gate.test.ts](../ci-verdict.gate.test.ts) が見る。
+ *
+ * 呼ばれる側の workflow は自分の run を持たないので、呼ぶ側の workflow と「呼ぶ job / 呼ばれた job」で書く。
  *
  * GitHub は、秘密の値と同じ綴りを step の名前でも伏せる。伏せられる名前は使えない。
  */
@@ -52,9 +57,12 @@ export const SCANS: readonly Scan[] = [
     check: "Opengrep OSS",
   },
   {
-    workflow: ".github/workflows/sonarcloud.yaml",
-    scan: { job: "sonarcloud", name: "Run the SonarCloud scan" },
-    report: { job: "sonarcloud-report", name: "Upload the SonarCloud SARIF to code scanning" },
+    workflow: ".github/workflows/ci.yaml",
+    scan: { job: "sonarcloud / sonarcloud", name: "Run the SonarCloud scan" },
+    report: {
+      job: "sonarcloud / sonarcloud-report",
+      name: "Upload the SonarCloud SARIF to code scanning",
+    },
     check: "SonarQube Cloud",
   },
 ];
@@ -174,10 +182,10 @@ function runReasons({ runs, unowned, stale }: Reading, now: number): readonly st
  * @returns 選んだ run
  */
 function decisive(runs: readonly Run[]): readonly Run[] {
-  const approvals = runs.filter(({ workflow }) => workflow === APPROVAL_WORKFLOW);
-  const others = runs.filter(({ workflow }) => workflow !== APPROVAL_WORKFLOW);
+  const rejudged = runs.filter(({ workflow }) => REJUDGING_WORKFLOWS.has(workflow));
+  const others = runs.filter(({ workflow }) => !REJUDGING_WORKFLOWS.has(workflow));
 
-  return [...others, ...currentRuns(approvals)];
+  return [...others, ...currentRuns(rejudged)];
 }
 
 /**

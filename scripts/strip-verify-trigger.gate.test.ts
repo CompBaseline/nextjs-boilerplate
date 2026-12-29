@@ -52,11 +52,11 @@ describe("Strip Verify が剥がした木の workflow に行う検査", () => {
   });
 
   it("PR の実行では、剥がした gate が読むのと同じ一覧を、同じ権限で読む", () => {
-    const read = position("pnpm exec tsx scripts/ci-gate --once");
+    const read = position("node scripts/ci-gate/index.ts --once");
 
     expect(read).toBeGreaterThan(strip);
     expect(steps[read]?.if).toBe("github.event_name == 'pull_request'");
     expect(steps[read]?.env?.["HEAD_SHA"]).toBe(`\${{ github.event.pull_request.head.sha }}`);
-    expect(job?.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(job?.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
   });
 });

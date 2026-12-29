@@ -91,6 +91,9 @@ export function LoadMore({
           </Button>
         </>
       ) : null}
+      {state.status === "stopped" ? (
+        <p className="text-destructive text-sm">{state.message}</p>
+      ) : null}
       {state.status === "loading" ? (
         <>
           <Spinner className="size-6 text-muted-foreground" label={loadingLabel} />

@@ -9,7 +9,11 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
+
+  return signedInAs(getAccessToken);
+});
 vi.mock("../taint/taint", () => ({ taintObjectReference: vi.fn() }));
 
 import { getManagedUser } from "./users";

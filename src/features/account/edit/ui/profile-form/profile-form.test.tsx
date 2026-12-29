@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
 import { ToastProvider } from "@/components/shell/toaster/toaster";
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { fetchAddresses, updateProfileAction } = vi.hoisted(() => ({
   fetchAddresses: vi.fn(),
@@ -37,6 +38,7 @@ function renderForm() {
     <ToastProvider>
       <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
     </ToastProvider>,
+    { wrapper: ScreenPersonBoundary },
   );
 }
 
@@ -152,6 +154,23 @@ describe("ProfileForm", () => {
     expect(screen.getByText("現在の状態ではこの操作を実行できません。")).toBeVisible();
   });
 
+  it("失敗した後も選び直した都道府県を残し、押し直すとその値を送る", async () => {
+    const user = userEvent.setup();
+
+    updateProfileAction.mockResolvedValue(failedActionState({ formError: "失敗しました。" }));
+    renderForm();
+    await user.selectOptions(screen.getByLabelText("都道府県"), "宮城県");
+    await user.click(screen.getByRole("button", { name: "保存する" }));
+    await screen.findByText("失敗しました。");
+
+    expect(screen.getByLabelText("都道府県")).toHaveValue("宮城県");
+
+    await user.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(updateProfileAction).toHaveBeenCalledTimes(2));
+
+    expect(updateProfileAction.mock.calls[1]?.[1].get("prefecture")).toBe("宮城県");
+  });
+
   it("送信中は押せなくなり、進行中であることを文言で示す", async () => {
     const user = userEvent.setup();
     let settle: (() => void) | undefined;
@@ -235,5 +254,11 @@ describe("ProfileForm", () => {
     const { container } = renderForm();
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    renderForm();
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

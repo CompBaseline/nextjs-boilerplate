@@ -100,7 +100,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | 廃番 | success（廃番にできる）/ empty（どのカートにも無い） | `Page/Admin/Products/Discontinue/{Default,NoImpact}` |
 | | 進行中の購入が残っている / 全件は並んでいない / 読めなかった | `Page/Admin/Products/Discontinue/{InProgressRemaining,InProgressPartial,RemainingUnavailable}` |
 | | 確認・送信中・条件が読めない・条件が拒まれた | `Page/Admin/Products/Discontinue/{Confirming,Submitting,InvalidCondition,RejectedCondition}` |
-| | 送信時に進行中の購入が見つかった（競合）/ その他の失敗 / 結果が定まらないあいだ条件を保つ | `Page/Admin/Products/Discontinue/{Conflicted,Unavailable,UnavailableLocked}` |
+| | 送信時に進行中の購入が見つかった（競合）/ その他の失敗 / 結果が定まらないあいだ条件を保つ / 再送が権限の不足で拒まれた | `Page/Admin/Products/Discontinue/{Conflicted,Unavailable,UnavailableLocked,ResendRefused}` |
 | | 結果の表示 / 既に廃番 | `Page/Admin/Products/Discontinue/{Discontinued,AlreadyDiscontinued}` |
 | | loading | `Features/Admin/Products/Discontinue/Skeleton/Default` |
 | ユーザー | success / empty | `Page/Admin/Users/List/{Default,Empty}` |
@@ -110,7 +110,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | | 欄の誤り、有効期限より後の利用開始 | `Page/Admin/Users/CouponNew/{InvalidFields,UsableAfterExpiry}` |
 | | 確認、送信中、発行済み（画面に留まる） | `Page/Admin/Users/CouponNew/{Confirming,ConfirmingMobile,Submitting,Issued}` |
 | | 読み込み時に既に退会済みの受け取り手 / 送信時に失われた受け取り手 / 送信時に失われた範囲の対象 | `Page/Admin/Users/CouponNew/{RecipientWithdrawn,RecipientLost,ScopeTargetLost}` |
-| | 名指された欄、その他の拒否、結果が定まらない（入力を止める）、同じキーのリクエストがまだ処理中 | `Page/Admin/Users/CouponNew/{RejectedFields,Rejected,Unavailable,ResendConflicted}` |
+| | 名指された欄、その他の拒否、結果が定まらない（入力を止める）、同じキーのリクエストがまだ処理中、再送が権限の不足で拒まれた | `Page/Admin/Users/CouponNew/{RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | 前の発行の案内と、止めた発行の案内 | `Features/Admin/Users/CouponNew/IssueRecord` |
 | | loading | `Features/Admin/Users/CouponNew/Skeleton/Default` |
 | キャンペーン | success（すべての状態、配り切った行）/ empty | `Page/Admin/Campaigns/List/{Default,Empty}` |
@@ -121,7 +121,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | キャンペーンの作成 | 入力、入力済み、帯ごと | `Page/Admin/Campaigns/New/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | 欄の誤り、期間や上限の逆転 | `Page/Admin/Campaigns/New/{InvalidFields,PeriodReversed}` |
 | | 確認、送信中 | `Page/Admin/Campaigns/New/{Confirming,ConfirmingMobile,Submitting}` |
-| | 使用済みのコード（競合）、名指された欄、その他の拒否、結果が定まらない（入力を止める）、再送への競合 | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted}` |
+| | 使用済みのコード（競合）、名指された欄、その他の拒否、結果が定まらない（入力を止める）、再送への競合、再送が権限の不足で拒まれた | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | loading | `Features/Admin/Campaigns/New/Skeleton/Default` |
 | 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithDigest}` |
 

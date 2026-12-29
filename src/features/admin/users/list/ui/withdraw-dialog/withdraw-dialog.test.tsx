@@ -4,9 +4,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { toUserId } from "@/model/user/user";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import type { AdminUserRow } from "../../row";
 import { UserWithdrawDialog } from "./withdraw-dialog";
 
@@ -32,7 +32,7 @@ function renderDialog(
     ...overrides,
   };
 
-  return { ...render(<UserWithdrawDialog {...props} />), props };
+  return { ...render(<UserWithdrawDialog {...props} />, { wrapper: ScreenPersonBoundary }), props };
 }
 
 describe("UserWithdrawDialog", () => {
@@ -102,5 +102,12 @@ describe("UserWithdrawDialog", () => {
     expect(
       (await axe(dialog, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    renderDialog();
+    await screen.findByRole("alertdialog");
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

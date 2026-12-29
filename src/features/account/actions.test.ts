@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { redirect, registerUser, revalidatePath, updateMyProfile, withdrawMe } = vi.hoisted(() => ({
   redirect: vi.fn((path: string) => {
@@ -15,10 +17,17 @@ const { redirect, registerUser, revalidatePath, updateMyProfile, withdrawMe } = 
   withdrawMe: vi.fn(),
 }));
 
-const findRegistrationForAttempt = vi.hoisted(() => vi.fn());
+const { findRegistrationForAttempt, warn } = vi.hoisted(() => ({
+  findRegistrationForAttempt: vi.fn(),
+  warn: vi.fn(),
+}));
 
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
+}));
 vi.mock("@/adapters/server/api/users", () => ({
   findRegistrationForAttempt,
   registerUser,
@@ -48,6 +57,7 @@ const IDLE_WITHDRAW: WithdrawFormState = idleActionState();
 
 function formDataOf(overrides: Partial<Record<string, string>> = {}): FormData {
   const formData = new FormData();
+  formData.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   for (const [name, value] of Object.entries({ ...PROFILE, ...overrides })) {
     formData.set(name, value);
@@ -65,6 +75,7 @@ function rejectedFields(details: readonly string[]): Error {
 
 beforeEach(() => {
   redirect.mockClear();
+  warn.mockClear();
   revalidatePath.mockReset();
   findRegistrationForAttempt.mockReset().mockResolvedValue("eligible");
   registerUser.mockReset().mockResolvedValue(undefined);
@@ -77,7 +88,7 @@ describe("updateProfileAction", () => {
   it("解いた入力を更新へ渡す", async () => {
     await updateProfileAction(IDLE_PROFILE, formDataOf());
 
-    expect(updateMyProfile).toHaveBeenCalledWith(PROFILE);
+    expect(updateMyProfile).toHaveBeenCalledWith(SCREEN_PERSON, PROFILE);
   });
 
   it("成功したとき成功の状態を返す", async () => {
@@ -96,7 +107,7 @@ describe("updateProfileAction", () => {
   it("空欄の建物名を値の無い状態として渡す", async () => {
     await updateProfileAction(IDLE_PROFILE, formDataOf({ building: "" }));
 
-    expect(updateMyProfile).toHaveBeenCalledWith({ ...PROFILE, building: null });
+    expect(updateMyProfile).toHaveBeenCalledWith(SCREEN_PERSON, { ...PROFILE, building: null });
   });
 
   // ----- 異常系 -----
@@ -255,19 +266,78 @@ describe("registerAction", () => {
     expect(registerUser).toHaveBeenCalledOnce();
   });
 
-  it("競合後の再照会が失敗したら競合ではなく照会の失敗を伝える", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
-    findRegistrationForAttempt
-      .mockResolvedValueOnce("eligible")
-      .mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
-
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
-      status: "error",
-      kind: ErrorKind.UNAVAILABLE,
+  it.each([
+    {
+      name: "競合の後に照会が一時的に失敗したら",
+      kind: ErrorKind.CONFLICT,
+      cause: createAppError(ErrorKind.UNAVAILABLE),
       formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
-    });
-    expect(redirect).not.toHaveBeenCalled();
-    expect(registerUser).toHaveBeenCalledOnce();
+    },
+    {
+      name: "結果の分からない失敗の後に照会が権限の不足で断られたら",
+      kind: ErrorKind.UNAVAILABLE,
+      cause: createAppError(ErrorKind.PERMISSION_DENIED),
+      formError: "この操作を実行する権限がありません。",
+    },
+    {
+      name: "結果の分からない失敗の後に照会が分類の無い失敗になったら",
+      kind: ErrorKind.CANCELED,
+      cause: new Error("照会の失敗"),
+      formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+    },
+  ])(
+    "$name、照会の失敗の文言を、結果の分からない失敗として伝える",
+    async ({ kind, cause, formError }) => {
+      registerUser.mockRejectedValue(createAppError(kind));
+      findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(cause);
+
+      await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+        status: "error",
+        kind: ErrorKind.UNAVAILABLE,
+        formError,
+      });
+      expect(redirect).not.toHaveBeenCalled();
+      expect(registerUser).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    {
+      kind: ErrorKind.UNAVAILABLE,
+      cause: createAppError(ErrorKind.UNAVAILABLE, { cause: new Error("照会の失敗") }),
+      formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+    },
+    {
+      kind: undefined,
+      cause: new Error("照会の失敗"),
+      formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+    },
+  ])(
+    "登録を送る前の照会が失敗したら、登録を送らず、分類の無い失敗として「$formError」を伝える",
+    async ({ kind, cause, formError }) => {
+      findRegistrationForAttempt.mockRejectedValue(cause);
+
+      const state = await registerAction(IDLE_PROFILE, registrationFormDataOf());
+
+      expect(state).toEqual({
+        status: "error",
+        formError,
+        fieldErrors: undefined,
+        kind: undefined,
+      });
+      expect(registerUser).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledExactlyOnceWith("登録の状態を照会できませんでした", { kind });
+    },
+  );
+
+  it("登録を送る前の照会でログインが切れていれば、ログインへ送る", async () => {
+    findRegistrationForAttempt.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+      "NEXT_REDIRECT:/login",
+    );
+    expect(registerUser).not.toHaveBeenCalled();
   });
 
   it("書き込み後の競合でも本人の登録を確認できれば登録を繰り返さない", async () => {
@@ -281,6 +351,45 @@ describe("registerAction", () => {
     );
     expect(registerUser).toHaveBeenCalledOnce();
     expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
+  });
+
+  it("登録の応答を読めなかったときも、登録済みと確認できれば登録を繰り返さずに進む", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    findRegistrationForAttempt
+      .mockResolvedValueOnce("eligible")
+      .mockResolvedValueOnce("registered");
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+      "NEXT_REDIRECT:/onboarding",
+    );
+    expect(registerUser).toHaveBeenCalledOnce();
+    expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
+  });
+
+  it("登録の応答を読めず、登録済みとも確認できなければ、結果の分からない失敗として伝える", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: ErrorKind.INTERNAL,
+      formError: "問題が発生しました。時間をおいて再試行してください。",
+    });
+    expect(findRegistrationForAttempt.mock.calls).toEqual([["test-attempt"], ["test-attempt"]]);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("登録の応答を読めず、再照会も失敗したら、照会の失敗を伝える", async () => {
+    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    findRegistrationForAttempt
+      .mockResolvedValueOnce("eligible")
+      .mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+
+    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: ErrorKind.UNAVAILABLE,
+      formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+    });
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it("再送前に登録済みと確認できれば書き込まずに進む", async () => {
@@ -339,15 +448,23 @@ describe("registerAction", () => {
   });
 });
 
+/** 画面を開いた人の値だけを載せた、退会の送信。 */
+function withdrawForm(): FormData {
+  const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
+
+  return form;
+}
+
 describe("withdrawAction", () => {
   // ----- 正常系 -----
   it("退会を実行する", async () => {
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).rejects.toThrow("NEXT_REDIRECT:/");
-    expect(withdrawMe).toHaveBeenCalledOnce();
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).rejects.toThrow("NEXT_REDIRECT:/");
+    expect(withdrawMe).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON);
   });
 
   it("成立したら留まる先が無いのでトップへ送る", async () => {
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).rejects.toThrow("NEXT_REDIRECT:/");
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).rejects.toThrow("NEXT_REDIRECT:/");
     expect(redirect).toHaveBeenCalledWith("/");
   });
 
@@ -355,7 +472,7 @@ describe("withdrawAction", () => {
     const logout = "https://idp.example.test/oidc/logout";
     withdrawMe.mockResolvedValue(logout);
 
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).rejects.toThrow(
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).rejects.toThrow(
       `NEXT_REDIRECT:${logout}`,
     );
     expect(redirect).toHaveBeenCalledWith(logout);
@@ -365,7 +482,7 @@ describe("withdrawAction", () => {
   it("進行中の購入が残っているとき、この画面でしか言えない理由を返す", async () => {
     withdrawMe.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
 
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).resolves.toEqual({
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).resolves.toEqual({
       status: "error",
       formError:
         "進行中の購入が残っているため退会できません。購入が完了またはキャンセルされてから、もう一度お試しください。",
@@ -377,7 +494,7 @@ describe("withdrawAction", () => {
   it("それ以外の分類はカタログの文言をそのまま返す", async () => {
     withdrawMe.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).resolves.toMatchObject({
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).resolves.toMatchObject({
       formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
       kind: ErrorKind.UNAVAILABLE,
     });
@@ -386,7 +503,7 @@ describe("withdrawAction", () => {
   it("分類の付いていない失敗のとき internal の文言を返す", async () => {
     withdrawMe.mockRejectedValue(new Error("boom"));
 
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).resolves.toMatchObject({
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).resolves.toMatchObject({
       formError: "問題が発生しました。時間をおいて再試行してください。",
     });
   });
@@ -394,7 +511,7 @@ describe("withdrawAction", () => {
   it("認証が切れていたら、マイページへ戻る入り直しへ送る", async () => {
     withdrawMe.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(withdrawAction(IDLE_WITHDRAW, new FormData())).rejects.toThrow(
+    await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).rejects.toThrow(
       "NEXT_REDIRECT:/login?returnUrl=%2Fmypage",
     );
     expect(redirect).toHaveBeenCalledOnce();
@@ -403,7 +520,7 @@ describe("withdrawAction", () => {
   it("失敗したとき画面を移さない", async () => {
     withdrawMe.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
 
-    await withdrawAction(IDLE_WITHDRAW, new FormData());
+    await withdrawAction(IDLE_WITHDRAW, withdrawForm());
 
     expect(redirect).not.toHaveBeenCalled();
   });

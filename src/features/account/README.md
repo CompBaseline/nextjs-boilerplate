@@ -62,7 +62,9 @@ operationIds used.
 | | Showing errors | `Page/Account/Onboarding/ValidationErrors` |
 | | Autocomplete mechanism not working | `Page/Account/Onboarding/AddressUnavailable` |
 | | Continuing sign-in after registration | `Features/Account/Onboarding/ContinueForm/{Default,Retry}` |
+| | Submitting (the steps cannot be left) | `Page/Account/Onboarding/Submitting` |
 | | Outcome of the registration not known (the steps cannot be left) | `Page/Account/Onboarding/OutcomeOpen` |
+| | A resend refused for lack of permission (the steps stay held) | `Page/Account/Onboarding/ResendRefused` |
 
 error is taken by the route's `error` boundary (`src/app/(shop)/mypage/error.tsx` and
 `src/app/(shop)/mypage/edit/error.tsx`).

@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { type Campaign, type CampaignId, toCampaignId } from "@/model/campaign/campaign";
 import type { CampaignDraft } from "@/model/campaign/campaign-draft";
 import type { OffsetPage } from "@/model/pagination";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   GetCampaignsQueryParams,
@@ -16,7 +17,7 @@ import {
 } from "../../gen/api/endpoints.zod";
 import type { CampaignClaimsPostRequest, CampaignsPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount, toCouponDiscountInput } from "./coupon-discount";
 import { toCouponScopeInput } from "./coupon-scope";
@@ -108,13 +109,19 @@ export const getCampaignPage = cache(
  * 応答が返らないまま押し直したとき、同じ鍵なら初回の結果が返り、成功していた停止が「既に
  * 停止済み」の失敗に見えずに済みます。
  *
+ * @param viewer - 画面を開いた人
  * @param id - 止めるキャンペーン
  * @param idempotencyKey - この停止の試みを指す鍵
  */
-export async function suspendCampaign(id: CampaignId, idempotencyKey: string): Promise<void> {
-  await getUserScopedClient().request({
+export async function suspendCampaign(
+  viewer: ScreenViewer,
+  id: CampaignId,
+  idempotencyKey: string,
+): Promise<void> {
+  await getViewerWriteClient().request({
     path: `/v1/campaigns/${encodeURIComponent(id)}/suspend`,
     method: "POST",
+    viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     idempotent: true,
     schema: PostCampaignsSuspendResponse,
@@ -136,9 +143,10 @@ export async function suspendCampaign(id: CampaignId, idempotencyKey: string): P
  * @param send - 記録した送信。冪等キーを持ち、要求の行方を記録へ伝える
  */
 export async function claimCampaignCoupon(code: string, send: RecordedSend): Promise<void> {
-  await getUserScopedClient().request({
+  await getViewerWriteClient().request({
     path: "/v1/campaigns/claims",
     method: "POST",
+    viewer: send.viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: { code } satisfies CampaignClaimsPostRequest,
     idempotent: true,
@@ -156,13 +164,19 @@ export async function claimCampaignCoupon(code: string, send: RecordedSend): Pro
  *
  * 応答は写しません。定義した直後の画面は一覧へ移り、一覧が取り直します。
  *
+ * @param viewer - 画面を開いた人
  * @param draft - 定義するキャンペーンの内容
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
  */
-export async function createCampaign(draft: CampaignDraft, idempotencyKey: string): Promise<void> {
-  await getUserScopedClient().request({
+export async function createCampaign(
+  viewer: ScreenViewer,
+  draft: CampaignDraft,
+  idempotencyKey: string,
+): Promise<void> {
+  await getViewerWriteClient().request({
     path: "/v1/campaigns",
     method: "POST",
+    viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: {
       code: draft.code,

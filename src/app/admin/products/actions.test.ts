@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -12,8 +11,11 @@ import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "@/features/admin/products/form
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { SESSION_ROLE } from "@/model/session";
+import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const {
+  assertViewer,
   adjustProductStock,
   createProduct,
   discontinueProduct,
@@ -24,6 +26,7 @@ const {
   uploadProductImage,
   verifySession,
 } = vi.hoisted(() => ({
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   adjustProductStock: vi.fn(),
   createProduct: vi.fn(),
   discontinueProduct: vi.fn(),
@@ -44,6 +47,7 @@ const {
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/config/http/http.client", () => ({ MAX_UPLOAD_BYTES: 4 * 1024 * 1024 }));
 vi.mock("@/adapters/server/api/products", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/products")>()),
@@ -72,6 +76,7 @@ function asAdmin() {
 /** 形の上で通る最小の入力。個々のケースは、ここから 1 項目だけ崩す。 */
 function productForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string> = {
     id: PRODUCT_ID,
     name: "ワイヤレスイヤホン",
@@ -92,6 +97,7 @@ function productForm(overrides: Readonly<Record<string, string>> = {}): FormData
 
 function imageForm(file: File): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   form.append("images", file);
 
   return form;
@@ -99,6 +105,7 @@ function imageForm(file: File): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  assertViewer.mockResolvedValue();
   asAdmin();
 });
 
@@ -113,6 +120,7 @@ describe("uploadProductImageAction", () => {
     );
 
     expect(state).toEqual({ status: "success", value: "products/a.png" });
+    expect(uploadProductImage).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, expect.any(File));
   });
 
   // ----- 異常系 -----
@@ -212,6 +220,10 @@ describe("createProductAction", () => {
     await expect(createProductAction(idleActionState(), productForm())).rejects.toThrow(
       "NEXT_REDIRECT:/admin/products",
     );
+    expect(createProduct).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      expect.objectContaining({ name: "ワイヤレスイヤホン" }),
+    );
   });
 
   // ----- 異常系 -----
@@ -276,7 +288,11 @@ describe("updateProductAction", () => {
     updateProduct.mockResolvedValue({});
 
     await expect(updateProductAction(idleActionState(), productForm())).rejects.toThrow();
-    expect(updateProduct).toHaveBeenCalledWith(PRODUCT_ID, expect.objectContaining({ version: 4 }));
+    expect(updateProduct).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      PRODUCT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
   });
 
   // ----- 異常系 -----
@@ -347,11 +363,22 @@ describe("updateProductAction", () => {
     expect(state.status).toBe("error");
     expect(state.status === "error" && state.formError).not.toBe(PRODUCT_VERSION_CONFLICT_MESSAGE);
   });
+
+  it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
+    assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await updateProductAction(idleActionState(), productForm());
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(updateProduct).not.toHaveBeenCalled();
+  });
 });
 
 /** 形の上で通る最小の在庫の入力。個々のケースは、ここから 1 項目だけ崩す。 */
 function stockForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string> = {
     productId: PRODUCT_ID,
     direction: "replenish",
@@ -373,7 +400,7 @@ describe("adjustProductStockAction", () => {
       "NEXT_REDIRECT:/admin/products",
     );
 
-    expect(adjustProductStock).toHaveBeenCalledWith(PRODUCT_ID, 50);
+    expect(adjustProductStock).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID, 50);
   });
 
   it("差し引きを負の増減量として送る", async () => {
@@ -381,7 +408,7 @@ describe("adjustProductStockAction", () => {
       adjustProductStockAction(idleActionState(), stockForm({ direction: "deduct" })),
     ).rejects.toThrow("NEXT_REDIRECT:/admin/products");
 
-    expect(adjustProductStock).toHaveBeenCalledWith(PRODUCT_ID, -50);
+    expect(adjustProductStock).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID, -50);
   });
 
   it("成立したら一覧へ送る", async () => {
@@ -481,6 +508,7 @@ const DISCONTINUE_RESULT = {
 /** 形の上で通る最小の廃番の指示。個々のケースは、ここから 1 項目だけ崩す。 */
 function discontinueForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string> = {
     productId: PRODUCT_ID,
     idempotencyKey: IDEMPOTENCY_KEY,
@@ -508,6 +536,7 @@ describe("discontinueProductAction", () => {
     );
 
     expect(discontinueProduct).toHaveBeenCalledWith(
+      SCREEN_PERSON,
       PRODUCT_ID,
       { couponDiscountRate: "0.125", couponValidityDays: 30 },
       IDEMPOTENCY_KEY,

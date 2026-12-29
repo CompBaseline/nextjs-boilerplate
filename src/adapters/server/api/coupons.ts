@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import type { z } from "zod";
 
@@ -17,7 +18,7 @@ import {
 } from "../../gen/api/endpoints.zod";
 import type { CouponBulkIssuePostRequest, CouponsPostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount, toCouponDiscountInput } from "./coupon-discount";
 import { toCouponScopeInput } from "./coupon-scope";
@@ -102,11 +103,13 @@ export const getMyCartCoupons = cache(async (): Promise<readonly CartCoupon[]> =
  * 記録に残します。
  *
  * @returns 使えるクーポンと値引き額。読めなければ null
+ * @throws Next.js が取得を取りやめたとき
  */
 export async function readMyCartCoupons(): Promise<readonly CartCoupon[] | null> {
   try {
     return await getMyCartCoupons();
   } catch (cause) {
+    unstable_rethrow(cause);
     reportQuietly(() =>
       getLogger().warn("使えるクーポンを読めませんでした", { cause: String(cause) }),
     );
@@ -132,9 +135,10 @@ export async function issueCoupon(
   draft: CouponIssueDraft,
   send: RecordedSend,
 ): Promise<void> {
-  await getUserScopedClient().request({
+  await getViewerWriteClient().request({
     path: "/v1/coupons",
     method: "POST",
+    viewer: send.viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       userId: recipient,
@@ -165,9 +169,10 @@ export async function bulkIssueCoupons(
   draft: CouponBulkIssueDraft,
   send: RecordedSend,
 ): Promise<CouponBulkIssueResult> {
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: "/v1/coupons/bulk-issue",
     method: "POST",
+    viewer: send.viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: {
       discount: toCouponDiscountInput(draft.discount),

@@ -52,6 +52,7 @@
 - 冪等キーを送るフォームは、キーを [`use-submission-key.ts`](./use-submission-key.ts) で持つ。最初のキーを固定し、応答が送信を確定させたら作り直し、結果がまだ定まっていないかを返すので、入力を送ったまま保てる。直近の結果が、結果を定めなかった衝突かも返す。サーバーがフォームをレンダリングし得るときは、キーを載せる hidden フィールドに hook の `keyRef` を付ける。サーバーのレンダリングとブラウザーはそれぞれキーを作り、この ref がつながったときに、すでに欄に載っているキーをブラウザーに引き継がせる。その画面で結果が定まらないあいだの再送には、最初に押したときに送ったキーが載る。作り直すかを決めるのは `model/idempotency-key.ts` の分類で、hook はキーとその分類を 1 つの `state` に結ぶだけである。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 配られた HTML に載り、冪等キーを送るか、2 回届くと 2 回とも反映される form は、[`use-single-submission.ts`](./use-single-submission.ts) が返す関数を `<form action>` に渡す。送信中に届いた送信は、この関数が捨てる。hydration の前の押下は、ボタンが止められるようになる前に順に再生され、画面が受け取るのは最後の結果だけになるためである。複数の feature のそうした form に同じ理由でこれが要るため、レイヤーの下ではなくここに置く
 - 二重に成立してはいけない操作（[ADR 0083](../../docs/adr/0083-submission-record.ja.md)）のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) を通して送る。`SubmissionRecordProvider` と [`submission-notice`](./patterns/submission-notice/README.ja.md) は、失敗したり差し替わったりする所の外に置く。前の送信を片付ける手段は案内だけなので、中身より長く残す必要がある。成立を見せる見出しには、hook が返す `completion` を渡す。記録が終わるのは、その見出しが見えた後だけである。このレイヤーは fetch を持たないので、provider は BFF との接続を `ports` で受け取る
+- ログインしている人として書き込むフォームは、[`viewer-boundary.tsx`](./viewer-boundary.tsx) の `ViewerField` を置き、page が中身を `ViewerBoundary` で包む。境界は画面を開いた人の値を配り、値が変わったら内側をすべて作り直す。自分で `FormData` を組む送信と、ブラウザーからの取得は、`useViewerValue` で値を取る。境界の外では値が空になり、書き込みは断られる。複数の feature のフォームが要るので、レイヤーの下ではなくここに置く
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
@@ -226,7 +227,7 @@ biome の a11y ルールは要素の形だけを見るため、意味論が正�
 ### 本文の上へ重なる面
 
 - **Portal で本文の上へ出る面（通知、menu、dialog）は不透明な地を持つ。** 文脈内の `Alert` が使う `bg-warning/10` のような tint は、下地が本文の面であることを前提にしている。同じ variant の class を重なる面へ流用するときは、下地を面の側で与える
-- **modal が閉じたら、フォーカスはそれを呼び出した要素へ戻る**（[WAI-ARIA APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)、WCAG 2.4.3）。Radix がフォーカスを戻す先はその component 自身の `Trigger` だけなので、trigger を持たない state から開いた modal（たとえば行の menu から開いたもの）は、閉じるとフォーカスを document body に残す。そこで `DialogContent`・`SheetContent`・`AlertDialogContent` は開いた時点でフォーカスを持っていた要素を覚えておき、どう閉じても（閉じる操作、Escape、結果が届いたあとに呼び出し元が閉じる場合）そこへフォーカスを戻す。その要素がその時点で document から消えていれば、開いた時点での最も近い `tabindex` を持つ祖先へ戻す。結果とともに操作が消えた行であれば table のスクロール領域であり、読み手の位置が保たれる。どちらも無い場合と、開いた時点でフォーカスが document body にあった場合は Radix のデフォルトに従う。呼び出し元の `onOpenAutoFocus` / `onCloseAutoFocus` は先に実行され、呼び出し元の `onCloseAutoFocus` での `preventDefault()` が優先される。実装は [`overlay/use-focus-return.ts`](./design-system/overlay/use-focus-return.ts) の 1 つだけである
+- **modal が閉じたら、フォーカスはそれを呼び出した要素へ戻る**（[WAI-ARIA APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)、WCAG 2.4.3）。Radix がフォーカスを戻す先はその component 自身の `Trigger` だけなので、trigger を持たない state から開いた modal（たとえば行の menu から開いたもの）は、閉じるとフォーカスを document body に残す。そこで `DialogContent`・`SheetContent`・`DrawerContent`・`AlertDialogContent` は開いた時点でフォーカスを持っていた要素を覚えておき、どう閉じても（閉じる操作、Escape、結果が届いたあとに呼び出し元が閉じる場合）そこへフォーカスを戻す。その要素がその時点で document から消えているか、無効になっていてフォーカスを受けられなければ、開いた時点での最も近い `tabindex` を持つ祖先へ戻す。結果とともに操作が消えた行であれば table のスクロール領域であり、読み手の位置が保たれる。どちらも無い場合と、開いた時点でフォーカスが document body にあった場合は Radix のデフォルトに従う。呼び出し元の `onOpenAutoFocus` / `onCloseAutoFocus` は先に実行され、呼び出し元の `onCloseAutoFocus` での `preventDefault()` が優先される。実装は [`overlay/use-focus-return.ts`](./design-system/overlay/use-focus-return.ts) の 1 つだけである
 - 脇に領域を並べるバンドでは `main` が flex の項目になり、デフォルトでは中身の最小幅より狭くなれない。段組みや長い語が最小幅を押し上げると、`main` が親をはみ出して画面全体に横スクロールが出る。中身の側では防げないので、レイアウトシェルが `min-w-0` で縮む
 
 ## 配置・命名
@@ -245,7 +246,7 @@ Next.js と React は、`components/` 配下のディレクトリ構造・ディ
 - 公開 API でなくても、複数ファイルが同じ UI 概念の値を使う場合は owner を一つ決めて定義し、各ファイルから参照する。native HTML 要素名など JSX／型構文そのものを表す値は直接記述してよい
 - レイヤー・目的・コンポーネント名は小文字 kebab-case にする。これは全ソースの kebab-case 規約と揃えるためであり、Next.js / React の強制ではない
 - `foundation` は個々の component ではなく、UI を横断して支える基盤の目的である。`typeset` の組版と `scrollbar` の scrollbar 表示が属し、いずれも `globals.css` から import する。**見える要素をレンダリングしない**のが共通点で、CSS だけのものと、属性を運ぶだけでレンダリングを返さない client island（`surface` のブリッジ）がある。CSS の効き方は 2 通りある。`scrollbar` のように継承プロパティを `:root` へ一度宣言して指定なしに効くものと、`typeset` のように `.typeset` を付けた範囲だけに効く opt-in のものがある。どちらかを README の冒頭で明示する
-- 複数の component が共有する hook は、**要る範囲の一番浅い共通の場所**へ置く。同じ目的の中で共有するものは目的ディレクトリの直下（`overlay/use-overlay-history.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が、`overlay/use-focus-return.ts` を `dialog` / `sheet` / `alert-dialog` が引く）、レイヤーをまたぐものは `components/` 直下（`use-latched.ts`）。README を持たないので component としては数えられない
+- 複数の component が共有する hook は、**要る範囲の一番浅い共通の場所**へ置く。同じ目的の中で共有するものは目的ディレクトリの直下（`overlay/use-overlay-history.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が、`overlay/use-focus-return.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が引く）、レイヤーをまたぐものは `components/` 直下（`use-latched.ts`）。README を持たないので component としては数えられない
 
 ### レイヤー
 
@@ -325,6 +326,7 @@ components/
 ├── use-recorded-submission.tsx
 ├── use-single-submission.ts
 ├── use-submission-key.ts
+├── viewer-boundary.tsx
 └── shadcn-manifest.yaml
 ```
 

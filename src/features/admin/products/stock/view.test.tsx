@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
-
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
 import type { StockFormState } from "./form-state";
 import { STOCK_DIRECTION } from "./stock-direction";
@@ -32,8 +33,12 @@ const PRODUCT: Product = {
 
 const idle = () => Promise.resolve(idleActionState<void>());
 
-function renderView(adjustAction: AdminProductStockViewProps["adjustAction"] = idle) {
-  return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />);
+type AdjustAction = AdminProductStockViewProps["adjustAction"];
+
+function renderView(adjustAction: AdjustAction = idle) {
+  return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />, {
+    wrapper: ScreenPersonBoundary,
+  });
 }
 
 async function submit() {
@@ -145,6 +150,31 @@ describe("AdminProductStockView", () => {
     expect(await screen.findByText("在庫を更新できませんでした")).toBeInTheDocument();
   });
 
+  it("差し引く操作が失敗した後も向きと量を残し、押し直すと同じ向きで送る", async () => {
+    const adjust = vi.fn<AdjustAction>(() =>
+      Promise.resolve(failedActionState<void>({ formError: "問題が発生しました。" })),
+    );
+
+    renderView(adjust);
+    await userEvent.click(screen.getByRole("radio", { name: "差し引く" }));
+    await userEvent.type(screen.getByRole("spinbutton", { name: /数量/ }), "3");
+    await submit();
+    await screen.findByText("在庫を更新できませんでした");
+
+    expect(screen.getByRole("radio", { name: "差し引く" })).toBeChecked();
+
+    await submit();
+    await waitFor(() => expect(adjust).toHaveBeenCalledTimes(2));
+
+    const [first, second] = adjust.mock.calls.map(([, data]) => [
+      data.get("direction"),
+      data.get("quantity"),
+    ]);
+
+    expect(first).toEqual(["deduct", "3"]);
+    expect(second).toEqual(first);
+  });
+
   it("続けて送っても 1 回だけ増減し、応答の後はもう一度送れる", async () => {
     const adjust = vi.fn((_previous: StockFormState, _formData: FormData) => idle());
     const { container } = renderView(adjust);
@@ -160,6 +190,7 @@ describe("AdminProductStockView", () => {
 
     expect(adjust.mock.calls.map(([, sent]) => [...sent])).toEqual([
       [
+        [VIEWER_FIELD, SCREEN_PERSON.reference],
         ["productId", PRODUCT.id],
         ["direction", STOCK_DIRECTION.DEDUCT],
         ["quantity", "3"],

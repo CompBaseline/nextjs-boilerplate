@@ -1,3 +1,4 @@
+import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
@@ -21,9 +22,9 @@ const { getAccessToken, getEnvironment, warn } = vi.hoisted(() => ({
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
 vi.mock("../auth/session", async () => {
-  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+  const { signedInAs } = await import("../auth/session.fixture");
 
-  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+  return signedInAs(getAccessToken);
 });
 vi.mock("../submission-record/record-cookie", async () => {
   const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
@@ -225,6 +226,16 @@ describe("readMyCartCoupons", () => {
     serveStatus("get", CART_COUPONS_URL, 401);
 
     await expect(readMyCartCoupons()).resolves.toBeNull();
+  });
+
+  it("Next.js が取りやめた取得は、記録せずに投げ直す", async () => {
+    const calledOff = await makeDynamicHangingPromise(AbortSignal.abort(), "/", "fetch()").catch(
+      (error: unknown) => error,
+    );
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(calledOff);
+
+    await expect(readMyCartCoupons()).rejects.toBe(calledOff);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

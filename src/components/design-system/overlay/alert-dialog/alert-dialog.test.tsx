@@ -77,6 +77,12 @@ describe("AlertDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "戻る" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
+  it("focus を受けても、面そのものには輪を描かない", () => {
+    render(<Example defaultOpen />);
+
+    expect(screen.getByRole("alertdialog", { name: "確認" })).toHaveClass("outline-hidden");
+  });
+
   it("開いている間は履歴を 1 件だけ持ち、戻る操作で閉じる", () => {
     const pushState = vi.spyOn(window.history, "pushState");
 

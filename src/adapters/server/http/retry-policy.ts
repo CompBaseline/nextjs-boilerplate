@@ -90,18 +90,34 @@ export function leavesAttemptOutcomeOpen(outcome: AttemptOutcome): boolean {
   return isRetryableOutcome(outcome) && outcome.status !== 501;
 }
 
+/** 再送の応答の読み方を決める、呼び出しの指定。 */
+type ResendReading = {
+  /** 冪等キーを載せているか。 */
+  readonly keyed: boolean;
+  /** `409` を、前の試行が処理中であることとしても読むと宣言しているか。 */
+  readonly keepsOpenOutcome: boolean;
+};
+
 /**
  * 再送が受けた応答が、結果の定まらない前の試行に分類を譲るかを返す。
  *
  * @remarks
- * `409` は前の試行がまだ処理中であることも表し、`501` は再送した先が答えただけです。どちらも、
- * 前の試行が成立したかを教えません。
+ * `409` は前の試行がまだ処理中であることも表し、`403` と `501` は再送が実行されなかったことだけを
+ * 表します。どれも、前の試行が成立したかを教えません。`401` は譲りません。譲ると、ログインし直す
+ * 画面へ進めなくなります。
  *
  * @param outcome - 再送の結果
+ * @param reading - 呼び出しの指定
  * @returns 前の試行の分類を残すなら true
  */
-export function yieldsToOpenAttempt({ status }: AttemptOutcome): boolean {
-  return status === 409 || status === 501;
+export function yieldsToOpenAttempt(
+  { status }: AttemptOutcome,
+  { keyed, keepsOpenOutcome }: ResendReading,
+): boolean {
+  if (status === 409) return keepsOpenOutcome;
+  if (status === 501) return keyed || keepsOpenOutcome;
+
+  return keyed && status === 403;
 }
 
 /**

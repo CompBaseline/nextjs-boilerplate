@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignInRejection } from "../http/sign-in-client";
 import { relayOwnedSignIn } from "./owned-sign-in";
+import { CookieTooLargeError } from "./session-cookie";
 import {
   advanceSessionBinding,
   beginBrowserAttempt,
@@ -16,6 +17,12 @@ const mocks = vi.hoisted(() => ({
   startSignIn: vi.fn(),
   continueSignIn: vi.fn(),
   fetchInitialRegistrationStatus: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock("@/logging/logging.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/logging/logging.server")>()),
+  getLogger: () => ({ warn: mocks.warn }),
 }));
 
 vi.mock("@/config/auth/auth.server", () => ({
@@ -427,6 +434,33 @@ describe("relayOwnedSignIn", () => {
     const response = await relayOwnedSignIn(credentials());
     expect(response.headers.get("location")).toBe("http://localhost:3000/login?error=unavailable");
   });
+  it.each(["password", "totp"] as const)(
+    "%s の後にセッションをブラウザが保存できなければ、大きさを記録し、復帰先を持ち回らず戻す",
+    async (step) => {
+      const tooLarge = new CookieTooLargeError("auth_session", 4097);
+      mocks.storeBoundSession.mockRejectedValue(tooLarge);
+      const { expiresAt } = authenticated();
+      mocks.startSignIn.mockResolvedValue(
+        step === "password"
+          ? authenticated()
+          : { status: "challenge", continuation: "first", expiresAt },
+      );
+      mocks.continueSignIn.mockResolvedValue(authenticated());
+
+      let response = await relayOwnedSignIn(credentials("/checkout"));
+      if (step === "totp")
+        response = await relayOwnedSignIn(code(readBrowserAttempt(browser)?.formKey ?? ""));
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        "http://localhost:3000/login?returnUrl=%2F&error=not-saved",
+      );
+      expect(readBrowserAttempt(browser)?.stage).toBe("idle");
+      expect(mocks.warn).toHaveBeenCalledExactlyOnceWith("ログインの状態を保存できませんでした", {
+        cause: String(tooLarge),
+      });
+    },
+  );
   it("試行を作れないときは上流へ中継せず一時的な障害として扱う", async () => {
     const form = credentials();
     const randomness = vi.spyOn(crypto, "getRandomValues").mockImplementationOnce(() => {

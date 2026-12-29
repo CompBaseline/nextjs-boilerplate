@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { type ApiResponse, type Ports, readRuns, runGate, type Subject } from "./gate";
+import { runGate } from "./gate";
 import { CONFIRM_INTERVAL, DEADLINE } from "./pace";
+import type { ApiResponse, Ports, Subject } from "./reader";
 
 const SUBJECT: Subject = {
   runId: 100,
@@ -17,6 +18,10 @@ function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     id: 1,
     workflow_id: 7,
     run_number: 1,
+    run_attempt: 1,
+    check_suite_id: overrides["id"] ?? 1,
+    event: "pull_request",
+    created_at: "2026-01-01T00:00:00Z",
     name: "Lint",
     path: ".github/workflows/lint.yaml",
     status: "completed",
@@ -40,17 +45,35 @@ function listing(...runs: Record<string, unknown>[]): ApiResponse {
 
 type World = Ports & { readonly paths: string[]; readonly lines: string[]; elapsed: () => number };
 
+const SUITES = "/commits/abc/check-suites?per_page=100&page=1";
+
+/** 実行の一覧と食い違わない check suite の一覧。 */
+function suitesOf(listed: ApiResponse | undefined): ApiResponse {
+  const { workflow_runs: runs = [] } = JSON.parse(listed?.body ?? "{}") as {
+    workflow_runs?: readonly Record<string, unknown>[];
+  };
+  const suites = runs.map(({ check_suite_id: id, status, conclusion }) => ({
+    id,
+    status,
+    conclusion,
+    app: { slug: "github-actions" },
+  }));
+  return response(200, { total_count: suites.length, check_suites: suites });
+}
+
 const STARTED_AT = 1_000_000_000;
 
 const NEWEST = "/actions/workflows/";
 
 /**
  * 一覧の応答を順に返し、最後の 1 つを返し続ける。新しい実行を尋ねる要求には、無いと答える。
+ * check suite は、直前の一覧に合わせて答え、`paths` には残さない。
  * 時間は待った分だけ進む。
  */
 function world(...responses: (ApiResponse | Error)[]): World {
   let clock = STARTED_AT;
   let read = 0;
+  let listed: ApiResponse | undefined;
   const paths: string[] = [];
   const lines: string[] = [];
 
@@ -59,6 +82,7 @@ function world(...responses: (ApiResponse | Error)[]): World {
     lines,
     elapsed: () => clock - STARTED_AT,
     get: (path) => {
+      if (path === SUITES) return Promise.resolve(suitesOf(listed));
       paths.push(path);
       if (path.startsWith(NEWEST)) return Promise.resolve(listing());
       const answer = responses[Math.min(read, responses.length - 1)];
@@ -66,6 +90,7 @@ function world(...responses: (ApiResponse | Error)[]): World {
       if (answer === undefined || answer instanceof Error) {
         return Promise.reject(answer ?? new Error("応答がありません"));
       }
+      listed = answer;
       return Promise.resolve(answer);
     },
     now: () => clock,
@@ -79,7 +104,7 @@ function world(...responses: (ApiResponse | Error)[]): World {
   };
 }
 
-const LISTING = "/actions/runs?head_sha=abc&event=pull_request&per_page=100&page=1";
+const LISTING = "/actions/runs?head_sha=abc&per_page=100&page=1";
 const NEWER = `${NEWEST}9/runs?branch=feature%2Fa%26b&event=pull_request&per_page=100`;
 const NEWER_RUN = { ...SELF, id: 101, run_number: 6 };
 
@@ -118,18 +143,38 @@ describe("runGate", () => {
     expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
   });
 
-  it("PR の head の、pull_request で起動した実行だけを読む", async () => {
-    const ports = world(listing(SELF));
-    await runGate(NEEDS, SUBJECT, ports);
+  it("PR 以外で起動した実行の失敗は見ない", async () => {
+    const pushed = raw({ id: 2, workflow_id: 8, event: "push", conclusion: "failure" });
 
-    expect(ports.paths[0]).toBe(LISTING);
+    await expect(runGate(NEEDS, SUBJECT, world(listing(SELF, raw(), pushed)))).resolves.toEqual({
+      passed: true,
+      reason: "ほかの workflow 1 件は通っています",
+    });
+  });
+
+  it("check suite の一覧と食い違う間は待ち、そろってから緑にする", async () => {
+    const ports = world(listing(SELF, raw()));
+    const hidden = listing(SELF, raw(), raw({ id: 2, conclusion: "failure" }));
+    let reads = 0;
+    const lagging: Ports = {
+      ...ports,
+      get: (path) => {
+        if (path !== SUITES) return ports.get(path);
+        reads += 1;
+        return reads === 1 ? Promise.resolve(suitesOf(hidden)) : ports.get(path);
+      },
+    };
+
+    await expect(runGate(NEEDS, SUBJECT, lagging)).resolves.toMatchObject({ passed: true });
+    expect(ports.lines).toEqual(["待っています: 一覧に無い実行（suite 2）"]);
+    expect(ports.elapsed()).toBe(20_000 + CONFIRM_INTERVAL);
   });
 
   it("終わっていない実行を待ち、終わってから緑にする", async () => {
     const ports = world(listing(SELF, RUNNING), listing(SELF, raw()));
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: true });
-    expect(ports.lines).toEqual(["待っています: Lint（実行中）"]);
+    expect(ports.lines).toEqual(["待っています: Lint #1（実行中）"]);
     expect(ports.elapsed()).toBe(20_000 + CONFIRM_INTERVAL);
   });
 
@@ -161,7 +206,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Lint（failure）",
+      reason: "通っていない workflow: Lint #1（failure）",
     });
   });
 
@@ -176,7 +221,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Lint（failure）",
+      reason: "通っていない workflow: Lint #1（failure）",
     });
     expect(ports.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2"]);
   });
@@ -195,15 +240,15 @@ describe("runGate", () => {
     };
 
     await expect(runGate(NEEDS, SUBJECT, timed)).resolves.toMatchObject({ passed: true });
-    expect(readAt).toEqual([0, 60_000, 60_000]);
+    expect(readAt).toEqual([0, 60_000, 65_000, 65_000, 65_000]);
   });
 
-  it("枠の残りが少なくても、読み終えた一覧の結論は、待たずに出す", async () => {
+  it("枠の残りが少なければ、2 つの一覧を突き合わせるのも、枠が戻ってからにする", async () => {
     const body = { total_count: 1, workflow_runs: [SELF] };
     const ports = world(listing(SELF), response(200, body, lowUntil(600)));
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: true });
-    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
+    expect(ports.elapsed()).toBe(600_000);
   });
 
   it("新しい実行を尋ねた応答で枠の残りが少なければ、枠が戻ってから一覧を読む", async () => {
@@ -219,7 +264,7 @@ describe("runGate", () => {
     };
 
     await expect(runGate(NEEDS, SUBJECT, timed)).resolves.toMatchObject({ passed: true });
-    expect(readAt).toEqual([0, CONFIRM_INTERVAL, 60_000]);
+    expect(readAt).toEqual([0, 0, CONFIRM_INTERVAL, 60_000, 60_000]);
   });
 
   it("ページの途中で待ったら、最初のページから読み直す", async () => {
@@ -228,7 +273,10 @@ describe("runGate", () => {
     const changed = [SELF, raw({ conclusion: "failure" })];
     const ports = world(first, response(503, {}), listing(...changed));
 
-    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: false });
+    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "通っていない workflow: Lint #1（failure）",
+    });
     expect(ports.paths.map((path) => path.slice(-6))).toEqual(["page=1", "page=2", "page=1"]);
   });
 
@@ -263,7 +311,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, world(listing(SELF, RUNNING, red)))).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: Test（failure）",
+      reason: "通っていない workflow: Test #1（failure）",
     });
   });
 
@@ -312,7 +360,7 @@ describe("runGate", () => {
 
     await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toEqual({
       passed: false,
-      reason: "通っていない workflow: CI（failure）",
+      reason: "通っていない workflow: CI #6（failure）",
     });
     expect(listings(ports)).toHaveLength(4);
   });
@@ -345,12 +393,12 @@ describe("runGate", () => {
 
   it("最後の応答が期限を越えて届けば、通っていても赤にする", async () => {
     const ports = world(listing(SELF, raw()));
-    let late = 0;
+    let reads = 0;
     const slow: Ports = {
       ...ports,
-      now: () => ports.now() + late,
+      now: () => ports.now() + (reads < 2 ? 0 : DEADLINE),
       get: (path) => {
-        if (listings(ports).length === 1 && path === LISTING) late = DEADLINE;
+        if (path === SUITES) reads += 1;
         return ports.get(path);
       },
     };
@@ -360,6 +408,53 @@ describe("runGate", () => {
       reason: "結論を出せません: 時間切れです",
     });
     expect(listings(ports)).toHaveLength(2);
+  });
+
+  it("判定の対象でない実行の結論が 2 つの一覧で違っても、待たない", async () => {
+    const approval = raw({ path: ".github/workflows/baseline-approval.yaml" });
+    const ports = world(listing(SELF, approval));
+    const skipped = listing(SELF, { ...approval, conclusion: "skipped" });
+    const differing: Ports = {
+      ...ports,
+      get: (path) => (path === SUITES ? Promise.resolve(suitesOf(skipped)) : ports.get(path)),
+    };
+
+    await expect(runGate(NEEDS, SUBJECT, differing)).resolves.toMatchObject({ passed: true });
+  });
+
+  it("別の PR の実行が増えても、この PR の実行が通っていれば緑にする", async () => {
+    const other = raw({ id: 3, pull_requests: [{ number: 99 }] });
+    const ports = world(listing(SELF, raw()), listing(SELF, raw(), other));
+
+    await expect(runGate(NEEDS, SUBJECT, ports)).resolves.toMatchObject({ passed: true });
+    expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
+  });
+
+  it("一覧から落ちた実行が現れないまま期限を越えたら、赤にする", async () => {
+    const ports = world(listing(SELF, raw()));
+    const hidden = listing(SELF, raw(), raw({ id: 2, conclusion: "failure" }));
+    const dropping: Ports = {
+      ...ports,
+      get: (path) => (path === SUITES ? Promise.resolve(suitesOf(hidden)) : ports.get(path)),
+    };
+
+    await expect(runGate(NEEDS, SUBJECT, dropping)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: 時間切れです",
+    });
+  });
+
+  it("check suite を読む権限が無ければ、赤にする", async () => {
+    const ports = world(listing(SELF, raw()));
+    const refusing: Ports = {
+      ...ports,
+      get: (path) => (path === SUITES ? Promise.resolve(response(403, {})) : ports.get(path)),
+    };
+
+    await expect(runGate(NEEDS, SUBJECT, refusing)).resolves.toEqual({
+      passed: false,
+      reason: "結論を出せません: GitHub が 403 を返しました",
+    });
   });
 
   it("終わらない実行があれば、期限で赤にする", async () => {
@@ -393,35 +488,5 @@ describe("runGate", () => {
       passed: false,
       reason: expect.stringContaining("結論を出せません"),
     });
-  });
-});
-
-describe("readRuns", () => {
-  // --- 正常系 -------------------------------------------------------
-
-  it("揃わない一覧は、読み直す", async () => {
-    const short = response(200, { total_count: 2, workflow_runs: [SELF] });
-    const ports = world(
-      short,
-      response(200, { total_count: 2, workflow_runs: [] }),
-      listing(SELF, raw()),
-    );
-
-    await expect(readRuns(SUBJECT, ports, STARTED_AT + DEADLINE)).resolves.toMatchObject({
-      self: { id: SUBJECT.runId },
-      runs: [{ id: SUBJECT.runId }, { id: 1 }],
-    });
-  });
-
-  // --- 異常系 -------------------------------------------------------
-
-  it("3 度読んでも揃わなければ、理由を付けて諦める", async () => {
-    const ports = world(listing(raw()));
-
-    await expect(readRuns(SUBJECT, ports, STARTED_AT + DEADLINE)).rejects.toThrow(
-      "この gate の実行がありません",
-    );
-    expect(ports.paths).toHaveLength(3);
-    expect(ports.elapsed()).toBe(40_000);
   });
 });

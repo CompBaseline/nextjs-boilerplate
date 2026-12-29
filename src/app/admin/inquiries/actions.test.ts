@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { REPLY_BODY_FIELD, REPLY_INQUIRY_ID_FIELD } from "@/features/admin/inquiries/form-names";
@@ -7,24 +6,29 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { SESSION_ROLE } from "@/model/session";
+import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { verifySession, postInquiryReply, redirect, refresh, unstable_rethrow } = vi.hoisted(() => ({
-  verifySession: vi.fn(),
-  postInquiryReply: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
-  refresh: vi.fn(),
-  unstable_rethrow: vi.fn((error: unknown) => {
-    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
-      throw error;
-    }
-  }),
-}));
+const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstable_rethrow } =
+  vi.hoisted(() => ({
+    assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
+    verifySession: vi.fn(),
+    postInquiryReply: vi.fn(),
+    redirect: vi.fn((path: string) => {
+      throw new Error(`NEXT_REDIRECT:${path}`);
+    }),
+    refresh: vi.fn(),
+    unstable_rethrow: vi.fn((error: unknown) => {
+      if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
+        throw error;
+      }
+    }),
+  }));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/adapters/server/api/inquiries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/inquiries")>()),
   postInquiryReply,
@@ -39,6 +43,7 @@ const KEY = "00000000-0000-4000-8000-000000000001";
 /** 形の上で通る最小の入力。個々のケースは、ここから 1 項目だけ崩す。 */
 function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string> = {
     [REPLY_BODY_FIELD]: "本日中に発送いたします。",
     [REPLY_INQUIRY_ID_FIELD]: INQUIRY_ID,
@@ -55,6 +60,7 @@ function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue({ role: SESSION_ROLE.admin });
 });
 
@@ -63,7 +69,12 @@ describe("replyInquiryAction", () => {
   it("送信が名指しした問い合わせへ回答を送る", async () => {
     await replyInquiryAction(idleActionState(), replyForm());
 
-    expect(postInquiryReply).toHaveBeenCalledWith(INQUIRY_ID, "本日中に発送いたします。", KEY);
+    expect(postInquiryReply).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      INQUIRY_ID,
+      "本日中に発送いたします。",
+      KEY,
+    );
   });
 
   it("成立したら、開いている 1 件だけを取り直させる", async () => {
@@ -134,5 +145,15 @@ describe("replyInquiryAction", () => {
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.NOT_FOUND });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
+    assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await replyInquiryAction(idleActionState(), replyForm());
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(postInquiryReply).not.toHaveBeenCalled();
   });
 });

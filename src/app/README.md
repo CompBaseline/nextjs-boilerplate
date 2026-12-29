@@ -34,6 +34,9 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **The boundary that takes a content failure inside the screen** (`content-boundary.tsx`). Used where something outside the content,
   such as the record of a submission and its notice, must stay; `error.tsx` would replace the whole screen. Tests are treated as
   `component`
+- **The value of the person who opened the screen** (`screen-viewer.tsx`). A page whose content holds a form that writes wraps that content in
+  `ScreenViewer`, inside the same `Suspense`, so that the value and the content come from one render. It sits here because only `app` and
+  `adapters` can take `adapters/server/auth`. Tests are treated as `component`
 - **The principal assertion shared by a section's Server Actions** (`<section>/assert-<role>.ts`). Each action checks the principal
   again at its own entry point, and written per `actions.ts` only one copy moves. It sits in this layer because only `app` and
   `adapters` can take `adapters/server/auth` (the shape it shares is under *Operations*). Tests are treated as `unit`
@@ -321,7 +324,8 @@ allowed origins ([`src/config/README.md`](../config/README.md#what-to-change-whe
 - **Server Actions share one shape.** Each exported action starts by calling an assertion helper (`assertXxx`).
   **A section whose actions require the same principal holds that helper once, at the section's root**
   (`<section>/assert-<role>.ts`), and every `actions.ts` beneath it calls it — written per file, a check every entry point must hold
-  drifts apart in one copy. The helper treats a request with no session and a session without the role differently.
+  drifts apart in one copy. **It also takes the person who opened the screen and compares that before the role**, so that someone else signing in is
+  not reported as a missing role. The helper treats a request with no session and a session without the role differently.
   **With no session it redirects to sign-in, carrying the screen the form lives on as the return destination** (`loginPath`) — a
   `401` is resolved by authenticating again and repeating the request ([RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)),
   and shown next to the form it leaves the user nothing to do there. Each action passes that screen's path; an action whose screen is per item
@@ -381,6 +385,7 @@ allowed origins ([`src/config/README.md`](../config/README.md#what-to-change-whe
 | Server Actions (`src/app/**/actions.ts`) call the `adapters/server/auth` assertion inside each exported action. They do not rely on the rendered screen being protected | A violation if there is no call. If it calls one, whether it is sufficient as a role or ownership decision is a suggestion | [0012](../../docs/adr/0012-app-layer-elements.md) prohibitions / [0008](../../docs/adr/0008-frontend-responsibility.md), on where Server Actions live / [docs/rules.md](../../docs/rules.md#authorization) |
 | Server Actions do not read `server config` (`*.server.ts`). `NEXT_PUBLIC_` public constants (`*.client.ts`) may be read | violation | [0012](../../docs/adr/0012-app-layer-elements.md) prohibitions, and its account of how much of its table the machine enforces. The machine sees `config` only at layer granularity, and this distinction does not reach it |
 | A Route Handler is a thin proxy holding only relaying and input/output validation, and stays on the Node runtime. Building status and body from a classification is done by `adapters/server/http`'s endpoints, not assembled inside the handler | A violation if the runtime declaration is changed. A suggestion if the response is assembled inside the handler | [0012](../../docs/adr/0012-app-layer-elements.md) element table / [docs/rules.md](../../docs/rules.md#layers) / [api/README.md](api/README.md#how-failures-are-returned) |
+| A response that sends the user somewhere inside this app carries only a path in `Location`, and is built with `redirectToPath` in `adapters/server/http`. Behind a proxy, the host in the request's URL is an internal name that the user cannot open | A violation if the destination is built on the request's URL. `project-rules/no-request-url-base` stops the forms whose spelling is settled on the spot. A value received as an argument is left to the reader | [0023](../../docs/adr/0023-seo-metadata-strategy.md) prohibitions / [http/README.md](../adapters/server/http/README.md) |
 | No `"use client"` in a route segment's layout shell (`layout` / `page` / `template` / `default`) | violation | [docs/rules.md](../../docs/rules.md#layers). Machine: ESLint `no-restricted-syntax` (`eslint.config.ts`) |
 | Only `layout.tsx` mounts cross-cutting UI and Providers, and mounting means placement only. `page.tsx` only calls features, and layouts do not call hooks to assemble data | violation | [0013](../../docs/adr/0013-layout-shell-mount.md) prohibitions / this README, *Operations* |
 | No segment config (`dynamic` / `revalidate` and the like). Only a screen that cannot serve a static shell declares `export const instant = false` | violation | This README, *Decisions This Layer Owns* / [0020](../../docs/adr/0020-cache-components-decision.md) |

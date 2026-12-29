@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
+import { ViewerBoundary } from "@/components/viewer-boundary";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
 import { PRODUCT_FORM_NAMES } from "./form-names";
 
 import type { ProductImageUploadState } from "./form-state";
@@ -57,6 +60,26 @@ describe("useProductImages", () => {
 
     await waitFor(() => expect(result.current.imagePaths).toEqual(["products/uploaded-1.png"]));
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("選んだときも送り直すときも、画面を開いた人の値を一緒に送る", async () => {
+    const upload = vi
+      .fn<(state: ProductImageUploadState, data: FormData) => Promise<ProductImageUploadState>>()
+      .mockResolvedValueOnce(failedActionState({ formError: "送れませんでした。" }))
+      .mockResolvedValue(succeededActionState("products/uploaded.png"));
+    const { result } = renderHook(() => useProductImages(upload), {
+      wrapper: ({ children }) => createElement(ViewerBoundary, { viewer: "person-1", children }),
+    });
+
+    act(() => result.current.add([fileOf("cover.png")]));
+    await waitFor(() => expect(result.current.uploading).toBe(false));
+    act(() => result.current.retry(result.current.items[0]?.id ?? ""));
+    await waitFor(() => expect(result.current.imagePaths).toHaveLength(1));
+
+    expect(upload.mock.calls.map(([, sent]) => sent.get(VIEWER_FIELD))).toEqual([
+      "person-1",
+      "person-1",
+    ]);
   });
 
   it("送り終わるまでは送信に載せない", () => {
