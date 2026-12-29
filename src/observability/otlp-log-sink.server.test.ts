@@ -62,4 +62,22 @@ describe("createOtlpLogSink", () => {
       },
     });
   });
+
+  it.each([
+    { level: "debug", severityNumber: 5 },
+    { level: "info", severityNumber: 9 },
+    { level: "warn", severityNumber: 13 },
+    { level: "error", severityNumber: 17 },
+  ] as const)(
+    "$level を severity $severityNumber として送る",
+    async ({ level, severityNumber }) => {
+      const { createOtlpLogSink } = await import("./otlp-log-sink.server");
+
+      createOtlpLogSink("test-service")({ level, message: "記録です", fields: {} });
+
+      expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ severityNumber, severityText: level }),
+      );
+    },
+  );
 });

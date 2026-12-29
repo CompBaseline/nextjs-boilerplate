@@ -1,6 +1,9 @@
 /** 画面を開いた人の値を載せる、要求のヘッダー。 */
 export const SCREEN_VIEWER_HEADER = "x-screen-viewer";
 
+/** ログインとログアウトのたびに替わる乱数を載せる cookie の名前。ブラウザからも読める。 */
+export const AUTH_TURN_COOKIE_NAME = "auth_turn";
+
 /** 画面を開いた人の値を載せる、フォームの項目名。 */
 export const VIEWER_FIELD = "viewer";
 

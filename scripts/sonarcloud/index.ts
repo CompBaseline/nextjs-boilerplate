@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { errorMessage } from "../lib/error-message.js";
 import { formatOutputLines } from "../lib/github-output.js";
 import { nextPollOutcome, type PollOutcome, readCeTask } from "./analysis.js";
-import { ceTaskUrl, issuesSearchUrl, qualityGateUrl } from "./endpoints.js";
+import { analysisTarget, ceTaskUrl, issuesSearchUrl, qualityGateUrl } from "./endpoints.js";
 import { issuePageCount, mergeIssuePages } from "./issue-pages.js";
 import { readGateStatus, renderFailingConditions } from "./quality-gate.js";
 import { toSarif } from "./sarif.js";
@@ -151,17 +151,20 @@ async function readQualityGate(): Promise<void> {
   writeOutput([`status=${readGateStatus(payload)}`]);
 }
 
-/** 未解決の所見を全ページ取る。PR の解析なら PR へ絞る。 */
+/** 走査した PR か branch の、未解決の所見を全ページ取る。 */
 async function fetchIssues(): Promise<void> {
   const serverUrl = required("SERVER_URL");
   const projectKey = required("PROJECT_KEY");
   const token = required("SONAR_TOKEN");
-  const pullRequest = process.env["PR_NUMBER"];
+  const target = analysisTarget({
+    pullRequest: process.env["PR_NUMBER"],
+    branch: process.env["BRANCH"],
+  });
 
-  const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, pullRequest, 1), token);
+  const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, target, 1), token);
   const restPages = await Promise.all(
     Array.from({ length: issuePageCount(firstPage) - 1 }, (_, index) =>
-      getJson(issuesSearchUrl(serverUrl, projectKey, pullRequest, index + 2), token),
+      getJson(issuesSearchUrl(serverUrl, projectKey, target, index + 2), token),
     ),
   );
 

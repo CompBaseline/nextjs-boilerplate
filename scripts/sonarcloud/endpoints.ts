@@ -72,23 +72,53 @@ export function qualityGateUrl(serverUrl: string, analysisId: string): string {
   return url.toString();
 }
 
+/** 所見を問う解析。 */
+export type AnalysisTarget = {
+  /** 解析を何で指すか。`/api/issues/search` の引数の名前でもある。 */
+  readonly by: "pullRequest" | "branch";
+  /** PR の番号か、branch の名前。 */
+  readonly name: string;
+};
+
+/**
+ * 走査した場所から、所見を問う解析を決める。
+ *
+ * @param scanned - 走査した場所。`pullRequest` は PR 番号で、PR の走査でなければ空か `undefined`。
+ *   `branch` は branch の名前
+ * @returns PR 番号があれば PR の解析、無ければ branch の解析
+ * @throws どちらも無いとき
+ */
+export function analysisTarget({
+  pullRequest,
+  branch,
+}: {
+  readonly pullRequest: string | undefined;
+  readonly branch: string | undefined;
+}): AnalysisTarget {
+  if (pullRequest) return { by: "pullRequest", name: pullRequest };
+  if (branch) return { by: "branch", name: branch };
+
+  throw new Error("neither a pull request nor a branch names the analysis to read");
+}
+
 /**
  * 未解決の所見を問う URL を組む。
  *
  * @remarks
- * **PR の解析は branch ではなく PR に紐づいて保存されます。** 走査が置いたのと同じ絞りで
- * 問わないと、所見があっても 0 件が返ります。
+ * **PR の解析は branch ではなく PR に紐づいて保存されます。** 走査した解析の所見を
+ * 取れるよう、走査が置いたのと同じ対象を指します。branch の解析も名前で指すのは、どちらも指さない
+ * 問い合わせが、走査した branch ではなく主になる branch への問い合わせになるためです。
  *
  * @param serverUrl - 待ち受け先
  * @param projectKey - project key
- * @param pullRequest - PR 番号。branch の解析なら空か `undefined`
+ * @param target - 所見を問う解析
  * @param page - 取るページ。1 始まり
  * @returns `/api/issues/search` の URL
  */
 export function issuesSearchUrl(
   serverUrl: string,
   projectKey: string,
-  pullRequest: string | undefined,
+  target: AnalysisTarget,
   page: number,
 ): string {
   const url = endpoint(serverUrl, "/api/issues/search");
@@ -98,9 +128,7 @@ export function issuesSearchUrl(
   url.searchParams.set("ps", String(ISSUE_PAGE_SIZE));
   url.searchParams.set("p", String(page));
 
-  if (pullRequest !== undefined && pullRequest !== "") {
-    url.searchParams.set("pullRequest", pullRequest);
-  }
+  url.searchParams.set(target.by, target.name);
 
   return url.toString();
 }

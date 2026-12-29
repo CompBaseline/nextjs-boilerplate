@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 
+import { errorMessage } from "../lib/error-message";
 import {
   growthModeFor,
   hasFailure,
@@ -21,6 +22,7 @@ import {
   sharedChunks,
   statsChunks,
   unionByRoute,
+  unmeasurable,
 } from "./manifest";
 import { renderReport } from "./report";
 
@@ -31,9 +33,14 @@ import { renderReport } from "./report";
  *
  * base を渡さない場合は増分を判定せず、上限だけを見る。base を渡しても増分で落とさない場合が
  * あり、その判定は `GITHUB_BASE_REF` から `growthModeFor` が下す。
+ *
+ * 予算を超えたら exit 1、量を測れなければ exit 2。
  */
 
 const BUDGET_FILE = "performance-budget.yaml";
+
+/** 計測が成り立たなかったときの終了コード。違反（1）と分ける。 */
+const BROKEN = 2;
 
 /**
  * JSON ファイルを読む。
@@ -79,7 +86,7 @@ type Survey = {
  *
  * @param dir - 成果物ディレクトリ（`.next`）
  * @returns route ごとの計測と、共有 chunk の総量、遅延として引けた chunk の数
- * @throws `app-path-routes-manifest.json` が無いとき
+ * @throws `app-path-routes-manifest.json` が無いとき、または量を測れない route があるとき
  */
 function measure(dir: string): Survey {
   const routes = readJson<Record<string, string>>(`${dir}/app-path-routes-manifest.json`);
@@ -128,14 +135,16 @@ function measure(dir: string): Survey {
   });
 
   const byRoute = unionByRoute(perEntry);
+  const reasons = unmeasurable(byRoute, (chunk) => existsSync(`${dir}/${chunk}`));
+
+  if (reasons.length > 0) {
+    throw new Error(`${dir} の資材の量を測れません: ${reasons.join("、")}`);
+  }
+
   const shared = sharedChunks(byRoute);
 
-  /** chunk 1 つの gzip 後の byte 数。無ければ 0。 */
-  const gzip = (chunk: string): number => {
-    const path = `${dir}/${chunk}`;
-
-    return existsSync(path) ? gzipSync(readFileSync(path)).length : 0;
-  };
+  /** chunk 1 つの gzip 後の byte 数。 */
+  const gzip = (chunk: string): number => gzipSync(readFileSync(`${dir}/${chunk}`)).length;
   /** chunk の並びの gzip 後の合計。 */
   const sum = (chunks: readonly string[]): number =>
     chunks.reduce((total, chunk) => total + gzip(chunk), 0);
@@ -183,7 +192,7 @@ function main(): void {
       `❌ base では ${previous.deferredChunkCount} 件あった遅延 chunk を 1 件も引けませんでした。\n` +
         "成果物の形が変わって抽出が効かなくなった可能性があります（scripts/bundle-budget/deferred.ts）。",
     );
-    process.exitCode = 1;
+    process.exitCode = BROKEN;
 
     return;
   }
@@ -214,4 +223,9 @@ function main(): void {
   console.log("\n✅ client 側の資材は予算に収まっています。");
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  console.error(`❌ 計測が成り立ちませんでした: ${errorMessage(error)}`);
+  process.exitCode = BROKEN;
+}

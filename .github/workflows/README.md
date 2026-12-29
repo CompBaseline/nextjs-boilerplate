@@ -182,7 +182,7 @@ Each line has its reversal condition written on it. A line whose condition is me
 | Sent to code scanning | `bearer` / `devskim` | GitHub's check on **alerts newly introduced by the diff** |
 | Sent to code scanning | `codeql` / `sonarcloud` | Same as above |
 
-**"Does not fail" applies only to findings; if the mechanism breaks, it fails.** For `bearer` / `devskim` / `scorecard` the report is the entire output, so a scan that did not run, SARIF that was not written, or an upload that did not arrive would all be the same green as a clean result. **A gate that does not check cannot be told apart from "no violations"** ("Do not use `paths:` filters" below).
+**"Does not fail" applies only to findings; if the mechanism breaks, it fails.** For `bearer` / `devskim` / `scorecard` the report is the entire output, so a scan that did not run, SARIF that was not written, or an upload that did not arrive would all be the same green as a clean result. `sonarcloud` fails too when its findings do not reach code scanning, because a passing quality gate does not mean there are no findings. In a private repository that cannot use code scanning, the upload fails every time, so these checks stay red. **A gate that does not check cannot be told apart from "no violations"** ("Do not use `paths:` filters" below).
 
 The third is wiring that separates "does not fail" from "does not show": the job returns green, but alerts the diff introduced turn the PR red.
 
