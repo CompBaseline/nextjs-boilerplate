@@ -239,6 +239,21 @@ async function readMore(
   return loadedCount(page);
 }
 
+/**
+ * 一覧を開き、続きの取得を面が開くまで止めて、積んだ 1 件の URL にだけ件数を書かせる。
+ *
+ * @param page - ページ
+ * @returns 読み足した後の件数
+ */
+async function readMoreUnderMenu(page: Page): Promise<number> {
+  const next = await holdNextPage(page);
+  await page.goto(LIST);
+  const count = await readMore(page, next, () => openMenu(page));
+  expect(await stepOf(page)).toBe(1);
+
+  return count;
+}
+
 test("被せた面の中の導線が、その画面へ移る", async ({ page }) => {
   await page.goto(ORIGIN.path);
   await openMenu(page);
@@ -395,21 +410,6 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
 });
 
 test.describe("面を開いている間に読み足した件数", () => {
-  /**
-   * 一覧を開き、続きの取得を面が開くまで止めて、積んだ 1 件の URL にだけ件数を書かせる。
-   *
-   * @param page - ページ
-   * @returns 読み足した後の件数
-   */
-  async function readMoreUnderMenu(page: Page): Promise<number> {
-    const next = await holdNextPage(page);
-    await page.goto(LIST);
-    const count = await readMore(page, next, () => openMenu(page));
-    expect(await stepOf(page)).toBe(1);
-
-    return count;
-  }
-
   test("戻る操作で面を閉じても、URL に残る", async ({ page }) => {
     const count = await readMoreUnderMenu(page);
 
