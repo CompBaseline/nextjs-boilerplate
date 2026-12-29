@@ -986,13 +986,17 @@ describe("createOverlayHistoryStore", () => {
   it("覚えておく組が 50 を超えたら、古い組の URL から忘れる", async () => {
     const store = start();
     const surface = closing(store);
-    for (let index = 0; index <= 50; index += 1) {
-      navigate(store, "push", `/items/${index}`);
-      store.show(surface);
-      await settled();
-      store.hide(surface);
-      store.rewrite(new URL(`/items/${index}?limit=48`, window.location.href));
-    }
+    await Array.from({ length: 51 }, (_, index) => `/items/${index}`).reduce(
+      async (previous, path) => {
+        await previous;
+        navigate(store, "push", path);
+        store.show(surface);
+        await settled();
+        store.hide(surface);
+        store.rewrite(new URL(`${path}?limit=48`, window.location.href));
+      },
+      Promise.resolve(),
+    );
 
     tab.press(-101);
     expect(window.location.href).toBe(`${window.location.origin}/items/0`);

@@ -63,9 +63,11 @@ function Owner({ failures }: { failures: number }) {
     setOpen(true);
   }
 
+  const show = () => setOpen(true);
+
   return (
     <>
-      <button onClick={() => setOpen(true)} type="button">
+      <button onClick={show} type="button">
         開く
       </button>
       {history.open ? <p>面</p> : null}
@@ -268,10 +270,11 @@ describe("useOverlayHistory", () => {
     async ({ steps }) => {
       const { rerender } = render(at("/base", 0));
       await opened();
-      for (const step of steps) {
+      await steps.reduce(async (previous, step) => {
+        await previous;
         rerender(step);
         await act(async () => {});
-      }
+      }, Promise.resolve());
       expect(screen.queryByText("面")).not.toBeInTheDocument();
 
       rerender(at("/base", 1));
