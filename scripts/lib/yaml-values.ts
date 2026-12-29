@@ -33,8 +33,8 @@ export type YamlValue = {
 /** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
 const MERGE_SPELLING = "<<";
 
-const TAGGED_MERGE_ADVICE =
-  "<< にタグを付けず、そのまま書いてください。取り込みではなく名前なら、引用符で囲んでください";
+const TAG_ADVICE =
+  "YAML のタグを外してください。<< は、外すと取り込みになります。名前なら、引用符で囲んでください";
 
 /**
  * ノードが始まる行を返す。
@@ -143,6 +143,9 @@ type Found = {
  * YAML として読めなければ、その位置を値の読めない 1 件として返します。0 件に寄せると、壊れた定義が
  * 「参照なし」として通ります。文字列でない値も、読めない値として返します。
  *
+ * タグの付いた値、キー、並び、マッピングが 1 つでもあれば、その位置を同じように返します。タグの
+ * 意味は読み手によって分かれ、名前や値を取り違えると、参照を見落とすためです。
+ *
  * alias と `<<` は、使われた場所でたどります。見ない場所に置かれた定義も、外から取り込まれれば
  * 参照になるためです。`<<` の優先順位は見ず、上書きされて使われない値も返します。優先順位を
  * 読み違えて、使われる値を落とすより安全です。
@@ -227,8 +230,31 @@ function readYaml(source: string): {
   return {
     doc,
     lineCounter,
-    broken: parseError === undefined ? unusableAt(doc) : { offset: parseError.pos[0] },
+    broken:
+      parseError === undefined ? (taggedAt(doc) ?? unusableAt(doc)) : { offset: parseError.pos[0] },
   };
+}
+
+/**
+ * タグの付いた最初の所を返す。
+ *
+ * @param doc - 読んだ文書
+ * @returns タグの付いた所と、直し方。無ければ `undefined`
+ */
+function taggedAt(doc: Document): Broken | undefined {
+  let tagged: Broken | undefined;
+
+  visit(doc, {
+    Node: (_, node) => {
+      if (isAlias(node) || node.tag === undefined) return undefined;
+
+      tagged = { offset: offsetOfNode(node), advice: TAG_ADVICE };
+
+      return visit.BREAK;
+    },
+  });
+
+  return tagged;
 }
 
 /**
@@ -236,27 +262,23 @@ function readYaml(source: string): {
  *
  * @remarks
  * 指す先の無い alias と、マッピングでないものを取り込む `<<` です。読み手は構文の誤りに数えませんが、
- * この定義を使う側は読めません。タグの付いた `<<` も含めます。取り込みか、ただの名前かが、読み手に
- * よって分かれるためです。
+ * この定義を使う側は読めません。
  *
  * @param doc - 読んだ文書
  * @returns 読めない所。無ければ `undefined`
  */
 function unusableAt(doc: Document): Broken | undefined {
   let broken: Broken | undefined;
-  const stopAt = (node: unknown, advice?: string) => {
-    broken = { offset: offsetOfNode(node), ...(advice !== undefined && { advice }) };
+  const stopAt = (node: unknown) => {
+    broken = { offset: offsetOfNode(node) };
 
     return visit.BREAK;
   };
 
   visit(doc, {
     Alias: (_, alias) => (alias.resolve(doc) === undefined ? stopAt(alias) : undefined),
-    Pair: (_, { key, value }) => {
-      if (isTaggedMerge(key)) return stopAt(key, TAGGED_MERGE_ADVICE);
-
-      return isMergeKey(key) && !isMergeable(doc, value) ? stopAt(key) : undefined;
-    },
+    Pair: (_, { key, value }) =>
+      isMergeKey(key) && !isMergeable(doc, value) ? stopAt(key) : undefined,
   });
 
   return broken;
@@ -401,7 +423,7 @@ function keyName(key: unknown): string {
  *
  * @remarks
  * 引用符の付いた `<<` は、ただの名前です。値の型では見分けません。YAML の版によって、取り込む `<<` も
- * 文字列になるためです。タグの付いた `<<` は {@link unusableAt} が先に落とすので、ここには来ません。
+ * 文字列になるためです。
  *
  * @param key - キーの node
  * @returns 取り込むなら真
@@ -411,30 +433,11 @@ function isMergeKey(key: unknown): boolean {
 }
 
 /**
- * タグの付いた `<<` か。
- *
- * @param key - キーの node
- * @returns 綴りが `<<` で、タグが付いていれば真
- */
-function isTaggedMerge(key: unknown): boolean {
-  return isScalar(key) && key.source === MERGE_SPELLING && key.tag !== undefined;
-}
-
-/** 文字列であることを明示するタグ。 */
-const STRING_TAG = "tag:yaml.org,2002:str";
-
-/**
  * 値を文字列として読む。
  *
- * @remarks
- * 文字列でない型のタグが付いた値も、読み手は文字列のまま返すことがあります。使う側がどう読むかを
- * 決められないので、文字列とは読みません。
- *
  * @param node - 値の node
- * @returns 文字列。文字列と決められなければ undefined
+ * @returns 文字列。文字列でなければ undefined
  */
 function textOf(node: unknown): string | undefined {
-  if (!isScalar(node) || typeof node.value !== "string") return undefined;
-
-  return node.tag === undefined || node.tag === STRING_TAG ? node.value : undefined;
+  return isScalar(node) && typeof node.value === "string" ? node.value : undefined;
 }

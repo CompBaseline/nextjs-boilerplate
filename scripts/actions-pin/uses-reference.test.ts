@@ -380,9 +380,9 @@ describe("unparsedUses", () => {
     expect(usesMatches(source.replace("./a", "a/b@v1"))).toEqual([]);
   });
 
-  it("タグの付いた << を、直し方を添えて返す", () => {
-    expect(unparsedUses("w.yaml", "jobs: { a: { ! <<: { uses: a/b@v1 } } }\n")).toEqual([
-      expect.stringMatching(/^w\.yaml:1（<< にタグを付けず/),
+  it("タグを、uses に付いていなくても、直し方を添えて返す", () => {
+    expect(unparsedUses("w.yaml", "jobs: { a: { name: !!str b } }\n")).toEqual([
+      expect.stringMatching(/^w\.yaml:1（YAML のタグを外してください/),
     ]);
   });
 
@@ -406,10 +406,6 @@ describe("unparsedUses", () => {
 
   it("指す先の無い alias で書かれた uses を取りこぼしとして返す", () => {
     expect(linesInSteps(`${pinned}  - uses: *co\n`)).toEqual([2]);
-  });
-
-  it("タグを付けて書かれた uses を取りこぼしとして返す", () => {
-    expect(linesInSteps(`${pinned}  - uses: !!str actions/checkout@v7\n`)).toEqual([2]);
   });
 
   it("値を次の行に置いた uses を取りこぼしとして返す", () => {

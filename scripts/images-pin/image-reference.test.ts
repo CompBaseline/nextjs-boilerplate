@@ -405,11 +405,6 @@ describe("collectRefs", () => {
       "services:\n  a: { image: [a] }",
     ],
     ["値が並びの workflow の uses", ".github/workflows/test.yaml", "jobs:\n  a: { uses: [a] }\n"],
-    [
-      "値に文字列でない型のタグが付いた compose の image",
-      "docker-compose.dev-tools.yml",
-      "services:\n  a: { image: !!int a:1 }\n",
-    ],
   ])("%sを、場所を添えて落とす", (_, place, source) => {
     write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
     const file = write(place, source);
@@ -429,13 +424,13 @@ describe("collectRefs", () => {
     expect(() => collectRefs(targetFiles(root))).toThrow(list);
   });
 
-  it("タグの付いた << を持つ定義を、直し方を添えて落とす", () => {
-    const source = "x-a: &a\n  image: a:1\nservices:\n  a: { !!merge <<: *a }\n";
+  it("タグを持つ定義を、直し方を添えて落とす", () => {
+    const source = "services:\n  a:\n    image: a:1\n    ports: !reset []\n";
     const file = write("docker-compose.dev-tools.yml", source);
 
-    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:4: << にタグを付けず`);
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:4: YAML のタグを外してください`);
     expect(targetFiles(root)[0]?.read(source).unparsed).toEqual([
-      { line: 4, advice: expect.stringContaining("<< にタグを付けず") },
+      { line: 4, advice: expect.stringContaining("YAML のタグを外してください") },
     ]);
   });
 

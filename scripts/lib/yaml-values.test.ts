@@ -87,7 +87,6 @@ describe("yamlValues", () => {
     ["キーの引用符", '"uses": x\n'],
     ["flow mapping", "{ name: n, uses: x }\n"],
     ["anchor", "uses: &a x\n"],
-    ["タグ", "uses: !!str x\n"],
     ["次の行に置いた値", "uses:\n  x\n"],
     ["折りたたみ", "uses: >-\n  x\n"],
   ])("%s を使った書き方でも同じ値を返す", (_, source) => {
@@ -231,24 +230,41 @@ describe("yamlValues", () => {
     ["値が並び", "uses: [x]\n"],
     ["値が空の並び", "uses: []\n"],
     ["値がマッピング", "uses: { a: x }\n"],
-    ["値に文字列でない型のタグが付いている", "uses: !!int x\n"],
-    ["値に知らないタグが付いている", "uses: !a x\n"],
   ])("%sとき、値を undefined にして返す", (_, source) => {
     expect(yamlValues(source, USES)).toMatchObject([
       { line: 1, misplaced: false, value: undefined },
     ]);
   });
 
-  it.each(["!!merge <<", "!!str <<", "! <<", "!a <<", '!!str "<<"', "!!merge '<<'"])(
-    "タグの付いた %s は、取り込みとも名前とも決めずに、直し方を添えて落とす",
-    (key) => {
-      const source = `x-a: &a\n  uses: x\njobs:\n  ${key}: { b: *a }\n`;
+  it.each([
+    ["キー", "!!str uses: y"],
+    ["引用符の付いたキー", '!a "uses": y'],
+    ["値", "uses: !!str y"],
+    ["空の値", "uses: !!null"],
+    ["参照でない値", "with: { b: !reset c }"],
+    ["読まれない項目の値", "x-a: !a b"],
+    ["並び", "steps: !!seq [{ uses: y }]"],
+    ["中身の読み方を変える並び", "steps: !!omap [{ uses: y }]"],
+    ["並びの要素", "steps: [! y]"],
+    ["マッピング", "a: !override { uses: y }"],
+    ["宣言した短縮形の値", "uses: !e!str y"],
+    ["省かずに書いた値", "uses: !<tag:yaml.org,2002:str> y"],
+    ["<<", "!!merge <<: { uses: y }"],
+    ["取り込めない値を持つ <<", "! <<: y"],
+    ["引用符の付いた <<", "!!str '<<': { uses: y }"],
+  ])("タグの付いた%sがあれば、直し方を添えて、値の読めない 1 件として返す", (_, tagged) => {
+    const source = `%TAG !e! tag:yaml.org,2002:\n---\nuses: x\nb:\n  ${tagged}\n`;
 
-      expect(yamlValues(source, USES)).toMatchObject([
-        { advice: expect.stringContaining("<< にタグを付けず"), line: 4, value: undefined },
-      ]);
-    },
-  );
+    expect(yamlValues(source, USES)).toEqual([
+      {
+        advice: expect.stringMatching(/タグを外してください.*取り込みになります/),
+        line: 5,
+        misplaced: false,
+        offset: expect.any(Number),
+        value: undefined,
+      },
+    ]);
+  });
 
   it.each([
     ["構文が誤っている", "uses: x\nc: [\n", 3, 13],
