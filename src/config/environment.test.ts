@@ -10,6 +10,7 @@ const SHIPPED_SESSION_SECRET = "local-development-session-secret-change-before-p
 const SHIPPED_SECRET_ENVIRONMENTS: readonly ApplicationEnvironment[] = ["local", "ci"];
 
 beforeEach(() => {
+  vi.resetAllMocks();
   vi.resetModules();
   vi.unstubAllEnvs();
   stubValidEnvironment();
@@ -99,13 +100,6 @@ describe("validateEnvironment", () => {
     });
   });
 
-  it("有効な環境変数なら、起動 bootstrap が通る", async () => {
-    vi.stubEnv("APP_ENV", "local");
-    const { bootstrapConfig } = await import("./bootstrap.server");
-
-    await expect(bootstrapConfig()).resolves.toBeUndefined();
-  });
-
   it.each(SHIPPED_SECRET_ENVIRONMENTS)("%s では同梱の秘密値をそのまま通す", async (environment) => {
     vi.stubEnv("APP_ENV", environment);
     vi.stubEnv("AUTH_SESSION_SECRET", SHIPPED_SESSION_SECRET);
@@ -140,16 +134,6 @@ describe("validateEnvironment", () => {
     const { validateEnvironment } = await import("./environment");
 
     expect(() => validateEnvironment()).toThrow("AUTH_SESSION_SECRET");
-  });
-
-  it("不正な環境変数があれば、起動 bootstrap が変数名を示して失敗する", async () => {
-    vi.stubEnv("APP_ENV", "local");
-    vi.stubEnv("MEDIA_ORIGIN", "ftp://media.example.test");
-    const { bootstrapConfig } = await import("./bootstrap.server");
-
-    await expect(bootstrapConfig()).rejects.toThrow(
-      new Error("環境変数が不足しているか不正です: MEDIA_ORIGIN"),
-    );
   });
 
   it.each([

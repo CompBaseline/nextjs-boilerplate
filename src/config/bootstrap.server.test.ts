@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubValidEnvironment } from "./environment.fixture";
+
 beforeEach(() => {
+  vi.resetAllMocks();
   vi.resetModules();
+  vi.unstubAllEnvs();
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.doUnmock("./load-environment");
   vi.doUnmock("./validate-environment.server");
 });
@@ -22,6 +27,25 @@ describe("bootstrapConfig", () => {
 
     await expect(bootstrapConfig()).resolves.toBeUndefined();
     expect(steps).toEqual(["読み込み", "検証"]);
+  });
+
+  it("有効な環境変数なら起動できる", async () => {
+    stubValidEnvironment();
+    vi.stubEnv("APP_ENV", "local");
+    const { bootstrapConfig } = await import("./bootstrap.server");
+
+    await expect(bootstrapConfig()).resolves.toBeUndefined();
+  });
+
+  it("不正な環境変数があれば、変数名を示して失敗する", async () => {
+    stubValidEnvironment();
+    vi.stubEnv("APP_ENV", "local");
+    vi.stubEnv("MEDIA_ORIGIN", "ftp://media.example.test");
+    const { bootstrapConfig } = await import("./bootstrap.server");
+
+    await expect(bootstrapConfig()).rejects.toThrow(
+      new Error("環境変数が不足しているか不正です: MEDIA_ORIGIN"),
+    );
   });
 
   it("ENV 読み込みの失敗をそのまま返す", async () => {
