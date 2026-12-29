@@ -3,7 +3,10 @@ import path from "node:path";
 
 import { COMPOSITE_ACTION_DIR, isActionDefinitionName } from "./composite-action-files.js";
 import { ContainedPath } from "./contained-path.js";
-import { isWorkflowName, WORKFLOW_DIR } from "./workflow-files.js";
+import { WORKFLOW_DIR } from "./workflow-files.js";
+
+/** workflow 定義の名前の末尾。名前がこれだけのファイルも含める。 */
+const WORKFLOW_SUFFIXES = [".yml", ".yaml"];
 
 /**
  * workflow 定義と、リポジトリ内 composite action の定義を集める。
@@ -17,49 +20,50 @@ import { isWorkflowName, WORKFLOW_DIR } from "./workflow-files.js";
  * @throws 中にリンクがあるか、ディレクトリがリポジトリの外を指すとき
  */
 export function actionDefinitions(root: string): ContainedPath[] {
-  const workflows = childrenOf(ContainedPath.follow(root, path.join(root, WORKFLOW_DIR))).filter(
-    ({ kind, place }) => kind === "file" && isWorkflowName(path.basename(place)),
+  const workflowDir = path.join(root, WORKFLOW_DIR);
+  const workflows = filesUnder(descend(root, WORKFLOW_DIR)).filter(
+    ({ place }) =>
+      path.dirname(place) === workflowDir &&
+      WORKFLOW_SUFFIXES.some((suffix) => place.endsWith(suffix)),
   );
-  const actions = compositeActions(
-    ContainedPath.follow(root, path.join(root, COMPOSITE_ACTION_DIR)),
+  const actions = filesUnder(descend(root, COMPOSITE_ACTION_DIR)).filter(({ place }) =>
+    isActionDefinitionName(path.basename(place)),
   );
 
   return [...workflows, ...actions];
 }
 
 /**
- * ディレクトリ以下の composite action の定義を集める。
+ * リポジトリのルートから 1 段ずつ確かめながら降りる。
  *
- * @param dir - 走査を始めるディレクトリ
- * @returns 定義ファイル
- * @throws 中にリンクがあるとき
+ * @param root - リポジトリのルート
+ * @param relative - 降りる先。`/` 区切り
+ * @returns 降りた先
+ * @throws 途中のどこかが、リポジトリの外を指すとき
  */
-function compositeActions(dir: ContainedPath): ContainedPath[] {
-  return childrenOf(dir).flatMap((child) => {
-    if (child.kind === "directory") return compositeActions(child);
-
-    const isDefinition =
-      child.kind === "file" && isActionDefinitionName(path.basename(child.place));
-
-    return isDefinition ? [child] : [];
-  });
+function descend(root: string, relative: string): ContainedPath {
+  return relative
+    .split("/")
+    .reduce((dir, name) => dir.child(name), ContainedPath.follow(root, root));
 }
 
 /**
- * ディレクトリの直下を並べる。
+ * ディレクトリ以下のファイルを、入れ子を含めて並べる。
  *
  * @param dir - ディレクトリ
- * @returns 直下に置かれているもの
+ * @returns ファイル
  * @throws リンクが置かれているとき
  */
-function childrenOf(dir: ContainedPath): ContainedPath[] {
-  const children = dir.names().map((name) => dir.child(name));
-  const link = children.find(({ isLink }) => isLink);
-  if (link !== undefined) {
-    throw new Error(
-      `${link.place}: ここにはリンクを置けません。ファイルをこの場所に置いてください`,
-    );
-  }
+function filesUnder(dir: ContainedPath): ContainedPath[] {
+  return dir.names().flatMap((name) => {
+    const child = dir.child(name);
+    if (child.isLink) {
+      throw new Error(
+        `${child.place}: ここにはリンクを置けません。ファイルをこの場所に置いてください`,
+      );
+    }
+    if (child.kind === "directory") return filesUnder(child);
 
-  return children;
+    return child.kind === "file" ? [child] : [];
+  });
 }

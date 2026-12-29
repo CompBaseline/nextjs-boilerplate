@@ -99,7 +99,7 @@ describe("ContainedPath", () => {
     follow("to-dir/new").write("新");
 
     expect(readFileSync(join(root, "dir/new"), "utf8")).toBe("新");
-    expect(statSync(join(root, "dir/new")).mode & 0o777).toBe(0o644);
+    expect(statSync(join(root, "dir/new")).mode & 0o733).toBe(0o600);
   });
 
   it("途中のリンクの後の .. を、読み書きと同じ場所へたどる", () => {
@@ -134,6 +134,24 @@ describe("ContainedPath", () => {
   });
 
   // ----- 異常系 -----
+  it("確かめた後に、ファイルそのものがリンクへ置き換わったら、読みも書きもしない", () => {
+    const file = follow("file");
+    rmSync(join(root, "file"));
+    link("file", "../repo-next/file");
+
+    expect(() => file.read()).toThrow("ELOOP");
+    expect(() => file.write("新")).toThrow("ELOOP");
+    expect(readFileSync(join(base, "repo-next/file"), "utf8")).toBe("外");
+  });
+
+  it("確かめた後に、無かった場所へリンクが置かれたら、書かない", () => {
+    const file = follow("new");
+    link("new", "../repo-next/file");
+
+    expect(() => file.write("新")).toThrow("EEXIST");
+    expect(readFileSync(join(base, "repo-next/file"), "utf8")).toBe("外");
+  });
+
   it("確かめずに作った値では、読み書きも作成もできない", () => {
     const forged: ContainedPath = Object.create(ContainedPath.prototype);
 

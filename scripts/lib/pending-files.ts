@@ -8,7 +8,7 @@ type Entry = {
   readonly before: string;
   /** いまの内容。 */
   after: string;
-  /** このファイルを読んだときのパス。 */
+  /** このファイルが渡されたときのパス。 */
   readonly places: Set<string>;
 };
 
@@ -30,10 +30,7 @@ export class PendingFiles {
    * @throws 読めないとき
    */
   read(file: ContainedPath): string {
-    const entry = this.#entryOf(file);
-    entry.places.add(file.place);
-
-    return entry.after;
+    return this.#entryOf(file).after;
   }
 
   /**
@@ -81,13 +78,23 @@ export class PendingFiles {
    * @returns 控え
    */
   #entryOf(file: ContainedPath): Entry {
-    const known = this.#entries.get(file.identity);
-    if (known !== undefined) return known;
-
-    const content = file.read();
-    const entry = { file, before: content, after: content, places: new Set<string>() };
+    const entry = this.#entries.get(file.identity) ?? newEntry(file);
+    entry.places.add(file.place);
     this.#entries.set(file.identity, entry);
 
     return entry;
   }
+}
+
+/**
+ * ファイルを読み、まだ変わっていない控えを作る。
+ *
+ * @param file - ファイル
+ * @returns 控え
+ * @throws 読めないとき
+ */
+function newEntry(file: ContainedPath): Entry {
+  const content = file.read();
+
+  return { file, before: content, after: content, places: new Set() };
 }

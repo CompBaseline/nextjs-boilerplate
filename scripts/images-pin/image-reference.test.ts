@@ -388,11 +388,26 @@ describe("collectRefs", () => {
       "services:\n  a: { image: [a] }",
     ],
     ["値が並びの workflow の uses", ".github/workflows/test.yaml", "jobs:\n  a: { uses: [a] }\n"],
+    [
+      "値に文字列でない型のタグが付いた compose の image",
+      "docker-compose.dev-tools.yml",
+      "services:\n  a: { image: !!int a:1 }\n",
+    ],
   ])("%sを、場所を添えて落とす", (_, place, source) => {
     write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
     const file = write(place, source);
 
     expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: YAML として読めないか`);
+  });
+
+  it.each([
+    ["docker-compose.dev-tools.yml", "image", "a:\n  image: alpine:3.24\n", "compose-places.ts"],
+    [".github/workflows/a.yaml", "uses", "a:\n  uses: docker://alpine:3.24\n", "uses-places.ts"],
+  ])("%s の、参照か決められない場所の %s を、直し方を添えて落とす", (path, key, source, list) => {
+    const file = write(path, source);
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: この場所の ${key} は`);
+    expect(() => collectRefs(targetFiles(root))).toThrow(list);
   });
 
   it("書き換えられない書き方は、落とさずに集めない", () => {
@@ -475,41 +490,26 @@ describe("unparsedReferences", () => {
     ).toEqual([3]);
   });
 
-  it.each([
-    "environment",
-    "labels",
-    "annotations",
-    "extra_hosts",
-    "sysctls",
-    "ulimits",
-    "storage_opt",
-    "depends_on",
-    "networks",
-    "volumes",
-    "configs",
-    "secrets",
-    "models",
-    "x-metadata",
-  ])("compose の service の %s の下の image を参照として数えない", (key) => {
-    write("docker-compose.dev-tools.yml", "");
+  it.each(["environment", "labels", "x-metadata"])(
+    "compose の service の %s の下の image を参照として数えない",
+    (key) => {
+      write("docker-compose.dev-tools.yml", "");
 
-    expect(unparsedLines(`services:\n  a:\n    ${key}:\n      image: a\n`, target())).toEqual([]);
-  });
+      expect(unparsedLines(`services:\n  a:\n    ${key}:\n      image: a\n`, target())).toEqual([]);
+    },
+  );
 
   it.each([
-    "build: { args: { image: a } }",
-    "build: { labels: { image: a } }",
-    "deploy: { labels: { image: a } }",
-    "deploy: { resources: { reservations: { devices: [{ options: { image: a } }] } } }",
-    "gpus: [{ options: { image: a } }]",
-    "logging: { options: { image: a } }",
-    "post_start: [{ environment: { image: a } }]",
-    "pre_stop: [{ environment: { image: a } }]",
-    "provider: { options: { image: a } }",
-  ])("compose の service の奥の %s も参照として数えない", (line) => {
+    ["知らない項目の中", "services:\n  a: { b: { image: alpine:3.24 } }\n"],
+    ["サービスの名前に付けた値", "services:\n  image: alpine:3.24\n"],
+    ["サービスと環境変数で使い回した定義", "services:\n  a: &a { image: a:1, environment: *a }\n"],
+  ])("%sの image を、直し方を添えて報告し、固定の対象にしない", (_, source) => {
     write("docker-compose.dev-tools.yml", "");
 
-    expect(unparsedLines(`services:\n  a:\n    ${line}\n`, target())).toEqual([]);
+    expect(unparsedReferences(source, target())).toEqual([
+      { line: 2, advice: expect.stringMatching(/^この場所の image は.*compose-places\.ts/) },
+    ]);
+    expect(target().read(source).matches).toEqual([]);
   });
 
   it("除くキーと同じ名前のサービスの image は、参照として数える", () => {
@@ -568,15 +568,6 @@ describe("unparsedReferences", () => {
 
     expect(unparsedLines(`services:\n  a:\n    ${image}\n`, target())).toEqual([line]);
   });
-
-  it.each(["networks", "volumes", "configs", "secrets", "models"])(
-    "compose の直下の %s に付けた image という名前を、参照として数えない",
-    (key) => {
-      write("docker-compose.dev-tools.yml", "");
-
-      expect(unparsedLines(`${key}:\n  image: {}\n`, target())).toEqual([]);
-    },
-  );
 
   it.each([
     "services",
@@ -781,7 +772,7 @@ describe("unparsedReferences", () => {
     const at = (line: number) => ({ line, advice: undefined });
     const unordered: PinTarget = {
       file: ContainedPath.follow(root, root),
-      read: () => ({ matches: [], unparsed: [at(3), at(1), at(3)], brokenAt: undefined }),
+      read: () => ({ matches: [], unparsed: [at(3), at(1), at(3)], broken: undefined }),
     };
 
     expect(unparsedReferences("", unordered)).toEqual([at(1), at(3)]);

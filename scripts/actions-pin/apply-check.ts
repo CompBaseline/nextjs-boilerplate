@@ -9,7 +9,7 @@ import {
   parseUses,
   refKey,
   refPath,
-  unparsedUsesLines,
+  unparsedUses,
   unsupportedTagLines,
   usesMatches,
 } from "./uses-reference.js";
@@ -95,7 +95,7 @@ function scanPins(
     const data = pending.read(file);
     const relative = path.relative(root, file.place);
 
-    for (const line of unparsedUsesLines(data)) unparsed.push(`${relative}:${line}`);
+    unparsed.push(...unparsedUses(relative, data));
     for (const line of unsupportedTagLines(data)) unsupportedTags.push(`${relative}:${line}`);
 
     const result = rewritePins(data, lock);

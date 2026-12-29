@@ -275,9 +275,9 @@ describe("dockerfileProblems", () => {
   it.each(["FROM", "copy", "ADD", "run", "ONBUILD"])(
     "heredoc の本文と続きの行にある、%s で始まる行を落とす",
     (name) => {
-      expect(dockerfileProblems(inStage(`RUN <<EOF\n\t${name} x\nEOF`))).toEqual([
-        { line: 4, problem: "nested" },
-      ]);
+      const heredoc = ["RUN <<EOF", `\t${name} x`, "EOF"].join("\n");
+
+      expect(dockerfileProblems(inStage(heredoc))).toEqual([{ line: 4, problem: "nested" }]);
       expect(dockerfileProblems(inStage(`RUN a \\\n  ${name} x`))).toEqual([
         { line: 4, problem: "nested" },
       ]);

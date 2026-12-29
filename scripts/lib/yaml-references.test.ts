@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lineNumberAt, readReferences, rewriteMatches } from "./yaml-references";
+import { lineNumberAt, misplacedAdvice, readReferences, rewriteMatches } from "./yaml-references";
 import type { YamlValue } from "./yaml-values";
 
 /** `uses: <値>` の行を捕まえる。 */
@@ -10,7 +10,12 @@ const pattern = (): RegExp => /^([ \t]*uses: )(\S+)$/gm;
 const textOf = (match: RegExpExecArray): string | undefined => match[2];
 
 /** 参照 1 件を組む。行番号は突き合わせに使わない。 */
-const at = (offset: number, value: string | undefined): YamlValue => ({ line: 1, offset, value });
+const at = (offset: number, value: string | undefined, misplaced = false): YamlValue => ({
+  line: 1,
+  misplaced,
+  offset,
+  value,
+});
 
 describe("readReferences", () => {
   // ----- 正常系 -----
@@ -40,6 +45,7 @@ describe("readReferences", () => {
     ["一致より前にある", at(7, "a")],
     ["一致より後ろにある", at(15, "a")],
     ["値を読めない", at(8, undefined)],
+    ["参照の場所か決められない", at(8, "a", true)],
   ])("%s参照は、読めていない側に挙げ、一致も読まない", (_, reference) => {
     expect(readReferences("name: x\nuses: a\n", pattern(), [reference], textOf)).toEqual({
       read: [],
@@ -54,6 +60,18 @@ describe("readReferences", () => {
       read: [],
       unread: references,
     });
+  });
+});
+
+describe("misplacedAdvice", () => {
+  // ----- 正常系 -----
+  it("落とした理由と、書く場所を変える・一覧に足す・分けて書くという直し方を伝える", () => {
+    const advice = misplacedAdvice("image", "places.ts");
+
+    expect(advice).toContain("この場所の image は、参照かどうかを決められないので落としました");
+    expect(advice).toContain("固定できる場所に書いて");
+    expect(advice).toContain("places.ts の一覧に足して");
+    expect(advice).toContain("分けて書いて");
   });
 });
 

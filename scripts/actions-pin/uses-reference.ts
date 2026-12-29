@@ -2,8 +2,13 @@
 import { actionDefinitions } from "../lib/action-definitions.js";
 import type { ContainedPath } from "../lib/contained-path.js";
 import { groupsAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/workflow-files.js";
-import { lineNumberAt, type ReferenceReading, readReferences } from "../lib/yaml-references.js";
+import { USES_QUERY } from "../lib/uses-places.js";
+import {
+  lineNumberAt,
+  misplacedAdvice,
+  type ReferenceReading,
+  readReferences,
+} from "../lib/yaml-references.js";
 import { yamlValues } from "../lib/yaml-values.js";
 
 /** GitHub Actions の参照 1 件。 */
@@ -23,7 +28,7 @@ export type ActionRef = {
  * 空白を `[ \t]` に限定するのは、`\s` だと改行を食って複数行が 1 マッチに結合するため。
  * 引用符を値から締め出すのは、含めると `uses: "owner/repo@v1"` が引用符ごと一致し、
  * `"owner` を owner として取り込んで固定対象に載せてしまうため。締め出せば一致しなくなり、
- * {@link unparsedUsesLines} が対応記法の外として拾う。
+ * {@link unparsedUses} が対応記法の外として拾う。
  *
  * 呼び出しごとに作るのは、`g` 付きの RegExp が `lastIndex` を持ち回り、`matchAll` はその時点の
  * 値から走査するため。共有すると {@link collectRefs} が先頭付近の `uses:` を黙って読み飛ばしうる。
@@ -172,27 +177,35 @@ function readUses(data: string): ReferenceReading {
   });
 }
 
+/** 参照の場所か決められない `uses` への説明と直し方。 */
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+
 /**
- * {@link usesPattern} で解釈できなかった `uses:` の行番号を返す。
+ * {@link usesPattern} で解釈できなかった `uses:` の位置を返す。
  *
  * @remarks
  * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方には
  * 一致しない。一致しないものは未登録としても未固定としても数えられず、検査が「異常なし」を返す。
  * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ場所から同じ値を読めて
- * いないものを挙げる。
+ * いないものを挙げる。参照の場所か決められない `uses` には、直し方を添える。
  *
  * 除くのは、固定対象になりえないローカル参照と版を持たないリポジトリ参照、そして images-pin が
- * 固定する container image 参照。
+ * 固定する container image 参照。参照の場所か決められないものは、値によらず除かない。
  *
+ * @param relative - workflow のリポジトリ相対パス
  * @param data - workflow の内容
- * @returns 対応記法の外にある `uses:` の行番号（1 始まり）
+ * @returns 対応記法の外にある `uses:` の位置。行の順
  */
-export function unparsedUsesLines(data: string): number[] {
-  const lines = readUses(data)
-    .unread.filter(({ value }) => value === undefined || isPinned(value))
-    .map(({ line }) => line);
+export function unparsedUses(relative: string, data: string): string[] {
+  const places = readUses(data)
+    .unread.filter(({ misplaced, value }) => misplaced || value === undefined || isPinned(value))
+    .map(({ line, misplaced }) => {
+      const place = `${relative}:${line}`;
 
-  return [...new Set(lines)];
+      return misplaced ? `${place}（${MISPLACED_USES}）` : place;
+    });
+
+  return [...new Set(places)];
 }
 
 /**
@@ -211,7 +224,7 @@ function isPinned(value: string): boolean {
  * 対応記法として解釈できたが、版に使えない文字を含む `uses:` の行番号を返す。
  *
  * @remarks
- * 解釈できない記法（{@link unparsedUsesLines}）とは別の失敗である。こちらは記法としては読めて
+ * 解釈できない記法（{@link unparsedUses}）とは別の失敗である。こちらは記法としては読めて
  * おり、読めた版が信頼できないという話なので、直し方も別（記法を直すのではなく版を書き直す）。
  *
  * @param data - workflow の内容

@@ -9,6 +9,8 @@ import { isOutsideRoot } from "./path-containment.js";
 
 const FILE_MODE = 0o644;
 
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_TRUNC, O_WRONLY } = fs.constants;
+
 /** 確かめ終えたことの印。このファイルの外からは渡せない。 */
 const VERIFIED: unique symbol = Symbol("verified");
 
@@ -106,20 +108,24 @@ export class ContainedPath {
    * 内容を読む。
    *
    * @returns ファイルの内容
-   * @throws 読めないとき
+   * @throws 読めないか、確かめた後にリンクへ置き換わっているとき
    */
   read(): string {
-    return fs.readFileSync(this.#target, "utf8");
+    return withOpen(this.#target, O_RDONLY | O_NOFOLLOW, (file) => fs.readFileSync(file, "utf8"));
   }
 
   /**
-   * 内容を書く。無ければ作る。
+   * 内容を書く。確かめたときに何も置かれていなければ、作る。
    *
    * @param content - 書く内容
-   * @throws 書けないとき
+   * @throws 書けないか、確かめた後に、リンクへ置き換わるか、無かった場所へ何かが置かれているとき
    */
   write(content: string): void {
-    fs.writeFileSync(this.#target, content, { mode: FILE_MODE });
+    const missing = this.kind === "absent" ? O_CREAT | O_EXCL : O_TRUNC;
+
+    withOpen(this.#target, O_WRONLY | O_NOFOLLOW | missing, (file) => {
+      fs.writeFileSync(file, content);
+    });
   }
 
   /**
@@ -141,6 +147,24 @@ export class ContainedPath {
    */
   child(name: string): ContainedPath {
     return ContainedPath.follow(this.#root, path.join(this.place, name));
+  }
+}
+
+/**
+ * ファイルを開いて使い、必ず閉じる。
+ *
+ * @param target - 開くパス
+ * @param flags - 開き方
+ * @param use - 開いたファイルを使う処理
+ * @returns 処理の結果
+ * @throws 開けないとき、処理が失敗したとき
+ */
+function withOpen<Result>(target: string, flags: number, use: (file: number) => Result): Result {
+  const file = fs.openSync(target, flags, FILE_MODE);
+  try {
+    return use(file);
+  } finally {
+    fs.closeSync(file);
   }
 }
 

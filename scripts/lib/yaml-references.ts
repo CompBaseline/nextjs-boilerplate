@@ -15,6 +15,10 @@ export type ReferenceReading = {
 /**
  * 行のパターンの一致を、YAML として読んだ参照と突き合わせる。
  *
+ * @remarks
+ * 参照の場所か決められない値は、パターンに合っても読みません。書き換える側へ渡さず、読めていない側に
+ * 挙げます。
+ *
  * @param data - 対象ファイルの内容
  * @param pattern - 参照の行を捕まえる、`g` 付きのパターン
  * @param references - YAML として読んだ参照
@@ -31,7 +35,8 @@ export function readReferences(
   const read = [...data.matchAll(pattern)].filter((match) => {
     const text = textOf(match);
     const reference = references.find(
-      ({ offset, value }) => value !== undefined && value === text && isWithin(match, offset),
+      ({ misplaced, offset, value }) =>
+        !misplaced && value !== undefined && value === text && isWithin(match, offset),
     );
     if (reference !== undefined) used.add(reference);
 
@@ -39,6 +44,17 @@ export function readReferences(
   });
 
   return { read, unread: references.filter((reference) => !used.has(reference)) };
+}
+
+/**
+ * 参照の場所か決められない値を落とすときの、書いた人への説明と直し方。
+ *
+ * @param key - 値が書かれたキー
+ * @param list - 場所の一覧を持つファイル
+ * @returns 説明と直し方
+ */
+export function misplacedAdvice(key: string, list: string): string {
+  return `この場所の ${key} は、参照かどうかを決められないので落としました。参照なら、固定できる場所に書いてください。仕様でこの場所に書けると確かめたら、${list} の一覧に足してください。1 つの定義を、参照の場所とほかの場所で使い回しているなら、分けて書いてください`;
 }
 
 /**

@@ -73,6 +73,17 @@ describe("rewritePins", () => {
     expect(result.referenced).toEqual(["actions/checkout@v7"]);
   });
 
+  it("CRLF の改行を保ち、alias と << で使い回した定義を 1 度だけ固定する", () => {
+    const source = (uses: string) =>
+      ["x: 1", "jobs:", "  a: &a", `    uses: ${uses}`, "  b: *a", "  c:", "    <<: *a", ""].join(
+        "\r\n",
+      );
+    const result = rewritePins(source("o/r/w.yaml@v1"), lockOf(["o/r@v1", SHA]));
+
+    expect(result.out).toBe(source(`o/r/w.yaml@${SHA} # v1`));
+    expect(result.referenced).toEqual(["o/r@v1"]);
+  });
+
   it("run の本文の uses を、未登録に数えない", () => {
     expect(rewritePins(inSteps("- run: |\n    uses: a/b@v1\n"), lockOf()).missing).toEqual([]);
   });

@@ -40,12 +40,16 @@ describe("actionDefinitions", () => {
   it("workflow と、入れ子を含む composite action の定義を集める", () => {
     place(".github/workflows/a.yaml");
     place(".github/workflows/b.yml");
+    place(".github/workflows/.yml");
+    place(".github/workflows/.yaml");
     place(".github/actions/setup/action.yml");
     place(".github/actions/group/notify/action.yaml");
 
     expect(found()).toEqual([
       ".github/actions/group/notify/action.yaml",
       ".github/actions/setup/action.yml",
+      ".github/workflows/.yaml",
+      ".github/workflows/.yml",
       ".github/workflows/a.yaml",
       ".github/workflows/b.yml",
     ]);
@@ -63,16 +67,17 @@ describe("actionDefinitions", () => {
     expect(found()).toEqual([]);
   });
 
-  it.each([".github", ".github/workflows", ".github/actions"])(
-    "%s がリポジトリの中を指すリンクなら、たどって集める",
-    (path) => {
-      place("real/workflows/a.yaml");
-      place("real/actions/setup/action.yml");
-      link(path, join(root, path.replace(".github", "real")));
+  it.each([
+    [".github", [".github/actions/setup/action.yml", ".github/workflows/a.yaml"]],
+    [".github/workflows", [".github/workflows/a.yaml"]],
+    [".github/actions", [".github/actions/setup/action.yml"]],
+  ])("%s がリポジトリの中を指すリンクなら、たどって集める", (path, expected) => {
+    place("real/workflows/a.yaml");
+    place("real/actions/setup/action.yml");
+    link(path, join(root, path.replace(".github", "real")));
 
-      expect(found()).not.toEqual([]);
-    },
-  );
+    expect(found()).toEqual(expected);
+  });
 
   // ----- 異常系 -----
   it.each([".github", ".github/workflows", ".github/actions"])(
@@ -86,15 +91,27 @@ describe("actionDefinitions", () => {
   );
 
   it.each([
-    ".github/workflows/a.yaml",
-    ".github/workflows/README.md",
-    ".github/actions/setup",
-    ".github/actions/setup/action.yml",
-  ])("リンクで置かれた %s を、場所を添えて落とす", (path) => {
+    [".github/workflows/a.yaml", "real/action.yml"],
+    [".github/workflows/README.md", "real/action.yml"],
+    [".github/workflows/nested", "real"],
+    [".github/workflows/nested/a.yaml", "real/action.yml"],
+    [".github/actions/setup", "real"],
+    [".github/actions/setup/action.yml", "real/action.yml"],
+    [".github/actions/setup/config.yml", "real/action.yml"],
+  ])("リンクで置かれた %s を、場所を添えて落とす", (path, target) => {
     place("real/action.yml");
-    link(path, join(root, "real"));
+    link(path, join(root, target));
 
     expect(() => found()).toThrow(`${join(root, path)}: ここにはリンクを置けません`);
+  });
+
+  it(".github が外を指すなら、その中のリンクがリポジトリの中へ戻っていても落とす", () => {
+    place("real/a.yaml");
+    mkdirSync(join(base, "outside"));
+    symlinkSync(join(root, "real"), join(base, "outside/workflows"));
+    link(".github", join(base, "outside"));
+
+    expect(() => found()).toThrow(`${join(root, ".github")}: リンクの先がリポジトリの外`);
   });
 
   it("中に切れたリンクがあれば落とす", () => {

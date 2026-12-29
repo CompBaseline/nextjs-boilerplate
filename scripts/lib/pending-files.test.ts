@@ -58,6 +58,15 @@ describe("PendingFiles", () => {
     expect(files.changedPlaces()).toEqual([join(root, "link"), join(root, "real/a")]);
   });
 
+  it("先に読まずに差し替えたファイルも、変わったものに挙げて書く", () => {
+    const files = new PendingFiles();
+    files.replace(follow("b"), "c");
+    files.write();
+
+    expect(files.changedPlaces()).toEqual([join(root, "b")]);
+    expect(readFileSync(join(root, "b"), "utf8")).toBe("c");
+  });
+
   it("変更を元へ戻したファイルは、変わったものに数えない", () => {
     const files = new PendingFiles();
     files.read(follow("b"));

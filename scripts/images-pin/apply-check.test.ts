@@ -100,6 +100,41 @@ describe("rewritePins", () => {
     expect(result.out).toBe(`FROM alpine:3.24@${DIGEST} AS build\r\nRUN a\r\n`);
   });
 
+  it("CRLF の改行を保ち、alias と << で使い回した定義を 1 度だけ固定する", () => {
+    write(COMPOSE, "");
+    const source = (image: string) =>
+      ["x-a: &a", `  image: ${image}`, "services:", "  a: *a", "  b:", "    <<: *a", ""].join(
+        "\r\n",
+      );
+
+    const result = rewritePins(source("a:1"), firstTarget(), lock([["a:1", DIGEST]]));
+
+    expect(result.out).toBe(source(`a:1@${DIGEST}`));
+    expect(result.referenced).toEqual(["a:1"]);
+  });
+
+  it("<< で取り込み、上書きして使わない image も固定する", () => {
+    write(COMPOSE, "");
+    const source = (from: string, own: string) =>
+      [
+        "x-a: &a",
+        `  image: ${from}`,
+        "services:",
+        "  a:",
+        "    <<: *a",
+        `    image: ${own}`,
+        "",
+      ].join("\n");
+    const locked = lock([
+      ["a:1", DIGEST],
+      ["b:1", OTHER_DIGEST],
+    ]);
+
+    expect(rewritePins(source("a:1", "b:1"), firstTarget(), locked).out).toBe(
+      source(`a:1@${DIGEST}`, `b:1@${OTHER_DIGEST}`),
+    );
+  });
+
   it("リストの記号と別の行に書いた uses: docker:// を固定する", () => {
     write(".github/workflows/test.yaml", "");
     const data = inSteps("- name: a\n  uses: docker://alpine:3.24\n");
@@ -112,6 +147,10 @@ describe("rewritePins", () => {
   // ----- 異常系 -----
   it.each([
     ["environment の値", "    environment:\n      image: other:1.0\n"],
+    [
+      "build の additional_contexts の値",
+      "    build:\n      additional_contexts:\n        image: other:1.0\n",
+    ],
     ["複数行の文字列の本文", "    command: |\n      image: other:1.0\n"],
   ])("compose の%sは、ロックファイルに在る名前でも書き換えない", (_, lines) => {
     write(COMPOSE, "");

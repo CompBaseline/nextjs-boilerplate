@@ -12,7 +12,7 @@ import {
   refKey,
   refPath,
   targetFiles,
-  unparsedUsesLines,
+  unparsedUses,
   unsupportedTagLines,
   usesMatches,
   usesPattern,
@@ -236,9 +236,13 @@ describe("usesMatches", () => {
   });
 });
 
-describe("unparsedUsesLines", () => {
+describe("unparsedUses", () => {
   /** 解釈できるブロック記法の 1 行。報告された行番号が対象の行を指すことを確かめるために前置する。 */
   const pinned = "  - uses: actions/checkout@9c091bb # v7.0.0\n";
+
+  /** 報告された行番号だけを取り出す。 */
+  const unparsedUsesLines = (data: string): number[] =>
+    unparsedUses("w.yaml", data).map((report) => Number(/^w\.yaml:(\d+)/.exec(report)?.[1]));
 
   /** step の断片の中で、報告された行番号を返す。 */
   const linesInSteps = (steps: string): number[] =>
@@ -359,6 +363,27 @@ describe("unparsedUsesLines", () => {
 
   it("除くキーと同じ名前の job の uses は、参照として数える", () => {
     expect(unparsedUsesLines('jobs:\n  env:\n    uses: "a/b/w.yaml@v1"\n')).toEqual([3]);
+  });
+
+  it("対応記法の外の uses は、位置だけを返す", () => {
+    expect(unparsedUses("w.yaml", inSteps('- uses: "a/b@v1"\n'))).toEqual(["w.yaml:3"]);
+  });
+
+  it.each([
+    ["根に置いた step", "- uses: ./a\n"],
+    ["job の知らない項目の中", "jobs: { a: { b: { uses: ./a } } }\n"],
+    ["job の名前に付けた値", "jobs: { uses: ./a }\n"],
+  ])("%sの uses は、値によらず、直し方を添えて返す", (_, source) => {
+    expect(unparsedUses("w.yaml", source)).toEqual([
+      expect.stringMatching(/^w\.yaml:1（この場所の uses は.*uses-places\.ts/),
+    ]);
+    expect(usesMatches(source.replace("./a", "a/b@v1"))).toEqual([]);
+  });
+
+  it("YAML 1.1 の workflow でも、入力に付けた uses という名前を数えない", () => {
+    const source = "%YAML 1.1\n---\non:\n  workflow_dispatch:\n    inputs:\n      uses: {}\n";
+
+    expect(unparsedUsesLines(source)).toEqual([]);
   });
 
   it("値が並びの uses を取りこぼしとして返す", () => {

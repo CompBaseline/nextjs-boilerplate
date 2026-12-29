@@ -7,16 +7,10 @@
 import { actionDefinitions } from "../lib/action-definitions.js";
 import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/workflow-files.js";
-import { readReferences } from "../lib/yaml-references.js";
-import {
-  keysOf,
-  namesOf,
-  type YamlQuery,
-  type YamlShape,
-  type YamlValue,
-  yamlValues,
-} from "../lib/yaml-values.js";
+import { USES_QUERY } from "../lib/uses-places.js";
+import { misplacedAdvice, readReferences } from "../lib/yaml-references.js";
+import { type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { COMPOSE_QUERY } from "./compose-places.js";
 import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
@@ -40,8 +34,16 @@ export type PinReading = {
   readonly matches: readonly RegExpExecArray[];
   /** 固定できない参照。順序と重複は問わない。 */
   readonly unparsed: readonly UnparsedReference[];
-  /** YAML として読めないか、参照の値が文字列でない行（1 始まり）。無ければ `undefined` */
-  readonly brokenAt: number | undefined;
+  /** 参照を集められない最初の場所。無ければ `undefined` */
+  readonly broken: BrokenPlace | undefined;
+};
+
+/** 参照を集められない場所。 */
+type BrokenPlace = {
+  /** 行番号（1 始まり）。 */
+  readonly line: number;
+  /** 集められない理由。 */
+  readonly reason: string;
 };
 
 /** 固定できない参照 1 件。 */
@@ -68,56 +70,6 @@ export type UnparsedReference = {
 export function composeImagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
-
-/** compose の、割り当てる装置の形。 */
-const DEVICE: YamlShape = keysOf({ options: null });
-
-/** compose の、起動後と停止前に動くコマンドの形。 */
-const HOOK: YamlShape = keysOf({ environment: null });
-
-/** compose の service の形。`null` の中のキーは利用者が決めるので、`image` があっても参照ではない。 */
-const COMPOSE_SERVICE: YamlShape = keysOf({
-  annotations: null,
-  build: keysOf({ args: null, extra_hosts: null, labels: null, ulimits: null }),
-  configs: null,
-  depends_on: null,
-  deploy: keysOf({
-    labels: null,
-    resources: keysOf({ reservations: keysOf({ devices: DEVICE }) }),
-  }),
-  environment: null,
-  extra_hosts: null,
-  gpus: DEVICE,
-  labels: null,
-  logging: keysOf({ options: null }),
-  models: null,
-  networks: null,
-  post_start: HOOK,
-  pre_stop: HOOK,
-  provider: keysOf({ options: null }),
-  secrets: null,
-  storage_opt: null,
-  sysctls: null,
-  ulimits: null,
-  volumes: null,
-});
-
-/** compose が読まない拡張の接頭辞。中の定義は、取り込まれた場所で見る。 */
-const COMPOSE_EXTENSION = "x-";
-
-/** compose の `image` を集める場所。 */
-const COMPOSE_QUERY: YamlQuery = {
-  key: "image",
-  isExtension: (name) => name.startsWith(COMPOSE_EXTENSION),
-  root: keysOf({
-    configs: null,
-    models: null,
-    networks: null,
-    secrets: null,
-    services: namesOf(COMPOSE_SERVICE),
-    volumes: null,
-  }),
-};
 
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
 const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
@@ -156,7 +108,7 @@ function readDockerfile(data: string): PinReading {
       line,
       advice: DOCKERFILE_ADVICE[problem],
     })),
-    brokenAt: undefined,
+    broken: undefined,
   };
 }
 
@@ -250,21 +202,19 @@ export function targetFiles(root: string): PinTarget[] {
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーは 1 件に畳む。
  *
  * @remarks
- * YAML として読めないか、参照の値が文字列でない定義があれば止めます。読めた分だけを返すと、
- * ロックファイルを書き出す側が、その定義の参照を黙って落とします。
+ * 参照を集められない定義があれば止めます。読めた分だけを返すと、ロックファイルを書き出す側が、
+ * その定義の参照を黙って落とします。
  *
  * @param targets - 走査する対象
  * @returns 参照キーから参照への対応
- * @throws 壊れていて読めない定義があるとき
+ * @throws YAML として読めないか、参照の値が文字列でないか、参照の場所か決められない定義があるとき
  */
 export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
   const refs = new Map<string, ImageRef>();
   for (const target of targets) {
-    const { matches, brokenAt } = target.read(target.file.read());
-    if (brokenAt !== undefined) {
-      throw new Error(
-        `${target.file.place}:${brokenAt}: YAML として読めないか、参照の値が文字列でないため、参照を集められません`,
-      );
+    const { matches, broken } = target.read(target.file.read());
+    if (broken !== undefined) {
+      throw new Error(`${target.file.place}:${broken.line}: ${broken.reason}`);
     }
     for (const match of matches) {
       const ref = parseRef(groupAt(match, 2));
@@ -301,7 +251,10 @@ export function unparsedReferences(data: string, target: PinTarget): UnparsedRef
  * @returns 読んだ参照
  */
 function readCompose(data: string): PinReading {
-  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), "");
+  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), {
+    scheme: "",
+    misplaced: MISPLACED_IMAGE,
+  });
 }
 
 /**
@@ -315,8 +268,24 @@ function readWorkflow(data: string): PinReading {
     ({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME),
   );
 
-  return readYamlReferences(data, usesDockerPattern(), references, DOCKER_SCHEME);
+  return readYamlReferences(data, usesDockerPattern(), references, {
+    scheme: DOCKER_SCHEME,
+    misplaced: MISPLACED_USES,
+  });
 }
+
+/** YAML に書く参照の、書き方ごとの違い。 */
+type YamlNotation = {
+  /** 値のうち、パターンの第 2 群より前に付く部分。 */
+  readonly scheme: string;
+  /** 参照の場所か決められない値への説明と直し方。 */
+  readonly misplaced: string;
+};
+
+const MISPLACED_IMAGE = misplacedAdvice("image", "scripts/images-pin/compose-places.ts");
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+const UNREADABLE =
+  "YAML として読めないか、参照の値が文字列でないため、参照を集められません。書き方を直してください";
 
 /**
  * YAML として読んだ参照から、書き換えられるものと、固定できないものを分ける。
@@ -328,25 +297,33 @@ function readWorkflow(data: string): PinReading {
  * @param data - 対象ファイルの内容
  * @param pattern - 参照行のパターン
  * @param references - YAML として読んだ参照
- * @param scheme - 値のうち、パターンの第 2 群より前に付く部分
+ * @param notation - 参照の書き方
  * @returns 読んだ参照
  */
 function readYamlReferences(
   data: string,
   pattern: RegExp,
   references: readonly YamlValue[],
-  scheme: string,
+  notation: YamlNotation,
 ): PinReading {
   const { read, unread } = readReferences(data, pattern, references, (match) => {
     const reference = groupAt(match, 2);
 
-    return parseRef(reference) === null ? undefined : `${scheme}${reference}`;
+    return parseRef(reference) === null ? undefined : `${notation.scheme}${reference}`;
   });
+
+  const broken = references.find(({ misplaced, value }) => misplaced || value === undefined);
 
   return {
     matches: read,
-    unparsed: unread.map(({ line }) => ({ line, advice: undefined })),
-    brokenAt: references.find(({ value }) => value === undefined)?.line,
+    unparsed: unread.map(({ line, misplaced }) => ({
+      line,
+      advice: misplaced ? notation.misplaced : undefined,
+    })),
+    broken: broken && {
+      line: broken.line,
+      reason: broken.misplaced ? notation.misplaced : UNREADABLE,
+    },
   };
 }
 
