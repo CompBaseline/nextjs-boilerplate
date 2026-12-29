@@ -261,6 +261,18 @@ describe("useInfiniteProducts", () => {
     expect(loadedCountInUrl()).toBe("48");
   });
 
+  it("読めない件数を持つ URL で読み進めたら、ほかの条件を残して件数だけを書き直す", async () => {
+    window.history.replaceState(null, "", `/products?keyword=lamp&${COUNT_KEY}=999`);
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} query={{ keyword: "lamp" }} />);
+
+    seeSentinel(true);
+    await screen.findByText("スタンドライト");
+
+    await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
+    expect(new URL(window.location.href).searchParams.get("keyword")).toBe("lamp");
+  });
+
   it("上限を超えて読み進めても URL へは上限までしか書かない", async () => {
     const names = Array.from({ length: PRODUCT_LIST_MAX_ITEMS }, (_, index) => `商品 ${index}`);
 
