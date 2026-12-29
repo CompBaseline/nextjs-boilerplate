@@ -2,10 +2,9 @@
 
 import { useCallback, useLayoutEffect, useState } from "react";
 import { useWatch } from "react-hook-form";
-
+import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
-import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
 import type { WizardSteps } from "@/components/patterns/wizard-form/wizard-form";
 import { WizardForm } from "@/components/patterns/wizard-form/wizard-form";
 import { useHeldSubmission } from "@/components/use-held-submission";

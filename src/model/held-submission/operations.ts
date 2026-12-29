@@ -12,7 +12,6 @@ const HELD_OPERATIONS: Readonly<Record<string, HeldOperationRule>> = {
   "inquiry-message": { sender: "member", hasTarget: false },
   "inquiry-reply": { sender: "admin", hasTarget: true },
   "campaign-define": { sender: "admin", hasTarget: false },
-  "product-discontinue": { sender: "admin", hasTarget: true },
   // sample:end
 };
 

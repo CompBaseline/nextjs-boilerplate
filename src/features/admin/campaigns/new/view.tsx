@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState } from "react";
-
+import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
 import { Button } from "@/components/design-system/action/button/button";
-import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";

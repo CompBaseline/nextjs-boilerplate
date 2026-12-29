@@ -11,13 +11,13 @@ import {
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
+import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
 import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
-import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { useViewerValue } from "@/components/viewer-boundary";
 import {
