@@ -184,9 +184,9 @@ jobs:
       # `results`: the raw triplets as they were written, so the `vrt-diff` artifact has the same
       # shape however many shards wrote it.
       # `logs`: concatenated by `vrt` in shard order. The tail explains a comparison that broke off
-      # without a report. The gate line goes ahead of it: after a comparison that line is far above
-      # the tail, and `vrt` reads it to say what was skipped. The log is written first, so the
-      # artifact is never empty.
+      # without a report. It is written first, so the artifact is never empty.
+      # `gates`: whether this shard compared or skipped. `vrt` cannot read that from the tail, because
+      # a comparison leaves the line far above it.
       - name: Gather what this shard hands over
         id: gather
         if: always()
@@ -194,15 +194,14 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           STATUS: ${{ steps.vrt.outputs.status }}
+          GATE: ${{ steps.vrt.outputs.gate }}
           HANDOVER: ${{ runner.temp }}/vrt-shard
         run: |
           set -euo pipefail
 
-          mkdir -p "${HANDOVER}/logs"
-          {
-            grep -x 'vrt-gate: .*' /tmp/vrt-full.log || true
-            tail -n 60 /tmp/vrt-full.log || true
-          } > "${HANDOVER}/logs/shard-${SHARD}.log"
+          mkdir -p "${HANDOVER}/logs" "${HANDOVER}/gates"
+          { tail -n 60 /tmp/vrt-full.log || true; } > "${HANDOVER}/logs/shard-${SHARD}.log"
+          printf '%s\n' "${GATE}" > "${HANDOVER}/gates/shard-${SHARD}"
 
           [ ! -d blob-report ] || cp -R blob-report "${HANDOVER}/blob"
           if [ "${STATUS}" = 'failure' ] && [ -d tmp/vrt/results ]; then
@@ -315,7 +314,7 @@ jobs:
         continue-on-error: true
         run: pnpm exec playwright merge-reports --config playwright.config.ts tmp/vrt/blob
 
-      # Read back from the logs rather than from a matrix job output. A matrix reports one
+      # Read back from files rather than from a matrix job output. A matrix reports one
       # output for the whole job and which entry wrote it is not defined; the shards all
       # decide the same thing, but "all agree" is not a reason to read an undefined one.
       - name: Decide what to report
@@ -338,11 +337,10 @@ jobs:
 
           echo 'status=success' >> "$GITHUB_OUTPUT"
 
-          # Every machine writes one of these lines, so "skipped" is only true when none of
+          # Every machine hands over one of these words, so "skipped" is only true when none of
           # them ran. Reading a single `skip` as the whole verdict would report a comparison
           # that did happen as one that was skipped.
-          if grep -qx 'vrt-gate: skip' /tmp/vrt-comment/vrt.log \
-            && ! grep -qx 'vrt-gate: run' /tmp/vrt-comment/vrt.log; then
+          if grep -qsx 'skip' tmp/vrt/gates/* && ! grep -qsx 'run' tmp/vrt/gates/*; then
             echo 'title=## ✅ VRT: PASS (inputs unchanged, comparison skipped)' >> "$GITHUB_OUTPUT"
           else
             echo 'title=## ✅ VRT: PASS (no visual change)' >> "$GITHUB_OUTPUT"

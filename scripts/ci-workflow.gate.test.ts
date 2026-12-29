@@ -962,29 +962,31 @@ describe("呼ばれる側の workflow", () => {
   });
 
   it.each([
-    ["shard が落ちれば、比較を省いていても失敗", "failure", "vrt-gate: skip", "failure", "FAIL"],
+    ["shard が落ちれば、比較を省いていても失敗", "failure", ["skip"], "failure", "FAIL"],
     [
       "全部の shard が省けば、省いたと書いて成功",
       "success",
-      "vrt-gate: skip",
+      ["skip", "skip"],
       "success",
       "skipped",
     ],
     [
       "1 つでも比べていれば、違いが無いと書いて成功",
       "success",
-      "vrt-gate: skip\nvrt-gate: run",
+      ["run", "skip"],
       "success",
       "no visual change",
     ],
-  ])("vrt は、%sにする", (_name, shards, log, status, title) => {
+  ])("vrt は、%sにする", (_name, shards, gates, status, title) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
     const collecting = job(calledBy(job(ci, "vrt")), "vrt");
     const deciding = step("verdict", collecting);
     const output = join(room, "output");
-    mkdirSync(join(room, "tmp/vrt/logs"), { recursive: true });
-    writeFileSync(join(room, "tmp/vrt/logs/1.log"), `${log}\n`);
+    mkdirSync(join(room, "tmp/vrt/gates"), { recursive: true });
+    for (const [index, gate] of gates.entries()) {
+      writeFileSync(join(room, `tmp/vrt/gates/shard-${index + 1}`), `${gate}\n`);
+    }
 
     const ended = spawnSync(
       "bash",
@@ -1015,14 +1017,14 @@ describe("呼ばれる側の workflow", () => {
     {
       status: "failure",
       written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
-      handed: ["blob/report-2.zip", "logs/shard-2.log", "results/story/diff.png"],
+      handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log", "results/story/diff.png"],
     },
     {
       status: "success",
       written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
-      handed: ["blob/report-2.zip", "logs/shard-2.log"],
+      handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log"],
     },
-    { status: "", written: [], handed: ["logs/shard-2.log"] },
+    { status: "", written: [], handed: ["gates/shard-2", "logs/shard-2.log"] },
   ])("vrt の台は、結論が「$status」なら $handed を渡す", ({ status, written, handed }) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-shard-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
@@ -1031,10 +1033,7 @@ describe("呼ばれる側の workflow", () => {
       mkdirSync(dirname(join(room, path)), { recursive: true });
       writeFileSync(join(room, path), path);
     }
-    const tail = Array.from({ length: 60 }, (_, index) => `${index + 1} 行目`).join("\n");
-    if (written.length > 0) {
-      writeFileSync(join(room, "full.log"), `準備\nvrt-gate: run\n比較の始まり\n${tail}\n`);
-    }
+    if (written.length > 0) writeFileSync(join(room, "full.log"), "最後の行\n");
 
     const ended = spawnSync(
       "bash",
@@ -1046,6 +1045,7 @@ describe("呼ばれる側の workflow", () => {
           PATH: "/usr/bin:/bin",
           SHARD: "2",
           STATUS: status,
+          GATE: "run",
           HANDOVER: join(room, "handover"),
         },
       },
@@ -1065,8 +1065,9 @@ describe("呼ばれる側の workflow", () => {
       }
     }
     expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
-      written.length > 0 ? `vrt-gate: run\n${tail}\n` : "",
+      written.length > 0 ? "最後の行\n" : "",
     );
+    expect(readFileSync(join(room, "handover/gates/shard-2"), "utf8")).toBe("run\n");
   });
 
   it("vrt の台は、通っても落ちても 1 つの成果物で渡し、集める job はそれを読む場所へ戻す", () => {
@@ -1084,6 +1085,7 @@ describe("呼ばれる側の workflow", () => {
       env: {
         SHARD: `\${{ matrix.shard }}`,
         STATUS: `\${{ steps.vrt.outputs.status }}`,
+        GATE: `\${{ steps.vrt.outputs.gate }}`,
         HANDOVER: `\${{ runner.temp }}/vrt-shard`,
       },
     });
