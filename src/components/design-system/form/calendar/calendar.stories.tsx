@@ -62,3 +62,18 @@ export const DisabledDates: Story = {
     />
   ),
 };
+
+/**
+ * 前後どちらの月へも送れない場合。範囲はこの component が決めず、`startMonth` と `endMonth` として
+ * 呼び出し元が渡す。
+ */
+export const SingleMonthRange: Story = {
+  render: () => (
+    <Calendar
+      defaultMonth={initialDate}
+      endMonth={initialDate}
+      mode="single"
+      startMonth={initialDate}
+    />
+  ),
+};
