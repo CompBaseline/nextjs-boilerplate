@@ -276,8 +276,8 @@ const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_T
  * 後段へ渡す要求から、ブラウザから読める乱数の cookie を外す。
  *
  * @remarks
- * Next.js の `cookies()` は、要求に載っていた cookie を先に並べ、書いた値をその場所に入れて応答へ載せます。
- * 乱数の cookie が要求に残っていると、session の cookie より先に返ることがあります。外せば、書いた順に返ります。
+ * Next.js の `cookies()` は、書き換えた cookie を、要求に載っていた位置のまま応答へ並べます。乱数の cookie が
+ * 要求に残っていると、session の cookie より先に返ることがあります。外せば、後から書く乱数は最後に並びます。
  *
  * ほかの cookie は、値を読み直さずに文字のまま残します。
  *

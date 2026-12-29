@@ -525,7 +525,7 @@ describe("storeSession", () => {
     expect(values[1]).not.toBe(values[0]);
   });
 
-  it("session の cookie が先に替わるように書く", async () => {
+  it("session の cookie を、乱数の cookie より先に書く", async () => {
     await storeSession(record);
 
     expect(writtenOrder()).toEqual(["auth_session", "auth_turn", "auth_last_turn"]);
@@ -607,7 +607,7 @@ describe("storeSession", () => {
       expectReplacedWithSession();
     });
 
-    it("登録の参照と session の cookie が先に替わるように書く", async () => {
+    it("登録の参照と session の cookie を、乱数の cookie より先に書く", async () => {
       await storeSession({ ...record, session: { ...pending, registration: "eligible" } });
 
       expect(writtenOrder()).toEqual([
@@ -743,7 +743,7 @@ describe("signOut", () => {
     expectReplacedOnDiscard();
   });
 
-  it("登録の参照と session の cookie が先に替わるように書く", async () => {
+  it("登録の参照と session の cookie を、乱数の cookie より先に書く", async () => {
     await signOut();
 
     expect(writtenOrder()).toEqual([
@@ -987,7 +987,7 @@ describe("activateRegistrationSession", () => {
     expectReplacedWithSession();
   });
 
-  it("session の cookie が先に替わるように書く", async () => {
+  it("session の cookie を、乱数の cookie より先に書く", async () => {
     await activateRegistrationSession("attempt-1", SESSION_ROLE.user);
 
     expect(writtenOrder()).toEqual(["auth_session", "auth_turn", "auth_last_turn"]);
@@ -1097,7 +1097,7 @@ describe("clearSession", () => {
       expectReplacedOnDiscard();
     },
   );
-  it("登録の参照と session の cookie が先に替わるように書く", async () => {
+  it("登録の参照と session の cookie を、乱数の cookie より先に書く", async () => {
     await clearSession();
 
     expect(writtenOrder()).toEqual([
@@ -1190,7 +1190,7 @@ describe("prepareBrowserAttempt", () => {
 
     expectReplacedOnDiscard();
   });
-  it("ログインの試行と session の cookie が先に替わるように書く", async () => {
+  it("ログインの試行と session の cookie を、乱数の cookie より先に書く", async () => {
     await prepareBrowserAttempt();
 
     expect(writtenOrder()).toEqual(["auth_browser", "auth_session", "auth_turn", "auth_last_turn"]);
@@ -1289,7 +1289,7 @@ describe("storeBoundSession", () => {
     expectReplacedWithSession();
   });
 
-  it("session の cookie が先に替わるように書く", async () => {
+  it("session の cookie を、乱数の cookie より先に書く", async () => {
     await storeBoundSession(record, beginLocal(), "running");
 
     expect(writtenOrder()).toEqual(["auth_session", "auth_turn", "auth_last_turn"]);
@@ -1368,7 +1368,7 @@ describe("discardBrowserSession", () => {
     expectReplacedOnDiscard();
   });
   // sample:begin
-  it("登録の参照、認可要求、session の cookie が先に替わるように書く", async () => {
+  it("登録の参照、認可要求、session の cookie を、乱数の cookie より先に書く", async () => {
     await discardBrowserSession(beginLocal().generation);
 
     expect(writtenOrder()).toEqual([

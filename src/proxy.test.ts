@@ -93,7 +93,7 @@ function carrying(cookie: string, path = "/help", init: RequestInit = {}): NextR
 /** 後段へ渡る要求のヘッダー。proxy が書き換えなければ、受け取ったもの。 */
 function handedOn(received: NextRequest, response: Response): Headers {
   const overridden = response.headers.get("x-middleware-override-headers");
-  if (overridden === null) return received.headers;
+  if (!overridden) return received.headers;
 
   return new Headers(
     overridden
@@ -243,7 +243,10 @@ describe("proxy", () => {
   it.each<{ title: string; path: string; init: RequestInit }>([
     { title: "保護されていない画面", path: "/help", init: {} },
     { title: "保護された画面", path: "/account", init: {} },
-    { title: "認証の経路", path: "/api/auth/logout", init: { method: "POST" } },
+    { title: "ログインの開始", path: "/api/auth/login", init: {} },
+    { title: "ログインの完了", path: "/api/auth/callback", init: {} },
+    { title: "フォームで届くログインの完了", path: "/api/auth/callback", init: { method: "POST" } },
+    { title: "ログアウト", path: "/api/auth/logout", init: { method: "POST" } },
     {
       title: "Server Action",
       path: "/account",
@@ -268,7 +271,7 @@ describe("proxy", () => {
   // sample:begin
   it("登録用セッションで開く登録画面へ渡す要求からも、乱数の cookie だけを外す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: null });
-    const received = carrying("auth_turn=t; auth_session=pending", "/onboarding");
+    const received = carrying("auth_turn=t; auth_session=pending; auth_last_turn=t", "/onboarding");
 
     const response = await proxy(received);
 
@@ -279,7 +282,7 @@ describe("proxy", () => {
 
   it("停止画面へ差し替える要求からも、乱数の cookie だけを外す", async () => {
     maintenance.isStopped = true;
-    const received = carrying("auth_turn=t; auth_session=sealed");
+    const received = carrying("auth_turn=t; auth_session=sealed; auth_last_turn=t");
 
     const response = await proxy(received);
 
@@ -289,13 +292,13 @@ describe("proxy", () => {
 
   it("ほかの cookie は、似た名前、同じ名前の重なり、値の記号も含めて文字のまま残す", async () => {
     const received = carrying(
-      'auth_session=a.b=c==; auth_turn=1;auth_turn=2; my_auth_turn=k; auth_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; auth_turn; flag; auth_last_turn=t; note=auth_turn=1',
+      'auth_session=a.b=c==; auth_turn=1;auth_turn=2; my_auth_turn=k; auth_turn_x=k; my_auth_last_turn=k; auth_last_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; auth_turn; flag; auth_last_turn=t; note=auth_turn=1',
     );
 
     const response = await proxy(received);
 
     expect(handedOn(received, response).get("cookie")).toBe(
-      'auth_session=a.b=c==; my_auth_turn=k; auth_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; flag; note=auth_turn=1',
+      'auth_session=a.b=c==; my_auth_turn=k; auth_turn_x=k; my_auth_last_turn=k; auth_last_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; flag; note=auth_turn=1',
     );
   });
 
@@ -313,7 +316,9 @@ describe("proxy", () => {
   });
 
   it("乱数の cookie しか無ければ、cookie のヘッダーごと外す", async () => {
-    const received = carrying("auth_turn=t; auth_last_turn=t");
+    const received = carrying("auth_turn=t; auth_last_turn=t", "/help", {
+      headers: { host: "localhost:3000" },
+    });
 
     expect(handedOn(received, await proxy(received)).has("cookie")).toBe(false);
   });
@@ -337,24 +342,27 @@ describe("proxy", () => {
       cookie: "auth_turn=t; auth_last_turn=t; auth_session=sealed",
       signsOut: true,
     },
-  ])("$title の応答は、session cookie を先に返す", async ({ cookie, signsOut }) => {
-    const received = carrying(cookie);
-    const headers = handedOn(received, await proxy(received));
-    const store = MutableRequestCookiesAdapter.wrap(new RequestCookies(headers));
-    const sent = new Headers();
+  ])(
+    "$title の要求が載せる cookie から始めて、session cookie を先に並べる",
+    async ({ cookie, signsOut }) => {
+      const received = carrying(cookie);
+      const headers = handedOn(received, await proxy(received));
+      const store = MutableRequestCookiesAdapter.wrap(new RequestCookies(headers));
+      const sent = new Headers();
 
-    if (signsOut) store.delete("auth_session");
-    else store.set("auth_session", "sealed");
-    store.set("auth_turn", "next");
-    store.set("auth_last_turn", "next");
-    appendMutableCookies(sent, store);
+      if (signsOut) store.delete("auth_session");
+      else store.set("auth_session", "sealed");
+      store.set("auth_turn", "next");
+      store.set("auth_last_turn", "next");
+      appendMutableCookies(sent, store);
 
-    expect(sent.getSetCookie().map((line) => line.split("=")[0])).toEqual([
-      "auth_session",
-      "auth_turn",
-      "auth_last_turn",
-    ]);
-  });
+      expect(sent.getSetCookie().map((line) => line.split("=")[0])).toEqual([
+        "auth_session",
+        "auth_turn",
+        "auth_last_turn",
+      ]);
+    },
+  );
 
   it("session cookie を載せた要求の応答は共有キャッシュへ載せない", async () => {
     readOptimisticSession.mockResolvedValue(session);
