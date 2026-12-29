@@ -406,10 +406,10 @@ registry の tag は、同じ名前のまま別の中身を指せます。`image
 ままにしておくと、指し先が差し替わったことに気づかないまま新しい中身を引きます。そこで参照は
 digest へ固定し、`image:tag` → digest の対応を `docker/images-pin.toml` が持ちます。**バージョンの SSOT は
 tag 側**であり、digest ではありません。スキャン対象は `docker-compose*.{yml,yaml}`、
-`docker/<用途>/Dockerfile`、そして `.github/workflows/**` / `.github/actions/**` の
-`uses: docker://<image>:<tag>` です。
+`docker/<用途>/Dockerfile`、`.github/workflows/**` / `.github/actions/**` です。場所ごとの記法は
+`docker/README.md` が持ちます。
 
-最後のものは `uses:` の行ですが参照先は registry なので、SHA ピンを担う actions-pin ではなくこちらが
+`uses: docker://` は `uses:` の行ですが参照先は registry なので、SHA ピンを担う actions-pin ではなくこちらが
 固定します（actions-pin は tag を `git ls-remote` で commit へ解決する機構で、registry には効きません）。
 両機構は同じファイルをスキャンしますが、掴む行は重なりません。
 

@@ -398,9 +398,9 @@ A registry tag can point to different contents under the same name. Leaving `ima
 a tag pulls new contents without noticing that the target was replaced. So references are pinned to
 digests, and the `image:tag` → digest mapping is held by `docker/images-pin.toml`. **The SSOT for the version is the
 tag side**, not the digest. The scan targets are `docker-compose*.{yml,yaml}`,
-`docker/<purpose>/Dockerfile`, and `uses: docker://<image>:<tag>` in `.github/workflows/**` / `.github/actions/**`.
+`docker/<purpose>/Dockerfile`, and `.github/workflows/**` / `.github/actions/**`. `docker/README.md` owns the notation for each location.
 
-The last one is a `uses:` line, but it references a registry, so this mechanism pins it rather than actions-pin, which handles SHA pins
+`uses: docker://` is a `uses:` line, but it references a registry, so this mechanism pins it rather than actions-pin, which handles SHA pins
 (actions-pin resolves tags to commits with `git ls-remote` and has no effect on registries).
 Both mechanisms scan the same files, but the lines they grab do not overlap.
 

@@ -27,7 +27,7 @@ Docker で動かさない（[0006](../docs/adr/0006-no-docker.ja.md)）。無印
 | `docker/<用途>/Dockerfile` | `FROM <image>:<tag>`、先頭の `# syntax=<image>:<tag>` |
 | `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>`、`container` と `services` の `image: <image>:<tag>`、`container: <image>:<tag>`、`runs` の `image: docker://<image>:<tag>` |
 
-3 つ目は GitHub Actions が registry の image を直接実行するステップの記法で、`uses:` の行ではあるが
+3 つ目の `uses: docker://` は、GitHub Actions が registry の image を直接実行するステップの記法で、`uses:` の行ではあるが
 参照先は GitHub のリポジトリではない。SHA 固定を担う actions-pin は tag を `git ls-remote` で
 commit へ解決する機構なので registry には効かず、digest を扱うこちらが持つ（[0072](../docs/adr/0072-ci-configuration.ja.md)）。
 **tag は必須**で、省略すると `:latest` を指してしまうため取りこぼしとして落とす。

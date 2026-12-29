@@ -23,7 +23,7 @@ The lockfile's coverage extends beyond this directory. Three places are scanned.
 | `docker/<purpose>/Dockerfile` | `FROM <image>:<tag>`, and a leading `# syntax=<image>:<tag>` |
 | `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>`, `image: <image>:<tag>` under `container` and `services`, `container: <image>:<tag>`, and `image: docker://<image>:<tag>` under `runs` |
 
-The third is the notation for a step in which GitHub Actions runs a registry image directly; it is a `uses:`
+In the third, `uses: docker://` is the notation for a step in which GitHub Actions runs a registry image directly; it is a `uses:`
 line, but what it references is not a GitHub repository. actions-pin, which handles SHA pinning, resolves a
 tag to a commit with `git ls-remote` and so has no effect on a registry; this side, which handles digests,
 owns it ([0072](../docs/adr/0072-ci-configuration.md)). **The tag is required**; omitting it points at
