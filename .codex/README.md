@@ -25,7 +25,7 @@ In a trusted checkout, review and trust the new or changed `PreToolUse` hook in 
 
 The command rules classify out-of-sandbox execution; they do not expand filesystem access inside the sandbox. `rules/routine-approvals.rules` allows Git lookups, option-terminated path operations, worktree listing, and `git worktree add -b` for a new branch. `rules/github.rules` allows ordinary GitHub read commands and prompts for direct `gh api`, GitHub deletions, repository archiving, and workflow disabling. Hooks, fixed-argument scripts, commits, pushes, and direct Make calls require confirmation because prefix rules cannot validate the workdir or all trailing arguments. A direct `make <target>` allowance would also allow appended targets and options. Use `codex execpolicy check` on both allowed and prohibited examples after changing a rule; the checker evaluates the files passed to it, while session trust and managed requirements are separate.
 
-The scripts each validate their whole argument list. `scripts/make-ai.sh` accepts one selected, non-destructive `ai-` check or the `help`, `load-status`, and `base-branch` lookups. `scripts/git-switch-new.sh` accepts a valid feature, bugfix, or hotfix branch and optional start point. `scripts/gh-read.sh` fixes REST requests to GET and rejects sensitive paths and GraphQL mutation terms. See [`CODEX.md`](../CODEX.md) for the execution workflow.
+The scripts each validate their whole argument list. `scripts/make-ai.sh` accepts one selected, non-destructive `ai-` check or the `help`, `load-status`, and `base-branch` lookups. `scripts/git-switch-new.sh` creates feature and bugfix branches from the current release on origin and requires an explicit start point for a hotfix. `scripts/git-switch-work.sh` accepts only existing local feature or bugfix branches. The command rules forbid direct `git switch` and prompt for the two scripts. `scripts/gh-read.sh` fixes REST requests to GET and rejects sensitive paths and GraphQL mutation terms. See [`CODEX.md`](../CODEX.md) for the execution workflow.
 
 ## Closed-loop feedback
 
@@ -36,6 +36,6 @@ Use `make closed-loop-send-dry` to inspect pending observations. The [shared clo
 ## Writing assets
 
 - Add a skill under `skills/<name>/` using a Codex-native workflow and the semantic transfer contract from `sync-ai`. Do not place skills under `.agents/`.
-- Add a role under `agents/` only when a skill needs it. Keep its instructions narrow and read-only; the calling skill owns writes and user decisions.
+- Add a role under `agents/` only when a skill needs it. Keep its instructions narrow and read-only. Subagents inherit the parent session permissions. To enforce local filesystem read-only access, start the parent review session with `sandbox_mode = "read-only"` and `approval_policy = "never"` before delegating. Connected tools retain their own permissions. In a writable session, the role instructions ask reviewers to leave changes to the calling skill.
 - Keep command prohibitions in `rules/` and verify both a prohibited example and an allowed example with Codex's execution-policy checker.
 - Do not put agent tooling on the path of `pnpm build`, `pnpm test`, or required CI checks.
