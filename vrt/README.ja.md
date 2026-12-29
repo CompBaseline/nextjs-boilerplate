@@ -455,6 +455,8 @@ a11y では、壊れた story は待ち合わせが成立せず時間切れに�
 撮る前・axe を掛ける前にそれが 1 つも無いことを確かめ、在れば文言ごと落とす。見なければ境界の画面が
 ベースライン画像として承認され、axe はコンポーネントでなく境界の画面を検査する。
 
+**`play` の例外は、そのどちらにも届かない。** Storybook はその story も最後まで終えるため、操作の途中の画面を見ることになる。撮影も a11y も、この例外を Storybook の channel から読み、在れば文言ごと落とす。
+
 **落ちた story は id で報告へ載る。** test に story の id を注記として付け、承認経路はそれで範囲を絞る。
 見出しの文字列から逆引きさせない。
 
@@ -667,6 +669,7 @@ GitHub App の作成とキーの生成だけは自動化できない（REST に�
 | [`lib/a11y-rules.ts`](lib/a11y-rules.ts) | 検査する範囲（適合目標のタグ）と、無効化する axe のルールの宣言 |
 | [`lib/settle.ts`](lib/settle.ts) | レンダリング・`play`・フォント・DOM の静止を待つ（3 つの spec が共有する） |
 | [`lib/viewport.ts`](lib/viewport.ts) | story が宣言した viewport を読み、その寸法で開き直す |
+| [`lib/play-failure.ts`](lib/play-failure.ts) | `play` が投げた例外を Storybook の channel から読む（撮影と a11y が共有する） |
 | [`lib/themes.ts`](lib/themes.ts) | 在る配色テーマと、そのうち全 story を撮るテーマの宣言 |
 | [`theme-tokens.spec.ts`](theme-tokens.spec.ts) | 配色テーマと系統が面へ効いていることを見る（撮らない側のテーマの受け皿） |
 | [`lib/theme-tokens.ts`](lib/theme-tokens.ts) | 生成した CSS から意味トークンの名前を取り出す |

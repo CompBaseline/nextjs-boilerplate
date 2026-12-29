@@ -459,6 +459,8 @@ leak to the page. **So the boundary's screen itself is checked too.** The bounda
 confirm, before capturing and before applying axe, that none exists, and if one does they fail with its message. Without this, the boundary's screen would be
 approved as a baseline image, and axe would check the boundary's screen instead of the component.
 
+**An exception thrown by `play` reaches neither of them.** Storybook still finishes such a story, so what gets checked would be the screen in the middle of the interaction. Both capture and a11y read that exception from Storybook's channel, and if there is one they fail with its message.
+
 **A failed story is reported by id.** The test is annotated with the story id, and the approval path narrows the scope with it.
 It is never looked up in reverse from the title string.
 
@@ -668,6 +670,7 @@ Running it when already wired re-points it. Moving organisations or renaming the
 | [`lib/a11y-rules.ts`](lib/a11y-rules.ts) | Declarations of the scope checked (conformance target tags) and of disabled axe rules |
 | [`lib/settle.ts`](lib/settle.ts) | Waits for rendering, `play`, fonts and DOM stillness (shared by the three specs) |
 | [`lib/viewport.ts`](lib/viewport.ts) | Reads the viewport a story declared and reopens at those dimensions |
+| [`lib/play-failure.ts`](lib/play-failure.ts) | Reads the exception `play` threw from Storybook's channel (shared by capture and a11y) |
 | [`lib/themes.ts`](lib/themes.ts) | Declares the color themes that exist and which of them every story is captured in |
 | [`theme-tokens.spec.ts`](theme-tokens.spec.ts) | Checks that color themes and families take effect on surfaces (the catch for the theme not captured) |
 | [`lib/theme-tokens.ts`](lib/theme-tokens.ts) | Extracts semantic token names from the generated CSS |

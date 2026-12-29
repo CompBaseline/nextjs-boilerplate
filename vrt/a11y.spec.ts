@@ -5,6 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect } from "@playwright/test";
 import { assertDeclaredStoriesExist, CONFORMANCE_TAGS, disabledRuleIds } from "./lib/a11y-rules";
 import { EXCLUDED_STORIES } from "./lib/excluded-stories";
+import { readPlayFailures } from "./lib/play-failure";
 import { settle } from "./lib/settle";
 import { createStaticServer } from "./lib/static-server";
 import { excludeDeclared, parseStoryIndex, selectStories, storyURL } from "./lib/story-index";
@@ -71,6 +72,8 @@ for (const story of stories) {
     expect(crashes.map((crash) => crash.message)).toEqual([]);
     // 境界が受け止めた例外は `pageerror` へ届かない。見逃すと axe が部品でなく境界の画面を検査する。
     expect(await page.locator("[data-story-error]").allTextContents()).toEqual([]);
+    // `play` の例外はどちらにも届かず、見逃すと axe が操作の途中の画面を検査する。
+    expect(await readPlayFailures(page)).toEqual([]);
 
     const { violations } = await new AxeBuilder({ page })
       .withTags([...CONFORMANCE_TAGS])
