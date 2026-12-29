@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import { IDEMPOTENCY_KEY_FIELD } from "../idempotency-key";
+import { VIEWER_FIELD } from "../viewer";
+import { formDataOf, HELD_SEAL_FIELD, heldTextOf, readHeldSeal, toHeldFormData } from "./held-form";
+import type { HeldContent } from "./held-value";
+
+const CONTENT: HeldContent = [
+  ["body", "本文"],
+  ["tags", ["a", "b"]],
+];
+
+describe("formDataOf", () => {
+  // ----- 正常系 -----
+  it("値の並びは、同じ名前の項目を並べて載せる", () => {
+    const formData = formDataOf(CONTENT);
+
+    expect(formData.get("body")).toBe("本文");
+    expect(formData.getAll("tags")).toStrictEqual(["a", "b"]);
+  });
+});
+
+describe("toHeldFormData", () => {
+  // ----- 正常系 -----
+  it("内容に、キー、封、画面を開いた人、控えに入れない値を足す", () => {
+    const formData = toHeldFormData({ key: "key", content: CONTENT, seal: "seal" }, "viewer", {
+      returnUrl: "/mypage",
+    });
+
+    expect([...formData.entries()]).toStrictEqual([
+      ["body", "本文"],
+      ["tags", "a"],
+      ["tags", "b"],
+      ["returnUrl", "/mypage"],
+      [VIEWER_FIELD, "viewer"],
+      [IDEMPOTENCY_KEY_FIELD, "key"],
+      [HELD_SEAL_FIELD, "seal"],
+    ]);
+  });
+
+  // ----- 異常系 -----
+  it("内容にキー、封、人と同じ名前の項目があっても、この送信の値にする", () => {
+    const content: HeldContent = [
+      [VIEWER_FIELD, "x"],
+      [IDEMPOTENCY_KEY_FIELD, "x"],
+      [HELD_SEAL_FIELD, "x"],
+    ];
+
+    const formData = toHeldFormData({ key: "key", content, seal: "seal" }, "viewer");
+
+    expect(formData.getAll(VIEWER_FIELD)).toStrictEqual(["viewer"]);
+    expect(formData.getAll(IDEMPOTENCY_KEY_FIELD)).toStrictEqual(["key"]);
+    expect(formData.getAll(HELD_SEAL_FIELD)).toStrictEqual(["seal"]);
+  });
+});
+
+describe("readHeldSeal", () => {
+  // ----- 正常系 -----
+  it("載っている封を読む", () => {
+    expect(readHeldSeal(formDataOf([[HELD_SEAL_FIELD, "seal"]]))).toBe("seal");
+  });
+
+  // ----- 異常系 -----
+  it("封が無ければ、空文字を返す", () => {
+    expect(readHeldSeal(new FormData())).toBe("");
+  });
+
+  it("封の項目がファイルなら、空文字を返す", () => {
+    const formData = new FormData();
+    formData.set(HELD_SEAL_FIELD, new File(["seal"], "seal.txt"));
+
+    expect(readHeldSeal(formData)).toBe("");
+  });
+});
+
+describe("heldTextOf", () => {
+  // ----- 正常系 -----
+  it("名前の合う欄の文を返す", () => {
+    expect(heldTextOf(CONTENT, "body")).toBe("本文");
+  });
+
+  // ----- 異常系 -----
+  it.each(["missing", "tags"])("欄が無いか、文でなければ（%s）空文字を返す", (name) => {
+    expect(heldTextOf(CONTENT, name)).toBe("");
+  });
+});
