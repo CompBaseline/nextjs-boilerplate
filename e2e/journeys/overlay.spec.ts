@@ -36,7 +36,11 @@ const COUPONS: Screen = { path: "/mypage/coupons", title: "クーポン" };
  * @remarks
  * モックの応答は URL ごとに決まり、条件を付けない一覧は 1 ページで終わります。
  */
-const LIST = "/products?sort=publishedAt";
+const LIST_SEARCH = "minPrice=400";
+const LIST = `/products?${LIST_SEARCH}`;
+
+/** 一覧の最初のページを、画面と同じ件数で読む URL。件数が違うと、モックの応答も変わる。 */
+const FIRST_PAGE = `/api/products?${LIST_SEARCH}&first=24`;
 
 test.use({ viewport: { width: NARROW_WIDTH, height: VIEWPORT_HEIGHT } });
 
@@ -100,8 +104,13 @@ async function untilRouterWrites(page: Page, trigger: () => Promise<void>): Prom
         (original: typeof pushState): typeof pushState =>
         (state, ...rest) => {
           original.call(window.history, state, ...rest);
-          // 描き直しでは、ルーターが state を作り直すので、面の名札が消える。
-          if (state?.["__NA"] === true && state.overlayHistory === undefined) {
+          // 描き直しでは、ルーターが state を作り直すので、面の名札が消える。押した処理の中で URL を
+          // 書き換えるのは画面で、ルーターはその後に書く。
+          if (
+            state?.["__NA"] === true &&
+            state.overlayHistory === undefined &&
+            window.event?.type !== "click"
+          ) {
             Object.assign(window.history, { pushState, replaceState });
             resolve();
           }
@@ -218,10 +227,14 @@ async function readMore(
   prepare?: () => Promise<void>,
 ): Promise<number> {
   const before = loadedCount(page);
+  const { nextCursor } = await (await page.request.get(FIRST_PAGE)).json();
+  expect(nextCursor, "選んだ一覧に続きがありません。続きのある条件を選び直してください").toEqual(
+    expect.any(String),
+  );
 
   await expect(async () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(next.isRequested()).toBe(true);
+    expect(next.isRequested(), "続きがあるのに、末尾まで送っても取りに行きません").toBe(true);
   }).toPass();
   await page.evaluate(() => window.scrollTo(0, 0));
   await prepare?.();
@@ -546,6 +559,142 @@ test("画面が自分で URL に条件を書いた後に、横に並ぶ導線で
   await expectScreen(page, ORIGIN);
 });
 
+test("購入履歴を読み足してから横に並ぶ導線で開き直すと、最初の件数に戻って先頭に着く", async ({
+  page,
+}) => {
+  const entries = page.locator('main a[href^="/purchases/"]').filter({ visible: true });
+  let gate = Promise.withResolvers<void>();
+  await page.route(
+    (url) => url.pathname === "/api/purchases",
+    async (route) => {
+      await gate.promise;
+      await route.continue();
+    },
+  );
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto(ORIGIN.path);
+  await navigate(page, "push", "/purchases");
+  await expect(entries.first()).toBeVisible();
+  const opened = await entries.count();
+  gate.resolve();
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await entries.count()).toBeGreaterThan(opened);
+  }).toPass();
+  // 開き直した一覧が、続きをすぐ読み足すと、最初の件数に戻ったことを見られない。
+  gate = Promise.withResolvers<void>();
+
+  await page
+    .getByRole("navigation", { name: "主要な導線" })
+    .getByRole("link", { name: "購入履歴" })
+    .click();
+
+  await expect(entries).toHaveCount(opened);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  gate.resolve();
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
+test("読み足した購入履歴は、離れて戻る操作で戻ると残り、導線で開くと最初の件数から始まる", async ({
+  page,
+}) => {
+  const entries = page.locator('main a[href^="/purchases/"]').filter({ visible: true });
+  let gate = Promise.withResolvers<void>();
+  await page.route(
+    (url) => url.pathname === "/api/purchases",
+    async (route) => {
+      await gate.promise;
+      await route.continue();
+    },
+  );
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto(ORIGIN.path);
+  await navigate(page, "push", "/purchases");
+  await expect(entries.first()).toBeVisible();
+  const opened = await entries.count();
+  gate.resolve();
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await entries.count()).toBeGreaterThan(opened);
+  }).toPass();
+  gate = Promise.withResolvers<void>();
+
+  await visit(page, MYPAGE);
+  await back(page);
+  await expect.poll(() => entries.count()).toBeGreaterThan(opened);
+
+  await visit(page, MYPAGE);
+  await page
+    .getByRole("navigation", { name: "主要な導線" })
+    .getByRole("link", { name: "購入履歴" })
+    .click();
+  await expect(page).toHaveURL("/purchases");
+  await expect(entries).toHaveCount(opened);
+  gate.resolve();
+});
+
+test("件数の付いた URL で開いた商品の一覧を、横に並ぶ導線で開き直しても、履歴は増えない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto(ORIGIN.path);
+  await navigate(page, "push", "/products?first=48");
+  await expect(page).toHaveURL("/products?first=48");
+  await expect(page.locator('main a[href^="/products/"]').first()).toBeVisible();
+  const length = await page.evaluate(() => window.history.length);
+
+  await untilRouterWrites(page, () =>
+    page
+      .getByRole("navigation", { name: "主要な導線" })
+      .getByRole("link", { name: "商品" })
+      .click(),
+  );
+
+  await expect(page).toHaveURL("/products");
+  expect(await page.evaluate(() => window.history.length)).toBe(length);
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
+test("いま居る画面を開き直しても、まだ送っていない入力は残る", async ({ page }) => {
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto("/products");
+  const keyword = page
+    .getByRole("searchbox", { name: "商品名・説明で探す" })
+    .filter({ visible: true });
+  await keyword.fill("机");
+
+  await untilRouterWrites(page, () =>
+    page
+      .getByRole("navigation", { name: "主要な導線" })
+      .getByRole("link", { name: "商品" })
+      .click(),
+  );
+
+  await expect(keyword).toHaveValue("机");
+});
+
+test("管理画面の一覧でいま居る画面の導線を押すと、面が閉じて先頭に戻る", async ({
+  page,
+  signIn,
+}) => {
+  await signIn("admin");
+  await page.setViewportSize({ width: NARROW_WIDTH, height: 320 });
+  await page.goto("/admin/users");
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  }).toPass();
+  await openMenu(page);
+
+  await untilRouterWrites(page, () => menu(page).getByRole("link", { name: "利用者一覧" }).click());
+
+  await expect(menu(page)).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL("/admin/users");
+});
+
 test("カートの引き出しでいま開いている商品の名前を押すと、引き出しが閉じて先頭に戻る", async ({
   page,
 }) => {
@@ -570,12 +719,20 @@ test("カートの引き出しでいま開いている商品の名前を押す�
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   }).toPass();
+  // 普段の閉じ方では、開く前の位置に戻る。
+  await openDrawer();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await openDrawer();
 
   await untilRouterWrites(page, () => product.click());
 
   await expect(drawer).toBeHidden();
-  // 閉じ終えた後に元の位置へ戻す動きがあれば、ここで先頭から外れる。
+  // 位置を戻す処理は、次の描画の前に行われる。
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(path);
 });
