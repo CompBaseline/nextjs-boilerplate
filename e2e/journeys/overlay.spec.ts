@@ -710,6 +710,8 @@ test("カートの引き出しでいま開いている商品の名前を押す�
   };
   await page.setViewportSize({ width: NARROW_WIDTH, height: 480 });
   await page.goto(ORIGIN.path);
+  await navigate(page, "push", LIST);
+  await expect(page).toHaveURL(LIST);
   await openDrawer();
   const path = (await product.getAttribute("href")) as string;
   await product.click();
