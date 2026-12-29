@@ -82,7 +82,7 @@ describe("readDeclarations", () => {
 
   it("`$$` は 1 組で読み、その後の展開だけを拾う", () => {
     const { expanded } = readDeclarations([
-      "A := $$(X) $$$(Y)\nB := $(shell echo $$(date) #$(Z)) # $(V)",
+      "A := $$(X) $$$(Y) $$(echo # $(V))\nB := $(shell echo $$(date) #$(Z)) # $(V)",
     ]);
 
     expect(expanded.get("A")).toEqual(["Y"]);
