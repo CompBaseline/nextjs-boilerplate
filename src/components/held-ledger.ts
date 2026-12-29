@@ -5,7 +5,7 @@ export type HeldCompletion = {
   readonly pair: string;
 };
 
-/** 見えている画面が、ほかの画面で届いた成立を受ける関数。 */
+/** 離れていない画面が、ほかの画面で届いた成立を受ける関数。 */
 export type ReceiveCompletion = (completion: HeldCompletion) => void;
 
 const settled = new Set<string>();
@@ -31,7 +31,7 @@ export const heldLedger = {
   tell: (seal: string): void => {
     told.add(seal);
   },
-  /** その保存キーを使う画面が見えているあいだ、ほかの画面で届いた成立を受ける。 */
+  /** その保存キーを使う画面で、ほかの画面に届いた成立を受け始める。受けると本人に知らせるので、画面が見えなくなるときは {@link heldLedger.stopReceiving} を呼ぶ。 */
   startReceiving: (heldKey: string, receive: ReceiveCompletion): void => {
     receivers.set(receive, heldKey);
   },
@@ -39,10 +39,10 @@ export const heldLedger = {
   stopReceiving: (receive: ReceiveCompletion): void => {
     receivers.delete(receive);
   },
-  /** 届いた成立を、同じ保存キーを使う、見えているほかの画面へ渡す。どこかが本人に知らせたら、そこで終える。 */
+  /** 届いた成立を、同じ保存キーで受けている、ほかの画面へ渡す。 */
   passOn: (heldKey: string, completion: HeldCompletion, sender: ReceiveCompletion): void => {
     for (const [receive, receivedKey] of [...receivers]) {
-      if (receivedKey === heldKey && receive !== sender && !told.has(completion.seal)) {
+      if (receivedKey === heldKey && receive !== sender) {
         receive(completion);
       }
     }

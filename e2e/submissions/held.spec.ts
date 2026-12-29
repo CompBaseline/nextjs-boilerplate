@@ -13,6 +13,8 @@ const BODY = "前に送った本文です。";
 const CODE = "HELD-2030";
 const EMAIL = "held@example.com";
 const DELIVERED = "前の送信は届いていました";
+// 履歴にも同じ本文が出るので、欄に入った時だけを見分ける。
+const FIELD_MARK = "欄の値: ";
 const UNKNOWN = "結果を確認できませんでした";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -245,18 +247,22 @@ for (const { situation, isReplaced } of [
 
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
     const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<string>();
-    const { promise: delivered, resolve: tellDelivered } = Promise.withResolvers<void>();
+    const {
+      promise: delivered,
+      resolve: tellDelivered,
+      reject: failDelivery,
+    } = Promise.withResolvers<void>();
+    const deliver = async (route: Route) => {
+      const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+      tellAnswer(fetched.then((answer) => answer.text()));
+      const response = await fetched;
+      await released;
+      await route.fulfill({ response });
+      await (await route.request().response())?.finished();
+    };
     await page.route(
       "**/api/submissions/held/open",
-      async (route) => {
-        const fetched = route.fetch({ maxRetries: RESET_RETRIES });
-        tellAnswer(fetched.then((answer) => answer.text()));
-        const response = await fetched;
-        await released;
-        await route.fulfill({ response });
-        await (await route.request().response())?.finished();
-        tellDelivered();
-      },
+      (route) => deliver(route).then(tellDelivered, failDelivery),
       { times: 1 },
     );
     try {
@@ -268,13 +274,13 @@ for (const { situation, isReplaced } of [
       release();
     }
     await delivered;
-    expect(await appearedAfterSettling(page)).toEqual(isReplaced ? [] : [BODY]);
 
     if (isReplaced) {
       await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
-      expect(await appeared(page)).toEqual([]);
+      expect(await appearedAfterSettling(page)).toEqual([]);
     } else {
       await MESSAGE_SCREEN.seesRestored(page);
+      expect(await appearedAfterSettling(page)).toEqual([BODY]);
     }
     expect(Object.keys(await heldItems(page))).toHaveLength(1);
   });
@@ -417,7 +423,7 @@ for (const { situation, isReplaced } of [
   heldTest(
     `答えの来ない送信を残したまま、アプリの中で移り、${situation}`,
     async ({ backend, context, held, signInAs, subject }) => {
-      await watchAppearance(context, [DELIVERED, UNKNOWN]);
+      await watchAppearance(context, [DELIVERED, UNKNOWN, `${FIELD_MARK}${BODY}`]);
       const page = await held.open(MESSAGE_SCREEN);
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<number>();
@@ -463,7 +469,7 @@ for (const { situation, isReplaced } of [
       await expect.poll(() => heldItems(page)).toEqual({});
       const seen = await appearedAfterSettling(page);
       expect(seen).toContain(DELIVERED);
-      if (isReplaced) expect(seen).not.toContain(UNKNOWN);
+      if (isReplaced) expect(seen).toEqual([DELIVERED]);
       const { sent, completed } = await backend.report();
       expect(sent).toHaveLength(1);
       expect(completed).toHaveLength(1);
@@ -629,7 +635,7 @@ async function watchAppearance(
   texts: readonly string[],
 ): Promise<void> {
   await watched.addInitScript(
-    ({ key, texts: sought }) => {
+    ({ key, texts: sought, mark }) => {
       const read = () => {
         const { seen, frames }: { seen: string[]; frames: number } = JSON.parse(
           localStorage.getItem(key) ?? '{"seen":[],"frames":0}',
@@ -637,7 +643,10 @@ async function watchAppearance(
         const fields = [
           ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
         ].filter((field) => field.checkVisibility());
-        const shown = [document.body?.innerText ?? "", ...fields.map(({ value }) => value)];
+        const shown = [
+          document.body?.innerText ?? "",
+          ...fields.map(({ value }) => `${mark}${value}`),
+        ];
         const now = sought.filter(
           (text) => seen.includes(text) || shown.some((each) => each.includes(text)),
         );
@@ -648,7 +657,7 @@ async function watchAppearance(
 
       requestAnimationFrame(read);
     },
-    { key: APPEARED_KEY, texts },
+    { key: APPEARED_KEY, texts, mark: FIELD_MARK },
   );
 }
 

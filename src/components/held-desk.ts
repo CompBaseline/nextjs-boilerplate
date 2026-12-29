@@ -422,12 +422,16 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * 離れた画面に届いた成立を、見えているこの画面で受ける。
+   * ほかの画面に届いた成立を、この画面で受ける。
    *
    * @param completion - 届いた成立
    */
   function receive(completion: HeldCompletion): void {
-    void dispatch({ type: "completed", ...completion, isTold: false });
+    void dispatch({
+      type: "completed",
+      ...completion,
+      isTold: heldLedger.isTold(completion.seal),
+    });
   }
 
   /**

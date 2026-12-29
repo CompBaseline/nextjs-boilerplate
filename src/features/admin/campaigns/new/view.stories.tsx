@@ -477,6 +477,8 @@ export const LateCompletion: Story = {
     const answer = Promise.withResolvers<CreateCampaignState>();
     late.settle = () => answer.resolve(succeededActionState(undefined));
     mocked(args.createAction).mockReturnValue(answer.promise);
+
+    return () => late.settle?.();
   },
   render: (args) => <Reopenable {...args} />,
   globals: { viewport: { value: "desktop", isRotated: false } },
