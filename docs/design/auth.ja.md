@@ -132,7 +132,7 @@ sequenceDiagram
 
 ### `proxy.ts` がエントリポイントで見るもの
 
-前捌きは認可だけをしているのではない。順に、**停止判定**（`APP_MAINTENANCE_MODE`。認可より先に置き、読み取りは停止画面へ rewrite、それ以外は 503）、**origin の判定**（宣言に無い origin からの状態を変える要求は 403。`/api/*` へは宣言した origin に限って CORS を開く）、**認可**、そして応答の前に **`Cache-Control: private, no-store`** を session cookie を載せた要求と cookie を書き換えた応答に一律で付ける。画面や Route Handler ごとに書かないのはこのためである。**後段へ渡す要求からは、`auth_turn` と `auth_last_turn` を外す。** Next.js は要求に載っていた cookie を応答の先に並べるので、残すと `auth_session` より先に返ることがあるためである。このため、サーバーのコードはこの 2 つを読めない。
+前捌きは認可だけをしているのではない。順に、**停止判定**（`APP_MAINTENANCE_MODE`。認可より先に置き、読み取りは停止画面へ rewrite、それ以外は 503）、**origin の判定**（宣言に無い origin からの状態を変える要求は 403。`/api/*` へは宣言した origin に限って CORS を開く）、**認可**、そして応答の前に **`Cache-Control: private, no-store`** を session cookie を載せた要求と cookie を書き換えた応答に一律で付ける。画面や Route Handler ごとに書かないのはこのためである。**後段へ渡す要求からは、`auth_turn` と `auth_last_turn` を外す。** Next.js は書き換えた cookie を、要求に載っていた位置のまま応答に並べるので、残すと `auth_session` より先に返ることがあるためである。このため、proxy より後ろのコードは、ブラウザが送ったこの 2 つの値を読めない。
 
 matcher は `_next/static` / `_next/image` / metadata ファイルを外している。外した経路には `Cache-Control` も届かないので、画像最適化に載るのが公開画像だけであることが前提になる。
 
