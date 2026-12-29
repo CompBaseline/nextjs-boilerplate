@@ -133,7 +133,7 @@ value; served environments leave it unset and run on the real clock.
 
 - the origin of `authorization_endpoint` in the IdP's Discovery document. Without it, sign-in does not start
 - the origin of `end_session_endpoint`. Without it, signing out or closing an account leaves the IdP session
-- every origin the IdP redirects through before it shows a screen. The server cannot detect a missing one: the browser stops the navigation, and nothing is logged
+- every origin the IdP redirects through before it shows a screen. The server cannot detect a missing one: the browser may stop the navigation, and even then nothing is logged
 
 After setting it, sign in and out once in a Chromium-based browser. If the page does not move, the browser console names the origin that was blocked.
 
