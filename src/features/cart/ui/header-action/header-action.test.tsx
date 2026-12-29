@@ -34,8 +34,8 @@ vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
 
 vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery }));
 
-import { diagnose, note } from "@/app/zz-overlay-lab/probe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { diagnose, note, reportTo } from "@/components/overlay-probe.fixture";
 import { mediaBelow } from "@/model/breakpoint";
 import { useCartStore } from "@/stores/cart-store";
 
@@ -65,6 +65,8 @@ useCartStore.subscribe(({ isOpen }) => {
       .join(" < ")}`,
   );
 });
+
+reportTo((text) => process.stdout.write(text));
 
 describe("CartHeaderAction", () => {
   it("脇に常設できる幅では、中身を被せずに要求だけを立てる", async () => {

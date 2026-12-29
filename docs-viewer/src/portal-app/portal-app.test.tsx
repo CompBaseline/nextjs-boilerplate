@@ -6,7 +6,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { diagnose } from "@/app/zz-overlay-lab/probe";
+import { diagnose, reportTo } from "@/components/overlay-probe.fixture";
 
 import type { DocsJson } from "../docs-json/docs-json";
 import { parseMarkdownDocument } from "../markdown/markdown-document";
@@ -106,6 +106,8 @@ afterEach(() => {
 });
 
 afterAll(() => server.close());
+
+reportTo((text) => process.stdout.write(text));
 
 describe("PortalApp", () => {
   // ----- 並べる項目があるとき -----

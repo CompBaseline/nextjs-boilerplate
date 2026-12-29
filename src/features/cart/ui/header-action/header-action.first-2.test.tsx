@@ -33,7 +33,7 @@ vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
 
 vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery }));
 
-import { diagnose, note } from "@/app/zz-overlay-lab/probe";
+import { diagnose, note, reportTo } from "@/components/overlay-probe.fixture";
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART } from "../../cart.fixture";
@@ -62,6 +62,8 @@ useCartStore.subscribe(({ isOpen }) => {
       .join(" < ")}`,
   );
 });
+
+reportTo((text) => process.stdout.write(text));
 
 describe("CartHeaderAction（診断）", () => {
   it(

@@ -13,8 +13,8 @@ import {
 } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-import { diagnose, snapshot } from "@/app/zz-overlay-lab/probe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { diagnose, reportTo, snapshot } from "@/components/overlay-probe.fixture";
 import {
   openedWith,
   recordedActions,
@@ -127,6 +127,8 @@ function sent(action: ReturnType<typeof sending>, index: number): FormData {
   if (data === undefined) throw new Error("送信がありません");
   return data;
 }
+
+reportTo((text) => process.stdout.write(text));
 
 describe("BulkIssueView", () => {
   it("受給者を指定する欄を置かず、全利用者へ発行することを示す", () => {

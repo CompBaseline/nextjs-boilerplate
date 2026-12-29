@@ -5,7 +5,7 @@ import { delay, http } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { diagnose, note, snapshot } from "@/app/zz-overlay-lab/probe";
+import { diagnose, note, reportTo, snapshot } from "@/components/overlay-probe.fixture";
 
 import type { DocsJson } from "../docs-json/docs-json";
 import { PortalApp } from "./portal-app";
@@ -35,6 +35,8 @@ const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterAll(() => server.close());
+
+reportTo((text) => process.stdout.write(text));
 
 // 見立てが当たっていれば、待たない件だけ、面が閉じる。
 describe("PortalApp（診断）", () => {

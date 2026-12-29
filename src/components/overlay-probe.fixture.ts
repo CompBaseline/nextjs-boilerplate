@@ -9,6 +9,7 @@ let lines: string[] = [];
 let from = 0;
 let observer: MutationObserver | null = null;
 let isInstalled = false;
+let write: (text: string) => void = () => undefined;
 
 const markOf = () => JSON.stringify(window.history.state?.overlayHistory ?? null);
 
@@ -43,6 +44,11 @@ function record(mutations: readonly MutationRecord[]): void {
 
 const push = (text: string) => lines.push(`${Math.round(performance.now() - from)} ${text}`);
 
+/** 記録の出し先を決める。テストの側が、ログへ書く関数を渡す。 */
+export function reportTo(output: (text: string) => void): void {
+  write = output;
+}
+
 /** 起きたことを 1 行残す。先に、それまでの DOM の変化を書き出す。 */
 export function note(text: string): void {
   record(observer?.takeRecords() ?? []);
@@ -73,13 +79,13 @@ function install(): void {
   isInstalled = true;
 
   for (const name of ["pushState", "replaceState", "go", "back", "forward"] as const) {
-    const original = window.History.prototype[name] as (...args: unknown[]) => void;
+    const original = window.History.prototype[name];
     Object.assign(window.History.prototype, {
       [name](this: History, ...args: unknown[]) {
         note(
           `history.${name} ${name.endsWith("State") ? String(args[2] ?? "") : String(args[0] ?? "")}`,
         );
-        original.apply(this, args);
+        Reflect.apply(original, this, args);
         if (name.endsWith("State")) push(`  名札=${markOf()}`);
       },
     });
@@ -130,7 +136,7 @@ export function diagnose<T extends unknown[]>(
     } finally {
       observer.disconnect();
       observer = null;
-      process.stdout.write(`${lines.map((line) => `[診断] ${name} | ${line}`).join("\n")}\n`);
+      write(`${lines.map((line) => `[診断] ${name} | ${line}`).join("\n")}\n`);
     }
   };
 }
