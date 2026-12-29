@@ -169,13 +169,86 @@ describe("formatReport", () => {
   // ----- 異常系 -----
   it("テストが落ちていないのに実行が失敗したら、判定を持つログを添える", () => {
     const report: VitestReport = { numTotalTests: 3, success: false, testResults: [] };
-    const body = formatReport(
-      summariseOf(report),
-      "ERROR: Coverage for lines (99%) does not meet threshold",
-    );
+    const body = formatReport(summariseOf(report), "Unhandled Rejection");
 
     expect(body).toContain("実行はテスト以外の理由で失敗しています");
-    expect(body).toContain("does not meet threshold");
+    expect(body).toContain("Unhandled Rejection");
+  });
+
+  it("テストが通ってもカバレッジが足りずに落ちたら、足りないファイルと行を述べる", () => {
+    const body = formatReport(summariseOf(PASSING), "記録の末尾", undefined, {
+      exitCode: 2,
+      shortfalls: [
+        { file: "src/a.ts", lines: [4, 5], branches: [], functions: [] },
+        { file: "src/b.ts", lines: [], branches: [9], functions: [] },
+      ],
+    });
+
+    expect(body).toBe(
+      [
+        "テストは全 3 件が通りましたが、**カバレッジがしきい値に届いていません**。足りないのは 2 ファイルです。",
+        "",
+        "- `src/a.ts`: 通っていない行 4-5",
+        "- `src/b.ts`: 通っていない分岐の在る行 9",
+        "",
+        "記録の末尾も添えます。",
+        "",
+        "```text",
+        "記録の末尾",
+        "```",
+      ].join("\n"),
+    );
+  });
+
+  it("落ちた理由がどの記録にも無ければ、分からないと述べて記録の末尾を添える", () => {
+    const body = formatReport(summariseOf(PASSING), "最後の行", undefined, {
+      exitCode: 2,
+      shortfalls: [],
+    });
+
+    expect(body).not.toContain("テストが通りました。");
+    expect(body).toContain("その理由は、この報告からは分かりません");
+    expect(body).toContain("最後の行");
+  });
+
+  it("実行が成功していれば、届いていない行が在っても通ったと述べる", () => {
+    const body = formatReport(summariseOf(PASSING), "記録の末尾", undefined, {
+      exitCode: 0,
+      shortfalls: [{ file: "src/a.ts", lines: [4], branches: [], functions: [] }],
+    });
+
+    expect(body).toBe("全 3 件のテストが通りました。");
+  });
+
+  it("添える記録が長ければ、終わりの側を残して全体の長さを述べる", () => {
+    const tail = `先頭の行\n${"x".repeat(9_000)}\n最後の行`;
+    const body = formatReport(summariseOf(PASSING), tail, undefined, {
+      exitCode: 2,
+      shortfalls: [],
+    });
+
+    expect(body).toContain("最後の行");
+    expect(body).not.toContain("先頭の行");
+    expect(body).toContain(`記録は ${tail.length} 文字あり`);
+  });
+
+  it("足りないファイルが上限を超えたら、総数と載せた数を述べる", () => {
+    const body = formatReport(summariseOf(PASSING), "x".repeat(9_000), 9_000, {
+      exitCode: 2,
+      shortfalls: Array.from({ length: 100 }, (_, index) => ({
+        file: `src/${index}.ts`,
+        lines: [1],
+        branches: [],
+        functions: [],
+      })),
+    });
+    const shown = body.split("\n").filter((line) => line.startsWith("- ")).length;
+
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(100);
+    expect(body).toContain("足りないのは 100 ファイルです");
+    expect(body.length).toBeLessThan(9_000 * 1.1);
+    expect(body).toContain(`以下はそのうち ${shown} ファイルです`);
   });
 
   it("上限に収まるなら全件を出し、全件だと述べる", () => {

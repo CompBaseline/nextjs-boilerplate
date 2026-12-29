@@ -2,10 +2,12 @@
 //
 // 組み立ては [format.ts](format.ts) が持つ。ここが担うのは読み書きと終了コードだけである。
 //
-//   pnpm exec tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場]
+//   pnpm exec tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info]
 //
 // **台の結果の置き場**は分割実行のときだけ渡す。合流した JSON はケースの成否とカバレッジしか持たず、
 // 台がテスト結果の外で落ちたことは現れない（[shard-outcome.ts](shard-outcome.ts)）。
+//
+// **終了コードと lcov.info** は、カバレッジを測る実行のときだけ渡す。しきい値で落ちたことは JSON に現れない。
 //
 // **読めなかったら黙って空にしない。** JSON が無い・壊れている・形が違うのは「失敗が無い」ではなく「何が起きたか
 // 分からない」であり、そのまま緑の報告へ倒すと壊れた瞬間から永久に通る
@@ -13,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { type CoverageShortfall, parseCoverageShortfalls } from "./coverage-shortfall";
 import { codeBlock, formatReport, type Summary, summarise } from "./format";
 import { formatShardOutcomes, parseShardOutcome, type ShardOutcome } from "./shard-outcome";
 
@@ -54,11 +57,11 @@ function resolveInside(candidate: string, sinks: readonly string[] = []): string
   throw new Error(`触ってよい場所の外を指しています: ${candidate}`);
 }
 
-const [, , reportArg, tailArg, outputArg, shardStatusArg] = process.argv;
+const [, , reportArg, tailArg, outputArg, shardStatusArg, exitCodeArg, lcovArg] = process.argv;
 
 if (!reportArg || !tailArg || !outputArg) {
   process.stderr.write(
-    "使い方: tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場]\n",
+    "使い方: tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info]\n",
   );
   process.exit(2);
 }
@@ -103,6 +106,17 @@ const shardOutcomes = ((): readonly ShardOutcome[] => {
   });
 })();
 
+/** 終了コードを渡さない呼び出しは、カバレッジを測っていない。記録が無いときは、不足を述べずに記録の末尾へ任せる。 */
+const shortfalls = ((): readonly CoverageShortfall[] => {
+  if (!lcovArg) return [];
+
+  try {
+    return parseCoverageShortfalls(fs.readFileSync(resolveInside(lcovArg), "utf8"));
+  } catch {
+    return [];
+  }
+})();
+
 const body = ((): string => {
   let raw: string;
   try {
@@ -140,7 +154,10 @@ const body = ((): string => {
     ].join("\n");
   }
 
-  return formatReport(summary, tailLog);
+  return formatReport(summary, tailLog, undefined, {
+    exitCode: Number(exitCodeArg ?? 0),
+    shortfalls,
+  });
 })();
 
 const shardSection = formatShardOutcomes(shardOutcomes, codeBlock);
