@@ -33,7 +33,7 @@
 | 入力 | 出所 | 効く先 |
 | --- | --- | --- |
 | `mediaOrigin` | `MEDIA_ORIGIN` | `img-src` |
-| `authIssuer` | `AUTH_ISSUER` | `form-action`（ログインの form が IdP へリダイレクトされる先） |
+| `idpOrigins` | `AUTH_ISSUER` / `AUTH_IDP_ORIGINS` | `form-action`（ログインとログアウトの form が IdP へリダイレクトされる先） |
 | `apiOrigin` | `APP_API_BASE_URL` | `connect-src`（ブラウザーが backend へ直接開く購読の宛先。往復は BFF を通るので要らない） |
 | `servesOverTls` | `AUTH_REDIRECT_URI` の scheme（`isServedOverTls()`） | HSTS と `upgrade-insecure-requests` を出すか |
 | `development` | `next dev` かどうか（phase） | `script-src` に `'unsafe-eval'` を足すか |

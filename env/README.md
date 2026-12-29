@@ -29,7 +29,7 @@ becomes its listening address.
 
 `next.config.ts` also reads validated values at build time and decides the hosts allowed for `next/image`
 (`MEDIA_ORIGIN`), the origins the served headers allow (`APP_API_BASE_URL` / `MEDIA_ORIGIN` /
-`AUTH_ISSUER` / container ID), whether it is served over https (the scheme of `AUTH_REDIRECT_URI`), and the
+`AUTH_ISSUER` / `AUTH_IDP_ORIGINS` / container ID), whether it is served over https (the scheme of `AUTH_REDIRECT_URI`), and the
 request body limit (`NEXT_PUBLIC_HTTP_MAX_UPLOAD_BYTES`). Pass the same values to `pnpm build` and
 `pnpm start`.
 
@@ -123,10 +123,19 @@ value; served environments leave it unset and run on the real clock.
 | --- | --- | --- | --- | --- |
 | `AUTH_MODE` | Where authorization starts | `idp` / `dev` | `idp` | Code default `idp`. `dev` issues sessions from `/dev/session` without running an IdP. Takes effect only in environments where the development-only endpoints are open (`local` / `ci`) |
 | `AUTH_ISSUER` | OIDC issuer and the base for Discovery | URL | `https://idp.example.com/realms/main` | Required. **The bundled `local` / `ci` point at the development IdP**; replace it with your own IdP first |
+| `AUTH_IDP_ORIGINS` | Origins of the IdP's screens other than the origin of `AUTH_ISSUER` | comma-separated origins | `https://login.example.com` | Optional. Empty means only the origin of `AUTH_ISSUER`. See *When the IdP's screens are on another origin* below. Only `https`; `local` / `ci` also accept `http` on `localhost` and `127.0.0.1`. Paths, `*` and IPv6 addresses are not allowed. Rebuild after changing it |
 | `AUTH_CLIENT_ID` | Public client ID for Authorization Code + PKCE | string | `<public client ID issued by the IdP>` | Required. No client secret needed. The bundled value is registered with the development IdP, so replace it with an ID registered anew with your own IdP |
 | `AUTH_REDIRECT_URI` | OIDC callback URL | URL | `http://localhost:3000/api/auth/callback` | Required. Must exactly match the value registered with the IdP |
 | `AUTH_SCOPES` | Space-delimited scopes for the authorization request | string | `openid profile email api.read api.write` | Required |
 | `AUTH_SESSION_SECRET` | Secret protecting the BFF session cookie | string | `local-development-session-secret-change-before-production` | **Secret management required**. At least 32 characters. The values bundled for `local` / `ci` are in a public repository, so any other environment rejects them at startup |
+
+**When the IdP's screens are on another origin**, list these in `AUTH_IDP_ORIGINS`:
+
+- the origin of `authorization_endpoint` in the IdP's Discovery document. Without it, sign-in does not start
+- the origin of `end_session_endpoint`. Without it, signing out or closing an account leaves the IdP session
+- every origin the IdP redirects through before it shows a screen. The server cannot detect a missing one: the browser stops the navigation, and nothing is logged
+
+After setting it, sign in and out once in a Chromium-based browser. If the page does not move, the browser console names the origin that was blocked.
 
 <!-- sample:begin -->
 
@@ -173,7 +182,7 @@ the values go into the PaaS or a secret store.
 | What | Default | Where to change |
 | --- | --- | --- |
 | API target | `APP_API_BASE_URL` points at the local counterpart | `.env.local` / `.env.ci`, and the settings of served environments. **Also read at build time** (above) |
-| IdP | `AUTH_ISSUER` / `AUTH_CLIENT_ID` point at the development IdP and the client registered there | Same as above. `AUTH_REDIRECT_URI` must exactly match the value registered with the IdP |
+| IdP | `AUTH_ISSUER` / `AUTH_CLIENT_ID` point at the development IdP and the client registered there | Same as above. `AUTH_REDIRECT_URI` must exactly match the value registered with the IdP. If the IdP's screens are on another origin, list it in `AUTH_IDP_ORIGINS` |
 | Session secret | The `local` / `ci` values of `AUTH_SESSION_SECRET` are in a public repository, and other environments reject them at startup | Supply from a secret store for each served environment |
 | Image serving origin | `MEDIA_ORIGIN` points at the local store. **Required even while no image is placed**; this value alone decides the hosts allowed for `next/image` and CSP's `img-src` | Same as above |
 | Telemetry destination | `OTEL_EXPORTER_OTLP_ENDPOINT` points at the local collector, `OBS_SERVICE_NAME` at the default service name | To your destination, and a name that does not collide with the counterpart service |
