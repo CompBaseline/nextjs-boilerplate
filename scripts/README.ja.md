@@ -105,7 +105,7 @@ GitHub 上の公開の面か」であって、モジュールの置き場では�
   [`lib/shard-completeness.ts`](lib/shard-completeness.ts) が判定を持ち、名前から台数を読む綴りは
   名前を付けた側が持つ —— 綴りを共有側が覚えると、名前の付け方を変えたときに黙って古びる。
 - **同じファイルを 2 通りに読まない。** frontmatter・`mise.toml` の pin・workflow 定義・composite
-  action の定義・`git diff --numstat`・YAML のブロックスカラーは読み手が複数あるので、読み方は
+  action の定義・`git diff --numstat`・YAML のキーに書かれた値は読み手が複数あるので、読み方は
   `lib/` の 1 箇所が持つ。2 通りの読み方が並ぶと、片方だけが書式に追従できなくなり、追従できない
   側の検査だけが黙って壊れる。
 - **追従する相手が違うものは、別のモジュールに分ける。** TypeScript の字句構文を追うスキャン
