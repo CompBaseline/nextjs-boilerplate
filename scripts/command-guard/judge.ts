@@ -37,12 +37,34 @@ const SHORT_FLAG = /^-[^-\s]+$/;
 const HEREDOC_BODY = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1\n((?:(?!\2$)[^\n]*\n)*)\2$/gm;
 
 /** 標準入力か引数の文を、コマンド行として読むコマンドの名前。 */
-const READS_COMMANDS =
-  /^(?:\S*\/)?(?:(?:ba|da|k|mk|z|a|hu|c|tc|fi)?sh|ssh|su|runuser|eval|source|\.)$|^\$\{?(?:SHELL|BASH)\b/;
+const READS_COMMANDS: ReadonlySet<string> = new Set([
+  "sh",
+  "bash",
+  "dash",
+  "ksh",
+  "mksh",
+  "zsh",
+  "ash",
+  "hush",
+  "csh",
+  "tcsh",
+  "fish",
+  "ssh",
+  "su",
+  "runuser",
+  "eval",
+  "source",
+  ".",
+]);
 
-/** シェルを起動する `sudo` / `doas`。包みを剥がすと何も残らないので、剥がす前の綴りに当てる。 */
-const LOGIN_SHELL =
-  /^(?:sudo|doas)\s(?:.*\s)?(?:-[A-Za-z]*[is][A-Za-z]*|--(?:login|shell))(?=\s|$)/;
+/** シェルのパスを持つ変数。 */
+const SHELL_VARIABLE = /^\$\{?(?:SHELL|BASH)\b/;
+
+/** 包みを剥がすと何も残らない `sudo` / `doas`。剥がす前の綴りに当てる。 */
+const PRIVILEGED = /^(?:sudo|doas)\s/;
+
+/** `sudo` / `doas` に、シェルを起動させる指定。 */
+const SHELL_OPTION = /^-(?:(?=[A-Za-z]*$)[A-Za-hj-rt-z]*[is]|-(?:login|shell)$)/;
 
 /** 環境変数の代入 1 語。値は引用や打ち消しを含んでよく、`FOO="a b"` も 1 語として読む。 */
 const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])*`;
@@ -457,7 +479,7 @@ function openingLines(commandLine: string, at: number): readonly string[] {
     start = commandLine.lastIndexOf("\n", start - 2) + 1;
   }
 
-  return [commandLine.slice(line, at), commandLine.slice(start, at).replace(/\\\n/g, "")];
+  return [commandLine.slice(line, at), commandLine.slice(start, at).replaceAll("\\\n", "")];
 }
 
 /**
@@ -470,10 +492,16 @@ function readsCommands(line: string): boolean {
   return splitOutsideQuotes(line).some((segment) => {
     const { stages, unwrapped } = unwrapStages(segment.trim());
 
-    return [...stages, unwrapped].some(
-      (stage) =>
-        LOGIN_SHELL.test(stage) || READS_COMMANDS.test(dequote(stage.replace(/\s[\s\S]*$/, ""))),
-    );
+    return [...stages, unwrapped].some((stage) => {
+      const words = stage.split(/\s+/);
+      const command = dequote(words.slice(0, 1).join(""));
+
+      return (
+        (PRIVILEGED.test(stage) && words.some((word) => SHELL_OPTION.test(word))) ||
+        READS_COMMANDS.has(command.slice(command.lastIndexOf("/") + 1)) ||
+        SHELL_VARIABLE.test(command)
+      );
+    });
   });
 }
 
@@ -492,7 +520,7 @@ function readsCommands(line: string): boolean {
 function executedParts(body: string, quoted: boolean, runs: boolean): readonly string[] {
   if (quoted) return runs ? [body] : [];
 
-  const joined = body.replace(/\\\n/g, "");
+  const joined = body.replaceAll("\\\n", "");
   const start = joined.replace(/\\[\s\S]/g, FILL + FILL).search(/`|\$\(/);
 
   return [
