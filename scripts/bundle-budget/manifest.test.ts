@@ -179,8 +179,8 @@ describe("statsChunks", () => {
     expect(chunks.get("/")).toEqual(["static/chunks/a.js", "static/chunks/b.js"]);
   });
 
-  it("chunk を持たない route も鍵として残す", () => {
-    expect(statsChunks([{ route: "/" }]).get("/")).toEqual([]);
+  it("chunk の並びが無い route を載せず、呼び出し側が和集合へ落ちられる", () => {
+    expect(statsChunks([{ route: "/" }]).has("/")).toBe(false);
   });
 
   it("読めなかった場合は空を返し、呼び出し側が和集合へ落ちられる", () => {
@@ -246,8 +246,12 @@ describe("unmeasurable", () => {
     ]);
   });
 
-  it("初期 JS を 1 つも引けない route を挙げる", () => {
-    const empty = { ...measurable, route: "/about", initial: [] };
+  it("route を 1 つも読めなければ、それを理由に挙げる", () => {
+    expect(unmeasurable([], () => true)).toEqual(["公開 route を 1 つも読めません"]);
+  });
+
+  it.each([[[]], [["static/chunks/a.css"]]])("初期の一式が %j の route を挙げる", (initial) => {
+    const empty = { ...measurable, route: "/about", initial };
 
     expect(unmeasurable([measurable, empty], () => true)).toEqual([
       "/about の初期 JS を 1 つも引けません",

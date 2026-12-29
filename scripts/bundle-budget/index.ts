@@ -192,7 +192,7 @@ function main(): void {
       `❌ base では ${previous.deferredChunkCount} 件あった遅延 chunk を 1 件も引けませんでした。\n` +
         "成果物の形が変わって抽出が効かなくなった可能性があります（scripts/bundle-budget/deferred.ts）。",
     );
-    process.exitCode = 1;
+    process.exitCode = BROKEN;
 
     return;
   }
