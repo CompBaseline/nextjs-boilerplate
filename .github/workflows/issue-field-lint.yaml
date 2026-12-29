@@ -21,10 +21,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   issue-field-lint:
     # Only implementation tasks carry this template. The web form applies the label, but
@@ -34,6 +30,10 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'implementation-task')
       && (contains(github.event.issue.labels.*.name, 'implementation-task')
       || contains(github.event.issue.body, '### 対象 ADR'))
+    # On the job, not the workflow: a run whose job is skipped must not cancel one that checks.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
