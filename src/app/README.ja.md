@@ -52,6 +52,9 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
 - **同意のアイランドの裏へ置くタグマネージャー**（`analytics.tsx`）。コンテナー ID を config から読み、宣言のある
   デプロイでだけ読み込む client component である。`components` に置けない —— `config` を引けないため。
   テストは `component` として扱う
+- **root layout が mount する、預けた送信の島**(`held-submissions.tsx`)。結果が分かるまで送信を預けるために form が使う保存と通信を渡し、
+  どの画面でも、預けた送信のうち消してよい物を尋ねる client component。`components` にも `features` にも置けない —
+  `components` は `adapters`・`capabilities`・`stores` を取れず、消す仕事は、その feature に属さない画面でも要る。テストは `component` として扱う
 
 **レイアウトシェルを通らない画面は、自分で `main` を置く。** route group の外に立つ画面（`not-found.tsx` や
 `dev/` の下）は、route group の layout が置く landmark を持たない。包む物が無いと、支援技術

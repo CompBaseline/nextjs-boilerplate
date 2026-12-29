@@ -302,6 +302,9 @@ cookie がまだ無い session 確立の 1 往復だけは `bearerToken` とい�
 [`client/http/`](client/http) の関数で叩くエンドポイントと、購読が運ぶ本文の形だけです
 （[0039](../../docs/adr/0039-pagination-fetch-boundary.ja.md)）。
 
+`client/http/held-submission.ts` だけは、`client/api/` の外に置く口です。root layout がどの画面でも取り、特定のリソースを指さないので、
+同梱のサンプルを外しても残ります。
+
 - **検証スキーマは手で書きます。** この経路が受け取るのはバックエンドの応答ではなく BFF が組んだ表示用の
   形なので、契約の生成物は形が違って通りません。それでも検証するのは、応答を検証せずに UI へ流さない原則が
   client 側にも等しく効くためです。
