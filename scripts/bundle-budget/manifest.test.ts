@@ -7,6 +7,7 @@ import {
   sharedChunks,
   statsChunks,
   unionByRoute,
+  unmeasurable,
 } from "./manifest";
 
 describe("initialChunks", () => {
@@ -178,9 +179,12 @@ describe("statsChunks", () => {
     expect(chunks.get("/")).toEqual(["static/chunks/a.js", "static/chunks/b.js"]);
   });
 
-  it("chunk を持たない route も鍵として残す", () => {
-    expect(statsChunks([{ route: "/" }]).get("/")).toEqual([]);
-  });
+  it.each([{ route: "/" }, { route: "/", firstLoadChunkPaths: null }])(
+    "chunk の並びが無い %j を載せず、呼び出し側が和集合へ落ちられる",
+    (entry) => {
+      expect(statsChunks([entry]).has("/")).toBe(false);
+    },
+  );
 
   it("読めなかった場合は空を返し、呼び出し側が和集合へ落ちられる", () => {
     expect(statsChunks(undefined).size).toBe(0);
@@ -207,5 +211,53 @@ describe("sharedChunks", () => {
 
   it("route が 1 つも無ければ空を返す", () => {
     expect([...sharedChunks([])]).toEqual([]);
+  });
+});
+
+describe("unmeasurable", () => {
+  const measurable = {
+    route: "/",
+    initial: ["static/chunks/a.js"],
+    deferred: ["static/chunks/b.js"],
+    css: ["static/chunks/c.css"],
+  };
+
+  // ----- 正常系 -----
+  it("名指しされた資材がすべてあり、どの route も初期 JS を持てば、理由は無い", () => {
+    expect(unmeasurable([measurable], () => true)).toEqual([]);
+  });
+
+  it("CSS と遅延 JS を持たない route は測れる", () => {
+    expect(unmeasurable([{ ...measurable, deferred: [], css: [] }], () => true)).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it.each(["static/chunks/a.js", "static/chunks/b.js", "static/chunks/c.css"])(
+    "名指しされた %s が無ければ、その名前を挙げる",
+    (absent) => {
+      expect(unmeasurable([measurable], (chunk) => chunk !== absent)).toEqual([
+        `${absent} が成果物にありません`,
+      ]);
+    },
+  );
+
+  it("複数の route が同じ資材を名指ししても、1 度だけ挙げる", () => {
+    const other = { ...measurable, route: "/about" };
+
+    expect(unmeasurable([measurable, other], (chunk) => !chunk.endsWith("a.js"))).toEqual([
+      "static/chunks/a.js が成果物にありません",
+    ]);
+  });
+
+  it("route を 1 つも読めなければ、それを理由に挙げる", () => {
+    expect(unmeasurable([], () => true)).toEqual(["公開 route を 1 つも読めません"]);
+  });
+
+  it.each([[[]], [["static/chunks/a.css"]]])("初期の一式が %j の route を挙げる", (initial) => {
+    const empty = { ...measurable, route: "/about", initial };
+
+    expect(unmeasurable([measurable, empty], () => true)).toEqual([
+      "/about の初期 JS を 1 つも引けません",
+    ]);
   });
 });

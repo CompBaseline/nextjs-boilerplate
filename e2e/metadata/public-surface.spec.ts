@@ -3,7 +3,7 @@
 //
 // **`e2e/lib/test.ts` の test は使わない。** 理由は同じ節にあるが、ここで開くのは画面ではなく応答
 // なので、見張りも要らない。
-import { expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "@playwright/test";
 
 import {
   findCanonicalHref,
@@ -29,6 +29,33 @@ const PUBLIC_ORIGIN = process.env["E2E_BASE_URL"] ?? "http://127.0.0.1:3000";
  */
 const ENTRY_PATH = "/";
 
+/**
+ * `sitemap.xml` が挙げる URL を読む。
+ *
+ * @remarks
+ * 入口が載っていることを先に確かめます。1 件も読めない `sitemap.xml` は、URL を 1 つずつ見る検査を
+ * 何も見ずに通ります。
+ *
+ * @param request - 応答を取る口
+ * @returns 挙がっている URL。入口を必ず含む
+ */
+async function readSitemapLocations(request: APIRequestContext): Promise<string[]> {
+  const response = await request.get("/sitemap.xml");
+
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("xml");
+
+  const locations = listSitemapLocations(await response.text());
+  const entry = `${PUBLIC_ORIGIN}${ENTRY_PATH}`;
+
+  expect(
+    locations.some((location) => isSameLocation(location, entry)),
+    `sitemap.xml に入口 ${entry} が無い`,
+  ).toBe(true);
+
+  return locations;
+}
+
 test("robots.txt が巡回を許し、サイトマップの場所を知らせる", async ({ request }) => {
   const response = await request.get("/robots.txt");
 
@@ -42,12 +69,7 @@ test("robots.txt が巡回を許し、サイトマップの場所を知らせる
 });
 
 test("sitemap.xml が挙げる URL は、すべて外から見た origin の下にある", async ({ request }) => {
-  const response = await request.get("/sitemap.xml");
-
-  expect(response.status()).toBe(200);
-  expect(response.headers()["content-type"]).toContain("xml");
-
-  for (const location of listSitemapLocations(await response.text())) {
+  for (const location of await readSitemapLocations(request)) {
     expect(location.startsWith(`${PUBLIC_ORIGIN}/`)).toBe(true);
   }
 });
@@ -55,9 +77,7 @@ test("sitemap.xml が挙げる URL は、すべて外から見た origin の下�
 test("sitemap.xml が挙げる URL は実在し、自分を正規 URL として名乗り、索引を断らない", async ({
   request,
 }) => {
-  const locations = listSitemapLocations(await (await request.get("/sitemap.xml")).text());
-
-  for (const location of locations) {
+  for (const location of await readSitemapLocations(request)) {
     const response = await request.get(location);
 
     expect(response.status(), location).toBe(200);

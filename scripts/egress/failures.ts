@@ -1,7 +1,7 @@
 // 書き換えずに止めるべき状態の判定。入口（index.ts）はここが返した文を出し、1 件でもあれば
 // exit 1 にする。
 import type { EgressReport } from "./apply-check.js";
-import { type Declaration, DECLARATION_FILE, orphanJobs, orphanKeys } from "./declaration.js";
+import { DECLARATION_FILE, type Declaration, orphanJobs, orphanKeys } from "./declaration.js";
 
 /**
  * 宣言と workflow の食い違いのうち、apply でも直らないもの。
