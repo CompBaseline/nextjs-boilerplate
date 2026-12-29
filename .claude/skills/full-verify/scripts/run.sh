@@ -105,7 +105,7 @@ log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$
 # --- 主要言語: 拡張子分布から判定 -------------------------------------------
 list_files() {
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" -c core.quotePath=false ls-files -- "$SRC" 2>/dev/null
+    git -C "$REPO_ROOT" ls-files -z -- "$SRC" 2>/dev/null | tr '\0' '\n'
   else
     find "$SRC" -type f \
       -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/vendor/*' \
@@ -309,6 +309,7 @@ enumerate_files() {
     mode="exclude"
   else
     allow="$(code_exts | tr ' ' ',')"
+    [ -n "$allow" ] || return 0
   fi
   # lang モードは find 側で拡張子を絞ると速い
   if [ "$mode" != "exclude" ]; then
@@ -723,7 +724,8 @@ if [ "$PARALLEL" -gt 1 ]; then
          LIMIT_RE CB_FILE CB_FAST_SECS CB_THRESHOLD
   # -u は子へ引き継がれない。付けないと、export の漏れが空の値のまま進む
   printf '%s\0' "${MODULES[@]}" \
-    | xargs -0 -I{} -P "$PARALLEL" bash -uc 'process_module "$@"' _ {}
+    | xargs -0 -n 1 -P "$PARALLEL" bash -uc 'process_module "$@"' _ \
+    || log "並列の子に失敗がある（run.err と _progress.md を参照）"
   write_progress
   if [ -f "$STOP_FLAG" ]; then
     log "並列実行は上限/CB で停止。tmp/reviews/ から再開可能（未完了ユニットのみ再投入で継続）。"

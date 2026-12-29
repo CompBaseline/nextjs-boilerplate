@@ -125,13 +125,13 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
 
   it("ルートのほかにパッケージが 2 つ以上あれば、追跡しているパッケージだけを単位にする", () => {
     const { units } = project(
-      ["package.json", "packages/a/package.json", "packages/日本語/package.json", "src/c/c.ts"],
+      ["package.json", "packages/a/package.json", 'packages/日本語 "b"/package.json', "src/c/c.ts"],
       ["packages/z/package.json"],
     );
 
     expect(units()).toEqual([
       ["packages_a", "packages/a"],
-      ["packages_日本語", "packages/日本語"],
+      ['packages_日本語_"b"', 'packages/日本語 "b"'],
     ]);
   });
 
@@ -141,8 +141,11 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(units()).toEqual([["root", root]]);
   });
 
-  it("ファイルごとの検証で対象が 0 件なら、そう告げて終了コード 2 で終わる", () => {
-    const { status, stderr } = project(["package.json", "src/a.ts"]).run(
+  it.each([
+    ["除いた後に", ["package.json", "src/a.ts"]],
+    ["コードが無く、", ["README.md"]],
+  ])("ファイルごとの検証で%s対象が 0 件なら、そう告げて終了コード 2 で終わる", (_why, tracked) => {
+    const { status, stderr } = project(tracked).run(
       "--detect-only",
       ...["--granularity", "file", "--exclude-path", "src"],
     );
@@ -176,6 +179,7 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(prompts).toEqual([
       expect.stringContaining("tmp/reviews/_structure/modules.txt を Read"),
     ]);
+    expect(prompts.join()).not.toContain("Glob");
     expect(log).toContain("いまのユニットに無い結果 1 件は集約に入れない");
     expect(readFileSync(join(root, "tmp/reviews/_structure/modules.txt"), "utf8")).toBe(
       "src_a\tsrc/a\n",
