@@ -44,7 +44,7 @@ READONLY_TOOLS="Read Grep Glob"
 while [ $# -gt 0 ]; do
   case "$1" in
     --effort|--module-depth|--parallel|--timeout|--granularity|--exclude-ext|--out|--exclude-path)
-      [ $# -ge 2 ] || { echo "$1 には値が要ります" >&2; exit 2; } ;;
+      [[ $# -ge 2 ]] || { echo "$1 には値が要ります" >&2; exit 2; } ;;
   esac
   case "$1" in
     --effort)        EFFORT="$2"; shift 2 ;;
@@ -213,9 +213,9 @@ enumerate_modules() {
       local pkgs=() m
       while IFS= read -r m; do
         m="${m#"$REPO_ROOT"/}"
-        [ "$m" = package.json ] || pkgs+=("$REPO_ROOT/$(dirname "$m")")
+        [[ "$m" = package.json ]] || pkgs+=("$REPO_ROOT/$(dirname "$m")")
       done < <(grep -E '(^|/)package\.json$' "$STRUCT/files.txt")
-      if [ "${#pkgs[@]}" -gt 1 ]; then
+      if [[ "${#pkgs[@]}" -gt 1 ]]; then
         for m in "${pkgs[@]}"; do add_module "$m"; done
         return
       fi
@@ -312,7 +312,7 @@ enumerate_files() {
     mode="exclude"
   else
     allow="$(code_exts | tr ' ' ',')"
-    [ -n "$allow" ] || return 0
+    [[ -n "$allow" ]] || return 0
   fi
   # lang モードは find 側で拡張子を絞ると速い
   if [ "$mode" != "exclude" ]; then
@@ -346,7 +346,7 @@ enumerate_files() {
     fi
   done < <( "${findcmd[@]}" 2>/dev/null | sort -u )
 
-  [ "${#prod[@]}" -gt 0 ] && MODULES+=( "${prod[@]}" )
+  [[ "${#prod[@]}" -gt 0 ]] && MODULES+=( "${prod[@]}" )
   [ "${#tests[@]}" -gt 0 ] && MODULES+=( "${tests[@]}" )
 }
 
@@ -365,7 +365,7 @@ mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
   local name; name="$(printf '%s' "${rel:-root}" | LC_ALL=C tr -c 'A-Za-z0-9.-' '_' | tail -c 80)"
   local hash; hash="$(printf '%s' "$rel" | git hash-object --stdin)" || return 1
-  [ -n "$hash" ] || return 1
+  [[ -n "$hash" ]] || return 1
   printf '%s__%s\n' "$name" "$hash"
 }
 for d in "${MODULES[@]}"; do
@@ -373,7 +373,7 @@ for d in "${MODULES[@]}"; do
   printf '%s\t%s\n' "$id" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
 done
 same_id="$(sort -u "$STRUCT/modules.txt" | cut -f1 | sort | uniq -d)"
-[ -z "$same_id" ] || { echo "違うパスの ID が重なった。どちらかの名前を変えること: $same_id" >&2; exit 2; }
+[[ -z "$same_id" ]] || { echo "違うパスの ID が重なった。どちらかの名前を変えること: $same_id" >&2; exit 2; }
 log "粒度=$GRANULARITY  ユニット数=${#MODULES[@]}  (include_tests=$INCLUDE_TESTS)"
 
 # =============================================================================
@@ -480,11 +480,11 @@ log "構造表現を生成: $STRUCT"
 
 # --- 進行状況 ----------------------------------------------------------------
 index_is_current() {
-  [ -s "$INDEX_DOC" ] && cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || return 1
+  [[ -s "$INDEX_DOC" ]] && cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || return 1
   local id path
   while IFS=$'\t' read -r id path; do
-    [ -s "$OUT/mod_${id}.md" ] || return 1
-    [ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ] && return 1
+    [[ -s "$OUT/mod_${id}.md" ]] || return 1
+    [[ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ]] && return 1
   done < "$STRUCT/modules.txt"
   return 0
 }
@@ -781,7 +781,7 @@ fi
 
 excluded="$(comm -13 <(cut -f1 "$STRUCT/modules.txt" | sort -u) \
   <(find "$OUT" -maxdepth 1 -name 'mod_*.md' | sed 's|.*/mod_||; s|\.md$||' | sort) | grep -c .)"
-[ "$excluded" -gt 0 ] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
+[[ "$excluded" -gt 0 ]] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
 
 # ユニットの一覧が前の集約と違うか、集約より新しい結果があれば、集約し直す。
 if index_is_current; then
@@ -820,11 +820,11 @@ if [ $rc -eq 99 ]; then
   log "Pass3 で上限。5h 待機して 1 回再送"
   sleep "$LIMIT_WAIT"
   run_one "$AGG_PROMPT" "$INDEX_DOC"; rc=$?
-  [ $rc -eq 0 ] || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
+  [[ $rc -eq 0 ]] || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
 elif [ $rc -ne 0 ]; then
   log "Pass3 失敗（run.err 参照）。後で再投入すれば集約のみ再実行される。"
 fi
-[ $rc -eq 0 ] && cp "$STRUCT/modules.txt" "$STRUCT/indexed.txt"
+[[ $rc -eq 0 ]] && cp "$STRUCT/modules.txt" "$STRUCT/indexed.txt"
 
 write_progress
 log "完了。成果物: tmp/reviews/ （architecture.md / mod_*.md / _index.md / _progress.md）"
