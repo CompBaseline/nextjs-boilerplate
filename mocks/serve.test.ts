@@ -2,14 +2,14 @@ import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
-import "../vitest.setup.msw";
+import { passThroughOrigin } from "../vitest.setup.msw";
 
 import { mockServer } from "./node";
 import { startMockApi } from "./serve";
 
 let server: ReturnType<typeof startMockApi> | undefined;
 
-// 生成した契約を差し替えても、中継の検査が同じ応答を作れるようにする。
+// 外側の要求を素通しにしないと、中継を通らずに MSW の応答が返る。
 async function serve(): Promise<string> {
   server = startMockApi(0, "127.0.0.1");
 
@@ -17,7 +17,11 @@ async function serve(): Promise<string> {
     server?.once("listening", () => resolve());
   });
 
-  return `http://localhost:${(server.address() as AddressInfo).port}`;
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  passThroughOrigin(origin);
+
+  return origin;
 }
 
 afterEach(() => {
@@ -28,7 +32,9 @@ afterEach(() => {
 describe("startMockApi", () => {
   // ----- 正常系 -----
   it("interception が返した応答をそのまま HTTP へ出す", async () => {
-    mockServer.use(http.get("*/probe", () => HttpResponse.json({ answered: true })));
+    mockServer.use(
+      http.get("http://localhost:*/probe", () => HttpResponse.json({ answered: true })),
+    );
 
     const response = await fetch(`${await serve()}/probe`);
 
@@ -44,7 +50,7 @@ describe("startMockApi", () => {
 
   it("クエリを落とさずに渡す", async () => {
     mockServer.use(
-      http.get("*/probe", ({ request }) =>
+      http.get("http://localhost:*/probe", ({ request }) =>
         HttpResponse.json({ q: new URL(request.url).searchParams.get("q") }),
       ),
     );
@@ -57,7 +63,7 @@ describe("startMockApi", () => {
   // ----- 異常系 -----
   it("ハンドラが落ちた応答も、状態をそのまま流す", async () => {
     mockServer.use(
-      http.get("*/probe", () => {
+      http.get("http://localhost:*/probe", () => {
         throw new Error("応答を作れない");
       }),
     );
@@ -72,7 +78,7 @@ describe("startMockApi", () => {
 
     // HTTP プロキシ向けの要求行では、パスの位置に絶対 URL が入る。
     const status = await new Promise<string>((resolve, reject) => {
-      const socket = connect(port, "localhost", () => {
+      const socket = connect(port, "127.0.0.1", () => {
         socket.write(
           "GET http://elsewhere.invalid/probe HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
         );

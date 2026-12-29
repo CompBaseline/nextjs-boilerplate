@@ -9,10 +9,7 @@ const { assertPortFree, listen, startMockApi } = vi.hoisted(() => ({
   startMockApi: vi.fn(),
 }));
 
-vi.mock("../lib/free-port", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/free-port")>()),
-  assertPortFree,
-}));
+vi.mock("../lib/free-port", () => ({ assertPortFree }));
 vi.mock("../../mocks/node", () => ({ mockServer: { listen } }));
 vi.mock("../../mocks/serve", () => ({ startMockApi }));
 
@@ -70,9 +67,13 @@ describe("openMockApi", () => {
 
     await expect(openMockApi("http://localhost:18080")).resolves.toBe(server);
 
-    expect(assertPortFree).toHaveBeenCalledExactlyOnceWith(18080, "APP_API_BASE_URL の URL");
+    expect(assertPortFree).toHaveBeenCalledExactlyOnceWith(
+      18080,
+      "APP_API_BASE_URL の URL",
+      "localhost",
+    );
     expect(listen).toHaveBeenCalledExactlyOnceWith({ onUnhandledRequest: "error" });
-    expect(startMockApi).toHaveBeenCalledExactlyOnceWith(18080, "127.0.0.1");
+    expect(startMockApi).toHaveBeenCalledExactlyOnceWith(18080, "localhost");
     expect(assertPortFree).toHaveBeenCalledBefore(listen);
     expect(listen).toHaveBeenCalledBefore(startMockApi);
   });

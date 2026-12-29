@@ -3,7 +3,16 @@ import { constants } from "node:os";
 
 import { mockServer } from "../../mocks/node";
 import { startMockApi } from "../../mocks/serve";
-import { assertPortFree, LOOPBACK } from "../lib/free-port";
+import { assertPortFree } from "../lib/free-port";
+
+/**
+ * モックの取得先が待ち受ける宛先。
+ *
+ * @remarks
+ * 番地で書くと、`localhost` を別のアドレス族で先に引く環境で、build の接続が隣の口へ届きます。
+ * 名前のまま渡せば、待ち受ける側と繋ぐ側が同じ順で引きます。
+ */
+const MOCK_HOST = "localhost";
 
 /**
  * 取得先の URL から、待ち受けるポートを読む。既定のポートは URL に現れないので補う。
@@ -46,11 +55,11 @@ export function servesMockApi(mode: string | undefined): boolean {
 export async function openMockApi(baseUrl: string): Promise<ReturnType<typeof startMockApi>> {
   const port = portOf(baseUrl);
 
-  await assertPortFree(port, "APP_API_BASE_URL の URL");
+  await assertPortFree(port, "APP_API_BASE_URL の URL", MOCK_HOST);
   // 素通しにすると、掴まれなかった要求がこの口自身へ向き直って輪になる。
   mockServer.listen({ onUnhandledRequest: "error" });
 
-  const server = startMockApi(port, LOOPBACK[0]);
+  const server = startMockApi(port, MOCK_HOST);
 
   await once(server, "listening");
 
