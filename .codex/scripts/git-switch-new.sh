@@ -11,11 +11,6 @@ case "$#" in
   *) usage ;;
 esac
 
-case "$1" in
-  feature/*|bugfix/*|hotfix/*) ;;
-  *) usage ;;
-esac
-
 for argument do
   case "$argument" in
     ''|-*) usage ;;
@@ -44,6 +39,7 @@ case "$branch" in
     [ "$#" -eq 2 ] || usage
     start_point=$2
     ;;
+  *) usage ;;
 esac
 
 start_commit=$(git rev-parse --verify "$start_point^{commit}")
