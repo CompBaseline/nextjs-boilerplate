@@ -105,14 +105,14 @@ export async function suspendCampaignAction(
  * キャンペーンを定義する。
  *
  * @remarks
- * **成立したら一覧を取り直させてから、一覧へ送ります。**
+ * **成立したら一覧を取り直させます。** 一覧へは画面が移します。
  *
  * **409 はコードの欄へ出します。** 422 は名指しされた欄があればそこへ、無ければ全体の文言に
  * まとめます。
  *
  * @param _previous - 直前の action state（本体では参照しない）。
  * @param formData - 定義の送信内容。
- * @returns 送信結果を表す action state。成立時は一覧へ redirect するため戻らない。
+ * @returns 送信結果を表す action state。
  */
 export async function createCampaignAction(
   _previous: CreateCampaignState,
@@ -159,5 +159,6 @@ export async function createCampaignAction(
   }
 
   revalidatePath(ADMIN_CAMPAIGN_LIST_PATH);
-  redirect(ADMIN_CAMPAIGN_LIST_PATH);
+
+  return succeededActionState(null);
 }

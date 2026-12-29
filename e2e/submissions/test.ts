@@ -80,6 +80,9 @@ export const BULK_ISSUE_SCREEN: Screen = {
   confirmed: /前の一括発行は成立しています。/,
 };
 
+/** キャンペーンを定義する画面。 */
+export const CAMPAIGN_NEW_PATH = "/admin/campaigns/new";
+
 /** 記録を取るすべての操作。 */
 export const SCREENS = [ORDER_SCREEN, CLAIM_SCREEN, ISSUE_SCREEN, BULK_ISSUE_SCREEN] as const;
 
@@ -184,8 +187,40 @@ export async function openAnother(context: BrowserContext, { path }: Screen): Pr
   return page;
 }
 
+/**
+ * 定義の画面で、条件をすべて入れて、確認から送る。
+ *
+ * @param page - 定義の画面を開いたページ
+ * @param code - キャンペーンコード
+ */
+export async function defineCampaign(page: Page, code: string): Promise<void> {
+  await page.getByRole("textbox", { name: "キャンペーンコード" }).fill(code);
+
+  await page
+    .getByRole("group", { name: "値引きの種類" })
+    .getByText("定率", { exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "値引き率（%）" }).fill("15");
+  await page.getByRole("textbox", { name: "上限額（ドル）" }).fill("20");
+
+  await page
+    .getByRole("group", { name: "対象の範囲" })
+    .getByText("全商品", { exact: true })
+    .click();
+
+  await page.getByLabel("配布開始", { exact: true }).fill("2030-10-01T00:00");
+  await page.getByLabel("配布終了", { exact: true }).fill("2030-11-30T23:59");
+  await page.getByLabel("クーポンの有効期限", { exact: true }).fill("2030-12-31T23:59");
+
+  await page.getByRole("spinbutton", { name: "総枚数の上限" }).fill("1000");
+  await page.getByRole("spinbutton", { name: "1 人あたりの上限" }).fill("1");
+
+  await page.getByRole("button", { name: "内容を確認する" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "定義する" }).click();
+}
+
 /** 止めた Server Action の要求 1 件。 */
-type HeldAction = {
+export type HeldAction = {
   /** 要求が届くまで待つ。 */
   readonly arrived: Promise<void>;
   /** 要求をサーバーへ渡し、応答を画面へ返す。Cookie を渡すと、いまの Cookie の代わりに載せる。 */
@@ -213,6 +248,29 @@ export async function holdSubmission(page: Page, { path }: Screen): Promise<Held
   });
 
   return { reserve: steps[0], send: steps[1] };
+}
+
+/**
+ * タブが次に送る Server Action の要求 1 件を、どの画面から出ても止める。
+ *
+ * @param page - タブ
+ * @returns 止めた要求
+ */
+export async function holdNextAction(page: Page): Promise<HeldAction> {
+  const step = holdAction();
+  let isTaken = false;
+
+  await page.route("**/*", async (route) => {
+    if (isTaken || route.request().headers()["next-action"] === undefined) {
+      await route.fallback();
+      return;
+    }
+
+    isTaken = true;
+    step.take(route);
+  });
+
+  return step;
 }
 
 /**

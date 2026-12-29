@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { fireEvent, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Breadcrumb,
@@ -10,7 +10,12 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/design-system/navigation/breadcrumb/breadcrumb";
-import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import {
+  openedWith,
+  recordedActions,
+  stoppedReply,
+} from "@/components/recorded-submission.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -21,6 +26,7 @@ import {
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import type { StoppedReply } from "@/model/submission-record";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
 import { BULK_ISSUE_CONFLICT, type BulkIssueActions, type BulkIssueState } from "./form-state";
@@ -53,6 +59,10 @@ const pending = answering(() => neverSettlingAction().then(idle));
  * @returns Server Action の組
  */
 const returning = (state: BulkIssueState) => answering(() => Promise.resolve(state));
+
+const issuing = returning(succeededActionState(RESULT));
+/** 送信を受け付ける前の返事。止める story だけが、最初の 1 回を差し替える。 */
+const reserve = fn(issuing.reserve);
 
 /**
  * 初回の送信と送り直しで、違う結果を返す送信先を作る。
@@ -306,5 +316,25 @@ export const ResendConflicted: Story = {
     await userEvent.click(within(dialog).getByRole("button", { name: "全員へ発行する" }));
     await within(dialog).findByText(/前回の発行がまだ処理中か/);
     within(dialog).getByRole("button", { name: "全員へ発行する" }).focus();
+  },
+};
+
+/** 送信中に画面を離れ、別の画面での成立で送信が止まった状態。確認が開き、案内はその中に出る。 */
+export const StoppedAfterLeaving: Story = {
+  args: { actions: { ...issuing, reserve } },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const stopping = Promise.withResolvers<StoppedReply>();
+    reserve.mockReturnValueOnce(stopping.promise);
+    await submit(canvasElement);
+    await waitFor(() => expect(reserve).toHaveBeenCalled());
+    overlayHistoryStore.dismissAll();
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+
+    stopping.resolve(stoppedReply("outdated"));
+
+    const dialog = await within(document.body).findByRole("alertdialog");
+    await within(dialog).findByText("別の画面で一括発行が成立しています");
+    await expect(within(dialog).getByRole("button", { name: "それでも発行する" })).toBeVisible();
   },
 };

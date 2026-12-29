@@ -344,7 +344,10 @@ allowed origins ([`src/config/README.md`](../config/README.md#what-to-change-whe
   screen-specific text is applied only when the reason for rejection can be stated only on that screen (a version conflict, related work still in progress).
   Where to send after success has three cases:
   - **Send to the list with `redirect()`** — when staying on the same screen would make pressing again a double create or double update, and it
-    cannot be undone because it has already succeeded
+    cannot be undone because it has already succeeded.
+    When the form sits in a confirmation that refuses to close while sending, return the success and let the
+    screen move with `router.replace` — a back action during the wait discards the redirect, while the returned
+    value still arrives
   - **Stay and have it refetched with `refresh()`** — when a succeeded row remaining in the list would keep showing an operation that
     always conflicts if pressed. Even if cut off partway, have it refetched if even one went through (conveying why it was cut off and
     reflecting what succeeded in the list are separate matters)

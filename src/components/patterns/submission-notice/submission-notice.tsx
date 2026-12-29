@@ -66,7 +66,7 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
   const { actions, lines, title, tone } = content;
 
   return (
-    <div ref={notice} tabIndex={-1}>
+    <div className="outline-hidden" ref={notice} tabIndex={-1}>
       <Alert variant={tone}>
         <AlertTitle className="line-clamp-none break-words">
           <NoticeTitle completedRef={content.completedRef}>{title}</NoticeTitle>

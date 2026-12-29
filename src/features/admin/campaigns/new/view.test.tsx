@@ -2,12 +2,13 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 
 import { COUPON_DISCOUNT_KIND_MISSING_MESSAGE } from "../../coupon-discount";
 import {
@@ -40,6 +41,9 @@ import {
 import { AdminCampaignCreateView } from "./view";
 
 const guard = vi.hoisted(() => ({ when: false }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 vi.mock("@/components/app-starter/navigation-guard/navigation-guard", () => ({
   NavigationGuard: ({ children, when }: { children: ReactNode; when: boolean }) => {
@@ -64,6 +68,7 @@ const FORM_ERROR = "ただいま処理できません。時間をおいてもう
 const EXPIRY_REJECTED = "クーポンの有効期限は受け付けられませんでした。入力し直してください。";
 const AXE_OPTIONS = { rules: { "color-contrast": { enabled: false } } };
 
+const SAVED: CreateCampaignState = succeededActionState(null);
 const CONFLICTED = failedActionState<never, "code">({
   formError: null,
   fieldErrors: { code: [CAMPAIGN_CODE_CONFLICT_MESSAGE] },
@@ -78,6 +83,7 @@ let settlePending: (() => void) | undefined;
 
 beforeEach(() => {
   guard.when = false;
+  router.replace.mockReset();
 });
 
 afterEach(async () => {
@@ -95,15 +101,30 @@ function sending(...results: CreateCampaignState[]) {
   return action;
 }
 
-function renderView(createAction: CreateCampaignAction = sending()) {
-  return render(
+/** 答えを {@link answer} まで保留する送信先。 */
+function holding() {
+  const waiting = Promise.withResolvers<CreateCampaignState>();
+  settlePending = () => waiting.resolve(idleActionState());
+
+  return {
+    action: vi.fn<CreateCampaignAction>(() => waiting.promise),
+    answer: (state: CreateCampaignState) => act(async () => waiting.resolve(state)),
+  };
+}
+
+function screenOf(createAction: CreateCampaignAction) {
+  return (
     <UnsavedChangesGuard>
       <AdminCampaignCreateView
         categoryOptions={CAMPAIGN_CATEGORY_OPTIONS}
         createAction={createAction}
       />
-    </UnsavedChangesGuard>,
+    </UnsavedChangesGuard>
   );
+}
+
+function renderView(createAction: CreateCampaignAction = sending()) {
+  return render(screenOf(createAction));
 }
 
 function codeField(): HTMLElement {
@@ -644,6 +665,150 @@ describe("AdminCampaignCreateView", () => {
       "true",
     );
     expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it("送っているあいだは確認を閉じさせず、欄も変えさせない", async () => {
+    const { action } = holding();
+
+    renderView(action);
+    const dialog = await fillAndSend();
+
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(codeField()).toBeDisabled();
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  // ----- 送信中に画面を離れたとき -----
+  it("離れた後に欄を名指ししない失敗が届いたら、確認を開き直し、やめると確認を開く操作へ戻す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await answer(UNAVAILABLE);
+
+    const dialog = await screen.findByRole("alertdialog");
+    const alert = within(dialog).getByRole("alert");
+
+    expect(alert).toHaveTextContent(FORM_ERROR);
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveFocus(),
+    );
+  });
+
+  it("離れた後に欄の誤りが届いたら、確認を開き直さずに欄へ出す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    await answer(CONFLICTED);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(codeField()).toHaveAccessibleDescription(
+      expect.stringContaining(CAMPAIGN_CODE_CONFLICT_MESSAGE),
+    );
+  });
+
+  // ----- 定義できたとき -----
+  it("定義できたら一覧へ 1 回だけ移し、移るまで確認を待っている姿で残して、欄も触らせない", async () => {
+    renderView(sending(SAVED));
+
+    const dialog = await fillAndSend();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "定義しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    expect(codeField()).toBeDisabled();
+  });
+
+  it("定義できたら、書きかけとして離れる操作を見張らせない", async () => {
+    renderView(sending(SAVED));
+
+    await fillAndSend();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+    await waitFor(() => expect(guard.when).toBe(false));
+  });
+
+  it("定義できなければ、一覧へ移さない", async () => {
+    renderView(sending(UNAVAILABLE));
+
+    const dialog = await fillAndSend();
+
+    await within(dialog).findByText(FORM_ERROR);
+
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("StrictMode で、定義できた後に Effect が続けて 2 回動いても、一覧へは 1 回だけ移す", async () => {
+    const { action, answer } = holding();
+    const pageOf = (mode: "visible" | "hidden") => (
+      <StrictMode>
+        <Activity mode={mode}>{screenOf(action)}</Activity>
+      </StrictMode>
+    );
+    const { rerender } = render(pageOf("visible"));
+
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    rerender(pageOf("hidden"));
+    await answer(SAVED);
+    rerender(pageOf("visible"));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+  });
+
+  it("隠れている間に定義できたら、また見えたときに 1 回だけ一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { rerender } = render(<Activity mode="visible">{screenOf(action)}</Activity>);
+
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    rerender(<Activity mode="hidden">{screenOf(action)}</Activity>);
+    await answer(SAVED);
+
+    expect(router.replace).not.toHaveBeenCalled();
+
+    rerender(<Activity mode="visible">{screenOf(action)}</Activity>);
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+  });
+
+  it("定義した後にこの画面へ戻ると、一覧へ移さずに空の欄から始め、次の定義は別の冪等キーで送る", async () => {
+    const action = sending(SAVED, SAVED);
+    const { rerender } = render(<Activity mode="visible">{screenOf(action)}</Activity>);
+
+    await fillAndSend();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+    rerender(<Activity mode="hidden">{screenOf(action)}</Activity>);
+    rerender(<Activity mode="visible">{screenOf(action)}</Activity>);
+
+    await waitFor(() => expect(codeField()).toHaveValue(""));
+    expect(codeField()).toBeEnabled();
+    expect(router.replace).toHaveBeenCalledOnce();
+
+    await fillAndSend();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(2));
+    expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
   });
 
   // ----- 欄の誤りで差し戻されたとき -----

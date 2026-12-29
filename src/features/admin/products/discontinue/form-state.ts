@@ -26,6 +26,10 @@ export const DISCONTINUE_FIELD_LABELS: Readonly<Record<DiscontinueProductField, 
 export const DISCONTINUE_TARGET_LOST_MESSAGE =
   "送信の内容が揃っていません。画面を開き直してから、もう一度お試しください。";
 
+/** 結果が分からないまま送り直して 409 で断られたときの文言。どちらの理由かは見分けられない。 */
+export const DISCONTINUE_RESEND_CONFLICT_MESSAGE =
+  "前回の廃番がまだ処理中か、進行中の購入が残っています。最新の見積もりを表示しています。";
+
 /** 進行中の購入が残っていて拒まれたときの文言。 */
 export const DISCONTINUE_CONFLICT_MESSAGE =
   "進行中の購入が残っていたため廃番にできませんでした。最新の見積もりを表示しています。";

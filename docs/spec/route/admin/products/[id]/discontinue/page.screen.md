@@ -77,7 +77,7 @@ validity as typed.
 **The choices are 「やめる」 (stop) and 「廃番にする」 (discontinue), the latter with the destructive appearance.** Pressing the
 background does not close it.
 
-**Pressing 「廃番にする」 does not close it.** While sending, the button says so and cannot be pressed again.
+**Pressing 「廃番にする」 does not close it.** While sending, the button says so and cannot be pressed again, the confirmation cannot be closed, and the conditions cannot be changed. If the administrator has moved to another screen and it fails, the confirmation is open with the reason when they come back.
 
 | Outcome | The confirmation | Where the message appears |
 | --- | --- | --- |
@@ -85,6 +85,8 @@ background does not close it.
 | Refused because a purchase in progress appeared | Closes | Directly above the purchases in progress |
 | Conditions refused by the backend | Stays open | Inside the confirmation, and at the named fields |
 | Any other failure | Stays open | Inside the confirmation |
+
+**When the screen no longer offers the execution, the message appears directly above the purchases in progress instead**, because there is no confirmation to show it in.
 
 **A refusal over a purchase in progress closes the confirmation** because the screen is read again and the execution is no longer
 offered; left open, the message would float above an action that no longer exists. Other failures keep it open so the message
@@ -112,6 +114,9 @@ Whether conditions or purchases appear is unknown until the estimate arrives.
 
 **When the product or the estimate cannot be read, only the main content is replaced, with the layout shell kept.** When only the
 purchases in progress cannot be read, only that region says so.
+
+**While the outcome is open, the heading says that the result could not be confirmed**, not that the product could not be
+discontinued.
 
 ## Differences by Band
 

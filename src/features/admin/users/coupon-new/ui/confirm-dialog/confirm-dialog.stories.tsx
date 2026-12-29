@@ -39,6 +39,9 @@ const meta = {
   },
   args: {
     open: true,
+    pending: false,
+    disabled: false,
+    openerRef: { current: null },
     onDismiss: () => undefined,
     formAction: () => undefined,
     recipient: ISSUE_RECIPIENT,

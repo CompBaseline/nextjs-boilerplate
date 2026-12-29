@@ -149,7 +149,7 @@ rhf を使うときの配線は次のとおり。
 
 **画面に留まる action は再検証を自分で頼む。** 画面のデータをキャッシュしておらず、変更がこの route にしか出ないなら `refresh()` でレンダリングし直す。`revalidatePath` は別の route にも変更を出すときのもので、その範囲は変更が出る場所で決まる。外枠（header の件数・サイドバー）にも出るものは `revalidatePath("/", "layout")` にしないと、本文だけが新しく外枠が古いままになる。
 
-**結果は次の送信まで残る。** 入力を直した時点・観点を移した時点で下げ、送り直せばまた出す。「下げた印」を戻す合図は結果の**同一性**で、`useActionState` は送信のたびに新しい object を返すので、前回の結果との `!==` で入れ替わりが判る。同梱サンプルでは `use-action-result-freshness.ts` がこれを持ち、題材を知らない形になっている。
+**結果は次の送信まで残る。** 入力を直した時点・観点を移した時点で下げ、送り直せばまた出す。「下げた印」を戻す合図は結果の**同一性**で、`useActionState` は送信のたびに新しい object を返すので、前回の結果との `!==` で入れ替わりが判る。`src/components/use-action-result-freshness.ts` がこれを持ち、題材を知らない形になっている。
 
 **確認 dialog の中で送るなら、結果はどこに出すかを先に決める。** dialog の中の form が送り、失敗しても dialog は開いたままなので、失敗は dialog の中に出す（ユーザーが見ている場所）。成立すれば dialog は閉じ、そこに出したものごと消える。`AlertDialogAction` は押した時点で dialog を閉じるコンポーネントなので、実行ボタンには使わず、`AlertDialogCancel` と `type="submit"` のボタンを並べる。
 
@@ -220,7 +220,8 @@ Server Action 経路で押さえること。
 | エラー分類 | [`src/errors/error-kind.ts`](../../src/errors/error-kind.ts) |
 | 欄の外枠 / 属性 | [`src/components/patterns/form-field/`](../../src/components/patterns/form-field/README.ja.md) / [`src/components/design-system/form/field/`](../../src/components/design-system/form/field/README.ja.md) |
 | 送信結果の表示 | [`src/components/app-starter/form-feedback/`](../../src/components/app-starter/form-feedback/README.ja.md) / [`form-validation-summary/`](../../src/components/app-starter/form-validation-summary/README.ja.md) / [`src/components/shell/toaster/`](../../src/components/shell/toaster/README.ja.md) |
-| 確認 | [`src/components/design-system/overlay/alert-dialog/`](../../src/components/design-system/overlay/alert-dialog/) |
+| 結果の鮮度 | [`src/components/use-action-result-freshness.ts`](../../src/components/use-action-result-freshness.ts) |
+| 確認 | [`src/components/design-system/overlay/alert-dialog/`](../../src/components/design-system/overlay/alert-dialog/)。中から送るなら、開いているかは [`use-submission-confirmation.ts`](../../src/components/use-submission-confirmation.ts) が持ち、dialog へは [`use-confirmation-dialog.ts`](../../src/components/use-confirmation-dialog.ts) が繋ぐ |
 | 段に分けた入力 | [`src/components/patterns/wizard-form/`](../../src/components/patterns/wizard-form/README.ja.md)。表示していない段も `hidden` で DOM に残す |
 | Server Action の本文上限 | [`next.config.ts`](../../next.config.ts) `serverActions.bodySizeLimit` |
 | カタログでの代役 | [`.storybook/lib/pending-action.ts`](../../.storybook/lib/pending-action.ts)（解決しない送信先）と `.storybook/preview.tsx` の `sb.mock` |
@@ -236,7 +237,6 @@ feature 側は、どの feature も同じ役割分担のファイルを持つ。
 | 接続先の拒否を項目へ写す | `*-rejection.ts` |
 | 誤りをいつ見せるか | `use-error-visibility.ts` |
 | 検証を回し欄の props を組む | `use-*-fields.ts`（rhf） |
-| 結果の鮮度 | `use-action-result-freshness.ts` |
 | 送信ボタン | `ui/submit-button/`（`form` の子） |
 | カタログ用の差し替え | `__mocks__/actions.ts` |
 

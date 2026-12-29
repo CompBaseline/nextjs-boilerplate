@@ -294,7 +294,7 @@ describe("suspendCampaignAction", () => {
 describe("createCampaignAction", () => {
   // ----- 正常系 -----
   it("読めた定義と冪等キーをそのまま渡して作らせる", async () => {
-    await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow();
+    await createCampaignAction(idleActionState(), campaignForm());
 
     expect(createCampaign).toHaveBeenCalledWith(
       SCREEN_PERSON,
@@ -315,15 +315,15 @@ describe("createCampaignAction", () => {
     );
   });
 
-  it("成立したら、一覧を取り直させてから一覧へ送る", async () => {
-    await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow(
-      `NEXT_REDIRECT:${ADMIN_CAMPAIGN_LIST_PATH}`,
-    );
+  it("成立したら、一覧を取り直させ、画面を移さずに成立を返す", async () => {
+    const state = await createCampaignAction(idleActionState(), campaignForm());
 
+    expect(state).toMatchObject({ status: "success", value: null });
     expect(revalidatePath).toHaveBeenCalledWith(ADMIN_CAMPAIGN_LIST_PATH);
-    expect(revalidatePath.mock.invocationCallOrder[0]).toBeLessThan(
-      redirect.mock.invocationCallOrder[0] ?? 0,
+    expect(createCampaign.mock.invocationCallOrder[0]).toBeLessThan(
+      revalidatePath.mock.invocationCallOrder[0] ?? 0,
     );
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   // ----- 異常系 -----

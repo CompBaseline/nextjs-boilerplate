@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
   openedWith,
   recordedActions,
@@ -17,7 +18,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toProductId } from "@/model/product/product";
-import type { OpenedRecord } from "@/model/submission-record";
+import type { OpenedRecord, RecordedActions } from "@/model/submission-record";
 
 import { toUserId } from "@/model/user/user";
 
@@ -154,8 +155,14 @@ function renderView(
   recipient: IssueRecipient = ISSUE_RECIPIENT,
   opened: OpenedRecord = openedWith(),
 ) {
-  const actions = recordedActions(answer, { conflict: ISSUE_CONFLICT });
+  return renderWith(recordedActions(answer, { conflict: ISSUE_CONFLICT }), recipient, opened);
+}
 
+function renderWith(
+  actions: RecordedActions<IssueCouponState>,
+  recipient: IssueRecipient = ISSUE_RECIPIENT,
+  opened: OpenedRecord = openedWith(),
+) {
   return render(
     <UnsavedChangesGuard>
       <IssueRecord actions={actions} opened={opened} operation="issue" target={recipient.id}>
@@ -167,6 +174,17 @@ function renderView(
       </IssueRecord>
     </UnsavedChangesGuard>,
   );
+}
+
+/** 答えを {@link answer} まで保留する送信先。 */
+function holding() {
+  const waiting = Promise.withResolvers<IssueCouponState>();
+  settlePending = () => waiting.resolve(idleActionState());
+
+  return {
+    action: vi.fn<Answer>(() => waiting.promise),
+    answer: (state: IssueCouponState) => act(async () => waiting.resolve(state)),
+  };
 }
 
 function dateField(label: string): HTMLElement {
@@ -496,6 +514,127 @@ describe("AdminUserCouponNewView", () => {
       "true",
     );
     expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it.each(["reserve", "send"] as const)(
+    "%s の返事を待つあいだは確認を閉じさせず、欄も変えさせない",
+    async (phase) => {
+      const waiting = Promise.withResolvers<void>();
+      settlePending = () => waiting.resolve();
+      const actions = recordedActions(sending(ISSUED), { conflict: ISSUE_CONFLICT });
+
+      renderWith({
+        ...actions,
+        reserve: async (...args) => {
+          if (phase === "reserve") await waiting.promise;
+
+          return actions.reserve(...args);
+        },
+        send: async (...args) => {
+          if (phase === "send") await waiting.promise;
+
+          return actions.send(...args);
+        },
+      });
+      const dialog = await fillAndSend();
+
+      expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+      await userEvent.keyboard("{Escape}");
+
+      expect(screen.getByRole("alertdialog")).toBe(dialog);
+      expect(dateField("有効期限")).toBeDisabled();
+      expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+
+      await act(async () => waiting.resolve());
+
+      expect(await screen.findByText(ISSUED_TITLE)).toBeInTheDocument();
+    },
+  );
+
+  it.each(["reserve", "send"])(
+    "前の発行を確かめる %s の返事を待つあいだは送る操作を押せなくし、送信も始めない",
+    async (phase) => {
+      const waiting = Promise.withResolvers<void>();
+      settlePending = () => waiting.resolve();
+      const actions = recordedActions(sending(ISSUED), { conflict: ISSUE_CONFLICT });
+      const reserve = vi.fn<typeof actions.reserve>(async (...args) => {
+        if (phase === "reserve") await waiting.promise;
+
+        return actions.reserve(...args);
+      });
+      const sendAgain = vi.fn<typeof actions.send>(async (...args) => {
+        if (phase === "send") await waiting.promise;
+
+        return actions.send(...args);
+      });
+
+      renderWith(
+        { ...actions, reserve, send: sendAgain },
+        ISSUE_RECIPIENT,
+        openedWith(sentView({ target: ISSUE_RECIPIENT.id })),
+      );
+      await fillAll();
+      const dialog = await openConfirmation();
+
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "前の発行の結果を確かめる" }),
+      );
+      await waitFor(() => expect(phase === "send" ? sendAgain : reserve).toHaveBeenCalledOnce());
+      const submit = within(dialog).getByRole("button", { name: "発行する" });
+
+      expect(submit).toBeDisabled();
+
+      await act(async () => fireEvent.submit(submit.closest("form") ?? submit));
+
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(within(dialog).getByRole("button", { name: "やめる" })).toBeEnabled();
+    },
+  );
+
+  // ----- 送信中に画面を離れたとき -----
+  it("離れた後に失敗が届いたら、確認を開き直し、やめると確認を開く操作へ戻す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await answer(UNAVAILABLE);
+
+    const dialog = await screen.findByRole("alertdialog");
+    const failure = within(dialog).getByText(FORM_ERROR).closest<HTMLElement>("[tabindex]");
+
+    await waitFor(() => expect(failure).toHaveFocus());
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveFocus(),
+    );
+  });
+
+  it("離れた後に欄の誤りが届いたら、確認を開き直さずに欄へ出す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    await answer(EXPIRY_INVALID);
+
+    expect(await screen.findByText(EXPIRY_REJECTED)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("離れた後に発行できたら、確認を開き直さずに発行を報せる", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    await answer(ISSUED);
+
+    expect(await screen.findByText(ISSUED_TITLE)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   // ----- 発行したとき -----

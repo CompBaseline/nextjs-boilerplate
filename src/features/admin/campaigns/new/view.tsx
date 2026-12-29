@@ -1,22 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useCallback, useId, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
+import {
+  restartOnNextRender,
+  useScreenRestarts,
+} from "@/components/design-system/navigation/screen-link/use-screen-restarts";
+import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { useSubmissionKey } from "@/components/use-submission-key";
 import { idleActionState } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { failuresOf, fieldMessagesOf, resendResultOf } from "../../confirmation-feedback";
 import type { CouponDiscountField, CouponDiscountValues } from "../../coupon-discount";
 import type { CouponScopeValues } from "../../coupon-scope";
-import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
+import { ADMIN_CAMPAIGN_LIST_PATH, ADMIN_CAMPAIGN_NEW_PATH } from "../../paths";
 import { CouponDiscountFields } from "../../ui/coupon-discount-fields/coupon-discount-fields";
 import { CouponScopeFields } from "../../ui/coupon-scope-fields/coupon-scope-fields";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { AdminTextField } from "../../ui/text-field/text-field";
 import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
 import { closesConfirmation } from "./campaign-feedback";
 import { confirmationOf } from "./campaign-summary";
@@ -50,8 +55,9 @@ export type AdminCampaignCreateViewProps = {
  * キャンペーンを定義する画面の、唯一の client island。
  *
  * @remarks
- * **送信の状態・冪等キー・打っている値をここだけが持ちます。** 確認の面は送るときにここの値を
- * 載せ直し、弾かれたときは結果がここへ返ります。
+ * **送信の状態・冪等キー・打っている値は、この内側のフォームだけが持ちます。** 確認の面は送るときに
+ * その値を載せ直し、弾かれたときは結果がそこへ返ります。定義した後にこの画面へ戻ると、フォームを
+ * 作り直し、空の欄から始めます。
  *
  * **冪等キーは {@link useSubmissionKey} が持ちます。** 結果が定まらない失敗の後は欄を止め、同じ
  * 内容の再送だけを受け付けます。別の内容を同じキーで送ると、接続先が拒むためです。その再送への
@@ -62,12 +68,21 @@ export type AdminCampaignCreateViewProps = {
  *
  * @see Storybook `Page/Admin/Campaigns/New`
  */
-export function AdminCampaignCreateView({
-  categoryOptions,
-  createAction,
-}: AdminCampaignCreateViewProps) {
+export function AdminCampaignCreateView(props: AdminCampaignCreateViewProps) {
+  const restarts = useScreenRestarts(ADMIN_CAMPAIGN_NEW_PATH);
+
+  return <CampaignForm key={restarts} {...props} />;
+}
+
+/**
+ * キャンペーンを定義するフォーム。送信の状態・冪等キー・打っている値を持つ。
+ *
+ * @param props - {@link AdminCampaignCreateViewProps} を参照。
+ */
+function CampaignForm({ categoryOptions, createAction }: AdminCampaignCreateViewProps) {
+  const router = useRouter();
   const idPrefix = useId();
-  const [state, formAction] = useActionState<CreateCampaignState, FormData>(
+  const [state, dispatch, isPending] = useActionState<CreateCampaignState, FormData>(
     createAction,
     idleActionState(),
   );
@@ -75,19 +90,25 @@ export function AdminCampaignCreateView({
     conflict: CREATE_CONFLICT,
   });
   const result = conflictOpen ? resendResultOf(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE) : state;
-  const [confirming, setConfirming] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const hasMovedRef = useRef(false);
   const [productKeyword, setProductKeyword] = useState("");
   const values = useCampaignValues();
   const productCandidates = useProductCandidates(productKeyword);
-  const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
+  const dialog = useSubmissionConfirmation({ state, result, closes: closesConfirmation });
+  const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
+  const isSaved = state.status === "success";
+  const isLocked = isPending || isSaved;
 
-  useUnsavedChanges(values.dirty);
+  useUnsavedChanges(values.dirty && !isSaved);
 
-  // 結果が返った描画の中で閉じる。effect にすると、閉じる前の描画が一度挟まり、欄に誤りが
-  // 出ているのに確認が開いたまま見える。
-  if (resultIsNew && closesConfirmation(result)) {
-    setConfirming(false);
-  }
+  useEffect(() => {
+    if (!isSaved || hasMovedRef.current) return;
+
+    hasMovedRef.current = true;
+    restartOnNextRender(ADMIN_CAMPAIGN_NEW_PATH);
+    router.replace(ADMIN_CAMPAIGN_LIST_PATH);
+  }, [isSaved, router]);
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
 
@@ -117,15 +138,18 @@ export function AdminCampaignCreateView({
   );
 
   const openConfirmation = useCallback(() => {
-    if (touchAll()) {
-      dismiss();
-      setConfirming(true);
-    }
-  }, [dismiss, touchAll]);
+    if (touchAll()) open();
+  }, [open, touchAll]);
 
-  const closeConfirmation = useCallback(() => setConfirming(false), []);
+  const submit = useCallback(
+    (formData: FormData) => {
+      markSent();
+      dispatch(formData);
+    },
+    [dispatch, markSent],
+  );
 
-  const shown = dismissed ? null : result;
+  const shown = dialog.isResultDismissed ? null : result;
   const messages = fieldMessagesOf(values.errors, shown);
   const categoryName =
     categoryOptions.find((option) => option.value === values.scope.categoryId)?.label ?? "";
@@ -137,7 +161,7 @@ export function AdminCampaignCreateView({
   return (
     <div className="grid gap-8">
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
-      <fieldset className="grid gap-8" disabled={outcomeOpen}>
+      <fieldset className="grid gap-8" disabled={outcomeOpen || isLocked}>
         <div className="sm:max-w-md">
           <AdminTextField
             controlId={`${idPrefix}code`}
@@ -180,7 +204,7 @@ export function AdminCampaignCreateView({
         />
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={openConfirmation} type="button">
+        <Button disabled={isSaved} onClick={openConfirmation} ref={openerRef} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">
@@ -190,11 +214,13 @@ export function AdminCampaignCreateView({
       <CampaignConfirmDialog
         confirmation={confirmation}
         failures={shown === null ? [] : failuresOf(shown, closesConfirmation)}
-        formAction={formAction}
+        formAction={submit}
         idempotencyKey={idempotencyKey}
-        onDismiss={closeConfirmation}
-        open={confirming}
+        onDismiss={dialog.close}
+        open={isOpen}
+        openerRef={openerRef}
         outcomeOpen={outcomeOpen}
+        pending={isLocked}
       />
     </div>
   );

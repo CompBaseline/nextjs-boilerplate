@@ -19,7 +19,9 @@ export type DiscontinueConditionsFieldsProps = {
   onValuesChange: (values: DiscontinueConditionValues) => void;
   /** 項目ごとの誤りの文言。 */
   messages: Partial<Record<DiscontinueProductField, string>>;
-  /** 書き換えさせないあいだの理由。書き換えられるなら省く。 */
+  /** 書き換えさせないか。 */
+  locked: boolean;
+  /** 書き換えさせない理由。画面に出さないなら省く。 */
   lockedReason?: string;
 };
 
@@ -33,7 +35,7 @@ export type DiscontinueConditionsFieldsProps = {
  * **既定値を置きません。** 何をどれだけ補償するかは業務の判断で、画面が値を入れておくと、
  * 確かめずに送った値と意図して打った値が区別できなくなります。
  *
- * `lockedReason` を渡すと、欄を `readOnly` にしてその理由を欄の組に結びます。値は送信に載り続けます。
+ * `locked` のあいだは欄を `readOnly` にします。値は送信に載り続けます。`lockedReason` は欄の組に結びます。
  *
  * 値引き率は百分率で受け、数値型の入力欄にしません。送る値は打たれた綴りから写します
  * （[`coupon-discount`](../../../../coupon-discount.ts)）。
@@ -41,6 +43,7 @@ export type DiscontinueConditionsFieldsProps = {
  * @see Storybook `Features/Admin/Products/Discontinue/ConditionsFields`
  */
 export function DiscontinueConditionsFields({
+  locked,
   lockedReason,
   messages,
   onValuesChange,
@@ -48,7 +51,7 @@ export function DiscontinueConditionsFields({
 }: DiscontinueConditionsFieldsProps) {
   const idPrefix = useId();
   const lockedId = `${idPrefix}locked`;
-  const locked = lockedReason !== undefined;
+  const hasReason = lockedReason !== undefined;
 
   const changeRate = useCallback(
     (couponDiscountRate: string) => onValuesChange({ ...values, couponDiscountRate }),
@@ -64,11 +67,11 @@ export function DiscontinueConditionsFields({
 
   return (
     <fieldset
-      aria-describedby={locked ? lockedId : undefined}
+      aria-describedby={hasReason ? lockedId : undefined}
       className="grid gap-4 sm:grid-cols-2 sm:items-start"
     >
       <legend className="mb-2 font-emphasis text-sm">代替クーポンの条件</legend>
-      {locked ? (
+      {hasReason ? (
         <p className="text-muted-foreground text-sm sm:col-span-2" id={lockedId}>
           {lockedReason}
         </p>

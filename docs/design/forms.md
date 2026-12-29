@@ -145,7 +145,7 @@ When to use which means belongs to [ADR 0035](../adr/0035-mutation-result-notifi
 
 **An action that stays on the screen asks for revalidation itself.** When the screen's data is not cached and the change shows only on this route, `refresh()` re-renders it; `revalidatePath` is for a change that must also show on another route, and its scope is decided by where the change shows up. Anything that also shows in the outer frame (a count in the header, the sidebar) needs `revalidatePath("/", "layout")`; otherwise only the body is fresh and the outer frame stays stale.
 
-**The result stays until the next submission.** It is dismissed when the input is corrected or the viewpoint moves, and shown again on resubmission. The signal to restore the "dismissed" mark is the result's **identity**: `useActionState` returns a new object on every submission, so `!==` against the previous result reveals the change. In the sample, `use-action-result-freshness.ts` holds this, in a shape that knows nothing of the subject matter.
+**The result stays until the next submission.** It is dismissed when the input is corrected or the viewpoint moves, and shown again on resubmission. The signal to restore the "dismissed" mark is the result's **identity**: `useActionState` returns a new object on every submission, so `!==` against the previous result reveals the change. `src/components/use-action-result-freshness.ts` holds this, in a shape that knows nothing of the subject matter.
 
 **If you submit inside a confirmation dialog, decide first where the result appears.** The form inside the dialog submits, and the dialog stays open on failure, so the failure is shown inside the dialog (where the user is looking). On success the dialog closes, and whatever was shown there disappears with it. `AlertDialogAction` is a component that closes the dialog the moment it is pressed, so it is not used for the execute button; place `AlertDialogCancel` and a `type="submit"` button side by side.
 
@@ -216,7 +216,8 @@ The kernel side (remains even after the sample is removed):
 | Error classification | [`src/errors/error-kind.ts`](../../src/errors/error-kind.ts) |
 | A field's outer frame / attributes | [`src/components/patterns/form-field/`](../../src/components/patterns/form-field/README.md) / [`src/components/design-system/form/field/`](../../src/components/design-system/form/field/README.md) |
 | Showing submission results | [`src/components/app-starter/form-feedback/`](../../src/components/app-starter/form-feedback/README.md) / [`form-validation-summary/`](../../src/components/app-starter/form-validation-summary/README.md) / [`src/components/shell/toaster/`](../../src/components/shell/toaster/README.md) |
-| Confirmation | [`src/components/design-system/overlay/alert-dialog/`](../../src/components/design-system/overlay/alert-dialog/) |
+| Freshness of the result | [`src/components/use-action-result-freshness.ts`](../../src/components/use-action-result-freshness.ts) |
+| Confirmation | [`src/components/design-system/overlay/alert-dialog/`](../../src/components/design-system/overlay/alert-dialog/). When the form is sent from inside it, [`use-submission-confirmation.ts`](../../src/components/use-submission-confirmation.ts) holds whether it is open and [`use-confirmation-dialog.ts`](../../src/components/use-confirmation-dialog.ts) connects the dialog |
 | Input split into steps | [`src/components/patterns/wizard-form/`](../../src/components/patterns/wizard-form/README.md). Steps not shown also stay in the DOM with `hidden` |
 | The Server Action body limit | [`next.config.ts`](../../next.config.ts) `serverActions.bodySizeLimit` |
 | Stand-ins in the catalog | [`.storybook/lib/pending-action.ts`](../../.storybook/lib/pending-action.ts) (a never-resolving submit target) and `sb.mock` in `.storybook/preview.tsx` |
@@ -232,7 +233,6 @@ On the feature side, every feature has files with the same division of roles. **
 | Mapping the connection target's rejection to fields | `*-rejection.ts` |
 | When to show errors | `use-error-visibility.ts` |
 | Running validation and building field props | `use-*-fields.ts` (rhf) |
-| Freshness of the result | `use-action-result-freshness.ts` |
 | The submit button | `ui/submit-button/` (a child of the `form`) |
 | Swaps for the catalog | `__mocks__/actions.ts` |
 

@@ -2,9 +2,13 @@ import type { Page } from "@playwright/test";
 
 import {
   BULK_ISSUE_SCREEN,
+  CAMPAIGN_NEW_PATH,
+  defineCampaign,
   expect,
   type HeldSubmission,
+  holdNextAction,
   holdSubmission,
+  ISSUE_SCREEN,
   test,
   visibleButton,
   visibleText,
@@ -173,4 +177,51 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     await expect(visibleText(page, /^前の一括発行の結果を確認できていません。$/)).toBeVisible();
     await expect(confirmation(page)).toHaveCount(0);
   });
+});
+
+test("個別の発行: 送信中に離れた後に届いた失敗も、戻ると確認の中に見える", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs(ISSUE_SCREEN.role);
+  await backend.plan({ refuse: 503 });
+  await page.goto("/admin/campaigns");
+  await page.waitForFunction(() => window.history.state?.["__NA"] === true);
+  await page.evaluate((path) => Reflect.get(window, "next").router.push(path), ISSUE_SCREEN.path);
+  await expect(page).toHaveURL(ISSUE_SCREEN.path);
+
+  const held = await holdSubmission(page, ISSUE_SCREEN);
+  await ISSUE_SCREEN.submit(page);
+  await held.reserve.arrived;
+  await held.reserve.release();
+  await held.send.arrived;
+  await travel(page, -2, "/admin/campaigns");
+  await settleAway(page, held);
+  await travel(page, 1, ISSUE_SCREEN.path);
+
+  await expect(failure(page)).toBeVisible();
+});
+
+test("キャンペーンの定義: 送信中に離れた後に届いた失敗も、戻ると確認の中に見える", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await backend.plan({ refuseWrites: 503 });
+  await page.goto("/admin/campaigns");
+  await page.getByRole("link", { name: "キャンペーンを作成" }).click();
+  await expect(page).toHaveURL(CAMPAIGN_NEW_PATH);
+
+  const send = await holdNextAction(page);
+  await defineCampaign(page, "autumn-2030");
+  await send.arrived;
+  await travel(page, -2, "/admin/campaigns");
+  await send.release();
+  await expect(page.getByRole("heading", { level: 1, name: "キャンペーン一覧" })).toBeVisible();
+  await expect(confirmation(page)).toHaveCount(0);
+  await travel(page, 1, CAMPAIGN_NEW_PATH);
+
+  await expect(failure(page)).toBeVisible();
 });

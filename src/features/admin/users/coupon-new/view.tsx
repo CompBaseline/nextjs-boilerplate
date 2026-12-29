@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
+import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { idleActionState } from "@/model/action-state";
 import { closesConfirmation, failuresOf, fieldMessagesOf } from "../../confirmation-feedback";
 import type { CouponDiscountField, CouponDiscountValues } from "../../coupon-discount";
@@ -14,8 +15,8 @@ import { CouponDiscountFields } from "../../ui/coupon-discount-fields/coupon-dis
 import { CouponScopeFields } from "../../ui/coupon-scope-fields/coupon-scope-fields";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
+import { useReleasedConfirmation } from "../../use-released-confirmation";
 import {
   ISSUE_CONFLICT,
   type IssueCouponActions,
@@ -62,37 +63,27 @@ type IssueCouponFormProps = Omit<AdminUserCouponNewViewProps, "recipient"> & {
  * @param props - 受給者・カテゴリ・Server Action
  */
 function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFormProps) {
-  const { completion, dispatch, idempotencyKey, outcomeOpen, state } = useRecordedSubmission({
-    actions,
-    initial: INITIAL_STATE,
-    conflict: ISSUE_CONFLICT,
-  });
-  const { releasedRefs } = useSubmissionRecord();
-  const [seenRelease, setSeenRelease] = useState(releasedRefs);
-  const [confirming, setConfirming] = useState(false);
+  const { completion, dispatch, idempotencyKey, isPending, outcomeOpen, state } =
+    useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: ISSUE_CONFLICT });
+  const { isPending: isChecking } = useSubmissionRecord();
+  const openerRef = useRef<HTMLButtonElement>(null);
   const [productKeyword, setProductKeyword] = useState("");
   const [sentSummary, setSentSummary] = useState<readonly IssueSummaryRow[]>([]);
   const [issuedSummary, setIssuedSummary] = useState<readonly IssueSummaryRow[] | null>(null);
   const values = useIssueValues();
   const productCandidates = useProductCandidates(productKeyword);
-  const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
+  const dialog = useSubmissionConfirmation({ state, closes: closesConfirmation });
+  const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
 
   const recipientLost = recipientLostIn(state);
 
   useUnsavedChanges(values.dirty && !recipientLost);
 
-  if (resultIsNew && closesConfirmation(state)) {
-    setConfirming(false);
-  }
+  useReleasedConfirmation(dialog);
 
-  if (resultIsNew && state.status === "success") {
+  if (dialog.isResultNew && state.status === "success") {
     setIssuedSummary(sentSummary);
     values.reset();
-  }
-
-  if (seenRelease !== releasedRefs) {
-    setSeenRelease(releasedRefs);
-    setConfirming(false);
   }
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
@@ -121,13 +112,9 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
   );
 
   const openConfirmation = useCallback(() => {
-    if (touchAll()) {
-      dismiss();
-      setConfirming(true);
-    }
-  }, [dismiss, touchAll]);
+    if (touchAll()) open();
+  }, [open, touchAll]);
 
-  const closeConfirmation = useCallback(() => setConfirming(false), []);
   const issueAnother = useCallback(() => setIssuedSummary(null), []);
 
   const categoryName =
@@ -139,10 +126,13 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
 
   const submit = useCallback(
     (formData: FormData) => {
+      if (isChecking) return;
+
+      markSent();
       setSentSummary(confirmation.summary);
       dispatch(formData);
     },
-    [confirmation.summary, dispatch],
+    [confirmation.summary, dispatch, isChecking, markSent],
   );
 
   if (recipientLost) {
@@ -160,13 +150,13 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
     );
   }
 
-  const shown = dismissed ? null : state;
+  const shown = dialog.isResultDismissed ? null : state;
   const messages = fieldMessagesOf(values.errors, shown);
 
   return (
     <div className="grid gap-8">
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
-      <fieldset className="grid gap-8" disabled={outcomeOpen}>
+      <fieldset className="grid gap-8" disabled={outcomeOpen || isPending}>
         <CouponDiscountFields
           messages={messages}
           onLeave={leaveDiscount}
@@ -189,7 +179,7 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
         />
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={openConfirmation} type="button">
+        <Button onClick={openConfirmation} ref={openerRef} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">
@@ -198,12 +188,15 @@ function IssueCouponForm({ actions, categoryOptions, recipient }: IssueCouponFor
       </div>
       <IssueConfirmDialog
         confirmation={confirmation}
+        disabled={isChecking}
         failures={shown === null ? [] : failuresOf(shown, closesConfirmation)}
         formAction={submit}
         idempotencyKey={idempotencyKey}
-        onDismiss={closeConfirmation}
-        open={confirming}
+        onDismiss={dialog.close}
+        open={isOpen}
+        openerRef={openerRef}
         outcomeOpen={outcomeOpen}
+        pending={isPending}
         recipient={recipient}
       />
     </div>

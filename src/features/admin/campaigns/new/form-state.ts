@@ -29,8 +29,8 @@ export const CAMPAIGN_OWN_FIELDS = [
 /** キャンペーンの定義の送信のうち、入力した人が直せる項目。 */
 export type CreateCampaignField = CampaignOwnField | CouponDiscountField | CouponScopeField;
 
-/** キャンペーンの定義の送信の結果。成立すると一覧へ移るため、成功値を持たない。 */
-export type CreateCampaignState = ActionState<never, CreateCampaignField>;
+/** キャンペーンの定義の送信の結果。成立すると画面が一覧へ移るため、成功値を持たない。 */
+export type CreateCampaignState = ActionState<null, CreateCampaignField>;
 
 /** キャンペーンを定義する送信先。 */
 export type CreateCampaignAction = (

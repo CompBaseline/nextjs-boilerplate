@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
+import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { idleActionState } from "@/model/action-state";
 import type { CouponBulkIssueResult } from "@/model/coupon/coupon-bulk-issue";
 import {
@@ -20,8 +21,8 @@ import { CouponScopeFields } from "../../ui/coupon-scope-fields/coupon-scope-fie
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { AdminTextField } from "../../ui/text-field/text-field";
 import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
+import { useReleasedConfirmation } from "../../use-released-confirmation";
 import {
   BULK_ISSUE_CONFLICT,
   BULK_ISSUE_EXPIRES_AT_LABEL,
@@ -40,6 +41,7 @@ const LOCKED_MESSAGE =
 
 const INITIAL_STATE: BulkIssueState = idleActionState();
 
+/** `BulkIssueView` の props。 */
 export type BulkIssueViewProps = {
   /** 対象のカテゴリとして選べる候補。 */
   readonly categoryOptions: readonly AdminSelectOption[];
@@ -52,11 +54,11 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const idPrefix = useId();
   const { completion, conflictOpen, dispatch, idempotencyKey, isPending, outcomeOpen, state } =
     useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: BULK_ISSUE_CONFLICT });
-  const { releasedRefs, withdraw } = useSubmissionRecord();
-  const [seenRelease, setSeenRelease] = useState(releasedRefs);
+  const { halted, isPending: isChecking, withdraw } = useSubmissionRecord();
+  const isStopped = halted?.stop === "outdated" && halted.formData !== null;
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
-  const [confirming, setConfirming] = useState(false);
   const openerRef = useRef<HTMLButtonElement>(null);
+  const isStopReadRef = useRef(false);
   const [productKeyword, setProductKeyword] = useState("");
   const [sentSummary, setSentSummary] = useState<BulkIssueConfirmation["summary"]>([]);
   const [issued, setIssued] = useState<{
@@ -65,30 +67,24 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   } | null>(null);
   const values = useBulkIssueValues();
   const productCandidates = useProductCandidates(productKeyword);
-  const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
-
-  const isFailureReadRef = useRef(false);
+  const dialog = useSubmissionConfirmation({ state, result, closes: closesConfirmation });
+  const { close, dismissResult: dismiss, isOpen, markSent, open } = dialog;
 
   useUnsavedChanges(values.dirty);
+  useReleasedConfirmation(dialog);
 
-  // 画面の移動と同じ描画で届いた失敗は、確認が閉じてからここへ来る。閉じる側は、
-  // 確認の中にまだ出ていないと分かる。
+  // 止めた新しい送信は、条件を復唱する確認の中で続けさせる。隠れている画面では、戻ったときに走る。
+  useLayoutEffect(() => {
+    if (isStopped && !isOpen) open();
+  }, [isOpen, isStopped, open]);
+
   useEffect(() => {
-    if (confirming && state.status === "error") isFailureReadRef.current = true;
-  }, [confirming, state]);
+    isStopReadRef.current = isOpen && isStopped;
+  }, [isOpen, isStopped]);
 
-  if (resultIsNew && state.status === "success") {
-    setConfirming(false);
+  if (dialog.isResultNew && state.status === "success") {
     setIssued({ result: state.value, summary: sentSummary });
     values.reset();
-  } else if (resultIsNew && state.status === "error") {
-    setConfirming(!closesConfirmation(result));
-  }
-
-  if (seenRelease !== releasedRefs) {
-    setSeenRelease(releasedRefs);
-    setConfirming(false);
-    dismiss();
   }
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
@@ -116,24 +112,14 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const leaveDiscount = useCallback((field: CouponDiscountField) => touch(field), [touch]);
   const leaveExpiresAt = useCallback(() => touch("expiresAt"), [touch]);
   const openConfirmation = useCallback(() => {
-    if (touchAll()) {
-      if (closesConfirmation(result)) dismiss();
-      setConfirming(true);
-    }
-  }, [dismiss, result, touchAll]);
-  /**
-   * 確認を閉じ、失敗を下げる。画面を離れて閉じたときに、確認の中にまだ出ていない失敗だけは、次に開いた確認に
-   * 出すために残す。
-   *
-   * @param isForced - 画面を離れて閉じたか
-   */
+    if (touchAll()) open();
+  }, [open, touchAll]);
   const closeConfirmation = useCallback(
     (isForced = false) => {
-      setConfirming(false);
-      withdraw();
-      if (!isForced || isFailureReadRef.current) dismiss();
+      close(isForced);
+      if (!isForced || isStopReadRef.current) withdraw();
     },
-    [dismiss, withdraw],
+    [close, withdraw],
   );
   const issueAnother = useCallback(() => setIssued(null), []);
   const categoryName =
@@ -144,11 +130,13 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   );
   const submit = useCallback(
     (formData: FormData) => {
-      isFailureReadRef.current = false;
+      if (isChecking) return;
+
+      markSent();
       setSentSummary(confirmation.summary);
       dispatch(formData);
     },
-    [confirmation.summary, dispatch],
+    [confirmation.summary, dispatch, isChecking, markSent],
   );
 
   if (issued !== null) {
@@ -162,7 +150,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
     );
   }
 
-  const shown = dismissed ? null : result;
+  const shown = dialog.isResultDismissed ? null : result;
   const messages = fieldMessagesOf(values.errors, shown);
 
   return (
@@ -215,11 +203,12 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
       </div>
       <BulkIssueConfirmDialog
         confirmation={confirmation}
+        disabled={isChecking}
         failures={shown === null ? [] : failuresOf(shown, closesConfirmation)}
         formAction={submit}
         idempotencyKey={idempotencyKey}
         onDismiss={closeConfirmation}
-        open={confirming}
+        open={isOpen}
         openerRef={openerRef}
         outcomeOpen={outcomeOpen}
         pending={isPending}

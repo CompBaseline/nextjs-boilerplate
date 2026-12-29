@@ -25,6 +25,7 @@ import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { readableWallClock } from "../../coupon-summary";
 import { BULK_ISSUE_CONFLICT, type BulkIssueState } from "./form-state";
 import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 
@@ -224,6 +225,8 @@ describe("BulkIssueView", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByLabelText("有効期限")).toBeDisabled();
     await act(async () => waiting.resolve(succeededActionState(result)));
+    expect(await screen.findByText("一括発行が完了しました")).toBeInTheDocument();
+    expect(action).toHaveBeenCalledOnce();
   });
 
   it("0人でも成功を示す", async () => {
@@ -621,8 +624,48 @@ describe("BulkIssueView", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("送信中に画面を離れた後に送信が止まっても、確認を開き直さない", async () => {
+  it("送信中に画面を離れた後に送信が止まったら、確認を開き直して案内を中に出し、続けると送る", async () => {
     const stopping = held(stoppedReply("outdated"));
+    const action = sending(succeededActionState(result));
+    const recorded = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+    const actions = {
+      ...recorded,
+      reserve: vi.fn(recorded.reserve).mockReturnValueOnce(stopping.promise),
+    };
+    render(
+      <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+        <BulkIssueView actions={actions} categoryOptions={[]} />
+      </BulkIssueRecord>,
+    );
+    await fill();
+    await send(await confirm());
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => stopping.resolve(stoppedReply("outdated")));
+
+    const dialog = await screen.findByRole("alertdialog");
+    const title = within(dialog).getByText("別の画面で一括発行が成立しています");
+    expect(screen.getAllByText("別の画面で一括発行が成立しています")).toHaveLength(1);
+    expect(within(dialog).getByText("5.00 ドル引き")).toBeVisible();
+    expect(within(dialog).getByText("全商品")).toBeVisible();
+    expect(within(dialog).getByText(readableWallClock("2030-12-31T23:00"))).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "それでも発行する", hidden: true })).toHaveLength(
+      1,
+    );
+    await waitFor(() => expect(document.activeElement).toContainElement(title));
+    expect(dialog).toContainElement(document.querySelector<HTMLElement>(":focus"));
+
+    const terms = [...new FormData(dialog.querySelector("form") ?? undefined)];
+    await userEvent.click(within(dialog).getByRole("button", { name: "それでも発行する" }));
+
+    expect(await screen.findByText("一括発行が完了しました")).toBeInTheDocument();
+    expect(action).toHaveBeenCalledOnce();
+    expect([...sent(action, 0)]).toEqual(terms);
+  });
+
+  it("送信中に画面を離れた後に、続けるかを選ばせない理由で送信が止まったら、確認を開かずに案内を出す", async () => {
+    const stopping = held(stoppedReply("collided"));
     const actions = {
       ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
       reserve: () => stopping.promise,
@@ -636,10 +679,59 @@ describe("BulkIssueView", () => {
     await send(await confirm());
     act(() => overlayHistoryStore.dismissAll());
 
-    await act(async () => stopping.resolve(stoppedReply("outdated")));
+    await act(async () => stopping.resolve(stoppedReply("collided")));
 
-    expect(await screen.findByText("別の画面で一括発行が成立しています")).toBeInTheDocument();
+    expect(
+      await screen.findByText("ほかの画面と同時に送ろうとしたため、送っていません。"),
+    ).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["/away?", "/issue?from=menu"])(
+    "送信が止まったことと %s への移動が同時に反映されても、確認の外からは続けさせず、確認を開いて案内を出す",
+    async (away) => {
+      const stopping = held(stoppedReply("outdated"));
+      const actions = {
+        ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
+        reserve: () => stopping.promise,
+      };
+      render(
+        <Screens away={away}>
+          <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+            <BulkIssueView actions={actions} categoryOptions={[]} />
+          </BulkIssueRecord>
+        </Screens>,
+      );
+      await fill();
+      await send(await confirm());
+      await move();
+      await act(async () => stopping.resolve(stoppedReply("outdated")));
+      if (away === "/away?") {
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+        await move();
+      }
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByRole("button", { name: "それでも発行する" })).toBeVisible();
+      expect(screen.getAllByText("別の画面で一括発行が成立しています")).toHaveLength(1);
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByText("別の画面で一括発行が成立しています")).not.toBeInTheDocument();
+    },
+  );
+
+  it("確認の中で読んだ、止めた送信の案内は、画面を離れて閉じたら下げる", async () => {
+    renderView(sending(), { stoppedBy: stoppedReply("outdated") });
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    expect(await within(dialog).findByText("別の画面で一括発行が成立しています")).toBeVisible();
+
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("別の画面で一括発行が成立しています")).not.toBeInTheDocument();
   });
 
   it("別の画面で成立していて止めた送信は、確認の外側を押しても閉じない", async () => {
@@ -670,6 +762,44 @@ describe("BulkIssueView", () => {
     expect(screen.getByLabelText("有効期限")).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it.each(["reserve", "send"])(
+    "前の一括発行を確かめる %s の返事を待つあいだは送る操作を押せなくし、送信も始めない",
+    async (phase) => {
+      const waiting = held<void>(undefined);
+      const actions = recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT });
+      const reserve = vi.fn<typeof actions.reserve>(async (...args) => {
+        if (phase === "reserve") await waiting.promise;
+
+        return actions.reserve(...args);
+      });
+      const sendAgain = vi.fn<typeof actions.send>(async (...args) => {
+        if (phase === "send") await waiting.promise;
+
+        return actions.send(...args);
+      });
+      const waited = { ...actions, reserve, send: sendAgain };
+      render(
+        <BulkIssueRecord actions={waited} opened={openedWith(sentView())} operation="bulk-issue">
+          <BulkIssueView actions={waited} categoryOptions={[]} />
+        </BulkIssueRecord>,
+      );
+      await fill();
+      const dialog = await confirm();
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "前の一括発行の結果を確かめる" }),
+      );
+      await waitFor(() => expect(phase === "send" ? sendAgain : reserve).toHaveBeenCalledOnce());
+      const submit = within(dialog).getByRole("button", { name: "全員へ発行する" });
+
+      expect(submit).toBeDisabled();
+
+      await act(async () => fireEvent.submit(submit.closest("form") ?? submit));
+
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(within(dialog).getByRole("button", { name: "やめる" })).toBeEnabled();
+    },
+  );
 
   it("前の一括発行が片付いていないあいだに確認を開くと、案内を確認の中へ移す", async () => {
     renderView(sending(), { opened: openedWith(sentView()) });

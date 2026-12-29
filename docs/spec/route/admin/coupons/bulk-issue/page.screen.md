@@ -6,7 +6,7 @@ The page presents one form with discount, scope and required expiry, followed by
 
 ## Form and Confirmation
 
-The discount and scope controls reuse the management forms. No discount, scope or expiry is selected by default. Errors appear after a field is touched; opening confirmation exposes all remaining errors. The confirmation repeats the entered terms and gives the three irreversible distribution warnings in the functional requirements. Canceling confirmation sends nothing.
+The discount and scope controls reuse the management forms. No discount, scope or expiry is selected by default. Errors appear after a field is touched; opening confirmation exposes all remaining errors. The confirmation repeats the entered terms and gives the three irreversible distribution warnings in the functional requirements. Canceling confirmation sends nothing. While sending, the confirmation cannot be closed, the fields cannot be changed, and the send control cannot be pressed, including when the issuance was sent with 「それでも発行する」. While an earlier issuance is being checked or ended, a new one cannot be sent.
 
 While a response is uncertain, the form is disabled and the confirmation remains available for retry with unchanged content. The heading of its message then says that the result could not be confirmed, not that the issuance failed. A settled field rejection closes confirmation and leaves the fields editable.
 
