@@ -181,20 +181,19 @@ jobs:
             fi
           }
 
-          # A port each: `make e2e` kills the `pnpm start` wrapper but the `next start` child
-          # it spawned can outlive it and keep :3100 bound. Sharing the port
-          # makes the next stage fail before it drives anything.
+          # A port each, so that a stage whose cleanup failed does not take the next one down
+          # with it: on a shared port the next stage fails before it drives anything.
           #
           # The report paths are the `json` reporter's `outputFile` in each stage's config.
           # They differ per stage on purpose: one shared path would leave the last stage's
           # report standing in for all of them.
           stage journeys tmp/e2e/report.json make e2e
           # sample:begin
-          # Reuses the build above: only the API endpoint differs, and it is read at startup.
-          stage submissions tmp/e2e/submissions-report.json make e2e-submissions E2E_PORT=3104 E2E_REUSE_BUILD=1
+          # Reuses the build above: the API endpoint and the allowed origin differ, and both are read at startup.
+          stage submissions tmp/e2e/submissions-report.json make e2e-submissions E2E_PORT=3104 E2E_PARTNER_PORT=3106 E2E_REUSE_BUILD=1
           # sample:end
-          stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101
-          stage metadata tmp/e2e/metadata-report.json make e2e-metadata E2E_PORT=3103
+          stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101 E2E_PARTNER_PORT=3107
+          stage metadata tmp/e2e/metadata-report.json make e2e-metadata E2E_PORT=3103 E2E_PARTNER_PORT=3108
 
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 

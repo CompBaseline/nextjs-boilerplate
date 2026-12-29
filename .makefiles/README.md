@@ -55,8 +55,9 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
   defaulting to another file's value (the cooldown period reading the Actions quarantine days), write that fact and the reason in a comment
 - **Steps that need ordering are chained inside the recipe, not listed as prerequisites.** Prerequisites have no order
   under a `-j` invocation. Call `$(MAKE) a` → `$(MAKE) b` in sequence in the recipe (retake then send), or put it in the recipe body (clear the
-  area just before capturing). Starting a process and cleaning it up also stays within one recipe, cleaned up with `trap … EXIT INT TERM`
-  — trying to express state spanning life and death through dependencies leaves a server behind after a failed run
+  area just before capturing). Starting a process and cleaning it up also stays within one recipe:
+  set the `trap` before starting anything, start the command itself instead of going through `pnpm`, and wait until it has stopped
+  before the recipe ends. The PID of `pnpm` does not tell whether the server it started has stopped — trying to express state spanning life and death through dependencies leaves a server behind after a failed run
 - **Derived targets do not copy the recipe; they swap values with target-specific variables.** As in `e2e-maintenance: E2E_PRECHECK := true`,
   keep only one common recipe (start, wait, clean up) and override the environment, the configuration applied, and the precondition checks
   with variables. Holding the same setup twice creates a state where only one copy was fixed
@@ -76,7 +77,8 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
 - **Targets that start a server have their own default port that overlaps no other.** Keep them distinct from the dev server (3000) / Storybook (6006)
   and from each other, and confirm the port is free before starting. With the same port, in an environment where something is already listening,
   "wait for startup" is satisfied by reaching someone else's server, and the tests run against it. When CI runs several
-  startups in a row on the same machine, it also passes a different port per stage
+  startups in a row on the same machine, it also passes a different port per stage, so that a stage
+  whose cleanup failed does not take the next one down with it
 - **Targets that run in a container pass `RUNNER_UID` / `RUNNER_GID` from `id -u` / `id -g`.** This writes generated artifacts with the host's
   owner; the compose-side default (1000) is Linux's first user and is not guaranteed to match whoever runs it
 - **For scanners that do not read `.gitignore`, state explicitly what to exclude from the scan.** `node_modules` (double-counting the same dependencies
