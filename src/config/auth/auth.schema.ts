@@ -8,13 +8,95 @@ const httpUrl = z.url().refine(
   { error: "http または https の URL を指定してください" },
 );
 
+// 平文の http を手元に限定する。この制約を変えるときに除外を外す。
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]); // DevSkim: ignore DS162092
+
+/**
+ * CSP の source にそのまま書けるホスト名か。
+ *
+ * @remarks
+ * URL として正しくても、ホスト名には `*` や `;` が入り得ます。CSP に載せると、許す範囲が広がるか、
+ * 別のディレクティブになります。
+ *
+ * @param hostname - 検査するホスト名
+ * @returns 英小文字・数字・ドット・ハイフン・アンダースコアだけなら true
+ */
+function isPolicyHost(hostname: string): boolean {
+  return /^[a-z0-9._-]+$/.test(hostname);
+}
+
+/**
+ * IdP の画面の origin として宣言できる値か。
+ *
+ * @param value - 検査する文字列
+ * @param allowLoopbackHttp - ループバックの http を許すか
+ * @returns 宣言できるなら true
+ */
+function isIdpOrigin(value: string, allowLoopbackHttp: boolean): boolean {
+  const url = URL.parse(value);
+
+  if (url?.origin !== value || !isPolicyHost(url.hostname)) return false;
+
+  return (
+    url.protocol === "https:" ||
+    (allowLoopbackHttp && url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))
+  );
+}
+
 /**
  * OIDC issuer を検証する。
  *
  * @returns OIDC issuer の検証器
  */
 export function authIssuerValidator() {
-  return httpUrl;
+  return httpUrl.refine(
+    (value) => {
+      const { hostname } = new URL(value);
+      return hostname.startsWith("[") || isPolicyHost(hostname);
+    },
+    {
+      error: "ホストは IPv6 アドレスか、英数字・ドット・ハイフン・アンダースコアで指定してください",
+    },
+  );
+}
+
+/**
+ * issuer と別の origin にある、IdP の画面の origin を検証する。
+ *
+ * @remarks
+ * 省略できます。既定の空は「IdP の画面はすべて issuer の origin にある」を表します。
+ *
+ * @param allowLoopbackHttp - ループバックの http を許すか。local / ci だけ true
+ * @returns origin 一覧の検証器
+ */
+export function authIdpOriginsValidator(allowLoopbackHttp: boolean) {
+  return z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter((origin) => origin !== ""),
+    )
+    .refine((origins) => origins.every((origin) => isIdpOrigin(origin, allowLoopbackHttp)), {
+      error: "https の origin（パス無し）をカンマ区切りで指定してください",
+    });
+}
+
+/**
+ * 利用者のブラウザを送ってよい IdP の origin を並べる。
+ *
+ * @remarks
+ * 配信ヘッダの `form-action` と、送り出す前の判定の両方がこの一覧を使います。別々に組み立てると、
+ * ヘッダが許す先を判定が断ることになります。
+ *
+ * @param issuer - 検証済みの `AUTH_ISSUER`
+ * @param declared - 検証済みの `AUTH_IDP_ORIGINS`
+ * @returns issuer の origin を先頭にした、重複の無い一覧
+ */
+export function toIdpOrigins(issuer: string, declared: readonly string[]): readonly string[] {
+  return [...new Set([new URL(issuer).origin, ...declared])];
 }
 
 /**
@@ -145,6 +227,7 @@ export type AuthEnvironment = {
   AUTH_LOCAL_SIGN_IN_KEY_FILE?: string;
   AUTH_MODE: AuthMode;
   AUTH_ISSUER: z.infer<ReturnType<typeof authIssuerValidator>>;
+  AUTH_IDP_ORIGINS: z.infer<ReturnType<typeof authIdpOriginsValidator>>;
   AUTH_CLIENT_ID: z.infer<ReturnType<typeof authClientIdValidator>>;
   AUTH_REDIRECT_URI: z.infer<ReturnType<typeof authRedirectUriValidator>>;
   AUTH_SCOPES: z.infer<ReturnType<typeof authScopesValidator>>;

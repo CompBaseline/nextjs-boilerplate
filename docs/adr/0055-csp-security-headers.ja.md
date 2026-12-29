@@ -60,13 +60,13 @@ font-src 'self';
 connect-src 'self' <APP_API_BASE_URL の origin>;
 object-src 'none';
 base-uri 'self';
-form-action 'self' <AUTH_ISSUER の origin>;
+form-action 'self' <AUTH_ISSUER の origin> <AUTH_IDP_ORIGINS>;
 frame-ancestors 'none';
 upgrade-insecure-requests                      ← https で配信しているときだけ
 ```
 
 - **`img-src` の配信元は検証済み ENV(`MEDIA_ORIGIN`)から組み立てる。** ここへ直接書くと、環境変数と設定の 2 か所が別々に動き、片方だけ直した状態を作れる。`blob:` はアップロード前の preview(`URL.createObjectURL`)が使う。`data:` は使う箇所が無いので載せない —— `placeholder="blur"` を採るなら足す
-- **`form-action` に IdP の origin を含める。** ログインは form の送信で始まり、その応答が IdP へリダイレクトする。Chromium は form の送信先だけでなく、その先のリダイレクト先にも `form-action` を適用するため、`'self'` だけだと認可リクエストが止まる
+- **`form-action` に IdP の origin を含める。** ログインとログアウトは form の送信で始まり、その応答が IdP へリダイレクトする。Chromium は form の送信先だけでなく、その先のリダイレクト先にも `form-action` を適用するため、`'self'` だけだと認可リクエストが止まる。`AUTH_ISSUER` の origin は常に含める。IdP は画面を別の origin で配ることがあり、その origin は `AUTH_IDP_ORIGINS` で宣言する。Discovery からは取らない。ヘッダーは build で決まり、何を許すかは設定から読める必要があるため
 - **`'unsafe-eval'` は開発サーバーだけ。** React が server 側のエラースタックをブラウザーで組み直すのに eval を使う。本番の React も Next.js も eval を使わない
 - **`upgrade-insecure-requests` は https で配信しているときだけ。** http の開発環境で出すと `http://localhost` の副資源まで https へ書き換えられる
 - **`connect-src` はバックエンドの origin だけを足す。** ブラウザーが往復で叩く先は BFF(`/api/*`)に限り、観測性のシグナルも中継 seam を通る([0047](0047-observability-logging.ja.md))。OTLP を直接叩かせない。例外は購読(長寿命接続)で、長寿命接続を保持しない BFF はこれを中継できず、ブラウザーが backend へ直接開く([0040](0040-runtime-communication-seam.ja.md))。**購読のエンドポイントは API と同じ origin に置かれる前提**なので、足す origin は検証済みの `APP_API_BASE_URL` から導く 1 つで済み、入力を増やさない。購読のエンドポイントが API と別の origin に置かれるなら、ここにその origin の入力を足す
@@ -118,7 +118,7 @@ CSP は「別ドメイン(infra / backend)の責務」ではなく **プレゼ�
 - ❌ リクエストに依らないヘッダーを `proxy.ts` に置くこと(静的に配れる応答から漏れる)（強制: 散文 —— **一部寄せられる**。§2 の静的ヘッダー名を `src/proxy.ts` が綴ることは静的に検出できるが規則は無い。任意のヘッダーがリクエストに依るかは実装の意味で決まる）
 - ❌ CSP を「別ドメインの責務」として沈黙で省略すること(プレゼンテーションレイヤーの実行時防御。seam A/B を名前付きで敷く)
 - ❌ `script-src` / `style-src` に `'unsafe-inline'` を残したまま「strict CSP を敷いた」と称すること(弱い許可の明示。strict を謳うなら nonce か SRI へ)（強制: 散文 —— **寄せられない**。「strict CSP を敷いた」と称するのは文書や説明の主張であり、コードに現れない）
-- ❌ 配信元(`MEDIA_ORIGIN` / `AUTH_ISSUER`)を CSP へ直接書くこと(検証済み ENV から組み立てる)（強制: `src/config/security-headers/security-headers.test.ts`（環境ごとに異なる配信元が img-src / form-action へ写ることを見る））
+- ❌ 配信元(`MEDIA_ORIGIN` / `AUTH_ISSUER` / `AUTH_IDP_ORIGINS`)を CSP へ直接書くこと(検証済み ENV から組み立てる)（強制: `src/config/security-headers/security-headers.test.ts`（環境ごとに異なる配信元が img-src / form-action へ写ることを見る））
 - ❌ 主体に紐づく応答の `Cache-Control` を画面や handler ごとに書くこと(`proxy.ts` がリクエストの側で一律に付ける)
 - ❌ `Access-Control-Allow-Origin: *` や、CORS の許可と書き込みの許可を別々の宣言で持つこと(§5)（強制: `src/proxy.test.ts` が宣言した origin にだけ CORS ヘッダーを返すことを落とす。CORS と書き込みの許可を別の宣言に割ることは散文 —— **寄せられない**。宣言が 1 つかは設定の意味で決まる）
 - ❌ Route Handler ごとに CORS ヘッダーや origin 検証を書くこと(`proxy.ts` が宣言から一律に付ける)

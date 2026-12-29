@@ -244,7 +244,7 @@ and `robots.txt` are read at build time, so the served artifacts assume a build 
 `security-headers/security-headers.ts` holds no rationale for the headers' **contents** ([0055](../../docs/adr/0055-csp-security-headers.md)).
 What it holds is the shape of the building.
 
-- **The inputs are the raw validated ENV values and the serving conditions** (https or not / dev server or not), which `next.config.ts`
+- **The inputs are the validated ENV values, the IdP origins built from them (`toIdpOrigins()`), and the serving conditions** (https or not / dev server or not), which `next.config.ts`
   passes from `getEnvironment()`. Writing ENV-derived origins directly here would make the environment variables and the settings two places
   that move separately.
 - **Values are given meaning in one place.** "Empty means do not load" is not collapsed to a boolean on the calling side; the container ID is
