@@ -189,6 +189,7 @@ describe("ScreenLink", () => {
     const { rerender } = render(list());
 
     await userEvent.click(screen.getByRole("link", { name: "一覧" }));
+    expect(screen.getByText("0")).toBeInTheDocument();
     rerender(list());
 
     expect(screen.getByText("1")).toBeInTheDocument();
