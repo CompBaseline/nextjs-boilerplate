@@ -183,9 +183,9 @@ function withOpen<Result>(target: string, flags: number, use: (file: number) => 
 function tracing<Result>(place: string, trace: () => Result): Result {
   try {
     return trace();
-  } catch (e) {
+  } catch (error) {
     throw new Error(`${place}: リンクの先をたどれません。リンクを直すか、外してください`, {
-      cause: e,
+      cause: error,
     });
   }
 }

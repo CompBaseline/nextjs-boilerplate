@@ -46,7 +46,7 @@ function invisibleAt(source: string): Refused | undefined {
 
   if (found === null) return undefined;
 
-  const code = found[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0");
+  const code = Number(found[0].codePointAt(0)).toString(16).toUpperCase().padStart(4, "0");
 
   return {
     offset: found.index,
