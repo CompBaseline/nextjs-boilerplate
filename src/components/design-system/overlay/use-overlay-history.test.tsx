@@ -285,7 +285,7 @@ describe("useOverlayHistory", () => {
         rerender(step);
         await act(async () => {});
       }, Promise.resolve());
-      expect(screen.queryByText("面")).not.toBeInTheDocument();
+      expect(screen.getByText("面")).not.toBeVisible();
 
       rerender(at("/base", 1));
       await opened();
