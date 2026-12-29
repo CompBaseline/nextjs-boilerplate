@@ -204,27 +204,32 @@ describe("findMissingClasses", () => {
     ).toEqual([]);
   });
 
-  it("定義済みの class の先頭だけに当たる名前を、未定義として返す", () => {
+  it("定義済みの class と全体が一致しない名前だけを、未定義として返す", () => {
     const css = `
       .text-sm { } .bg-background { } .rounded-md { }
       .focus-visible\\:outline-active:focus-visible { }
       .hover\\:bg-accent { &:hover { } }
-      .size-3\\.5 { } .bg-destructive\\/10 { }
+      .size-3\\.5 { } .bg-destructive\\/10 { } .w-\\[2rem\\] { }
+      /* .comment { } */ [data-file=".quoted"] { }
     `;
-    const cut = [
+    const defined = ["bg-destructive/10", "size-3.5", "text-sm", "w-[2rem]"];
+    const missing = [
       "bg-backgroun",
       "bg-destructive",
+      "comment",
       "focus-visible:outline-activ",
       "hover:bg-accen",
+      "quoted",
       "rounded-m",
       "size-3",
       "text",
       "text-s",
+      "text-sm-extra",
     ];
 
-    expect(findMissingClasses(css, new Map([["a.tsx", new Set(cut)]]))).toEqual(
-      cut.map((className) => ({ className, files: ["a.tsx"] })),
-    );
+    expect(
+      findMissingClasses(css, new Map([["a.tsx", new Set([...defined, ...missing])]])),
+    ).toEqual(missing.map((className) => ({ className, files: ["a.tsx"] })));
   });
 
   it("複数見つかった場合は名前順に並べる", () => {
