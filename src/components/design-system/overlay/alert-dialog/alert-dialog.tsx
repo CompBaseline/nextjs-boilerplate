@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/components/cn";
 import { Button, type ButtonProps } from "../../action/button/button";
 import { useFocusReturn } from "../use-focus-return";
-import { OverlayDepth, useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
 
 /**
  * 確認 dialog の開閉状態を提供する client island root。
@@ -23,7 +23,7 @@ export function AlertDialog({
   defaultOpen,
   onOpenChange,
   ...props
-}: ComponentProps<typeof Primitive.Root>) {
+}: OverlayRootProps<ComponentProps<typeof Primitive.Root>>) {
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (

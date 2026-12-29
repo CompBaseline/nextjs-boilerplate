@@ -8,7 +8,7 @@ import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
 
 import { useFocusReturn } from "../use-focus-return";
-import { OverlayDepth, useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
 
 import { SHEET_SIDE, type SheetSide } from "./sheet.definition";
 
@@ -54,7 +54,7 @@ function Sheet({
   defaultOpen,
   onOpenChange,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Root>) {
+}: OverlayRootProps<ComponentProps<typeof SheetPrimitive.Root>>) {
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (

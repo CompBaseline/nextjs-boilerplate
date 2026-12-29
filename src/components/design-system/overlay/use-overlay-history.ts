@@ -35,6 +35,14 @@ export type OverlayHistoryOptions = {
   onOpenChange?: (open: boolean, isForced?: boolean) => void;
 };
 
+/**
+ * 面の Root が受け取る props。開閉の通知だけを {@link OverlayHistoryOptions} のものに替える。
+ *
+ * @typeParam P - 元の Root の props
+ */
+export type OverlayRootProps<P> = (P extends unknown ? Omit<P, "onOpenChange"> : never) &
+  Pick<OverlayHistoryOptions, "onOpenChange">;
+
 /** 開閉状態と、その切り替え口。 */
 export type OverlayHistory = {
   open: boolean;
