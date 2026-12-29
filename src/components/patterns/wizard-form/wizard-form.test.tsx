@@ -25,15 +25,18 @@ const STEPS = [
 function WizardFixture({
   steps = STEPS,
   locked = false,
+  startIndex,
 }: {
   steps?: WizardSteps;
   locked?: boolean;
+  startIndex?: number;
 } = {}) {
   return (
     <WizardForm
       label="利用申請"
       locked={locked}
       steps={steps}
+      {...(startIndex === undefined ? {} : { startIndex })}
       submit={
         <Button type="submit" variant="default">
           申請する
@@ -209,6 +212,21 @@ describe("WizardForm", () => {
 
     expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
     expect(screen.queryByRole("group", { name: "申請内容" })).not.toBeInTheDocument();
+  });
+
+  it("始める段階を渡すと、そこから始め、それまでの段階を終えたものとして戻れる", async () => {
+    render(<WizardFixture startIndex={2} />);
+
+    expect(screen.getByRole("group", { name: "確認" })).toBeVisible();
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("data-state"))).toEqual([
+      "complete",
+      "complete",
+      "current",
+    ]);
+
+    await userEvent.click(screen.getByRole("button", { name: "申請者" }));
+
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
   });
 
   it("表示していない段階は支援技術からも外れる", () => {

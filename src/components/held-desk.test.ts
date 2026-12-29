@@ -14,6 +14,10 @@ import {
   type HeldView,
 } from "./held-desk";
 
+vi.mock("@/model/held-submission/operations", () => ({
+  heldOperationRule: () => ({ sender: "member", hasTarget: false }),
+}));
+
 type Reply = HeldReply<void>;
 
 const CONTENT: HeldContent = [["body", "届いていますか"]];
@@ -34,7 +38,7 @@ let units = 0;
 function openTab() {
   units += 1;
   const person = String(units).padStart(22, "p");
-  const heldKey = `held-submission:${person}:inquiry-message`;
+  const heldKey = `held-submission:${person}:plain`;
   const items = new Map<string, string>();
   const tab = { pair: "a", isReadable: true, isWritable: true };
   const seal = vi.fn<HeldPorts["seal"]>(({ key }) =>
@@ -63,7 +67,7 @@ function openTab() {
   function show() {
     const views: HeldView<void, string>[] = [];
     const desk = createHeldDesk<void, string>({
-      subject: { operation: "inquiry-message", target: null, person },
+      subject: { operation: "plain", target: null, person },
       heldKey,
       conflict: "in-progress",
       ports,

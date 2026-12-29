@@ -1,0 +1,342 @@
+// @vitest-environment jsdom
+
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, succeededActionState } from "@/model/action-state";
+import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
+
+import type { HeldDeliver, HeldOpening, HeldPorts } from "./held-desk";
+import { HeldPortsProvider, useHeldSubmission } from "./use-held-submission";
+
+vi.mock("@/model/held-submission/operations", () => ({
+  heldOperationRule: () => ({ sender: "member", hasTarget: false }),
+}));
+
+const CONTENT: HeldContent = [["body", "いま送る文"]];
+const EARLIER: HeldContent = [["body", "前に送った文"]];
+const EARLIER_KEY = "00000000-0000-4000-8000-000000000001";
+const OPENED: HeldOpening = { kind: "opened", key: EARLIER_KEY, content: EARLIER };
+const SUCCESS = succeededActionState(undefined);
+
+let units = 0;
+
+/** 1 つのタブと、そこで開く画面。タブが成立や順番を覚えるので、単位を毎回新しくする。 */
+function openTab() {
+  units += 1;
+  const person = String(units).padStart(22, "p");
+  const heldKey = `held-submission:${person}:plain`;
+  const items = new Map<string, string>();
+  const tab = { pair: "a", target: "one" };
+  const sweptListeners = new Set<(key: string) => void>();
+  const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
+  const ports: HeldPorts = {
+    readPair: () => tab.pair,
+    readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
+    writeItem: (key, value) => {
+      items.set(key, value);
+
+      return true;
+    },
+    removeItem: (key, expected) => {
+      if (items.get(key) === expected) items.delete(key);
+
+      return true;
+    },
+    seal: ({ key }) =>
+      Promise.resolve({ key: heldKey, value: createHeldValue(0, `${person}/${key}`) }),
+    open,
+  };
+  const outside = {
+    ports,
+    subscribeSwept: (listener: (key: string) => void) => {
+      sweptListeners.add(listener);
+
+      return () => void sweptListeners.delete(listener);
+    },
+  };
+  const deliver = vi.fn<HeldDeliver<void, string>>(() => Promise.resolve(SUCCESS));
+  const wrapper = ({ children }: { readonly children: ReactNode }) => (
+    <HeldPortsProvider {...outside} pair={tab.pair}>
+      {children}
+    </HeldPortsProvider>
+  );
+
+  return {
+    tab,
+    items,
+    heldKey,
+    open,
+    deliver,
+    sweptListeners,
+    putEarlier: () => items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`))),
+    show: () =>
+      renderHook(
+        () =>
+          useHeldSubmission<void>({
+            operation: "plain",
+            target: tab.target,
+            seat: { person, heldKey },
+            conflict: "in-progress",
+            deliver,
+          }),
+        { wrapper },
+      ),
+  };
+}
+
+/** 前の送信が戻った画面。 */
+async function showRestored() {
+  const unit = openTab();
+  unit.putEarlier();
+  unit.open.mockResolvedValue(OPENED);
+  const view = unit.show();
+  await waitFor(() => expect(view.result.current.fill).toEqual({ content: EARLIER }));
+
+  return { ...unit, ...view };
+}
+
+describe("HeldPortsProvider", () => {
+  // ----- 正常系 -----
+  it("渡した口で、配下の画面が控えを開ける", async () => {
+    const { heldKey, open } = await showRestored();
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ operation: "plain", target: "one", heldKey }),
+      expect.any(AbortSignal),
+    );
+  });
+});
+
+describe("useHeldSubmission", () => {
+  // ----- 控えが無いとき -----
+  it("控えが無ければ、すぐに送れる状態で始まる", () => {
+    const { result } = openTab().show();
+
+    expect(result.current).toMatchObject({
+      state: { status: "idle" },
+      isPending: false,
+      outcomeOpen: false,
+      isChecking: false,
+      isUnverifiable: false,
+      fill: null,
+      earlierCompletions: 0,
+    });
+    expect(result.current.formProps.autoComplete).toBeUndefined();
+  });
+
+  it("送った内容を、キーと封を添えて渡し、成立したら欄を空にする", async () => {
+    const { deliver, items, show } = openTab();
+    const { result } = show();
+
+    await act(() => result.current.send(CONTENT));
+
+    expect(deliver).toHaveBeenCalledExactlyOnceWith({
+      key: expect.any(String),
+      content: CONTENT,
+      seal: expect.any(String),
+    });
+    expect(result.current.state).toEqual(SUCCESS);
+    expect(result.current.fill).toEqual({ content: null });
+    expect(items.size).toBe(0);
+  });
+
+  it("答えを待つあいだは、送信中として伝え、ブラウザーに欄を覚えさせない", async () => {
+    const { deliver, show } = openTab();
+    const answer = Promise.withResolvers<typeof SUCCESS>();
+    deliver.mockReturnValue(answer.promise);
+    const { result } = show();
+
+    act(() => void result.current.send(CONTENT));
+    await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+
+    expect(result.current.isPending).toBe(true);
+    expect(result.current.outcomeOpen).toBe(false);
+    expect(result.current.formProps.autoComplete).toBe("off");
+
+    await act(async () => answer.resolve(SUCCESS));
+
+    expect(result.current.isPending).toBe(false);
+  });
+
+  // ----- 控えが残っているとき -----
+  it("控えを開けてもらうあいだは、確かめていることを伝える", async () => {
+    const { open, putEarlier, show } = openTab();
+    const answer = Promise.withResolvers<HeldOpening>();
+    putEarlier();
+    open.mockReturnValue(answer.promise);
+    const { result } = show();
+
+    expect(result.current.isChecking).toBe(true);
+
+    await act(async () => answer.resolve(OPENED));
+
+    expect(result.current.isChecking).toBe(false);
+    expect(result.current.outcomeOpen).toBe(true);
+  });
+
+  it("前の送信が成立していたと分かれば、その回数を伝える", async () => {
+    const { open, putEarlier, show } = openTab();
+    putEarlier();
+    open.mockResolvedValue({ kind: "settled" });
+    const { result } = show();
+
+    await waitFor(() => expect(result.current.earlierCompletions).toBe(1));
+    expect(result.current.outcomeOpen).toBe(false);
+  });
+
+  it("戻した送信を送ると、前と同じキーと内容で送る", async () => {
+    const { deliver, result } = await showRestored();
+
+    await act(() => result.current.send(CONTENT));
+
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: EARLIER_KEY, content: EARLIER }),
+    );
+  });
+
+  it("やり直すと、控えを消し、欄はそのままにして、直せるようにする", async () => {
+    const { items, result } = await showRestored();
+
+    act(() => result.current.revise());
+
+    expect(items.size).toBe(0);
+    expect(result.current.outcomeOpen).toBe(false);
+    expect(result.current.fill).toEqual({ content: EARLIER });
+  });
+
+  // ----- 控えを確かめられないとき -----
+  it("確かめられなければ、そう伝え、もう一度確かめると開け直す", async () => {
+    const { open, putEarlier, show } = openTab();
+    putEarlier();
+    const { result } = show();
+    await waitFor(() => expect(result.current.isUnverifiable).toBe(true));
+    open.mockResolvedValue(OPENED);
+
+    await act(async () => result.current.recheck());
+
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+    expect(result.current.isUnverifiable).toBe(false);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  // ----- 画面を離れるとき -----
+  it("ページが隠れると、その場で中身を捨て、戻ると開け直す", async () => {
+    const { open, result } = await showRestored();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(result.current.fill).toEqual({ content: null });
+
+    await act(async () => window.dispatchEvent(new Event("pageshow")));
+
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("画面が無くなったら、ページの出入りにも掃除の知らせにも応じない", async () => {
+    const { open, sweptListeners, unmount } = await showRestored();
+    expect(sweptListeners.size).toBe(1);
+
+    unmount();
+    window.dispatchEvent(new Event("pageshow"));
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(sweptListeners.size).toBe(0);
+  });
+
+  // ----- 画面の外が替わったとき -----
+  it("ログインの印の組が替わったら、中身を捨てて、開け直してもらう", async () => {
+    const { open, rerender, result, tab } = await showRestored();
+    open.mockResolvedValue({ kind: "withheld" });
+
+    tab.pair = "b";
+    rerender();
+
+    await waitFor(() => expect(result.current.isUnverifiable).toBe(true));
+    expect(result.current.fill).toEqual({ content: null });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("掃除がこの控えを消したら、中身を捨てて、送れる状態に戻る", async () => {
+    const { heldKey, items, result, sweptListeners } = await showRestored();
+
+    items.delete(heldKey);
+    act(() => {
+      for (const listener of sweptListeners) listener(heldKey);
+    });
+
+    expect(result.current.outcomeOpen).toBe(false);
+    expect(result.current.fill).toEqual({ content: null });
+  });
+
+  it("送る相手が替わったら、前の相手の中身を一度も見せずに、開け直す", async () => {
+    const { open, rerender, result, tab } = await showRestored();
+    const answer = Promise.withResolvers<HeldOpening>();
+    open.mockReturnValue(answer.promise);
+
+    tab.target = "two";
+    rerender();
+
+    expect(result.current.fill).toEqual({ content: null });
+    expect(result.current.isChecking).toBe(true);
+
+    await act(async () => answer.resolve({ kind: "withheld" }));
+
+    expect(result.current.isUnverifiable).toBe(true);
+  });
+
+  // ----- 欄をブラウザーの復元から外すとき -----
+  it("戻した中身を持つあいだは、打っても、ブラウザーの復元を止めたままにする", async () => {
+    const { result } = await showRestored();
+
+    act(() => result.current.formProps.onInput());
+
+    expect(result.current.formProps.autoComplete).toBe("off");
+  });
+
+  it("中身を捨てた後も止めたままにし、次に打たれたら戻す", async () => {
+    const { result } = await showRestored();
+    await act(() => result.current.send(CONTENT));
+
+    expect(result.current.fill).toEqual({ content: null });
+    expect(result.current.formProps.autoComplete).toBe("off");
+
+    act(() => result.current.formProps.onInput());
+
+    expect(result.current.formProps.autoComplete).toBeUndefined();
+  });
+
+  // ----- 送れないとき -----
+  it("結果の分からない失敗では、内容を保ち、結果が定まらないことを伝える", async () => {
+    const { deliver, show } = openTab();
+    const failed = failedActionState({ formError: "いま使えません", kind: ErrorKind.UNAVAILABLE });
+    deliver.mockResolvedValue(failed);
+    const { result } = show();
+
+    await act(() => result.current.send(CONTENT));
+
+    expect(result.current.outcomeOpen).toBe(true);
+    expect(result.current.state).toEqual(failed);
+    expect(result.current.fill).toBeNull();
+  });
+
+  it("Provider の外では、使えないことを例外で伝える", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(() =>
+      renderHook(() =>
+        useHeldSubmission<void>({
+          operation: "plain",
+          seat: { person: "", heldKey: "" },
+          conflict: "in-progress",
+          deliver: () => Promise.resolve(SUCCESS),
+        }),
+      ),
+    ).toThrow("HeldPortsProvider の外で送信を預けようとしました");
+
+    vi.restoreAllMocks();
+  });
+});
