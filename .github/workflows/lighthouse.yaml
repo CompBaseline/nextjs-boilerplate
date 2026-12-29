@@ -101,6 +101,11 @@ jobs:
         ${{ steps.scope.outputs.relevant == 'true'
         && steps.gate.outputs.decision != 'skip'
         && (steps.cadence.outputs.run == 'true' || steps.trigger.outputs.kind == 'force') }}
+      # Only meaningful when `run` is not `true`: which of the three answers stood the run down.
+      skip-reason: >-
+        ${{ steps.scope.outputs.relevant != 'true' && 'unreachable'
+        || steps.gate.outputs.decision == 'skip' && 'verified'
+        || 'deferred' }}
       # The width, as data rather than as a condition on a job. A pull request is the only
       # event where a person is waiting, so it is the only one that pays for extra machines.
       shards: ${{ github.event_name == 'pull_request' && '[1, 2, 3, 4]' || '[1]' }}
@@ -464,6 +469,44 @@ jobs:
           body-file: /tmp/lighthouse-table.md
           details-summary: '画面ごとの Core Web Vitals'
           body-sanitized: ${{ steps.table.outputs.has-table }}
+
+      # Says first that nothing was measured: this replaces an earlier FAIL (README.md, § PR
+      # Comments), and must not read as that failure having been fixed.
+      - name: Note that nothing was measured
+        id: standdown
+        if: >-
+          ${{ !cancelled() && github.event_name == 'pull_request'
+          && needs.plan.result == 'success' && needs.plan.outputs.run != 'true' }}
+        env:
+          REASON: ${{ needs.plan.outputs.skip-reason }}
+        run: |
+          {
+            echo 'この push では、Core Web Vitals を計測していません。前の計測で予算を超えていた画面が直ったことを示すものではありません。'
+            echo
+            case "$REASON" in
+              unreachable)
+                echo '計測しなかった理由: この PR の差分は、計測する画面に届きません。'
+                ;;
+              verified)
+                echo '計測しなかった理由: 同じ入力での計測が、前に予算を通っています。'
+                ;;
+              deferred)
+                echo "計測しなかった理由: 計測は、保護ブランチへの merge と日次で回します。この PR で計測するなら、\`run-lighthouse\` ラベルを付けてください。"
+                ;;
+            esac
+          } > /tmp/lighthouse-standdown.md
+
+      - name: Replace an earlier measurement on the PR
+        if: ${{ !cancelled() && steps.standdown.outcome == 'success' }}
+        continue-on-error: true
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: '<!-- lighthouse-result -->'
+          status: success
+          title: '## ⏭️ Lighthouse — SKIP (not measured)'
+          body-file: /tmp/lighthouse-standdown.md
+          body-sanitized: 'true'
 
       # The per-run results, so whoever picks up the issue can open the screen that moved
       # instead of re-measuring to find out which one it was.

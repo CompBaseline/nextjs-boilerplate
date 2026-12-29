@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 type Step = {
+  id?: string;
   name?: string;
   if?: string;
   uses?: string;
@@ -19,6 +20,7 @@ type Job = {
   name?: string;
   if?: string;
   permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
   steps?: Step[];
 };
 
@@ -89,6 +91,63 @@ describe("Lighthouse の集約", () => {
     expect(verdict?.if).toMatch(
       /^\$\{\{ !cancelled\(\) && \(needs\.plan\.result != 'success' \|\| /,
     );
+  });
+});
+
+describe("Lighthouse の見送り", () => {
+  const jobs = labelled.find(({ file }) => file === "lighthouse.yaml")?.workflow.jobs;
+  const steps = jobs?.["lighthouse"]?.steps ?? [];
+  const note = steps.find(({ id }) => id === "standdown");
+  const post = steps.find((step) => step.if?.includes("steps.standdown.outcome"));
+
+  /** 本文を書く step を動かし、書いた内容を返す。 */
+  function compose(reason: string) {
+    const root = mkdtempSync(join(tmpdir(), "lighthouse-standdown-"));
+    const body = join(root, "body.md");
+    const { status } = spawnSync(
+      "bash",
+      ["-e", "-c", (note?.run ?? "exit 99").replaceAll("/tmp/lighthouse-standdown.md", body)],
+      { env: { ...process.env, REASON: reason } },
+    );
+
+    return { status, body: readFileSync(body, "utf8") };
+  }
+
+  it("計測しないと決めた pull request だけで、本文を書く", () => {
+    expect(note?.if).toBe(
+      `\${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.run != 'true' }}`,
+    );
+    expect(note?.env).toEqual({ REASON: `\${{ needs.plan.outputs.skip-reason }}` });
+  });
+
+  it("理由は、差分が届かない、入力が既に通っている、後回しの順に決める", () => {
+    expect(jobs?.["plan"]?.outputs?.["skip-reason"]).toBe(
+      `\${{ steps.scope.outputs.relevant != 'true' && 'unreachable' || steps.gate.outputs.decision == 'skip' && 'verified' || 'deferred' }}`,
+    );
+  });
+
+  it.each([
+    ["unreachable", "差分は、計測する画面に届きません"],
+    ["verified", "前に予算を通っています"],
+    ["deferred", "`run-lighthouse` ラベル"],
+  ])("%s のときは、計測していないことを先に伝え、その理由を続ける", (reason, expected) => {
+    const { status, body } = compose(reason);
+
+    expect(status).toBe(0);
+    expect(body).toMatch(/^この push では、Core Web Vitals を計測していません。/);
+    expect(body).toContain("直ったことを示すものではありません");
+    expect(body).toContain(expected);
+  });
+
+  it("計測の結果と同じコメントを、新しくは作らずに置き換える", () => {
+    const measured = steps.find((step) => step.if?.includes("steps.table.outcome"));
+
+    expect(post?.uses).toBe("./.github/actions/upsert-pr-comment");
+    expect(post?.with).toMatchObject({
+      marker: measured?.with?.["marker"],
+      status: "success",
+      "body-file": "/tmp/lighthouse-standdown.md",
+    });
   });
 });
 
