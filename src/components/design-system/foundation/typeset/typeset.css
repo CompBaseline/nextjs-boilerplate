@@ -32,33 +32,33 @@
 
 /* 組版を適用する範囲から外す指定は README.md を参照。 */
 .typeset
-:where(
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6,
-  p,
-  ul,
-  ol,
-  li,
-  blockquote,
-  pre,
-  hr,
-  figure,
-  table,
-  thead,
-  tbody,
-  tr,
-  th,
-  td,
-  a,
-  code,
-  strong,
-  em,
-  img
-):not(.not-typeset):not(.not-typeset *):not([data-not-typeset]):not([data-not-typeset] *) {
+  :where(
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    p,
+    ul,
+    ol,
+    li,
+    blockquote,
+    pre,
+    hr,
+    figure,
+    table,
+    thead,
+    tbody,
+    tr,
+    th,
+    td,
+    a,
+    code,
+    strong,
+    em,
+    img
+  ):not(.not-typeset):not(.not-typeset *):not([data-not-typeset]):not([data-not-typeset] *) {
   box-sizing: border-box;
 }
 
@@ -134,7 +134,9 @@
 
 /* marker は base layer の reset で消えるため、組版の対象範囲だけ戻す。 */
 .typeset
-:where(ul):not(.not-typeset):not(.not-typeset *):not([data-not-typeset]):not([data-not-typeset] *) {
+  :where(ul):not(.not-typeset):not(.not-typeset *):not([data-not-typeset]):not(
+    [data-not-typeset] *
+  ) {
   list-style-type: disc;
 }
 

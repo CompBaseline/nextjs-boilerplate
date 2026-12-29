@@ -13,8 +13,7 @@ export type ReleaseCommand = {
 
 /** 手順 1 つ。人へ出す 1 行か、走らせる 1 コマンドのどちらか。 */
 export type ReleaseStep =
-  | { readonly kind: "log"; readonly message: string }
-  | ({ readonly kind: "run" } & ReleaseCommand);
+  { readonly kind: "log"; readonly message: string } | ({ readonly kind: "run" } & ReleaseCommand);
 
 /** 出荷済みの断面を持つブランチ。リリースブランチもタグもここから派生する。 */
 export const PRODUCTION_BRANCH = "production";

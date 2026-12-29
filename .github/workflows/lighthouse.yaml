@@ -42,10 +42,10 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   schedule:
     # 18:00 UTC daily (03:00 JST).
-    - cron: '0 18 * * *'
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # ## How the measurement is split across machines
@@ -479,13 +479,13 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- lighthouse-result -->'
+          marker: "<!-- lighthouse-result -->"
           status: ${{ steps.lighthouse.outputs.status }}
           title: >-
             ${{ steps.lighthouse.outputs.status == 'success' && '## ✅ Lighthouse — PASS (Core Web Vitals)'
             || '## ❌ Lighthouse — FAIL (Core Web Vitals)' }}
           body-file: /tmp/lighthouse-table.md
-          details-summary: '画面ごとの Core Web Vitals'
+          details-summary: "画面ごとの Core Web Vitals"
           body-sanitized: ${{ steps.table.outputs.has-table }}
 
       # Says first that nothing was measured: this replaces an earlier FAIL (README.md, § PR
@@ -524,11 +524,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- lighthouse-result -->'
+          marker: "<!-- lighthouse-result -->"
           status: success
-          title: '## ⏭️ Lighthouse — SKIP (not measured)'
+          title: "## ⏭️ Lighthouse — SKIP (not measured)"
           body-file: /tmp/lighthouse-standdown.md
-          body-sanitized: 'true'
+          body-sanitized: "true"
 
       # The per-run results, so whoever picks up the issue can open the screen that moved
       # instead of re-measuring to find out which one it was.
@@ -604,7 +604,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          title: '[Lighthouse] ${{ github.ref_name }} で ${{ steps.guard.outputs.subject }}'
+          title: "[Lighthouse] ${{ github.ref_name }} で ${{ steps.guard.outputs.subject }}"
           body-file: /tmp/lighthouse-guard.md
           label: chore
 

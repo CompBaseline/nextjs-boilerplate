@@ -132,7 +132,7 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- sonarcloud-result -->'
+          marker: "<!-- sonarcloud-result -->"
           status: \${{ needs.sonarcloud.outputs.status }}
           title: "\${{ needs.sonarcloud.outputs.title }}"
           body-file: \${{ runner.temp }}/heavy/sonarcloud/sonarcloud-summary.md
@@ -317,12 +317,12 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- dependency-review-result -->'
+          marker: "<!-- dependency-review-result -->"
           status: \${{ fromJSON(env.STATUSES)['dependency-review'] }}
           title: >-
             \${{ fromJSON('{"success":"## ✅ Dependency review: PASS","failure":"## ❌ Dependency review: FAIL"}')[fromJSON(env.STATUSES)['dependency-review']] }}
           body-file: /tmp/checks/dependency-review.log
-          details-summary: 'この PR が増やした脆弱な依存'
+          details-summary: "この PR が増やした脆弱な依存"
 
 `,
       },

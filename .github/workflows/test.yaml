@@ -142,7 +142,7 @@ jobs:
     # that failed still has to produce a red `test` and a comment saying which test broke; a
     # job that never starts reports nothing, and a missing check does not say that the suite
     # was never judged.
-    if: '!cancelled()'
+    if: "!cancelled()"
     runs-on: ubuntu-24.04
     permissions:
       contents: read

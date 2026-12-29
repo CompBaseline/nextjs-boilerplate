@@ -186,10 +186,7 @@ export type ViewerWriteSpec<T> = ViewerBoundSpec<T> & { method: WriteMethod };
 export type ViewerReadSpec<T> = ViewerBoundSpec<T> & { method: "GET" };
 
 type RequestSpec<T> =
-  | PublicRequestSpec<T>
-  | UserScopedRequestSpec<T>
-  | ViewerReadSpec<T>
-  | ViewerWriteSpec<T>;
+  PublicRequestSpec<T> | UserScopedRequestSpec<T> | ViewerReadSpec<T> | ViewerWriteSpec<T>;
 
 /**
  * 冪等キーを載せるヘッダ名。

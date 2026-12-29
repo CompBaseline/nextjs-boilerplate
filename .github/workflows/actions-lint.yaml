@@ -144,11 +144,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- actions-lint-result -->'
+          marker: "<!-- actions-lint-result -->"
           status: ${{ steps.actions-lint.outputs.status }}
           title: ${{ steps.actions-lint.outputs.title }}
           body-file: /tmp/actions-lint.log
-          details-summary: 'Actions lint log'
+          details-summary: "Actions lint log"
 
       - name: Fail if the Actions lint failed
         if: always() && steps.actions-lint.outputs.status != 'success'

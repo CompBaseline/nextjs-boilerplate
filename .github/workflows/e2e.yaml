@@ -50,10 +50,10 @@ on:
       - production
       - staging
       - develop
-      - 'release/**'
+      - "release/**"
   schedule:
     # 18:00 UTC daily (03:00 JST), alongside the other deferred checks.
-    - cron: '0 18 * * *'
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci), which is the one that puts the API in
@@ -327,7 +327,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[E2E] ${{ github.ref_name }} でジャーニーまたは画面が落ちている'
+          title: "[E2E] ${{ github.ref_name }} でジャーニーまたは画面が落ちている"
           body-file: /tmp/e2e-guard.md
           label: bug
 
