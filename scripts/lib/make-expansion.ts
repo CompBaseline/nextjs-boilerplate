@@ -29,20 +29,27 @@ const BUILTIN: ReadonlySet<string> = new Set([
  * @remarks
  * `?=` も代入として数えます —— 中核の判定は「代入が 1 つも無い」である。
  */
-const ASSIGNMENT =
-  /^(?:[^\s#:=][^#:=]*:[ \t]*|[ \t]*(?:export[ \t]+)?)([A-Za-z_]\w*)[ \t]*[:?+!]?=/;
-
-/** `export` の行。値を同じ行で決める形と、名前だけを並べる形がある。 */
-const EXPORT = /^[ \t]*export[ \t]+([^:?+!=]+)/;
+const ASSIGNMENT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*[:?+!]?=/;
 
 /**
- * 引数を取らない変数の展開。
+ * `export` の行。値を同じ行で決める形と、名前だけを並べる形がある。
  *
  * @remarks
- * 関数呼び出し（空白や `,` を含む）は当たりません。直前の `$` を除くのは、`$$(cmd)` が make の
- * 展開ではなく**シェルの実行置換**だからです。除かないと、シェルの書き方を違反として報告します。
+ * ターゲットを名指した `export` も、木の全体での `export` として数えます。
  */
-const EXPANSION = /(?<!\$\$\()(?<=\$\()[A-Za-z_]\w*(?=\))/g;
+const EXPORT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*export[ \t]+([^:?+!=]+)/;
+
+/** 行の終わりまでのコメント。`\#` は文字としての `#`。 */
+const COMMENT = /(?<!\\)#.*$/;
+
+/**
+ * 引数を取らない変数の展開。`$(NAME)` と `${NAME}` の両方。
+ *
+ * @remarks
+ * 関数呼び出し（空白や `,` を含む）は当たりません。`$$` を 1 組として読み飛ばすのは、`$$(cmd)` と
+ * `$${NAME}` が make の展開ではなく**シェルの書き方**だからです。
+ */
+const EXPANSION = /(?<!\$)(?:\$\$)*\$(?:\(([A-Za-z_]\w*)\)|\{([A-Za-z_]\w*)\})/g;
 
 /**
  * リテラルだけで絞る `filter`。ここに渡った値は候補のどれかか空にしかならない。
@@ -88,7 +95,7 @@ export interface BareExpansion {
 function expansionsIn(text: string): string[] {
   const kept = text.replace(BOUNDED_FILTER, "").replace(IF_CONDITION, "$(if ,");
 
-  return [...kept.matchAll(EXPANSION)].map(([name]) => name);
+  return [...kept.matchAll(EXPANSION)].flatMap(([, round, curly]) => round ?? curly ?? []);
 }
 
 /**
@@ -103,7 +110,8 @@ export function readDeclarations(sources: readonly string[]): Declarations {
   const expanded = new Map<string, readonly string[]>();
 
   for (const source of sources) {
-    for (const line of source.replaceAll("\\\n", " ").split("\n")) {
+    for (const written of source.replaceAll("\\\n", " ").split("\n")) {
+      const line = written.replace(COMMENT, "");
       const name = ASSIGNMENT.exec(line)?.[1];
 
       if (name !== undefined) {

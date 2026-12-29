@@ -42,6 +42,23 @@ describe("readDeclarations", () => {
     expect(expanded.get("FLAG")).toEqual(["A", "B", "C"]);
   });
 
+  it("ターゲットを名指した `export` からも集める", () => {
+    const { assigned, exported } = readDeclarations(["e2e: export A := 1"]);
+
+    expect([...assigned]).toEqual(["A"]);
+    expect([...exported]).toEqual(["A"]);
+  });
+
+  it("行末のコメントは読まず、`\\#` の後は読む", () => {
+    const { exported, expanded } = readDeclarations([
+      "A := 1 # $(X)\nB := \\#$(Y)\nexport A # note",
+    ]);
+
+    expect(expanded.get("A")).toEqual([]);
+    expect(expanded.get("B")).toEqual(["Y"]);
+    expect([...exported]).toEqual(["A"]);
+  });
+
   // ----- 異常系 -----
   it("代入でない行から名前を取らない", () => {
     const { assigned, exported, expanded } = readDeclarations(["\t@echo $(A)\n.PHONY: build"]);
@@ -70,6 +87,7 @@ describe("findBareExpansions", () => {
 
   it("シェルの実行置換を、make の展開と読み違えない", () => {
     expect(find("\tREPO=$$(gh repo view)")).toEqual([]);
+    expect(find(`\t@echo $$(ARGS) $\${ARGS}`)).toEqual([]);
   });
 
   it("リテラルだけで絞った `filter` は、値を 2 通りへ有界化する", () => {
@@ -123,6 +141,17 @@ describe("findBareExpansions", () => {
       { file: FILE, line: 1, variable: "A" },
       { file: FILE, line: 1, variable: "B" },
     ]);
+  });
+
+  it("波括弧の展開も、直接でも 1 段挟んでも返す", () => {
+    const violation = [{ file: FILE, line: 1, variable: "ARGS" }];
+
+    expect(find(`\t@run \${ARGS}`, "export ARGS ?=")).toEqual(violation);
+    expect(find(`\t@run \${FLAG}`, `export ARGS ?=\nFLAG := --args=\${ARGS}`)).toEqual(violation);
+  });
+
+  it("`$$` の直後の展開を返す", () => {
+    expect(find("\t@echo $$$(ARGS)")).toEqual([{ file: FILE, line: 1, variable: "ARGS" }]);
   });
 
   it("1 行に 2 つあれば 2 件返す", () => {
