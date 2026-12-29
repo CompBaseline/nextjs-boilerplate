@@ -363,27 +363,18 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
   }
 
   const destination = await getSessionResolver().endSession(record);
-  if (destination === null || leadsToAllowedOrigin(destination)) return destination;
+  if (destination === null) return null;
+
+  const { origin } = new URL(destination);
+  if (getAuthConfig().idpOrigins.includes(origin)) return destination;
 
   reportQuietly(() =>
     getLogger().warn(
       "IdP のログアウト画面の origin が許可されていないため、IdP 側のログインが残ります。AUTH_IDP_ORIGINS に追加してください",
-      { origin: new URL(destination).origin },
+      { origin },
     ),
   );
   return null;
-}
-
-/**
- * ブラウザを送ってよい先か。
- *
- * @param destination - 送り先の URL
- * @returns 自分の origin か、設定で許した IdP の origin なら true
- */
-function leadsToAllowedOrigin(destination: string): boolean {
-  const { origin } = new URL(destination);
-
-  return origin === getAuthRedirectOrigin() || getAuthConfig().idpOrigins.includes(origin);
 }
 
 /**
@@ -393,16 +384,19 @@ function leadsToAllowedOrigin(destination: string): boolean {
  * 一時状態を保存する前に呼んでください。許していない origin へのリダイレクトは CSP の `form-action` が
  * 止めることがあり、そのとき画面にもサーバーにも何も残りません。
  *
+ * 自分の origin は、開発用の認可画面のために通します。
+ *
  * @param authorizationUrl - 認可画面の URL
  * @throws 自分の origin でも、設定で許した IdP の origin でもないとき。足す origin は記録に残る
  */
 export function assertAuthorizationAllowed(authorizationUrl: string): void {
-  if (leadsToAllowedOrigin(authorizationUrl)) return;
+  const { origin } = new URL(authorizationUrl);
+  if (origin === getAuthRedirectOrigin() || getAuthConfig().idpOrigins.includes(origin)) return;
 
   reportQuietly(() =>
     getLogger().error(
       "IdP の画面の origin が許可されていないため、ログインを始められません。AUTH_IDP_ORIGINS に追加してください",
-      { origin: new URL(authorizationUrl).origin },
+      { origin },
     ),
   );
   throw new Error("認可画面の origin が許可されていません");

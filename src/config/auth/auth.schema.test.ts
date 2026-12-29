@@ -107,8 +107,15 @@ describe("toIdpOrigins", () => {
 
   it("issuer の origin に続けて、宣言した origin を並べる", () => {
     expect(
-      toIdpOrigins("https://id.example.test/realms/shop", ["https://login.example.test"]),
-    ).toEqual(["https://id.example.test", "https://login.example.test"]);
+      toIdpOrigins("https://id.example.test/realms/shop", [
+        "https://login.example.test",
+        "https://logout.example.test",
+      ]),
+    ).toEqual([
+      "https://id.example.test",
+      "https://login.example.test",
+      "https://logout.example.test",
+    ]);
   });
 
   it("重なった origin は 1 つにする", () => {

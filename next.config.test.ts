@@ -102,7 +102,7 @@ describe("nextConfig", () => {
     vi.stubEnv("APP_API_BASE_URL", "https://api.wiring.test");
     vi.stubEnv("MEDIA_ORIGIN", "https://media.wiring.test");
     vi.stubEnv("AUTH_ISSUER", "https://issuer.wiring.test/realms/shop");
-    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.wiring.test");
+    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.wiring.test,https://logout.wiring.test");
     vi.stubEnv("NEXT_PUBLIC_ANALYTICS_GTM_CONTAINER_ID", "GTM-WIRING00");
 
     const { inputs } = await resolveHeaders();
@@ -110,7 +110,11 @@ describe("nextConfig", () => {
     expect(inputs).toMatchObject({
       apiOrigin: "https://api.wiring.test",
       mediaOrigin: "https://media.wiring.test",
-      idpOrigins: ["https://issuer.wiring.test", "https://login.wiring.test"],
+      idpOrigins: [
+        "https://issuer.wiring.test",
+        "https://login.wiring.test",
+        "https://logout.wiring.test",
+      ],
       gtmContainerId: "GTM-WIRING00",
     });
   });

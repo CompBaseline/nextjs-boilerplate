@@ -273,14 +273,27 @@ describe("GET", () => {
     expect(storeTransaction).not.toHaveBeenCalled();
   });
 
-  it("連携ログインを始められなければ試行を戻し、同じ画面からやり直せる", async () => {
+  it.each([
+    {
+      label: "認可画面の origin を許していない",
+      step: assertAuthorizationAllowed,
+      failure: new Error("認可画面の origin が許可されていません"),
+      error: "unavailable",
+    },
+    {
+      label: "一時状態が大きすぎて保存できない",
+      step: storeTransaction,
+      failure: new CookieTooLargeError("auth_tx", 4097),
+      error: "not-saved",
+    },
+  ])("$labelときは試行を戻し、同じ画面からやり直せる", async ({ step, failure, error }) => {
     const { browser, submit } = openOwnedForm();
-    assertAuthorizationAllowed.mockImplementationOnce(() => {
-      throw new Error("認可画面の origin が許可されていません");
+    step.mockImplementationOnce(() => {
+      throw failure;
     });
 
     const refused = await submit();
-    expect(refused.headers.get("location")).toBe("/login?returnUrl=%2F&error=unavailable");
+    expect(refused.headers.get("location")).toBe(`/login?returnUrl=%2F&error=${error}`);
     expect(readBrowserAttempt(browser)?.stage).toBe("idle");
 
     const retried = await submit();
@@ -291,15 +304,22 @@ describe("GET", () => {
 
   it("遅れて届いた失敗は、後から始めた試行を戻さない", async () => {
     const { browser, submit } = openOwnedForm();
+    let later: ReturnType<typeof beginBrowserAttempt> = null;
     startAuthorization.mockImplementationOnce(async () => {
       resetBrowserAttempt(browser);
-      beginBrowserAttempt(browser, "federation", readBrowserAttempt(browser)?.formKey ?? "");
+      later = beginBrowserAttempt(
+        browser,
+        "federation",
+        readBrowserAttempt(browser)?.formKey ?? "",
+      );
       throw new Error("IdP へ到達できません");
     });
 
     await submit();
 
-    expect(readBrowserAttempt(browser)?.stage).toBe("federation");
+    const { stage, generation } = readBrowserAttempt(browser) ?? {};
+    expect(stage).toBe("federation");
+    expect(later).toEqual({ browser, generation });
   });
 
   it("一時状態を保存できなくても、認可画面へは送らない", async () => {

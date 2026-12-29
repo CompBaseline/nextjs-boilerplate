@@ -72,14 +72,31 @@ describe("buildSecurityHeaders", () => {
   it("IdP の画面が複数の origin にあれば、すべて form の送信先に含める", () => {
     const inputs = {
       ...production,
-      idpOrigins: ["https://idp.example.com", "https://login.example.com"],
+      idpOrigins: [
+        "https://idp.example.com",
+        "https://login.example.com",
+        "https://logout.example.com",
+      ],
     };
 
     expect(directives(inputs).get("form-action")).toStrictEqual([
       "'self'",
       "https://idp.example.com",
       "https://login.example.com",
+      "https://logout.example.com",
     ]);
+  });
+
+  it("開発の http の IdP も、ポートごと form の送信先に含める", () => {
+    expect(directives(local).get("form-action")).toStrictEqual(["'self'", "http://localhost:2010"]);
+  });
+
+  it("同じディレクティブを 2 度書かない", () => {
+    const names = (header(production, "Content-Security-Policy") ?? "")
+      .split("; ")
+      .map((directive) => directive.split(" ")[0]);
+
+    expect(names).toStrictEqual([...new Set(names)]);
   });
 
   it("本番の script は inline だけを許し eval を許さない", () => {

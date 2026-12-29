@@ -28,14 +28,19 @@ describe("getAuthConfig", () => {
     });
   });
 
-  it("宣言した IdP の画面の origin を、issuer の origin に加える", async () => {
-    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.example.test");
+  it("宣言した IdP の画面の origin を、パスを除いた issuer の origin に加える", async () => {
+    vi.stubEnv("AUTH_ISSUER", "https://id.example.test/realms/shop");
+    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.example.test,https://logout.example.test");
     const { getAuthConfig } = await import("./auth.server");
 
-    expect(getAuthConfig().idpOrigins).toEqual([
-      "https://id.example.test",
-      "https://login.example.test",
-    ]);
+    expect(getAuthConfig()).toMatchObject({
+      issuer: "https://id.example.test/realms/shop",
+      idpOrigins: [
+        "https://id.example.test",
+        "https://login.example.test",
+        "https://logout.example.test",
+      ],
+    });
   });
 
   it("同じ singleton を返す", async () => {

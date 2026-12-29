@@ -33,6 +33,7 @@ import * as attempts from "./sign-in-attempt";
 const sessionSecret = vi.hoisted(() => vi.fn());
 const localSignIn = vi.hoisted(() => vi.fn()); // sample:line
 const publicOrigin = vi.hoisted(() => ({ value: "" }));
+const idpOrigins = vi.hoisted(() => ({ value: [""] }));
 const logger = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn() }));
 
 const cookieStore = vi.hoisted(() => ({
@@ -62,7 +63,7 @@ vi.mock("@/logging/logging.server", async (importOriginal) => ({
 }));
 vi.mock("@/config/auth/auth.server", () => ({
   getAuthConfig: () => ({
-    idpOrigins: ["https://idp.example.test", "https://login.example.test"],
+    idpOrigins: idpOrigins.value,
     redirectUri: `${publicOrigin.value}/api/auth/callback`,
     sessionSecret: sessionSecret(),
     localSignIn: localSignIn(), // sample:line
@@ -86,6 +87,7 @@ const transaction = {
 beforeEach(() => {
   vi.clearAllMocks();
   publicOrigin.value = "http://localhost:3000";
+  idpOrigins.value = ["https://idp.example.test"];
   sessionSecret.mockReset().mockReturnValue("session-secret");
   localSignIn.mockReset(); // sample:line
   cookieStore.get.mockReset().mockReturnValue(undefined);
@@ -784,17 +786,15 @@ describe("signOut", () => {
     expect(resolver.endSession).toHaveBeenCalledWith(record);
   });
 
-  it.each(["https://login.example.test/logout", "http://localhost:3000/idp/logout"])(
-    "issuer と別でも、許した origin と自分の origin なら送り先を返す (%s)",
-    async (destination) => {
-      cookieStore.get.mockReturnValue({ value: "sealed" });
-      resolver.restore.mockResolvedValue(record);
-      resolver.endSession.mockResolvedValue(destination);
+  it("issuer と別の origin でも、宣言してあれば送り先を返す", async () => {
+    idpOrigins.value = ["https://idp.example.test", "https://login.example.test"];
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    resolver.restore.mockResolvedValue(record);
+    resolver.endSession.mockResolvedValue("https://login.example.test/logout");
 
-      expect(await signOut()).toBe(destination);
-      expect(logger.warn).not.toHaveBeenCalled();
-    },
-  );
+    expect(await signOut()).toBe("https://login.example.test/logout");
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
 
   it("終わらせる口を持たない IdP なら送り先を返さず、記録もしない", async () => {
     cookieStore.get.mockReturnValue({ value: "sealed" });
@@ -811,18 +811,21 @@ describe("signOut", () => {
     expect(resolver.endSession).not.toHaveBeenCalled();
   });
 
-  it("許していない origin なら送り先を返さず、足す origin だけを記録する", async () => {
-    cookieStore.get.mockReturnValue({ value: "sealed" });
-    resolver.restore.mockResolvedValue(record);
-    resolver.endSession.mockResolvedValue("https://other.example.test/logout?id_token_hint=x");
+  it.each(["https://login.example.test", "http://localhost:3000"])(
+    "宣言の無い origin なら送り先を返さず、足す origin だけを記録する (%s)",
+    async (origin) => {
+      cookieStore.get.mockReturnValue({ value: "sealed" });
+      resolver.restore.mockResolvedValue(record);
+      resolver.endSession.mockResolvedValue(`${origin}/logout?id_token_hint=x`);
 
-    expect(await signOut()).toBeNull();
-    expect(cookieStore.delete).toHaveBeenCalledWith("auth_session");
-    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("AUTH_IDP_ORIGINS"),
-      { origin: "https://other.example.test" },
-    );
-  });
+      expect(await signOut()).toBeNull();
+      expect(cookieStore.delete).toHaveBeenCalledWith("auth_session");
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        "IdP のログアウト画面の origin が許可されていないため、IdP 側のログインが残ります。AUTH_IDP_ORIGINS に追加してください",
+        { origin },
+      );
+    },
+  );
 
   it("送り先を組み立てられなくても cookie は破棄済みにする", async () => {
     cookieStore.get.mockReturnValue({ value: "sealed" });
@@ -871,22 +874,31 @@ describe("assertAuthorizationAllowed", () => {
   // ----- 正常系 -----
   it.each([
     ["issuer", "https://idp.example.test/authorize"],
-    ["宣言した IdP", "https://login.example.test/authorize"],
     ["自分", "http://localhost:3000/dev/session"],
-  ])("%s の origin にある認可画面を通す", (_label, url) => {
+  ])("宣言が無くても、%s の origin にある認可画面を通す", (_label, url) => {
     expect(() => assertAuthorizationAllowed(url)).not.toThrow();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("issuer と別の origin でも、宣言してあれば通す", () => {
+    idpOrigins.value = ["https://idp.example.test", "https://login.example.test"];
+
+    expect(() => assertAuthorizationAllowed("https://login.example.test/authorize")).not.toThrow();
     expect(logger.error).not.toHaveBeenCalled();
   });
 
   // ----- 異常系 -----
   it.each([
-    ["ホストが違う", "https://other.example.test/authorize?state=x", "https://other.example.test"],
-    ["ポートが違う", "https://idp.example.test:8443/authorize", "https://idp.example.test:8443"],
-    ["scheme が違う", "http://idp.example.test/authorize", "http://idp.example.test"],
-  ])("%s認可画面を断り、足す origin だけを記録する", (_label, url, origin) => {
-    expect(() => assertAuthorizationAllowed(url)).toThrow("認可画面の origin が許可されていません");
+    ["ホストが違う", "https://login.example.test"],
+    ["issuer とポートが違う", "https://idp.example.test:8443"],
+    ["issuer と scheme が違う", "http://idp.example.test"],
+    ["自分とポートが違う", "http://localhost:3001"],
+  ])("%s認可画面を断り、足す origin だけを記録する", (_label, origin) => {
+    expect(() => assertAuthorizationAllowed(`${origin}/authorize?state=x`)).toThrow(
+      "認可画面の origin が許可されていません",
+    );
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("AUTH_IDP_ORIGINS"),
+      "IdP の画面の origin が許可されていないため、ログインを始められません。AUTH_IDP_ORIGINS に追加してください",
       { origin },
     );
   });
