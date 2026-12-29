@@ -407,6 +407,15 @@ test.describe("面を開いている間に読み足した件数", () => {
     await expect.poll(() => new URL(page.url()).pathname).toBe("/products");
     await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
   });
+
+  test("書いた URL と同じ URL へルーターが移ったら、面が閉じる", async ({ page }) => {
+    await readMoreUnderMenu(page);
+    const { pathname, search } = new URL(page.url());
+
+    await navigate(page, "push", `${pathname}${search}`);
+
+    await expect(menu(page)).toBeHidden();
+  });
 });
 
 test("読み足して面を開閉した一覧へ戻ってきても、戻る 1 回で前の画面へ着く", async ({ page }) => {
