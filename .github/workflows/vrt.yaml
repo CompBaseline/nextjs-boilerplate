@@ -175,8 +175,8 @@ jobs:
 
           exit 0
 
-      # Everything this machine hands over goes into one artifact, so once a rerun has uploaded its
-      # own, the collecting job takes nothing of the earlier attempt. An artifact that only a failing
+      # The report, the images and the log go into one artifact, so once a rerun has uploaded its
+      # own, the collecting job takes none of the earlier attempt. An artifact that only a failing
       # machine uploads would outlive the rerun that passed.
       #
       # `blob`: the only report `merge-reports` can recombine. It carries the attachments, so the

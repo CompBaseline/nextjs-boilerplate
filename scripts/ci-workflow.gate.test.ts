@@ -1098,7 +1098,11 @@ describe("呼ばれる側の workflow", () => {
     const report = steps.find(({ with: given }) => given?.["name"] === "vrt-report");
     const handing = steps.findIndex(({ id }) => id === "handover");
 
-    expect(report?.with?.["if-no-files-found"]).toBe("warn");
+    expect(report?.with).toMatchObject({
+      path: "tmp/vrt/report.json",
+      "if-no-files-found": "warn",
+    });
+    expect(steps[handing]?.if).toBe("github.event_name == 'pull_request'");
     expect(handing).toBeGreaterThan(steps.findIndex((entry) => entry === report));
     expect(handing).toBeLessThan(steps.length - 1);
     expect(steps.at(-1)?.run).toBe("exit 1");
