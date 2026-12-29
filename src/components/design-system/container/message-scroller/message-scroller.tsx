@@ -198,6 +198,10 @@ export function MessageScroller({
 
     observer.observe(contentElement);
 
+    if (viewportElement) {
+      observer.observe(viewportElement);
+    }
+
     return () => {
       observer.disconnect();
     };

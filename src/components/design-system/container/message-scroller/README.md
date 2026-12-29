@@ -27,7 +27,7 @@ When only local scrolling is needed and following is not, use `ScrollArea`, whic
 
 A client island. It uses browser APIs to observe the scroll position and detect changes in element dimensions, so hydration is needed. In the SSR-first selection, following itself only works on the client, so no native counterpart implementation is provided.
 
-It does not own the list's content, fetching, order, or a limit on the count. It does not detect new items either; it only watches for changes in the content's dimensions.
+It does not own the list's content, fetching, order, or a limit on the count. It does not detect new items either; it only watches for changes in the dimensions of the content and of the frame.
 
 It has no height of its own, so give `max-h-*` or `h-*` through `className`. Without one, the content just grows and does not scroll.
 
@@ -47,4 +47,4 @@ It has no vendor dependency. Icons come from `components`' [`icon.ts`](../../../
 
 Storybook checks that the end is shown on initial display, following while at the end, that moving up releases following and makes the action appear, turning `autoFollow` off, content that fits in the frame and cannot scroll, and giving the action copy. Following and position preservation cannot be judged without actually moving things, so a button that adds a message is included.
 
-Tests check the `region` and `log` semantics, that the end is shown on initial display, that the action is not shown while at the end, that moving up makes the action appear, that the action returns to the end, that it follows content growth while at the end, that it keeps the position after following is released, that downward movement that does not reach the end does not restore following, that returning to the end yourself restores following, turning `autoFollow` off, a composition without a viewport, passing `ref`, the notice when used outside `MessageScroller`, and automated a11y checks. jsdom has no layout, so the scroll amount and `ResizeObserver` are substituted on the test side.
+Tests check the `region` and `log` semantics, that the end is shown on initial display, that the action is not shown while at the end, that moving up makes the action appear, that the action returns to the end, that it follows content growth and frame resizing while at the end, that it keeps the position after following is released, that downward movement that does not reach the end does not restore following, that returning to the end yourself restores following, turning `autoFollow` off, a composition without a viewport, passing `ref`, the notice when used outside `MessageScroller`, and automated a11y checks. jsdom has no layout, so the scroll amount and `ResizeObserver` are substituted on the test side.

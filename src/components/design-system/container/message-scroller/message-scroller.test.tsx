@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
@@ -18,7 +18,7 @@ const CONTENT_HEIGHT = 1000;
 type ScrollMetrics = { clientHeight: number; scrollHeight: number; scrollTop: number };
 
 const metrics = new WeakMap<HTMLElement, ScrollMetrics>();
-let resizeCallbacks: ResizeObserverCallback[] = [];
+let resizeObservers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
 
 function metricsOf(element: HTMLElement): ScrollMetrics {
   const current = metrics.get(element);
@@ -55,13 +55,33 @@ function scrollTo(element: HTMLElement, top: number): void {
   fireEvent.scroll(element);
 }
 
+/** 寸法の変化を、その要素を見張っている ResizeObserver だけへ通知する。 */
+function notifyResize(target: Element): void {
+  for (const { callback, targets } of resizeObservers) {
+    if (targets.has(target)) {
+      callback([], { disconnect: () => {}, observe: () => {}, unobserve: () => {} });
+    }
+  }
+}
+
 /** 内容が伸びたことを ResizeObserver の通知として再現する。 */
 function growContent(element: HTMLElement, by: number): void {
   metricsOf(element).scrollHeight += by;
+  notifyResize(screen.getByRole("log"));
+}
 
-  for (const callback of resizeCallbacks) {
-    callback([], { disconnect: () => {}, observe: () => {}, unobserve: () => {} });
+/** 内容はそのままで枠の高さだけが変わったことを再現する。 */
+function resizeViewport(element: HTMLElement, height: number): void {
+  const current = metricsOf(element);
+  const before = current.scrollTop;
+  current.clientHeight = height;
+  current.scrollTop = Math.min(before, maxScrollTop(element));
+
+  if (current.scrollTop !== before) {
+    fireEvent.scroll(element);
   }
+
+  notifyResize(element);
 }
 
 beforeAll(() => {
@@ -96,12 +116,19 @@ beforeAll(() => {
   Object.defineProperty(globalThis, "ResizeObserver", {
     configurable: true,
     value: class {
+      readonly targets = new Set<Element>();
       constructor(callback: ResizeObserverCallback) {
-        resizeCallbacks.push(callback);
+        resizeObservers.push({ callback, targets: this.targets });
       }
-      disconnect() {}
-      observe() {}
-      unobserve() {}
+      disconnect() {
+        this.targets.clear();
+      }
+      observe(target: Element) {
+        this.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.targets.delete(target);
+      }
     },
   });
 });
@@ -116,7 +143,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  resizeCallbacks = [];
+  resizeObservers = [];
 });
 
 function Fixture({ autoFollow }: { autoFollow?: boolean }) {
@@ -195,6 +222,52 @@ describe("MessageScroller", () => {
     growContent(viewport, 500);
 
     expect(viewport.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("末尾にいるときに枠が縮むと、末尾を映し直す", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+
+    resizeViewport(viewport, 120);
+
+    expect(viewport.scrollTop).toBe(CONTENT_HEIGHT - 120);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+  });
+
+  it("上を読んでいるときに枠が縮んでも位置を保つ", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 300);
+
+    resizeViewport(viewport, 120);
+
+    expect(viewport.scrollTop).toBe(300);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("末尾にいるときに枠が広がっても末尾を映し、縮め直しても追従が続く", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+
+    resizeViewport(viewport, 400);
+
+    expect(viewport.scrollTop).toBe(CONTENT_HEIGHT - 400);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    resizeViewport(viewport, 120);
+
+    expect(viewport.scrollTop).toBe(CONTENT_HEIGHT - 120);
+  });
+
+  it("autoFollow を切ったまま枠が縮むと、位置を保って末尾へ戻す操作を出す", () => {
+    render(<Fixture autoFollow={false} />);
+    const viewport = getViewport();
+    const before = viewport.scrollTop;
+
+    act(() => resizeViewport(viewport, 120));
+
+    expect(viewport.scrollTop).toBe(before);
     expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
   });
 
