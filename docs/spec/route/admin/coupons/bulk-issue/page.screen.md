@@ -10,7 +10,7 @@ The discount and scope controls reuse the management forms. No discount, scope o
 
 While a response is uncertain, the form is disabled and the confirmation remains available for retry with unchanged content. The heading of its message then says that the result could not be confirmed, not that the issuance failed. A settled field rejection closes confirmation and leaves the fields editable.
 
-A notice appears above the form when an earlier issuance is not settled or an issuance was stopped, and stays when the categories cannot be read. While the confirmation is open, the notice is shown inside it instead. When another tab completed an issuance, the notice takes the place of the confirmation's own actions and offers stopping or issuing anyway, which says that everyone receives one more coupon. Ending an earlier issuance from inside the confirmation closes it and unlocks the fields.
+A notice appears above the form when an earlier issuance is not settled or an issuance was stopped, and stays when the categories cannot be read. While the confirmation is open, the notice is shown inside it instead. When another tab completed an issuance, the notice takes the place of the confirmation's own actions and offers stopping or issuing anyway, which says that everyone receives one more coupon. If the administrator has moved to another screen before the issuance was stopped, the confirmation is open when they come back, with that notice below the restated terms. Ending an earlier issuance from inside the confirmation closes it and unlocks the fields.
 
 ## Result and Navigation
 
@@ -20,7 +20,7 @@ The breadcrumb is **販促 > クーポン一括発行**. The page has a skeleton
 
 ## Catalog and Browser Checks
 
-Storybook covers empty, mobile, confirming, submitting, success, zero recipients, recipient limit, missing scope, invalid expiry, unavailable service and a conflict on a retry. The browser journey checks navigation to this route, confirmation, submission and result counts.
+Storybook covers empty, mobile, confirming, submitting, success, zero recipients, recipient limit, missing scope, invalid expiry, unavailable service, a conflict on a retry, and an issuance stopped after leaving. The browser journey checks navigation to this route, confirmation, submission and result counts.
 
 ## Related
 

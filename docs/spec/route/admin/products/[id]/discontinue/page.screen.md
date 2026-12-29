@@ -83,6 +83,7 @@ background does not close it.
 | --- | --- | --- |
 | Success | Closes | The result, at the top of the screen |
 | Refused because a purchase in progress appeared | Closes | Directly above the purchases in progress |
+| Refused on a resend while the outcome is open (409) | Closes | Directly above the purchases in progress; it says that the earlier submission may still be processing |
 | Conditions refused by the backend | Stays open | Inside the confirmation, and at the named fields |
 | Any other failure | Stays open | Inside the confirmation |
 
