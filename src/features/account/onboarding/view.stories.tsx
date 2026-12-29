@@ -117,8 +117,8 @@ async function fillToConfirm({ canvasElement }: { canvasElement: HTMLElement }):
   await fillBasics(canvas);
   await goNext(canvas);
   await userEvent.type(canvas.getByLabelText("郵便番号"), PROFILE.postalCode);
-  await userEvent.selectOptions(canvas.getByLabelText("都道府県"), PROFILE.prefecture);
-  await userEvent.type(canvas.getByLabelText("市区町村"), PROFILE.city);
+  await userEvent.tab();
+  await canvas.findByText(/補完しました/);
   await userEvent.type(canvas.getByLabelText("丁目・番地"), PROFILE.street);
   await goNext(canvas, "確認へ進む");
 }
