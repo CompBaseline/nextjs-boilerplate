@@ -27,13 +27,22 @@ export const TEST_SESSION_PATH = "/api/auth/test-session";
 /** セッションの発行に成功したときに返る HTTP ステータス。 */
 export const TEST_SESSION_ISSUED_STATUS = 204;
 
+/** 画面を開くときの session。役割か、役割がまだ決まらない未登録の状態。 */
 export type ScreenSession =
   | "unregistered" // sample:line
   | SessionRole;
 
+/**
+ * session の指定を、発行の口（{@link TEST_SESSION_PATH}）へ送る中身に変える。
+ *
+ * @param session - 開く session。省くと、発行の口の既定に任せる
+ * @returns 送る中身
+ */
 export function testSessionRequest(session?: ScreenSession): Readonly<Record<string, string>> {
   // sample:begin
   if (session === "unregistered") {
+    // 主体は専用の名前に固定する。モックは登録の完了を主体ごとに覚えるので、同じ主体で登録を
+    // 送る検査を足すと、登録フォームが開かなくなる。
     return { subject: "unregistered-viewer", registration: "eligible" };
   }
 

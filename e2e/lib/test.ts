@@ -28,7 +28,7 @@ const PLACEHOLDER_PNG = Buffer.from(
 );
 
 type Fixtures = {
-  /** ログイン済みの状態を作る。役割を省くと一般利用者になる。 */
+  /** session の在る状態を作る。省くと、ログイン済みの一般利用者になる。 */
   signIn: (session?: ScreenSession) => Promise<void>;
 };
 
