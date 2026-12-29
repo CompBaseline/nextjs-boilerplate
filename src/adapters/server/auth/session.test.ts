@@ -2,6 +2,7 @@ import { UnsecuredJWT } from "jose";
 import { NextResponse } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_ROLE } from "@/model/session";
+import { createRandomToken } from "./random-token";
 import {
   activateRegistrationSession,
   beginDevelopmentSession,
@@ -46,6 +47,10 @@ const resolver = vi.hoisted(() => ({
   endSession: vi.fn(),
 }));
 
+vi.mock("./random-token", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./random-token")>();
+  return { createRandomToken: vi.fn(original.createRandomToken) };
+});
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("../taint/taint", () => ({ taintObjectReference }));
 vi.mock("./resolver", () => ({ getSessionResolver: () => resolver }));
@@ -115,13 +120,10 @@ function writesOf(name: string) {
   return cookieStore.set.mock.calls.filter(([written]) => written === name);
 }
 
-/** ブラウザから読める乱数として、要求に載ってきた値。 */
-const receivedTurn = "r".repeat(43);
-
-/** 乱数の形をしていて、要求に載ってきた値の使い回しではないことを確かめる。 */
+/** 応答のために作ったばかりの乱数であることを確かめる。 */
 function expectFreshTurn(value: string | undefined): void {
   expect(value).toMatch(/^[\w-]{43}$/);
-  expect(value).not.toBe(receivedTurn);
+  expect(value).toBe(vi.mocked(createRandomToken).mock.results.at(-1)?.value);
 }
 
 /** session を書いた応答が、ブラウザから読める乱数を session と同じ寿命で書いたことを確かめる。 */
@@ -149,7 +151,13 @@ function expectReplacedOnDiscard(): void {
   });
 }
 
-/** cookie を書きも消しもしなかったことを確かめる。 */
+/** 書いた cookie が session と乱数の 1 回ずつだけで、何も消していないことを確かめる。 */
+function expectOnlySessionReplaced(): void {
+  const names = cookieStore.set.mock.calls.map(([name]) => name);
+  expect(names.sort()).toEqual(["auth_session", "auth_turn"]);
+  expect(cookieStore.delete).not.toHaveBeenCalled();
+}
+
 function expectCookiesUntouched(): void {
   expect(cookieStore.set).not.toHaveBeenCalled();
   expect(cookieStore.delete).not.toHaveBeenCalled();
@@ -161,7 +169,6 @@ const SHORT_LIVES = [
   { left: 1000, session: 1, turn: 1 },
 ] as const;
 
-/** 最後に書いた寿命の秒数。 */
 function lastMaxAges() {
   const written = lastWrites();
   return {
@@ -466,7 +473,7 @@ describe("storeSession", () => {
     "%s で、ブラウザから読める乱数を session と同じ寿命で書く",
     async (value) => {
       publicOrigin.value = value;
-      cookieStore.get.mockReturnValue({ value: receivedTurn });
+      cookieStore.get.mockReturnValue({ value: "received" });
 
       await storeSession(record);
 
@@ -566,7 +573,7 @@ describe("storeSession", () => {
 
     expect(lastMaxAges()).toEqual({ session: 0, turn: 600 });
   });
-  it.each(SHORT_LIVES)(
+  it.each([{ left: 0, session: 0, turn: 600 }, ...SHORT_LIVES])(
     "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒にする",
     async ({ left, ...lives }) => {
       vi.useFakeTimers();
@@ -624,6 +631,27 @@ describe("storeSession", () => {
     expect(resolver.seal).not.toHaveBeenCalled();
     expectCookiesUntouched();
   });
+  // sample:begin
+  it("所有ログインの記録を直接保存しない", async () => {
+    const { session: identity, accessToken } = record;
+
+    await expect(
+      storeSession({
+        session: identity,
+        accessToken,
+        source: "owned",
+        issuer: "https://api.example.test",
+      }),
+    ).rejects.toThrow("ブラウザの認証試行を確定できませんでした");
+    expectCookiesUntouched();
+  });
+  it("所有ログインを使う設定では、試行を通さずに保存しない", async () => {
+    localSignIn.mockReturnValue({});
+
+    await expect(storeSession(record)).rejects.toThrow("ブラウザの認証試行を確定できませんでした");
+    expectCookiesUntouched();
+  });
+  // sample:end
 });
 
 describe("signOut", () => {
@@ -864,7 +892,7 @@ describe("activateRegistrationSession", () => {
         expect.objectContaining({ httpOnly: true, maxAge: expect.any(Number) }),
       ],
     ]);
-    expect([...lastWrites().keys()].sort()).toEqual(["auth_session", "auth_turn"]);
+    expectOnlySessionReplaced();
   });
 
   it("ブラウザから読める乱数を、session と同じ寿命で書く", async () => {
@@ -947,7 +975,7 @@ describe("activateRegistrationSession", () => {
       );
       if (current) {
         expectReplacedWithSession();
-        expect([...lastWrites().keys()].sort()).toEqual(["auth_session", "auth_turn"]);
+        expectOnlySessionReplaced();
       } else {
         expectCookiesUntouched();
       }
@@ -967,7 +995,7 @@ describe("clearSession", () => {
     "%s で、ブラウザから読める乱数を 10 分の寿命で新しい値に替える",
     async (value) => {
       publicOrigin.value = value;
-      cookieStore.get.mockReturnValue({ value: receivedTurn });
+      cookieStore.get.mockReturnValue({ value: "received" });
 
       await clearSession();
 
