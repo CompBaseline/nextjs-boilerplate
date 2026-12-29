@@ -1124,20 +1124,16 @@ describe("adjustProductStock", () => {
     );
   });
 
-  it("一時的に受け付けられない応答を、時間を空ける分類にする", async () => {
-    serveStatus("patch", STOCK_URL, 503);
-
-    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
-      ErrorKind.UNAVAILABLE,
-    );
-  });
-
-  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+  it("一時的に受け付けられない応答を、時間を空ける分類にし、送り直さず、冪等キーも載せない", async () => {
     const fresh = await loadWithFreshClient();
+    const { findAppError: findFreshAppError } = await import("@/errors/app-error");
     const requests = serveStatus("patch", STOCK_URL, 503);
 
-    await expect(fresh.adjustProductStock(SCREEN_PERSON, ID, 50)).rejects.toThrow();
+    const error = await fresh
+      .adjustProductStock(SCREEN_PERSON, ID, 50)
+      .catch((cause: unknown) => cause);
 
+    expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
