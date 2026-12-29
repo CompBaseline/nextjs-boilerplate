@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
+import { useOverlayHistoryListener } from "@/components/design-system/overlay/use-overlay-history-listener";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 
 import type { OpenedComparison } from "../../../lib/comparison";
-import { forgetPullRequest, isOverlayOnTop, rememberPullRequest } from "../access/access";
+import { forgetPullRequest, rememberPullRequest } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { HelpDialog } from "../help-dialog/help-dialog";
 import { KeyLabel } from "../key-label/key-label";
@@ -32,6 +33,8 @@ export type CompareAppProps = {
 
 /** PR の番号を受け取り、その PR の基準画像の前後を見せる画面。 */
 export function CompareApp({ folder, client, initialPullRequest }: CompareAppProps) {
+  useOverlayHistoryListener();
+
   const [screen, setScreen] = useState<Screen>(
     initialPullRequest === null
       ? { status: "idle" }
@@ -111,13 +114,8 @@ export function CompareApp({ folder, client, initialPullRequest }: CompareAppPro
       setPosting(false);
       setScreen({ status: "idle" });
       setNotice(posted);
-      /** ダイアログの積んだ履歴が戻り終えてから、番号を消して次を待つ。先に消すと、戻ったときに番号が復活する。 */
-      const settle = () => {
-        forgetPullRequest(window);
-        setSearching(true);
-      };
-      if (isOverlayOnTop(window)) window.addEventListener("popstate", settle, { once: true });
-      else settle();
+      forgetPullRequest(window);
+      setSearching(true);
     },
     [client],
   );

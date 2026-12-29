@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { Comparison, OpenedComparison } from "../../../lib/comparison";
@@ -62,6 +62,7 @@ beforeEach(() => {
   client.release.mockReset();
   open.mockReset().mockImplementation(async (pullRequest) => comparisonOf(pullRequest));
   window.history.replaceState(null, "", "/");
+  window.dispatchEvent(new Event("pageshow"));
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -98,20 +99,11 @@ function showPictures(): void {
   );
 }
 
-function popped(): Promise<void> {
-  return new Promise((resolve) => {
-    const settle = () => resolve();
-    window.addEventListener("popstate", settle, { once: true });
-    onTestFinished(() => window.removeEventListener("popstate", settle));
-  });
-}
-
+/** 「戻る」を押し、履歴が動くまで待つ。 */
 async function goBack(): Promise<void> {
-  await act(async () => {
-    const settled = popped();
-    window.history.back();
-    await settled;
-  });
+  const { state } = window.history;
+  window.history.back();
+  await waitFor(() => expect(window.history.state).not.toBe(state));
 }
 
 function numberField(): HTMLElement {
@@ -332,7 +324,7 @@ describe("CompareApp", () => {
     await screen.findByText("投稿しました");
 
     await goBack();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(window.location.hash).toBe("");
 
     await goBack();
@@ -422,15 +414,13 @@ describe("CompareApp", () => {
     render(<CompareApp folder="wt-a" client={client} initialPullRequest={7} />);
     await openedTitle(7);
 
-    const settled = popped();
     await user.keyboard("{Control>}f{/Control}{Enter}");
-    await settled;
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(open.mock.calls).toEqual([[7], [7]]);
     expect(window.location.hash).toBe("#pr=7");
 
-    await goBack();
-    expect(window.location.hash).toBe("#start");
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#start"));
   });
 
   it("「戻る」で番号を入れるダイアログを閉じ、開いている PR に留まる", async () => {
@@ -441,7 +431,7 @@ describe("CompareApp", () => {
 
     await goBack();
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(window.location.hash).toBe("#pr=7");
     expect(await openedTitle(7)).toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 import Fuse from "fuse.js";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SearchFieldClient } from "@/components/design-system/form/search-field-client/search-field-client";
 import {
   ToggleGroupNative,
@@ -11,6 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/design-system/overlay/dialog/dialog";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { useOverlayHistoryListener } from "@/components/design-system/overlay/use-overlay-history-listener";
 
 import type { DocsJson, PortalGroup, PortalItem } from "../docs-json/docs-json";
 import { DocumentContent } from "../document-content/document-content";
@@ -55,6 +57,11 @@ export function PortalApp({ docs }: PortalAppProps) {
     documentRequest.current += 1;
     setOpenDocument(null);
   }, []);
+
+  useLayoutEffect(() => {
+    overlayHistoryStore.sync(`${window.location.pathname}${hash}`);
+  }, [hash]);
+  useOverlayHistoryListener();
 
   useEffect(() => {
     /** hash の変化を state へ反映する。 */

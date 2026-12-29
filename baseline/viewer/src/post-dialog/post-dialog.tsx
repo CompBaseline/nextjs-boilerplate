@@ -14,7 +14,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 
 import { approvalBarrier, type Comparison } from "../../../lib/comparison";
 import type { PostResult } from "../../../lib/review-comment";
-import { isOverlayOnTop } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { isComposing } from "../page-keys/page-keys";
 import { dropSent, isAccepted, isSeen, outgoingComments, type Review } from "../review/review";
@@ -38,7 +37,7 @@ export type PostDialogProps = {
   readonly statusPosted: boolean;
   /** 送ったコメントを片付けるために使う。 */
   readonly changeReview: ChangeReview;
-  /** 閉じる操作をしたときに呼ぶ。送っている間は呼ばない。 */
+  /** 閉じるときに呼ぶ。送っている間は、画面を離れたときだけ呼ぶ。 */
   readonly onOpenChange: (open: boolean) => void;
   /** 全部送り終えたときに、送ったものを伝える見出しと文を渡して呼ぶ。 */
   readonly onPosted: (notice: PostNotice) => void;
@@ -64,7 +63,6 @@ export function PostDialog({
   const [withdrawable, setWithdrawable] = useState(statusPosted);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<PostNotice | null>(null);
-  const [generation, setGeneration] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const { images, key, pullRequest } = comparison;
   const comments = useMemo(() => outgoingComments(review, images), [review, images]);
@@ -92,13 +90,11 @@ export function PostDialog({
    * 閉じる操作を受ける。
    *
    * @param next - 出すか
+   * @param isForced - 画面を離れたので、既に閉じているか
    */
   const change = useCallback(
-    (next: boolean) => {
-      if (sending) {
-        if (!isOverlayOnTop(window)) setGeneration((current) => current + 1);
-        return;
-      }
+    (next: boolean, isForced = false) => {
+      if (sending && !isForced) return;
       setFailure(null);
       onOpenChange(next);
     },
@@ -136,7 +132,7 @@ export function PostDialog({
   );
 
   return (
-    <AlertDialog key={generation} onOpenChange={change} open={open}>
+    <AlertDialog onOpenChange={change} open={open}>
       <AlertDialogContent onKeyDown={ignoreUnmeantEnter} onOpenAutoFocus={focusAnswer}>
         <AlertDialogHeader>
           <AlertDialogTitle>GitHub にコメントを投稿しますか？</AlertDialogTitle>

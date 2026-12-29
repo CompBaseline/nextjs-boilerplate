@@ -309,6 +309,32 @@ describe("PortalApp", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("位置ハッシュが変わると開いている文書を閉じ、あとから応答が届いても開き直さない", async () => {
+    const response = gate();
+
+    server.use(
+      http.get("*/guides/0001.md", async () => {
+        await response.opened;
+
+        return HttpResponse.text("## 節\n\n本文\n");
+      }),
+    );
+
+    render(<PortalApp docs={docs} />);
+    screen.getByRole("button", { name: "ADR 0001" }).click();
+    const dialog = await screen.findByRole("dialog");
+
+    setHash("#/get-started");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { level: 2, name: "Get Started" })).toBeInTheDocument();
+
+    response.open();
+    await waitFor(() => expect(parseMarkdownDocument).toHaveBeenCalledTimes(1));
+    await settle();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("先に開いた文書の応答が後から届いても、後に開いた文書の題と本文を残す", async () => {
     const first = gate();
 
