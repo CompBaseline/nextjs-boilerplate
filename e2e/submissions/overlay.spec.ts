@@ -23,6 +23,7 @@ type Destination = { readonly path: string; readonly title: string };
 
 const CAMPAIGNS: Destination = { path: "/admin/campaigns", title: "キャンペーン一覧" };
 const USERS: Destination = { path: "/admin/users", title: "利用者一覧" };
+const BULK_ISSUE: Destination = { path: BULK_ISSUE_SCREEN.path, title: "クーポン一括発行" };
 
 const confirmation = (page: Page) => page.getByRole("alertdialog").filter({ visible: true });
 
@@ -149,6 +150,27 @@ async function sendAndHold(page: Page): Promise<HeldSubmission> {
 }
 
 /**
+ * 止めていた 2 つの要求に応答を返す。応答が届くまで、画面の移動は待たされる。
+ *
+ * @param held - 止めた要求
+ */
+async function answer(held: HeldSubmission): Promise<void> {
+  await held.reserve.release();
+  await held.send.release();
+}
+
+/**
+ * 断られた戻る操作が、元の 1 件へ進み直し終えるのを待つ。
+ *
+ * @param page - ページ
+ * @param before - 戻る前の記録
+ */
+async function expectRefused(page: Page, before: OverlayRecord): Promise<void> {
+  await expect.poll(async () => (await recordOf(page)).advanced - before.advanced).toBe(1);
+  await expect.poll(() => stepOf(page)).toBe(1);
+}
+
+/**
  * 戻る操作を 1 回だけ行う。
  *
  * @param page - ページ
@@ -178,8 +200,7 @@ test("応答待ちに 2 回戻っても、そのたびに元の 1 件へ進み�
   expect(after.router).toBe(before.router);
   expect(after.store).toBeGreaterThanOrEqual(before.store + 4);
 
-  await held.reserve.release();
-  await held.send.release();
+  await answer(held);
   await expect(visibleText(page, BULK_ISSUE_SCREEN.succeeded)).toBeVisible();
   expect((await backend.report()).completed).toHaveLength(1);
 });
@@ -205,11 +226,15 @@ for (const how of ["push", "replace"] as const) {
     test(`元の 1 件へ進み直す間に、${timing} ${how} で移っても、その画面へ着き、確認は残らない`, async ({
       page,
     }) => {
-      await sendAndHold(page);
+      const held = await sendAndHold(page);
+      const before = await recordOf(page);
 
       await page.evaluate(
         ([method, path, wait]) => {
-          const move = () => Reflect.get(window, "next").router[method](path);
+          const move = () => {
+            Reflect.get(window, "next").router[method](path);
+            Reflect.set(window, "hasMoved", true);
+          };
 
           Reflect.set(window, "onNextPopState", () => {
             if (wait === null) move();
@@ -220,16 +245,18 @@ for (const how of ["push", "replace"] as const) {
         [how, USERS.path, delay] as const,
       );
 
+      await page.waitForFunction(() => Reflect.get(window, "hasMoved") === true);
+      await expectRefused(page, before);
+      await answer(held);
+
       await expectScreen(page, USERS);
       await expect(confirmation(page)).toHaveCount(0);
 
       await back(page);
-      if (how === "push") {
-        await expect(page).toHaveURL(BULK_ISSUE_SCREEN.path);
-        await expect(visibleButton(page, "内容を確認する")).toBeVisible();
-        await expect(confirmation(page)).toHaveCount(0);
-        await back(page);
-      }
+      await expectScreen(page, BULK_ISSUE);
+      await expect(confirmation(page)).toHaveCount(0);
+
+      await back(page);
       await expectScreen(page, CAMPAIGNS);
       expect((await recordOf(page)).routerFirst).toBe(0);
     });
@@ -238,7 +265,7 @@ for (const how of ["push", "replace"] as const) {
   test(`${how} の応答を待つ間に戻る操作を断っても、移動は消えず、その画面へ着く`, async ({
     page,
   }) => {
-    await sendAndHold(page);
+    const held = await sendAndHold(page);
     const arrival = Promise.withResolvers<void>();
     const gate = Promise.withResolvers<void>();
     await page.route(
@@ -257,10 +284,10 @@ for (const how of ["push", "replace"] as const) {
     ] as const);
     await arrival.promise;
     await back(page);
-    await expect.poll(async () => (await recordOf(page)).advanced - before.advanced).toBe(1);
-    await expect.poll(() => stepOf(page)).toBe(1);
+    await expectRefused(page, before);
     await expect(page).toHaveURL(BULK_ISSUE_SCREEN.path);
     gate.resolve();
+    await answer(held);
 
     await expectScreen(page, USERS);
     await expect(confirmation(page)).toHaveCount(0);

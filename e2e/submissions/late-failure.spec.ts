@@ -13,8 +13,12 @@ import {
 /** 確認の中に出る失敗の見出し。 */
 const FAILURE_TITLE = "結果を確認できませんでした";
 
-/** 管理のメニューが overlay になる幅。 */
-const NARROW = { width: 900, height: 800 };
+/** 待たされていない移動なら、終わっているはずの時間（ミリ秒）。 */
+const SETTLE_TIME = 1000;
+
+/** 待つ間に画面が替わるようになったときに出す、直す所の案内。 */
+const LIMIT_GONE =
+  "応答を待つ間も画面が替わるようになりました。この試験を消し、late-failure.spec.ts と overlay.spec.ts で応答を返してから行き先を見ている所を、止めたまま見る形へ戻してください。";
 
 /** 一括発行の前に、同じ文書の中で通る画面。古い順。 */
 const EARLIER_SCREENS = [
@@ -78,41 +82,58 @@ async function leaveWhileSending(page: Page): Promise<HeldSubmission> {
   return held;
 }
 
+/**
+ * 止めていた送信の応答を返し、離れた先の画面が、確認を残さずに出るのを待つ。
+ *
+ * @param page - ページ
+ * @param held - 止めた要求
+ */
+async function settleAway(page: Page, held: HeldSubmission): Promise<void> {
+  await held.send.release();
+  await expect(page.getByRole("heading", { level: 1, name: "キャンペーン一覧" })).toBeVisible();
+  await expect(confirmation(page)).toHaveCount(0);
+}
+
 test.describe("送信中に画面を離れた後に届いた失敗", () => {
   test.beforeEach(async ({ backend, signInAs }) => {
     await signInAs(BULK_ISSUE_SCREEN.role);
     await backend.plan({ refuse: 503 });
   });
 
-  test("離れた先の画面に、確認は残らない", async ({ page }) => {
-    const held = await leaveWhileSending(page);
+  test("応答を待つ間は URL だけが先に替わり、画面と確認が残る（落ちたら、React か Next.js の制限が無くなった印）", async ({
+    page,
+  }) => {
+    await leaveWhileSending(page);
+    // 行き先は手元に残っているので、待たされなければ、この間に出る。
+    await page.waitForTimeout(SETTLE_TIME);
 
-    await expect(page.getByRole("heading", { level: 1, name: "キャンペーン一覧" })).toBeVisible();
-    await expect(confirmation(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/admin/campaigns");
+    await expect(page.locator("h1").filter({ visible: true }), LIMIT_GONE).toHaveText(
+      "クーポン一括発行",
+    );
+    await expect(confirmation(page), LIMIT_GONE).toBeVisible();
+  });
 
-    await held.send.release();
-    await expect(confirmation(page)).toHaveCount(0);
+  test("応答が届くと、離れた先の画面が出て、確認は残らない", async ({ page }) => {
+    await settleAway(page, await leaveWhileSending(page));
   });
 
   test("戻ると、確認が開いていて、失敗の文が見える", async ({ page }) => {
-    const held = await leaveWhileSending(page);
-    await held.send.release();
+    await settleAway(page, await leaveWhileSending(page));
     await travel(page, 1, BULK_ISSUE_SCREEN.path);
 
     await expect(failure(page)).toBeVisible();
   });
 
   test("戻ると、focus が失敗の知らせにある", async ({ page }) => {
-    const held = await leaveWhileSending(page);
-    await held.send.release();
+    await settleAway(page, await leaveWhileSending(page));
     await travel(page, 1, BULK_ISSUE_SCREEN.path);
 
     await expect(failure(page).locator("xpath=..")).toBeFocused();
   });
 
   test("戻って開いた確認から、同じ内容とキーで送り直せる", async ({ page, backend }) => {
-    const held = await leaveWhileSending(page);
-    await held.send.release();
+    await settleAway(page, await leaveWhileSending(page));
     await travel(page, 1, BULK_ISSUE_SCREEN.path);
     await expect(failure(page)).toBeVisible();
 
@@ -125,31 +146,29 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     expect(new Set(sent.map((submission) => JSON.stringify(submission))).size).toBe(1);
   });
 
-  test("戻ってメニューを開いている間に届くと、戻る 1 回で確認だけが閉じる", async ({ page }) => {
+  test("応答が届く前に戻ってくると、確認に失敗が出て、戻る 1 回で確認だけが閉じる", async ({
+    page,
+  }) => {
     const held = await leaveWhileSending(page);
     await travel(page, 1, BULK_ISSUE_SCREEN.path);
-    await page.setViewportSize(NARROW);
-    await visibleButton(page, "メニューを開く").click();
-    const menu = page.getByRole("dialog", { name: "メニュー" });
-    await expect(menu).toBeVisible();
-
     await held.send.release();
     await expect(failure(page)).toBeVisible();
 
     await page.evaluate(() => window.history.back());
     await expect(confirmation(page)).toHaveCount(0);
-    await expect(menu).toBeVisible();
     await expect(page).toHaveURL(BULK_ISSUE_SCREEN.path);
+    await expect(visibleButton(page, "内容を確認する")).toBeVisible();
   });
 
-  test("3 つ目の画面まで離れてから戻ると、確認は開かない", async ({ page }) => {
-    const held = await leaveWhileSending(page);
+  test("3 つ目の画面まで離れてから戻ると、確認は開かず、記録の案内が出る", async ({ page }) => {
+    await settleAway(page, await leaveWhileSending(page));
     await travel(page, -1, "/admin/users");
+    await expect(page.getByRole("heading", { level: 1, name: "利用者一覧" })).toBeVisible();
     await travel(page, -1, "/admin/products");
-    await held.send.release();
+    await expect(page.getByRole("heading", { level: 1, name: "商品一覧管理" })).toBeVisible();
     await travel(page, 3, BULK_ISSUE_SCREEN.path);
 
-    await expect(visibleButton(page, "内容を確認する")).toBeVisible();
+    await expect(visibleText(page, "前の一括発行の結果を確認できていません。")).toBeVisible();
     await expect(confirmation(page)).toHaveCount(0);
   });
 });
