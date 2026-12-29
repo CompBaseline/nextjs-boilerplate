@@ -78,6 +78,15 @@ describe("rewritePins", () => {
     expect(result.out).toBe(`FROM --platform=linux/amd64 alpine:3.24@${DIGEST} AS build\n`);
   });
 
+  it("CRLF の改行を保ったまま Dockerfile を固定する", () => {
+    write("docker/tools/Dockerfile", "");
+    const data = "FROM alpine:3.24 AS build\r\nRUN a\r\n";
+
+    const result = rewritePins(data, firstTarget(), lock([["alpine:3.24", DIGEST]]));
+
+    expect(result.out).toBe(`FROM alpine:3.24@${DIGEST} AS build\r\nRUN a\r\n`);
+  });
+
   // ----- 異常系 -----
   it("ロックファイルに無い参照を未登録として報告し、行は書き換えない", () => {
     write(COMPOSE, UNPINNED);
@@ -162,5 +171,65 @@ describe("applyPins", () => {
 
     expect(report.unparsed).toEqual([`${COMPOSE}:3`]);
     expect(report.updated).toEqual([]);
+  });
+
+  it("通さない Dockerfile があれば、直し方を添えて挙げ、ほかのファイルも書き換えない", () => {
+    write(COMPOSE, UNPINNED);
+    write("docker/tools/Dockerfile", "FROM scratch\nRUN \\\n  ls\n");
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(report.unparsed).toEqual([
+      expect.stringMatching(/^docker\/tools\/Dockerfile:2（最初のコマンドか引数を、命令と同じ行に/),
+    ]);
+    expect(report.updated).toEqual([]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
+  });
+
+  it("検証だけの実行でも、通さない Dockerfile を直し方を添えて挙げる", () => {
+    write(COMPOSE, PINNED);
+    write("docker/tools/Dockerfile", "FROM scratch\nRUN \\\n  ls\n");
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), true);
+
+    expect(report).toEqual({
+      missing: [],
+      drifted: [],
+      updated: [],
+      orphans: [],
+      unparsed: [
+        expect.stringMatching(
+          /^docker\/tools\/Dockerfile:2（最初のコマンドか引数を、命令と同じ行に/,
+        ),
+      ],
+    });
+  });
+
+  it("孤児だけがあるときも、1 ファイルも書き換えない", () => {
+    write(COMPOSE, UNPINNED);
+
+    const report = applyPins(
+      root,
+      targetFiles(root),
+      lock([
+        ["alpine:3.24", DIGEST],
+        ["nginx:1.31", OTHER_DIGEST],
+      ]),
+      false,
+    );
+
+    expect(report.orphans).toEqual(["nginx:1.31"]);
+    expect(report.updated).toEqual([]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
+  });
+
+  it("後ろのファイルを読めなければ、前のファイルも書き換えない", () => {
+    write(COMPOSE, UNPINNED);
+    const unreadable = { ...firstTarget(), file: join(root, "missing.yml") };
+
+    expect(() =>
+      applyPins(root, [firstTarget(), unreadable], lock([["alpine:3.24", DIGEST]]), false),
+    ).toThrow("ENOENT");
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
   });
 });

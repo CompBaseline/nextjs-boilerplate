@@ -14,6 +14,7 @@ import {
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
 import { type YamlQuery, type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
 export type ImageRef = {
@@ -28,8 +29,16 @@ export type PinTarget = {
   file: string;
   /** 参照行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。 */
   pattern: RegExp;
-  /** 内容を読み、固定できない参照の行番号を返す。順序と重複は問わない。 */
-  unparsed: (data: string) => number[];
+  /** 内容を読み、固定できない参照を返す。順序と重複は問わない。 */
+  unparsed: (data: string) => UnparsedReference[];
+};
+
+/** 固定できない参照 1 件。 */
+export type UnparsedReference = {
+  /** 行番号（1 始まり）。 */
+  readonly line: number;
+  /** その行に限った直し方。どの行も同じ直し方なら `undefined` */
+  readonly advice: string | undefined;
 };
 
 // 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
@@ -41,7 +50,7 @@ export type PinTarget = {
  * @remarks
  * 接尾辞は行末の空白と行コメントを取り込んで保つ。引用符を参照から締め出すのは、含めると
  * `image: "alpine:3.24"` が引用符ごと一致し、`"alpine` を image 名として固定対象に載せてしまう
- * ため。締め出せば一致しなくなり、unparsedLines が対応記法の外として拾う。
+ * ため。締め出せば一致しなくなり、unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -62,69 +71,37 @@ const COMPOSE_QUERY: YamlQuery = {
   named: "services",
 };
 
+/** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
+const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
+  escape: String.raw`escape の宣言か、それに見えるコメントを外し、行の続きには \ を使ってください`,
+  text: "ASCII でない文字か制御文字があります。制御文字は消し、文は英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
+  continuation: String.raw`行末の \ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\ を消してください。FROM は続けられないので、1 行にまとめてください`,
+  name: String.raw`知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \ を付けてください。前の命令が FROM なら、続けずに 1 行にまとめてください。ONBUILD と MAINTAINER は使えません`,
+  from: String.raw`FROM <image>:<tag> AS <名前> の形で、字下げも続きの \ も付けずに 1 行で書いてください。tag を省けるのは、scratch と、前の行で宣言した段だけです。引用符、変数、digest だけの参照は使えません`,
+  stage: "段の名前を、ほかの段と重ならず、scratch でもない名前にしてください",
+  flag: String.raw`フラグは --名前 か --名前=値 の形で書いてください。値が空なら、値を入れるか、フラグごと外してください。名前は英小文字で始め、英小文字と - だけで書きます。値に使えるのは、英数字と . _ / : @ , = + $ { } * ~ - だけです。引用符と \ は外してください`,
+  argument: String.raw`最初のコマンドか引数を、命令と同じ行に置いてください。引用符で始まるなら、RUN では前にコマンドを置き、COPY と ADD では ["元", "先"] の形で書いてください。- か # か < で始まるなら、RUN では前にコマンドを、COPY と ADD ではパスの前に ./ を置いてください。先頭の \ は外してください`,
+  source:
+    "先に FROM <image>:<tag> AS <名前> で宣言し、その段の名前で指してください。COPY は --from=<名前>、RUN は --mount=...,from=<名前> です。番号と、いま作っている段は指せません",
+  heredoc: String.raw`スクリプトを別のファイルに分けて COPY してください。heredoc で書くなら、COPY、ADD、RUN の 1 行目に、<<EOF、<<-EOF、<<'EOF' のどれか 1 つを空白で区切って置き、前に引用符、\、$ を置かず、その行を続けないでください。本文に、FROM、COPY、ADD、RUN、ONBUILD で始まる行は置けません`,
+  unterminated:
+    "heredoc の終わりの行がありません。本文の後に、開始と同じ名前だけの行を置いてください。字下げできるのは <<- のときのタブだけです",
+  nested: String.raw`heredoc の本文か続きの行が、命令の名前で始まっています。スクリプトを別のファイルに分けて COPY してください。新しい命令なら、前の行の末尾の \ を消してください`,
+  expansion:
+    "ファイルを読み込む < なら、< の直後に空白を入れてください。ほかの場所で < と変数が続くときと、既定値などを付けた変数の展開が < と同じ命令にあるときは、RUN ならスクリプトを別のファイルに分けて COPY し、ENV などなら別の命令に分けてください。1 つの値に両方は書けません",
+};
+
 /**
- * Dockerfile の `FROM [--platform=...] <ref> [AS <stage>]` 行を捕まえるパターンを作る。
- *
- * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
- */
-export function dockerfileFromPattern(): RegExp {
-  return /^(FROM[ \t]+(?:--platform=\S+[ \t]+)?)([^\s'"]+)((?:[ \t]+as[ \t]+\S+)?[ \t]*)$/gim;
-}
-
-/** `FROM` で始まる行。固定のパターンに合わない書き方も拾う。 */
-const DOCKERFILE_FROM_LINE = /^[ \t]*FROM[ \t]+\S/i;
-
-// `FROM <ref> AS <stage>` の接尾辞から宣言されたステージ名を取り出す。
-const FROM_STAGE_NAME = /\bas[ \t]+(\S+)/i;
-
-/** 中身を持たない土台。registry には無く、固定するものも無い。 */
-const SCRATCH = "scratch";
-
-/**
- * registry の image を指さない `FROM` の値を集める。
- *
- * @remarks
- * Docker はステージ名の大文字小文字を区別しないため、小文字へ揃えて比べる。
+ * Dockerfile の通さない行を、直し方を添えて返す。
  *
  * @param data - Dockerfile の内容
- * @returns `scratch` と、宣言されたステージの名前
+ * @returns 通さない行
  */
-function dockerfileStages(data: string): ReadonlySet<string> {
-  const stages = new Set([SCRATCH]);
-
-  for (const match of data.matchAll(dockerfileFromPattern())) {
-    const stage = FROM_STAGE_NAME.exec(groupAt(match, 3))?.[1];
-
-    if (stage) stages.add(stage.toLowerCase());
-  }
-
-  return stages;
-}
-
-/**
- * Dockerfile の `FROM` のうち、固定できない参照の行番号を返す。
- *
- * @remarks
- * tag を持たない `FROM` で固定対象外として正当なのは、`scratch` と宣言されたステージだけです。ほかは
- * `:latest` が動くので落とします。
- *
- * @param data - Dockerfile の内容
- * @returns 固定できない参照の行番号
- */
-function dockerfileUnparsed(data: string): number[] {
-  const stages = dockerfileStages(data);
-
-  return data.split("\n").flatMap((line, index) => {
-    if (!DOCKERFILE_FROM_LINE.test(line)) return [];
-
-    const match = dockerfileFromPattern().exec(line);
-
-    if (match === null) return [index + 1];
-
-    const reference = groupAt(match, 2);
-
-    return parseRef(reference) || stages.has(reference.toLowerCase()) ? [] : [index + 1];
-  });
+function dockerfileUnparsed(data: string): UnparsedReference[] {
+  return dockerfileProblems(data).map(({ line, problem }) => ({
+    line,
+    advice: DOCKERFILE_ADVICE[problem],
+  }));
 }
 
 /**
@@ -132,7 +109,7 @@ function dockerfileUnparsed(data: string): number[] {
  *
  * @remarks
  * tag を必須にしてあるのは、省略した参照を通すと parseRef が null を返し、固定対象から静かに
- * 外れるため。一致しなければ unparsedLines が対応記法の外として拾う。
+ * 外れるため。一致しなければ unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -250,7 +227,7 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
 }
 
 /**
- * 固定できない参照の行番号を返す。
+ * 固定できない参照を、1 行に 1 件へ揃えて返す。
  *
  * @remarks
  * 対応記法の外に書かれた参照は、未登録としても未固定としても数えられず、検査が「異常なし」を
@@ -258,14 +235,16 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
  *
  * @param data - 対象ファイルの内容
  * @param target - 対象ファイルと参照行のパターン
- * @returns 固定できない参照の行番号（昇順）
+ * @returns 固定できない参照。行の順
  */
-export function unparsedLines(data: string, target: PinTarget): number[] {
-  return [...new Set(target.unparsed(data))].sort((a, b) => a - b);
+export function unparsedReferences(data: string, target: PinTarget): UnparsedReference[] {
+  const byLine = new Map(target.unparsed(data).map((reference) => [reference.line, reference]));
+
+  return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /**
- * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものの行番号を返す。
+ * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものを返す。
  *
  * @remarks
  * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。読めていない側に
@@ -274,13 +253,13 @@ export function unparsedLines(data: string, target: PinTarget): number[] {
  * @param data - 対象ファイルの内容
  * @param pattern - 参照行のパターン
  * @param references - YAML として読んだ参照。値は、パターンの第 2 群に当たる部分
- * @returns 読めていない参照の行番号
+ * @returns 読めていない参照
  */
 function unreadReferences(
   data: string,
   pattern: RegExp,
   references: readonly YamlValue[],
-): number[] {
+): UnparsedReference[] {
   const read = new Map<number, string>();
 
   for (const match of data.matchAll(pattern)) {
@@ -291,16 +270,16 @@ function unreadReferences(
 
   return references
     .filter(({ line, value }) => value === undefined || read.get(line) !== value)
-    .map(({ line }) => line);
+    .map(({ line }) => ({ line, advice: undefined }));
 }
 
 /**
- * `uses: docker://` のうち、固定できないものの行番号を返す。
+ * `uses: docker://` のうち、固定できないものを返す。
  *
  * @param data - workflow か composite action の内容
- * @returns 固定できない参照の行番号
+ * @returns 固定できない参照
  */
-function usesDockerUnparsed(data: string): number[] {
+function usesDockerUnparsed(data: string): UnparsedReference[] {
   const references = yamlValues(data, USES_QUERY)
     .filter(({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME))
     .map(({ line, value }) => ({ line, value: value?.slice(DOCKER_SCHEME.length) }));

@@ -7,7 +7,7 @@ import {
   type PinTarget,
   parseRef,
   refKey,
-  unparsedLines,
+  unparsedReferences,
 } from "./image-reference.js";
 
 const FILE_MODE = 0o644;
@@ -30,7 +30,7 @@ export type PinReport = {
   updated: string[];
   /** ロックファイルにあるがどこからも参照されないキー。 */
   orphans: string[];
-  /** 対応記法の外にあり解釈できなかった参照の位置（`<相対パス>:<行番号>`）。 */
+  /** 対応記法の外にあり解釈できなかった参照の位置（`<相対パス>:<行番号>`）。行ごとの直し方があれば後ろに続く。 */
   unparsed: string[];
 };
 
@@ -98,7 +98,7 @@ export function applyPins(
   for (const target of targets) {
     const data = fs.readFileSync(target.file, "utf8");
     const relative = path.relative(root, target.file);
-    for (const line of unparsedLines(data, target)) unparsed.push(`${relative}:${line}`);
+    unparsed.push(...unparsedPlaces(relative, data, target));
 
     const result = rewritePins(data, target, lock);
     for (const key of result.missing) missing.add(key);
@@ -135,4 +135,18 @@ export function applyPins(
  */
 function pinned(image: ImageRef, digest: string): string {
   return `${refKey(image)}@${digest}`;
+}
+
+/**
+ * 固定できない参照の位置に、行ごとの直し方を添える。
+ *
+ * @param relative - 対象ファイルのリポジトリ相対パス
+ * @param data - 対象ファイルの内容
+ * @param target - 対象ファイルと参照行のパターン
+ * @returns 位置と直し方。行の順
+ */
+function unparsedPlaces(relative: string, data: string, target: PinTarget): string[] {
+  return unparsedReferences(data, target).map(({ line, advice }) =>
+    advice === undefined ? `${relative}:${line}` : `${relative}:${line}（${advice}）`,
+  );
 }
