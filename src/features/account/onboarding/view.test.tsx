@@ -419,6 +419,7 @@ describe("OnboardingView", () => {
       expect(await screen.findByText(formError)).toBeVisible();
       expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
       expect(screen.queryByText("登録できませんでした")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
 
       await user.click(screen.getByRole("button", { name: "登録する" }));
       await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
