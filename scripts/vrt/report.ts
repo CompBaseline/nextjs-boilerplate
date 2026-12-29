@@ -148,7 +148,7 @@ function diffPixels(results: unknown): number | null {
  * 中では書いたとおりに出るので、そのまま残します。
  *
  * @param text - 升目へ入れる文字列
- * @returns 区切りを退避したコードスパン。空なら `(空)` を囲んだもの
+ * @returns 区切りを退避したコードスパン。改行と空白の連なりは 1 つの空白になり、空なら `(空)` を囲む
  */
 function cell(text: string): string {
   return drawToolOutputInline(text).replaceAll("|", String.raw`\|`);

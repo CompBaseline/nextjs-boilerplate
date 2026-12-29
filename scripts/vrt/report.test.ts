@@ -202,7 +202,7 @@ describe("formatTable", () => {
     expect(row).toBe("| `壊す \\| 行 ## 見出し` | `light` | — | `x--y` |");
   });
 
-  it("見出しとテーマの記号を、書かれたとおりの文字として 1 つの升目に収める", () => {
+  it("見出しとテーマをコードスパンで囲み、見出しの区切りだけを退避する", () => {
     const marked: Failure = {
       id: "x--y",
       title: "**太字** `囲み` a\\|b",
@@ -215,7 +215,7 @@ describe("formatTable", () => {
     expect(row).toBe("| ``**太字** `囲み` a\\\\|b`` | `[表示](先)` | — | `x--y` |");
   });
 
-  it("読めなかったテーマを、空と分かる形で示す", () => {
+  it("空文字のテーマを `(空)` と示す", () => {
     const row = formatTable([failure("a--x", "")])
       .split("\n")
       .at(-1);
