@@ -36,7 +36,7 @@ export type Summary = {
 };
 
 /** 実行そのものの結果。JSON レポートには載らない。 */
-export type RunResult = {
+type RunResult = {
   readonly exitCode: number;
   readonly shortfalls: readonly CoverageShortfall[];
 };
