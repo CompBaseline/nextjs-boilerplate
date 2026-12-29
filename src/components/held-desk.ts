@@ -174,6 +174,7 @@ export function createHeldDesk<T, TField extends string>({
   let deliver: HeldDeliver<T, TField>;
   let requests = new AbortController();
   let shownSeal: string | null = null;
+  /** 出来事を受けた時に、画面が答えを待っていた封。違う封の成立は、いまの送信の結果でなく、前の送信の成立として知らせる。 */
   let awaitedSeal: string | null = null;
   let onCompleted: HeldSendSignals["onCompleted"];
   let hasTold = false;
