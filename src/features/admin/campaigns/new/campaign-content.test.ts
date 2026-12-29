@@ -14,8 +14,68 @@ const FILLED = {
   scope: FILLED_SCOPE_VALUES,
 };
 
+const FLAT_DISCOUNT = { kind: "flat", value: "5", maxAmount: "20" } as const;
+const SCOPE = {
+  kind: "all",
+  categoryId: "5dd52d84-78eb-4a52-ba0b-2e11c95c2af2",
+  productId: "0f4b2f2e-6a3f-4c4a-9e6e-2b1d8f2a1b11",
+  productName: "ワイヤレスイヤホン",
+} as const;
+
 describe("campaignContentOf", () => {
   // ----- 正常系 -----
+  it("定額・全体のときは、種別に応じて要る項目だけを決まった順で並べる", () => {
+    expect(
+      campaignContentOf({ own: FILLED_OWN_VALUES, discount: FLAT_DISCOUNT, scope: SCOPE }),
+    ).toStrictEqual([
+      ["code", "WELCOME-2026"],
+      ["startsAt", "2026-09-30T15:00:00.000Z"],
+      ["endsAt", "2026-11-30T14:59:00.000Z"],
+      ["couponExpiresAt", "2026-12-31T14:59:00.000Z"],
+      ["usableFrom", ""],
+      ["totalLimit", "1000"],
+      ["perUserLimit", "1"],
+      ["minPurchaseAmount", "50"],
+      ["discountKind", "flat"],
+      ["discountValue", "5"],
+      ["scopeKind", "all"],
+    ]);
+  });
+
+  it.each([
+    {
+      name: "定率のときは、上限額",
+      discount: { ...FLAT_DISCOUNT, kind: "rate" } as const,
+      scope: SCOPE,
+      added: [["discountMaxAmount", "20"]],
+    },
+    {
+      name: "カテゴリに絞るときは、カテゴリ",
+      discount: FLAT_DISCOUNT,
+      scope: { ...SCOPE, kind: "category" } as const,
+      added: [["scopeCategoryId", SCOPE.categoryId]],
+    },
+    {
+      name: "商品に絞るときは、商品と、その名前",
+      discount: FLAT_DISCOUNT,
+      scope: { ...SCOPE, kind: "product" } as const,
+      added: [
+        ["scopeProductId", SCOPE.productId],
+        ["scopeProductName", SCOPE.productName],
+      ],
+    },
+  ])("$nameだけを足す", ({ discount, scope, added }) => {
+    const optional = new Set([
+      "discountMaxAmount",
+      "scopeCategoryId",
+      "scopeProductId",
+      "scopeProductName",
+    ]);
+    const content = campaignContentOf({ own: FILLED_OWN_VALUES, discount, scope });
+
+    expect(content.filter(([name]) => optional.has(name))).toStrictEqual(added);
+  });
+
   it("コードは前後の空白を除いて大文字に、日時は瞬間の文字列にする", () => {
     const content = campaignContentOf({
       ...FILLED,

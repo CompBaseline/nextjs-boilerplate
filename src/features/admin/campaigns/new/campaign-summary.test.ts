@@ -43,46 +43,6 @@ function detailOf(confirmation: CampaignConfirmation, term: string): string {
 
 describe("confirmationOf", () => {
   // ----- 正常系 -----
-  it("定額・全体のときは、種別に応じて要る項目だけを決まった順で送る", () => {
-    expect(confirmationOf(OWN, FLAT, ALL, "").fields).toStrictEqual([
-      ["code", " summer-2026 "],
-      ["startsAt", "2026-10-01T01:00:00.000Z"],
-      ["endsAt", "2026-10-31T15:00:00.000Z"],
-      ["couponExpiresAt", "2026-11-30T15:00:00.000Z"],
-      ["usableFrom", "2026-10-05T00:00:00.000Z"],
-      ["totalLimit", "100"],
-      ["perUserLimit", "2"],
-      ["minPurchaseAmount", "50"],
-      ["discountKind", "flat"],
-      ["discountValue", "5"],
-      ["scopeKind", "all"],
-    ]);
-  });
-
-  it("定率のときだけ、上限額を末尾に足して送る", () => {
-    const { fields } = confirmationOf(OWN, { kind: "rate", value: "10", maxAmount: "20" }, ALL, "");
-
-    expect(fields.at(-1)).toStrictEqual(["discountMaxAmount", "20"]);
-    expect(fields.map(([name]) => name)).not.toContain("scopeCategoryId");
-    expect(fields.map(([name]) => name)).not.toContain("scopeProductId");
-  });
-
-  it("カテゴリに絞るときだけ、カテゴリを末尾に足して送る", () => {
-    const { fields } = confirmationOf(OWN, FLAT, { ...ALL, kind: "category" }, "トップス");
-
-    expect(fields.at(-1)).toStrictEqual(["scopeCategoryId", CATEGORY_ID]);
-    expect(fields.map(([name]) => name)).not.toContain("scopeProductId");
-    expect(fields.map(([name]) => name)).not.toContain("discountMaxAmount");
-  });
-
-  it("商品に絞るときだけ、商品を末尾に足して送り、商品の名前は送らない", () => {
-    const { fields } = confirmationOf(OWN, FLAT, { ...ALL, kind: "product" }, "");
-
-    expect(fields.at(-1)).toStrictEqual(["scopeProductId", PRODUCT_ID]);
-    expect(fields.map(([name]) => name)).not.toContain("scopeCategoryId");
-    expect(fields.map(([, value]) => value)).not.toContain("Tシャツ");
-  });
-
   it("復唱を 8 行、決まった順で並べ、コードは保存される綴りで見せる", () => {
     expect(confirmationOf(OWN, FLAT, ALL, "").summary).toStrictEqual([
       { term: "キャンペーンコード", detail: "SUMMER-2026" },
@@ -126,11 +86,10 @@ describe("confirmationOf", () => {
     ).toBe(`${COUPON_SCOPE_NAME.product}：Tシャツ`);
   });
 
-  it("利用開始が空なら、受け取った時点から使えると復唱し、空のまま送る", () => {
+  it("利用開始が空なら、受け取った時点から使えると復唱する", () => {
     const confirmation = confirmationOf({ ...OWN, usableFrom: "" }, FLAT, ALL, "");
 
     expect(detailOf(confirmation, "クーポンの利用開始")).toBe("受け取った時点から");
-    expect(confirmation.fields).toContainEqual(["usableFrom", ""]);
   });
 
   it("最低購入額が空なら、条件が無いと復唱する", () => {

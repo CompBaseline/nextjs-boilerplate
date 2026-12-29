@@ -6,8 +6,11 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
+import type { HeldSeat } from "@/model/held-submission/held-form";
+import { VIEWER_FIELD } from "@/model/viewer";
 
 import { COUPON_DISCOUNT_KIND_MISSING_MESSAGE } from "../../coupon-discount";
 import {
@@ -16,9 +19,12 @@ import {
 } from "../../coupon-scope";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
+import { campaignContentOf } from "./campaign-content";
 import {
   CAMPAIGN_CATEGORY_OPTIONS,
+  FILLED_DISCOUNT_VALUES,
   FILLED_OWN_VALUES,
+  FILLED_SCOPE_VALUES,
   FOUND_PRODUCTS,
 } from "./campaign-new.fixture";
 import {
@@ -40,6 +46,12 @@ import {
 import { AdminCampaignCreateView } from "./view";
 
 const guard = vi.hoisted(() => ({ when: false }));
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push }),
+}));
 
 vi.mock("@/components/app-starter/navigation-guard/navigation-guard", () => ({
   NavigationGuard: ({ children, when }: { children: ReactNode; when: boolean }) => {
@@ -74,10 +86,39 @@ const UNAVAILABLE = failedActionState<never>({
   kind: ErrorKind.UNAVAILABLE,
 });
 
+const PERSON = "p".repeat(22);
+const SEAT: HeldSeat = {
+  person: PERSON,
+  heldKey: `held-submission:${PERSON}:campaign-define`,
+};
+const EARLIER = campaignContentOf({
+  own: FILLED_OWN_VALUES,
+  discount: FILLED_DISCOUNT_VALUES,
+  scope: FILLED_SCOPE_VALUES,
+});
+
+/** 控えを持たないタブで描く。 */
+function Tab({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture>{children}</HeldPortsFixture>;
+}
+
+/** 前の送信が残ったタブで描くための包み。 */
+function tabWithEarlier(opening: HeldFixture["opening"]) {
+  return ({ children }: { readonly children: ReactNode }) => (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>{children}</HeldPortsFixture>
+  );
+}
+
+/** 控えを置けないタブで描く。 */
+function FullTab({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture isStorageFull>{children}</HeldPortsFixture>;
+}
+
 let settlePending: (() => void) | undefined;
 
 beforeEach(() => {
   guard.when = false;
+  push.mockClear();
 });
 
 afterEach(async () => {
@@ -86,7 +127,9 @@ afterEach(async () => {
 });
 
 function sending(...results: CreateCampaignState[]) {
-  const action = vi.fn<CreateCampaignAction>(() => Promise.resolve(idleActionState()));
+  const action = vi.fn<CreateCampaignAction>(() =>
+    Promise.resolve(succeededActionState(undefined)),
+  );
 
   for (const result of results) {
     action.mockResolvedValueOnce(result);
@@ -95,14 +138,16 @@ function sending(...results: CreateCampaignState[]) {
   return action;
 }
 
-function renderView(createAction: CreateCampaignAction = sending()) {
+function renderView(createAction: CreateCampaignAction = sending(), wrapper: typeof Tab = Tab) {
   return render(
     <UnsavedChangesGuard>
       <AdminCampaignCreateView
         categoryOptions={CAMPAIGN_CATEGORY_OPTIONS}
         createAction={createAction}
+        seat={SEAT}
       />
     </UnsavedChangesGuard>,
+    { wrapper },
   );
 }
 
@@ -171,7 +216,7 @@ async function fillAndSend(overrides: Partial<CampaignOwnValues> = {}): Promise<
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
-  const formData = action.mock.calls[index]?.[1];
+  const formData = action.mock.calls[index]?.[0];
 
   if (formData === undefined) {
     throw new Error(`${index + 1} 回目の送信がありません`);
@@ -536,7 +581,7 @@ describe("AdminCampaignCreateView", () => {
     expect(sent(action, 0).get("scopeCategoryId")).toBeNull();
   });
 
-  it("確認を通った送信に、打った値・瞬間へ確定させた日時・冪等キー・確認の合図を載せる", async () => {
+  it("確認を通った送信に、保存される綴りのコード・打った値・瞬間へ確定させた日時・冪等キー・確認の合図・画面を開いた人の値を載せる", async () => {
     const action = sending();
 
     renderView(action);
@@ -545,7 +590,7 @@ describe("AdminCampaignCreateView", () => {
 
     const formData = sent(action, 0);
 
-    expect(formData.get("code")).toBe(FILLED_OWN_VALUES.code);
+    expect(formData.get("code")).toBe("WELCOME-2026");
     expect(formData.get("startsAt")).toBe(new Date(FILLED_OWN_VALUES.startsAt).toISOString());
     expect(formData.get("endsAt")).toBe(new Date(FILLED_OWN_VALUES.endsAt).toISOString());
     expect(formData.get("couponExpiresAt")).toBe(
@@ -563,6 +608,7 @@ describe("AdminCampaignCreateView", () => {
     expect(formData.get("scopeProductId")).toBeNull();
     expect(formData.get("idempotencyKey")).toMatch(/\S/);
     expect(formData.get("confirmed")).toBe(CAMPAIGN_CONFIRMED_VALUE);
+    expect(formData.get(VIEWER_FIELD)).toBe(PERSON);
   });
 
   it("定率から定額へ切り替えると、打ってあった上限額を送らない", async () => {
@@ -632,7 +678,7 @@ describe("AdminCampaignCreateView", () => {
     const action = vi.fn<CreateCampaignAction>(
       () =>
         new Promise((resolve) => {
-          settlePending = () => resolve(idleActionState());
+          settlePending = () => resolve(succeededActionState(undefined));
         }),
     );
 
@@ -644,6 +690,26 @@ describe("AdminCampaignCreateView", () => {
       "true",
     );
     expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  // ----- 成立したとき -----
+  it("成立したら、書きかけの見張りを解いて一覧へ移る", async () => {
+    renderView();
+
+    await fillAndSend();
+
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH));
+    await waitFor(() => expect(guard.when).toBe(false));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("成立しなければ、一覧へ移らない", async () => {
+    renderView(sending(UNAVAILABLE));
+
+    const dialog = await fillAndSend();
+    await within(dialog).findByText(FORM_ERROR);
+
+    expect(push).not.toHaveBeenCalled();
   });
 
   // ----- 欄の誤りで差し戻されたとき -----
@@ -673,7 +739,7 @@ describe("AdminCampaignCreateView", () => {
     await send(await openConfirmation());
     await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
 
-    expect(sent(action, 1).get("code")).toBe("welcome-2027");
+    expect(sent(action, 1).get("code")).toBe("WELCOME-2027");
     expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
   });
 
@@ -1003,5 +1069,61 @@ describe("AdminCampaignCreateView", () => {
     await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
 
     expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
+  });
+
+  it("結果の分からない送信が残っていれば、送った値を欄へ戻して止め、前と同じ冪等キーと内容で送らせる", async () => {
+    const action = sending();
+    renderView(action, tabWithEarlier(openedHeld(EARLIER)));
+
+    await waitFor(() => expect(codeField()).toHaveValue("WELCOME-2026"));
+    expect(codeField()).toBeDisabled();
+    expect(codeField().closest("form")).toHaveAttribute("autocomplete", "off");
+    expect(dateField("配布開始")).toHaveValue(FILLED_OWN_VALUES.startsAt);
+    expect(screen.getByRole("radio", { name: "定率" })).toBeChecked();
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
+    expect(action).not.toHaveBeenCalled();
+
+    const dialog = await openConfirmation();
+    expect(detailOf(dialog, "値引きの対象")).toBe("特定のカテゴリ：家電");
+    await send(dialog);
+    await waitFor(() => expect(push).toHaveBeenCalledOnce());
+
+    expect([...sent(action, 0).entries()]).toEqual(expect.arrayContaining([...EARLIER]));
+    expect(sent(action, 0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
+  });
+
+  it("前の送信を確かめているあいだは、欄も確認へ進む操作も止める", async () => {
+    renderView(sending(), tabWithEarlier("never"));
+
+    expect(await screen.findByText("前の送信を確かめています…")).toBeVisible();
+    expect(codeField()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "内容を確認する" })).toBeDisabled();
+  });
+
+  it("前の送信を確かめられなければ、欄も確認へ進む操作も止め、もう一度確かめさせる", async () => {
+    renderView(sending(), tabWithEarlier({ kind: "withheld" }));
+
+    expect(await screen.findByRole("button", { name: "もう一度確かめる" })).toBeVisible();
+    expect(codeField()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "内容を確認する" })).toBeDisabled();
+  });
+
+  it("控えを置けなければ、送らずに確認を閉じ、確かめ直すと、打った値を残したまま直せるようにする", async () => {
+    const action = sending();
+    renderView(action, FullTab);
+
+    await fillAndSend();
+    const recheck = await screen.findByRole("button", { name: "もう一度確かめる" });
+
+    expect(action).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("定義できませんでした")).toBeVisible();
+    expect(codeField()).toBeDisabled();
+
+    await userEvent.click(recheck);
+
+    await waitFor(() => expect(codeField()).toBeEnabled());
+    expect(codeField()).toHaveValue(FILLED_OWN_VALUES.code);
   });
 });
