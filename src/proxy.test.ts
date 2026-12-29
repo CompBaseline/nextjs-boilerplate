@@ -384,22 +384,34 @@ describe("proxy", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it.each([
-    "/api/submissions/who",
-    "/api/submissions/held/seal",
-    "/api/submissions/held/open",
-    "/api/submissions/held/sweep",
-  ])("送信の結果を扱う %s も、session cookie があれば共有キャッシュへ載せない", async (path) => {
-    const response = await proxy(request(path, "sealed"));
+  it.each(
+    [
+      "/api/submissions/shown",
+      "/api/submissions/who",
+      "/api/submissions/held/seal",
+      "/api/submissions/held/open",
+      "/api/submissions/held/sweep",
+    ].flatMap((path) => [
+      { path, session: "sealed", held: "あっても" },
+      { path, session: undefined, held: "無くても" },
+    ]),
+  )(
+    "送信の結果を扱う $path は、session cookie が$held共有キャッシュへ載せない",
+    async ({ path, session: cookie }) => {
+      const response = await proxy(request(path, cookie));
 
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-  });
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    },
+  );
 
-  it("session cookie を持たない要求の応答には Cache-Control を付けない", async () => {
-    const response = await proxy(request("/help"));
+  it.each(["/help", "/api/help", "/api/submissions"])(
+    "session cookie を持たない %s への応答には Cache-Control を付けない",
+    async (path) => {
+      const response = await proxy(request(path));
 
-    expect(response.headers.get("cache-control")).toBeNull();
-  });
+      expect(response.headers.get("cache-control")).toBeNull();
+    },
+  );
 
   it("宣言で許した origin からの BFF への要求に CORS ヘッダを付ける", async () => {
     allowedOrigins.current = [PARTNER_ORIGIN];
