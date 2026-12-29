@@ -2,14 +2,18 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
+import type { HeldSeat } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toSafeReturnUrl } from "@/model/return-url";
+import { VIEWER_FIELD } from "@/model/viewer";
 
 const { fetchAddresses, registerAction } = vi.hoisted(() => ({
   fetchAddresses: vi.fn(),
@@ -33,6 +37,7 @@ vi.mock("../actions", () => ({ registerAction }));
 import { ADDRESS_LOOKUP, PREFECTURES, PROFILE } from "../account.fixture";
 import type { ProfileFormState } from "../form-state";
 import { RETURN_URL_FIELD } from "./form-names";
+import { registrationContentOf } from "./registration-content";
 import { OnboardingView } from "./view";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,14 +45,46 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCKED_MESSAGE =
   "前回の登録の結果が分かるまで、内容は変えられません。同じ内容でもう一度登録してください。";
 
-function renderView() {
-  return render(
-    <OnboardingView
-      attempt="test-attempt"
-      prefectures={PREFECTURES}
-      returnUrl={toSafeReturnUrl("/mypage")}
-    />,
+const PERSON = "p".repeat(22);
+const SEAT: HeldSeat = { person: PERSON, heldKey: `held-submission:${PERSON}:register` };
+const EARLIER = registrationContentOf({ ...PROFILE, building: PROFILE.building ?? "" });
+
+/** 控えを持たないタブで描く。 */
+function Tab({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture>{children}</HeldPortsFixture>;
+}
+
+/** 前の登録が残ったタブで描くための包み。 */
+function tabWithEarlier(opening: HeldFixture["opening"]) {
+  return ({ children }: { readonly children: ReactNode }) => (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>{children}</HeldPortsFixture>
   );
+}
+
+/** 控えを置けないタブで描く。 */
+function FullTab({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture isStorageFull>{children}</HeldPortsFixture>;
+}
+
+const VIEW = (
+  <OnboardingView
+    attempt="test-attempt"
+    prefectures={PREFECTURES}
+    returnUrl={toSafeReturnUrl("/mypage")}
+    seat={SEAT}
+  />
+);
+
+function renderView(wrapper: typeof Tab = Tab) {
+  return render(VIEW, { wrapper });
+}
+
+/** `index` 番目に送った内容。 */
+function sentAt(index: number): FormData {
+  const formData: unknown = registerAction.mock.calls[index]?.[0];
+  if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
+
+  return formData;
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -97,62 +134,15 @@ async function goToConfirm(user: User): Promise<void> {
 
 beforeEach(() => {
   fetchAddresses.mockReset().mockResolvedValue(ADDRESS_LOOKUP);
-  registerAction.mockReset().mockResolvedValue(idleActionState());
+  registerAction.mockReset().mockResolvedValue(succeededActionState(undefined));
 });
-
-/** いま画面にある欄に載っている鍵。 */
-function keyIn(container: HTMLElement): string | undefined {
-  return container.querySelector<HTMLInputElement>(`input[name="${IDEMPOTENCY_KEY_FIELD}"]`)?.value;
-}
-
-/** サーバーが描いた HTML から始める。アプリの React に揃え、hydration のあいだ鍵の欄を書かせない。 */
-function hydrateServed() {
-  const tree = (
-    <OnboardingView
-      attempt="test-attempt"
-      prefectures={PREFECTURES}
-      returnUrl={toSafeReturnUrl("/mypage")}
-    />
-  );
-  const container = document.createElement("div");
-  const markup = renderToString(tree);
-  container.append(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
-  document.body.append(container);
-  const field = container.querySelector<HTMLInputElement>(`input[name="${IDEMPOTENCY_KEY_FIELD}"]`);
-
-  if (field === null) {
-    throw new Error("鍵の欄がありません。");
-  }
-
-  const served = field.value;
-  Object.defineProperty(field, "defaultValue", { configurable: true, set: () => undefined });
-  render(tree, { container, hydrate: true });
-  Reflect.deleteProperty(field, "defaultValue");
-
-  return { container, served };
-}
 
 describe("OnboardingView", () => {
   it("サーバーが描いた HTML では、form の送信先をページごとの POST にしない", () => {
-    const markup = renderToString(
-      <OnboardingView
-        attempt="test-attempt"
-        prefectures={PREFECTURES}
-        returnUrl={toSafeReturnUrl("/mypage")}
-      />,
-    );
+    const markup = renderToString(<Tab>{VIEW}</Tab>);
 
     expect(markup).toContain("<form");
     expect(markup).not.toContain('method="POST"');
-  });
-
-  it("サーバーが描いた画面では、入力しても HTML に載った鍵を保つ", async () => {
-    const { container, served } = hydrateServed();
-
-    await userEvent.setup().type(screen.getByLabelText("名字"), PROFILE.lastName);
-
-    expect(served).toMatch(UUID);
-    expect(keyIn(container)).toBe(served);
   });
 
   it("開いた直後は最初の段だけを見せる", () => {
@@ -191,13 +181,13 @@ describe("OnboardingView", () => {
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
 
-    const formData = registerAction.mock.calls[0]?.[1];
+    const formData = sentAt(0);
 
     expect(formData.get("lastName")).toBe(PROFILE.lastName);
     expect(formData.get("city")).toBe(PROFILE.city);
   });
 
-  it("登録の試行と冪等キーと戻り先を送信に載せる", async () => {
+  it("登録の試行、冪等キー、戻り先、画面を開いた人の値を送信に載せる", async () => {
     const user = userEvent.setup();
 
     renderView();
@@ -206,23 +196,12 @@ describe("OnboardingView", () => {
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
 
-    const formData = registerAction.mock.calls[0]?.[1];
+    const formData = sentAt(0);
 
     expect(formData.get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
     expect(formData.get(RETURN_URL_FIELD)).toBe("/mypage");
     expect(formData.get("attempt")).toBe("test-attempt");
-  });
-
-  it("画面を取り直しても、送信に載る鍵を変えない", () => {
-    const { container, rerender } = renderView();
-    const first = container.querySelector<HTMLInputElement>(
-      `[name="${IDEMPOTENCY_KEY_FIELD}"]`,
-    )?.value;
-
-    rerender(<OnboardingView prefectures={PREFECTURES} returnUrl={toSafeReturnUrl("/mypage")} />);
-
-    expect(first).toMatch(UUID);
-    expect(container.querySelector(`[name="${IDEMPOTENCY_KEY_FIELD}"]`)).toHaveValue(first);
+    expect(formData.get(VIEWER_FIELD)).toBe(PERSON);
   });
 
   it("競合後に入力の修正を選んだら、別の鍵で送る", async () => {
@@ -243,8 +222,8 @@ describe("OnboardingView", () => {
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
-    const first = registerAction.mock.calls[0]?.[1];
-    const second = registerAction.mock.calls[1]?.[1];
+    const first = sentAt(0);
+    const second = sentAt(1);
 
     expect(second.get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
     expect(second.get(IDEMPOTENCY_KEY_FIELD)).not.toBe(first.get(IDEMPOTENCY_KEY_FIELD));
@@ -275,8 +254,8 @@ describe("OnboardingView", () => {
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
-    const first = registerAction.mock.calls[0]?.[1];
-    const second = registerAction.mock.calls[1]?.[1];
+    const first = sentAt(0);
+    const second = sentAt(1);
 
     expect(first.get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
     expect(second.get(IDEMPOTENCY_KEY_FIELD)).toBe(first.get(IDEMPOTENCY_KEY_FIELD));
@@ -315,7 +294,7 @@ describe("OnboardingView", () => {
     await user.click(screen.getByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
 
-    const [first, second, third] = registerAction.mock.calls.map(([, sent]) =>
+    const [first, second, third] = registerAction.mock.calls.map(([sent]) =>
       sent.get(IDEMPOTENCY_KEY_FIELD),
     );
 
@@ -388,7 +367,7 @@ describe("OnboardingView", () => {
     await user.click(screen.getByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
 
-    const [first, second, third] = registerAction.mock.calls.map(([, sent]) => [...sent.entries()]);
+    const [first, second, third] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
 
     expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
     expect(second).toEqual(first);
@@ -424,7 +403,7 @@ describe("OnboardingView", () => {
       await user.click(screen.getByRole("button", { name: "登録する" }));
       await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
-      const [first, second] = registerAction.mock.calls.map(([, sent]) => [...sent.entries()]);
+      const [first, second] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
 
       expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
       expect(first).toContainEqual([IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)]);
@@ -514,6 +493,7 @@ describe("OnboardingView", () => {
       container.querySelector("form")?.requestSubmit();
     });
 
+    await waitFor(() => expect(registerAction).toHaveBeenCalled());
     expect(registerAction).toHaveBeenCalledOnce();
   });
 
@@ -525,7 +505,7 @@ describe("OnboardingView", () => {
     registerAction.mockImplementation(
       () =>
         new Promise((resolve) => {
-          settle = () => resolve(idleActionState());
+          settle = () => resolve(succeededActionState(undefined));
         }),
     );
     renderView();
@@ -592,7 +572,7 @@ describe("OnboardingView", () => {
     await user.click(screen.getByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
-    expect(registerAction.mock.calls[1]?.[1].get("prefecture")).toBe(PROFILE.prefecture);
+    expect(sentAt(1).get("prefecture")).toBe(PROFILE.prefecture);
   });
 
   it("埋まっていない段からは進めない", () => {
@@ -638,6 +618,70 @@ describe("OnboardingView", () => {
     await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
 
     expect(screen.queryByText("登録できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("結果の分からない登録が残っていれば、確認の段で開き、前と同じ鍵と内容を、いまの試行で送らせる", async () => {
+    renderView(tabWithEarlier(openedHeld(EARLIER)));
+    const submit = await screen.findByRole("button", { name: "登録する" });
+
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
+    expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
+    expect(screen.getByText(PROFILE.email)).toBeVisible();
+    expect(submit.closest("form")).toHaveAttribute("autocomplete", "off");
+    expect(registerAction).not.toHaveBeenCalled();
+
+    await userEvent.click(submit);
+    await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
+
+    expect([...sentAt(0).entries()]).toEqual(expect.arrayContaining([...EARLIER]));
+    expect(sentAt(0).get(IDEMPOTENCY_KEY_FIELD)).toBe("00000000-0000-4000-8000-000000000001");
+    expect(sentAt(0).get("attempt")).toBe("test-attempt");
+  });
+
+  it("前の登録が成立したら、欄を空にして初めの段へ戻し、打つまではブラウザーの復元を止めておく", async () => {
+    renderView(tabWithEarlier(openedHeld(EARLIER)));
+    await userEvent.click(await screen.findByRole("button", { name: "登録する" }));
+
+    const lastName = await screen.findByLabelText("名字");
+
+    expect(lastName).toHaveValue("");
+    expect(lastName).toHaveAttribute("autocomplete", "off");
+
+    await userEvent.type(lastName, "山");
+
+    expect(lastName).toHaveAttribute("autocomplete", "family-name");
+  });
+
+  it("前の登録を確かめているあいだは、欄を止める", async () => {
+    renderView(tabWithEarlier("never"));
+
+    expect(await screen.findByText("前の送信を確かめています…")).toBeVisible();
+    expect(screen.getByLabelText("名字")).toBeDisabled();
+  });
+
+  it("前の登録を確かめられなければ、欄を止め、もう一度確かめさせる", async () => {
+    renderView(tabWithEarlier({ kind: "withheld" }));
+
+    expect(await screen.findByRole("button", { name: "もう一度確かめる" })).toBeVisible();
+    expect(screen.getByLabelText("名字")).toBeDisabled();
+  });
+
+  it("控えを置けなければ送らず、確かめ直すと、打った内容と段を残したまま送れるようにする", async () => {
+    const user = userEvent.setup();
+
+    renderView(FullTab);
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    const recheck = await screen.findByRole("button", { name: "もう一度確かめる" });
+
+    expect(registerAction).not.toHaveBeenCalled();
+    expect(screen.getByText("登録できませんでした")).toBeVisible();
+
+    await user.click(recheck);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled());
+    expect(screen.getByLabelText("名字")).toHaveValue(PROFILE.lastName);
   });
 
   it("a11y 自動検査に違反しない", async () => {

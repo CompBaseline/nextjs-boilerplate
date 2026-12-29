@@ -4,6 +4,7 @@ import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { idleActionState } from "@/model/action-state";
+import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
@@ -17,7 +18,8 @@ const { redirect, registerUser, revalidatePath, updateMyProfile, withdrawMe } = 
   withdrawMe: vi.fn(),
 }));
 
-const { findRegistrationForAttempt, warn } = vi.hoisted(() => ({
+const { checkHeld, findRegistrationForAttempt, warn } = vi.hoisted(() => ({
+  checkHeld: vi.fn(),
   findRegistrationForAttempt: vi.fn(),
   warn: vi.fn(),
 }));
@@ -28,6 +30,7 @@ vi.mock("@/logging/logging.server", () => ({
   getLogger: () => ({ warn }),
   reportQuietly: (task: () => void) => task(),
 }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ checkHeld }));
 vi.mock("@/adapters/server/api/users", () => ({
   findRegistrationForAttempt,
   registerUser,
@@ -77,6 +80,7 @@ beforeEach(() => {
   redirect.mockClear();
   warn.mockClear();
   revalidatePath.mockReset();
+  checkHeld.mockReset().mockResolvedValue("sendable");
   findRegistrationForAttempt.mockReset().mockResolvedValue("eligible");
   registerUser.mockReset().mockResolvedValue(undefined);
   updateMyProfile.mockReset().mockResolvedValue(PROFILE);
@@ -202,16 +206,27 @@ describe("registerAction", () => {
 
   // ----- 正常系 -----
   it("解いた入力と鍵を登録へ渡す", async () => {
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
-      "NEXT_REDIRECT",
-    );
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow("NEXT_REDIRECT");
 
     expect(registerUser).toHaveBeenCalledWith(PROFILE, IDEMPOTENCY_KEY);
   });
 
+  it("送る前に、届いた鍵と封が、登録のものかを確かめる", async () => {
+    await expect(
+      registerAction(registrationFormDataOf({ [HELD_SEAL_FIELD]: "sealed" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(checkHeld).toHaveBeenCalledExactlyOnceWith({
+      operation: "register",
+      target: null,
+      key: IDEMPOTENCY_KEY,
+      seal: "sealed",
+    });
+  });
+
   it("成立したら登録状態の再確認へ送る", async () => {
     await expect(
-      registerAction(IDLE_PROFILE, registrationFormDataOf({ [RETURN_URL_FIELD]: "/checkout" })),
+      registerAction(registrationFormDataOf({ [RETURN_URL_FIELD]: "/checkout" })),
     ).rejects.toThrow("NEXT_REDIRECT");
 
     expect(redirect).toHaveBeenCalledWith("/onboarding");
@@ -219,7 +234,7 @@ describe("registerAction", () => {
 
   // ----- 異常系 -----
   it("入力の誤りは項目ごとに返し、登録を呼ばない", async () => {
-    const state = await registerAction(IDLE_PROFILE, registrationFormDataOf({ email: "" }));
+    const state = await registerAction(registrationFormDataOf({ email: "" }));
 
     expect(state).toMatchObject({
       status: "error",
@@ -228,11 +243,38 @@ describe("registerAction", () => {
     expect(registerUser).not.toHaveBeenCalled();
   });
 
+  it("封の期限が過ぎていたら、登録を送らずに、期限を過ぎたことを返す", async () => {
+    checkHeld.mockResolvedValue("expired");
+
+    await expect(registerAction(registrationFormDataOf())).resolves.toEqual({ status: "expired" });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
+  it("封がこの登録のものでなければ、画面を開き直すよう伝えて登録を呼ばない", async () => {
+    checkHeld.mockResolvedValue("mismatched");
+
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      formError: "登録の要求を受け取れませんでした。画面を開き直してください。",
+    });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
+  it("封の期限が過ぎていても、登録済みと確認できれば先へ進める", async () => {
+    checkHeld.mockResolvedValue("expired");
+    findRegistrationForAttempt.mockResolvedValue("registered");
+
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow(
+      "NEXT_REDIRECT:/onboarding",
+    );
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
   it("鍵の無い送信は、画面を開き直すよう伝えて登録を呼ばない", async () => {
     const formData = registrationFormDataOf();
     formData.delete("idempotencyKey");
 
-    const state = await registerAction(IDLE_PROFILE, formData);
+    const state = await registerAction(formData);
 
     expect(state).toMatchObject({
       status: "error",
@@ -246,7 +288,7 @@ describe("registerAction", () => {
     if (attempt === null) form.delete("attempt");
     else form.set("attempt", attempt);
 
-    await expect(registerAction(IDLE_PROFILE, form)).resolves.toMatchObject({
+    await expect(registerAction(form)).resolves.toMatchObject({
       status: "error",
       formError: "登録の要求を受け取れませんでした。画面を開き直してください。",
     });
@@ -260,7 +302,7 @@ describe("registerAction", () => {
       .mockResolvedValueOnce("eligible")
       .mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow(
       "NEXT_REDIRECT:/login?returnUrl=%2Fmypage",
     );
     expect(registerUser).toHaveBeenCalledOnce();
@@ -291,7 +333,7 @@ describe("registerAction", () => {
       registerUser.mockRejectedValue(createAppError(kind));
       findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(cause);
 
-      await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+      await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
         status: "error",
         kind: ErrorKind.UNAVAILABLE,
         formError,
@@ -318,7 +360,7 @@ describe("registerAction", () => {
     async ({ kind, cause, formError }) => {
       findRegistrationForAttempt.mockRejectedValue(cause);
 
-      const state = await registerAction(IDLE_PROFILE, registrationFormDataOf());
+      const state = await registerAction(registrationFormDataOf());
 
       expect(state).toEqual({
         status: "error",
@@ -334,9 +376,7 @@ describe("registerAction", () => {
   it("登録を送る前の照会でログインが切れていれば、ログインへ送る", async () => {
     findRegistrationForAttempt.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
-      "NEXT_REDIRECT:/login",
-    );
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow("NEXT_REDIRECT:/login");
     expect(registerUser).not.toHaveBeenCalled();
   });
 
@@ -346,7 +386,7 @@ describe("registerAction", () => {
       .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce("registered");
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow(
       "NEXT_REDIRECT:/onboarding",
     );
     expect(registerUser).toHaveBeenCalledOnce();
@@ -359,7 +399,7 @@ describe("registerAction", () => {
       .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce("registered");
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow(
       "NEXT_REDIRECT:/onboarding",
     );
     expect(registerUser).toHaveBeenCalledOnce();
@@ -369,7 +409,7 @@ describe("registerAction", () => {
   it("登録の応答を読めず、登録済みとも確認できなければ、結果の分からない失敗として伝える", async () => {
     registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
       status: "error",
       kind: ErrorKind.INTERNAL,
       formError: "問題が発生しました。時間をおいて再試行してください。",
@@ -384,7 +424,7 @@ describe("registerAction", () => {
       .mockResolvedValueOnce("eligible")
       .mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).resolves.toMatchObject({
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
       status: "error",
       kind: ErrorKind.UNAVAILABLE,
       formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
@@ -395,7 +435,7 @@ describe("registerAction", () => {
   it("再送前に登録済みと確認できれば書き込まずに進む", async () => {
     findRegistrationForAttempt.mockResolvedValue("registered");
 
-    await expect(registerAction(IDLE_PROFILE, registrationFormDataOf())).rejects.toThrow(
+    await expect(registerAction(registrationFormDataOf())).rejects.toThrow(
       "NEXT_REDIRECT:/onboarding",
     );
     expect(registerUser).not.toHaveBeenCalled();
@@ -404,7 +444,7 @@ describe("registerAction", () => {
   it("競合には、この画面でしか言えない文言を当てる", async () => {
     registerUser.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
 
-    const state = await registerAction(IDLE_PROFILE, registrationFormDataOf());
+    const state = await registerAction(registrationFormDataOf());
 
     expect(state).toMatchObject({
       status: "error",
@@ -417,7 +457,7 @@ describe("registerAction", () => {
   it("接続先が項目を名指しして拒んだとき、その項目の文言として返す", async () => {
     registerUser.mockRejectedValue(rejectedFields(["postalCode"]));
 
-    const state = await registerAction(IDLE_PROFILE, registrationFormDataOf());
+    const state = await registerAction(registrationFormDataOf());
 
     expect(state).toMatchObject({
       status: "error",
@@ -433,7 +473,7 @@ describe("registerAction", () => {
     registerUser.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
     await expect(
-      registerAction(IDLE_PROFILE, registrationFormDataOf({ [RETURN_URL_FIELD]: "/checkout" })),
+      registerAction(registrationFormDataOf({ [RETURN_URL_FIELD]: "/checkout" })),
     ).rejects.toThrow("NEXT_REDIRECT:/login?returnUrl=%2Fcheckout");
     expect(redirect).toHaveBeenCalledOnce();
   });
@@ -441,7 +481,7 @@ describe("registerAction", () => {
   it("競合以外の失敗は分類のまま伝える", async () => {
     registerUser.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
-    const state = await registerAction(IDLE_PROFILE, registrationFormDataOf());
+    const state = await registerAction(registrationFormDataOf());
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.UNAVAILABLE });
     expect(redirect).not.toHaveBeenCalled();

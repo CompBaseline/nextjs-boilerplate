@@ -4,21 +4,38 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent as User } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import { succeededActionState } from "@/model/action-state";
 import { toSafeReturnUrl } from "@/model/return-url";
+import { VIEWER_FIELD } from "@/model/viewer";
 
-const { getPrefectures } = vi.hoisted(() => ({
+const { findHeldSeat, getPrefectures, registerAction } = vi.hoisted(() => ({
+  findHeldSeat: vi.fn(),
   getPrefectures: vi.fn(),
+  registerAction: vi.fn(),
 }));
 
 vi.mock("@/adapters/server/api/prefectures", () => ({ getPrefectures }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ findHeldSeat }));
+vi.mock("../actions", () => ({ registerAction }));
 
-import { PREFECTURES } from "../account.fixture";
+import { PREFECTURES, PROFILE } from "../account.fixture";
 import { PROFILE_FIELD_LABELS } from "../field-labels";
 import { RETURN_URL_FIELD } from "./form-names";
 import { OnboardingPageContent } from "./page-content";
+import { registrationContentOf } from "./registration-content";
+
+const PERSON = "p".repeat(22);
+const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:register` };
 
 async function renderContent(returnUrl = "/mypage") {
-  return render(await OnboardingPageContent({ returnUrl: toSafeReturnUrl(returnUrl) }));
+  return render(
+    await OnboardingPageContent({
+      attempt: "test-attempt",
+      returnUrl: toSafeReturnUrl(returnUrl),
+    }),
+    { wrapper: HeldPortsFixture },
+  );
 }
 
 const BASICS_LABELS = [
@@ -50,7 +67,9 @@ async function goToAddress(user: User): Promise<void> {
 }
 
 beforeEach(() => {
+  findHeldSeat.mockReset().mockResolvedValue(SEAT);
   getPrefectures.mockReset().mockResolvedValue(PREFECTURES);
+  registerAction.mockReset().mockResolvedValue(succeededActionState(undefined));
 });
 
 describe("OnboardingPageContent", () => {
@@ -87,9 +106,29 @@ describe("OnboardingPageContent", () => {
     }
   });
 
-  it("受け取った戻り先をそのまま送信へ載せる", async () => {
-    const { container } = await renderContent("/checkout");
+  it("受け取った戻り先と試行、送信を預ける場所の人を、送信へ載せる", async () => {
+    const earlier = {
+      heldKey: SEAT.heldKey,
+      opening: openedHeld(registrationContentOf({ ...PROFILE, building: "" })),
+    };
+    render(
+      <HeldPortsFixture earlier={earlier}>
+        {
+          await OnboardingPageContent({
+            attempt: "test-attempt",
+            returnUrl: toSafeReturnUrl("/checkout"),
+          })
+        }
+      </HeldPortsFixture>,
+    );
 
-    expect(container.querySelector(`[name="${RETURN_URL_FIELD}"]`)).toHaveValue("/checkout");
+    await userEvent.click(await screen.findByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
+
+    const sent = registerAction.mock.calls[0]?.[0];
+    expect(findHeldSeat).toHaveBeenCalledExactlyOnceWith("register");
+    expect(sent.get(RETURN_URL_FIELD)).toBe("/checkout");
+    expect(sent.get("attempt")).toBe("test-attempt");
+    expect(sent.get(VIEWER_FIELD)).toBe(PERSON);
   });
 });

@@ -5,15 +5,25 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const { OnboardingPageContent, requireUnregisteredUser, verifyRegistrationSession } = vi.hoisted(
-  () => ({
-    OnboardingPageContent: vi.fn(),
-    requireUnregisteredUser: vi.fn(),
-    verifyRegistrationSession: vi.fn(),
-  }),
-);
+const {
+  findHeldSeat,
+  OnboardingPageContent,
+  RegistrationHeldCleanup,
+  requireUnregisteredUser,
+  verifyRegistrationSession,
+} = vi.hoisted(() => ({
+  findHeldSeat: vi.fn(),
+  OnboardingPageContent: vi.fn(),
+  RegistrationHeldCleanup: vi.fn(),
+  requireUnregisteredUser: vi.fn(),
+  verifyRegistrationSession: vi.fn(),
+}));
 
 vi.mock("@/adapters/server/auth/session", () => ({ verifyRegistrationSession }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ findHeldSeat }));
+vi.mock("@/features/account/onboarding/ui/held-cleanup/held-cleanup", () => ({
+  RegistrationHeldCleanup,
+}));
 vi.mock("@/features/account/registration-gate", () => ({ requireUnregisteredUser }));
 vi.mock("@/features/account/onboarding/page-content", () => ({ OnboardingPageContent }));
 
@@ -21,7 +31,11 @@ import OnboardingPage from "./page";
 
 const pending = { attempt: "current-attempt", returnUrl: "/account/settings" };
 
+const SEAT = { person: "person-a", heldKey: "held-submission:person-a:register" };
+
 beforeEach(() => {
+  findHeldSeat.mockReset().mockResolvedValue(SEAT);
+  RegistrationHeldCleanup.mockReset().mockReturnValue(null);
   OnboardingPageContent.mockReset().mockImplementation(() => <p>登録の入力</p>);
   verifyRegistrationSession.mockReset().mockResolvedValue(pending);
   requireUnregisteredUser.mockReset().mockResolvedValue("ready");
@@ -44,6 +58,13 @@ describe("OnboardingPage", () => {
     expect(OnboardingPageContent).not.toHaveBeenCalled();
   });
 
+  it("登録が済んだ主体には、登録の控えを確かめて消す部品を置く", async () => {
+    await renderPage();
+
+    expect(findHeldSeat).toHaveBeenCalledWith("register");
+    expect(RegistrationHeldCleanup.mock.calls[0]?.[0]).toEqual({ seat: SEAT });
+  });
+
   it("登録できる主体には、現在の試行と復帰先を渡して登録の入力を出す", async () => {
     requireUnregisteredUser.mockResolvedValue("unregistered");
     await renderPage();
@@ -54,6 +75,7 @@ describe("OnboardingPage", () => {
       returnUrl: "/account/settings",
     });
     expect(screen.queryByRole("button", { name: "ログインを続ける" })).not.toBeInTheDocument();
+    expect(RegistrationHeldCleanup).not.toHaveBeenCalled();
   });
 
   it.each([
