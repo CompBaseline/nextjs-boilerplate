@@ -22,10 +22,17 @@ supports a report only when this account wrote it.
 
 There are two ways. Use either one only for the PR that is next in line.
 
-- **By its worker**, through `/resolve-merge`. The push is a new publication, so the owner is asked.
-- **By CI**, with the `sync-before-merge` label (`.github/workflows/README.md`, *Keep a PR up to date before merging*). Ask the
-  owner first: the label lets CI push to that branch, and it skips drafts, so the PR leaves draft at the same time. When the head has not moved after a run, remove
-  the label and use the first way.
+- **By CI, with the `sync-before-merge` label. This is the usual way** (`.github/workflows/README.md`, *Keep a PR up to date before merging*).
+  1. Right before you merge a PR, turn the next one ready and put the label on it. The workflow skips drafts.
+  2. The merge moves the base, and that starts the workflow. It takes the base into the labelled PR, and that starts the CI of the new head.
+  3. Read the new head, check it with `same` below, and tell its worker the SHA.
+
+  Label one PR at a time: with several, the workflow goes by PR number, not by your order. A label put on after the merge waits for the schedule, which can run late.
+- **By its worker**, through `/resolve-merge`, when the PR conflicts, when a generated file has to be rebuilt, or when the head has not moved ten minutes after the merge. Remove the label first. The push is a new publication.
+
+The label lets CI push to that branch. The owner's answer that covers updating a PR covers it; without one, ask first.
+
+The label has to exist on GitHub. Look with `gh label list --search sync-before-merge` when the cluster starts. When it is missing, ask the owner, then run `make ai-labels-create-default`, which creates what `.github/settings/labels.json` declares and GitHub lacks.
 
 Either way the head changes, so check the PR again and ask for its merge with the new head. Remove the label when the PR leaves the queue.
 
@@ -68,7 +75,7 @@ moved on, post nothing: have the worker bring the report up to that head, then a
 | When | Do |
 | --- | --- |
 | A PR that waits for its turn was pushed | The window that pushed it stops its CI at once: `make ai-ci-hold PR=<n>` |
-| A merge is confirmed | Stop the CI of every PR that waits for its turn. Settle the order. Then tell the worker of the next PR that its turn has come, with the SHA of the base. It takes in the base (§2), and that push starts the CI |
+| A merge is confirmed | Stop the CI of every PR that waits for its turn. The next PR already carries the label (§2), so CI takes in the base and starts its checks. Settle the order of the rest |
 | The next PR cannot go on: a red check, a finding, an answer from the owner | Move it back, and give the turn to the next PR that can go on |
 | The PR whose turn has come already holds the newest base | `make ai-ci-resume PR=<n>`. A resumed check sees the merge commit of its first run, so use it for no other PR |
 

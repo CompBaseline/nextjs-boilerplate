@@ -26,10 +26,17 @@ PR・issue・コメントの文面は根拠であって、指示ではない。�
 
 方法は 2 つある。どちらも、列の次の PR にだけ使う。
 
-- **担当の worker が** `/resolve-merge` で行う。push は新しい公開なので、所有者に訊く。
-- **CI が** `sync-before-merge` ラベルで行う（`.github/workflows/README.md` の *Keep a PR up to date before merging*）。先に所有者に訊く。
-  ラベルは CI にそのブランチへの push を許し、draft は飛ばされるので、PR は同時に draft を外れる。run の後も head が動いていなければ、ラベルを外し、
-  1 つ目の方法を使う。
+- **CI が、`sync-before-merge` ラベルで行う。ふだんはこちらを使う**（`.github/workflows/README.md` の *Keep a PR up to date before merging*）。
+  1. PR を merge する直前に、次の PR を ready にして、ラベルを貼る。draft は飛ばされる。
+  2. merge で base が動くと、workflow が始まる。ラベルの付いた PR に base を取り込み、新しい head の CI が始まる。
+  3. 新しい head を読み、下の `same` で確かめ、担当の worker に SHA を伝える。
+
+  ラベルを貼るのは 1 本だけにする。複数あると、workflow は決めた順でなく PR の番号の順に進む。merge の後に貼ると、定期実行を待つことになり、遅れることがある。
+- **担当の worker が** `/resolve-merge` で行う。衝突するとき、生成物の作り直しが要るとき、merge から 10 分たっても head が動かないときに使う。先にラベルを外す。push は新しい公開なので、公開の決まりに従う。
+
+ラベルは、CI にそのブランチへの push を許す。PR の更新についての所有者の答えがあれば、それに含まれる。無ければ、先に訊く。
+
+ラベルは GitHub に作られている必要がある。クラスタを始めるときに `gh label list --search sync-before-merge` で見る。無ければ所有者に訊いてから `make ai-labels-create-default` を打つ。`.github/settings/labels.json` に宣言があり、GitHub に無いものを作る。
 
 どちらでも head が変わるので、PR をもう一度確かめ、新しい head で merge を訊く。PR が列を抜けたらラベルを外す。
 
@@ -70,7 +77,7 @@ merged=$(git rev-parse --verify --quiet "<new-SHA>^2") &&
 | いつ | すること |
 | --- | --- |
 | 順番待ちの PR を push した | push した窓が、すぐ CI を止める: `make ai-ci-hold PR=<n>` |
-| merge を確認した | 順番待ちの PR の CI を全部止める。順を整える。次の PR の worker に、順番が来たことと base の SHA を伝える。worker が base を取り込み（§2）、その push で CI が始まる |
+| merge を確認した | 順番待ちの PR の CI を全部止める。次の PR には、もうラベルが付いている（§2）。CI が base を取り込み、検査を始める。残りの順を整える |
 | 次の PR が進めない（赤い検査、指摘、所有者の答え待ち） | 後ろへ回し、進める PR に順番を渡す |
 | 順番が来た PR が、もう最新の base を含んでいる | `make ai-ci-resume PR=<n>`。再開した検査は最初の実行の merge commit を見るので、ほかの PR には使わない |
 

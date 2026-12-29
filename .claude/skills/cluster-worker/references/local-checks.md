@@ -23,4 +23,4 @@ Every push, edit and comment goes through the lead.
 - Use only the assigned ports.
 - After a new branch is cut in the same worktree, run `pnpm install --frozen-lockfile` again.
 - **CI runs to the end only for the PR that merges next, and for a run whose result is needed now** (`.claude/skills/cluster-lead/references/local-merge.md` §6). In each request for a publication, say which one the push is: 「検証」 for a result you need now, 「順番待ち」 for anything else. The CI of a waiting PR is stopped right after the push. Do not chase the cancelled checks, rerun them, or ask for a push to restart them: go on with other work.
-- **Take in the release line only when the lead says that your turn has come.** That push starts the CI that counts. A failed check is still yours to fix, and the report waits until everything has run on that head.
+- **Do not take in the release line by yourself.** When your turn comes, CI does it through a label, or the lead asks you to. The lead tells you the new head: pull it with `git pull --ff-only` before your next commit. A failed check is still yours to fix, and the report waits until everything has run on that head.
