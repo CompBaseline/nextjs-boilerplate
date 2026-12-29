@@ -13,6 +13,7 @@ const BODY = "前に送った本文です。";
 const CODE = "HELD-2030";
 const EMAIL = "held@example.com";
 const DELIVERED = "前の送信は届いていました";
+const UNKNOWN = "結果を確認できませんでした";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
 
@@ -244,6 +245,7 @@ for (const { situation, isReplaced } of [
 
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
     const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<string>();
+    const { promise: delivered, resolve: tellDelivered } = Promise.withResolvers<void>();
     await page.route(
       "**/api/submissions/held/open",
       async (route) => {
@@ -252,23 +254,27 @@ for (const { situation, isReplaced } of [
         const response = await fetched;
         await released;
         await route.fulfill({ response });
+        await (await route.request().response())?.finished();
+        tellDelivered();
       },
       { times: 1 },
     );
     try {
       await page.goto(MESSAGE_SCREEN.path);
       expect(await answered).toContain(BODY);
+      await expect(visibleText(page, /前の送信を確かめています/)).toBeVisible();
       if (isReplaced) await signInAs("user", `${subject}-other`);
     } finally {
       release();
     }
+    await delivered;
+    expect(await appearedAfterSettling(page)).toEqual(isReplaced ? [] : [BODY]);
 
     if (isReplaced) {
       await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
-      expect(await appearedAfterSettling(page)).toEqual([]);
+      expect(await appeared(page)).toEqual([]);
     } else {
       await MESSAGE_SCREEN.seesRestored(page);
-      expect(await appearedAfterSettling(page)).toEqual([BODY]);
     }
     expect(Object.keys(await heldItems(page))).toHaveLength(1);
   });
@@ -402,12 +408,16 @@ heldTest(
 
 for (const { situation, isReplaced } of [
   { situation: "同じ人が戻ると、後から届いた成立を伝える", isReplaced: false },
-  { situation: "別の人に替わると、後から届いた成立を伝えず、控えは残る", isReplaced: true },
+  {
+    situation:
+      "別の人に替わると、後から届いた成立を伝えず、本人が戻ったときに、本文を戻さずに伝える",
+    isReplaced: true,
+  },
 ]) {
   heldTest(
     `答えの来ない送信を残したまま、アプリの中で移り、${situation}`,
     async ({ backend, context, held, signInAs, subject }) => {
-      await watchAppearance(context, [DELIVERED]);
+      await watchAppearance(context, [DELIVERED, UNKNOWN]);
       const page = await held.open(MESSAGE_SCREEN);
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<number>();
@@ -425,8 +435,7 @@ for (const { situation, isReplaced } of [
         expect(await answered).toBe(200);
         expect((await backend.report()).completed).toHaveLength(1);
 
-        await page.locator('a[href="/products"]').filter({ visible: true }).first().click();
-        await expect(page).toHaveURL(/\/products$/);
+        await openProducts(page);
         if (isReplaced) await signInAs("user", `${subject}-other`);
         await page.goBack();
         if (isReplaced) {
@@ -434,7 +443,8 @@ for (const { situation, isReplaced } of [
         } else {
           await MESSAGE_SCREEN.seesRestored(page);
         }
-        expect(await appeared(page)).toEqual([]);
+        expect(await appeared(page)).not.toContain(DELIVERED);
+        await forgetAppearance(page);
       } finally {
         release();
       }
@@ -443,12 +453,17 @@ for (const { situation, isReplaced } of [
       if (isReplaced) {
         expect(await appearedAfterSettling(page)).toEqual([]);
         expect(Object.keys(await heldItems(page))).toHaveLength(1);
-      } else {
-        await expect(visibleText(page, new RegExp(DELIVERED))).toBeVisible();
-        await MESSAGE_SCREEN.seesCompleted(page);
-        await expect.poll(() => heldItems(page)).toEqual({});
-        await expect.poll(() => appeared(page)).toEqual([DELIVERED]);
+
+        await openProducts(page);
+        await signInAs("user");
+        await page.goBack();
       }
+      await expect(visibleText(page, new RegExp(DELIVERED))).toBeVisible();
+      await MESSAGE_SCREEN.seesCompleted(page);
+      await expect.poll(() => heldItems(page)).toEqual({});
+      const seen = await appearedAfterSettling(page);
+      expect(seen).toContain(DELIVERED);
+      if (isReplaced) expect(seen).not.toContain(UNKNOWN);
       const { sent, completed } = await backend.report();
       expect(sent).toHaveLength(1);
       expect(completed).toHaveLength(1);
@@ -528,7 +543,7 @@ function limitField(page: Page) {
 }
 
 function seesUnknown(page: Page): Promise<void> {
-  return expect(visibleText(page, /結果を確認できませんでした/).first()).toBeVisible({
+  return expect(visibleText(page, new RegExp(UNKNOWN)).first()).toBeVisible({
     timeout: 30_000,
   });
 }
@@ -602,6 +617,11 @@ function heldItems(page: Page): Promise<Record<string, string>> {
       Object.fromEntries(Object.entries(sessionStorage).filter(([key]) => key.startsWith(prefix))),
     HELD_PREFIX,
   );
+}
+
+async function openProducts(page: Page): Promise<void> {
+  await page.locator('a[href="/products"]').filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/products$/);
 }
 
 async function watchAppearance(
