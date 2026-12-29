@@ -8,6 +8,9 @@ import { assertPortFree, LOOPBACK } from "../lib/free-port";
 /** その機械に無いアドレス族で待ち受けたときの、エラーの種類。 */
 const MISSING_ADDRESS: ReadonlySet<unknown> = new Set(["EADDRNOTAVAIL", "EAFNOSUPPORT"]);
 
+/** 空いているポートの渡し方。止めるときの文面に出す。 */
+const KNOB = "APP_API_BASE_URL の URL";
+
 /**
  * 取得先の URL から、待ち受けるポートを読む。既定のポートは URL に現れないので補う。
  *
@@ -53,7 +56,7 @@ export function servesMockApi(mode: string | undefined): boolean {
 export async function openMockApi(baseUrl: string): Promise<ReturnType<typeof startMockApi>[]> {
   const port = portOf(baseUrl);
 
-  await assertPortFree(port, "APP_API_BASE_URL の URL");
+  await assertPortFree(port, KNOB);
   // 素通しにすると、掴まれなかった要求がこの口自身へ向き直って輪になる。
   mockServer.listen({ onUnhandledRequest: "error" });
 
@@ -68,7 +71,10 @@ export async function openMockApi(baseUrl: string): Promise<ReturnType<typeof st
           return [];
         }
 
-        throw error;
+        throw new Error(
+          `ポート ${port} は ${host} で待ち受けられません。空いている番号を ${KNOB} で渡してください。`,
+          { cause: error },
+        );
       }
 
       return [server];

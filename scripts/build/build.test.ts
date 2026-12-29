@@ -116,7 +116,9 @@ describe("openMockApi", () => {
     async (code) => {
       const servers = starting({ "127.0.0.1": "listening", "::1": code });
 
-      await expect(openMockApi("http://localhost:18080")).resolves.toEqual([servers["127.0.0.1"]]);
+      const opened = await openMockApi("http://localhost:18080");
+
+      expect(opened).toEqual([servers["127.0.0.1"]]);
     },
   );
 
@@ -131,11 +133,13 @@ describe("openMockApi", () => {
   });
 
   it.each(["127.0.0.1", "::1"])(
-    "確かめた後に %s を取られて待ち受けられなければ投げる",
+    "空きを確かめた後に %s で待ち受けられなければ、空いている番号の渡し方を示して投げる",
     async (host) => {
       starting({ "127.0.0.1": "listening", "::1": "listening", [host]: "EADDRINUSE" });
 
-      await expect(openMockApi("http://localhost:18080")).rejects.toThrow("EADDRINUSE");
+      await expect(openMockApi("http://localhost:18080")).rejects.toThrow(
+        `ポート 18080 は ${host} で待ち受けられません。空いている番号を APP_API_BASE_URL の URL で渡してください。`,
+      );
     },
   );
 });
