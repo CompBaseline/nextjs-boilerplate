@@ -88,7 +88,7 @@ async function readJson(response: Response, path: string): Promise<unknown> {
   } catch (cause) {
     if (!(cause instanceof SyntaxError)) throw cause;
 
-    const pathname = path.replace(/\?.*$/, "");
+    const pathname = path.split("?")[0];
 
     throw createAppError(ErrorKind.INTERNAL, {
       cause: new Error(`応答を読めませんでした: ${pathname}（${response.status}、${cause.name}）`),
