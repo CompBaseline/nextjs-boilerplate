@@ -69,8 +69,6 @@ export const Canceled: Story = {
   play: async (context) => {
     await confirm("キャンセルする")(context);
     await within(context.canvasElement).findByText("キャンセルを受け付けました");
-    const dialog = await within(document.body).findByRole("alertdialog");
-    within(dialog).getByRole("button", { name: "キャンセルする" }).focus();
   },
 };
 
