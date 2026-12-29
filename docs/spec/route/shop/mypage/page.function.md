@@ -30,6 +30,10 @@ Filtering by range is an operation the purchase history screen owns.
 **The total count, total amount and breakdown of the summary exclude canceled purchases** (the contract defines it so). The screen adds
 no separate canceled line, so the numbers shown never differ from the contract's.
 
+## Sign-out
+
+The button submits to `POST /api/auth/logout`. The existing sign-out endpoint clears the session and determines the browser's next destination. The button is available while the profile and purchase data are still loading.
+
 ## Account Closure
 
 - **It does not go through if even one purchase is in progress** (the contract returns `409`)

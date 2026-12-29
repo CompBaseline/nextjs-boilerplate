@@ -60,3 +60,19 @@ test("ログアウトすると保護された経路へ戻れなくなる", async
 
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
 });
+
+// sample:begin
+test("マイページからログアウトすると、開き直したときにログインへ送られる", async ({
+  page,
+  signIn,
+}) => {
+  await signIn("user");
+  await page.goto("/mypage");
+
+  await page.getByRole("button", { name: "ログアウトする" }).click();
+  await expect(page).toHaveURL("/");
+
+  await page.goto("/mypage");
+  await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent("/mypage")}`);
+});
+// sample:end

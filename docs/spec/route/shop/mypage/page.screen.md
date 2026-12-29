@@ -2,12 +2,13 @@
 
 > Functional requirements are in [`page.function.md`](page.function.md).
 
-The screen where the user checks their registered information and purchase summary, and proceeds to editing, account closure or the site description.
+The screen where the user checks their registered information and purchase summary, edits their profile, signs out, closes their account or reads about the site.
 
 ## What It Shows
 
 | Area | Content |
 | --- | --- |
+| Page header | 「ログアウトする」 ("Sign out") for signed-in users. It sits beside the heading on wider screens and below it on narrow screens. |
 | Profile | Name, email, phone and address, and a link to editing |
 | Purchase summary | Total count and total amount, and the breakdown by status. A link that opens the details |
 | Coupons | A path to the held coupons. Placed below the two reading cards and above the divider, so it does not sit beside the operation that cannot be undone |

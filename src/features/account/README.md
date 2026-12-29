@@ -95,6 +95,7 @@ the same rules**, so the input fields and validation pieces sit directly under t
 | `ui/postal-code-field/` | The postal code field. Holds the address search operation inside its frame |
 | `ui/submit-button/` | The submit control. Holds how it looks while pressed, as a child of the `form` |
 | `mypage/page-content.tsx` | Parallel fetching of your own information and the purchase summary |
+| `mypage/header.tsx` | The heading and sign-out form shared by the route and the catalog |
 | `mypage/view.tsx` | The My Page display. Lays out the two cards to read, the path to coupons and, below a divider, account closure |
 | `mypage/ui/profile-card/` | The registration display and the path to editing |
 | `mypage/ui/purchase-summary-card/` | The purchase summary. Shows the breakdown by status in a table |

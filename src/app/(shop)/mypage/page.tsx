@@ -2,15 +2,12 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
-import {
-  PageHeader,
-  PageHeaderDescription,
-  PageHeaderTitle,
-} from "@/components/shell/page-header/page-header";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
+import { MypageHeader } from "@/features/account/mypage/header";
 import { MypagePageContent } from "@/features/account/mypage/page-content";
 import { MypageSkeleton } from "@/features/account/mypage/ui/skeleton/skeleton";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
+import { MypageLogout } from "./mypage-logout";
 
 export const metadata: Metadata = {
   title: "マイページ",
@@ -40,12 +37,13 @@ async function MypageContent() {
 export default function MypagePage() {
   return (
     <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>マイページ</PageHeaderTitle>
-          <PageHeaderDescription>登録情報と購入の集計を確認できます。</PageHeaderDescription>
-        </div>
-      </PageHeader>
+      <MypageHeader
+        actions={
+          <Suspense fallback={null}>
+            <MypageLogout />
+          </Suspense>
+        }
+      />
       <Suspense fallback={<MypageSkeleton />}>
         <MypageContent />
       </Suspense>
