@@ -460,7 +460,9 @@ test("読み足して面を開閉した一覧へ戻ってきても、戻る 1 �
   await readMore(page, next);
   await openAndCloseMenu(page);
   await visit(page, COUPONS);
-  await back(page);
+  // 取り直すと、残していた一覧も捨てられる。戻った先でルーターが取りに行き、履歴の state を作り直す。
+  await refresh(page);
+  await untilRouterWrites(page, () => back(page));
   await expect.poll(() => new URL(page.url()).pathname).toBe("/products");
   await expect(
     page.getByRole("heading", { level: 1, name: COUPONS.title }).filter({ visible: true }),
