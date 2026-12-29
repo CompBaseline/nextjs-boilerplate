@@ -1,11 +1,17 @@
 import "server-only";
 
 import { getEnvironment } from "../environment";
-import type { AuthEnvironment, AuthMode, LocalSignInConfig } from "./auth.schema";
+import {
+  type AuthEnvironment,
+  type AuthMode,
+  type LocalSignInConfig,
+  toIdpOrigins,
+} from "./auth.schema";
 
 class AuthConfig {
   readonly #mode: AuthMode;
   readonly #issuer: string;
+  readonly #idpOrigins: readonly string[];
   readonly #clientId: string;
   readonly #redirectUri: string;
   readonly #scopes: string;
@@ -15,6 +21,7 @@ class AuthConfig {
   private constructor(
     mode: AuthMode,
     issuer: string,
+    idpOrigins: readonly string[],
     clientId: string,
     redirectUri: string,
     scopes: string,
@@ -23,6 +30,7 @@ class AuthConfig {
   ) {
     this.#mode = mode;
     this.#issuer = issuer;
+    this.#idpOrigins = idpOrigins;
     this.#clientId = clientId;
     this.#redirectUri = redirectUri;
     this.#scopes = scopes;
@@ -43,6 +51,7 @@ class AuthConfig {
     return new AuthConfig(
       values.AUTH_MODE,
       values.AUTH_ISSUER,
+      toIdpOrigins(values.AUTH_ISSUER, values.AUTH_IDP_ORIGINS),
       values.AUTH_CLIENT_ID,
       values.AUTH_REDIRECT_URI,
       values.AUTH_SCOPES,
@@ -71,6 +80,15 @@ class AuthConfig {
    */
   get issuer(): string {
     return this.#issuer;
+  }
+
+  /**
+   * 利用者のブラウザを送ってよい IdP の origin。
+   *
+   * @returns issuer の origin を含む一覧
+   */
+  get idpOrigins(): readonly string[] {
+    return this.#idpOrigins;
   }
 
   /**

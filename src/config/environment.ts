@@ -5,6 +5,7 @@ import { apiBaseUrlValidator, apiModeValidator } from "./api/api.schema";
 import { findApplicationEnvironment } from "./application-environment";
 import {
   authClientIdValidator,
+  authIdpOriginsValidator,
   authIssuerValidator,
   authModeValidator,
   authRedirectUriValidator,
@@ -30,15 +31,15 @@ import {
 import { indexableValidator, publicOriginValidator } from "./site/site.schema";
 
 /**
- * 同梱の秘密値を許す環境。
+ * 開発と CI にだけ許す値を受け入れる環境か。
  *
  * @remarks
- * 開発と CI の ENV ファイルが積む同梱値を通すための例外です。`APP_ENV` の未指定は許しません
+ * 同梱の秘密値と、ループバックの http にある IdP の画面に使います。`APP_ENV` の未指定は許しません
  * —— 未指定は `null` で返り、`local` にも `ci` にも一致しないためです。
  *
- * @returns 同梱の秘密値を許すか
+ * @returns 開発か CI なら true
  */
-function allowsShippedSecrets(): boolean {
+function allowsDevelopmentValues(): boolean {
   const environment = findApplicationEnvironment();
 
   return environment === "local" || environment === "ci";
@@ -58,10 +59,11 @@ const environmentSchema = z.object({
   OBS_RENDER_SPANS: renderSpansValidator(),
   AUTH_MODE: authModeValidator(),
   AUTH_ISSUER: authIssuerValidator(),
+  AUTH_IDP_ORIGINS: authIdpOriginsValidator(allowsDevelopmentValues()),
   AUTH_CLIENT_ID: authClientIdValidator(),
   AUTH_REDIRECT_URI: authRedirectUriValidator(),
   AUTH_SCOPES: authScopesValidator(),
-  AUTH_SESSION_SECRET: authSessionSecretValidator(allowsShippedSecrets()),
+  AUTH_SESSION_SECRET: authSessionSecretValidator(allowsDevelopmentValues()),
   AUTH_LOCAL_SIGN_IN_ORIGIN: localSignInOriginValidator,
   AUTH_LOCAL_SIGN_IN_CA_FILE: localSignInFileValidator,
   AUTH_LOCAL_SIGN_IN_KEY_FILE: localSignInFileValidator,

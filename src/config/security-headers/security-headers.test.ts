@@ -5,7 +5,7 @@ import { buildSecurityHeaders, type SecurityHeaderInputs } from "./security-head
 const production: SecurityHeaderInputs = {
   apiOrigin: "https://api.example.com",
   mediaOrigin: "https://media.example.com",
-  authIssuer: "https://idp.example.com/realms/shop",
+  idpOrigins: ["https://idp.example.com"],
   servesOverTls: true,
   development: false,
   gtmContainerId: "",
@@ -14,7 +14,7 @@ const production: SecurityHeaderInputs = {
 const local: SecurityHeaderInputs = {
   apiOrigin: "http://localhost:8081",
   mediaOrigin: "http://media.example.test:9000",
-  authIssuer: "http://localhost:2010/default",
+  idpOrigins: ["http://localhost:2010"],
   servesOverTls: false,
   development: true,
   gtmContainerId: "",
@@ -60,13 +60,25 @@ describe("buildSecurityHeaders", () => {
 
   it("配信元にパスやポートが付いていても origin だけを載せる", () => {
     expect(directives(local).get("img-src")).toContain("http://media.example.test:9000");
-    expect(directives(local).get("form-action")).toStrictEqual(["'self'", "http://localhost:2010"]);
   });
 
   it("form の送信先に IdP の origin を含める", () => {
     expect(directives(production).get("form-action")).toStrictEqual([
       "'self'",
       "https://idp.example.com",
+    ]);
+  });
+
+  it("IdP の画面が複数の origin にあれば、すべて form の送信先に含める", () => {
+    const inputs = {
+      ...production,
+      idpOrigins: ["https://idp.example.com", "https://login.example.com"],
+    };
+
+    expect(directives(inputs).get("form-action")).toStrictEqual([
+      "'self'",
+      "https://idp.example.com",
+      "https://login.example.com",
     ]);
   });
 

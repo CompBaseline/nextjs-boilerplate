@@ -101,7 +101,8 @@ describe("nextConfig", () => {
   it("ヘッダの組み立てへ、環境の値を対応する入力として渡す", async () => {
     vi.stubEnv("APP_API_BASE_URL", "https://api.wiring.test");
     vi.stubEnv("MEDIA_ORIGIN", "https://media.wiring.test");
-    vi.stubEnv("AUTH_ISSUER", "https://issuer.wiring.test");
+    vi.stubEnv("AUTH_ISSUER", "https://issuer.wiring.test/realms/shop");
+    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.wiring.test");
     vi.stubEnv("NEXT_PUBLIC_ANALYTICS_GTM_CONTAINER_ID", "GTM-WIRING00");
 
     const { inputs } = await resolveHeaders();
@@ -109,9 +110,19 @@ describe("nextConfig", () => {
     expect(inputs).toMatchObject({
       apiOrigin: "https://api.wiring.test",
       mediaOrigin: "https://media.wiring.test",
-      authIssuer: "https://issuer.wiring.test",
+      idpOrigins: ["https://issuer.wiring.test", "https://login.wiring.test"],
       gtmContainerId: "GTM-WIRING00",
     });
+  });
+
+  it("IdP の画面の origin を宣言しなければ、form の送信先は自分と issuer の origin だけになる", async () => {
+    vi.stubEnv("AUTH_ISSUER", "https://issuer.wiring.test/realms/shop");
+    vi.stubEnv("AUTH_IDP_ORIGINS", undefined);
+
+    const { headers } = await resolveHeaders();
+
+    const policy = headers?.[0]?.headers.find(({ key }) => key === "Content-Security-Policy");
+    expect(policy?.value.split("; ")).toContain("form-action 'self' https://issuer.wiring.test");
   });
 
   it.each([
