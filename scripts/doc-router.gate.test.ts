@@ -142,6 +142,15 @@ describe("doc-router の対応表", () => {
 
     expect(duplicated).toEqual([]);
   });
+
+  it.each(["src/app/layout.tsx", "src/app/(shop)/layout.tsx", "src/app/a/b/layout.tsx"])(
+    "%s に、layout の載せ方の文書を案内する",
+    (target) => {
+      const guide = execFileSync("sh", [ROUTER_PATH, target], { encoding: "utf8" });
+
+      expect(guide).toContain("docs/adr/0013-layout-shell-mount.md");
+    },
+  );
 });
 
 describe.skipIf(!existsSync(path.dirname(CODEX_HOOKS_PATH)))("Codex の編集前の文書案内", () => {
