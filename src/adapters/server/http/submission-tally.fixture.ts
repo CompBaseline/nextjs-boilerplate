@@ -11,8 +11,18 @@ export function ignoreAttempts(): void {}
  * @param reports - 伝える行方
  * @returns 書き込みの関数の代わり
  */
-export function attempting<T>(outcome: T | Error, ...reports: readonly AttemptReport[]) {
-  return (...received: readonly unknown[]): Promise<T> => {
+export function attempting(
+  outcome: Error,
+  ...reports: readonly AttemptReport[]
+): (...received: readonly unknown[]) => Promise<never>;
+/** @inheritdoc */
+export function attempting<T>(
+  outcome: T,
+  ...reports: readonly AttemptReport[]
+): (...received: readonly unknown[]) => Promise<T>;
+/** @inheritdoc */
+export function attempting(outcome: unknown, ...reports: readonly AttemptReport[]) {
+  return (...received: readonly unknown[]): Promise<unknown> => {
     const observe = received.at(-1);
     if (typeof observe === "function") for (const report of reports) observe(report);
 

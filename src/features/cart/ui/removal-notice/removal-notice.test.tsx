@@ -132,7 +132,7 @@ describe("CartRemovalNotice", () => {
 
   it("続けて戻した 2 回の結果がまとめて届いても、1 回目の履歴を次の送信へ渡す", async () => {
     const opened = withOpenSubmission(
-      failedActionState({ formError: "応答がありません。" }),
+      failedActionState<void>({ formError: "応答がありません。" }),
       "p-1",
       "person-1",
     );
