@@ -2,15 +2,19 @@
 const TAG_KEY = "overlayHistory";
 /** 手前の画面が替わった組を、読み込み直しても覚えておく置き場所。 */
 const RETIRED_KEY = "overlayHistoryRetired";
+/** 組ごとの最後の URL を、読み込み直しても覚えておく置き場所。 */
+const URLS_KEY = "overlayHistoryUrls";
+/** URL を覚えておく組の数。古いものから捨てる。 */
+const REMEMBERED_PAIRS = 50;
 
 /**
  * 履歴の 1 件に付ける名札。
  *
  * @remarks
  * 面のために積んだ 1 件と、その手前の 1 件は同じ `pair` を持ちます。`step` は手前が 0 で、
- * 積んだ側が 1 以上です。`isRewritten` は、画面を変えずに URL を書き換えた印です。
+ * 積んだ側が 1 以上です。
  */
-type Tag = { readonly pair: string; readonly step: number; readonly isRewritten?: boolean };
+type Tag = { readonly pair: string; readonly step: number };
 
 /** いま居る 1 件。名札が消えたときに付け直せるよう、付けた時点の様子も持つ。 */
 type Place = Tag & { readonly href: string; readonly length: number };
@@ -76,11 +80,7 @@ function readTag(): Tag | null {
     typeof tag.pair === "string" &&
     "step" in tag &&
     typeof tag.step === "number"
-    ? {
-        pair: tag.pair,
-        step: tag.step,
-        isRewritten: "isRewritten" in tag && tag.isRewritten === true,
-      }
+    ? { pair: tag.pair, step: tag.step }
     : null;
 }
 
@@ -131,6 +131,42 @@ function writeRetired(pairs: ReadonlySet<string>): void {
 }
 
 /**
+ * 組ごとの最後の URL を読む。
+ *
+ * @returns 組の名前から URL への対応。保管場所を使えなければ空
+ */
+function readUrls(): ReadonlyMap<string, string> {
+  try {
+    return new Map<string, string>(JSON.parse(window.sessionStorage.getItem(URLS_KEY) ?? "[]"));
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * 組ごとの最後の URL を残す。
+ *
+ * @param urls - 組の名前から URL への対応
+ */
+function writeUrls(urls: ReadonlyMap<string, string>): void {
+  try {
+    window.sessionStorage.setItem(URLS_KEY, JSON.stringify([...urls]));
+  } catch {
+    // 前に残せた値だけが残ると、読み込み直した後に、古い URL へ戻してしまう。
+    forgetUrls();
+  }
+}
+
+/** 残してある、組ごとの最後の URL を捨てる。 */
+function forgetUrls(): void {
+  try {
+    window.sessionStorage.removeItem(URLS_KEY);
+  } catch {
+    // 保管場所を使えない設定では、残っているものも読めない。
+  }
+}
+
+/**
  * 面と履歴を合わせる持ち主を作る。
  *
  * @remarks
@@ -138,6 +174,10 @@ function writeRetired(pairs: ReadonlySet<string>): void {
  *
  * **画面が変わらない、同じ組の中の `popstate` は、ルーターへ渡しません。** 渡すと、
  * ルーターは応答を待っている移動を捨てて、いまの画面を復元します。
+ *
+ * **組の 1 件へ着いたら、その組の最後の URL に直します。** ルーターは後から通知を受けて
+ * `window.location` を読むので、画面も直した URL で復元します。描き直しのたびには直しません。
+ * ルーターが持つ URL と食い違い、Server Action のたびに履歴が 1 件増えます。
  *
  * @returns 開閉と画面の変化を受け取る口
  */
@@ -157,8 +197,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   let distance = 0;
   /** 進めすぎた分を戻している組。戻り着いたら消す。 */
   let undoing: string | null = null;
-  /** 描き終えた画面で書き換えた、最後の URL と、書き換える前と後の画面の文字列。 */
-  let rewritten: { screens: ReadonlySet<string>; to: string } | null = null;
+  /** 描き終えた画面で URL を書き換える前と後の、画面の文字列。 */
+  let screens: ReadonlySet<string> = new Set();
+  /** 描き終えた画面で最後に書いた URL。 */
+  let latest: string | null = null;
+  /** 組ごとの最後の URL。 */
+  let urls: ReadonlyMap<string, string> = new Map();
   /** 描き終えた画面とは別の画面の 1 件へ着き、まだ描かれていないか。 */
   let isAway = false;
   let isScheduled = false;
@@ -183,6 +227,28 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     window.history.replaceState(stateWith(tag), "");
     settleAt(tag);
   };
+
+  /**
+   * 組の最後の URL を覚える。
+   *
+   * @param pair - 組の名前
+   * @param href - 最後の URL
+   */
+  function remember(pair: string, href: string) {
+    const others = [...urls].filter(([known]) => known !== pair);
+    urls = new Map([...others, [pair, href] as const].slice(-REMEMBERED_PAIRS));
+    writeUrls(urls);
+  }
+
+  /**
+   * 組の最後の URL を忘れる。
+   *
+   * @param pair - 組の名前
+   */
+  function forget(pair: string) {
+    urls = new Map([...urls].filter(([known]) => known !== pair));
+    writeUrls(urls);
+  }
 
   /** 開いている面があるのに積んだ 1 件の上に居なければ、進めて戻すか、新しく積む。 */
   function settle() {
@@ -212,6 +278,11 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     stamp({ pair, step: 0 });
     window.history.pushState(stateWith({ pair, step: 1 }), "");
     settleAt({ pair, step: 1 });
+
+    // 着いた先がまだ描かれていなければ、URL はこの後で変わり得る。
+    if (!isAway) {
+      remember(pair, currentUrl());
+    }
   }
 
   /**
@@ -222,28 +293,34 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   function isOnScreen(): boolean {
     const landed = screenOf(window.location);
 
-    return landed === screen || rewritten?.screens.has(landed) === true;
+    return landed === screen || screens.has(landed);
   }
 
   /**
-   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、書き換えた URL に合わせる。
+   * 描き終えた画面の、いまの URL を求める。
    *
-   * @param from - 離れた 1 件
-   * @param to - 着いた 1 件
+   * @returns 最後に書いた URL。ルーターが古い URL へ戻していても、書いた方を返す
    */
-  function carryUrl(from: Place, to: Tag) {
-    // 描かれている画面の書き換えは、別の画面の組へ持ち込まない。読み込み直した後など、覚えていないときも、
-    // 離れた 1 件の印を頼りに写す。
-    const marked = from.isRewritten === true ? from.href : null;
-    const href = rewritten === null || isAway ? marked : rewritten.to;
+  function currentUrl(): string {
+    // `#` へ移った後は、書いた URL が、いま居る所より古い。
+    return latest !== null && new URL(latest).hash === window.location.hash
+      ? latest
+      : window.location.href;
+  }
 
-    if (href === null || href === window.location.href) {
-      return;
-    }
-
-    const tag = { ...to, isRewritten: true };
-    window.history.replaceState(stateWith(tag), "", href);
+  /**
+   * 着いた 1 件に居るものとして覚え、その組の最後の URL に直す。
+   *
+   * @param tag - 着いた 1 件の名札。付いていなければ `null`
+   */
+  function arriveAt(tag: Tag | null) {
     settleAt(tag);
+    const href = tag === null ? undefined : urls.get(tag.pair);
+
+    if (href !== undefined && href !== window.location.href) {
+      window.history.replaceState(window.history.state, "", href);
+      settleAt(tag);
+    }
   }
 
   /** 同じ描画で起きた開閉がそろってから、1 度だけ履歴を合わせる。 */
@@ -274,7 +351,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
 
     undoing = null;
-    settleAt(tag);
+    arriveAt(tag);
     schedule();
     isAway = !isOnScreen();
 
@@ -317,9 +394,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       return;
     }
 
-    settleAt(tag);
+    arriveAt(tag);
 
     if (tag === null || from === null || tag.pair !== from.pair) {
+      latest = null;
       isAway = !isOnScreen();
 
       // 画面が替わらないうちに離れた先から戻ると、開いた面が、積んだ 1 件の上に居ないことがある。
@@ -331,8 +409,6 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
 
     event.stopImmediatePropagation();
-
-    carryUrl(from, tag);
 
     // 番号が同じになるのは、積まれたことに気づけなかったときだけである。戻ったものとして扱う。
     if (tag.step > from.step || !isBack) {
@@ -352,11 +428,6 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     owed = Math.max(from.step - tag.step, 1);
     asking = top;
     top.ask();
-  }
-
-  /** いまの 1 件の名札から、居る場所を覚え直す。 */
-  function restore() {
-    settleAt(readTag());
   }
 
   /** 開いている面を、手前のものから順にすべて閉じる。 */
@@ -388,12 +459,38 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
 
     const isPushed = isMoved && window.history.length > place.length;
-    // 積まれた 1 件の URL は、書き換える前のものであることがある。印は引き継がない。
-    stamp({
-      pair: place.pair,
-      step: isPushed ? place.step + 1 : place.step,
-      isRewritten: !isPushed && place.isRewritten,
-    });
+    stamp({ pair: place.pair, step: isPushed ? place.step + 1 : place.step });
+  }
+
+  /**
+   * 描き終えたと知らされた画面が、画面の下で最後に書いた URL のものかを見る。
+   *
+   * @param next - 知らされた画面
+   * @returns ルーターが、書いた URL を後から知って伝えてきただけなら真
+   */
+  function isWritten(next: string): boolean {
+    return (
+      latest !== null && next === screenOf(new URL(latest)) && next === screenOf(window.location)
+    );
+  }
+
+  /** 着いた 1 件をルーターが取り直して、同じ URL のまま名札だけが消えていれば、付け直す。 */
+  function repairArrival() {
+    if (
+      isAway &&
+      place !== null &&
+      readTag() === null &&
+      window.location.href === place.href &&
+      window.history.length === place.length
+    ) {
+      stamp({ pair: place.pair, step: place.step });
+    }
+  }
+
+  /** 保存されたページが戻ってきたときに、居る場所と、離れていた間に変わった URL を読み直す。 */
+  function handlePageShow() {
+    urls = new Map([...urls, ...readUrls()]);
+    arriveAt(readTag());
   }
 
   return {
@@ -404,11 +501,19 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
       isListening = true;
       retired = new Set(readRetired());
+      urls = readUrls();
       // 画面の変化を知らせる側は遅れて動き始める。それまでに移った分も、変化として数える。
       screen ??= screenOf(window.location);
-      restore();
+      const tag = readTag();
+      settleAt(tag);
+
+      // 読み込み直した画面は、いまの URL で描かれる。前に覚えた URL より新しい。
+      if (tag !== null) {
+        remember(tag.pair, window.location.href);
+      }
+
       window.addEventListener("popstate", handlePopState, { capture: true });
-      window.addEventListener("pageshow", restore);
+      window.addEventListener("pageshow", handlePageShow);
     },
     show(surface) {
       arrivals = [...arrivals, surface];
@@ -431,7 +536,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       }
     },
     sync(next) {
-      if (screen === null || screen === next) {
+      if (screen === null || screen === next || isWritten(next)) {
         screen = next;
         isAway = isAway && !isOnScreen();
         repair();
@@ -439,6 +544,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       }
 
       screen = next;
+      repairArrival();
       const tag = readTag();
 
       // 履歴の移動は名札を残し、ルーターの移動は消す。手前に居る間に後者が起きると、積んだ 1 件の
@@ -446,11 +552,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       if (tag === null && place?.step === 0) {
         retired.add(place.pair);
         writeRetired(retired);
+        forget(place.pair);
         stray = advancing === null ? stray : { pair: advancing, distance };
       }
 
       advancing = null;
-      rewritten = null;
+      screens = new Set();
+      latest = null;
       isAway = false;
       settleAt(tag);
       dismissAll();
@@ -460,24 +568,30 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
         return;
       }
 
+      const before = screenOf(window.location);
+      const isShown = isOnScreen();
       const tag = readTag();
+      // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
+      window.history.replaceState(window.history.state, "", url);
 
-      rewritten = {
-        screens: new Set([...(rewritten?.screens ?? []), screenOf(window.location), screenOf(url)]),
-        to: url.href,
-      };
-
-      if (tag === null) {
-        // 覚えている URL は変えない。変えると、描き直しで 1 件積まれたことに気づけなくなる。
-        place = place && { ...place, isRewritten: true };
-        // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
-        window.history.replaceState(window.history.state, "", url);
+      // 移った先の画面は、描き終えたと知らせるより先に URL を書くことがある。覚えると、移る前の画面の
+      // 組に付く。
+      if (!isShown) {
         return;
       }
 
-      const marked = { ...tag, isRewritten: true };
-      window.history.replaceState(stateWith(marked), "", url);
-      settleAt(marked);
+      latest = url.href;
+      screens = new Set([...screens, before, screenOf(url)]);
+
+      // 名札が消えている間は、覚えている居場所の URL を変えない。変えると、描き直しで 1 件積まれた
+      // ことに気づけなくなる。
+      if (tag !== null) {
+        settleAt(tag);
+      }
+
+      if (place !== null) {
+        remember(place.pair, url.href);
+      }
     },
     dismissAll,
   };

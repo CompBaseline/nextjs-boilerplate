@@ -555,6 +555,55 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.pathname).toBe("/before");
   });
 
+  /** 面を開閉して URL を書き換えてから別の画面へ移り、積んだ 1 件へ戻る。まだ描かれていない。 */
+  async function returnToPushed(): Promise<OverlayHistoryStore> {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    navigate(store, "push", "/next");
+    tab.press(-1);
+
+    return store;
+  }
+
+  it("戻った先の取り直しで消えた名札を付け直し、次の戻る操作は残した 1 件を飛ばす", async () => {
+    const store = await returnToPushed();
+
+    window.history.replaceState({ router: "取り直し" }, "");
+    store.sync("/list?limit=48");
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } });
+    tab.press(-1);
+    tab.arrive();
+
+    expect(window.location.pathname).toBe("/before");
+  });
+
+  it("戻った先が描かれる前に別の画面へ置き換わったら、名札を付け直さない", async () => {
+    const store = await returnToPushed();
+
+    navigate(store, "replace", "/items");
+
+    expect(window.history.state).toEqual({ router: "/items" });
+  });
+
+  it("進んだ先が描かれる前に同じ URL で 1 件積まれたら、名札を付け直さない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    tab.press(-2);
+    store.sync("/before?");
+    tab.press(2);
+
+    navigate(store, "push", "/list");
+
+    expect(window.history.state).toEqual({ router: "/list" });
+  });
+
   // ----- URL の書き換え -----
   it("面の下で書き換えた URL を、戻った先の 1 件にも写す", async () => {
     const store = start();
@@ -713,7 +762,7 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.search).toBe("?limit=48");
   });
 
-  it("書き換える前の URL で 1 件積まれて読み込み直した後でも、戻った先の書き換えた URL を残す", async () => {
+  it("書き換える前の URL で 1 件積まれた所で読み込み直したら、戻った先も、いまの URL に揃える", async () => {
     const before = start();
     const drawer = closing(before);
     before.show(drawer);
@@ -721,9 +770,7 @@ describe("createOverlayHistoryStore", () => {
     before.rewrite(new URL("/list?limit=48", window.location.href));
     window.history.pushState({ router: "取り直し" }, "", "/list");
     before.sync("/list?");
-    expect(window.history.state).toMatchObject({
-      overlayHistory: { step: 2, isRewritten: false },
-    });
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 2 } });
     removeListeners();
 
     const store = start();
@@ -734,7 +781,7 @@ describe("createOverlayHistoryStore", () => {
 
     expect(surface.ask).toHaveBeenCalledOnce();
     expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } });
-    expect(window.location.search).toBe("?limit=48");
+    expect(window.location.search).toBe("");
   });
 
   it("積まれた 1 件の上でさらに書き換えたら、手前の 2 件にも最後の URL を写す", async () => {
@@ -770,7 +817,7 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.hash).toBe("");
   });
 
-  it("名札が消えている間に書き換えても、付け直した名札が書き換えを引き継ぐ", async () => {
+  it("名札が消えている間に書き換えても、付け直した後に読み込み直して戻った先で、最後の URL に揃える", async () => {
     const store = start();
     store.show(closing(store));
     await settled();
@@ -786,7 +833,7 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.search).toBe("?limit=48");
   });
 
-  it("読み込み直した後、両方の 1 件に印があっても、離れた側の URL に揃える", async () => {
+  it("行き来しながら 2 度書き換えて読み込み直した後でも、最後の URL に揃える", async () => {
     const before = start();
     const menu = closing(before);
     before.show(menu);
@@ -802,6 +849,155 @@ describe("createOverlayHistoryStore", () => {
 
     expect(window.history.state).toMatchObject({ overlayHistory: { step: 0 } });
     expect(window.location.search).toBe("?limit=72");
+  });
+
+  it("後から通知を受けるルーターは、直した後の URL を見る", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    navigate(store, "replace", "/next");
+    const seen: string[] = [];
+    router.mockImplementation(() => seen.push(window.location.search));
+
+    tab.press(-1);
+
+    expect(seen).toEqual(["?limit=48"]);
+  });
+
+  it("移った先で読み込み直した後に戻っても、組ごとに、その組の最後の URL に揃える", async () => {
+    const before = start();
+    const surface = closing(before);
+    before.show(surface);
+    await settled();
+    before.hide(surface);
+    before.rewrite(new URL("/list?limit=48", window.location.href));
+    navigate(before, "push", "/items");
+    before.show(surface);
+    await settled();
+    before.hide(surface);
+    before.rewrite(new URL("/items?limit=96", window.location.href));
+    navigate(before, "push", "/next");
+    removeListeners();
+
+    start();
+    tab.press(-2);
+    tab.press(-2);
+
+    expect(tab.entries().map(({ url }) => url.replace(window.location.origin, ""))).toEqual([
+      "/before",
+      "/list?limit=48",
+      "/list?limit=48",
+      "/items?limit=96",
+      "/items?limit=96",
+      "/next",
+    ]);
+  });
+
+  it("書き換えた URL をルーターが後から伝えてきても、同じ画面とみなして面を閉じない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+
+    store.sync("/list?limit=48");
+
+    expect(surface.dismiss).not.toHaveBeenCalled();
+  });
+
+  it("途中で書いた URL と同じ画面へ移っても、画面が変わったものとして面を閉じる", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    store.rewrite(new URL("/list?limit=96", window.location.href));
+
+    navigate(store, "push", "/list?limit=48");
+
+    expect(surface.dismiss).toHaveBeenCalledOnce();
+  });
+
+  it("同じ画面の別の 1 件へ戻って開いた面には、離れた 1 件で書いた URL を付けない", async () => {
+    const store = start();
+    navigate(store, "push", "/items");
+    navigate(store, "push", "/list");
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    tab.press(-2);
+
+    store.show(closing(store));
+    await settled();
+    tab.press(-1);
+
+    expect(window.location.href).toBe(`${window.location.origin}/list`);
+  });
+
+  it("着いた先がまだ描かれないうちに開いた面には、離れた画面で書いた URL を付けない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+    navigate(store, "replace", "/list?page=2");
+    store.rewrite(new URL("/list?page=2&limit=48", window.location.href));
+    tab.press(1);
+
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+
+    expect(window.location.href).toBe(`${window.location.origin}/list`);
+  });
+
+  it("移った先の画面が、描き終えたと知らせる前に書いた URL を、移る前の 1 件に付けない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    window.history.replaceState({ router: "/items" }, "", "/items");
+
+    store.rewrite(new URL("/items?limit=48", window.location.href));
+    store.sync("/items?");
+    expect(window.location.search).toBe("?limit=48");
+    tab.press(-1);
+
+    expect(window.location.href).toBe(`${window.location.origin}/list`);
+  });
+
+  it("進めすぎた分を戻した先でも、その組の最後の URL に揃える", async () => {
+    const store = start();
+    const pushed = await navigateWhileAdvancing(store, "replace");
+    store.show(closing(store));
+    await settled();
+    store.rewrite(new URL("/next?limit=48", window.location.href));
+
+    tab.arriveDetached(pushed);
+    tab.arrive();
+
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 0 } });
+    expect(window.location.search).toBe("?limit=48");
+  });
+
+  it("覚えておく組が 50 を超えたら、古い組の URL から忘れる", async () => {
+    const store = start();
+    const surface = closing(store);
+    for (let index = 0; index <= 50; index += 1) {
+      navigate(store, "push", `/items/${index}`);
+      store.show(surface);
+      await settled();
+      store.hide(surface);
+      store.rewrite(new URL(`/items/${index}?limit=48`, window.location.href));
+    }
+
+    tab.press(-101);
+    expect(window.location.href).toBe(`${window.location.origin}/items/0`);
+    tab.press(2);
+    expect(window.location.href).toBe(`${window.location.origin}/items/1?limit=48`);
   });
 
   it("書き換えた画面の中で `#` の付いた 1 件へ移っても、続けて書き換える", () => {
@@ -915,14 +1111,74 @@ describe("createOverlayHistoryStore", () => {
     expect(window.history.pushState).toHaveBeenCalledTimes(2);
   });
 
+  it("保存されたページが戻ってきたら、離れていた間に変わった、その組の URL に揃える", async () => {
+    const store = start();
+    store.show(closing(store));
+    await settled();
+    const [[pair]] = JSON.parse(window.sessionStorage.getItem("overlayHistoryUrls") ?? "");
+    window.sessionStorage.setItem(
+      "overlayHistoryUrls",
+      JSON.stringify([[pair, `${window.location.origin}/list?limit=48`]]),
+    );
+
+    window.dispatchEvent(new Event("pageshow"));
+
+    expect(window.location.search).toBe("?limit=48");
+  });
+
   // ----- 異常系 -----
-  it("保管場所を使えなくても、この文書の間は覚えている", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
-      throw new Error("使えません");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-      throw new Error("使えません");
-    });
+  /** 保管場所を使えなくする。 */
+  function breakStorage(...methods: readonly ("getItem" | "setItem" | "removeItem")[]) {
+    for (const method of methods) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error("使えません");
+      });
+    }
+  }
+
+  it("保管場所を使えなくても、この文書の間は、組の最後の URL を覚えている", async () => {
+    breakStorage("getItem", "setItem", "removeItem");
+    const store = start();
+    store.show(closing(store));
+    await settled();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    window.dispatchEvent(new Event("pageshow"));
+
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=48");
+  });
+
+  it("途中から保存できなくなったら、読み込み直した後に、前に残した URL へ戻さない", async () => {
+    const before = start();
+    const surface = closing(before);
+    before.show(surface);
+    await settled();
+    before.hide(surface);
+    before.rewrite(new URL("/list?limit=48", window.location.href));
+    breakStorage("setItem");
+    before.rewrite(new URL("/list?limit=96", window.location.href));
+    navigate(before, "push", "/next");
+    removeListeners();
+
+    start();
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=96");
+  });
+
+  it("残してある URL を読めなくても、面を開ける", async () => {
+    window.sessionStorage.setItem("overlayHistoryUrls", "{");
+    const store = start();
+
+    store.show(closing(store));
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+  });
+
+  it("保管場所を使えなくても、この文書の間は、手前が替わった組を覚えている", async () => {
+    breakStorage("getItem", "setItem", "removeItem");
     const store = start();
     const surface = closing(store);
     store.show(surface);
