@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { preparePullRequestMerge, selectQueuedUpdate } from "./index";
+import { preparePullRequestMerge, selectQueuedUpdate, updateBlocker } from "./index";
 
 const originalPointer = "1".repeat(40);
 const headPointer = "2".repeat(40);
@@ -162,5 +162,52 @@ describe("selectQueuedUpdate", () => {
 
   it("自動更新対象がすべて保留なら更新しない", () => {
     expect(selectQueuedUpdate([pullRequest(5), pullRequest(9)], () => undefined)).toBeUndefined();
+  });
+});
+
+describe("updateBlocker", () => {
+  const target = { repository: "example/repo", branch: "release/v0.9.0", base: "new-base" };
+  const heads = { base: "new-base", head: "head" };
+  const pr = pullRequest(5);
+
+  it("PR の応答にある base のコミットが古いままでも、更新を見送らない", () => {
+    const stale = { ...pr, base: { ref: "release/v0.9.0", sha: "old-base" } };
+
+    expect(updateBlocker(stale, stale, target, heads)).toBeUndefined();
+  });
+
+  it.each([
+    ["ドラフトに戻った", { draft: true }],
+    ["閉じられた", { state: "closed" }],
+    ["base のブランチが変わった", { base: { ref: "release/v1.0.0", sha: "new-base" } }],
+  ])("%s PR は、対象から外れたとして見送る", (_, change) => {
+    expect(updateBlocker(pr, { ...pr, ...change }, target, heads)).toBe(
+      "自動更新の対象から外れました",
+    );
+  });
+
+  it.each([
+    ["ブランチ名", { ...pr.head, ref: "feature/renamed" }, "head"],
+    ["PR の応答のコミット", { ...pr.head, sha: "pushed" }, "head"],
+    ["リモートの先端", pr.head, "pushed"],
+  ])("head の%sが変わっていれば見送る", (_, head, remote) => {
+    expect(updateBlocker(pr, { ...pr, head }, target, { ...heads, head: remote })).toBe(
+      "判定した後に head が更新されました",
+    );
+  });
+
+  it.each([
+    ["外れた", true, false],
+    ["付いた", false, true],
+  ])("取り込みのラベルが%s PR は見送る", (_, before, after) => {
+    expect(updateBlocker(pullRequest(5, before), pullRequest(5, after), target, heads)).toBe(
+      "判定した後に sync-before-merge ラベルが変わりました",
+    );
+  });
+
+  it("リモートの base が進んでいれば見送る", () => {
+    expect(updateBlocker(pr, pr, target, { ...heads, base: "newer-base" })).toBe(
+      "判定した後に base が更新されました",
+    );
   });
 });
