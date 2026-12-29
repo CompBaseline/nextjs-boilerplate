@@ -18,6 +18,7 @@ export type TestSessionSpec = {
   readonly expiresInSeconds: number;
   /** API へ載せる Bearer。省略すると検証されない前提の値を組み立てる。 */
   readonly accessToken?: string;
+  /** 登録の途中として作るときの、登録の状態。省略すると、登録の済んだ人になる。 */
   readonly registration?: "eligible" | "unavailable";
 };
 
@@ -31,9 +32,8 @@ export type TestSessionSpec = {
  * **cookie を触る側とは別の module に置きます。** 組み立てだけを使う側（開発用 Resolver）が
  * `session.ts` を引くと、Resolver を選ぶ側との間に import の輪ができます。
  *
- * 既定で組むトークンは本物ではありません。この指定が通る環境では API 自体がモックされており、
- * Bearer が検証される先がないためです。**実物の API へ繋ぐときだけ `accessToken` を渡します** —
- * 検証する先があるなら、そこを通るトークンでなければ意味がありません。
+ * 既定で組むトークンは本物ではなく、Bearer を検証する API には通りません。**実物の API へ繋ぐ
+ * ときは `accessToken` を渡します。**
  *
  * @param spec - 発行する session の指定
  * @returns 組み立てた session の記録
@@ -52,6 +52,10 @@ export function toTestSessionRecord(spec: TestSessionSpec): SessionRecord {
 
 /**
  * 開発用に通常セッションまたは登録を続けるセッションを組み立てる。
+ *
+ * @remarks
+ * `accessToken` を渡すと `registration` は効かず、通常のセッションになります。
+ *
  * @param spec - 発行する開発用セッションの指定
  * @param attempt - 登録を続ける試行の識別子 // sample:line
  * @param returnUrl - 登録を終えたときの復帰先 // sample:line
