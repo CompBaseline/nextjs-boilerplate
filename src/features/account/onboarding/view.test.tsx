@@ -395,6 +395,42 @@ describe("OnboardingView", () => {
     expect(third).toEqual(first);
   });
 
+  it.each([
+    {
+      name: "登録の応答を読めなかった",
+      kind: ErrorKind.INTERNAL,
+      formError: "問題が発生しました。時間をおいて再試行してください。",
+    },
+    {
+      name: "登録の状態の照会も失敗した",
+      kind: ErrorKind.UNAVAILABLE,
+      formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+    },
+  ])(
+    "$nameときは、結果を確認できなかったと伝え、同じ鍵と内容で送り直させる",
+    async ({ formError, kind }) => {
+      const user = userEvent.setup();
+
+      registerAction.mockResolvedValueOnce(failedActionState({ formError, kind }));
+      renderView();
+      await goToConfirm(user);
+      await user.click(await screen.findByRole("button", { name: "登録する" }));
+
+      expect(await screen.findByText(formError)).toBeVisible();
+      expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+      expect(screen.queryByText("登録できませんでした")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "登録する" }));
+      await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
+
+      const [first, second] = registerAction.mock.calls.map(([, sent]) => [...sent.entries()]);
+
+      expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
+      expect(first).toContainEqual([IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)]);
+      expect(second).toEqual(first);
+    },
+  );
+
   it("初回の登録が権限の不足で断られたら、段を止めない", async () => {
     const user = userEvent.setup();
 
