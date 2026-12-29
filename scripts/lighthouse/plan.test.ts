@@ -43,6 +43,16 @@ describe("planTargets", () => {
     expect(planTargets(screens, BASE_URL)[0]?.session).toBe("admin");
   });
 
+  // sample:begin
+  it("未登録で開くと宣言した画面は、その指定を運ぶ", () => {
+    const screens: Screen[] = [
+      { route: "/onboarding", name: "onboarding", path: "/onboarding", signedIn: "unregistered" },
+    ];
+
+    expect(planTargets(screens, BASE_URL)[0]?.session).toBe("unregistered");
+  });
+  // sample:end
+
   it("画面が 1 つも無ければ空を返す", () => {
     expect(planTargets([], BASE_URL)).toEqual([]);
   });

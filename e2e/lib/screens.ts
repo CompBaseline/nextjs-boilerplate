@@ -140,7 +140,7 @@ export const SCREENS: readonly ScreenDeclaration[] = [
     name: "onboarding",
     path: "/onboarding",
     signedIn: "unregistered",
-    settled: 'input[autocomplete="family-name"]',
+    settled: '[data-slot="wizard-form"] input[autocomplete="family-name"]',
   },
   { route: "/about", name: "about", path: "/about" },
   { route: "/privacy", name: "privacy", path: "/privacy" },

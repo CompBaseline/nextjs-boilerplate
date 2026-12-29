@@ -84,8 +84,12 @@ export function readMetrics(lhr: unknown): MetricValues {
 
   const shown = parsed.finalDisplayedUrl;
 
-  if (shown === undefined || new URL(shown).pathname !== new URL(parsed.requestedUrl).pathname) {
-    throw new Error(`${parsed.requestedUrl} を開いたら、別の画面へ送られました: ${String(shown)}`);
+  if (shown === undefined || !URL.canParse(shown)) {
+    throw new Error(`${parsed.requestedUrl} を開き終えた場所が分かりません: ${String(shown)}`);
+  }
+
+  if (new URL(shown).pathname !== new URL(parsed.requestedUrl).pathname) {
+    throw new Error(`${parsed.requestedUrl} を開いたら、別の画面へ送られました: ${shown}`);
   }
 
   /** 指標 1 つを audit から読む。欠けていれば投げる。 */

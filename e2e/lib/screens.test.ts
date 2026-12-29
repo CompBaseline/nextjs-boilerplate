@@ -165,6 +165,18 @@ describe("SCREENS", () => {
 
     expect(new Set(names).size).toBe(names.length);
   });
+
+  // sample:begin
+  it("登録の画面を、未登録の session で、段のあるフォームが出るまで待って開く", () => {
+    const [onboarding] = resolveScreens(
+      ["/onboarding"],
+      SCREENS.filter((entry) => entry.route === "/onboarding"),
+    );
+
+    expect(onboarding?.signedIn).toBe("unregistered");
+    expect(onboarding?.settled).toContain("wizard-form");
+  });
+  // sample:end
 });
 
 describe("selectScreens", () => {

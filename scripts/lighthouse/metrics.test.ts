@@ -49,12 +49,22 @@ describe("readMetrics", () => {
     ).toThrow("NO_FCP 描画されませんでした");
   });
 
-  it.each([
-    ["別の画面", "http://127.0.0.1:3300/login?returnUrl=%2F"],
-    ["分からない", undefined],
-  ])("開き終えた場所が%sなら、指標が揃っていても落ちる", (_where, finalDisplayedUrl) => {
-    expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow("別の画面へ送られました");
+  it("別の画面へ送られていれば、指標が揃っていても、送られた先を言って落ちる", () => {
+    const finalDisplayedUrl = "http://127.0.0.1:3300/login?returnUrl=%2F";
+
+    expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow(
+      `別の画面へ送られました: ${finalDisplayedUrl}`,
+    );
   });
+
+  it.each([undefined, "", "about"])(
+    "開き終えた場所が読めなければ（%j）、指標が揃っていても落ちる",
+    (finalDisplayedUrl) => {
+      expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow(
+        "開き終えた場所が分かりません",
+      );
+    },
+  );
 
   it("指標が欠けていれば、どの audit が無いかを言って落ちる", () => {
     expect(() => readMetrics({ ...lhr(), audits: {} })).toThrow("largest-contentful-paint");
@@ -103,6 +113,24 @@ describe("measureWithRetry", () => {
     await expect(measureWithRetry(attempt, onRetry)).resolves.toEqual(readMetrics(lhr()));
     expect(attempt).toHaveBeenCalledTimes(2);
     expect(onRetry).toHaveBeenCalledExactlyOnceWith(new Error("起動失敗"));
+  });
+
+  it("別の画面へ送られた試行を捨て、次の試行の指標だけを返す", async () => {
+    const sentAway = { ...lhr({ lcp: 10 }), finalDisplayedUrl: "http://127.0.0.1:3300/login" };
+    const success = lhr({ lcp: 2345 });
+    const reports = [sentAway, success];
+    const attempt = vi.fn(async () => readMetrics(reports.shift()));
+
+    await expect(measureWithRetry(attempt, vi.fn())).resolves.toEqual(readMetrics(success));
+    expect(attempt).toHaveBeenCalledTimes(2);
+  });
+
+  it("二度とも別の画面へ送られたら、三度目を測らずに落ちる", async () => {
+    const sentAway = { ...lhr(), finalDisplayedUrl: "http://127.0.0.1:3300/login" };
+    const attempt = vi.fn(async () => readMetrics(sentAway));
+
+    await expect(measureWithRetry(attempt, vi.fn())).rejects.toThrow("別の画面へ送られました");
+    expect(attempt).toHaveBeenCalledTimes(2);
   });
 
   it("NO_NAVSTART が二度続いたときだけ三度目を測り、成功した指標だけを返す", async () => {
