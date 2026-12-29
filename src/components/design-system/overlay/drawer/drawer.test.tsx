@@ -230,6 +230,20 @@ describe("Drawer", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "戻る" })).toHaveFocus());
   });
 
+  it("内容の先頭が link なら飛ばし、次の操作へ focus を移す", async () => {
+    render(
+      <Drawer defaultOpen>
+        <DrawerContent aria-describedby={undefined}>
+          <DrawerTitle>表示条件</DrawerTitle>
+          <a href="/help">説明を読む</a>
+          <DrawerClose>戻る</DrawerClose>
+        </DrawerContent>
+      </Drawer>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "戻る" })).toHaveFocus());
+  });
+
   it("内容に操作が無ければ、輪を描かない面そのものへ focus を移す", async () => {
     render(<TriggerlessDrawerFixture />);
 
@@ -248,6 +262,25 @@ describe("Drawer", () => {
     await userEvent.keyboard("{Escape}");
 
     await waitFor(() => expect(screen.getByRole("button", { name: "一覧から開く" })).toHaveFocus());
+  });
+
+  it("呼び出し側の onCloseAutoFocus が既定を止めたら、閉じても trigger へ focus を戻さない", async () => {
+    const onCloseAutoFocus = vi.fn((event: Event) => event.preventDefault());
+
+    render(
+      <Drawer>
+        <DrawerTrigger>補足を開く</DrawerTrigger>
+        <DrawerContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+          <DrawerTitle>表示条件</DrawerTitle>
+        </DrawerContent>
+      </Drawer>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "補足を開く" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "補足を開く" })).not.toHaveFocus();
   });
 
   it("DrawerPortal と DrawerOverlay を明示した構成でも dialog を表示する", () => {

@@ -13,8 +13,12 @@ vi.mock("../../actions", () => ({
 
 import { useCartStore } from "@/stores/cart-store";
 
-import { CART, EMPTY_CART } from "../../cart.fixture";
+import { CART, CART_WITHOUT_PURCHASABLE, EMPTY_CART } from "../../cart.fixture";
 import { CartHeaderDrawer } from "./header-drawer";
+
+function openFromProduct() {
+  useCartStore.setState({ isOpen: true });
+}
 
 beforeEach(() => {
   useCartStore.setState({ isOpen: false });
@@ -54,7 +58,7 @@ describe("CartHeaderDrawer", () => {
     expect(within(dialog).getByText("カート")).toBeVisible();
   });
 
-  it("開くと中身の面へ focus を移し、次の Tab で購入手続きへ進める", async () => {
+  it("開くと中身の面へ focus を移し、次の Tab で「購入手続きへ」に着く", async () => {
     const user = userEvent.setup();
 
     render(<CartHeaderDrawer cart={CART} />);
@@ -66,6 +70,43 @@ describe("CartHeaderDrawer", () => {
     await user.tab();
 
     expect(within(dialog).getByRole("link", { name: "購入手続きへ" })).toHaveFocus();
+  });
+
+  it("購入できる商品が無いときは、次の Tab で「カートを見る」に着く", async () => {
+    const user = userEvent.setup();
+
+    render(<CartHeaderDrawer cart={CART_WITHOUT_PURCHASABLE} />);
+    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    await user.tab();
+
+    expect(within(dialog).getByRole("link", { name: "カートを見る" })).toHaveFocus();
+  });
+
+  it("引き手の外の操作から開いたときは、閉じるとその操作へ focus を戻す", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <>
+        <button onClick={openFromProduct} type="button">
+          商品の側から開く
+        </button>
+        <CartHeaderDrawer cart={CART} />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "商品の側から開く" })).toHaveFocus(),
+    );
   });
 
   it("開いた中身に何点入っているかを添える", async () => {

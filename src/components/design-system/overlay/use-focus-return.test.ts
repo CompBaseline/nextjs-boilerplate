@@ -51,6 +51,18 @@ describe("useFocusReturn", () => {
     expect(region).toHaveFocus();
   });
 
+  it("開いたときの操作が押せなくなっていたら、開いた時点で focus できた最も近い祖先へ戻す", () => {
+    const { invoker, region } = mountInvoker();
+    const { result } = renderHook(() => useFocusReturn({}));
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.disabled = true;
+    invoker.blur();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(region).toHaveFocus();
+  });
+
   it("開いたときの要素も祖先も消えていたら、既定の戻し先に任せる", () => {
     const { region } = mountInvoker();
     const { result } = renderHook(() => useFocusReturn({}));

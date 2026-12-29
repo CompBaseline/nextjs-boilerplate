@@ -14,7 +14,7 @@ export type FocusReturnHandlers = {
 type FocusReturn = {
   /** 開いたときに focus があった要素。 */
   readonly invoker: HTMLElement;
-  /** `invoker` が消えていたときに戻す、focus を受けられる最も近い祖先。 */
+  /** `invoker` が focus を受けられないときに戻す、focus を受けられる最も近い祖先。 */
   readonly fallback: HTMLElement | null;
 };
 
@@ -37,17 +37,17 @@ function focusReturnFrom(element: Element | null): FocusReturn | null {
 }
 
 /**
- * 記録した戻し先のうち、まだ文書に残っているものを選ぶ。
+ * 記録した戻し先のうち、focus を受けられる最初のものへ focus を移す。
  *
  * @param focusReturn - 開いたときに記録した戻し先
- * @returns focus を戻す要素。どれも残っていなければ null
+ * @returns focus を移せたか。文書から消えた要素と、押せなくなった操作は focus を受けない
  */
-function connectedDestination(focusReturn: FocusReturn | null): HTMLElement | null {
-  if (focusReturn === null) return null;
-  if (focusReturn.invoker.isConnected) return focusReturn.invoker;
-  if (focusReturn.fallback?.isConnected) return focusReturn.fallback;
+function moveFocusBack(focusReturn: FocusReturn): boolean {
+  return [focusReturn.invoker, focusReturn.fallback].some((candidate) => {
+    candidate?.focus();
 
-  return null;
+    return candidate !== null && candidate === document.activeElement;
+  });
 }
 
 /**
@@ -79,14 +79,13 @@ export function useFocusReturn({
     (event: Event) => {
       onCloseAutoFocus?.(event);
 
-      const destination = connectedDestination(focusReturn.current);
+      const recorded = focusReturn.current;
 
       focusReturn.current = null;
 
-      if (event.defaultPrevented || destination === null) return;
+      if (event.defaultPrevented || recorded === null) return;
 
-      event.preventDefault();
-      destination.focus();
+      if (moveFocusBack(recorded)) event.preventDefault();
     },
     [onCloseAutoFocus],
   );
