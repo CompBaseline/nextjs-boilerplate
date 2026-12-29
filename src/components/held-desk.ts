@@ -460,7 +460,13 @@ export function createHeldDesk<T, TField extends string>({
 
       await sending;
     },
-    recheck: (revision) => dispatch({ type: "press-recheck", revision }),
+    recheck: (revision) => {
+      if (screen.phase === "unverifiable" && revision === screen.revision) {
+        show({ state: idleActionState() });
+      }
+
+      return dispatch({ type: "press-recheck", revision });
+    },
     revise: (revision) => dispatch({ type: "press-revise", revision }),
   };
 }

@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
+import { mocked, userEvent, within } from "storybook/test";
 import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { sendInquiryMessageAction } from "../actions";
 import { INQUIRY_BODY_FIELD, INQUIRY_MESSAGE_OPERATION } from "../form-names";
 import { EMPTY_HISTORY, HISTORY, LONG_BODY_HISTORY } from "../inquiry.fixture";
 import { InquiryThreadView } from "./view";
@@ -27,6 +29,23 @@ function withPorts(Story: () => ReactElement) {
       <Story />
     </HeldPortsFixture>
   );
+}
+
+/** 控えを置けないブラウザーで開いた姿にする。 */
+function withFullStorage(Story: () => ReactElement) {
+  return (
+    <HeldPortsFixture isStorageFull>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 本文を打って送る。 */
+async function sendBody(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+
+  await userEvent.type(canvas.getByLabelText("お問い合わせ内容"), SENT_BODY);
+  await userEvent.click(canvas.getByRole("button", { name: "送信" }));
 }
 
 const NAV_ITEMS = [
@@ -108,4 +127,24 @@ export const UnverifiableEarlier: Story = {
 /** 前の送信が届いていたと分かった状態。次の送信を受ける。 */
 export const EarlierCompleted: Story = {
   decorators: [withEarlier({ kind: "settled" })],
+};
+
+/** ブラウザーに控えを置けず、送らなかった状態。 */
+export const Unstorable: Story = {
+  decorators: [withFullStorage],
+  play: async ({ canvasElement }) => {
+    await sendBody(canvasElement);
+    await within(canvasElement).findByText(/控えを置けなかった/);
+  },
+};
+
+/** 期限を過ぎていて、送らなかった状態。 */
+export const Expired: Story = {
+  beforeEach: () => {
+    mocked(sendInquiryMessageAction).mockResolvedValue({ status: "expired" });
+  },
+  play: async ({ canvasElement }) => {
+    await sendBody(canvasElement);
+    await within(canvasElement).findByText(/時間がたったため/);
+  },
 };

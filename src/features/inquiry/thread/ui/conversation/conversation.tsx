@@ -12,7 +12,6 @@ import { toStreamCursor } from "@/adapters/client/stream/cursor";
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
-import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -172,20 +171,7 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
         <MessageScrollerButton />
       </MessageScroller>
 
-      <HeldNotice
-        earlierCompletions={held.earlierCompletions}
-        isChecking={held.isChecking}
-        isUnverifiable={held.isUnverifiable}
-        onRecheck={held.recheck}
-      />
-
-      {!held.isUnverifiable && state.status === "error" && state.formError !== null ? (
-        <FormFeedback
-          description={state.formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
-          variant="destructive"
-        />
-      ) : null}
+      <HeldNotice failureTitle={FAILURE_TITLE} held={held} openTitle={OPEN_OUTCOME_TITLE} />
 
       <InquiryComposer
         action={send}

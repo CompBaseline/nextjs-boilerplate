@@ -1,13 +1,13 @@
 "use client";
 
-import { type ChangeEvent, type KeyboardEvent, useCallback, useOptimistic, useState } from "react";
+import { type ChangeEvent, type KeyboardEvent, useCallback } from "react";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { Button } from "@/components/design-system/action/button/button";
 import { Label } from "@/components/design-system/form/label/label";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import type { HeldFill } from "@/components/held-desk";
 import { useEmptyGuard } from "@/components/use-empty-guard";
-import { heldTextOf } from "@/model/held-submission/held-form";
+import { useHeldText } from "@/components/use-held-text";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { EMPTY_BODY_MESSAGE, type InquiryMessageActionState } from "../../../form-state";
 
@@ -63,33 +63,22 @@ export function InquiryComposer({
   isBlocked,
   outcomeOpen,
 }: InquiryComposerProps) {
-  const [draft, setDraft] = useState("");
-  const [seenFill, setSeenFill] = useState(fill);
-  const [sent, setSent] = useOptimistic<{ text: string; fill: HeldFill | null } | null>(null);
-  const shown = sent !== null && sent.fill === fill ? sent.text : draft;
-
-  if (seenFill !== fill) {
-    setSeenFill(fill);
-    if (fill !== null) setDraft(heldTextOf(fill.content ?? [], INQUIRY_BODY_FIELD));
-  }
-
+  const { text: shown, keep, keepSent } = useHeldText(fill, INQUIRY_BODY_FIELD);
   const send = useCallback(
     async (formData: FormData) => {
       const value = formData.get(INQUIRY_BODY_FIELD);
 
       /* istanbul ignore next -- 入力欄を持つ form が送るため、欠けることも File になることも無い。TS の絞り込みのためだけの分岐。 */
-      const text = typeof value === "string" ? value : "";
-      setSent({ text, fill });
-      setDraft(text);
+      keepSent(typeof value === "string" ? value : "");
       await action(formData);
     },
-    [action, fill, setSent],
+    [action, keepSent],
   );
   const {
     error: emptyError,
     clear: clearEmpty,
     refuseEmpty,
-  } = useEmptyGuard(draft, EMPTY_BODY_MESSAGE);
+  } = useEmptyGuard(shown, EMPTY_BODY_MESSAGE);
   const serverBodyErrors =
     state.status === "error" ? (state.fieldErrors?.[INQUIRY_BODY_FIELD] ?? []) : [];
   const refusal = emptyError ?? bodyError;
@@ -104,10 +93,10 @@ export function InquiryComposer({
 
   const keepDraft = useCallback(
     (event: ChangeEvent<HTMLTextAreaElement>) => {
-      setDraft(event.target.value);
+      keep(event.target.value);
       clearEmpty();
     },
-    [clearEmpty],
+    [clearEmpty, keep],
   );
 
   const submitOnModifierEnter = useCallback(

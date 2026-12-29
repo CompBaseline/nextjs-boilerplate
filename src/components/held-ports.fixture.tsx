@@ -20,7 +20,7 @@ export function openedHeld(content: HeldContent): HeldOpening {
 }
 
 /** 保存と通信を、その場の値で置き換えた口を作る。 */
-function createFixturePorts(earlier?: HeldFixture): HeldPorts {
+function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boolean): HeldPorts {
   const items = new Map<string, string>();
   const heldKey = earlier?.heldKey;
   if (heldKey !== undefined) {
@@ -32,6 +32,7 @@ function createFixturePorts(earlier?: HeldFixture): HeldPorts {
     readPair: () => "pair",
     readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
     writeItem: (key, value) => {
+      if (isStorageFull) return false;
       items.set(key, value);
 
       return true;
@@ -61,12 +62,14 @@ const neverSwept = () => () => undefined;
 /** 見本の口を配る。前の送信を渡さなければ、何も預けていないタブになる。 */
 export function HeldPortsFixture({
   earlier,
+  isStorageFull = false,
   children,
 }: {
   readonly earlier?: HeldFixture;
+  readonly isStorageFull?: boolean;
   readonly children: ReactNode;
 }) {
-  const [ports] = useState(() => createFixturePorts(earlier));
+  const [ports] = useState(() => createFixturePorts(earlier, isStorageFull));
 
   return (
     <HeldPortsProvider pair="pair" ports={ports} subscribeSwept={neverSwept}>

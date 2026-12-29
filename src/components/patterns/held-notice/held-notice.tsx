@@ -2,25 +2,29 @@
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import type { HeldSubmission } from "@/components/use-held-submission";
+
+const UNVERIFIABLE_TITLE = "前の送信を確かめられませんでした";
+const UNVERIFIABLE_MESSAGE = "前の送信が届いたかどうかが分かるまで、新しい送信はできません。";
 
 /** {@link HeldNotice} の props。 */
 export type HeldNoticeProps = {
-  /** 前の送信を開けてもらっているか。 */
-  isChecking: boolean;
-  /** 前の送信を確かめられず、送信を受けられないか。 */
-  isUnverifiable: boolean;
-  /** 前に送った物が成立していたと分かった回数。 */
-  earlierCompletions: number;
-  /** もう一度確かめる。 */
-  onRecheck: () => void;
+  /** 預けた送信の、いまの様子。 */
+  held: Pick<
+    HeldSubmission<unknown, string>,
+    "state" | "outcomeOpen" | "isChecking" | "isUnverifiable" | "earlierCompletions" | "recheck"
+  >;
+  /** 送信が成立しなかったときの見出し。 */
+  failureTitle: string;
+  /** 送信が届いたか分からないときの見出し。 */
+  openTitle: string;
 };
 
-export function HeldNotice({
-  isChecking,
-  isUnverifiable,
-  earlierCompletions,
-  onRecheck,
-}: HeldNoticeProps) {
+export function HeldNotice({ held, failureTitle, openTitle }: HeldNoticeProps) {
+  const { state, outcomeOpen, isChecking, isUnverifiable, earlierCompletions, recheck } = held;
+  const formError = state.status === "error" ? state.formError : null;
+  const isEarlierUnknown = isUnverifiable && formError === null;
+
   return (
     <>
       {earlierCompletions > 0 ? (
@@ -33,15 +37,17 @@ export function HeldNotice({
           前の送信を確かめています…
         </p>
       ) : null}
-      {isUnverifiable ? (
+      {isEarlierUnknown || formError !== null ? (
         <FormFeedback
-          description="前の送信が届いたかどうかが分かるまで、新しい送信はできません。"
-          title="前の送信を確かめられませんでした"
+          description={isEarlierUnknown ? UNVERIFIABLE_MESSAGE : formError}
+          title={isEarlierUnknown ? UNVERIFIABLE_TITLE : outcomeOpen ? openTitle : failureTitle}
           variant="destructive"
         >
-          <Button onClick={onRecheck} size="sm" type="button" variant="outline">
-            もう一度確かめる
-          </Button>
+          {isUnverifiable ? (
+            <Button onClick={recheck} size="sm" type="button" variant="outline">
+              もう一度確かめる
+            </Button>
+          ) : null}
         </FormFeedback>
       ) : null}
     </>
