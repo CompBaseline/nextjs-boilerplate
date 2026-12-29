@@ -12,8 +12,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { runEgress } from "../../egress/apply-check.js";
+import { applyEgress, runEgress, workflowNames } from "../../egress/apply-check.js";
 import { readDeclaration } from "../../egress/declaration.js";
+import { stopReasons } from "../../egress/failures.js";
 import { dropOrphanedPins } from "../lib/actions-pin.js";
 import { dropOrphanedDeclarations } from "../lib/egress-declaration.js";
 import {
@@ -116,10 +117,7 @@ function removeDomain(domain: ScannerDomain, dryRun: boolean): readonly string[]
     updateFile(file, (content) => applyDeclarations(domain, file, content), dryRun);
   }
 
-  const repinned = dryRun
-    ? []
-    : runEgress(ROOT_DIR, readDeclaration(path.join(ROOT_DIR, EGRESS_DECLARATION_FILE)), false)
-        .updated;
+  const repinned = dryRun ? [] : repinEgress();
 
   for (const file of repinned) console.log(`- 宛先を絞り直し ${file}`);
 
@@ -128,6 +126,25 @@ function removeDomain(domain: ScannerDomain, dryRun: boolean): readonly string[]
   if (edited > 0) console.log(`- 記述を書き換え ${edited} 箇所`);
 
   return repinned;
+}
+
+/**
+ * 宛先の宣言を、残った workflow へ反映する。
+ *
+ * @remarks
+ * 止める理由があれば、その文を出して何も書きません。撤去は続けます。
+ *
+ * @returns 書き直した workflow のリポジトリ相対パス
+ */
+function repinEgress(): readonly string[] {
+  const declaration = readDeclaration(path.join(ROOT_DIR, EGRESS_DECLARATION_FILE));
+
+  const report = runEgress(ROOT_DIR, declaration);
+  const stops = stopReasons(declaration, workflowNames(ROOT_DIR), report);
+
+  for (const message of stops) console.error(message);
+
+  return stops.length > 0 ? [] : applyEgress(ROOT_DIR, report.changes);
 }
 
 /**
