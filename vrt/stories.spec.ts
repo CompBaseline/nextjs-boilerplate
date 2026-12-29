@@ -9,9 +9,9 @@ import { assertAreaUnclaimed, isRetaking } from "../baseline/lib/store";
 import { installFixedClock } from "./lib/clock";
 import { EXCLUDED_STORIES } from "./lib/excluded-stories";
 import { BASELINE_TAG, expectedBaselines } from "./lib/expected-baselines";
-import { readPlayFailures } from "./lib/play-failure";
 import { settle } from "./lib/settle";
 import { createStaticServer } from "./lib/static-server";
+import { readStoryFailures } from "./lib/story-failure";
 import { excludeDeclared, parseStoryIndex, selectStories, storyURL } from "./lib/story-index";
 import { openAtDeclaredViewport } from "./lib/viewport";
 
@@ -81,8 +81,8 @@ for (const story of stories) {
     // 描画中の例外は story の境界が受け止め、`pageerror` へ届かない。境界の画面を撮れば、それが
     // 基準画像として承認されうる。
     expect(await page.locator("[data-story-error]").allTextContents()).toEqual([]);
-    // `play` の例外はどちらにも届かず、story は描き切った扱いで終わる。
-    expect(await readPlayFailures(page)).toEqual([]);
+    // `play` と decorator の例外はどちらにも届かず、操作の途中か Storybook のエラー画面が撮れる。
+    expect(await readStoryFailures(page)).toEqual([]);
 
     // 配列で渡す。1 本の文字列にすると Playwright が `/` をファイル名として無害化するので、
     // 系統ごとに分かれず 1 階層へ平置きされる。
