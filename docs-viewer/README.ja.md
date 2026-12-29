@@ -93,7 +93,8 @@ schema は `sanitize/document.definition.ts` が持ち、**このパッケージ
   コンテナーは `data-state`（`source` / `rendered`）で状態を示します。
 - **mermaid は browser を必要とします。** 図の実寸をテキストの計測から決めるため、DOM を模した
   環境ではレンダリングできません（`mermaid.parse` は通っても `mermaid.render` は落ちます）。テストでは
-  `mermaid` を mock し、コンテナーを渡してレンダリングさせたことと状態の遷移だけを見ます。
+  `mermaid` を mock し、この部品が `mermaid` をどう使うかと、原文と図のどちらを見せるかを見ます。図の
+  描き方そのものは見ません。
 
 ## 表示状態と経路
 
