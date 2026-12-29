@@ -7,10 +7,13 @@ import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedba
 import { Button } from "@/components/design-system/action/button/button";
 import { ShoppingCartIcon } from "@/components/icon";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { ViewerField } from "@/components/viewer-boundary";
-import { type ActionState, idleActionState } from "@/model/action-state";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
+import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { useCartStore } from "@/stores/cart-store";
 import { addToCartAction } from "./add-to-cart";
+import type { AddToCartState } from "./form-state";
 
 /** `AddToCartButton` の props。 */
 export type AddToCartButtonProps = {
@@ -83,10 +86,11 @@ export function AddToCartButton({
   stockQuantity,
   placement = "detail",
 }: AddToCartButtonProps) {
-  const [state, dispatch, pending] = useActionState<ActionState<void>, FormData>(
+  const [state, dispatch, pending] = useActionState<AddToCartState, FormData>(
     addToCartAction,
     idleActionState(),
   );
+  const viewer = useViewerValue();
   const setOpen = useCartStore((store) => store.setOpen);
   const openAndSend = useCallback(
     (formData: FormData) => {
@@ -105,7 +109,10 @@ export function AddToCartButton({
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title="カートに追加できませんでした"
+          title={submissionFailureTitle(
+            hasOpenSubmission(state, viewer, productId),
+            "カートに追加できませんでした",
+          )}
           variant="destructive"
         />
       ) : null}

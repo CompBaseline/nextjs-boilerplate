@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 import {
   findRegistrationForAttempt,
@@ -9,6 +9,9 @@ import {
   updateMyProfile,
   withdrawMe,
 } from "@/adapters/server/api/users";
+import type { AttemptObserver } from "@/adapters/server/http/request";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -19,10 +22,11 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { carryOpenSubmissions } from "@/model/open-submission";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
-import type { ProfileFormState, WithdrawFormState } from "./form-state";
+import { PROFILE_TARGET, type ProfileFormState, type WithdrawFormState } from "./form-state";
 import { parseRegistrationForm } from "./onboarding/parse-registration-form";
 import { parseProfileForm } from "./parse-profile-form";
 import { ONBOARDING_PATH } from "./paths";
@@ -70,13 +74,32 @@ function rejectedFieldsState(error: unknown): ProfileFormState | undefined {
  * 成功しても画面を移しません（`docs/spec/route/shop/mypage/edit/page.screen.md#submission-result`）。
  * マイページは次に開いたとき新しい内容が出るよう、ここで再検証を要求します。
  *
- * @param _previous - 直前のフォーム状態。ここでは参照しない
+ * @param previous - 直前のフォーム状態
  * @param formData - 送信された `FormData`
  * @returns 検証または更新の結果を表すフォーム状態
  */
 export async function updateProfileAction(
-  _previous: ProfileFormState,
+  previous: ProfileFormState,
   formData: FormData,
+): Promise<ProfileFormState> {
+  const submission = createSubmissionTally();
+  const state = await updateProfile(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: PROFILE_TARGET, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容を確かめ、プロフィールを更新する。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 更新の結果
+ */
+async function updateProfile(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<ProfileFormState> {
   const parsed = parseProfileForm(formData);
 
@@ -88,8 +111,10 @@ export async function updateProfileAction(
   }
 
   try {
-    await updateMyProfile(readViewerField(formData), parsed.profile);
+    await updateMyProfile(readViewerField(formData), parsed.profile, onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(PROFILE_EDIT_PATH));
 
     return rejectedFieldsState(error) ?? actionStateFromError(error);
@@ -146,6 +171,8 @@ async function handleRegistrationFailure(
     try {
       registered = (await findRegistrationForAttempt(attempt)) === "registered";
     } catch (cause) {
+      unstable_rethrow(cause);
+
       if (isUnauthenticated(cause)) redirect(loginPath(returnUrl));
       return failedActionState({
         formError: reportLookupFailure(cause),
@@ -201,14 +228,24 @@ export async function registerAction(
   try {
     status = await findRegistrationForAttempt(attempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(parsed.returnUrl));
     return failedActionState({ formError: reportLookupFailure(error) });
   }
   if (status !== "eligible") redirect(ONBOARDING_PATH);
 
+  const submission = createSubmissionTally();
+
   try {
-    await registerUser(parsed.profile, parsed.idempotencyKey);
+    await registerUser(parsed.profile, parsed.idempotencyKey, submission.onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
+    if (submission.conclusion === "unsent" && !isUnauthenticated(error)) {
+      return unsentFailureState("user.register", error);
+    }
+
     return handleRegistrationFailure(error, attempt, parsed.returnUrl);
   }
 

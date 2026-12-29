@@ -54,7 +54,10 @@ export function CartMatchStockButton({
   availableQuantity,
   label,
 }: CartMatchStockButtonProps) {
-  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.matchStock, productId);
+  const [state, formAction, isOutcomeOpen] = useCartRowOperation(
+    CART_ROW_OPERATION.matchStock,
+    productId,
+  );
   const canMatch = availableQuantity !== null && availableQuantity > 0;
 
   if (!canMatch && state.status !== "error") {
@@ -70,7 +73,11 @@ export function CartMatchStockButton({
           <MatchSubmit availableQuantity={availableQuantity} label={label} />
         </form>
       ) : null}
-      <CartActionError state={state} title={CART_ROW_OPERATION.matchStock.failureTitle} />
+      <CartActionError
+        isOutcomeOpen={isOutcomeOpen}
+        state={state}
+        title={CART_ROW_OPERATION.matchStock.failureTitle}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { fetchAddresses, updateProfileAction } = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ vi.mock("../../../actions", () => ({ updateProfileAction }));
 
 import { ADDRESS_LOOKUP, PREFECTURES, PROFILE } from "../../../account.fixture";
 import { MYPAGE_PATH } from "../../../facade/paths/paths";
+import { PROFILE_TARGET } from "../../../form-state";
 import { ProfileForm } from "./profile-form";
 
 const LABELS = [
@@ -260,5 +262,16 @@ describe("ProfileForm", () => {
     renderForm();
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+  });
+
+  it("結果の分からない保存が残っていれば、保存できなかったとは言い切らない", async () => {
+    updateProfileAction.mockResolvedValue(
+      withOpenSubmission(failedActionState({ formError: "応答がありません。" }), PROFILE_TARGET),
+    );
+    renderForm();
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("保存できませんでした")).not.toBeInTheDocument();
   });
 });

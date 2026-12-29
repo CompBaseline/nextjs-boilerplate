@@ -81,7 +81,10 @@ export function CartQuantityStepper({
   label,
   max = CART_ITEM_MAX_QUANTITY,
 }: CartQuantityStepperProps) {
-  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.setQuantity, productId);
+  const [state, formAction, isOutcomeOpen] = useCartRowOperation(
+    CART_ROW_OPERATION.setQuantity,
+    productId,
+  );
 
   return (
     <div className="flex flex-col gap-1">
@@ -104,7 +107,11 @@ export function CartQuantityStepper({
           <PlusIcon aria-hidden="true" className="size-4" />
         </StepButton>
       </form>
-      <CartActionError state={state} title={CART_ROW_OPERATION.setQuantity.failureTitle} />
+      <CartActionError
+        isOutcomeOpen={isOutcomeOpen}
+        state={state}
+        title={CART_ROW_OPERATION.setQuantity.failureTitle}
+      />
     </div>
   );
 }

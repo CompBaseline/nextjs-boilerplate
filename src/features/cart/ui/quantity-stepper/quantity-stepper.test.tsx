@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 import { CART_ITEM_MAX_QUANTITY } from "@/adapters/client/api/cart";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
@@ -163,4 +164,24 @@ describe("CartQuantityStepper", () => {
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
+
+  it.each([
+    { name: "この商品への", productId: PRODUCT_ID, title: "結果を確認できませんでした" },
+    { name: "別の商品への", productId: "p-other", title: "数量を変更できませんでした" },
+  ])(
+    "$name結果の分からない送信が残っていれば、見出しは「$title」",
+    async ({ productId, title }) => {
+      setCartItemQuantityAction.mockResolvedValue(
+        withOpenSubmission(failedActionState({ formError: "応答がありません。" }), productId),
+      );
+
+      render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={3} />, {
+        wrapper: ScreenPersonBoundary,
+      });
+      await userEvent.click(screen.getByRole("button", { name: "イヤホン を 1 つ増やす" }));
+
+      expect(await screen.findByText(title)).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+    },
+  );
 });

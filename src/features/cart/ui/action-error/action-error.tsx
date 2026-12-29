@@ -1,4 +1,5 @@
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { withPartSpan } from "@/observability/render-span";
 import type { CartActionState } from "../../actions";
 
@@ -8,6 +9,8 @@ export type CartActionErrorProps = {
   state: CartActionState;
   /** 何ができなかったかを示す見出し。 */
   title: string;
+  /** 同じ操作に、結果の分からない送信が残っているか。 */
+  isOutcomeOpen: boolean;
 };
 
 /**
@@ -21,11 +24,17 @@ export type CartActionErrorProps = {
  */
 export const CartActionError = withPartSpan(
   "features/cart/ui/action-error/action-error",
-  ({ state, title }: CartActionErrorProps) => {
+  ({ state, title, isOutcomeOpen }: CartActionErrorProps) => {
     if (state.status !== "error" || state.formError === null) {
       return null;
     }
 
-    return <FormFeedback description={state.formError} title={title} variant="destructive" />;
+    return (
+      <FormFeedback
+        description={state.formError}
+        title={submissionFailureTitle(isOutcomeOpen, title)}
+        variant="destructive"
+      />
+    );
   },
 );

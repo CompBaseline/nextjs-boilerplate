@@ -6,12 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { clearCartAction } = vi.hoisted(() => ({ clearCartAction: vi.fn() }));
 
 vi.mock("../../actions", () => ({ clearCartAction }));
 
+import { CART_TARGET } from "../../cart-target";
 import { CartClearButton } from "./clear-button";
 
 async function open(user: ReturnType<typeof userEvent.setup>) {
@@ -158,5 +160,19 @@ describe("CartClearButton", () => {
     await open(userEvent.setup());
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+  });
+
+  it("結果の分からない送信が残っていれば、できなかったとは言い切らない", async () => {
+    const user = userEvent.setup();
+    clearCartAction.mockResolvedValue(
+      withOpenSubmission(failedActionState({ formError: "応答がありません。" }), CART_TARGET),
+    );
+
+    render(<CartClearButton />, { wrapper: ScreenPersonBoundary });
+    const dialog = await open(user);
+    await user.click(confirmButton(dialog));
+
+    expect(await within(dialog).findByText("結果を確認できませんでした")).toBeVisible();
+    expect(within(dialog).queryByText("カートを空にできませんでした")).not.toBeInTheDocument();
   });
 });

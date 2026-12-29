@@ -2,7 +2,9 @@
 
 import { type ReactNode, useActionState, useState } from "react";
 
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 
 import type { CartActionState } from "../../actions";
 import {
@@ -28,6 +30,8 @@ export type CartMissingRowErrorProps = {
  * @see Storybook `Features/Cart/MissingRowError`
  */
 export function CartMissingRowError({ state, title, presentProductIds }: CartMissingRowErrorProps) {
+  const viewer = useViewerValue();
+
   if (
     state.status !== "error" ||
     state.productId === undefined ||
@@ -38,7 +42,11 @@ export function CartMissingRowError({ state, title, presentProductIds }: CartMis
 
   return (
     <div className="mb-4">
-      <CartActionError state={state} title={title} />
+      <CartActionError
+        isOutcomeOpen={hasOpenSubmission(state, viewer, state.productId)}
+        state={state}
+        title={title}
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { mocked, userEvent, within } from "storybook/test";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import { setCartItemQuantityAction } from "../../actions";
 import { EARPHONE_LINE } from "../../cart.fixture";
@@ -46,8 +47,19 @@ export const AtAvailableMax: Story = {
   args: { max: 3, quantity: 3 },
 };
 
+/** 数量を増やし、渡した見出しが出るまで待つ。 */
+async function increaseAndWait(canvasElement: HTMLElement, title: string) {
+  const canvas = within(canvasElement);
+
+  await userEvent.click(
+    canvas.getByRole("button", { name: `${EARPHONE_LINE.name} を 1 つ増やす` }),
+  );
+  await canvas.findByText(title);
+  canvas.getByRole("button", { name: `${EARPHONE_LINE.name} を 1 つ増やす` }).focus();
+}
+
 /**
- * 変更が通らなかった場合。操作の隣に、何ができなかったかと理由が出る。
+ * 応答が返らず、変わったか分からない場合。操作の隣に理由が出て、見出しは失敗と言い切らない。
  *
  * @remarks
  * 送信先は Server Action で、カタログでは差し替えてあります。失敗は props では作れないため、
@@ -57,18 +69,14 @@ export const Failed: Story = {
   args: { quantity: 3 },
   beforeEach: () => {
     mocked(setCartItemQuantityAction).mockResolvedValue(
-      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+      withOpenSubmission(
+        failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+        EARPHONE_LINE.productId,
+        "",
+      ),
     );
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    await userEvent.click(
-      canvas.getByRole("button", { name: `${EARPHONE_LINE.name} を 1 つ増やす` }),
-    );
-    await canvas.findByText("数量を変更できませんでした");
-    canvas.getByRole("button", { name: `${EARPHONE_LINE.name} を 1 つ増やす` }).focus();
-  },
+  play: ({ canvasElement }) => increaseAndWait(canvasElement, "結果を確認できませんでした"),
 };
 
 /** 画面を開いた後に、別の人がログインした場合。何も変えずに、読み込み直しを案内する。 */
@@ -79,7 +87,7 @@ export const ViewerChanged: Story = {
       failedActionState({ formError: getDefaultErrorMeta(ErrorKind.VIEWER_CHANGED).message }),
     );
   },
-  play: Failed.play,
+  play: ({ canvasElement }) => increaseAndWait(canvasElement, "数量を変更できませんでした"),
 };
 
 /** 画面を開いた後に、ログインが終わっていた場合。何も変えずに、ログインを案内する。 */
@@ -90,5 +98,5 @@ export const SignedOut: Story = {
       failedActionState({ formError: "ログインしていません。ログインし直してください。" }),
     );
   },
-  play: Failed.play,
+  play: ({ canvasElement }) => increaseAndWait(canvasElement, "数量を変更できませんでした"),
 };

@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 import { ViewerBoundary } from "@/components/viewer-boundary";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { removeCartItemAction } = vi.hoisted(() => ({
@@ -166,4 +167,24 @@ describe("CartRemoveButton", () => {
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
+
+  it.each([
+    { name: "この商品への", productId: PRODUCT_ID, title: "結果を確認できませんでした" },
+    { name: "別の商品への", productId: "p-other", title: "削除できませんでした" },
+  ])(
+    "$name結果の分からない送信が残っていれば、見出しは「$title」",
+    async ({ productId, title }) => {
+      removeCartItemAction.mockResolvedValue(
+        withOpenSubmission(failedActionState({ formError: "応答がありません。" }), productId),
+      );
+
+      render(<CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />, {
+        wrapper: ScreenPersonBoundary,
+      });
+      await userEvent.click(screen.getByRole("button", { name: "イヤホン を削除する" }));
+
+      expect(await screen.findByText(title)).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+    },
+  );
 });

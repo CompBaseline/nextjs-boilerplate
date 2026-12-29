@@ -2,7 +2,9 @@
 
 import { createContext, useActionState, useContext } from "react";
 
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 
 import type { CartActionState } from "./actions";
 import { removeCartItemAction, setCartItemQuantityAction } from "./actions";
@@ -48,12 +50,13 @@ export const CartRowResultsContext = createContext(false);
  *
  * @param operation - 操作
  * @param productId - 行の商品
- * @returns この行への結果と、フォームに渡す送信
+ * @returns この行への結果と、フォームに渡す送信、この行の操作に結果の分からない送信が残っているか
  */
 export function useCartRowOperation(
   operation: CartRowOperation,
   productId: string,
-): readonly [CartActionState, (formData: FormData) => void] {
+): readonly [CartActionState, (formData: FormData) => void, boolean] {
+  const viewer = useViewerValue();
   const shared = useContext(CartRowResultsContext);
   const [state, formAction] = useActionState<CartActionState, FormData>(
     operation.action,
@@ -64,5 +67,6 @@ export function useCartRowOperation(
   return [
     state.productId === undefined || state.productId === productId ? state : idleActionState(),
     formAction,
+    hasOpenSubmission(state, viewer, productId),
   ];
 }

@@ -13,6 +13,7 @@ import { useRecordedSubmission } from "@/components/use-recorded-submission";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import { idleActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { submissionFailureTitle } from "@/model/submission-title";
 
 import { CLAIM_CODE_FIELD } from "../../../form-names";
 import {
@@ -33,8 +34,6 @@ const LOCKED_MESSAGE =
   "前回の受け取りの結果が分かるまで、コードは書き換えられません。同じコードでもう一度お試しください。";
 
 const FAILED_TITLE = "受け取れませんでした";
-
-const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 
 const SUCCEEDED_TITLE = "クーポンを受け取りました";
 
@@ -151,7 +150,7 @@ export function ClaimForm({ actions }: ClaimFormProps) {
       {formError === null ? null : (
         <FormFeedback
           description={formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILED_TITLE}
+          title={submissionFailureTitle(outcomeOpen, FAILED_TITLE)}
           variant="destructive"
         />
       )}

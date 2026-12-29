@@ -18,9 +18,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { type CartActionState, clearCartAction } from "../../actions";
+import { CART_TARGET } from "../../cart-target";
 import { CartActionError } from "../action-error/action-error";
 
 const CONFIRM_LABEL = "カートを空にする";
@@ -55,6 +57,7 @@ function ClearSubmit() {
  * ときに前回の失敗が残りません。外側で持つと、何も送っていない dialog が前回の文言を出します。
  */
 function ClearDialogBody() {
+  const viewer = useViewerValue();
   const [state, formAction] = useActionState<CartActionState, FormData>(
     clearCartAction,
     idleActionState(),
@@ -71,7 +74,11 @@ function ClearDialogBody() {
         </AlertDialogDescription>
       </AlertDialogHeader>
       <div className="mt-4 empty:hidden">
-        <CartActionError state={state} title="カートを空にできませんでした" />
+        <CartActionError
+          isOutcomeOpen={hasOpenSubmission(state, viewer, CART_TARGET)}
+          state={state}
+          title="カートを空にできませんでした"
+        />
       </div>
       <AlertDialogFooter className="mt-6">
         <AlertDialogCancel type="button">キャンセル</AlertDialogCancel>

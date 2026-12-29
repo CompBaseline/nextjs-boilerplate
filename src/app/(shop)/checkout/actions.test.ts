@@ -14,6 +14,7 @@ const {
   redirect,
   removeMyCartItem,
   revalidatePath,
+  unstable_rethrow,
   warn,
 } = vi.hoisted(() => ({
   createPurchase: vi.fn(),
@@ -24,6 +25,9 @@ const {
   }),
   removeMyCartItem: vi.fn(),
   revalidatePath: vi.fn(),
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) throw error;
+  }),
   warn: vi.fn(),
 }));
 
@@ -31,6 +35,7 @@ vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({
   RedirectType: { push: "push", replace: "replace" },
   redirect,
+  unstable_rethrow,
 }));
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));
 vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
@@ -61,6 +66,8 @@ import {
   SCREEN,
   SIGNED_IN,
 } from "@/adapters/server/submission-record/recorded-send.fixture";
+import { readView } from "@/adapters/server/submission-record/submission-record";
+import { ORDER } from "@/app/recorded-submission";
 import {
   BLOCKED_CART,
   CART_COUPONS,
@@ -76,7 +83,6 @@ import { encodeShownLines } from "@/features/checkout/shown-lines";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toProductId } from "@/model/product/product";
 import { OTHER_PERSON } from "@/model/viewer.fixture";
-
 import { endOrderAction, reserveOrderAction, sendOrderAction } from "./actions";
 
 const KEY = "0195f0c2-0000-7000-a000-000000000001";
@@ -117,14 +123,17 @@ type Outcome = {
   readonly to?: string;
 };
 
+/** 記録してから送る。投げられた例外は、そのまま伝える。 */
+function send(source: SubmissionSource, beforeSend?: () => void) {
+  return recordedReply({ reserve: reserveOrderAction, send: sendOrderAction }, source, {
+    beforeSend,
+  });
+}
+
 /** 記録してから送った結果。redirect は例外で表れるため、その行き先も取り出す。 */
 async function run(source: SubmissionSource, beforeSend?: () => void): Promise<Outcome> {
   try {
-    const reply = await recordedReply(
-      { reserve: reserveOrderAction, send: sendOrderAction },
-      source,
-      { beforeSend },
-    );
+    const reply = await send(source, beforeSend);
 
     return reply.status === "stopped" ? { reply } : { reply, state: reply.state };
   } catch (error) {
@@ -156,6 +165,7 @@ beforeEach(() => {
   identifyPerson.mockResolvedValue(SIGNED_IN);
   getSignedInCart.mockResolvedValue(ORDERABLE_CART);
   createPurchase.mockImplementation(answering(PURCHASE_ID, "sent", "completed"));
+  removeMyCartItem.mockResolvedValue(undefined);
 });
 
 describe("reserveOrderAction", () => {
@@ -327,6 +337,14 @@ describe("reserveOrderAction", () => {
     });
   });
 
+  it("カートの取得で Next.js の制御の例外を受けたら、失敗にせずそのまま投げる", async () => {
+    const control = new Error("NEXT_REDIRECT:/elsewhere");
+    getSignedInCart.mockRejectedValue(control);
+
+    await expect(send(formDataOf())).rejects.toBe(control);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("分類の無いエラーでカートを読めなければ、内部エラーの文言を分類を付けずに返す", async () => {
     getSignedInCart.mockRejectedValue(new Error("分類なし"));
 
@@ -479,6 +497,17 @@ describe("sendOrderAction", () => {
     expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved" });
   });
 
+  it("前の購入を確かめるとき、カートの取得で Next.js の制御の例外を受けたら、そのまま投げる", async () => {
+    const control = new Error("NEXT_REDIRECT:/elsewhere");
+    const ref = await leaveOpen();
+    createPurchase.mockClear();
+    getSignedInCart.mockRejectedValue(control);
+
+    await expect(send({ ref })).rejects.toBe(control);
+    expect(createPurchase).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("結果の分からない購入を送り直して 409 で拒まれても、在庫や価格の衝突とは言わず、記録を残す", async () => {
     const ref = await leaveOpen();
     createPurchase.mockImplementation(
@@ -610,6 +639,75 @@ describe("sendOrderAction", () => {
 
     expect((await run(formDataOf())).to).toBe(COMPLETE_URL);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it("後始末で Next.js の制御の例外を受けたら、成立の記録を残してそのまま投げる", async () => {
+    const control = new Error("NEXT_REDIRECT:/elsewhere");
+    removeMyCartItem.mockRejectedValue(control);
+
+    await expect(send(formDataOf())).rejects.toBe(control);
+    expect(warn).not.toHaveBeenCalled();
+    expect(await readView(ORDER)).toMatchObject({
+      view: { state: "completed", receipt: PURCHASE_ID },
+    });
+  });
+
+  it("送る前に止まった最初の購入は、分類を付けずに理由を返し、記録を残さない", async () => {
+    createPurchase.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect((await run(formDataOf())).reply).toMatchObject({
+      status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message, kind: undefined },
+      view: { state: "none" },
+    });
+  });
+
+  it.each([
+    { when: "送る前", reports: [], left: "none" },
+    { when: "送った後", reports: ["sent"], left: "sent" },
+  ] as const)(
+    "購入を$whenに Next.js の制御の例外を受けたら、失敗にせずそのまま投げ、送ったものだけを記録に残す",
+    async ({ reports, left }) => {
+      const control = new Error("NEXT_REDIRECT:/elsewhere");
+      createPurchase.mockImplementation(answering(control, ...reports));
+
+      await expect(send(formDataOf())).rejects.toBe(control);
+      expect(warn).not.toHaveBeenCalled();
+      expect(await readView(ORDER)).toMatchObject({ view: { state: left } });
+    },
+  );
+
+  it("送る前に止まった購入は、原因をログに残す", async () => {
+    const cause = new Error("接続できません");
+    createPurchase.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE, { cause })));
+
+    await run(formDataOf());
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "order",
+      cause: "Error: 接続できません",
+    });
+  });
+
+  it("送って断られた購入は、送る前の失敗としてログに残さない", async () => {
+    createPurchase.mockImplementation(
+      answering(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    await run(formDataOf());
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない購入の送り直しが送る前に止まったら、分類と記録を残す", async () => {
+    const ref = await leaveOpen();
+    createPurchase.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect((await run({ ref })).reply).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.UNAVAILABLE },
+      view: { state: "sent", ref },
+    });
   });
 });
 
