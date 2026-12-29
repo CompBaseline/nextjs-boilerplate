@@ -143,12 +143,14 @@ describe("MermaidDiagram", () => {
     expect(new Set(draw.mock.calls.map(([id]) => id)).size).toBe(2);
   });
 
-  it("前後の空行を除いて描かせる", async () => {
-    render(<MermaidDiagram source={`\n${SOURCE}\n`} />);
+  it("先頭の空行だけを除き、字下げを残して描かせる", async () => {
+    const indented = `  ---\n  title: 題\n  ---\n${SOURCE}\n`;
+
+    render(<MermaidDiagram source={`\n \n${indented}`} />);
 
     await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
 
-    expect(draw.mock.calls[0]?.[1]).toBe(SOURCE);
+    expect(draw.mock.calls[0]?.[1]).toBe(indented);
   });
 
   it("図に付ける操作を、置いた後の図へつなぐ", async () => {
@@ -200,11 +202,27 @@ describe("MermaidDiagram", () => {
   });
 
   it("effect が 2 度走っても、1 度だけ描かせる", async () => {
+    const drawing = pending();
     const { container } = render(<MermaidDiagram source={SOURCE} />, { wrapper: StrictMode });
 
-    await waitFor(() => expectDrawn(diagramIn(container), SOURCE));
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+    expectSource(diagramIn(container), SOURCE);
 
+    await drawing.finish(drawn(SOURCE));
+    await waitFor(() => expectDrawn(diagramIn(container), SOURCE));
     expect(draw).toHaveBeenCalledTimes(1);
+  });
+
+  it("描いている間に外れたら、描けた図に操作をつながない", async () => {
+    const bindFunctions = vi.fn<(element: Element) => void>();
+    const drawing = pending();
+    const { unmount } = render(<MermaidDiagram source={SOURCE} />);
+
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+    unmount();
+    await drawing.finish({ ...drawn(SOURCE), bindFunctions });
+
+    expect(bindFunctions).not.toHaveBeenCalled();
   });
 
   it("原文が変わったら、描き終えた図を同じ commit で新しい原文に替える", async () => {
@@ -248,6 +266,7 @@ describe("MermaidDiagram", () => {
 
     await settle(first);
     expectSource(diagramIn(container), NEXT);
+    expect(diagramIn(container).querySelector("svg")).toBeInTheDocument();
 
     await second.finish(drawn(NEXT));
     await waitFor(() => expectDrawn(diagramIn(container), NEXT));

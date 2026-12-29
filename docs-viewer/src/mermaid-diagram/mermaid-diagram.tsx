@@ -57,7 +57,7 @@ function Drawing({ source }: MermaidDiagramProps) {
           theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
         });
 
-        const { svg, bindFunctions } = await mermaid.render(id, source.trim(), node);
+        const { svg, bindFunctions } = await mermaid.render(id, source.replace(/^\s*\n/, ""), node);
 
         if (!alive) return;
 
