@@ -10,7 +10,11 @@ const FIXTURE_KEY = "00000000-0000-4000-8000-000000000001";
 
 let seals = 0;
 
-/** タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封を作る。 */
+/**
+ * タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封を作る。
+ *
+ * @returns 封
+ */
 function newSeal(): string {
   seals += 1;
 
@@ -23,12 +27,23 @@ export type HeldFixture = {
   readonly opening: HeldOpening | "never";
 };
 
-/** 前の送信が開いたときの答えを作る。 */
+/**
+ * 前の送信が開いたときの答えを作る。
+ *
+ * @param content - 前に送った内容
+ * @returns 開ける頼みへの答え
+ */
 export function openedHeld(content: HeldContent): HeldOpening {
   return { kind: "opened", key: FIXTURE_KEY, content };
 }
 
-/** 保存と通信を、その場の値で置き換えた口を作る。 */
+/**
+ * 保存と通信を、その場の値で置き換えた口を作る。
+ *
+ * @param earlier - 前の送信の見本
+ * @param isStorageFull - 保存に失敗させるなら true
+ * @returns 見本の口
+ */
 function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boolean): HeldPorts {
   const items = new Map<string, string>();
   const heldKey = earlier?.heldKey;
@@ -62,6 +77,11 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
   };
 }
 
+/**
+ * 掃除の知らせを出さない。
+ *
+ * @returns 知らせを受けるのをやめる関数
+ */
 const neverSwept = () => () => undefined;
 
 /** 見本の口を配る。前の送信を渡さなければ、何も預けていないタブになる。 */

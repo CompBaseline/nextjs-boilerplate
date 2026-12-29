@@ -168,15 +168,15 @@ async function handleRegistrationFailure(
  * 利用者として登録する。
  *
  * @remarks
- * 成立したら戻り先へ送ります（`docs/spec/route/auth/onboarding/page.function.md#submission`）。
- * 戻り先は画面が hidden で載せています。
+ * 成立したら登録の画面を開き直し、その画面が戻り先へ送ります
+ * （`docs/spec/route/auth/onboarding/page.function.md#submission`）。
  *
  * 冪等キーは画面が載せたものをそのまま渡します（`newIdempotencyKey`）。
  *
  * `409` にだけ専用の文言を当てます。登録を送る前の照会の失敗には、分類を付けません。
  *
  * @param formData - 送信された `FormData`
- * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は戻り先へ redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`
+ * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`
  */
 export async function registerAction(formData: FormData): Promise<HeldReply<void, ProfileField>> {
   const parsed = parseRegistrationForm(formData);
