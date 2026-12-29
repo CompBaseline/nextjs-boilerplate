@@ -31,7 +31,7 @@ What the same asymmetry makes impossible is **verifying the session's contents i
 | The default Resolver (Authorization Code + PKCE, JWE sealing, RP-Initiated Logout) | `src/adapters/server/auth/default-session-resolver.ts` |
 | The development Resolver (sends the user to `/dev/session` instead of the IdP) | `src/adapters/server/auth/development-session-resolver.ts` |
 | Which Resolver is chosen | `src/adapters/server/auth/resolver.ts` |
-| Cookie names and attributes | `src/adapters/server/auth/session-cookie.ts`. The name `auth_turn` is in `src/model/viewer.ts` |
+| Cookie names and attributes | `src/adapters/server/auth/session-cookie.ts`. The names `auth_turn` and `auth_last_turn` are in `src/model/viewer.ts` |
 | The endpoints of the authentication round trip | `src/app/api/auth/{login,callback,logout}/route.ts` |
 | The login screen | `src/app/(auth)/login/page.tsx` → `src/features/auth/login-view.tsx` |
 | The development endpoints (screen, Server Action, authorization endpoint, direct-issue API) | `src/app/dev/session/` / `src/app/api/auth/test-session/route.dev.ts` |
@@ -58,9 +58,10 @@ For the optional local flow, see the browser binding under [Owned Sign-in and Fe
 | --- | --- | --- |
 | `auth_session` | `SessionRecord` sealed with JWE (`dir` / `A256GCM`) | The Access Token's `expires_in` (the ID Token's `exp` if absent) |
 | `auth_tx` | The temporary state of the authorization request (`state` / PKCE verifier / `nonce` / return destination) | 600 seconds. Deleted at the moment the callback takes it out |
-| `auth_turn` | A random value replaced at every sign-in and sign-out. The browser can read it; it does not say who is signed in | The same as `auth_session`. 600 seconds after a sign-out |
+| `auth_turn` | A random value replaced at every sign-in and sign-out. The browser can read it; it does not say who is signed in. Written after `auth_session` in the same response | 1 second longer than `auth_session`. 600 seconds after a sign-out |
+| `auth_last_turn` | The same value as `auth_turn`, which remains after `auth_turn` expires. The browser can read it | 30 days. The same as `auth_turn` when that is longer |
 
-`auth_session` and `auth_tx` have the attributes `httpOnly` / `sameSite: "lax"` / `path: "/"`; `auth_turn` has the same except `httpOnly`. For all three, `secure` depends on whether the scheme of `AUTH_REDIRECT_URI` is `https:`. It is not `strict` because then the cookie would not arrive on the redirect from the IdP and the callback could not complete. The key is `AUTH_SESSION_SECRET` passed through SHA-256 into 32 bytes, so no length constraint is imposed on the configuration side.
+`auth_session` and `auth_tx` have the attributes `httpOnly` / `sameSite: "lax"` / `path: "/"`; `auth_turn` and `auth_last_turn` have the same except `httpOnly`. For all four, `secure` depends on whether the scheme of `AUTH_REDIRECT_URI` is `https:`. It is not `strict` because then the cookie would not arrive on the redirect from the IdP and the callback could not complete. The key is `AUTH_SESSION_SECRET` passed through SHA-256 into 32 bytes, so no length constraint is imposed on the configuration side.
 
 **The session's lifetime equals the Access Token's lifetime.** The Resolver surface has no `refresh` — because there is no default implementation that would use it; if the IdP has refresh, it is completed inside `restore`. For an expired session `restore` returns `null`, indistinguishable from unauthenticated (a broken cookie is the same). If the caller could tell expiry, tampering and key rotation apart, that distinction would become a clue for an attacker.
 
@@ -104,7 +105,7 @@ sequenceDiagram
 
 **Every callback failure goes back to `/login`.** A `state` mismatch, a decryption failure, a `nonce` mismatch, an `azp` mismatch and an error returned by the IdP are all treated the same; the reason is not shown on screen and is only recorded. The one exception is a session larger than the browser can store: it is not a verification result, and signing in again the same way can fail the same way, so `/login` shows a notice that the sign-in could not be completed. The size is only recorded. What was missing (`code` / `state` / the temporary state) is recorded as booleans, and that is the only clue when a misconfiguration on the IdP side locks everyone out.
 
-Logout is accepted only by `POST /api/auth/logout`. `signOut()` **deletes its own cookie and replaces `auth_turn` first**, then returns the IdP's end-session endpoint (Discovery's `end_session_endpoint` with `id_token_hint` attached). The Route Handler sends the user there with a 303. **What ends the session on the IdP side is not this response but the next navigation** — the IdP's session is held by a cookie in the user's browser, and a request made from the server does not carry it. Even when the destination cannot be built, the user is sent back to the top page. The local cookie is already gone, so the user has logged out.
+Logout is accepted only by `POST /api/auth/logout`. `signOut()` **deletes its own cookie and replaces `auth_turn` and `auth_last_turn` first**, then returns the IdP's end-session endpoint (Discovery's `end_session_endpoint` with `id_token_hint` attached). The Route Handler sends the user there with a 303. **What ends the session on the IdP side is not this response but the next navigation** — the IdP's session is held by a cookie in the user's browser, and a request made from the server does not carry it. Even when the destination cannot be built, the user is sent back to the top page. The local cookie is already gone, so the user has logged out.
 
 ## Where Protection Applies
 
@@ -128,7 +129,7 @@ There are three tiers of protection, and each checks something the others cannot
 
 ### What `proxy.ts` checks at the entry point
 
-Pre-screening does more than authorization. In order: the **maintenance check** (`APP_MAINTENANCE_MODE`; placed before authorization, it rewrites reads to the maintenance screen and returns 503 for everything else), the **origin check** (a state-changing request from an undeclared origin gets 403; CORS for `/api/*` opens only to declared origins), **authorization**, and before the response, **`Cache-Control: private, no-store`** added uniformly to requests carrying the session cookie and to responses that rewrote a cookie. This is why it is not written per screen or per Route Handler.
+Pre-screening does more than authorization. In order: the **maintenance check** (`APP_MAINTENANCE_MODE`; placed before authorization, it rewrites reads to the maintenance screen and returns 503 for everything else), the **origin check** (a state-changing request from an undeclared origin gets 403; CORS for `/api/*` opens only to declared origins), **authorization**, and before the response, **`Cache-Control: private, no-store`** added uniformly to requests carrying the session cookie and to responses that rewrote a cookie. This is why it is not written per screen or per Route Handler. **It also removes `auth_turn` and `auth_last_turn` from the request it hands on.** Next.js returns a rewritten cookie in the position it had in the request, so leaving them there could send them before `auth_session`. Code behind the proxy therefore cannot read the two values the browser sent.
 
 The matcher excludes `_next/static` / `_next/image` / metadata files. `Cache-Control` does not reach the excluded routes either, so it is a precondition that only public images go through image optimization.
 
