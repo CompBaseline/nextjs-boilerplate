@@ -34,7 +34,11 @@ import {
   REMAINING_PURCHASES,
   UNTOUCHED_IMPACT,
 } from "./discontinue.fixture";
-import { DISCONTINUE_CONFLICT_MESSAGE, type DiscontinueProductState } from "./form-state";
+import {
+  DISCONTINUE_CONFLICT_MESSAGE,
+  type DiscontinueProductAction,
+  type DiscontinueProductState,
+} from "./form-state";
 import {
   DiscontinueRemainingPurchases,
   type RemainingPurchasesState,
@@ -64,6 +68,7 @@ function remaining(state: RemainingPurchasesState): ReactNode {
 
 /** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
 const idle = () => Promise.resolve<DiscontinueProductState>(idleActionState());
+const idleAction: DiscontinueProductAction = idle;
 
 /** 終わらない送信先。送信中の姿を留める。 */
 const pending = () => neverSettlingAction().then(idle);
@@ -223,7 +228,7 @@ const meta = {
     product: DISCONTINUE_PRODUCT,
     standing: OPEN,
     remainingPurchases: null,
-    discontinueAction: idle,
+    discontinueAction: idleAction,
   },
 } satisfies Meta<typeof AdminProductDiscontinueView>;
 
@@ -394,6 +399,36 @@ export const UnavailableLocked: Story = {
 
     await within(dialog).findByText(/現在サービスを利用できません/);
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+  },
+};
+
+/** 結果が分からないまま送り直し、権限の不足で断られた状態。確認を開いたまま、理由をその中に出す。 */
+export const ResendRefused: Story = {
+  args: {
+    discontinueAction: (previous) =>
+      Promise.resolve(
+        previous.status === "error"
+          ? failedActionState({
+              formError: "この操作を実行する権限がありません。",
+              kind: ErrorKind.PERMISSION_DENIED,
+            })
+          : failedActionState({
+              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+              kind: ErrorKind.UNAVAILABLE,
+            }),
+      ),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openConfirmation(canvasElement);
+    await submitDiscontinue();
+
+    const dialog = within(document.body).getByRole("alertdialog");
+
+    await within(dialog).findByText(/現在サービスを利用できません/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+    await within(dialog).findByText(/実行する権限がありません/);
+    within(dialog).getByRole("button", { name: "廃番にする" }).focus();
   },
 };
 

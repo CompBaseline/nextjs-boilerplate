@@ -68,9 +68,13 @@ After the backend confirms registration, show the login continuation instead of 
 registered subject is awaiting role resolution. A temporary failure to finish login leaves the continuation available for retry.
 A failure to submit the registration form is shown at the top of the form.
 
+**While the registration is being sent, the steps cannot be left**, and an offer to unlock them cannot be pressed either.
+
 **When the outcome is not known (a temporary failure or a lost response), the confirmation step cannot be left.** "Back" and the
 progress links do not move, and one line above the steps says to register again with the same content. If the backend reports a
-conflict and the subject is still eligible, the user can choose to unlock the steps and start a new submission.
+conflict and the subject is still eligible, or refuses the resend for lack of permission, the user can choose to unlock the steps
+and start a new submission. Until the outcome is known, the heading says that the result could not be confirmed, not that
+registration failed.
 
 ## Checking in the Catalog
 

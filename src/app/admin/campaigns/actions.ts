@@ -25,6 +25,7 @@ import {
 } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
 /** 接続先が欄を名指ししないまま内容を拒んだときの文言。 */
@@ -46,8 +47,10 @@ export async function suspendCampaignAction(
   _previous: SuspendCampaignState,
   formData: FormData,
 ): Promise<SuspendCampaignState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_CAMPAIGN_LIST_PATH);
+    await assertAdmin(ADMIN_CAMPAIGN_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -69,7 +72,7 @@ export async function suspendCampaignAction(
   }
 
   try {
-    await suspendCampaign(toCampaignId(id), idempotencyKey.data);
+    await suspendCampaign(viewer, toCampaignId(id), idempotencyKey.data);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_CAMPAIGN_LIST_PATH));
 
@@ -107,8 +110,10 @@ export async function createCampaignAction(
   _previous: CreateCampaignState,
   formData: FormData,
 ): Promise<CreateCampaignState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_CAMPAIGN_NEW_PATH);
+    await assertAdmin(ADMIN_CAMPAIGN_NEW_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -122,7 +127,7 @@ export async function createCampaignAction(
   }
 
   try {
-    await createCampaign(parsed.draft, parsed.idempotencyKey);
+    await createCampaign(viewer, parsed.draft, parsed.idempotencyKey);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_CAMPAIGN_NEW_PATH));
 

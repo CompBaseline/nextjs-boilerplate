@@ -13,6 +13,7 @@ import {
   readContext,
   readTicket,
   reserveAgain,
+  stopFor,
   toReserveReply,
   toSendReply,
   UNREADABLE,
@@ -52,6 +53,7 @@ import type {
   SubmissionSource,
   SubmissionTicket,
 } from "@/model/submission-record";
+import type { ScreenViewer } from "@/model/viewer";
 
 const INVALID_REQUEST_MESSAGE = "画面を開き直してから、もう一度お試しください。";
 const CONFLICT_MESSAGE =
@@ -155,11 +157,15 @@ function unsentFailureState(error: unknown): OrderState {
  * 買った明細だけを取り除きます。カートを丸ごと空にすると、買えなくて今回の購入から外れた明細まで
  * 消え、利用者が選び直す手掛かりを失います。
  *
+ * @param viewer - 画面を開いた人。
  * @param lines - 取り除く対象の明細。
  */
-async function removeOrderedLines(lines: readonly ShownLine[]): Promise<void> {
+async function removeOrderedLines(
+  viewer: ScreenViewer,
+  lines: readonly ShownLine[],
+): Promise<void> {
   try {
-    await Promise.all(lines.map(({ productId }) => removeMyCartItem(productId)));
+    await Promise.all(lines.map(({ productId }) => removeMyCartItem(viewer, productId)));
   } catch (cause) {
     reportQuietly(() =>
       getLogger().warn("購入した明細をカートから取り除けませんでした", { cause: String(cause) }),
@@ -202,6 +208,9 @@ export async function reserveOrderAction(
   if (!key.success || couponId === undefined || shownLines === null) {
     return rejected(failedActionState({ formError: INVALID_REQUEST_MESSAGE }));
   }
+
+  const stopped = await stopFor(context.person, CHECKOUT_PATH);
+  if (stopped !== null) return stopped;
 
   let cart: Cart;
 
@@ -305,7 +314,7 @@ export async function sendOrderAction(
     return reply;
   }
 
-  await removeOrderedLines(lines);
+  await removeOrderedLines({ kind: "person", reference: recorded.person }, lines);
 
   // 経路を 1 つ指定しても外枠は古いままなので、layout の段で無効にする。買った直後の画面に、
   // 買った物が残って見えることになる。

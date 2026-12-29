@@ -3,6 +3,7 @@
 import { useActionState, useCallback, useId, useMemo } from "react";
 
 import { WizardForm } from "@/components/patterns/wizard-form/wizard-form";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { PRODUCT_SECTION_TITLES } from "../form-sections";
@@ -92,6 +93,7 @@ export function AdminProductCreateView({
 
   return (
     <form action={formAction} className="grid gap-8" onChange={dismiss}>
+      <ViewerField />
       <ProductFormFeedback
         dismissed={dismissed}
         idPrefix={idPrefix}

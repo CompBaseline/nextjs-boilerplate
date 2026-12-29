@@ -4,9 +4,9 @@ import { userEvent, within } from "storybook/test";
 import { RepositoryLinks } from "./repository-links";
 
 /** 補足は hover か focus でしか開かない。開いた面の幅と文量を見るため、focus まで進める。 */
-async function focusFirstLink({ canvasElement }: { canvasElement: HTMLElement }): Promise<void> {
+async function focusFirstLink(): Promise<void> {
   await userEvent.tab();
-  await within(canvasElement).findByText(/このサイトそのもの/);
+  await within(document.body).findByText(/このサイトそのもの/);
 }
 
 const meta = {

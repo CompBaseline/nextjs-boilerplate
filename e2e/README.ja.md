@@ -575,7 +575,7 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `a11y/` | 画面単位の a11y。1 つのエンジンで回る |
 | `maintenance/` | 配信を止めた状態の成立。**別の起動で回る**（前述） |
 | `metadata/` | インデックスさせる側の公開面。**別の build で回る**（前述） |
-| `submissions/` | 送信が二重に成立しないこと。成立を数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
+| `submissions/` | 送信が二重に成立しないことと、開いたままの画面が、その後にログインした別の人として書き込まないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、ベースライン画像は撮らない <!-- sample:line --> |

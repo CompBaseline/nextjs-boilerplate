@@ -1,7 +1,9 @@
 import { getMyPurchases, parsePurchaseHistoryQuery } from "@/adapters/server/api/purchases";
+import { assertViewer } from "@/adapters/server/auth/viewer";
 import { toCaughtErrorResponse, toErrorResponse } from "@/adapters/server/http/error-response";
 import { toRawQuery } from "@/adapters/server/http/search-params";
 import { ErrorKind } from "@/errors/error-kind";
+import { parseViewer, SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 /**
  * 購入履歴の増分取得。
@@ -27,6 +29,8 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
+    await assertViewer(parseViewer(request.headers.get(SCREEN_VIEWER_HEADER)));
+
     return Response.json(await getMyPurchases(parsed.query));
   } catch (error) {
     return toCaughtErrorResponse(error);

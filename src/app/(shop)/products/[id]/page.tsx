@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { resolveProductMetadata } from "@/features/products/detail/metadata";
 import { ProductDetailPageContent } from "@/features/products/detail/page-content";
@@ -31,7 +32,11 @@ export async function generateMetadata({
 async function ProductDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  return <ProductDetailPageContent id={id} />;
+  return (
+    <ScreenViewer>
+      <ProductDetailPageContent id={id} />
+    </ScreenViewer>
+  );
 }
 
 /**

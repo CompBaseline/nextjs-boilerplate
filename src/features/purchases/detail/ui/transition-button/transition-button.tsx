@@ -17,8 +17,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
-
 import { PURCHASE_TRANSITION_FORM_NAMES } from "../../../form-names";
 import type { PurchaseTransitionState } from "../../../form-state";
 
@@ -120,6 +120,7 @@ export function PurchaseTransitionButton({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <form action={formAction}>
+          <ViewerField />
           <input
             name={PURCHASE_TRANSITION_FORM_NAMES.purchaseCode}
             type="hidden"

@@ -14,6 +14,7 @@ import { Label } from "@/components/design-system/form/label/label";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import { useEmptyGuard } from "@/components/use-empty-guard";
 import { useSingleSubmission } from "@/components/use-single-submission";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { EMPTY_BODY_MESSAGE, type InquiryMessageActionState } from "../../../form-state";
@@ -135,6 +136,7 @@ export function InquiryComposer({
 
   return (
     <form action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
+      <ViewerField />
       <input name={IDEMPOTENCY_KEY_FIELD} ref={keyRef} type="hidden" value={idempotencyKey} />
 
       <Label className="sr-only" htmlFor={INQUIRY_BODY_FIELD}>

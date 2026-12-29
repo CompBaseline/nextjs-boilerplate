@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { clearMyCart, removeMyCartItem, setMyCartItem, revalidatePath } = vi.hoisted(() => ({
   clearMyCart: vi.fn(async (): Promise<void> => undefined),
@@ -24,6 +25,7 @@ const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画�
 /** 送信された内容を組み立てる。 */
 function formOf(entries: Readonly<Record<string, string>>): FormData {
   const formData = new FormData();
+  formData.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   for (const [key, value] of Object.entries(entries)) {
     formData.append(key, value);
@@ -44,7 +46,7 @@ describe("setCartItemQuantityAction", () => {
       formOf({ productId: PRODUCT_ID, quantity: "4" }),
     );
 
-    expect(setMyCartItem).toHaveBeenCalledWith(PRODUCT_ID, 4);
+    expect(setMyCartItem).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID, 4);
     expect(state).toEqual({ status: "success", value: undefined });
   });
 
@@ -72,7 +74,11 @@ describe("setCartItemQuantityAction", () => {
     );
 
     expect(setMyCartItem).not.toHaveBeenCalled();
-    expect(state).toMatchObject({ status: "error", formError: MALFORMED_MESSAGE });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: MALFORMED_MESSAGE,
+      productId: PRODUCT_ID,
+    });
   });
 
   it("数量が整数として読めないとき、送らずに文言を返す", async () => {
@@ -82,7 +88,11 @@ describe("setCartItemQuantityAction", () => {
     );
 
     expect(setMyCartItem).not.toHaveBeenCalled();
-    expect(state).toMatchObject({ status: "error", formError: MALFORMED_MESSAGE });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: MALFORMED_MESSAGE,
+      productId: PRODUCT_ID,
+    });
   });
 
   it("バックエンドが拒んだとき、分類に応じた文言を返し取り直させない", async () => {
@@ -93,7 +103,11 @@ describe("setCartItemQuantityAction", () => {
       formOf({ productId: PRODUCT_ID, quantity: "1" }),
     );
 
-    expect(state).toMatchObject({ status: "error", formError: "入力内容が正しくありません。" });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: "入力内容が正しくありません。",
+      productId: PRODUCT_ID,
+    });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -103,7 +117,7 @@ describe("removeCartItemAction", () => {
   it("対象の明細を取り除き、取り直させる", async () => {
     const state = await removeCartItemAction(idleActionState(), formOf({ productId: PRODUCT_ID }));
 
-    expect(removeMyCartItem).toHaveBeenCalledWith(PRODUCT_ID);
+    expect(removeMyCartItem).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID);
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
     expect(state).toEqual({ status: "success", value: undefined });
   });
@@ -124,6 +138,7 @@ describe("removeCartItemAction", () => {
     expect(state).toMatchObject({
       status: "error",
       formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+      productId: PRODUCT_ID,
     });
   });
 });
@@ -133,7 +148,7 @@ describe("clearCartAction", () => {
   it("カートを空にして取り直させる", async () => {
     const state = await clearCartAction(idleActionState(), formOf({}));
 
-    expect(clearMyCart).toHaveBeenCalledOnce();
+    expect(clearMyCart).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON);
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
     expect(state).toEqual({ status: "success", value: undefined });
   });

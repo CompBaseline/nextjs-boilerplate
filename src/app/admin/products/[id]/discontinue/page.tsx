@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -10,7 +10,6 @@ import {
 import { AdminProductDiscontinuePageContent } from "@/features/admin/products/discontinue/page-content";
 import { AdminProductDiscontinueSkeleton } from "@/features/admin/products/discontinue/ui/skeleton/skeleton";
 import { toProductId } from "@/model/product/product";
-
 import { discontinueProductAction } from "../../actions";
 
 export const metadata: Metadata = {
@@ -25,10 +24,12 @@ async function AdminProductDiscontinueContent({ params }: { params: Promise<{ id
   const { id } = await params;
 
   return (
-    <AdminProductDiscontinuePageContent
-      discontinueAction={discontinueProductAction}
-      id={toProductId(id)}
-    />
+    <ScreenViewer>
+      <AdminProductDiscontinuePageContent
+        discontinueAction={discontinueProductAction}
+        id={toProductId(id)}
+      />
+    </ScreenViewer>
   );
 }
 

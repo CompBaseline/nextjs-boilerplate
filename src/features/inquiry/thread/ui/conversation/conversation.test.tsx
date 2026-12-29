@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { INQUIRY_AUTHOR_KIND, type InquiryMessage } from "@/model/inquiry/inquiry";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { useStream, resume, refresh, useOnlineStatus, sendInquiryMessageAction } = vi.hoisted(
   () => ({
@@ -91,10 +93,13 @@ describe("InquiryConversation", () => {
     expect(screen.getByRole("status")).toHaveAttribute("data-status", "receiving");
   });
 
-  it("取得が返した位置から購読する", () => {
-    render(<InquiryConversation history={HISTORY} />);
+  it("取得が返した位置から、画面を開いた人として購読する", () => {
+    render(<InquiryConversation history={HISTORY} />, { wrapper: ScreenPersonBoundary });
 
-    expect(lastOptions().initialCursor).toBe("4");
+    expect(lastOptions()).toMatchObject({
+      initialCursor: "4",
+      viewer: SCREEN_PERSON.reference,
+    });
   });
 
   it("届いた 1 通を並びへ足す", () => {
@@ -256,6 +261,60 @@ describe("InquiryConversation", () => {
     await send("在庫はいつ戻りますか。");
 
     expect(idempotencyKeyOf(container)).toBe(before);
+  });
+
+  it("結果が定まらない失敗の見出しでは、送信できなかったと言わない", async () => {
+    sendInquiryMessageAction.mockResolvedValue(
+      failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+    );
+
+    render(<InquiryConversation history={EMPTY_HISTORY} />);
+
+    await send("在庫はいつ戻りますか。");
+
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("送信できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("初回の送信がはっきり断られたら、送信できなかったと見出しで伝える", async () => {
+    sendInquiryMessageAction.mockResolvedValue(
+      failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
+    );
+
+    render(<InquiryConversation history={EMPTY_HISTORY} />);
+
+    await send("在庫はいつ戻りますか。");
+
+    expect(await screen.findByText("送信できませんでした")).toBeVisible();
+    expect(screen.queryByText("結果を確認できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("結果が定まらない失敗の送り直しが権限の不足で断られても、同じ鍵と本文を保つ", async () => {
+    sendInquiryMessageAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(
+        failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
+      );
+
+    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
+    const before = idempotencyKeyOf(container);
+
+    await send("在庫はいつ戻りますか。");
+    await screen.findByText("応答がありません");
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await screen.findByText("権限がありません");
+    await userEvent.type(screen.getByLabelText("お問い合わせ内容"), "追記");
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
+
+    const last: FormData = sendInquiryMessageAction.mock.calls[2]?.[1];
+    expect(last.get("idempotencyKey")).toBe(before);
+    expect(last.get("body")).toBe("在庫はいつ戻りますか。");
+    expect(idempotencyKeyOf(container)).toBe(before);
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("在庫はいつ戻りますか。");
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
   it("投稿の競合（409）は同じ鍵の投稿が処理中のことなので、同じ鍵のまま送り直させる", async () => {

@@ -12,6 +12,7 @@ describe("toHttpStatus", () => {
     { kind: ErrorKind.PERMISSION_DENIED, status: 403 },
     { kind: ErrorKind.NOT_FOUND, status: 404 },
     { kind: ErrorKind.CONFLICT, status: 409 },
+    { kind: ErrorKind.VIEWER_CHANGED, status: 412 },
     { kind: ErrorKind.PAYLOAD_TOO_LARGE, status: 413 },
     { kind: ErrorKind.URI_TOO_LONG, status: 414 },
     { kind: ErrorKind.UNSUPPORTED_MEDIA_TYPE, status: 415 },

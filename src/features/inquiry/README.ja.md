@@ -46,7 +46,7 @@
 | | 空 | `Features/Inquiry/Thread/MessageList/Empty` |
 | 送信欄 | idle / 空のまま送ろうとした / pending / 項目エラー / 結果が定まらない | `Features/Inquiry/Thread/Composer/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | 受信の状態 | 7 種 | `Status/ConnectionStatus/*` |
-| やり取りと送信 | success / empty / 長い本文 | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody}` |
+| やり取りと送信 | success / empty / 長い本文 / 結果が定まらない / 再送が権限の不足で拒まれた | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
 | ローディング表示 | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
 **error は画面としては持ちません。** 送信の失敗は送信欄の隣に出し、取得の失敗は route の

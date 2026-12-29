@@ -1,4 +1,4 @@
-import { SCREEN_VIEWER_HEADER } from "@/model/submission-record";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 import { deliver } from "../http/deliver";
 import { holds } from "../http/precondition";

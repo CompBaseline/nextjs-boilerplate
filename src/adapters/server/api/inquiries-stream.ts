@@ -3,12 +3,13 @@ import "server-only";
 import { getApiConfig } from "@/config/api/api.server";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   PostInquiriesFeedStreamTicketResponse,
   PostInquiriesMeStreamTicketResponse,
 } from "../../gen/api/endpoints.zod";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getViewerWriteClient } from "../http/user-scoped-client";
 
 const MY_TICKET_PATH = "/v1/inquiries/me/stream-ticket";
 
@@ -87,14 +88,18 @@ function toConnection(ticket: string, streamId: string, expiresAt: string): Stre
  * 購読する問い合わせを持たない主体には `not-found` が返ります。まだ 1 通も送っていない状態が
  * これに当たり、履歴の取得が成功することとは両立します。
  *
+ * @param viewer - 画面を開いた人
  * @returns ブラウザが購読を始めるための接続情報
  */
-export async function issueMyInquiryStreamConnection(): Promise<StreamConnection> {
+export async function issueMyInquiryStreamConnection(
+  viewer: ScreenViewer,
+): Promise<StreamConnection> {
   assertSubscribable();
 
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: MY_TICKET_PATH,
     method: "POST",
+    viewer,
     schema: PostInquiriesMeStreamTicketResponse,
   });
 
@@ -104,14 +109,18 @@ export async function issueMyInquiryStreamConnection(): Promise<StreamConnection
 /**
  * 問い合わせの更新フィードを購読する口を発券する（運営）。
  *
+ * @param viewer - 画面を開いた人
  * @returns ブラウザが購読を始めるための接続情報
  */
-export async function issueInquiryFeedStreamConnection(): Promise<StreamConnection> {
+export async function issueInquiryFeedStreamConnection(
+  viewer: ScreenViewer,
+): Promise<StreamConnection> {
   assertSubscribable();
 
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: FEED_TICKET_PATH,
     method: "POST",
+    viewer,
     schema: PostInquiriesFeedStreamTicketResponse,
   });
 

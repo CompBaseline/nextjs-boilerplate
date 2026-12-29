@@ -11,6 +11,7 @@ export type ErrorKind =
   | "permission-denied"
   | "not-found"
   | "conflict"
+  | "viewer-changed"
   | "validation"
   | "unsupported-media-type"
   | "payload-too-large"
@@ -28,6 +29,7 @@ export const ErrorKind = {
   PERMISSION_DENIED: "permission-denied",
   NOT_FOUND: "not-found",
   CONFLICT: "conflict",
+  VIEWER_CHANGED: "viewer-changed",
   VALIDATION: "validation",
   UNSUPPORTED_MEDIA_TYPE: "unsupported-media-type",
   PAYLOAD_TOO_LARGE: "payload-too-large",
@@ -44,6 +46,7 @@ export const ErrorKind = {
     | "PERMISSION_DENIED"
     | "NOT_FOUND"
     | "CONFLICT"
+    | "VIEWER_CHANGED"
     | "VALIDATION"
     | "UNSUPPORTED_MEDIA_TYPE"
     | "PAYLOAD_TOO_LARGE"

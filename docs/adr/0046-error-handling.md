@@ -27,6 +27,7 @@ The error classification is defined as **transport-independent sentinels**, **ma
 | PermissionDenied | `FORBIDDEN` | 403 | User-caused |
 | NotFound | `NOT_FOUND` | 404 | User-caused |
 | Conflict | `RESOURCE_CONFLICT` | 409 | User-caused |
+| ViewerChanged | `VIEWER_CHANGED` | 412 | User-caused |
 | PayloadTooLarge | `PAYLOAD_TOO_LARGE` | 413 | User-caused |
 | UriTooLong | `URI_TOO_LONG` | 414 | User-caused |
 | UnsupportedMediaType | `UNSUPPORTED_MEDIA_TYPE` | 415 | User-caused |

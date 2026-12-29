@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getMyCart, setMyCartItem } from "@/adapters/server/api/cart";
+import { addToMyCart } from "@/adapters/server/api/cart";
 import {
   type ActionState,
   actionStateFromError,
@@ -10,6 +10,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { toProductId } from "@/model/product/product";
+import { readViewerField } from "@/model/viewer";
 
 /** 送信された内容を解けなかったときの文言。 */
 const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画面を読み込み直してください。";
@@ -18,14 +19,12 @@ const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画�
  * 商品をカートへ 1 つ入れる。
  *
  * @remarks
- * 既に入っている商品は行を増やさず数量を上げます。契約の設定（PUT）は絶対値を取るため、現在の
- * 数量を読んでから 1 を足した値を送ります。**読んでから送るまでの間に別の窓が同じ商品を操作した
- * 場合、後から届いた側の数量になります。**
+ * 既に入っている商品は行を増やさず数量を上げます。
  *
  * 在庫を超えても拒みません。買えるかどうかはバックエンドが明細の事情として返します。
  *
  * @param _previous - `useActionState` が渡す直前の結果。ここでは使いません。
- * @param formData - 送信された FormData。`productId` を含みます。
+ * @param formData - `productId` と、画面を開いた人の値を含む送信内容。
  * @returns 受け付けた・拒んだ・失敗したのいずれかの結果。
  */
 export async function addToCartAction(
@@ -41,10 +40,7 @@ export async function addToCartAction(
   const productId = toProductId(raw);
 
   try {
-    const { lines } = await getMyCart();
-    const inCart = lines.find((line) => line.productId === productId)?.quantity ?? 0;
-
-    await setMyCartItem(productId, inCart + 1);
+    await addToMyCart(readViewerField(formData), productId);
   } catch (error) {
     return actionStateFromError(error);
   }

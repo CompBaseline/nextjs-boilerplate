@@ -9,6 +9,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { readViewerField } from "@/model/viewer";
 
 import { readProductId, readQuantity } from "./parse-cart-form";
 
@@ -31,7 +32,10 @@ function revalidateCart(): void {
  * 成功しても返す値はありません。操作の後に画面が出すのは更新後のカートであり、それは同じ往復で
  * 再描画される Server Component が持ちます。
  */
-export type CartActionState = ActionState<void>;
+export type CartActionState = ActionState<void> & {
+  /** 操作した行の商品。失敗を、その行へ返すために持つ。 */
+  readonly productId?: string;
+};
 
 /** 送信された内容を解けなかったときの文言。 */
 const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画面を読み込み直してください。";
@@ -57,13 +61,16 @@ export async function setCartItemQuantityAction(
   const quantity = readQuantity(formData);
 
   if (productId === null || quantity === null) {
-    return failedActionState({ formError: MALFORMED_MESSAGE });
+    return {
+      ...failedActionState({ formError: MALFORMED_MESSAGE }),
+      productId: productId ?? undefined,
+    };
   }
 
   try {
-    await setMyCartItem(productId, quantity);
+    await setMyCartItem(readViewerField(formData), productId, quantity);
   } catch (error) {
-    return actionStateFromError(error);
+    return { ...actionStateFromError(error), productId };
   }
 
   revalidateCart();
@@ -92,9 +99,9 @@ export async function removeCartItemAction(
   }
 
   try {
-    await removeMyCartItem(productId);
+    await removeMyCartItem(readViewerField(formData), productId);
   } catch (error) {
-    return actionStateFromError(error);
+    return { ...actionStateFromError(error), productId };
   }
 
   revalidateCart();
@@ -109,15 +116,15 @@ export async function removeCartItemAction(
  * カートそのものは残ります。空にしても利用者の同一性は切れません。
  *
  * @param _previous - 直前の結果。参照しない
- * @param _formData - 参照しない
+ * @param formData - 画面を開いた人の値を含む送信内容
  * @returns 操作の結果
  */
 export async function clearCartAction(
   _previous: CartActionState,
-  _formData: FormData,
+  formData: FormData,
 ): Promise<CartActionState> {
   try {
-    await clearMyCart();
+    await clearMyCart(readViewerField(formData));
   } catch (error) {
     return actionStateFromError(error);
   }

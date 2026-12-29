@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { INQUIRY_PATH } from "@/features/inquiry/facade/paths/paths";
@@ -22,7 +22,11 @@ export const metadata: Metadata = {
 async function InquiryContent() {
   await requireRegisteredUser(INQUIRY_PATH);
 
-  return <InquiryThreadPageContent />;
+  return (
+    <ScreenViewer>
+      <InquiryThreadPageContent />
+    </ScreenViewer>
+  );
 }
 
 /**

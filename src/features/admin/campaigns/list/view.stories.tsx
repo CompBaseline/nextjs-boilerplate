@@ -292,7 +292,7 @@ export const SuspendConflicted: Story = {
   },
 };
 
-/** 停止の送信がそのほかの理由で失敗した状態。分類ごとの既定の文言が一覧の上に残る。 */
+/** 停止の結果が分からない状態。停止できなかったとは言わず、分類ごとの既定の文言が一覧の上に残る。 */
 export const SuspendFailed: Story = {
   args: {
     children: list({

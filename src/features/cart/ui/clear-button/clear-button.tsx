@@ -18,8 +18,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
-
 import { type CartActionState, clearCartAction } from "../../actions";
 import { CartActionError } from "../action-error/action-error";
 
@@ -62,6 +62,7 @@ function ClearDialogBody() {
 
   return (
     <form action={formAction}>
+      <ViewerField />
       <AlertDialogHeader>
         <AlertDialogTitle>カートを空にしますか？</AlertDialogTitle>
         <AlertDialogDescription>
