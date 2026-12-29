@@ -1,19 +1,28 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { followedStats, isFileInside } from "./followed-file";
+import { followInside } from "./followed-file";
 
 let base: string;
 let root: string;
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "followed-file-"));
+  base = realpathSync.native(mkdtempSync(join(tmpdir(), "followed-file-")));
   root = join(base, "repo");
   mkdirSync(join(root, "dir"), { recursive: true });
-  writeFileSync(join(root, "file"), "");
-  writeFileSync(join(base, "outside"), "");
+  mkdirSync(join(base, "repo-next/deep"), { recursive: true });
+  writeFileSync(join(root, "file"), "中");
+  writeFileSync(join(base, "repo-next/file"), "外");
 });
 
 afterEach(() => {
@@ -28,15 +37,40 @@ function link(name: string, target: string): string {
   return place;
 }
 
-describe("followedStats", () => {
+describe("followInside", () => {
   // ----- 正常系 -----
-  it("リンクをたどった先の種類を返す", () => {
-    expect(followedStats(link("a", "file"))?.isFile()).toBe(true);
-    expect(followedStats(link("b", "dir"))?.isDirectory()).toBe(true);
+  it("リンクをたどった先のパスと種類を返す", () => {
+    const file = { path: join(root, "file"), isFile: true, isDirectory: false };
+
+    expect(followInside(root, join(root, "file"))).toEqual(file);
+    expect(followInside(root, link("a", "file"))).toEqual(file);
+    expect(followInside(root, link("b", "dir"))).toEqual({
+      path: join(root, "dir"),
+      isFile: false,
+      isDirectory: true,
+    });
+  });
+
+  it("ルートがリンクでも、中のファイルを中と見る", () => {
+    const linked = join(base, "linked");
+    symlinkSync(root, linked);
+
+    expect(followInside(linked, join(linked, "file"))?.path).toBe(join(root, "file"));
+  });
+
+  it("途中のリンクの後の .. を、読み書きと同じ場所へたどる", () => {
+    mkdirSync(join(root, "dir/deep"));
+    writeFileSync(join(root, "dir/file"), "奥");
+    link("up", "dir/deep");
+
+    const followed = followInside(root, link("a", "up/../file"));
+
+    expect(followed?.path).toBe(join(root, "dir/file"));
+    expect(readFileSync(join(root, "a"), "utf8")).toBe("奥");
   });
 
   it("何も置かれていなければ undefined を返す", () => {
-    expect(followedStats(join(root, "none"))).toBeUndefined();
+    expect(followInside(root, join(root, "none"))).toBeUndefined();
   });
 
   // ----- 異常系 -----
@@ -46,41 +80,23 @@ describe("followedStats", () => {
   ])("%sを、場所を添えて落とす", (_, target) => {
     const place = link("a", target);
 
-    expect(() => followedStats(place)).toThrow(`${place}: リンクの先をたどれません`);
-  });
-});
-
-describe("isFileInside", () => {
-  // ----- 正常系 -----
-  it("リポジトリの中のファイルと、それを指すリンクを真にする", () => {
-    expect(isFileInside(root, join(root, "file"))).toBe(true);
-    expect(isFileInside(root, link("a", "file"))).toBe(true);
+    expect(() => followInside(root, place)).toThrow(`${place}: リンクの先をたどれません`);
   });
 
-  it("ルートがリンクでも、中のファイルを中と見る", () => {
-    const linked = join(base, "linked");
-    symlinkSync(root, linked);
+  it.each([
+    ["ファイル", "../repo-next/file"],
+    ["ディレクトリ", "../repo-next"],
+    ["途中のリンクを通る場所", "out/../file"],
+  ])("リポジトリの外の%sを指すリンクを、場所を添えて落とす", (_, target) => {
+    link("out", "../repo-next/deep");
+    const place = link("a", target);
 
-    expect(isFileInside(linked, join(linked, "file"))).toBe(true);
-  });
-
-  it("ディレクトリと、何も置かれていない場所を偽にする", () => {
-    expect(isFileInside(root, join(root, "dir"))).toBe(false);
-    expect(isFileInside(root, join(root, "none"))).toBe(false);
-  });
-
-  // ----- 異常系 -----
-  it("リポジトリの外のファイルを指すリンクを、場所を添えて落とす", () => {
-    const place = link("a", join(base, "outside"));
-
-    expect(() => isFileInside(root, place)).toThrow(`${place}: リンクの先がリポジトリの外`);
+    expect(() => followInside(root, place)).toThrow(`${place}: リンクの先がリポジトリの外`);
   });
 
   it("リポジトリの外のディレクトリを通るファイルも落とす", () => {
-    link("up", base);
+    link("out", "../repo-next");
 
-    expect(() => isFileInside(root, join(root, "up", "outside"))).toThrow(
-      "リンクの先がリポジトリの外",
-    );
+    expect(() => followInside(root, join(root, "out/file"))).toThrow("リンクの先がリポジトリの外");
   });
 });

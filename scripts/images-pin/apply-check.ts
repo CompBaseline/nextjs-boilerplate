@@ -23,6 +23,16 @@ type RewriteResult = {
   referenced: string[];
 };
 
+/** 読んだファイル 1 つの内容。複数のリンクが同じファイルを指しても 1 つに畳む。 */
+type FileContent = {
+  /** 読んだときの内容。 */
+  readonly before: string;
+  /** 固定を当てた後の内容。 */
+  readonly after: string;
+  /** このファイルが置かれているパス（リポジトリ相対）。 */
+  readonly places: readonly string[];
+};
+
 export type PinReport = {
   /** ロックファイルに未登録の参照キー（`image:tag` 形式。ファイルパスではない）。 */
   missing: string[];
@@ -94,37 +104,55 @@ export function applyPins(
   const missing = new Set<string>();
   const referenced = new Set<string>();
   const unparsed: string[] = [];
-  const pending: { file: string; out: string }[] = [];
+  const contents = new Map<string, FileContent>();
 
   for (const target of targets) {
-    const data = fs.readFileSync(target.file, "utf8");
+    const { before, after: data, places } = contentOf(contents, target.source);
     const relative = path.relative(root, target.file);
     unparsed.push(...unparsedPlaces(relative, data, target));
 
     const result = rewritePins(data, target, lock);
     for (const key of result.missing) missing.add(key);
     for (const key of result.referenced) referenced.add(key);
-    if (result.out !== data) pending.push({ file: target.file, out: result.out });
+    contents.set(target.source, { before, after: result.out, places: [...places, relative] });
   }
 
   const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort();
   const blocked = missing.size > 0 || orphans.length > 0 || unparsed.length > 0;
 
-  const updated: string[] = [];
-  if (!dryRun && !blocked) {
-    for (const entry of pending) {
-      fs.writeFileSync(entry.file, entry.out, { mode: FILE_MODE });
-      updated.push(path.relative(root, entry.file));
+  const pending = [...contents].filter(([, { before, after }]) => before !== after);
+  const changed = pending.flatMap(([, { places }]) => places).sort();
+  const writes = !dryRun && !blocked;
+
+  if (writes) {
+    for (const [source, { after }] of pending) {
+      fs.writeFileSync(source, after, { mode: FILE_MODE });
     }
   }
 
   return {
     missing: [...missing].sort(),
-    drifted: dryRun ? pending.map((entry) => path.relative(root, entry.file)).sort() : [],
-    updated: updated.toSorted(),
+    drifted: dryRun ? changed : [],
+    updated: writes ? changed : [],
     orphans,
     unparsed: unparsed.toSorted(),
   };
+}
+
+/**
+ * ファイルの内容を返す。読んだことのあるファイルなら、そこまでの固定を当てた内容を返す。
+ *
+ * @param contents - 読んだファイルの内容
+ * @param source - ファイルのパス
+ * @returns ファイルの内容
+ */
+function contentOf(contents: ReadonlyMap<string, FileContent>, source: string): FileContent {
+  const known = contents.get(source);
+  if (known !== undefined) return known;
+
+  const data = fs.readFileSync(source, "utf8");
+
+  return { before: data, after: data, places: [] };
 }
 
 /**

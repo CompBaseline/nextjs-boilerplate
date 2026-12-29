@@ -202,6 +202,7 @@ describe("applyPins", () => {
     const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
 
     expect(report.updated).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(PINNED);
     expect(readFileSync(join(root, "docker-compose.docs.yaml"), "utf8")).toBe(PINNED);
   });
 
@@ -216,7 +217,53 @@ describe("applyPins", () => {
     expect(readFileSync(join(root, "shared/compose.yml"), "utf8")).toBe(PINNED);
   });
 
+  it("同じファイルを指すリンクが 2 つあれば、どちらの場所も挙げ、1 度だけ固定する", () => {
+    write("shared/compose.yml", UNPINNED);
+    symlinkSync("shared/compose.yml", join(root, COMPOSE));
+    symlinkSync("shared/compose.yml", join(root, "docker-compose.docs.yaml"));
+    const run = (dryRun: boolean) =>
+      applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), dryRun);
+
+    expect(run(true).drifted).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(run(false).updated).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(readFileSync(join(root, "shared/compose.yml"), "utf8")).toBe(PINNED);
+    expect(run(true).drifted).toEqual([]);
+  });
+
+  it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {
+    write(
+      ".github/workflows/test.yaml",
+      "- uses: docker://alpine:3.24\n- a:\n    image: nginx:1.31\n",
+    );
+    symlinkSync(".github/workflows/test.yaml", join(root, COMPOSE));
+
+    applyPins(
+      root,
+      targetFiles(root),
+      lock([
+        ["alpine:3.24", DIGEST],
+        ["nginx:1.31", OTHER_DIGEST],
+      ]),
+      false,
+    );
+
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
+      `- uses: docker://alpine:3.24@${DIGEST}\n- a:\n    image: nginx:1.31@${OTHER_DIGEST}\n`,
+    );
+  });
+
   // ----- 異常系 -----
+  it("本物の参照と同じ行に見えるコメントを書き換えない", () => {
+    const comment = "# 補助\u2028    image: alpine:3.24\n";
+    write(COMPOSE, `services:\n  a:\n    image: alpine:3.24 ${comment}`);
+
+    applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
+      `services:\n  a:\n    image: alpine:3.24@${DIGEST} ${comment}`,
+    );
+  });
+
   it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {
     write(COMPOSE, `${PINNED}    environment:\n      image: other:1.0\n`);
 
@@ -321,7 +368,7 @@ describe("applyPins", () => {
 
   it("後ろのファイルを読めなければ、前のファイルも書き換えない", () => {
     write(COMPOSE, UNPINNED);
-    const unreadable = { ...firstTarget(), file: join(root, "missing.yml") };
+    const unreadable = { ...firstTarget(), source: join(root, "missing.yml") };
 
     expect(() =>
       applyPins(root, [firstTarget(), unreadable], lock([["alpine:3.24", DIGEST]]), false),

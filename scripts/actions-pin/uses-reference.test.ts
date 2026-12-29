@@ -321,6 +321,17 @@ describe("unparsedUsesLines", () => {
     expect(unparsedUsesLines('jobs:\n  env:\n    uses: "a/b/w.yaml@v1"\n')).toEqual([3]);
   });
 
+  it("値が並びの uses を取りこぼしとして返す", () => {
+    expect(unparsedUsesLines(`${pinned}  - uses: [actions/checkout@v7]\n`)).toEqual([2]);
+  });
+
+  it.each(["jobs", "inputs", "services"])(
+    "%s の直下に付けた uses という名前を、参照として数えない",
+    (key) => {
+      expect(unparsedUsesLines(`${key}:\n  uses: {}\n`)).toEqual([]);
+    },
+  );
+
   it("anchor を付けて書かれた uses を取りこぼしとして返す", () => {
     expect(unparsedUsesLines(`${pinned}  - uses: &co actions/checkout@v7\n`)).toEqual([2]);
   });

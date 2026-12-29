@@ -11,7 +11,7 @@ import {
   collectActionDefinitions,
   readDirOrEmpty,
 } from "../lib/composite-action-files.js";
-import { followedStats, isFileInside } from "../lib/followed-file.js";
+import { type FollowedPlace, followInside } from "../lib/followed-file.js";
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
 import { readReferences } from "../lib/yaml-references.js";
@@ -28,7 +28,10 @@ export type ImageRef = {
 
 /** 走査するファイルと、その読み方。 */
 export type PinTarget = {
+  /** 置かれているパス。報告に使う。 */
   file: string;
+  /** リンクをたどった先のパス。読み書きに使う。 */
+  source: string;
   /** 内容から参照を読む。 */
   read: (data: string) => PinReading;
 };
@@ -74,11 +77,22 @@ const COMPOSE_FREE_FORM = new Set(["environment", "labels", "args"]);
 /** compose が読まない拡張の接頭辞。中の定義は、取り込まれた場所で見る。 */
 const COMPOSE_EXTENSION = "x-";
 
+/** compose で、直下のキーが利用者の付けた名前になるマッピング。 */
+const COMPOSE_NAMED = new Set([
+  "services",
+  "depends_on",
+  "networks",
+  "volumes",
+  "configs",
+  "secrets",
+  "models",
+]);
+
 /** compose の `image` を集める場所。`image` という名前の環境変数や label は参照ではない。 */
 const COMPOSE_QUERY: YamlQuery = {
   key: "image",
   freeForm: (name) => COMPOSE_FREE_FORM.has(name) || name.startsWith(COMPOSE_EXTENSION),
-  named: "services",
+  named: (name) => COMPOSE_NAMED.has(name),
 };
 
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
@@ -193,7 +207,7 @@ export function parseRef(reference: string): ImageRef | null {
  *
  * @param root - リポジトリのルート
  * @returns ファイル名順に並べた固定対象
- * @throws compose か `docker/` の中のリンクが、たどれないか、リポジトリの外のファイルを指すとき
+ * @throws compose か `docker/` の中のリンクが、たどれないか、リポジトリの外を指すとき
  */
 export function targetFiles(root: string): PinTarget[] {
   const targets: PinTarget[] = [];
@@ -202,15 +216,15 @@ export function targetFiles(root: string): PinTarget[] {
     if (!entry.name.startsWith(COMPOSE_PREFIX)) continue;
     if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
     const file = path.join(root, entry.name);
-    if (isFileInside(root, file)) targets.push({ file, read: readCompose });
+    targets.push(...targetAt(file, followInside(root, file), readCompose));
   }
 
-  for (const file of dockerfiles(root)) {
-    targets.push({ file, read: readDockerfile });
+  for (const file of dockerfilePlaces(root)) {
+    targets.push(...targetAt(file, followInside(root, file), readDockerfile));
   }
 
   for (const file of workflowFiles(root)) {
-    targets.push({ file, read: readWorkflow });
+    targets.push({ file, source: fs.realpathSync.native(file), read: readWorkflow });
   }
 
   return targets.sort((a, b) => a.file.localeCompare(b.file));
@@ -230,7 +244,7 @@ export function targetFiles(root: string): PinTarget[] {
 export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
   const refs = new Map<string, ImageRef>();
   for (const target of targets) {
-    const { matches, brokenAt } = target.read(fs.readFileSync(target.file, "utf8"));
+    const { matches, brokenAt } = target.read(fs.readFileSync(target.source, "utf8"));
     if (brokenAt !== undefined) {
       throw new Error(`${target.file}:${brokenAt}: YAML として読めないため、参照を集められません`);
     }
@@ -319,21 +333,36 @@ function readYamlReferences(
 }
 
 /**
- * `docker/<用途>/Dockerfile` を集める。
+ * たどった先がファイルなら、固定対象にする。
+ *
+ * @param file - 置かれているパス
+ * @param followed - リンクをたどった先。何も置かれていなければ `undefined`
+ * @param read - 内容の読み方
+ * @returns 固定対象。ファイルでなければ空
+ */
+function targetAt(
+  file: string,
+  followed: FollowedPlace | undefined,
+  read: PinTarget["read"],
+): PinTarget[] {
+  return followed?.isFile === true ? [{ file, source: followed.path, read }] : [];
+}
+
+/**
+ * Dockerfile を置ける場所 `docker/<用途>/Dockerfile` を並べる。
  *
  * @param root - リポジトリのルート
- * @returns Dockerfile のパス
- * @throws リンクが、たどれないか、リポジトリの外のファイルを指すとき
+ * @returns Dockerfile を置けるパス。実際に在るとは限らない
+ * @throws リンクが、たどれないか、リポジトリの外を指すとき
  */
-function dockerfiles(root: string): string[] {
+function dockerfilePlaces(root: string): string[] {
   const dir = path.join(root, DOCKER_DIR);
-  if (followedStats(dir) === undefined) return [];
+  if (followInside(root, dir) === undefined) return [];
 
   return readDirOrEmpty(dir)
     .map((entry) => path.join(dir, entry.name))
-    .filter((place) => followedStats(place)?.isDirectory() === true)
-    .map((place) => path.join(place, DOCKERFILE))
-    .filter((file) => isFileInside(root, file));
+    .filter((place) => followInside(root, place)?.isDirectory === true)
+    .map((place) => path.join(place, DOCKERFILE));
 }
 
 /**

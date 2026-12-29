@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { lineNumberAt, readReferences, rewriteMatches } from "./yaml-references";
+import type { YamlValue } from "./yaml-values";
 
 /** `uses: <値>` の行を捕まえる。 */
 const pattern = (): RegExp => /^([ \t]*uses: )(\S+)$/gm;
@@ -8,16 +9,15 @@ const pattern = (): RegExp => /^([ \t]*uses: )(\S+)$/gm;
 /** 一致した値をそのまま返す。 */
 const textOf = (match: RegExpExecArray): string | undefined => match[2];
 
+/** 参照 1 件を組む。行番号は突き合わせに使わない。 */
+const at = (offset: number, value: string | undefined): YamlValue => ({ line: 1, offset, value });
+
 describe("readReferences", () => {
   // ----- 正常系 -----
-  it("同じ行に同じ値の参照がある一致だけを、書かれた順に読む", () => {
+  it("範囲の中に同じ値の参照がある一致だけを、書かれた順に読む", () => {
     const data = "uses: a\nuses: b\nuses: c\n";
-    const references = [
-      { line: 3, value: "c" },
-      { line: 1, value: "a" },
-    ];
 
-    const { read, unread } = readReferences(data, pattern(), references, textOf);
+    const { read, unread } = readReferences(data, pattern(), [at(16, "c"), at(0, "a")], textOf);
 
     expect(read.map(({ index, 2: value }) => [index, value])).toEqual([
       [0, "a"],
@@ -26,27 +26,29 @@ describe("readReferences", () => {
     expect(unread).toEqual([]);
   });
 
+  it("字下げのある一致も、キーの位置で読む", () => {
+    expect(readReferences("  uses: a\n", pattern(), [at(2, "a")], textOf).read).toHaveLength(1);
+  });
+
   it("参照が無ければ、一致があっても何も読まない", () => {
     expect(readReferences("uses: a\n", pattern(), [], textOf)).toEqual({ read: [], unread: [] });
   });
 
   // ----- 異常系 -----
   it.each([
-    ["値が違う", { line: 1, value: "b" }],
-    ["行が違う", { line: 2, value: "a" }],
-    ["値を読めない", { line: 1, value: undefined }],
+    ["値が違う", at(8, "b")],
+    ["一致より前にある", at(7, "a")],
+    ["一致より後ろにある", at(15, "a")],
+    ["値を読めない", at(8, undefined)],
   ])("%s参照は、読めていない側に挙げ、一致も読まない", (_, reference) => {
-    expect(readReferences("uses: a\n", pattern(), [reference], textOf)).toEqual({
+    expect(readReferences("name: x\nuses: a\n", pattern(), [reference], textOf)).toEqual({
       read: [],
       unread: [reference],
     });
   });
 
-  it("固定できない値の一致は、同じ行に参照があっても読まない", () => {
-    const references = [
-      { line: 1, value: "a" },
-      { line: 1, value: undefined },
-    ];
+  it("固定できない値の一致は、同じ場所に参照があっても読まない", () => {
+    const references = [at(0, "a"), at(0, undefined)];
 
     expect(readReferences("uses: a\n", pattern(), references, () => undefined)).toEqual({
       read: [],

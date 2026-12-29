@@ -12,12 +12,15 @@ import {
   isSeq,
   LineCounter,
   parseDocument,
+  visit,
 } from "yaml";
 
 /** あるキーに書かれた値 1 つ。 */
 export type YamlValue = {
   /** キーのある行（1 始まり）。 */
   readonly line: number;
+  /** キーが始まる文字位置（0 始まり）。 */
+  readonly offset: number;
   /** 値。文字列として読めなければ `undefined` */
   readonly value: string | undefined;
 };
@@ -31,9 +34,20 @@ export type YamlValue = {
  * @throws ノードが、読んだ文書の中に位置を持たないとき
  */
 export function lineOfNode(lineCounter: LineCounter, node: unknown): number {
+  return lineCounter.linePos(offsetOfNode(node)).line;
+}
+
+/**
+ * ノードが始まる文字位置を返す。
+ *
+ * @param node - 位置を知りたいノード
+ * @returns 文字位置（0 始まり）
+ * @throws ノードが、読んだ文書の中に位置を持たないとき
+ */
+function offsetOfNode(node: unknown): number {
   if (!isNode(node) || node.range == null) throw new Error("YAML のノードが位置を持ちません");
 
-  return lineCounter.linePos(node.range[0]).line;
+  return node.range[0];
 }
 
 /** どのキーを、どこを除いて集めるか。 */
@@ -42,8 +56,8 @@ export type YamlQuery = {
   readonly key: string;
   /** 中のキーを利用者が決めるマッピングのキーか。その中は見ない。 */
   readonly freeForm: (name: string) => boolean;
-  /** 直下のキーが利用者の付けた名前になるマッピングのキー。`freeForm` と同じ名前でも中を見る。 */
-  readonly named: string;
+  /** 直下のキーが利用者の付けた名前になるマッピングのキーか。`freeForm` と同じ名前でも中を見る。 */
+  readonly named: (name: string) => boolean;
 };
 
 /** 別の場所のマッピングを、その場へ取り込むキー。 */
@@ -61,8 +75,8 @@ type Place = {
  *
  * @remarks
  * YAML として読めなければ、その位置を値の読めない 1 件として返します。0 件に寄せると、壊れた定義が
- * 「参照なし」として通ります。値がマッピングや並びなら、キーは利用者が付けた名前（job や input の
- * 名前）なので値には数えず、中を見ます。
+ * 「参照なし」として通ります。文字列でない値も、読めない値として返します。ただし `named` の直下で
+ * 値がマッピングや並びなら、キーは利用者が付けた名前なので値には数えず、中だけを見ます。
  *
  * alias と `<<` は、使われた場所でたどります。`freeForm` の中に置かれた定義も、外から取り込まれれば
  * 参照になるためです。
@@ -72,9 +86,11 @@ type Place = {
  * @returns 値。行の順
  */
 export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
-  const { doc, lineCounter, errorLine } = readYaml(source);
+  const { doc, lineCounter, errorAt } = readYaml(source);
 
-  if (errorLine !== undefined) return [{ line: errorLine, value: undefined }];
+  if (errorAt !== undefined) {
+    return [{ line: lineCounter.linePos(errorAt).line, offset: errorAt, value: undefined }];
+  }
 
   const values = new Map<unknown, YamlValue>();
   const seen = { named: new Set<unknown>(), plain: new Set<unknown>() };
@@ -88,8 +104,12 @@ export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
 
     visited.add(node);
 
-    for (const [key, target] of pairsNamed(doc, node, query.key)) {
-      values.set(key, { line: lineOfNode(lineCounter, key), value: textOf(target) });
+    for (const [key, target] of pairsNamed(doc, { node, named: place.named }, query.key)) {
+      values.set(key, {
+        line: lineOfNode(lineCounter, key),
+        offset: offsetOfNode(key),
+        value: textOf(target),
+      });
     }
     places.push(...placesUnder(doc, { node, named: place.named }, query));
   }
@@ -98,52 +118,79 @@ export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
 }
 
 /**
- * YAML として読めない行を返す。
+ * YAML として読めない行を返す。指す先の無い alias も、読めないものに数える。
  *
  * @param source - YAML の本文
  * @returns 行番号（1 始まり）。読めれば `undefined`
  */
 export function yamlErrorLine(source: string): number | undefined {
-  return readYaml(source).errorLine;
+  const { lineCounter, errorAt } = readYaml(source);
+
+  return errorAt === undefined ? undefined : lineCounter.linePos(errorAt).line;
 }
 
 /**
  * YAML を、行番号を引ける形で読む。
  *
  * @param source - YAML の本文
- * @returns 文書と行数え器、最初に読めなかった行
+ * @returns 文書と行数え器、最初に読めなかった文字位置
  */
 function readYaml(source: string): {
   doc: Document;
   lineCounter: LineCounter;
-  errorLine: number | undefined;
+  errorAt: number | undefined;
 } {
   const lineCounter = new LineCounter();
   const doc = parseDocument(source, { lineCounter });
   const [parseError] = doc.errors;
 
-  return {
-    doc,
-    lineCounter,
-    errorLine: parseError === undefined ? undefined : lineCounter.linePos(parseError.pos[0]).line,
-  };
+  return { doc, lineCounter, errorAt: parseError?.pos[0] ?? unresolvedAliasAt(doc) };
 }
 
 /**
- * マッピングの直下から、名前が合い、値がマッピングでも並びでもない組を取り出す。
+ * 指す先の無い alias のうち、最初のものの位置を返す。
+ *
+ * @remarks
+ * 指す先の無い alias は構文の誤りに数えられませんが、値へ直せないので、読む側はその定義を使えません。
+ *
+ * @param doc - 読んだ文書
+ * @returns 文字位置（0 始まり）。無ければ `undefined`
+ */
+function unresolvedAliasAt(doc: Document): number | undefined {
+  let at: number | undefined;
+
+  visit(doc, {
+    Alias: (_, alias) => {
+      if (alias.resolve(doc) !== undefined) return undefined;
+
+      at = offsetOfNode(alias);
+
+      return visit.BREAK;
+    },
+  });
+
+  return at;
+}
+
+/**
+ * マッピングの直下から、名前が合う組を取り出す。利用者が付けた名前は除く。
  *
  * @param doc - node を持つ定義
- * @param node - 見る node
+ * @param place - 見る場所
  * @param name - 合わせる名前
  * @returns キーと、alias をたどった値
  */
-function pairsNamed(doc: Document, node: unknown, name: string): (readonly [unknown, unknown])[] {
+function pairsNamed(
+  doc: Document,
+  { node, named }: Place,
+  name: string,
+): (readonly [unknown, unknown])[] {
   if (!isMap(node)) return [];
 
   return node.items
     .filter(({ key }) => keyName(resolveAlias(doc, key)) === name)
     .map(({ key, value }) => [key, resolveAlias(doc, value)] as const)
-    .filter(([, value]) => !isCollection(value));
+    .filter(([, value]) => !named || !isCollection(value));
 }
 
 /**
@@ -163,7 +210,7 @@ function placesUnder(doc: Document, { node, named }: Place, query: YamlQuery): P
     .filter(({ name }) => named || !query.freeForm(name))
     .map(({ name, node: child }) => ({
       node: child,
-      named: name === MERGE_KEY ? named : name === query.named,
+      named: name === MERGE_KEY ? named : query.named(name),
     }));
 }
 

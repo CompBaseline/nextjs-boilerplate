@@ -214,6 +214,19 @@ describe("targetFiles", () => {
     },
   );
 
+  it.each(["docker", "docker/tools", "docker/tools/Dockerfile", "docker-compose.dev-tools.yml"])(
+    "リポジトリの外を指すリンクの %s を、対象なしにせず落とす",
+    (place) => {
+      mkdirSync(join(root, "repo", place, ".."), { recursive: true });
+      mkdirSync(join(root, "outside"));
+      symlinkSync(join(root, "outside"), join(root, "repo", place));
+
+      expect(() => targetFiles(join(root, "repo"))).toThrow(
+        `${join(root, "repo", place)}: リンクの先がリポジトリの外`,
+      );
+    },
+  );
+
   it("ディレクトリが無ければ空を返す", () => {
     expect(targetFiles(join(root, "不在"))).toEqual([]);
   });
@@ -346,15 +359,16 @@ describe("collectRefs", () => {
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual([]);
   });
 
-  it.each(["docker-compose.dev-tools.yml", ".github/workflows/test.yaml"])(
-    "YAML として読めない %s を、場所を添えて落とす",
-    (place) => {
-      write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
-      const file = write(place, "a: [\n");
+  it.each([
+    ["構文が誤っている compose", "docker-compose.dev-tools.yml", "a: 1\nb: [", 2],
+    ["構文が誤っている workflow", ".github/workflows/test.yaml", "a: 1\nb: [", 2],
+    ["指す先の無い alias がある compose", "docker-compose.dev-tools.yml", "a: 1\nb: *c\n", 2],
+  ])("%sを、場所を添えて落とす", (_, place, source, line) => {
+    write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
+    const file = write(place, source);
 
-      expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: YAML として読めない`);
-    },
-  );
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:${line}: YAML として読めない`);
+  });
 
   it("書き換えられない書き方は、落とさずに集めない", () => {
     write("docker-compose.dev-tools.yml", 'services:\n  a:\n    image: "alpine:3.24"\n');
@@ -490,6 +504,24 @@ describe("unparsedReferences", () => {
 
     expect(unparsedLines("services:\n  a:\n    image: 'alpine:3.24'\n", target())).toEqual([3]);
   });
+
+  it.each([
+    ["並び", "image: [alpine:3.24]", 3],
+    ["マッピング", "image: { a: alpine }", 3],
+  ])("値が%sの compose の image を取りこぼしとして報告する", (_, image, line) => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines(`services:\n  a:\n    ${image}\n`, target())).toEqual([line]);
+  });
+
+  it.each(["services", "depends_on", "networks", "volumes", "configs", "secrets", "models"])(
+    "compose の %s の直下に付けた image という名前を、参照として数えない",
+    (key) => {
+      write("docker-compose.dev-tools.yml", "");
+
+      expect(unparsedLines(`${key}:\n  image: {}\n`, target())).toEqual([]);
+    },
+  );
 
   it("リストの記号と別の行に書いた uses: docker:// を報告しない", () => {
     write(".github/workflows/test.yaml", "");
@@ -673,6 +705,7 @@ describe("unparsedReferences", () => {
     const at = (line: number) => ({ line, advice: undefined });
     const unordered: PinTarget = {
       file: "",
+      source: "",
       read: () => ({ matches: [], unparsed: [at(3), at(1), at(3)], brokenAt: undefined }),
     };
 

@@ -6,9 +6,9 @@ import type { YamlValue } from "./yaml-values.js";
 
 /** 突き合わせた結果。 */
 export type ReferenceReading = {
-  /** パターンの一致のうち、同じ行に同じ値の参照があるもの。書かれた順。 */
+  /** パターンの一致のうち、その範囲に同じ値の参照が書かれているもの。書かれた順。 */
   readonly read: readonly RegExpExecArray[];
-  /** 参照のうち、パターンが同じ行から同じ値を読めていないもの。 */
+  /** 参照のうち、パターンが同じ場所から同じ値を読めていないもの。 */
   readonly unread: readonly YamlValue[];
 };
 
@@ -27,18 +27,29 @@ export function readReferences(
   references: readonly YamlValue[],
   textOf: (match: RegExpExecArray) => string | undefined,
 ): ReferenceReading {
-  const written = new Set(references.map(({ line, value }) => placeOf(line, value)));
-  const found = [...data.matchAll(pattern)].map((match) => ({
-    match,
-    place: placeOf(lineNumberAt(data, match.index), textOf(match)),
-  }));
-  const read = found.filter(({ place }) => place !== undefined && written.has(place));
-  const readPlaces = new Set(read.map(({ place }) => place));
+  const used = new Set<YamlValue>();
+  const read = [...data.matchAll(pattern)].filter((match) => {
+    const text = textOf(match);
+    const reference = references.find(
+      ({ offset, value }) => value !== undefined && value === text && isWithin(match, offset),
+    );
+    if (reference !== undefined) used.add(reference);
 
-  return {
-    read: read.map(({ match }) => match),
-    unread: references.filter(({ line, value }) => !readPlaces.has(placeOf(line, value))),
-  };
+    return reference !== undefined;
+  });
+
+  return { read, unread: references.filter((reference) => !used.has(reference)) };
+}
+
+/**
+ * 文字位置が、一致した範囲の中にあるか。
+ *
+ * @param match - 一致
+ * @param offset - 文字位置
+ * @returns 中にあれば真
+ */
+function isWithin(match: RegExpExecArray, offset: number): boolean {
+  return match.index <= offset && offset < match.index + match[0].length;
 }
 
 /**
@@ -74,15 +85,4 @@ export function rewriteMatches(
  */
 export function lineNumberAt(data: string, index: number): number {
   return data.slice(0, index).split("\n").length;
-}
-
-/**
- * 行と値の組を、比べられる 1 つの文字列にする。
- *
- * @param line - 行番号
- * @param value - 値
- * @returns 行と値の組。値が無ければ `undefined`
- */
-function placeOf(line: number, value: string | undefined): string | undefined {
-  return value === undefined ? undefined : `${line}:${value}`;
 }

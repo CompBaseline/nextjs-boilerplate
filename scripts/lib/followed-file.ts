@@ -1,4 +1,4 @@
-// リンクをたどった先が、リポジトリの中のファイルかを確かめる。
+// リンクをたどった先を決め、リポジトリの中にあることを確かめる。
 //
 // 固定の対象は、リンクで置かれていても中身が使われる。たどれないリンクや外を指すリンクを「対象なし」に
 // 寄せると、検査から外れたまま緑になる。
@@ -6,41 +6,54 @@ import fs from "node:fs";
 
 import { isOutsideRoot } from "./path-containment.js";
 
+/** リンクをたどった先。 */
+export type FollowedPlace = {
+  /** たどり終えた絶対パス。読み書きには、確かめる前のパスでなくこちらを使う。 */
+  readonly path: string;
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+};
+
 /**
- * リンクをたどった先の種類を返す。
+ * リンクをたどり、リポジトリの中にある行き先を返す。
  *
+ * @remarks
+ * 行き先は OS に決めさせます。`fs.realpathSync` は `..` をリンクより先に畳むことがあり、読み書きが
+ * 実際に届くファイルと違う場所を返しうるためです。
+ *
+ * @param root - リポジトリのルート
  * @param place - 調べるパス
- * @returns たどった先の種類。パスに何も置かれていなければ `undefined`
- * @throws リンクが切れているか、輪になっているとき
+ * @returns 行き先。パスに何も置かれていなければ `undefined`
+ * @throws リンクをたどれないか、行き先がリポジトリの外にあるとき
  */
-export function followedStats(place: string): fs.Stats | undefined {
+export function followInside(root: string, place: string): FollowedPlace | undefined {
   if (fs.lstatSync(place, { throwIfNoEntry: false }) === undefined) return undefined;
 
+  const target = realPathOf(place);
+  if (isOutsideRoot(fs.realpathSync.native(root), target)) {
+    throw new Error(
+      `${place}: リンクの先がリポジトリの外にあります。リポジトリの中に置いてください`,
+    );
+  }
+
+  const stats = fs.statSync(target);
+
+  return { path: target, isFile: stats.isFile(), isDirectory: stats.isDirectory() };
+}
+
+/**
+ * OS がたどる行き先を返す。
+ *
+ * @param place - たどるパス
+ * @returns 行き先の絶対パス
+ * @throws リンクが切れているか、輪になっているなど、行き先を決められないとき
+ */
+function realPathOf(place: string): string {
   try {
-    return fs.statSync(place);
+    return fs.realpathSync.native(place);
   } catch (e) {
     throw new Error(`${place}: リンクの先をたどれません。リンクを直すか、外してください`, {
       cause: e,
     });
   }
-}
-
-/**
- * リンクをたどった先が、リポジトリの中のファイルか。
- *
- * @param root - リポジトリのルート
- * @param place - 調べるパス
- * @returns 中のファイルなら真。何も置かれていないか、ファイルでなければ偽
- * @throws リンクの先をたどれないか、たどった先のファイルがリポジトリの外にあるとき
- */
-export function isFileInside(root: string, place: string): boolean {
-  if (followedStats(place)?.isFile() !== true) return false;
-
-  if (isOutsideRoot(fs.realpathSync(root), fs.realpathSync(place))) {
-    throw new Error(
-      `${place}: リンクの先がリポジトリの外にあります。ファイルをリポジトリの中に置いてください`,
-    );
-  }
-
-  return true;
 }
