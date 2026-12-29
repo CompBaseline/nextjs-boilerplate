@@ -55,7 +55,7 @@ const COMMENT =
  * 関数呼び出し（空白や `,` を含む）は当たりません。`$$` を 1 組として読み飛ばすのは、`$$(cmd)` と
  * `$${NAME}` が make の展開ではなく**シェルの書き方**だからです。
  */
-const EXPANSION = /(?<!\$)(?:\$\$)*\$(?:\(([A-Za-z_]\w*)\)|\{([A-Za-z_]\w*)\})/g;
+const EXPANSION = /(?<=(?<!\$)(?:\$\$)*\$[({])[A-Za-z_]\w*(?=[)}])/g;
 
 /**
  * リテラルだけで絞る `filter`。ここに渡った値は候補のどれかか空にしかならない。
@@ -101,7 +101,7 @@ export interface BareExpansion {
 function expansionsIn(text: string): string[] {
   const kept = text.replace(BOUNDED_FILTER, "").replace(IF_CONDITION, "$(if ,");
 
-  return [...kept.matchAll(EXPANSION)].flatMap(([, round, curly]) => round ?? curly ?? []);
+  return [...kept.matchAll(EXPANSION)].map(([name]) => name);
 }
 
 /**
