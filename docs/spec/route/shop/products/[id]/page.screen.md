@@ -78,6 +78,8 @@ and only the inquiry number reaches the boundary, so the classification cannot b
 The not-found screen does not say "because it is unpublished." The contract's decision to keep existence secret would be overturned by the screen's
 text.
 
+**When the outcome of adding to the cart is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
+
 ## Related
 
 - Implementation `src/features/products/` — [README](../../../../../../src/features/products/README.md)

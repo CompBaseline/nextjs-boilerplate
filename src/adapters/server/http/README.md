@@ -30,6 +30,8 @@ are added here, only those modules go back to `integration`.
 | [`request.ts`](request.ts) | `integration` | Calls the external API. Also holds the header name that carries the idempotency key |
 | [`user-scoped-client.ts`](user-scoped-client.ts) | `integration` | The connection points for what is tied to a principal, one for reading and one for writing over the same client. The only place the credential getter and the check of who opened the screen are passed |
 | [`retry-policy.ts`](retry-policy.ts) | `unit` | Decides from the status whether to retry, how an attempt is counted, and whether it left the outcome open |
+| [`submission-tally.ts`](submission-tally.ts) | `unit` | Concludes from the attempts of one submission whether it was sent, refused, completed, or left open |
+| [`unsent-failure.ts`](unsent-failure.ts) | `unit` | The result for a failure before a keyed request was sent: the message without a `kind`, with the cause logged |
 | [`search-params.ts`](search-params.ts) | `unit` | Maps a query to raw values |
 | [`circuit-breaker.ts`](circuit-breaker.ts) | `unit` | Cuts off a target by failure rate. The caller passes the clock |
 | [`retry-budget.ts`](retry-budget.ts) | `unit` | The retry budget. No retries once it is used up |

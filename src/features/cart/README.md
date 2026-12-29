@@ -130,7 +130,7 @@ going back to look for products (`products`). Both are route identifiers their o
 | `setCartItemQuantityAction` | `actions.ts` | `CartActionState` | `revalidatePath` | Shown next to that operation |
 | `removeCartItemAction` | `actions.ts` | `CartActionState` | Same as above. The undo guidance goes where the vanished row was | Same as above |
 | `clearCartAction` | `actions.ts` | `CartActionState` | Same as above | Same as above |
-| `addToCartAction` | `facade/add-to-cart/` | `ActionState<void>` | Same as above. Opens the contents | Same as above |
+| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | Same as above. Opens the contents | Same as above |
 
 **Only `addToCartAction` lives elsewhere.** Other features call it, and a facade section cannot reference the
 feature's internals (`features-facade` in `architecture.ts`), so the Action is also placed inside the section.

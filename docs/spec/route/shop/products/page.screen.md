@@ -180,6 +180,8 @@ carried over** — there is one inquiry per user, and it has no per-product thre
 the neighboring values would all move with it. That it is sending is shown by swapping the glyph, and conveyed to assistive technology by the operation's own
 name.
 
+**When the outcome of adding to the cart is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
+
 **The number loaded and the total count are shown.** Showing only the number loaded in the form "N of the whole" would read as knowing a number
 that is actually unknown. The count and the loading status are announced separately (combining them into one
 sentence would re-read the count on every load).

@@ -39,6 +39,8 @@ persists until the next submission, so keeping it shown makes a fix look unfixed
 
 **Only when the versions disagree, attach a link to reload.**
 
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed.
+
 ## Content When Opened
 
 **Each field holds the saved content.** Images too: the saved ones are listed in the selection.

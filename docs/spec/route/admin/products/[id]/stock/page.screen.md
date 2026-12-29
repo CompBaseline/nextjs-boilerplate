@@ -47,6 +47,8 @@ next to the field says.
 
 **A failure of the submission itself appears at the top of the form.** There is nothing in the input to fix.
 
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
+
 **Once the input is corrected, the previous result is cleared.** The result persists until the next submission, so keeping it shown
 makes a fix look unfixed. **If resent after being cleared, it appears again.**
 
