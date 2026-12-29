@@ -127,7 +127,7 @@ trace のエンドポイントはさらに 2 つを持つ。**`service.name` の
 
 **Web Vitals** は `next/web-vitals` の `useReportWebVitals` で拾い、`/api/telemetry` へ送り、サーバー側で**指標ごとのヒストグラム**（`browser.web_vital.lcp` など）に記録する。属性は `http.route` と `browser.web_vital.rating` / `browser.web_vital.navigation_type` の 3 つだけである。event ではなく metric なのは、event で出すと 1 レコードごとに中継の POST の span が付き、測定が起きていない要求と親子になるからである。この報告は `traceparent` を持たない —— metric は trace を持てない。
 
-`http.route` には 1 件ぶんのパスではなく **route の型**（`/docs/[slug]`）を載せる。復元はブラウザー側の `toRoutePattern(usePathname(), useParams())` が行う。載せるのは**読み込みが始まった route** で、client 遷移で route が変わっても報告時点の route ではない（CLS / INP は離脱までの累積で、読み込みに紐づく）。
+`http.route` には 1 件ぶんのパスではなく **route の型**（`/docs/[slug]`）を載せる。復元はブラウザー側の `toRoutePattern(usePathname(), useParams())` が行う。載せるのは**読み込みが始まった route** で、client 遷移で route が変わっても報告時点の route ではない（CLS / INP は離脱までの累積で、読み込みに紐づく）。client 遷移を 1 回ずつ測るブラウザーでは、`navigation_type` が `soft-navigation` の測定に**その遷移先の route** を載せる。次の遷移の後に届くことがあるので、route は測定が持つ URL から引く。引けない測定は送らない。
 
 刻みは指標ごとに持つ。時間の指標はミリ秒の並び、`CLS` は 0〜1 の並びで、デフォルトの刻みに任せると `CLS` が最初の 1 区間へ全部入って百分位が内挿だけで決まる。
 
