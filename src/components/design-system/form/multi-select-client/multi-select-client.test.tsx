@@ -220,7 +220,7 @@ describe("MultiSelectClient", () => {
     const surface = screen.getByRole("dialog", { name: "タグ" });
 
     expect(surface).not.toHaveTextContent("選べる候補がありません");
-    expect(surface).not.toHaveAccessibleDescription();
+    expect(surface).not.toHaveAttribute("aria-describedby");
   });
 
   it("無効なら開かない", async () => {
