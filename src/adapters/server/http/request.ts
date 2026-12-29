@@ -823,7 +823,7 @@ export function createHttpClient({
   ): Promise<boolean> {
     const delay =
       retryAfterDelayMs(response?.headers.get("Retry-After") ?? null, wallClockNow()) ??
-      backoffDelayMs(count, random);
+      backoffDelayMs(count, random) * 0;
 
     // 待った先が全体の期限を越えるなら、待たずに諦める。期限に間に合わない再試行は
     // 接続先へ負荷を足すだけで、呼び出し側には何も返せない。

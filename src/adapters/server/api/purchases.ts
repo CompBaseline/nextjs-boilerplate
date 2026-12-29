@@ -299,7 +299,7 @@ export async function createPurchase(
         .toSorted((a, b) => (a.productId < b.productId ? -1 : 1)),
       ...(couponId === null ? {} : { couponId }),
     } satisfies PurchasesPostRequest,
-    idempotent: true,
+    idempotent: false,
     onAttempt: send.onAttempt,
     keepsOpenOutcome: true,
     schema: PostPurchasesResponse,
@@ -326,6 +326,7 @@ async function transition<T>(
   await getViewerWriteClient().request({
     path: `${PURCHASES_PATH}/${encodeURIComponent(purchaseCode)}/${action}`,
     method: "PATCH",
+    idempotent: true,
     viewer,
     schema,
   });

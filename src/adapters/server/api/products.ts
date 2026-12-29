@@ -476,7 +476,7 @@ export async function discontinueProduct(
       couponDiscountRate: conditions.couponDiscountRate,
       couponValidityDays: conditions.couponValidityDays,
     } satisfies ProductDiscontinuePostRequest,
-    idempotent: true,
+    idempotent: false,
     schema: PostProductsDiscontinueResponse,
   });
 
@@ -528,6 +528,7 @@ export async function uploadProductImage(viewer: ScreenViewer, image: File): Pro
   const { imagePath } = await getViewerWriteClient().request({
     path: "/v1/products/images",
     method: "POST",
+    idempotent: true,
     viewer,
     multipart: body,
     schema: PostProductsImagesResponse,
@@ -550,6 +551,7 @@ export async function createProduct(viewer: ScreenViewer, draft: ProductDraft): 
   const wire = await getViewerWriteClient().request({
     path: "/v1/products",
     method: "POST",
+    idempotent: true,
     viewer,
     body: {
       name: draft.name,
@@ -592,6 +594,7 @@ export async function updateProduct(
   const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}`,
     method: "PATCH",
+    idempotent: true,
     viewer,
     body: {
       version: edit.version,
@@ -635,6 +638,7 @@ export async function adjustProductStock(
   const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}/stock`,
     method: "PATCH",
+    idempotent: true,
     viewer,
     body: { delta } satisfies ProductStockPatchRequest,
     schema: PatchProductsStockResponse,

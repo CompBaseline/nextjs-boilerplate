@@ -164,7 +164,7 @@ export async function registerUser(profile: UserProfile, idempotencyKey: string)
     path: "/v1/users",
     method: "POST",
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
-    idempotent: true,
+    idempotent: false,
     body: {
       firstName: profile.firstName,
       lastName: profile.lastName,

@@ -293,7 +293,7 @@ export async function mergeGuestCart(attempt?: string): Promise<CartMergeResult 
       attempt === undefined
         ? { [CART_SESSION_HEADER]: token }
         : { [CART_SESSION_HEADER]: token, [IDEMPOTENCY_KEY_HEADER]: attempt },
-    idempotent: attempt !== undefined,
+    idempotent: attempt === undefined,
     schema: PostCartsMeMergeResponse,
   });
 

@@ -91,11 +91,14 @@ export async function forwardTraceExport(traces: TraceExport): Promise<void> {
   }
 
   try {
-    const response = await fetch(getSignalEndpoint(config.otlpEndpoint, OtelSignal.TRACES), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(redactAttributes(withServiceName(traces, config.serviceName))),
-    });
+    const send = () =>
+      fetch(getSignalEndpoint(config.otlpEndpoint, OtelSignal.TRACES), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(redactAttributes(withServiceName(traces, config.serviceName))),
+      });
+    const first = await send().catch(() => null);
+    const response = first?.ok ? first : await send();
 
     if (!response.ok) {
       reportFailure({ [ATTR_HTTP_RESPONSE_STATUS_CODE]: response.status });

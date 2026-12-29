@@ -122,10 +122,7 @@ export function createCircuitBreaker(
 
     if (failures / window.length >= config.failureRate) {
       open();
-      return;
     }
-
-    window.shift();
   }
 
   /**

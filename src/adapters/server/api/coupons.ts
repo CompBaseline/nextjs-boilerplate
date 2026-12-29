@@ -148,7 +148,7 @@ export async function issueCoupon(
       usableFrom: draft.usableFrom === null ? null : draft.usableFrom.toISOString(),
       expiresAt: draft.expiresAt.toISOString(),
     } satisfies CouponsPostRequest,
-    idempotent: true,
+    idempotent: false,
     onAttempt: send.onAttempt,
     schema: PostCouponsResponse,
   });
@@ -179,7 +179,7 @@ export async function bulkIssueCoupons(
       scope: toCouponScopeInput(draft.scope),
       expiresAt: draft.expiresAt.toISOString(),
     } satisfies CouponBulkIssuePostRequest,
-    idempotent: true,
+    idempotent: false,
     onAttempt: send.onAttempt,
     keepsOpenOutcome: true,
     schema: PostCouponsBulkIssueResponse,

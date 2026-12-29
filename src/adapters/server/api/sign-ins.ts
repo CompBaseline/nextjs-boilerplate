@@ -18,6 +18,7 @@ export function startSignIn(attemptId: string, loginId: string, password: string
   const body = PostSignInsBody.parse({ attemptId, loginId, password });
   return getSignInClient().request({
     method: "POST",
+    idempotent: true,
     path: "/v1/sign-ins",
     body,
     schema: PostSignInsResponse,
@@ -34,6 +35,7 @@ export function continueSignIn(attemptId: string, continuation: string, code: st
   const body = PostSignInChallengesBody.parse({ attemptId, continuation, challenge: "totp", code });
   return getSignInClient().request({
     method: "POST",
+    idempotent: true,
     path: "/v1/sign-ins/challenges",
     body,
     schema: PostSignInChallengesResponse,

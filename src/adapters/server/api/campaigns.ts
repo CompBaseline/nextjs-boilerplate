@@ -123,7 +123,7 @@ export async function suspendCampaign(
     method: "POST",
     viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
-    idempotent: true,
+    idempotent: false,
     schema: PostCampaignsSuspendResponse,
   });
 }
@@ -149,7 +149,7 @@ export async function claimCampaignCoupon(code: string, send: RecordedSend): Pro
     viewer: send.viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: send.idempotencyKey },
     body: { code } satisfies CampaignClaimsPostRequest,
-    idempotent: true,
+    idempotent: false,
     onAttempt: send.onAttempt,
     schema: PostCampaignsClaimsResponse,
   });
@@ -190,7 +190,7 @@ export async function createCampaign(
       totalLimit: draft.totalLimit,
       perUserLimit: draft.perUserLimit,
     } satisfies CampaignsPostRequest,
-    idempotent: true,
+    idempotent: false,
     keepsOpenOutcome: true,
     schema: PostCampaignsResponse,
   });

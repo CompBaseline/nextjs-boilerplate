@@ -127,7 +127,7 @@ export async function postMyInquiryMessage(
     viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
-    idempotent: true,
+    idempotent: false,
     schema: PostInquiriesMeMessagesResponse,
   });
 
@@ -191,7 +191,7 @@ export async function postInquiryReply(
     viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
-    idempotent: true,
+    idempotent: false,
     schema: PostInquiriesDetailMessagesResponse,
   });
 

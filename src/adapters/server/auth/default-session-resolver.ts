@@ -212,6 +212,7 @@ export function createDefaultSessionResolver(deps: DefaultSessionResolverDeps): 
       const tokens = await client.request({
         path: tokenEndpoint,
         method: "POST",
+        idempotent: true,
         form: {
           grant_type: "authorization_code",
           code,

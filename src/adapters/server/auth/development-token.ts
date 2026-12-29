@@ -86,6 +86,7 @@ export async function issueDevelopmentAccessToken(input: {
     .request({
       path: tokenEndpoint,
       method: "POST",
+      idempotent: true,
       form: {
         grant_type: "password",
         client_id: clientId,

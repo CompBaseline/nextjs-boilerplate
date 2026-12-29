@@ -99,6 +99,7 @@ export async function issueMyInquiryStreamConnection(
   const wire = await getViewerWriteClient().request({
     path: MY_TICKET_PATH,
     method: "POST",
+    idempotent: true,
     viewer,
     schema: PostInquiriesMeStreamTicketResponse,
   });
@@ -120,6 +121,7 @@ export async function issueInquiryFeedStreamConnection(
   const wire = await getViewerWriteClient().request({
     path: FEED_TICKET_PATH,
     method: "POST",
+    idempotent: true,
     viewer,
     schema: PostInquiriesFeedStreamTicketResponse,
   });
