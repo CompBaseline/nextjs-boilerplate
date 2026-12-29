@@ -7,7 +7,7 @@ import { keysOf, namesOf, referenceIn, type YamlShape } from "./yaml-shapes.js";
 import type { YamlQuery } from "./yaml-values.js";
 
 /** 参照を書ける場所ごとの、中身の形。集めない場所なら `null`。 */
-export type WorkflowPlaces = {
+type WorkflowPlaces = {
   /** job と step の `uses`。 */
   readonly uses: YamlShape | null;
   /** job の `container`。 */
