@@ -246,7 +246,7 @@ Next.js と React は、`components/` 配下のディレクトリ構造・ディ
 - 公開 API でなくても、複数ファイルが同じ UI 概念の値を使う場合は owner を一つ決めて定義し、各ファイルから参照する。native HTML 要素名など JSX／型構文そのものを表す値は直接記述してよい
 - レイヤー・目的・コンポーネント名は小文字 kebab-case にする。これは全ソースの kebab-case 規約と揃えるためであり、Next.js / React の強制ではない
 - `foundation` は個々の component ではなく、UI を横断して支える基盤の目的である。`typeset` の組版と `scrollbar` の scrollbar 表示が属し、いずれも `globals.css` から import する。**見える要素をレンダリングしない**のが共通点で、CSS だけのものと、属性を運ぶだけでレンダリングを返さない client island（`surface` のブリッジ）がある。CSS の効き方は 2 通りある。`scrollbar` のように継承プロパティを `:root` へ一度宣言して指定なしに効くものと、`typeset` のように `.typeset` を付けた範囲だけに効く opt-in のものがある。どちらかを README の冒頭で明示する
-- 複数の component が共有する hook は、**要る範囲の一番浅い共通の場所**へ置く。同じ目的の中で共有するものは目的ディレクトリの直下（`overlay/use-overlay-history.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が、`overlay/use-focus-return.ts` を `dialog` / `sheet` / `alert-dialog` が引く）、レイヤーをまたぐものは `components/` 直下（`use-latched.ts`）。README を持たないので component としては数えられない
+- 複数の component が共有する hook は、**要る範囲の一番浅い共通の場所**へ置く。同じ目的の中で共有するものは目的ディレクトリの直下（`overlay/use-overlay-history.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が、`overlay/use-focus-return.ts` を `dialog` / `sheet` / `drawer` / `alert-dialog` が引く）、レイヤーをまたぐものは `components/` 直下（`use-latched.ts`）。README を持たないので component としては数えられない
 
 ### レイヤー
 
