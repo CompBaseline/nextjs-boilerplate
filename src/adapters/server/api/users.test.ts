@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -146,6 +146,10 @@ async function loadWithFreshClient() {
 
   return import("./users");
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   getAccessToken.mockReset();
@@ -570,6 +574,22 @@ describe("registerUser", () => {
     serveStatus("post", USERS_URL, 409);
 
     expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
+  });
+
+  it("成功の応答を読めなければ、結果の分からない失敗として投げる", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("<html>", { status: 201 }));
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const error = await registerUser(profile, IDEMPOTENCY_KEY).catch((thrown: unknown) => thrown);
+
+    expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
+    expect(findAppError(error)?.cause).toStrictEqual(
+      new Error("応答を読めませんでした: /v1/users（201、SyntaxError）"),
+    );
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      USERS_URL,
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {

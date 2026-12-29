@@ -106,14 +106,32 @@ describe("parseDevSessionForm", () => {
     });
   });
 
-  it("取りに行くのに接続先が URL でなければ受け付けない", () => {
-    const result = parseDevSessionForm(formDataOf({ issueAccessToken: "on", issuerUrl: "2013" }));
+  it.each([
+    "2013",
+    "https://user:pass@idp.example.test",
+    "https://user@idp.example.test",
+    "https://:pass@idp.example.test",
+    "https://idp.example.test?tenant=demo",
+    "https://idp.example.test?",
+    "https://idp.example.test#top",
+  ])("取りに行くのに接続先が %s なら受け付けない", (issuerUrl) => {
+    const result = parseDevSessionForm(formDataOf({ issueAccessToken: "on", issuerUrl }));
 
     expect(result).toMatchObject({
       fieldErrors: { issuerUrl: ["接続先を URL で指定してください。"] },
       ok: false,
     });
   });
+
+  it.each(["http://localhost:2024", "https://idp.example.test/realms/demo/"])(
+    "取りに行く接続先が %s なら受け付ける",
+    (issuerUrl) => {
+      expect(parseDevSessionForm(formDataOf({ issueAccessToken: "on", issuerUrl }))).toMatchObject({
+        ok: true,
+        input: { issuer: issuerUrl },
+      });
+    },
+  );
 
   it("取りに行かないなら、接続先が空でも受け付ける", () => {
     expect(parseDevSessionForm(formDataOf({ issuerUrl: "" }))).toMatchObject({ ok: true });
