@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useOnVisible } from "./use-on-visible";
@@ -48,6 +49,24 @@ function BareSubject({ onVisible }: { onVisible: () => void }) {
   return <div data-testid="sentinel" ref={ref} />;
 }
 
+function CommitSubject({
+  onVisible,
+  onCommit,
+  enabled,
+}: {
+  onVisible: () => void;
+  onCommit: () => void;
+  enabled?: boolean;
+}) {
+  const ref = useOnVisible(onVisible, { enabled });
+
+  useLayoutEffect(() => {
+    onCommit();
+  }, [onCommit]);
+
+  return <div data-testid="sentinel" ref={ref} />;
+}
+
 describe("useOnVisible", () => {
   // ----- 正常系 -----
   it("渡した要素を見張る", () => {
@@ -85,12 +104,40 @@ describe("useOnVisible", () => {
     expect(second).toHaveBeenCalledOnce();
   });
 
+  it("描き直した直後に見えても、いちばん新しい処理を呼ぶ", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<CommitSubject onCommit={noop} onVisible={first} />);
+
+    rerender(
+      <CommitSubject onCommit={() => fire([{ isIntersecting: true }])} onVisible={second} />,
+    );
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+  });
+
   it("見張るのをやめた後に届いた通知では、知らせない", () => {
     const onVisible = vi.fn();
     const { unmount } = render(<Subject onVisible={onVisible} />);
 
     unmount();
     fire([{ isIntersecting: true }]);
+
+    expect(onVisible).not.toHaveBeenCalled();
+  });
+
+  it("見張らない指定に変わった直後に見えても、知らせない", () => {
+    const onVisible = vi.fn();
+    const { rerender } = render(<CommitSubject onCommit={noop} onVisible={onVisible} />);
+
+    rerender(
+      <CommitSubject
+        enabled={false}
+        onCommit={() => fire([{ isIntersecting: true }])}
+        onVisible={onVisible}
+      />,
+    );
 
     expect(onVisible).not.toHaveBeenCalled();
   });
