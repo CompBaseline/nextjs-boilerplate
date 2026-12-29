@@ -23,7 +23,7 @@ import { OverlayHistoryBridge, OverlayHistoryListener } from "./overlay-history-
 const NEVER = new Promise<URLSearchParams>(() => undefined);
 
 beforeEach(() => {
-  usePathname.mockReturnValue("/products");
+  usePathname.mockReturnValue("/settings");
   useSearchParams.mockReturnValue(new URLSearchParams());
 });
 
@@ -67,7 +67,7 @@ describe("OverlayHistoryListener", () => {
 
 describe("OverlayHistoryBridge", () => {
   it.each([
-    { name: "経路", move: () => usePathname.mockReturnValue("/purchases") },
+    { name: "経路", move: () => usePathname.mockReturnValue("/reports") },
     {
       name: "検索条件",
       move: () => useSearchParams.mockReturnValue(new URLSearchParams("sort=price")),
