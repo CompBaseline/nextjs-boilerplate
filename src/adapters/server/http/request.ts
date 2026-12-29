@@ -8,7 +8,9 @@ import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { rulesOutSubmission } from "@/model/idempotency-key";
+import type { ScreenViewer } from "@/model/viewer";
 
+import type { authorizeViewer, GuestPass } from "../auth/viewer";
 import { type AttemptPermit, type CircuitBreaker, createCircuitBreaker } from "./circuit-breaker";
 import { assertNoCredentialHeader, assertSpecWithinScope } from "./data-scope";
 import { DEFAULT_PROFILE, type ResilienceProfile } from "./resilience-profile";
@@ -111,9 +113,11 @@ type BaseRequestSpec<T> = RequestPayload & {
    */
   idempotent?: boolean;
   /**
-   * 自動の再送が受けた `409` と `501` で、結果の定まらない前の試行の分類を上書きしないことの宣言。
+   * 自動の再送が受けた `409` で、結果の定まらない前の試行の分類を上書きしないことの宣言。
    *
    * @remarks
+   * `403` と `501` は、冪等キーを載せた要求なら、宣言しなくても上書きしません。
+   *
    * 立てるのは、`409` を業務上の拒否と「同じ鍵の要求が処理中」の両方に充てるエンドポイントで、
    * 呼び出し側が初回の `409` を拒否と読む場合です。立てないと、処理中の `409` が拒否に見え、
    * 呼び出し側が新しい鍵で 2 つ目の操作を始め得ます。`409` を受けて取り直しや確かめ直しをする
@@ -163,7 +167,29 @@ export type UserScopedRequestSpec<T> = BaseRequestSpec<T> & {
   allowAnonymous?: boolean;
 };
 
-type RequestSpec<T> = PublicRequestSpec<T> | UserScopedRequestSpec<T>;
+/** 主体に紐づくものを書き換える method。 */
+export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** 画面を開いた人として送る要求の指定。 */
+type ViewerBoundSpec<T> = UserScopedRequestSpec<T> & {
+  /** 画面を開いた人。送る前に、いまの人と比べる。 */
+  viewer: ScreenViewer;
+  /** ログインしていない人としても送れる要求の、相手の見分け方。 */
+  guest?: GuestPass;
+  allowAnonymous?: never;
+};
+
+/** 画面を開いた人として書き込む要求の指定。 */
+export type ViewerWriteSpec<T> = ViewerBoundSpec<T> & { method: WriteMethod };
+
+/** 画面を開いた人として読む要求の指定。 */
+export type ViewerReadSpec<T> = ViewerBoundSpec<T> & { method: "GET" };
+
+type RequestSpec<T> =
+  | PublicRequestSpec<T>
+  | UserScopedRequestSpec<T>
+  | ViewerReadSpec<T>
+  | ViewerWriteSpec<T>;
 
 /**
  * 冪等キーを載せるヘッダ名。
@@ -180,12 +206,19 @@ export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
  * 生の status は表に出ません。
  */
 export type PublicHttpClient = {
-  request<T>(spec: PublicRequestSpec<T>): Promise<T>;
+  readonly request: <T>(spec: PublicRequestSpec<T>) => Promise<T>;
 };
 
 /** {@link PublicHttpClient} の user-scoped 版。キャッシュの指定を受け取らない。 */
 export type UserScopedHttpClient = {
-  request<T>(spec: UserScopedRequestSpec<T>): Promise<T>;
+  readonly request: <T>(spec: UserScopedRequestSpec<T>) => Promise<T>;
+};
+
+/** {@link UserScopedHttpClient} のうち、画面を開いた人としての要求も運べるもの。 */
+export type ViewerBoundHttpClient = {
+  readonly request: <T>(
+    spec: UserScopedRequestSpec<T> | ViewerReadSpec<T> | ViewerWriteSpec<T>,
+  ) => Promise<T>;
 };
 
 /** 分類によらず要る、接続先ごとの実行環境。 */
@@ -267,6 +300,19 @@ type UserScopedCredential =
        */
       getBearerToken?: () => Promise<string | null>;
       bearerToken?: never;
+      authorizeWrite?: never;
+    }
+  | {
+      getBearerToken: () => Promise<string | null>;
+      bearerToken?: never;
+      /**
+       * 画面を開いた人といまの人を比べ、その人の資格情報を返す口。
+       *
+       * @remarks
+       * 渡した client だけが {@link ViewerReadSpec} と {@link ViewerWriteSpec} を送れます。再試行では呼び直さず、最初の結果で
+       * 送ります。
+       */
+      authorizeWrite: typeof authorizeViewer;
     }
   | {
       getBearerToken?: never;
@@ -279,6 +325,7 @@ type UserScopedCredential =
        * 箇所を数えられるようにするためです。
        */
       bearerToken: string;
+      authorizeWrite?: never;
     };
 
 /**
@@ -291,6 +338,7 @@ type PublicClientDeps = BaseClientDeps & {
   scope: "public";
   getBearerToken?: never;
   bearerToken?: never;
+  authorizeWrite?: never;
 };
 
 /** 主体に紐づくものを運ぶ口。 */
@@ -509,7 +557,7 @@ type AttemptFailure = {
  * @param outcome - 今回の試行の結果
  * @param failure - 今回の試行の失敗
  * @param open - 直近の、結果の定まらない失敗。無ければ null
- * @returns 伝える失敗。{@link BaseRequestSpec.keepsOpenOutcome} を宣言した呼び出しで、前の試行に譲る応答なら、結果の定まらない失敗の分類
+ * @returns 伝える失敗。前の試行に譲る応答なら、結果の定まらない失敗の分類
  */
 function failureToReport(
   spec: RequestSpec<unknown>,
@@ -517,7 +565,14 @@ function failureToReport(
   failure: AttemptFailure,
   open: AttemptFailure | null,
 ): AttemptFailure {
-  if (spec.keepsOpenOutcome !== true || open === null || !yieldsToOpenAttempt(outcome)) {
+  const yields = yieldsToOpenAttempt(outcome, {
+    keyed: Object.keys(spec.headers ?? {}).some(
+      (name) => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase(),
+    ),
+    keepsOpenOutcome: spec.keepsOpenOutcome === true,
+  });
+
+  if (open === null || !yields) {
     return failure;
   }
 
@@ -543,6 +598,15 @@ function failureToReport(
  */
 export function createHttpClient(deps: PublicClientDeps): PublicHttpClient;
 /**
+ * user-scoped の接続先を運び、画面を開いた人としての要求も送れる client を作る。
+ *
+ * @param deps - 接続先ごとの実行環境。画面を開いた人を照合する口（`authorizeWrite`）を持つ
+ * @returns 画面を開いた人としての要求も送れる user-scoped の client
+ */
+export function createHttpClient(
+  deps: UserScopedClientDeps & { authorizeWrite: typeof authorizeViewer },
+): ViewerBoundHttpClient;
+/**
  * user-scoped の接続先を運ぶ client を作る。
  *
  * @param deps - 接続先ごとの実行環境。資格情報の口（`getBearerToken` / `bearerToken`）を持てる
@@ -555,6 +619,7 @@ export function createHttpClient({
   maxUrlBytes,
   getBearerToken,
   bearerToken,
+  authorizeWrite,
   profile = DEFAULT_PROFILE,
   fetchImpl = (input, init) => fetch(input, init),
   classifyRejectedResponse,
@@ -562,7 +627,10 @@ export function createHttpClient({
   wallClockNow = Date.now,
   random = Math.random,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-}: PublicClientDeps | UserScopedClientDeps): PublicHttpClient | UserScopedHttpClient {
+}: PublicClientDeps | UserScopedClientDeps):
+  | PublicHttpClient
+  | UserScopedHttpClient
+  | ViewerBoundHttpClient {
   const breaker: CircuitBreaker = createCircuitBreaker(profile.breaker, now);
   const budget: RetryBudget = createRetryBudget(profile.retryBudgetRatio);
 
@@ -578,23 +646,25 @@ export function createHttpClient({
    * あり、呼び出し側が相対パスしか渡さない慣習だけでは止まりません。
    *
    * @param url - 認証ヘッダを載せる対象の URL
-   * @param allowAnonymous - 資格情報が取れなくても送ってよい要求か
+   * @param spec - 呼び出しの指定
    * @returns 載せるヘッダの組。認証を要さない・匿名で通す場合は空
    */
   async function authorizationHeader(
     url: URL,
-    allowAnonymous: boolean,
+    spec: RequestSpec<unknown>,
   ): Promise<Record<string, string>> {
+    if ("viewer" in spec) return viewerAuthorizationHeader(url, spec);
+
     const carriesCredential = getBearerToken !== undefined || bearerToken !== undefined;
 
-    if (!carriesCredential || url.origin !== new URL(baseUrl).origin) {
+    if (!carriesCredential || !isOwnOrigin(url)) {
       return {};
     }
 
     const token = bearerToken ?? (await getBearerToken?.()) ?? null;
 
     if (token === null) {
-      if (allowAnonymous) {
+      if ("allowAnonymous" in spec && spec.allowAnonymous === true) {
         return {};
       }
 
@@ -604,6 +674,42 @@ export function createHttpClient({
     }
 
     return { Authorization: `Bearer ${token}` };
+  }
+
+  /**
+   * 画面を開いた人としての要求を照合し、認証ヘッダを解決する。
+   *
+   * @remarks
+   * 接続先と違う origin へ送る場合も、照合は省かない。
+   *
+   * @param url - 認証ヘッダを載せる対象の URL
+   * @param spec - 要求の指定
+   * @returns 載せるヘッダの組。ログインしていない人として送る場合と、接続先と違う origin へ送る場合は空
+   * @throws 照合の口を渡されていないか、画面を開いた人として送れないとき `AppError`
+   */
+  async function viewerAuthorizationHeader(
+    url: URL,
+    spec: ViewerBoundSpec<unknown>,
+  ): Promise<Record<string, string>> {
+    if (authorizeWrite === undefined) {
+      throw createAppError(ErrorKind.INTERNAL, {
+        cause: new Error(`この client は画面を開いた人として送れません: ${spec.path}`),
+      });
+    }
+
+    const token = await authorizeWrite(spec.viewer, spec.guest);
+
+    return token === null || !isOwnOrigin(url) ? {} : { Authorization: `Bearer ${token}` };
+  }
+
+  /**
+   * 接続先と同じ origin へ送るのかを判定する。
+   *
+   * @param url - 送り先
+   * @returns 同じ origin なら true
+   */
+  function isOwnOrigin(url: URL): boolean {
+    return url.origin === new URL(baseUrl).origin;
   }
 
   /**
@@ -741,10 +847,7 @@ export function createHttpClient({
       // 遮断中に投げる `unavailable` で覆うと、直せる入力の誤りが一時的な障害に見える。
       assertRequestTargetWithinBudget(`${url.pathname}${url.search}`, maxUrlBytes);
 
-      const authorization = await authorizationHeader(
-        url,
-        "allowAnonymous" in spec && spec.allowAnonymous === true,
-      );
+      const authorization = await authorizationHeader(url, spec);
       let permit = breaker.tryAcquire();
 
       if (permit === null) {

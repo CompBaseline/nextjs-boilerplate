@@ -168,6 +168,23 @@ export const LoadMoreFailed: Story = {
   globals: { viewport: { value: "desktop", isRotated: false } },
 };
 
+/** 画面を開いた後に、別の人がログインした状態。続きは取れないので、読み込み直しを案内する。 */
+export const ViewerChanged: Story = {
+  args: {
+    period: { kind: "all" },
+    children: (
+      <PurchaseLoadMoreList
+        entries={toEntries(HISTORY_ENTRIES)}
+        loadMore={{
+          status: "stopped",
+          message: "ログインしている人が変わりました。画面を読み込み直してください。",
+        }}
+      />
+    ),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
 /** 最後まで読み終えた状態。続きが無いので末尾に何も出さない。 */
 export const ReachedEnd: Story = {
   args: {

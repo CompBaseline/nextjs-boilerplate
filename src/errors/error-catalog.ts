@@ -23,6 +23,10 @@ const defaultErrorMeta: Readonly<Record<ErrorKindType, ErrorMeta>> = {
     code: "RESOURCE_CONFLICT",
     message: "現在の状態ではこの操作を実行できません。",
   }),
+  [ErrorKind.VIEWER_CHANGED]: createErrorMeta({
+    code: "VIEWER_CHANGED",
+    message: "ログインしている人が変わったため、送っていません。画面を読み込み直してください。",
+  }),
   [ErrorKind.VALIDATION]: createErrorMeta({
     code: "VALIDATION_FAILED",
     message: "入力内容を確認してください。",

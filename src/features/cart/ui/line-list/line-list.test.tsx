@@ -20,9 +20,9 @@ import {
 } from "../../removal-memory";
 import { CartLineList, type CartLineSlot } from "./line-list";
 
-const EARPHONE: RemovedCartLine = { productId: "p-1", name: "イヤホン", quantity: 2 };
-const KEYBOARD: RemovedCartLine = { productId: "p-2", name: "キーボード", quantity: 1 };
-const CABLE: RemovedCartLine = { productId: "p-3", name: "ケーブル", quantity: 1 };
+const EARPHONE: RemovedCartLine = { productId: "p-1", name: "イヤホン", quantity: 2, viewer: "" };
+const KEYBOARD: RemovedCartLine = { productId: "p-2", name: "キーボード", quantity: 1, viewer: "" };
+const CABLE: RemovedCartLine = { productId: "p-3", name: "ケーブル", quantity: 1, viewer: "" };
 
 /** 取り除きを器へ知らせる引き手。実物と同じく、並びの中から押される。 */
 function NotifyButton({ line }: { line: RemovedCartLine }) {

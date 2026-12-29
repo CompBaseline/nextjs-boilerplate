@@ -21,8 +21,13 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
 
+  return signedInAs(getAccessToken);
+});
+
+import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
 import {
   issueInquiryFeedStreamConnection,
   issueMyInquiryStreamConnection,
@@ -70,7 +75,7 @@ describe("issueMyInquiryStreamConnection", () => {
   it("ticket を組み込んだ、そのまま開ける URL を返す", async () => {
     serveWrite("post", MY_TICKET_URL, wireTicket);
 
-    const connection = await issueMyInquiryStreamConnection();
+    const connection = await issueMyInquiryStreamConnection(SCREEN_PERSON);
     const url = new URL(connection.url);
 
     expect(url.origin).toBe(new URL(PARSED_ENVIRONMENT.APP_API_BASE_URL).origin);
@@ -81,7 +86,7 @@ describe("issueMyInquiryStreamConnection", () => {
   it("新しい接続を始められる期限を返す", async () => {
     serveWrite("post", MY_TICKET_URL, wireTicket);
 
-    await expect(issueMyInquiryStreamConnection()).resolves.toMatchObject({
+    await expect(issueMyInquiryStreamConnection(SCREEN_PERSON)).resolves.toMatchObject({
       expiresAt: new Date(wireTicket.expiresAt),
     });
   });
@@ -89,17 +94,26 @@ describe("issueMyInquiryStreamConnection", () => {
   it("発券は POST で行う", async () => {
     const requests = serveWrite("post", MY_TICKET_URL, wireTicket);
 
-    await issueMyInquiryStreamConnection();
+    await issueMyInquiryStreamConnection(SCREEN_PERSON);
 
     expect(requests[0]?.method).toBe("POST");
   });
 
   // ----- 異常系 -----
+  it("画面を開いた人といまの人が違えば、発券を求めない", async () => {
+    const requests = serveWrite("post", MY_TICKET_URL, wireTicket);
+
+    await expect(
+      issueMyInquiryStreamConnection(OTHER_PERSON).catch((error) => findAppError(error)?.kind),
+    ).resolves.toBe(ErrorKind.VIEWER_CHANGED);
+    expect(requests).toHaveLength(0);
+  });
+
   it("購読する対象を持たない主体を not-found として返す", async () => {
     serveStatus("post", MY_TICKET_URL, 404);
 
     await expect(
-      issueMyInquiryStreamConnection().catch((error) => findAppError(error)?.kind),
+      issueMyInquiryStreamConnection(SCREEN_PERSON).catch((error) => findAppError(error)?.kind),
     ).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 
@@ -107,21 +121,21 @@ describe("issueMyInquiryStreamConnection", () => {
     serveStatus("post", MY_TICKET_URL, 401);
 
     await expect(
-      issueMyInquiryStreamConnection().catch((error) => findAppError(error)?.kind),
+      issueMyInquiryStreamConnection(SCREEN_PERSON).catch((error) => findAppError(error)?.kind),
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
   });
 
   it("mock の配備では発券を断る", async () => {
     const { issueMyInquiryStreamConnection: issueUnderMock, kindOf } = await loadUnderMock();
 
-    await expect(issueUnderMock().catch(kindOf)).resolves.toBe(ErrorKind.NOT_FOUND);
+    await expect(issueUnderMock(SCREEN_PERSON).catch(kindOf)).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 
   it("mock の配備では発券の口を叩かない", async () => {
     const requests = serveWrite("post", MY_TICKET_URL, wireTicket);
     const { issueMyInquiryStreamConnection: issueUnderMock } = await loadUnderMock();
 
-    await issueUnderMock().catch(() => undefined);
+    await issueUnderMock(SCREEN_PERSON).catch(() => undefined);
 
     expect(requests).toHaveLength(0);
   });
@@ -132,17 +146,26 @@ describe("issueInquiryFeedStreamConnection", () => {
   it("フィードの口を発券する", async () => {
     serveWrite("post", FEED_TICKET_URL, { ...wireTicket, streamId: "inquiry-feed" });
 
-    const connection = await issueInquiryFeedStreamConnection();
+    const connection = await issueInquiryFeedStreamConnection(SCREEN_PERSON);
 
     expect(new URL(connection.url).pathname).toBe("/v1/streams/inquiry-feed");
   });
 
   // ----- 異常系 -----
+  it("画面を開いた人といまの人が違えば、発券を求めない", async () => {
+    const requests = serveWrite("post", FEED_TICKET_URL, wireTicket);
+
+    await expect(
+      issueInquiryFeedStreamConnection(OTHER_PERSON).catch((error) => findAppError(error)?.kind),
+    ).resolves.toBe(ErrorKind.VIEWER_CHANGED);
+    expect(requests).toHaveLength(0);
+  });
+
   it("役割が足りない発券を permission-denied として返す", async () => {
     serveStatus("post", FEED_TICKET_URL, 403);
 
     await expect(
-      issueInquiryFeedStreamConnection().catch((error) => findAppError(error)?.kind),
+      issueInquiryFeedStreamConnection(SCREEN_PERSON).catch((error) => findAppError(error)?.kind),
     ).resolves.toBe(ErrorKind.PERMISSION_DENIED);
   });
 
@@ -150,13 +173,13 @@ describe("issueInquiryFeedStreamConnection", () => {
     serveStatus("post", FEED_TICKET_URL, 401);
 
     await expect(
-      issueInquiryFeedStreamConnection().catch((error) => findAppError(error)?.kind),
+      issueInquiryFeedStreamConnection(SCREEN_PERSON).catch((error) => findAppError(error)?.kind),
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
   });
 
   it("mock の配備では発券を断る", async () => {
     const { issueInquiryFeedStreamConnection: issueUnderMock, kindOf } = await loadUnderMock();
 
-    await expect(issueUnderMock().catch(kindOf)).resolves.toBe(ErrorKind.NOT_FOUND);
+    await expect(issueUnderMock(SCREEN_PERSON).catch(kindOf)).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 });

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -21,7 +21,11 @@ export const metadata: Metadata = {
  * 一覧の中身。
  */
 async function ProductListContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-  return <ProductListPageContent searchParams={await searchParams} />;
+  return (
+    <ScreenViewer>
+      <ProductListPageContent searchParams={await searchParams} />
+    </ScreenViewer>
+  );
 }
 
 /**

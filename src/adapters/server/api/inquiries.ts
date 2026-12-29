@@ -9,6 +9,7 @@ import type {
   InquiryMessage,
 } from "@/model/inquiry/inquiry";
 import { toInquiryId } from "@/model/inquiry/inquiry";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   GetInquiriesDetailMessagesResponse,
@@ -19,7 +20,7 @@ import {
 } from "../../gen/api/endpoints.zod";
 import type { InquiryMessagePostRequest } from "../../gen/api/model";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 
 const MY_MESSAGES_PATH = "/v1/inquiries/me/messages";
 
@@ -110,17 +111,20 @@ export async function getMyInquiryHistory(afterSequence?: number): Promise<Inqui
 /**
  * 自分の問い合わせへ 1 通追加する。
  *
+ * @param viewer - 画面を開いた人
  * @param body - メッセージの本文
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
  * @returns 追加されたメッセージ。位置と識別子が確定しているため、楽観追加した行を置き換えられる
  */
 export async function postMyInquiryMessage(
+  viewer: ScreenViewer,
   body: string,
   idempotencyKey: string,
 ): Promise<InquiryMessage> {
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: MY_MESSAGES_PATH,
     method: "POST",
+    viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
     idempotent: true,
@@ -169,19 +173,22 @@ export async function getInquiryHistory(
 /**
  * 問い合わせへ回答を 1 通追加する（運営）。送り手は運営として記録される。
  *
+ * @param viewer - 画面を開いた人
  * @param inquiryId - 対象の問い合わせ
  * @param body - 回答の本文
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
  * @returns 追加された回答
  */
 export async function postInquiryReply(
+  viewer: ScreenViewer,
   inquiryId: InquiryId,
   body: string,
   idempotencyKey: string,
 ): Promise<InquiryMessage> {
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: `${INQUIRIES_PATH}/${encodeURIComponent(inquiryId)}/messages`,
     method: "POST",
+    viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: { body } satisfies InquiryMessagePostRequest,
     idempotent: true,

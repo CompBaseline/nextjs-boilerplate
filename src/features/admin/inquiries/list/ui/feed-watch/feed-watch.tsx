@@ -9,6 +9,7 @@ import {
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
+import { useViewerValue } from "@/components/viewer-boundary";
 
 import { toFeedConnectionStatus } from "../../../connection-status";
 
@@ -26,9 +27,11 @@ import { toFeedConnectionStatus } from "../../../connection-status";
 export function AdminInquiryFeedWatch() {
   const router = useRouter();
   const online = useOnlineStatus();
+  const viewer = useViewerValue();
 
   const { state } = useStream({
     ticketPath: INQUIRY_FEED_STREAM_TICKET_PATH,
+    viewer,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
     onEvents: () => {

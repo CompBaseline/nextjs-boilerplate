@@ -64,6 +64,13 @@ describe("LoadMore", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("もう取得できないときは、渡された文だけを出し、読み直す操作は出さない", () => {
+    render(<LoadMore state={{ status: "stopped", message: "画面を読み込み直してください。" }} />);
+
+    expect(screen.getByText("画面を読み込み直してください。")).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(<LoadMore state={{ status: "failed", onRetry: () => {} }} />);
 

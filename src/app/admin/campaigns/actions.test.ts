@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -18,8 +17,11 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
 import { SESSION_ROLE, type Session, type SessionRole } from "@/model/session";
+import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const {
+  assertViewer,
   createCampaign,
   redirect,
   refresh,
@@ -28,6 +30,7 @@ const {
   unstable_rethrow,
   verifySession,
 } = vi.hoisted(() => ({
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   createCampaign: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
@@ -46,6 +49,7 @@ const {
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("next/cache", () => ({ refresh, revalidatePath }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/campaigns")>()),
   createCampaign,
@@ -68,6 +72,7 @@ function session(role: SessionRole): Session {
 
 function suspendForm(overrides: Readonly<Record<string, string | null>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string | null> = {
     campaignId: CAMPAIGN_ID,
     campaignCode: CAMPAIGN_CODE,
@@ -84,6 +89,7 @@ function suspendForm(overrides: Readonly<Record<string, string | null>> = {}): F
 
 function campaignForm(overrides: Readonly<Record<string, string | null>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string | null> = {
     code: " welcome-2026 ",
     startsAt: "2026-10-01T00:00:00.000Z",
@@ -117,6 +123,7 @@ function rejectedWithDetails(details: readonly string[]): Error {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue(session(SESSION_ROLE.admin));
   suspendCampaign.mockResolvedValue(undefined);
   createCampaign.mockResolvedValue(undefined);
@@ -139,7 +146,11 @@ describe("suspendCampaignAction", () => {
   it("受け取った識別子と冪等キーをそのまま渡して停止させる", async () => {
     await suspendCampaignAction(idleActionState(), suspendForm());
 
-    expect(suspendCampaign).toHaveBeenCalledWith(toCampaignId(CAMPAIGN_ID), IDEMPOTENCY_KEY);
+    expect(suspendCampaign).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      toCampaignId(CAMPAIGN_ID),
+      IDEMPOTENCY_KEY,
+    );
   });
 
   // ----- 異常系 -----
@@ -256,6 +267,7 @@ describe("createCampaignAction", () => {
     await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow();
 
     expect(createCampaign).toHaveBeenCalledWith(
+      SCREEN_PERSON,
       {
         code: "WELCOME-2026",
         discount: { kind: "rate", value: "0.15", maxAmount: 2000 },
@@ -423,5 +435,15 @@ describe("createCampaignAction", () => {
       kind: ErrorKind.INTERNAL,
       formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
     });
+  });
+
+  it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
+    assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await createCampaignAction(idleActionState(), campaignForm());
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(createCampaign).not.toHaveBeenCalled();
   });
 });

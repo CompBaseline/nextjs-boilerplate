@@ -3,6 +3,8 @@
 import { render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { viewersToSend } from "@/components/viewer-boundary.fixture";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -21,6 +23,12 @@ const { getMyCart, useMediaQuery } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/adapters/server/api/cart", () => ({ getMyCart }));
+// 非同期の部品は、この描画の中では解けない。
+vi.mock("../cart-viewer/cart-viewer", async () => {
+  const { ScreenPersonBoundary } = await import("@/components/viewer-boundary.fixture");
+
+  return { CartViewer: ScreenPersonBoundary };
+});
 vi.mock("@/logging/logging.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/logging/logging.server")>()),
   getLogger: () => ({ warn: vi.fn() }),
@@ -80,6 +88,7 @@ describe("CartPanelSlot", () => {
 
     expect(getMyCart).toHaveBeenCalledOnce();
     expect(await within(cart).findByText("小計")).toBeVisible();
+    expect([...new Set(viewersToSend())]).toEqual([SCREEN_PERSON.reference]);
   });
 
   it("a11y 違反を持たない", async () => {

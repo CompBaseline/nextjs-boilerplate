@@ -10,14 +10,22 @@ const { cookies, get, set, deleteCookie, getAuthConfig } = vi.hoisted(() => {
     get: getFn,
     set: setFn,
     deleteCookie: deleteFn,
-    getAuthConfig: vi.fn(() => ({ redirectUri: "https://app.example.test/api/auth/callback" })),
+    getAuthConfig: vi.fn(() => ({
+      sessionSecret: "secret",
+      redirectUri: "https://app.example.test/api/auth/callback",
+    })),
   };
 });
 
 vi.mock("next/headers", () => ({ cookies }));
 vi.mock("@/config/auth/auth.server", () => ({ getAuthConfig }));
 
-import { clearCartSession, readCartSession, storeCartSession } from "./cart-session";
+import {
+  clearCartSession,
+  guestReference,
+  readCartSession,
+  storeCartSession,
+} from "./cart-session";
 
 const TOKEN = "2LOUdXuXEQ7Yg2nJRAgDA9yQbLyjGvoITuwDse3u9Z0";
 
@@ -45,6 +53,33 @@ describe("readCartSession", () => {
     get.mockReturnValue({ value: "" });
 
     await expect(readCartSession()).resolves.toBeNull();
+  });
+});
+
+describe("guestReference", () => {
+  // ----- 正常系 -----
+  it("識別子を含まない照合値を作り、同じ識別子からは同じ値にする", async () => {
+    get.mockReturnValue({ value: TOKEN });
+    const reference = await guestReference();
+
+    expect(reference).toMatch(/^[\w-]{22}$/);
+    expect(TOKEN).not.toContain(reference);
+    await expect(guestReference()).resolves.toBe(reference);
+  });
+
+  it("識別子が違えば、別の照合値にする", async () => {
+    get.mockReturnValue({ value: TOKEN });
+    const reference = await guestReference();
+    get.mockReturnValue({ value: `${TOKEN}0` });
+
+    await expect(guestReference()).resolves.not.toBe(reference);
+  });
+
+  // ----- 異常系 -----
+  it("識別子がまだ無ければ null を返す", async () => {
+    get.mockReturnValue(undefined);
+
+    await expect(guestReference()).resolves.toBeNull();
   });
 });
 

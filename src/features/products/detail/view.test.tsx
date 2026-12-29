@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 import type { ActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
+import { VIEWER_FIELD } from "@/model/viewer";
 
 const { addToCartAction } = vi.hoisted(() => ({
   addToCartAction:
@@ -98,7 +99,7 @@ describe("ProductDetail", () => {
     );
   });
 
-  it("カートへは商品を指す値だけを渡す", async () => {
+  it("カートへは、画面を開いた人の値と、商品を指す値だけを渡す", async () => {
     addToCartAction.mockResolvedValue({ status: "success", value: undefined });
     render(<ProductDetail imageUrls={THREE_IMAGE_URLS} product={productOf()} />);
 
@@ -106,7 +107,7 @@ describe("ProductDetail", () => {
 
     const formData = addToCartAction.mock.calls.at(-1)?.[1];
 
-    expect([...(formData?.keys() ?? [])]).toEqual(["productId"]);
+    expect([...(formData?.keys() ?? [])]).toEqual([VIEWER_FIELD, "productId"]);
     expect(formData?.get("productId")).toBe(productOf().id);
   });
 

@@ -10,10 +10,14 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
+
+  return signedInAs(getAccessToken);
+});
 
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import {
   adjustProductStock,
   createProduct,
@@ -679,15 +683,15 @@ describe("discontinueProduct", () => {
   it("実行の結果を返す", async () => {
     serveWrite("post", DISCONTINUE_URL, wireResult);
 
-    await expect(discontinueProduct(ID, conditions, "idempotency-key")).resolves.toEqual(
-      wireResult,
-    );
+    await expect(
+      discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key"),
+    ).resolves.toEqual(wireResult);
   });
 
   it("代替クーポンの条件を本文で送る", async () => {
     const requests = serveWrite("post", DISCONTINUE_URL, wireResult);
 
-    await discontinueProduct(ID, conditions, "idempotency-key");
+    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
 
     await expect(requests[0]?.json()).resolves.toEqual({
       couponDiscountRate: "0.10",
@@ -698,7 +702,7 @@ describe("discontinueProduct", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", DISCONTINUE_URL, wireResult);
 
-    await discontinueProduct(ID, conditions, "idempotency-key");
+    await discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -707,17 +711,17 @@ describe("discontinueProduct", () => {
   it("進行中の購入が残っているという拒否を、競合として分類する", async () => {
     serveStatus("post", DISCONTINUE_URL, 409);
 
-    await expect(kindOf(() => discontinueProduct(ID, conditions, "idempotency-key"))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key")),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("条件が範囲を外れた応答を、入力の誤りとして分類する", async () => {
     serveStatus("post", DISCONTINUE_URL, 422);
 
-    await expect(kindOf(() => discontinueProduct(ID, conditions, "idempotency-key"))).resolves.toBe(
-      ErrorKind.VALIDATION,
-    );
+    await expect(
+      kindOf(() => discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key")),
+    ).resolves.toBe(ErrorKind.VALIDATION);
   });
 });
 
@@ -826,15 +830,15 @@ describe("uploadProductImage", () => {
   it("保存されたオブジェクトキーだけを返す", async () => {
     serveWrite("post", IMAGES_URL, { imagePath: "products/abc.png" });
 
-    await expect(uploadProductImage(new File(["x"], "a.png", { type: "image/png" }))).resolves.toBe(
-      "products/abc.png",
-    );
+    await expect(
+      uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" })),
+    ).resolves.toBe("products/abc.png");
   });
 
   it("画像を multipart の image という名前で送る", async () => {
     const requests = serveWrite("post", IMAGES_URL, { imagePath: "products/abc.png" });
 
-    await uploadProductImage(new File(["x"], "a.png", { type: "image/png" }));
+    await uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" }));
 
     const sent = await requests[0]?.formData();
     expect(sent?.get("image")).toBeInstanceOf(File);
@@ -843,7 +847,7 @@ describe("uploadProductImage", () => {
   it("境界文字列を含む content-type を runtime に組ませる", async () => {
     const requests = serveWrite("post", IMAGES_URL, { imagePath: "products/abc.png" });
 
-    await uploadProductImage(new File(["x"], "a.png", { type: "image/png" }));
+    await uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" }));
 
     expect(requests[0]?.headers.get("content-type")).toMatch(/^multipart\/form-data; boundary=.+/);
   });
@@ -853,7 +857,9 @@ describe("uploadProductImage", () => {
     serveStatus("post", IMAGES_URL, 413);
 
     await expect(
-      kindOf(() => uploadProductImage(new File(["x"], "a.png", { type: "image/png" }))),
+      kindOf(() =>
+        uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" })),
+      ),
     ).resolves.toBe(ErrorKind.PAYLOAD_TOO_LARGE);
   });
 
@@ -862,7 +868,9 @@ describe("uploadProductImage", () => {
     const requests = serveWrite("post", IMAGES_URL, wireProduct);
 
     await expect(
-      kindOf(() => uploadProductImage(new File(["x"], "a.png", { type: "image/png" }))),
+      kindOf(() =>
+        uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" })),
+      ),
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
   });
@@ -877,13 +885,16 @@ describe("createProduct", () => {
   it("契約の応答を表示用の型へ写して返す", async () => {
     serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await expect(createProduct(DRAFT)).resolves.toMatchObject({ name: "商品", version: 1 });
+    await expect(createProduct(SCREEN_PERSON, DRAFT)).resolves.toMatchObject({
+      name: "商品",
+      version: 1,
+    });
   });
 
   it("公開日時を ISO 文字列にして送る", async () => {
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct(DRAFT);
+    await createProduct(SCREEN_PERSON, DRAFT);
 
     await expect(requests[0]?.json()).resolves.toMatchObject({
       publishedAt: "2026-08-07T00:00:00.000Z",
@@ -895,7 +906,7 @@ describe("createProduct", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct(DRAFT);
+    await createProduct(SCREEN_PERSON, DRAFT);
 
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer access-token");
   });
@@ -903,7 +914,7 @@ describe("createProduct", () => {
   it("未公開のまま作る商品は公開日時を null で送る", async () => {
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await createProduct({ ...DRAFT, publishedAt: null });
+    await createProduct(SCREEN_PERSON, { ...DRAFT, publishedAt: null });
 
     await expect(requests[0]?.json()).resolves.toMatchObject({ publishedAt: null });
   });
@@ -913,7 +924,9 @@ describe("createProduct", () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("post", PRODUCTS_URL, wireProduct);
 
-    await expect(kindOf(() => createProduct(DRAFT))).resolves.toBe(ErrorKind.UNAUTHENTICATED);
+    await expect(kindOf(() => createProduct(SCREEN_PERSON, DRAFT))).resolves.toBe(
+      ErrorKind.UNAUTHENTICATED,
+    );
     expect(requests).toHaveLength(0);
   });
 });
@@ -929,15 +942,17 @@ describe("updateProduct", () => {
   it("契約の応答を表示用の型へ写して返す", async () => {
     serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await expect(updateProduct(id, { ...DRAFT, version: 4 })).resolves.toMatchObject({
-      name: "商品",
-    });
+    await expect(updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 })).resolves.toMatchObject(
+      {
+        name: "商品",
+      },
+    );
   });
 
   it("読み込んだ時点の版を添えて送る", async () => {
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await updateProduct(id, { ...DRAFT, version: 4 });
+    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 });
 
     await expect(requests[0]?.json()).resolves.toMatchObject({ version: 4 });
   });
@@ -945,7 +960,7 @@ describe("updateProduct", () => {
   it("在庫数を送らない", async () => {
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await updateProduct(id, { ...DRAFT, version: 4 });
+    await updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 });
 
     await expect(requests[0]?.json()).resolves.not.toHaveProperty("quantity");
   });
@@ -954,18 +969,18 @@ describe("updateProduct", () => {
   it("版が食い違った応答を分類済みのエラーとして返す", async () => {
     serveStatus("patch", PRODUCT_URL, 409);
 
-    await expect(kindOf(() => updateProduct(id, { ...DRAFT, version: 1 }))).resolves.toBe(
-      ErrorKind.CONFLICT,
-    );
+    await expect(
+      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 1 })),
+    ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
   it("資格情報が無ければ送らずに未認証で落とす", async () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("patch", PRODUCT_URL, wireProduct);
 
-    await expect(kindOf(() => updateProduct(id, { ...DRAFT, version: 4 }))).resolves.toBe(
-      ErrorKind.UNAUTHENTICATED,
-    );
+    await expect(
+      kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 })),
+    ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
   });
 });
@@ -982,13 +997,15 @@ describe("adjustProductStock", () => {
   it("増減後の商品を表示用の型へ写して返す", async () => {
     serveWrite("patch", STOCK_URL, { ...wireProduct, quantity: 53 });
 
-    await expect(adjustProductStock(ID, 50)).resolves.toMatchObject({ quantity: 53 });
+    await expect(adjustProductStock(SCREEN_PERSON, ID, 50)).resolves.toMatchObject({
+      quantity: 53,
+    });
   });
 
   it("補充は正の増減量として送る", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50);
 
     await expect(requests[0]?.json()).resolves.toEqual({ delta: 50 });
   });
@@ -996,7 +1013,7 @@ describe("adjustProductStock", () => {
   it("差し引きは負の増減量として送る", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(ID, -50);
+    await adjustProductStock(SCREEN_PERSON, ID, -50);
 
     await expect(requests[0]?.json()).resolves.toEqual({ delta: -50 });
   });
@@ -1004,7 +1021,7 @@ describe("adjustProductStock", () => {
   it("版を添えない。相対更新は並行しても失われない", async () => {
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50);
 
     await expect(requests[0]?.json()).resolves.not.toHaveProperty("version");
   });
@@ -1013,7 +1030,7 @@ describe("adjustProductStock", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await adjustProductStock(ID, 50);
+    await adjustProductStock(SCREEN_PERSON, ID, 50);
 
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer access-token");
   });
@@ -1022,27 +1039,35 @@ describe("adjustProductStock", () => {
   it("増減後の在庫が範囲を外れた応答を、入力の誤りとして分類する", async () => {
     serveStatus("patch", STOCK_URL, 422);
 
-    await expect(kindOf(() => adjustProductStock(ID, -1000))).resolves.toBe(ErrorKind.VALIDATION);
+    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, -1000))).resolves.toBe(
+      ErrorKind.VALIDATION,
+    );
   });
 
   it("資格情報が無ければ送らずに未認証で落とす", async () => {
     getAccessToken.mockResolvedValue(null);
     const requests = serveWrite("patch", STOCK_URL, wireProduct);
 
-    await expect(kindOf(() => adjustProductStock(ID, 50))).resolves.toBe(ErrorKind.UNAUTHENTICATED);
+    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
+      ErrorKind.UNAUTHENTICATED,
+    );
     expect(requests).toHaveLength(0);
   });
 
   it("並行して動かされて拒まれた応答を、競合として分類する", async () => {
     serveStatus("patch", STOCK_URL, 409);
 
-    await expect(kindOf(() => adjustProductStock(ID, 50))).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("一時的に受け付けられない応答を、時間を空ける分類にし、再送しない", async () => {
     const requests = serveStatus("patch", STOCK_URL, 503);
 
-    await expect(kindOf(() => adjustProductStock(ID, 50))).resolves.toBe(ErrorKind.UNAVAILABLE);
+    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
+      ErrorKind.UNAVAILABLE,
+    );
     expect(requests).toHaveLength(1);
   });
 });

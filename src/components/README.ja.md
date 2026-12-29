@@ -52,6 +52,7 @@
 - 冪等キーを送るフォームは、キーを [`use-submission-key.ts`](./use-submission-key.ts) で持つ。最初のキーを固定し、応答が送信を確定させたら作り直し、結果がまだ定まっていないかを返すので、入力を送ったまま保てる。直近の結果が、結果を定めなかった衝突かも返す。サーバーがフォームをレンダリングし得るときは、キーを載せる hidden フィールドに hook の `keyRef` を付ける。サーバーのレンダリングとブラウザーはそれぞれキーを作り、この ref がつながったときに、すでに欄に載っているキーをブラウザーに引き継がせる。その画面で結果が定まらないあいだの再送には、最初に押したときに送ったキーが載る。作り直すかを決めるのは `model/idempotency-key.ts` の分類で、hook はキーとその分類を 1 つの `state` に結ぶだけである。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 配られた HTML に載り、冪等キーを送るか、2 回届くと 2 回とも反映される form は、[`use-single-submission.ts`](./use-single-submission.ts) が返す関数を `<form action>` に渡す。送信中に届いた送信は、この関数が捨てる。hydration の前の押下は、ボタンが止められるようになる前に順に再生され、画面が受け取るのは最後の結果だけになるためである。複数の feature のそうした form に同じ理由でこれが要るため、レイヤーの下ではなくここに置く
 - 二重に成立してはいけない操作（[ADR 0083](../../docs/adr/0083-submission-record.ja.md)）のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) を通して送る。`SubmissionRecordProvider` と [`submission-notice`](./patterns/submission-notice/README.ja.md) は、失敗したり差し替わったりする所の外に置く。前の送信を片付ける手段は案内だけなので、中身より長く残す必要がある。成立を見せる見出しには、hook が返す `completion` を渡す。記録が終わるのは、その見出しが見えた後だけである。このレイヤーは fetch を持たないので、provider は BFF との接続を `ports` で受け取る
+- ログインしている人として書き込むフォームは、[`viewer-boundary.tsx`](./viewer-boundary.tsx) の `ViewerField` を置き、page が中身を `ViewerBoundary` で包む。境界は画面を開いた人の値を配り、値が変わったら内側をすべて作り直す。自分で `FormData` を組む送信と、ブラウザーからの取得は、`useViewerValue` で値を取る。境界の外では値が空になり、書き込みは断られる。複数の feature のフォームが要るので、レイヤーの下ではなくここに置く
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
@@ -325,6 +326,7 @@ components/
 ├── use-recorded-submission.tsx
 ├── use-single-submission.ts
 ├── use-submission-key.ts
+├── viewer-boundary.tsx
 └── shadcn-manifest.yaml
 ```
 

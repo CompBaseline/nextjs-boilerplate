@@ -22,9 +22,9 @@ const { getAccessToken, getEnvironment, warn } = vi.hoisted(() => ({
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
 vi.mock("../auth/session", async () => {
-  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+  const { signedInAs } = await import("../auth/session.fixture");
 
-  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+  return signedInAs(getAccessToken);
 });
 vi.mock("../submission-record/record-cookie", async () => {
   const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");

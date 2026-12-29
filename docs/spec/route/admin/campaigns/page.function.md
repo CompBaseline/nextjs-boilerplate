@@ -103,6 +103,8 @@ is about.
 ([`docs/rules.md`](../../../../rules.md#forms)). A resend of the same submission carries the same key and folds into the first; so
 does choosing the same row again after a failure whose outcome is open. Once a response settles the attempt — a success, or a
 settled refusal such as the conflict — the next suspension of that row takes a new key.
+A refusal that only says the suspension was not carried out — a 403, a 412 because another person is signed in, or a
+501 — keeps the key even on the first submission, because every suspension of a row sends the same content.
 
 **On success, stay on this screen and refetch the list.** The suspension is reflected at once, so the refetched list shows the
 row as suspended. The result is read in the list itself, so there is no other screen to move to.

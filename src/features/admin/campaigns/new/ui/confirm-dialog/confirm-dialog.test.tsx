@@ -4,7 +4,8 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import type { CampaignConfirmation } from "../../campaign-summary";
 import { CampaignConfirmDialog, type CampaignConfirmDialogProps } from "./confirm-dialog";
 
@@ -48,7 +49,10 @@ function renderDialog(overrides: Partial<CampaignConfirmDialogProps> = {}) {
     ...overrides,
   };
 
-  return { ...render(<CampaignConfirmDialog {...props} />), props };
+  return {
+    ...render(<CampaignConfirmDialog {...props} />, { wrapper: ScreenPersonBoundary }),
+    props,
+  };
 }
 
 describe("CampaignConfirmDialog", () => {
@@ -193,5 +197,12 @@ describe("CampaignConfirmDialog", () => {
     expect(
       (await axe(dialog, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    renderDialog();
+    await screen.findByRole("alertdialog");
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });
