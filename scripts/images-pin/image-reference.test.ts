@@ -146,7 +146,9 @@ describe("targetFiles", () => {
     write(".github/workflows/b.yaml", "");
     const [a, b] = targetFiles(root);
     const read = (target: PinTarget | undefined, image: string) =>
-      target?.read(inSteps(`- uses: docker://${image}\n`)).matches.map((match) => match[2]);
+      target
+        ?.read(`jobs:\n  a:\n    steps:\n      - uses: docker://${image}\n`)
+        .matches.map((match) => match[2]);
 
     expect([read(a, "a:1"), read(b, "b:1"), read(a, "a:1"), read(b, "b:1")]).toEqual([
       ["a:1"],
@@ -425,6 +427,16 @@ describe("collectRefs", () => {
 
     expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: この場所の ${key} は`);
     expect(() => collectRefs(targetFiles(root))).toThrow(list);
+  });
+
+  it("タグの付いた << を持つ定義を、直し方を添えて落とす", () => {
+    const source = "x-a: &a\n  image: a:1\nservices:\n  a: { !!merge <<: *a }\n";
+    const file = write("docker-compose.dev-tools.yml", source);
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:4: << にタグを付けず`);
+    expect(targetFiles(root)[0]?.read(source).unparsed).toEqual([
+      { line: 4, advice: expect.stringContaining("<< にタグを付けず") },
+    ]);
   });
 
   it("書き換えられない書き方は、落とさずに集めない", () => {

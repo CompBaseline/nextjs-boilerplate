@@ -134,6 +134,17 @@ describe("ContainedPath", () => {
   });
 
   // ----- 異常系 -----
+  it("末尾に / が付いていても、リンクの行き先を確かめる", () => {
+    link("in", "dir");
+    link("out", "../repo-next");
+
+    expect(ContainedPath.follow(root, `${root}/in/`)).toMatchObject({ isLink: true });
+    expect(ContainedPath.follow(root, `${root}/in/`).identity).toBe(join(root, "dir"));
+    expect(() => ContainedPath.follow(root, `${root}/out//`)).toThrow(
+      "リポジトリの外を指しています",
+    );
+  });
+
   it("何も置かれていない場所から .. で外へ出るパスを落とす", () => {
     const place = `${root}/none/../../repo-next/new`;
 

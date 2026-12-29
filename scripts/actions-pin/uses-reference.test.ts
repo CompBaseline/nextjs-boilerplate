@@ -380,6 +380,12 @@ describe("unparsedUses", () => {
     expect(usesMatches(source.replace("./a", "a/b@v1"))).toEqual([]);
   });
 
+  it("タグの付いた << を、直し方を添えて返す", () => {
+    expect(unparsedUses("w.yaml", "jobs: { a: { ! <<: { uses: a/b@v1 } } }\n")).toEqual([
+      expect.stringMatching(/^w\.yaml:1（<< にタグを付けず/),
+    ]);
+  });
+
   it("YAML 1.1 の workflow でも、入力に付けた uses という名前を数えない", () => {
     const source = "%YAML 1.1\n---\non:\n  workflow_dispatch:\n    inputs:\n      uses: {}\n";
 

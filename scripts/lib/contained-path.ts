@@ -72,10 +72,12 @@ export class ContainedPath {
    * @throws リンクをたどれないか、行き先がリポジトリの外にあるとき
    */
   static follow(root: string, place: string): ContainedPath {
-    const stats = tracing(place, () => fs.lstatSync(place, { throwIfNoEntry: false }));
+    // 末尾に `/` が付いたままだと、OS がリンクをたどり、リンクでないものに見える。
+    const entry = [path.dirname(place), path.basename(place)].join(path.sep);
+    const stats = tracing(place, () => fs.lstatSync(entry, { throwIfNoEntry: false }));
     const isLink = stats?.isSymbolicLink() ?? false;
     const target = isLink
-      ? tracing(place, () => fs.realpathSync.native(place))
+      ? tracing(place, () => fs.realpathSync.native(entry))
       : path.join(realParentOf(place), path.basename(place));
 
     if (isOutsideRoot(fs.realpathSync.native(root), target)) {

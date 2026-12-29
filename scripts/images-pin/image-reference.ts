@@ -319,13 +319,13 @@ function readYamlReferences(
 
   return {
     matches: read,
-    unparsed: unread.map(({ line, misplaced }) => ({
+    unparsed: unread.map(({ line, misplaced, advice }) => ({
       line,
-      advice: misplaced ? notation.misplaced : undefined,
+      advice: misplaced ? notation.misplaced : advice,
     })),
     broken: broken && {
       line: broken.line,
-      reason: broken.misplaced ? notation.misplaced : UNREADABLE,
+      reason: broken.misplaced ? notation.misplaced : (broken.advice ?? UNREADABLE),
     },
   };
 }

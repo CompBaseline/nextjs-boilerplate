@@ -146,7 +146,6 @@ describe("yamlValues", () => {
   it.each([
     ["<<", "", "<<"],
     ["YAML 1.1 の <<", "%YAML 1.1\n---\n", "<<"],
-    ["タグの付いた <<", "", "!!merge <<"],
   ])("名前の並ぶ場所で %s が取り込んだものも、名前として読む", (_, head, key) => {
     const source = `${head}x-a: &a\n  with:\n    uses: x\njobs:\n  ${key}: *a\n`;
 
@@ -154,8 +153,8 @@ describe("yamlValues", () => {
   });
 
   it.each([
-    ["引用符の付いた", '"<<"'],
-    ["文字列のタグの付いた", "!!str <<"],
+    ["二重引用符の付いた", '"<<"'],
+    ["単引用符の付いた", "'<<'"],
   ])("%s << は、取り込みではなく名前として読む", (_, key) => {
     expect(yamlValues(`uses: x\nwith:\n  ${key}: y\n`, USES)).toMatchObject([
       { line: 1, misplaced: false, value: "x" },
@@ -239,6 +238,17 @@ describe("yamlValues", () => {
       { line: 1, misplaced: false, value: undefined },
     ]);
   });
+
+  it.each(["!!merge", "!!str", "!", "!a"])(
+    "タグ %s の付いた << は、取り込みとも名前とも決めずに、直し方を添えて落とす",
+    (tag) => {
+      const source = `x-a: &a\n  uses: x\njobs:\n  ${tag} <<: { b: *a }\n`;
+
+      expect(yamlValues(source, USES)).toMatchObject([
+        { advice: expect.stringContaining("<< にタグを付けず"), line: 4, value: undefined },
+      ]);
+    },
+  );
 
   it.each([
     ["構文が誤っている", "uses: x\nc: [\n", 3, 13],

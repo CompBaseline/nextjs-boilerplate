@@ -356,12 +356,14 @@ describe("applyPins", () => {
   });
 
   it("解釈できない記法を位置付きで報告し、書き換えを止める", () => {
-    write(COMPOSE, 'services:\n  a:\n    image: "alpine:3.24"\n');
+    const source = 'services:\n  a:\n    image: "alpine:3.24"\n  b:\n    image: alpine:3.24\n';
+    write(COMPOSE, source);
 
-    const report = applyPins(root, targetFiles(root), lock([]), false);
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
 
     expect(report.unparsed).toEqual([`${COMPOSE}:3`]);
-    expect(report.updated).toEqual([]);
+    expect(report).toMatchObject({ missing: [], orphans: [], updated: [] });
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(source);
   });
 
   it("通さない Dockerfile があれば、直し方を添えて挙げ、ほかのファイルも書き換えない", () => {

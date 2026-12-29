@@ -187,7 +187,7 @@ const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
  * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方には
  * 一致しない。一致しないものは未登録としても未固定としても数えられず、検査が「異常なし」を返す。
  * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ場所から同じ値を読めて
- * いないものを挙げる。参照の場所か決められない `uses` には、直し方を添える。
+ * いないものを挙げる。直し方が決まっているものには、それを添える。
  *
  * 除くのは、固定対象になりえないローカル参照と版を持たないリポジトリ参照、そして images-pin が
  * 固定する container image 参照。参照の場所か決められないものは、値によらず除かない。
@@ -199,10 +199,11 @@ const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
 export function unparsedUses(relative: string, data: string): string[] {
   const places = readUses(data)
     .unread.filter(({ misplaced, value }) => misplaced || value === undefined || isPinned(value))
-    .map(({ line, misplaced }) => {
+    .map(({ line, misplaced, advice }) => {
       const place = `${relative}:${line}`;
+      const fix = misplaced ? MISPLACED_USES : advice;
 
-      return misplaced ? `${place}（${MISPLACED_USES}）` : place;
+      return fix === undefined ? place : `${place}（${fix}）`;
     });
 
   return [...new Set(places)];

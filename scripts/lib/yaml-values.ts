@@ -26,7 +26,14 @@ export type YamlValue = {
   readonly value: string | undefined;
   /** 参照の場所と決まっていない所に書かれているか。値が読めても、参照かどうかは分からない。 */
   readonly misplaced: boolean;
+  /** 値を読めない理由が決まっているときの、書いた人への直し方。 */
+  readonly advice?: string;
 };
+
+/** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
+const MERGE_SPELLING = "<<";
+
+const TAGGED_MERGE_ADVICE = "<< にタグを付けず、そのまま書いてください";
 
 /**
  * ノードが始まる行を返す。
@@ -144,12 +151,12 @@ type Found = {
  * @returns 値。行の順
  */
 export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
-  const { doc, lineCounter, errorAt } = readYaml(source);
+  const { doc, lineCounter, broken } = readYaml(source);
 
-  if (errorAt !== undefined) {
-    const { line } = lineCounter.linePos(errorAt);
+  if (broken !== undefined) {
+    const { line } = lineCounter.linePos(broken.offset);
 
-    return [{ line, offset: errorAt, value: undefined, misplaced: false }];
+    return [{ line, value: undefined, misplaced: false, ...broken }];
   }
 
   const uses = new Map<unknown, Set<Found["use"]>>();
@@ -198,49 +205,60 @@ function foundIn(doc: Document, query: YamlQuery): Found[] {
   return found;
 }
 
+/** 定義の中の、読めなかった所。文字位置（0 始まり）と、決まっていれば直し方。 */
+type Broken = Pick<YamlValue, "offset" | "advice">;
+
 /**
  * YAML を、行番号を引ける形で読む。
  *
  * @param source - YAML の本文
- * @returns 文書と行数え器、最初に読めなかった文字位置
+ * @returns 文書と行数え器、最初に読めなかった所
  */
 function readYaml(source: string): {
   doc: Document;
   lineCounter: LineCounter;
-  errorAt: number | undefined;
+  broken: Broken | undefined;
 } {
   const lineCounter = new LineCounter();
   const doc = parseDocument(source, { lineCounter });
   const [parseError] = doc.errors;
 
-  return { doc, lineCounter, errorAt: parseError?.pos[0] ?? unusableAt(doc) };
+  return {
+    doc,
+    lineCounter,
+    broken: parseError === undefined ? unusableAt(doc) : { offset: parseError.pos[0] },
+  };
 }
 
 /**
- * 構文は正しくても値へ直せない書き方のうち、最初のものの位置を返す。
+ * 構文は正しくても値へ直せない書き方のうち、最初のものを返す。
  *
  * @remarks
  * 指す先の無い alias と、マッピングでないものを取り込む `<<` です。読み手は構文の誤りに数えませんが、
- * この定義を使う側は読めません。
+ * この定義を使う側は読めません。タグの付いた `<<` も含めます。取り込みか、ただの名前かが、読み手に
+ * よって分かれるためです。
  *
  * @param doc - 読んだ文書
- * @returns 文字位置（0 始まり）。無ければ `undefined`
+ * @returns 読めない所。無ければ `undefined`
  */
-function unusableAt(doc: Document): number | undefined {
-  let at: number | undefined;
-  const stopAt = (node: unknown) => {
-    at = offsetOfNode(node);
+function unusableAt(doc: Document): Broken | undefined {
+  let broken: Broken | undefined;
+  const stopAt = (node: unknown, advice?: string) => {
+    broken = { offset: offsetOfNode(node), ...(advice !== undefined && { advice }) };
 
     return visit.BREAK;
   };
 
   visit(doc, {
     Alias: (_, alias) => (alias.resolve(doc) === undefined ? stopAt(alias) : undefined),
-    Pair: (_, { key, value }) =>
-      isMergeKey(key) && !isMergeable(doc, value) ? stopAt(key) : undefined,
+    Pair: (_, { key, value }) => {
+      if (isTaggedMerge(key)) return stopAt(key, TAGGED_MERGE_ADVICE);
+
+      return isMergeKey(key) && !isMergeable(doc, value) ? stopAt(key) : undefined;
+    },
   });
 
-  return at;
+  return broken;
 }
 
 /**
@@ -377,23 +395,28 @@ function keyName(key: unknown): string {
   return isScalar(key) ? String(key.source) : "";
 }
 
-/** 取り込みであることを明示するタグ。 */
-const MERGE_TAG = "tag:yaml.org,2002:merge";
-
 /**
  * 別の場所のマッピングを、その場へ取り込む `<<` か。
  *
  * @remarks
- * 引用符か、文字列のタグの付いた `<<` は、ただの名前です。値の型では見分けません。YAML の版によって、
- * 取り込む `<<` も文字列になるためです。
+ * 引用符の付いた `<<` は、ただの名前です。値の型では見分けません。YAML の版によって、取り込む `<<` も
+ * 文字列になるためです。タグの付いた `<<` は {@link unusableAt} が先に落とすので、ここには来ません。
  *
  * @param key - キーの node
  * @returns 取り込むなら真
  */
 function isMergeKey(key: unknown): boolean {
-  if (!isScalar(key) || key.source !== "<<") return false;
+  return isScalar(key) && key.source === MERGE_SPELLING && key.type === Scalar.PLAIN;
+}
 
-  return key.tag === undefined ? key.type === Scalar.PLAIN : key.tag === MERGE_TAG;
+/**
+ * タグの付いた `<<` か。
+ *
+ * @param key - キーの node
+ * @returns 綴りが `<<` で、タグが付いていれば真
+ */
+function isTaggedMerge(key: unknown): boolean {
+  return isScalar(key) && key.source === MERGE_SPELLING && key.tag !== undefined;
 }
 
 /** 文字列であることを明示するタグ。 */

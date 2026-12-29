@@ -173,6 +173,7 @@ describe("applyPins", () => {
     const lock = lockOf(["actions/checkout@v7", SHA], ["actions/cache@v6", SHA]);
     const report = applyPins(root, [file], lock, false);
 
+    expect(report.orphans).toEqual(["actions/cache@v6"]);
     expect(report).toMatchObject({ missing: [], unparsed: [], unsupportedTags: [], updated: [] });
     expect(file.read()).toBe(inSteps("- uses: actions/checkout@v7\n"));
   });
