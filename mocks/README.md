@@ -88,7 +88,7 @@ the tests alone would keep passing on the old shape when the contract changes.
 prerendering runs in separate worker processes (we confirmed by measurement that neither `src/instrumentation.ts` nor `next.config.ts`
 reaches them). Fetches with `use cache` are evaluated at build time
 ([0037](../docs/adr/0037-bff-api-integration.md)), so in mock mode `pnpm build`
-starts [`serve.ts`](serve.ts) at the `APP_API_BASE_URL` endpoint before running `next build`.
+starts [`serve.ts`](serve.ts) at the `APP_API_BASE_URL` endpoint, and runs `next build` once it is listening. When the port is taken, see [env/README.md](../env/README.md).
 
 **Responses are produced by interception.** `serve.ts` only passes the incoming request straight to `fetch`, and MSW
 catches it before it reaches the socket. The handlers are not held twice, so the response seen over HTTP and the in-process response

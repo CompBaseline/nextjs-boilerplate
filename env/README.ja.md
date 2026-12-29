@@ -27,7 +27,7 @@ build 中にも呼ばれます。`APP_API_MODE=live` で取得先へ到達でき
 
 **`mock` のときは `pnpm build` が取得先を自分で立てます**（[mocks/serve.ts](../mocks/serve.ts)）。
 `src/instrumentation.ts` の interception はそれを立てたプロセスにしか効かず、プリレンダーは別の worker
-プロセスで走るため、HTTP のエンドポイントとして立てないと届きません。`APP_API_BASE_URL` はその待ち受け先になります。
+プロセスで走るため、HTTP のエンドポイントとして立てないと届きません。待ち受けるのは `APP_API_BASE_URL` のポートで、この機械の中だけです。そのため `mock` のときのホストは `localhost` にします。そのポートを既に何かが使っていれば、`next build` を始める前に止まります。`APP_API_BASE_URL=http://localhost:18080 APP_ENV=local pnpm build` のように、空いているポートを渡してください。`make e2e` の前に付けても同じように効きます。
 
 `next.config.ts` も build 時に検証済みの値を読み、`next/image` の許可 host（`MEDIA_ORIGIN`）、配信
 ヘッダーが許す origin（`APP_API_BASE_URL` / `MEDIA_ORIGIN` / `AUTH_ISSUER` / コンテナー ID）、https で配信して

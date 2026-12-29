@@ -24,8 +24,7 @@ fetch target fails there.
 
 **In `mock` mode, `pnpm build` starts the fetch target itself** ([mocks/serve.ts](../mocks/serve.ts)).
 Interception in `src/instrumentation.ts` only works in the process that set it up, and prerendering runs in
-separate worker processes, so it does not reach them unless started as an HTTP endpoint. `APP_API_BASE_URL`
-becomes its listening address.
+separate worker processes, so it does not reach them unless started as an HTTP endpoint. It listens on the port of `APP_API_BASE_URL`, on this machine only, so in `mock` mode the host has to be `localhost`. If something already uses that port, the build stops before `next build` starts. Pass a free one, as in `APP_API_BASE_URL=http://localhost:18080 APP_ENV=local pnpm build`. The same variable works in front of `make e2e`.
 
 `next.config.ts` also reads validated values at build time and decides the hosts allowed for `next/image`
 (`MEDIA_ORIGIN`), the origins the served headers allow (`APP_API_BASE_URL` / `MEDIA_ORIGIN` /
