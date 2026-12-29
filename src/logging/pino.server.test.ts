@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { LogLevel } from "./logger";
+import { LogLevel, type LogRecordSink, REDACTED, REDACTED_FIELD_NAMES } from "./logger";
 import { createLogger } from "./pino.server";
 
 function readLog(stream: PassThrough): Record<string, unknown> {
@@ -33,11 +33,24 @@ describe("createLogger", () => {
       trace_id: "trace-1",
       span_id: "span-1",
     });
+  });
 
-    logger.info("付帯する項目はありません");
-    logger.debug("デバッグ情報です");
-    logger.warn("警告です");
-    logger.error("エラーです");
+  it.each([
+    { level: LogLevel.DEBUG, written: 20 },
+    { level: LogLevel.INFO, written: 30 },
+    { level: LogLevel.WARN, written: 40 },
+    { level: LogLevel.ERROR, written: 50 },
+  ])("$level で書いたログは、stdout にも sink にもその level で出る", ({ level, written }) => {
+    const stream = new PassThrough();
+    const logRecordSink = vi.fn<LogRecordSink>();
+    const logger = createLogger({ level: LogLevel.DEBUG, destination: stream, logRecordSink });
+
+    logger[level]("記録です");
+
+    expect({
+      stdout: readLog(stream)["level"],
+      sink: logRecordSink.mock.calls.map(([record]) => record.level),
+    }).toEqual({ stdout: written, sink: [level] });
   });
 
   it("秘匿フィールドを redact する", () => {
@@ -48,6 +61,22 @@ describe("createLogger", () => {
 
     expect(readLog(stream)).toMatchObject({ token: "[REDACTED]" });
   });
+
+  it.each(REDACTED_FIELD_NAMES.map((name) => name.charAt(0).toUpperCase() + name.slice(1)))(
+    "大文字を含む %s も、stdout と sink の両方で伏せる",
+    (name) => {
+      const stream = new PassThrough();
+      const logRecordSink = vi.fn<LogRecordSink>();
+      const logger = createLogger({ level: LogLevel.INFO, destination: stream, logRecordSink });
+
+      logger.info("記録です", JSON.parse(JSON.stringify({ [name]: "伏せる値" })));
+
+      expect({
+        stdout: readLog(stream)[name],
+        sink: logRecordSink.mock.calls.map(([record]) => record.fields[name]),
+      }).toEqual({ stdout: REDACTED, sink: [REDACTED] });
+    },
+  );
 
   it("注入された sink に redact 済みのログレコードを渡す", () => {
     const logRecordSink = vi.fn();
