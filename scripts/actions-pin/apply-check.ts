@@ -1,6 +1,7 @@
 // ロックファイルを SSOT にした `uses:` の固定。apply と check は同じ判定関数を
 // dryRun で共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
 import path from "node:path";
+import { compareText } from "../lib/compare-text.js";
 import type { ContainedPath } from "../lib/contained-path.js";
 import { PendingFiles } from "../lib/pending-files.js";
 import { groupAt, groupsAt } from "../lib/regex-groups.js";
@@ -130,23 +131,23 @@ export function applyPins(
 ): PinReport {
   const { missing, referenced, unparsed, unsupportedTags, pending } = scanPins(root, files, lock);
 
-  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort();
+  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort(compareText);
   const blocked =
     missing.size > 0 || orphans.length > 0 || unparsed.length > 0 || unsupportedTags.length > 0;
 
   const changed = pending
     .changedPlaces()
     .map((place) => path.relative(root, place))
-    .sort();
+    .sort(compareText);
   const writes = !dryRun && !blocked;
   if (writes) pending.write();
 
   return {
-    missing: [...missing].sort(),
+    missing: [...missing].sort(compareText),
     drifted: dryRun ? changed : [],
     updated: writes ? changed : [],
     orphans,
-    unparsed: unparsed.toSorted(),
-    unsupportedTags: unsupportedTags.toSorted(),
+    unparsed: unparsed.toSorted(compareText),
+    unsupportedTags: unsupportedTags.toSorted(compareText),
   };
 }

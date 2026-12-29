@@ -1,6 +1,7 @@
 // ロックファイルを SSOT にした image 参照の固定。apply と check は同じ判定関数を dryRun で
 // 共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
 import path from "node:path";
+import { compareText } from "../lib/compare-text.js";
 import { PendingFiles } from "../lib/pending-files.js";
 import { groupsAt } from "../lib/regex-groups.js";
 import { rewriteMatches } from "../lib/yaml-references.js";
@@ -105,22 +106,22 @@ export function applyPins(
     files.replace(target.file, result.out);
   }
 
-  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort();
+  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort(compareText);
   const blocked = missing.size > 0 || orphans.length > 0 || unparsed.length > 0;
 
   const changed = files
     .changedPlaces()
     .map((place) => path.relative(root, place))
-    .sort();
+    .sort(compareText);
   const writes = !dryRun && !blocked;
   if (writes) files.write();
 
   return {
-    missing: [...missing].sort(),
+    missing: [...missing].sort(compareText),
     drifted: dryRun ? changed : [],
     updated: writes ? changed : [],
     orphans,
-    unparsed: unparsed.toSorted(),
+    unparsed: unparsed.toSorted(compareText),
   };
 }
 
