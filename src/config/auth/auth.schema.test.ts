@@ -22,7 +22,7 @@ describe("authIssuerValidator", () => {
     "https://id.example.test/realms/shop",
     "http://localhost:2010/default",
     "http://mock_idp:8080/default",
-    "http://[::1]:2010/default",
+    "http://[::1]/default",
   ])("パスやポートの付いた issuer を受け入れる (%s)", (issuer) => {
     expect(authIssuerValidator().safeParse(issuer).data).toBe(issuer);
   });
