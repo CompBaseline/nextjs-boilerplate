@@ -526,8 +526,8 @@ so it is excluded. The baseline images themselves are outputs, not inputs, so th
 | Record | Meaning | Written by | Location |
 | --- | --- | --- | --- |
 | `render-inputs.sha256` | **Baseline images were captured** with these inputs | `make vrt-update` | The store (the same commit as the images) |
-| `tmp/vrt/verified-inputs.sha256` | **The comparison passed** with these inputs | `make vrt` (`make vrt-record-verified` on a sharded run) | Untracked. CI carries it around in a cache |
-| `tmp/a11y/verified-inputs.sha256` | **axe passed** with these inputs | `make a11y` | Same as above |
+| `tmp/vrt/verified-inputs.sha256` | **The comparison passed** with these inputs | `make vrt` without arguments (`make vrt-record-verified` on a sharded run) | Untracked. CI carries it around in a cache |
+| `tmp/a11y/verified-inputs.sha256` | **axe passed** with these inputs | `make a11y` without arguments (`make a11y-record-verified` in CI) | Same as above |
 
 The capture-time record alone is not enough. A change that does not alter the picture (a refactor, a hidden prop, a comment) still
 moves the bytes of `storybook-static`, so it drifts from the record, the comparison runs green, but no retake happens, so
@@ -536,6 +536,9 @@ the record is left behind. The pass-time record advances on every run, so the wi
 The capture-time value is written **right after capturing** (`make vrt-update`). Writing it on the sending side would let even a tree where the store
 was merely fixed without capturing record "captured with these inputs", and the next run would skip the comparison. For the same reason the pass-time value
 is written only **after passing**.
+
+A run given `VRT_ONLY` or `VRT_ARGS` records nothing, even when it passes. Which arguments narrow the run is not judged one by one, so only
+a run known to cover every story is recorded.
 
 `vrt` skips if either of the two records matches. `a11y` looks only at its own record — reusing the capture-time record
 would mean that if a retake happened in an input state where axe fails, it would from then on read that state as a "match" and report
