@@ -272,25 +272,25 @@ describe("forwardTraceExport", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("collector が受け付けなかったことを記録する", async () => {
-    stubFetch(503);
+  it("collector が受け付けなかったことを、送り直さずに記録する", async () => {
+    const fetchImpl = stubFetch(503);
 
     await forwardTraceExport(JSON.parse(exportOf()));
 
+    expect(fetchImpl).toHaveBeenCalledOnce();
     expect(mocks.warn).toHaveBeenCalledWith("ブラウザの span を collector へ渡せませんでした", {
       "http.response.status_code": 503,
     });
   });
 
-  it("collector へ届かなかったことを記録し、呼び出し元へ投げ直さない", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async () => {
-        throw new TypeError("fetch failed");
-      }),
-    );
+  it("collector へ届かなかったことを送り直さずに記録し、呼び出し元へ投げ直さない", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", fetchImpl);
 
     await expect(forwardTraceExport(JSON.parse(exportOf()))).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledOnce();
     expect(mocks.warn).toHaveBeenCalledWith("ブラウザの span を collector へ渡せませんでした", {
       "exception.type": "TypeError",
       "exception.message": "TypeError: fetch failed",
