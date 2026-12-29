@@ -9,6 +9,7 @@ import { findActiveTraceparent } from "@/observability/trace-context.server";
 import { Analytics } from "./analytics";
 import { Consent } from "./consent";
 import { FONT_VARIABLES } from "./fonts";
+import { HeldSubmissions } from "./held-submissions";
 import { SITE_DESCRIPTION, SITE_NAME } from "./site";
 import { Telemetry } from "./telemetry";
 import "./globals.css";
@@ -60,9 +61,11 @@ export default function RootLayout({
         </Suspense>
         <ToastProvider>
           <LoadingAnnouncerProvider>
-            <div className="flex flex-1 flex-col" data-slot="app-root">
-              {children}
-            </div>
+            <HeldSubmissions>
+              <div className="flex flex-1 flex-col" data-slot="app-root">
+                {children}
+              </div>
+            </HeldSubmissions>
           </LoadingAnnouncerProvider>
         </ToastProvider>
         <Consent>

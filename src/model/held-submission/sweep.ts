@@ -1,0 +1,37 @@
+import { isHeldKey, MAX_SWEEP_TIMES, readHeld } from "./held-value";
+
+/** 期限を尋ねる控え。 */
+export type SweepTarget = {
+  /** 保存キー。 */
+  readonly key: string;
+  /** 並べた時の値。 */
+  readonly text: string;
+  /** 封をした時刻（ミリ秒）。 */
+  readonly at: number;
+};
+
+/** 掃除の段取り。 */
+export type SweepPlan = {
+  /** 読めないので、尋ねずに消す物。 */
+  readonly broken: readonly Omit<SweepTarget, "at">[];
+  /** 期限を尋ねる物。1 回に尋ねてよい数ずつに分けてある。 */
+  readonly batches: readonly (readonly SweepTarget[])[];
+};
+
+export function planSweep(items: readonly (readonly [key: string, text: string])[]): SweepPlan {
+  const broken: SweepPlan["broken"][number][] = [];
+  const targets: SweepTarget[] = [];
+
+  for (const [key, text] of items.filter(([stored]) => isHeldKey(stored))) {
+    const held = readHeld(key, text);
+    if (held.kind === "broken") broken.push({ key, text });
+    else targets.push({ key, text, at: held.kind === "newer" ? held.at : held.value.at });
+  }
+
+  return {
+    broken,
+    batches: Array.from({ length: Math.ceil(targets.length / MAX_SWEEP_TIMES) }, (_, index) =>
+      targets.slice(index * MAX_SWEEP_TIMES, (index + 1) * MAX_SWEEP_TIMES),
+    ),
+  };
+}

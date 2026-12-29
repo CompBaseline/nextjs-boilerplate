@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isAdmin } from "@/model/authz";
+import type { HeldSeat } from "@/model/held-submission/held-form";
 import {
   createHeldValue,
   type HeldContent,
@@ -12,7 +13,7 @@ import { type HeldOperationRule, heldOperationRule } from "@/model/held-submissi
 import { findRegistration } from "../api/users"; // sample:line
 import { deriveReference } from "../auth/reference";
 import { identifyPerson, identifyRegistrant, verifySession } from "../auth/session";
-import { isPastLimit, sealSubmission, unsealSubmission } from "./seal";
+import { isPastLimit, type SealedSubmission, sealSubmission, unsealSubmission } from "./seal";
 
 const TARGET_PURPOSE = "held-submission-target";
 
@@ -116,6 +117,59 @@ export async function openHeld(
 }
 
 /**
+ * 画面が送信を預ける場所を決める。
+ *
+ * @param operation - 操作の名前
+ * @param target - 対象の識別子。対象の無い操作では null
+ * @returns 預ける場所。送れる人を言い切れなければ、どこも指さない
+ */
+export async function findHeldSeat(
+  operation: string,
+  target: string | null = null,
+): Promise<HeldSeat> {
+  const rule = ruleFor({ operation, target });
+  const person = rule === null ? null : await senderOf(rule);
+
+  return person === null
+    ? { person: "", heldKey: "" }
+    : { person, heldKey: await heldKeyFor(person, operation, target) };
+}
+
+/**
+ * 封をした送信を、いま送ってよいかを確かめる。
+ *
+ * @remarks
+ * 受け手へ送る直前に呼びます。封があっても、内容の検証と権限の確かめは送る側がかけます。
+ *
+ * @param submission - 送ろうとしている操作、対象、送信のキーと、付いてきた封
+ * @returns `expired` は期限を過ぎていること、`mismatched` は封が開かないか、この送信の物でないこと
+ * @throws 秘密の設定を読めないとき
+ */
+export async function checkHeld({
+  operation,
+  target,
+  key,
+  seal,
+}: Pick<SealedSubmission, "operation" | "target" | "key"> & {
+  readonly seal: string;
+}): Promise<"sendable" | "expired" | "mismatched"> {
+  const rule = ruleFor({ operation, target });
+  const submission = await unsealSubmission(seal);
+  if (
+    rule === null ||
+    submission === null ||
+    submission.operation !== operation ||
+    submission.target !== target ||
+    submission.key !== key ||
+    submission.person !== (await senderOf(rule))
+  ) {
+    return "mismatched";
+  }
+
+  return isPastLimit(submission.at, Date.now()) ? "expired" : "sendable";
+}
+
+/**
  * 預けた送信を、期限で消してよいかを答える。
  *
  * @remarks
@@ -156,7 +210,10 @@ export async function heldKeyFor(
  * @param subject - 頼まれた送信
  * @returns 操作の決まり。組が合わなければ null
  */
-function ruleFor({ operation, target }: Subject): HeldOperationRule | null {
+function ruleFor({
+  operation,
+  target,
+}: Pick<Subject, "operation" | "target">): HeldOperationRule | null {
   const rule = heldOperationRule(operation);
 
   return rule !== null && rule.hasTarget === (target !== null) ? rule : null;

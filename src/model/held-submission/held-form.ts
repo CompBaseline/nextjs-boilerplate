@@ -1,0 +1,52 @@
+import type { ActionState } from "../action-state";
+import { IDEMPOTENCY_KEY_FIELD } from "../idempotency-key";
+import { VIEWER_FIELD } from "../viewer";
+import type { HeldContent } from "./held-value";
+
+/** 封を載せるフォーム項目の名前。 */
+export const HELD_SEAL_FIELD = "heldSeal";
+
+/** 画面が送信を預ける場所。`person` は画面を開いた人の照合値、`heldKey` は保存キー。言い切れなければ、どちらも空。 */
+export type HeldSeat = { readonly person: string; readonly heldKey: string };
+
+/** 封をした送信。 */
+export type HeldDelivery = {
+  /** 送信のキー。 */
+  readonly key: string;
+  readonly content: HeldContent;
+  readonly seal: string;
+};
+
+/** 封をした送信への答え。`expired` は、期限を過ぎていたので送っていないこと。 */
+export type HeldReply<T, TField extends string = string> =
+  | ActionState<T, TField>
+  | { readonly status: "expired" };
+
+export function toHeldFormData(
+  { key, content, seal }: HeldDelivery,
+  viewer: string,
+  outside: Readonly<Record<string, string>> = {},
+): FormData {
+  const formData = new FormData();
+  for (const [name, value] of content) {
+    for (const item of typeof value === "string" ? [value] : value) formData.append(name, item);
+  }
+  for (const [name, value] of Object.entries(outside)) formData.set(name, value);
+  formData.set(VIEWER_FIELD, viewer);
+  formData.set(IDEMPOTENCY_KEY_FIELD, key);
+  formData.set(HELD_SEAL_FIELD, seal);
+
+  return formData;
+}
+
+export function readHeldSeal(formData: FormData): string {
+  const seal = formData.get(HELD_SEAL_FIELD);
+
+  return typeof seal === "string" ? seal : "";
+}
+
+export function heldTextOf(content: HeldContent, name: string): string {
+  const value = content.find(([field]) => field === name)?.[1];
+
+  return typeof value === "string" ? value : "";
+}

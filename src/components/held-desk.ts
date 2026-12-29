@@ -1,0 +1,493 @@
+import { unstable_rethrow } from "next/navigation";
+import { startTransition } from "react";
+
+import { createAppError } from "@/errors/app-error";
+import { ErrorKind } from "@/errors/error-kind";
+import {
+  type ActionState,
+  actionStateFromError,
+  failedActionState,
+  idleActionState,
+} from "@/model/action-state";
+import type { HeldDelivery, HeldReply } from "@/model/held-submission/held-form";
+import {
+  createHeldScreen,
+  type HeldAction,
+  type HeldEvent,
+  type HeldPhase,
+  type HeldScreen,
+  type StoredHeld,
+  stepHeldScreen,
+} from "@/model/held-submission/held-screen";
+import { type HeldContent, type HeldValue, readHeld } from "@/model/held-submission/held-value";
+import {
+  type ConflictMeaning,
+  newIdempotencyKey,
+  settlesSubmission,
+} from "@/model/idempotency-key";
+
+import { heldLedger } from "./held-ledger";
+
+const SEAL_TIMEOUT_MS = 5_000;
+const OPEN_TIMEOUT_MS = 12_000;
+
+const UNSTORABLE_MESSAGE =
+  "ブラウザーに送信の控えを置けなかったため、送っていません。もう一度確かめてください。";
+const EXPIRED_MESSAGE =
+  "前の送信から時間がたったため、送っていません。内容を確かめて、もう一度送ってください。";
+const RESTORED_MESSAGE =
+  "前の送信が届いたかを確かめられていません。同じ内容でもう一度送ると、結果を確かめられます。";
+
+/** 預けた送信が指すもの。`person` は、画面を開いた人の照合値。 */
+export type HeldSubject = {
+  readonly operation: string;
+  readonly target: string | null;
+  readonly person: string;
+};
+
+/** 開ける頼みへの答え。 */
+export type HeldOpening =
+  | { readonly kind: "opened"; readonly key: string; readonly content: HeldContent }
+  | { readonly kind: "settled" | "expired" | "withheld" };
+
+/** 保存の仕組みから読んだ結果。`failed` は、仕組みそのものが使えないこと。 */
+export type HeldStorageReading =
+  | { readonly kind: "read"; readonly value: string | null }
+  | { readonly kind: "failed" };
+
+/** 預けた送信が、画面の外とやり取りする口。 */
+export type HeldPorts = {
+  /** いまの、ログインの印の組を読む。 */
+  readonly readPair: () => string;
+  readonly readItem: (key: string) => HeldStorageReading;
+  readonly writeItem: (key: string, value: string) => boolean;
+  readonly removeItem: (key: string, expected: string) => boolean;
+  readonly seal: (
+    submission: HeldSubject & { readonly key: string; readonly content: HeldContent },
+    signal: AbortSignal,
+  ) => Promise<{ readonly key: string; readonly value: HeldValue }>;
+  readonly open: (
+    held: HeldSubject & { readonly heldKey: string; readonly value: HeldValue },
+    signal: AbortSignal,
+  ) => Promise<HeldOpening>;
+};
+
+/** 画面に入れる中身。`null` は、欄を空にすること。入れるたびに別の値になる。 */
+export type HeldFill = { readonly content: HeldContent | null };
+
+/** 画面が描く、預けた送信の様子。 */
+export type HeldView<T, TField extends string> = {
+  readonly phase: HeldPhase;
+  readonly revision: number;
+  /** 結果の定まらない送信が残っているか。 */
+  readonly outcomeOpen: boolean;
+  /** 直前の送信の結果。 */
+  readonly state: ActionState<T, TField>;
+  /** 欄に入れる中身。まだ何も指していなければ null。 */
+  readonly fill: HeldFill | null;
+  /** 前に送った物が成立していたと分かった回数。 */
+  readonly earlierCompletions: number;
+};
+
+/** {@link createHeldDesk} の指定。 */
+export type HeldDeskOptions<T, TField extends string> = {
+  readonly subject: HeldSubject;
+  /** この送信を預ける保存キー。 */
+  readonly heldKey: string;
+  readonly conflict: ConflictMeaning;
+  readonly ports: HeldPorts;
+  readonly onChange: (view: HeldView<T, TField>) => void;
+};
+
+/** 封をした送信を、サーバーへ送る操作。 */
+export type HeldDeliver<T, TField extends string> = (
+  delivery: HeldDelivery,
+) => Promise<HeldReply<T, TField>>;
+
+/** 画面 1 つと、預けた送信のあいだを取り持つ物。 */
+export type HeldDesk<T, TField extends string> = {
+  readonly appear: () => Promise<void>;
+  readonly leave: () => void;
+  readonly changePair: () => Promise<void>;
+  /** 掃除が消した保存キーを知らせる。 */
+  readonly sweep: (key: string) => Promise<void>;
+  /** 送る。`revision` は、押したボタンが描かれた時の番号。 */
+  readonly send: (
+    content: HeldContent,
+    revision: number,
+    deliver: HeldDeliver<T, TField>,
+    onAccepted?: () => void,
+  ) => Promise<void>;
+  readonly recheck: (revision: number) => Promise<void>;
+  readonly revise: (revision: number) => Promise<void>;
+};
+
+type Settlement<T, TField extends string> = {
+  readonly seal: string;
+  readonly state: ActionState<T, TField>;
+};
+
+export function createHeldDesk<T, TField extends string>({
+  subject,
+  heldKey,
+  conflict,
+  ports,
+  onChange,
+}: HeldDeskOptions<T, TField>): HeldDesk<T, TField> {
+  let screen: HeldScreen = createHeldScreen("");
+  let view: HeldView<T, TField> = {
+    phase: screen.phase,
+    revision: screen.revision,
+    outcomeOpen: false,
+    state: idleActionState(),
+    fill: null,
+    earlierCompletions: 0,
+  };
+  let hasAppeared = false;
+  let hasTurn = false;
+  let content: HeldContent | null = null;
+  let submissionKey: string | null = null;
+  let sealed: HeldValue | null = null;
+  let deliver: HeldDeliver<T, TField> | null = null;
+  let requests = new AbortController();
+
+  function readStored(): { readonly held: StoredHeld; readonly text: string | null } {
+    const reading = ports.readItem(heldKey);
+    if (reading.kind === "failed") return { held: { kind: "unreadable" }, text: null };
+    if (reading.value === null) return { held: { kind: "none" }, text: null };
+
+    const held = readHeld(heldKey, reading.value);
+    if (held.kind !== "readable") return { held: { kind: held.kind }, text: reading.value };
+
+    const { seal, round } = held.value;
+
+    return {
+      held: { kind: heldLedger.isSettled(seal) ? "settled" : "item", seal, round },
+      text: reading.value,
+    };
+  }
+
+  function readValue(seal: string): HeldValue | null {
+    const { text } = readStored();
+    const held = text === null ? null : readHeld(heldKey, text);
+
+    return held?.kind === "readable" && held.value.seal === seal ? held.value : null;
+  }
+
+  function removeStored(isTarget: (held: StoredHeld) => boolean): boolean {
+    const { held, text } = readStored();
+    if (held.kind === "unreadable") return false;
+
+    return text === null || !isTarget(held) || ports.removeItem(heldKey, text);
+  }
+
+  function isOf(seal: string): (held: StoredHeld) => boolean {
+    return (held) => (held.kind === "item" || held.kind === "settled") && held.seal === seal;
+  }
+
+  function show(change: Partial<HeldView<T, TField>>): void {
+    view = { ...view, ...change };
+  }
+
+  function dispatch(
+    event: HeldEvent,
+    answer?: Settlement<T, TField>,
+    publish: (notify: () => void) => void = (notify) => notify(),
+  ): Promise<void> {
+    const started: Promise<void>[] = [];
+    const wasResting = screen.phase === "resting";
+    advance(event, started, answer);
+
+    const { phase, revision, round } = screen;
+    show({
+      phase,
+      revision,
+      outcomeOpen: phase === "restored" || (phase === "sending" && round > 1),
+    });
+    if (!(wasResting && phase === "resting")) publish(() => onChange(view));
+
+    return Promise.all(started).then(() => undefined);
+  }
+
+  function advance(
+    event: HeldEvent,
+    started: Promise<void>[],
+    answer?: Settlement<T, TField>,
+  ): void {
+    const [next, actions] = stepHeldScreen(screen, event, {
+      pair: ports.readPair(),
+      stored: readStored().held,
+      untold: heldLedger.untoldOf(heldKey),
+      slotFree: heldLedger.isTurnFree(heldKey),
+      awaitsAnswer: screen.seal !== null && heldLedger.isWaiting(screen.seal),
+    });
+    screen = next;
+
+    for (const action of actions) {
+      const failure = perform(action, started, answer);
+      if (failure !== null) {
+        advance(failure, started, answer);
+
+        return;
+      }
+    }
+  }
+
+  function perform(
+    action: HeldAction,
+    started: Promise<void>[],
+    answer: Settlement<T, TField> | undefined,
+  ): HeldEvent | null {
+    switch (action.type) {
+      case "drop-content":
+        content = null;
+        submissionKey = null;
+        show({ fill: { content: null }, state: idleActionState() });
+        return null;
+      case "remember-completed":
+        heldLedger.settle(action.seal);
+        return null;
+      case "keep-untold":
+        heldLedger.keepUntold(heldKey, action.seal);
+        return null;
+      case "show-completed":
+        heldLedger.tell(heldKey, action.seal);
+        if (answer?.seal === action.seal) show({ state: answer.state });
+        else show({ earlierCompletions: view.earlierCompletions + 1 });
+        return null;
+      case "tell-completed":
+        heldLedger.tell(heldKey, action.seal);
+        show({ earlierCompletions: view.earlierCompletions + 1 });
+        return null;
+      case "show-content":
+        show({
+          fill: { content },
+          state: failedActionState({ formError: RESTORED_MESSAGE }),
+        });
+        return null;
+      case "show-refusal":
+      case "show-unanswered":
+        if (answer !== undefined) show({ state: answer.state });
+        return null;
+      case "show-unsent":
+        show({
+          state: answer?.state ?? failedActionState({ formError: UNSTORABLE_MESSAGE }),
+        });
+        return null;
+      case "open-fields":
+        show({ state: idleActionState() });
+        return null;
+      case "take-slot":
+        hasTurn = true;
+        heldLedger.takeTurn(heldKey);
+        return null;
+      case "return-slot":
+        if (hasTurn) heldLedger.returnTurn(heldKey);
+        hasTurn = false;
+        return null;
+      case "request-seal":
+        started.push(requestSeal(action.revision));
+        return null;
+      case "request-open":
+        started.push(requestOpen(action.revision, action.seal));
+        return null;
+      case "store":
+        return sealed !== null && ports.writeItem(heldKey, JSON.stringify(sealed))
+          ? null
+          : { type: "write-failed" };
+      case "update-round": {
+        const value = readValue(action.seal);
+        const isWritten =
+          value !== null &&
+          ports.writeItem(heldKey, JSON.stringify({ ...value, round: action.round }));
+
+        return isWritten ? null : { type: "write-failed" };
+      }
+      case "send":
+        started.push(send(action.seal, action.round));
+        return null;
+      case "remove-completed":
+        return removeStored(isOf(action.seal))
+          ? null
+          : { type: "remove-completed-failed", seal: action.seal };
+      case "remove":
+        return removeStored(isOf(action.seal)) ? null : { type: "remove-failed" };
+      case "remove-broken":
+        return removeStored((held) => held.kind === "broken") ? null : { type: "remove-failed" };
+    }
+  }
+
+  function signalFor(timeoutMs: number): AbortSignal {
+    return AbortSignal.any([requests.signal, AbortSignal.timeout(timeoutMs)]);
+  }
+
+  async function requestSeal(revision: number): Promise<void> {
+    const key = newIdempotencyKey();
+    submissionKey = key;
+    let answer: Awaited<ReturnType<HeldPorts["seal"]>>;
+
+    try {
+      answer = await ports.seal(
+        { ...subject, key, content: content ?? [] },
+        signalFor(SEAL_TIMEOUT_MS),
+      );
+      if (answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
+    } catch (error) {
+      return dispatch(
+        { type: "seal-failed", revision },
+        { seal: "", state: actionStateFromError(asUnavailable(error)) },
+      );
+    }
+
+    if (revision === screen.revision) sealed = answer.value;
+
+    return dispatch({ type: "sealed", revision, seal: answer.value.seal });
+  }
+
+  async function requestOpen(revision: number, seal: string): Promise<void> {
+    const value = readValue(seal);
+    let answer: HeldOpening = { kind: "withheld" };
+
+    try {
+      if (value !== null) {
+        answer = await ports.open({ ...subject, heldKey, value }, signalFor(OPEN_TIMEOUT_MS));
+      }
+    } catch {
+      answer = { kind: "withheld" };
+    }
+
+    switch (answer.kind) {
+      case "opened":
+        if (revision === screen.revision) {
+          content = answer.content;
+          submissionKey = answer.key;
+        }
+        return dispatch({ type: "opened", revision });
+      case "settled":
+        return dispatch({ type: "found-completed", revision });
+      case "expired":
+        return dispatch({ type: "found-expired", revision });
+      case "withheld":
+        return dispatch({ type: "not-opened", revision });
+    }
+  }
+
+  async function send(seal: string, round: number): Promise<void> {
+    if (content === null || submissionKey === null || deliver === null) return;
+
+    const { pair } = screen;
+    const delivery = { key: submissionKey, content, seal };
+    const answer = (
+      type: "completed" | "refused" | "unanswered" | "expired-unsent",
+      state: ActionState<T, TField>,
+      publish?: (notify: () => void) => void,
+    ): Promise<void> => {
+      heldLedger.stopWaiting(seal);
+
+      return dispatch(
+        {
+          type,
+          seal,
+          round,
+          pair,
+          storedForSender: readStored().held,
+          othersAwait: heldLedger.isWaiting(seal),
+        },
+        { seal, state },
+        publish,
+      );
+    };
+    heldLedger.startWaiting(seal);
+
+    let reply: HeldReply<T, TField>;
+    try {
+      reply = await deliver(delivery);
+    } catch (error) {
+      const isLeaving = isNavigation(error);
+      await answer(
+        "unanswered",
+        actionStateFromError(asUnavailable(error)),
+        isLeaving ? startTransition : undefined,
+      );
+      if (isLeaving) throw error;
+
+      return;
+    }
+
+    switch (reply.status) {
+      case "expired":
+        return answer("expired-unsent", failedActionState({ formError: EXPIRED_MESSAGE }));
+      case "success":
+        return answer("completed", reply);
+      default:
+        return answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
+    }
+  }
+
+  function appear(): Promise<void> {
+    hasAppeared = true;
+    if (screen.phase !== "resting") return Promise.resolve();
+    requests = new AbortController();
+
+    return dispatch({ type: "appear" });
+  }
+
+  return {
+    appear,
+    leave: () => {
+      void dispatch({ type: "leave" });
+      requests.abort();
+    },
+    changePair: async () => {
+      if (ports.readPair() !== screen.pair) await dispatch({ type: "pair-changed" });
+    },
+    sweep: async (key) => {
+      if (key === heldKey) await dispatch({ type: "swept" });
+    },
+    send: async (next, revision, nextDeliver, onAccepted) => {
+      const isBeforeAppearing = revision === 0;
+      if (!hasAppeared) void appear();
+      if (isBeforeAppearing && screen.phase !== "clear") return;
+      if (screen.phase === "clear") content = next;
+      deliver = nextDeliver;
+
+      const isIdle = !isBusy(screen);
+      const sending = dispatch({
+        type: "press-send",
+        revision: isBeforeAppearing ? screen.revision : revision,
+      });
+      if (isIdle && isBusy(screen)) onAccepted?.();
+
+      await sending;
+    },
+    recheck: (revision) => dispatch({ type: "press-recheck", revision }),
+    revise: (revision) => dispatch({ type: "press-revise", revision }),
+  };
+}
+
+function refuses(state: ActionState<unknown>, conflict: ConflictMeaning, round: number): boolean {
+  const isResent = round > 1;
+  const isUnclassified = state.status === "error" && state.kind === undefined;
+
+  return isUnclassified ? !isResent : settlesSubmission(state, conflict, isResent);
+}
+
+function asUnavailable(error: unknown): unknown {
+  return error instanceof TypeError || error instanceof DOMException
+    ? createAppError(ErrorKind.UNAVAILABLE, { cause: error })
+    : error;
+}
+
+function isBusy({ phase }: HeldScreen): boolean {
+  return phase === "sealing" || phase === "sending";
+}
+
+function isNavigation(error: unknown): boolean {
+  try {
+    unstable_rethrow(error);
+
+    return false;
+  } catch {
+    return true;
+  }
+}
