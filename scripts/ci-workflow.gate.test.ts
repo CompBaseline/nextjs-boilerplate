@@ -1093,6 +1093,17 @@ describe("呼ばれる側の workflow", () => {
     ]);
   });
 
+  it("vrt は、報告を作れなくても、コメントの本文を渡してから赤で終わる", () => {
+    const { steps } = job(calledBy(job(ci, "vrt")), "vrt");
+    const report = steps.find(({ with: given }) => given?.["name"] === "vrt-report");
+    const handing = steps.findIndex(({ id }) => id === "handover");
+
+    expect(report?.with?.["if-no-files-found"]).toBe("warn");
+    expect(handing).toBeGreaterThan(steps.findIndex((entry) => entry === report));
+    expect(handing).toBeLessThan(steps.length - 1);
+    expect(steps.at(-1)?.run).toBe("exit 1");
+  });
+
   it("どれも pull_request では起動せず、呼ばれて走る", () => {
     for (const [id, body] of heavy) {
       const events = Object.keys(calledBy(body).on as object);

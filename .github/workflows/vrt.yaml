@@ -175,9 +175,9 @@ jobs:
 
           exit 0
 
-      # Everything this machine hands over goes into one artifact, so a rerun that reaches the
-      # upload replaces all of it. An artifact that only a failing machine uploads would outlive the
-      # rerun that passed.
+      # Everything this machine hands over goes into one artifact, so once a rerun has uploaded its
+      # own, the collecting job takes nothing of the earlier attempt. An artifact that only a failing
+      # machine uploads would outlive the rerun that passed.
       #
       # `blob`: the only report `merge-reports` can recombine. It carries the attachments, so the
       # merged HTML holds the expected/actual/diff triplets of every machine.
@@ -445,7 +445,9 @@ jobs:
           name: vrt-report
           path: tmp/vrt/report.json
           retention-days: 7
-          if-no-files-found: error
+          # Without a report the comment says so, and an error here would keep that comment from the
+          # pull request.
+          if-no-files-found: warn
 
       # Handed to the commenting job through an artifact rather than a job output,
       # because the body is a file whose size is not bounded by the output limit.
