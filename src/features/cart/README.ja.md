@@ -51,6 +51,7 @@
 | | 操作した行がもう無い | `Features/Cart/MissingRowError/{EmptyCart,OtherRows}` |
 | サイドバー | 中身あり / 空 / 閉じている | `Features/Cart/Panel/{WithLines,Empty,Closed}` |
 | header のエントリポイント | バンドごとの姿 | `Features/Cart/HeaderAction/{PC,Tablet,Mobile}` |
+| カートに追加 | 一覧が替わった後に届いた失敗 | `Features/Cart/AddToCartFailures/{LateFailureAfterMoving,LateUnknownAfterMoving}` |
 | ローディング表示 | loading | `Features/Cart/Skeleton` |
 
 **loading は画面に 1 つだけです。**置き方は「運用」の 1 つめ。**error も画面としては持たず**、操作の失敗は
@@ -68,17 +69,21 @@
 | `actions.ts` | 数量の設定・明細の削除・全消しの Server Action |
 | `__mocks__/actions.ts` | カタログでの Server Action の差し替え |
 | `checkout.ts` | 購入手続きへ進めるかの判定 |
+| `clear-request.tsx` | 外枠が持つ、カートを空にする確認を開く求め。脇の領域と drawer から出す |
+| `focus-target.ts` | その確認が閉じたとき、開いた操作がもう無ければ focus を移す先 |
 | `line-order.ts` | 明細をレンダリングする順。覚えている並びと、いま居る明細を突き合わせる |
 | `parse-cart-form.ts` | 送信された内容から商品と数量を取り出す |
 | `removal-memory.tsx` | 取り除いた明細と、画面が見せていた並びの記憶 |
 | `row-operation.ts` | 明細 1 行に対する操作と、その行への結果 |
+| `use-cart-clearing.ts` | カートを空にする送信と、その確認の開閉 |
 | `use-dock-visibility.ts` | 画面の下から出す器を、出すかどうかの判断 |
 | `shell-cart.ts` | 外枠に出すカートの取得。読めなくても投げない |
-| `ui/shell-slots/` | 外枠の header と脇に出すカート。取得をダイナミックホールの内側に閉じる |
+| `ui/shell-slots/` | 外枠の header と脇に出すカートと、外枠が持つ、カートを空にする確認。取得をダイナミックホールの内側に閉じる |
 | `ui/skeleton/` | カートのローディング表示。実物と同じ段組みで、1 画面に収まる数の枠を出す |
 | `cart.fixture.ts` | story とテストが読む固定のカート |
 | `facade/paths/` | この feature が持つルート。購入確認がカートへ戻る導線に引く |
 | `facade/add-to-cart/` | 商品をカートへ入れる操作。**他の feature が使うエンドポイント** |
+| `facade/add-to-cart/add-to-cart-failures.tsx` | 商品の一覧を包み、送った行がもう画面に無い失敗を、一覧の上に出す。行が残っている失敗は、行の中に出したままにする |
 | `facade/add-to-cart/__mocks__/` | 同じエンドポイントのカタログでの差し替え |
 | `facade/line-issues/` | 明細に立った事情の表示。**購入確認も同じ強さと言い方で出すためのエンドポイント** |
 | `ui/contents/` | カートの中身（小計・導線・明細）。器を持たず、置き場所は呼び出し元が決める |
@@ -98,7 +103,10 @@
 | `ui/quantity-stepper/` | 明細 1 行の数量増減 |
 | `ui/match-stock-button/` | 在庫が足りない明細を、いま買える数へ合わせる |
 | `ui/remove-button/` | 明細 1 行の削除 |
-| `ui/clear-button/` | カートを空にする。確認を挟む |
+| `ui/clear-button/` | カートの画面で、カートを空にする。確認を挟む |
+| `ui/clear-request-button/` | 脇の領域と drawer に置く、同じ操作。確認を開くよう外枠に求めるだけ |
+| `ui/clear-host/` | 外枠の確認の持ち主。外枠に 1 つだけ置くので、drawer が閉じた後に届いた結果も失わない |
+| `ui/clear-dialog/` | 確認の本体 |
 | `ui/action-error/` | 操作が失敗したことを、その操作の隣に出す |
 | `ui/row-results/` | 操作した行がもう無いときに、失敗した理由を出す。1 つの画面に 1 つだけ置く |
 

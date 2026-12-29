@@ -9,6 +9,7 @@ import {
 import { InvalidQueryFeedback } from "@/components/app-starter/invalid-query-feedback/invalid-query-feedback";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
+import { AddToCartFailures } from "@/features/cart/facade/add-to-cart/add-to-cart-failures";
 import type { ProductCategory } from "@/model/product/product";
 import type { RawSearchParams } from "@/model/search-params";
 import { withScreenSpan } from "@/observability/render-span";
@@ -106,6 +107,8 @@ export const ProductListPageContent = withScreenSpan(
         ? { ...selection, [FILTER_KEY.SORT]: "" }
         : selection;
 
+    const place = toProductListSearchParams(selection).toString();
+
     return (
       <ProductListView
         categories={categories}
@@ -113,12 +116,11 @@ export const ProductListPageContent = withScreenSpan(
         selection={displayed}
         sortOptions={SORT_OPTIONS}
       >
-        <Suspense
-          fallback={<ProductListSkeleton />}
-          key={toProductListSearchParams(selection).toString()}
-        >
-          <ProductListResults query={parsed.query} selection={selection} />
-        </Suspense>
+        <AddToCartFailures place={place}>
+          <Suspense fallback={<ProductListSkeleton />} key={place}>
+            <ProductListResults query={parsed.query} selection={selection} />
+          </Suspense>
+        </AddToCartFailures>
       </ProductListView>
     );
   },

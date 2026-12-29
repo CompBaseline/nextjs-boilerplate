@@ -697,6 +697,30 @@ test("管理画面の一覧でいま居る画面の導線を押すと、面が�
   await expect(page).toHaveURL("/admin/users");
 });
 
+test("カートの引き出しから開いた「カートを空にする」の確認は、戻る 1 回で確認だけが閉じる", async ({
+  page,
+}) => {
+  const drawer = page.getByRole("dialog", { name: "カート" });
+  const confirmation = page.getByRole("alertdialog");
+  await page.goto(MYPAGE.path);
+  await page
+    .getByRole("button", { name: /^カート .+を開く$/ })
+    .filter({ visible: true })
+    .click();
+  await expect(drawer).toBeVisible();
+  const clear = drawer.getByRole("button", { name: "カートを空にする" });
+  await clear.click();
+  await expect(confirmation).toBeVisible();
+
+  await back(page);
+
+  await expect(confirmation).toBeHidden();
+  await expect(drawer).toBeVisible();
+  await expect(clear).toBeFocused();
+  await expect(page).toHaveURL(MYPAGE.path);
+  await expect(page.locator("h1").filter({ visible: true })).toHaveText(MYPAGE.title);
+});
+
 test("カートの引き出しでいま開いている商品の名前を押すと、引き出しが閉じて先頭に戻る", async ({
   page,
 }) => {

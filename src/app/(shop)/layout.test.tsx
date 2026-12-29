@@ -19,6 +19,7 @@ vi.mock("./admin-nav-entry", () => ({
   ),
 }));
 vi.mock("@/features/cart/ui/shell-slots/shell-slots", () => ({
+  CartClearSlot: () => <span>カートを空にする確認</span>,
   CartHeaderSlot: () => <span>カートの入口</span>,
   CartPanelSlot: () => <aside aria-label="カート">カートの中身</aside>,
 }));
@@ -67,6 +68,17 @@ describe("ShopLayout", () => {
     renderLayout();
 
     expect(screen.getByRole("complementary", { name: "カート" })).toBeVisible();
+  });
+
+  it("カートを空にする確認を、カートの入口と中身の外に 1 つだけ置く", () => {
+    renderLayout();
+
+    const confirmation = screen.getByText("カートを空にする確認");
+
+    expect(screen.getByRole("banner")).not.toContainElement(confirmation);
+    expect(screen.getByRole("complementary", { name: "カート" })).not.toContainElement(
+      confirmation,
+    );
   });
 
   it("a11y 違反を持たない", async () => {

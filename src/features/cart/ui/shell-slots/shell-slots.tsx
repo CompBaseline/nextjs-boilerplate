@@ -1,5 +1,6 @@
 import { readShellCart } from "../../shell-cart";
 import { CartViewer } from "../cart-viewer/cart-viewer";
+import { CartClearHost } from "../clear-host/clear-host";
 import { CartHeaderAction } from "../header-action/header-action";
 import { CartPanel } from "../panel/panel";
 
@@ -40,6 +41,21 @@ export async function CartPanelSlot() {
   return cart === null ? null : (
     <CartViewer>
       <CartPanel cart={cart} />
+    </CartViewer>
+  );
+}
+
+/**
+ * 外枠に 1 つだけ置く、カートを空にする確認。
+ *
+ * @remarks
+ * header の入口と脇の中身の外に置きます。どちらかの中に置くと、それが消えたときに送信の結果も
+ * 失われます。
+ */
+export function CartClearSlot() {
+  return (
+    <CartViewer>
+      <CartClearHost />
     </CartViewer>
   );
 }

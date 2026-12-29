@@ -14,6 +14,7 @@ vi.mock("../../actions", () => ({
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART, CART_WITHOUT_PURCHASABLE, EMPTY_CART } from "../../cart.fixture";
+import { focusCart } from "../../focus-target";
 import { CartHeaderDrawer } from "./header-drawer";
 
 function openFromProduct() {
@@ -30,6 +31,14 @@ describe("CartHeaderDrawer", () => {
 
     expect(screen.getByRole("button", { name: /カート.*開く/ })).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("カートの中に focus を戻す先が無いとき、引き手が受け取る", () => {
+    render(<CartHeaderDrawer cart={CART} />);
+
+    focusCart("main");
+
+    expect(screen.getByRole("button", { name: /カート.*開く/ })).toHaveFocus();
   });
 
   it("引き手に点数を出す", () => {

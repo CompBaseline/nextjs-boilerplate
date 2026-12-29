@@ -128,7 +128,11 @@ export const ProductDetail = withScreenSpan(
               className="w-full print-hidden"
               position={ACTION_BAR_POSITION.FIXED_WITHOUT_ASIDE}
             >
-              <AddToCartButton productId={product.id} stockQuantity={product.quantity} />
+              <AddToCartButton
+                productId={product.id}
+                productName={product.name}
+                stockQuantity={product.quantity}
+              />
             </ActionBar>
           </div>
         </div>

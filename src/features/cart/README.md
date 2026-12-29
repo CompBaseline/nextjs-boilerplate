@@ -57,6 +57,7 @@ round trip**, and `/api/auth/callback` calls it.
 | | The operated line is no longer there | `Features/Cart/MissingRowError/{EmptyCart,OtherRows}` |
 | Sidebar | With contents / empty / closed | `Features/Cart/Panel/{WithLines,Empty,Closed}` |
 | Header entry point | Form per band | `Features/Cart/HeaderAction/{PC,Tablet,Mobile}` |
+| Add to cart | A failure that arrives after the list changed | `Features/Cart/AddToCartFailures/{LateFailureAfterMoving,LateUnknownAfterMoving}` |
 | Loading UI | loading | `Features/Cart/Skeleton` |
 
 **There is only one loading on the screen.** How it is placed is the first item under Operations. **There is no
@@ -74,17 +75,21 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `actions.ts` | Server Actions for setting quantities, deleting lines and clearing everything |
 | `__mocks__/actions.ts` | Replacing the Server Actions in the catalog |
 | `checkout.ts` | The judgment of whether checkout can proceed |
+| `clear-request.tsx` | The request to open the frame's confirmation for emptying the cart, raised from the side region or the drawer |
+| `focus-target.ts` | Where the focus goes when that confirmation closes and the control that opened it is gone |
 | `line-order.ts` | The order in which lines are rendered. Matches the remembered order against the lines present now |
 | `parse-cart-form.ts` | Extracts the product and quantity from the submitted content |
 | `removal-memory.tsx` | Memory of removed lines and of the order the screen was showing |
 | `row-operation.ts` | The operations on one line, and the result that belongs to that line |
+| `use-cart-clearing.ts` | Sending the clearing, and whether its confirmation is open |
 | `use-dock-visibility.ts` | The judgment of whether to show the container that rises from the bottom of the screen |
 | `shell-cart.ts` | Fetching the cart shown in the outer frame. Does not throw even when it cannot be read |
-| `ui/shell-slots/` | The cart shown in the outer frame's header and side. Confines fetching inside the dynamic hole |
+| `ui/shell-slots/` | The cart shown in the outer frame's header and side, and the frame's confirmation for emptying it. Confines fetching inside the dynamic hole |
 | `ui/skeleton/` | The cart loading UI. Same column layout as the real thing, showing as many frames as fit in one screen |
 | `cart.fixture.ts` | A fixed cart read by stories and tests |
 | `facade/paths/` | The routes this feature owns. Checkout confirmation draws on them for the path back to the cart |
 | `facade/add-to-cart/` | The operation that puts a product in the cart. **The endpoint other features use** |
+| `facade/add-to-cart/add-to-cart-failures.tsx` | Wraps a list of products and shows, above it, a failure whose row is no longer on the screen. A failure whose row is still there stays in the row |
 | `facade/add-to-cart/__mocks__/` | Replacing that endpoint in the catalog |
 | `facade/line-issues/` | Displaying the issues raised on a line. **The endpoint that lets checkout confirmation show them with the same weight and wording** |
 | `ui/contents/` | The cart contents (subtotal, paths, lines). Holds no container; the caller decides where it goes |
@@ -104,7 +109,10 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `ui/quantity-stepper/` | Increasing and decreasing one line's quantity |
 | `ui/match-stock-button/` | Adjusts a line with insufficient stock to the quantity that can be bought now |
 | `ui/remove-button/` | Deleting one line |
-| `ui/clear-button/` | Emptying the cart. With a confirmation step |
+| `ui/clear-button/` | Emptying the cart on the cart screen. With a confirmation step |
+| `ui/clear-request-button/` | The same operation in the side region and the drawer. Only asks the frame to open the confirmation |
+| `ui/clear-host/` | The owner of the frame's confirmation. One per frame, so a result that arrives after the drawer closed is not lost |
+| `ui/clear-dialog/` | The confirmation itself |
 | `ui/action-error/` | Shows that an operation failed, next to that operation |
 | `ui/row-results/` | Shows why an operation failed when its line is no longer there. One per screen |
 
