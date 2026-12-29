@@ -1283,6 +1283,19 @@ describe("createOverlayHistoryStore", () => {
     expect(isCurrent("/items?sort=new")).toBe(false);
   });
 
+  it("数えない条件を渡すと、画面として知らされた後でも、その違いを無視する", () => {
+    const store = start();
+    store.sync("/list?sort=new&limit=48");
+
+    const isCurrent = (path: string) =>
+      store.isCurrent(new URL(path, window.location.href), ["limit"]);
+
+    expect(isCurrent("/list?sort=new")).toBe(true);
+    expect(isCurrent("/list?sort=new&limit=24")).toBe(true);
+    expect(isCurrent("/list?sort=old&limit=48")).toBe(false);
+    expect(store.isCurrent(new URL("/list?sort=new", window.location.href))).toBe(false);
+  });
+
   it("別の画面の 1 件へ着き、まだ描かれていない間は、前の画面をいまの画面とみなさない", () => {
     const store = start();
     navigate(store, "push", "/items");

@@ -134,7 +134,7 @@ describe("ProductInfiniteList", () => {
     await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     expect(screen.getByText("フロアライト")).toBeVisible();
 
-    act(() => restartScreen());
+    act(() => restartScreen("/products"));
 
     expect(screen.queryByText("フロアライト")).not.toBeInTheDocument();
     expect(screen.getByText("スタンドライト")).toBeVisible();

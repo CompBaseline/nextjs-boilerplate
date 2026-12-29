@@ -4,10 +4,16 @@ import { useScreenRestarts } from "@/components/design-system/navigation/screen-
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 
-import type { ProductListSelection } from "../../../facade/list-url/list-url";
+import {
+  COUNT_KEY,
+  PRODUCT_LIST_PATH,
+  type ProductListSelection,
+} from "../../../facade/list-url/list-url";
 
 import { useInfiniteProducts } from "../../use-infinite-products";
 import { ProductLoadMoreList } from "../load-more-list/load-more-list";
+
+const OWN_KEYS = [COUNT_KEY];
 
 /** `ProductInfiniteList` の props。 */
 export type ProductInfiniteListProps = {
@@ -45,7 +51,7 @@ function LoadedProducts({ initial, query, total }: ProductInfiniteListProps) {
  * いまの画面を開き直すと、読み進めた分を捨てて最初のページから始めます。
  */
 export function ProductInfiniteList(props: ProductInfiniteListProps) {
-  const restarts = useScreenRestarts();
+  const restarts = useScreenRestarts(PRODUCT_LIST_PATH, OWN_KEYS);
 
   return <LoadedProducts key={restarts} {...props} />;
 }

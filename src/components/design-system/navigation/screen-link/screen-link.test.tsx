@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ComponentProps, createElement, type MouseEvent } from "react";
+import { type ComponentProps, createElement, type MouseEvent, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -49,8 +49,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Restarts() {
-  return <output>{useScreenRestarts()}</output>;
+const OWN_KEYS = ["count"];
+
+/** 描いてから、開き直すよう求められた回数。前のテストの分は数えない。 */
+function Restarts({ path = "/reports" }: { path?: string }) {
+  const restarts = useScreenRestarts(path, OWN_KEYS);
+  const [before] = useState(restarts);
+
+  return <output>{restarts - before}</output>;
 }
 
 /** 開いた面の中に、導線を 1 つ置く。 */
@@ -124,11 +130,53 @@ describe("ScreenLink", () => {
     expect(window.history.length).toBe(before);
   });
 
+  it("画面が自分で書いた条件を、画面の一部として知らされていても、履歴を増やさずに開き直す", async () => {
+    window.history.replaceState(null, "", "/reports?sort=new&count=48");
+    overlayHistoryStore.sync("/reports?sort=new&count=48");
+    await openWith("/reports?sort=new");
+    const before = window.history.length;
+
+    await userEvent.click(screen.getByRole("link", { name: "一覧" }));
+    paint();
+
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    expect(window.location.search).toBe("?sort=new");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("先頭へ送る前に別の画面へ移っていれば、その画面の位置には触らない", async () => {
+    await openWith("/reports?sort=new");
+    await userEvent.click(screen.getByRole("link", { name: "一覧" }));
+
+    act(() => overlayHistoryStore.sync("/settings?"));
+    paint();
+
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("別の画面へのものを押すと、行き先の画面にだけ、開き直しを知らせる", async () => {
+    render(
+      <>
+        <Restarts />
+        <p>
+          行き先 <Restarts path="/settings" />
+        </p>
+        <ScreenLink href="/settings">設定</ScreenLink>
+      </>,
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "設定" }));
+
+    expect(screen.getAllByRole("status").map(({ textContent }) => textContent)).toEqual(["0", "1"]);
+  });
+
   // ----- 対象外 -----
   it.each([
     { name: "経路が違う画面", href: "/settings" },
-    { name: "検索条件が違う画面", href: "/reports" },
-  ])("$name へのものを押しても、何もしない", async ({ href }) => {
+    { name: "検索条件が無い画面", href: "/reports" },
+    { name: "検索条件の値が違う画面", href: "/reports?sort=old" },
+  ])("$nameへのものを押しても、いまの画面は開き直さず、URL も書き換えない", async ({ href }) => {
     await openWith(href);
 
     await userEvent.click(screen.getByRole("link", { name: "一覧" }));
@@ -137,6 +185,7 @@ describe("ScreenLink", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/reports?sort=new");
   });
 
   it("a11y 違反を持たない", async () => {

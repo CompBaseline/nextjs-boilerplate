@@ -5,7 +5,7 @@ import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import type { TimeWindow } from "@/model/time-window";
 
-import { purchaseDetailPath } from "../../../facade/paths/paths";
+import { PURCHASE_HISTORY_PATH, purchaseDetailPath } from "../../../facade/paths/paths";
 import { useInfinitePurchases } from "../../use-infinite-purchases";
 import { PurchaseLoadMoreList } from "../purchase-list/purchase-list";
 
@@ -51,7 +51,7 @@ function LoadedPurchases({ initial, window, pageSize }: PurchaseInfiniteListProp
  * @see Storybook `Features/Purchases/History/InfiniteList`
  */
 export function PurchaseInfiniteList(props: PurchaseInfiniteListProps) {
-  const restarts = useScreenRestarts();
+  const restarts = useScreenRestarts(PURCHASE_HISTORY_PATH);
 
   return <LoadedPurchases key={restarts} {...props} />;
 }

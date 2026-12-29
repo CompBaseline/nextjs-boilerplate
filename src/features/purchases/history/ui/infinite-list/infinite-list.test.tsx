@@ -77,7 +77,7 @@ describe("PurchaseInfiniteList", () => {
     await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     expect(screen.getAllByRole("link")).toHaveLength(2);
 
-    act(() => restartScreen());
+    act(() => restartScreen("/purchases"));
 
     expect(screen.getByRole("link")).toHaveAttribute("href", `/purchases/${ENTRY.code}`);
   });
