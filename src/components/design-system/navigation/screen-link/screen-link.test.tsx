@@ -126,7 +126,7 @@ describe("ScreenLink", () => {
     await userEvent.click(screen.getByRole("link", { name: "一覧" }));
 
     expect(window.location.search).toBe("?sort=new");
-    expect(window.history.length).toBe(before);
+    expect(window.history).toHaveLength(before);
   });
 
   it("画面が自分で書いた条件を、画面の一部として知らされていても、履歴を増やさずに開き直す", async () => {
@@ -141,7 +141,7 @@ describe("ScreenLink", () => {
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
     expect(window.location.search).toBe("?sort=new");
-    expect(window.history.length).toBe(before);
+    expect(window.history).toHaveLength(before);
   });
 
   it("先頭へ送る前に別の画面へ移っていれば、その画面の位置には触らない", async () => {

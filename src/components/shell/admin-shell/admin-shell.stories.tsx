@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Breadcrumb,
@@ -151,5 +151,48 @@ export const MenuOpenMobile: Story = {
   globals: { viewport: { value: "mobile2", isRotated: false } },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "メニューを開く" }));
+  },
+};
+
+/** 高さの足りない画面で overlay を開き、下端まで送った状態。見出しと閉じる操作は動かない。 */
+export const MenuOpenShort: Story = {
+  args: {
+    navGroups: [
+      ...NAV_GROUPS,
+      {
+        label: "設定",
+        items: [
+          { href: "/admin/settings", label: "全般" },
+          { href: "/admin/settings/members", label: "メンバー" },
+          { href: "/admin/settings/logs", label: "操作の記録" },
+        ],
+      },
+    ],
+  },
+  globals: { viewport: { value: "short", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: {
+        short: { name: "低い画面", styles: { height: "320px", width: "568px" }, type: "mobile" },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "メニューを開く" }));
+
+    const menu = within(await within(document.body).findByRole("dialog", { name: "メニュー" }));
+    const last = menu.getByRole("link", { name: "操作の記録" });
+    const fixed = [
+      menu.getByRole("heading", { name: "メニュー" }),
+      menu.getByRole("button", { name: "閉じる" }),
+    ];
+    const tops = () => fixed.map((element) => element.getBoundingClientRect().top);
+    const opened = tops();
+    await expect(last.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight);
+
+    last.scrollIntoView({ block: "end" });
+
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    await expect(tops()).toEqual(opened);
   },
 };

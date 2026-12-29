@@ -38,7 +38,7 @@ skip link を先頭に置くのは、キーボードと支援技術のユーザ�
 
 管理画面は別のレイアウトシェル（[`AdminShell`](../admin-shell/README.ja.md)）を持ちます。見せる相手も導線も違うため、1 枚にまとめると分岐をレイアウトシェルの中に抱えます。
 
-`AppShell` は Server Component です。`AppShellMenu` だけが開閉のために hydration を要する client island です。
+`AppShell` は Server Component です。`AppShellMenu` だけが開閉のために hydration を要する client island です。導線が画面より高いときは、side menu の中で導線だけがスクロールし、見出しと閉じる操作は動きません。
 
 ## Storybook とテスト
 

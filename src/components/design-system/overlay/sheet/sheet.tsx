@@ -13,7 +13,7 @@ import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-o
 import { SHEET_SIDE, type SheetSide } from "./sheet.definition";
 
 const sheetContentVariants = cva(
-  "fixed z-50 flex flex-col gap-4 bg-background shadow-lg outline-hidden transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
+  "fixed z-50 flex max-h-dvh flex-col gap-4 bg-background shadow-lg outline-hidden transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
   {
     variants: {
       side: {

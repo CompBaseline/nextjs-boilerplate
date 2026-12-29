@@ -39,12 +39,15 @@ function readPurchaseCodes(formData: FormData): readonly string[] {
     .flatMap((value) => (typeof value === "string" && value !== "" ? [value] : []));
 }
 
+/** 扱った注文 1 件の結論。 */
+type ShipmentAnswer = SubmissionAnswer & { readonly target: string };
+
 /** 順に送った結果。打ち切ったときも、そこまでに通った件数を持つ。 */
 type ShipmentProgress = {
   readonly shipped: number;
   readonly refused: number;
   /** 扱った注文ごとの結論。送る前に止まって打ち切った注文も含む。 */
-  readonly answers: readonly SubmissionAnswer[];
+  readonly answers: readonly ShipmentAnswer[];
   /** 打ち切った理由。最後まで送れば null。 */
   readonly abort: { readonly error: unknown } | null;
 };
@@ -70,7 +73,7 @@ async function shipEach(
 ): Promise<ShipmentProgress> {
   let shipped = 0;
   let refused = 0;
-  const answers: SubmissionAnswer[] = [];
+  const answers: ShipmentAnswer[] = [];
 
   for (const purchaseCode of purchaseCodes) {
     const submission = createSubmissionTally();
@@ -116,7 +119,7 @@ export async function shipPurchasesAction(
   formData: FormData,
 ): Promise<ShipmentState> {
   const { state, answers } = await shipAll(formData);
-  const handledCodes = answers.flatMap(({ target }) => (target === null ? [] : [target]));
+  const handledCodes = answers.map(({ target }) => target);
 
   return carryOpenSubmissions(previous, { ...state, handledCodes }, formData, answers);
 }
@@ -129,7 +132,7 @@ export async function shipPurchasesAction(
  */
 async function shipAll(formData: FormData): Promise<{
   readonly state: ShipmentState;
-  readonly answers: readonly SubmissionAnswer[];
+  readonly answers: readonly ShipmentAnswer[];
 }> {
   const viewer = readViewerField(formData);
 

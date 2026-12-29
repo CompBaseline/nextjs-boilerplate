@@ -5,7 +5,7 @@ import { buildSecurityHeaders, type SecurityHeaderInputs } from "./security-head
 const production: SecurityHeaderInputs = {
   apiOrigin: "https://api.example.com",
   mediaOrigin: "https://media.example.com",
-  authIssuer: "https://idp.example.com/realms/shop",
+  idpOrigins: ["https://idp.example.com"],
   servesOverTls: true,
   development: false,
   gtmContainerId: "",
@@ -14,7 +14,7 @@ const production: SecurityHeaderInputs = {
 const local: SecurityHeaderInputs = {
   apiOrigin: "http://localhost:8081",
   mediaOrigin: "http://media.example.test:9000",
-  authIssuer: "http://localhost:2010/default",
+  idpOrigins: ["http://localhost:2010"],
   servesOverTls: false,
   development: true,
   gtmContainerId: "",
@@ -60,7 +60,6 @@ describe("buildSecurityHeaders", () => {
 
   it("配信元にパスやポートが付いていても origin だけを載せる", () => {
     expect(directives(local).get("img-src")).toContain("http://media.example.test:9000");
-    expect(directives(local).get("form-action")).toStrictEqual(["'self'", "http://localhost:2010"]);
   });
 
   it("form の送信先に IdP の origin を含める", () => {
@@ -68,6 +67,47 @@ describe("buildSecurityHeaders", () => {
       "'self'",
       "https://idp.example.com",
     ]);
+  });
+
+  it("IdP の画面が複数の origin にあれば、すべて form の送信先に含める", () => {
+    const inputs = {
+      ...production,
+      idpOrigins: [
+        "https://idp.example.com",
+        "https://login.example.com",
+        "https://logout.example.com",
+      ],
+    };
+
+    expect(directives(inputs).get("form-action")).toStrictEqual([
+      "'self'",
+      "https://idp.example.com",
+      "https://login.example.com",
+      "https://logout.example.com",
+    ]);
+  });
+
+  it("開発の http の IdP も、ポートごと form の送信先に含める", () => {
+    expect(directives(local).get("form-action")).toStrictEqual(["'self'", "http://localhost:2010"]);
+  });
+
+  it.each([
+    { label: "本番", inputs: production },
+    { label: "開発", inputs: local },
+    { label: "タグマネージャを読み込む配備", inputs: withTagManager },
+    {
+      label: "IdP の画面が複数の origin にある配備",
+      inputs: {
+        ...production,
+        idpOrigins: ["https://idp.example.com", "https://login.example.com"],
+      },
+    },
+  ])("$labelでも、同じディレクティブを 2 度書かない", ({ inputs }) => {
+    const names = (header(inputs, "Content-Security-Policy") ?? "")
+      .split("; ")
+      .map((directive) => directive.split(" ")[0]);
+
+    expect(names).toStrictEqual([...new Set(names)]);
   });
 
   it("本番の script は inline だけを許し eval を許さない", () => {

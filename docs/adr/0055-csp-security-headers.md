@@ -56,13 +56,13 @@ font-src 'self';
 connect-src 'self' <origin of APP_API_BASE_URL>;
 object-src 'none';
 base-uri 'self';
-form-action 'self' <origin of AUTH_ISSUER>;
+form-action 'self' <origin of AUTH_ISSUER> <AUTH_IDP_ORIGINS>;
 frame-ancestors 'none';
 upgrade-insecure-requests                      ← only when served over https
 ```
 
 - **The delivery origin for `img-src` is assembled from validated ENV (`MEDIA_ORIGIN`).** Writing it here directly would let the environment variable and the setting move separately in two places, making it possible to fix only one. `blob:` is used by the preview before upload (`URL.createObjectURL`). `data:` has no place that uses it and is not included — add it if you adopt `placeholder="blur"`
-- **`form-action` includes the IdP's origin.** Login starts with a form submission, and its response redirects to the IdP. Chromium applies `form-action` not only to the form's destination but also to redirects beyond it, so with `'self'` alone the authorization request stops
+- **`form-action` includes the IdP's origins.** Login and logout start with a form submission, and the response redirects to the IdP. Chromium applies `form-action` not only to the form's destination but also to redirects beyond it, so with `'self'` alone the authorization request stops. The origin of `AUTH_ISSUER` is always included. An IdP can serve its screens from another origin, so those are declared in `AUTH_IDP_ORIGINS`. They are not taken from Discovery: the headers are fixed at build time, and what the policy allows must be readable from the configuration
 - **`'unsafe-eval'` is for the development server only.** React uses eval to reconstruct server-side error stacks in the browser. Neither production React nor Next.js uses eval
 - **`upgrade-insecure-requests` only when served over https.** Emitting it in an http development environment rewrites even `http://localhost` subresources to https
 - **`connect-src` adds only the backend's origin.** What the browser calls in round trips is limited to the BFF (`/api/*`), and observability signals also go through the relay seam ([0047](0047-observability-logging.md)). The browser is not allowed to call OTLP directly. The exception is subscriptions (long-lived connections): the BFF, which holds no long-lived connections, cannot relay them, and the browser opens them directly to the backend ([0040](0040-runtime-communication-seam.md)). **The subscription endpoint is assumed to be placed on the same origin as the API**, so the origin to add is the single one derived from the validated `APP_API_BASE_URL`, adding no input. If the subscription endpoint is placed on a different origin from the API, add an input for that origin here
@@ -114,7 +114,7 @@ CSP is not "another domain's (infra / backend) responsibility" but **runtime def
 - ❌ Placing headers that do not depend on the request in `proxy.ts` (responses that can be served statically miss them) (Enforcement: Prose — **partly mechanizable**. `src/proxy.ts` spelling the static header names of §2 can be detected statically, but no rule exists. Whether an arbitrary header depends on the request is decided by the meaning of the implementation)
 - ❌ Silently omitting CSP as "another domain's responsibility" (it is the presentation layer's runtime defense; lay down seams A/B by name)
 - ❌ Claiming "we laid down a strict CSP" while leaving `'unsafe-inline'` in `script-src` / `style-src` (state the weak permission explicitly; to claim strict, move to nonces or SRI) (Enforcement: Prose — **not mechanizable**. Claiming "we laid down a strict CSP" is an assertion in documents or explanations and does not appear in code)
-- ❌ Writing delivery origins (`MEDIA_ORIGIN` / `AUTH_ISSUER`) directly into CSP (assemble them from validated ENV) (Enforcement: `src/config/security-headers/security-headers.test.ts` (checks that delivery origins differing per environment map into img-src / form-action))
+- ❌ Writing delivery origins (`MEDIA_ORIGIN` / `AUTH_ISSUER` / `AUTH_IDP_ORIGINS`) directly into CSP (assemble them from validated ENV) (Enforcement: `src/config/security-headers/security-headers.test.ts` (checks that delivery origins differing per environment map into img-src / form-action))
 - ❌ Writing `Cache-Control` for principal-bound responses per screen or handler (`proxy.ts` attaches it uniformly on the request side)
 - ❌ `Access-Control-Allow-Origin: *`, or holding CORS permission and write permission in separate declarations (§5) (Enforcement: `src/proxy.test.ts` rejects unless CORS headers are returned only to declared origins. Splitting CORS and write permission into separate declarations is Prose — **not mechanizable**. Whether there is one declaration is decided by the meaning of the settings)
 - ❌ Writing CORS headers or origin verification per Route Handler (`proxy.ts` attaches them uniformly from the declaration)

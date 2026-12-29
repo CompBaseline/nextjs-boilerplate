@@ -30,7 +30,7 @@ The header uses the same fixed height on desktop and mobile (`ADMIN_SHELL_HEADER
 
 Navigation is placed at the side rather than across the top because it grows vertically. Admin operations grow per target, and a horizontal header raises the width at which it must collapse with every addition.
 
-The side list is permanent only at `lg` and above; below that it collapses into the `AdminShellMenu` overlay. Tablets in portrait concentrate at `md` and above but below `lg`, and giving width to the side on that band would leave the body almost no more width than on mobile.
+The side list is permanent only at `lg` and above; below that it collapses into the `AdminShellMenu` overlay. Tablets in portrait concentrate at `md` and above but below `lg`, and giving width to the side on that band would leave the body almost no more width than on mobile. When the navigation is taller than the screen, only the navigation scrolls inside the overlay; the heading and the close control stay in place.
 
 **`main` does not narrow its width.** Reading width and horizontal padding are the responsibility of [`ContentContainer`](../content-container/README.md).
 
@@ -44,4 +44,4 @@ The layout shell is not printed.
 
 ## Storybook and Tests
 
-Storybook (`Layout/AdminShell`) covers the default composition, the side list collapsed, groups collapsed, a composition with elements at the bottom of the list, a composition with the hierarchy placed, tablet and mobile viewports, and the overlay opened in each. The tests cover that the body goes into `main`, the skip link's target, the destinations of the site name and the admin name, the navigation links and the bottom and header elements, not keeping the hierarchy section when its contents are empty, opening and closing, and that the navigation links do not disappear from the layout shell when collapsed.
+Storybook (`Layout/AdminShell`) covers the default composition, the side list collapsed, groups collapsed, a composition with elements at the bottom of the list, a composition with the hierarchy placed, tablet and mobile viewports, the overlay opened in each, and the overlay on a short screen scrolled to its end. The tests cover that the body goes into `main`, the skip link's target, the destinations of the site name and the admin name, the navigation links and the bottom and header elements, not keeping the hierarchy section when its contents are empty, opening and closing, and that the navigation links do not disappear from the layout shell when collapsed.

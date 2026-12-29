@@ -49,6 +49,8 @@ function LoadedProducts({ initial, query, total }: ProductInfiniteListProps) {
  * @remarks
  * 見た目は {@link ProductLoadMoreList} が、取得と末尾到達の検知は `useInfiniteProducts` が持ちます。
  * いまの画面を開き直すと、読み進めた分を捨てて最初のページから始めます。
+ *
+ * @param props - 最初のページと、続きの取得に渡す条件
  */
 export function ProductInfiniteList(props: ProductInfiniteListProps) {
   const restarts = useScreenRestarts(PRODUCT_LIST_PATH, OWN_KEYS);

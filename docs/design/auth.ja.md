@@ -18,7 +18,7 @@
 | IdP から受け取ったトークンを **httpOnly cookie に封緘して持つ**こと | トークンの発行・署名鍵・ユーザーの記録 |
 | session を読んで**エントリポイントを捌く**こと（前捌きと確定認可） | 役割の canonical（バックエンドが持つ。session に載るのは確立時のコピー） |
 
-この非対称が可能にするのは、**IdP を替えても画面が変わらない**ことである。このレイヤーが IdP について知っているのは `AUTH_ISSUER` 1 つと、そこから引く Discovery 文書だけで、IdP 固有の SDK も資格情報も依存に入っていない。バックエンドの役割体系も知らない —— 知っているのは「特権を持つ側 / 持たない側」の 2 値だけで（`src/model/session.ts` の `SESSION_ROLE`）、この集合は自分の体系へ置き換える。
+この非対称が可能にするのは、**IdP を替えても画面が変わらない**ことである。このレイヤーが IdP について知っているのは `AUTH_ISSUER` と、そこから引く Discovery 文書と、`AUTH_IDP_ORIGINS` で宣言した origin だけで、IdP 固有の SDK も資格情報も依存に入っていない。バックエンドの役割体系も知らない —— 知っているのは「特権を持つ側 / 持たない側」の 2 値だけで（`src/model/session.ts` の `SESSION_ROLE`）、この集合は自分の体系へ置き換える。
 
 同じ非対称が不可能にするのは、**session の中身を自分で検証すること**である。cookie を復元できたなら、その中身は正しいと信じる —— 役割が確立時のまま古くなっていても、このレイヤーには照らし合わせる先が無い。確定認可（`verifySession()`）が確かめているのは「この cookie は自分が封緘したもので、まだ失効していない」ことまでであり、「この主体はいまもこの役割を持つ」ことではない。それを答えられるのは、Bearer を検証するバックエンドだけである。
 
@@ -108,7 +108,7 @@ sequenceDiagram
 
 **callback の失敗はすべて `/login` へ戻す。** `state` 不一致・復号失敗・`nonce` 不一致・`azp` 不一致・IdP がエラーを返した場合のどれも同じ扱いで、理由は画面に出さず記録にだけ残す。例外は、session がブラウザーに保存できる大きさを超えた場合だけである。これは検証の結果ではなく、同じようにやり直しても同じ失敗になることがあるので、`/login` にログインを完了できなかったという案内を出す。大きさは記録にだけ残す。何が欠けたか（`code` / `state` / 一時状態）は booleans で記録され、IdP 側の設定違いで全員が入れない状態になったときの手掛かりはそこにしかない。
 
-ログアウトは `POST /api/auth/logout` だけが受ける。`signOut()` は**先に自分の cookie を消して `auth_turn` と `auth_last_turn` を替え**、それから IdP の終了エンドポイント（Discovery の `end_session_endpoint` に `id_token_hint` を添えた URL）を返す。Route Handler はそこへ 303 で送り出す。**IdP 側の session を終わらせるのは、この応答ではなく次の遷移である** —— IdP の session を持っているのはユーザーのブラウザーの cookie で、サーバーから叩いた要求にそれは載らない。送り先を組み立てられなくてもトップへ戻す。手元の cookie は既に消えているので、ユーザーはログアウトできている。
+ログアウトは `POST /api/auth/logout` だけが受ける。`signOut()` は**先に自分の cookie を消して `auth_turn` と `auth_last_turn` を替え**、それから IdP の終了エンドポイント（Discovery の `end_session_endpoint` に `id_token_hint` を添えた URL）を返す。Route Handler はそこへ 303 で送り出す。**IdP 側の session を終わらせるのは、この応答ではなく次の遷移である** —— IdP の session を持っているのはユーザーのブラウザーの cookie で、サーバーから叩いた要求にそれは載らない。送り先が無いとき（組み立てられない、Discovery に `end_session_endpoint` が無い、その origin を宣言していない）は、IdP を通らずに戻し、IdP 側の session は残る。手元の cookie は既に消えているので、ユーザーはログアウトできている。
 
 ## 保護の掛かる場所
 
@@ -206,6 +206,8 @@ BFF は専用 TLS リスナーに資格情報や認証コードを中継しま�
 - **session の寿命は Access Token の寿命である。** 開発用 IdP では 3600 秒。refresh は無いので、それを過ぎると保護された画面がログインへ送り出す。「1 時間ごとにログインを求められる」は不具合ではなくデフォルトの姿で、伸ばす手段は IdP 側の `expires_in` か、`restore` の内側に refresh を足すことである。
 - **callback の失敗は、session が大きすぎて保存できない場合を除き、理由なしで `/login` へ戻る。** 画面から原因は読めない。その場合の案内にも、原因は書かれない。ログの `認可の完了に失敗しました` / `認可の応答を受け取れませんでした` を見る。`auth_tx` は取り出した時点で消えるので、callback の URL を再読み込みすると 2 度目は必ず失敗する。
 - **Discovery の `issuer` は `AUTH_ISSUER` と文字列として完全一致していなければならない。** 末尾の `/` の有無だけで `INTERNAL` になり、`/login` に「認証を始められませんでした」が出る。手元では `http://localhost:2010/default` のように、IdP が名乗る形そのままを置く。
+- **IdP の画面が別の origin にあるときは、`AUTH_IDP_ORIGINS` が要る。** `authorization_endpoint` の origin が無いと、`/login` に「認証を始められませんでした」が出る。`end_session_endpoint` の origin が無いと、ログインはできるが、ログアウトは手元の session だけを終わらせる。どちらも、足す origin がログに出る。
+- **Discovery に `end_session_endpoint` が無いと、ログアウトは手元の session だけを終わらせる。** 直後の再ログインは、認証を求めずに通ることがある。独自のパラメータを取る IdP には、`endSession` を差し替えた Resolver が要る。
 - **`signOut()` は URL を返すだけで、遷移させなければ IdP 側は終わらない。** 返り値を捨てると手元だけのログアウトになり、直後の再ログインが認証を求めずに素通りする。開発用 Resolver は `null` を返すので、`dev` で「ログアウトしても IdP に戻らない」のは正常である。
 - **`sameSite` を `strict` にすると認証が成立しない。** IdP からのリダイレクトで `auth_tx` が届かず、callback は「一時状態が無い」で `/login` へ戻る。
 - **`secure` は `APP_ENV` ではなく `AUTH_REDIRECT_URI` の scheme で決まる。** `https://` の callback を置いたまま `http://localhost` で開くと cookie が保存されず、ログインが成立したように見えて次の要求で未認証になる。

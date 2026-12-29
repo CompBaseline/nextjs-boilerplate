@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
+import { getLogger, reportQuietly } from "@/logging/logging.server";
 import type { PendingSession, Session } from "@/model/session";
 import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
@@ -370,7 +371,8 @@ export async function clearSession(): Promise<void> {
  * ことを誰も知れなくなります。
  *
  * @param expectedGeneration - 破棄対象として先に捕捉した試行世代
- * @returns 利用者のブラウザを送り出す先。未認証だったとき、または IdP が口を持たないとき null
+ * @returns 利用者のブラウザを送り出す先。未認証だったとき、IdP が口を持たないとき、またはその origin を
+ * 設定で許していないとき null
  * @throws IdP を引けず送り先を組み立てられなかったとき
  */
 export async function signOut(expectedGeneration?: string): Promise<string | null> {
@@ -387,7 +389,44 @@ export async function signOut(expectedGeneration?: string): Promise<string | nul
     return null;
   }
 
-  return getSessionResolver().endSession(record);
+  const destination = await getSessionResolver().endSession(record);
+  if (destination === null) return null;
+
+  const { origin } = new URL(destination);
+  if (getAuthConfig().idpOrigins.includes(origin)) return destination;
+
+  reportQuietly(() =>
+    getLogger().warn(
+      "IdP のログアウト画面の origin が許可されていないため、IdP 側のログインが残ります。AUTH_IDP_ORIGINS に追加してください",
+      { origin },
+    ),
+  );
+  return null;
+}
+
+/**
+ * 認可画面へ送ってよいことを確かめる。
+ *
+ * @remarks
+ * 一時状態を保存する前に呼んでください。許していない origin へのリダイレクトは CSP の `form-action` が
+ * 止めることがあり、そのとき画面にもサーバーにも何も残りません。
+ *
+ * 自分の origin は、開発用の認可画面のために通します。
+ *
+ * @param authorizationUrl - 認可画面の URL
+ * @throws 自分の origin でも、設定で許した IdP の origin でもないとき。足す origin は記録に残る
+ */
+export function assertAuthorizationAllowed(authorizationUrl: string): void {
+  const { origin } = new URL(authorizationUrl);
+  if (origin === getAuthRedirectOrigin() || getAuthConfig().idpOrigins.includes(origin)) return;
+
+  reportQuietly(() =>
+    getLogger().error(
+      "IdP の画面の origin が許可されていないため、ログインを始められません。AUTH_IDP_ORIGINS に追加してください",
+      { origin },
+    ),
+  );
+  throw new Error("認可画面の origin が許可されていません");
 }
 
 /**

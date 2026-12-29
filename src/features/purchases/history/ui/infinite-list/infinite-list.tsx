@@ -48,6 +48,7 @@ function LoadedPurchases({ initial, window, pageSize }: PurchaseInfiniteListProp
  *
  * いまの画面を開き直すと、読み進めた分を捨てて最初のページから始めます。
  *
+ * @param props - 最初のページ
  * @see Storybook `Features/Purchases/History/InfiniteList`
  */
 export function PurchaseInfiniteList(props: PurchaseInfiniteListProps) {
