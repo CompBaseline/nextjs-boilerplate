@@ -105,7 +105,7 @@ log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$
 # --- 主要言語: 拡張子分布から判定 -------------------------------------------
 list_files() {
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" ls-files -- "$SRC" 2>/dev/null
+    git -C "$REPO_ROOT" -c core.quotePath=false ls-files -- "$SRC" 2>/dev/null
   else
     find "$SRC" -type f \
       -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/vendor/*' \
@@ -207,11 +207,13 @@ enumerate_modules() {
       fi
       ;;
     js)
-      # workspaces / 複数 package.json
-      local pkgs
-      pkgs="$(sed "s|^$REPO_ROOT/||" "$STRUCT/files.txt" | grep '/package\.json$')"
-      if [ "$(echo "$pkgs" | grep -c .)" -gt 1 ]; then
-        while IFS= read -r m; do [ -n "$m" ] && add_module "$REPO_ROOT/$(dirname "$m")"; done <<< "$pkgs"
+      local pkgs=() m
+      while IFS= read -r m; do
+        m="${m#"$REPO_ROOT"/}"
+        [ "$m" = package.json ] || pkgs+=("$REPO_ROOT/$(dirname "$m")")
+      done < <(grep -E '(^|/)package\.json$' "$STRUCT/files.txt")
+      if [ "${#pkgs[@]}" -gt 1 ]; then
+        for m in "${pkgs[@]}"; do add_module "$m"; done
         return
       fi
       ;;
@@ -340,7 +342,7 @@ enumerate_files() {
     fi
   done < <( "${findcmd[@]}" 2>/dev/null | sort -u )
 
-  MODULES+=( "${prod[@]}" )
+  [ "${#prod[@]}" -gt 0 ] && MODULES+=( "${prod[@]}" )
   [ "${#tests[@]}" -gt 0 ] && MODULES+=( "${tests[@]}" )
 }
 
@@ -666,7 +668,10 @@ process_module() { # $1=dir
   [ -f "$STOP_FLAG" ] && { log "stop-flag 検知, skip: mod_${id}"; return 99; }
 
   R_MODULE_ID="$id" R_MODULE_PATH="$path"
-  local prompt; prompt="$(R_MODULE_ID="$id" R_MODULE_PATH="$path" render "$PROMPTS/verify-impl.md")"
+  local prompt; prompt="$(R_MODULE_ID="$id" R_MODULE_PATH="$path" render "$PROMPTS/verify-impl.md")" || {
+    echo "FAILED mod_${id}" >> "$OUT/run.err"
+    return 1
+  }
 
   if [ "$PARALLEL" -gt 1 ]; then
     # 並列は直列前提の 5h 待機と相性が悪い。上限検知で停止フラグを立て、即終了。
@@ -716,8 +721,9 @@ if [ "$PARALLEL" -gt 1 ]; then
   export OUT STRUCT REPO_ROOT SRC PROMPTS EFFORT READONLY_TOOLS TIMEOUT_MIN MAX_TURNS \
          BASIS STOP_FLAG PARALLEL LIMIT_WAIT ARCH_DOC OUTREL \
          LIMIT_RE CB_FILE CB_FAST_SECS CB_THRESHOLD
-  printf '%s\n' "${MODULES[@]}" \
-    | xargs -I{} -P "$PARALLEL" bash -uc 'process_module "$@"' _ {}
+  # -u は子へ引き継がれない。付けないと、export の漏れが空の値のまま進む
+  printf '%s\0' "${MODULES[@]}" \
+    | xargs -0 -I{} -P "$PARALLEL" bash -uc 'process_module "$@"' _ {}
   write_progress
   if [ -f "$STOP_FLAG" ]; then
     log "並列実行は上限/CB で停止。tmp/reviews/ から再開可能（未完了ユニットのみ再投入で継続）。"

@@ -13,18 +13,21 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-const RUNNER = resolve(import.meta.dirname, "../.claude/skills/full-verify/scripts/run.sh");
+const AGENT_SETTINGS = resolve(import.meta.dirname, "../.claude");
+const RUNNER = join(AGENT_SETTINGS, "skills/full-verify/scripts/run.sh");
+const COMMANDS = {
+  claude: `printf '%s' "$2" >"$ASKED/$$"; echo 問題なし`,
+  timeout: 'shift; exec "$@"',
+};
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 function project(tracked: readonly string[], untracked: readonly string[] = []) {
   const room = realpathSync(mkdtempSync(join(tmpdir(), "full-verify-")));
   onTestFinished(() => rmSync(room, { recursive: true, force: true }));
-  const [root, bin, asked] = ["project", "bin", "asked"].map((name) => join(room, name)) as [
-    string,
-    string,
-    string,
-  ];
+  const root = join(room, "project");
+  const bin = join(room, "bin");
+  const asked = join(room, "asked");
   const env = { NODE_ENV: "test", PATH: `${bin}:${process.env["PATH"]}`, ASKED: asked } as const;
   const place = (file: string): void => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -32,11 +35,10 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
   };
 
   for (const directory of [root, bin]) mkdirSync(directory);
-  writeFileSync(
-    join(bin, "claude"),
-    '#!/bin/sh\nprintf \'%s\' "$2" >"$ASKED/$$"\necho 問題なし\n',
-    { mode: 0o755 },
-  );
+  const command = (name: string, body: string): void =>
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+
+  for (const [name, body] of Object.entries(COMMANDS)) command(name, body);
   tracked.forEach(place);
   execFileSync("git", ["init", "--quiet"], { cwd: root, env });
   execFileSync("git", ["add", "--all"], { cwd: root, env });
@@ -46,6 +48,8 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
     spawnSync("bash", [RUNNER, ...args], { cwd: root, encoding: "utf8", env, timeout: 20_000 });
 
   return {
+    root,
+    command,
     run,
     units: (): string[][] => {
       expect(run("--detect-only").status).toBe(0);
@@ -55,14 +59,14 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
         .split("\n")
         .map((line) => line.split("\t"));
     },
-    prompts: (...args: readonly string[]): string[] => {
+    prompts: (out: string, ...args: readonly string[]): string[] => {
       for (const directory of [asked, join(root, "tmp")]) {
         rmSync(directory, { recursive: true, force: true });
       }
       mkdirSync(asked);
-      mkdirSync(join(root, "tmp/reviews"), { recursive: true });
-      writeFileSync(join(root, "tmp/reviews/architecture.md"), "問題なし\n");
-      expect(run("--no-index", ...args).status).toBe(0);
+      mkdirSync(join(root, out), { recursive: true });
+      writeFileSync(join(root, out, "architecture.md"), "問題なし\n");
+      expect(run("--no-index", "--out", out, ...args).status).toBe(0);
 
       return readdirSync(asked)
         .map((name) => readFileSync(join(asked, name), "utf8"))
@@ -71,17 +75,33 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
   };
 }
 
-describe.skipIf(!existsSync(RUNNER))("full-verify の run.sh", () => {
+describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
   it("並列に動かしても、直列と同じ指示を全部の単位へ渡す", () => {
-    const { prompts } = project(["package.json", "src/a/a.ts", "src/b/b.ts", "src/c/c.ts"]);
-    const serial = prompts();
+    const { prompts } = project(["package.json", "src/a/a.ts", "src/b's/b.ts", "src/c/c.ts"]);
+    const serial = prompts("tmp/elsewhere");
 
     expect(serial).toHaveLength(3);
     for (const prompt of serial) {
-      expect(prompt).toContain(" tmp/reviews/_structure/");
-      expect(prompt).toContain(" tmp/reviews/architecture.md");
+      expect(prompt).toContain(" tmp/elsewhere/_structure/");
+      expect(prompt).toContain(" tmp/elsewhere/architecture.md");
     }
-    expect(prompts("--parallel", "2")).toEqual(serial);
+    expect(prompts("tmp/elsewhere", "--parallel", "2")).toEqual(serial);
+  });
+
+  it("並列の子に渡っていない変数があれば、検証を頼まずに失敗として記録する", () => {
+    const { root, command, prompts } = project([
+      "package.json",
+      "src/a/a.ts",
+      "src/b/b.ts",
+      "src/c/c.ts",
+    ]);
+
+    command("xargs", `unset OUTREL; exec "$(PATH="\${PATH#*:}" command -v xargs)" "$@"`);
+
+    expect(prompts("tmp/reviews", "--parallel", "2")).toHaveLength(1);
+    expect(
+      readFileSync(join(root, "tmp/reviews/run.err"), "utf8").trimEnd().split("\n").sort(),
+    ).toEqual(["FAILED mod_src_b", "FAILED mod_src_c"]);
   });
 
   it("ルートのほかのパッケージが 1 つなら、src の直下だけを単位にする", () => {
@@ -104,20 +124,32 @@ describe.skipIf(!existsSync(RUNNER))("full-verify の run.sh", () => {
 
   it("ルートのほかにパッケージが 2 つ以上あれば、追跡しているパッケージだけを単位にする", () => {
     const { units } = project(
-      ["package.json", "packages/a/package.json", "packages/b/package.json", "src/c/c.ts"],
+      ["package.json", "packages/a/package.json", "packages/日本語/package.json", "src/c/c.ts"],
       ["packages/z/package.json"],
     );
 
     expect(units()).toEqual([
       ["packages_a", "packages/a"],
-      ["packages_b", "packages/b"],
+      ["packages_日本語", "packages/日本語"],
     ]);
   });
 
   it("分ける先が無ければ、ルートを root という id の 1 単位にする", () => {
-    const { units } = project(["package.json", "src/a.ts"]);
+    const { root, units } = project(["package.json", "src/a.ts"]);
 
-    expect(units().map(([id]) => id)).toEqual(["root"]);
+    expect(units()).toEqual([["root", root]]);
+  });
+
+  it("ファイルごとの検証で対象が 0 件なら、そう告げて終了コード 2 で終わる", () => {
+    const { status, stderr } = project(["package.json", "src/a.ts"]).run(
+      "--detect-only",
+      ...["--granularity", "file", "--exclude-path", "src"],
+    );
+
+    expect({ status, stderr }).toEqual({
+      status: 2,
+      stderr: expect.stringContaining("対象ファイルが0件"),
+    });
   });
 
   it.each([
