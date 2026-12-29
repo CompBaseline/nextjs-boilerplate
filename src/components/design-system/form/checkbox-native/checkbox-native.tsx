@@ -2,6 +2,8 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 
+import { KeepCheckedInput } from "../keep-checked-input";
+
 /** {@link CheckboxNative} の props。 */
 export type CheckboxNativeProps = Omit<ComponentProps<"input">, "type">;
 
@@ -16,11 +18,16 @@ export type CheckboxNativeProps = Omit<ComponentProps<"input">, "type">;
  * **入っていることは、塗りと印の 2 つで示す。** 印は `CheckboxClient` と同じ位置・同じ token の
  * 色で描く。
  *
+ * `checked` を渡すと、form がリセットされても選択を残す。`defaultChecked` を渡すと、native と同じく
+ * 初期値へ戻る。
+ *
  * @see Storybook `Form/CheckboxNative`
  */
 export function CheckboxNative({ className, ...props }: CheckboxNativeProps) {
+  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+
   return (
-    <input
+    <Input
       className={cn(
         "relative size-4 shrink-0 appearance-none rounded-md border border-input bg-background shadow-xs transition-[color,box-shadow] checked:border-primary checked:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-active focus-visible:shadow-glow-primary disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:ring-destructive/40",
         // 印は画像ではなく罫線で描く（色を焼き付けない。components/README.md）。

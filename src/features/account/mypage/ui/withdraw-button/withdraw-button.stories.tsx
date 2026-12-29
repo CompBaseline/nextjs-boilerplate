@@ -57,16 +57,11 @@ export const Failed: Story = {
     );
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-
     await openConfirm(canvasElement);
-    await userEvent.click(
-      within(await within(document.body).findByRole("alertdialog")).getByRole("button", {
-        name: "退会する",
-      }),
-    );
-    await canvas.findByText("退会できませんでした");
-    const dialog = await within(document.body).findByRole("alertdialog");
-    within(dialog).getByRole("button", { name: "退会する" }).focus();
+
+    const dialog = within(await within(document.body).findByRole("alertdialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "退会する" }));
+    await dialog.findByText("退会できませんでした");
+    dialog.getByRole("button", { name: "退会する" }).focus();
   },
 };

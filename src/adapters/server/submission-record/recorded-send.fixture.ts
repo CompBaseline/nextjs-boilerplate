@@ -1,11 +1,12 @@
 import type { RecordedActions, SubmissionSource } from "@/model/submission-record";
 
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import type { AttemptReport } from "../http/request";
 import type { RecordJar, StoredRecord } from "./record-cookie";
 import type { RecordedSend } from "./submission-record";
 
 /** 記録を読み書きする人。`../auth/session` の `identifyPerson` の代わりに返す。 */
-export const SIGNED_IN = { kind: "identified", reference: "person" } as const;
+export const SIGNED_IN = { kind: "identified", reference: SCREEN_PERSON.reference } as const;
 
 const OPERATION = { name: "operation", stopsOutdated: false };
 /** 画面が持っている前提。 */

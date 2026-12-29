@@ -94,6 +94,7 @@ inside it; one per row would leave it unclear which result is the latest.
 | Success | 「{code} の配布を停止しました」 (distribution of {code} stopped), and that coupons already distributed stay usable |
 | Already suspended | That it could not be suspended, naming the code, saying it is already suspended and that the list has been updated |
 | The target was not sent | That it could not be suspended, asking to open the screen again |
+| The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
 | Any other failure | That it could not be suspended, with the catalog's wording for that category |
 
 **The success message repeats that coupons already distributed stay usable.** What was read in the confirmation stays, in the

@@ -40,6 +40,8 @@ assistive technology, a broken link. When no line item is buyable, it becomes an
 While sending, that operation is unpressable. On failure, the reason is shown **next to that operation**. The cart has
 several operations, and a single line somewhere else cannot point to which one did not go through.
 
+**When the row that was operated on is no longer there, the reason is shown at the very top of the cart body.** Sending before the page is connected redraws the whole screen, and if the signed-in person has changed by then, the current cart may not have the same row. Without a reason, the operation looks as if it went through.
+
 ## How Undo Looks
 
 A removed row is replaced in place by 「〈商品名〉 を削除しました ［カートに戻す］」 ("〈product name〉 was removed [Return to cart]").

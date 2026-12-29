@@ -31,6 +31,7 @@ vi.mock("@/adapters/client/api/addresses", () => ({ fetchAddresses }));
 vi.mock("../actions", () => ({ registerAction }));
 
 import { ADDRESS_LOOKUP, PREFECTURES, PROFILE } from "../account.fixture";
+import type { ProfileFormState } from "../form-state";
 import { RETURN_URL_FIELD } from "./form-names";
 import { OnboardingView } from "./view";
 
@@ -281,6 +282,138 @@ describe("OnboardingView", () => {
     expect(second.get(IDEMPOTENCY_KEY_FIELD)).toBe(first.get(IDEMPOTENCY_KEY_FIELD));
   });
 
+  it("結果が定まらない失敗の送り直しが権限の不足で断られたら、段を止めたまま、直してやり直すことも選べる", async () => {
+    const user = userEvent.setup();
+
+    registerAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "現在利用できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "権限がありません。", kind: ErrorKind.PERMISSION_DENIED }),
+      );
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("現在利用できません。");
+    expect(
+      screen.queryByRole("button", { name: "入力を修正してやり直す" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await screen.findByText("権限がありません。");
+
+    expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("登録できませんでした")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "入力を修正してやり直す" }));
+
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "戻る" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
+
+    const [first, second, third] = registerAction.mock.calls.map(([, sent]) =>
+      sent.get(IDEMPOTENCY_KEY_FIELD),
+    );
+
+    expect(second).toBe(first);
+    expect(third).toMatch(UUID);
+    expect(third).not.toBe(first);
+  });
+
+  it("登録の応答を待つあいだは、段を動けなくする", async () => {
+    const user = userEvent.setup();
+    const { promise, resolve } = Promise.withResolvers<ProfileFormState>();
+
+    registerAction.mockReturnValueOnce(promise);
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+
+    expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "基本情報" })).toBeDisabled();
+
+    await act(async () =>
+      resolve(failedActionState({ formError: "拒まれました。", kind: ErrorKind.VALIDATION })),
+    );
+
+    expect(screen.getByRole("button", { name: "戻る" })).toBeEnabled();
+  });
+
+  it("競合の後に送り直した応答を待つあいだは、入力を修正してやり直せない", async () => {
+    const user = userEvent.setup();
+    const { promise, resolve } = Promise.withResolvers<ProfileFormState>();
+    const conflicted: ProfileFormState = failedActionState({
+      formError: "すでに登録が済んでいます。",
+      kind: ErrorKind.CONFLICT,
+    });
+
+    registerAction.mockResolvedValueOnce(conflicted).mockReturnValueOnce(promise);
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("すでに登録が済んでいます。");
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+
+    expect(screen.getByRole("button", { name: "入力を修正してやり直す" })).toBeDisabled();
+
+    await act(async () => resolve(conflicted));
+
+    expect(screen.getByRole("button", { name: "入力を修正してやり直す" })).toBeEnabled();
+  });
+
+  it("結果が定まらない失敗の送り直しが分類の無い失敗になっても、段を止めたまま、同じ鍵と内容で送る", async () => {
+    const user = userEvent.setup();
+
+    registerAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "現在利用できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(failedActionState({ formError: "照会できませんでした。" }));
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("現在利用できません。");
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await screen.findByText("照会できませんでした。");
+
+    expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "入力を修正してやり直す" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
+
+    const [first, second, third] = registerAction.mock.calls.map(([, sent]) => [...sent.entries()]);
+
+    expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
+    expect(second).toEqual(first);
+    expect(third).toEqual(first);
+  });
+
+  it("初回の登録が権限の不足で断られたら、段を止めない", async () => {
+    const user = userEvent.setup();
+
+    registerAction.mockResolvedValueOnce(
+      failedActionState({ formError: "権限がありません。", kind: ErrorKind.PERMISSION_DENIED }),
+    );
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("権限がありません。");
+
+    expect(screen.getByText("登録できませんでした")).toBeVisible();
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "入力を修正してやり直す" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "戻る" })).toBeEnabled();
+  });
+
   it("項目の誤りで拒まれたあとは、段を戻って直せる", async () => {
     const user = userEvent.setup();
 
@@ -404,6 +537,25 @@ describe("OnboardingView", () => {
 
     expect(screen.getByLabelText("名字")).toHaveValue(PROFILE.lastName);
     expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+  });
+
+  it("拒まれた後も選んだ都道府県を残し、押し直すとその値を送る", async () => {
+    const user = userEvent.setup();
+
+    registerAction.mockResolvedValue(
+      failedActionState({ formError: "入力内容を確認してください。", kind: ErrorKind.VALIDATION }),
+    );
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("入力内容を確認してください。");
+
+    expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
+
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
+
+    expect(registerAction.mock.calls[1]?.[1].get("prefecture")).toBe(PROFILE.prefecture);
   });
 
   it("埋まっていない段からは進めない", () => {

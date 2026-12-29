@@ -60,8 +60,8 @@ make setup-repo
    読むのに要る（[0054](../adr/0054-security-operations.ja.md)）。有効化そのものに課金は無い
    （**このリポジトリでは `dependency-review` 検査もこれを読む**ため、無効のままだと「このリポジトリでは使えない」で落ちる。設定を入れるまでコード側では直せない）
 3. **必須チェックを確認する** — `make setup-repo` が適用した保護ブランチごとのルールセットの `required_status_checks` が、
-   1 度 CI を回した後に実際の context 名と一致しているか見る（[`.github/workflows/README.md`](../../.github/workflows/README.ja.md)）。ほかの検査の結果は `ci-gate` がまとめて答える。
-   **4 章で上流専用の記述を剥がすまで、`ci-gate` はほかの検査を読まずに通る。** 剥がした後に、検査が落ちると `ci-gate` が赤になることを確かめ直す。 <!-- boilerplate-only:line -->
+   1 度 CI を回した後に実際の context 名と一致しているか見る（[`.github/workflows/README.md`](../../.github/workflows/README.ja.md)）。ほかの検査の結果は `ci-gate` が、ラベルが始めた計測の結果は `label-gate` が答える。
+   **4 章で上流専用の記述を剥がすまで、どちらも読まずに通る。** 剥がした後に、検査が落ちると `ci-gate` が、計測が落ちると `label-gate` が赤になることを確かめ直す。 <!-- boilerplate-only:line -->
 
 ### マージ前の PR 更新方法を選ぶ
 
@@ -388,6 +388,6 @@ count=<動いた枚数>
 pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
 ```
 
-CI 側は PR を 1 本立てれば全ジョブが回る。落ちたジョブの引き先は
+CI 側は、PR を 1 本立てれば検査が始まる。変更が届かない検査は飛ばされる。落ちたジョブの引き先は
 [`.github/workflows/README.md`](../../.github/workflows/README.ja.md)、詰まったときは
 [`.claude/skills/repo-ops`](../../.claude/skills/repo-ops/SKILL.ja.md)。

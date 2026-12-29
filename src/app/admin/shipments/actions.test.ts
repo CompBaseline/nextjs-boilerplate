@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import {
@@ -10,26 +9,37 @@ import {
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { SESSION_ROLE, type Session, type SessionRole } from "@/model/session";
+import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { deliverPurchase, redirect, refresh, shipPurchase, unstable_rethrow, verifySession } =
-  vi.hoisted(() => ({
-    deliverPurchase: vi.fn(),
-    redirect: vi.fn((path: string) => {
-      throw new Error(`NEXT_REDIRECT:${path}`);
-    }),
-    refresh: vi.fn(),
-    shipPurchase: vi.fn(),
-    unstable_rethrow: vi.fn((error: unknown) => {
-      if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
-        throw error;
-      }
-    }),
-    verifySession: vi.fn<() => Promise<Session | null>>(),
-  }));
+const {
+  assertViewer,
+  deliverPurchase,
+  redirect,
+  refresh,
+  shipPurchase,
+  unstable_rethrow,
+  verifySession,
+} = vi.hoisted(() => ({
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
+  deliverPurchase: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+  refresh: vi.fn(),
+  shipPurchase: vi.fn(),
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
+      throw error;
+    }
+  }),
+  verifySession: vi.fn<() => Promise<Session | null>>(),
+}));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/purchases")>()),
   deliverPurchase,
@@ -58,6 +68,7 @@ function session(role: SessionRole): Session {
 /** 発送する注文を並べた送信。 */
 function shipmentForm(purchaseCodes: readonly string[] = CODES): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   for (const purchaseCode of purchaseCodes) {
     form.append("purchaseCode", purchaseCode);
@@ -68,6 +79,7 @@ function shipmentForm(purchaseCodes: readonly string[] = CODES): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue(session(SESSION_ROLE.admin));
 });
 
@@ -76,7 +88,7 @@ describe("shipPurchasesAction", () => {
   it("受け取った注文を、届いた順に 1 件ずつ発送する", async () => {
     await shipPurchasesAction(idleActionState(), shipmentForm());
 
-    expect(shipPurchase.mock.calls.map(([code]) => code)).toEqual(CODES);
+    expect(shipPurchase.mock.calls.map(([, code]) => code)).toEqual(CODES);
   });
 
   it("通った件数を結果に載せる", async () => {
@@ -128,13 +140,14 @@ describe("shipPurchasesAction", () => {
 
   it("注文として読めない値は、発送の対象にしない", async () => {
     const form = new FormData();
+    form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
     form.append("purchaseCode", "");
     form.append("purchaseCode", new File([], "note.txt"));
     form.append("purchaseCode", FIRST_CODE);
 
     await shipPurchasesAction(idleActionState(), form);
 
-    expect(shipPurchase.mock.calls.map(([code]) => code)).toEqual([FIRST_CODE]);
+    expect(shipPurchase.mock.calls.map(([, code]) => code)).toEqual([FIRST_CODE]);
   });
 
   it("1 件も通らなければ失敗として返す", async () => {
@@ -180,12 +193,36 @@ describe("shipPurchasesAction", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("途中で画面を開いた人が変わったら、そこまでの発送を反映させ、残りを送らずに変わったことを返す", async () => {
+    shipPurchase.mockResolvedValueOnce(undefined);
+    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(shipPurchase.mock.calls.map(([viewer]) => viewer)).toEqual([
+      SCREEN_PERSON,
+      SCREEN_PERSON,
+    ]);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("1 件も通らずに打ち切ったときは取り直させない", async () => {
     shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
 
     await shipPurchasesAction(idleActionState(), shipmentForm());
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
+    assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm());
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(shipPurchase).not.toHaveBeenCalled();
   });
 });
 
@@ -194,7 +231,7 @@ describe("deliverPurchaseAction", () => {
   it("受け取った注文 1 件を配達済みにする", async () => {
     const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
 
-    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(FIRST_CODE);
+    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, FIRST_CODE);
     expect(state).toMatchObject({ status: "success", value: { purchaseCode: FIRST_CODE } });
   });
 
@@ -207,7 +244,7 @@ describe("deliverPurchaseAction", () => {
   it("複数並んでいても、先頭の 1 件だけを送る", async () => {
     await deliverPurchaseAction(idleActionState(), shipmentForm());
 
-    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(FIRST_CODE);
+    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, FIRST_CODE);
   });
 
   // ----- 異常系 -----

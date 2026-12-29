@@ -19,9 +19,9 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
 vi.mock("../auth/session", async () => {
-  const { SIGNED_IN } = await import("../submission-record/recorded-send.fixture");
+  const { signedInAs } = await import("../auth/session.fixture");
 
-  return { getAccessToken, identifyPerson: () => Promise.resolve(SIGNED_IN) };
+  return signedInAs(getAccessToken);
 });
 vi.mock("../submission-record/record-cookie", async () => {
   const { recordsInMemory } = await import("../submission-record/recorded-send.fixture");
@@ -29,6 +29,7 @@ vi.mock("../submission-record/record-cookie", async () => {
   return recordsInMemory();
 });
 
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   CAMPAIGN_PAGE_MAX,
@@ -229,7 +230,7 @@ describe("suspendCampaign", () => {
   it("受け取った識別子の停止の口を POST で叩く", async () => {
     const requests = serveWrite("post", SUSPEND_URL, suspended);
 
-    await suspendCampaign(toCampaignId(CAMPAIGN_ID), "idempotency-key");
+    await suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
 
     expect(requests[0]?.url).toBe(`${CAMPAIGNS_URL}/${CAMPAIGN_ID}/suspend`);
     expect(requests[0]?.method).toBe("POST");
@@ -238,7 +239,7 @@ describe("suspendCampaign", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", SUSPEND_URL, suspended);
 
-    await suspendCampaign(toCampaignId(CAMPAIGN_ID), "idempotency-key");
+    await suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -248,7 +249,7 @@ describe("suspendCampaign", () => {
     serveStatus("post", SUSPEND_URL, 409);
 
     await expect(
-      kindOf(() => suspendCampaign(toCampaignId(CAMPAIGN_ID), "idempotency-key")),
+      kindOf(() => suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key")),
     ).resolves.toBe(ErrorKind.CONFLICT);
   });
 
@@ -256,7 +257,7 @@ describe("suspendCampaign", () => {
     serveStatus("post", SUSPEND_URL, 404);
 
     await expect(
-      kindOf(() => suspendCampaign(toCampaignId(CAMPAIGN_ID), "idempotency-key")),
+      kindOf(() => suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key")),
     ).resolves.toBe(ErrorKind.NOT_FOUND);
   });
 });
@@ -314,7 +315,7 @@ describe("createCampaign", () => {
   it("定義する内容を、日時を瞬間の文字列にして本文で送る", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
-    await createCampaign(draft, "idempotency-key");
+    await createCampaign(SCREEN_PERSON, draft, "idempotency-key");
 
     await expect(requests[0]?.json()).resolves.toEqual({
       code: "WELCOME-2026",
@@ -333,7 +334,11 @@ describe("createCampaign", () => {
   it("任意の最低購入額と利用開始が無ければ null で送る", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
-    await createCampaign({ ...draft, minPurchaseAmount: null, usableFrom: null }, "key");
+    await createCampaign(
+      SCREEN_PERSON,
+      { ...draft, minPurchaseAmount: null, usableFrom: null },
+      "key",
+    );
 
     const body = await requests[0]?.json();
 
@@ -344,7 +349,7 @@ describe("createCampaign", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", CAMPAIGNS_URL, createdCampaign);
 
-    await createCampaign(draft, "idempotency-key");
+    await createCampaign(SCREEN_PERSON, draft, "idempotency-key");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
@@ -353,13 +358,17 @@ describe("createCampaign", () => {
   it("コードが既に使われているという拒否を、競合として分類する", async () => {
     serveStatus("post", CAMPAIGNS_URL, 409);
 
-    await expect(kindOf(() => createCampaign(draft, "key"))).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => createCampaign(SCREEN_PERSON, draft, "key"))).resolves.toBe(
+      ErrorKind.CONFLICT,
+    );
   });
 
   it("内容が条件を満たさないという拒否を、入力の誤りとして分類する", async () => {
     serveStatus("post", CAMPAIGNS_URL, 422);
 
-    await expect(kindOf(() => createCampaign(draft, "key"))).resolves.toBe(ErrorKind.VALIDATION);
+    await expect(kindOf(() => createCampaign(SCREEN_PERSON, draft, "key"))).resolves.toBe(
+      ErrorKind.VALIDATION,
+    );
   });
 
   it("応答の無い試行のあと、同じキーと本文で自動で再送し、409 を受けても結果の定まらない失敗として返す", async () => {
@@ -370,7 +379,9 @@ describe("createCampaign", () => {
     const conflicts = serveStatus("post", CAMPAIGNS_URL, 409);
     const lost = serveNoResponseOnce("post", CAMPAIGNS_URL);
 
-    const error = await createWithFreshClient(draft, "key").catch((cause: unknown) => cause);
+    const error = await createWithFreshClient(SCREEN_PERSON, draft, "key").catch(
+      (cause: unknown) => cause,
+    );
 
     expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
     expect(lost).toHaveLength(1);

@@ -1,5 +1,5 @@
 ---
-test-requirement: unit
+test-requirement: [unit, e2e]
 coverage-exclusions:
   - "e2e/**/*.spec.ts"
   - "e2e/lib/test.ts"
@@ -131,10 +131,10 @@ item in the detail refer to the same entity.
 
 ## Test Responsibilities
 
-The frontmatter's `test-requirement: unit` applies to **the checks in `lib/` that run from Vitest**.
-`*.spec.ts` is the body Playwright runs and cannot be called from Vitest. Checks such as what counts as an
-anomaly and which screens to open are split out into `lib/` because inside a spec they could not be a 1:1
-subject.
+The frontmatter's `test-requirement` names two layers. `unit` applies to **the checks in `lib/` that run
+from Vitest**, and `e2e` to **`*.spec.ts`**, the body Playwright runs, which cannot be called from Vitest.
+Checks such as what counts as an anomaly and which screens to open are split out into `lib/` because inside
+a spec they could not be a 1:1 subject.
 
 ## Usage
 
@@ -642,7 +642,7 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
-| `submissions/` | That a submission does not complete twice. **Runs in a separate startup** connected to a receiver that counts completions, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
+| `submissions/` | That a submission does not complete twice, and that a screen left open does not write as someone else who has signed in since. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |

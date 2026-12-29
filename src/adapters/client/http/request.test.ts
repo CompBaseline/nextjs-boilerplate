@@ -103,6 +103,12 @@ describe("request", () => {
     expect(await kindOf(() => request("/api/ping", schema))).toBe(ErrorKind.NOT_FOUND);
   });
 
+  it("412 を viewer-changed へ写す", async () => {
+    stubFetch(412, {});
+
+    expect(await kindOf(() => request("/api/ping", schema))).toBe(ErrorKind.VIEWER_CHANGED);
+  });
+
   it("分類の定まらない status を internal へ畳む", async () => {
     stubFetch(503, {});
 

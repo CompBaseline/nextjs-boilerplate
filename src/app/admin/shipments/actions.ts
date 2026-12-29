@@ -21,6 +21,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { readViewerField, type ScreenViewer } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
 /**
@@ -54,16 +55,20 @@ type ShipmentProgress = {
  * （`docs/spec/route/admin/shipments/page.function.md#when-rejected-midway`）。打ち切っても、
  * そこまでに通った件数は返します。使い道は {@link shipPurchasesAction}。
  *
+ * @param viewer - 画面を開いた人
  * @param purchaseCodes - 順に発送する購入コード。
  * @returns 通った件数・拒まれた件数、および打ち切った理由（最後まで送れば null）。
  */
-async function shipEach(purchaseCodes: readonly string[]): Promise<ShipmentProgress> {
+async function shipEach(
+  viewer: ScreenViewer,
+  purchaseCodes: readonly string[],
+): Promise<ShipmentProgress> {
   let shipped = 0;
   let refused = 0;
 
   for (const purchaseCode of purchaseCodes) {
     try {
-      await shipPurchase(purchaseCode);
+      await shipPurchase(viewer, purchaseCode);
       shipped += 1;
     } catch (error) {
       if (findAppError(error)?.kind !== ErrorKind.CONFLICT) {
@@ -96,8 +101,10 @@ export async function shipPurchasesAction(
   _previous: ShipmentState,
   formData: FormData,
 ): Promise<ShipmentState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_SHIPMENT_QUEUE_PATH);
+    await assertAdmin(ADMIN_SHIPMENT_QUEUE_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -110,7 +117,7 @@ export async function shipPurchasesAction(
     return failedActionState({ formError: SHIPMENT_TARGET_LOST_MESSAGE });
   }
 
-  const { shipped, refused, abort } = await shipEach(purchaseCodes);
+  const { shipped, refused, abort } = await shipEach(viewer, purchaseCodes);
 
   if (shipped > 0) {
     refresh();
@@ -147,8 +154,10 @@ export async function deliverPurchaseAction(
   _previous: DeliveryState,
   formData: FormData,
 ): Promise<DeliveryState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_SHIPMENT_QUEUE_PATH);
+    await assertAdmin(ADMIN_SHIPMENT_QUEUE_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -162,7 +171,7 @@ export async function deliverPurchaseAction(
   }
 
   try {
-    await deliverPurchase(purchaseCode);
+    await deliverPurchase(viewer, purchaseCode);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_SHIPMENT_QUEUE_PATH));
 

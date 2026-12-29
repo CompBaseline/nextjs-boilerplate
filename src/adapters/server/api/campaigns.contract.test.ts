@@ -8,8 +8,13 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
 
+  return signedInAs(getAccessToken);
+});
+
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { createCampaign } from "./campaigns";
 
 describe("createCampaign", () => {
@@ -19,6 +24,7 @@ describe("createCampaign", () => {
 
     await expect(
       createCampaign(
+        SCREEN_PERSON,
         {
           code: "WELCOME-2026",
           discount: { kind: "flat", value: "5.00" },

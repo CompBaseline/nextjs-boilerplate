@@ -5,7 +5,7 @@ import { lingeringJobs, type Scope, snapshotReader } from "./snapshot";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
-const TEST = ".github/workflows/test.yaml";
+const TEST = ".github/workflows/a11y.yaml";
 const LINT = ".github/workflows/lint.yaml";
 
 const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
@@ -59,7 +59,7 @@ const reader = (
 
     return found;
   });
-  const jobs = vi.fn(async () => [{ name: "test", finished: false }]);
+  const jobs = vi.fn(async () => [{ name: "a11y-comment", finished: false }]);
   const pullRequest = vi.fn(async () => pull());
   const read = snapshotReader(
     { runs: async () => [], unfinished: async () => [], run: readRun, jobs, pullRequest },
@@ -340,7 +340,7 @@ describe("lingeringJobs", () => {
   it("残る job だけの run と、残っている job の数を返す", async () => {
     const jobs = async () => [
       { name: "test-shard", finished: true },
-      { name: "test", finished: false },
+      { name: "a11y-comment", finished: false },
     ];
 
     expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map([[1, 1]]));
@@ -349,7 +349,7 @@ describe("lingeringJobs", () => {
   it("ほかの job も終わっていない run は含めない", async () => {
     const jobs = async () => [
       { name: "test-shard", finished: false },
-      { name: "test", finished: false },
+      { name: "a11y-comment", finished: false },
     ];
 
     expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map());

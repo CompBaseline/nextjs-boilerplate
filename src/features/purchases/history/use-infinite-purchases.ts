@@ -5,6 +5,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { fetchPurchaseHistoryPage } from "@/adapters/client/api/purchases";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { useViewerValue } from "@/components/viewer-boundary";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
@@ -16,7 +17,9 @@ import { COUNT_KEY, CURSOR_KEY, WINDOW_AFTER_KEY, WINDOW_BEFORE_KEY } from "./qu
 const PREFETCH_MARGIN = "400px";
 
 /** 続きの取得が今どこに居るか。終端かどうかは読み込んだページが決めるため含めない。 */
-type FetchPhase = "idle" | "loading" | "failed";
+type FetchPhase = "idle" | "loading" | "failed" | "viewer-changed";
+
+const VIEWER_CHANGED_MESSAGE = "ログインしている人が変わりました。画面を読み込み直してください。";
 
 /** 読み進めた履歴の状態と、続きを読む手段。 */
 export type InfinitePurchases = {
@@ -44,6 +47,8 @@ export type InfinitePurchases = {
  * **積み上げを捨てる判断は持ちません。** 別の一覧になったかどうかは置く側が鍵で表し、React が
  * 作り直します。
  *
+ * **`ViewerBoundary` の内側で使います。** 外側では画面を開いた人の値が空になり、続きの取得は断られます。
+ *
  * @param initial - Server Component が取得した最初のページ
  * @param window - いま効いている期間の区間。続きの取得にそのまま渡す
  * @param pageSize - 1 度に読み込む件数
@@ -55,6 +60,7 @@ export function useInfinitePurchases(
   pageSize: number,
 ): InfinitePurchases {
   const router = useRouter();
+  const viewer = useViewerValue();
   const [page, setPage] = useState(initial);
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
@@ -84,36 +90,56 @@ export function useInfinitePurchases(
       params.set(WINDOW_BEFORE_KEY, window.before);
     }
 
-    fetchPurchaseHistoryPage(params, controller.signal)
+    fetchPurchaseHistoryPage(params, viewer, controller.signal)
       .then((next) => {
-        setPage((loaded) => appendCursorPage(loaded, next));
-        setPhase("idle");
-      })
-      .catch((cause: unknown) => {
-        // 打ち切りは失敗ではない。条件が変わったか画面を離れたかで、伝える相手がもういない。
         if (controller.signal.aborted) {
           return;
         }
 
-        if (findAppError(cause)?.kind === ErrorKind.UNAUTHENTICATED) {
+        setPage((loaded) => appendCursorPage(loaded, next));
+        setPhase("idle");
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        const kind = findAppError(cause)?.kind;
+
+        if (kind === ErrorKind.UNAUTHENTICATED) {
           router.refresh();
 
           return;
         }
 
-        setPhase("failed");
+        setPhase(kind === ErrorKind.VIEWER_CHANGED ? "viewer-changed" : "failed");
       });
-  }, [page.nextCursor, pageSize, phase, router, window]);
+  }, [page.nextCursor, pageSize, phase, router, viewer, window]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // 画面を離れても state は残り得る。取得中のまま残すと、戻ったときに続きを取りに行けない。
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      setPhase((current) => (current === "loading" ? "idle" : current));
+    },
+    [],
+  );
 
   const sentinelRef = useOnVisible(loadMore, {
-    enabled: page.nextCursor !== null,
+    enabled: page.nextCursor !== null && phase !== "viewer-changed",
     rootMargin: PREFETCH_MARGIN,
   });
 
   if (page.nextCursor === null) {
     return { items: page.items, loadMore: { status: "exhausted" }, sentinelRef };
+  }
+
+  if (phase === "viewer-changed") {
+    return {
+      items: page.items,
+      loadMore: { status: "stopped", message: VIEWER_CHANGED_MESSAGE },
+      sentinelRef,
+    };
   }
 
   return {

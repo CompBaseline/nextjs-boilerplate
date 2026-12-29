@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
+import { useViewerValue } from "@/components/viewer-boundary";
+
 /** 取り除いた明細のうち、戻すために要る値。 */
 export type RemovedCartLine = {
   productId: string;
@@ -10,6 +12,8 @@ export type RemovedCartLine = {
   name: string;
   /** 取り除いた時点の数量。戻すときはこの数量で入れ直す。 */
   quantity: number;
+  /** 取り除いたときに画面を見ていた人の値。同じ人にだけ戻させる。 */
+  viewer: string;
 };
 
 type RemovalNotice = {
@@ -17,6 +21,8 @@ type RemovalNotice = {
   removed: ReadonlyMap<string, RemovedCartLine>;
   /** 画面が見せていた並び。取り除いた明細も、消える前に居た場所に残る。 */
   order: readonly string[];
+  /** 並びを見ていた人の値。まだ何も取り除いていなければ null。 */
+  viewer: string | null;
   /** 取り除いたことと、そのとき画面が並べていた順を知らせる。 */
   notify: (line: RemovedCartLine, displayedOrder: readonly string[]) => void;
 };
@@ -41,26 +47,26 @@ export function CartRemovalNoticeProvider({ children }: { children: ReactNode })
   const [state, setState] = useState<{
     removed: ReadonlyMap<string, RemovedCartLine>;
     order: readonly string[];
-  }>({ removed: new Map(), order: [] });
+    viewer: string | null;
+  }>({ removed: new Map(), order: [], viewer: null });
 
   // 取り除いた明細と並びは 1 つの更新で動かす。別々に持つと、並びを詰め直す側が「今どれを取り除いて
   // いるか」を知らないまま走り、まだ戻せる明細を並びから落とす。
   const notify = useCallback((line: RemovedCartLine, displayedOrder: readonly string[]) => {
     setState((current) => {
-      const removed = new Map(current.removed).set(line.productId, line);
-      const kept = current.order.filter((id) => displayedOrder.includes(id) || removed.has(id));
+      const own = current.viewer === line.viewer ? current : { removed: [], order: [] };
+      const removed = new Map(own.removed).set(line.productId, line);
+      const kept = own.order.filter((id) => displayedOrder.includes(id) || removed.has(id));
 
       return {
         removed,
+        viewer: line.viewer,
         order: [...kept, ...displayedOrder.filter((id) => !kept.includes(id))],
       };
     });
   }, []);
 
-  const value = useMemo<RemovalNotice>(
-    () => ({ removed: state.removed, order: state.order, notify }),
-    [state, notify],
-  );
+  const value = useMemo<RemovalNotice>(() => ({ ...state, notify }), [state, notify]);
 
   return <RemovalNoticeContext.Provider value={value}>{children}</RemovalNoticeContext.Provider>;
 }
@@ -72,10 +78,22 @@ export function CartRemovalNoticeProvider({ children }: { children: ReactNode })
  * 器の外でも操作は成立します（器を持たない場所に置いた 1 行だけの story など）。その場合は
  * 取り消しが出ないだけで、削除そのものは通ります。
  *
+ * 画面を見ている人が変わったら、前の人が取り除いた明細も並びも返しません。器は、人が変わっても作り直されない
+ * 外側にあるためです。
+ *
  * @returns 器が無ければ null
  */
 export function useCartRemovalNotice(): RemovalNotice | null {
-  return useContext(RemovalNoticeContext);
+  const notice = useContext(RemovalNoticeContext);
+  const viewer = useViewerValue();
+
+  return useMemo(
+    () =>
+      notice === null || notice.viewer === viewer
+        ? notice
+        : { ...notice, removed: new Map(), order: [] },
+    [notice, viewer],
+  );
 }
 
 /**

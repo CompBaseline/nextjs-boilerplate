@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -24,7 +24,11 @@ async function AdminInquiryListContent({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  return <AdminInquiryListPageContent searchParams={await searchParams} />;
+  return (
+    <ScreenViewer>
+      <AdminInquiryListPageContent searchParams={await searchParams} />
+    </ScreenViewer>
+  );
 }
 
 /**

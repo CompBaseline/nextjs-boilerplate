@@ -6,7 +6,8 @@ import { type ReactNode, useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { type ActionState, succeededActionState } from "@/model/action-state";
+import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
   setCartItemQuantityAction:
@@ -22,8 +23,13 @@ import {
 } from "../../removal-memory";
 import { CartRemovalNotice, CartRemovalNoticeList } from "./removal-notice";
 
-const EARPHONE: RemovedCartLine = { productId: "p-1", name: "ワイヤレスイヤホン", quantity: 2 };
-const KEYBOARD: RemovedCartLine = { productId: "p-2", name: "キーボード", quantity: 1 };
+const EARPHONE: RemovedCartLine = {
+  productId: "p-1",
+  name: "ワイヤレスイヤホン",
+  quantity: 2,
+  viewer: "",
+};
+const KEYBOARD: RemovedCartLine = { productId: "p-2", name: "キーボード", quantity: 1, viewer: "" };
 
 /** 取り除きを器へ知らせる引き手。 */
 function NotifyButton({ line }: { line: RemovedCartLine }) {
@@ -90,6 +96,25 @@ describe("CartRemovalNotice", () => {
     const { container } = render(<CartRemovalNotice removed={EARPHONE} />);
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("取り除いたときに画面を見ていた人の値で送る", async () => {
+    render(<CartRemovalNotice removed={{ ...EARPHONE, viewer: "person-1" }} />);
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(setCartItemQuantityAction.mock.calls.at(-1)?.[1].get(VIEWER_FIELD)).toBe("person-1");
+  });
+
+  it("戻せなかったとき、その操作の下に理由を出す", async () => {
+    setCartItemQuantityAction.mockResolvedValue(
+      failedActionState({ formError: "現在サービスを利用できません。" }),
+    );
+
+    render(<CartRemovalNotice removed={EARPHONE} />);
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByText("カートに戻せませんでした")).toBeVisible();
+    expect(screen.getByText("現在サービスを利用できません。")).toBeVisible();
   });
 });
 

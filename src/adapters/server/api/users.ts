@@ -10,6 +10,7 @@ import type { OffsetPage } from "@/model/pagination";
 import type { RegistrationStatus } from "@/model/user/registration";
 import type { ManagedUser, PurchaseSummary, UserId, UserProfile } from "@/model/user/user";
 import { toUserId } from "@/model/user/user";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   DeleteUsersDetailResponse,
@@ -29,8 +30,13 @@ import {
   verifyRegistrationSession,
   verifySession,
 } from "../auth/session";
+import { assertViewer } from "../auth/viewer";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getRegistrationClient, getUserScopedClient } from "../http/user-scoped-client";
+import {
+  getRegistrationClient,
+  getUserScopedClient,
+  getViewerWriteClient,
+} from "../http/user-scoped-client";
 import { taintObjectReference } from "../taint/taint";
 import { readRegistrationStatus } from "./registration-status";
 
@@ -202,15 +208,21 @@ export function fetchPendingRegistrationStatus() {
 /**
  * 自分のプロフィールを更新する。
  *
+ * @param viewer - 画面を開いた人
  * @param profile - 更新後のプロフィール内容
  * @returns 更新後のプロフィール
  */
-export async function updateMyProfile(profile: UserProfile): Promise<UserProfile> {
+export async function updateMyProfile(
+  viewer: ScreenViewer,
+  profile: UserProfile,
+): Promise<UserProfile> {
+  await assertViewer(viewer);
   const { id } = await getMyUser();
 
-  const wire = await getUserScopedClient().request({
+  const wire = await getViewerWriteClient().request({
     path: `/v1/users/${id}`,
     method: "PUT",
+    viewer,
     body: {
       firstName: profile.firstName,
       lastName: profile.lastName,
@@ -250,15 +262,18 @@ export async function updateMyProfile(profile: UserProfile): Promise<UserProfile
  * 送り先を組み立てられなくても退会は成立として返します。cookie の破棄は先に必ず済んでおり、
  * 利用者から見た結果は変わりません。IdP に session が残ったことは運用が拾えるよう記録します。
  *
+ * @param viewer - 画面を開いた人
  * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、引けなかったとき null
  */
-export async function withdrawMe(): Promise<string | null> {
+export async function withdrawMe(viewer: ScreenViewer): Promise<string | null> {
   const generation = (await browserAttemptContext())?.generation;
+  await assertViewer(viewer);
   const { id } = await getMyUser();
 
-  await getUserScopedClient().request({
+  await getViewerWriteClient().request({
     path: `/v1/users/${id}`,
     method: "DELETE",
+    viewer,
     schema: DeleteUsersDetailResponse,
   });
 
@@ -393,12 +408,14 @@ export const getManagedUser = cache(async (id: UserId): Promise<ManagedUser> => 
  * `409` の事情は {@link withdrawMe} と同じ（進行中の購入が残るとき）。退会に伴う後始末はイベントを
  * 受ける側で結果整合に行われるため、成功が返った時点では終わっていない。
  *
+ * @param viewer - 画面を開いた人
  * @param id - 退会させる利用者
  */
-export async function withdrawUser(id: UserId): Promise<void> {
-  await getUserScopedClient().request({
+export async function withdrawUser(viewer: ScreenViewer, id: UserId): Promise<void> {
+  await getViewerWriteClient().request({
     path: `/v1/users/${encodeURIComponent(id)}`,
     method: "DELETE",
+    viewer,
     schema: DeleteUsersDetailResponse,
   });
 }

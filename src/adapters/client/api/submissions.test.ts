@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SCREEN_VIEWER_HEADER } from "@/model/submission-record";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 import { isStillSignedIn, reportShown } from "./submissions";
 

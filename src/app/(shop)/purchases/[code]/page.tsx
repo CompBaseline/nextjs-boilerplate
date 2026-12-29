@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { PurchaseDetailPageContent } from "@/features/purchases/detail/page-content";
@@ -23,7 +24,11 @@ async function PurchaseDetailContent({ params }: { params: Promise<{ code: strin
 
   await requireRegisteredUser(purchaseDetailPath(code));
 
-  return <PurchaseDetailPageContent purchaseCode={code} />;
+  return (
+    <ScreenViewer>
+      <PurchaseDetailPageContent purchaseCode={code} />
+    </ScreenViewer>
+  );
 }
 
 /**
