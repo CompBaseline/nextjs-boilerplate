@@ -75,6 +75,17 @@ const SOURCE_INSTRUCTION = /^[ \t]*(?:COPY|ADD|RUN)(?=[ \t])/i;
 const OTHER_INSTRUCTION =
   /^[ \t]*(?:ARG|CMD|ENTRYPOINT|ENV|EXPOSE|HEALTHCHECK|LABEL|SHELL|STOPSIGNAL|USER|VOLUME|WORKDIR)[ \t]+[^ \t]/i;
 
+/** `FROM` の直後に置ける、platform の指定。後ろの空白を含む。 */
+const PLATFORM = /--platform=[\w./${}-]+[ \t]+/;
+
+/** `FROM` が指すものに使える文字。参照として読めるかは {@link TAGGED} が決める。 */
+const REFERENCE = /[\w./:@-]+/;
+
+/** `FROM` の後ろに置ける、段の名前の宣言。 */
+const STAGE = /[ \t]+as[ \t]+[a-z][\w.-]*/;
+
+const LINE_END = /\r?(?:\n|$)/;
+
 /** 段の名前と取り違えない、tag のある参照。 */
 const TAGGED = /^(?:[\w.-]+(?::\d+)?\/)*[\w.-]+:[\w.-]+(?:@sha256:[0-9a-f]{64})?$/i;
 
@@ -119,7 +130,13 @@ const COMPLEX_EXPANSION = /\$\{(?![A-Za-z_]\w*\})/;
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
 export function dockerfileFromPattern(): RegExp {
-  return /(?<![^\n])(FROM[ \t]+(?:--platform=[\w./${}-]+[ \t]+)?)([\w./:@-]+)((?:[ \t]+as[ \t]+[a-z][\w.-]*)?[ \t]*)(?=\r?(?:\n|$))/gi;
+  const prefix = String.raw`FROM[ \t]+(?:${PLATFORM.source})?`;
+  const suffix = String.raw`(?:${STAGE.source})?[ \t]*`;
+
+  return new RegExp(
+    String.raw`(?<![^\n])(${prefix})(${REFERENCE.source})(${suffix})(?=${LINE_END.source})`,
+    "gi",
+  );
 }
 
 /**
