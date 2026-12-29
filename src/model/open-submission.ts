@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 
 import type { ActionState } from "./action-state";
 import { rulesOutSubmission } from "./idempotency-key";
@@ -6,7 +6,9 @@ import { VIEWER_FIELD } from "./viewer";
 
 const MAX_OPEN_SUBMISSIONS = 50;
 
-const carrierSchema = z.object({ openSubmissions: z.array(z.string()).max(MAX_OPEN_SUBMISSIONS) });
+const carrierSchema = z.object({
+  openSubmissions: z.array(z.string()).check(z.maxLength(MAX_OPEN_SUBMISSIONS)),
+});
 
 /**
  * 送信 1 回の結論。
