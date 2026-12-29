@@ -2,10 +2,17 @@ import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-ut
 import { notFound } from "next/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { findAppError } from "@/errors/app-error";
+import { createAppError, findAppError } from "@/errors/app-error";
 import { resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
-import { type AttemptReport, createHttpClient, type PublicHttpClient } from "./request";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import type { authorizeViewer } from "../auth/viewer";
+import {
+  type AttemptReport,
+  createHttpClient,
+  IDEMPOTENCY_KEY_HEADER,
+  type PublicHttpClient,
+} from "./request";
 import { DEFAULT_PROFILE, type ResilienceProfile } from "./resilience-profile";
 
 const schema = z.object({ ok: z.boolean() });
@@ -58,13 +65,16 @@ function createClient(fetchImpl: typeof fetch, overrides: ClientOverrides = {}) 
  * **型を迂回して組み立てられた spec** なので、型の側で通る書き方を用意しないと到達できません。
  */
 function createEscapedClient(fetchImpl: typeof fetch): PublicHttpClient {
-  return createHttpClient({
+  const client = createHttpClient({
     scope: "user-scoped",
     baseUrl: "https://api.example.test",
     maxUrlBytes: MAX_URL_BYTES,
     profile,
     fetchImpl,
   });
+
+  // @ts-expect-error -- user-scoped の口は、キャッシュを指定できる面としては渡せない
+  return client;
 }
 
 function createPublicClient(fetchImpl: typeof fetch) {
@@ -789,6 +799,117 @@ describe("createHttpClient", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  describe("画面を開いた人としての書き込み", () => {
+    const spec = {
+      path: "/v1/ping",
+      method: "POST",
+      viewer: SCREEN_PERSON,
+      schema,
+    } as const;
+    const writer = (
+      fetchImpl: typeof fetch,
+      authorizeWrite: typeof authorizeViewer,
+      getBearerToken = vi.fn(async () => "read-token"),
+    ) =>
+      createHttpClient({
+        scope: "user-scoped",
+        baseUrl: "https://api.example.test",
+        maxUrlBytes: MAX_URL_BYTES,
+        profile,
+        fetchImpl,
+        getBearerToken,
+        authorizeWrite,
+        random: () => 0,
+        sleep: async () => {},
+      });
+    const authorizationOf = (
+      fetchImpl: { mock: { calls: Parameters<typeof fetch>[] } },
+      attempt = 0,
+    ) => new Headers(fetchImpl.mock.calls[attempt]?.[1]?.headers).get("Authorization");
+
+    it("照合が返した資格情報だけを載せ、読み取りの資格情報は取りに行かない", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, { ok: true }));
+      const authorizeWrite = vi.fn<typeof authorizeViewer>(async () => "write-token");
+      const getBearerToken = vi.fn(async () => "read-token");
+      const guest = { reference: null } as const;
+
+      await writer(fetchImpl, authorizeWrite, getBearerToken).request({ ...spec, guest });
+
+      expect(authorizeWrite).toHaveBeenCalledWith(SCREEN_PERSON, guest);
+      expect(authorizationOf(fetchImpl)).toBe("Bearer write-token");
+      expect(getBearerToken).not.toHaveBeenCalled();
+    });
+
+    it("ログインしていない人として通ったら、資格情報を載せない", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, { ok: true }));
+
+      await writer(fetchImpl, async () => null).request(spec);
+
+      expect(authorizationOf(fetchImpl)).toBeNull();
+    });
+
+    it("再試行しても、照合は 1 度だけ行い、同じ資格情報で送る", async () => {
+      const fetchImpl = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse(503, {}))
+        .mockResolvedValue(jsonResponse(200, { ok: true }));
+      const authorizeWrite = vi.fn<typeof authorizeViewer>(async () => "write-token");
+
+      const getBearerToken = vi.fn(async () => "read-token");
+
+      await writer(fetchImpl, authorizeWrite, getBearerToken).request({
+        ...spec,
+        idempotent: true,
+      });
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(authorizationOf(fetchImpl, 0)).toBe("Bearer write-token");
+      expect(authorizationOf(fetchImpl, 1)).toBe("Bearer write-token");
+      expect(authorizeWrite).toHaveBeenCalledOnce();
+      expect(getBearerToken).not.toHaveBeenCalled();
+    });
+
+    it("接続先を離れる要求も照合し、資格情報は載せない", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(200, { ok: true }));
+      const authorizeWrite = vi.fn<typeof authorizeViewer>(async () => "write-token");
+
+      await writer(fetchImpl, authorizeWrite).request({
+        ...spec,
+        path: "https://other.example.test/v1/ping",
+      });
+
+      expect(authorizeWrite).toHaveBeenCalledOnce();
+      expect(authorizationOf(fetchImpl)).toBeNull();
+    });
+
+    it("照合で断られたら、送らずにその失敗を返す", async () => {
+      const fetchImpl = vi.fn<typeof fetch>();
+      const refusal = createAppError(ErrorKind.VIEWER_CHANGED);
+
+      await expect(writer(fetchImpl, () => Promise.reject(refusal)).request(spec)).rejects.toBe(
+        refusal,
+      );
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("照合の口を持たない client は、型を外して渡されても送らない", async () => {
+      const fetchImpl = vi.fn<typeof fetch>();
+
+      await expect(createClient(fetchImpl).request(spec)).rejects.toSatisfy(
+        (error: unknown) => findAppError(error)?.kind === ErrorKind.INTERNAL,
+      );
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("接続先が返した 412 は、画面を開いた人が変わったこととして扱わない", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(412, {}));
+
+      await expect(writer(fetchImpl, async () => "write-token").request(spec)).rejects.toSatisfy(
+        (error: unknown) => findAppError(error)?.kind === ErrorKind.INTERNAL,
+      );
+    });
+  });
+
   it("予算を超えた要求では Bearer の解決を試みない", async () => {
     const getBearerToken = vi.fn(async () => "token");
     const client = createClient(
@@ -960,6 +1081,64 @@ describe("createHttpClient", () => {
           ErrorKind.CONFLICT,
         );
         expect(fetchImpl).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it.each([
+      { header: IDEMPOTENCY_KEY_HEADER, status: 403, kind: ErrorKind.UNAVAILABLE },
+      { header: IDEMPOTENCY_KEY_HEADER.toLowerCase(), status: 403, kind: ErrorKind.UNAVAILABLE },
+      { header: IDEMPOTENCY_KEY_HEADER, status: 409, kind: ErrorKind.CONFLICT },
+      { header: "X-Other", status: 403, kind: ErrorKind.PERMISSION_DENIED },
+    ])(
+      "宣言が無く $header を載せた要求では、再送への $status で送るのをやめ、$kind で投げる",
+      async ({ header, status, kind }) => {
+        const fetchImpl = respondingInOrder(NO_RESPONSE, status);
+
+        expect(
+          await kindOf(() =>
+            createClient(fetchImpl, { profile: neverCutOff }).request({
+              ...post,
+              idempotent: true,
+              headers: { [header]: "key" },
+            }),
+          ),
+        ).toBe(kind);
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("ヘッダーの値の検証は fetch に任せ、拒まれたら送れなかった失敗の分類で投げる", async () => {
+      const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => {
+        const sent = new Headers(init?.headers);
+
+        return jsonResponse(200, { ok: sent.has("X-Other") });
+      });
+      const send = (value: string) =>
+        createClient(fetchImpl).request({ ...post, headers: { "X-Other": value } });
+
+      await expect(send("ab")).resolves.toEqual({ ok: true });
+      expect(await kindOf(() => send("a\nb"))).toBe(ErrorKind.UNAVAILABLE);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { header: IDEMPOTENCY_KEY_HEADER, kind: ErrorKind.UNAVAILABLE },
+      { header: "X-Other", kind: ErrorKind.UNIMPLEMENTED },
+    ])(
+      "宣言が無く $header を載せた要求では、再送への 501 の後も送り直し、続けば $kind で投げる",
+      async ({ header, kind }) => {
+        const keyedOnly = { ...post, idempotent: true, headers: { [header]: "key" } } as const;
+        const recovering = respondingInOrder(NO_RESPONSE, 501);
+        recovering.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+        const failing = respondingInOrder(NO_RESPONSE, 501, 501);
+
+        await expect(
+          createClient(recovering, { profile: neverCutOff }).request(keyedOnly),
+        ).resolves.toEqual({ ok: true });
+        expect(
+          await kindOf(() => createClient(failing, { profile: neverCutOff }).request(keyedOnly)),
+        ).toBe(kind);
+        expect(failing).toHaveBeenCalledTimes(3);
       },
     );
 

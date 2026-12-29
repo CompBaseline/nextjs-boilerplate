@@ -2,9 +2,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod/mini";
-
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 import { toStreamCursor } from "./cursor";
 import {
@@ -16,6 +16,8 @@ import {
   type StreamState,
 } from "./subscription";
 
+/** 画面を開いた人の値。 */
+const VIEWER = "person-reference-00001";
 const TICKET_PATH = "/api/resource/stream-ticket";
 
 const STREAM_URL = "https://api.example.test/v1/streams/s1?ticket=raw";
@@ -47,7 +49,7 @@ function control(action: string, retryAfterMs?: number): string {
 function harness(
   options: {
     readonly cursor?: number | null;
-    readonly connection?: () => Promise<StreamConnection>;
+    readonly connection?: StreamDeps["requestConnection"];
     readonly hidden?: boolean;
   } = {},
 ) {
@@ -67,6 +69,7 @@ function harness(
 
   const subscription = openStream<ParsedEvent>({
     ticketPath: TICKET_PATH,
+    viewer: VIEWER,
     cursor: options.cursor === null ? null : toStreamCursor(options.cursor ?? 0),
     schema,
     onEvents: (events) => received.push([...events]),
@@ -527,6 +530,46 @@ describe("openStream", () => {
     });
   });
 
+  it("画面を開いた人が変わっていたら、張り直さずに打ち切る", async () => {
+    const connection = vi.fn(() => Promise.reject(createAppError(ErrorKind.VIEWER_CHANGED)));
+    const stream = harness({ connection });
+
+    await settle();
+
+    expect(stream.states.at(-1)).toEqual({
+      kind: "stopped",
+      reason: STREAM_STOP_REASON.viewerChanged,
+    });
+    expect(stream.delays()).toEqual([]);
+    expect(connection).toHaveBeenCalledOnce();
+    expect(stream.latest()).toBeUndefined();
+  });
+
+  it("再発券が、画面を開いた人が変わったことで断られたら、つなぎ直さずに打ち切る", async () => {
+    const connection = vi
+      .fn<StreamDeps["requestConnection"]>()
+      .mockResolvedValueOnce({ url: STREAM_URL, expiresAt: -1 })
+      .mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+    const stream = harness({ connection });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+
+    stream.latest()?.handlers.onError();
+    stream.runTimers();
+    await settle();
+
+    expect(stream.requestConnection.mock.calls).toEqual([
+      [TICKET_PATH, VIEWER],
+      [TICKET_PATH, VIEWER],
+    ]);
+    expect(stream.sources).toHaveLength(1);
+    expect(stream.delays()).toEqual([]);
+    expect(stream.states.at(-1)).toEqual({
+      kind: "stopped",
+      reason: STREAM_STOP_REASON.viewerChanged,
+    });
+  });
+
   it("購読する対象が無いなら打ち切る", async () => {
     const stream = harness({
       connection: () => Promise.reject(createAppError(ErrorKind.NOT_FOUND)),
@@ -712,6 +755,7 @@ describe("openStream", () => {
     ) {
       return openStream<ParsedEvent>({
         ticketPath: TICKET_PATH,
+        viewer: VIEWER,
         cursor: toStreamCursor(4),
         schema,
         onEvents,
@@ -732,6 +776,9 @@ describe("openStream", () => {
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe(TICKET_PATH);
       expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ method: "POST" });
+      expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get(SCREEN_VIEWER_HEADER)).toBe(
+        VIEWER,
+      );
       expect(FakeEventSource.instances[0]?.url).toContain("after=4");
 
       subscription.close();
@@ -744,6 +791,7 @@ describe("openStream", () => {
       const states: StreamState[] = [];
       const subscription = openStream<ParsedEvent>({
         ticketPath: TICKET_PATH,
+        viewer: VIEWER,
         cursor: toStreamCursor(4),
         schema,
         onEvents: () => undefined,

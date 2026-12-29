@@ -8,6 +8,8 @@
  * 読み直す操作を `failed` だけが持つのは、それが唯一の復帰口だからです。渡し忘れた失敗という
  * 状態を書けなくしています。
  *
+ * 読み直しても続きを取得できないときは `stopped` にし、代わりに何をすればよいかを文で渡します。
+ *
  * @see Storybook `Navigation/LoadMore`
  */
 export type LoadMoreState =
@@ -18,4 +20,6 @@ export type LoadMoreState =
   /** 続きを取得している最中。 */
   | { readonly status: "loading" }
   /** 直前の取得に失敗した。 */
-  | { readonly status: "failed"; readonly onRetry: () => void };
+  | { readonly status: "failed"; readonly onRetry: () => void }
+  /** 続きがあっても、この画面からはもう取得できない。 */
+  | { readonly status: "stopped"; readonly message: string };

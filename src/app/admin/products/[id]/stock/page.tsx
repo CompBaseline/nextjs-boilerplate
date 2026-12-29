@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -10,7 +10,6 @@ import {
 import { AdminProductStockPageContent } from "@/features/admin/products/stock/page-content";
 import { AdminProductStockSkeleton } from "@/features/admin/products/stock/ui/skeleton/skeleton";
 import { toProductId } from "@/model/product/product";
-
 import { adjustProductStockAction } from "../../actions";
 
 export const metadata: Metadata = {
@@ -25,7 +24,9 @@ async function AdminProductStockContent({ params }: { params: Promise<{ id: stri
   const { id } = await params;
 
   return (
-    <AdminProductStockPageContent adjustAction={adjustProductStockAction} id={toProductId(id)} />
+    <ScreenViewer>
+      <AdminProductStockPageContent adjustAction={adjustProductStockAction} id={toProductId(id)} />
+    </ScreenViewer>
   );
 }
 

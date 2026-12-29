@@ -4,15 +4,17 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ViewerBoundary } from "@/components/viewer-boundary";
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { removeCartItemAction } = vi.hoisted(() => ({
   removeCartItemAction:
     vi.fn<(previous: ActionState<void>, formData: FormData) => Promise<ActionState<void>>>(),
 }));
 
-vi.mock("../../actions", () => ({ removeCartItemAction }));
+vi.mock("../../actions", () => ({ removeCartItemAction, setCartItemQuantityAction: vi.fn() }));
 
 import {
   CartDisplayedOrder,
@@ -31,7 +33,7 @@ function NoticeProbe() {
     <>
       <p data-testid="removed">
         {[...(notice?.removed.values() ?? [])]
-          .map((line) => `${line.name}:${line.quantity}`)
+          .map((line) => `${line.name}:${line.quantity}:${line.viewer}`)
           .join(",")}
       </p>
       <p data-testid="order">{(notice?.order ?? []).join(",")}</p>
@@ -66,14 +68,16 @@ describe("CartRemoveButton", () => {
     const user = userEvent.setup();
 
     render(
-      <CartRemovalNoticeProvider>
-        <CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />
-        <NoticeProbe />
-      </CartRemovalNoticeProvider>,
+      <ViewerBoundary viewer="person-1">
+        <CartRemovalNoticeProvider>
+          <CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />
+          <NoticeProbe />
+        </CartRemovalNoticeProvider>
+      </ViewerBoundary>,
     );
     await user.click(screen.getByRole("button", { name: "イヤホン を削除する" }));
 
-    expect(screen.getByTestId("removed")).toHaveTextContent("イヤホン:2");
+    expect(screen.getByTestId("removed")).toHaveTextContent("イヤホン:2:person-1");
   });
 
   it("押した時点で、画面が並べていた順も一緒に知らせる", async () => {
@@ -153,5 +157,13 @@ describe("CartRemoveButton", () => {
     );
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    render(<CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

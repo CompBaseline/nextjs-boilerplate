@@ -1,19 +1,28 @@
 import "server-only";
 
+import type { ZodType } from "zod";
+
 import { getApiConfig } from "@/config/api/api.server";
 import { getHttpConfig } from "@/config/http/http.server";
 
 import { GetUsersMeRegistrationStatusResponse } from "../../gen/api/endpoints.zod";
 // eslint-disable-next-line project-rules/no-client-outside-connection-port -- cookie 確立前の本人照会にだけ使う。
 import { createHttpClient } from "../http/request";
-import type { getRegistrationClient } from "../http/user-scoped-client";
+
+/** 本人の登録状態を読み取れる client。 */
+type RegistrationStatusReader = {
+  readonly request: <T>(spec: {
+    readonly path: "/v1/users/me/registration-status";
+    readonly schema: ZodType<T>;
+  }) => Promise<T>;
+};
 
 /**
  * GBP の契約で本人の登録状態を照会する。
  * @param client - 本人の登録状態を読み取れるクライアント
  * @returns バックエンドが返した登録状態
  */
-export async function readRegistrationStatus(client: ReturnType<typeof getRegistrationClient>) {
+export async function readRegistrationStatus(client: RegistrationStatusReader) {
   const { status } = await client.request({
     path: "/v1/users/me/registration-status",
     schema: GetUsersMeRegistrationStatusResponse,

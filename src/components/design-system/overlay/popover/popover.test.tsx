@@ -86,6 +86,12 @@ describe("Popover", () => {
     expect(content).toHaveClass("bg-background", "text-foreground", "border-border");
   });
 
+  it("focus を受けても、面そのものには輪を描かない", () => {
+    render(<PopoverFixture defaultOpen />);
+
+    expect(screen.getByRole("dialog", { name: "表示条件" })).toHaveClass("outline-hidden");
+  });
+
   it("Escape で閉じる", async () => {
     render(<PopoverFixture defaultOpen />);
 

@@ -54,12 +54,13 @@ round trip**, and `/api/auth/callback` calls it.
 | | empty | `Page/Cart/Empty` |
 | | Some lines have issues | `Page/Cart/WithIssues` |
 | | No line can be bought | `Page/Cart/WithoutPurchasable` |
+| | The operated line is no longer there | `Features/Cart/MissingRowError/{EmptyCart,OtherRows}` |
 | Sidebar | With contents / empty / closed | `Features/Cart/Panel/{WithLines,Empty,Closed}` |
 | Header entry point | Form per band | `Features/Cart/HeaderAction/{PC,Tablet,Mobile}` |
 | Loading UI | loading | `Features/Cart/Skeleton` |
 
 **There is only one loading on the screen.** How it is placed is the first item under Operations. **There is no
-error as a screen either**; an operation's failure appears next to that operation (`ui/action-error/`). A fetch
+error as a screen either**; an operation's failure appears next to that operation (`ui/action-error/`), or at the top of the body when its row is no longer there (`ui/row-results/`). A fetch
 failure is taken by the route's `error` boundary (`src/app/(shop)/cart/error.tsx`).
 
 ## Structure
@@ -76,6 +77,7 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `line-order.ts` | The order in which lines are rendered. Matches the remembered order against the lines present now |
 | `parse-cart-form.ts` | Extracts the product and quantity from the submitted content |
 | `removal-memory.tsx` | Memory of removed lines and of the order the screen was showing |
+| `row-operation.ts` | The operations on one line, and the result that belongs to that line |
 | `use-dock-visibility.ts` | The judgment of whether to show the container that rises from the bottom of the screen |
 | `shell-cart.ts` | Fetching the cart shown in the outer frame. Does not throw even when it cannot be read |
 | `ui/shell-slots/` | The cart shown in the outer frame's header and side. Confines fetching inside the dynamic hole |
@@ -104,6 +106,7 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `ui/remove-button/` | Deleting one line |
 | `ui/clear-button/` | Emptying the cart. With a confirmation step |
 | `ui/action-error/` | Shows that an operation failed, next to that operation |
+| `ui/row-results/` | Shows why an operation failed when its line is no longer there. One per screen |
 
 ## Kernel Dependencies
 
@@ -134,6 +137,10 @@ feature's internals (`features-facade` in `architecture.ts`), so the Action is a
 
 **None carries an idempotency key.** Quantity is set rather than added, and both deletion and clearing produce the
 same result if delivered twice.
+
+**Every action compares the person, or the guest, who opened the screen before it writes.** `ui/cart-viewer/` hands out that value, and a guest is told
+apart by a value derived from the cart identifier, never the identifier itself. `addToCartAction` alone also goes through when a guest has signed in or
+obtained a cart since: it only adds, and the first addition of a visit is what creates the guest's cart.
 
 ## Test Perspectives
 
@@ -180,6 +187,8 @@ same result if delivered twice.
   would make the guidance disappear with it. It lives in `(shop)/layout.tsx`, and survives even when removing the
   last item turns the cart into its empty form. Whether to show it is derived from "is that product still in the
   cart", and it does not receive a withdrawal signal from the operation side
+- **The undo memory remembers who removed the line**. It lives outside the boundary that is rebuilt when the viewer changes, so each record carries
+  its own viewer: the undo shows only to that person, and is sent with that value
 - **The undo appears in the same place as the vanished row**. If the place pressed and the place the guidance
   appears differ, the user has to trace again by eye which row vanished
 - **The place is held by the order the screen was showing, not by index**. An index changes what it points at

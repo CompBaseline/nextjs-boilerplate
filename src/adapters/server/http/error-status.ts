@@ -14,6 +14,7 @@ const STATUS_BY_KIND: Readonly<Record<ErrorKindType, number>> = {
   [ErrorKind.PERMISSION_DENIED]: 403,
   [ErrorKind.NOT_FOUND]: 404,
   [ErrorKind.CONFLICT]: 409,
+  [ErrorKind.VIEWER_CHANGED]: 412,
   [ErrorKind.VALIDATION]: 422,
   [ErrorKind.UNSUPPORTED_MEDIA_TYPE]: 415,
   [ErrorKind.PAYLOAD_TOO_LARGE]: 413,

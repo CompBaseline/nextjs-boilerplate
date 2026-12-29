@@ -12,6 +12,7 @@ describe("getDefaultErrorMeta", () => {
     expect(getDefaultErrorMeta("permission-denied").code).toBe("FORBIDDEN");
     expect(getDefaultErrorMeta("not-found").code).toBe("NOT_FOUND");
     expect(getDefaultErrorMeta("conflict").code).toBe("RESOURCE_CONFLICT");
+    expect(getDefaultErrorMeta("viewer-changed").code).toBe("VIEWER_CHANGED");
     expect(getDefaultErrorMeta("validation").code).toBe("VALIDATION_FAILED");
     expect(getDefaultErrorMeta("unsupported-media-type").code).toBe("UNSUPPORTED_MEDIA_TYPE");
     expect(getDefaultErrorMeta("payload-too-large").code).toBe("PAYLOAD_TOO_LARGE");

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -53,6 +54,26 @@ describe("OnboardingPage", () => {
       returnUrl: "/account/settings",
     });
     expect(screen.queryByRole("button", { name: "ログインを続ける" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { scene: "試行が替わったら、前の入力を捨てる", next: "next-attempt", kept: "" },
+    { scene: "同じ試行のままなら、入力を残す", next: "current-attempt", kept: "山田" },
+  ])("描き直したとき、$scene", async ({ next, kept }) => {
+    requireUnregisteredUser.mockResolvedValue("unregistered");
+    OnboardingPageContent.mockImplementation(({ attempt }) => (
+      <input aria-label="名字" data-attempt={attempt} />
+    ));
+    const { rerender } = await act(async () =>
+      render(<OnboardingPage searchParams={Promise.resolve({})} />),
+    );
+    await userEvent.type(screen.getByRole("textbox"), "山田");
+
+    verifyRegistrationSession.mockResolvedValue({ ...pending, attempt: next });
+    await act(async () => rerender(<OnboardingPage searchParams={Promise.resolve({})} />));
+
+    expect(screen.getByRole("textbox")).toHaveValue(kept);
+    expect(screen.getByRole("textbox")).toHaveAttribute("data-attempt", next);
   });
 
   it.each([

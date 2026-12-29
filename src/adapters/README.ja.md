@@ -124,6 +124,7 @@ import の許可はどちらも同じ `adapters` のものだからです。分�
 **`createHttpClient` は分類を必ず受け取ります**（[0056](../../docs/adr/0056-data-classification-cache-boundary.ja.md)）。
 client を組むのは分類ごとに 1 つの接続ポイント（[`server/http/`](server/http/README.ja.md) の `getPublicClient()` /
 `getUserScopedClient()`）で、取得エンドポイントは分類に合う接続ポイントを引きます。
+`getUserScopedClient()` は読み取りしか送れません。書き込みは、同じ client を共有する `getViewerWriteClient()` を引きます（後述）。
 
 | 分類 | 何を運ぶか | 持てるもの |
 | --- | --- | --- |
@@ -188,6 +189,18 @@ resilience）。
 **client を組めるのは接続ポイント（`architecture.ts` の `CONNECTION_PORTS`）だけです。** 外で組むと
 `project-rules/no-client-outside-connection-port` が落とします。接続先を呼び出しごとに受け取る IdP への
 要求のように寄せられない箇所は、`eslint-disable-next-line` に理由を書いて名乗ります。
+
+## 書き込みは、画面を開いた人を名乗る
+
+**書き込むエンドポイントは、画面を開いた人（`viewer`）を最初の引数で受け取り、`getViewerWriteClient()` へ渡します。** リクエストの境界が
+いまログインしている人と比べ、違えば何も送りません。渡さなければ型検査を通りません。
+
+- **比べる相手と資格情報は、session の記録を 1 回読んで両方取ります。** 別々に読むと、ある人として照合を通り、別の人として送る余地が残ります。
+  再試行も同じ結果を使います
+- **書き込みの前に読み取りや判定があるエンドポイントは、先に `assertViewer` を呼びます。** 呼ばないと、読んだ内容で変わる文言が、画面を
+  開いた人ではない人に返ります
+- **`viewer` の出どころは 3 つだけです**: フォーム（`readViewerField`）、続きを取る要求のヘッダー（`SCREEN_VIEWER_HEADER`）、確かめ終えた
+  送信の記録。いまの session を読んで埋めません。session を session と比べることになります
 
 ## 資格情報を載せるかは接続ポイントが、送ってよいかは要求が決める
 

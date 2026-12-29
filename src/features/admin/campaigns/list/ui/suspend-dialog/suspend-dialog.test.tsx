@@ -4,9 +4,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { SUSPEND_FORM_NAMES } from "../../form-names";
 import { UPCOMING_CAMPAIGN_ROW } from "../../list.fixture";
 import { CampaignSuspendDialog, type SuspendConfirmation } from "./suspend-dialog";
@@ -32,7 +32,10 @@ function renderDialog(
     ...overrides,
   };
 
-  return { ...render(<CampaignSuspendDialog {...props} />), props };
+  return {
+    ...render(<CampaignSuspendDialog {...props} />, { wrapper: ScreenPersonBoundary }),
+    props,
+  };
 }
 
 function hiddenField(name: string) {
@@ -127,5 +130,12 @@ describe("CampaignSuspendDialog", () => {
     expect(
       (await axe(dialog, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    renderDialog();
+    await screen.findByRole("alertdialog");
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

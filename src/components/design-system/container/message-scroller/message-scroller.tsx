@@ -162,10 +162,9 @@ export function MessageScroller({
 
       const nextAtEnd = isAtEdge(viewport);
 
-      if (nextAtEnd) {
-        followingRef.current = true;
-      } else if (scrolledUp) {
-        followingRef.current = false;
+      // 枠の拡大や内容の減少で位置が詰められたときも、上へ動いて末尾に着く。追従は変えない。
+      if (nextAtEnd !== scrolledUp) {
+        followingRef.current = nextAtEnd;
       }
 
       setAtEnd(nextAtEnd);
@@ -197,6 +196,10 @@ export function MessageScroller({
     });
 
     observer.observe(contentElement);
+
+    if (viewportElement) {
+      observer.observe(viewportElement);
+    }
 
     return () => {
       observer.disconnect();

@@ -122,7 +122,7 @@ disappear, and the screen says so.
 | The product, key or confirmation signal is missing | Asks the user to open the screen again |
 | Temporarily not accepted, or any other failure | The catalog's wording for that category |
 | The purchases in progress cannot be read | Only that region says so, with a path to read it again |
-| Insufficient role | Does not appear on this screen, because the layout shell stops it at the entry point |
+| Insufficient role | The layout shell stops it at the entry point. When the role is lost after the screen was opened, the catalog's wording for that category; on a resend while the outcome is not known, the conditions stay held |
 
 ## Related
 

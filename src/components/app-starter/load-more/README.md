@@ -40,6 +40,10 @@ What `LoadMoreState`'s `failed` carries is `onRetry`, meant for failures where *
 Those are handled by
 [`auth-state-feedback`](../auth-state-feedback/README.md). How credentials expiring partway through incremental fetching is handled is set by [0039](../../../../docs/adr/0039-pagination-fetch-boundary.md).
 
+## `stopped` shows text only
+
+When the rest can no longer be fetched from this screen and a retry would not change that, pass `stopped` with a `message` that says what to do instead. No action is shown.
+
 ## Responsibility Boundaries
 
 It owns no fetching. Fetching the next page and watching for reaching the end are the caller's. It only receives `sentinelRef`, where the marker is placed; how to watch (subscribing to `IntersectionObserver`) is owned by [`capabilities/use-on-visible`](../../../capabilities/use-on-visible.ts).
@@ -48,4 +52,4 @@ It does not own announcing the count either. "Showing N items" is shown by the l
 
 ## Storybook and Tests
 
-Storybook checks the 4 states: more to come, fetching, failed, and end. Tests check the rendering for each state, that the action appears only on failure, that nothing is rendered at the end, replacing the copy, and automated a11y checks.
+Storybook checks the 5 states: more to come, fetching, failed, stopped, and end. Tests check the rendering for each state, that the action appears only on failure, that nothing is rendered at the end, replacing the copy, and automated a11y checks.

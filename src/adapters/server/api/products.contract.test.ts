@@ -8,9 +8,14 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
+
+  return signedInAs(getAccessToken);
+});
 
 import { toProductId } from "@/model/product/product";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import {
   discontinueProduct,
   getProduct,
@@ -162,6 +167,7 @@ describe("discontinueProduct", () => {
     getAccessToken.mockResolvedValueOnce("access-token");
 
     const result = await discontinueProduct(
+      SCREEN_PERSON,
       toProductId("0195f0c2-0000-7000-8000-000000000001"),
       { couponDiscountRate: "0.10", couponValidityDays: 30 },
       "idempotency-key",

@@ -241,6 +241,37 @@ describe("useSubmissionKey", () => {
     expect(result.current.outcomeOpen).toBe(false);
   });
 
+  it.each([ErrorKind.PERMISSION_DENIED, ErrorKind.UNAUTHENTICATED])(
+    "送り直しが %s で拒まれるあいだは同じ鍵を保ち、中身を拒まれたら作り直す",
+    (kind) => {
+      const { result, rerender } = renderKey({ state: idleActionState() });
+      const first = result.current.idempotencyKey;
+
+      rerender({ state: failedActionState({ kind: ErrorKind.UNAVAILABLE }) });
+      rerender({ state: failedActionState({ kind }) });
+      rerender({ state: failedActionState({ kind }) });
+      expect(result.current.idempotencyKey).toBe(first);
+      expect(result.current.outcomeOpen).toBe(true);
+
+      rerender({ state: failedActionState({ kind: ErrorKind.VALIDATION }) });
+      expect(result.current.idempotencyKey).not.toBe(first);
+      expect(result.current.outcomeOpen).toBe(false);
+    },
+  );
+
+  it.each([ErrorKind.PERMISSION_DENIED, ErrorKind.UNAUTHENTICATED])(
+    "初回の送信が %s で拒まれたら、結果の定まった拒否として鍵を作り直す",
+    (kind) => {
+      const { result, rerender } = renderKey({ state: idleActionState() });
+      const first = result.current.idempotencyKey;
+
+      rerender({ state: failedActionState({ kind }) });
+
+      expect(result.current.idempotencyKey).not.toBe(first);
+      expect(result.current.outcomeOpen).toBe(false);
+    },
+  );
+
   it("結果が定まらない失敗の送り直しに実装が無いと返っても、同じ鍵のまま結果が定まっていないと返す", () => {
     const { result, rerender } = renderKey({ state: idleActionState() });
     const first = result.current.idempotencyKey;

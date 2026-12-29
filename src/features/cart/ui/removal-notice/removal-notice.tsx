@@ -5,9 +5,11 @@ import { useActionState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { UndoIcon } from "@/components/icon";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
 
 import { type CartActionState, setCartItemQuantityAction } from "../../actions";
 import { type RemovedCartLine, usePendingRemovals } from "../../removal-memory";
+import { CartActionError } from "../action-error/action-error";
 
 /** `CartRemovalNotice` の props。 */
 export type CartRemovalNoticeProps = {
@@ -29,7 +31,7 @@ export type CartRemovalNoticeProps = {
  * {@link usePendingRemovals} が持ちます（[spec](../../../../../docs/spec/route/shop/cart/page.screen.md#how-undo-looks)）。
  */
 export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
-  const [, formAction] = useActionState<CartActionState, FormData>(
+  const [state, formAction] = useActionState<CartActionState, FormData>(
     setCartItemQuantityAction,
     idleActionState(),
   );
@@ -41,6 +43,7 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
     >
       <p className="min-w-0 text-sm">{`${removed.name} を削除しました`}</p>
       <form action={formAction}>
+        <input name={VIEWER_FIELD} type="hidden" value={removed.viewer} />
         <input name="productId" type="hidden" value={removed.productId} />
         <input name="quantity" type="hidden" value={removed.quantity} />
         <Button
@@ -53,6 +56,7 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
           カートに戻す
         </Button>
       </form>
+      <CartActionError state={state} title="カートに戻せませんでした" />
     </div>
   );
 }

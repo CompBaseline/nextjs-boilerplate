@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useCallback, useState } from "react";
+import { userEvent, within } from "storybook/test";
 
 import { Marker, MarkerContent } from "../../display/marker/marker";
 import { RichTextEditor } from "./rich-text-editor";
@@ -80,9 +81,10 @@ export const WithContent: Story = {
 export const Preview: Story = {
   ...WithContent,
   play: async ({ canvasElement }) => {
-    const { userEvent, within } = await import("storybook/test");
+    const canvas = within(canvasElement);
 
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "プレビュー" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "プレビュー" }));
+    await canvas.findByRole("button", { name: "プレビュー", pressed: true });
   },
 };
 

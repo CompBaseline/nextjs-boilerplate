@@ -31,6 +31,7 @@ App Router の `error.tsx` / `not-found.tsx` / `global-error.tsx` の責務・Er
 | PermissionDenied | `FORBIDDEN` | 403 | ユーザー起因 |
 | NotFound | `NOT_FOUND` | 404 | ユーザー起因 |
 | Conflict | `RESOURCE_CONFLICT` | 409 | ユーザー起因 |
+| ViewerChanged | `VIEWER_CHANGED` | 412 | ユーザー起因 |
 | PayloadTooLarge | `PAYLOAD_TOO_LARGE` | 413 | ユーザー起因 |
 | UriTooLong | `URI_TOO_LONG` | 414 | ユーザー起因 |
 | UnsupportedMediaType | `UNSUPPORTED_MEDIA_TYPE` | 415 | ユーザー起因 |

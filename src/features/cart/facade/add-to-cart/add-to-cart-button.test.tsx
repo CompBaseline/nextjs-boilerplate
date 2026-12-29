@@ -4,8 +4,9 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { addToCartAction } = vi.hoisted(() => ({
   addToCartAction:
@@ -221,5 +222,13 @@ describe("AddToCartButton", () => {
     const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

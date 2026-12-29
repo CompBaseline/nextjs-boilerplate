@@ -7,6 +7,7 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { CartPageContent } from "@/features/cart/page-content";
+import { CartViewer } from "@/features/cart/ui/cart-viewer/cart-viewer";
 import { CartSkeleton } from "@/features/cart/ui/skeleton/skeleton";
 
 export const metadata: Metadata = {
@@ -36,7 +37,9 @@ export default function CartPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<CartSkeleton />}>
-        <CartPageContent />
+        <CartViewer>
+          <CartPageContent />
+        </CartViewer>
       </Suspense>
     </ContentContainer>
   );

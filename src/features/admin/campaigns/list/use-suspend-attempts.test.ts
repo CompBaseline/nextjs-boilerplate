@@ -17,10 +17,11 @@ const SECOND = toCampaignId("0195f0c2-0000-7000-8000-0000000000c2");
 const NOTHING_SENT: RowActionAnswer<SuspendCampaignState> = {
   row: null,
   result: idleActionState(),
+  outcomeOpen: false,
 };
 
 function answerOf(row: CampaignId, result: SuspendCampaignState) {
-  return { row, result };
+  return { row, result, outcomeOpen: false };
 }
 
 function renderAttempts() {
@@ -78,6 +79,15 @@ describe("useSuspendAttempts", () => {
     rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.CONFLICT })) });
 
     expect(keyOf(result, FIRST)).not.toBe(sent);
+  });
+
+  it("人が変わって断られても、同じ行の次の送信は同じキーで送る", () => {
+    const { result, rerender } = renderAttempts();
+    const sent = keyOf(result, FIRST);
+
+    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.VIEWER_CHANGED })) });
+
+    expect(keyOf(result, FIRST)).toBe(sent);
   });
 
   it("別の行に答えた結果では、この行のキーを手放さない", () => {
