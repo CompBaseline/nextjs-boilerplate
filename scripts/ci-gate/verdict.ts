@@ -1,13 +1,28 @@
-import type { Run } from "./runs.js";
+import type { Run } from "./runs.ts";
 
-/** 別の必須チェックとして、画像の承認を扱う workflow。 */
-const BASELINE_APPROVAL = ".github/workflows/baseline-approval.yaml";
+/** 別の必須チェックとして答えを出す workflow。 */
+const REQUIRED_SEPARATELY: ReadonlySet<string> = new Set([
+  ".github/workflows/baseline-approval.yaml",
+  ".github/workflows/label-gate.yaml",
+]);
 
 /** 赤と数えない結論。ここに無い結論は、知らないものも含めて赤にする。 */
 const PASSING: ReadonlySet<string> = new Set(["success", "skipped", "neutral"]);
 
+/** 重い検査を始めてよいかを決める job。 */
+const DECIDING_JOB = "static";
+
+/** `needs` の job 1 つの記録。 */
+type NeededJob = {
+  readonly result?: unknown;
+  readonly outputs?: Readonly<Record<string, unknown>> | null;
+} | null;
+
 /**
  * `needs` で待った job のうち、通っていないものを挙げる。
+ *
+ * @remarks
+ * 起動しなかった job は、差分がその検査に届かないと答えがあるときだけ通す。
  *
  * @param source - `toJSON(needs)` の文字列
  * @returns 通っていない job の名前と結果
@@ -19,12 +34,29 @@ export function findFailedNeeds(source: string): string[] {
     throw new TypeError("needs が object として読めません");
   }
 
-  const jobs = Object.entries(needs as Readonly<Record<string, { result?: unknown } | null>>);
+  const jobs = Object.entries(needs as Readonly<Record<string, NeededJob>>);
   if (jobs.length === 0) throw new Error("needs に job が 1 つもありません");
+  const deciding = new Map(jobs).get(DECIDING_JOB);
 
   return jobs
-    .filter(([, job]) => job?.result !== "success")
+    .filter(([id, job]) => job?.result !== "success" && !isOutOfScope(id, job, deciding))
     .map(([id, job]) => `${id}（${String(job?.result)}）`);
+}
+
+/**
+ * 差分が届かないという答えがあって、起動しなかった job か。
+ *
+ * @param id - job の id。答えの名前も同じ
+ * @param job - 見る job
+ * @param deciding - 答えを出した job
+ * @returns 起動せず、答えを出した job が通っていて、その答えが `false` なら true
+ */
+function isOutOfScope(id: string, job: NeededJob, deciding: NeededJob | undefined): boolean {
+  return (
+    job?.result === "skipped" &&
+    deciding?.result === "success" &&
+    deciding.outputs?.[id] === "false"
+  );
 }
 
 /** ほかの実行を見た結果。 */
@@ -33,8 +65,8 @@ export type RunsVerdict = {
   readonly failed: readonly Run[];
   /** まだ終わっていない実行。 */
   readonly pending: readonly Run[];
-  /** 判定の対象にした実行の数。 */
-  readonly judged: number;
+  /** 判定の対象にした実行。 */
+  readonly judged: readonly Run[];
 };
 
 /**
@@ -44,6 +76,9 @@ export type RunsVerdict = {
  * **失敗は、同じ workflow の後の実行が緑でも消えません。** ラベルを条件に重い step を走らせる
  * workflow では、後の実行が何も検査せずに緑で終わることがあるためです。消えるのは、その実行を
  * 再実行して緑になったときで、id が同じなので一覧の結論が入れ替わります。
+ *
+ * 再実行を取り消したときは、後の実行があっても赤です。前の試行が失敗していても、一覧に残るのは
+ * 取り消しだけになるためです。
  *
  * PR に結び付いていない実行は、この PR のものかもしれないので、赤と未完了には数えます。この gate の
  * workflow の後の実行も同じです。取り消しを消す側には使いません。
@@ -55,7 +90,7 @@ export type RunsVerdict = {
  */
 export function judgeRuns(runs: readonly Run[], self: Run, pullRequest: number): RunsVerdict {
   const judged = runs.filter((run) => {
-    if (run.path.split("@")[0] === BASELINE_APPROVAL) return false;
+    if (run.path.split("@", 1).some((file) => REQUIRED_SEPARATELY.has(file))) return false;
     if (run.pullRequests.length === 0) {
       return run.workflowId !== self.workflowId || isNewer(run, self);
     }
@@ -65,7 +100,7 @@ export function judgeRuns(runs: readonly Run[], self: Run, pullRequest: number):
   return {
     failed: judged.filter((run) => isRed(run, judged, pullRequest)),
     pending: judged.filter(({ conclusion }) => conclusion === null),
-    judged: judged.length,
+    judged,
   };
 }
 
@@ -81,7 +116,7 @@ function isRed(run: Run, runs: readonly Run[], pullRequest: number): boolean {
   if (run.conclusion === null || PASSING.has(run.conclusion)) return false;
   if (run.conclusion !== "cancelled") return true;
 
-  if (!run.pullRequests.includes(pullRequest)) return true;
+  if (run.attempt > 1 || !run.pullRequests.includes(pullRequest)) return true;
 
   // 同じ PR の後の実行に場所を譲った取り消しは、結論を持たないだけで失敗ではない。
   return !runs.some(

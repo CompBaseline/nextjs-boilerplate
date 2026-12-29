@@ -244,7 +244,7 @@ The mechanism of per-story visual regression (capture, compare, retake, approve)
 
 ### Whether `"use client"` is present is not decided by the layer
 
-Of the 85 implementation files in `design-system`, those with `"use client"` and those without are roughly half and half. It is not the layer that decides whether something is Client, but **whether native is enough, component by component**. That is why the same concept has `<concept>-native` / `<concept>-client` pairs: `select-native` renders a plain `select` as a Server Component, and `select-client` renders Radix's popup in a client island. **Do not choose the one that looks richer** — if the options are static and fixed in number, use native, and do not lean toward client for the initial layout alone ([`docs/rules.md`](../rules.md#ui-parts)).
+Of the 87 implementation files in `design-system`, those with `"use client"` and those without are roughly half and half. It is not the layer that decides whether something is Client, but **whether native is enough, component by component**. That is why the same concept has `<concept>-native` / `<concept>-client` pairs: `select-native` renders a plain `select` as a Server Component, and `select-client` renders Radix's popup in a client island. **Do not choose the one that looks richer** — if the options are static and fixed in number, use native, and do not lean toward client for the initial layout alone ([`docs/rules.md`](../rules.md#ui-parts)).
 
 ### Placing `data-surface` inside the body renders only overlays in the default surface
 

@@ -2,7 +2,8 @@ name: CI
 
 # The checks that share a job, and the one verdict for the whole pull request. `static` holds the
 # ones that take about a minute each and need the same preparation, `app-build` the ones that read
-# the same production build.
+# the same production build. The heavy checks live in files of their own and start after `static`, so
+# a commit that a light check already refused does not spend their machines.
 #
 # A job per check costs a runner and a full preparation each, and a private repository is billed
 # for each job rounded up to a minute. Each check stays a step of its own, so what failed is
@@ -41,6 +42,12 @@ jobs:
     outputs:
       needed: ${{ steps.need.outputs.needed }}
       status: ${{ job.status }}
+      # Whether the diff can reach a heavy check. Named after the job it answers for, because
+      # `scripts/ci-gate` lets a job that did not start pass only on a `false` under its own name.
+      test: ${{ steps.heavy-scope.outputs.relevant }}
+      vrt: ${{ steps.heavy-scope.outputs.relevant }}
+      e2e: ${{ steps.heavy-scope.outputs.relevant }}
+      dast: ${{ steps.dast-scope.outputs.relevant }}
 
     env:
       LOGS: /tmp/static
@@ -75,6 +82,62 @@ jobs:
           # `deferred-checks` counts the changed lines against the base, and a shallow checkout
           # cannot resolve it.
           fetch-depth: 0
+
+      # Before the install, so that nothing the pull request installs can change the answer.
+      #
+      # What no test, no story and no journey reads. `scripts/**` and `.github/**` are not listed: a
+      # change to how these checks run has to be checked by them.
+      - name: Decide whether the diff can reach the tests and the pictures
+        id: heavy-scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+
+      # What is not part of the delivered response. CSS and tokens are delivered, but change
+      # neither the headers nor the markup, which are what this scan reads.
+      - name: Decide whether the diff can reach the delivered response
+        id: dast-scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+            vrt/*
+            e2e/*
+            .storybook/*
+            docs-viewer/*
+            tokens/*
+            *.css
+            *.stories.tsx
+            *.test.ts
+            *.test.tsx
+
+      # `baseline-retake.yaml` reads this to tell a comparison that was not needed from one that is
+      # missing.
+      - name: Write down which comparisons start
+        env:
+          VRT: ${{ steps.heavy-scope.outputs.relevant != 'false' }}
+          E2E: ${{ steps.heavy-scope.outputs.relevant != 'false' }}
+        run: printf '{"vrt":%s,"e2e":%s}\n' "${VRT}" "${E2E}" > "${RUNNER_TEMP}/heavy-plan.json"
+
+      - name: Hand the plan to the retake
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: heavy-plan
+          path: ${{ runner.temp }}/heavy-plan.json
+          if-no-files-found: error
 
       - name: Prepare the log directory
         run: mkdir -p "${LOGS}"
@@ -769,7 +832,270 @@ jobs:
           body-file: ${{ runner.temp }}/app-build-report/report.md
           details-summary: "app build log"
 
-  # The one verdict for the pull request: `static`, `app-build`, and the other workflows that ran
+  # The heavy checks. Each starts only when `static` passed, and not when `static` answered that the
+  # diff cannot reach it. No answer starts it.
+  #
+  # The permissions are what the called file asks for in all its jobs, the ones that stand down on a
+  # pull request included. With one missing, GitHub refuses to start this whole workflow.
+  test:
+    needs: static
+    if: needs.static.result == 'success' && needs.static.outputs.test != 'false'
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    uses: ./.github/workflows/test.yaml
+
+  vrt:
+    needs: static
+    if: needs.static.result == 'success' && needs.static.outputs.vrt != 'false'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/vrt.yaml
+    secrets:
+      BASELINE_APP_ID: ${{ secrets.BASELINE_APP_ID }}
+      BASELINE_APP_PRIVATE_KEY: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
+
+  e2e:
+    needs: static
+    if: needs.static.result == 'success' && needs.static.outputs.e2e != 'false'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/e2e.yaml
+    secrets:
+      BASELINE_APP_ID: ${{ secrets.BASELINE_APP_ID }}
+      BASELINE_APP_PRIVATE_KEY: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
+
+  dast:
+    needs: static
+    if: needs.static.result == 'success' && needs.static.outputs.dast != 'false'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dast.yaml
+
+  # sample:begin
+  purge-verify:
+    needs: static
+    if: needs.static.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/purge-verify.yaml
+  # sample:end
+
+  sonarcloud:
+    needs: static
+    if: needs.static.result == 'success'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/sonarcloud.yaml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # Posts the verdicts of the heavy checks. It runs none of the code of the pull request, and a file
+  # that receives a secret of a scan or of the baselines leaves its posting to this job. The coverage
+  # is posted by octocov in `test`.
+  heavy-report:
+    needs: [static, test, vrt, e2e, dast, sonarcloud]
+    # Nothing to say when `static` failed: no heavy check started, and what an earlier commit left on
+    # the pull request still describes that commit. A fork and Dependabot get a read-only token.
+    if: >-
+      ${{
+        !cancelled()
+        && needs.static.result == 'success'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      # A result of a commit that is no longer the head would overwrite the comment.
+      - name: Check that the pull request still points at this commit
+        id: head
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+
+          if [ "${current}" = "${HEAD_SHA}" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit was pushed; leaving the comment to its run.'
+          fi
+
+      # A failure that an earlier commit left would otherwise stay beside a check that did not run.
+      - name: Write what a check that did not start says
+        env:
+          HEAVY: ${{ runner.temp }}/heavy
+        run: |
+          mkdir -p "${HEAVY}"/{test,vrt,e2e,dast}
+          echo 'この PR の差分はテストに届かないため、Vitest を実行していません。' > "${HEAVY}/test/test-comment.log"
+          echo 'この PR の差分は絵に届かないため、比較していません。' > "${HEAVY}/vrt/vrt.log"
+          : > "${HEAVY}/vrt/vrt-notes.md"
+          echo 'この PR の差分はジャーニーと画面の比較に影響しないため、実行していません。' > "${HEAVY}/e2e/e2e.log"
+          : > "${HEAVY}/e2e/e2e-notes.md"
+          echo 'この PR の差分は配信される応答に届かないため、撃っていません。配信面そのものは週次で撃ちます。' > "${HEAVY}/dast/dast.log"
+
+      # One pair of steps for each check, and none waits for another: a result that cannot be taken
+      # leaves the others posted.
+      - name: Take the test result
+        id: test
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.test.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.test.outputs.report }}
+          path: ${{ runner.temp }}/heavy/test
+
+      - name: Comment the test result on PR
+        if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.head.outputs.current == 'true' && needs.static.outputs.test == 'false') }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- test-result -->"
+          status: ${{ needs.static.outputs.test == 'false' && 'success' || needs.test.outputs.status }}
+          title: "${{ needs.static.outputs.test == 'false' && '## ⏭️ Test: SKIP (diff cannot reach a test)' || needs.test.outputs.title }}"
+          body-file: ${{ runner.temp }}/heavy/test/test-comment.log
+          # `scripts/test-report` fences each unaltered value to its own content, which is the second way
+          # the input's contract can be met.
+          body-sanitized: "true"
+          details-summary: "Vitest の失敗（全件）"
+
+      - name: Take the VRT result
+        id: vrt
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.vrt.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.vrt.outputs.report }}
+          path: ${{ runner.temp }}/heavy/vrt
+
+      - name: Comment the VRT result on PR
+        if: ${{ !cancelled() && (steps.vrt.outcome == 'success' || steps.head.outputs.current == 'true' && needs.static.outputs.vrt == 'false') }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- vrt-result -->"
+          status: ${{ needs.static.outputs.vrt == 'false' && 'success' || needs.vrt.outputs.status }}
+          title: "${{ needs.static.outputs.vrt == 'false' && '## ⏭️ VRT: SKIP (diff cannot reach a picture)' || needs.vrt.outputs.title }}"
+          body-file: ${{ runner.temp }}/heavy/vrt/vrt.log
+          notes-file: ${{ runner.temp }}/heavy/vrt/vrt-notes.md
+          details-summary: "VRT の実行ログ"
+
+      - name: Take the E2E result
+        id: e2e
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.e2e.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.e2e.outputs.report }}
+          path: ${{ runner.temp }}/heavy/e2e
+
+      - name: Comment the E2E result on PR
+        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.head.outputs.current == 'true' && needs.static.outputs.e2e == 'false') }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- e2e-result -->"
+          status: ${{ needs.static.outputs.e2e == 'false' && 'success' || needs.e2e.outputs.status }}
+          title: "${{ needs.static.outputs.e2e == 'false' && '## ⏭️ E2E: SKIP (diff cannot reach a journey)' || needs.e2e.outputs.title }}"
+          body-file: ${{ runner.temp }}/heavy/e2e/e2e.log
+          # Fenced by `scripts/test-report`, as in the test result above.
+          body-sanitized: "true"
+          notes-file: ${{ runner.temp }}/heavy/e2e/e2e-notes.md
+          details-summary: "E2E の失敗（全件）"
+
+      - name: Take the DAST result
+        id: dast
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.dast.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.dast.outputs.report }}
+          path: ${{ runner.temp }}/heavy/dast
+
+      - name: Comment the DAST result on PR
+        if: ${{ !cancelled() && (steps.dast.outcome == 'success' || steps.head.outputs.current == 'true' && needs.static.outputs.dast == 'false') }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- dast-result -->"
+          status: ${{ needs.static.outputs.dast == 'false' && 'success' || needs.dast.outputs.status }}
+          title: "${{ needs.static.outputs.dast == 'false' && '## ⏭️ DAST: SKIP (配信面に届かない差分)' || needs.dast.outputs.title }}"
+          body-file: ${{ runner.temp }}/heavy/dast/dast.log
+          details-summary: "ZAP log"
+
+      - name: Take the SonarQube Cloud result
+        id: sonarcloud
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.sonarcloud.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.sonarcloud.outputs.report }}
+          path: ${{ runner.temp }}/heavy/sonarcloud
+
+      - name: Comment the SonarQube Cloud result on PR
+        if: ${{ !cancelled() && steps.sonarcloud.outcome == 'success' }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- sonarcloud-result -->"
+          status: ${{ needs.sonarcloud.outputs.status }}
+          title: "${{ needs.sonarcloud.outputs.title }}"
+          body-file: ${{ runner.temp }}/heavy/sonarcloud/sonarcloud-summary.md
+          # The notice for a missing token is this repository's own prose. A verdict carries text of
+          # SonarCloud, which stays fenced.
+          body-sanitized: ${{ needs.sonarcloud.outputs.status == 'unconfigured' }}
+          details-summary: ${{ needs.sonarcloud.outputs.status != 'unconfigured' && 'SonarQube Cloud summary' || '' }}
+
+      # A check that ran and named no result has nothing to post, and the comment of an earlier
+      # commit stays. The red job is what says that it is not the answer.
+      - name: Fail if a check that ran left no result
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          missing="$(jq -r 'del(.static) | to_entries[]
+            | select(.value.result != "skipped" and (.value.outputs.report // "") == "") | .key' <<< "${NEEDS}")"
+
+          if [ -n "${missing}" ]; then
+            echo "::error::結果を受け取れなかった検査: ${missing//$'\n'/、}"
+            exit 1
+          fi
+
+  # The one verdict for the pull request: the jobs above, and the other workflows that ran
   # for the same commit. How it decides is in `scripts/ci-gate/README.md`.
   ci-gate:
     # boilerplate-only:replace-begin
@@ -778,13 +1104,19 @@ jobs:
     permissions:
       contents: read
     # boilerplate-only:replace-with
-    # = needs: [static, app-build]
+    # = needs: [
+    # =   static, app-build,
+    # =   test, vrt, e2e, dast, sonarcloud,
+    # =   purge-verify, # sample:line
+    # = ]
     # = # A skipped required check counts as passed, so this job must never be skipped.
     # = if: always()
     # = permissions:
     # =   contents: read
     # =   # Reads the result of the other workflows.
     # =   actions: read
+    # =   # Reads the check suites, to notice a run the list of runs left out.
+    # =   checks: read
     # boilerplate-only:replace-end
     runs-on: ubuntu-24.04
     # Longer than the deadline `scripts/ci-gate/pace.ts` holds, so that the script gets to say why.
@@ -822,14 +1154,11 @@ jobs:
       - name: Pass without reading the other checks
         run: echo 'This check reads nothing here. Read the others with make ci-verdict before a merge.'
       # boilerplate-only:replace-with
-      # = - name: Setup mise and the pinned tools
+      # = - name: Set up the pinned Node
       # =   uses: ./.github/actions/setup-mise
       # =   with:
-      # =     tools: core:node aqua:pnpm/pnpm
+      # =     tools: core:node
       # =     github-token: ${{ secrets.GITHUB_TOKEN }}
-      # =
-      # = - name: Install dependencies
-      # =   uses: ./.github/actions/setup-deps
       # =
       # = - name: Wait for the other checks and gather one verdict
       # =   env:
@@ -838,5 +1167,5 @@ jobs:
       # =     PR_NUMBER: ${{ github.event.pull_request.number }}
       # =     HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # =     HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-      # =   run: pnpm exec tsx scripts/ci-gate
+      # =   run: node scripts/ci-gate/index.ts
       # boilerplate-only:replace-end

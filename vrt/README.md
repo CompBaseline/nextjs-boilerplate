@@ -131,9 +131,9 @@ both are the very report for that commit. Targets not in the report are excluded
 to keep pixels the PR comment did not show from silently entering the store. Orphans in the report are deleted by name;
 they do not widen the scope.
 
-**PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** The one that finishes last
-starts it, even when that one passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
-To retry the capture, attach `baseline-retake` before rerunning either comparison.
+**PR E2E runs automatically for relevant changes, and the retake waits until both VRT and E2E have finished.** It starts then even
+when both passed. If no E2E run exists for the commit, the retake comment reports that screen images were left out.
+To retry the capture, attach `baseline-retake` before rerunning either comparison in the CI run.
 
 **A failure that is not about a picture does not stop the other kind.** When E2E fails on a journey alone, the reported stories
 are still retaken, and the comment says that the screens were left out because a retake cannot repair that failure. The same holds the other way round,
@@ -178,13 +178,14 @@ Two constraints apply to retakes.
 - **A branch behind its base cannot retake**. What is judged is the tree resulting from merging into the base
   (`refs/pull/N/merge`), so images captured on a lagging head disagree with the tree being judged
 
-**The label is a condition read when the later of VRT and E2E completes, not a trigger.** Nothing happens the moment you apply it.
+**The label is a condition read once VRT and E2E have both finished, not a trigger.** Nothing happens the moment you apply it.
 The procedure is as follows.
 
 1. **Apply the label before both have finished. Applying it when creating the PR is the most reliable.** Applying it after that
    does nothing until the next comparison completes
 2. If you forgot and both have already finished, apply the label and then **re-run either one**
-   (`gh run rerun <run-id>`). The completion event fires again, and the label is read then
+   (`gh run rerun <run-id>`). The completion event fires again, and the label is read then.
+   `<run-id>` is the CI run. `gh run rerun --job <job-id>` reruns one comparison only
 3. **When both VRT and E2E are green, the label is not consumed and stays attached** (nothing is captured).
    Leaving it attached would automatically retake even unintended visual changes later, so remove it while you have no
    diff planned

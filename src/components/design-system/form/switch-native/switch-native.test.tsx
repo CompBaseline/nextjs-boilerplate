@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useId } from "react";
-import { describe, expect, it } from "vitest";
+import { useCallback, useId, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { SwitchNative } from "./switch-native";
@@ -23,6 +23,27 @@ function SwitchFixture({ disabled = false }: { disabled?: boolean }) {
         value="on"
       />
     </div>
+  );
+}
+
+function ControlledFixture({ action }: { action: (data: FormData) => Promise<void> }) {
+  const [checked, setChecked] = useState(false);
+  const change = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => setChecked(event.target.checked),
+    [],
+  );
+
+  return (
+    <form action={action}>
+      <SwitchNative
+        aria-label="通知"
+        checked={checked}
+        name="notice"
+        onChange={change}
+        value="on"
+      />
+      <button type="submit">送信</button>
+    </form>
   );
 }
 
@@ -84,5 +105,49 @@ describe("SwitchNative", () => {
     const result = await axe(container, { rules: { "color-contrast": { enabled: false } } });
 
     expect(result.violations).toEqual([]);
+  });
+
+  it("値を渡されたときは、form の action が終わっても入れた状態を残し、押し直すとその値を送る", async () => {
+    const sent: FormDataEntryValue[][] = [];
+    const action = vi.fn((data: FormData) => {
+      sent.push(data.getAll("notice"));
+
+      return Promise.resolve();
+    });
+
+    render(<ControlledFixture action={action} />);
+    const control = screen.getByRole("checkbox", { name: "通知" });
+    const reset = vi.fn();
+    control.closest("form")?.addEventListener("reset", reset);
+
+    await userEvent.click(control);
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+    expect(control).toBeChecked();
+
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(2));
+    expect(sent).toEqual([["on"], ["on"]]);
+
+    await userEvent.click(control);
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(3));
+    expect(control).not.toBeChecked();
+  });
+
+  it("初期値だけを渡されたときは、form のリセットで初期値へ戻る", async () => {
+    render(
+      <form aria-label="設定">
+        <SwitchNative aria-label="通知" defaultChecked />
+      </form>,
+    );
+    const control = screen.getByRole("checkbox", { name: "通知" });
+
+    await userEvent.click(control);
+    expect(control).not.toBeChecked();
+
+    screen.getByRole<HTMLFormElement>("form", { name: "設定" }).reset();
+
+    expect(control).toBeChecked();
   });
 });

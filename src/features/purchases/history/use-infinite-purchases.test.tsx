@@ -2,6 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppError } from "@/errors/app-error";
@@ -30,17 +31,24 @@ import { useInfinitePurchases } from "./use-infinite-purchases";
 
 type IntersectionCallback = (entries: readonly { isIntersecting: boolean }[]) => void;
 
-const observers: { callback: IntersectionCallback }[] = [];
+type ObserverRecord = {
+  callback: IntersectionCallback;
+  targets: Element[];
+};
+
+const observers: ObserverRecord[] = [];
 
 class IntersectionObserverStub {
-  private readonly record: { callback: IntersectionCallback };
+  private readonly record: ObserverRecord;
 
   constructor(callback: IntersectionCallback) {
-    this.record = { callback };
+    this.record = { callback, targets: [] };
     observers.push(this.record);
   }
 
-  observe() {}
+  observe(target: Element) {
+    this.record.targets.push(target);
+  }
   unobserve() {}
   disconnect() {}
   takeRecords() {
@@ -241,6 +249,45 @@ describe("useInfinitePurchases", () => {
     reject(new Error("打ち切り"));
 
     await expect(Promise.resolve().then(() => undefined)).resolves.toBeUndefined();
+  });
+
+  it("取得中に隠れた画面が戻ってきたら、読み終えた分を保ったまま続きを読み直せる", async () => {
+    let reject!: (reason: unknown) => void;
+
+    fetchPurchaseHistoryPage.mockResolvedValueOnce(pageOf(["b"], "cursor-2"));
+    fetchPurchaseHistoryPage.mockReturnValueOnce(
+      new Promise((_, rejectPage) => {
+        reject = rejectPage;
+      }),
+    );
+    fetchPurchaseHistoryPage.mockResolvedValueOnce(pageOf(["c"], null));
+
+    const subject = <Subject initial={pageOf(["a"], "cursor-1")} />;
+    const { rerender } = render(<Activity mode="visible">{subject}</Activity>);
+
+    reachEnd();
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    reachEnd();
+    expect(screen.getByTestId("status")).toHaveTextContent("loading");
+
+    const observed = observers.length;
+
+    rerender(<Activity mode="hidden">{subject}</Activity>);
+    expect(fetchPurchaseHistoryPage.mock.calls.at(-1)?.[1]?.aborted).toBe(true);
+    await act(async () => {
+      reject(new Error("打ち切り"));
+      await Promise.resolve();
+    });
+    rerender(<Activity mode="visible">{subject}</Activity>);
+
+    expect(screen.getByTestId("status")).toHaveTextContent("idle");
+    expect(screen.getByTestId("codes")).toHaveTextContent("a,b");
+    expect(observers).toHaveLength(observed + 1);
+    expect(observers.at(-1)?.targets).toEqual([screen.getByTestId("sentinel")]);
+    reachEnd();
+
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b,c"));
+    expect(fetchPurchaseHistoryPage.mock.calls.at(-1)?.[0].get("after")).toBe("cursor-2");
   });
 
   it("取得の最中に重ねて取りに行かない", async () => {

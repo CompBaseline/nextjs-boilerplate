@@ -257,7 +257,15 @@ React schedules the reset when the action starts and calls `form.reset()` at the
 
 **rhf's `register` does not prevent this.** What `register` hands out is `name` / `onChange` / `onBlur` / `ref`, not `value` (uncontrolled). The value is only written to `ref.value` at mount time, and the second and later ref calls on the same element return early without rewriting it. So after a reset, rhf's internal state can still hold the typed input while the DOM is empty. A field that must survive a rejected submission takes a shape where React holds `value` (held in `useState`, or with rhf, made a controlled field with `Controller` / `useController`).
 
+**A `select`, a radio and a checkbox need more than a value held by React.** For a text field, React also writes the current value to the `value` attribute, which is where a reset returns to. For a `select`, a radio and a checkbox it updates only the current choice, so a reset returns to the choice made at mount. React still holds the chosen value, the screen shows another one, and pressing again sends the one on the screen: a failed "decrease" is resent as an "increase". The native parts [`select-native`](../../src/components/design-system/form/select-native/), [`radio-group-native`](../../src/components/design-system/form/radio-group-native/), [`checkbox-native`](../../src/components/design-system/form/checkbox-native/), [`switch-native`](../../src/components/design-system/form/switch-native/) and [`toggle-group-native`](../../src/components/design-system/form/toggle-group-native/) keep the choice when they receive `value` or `checked`. A bare `<select>` or `<input>` does not.
+
 **How to check**: prepare an action that returns a failure, and look in a browser at whether the input fields keep their contents after submitting. jsdom tests often look only at the contents of `FormData` and the messages.
+
+### A choice in a `select` is undone when the form re-renders on `input`
+
+For one choice, the browser fires `input` and then `change`. React's `onChange` on a `select` listens to `change`. If `onInput` on the `<form>` updates state, the re-render comes before the new value reaches the state, and React puts the old option back. The `change` that follows reads the old option. Put the handler on the form's `onChange` instead: it runs in the same event as the field's own `onChange`.
+
+**How to check**: choose an option with a real key or pointer, as the first thing after opening the screen. Playwright's `selectOption` fires both events from a script and no re-render comes between them, so the defect does not show.
 
 ### `zodResolver` does not accept `zod/mini` schemas
 

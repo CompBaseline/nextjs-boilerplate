@@ -1,6 +1,8 @@
 import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
+
+import { KeepCheckedInput } from "../keep-checked-input";
 import { SWITCH_SIZE, type SwitchSize } from "./switch-native.definition";
 
 /** {@link SwitchNative} の props。 */
@@ -29,6 +31,9 @@ export type SwitchNativeProps = Omit<ComponentProps<"input">, "size" | "type"> &
  *
  * この部品はラベルを持たない。何の設定かは `Label` などで呼び出し元が関連付ける。
  *
+ * `checked` を渡すと、form がリセットされても選択を残す。`defaultChecked` を渡すと、native と同じく
+ * 初期値へ戻る。
+ *
  * @see Storybook `Form/SwitchNative`
  */
 export function SwitchNative({
@@ -36,8 +41,10 @@ export function SwitchNative({
   size = SWITCH_SIZE.DEFAULT,
   ...props
 }: SwitchNativeProps) {
+  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+
   return (
-    <input
+    <Input
       className={cn(
         "peer relative inline-flex shrink-0 appearance-none items-center rounded-full border border-transparent bg-input shadow-xs transition-colors",
         "data-[size=default]:h-[1.15rem] data-[size=default]:w-8 data-[size=sm]:h-3.5 data-[size=sm]:w-6",

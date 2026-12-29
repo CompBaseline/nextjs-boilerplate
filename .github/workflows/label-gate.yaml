@@ -1,0 +1,94 @@
+name: Label Gate
+
+# Waits for the measurements that `run-a11y` and `run-lighthouse` start. Such a label can be
+# applied after `ci-gate` has given its verdict, so this is a required check of its own.
+#
+# It keeps a measurement that was asked for and failed from being merged unnoticed, and nothing
+# more: someone with write access can still avoid a measurement through labels and pull requests.
+#
+# It starts on every label and judges from scratch each time: the labels the pull request carries
+# now, the ones that were removed, and the measurement runs on its head. A run that replaces a
+# waiting one therefore takes over what that one was waiting for. How it decides is in
+# `scripts/ci-gate/README.md`.
+#
+# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
+
+on:
+  pull_request:
+    # Not `unlabeled`: a measurement that was asked for still counts after its label is gone.
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A skipped required check counts as passed, so this job takes no `if`.
+  label-gate:
+    # boilerplate-only:replace-begin
+    # Reads nothing here and passes at once, for the reason `ci-gate` gives in ci.yaml.
+    permissions:
+      contents: read
+    # boilerplate-only:replace-with
+    # = permissions:
+    # =   contents: read
+    # =   # Reads the runs of the measurements.
+    # =   actions: read
+    # =   # Reads the check suites, to notice a run the list of runs left out.
+    # =   checks: read
+    # =   # Reads the labels, and when each was applied.
+    # =   pull-requests: read
+    # boilerplate-only:replace-end
+    runs-on: ubuntu-24.04
+    # Longer than `MEASUREMENT_DEADLINE` in `scripts/ci-gate/pace.ts`, so that the script gets to
+    # say why.
+    timeout-minutes: 65
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # boilerplate-only:replace-begin
+      - name: Pass without reading the measurements
+        run: echo 'This check reads nothing here. Read the others with make ci-verdict before a merge.'
+      # boilerplate-only:replace-with
+      # = - name: Set up the pinned Node
+      # =   uses: ./.github/actions/setup-mise
+      # =   with:
+      # =     tools: core:node
+      # =     github-token: ${{ secrets.GITHUB_TOKEN }}
+      # =
+      # = - name: Wait for the measurements the labels asked for
+      # =   env:
+      # =     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # =     PR_NUMBER: ${{ github.event.pull_request.number }}
+      # =     HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # =     HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+      # =   run: node scripts/ci-gate/index.ts --labels
+      # boilerplate-only:replace-end

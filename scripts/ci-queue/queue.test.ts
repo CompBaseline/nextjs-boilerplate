@@ -13,7 +13,7 @@ import type { HoldRecord } from "./record";
 
 const HEAD = "a".repeat(40);
 const NOW = Date.parse("2026-01-01T01:00:00Z");
-const TEST = ".github/workflows/test.yaml";
+const TEST = ".github/workflows/a11y.yaml";
 const LINT = ".github/workflows/lint.yaml";
 const DEPLOY = ".github/workflows/deploy-docs.yaml";
 
@@ -78,7 +78,7 @@ const cell = (
   ];
 
 const both = held({ id: 1, workflow: TEST, attempt: 1 }, { id: 2, workflow: LINT, attempt: 1 });
-const test = (over: Partial<Run>) => run({ id: 1, state: "cancelled", ...over });
+const a11y = (over: Partial<Run>) => run({ id: 1, state: "cancelled", ...over });
 const lint = (over: Partial<Run>) => run({ id: 2, workflow: LINT, state: "cancelled", ...over });
 
 describe("slotCount", () => {
@@ -158,7 +158,7 @@ describe("observe", () => {
   it("止めた run に、取り消しの後も残る job だけがあれば、その数を数える", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 1 });
 
-    expect(await observe(reader([run()], "test"), pull(7), saved)).toEqual({
+    expect(await observe(reader([run()], "a11y-comment"), pull(7), saved)).toEqual({
       pull: pull(7),
       runs: [run()],
       doubtful: false,
@@ -170,19 +170,19 @@ describe("observe", () => {
 
   it("止めた run でほかの job が動いていれば、残っているだけとは数えない", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 1 });
-    const subject = await observe(reader([run()], "test", "test-shard"), pull(7), saved);
+    const subject = await observe(reader([run()], "a11y-comment", "a11y"), pull(7), saved);
 
     expect(subject.lingering).toEqual(new Map());
   });
 
   it("止めた記録が無くても、残る job だけの run を数える", async () => {
-    const subject = await observe(reader([run()], "test"), pull(7), null);
+    const subject = await observe(reader([run()], "a11y-comment"), pull(7), null);
 
     expect(subject.lingering).toEqual(new Map([[1, 1]]));
   });
 
   it("止めた記録にあって一覧に無い run だけを、直接読んで足す", async () => {
-    const source = reader([run()], "test");
+    const source = reader([run()], "a11y-comment");
     const subject = await observe(source, pull(7), both);
 
     expect(subject.runs).toEqual([run(), lint({})]);
@@ -191,13 +191,16 @@ describe("observe", () => {
 
   it("止めた記録と食い違う run があれば、判定不能にする", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 2 });
-    const subject = await observe(reader([run()], "test"), pull(7), saved);
+    const subject = await observe(reader([run()], "a11y-comment"), pull(7), saved);
 
     expect(subject.doubtful).toBe(true);
   });
 
   it("止めた記録にある run がほかの PR のものと返れば、判定不能にする", async () => {
-    const source = { ...reader([run()], "test"), run: async () => lint({ pullRequests: [8] }) };
+    const source = {
+      ...reader([run()], "a11y-comment"),
+      run: async () => lint({ pullRequests: [8] }),
+    };
 
     expect((await observe(source, pull(7), both)).doubtful).toBe(true);
   });
@@ -219,7 +222,7 @@ describe("observe", () => {
   it("前の head を止めた記録は使わない", async () => {
     const saved = { ...held({ id: 1, workflow: TEST, attempt: 1 }), head: { name: "a", sha: "c" } };
 
-    expect((await observe(reader([run()], "test"), pull(7), saved)).record).toBeNull();
+    expect((await observe(reader([run()], "a11y-comment"), pull(7), saved)).record).toBeNull();
   });
 });
 
@@ -300,7 +303,7 @@ describe("renderAssigned", () => {
     const runs = [run({ state: "failed" }), run({ id: 2, state: "passed", ...startedAt(5) })];
     const subject = entry(7, { runs });
 
-    expect(cell(subject, "失敗")).toBe("1（test）");
+    expect(cell(subject, "失敗")).toBe("1（a11y）");
     expect(cell(subject, "成功")).toBe("0");
   });
 
@@ -313,9 +316,9 @@ describe("renderAssigned", () => {
 
   it("止めた run は、同じ workflow の新しい run が成功しても、再開するまで取り消しに数える", () => {
     const newer = run({ id: 9, state: "passed", ...startedAt(1) });
-    const subject = entry(7, { runs: [test({}), newer], record: both });
+    const subject = entry(7, { runs: [a11y({}), newer], record: both });
 
-    expect(cell(subject, "取り消し")).toBe("1（test）");
+    expect(cell(subject, "取り消し")).toBe("1（a11y）");
     expect(cell(subject, "成功")).toBe("0");
     expect(cell({ ...subject, record: null }, "取り消し")).toBe("0");
   });
@@ -324,8 +327,8 @@ describe("renderAssigned", () => {
     const runs = [run({ state: "failed" }), run({ id: 2, state: "cancelled", ...startedAt(5) })];
     const subject = entry(7, { runs });
 
-    expect(cell(subject, "失敗")).toBe("1（test）");
-    expect(cell(subject, "取り消し")).toBe("1（test）");
+    expect(cell(subject, "失敗")).toBe("1（a11y）");
+    expect(cell(subject, "取り消し")).toBe("1（a11y）");
   });
 
   it.each([
@@ -381,28 +384,28 @@ describe("renderAssigned", () => {
   );
 
   it.each([
-    ["すべて取り消された", [test({}), lint({})], "停止"],
-    ["まだ動いている run がある", [test({}), lint({ state: "running" })], "一部停止"],
+    ["すべて取り消された", [a11y({}), lint({})], "停止"],
+    ["まだ動いている run がある", [a11y({}), lint({ state: "running" })], "一部停止"],
     [
       "片方だけ次の試行が動いている",
-      [test({}), lint({ state: "running", attempt: 2 })],
+      [a11y({}), lint({ state: "running", attempt: 2 })],
       "一部再開",
     ],
-    ["片方だけ次の試行が終わった", [test({}), lint({ state: "passed", attempt: 2 })], "一部再開"],
-    ["片方だけ一覧から消えた", [test({})], "停止"],
+    ["片方だけ次の試行が終わった", [a11y({}), lint({ state: "passed", attempt: 2 })], "一部再開"],
+    ["片方だけ一覧から消えた", [a11y({})], "停止"],
     [
       "すべて次の試行になった",
-      [test({ attempt: 2 }), lint({ state: "passed", attempt: 2 })],
+      [a11y({ attempt: 2 }), lint({ state: "passed", attempt: 2 })],
       "無し",
     ],
-    ["取り消しの前に終わっていた", [test({ state: "passed" }), lint({ state: "failed" })], "無し"],
+    ["取り消しの前に終わっていた", [a11y({ state: "passed" }), lint({ state: "failed" })], "無し"],
   ])("止めた PR の run が %s とき、停止の列に示す", (_, runs, expected) => {
     expect(cell(entry(7, { runs, record: both }), "停止")).toBe(expected);
   });
 
   it("残っているだけの job は、枠に数えずに本数を出す", () => {
     const subject = entry(7, {
-      runs: [test({ state: "waiting" }), lint({})],
+      runs: [a11y({ state: "waiting" }), lint({})],
       record: both,
       lingering: new Map([[1, 1]]),
     });

@@ -56,8 +56,8 @@ To deliver from a branch other than `production`, change `PAGES_DELIVERY_BRANCH`
    tree ([0054](../adr/0054-security-operations.md)). Enabling it costs nothing
    (**in this repository the `dependency-review` check also reads it**, so leaving it disabled fails with "not available in this repository". It cannot be fixed on the code side until the setting is in)
 3. **Confirm the required checks** — after running CI once, check that the `required_status_checks` of each protected-branch ruleset `make setup-repo` applied
-   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md)). `ci-gate` is the one that answers for the other checks.
-   **Until boilerplate-only material is stripped in step 4, it passes without reading them**, so confirm again after stripping that a failed check turns `ci-gate` red. <!-- boilerplate-only:line -->
+   match the actual context names ([`.github/workflows/README.md`](../../.github/workflows/README.md)). `ci-gate` answers for the other checks, and `label-gate` for the measurements a label starts.
+   **Until boilerplate-only material is stripped in step 4, both pass without reading them**, so confirm again after stripping that a failed check turns `ci-gate` red and a failed measurement turns `label-gate` red. <!-- boilerplate-only:line -->
 
 ### Choose how to keep PRs current before merging
 
@@ -385,6 +385,6 @@ detailed usage, see [`src/features/dev-session/README.md`](../../src/features/de
 pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
 ```
 
-On the CI side, opening one PR runs every job. To look up a failed job, see
+On the CI side, opening one PR starts the checks. One that the change cannot reach is skipped. To look up a failed job, see
 [`.github/workflows/README.md`](../../.github/workflows/README.md); when stuck, see
 [`.claude/skills/repo-ops`](../../.claude/skills/repo-ops/SKILL.md).

@@ -90,14 +90,68 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     pinActions: ["SonarSource/sonarqube-scan-action"],
     docBlocks: [
       {
+        file: "scripts/ci-verdict/verdict.ts",
+        block: `  {
+    workflow: ".github/workflows/ci.yaml",
+    scan: { job: "sonarcloud / sonarcloud", name: "Run the SonarCloud scan" },
+    report: {
+      job: "sonarcloud / sonarcloud-report",
+      name: "Upload the SonarCloud SARIF to code scanning",
+    },
+    check: "SonarQube Cloud",
+  },
+`,
+      },
+      {
+        file: ".github/workflows/ci.yaml",
+        block: `  sonarcloud:
+    needs: static
+    if: needs.static.result == 'success'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/sonarcloud.yaml
+    secrets:
+      SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
+
+`,
+      },
+      {
+        file: ".github/workflows/ci.yaml",
+        block: `      - name: Take the SonarQube Cloud result
+        id: sonarcloud
+        if: \${{ !cancelled() && steps.head.outputs.current == 'true' && needs.sonarcloud.outputs.report != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: \${{ needs.sonarcloud.outputs.report }}
+          path: \${{ runner.temp }}/heavy/sonarcloud
+
+      - name: Comment the SonarQube Cloud result on PR
+        if: \${{ !cancelled() && steps.sonarcloud.outcome == 'success' }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- sonarcloud-result -->"
+          status: \${{ needs.sonarcloud.outputs.status }}
+          title: "\${{ needs.sonarcloud.outputs.title }}"
+          body-file: \${{ runner.temp }}/heavy/sonarcloud/sonarcloud-summary.md
+          # The notice for a missing token is this repository's own prose. A verdict carries text of
+          # SonarCloud, which stays fenced.
+          body-sanitized: \${{ needs.sonarcloud.outputs.status == 'unconfigured' }}
+          details-summary: \${{ needs.sonarcloud.outputs.status != 'unconfigured' && 'SonarQube Cloud summary' || '' }}
+
+`,
+      },
+      {
         file: ".github/workflows/README.md",
         block:
-          '| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |\n',
+          '| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |\n',
       },
       {
         file: ".github/workflows/README.ja.md",
         block:
-          "| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `report` / `unconfigured-notice` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |\n",
+          "| SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |\n",
       },
       {
         file: ".github/workflows/README.md",
@@ -160,7 +214,18 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
           "| [`sonarcloud.yaml`](../../.github/workflows/sonarcloud.yaml) | SonarQube Cloud のアカウントと `SONAR_TOKEN` |\n",
       },
     ],
-    docFragments: [],
+    docFragments: [
+      {
+        file: ".github/workflows/ci.yaml",
+        fragment: "vrt, e2e, dast, sonarcloud]",
+        replacement: "vrt, e2e, dast]",
+      },
+      {
+        file: ".github/workflows/ci.yaml",
+        fragment: "vrt, e2e, dast, sonarcloud,",
+        replacement: "vrt, e2e, dast,",
+      },
+    ],
     docSections: [
       { file: "docs/get-started/setup-repository.md", heading: "### Keeping Them" },
       { file: "docs/get-started/setup-repository.ja.md", heading: "### 残す場合" },
@@ -240,12 +305,12 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- dependency-review-result -->'
+          marker: "<!-- dependency-review-result -->"
           status: \${{ fromJSON(env.STATUSES)['dependency-review'] }}
           title: >-
             \${{ fromJSON('{"success":"## ✅ Dependency review: PASS","failure":"## ❌ Dependency review: FAIL"}')[fromJSON(env.STATUSES)['dependency-review']] }}
           body-file: /tmp/checks/dependency-review.log
-          details-summary: 'この PR が増やした脆弱な依存'
+          details-summary: "この PR が増やした脆弱な依存"
 
 `,
       },
@@ -347,6 +412,16 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     // `upload-sarif` を使う他の workflow が参照するので、撤去しても pin は残る（参照を数えて決める）。
     pinActions: ["github/codeql-action"],
     docBlocks: [
+      {
+        file: "scripts/ci-verdict/verdict.ts",
+        block: `  {
+    workflow: ".github/workflows/codeql.yaml",
+    scan: { job: "codeql", name: "Perform CodeQL Analysis" },
+    report: { job: "codeql", name: "Perform CodeQL Analysis" },
+    check: "CodeQL",
+  },
+`,
+      },
       {
         file: ".github/workflows/README.md",
         block:

@@ -34,13 +34,13 @@ After reading everything it reads the PR, the runs, the checks and the conversat
 ## What to know when reading it
 
 - **A failed or cancelled run stays counted even when a newer run of the same workflow passed.** Some workflows also start on a label and
-  pass without checking anything, so the newer pass proves nothing. Rerun the old one to clear it. Only `baseline-approval` is judged by its
-  newest run, because the approval itself starts a new run.
+  pass without checking anything, so the newer pass proves nothing. Rerun the old one to clear it. Only `baseline-approval` and
+  `label-gate` are judged by their newest run that was not skipped, because each judges from scratch and a label starts a new run.
 - **A skipped check is listed by name and does not say no.** Neither does a workflow that never started, since nothing reports it.
 - **The answer holds only for the moment it was read.** A label or a rerun can start a check on the same head afterwards, and
   `--match-head-commit` does not stop that. Run it right before the merge.
 - **No list of required checks is used.** Renaming a required check needs no change here.
-- **`ci-gate` passing is not taken as evidence.** The checks it stands for are read one by one.
+- **`ci-gate` or `label-gate` passing is not taken as evidence.** The checks they stand for are read one by one.
 
 ## Files
 

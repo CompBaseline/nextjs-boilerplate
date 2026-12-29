@@ -9,8 +9,8 @@ name: SonarQube Cloud Scan
 #
 #   1. NO TOKEN, NO RED. `preflight` reads `SONAR_TOKEN` and, when it is unset, every job
 #      below is skipped and the run stays green. A missing account is a setup gap, not a
-#      scan result. `unconfigured-notice` then says so on the pull request, for the reason
-#      that job gives. This also covers a pull request from a fork, which never receives
+#      scan result. It then hands over a notice for the pull request, for the reason that
+#      step gives. This also covers a pull request from a fork, which never receives
 #      repository secrets.
 #   2. REMOVABLE, AS A CHOICE. Whether to keep this layer belongs to whoever owns the
 #      repository, so `make setup-remove-licensed-scanners` takes this file and
@@ -20,7 +20,8 @@ name: SonarQube Cloud Scan
 #
 # It is NOT a required status check, and must not become one: a check whose verdict depends
 # on a third-party account cannot be a condition for merging in a repository that ships to
-# people who do not have that account.
+# people who do not have that account. Where the account exists, `ci-gate` of a
+# repository created from this template counts a failure of this scan like any other.
 #
 # PULL REQUESTS EVERYWHERE, PUSH ON THE TRUNK ALONE. On the free plan SonarCloud analyses
 # one branch per organization and refuses the rest, while pull-request analysis is exempt.
@@ -35,7 +36,20 @@ name: SonarQube Cloud Scan
 # analysed, so nothing here goes unscanned.
 
 on:
-  pull_request:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
+    outputs:
+      report:
+        description: Name of the artifact that holds the comment body, empty when there is none
+        value: ${{ jobs.sonarcloud.outputs.report || jobs.preflight.outputs.report }}
+      status:
+        description: Verdict for the comment
+        value: ${{ jobs.sonarcloud.outputs.status || jobs.preflight.outputs.status }}
+      title:
+        description: Heading of the comment
+        value: ${{ jobs.sonarcloud.outputs.title || jobs.preflight.outputs.title }}
   push:
     branches:
       - production
@@ -45,7 +59,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out, not `github.workflow` — README.md says why, under concurrency.
+  group: sonarcloud-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -56,6 +71,10 @@ jobs:
       contents: read
     outputs:
       configured: ${{ steps.token.outputs.configured }}
+      report: ${{ steps.handover.outcome == 'success' && format('sonarcloud-comment-{0}', github.run_attempt) || '' }}
+      # Not `success`: the point of this comment is that no verdict exists.
+      status: unconfigured
+      title: "## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)"
 
     steps:
       - name: Harden the runner
@@ -102,6 +121,40 @@ jobs:
             echo "::notice::SONAR_TOKEN is not configured, so the SonarCloud scan is skipped. Register the secret to enable it."
           fi
 
+      # A missing token leaves the scan skipped and the run green, and green is the right answer.
+      # Silence is not — a pull request with no comment is indistinguishable from one that was
+      # scanned and came back clean. The notice is posted under the marker the verdict would use, so
+      # the two can never both stand.
+      - name: Describe the gap
+        if: steps.token.outputs.configured == 'false' && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Backticks are spelled 「」 here rather than as Markdown code spans: a single-quoted
+          # shell string containing one is a shellcheck finding (SC2016), and the alternative
+          # forms — a double-quoted string, or an unindented heredoc inside a YAML block
+          # scalar — trade a lint warning for a real command substitution or a broken block.
+          {
+            echo 'SonarQube Cloud の解析は走っていません。secret 「SONAR_TOKEN」 が未設定です。'
+            echo
+            echo 'これは検査の結果ではなく設定の欠落です。この検査を有効にするなら、SonarCloud の'
+            echo 'organization を用意して 「SONAR_TOKEN」 を登録し、sonar-project.properties の'
+            echo 'sonar.projectKey / sonar.organization を自分のものへ書き換えてください。'
+            echo '使わないなら、このワークフローと sonar-project.properties を削除してください'
+            echo '（make setup-remove-licensed-scanners は両方をまとめて消します）。'
+          } > /tmp/sonarcloud-summary.md
+
+      - name: Hand the notice to the commenting job
+        id: handover
+        if: steps.token.outputs.configured == 'false' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sonarcloud-comment-${{ github.run_attempt }}
+          path: /tmp/sonarcloud-summary.md
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
+          if-no-files-found: error
+
   sonarcloud:
     needs: preflight
     if: ${{ needs.preflight.outputs.configured == 'true' }}
@@ -110,8 +163,13 @@ jobs:
     permissions:
       contents: read
     outputs:
-      gate: ${{ steps.gate.outputs.status }}
-      count: ${{ steps.summarize.outputs.count }}
+      sarif: ${{ steps.upload.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}
+      report: ${{ steps.upload.outcome == 'success' && steps.summarize.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}
+      status: ${{ steps.gate.outputs.status == 'OK' && 'success' || 'findings' }}
+      title: >-
+        ${{ steps.gate.outputs.status == 'OK'
+        && '## ✅ SonarQube Cloud: PASS (quality gate OK)'
+        || '## ❌ SonarQube Cloud: FAIL (quality gate)' }}
 
     steps:
       - name: Harden the runner
@@ -220,16 +278,19 @@ jobs:
       # The report job below has no token and runs on its own runner, so it reads the result
       # from here rather than from this runner's filesystem.
       - name: Upload the SonarCloud report
+        id: upload
         if: always() && hashFiles('sonarcloud.sarif') != ''
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sonarcloud
+          name: sonarcloud-${{ github.run_attempt }}
           path: |
             sonarcloud.sarif
             sonarcloud-summary.md
             sonar-issues.json
             sonar-quality-gate.json
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
 
       # Last, so everything above has already reported. NONE fails alongside ERROR: it means
       # the project carries no gate, and a verdict nobody defined is not a pass.
@@ -256,22 +317,20 @@ jobs:
           esac
 
   # The only job that writes outside this run, and the only one with no SonarCloud token —
-  # the scan log must never share a runner with the thing that posts it. It
-  # runs even when the scan failed: a scan that was cut off still has to say so, for the
-  # reason `unconfigured-notice` gives.
+  # the scan log must never share a runner with the thing that sends it. It runs when the quality
+  # gate failed too, because the findings are what turned it red.
   #
   # The SARIF upload is not restricted to pull requests, and that is what keeps code scanning
   # honest — see the note at the top of this file.
   sonarcloud-report:
-    needs: [preflight, sonarcloud]
-    if: ${{ always() && needs.preflight.outputs.configured == 'true' }}
+    needs: sonarcloud
+    if: ${{ !cancelled() && needs.sonarcloud.outputs.sarif != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       security-events: write
       actions: read
-      pull-requests: write
 
     steps:
       - name: Harden the runner
@@ -302,8 +361,7 @@ jobs:
             keyserver.ubuntu.com
             *.keyserver.ubuntu.com
 
-      # The composite action below is read from the workspace, so the repository has to be
-      # present even though nothing here scans it.
+      # The upload reads the commit it reports on from the repository.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -313,29 +371,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: sonarcloud
+          name: ${{ needs.sonarcloud.outputs.sarif }}
           path: reports
-
-      # A missing summary file is a cut-off scan, and the action reports it as one.
-      #
-      # **`body-sanitized` stays unset.** The body carries SonarCloud's own text — rule
-      # messages and file paths this repository did not author — so it must be fenced rather
-      # than rendered. Setting it to make the list read as Markdown would let that text
-      # become markup in a comment posted under `GITHUB_TOKEN`.
-      - name: Comment the SonarCloud result on PR
-        if: always() && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: ./.github/actions/upsert-pr-comment
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: "<!-- sonarcloud-result -->"
-          status: ${{ needs.sonarcloud.outputs.gate == 'OK' && 'success' || 'findings' }}
-          title: >-
-            ${{ needs.sonarcloud.outputs.gate == 'OK'
-            && '## ✅ SonarQube Cloud: PASS (quality gate OK)'
-            || '## ❌ SonarQube Cloud: FAIL (quality gate)' }}
-          body-file: reports/sonarcloud-summary.md
-          details-summary: "SonarQube Cloud summary"
 
       - name: Upload the SonarCloud SARIF to code scanning
         if: always() && hashFiles('reports/sonarcloud.sarif') != ''
@@ -344,82 +381,3 @@ jobs:
         with:
           sarif_file: reports/sonarcloud.sarif
           category: sonarcloud
-
-  # A missing token leaves the scan skipped and the run green, and green is the right answer.
-  # Silence is not — a pull request with no comment is indistinguishable from one that was
-  # scanned and came back clean. This posts under the same marker the verdict would use, so
-  # the notice and a verdict can never both stand.
-  unconfigured-notice:
-    needs: preflight
-    if: ${{ needs.preflight.outputs.configured == 'false' && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-
-    steps:
-      - name: Harden the runner
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-            172.17.0.1
-          allowed-domains: |
-            github.com
-            api.github.com
-            codeload.github.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            *.blob.core.windows.net
-            *.githubapp.com
-            mise-versions.jdx.dev
-            nodejs.org
-            registry.npmjs.org
-            sonarcloud.io
-            api.sonarcloud.io
-            scanner.sonarcloud.io
-            binaries.sonarsource.com
-            dna-visualization-scannerdata-eu-central-1-prod.s3.eu-central-1.amazonaws.com
-            keyserver.ubuntu.com
-            *.keyserver.ubuntu.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Describe the gap
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Backticks are spelled 「」 here rather than as Markdown code spans: a single-quoted
-          # shell string containing one is a shellcheck finding (SC2016), and the alternative
-          # forms — a double-quoted string, or an unindented heredoc inside a YAML block
-          # scalar — trade a lint warning for a real command substitution or a broken block.
-          {
-            echo 'SonarQube Cloud の解析は走っていません。secret 「SONAR_TOKEN」 が未設定です。'
-            echo
-            echo 'これは検査の結果ではなく設定の欠落です。この検査を有効にするなら、SonarCloud の'
-            echo 'organization を用意して 「SONAR_TOKEN」 を登録し、sonar-project.properties の'
-            echo 'sonar.projectKey / sonar.organization を自分のものへ書き換えてください。'
-            echo '使わないなら、このワークフローと sonar-project.properties を削除してください'
-            echo '（make setup-remove-licensed-scanners は両方をまとめて消します）。'
-          } > /tmp/sonarcloud-notice.md
-
-      - name: Comment the gap on PR
-        continue-on-error: true
-        uses: ./.github/actions/upsert-pr-comment
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: "<!-- sonarcloud-result -->"
-          # Not `success`: the point of this comment is that no verdict exists, and a
-          # verdict-suppressing status would leave the pull request silent about it.
-          status: unconfigured
-          title: "## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)"
-          body-file: /tmp/sonarcloud-notice.md
-          # Workflow-authored prose; nothing here comes from the pull request.
-          body-sanitized: "true"

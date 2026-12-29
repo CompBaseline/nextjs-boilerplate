@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import { createAppError } from "@/errors/app-error"; // sample:line
 import { ErrorKind } from "@/errors/error-kind"; // sample:line
 import { SESSION_ROLE } from "@/model/session";
@@ -284,6 +285,26 @@ describe("GET", () => {
     });
   });
 
+  it.each([false, true])(
+    "session をブラウザが保存できなければ、復帰先を持ち回らず案内を付けてログインへ戻す（世代 %s）",
+    async (bound) => {
+      ownedSignInEnabled.mockReturnValue(bound);
+      const binding = { browser: "browser-reference", generation: "current-generation" };
+      takeTransaction.mockResolvedValue(bound ? { ...transaction, binding } : transaction);
+      const tooLarge = new CookieTooLargeError("auth_session", 4097);
+      storeSession.mockRejectedValue(tooLarge);
+      storeBoundSession.mockRejectedValue(tooLarge);
+
+      const response = await GET(callback("?code=authorization-code&state=state-value"));
+
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe("/login?returnUrl=%2F&error=not-saved");
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("認可の完了に失敗しました", {
+        cause: String(tooLarge),
+      });
+    },
+  );
+
   it("交換に失敗しても、それまでの session は破棄されている", async () => {
     completeAuthorization.mockRejectedValue(new Error("state が一致しません"));
 
@@ -513,6 +534,21 @@ describe("POST", () => {
     expect((await POST(continuation())).headers.get("location")).toBe("/onboarding?retry=1");
     expect(activateRegistrationSession).not.toHaveBeenCalled();
     expect(mergeGuestCart).not.toHaveBeenCalled();
+  });
+  it("session をブラウザが保存できなければ、登録用セッションを残し、もう一度確かめる画面へ戻す", async () => {
+    const tooLarge = new CookieTooLargeError("auth_session", 4097);
+    activateRegistrationSession.mockRejectedValue(tooLarge);
+
+    const response = await POST(continuation());
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/onboarding?retry=1");
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(discardBrowserSession).not.toHaveBeenCalled();
+    expect(mergeGuestCart).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith("ロールを確定できませんでした", {
+      cause: String(tooLarge),
+    });
   });
   it("異なる余分な項目があるフォームは登録状態を照会せず拒否する", async () => {
     const response = await POST(
