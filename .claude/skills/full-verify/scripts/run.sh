@@ -85,9 +85,6 @@ INDEX_DOC="$OUT/_index.md"
 PROGRESS_DOC="$OUT/_progress.md" # 進行状況（人間向けチェックリスト。mod md の有無から都度導出）
 STOP_FLAG="$OUT/.limit_stop"     # 並列時の上限停止センチネル
 
-mkdir -p "$STRUCT"
-rm -f "$STOP_FLAG"
-
 log()  { echo "[$(date '+%H:%M:%S')] $*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -98,6 +95,9 @@ fi
 if ! have git; then
   echo "git が見つからない。PATH を確認のこと。" >&2; exit 127
 fi
+
+mkdir -p "$STRUCT"
+rm -f "$STOP_FLAG"
 
 log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$PARALLEL timeout=${TIMEOUT_MIN}m"
 
@@ -364,10 +364,13 @@ fi
 mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
   local name; name="$(printf '%s' "${rel:-root}" | LC_ALL=C tr -c 'A-Za-z0-9.-' '_' | tail -c 80)"
-  printf '%s-%s\n' "$name" "$(printf '%s' "$rel" | git hash-object --stdin)"
+  local hash; hash="$(printf '%s' "$rel" | git hash-object --stdin)"
+  [ -n "$hash" ] || return 1
+  printf '%s__%s\n' "$name" "$hash"
 }
 for d in "${MODULES[@]}"; do
-  printf '%s\t%s\n' "$(mod_id "$d")" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
+  id="$(mod_id "$d")" || { echo "ID を作れない: $d" >&2; exit 2; }
+  printf '%s\t%s\n' "$id" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
 done
 same_id="$(sort -u "$STRUCT/modules.txt" | cut -f1 | sort | uniq -d)"
 [ -z "$same_id" ] || { echo "違うパスの ID が重なった。どちらかの名前を変えること: $same_id" >&2; exit 2; }
@@ -476,6 +479,15 @@ gen_deps > "$STRUCT/deps.txt" 2>/dev/null
 log "構造表現を生成: $STRUCT"
 
 # --- 進行状況 ----------------------------------------------------------------
+index_is_current() {
+  [ -s "$INDEX_DOC" ] && cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || return 1
+  local id path
+  while IFS=$'\t' read -r id path; do
+    [ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ] && return 1
+  done < "$STRUCT/modules.txt"
+  return 0
+}
+
 write_progress() {
   local tmp="$PROGRESS_DOC.tmp" total=0 done=0 id path md status rows arch idx
   rows=""
@@ -497,7 +509,7 @@ write_progress() {
   done < "$STRUCT/modules.txt"
 
   arch='⬜'; [ -s "$ARCH_DOC" ] && arch='✅'
-  idx='⬜';  [ -s "$INDEX_DOC" ] && idx='✅'
+  idx='⬜';  index_is_current && idx='✅'
 
   {
     echo "# full-verify 進行状況"
@@ -663,7 +675,7 @@ write_progress
 process_module() { # $1=dir
   local dir="$1"
   local id path md
-  id="$(mod_id "$dir")"
+  id="$(mod_id "$dir")" || { echo "FAILED $dir" >> "$OUT/run.err"; return 1; }
   path="${dir#"$REPO_ROOT"/}"
   md="$OUT/mod_${id}.md"
 
@@ -757,11 +769,8 @@ if [ "$NO_INDEX" -eq 1 ]; then
 fi
 
 incomplete=0
-stale=0
-cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || stale=1
 while IFS=$'\t' read -r id path; do
   [ -s "$OUT/mod_${id}.md" ] || { incomplete=$((incomplete+1)); }
-  [ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ] && stale=1
 done < "$STRUCT/modules.txt"
 
 if [ "$incomplete" -gt 0 ]; then
@@ -774,7 +783,7 @@ excluded="$(comm -13 <(cut -f1 "$STRUCT/modules.txt" | sort -u) \
 [ "$excluded" -gt 0 ] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
 
 # ユニットの一覧が前の集約と違うか、集約より新しい結果があれば、集約し直す。
-if [ -s "$INDEX_DOC" ] && [ "$stale" -eq 0 ]; then
+if index_is_current; then
   log "Pass3 スキップ（_index.md は最新。ユニットも結果も変わっていない）"
   log "完了。成果物: tmp/reviews/"
   exit 0

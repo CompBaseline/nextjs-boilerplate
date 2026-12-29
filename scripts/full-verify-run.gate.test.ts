@@ -76,6 +76,9 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
   };
 }
 
+const hashOf = (path: string): string =>
+  execFileSync("git", ["hash-object", "--stdin"], { encoding: "utf8", input: path }).trim();
+
 describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
   it("並列に動かしても、直列と同じ指示を全部の単位へ渡す", () => {
     const { prompts } = project(["package.json", "src/a/a.ts", "src/b's/b.ts", "src/c/c.ts"]);
@@ -103,8 +106,8 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(
       readFileSync(join(root, "tmp/reviews/run.err"), "utf8").trimEnd().split("\n").sort(),
     ).toEqual([
-      expect.stringMatching(/^FAILED mod_src_b-/),
-      expect.stringMatching(/^FAILED mod_src_c-/),
+      expect.stringMatching(/^FAILED mod_src_b__/),
+      expect.stringMatching(/^FAILED mod_src_c__/),
     ]);
   });
 
@@ -121,8 +124,8 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     );
 
     expect(units()).toEqual([
-      [expect.stringMatching(/^src_a-/), "src/a"],
-      [expect.stringMatching(/^src_b-/), "src/b"],
+      [expect.stringMatching(/^src_a__/), "src/a"],
+      [expect.stringMatching(/^src_b__/), "src/b"],
     ]);
   });
 
@@ -146,15 +149,26 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     const found = units();
 
     expect(found.map(([, path]) => path).sort()).toEqual([root, ...paths].sort());
-    expect(new Set(found.map(([id]) => id)).size).toBe(paths.length + 1);
-    for (const [id] of found) expect(id).toMatch(/^[\w.-]+-[0-9a-f]{40}$/);
+    expect(new Map(found.map(([id, path]) => [path, id]))).toEqual(
+      new Map([
+        [root, `root__${hashOf("")}`],
+        ["-n", `-n__${hashOf("-n")}`],
+        ["a b", `a_b__${hashOf("a b")}`],
+        ["a/b", `a_b__${hashOf("a/b")}`],
+        ["a_b", `a_b__${hashOf("a_b")}`],
+        ["root", `root__${hashOf("root")}`],
+        ["日本", `${"_".repeat(8)}${hashOf("日本")}`],
+        ["英語", `${"_".repeat(8)}${hashOf("英語")}`],
+      ]),
+    );
   });
 
   it("長いパスの単位も、結果をファイルに残す", () => {
-    const path = `src/${"a_".repeat(120)}`;
+    const path = `src/${"a_".repeat(120)}end`;
     const { root, units, prompts } = project(["package.json", `${path}/a.ts`]);
-    const id = units()[0]?.[0];
+    const id = `_${"a_".repeat(38)}end__${hashOf(path)}`;
 
+    expect(units()).toEqual([[id, path]]);
     expect(prompts("tmp/reviews")).toHaveLength(1);
     expect(readFileSync(join(root, `tmp/reviews/mod_${id}.md`), "utf8")).toBe("問題なし\n");
   });
@@ -171,14 +185,30 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
 
     expect({ status, stderr }).toEqual({
       status: 2,
-      stderr: expect.stringContaining("src_a_b-1"),
+      stderr: expect.stringContaining("src_a_b__1"),
+    });
+  });
+
+  it("id のハッシュを作れなければ、検証を始めずに終了コード 2 で終わる", () => {
+    const { command, run } = project(["package.json", "src/a/a.ts", "src/b/b.ts"]);
+
+    command(
+      "git",
+      `[ "$1" != hash-object ] || exit 128; exec "$(PATH="\${PATH#*:}" command -v git)" "$@"`,
+    );
+
+    const { status, stderr } = run("--detect-only");
+
+    expect({ status, stderr }).toEqual({
+      status: 2,
+      stderr: expect.stringContaining("ID を作れない"),
     });
   });
 
   it("分ける先が無ければ、ルートを 1 単位にする", () => {
     const { root, units } = project(["package.json", "src/a.ts"]);
 
-    expect(units()).toEqual([[expect.stringMatching(/^root-/), root]]);
+    expect(units()).toEqual([[expect.stringMatching(/^root__/), root]]);
   });
 
   it.each([
@@ -213,7 +243,11 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     };
 
     expect(added().prompts).toHaveLength(4);
+    const progress = (): string => readFileSync(join(root, "tmp/reviews/_progress.md"), "utf8");
+    expect(progress()).toContain("_index.md: ✅");
     rmSync(join(root, "src/b"), { recursive: true });
+    expect(run("--no-index").status).toBe(0);
+    expect(progress()).toContain("_index.md: ⬜");
 
     const { prompts, log } = added();
 
