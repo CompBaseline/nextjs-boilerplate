@@ -40,6 +40,9 @@ function firstTarget(): PinTarget {
   return target;
 }
 
+/** step の断片を、composite action の定義の中へ置く。前に 2 行が付く。 */
+const inSteps = (steps: string): string => `runs:\n  steps:\n${steps.replace(/^(?=.)/gm, "    ")}`;
+
 const lock = (entries: [string, string][]) => new Map(entries);
 
 beforeEach(() => {
@@ -99,11 +102,11 @@ describe("rewritePins", () => {
 
   it("リストの記号と別の行に書いた uses: docker:// を固定する", () => {
     write(".github/workflows/test.yaml", "");
-    const data = "- name: a\n  uses: docker://alpine:3.24\n";
+    const data = inSteps("- name: a\n  uses: docker://alpine:3.24\n");
 
     const result = rewritePins(data, firstTarget(), lock([["alpine:3.24", DIGEST]]));
 
-    expect(result.out).toBe(`- name: a\n  uses: docker://alpine:3.24@${DIGEST}\n`);
+    expect(result.out).toBe(inSteps(`- name: a\n  uses: docker://alpine:3.24@${DIGEST}\n`));
   });
 
   // ----- 異常系 -----
@@ -128,7 +131,7 @@ describe("rewritePins", () => {
 
   it("run の本文の uses: docker:// は、未登録に数えず、書き換えない", () => {
     write(".github/workflows/test.yaml", "");
-    const data = "- run: |\n    uses: docker://other:1.0\n";
+    const data = inSteps("- run: |\n    uses: docker://other:1.0\n");
 
     expect(rewritePins(data, firstTarget(), lock([]))).toEqual({
       out: data,
@@ -239,7 +242,7 @@ describe("applyPins", () => {
   it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {
     write(
       ".github/workflows/test.yaml",
-      "- uses: docker://alpine:3.24\n- a:\n    image: nginx:1.31\n",
+      "jobs:\n  a:\n    uses: docker://alpine:3.24\n    image: nginx:1.31\n",
     );
     symlinkSync(".github/workflows/test.yaml", join(root, COMPOSE));
 
@@ -254,7 +257,7 @@ describe("applyPins", () => {
     );
 
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
-      `- uses: docker://alpine:3.24@${DIGEST}\n- a:\n    image: nginx:1.31@${OTHER_DIGEST}\n`,
+      `jobs:\n  a:\n    uses: docker://alpine:3.24@${DIGEST}\n    image: nginx:1.31@${OTHER_DIGEST}\n`,
     );
   });
 

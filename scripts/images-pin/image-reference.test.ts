@@ -79,6 +79,9 @@ describe("parseRef", () => {
   });
 });
 
+/** step の断片を、composite action の定義の中へ置く。前に 2 行が付く。 */
+const inSteps = (steps: string): string => `runs:\n  steps:\n${steps.replace(/^(?=.)/gm, "    ")}`;
+
 /** 固定対象の置かれているパスを並べる。 */
 const places = (): string[] => targetFiles(root).map(({ file }) => file.place);
 
@@ -324,7 +327,7 @@ describe("collectRefs", () => {
   });
 
   it("workflow の uses: docker:// から参照を取り出す", () => {
-    write(".github/workflows/test.yaml", "      - uses: docker://alpine:3.24\n");
+    write(".github/workflows/test.yaml", inSteps("      - uses: docker://alpine:3.24\n"));
 
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24"]);
   });
@@ -332,14 +335,17 @@ describe("collectRefs", () => {
   it("digest 固定済みの uses: docker:// からも tag 側を版として取り出す", () => {
     write(
       ".github/workflows/test.yaml",
-      `      - uses: docker://alpine:3.24@sha256:${"0".repeat(64)}\n`,
+      inSteps(`      - uses: docker://alpine:3.24@sha256:${"0".repeat(64)}\n`),
     );
 
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24"]);
   });
 
   it("registry を持つ uses: docker:// から参照を取り出す", () => {
-    write(".github/workflows/test.yaml", "      - uses: docker://ghcr.io/owner/app:1.0.0\n");
+    write(
+      ".github/workflows/test.yaml",
+      inSteps("      - uses: docker://ghcr.io/owner/app:1.0.0\n"),
+    );
 
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["ghcr.io/owner/app:1.0.0"]);
   });
@@ -364,7 +370,7 @@ describe("collectRefs", () => {
   });
 
   it.each([
-    ["run の本文", "- run: |\n    uses: docker://other:1.0\n"],
+    ["run の本文", inSteps("- run: |\n    uses: docker://other:1.0\n")],
     ["with の値", "runs:\n  steps:\n    - with:\n        uses: docker://other:1.0\n"],
   ])("workflow の%sを集めない", (_, source) => {
     write(".github/workflows/test.yaml", source);
@@ -381,7 +387,7 @@ describe("collectRefs", () => {
       "docker-compose.dev-tools.yml",
       "services:\n  a: { image: [a] }",
     ],
-    ["値が並びの workflow の uses", ".github/workflows/test.yaml", "- name: a\n  uses: [a]\n"],
+    ["値が並びの workflow の uses", ".github/workflows/test.yaml", "jobs:\n  a: { uses: [a] }\n"],
   ])("%sを、場所を添えて落とす", (_, place, source) => {
     write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
     const file = write(place, source);
@@ -402,7 +408,7 @@ describe("collectRefs", () => {
   });
 
   it("uses: owner/repo@ref を集めない", () => {
-    write(".github/workflows/test.yaml", "      - uses: actions/checkout@v7\n");
+    write(".github/workflows/test.yaml", inSteps("      - uses: actions/checkout@v7\n"));
 
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual([]);
   });
@@ -412,6 +418,10 @@ describe("unparsedReferences", () => {
   /** 固定できない参照の行番号だけを取り出す。 */
   const unparsedLines = (data: string, of: PinTarget): number[] =>
     unparsedReferences(data, of).map(({ line }) => line);
+
+  /** step の断片の中で、固定できない参照の行番号を返す。 */
+  const linesInSteps = (steps: string, of: PinTarget): number[] =>
+    unparsedLines(inSteps(steps), of).map((line) => line - 2);
 
   const target = (): PinTarget => {
     const [first] = targetFiles(root);
@@ -595,41 +605,41 @@ describe("unparsedReferences", () => {
   it("リストの記号と別の行に書いた uses: docker:// を報告しない", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("- name: a\n  uses: docker://alpine:3.24\n", target())).toEqual([]);
+    expect(linesInSteps("- name: a\n  uses: docker://alpine:3.24\n", target())).toEqual([]);
   });
 
   it("tag のある uses: docker:// は報告しない", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("      - uses: docker://alpine:3.24 # 補助\n", target())).toEqual([]);
+    expect(linesInSteps("      - uses: docker://alpine:3.24 # 補助\n", target())).toEqual([]);
   });
 
   it("tag を持たない uses: docker:// を取りこぼしとして報告する", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("      - uses: docker://alpine\n", target())).toEqual([1]);
+    expect(linesInSteps("      - uses: docker://alpine\n", target())).toEqual([1]);
   });
 
   it("引用符付きの uses: docker:// を取りこぼしとして報告する", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines('      - uses: "docker://alpine:3.24"\n', target())).toEqual([1]);
+    expect(linesInSteps('      - uses: "docker://alpine:3.24"\n', target())).toEqual([1]);
   });
 
   it("flow mapping で書かれた uses: docker:// を取りこぼしとして報告する", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("      - {name: X, uses: docker://alpine:3.24}\n", target())).toEqual([1]);
+    expect(linesInSteps("      - {name: X, uses: docker://alpine:3.24}\n", target())).toEqual([1]);
   });
 
   it.each([
     ["引用符付きのキーで書かれた uses: docker://", '- "uses": docker://alpine:3.24\n', 1],
     ["値を次の行に置いた uses: docker://", "- uses:\n    docker://alpine:3.24\n", 1],
-    ["YAML として読めない定義", "steps: [\n", 2],
+    ["YAML として読めない定義", "- [\n", 2],
   ])("%s を取りこぼしとして報告する", (_, source, line) => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines(source, target())).toEqual([line]);
+    expect(linesInSteps(source, target())).toEqual([line]);
   });
 
   it.each(["with", "env"])("step の %s の下の uses を参照として数えない", (key) => {
@@ -643,29 +653,29 @@ describe("unparsedReferences", () => {
   it("uses: owner/repo@ref を取りこぼしとして報告しない", () => {
     write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("      - uses: actions/checkout@v7\n", target())).toEqual([]);
+    expect(linesInSteps("      - uses: actions/checkout@v7\n", target())).toEqual([]);
   });
 
   it("run スクリプトが出力する uses: docker:// を取りこぼしとして報告しない", () => {
     write(".github/workflows/test.yaml", "");
-    const source = ["steps:", "  - run: |", '      echo "- uses: docker://alpine:3.24"', ""].join(
+    const source = ["# 1 行目", "  - run: |", '      echo "- uses: docker://alpine:3.24"', ""].join(
       "\n",
     );
 
-    expect(unparsedLines(source, target())).toEqual([]);
+    expect(linesInSteps(source, target())).toEqual([]);
   });
 
   it("ブロックが終わった後の uses: docker:// は取りこぼしとして報告する", () => {
     write(".github/workflows/test.yaml", "");
     const source = [
-      "steps:",
+      "# 1 行目",
       "  - run: |",
       '      echo "- uses: docker://alpine:3.24"',
       "  - uses: docker://busybox",
       "",
     ].join("\n");
 
-    expect(unparsedLines(source, target())).toEqual([4]);
+    expect(linesInSteps(source, target())).toEqual([4]);
   });
 
   it.each([

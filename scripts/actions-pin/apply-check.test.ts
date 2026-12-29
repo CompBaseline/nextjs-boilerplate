@@ -19,6 +19,9 @@ function place(relativePath: string, content: string): ContainedPath {
   return ContainedPath.follow(root, target);
 }
 
+/** step の断片を、composite action の定義の中へ置く。前に 2 行が付く。 */
+const inSteps = (steps: string): string => `runs:\n  steps:\n${steps.replace(/^(?=.)/gm, "    ")}`;
+
 const lockOf = (...entries: [string, string][]): Map<string, string> => new Map(entries);
 
 beforeEach(() => {
@@ -33,26 +36,26 @@ describe("rewritePins", () => {
   // ----- 正常系 -----
   it("uses を SHA へ固定し、版を末尾コメントへ残す", () => {
     const result = rewritePins(
-      "      - uses: actions/checkout@v7\n",
+      inSteps("      - uses: actions/checkout@v7\n"),
       lockOf(["actions/checkout@v7", SHA]),
     );
 
-    expect(result.out).toBe(`      - uses: actions/checkout@${SHA} # v7\n`);
+    expect(result.out).toBe(inSteps(`      - uses: actions/checkout@${SHA} # v7\n`));
     expect(result.referenced).toEqual(["actions/checkout@v7"]);
     expect(result.missing).toEqual([]);
   });
 
   it("サブパスを持つ参照を owner/repo/sub の形へ戻して固定する", () => {
     const result = rewritePins(
-      "      - uses: github/codeql-action/init@v4\n",
+      inSteps("      - uses: github/codeql-action/init@v4\n"),
       lockOf(["github/codeql-action@v4", SHA]),
     );
 
-    expect(result.out).toBe(`      - uses: github/codeql-action/init@${SHA} # v4\n`);
+    expect(result.out).toBe(inSteps(`      - uses: github/codeql-action/init@${SHA} # v4\n`));
   });
 
   it("固定済みの行を版そのままで書き直す", () => {
-    const line = `      - uses: actions/checkout@${SHA} # v7.0.0\n`;
+    const line = inSteps(`      - uses: actions/checkout@${SHA} # v7.0.0\n`);
 
     expect(rewritePins(line, lockOf(["actions/checkout@v7.0.0", SHA])).out).toBe(line);
   });
@@ -62,20 +65,20 @@ describe("rewritePins", () => {
     const script = "- run: |\n    uses: actions/checkout@v7\n";
 
     const result = rewritePins(
-      `${script}- uses: actions/checkout@v7\n`,
+      inSteps(`${script}- uses: actions/checkout@v7\n`),
       lockOf(["actions/checkout@v7", SHA]),
     );
 
-    expect(result.out).toBe(`${script}- uses: actions/checkout@${SHA} # v7\n`);
+    expect(result.out).toBe(inSteps(`${script}- uses: actions/checkout@${SHA} # v7\n`));
     expect(result.referenced).toEqual(["actions/checkout@v7"]);
   });
 
   it("run の本文の uses を、未登録に数えない", () => {
-    expect(rewritePins("- run: |\n    uses: a/b@v1\n", lockOf()).missing).toEqual([]);
+    expect(rewritePins(inSteps("- run: |\n    uses: a/b@v1\n"), lockOf()).missing).toEqual([]);
   });
 
   it("ロックファイルに無い参照は書き換えず missing へ挙げる", () => {
-    const line = "      - uses: actions/checkout@v7\n";
+    const line = inSteps("      - uses: actions/checkout@v7\n");
     const result = rewritePins(line, lockOf());
 
     expect(result.out).toBe(line);
@@ -83,7 +86,7 @@ describe("rewritePins", () => {
   });
 
   it("固定対象外のローカル参照は書き換えず参照にも数えない", () => {
-    const line = "      - uses: ./.github/actions/setup@v1\n";
+    const line = inSteps("      - uses: ./.github/actions/setup@v1\n");
     const result = rewritePins(line, lockOf());
 
     expect(result.out).toBe(line);
@@ -94,25 +97,25 @@ describe("rewritePins", () => {
 describe("applyPins", () => {
   // ----- 正常系 -----
   it("dryRun では書き換えず、ずれたファイルを drifted へ挙げる", () => {
-    const file = place("w.yaml", "      - uses: actions/checkout@v7\n");
+    const file = place("w.yaml", inSteps("      - uses: actions/checkout@v7\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), true);
 
     expect(report.drifted).toEqual(["w.yaml"]);
     expect(report.updated).toEqual([]);
-    expect(file.read()).toBe("      - uses: actions/checkout@v7\n");
+    expect(file.read()).toBe(inSteps("      - uses: actions/checkout@v7\n"));
   });
 
   it("dryRun でなければ書き換え、updated へ挙げる", () => {
-    const file = place("w.yaml", "      - uses: actions/checkout@v7\n");
+    const file = place("w.yaml", inSteps("      - uses: actions/checkout@v7\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.updated).toEqual(["w.yaml"]);
     expect(report.drifted).toEqual([]);
-    expect(file.read()).toBe(`      - uses: actions/checkout@${SHA} # v7\n`);
+    expect(file.read()).toBe(inSteps(`      - uses: actions/checkout@${SHA} # v7\n`));
   });
 
   it("既に固定済みなら drifted にも updated にも挙げない", () => {
-    const file = place("w.yaml", `      - uses: actions/checkout@${SHA} # v7\n`);
+    const file = place("w.yaml", inSteps(`      - uses: actions/checkout@${SHA} # v7\n`));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), true);
 
     expect(report.drifted).toEqual([]);
@@ -120,28 +123,28 @@ describe("applyPins", () => {
   });
 
   it("同じファイルを指すパスが 2 つあれば、どちらも挙げ、同じ内容に固定する", () => {
-    const file = place("w.yaml", "- uses: actions/checkout@v7\n");
+    const file = place("w.yaml", inSteps("- uses: actions/checkout@v7\n"));
     symlinkSync("w.yaml", join(root, "link.yaml"));
     const link = ContainedPath.follow(root, join(root, "link.yaml"));
 
     const report = applyPins(root, [file, link], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.updated).toEqual(["link.yaml", "w.yaml"]);
-    expect(file.read()).toBe(`- uses: actions/checkout@${SHA} # v7\n`);
+    expect(file.read()).toBe(inSteps(`- uses: actions/checkout@${SHA} # v7\n`));
   });
 
   // ----- 異常系 -----
   it("未登録の参照があれば書き込まずに missing を返す", () => {
-    const file = place("w.yaml", "      - uses: actions/checkout@v7\n");
+    const file = place("w.yaml", inSteps("      - uses: actions/checkout@v7\n"));
     const report = applyPins(root, [file], lockOf(), false);
 
     expect(report.missing).toEqual(["actions/checkout@v7"]);
     expect(report.updated).toEqual([]);
-    expect(file.read()).toBe("      - uses: actions/checkout@v7\n");
+    expect(file.read()).toBe(inSteps("      - uses: actions/checkout@v7\n"));
   });
 
   it("どの uses からも参照されないキーを orphans へ挙げる", () => {
-    const file = place("w.yaml", "      - uses: actions/checkout@v7\n");
+    const file = place("w.yaml", inSteps("      - uses: actions/checkout@v7\n"));
     const report = applyPins(
       root,
       [file],
@@ -153,47 +156,47 @@ describe("applyPins", () => {
   });
 
   it("対応記法の外の uses を位置付きで unparsed へ挙げる", () => {
-    const file = place("w.yaml", "steps:\n  - {uses: actions/checkout@v7}\n");
+    const file = place("w.yaml", inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), true);
 
-    expect(report.unparsed).toEqual(["w.yaml:2"]);
+    expect(report.unparsed).toEqual(["w.yaml:4"]);
   });
 
   it("版に使えない文字を含む uses を位置付きで unsupportedTags へ挙げる", () => {
-    const file = place("w.yaml", "steps:\n      - uses: actions/checkout@v7 # v7;id\n");
+    const file = place("w.yaml", inSteps("# 1 行目\n      - uses: actions/checkout@v7 # v7;id\n"));
     const report = applyPins(root, [file], lockOf(), true);
 
-    expect(report.unsupportedTags).toEqual(["w.yaml:2"]);
+    expect(report.unsupportedTags).toEqual(["w.yaml:4"]);
   });
 
   it("版に使えない文字だけを理由に、書き込まずに止める", () => {
-    const file = place("w.yaml", "      - uses: actions/checkout@v7 # v7;id\n");
+    const file = place("w.yaml", inSteps("      - uses: actions/checkout@v7 # v7;id\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7;id", SHA]), false);
 
     expect(report.updated).toEqual([]);
-    expect(file.read()).toBe("      - uses: actions/checkout@v7 # v7;id\n");
+    expect(file.read()).toBe(inSteps("      - uses: actions/checkout@v7 # v7;id\n"));
     expect(report.missing).toEqual([]);
     expect(report.orphans).toEqual([]);
     expect(report.unparsed).toEqual([]);
   });
 
   it("対応記法の外の uses があれば書き込まない", () => {
-    const file = place("w.yaml", "steps:\n  - {uses: actions/checkout@v7}\n");
+    const file = place("w.yaml", inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.updated).toEqual([]);
-    expect(file.read()).toBe("steps:\n  - {uses: actions/checkout@v7}\n");
-    expect(report.unparsed).toEqual(["w.yaml:2"]);
+    expect(file.read()).toBe(inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
+    expect(report.unparsed).toEqual(["w.yaml:4"]);
     expect(report.missing).toEqual([]);
   });
 
   it("1 ファイルでも中断条件に当たれば、他のファイルも書き換えない", () => {
-    const ok = place("a.yaml", "      - uses: actions/checkout@v7\n");
-    const ng = place("b.yaml", "      - uses: actions/cache@v6\n");
+    const ok = place("a.yaml", inSteps("      - uses: actions/checkout@v7\n"));
+    const ng = place("b.yaml", inSteps("      - uses: actions/cache@v6\n"));
     const report = applyPins(root, [ok, ng], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.missing).toEqual(["actions/cache@v6"]);
     expect(report.updated).toEqual([]);
-    expect(ok.read()).toBe("      - uses: actions/checkout@v7\n");
+    expect(ok.read()).toBe(inSteps("      - uses: actions/checkout@v7\n"));
   });
 });

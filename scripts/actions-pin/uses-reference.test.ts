@@ -29,6 +29,9 @@ function place(relativePath: string, content: string): ContainedPath {
   return ContainedPath.follow(root, target);
 }
 
+/** step の断片を、composite action の定義の中へ置く。前に 2 行が付く。 */
+const inSteps = (steps: string): string => `runs:\n  steps:\n${steps.replace(/^(?=.)/gm, "    ")}`;
+
 const ref = (repo: string, sub: string, tag: string): ActionRef => ({ repo, sub, tag });
 
 beforeEach(() => {
@@ -180,8 +183,8 @@ describe("targetFiles", () => {
 describe("collectRefs", () => {
   // ----- 正常系 -----
   it("複数ファイルの参照をキー単位で集める", () => {
-    const a = place("a.yaml", "      - uses: actions/checkout@v7\n");
-    const b = place("b.yaml", "      - uses: actions/cache@v6\n");
+    const a = place("a.yaml", inSteps("      - uses: actions/checkout@v7\n"));
+    const b = place("b.yaml", inSteps("      - uses: actions/cache@v6\n"));
 
     expect([...collectRefs([a, b]).keys()].sort()).toEqual([
       "actions/cache@v6",
@@ -192,7 +195,7 @@ describe("collectRefs", () => {
   it("同一キーが複数箇所に現れても 1 件に畳む", () => {
     const file = place(
       "a.yaml",
-      "      - uses: actions/checkout@v7\n      - uses: actions/checkout@v7\n",
+      inSteps("      - uses: actions/checkout@v7\n      - uses: actions/checkout@v7\n"),
     );
 
     expect([...collectRefs([file]).values()]).toEqual([ref("actions/checkout", "", "v7")]);
@@ -200,13 +203,13 @@ describe("collectRefs", () => {
 
   // ----- 異常系 -----
   it("run の本文の uses を集めない", () => {
-    const file = place("a.yaml", "- run: |\n    uses: a/b@v1\n");
+    const file = place("a.yaml", inSteps("- run: |\n    uses: a/b@v1\n"));
 
     expect(collectRefs([file]).size).toBe(0);
   });
 
   it("固定対象外の参照を集めない", () => {
-    const file = place("a.yaml", "      - uses: ./.github/actions/setup@v1\n");
+    const file = place("a.yaml", inSteps("      - uses: ./.github/actions/setup@v1\n"));
 
     expect(collectRefs([file]).size).toBe(0);
   });
@@ -215,7 +218,7 @@ describe("collectRefs", () => {
 describe("usesMatches", () => {
   // ----- 正常系 -----
   it("参照として書かれた uses の行を、書かれた順に返す", () => {
-    const source = "- uses: a/b@v1\n- name: c\n  uses: c/d@v2 # v2\n";
+    const source = inSteps("- uses: a/b@v1\n- name: c\n  uses: c/d@v2 # v2\n");
 
     expect(usesMatches(source).map((match) => match.slice(2, 5))).toEqual([
       ["a/b", "v1", undefined],
@@ -225,9 +228,9 @@ describe("usesMatches", () => {
 
   // ----- 異常系 -----
   it.each([
-    ["run の本文", "- run: |\n    uses: a/b@v1\n"],
+    ["run の本文", inSteps("- run: |\n    uses: a/b@v1\n")],
     ["with の値", "runs:\n  steps:\n    - with:\n        uses: a/b@v1\n"],
-    ["YAML として読めない定義", "- uses: a/b@v1\n- [\n"],
+    ["YAML として読めない定義", inSteps("- uses: a/b@v1\n- [\n")],
   ])("%sからは返さない", (_, source) => {
     expect(usesMatches(source)).toEqual([]);
   });
@@ -237,74 +240,81 @@ describe("unparsedUsesLines", () => {
   /** 解釈できるブロック記法の 1 行。報告された行番号が対象の行を指すことを確かめるために前置する。 */
   const pinned = "  - uses: actions/checkout@9c091bb # v7.0.0\n";
 
+  /** step の断片の中で、報告された行番号を返す。 */
+  const linesInSteps = (steps: string): number[] =>
+    unparsedUsesLines(inSteps(steps)).map((line) => line - 2);
+
   // ----- 正常系 -----
   it("解釈できたブロック記法の行を取りこぼしとして数えない", () => {
-    expect(unparsedUsesLines(pinned)).toEqual([]);
+    expect(linesInSteps(pinned)).toEqual([]);
   });
 
   it("uses を持たない行を取りこぼしとして数えない", () => {
-    expect(unparsedUsesLines("steps:\n  - name: checkout\n")).toEqual([]);
+    expect(linesInSteps("  - name: checkout\n")).toEqual([]);
   });
 
   it("行全体がコメントなら取りこぼしとして扱わない", () => {
-    expect(unparsedUsesLines("  # uses: actions/checkout@v7\n")).toEqual([]);
+    expect(linesInSteps("  # uses: actions/checkout@v7\n")).toEqual([]);
   });
 
   it("ローカル参照を取りこぼしとして扱わない", () => {
-    expect(unparsedUsesLines("  - {uses: ./.github/actions/setup}\n")).toEqual([]);
+    expect(linesInSteps("  - {uses: ./.github/actions/setup}\n")).toEqual([]);
   });
 
   it("版を持たない参照を取りこぼしとして扱わない", () => {
-    expect(unparsedUsesLines("  - {uses: actions/checkout}\n")).toEqual([]);
+    expect(linesInSteps("  - {uses: actions/checkout}\n")).toEqual([]);
   });
 
   it("run スクリプトが出力する uses を取りこぼしとして扱わない", () => {
-    const source = ["steps:", "  - run: |", '      echo "  - uses: actions/checkout@v7"', ""].join(
-      "\n",
-    );
+    const source = [
+      "# 1 行目",
+      "  - run: |",
+      '      echo "  - uses: actions/checkout@v7"',
+      "",
+    ].join("\n");
 
-    expect(unparsedUsesLines(source)).toEqual([]);
+    expect(linesInSteps(source)).toEqual([]);
   });
 
   it("ブロックが終わった後の uses は取りこぼしとして扱う", () => {
     const source = [
-      "steps:",
+      "# 1 行目",
       "  - run: |",
       '      echo "  - uses: actions/checkout@v7"',
       '  - uses: "actions/cache@v6"',
       "",
     ].join("\n");
 
-    expect(unparsedUsesLines(source)).toEqual([4]);
+    expect(linesInSteps(source)).toEqual([4]);
   });
 
   it("container image 参照を取りこぼしとして扱わない", () => {
-    expect(unparsedUsesLines("      - uses: docker://alpine:3.24\n")).toEqual([]);
+    expect(linesInSteps("      - uses: docker://alpine:3.24\n")).toEqual([]);
   });
 
   it("対応記法の外にある container image 参照も取りこぼしとして扱わない", () => {
-    expect(unparsedUsesLines('      - uses: "docker://alpine:3.24"\n')).toEqual([]);
+    expect(linesInSteps('      - uses: "docker://alpine:3.24"\n')).toEqual([]);
   });
 
   // ----- 異常系 -----
   it("flow mapping で書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - {name: X, uses: actions/checkout@v7}\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - {name: X, uses: actions/checkout@v7}\n`)).toEqual([2]);
   });
 
   it("引用符付きで書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: "actions/checkout@v7"\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: "actions/checkout@v7"\n`)).toEqual([2]);
   });
 
   it("引用符付きのキーで書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - "uses": actions/checkout@v7\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - "uses": actions/checkout@v7\n`)).toEqual([2]);
   });
 
   it("行の続きを次の行に持つ uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines("  - uses: actions/checkout@v7\n      -beta\n")).toEqual([1]);
+    expect(linesInSteps("  - uses: actions/checkout@v7\n      -beta\n")).toEqual([1]);
   });
 
   it("owner/repo の形を成さない値を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: checkout\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: checkout\n`)).toEqual([2]);
   });
 
   it("YAML として読めない定義を、参照が無いと読まずに返す", () => {
@@ -352,31 +362,31 @@ describe("unparsedUsesLines", () => {
   });
 
   it("値が並びの uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: [actions/checkout@v7]\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: [actions/checkout@v7]\n`)).toEqual([2]);
   });
 
   it("anchor を付けて書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: &co actions/checkout@v7\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: &co actions/checkout@v7\n`)).toEqual([2]);
   });
 
   it("alias で書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines("- name: &co a/b@v1\n- uses: *co\n")).toEqual([2]);
+    expect(linesInSteps("- name: &co a/b@v1\n- uses: *co\n")).toEqual([2]);
   });
 
   it("指す先の無い alias で書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: *co\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: *co\n`)).toEqual([2]);
   });
 
   it("タグを付けて書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: !!str actions/checkout@v7\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: !!str actions/checkout@v7\n`)).toEqual([2]);
   });
 
   it("値を次の行に置いた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses:\n      actions/checkout@v7\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses:\n      actions/checkout@v7\n`)).toEqual([2]);
   });
 
   it("折りたたみスカラーで書かれた uses を取りこぼしとして返す", () => {
-    expect(unparsedUsesLines(`${pinned}  - uses: >-\n      actions/checkout@v7\n`)).toEqual([2]);
+    expect(linesInSteps(`${pinned}  - uses: >-\n      actions/checkout@v7\n`)).toEqual([2]);
   });
 });
 
@@ -410,41 +420,45 @@ describe("isSupportedTag", () => {
 });
 
 describe("unsupportedTagLines", () => {
+  /** step の断片の中で、報告された行番号を返す。 */
+  const linesInSteps = (steps: string): number[] =>
+    unsupportedTagLines(inSteps(steps)).map((line) => line - 2);
+
   // ----- 正常系 -----
   it("受け付ける文字だけの版を挙げない", () => {
-    expect(unsupportedTagLines("      - uses: actions/checkout@abc # v7.1.0\n")).toEqual([]);
+    expect(linesInSteps("      - uses: actions/checkout@abc # v7.1.0\n")).toEqual([]);
   });
 
   it("固定対象外の参照は版を見ない", () => {
-    expect(unsupportedTagLines("      - uses: ./.github/actions/setup@v7;id\n")).toEqual([]);
+    expect(linesInSteps("      - uses: ./.github/actions/setup@v7;id\n")).toEqual([]);
   });
 
   it("run の本文の uses は版を見ない", () => {
-    expect(unsupportedTagLines("- run: |\n    uses: a/b@v7;id\n")).toEqual([]);
+    expect(linesInSteps("- run: |\n    uses: a/b@v7;id\n")).toEqual([]);
   });
 
   // ----- 異常系 -----
   it("末尾コメントの版に使えない文字があれば行番号を挙げる", () => {
-    const data = "steps:\n      - uses: actions/checkout@abc # v7;id\n";
+    const data = "# 1 行目\n      - uses: actions/checkout@abc # v7;id\n";
 
-    expect(unsupportedTagLines(data)).toEqual([2]);
+    expect(linesInSteps(data)).toEqual([2]);
   });
 
   it("コメントを持たない行では @ 側の版を見る", () => {
-    const data = "steps:\n\n      - uses: actions/checkout@v7;id\n";
+    const data = "# 1 行目\n\n      - uses: actions/checkout@v7;id\n";
 
-    expect(unsupportedTagLines(data)).toEqual([3]);
+    expect(linesInSteps(data)).toEqual([3]);
   });
 
   it("同じファイルに複数あれば、それぞれの行番号を挙げる", () => {
     const data = [
-      "steps:",
+      "# 1 行目",
       "      - uses: actions/checkout@abc # v7;id",
       "      - uses: actions/cache@abc # v6.1.0",
       "      - uses: actions/setup-node@abc # v5|id",
       "",
     ].join("\n");
 
-    expect(unsupportedTagLines(data)).toEqual([2, 4]);
+    expect(linesInSteps(data)).toEqual([2, 4]);
   });
 });
