@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -45,19 +54,23 @@ function testFailures(recipe: readonly string[]) {
       "",
     ].join("\n"),
   );
-  const result = spawnSync("make", ["test-failures", "TEST_RUN=stub"], {
+  const output = join(root, "output.txt");
+  const outputFile = openSync(output, "w");
+  const result = spawnSync("make", ["--no-print-directory", "test-failures", "TEST_RUN=stub"], {
     cwd: root,
     env: {
       ...process.env,
       MAKEFLAGS: "",
+      MAKELEVEL: "0",
       PATH: `${join(root, "bin")}${delimiter}${process.env.PATH}`,
     },
-    encoding: "utf8",
+    stdio: ["ignore", outputFile, "ignore"],
     timeout: TIMEOUT_MS / 2,
   });
+  closeSync(outputFile);
   if (result.error) throw result.error;
 
-  return result;
+  return { status: result.status, body: readFileSync(output, "utf8") };
 }
 
 const WRITES_REPORT = "cp report.json $(TEST_REPORT_JSON)";
@@ -70,7 +83,7 @@ describe("make test-failures", () => {
     () => {
       const result = testFailures([WRITES_REPORT, WRITES_LCOV]);
 
-      expect(result.stdout).toBe("全 3 件のテストが通りました。\n");
+      expect(result.body).toBe("全 3 件のテストが通りました。\n");
       expect(result.status).toBe(0);
     },
     TIMEOUT_MS,
@@ -82,8 +95,8 @@ describe("make test-failures", () => {
     () => {
       const result = testFailures([WRITES_REPORT, WRITES_LCOV, "echo 最後の行; exit 1"]);
 
-      expect(result.stdout).toContain("- `src/a.ts`: 通っていない行 4");
-      expect(result.stdout).toContain("最後の行");
+      expect(result.body).toContain("- `src/a.ts`: 通っていない行 4");
+      expect(result.body).toContain("最後の行");
       expect(result.status).not.toBe(0);
     },
     TIMEOUT_MS,
@@ -97,9 +110,9 @@ describe("make test-failures", () => {
 
       const result = testFailures(["exit 1"]);
 
-      expect(result.stdout).toContain("JSON レポート");
-      expect(result.stdout).toContain("がありません");
-      expect(result.stdout).not.toContain("src/a.ts");
+      expect(result.body).toContain("JSON レポート");
+      expect(result.body).toContain("がありません");
+      expect(result.body).not.toContain("src/a.ts");
       expect(result.status).not.toBe(0);
     },
     TIMEOUT_MS,

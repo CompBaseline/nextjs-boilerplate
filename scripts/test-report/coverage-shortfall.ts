@@ -26,7 +26,7 @@ function readSection(section: string): CoverageShortfall {
   return {
     file: section.slice(0, section.indexOf("\n")),
     lines: linesOf(/^DA:(\d+),0$/gm),
-    branches: linesOf(/^BRDA:(\d+),.*,[0-]$/gm),
+    branches: linesOf(/^BRDA:(\d+),\d+,\d+,[0-]$/gm),
     functions: [...section.matchAll(/^FN:(\d+),(.+)$/gm)]
       .filter(([, , name]) => uncalled.has(name))
       .map(([, line]) => Number(line)),
