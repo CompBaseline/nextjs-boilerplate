@@ -6,6 +6,7 @@ import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
+import { restartOnNextRender } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
@@ -258,6 +259,22 @@ describe("useInfiniteProducts", () => {
     expect(window.location.pathname).toBe("/products");
     expect(window.history).toHaveLength(entries);
     expect(window.history.state).toEqual(routerState);
+  });
+
+  it("隠れている間に開き直すよう求められたら、戻ってきても、捨てられる件数を URL へ書かない", async () => {
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+    await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    window.history.replaceState(null, "", "/products");
+    restartOnNextRender("/products");
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+
+    expect(screen.getByText("スタンドライト")).toBeVisible();
+    expect(loadedCountInUrl()).toBeNull();
   });
 
   it("開いただけでは URL も履歴の件数も変えない", () => {
