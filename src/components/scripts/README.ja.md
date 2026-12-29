@@ -112,7 +112,7 @@ CDN の `last-modified` はキャッシュ充填時刻であり内容の変更�
 
 判定の要点は 3 つです。
 
-- **照合は selector の形で行う。** `focus-visible:outline-2` は `.focus-visible\:outline-2` として出力されるため、素の文字列で探すと variant 修飾子の付いた class を取りこぼします
+- **照合は class 名の全体で行います。** 組んだ CSS の selector から、エスケープを戻した class 名を集めるので、`.focus-visible\:outline-2` は `focus-visible:outline-2` として比べます。`text-sm` に対する `text-s` のように、定義済みの class の先頭だけに当たる名前は、未定義として報告します
 - **候補は `className` 属性と `cn()` / `cva()` の引数からだけ取る。** ファイル中の文字列をすべて拾うと `data-slot` の値や `role` まで候補に入ります。同じ領域に混ざる比較対象（`orientation === "horizontal"`）・`defaultVariants` の variant 名・index の key は候補から外します
 - **意図して CSS を持たない class は `KNOWN_WITHOUT_CSS` に置く。** 検出結果から外すだけで、実装からは消しません
 
