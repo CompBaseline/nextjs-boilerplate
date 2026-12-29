@@ -54,7 +54,7 @@ export function readReferences(
   );
 
   return {
-    read: read.sort((a, b) => a.index - b.index),
+    read: read.toSorted((a, b) => a.index - b.index),
     unread: references.filter((reference) => !used.has(reference)),
   };
 }

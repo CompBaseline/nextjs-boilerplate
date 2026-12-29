@@ -38,9 +38,9 @@ export type YamlValue = {
   /** 参照の場所と決まっていない所に書かれているか。値が読めても、参照かどうかは分からない。 */
   readonly misplaced: boolean;
   /** 参照の書き方の名前。参照と決まっていなければ `undefined` */
-  readonly notation?: string | undefined;
+  readonly notation?: string;
   /** 値を読めないか、書いてはいけない理由が決まっているときの、書いた人への直し方。 */
-  readonly advice?: string | undefined;
+  readonly advice?: string;
 };
 
 /** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
