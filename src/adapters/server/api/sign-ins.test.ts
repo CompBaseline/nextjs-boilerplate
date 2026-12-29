@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { serveWrite } from "../../../../vitest.setup.msw";
+import { serveStatus, serveWrite } from "../../../../vitest.setup.msw";
 import { continueSignIn, startSignIn } from "./sign-ins";
 
 const origin = "https://localhost:8443";
@@ -36,6 +36,13 @@ vi.mock("@/config/environment", () => ({
 }));
 vi.mock("../http/sign-in-transport", () => ({ createSignInTransport: () => fetch }));
 
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetModules();
+
+  return import("./sign-ins");
+}
+
 describe("startSignIn", () => {
   it.each([authenticated, challenge])(
     "入力を一度だけ送信し $status の応答を返す",
@@ -63,6 +70,16 @@ describe("startSignIn", () => {
     await expect(startSignIn(attemptId, "user", "pass")).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.INTERNAL,
     );
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", startUrl, 503);
+
+    await expect(fresh.startSignIn(attemptId, "user", "pass")).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });
 
@@ -94,5 +111,15 @@ describe("continueSignIn", () => {
     await expect(continueSignIn(attemptId, continuation, "012345")).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.INTERNAL,
     );
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", continueUrl, 503);
+
+    await expect(fresh.continueSignIn(attemptId, continuation, "012345")).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });

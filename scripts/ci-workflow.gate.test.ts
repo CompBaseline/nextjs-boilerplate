@@ -1241,7 +1241,76 @@ describe("呼ばれた SonarQube Cloud", { skip: !("sonarcloud" in ci.jobs) }, (
     expect(scanning.outputs?.["report"]).toBe(
       `\${{ steps.upload.outcome == 'success' && steps.summarize.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}`,
     );
-    expect(step("upload", scanning)?.if).toBe("always() && hashFiles('sonarcloud.sarif') != ''");
+    expect(step("upload", scanning)?.if).toBe(
+      `\${{ always() && (success() || hashFiles('sonarcloud.sarif') != '') }}`,
+    );
+  });
+
+  it("結果を GitHub へ渡す step は、どれも失敗を許さず、受け取る側は条件を付けずに動く", () => {
+    const sending = job(called, "sonarcloud-report");
+    const using = (action: string): Step | undefined =>
+      sending.steps.find(({ uses }) => uses?.startsWith(`${action}@`));
+    const handing = step("upload", job(called, "sonarcloud"));
+    const taking = using("actions/download-artifact");
+    const delivering = using("github/codeql-action/upload-sarif");
+
+    expect(handing?.uses).toMatch(/^actions\/upload-artifact@/);
+    for (const entry of [handing, taking, delivering]) {
+      expect(entry).toBeDefined();
+      expect(entry).not.toHaveProperty("continue-on-error");
+    }
+    expect(taking).not.toHaveProperty("if");
+    expect(delivering).not.toHaveProperty("if");
+    expect(sending).not.toHaveProperty("continue-on-error");
+  });
+
+  it("品質ゲートは、報告を渡せなくても、判定が空でも確かめる", () => {
+    const enforcing = job(called, "sonarcloud").steps.at(-1);
+
+    expect(enforcing?.env?.["GATE_STATUS"]).toBe(`\${{ steps.gate.outputs.status }}`);
+    expect(enforcing?.if).toBe(`\${{ !cancelled() && steps.gate.outcome == 'success' }}`);
+  });
+
+  it.each([
+    ["OK", 0],
+    ["ERROR", 1],
+    ["NONE", 1],
+    ["", 1],
+  ])("品質ゲートの判定が「%s」なら、終了コードは %i", (status, expected) => {
+    const enforcing = job(called, "sonarcloud").steps.at(-1);
+    const { status: code } = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-eo", "pipefail", "-c", enforcing?.run ?? "exit 99"],
+      {
+        env: { NODE_ENV: "test", PATH: "/usr/bin:/bin", GATE_STATUS: status, DASHBOARD_URL: "" },
+      },
+    );
+
+    expect(code).toBe(expected);
+  });
+
+  it("所見は、走査した PR か branch を指して取り、どちらでもない tag は走査の前に断る", () => {
+    const { steps } = job(called, "sonarcloud");
+    const fetching = steps.find(({ run }) => run?.endsWith("scripts/sonarcloud issues"));
+    const refusing = steps.findIndex(
+      ({ if: condition }) => condition === "github.ref_type == 'tag'",
+    );
+    const scanning = steps.findIndex(({ uses }) =>
+      uses?.startsWith("SonarSource/sonarqube-scan-action@"),
+    );
+
+    expect(fetching?.env?.["PR_NUMBER"]).toBe(`\${{ github.event.pull_request.number }}`);
+    expect(fetching?.env?.["BRANCH"]).toBe(`\${{ github.ref_name }}`);
+    expect(steps[refusing]?.run).toMatch(/\nexit 1\n$/);
+    expect(refusing).toBeLessThan(scanning);
+  });
+
+  it("走査は token があるときだけ動き、報告は走査を待つ", () => {
+    expect(job(called, "sonarcloud").if).toBe(
+      `\${{ needs.preflight.outputs.configured == 'true' }}`,
+    );
+    expect(job(called, "sonarcloud").needs).toBe("preflight");
+    expect(job(called, "sonarcloud-report").needs).toBe("sonarcloud");
   });
 
   it("未設定の案内だけをそのまま載せ、走査の結果は囲んで載せる", () => {

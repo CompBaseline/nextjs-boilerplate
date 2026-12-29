@@ -122,6 +122,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue("access-token");
+
+  return import("./campaigns");
+}
+
 describe("CAMPAIGN_PAGE_MAX", () => {
   it("契約が宣言するページ番号の上限をそのまま公開する", () => {
     expect(CAMPAIGN_PAGE_MAX).toBe(10000);
@@ -260,6 +269,19 @@ describe("suspendCampaign", () => {
       kindOf(() => suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key")),
     ).resolves.toBe(ErrorKind.NOT_FOUND);
   });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", SUSPEND_URL, suspended);
+    const lost = serveNoResponseOnce("post", SUSPEND_URL);
+
+    await fresh.suspendCampaign(SCREEN_PERSON, toCampaignId(CAMPAIGN_ID), "idempotency-key");
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+  });
 });
 
 describe("claimCampaignCoupon", () => {
@@ -307,6 +329,19 @@ describe("claimCampaignCoupon", () => {
         (error) => findAppError(error)?.kind,
       ),
     ).resolves.toBe(kind);
+  });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", CLAIMS_URL, wireCoupon);
+    const lost = serveNoResponseOnce("post", CLAIMS_URL);
+
+    await fresh.claimCampaignCoupon("WELCOME-2026", await recordedSend(KEY));
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe(KEY);
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe(KEY);
   });
 });
 

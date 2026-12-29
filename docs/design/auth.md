@@ -31,7 +31,7 @@ What the same asymmetry makes impossible is **verifying the session's contents i
 | The default Resolver (Authorization Code + PKCE, JWE sealing, RP-Initiated Logout) | `src/adapters/server/auth/default-session-resolver.ts` |
 | The development Resolver (sends the user to `/dev/session` instead of the IdP) | `src/adapters/server/auth/development-session-resolver.ts` |
 | Which Resolver is chosen | `src/adapters/server/auth/resolver.ts` |
-| Cookie names and attributes | `src/adapters/server/auth/session-cookie.ts` |
+| Cookie names and attributes | `src/adapters/server/auth/session-cookie.ts`. The name `auth_turn` is in `src/model/viewer.ts` |
 | The endpoints of the authentication round trip | `src/app/api/auth/{login,callback,logout}/route.ts` |
 | The login screen | `src/app/(auth)/login/page.tsx` → `src/features/auth/login-view.tsx` |
 | The development endpoints (screen, Server Action, authorization endpoint, direct-issue API) | `src/app/dev/session/` / `src/app/api/auth/test-session/route.dev.ts` |
@@ -46,7 +46,7 @@ What the same asymmetry makes impossible is **verifying the session's contents i
 
 **The value that stands for a person is not a credential.** `identifyPerson()` derives it from the issuer and the subject with a key made from `AUTH_SESSION_SECRET`. It is the same for the same person across sign-ins and reveals neither. A screen may hold it. The server always computes it from the session; a value sent by a screen can stop a write but never proves who is signed in.
 
-**Federation uses these two cookies.**
+**Federation uses these cookies.**
 
 <!-- sample:begin -->
 
@@ -58,8 +58,9 @@ For the optional local flow, see the browser binding under [Owned Sign-in and Fe
 | --- | --- | --- |
 | `auth_session` | `SessionRecord` sealed with JWE (`dir` / `A256GCM`) | The Access Token's `expires_in` (the ID Token's `exp` if absent) |
 | `auth_tx` | The temporary state of the authorization request (`state` / PKCE verifier / `nonce` / return destination) | 600 seconds. Deleted at the moment the callback takes it out |
+| `auth_turn` | A random value replaced at every sign-in and sign-out. The browser can read it; it does not say who is signed in | The same as `auth_session`. 600 seconds after a sign-out |
 
-Both have the attributes `httpOnly` / `sameSite: "lax"` / `path: "/"`, and `secure` depends on whether the scheme of `AUTH_REDIRECT_URI` is `https:`. It is not `strict` because then the cookie would not arrive on the redirect from the IdP and the callback could not complete. The key is `AUTH_SESSION_SECRET` passed through SHA-256 into 32 bytes, so no length constraint is imposed on the configuration side.
+`auth_session` and `auth_tx` have the attributes `httpOnly` / `sameSite: "lax"` / `path: "/"`; `auth_turn` has the same except `httpOnly`. For all three, `secure` depends on whether the scheme of `AUTH_REDIRECT_URI` is `https:`. It is not `strict` because then the cookie would not arrive on the redirect from the IdP and the callback could not complete. The key is `AUTH_SESSION_SECRET` passed through SHA-256 into 32 bytes, so no length constraint is imposed on the configuration side.
 
 **The session's lifetime equals the Access Token's lifetime.** The Resolver surface has no `refresh` — because there is no default implementation that would use it; if the IdP has refresh, it is completed inside `restore`. For an expired session `restore` returns `null`, indistinguishable from unauthenticated (a broken cookie is the same). If the caller could tell expiry, tampering and key rotation apart, that distinction would become a clue for an attacker.
 
@@ -103,7 +104,7 @@ sequenceDiagram
 
 **Every callback failure goes back to `/login`.** A `state` mismatch, a decryption failure, a `nonce` mismatch, an `azp` mismatch and an error returned by the IdP are all treated the same; the reason is not shown on screen and is only recorded. The one exception is a session larger than the browser can store: it is not a verification result, and signing in again the same way can fail the same way, so `/login` shows a notice that the sign-in could not be completed. The size is only recorded. What was missing (`code` / `state` / the temporary state) is recorded as booleans, and that is the only clue when a misconfiguration on the IdP side locks everyone out.
 
-Logout is accepted only by `POST /api/auth/logout`. `signOut()` **deletes its own cookie first**, then returns the IdP's end-session endpoint (Discovery's `end_session_endpoint` with `id_token_hint` attached). The Route Handler sends the user there with a 303. **What ends the session on the IdP side is not this response but the next navigation** — the IdP's session is held by a cookie in the user's browser, and a request made from the server does not carry it. Even when the destination cannot be built, the user is sent back to the top page. The local cookie is already gone, so the user has logged out.
+Logout is accepted only by `POST /api/auth/logout`. `signOut()` **deletes its own cookie and replaces `auth_turn` first**, then returns the IdP's end-session endpoint (Discovery's `end_session_endpoint` with `id_token_hint` attached). The Route Handler sends the user there with a 303. **What ends the session on the IdP side is not this response but the next navigation** — the IdP's session is held by a cookie in the user's browser, and a request made from the server does not carry it. Even when the destination cannot be built, the user is sent back to the top page. The local cookie is already gone, so the user has logged out.
 
 ## Where Protection Applies
 
@@ -171,7 +172,7 @@ The development IdP that `local` connects to (started by the backend's compose) 
 
 | Boundary | What stops it |
 | --- | --- |
-| **Browser** | The Access Token is not part of the `Session` type. Cookies are httpOnly. `SessionRecord` and `AUTH_SESSION_SECRET` are registered with taint, and rendering fails the moment one is passed to a Client Component. `/dev/session` has no field that reads back a pasted Access Token |
+| **Browser** | The Access Token is not part of the `Session` type. Cookies that carry credentials are httpOnly. `SessionRecord` and `AUTH_SESSION_SECRET` are registered with taint, and rendering fails the moment one is passed to a Client Component. `/dev/session` has no field that reads back a pasted Access Token |
 | **Logs and spans** | Fields named `authorization` / `cookie` / `password` / `token` are redacted uniformly (`REDACTED_FIELD_NAMES` in `src/logging/logger.ts`; the value's shape is not inspected). The callback records only booleans for what was missing and the `cause` string; tokens are not carried around |
 | **Outbound requests** | The Bearer is attached only to requests going to the same origin as `baseUrl` (`authorizationHeader` in `request.ts`). It is not attached to destinations that leave the connection target, such as absolute URLs returned by Discovery. Only an imported `getBearerToken` or `authorizeWrite` can be passed to a fetch endpoint; a captured value or a value carried around as an argument is rejected by lint |
 | **Third-party clients** | CORS for `/api/*` opens only to origins declared in `HTTP_ALLOWED_ORIGINS`, and pre-screening stops state-changing requests from undeclared origins with 403. Logout accepts only POST (if GET could clear it, an `<img src>` alone could log someone out) |
