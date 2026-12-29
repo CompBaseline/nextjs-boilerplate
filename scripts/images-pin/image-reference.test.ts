@@ -452,13 +452,16 @@ describe("unparsedLines", () => {
     expect(unparsedLines(source, target())).toEqual([line]);
   });
 
-  it.each(["with", "env"])("%s の下の uses を参照として数えない", (key) => {
-    write(".github/workflows/test.yaml", "");
+  it.each(["with", "env", "matrix", "outputs", "secrets"])(
+    "%s の下の uses を参照として数えない",
+    (key) => {
+      write(".github/workflows/test.yaml", "");
 
-    expect(
-      unparsedLines(`- uses: actions/a@v1\n  ${key}:\n    uses: docker://alpine\n`, target()),
-    ).toEqual([]);
-  });
+      expect(
+        unparsedLines(`- uses: actions/a@v1\n  ${key}:\n    uses: docker://alpine\n`, target()),
+      ).toEqual([]);
+    },
+  );
 
   it("uses: owner/repo@ref を取りこぼしとして報告しない", () => {
     write(".github/workflows/test.yaml", "");
