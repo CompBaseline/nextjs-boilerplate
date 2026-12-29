@@ -98,7 +98,6 @@ function settled(): Promise<void> {
 
 type Watched = Surface & { readonly ask: Mock<() => void>; readonly dismiss: Mock<() => void> };
 
-/** 頼まれたら閉じる面。 */
 function closing(store: OverlayHistoryStore, depth = 0): Watched {
   const surface: Watched = {
     depth,
@@ -109,7 +108,6 @@ function closing(store: OverlayHistoryStore, depth = 0): Watched {
   return surface;
 }
 
-/** 頼まれても閉じない面。 */
 function refusing(store: OverlayHistoryStore): Watched {
   const surface: Watched = {
     depth: 0,

@@ -68,7 +68,7 @@ function renderView(
   );
 }
 
-/** ルーターの代わり。画面の移動を transition で行い、描き終えた画面を知らせる。 */
+/** ルーターの代わり。画面の移動と送信の結果が、同じ描画で反映される条件を作る。 */
 function Screens({ children }: { children: ReactNode }) {
   const [isAway, setAway] = useState(false);
   const move = useCallback(() => startTransition(() => setAway((current) => !current)), []);
@@ -85,7 +85,7 @@ function Screens({ children }: { children: ReactNode }) {
   );
 }
 
-/** 画面を移る。確認が開いている間も、戻る操作は背面に塞がれない。 */
+/** 画面を移る。確認に塞がれた背面のボタンへ、直接 click を送る。 */
 function move() {
   fireEvent.click(screen.getByRole("button", { name: "画面を移る", hidden: true }));
 }

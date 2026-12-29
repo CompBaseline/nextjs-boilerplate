@@ -35,7 +35,13 @@ export type OverlayHistoryStore = {
   hide: (surface: Surface) => void;
   /** 閉じるよう頼まれた面が、答えを出したと知らせる。閉じていなければ、断ったものとする。 */
   answer: (surface: Surface) => void;
-  /** 描き終えた画面を知らせる。前と違えば、開いている面をすべて閉じる。同じ画面でも、描き直すたびに呼ぶ。 */
+  /**
+   * 描き終えた画面を知らせる。前と違えば、開いている面をすべて閉じる。同じ画面でも、描き直すたびに呼ぶ。
+   *
+   * @remarks
+   * 渡す文字列は、経路と検索条件を `?` でつないだものです。検索条件が空でも `?` を付けます。違う形を
+   * 渡すと、いまの URL と比べられず、離れた先から戻った面が、戻る操作で閉じられません。
+   */
   sync: (screen: string) => void;
   /** 画面を変えずに、いまの 1 件の URL を書き換える。 */
   rewrite: (url: URL) => void;
@@ -268,7 +274,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     settleAt(tag);
 
     if (tag === null || from === null || tag.pair !== from.pair) {
-      // 画面が替わらないうちに戻ってくると、面は開いたまま、積んだ 1 件の外に居る。
+      // 画面が替わらないうちに離れた先から戻ると、開いた面が、積んだ 1 件の上に居ないことがある。
       if (screenNow() === screen) {
         schedule();
       }

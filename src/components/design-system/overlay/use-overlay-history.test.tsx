@@ -45,7 +45,6 @@ function Nested({
   );
 }
 
-/** 失敗が届くたびに面を開く持ち主。 */
 function Owner({ failures }: { failures: number }) {
   const [open, setOpen] = useState(true);
   const [seen, setSeen] = useState(failures);
@@ -66,7 +65,6 @@ function Owner({ failures }: { failures: number }) {
   );
 }
 
-/** 画面の変化を、描き終えた後に store へ知らせる。 */
 function Screens({ children, path }: { children: ReactNode; path: string }) {
   useLayoutEffect(() => overlayHistoryStore.sync(`${path}?`), [path]);
 

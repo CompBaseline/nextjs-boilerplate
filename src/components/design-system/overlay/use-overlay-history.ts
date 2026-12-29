@@ -25,12 +25,12 @@ export type OverlayHistoryOptions = {
    */
   defaultOpen?: boolean;
   /**
-   * 開閉が変わったときに呼ぶ。
+   * 開閉を切り替えるよう求めるときに呼ぶ。制御する場合は、持ち主が `open` を変える。
    *
    * @remarks
-   * `isForced` が真なら、画面を離れたので断れません。送信中などで閉じるのを断る持ち主も、
-   * 開いている状態を下ろします。残すと、見えたままの画面では次に開こうとしても面が出ず、離れた画面では
-   * 戻ったときに開きます。
+   * `isForced` が真なら、画面を移ったときなどの、断れない求めです。面は閉じるので、送信中などで
+   * 閉じるのを断る持ち主も、開いている状態を下ろします。残すと、見えたままの画面では次に開こうとしても
+   * 面が出ず、離れた画面では戻ったときに開きます。
    */
   onOpenChange?: (open: boolean, isForced?: boolean) => void;
 };
@@ -63,7 +63,6 @@ export function useOverlayHistory({
   const surfaceRef = useRef<Surface | null>(null);
   const wasDismissedRef = useRef(false);
 
-  // 画面を離れて閉じた面は、持ち主が一度閉じるか、隠れた画面が戻るまで出さない。
   if (!requested && isDismissed) {
     setDismissed(false);
   }
@@ -93,7 +92,7 @@ export function useOverlayHistory({
   useEffect(() => overlayHistoryStore.listen(), []);
 
   // 隠れた画面が戻ると、もう一度走る。隠れている間は持ち主の開閉が 1 回の描画にまとまり、閉じてから
-  // 開き直したことに気づけない。
+  // 開き直したことに気づけないので、戻った画面が見える前に、閉じた印を下ろして持ち主の値に従う。
   useLayoutEffect(() => {
     if (wasDismissedRef.current) {
       wasDismissedRef.current = false;
