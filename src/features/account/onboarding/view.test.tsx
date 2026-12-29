@@ -4,7 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import {
@@ -89,7 +89,7 @@ function sentAt(index: number): FormData {
   const formData: unknown = registerAction.mock.calls[index]?.[0];
   if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
 
-  return openSent(formData);
+  return openSent(formData, [RETURN_URL_FIELD, "attempt", VIEWER_FIELD]);
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -311,6 +311,7 @@ describe("OnboardingView", () => {
   it("登録の応答を待つあいだは、段を動けなくする", async () => {
     const user = userEvent.setup();
     const { promise, resolve } = Promise.withResolvers<ProfileFormState>();
+    onTestFinished(() => resolve(failedActionState()));
 
     registerAction.mockReturnValueOnce(promise);
     renderView();
@@ -330,6 +331,7 @@ describe("OnboardingView", () => {
   it("競合の後に送り直した応答を待つあいだは、入力を修正してやり直せない", async () => {
     const user = userEvent.setup();
     const { promise, resolve } = Promise.withResolvers<ProfileFormState>();
+    onTestFinished(() => resolve(failedActionState()));
     const conflicted: ProfileFormState = failedActionState({
       formError: "すでに登録が済んでいます。",
       kind: ErrorKind.CONFLICT,
@@ -349,7 +351,7 @@ describe("OnboardingView", () => {
     expect(screen.getByRole("button", { name: "入力を修正してやり直す" })).toBeEnabled();
   });
 
-  it("送る前に止まった登録のあとは、戻って直した内容を同じ鍵で送る", async () => {
+  it("送る前に止まった登録のあとは、戻って直した内容を別の送信として送る", async () => {
     const user = userEvent.setup();
 
     registerAction.mockResolvedValueOnce(failedActionState({ formError: "送れませんでした。" }));
@@ -363,11 +365,9 @@ describe("OnboardingView", () => {
     await user.click(await screen.findByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
-    const [first, second]: FormData[] = registerAction.mock.calls.map(([, sent]) => sent);
-
-    expect(first?.get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
-    expect(second?.get(IDEMPOTENCY_KEY_FIELD)).toBe(first?.get(IDEMPOTENCY_KEY_FIELD));
-    expect(second?.get("street")).toBe(`${PROFILE.street}101`);
+    expect(sentAt(1).get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
+    expect(sentAt(1).get(IDEMPOTENCY_KEY_FIELD)).not.toBe(sentAt(0).get(IDEMPOTENCY_KEY_FIELD));
+    expect(sentAt(1).get("street")).toBe(`${PROFILE.street}101`);
   });
 
   it("結果が定まらない失敗の送り直しが分類の無い失敗になっても、段を止めたまま、同じ鍵と内容で送る", async () => {
@@ -395,7 +395,8 @@ describe("OnboardingView", () => {
 
     const [first, second, third] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
 
-    expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
+    expect(first?.map(([name]) => name)).not.toContain("prefecture");
+    expect(sentAt(0).get("prefecture")).toBe(PROFILE.prefecture);
     expect(second).toEqual(first);
     expect(third).toEqual(first);
   });
@@ -431,7 +432,8 @@ describe("OnboardingView", () => {
 
       const [first, second] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
 
-      expect(first).toContainEqual(["prefecture", PROFILE.prefecture]);
+      expect(first?.map(([name]) => name)).not.toContain("prefecture");
+      expect(sentAt(0).get("prefecture")).toBe(PROFILE.prefecture);
       expect(first).toContainEqual([IDEMPOTENCY_KEY_FIELD, expect.stringMatching(UUID)]);
       expect(second).toEqual(first);
     },

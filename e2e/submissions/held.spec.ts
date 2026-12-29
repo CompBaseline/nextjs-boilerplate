@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 
@@ -12,6 +12,7 @@ const INQUIRY_ID = "0195f0c2-0000-7000-9000-000000000001";
 const BODY = "前に送った本文です。";
 const CODE = "HELD-2030";
 const EMAIL = "held@example.com";
+const DELIVERED = "前の送信は届いていました";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
 
@@ -128,10 +129,15 @@ for (const screen of HELD_SCREENS) {
       const before = await backend.report();
       expect(before.completed).toHaveLength(0);
       expect(before.sent.length).toBeGreaterThan(0);
-      const stored = JSON.stringify(await heldItems(page));
-      expect(Object.keys(await heldItems(page))).toHaveLength(1);
-      for (const text of [...screen.texts, ...before.sent.map(({ key }) => key)]) {
-        expect(stored).not.toContain(text);
+      const stored = Object.entries(await heldItems(page));
+      expect(stored).toHaveLength(1);
+      for (const [heldKey, value] of stored) {
+        const { at, round, seal, v, ...others }: Record<string, unknown> = JSON.parse(value);
+        expect(others).toEqual({});
+        expect([typeof at, typeof round, typeof v]).toEqual(["number", "number", "number"]);
+        for (const text of [...screen.texts, ...before.sent.map(({ key }) => key)]) {
+          expect(`${heldKey} ${seal}`).not.toContain(text);
+        }
       }
 
       await backend.plan({});
@@ -241,17 +247,21 @@ for (const { situation, isReplaced } of [
     await page.route(
       "**/api/submissions/held/open",
       async (route) => {
-        const response = await route.fetch({ maxRetries: RESET_RETRIES });
-        tellAnswer(await response.text());
+        const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+        tellAnswer(fetched.then((answer) => answer.text()));
+        const response = await fetched;
         await released;
         await route.fulfill({ response });
       },
       { times: 1 },
     );
-    await page.goto(MESSAGE_SCREEN.path);
-    expect(await answered).toContain(BODY);
-    if (isReplaced) await signInAs("user", `${subject}-other`);
-    release();
+    try {
+      await page.goto(MESSAGE_SCREEN.path);
+      expect(await answered).toContain(BODY);
+      if (isReplaced) await signInAs("user", `${subject}-other`);
+    } finally {
+      release();
+    }
 
     if (isReplaced) {
       await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
@@ -278,12 +288,15 @@ for (const screen of [MESSAGE_SCREEN, REPLY_SCREEN]) {
         await released;
         await route.fallback();
       });
-      await page.goto(screen.path, { waitUntil: "commit" });
-      await expect.poll(() => heldCount).toBeGreaterThan(0);
-      const field = page.getByRole("textbox").filter({ visible: true }).last();
-      await field.fill("つながる前に打った本文です。");
-      await screen.send(page);
-      release();
+      try {
+        await page.goto(screen.path, { waitUntil: "commit" });
+        await expect.poll(() => heldCount).toBeGreaterThan(0);
+        const field = page.getByRole("textbox").filter({ visible: true }).last();
+        await field.fill("つながる前に打った本文です。");
+        await screen.send(page);
+      } finally {
+        release();
+      }
 
       await screen.seesRestored(page);
       expect((await backend.report()).sent).toHaveLength(1);
@@ -387,25 +400,86 @@ heldTest(
   },
 );
 
+for (const { situation, isReplaced } of [
+  { situation: "同じ人が戻ると、後から届いた成立を伝える", isReplaced: false },
+  { situation: "別の人に替わると、後から届いた成立を伝えず、控えは残る", isReplaced: true },
+]) {
+  heldTest(
+    `答えの来ない送信を残したまま、アプリの中で移り、${situation}`,
+    async ({ backend, context, held, signInAs, subject }) => {
+      await watchAppearance(context, [DELIVERED]);
+      const page = await held.open(MESSAGE_SCREEN);
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<number>();
+      const untilDelivered = await interceptAction(page, MESSAGE_SCREEN, async (route) => {
+        const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+        tellAnswer(fetched.then((answer) => answer.status()));
+        const response = await fetched;
+        await released;
+        await route.fulfill({ response });
+      });
+
+      try {
+        await MESSAGE_SCREEN.fill(page);
+        await MESSAGE_SCREEN.send(page);
+        expect(await answered).toBe(200);
+        expect((await backend.report()).completed).toHaveLength(1);
+
+        await page.locator('a[href="/products"]').filter({ visible: true }).first().click();
+        await expect(page).toHaveURL(/\/products$/);
+        if (isReplaced) await signInAs("user", `${subject}-other`);
+        await page.goBack();
+        if (isReplaced) {
+          await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
+        } else {
+          await MESSAGE_SCREEN.seesRestored(page);
+        }
+        expect(await appeared(page)).toEqual([]);
+      } finally {
+        release();
+      }
+      await untilDelivered();
+
+      if (isReplaced) {
+        expect(await appearedAfterSettling(page)).toEqual([]);
+        expect(Object.keys(await heldItems(page))).toHaveLength(1);
+      } else {
+        await expect(visibleText(page, new RegExp(DELIVERED))).toBeVisible();
+        await MESSAGE_SCREEN.seesCompleted(page);
+        await expect.poll(() => heldItems(page)).toEqual({});
+        await expect.poll(() => appeared(page)).toEqual([DELIVERED]);
+      }
+      const { sent, completed } = await backend.report();
+      expect(sent).toHaveLength(1);
+      expect(completed).toHaveLength(1);
+    },
+  );
+}
+
 heldTest(
-  "答えの来ない送信を残したまま、アプリの中で移って戻れ、後から届いた成立を伝える",
+  "送り直しが、同じキーの別の内容として断られても、結果は分からないままにし、控えとキーを残す",
   async ({ backend, held }) => {
     const page = await held.open(MESSAGE_SCREEN);
-    await backend.plan({ held: true });
-    await MESSAGE_SCREEN.fill(page);
-    await MESSAGE_SCREEN.send(page);
-    await expect.poll(async () => (await backend.report()).completed.length).toBe(1);
-
-    await page.locator('a[href="/products"]').filter({ visible: true }).first().click();
-    await expect(page).toHaveURL(/\/products$/);
-    await page.goBack();
+    await held.loseAnswer(page, MESSAGE_SCREEN);
+    await page.reload();
     await MESSAGE_SCREEN.seesRestored(page);
 
+    await backend.plan({ refuse: 422 });
+    await MESSAGE_SCREEN.send(page);
+    await expect.poll(async () => (await backend.report()).sent.length).toBeGreaterThan(1);
+    await expect(visibleButton(page, "送信")).toBeEnabled();
+    await seesUnknown(page);
+    await MESSAGE_SCREEN.seesRestored(page);
+    await expect(messageField(page)).not.toBeEditable();
+    expect(Object.keys(await heldItems(page))).toHaveLength(1);
+
     await backend.plan({});
-    await expect(visibleText(page, /前の送信は届いていました/)).toBeVisible();
+    await MESSAGE_SCREEN.send(page);
     await MESSAGE_SCREEN.seesCompleted(page);
-    await expect.poll(() => heldItems(page)).toEqual({});
-    expect((await backend.report()).completed).toHaveLength(1);
+
+    const { sent, completed } = await backend.report();
+    expect(completed).toHaveLength(1);
+    expect(new Set(sent.map((each) => JSON.stringify(each))).size).toBe(1);
   },
 );
 
@@ -529,9 +603,12 @@ function heldItems(page: Page): Promise<Record<string, string>> {
   );
 }
 
-async function watchAppearance(page: Page, texts: readonly string[]): Promise<void> {
-  await page.addInitScript(
-    ({ key, watched }) => {
+async function watchAppearance(
+  watched: Page | BrowserContext,
+  texts: readonly string[],
+): Promise<void> {
+  await watched.addInitScript(
+    ({ key, texts: sought }) => {
       const read = () => {
         const { seen, frames }: { seen: string[]; frames: number } = JSON.parse(
           localStorage.getItem(key) ?? '{"seen":[],"frames":0}',
@@ -540,7 +617,7 @@ async function watchAppearance(page: Page, texts: readonly string[]): Promise<vo
           ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
         ].filter((field) => field.checkVisibility());
         const shown = [document.body?.innerText ?? "", ...fields.map(({ value }) => value)];
-        const now = watched.filter(
+        const now = sought.filter(
           (text) => seen.includes(text) || shown.some((each) => each.includes(text)),
         );
 
@@ -550,7 +627,7 @@ async function watchAppearance(page: Page, texts: readonly string[]): Promise<vo
 
       requestAnimationFrame(read);
     },
-    { key: APPEARED_KEY, watched: texts },
+    { key: APPEARED_KEY, texts },
   );
 }
 

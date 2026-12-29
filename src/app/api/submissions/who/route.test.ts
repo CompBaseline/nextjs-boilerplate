@@ -23,6 +23,7 @@ describe("GET", () => {
     expect(response.status).toBe(204);
   });
 
+  // ----- 異常系 -----
   it.each(["person-2", undefined])("別の人なら 412 だけを返す: %s", async (person) => {
     identifyPerson.mockResolvedValue({ kind: "identified", reference: "person-1" });
 

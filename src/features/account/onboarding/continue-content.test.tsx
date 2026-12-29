@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import type { HeldPorts } from "@/components/held-desk";
 import { HeldPortsProvider } from "@/components/use-held-submission";
@@ -47,5 +48,6 @@ describe("RegistrationContinueContent", () => {
       "test-attempt",
     );
     expect(screen.getByText(/ログインを完了できませんでした/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

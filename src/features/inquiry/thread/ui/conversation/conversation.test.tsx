@@ -3,7 +3,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
@@ -119,7 +119,7 @@ function sentAt(index: number): FormData {
   const formData: unknown = sendInquiryMessageAction.mock.calls[index]?.[0];
   if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
 
-  return openSent(formData);
+  return openSent(formData, [VIEWER_FIELD]);
 }
 
 function renderIn(wrapper: typeof Tab) {
@@ -371,22 +371,20 @@ describe("InquiryConversation", () => {
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
-  it("送る前に止まった送信のあとは、書き直した本文を同じ鍵で飛ばす", async () => {
+  it("送る前に止まった送信のあとは、書き直した本文を別の送信として送る", async () => {
     sendInquiryMessageAction.mockResolvedValue(
       failedActionState({ formError: "送れませんでした。" }),
     );
-
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    renderIn(Tab);
 
     await send("在庫はいつ戻りますか。");
     await screen.findByText("送れませんでした。");
     await send("急ぎです。");
-    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    const [first, second]: FormData[] = sendInquiryMessageAction.mock.calls.map(([, sent]) => sent);
-    expect(first?.get("idempotencyKey")).toBeTruthy();
-    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(second?.get("body")).toBe("在庫はいつ戻りますか。急ぎです。");
+    expect(sentAt(1).get("idempotencyKey")).toBeTruthy();
+    expect(sentAt(1).get("idempotencyKey")).not.toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(1).get("body")).toBe("在庫はいつ戻りますか。急ぎです。");
   });
 
   it("結果が定まらない失敗の送り直しが送る前に止まっても、同じ鍵と本文を保つ", async () => {
@@ -395,21 +393,17 @@ describe("InquiryConversation", () => {
         failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
       )
       .mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
-
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    renderIn(Tab);
 
     await send("在庫はいつ戻りますか。");
     await screen.findByText("応答がありません");
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     await screen.findByText("送れませんでした。");
     await send("追記");
-    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
 
-    const [first, , third]: FormData[] = sendInquiryMessageAction.mock.calls.map(
-      ([, sent]) => sent,
-    );
-    expect(third?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(third?.get("body")).toBe("在庫はいつ戻りますか。");
+    expect(sentAt(2).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(2).get("body")).toBe("在庫はいつ戻りますか。");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
@@ -508,6 +502,7 @@ describe("InquiryConversation", () => {
 
   it("応答を待つあいだにもう一度送っても、増やさない", async () => {
     const answer = Promise.withResolvers<Awaited<ReturnType<typeof SendAction>>>();
+    onTestFinished(() => answer.resolve(succeededActionState(undefined)));
     sendInquiryMessageAction.mockReturnValue(answer.promise);
     renderIn(Tab);
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
@@ -549,6 +544,17 @@ describe("InquiryConversation", () => {
     await waitFor(() => expect(textarea).toHaveValue(""));
     expect(sentAt(0).get("body")).toBe("前に送った本文");
     expect(sentAt(0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
+  });
+
+  it("前の送信を確かめられないあいだは、本文を持つフォームが送られても送らない", async () => {
+    renderIn(tabWithEarlier({ kind: "withheld" }));
+    await screen.findByRole("button", { name: "もう一度確かめる" });
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+    fireEvent.change(textarea, { target: { value: "本文" } });
+
+    await act(async () => textarea.form?.requestSubmit());
+
+    expect(sendInquiryMessageAction).not.toHaveBeenCalled();
   });
 
   it("前の送信を確かめているあいだは、送信を受けない", async () => {

@@ -51,15 +51,16 @@ describe("POST", () => {
   });
 
   it("封の外の時刻と回数は、判断に渡さない", async () => {
-    await ask(ASKED);
-
-    expect(openHeld).toHaveBeenCalledExactlyOnceWith({
+    const named = {
       operation: "op",
-      target: null,
-      heldKey: MARK,
-      seal: MARK,
-      person: MARK,
-    });
+      target: "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+      heldKey: "held-key",
+      person: "person",
+    };
+
+    await ask({ ...named, value: { ...ASKED.value, seal: "seal" } });
+
+    expect(openHeld).toHaveBeenCalledExactlyOnceWith({ ...named, seal: "seal" });
   });
 
   it("64 KiB ちょうどの本文は受け取り、1 バイト超えたら 413 で断る", async () => {

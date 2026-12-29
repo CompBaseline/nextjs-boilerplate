@@ -270,7 +270,10 @@ describe("serveSubmissionBackend", () => {
 
     await backend.submit("k1", '{"a":1}');
 
-    expect((await backend.submit("k1", '{"a":2}')).status).toBe(422);
+    const refused = await backend.submit("k1", '{"a":2}');
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
     expect((await backend.report()).completed).toHaveLength(1);
   });
 

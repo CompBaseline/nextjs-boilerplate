@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { fn, mocked, userEvent, within } from "storybook/test";
 
-import { HeldPortsFixture } from "@/components/held-ports.fixture";
+import { HeldPortsFixture, heldKeyOf } from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 
@@ -13,7 +13,7 @@ import { AdminInquiryConversation } from "./conversation";
 const PERSON = "A".repeat(22);
 const SEAT = {
   person: PERSON,
-  heldKey: `held-submission:${PERSON}:${INQUIRY_REPLY_OPERATION}:${"B".repeat(22)}`,
+  heldKey: heldKeyOf(PERSON, INQUIRY_REPLY_OPERATION, ADMIN_INQUIRY_ID),
 };
 
 const meta = {

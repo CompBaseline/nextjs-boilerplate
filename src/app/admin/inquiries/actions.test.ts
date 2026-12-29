@@ -82,7 +82,7 @@ function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
   assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue({ role: SESSION_ROLE.admin });

@@ -259,11 +259,11 @@ async function submit(
 
   sent.push(submission);
   if (key === "") return writeJson(response, 400, REFUSAL);
-  if (plan.refuse !== undefined) return writeJson(response, plan.refuse, REFUSAL);
+  if (plan.refuse !== undefined) return writeJson(response, plan.refuse, refusalOf(plan.refuse));
 
   const earlier = completed.find((done) => done.key === key);
   if (earlier !== undefined && (earlier.operation !== operation || earlier.body !== body)) {
-    return writeJson(response, 422, REFUSAL);
+    return writeJson(response, 422, refusalOf(422));
   }
   if (earlier?.answer === null) return writeJson(response, 409, REFUSAL);
 
@@ -296,6 +296,16 @@ async function submit(
 const HELD_INTERVAL_MS = 20;
 
 const REFUSAL = { code: "REFUSED", message: "refused", details: [] };
+
+/**
+ * 断るときの本文を作る。422 は、同じキーが別の内容で届いたことを表す。
+ *
+ * @param status - 断る状態コード
+ * @returns 応答の本文
+ */
+function refusalOf(status: number): typeof REFUSAL {
+  return status === 422 ? { ...REFUSAL, code: "IDEMPOTENCY_KEY_REUSED" } : REFUSAL;
+}
 
 /**
  * 届いた要求を、中継できる形に読む。

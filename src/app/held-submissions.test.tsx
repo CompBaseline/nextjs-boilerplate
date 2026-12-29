@@ -58,7 +58,7 @@ function Screen({ index }: { readonly index: number }) {
 
 beforeEach(() => {
   sessionStorage.clear();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   usePathname.mockReturnValue("/");
   openHeld.mockResolvedValue({ kind: "withheld" });
   sweepHeld.mockImplementation((times) => Promise.resolve(times.map(() => false)));

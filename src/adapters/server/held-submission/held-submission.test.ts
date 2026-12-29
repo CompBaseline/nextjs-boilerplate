@@ -27,6 +27,7 @@ vi.mock("@/model/held-submission/operations", () => ({
   heldOperationRule: (operation: string) => {
     if (operation === "send") return { sender: "member", hasTarget: false };
     if (operation === "manage") return { sender: "admin", hasTarget: true };
+    if (operation === "manage-other") return { sender: "admin", hasTarget: true };
     if (operation === "join") return { sender: "registrant", hasTarget: false };
 
     return null;
@@ -197,42 +198,42 @@ describe("openHeld", () => {
   });
 
   // sample:begin
-  describe("登録の状態を取り直したとき", () => {
-    it.each(["ready", "registered"])("登録の状態が %s なら settled にする", async (status) => {
-      const asked = await askToJoin();
-      findRegistration.mockResolvedValue(status);
+  it.each(["ready", "registered"])("登録の状態が %s なら settled にする", async (status) => {
+    const asked = await askToJoin();
+    findRegistration.mockResolvedValue(status);
 
-      expect(await openHeld(asked)).toEqual({ kind: "settled" });
-    });
+    expect(await openHeld(asked)).toEqual({ kind: "settled" });
+  });
 
-    it("登録を終えて通常のログインになった同じ人にも settled と答える", async () => {
-      const asked = await askToJoin();
-      auth.identifyRegistrant.mockResolvedValue({ kind: "signed-out" });
-      signIn(PERSON);
-      findRegistration.mockResolvedValue("registered");
+  it("登録を終えて通常のログインになった同じ人にも settled と答える", async () => {
+    const asked = await askToJoin();
+    auth.identifyRegistrant.mockResolvedValue({ kind: "signed-out" });
+    signIn(PERSON);
+    findRegistration.mockResolvedValue("registered");
 
-      expect(await openHeld(asked)).toEqual({ kind: "settled" });
-    });
-
-    it("登録の状態がログインしていないと読めたら、人が違うものとして断る", async () => {
-      const asked = await askToJoin();
-      findRegistration.mockResolvedValue("unauthenticated");
-
-      expect(await openHeld(asked)).toEqual({ kind: "person-mismatch" });
-    });
-
-    it("登録の状態を取り直せなければ、期限を過ぎていても、その失敗を投げる", async () => {
-      const asked = await askToJoin();
-      const failure = new Error("取り直せません");
-      vi.setSystemTime(NOW + LIMIT_MS);
-      findRegistration.mockRejectedValue(failure);
-
-      await expect(openHeld(asked)).rejects.toBe(failure);
-    });
+    expect(await openHeld(asked)).toEqual({ kind: "settled" });
   });
   // sample:end
 
   // ----- 異常系 -----
+  // sample:begin
+  it("登録の状態がログインしていないと読めたら、人が違うものとして断る", async () => {
+    const asked = await askToJoin();
+    findRegistration.mockResolvedValue("unauthenticated");
+
+    expect(await openHeld(asked)).toEqual({ kind: "person-mismatch" });
+  });
+
+  it("登録の状態を取り直せなければ、期限を過ぎていても、その失敗を投げる", async () => {
+    const asked = await askToJoin();
+    const failure = new Error("取り直せません");
+    vi.setSystemTime(NOW + LIMIT_MS);
+    findRegistration.mockRejectedValue(failure);
+
+    await expect(openHeld(asked)).rejects.toBe(failure);
+  });
+  // sample:end
+
   it("登録の送信は、どのログインも無くなれば返さない", async () => {
     const asked = await askToJoin();
     auth.identifyRegistrant.mockResolvedValue({ kind: "signed-out" });
@@ -263,6 +264,7 @@ describe("openHeld", () => {
     const mine = await held(MANAGE);
     const plain = await held(SEND);
     const anotherTarget = await held({ ...MANAGE, target: "target-2" });
+    const anotherOperation = await held({ ...MANAGE, operation: "manage-other" });
     signIn(OTHER, SESSION_ROLE.admin);
     const others = await held({ ...MANAGE, person: OTHER });
     signIn(PERSON, SESSION_ROLE.admin);
@@ -274,6 +276,7 @@ describe("openHeld", () => {
         { ...mine, seal: others.seal },
         { ...mine, seal: plain.seal },
         { ...mine, seal: anotherTarget.seal },
+        { ...mine, seal: anotherOperation.seal },
         { ...mine, heldKey: anotherTarget.heldKey },
       ].map(openHeld),
     );
@@ -371,6 +374,18 @@ describe("checkHeld", () => {
     vi.setSystemTime(NOW + LIMIT_MS);
 
     expect(await checkHeld({ ...SENT, seal, ...change })).toEqual({ kind: "mismatched" });
+  });
+
+  it.each([
+    ["対象", { target: "target-2" }],
+    ["操作", { operation: "manage-other" }],
+  ])("%sだけが違う送信も、本人の同じキーの封であっても mismatched にする", async (_, change) => {
+    signIn(PERSON, SESSION_ROLE.admin);
+    const { seal } = (await sealed(MANAGE)).value;
+    const sent = { operation: "manage", target: "target-1", key: "key-1", seal };
+    expect((await checkHeld(sent)).kind).toBe("sendable");
+
+    expect(await checkHeld({ ...sent, ...change })).toEqual({ kind: "mismatched" });
   });
 
   it("封をした人と、いまの人が違えば mismatched にする", async () => {

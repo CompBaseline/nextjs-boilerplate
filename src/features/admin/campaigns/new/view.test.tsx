@@ -227,7 +227,7 @@ function sent(action: ReturnType<typeof sending>, index: number): FormData {
     throw new Error(`${index + 1} 回目の送信がありません`);
   }
 
-  return openSent(formData);
+  return openSent(formData, ["confirmed", VIEWER_FIELD]);
 }
 
 function summaryOf(dialog: HTMLElement): [string | null, string | null][] {
@@ -1049,7 +1049,7 @@ describe("AdminCampaignCreateView", () => {
     expect(codeField()).toBeEnabled();
   });
 
-  it("送る前に止まった送信のあとは、打ち直した内容を同じ冪等キーで送る", async () => {
+  it("送る前に止まった送信のあとは、打ち直した内容を別の送信として送る", async () => {
     const action = sending(failedActionState({ formError: FORM_ERROR }));
 
     renderView(action);
@@ -1063,7 +1063,8 @@ describe("AdminCampaignCreateView", () => {
     await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
 
     expect(sent(action, 1).get("code")).toBe("welcome-2027");
-    expect(sent(action, 1).get("idempotencyKey")).toBe(sent(action, 0).get("idempotencyKey"));
+    expect(sent(action, 1).get("idempotencyKey")).toBeTruthy();
+    expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
   });
 
   it("結果が定まらない失敗の送り直しが送る前に止まっても、欄を止めたまま同じ冪等キーと同じ値で送り直す", async () => {

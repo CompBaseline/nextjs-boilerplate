@@ -50,7 +50,7 @@ function formOf(body: string, key = KEY): FormData {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
 });
 

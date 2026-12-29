@@ -3,6 +3,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent as User } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
 
 import { HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { succeededActionState } from "@/model/action-state";
@@ -104,6 +105,12 @@ describe("OnboardingPageContent", () => {
 
       expect(screen.getByLabelText(label)).toHaveValue("");
     }
+  });
+
+  it("a11y 自動検査に違反しない", async () => {
+    const { container } = await renderContent();
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("受け取った戻り先と試行、送信を預ける場所の人を、送信へ載せる", async () => {

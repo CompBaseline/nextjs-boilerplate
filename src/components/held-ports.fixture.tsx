@@ -31,10 +31,30 @@ function newSeal(content: HeldContent): string {
  * 見本の封を付けて送られた物を、サーバーが検証に渡す形に開く。
  *
  * @param sent - 送られた `FormData`
- * @returns 封の内容と、封の外で送られた値を合わせた `FormData`
+ * @param outside - 封の外から読む項目の名前
+ * @returns 封の内容、冪等キー、`outside` の値だけを合わせた `FormData`
+ * @throws 見本の封が付いていないとき
  */
-export function openSent(sent: FormData): FormData {
-  return withHeldContent(sealed.get(readHeldSeal(sent)) ?? [], sent, [...sent.keys()]);
+export function openSent(sent: FormData, outside: readonly string[] = []): FormData {
+  const content = sealed.get(readHeldSeal(sent));
+  if (content === undefined) throw new Error("見本の封が付いていない送信です。");
+
+  return withHeldContent(content, sent, outside);
+}
+
+/**
+ * 見本の保存キーを作る。
+ *
+ * @param person - 画面を開いた人の照合値
+ * @param operation - 操作の名前
+ * @param target - 操作の対象。22 文字より長く、末尾が対象ごとに違う物
+ * @returns 保存キー
+ * @defaultValue `target` は対象が無いことを表す null
+ */
+export function heldKeyOf(person: string, operation: string, target: string | null = null): string {
+  const key = `held-submission:${person}:${operation}`;
+
+  return target === null ? key : `${key}:${target.slice(-22)}`;
 }
 
 /** 前の送信の見本。`opening` は、開ける頼みへの答え。`never` は、答えないこと。 */
@@ -82,9 +102,9 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
 
       return true;
     },
-    seal: ({ person, operation, content }) =>
+    seal: ({ person, operation, target, content }) =>
       Promise.resolve({
-        key: `held-submission:${person}:${operation}`,
+        key: heldKeyOf(person, operation, target),
         value: createHeldValue(0, newSeal(content)),
       }),
     open: () =>

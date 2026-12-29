@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { describe, expect, it } from "vitest";
 import {
   createHeldScreen,
@@ -114,6 +116,8 @@ const CONDITION_NAMES = Object.keys(CONDITIONS).filter(
 );
 const REVISION = 5;
 const PAIR = "pair";
+const MINE = "mine";
+const FRESH = "fresh";
 
 const cellsOf = (table: string) =>
   table
@@ -138,6 +142,50 @@ const rows = cellsOf(STEP_TABLE).map(([phase = "", event = "", condition = "", r
 }));
 const pairs = [...new Set(rows.map(({ phase, event }) => `${phase} | ${event}`))].map((pair) =>
   pair.split(" | "),
+);
+
+/** 出来事が、その状態の画面には起こらない組。古い画面から届いても、何も変えない。 */
+const NEVER_IN: Readonly<Record<string, readonly string[]>> = {
+  現れる: [
+    "未確認",
+    "無し",
+    "預けている",
+    "送っている",
+    "戻した",
+    "確かめられない",
+    "成立・片付け待ち",
+  ],
+  "押す:送る": ["休み"],
+  "押す:もう一度確かめる": [
+    "休み",
+    "未確認",
+    "無し",
+    "預けている",
+    "送っている",
+    "戻した",
+    "成立・片付け待ち",
+  ],
+  "押す:入力を修正してやり直す": [
+    "休み",
+    "未確認",
+    "無し",
+    "預けている",
+    "送っている",
+    "確かめられない",
+    "成立・片付け待ち",
+  ],
+  "保存の失敗:置く・回を増やす": [
+    "休み",
+    "未確認",
+    "無し",
+    "預けている",
+    "戻した",
+    "確かめられない",
+    "成立・片付け待ち",
+  ],
+};
+const neverPairs = Object.entries(NEVER_IN).flatMap(([event, phases]) =>
+  phases.map((phase) => [phase, event] as const),
 );
 
 const variedFor = (phase: string, event: string): readonly Condition[] => [
@@ -204,7 +252,7 @@ const eventAs = (name: string, scene: Scene, seal: string): HeldEvent => {
         isTold: scene.その成立 === "もう知らせた",
       };
     case "sealed":
-      return { type, revision, seal: "fresh" };
+      return { type, revision, seal: FRESH };
     case "seal-failed":
     case "press-send":
     case "press-recheck":
@@ -221,31 +269,31 @@ const eventAs = (name: string, scene: Scene, seal: string): HeldEvent => {
   }
 };
 
-const play = (phaseName: string, eventName: string, scene: Scene) => {
+const sceneOf = (phaseName: string, eventName: string, scene: Scene) => {
   const phase = PHASES[phaseName];
   if (phase === undefined) throw new Error(`知らない状態: ${phaseName}`);
   const handlesSeal = ["checking", "sending", "restored", "uncleared"].includes(phase);
-  const seal = "mine";
   const lastRound = scene.何回目の送信 === "初めて" ? 1 : 3;
   const screen: HeldScreen = {
     phase,
     revision: REVISION,
     pair: PAIR,
-    seal: handlesSeal ? seal : null,
+    seal: handlesSeal ? MINE : null,
     round: handlesSeal && scene.画面の回 !== "開け直して未設定" ? lastRound : 0,
     keepsContent: scene.戻した中身 === "ある",
   };
-  const [next, actions] = stepHeldScreen(screen, eventAs(eventName, scene, seal), {
+
+  return { screen, event: eventAs(eventName, scene, MINE), stored: storedAs(scene.保存値, MINE) };
+};
+
+const play = (phaseName: string, eventName: string, scene: Scene) => {
+  const { screen, event, stored } = sceneOf(phaseName, eventName, scene);
+
+  return stepHeldScreen(screen, event, {
     pair: PAIR,
-    stored: storedAs(scene.保存値, seal),
+    stored,
     slotFree: scene.順番 === "空き",
   });
-
-  return {
-    phase: next.phase,
-    isSameLook: next.revision === screen.revision && next.round === screen.round,
-    actions: actions.map(({ type }) => type),
-  };
 };
 
 const splitResult = (result: string) => {
@@ -265,7 +313,7 @@ const rereadRowOf = (stored: string) => {
   return splitResult(row);
 };
 
-const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
+const outcomeOf = (phaseName: string, eventName: string, scene: Scene) => {
   const matched = rows.filter(
     ({ phase, event, allowed }) =>
       phase === phaseName &&
@@ -278,20 +326,78 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
   }
 
   const { outcome, names } = splitResult(row.result);
-  if (outcome === "変えない") {
-    return { phase: PHASES[phaseName], isSameLook: true, actions: names };
-  }
-  if (outcome !== REREAD) {
-    return { phase: PHASES[outcome.replace("→ ", "")], isSameLook: false, actions: names };
-  }
+  if (outcome !== REREAD) return { outcome, names };
 
   const reread = rereadRowOf(scene.保存値);
 
-  return {
-    phase: PHASES[reread.outcome.replace("→ ", "")],
-    isSameLook: false,
-    actions: inTableOrder([...names, ...reread.names]),
+  return { outcome: reread.outcome, names: inTableOrder([...names, ...reread.names]) };
+};
+
+/** 表の「すること」に、入力から決まる封、回、番号を付ける。 */
+const actionOf = (name: string, eventName: string, scene: Scene): HeldAction => {
+  const { event, stored } = sceneOf("休み", eventName, scene);
+  const type = ACTIONS[name];
+  const storedSeal = "seal" in stored ? stored.seal : "";
+  const nextRound = "round" in stored ? stored.round + 1 : 0;
+
+  switch (type) {
+    case undefined:
+      throw new Error(`知らないこと: ${name}`);
+    case "request-seal":
+      return { type, revision: REVISION + 1 };
+    case "request-open":
+      return { type, revision: REVISION + 1, seal: storedSeal };
+    case "store":
+      return { type, seal: FRESH, round: 1 };
+    case "update-round":
+      return { type, seal: MINE, round: nextRound };
+    case "send":
+      return event.type === "sealed"
+        ? { type, seal: FRESH, round: 1 }
+        : { type, seal: MINE, round: nextRound };
+    case "remember-completed":
+    case "show-completed":
+    case "tell-completed":
+    case "remove-completed":
+    case "remove":
+      return { type, seal: eventName.startsWith("送信:") && "seal" in event ? event.seal : MINE };
+    default:
+      return { type };
+  }
+};
+
+const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
+  const { screen, event, stored } = sceneOf(phaseName, eventName, scene);
+  const { outcome, names } = outcomeOf(phaseName, eventName, scene);
+  const actions = names.map((name) => actionOf(name, eventName, scene));
+  if (outcome === "変えない") return [screen, actions];
+
+  const phase = PHASES[outcome.replace("→ ", "")];
+  const isSealed = event.type === "sealed";
+  const seals: Readonly<Record<string, string | null>> = {
+    checking: "seal" in stored ? stored.seal : null,
+    sending: isSealed ? FRESH : MINE,
+    restored: MINE,
+    uncleared: MINE,
   };
+  const resentRound = "round" in stored ? stored.round + 1 : 0;
+  const rounds: Readonly<Record<string, number>> = {
+    sending: isSealed ? 1 : resentRound,
+    restored: screen.round,
+  };
+  const isKept = screen.keepsContent && !names.includes("中身を捨てる");
+
+  return [
+    {
+      phase,
+      revision: REVISION + 1,
+      pair: PAIR,
+      seal: seals[phase ?? ""] ?? null,
+      round: rounds[phase ?? ""] ?? 0,
+      keepsContent: names.includes("中身を見せる") || isKept,
+    },
+    actions,
+  ];
 };
 
 const calmSurroundings: HeldSurroundings = {
@@ -318,27 +424,52 @@ describe("createHeldScreen", () => {
 
 describe("stepHeldScreen", () => {
   // ----- 正常系 -----
-  it("表は、8 つの状態と 20 の出来事を全部使う", () => {
-    expect(new Set(pairs.map(([phase]) => phase))).toEqual(new Set(Object.keys(PHASES)));
-    expect(new Set(pairs.map(([, event]) => event))).toEqual(new Set(Object.keys(EVENTS)));
+  it("表の組と、起こらない組を合わせると、8 つの状態と 20 の出来事のすべての組になる", () => {
+    const all = Object.keys(PHASES).flatMap((phase) =>
+      Object.keys(EVENTS).map((event) => `${phase} | ${event}`),
+    );
+    const listed = [...pairs, ...neverPairs].map((pair) => pair.join(" | "));
+
+    expect(listed.toSorted()).toEqual(all.toSorted());
+  });
+
+  it("表の行は、どれもどこかの場面に当たり、知らない条件を使わない", () => {
+    const unused = rows.filter(({ phase, event, allowed }) => {
+      const isKnown = [...allowed].every(([name, values]) =>
+        CONDITION_NAMES.some(
+          (known) => known === name && values.every((value) => CONDITIONS[known].includes(value)),
+        ),
+      );
+      const isUsed = scenesOf(variedFor(phase, event)).some((scene) =>
+        CONDITION_NAMES.every((name) => allowed.get(name)?.includes(scene[name]) ?? true),
+      );
+
+      return !isKnown || !isUsed;
+    });
+
+    expect(unused).toEqual([]);
+    expect(rereadRows.size).toBe(cellsOf(REREAD_TABLE).length);
   });
 
   it.each(pairs)(
     "「%s」で「%s」を受けると、条件ごとに表の行のとおりに進む",
     (phase = "", event = "") => {
-      const scenes = scenesOf(variedFor(phase, event));
-
-      const differing = scenes.flatMap((scene) => {
-        const { actions, ...expected } = expectedOf(phase, event, scene);
-        const wanted = { ...expected, actions: actions.map((name) => ACTIONS[name]) };
+      const differing = scenesOf(variedFor(phase, event)).flatMap((scene) => {
+        const wanted = expectedOf(phase, event, scene);
         const got = play(phase, event, scene);
 
-        return JSON.stringify(got) === JSON.stringify(wanted) ? [] : [{ scene, got, wanted }];
+        return isDeepStrictEqual(got, wanted) ? [] : [{ scene, got, wanted }];
       });
 
       expect(differing.slice(0, 3)).toEqual([]);
     },
   );
+
+  it.each(neverPairs)("「%s」には起こらない「%s」を受けても、何も変えない", (phase, event) => {
+    for (const scene of scenesOf(variedFor(phase, event))) {
+      expect(play(phase, event, scene)).toEqual([sceneOf(phase, event, scene).screen, []]);
+    }
+  });
 
   it("送るたびに、同じ封の回を保存値から 1 つ進め、保存してから送る", () => {
     const [next, actions] = stepHeldScreen(
@@ -379,7 +510,7 @@ describe("stepHeldScreen", () => {
     );
 
     expect(next).toMatchObject({ phase: "checking", pair: PAIR, seal: "mine" });
-    expect(actions).toEqual([{ type: "request-open", revision: next.revision, seal: "mine" }]);
+    expect(actions).toEqual([{ type: "request-open", revision: 1, seal: "mine" }]);
   });
 
   it("前の人が送った物の成立は、いまの人に知らせず、覚えるだけにする", () => {
@@ -429,7 +560,7 @@ describe("stepHeldScreen", () => {
     expect(next).toMatchObject({ phase: "checking", seal: "theirs", keepsContent: false });
     expect(actions).toEqual([
       { type: "drop-notice" },
-      { type: "request-open", revision: next.revision, seal: "theirs" },
+      { type: "request-open", revision: REVISION + 1, seal: "theirs" },
     ]);
   });
 

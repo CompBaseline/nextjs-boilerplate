@@ -12,6 +12,7 @@ import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import {
   type HeldFixture,
   HeldPortsFixture,
+  heldKeyOf,
   openedHeld,
   openSent,
 } from "@/components/held-ports.fixture";
@@ -48,7 +49,7 @@ const PERSON = "p".repeat(22);
 /** 送信を預ける場所と、見本のタブ。 */
 const SEAT: HeldSeat = {
   person: PERSON,
-  heldKey: `held-submission:${PERSON}:inquiry-reply`,
+  heldKey: heldKeyOf(PERSON, "inquiry-reply", ADMIN_INQUIRY_ID),
 };
 
 /** 控えを持たないタブで描く。 */
@@ -79,7 +80,7 @@ function sentAt(index: number): FormData {
   const formData = replyAction.mock.calls[index]?.[0];
   if (formData === undefined) throw new Error(`${index} 番目の回答がありません。`);
 
-  return openSent(formData);
+  return openSent(formData, [VIEWER_FIELD, "inquiryId"]);
 }
 
 /** 回答欄へ本文を入れて送る。 */
@@ -299,62 +300,37 @@ describe("AdminInquiryConversation", () => {
     expect(screen.getByLabelText("回答")).toHaveValue("承知しました。");
   });
 
-  it("送る前に止まった回答のあとは、書き直した本文を同じ鍵で飛ばす", async () => {
-    const user = userEvent.setup();
-    const action = vi.fn<AdminInquiryReplyAction>(async () =>
-      failedActionState({ formError: "送れませんでした。" }),
-    );
+  it("送る前に止まった回答のあとは、書き直した本文を別の送信として送る", async () => {
+    replyAction.mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
+    renderIn(Tab);
 
-    render(
-      <AdminInquiryConversation
-        history={ADMIN_INQUIRY_HISTORY}
-        inquiryId={ADMIN_INQUIRY_ID}
-        replyAction={action}
-      />,
-    );
-    await user.type(screen.getByLabelText("回答"), "承知しました。");
-    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await reply("承知しました。");
     await screen.findByText("送れませんでした。");
-    await user.type(screen.getByLabelText("回答"), "追記");
-    await user.click(screen.getByRole("button", { name: "回答する" }));
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+    await reply("追記");
+    await waitFor(() => expect(replyAction).toHaveBeenCalledTimes(2));
 
-    const [first, second] = action.mock.calls.map(([, sent]) => sent);
-
-    expect(first?.get("idempotencyKey")).toMatch(UUID);
-    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(second?.get("body")).toBe("承知しました。追記");
+    expect(sentAt(1).get("idempotencyKey")).toMatch(UUID);
+    expect(sentAt(1).get("idempotencyKey")).not.toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(1).get("body")).toBe("承知しました。追記");
   });
 
   it("結果が定まらない失敗の送り直しが送る前に止まっても、同じ鍵と本文を保つ", async () => {
-    const user = userEvent.setup();
-    const action = vi.fn<AdminInquiryReplyAction>(async () =>
-      failedActionState({ formError: "送れませんでした。" }),
-    );
+    replyAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
+    renderIn(Tab);
 
-    action.mockResolvedValueOnce(
-      failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
-    );
-    render(
-      <AdminInquiryConversation
-        history={ADMIN_INQUIRY_HISTORY}
-        inquiryId={ADMIN_INQUIRY_ID}
-        replyAction={action}
-      />,
-    );
-    await user.type(screen.getByLabelText("回答"), "承知しました。");
-    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await reply("承知しました。");
     await screen.findByText("応答がありません");
-    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await userEvent.click(screen.getByRole("button", { name: "回答する" }));
     await screen.findByText("送れませんでした。");
-    await user.type(screen.getByLabelText("回答"), "追記");
-    await user.click(screen.getByRole("button", { name: "回答する" }));
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+    await reply("追記");
+    await waitFor(() => expect(replyAction).toHaveBeenCalledTimes(3));
 
-    const [first, , third] = action.mock.calls.map(([, sent]) => sent);
-
-    expect(third?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(third?.get("body")).toBe("承知しました。");
+    expect(sentAt(2).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(2).get("body")).toBe("承知しました。");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
@@ -386,13 +362,14 @@ describe("AdminInquiryConversation", () => {
     await user.click(screen.getByRole("button", { name: "回答する" }));
     await waitFor(() => expect(conflictingAction).toHaveBeenCalledTimes(2));
 
-    const [first, second] = conflictingAction.mock.calls.map(([formData]) => [
-      ...formData.entries(),
-    ]);
+    const [first = new FormData(), second = new FormData()] = conflictingAction.mock.calls.map(
+      ([formData]) => formData,
+    );
 
-    expect(first).toContainEqual(["body", "承知しました。"]);
-    expect(first).toContainEqual(["idempotencyKey", expect.stringMatching(UUID)]);
-    expect(second).toEqual(first);
+    expect(first.has("body")).toBe(false);
+    expect(first.get("idempotencyKey")).toMatch(UUID);
+    expect(openSent(first).get("body")).toBe("承知しました。");
+    expect([...second.entries()]).toEqual([...first.entries()]);
   });
 
   it("全体の文言が無い失敗では、失敗の枠を出さない", async () => {
@@ -443,6 +420,7 @@ describe("AdminInquiryConversation", () => {
 
   it("応答を待つあいだにもう一度送っても、増やさない", async () => {
     const answer = Promise.withResolvers<Awaited<ReturnType<AdminInquiryReplyAction>>>();
+    onTestFinished(() => answer.resolve(succeededActionState(undefined)));
     replyAction.mockReturnValue(answer.promise);
     renderIn(Tab);
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
@@ -484,6 +462,30 @@ describe("AdminInquiryConversation", () => {
     await waitFor(() => expect(textarea).toHaveValue(""));
     expect(sentAt(0).get("body")).toBe("前に送った本文");
     expect(sentAt(0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
+  });
+
+  it("ほかの問い合わせへの回答が残っていても、この問い合わせの回答欄には戻さない", async () => {
+    const heldKey = heldKeyOf(PERSON, "inquiry-reply", OTHER_INQUIRY_ID);
+    const opening = openedHeld([["body", "ほかの問い合わせへの本文"]]);
+    renderIn(({ children }) => (
+      <HeldPortsFixture earlier={{ heldKey, opening }}>{children}</HeldPortsFixture>
+    ));
+
+    await reply("承知しました。");
+    await waitFor(() => expect(replyAction).toHaveBeenCalledOnce());
+
+    expect(sentAt(0).get("body")).toBe("承知しました。");
+  });
+
+  it("前の送信を確かめられないあいだは、本文を持つフォームが送られても送らない", async () => {
+    renderIn(tabWithEarlier({ kind: "withheld" }));
+    await screen.findByRole("button", { name: "もう一度確かめる" });
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
+    fireEvent.change(textarea, { target: { value: "本文" } });
+
+    await act(async () => textarea.form?.requestSubmit());
+
+    expect(replyAction).not.toHaveBeenCalled();
   });
 
   it("前の送信を確かめているあいだは、送信を受けない", async () => {

@@ -3,7 +3,12 @@ import Link from "next/link";
 import type { ReactElement } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
-import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  heldKeyOf,
+  openedHeld,
+} from "@/components/held-ports.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -22,7 +27,7 @@ import { AdminInquiryDetailView } from "./view";
 const PERSON = "A".repeat(22);
 const SEAT = {
   person: PERSON,
-  heldKey: `held-submission:${PERSON}:${INQUIRY_REPLY_OPERATION}:${"B".repeat(22)}`,
+  heldKey: heldKeyOf(PERSON, INQUIRY_REPLY_OPERATION, ADMIN_INQUIRY_ID),
 };
 
 /** 前の回答が残ったタブで開いた姿にする。 */
