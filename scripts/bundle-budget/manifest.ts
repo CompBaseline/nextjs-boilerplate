@@ -189,6 +189,33 @@ export function unionByRoute(entries: readonly RouteChunks[]): RouteChunks[] {
 }
 
 /**
+ * 量を測れない理由を集める。
+ *
+ * @remarks
+ * 名指しされた資材が成果物に無い route と、初期 JS を 1 つも引けない route は、どちらも 0 byte に
+ * 見えて上限を通ります。成果物の形か綴りが変わった印なので、量の判定に入れません。
+ *
+ * @param byRoute - 公開 route ごとの資材。
+ * @param exists - 成果物ディレクトリからの相対パスに、資材があるか
+ * @returns 理由。空なら測れる
+ */
+export function unmeasurable(
+  byRoute: readonly RouteChunks[],
+  exists: (chunk: string) => boolean,
+): string[] {
+  const named = new Set(
+    byRoute.flatMap(({ initial, deferred, css }) => [...initial, ...deferred, ...css]),
+  );
+
+  return [
+    ...byRoute
+      .filter(({ initial }) => initial.length === 0)
+      .map(({ route }) => `${route} の初期 JS を 1 つも引けません`),
+    ...[...named].filter((chunk) => !exists(chunk)).map((chunk) => `${chunk} が成果物にありません`),
+  ];
+}
+
+/**
  * 2 つ以上の route が初期で読む chunk。
  *
  * @remarks

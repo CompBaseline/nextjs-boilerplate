@@ -7,6 +7,7 @@ import {
   sharedChunks,
   statsChunks,
   unionByRoute,
+  unmeasurable,
 } from "./manifest";
 
 describe("initialChunks", () => {
@@ -207,5 +208,49 @@ describe("sharedChunks", () => {
 
   it("route が 1 つも無ければ空を返す", () => {
     expect([...sharedChunks([])]).toEqual([]);
+  });
+});
+
+describe("unmeasurable", () => {
+  const measurable = {
+    route: "/",
+    initial: ["static/chunks/a.js"],
+    deferred: ["static/chunks/b.js"],
+    css: ["static/chunks/c.css"],
+  };
+
+  // ----- 正常系 -----
+  it("名指しされた資材がすべてあり、どの route も初期 JS を持てば、理由は無い", () => {
+    expect(unmeasurable([measurable], () => true)).toEqual([]);
+  });
+
+  it("CSS と遅延 JS を持たない route は測れる", () => {
+    expect(unmeasurable([{ ...measurable, deferred: [], css: [] }], () => true)).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it.each(["static/chunks/a.js", "static/chunks/b.js", "static/chunks/c.css"])(
+    "名指しされた %s が無ければ、その名前を挙げる",
+    (absent) => {
+      expect(unmeasurable([measurable], (chunk) => chunk !== absent)).toEqual([
+        `${absent} が成果物にありません`,
+      ]);
+    },
+  );
+
+  it("複数の route が同じ資材を名指ししても、1 度だけ挙げる", () => {
+    const other = { ...measurable, route: "/about" };
+
+    expect(unmeasurable([measurable, other], (chunk) => !chunk.endsWith("a.js"))).toEqual([
+      "static/chunks/a.js が成果物にありません",
+    ]);
+  });
+
+  it("初期 JS を 1 つも引けない route を挙げる", () => {
+    const empty = { ...measurable, route: "/about", initial: [] };
+
+    expect(unmeasurable([measurable, empty], () => true)).toEqual([
+      "/about の初期 JS を 1 つも引けません",
+    ]);
   });
 });
