@@ -179,6 +179,10 @@ jobs:
               echo "title=## ✅ Accessibility: PASS (inputs unchanged, axe skipped)" >> "$GITHUB_OUTPUT"
             else
               echo "title=## ✅ Accessibility: PASS (axe on every story)" >> "$GITHUB_OUTPUT"
+            fi
+
+            # Only a log that says axe ran is worth recording; a log without the marker is not.
+            if grep -qx 'vrt-gate: run' /tmp/a11y-full.log; then
               echo "ran=true" >> "$GITHUB_OUTPUT"
             fi
           else

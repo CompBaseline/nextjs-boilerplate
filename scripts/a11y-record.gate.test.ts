@@ -25,9 +25,13 @@ function check(marker: string, status: number): Record<string, string> {
   const output = join(room, "output");
 
   writeFileSync(output, "");
-  writeFileSync(join(room, "make"), `#!/bin/bash\necho '${marker}'\nexit ${status}\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(room, "make"),
+    `#!/bin/bash\necho "$*" > '${join(room, "asked")}'\necho '${marker}'\nexit ${status}\n`,
+    {
+      mode: 0o755,
+    },
+  );
   const script = steps.find(({ id }) => id === "a11y")?.run ?? "exit 99";
   const { status: code } = spawnSync(
     "bash",
@@ -48,6 +52,19 @@ function check(marker: string, status: number): Record<string, string> {
 describe("CI の a11y が通った入力の記録", () => {
   it("検査が走って通ったときだけ、走ったと答える", () => {
     expect(check("vrt-gate: run", 0)).toMatchObject({ status: "success", ran: "true" });
+  });
+
+  it("対象を狭める引数を渡さない", () => {
+    check("vrt-gate: run", 0);
+
+    expect(readFileSync(join(room, "asked"), "utf8")).toBe("a11y VRT_ARGS=--workers=100%\n");
+  });
+
+  it("走ったかをログから読めない緑は、走ったと答えない", () => {
+    const outputs = check("", 0);
+
+    expect(outputs).toMatchObject({ status: "success" });
+    expect(outputs).not.toHaveProperty("ran");
   });
 
   it("検査を省いた緑は、走ったと答えない", () => {

@@ -212,28 +212,34 @@ describe("make から渡す値", () => {
 
   describe.each(["vrt", "a11y"])("%s が通った入力の記録", (target) => {
     const recorded = (...args: readonly string[]) => {
-      const file = join(room, "tmp", target, "verified-inputs.sha256");
+      let passed = true;
 
       try {
         run(target, "VRT_RUN=", ...args);
       } catch {
-        // 落ちた実行も、記録の有無だけを見る。
+        passed = false;
       }
 
-      return existsSync(file);
+      return {
+        passed,
+        written: existsSync(join(room, "tmp", target, "verified-inputs.sha256")),
+      };
     };
 
     it("全数を検査して通れば、記録する", () => {
-      expect(recorded("GATE=run")).toBe(true);
+      expect(recorded("GATE=run")).toEqual({ passed: true, written: true });
     });
 
     it.each([
       ["VRT_ONLY で絞った", ["GATE=run", "VRT_ONLY=a"]],
       ["VRT_ARGS を付けた", ["GATE=run", "VRT_ARGS=--grep Button"]],
       ["検査を省いた", ["GATE=skip"]],
-      ["検査が落ちた", ["GATE=run", "TEST_STATUS=1"]],
-    ])("%s実行は、記録しない", (_, args) => {
-      expect(recorded(...args)).toBe(false);
+    ])("%s実行は、通っても記録しない", (_, args) => {
+      expect(recorded(...args)).toEqual({ passed: true, written: false });
+    });
+
+    it("検査が落ちれば、make も落ち、記録しない", () => {
+      expect(recorded("GATE=run", "TEST_STATUS=1")).toEqual({ passed: false, written: false });
     });
 
     it("CI が呼ぶ入口は、記録だけを書く", () => {
@@ -242,6 +248,13 @@ describe("make から渡す値", () => {
       expect(calls.map(({ args }) => args)).toEqual([["exec", "tsx", "scripts/vrt", "inputs"]]);
       expect(existsSync(join(room, "tmp", target, "verified-inputs.sha256"))).toBe(true);
     });
+  });
+
+  it("割った vrt は、比較が通っても自分では記録しない", () => {
+    const calls = run("vrt", "VRT_RUN=", "VRT_SHARD=1/2", "GATE=run");
+
+    expect(calls.some(({ args }) => args[0] === "test")).toBe(true);
+    expect(existsSync(join(room, "tmp/vrt/verified-inputs.sha256"))).toBe(false);
   });
 
   it("a11y は VRT_ONLY があれば、省けるかを訊かずに検査する", () => {
