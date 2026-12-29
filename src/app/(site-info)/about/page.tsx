@@ -6,6 +6,7 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { LeaveProbe } from "@/features/site-info/about/leave-probe";
 import { AboutView } from "@/features/site-info/about/view";
 
 export const metadata: Metadata = {
@@ -32,6 +33,7 @@ export default function AboutPage() {
         </div>
       </PageHeader>
       <AboutView />
+      <LeaveProbe />
     </ContentContainer>
   );
 }
