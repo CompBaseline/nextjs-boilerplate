@@ -147,7 +147,7 @@ jobs:
       - name: Hand the notice to the commenting job
         id: handover
         if: steps.token.outputs.configured == 'false' && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sonarcloud-comment-${{ github.run_attempt }}
           path: /tmp/sonarcloud-summary.md
@@ -218,7 +218,7 @@ jobs:
           persist-credentials: false
 
       - name: Run the SonarCloud scan
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -291,7 +291,7 @@ jobs:
       - name: Upload the SonarCloud report
         id: upload
         if: ${{ always() && (success() || hashFiles('sonarcloud.sarif') != '') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sonarcloud-${{ github.run_attempt }}
           path: |
@@ -390,7 +390,7 @@ jobs:
           path: reports
 
       - name: Upload the SonarCloud SARIF to code scanning
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: reports/sonarcloud.sarif
           category: sonarcloud
