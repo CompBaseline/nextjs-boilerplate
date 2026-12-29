@@ -24,6 +24,7 @@ const meta = {
     action: () => Promise.resolve(),
     bodyError: null,
     fill: null,
+    formProps: { autoComplete: undefined, onInput: () => undefined },
     isBlocked: false,
     outcomeOpen: false,
     pending: false,

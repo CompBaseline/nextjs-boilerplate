@@ -72,6 +72,12 @@ export type HeldSubmissionOptions<T, TField extends string> = {
   readonly deliver: HeldDeliver<T, TField>;
 };
 
+/** 欄を持つ form に渡す props。 */
+export type HeldFormProps = {
+  readonly autoComplete: "off" | undefined;
+  readonly onInput: () => void;
+};
+
 /** {@link useHeldSubmission} が返すもの。 */
 export type HeldSubmission<T, TField extends string> = {
   /** 直前の送信の結果。 */
@@ -86,6 +92,8 @@ export type HeldSubmission<T, TField extends string> = {
   readonly isUnverifiable: boolean;
   /** 欄に入れる中身。別の値になったら欄へ入れる。まだ何も指していなければ null。 */
   readonly fill: HeldFill | null;
+  /** 画面を離れるときに捨てた中身を、ブラウザーが欄へ書き戻さないようにする props。欄を持つ form に渡す。 */
+  readonly formProps: HeldFormProps;
   /** 前に送った物が成立していたと分かった回数。 */
   readonly earlierCompletions: number;
   /** 送る。終わるまで解決しない。 */
@@ -148,6 +156,9 @@ export function useHeldSubmission<T, TField extends string = string>({
   useEffect(() => subscribeSwept((key) => void desk.sweep(key)), [desk, subscribeSwept]);
 
   const { phase, revision, outcomeOpen, state, fill, earlierCompletions } = view;
+  const formProps = useStoppedRestoring(
+    phase === "sending" || phase === "restored" || (fill !== null && fill.content !== null),
+  );
 
   return {
     state,
@@ -156,6 +167,7 @@ export function useHeldSubmission<T, TField extends string = string>({
     isChecking: phase === "checking",
     isUnverifiable: phase === "unverifiable",
     fill,
+    formProps,
     earlierCompletions,
     send: useCallback(
       (content, signals) => desk.send(content, revision, deliver, signals),
@@ -163,6 +175,28 @@ export function useHeldSubmission<T, TField extends string = string>({
     ),
     recheck: useCallback(() => void desk.recheck(revision), [desk, revision]),
     revise: useCallback(() => void desk.revise(revision), [desk, revision]),
+  };
+}
+
+/**
+ * 離れるときに捨てる中身を持った欄を、ブラウザーの復元から外す。
+ *
+ * @remarks
+ * 捨てた後も外したままにし、次に打たれたら戻します。ブラウザーが欄を覚えるのは、離れた後かもしれないためです。
+ *
+ * @param holdsContent - 離れるときに捨てる中身を、いま持っているか
+ * @returns 欄を持つ form に渡す props
+ */
+function useStoppedRestoring(holdsContent: boolean): HeldFormProps {
+  const [isStopped, setIsStopped] = useState(holdsContent);
+
+  if (holdsContent && !isStopped) setIsStopped(true);
+
+  return {
+    autoComplete: isStopped ? "off" : undefined,
+    onInput: useCallback(() => {
+      if (!holdsContent) setIsStopped(false);
+    }, [holdsContent]),
   };
 }
 

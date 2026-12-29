@@ -7,6 +7,7 @@ import { Label } from "@/components/design-system/form/label/label";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import type { HeldFill } from "@/components/held-desk";
 import { useEmptyGuard } from "@/components/use-empty-guard";
+import type { HeldFormProps } from "@/components/use-held-submission";
 import { useHeldText } from "@/components/use-held-text";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { EMPTY_BODY_MESSAGE, type InquiryMessageActionState } from "../../../form-state";
@@ -21,6 +22,8 @@ export type InquiryComposerProps = {
   bodyError: string | null;
   /** 欄に入れる中身。別の値になったら入れる。 */
   fill: HeldFill | null;
+  /** 欄の復元を止める props。 */
+  formProps: HeldFormProps;
   /** 送信中か。 */
   pending: boolean;
   /** 送信を受けられないか。送信中も含む。true のあいだ本文を書き換えさせない。 */
@@ -59,6 +62,7 @@ export function InquiryComposer({
   state,
   bodyError,
   fill,
+  formProps,
   pending,
   isBlocked,
   outcomeOpen,
@@ -117,7 +121,7 @@ export function InquiryComposer({
   );
 
   return (
-    <form action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
+    <form {...formProps} action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
       <Label className="sr-only" htmlFor={INQUIRY_BODY_FIELD}>
         {LABEL}
       </Label>

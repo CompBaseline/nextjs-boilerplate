@@ -123,6 +123,8 @@ export function AdminCampaignCreateView({
     else values.replace(campaignValuesOf(fill.content));
   }
 
+  if (confirming && held.isUnverifiable) setConfirming(false);
+
   // 結果が返った描画の中で閉じる。effect にすると、閉じる前の描画が一度挟まり、欄に誤りが
   // 出ているのに確認が開いたまま見える。
   if (resultIsNew && closesConfirmation(result)) {
@@ -191,48 +193,50 @@ export function AdminCampaignCreateView({
         />
       )}
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
-      <fieldset className="grid gap-8" disabled={isBlocked || outcomeOpen}>
-        <div className="sm:max-w-md">
-          <AdminTextField
-            controlId={`${idPrefix}code`}
-            description="利用者が受け取るときに打つコードです。前後の空白を除き、大文字に揃えて保存します。"
-            label={CAMPAIGN_FIELD_LABELS.code}
-            name={CAMPAIGN_FORM_NAMES.code}
-            onLeave={leaveCode}
-            onValueChange={changeCode}
-            required={true}
-            type="text"
-            value={own.code}
-            {...(messages.code === undefined ? {} : { message: messages.code })}
+      <form {...held.formProps}>
+        <fieldset className="grid gap-8" disabled={isBlocked || outcomeOpen}>
+          <div className="sm:max-w-md">
+            <AdminTextField
+              controlId={`${idPrefix}code`}
+              description="利用者が受け取るときに打つコードです。前後の空白を除き、大文字に揃えて保存します。"
+              label={CAMPAIGN_FIELD_LABELS.code}
+              name={CAMPAIGN_FORM_NAMES.code}
+              onLeave={leaveCode}
+              onValueChange={changeCode}
+              required={true}
+              type="text"
+              value={own.code}
+              {...(messages.code === undefined ? {} : { message: messages.code })}
+            />
+          </div>
+          <CouponDiscountFields
+            messages={messages}
+            onLeave={leaveDiscount}
+            onValuesChange={changeDiscount}
+            values={values.discount}
           />
-        </div>
-        <CouponDiscountFields
-          messages={messages}
-          onLeave={leaveDiscount}
-          onValuesChange={changeDiscount}
-          values={values.discount}
-        />
-        <CouponScopeFields
-          categoryOptions={categoryOptions}
-          messages={messages}
-          onProductSearchChange={setProductKeyword}
-          onValuesChange={changeScope}
-          productCandidates={productCandidates}
-          values={values.scope}
-        />
-        <CampaignPeriodFields
-          messages={messages}
-          onLeave={touch}
-          onValueChange={changeOwn}
-          values={own}
-        />
-        <CampaignLimitFields
-          messages={messages}
-          onLeave={touch}
-          onValueChange={changeOwn}
-          values={own}
-        />
-      </fieldset>
+          <CouponScopeFields
+            categoryOptions={categoryOptions}
+            messages={messages}
+            onProductSearchChange={setProductKeyword}
+            onValuesChange={changeScope}
+            productCandidates={productCandidates}
+            values={values.scope}
+          />
+          <CampaignPeriodFields
+            messages={messages}
+            onLeave={touch}
+            onValueChange={changeOwn}
+            values={own}
+          />
+          <CampaignLimitFields
+            messages={messages}
+            onLeave={touch}
+            onValueChange={changeOwn}
+            values={own}
+          />
+        </fieldset>
+      </form>
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={isBlocked} onClick={openConfirmation} type="button">
           内容を確認する

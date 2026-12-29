@@ -30,6 +30,8 @@ import { useErrorVisibility } from "./use-error-visibility";
 export type FieldRegistration = UseFormRegisterReturn & {
   readonly onFocus: () => void;
   readonly value: string;
+  /** ブラウザーの復元と補完を止めるなら `off`。欄ごとの手掛かりより優先する。 */
+  readonly autoComplete?: "off";
 };
 
 /** 入力欄 1 つを描くのに要るもの一式。 */
@@ -75,11 +77,13 @@ export type ProfileFields = {
  *
  * @param profile - 入力欄の初期値。まだ登録が無ければ null
  * @param state - server の応答。項目ごとの文言を client 側の検証より後ろに置く
+ * @param autoComplete - どの欄でもブラウザーの復元と補完を止めるなら `off`
  * @returns 入力欄ごとの props を組む関数と、rhf の値取得・書き込み・購読用 control
  */
 export function useProfileFields(
   profile: UserProfile | null,
   state: ProfileFormState,
+  autoComplete?: "off",
 ): ProfileFields {
   const idPrefix = useId();
   const errorVisibility = useErrorVisibility<ProfileField>();
@@ -128,6 +132,7 @@ export function useProfileFields(
       registration: {
         ...registration,
         value: getValues(field),
+        ...(autoComplete === undefined ? {} : { autoComplete }),
         onFocus: focus.onFocus,
         onBlur: async (event) => {
           focus.onBlur();

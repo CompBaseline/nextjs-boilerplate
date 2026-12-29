@@ -84,7 +84,7 @@ export function OnboardingView({ prefectures, returnUrl, attempt, seat }: Onboar
     deliver,
   });
   const { fill, isPending, outcomeOpen, send, state } = held;
-  const fields = useProfileFields(null, state);
+  const fields = useProfileFields(null, state, held.formProps.autoComplete);
   const address = useAddressField(fields);
   const values = useWatch({ control: fields.control });
   const { getValues, replace } = fields;
@@ -122,7 +122,12 @@ export function OnboardingView({ prefectures, returnUrl, attempt, seat }: Onboar
   ];
 
   return (
-    <form action={register} className="flex max-w-2xl flex-col gap-8" onSubmit={address.cancel}>
+    <form
+      {...held.formProps}
+      action={register}
+      className="flex max-w-2xl flex-col gap-8"
+      onSubmit={address.cancel}
+    >
       <HeldNotice failureTitle={FAILURE_TITLE} held={held} openTitle={OPEN_OUTCOME_TITLE} />
 
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}

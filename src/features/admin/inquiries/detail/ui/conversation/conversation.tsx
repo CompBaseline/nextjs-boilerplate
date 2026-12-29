@@ -157,6 +157,7 @@ export function AdminInquiryConversation({
         action={reply}
         bodyError={bodyError}
         fill={held.fill}
+        formProps={held.formProps}
         isBlocked={isBlocked}
         outcomeOpen={outcomeOpen}
         pending={held.isPending}
