@@ -72,13 +72,9 @@ type Place = {
  * @returns 値。行の順
  */
 export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
-  const lineCounter = new LineCounter();
-  const doc = parseDocument(source, { lineCounter });
-  const [parseError] = doc.errors;
+  const { doc, lineCounter, errorLine } = readYaml(source);
 
-  if (parseError !== undefined) {
-    return [{ line: lineCounter.linePos(parseError.pos[0]).line, value: undefined }];
-  }
+  if (errorLine !== undefined) return [{ line: errorLine, value: undefined }];
 
   const values = new Map<unknown, YamlValue>();
   const seen = { named: new Set<unknown>(), plain: new Set<unknown>() };
@@ -99,6 +95,38 @@ export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
   }
 
   return [...values.values()].sort((a, b) => a.line - b.line);
+}
+
+/**
+ * YAML として読めない行を返す。
+ *
+ * @param source - YAML の本文
+ * @returns 行番号（1 始まり）。読めれば `undefined`
+ */
+export function yamlErrorLine(source: string): number | undefined {
+  return readYaml(source).errorLine;
+}
+
+/**
+ * YAML を、行番号を引ける形で読む。
+ *
+ * @param source - YAML の本文
+ * @returns 文書と行数え器、最初に読めなかった行
+ */
+function readYaml(source: string): {
+  doc: Document;
+  lineCounter: LineCounter;
+  errorLine: number | undefined;
+} {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(source, { lineCounter });
+  const [parseError] = doc.errors;
+
+  return {
+    doc,
+    lineCounter,
+    errorLine: parseError === undefined ? undefined : lineCounter.linePos(parseError.pos[0]).line,
+  };
 }
 
 /**

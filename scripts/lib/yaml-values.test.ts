@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LineCounter, Scalar } from "yaml";
 
-import { lineOfNode, type YamlQuery, yamlValues } from "./yaml-values";
+import { lineOfNode, type YamlQuery, yamlErrorLine, yamlValues } from "./yaml-values";
 
 /** 除く場所を持たずに `uses` を集める。 */
 const USES: YamlQuery = { key: "uses", freeForm: () => false, named: "jobs" };
@@ -16,6 +16,19 @@ describe("lineOfNode", () => {
     ["ノードでない値", "a"],
   ])("%sを落とす", (_, node) => {
     expect(() => lineOfNode(new LineCounter(), node)).toThrow("YAML のノードが位置を持ちません");
+  });
+});
+
+describe("yamlErrorLine", () => {
+  // ----- 正常系 -----
+  it("YAML として読めれば undefined を返す", () => {
+    expect(yamlErrorLine("a: 1\n")).toBeUndefined();
+    expect(yamlErrorLine("")).toBeUndefined();
+  });
+
+  // ----- 異常系 -----
+  it("YAML として読めなければ、その行を返す", () => {
+    expect(yamlErrorLine("a: 1\nb: [\n")).toBe(3);
   });
 });
 
