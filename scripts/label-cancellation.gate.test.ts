@@ -183,6 +183,13 @@ describe("Lighthouse の見送り", () => {
     expect(readFileSync(output, "utf8")).toBe(expected);
   });
 
+  it("照らすのは、この run を起こした PR の番号と先頭の commit", () => {
+    expect(steps.find(({ id }) => id === "head")?.env).toMatchObject({
+      PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+      HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
+    });
+  });
+
   it("計測の結果と同じコメントを、新しくは作らずに置き換える", () => {
     const measured = steps.find((step) => step.if?.includes("steps.table.outcome"));
 
