@@ -55,6 +55,9 @@ axis, and has nothing to do with whether filtering by the status master works.
 directly, and silently dropping out-of-range values to show the default list would have a user who thinks they filtered
 see unfiltered results.
 
+**The only exception is the count read so far (`first`)**: it filters nothing, so a value that cannot be mapped is ignored,
+and the list opens at the initial count with every other condition still in effect.
+
 Validation is done at the fetch boundary; the screen side only receives the keys that could not be mapped and decides the display. This avoids a state where,
 when the contract is regenerated, only the validation remains on the old range.
 
