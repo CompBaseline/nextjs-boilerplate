@@ -156,7 +156,10 @@ async function fetchIssues(): Promise<void> {
   const serverUrl = required("SERVER_URL");
   const projectKey = required("PROJECT_KEY");
   const token = required("SONAR_TOKEN");
-  const target = analysisTarget(process.env["PR_NUMBER"], process.env["BRANCH"]);
+  const target = analysisTarget({
+    pullRequest: process.env["PR_NUMBER"],
+    branch: process.env["BRANCH"],
+  });
 
   const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, target, 1), token);
   const restPages = await Promise.all(

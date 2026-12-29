@@ -83,15 +83,18 @@ export type AnalysisTarget = {
 /**
  * 走査した場所から、所見を問う解析を決める。
  *
- * @param pullRequest - PR 番号。PR の走査でなければ空か `undefined`
- * @param branch - 走査した branch の名前
+ * @param scanned - 走査した場所。`pullRequest` は PR 番号で、PR の走査でなければ空か `undefined`。
+ *   `branch` は branch の名前
  * @returns PR 番号があれば PR の解析、無ければ branch の解析
  * @throws どちらも無いとき
  */
-export function analysisTarget(
-  pullRequest: string | undefined,
-  branch: string | undefined,
-): AnalysisTarget {
+export function analysisTarget({
+  pullRequest,
+  branch,
+}: {
+  readonly pullRequest: string | undefined;
+  readonly branch: string | undefined;
+}): AnalysisTarget {
   if (pullRequest) return { by: "pullRequest", name: pullRequest };
   if (branch) return { by: "branch", name: branch };
 
@@ -102,9 +105,9 @@ export function analysisTarget(
  * 未解決の所見を問う URL を組む。
  *
  * @remarks
- * **PR の解析は branch ではなく PR に紐づいて保存されます。** 走査が置いたのと同じ絞りで
- * 問わないと、別の解析の所見が返ります。branch の解析も名前で指すのは、どちらも指さない問い合わせが、
- * 走査した branch ではなく主になる branch への問い合わせになるためです。
+ * **PR の解析は branch ではなく PR に紐づいて保存されます。** 走査した解析の所見を
+ * 取れるよう、走査が置いたのと同じ対象を指します。branch の解析も名前で指すのは、どちらも指さない
+ * 問い合わせが、走査した branch ではなく主になる branch への問い合わせになるためです。
  *
  * @param serverUrl - 待ち受け先
  * @param projectKey - project key

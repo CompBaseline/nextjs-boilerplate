@@ -55,16 +55,24 @@ describe("qualityGateUrl", () => {
 describe("analysisTarget", () => {
   // ----- 正常系 -----
   it("PR 番号があれば、branch の名前があっても PR の解析を指す", () => {
-    expect(analysisTarget("42", "42/merge")).toEqual({ by: "pullRequest", name: "42" });
+    expect(analysisTarget({ pullRequest: "42", branch: "42/merge" })).toEqual({
+      by: "pullRequest",
+      name: "42",
+    });
   });
 
   it.each([undefined, ""])("PR 番号が %j なら branch の解析を指す", (pullRequest) => {
-    expect(analysisTarget(pullRequest, "production")).toEqual({ by: "branch", name: "production" });
+    expect(analysisTarget({ pullRequest, branch: "production" })).toEqual({
+      by: "branch",
+      name: "production",
+    });
   });
 
   // ----- 異常系 -----
   it.each([undefined, ""])("PR 番号が無く、branch の名前が %j なら落とす", (branch) => {
-    expect(() => analysisTarget("", branch)).toThrow("neither a pull request nor a branch");
+    expect(() => analysisTarget({ pullRequest: "", branch })).toThrow(
+      "neither a pull request nor a branch",
+    );
   });
 });
 
