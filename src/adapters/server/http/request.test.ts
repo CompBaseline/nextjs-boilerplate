@@ -1,6 +1,6 @@
 import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { notFound } from "next/navigation";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { createAppError, findAppError } from "@/errors/app-error";
 import { resolveErrorMeta } from "@/errors/error-catalog";
@@ -610,22 +610,39 @@ describe("createHttpClient", () => {
     expect(sleep).toHaveBeenCalledWith(2_000);
   });
 
-  it("待ち時間の指定が無くても再試行を待ってから行う", async () => {
+  it("待ち時間の指定が無ければ、回を追って延びる時間を待ってから再試行する", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const fetchImpl = vi
       .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(503, {}))
       .mockResolvedValueOnce(jsonResponse(503, {}))
       .mockResolvedValueOnce(jsonResponse(200, { ok: true }));
     const client = createHttpClient({
       scope: "public",
       baseUrl: "https://api.example.test",
       maxUrlBytes: MAX_URL_BYTES,
-      profile,
+      profile: DEFAULT_PROFILE,
       fetchImpl,
       now: () => 0,
-      random: () => 0,
+      random: () => 0.5,
     });
 
-    await expect(client.request({ path: "/v1/ping", schema })).resolves.toEqual({ ok: true });
+    const answered = client.request({ path: "/v1/ping", schema });
+
+    await vi.advanceTimersByTimeAsync(49);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(99);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    await expect(answered).resolves.toEqual({ ok: true });
   });
 
   it("冪等の宣言があれば POST も再試行する", async () => {
