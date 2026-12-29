@@ -80,6 +80,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   if (seenRelease !== releasedRefs) {
     setSeenRelease(releasedRefs);
     setConfirming(false);
+    dismiss();
   }
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
@@ -108,14 +109,23 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const leaveExpiresAt = useCallback(() => touch("expiresAt"), [touch]);
   const openConfirmation = useCallback(() => {
     if (touchAll()) {
-      dismiss();
+      if (closesConfirmation(result)) dismiss();
       setConfirming(true);
     }
-  }, [dismiss, touchAll]);
-  const closeConfirmation = useCallback(() => {
-    setConfirming(false);
-    withdraw();
-  }, [withdraw]);
+  }, [dismiss, result, touchAll]);
+  /**
+   * 確認を閉じる。画面を離れて閉じたときは、まだ読まれていない失敗を、次に開いた確認に出すために残す。
+   *
+   * @param isForced - 画面を離れて閉じたか
+   */
+  const closeConfirmation = useCallback(
+    (isForced = false) => {
+      setConfirming(false);
+      withdraw();
+      if (!isForced) dismiss();
+    },
+    [dismiss, withdraw],
+  );
   const issueAnother = useCallback(() => setIssued(null), []);
   const categoryName =
     categoryOptions.find((option) => option.value === values.scope.categoryId)?.label ?? "";

@@ -26,8 +26,8 @@ export type BulkIssueConfirmDialogProps = {
   readonly open: boolean;
   /** 応答待ちの間は確認を閉じさせない。 */
   readonly pending: boolean;
-  /** 確認を取り消したときの操作。 */
-  readonly onDismiss: () => void;
+  /** 確認が閉じたときの操作。画面を離れて閉じたなら、引数が真になる。 */
+  readonly onDismiss: (isForced?: boolean) => void;
   /** 確認済みの内容を送る操作。 */
   readonly formAction: (formData: FormData) => void;
   /** 送信する欄と読み上げる条件。 */
@@ -76,7 +76,7 @@ export function BulkIssueConfirmDialog({
    */
   const changeOpen = useCallback(
     (nextOpen: boolean, isForced = false) => {
-      if (!nextOpen && (isForced || !pending)) onDismiss();
+      if (!nextOpen && (isForced || !pending)) onDismiss(isForced);
     },
     [onDismiss, pending],
   );
