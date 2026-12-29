@@ -85,6 +85,7 @@
   "docs/tutorial/build-a-screen.md": 2,
   "e2e/README.ja.md": 5,
   "e2e/README.md": 7,
+  "e2e/journeys/auth.spec.ts": 2,
   "e2e/lib/screens.ts": 2,
   "env/.env.ci": 6,
   "env/.env.local": 9,

@@ -26,7 +26,6 @@ function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}) {
         recheck,
         ...held,
       }}
-      openTitle="結果が分かりません"
     />,
   );
 
@@ -85,7 +84,11 @@ describe("HeldNotice", () => {
   // ----- 送信に失敗したとき -----
   it.each([
     { scene: "結果が定まっていれば、送れなかった", outcomeOpen: false, title: "送れませんでした" },
-    { scene: "結果が定まらなければ、分からない", outcomeOpen: true, title: "結果が分かりません" },
+    {
+      scene: "結果が定まらなければ、分からない",
+      outcomeOpen: true,
+      title: "結果を確認できませんでした",
+    },
   ])("$sceneという見出しで、理由を出す", ({ outcomeOpen, title }) => {
     renderNotice({ outcomeOpen, state: FAILED });
 

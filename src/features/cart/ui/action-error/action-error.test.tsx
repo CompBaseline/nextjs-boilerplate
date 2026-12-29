@@ -12,6 +12,7 @@ describe("CartActionError", () => {
   it("失敗したとき、見出しと文言を出す", () => {
     render(
       <CartActionError
+        isOutcomeOpen={false}
         state={failedActionState({ formError: "現在サービスを利用できません。" })}
         title="数量を変更できませんでした"
       />,
@@ -23,7 +24,11 @@ describe("CartActionError", () => {
 
   it("まだ送っていないとき、何も出さない", () => {
     const { container } = render(
-      <CartActionError state={idleActionState()} title="数量を変更できませんでした" />,
+      <CartActionError
+        isOutcomeOpen={false}
+        state={idleActionState()}
+        title="数量を変更できませんでした"
+      />,
     );
 
     expect(container).toBeEmptyDOMElement();
@@ -32,6 +37,7 @@ describe("CartActionError", () => {
   it("成功したとき、何も出さない", () => {
     const { container } = render(
       <CartActionError
+        isOutcomeOpen={false}
         state={succeededActionState(undefined)}
         title="数量を変更できませんでした"
       />,
@@ -43,6 +49,7 @@ describe("CartActionError", () => {
   it("項目ごとの文言だけで全体の文言が無いとき、何も出さない", () => {
     const { container } = render(
       <CartActionError
+        isOutcomeOpen={false}
         state={failedActionState({ fieldErrors: { quantity: ["範囲外です"] } })}
         title="数量を変更できませんでした"
       />,
@@ -54,11 +61,25 @@ describe("CartActionError", () => {
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(
       <CartActionError
+        isOutcomeOpen={false}
         state={failedActionState({ formError: "現在サービスを利用できません。" })}
         title="数量を変更できませんでした"
       />,
     );
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("結果の分からない送信が残っているとき、できなかったとは言い切らない", () => {
+    render(
+      <CartActionError
+        isOutcomeOpen={true}
+        state={failedActionState({ formError: "現在サービスを利用できません。" })}
+        title="数量を変更できませんでした"
+      />,
+    );
+
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("数量を変更できませんでした")).not.toBeInTheDocument();
   });
 });

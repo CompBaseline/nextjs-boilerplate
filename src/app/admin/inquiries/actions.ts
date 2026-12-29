@@ -5,6 +5,8 @@ import { redirect, unstable_rethrow } from "next/navigation";
 
 import { postInquiryReply } from "@/adapters/server/api/inquiries";
 import { checkHeld } from "@/adapters/server/held-submission/held-submission";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { isUnauthenticated } from "@/errors/app-error";
 import {
   INQUIRY_REPLY_OPERATION,
@@ -48,10 +50,12 @@ export async function replyInquiryAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return unsentFailureState("inquiry.reply", error);
   }
 
   const inquiryId = formData.get(REPLY_INQUIRY_ID_FIELD);
+
+  const submission = createSubmissionTally();
 
   try {
     const held = await checkHeld({
@@ -75,9 +79,19 @@ export async function replyInquiryAction(
         : failedActionState({ fieldErrors: { [REPLY_BODY_FIELD]: [parsed.bodyError] } });
     }
 
-    await postInquiryReply(viewer, parsed.inquiryId, parsed.body, parsed.idempotencyKey);
+    await postInquiryReply(
+      viewer,
+      parsed.inquiryId,
+      parsed.body,
+      parsed.idempotencyKey,
+      submission.onAttempt,
+    );
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_INQUIRY_LIST_PATH));
+
+    if (submission.conclusion === "unsent") return unsentFailureState("inquiry.reply", error);
 
     return actionStateFromError(error);
   }

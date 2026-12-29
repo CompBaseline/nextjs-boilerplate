@@ -3,6 +3,7 @@
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import type { HeldSubmission } from "@/components/use-held-submission";
+import { submissionFailureTitle } from "@/model/submission-title";
 
 const UNVERIFIABLE_TITLE = "前の送信を確かめられませんでした";
 const UNVERIFIABLE_MESSAGE = "前の送信が届いたかどうかが分かるまで、新しい送信はできません。";
@@ -16,17 +17,15 @@ export type HeldNoticeProps = {
   >;
   /** 送信が成立しなかったときの見出し。 */
   failureTitle: string;
-  /** 送信が届いたか分からないときの見出し。 */
-  openTitle: string;
 };
 
 /**
  * 預けた送信の様子と、直前の送信の失敗を伝える。
  *
  * @remarks
- * 結果が分からない送信には、送信できなかったと言わず、`openTitle` を見出しにします。出すものが無ければ何も描きません。
+ * 結果が分からない送信には、`failureTitle` を見出しにしません。出すものが無ければ何も描きません。
  */
-export function HeldNotice({ held, failureTitle, openTitle }: HeldNoticeProps) {
+export function HeldNotice({ held, failureTitle }: HeldNoticeProps) {
   const { state, outcomeOpen, isChecking, isUnverifiable, earlierCompletions, recheck } = held;
   const formError = state.status === "error" ? state.formError : null;
   const isEarlierUnknown = isUnverifiable && formError === null;
@@ -46,7 +45,11 @@ export function HeldNotice({ held, failureTitle, openTitle }: HeldNoticeProps) {
       {isEarlierUnknown || formError !== null ? (
         <FormFeedback
           description={isEarlierUnknown ? UNVERIFIABLE_MESSAGE : formError}
-          title={isEarlierUnknown ? UNVERIFIABLE_TITLE : outcomeOpen ? openTitle : failureTitle}
+          title={
+            isEarlierUnknown
+              ? UNVERIFIABLE_TITLE
+              : submissionFailureTitle(outcomeOpen, failureTitle)
+          }
           variant="destructive"
         >
           {isUnverifiable ? (

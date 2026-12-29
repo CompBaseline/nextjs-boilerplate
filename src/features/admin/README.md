@@ -257,7 +257,6 @@ defines or issues a coupon asks for.
 | `use-product-candidates.ts` | Product candidates a scope searches by name, fetched from the browser as typed |
 | `wall-clock.ts` | Fixes a `datetime-local` wall-clock value into an instant in the time zone of the person who typed it, and reads that instant back. Called in the browser. A value it cannot read is kept as typed, so the reader rejects it instead of it passing as an empty optional field |
 | `use-coupon-form-values.ts` | Input values, touched markers and per-field errors of a form that takes the discount and scope from the shared fields. The screen supplies its own empty values and its judgment |
-| `open-outcome.ts` | The heading of a failure whose outcome is open, shared by the screens that hold a submission until its outcome is known |
 | `recorded-fields.ts` | Turns a submitted form into the fields a record keeps, and back |
 | `confirmation-feedback.ts` | Where each failure message of a confirmed submission is shown — in the confirmation or beside the field — and how a resend's conflict is read. The screen decides which result closes the confirmation |
 | `ui/coupon-discount-fields/` | The discount kind, amount and cap. The amount field appears once a kind is chosen; the cap only for a rate |

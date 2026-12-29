@@ -2,10 +2,11 @@
 import { actionDefinitions } from "../lib/action-definitions.js";
 import type { ContainedPath } from "../lib/contained-path.js";
 import { groupsAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/uses-places.js";
+import { USES_NOTATION, USES_QUERY } from "../lib/workflow-places.js";
 import {
   lineNumberAt,
   misplacedAdvice,
+  type ReferenceNotation,
   type ReferenceReading,
   readReferences,
 } from "../lib/yaml-references.js";
@@ -163,6 +164,17 @@ export function usesMatches(data: string): readonly RegExpExecArray[] {
   return readUses(data).read;
 }
 
+/** 書き換えられる `uses` の書き方。 */
+const USES: ReferenceNotation = {
+  name: USES_NOTATION,
+  pattern: usesPattern,
+  textOf: (match) => {
+    const [usesPath, ref] = groupsAt(match, 2, 3);
+
+    return `${usesPath}@${ref}`;
+  },
+};
+
 /**
  * YAML として読んだ `uses` と、{@link usesPattern} の一致を突き合わせる。
  *
@@ -170,15 +182,11 @@ export function usesMatches(data: string): readonly RegExpExecArray[] {
  * @returns 読めた一致と、読めていない `uses`
  */
 function readUses(data: string): ReferenceReading {
-  return readReferences(data, usesPattern(), yamlValues(data, USES_QUERY), (match) => {
-    const [usesPath, ref] = groupsAt(match, 2, 3);
-
-    return `${usesPath}@${ref}`;
-  });
+  return readReferences(data, [USES], yamlValues(data, USES_QUERY));
 }
 
 /** 参照の場所か決められない `uses` への説明と直し方。 */
-const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/workflow-places.ts");
 
 /**
  * {@link usesPattern} で解釈できなかった `uses:` の位置を返す。

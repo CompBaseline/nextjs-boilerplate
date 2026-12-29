@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
@@ -130,4 +131,27 @@ describe("CartMatchStockButton", () => {
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
+
+  it.each([
+    { name: "この商品への", productId: PRODUCT_ID, title: "結果を確認できませんでした" },
+    { name: "別の商品への", productId: "p-other", title: "数量を合わせられませんでした" },
+  ])(
+    "$name結果の分からない送信が残っていれば、見出しは「$title」",
+    async ({ productId, title }) => {
+      setCartItemQuantityAction.mockResolvedValue(
+        withOpenSubmission(failedActionState({ formError: "応答がありません。" }), productId),
+      );
+
+      render(
+        <CartMatchStockButton availableQuantity={2} label="イヤホン" productId={PRODUCT_ID} />,
+        { wrapper: ScreenPersonBoundary },
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "イヤホン を在庫の 2 個に合わせる" }),
+      );
+
+      expect(await screen.findByText(title)).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+    },
+  );
 });

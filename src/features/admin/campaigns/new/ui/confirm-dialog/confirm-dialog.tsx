@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
+import { submissionFailureTitle } from "@/model/submission-title";
 import type { CampaignConfirmation } from "../../campaign-summary";
 
 /** `CampaignConfirmDialog` の props。 */
@@ -97,7 +97,7 @@ export function CampaignConfirmDialog({
           </dl>
           {failures.length === 0 ? null : (
             <Alert variant="destructive">
-              <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "定義できませんでした"}</AlertTitle>
+              <AlertTitle>{submissionFailureTitle(outcomeOpen, "定義できませんでした")}</AlertTitle>
               <AlertDescription>
                 {failures.map((failure) => (
                   <p key={failure}>{failure}</p>

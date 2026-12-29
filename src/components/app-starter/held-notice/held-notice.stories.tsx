@@ -23,7 +23,6 @@ const meta = {
   args: {
     held: NOTHING,
     failureTitle: "送信できませんでした",
-    openTitle: "結果を確認できませんでした",
   },
 } satisfies Meta<typeof HeldNotice>;
 

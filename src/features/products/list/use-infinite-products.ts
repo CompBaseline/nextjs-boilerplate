@@ -4,11 +4,14 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { fetchProductListPage, PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { restartsOf } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import {
   COUNT_KEY,
   CURSOR_KEY,
+  PRODUCT_LIST_PATH,
   type ProductListSelection,
   toProductListSearchParams,
 } from "../facade/list-url/list-url";
@@ -50,9 +53,11 @@ export function useInfiniteProducts(
 ): InfiniteProducts {
   const [page, setPage] = useState(initial);
   const [initialCount] = useState(initial.items.length);
+  const [restarts] = useState(() => restartsOf(PRODUCT_LIST_PATH));
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
+  /** 続きを 1 ページ分取りに行く。取得中と、続きが無いときは何もしない。 */
   const loadMore = useCallback(() => {
     const cursor = page.nextCursor;
 
@@ -62,49 +67,63 @@ export function useInfiniteProducts(
 
     const controller = new AbortController();
 
+    abortRef.current?.abort();
     abortRef.current = controller;
     setPhase("loading");
 
     const params = toProductListSearchParams(query);
 
-    // 件数を明示する。条件から落としてあるので、渡さないと契約の既定値になり、初回と
-    // 2 ページ目以降で 1 度に増える量が変わる。
     params.set(COUNT_KEY, String(PRODUCT_PAGE_SIZE));
     params.set(CURSOR_KEY, cursor);
 
     fetchProductListPage(params, controller.signal)
       .then((next) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setPage((loaded) => appendCursorPage(loaded, next));
         setPhase("idle");
       })
       .catch(() => {
-        // 打ち切りは失敗ではない。画面は隠れただけで戻ってくることがあるため、読める状態へ戻す。
-        setPhase(controller.signal.aborted ? "idle" : "failed");
+        if (!controller.signal.aborted) {
+          setPhase("failed");
+        }
       });
   }, [page.nextCursor, phase, query]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      setPhase((current) => (current === "loading" ? "idle" : current));
+    },
+    [],
+  );
 
   const sentinelRef = useOnVisible(loadMore, {
-    enabled: page.nextCursor !== null,
+    next: page.nextCursor,
     rootMargin: PREFETCH_MARGIN,
   });
 
   const loadedCount = page.items.length;
 
   // 読み進めるまで書かない。この書き込みはルーターへ伝わらず、URL が食い違ったまま Server Action が
-  // 画面を更新すると、履歴が 1 件増える。それでも `history.state` を渡すのは、`null` を渡すとルーター
-  // へ伝わり、応答を待っている遷移が取り消されるため。
+  // 画面を更新すると、履歴が 1 件増える。
   useEffect(() => {
     if (loadedCount <= initialCount) {
+      return;
+    }
+
+    // 隠れていた画面が見えると、捨てられる前の一覧でも、ここがもう一度動く。古い件数は書かない。
+    if (restarts !== restartsOf(PRODUCT_LIST_PATH)) {
       return;
     }
 
     const url = new URL(window.location.href);
 
     url.searchParams.set(COUNT_KEY, String(Math.min(loadedCount, PRODUCT_LIST_MAX_ITEMS)));
-    window.history.replaceState(window.history.state, "", url);
-  }, [initialCount, loadedCount]);
+    overlayHistoryStore.rewrite(url);
+  }, [initialCount, loadedCount, restarts]);
 
   if (page.nextCursor === null) {
     return { items: page.items, loadMore: { status: "exhausted" }, sentinelRef };

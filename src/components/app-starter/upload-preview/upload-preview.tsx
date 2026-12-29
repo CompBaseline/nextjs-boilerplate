@@ -1,7 +1,7 @@
 "use client";
 
-import type { ComponentProps } from "react";
-import { useCallback, useEffect, useState } from "react";
+import type { ComponentProps, KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Attachment,
   AttachmentAction,
@@ -20,6 +20,36 @@ import type { UploadPreviewItem, UploadPreviewOrientation } from "./upload-previ
 import { UPLOAD_PREVIEW_ORIENTATION } from "./upload-preview.definition";
 
 type ItemHandler = (id: string) => void;
+
+/**
+ * 再試行した件について読み上げる一文を選ぶ。
+ *
+ * @param item - 再試行した件。
+ * @returns 読み上げる一文。伝える進み具合が無ければ空文字。
+ */
+function retryStatusOf({ name, state }: UploadPreviewItem): string {
+  switch (state) {
+    case ATTACHMENT_STATE.UPLOADING:
+    case ATTACHMENT_STATE.PROCESSING:
+      return `${name} を再送信しています`;
+    case ATTACHMENT_STATE.DONE:
+      return `${name} を送信しました`;
+    case ATTACHMENT_STATE.ERROR:
+      return `${name} を送信できませんでした`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * Enter を押し続けたときの繰り返しでは押させない。再試行から focus が移ってきたときに、まだ離して
+ * いない Enter が、送り終えた件を取り消すためである。
+ *
+ * @param event - 取り消しの button の keydown。
+ */
+function ignoreHeldEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+}
 
 /**
  * 1 件ぶんの表示。表示用 URL の生涯と、操作の束ねをここで持つ。
@@ -70,7 +100,12 @@ function UploadPreviewRow({
 
   const inFlight =
     item.state === ATTACHMENT_STATE.UPLOADING || item.state === ATTACHMENT_STATE.PROCESSING;
-  const failed = item.state === ATTACHMENT_STATE.ERROR;
+  const [retried, setRetried] = useState(false);
+  const resending = retried && inFlight;
+  const retryShown = onRetry !== undefined && (item.state === ATTACHMENT_STATE.ERROR || resending);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const retryHeldFocus = useRef(false);
   const previewUrl = typeof preview === "string" ? preview : objectUrl;
   const media =
     previewUrl === undefined ? null : (
@@ -83,7 +118,10 @@ function UploadPreviewRow({
   /** この件の取り消しを呼び出し元へ伝える。 */
   const remove = useCallback(() => onRemove?.(item.id), [item.id, onRemove]);
   /** この件の再試行を呼び出し元へ伝える。 */
-  const retry = useCallback(() => onRetry?.(item.id), [item.id, onRetry]);
+  const retry = useCallback(() => {
+    setRetried(true);
+    onRetry?.(item.id);
+  }, [item.id, onRetry]);
   /** この件の差し替えを呼び出し元へ伝える。 */
   const replace = useCallback(() => onReplace?.(item.id), [item.id, onReplace]);
   /** この件を 1 つ前へ動かすことを呼び出し元へ伝える。 */
@@ -91,8 +129,30 @@ function UploadPreviewRow({
   /** この件を 1 つ後ろへ動かすことを呼び出し元へ伝える。 */
   const moveDown = useCallback(() => onMoveDown?.(item.id), [item.id, onMoveDown]);
 
+  /** 再試行の button が外れる直前に、focus がそこにあったかを残す。 */
+  const watchRetryFocus = useCallback(
+    (button: HTMLButtonElement) => () => {
+      retryHeldFocus.current = document.activeElement === button;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (retryShown || !retryHeldFocus.current) return;
+
+    retryHeldFocus.current = false;
+
+    const remover = removeRef.current;
+    const target = remover === null || remover.disabled ? rowRef.current : remover;
+    target?.focus();
+  }, [retryShown]);
+
   return (
-    <li>
+    <li
+      className="rounded-md focus-visible:outline-2 focus-visible:outline-active focus-visible:outline-offset-2"
+      ref={rowRef}
+      tabIndex={-1}
+    >
       <Attachment state={item.state}>
         {media}
         <AttachmentContent>
@@ -102,7 +162,7 @@ function UploadPreviewRow({
           )}
         </AttachmentContent>
         <AttachmentActions>
-          {inFlight ? <Spinner className="size-4" /> : null}
+          {inFlight && !resending ? <Spinner className="size-4" /> : null}
           {onMoveUp === undefined ? null : (
             <AttachmentAction
               aria-label={`${item.name} を前へ移動する`}
@@ -123,11 +183,13 @@ function UploadPreviewRow({
               <ArrowDownIcon aria-hidden="true" />
             </AttachmentAction>
           )}
-          {failed && onRetry !== undefined ? (
+          {retryShown ? (
             <AttachmentAction
               aria-label={`${item.name} を再試行する`}
               disabled={pending}
               onClick={retry}
+              pending={resending}
+              ref={watchRetryFocus}
               type="button"
             >
               <RotateIcon aria-hidden="true" />
@@ -148,6 +210,8 @@ function UploadPreviewRow({
               aria-label={`${item.name} を取り消す`}
               disabled={pending}
               onClick={remove}
+              onKeyDown={ignoreHeldEnter}
+              ref={removeRef}
               type="button"
             >
               <XIcon aria-hidden="true" />
@@ -155,6 +219,11 @@ function UploadPreviewRow({
           )}
         </AttachmentActions>
       </Attachment>
+      {onRetry === undefined ? null : (
+        <p className="sr-only" role="status">
+          {retried ? retryStatusOf(item) : ""}
+        </p>
+      )}
     </li>
   );
 }
@@ -177,16 +246,17 @@ function UploadPreviewRow({
  * 渡さなかった操作の button は描画しない。`pending` の間はすべての操作を止めるが、一覧の表示は
  * 残す。送信中に何を送っているのかが判らなくなるためである。
  *
- * 再試行の button は `state` が `error` の件にだけ出る。
+ * 再試行の button は、`state` が `error` の件にだけ現れる。
  *
- * `state` が `uploading` / `processing` の間は再試行の button を出さず、代わりに spinner を出す。
- * 押した場所で進行が見え、同じ操作を二度押せなくなる。**spinner が出るのは `state` によってであり、
- * button が押されたことによってではない。** 再送信がいつ終わるかを知っているのは呼び出し元
- * だけなので、押下を起点にすると終われない。呼び出し元は再試行を受けたら `state` を
+ * 押した後は、`state` が `uploading` / `processing` の間も同じ button を残し、その中に spinner を
+ * 出す。初めて送っている件には button を出さず、spinner だけを出す。**spinner が終わるのは `state`
+ * によってであり、button が押されたことによってではない。** 再送信がいつ終わるかを知っているのは
+ * 呼び出し元だけなので、押下を起点にすると終われない。呼び出し元は再試行を受けたら `state` を
  * `uploading` にし、結果が出たら `done` か `error` へ移す。
  *
  * `state` は見た目を変えるだけで支援技術へ伝わらない。進行中や失敗は `description` の文言でも
- * 示す。spinner も装飾として置くため、読み上げは `description` が担う。
+ * 示す。spinner も装飾として置くため、読み上げは `description` が担う。再試行した件だけは、
+ * この component も進み具合を読み上げる。
  *
  * native `ul` 属性（`children` を除く）は `ul` へそのまま渡る。
  *

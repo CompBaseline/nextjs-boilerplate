@@ -7,7 +7,7 @@ import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
 
 import { useFocusReturn } from "../use-focus-return";
-import { useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
 
 /**
  * 内容の補助表示や通常の編集操作を、画面を覆う modal として開く client island root。
@@ -20,8 +20,8 @@ import { useOverlayHistory } from "../use-overlay-history";
  * 退会・削除のような取り消せない操作の確認には使わない。その用途は専用の意味論
  * (`role="alertdialog"`) を持つ `AlertDialog` を使う。
  *
- * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は trigger と close の操作だけで
- * 開閉する。
+ * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は開閉の状態を自分で
+ * 持つ。
  *
  * @see Storybook `Overlay/Dialog`
  */
@@ -30,16 +30,18 @@ function Dialog({
   defaultOpen,
   onOpenChange,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Root>) {
+}: OverlayRootProps<ComponentProps<typeof DialogPrimitive.Root>>) {
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (
-    <DialogPrimitive.Root
-      data-slot="dialog"
-      onOpenChange={history.setOpen}
-      open={history.open}
-      {...props}
-    />
+    <OverlayDepth value={history.innerDepth}>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        onOpenChange={history.setOpen}
+        open={history.open}
+        {...props}
+      />
+    </OverlayDepth>
   );
 }
 

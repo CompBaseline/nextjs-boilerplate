@@ -7,6 +7,7 @@ import {
   use,
   useCallback,
   useMemo,
+  useOptimistic,
   useState,
   useTransition,
 } from "react";
@@ -30,12 +31,16 @@ const FIELD_KEYS: readonly string[] = [
 export type FilterDraft = {
   /** いま組み立てている条件。 */
   readonly draft: ProductListSelection;
+  /** 一覧へ反映しようとしている条件。取得を待っていなければ、いま一覧に効いている条件。 */
+  readonly requested: ProductListSelection;
   /** 反映の取得が終わっていないか。 */
   readonly pending: boolean;
   /** 条件を差し替える。一覧はまだ変わらない。 */
   readonly change: (next: ProductListSelection) => void;
   /** 条件を差し替え、そのまま一覧へ反映する。 */
   readonly commit: (next: ProductListSelection) => void;
+  /** 反映しようとしている条件の一部だけを変え、そのまま一覧へ反映する。確定していない入力は反映しない。 */
+  readonly amend: (edit: (current: ProductListSelection) => ProductListSelection) => void;
   /** 入力欄が受け持つ条件をすべて外す。 */
   readonly clear: () => void;
   /** 組み立てた条件を一覧へ反映する。履歴を 1 つ積む。 */
@@ -45,9 +50,7 @@ export type FilterDraft = {
    *
    * @remarks
    * **overlay の中の確定はこちらを使います。** 背面を塞ぐ overlay は開いた時点で履歴を 1 つ
-   * 積んでおり（`use-overlay-history.ts`）、そのうえで積むと、戻る操作が 1 度は同じ URL へ
-   * 落ちて何も起きない回になります。差し替えれば、overlay が積んだ 1 件が結果の 1 件へ
-   * 置き換わり、戻る操作は条件を付ける前の一覧へ 1 度で戻ります。
+   * 積んでいます。差し替えれば、その 1 件が結果の 1 件へ置き換わり、履歴が増えません。
    */
   readonly applyInPlace: () => void;
 };
@@ -92,6 +95,7 @@ export function ProductFilterDraftProvider({
   const appliedHref = toProductListHref(selection);
   const [knownHref, setKnownHref] = useState(appliedHref);
   const [draft, setDraft] = useState(selection);
+  const [requested, showRequested] = useOptimistic(selection);
 
   if (knownHref !== appliedHref) {
     setKnownHref(appliedHref);
@@ -101,6 +105,8 @@ export function ProductFilterDraftProvider({
   const navigate = useCallback(
     (next: ProductListSelection, inPlace = false) => {
       startTransition(() => {
+        showRequested(next);
+
         const href = toProductListHref(next);
 
         if (inPlace) {
@@ -112,7 +118,7 @@ export function ProductFilterDraftProvider({
         router.push(href);
       });
     },
-    [router],
+    [router, showRequested],
   );
 
   const change = useCallback((next: ProductListSelection) => {
@@ -125,6 +131,17 @@ export function ProductFilterDraftProvider({
       navigate(next);
     },
     [navigate],
+  );
+
+  const amend = useCallback(
+    (edit: (current: ProductListSelection) => ProductListSelection) => {
+      setDraft(edit);
+
+      const next = edit(requested);
+
+      if (toProductListHref(next) !== toProductListHref(requested)) navigate(next);
+    },
+    [navigate, requested],
   );
 
   const clear = useCallback(() => {
@@ -143,8 +160,8 @@ export function ProductFilterDraftProvider({
   }, [draft, navigate]);
 
   const value = useMemo(
-    () => ({ draft, pending, change, commit, clear, apply, applyInPlace }),
-    [draft, pending, change, commit, clear, apply, applyInPlace],
+    () => ({ draft, requested, pending, change, commit, amend, clear, apply, applyInPlace }),
+    [draft, requested, pending, change, commit, amend, clear, apply, applyInPlace],
   );
 
   return <FilterDraftContext value={value}>{children}</FilterDraftContext>;

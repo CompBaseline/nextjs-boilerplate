@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { userEvent, within } from "storybook/test";
 
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { DELIVERY_CONFLICT_MESSAGE, type DeliveryAction } from "../../form-state";
 import { SHIPPED_PURCHASES } from "../../shipments.fixture";
 import { DeliveryListCard } from "./delivery-list";
@@ -16,6 +19,20 @@ const succeeding: DeliveryAction = () =>
 /** 読み込んでからの間に別の担当者が同じ注文を確認していた状態を作る。 */
 const rejecting: DeliveryAction = () =>
   Promise.resolve(failedActionState({ formError: DELIVERY_CONFLICT_MESSAGE }));
+
+/** 応答が返らず、配達済みになったか分からない状態を作る。 */
+const openOutcome: DeliveryAction = () =>
+  Promise.resolve({
+    ...withOpenSubmission(
+      failedActionState({
+        formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      SHIPPED_PURCHASES[0].code,
+      "",
+    ),
+    purchaseCode: SHIPPED_PURCHASES[0].code,
+  });
 
 /** 先頭の注文を配達済みにする。 */
 async function confirmFirst(canvasElement: HTMLElement) {
@@ -72,6 +89,17 @@ export const Conflicted: Story = {
     await confirmFirst(canvasElement);
     const canvas = within(canvasElement);
     await canvas.findByText(DELIVERY_CONFLICT_MESSAGE);
+    canvas.getAllByRole("button", { name: "配達済みにする" })[0]?.focus();
+  },
+};
+
+/** 応答が返らず、配達済みになったか分からない状態。見出しは失敗と言い切らない。 */
+export const OutcomeOpen: Story = {
+  args: { deliverAction: openOutcome },
+  play: async ({ canvasElement }) => {
+    await confirmFirst(canvasElement);
+    const canvas = within(canvasElement);
+    await canvas.findByText("結果を確認できませんでした");
     canvas.getAllByRole("button", { name: "配達済みにする" })[0]?.focus();
   },
 };

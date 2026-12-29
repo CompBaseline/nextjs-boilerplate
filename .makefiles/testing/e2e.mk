@@ -104,6 +104,9 @@ E2E_REQUIRE_BASELINES = \
 # アプリが応答を返すまで待つ上限 (秒)。決め打ちで待つと、速い起動が最悪の場合の時間を払う。
 E2E_BOOT_TIMEOUT := 60
 
+# 止めたサーバが終わるのを待つ上限 (秒)。過ぎたら強制終了する。
+E2E_STOP_TIMEOUT := 10
+
 # アプリを待ち受けるアドレス。**指定しないと Next.js は全インターフェースで待ち受ける。**
 #
 # 絞るのは、この起動が APP_ENV=ci を使うためである。その環境ではテスト専用の session 発行口
@@ -151,6 +154,9 @@ e2e-build:
 # 起動から片付けまでを 1 つの recipe に閉じる。プロセスの生死を跨いだ状態を make の依存関係で
 # 表そうとすると、失敗した実行がサーバを残す。
 #
+# サーバは pnpm を介さずに起動する。pnpm は起動した相手より先に終わることがあり、その PID では
+# 止まったことを確かめられない。
+#
 # 全数の撮り直しでは、撮る直前に画面の区画を空にする。空にする条件（引数が 1 つも付いていない
 # ときだけ）とその理由は vrt/README.md が持つ。**前提ではなくこのレシピの中で消す** —— 前提として
 # 並べると `-j` 付きの呼び出しで撮影との順序が付かず、撮った直後の画像を消しうる。
@@ -166,18 +172,48 @@ e2e-run: e2e-build
 			exit 1; \
 		fi; \
 	done; \
-	api_pid=; \
+	server_pid=; partner_pid=; api_pid=; \
+	alive() { \
+		for pid in $$server_pid $$partner_pid $$api_pid; do \
+			if kill -0 $$pid 2>/dev/null; then return 0; fi; \
+		done; \
+		return 1; \
+	}; \
+	stop_servers() { \
+		status=$$?; \
+		trap '' INT TERM PIPE; \
+		status=$${interrupted:-$$status}; \
+		kill $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
+		for _ in $$(seq 1 $(E2E_STOP_TIMEOUT)); do \
+			alive || break; \
+			sleep 1 || break; \
+		done; \
+		if alive; then \
+			kill -KILL $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
+			forced=1; \
+		fi; \
+		wait; \
+		if [ -n "$$forced" ]; then \
+			echo "⚠️ サーバが $(E2E_STOP_TIMEOUT) 秒で止まらなかったので、強制終了しました。" >&2 || true; \
+		fi; \
+		exit $$status; \
+	}; \
+	interrupted=; forced=; \
+	trap stop_servers EXIT; \
+	trap 'interrupted=$${interrupted:-130}' INT; \
+	trap 'interrupted=$${interrupted:-143}' TERM; \
+	trap ':' PIPE; \
 	if [ -n "$(E2E_API_PORT)" ]; then \
 		$(E2E_API_COMMAND) > tmp/e2e/api.log 2>&1 & \
 		api_pid=$$!; \
 	fi; \
-	APP_ENV=$(E2E_APP_ENV) HTTP_ALLOWED_ORIGINS=$(E2E_ALLOWED_ORIGIN) $(E2E_APP_ENV_EXTRA) pnpm start --hostname "$$hostname" --port $(E2E_PORT) > tmp/e2e/server.log 2>&1 & \
+	APP_ENV=$(E2E_APP_ENV) HTTP_ALLOWED_ORIGINS=$(E2E_ALLOWED_ORIGIN) $(E2E_APP_ENV_EXTRA) ./node_modules/.bin/next start --hostname "$$hostname" --port $(E2E_PORT) > tmp/e2e/server.log 2>&1 & \
 	server_pid=$$!; \
-	pnpm exec tsx scripts/e2e serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
+	node --import tsx scripts/e2e/index.ts serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
 	partner_pid=$$!; \
-	trap 'kill $$server_pid $$partner_pid $$api_pid 2>/dev/null || true' EXIT INT TERM; \
 	booted=0; \
 	for _ in $$(seq 1 $(E2E_BOOT_TIMEOUT)); do \
+		if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 		if ! kill -0 $$server_pid 2>/dev/null; then \
 			cat tmp/e2e/server.log; \
 			echo "❌ アプリが応答を返す前に終了しました。"; exit 1; \
@@ -197,6 +233,7 @@ e2e-run: e2e-build
 	if [ "$$BASELINE_RETAKE" = "1" ] && [ -z "$$E2E_ONLY$$E2E_ARGS" ]; then \
 		pnpm exec tsx scripts/e2e clear-screens; \
 	fi; \
+	if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 	$(E2E_COMMAND)
 
 e2e: E2E_UPDATE :=
@@ -249,7 +286,7 @@ e2e-submissions: E2E_KEEP_BUILD = $(filter 1,$(E2E_REUSE_BUILD))
 E2E_SUBMISSIONS_API_PORT ?= 3105
 E2E_SUBMISSIONS_ENV = -e E2E_SUBMISSIONS_URL=http://host.docker.internal:$(E2E_SUBMISSIONS_API_PORT)
 e2e-submissions: E2E_API_PORT = $(E2E_SUBMISSIONS_API_PORT)
-e2e-submissions: E2E_API_COMMAND = pnpm exec tsx e2e/submissions/serve.ts "$$hostname" $(E2E_SUBMISSIONS_API_PORT)
+e2e-submissions: E2E_API_COMMAND = node --import tsx e2e/submissions/serve.ts "$$hostname" $(E2E_SUBMISSIONS_API_PORT)
 e2e-submissions: E2E_APP_ENV_EXTRA = APP_API_MODE=live APP_API_BASE_URL="http://$$hostname:$(E2E_SUBMISSIONS_API_PORT)"
 e2e-submissions: E2E_PRECHECK := true
 e2e-submissions: E2E_COMMAND = $(subst e2e_runner,$(E2E_SUBMISSIONS_ENV) e2e_runner,$(E2E_RUN)) ./node_modules/.bin/playwright test --config=playwright.submissions.config.ts $$E2E_ARGS

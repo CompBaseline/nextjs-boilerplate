@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { mocked, userEvent, within } from "storybook/test";
 
-import { getDefaultErrorMeta } from "@/errors/error-catalog";
-import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { EARPHONE_LINE } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
 import { AddToCartButton } from "./add-to-cart-button";
+import { ADD_TO_CART_OPEN_MESSAGE } from "./form-state";
 
 const meta = {
   title: "Features/Cart/AddToCartButton",
@@ -43,24 +43,41 @@ export const OutOfStock: Story = {
   args: { stockQuantity: 0 },
 };
 
+/** 入ったか分からない場合の答え。 */
+const openOutcome = () => {
+  mocked(addToCartAction).mockResolvedValue(
+    withOpenSubmission(
+      failedActionState({ formError: ADD_TO_CART_OPEN_MESSAGE }),
+      EARPHONE_LINE.productId,
+      "",
+    ),
+  );
+};
+
+/** ボタンを押し、結果が分からない見出しを待つ。 */
+async function addAndWait(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+
+  await userEvent.click(canvas.getByRole("button", { name: /カートに追加/ }));
+  await canvas.findByText("結果を確認できませんでした");
+  canvas.getByRole("button", { name: /カートに追加/ }).focus();
+}
+
 /**
- * 入れられなかった状態。理由はこのボタンの下に出る。
+ * 応答が返らず、入ったか分からない状態。見出しは失敗と言い切らず、確かめる場所を案内する。
  *
  * @remarks
  * 送信先は Server Action で、カタログでは差し替えてあります。失敗は props では作れないため、
  * 戻り値の側から作ります。
  */
 export const Failed: Story = {
-  beforeEach: () => {
-    mocked(addToCartAction).mockResolvedValue(
-      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+  beforeEach: openOutcome,
+  play: ({ canvasElement }) => addAndWait(canvasElement),
+};
 
-    await userEvent.click(canvas.getByRole("button", { name: /カートに追加/ }));
-    await canvas.findByText("カートに追加できませんでした");
-    canvas.getByRole("button", { name: /カートに追加/ }).focus();
-  },
+/** 一覧の 1 件ぶんの枠で、入ったか分からない状態。文が枠の幅で折り返す。 */
+export const ListOutcomeOpen: Story = {
+  args: { placement: "list" },
+  beforeEach: openOutcome,
+  play: ({ canvasElement }) => addAndWait(canvasElement),
 };

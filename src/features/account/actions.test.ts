@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -6,18 +7,21 @@ import { withErrorDetails } from "@/errors/error-meta";
 import { idleActionState } from "@/model/action-state";
 import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
 import type { HeldContent } from "@/model/held-submission/held-value";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { redirect, registerUser, revalidatePath, updateMyProfile, withdrawMe } = vi.hoisted(() => ({
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
-  registerUser: vi.fn(),
-  revalidatePath: vi.fn(),
-  updateMyProfile: vi.fn(),
-  withdrawMe: vi.fn(),
-}));
+const { redirect, registerUser, revalidatePath, unstable_rethrow, updateMyProfile, withdrawMe } =
+  vi.hoisted(() => ({
+    redirect: vi.fn((path: string) => {
+      throw new Error(`NEXT_REDIRECT:${path}`);
+    }),
+    registerUser: vi.fn(),
+    revalidatePath: vi.fn(),
+    unstable_rethrow: vi.fn(),
+    updateMyProfile: vi.fn(),
+    withdrawMe: vi.fn(),
+  }));
 
 const { checkHeld, findRegistrationForAttempt, warn } = vi.hoisted(() => ({
   checkHeld: vi.fn(),
@@ -26,7 +30,7 @@ const { checkHeld, findRegistrationForAttempt, warn } = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("@/logging/logging.server", () => ({
   getLogger: () => ({ warn }),
   reportQuietly: (task: () => void) => task(),
@@ -41,7 +45,7 @@ vi.mock("@/adapters/server/api/users", () => ({
 
 import { registerAction, updateProfileAction, withdrawAction } from "./actions";
 import { MYPAGE_PATH } from "./facade/paths/paths";
-import type { ProfileFormState, WithdrawFormState } from "./form-state";
+import { PROFILE_TARGET, type ProfileFormState, type WithdrawFormState } from "./form-state";
 import { RETURN_URL_FIELD } from "./onboarding/form-names";
 
 const PROFILE = {
@@ -83,6 +87,7 @@ function rejectedFields(details: readonly string[]): Error {
 beforeEach(() => {
   redirect.mockClear();
   warn.mockClear();
+  unstable_rethrow.mockReset();
   revalidatePath.mockReset();
   checkHeld
     .mockReset()
@@ -98,7 +103,7 @@ describe("updateProfileAction", () => {
   it("解いた入力を更新へ渡す", async () => {
     await updateProfileAction(IDLE_PROFILE, formDataOf());
 
-    expect(updateMyProfile).toHaveBeenCalledWith(SCREEN_PERSON, PROFILE);
+    expect(updateMyProfile).toHaveBeenCalledWith(SCREEN_PERSON, PROFILE, expect.any(Function));
   });
 
   it("成功したとき成功の状態を返す", async () => {
@@ -117,7 +122,11 @@ describe("updateProfileAction", () => {
   it("空欄の建物名を値の無い状態として渡す", async () => {
     await updateProfileAction(IDLE_PROFILE, formDataOf({ building: "" }));
 
-    expect(updateMyProfile).toHaveBeenCalledWith(SCREEN_PERSON, { ...PROFILE, building: null });
+    expect(updateMyProfile).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      { ...PROFILE, building: null },
+      expect.any(Function),
+    );
   });
 
   // ----- 異常系 -----
@@ -139,7 +148,9 @@ describe("updateProfileAction", () => {
   });
 
   it("更新が拒まれたとき分類に応じた文言を返す", async () => {
-    updateMyProfile.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    updateMyProfile.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     await expect(updateProfileAction(IDLE_PROFILE, formDataOf())).resolves.toEqual({
       status: "error",
@@ -150,7 +161,7 @@ describe("updateProfileAction", () => {
   });
 
   it("接続先が項目を名指しして拒んだとき、その項目の文言として返す", async () => {
-    updateMyProfile.mockRejectedValue(rejectedFields(["email"]));
+    updateMyProfile.mockImplementation(attempting(rejectedFields(["email"]), "sent", "refused"));
 
     await expect(updateProfileAction(IDLE_PROFILE, formDataOf())).resolves.toMatchObject({
       status: "error",
@@ -162,7 +173,9 @@ describe("updateProfileAction", () => {
   });
 
   it("名指しの無い検証の失敗は、項目に紐づけずカタログの文言で返す", async () => {
-    updateMyProfile.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
+    updateMyProfile.mockImplementation(
+      attempting(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
 
     await expect(updateProfileAction(IDLE_PROFILE, formDataOf())).resolves.toMatchObject({
       formError: "入力内容を確認してください。",
@@ -171,7 +184,7 @@ describe("updateProfileAction", () => {
   });
 
   it("分類の付いていない失敗のとき internal の文言を返す", async () => {
-    updateMyProfile.mockRejectedValue(new Error("boom"));
+    updateMyProfile.mockImplementation(attempting(new Error("boom"), "sent"));
 
     await expect(updateProfileAction(IDLE_PROFILE, formDataOf())).resolves.toMatchObject({
       formError: "問題が発生しました。時間をおいて再試行してください。",
@@ -179,7 +192,9 @@ describe("updateProfileAction", () => {
   });
 
   it("認証が切れていたら、編集画面へ戻る入り直しへ送り、再検証を要求しない", async () => {
-    updateMyProfile.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    updateMyProfile.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(updateProfileAction(IDLE_PROFILE, formDataOf())).rejects.toThrow(
       "NEXT_REDIRECT:/login?returnUrl=%2Fmypage%2Fedit",
@@ -189,11 +204,61 @@ describe("updateProfileAction", () => {
   });
 
   it("更新が失敗したとき再検証を要求しない", async () => {
-    updateMyProfile.mockRejectedValue(new Error("boom"));
+    updateMyProfile.mockImplementation(attempting(new Error("boom"), "sent"));
 
     await updateProfileAction(IDLE_PROFILE, formDataOf());
 
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    updateMyProfile.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    const state = await updateProfileAction(IDLE_PROFILE, formDataOf());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PROFILE_TARGET)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    updateMyProfile.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await updateProfileAction(IDLE_PROFILE, formDataOf());
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PROFILE_TARGET)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    updateMyProfile
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await updateProfileAction(IDLE_PROFILE, formDataOf());
+    const state = await updateProfileAction(open, formDataOf());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PROFILE_TARGET)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る対象は、成立したら残さない", async () => {
+    updateMyProfile
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await updateProfileAction(IDLE_PROFILE, formDataOf());
+    const state = await updateProfileAction(open, formDataOf());
+
+    expect(state).toMatchObject({ status: "success" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PROFILE_TARGET)).toBe(false);
   });
 });
 
@@ -218,7 +283,7 @@ describe("registerAction", () => {
   it("解いた入力と鍵を登録へ渡す", async () => {
     await expect(registerAction(registrationFormDataOf())).rejects.toThrow("NEXT_REDIRECT");
 
-    expect(registerUser).toHaveBeenCalledWith(PROFILE, IDEMPOTENCY_KEY);
+    expect(registerUser).toHaveBeenCalledWith(PROFILE, IDEMPOTENCY_KEY, expect.any(Function));
   });
 
   it("送る前に、届いた鍵と封が、登録のものかを確かめる", async () => {
@@ -249,7 +314,11 @@ describe("registerAction", () => {
 
     await expect(registerAction(formData)).rejects.toThrow("NEXT_REDIRECT");
 
-    expect(registerUser).toHaveBeenCalledExactlyOnceWith(PROFILE, IDEMPOTENCY_KEY);
+    expect(registerUser).toHaveBeenCalledExactlyOnceWith(
+      PROFILE,
+      IDEMPOTENCY_KEY,
+      expect.any(Function),
+    );
   });
 
   it("入力の誤りは項目ごとに返し、登録を呼ばない", async () => {
@@ -316,7 +385,7 @@ describe("registerAction", () => {
   });
 
   it("登録結果の再照会で認証が切れたら戻り先を保ってログインへ送る", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.CANCELED));
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.CANCELED), "sent"));
     findRegistrationForAttempt
       .mockResolvedValueOnce("eligible")
       .mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
@@ -325,6 +394,18 @@ describe("registerAction", () => {
       "NEXT_REDIRECT:/login?returnUrl=%2Fmypage",
     );
     expect(registerUser).toHaveBeenCalledOnce();
+  });
+
+  it("登録の後の照会で Next.js の制御の例外を受けたら、失敗にせずそのまま投げる", async () => {
+    const control = new Error("制御の例外");
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+    findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(control);
+    unstable_rethrow.mockImplementation((error: unknown) => {
+      if (error === control) throw error;
+    });
+
+    await expect(registerAction(registrationFormDataOf())).rejects.toBe(control);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -349,7 +430,7 @@ describe("registerAction", () => {
   ])(
     "$name、照会の失敗の文言を、結果の分からない失敗として伝える",
     async ({ kind, cause, formError }) => {
-      registerUser.mockRejectedValue(createAppError(kind));
+      registerUser.mockImplementation(attempting(createAppError(kind), "sent", "refused"));
       findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(cause);
 
       await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
@@ -400,7 +481,9 @@ describe("registerAction", () => {
   });
 
   it("書き込み後の競合でも本人の登録を確認できれば登録を繰り返さない", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    registerUser.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
     findRegistrationForAttempt
       .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce("registered");
@@ -413,7 +496,7 @@ describe("registerAction", () => {
   });
 
   it("登録の応答を読めなかったときも、登録済みと確認できれば登録を繰り返さずに進む", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.INTERNAL), "sent"));
     findRegistrationForAttempt
       .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce("registered");
@@ -426,7 +509,7 @@ describe("registerAction", () => {
   });
 
   it("登録の応答を読めず、登録済みとも確認できなければ、結果の分からない失敗として伝える", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.INTERNAL), "sent"));
 
     await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
       status: "error",
@@ -438,7 +521,7 @@ describe("registerAction", () => {
   });
 
   it("登録の応答を読めず、再照会も失敗したら、照会の失敗を伝える", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.INTERNAL));
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.INTERNAL), "sent"));
     findRegistrationForAttempt
       .mockResolvedValueOnce("eligible")
       .mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
@@ -461,7 +544,9 @@ describe("registerAction", () => {
   });
 
   it("競合には、この画面でしか言えない文言を当てる", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    registerUser.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await registerAction(registrationFormDataOf());
 
@@ -474,7 +559,7 @@ describe("registerAction", () => {
   });
 
   it("接続先が項目を名指しして拒んだとき、その項目の文言として返す", async () => {
-    registerUser.mockRejectedValue(rejectedFields(["postalCode"]));
+    registerUser.mockImplementation(attempting(rejectedFields(["postalCode"]), "sent", "refused"));
 
     const state = await registerAction(registrationFormDataOf());
 
@@ -489,7 +574,9 @@ describe("registerAction", () => {
   });
 
   it("認証が切れていたら、戻り先を保ったまま登録画面へ戻る入り直しへ送る", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    registerUser.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(
       registerAction(registrationFormDataOf({ [RETURN_URL_FIELD]: "/checkout" })),
@@ -497,8 +584,20 @@ describe("registerAction", () => {
     expect(redirect).toHaveBeenCalledOnce();
   });
 
+  it("登録を送る前に止まったら、登録を照会し直さず、分類を付けずに理由だけを返す", async () => {
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+      kind: undefined,
+    });
+    expect(findRegistrationForAttempt).toHaveBeenCalledExactlyOnceWith("test-attempt");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("競合以外の失敗は分類のまま伝える", async () => {
-    registerUser.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    registerUser.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await registerAction(registrationFormDataOf());
 

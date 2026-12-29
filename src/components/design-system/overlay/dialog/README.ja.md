@@ -31,7 +31,7 @@
 
 ## 責務境界
 
-開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。積むのは同じ URL の履歴 entry だけで、URL 自体は変わりません。
+開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。積むのは同じ URL の履歴 entry だけで、URL 自体は変わりません。閉じた後もその 1 件は残り、同じ画面で次に開く overlay が使います。戻る操作はそれを飛ばします。別の画面へ移るか、検索条件が変わると、呼び出し元が断っても閉じます。
 
 focus trap・Escape・開閉・背面の inert 化のため hydration が必要な client island です。表示する文言、取得、保存、業務判断、開閉を URL へ載せるかの選択は持ちません。内容自体に client runtime が要らない場合は、Server Component で組み立てた要素を `children` として渡します。
 

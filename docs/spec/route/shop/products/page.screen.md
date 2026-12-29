@@ -66,6 +66,8 @@ even a sliding operation reflects only once.
 **The inputs stay pressable while waiting for reflection.** Blocking them would halt each successive selection.
 That it is waiting is conveyed with `aria-busy`.
 
+**A condition changed while waiting is added to the earlier change, not swapped with it.** This holds for filtering, sorting and removing a condition alike. A keyword or price that has not been confirmed is not added.
+
 **At widths where the list is hidden behind the overlay, conditions are assembled and then confirmed together.** The result of a selection cannot be checked,
 so reflecting on every selection would only add steps.
 
@@ -88,10 +90,7 @@ pressed — selecting a filter and then typing and submitting a keyword would er
 **The overlay does not discard the conditions being assembled when it opens.** There is one draft per screen, and even while closed the keyword
 input shows part of it. Discarding here would also erase the typed search term.
 
-**The overlay does not close on confirmation; it closes when the confirmed conditions reach the list.** Firing the close operation and the navigation at the same
-time would let the move that rewinds the history the overlay stacked for the back operation cancel the navigation that has not yet arrived. When the conditions
-do not change, nothing is going to arrive, so it closes on the spot. **Confirmation replaces without stacking history** — the overlay
-has already stacked one, and stacking another on top would make the back operation miss once.
+**The overlay does not close on confirmation; it closes when the confirmed conditions reach the list.** Closing at once would show the list under the previous conditions, with nothing to say that the new ones are on their way. When the conditions do not change, nothing is going to arrive, so it closes on the spot. **Confirmation replaces without stacking history** — the overlay has already stacked one, and replacing it keeps the history from growing.
 
 ## Where Things Stay While Reading On
 
@@ -179,6 +178,8 @@ carried over** — there is one inquiry per user, and it has no per-product thre
 **The add-to-cart operation keeps its visible text unchanged while sending.** Lengthening the text would change its width, and in the list
 the neighboring values would all move with it. That it is sending is shown by swapping the glyph, and conveyed to assistive technology by the operation's own
 name.
+
+**When the outcome of adding to the cart is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
 
 **The number loaded and the total count are shown.** Showing only the number loaded in the form "N of the whole" would read as knowing a number
 that is actually unknown. The count and the loading status are announced separately (combining them into one

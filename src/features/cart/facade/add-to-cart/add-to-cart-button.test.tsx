@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { addToCartAction } = vi.hoisted(() => ({
@@ -230,5 +231,42 @@ describe("AddToCartButton", () => {
     });
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+  });
+
+  it.each([
+    { name: "この商品への", productId: PRODUCT_ID, title: "結果を確認できませんでした" },
+    { name: "別の商品への", productId: "p-other", title: "カートに追加できませんでした" },
+  ])(
+    "$name結果の分からない送信が残っていれば、見出しは「$title」",
+    async ({ productId, title }) => {
+      addToCartAction.mockResolvedValue(
+        withOpenSubmission(failedActionState({ formError: "応答がありません。" }), productId),
+      );
+
+      render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
+        wrapper: ScreenPersonBoundary,
+      });
+      await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+      expect(await screen.findByText(title)).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+    },
+  );
+
+  it("同じ場所で商品を替えて戻しても、結果の分からない商品だけ見出しを替える", async () => {
+    addToCartAction.mockResolvedValue(
+      withOpenSubmission(failedActionState({ formError: "応答がありません。" }), PRODUCT_ID),
+    );
+    const { rerender } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
+
+    rerender(<AddToCartButton productId="p-other" stockQuantity={3} />);
+    expect(screen.queryByText("結果を確認できませんでした")).not.toBeInTheDocument();
+
+    rerender(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 });

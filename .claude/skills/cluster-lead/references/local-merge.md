@@ -22,10 +22,17 @@ supports a report only when this account wrote it.
 
 There are two ways. Use either one only for the PR that is next in line.
 
-- **By its worker**, through `/resolve-merge`. The push is a new publication, so the owner is asked.
-- **By CI**, with the `sync-before-merge` label (`.github/workflows/README.md`, *Keep a PR up to date before merging*). Ask the
-  owner first: the label lets CI push to that branch, and it skips drafts, so the PR leaves draft at the same time. When the head has not moved after a run, remove
-  the label and use the first way.
+- **By CI, with the `sync-before-merge` label. This is the usual way** (`.github/workflows/README.md`, *Keep a PR up to date before merging*).
+  1. Right before you merge a PR, turn the next one ready and put the label on it. The workflow skips drafts.
+  2. The merge moves the base, and that starts the workflow. It takes the base into the labelled PR, and that starts the CI of the new head.
+  3. Read the new head, check it with `same` below, and tell its worker the SHA.
+
+  Label one PR at a time: with several, the workflow goes by PR number, not by your order. A label put on after the merge waits for the schedule, which can run late.
+- **By its worker**, through `/resolve-merge`, when the PR conflicts, when a generated file has to be rebuilt, or when the head has not moved ten minutes after the merge. Remove the label first. The push is a new publication.
+
+The label lets CI push to that branch. The owner's answer that covers updating a PR covers it; without one, ask first.
+
+The label has to exist on GitHub. Look with `gh label list --search sync-before-merge` when the cluster starts. When it is missing, ask the owner, then run `make ai-labels-create-default`, which creates what `.github/settings/labels.json` declares and GitHub lacks.
 
 Either way the head changes, so check the PR again and ask for its merge with the new head. Remove the label when the PR leaves the queue.
 
@@ -59,21 +66,23 @@ the worker names. That step reads the current branch, and this window is detache
 from `gh pr diff <PR>`. Anchor to the reviewed SHA after checking that it equals `gh pr view <PR> --json headRefOid`. If the head has
 moved on, post nothing: have the worker bring the report up to that head, then ask.
 
-## 6. CI slots
+## 6. Which CI runs to the end
 
-A slot is one PR of the assignments whose CI is running or waiting. The number of slots is the number of workers, but never below 3 or above 5. Other repositories and other people's PRs do not count.
+**Only the PR that merges next runs its CI to the end.** The ruleset requires an up-to-date branch, so each merge makes every other PR take in the base and run its CI again, and what ran before that is lost.
 
-**Publishing never waits for a slot.** After a publication, read the list again, and stop CI only when it is over the limit.
+**Never stop a run whose result is needed now**, not even after a merge: a trial PR, the first run of a PR whose tests have not run yet, a retake of baseline images. Checks are not run on this machine, so CI is where they run. Mark such a PR 検証 in the ledger and leave it out of `PRS` below.
 
-Nothing here runs by itself. Read `make ai-ci-queue PRS=<n,n> WORKERS=<n>` (the list is in `tmp/ai-logs/ci-queue.txt`) when CI starts or ends on a PR, when a PR is merged or closed, and when this window starts or takes over.
-
-| The list says | Do |
+| When | Do |
 | --- | --- |
-| Over the limit | `make ai-ci-hold PR=<n>` at once on the PR that started last, however few checks remain |
-| A slot is free | `make ai-ci-resume PR=<n>` on the stopped PR that other work waits for, then on the one that started first |
-| The stopped PR conflicts, or the base changed in a way that can break it | Do not resume. Its worker takes in the base and asks for the publication. A resumed check still sees the merge commit of its first run |
-| The stopped PR is next to merge and behind its base | Do not resume. Bring it up to date (§2) |
+| A PR that waits for its turn was pushed | The window that pushed it stops its CI at once: `make ai-ci-hold PR=<n>` |
+| A merge is confirmed | Stop the CI of every PR that waits for its turn. The next PR already carries the label (§2), so CI takes in the base and starts its checks. Settle the order of the rest |
+| The next PR cannot go on: a red check, a finding, an answer from the owner | Move it back, and give the turn to the next PR that can go on |
+| The PR whose turn has come already holds the newest base | `make ai-ci-resume PR=<n>`. A resumed check sees the merge commit of its first run, so use it for no other PR |
+
+**Publishing never waits for a turn, but taking in the base does.** A PR takes it in once, when its turn comes.
+
+Nothing here runs by itself. Read `make ai-ci-queue PRS=<n,n> SLOTS=1` (the list is in `tmp/ai-logs/ci-queue.txt`) after each push and each merge, and when this window starts or takes over. A list read right after a push can miss runs, so read it again two minutes later.
 
 Stop and resume only PRs in the assignments. Do not push to a PR or label it while one of these commands runs on it. Tell its worker the PR number and the head in one line each time. When a command fails, it names what is left: read the list again, then run it again.
 
-**When the owner puts another repository first**, the limit is 0: use `SLOTS=0` in place of `WORKERS`. Publish as usual and hold that PR right after the push. Do not merge, resume, rerun or retake until the owner ends it. Tell every worker when it begins and when it ends.
+**When the owner puts another repository first**, nobody has the turn: use `SLOTS=0`, publish as usual and hold that PR right after the push. Do not merge, resume, rerun or retake until the owner ends it. Tell every worker when it begins and when it ends.

@@ -30,7 +30,6 @@ import { toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { newUuid } from "@/model/uuid";
 
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { toFeedConnectionStatus } from "../../../connection-status";
 import {
   INQUIRY_REPLY_OPERATION,
@@ -151,7 +150,7 @@ export function AdminInquiryConversation({
         <MessageScrollerButton />
       </MessageScroller>
 
-      <HeldNotice failureTitle={FAILURE_TITLE} held={held} openTitle={OPEN_OUTCOME_TITLE} />
+      <HeldNotice failureTitle={FAILURE_TITLE} held={held} />
 
       <AdminInquiryReplyForm
         action={reply}

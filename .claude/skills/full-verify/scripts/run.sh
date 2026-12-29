@@ -43,15 +43,19 @@ READONLY_TOOLS="Read Grep Glob"
 # ---- 引数パース -------------------------------------------------------------
 while [ $# -gt 0 ]; do
   case "$1" in
-    --effort)        EFFORT="${2:-}"; shift 2 ;;
-    --module-depth)  MODULE_DEPTH="${2:-}"; shift 2 ;;
-    --parallel)      PARALLEL="${2:-}"; shift 2 ;;
-    --timeout)       TIMEOUT_MIN="${2:-}"; shift 2 ;;
-    --granularity)   GRANULARITY="${2:-}"; shift 2 ;;
+    --effort|--module-depth|--parallel|--timeout|--granularity|--exclude-ext|--out|--exclude-path)
+      [[ $# -ge 2 ]] || { echo "$1 には値が要ります" >&2; exit 2; } ;;
+  esac
+  case "$1" in
+    --effort)        EFFORT="$2"; shift 2 ;;
+    --module-depth)  MODULE_DEPTH="$2"; shift 2 ;;
+    --parallel)      PARALLEL="$2"; shift 2 ;;
+    --timeout)       TIMEOUT_MIN="$2"; shift 2 ;;
+    --granularity)   GRANULARITY="$2"; shift 2 ;;
     --include-tests) INCLUDE_TESTS=1; shift ;;
-    --exclude-ext)   EXCLUDE_EXT="${2:-}"; shift 2 ;;
-    --out)           OUT_OVERRIDE="${2:-}"; shift 2 ;;
-    --exclude-path)  EXCLUDE_PATH="${2:-}"; shift 2 ;;
+    --exclude-ext)   EXCLUDE_EXT="$2"; shift 2 ;;
+    --out)           OUT_OVERRIDE="$2"; shift 2 ;;
+    --exclude-path)  EXCLUDE_PATH="$2"; shift 2 ;;
     --no-index)      NO_INDEX=1; shift ;;
     --detect-only)   DETECT_ONLY=1; shift ;;
     -h|--help)
@@ -81,9 +85,6 @@ INDEX_DOC="$OUT/_index.md"
 PROGRESS_DOC="$OUT/_progress.md" # 進行状況（人間向けチェックリスト。mod md の有無から都度導出）
 STOP_FLAG="$OUT/.limit_stop"     # 並列時の上限停止センチネル
 
-mkdir -p "$STRUCT"
-rm -f "$STOP_FLAG"
-
 log()  { echo "[$(date '+%H:%M:%S')] $*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -91,6 +92,12 @@ have() { command -v "$1" >/dev/null 2>&1; }
 if ! have claude; then
   echo "claude CLI が見つからない。PATH を確認のこと。" >&2; exit 127
 fi
+if ! have git; then
+  echo "git が見つからない。PATH を確認のこと。" >&2; exit 127
+fi
+
+mkdir -p "$STRUCT"
+rm -f "$STOP_FLAG"
 
 log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$PARALLEL timeout=${TIMEOUT_MIN}m"
 
@@ -101,7 +108,7 @@ log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$
 # --- 主要言語: 拡張子分布から判定 -------------------------------------------
 list_files() {
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" ls-files -- "$SRC" 2>/dev/null
+    git -C "$REPO_ROOT" ls-files -z -- "$SRC" 2>/dev/null | tr '\0' '\n'
   else
     find "$SRC" -type f \
       -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/vendor/*' \
@@ -203,11 +210,13 @@ enumerate_modules() {
       fi
       ;;
     js)
-      # workspaces / 複数 package.json
-      local pkgs
-      pkgs="$(find "$SRC" -name package.json -not -path '*/node_modules/*' 2>/dev/null)"
-      if [ "$(echo "$pkgs" | grep -c .)" -gt 1 ]; then
-        while IFS= read -r m; do [ -n "$m" ] && add_module "$(dirname "$m")"; done <<< "$pkgs"
+      local pkgs=() m
+      while IFS= read -r m; do
+        m="${m#"$REPO_ROOT"/}"
+        [[ "$m" = package.json ]] || pkgs+=("$REPO_ROOT/$(dirname "$m")")
+      done < <(grep -E '(^|/)package\.json$' "$STRUCT/files.txt")
+      if [[ "${#pkgs[@]}" -gt 1 ]]; then
+        for m in "${pkgs[@]}"; do add_module "$m"; done
         return
       fi
       ;;
@@ -303,6 +312,7 @@ enumerate_files() {
     mode="exclude"
   else
     allow="$(code_exts | tr ' ' ',')"
+    [[ -n "$allow" ]] || return 0
   fi
   # lang モードは find 側で拡張子を絞ると速い
   if [ "$mode" != "exclude" ]; then
@@ -336,7 +346,7 @@ enumerate_files() {
     fi
   done < <( "${findcmd[@]}" 2>/dev/null | sort -u )
 
-  MODULES+=( "${prod[@]}" )
+  [[ "${#prod[@]}" -gt 0 ]] && MODULES+=( "${prod[@]}" )
   [ "${#tests[@]}" -gt 0 ] && MODULES+=( "${tests[@]}" )
 }
 
@@ -352,12 +362,18 @@ fi
 # 進行記録と結果のファイル名で同じ ID を使えるよう、ユニットのパスとの対応を保存する。
 : > "$STRUCT/modules.txt"
 mod_id() { # $1=path(file or dir) -> 安全な id
-  local rel="${1#"$REPO_ROOT"/}"; rel="${rel#"$SRC"/}"
-  echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#root#'
+  local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
+  local name; name="$(printf '%s' "${rel:-root}" | LC_ALL=C tr -c 'A-Za-z0-9.-' '_' | tail -c 80)"
+  local hash; hash="$(printf '%s' "$rel" | git hash-object --stdin)" || return 1
+  [[ -n "$hash" ]] || return 1
+  printf '%s__%s\n' "$name" "$hash"
 }
 for d in "${MODULES[@]}"; do
-  printf '%s\t%s\n' "$(mod_id "$d")" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
+  id="$(mod_id "$d")" || { echo "ID を作れない: $d" >&2; exit 2; }
+  printf '%s\t%s\n' "$id" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
 done
+same_id="$(sort -u "$STRUCT/modules.txt" | cut -f1 | sort | uniq -d)"
+[[ -z "$same_id" ]] || { echo "違うパスの ID が重なった。どちらかの名前を変えること: $same_id" >&2; exit 2; }
 log "粒度=$GRANULARITY  ユニット数=${#MODULES[@]}  (include_tests=$INCLUDE_TESTS)"
 
 # =============================================================================
@@ -463,6 +479,16 @@ gen_deps > "$STRUCT/deps.txt" 2>/dev/null
 log "構造表現を生成: $STRUCT"
 
 # --- 進行状況 ----------------------------------------------------------------
+index_is_current() {
+  [[ -s "$INDEX_DOC" ]] && cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || return 1
+  local id path
+  while IFS=$'\t' read -r id path; do
+    [[ -s "$OUT/mod_${id}.md" ]] || return 1
+    [[ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ]] && return 1
+  done < "$STRUCT/modules.txt"
+  return 0
+}
+
 write_progress() {
   local tmp="$PROGRESS_DOC.tmp" total=0 done=0 id path md status rows arch idx
   rows=""
@@ -484,7 +510,7 @@ write_progress() {
   done < "$STRUCT/modules.txt"
 
   arch='⬜'; [ -s "$ARCH_DOC" ] && arch='✅'
-  idx='⬜';  [ -s "$INDEX_DOC" ] && idx='✅'
+  idx='⬜';  index_is_current && idx='✅'
 
   {
     echo "# full-verify 進行状況"
@@ -650,7 +676,7 @@ write_progress
 process_module() { # $1=dir
   local dir="$1"
   local id path md
-  id="$(mod_id "$dir")"
+  id="$(mod_id "$dir")" || { echo "FAILED $dir" >> "$OUT/run.err"; return 1; }
   path="${dir#"$REPO_ROOT"/}"
   md="$OUT/mod_${id}.md"
 
@@ -662,7 +688,10 @@ process_module() { # $1=dir
   [ -f "$STOP_FLAG" ] && { log "stop-flag 検知, skip: mod_${id}"; return 99; }
 
   R_MODULE_ID="$id" R_MODULE_PATH="$path"
-  local prompt; prompt="$(R_MODULE_ID="$id" R_MODULE_PATH="$path" render "$PROMPTS/verify-impl.md")"
+  local prompt; prompt="$(R_MODULE_ID="$id" R_MODULE_PATH="$path" render "$PROMPTS/verify-impl.md")" || {
+    echo "FAILED mod_${id}" >> "$OUT/run.err"
+    return 1
+  }
 
   if [ "$PARALLEL" -gt 1 ]; then
     # 並列は直列前提の 5h 待機と相性が悪い。上限検知で停止フラグを立て、即終了。
@@ -710,10 +739,12 @@ if [ "$PARALLEL" -gt 1 ]; then
   # 並列ワーカーによる進行記録の競合を避けるため、各ユニットでは更新しない。
   export -f process_module run_one mod_id render log have cb_on_fail cb_reset
   export OUT STRUCT REPO_ROOT SRC PROMPTS EFFORT READONLY_TOOLS TIMEOUT_MIN MAX_TURNS \
-         BASIS STOP_FLAG PARALLEL LIMIT_WAIT ARCH_DOC \
+         BASIS STOP_FLAG PARALLEL LIMIT_WAIT ARCH_DOC OUTREL \
          LIMIT_RE CB_FILE CB_FAST_SECS CB_THRESHOLD
-  printf '%s\n' "${MODULES[@]}" \
-    | xargs -I{} -P "$PARALLEL" bash -c 'process_module "$@"' _ {}
+  # -u は子へ引き継がれない。付けないと、export の漏れが空の値のまま進む
+  printf '%s\0' "${MODULES[@]}" \
+    | xargs -0 -n 1 -P "$PARALLEL" bash -uc 'process_module "$@"' _ \
+    || log "並列の子に失敗がある（run.err と _progress.md を参照）"
   write_progress
   if [ -f "$STOP_FLAG" ]; then
     log "並列実行は上限/CB で停止。tmp/reviews/ から再開可能（未完了ユニットのみ再投入で継続）。"
@@ -748,15 +779,19 @@ if [ "$incomplete" -gt 0 ]; then
   exit 0
 fi
 
-# 後から検証対象を追加した場合も、新しいユニット結果があれば集約し直す。
-if [ -s "$INDEX_DOC" ] && [ -z "$(find "$OUT" -maxdepth 1 -name 'mod_*.md' -newer "$INDEX_DOC" -print -quit 2>/dev/null)" ]; then
-  log "Pass3 スキップ（_index.md は最新。より新しい mod_*.md なし）"
+excluded="$(comm -13 <(cut -f1 "$STRUCT/modules.txt" | sort -u) \
+  <(find "$OUT" -maxdepth 1 -name 'mod_*.md' | sed 's|.*/mod_||; s|\.md$||' | sort) | grep -c .)"
+[[ "$excluded" -gt 0 ]] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
+
+# ユニットの一覧が前の集約と違うか、集約より新しい結果があれば、集約し直す。
+if index_is_current; then
+  log "Pass3 スキップ（_index.md は最新。ユニットも結果も変わっていない）"
   log "完了。成果物: tmp/reviews/"
   exit 0
 fi
 
 log "Pass3 集約を実行（_index.md を再生成）"
-# 結果のパスをプロンプトに列挙せず、集約時に出力先から取得する。
+# 結果のパスをプロンプトに列挙せず、集約時にユニットの一覧から取得する。
 AGG_PROMPT="$(cat <<EOF
 あなたはリポジトリ全体レビューの集約担当。read-only。新たな検証はせず、既存の md を統合する。
 ${OUTREL}/_index.md の本文だけを出力せよ。
@@ -765,8 +800,9 @@ ${OUTREL}/_index.md の本文だけを出力せよ。
 
 手順:
 1. ${OUTREL}/architecture.md を Read（設計起因の所見）。スタブ（生成失敗の記録）なら無視してよい。
-2. Glob で ${OUTREL}/mod_*.md を全件列挙し、各ファイルを Read する。
+2. ${OUTREL}/_structure/modules.txt を Read し、各行の 1 列目を id として ${OUTREL}/mod_<id>.md を全件 Read する。
    ただし内容が「問題なし」のみのファイル（指摘ゼロ）は集約対象から除外する。
+   この一覧に無い mod_*.md は、いまの対象の結果ではないので読まない。
 3. ${OUTREL}/_structure/meta.txt を Read（基準・対象の確認）。
 
 出力要件:
@@ -783,10 +819,12 @@ run_one "$AGG_PROMPT" "$INDEX_DOC"; rc=$?
 if [ $rc -eq 99 ]; then
   log "Pass3 で上限。5h 待機して 1 回再送"
   sleep "$LIMIT_WAIT"
-  run_one "$AGG_PROMPT" "$INDEX_DOC" || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
+  run_one "$AGG_PROMPT" "$INDEX_DOC"; rc=$?
+  [[ $rc -eq 0 ]] || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
 elif [ $rc -ne 0 ]; then
   log "Pass3 失敗（run.err 参照）。後で再投入すれば集約のみ再実行される。"
 fi
+[[ $rc -eq 0 ]] && cp "$STRUCT/modules.txt" "$STRUCT/indexed.txt"
 
 write_progress
 log "完了。成果物: tmp/reviews/ （architecture.md / mod_*.md / _index.md / _progress.md）"

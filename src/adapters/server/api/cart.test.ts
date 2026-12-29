@@ -46,6 +46,7 @@ vi.mock("./cart-session", () => ({
 
 import { toProductId } from "@/model/product/product";
 import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import {
   addToMyCart,
   clearMyCart,
@@ -296,16 +297,25 @@ describe("setMyCartItem", () => {
   it("数量を本文へ載せて設定を送る", async () => {
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await setMyCartItem(GUEST, PRODUCT_ID, 3);
+    await setMyCartItem(GUEST, PRODUCT_ID, 3, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${CART_URL}/items/${PRODUCT_ID}`);
     await expect(requests[0]?.json()).resolves.toEqual({ quantity: 3 });
   });
 
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("put", CART_ITEM_URL, wireCart);
+
+    await setMyCartItem(GUEST, PRODUCT_ID, 3, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
+  });
+
   it("設定後のカートを、取得と同じ表示用の明細へ写して返す", async () => {
     serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(setMyCartItem(GUEST, PRODUCT_ID, 3)).resolves.toMatchObject({
+    await expect(setMyCartItem(GUEST, PRODUCT_ID, 3, ignoreAttempts)).resolves.toMatchObject({
       lines: [{ imageUrl: "https://media.example.test/products/abc.png" }],
     });
   });
@@ -317,7 +327,7 @@ describe("setMyCartItem", () => {
       expiresAt: "2026-09-14T16:31:59+09:00",
     });
 
-    await setMyCartItem(GUEST, PRODUCT_ID, 1);
+    await setMyCartItem(GUEST, PRODUCT_ID, 1, ignoreAttempts);
 
     expect(storeCartSession).toHaveBeenCalledWith(TOKEN, new Date("2026-09-14T16:31:59+09:00"));
   });
@@ -325,7 +335,7 @@ describe("setMyCartItem", () => {
   it("識別子が載っていない応答では cookie を触らない", async () => {
     serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await setMyCartItem(GUEST, PRODUCT_ID, 1);
+    await setMyCartItem(GUEST, PRODUCT_ID, 1, ignoreAttempts);
 
     expect(storeCartSession).not.toHaveBeenCalled();
   });
@@ -333,7 +343,7 @@ describe("setMyCartItem", () => {
   it("有効期限が判らないまま識別子だけ載っているとき、寿命を渡さない", async () => {
     serveWrite("put", CART_ITEM_URL, { ...wireCart, sessionToken: TOKEN, expiresAt: null });
 
-    await setMyCartItem(GUEST, PRODUCT_ID, 1);
+    await setMyCartItem(GUEST, PRODUCT_ID, 1, ignoreAttempts);
 
     expect(storeCartSession).toHaveBeenCalledWith(TOKEN, null);
   });
@@ -342,7 +352,7 @@ describe("setMyCartItem", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await setMyCartItem(SCREEN_PERSON, PRODUCT_ID, 3);
+    await setMyCartItem(SCREEN_PERSON, PRODUCT_ID, 3, ignoreAttempts);
 
     expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-token");
   });
@@ -352,7 +362,7 @@ describe("setMyCartItem", () => {
     guestReference.mockResolvedValue(CART_GUEST.reference);
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await setMyCartItem(CART_GUEST, PRODUCT_ID, 3);
+    await setMyCartItem(CART_GUEST, PRODUCT_ID, 3, ignoreAttempts);
 
     expect(requests[0]?.headers.get("X-Cart-Session")).toBe(TOKEN);
     expect(requests[0]?.headers.get("Authorization")).toBeNull();
@@ -363,7 +373,7 @@ describe("setMyCartItem", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(setMyCartItem(GUEST, PRODUCT_ID, 3)).rejects.toSatisfy(
+    await expect(setMyCartItem(GUEST, PRODUCT_ID, 3, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(requests).toHaveLength(0);
@@ -374,7 +384,7 @@ describe("setMyCartItem", () => {
     guestReference.mockResolvedValue("guest-reference-000002");
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(setMyCartItem(CART_GUEST, PRODUCT_ID, 3)).rejects.toSatisfy(
+    await expect(setMyCartItem(CART_GUEST, PRODUCT_ID, 3, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(requests).toHaveLength(0);
@@ -383,7 +393,7 @@ describe("setMyCartItem", () => {
   it("契約が拒んだとき invalid-argument として投げる", async () => {
     serveStatus("put", CART_ITEM_URL, 400);
 
-    await expect(setMyCartItem(GUEST, PRODUCT_ID, 0)).rejects.toSatisfy(
+    await expect(setMyCartItem(GUEST, PRODUCT_ID, 0, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.INVALID_ARGUMENT,
     );
   });
@@ -394,17 +404,26 @@ describe("removeMyCartItem", () => {
   it("対象の明細へ削除を送る", async () => {
     const requests = serveStatus("delete", CART_ITEM_URL, 204);
 
-    await removeMyCartItem(GUEST, PRODUCT_ID);
+    await removeMyCartItem(GUEST, PRODUCT_ID, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${CART_URL}/items/${PRODUCT_ID}`);
     expect(requests[0]?.method).toBe("DELETE");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveStatus("delete", CART_ITEM_URL, 204);
+
+    await removeMyCartItem(GUEST, PRODUCT_ID, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
   it("上流が落ちているとき unavailable として投げる", async () => {
     serveStatus("delete", CART_ITEM_URL, 503);
 
-    await expect(removeMyCartItem(GUEST, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(removeMyCartItem(GUEST, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAVAILABLE,
     );
   });
@@ -413,7 +432,7 @@ describe("removeMyCartItem", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveStatus("delete", CART_ITEM_URL, 204);
 
-    await expect(removeMyCartItem(GUEST, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(removeMyCartItem(GUEST, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(requests).toHaveLength(0);
@@ -425,10 +444,19 @@ describe("clearMyCart", () => {
   it("カートを空にする要求を送る", async () => {
     const requests = serveStatus("delete", CART_URL, 204);
 
-    await clearMyCart(GUEST);
+    await clearMyCart(GUEST, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(CART_URL);
     expect(requests[0]?.method).toBe("DELETE");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveStatus("delete", CART_URL, 204);
+
+    await clearMyCart(GUEST, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
@@ -436,7 +464,7 @@ describe("clearMyCart", () => {
     getAccessToken.mockResolvedValue("access-token");
     const requests = serveStatus("delete", CART_URL, 204);
 
-    await expect(clearMyCart(GUEST)).rejects.toSatisfy(
+    await expect(clearMyCart(GUEST, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(requests).toHaveLength(0);
@@ -449,16 +477,26 @@ describe("addToMyCart", () => {
     serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await addToMyCart(GUEST, PRODUCT_ID);
+    await addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({ quantity: 1 });
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveJson(CART_URL, { ...wireCart, items: [], subtotalAmount: 0 });
+    serveWrite("put", CART_ITEM_URL, wireCart);
+
+    await addToMyCart(GUEST, PRODUCT_ID, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   it("既に入っている商品なら、いまの数量に 1 を足して設定する", async () => {
     serveJson(CART_URL, wireCart);
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await addToMyCart(GUEST, PRODUCT_ID);
+    await addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts);
 
     await expect(requests[0]?.json()).resolves.toEqual({ quantity: 4 });
   });
@@ -469,7 +507,7 @@ describe("addToMyCart", () => {
     const reads = serveJson(CART_URL, wireCart);
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await addToMyCart(GUEST, PRODUCT_ID);
+    await addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts);
 
     expect(reads[0]?.headers.get("X-Cart-Session")).toBe(TOKEN);
     expect(requests[0]?.headers.get("X-Cart-Session")).toBe(TOKEN);
@@ -481,7 +519,7 @@ describe("addToMyCart", () => {
     serveJson(CART_URL, wireCart);
     const requests = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await addToMyCart(GUEST, PRODUCT_ID);
+    await addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts);
 
     expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-token");
   });
@@ -491,7 +529,7 @@ describe("addToMyCart", () => {
     const reads = serveJson(CART_URL, wireCart);
     serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await addToMyCart(SCREEN_PERSON, PRODUCT_ID);
+    await addToMyCart(SCREEN_PERSON, PRODUCT_ID, ignoreAttempts);
 
     expect(reads[0]?.headers.get("Authorization")).toBe("Bearer checked-token");
   });
@@ -504,7 +542,7 @@ describe("addToMyCart", () => {
       const reads = serveJson(CART_URL, wireCart);
       const writes = serveWrite("put", CART_ITEM_URL, wireCart);
 
-      await expect(addToMyCart(viewer, PRODUCT_ID)).rejects.toSatisfy(
+      await expect(addToMyCart(viewer, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
         (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
       );
       expect(reads).toHaveLength(0);
@@ -517,7 +555,7 @@ describe("addToMyCart", () => {
     const reads = serveJson(CART_URL, wireCart);
     const writes = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(addToMyCart(OTHER_PERSON, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(addToMyCart(OTHER_PERSON, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(reads).toHaveLength(0);
@@ -529,7 +567,7 @@ describe("addToMyCart", () => {
     getAccessToken.mockImplementation(async () => (reads.length === 0 ? "access-token" : null));
     const writes = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(addToMyCart(GUEST, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
     );
     expect(writes).toHaveLength(0);
@@ -540,7 +578,7 @@ describe("addToMyCart", () => {
     const reads = serveJson(CART_URL, wireCart);
     const writes = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(addToMyCart(GUEST, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.UNAUTHENTICATED,
     );
     expect(reads).toHaveLength(0);
@@ -551,7 +589,7 @@ describe("addToMyCart", () => {
     serveStatus("get", CART_URL, 400);
     const writes = serveWrite("put", CART_ITEM_URL, wireCart);
 
-    await expect(addToMyCart(GUEST, PRODUCT_ID)).rejects.toSatisfy(
+    await expect(addToMyCart(GUEST, PRODUCT_ID, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.INVALID_ARGUMENT,
     );
     expect(writes).toHaveLength(0);

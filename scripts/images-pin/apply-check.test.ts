@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContainedPath } from "../lib/contained-path";
 import { applyPins, rewritePins } from "./apply-check";
-import { type PinTarget, targetFiles } from "./image-reference";
+import { collectRefs, type PinTarget, targetFiles } from "./image-reference";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
@@ -278,10 +278,67 @@ describe("applyPins", () => {
     expect(run(true).drifted).toEqual([]);
   });
 
+  it.each([
+    [COMPOSE, "services:\n  a:\n    image: ", ""],
+    ["docker/a/Dockerfile", "# syntax=", "\r\nFROM scratch"],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    container: ", ""],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    container:\n      image: ", ""],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    services:\n      b:\n        image: ", ""],
+    [".github/actions/a/action.yml", "runs:\n  using: docker\n  image: docker://", " # 補助"],
+  ])("%s の %j に書いた参照は、1 度固定すれば、次は差分が出ない", (place, before, after) => {
+    write(place, `${before}alpine:3.24${after}\n`);
+    const run = (dryRun: boolean) =>
+      applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), dryRun);
+
+    expect(run(true).drifted).toEqual([place]);
+    expect(run(false).updated).toEqual([place]);
+    expect(readFileSync(join(root, place), "utf8")).toBe(
+      `${before}alpine:3.24@${DIGEST}${after}\n`,
+    );
+    expect(run(true)).toMatchObject({ drifted: [], unparsed: [] });
+  });
+
+  it.each(["// a", '{"a":"b"}', "\uFEFF# a", "#!/a"])(
+    "1 行目が %j の Dockerfile があれば、集めるのも、固定も、検査も止める",
+    (first) => {
+      const place = "docker/a/Dockerfile";
+      const source = `${first}\nFROM alpine:3.24@${DIGEST}\n`;
+      write(place, source);
+      write(COMPOSE, UNPINNED);
+      const files = targetFiles(root);
+
+      expect(() => collectRefs(files)).toThrow("1 行目は、//、{、#!、BOM で始めないで");
+
+      for (const dryRun of [true, false])
+        expect(applyPins(root, files, lock([["alpine:3.24", DIGEST]]), dryRun)).toMatchObject({
+          unparsed: [expect.stringContaining(`${place}:1`)],
+          updated: [],
+        });
+
+      expect(readFileSync(join(root, place), "utf8")).toBe(source);
+      expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
+    },
+  );
+
+  it("1 行目がふつうのコメントの Dockerfile は、集めて、検査を通す", () => {
+    write("docker/a/Dockerfile", `# a\nFROM alpine:3.24@${DIGEST}\n`);
+    const files = targetFiles(root);
+
+    expect([...collectRefs(files).keys()]).toEqual(["alpine:3.24"]);
+    expect(applyPins(root, files, lock([["alpine:3.24", DIGEST]]), true)).toMatchObject({
+      drifted: [],
+      unparsed: [],
+    });
+  });
+
   it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {
+    const BOTH = "jobs:\n  a:\n";
+    const BUILD =
+      "    build:\n      context: .\n      dockerfile: docker/a/Dockerfile\n      additional_contexts:\n";
+    write("docker/a/Dockerfile", "");
     write(
       ".github/workflows/test.yaml",
-      "jobs:\n  a:\n    uses: docker://alpine:3.24\n    image: nginx:1.31\n",
+      `${BOTH}    uses: docker://alpine:3.24\n${BUILD}        b: docker-image://nginx:1.31\n`,
     );
     symlinkSync(".github/workflows/test.yaml", join(root, COMPOSE));
 
@@ -296,7 +353,7 @@ describe("applyPins", () => {
     );
 
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
-      `jobs:\n  a:\n    uses: docker://alpine:3.24@${DIGEST}\n    image: nginx:1.31@${OTHER_DIGEST}\n`,
+      `${BOTH}    uses: docker://alpine:3.24@${DIGEST}\n${BUILD}        b: docker-image://nginx:1.31@${OTHER_DIGEST}\n`,
     );
   });
 
@@ -311,6 +368,28 @@ describe("applyPins", () => {
     expect(report.updated).toEqual([]);
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(source);
   });
+
+  it.each([
+    ["先", "docker-compose.a.yaml"],
+    ["後", "docker-compose.z.yaml"],
+  ])(
+    "書いてはいけない項目があれば、直し方を添えて報告し、%sに読むファイルも書き換えない",
+    (_, other) => {
+      const refused = `${UNPINNED}    build: docker/a\n`;
+      const pinnable = "services:\n  b:\n    image: alpine:3.24\n";
+      write(COMPOSE, refused);
+      write(other, pinnable);
+
+      const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+      expect(report.unparsed).toEqual([
+        expect.stringContaining("context と dockerfile を両方書き"),
+      ]);
+      expect(report.updated).toEqual([]);
+      expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(refused);
+      expect(readFileSync(join(root, other), "utf8")).toBe(pinnable);
+    },
+  );
 
   it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {
     write(COMPOSE, `${PINNED}    environment:\n      image: other:1.0\n`);

@@ -31,9 +31,9 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
 - **Do not expand values that come from outside as make variables into recipe lines.** `$(VAR)` is textually substituted before reaching the shell, so
   a value containing `"` or `;` breaks the quoting and runs arbitrary commands. `git check-ref-format` allows both characters
   in branch names, so this is a real input, not a hypothetical one. Pass it as an environment variable with `export <NAME>` and have the receiver
-  read it from `process.env`, and the value never goes through shell parsing. **Nothing checks this convention mechanically**
-  — `make actions-shellcheck` looks at composite actions' `run:`, and `make shellcheck` looks at tracked
-  `*.sh`; neither reads `.mk` recipes
+  read it from `process.env`, or pass it as a quoted shell variable (`"$$NAME"`), and the value never goes through shell parsing.
+  `scripts/make-expansion.gate.test.ts` checks what the shape of the Makefile decides; what it leaves to review is in
+  [docs/rules.md](../docs/rules.md#generated)
 - **Do not put a shell variable bare right before a full-width character.** Writing `echo "…（配信元: $$BRANCH）"` makes the shell eat the
   first byte of the full-width character (`0xEF`) as part of the variable name, expand it to empty, and print a broken byte sequence. Wrap it as
   `$${BRANCH}`. Recipe messages are in Japanese, so the place a variable is inserted is usually next to a full-width character. **Only the display
@@ -55,8 +55,9 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
   defaulting to another file's value (the cooldown period reading the Actions quarantine days), write that fact and the reason in a comment
 - **Steps that need ordering are chained inside the recipe, not listed as prerequisites.** Prerequisites have no order
   under a `-j` invocation. Call `$(MAKE) a` → `$(MAKE) b` in sequence in the recipe (retake then send), or put it in the recipe body (clear the
-  area just before capturing). Starting a process and cleaning it up also stays within one recipe, cleaned up with `trap … EXIT INT TERM`
-  — trying to express state spanning life and death through dependencies leaves a server behind after a failed run
+  area just before capturing). Starting a process and cleaning it up also stays within one recipe:
+  set the `trap` before starting anything, start the command itself instead of going through `pnpm`, and wait until it has stopped
+  before the recipe ends. The PID of `pnpm` does not tell whether the server it started has stopped — trying to express state spanning life and death through dependencies leaves a server behind after a failed run
 - **Derived targets do not copy the recipe; they swap values with target-specific variables.** As in `e2e-maintenance: E2E_PRECHECK := true`,
   keep only one common recipe (start, wait, clean up) and override the environment, the configuration applied, and the precondition checks
   with variables. Holding the same setup twice creates a state where only one copy was fixed
@@ -76,7 +77,8 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
 - **Targets that start a server have their own default port that overlaps no other.** Keep them distinct from the dev server (3000) / Storybook (6006)
   and from each other, and confirm the port is free before starting. With the same port, in an environment where something is already listening,
   "wait for startup" is satisfied by reaching someone else's server, and the tests run against it. When CI runs several
-  startups in a row on the same machine, it also passes a different port per stage
+  startups in a row on the same machine, it also passes a different port per stage, so that a stage
+  whose cleanup failed does not take the next one down with it
 - **Targets that run in a container pass `RUNNER_UID` / `RUNNER_GID` from `id -u` / `id -g`.** This writes generated artifacts with the host's
   owner; the compose-side default (1000) is Linux's first user and is not guaranteed to match whoever runs it
 - **For scanners that do not read `.gitignore`, state explicitly what to exclude from the scan.** `node_modules` (double-counting the same dependencies
@@ -398,9 +400,9 @@ A registry tag can point to different contents under the same name. Leaving `ima
 a tag pulls new contents without noticing that the target was replaced. So references are pinned to
 digests, and the `image:tag` → digest mapping is held by `docker/images-pin.toml`. **The SSOT for the version is the
 tag side**, not the digest. The scan targets are `docker-compose*.{yml,yaml}`,
-`docker/<purpose>/Dockerfile`, and `uses: docker://<image>:<tag>` in `.github/workflows/**` / `.github/actions/**`.
+`docker/<purpose>/Dockerfile`, and `.github/workflows/**` / `.github/actions/**`. `docker/README.md` owns the notation for each location.
 
-The last one is a `uses:` line, but it references a registry, so this mechanism pins it rather than actions-pin, which handles SHA pins
+`uses: docker://` is a `uses:` line, but it references a registry, so this mechanism pins it rather than actions-pin, which handles SHA pins
 (actions-pin resolves tags to commits with `git ls-remote` and has no effect on registries).
 Both mechanisms scan the same files, but the lines they grab do not overlap.
 
@@ -443,6 +445,7 @@ Actions SHA pins). The defenses that work for images are two: the quarantine and
 | `make baseline-sync` | Aligns the baseline images' contents with the version the current branch points to. | Called by hooks (post-checkout / post-merge). git does not move the contents when switching branches, so left alone they are left behind by the pointer, and committing that dirt records the wrong pointer. In a working tree that has not imported the store, it does nothing (with `--init` it would fetch the whole store every time a worktree is added, so it only aligns what is there). |
 | `make baseline-push [BASELINE_BRANCH=<branch>]` | Sends the retaken set to the store and advances the submodule pointer. | This is the only path that sends to the store. Committing directly inside the submodule would chain retakes together so that cleanup could drop none of them. `BASELINE_BRANCH` defaults to the current branch. |
 | `make vrt-gate` | Answers only whether the comparison may be skipped (`run` / `skip`). | **It can only answer after `build-storybook`** — because `storybook-static` is among the inputs that decide the picture, which is also why CI cannot take the form "decide first, then split the capture". |
+| `make a11y-record-verified` | Records the hash of the inputs at the point axe passed. | Called by CI after axe has run on every story and passed. `make a11y` records by itself only when it is given no arguments. |
 | `make vrt-record-verified` | Records the hash of the inputs at the point the check passed. | Called by CI. On a split run it writes **after every shard is green** (`vrt.yaml`). Writing earlier would leave a failing state recorded as "passed". There are two records — **at capture** (held by the store in the same commit as the images) and **at the point the check passed** (placed in `tmp/`, carried around by CI via cache). They are separated because even a change that does not alter pictures moves the bytes of `storybook-static`, so with only the capture-time record the window of matches almost closes. It is not kept tracked because it is not the state of the tree but the run history of "that tree was checked". |
 | `make vrt-report` | Opens the HTML report of the last run. | Output goes to `tmp/vrt/` (untracked). |
 | `make e2e [E2E_ARGS=<args>] [E2E_PORT=<port>] [E2E_HOSTNAME=<addr>]` | Runs the built application in real browsers, runs main journeys, anomalies the browser reports, and per-band rendering differences on 3 rendering engines, and compares per-screen appearance with baseline images. | **The app runs on the host and the browsers in the container** ([`e2e/README.md`](../e2e/README.md)). `node_modules` is resolved for the OS and CPU it was installed on, so `next start` cannot start inside the container. Startup and cleanup are also held by this target. The counterpart must be a mock, and the default `APP_ENV` is fixed to `ci` — the default `local` points at live, so calls that did not state it are not aimed at the real backend. The listening address is narrowed to the one route the container uses to reach it — with the `APP_ENV=ci` this startup uses, the test-only session issuing endpoint is open, so listening on all interfaces would make it reachable from the LAN (Docker Desktop reaches it via loopback, while on Linux the bridge gateway is the destination, so resolution is split by OS). To verify calling the BFF from another origin, a server that returns only documents of the declared origin is started on the same host as the app, and that origin is passed to `HTTP_ALLOWED_ORIGINS` — forging the document inside the browser is not adopted, because Chromium treats a forged document as coming from the public network and blocks fetches to the host with Private Network Access. |

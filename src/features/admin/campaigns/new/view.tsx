@@ -17,7 +17,6 @@ import type { ConflictMeaning } from "@/model/idempotency-key";
 import { failuresOf, fieldMessagesOf, resendResultOf } from "../../confirmation-feedback";
 import type { CouponDiscountField, CouponDiscountValues } from "../../coupon-discount";
 import type { CouponScopeValues } from "../../coupon-scope";
-import { OPEN_OUTCOME_TITLE } from "../../open-outcome";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
 import { CouponDiscountFields } from "../../ui/coupon-discount-fields/coupon-discount-fields";
 import { CouponScopeFields } from "../../ui/coupon-scope-fields/coupon-scope-fields";
@@ -188,7 +187,6 @@ export function AdminCampaignCreateView({
         <HeldNotice
           failureTitle={FAILURE_TITLE}
           held={{ ...held, state: shown ?? idleActionState() }}
-          openTitle={OPEN_OUTCOME_TITLE}
         />
       )}
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 
 import type { AppShellNavItem } from "./app-shell.definition";
 
@@ -10,8 +10,8 @@ export type AppShellNavLinkProps = {
    * 履歴を積まずに移るか。
    *
    * @remarks
-   * side menu の中の導線だけが立てます。overlay が積んだ履歴 1 件を移り先で上書きするためで
-   * （`AppShellMenu`）、overlay を持たない header の横並びには積むものがありません。
+   * side menu の中の導線だけが立てます。開いたときに積んだ履歴 1 件を移り先で上書きし、履歴を
+   * 増やさないためです。header の横並びには積むものがありません。
    */
   replace?: boolean;
 };
@@ -27,12 +27,12 @@ export type AppShellNavLinkProps = {
  */
 export function AppShellNavLink({ item, replace }: AppShellNavLinkProps) {
   return (
-    <Link
+    <ScreenLink
       href={item.href}
       className="rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
       replace={replace}
     >
       {item.label}
-    </Link>
+    </ScreenLink>
   );
 }

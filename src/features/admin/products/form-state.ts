@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { OpenSubmissionCarrier } from "@/model/open-submission";
 
 /**
  * 商品のフォームが持つ項目。
@@ -26,7 +27,20 @@ export type ProductFormField =
  * @remarks
  * 成功値を持ちません。作成も更新も、成立したら一覧へ送るためです。
  */
-export type ProductFormState = ActionState<void, ProductFormField>;
+export type ProductFormState = ActionState<void, ProductFormField> & OpenSubmissionCarrier;
+
+/** 作る前で識別子を持たない商品への送信を、結果の分からない送信の履歴で指す値。 */
+export const PRODUCT_DRAFT_TARGET = "draft";
+
+/**
+ * 登録されたか分からないときの文言。
+ *
+ * @remarks
+ * もう一度送ると商品が 2 つできるので、先に確かめてもらいます。「別のタブで」と書くのは、この画面を
+ * 離れると入力した内容が消えるためです。
+ */
+export const PRODUCT_DRAFT_OPEN_MESSAGE =
+  "登録されているかもしれません。商品の一覧を別のタブで開いて商品名で探し、登録されていないことを確かめてから、もう一度お試しください。";
 
 /**
  * アップロードした画像のオブジェクトキー。
