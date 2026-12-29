@@ -102,7 +102,10 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(prompts("tmp/reviews", "--parallel", "2")).toHaveLength(1);
     expect(
       readFileSync(join(root, "tmp/reviews/run.err"), "utf8").trimEnd().split("\n").sort(),
-    ).toEqual(["FAILED mod_src_b", "FAILED mod_src_c"]);
+    ).toEqual([
+      expect.stringMatching(/^FAILED mod_src_b-/),
+      expect.stringMatching(/^FAILED mod_src_c-/),
+    ]);
   });
 
   it("ルートのほかのパッケージが 1 つなら、src の直下だけを単位にする", () => {
@@ -118,8 +121,8 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     );
 
     expect(units()).toEqual([
-      ["src_a", "src/a"],
-      ["src_b", "src/b"],
+      [expect.stringMatching(/^src_a-/), "src/a"],
+      [expect.stringMatching(/^src_b-/), "src/b"],
     ]);
   });
 
@@ -130,33 +133,39 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     );
 
     expect(units()).toEqual([
-      ["packages_a", "packages/a"],
-      [expect.stringMatching(/^packages_日本語_"b"-\d+$/), 'packages/日本語 "b"'],
+      [expect.any(String), "packages/a"],
+      [expect.any(String), 'packages/日本語 "b"'],
     ]);
   });
 
-  it("「_」と空白と区切りだけが違うパスに、別々の id を付ける", () => {
-    const { units } = project(["package.json", "src/a_b/a.ts", "src/a b/a.ts"]);
+  it("どのパスにも、使える文字だけの、ほかと重ならない id を付ける", () => {
+    const paths = ["-n", "a b", "a/b", "a_b", "root", "日本", "英語"];
+    const { root, units } = project(
+      ["", ...paths.map((path) => `${path}/`)].flatMap((at) => [`${at}Cargo.toml`, `${at}a.rs`]),
+    );
+    const found = units();
 
-    expect(new Set(units().map(([id]) => id)).size).toBe(2);
+    expect(found.map(([, path]) => path).sort()).toEqual([root, ...paths].sort());
+    expect(new Set(found.map(([id]) => id)).size).toBe(paths.length + 1);
+    for (const [id] of found) expect(id).toMatch(/^[\w.-]+-[0-9a-f]{40}$/);
   });
 
-  it("ほかのパスのチェックサムで終わるパスにも、別の id を付ける", () => {
-    const checksum = execFileSync("cksum", { encoding: "utf8", input: "src/_a" }).split(" ")[0];
-    const { units } = project(["package.json", "src/_a/a.ts", `src/a-${checksum}/a.ts`]);
+  it("長いパスの単位も、結果をファイルに残す", () => {
+    const path = `src/${"a_".repeat(120)}`;
+    const { root, units, prompts } = project(["package.json", `${path}/a.ts`]);
+    const id = units()[0]?.[0];
 
-    expect(units().map(([id]) => id)).toEqual(
-      expect.arrayContaining([
-        `src_a-${checksum}`,
-        expect.stringMatching(new RegExp(`^src_a-${checksum}-\\d+$`)),
-      ]),
-    );
+    expect(prompts("tmp/reviews")).toHaveLength(1);
+    expect(readFileSync(join(root, `tmp/reviews/mod_${id}.md`), "utf8")).toBe("問題なし\n");
   });
 
   it("違うパスの id が重なったら、検証を始めずに終了コード 2 で終わる", () => {
     const { command, run } = project(["package.json", "src/a_b/a.ts", "src/a b/a.ts"]);
 
-    command("cksum", "echo 1 1");
+    command(
+      "git",
+      `[ "$1" != hash-object ] || { echo 1; exit; }; exec "$(PATH="\${PATH#*:}" command -v git)" "$@"`,
+    );
 
     const { status, stderr } = run("--detect-only");
 
@@ -166,19 +175,10 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     });
   });
 
-  it("分ける先が無ければ、ルートを _root という id の 1 単位にする", () => {
+  it("分ける先が無ければ、ルートを 1 単位にする", () => {
     const { root, units } = project(["package.json", "src/a.ts"]);
 
-    expect(units()).toEqual([["_root", root]]);
-  });
-
-  it("ルートと、その直下の root という名前のパッケージに、別々の id を付ける", () => {
-    const { root, units } = project(["Cargo.toml", "a.rs", "root/Cargo.toml", "root/b.rs"]);
-
-    expect(units().sort()).toEqual([
-      ["_root", root],
-      ["root", "root"],
-    ]);
+    expect(units()).toEqual([[expect.stringMatching(/^root-/), root]]);
   });
 
   it.each([
@@ -197,7 +197,8 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
   });
 
   it("対象から外れた単位の結果は、残したまま集約に入れない", () => {
-    const { root, asked, run } = project(["package.json", "src/a/a.ts", "src/b/b.ts"]);
+    const { root, asked, run, units } = project(["package.json", "src/a/a.ts", "src/b/b.ts"]);
+    const [kept, dropped] = units();
     const added = (): { prompts: string[]; log: string } => {
       rmSync(asked, { recursive: true, force: true });
       mkdirSync(asked);
@@ -222,9 +223,9 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(prompts.join()).toContain("この一覧に無い mod_*.md は");
     expect(log).toContain("いまのユニットに無い結果 1 件は集約に入れない");
     expect(readFileSync(join(root, "tmp/reviews/_structure/modules.txt"), "utf8")).toBe(
-      "src_a\tsrc/a\n",
+      `${kept?.join("\t")}\n`,
     );
-    expect(existsSync(join(root, "tmp/reviews/mod_src_b.md"))).toBe(true);
+    expect(existsSync(join(root, `tmp/reviews/mod_${dropped?.[0]}.md`))).toBe(true);
     expect(added().prompts).toEqual([]);
   });
 

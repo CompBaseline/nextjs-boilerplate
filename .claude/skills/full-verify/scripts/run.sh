@@ -95,6 +95,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 if ! have claude; then
   echo "claude CLI が見つからない。PATH を確認のこと。" >&2; exit 127
 fi
+if ! have git; then
+  echo "git が見つからない。PATH を確認のこと。" >&2; exit 127
+fi
 
 log "full-verify 開始 | src=$SRC effort=$EFFORT depth=$MODULE_DEPTH parallel=$PARALLEL timeout=${TIMEOUT_MIN}m"
 
@@ -360,9 +363,8 @@ fi
 : > "$STRUCT/modules.txt"
 mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
-  local id; id="$(echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#_root#')"
-  case "$rel" in *_*|*" "*|*-*[0-9]) id="$id-$(printf '%s' "$rel" | cksum | cut -d ' ' -f 1)" ;; esac
-  echo "$id"
+  local name; name="$(printf '%s' "${rel:-root}" | LC_ALL=C tr -c 'A-Za-z0-9.-' '_' | tail -c 80)"
+  printf '%s-%s\n' "$name" "$(printf '%s' "$rel" | git hash-object --stdin)"
 }
 for d in "${MODULES[@]}"; do
   printf '%s\t%s\n' "$(mod_id "$d")" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
