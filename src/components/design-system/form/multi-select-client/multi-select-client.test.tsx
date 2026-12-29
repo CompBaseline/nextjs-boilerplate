@@ -185,11 +185,42 @@ describe("MultiSelectClient", () => {
     expect(screen.getByRole("checkbox", { name: "凍結" })).toBeDisabled();
   });
 
-  it("候補が無くても落ちない", async () => {
+  it("候補が無ければ、選べる候補が無いことを面に出し、面の説明にする", async () => {
     render(<MultiSelectClient aria-label="タグ" name="tags" options={[]} />);
     await open();
 
-    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+    const surface = screen.getByRole("dialog", { name: "タグ" });
+
+    expect(surface).toHaveTextContent("選べる候補がありません");
+    expect(surface).toHaveAccessibleDescription("選べる候補がありません");
+    expect(surface).toHaveFocus();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("候補が無いときの文言を差し替えられる", async () => {
+    render(
+      <MultiSelectClient
+        aria-label="タグ"
+        emptyMessage="タグはまだ登録されていません"
+        name="tags"
+        options={[]}
+      />,
+    );
+    await open();
+
+    expect(screen.getByRole("dialog", { name: "タグ" })).toHaveTextContent(
+      /^タグはまだ登録されていません$/,
+    );
+  });
+
+  it("候補があれば、候補が無いときの文言を出さず、面に説明を付けない", async () => {
+    render(<Fixture />);
+    await open();
+
+    const surface = screen.getByRole("dialog", { name: "タグ" });
+
+    expect(surface).not.toHaveTextContent("選べる候補がありません");
+    expect(surface).not.toHaveAccessibleDescription();
   });
 
   it("無効なら開かない", async () => {

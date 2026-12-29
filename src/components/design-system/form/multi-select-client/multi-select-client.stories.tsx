@@ -111,5 +111,8 @@ export const Controlled: Story = { render: () => <ControlledMultiSelect /> };
 /** 操作を受け付けない状態。 */
 export const Disabled: Story = { args: { disabled: true, defaultValue: ["3"] } };
 
-/** 候補が無い場合。開いても空の面が出るだけで、落ちない。 */
-export const NoOptions: Story = { args: { options: [] }, play: openMultiSelect("タグ") };
+/** 候補が無い場合。開いた面に、選べる候補が無いことを出す。 */
+export const NoOptions: Story = {
+  args: { className: "w-52", options: [] },
+  play: openMultiSelect("タグ"),
+};
