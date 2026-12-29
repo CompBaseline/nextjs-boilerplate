@@ -79,26 +79,46 @@ async function visit(page: Page, screen: Screen): Promise<void> {
 }
 
 /**
+ * ルーターが、描き直した画面を履歴に書くまで待つ。
+ *
+ * @param page - ページ
+ * @param trigger - 描き直しを起こす操作
+ */
+async function untilRouterWrites(page: Page, trigger: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    const { pushState, replaceState } = window.history;
+    const written = new Promise<void>((resolve) => {
+      const watch =
+        (original: typeof pushState): typeof pushState =>
+        (state, ...rest) => {
+          original.call(window.history, state, ...rest);
+          // ルーターが書く state には、面の名札が無い。
+          if (state?.["__NA"] === true && state.overlayHistory === undefined) {
+            Object.assign(window.history, { pushState, replaceState });
+            resolve();
+          }
+        };
+
+      Object.assign(window.history, {
+        pushState: watch(pushState),
+        replaceState: watch(replaceState),
+      });
+    });
+
+    Reflect.set(window, "routerWritten", written);
+  });
+  await trigger();
+  await page.evaluate(() => Reflect.get(window, "routerWritten"));
+}
+
+/**
  * いまの画面を取り直し、描き直した画面が履歴に書かれるまで待つ。
  *
  * @param page - ページ
  */
 async function refresh(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const original = window.history.replaceState;
-
-        window.history.replaceState = function watch(state, ...rest) {
-          original.call(this, state, ...rest);
-          // ルーターが書く state には、面の名札が無い。
-          if (state?.["__NA"] === true && state.overlayHistory === undefined) {
-            window.history.replaceState = original;
-            resolve();
-          }
-        };
-        Reflect.get(window, "next").router.refresh();
-      }),
+  await untilRouterWrites(page, () =>
+    page.evaluate(() => Reflect.get(window, "next").router.refresh()),
   );
 }
 
@@ -309,12 +329,13 @@ test("一覧で読み足した件数は、面を開いて戻っても URL に残
   }).toPass();
   await page.evaluate(() => window.scrollTo(0, 0));
   await openMenu(page);
-  const count = loadedCount();
+  const count = Number(loadedCount());
 
   await back(page);
 
   await expect(menu(page)).toBeHidden();
-  await expect.poll(loadedCount).toBe(count);
+  // 読み足しが続いていれば、件数は増えることがある。
+  await expect.poll(() => Number(loadedCount())).toBeGreaterThanOrEqual(count);
 });
 
 test("商品を読み足してからカートの数量を変えても、戻る 1 回で引き出しだけが閉じ、読み足した件数が残る", async ({
@@ -337,14 +358,16 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
     .click();
   await expect(drawer).toBeVisible();
   await expect.poll(() => stepOf(page)).toBe(1);
-  const count = loadedCount();
+  const count = Number(loadedCount());
 
   const increase = drawer.getByRole("button", { name: /を 1 つ増やす$/ }).first();
   const saved = page.waitForResponse(
     (response) => response.request().headers()["next-action"] !== undefined,
   );
-  await increase.click();
-  await saved;
+  await untilRouterWrites(page, async () => {
+    await increase.click();
+    await saved;
+  });
   await expect(increase).not.toHaveAttribute("aria-disabled", "true");
   // 断られた送信では画面が更新されず、何も確かめずに通ってしまう。
   await expect(drawer.getByRole("alert")).toHaveCount(0);
@@ -352,7 +375,8 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
 
   await back(page);
   await expect(drawer).toBeHidden();
-  await expect.poll(loadedCount).toBe(count);
+  // 読み足しが続いていれば、件数は増えることがある。
+  await expect.poll(() => Number(loadedCount())).toBeGreaterThanOrEqual(count);
 
   await back(page);
   await expectScreen(page, ORIGIN);

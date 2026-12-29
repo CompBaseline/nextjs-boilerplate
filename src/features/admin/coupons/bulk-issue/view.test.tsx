@@ -540,6 +540,38 @@ describe("BulkIssueView", () => {
     expect(within(await confirm()).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
   });
 
+  it("読んだ失敗の後に送り直し、次の失敗が移動と同時に届いたら、新しい失敗だけを次の確認に出す", async () => {
+    const waiting = Promise.withResolvers<BulkIssueState>();
+    const answer = sending(
+      failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
+    ).mockImplementationOnce(() => waiting.promise);
+    const actions = recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT });
+    render(
+      <Screens away="/issue?from=menu">
+        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        </BulkIssueRecord>
+      </Screens>,
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    expect(await within(dialog).findByText("人数が上限を超えました")).toBeVisible();
+
+    await send(dialog);
+    move();
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "期限を過ぎています", kind: ErrorKind.CONFLICT }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    const reopened = await confirm();
+    expect(within(reopened).getByText("期限を過ぎています")).toBeVisible();
+    expect(within(reopened).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
+  });
+
   it("送信中に画面を離れた後に欄の失敗が届いても、確認を開き直さず、欄に示す", async () => {
     const waiting = Promise.withResolvers<BulkIssueState>();
     renderView(vi.fn<Answer>(() => waiting.promise));
