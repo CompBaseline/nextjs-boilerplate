@@ -305,9 +305,9 @@ function inspectWorkflow(root: string, declaration: Declaration, file: string): 
   const stepJobs = readStepJobs(file, data);
   const unread = stepJobs.filter((job) => !result.read.includes(job.name));
   const malformed = new Set([...result.malformed, ...unread.map(({ line }) => line)]);
+  const guardLines: readonly (number | undefined)[] = result.guardLines;
   const exposed = stepJobs.filter(
-    ({ name: job, guardLine }) =>
-      !result.missing.includes(job) && !result.guardLines.some((line) => line === guardLine),
+    ({ name: job, guardLine }) => !result.missing.includes(job) && !guardLines.includes(guardLine),
   );
 
   return {
