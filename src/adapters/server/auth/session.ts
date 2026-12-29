@@ -276,8 +276,8 @@ export async function storeSession(record: AuthorizationRecord): Promise<void> {
  * @param maxAge - session の残存秒数
  */
 function writeSessionCookie(store: CookieStore, sealed: string, maxAge: number): void {
-  store.set(SESSION_COOKIE_NAME, sealed, { ...baseCookieOptions(), maxAge });
   replaceTurn(store, maxAge > 0 ? maxAge : SIGNED_OUT_TURN_MAX_AGE_SECONDS);
+  store.set(SESSION_COOKIE_NAME, sealed, { ...baseCookieOptions(), maxAge });
 }
 
 /**
@@ -286,8 +286,8 @@ function writeSessionCookie(store: CookieStore, sealed: string, maxAge: number):
  * @param store - 応答の cookie
  */
 function deleteSessionCookie(store: CookieStore): void {
-  store.delete(SESSION_COOKIE_NAME);
   replaceTurn(store, SIGNED_OUT_TURN_MAX_AGE_SECONDS);
+  store.delete(SESSION_COOKIE_NAME);
 }
 
 /**

@@ -62,10 +62,7 @@ export function baseCookieOptions(): {
 }
 
 /**
- * ログインとログアウトのたびに替わる乱数の cookie に付ける属性。
- *
- * @remarks
- * ブラウザから読めるように、`httpOnly` だけを外します。
+ * ログインとログアウトのたびに替わる乱数の cookie に付ける、ブラウザから読める属性。
  *
  * @returns cookie に付ける属性
  */
