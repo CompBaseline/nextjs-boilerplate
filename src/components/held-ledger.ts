@@ -18,7 +18,7 @@ export const heldLedger = {
   tell: (seal: string): void => {
     told.add(seal);
   },
-  /** その控えへ、新しい送信を始めてよいか。 */
+  /** その控えへ、新しい送信を始めてよいか。同じ控えを使う form が 1 画面に 2 つあっても、別々のキーで二重に送らないために見る。 */
   isTurnFree: (heldKey: string): boolean => !turns.has(heldKey),
   /** 送信を始める番を取る。 */
   takeTurn: (heldKey: string): void => {

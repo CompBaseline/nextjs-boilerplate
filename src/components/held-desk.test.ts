@@ -201,7 +201,7 @@ describe("createHeldDesk", () => {
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
-  it("同じ単位の 2 つの画面が同時に送っても、封を頼むのは 1 つだけ", async () => {
+  it("同じ控えを使う form が 2 つあり、同時に送っても、封を頼むのは 1 つだけ", async () => {
     const unit = openTab();
     const first = unit.show();
     const second = unit.show();
@@ -706,15 +706,15 @@ describe("createHeldDesk", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it("離れた後に成立したら、控えを残し、次に開いた画面が知らせ、控えを消す", async () => {
+  it("離れた後に成立したら、控えを残し、戻ったときに知らせ、控えを消す", async () => {
     const unit = openTab();
     const answer = deferred<Reply>();
     const onCompleted = vi.fn();
-    const first = unit.show();
-    const sending = first.desk.send(CONTENT, 0, () => answer.promise, { onCompleted });
-    await vi.waitFor(() => expect(first.view().phase).toBe("sending"));
+    const { desk, view } = unit.show();
+    const sending = desk.send(CONTENT, 0, () => answer.promise, { onCompleted });
+    await vi.waitFor(() => expect(view().phase).toBe("sending"));
 
-    first.desk.leave();
+    desk.leave();
     answer.settle(SUCCESS);
     await sending;
 
@@ -722,27 +722,30 @@ describe("createHeldDesk", () => {
     expect(unit.stored()).not.toBeNull();
 
     unit.open.mockResolvedValueOnce(OPENED);
-    const second = unit.show();
-    await second.desk.appear();
+    await desk.appear();
 
-    expect(second.view()).toMatchObject({ phase: "clear", fill: null, earlierCompletions: 1 });
+    expect(view()).toMatchObject({
+      phase: "clear",
+      fill: { content: null },
+      earlierCompletions: 1,
+    });
+    expect(onCompleted).not.toHaveBeenCalled();
     expect(unit.stored()).toBeNull();
   });
 
   it("離れた後に成立しても、本人だと確かめられなければ、知らせず、控えを残す", async () => {
     const unit = openTab();
     const answer = deferred<Reply>();
-    const first = unit.show();
-    const sending = first.desk.send(CONTENT, 0, () => answer.promise);
-    await vi.waitFor(() => expect(first.view().phase).toBe("sending"));
-    first.desk.leave();
+    const { desk, view } = unit.show();
+    const sending = desk.send(CONTENT, 0, () => answer.promise);
+    await vi.waitFor(() => expect(view().phase).toBe("sending"));
+    desk.leave();
     answer.settle(SUCCESS);
     await sending;
 
-    const second = unit.show();
-    await second.desk.appear();
+    await desk.appear();
 
-    expect(second.view()).toMatchObject({ phase: "unverifiable", earlierCompletions: 0 });
+    expect(view()).toMatchObject({ phase: "unverifiable", earlierCompletions: 0 });
     expect(unit.stored()).not.toBeNull();
   });
 
@@ -902,14 +905,13 @@ describe("createHeldDesk", () => {
     expect(unit.stored()).not.toBeNull();
   });
 
-  it("作り直した画面から送り直しても、前の送信が成立したら、送らずに前の成立を知らせる", async () => {
+  it("同じ控えを使うもう 1 つの form が送り直しを待つあいだに、送った form が成立を出したら、送らず、知らせ直さない", async () => {
     const unit = openTab();
-    unit.open.mockResolvedValue(OPENED);
+    unit.openAsSealed();
     const earlier = deferred<Reply>();
     const first = unit.show();
     const sending = first.desk.send(CONTENT, 0, () => earlier.promise);
     await vi.waitFor(() => expect(first.view().phase).toBe("sending"));
-    first.desk.leave();
     const second = unit.show();
     await second.desk.appear();
     const again = replying(SUCCESS);
@@ -919,7 +921,12 @@ describe("createHeldDesk", () => {
     await Promise.all([sending, resending]);
 
     expect(again).not.toHaveBeenCalled();
-    expect(second.view()).toMatchObject({ phase: "clear", earlierCompletions: 1 });
+    expect(first.view().state).toEqual(SUCCESS);
+    expect(second.view()).toMatchObject({
+      phase: "clear",
+      fill: { content: null },
+      earlierCompletions: 0,
+    });
     expect(unit.stored()).toBeNull();
   });
 
