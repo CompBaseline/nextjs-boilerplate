@@ -977,6 +977,13 @@ describe("呼ばれる側の workflow", () => {
       "success",
       "no visual change",
     ],
+    [
+      "後の shard だけが比べていても、違いが無いと書いて成功",
+      "success",
+      ["skip", "run"],
+      "success",
+      "no visual change",
+    ],
   ])("vrt は、%sにする", (_name, shards, gates, status, title) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
@@ -1013,19 +1020,26 @@ describe("呼ばれる側の workflow", () => {
     expect(collecting).not.toHaveProperty("continue-on-error");
   });
 
-  it.each<{ status: string; written: readonly string[]; handed: readonly string[] }>([
+  it.each<{
+    status: string;
+    gate: string;
+    written: readonly string[];
+    handed: readonly string[];
+  }>([
     {
       status: "failure",
+      gate: "run",
       written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
       handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log", "results/story/diff.png"],
     },
     {
       status: "success",
+      gate: "skip",
       written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
       handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log"],
     },
-    { status: "", written: [], handed: ["gates/shard-2", "logs/shard-2.log"] },
-  ])("vrt の台は、結論が「$status」なら $handed を渡す", ({ status, written, handed }) => {
+    { status: "", gate: "", written: [], handed: ["gates/shard-2", "logs/shard-2.log"] },
+  ])("vrt の台は、結論が「$status」なら $handed を渡す", ({ status, gate, written, handed }) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-shard-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
     const gathering = step("gather", job(calledBy(job(ci, "vrt")), "vrt-shard"));
@@ -1045,7 +1059,7 @@ describe("呼ばれる側の workflow", () => {
           PATH: "/usr/bin:/bin",
           SHARD: "2",
           STATUS: status,
-          GATE: "run",
+          GATE: gate,
           HANDOVER: join(room, "handover"),
         },
       },
@@ -1067,7 +1081,7 @@ describe("呼ばれる側の workflow", () => {
     expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
       written.length > 0 ? "最後の行\n" : "",
     );
-    expect(readFileSync(join(room, "handover/gates/shard-2"), "utf8")).toBe("run\n");
+    expect(readFileSync(join(room, "handover/gates/shard-2"), "utf8")).toBe(`${gate}\n`);
   });
 
   it("vrt の台は、通っても落ちても 1 つの成果物で渡し、集める job はそれを読む場所へ戻す", () => {

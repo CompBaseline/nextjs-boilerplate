@@ -315,8 +315,8 @@ jobs:
         run: pnpm exec playwright merge-reports --config playwright.config.ts tmp/vrt/blob
 
       # Read back from files rather than from a matrix job output. A matrix reports one
-      # output for the whole job and which entry wrote it is not defined; the shards all
-      # decide the same thing, but "all agree" is not a reason to read an undefined one.
+      # output for the whole job and which entry wrote it is not defined, while the shards can
+      # differ: one that is rerun may skip what the others compared.
       - name: Decide what to report
         id: verdict
         shell: bash
@@ -337,8 +337,8 @@ jobs:
 
           echo 'status=success' >> "$GITHUB_OUTPUT"
 
-          # Every machine hands over one of these words, so "skipped" is only true when none of
-          # them ran. Reading a single `skip` as the whole verdict would report a comparison
+          # Every machine that passed hands over one of these words, so "skipped" is only true when
+          # none of them ran. Reading a single `skip` as the whole verdict would report a comparison
           # that did happen as one that was skipped.
           if grep -qsx 'skip' tmp/vrt/gates/* && ! grep -qsx 'run' tmp/vrt/gates/*; then
             echo 'title=## ✅ VRT: PASS (inputs unchanged, comparison skipped)' >> "$GITHUB_OUTPUT"
