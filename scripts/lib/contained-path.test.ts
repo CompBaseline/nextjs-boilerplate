@@ -145,10 +145,20 @@ describe("ContainedPath", () => {
     );
   });
 
-  it("何も置かれていない場所から .. で外へ出るパスを落とす", () => {
-    const place = `${root}/none/../../repo-next/new`;
+  it.each(["none/../out/file", "none/../../repo-next/new", "dir/../file", "dir/.."])(
+    ".. を含むパス %s を、行き先を問わず落とす",
+    (name) => {
+      link("out", "../repo-next");
 
-    expect(() => ContainedPath.follow(root, place)).toThrow("リポジトリの外を指しています");
+      expect(() => ContainedPath.follow(root, `${root}/${name}`)).toThrow(
+        `${root}/${name}: パスに .. を含めないでください`,
+      );
+      expect(() => follow("dir").child(`../${name}`)).toThrow("パスに .. を含めないでください");
+    },
+  );
+
+  it("名前の一部が .. のパスは落とさない", () => {
+    expect(follow("a..b").kind).toBe("absent");
   });
 
   it("確かめた後に、ファイルそのものがリンクへ置き換わったら、読みも書きもしない", () => {

@@ -69,9 +69,14 @@ export class ContainedPath {
    * @param root - リポジトリのルート
    * @param place - 調べるパス
    * @returns 確かめたパス
-   * @throws リンクをたどれないか、行き先がリポジトリの外にあるとき
+   * @throws パスに `..` が含まれるか、リンクをたどれないか、行き先がリポジトリの外にあるとき
    */
   static follow(root: string, place: string): ContainedPath {
+    // 何も置かれていない場所の後の `..` は、たどらずに畳むしかなく、その先のリンクを見落とす。
+    if (place.split(path.sep).includes("..")) {
+      throw new Error(`${place}: パスに .. を含めないでください`);
+    }
+
     // 末尾に `/` が付いたままだと、OS がリンクをたどり、リンクでないものに見える。
     const entry = [path.dirname(place), path.basename(place)].join(path.sep);
     const stats = tracing(place, () => fs.lstatSync(entry, { throwIfNoEntry: false }));
@@ -142,10 +147,10 @@ export class ContainedPath {
    *
    * @param name - 直下の名前
    * @returns 確かめたパス
-   * @throws リンクをたどれないか、行き先がリポジトリの外にあるとき
+   * @throws 名前に `..` が含まれるか、リンクをたどれないか、行き先がリポジトリの外にあるとき
    */
   child(name: string): ContainedPath {
-    return ContainedPath.follow(this.#root, path.join(this.place, name));
+    return ContainedPath.follow(this.#root, [this.place, name].join(path.sep));
   }
 }
 
