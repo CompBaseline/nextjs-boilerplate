@@ -9,8 +9,9 @@ function toLinear(value: number): number {
  * `rgb()` 表記の色を相対輝度へ変える。
  *
  * @remarks
- * 読み取るのは数値の並びだけです。解決されていない `color-mix()` や名前で書かれた色は数値を
- * 持たないため、読めなかったこととして扱います。透明度は輝度に効かないので、4 つ目以降は捨てます。
+ * 読み取るのは `rgb()` と `rgba()` の数値の並びだけです。`color(srgb …)` のように尺度の違う表記も
+ * あるため、ほかの表記は読めなかったこととして扱います。透明度は輝度に効かないので、4 つ目以降は
+ * 捨てます。
  *
  * **3 つ揃っているかを別に数えません。** 足りない位置は `undefined` を数に直した `NaN` として現れ、
  * 数として読めない値と同じ判定に落ちます。数えると、同じことを 2 通りに書いたぶんだけ、片方を
@@ -19,7 +20,7 @@ function toLinear(value: number): number {
  * @returns 読み取れなければ null
  */
 function relativeLuminance(color: string): number | null {
-  const found = color.match(/[\d.]+/g);
+  const found = /^rgba?\(/.test(color) ? color.match(/[\d.]+/g) : null;
 
   if (found === null) {
     return null;

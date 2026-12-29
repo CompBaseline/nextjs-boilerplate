@@ -36,6 +36,14 @@ describe("contrastRatio", () => {
     expect(contrastRatio("color-mix(in oklab, var(--a), var(--b))", BLACK)).toBeNull();
   });
 
+  it.each([
+    "color(srgb 1 1 1 / 0.78)",
+    "oklch(0.7 0.1 200)",
+    "color-mix(in srgb, rgb(255, 255, 255) 78%, transparent)",
+  ])("rgb() と rgba() のほかの表記は、数値を持っていても読み取れない: %s", (color) => {
+    expect(contrastRatio(color, WHITE)).toBeNull();
+  });
+
   it("数値が 3 つに満たない表記は読み取れない", () => {
     expect(contrastRatio("rgb(10, 20)", BLACK)).toBeNull();
   });
