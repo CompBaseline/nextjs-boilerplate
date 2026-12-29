@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { findAppError } from "@/errors/app-error";
@@ -118,5 +119,44 @@ describe("request", () => {
     stubFetch(200, { ok: "yes" });
 
     expect(await kindOf(() => request("/api/ping", schema))).toBe(ErrorKind.INTERNAL);
+  });
+
+  it("JSON として読めない応答を、クエリを除いた送り先と状態コードと種類だけを残した internal として落とす", async () => {
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 201 }));
+
+    const error = await request("/api/ping?keyword=x", schema).catch((thrown: unknown) => thrown);
+
+    expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
+    expect(findAppError(error)?.cause).toStrictEqual(
+      new Error("応答を読めませんでした: /api/ping（201、SyntaxError）"),
+    );
+  });
+
+  it.each([
+    { name: "打ち切り", thrown: new DOMException("打ち切り", "AbortError") },
+    { name: "通信の失敗", thrown: new TypeError("切断") },
+  ])("本文を読むあいだの$nameは、届いたエラーそのものを投げる", async ({ thrown }) => {
+    const stopped = new ReadableStream({ start: (body) => body.error(thrown) });
+    vi.stubGlobal("fetch", async () => new Response(stopped));
+
+    await expect(request("/api/ping", schema)).rejects.toBe(thrown);
+  });
+
+  it("本文の途中で通信が切れた失敗に、届いた分の本文を載せない", async () => {
+    const received = "届いた分の本文";
+    const chunks = [new TextEncoder().encode(received)];
+    const cut = new ReadableStream({
+      pull(body) {
+        const chunk = chunks.pop();
+        if (chunk === undefined) body.error(new TypeError("切断"));
+        else body.enqueue(chunk);
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response(cut));
+
+    const error = await request("/api/ping", schema).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(inspect(error, { depth: null })).not.toContain(received);
   });
 });
