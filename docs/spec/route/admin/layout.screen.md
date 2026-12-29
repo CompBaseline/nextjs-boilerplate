@@ -43,6 +43,8 @@ for opening and closing would show everything expanded once on the first render.
 **The screen currently open is marked.** The marker appears only when the destination **exactly matches** the current location.
 With prefix matching, adding a screen beneath marks both the list and the create screen.
 
+**Pressing a link to the screen already open closes the overlaid list and returns the screen to the top.**
+
 ## What Changes with Width
 
 | Width | Sidebar list | header control |

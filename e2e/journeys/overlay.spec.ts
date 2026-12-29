@@ -310,6 +310,26 @@ for (const { label, hasNavigation } of [
   });
 }
 
+test("メニューでいま居る画面の導線を押すと、面が閉じて先頭に戻り、戻る 1 回で前の画面へ着く", async ({
+  page,
+}) => {
+  await page.goto(ORIGIN.path);
+  await visit(page, MYPAGE);
+  await page.setViewportSize({ width: NARROW_WIDTH, height: 320 });
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  }).toPass();
+  await openMenu(page);
+
+  await untilRouterWrites(page, () => menu(page).getByRole("link", { name: MYPAGE.title }).click());
+
+  await expect(menu(page)).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
 test("検索条件だけが変わる移動でも、開いている面を閉じる", async ({ page }) => {
   await page.goto(ORIGIN.path);
   await visit(page, MYPAGE);
@@ -499,6 +519,40 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
 
   await back(page);
   await expectScreen(page, ORIGIN);
+});
+
+test("カートの引き出しでいま開いている商品の名前を押すと、引き出しが閉じて先頭に戻る", async ({
+  page,
+}) => {
+  const drawer = page.getByRole("dialog", { name: "カート" });
+  const product = drawer.locator('a[href^="/products/"]').first();
+  const openDrawer = async () => {
+    await page
+      .getByRole("button", { name: /^カート .+を開く$/ })
+      .filter({ visible: true })
+      .click();
+    await expect(drawer).toBeVisible();
+    await expect.poll(() => stepOf(page)).toBe(1);
+  };
+  await page.setViewportSize({ width: NARROW_WIDTH, height: 480 });
+  await page.goto(ORIGIN.path);
+  await openDrawer();
+  const path = (await product.getAttribute("href")) as string;
+  await product.click();
+  await expect(page).toHaveURL(path);
+  await expect(drawer).toBeHidden();
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  }).toPass();
+  await openDrawer();
+
+  await untilRouterWrites(page, () => product.click());
+
+  await expect(drawer).toBeHidden();
+  // 閉じ終えた後に元の位置へ戻す動きがあれば、ここで先頭から外れる。
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL(path);
 });
 
 test("カートの引き出しを読み込む間に押してから移ると、読み終えても移った先で開かない", async ({

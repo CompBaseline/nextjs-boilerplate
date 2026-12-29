@@ -19,6 +19,10 @@ surface exists would reach everyone ([`../admin/layout.function.md`](../admin/la
 kinds. **At zero items no number is shown.** Showing 0 leaves the symbol alone unable to say whether it conveys a state or
 can be operated.
 
+**Pressing a link to the screen already open starts that screen over.** Anything open over the screen closes, the screen returns to the
+top, and a list that had been read on goes back to its first items. The same link then always lands in the same place, whether it is
+pressed from another screen or from this one. What was typed into the screen is kept.
+
 ## Where the Cart's Contents Appear
 
 | Width | Form | What the entry point means |
@@ -54,7 +58,7 @@ hydration would move the width of an already-rendered body afterwards.
 - It is pulled out **only by pressing**. There is no swipe from the screen edge (it conflicts with the browser's back gesture, and which one
   happens varies by device)
 - It closes both by pressing the backdrop and by 「閉じる」 ("Close")
-- It also closes when the screen or its search conditions change. Changing a quantity or only widening the window does not close it
+- It also closes when the screen or its search conditions change, and when a link in it to the screen already open is pressed. Changing a quantity or only widening the window does not close it
 - On opening, focus goes to the drawer itself: what is read out starts from 「カート」 ("Cart"), and when it holds items that can be bought, the next Tab reaches 「購入手続きへ」 ("Proceed to checkout"). On closing, it returns to the element the user was on before opening
 - How many items it holds is added to the description of the opened contents
 
