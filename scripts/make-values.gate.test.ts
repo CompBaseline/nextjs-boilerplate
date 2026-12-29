@@ -1,10 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const RECIPES = resolve(import.meta.dirname, "..", ".makefiles/testing");
+const RECIPES = resolve(import.meta.dirname, "..", ".makefiles");
 const TRICKY = "a b'\"; touch leaked; `touch leaked`";
 const PASSED = [
   "BRANCH",
@@ -17,6 +25,8 @@ const PASSED = [
   "VRT_COMPARE_PORT",
   "VRT_COMPARE_HOST",
   "VRT_COMPARE_WRITE",
+  "BASE",
+  "NAME",
 ];
 
 type Call = { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
@@ -37,7 +47,8 @@ const { appendFileSync } = require("node:fs");
 const [args, names] = [process.argv.slice(2), ${JSON.stringify(PASSED)}];
 const env = Object.fromEntries(names.map((name) => [name, process.env[name] ?? ""]));
 appendFileSync(process.env.CALLS, JSON.stringify({ args, env }) + "\\n");
-if (args.includes("gate")) console.log("skip");
+if (args.includes("gate")) console.log(process.env.GATE ?? "skip");
+if (args[0] === "test") process.exit(Number(process.env.TEST_STATUS ?? 0));
 `,
   );
   chmodSync(path, 0o755);
@@ -63,9 +74,12 @@ beforeEach(() => {
   }
   writeFileSync(
     join(room, "Makefile"),
-    `include ${join(RECIPES, "vrt.mk")}\ninclude ${join(RECIPES, "review.mk")}\n`,
+    ["testing/vrt.mk", "testing/review.mk", "github/operation/release-branch.mk", "tools/api.mk"]
+      .map((path) => `include ${join(RECIPES, path)}\n`)
+      .join(""),
   );
   standIn(join(room, "bin/pnpm"));
+  standIn(join(room, "bin/gh"));
   standIn(join(room, "node_modules/.bin/playwright"));
 });
 
@@ -161,6 +175,82 @@ describe("make から渡す値", () => {
 
     expect(calls.filter(({ args }) => args[0] === "test").map(({ args }) => args)).toEqual([
       ["test", "vrt/stories.spec.ts", "--grep", "@baselines"],
+    ]);
+  });
+
+  it.each([
+    {
+      target: "base-merge",
+      name: "BASE",
+      args: [
+        "--config.verify-deps-before-run=false",
+        "exec",
+        "tsx",
+        "scripts/base-merge",
+        `--base=${TRICKY}`,
+      ],
+    },
+    {
+      target: "api-fetch",
+      name: "NAME",
+      args: ["exec", "tsx", "scripts/openapi/fetch-api.ts", TRICKY],
+    },
+  ])(
+    "$target の $name は、引用符や空白があっても 1 つの引数のまま届く",
+    ({ target, name, args }) => {
+      expect(run(target, `${name}=${TRICKY}`).map((call) => call.args)).toEqual([args]);
+      expect(existsSync(join(room, "leaked"))).toBe(false);
+    },
+  );
+
+  it.each([
+    { target: "base-merge", last: "scripts/base-merge" },
+    { target: "api-fetch", last: "scripts/openapi/fetch-api.ts" },
+  ])("$target は、値を渡さなければ引数を足さない", ({ target, last }) => {
+    expect(run(target).map(({ args }) => args.at(-1))).toEqual([last]);
+  });
+
+  describe.each(["vrt", "a11y"])("%s が通った入力の記録", (target) => {
+    const recorded = (...args: readonly string[]) => {
+      const file = join(room, "tmp", target, "verified-inputs.sha256");
+
+      try {
+        run(target, "VRT_RUN=", ...args);
+      } catch {
+        // 落ちた実行も、記録の有無だけを見る。
+      }
+
+      return existsSync(file);
+    };
+
+    it("全数を検査して通れば、記録する", () => {
+      expect(recorded("GATE=run")).toBe(true);
+    });
+
+    it.each([
+      ["VRT_ONLY で絞った", ["GATE=run", "VRT_ONLY=a"]],
+      ["VRT_ARGS を付けた", ["GATE=run", "VRT_ARGS=--grep Button"]],
+      ["検査を省いた", ["GATE=skip"]],
+      ["検査が落ちた", ["GATE=run", "TEST_STATUS=1"]],
+    ])("%s実行は、記録しない", (_, args) => {
+      expect(recorded(...args)).toBe(false);
+    });
+
+    it("CI が呼ぶ入口は、記録だけを書く", () => {
+      const calls = run(`${target}-record-verified`);
+
+      expect(calls.map(({ args }) => args)).toEqual([["exec", "tsx", "scripts/vrt", "inputs"]]);
+      expect(existsSync(join(room, "tmp", target, "verified-inputs.sha256"))).toBe(true);
+    });
+  });
+
+  it("a11y は VRT_ONLY があれば、省けるかを訊かずに検査する", () => {
+    const calls = run("a11y", "VRT_RUN=", "VRT_ONLY=a");
+
+    expect(calls.some(({ args }) => args.includes("gate"))).toBe(false);
+    expect(calls.find(({ args }) => args[0] === "test")?.args).toEqual([
+      "test",
+      "vrt/a11y.spec.ts",
     ]);
   });
 
