@@ -23,7 +23,9 @@ vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
 
   return {
     CartHeaderDrawer: (props: CartHeaderDrawerProps) => {
+      note("中身を描き始めた");
       use(loading.current);
+      note("中身を描いた");
 
       return <CartHeaderDrawer {...props} />;
     },
@@ -32,6 +34,7 @@ vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
 
 vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery }));
 
+import { diagnose, note } from "@/app/zz-overlay-lab/probe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { mediaBelow } from "@/model/breakpoint";
 import { useCartStore } from "@/stores/cart-store";
@@ -53,6 +56,16 @@ beforeEach(() => {
   loading.current = Promise.resolve();
 });
 
+useCartStore.subscribe(({ isOpen }) => {
+  const callers = (new Error().stack ?? "").split("\n").filter((line) => line.includes("/src/"));
+  note(
+    `カートの開閉 ${isOpen} ${callers
+      .slice(1, 5)
+      .map((line) => line.trim().split("/").at(-1))
+      .join(" < ")}`,
+  );
+});
+
 describe("CartHeaderAction", () => {
   it("脇に常設できる幅では、中身を被せずに要求だけを立てる", async () => {
     const user = userEvent.setup();
@@ -66,69 +79,81 @@ describe("CartHeaderAction", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("脇に常設できない幅では、読み込むあいだも入口を出し続け、押せば本文へ中身を被せる", async () => {
-    const user = userEvent.setup();
+  it(
+    "脇に常設できない幅では、読み込むあいだも入口を出し続け、押せば本文へ中身を被せる",
+    diagnose("カート 最初の 1 件", async () => {
+      const user = userEvent.setup();
 
-    useMediaQuery.mockReturnValue(true);
+      useMediaQuery.mockReturnValue(true);
 
-    render(<CartHeaderAction cart={CART} />);
-    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+      render(<CartHeaderAction cart={CART} />);
+      await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
 
-    expect(await screen.findByRole("dialog")).toBeVisible();
-  });
+      expect(await screen.findByRole("dialog")).toBeVisible();
+    }),
+  );
 
-  it("読み込むあいだに押してから別の画面へ移ると、読み終えても開かない", async () => {
-    const pending = Promise.withResolvers<void>();
+  it(
+    "読み込むあいだに押してから別の画面へ移ると、読み終えても開かない",
+    diagnose("カート 移る", async () => {
+      const pending = Promise.withResolvers<void>();
 
-    loading.current = pending.promise;
-    useMediaQuery.mockReturnValue(true);
-    overlayHistoryStore.sync("/products?");
-    render(<CartHeaderAction cart={CART} />);
-    await userEvent.click(await screen.findByRole("button", { name: /カート.*開く/ }));
-    expect(useCartStore.getState().isOpen).toBe(true);
+      loading.current = pending.promise;
+      useMediaQuery.mockReturnValue(true);
+      overlayHistoryStore.sync("/products?");
+      render(<CartHeaderAction cart={CART} />);
+      await userEvent.click(await screen.findByRole("button", { name: /カート.*開く/ }));
+      expect(useCartStore.getState().isOpen).toBe(true);
 
-    act(() => overlayHistoryStore.sync("/purchases?"));
-    await act(async () => pending.resolve());
+      act(() => overlayHistoryStore.sync("/purchases?"));
+      await act(async () => pending.resolve());
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /カート.*開く/ })).toHaveAttribute(
-        "aria-haspopup",
-        "dialog",
-      ),
-    );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /カート.*開く/ })).toHaveAttribute(
+          "aria-haspopup",
+          "dialog",
+        ),
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }),
+  );
 
-  it("引き出しを開いたまま幅が広がっても、脇のカートは開いたままにする", async () => {
-    useMediaQuery.mockReturnValue(true);
-    const { rerender } = render(<CartHeaderAction cart={CART} />);
-    await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
-    await screen.findByRole("dialog");
+  it(
+    "引き出しを開いたまま幅が広がっても、脇のカートは開いたままにする",
+    diagnose("カート 幅が広がる", async () => {
+      useMediaQuery.mockReturnValue(true);
+      const { rerender } = render(<CartHeaderAction cart={CART} />);
+      await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
+      await screen.findByRole("dialog");
 
-    useMediaQuery.mockReturnValue(false);
-    rerender(<CartHeaderAction cart={{ ...CART }} />);
+      useMediaQuery.mockReturnValue(false);
+      rerender(<CartHeaderAction cart={{ ...CART }} />);
 
-    expect(await screen.findByRole("button", { name: /カート.*閉じる/ })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
+      expect(await screen.findByRole("button", { name: /カート.*閉じる/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }),
+  );
 
   it.each([
     { name: "引き出しは閉じる", isNarrow: true, isOpen: false },
     { name: "脇のカートは開いたままにする", isNarrow: false, isOpen: true },
-  ])("検索条件だけが変わると、$name", async ({ isNarrow, isOpen }) => {
-    useMediaQuery.mockReturnValue(isNarrow);
-    overlayHistoryStore.sync("/products?");
-    render(<CartHeaderAction cart={CART} />);
-    await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
-    await waitFor(() => expect(screen.queryAllByRole("dialog")).toHaveLength(isNarrow ? 1 : 0));
+  ])(
+    "検索条件だけが変わると、$name",
+    diagnose("カート 検索条件", async ({ isNarrow, isOpen }) => {
+      useMediaQuery.mockReturnValue(isNarrow);
+      overlayHistoryStore.sync("/products?");
+      render(<CartHeaderAction cart={CART} />);
+      await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
+      await waitFor(() => expect(screen.queryAllByRole("dialog")).toHaveLength(isNarrow ? 1 : 0));
 
-    act(() => overlayHistoryStore.sync("/products?keyword=lamp"));
+      act(() => overlayHistoryStore.sync("/products?keyword=lamp"));
 
-    expect(useCartStore.getState().isOpen).toBe(isOpen);
-  });
+      expect(useCartStore.getState().isOpen).toBe(isOpen);
+    }),
+  );
 
   it("どちらの姿でも点数は 1 か所だけに出す", () => {
     render(<CartHeaderAction cart={CART} />);

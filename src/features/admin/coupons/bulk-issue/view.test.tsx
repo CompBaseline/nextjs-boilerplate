@@ -13,6 +13,7 @@ import {
 } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { diagnose, snapshot } from "@/app/zz-overlay-lab/probe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
   openedWith,
@@ -465,41 +466,48 @@ describe("BulkIssueView", () => {
     expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
   });
 
-  it("失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける", async () => {
-    const waiting = held<BulkIssueState>(idleActionState());
-    const actions = recordedActions(
-      vi.fn<Answer>(() => waiting.promise),
-      { conflict: BULK_ISSUE_CONFLICT },
-    );
-    render(
-      <Screens>
-        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
-          <BulkIssueView actions={actions} categoryOptions={[]} />
-        </BulkIssueRecord>
-      </Screens>,
-    );
-    await fill();
-    await send(await confirm());
-    move();
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  it(
+    "失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける",
+    diagnose("一括発行", async () => {
+      const waiting = held<BulkIssueState>(idleActionState());
+      const actions = recordedActions(
+        vi.fn<Answer>(() => waiting.promise),
+        { conflict: BULK_ISSUE_CONFLICT },
+      );
+      render(
+        <Screens>
+          <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+            <BulkIssueView actions={actions} categoryOptions={[]} />
+          </BulkIssueRecord>
+        </Screens>,
+      );
+      await fill();
+      await send(await confirm());
+      move();
+      snapshot("移る操作の直後");
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 
-    await act(async () =>
-      waiting.resolve(
-        failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
-      ),
-    );
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      await act(async () =>
+        waiting.resolve(
+          failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
+        ),
+      );
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      snapshot("離れた画面が出た");
 
-    move();
-    const dialog = await screen.findByRole("alertdialog");
-    await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
-    expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
+      move();
+      snapshot("戻る操作の直後");
+      const dialog = await screen.findByRole("alertdialog");
+      await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
+      expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
-    expect(await confirm()).toBeVisible();
-  });
+      snapshot("やめるを押す直前");
+      await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
+      expect(await confirm()).toBeVisible();
+    }),
+  );
 
   it("失敗と検索条件だけの移動が同時に反映されても、次に開いた確認に失敗を出し、閉じたら下げる", async () => {
     const waiting = held<BulkIssueState>(idleActionState());

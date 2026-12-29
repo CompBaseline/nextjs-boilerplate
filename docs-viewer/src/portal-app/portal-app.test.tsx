@@ -6,6 +6,8 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { diagnose } from "@/app/zz-overlay-lab/probe";
+
 import type { DocsJson } from "../docs-json/docs-json";
 import { parseMarkdownDocument } from "../markdown/markdown-document";
 import { PortalApp } from "./portal-app";
@@ -250,17 +252,20 @@ describe("PortalApp", () => {
     );
   });
 
-  it("本文の応答を待つ間は dialog に取得中と表示する", async () => {
-    // 応答を返さないままにする。返してしまうと、面が出た時点で本文が入っていることがあり、
-    // 取得中の姿を捉えられるかどうかが取得の速さ次第になる。
-    server.use(http.get("*/guides/0001.md", () => delay("infinite")));
+  it(
+    "本文の応答を待つ間は dialog に取得中と表示する",
+    diagnose("ポータル 取得中", async () => {
+      // 応答を返さないままにする。返してしまうと、面が出た時点で本文が入っていることがあり、
+      // 取得中の姿を捉えられるかどうかが取得の速さ次第になる。
+      server.use(http.get("*/guides/0001.md", () => delay("infinite")));
 
-    render(<PortalApp docs={docs} />);
-    screen.getByRole("button", { name: "ADR 0001" }).click();
+      render(<PortalApp docs={docs} />);
+      screen.getByRole("button", { name: "ADR 0001" }).click();
 
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("Loading...")).toBeInTheDocument();
-  });
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByText("Loading...")).toBeInTheDocument();
+    }),
+  );
 
   it("取得が終わると本文へ差し替える", async () => {
     server.use(http.get("*/guides/0001.md", () => HttpResponse.text("## 節\n\n本文\n")));
@@ -272,18 +277,21 @@ describe("PortalApp", () => {
     expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
   });
 
-  it("閉じるボタンで dialog を取り除く", async () => {
-    server.use(http.get("*/guides/0001.md", () => HttpResponse.text("本文")));
+  it(
+    "閉じるボタンで dialog を取り除く",
+    diagnose("ポータル 閉じる", async () => {
+      server.use(http.get("*/guides/0001.md", () => HttpResponse.text("本文")));
 
-    render(<PortalApp docs={docs} />);
-    screen.getByRole("button", { name: "ADR 0001" }).click();
+      render(<PortalApp docs={docs} />);
+      screen.getByRole("button", { name: "ADR 0001" }).click();
 
-    const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("dialog");
 
-    screen.getByRole("button", { name: "閉じる" }).click();
+      screen.getByRole("button", { name: "閉じる" }).click();
 
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  });
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }),
+  );
 
   it("取得中に面を閉じたら、あとから応答が届いても面を開き直さない", async () => {
     const response = gate();
