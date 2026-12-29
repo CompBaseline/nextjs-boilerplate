@@ -112,10 +112,12 @@ the same rules**, so the input fields and validation pieces sit directly under t
 | `onboarding/steps.ts` | Which field belongs to which step, and the judgment of whether that step can be completed |
 | `onboarding/form-names.ts` | The `name`s of the hidden fields. Holds only spellings; validation is not placed on the reading side |
 | `onboarding/parse-registration-form.ts` | Decodes the submitted `FormData` into a shape that can be passed to registration |
+| `onboarding/registration-content.ts` | Converts between the values of the fields and the content of a kept submission |
 | `onboarding/ui/basics-section/` | The name and contact step |
 | `onboarding/ui/address-section/` | The address step. Wires up autocomplete from the postal code |
 | `onboarding/ui/confirm-section/` | The confirmation step. Holds no input fields and reads back the values to send |
 | `onboarding/ui/continue-form/` | The operation that continues sign-in once registration is confirmed, and the notice shown on a retry |
+| `onboarding/ui/held-cleanup/` | Removes the kept registration from the tab of someone already registered. Renders nothing |
 | `onboarding/ui/skeleton/` | The registration loading UI |
 | `account.fixture.ts` | Fixed values read by stories and tests |
 
@@ -227,9 +229,9 @@ On `UNAUTHENTICATED`, every action redirects to sign-in with this screen as the 
   is shown only for touched fields, while the judgment of whether you may proceed does not look at whether a
   field was touched
 - **The idempotency key collapses duplicate registration submissions**. Registration is a one-time submission,
-  so the wizard makes the key when it mounts and puts it on the submission; however many times it is sent from the
-  same screen, the user remains one person. The key is renewed once a response settles the
-  registration. If a conflict leaves the subject eligible, the wizard offers either replaying the same submission from
+  so every resend carries the key of the first send, and the user remains one person. The key is renewed once a response
+  settles the registration. A registration whose outcome is unknown stays in the tab and comes back at the confirmation
+  step; once the registration turns out to have gone through, it is removed and not shown again. If a conflict leaves the subject eligible, the wizard offers either replaying the same submission from
   the confirmation step or revising the form with a fresh key
 - **Only the edit screen has breadcrumbs**. My Page is pointed at directly by the global nav, so breadcrumbs
   there would duplicate the same path

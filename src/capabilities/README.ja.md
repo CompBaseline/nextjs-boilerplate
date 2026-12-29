@@ -116,6 +116,12 @@ doc に「常に X を返す」と、なぜその側かを書く。選ぶのは�
 | [`use-scroll-direction`](use-scroll-direction.ts) | 直近の scroll がどちらへ向いたか |
 | [`use-on-visible`](use-on-visible.ts) | 要素が見えたこと（`IntersectionObserver` の購読） |
 
+hook ではなく、イベントか effect から呼ぶもの:
+
+| モジュール | 供給する能力 |
+| --- | --- |
+| [`session-storage`](session-storage.ts) | このタブが持つ値を並べる・読む・書く・消す。値が無いことと、読めないことは、別の答えにする |
+
 ## 監査の観点
 
 | 観点 | 判定の形 | 根拠 |

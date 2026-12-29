@@ -642,7 +642,7 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
-| `submissions/` | That a submission does not complete twice, and that a screen left open does not write as someone else who has signed in since. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
+| `submissions/` | That a submission does not complete twice, that one whose outcome is unknown comes back only to the person who sent it, and that a screen left open does not write as someone else who has signed in since. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |
@@ -687,7 +687,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
 | `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
-| `submissions/` | The purchase, the coupon claim and the two coupon issues it submits are the sample's screens themselves |
+| `submissions/` | The purchase, the coupon claim, the two coupon issues, the registration, the two inquiry sends and the campaign definition it submits are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry

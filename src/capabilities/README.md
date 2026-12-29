@@ -117,6 +117,12 @@ pure logic (the selection criterion is "does the subject use the hook API"; [004
 | [`use-scroll-direction`](use-scroll-direction.ts) | Which way the most recent scroll went |
 | [`use-on-visible`](use-on-visible.ts) | That an element became visible (subscribing to `IntersectionObserver`) |
 
+Not a hook, called from an event or an effect:
+
+| Module | Capability supplied |
+| --- | --- |
+| [`session-storage`](session-storage.ts) | Listing, reading, writing and removing what this tab keeps. A value that is absent and a value that cannot be read are different answers |
+
 ## Audit Criteria
 
 | Criterion | How It Is Judged | Basis |
