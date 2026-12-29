@@ -1031,7 +1031,10 @@ describe("呼ばれる側の workflow", () => {
       mkdirSync(dirname(join(room, path)), { recursive: true });
       writeFileSync(join(room, path), path);
     }
-    if (written.length > 0) writeFileSync(join(room, "full.log"), "最後の行\n");
+    const tail = Array.from({ length: 60 }, (_, index) => `${index + 1} 行目`).join("\n");
+    if (written.length > 0) {
+      writeFileSync(join(room, "full.log"), `準備\nvrt-gate: run\n比較の始まり\n${tail}\n`);
+    }
 
     const ended = spawnSync(
       "bash",
@@ -1062,7 +1065,7 @@ describe("呼ばれる側の workflow", () => {
       }
     }
     expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
-      written.length > 0 ? "最後の行\n" : "",
+      written.length > 0 ? `vrt-gate: run\n${tail}\n` : "",
     );
   });
 

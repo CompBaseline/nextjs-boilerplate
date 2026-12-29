@@ -184,7 +184,9 @@ jobs:
       # `results`: the raw triplets as they were written, so the `vrt-diff` artifact has the same
       # shape however many shards wrote it.
       # `logs`: concatenated by `vrt` in shard order. The tail explains a comparison that broke off
-      # without a report. It is written first, so the artifact is never empty.
+      # without a report. The gate line goes ahead of it: after a comparison that line is far above
+      # the tail, and `vrt` reads it to say what was skipped. The log is written first, so the
+      # artifact is never empty.
       - name: Gather what this shard hands over
         id: gather
         if: always()
@@ -197,7 +199,10 @@ jobs:
           set -euo pipefail
 
           mkdir -p "${HANDOVER}/logs"
-          { tail -n 60 /tmp/vrt-full.log || true; } > "${HANDOVER}/logs/shard-${SHARD}.log"
+          {
+            grep -x 'vrt-gate: .*' /tmp/vrt-full.log || true
+            tail -n 60 /tmp/vrt-full.log || true
+          } > "${HANDOVER}/logs/shard-${SHARD}.log"
 
           [ ! -d blob-report ] || cp -R blob-report "${HANDOVER}/blob"
           if [ "${STATUS}" = 'failure' ] && [ -d tmp/vrt/results ]; then
