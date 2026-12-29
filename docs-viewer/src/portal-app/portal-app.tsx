@@ -58,6 +58,7 @@ export function PortalApp({ docs }: PortalAppProps) {
     setOpenDocument(null);
   }, []);
 
+  // `#` の後ろも画面の区別に使う。通知を受け取り始める前に渡さないと、最初の画面を移動と数える。
   useLayoutEffect(() => {
     overlayHistoryStore.sync(`${window.location.pathname}${hash}`);
   }, [hash]);

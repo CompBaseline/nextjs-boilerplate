@@ -90,7 +90,7 @@ export function PostDialog({
    * 閉じる操作を受ける。
    *
    * @param next - 出すか
-   * @param isForced - 画面を離れたので、既に閉じているか
+   * @param isForced - 画面を離れたので、断れないか
    */
   const change = useCallback(
     (next: boolean, isForced = false) => {

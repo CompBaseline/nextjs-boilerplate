@@ -20,7 +20,7 @@ export type OverlayHistoryOptions = {
    * 開閉が変わったときに呼ぶ。
    *
    * @remarks
-   * `isForced` が真なら、画面を離れたので既に閉じています。送信中などで閉じるのを断る持ち主も、
+   * `isForced` が真なら、画面を離れたので断れません。送信中などで閉じるのを断る持ち主も、
    * 開いている状態を下ろします。残すと、次に開こうとしても値が変わらず、面が出ません。
    */
   onOpenChange?: (open: boolean, isForced?: boolean) => void;

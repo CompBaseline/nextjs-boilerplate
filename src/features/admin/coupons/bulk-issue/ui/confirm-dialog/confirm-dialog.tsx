@@ -38,7 +38,7 @@ export type BulkIssueConfirmDialogProps = {
   readonly failures: readonly string[];
   /** いまのキーで送った発行に、結果の定まらないものが残っているか。失敗の見出しを変える。 */
   readonly outcomeOpen: boolean;
-  /** 確認を開く操作。開いたときに focus がどこにも無ければ、閉じたときにここへ移す。 */
+  /** 確認を開く操作。開いたときに focus があった要素へ戻せなければ、閉じたときにここへ移す。 */
   readonly openerRef: RefObject<HTMLButtonElement | null>;
 };
 
@@ -72,7 +72,7 @@ export function BulkIssueConfirmDialog({
    * 確認が閉じられたことを伝える。応答待ちの間は、画面を離れたときだけ伝える。
    *
    * @param nextOpen - 次に開いているか
-   * @param isForced - 画面を離れたので、既に閉じているか
+   * @param isForced - 画面を離れたので、断れないか
    */
   const changeOpen = useCallback(
     (nextOpen: boolean, isForced = false) => {

@@ -164,7 +164,7 @@ export function NavigationGuard({
     pendingAnchorRef.current?.focus();
   }, []);
 
-  /** 確認を閉じ、止めていた遷移先へ進む。 */
+  /** 確認を閉じ、止めていた遷移先へ進む。確認が積んだ履歴を置き換え、もう 1 件は積まない。 */
   const leave = useCallback(() => {
     setOpen(false);
     router.replace(pendingHref);

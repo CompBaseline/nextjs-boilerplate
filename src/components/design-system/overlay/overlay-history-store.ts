@@ -120,7 +120,7 @@ function writeRetired(pairs: ReadonlySet<string>): void {
  * @remarks
  * 面が開くと 1 件だけ積み、閉じても戻しません。次に開くときは、その上に居れば使い回します。
  *
- * **同じ組の中を行き来する `popstate` は、ルーターへ渡しません。** 画面は変わらないのに渡すと、
+ * **画面が変わらない、同じ組の中の `popstate` は、ルーターへ渡しません。** 渡すと、
  * ルーターは応答を待っている移動を捨てて、いまの画面を復元します。
  *
  * @returns 開閉と画面の変化を受け取る口
@@ -321,8 +321,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     const isMoved = window.location.href !== place.href;
 
-    // 断られて進む前か、進みを待つ間に URL が変わると、進む先が残っているか分からない。進むのをやめて
-    // 積み直す。
+    // 断られて進む前か、進みを待つ間に URL が変わると、進む先が残っているか分からない。進みは待たず、
+    // いま居る所から合わせ直す。
     if (isMoved && (advancing !== null || owed > 0)) {
       advancing = null;
       owed = 0;

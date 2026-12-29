@@ -7,7 +7,7 @@ import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-
 import { useOverlayHistoryListener } from "@/components/design-system/overlay/use-overlay-history-listener";
 
 /**
- * 戻る操作の通知だけを受け取り始める。ルーターの内側に居ない画面へ置く。
+ * 戻る操作の通知を受け取り始め、文書を離れるときに面を閉じる。ルーターの内側に居ない画面へ置く。
  *
  * @remarks
  * ルートのエラー画面が使います。ほかの画面は {@link OverlayHistoryBridge} を使います。
