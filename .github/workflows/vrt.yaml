@@ -185,8 +185,8 @@ jobs:
       # shape however many shards wrote it.
       # `logs`: concatenated by `vrt` in shard order. The tail explains a comparison that broke off
       # without a report. It is written first, so the artifact is never empty.
-      # `gates`: whether this shard compared or skipped. `vrt` cannot read that from the tail, because
-      # a comparison leaves the line far above it.
+      # `gates`: the `gate` output of the step above, empty when that step did not run. `vrt` cannot
+      # read it from the tail, because a comparison leaves the line far above it.
       - name: Gather what this shard hands over
         id: gather
         if: always()

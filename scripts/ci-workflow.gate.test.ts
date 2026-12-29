@@ -963,6 +963,14 @@ describe("呼ばれる側の workflow", () => {
 
   it.each([
     ["shard が落ちれば、比較を省いていても失敗", "failure", ["skip"], "failure", "FAIL"],
+    ["比べる前に shard が落ちても、失敗", "failure", ["", "run"], "failure", "FAIL"],
+    [
+      "全部の shard が比べれば、違いが無いと書いて成功",
+      "success",
+      ["run", "run"],
+      "success",
+      "no visual change",
+    ],
     [
       "全部の shard が省けば、省いたと書いて成功",
       "success",
@@ -990,9 +998,12 @@ describe("呼ばれる側の workflow", () => {
     const collecting = job(calledBy(job(ci, "vrt")), "vrt");
     const deciding = step("verdict", collecting);
     const output = join(room, "output");
-    mkdirSync(join(room, "tmp/vrt/gates"), { recursive: true });
+    for (const kind of ["gates", "logs"]) {
+      mkdirSync(join(room, "tmp/vrt", kind), { recursive: true });
+    }
     for (const [index, gate] of gates.entries()) {
       writeFileSync(join(room, `tmp/vrt/gates/shard-${index + 1}`), `${gate}\n`);
+      writeFileSync(join(room, `tmp/vrt/logs/shard-${index + 1}.log`), `${index + 1} 台目\n`);
     }
 
     const ended = spawnSync(
@@ -1012,12 +1023,46 @@ describe("呼ばれる側の workflow", () => {
     expect(ended.status).toBe(0);
     expect(readFileSync(output, "utf8")).toContain(`status=${status}\n`);
     expect(readFileSync(output, "utf8")).toMatch(new RegExp(`title=.*${title}`));
+    expect(readFileSync(join(room, "comment/vrt.log"), "utf8")).toBe(
+      gates.map((_gate, index) => `${index + 1} 台目\n`).join(""),
+    );
     expect(collecting.steps.at(-1)).toMatchObject({
       if: "steps.verdict.outputs.status == 'failure'",
       run: "exit 1",
     });
     expect(collecting.steps.at(-1)).not.toHaveProperty("continue-on-error");
     expect(collecting).not.toHaveProperty("continue-on-error");
+  });
+
+  it.each([
+    ["vrt-gate: skip", 0, "gate=skip\nstatus=success\n"],
+    ["vrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run", 1, "gate=run\nstatus=failure\n"],
+  ])("vrt の台は、「%s」と書いて %i で終わった比較を、判定と結論にする", (line, code, written) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-compare-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const comparing = step("vrt", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    writeFileSync(join(room, "make"), `#!/bin/sh\necho '準備'\necho '${line}'\nexit ${code}\n`, {
+      mode: 0o755,
+    });
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (comparing?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: `${room}:/usr/bin:/bin`,
+          SHARD: "2",
+          SHARDS: "4",
+          GITHUB_OUTPUT: join(room, "output"),
+        },
+      },
+    );
+
+    expect(ended.status).toBe(0);
+    expect(readFileSync(join(room, "output"), "utf8")).toBe(written);
   });
 
   it.each<{
