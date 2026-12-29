@@ -141,6 +141,18 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(new Set(units().map(([id]) => id)).size).toBe(2);
   });
 
+  it("ほかのパスのチェックサムで終わるパスにも、別の id を付ける", () => {
+    const checksum = execFileSync("cksum", { encoding: "utf8", input: "src/_a" }).split(" ")[0];
+    const { units } = project(["package.json", "src/_a/a.ts", `src/a-${checksum}/a.ts`]);
+
+    expect(units().map(([id]) => id)).toEqual(
+      expect.arrayContaining([
+        `src_a-${checksum}`,
+        expect.stringMatching(new RegExp(`^src_a-${checksum}-\\d+$`)),
+      ]),
+    );
+  });
+
   it("違うパスの id が重なったら、検証を始めずに終了コード 2 で終わる", () => {
     const { command, run } = project(["package.json", "src/a_b/a.ts", "src/a b/a.ts"]);
 
@@ -198,7 +210,7 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
     expect(prompts).toEqual([
       expect.stringContaining("tmp/reviews/_structure/modules.txt を Read"),
     ]);
-    expect(prompts.join()).not.toContain("Glob");
+    expect(prompts.join()).toContain("この一覧に無い mod_*.md は");
     expect(log).toContain("いまのユニットに無い結果 1 件は集約に入れない");
     expect(readFileSync(join(root, "tmp/reviews/_structure/modules.txt"), "utf8")).toBe(
       "src_a\tsrc/a\n",

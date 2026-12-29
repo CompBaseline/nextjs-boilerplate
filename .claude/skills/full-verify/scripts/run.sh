@@ -361,7 +361,7 @@ fi
 mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
   local id; id="$(echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#root#')"
-  case "$rel" in *_*|*" "*) id="$id-$(printf '%s' "$rel" | cksum | cut -d ' ' -f 1)" ;; esac
+  case "$rel" in *_*|*" "*|*-*[0-9]) id="$id-$(printf '%s' "$rel" | cksum | cut -d ' ' -f 1)" ;; esac
   echo "$id"
 }
 for d in "${MODULES[@]}"; do
