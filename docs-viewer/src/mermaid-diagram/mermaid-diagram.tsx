@@ -20,11 +20,13 @@ export type MermaidDiagramProps = {
  *
  * 配色は面に合わせます。
  *
- * CI の `mermaid-lint` が構文を検証します。ブラウザーでの描画に失敗したときは原文を表示します。
+ * CI の `mermaid-lint` が構文を検証します。`mermaid.run` は渡した要素の中身を消してから描くため、器の外の
+ * 要素に描かせ、描けたときだけ器の中身を差し替えます。失敗したときは原文が残ります。
  */
 export function MermaidDiagram({ source }: MermaidDiagramProps) {
   const container = useRef<HTMLDivElement>(null);
-  const [rendered, setRendered] = useState(false);
+  const [drawn, setDrawn] = useState<string | null>(null);
+  const rendered = drawn === source;
   const id = useId();
 
   useEffect(() => {
@@ -34,6 +36,10 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
     if (node === null) return;
 
     let alive = true;
+    const stage = document.createElement("div");
+
+    stage.textContent = source;
+    stage.style.cssText = `position: absolute; visibility: hidden; width: ${node.clientWidth}px`;
 
     void import("mermaid")
       .then(async ({ default: mermaid }) => {
@@ -44,19 +50,21 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
           theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
         });
 
-        await mermaid.run({ nodes: [node], suppressErrors: true });
-      })
-      .then(() => {
+        document.body.append(stage);
+        await mermaid.run({ nodes: [stage] });
+
         if (alive) {
-          setRendered(true);
+          node.replaceChildren(...stage.childNodes);
+          setDrawn(source);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => stage.remove());
 
     return () => {
       alive = false;
     };
-  }, []);
+  }, [source]);
 
   return (
     <div
