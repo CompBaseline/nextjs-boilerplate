@@ -244,7 +244,7 @@ the sending surface live by [0018](../../docs/adr/0018-policy-state-supply.md) /
   so a single pick-up at mount does not get it. Pass the path as `key` to the component that picks it up so it is recreated per navigation, and keep the passed
   value in a module variable so the same value is not passed twice (kept inside the component, it would vanish on every recreation)
 - **An island that sends browser-side signals to the relay leaves sending to `adapters/client`, and loads instrumentation through a dynamic import
-  after mount.** The route attached to Web Vitals is the route where loading started, and the route attached to an exception is
+  after mount.** The route attached to Web Vitals is the route where loading started (for a measurement of one client navigation, the route it led to), and the route attached to an exception is
   the route at the time it occurred ([docs/design/observability.md](../../docs/design/observability.md)).
   Exceptions sent per load are cut off at a cap — in a breakage where rendering keeps throwing, the same exception rises every frame
 - **The cross-cutting notification Provider is placed outside the single element that wraps the screen body**

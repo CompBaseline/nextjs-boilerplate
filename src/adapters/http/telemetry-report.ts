@@ -3,24 +3,41 @@
  *
  * @remarks
  * `client/` と `server/` が同じ宣言を見るために、実行文脈を持たないここに置きます。検証は受け側が
- * 持ち、ここにあるのは型と、送る前に切り詰める長さだけです
+ * 持ち、ここにあるのは型と、型のもとになる綴りの表と、送る前に切り詰める長さだけです
  * （[adapters の README](../README.md#relaying-browser-originated-telemetry)）。
  */
 
-/** 収集する Web Vitals の指標。 */
-export type WebVitalName = "LCP" | "INP" | "CLS" | "FCP" | "TTFB" | "FID";
+/** 収集する Web Vitals の指標の綴り。 */
+export const WEB_VITAL_NAMES = ["LCP", "INP", "CLS", "FCP", "TTFB", "FID"] as const;
 
-/** 指標 1 件の良し悪し。境界は web.dev が定める。 */
-export type WebVitalRating = "good" | "needs-improvement" | "poor";
+/** 指標 1 件の良し悪しの綴り。境界は web.dev が定める。 */
+export const WEB_VITAL_RATINGS = ["good", "needs-improvement", "poor"] as const;
+
+/**
+ * その測定がどの遷移で得られたかの綴り。
+ *
+ * @remarks
+ * `next/web-vitals` が渡す値を全部載せます。その型は値の一覧を示さないので、Next.js が増やしても型検査では
+ * 分かりません。載っていない値の報告は、受け側が 400 で落とします。
+ */
+export const NAVIGATION_TYPES = [
+  "navigate",
+  "reload",
+  "back-forward",
+  "back-forward-cache",
+  "prerender",
+  "restore",
+  "soft-navigation",
+] as const;
+
+/** 収集する Web Vitals の指標。 */
+export type WebVitalName = (typeof WEB_VITAL_NAMES)[number];
+
+/** 指標 1 件の良し悪し。 */
+export type WebVitalRating = (typeof WEB_VITAL_RATINGS)[number];
 
 /** その測定がどの遷移で得られたか。 */
-export type NavigationType =
-  | "navigate"
-  | "reload"
-  | "back-forward"
-  | "back-forward-cache"
-  | "prerender"
-  | "restore";
+export type NavigationType = (typeof NAVIGATION_TYPES)[number];
 
 /** `route` に許す長さ。 */
 export const MAX_ROUTE_LENGTH = 200;

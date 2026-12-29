@@ -84,6 +84,28 @@ describe("parseTelemetryReport", () => {
     expect(parseTelemetryReport(webVital)).toEqual(webVital);
   });
 
+  it.each(["LCP", "INP", "CLS", "FCP", "TTFB", "FID"])("計測器が渡す指標を読む（%s）", (name) => {
+    expect(parseTelemetryReport({ ...webVital, name })).toEqual({ ...webVital, name });
+  });
+
+  it.each(["good", "needs-improvement", "poor"])("計測器が渡す良し悪しを読む（%s）", (rating) => {
+    expect(parseTelemetryReport({ ...webVital, rating })).toEqual({ ...webVital, rating });
+  });
+
+  it.each([
+    "navigate",
+    "reload",
+    "back-forward",
+    "back-forward-cache",
+    "prerender",
+    "restore",
+    "soft-navigation",
+  ])("計測器が渡す遷移の種類を読む（%s）", (navigationType) => {
+    const report = { ...webVital, navigationType };
+
+    expect(parseTelemetryReport(report)).toEqual(report);
+  });
+
   it("契約に沿う例外の報告を読む", () => {
     expect(parseTelemetryReport(clientError)).toEqual(clientError);
   });
@@ -106,6 +128,10 @@ describe("parseTelemetryReport", () => {
 
   it("契約に無い指標の報告を落とす", () => {
     expect(parseTelemetryReport({ ...webVital, name: "TBT" })).toBeUndefined();
+  });
+
+  it("契約に無い遷移の種類の報告を落とす", () => {
+    expect(parseTelemetryReport({ ...webVital, navigationType: "push" })).toBeUndefined();
   });
 
   it("測定値が数でない報告を落とす", () => {
