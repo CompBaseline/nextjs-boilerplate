@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -87,13 +95,54 @@ describe("rewritePins", () => {
     expect(result.out).toBe(`FROM alpine:3.24@${DIGEST} AS build\r\nRUN a\r\n`);
   });
 
+  it("リストの記号と別の行に書いた uses: docker:// を固定する", () => {
+    write(".github/workflows/test.yaml", "");
+    const data = "- name: a\n  uses: docker://alpine:3.24\n";
+
+    const result = rewritePins(data, firstTarget(), lock([["alpine:3.24", DIGEST]]));
+
+    expect(result.out).toBe(`- name: a\n  uses: docker://alpine:3.24@${DIGEST}\n`);
+  });
+
   // ----- 異常系 -----
+  it.each([
+    ["environment の値", "    environment:\n      image: other:1.0\n"],
+    ["複数行の文字列の本文", "    command: |\n      image: other:1.0\n"],
+  ])("compose の%sは、ロックファイルに在る名前でも書き換えない", (_, lines) => {
+    write(COMPOSE, "");
+
+    const result = rewritePins(
+      UNPINNED + lines,
+      firstTarget(),
+      lock([
+        ["alpine:3.24", DIGEST],
+        ["other:1.0", OTHER_DIGEST],
+      ]),
+    );
+
+    expect(result.out).toBe(PINNED + lines);
+    expect(result.referenced).toEqual(["alpine:3.24"]);
+  });
+
+  it("run の本文の uses: docker:// は、未登録に数えず、書き換えない", () => {
+    write(".github/workflows/test.yaml", "");
+    const data = "- run: |\n    uses: docker://other:1.0\n";
+
+    expect(rewritePins(data, firstTarget(), lock([]))).toEqual({
+      out: data,
+      missing: [],
+      referenced: [],
+    });
+    expect(rewritePins(data, firstTarget(), lock([["other:1.0", DIGEST]])).out).toBe(data);
+  });
+
   it("ロックファイルに無い参照を未登録として報告し、行は書き換えない", () => {
     write(COMPOSE, UNPINNED);
 
     const result = rewritePins(UNPINNED, firstTarget(), lock([]));
 
     expect(result.missing).toEqual(["alpine:3.24"]);
+    expect(result.referenced).toEqual(["alpine:3.24"]);
     expect(result.out).toBe(UNPINNED);
   });
 
@@ -136,7 +185,54 @@ describe("applyPins", () => {
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
   });
 
+  it("ロックファイルと違う digest を、検証だけなら未固定として挙げ、そうでなければ揃える", () => {
+    write(COMPOSE, `services:\n  a:\n    image: alpine:3.24@${OTHER_DIGEST}\n`);
+    const run = (dryRun: boolean) =>
+      applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), dryRun);
+
+    expect(run(true).drifted).toEqual([COMPOSE]);
+    expect(run(false).updated).toEqual([COMPOSE]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(PINNED);
+  });
+
+  it("同じ参照が複数のファイルにあれば、どちらも固定する", () => {
+    write(COMPOSE, UNPINNED);
+    write("docker-compose.docs.yaml", UNPINNED);
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(report.updated).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(readFileSync(join(root, "docker-compose.docs.yaml"), "utf8")).toBe(PINNED);
+  });
+
+  it("リンクで置かれた compose は、リンクを残したまま、たどった先を固定する", () => {
+    write("shared/compose.yml", UNPINNED);
+    symlinkSync("shared/compose.yml", join(root, COMPOSE));
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(report.updated).toEqual([COMPOSE]);
+    expect(lstatSync(join(root, COMPOSE)).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(root, "shared/compose.yml"), "utf8")).toBe(PINNED);
+  });
+
   // ----- 異常系 -----
+  it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {
+    write(COMPOSE, `${PINNED}    environment:\n      image: other:1.0\n`);
+
+    const report = applyPins(
+      root,
+      targetFiles(root),
+      lock([
+        ["alpine:3.24", DIGEST],
+        ["other:1.0", OTHER_DIGEST],
+      ]),
+      true,
+    );
+
+    expect(report.orphans).toEqual(["other:1.0"]);
+  });
+
   it("未登録があれば 1 ファイルも書き換えない", () => {
     write(COMPOSE, UNPINNED);
     write("docker-compose.docs.yaml", "services:\n  b:\n    image: nginx:1.31\n");

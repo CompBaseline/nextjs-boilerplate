@@ -1,9 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { dockerfileFromPattern } from "./dockerfile";
 import {
   collectRefs,
   composeImagePattern,
@@ -61,6 +60,10 @@ describe("parseRef", () => {
     expect(parseRef("alpine:3.24@sha256:abc")).toEqual({ image: "alpine", tag: "3.24" });
   });
 
+  it("registry のポートと tag を分ける", () => {
+    expect(parseRef("localhost:5000/app:1.0")).toEqual({ image: "localhost:5000/app", tag: "1.0" });
+  });
+
   // ----- 異常系 -----
   it("tag を持たない参照を対象外にする", () => {
     expect(parseRef("scratch")).toBeNull();
@@ -89,15 +92,24 @@ describe("targetFiles", () => {
     ]);
   });
 
-  it("compose には image、Dockerfile には FROM、workflow には uses のパターンを割り当てる", () => {
+  it("compose は image、Dockerfile は FROM、workflow は uses を読む", () => {
     write("docker-compose.dev-tools.yml", "");
     write("docker/tools/Dockerfile", "");
     write(".github/workflows/test.yaml", "");
+    const sources = [
+      "- uses: docker://alpine:3.24\n",
+      "services:\n  a:\n    image: alpine:3.24\n",
+      "FROM alpine:3.24\n",
+    ];
 
-    expect(targetFiles(root).map((target) => target.pattern)).toEqual([
-      usesDockerPattern(),
-      composeImagePattern(),
-      dockerfileFromPattern(),
+    const counts = targetFiles(root).map(({ read }) =>
+      sources.map((source) => read(source).matches.length),
+    );
+
+    expect(counts).toEqual([
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
     ]);
   });
 
@@ -113,13 +125,38 @@ describe("targetFiles", () => {
     ]);
   });
 
-  it("走査対象ごとにパターンの実体を分け lastIndex を共有しない", () => {
-    write(".github/workflows/test.yaml", "");
-    write(".github/workflows/lint.yml", "");
+  it("同じ対象を続けて読んでも、同じ参照を返す", () => {
+    write("docker/tools/Dockerfile", "");
+    const [target] = targetFiles(root);
+    const lines = () => target?.read("FROM a:1\nFROM b:1\n").matches.map((match) => match[0]);
 
-    const [first, second] = targetFiles(root).map((target) => target.pattern);
+    expect(lines()).toEqual(["FROM a:1", "FROM b:1"]);
+    expect(lines()).toEqual(["FROM a:1", "FROM b:1"]);
+  });
 
-    expect(first).not.toBe(second);
+  it("入れ子の composite action を対象に含める", () => {
+    write(".github/actions/group/setup/action.yaml", "");
+
+    expect(targetFiles(root).map((target) => target.file)).toEqual([
+      join(root, ".github/actions/group/setup/action.yaml"),
+    ]);
+  });
+
+  it("リンクで置かれた compose と Dockerfile を対象に含める", () => {
+    write("shared/compose.yml", "");
+    write("shared/tools/Dockerfile", "");
+    write("docker/real/Dockerfile", "");
+    mkdirSync(join(root, "docker/linked-file"));
+    symlinkSync("shared/compose.yml", join(root, "docker-compose.linked.yml"));
+    symlinkSync("../shared/tools", join(root, "docker/linked-dir"));
+    symlinkSync("../real/Dockerfile", join(root, "docker/linked-file/Dockerfile"));
+
+    expect(targetFiles(root).map((target) => target.file)).toEqual([
+      join(root, "docker-compose.linked.yml"),
+      join(root, "docker/linked-dir/Dockerfile"),
+      join(root, "docker/linked-file/Dockerfile"),
+      join(root, "docker/real/Dockerfile"),
+    ]);
   });
 
   // ----- 異常系 -----
@@ -153,6 +190,29 @@ describe("targetFiles", () => {
 
     expect(targetFiles(root)).toEqual([]);
   });
+
+  it("用途のディレクトリより深い Dockerfile を対象にしない", () => {
+    write("docker/tools/nested/Dockerfile", "");
+
+    expect(targetFiles(root)).toEqual([]);
+  });
+
+  it("compose や Dockerfile と同じ名前のディレクトリを対象にしない", () => {
+    mkdirSync(join(root, "docker-compose.d.yml"));
+    mkdirSync(join(root, "docker/tools/Dockerfile"), { recursive: true });
+
+    expect(targetFiles(root)).toEqual([]);
+  });
+
+  it.each(["docker", "docker/tools", "docker/tools/Dockerfile", "docker-compose.dev-tools.yml"])(
+    "切れたリンクの %s を、対象なしにせず落とす",
+    (place) => {
+      mkdirSync(join(root, place, ".."), { recursive: true });
+      symlinkSync("none", join(root, place));
+
+      expect(() => targetFiles(root)).toThrow(`${join(root, place)}: リンクの先をたどれません`);
+    },
+  );
 
   it("ディレクトリが無ければ空を返す", () => {
     expect(targetFiles(join(root, "不在"))).toEqual([]);
@@ -258,7 +318,50 @@ describe("collectRefs", () => {
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["ghcr.io/owner/app:1.0.0"]);
   });
 
+  it("キーに対応する image と tag を集める", () => {
+    write("docker/tools/Dockerfile", "FROM localhost:5000/app:1.0\n");
+
+    expect(collectRefs(targetFiles(root))).toEqual(
+      new Map([["localhost:5000/app:1.0", { image: "localhost:5000/app", tag: "1.0" }]]),
+    );
+  });
+
   // ----- 異常系 -----
+  it.each([
+    ["environment の値", "    environment:\n      image: other:1.0\n"],
+    ["labels の値", "    labels:\n      image: other:1.0\n"],
+    ["複数行の文字列の本文", "    command: |\n      image: other:1.0\n"],
+  ])("compose の%sを集めない", (_, lines) => {
+    write("docker-compose.dev-tools.yml", `services:\n  a:\n    image: alpine:3.24\n${lines}`);
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24"]);
+  });
+
+  it.each([
+    ["run の本文", "- run: |\n    uses: docker://other:1.0\n"],
+    ["with の値", "- name: a\n  with:\n    uses: docker://other:1.0\n"],
+  ])("workflow の%sを集めない", (_, source) => {
+    write(".github/workflows/test.yaml", source);
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual([]);
+  });
+
+  it.each(["docker-compose.dev-tools.yml", ".github/workflows/test.yaml"])(
+    "YAML として読めない %s を、場所を添えて落とす",
+    (place) => {
+      write("docker-compose.ok.yml", "services:\n  a:\n    image: alpine:3.24\n");
+      const file = write(place, "a: [\n");
+
+      expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: YAML として読めない`);
+    },
+  );
+
+  it("書き換えられない書き方は、落とさずに集めない", () => {
+    write("docker-compose.dev-tools.yml", 'services:\n  a:\n    image: "alpine:3.24"\n');
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual([]);
+  });
+
   it("tag を持たないビルドステージ参照を集めない", () => {
     write("docker/tools/Dockerfile", "FROM alpine:3.24 AS base\nFROM base AS final\n");
 
@@ -374,6 +477,24 @@ describe("unparsedReferences", () => {
     const source = "x-base: &base\n  image: alpine\nservices:\n  a:\n    <<: *base\n";
 
     expect(unparsedLines(source, target())).toEqual([2]);
+  });
+
+  it("行末に空白のある compose の image を報告しない", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  a:\n    image: alpine:3.24  \n", target())).toEqual([]);
+  });
+
+  it("単一引用符で書かれた compose の image を取りこぼしとして報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  a:\n    image: 'alpine:3.24'\n", target())).toEqual([3]);
+  });
+
+  it("リストの記号と別の行に書いた uses: docker:// を報告しない", () => {
+    write(".github/workflows/test.yaml", "");
+
+    expect(unparsedLines("- name: a\n  uses: docker://alpine:3.24\n", target())).toEqual([]);
   });
 
   it("tag のある uses: docker:// は報告しない", () => {
@@ -552,8 +673,7 @@ describe("unparsedReferences", () => {
     const at = (line: number) => ({ line, advice: undefined });
     const unordered: PinTarget = {
       file: "",
-      pattern: composeImagePattern(),
-      unparsed: () => [at(3), at(1), at(3)],
+      read: () => ({ matches: [], unparsed: [at(3), at(1), at(3)], brokenAt: undefined }),
     };
 
     expect(unparsedReferences("", unordered)).toEqual([at(1), at(3)]);

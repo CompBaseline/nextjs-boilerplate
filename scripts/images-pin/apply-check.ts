@@ -2,6 +2,8 @@
 // 共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
 import fs from "node:fs";
 import path from "node:path";
+import { groupsAt } from "../lib/regex-groups.js";
+import { rewriteMatches } from "../lib/yaml-references.js";
 import {
   type ImageRef,
   type PinTarget,
@@ -38,7 +40,7 @@ export type PinReport = {
  * ロックファイルを元に、参照を `image:tag@sha256:...` へ固定した内容を返す。
  *
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
+ * @param target - 対象ファイルと、その読み方
  * @param lock - 参照キーから digest への対応
  * @returns 書き換えた内容と、未登録・参照済みのキー
  */
@@ -49,23 +51,22 @@ export function rewritePins(
 ): RewriteResult {
   const missing: string[] = [];
   const referenced: string[] = [];
-  const out = data.replace(
-    target.pattern,
-    (line: string, prefix: string, reference: string, suffix: string) => {
-      const image = parseRef(reference);
-      if (!image) return line;
-      const key = refKey(image);
-      referenced.push(key);
-      const digest = lock.get(key);
-      if (digest === undefined) {
-        missing.push(key);
+  const out = rewriteMatches(data, target.read(data).matches, (match) => {
+    const line = match[0];
+    const [prefix, reference, suffix] = groupsAt(match, 1, 2, 3);
+    const image = parseRef(reference);
+    if (!image) return line;
+    const key = refKey(image);
+    referenced.push(key);
+    const digest = lock.get(key);
+    if (digest === undefined) {
+      missing.push(key);
 
-        return line;
-      }
+      return line;
+    }
 
-      return `${prefix}${pinned(image, digest)}${suffix}`;
-    },
-  );
+    return `${prefix}${pinned(image, digest)}${suffix}`;
+  });
 
   return { out, missing, referenced };
 }
@@ -142,7 +143,7 @@ function pinned(image: ImageRef, digest: string): string {
  *
  * @param relative - 対象ファイルのリポジトリ相対パス
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
+ * @param target - 対象ファイルと、その読み方
  * @returns 位置と直し方。行の順
  */
 function unparsedPlaces(relative: string, data: string, target: PinTarget): string[] {

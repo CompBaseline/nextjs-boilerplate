@@ -11,9 +11,11 @@ import {
   collectActionDefinitions,
   readDirOrEmpty,
 } from "../lib/composite-action-files.js";
+import { followedStats, isFileInside } from "../lib/followed-file.js";
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
-import { type YamlQuery, type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { readReferences } from "../lib/yaml-references.js";
+import { type YamlQuery, type YamlValue, yamlErrorLine, yamlValues } from "../lib/yaml-values.js";
 import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
@@ -24,13 +26,21 @@ export type ImageRef = {
   tag: string;
 };
 
-/** 走査するファイルと、その参照行を捕まえるパターン。 */
+/** 走査するファイルと、その読み方。 */
 export type PinTarget = {
   file: string;
-  /** 参照行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。 */
-  pattern: RegExp;
-  /** 内容を読み、固定できない参照を返す。順序と重複は問わない。 */
-  unparsed: (data: string) => UnparsedReference[];
+  /** 内容から参照を読む。 */
+  read: (data: string) => PinReading;
+};
+
+/** 対象ファイル 1 つから読んだ参照。 */
+export type PinReading = {
+  /** 参照の行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。書かれた順。 */
+  readonly matches: readonly RegExpExecArray[];
+  /** 固定できない参照。順序と重複は問わない。 */
+  readonly unparsed: readonly UnparsedReference[];
+  /** YAML として読めない行（1 始まり）。読めれば `undefined` */
+  readonly brokenAt: number | undefined;
 };
 
 /** 固定できない参照 1 件。 */
@@ -41,8 +51,8 @@ export type UnparsedReference = {
   readonly advice: string | undefined;
 };
 
-// 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
-// はその時点の値から走査するため、共有すると collectRefs が先頭付近の参照を黙って読み飛ばしうる。
+// 走査用パターンは読むたびに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll` は
+// その時点の値から走査するため、共有すると先頭付近の参照を黙って読み飛ばしうる。
 
 /**
  * compose service の `image: <ref>` 行を捕まえるパターンを作る。
@@ -96,16 +106,20 @@ const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
 };
 
 /**
- * Dockerfile の通さない行を、直し方を添えて返す。
+ * Dockerfile の `FROM` を読み、通さない行に直し方を添える。
  *
  * @param data - Dockerfile の内容
- * @returns 通さない行
+ * @returns 読んだ参照
  */
-function dockerfileUnparsed(data: string): UnparsedReference[] {
-  return dockerfileProblems(data).map(({ line, problem }) => ({
-    line,
-    advice: DOCKERFILE_ADVICE[problem],
-  }));
+function readDockerfile(data: string): PinReading {
+  return {
+    matches: [...data.matchAll(dockerfileFromPattern())],
+    unparsed: dockerfileProblems(data).map(({ line, problem }) => ({
+      line,
+      advice: DOCKERFILE_ADVICE[problem],
+    })),
+    brokenAt: undefined,
+  };
 }
 
 /**
@@ -175,37 +189,28 @@ export function parseRef(reference: string): ImageRef | null {
  *
  * workflow 側で拾うのは `uses: docker://` の行だけです。
  *
+ * compose と Dockerfile は、リンクをたどった先も対象です。
+ *
  * @param root - リポジトリのルート
  * @returns ファイル名順に並べた固定対象
+ * @throws compose か `docker/` の中のリンクが、たどれないか、リポジトリの外のファイルを指すとき
  */
 export function targetFiles(root: string): PinTarget[] {
   const targets: PinTarget[] = [];
 
   for (const entry of readDirOrEmpty(root)) {
-    if (!entry.isFile() || !entry.name.startsWith(COMPOSE_PREFIX)) continue;
+    if (!entry.name.startsWith(COMPOSE_PREFIX)) continue;
     if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
-    targets.push({
-      file: path.join(root, entry.name),
-      pattern: composeImagePattern(),
-      unparsed: (data) =>
-        unreadReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY)),
-    });
+    const file = path.join(root, entry.name);
+    if (isFileInside(root, file)) targets.push({ file, read: readCompose });
   }
 
-  const dockerDir = path.join(root, DOCKER_DIR);
-  for (const entry of readDirOrEmpty(dockerDir)) {
-    if (!entry.isDirectory()) continue;
-    const file = path.join(dockerDir, entry.name, DOCKERFILE);
-    if (!fs.existsSync(file)) continue;
-    targets.push({
-      file,
-      pattern: dockerfileFromPattern(),
-      unparsed: dockerfileUnparsed,
-    });
+  for (const file of dockerfiles(root)) {
+    targets.push({ file, read: readDockerfile });
   }
 
   for (const file of workflowFiles(root)) {
-    targets.push({ file, pattern: usesDockerPattern(), unparsed: usesDockerUnparsed });
+    targets.push({ file, read: readWorkflow });
   }
 
   return targets.sort((a, b) => a.file.localeCompare(b.file));
@@ -214,14 +219,22 @@ export function targetFiles(root: string): PinTarget[] {
 /**
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーは 1 件に畳む。
  *
+ * @remarks
+ * YAML として読めない定義があれば止めます。読めた分だけを返すと、ロックファイルを書き出す側が、
+ * その定義の参照を黙って落とします。
+ *
  * @param targets - 走査する対象
  * @returns 参照キーから参照への対応
+ * @throws YAML として読めない定義があるとき
  */
 export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
   const refs = new Map<string, ImageRef>();
   for (const target of targets) {
-    const data = fs.readFileSync(target.file, "utf8");
-    for (const match of data.matchAll(target.pattern)) {
+    const { matches, brokenAt } = target.read(fs.readFileSync(target.file, "utf8"));
+    if (brokenAt !== undefined) {
+      throw new Error(`${target.file}:${brokenAt}: YAML として読めないため、参照を集められません`);
+    }
+    for (const match of matches) {
       const ref = parseRef(groupAt(match, 2));
       if (ref) refs.set(refKey(ref), ref);
     }
@@ -238,68 +251,89 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
  * 返します。固定の網から外れた参照を黙って通さないよう、呼び出し元に落とさせます。
  *
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
+ * @param target - 対象ファイルと、その読み方
  * @returns 固定できない参照。行の順
  */
 export function unparsedReferences(data: string, target: PinTarget): UnparsedReference[] {
-  const byLine = new Map(target.unparsed(data).map((reference) => [reference.line, reference]));
+  const byLine = new Map(
+    target.read(data).unparsed.map((reference) => [reference.line, reference]),
+  );
 
   return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /**
- * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものを返す。
+ * compose の `image` を読む。
+ *
+ * @param data - compose の内容
+ * @returns 読んだ参照
+ */
+function readCompose(data: string): PinReading {
+  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), "");
+}
+
+/**
+ * workflow か composite action の `uses: docker://` を読む。
+ *
+ * @param data - workflow か composite action の内容
+ * @returns 読んだ参照
+ */
+function readWorkflow(data: string): PinReading {
+  const references = yamlValues(data, USES_QUERY).filter(
+    ({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME),
+  );
+
+  return readYamlReferences(data, usesDockerPattern(), references, DOCKER_SCHEME);
+}
+
+/**
+ * YAML として読んだ参照から、書き換えられるものと、固定できないものを分ける。
  *
  * @remarks
- * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。読めていない側に
+ * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。固定できない側に
  * 数えます。
  *
  * @param data - 対象ファイルの内容
  * @param pattern - 参照行のパターン
- * @param references - YAML として読んだ参照。値は、パターンの第 2 群に当たる部分
- * @returns 読めていない参照
+ * @param references - YAML として読んだ参照
+ * @param scheme - 値のうち、パターンの第 2 群より前に付く部分
+ * @returns 読んだ参照
  */
-function unreadReferences(
+function readYamlReferences(
   data: string,
   pattern: RegExp,
   references: readonly YamlValue[],
-): UnparsedReference[] {
-  const read = new Map<number, string>();
-
-  for (const match of data.matchAll(pattern)) {
+  scheme: string,
+): PinReading {
+  const { read, unread } = readReferences(data, pattern, references, (match) => {
     const reference = groupAt(match, 2);
 
-    if (parseRef(reference)) read.set(lineNumberAt(data, match.index), reference);
-  }
+    return parseRef(reference) === null ? undefined : `${scheme}${reference}`;
+  });
 
-  return references
-    .filter(({ line, value }) => value === undefined || read.get(line) !== value)
-    .map(({ line }) => ({ line, advice: undefined }));
+  return {
+    matches: read,
+    unparsed: unread.map(({ line }) => ({ line, advice: undefined })),
+    brokenAt: yamlErrorLine(data),
+  };
 }
 
 /**
- * `uses: docker://` のうち、固定できないものを返す。
+ * `docker/<用途>/Dockerfile` を集める。
  *
- * @param data - workflow か composite action の内容
- * @returns 固定できない参照
+ * @param root - リポジトリのルート
+ * @returns Dockerfile のパス
+ * @throws リンクが、たどれないか、リポジトリの外のファイルを指すとき
  */
-function usesDockerUnparsed(data: string): UnparsedReference[] {
-  const references = yamlValues(data, USES_QUERY)
-    .filter(({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME))
-    .map(({ line, value }) => ({ line, value: value?.slice(DOCKER_SCHEME.length) }));
+function dockerfiles(root: string): string[] {
+  const dir = path.join(root, DOCKER_DIR);
+  if (followedStats(dir) === undefined) return [];
 
-  return unreadReferences(data, usesDockerPattern(), references);
-}
-
-/**
- * 文字位置が何行目にあたるかを返す。
- *
- * @param data - 内容
- * @param index - 文字位置
- * @returns 1 始まりの行番号
- */
-function lineNumberAt(data: string, index: number): number {
-  return data.slice(0, index).split("\n").length;
+  return readDirOrEmpty(dir)
+    .map((entry) => path.join(dir, entry.name))
+    .filter((place) => followedStats(place)?.isDirectory() === true)
+    .map((place) => path.join(place, DOCKERFILE))
+    .filter((file) => isFileInside(root, file));
 }
 
 /**
