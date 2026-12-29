@@ -1,3 +1,7 @@
+import type { APIResponse } from "@playwright/test";
+
+import { ENGINES } from "../lib/browsers";
+import { TEST_SESSION_PATH } from "../lib/dev-session";
 import { expect, test } from "../lib/test";
 
 /**
@@ -22,6 +26,18 @@ const PROTECTED_PATH = "/account";
  * （`src/app/maintenance/page.tsx`）。
  */
 const STATIC_PATH = "/maintenance";
+
+/** session と、ブラウザから読める乱数の cookie。 */
+const SIGN_IN_COOKIES = ["auth_session", "auth_turn", "auth_last_turn"];
+
+/** 応答が載せた cookie の名前を、載せた順に返す。session と乱数だけに絞る。 */
+function sentCookies(response: APIResponse): string[] {
+  return response
+    .headersArray()
+    .filter(({ name }) => name.toLowerCase() === "set-cookie")
+    .map(({ value }) => value.slice(0, value.indexOf("=")))
+    .filter((name) => SIGN_IN_COOKIES.includes(name));
+}
 
 test("未認証で保護された経路を開くと、復帰先を持ってログインへ送られる", async ({ page }) => {
   await page.goto(PROTECTED_PATH);
@@ -59,4 +75,23 @@ test("ログアウトすると保護された経路へ戻れなくなる", async
   await page.goto(PROTECTED_PATH);
 
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
+});
+
+test("再ログインとログアウトの応答は、session cookie を先に返す", async ({
+  context,
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== ENGINES[0], "応答の並びは描画エンジンに依らない");
+  await signIn();
+  await page.request.post("/api/auth/logout", { maxRedirects: 0 });
+  const kept = (await context.cookies()).map(({ name }) => name);
+  expect(kept).toEqual(expect.arrayContaining(["auth_turn", "auth_last_turn"]));
+  expect(kept).not.toContain("auth_session");
+
+  const signedIn = await page.request.post(TEST_SESSION_PATH, { data: {} });
+  const signedOut = await page.request.post("/api/auth/logout", { maxRedirects: 0 });
+
+  expect(sentCookies(signedIn)).toEqual(SIGN_IN_COOKIES);
+  expect(sentCookies(signedOut)).toEqual(SIGN_IN_COOKIES);
 });
