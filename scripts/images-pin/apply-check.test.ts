@@ -301,15 +301,15 @@ describe("applyPins", () => {
   });
 
   // ----- 異常系 -----
-  it("本物の参照と同じ行に見えるコメントを書き換えない", () => {
-    const comment = "# 補助\u2028    image: alpine:3.24\n";
-    write(COMPOSE, `services:\n  a:\n    image: alpine:3.24 ${comment}`);
+  it("読み方が分かれる文字を持つ定義は、参照も書き換えずに報告する", () => {
+    const source = "services:\n  a:\n    image: alpine:3.24 # 補助\u2028    image: alpine:3.24\n";
+    write(COMPOSE, source);
 
-    applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
 
-    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
-      `services:\n  a:\n    image: alpine:3.24@${DIGEST} ${comment}`,
-    );
+    expect(report.unparsed).toEqual([expect.stringContaining(`${COMPOSE}:3（見えない文字 U+2028`)]);
+    expect(report.updated).toEqual([]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(source);
   });
 
   it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {
