@@ -6,8 +6,9 @@
  * コマンドが走ります。規約は `docs/rules.md#generated`が持ちます。
  *
  * **「外から来る」は Makefile の形からは決まりません。** `?=` で既定を持つ変数が、外から渡される
- * のか内側の定数なのかは呼び出し元を辿らないと分かりません。ここが見るのは決定可能な中核だけ
- * —— **木のどこにも代入が無い変数**は、外からしか来ようがありません。
+ * のか内側の定数なのかは呼び出し元を辿らないと分かりません。ここが見るのは、形から決まる 2 つ
+ * だけです —— **木のどこにも代入が無い変数**と、**`export` した変数**。後者は、シェルの変数として
+ * 読ませると宣言した値です。どちらも、別の変数の定義を 1 段挟んだ展開まで追います。
  *
  * したがってこの検査は、`?=` だけを持つ変数の展開を見逃します。そこは人のレビューが拾います。
  */
@@ -16,13 +17,23 @@
 const BUILTIN: ReadonlySet<string> = new Set([
   "MAKE",
   "MAKEFLAGS",
+  "MAKECMDGOALS",
   "CURDIR",
   "SHELL",
   ".DEFAULT_GOAL",
 ]);
 
-/** 変数への代入。`?=` も代入として数える —— 中核の判定は「代入が 1 つも無い」である。 */
-const ASSIGNMENT = /^[ \t]*([A-Za-z_]\w*)[ \t]*[:?+!]?=/;
+/**
+ * 変数への代入。ターゲットを名指した代入（`e2e: FLAG := 1`）も含む。
+ *
+ * @remarks
+ * `?=` も代入として数えます —— 中核の判定は「代入が 1 つも無い」である。
+ */
+const ASSIGNMENT =
+  /^(?:[^\s#:=][^#:=]*:[ \t]*|[ \t]*(?:export[ \t]+)?)([A-Za-z_]\w*)[ \t]*[:?+!]?=/;
+
+/** `export` の行。値を同じ行で決める形と、名前だけを並べる形がある。 */
+const EXPORT = /^[ \t]*export[ \t]+([^:?+!=]+)/;
 
 /**
  * 引数を取らない変数の展開。
@@ -41,9 +52,22 @@ const EXPANSION = /(?<!\$\$\()(?<=\$\()[A-Za-z_]\w*(?=\))/g;
  */
 const BOUNDED_FILTER = /\$\(filter [^%,()]*,(?:[^()]|\$\([^()]*\))*\)/g;
 
+/** `if` の条件。空かどうかだけを見るので、値は展開の結果に残らない。 */
+const IF_CONDITION = /\$\(if (?:[^(),]|\$\((?:[^()]|\$\([^()]*\))*\))*,/g;
+
 /** `define` の開始と終了。本体は recipe ではない。 */
 const DEFINE_START = /^[ \t]*define[ \t]/;
 const DEFINE_END = /^[ \t]*endef[ \t]*$/;
+
+/** 木の全体から読んだ、変数の宣言。 */
+export interface Declarations {
+  /** 代入を持つ名前。 */
+  readonly assigned: ReadonlySet<string>;
+  /** `export` した名前。 */
+  readonly exported: ReadonlySet<string>;
+  /** 名前ごとの、定義の右辺に残る展開。 */
+  readonly expanded: ReadonlyMap<string, readonly string[]>;
+}
 
 /** 見つかった 1 件。 */
 export interface BareExpansion {
@@ -56,23 +80,46 @@ export interface BareExpansion {
 }
 
 /**
- * 木のどこかで代入されている変数の名前を集める。
+ * 値がそのまま残る変数の展開だけを取り出す。
+ *
+ * @param text - 見る文字列。
+ * @returns 展開されている名前。同じ名前も出た回数だけ返す。
+ */
+function expansionsIn(text: string): string[] {
+  const kept = text.replace(BOUNDED_FILTER, "").replace(IF_CONDITION, "$(if ,");
+
+  return [...kept.matchAll(EXPANSION)].map(([name]) => name);
+}
+
+/**
+ * 木の全体から、変数の代入、`export`、定義の右辺の展開を集める。
  *
  * @param sources - ファイルの中身（順不同）。
- * @returns 代入を持つ名前。
+ * @returns 集めた宣言。
  */
-export function assignedNames(sources: readonly string[]): Set<string> {
-  const names = new Set<string>();
+export function readDeclarations(sources: readonly string[]): Declarations {
+  const assigned = new Set<string>();
+  const exported = new Set<string>();
+  const expanded = new Map<string, readonly string[]>();
 
   for (const source of sources) {
-    for (const line of source.split("\n")) {
+    for (const line of source.replaceAll("\\\n", " ").split("\n")) {
       const name = ASSIGNMENT.exec(line)?.[1];
 
-      if (name !== undefined) names.add(name);
+      if (name !== undefined) {
+        const value = line.slice(line.indexOf("=") + 1);
+
+        assigned.add(name);
+        expanded.set(name, [...(expanded.get(name) ?? []), ...expansionsIn(value)]);
+      }
+
+      for (const exportedName of EXPORT.exec(line)?.[1]?.trim().split(/\s+/) ?? []) {
+        exported.add(exportedName);
+      }
     }
   }
 
-  return names;
+  return { assigned, exported, expanded };
 }
 
 /**
@@ -80,25 +127,35 @@ export function assignedNames(sources: readonly string[]): Set<string> {
  *
  * @param file - リポジトリ相対のパス。
  * @param source - そのファイルの中身。
- * @param assigned - 木のどこかで代入されている名前（{@link assignedNames}）。
+ * @param declarations - 木の全体の宣言（{@link readDeclarations}）。
  * @returns 見つかった箇所。無ければ空。
  */
 export function findBareExpansions(
   file: string,
   source: string,
-  assigned: ReadonlySet<string>,
+  declarations: Declarations,
 ): BareExpansion[] {
+  const { assigned, exported, expanded } = declarations;
   const found: BareExpansion[] = [];
   let inDefine = false;
+
+  /**
+   * 外から来る値か。
+   *
+   * @param name - 変数の名前。
+   * @returns 代入が無いか、`export` していれば true。
+   */
+  const isExternal = (name: string): boolean =>
+    !BUILTIN.has(name) && (exported.has(name) || !assigned.has(name));
 
   source.split("\n").forEach((line, index) => {
     if (DEFINE_START.test(line)) inDefine = true;
     else if (DEFINE_END.test(line)) inDefine = false;
     else if (!inDefine && line.startsWith("\t")) {
-      for (const [name] of line.replace(BOUNDED_FILTER, "").matchAll(EXPANSION)) {
-        if (!assigned.has(name) && !BUILTIN.has(name)) {
-          found.push({ file, line: index + 1, variable: name });
-        }
+      for (const name of expansionsIn(line)) {
+        const reached = isExternal(name) ? [name] : (expanded.get(name) ?? []).filter(isExternal);
+
+        for (const variable of reached) found.push({ file, line: index + 1, variable });
       }
     }
   });

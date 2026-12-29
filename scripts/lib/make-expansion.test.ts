@@ -1,81 +1,139 @@
 import { describe, expect, it } from "vitest";
 
-import { assignedNames, findBareExpansions, formatBareExpansions } from "./make-expansion";
+import { findBareExpansions, formatBareExpansions, readDeclarations } from "./make-expansion";
 
 const FILE = "a.mk";
-const NOTHING = new Set<string>();
 
-describe("assignedNames", () => {
+function find(recipe: string, declarations = "") {
+  return findBareExpansions(FILE, recipe, readDeclarations([declarations]));
+}
+
+describe("readDeclarations", () => {
   // ----- 正常系 -----
   it("代入の形を問わず名前を集める", () => {
-    expect([...assignedNames(["A := 1\nB ?= 2\nC = 3\nD += 4"])].sort()).toEqual([
-      "A",
-      "B",
-      "C",
-      "D",
-    ]);
+    const { assigned } = readDeclarations(["A := 1\nB ?= 2\nC = 3\nD += 4\nexport E := 5"]);
+
+    expect([...assigned]).toEqual(["A", "B", "C", "D", "E"]);
+  });
+
+  it("ターゲットを名指した代入からも、名前と右辺の展開を集める", () => {
+    const { assigned, expanded } = readDeclarations(["e2e: FLAG :=\ne2e-update: FLAG := $(A)"]);
+
+    expect([...assigned]).toEqual(["FLAG"]);
+    expect(expanded.get("FLAG")).toEqual(["A"]);
   });
 
   it("複数のファイルをまたいで集める", () => {
-    expect([...assignedNames(["A := 1", "B := 2"])].sort()).toEqual(["A", "B"]);
+    const { assigned, exported } = readDeclarations(["A := 1\nexport A", "B := 2\nexport B"]);
+
+    expect([...assigned]).toEqual(["A", "B"]);
+    expect([...exported]).toEqual(["A", "B"]);
+  });
+
+  it("`export` は、名前を並べる形と、値を決める形の両方から集める", () => {
+    const { exported } = readDeclarations(["export A B\nexport C := $(D)\nexport E ?= 1"]);
+
+    expect([...exported]).toEqual(["A", "B", "C", "E"]);
+  });
+
+  it("定義の右辺の展開を、行の継続と追記をまたいで集める", () => {
+    const { expanded } = readDeclarations(["FLAG = --a=$(A) \\\n\t--b=$(B)\nFLAG += $(C)"]);
+
+    expect(expanded.get("FLAG")).toEqual(["A", "B", "C"]);
   });
 
   // ----- 異常系 -----
   it("代入でない行から名前を取らない", () => {
-    expect([...assignedNames(["\t@echo $(A)\n.PHONY: build"])]).toEqual([]);
+    const { assigned, exported, expanded } = readDeclarations(["\t@echo $(A)\n.PHONY: build"]);
+
+    expect([...assigned, ...exported, ...expanded.keys()]).toEqual([]);
   });
 });
 
 describe("findBareExpansions", () => {
   // ----- 正常系 -----
   it("代入を持つ変数の展開は、外から来る値ではない", () => {
-    expect(findBareExpansions(FILE, "\t@run $(TOOL)", new Set(["TOOL"]))).toEqual([]);
+    expect(find("\t@run $(TOOL)", "TOOL := tool")).toEqual([]);
+  });
+
+  it("内側の変数だけを挟んだ展開は、外から来る値ではない", () => {
+    expect(find("\t@run $(TOOL)", "TOOL := $(NAME)\nNAME := tool")).toEqual([]);
   });
 
   it("レシピ行でない行は見ない", () => {
-    expect(findBareExpansions(FILE, "TOOL := $(ARGS)", NOTHING)).toEqual([]);
+    expect(find("TOOL := $(ARGS)")).toEqual([]);
   });
 
   it("`define` の本体は recipe ではない", () => {
-    const source = ["define run", "\t@echo $(ARGS)", "endef"].join("\n");
-
-    expect(findBareExpansions(FILE, source, NOTHING)).toEqual([]);
+    expect(find(["define run", "\t@echo $(ARGS)", "endef"].join("\n"))).toEqual([]);
   });
 
   it("シェルの実行置換を、make の展開と読み違えない", () => {
-    expect(findBareExpansions(FILE, "\tREPO=$$(gh repo view)", NOTHING)).toEqual([]);
+    expect(find("\tREPO=$$(gh repo view)")).toEqual([]);
   });
 
   it("リテラルだけで絞った `filter` は、値を 2 通りへ有界化する", () => {
-    expect(
-      findBareExpansions(FILE, '\t@if [ -n "$(filter 1,$(DRY_RUN))" ]; then', NOTHING),
-    ).toEqual([]);
+    expect(find('\t@if [ -n "$(filter 1,$(DRY_RUN))" ]; then')).toEqual([]);
   });
 
   it("make 自身の変数は外から来る値ではない", () => {
-    expect(findBareExpansions(FILE, "\t@$(MAKE) build", NOTHING)).toEqual([]);
+    expect(find("\t@$(MAKE) build")).toEqual([]);
   });
 
   it("関数呼び出しそのものを変数と読み違えない", () => {
-    expect(findBareExpansions(FILE, "\t@run $(strip x)", NOTHING)).toEqual([]);
+    expect(find("\t@run $(strip x)")).toEqual([]);
+  });
+
+  it.each([
+    "$(if $(ARGS),--all)",
+    "$(if $(strip $(ARGS)),--all)",
+    "$(if $(ARGS),$(if $(filter 1/%,$(ARGS)),lead),lead)",
+  ])("`if` の条件に使うだけなら、値は残らない（%s）", (expansion) => {
+    expect(find(`\t@run ${expansion}`, "export ARGS")).toEqual([]);
+    expect(find("\t@run $(FLAG)", `FLAG := ${expansion}`)).toEqual([]);
+  });
+
+  it("export した変数をシェルの変数として読む形は、展開ではない", () => {
+    expect(find('\t@run "$$ARGS"', "ARGS ?=\nexport ARGS")).toEqual([]);
+    expect(find("\t@run $(FLAG)", 'ARGS ?=\nexport ARGS\nFLAG := --args="$$ARGS"')).toEqual([]);
   });
 
   // ----- 異常系 -----
   it("代入を持たない変数の展開を、行とともに返す", () => {
-    expect(findBareExpansions(FILE, "\t@run $(ARGS)", NOTHING)).toEqual([
+    expect(find("\t@run $(ARGS)")).toEqual([{ file: FILE, line: 1, variable: "ARGS" }]);
+  });
+
+  it("export した変数の展開は、代入があっても返す", () => {
+    expect(find("\t@run $(ARGS)", "ARGS ?=\nexport ARGS")).toEqual([
       { file: FILE, line: 1, variable: "ARGS" },
     ]);
   });
 
+  it.each([
+    ["代入を持たない変数", ""],
+    ["export した変数", "ARGS ?=\nexport ARGS\n"],
+  ])("%sを 1 段挟んだ展開は、元の名前で返す", (_, declaration) => {
+    expect(find("\t@run $(FLAG)", `${declaration}FLAG := $(if $(ARGS),--args=$(ARGS),)`)).toEqual([
+      { file: FILE, line: 1, variable: "ARGS" },
+    ]);
+  });
+
+  it("`if` の条件ではなく、選ばれる側に残る展開を返す", () => {
+    expect(find("\t@run $(if $(strip $(A)),$(A),$(B))")).toEqual([
+      { file: FILE, line: 1, variable: "A" },
+      { file: FILE, line: 1, variable: "B" },
+    ]);
+  });
+
   it("1 行に 2 つあれば 2 件返す", () => {
-    expect(findBareExpansions(FILE, "\t@run $(A) $(B)", NOTHING)).toEqual([
+    expect(find("\t@run $(A) $(B)")).toEqual([
       { file: FILE, line: 1, variable: "A" },
       { file: FILE, line: 1, variable: "B" },
     ]);
   });
 
   it("`%` を持つ `filter` は有界化と見なさない", () => {
-    expect(findBareExpansions(FILE, "\t@run $(filter 1/%,$(SHARD))", NOTHING)).toEqual([
+    expect(find("\t@run $(filter 1/%,$(SHARD))")).toEqual([
       { file: FILE, line: 1, variable: "SHARD" },
     ]);
   });
@@ -83,9 +141,7 @@ describe("findBareExpansions", () => {
   it("`endef` の後は、また recipe を見る", () => {
     const source = ["define run", "\t@echo x", "endef", "build:", "\t@run $(ARGS)"].join("\n");
 
-    expect(findBareExpansions(FILE, source, NOTHING)).toEqual([
-      { file: FILE, line: 5, variable: "ARGS" },
-    ]);
+    expect(find(source)).toEqual([{ file: FILE, line: 5, variable: "ARGS" }]);
   });
 });
 
