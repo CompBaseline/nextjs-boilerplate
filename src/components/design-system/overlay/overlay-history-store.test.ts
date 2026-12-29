@@ -786,10 +786,63 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.search).toBe("?limit=48");
   });
 
+  it("読み込み直した後、両方の 1 件に印があっても、離れた側の URL に揃える", async () => {
+    const before = start();
+    const menu = closing(before);
+    before.show(menu);
+    await settled();
+    before.rewrite(new URL("/list?limit=48", window.location.href));
+    tab.press(-1);
+    tab.press(1);
+    before.rewrite(new URL("/list?limit=72", window.location.href));
+    removeListeners();
+
+    start();
+    tab.press(-1);
+
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 0 } });
+    expect(window.location.search).toBe("?limit=72");
+  });
+
+  it("書き換えた画面の中で `#` の付いた 1 件へ移っても、続けて書き換える", () => {
+    const store = start();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    window.history.pushState(null, "", "#main");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    store.rewrite(new URL("/list?limit=96#main", window.location.href));
+
+    expect(window.location.search).toBe("?limit=96");
+  });
+
+  it("手前の画面が置き換わった組の 1 件へ着いても、画面が替わるまでは書き換えない", async () => {
+    const store = start();
+    store.show(closing(store));
+    await settled();
+    tab.press(-1);
+    navigate(store, "push", "/items");
+    tab.press(-1);
+
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+
+    expect(window.location.search).toBe("");
+  });
+
+  it("画面が替わる前に元の画面へ移り直したら、書き換えを再開する", () => {
+    const store = start();
+    tab.press(-1);
+    navigate(store, "push", "/list");
+
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+
+    expect(window.location.search).toBe("?limit=48");
+  });
+
   it("別の画面の 1 件へ着いて画面が替わるまでは書き換えず、替わった後は書き換える", () => {
     const store = start();
     tab.press(-1);
 
+    store.sync("/list?");
     store.rewrite(new URL("/before?limit=48", window.location.href));
     expect(window.location.search).toBe("");
 

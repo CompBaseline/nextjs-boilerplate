@@ -48,8 +48,8 @@ export type OverlayHistoryStore = {
    * 画面を変えずに、いまの 1 件の URL を書き換える。
    *
    * @remarks
-   * 戻る操作で別の画面の 1 件へ着き、その画面がまだ描かれていない間は、何もしません。元の画面へ戻ったら、
-   * 呼び直してください。
+   * 戻る操作で別の画面の 1 件へ着き、その画面がまだ描かれていない間は、何もしません。後から
+   * 書き換えることもありません。
    */
   rewrite: (url: URL) => void;
   /** 開いている面をすべて閉じる。断れない。 */
@@ -95,13 +95,12 @@ function stateWith(tag: Tag | null): unknown {
 }
 
 /**
- * いまの URL から、画面の区別に使う文字列を作る。
+ * URL から、画面の区別に使う文字列を作る。
  *
+ * @param url - 見る URL
  * @returns 経路と検索条件
  */
-function screenNow(): string {
-  const { pathname, search } = window.location;
-
+function screenOf({ pathname, search }: Pick<URL, "pathname" | "search">): string {
   return `${pathname}?${new URLSearchParams(search).toString()}`;
 }
 
@@ -158,8 +157,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   let distance = 0;
   /** 進めすぎた分を戻している組。戻り着いたら消す。 */
   let undoing: string | null = null;
-  /** 描き終えた画面で書き換えた、前の URL と、最後の URL。 */
-  let rewritten: { from: ReadonlySet<string>; to: string } | null = null;
+  /** 描き終えた画面で書き換えた、最後の URL と、書き換える前と後の画面の文字列。 */
+  let rewritten: { screens: ReadonlySet<string>; to: string } | null = null;
   /** 描き終えた画面とは別の画面の 1 件へ着き、まだ描かれていないか。 */
   let isAway = false;
   let isScheduled = false;
@@ -221,12 +220,9 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * @returns 画面の下で URL を書き換えていれば、書き換える前と後のどちらでも真
    */
   function isOnScreen(): boolean {
-    const { href } = window.location;
+    const landed = screenOf(window.location);
 
-    return (
-      screenNow() === screen ||
-      (rewritten !== null && (rewritten.to === href || rewritten.from.has(href)))
-    );
+    return landed === screen || rewritten?.screens.has(landed) === true;
   }
 
   /**
@@ -236,8 +232,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * @param to - 着いた 1 件
    */
   function carryUrl(from: Place, to: Tag) {
-    // 読み込み直した後など、この画面ではまだ書き換えていなければ、名札の印から分かる分だけを写す。
-    const marked = from.isRewritten === true && to.isRewritten !== true ? from.href : null;
+    // 読み込み直した後など、この画面ではまだ書き換えていなければ、離れた 1 件の印を頼りに写す。
+    const marked = from.isRewritten === true ? from.href : null;
     const href = rewritten === null || isAway ? marked : rewritten.to;
 
     if (href === null || href === window.location.href) {
@@ -316,6 +312,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     // 手前の画面が替わった組。積んだ側から戻っても同じ画面へは着かないので、ただの 1 件に戻す。
     if (tag !== null && retired.has(tag.pair)) {
       stamp(null);
+      isAway = !isOnScreen();
       return;
     }
 
@@ -407,7 +404,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       isListening = true;
       retired = new Set(readRetired());
       // 画面の変化を知らせる側は遅れて動き始める。それまでに移った分も、変化として数える。
-      screen ??= screenNow();
+      screen ??= screenOf(window.location);
       restore();
       window.addEventListener("popstate", handlePopState, { capture: true });
       window.addEventListener("pageshow", restore);
@@ -435,6 +432,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     sync(next) {
       if (screen === null || screen === next) {
         screen = next;
+        isAway = isAway && !isOnScreen();
         repair();
         return;
       }
@@ -462,10 +460,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
         return;
       }
 
-      const from = window.location.href;
       const tag = readTag();
 
-      rewritten = { from: new Set([...(rewritten?.from ?? []), from]), to: url.href };
+      rewritten = {
+        screens: new Set([...(rewritten?.screens ?? []), screenOf(window.location), screenOf(url)]),
+        to: url.href,
+      };
 
       if (tag === null) {
         // 覚えている URL は変えない。変えると、描き直しで 1 件積まれたことに気づけなくなる。
