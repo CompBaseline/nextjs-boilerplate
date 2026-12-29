@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 type TelemetryMocks = {
@@ -47,6 +48,20 @@ const TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 const measurement = { name: "LCP", value: 1234.5, rating: "good", navigationType: "navigate" };
 
+const softNavigation = {
+  ...measurement,
+  navigationType: "soft-navigation",
+  navigationURL: "https://example.com/news/7?page=2",
+};
+
+function MeasuredOnCommit() {
+  useLayoutEffect(() => {
+    mocks.onWebVital(softNavigation);
+  }, []);
+
+  return null;
+}
+
 function throwUncaught(error: unknown): void {
   window.dispatchEvent(new ErrorEvent("error", { error }));
 }
@@ -91,6 +106,54 @@ describe("Telemetry", () => {
     mocks.onWebVital(measurement);
 
     expect(mocks.reportWebVital).toHaveBeenCalledWith(measurement, "/docs/[slug]");
+  });
+
+  it("client 遷移ごとの測定は、次の遷移の後に届いても、測定した画面の route へ紐づける", () => {
+    const { rerender } = render(<Telemetry traceparent={TRACEPARENT} />);
+
+    mocks.pathname = "/news/7";
+    mocks.params = { id: "7" };
+    rerender(<Telemetry traceparent={TRACEPARENT} />);
+    mocks.pathname = "/terms";
+    mocks.params = {};
+    rerender(<Telemetry traceparent={TRACEPARENT} />);
+    mocks.onWebVital(softNavigation);
+
+    expect(mocks.reportWebVital).toHaveBeenCalledWith(softNavigation, "/news/[id]");
+  });
+
+  it("遷移先を描いた直後に届いた測定も、遷移先の route へ紐づける", () => {
+    const { rerender } = render(<Telemetry traceparent={TRACEPARENT} />);
+
+    mocks.pathname = "/news/7";
+    mocks.params = { id: "7" };
+    rerender(
+      <>
+        <Telemetry traceparent={TRACEPARENT} />
+        <MeasuredOnCommit />
+      </>,
+    );
+
+    expect(mocks.reportWebVital).toHaveBeenCalledWith(softNavigation, "/news/[id]");
+  });
+
+  it("履歴から戻ったページの測定は、読み込みが始まった route へ紐づける", () => {
+    const restored = { ...softNavigation, navigationType: "back-forward-cache" };
+    const { rerender } = render(<Telemetry traceparent={TRACEPARENT} />);
+
+    mocks.pathname = "/news/7";
+    mocks.params = { id: "7" };
+    rerender(<Telemetry traceparent={TRACEPARENT} />);
+    mocks.onWebVital(restored);
+
+    expect(mocks.reportWebVital).toHaveBeenCalledWith(restored, "/docs/[slug]");
+  });
+
+  it("表示した覚えの無い遷移先の測定は送らない", () => {
+    render(<Telemetry traceparent={TRACEPARENT} />);
+    mocks.onWebVital(softNavigation);
+
+    expect(mocks.reportWebVital).not.toHaveBeenCalled();
   });
 
   it("client 遷移の後の例外は、遷移後の route と併せて送る", () => {
