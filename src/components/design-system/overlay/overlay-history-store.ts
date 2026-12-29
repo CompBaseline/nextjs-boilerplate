@@ -602,9 +602,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
       window.history.replaceState(window.history.state, "", url);
 
-      // 移った先の画面は、描き終えたと知らせるより先に URL を書くことがある。覚えると、移る前の画面の
-      // 組に付く。
+      // 移った先の画面は、描き終えたと知らせるより先に URL を書くことがある。覚えている居場所は移る前の
+      // 画面のものなので、いまの 1 件に付いている名札の組にだけ付ける。
       if (!isShown) {
+        if (tag !== null) {
+          remember(tag.pair, url.href);
+        }
+
         return;
       }
 

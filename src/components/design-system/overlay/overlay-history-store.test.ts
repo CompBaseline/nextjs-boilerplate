@@ -935,6 +935,7 @@ describe("createOverlayHistoryStore", () => {
     navigate(store, "replace", "/list?limit=48");
 
     expect(surface.dismiss).not.toHaveBeenCalled();
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } });
   });
 
   it("途中で書いた URL と同じ画面へ移っても、画面が変わったものとして面を閉じる", async () => {
@@ -1008,6 +1009,20 @@ describe("createOverlayHistoryStore", () => {
     tab.press(-1);
 
     expect(window.location.href).toBe(`${window.location.origin}/items`);
+  });
+
+  it("移った先が、描き終えたと知らせる前に、面を開いてから書いた URL も、離れて戻ると残っている", async () => {
+    const store = start();
+    window.history.pushState({ router: "/items" }, "", "/items");
+    store.show(closing(store));
+    await settled();
+    store.rewrite(new URL("/items?limit=48", window.location.href));
+    store.sync("/items?");
+
+    navigate(store, "push", "/next");
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=48");
   });
 
   it("移った先が、描き終えたと知らせる前に書いた URL は、取り直しで消えても、離れて戻ると残っている", async () => {
