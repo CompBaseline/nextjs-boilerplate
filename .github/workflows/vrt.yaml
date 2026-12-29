@@ -230,7 +230,8 @@ jobs:
         with:
           name: vrt-verified
           path: tmp/vrt/verified-inputs.sha256
-          retention-days: 1
+          # As long as a run can be re-run: a re-run without the first machine reads this one again.
+          retention-days: 30
           if-no-files-found: error
 
       # The shards report their own verdict so `needs.vrt-shard.result` carries it. Without
