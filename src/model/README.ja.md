@@ -23,6 +23,7 @@
 | モジュール | 役割 |
 | --- | --- |
 | [`rich-text/`](rich-text/README.ja.md) | リッチテキストの sanitize port。HTML 文字列を表示してよい範囲のツリーへ変換する |
+| `held-submission/` | 結果が分かるまで画面が預ける送信の形、それを置く保存キー、預けてよい操作。ブラウザーとサーバーが同じ宣言を読む |
 | `breakpoint.ts` | バンドに達していない幅の media query を組む。幅は design token が持つ |
 | `datetime.ts` | 日時と月名の locale 対応フォーマッター |
 | `number.ts` | 数の locale 対応整形（桁区切り、率の百分率表記）と、decimal 文字列を数へ変換せずに `Intl` へ渡すための確認。金額は `money.ts` が持つ |
