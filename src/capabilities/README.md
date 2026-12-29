@@ -60,6 +60,7 @@ very delivery of that HTML presupposes", and every implementation decides the sa
 | Condition matching | The not-matching side | The condition cannot be evaluated. UI that appears only on the matching side appears after hydration |
 | Connectivity | The connected side | What is delivered to a disconnected device is a cached response |
 | Most recent direction | The not-yet-moved side | The position cannot be known |
+| Login marks | The not-yet-read side | The marks are read in the browser |
 
 **For a capability with no value on the server, write these three points in the hook's `@remarks`**: the server value, which appearance the
 initial render takes (whether it is operable until hydration also follows that appearance), and the conditional rendering that is therefore unusable (anything that changes the body's
@@ -116,6 +117,7 @@ pure logic (the selection criterion is "does the subject use the hook API"; [004
 | [`use-online-status`](use-online-status.ts) | Whether the connection is up (subscribing to `navigator.onLine`) |
 | [`use-scroll-direction`](use-scroll-direction.ts) | Which way the most recent scroll went |
 | [`use-on-visible`](use-on-visible.ts) | That an element became visible (subscribing to `IntersectionObserver`) |
+| [`use-viewer-pair`](use-viewer-pair.ts) | The marks that change at every login and logout, as one pair, and that they changed. Not read yet and read but absent are different values. It does not tell who is signed in |
 
 Not a hook, called from an event or an effect:
 

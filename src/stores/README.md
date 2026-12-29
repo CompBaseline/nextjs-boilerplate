@@ -23,7 +23,6 @@ The client-only kernel that holds client state shared by multiple features. Stor
 | Module | Role |
 | --- | --- |
 | `consent-store.ts` | The intent on whether cookies may be used for optional purposes. Persists the chosen result to a cookie and reflects it in the tree on the spot |
-| `viewer-turn-store.ts` | The marks that change at every login and logout, as one pair, and that they changed. Not read yet and read but absent are different values. It does not tell who is signed in |
 
 <!-- sample:begin -->
 What the bundled sample adds:

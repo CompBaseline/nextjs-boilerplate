@@ -10,10 +10,10 @@ import {
   removeSessionItem,
   writeSessionItem,
 } from "@/capabilities/session-storage";
+import { readViewerPair, useViewerPair } from "@/capabilities/use-viewer-pair";
 import type { HeldPorts } from "@/components/held-desk";
 import { HeldPortsProvider } from "@/components/use-held-submission";
 import { planSweep } from "@/model/held-submission/sweep";
-import { readViewerPair, useViewerPair } from "@/stores/viewer-turn-store";
 
 const SWEEP_TIMEOUT_MS = 5_000;
 
