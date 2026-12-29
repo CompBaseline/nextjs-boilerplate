@@ -37,7 +37,7 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
 
   for (const directory of [root, bin]) mkdirSync(directory);
   const command = (name: string, body: string): void =>
-    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
 
   for (const [name, body] of Object.entries(COMMANDS)) command(name, body);
   tracked.forEach(place);
