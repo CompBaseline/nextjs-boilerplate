@@ -140,6 +140,7 @@ it("投稿し終えた後に履歴を戻って進んでも、読み込み直さ�
 
 it.each([
   { name: "新しい起動の URL が入ったら、読み込み直す", hash: "#token=abc&pr=8", times: 1 },
+  { name: "別の PR の番号だけが入ったら、読み込み直す", hash: "#pr=8", times: 1 },
   { name: "見せている PR のままなら、読み込み直さない", hash: "#pr=7", times: 0 },
 ])("`#` の後ろが変わり、$name", { timeout: 30_000 }, async ({ hash, times }) => {
   vi.resetModules();

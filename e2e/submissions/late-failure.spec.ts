@@ -170,7 +170,7 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     await expect(page.getByRole("heading", { level: 1, name: "商品一覧管理" })).toBeVisible();
     await travel(page, 3, BULK_ISSUE_SCREEN.path);
 
-    await expect(visibleText(page, "前の一括発行の結果を確認できていません。")).toBeVisible();
+    await expect(visibleText(page, /^前の一括発行の結果を確認できていません。$/)).toBeVisible();
     await expect(confirmation(page)).toHaveCount(0);
   });
 });
