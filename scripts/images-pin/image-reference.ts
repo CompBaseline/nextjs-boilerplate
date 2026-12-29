@@ -29,7 +29,7 @@ export type PinTarget = {
 };
 
 /** 対象ファイル 1 つから読んだ参照。 */
-export type PinReading = {
+type PinReading = {
   /** 参照の行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。書かれた順。 */
   readonly matches: readonly RegExpExecArray[];
   /** 固定できない参照。順序と重複は問わない。 */
