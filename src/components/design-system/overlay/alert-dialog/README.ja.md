@@ -38,7 +38,7 @@
 
 Client island として開閉・focus trap・Escape を担い、確認内容・Server Action・実行結果は feature が children として渡します。
 
-**閉じると、`AlertDialogTrigger` の有無にかかわらず、dialog を呼び出した要素へフォーカスが戻ります。** `Dialog` と `Sheet` と共有するこの規則は、レイヤー README の [本文の上へ重なる面](../../../README.ja.md#本文の上へ重なる面) が持ちます。
+**閉じると、`AlertDialogTrigger` の有無にかかわらず、dialog を呼び出した要素へフォーカスが戻ります。** `Dialog`、`Sheet`、`Drawer` と共有するこの規則は、レイヤー README の [本文の上へ重なる面](../../../README.ja.md#本文の上へ重なる面) が持ちます。
 
 何を消すのか、実行後にどこへ遷移するのか、失敗したときに何を出すのかは持ちません。`AlertDialogAction` は dialog を閉じるところまでで、実行そのものは呼び出し元の handler または `form` の送信が担います。
 
