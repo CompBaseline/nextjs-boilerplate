@@ -11,6 +11,7 @@
 .PHONY: baseline-sync ## 基準画像の実体を、いま居るブランチが指す版へ合わせる (hook から呼ぶ)
 .PHONY: baseline-push ## 撮り直した基準画像を置き場へ送り、サブモジュールのポインタを進める
 .PHONY: a11y ## 全 story に axe を掛ける (コンテナ内で実行)
+.PHONY: a11y-record-verified ## axe が通った時点の入力のハッシュを記録する (全 story に掛けて緑のときだけ)
 .PHONY: vrt-report ## 直前の実行の HTML レポートを開く
 .PHONY: build-storybook ## Storybook を静的に build する (VRT の撮影対象)
 
@@ -77,6 +78,9 @@ A11Y_VERIFIED_FILE := tmp/a11y/verified-inputs.sha256
 # 記録の実体。いつ書くかは vrt-record-verified が持つ。
 RECORD_VERIFIED = mkdir -p "$$(dirname $(1))" && pnpm exec tsx scripts/vrt inputs > $(1)
 
+# 引数を付けた実行は記録しない。どの引数が対象を狭めるかは列挙せず、全数だと分かる実行だけを残す。
+RECORD_IF_WHOLE = if [ -z "$$VRT_ONLY$$VRT_ARGS" ]; then $(call RECORD_VERIFIED,$(1)); fi
+
 # 省いたのか走ったのかを機械可読で残す。CI の報告文言がこれを読む。緑の理由が「検査して
 # 通った」なのか「前と同じだから見ていない」なのかは、読む人にとって別物である。
 VRT_GATE_MARKER := vrt-gate:
@@ -114,7 +118,7 @@ vrt: build-storybook
 		else echo "   対応の検査は 1 台目が担います。"; fi; \
 	else \
 		$(VRT_RUN) ./node_modules/.bin/playwright test $(VRT_SPECS) $(VRT_SHARD_ARGS) $$VRT_ARGS \
-			&& $(if $(VRT_SHARD),true,$(call RECORD_VERIFIED,$(VRT_VERIFIED_FILE))); \
+			&& $(if $(VRT_SHARD),true,$(call RECORD_IF_WHOLE,$(VRT_VERIFIED_FILE))); \
 	fi
 
 # 判定だけを答える。**build-storybook の後でしか答えられない** —— 絵を決める入力に
@@ -175,14 +179,18 @@ baseline-push:
 # 見る記録は自前のものだけ。基準画像を撮った時点の記録を流用すると、axe が落ちる状態で
 # 撮り直しが起きたときに、以後その状態を「一致」と読んで緑を報告する。
 a11y: build-storybook
-	@decision="$$(pnpm exec tsx scripts/vrt gate $(A11Y_VERIFIED_FILE))"; \
+	@decision="$$(if [ -n "$$VRT_ONLY" ]; then echo run; else pnpm exec tsx scripts/vrt gate $(A11Y_VERIFIED_FILE); fi)"; \
 	echo "$(VRT_GATE_MARKER) $$decision"; \
 	if [ "$$decision" = "skip" ]; then \
 		echo "⏭️ 絵を決める入力が前に axe が通った時点と同じです。検査を省きます。"; \
 	else \
 		$(VRT_RUN) ./node_modules/.bin/playwright test vrt/a11y.spec.ts $$VRT_ARGS \
-			&& $(call RECORD_VERIFIED,$(A11Y_VERIFIED_FILE)); \
+			&& $(call RECORD_IF_WHOLE,$(A11Y_VERIFIED_FILE)); \
 	fi
+
+# 並列度の引数を付けて全数を回す CI が、通った後に呼ぶ (.github/workflows/a11y.yaml)。
+a11y-record-verified:
+	@$(call RECORD_VERIFIED,$(A11Y_VERIFIED_FILE))
 
 # レポートもコンテナ内で配る。ホスト側の Playwright は比較の前に落とす設計なので、
 # 実行系をここだけホストへ寄せない。--service-ports はこの起動でだけポートを公開する。

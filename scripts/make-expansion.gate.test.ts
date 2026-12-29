@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { assignedNames, findBareExpansions, formatBareExpansions } from "./lib/make-expansion";
+import { findBareExpansions, formatBareExpansions, readDeclarations } from "./lib/make-expansion";
 
 /**
  * 外から来る値が make の変数として recipe 行へ展開されていないかを見るゲート。
@@ -47,9 +47,9 @@ describe("make の変数展開", () => {
   });
 
   it("外から来る値を recipe 行へ展開していない", () => {
-    const assigned = assignedNames(sources);
+    const declarations = readDeclarations(sources);
     const found = files.flatMap((file, index) =>
-      findBareExpansions(file, sources[index] ?? "", assigned),
+      findBareExpansions(file, sources[index] ?? "", declarations),
     );
 
     expect(formatBareExpansions(found)).toBe("");
