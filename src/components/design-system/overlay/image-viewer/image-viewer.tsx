@@ -160,10 +160,10 @@ export function ImageViewer({ images, index, children, className }: ImageViewerP
       >
         <DialogTitle className="sr-only">{current.alt}</DialogTitle>
         <DialogDescription className="sr-only">
-          画像を拡大して表示しています。左右に送れます。閉じるには Escape を押すか、右上の閉じるを
-          選びます。
+          画像を拡大して表示しています。左右に送れます。閉じるには Escape
+          を押すか、右上の閉じるを選びます。
         </DialogDescription>
-        <Carousel aria-label={`${current.alt}の拡大表示`}>
+        <Carousel aria-label={`${current.alt}の拡大表示`} className="shrink-0">
           <CarouselContent ref={startAtIndex}>
             {images.map((image, position) => (
               <CarouselItem

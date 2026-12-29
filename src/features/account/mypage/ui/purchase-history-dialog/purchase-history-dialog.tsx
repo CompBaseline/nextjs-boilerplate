@@ -75,7 +75,7 @@ export function PurchaseHistoryDialog({ purchases }: { readonly purchases: Purch
               : "注文日時の新しい順に並んでいます。"}
           </DialogDescription>
         </DialogHeader>
-        <Table containerClassName="max-h-96" label={TITLE}>
+        <Table containerClassName="max-h-96 min-h-16" label={TITLE}>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">注文日時</TableHead>
