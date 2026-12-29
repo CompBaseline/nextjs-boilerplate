@@ -69,6 +69,26 @@ describe("readDeclarations", () => {
     expect(expanded.get("C")).toEqual(["W"]);
   });
 
+  it("括弧は、開いたものと同じ種類だけで閉じる", () => {
+    const { expanded } = readDeclarations([
+      `A := $(subst },#,$(X))\nB := \${subst ),#,\${Y}} # $(V)\nC := $(NAME})\nD := \${NAME)}`,
+    ]);
+
+    expect(expanded.get("A")).toEqual(["X"]);
+    expect(expanded.get("B")).toEqual(["Y"]);
+    expect(expanded.get("C")).toEqual([]);
+    expect(expanded.get("D")).toEqual([]);
+  });
+
+  it("`$$` は 1 組で読み、その後の展開だけを拾う", () => {
+    const { expanded } = readDeclarations([
+      "A := $$(X) $$$(Y)\nB := $(shell echo $$(date) #$(Z)) # $(V)",
+    ]);
+
+    expect(expanded.get("A")).toEqual(["Y"]);
+    expect(expanded.get("B")).toEqual(["Z"]);
+  });
+
   // ----- 異常系 -----
   it("代入でない行から名前を取らない", () => {
     const { assigned, exported, expanded } = readDeclarations(["\t@echo $(A)\n.PHONY: build"]);

@@ -39,17 +39,25 @@ const ASSIGNMENT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[
  */
 const EXPORT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*export[ \t]+([^:?+!=]+)/;
 
-/** コメントの始まりを決める字句。`\` は次の 1 字と組で読む。 */
-const COMMENT_TOKEN = /\\.|\$[({]|[(){}#]/g;
+/** コメントの始まりを決める字句。`\#`、`\\`、`$$` は組で読む。 */
+const COMMENT_TOKEN = /\\[\\#]|\$[$({]|[(){}#]/g;
+
+/** 開く字句と、それを閉じる括弧。 */
+const CLOSING: ReadonlyMap<string, string> = new Map([
+  ["$(", ")"],
+  ["${", "}"],
+  ["(", ")"],
+  ["{", "}"],
+]);
 
 /**
  * 引数を取らない変数の展開。`$(NAME)` と `${NAME}` の両方。
  *
  * @remarks
- * 関数呼び出し（空白や `,` を含む）は当たりません。`$$` を 1 組として読み飛ばすのは、`$$(cmd)` と
+ * 関数呼び出し（空白や `,` を含む）は当たりません。`$$` にも当てて読み飛ばすのは、`$$(cmd)` と
  * `$${NAME}` が make の展開ではなく**シェルの書き方**だからです。
  */
-const EXPANSION = /(?<=(?<!\$)(?:\$\$)*\$[({])[A-Za-z_]\w*(?=[)}])/g;
+const EXPANSION = /\$(?:\$|\(([A-Za-z_]\w*)\)|\{([A-Za-z_]\w*)\})/g;
 
 /**
  * リテラルだけで絞る `filter`。ここに渡った値は候補のどれかか空にしかならない。
@@ -90,18 +98,25 @@ export interface BareExpansion {
  * 行の終わりのコメントを除く。`\#` と、関数呼び出しの中の `#` は文字として残す。
  *
  * @remarks
+ * make は、展開を開いた括弧と同じ種類の括弧だけを数えます。`$(` の中の `}` は文字です。
+ *
  * 括弧を読み切れない行はコメントを残します。残せば余分に報告し、消せば違反を見逃すためです。
  *
  * @param line - 見る行。
  * @returns コメントを除いた行。
  */
 function withoutComment(line: string): string {
-  let depth = 0;
+  const awaited: string[] = [];
 
   for (const { 0: token, index } of line.matchAll(COMMENT_TOKEN)) {
-    if (token === "#" && depth === 0) return line.slice(0, index);
-    if (token.startsWith("$") || (depth > 0 && "({".includes(token))) depth += 1;
-    else if (depth > 0 && ")}".includes(token)) depth -= 1;
+    const innermost = awaited.at(-1);
+    const closing = CLOSING.get(token);
+
+    if (token === "#" && innermost === undefined) return line.slice(0, index);
+    if (token === innermost) awaited.pop();
+    else if (closing !== undefined && (token.startsWith("$") || closing === innermost)) {
+      awaited.push(closing);
+    }
   }
 
   return line;
@@ -116,7 +131,9 @@ function withoutComment(line: string): string {
 function expansionsIn(text: string): string[] {
   const kept = text.replace(BOUNDED_FILTER, "").replace(IF_CONDITION, "$(if ,");
 
-  return [...kept.matchAll(EXPANSION)].map(([name]) => name);
+  return [...kept.matchAll(EXPANSION)]
+    .flatMap(([, parenthesized, braced]) => [parenthesized, braced])
+    .filter((name) => name !== undefined);
 }
 
 /**
