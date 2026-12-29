@@ -3,14 +3,19 @@
 // 使い方: `tsx scripts/audit-gate`
 //
 // 修正版のある high / critical が 1 件でもあれば exit 1。`osv-scanner.toml` で期限内に抑止したものは除く。
+// 監査できなかったら exit 2。
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { errorMessage } from "../lib/error-message";
 import { isBlocking, parseAudit } from "./advisories";
 import { renderReport } from "./report";
 import { parseSuppressions } from "./suppressions";
+
+/** 監査が成り立たなかったときの終了コード。違反（1）と分ける。 */
+const BROKEN = 2;
 
 /** 抑止の置き場。リポジトリの根から見た位置。 */
 const OSV_CONFIG = path.resolve(
@@ -23,9 +28,8 @@ const OSV_CONFIG = path.resolve(
  * `pnpm audit --json` を回して標準出力を取る。
  *
  * @remarks
- * 検出があると pnpm は非ゼロで終わるため、例外から stdout を拾い直します。**取れなかったときに
- * 「検出なし」へ倒さない** —— 監査が動かなかったことと綺麗だったことを同じ緑にすると、この
- * ゲートは壊れた瞬間から永久に通り続けます。
+ * 検出があると pnpm は非ゼロで終わるため、例外から stdout を拾い直します。監査に失敗したときも
+ * 同じ経路を通るので、失敗かどうかは中身を読む側（`advisories.ts`）が決めます。
  *
  * @returns `pnpm audit --json` の標準出力
  * @throws pnpm を走らせられず、標準出力も取れないとき
@@ -63,4 +67,9 @@ function main(): void {
   console.log("\n✅ 修正版のある high / critical はありません。");
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  console.error(`❌ 依存の監査が成り立ちませんでした: ${errorMessage(error)}`);
+  process.exitCode = BROKEN;
+}

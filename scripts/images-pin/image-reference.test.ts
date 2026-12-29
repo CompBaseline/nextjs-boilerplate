@@ -3,17 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { dockerfileFromPattern } from "./dockerfile";
 import {
   collectRefs,
   composeImagePattern,
-  dockerfileFromPattern,
   type PinTarget,
   parseRef,
   refKey,
   targetFiles,
-  unparsedLines,
+  unparsedReferences,
   usesDockerPattern,
 } from "./image-reference";
+
+/** 波括弧で囲んだ変数の展開を組む。 */
+const expand = (name: string): string => `\${${name}}`;
 
 let root: string;
 
@@ -177,31 +180,6 @@ describe("composeImagePattern", () => {
   });
 });
 
-describe("dockerfileFromPattern", () => {
-  // ----- 正常系 -----
-  it("FROM 行を接頭辞・参照・接尾辞へ割る", () => {
-    const matches = [..."FROM alpine:3.24 AS base\n".matchAll(dockerfileFromPattern())];
-
-    expect(matches[0]?.slice(1, 4)).toEqual(["FROM ", "alpine:3.24", " AS base"]);
-  });
-
-  it("platform 指定を接頭辞に含めて参照だけを取り出す", () => {
-    const matches = [
-      ..."FROM --platform=linux/amd64 alpine:3.24\n".matchAll(dockerfileFromPattern()),
-    ];
-
-    expect(matches[0]?.slice(1, 3)).toEqual(["FROM --platform=linux/amd64 ", "alpine:3.24"]);
-  });
-
-  // ----- 異常系 -----
-  it("進めた lastIndex を次の呼び出しへ持ち越さない", () => {
-    const source = "FROM alpine:3.24 AS base\nFROM node:24-alpine\n";
-    dockerfileFromPattern().exec(source);
-
-    expect([...source.matchAll(dockerfileFromPattern())]).toHaveLength(2);
-  });
-});
-
 describe("usesDockerPattern", () => {
   // ----- 正常系 -----
   it("uses: docker:// 行を接頭辞・参照・接尾辞へ割る", () => {
@@ -294,7 +272,11 @@ describe("collectRefs", () => {
   });
 });
 
-describe("unparsedLines", () => {
+describe("unparsedReferences", () => {
+  /** 固定できない参照の行番号だけを取り出す。 */
+  const unparsedLines = (data: string, of: PinTarget): number[] =>
+    unparsedReferences(data, of).map(({ line }) => line);
+
   const target = (): PinTarget => {
     const [first] = targetFiles(root);
     if (first === undefined) {
@@ -329,10 +311,39 @@ describe("unparsedLines", () => {
     expect(unparsedLines('FROM "alpine:3.24" AS base extra\n', target())).toEqual([1]);
   });
 
-  it("tag を持たない compose の image を取りこぼしとして報告する", () => {
+  it.each([
+    ["引用符付きのキー", 'services:\n  a:\n    "image": alpine:3.24\n', 3],
+    ["flow mapping", "services:\n  a: { image: alpine:3.24 }\n", 2],
+    ["次の行に置いた値", "services:\n  a:\n    image:\n      alpine:3.24\n", 3],
+  ])("%s で書かれた compose の image を取りこぼしとして報告する", (_, source, line) => {
     write("docker-compose.dev-tools.yml", "");
 
-    expect(unparsedLines("services:\n  a:\n    image: alpine\n", target())).toEqual([3]);
+    expect(unparsedLines(source, target())).toEqual([line]);
+  });
+
+  it("同じ行のパターンが YAML と違う値を読んだら、取りこぼしとして報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(
+      unparsedLines("services:\n  a:\n    image: alpine:3.24\n      -slim\n", target()),
+    ).toEqual([3]);
+  });
+
+  it.each(["environment", "labels", "args", "x-metadata"])(
+    "compose の %s の下の image を参照として数えない",
+    (key) => {
+      write("docker-compose.dev-tools.yml", "");
+
+      expect(
+        unparsedLines(`services:\n  a:\n    ${key}:\n      image: alpine\n`, target()),
+      ).toEqual([]);
+    },
+  );
+
+  it("除くキーと同じ名前のサービスの image は、参照として数える", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  labels:\n    image: alpine\n", target())).toEqual([3]);
   });
 
   it("registry ポートを tag と誤認する compose の image を取りこぼしとして報告する", () => {
@@ -358,22 +369,17 @@ describe("unparsedLines", () => {
     expect(unparsedLines("FROM alpine\n", target())).toEqual([1]);
   });
 
-  it("宣言済みのビルドステージを参照する FROM は報告しない", () => {
-    write("docker/tools/Dockerfile", "");
+  it("取り込まれた拡張の中の image は、参照として数える", () => {
+    write("docker-compose.dev-tools.yml", "");
+    const source = "x-base: &base\n  image: alpine\nservices:\n  a:\n    <<: *base\n";
 
-    expect(unparsedLines("FROM alpine:3.24 AS base\nFROM base AS final\n", target())).toEqual([]);
+    expect(unparsedLines(source, target())).toEqual([2]);
   });
 
-  it("ビルドステージ名の大文字小文字が違っても報告しない", () => {
-    write("docker/tools/Dockerfile", "");
+  it("tag のある uses: docker:// は報告しない", () => {
+    write(".github/workflows/test.yaml", "");
 
-    expect(unparsedLines("FROM alpine:3.24 AS Base\nFROM base\n", target())).toEqual([]);
-  });
-
-  it("scratch を参照する FROM は報告しない", () => {
-    write("docker/tools/Dockerfile", "");
-
-    expect(unparsedLines("FROM scratch\n", target())).toEqual([]);
+    expect(unparsedLines("      - uses: docker://alpine:3.24 # 補助\n", target())).toEqual([]);
   });
 
   it("tag を持たない uses: docker:// を取りこぼしとして報告する", () => {
@@ -393,6 +399,27 @@ describe("unparsedLines", () => {
 
     expect(unparsedLines("      - {name: X, uses: docker://alpine:3.24}\n", target())).toEqual([1]);
   });
+
+  it.each([
+    ["引用符付きのキーで書かれた uses: docker://", '- "uses": docker://alpine:3.24\n', 1],
+    ["値を次の行に置いた uses: docker://", "- uses:\n    docker://alpine:3.24\n", 1],
+    ["YAML として読めない定義", "steps: [\n", 2],
+  ])("%s を取りこぼしとして報告する", (_, source, line) => {
+    write(".github/workflows/test.yaml", "");
+
+    expect(unparsedLines(source, target())).toEqual([line]);
+  });
+
+  it.each(["with", "env", "matrix", "outputs", "secrets"])(
+    "%s の下の uses を参照として数えない",
+    (key) => {
+      write(".github/workflows/test.yaml", "");
+
+      expect(
+        unparsedLines(`- uses: actions/a@v1\n  ${key}:\n    uses: docker://alpine\n`, target()),
+      ).toEqual([]);
+    },
+  );
 
   it("uses: owner/repo@ref を取りこぼしとして報告しない", () => {
     write(".github/workflows/test.yaml", "");
@@ -420,5 +447,115 @@ describe("unparsedLines", () => {
     ].join("\n");
 
     expect(unparsedLines(source, target())).toEqual([4]);
+  });
+
+  it.each([
+    [1, "# escape=`\nFROM scratch", "escape の宣言", "# 説明\nFROM scratch"],
+    [2, "FROM scratch\nLABEL a=説明", "英語にするか", "FROM scratch\nLABEL a=note"],
+    [1, "FROM scratch\r\r\nRUN a", "制御文字は消し", "FROM scratch\r\nRUN a"],
+    [2, "FROM scratch\nRUN a&&\\\n  b", "前に空白を入れ", "FROM scratch\nRUN a&& \\\n  b"],
+    [2, "FROM scratch\nRUN a \\\n", "続きが無いなら", "FROM scratch\nRUN a\n"],
+    [2, "FROM scratch AS a\nFROM a\\", "1 行にまとめて", "FROM scratch AS a\nFROM a"],
+    [2, "FROM scratch\nCOPPY a b", "綴りを直す", "FROM scratch\nCOPY a b"],
+    [3, "FROM scratch\nENV a=b\n  c=d", "空白と \\ を付けて", "FROM scratch\nENV a=b \\\n  c=d"],
+    [2, "FROM scratch\nAS a", "1 行にまとめて", "FROM scratch AS a"],
+    [1, "FROM alpine", "tag を省けるのは", "FROM alpine:3.24"],
+    [
+      2,
+      "FROM scratch AS a\nFROM scratch AS A",
+      "ほかの段と重ならず",
+      "FROM scratch AS a\nFROM scratch AS b",
+    ],
+    [
+      2,
+      'FROM scratch\nCOPY --chown="a:b" c d',
+      "引用符と \\ は外して",
+      "FROM scratch\nCOPY --chown=a:b c d",
+    ],
+    [2, "FROM scratch\nCOPY --chown= c d", "フラグごと外して", "FROM scratch\nCOPY c d"],
+    [2, "FROM scratch\nCOPY --LINK a b", "英小文字で始め", "FROM scratch\nCOPY --link a b"],
+    [2, "FROM scratch\nRUN \\\n  a", "命令と同じ行に置いて", "FROM scratch\nRUN a"],
+    [2, 'FROM scratch\nRUN "$A"', "前にコマンドを置き", 'FROM scratch\nRUN exec "$A"'],
+    [2, 'FROM scratch\nCOPY "a b" c', '["元", "先"]', 'FROM scratch\nCOPY ["a b", "c"]'],
+    [2, "FROM scratch\nCOPY -a b", "./ を置いて", "FROM scratch\nCOPY ./-a b"],
+    [2, "FROM scratch\nRUN < a cat", "< で始まるなら", "FROM scratch\nRUN cat < a"],
+    [2, "FROM scratch\nRUN \\ls", "先頭の \\ は外して", "FROM scratch\nRUN ls"],
+    [
+      2,
+      "FROM scratch\nCOPY --from=alpine:3.24 a b",
+      "COPY は --from=<名前>",
+      "FROM alpine:3.24 AS a\nFROM scratch\nCOPY --from=a a b",
+    ],
+    [
+      2,
+      "FROM scratch\nRUN --mount=from=alpine:3.24,target=/a b",
+      "RUN は --mount=...,from=<名前>",
+      "FROM alpine:3.24 AS a\nFROM scratch\nRUN --mount=from=a,target=/a b",
+    ],
+    [
+      2,
+      "FROM scratch\nRUN cat<<EOF",
+      "どれか 1 つを空白で区切って",
+      "FROM scratch\nRUN cat <<EOF\na\nEOF",
+    ],
+    [2, "FROM scratch\nRUN <<EOF\na", "同じ名前だけの行", "FROM scratch\nRUN <<EOF\na\nEOF"],
+    [
+      3,
+      "FROM scratch\nRUN cat > /a.py <<EOF\nfrom a import b\nEOF",
+      "命令の名前で始まっています。スクリプトを別のファイルに分けて COPY",
+      "FROM scratch\nCOPY a.py /a.py",
+    ],
+    [2, "FROM scratch\nRUN a <b$A", "< の直後に空白", "FROM scratch\nRUN a < b$A"],
+    [
+      2,
+      'FROM scratch\nRUN echo "$A<b"',
+      "RUN ならスクリプトを別のファイルに分けて COPY",
+      "FROM scratch\nCOPY a.sh /a.sh\nRUN /a.sh",
+    ],
+    [
+      2,
+      `FROM scratch\nENV A=< B=${expand("C:-b")}`,
+      "別の命令に分けて",
+      `FROM scratch\nENV A=<\nENV B=${expand("C:-b")}`,
+    ],
+  ])(
+    "Dockerfile の %i 行目に添える直し方のとおりに直せば通る: %j",
+    (line, source, advice, fixed) => {
+      write("docker/tools/Dockerfile", "");
+
+      expect(unparsedReferences(source, target())).toEqual([
+        { line, advice: expect.stringContaining(advice) },
+      ]);
+      expect(unparsedReferences(fixed, target())).toEqual([]);
+    },
+  );
+
+  it("続きの行に分けた FROM は、1 行にまとめれば通る", () => {
+    write("docker/tools/Dockerfile", "");
+
+    expect(unparsedReferences("FROM alpine:3.24\\\nAS a", target())).toEqual([
+      { line: 1, advice: expect.stringContaining("1 行にまとめて") },
+      { line: 2, advice: expect.stringContaining("1 行にまとめて") },
+    ]);
+    expect(unparsedReferences("FROM alpine:3.24 AS a", target())).toEqual([]);
+  });
+
+  it("tag を持たない compose の image を、行に限った直し方を添えずに報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedReferences("services:\n  a:\n    image: alpine\n", target())).toEqual([
+      { line: 3, advice: undefined },
+    ]);
+  });
+
+  it("順不同で重なる報告を、1 行に 1 件へ揃えて行の順に返す", () => {
+    const at = (line: number) => ({ line, advice: undefined });
+    const unordered: PinTarget = {
+      file: "",
+      pattern: composeImagePattern(),
+      unparsed: () => [at(3), at(1), at(3)],
+    };
+
+    expect(unparsedReferences("", unordered)).toEqual([at(1), at(3)]);
   });
 });

@@ -22,6 +22,17 @@ import {
 } from "yaml";
 
 import { readDirOrEmpty } from "./composite-action-files.js";
+import type { YamlQuery } from "./yaml-values.js";
+
+/** workflow と composite action で、中のキーを利用者が決めるマッピング。 */
+const FREE_FORM = new Set(["with", "env", "matrix", "outputs", "secrets"]);
+
+/** `uses` を集める場所。`uses` という名前の input や環境変数は参照ではない。 */
+export const USES_QUERY: YamlQuery = {
+  key: "uses",
+  freeForm: (name) => FREE_FORM.has(name),
+  named: "jobs",
+};
 
 /** ワークフロー定義を置くディレクトリ（リポジトリルート相対）。 */
 export const WORKFLOW_DIR = ".github/workflows";

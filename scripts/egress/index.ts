@@ -7,9 +7,10 @@
 //
 // 判定の中身は apply-check.ts と failures.ts が持ち、宣言の読み取りは declaration.ts が持つ。
 import { resolve } from "node:path";
-import { runEgress, workflowNames } from "./apply-check.js";
-import { DECLARATION_FILE, orphanJobs, orphanKeys, readDeclaration } from "./declaration.js";
-import { failures } from "./failures.js";
+import { errorMessage } from "../lib/error-message.js";
+import { applyEgress, runEgress, workflowNames } from "./apply-check.js";
+import { DECLARATION_FILE, readDeclaration } from "./declaration.js";
+import { stopReasons } from "./failures.js";
 
 const USAGE = "usage: egress <apply|check>";
 
@@ -40,9 +41,8 @@ function main(): void {
     process.exit(BROKEN);
   }
 
-  const orphans = orphanKeys(declaration, names);
-  const report = runEgress(root, declaration, command === "check");
-  const stops = failures(report, orphans, orphanJobs(declaration, report.jobs));
+  const report = runEgress(root, declaration);
+  const stops = stopReasons(declaration, names, report);
 
   for (const message of stops) console.error(message);
 
@@ -53,17 +53,19 @@ function main(): void {
   if (stops.length > 0) process.exit(1);
 
   if (command === "apply") {
+    const updated = applyEgress(root, report.changes);
+
     console.error(
-      report.updated.length === 0
+      updated.length === 0
         ? "✅ 宣言どおりに固定済みです。"
-        : `✅ ${report.updated.length} ファイルを書き換えました。`,
+        : `✅ ${updated.length} ファイルを書き換えました。`,
     );
 
     return;
   }
 
-  if (report.drifted.length > 0) {
-    for (const file of report.drifted) {
+  if (report.changes.length > 0) {
+    for (const { file } of report.changes) {
       console.error(`❌ ${file}: 宣言と食い違っています。make egress-apply を実行してください。`);
     }
     process.exit(1);
@@ -72,4 +74,9 @@ function main(): void {
   console.error(`✅ workflow ${names.length} 件の外向き通信が宣言どおりに固定されています。`);
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  console.error(`❌ 外向き通信の検査が成り立ちませんでした: ${errorMessage(error)}`);
+  process.exitCode = BROKEN;
+}
