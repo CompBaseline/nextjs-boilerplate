@@ -4,12 +4,13 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
-
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
 import type { StockFormState } from "./form-state";
 import { STOCK_DIRECTION } from "./stock-direction";
@@ -35,7 +36,9 @@ const idle = () => Promise.resolve(idleActionState<void>());
 type AdjustAction = AdminProductStockViewProps["adjustAction"];
 
 function renderView(adjustAction: AdjustAction = idle) {
-  return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />);
+  return render(<AdminProductStockView adjustAction={adjustAction} product={PRODUCT} />, {
+    wrapper: ScreenPersonBoundary,
+  });
 }
 
 async function submit() {
@@ -187,6 +190,7 @@ describe("AdminProductStockView", () => {
 
     expect(adjust.mock.calls.map(([, sent]) => [...sent])).toEqual([
       [
+        [VIEWER_FIELD, SCREEN_PERSON.reference],
         ["productId", PRODUCT.id],
         ["direction", STOCK_DIRECTION.DEDUCT],
         ["quantity", "3"],

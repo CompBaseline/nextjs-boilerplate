@@ -44,7 +44,13 @@ async function OnboardingContent({
     return <RegistrationContinueForm attempt={pending.attempt} retry={retry === "1"} />;
   }
 
-  return <OnboardingPageContent returnUrl={destination} attempt={pending.attempt} />;
+  return (
+    <OnboardingPageContent
+      key={pending.attempt}
+      returnUrl={destination}
+      attempt={pending.attempt}
+    />
+  );
 }
 
 /**

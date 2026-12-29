@@ -1,6 +1,6 @@
 import "server-only";
 
-import { base64url, decodeJwt } from "jose";
+import { decodeJwt } from "jose";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -9,8 +9,8 @@ import type { PendingSession, Session } from "@/model/session";
 
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
+import { deriveReference } from "./reference";
 import { getSessionResolver } from "./resolver";
-import { deriveSealKey } from "./seal-key";
 import {
   assertCookieFits,
   BROWSER_ATTEMPT_COOKIE_NAME,
@@ -98,39 +98,46 @@ export type SignedInPerson =
       readonly reference: string;
     };
 
-/** 人の照合値の長さ。 */
-const PERSON_REFERENCE_LENGTH = 22;
+/** 送信する人と、その資格情報。どちらも同じ 1 つの記録から作る。 */
+export type Requester =
+  | Exclude<SignedInPerson, { readonly kind: "identified" }>
+  | (Extract<SignedInPerson, { readonly kind: "identified" }> & { readonly accessToken: string });
 
 /**
- * ログイン中の人を、照合値で表す。
+ * 送信する人と、その資格情報を、1 回読んだ記録から取り出す。
  *
  * @remarks
- * 識別子は発行者の中でだけ一意なので、発行者と組にする。発行者を読めないとき、設定の値では補わない。
- * 接続先を替えた後に、前の接続先の人と同じ人に見えてしまう。
+ * 人の照合と資格情報の取得を別々の読み取りにすると、間に記録が無効になったとき、照合した人と送る人が
+ * ずれる。識別子は発行者の中でだけ一意なので、発行者と組にする。発行者を読めないとき、設定の値では
+ * 補わない。接続先を替えた後に、前の接続先の人と同じ人に見えてしまう。
  *
- * @returns ログイン中の人
+ * @returns 送信する人
  */
-export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
+export async function readRequester(): Promise<Requester> {
   const record = await currentRecord(await readSessionRecord());
   if (!record?.session.role) return { kind: "signed-out" };
 
   const issuer = issuerOf(record);
   if (issuer === null) return { kind: "unidentified" };
 
-  const secret = await deriveSealKey(`person:${getAuthConfig().sessionSecret}`);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new Uint8Array(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const subject = new TextEncoder().encode(JSON.stringify([issuer, record.session.userId]));
-  const signature = base64url.encode(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, subject)),
-  );
+  return {
+    kind: "identified",
+    reference: await deriveReference("person", [issuer, record.session.userId]),
+    accessToken: record.accessToken,
+  };
+}
 
-  return { kind: "identified", reference: signature.slice(0, PERSON_REFERENCE_LENGTH) };
+/**
+ * ログイン中の人を、照合値で表す。
+ *
+ * @returns ログイン中の人
+ */
+export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
+  const requester = await readRequester();
+
+  return requester.kind === "identified"
+    ? { kind: "identified", reference: requester.reference }
+    : requester;
 });
 
 /** いま認可に使える記録。 */

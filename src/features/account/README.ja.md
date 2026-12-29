@@ -56,7 +56,9 @@
 | | 誤りを見せている | `Page/Account/Onboarding/ValidationErrors` |
 | | 補完の機構が動いていない | `Page/Account/Onboarding/AddressUnavailable` |
 | | 登録の後にログインを続ける | `Features/Account/Onboarding/ContinueForm/{Default,Retry}` |
+| | 送信中（段を動けない） | `Page/Account/Onboarding/Submitting` |
 | | 登録の結果が分からない（段を動けない） | `Page/Account/Onboarding/OutcomeOpen` |
+| | 再送が権限の不足で拒まれた（段は動けないまま） | `Page/Account/Onboarding/ResendRefused` |
 
 error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 `src/app/(shop)/mypage/edit/error.tsx`）が受けます。

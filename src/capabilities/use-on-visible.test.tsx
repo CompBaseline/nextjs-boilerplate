@@ -85,6 +85,16 @@ describe("useOnVisible", () => {
     expect(second).toHaveBeenCalledOnce();
   });
 
+  it("見張るのをやめた後に届いた通知では、知らせない", () => {
+    const onVisible = vi.fn();
+    const { unmount } = render(<Subject onVisible={onVisible} />);
+
+    unmount();
+    fire([{ isIntersecting: true }]);
+
+    expect(onVisible).not.toHaveBeenCalled();
+  });
+
   it("見張らない指定では購読を持たない", () => {
     render(<Subject enabled={false} onVisible={noop} />);
 

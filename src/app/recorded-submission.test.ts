@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { loginPath } from "@/features/auth/facade/paths";
 import {
@@ -8,8 +9,9 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 
-const { endRecord, redirect, reserveResend } = vi.hoisted(() => ({
+const { endRecord, haltFor, redirect, reserveResend } = vi.hoisted(() => ({
   endRecord: vi.fn(),
+  haltFor: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
@@ -19,6 +21,7 @@ const { endRecord, redirect, reserveResend } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/adapters/server/submission-record/submission-record", () => ({
   endRecord,
+  haltFor,
   reserveResend,
 }));
 
@@ -27,6 +30,7 @@ import {
   readContext,
   readTicket,
   reserveAgain,
+  stopFor,
   toReserveReply,
   toSendReply,
   UNREADABLE,
@@ -67,6 +71,30 @@ describe("readTicket", () => {
   // ----- 異常系 -----
   it.each([[SCREEN], [{ ...TICKET, attempt: 1 }]])("%j は読めない", (value) => {
     expect(readTicket(value)).toBeNull();
+  });
+});
+
+describe("stopFor", () => {
+  // ----- 正常系 -----
+  it("画面を開いた人のままなら、止めない", async () => {
+    haltFor.mockResolvedValue(null);
+
+    await expect(stopFor("person", RETURN_TO)).resolves.toBeNull();
+    expect(haltFor).toHaveBeenCalledWith("person");
+  });
+
+  // ----- 異常系 -----
+  it("別の人なら、止めた理由を返す", async () => {
+    const halt = { status: "stopped", stop: "person-changed", view: null };
+    haltFor.mockResolvedValue(halt);
+
+    await expect(stopFor("person", RETURN_TO)).resolves.toEqual(halt);
+  });
+
+  it("ログインしていなければ、ログイン画面へ送る", async () => {
+    haltFor.mockResolvedValue({ status: "signed-out" });
+
+    await expect(stopFor("person", RETURN_TO)).rejects.toThrow(TO_LOGIN);
   });
 });
 
@@ -154,6 +182,22 @@ describe("toSendReply", () => {
   ] as const)("%sなら、記録が残っていても、その文言を返す", (_, meaning, isResent) => {
     expect(toSendReply({ ...failed, isResent }, meaning, RETURN_TO)).toMatchObject({
       state: conflict,
+    });
+  });
+
+  it.each([
+    { sent: "送り直し", isResent: true, keepsReason: true },
+    { sent: "初回の送信", isResent: false, keepsReason: false },
+  ])("$sentが権限の不足で断られ、記録が残っているときの文言を選ぶ", ({ isResent, keepsReason }) => {
+    const refused = actionStateFromError(createAppError(ErrorKind.PERMISSION_DENIED));
+    const view = { state: "sent", marks: [], ref: "ref-1", expired: false, target: null } as const;
+
+    expect(
+      toSendReply({ ...failed, value: refused, isResent, view }, "state-conflict", RETURN_TO),
+    ).toEqual({
+      status: "failed",
+      state: keepsReason ? refused : actionStateFromError(null),
+      view,
     });
   });
 });

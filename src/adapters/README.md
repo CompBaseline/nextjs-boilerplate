@@ -131,6 +131,7 @@ so they are not included. Add a condition to only one of them and the count show
 **`createHttpClient` always takes a classification** ([0056](../../docs/adr/0056-data-classification-cache-boundary.md)).
 A client is built by exactly one connection point per classification (`getPublicClient()` /
 `getUserScopedClient()` in [`server/http/`](server/http/README.md)), and a fetch endpoint takes the connection point that matches its classification.
+`getUserScopedClient()` can only read. A write takes `getViewerWriteClient()`, which shares the same client (below).
 
 | Classification | What it carries | What it can hold |
 | --- | --- | --- |
@@ -195,6 +196,18 @@ resilience).
 **Only a connection point (`CONNECTION_PORTS` in `architecture.ts`) can build a client.** Building one elsewhere is failed by
 `project-rules/no-client-outside-connection-port`. A place that cannot be consolidated, such as a request to an IdP that takes its destination per call,
 declares itself with `eslint-disable-next-line` and a reason.
+
+## A write states who opened the screen
+
+**An endpoint that writes takes `viewer`, the person who opened the screen, as its first argument and hands it to `getViewerWriteClient()`.** The
+request boundary compares it with the person signed in and sends nothing when they differ. Leaving it out does not compile.
+
+- **The comparison and the credential come from one read of the session record.** Read separately, the comparison could pass for one person and the
+  request go out as another. A retry uses the same result
+- **When an endpoint reads or decides something before the write, call `assertViewer` first.** Otherwise the wording that depends on what was read
+  answers someone other than the person who opened the screen
+- **`viewer` comes from three places only**: the form (`readViewerField`), the header of an incremental fetch (`SCREEN_VIEWER_HEADER`), and a
+  submission record that has already been checked. Do not read the current session to fill it in; that compares the session with itself
 
 ## The connection point decides whether credentials are attached; the request decides whether sending is allowed
 

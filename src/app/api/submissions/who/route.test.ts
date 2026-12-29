@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SCREEN_VIEWER_HEADER } from "@/model/submission-record";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 const identifyPerson = vi.hoisted(() => vi.fn());
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));

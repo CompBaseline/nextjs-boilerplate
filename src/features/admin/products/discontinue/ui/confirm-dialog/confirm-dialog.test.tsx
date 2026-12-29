@@ -4,9 +4,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { toProductId } from "@/model/product/product";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { DiscontinueConfirmDialog, type DiscontinueConfirmDialogProps } from "./confirm-dialog";
 
 const PRODUCT = {
@@ -28,7 +28,10 @@ function renderDialog(overrides: Partial<DiscontinueConfirmDialogProps> = {}) {
     ...overrides,
   };
 
-  return { ...render(<DiscontinueConfirmDialog {...props} />), props };
+  return {
+    ...render(<DiscontinueConfirmDialog {...props} />, { wrapper: ScreenPersonBoundary }),
+    props,
+  };
 }
 
 describe("DiscontinueConfirmDialog", () => {
@@ -142,5 +145,12 @@ describe("DiscontinueConfirmDialog", () => {
     expect(
       (await axe(dialog, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    renderDialog();
+    await screen.findByRole("alertdialog");
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

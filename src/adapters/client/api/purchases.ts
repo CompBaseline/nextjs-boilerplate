@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 
 import type { PurchaseHistoryPage } from "@/model/purchase/purchase";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 import { request } from "../http/request";
 
@@ -27,13 +28,18 @@ const PurchaseHistoryPagePayload = z.object({
  * 購入履歴の続きを取得する。
  *
  * @param query - URL へ載せる取得条件。カーソルと期間を含める
+ * @param viewer - 画面を開いた人の値
  * @param signal - 条件が変わった、または画面を離れたときに取得を打ち切る
  * @returns 購入履歴の次ページ
  * @throws 取得できなかった、または応答が形に合わないとき。分類は {@link request} の契約に従う
  */
 export async function fetchPurchaseHistoryPage(
   query: URLSearchParams,
+  viewer: string,
   signal?: AbortSignal,
 ): Promise<PurchaseHistoryPage> {
-  return request(`/api/purchases?${query.toString()}`, PurchaseHistoryPagePayload, { signal });
+  return request(`/api/purchases?${query.toString()}`, PurchaseHistoryPagePayload, {
+    signal,
+    headers: { [SCREEN_VIEWER_HEADER]: viewer },
+  });
 }

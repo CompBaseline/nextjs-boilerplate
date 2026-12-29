@@ -12,6 +12,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { readViewerField, type ScreenViewer } from "@/model/viewer";
 
 import { purchaseDetailPath } from "./facade/paths/paths";
 import { PURCHASE_TRANSITION_FORM_NAMES } from "./form-names";
@@ -48,7 +49,7 @@ function readPurchaseCode(formData: FormData): string | null {
  */
 async function runTransition(
   formData: FormData,
-  transition: (purchaseCode: string) => Promise<void>,
+  transition: (viewer: ScreenViewer, purchaseCode: string) => Promise<void>,
   conflictMessage: string,
 ): Promise<PurchaseTransitionState> {
   const purchaseCode = readPurchaseCode(formData);
@@ -58,7 +59,7 @@ async function runTransition(
   }
 
   try {
-    await transition(purchaseCode);
+    await transition(readViewerField(formData), purchaseCode);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(purchaseDetailPath(purchaseCode)));
 

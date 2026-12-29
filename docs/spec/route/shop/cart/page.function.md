@@ -56,6 +56,8 @@ All are sent with `<form action>` + Server Action ([0033](../../../../adr/0033-f
 **When a change succeeds, refetch including the outer frame.** Line items appear not only in the body but also in the outer frame attached to every screen
 (the sidebar and the count in the header), so specifying a single path would leave the outer frame stale.
 
+**An operation goes through only as the person, or the guest, the screen was opened as.** When someone else is signed in, or the sign-in has ended, nothing is sent and the reason is shown.
+
 ## Undo
 
 A removed line item **can be returned to the cart at the quantity it had when removed**. Returning it uses the same endpoint as setting the quantity;
@@ -63,6 +65,7 @@ there is no dedicated endpoint.
 
 It can be returned **until that product is back in the cart**. Whether undo is possible is derived from "is that product still in the cart,"
 and no withdrawal signal is taken from the operation side.
+It can be undone only while the same person is viewing the cart.
 
 The screen side does the remembering; **the server holds neither the removed line item nor the order before it disappeared**
 (the server / client split in [0032](../../../../adr/0032-state-management.md)). Where it is remembered lies

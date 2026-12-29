@@ -10,10 +10,10 @@ import {
   TabsClientList,
   TabsClientTrigger,
 } from "@/components/design-system/navigation/tabs-client/tabs-client";
+import { ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
-
 import { adminProductEditPath } from "../../paths";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { PRODUCT_FORM_NAMES } from "../form-names";
@@ -128,6 +128,7 @@ export function AdminProductEditView({
 
   return (
     <form action={formAction} className="grid gap-8" onChange={dismiss}>
+      <ViewerField />
       <input name="id" type="hidden" value={product.id} />
       <input name={PRODUCT_FORM_NAMES.version} type="hidden" value={product.version} />
 

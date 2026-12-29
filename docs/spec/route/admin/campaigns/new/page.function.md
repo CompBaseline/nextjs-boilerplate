@@ -79,7 +79,7 @@ defined.
 | The backend named fields | On those fields |
 | The backend rejected the content without naming a field | One message for the whole, in the confirmation |
 | The outcome is open (connection dropped, service unavailable) | In the confirmation; the content is held until it is sent again |
-| Insufficient role | Only that the submission itself did not go through |
+| Insufficient role | Only that the submission itself did not go through. On a resend while the outcome is open, the content stays held, and the message is not headed as a failed definition |
 
 **Rejections that name fields close the confirmation.** The fields to fix are on the screen, not in the confirmation.
 

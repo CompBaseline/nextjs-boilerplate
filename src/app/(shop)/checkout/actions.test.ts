@@ -75,6 +75,7 @@ import type { PlaceOrderFormState } from "@/features/checkout/form-state";
 import { encodeShownLines } from "@/features/checkout/shown-lines";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toProductId } from "@/model/product/product";
+import { OTHER_PERSON } from "@/model/viewer.fixture";
 
 import { endOrderAction, reserveOrderAction, sendOrderAction } from "./actions";
 
@@ -174,6 +175,17 @@ describe("reserveOrderAction", () => {
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、カートを読む前に止める", async () => {
+    identifyPerson.mockResolvedValue({ kind: "identified", reference: OTHER_PERSON.reference });
+
+    expect(await reserveOrderAction(SCREEN, formDataOf())).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(getSignedInCart).not.toHaveBeenCalled();
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     const screen = JSON.parse("{}");
 
@@ -344,9 +356,10 @@ describe("sendOrderAction", () => {
       formDataOf({ [SHOWN_LINES_FIELD]: encodeShownLines(PARTIALLY_ORDERABLE_CART.lines) }),
     );
 
-    expect(removeMyCartItem.mock.calls.map(([productId]) => productId)).toEqual([
-      "0195f0c2-0000-7000-8000-000000000001",
-      "0195f0c2-0000-7000-8000-000000000005",
+    const buyer = { kind: "person", reference: SCREEN.person };
+    expect(removeMyCartItem.mock.calls).toEqual([
+      [buyer, "0195f0c2-0000-7000-8000-000000000001"],
+      [buyer, "0195f0c2-0000-7000-8000-000000000005"],
     ]);
   });
 

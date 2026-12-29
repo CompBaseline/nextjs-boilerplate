@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -34,11 +35,13 @@ async function AdminCampaignListContent({
   const resolved = await searchParams;
 
   return (
-    <AdminCampaignListPageContent
-      now={getClockConfig().now()}
-      searchParams={resolved}
-      suspendAction={suspendCampaignAction}
-    />
+    <ScreenViewer>
+      <AdminCampaignListPageContent
+        now={getClockConfig().now()}
+        searchParams={resolved}
+        suspendAction={suspendCampaignAction}
+      />
+    </ScreenViewer>
   );
 }
 

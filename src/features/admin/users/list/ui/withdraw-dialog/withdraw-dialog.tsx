@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
-
+import { ViewerField } from "@/components/viewer-boundary";
 import { WITHDRAW_FORM_NAMES } from "../../form-names";
 import type { AdminUserRow } from "../../row";
 import { WithdrawSubmitButton } from "../submit-button/submit-button";
@@ -42,6 +42,7 @@ export function UserWithdrawDialog({ formAction, onDismiss, target }: UserWithdr
     <AlertDialog onOpenChange={close} open={target !== null}>
       <AlertDialogContent>
         <form action={formAction}>
+          <ViewerField />
           <input name={WITHDRAW_FORM_NAMES.userId} type="hidden" value={target?.id ?? ""} />
           <input name={WITHDRAW_FORM_NAMES.userName} type="hidden" value={target?.name ?? ""} />
           <AlertDialogHeader>

@@ -84,7 +84,8 @@ export const BULK_ISSUE_SCREEN: Screen = {
 export const SCREENS = [ORDER_SCREEN, CLAIM_SCREEN, ISSUE_SCREEN, BULK_ISSUE_SCREEN] as const;
 
 type Backend = {
-  readonly plan: (plan: Plan) => Promise<void>;
+  /** 振る舞いを指示する。人を省くと、そのテストの人の分になる。 */
+  readonly plan: (plan: Plan, subject?: string) => Promise<void>;
   /** 数えた送信を読む。人を省くと、そのテストの人の分になる。 */
   readonly report: (subject?: string) => Promise<SubmissionReport>;
 };
@@ -124,8 +125,8 @@ export const test = base.extend<Fixtures>({
     };
 
     await use({
-      plan: async (plan) => {
-        expect((await request.put(urlOf(subject), { data: plan })).status()).toBe(200);
+      plan: async (plan, as = subject) => {
+        expect((await request.put(urlOf(as), { data: plan })).status()).toBe(200);
       },
       report: async (as = subject) =>
         reportSchema.parse(await (await request.get(urlOf(as))).json()),

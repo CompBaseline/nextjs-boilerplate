@@ -1,14 +1,13 @@
 "use client";
 
-import { useActionState, useCallback } from "react";
+import { useCallback } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { TrashIcon } from "@/components/icon";
-import { idleActionState } from "@/model/action-state";
-
-import { type CartActionState, removeCartItemAction } from "../../actions";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { useCartRemovalNotice, useDisplayedOrder } from "../../removal-memory";
+import { CART_ROW_OPERATION, useCartRowOperation } from "../../row-operation";
 import { CartActionError } from "../action-error/action-error";
 
 /** `CartRemoveButton` の props。 */
@@ -58,22 +57,21 @@ function RemoveSubmit({ label, onSubmit }: { label: string; onSubmit: () => void
 export function CartRemoveButton({ productId, label, quantity }: CartRemoveButtonProps) {
   const notice = useCartRemovalNotice();
   const displayedOrder = useDisplayedOrder();
-  const [state, formAction] = useActionState<CartActionState, FormData>(
-    removeCartItemAction,
-    idleActionState(),
-  );
+  const viewer = useViewerValue();
+  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.remove, productId);
   const announce = useCallback(
-    () => notice?.notify({ productId, name: label, quantity }, displayedOrder),
-    [notice, displayedOrder, productId, label, quantity],
+    () => notice?.notify({ productId, name: label, quantity, viewer }, displayedOrder),
+    [notice, displayedOrder, productId, label, quantity, viewer],
   );
 
   return (
     <div className="flex flex-col gap-1">
       <form action={formAction}>
+        <ViewerField />
         <input name="productId" type="hidden" value={productId} />
         <RemoveSubmit label={label} onSubmit={announce} />
       </form>
-      <CartActionError state={state} title="削除できませんでした" />
+      <CartActionError state={state} title={CART_ROW_OPERATION.remove.failureTitle} />
     </div>
   );
 }
