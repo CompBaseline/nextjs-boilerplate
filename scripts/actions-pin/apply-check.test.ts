@@ -1,21 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ContainedPath } from "../lib/contained-path";
 import { applyPins, rewritePins } from "./apply-check";
 
 const SHA = "9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0";
 
 let root: string;
 
-/** `<root>/<relativePath>` へ親ディレクトリごとファイルを置き、絶対パスを返す。 */
-function place(relativePath: string, content: string): string {
+/** `<root>/<relativePath>` へ親ディレクトリごとファイルを置き、確かめたパスを返す。 */
+function place(relativePath: string, content: string): ContainedPath {
   const target = join(root, relativePath);
   mkdirSync(join(target, ".."), { recursive: true });
   writeFileSync(target, content);
 
-  return target;
+  return ContainedPath.follow(root, target);
 }
 
 const lockOf = (...entries: [string, string][]): Map<string, string> => new Map(entries);
@@ -98,7 +99,7 @@ describe("applyPins", () => {
 
     expect(report.drifted).toEqual(["w.yaml"]);
     expect(report.updated).toEqual([]);
-    expect(readFileSync(file, "utf8")).toBe("      - uses: actions/checkout@v7\n");
+    expect(file.read()).toBe("      - uses: actions/checkout@v7\n");
   });
 
   it("dryRun でなければ書き換え、updated へ挙げる", () => {
@@ -107,7 +108,7 @@ describe("applyPins", () => {
 
     expect(report.updated).toEqual(["w.yaml"]);
     expect(report.drifted).toEqual([]);
-    expect(readFileSync(file, "utf8")).toBe(`      - uses: actions/checkout@${SHA} # v7\n`);
+    expect(file.read()).toBe(`      - uses: actions/checkout@${SHA} # v7\n`);
   });
 
   it("既に固定済みなら drifted にも updated にも挙げない", () => {
@@ -118,6 +119,17 @@ describe("applyPins", () => {
     expect(report.missing).toEqual([]);
   });
 
+  it("同じファイルを指すパスが 2 つあれば、どちらも挙げ、同じ内容に固定する", () => {
+    const file = place("w.yaml", "- uses: actions/checkout@v7\n");
+    symlinkSync("w.yaml", join(root, "link.yaml"));
+    const link = ContainedPath.follow(root, join(root, "link.yaml"));
+
+    const report = applyPins(root, [file, link], lockOf(["actions/checkout@v7", SHA]), false);
+
+    expect(report.updated).toEqual(["link.yaml", "w.yaml"]);
+    expect(file.read()).toBe(`- uses: actions/checkout@${SHA} # v7\n`);
+  });
+
   // ----- 異常系 -----
   it("未登録の参照があれば書き込まずに missing を返す", () => {
     const file = place("w.yaml", "      - uses: actions/checkout@v7\n");
@@ -125,7 +137,7 @@ describe("applyPins", () => {
 
     expect(report.missing).toEqual(["actions/checkout@v7"]);
     expect(report.updated).toEqual([]);
-    expect(readFileSync(file, "utf8")).toBe("      - uses: actions/checkout@v7\n");
+    expect(file.read()).toBe("      - uses: actions/checkout@v7\n");
   });
 
   it("どの uses からも参照されないキーを orphans へ挙げる", () => {
@@ -159,7 +171,7 @@ describe("applyPins", () => {
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7;id", SHA]), false);
 
     expect(report.updated).toEqual([]);
-    expect(readFileSync(file, "utf8")).toBe("      - uses: actions/checkout@v7 # v7;id\n");
+    expect(file.read()).toBe("      - uses: actions/checkout@v7 # v7;id\n");
     expect(report.missing).toEqual([]);
     expect(report.orphans).toEqual([]);
     expect(report.unparsed).toEqual([]);
@@ -170,7 +182,7 @@ describe("applyPins", () => {
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.updated).toEqual([]);
-    expect(readFileSync(file, "utf8")).toBe("steps:\n  - {uses: actions/checkout@v7}\n");
+    expect(file.read()).toBe("steps:\n  - {uses: actions/checkout@v7}\n");
     expect(report.unparsed).toEqual(["w.yaml:2"]);
     expect(report.missing).toEqual([]);
   });
@@ -182,6 +194,6 @@ describe("applyPins", () => {
 
     expect(report.missing).toEqual(["actions/cache@v6"]);
     expect(report.updated).toEqual([]);
-    expect(readFileSync(ok, "utf8")).toBe("      - uses: actions/checkout@v7\n");
+    expect(ok.read()).toBe("      - uses: actions/checkout@v7\n");
   });
 });

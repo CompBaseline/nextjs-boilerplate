@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LineCounter } from "yaml";
 
 import {
+  isWorkflowName,
   listWorkflowFiles,
   parseWorkflowDocument,
   readJobId,
@@ -34,6 +35,18 @@ describe("WORKFLOW_DIR", () => {
   // ----- 正常系 -----
   it("ワークフロー定義の置き場をリポジトリルート相対で示す", () => {
     expect(WORKFLOW_DIR).toBe(".github/workflows");
+  });
+});
+
+describe("isWorkflowName", () => {
+  // ----- 正常系 -----
+  it.each([
+    ["a.yaml", true],
+    ["a.yml", true],
+    ["README.md", false],
+    ["yaml", false],
+  ])("%s を定義の名前と見るか: %s", (name, expected) => {
+    expect(isWorkflowName(name)).toBe(expected);
   });
 });
 

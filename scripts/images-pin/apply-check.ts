@@ -1,7 +1,7 @@
 // ロックファイルを SSOT にした image 参照の固定。apply と check は同じ判定関数を dryRun で
 // 共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
-import fs from "node:fs";
 import path from "node:path";
+import { PendingFiles } from "../lib/pending-files.js";
 import { groupsAt } from "../lib/regex-groups.js";
 import { rewriteMatches } from "../lib/yaml-references.js";
 import {
@@ -12,8 +12,6 @@ import {
   unparsedReferences,
 } from "./image-reference.js";
 
-const FILE_MODE = 0o644;
-
 type RewriteResult = {
   /** 固定を当てた後の内容。 */
   out: string;
@@ -21,16 +19,6 @@ type RewriteResult = {
   missing: string[];
   /** 実際に参照されたキー。ロックファイル側の孤児判定に使う。 */
   referenced: string[];
-};
-
-/** 読んだファイル 1 つの内容。複数のリンクが同じファイルを指しても 1 つに畳む。 */
-type FileContent = {
-  /** 読んだときの内容。 */
-  readonly before: string;
-  /** 固定を当てた後の内容。 */
-  readonly after: string;
-  /** このファイルが置かれているパス（リポジトリ相対）。 */
-  readonly places: readonly string[];
 };
 
 export type PinReport = {
@@ -104,31 +92,28 @@ export function applyPins(
   const missing = new Set<string>();
   const referenced = new Set<string>();
   const unparsed: string[] = [];
-  const contents = new Map<string, FileContent>();
+  const files = new PendingFiles();
 
   for (const target of targets) {
-    const { before, after: data, places } = contentOf(contents, target.source);
-    const relative = path.relative(root, target.file);
+    const data = files.read(target.file);
+    const relative = path.relative(root, target.file.place);
     unparsed.push(...unparsedPlaces(relative, data, target));
 
     const result = rewritePins(data, target, lock);
     for (const key of result.missing) missing.add(key);
     for (const key of result.referenced) referenced.add(key);
-    contents.set(target.source, { before, after: result.out, places: [...places, relative] });
+    files.replace(target.file, result.out);
   }
 
   const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort();
   const blocked = missing.size > 0 || orphans.length > 0 || unparsed.length > 0;
 
-  const pending = [...contents].filter(([, { before, after }]) => before !== after);
-  const changed = pending.flatMap(([, { places }]) => places).sort();
+  const changed = files
+    .changedPlaces()
+    .map((place) => path.relative(root, place))
+    .sort();
   const writes = !dryRun && !blocked;
-
-  if (writes) {
-    for (const [source, { after }] of pending) {
-      fs.writeFileSync(source, after, { mode: FILE_MODE });
-    }
-  }
+  if (writes) files.write();
 
   return {
     missing: [...missing].sort(),
@@ -137,22 +122,6 @@ export function applyPins(
     orphans,
     unparsed: unparsed.toSorted(),
   };
-}
-
-/**
- * ファイルの内容を返す。読んだことのあるファイルなら、そこまでの固定を当てた内容を返す。
- *
- * @param contents - 読んだファイルの内容
- * @param source - ファイルのパス
- * @returns ファイルの内容
- */
-function contentOf(contents: ReadonlyMap<string, FileContent>, source: string): FileContent {
-  const known = contents.get(source);
-  if (known !== undefined) return known;
-
-  const data = fs.readFileSync(source, "utf8");
-
-  return { before: data, after: data, places: [] };
 }
 
 /**

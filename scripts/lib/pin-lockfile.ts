@@ -7,9 +7,8 @@
 // 固定する対象(GitHub Actions の SHA / container image の digest)ごとにキーと値の文法は
 // 違うが、ロックファイルとして守る性質は同じ。壊れた行を読み飛ばさないこと、キーの重複を
 // 通さないこと、キー順で書き出すことは、どちらの対象でも同じ理由で要る。
-import fs from "node:fs";
+import type { ContainedPath } from "./contained-path.js";
 
-const FILE_MODE = 0o644;
 const ENTRY_PATTERN = /^"([^"]+)"[ \t]*=[ \t]*"([^"]*)"$/;
 
 /** ロックファイルの文法。固定する対象ごとに与える。 */
@@ -32,28 +31,28 @@ export type LockFormat = {
  * 壊れた行を読み飛ばすと、そのエントリが未登録として扱われるか、不正な値がそのまま固定先へ
  * 書き込まれます。
  *
- * @param file - ロックファイルのパス
+ * @param file - ロックファイル
  * @param format - 値の形と見出し
  * @returns キーから固定先への対応
  * @throws 読めないとき、行の形や値が `format` に合わないとき、キーが重複するとき
  */
-export function readLock(file: string, format: LockFormat): Map<string, string> {
-  const lines = fs.readFileSync(file, "utf8").split("\n");
+export function readLock(file: ContainedPath, format: LockFormat): Map<string, string> {
+  const lines = file.read().split("\n");
   const lock = new Map<string, string>();
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) continue;
     const [, key, value] = ENTRY_PATTERN.exec(line) ?? [];
     if (key === undefined || value === undefined) {
-      throw new Error(`${file}:${index + 1} 形式が不正です（${format.entryLabel}）: ${raw}`);
+      throw new Error(`${file.place}:${index + 1} 形式が不正です（${format.entryLabel}）: ${raw}`);
     }
     if (!format.value.test(value)) {
-      throw new Error(`${file}:${index + 1} ${format.valueLabel}ではありません: ${value}`);
+      throw new Error(`${file.place}:${index + 1} ${format.valueLabel}ではありません: ${value}`);
     }
     // 後勝ちで上書きすると、どちらの値が実際に使われるかが行順に依存する。マージ衝突を
     // 機械的に解消すると同一キーが 2 行残るため、現実に起こりうる破損。
     if (lock.has(key)) {
-      throw new Error(`${file}:${index + 1} キーが重複しています: ${key}`);
+      throw new Error(`${file.place}:${index + 1} キーが重複しています: ${key}`);
     }
     lock.set(key, value);
   }
@@ -68,28 +67,27 @@ export function readLock(file: string, format: LockFormat): Map<string, string> 
  * 権限エラーや壊れた行は握り潰しません。既存ピンが黙って脱落すると、検疫の「既存ピンを
  * 維持」が働かなくなります。
  *
- * @param file - ロックファイルのパス
+ * @param file - ロックファイル
  * @param format - 値の形と見出し
  * @returns キーから固定先への対応。ファイルが無ければ空
  * @throws ファイル不在以外の理由で読めないとき、行が壊れているとき
  */
-export function readLockOrEmpty(file: string, format: LockFormat): Map<string, string> {
-  try {
-    return readLock(file, format);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return new Map();
-    throw e;
-  }
+export function readLockOrEmpty(file: ContainedPath, format: LockFormat): Map<string, string> {
+  return file.kind === "absent" ? new Map() : readLock(file, format);
 }
 
 /**
  * ロックファイルをキー順で書き出す。
  *
- * @param file - 書き出すパス
+ * @param file - 書き出すファイル
  * @param lock - キーから固定先への対応
  * @param format - 見出し
  */
-export function writeLock(file: string, lock: Map<string, string>, format: LockFormat): void {
+export function writeLock(
+  file: ContainedPath,
+  lock: Map<string, string>,
+  format: LockFormat,
+): void {
   const entries = [...lock.keys()].sort().map((key) => `"${key}" = "${lock.get(key)}"\n`);
-  fs.writeFileSync(file, `${format.header.join("\n")}\n${entries.join("")}`, { mode: FILE_MODE });
+  file.write(`${format.header.join("\n")}\n${entries.join("")}`);
 }

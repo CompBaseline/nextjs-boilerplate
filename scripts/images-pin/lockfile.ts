@@ -1,5 +1,6 @@
 // ロックファイル（image:tag → digest の SSOT）の読み書き。文法だけを与え、読み書きの実体は
 // [pin-lockfile](../lib/pin-lockfile.ts) が持つ（Actions の SHA 側と同じ性質を守るため）。
+import type { ContainedPath } from "../lib/contained-path";
 import {
   type LockFormat,
   readLock as read,
@@ -22,30 +23,30 @@ const FORMAT: LockFormat = {
 /**
  * ロックファイルを読む。
  *
- * @param file - ロックファイルのパス
+ * @param file - ロックファイル
  * @returns 参照キーから digest への対応
  * @throws 読めない、または文法に合わないとき
  */
-export function readLock(file: string): Map<string, string> {
+export function readLock(file: ContainedPath): Map<string, string> {
   return read(file, FORMAT);
 }
 
 /**
  * ロックファイルを読む。無ければ空として扱う。
  *
- * @param file - ロックファイルのパス
+ * @param file - ロックファイル
  * @returns 参照キーから digest への対応
  */
-export function readLockOrEmpty(file: string): Map<string, string> {
+export function readLockOrEmpty(file: ContainedPath): Map<string, string> {
   return readOrEmpty(file, FORMAT);
 }
 
 /**
  * ロックファイルを書き出す。
  *
- * @param file - ロックファイルのパス
+ * @param file - ロックファイル
  * @param lock - 参照キーから digest への対応
  */
-export function writeLock(file: string, lock: Map<string, string>): void {
+export function writeLock(file: ContainedPath, lock: Map<string, string>): void {
   write(file, lock, FORMAT);
 }

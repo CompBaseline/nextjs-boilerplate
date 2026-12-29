@@ -50,24 +50,66 @@ function offsetOfNode(node: unknown): number {
   return node.range[0];
 }
 
-/** どのキーを、どこを除いて集めるか。 */
+/**
+ * YAML の、ある場所に置かれるものの形。並びの中身は、並びと同じ形として読む。
+ *
+ * キーの意味は、名前だけでは決まらない。同じ `networks` でも、設定の項目のこともあれば、利用者が
+ * サービスに付けた名前のこともある。どの場所のキーかで読み分ける。
+ */
+export type YamlShape =
+  | {
+      /** 直下のキーが、定義の決めた項目である。 */
+      readonly kind: "keys";
+      /** 項目ごとの中身の形。`null` は中を見ない。書かれていない項目は、形を知らないまま中を見る。 */
+      readonly keys: ReadonlyMap<string, YamlShape | null>;
+    }
+  | {
+      /** 直下のキーが、利用者の付けた名前である。 */
+      readonly kind: "names";
+      /** 名前ごとの中身の形。 */
+      readonly each: YamlShape;
+    };
+
+/** どのキーを、どこから集めるか。 */
 export type YamlQuery = {
   /** 集めるキー。 */
   readonly key: string;
-  /** 中のキーを利用者が決めるマッピングのキーか。その中は見ない。 */
-  readonly freeForm: (name: string) => boolean;
-  /** 直下のキーが利用者の付けた名前になるマッピングのキーか。`freeForm` と同じ名前でも中を見る。 */
-  readonly named: (name: string) => boolean;
+  /** どの場所にも書ける、読まれない項目か。その中は見ない。 */
+  readonly isExtension: (name: string) => boolean;
+  /** 文書全体の形。 */
+  readonly root: YamlShape;
 };
+
+/**
+ * 直下のキーが、定義の決めた項目である場所の形を作る。
+ *
+ * @param keys - 項目ごとの中身の形。`null` は中を見ない
+ * @returns 形
+ */
+export function keysOf(keys: Readonly<Record<string, YamlShape | null>>): YamlShape {
+  return { kind: "keys", keys: new Map(Object.entries(keys)) };
+}
+
+/**
+ * 直下のキーが、利用者の付けた名前である場所の形を作る。
+ *
+ * @param each - 名前ごとの中身の形
+ * @returns 形
+ */
+export function namesOf(each: YamlShape): YamlShape {
+  return { kind: "names", each };
+}
+
+/** 項目を知らない場所の形。 */
+const UNKNOWN: YamlShape = keysOf({});
 
 /** 別の場所のマッピングを、その場へ取り込むキー。 */
 const MERGE_KEY = "<<";
 
-/** 見る node と、それが置かれた場所の性質。 */
+/** 見る node と、それが置かれた場所の形。 */
 type Place = {
   readonly node: unknown;
-  /** 直下のキーが、利用者の付けた名前か。 */
-  readonly named: boolean;
+  readonly shape: YamlShape;
 };
 
 /**
@@ -75,14 +117,14 @@ type Place = {
  *
  * @remarks
  * YAML として読めなければ、その位置を値の読めない 1 件として返します。0 件に寄せると、壊れた定義が
- * 「参照なし」として通ります。文字列でない値も、読めない値として返します。ただし `named` の直下で
- * 値がマッピングや並びなら、キーは利用者が付けた名前なので値には数えず、中だけを見ます。
+ * 「参照なし」として通ります。文字列でない値も、読めない値として返します。ただし、利用者の付けた名前が
+ * 集めるキーと同じで、値がマッピングや並びなら、値には数えず中だけを見ます。
  *
- * alias と `<<` は、使われた場所でたどります。`freeForm` の中に置かれた定義も、外から取り込まれれば
- * 参照になるためです。
+ * alias と `<<` は、使われた場所でたどります。見ない場所に置かれた定義も、外から取り込まれれば
+ * 参照になるためです。`<<` の優先順位は見ず、上書きされて使われない値も返します。
  *
  * @param source - YAML の本文
- * @param query - 集めるキーと、除く場所
+ * @param query - 集めるキーと、文書の形
  * @returns 値。行の順
  */
 export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
@@ -93,40 +135,29 @@ export function yamlValues(source: string, query: YamlQuery): YamlValue[] {
   }
 
   const values = new Map<unknown, YamlValue>();
-  const seen = { named: new Set<unknown>(), plain: new Set<unknown>() };
-  const places: Place[] = [{ node: doc.contents, named: false }];
+  const seen = new Map<unknown, Set<YamlShape>>();
+  const places: Place[] = [{ node: doc.contents, shape: query.root }];
 
   for (const place of places) {
     const node = resolveAlias(doc, place.node);
-    const visited = place.named ? seen.named : seen.plain;
+    const { shape } = place;
+    const shapes = seen.get(node) ?? new Set();
 
-    if (visited.has(node)) continue;
+    if (shapes.has(shape)) continue;
 
-    visited.add(node);
+    seen.set(node, shapes.add(shape));
 
-    for (const [key, target] of pairsNamed(doc, { node, named: place.named }, query.key)) {
+    for (const [key, target] of pairsNamed(doc, { node, shape }, query.key)) {
       values.set(key, {
         line: lineOfNode(lineCounter, key),
         offset: offsetOfNode(key),
         value: textOf(target),
       });
     }
-    places.push(...placesUnder(doc, { node, named: place.named }, query));
+    places.push(...placesUnder(doc, { node, shape }, query));
   }
 
   return [...values.values()].sort((a, b) => a.line - b.line);
-}
-
-/**
- * YAML として読めない行を返す。指す先の無い alias も、読めないものに数える。
- *
- * @param source - YAML の本文
- * @returns 行番号（1 始まり）。読めれば `undefined`
- */
-export function yamlErrorLine(source: string): number | undefined {
-  const { lineCounter, errorAt } = readYaml(source);
-
-  return errorAt === undefined ? undefined : lineCounter.linePos(errorAt).line;
 }
 
 /**
@@ -182,7 +213,7 @@ function unresolvedAliasAt(doc: Document): number | undefined {
  */
 function pairsNamed(
   doc: Document,
-  { node, named }: Place,
+  { node, shape }: Place,
   name: string,
 ): (readonly [unknown, unknown])[] {
   if (!isMap(node)) return [];
@@ -190,7 +221,7 @@ function pairsNamed(
   return node.items
     .filter(({ key }) => keyName(resolveAlias(doc, key)) === name)
     .map(({ key, value }) => [key, resolveAlias(doc, value)] as const)
-    .filter(([, value]) => !named || !isCollection(value));
+    .filter(([, value]) => shape.kind === "keys" || !isCollection(value));
 }
 
 /**
@@ -198,20 +229,36 @@ function pairsNamed(
  *
  * @param doc - node を持つ定義
  * @param place - いま見ている場所
- * @param query - 除く場所
- * @returns 直下の場所。除くマッピングは含まない
+ * @param query - 読まれない項目の見分け方
+ * @returns 直下の場所。中を見ない項目は含まない
  */
-function placesUnder(doc: Document, { node, named }: Place, query: YamlQuery): Place[] {
-  if (isSeq(node)) return node.items.map((item) => ({ node: item, named }));
+function placesUnder(doc: Document, { node, shape }: Place, query: YamlQuery): Place[] {
+  if (isSeq(node)) return node.items.map((item) => ({ node: item, shape }));
   if (!isMap(node)) return [];
 
-  return node.items
-    .map(({ key, value }) => ({ name: keyName(resolveAlias(doc, key)), node: value }))
-    .filter(({ name }) => named || !query.freeForm(name))
-    .map(({ name, node: child }) => ({
-      node: child,
-      named: name === MERGE_KEY ? named : query.named(name),
-    }));
+  return node.items.flatMap(({ key, value }) => {
+    const child = shapeUnder(shape, keyName(resolveAlias(doc, key)), query);
+
+    return child === null ? [] : [{ node: value, shape: child }];
+  });
+}
+
+/**
+ * キーの中身の形を返す。
+ *
+ * @param shape - キーが置かれた場所の形
+ * @param name - キーの名前
+ * @param query - 読まれない項目の見分け方
+ * @returns 中身の形。中を見なければ `null`
+ */
+function shapeUnder(shape: YamlShape, name: string, query: YamlQuery): YamlShape | null {
+  if (name === MERGE_KEY) return shape;
+  if (shape.kind === "names") return shape.each;
+  if (query.isExtension(name)) return null;
+
+  const child = shape.keys.get(name);
+
+  return child === undefined ? UNKNOWN : child;
 }
 
 /**

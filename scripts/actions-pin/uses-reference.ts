@@ -1,11 +1,6 @@
 // `uses:` 行の走査と解釈。固定対象ファイルの列挙と、行から参照 1 件を取り出す責務を持つ。
-import fs from "node:fs";
-import path from "node:path";
-import {
-  COMPOSITE_ACTION_DIR,
-  collectActionDefinitions,
-  readDirOrEmpty,
-} from "../lib/composite-action-files.js";
+import { actionDefinitions } from "../lib/action-definitions.js";
+import type { ContainedPath } from "../lib/contained-path.js";
 import { groupsAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
 import { lineNumberAt, type ReferenceReading, readReferences } from "../lib/yaml-references.js";
@@ -62,8 +57,6 @@ const REPO_VALUE_PATTERN = /^[^/\s]+\/[^/\s]+/;
 // 版として受け付ける文字集合。GitHub の tag / branch 名として現実的な範囲だけを通す。
 const TAG_PATTERN = /^[A-Za-z0-9._+/-]+$/;
 
-const WORKFLOW_DIR = ".github/workflows";
-const YAML_EXTENSIONS = [".yml", ".yaml"];
 const REPO_SEGMENTS = 2;
 
 /**
@@ -129,32 +122,23 @@ export function parseUses(
  * 固定対象ファイルの一覧。workflow 定義と、リポジトリ内 composite action の定義を集める。
  *
  * @param root - リポジトリルート
- * @returns 対象ファイルの絶対パス（整列済み）
+ * @returns 対象ファイル（整列済み）
+ * @throws 中にリンクがあるか、ディレクトリがリポジトリの外を指すとき
  */
-export function targetFiles(root: string): string[] {
-  const files: string[] = [];
-
-  const workflowDir = path.join(root, WORKFLOW_DIR);
-  for (const entry of readDirOrEmpty(workflowDir)) {
-    if (entry.isFile() && YAML_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) {
-      files.push(path.join(workflowDir, entry.name));
-    }
-  }
-  collectActionDefinitions(path.join(root, COMPOSITE_ACTION_DIR), files);
-
-  return files.sort();
+export function targetFiles(root: string): ContainedPath[] {
+  return actionDefinitions(root).sort((a, b) => a.place.localeCompare(b.place));
 }
 
 /**
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーが複数箇所に現れても 1 件に畳む。
  *
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @returns 参照キーから参照への対応
  */
-export function collectRefs(files: string[]): Map<string, ActionRef> {
+export function collectRefs(files: ContainedPath[]): Map<string, ActionRef> {
   const refs = new Map<string, ActionRef>();
   for (const file of files) {
-    const data = fs.readFileSync(file, "utf8");
+    const data = file.read();
     for (const match of usesMatches(data)) {
       const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
       const parsed = parseUses(usesPath, ref, comment);
@@ -194,7 +178,8 @@ function readUses(data: string): ReferenceReading {
  * @remarks
  * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方には
  * 一致しない。一致しないものは未登録としても未固定としても数えられず、検査が「異常なし」を返す。
- * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ行から同じ値を読めていないものを挙げる。
+ * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ場所から同じ値を読めて
+ * いないものを挙げる。
  *
  * 除くのは、固定対象になりえないローカル参照と版を持たないリポジトリ参照、そして images-pin が
  * 固定する container image 参照。

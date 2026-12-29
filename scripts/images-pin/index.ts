@@ -10,6 +10,7 @@
 // 版の SSOT は tag 側に残し、digest をロックファイルが持つ。tag の付け替え検知は行わず、
 // image に働く防壁は検疫と固定の 2 つ（根拠は [docker/README.md](../../docker/README.md)）。
 import path from "node:path";
+import { ContainedPath } from "../lib/contained-path.js";
 import { quarantine } from "../lib/pin-quarantine.js";
 import { applyPins } from "./apply-check.js";
 import { collectRefs, targetFiles } from "./image-reference.js";
@@ -28,7 +29,8 @@ const MIN_AGE_PATTERN = /^--min-age-days=(\d+)$/;
  */
 async function runResolve(root: string, minAgeDays: number): Promise<void> {
   const refs = collectRefs(targetFiles(root));
-  const existing = readLockOrEmpty(path.join(root, LOCK_FILE));
+  const lockFile = ContainedPath.follow(root, path.join(root, LOCK_FILE));
+  const existing = readLockOrEmpty(lockFile);
 
   const resolved = await Promise.all(
     // キーは `image:tag` そのものなので、registry への問い合わせにそのまま渡せる。
@@ -53,7 +55,7 @@ async function runResolve(root: string, minAgeDays: number): Promise<void> {
     if (entry.note) console.log(`  ⚠️ ${entry.note}`);
   }
 
-  writeLock(path.join(root, LOCK_FILE), lock);
+  writeLock(lockFile, lock);
   console.log(`✅ ${LOCK_FILE} に ${lock.size} 件を書き出しました`);
 
   // 退行先の無い出来立て image（検疫に掛かったうえ既存ピンも無い）は tag のまま残さず落とす。
@@ -73,10 +75,9 @@ async function runResolve(root: string, minAgeDays: number): Promise<void> {
  * @param dryRun - 真なら書き換えずに検査だけを行う
  */
 function runApplyOrCheck(root: string, dryRun: boolean): void {
-  const lockPath = path.join(root, LOCK_FILE);
   let lock: Map<string, string>;
   try {
-    lock = readLock(lockPath);
+    lock = readLock(ContainedPath.follow(root, path.join(root, LOCK_FILE)));
   } catch (e) {
     fail(
       `ロックファイルを読めません（先に make images-pin-resolve を実行してください）: ${errorMessage(e)}`,

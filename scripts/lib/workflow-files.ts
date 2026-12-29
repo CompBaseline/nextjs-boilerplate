@@ -22,19 +22,39 @@ import {
 } from "yaml";
 
 import { readDirOrEmpty } from "./composite-action-files.js";
-import type { YamlQuery } from "./yaml-values.js";
+import { keysOf, namesOf, type YamlQuery, type YamlShape } from "./yaml-values.js";
 
-/** workflow と composite action で、中のキーを利用者が決めるマッピング。 */
-const FREE_FORM = new Set(["with", "env", "matrix", "outputs", "secrets"]);
+/** step の形。`with` と `env` は、中のキーを利用者が決める。 */
+const STEP: YamlShape = keysOf({ env: null, with: null });
 
-/** workflow と composite action で、直下のキーが利用者の付けた名前になるマッピング。 */
-const NAMED = new Set(["jobs", "inputs", "services"]);
+/** job の形。 */
+const JOB: YamlShape = keysOf({
+  container: keysOf({ env: null }),
+  env: null,
+  outputs: null,
+  secrets: null,
+  // サービスコンテナの名前と設定が並び、`uses` は書けない。
+  services: null,
+  steps: STEP,
+  strategy: keysOf({ matrix: null }),
+  with: null,
+});
 
-/** `uses` を集める場所。`uses` という名前の input や環境変数は参照ではない。 */
+/** `uses` を集める場所。workflow と composite action のどちらも、この 1 つで読む。 */
 export const USES_QUERY: YamlQuery = {
   key: "uses",
-  freeForm: (name) => FREE_FORM.has(name),
-  named: (name) => NAMED.has(name),
+  isExtension: () => false,
+  root: keysOf({
+    env: null,
+    inputs: null,
+    jobs: namesOf(JOB),
+    on: keysOf({
+      workflow_call: keysOf({ inputs: null, outputs: null, secrets: null }),
+      workflow_dispatch: keysOf({ inputs: null }),
+    }),
+    outputs: null,
+    runs: keysOf({ env: null, steps: STEP }),
+  }),
 };
 
 /** ワークフロー定義を置くディレクトリ（リポジトリルート相対）。 */
@@ -44,6 +64,16 @@ export const WORKFLOW_DIR = ".github/workflows";
 const WORKFLOW_EXTENSIONS: ReadonlySet<string> = new Set([".yaml", ".yml"]);
 
 const JOBS_KEY = "jobs";
+
+/**
+ * ワークフロー定義のファイル名か。
+ *
+ * @param name - ファイル名
+ * @returns 定義の名前なら真
+ */
+export function isWorkflowName(name: string): boolean {
+  return WORKFLOW_EXTENSIONS.has(path.extname(name));
+}
 
 /**
  * ディレクトリの中身からワークフロー定義を選び、リポジトリルート相対の一覧にする。
@@ -59,7 +89,7 @@ const JOBS_KEY = "jobs";
  */
 export function selectWorkflowFiles(dir: string, names: readonly string[]): string[] {
   return names
-    .filter((name) => WORKFLOW_EXTENSIONS.has(path.extname(name)))
+    .filter(isWorkflowName)
     .map((name) => `${dir}/${name}`)
     .sort();
 }

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ContainedPath } from "../lib/contained-path";
 import {
   type ActionRef,
   collectRefs,
@@ -19,13 +20,13 @@ import {
 
 let root: string;
 
-/** `<root>/<relativePath>` へ親ディレクトリごとファイルを置き、絶対パスを返す。 */
-function place(relativePath: string, content: string): string {
+/** `<root>/<relativePath>` へ親ディレクトリごとファイルを置き、確かめたパスを返す。 */
+function place(relativePath: string, content: string): ContainedPath {
   const target = join(root, relativePath);
   mkdirSync(join(target, ".."), { recursive: true });
   writeFileSync(target, content);
 
-  return target;
+  return ContainedPath.follow(root, target);
 }
 
 const ref = (repo: string, sub: string, tag: string): ActionRef => ({ repo, sub, tag });
@@ -149,7 +150,7 @@ describe("targetFiles", () => {
     place(".github/workflows/lint.yml", "");
     place(".github/actions/setup/action.yml", "");
 
-    expect(targetFiles(root)).toEqual(
+    expect(targetFiles(root).map((file) => file.place)).toEqual(
       [
         join(root, ".github", "actions", "setup", "action.yml"),
         join(root, ".github", "workflows", "lint.yml"),
@@ -225,7 +226,7 @@ describe("usesMatches", () => {
   // ----- 異常系 -----
   it.each([
     ["run の本文", "- run: |\n    uses: a/b@v1\n"],
-    ["with の値", "- name: a\n  with:\n    uses: a/b@v1\n"],
+    ["with の値", "runs:\n  steps:\n    - with:\n        uses: a/b@v1\n"],
     ["YAML として読めない定義", "- uses: a/b@v1\n- [\n"],
   ])("%sからは返さない", (_, source) => {
     expect(usesMatches(source)).toEqual([]);
@@ -310,10 +311,39 @@ describe("unparsedUsesLines", () => {
     expect(unparsedUsesLines("steps: [\n")).toEqual([2]);
   });
 
-  it.each(["with", "env", "matrix", "outputs", "secrets"])(
-    "%s の下の uses を参照として数えない",
+  it.each(["env", "outputs", "secrets", "services", "with"])(
+    "job の %s の下の uses を参照として数えない",
     (key) => {
-      expect(unparsedUsesLines(`${pinned}    ${key}:\n      uses: "a/b@v1"\n`)).toEqual([]);
+      expect(unparsedUsesLines(`jobs:\n  a:\n    ${key}:\n      uses: "a/b@v1"\n`)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["step の with", "jobs:\n  a:\n    steps:\n      - with: { uses: a/b@v1 }\n"],
+    ["step の env", "runs:\n  steps:\n    - env: { uses: a/b@v1 }\n"],
+    ["matrix", "jobs:\n  a:\n    strategy: { matrix: { uses: a/b@v1 } }\n"],
+    ["container の env", "jobs:\n  a:\n    container: { env: { uses: a/b@v1 } }\n"],
+    ["workflow の env", "env: { uses: a/b@v1 }\n"],
+    ["workflow_dispatch の inputs", "on: { workflow_dispatch: { inputs: { uses: {} } } }\n"],
+    ["workflow_call の inputs", "on: { workflow_call: { inputs: { uses: {} } } }\n"],
+    ["workflow_call の outputs", "on: { workflow_call: { outputs: { uses: {} } } }\n"],
+    ["workflow_call の secrets", "on: { workflow_call: { secrets: { uses: {} } } }\n"],
+    ["composite action の inputs", "inputs: { uses: {} }\n"],
+    ["composite action の outputs", "outputs: { uses: {} }\n"],
+    ["composite action の env", "runs: { env: { uses: a/b@v1 } }\n"],
+  ])("%s の下の uses を参照として数えない", (_, source) => {
+    expect(unparsedUsesLines(source)).toEqual([]);
+  });
+
+  it.each(["jobs", "inputs", "outputs", "env", "with", "services", "secrets", "uses"])(
+    "job の名前が %s でも、env は数えず、uses だけを読む",
+    (name) => {
+      const job = (uses: string) =>
+        `jobs:\n  ${name}:\n    env: { uses: a/b@v1 }\n    steps:\n      - uses: ${uses}\n`;
+
+      expect(usesMatches(job("c/d@v1"))).toHaveLength(1);
+      expect(unparsedUsesLines(job("c/d@v1"))).toEqual([]);
+      expect(unparsedUsesLines(job("[c/d@v1]"))).toEqual([5]);
     },
   );
 
@@ -324,13 +354,6 @@ describe("unparsedUsesLines", () => {
   it("値が並びの uses を取りこぼしとして返す", () => {
     expect(unparsedUsesLines(`${pinned}  - uses: [actions/checkout@v7]\n`)).toEqual([2]);
   });
-
-  it.each(["jobs", "inputs", "services"])(
-    "%s の直下に付けた uses という名前を、参照として数えない",
-    (key) => {
-      expect(unparsedUsesLines(`${key}:\n  uses: {}\n`)).toEqual([]);
-    },
-  );
 
   it("anchor を付けて書かれた uses を取りこぼしとして返す", () => {
     expect(unparsedUsesLines(`${pinned}  - uses: &co actions/checkout@v7\n`)).toEqual([2]);

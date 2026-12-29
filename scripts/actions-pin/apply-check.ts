@@ -1,7 +1,8 @@
 // ロックファイルを SSOT にした `uses:` の固定。apply と check は同じ判定関数を
 // dryRun で共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
-import fs from "node:fs";
 import path from "node:path";
+import type { ContainedPath } from "../lib/contained-path.js";
+import { PendingFiles } from "../lib/pending-files.js";
 import { groupAt, groupsAt } from "../lib/regex-groups.js";
 import { rewriteMatches } from "../lib/yaml-references.js";
 import {
@@ -12,8 +13,6 @@ import {
   unsupportedTagLines,
   usesMatches,
 } from "./uses-reference.js";
-
-const FILE_MODE = 0o644;
 
 type RewriteResult = {
   /** 書き換えた内容。 */
@@ -71,30 +70,30 @@ export function rewritePins(data: string, lock: Map<string, string>): RewriteRes
  * 書き込む前に、全ファイルを読み切って可否の材料と保留中の内容を集める。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @param lock - 参照キーから SHA への対応
  * @returns 未登録・参照済みのキー、読めなかった位置、書き込み待ちの内容
  */
 function scanPins(
   root: string,
-  files: string[],
+  files: ContainedPath[],
   lock: Map<string, string>,
 ): {
   missing: Set<string>;
   referenced: Set<string>;
   unparsed: string[];
   unsupportedTags: string[];
-  pending: { file: string; out: string }[];
+  pending: PendingFiles;
 } {
   const missing = new Set<string>();
   const referenced = new Set<string>();
   const unparsed: string[] = [];
   const unsupportedTags: string[] = [];
-  const pending: { file: string; out: string }[] = [];
+  const pending = new PendingFiles();
 
   for (const file of files) {
-    const data = fs.readFileSync(file, "utf8");
-    const relative = path.relative(root, file);
+    const data = pending.read(file);
+    const relative = path.relative(root, file.place);
 
     for (const line of unparsedUsesLines(data)) unparsed.push(`${relative}:${line}`);
     for (const line of unsupportedTagLines(data)) unsupportedTags.push(`${relative}:${line}`);
@@ -103,7 +102,7 @@ function scanPins(
 
     for (const key of result.missing) missing.add(key);
     for (const key of result.referenced) referenced.add(key);
-    if (result.out !== data) pending.push({ file, out: result.out });
+    pending.replace(file, result.out);
   }
 
   return { missing, referenced, unparsed, unsupportedTags, pending };
@@ -118,14 +117,14 @@ function scanPins(
  * 作業ツリーが残る（コマンドは失敗したのに変更は入っている状態になる）。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @param lock - 参照キーから SHA への対応
  * @param dryRun - 書き換えずに差分だけを報告するか
  * @returns 未登録・ずれ・書き換え・孤児・読めなかった位置の報告
  */
 export function applyPins(
   root: string,
-  files: string[],
+  files: ContainedPath[],
   lock: Map<string, string>,
   dryRun: boolean,
 ): PinReport {
@@ -135,18 +134,17 @@ export function applyPins(
   const blocked =
     missing.size > 0 || orphans.length > 0 || unparsed.length > 0 || unsupportedTags.length > 0;
 
-  const updated: string[] = [];
-  if (!dryRun && !blocked) {
-    for (const entry of pending) {
-      fs.writeFileSync(entry.file, entry.out, { mode: FILE_MODE });
-      updated.push(path.relative(root, entry.file));
-    }
-  }
+  const changed = pending
+    .changedPlaces()
+    .map((place) => path.relative(root, place))
+    .sort();
+  const writes = !dryRun && !blocked;
+  if (writes) pending.write();
 
   return {
     missing: [...missing].sort(),
-    drifted: dryRun ? pending.map((entry) => path.relative(root, entry.file)).sort() : [],
-    updated: updated.sort(),
+    drifted: dryRun ? changed : [],
+    updated: writes ? changed : [],
     orphans,
     unparsed: unparsed.toSorted(),
     unsupportedTags: unsupportedTags.toSorted(),

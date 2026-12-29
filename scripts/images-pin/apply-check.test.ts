@@ -9,8 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ContainedPath } from "../lib/contained-path";
 import { applyPins, rewritePins } from "./apply-check";
 import { type PinTarget, targetFiles } from "./image-reference";
 
@@ -46,6 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(root, { force: true, recursive: true });
 });
 
@@ -224,8 +226,12 @@ describe("applyPins", () => {
     const run = (dryRun: boolean) =>
       applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), dryRun);
 
+    const written = vi.spyOn(ContainedPath.prototype, "write");
+
     expect(run(true).drifted).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(written).not.toHaveBeenCalled();
     expect(run(false).updated).toEqual([COMPOSE, "docker-compose.docs.yaml"]);
+    expect(written.mock.calls).toEqual([[PINNED]]);
     expect(readFileSync(join(root, "shared/compose.yml"), "utf8")).toBe(PINNED);
     expect(run(true).drifted).toEqual([]);
   });
@@ -368,7 +374,10 @@ describe("applyPins", () => {
 
   it("後ろのファイルを読めなければ、前のファイルも書き換えない", () => {
     write(COMPOSE, UNPINNED);
-    const unreadable = { ...firstTarget(), source: join(root, "missing.yml") };
+    const unreadable = {
+      ...firstTarget(),
+      file: ContainedPath.follow(root, join(root, "missing.yml")),
+    };
 
     expect(() =>
       applyPins(root, [firstTarget(), unreadable], lock([["alpine:3.24", DIGEST]]), false),

@@ -4,18 +4,19 @@
 // 対象は compose の `image:`、Dockerfile の `FROM`、workflow / composite action の
 // `uses: docker://`。いずれも「接頭辞・参照・接尾辞」の 3 つに割れるため、書き換えは同じ
 // 関数で扱える。
-import fs from "node:fs";
-import path from "node:path";
-import {
-  COMPOSITE_ACTION_DIR,
-  collectActionDefinitions,
-  readDirOrEmpty,
-} from "../lib/composite-action-files.js";
-import { type FollowedPlace, followInside } from "../lib/followed-file.js";
+import { actionDefinitions } from "../lib/action-definitions.js";
+import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
 import { readReferences } from "../lib/yaml-references.js";
-import { type YamlQuery, type YamlValue, yamlErrorLine, yamlValues } from "../lib/yaml-values.js";
+import {
+  keysOf,
+  namesOf,
+  type YamlQuery,
+  type YamlShape,
+  type YamlValue,
+  yamlValues,
+} from "../lib/yaml-values.js";
 import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
@@ -28,10 +29,7 @@ export type ImageRef = {
 
 /** 走査するファイルと、その読み方。 */
 export type PinTarget = {
-  /** 置かれているパス。報告に使う。 */
-  file: string;
-  /** リンクをたどった先のパス。読み書きに使う。 */
-  source: string;
+  file: ContainedPath;
   /** 内容から参照を読む。 */
   read: (data: string) => PinReading;
 };
@@ -42,7 +40,7 @@ export type PinReading = {
   readonly matches: readonly RegExpExecArray[];
   /** 固定できない参照。順序と重複は問わない。 */
   readonly unparsed: readonly UnparsedReference[];
-  /** YAML として読めない行（1 始まり）。読めれば `undefined` */
+  /** YAML として読めないか、参照の値が文字列でない行（1 始まり）。無ければ `undefined` */
   readonly brokenAt: number | undefined;
 };
 
@@ -71,28 +69,54 @@ export function composeImagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
 
-/** compose で、中のキーを利用者が決めるマッピング。 */
-const COMPOSE_FREE_FORM = new Set(["environment", "labels", "args"]);
+/** compose の、割り当てる装置の形。 */
+const DEVICE: YamlShape = keysOf({ options: null });
+
+/** compose の、起動後と停止前に動くコマンドの形。 */
+const HOOK: YamlShape = keysOf({ environment: null });
+
+/** compose の service の形。`null` の中のキーは利用者が決めるので、`image` があっても参照ではない。 */
+const COMPOSE_SERVICE: YamlShape = keysOf({
+  annotations: null,
+  build: keysOf({ args: null, extra_hosts: null, labels: null, ulimits: null }),
+  configs: null,
+  depends_on: null,
+  deploy: keysOf({
+    labels: null,
+    resources: keysOf({ reservations: keysOf({ devices: DEVICE }) }),
+  }),
+  environment: null,
+  extra_hosts: null,
+  gpus: DEVICE,
+  labels: null,
+  logging: keysOf({ options: null }),
+  models: null,
+  networks: null,
+  post_start: HOOK,
+  pre_stop: HOOK,
+  provider: keysOf({ options: null }),
+  secrets: null,
+  storage_opt: null,
+  sysctls: null,
+  ulimits: null,
+  volumes: null,
+});
 
 /** compose が読まない拡張の接頭辞。中の定義は、取り込まれた場所で見る。 */
 const COMPOSE_EXTENSION = "x-";
 
-/** compose で、直下のキーが利用者の付けた名前になるマッピング。 */
-const COMPOSE_NAMED = new Set([
-  "services",
-  "depends_on",
-  "networks",
-  "volumes",
-  "configs",
-  "secrets",
-  "models",
-]);
-
-/** compose の `image` を集める場所。`image` という名前の環境変数や label は参照ではない。 */
+/** compose の `image` を集める場所。 */
 const COMPOSE_QUERY: YamlQuery = {
   key: "image",
-  freeForm: (name) => COMPOSE_FREE_FORM.has(name) || name.startsWith(COMPOSE_EXTENSION),
-  named: (name) => COMPOSE_NAMED.has(name),
+  isExtension: (name) => name.startsWith(COMPOSE_EXTENSION),
+  root: keysOf({
+    configs: null,
+    models: null,
+    networks: null,
+    secrets: null,
+    services: namesOf(COMPOSE_SERVICE),
+    volumes: null,
+  }),
 };
 
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
@@ -156,7 +180,6 @@ const COMPOSE_PREFIX = "docker-compose";
 const YAML_EXTENSIONS = [".yml", ".yaml"];
 const DOCKER_DIR = "docker";
 const DOCKERFILE = "Dockerfile";
-const WORKFLOW_DIR = ".github/workflows";
 
 /**
  * 参照をロックファイルのキーへ写す。
@@ -207,46 +230,41 @@ export function parseRef(reference: string): ImageRef | null {
  *
  * @param root - リポジトリのルート
  * @returns ファイル名順に並べた固定対象
- * @throws compose か `docker/` の中のリンクが、たどれないか、リポジトリの外を指すとき
+ * @throws リンクがたどれないか、リポジトリの外を指すとき。workflow と composite action の中にリンクがあるとき
  */
 export function targetFiles(root: string): PinTarget[] {
-  const targets: PinTarget[] = [];
+  const top = ContainedPath.follow(root, root);
+  const compose = top
+    .names()
+    .filter(isComposeName)
+    .map((name) => top.child(name));
 
-  for (const entry of readDirOrEmpty(root)) {
-    if (!entry.name.startsWith(COMPOSE_PREFIX)) continue;
-    if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
-    const file = path.join(root, entry.name);
-    targets.push(...targetAt(file, followInside(root, file), readCompose));
-  }
-
-  for (const file of dockerfilePlaces(root)) {
-    targets.push(...targetAt(file, followInside(root, file), readDockerfile));
-  }
-
-  for (const file of workflowFiles(root)) {
-    targets.push({ file, source: fs.realpathSync.native(file), read: readWorkflow });
-  }
-
-  return targets.sort((a, b) => a.file.localeCompare(b.file));
+  return [
+    ...filesOf(compose, readCompose),
+    ...filesOf(dockerfilePlaces(top.child(DOCKER_DIR)), readDockerfile),
+    ...filesOf(actionDefinitions(root), readWorkflow),
+  ].sort((a, b) => a.file.place.localeCompare(b.file.place));
 }
 
 /**
  * 対象ファイル群から固定対象の参照をキー単位で集める。同一キーは 1 件に畳む。
  *
  * @remarks
- * YAML として読めない定義があれば止めます。読めた分だけを返すと、ロックファイルを書き出す側が、
- * その定義の参照を黙って落とします。
+ * YAML として読めないか、参照の値が文字列でない定義があれば止めます。読めた分だけを返すと、
+ * ロックファイルを書き出す側が、その定義の参照を黙って落とします。
  *
  * @param targets - 走査する対象
  * @returns 参照キーから参照への対応
- * @throws YAML として読めない定義があるとき
+ * @throws 壊れていて読めない定義があるとき
  */
 export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
   const refs = new Map<string, ImageRef>();
   for (const target of targets) {
-    const { matches, brokenAt } = target.read(fs.readFileSync(target.source, "utf8"));
+    const { matches, brokenAt } = target.read(target.file.read());
     if (brokenAt !== undefined) {
-      throw new Error(`${target.file}:${brokenAt}: YAML として読めないため、参照を集められません`);
+      throw new Error(
+        `${target.file.place}:${brokenAt}: YAML として読めないか、参照の値が文字列でないため、参照を集められません`,
+      );
     }
     for (const match of matches) {
       const ref = parseRef(groupAt(match, 2));
@@ -328,63 +346,44 @@ function readYamlReferences(
   return {
     matches: read,
     unparsed: unread.map(({ line }) => ({ line, advice: undefined })),
-    brokenAt: yamlErrorLine(data),
+    brokenAt: references.find(({ value }) => value === undefined)?.line,
   };
 }
 
 /**
- * たどった先がファイルなら、固定対象にする。
+ * compose のファイル名か。
  *
- * @param file - 置かれているパス
- * @param followed - リンクをたどった先。何も置かれていなければ `undefined`
- * @param read - 内容の読み方
- * @returns 固定対象。ファイルでなければ空
+ * @param name - ファイル名
+ * @returns compose のファイル名なら真
  */
-function targetAt(
-  file: string,
-  followed: FollowedPlace | undefined,
-  read: PinTarget["read"],
-): PinTarget[] {
-  return followed?.isFile === true ? [{ file, source: followed.path, read }] : [];
+function isComposeName(name: string): boolean {
+  return (
+    name.startsWith(COMPOSE_PREFIX) && YAML_EXTENSIONS.some((extension) => name.endsWith(extension))
+  );
+}
+
+/**
+ * ファイルが置かれている場所だけを、固定対象にする。
+ *
+ * @param places - 確かめたパス
+ * @param read - 内容の読み方
+ * @returns 固定対象
+ */
+function filesOf(places: readonly ContainedPath[], read: PinTarget["read"]): PinTarget[] {
+  return places.filter(({ kind }) => kind === "file").map((file) => ({ file, read }));
 }
 
 /**
  * Dockerfile を置ける場所 `docker/<用途>/Dockerfile` を並べる。
  *
- * @param root - リポジトリのルート
+ * @param dir - `docker` ディレクトリ
  * @returns Dockerfile を置けるパス。実際に在るとは限らない
  * @throws リンクが、たどれないか、リポジトリの外を指すとき
  */
-function dockerfilePlaces(root: string): string[] {
-  const dir = path.join(root, DOCKER_DIR);
-  if (followInside(root, dir) === undefined) return [];
-
-  return readDirOrEmpty(dir)
-    .map((entry) => path.join(dir, entry.name))
-    .filter((place) => followInside(root, place)?.isDirectory === true)
-    .map((place) => path.join(place, DOCKERFILE));
-}
-
-/**
- * workflow 定義とリポジトリ内 composite action 定義を集める。
- *
- * @remarks
- * 対象の決め方は actions-pin と同一でなければならないため、composite action の走査は共通の
- * 実装を使う。
- *
- * @param root - リポジトリのルート
- * @returns 定義ファイルのパス
- */
-function workflowFiles(root: string): string[] {
-  const files: string[] = [];
-
-  const workflowDir = path.join(root, WORKFLOW_DIR);
-  for (const entry of readDirOrEmpty(workflowDir)) {
-    if (!entry.isFile()) continue;
-    if (!YAML_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) continue;
-    files.push(path.join(workflowDir, entry.name));
-  }
-  collectActionDefinitions(path.join(root, COMPOSITE_ACTION_DIR), files);
-
-  return files;
+function dockerfilePlaces(dir: ContainedPath): ContainedPath[] {
+  return dir
+    .names()
+    .map((name) => dir.child(name))
+    .filter(({ kind }) => kind === "directory")
+    .map((purpose) => purpose.child(DOCKERFILE));
 }
