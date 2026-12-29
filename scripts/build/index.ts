@@ -15,14 +15,17 @@ async function main(): Promise<void> {
   loadEnvironment();
 
   const baseUrl = process.env["APP_API_BASE_URL"];
-  const server =
+  const servers =
     servesMockApi(process.env["APP_API_MODE"]) && baseUrl !== undefined
       ? await openMockApi(baseUrl)
-      : undefined;
+      : [];
   const build = spawn("next", ["build"], { stdio: "inherit" });
 
   build.on("exit", (code, signal) => {
-    server?.close();
+    for (const server of servers) {
+      server.close();
+    }
+
     process.exit(exitCodeOf(code, signal));
   });
 }

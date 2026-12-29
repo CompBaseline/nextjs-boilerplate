@@ -9,7 +9,10 @@ const { assertPortFree, listen, startMockApi } = vi.hoisted(() => ({
   startMockApi: vi.fn(),
 }));
 
-vi.mock("../lib/free-port", () => ({ assertPortFree }));
+vi.mock("../lib/free-port", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/free-port")>()),
+  assertPortFree,
+}));
 vi.mock("../../mocks/node", () => ({ mockServer: { listen } }));
 vi.mock("../../mocks/serve", () => ({ startMockApi }));
 
@@ -49,46 +52,73 @@ describe("servesMockApi", () => {
 });
 
 describe("openMockApi", () => {
-  const server = new EventEmitter();
+  type Outcome = "listening" | "EADDRINUSE" | "EADDRNOTAVAIL" | "EAFNOSUPPORT";
 
-  beforeEach(() => {
-    vi.resetAllMocks();
-    server.removeAllListeners();
-    startMockApi.mockReturnValue(server);
-  });
+  /** 宛先ごとに決めた結果を、次の番で知らせる取得先。 */
+  function starting(outcomes: Readonly<Record<string, Outcome>>): Record<string, EventEmitter> {
+    const servers: Record<string, EventEmitter> = {};
 
-  // ----- 正常系 -----
-  it("空きを確かめ、interception を始めてから、この機械の中だけで待ち受ける", async () => {
-    startMockApi.mockImplementation(() => {
-      queueMicrotask(() => server.emit("listening"));
+    startMockApi.mockImplementation((_port: number, host: string) => {
+      const server = new EventEmitter();
+      const outcome = outcomes[host];
+
+      servers[host] = server;
+      if (outcome === "listening") queueMicrotask(() => server.emit("listening"));
+      else if (outcome !== undefined) {
+        const error = Object.assign(new Error(outcome), { code: outcome });
+
+        queueMicrotask(() => server.emit("error", error));
+      }
 
       return server;
     });
 
-    await expect(openMockApi("http://localhost:18080")).resolves.toBe(server);
+    return servers;
+  }
 
-    expect(assertPortFree).toHaveBeenCalledExactlyOnceWith(
-      18080,
-      "APP_API_BASE_URL の URL",
-      "localhost",
-    );
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  // ----- 正常系 -----
+  it("空きを確かめ、interception を始めてから、この機械の中の両方の宛先で待ち受ける", async () => {
+    const servers = starting({ "127.0.0.1": "listening", "::1": "listening" });
+
+    const opened = await openMockApi("http://localhost:18080");
+
+    expect(opened).toEqual([servers["127.0.0.1"], servers["::1"]]);
+    expect(assertPortFree).toHaveBeenCalledExactlyOnceWith(18080, "APP_API_BASE_URL の URL");
     expect(listen).toHaveBeenCalledExactlyOnceWith({ onUnhandledRequest: "error" });
-    expect(startMockApi).toHaveBeenCalledExactlyOnceWith(18080, "localhost");
+    expect(startMockApi.mock.calls).toEqual([
+      [18080, "127.0.0.1"],
+      [18080, "::1"],
+    ]);
     expect(assertPortFree).toHaveBeenCalledBefore(listen);
     expect(listen).toHaveBeenCalledBefore(startMockApi);
   });
 
-  it("待ち受けを始めるまで、立ったと答えない", async () => {
+  it("両方が待ち受けを始めるまで、立ったと答えない", async () => {
+    const servers = starting({ "127.0.0.1": "listening" });
     const opened = vi.fn();
     const opening = openMockApi("http://localhost:18080").then(opened);
 
-    await vi.waitFor(() => expect(server.listenerCount("listening")).toBe(1));
+    await vi.waitFor(() => expect(servers["::1"]?.listenerCount("listening")).toBe(1));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(opened).not.toHaveBeenCalled();
 
-    server.emit("listening");
+    servers["::1"]?.emit("listening");
     await opening;
     expect(opened).toHaveBeenCalledOnce();
   });
+
+  it.each(["EADDRNOTAVAIL", "EAFNOSUPPORT"] as const)(
+    "IPv6 の無い機械では、IPv4 だけで待ち受ける（%s）",
+    async (code) => {
+      const servers = starting({ "127.0.0.1": "listening", "::1": code });
+
+      await expect(openMockApi("http://localhost:18080")).resolves.toEqual([servers["127.0.0.1"]]);
+    },
+  );
 
   // ----- 異常系 -----
   it("ポートが塞がっていれば、立てずに投げる", async () => {
@@ -100,15 +130,14 @@ describe("openMockApi", () => {
     expect(startMockApi).not.toHaveBeenCalled();
   });
 
-  it("確かめた後に塞がって待ち受けられなければ投げる", async () => {
-    startMockApi.mockImplementation(() => {
-      queueMicrotask(() => server.emit("error", new Error("EADDRINUSE")));
+  it.each(["127.0.0.1", "::1"])(
+    "確かめた後に %s を取られて待ち受けられなければ投げる",
+    async (host) => {
+      starting({ "127.0.0.1": "listening", "::1": "listening", [host]: "EADDRINUSE" });
 
-      return server;
-    });
-
-    await expect(openMockApi("http://localhost:18080")).rejects.toThrow("EADDRINUSE");
-  });
+      await expect(openMockApi("http://localhost:18080")).rejects.toThrow("EADDRINUSE");
+    },
+  );
 });
 
 describe("exitCodeOf", () => {
