@@ -144,11 +144,11 @@ describe("doc-router の対応表", () => {
   });
 
   it.each(["src/app/layout.tsx", "src/app/(shop)/layout.tsx", "src/app/a/b/layout.tsx"])(
-    "%s に、layout の載せ方の文書を案内する",
+    "%s に、layout の載せ方の文書だけを 1 回案内する",
     (target) => {
       const guide = execFileSync("sh", [ROUTER_PATH, target], { encoding: "utf8" });
 
-      expect(guide).toContain("docs/adr/0013-layout-shell-mount.md");
+      expect(guide.match(/docs\/\S+/g)).toEqual(["docs/adr/0013-layout-shell-mount.md"]);
     },
   );
 });
