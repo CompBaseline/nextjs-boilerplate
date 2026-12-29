@@ -1,11 +1,33 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
-
+import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
-
+import { INQUIRY_BODY_FIELD, INQUIRY_MESSAGE_OPERATION } from "../form-names";
 import { EMPTY_HISTORY, HISTORY, LONG_BODY_HISTORY } from "../inquiry.fixture";
 import { InquiryThreadView } from "./view";
+
+const PERSON = "A".repeat(22);
+const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:${INQUIRY_MESSAGE_OPERATION}` };
+const SENT_BODY = "届いた商品の色が、注文したものと違っていました。交換できますか？";
+
+/** 前の送信が残ったタブで開いた姿にする。 */
+function withEarlier(opening: HeldFixture["opening"]) {
+  return (Story: () => ReactElement) => (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 前の送信が無いタブで開いた姿にする。 */
+function withPorts(Story: () => ReactElement) {
+  return (
+    <HeldPortsFixture>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
 
 const NAV_ITEMS = [
   { href: "/products", label: "商品" },
@@ -54,8 +76,8 @@ const meta = {
       },
     },
   },
-  decorators: [withPageFrame],
-  args: { history: HISTORY },
+  decorators: [withPageFrame, withPorts],
+  args: { history: HISTORY, seat: SEAT },
 } satisfies Meta<typeof InquiryThreadView>;
 
 export default meta;
@@ -69,3 +91,21 @@ export const Empty: Story = { args: { history: EMPTY_HISTORY } };
 
 /** 長い本文と、区切りの無い連続文字列。吹き出しの幅の上限と折り返しを確かめる。 */
 export const LongBody: Story = { args: { history: LONG_BODY_HISTORY } };
+
+/** 結果の分からない送信が残ったタブで、開き直した状態。同じ内容だけを送り直せる。 */
+export const Restored: Story = {
+  decorators: [withEarlier(openedHeld([[INQUIRY_BODY_FIELD, SENT_BODY]]))],
+};
+
+/** 前の送信を開けてもらっている間。送信は受けない。 */
+export const CheckingEarlier: Story = { decorators: [withEarlier("never")] };
+
+/** 前の送信を確かめられない状態。確かめられるまで、送信を受けない。 */
+export const UnverifiableEarlier: Story = {
+  decorators: [withEarlier({ kind: "withheld" })],
+};
+
+/** 前の送信が届いていたと分かった状態。次の送信を受ける。 */
+export const EarlierCompleted: Story = {
+  decorators: [withEarlier({ kind: "settled" })],
+};

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useCallback, useEffect, useOptimistic, useRef, useState } from "react";
+import { useCallback, useEffect, useOptimistic, useRef, useState } from "react";
 
 import {
   INQUIRY_STREAM_TICKET_PATH,
@@ -19,16 +19,23 @@ import {
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
+import { useHeldSubmission } from "@/components/use-held-submission";
 import { useViewerValue } from "@/components/viewer-boundary";
-import { idleActionState } from "@/model/action-state";
+import {
+  type HeldDelivery,
+  type HeldSeat,
+  toHeldFormData,
+} from "@/model/held-submission/held-form";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { mergeMessages, pruneApplied, toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryMessage } from "@/model/inquiry/inquiry";
+import { newUuid } from "@/model/uuid";
 
 import { sendInquiryMessageAction } from "../../../actions";
 import { toConnectionStatus } from "../../../connection-status";
-import { INQUIRY_BODY_FIELD } from "../../../form-names";
+import { INQUIRY_BODY_FIELD, INQUIRY_MESSAGE_OPERATION } from "../../../form-names";
+import { parseInquiryBody } from "../../../parse-message-form";
 import { InquiryComposer } from "../composer/composer";
 import { type InquiryDraft, InquiryMessageList } from "../message-list/message-list";
 
@@ -58,6 +65,8 @@ const POST_CONFLICT = "in-progress" satisfies ConflictMeaning;
 export type InquiryConversationProps = {
   /** 取得した正本と、購読の開始位置。 */
   history: InquiryHistory;
+  /** 送信を預ける場所。 */
+  seat: HeldSeat;
 };
 
 /**
@@ -67,20 +76,29 @@ export type InquiryConversationProps = {
  * **正本は props で届き、続きだけをここが持ちます。** 購読の対象が無い（問い合わせ未作成の）間は
  * 購読を始めません。方針は同 feature の [README](../../../README.md) の Operations。
  */
-export function InquiryConversation({ history }: InquiryConversationProps) {
+export function InquiryConversation({ history, seat }: InquiryConversationProps) {
   const router = useRouter();
   const online = useOnlineStatus();
   const viewer = useViewerValue();
 
   const [appended, setAppended] = useState<readonly InquiryMessage[]>(NO_MESSAGES);
-  const [state, formAction, pending] = useActionState(sendInquiryMessageAction, idleActionState());
   const [sending, addSending] = useOptimistic<readonly InquiryDraft[], InquiryDraft>(
     NO_PENDING,
     (current, draft) => [...current, draft],
   );
-  const { idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
+  const [bodyError, setBodyError] = useState<string | null>(null);
+  const deliver = useCallback(
+    (delivery: HeldDelivery) => sendInquiryMessageAction(toHeldFormData(delivery, seat.person)),
+    [seat.person],
+  );
+  const held = useHeldSubmission({
+    operation: INQUIRY_MESSAGE_OPERATION,
+    seat,
     conflict: POST_CONFLICT,
+    deliver,
   });
+  const { outcomeOpen, send: sendHeld, state } = held;
+  const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
   const retaking = useRef(false);
 
   const { state: streamState, resume } = useStream({
@@ -114,14 +132,18 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
   }, [history, resume]);
 
   const send = useCallback(
-    (formData: FormData) => {
-      const body = formData.get(INQUIRY_BODY_FIELD);
+    async (formData: FormData) => {
+      if (isBlocked) return;
 
-      /* istanbul ignore next -- 送信欄を持つ form が送るため、欠けることも File になることも無い。TS の絞り込みのためだけの分岐。 */
-      addSending({ id: idempotencyKey, body: typeof body === "string" ? body : "" });
-      formAction(formData);
+      const parsed = parseInquiryBody(formData);
+      setBodyError(parsed.ok ? null : parsed.bodyError);
+      if (!parsed.ok) return;
+
+      await sendHeld([[INQUIRY_BODY_FIELD, parsed.body]], () =>
+        addSending({ id: newUuid(), body: parsed.body }),
+      );
     },
-    [addSending, formAction, idempotencyKey],
+    [addSending, isBlocked, sendHeld],
   );
 
   const messages = mergeMessages(history.messages, appended);
@@ -150,7 +172,14 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
         <MessageScrollerButton />
       </MessageScroller>
 
-      {state.status === "error" && state.formError !== null ? (
+      <HeldNotice
+        earlierCompletions={held.earlierCompletions}
+        isChecking={held.isChecking}
+        isUnverifiable={held.isUnverifiable}
+        onRecheck={held.recheck}
+      />
+
+      {!held.isUnverifiable && state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
           title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
@@ -160,10 +189,11 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
 
       <InquiryComposer
         action={send}
-        idempotencyKey={idempotencyKey}
-        keyRef={keyRef}
+        bodyError={bodyError}
+        fill={held.fill}
+        isBlocked={isBlocked}
         outcomeOpen={outcomeOpen}
-        pending={pending}
+        pending={held.isPending}
         state={state}
       />
     </div>

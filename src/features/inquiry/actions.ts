@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { postMyInquiryMessage } from "@/adapters/server/api/inquiries";
+import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -12,11 +13,11 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { type HeldReply, readHeldSeal } from "@/model/held-submission/held-form";
 import { readViewerField } from "@/model/viewer";
 
 import { INQUIRY_PATH } from "./facade/paths/paths";
-import { INQUIRY_BODY_FIELD } from "./form-names";
-import type { InquiryMessageActionState } from "./form-state";
+import { INQUIRY_BODY_FIELD, INQUIRY_MESSAGE_OPERATION } from "./form-names";
 import { parseInquiryMessageForm } from "./parse-message-form";
 
 /** 送信された内容を解けなかったときの文言。 */
@@ -47,9 +48,8 @@ const REJECTED_BODY_MESSAGE = "本文は受け付けられませんでした。�
  * redirect するため戻らない。
  */
 export async function sendInquiryMessageAction(
-  _previous: InquiryMessageActionState,
   formData: FormData,
-): Promise<InquiryMessageActionState> {
+): Promise<HeldReply<void, typeof INQUIRY_BODY_FIELD>> {
   const parsed = parseInquiryMessageForm(formData);
 
   if (!parsed.ok) {
@@ -59,6 +59,15 @@ export async function sendInquiryMessageAction(
   }
 
   try {
+    const held = await checkHeld({
+      operation: INQUIRY_MESSAGE_OPERATION,
+      target: null,
+      key: parsed.idempotencyKey,
+      seal: readHeldSeal(formData),
+    });
+    if (held === "expired") return { status: "expired" };
+    if (held === "mismatched") return failedActionState({ formError: MALFORMED_MESSAGE });
+
     await postMyInquiryMessage(readViewerField(formData), parsed.body, parsed.idempotencyKey);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(INQUIRY_PATH));
