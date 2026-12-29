@@ -86,6 +86,24 @@ const devSessionSchema = z.object({
 });
 
 /**
+ * 接続先の URL として受け付けるか。
+ *
+ * @remarks
+ * 資格情報・クエリ・フラグメントの付いた URL は受け付けません。発行元の URL はクエリとフラグメントを
+ * 持たず（OpenID Connect Core 1.0 §2）、資格情報の付いた URL へは `fetch` が要求を送れません。
+ *
+ * @param value - 入力された接続先
+ * @returns 受け付けるなら true
+ */
+function isIssuerUrl(value: string): boolean {
+  if (!z.url().safeParse(value).success) return false;
+
+  const { username, password } = new URL(value);
+
+  return username === "" && password === "" && !/[?#]/.test(value);
+}
+
+/**
  * 取りに行くなら接続先が要る、という関係だけを別に見る。
  *
  * @remarks
@@ -93,7 +111,7 @@ const devSessionSchema = z.object({
  * 付けると、取りに行かないときも接続先を求めることになります。
  */
 const devSessionRelations = devSessionSchema.superRefine((value, ctx) => {
-  if (value.issueAccessToken && !z.url().safeParse(value.issuerUrl).success) {
+  if (value.issueAccessToken && !isIssuerUrl(value.issuerUrl)) {
     ctx.addIssue({
       code: "custom",
       path: ["issuerUrl"],
