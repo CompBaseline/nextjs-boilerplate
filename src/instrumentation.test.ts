@@ -61,6 +61,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.resetModules();
   vi.unstubAllEnvs();
+  // どちらもプロセス全体へ残る副作用を持つので、見ないケースでも本物を動かさない。
+  vi.doMock("../mocks/node", () => ({ mockServer: { listen: vi.fn() } }));
+  vi.doMock("./observability/render-span", () => ({ configureRenderSpans: vi.fn() }));
 });
 
 afterEach(() => {
@@ -271,12 +274,16 @@ describe("register", () => {
   it("設定の検証が終わるまで、API の接続モードを読まない", async () => {
     const validated = Promise.withResolvers<void>();
     const { register, bootstrapConfig, getApiConfig } = await loadRegister({});
-    bootstrapConfig.mockReturnValue(validated.promise);
+    const reached = Promise.withResolvers<void>();
+    bootstrapConfig.mockImplementation(() => {
+      reached.resolve();
+      return validated.promise;
+    });
     await import("./config/api/api.server");
 
     const started = register();
     try {
-      await vi.waitFor(() => expect(bootstrapConfig).toHaveBeenCalledOnce());
+      await Promise.race([reached.promise, started]);
       await vi.dynamicImportSettled();
       expect(getApiConfig).not.toHaveBeenCalled();
     } finally {
