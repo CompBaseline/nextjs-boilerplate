@@ -1,0 +1,770 @@
+/** 画面から見た、控え 1 件の状態。 */
+export type HeldPhase =
+  /** 画面が隠れている。 */
+  | "resting"
+  /** 控えを開けてもらっている。 */
+  | "checking"
+  /** 控えが無い。新しい送信を受けるのは、この状態だけ。 */
+  | "clear"
+  /** 封を頼んでいる。まだ何も送っていない。 */
+  | "sealing"
+  /** 送って、答えを待っている。 */
+  | "sending"
+  /** 控えを開けた。同じキーと同じ内容で送り直せる。 */
+  | "restored"
+  /** 控えを確かめられない。 */
+  | "unverifiable"
+  /** 成立したが、控えを消せていない。 */
+  | "uncleared";
+
+/** 控えと向き合う画面。 */
+export type HeldScreen = {
+  readonly phase: HeldPhase;
+  /** 見える物が変わるたびに進む番号。古い答えと、描き直す前のボタンを見分ける。 */
+  readonly revision: number;
+  /** 画面が固定している、ログインの印の組。 */
+  readonly pair: string;
+  /** いま扱っている封。無ければ null。 */
+  readonly seal: string | null;
+  /** その封を何回目に送ったか。 */
+  readonly round: number;
+  /** 開けた中身を持っているか。 */
+  readonly keepsContent: boolean;
+};
+
+/** 保存値を読んだ結果。`settled` は、成立したと覚えている封の控え。 */
+export type StoredHeld =
+  | { readonly kind: "none" | "broken" | "newer" | "unreadable" }
+  | { readonly kind: "item" | "settled"; readonly seal: string; readonly round: number };
+
+/** 出来事を受けた瞬間の、画面の外の様子。 */
+export type HeldSurroundings = {
+  /** いまの、ログインの印の組。 */
+  readonly pair: string;
+  /** いまの人の保存値。 */
+  readonly stored: StoredHeld;
+  /** 成立したが、いまの人にまだ知らせていない封。 */
+  readonly untold: readonly string[];
+  /** 封を頼む順番が空いているか。 */
+  readonly slotFree: boolean;
+  /** この画面が扱っている封の送信が、まだ答えを待っているか。 */
+  readonly awaitsAnswer: boolean;
+};
+
+/** 送信の答えに付く、送った時の様子。 */
+type Answered = {
+  /** 送った封。 */
+  readonly seal: string;
+  /** 何回目の送信か。 */
+  readonly round: number;
+  /** 送った時の、ログインの印の組。 */
+  readonly pair: string;
+  /** 送った時の人の保存値。 */
+  readonly storedForSender: StoredHeld;
+  /** 同じ封の別の送信が、まだ答えを待っているか。 */
+  readonly othersAwait: boolean;
+};
+
+/** 送信の答え。`expired-unsent` は、期限を過ぎたので送っていないこと。 */
+type AnswerEvent = Answered & {
+  readonly type: "completed" | "refused" | "unanswered" | "expired-unsent";
+};
+
+/** 本人が押したこと。 */
+type PressEvent = {
+  readonly type: "press-send" | "press-recheck" | "press-revise";
+  /** 押したボタンが描かれた時の番号。 */
+  readonly revision: number;
+};
+
+/** 控えを開ける頼みへの答え。`found-completed` は、もう成立していたこと。 */
+type CheckEvent = {
+  readonly type: "opened" | "found-completed" | "found-expired" | "not-opened";
+  /** 頼んだ時の番号。 */
+  readonly revision: number;
+};
+
+/** 封の頼みへの答え。 */
+type SealEvent =
+  | { readonly type: "sealed"; readonly revision: number; readonly seal: string }
+  | { readonly type: "seal-failed"; readonly revision: number };
+
+/** 画面そのものに起きたこと。`swept` は、期限の掃除がこの控えを消したこと。 */
+type ScreenEvent = { readonly type: "appear" | "leave" | "pair-changed" | "swept" };
+
+/** 行おうとした保存の操作の失敗。 */
+type StorageFailure =
+  | { readonly type: "write-failed" | "remove-failed" }
+  | { readonly type: "remove-completed-failed"; readonly seal: string };
+
+/** 画面が受ける出来事。 */
+export type HeldEvent =
+  | ScreenEvent
+  | PressEvent
+  | CheckEvent
+  | SealEvent
+  | AnswerEvent
+  | StorageFailure;
+
+/** 画面、保存、通信が、並んだ順に行うこと。保存に失敗したら、残りを行わずに失敗の出来事を渡す。 */
+export type HeldAction =
+  | {
+      readonly type:
+        | "drop-content"
+        | "show-content"
+        | "show-refusal"
+        | "show-unsent"
+        | "show-unanswered"
+        | "open-fields"
+        | "take-slot"
+        | "return-slot"
+        | "remove-broken";
+    }
+  | {
+      readonly type:
+        | "remember-completed"
+        | "keep-untold"
+        | "show-completed"
+        | "tell-completed"
+        | "remove-completed"
+        | "remove";
+      readonly seal: string;
+    }
+  | { readonly type: "request-seal"; readonly revision: number }
+  | { readonly type: "request-open"; readonly revision: number; readonly seal: string }
+  | {
+      readonly type: "store" | "update-round" | "send";
+      readonly seal: string;
+      readonly round: number;
+    };
+
+/** 画面の次の状態と、行うこと。 */
+export type HeldStep = readonly [screen: HeldScreen, actions: readonly HeldAction[]];
+
+/** 保存の操作より先に行うこと。保存に失敗すると残りを行わないので、失われては困る物を先に置く。 */
+const BEFORE_STORAGE: readonly HeldAction["type"][] = [
+  "drop-content",
+  "remember-completed",
+  "keep-untold",
+  "show-completed",
+  "tell-completed",
+];
+
+/** 組の比べを先に行わない出来事。 */
+const CHECKED_BY_ITSELF: readonly HeldEvent["type"][] = [
+  "appear",
+  "leave",
+  "pair-changed",
+  "write-failed",
+  "remove-failed",
+  "remove-completed-failed",
+];
+
+/**
+ * まだ見えていない画面を作る。
+ *
+ * @param pair - ログインの印の組
+ * @returns 画面
+ */
+export function createHeldScreen(pair: string): HeldScreen {
+  return { phase: "resting", revision: 0, pair, seal: null, round: 0, keepsContent: false };
+}
+
+/**
+ * 出来事を 1 つ受けて、画面の次の状態と、行うことを決める。
+ *
+ * @remarks
+ * 何も行いません。行うことは、呼んだ側が並んだ順に行います。保存値は、出来事を受けた瞬間に読み直して渡します。
+ *
+ * 画面が固定した組と、いまの組が違えば、先に読み直します。押したことは、そこで捨てます。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと。変わらなければ、受け取った画面をそのまま返す
+ */
+export function stepHeldScreen(
+  screen: HeldScreen,
+  event: HeldEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  if (
+    screen.phase !== "resting" &&
+    screen.pair !== around.pair &&
+    !CHECKED_BY_ITSELF.includes(event.type)
+  ) {
+    return stepAfterPairChange(screen, event, around);
+  }
+  if (isPress(event) && event.revision !== screen.revision) return [screen, []];
+
+  const [next, actions] = advanceRevision(screen, respond(screen, event, around));
+  const drops = includes(actions, "drop-content");
+  const holdsOn = screen.keepsContent && !drops;
+  const leaves = next.phase === "resting";
+  const keepsContent = includes(actions, "show-content") || (holdsOn && !leaves);
+
+  return [
+    next.keepsContent === keepsContent ? next : { ...next, keepsContent },
+    inOrder(holdsOn && leaves ? [...actions, { type: "drop-content" }] : actions),
+  ];
+}
+
+/**
+ * ログインの印の組が替わっていた画面で、読み直してから出来事を受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function stepAfterPairChange(
+  screen: HeldScreen,
+  event: HeldEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  const [afterReread, first] = respond(screen, { type: "pair-changed" }, around);
+  if (isPress(event)) return [afterReread, inOrder(first)];
+
+  const [next, rest] = advanceRevision(
+    afterReread,
+    respond(afterReread, event, { ...around, untold: [] }),
+  );
+
+  return [next, inOrder([...first, ...rest])];
+}
+
+/**
+ * 組も番号も確かめ終えた出来事を受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings): HeldStep {
+  switch (event.type) {
+    case "completed":
+      return onCompleted(screen, event, around);
+    case "refused":
+      return onRefused(screen, event, around);
+    case "unanswered":
+      return onUnanswered(screen, event, around);
+    case "expired-unsent":
+      return onExpiredUnsent(screen, event, around);
+    case "opened":
+    case "found-completed":
+    case "found-expired":
+    case "not-opened":
+      return onChecked(screen, event, around);
+    case "sealed":
+    case "seal-failed":
+      return onSealed(screen, event, around);
+    case "press-send":
+      return onPressSend(screen, around);
+    case "press-recheck":
+      return screen.phase === "unverifiable" ? reread(screen, around) : unchanged(screen);
+    case "press-revise":
+      return onPressRevise(screen, around);
+    case "appear":
+      return screen.phase === "resting" ? reread(screen, around) : unchanged(screen);
+    case "leave":
+      return onLeave(screen);
+    case "pair-changed":
+      return onPairChanged(screen, around);
+    case "swept":
+      return onSwept(screen, around);
+    case "write-failed":
+      return onWriteFailed(screen);
+    case "remove-completed-failed":
+      return screen.phase === "clear" && holds(around.stored, event.seal)
+        ? [enter(screen, "uncleared", event.seal), []]
+        : unchanged(screen);
+    case "remove-failed":
+      return screen.phase === "clear" && around.stored.kind !== "none"
+        ? [enter(advanced(screen), "unverifiable"), [{ type: "drop-content" }]]
+        : unchanged(screen);
+  }
+}
+
+/**
+ * 保存値から、状態を決め直す。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @param before - 読み直す前に行うこと。省けば無し
+ * @returns 次の状態と、行うこと
+ */
+function reread(
+  screen: HeldScreen,
+  { pair, stored, untold }: HeldSurroundings,
+  before: readonly HeldAction[] = [],
+): HeldStep {
+  const at = { ...advanced(screen), pair, keepsContent: false };
+  const actions: readonly HeldAction[] = [
+    ...before,
+    ...(screen.keepsContent && !includes(before, "drop-content")
+      ? [{ type: "drop-content" } as const]
+      : []),
+    ...untold
+      .filter((seal) => !(stored.kind === "settled" && stored.seal === seal))
+      .map((seal) => ({ type: "tell-completed", seal }) as const),
+  ];
+
+  switch (stored.kind) {
+    case "none":
+      return [enter(at, "clear"), actions];
+    case "item":
+      return [
+        enter(at, "checking", stored.seal),
+        [...actions, { type: "request-open", revision: at.revision, seal: stored.seal }],
+      ];
+    case "settled":
+      return [
+        enter(at, "clear"),
+        [
+          ...actions,
+          { type: "remove-completed", seal: stored.seal },
+          { type: "show-completed", seal: stored.seal },
+        ],
+      ];
+    case "broken":
+      return [enter(at, "clear"), [...actions, { type: "remove-broken" }]];
+    case "newer":
+    case "unreadable":
+      return [enter(at, "unverifiable"), actions];
+  }
+}
+
+/**
+ * 送信の成立を受ける。
+ *
+ * @remarks
+ * いま本人に知らせられなければ、控えを消しません。読み込み直した後も、控えから確かめられます。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onCompleted(
+  screen: HeldScreen,
+  { seal, pair, storedForSender }: AnswerEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  const remembered: HeldAction = { type: "remember-completed", seal };
+  const isMine = screen.seal === seal;
+  if (screen.phase === "resting" || (!isMine && pair !== around.pair)) {
+    return [screen, [remembered, { type: "keep-untold", seal }]];
+  }
+
+  const isHeld = holds(storedForSender, seal);
+  const actions: readonly HeldAction[] = isHeld
+    ? [remembered, { type: "remove-completed", seal }]
+    : [remembered];
+  const cleared = enter(advanced(screen), "clear");
+
+  if (isMine) {
+    return [cleared, [...actions, { type: "show-completed", seal }, { type: "drop-content" }]];
+  }
+  if (screen.phase === "unverifiable" && isHeld) {
+    return [cleared, [...actions, { type: "show-completed", seal }]];
+  }
+  if (screen.phase === "sealing") {
+    return [cleared, [{ type: "return-slot" }, ...actions, { type: "tell-completed", seal }]];
+  }
+
+  return [screen, [...actions, { type: "tell-completed", seal }]];
+}
+
+/**
+ * 確定した断りを受ける。控えを消すのは、最後の回への断りだけ。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onRefused(
+  screen: HeldScreen,
+  { seal, round, othersAwait }: AnswerEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  if (screen.seal !== seal || !hasContentOf(screen)) return unchanged(screen);
+
+  const { stored } = around;
+  if (!isItemOf(stored, seal)) return reread(screen, around, [{ type: "drop-content" }]);
+  if (stored.round !== round || othersAwait) {
+    return screen.phase === "sending" && screen.round === round
+      ? [{ ...screen, phase: "restored" }, [{ type: "show-unanswered" }]]
+      : unchanged(screen);
+  }
+
+  return [enter(screen, "clear"), [{ type: "remove", seal }, { type: "show-refusal" }]];
+}
+
+/**
+ * 結果の分からない答えを受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onUnanswered(
+  screen: HeldScreen,
+  { seal, round }: AnswerEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  if (screen.phase !== "sending" || screen.seal !== seal || screen.round !== round) {
+    return unchanged(screen);
+  }
+
+  return isItemOf(around.stored, seal)
+    ? [{ ...screen, phase: "restored" }, [{ type: "show-unanswered" }]]
+    : reread(screen, around, [{ type: "drop-content" }]);
+}
+
+/**
+ * 期限を過ぎて送らなかったという答えを受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onExpiredUnsent(
+  screen: HeldScreen,
+  { seal, storedForSender }: AnswerEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  const removals: readonly HeldAction[] = isItemOf(storedForSender, seal)
+    ? [{ type: "remove", seal }]
+    : [];
+  if (screen.seal !== seal || !(hasContentOf(screen) || screen.phase === "checking")) {
+    return [screen, removals];
+  }
+  if (removals.length === 0 && around.stored.kind !== "none") return reread(screen, around);
+
+  return [enter(advanced(screen), "clear"), [...removals, { type: "show-unsent" }]];
+}
+
+/**
+ * 控えを開ける頼みへの答えを受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onChecked(
+  screen: HeldScreen,
+  { type, revision }: CheckEvent,
+  around: HeldSurroundings,
+): HeldStep {
+  const { seal } = screen;
+  if (screen.phase !== "checking" || seal === null || revision !== screen.revision) {
+    return unchanged(screen);
+  }
+  if (!isItemOf(around.stored, seal)) return reread(screen, around);
+
+  switch (type) {
+    case "opened":
+      return [{ ...screen, phase: "restored" }, [{ type: "show-content" }]];
+    case "found-completed":
+      return [
+        enter(screen, "clear"),
+        [
+          { type: "remember-completed", seal },
+          { type: "remove-completed", seal },
+          { type: "show-completed", seal },
+        ],
+      ];
+    case "found-expired":
+      return [enter(screen, "clear"), [{ type: "remove", seal }]];
+    case "not-opened":
+      return [enter(screen, "unverifiable"), []];
+  }
+}
+
+/**
+ * 封の頼みへの答えを受ける。
+ *
+ * @param screen - いまの画面
+ * @param event - 受けた出来事
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onSealed(screen: HeldScreen, event: SealEvent, around: HeldSurroundings): HeldStep {
+  if (screen.phase !== "sealing" || event.revision !== screen.revision) return unchanged(screen);
+  if (event.type === "seal-failed") {
+    return [enter(screen, "clear"), [{ type: "return-slot" }, { type: "show-unsent" }]];
+  }
+  if (!acceptsNew(around)) return reread(screen, around, [{ type: "return-slot" }]);
+
+  const { seal } = event;
+
+  return [
+    { ...screen, phase: "sending", seal, round: 1 },
+    [{ type: "store", seal, round: 1 }, { type: "return-slot" }, { type: "send", seal, round: 1 }],
+  ];
+}
+
+/**
+ * 送るボタンを受ける。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onPressSend(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  if (screen.phase === "clear") {
+    if (!acceptsNew(around)) return reread(screen, around);
+    if (!around.slotFree) return unchanged(screen);
+
+    const next = enter(advanced(screen), "sealing");
+
+    return [next, [{ type: "take-slot" }, { type: "request-seal", revision: next.revision }]];
+  }
+  if (screen.phase === "restored") return resend(screen, around);
+
+  return screen.phase === "uncleared" ? reread(screen, around) : unchanged(screen);
+}
+
+/**
+ * 開けた控えを、同じ封で送り直す。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function resend(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  const { stored } = around;
+  if (screen.seal === null || !isItemOf(stored, screen.seal)) {
+    return reread(screen, around, [{ type: "drop-content" }]);
+  }
+  if (around.awaitsAnswer) return unchanged(screen);
+
+  const sent = { seal: screen.seal, round: stored.round + 1 };
+
+  return [
+    { ...screen, phase: "sending", round: sent.round },
+    [
+      { type: "update-round", ...sent },
+      { type: "send", ...sent },
+    ],
+  ];
+}
+
+/**
+ * 入力を修正してやり直すボタンを受ける。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onPressRevise(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  if (screen.phase !== "restored" || screen.seal === null) return unchanged(screen);
+
+  const { stored, untold } = around;
+  if (untold.length === 0 && stored.kind === "none") {
+    return [enter(screen, "clear"), [{ type: "open-fields" }]];
+  }
+  if (untold.length === 0 && isItemOf(stored, screen.seal)) {
+    return [
+      enter(screen, "clear"),
+      [{ type: "remove", seal: screen.seal }, { type: "open-fields" }],
+    ];
+  }
+
+  return reread(screen, around, [{ type: "drop-content" }]);
+}
+
+/**
+ * 画面が隠れるか、ページを離れることを受ける。
+ *
+ * @param screen - いまの画面
+ * @returns 次の状態と、行うこと
+ */
+function onLeave(screen: HeldScreen): HeldStep {
+  if (screen.phase === "resting") return unchanged(screen);
+
+  const next = enter(advanced(screen), "resting");
+  if (screen.phase === "sealing") return [next, [{ type: "return-slot" }]];
+
+  return [next, hasContentOf(screen) ? [{ type: "drop-content" }] : []];
+}
+
+/**
+ * ログインの印の組が替わったことを受ける。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onPairChanged(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  if (screen.phase === "resting") return unchanged(screen);
+  if (screen.phase === "sealing") return reread(screen, around, [{ type: "return-slot" }]);
+
+  return reread(screen, around, hasContentOf(screen) ? [{ type: "drop-content" }] : []);
+}
+
+/**
+ * 期限の掃除がこの控えを消したことを受ける。
+ *
+ * @param screen - いまの画面
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onSwept(screen: HeldScreen, around: HeldSurroundings): HeldStep {
+  switch (screen.phase) {
+    case "restored":
+      return reread(screen, around, [{ type: "drop-content" }]);
+    case "unverifiable":
+    case "uncleared":
+      return reread(screen, around);
+    default:
+      return unchanged(screen);
+  }
+}
+
+/**
+ * 控えを置けないか、回を増やせなかったことを受ける。まだ送っていない。
+ *
+ * @param screen - いまの画面
+ * @returns 次の状態と、行うこと
+ */
+function onWriteFailed(screen: HeldScreen): HeldStep {
+  if (screen.phase !== "sending") return unchanged(screen);
+
+  return [
+    enter(advanced(screen), "unverifiable"),
+    [{ type: "return-slot" }, { type: "drop-content" }, { type: "show-unsent" }],
+  ];
+}
+
+/**
+ * 何も変えない。
+ *
+ * @param screen - いまの画面
+ * @returns 同じ画面と、空の並び
+ */
+function unchanged(screen: HeldScreen): HeldStep {
+  return [screen, []];
+}
+
+/**
+ * 画面を別の状態に移す。
+ *
+ * @param screen - いまの画面
+ * @param phase - 移る先
+ * @param seal - 移った先で扱う封。省けば null
+ * @returns 移った画面
+ */
+function enter(screen: HeldScreen, phase: HeldPhase, seal: string | null = null): HeldScreen {
+  return { ...screen, phase, seal, round: 0 };
+}
+
+/**
+ * 画面の番号を 1 つ進める。
+ *
+ * @param screen - いまの画面
+ * @returns 番号の進んだ画面
+ */
+function advanced(screen: HeldScreen): HeldScreen {
+  return { ...screen, revision: screen.revision + 1 };
+}
+
+/**
+ * 見える物が変わったのに番号が進んでいなければ、進める。
+ *
+ * @param before - 出来事を受ける前の画面
+ * @param step - 次の状態と、行うこと
+ * @returns 番号の進んだ、次の状態と行うこと
+ */
+function advanceRevision(before: HeldScreen, [next, actions]: HeldStep): HeldStep {
+  const looksSame =
+    next.phase === before.phase && next.seal === before.seal && next.round === before.round;
+
+  return [looksSame || next.revision !== before.revision ? next : advanced(next), actions];
+}
+
+/**
+ * 行うことを、保存の失敗で失われない順に並べる。
+ *
+ * @param actions - 行うこと
+ * @returns 並べ直したもの
+ */
+function inOrder(actions: readonly HeldAction[]): readonly HeldAction[] {
+  return [
+    ...BEFORE_STORAGE.flatMap((type) => actions.filter((action) => action.type === type)),
+    ...actions.filter((action) => !BEFORE_STORAGE.includes(action.type)),
+  ];
+}
+
+/**
+ * 行うことに、その種類があるかを答える。
+ *
+ * @param actions - 行うこと
+ * @param type - 探す種類
+ * @returns あれば true
+ */
+function includes(actions: readonly HeldAction[], type: HeldAction["type"]): boolean {
+  return actions.some((action) => action.type === type);
+}
+
+/**
+ * 本人が押したことかを見分ける。
+ *
+ * @param event - 受けた出来事
+ * @returns 押したことなら true
+ */
+function isPress(event: HeldEvent): event is PressEvent {
+  return (
+    event.type === "press-send" || event.type === "press-recheck" || event.type === "press-revise"
+  );
+}
+
+/**
+ * 送る中身を画面に持つ状態かを答える。
+ *
+ * @param screen - いまの画面
+ * @returns 持つ状態なら true
+ */
+function hasContentOf({ phase }: HeldScreen): boolean {
+  return phase === "sending" || phase === "restored";
+}
+
+/**
+ * 新しい送信を始めてよいかを答える。
+ *
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 控えも、知らせていない成立も無ければ true
+ */
+function acceptsNew({ stored, untold }: HeldSurroundings): boolean {
+  return stored.kind === "none" && untold.length === 0;
+}
+
+/**
+ * 保存値が、その封の控えかを答える。成立済みの控えも含む。
+ *
+ * @param stored - 保存値
+ * @param seal - 封
+ * @returns その封の控えなら true
+ */
+function holds(stored: StoredHeld, seal: string): boolean {
+  return (stored.kind === "item" || stored.kind === "settled") && stored.seal === seal;
+}
+
+/**
+ * 保存値が、その封の、結果の分からない控えかを答える。
+ *
+ * @param stored - 保存値
+ * @param seal - 封
+ * @returns その封の控えなら true
+ */
+function isItemOf(
+  stored: StoredHeld,
+  seal: string,
+): stored is Extract<StoredHeld, { readonly seal: string }> {
+  return stored.kind === "item" && stored.seal === seal;
+}
