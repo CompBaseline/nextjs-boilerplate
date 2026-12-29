@@ -53,7 +53,7 @@ class IntersectionObserverStub {
   }
 }
 
-/** 目印がずっと見えている画面。ブラウザーと同じく、見張り始めたときに 1 回だけ知らせる。 */
+/** 目印が見えたままの状態。見張り始めたときの 1 回しか知らせない。 */
 class AlwaysVisibleObserverStub {
   private isWatching = false;
   private readonly callback: IntersectionCallback;

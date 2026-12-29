@@ -44,8 +44,8 @@ export type InfinitePurchases = {
  * **資格情報が切れたら、続きの失敗として扱いません。** `router.refresh()` でサーバへ描き直しを
  * 頼み、送り先の判断は route の確定認可へ委ねます。
  *
- * **積み上げを捨てる判断は持ちません。** 別の一覧になったかどうかは置く側が鍵で表し、React が
- * 作り直します。
+ * **別の一覧に切り替えるときは、この hook を使う部品の `key` を変えてください。** 読み進めた分は、
+ * 自分では捨てません。
  *
  * **`ViewerBoundary` の内側で使います。** 外側では画面を開いた人の値が空になり、続きの取得は断られます。
  *
@@ -65,6 +65,7 @@ export function useInfinitePurchases(
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
+  /** 続きを 1 ページ分取りに行く。取得中と、続きが無いときは何もしない。 */
   const loadMore = useCallback(() => {
     const cursor = page.nextCursor;
 
@@ -117,7 +118,6 @@ export function useInfinitePurchases(
       });
   }, [page.nextCursor, pageSize, phase, router, viewer, window]);
 
-  // 画面を離れても state は残り得る。取得中のまま残すと、戻ったときに続きを取りに行けない。
   useEffect(
     () => () => {
       abortRef.current?.abort();

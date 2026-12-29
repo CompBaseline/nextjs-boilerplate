@@ -57,6 +57,7 @@ export function useInfiniteProducts(
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
+  /** 続きを 1 ページ分取りに行く。取得中と、続きが無いときは何もしない。 */
   const loadMore = useCallback(() => {
     const cursor = page.nextCursor;
 
@@ -72,8 +73,6 @@ export function useInfiniteProducts(
 
     const params = toProductListSearchParams(query);
 
-    // 件数を明示する。条件から落としてあるので、渡さないと契約の既定値になり、初回と
-    // 2 ページ目以降で 1 度に増える量が変わる。
     params.set(COUNT_KEY, String(PRODUCT_PAGE_SIZE));
     params.set(CURSOR_KEY, cursor);
 
@@ -93,7 +92,6 @@ export function useInfiniteProducts(
       });
   }, [page.nextCursor, phase, query]);
 
-  // 画面を離れても state は残り得る。取得中のまま残すと、戻ったときに続きを取りに行けない。
   useEffect(
     () => () => {
       abortRef.current?.abort();
