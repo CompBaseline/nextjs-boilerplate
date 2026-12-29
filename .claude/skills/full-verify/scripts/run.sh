@@ -43,15 +43,19 @@ READONLY_TOOLS="Read Grep Glob"
 # ---- 引数パース -------------------------------------------------------------
 while [ $# -gt 0 ]; do
   case "$1" in
-    --effort)        EFFORT="${2:-}"; shift 2 ;;
-    --module-depth)  MODULE_DEPTH="${2:-}"; shift 2 ;;
-    --parallel)      PARALLEL="${2:-}"; shift 2 ;;
-    --timeout)       TIMEOUT_MIN="${2:-}"; shift 2 ;;
-    --granularity)   GRANULARITY="${2:-}"; shift 2 ;;
+    --effort|--module-depth|--parallel|--timeout|--granularity|--exclude-ext|--out|--exclude-path)
+      [ $# -ge 2 ] || { echo "$1 には値が要ります" >&2; exit 2; } ;;
+  esac
+  case "$1" in
+    --effort)        EFFORT="$2"; shift 2 ;;
+    --module-depth)  MODULE_DEPTH="$2"; shift 2 ;;
+    --parallel)      PARALLEL="$2"; shift 2 ;;
+    --timeout)       TIMEOUT_MIN="$2"; shift 2 ;;
+    --granularity)   GRANULARITY="$2"; shift 2 ;;
     --include-tests) INCLUDE_TESTS=1; shift ;;
-    --exclude-ext)   EXCLUDE_EXT="${2:-}"; shift 2 ;;
-    --out)           OUT_OVERRIDE="${2:-}"; shift 2 ;;
-    --exclude-path)  EXCLUDE_PATH="${2:-}"; shift 2 ;;
+    --exclude-ext)   EXCLUDE_EXT="$2"; shift 2 ;;
+    --out)           OUT_OVERRIDE="$2"; shift 2 ;;
+    --exclude-path)  EXCLUDE_PATH="$2"; shift 2 ;;
     --no-index)      NO_INDEX=1; shift ;;
     --detect-only)   DETECT_ONLY=1; shift ;;
     -h|--help)
@@ -205,9 +209,9 @@ enumerate_modules() {
     js)
       # workspaces / 複数 package.json
       local pkgs
-      pkgs="$(find "$SRC" -name package.json -not -path '*/node_modules/*' 2>/dev/null)"
+      pkgs="$(sed "s|^$REPO_ROOT/||" "$STRUCT/files.txt" | grep '/package\.json$')"
       if [ "$(echo "$pkgs" | grep -c .)" -gt 1 ]; then
-        while IFS= read -r m; do [ -n "$m" ] && add_module "$(dirname "$m")"; done <<< "$pkgs"
+        while IFS= read -r m; do [ -n "$m" ] && add_module "$REPO_ROOT/$(dirname "$m")"; done <<< "$pkgs"
         return
       fi
       ;;
@@ -352,7 +356,7 @@ fi
 # 進行記録と結果のファイル名で同じ ID を使えるよう、ユニットのパスとの対応を保存する。
 : > "$STRUCT/modules.txt"
 mod_id() { # $1=path(file or dir) -> 安全な id
-  local rel="${1#"$REPO_ROOT"/}"; rel="${rel#"$SRC"/}"
+  local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
   echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#root#'
 }
 for d in "${MODULES[@]}"; do
@@ -710,10 +714,10 @@ if [ "$PARALLEL" -gt 1 ]; then
   # 並列ワーカーによる進行記録の競合を避けるため、各ユニットでは更新しない。
   export -f process_module run_one mod_id render log have cb_on_fail cb_reset
   export OUT STRUCT REPO_ROOT SRC PROMPTS EFFORT READONLY_TOOLS TIMEOUT_MIN MAX_TURNS \
-         BASIS STOP_FLAG PARALLEL LIMIT_WAIT ARCH_DOC \
+         BASIS STOP_FLAG PARALLEL LIMIT_WAIT ARCH_DOC OUTREL \
          LIMIT_RE CB_FILE CB_FAST_SECS CB_THRESHOLD
   printf '%s\n' "${MODULES[@]}" \
-    | xargs -I{} -P "$PARALLEL" bash -c 'process_module "$@"' _ {}
+    | xargs -I{} -P "$PARALLEL" bash -uc 'process_module "$@"' _ {}
   write_progress
   if [ -f "$STOP_FLAG" ]; then
     log "並列実行は上限/CB で停止。tmp/reviews/ から再開可能（未完了ユニットのみ再投入で継続）。"
