@@ -14,7 +14,7 @@ import {
  * @returns 例外の文言。どちらも投げていない story では空。
  * @throws channel から記録を読めない場合。空を返すと、失敗した story が検査を通ってしまう。
  */
-export async function readStoryFailures(page: Pick<Page, "evaluate">): Promise<string[]> {
+export function readStoryFailures(page: Pick<Page, "evaluate">): Promise<string[]> {
   return page.evaluate(
     (events) => {
       const channel = (
@@ -26,7 +26,7 @@ export async function readStoryFailures(page: Pick<Page, "evaluate">): Promise<s
       ).__STORYBOOK_ADDONS_CHANNEL__;
 
       if (typeof channel?.last !== "function") {
-        throw new Error(
+        throw new TypeError(
           "Storybook の channel から story の例外を読めません。Storybook の版が上がって形が変わって" +
             "いないか確かめてください。",
         );
