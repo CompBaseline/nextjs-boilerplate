@@ -260,6 +260,51 @@ describe("MessageScroller", () => {
     expect(viewport.scrollTop).toBe(CONTENT_HEIGHT - 120);
   });
 
+  it("上を読んでいるときに枠が末尾まで広がっても追従を戻さず、縮め直した位置を保つ", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 300);
+
+    resizeViewport(viewport, 750);
+
+    expect(viewport.scrollTop).toBe(250);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    act(() => resizeViewport(viewport, VIEWPORT_HEIGHT));
+
+    expect(viewport.scrollTop).toBe(250);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("寸法の丸めより末尾が下に見えていても、上へ動かせば追従を外す", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    metricsOf(viewport).scrollHeight += 0.9;
+    scrollTo(viewport, maxScrollTop(viewport));
+    metricsOf(viewport).scrollHeight -= 0.9;
+
+    scrollTo(viewport, 0);
+    growContent(viewport, 500);
+
+    expect(viewport.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("枠が広がって位置が詰められた直後に内容が増えても追従が続く", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    const current = metricsOf(viewport);
+    current.clientHeight = 400;
+    current.scrollTop = maxScrollTop(viewport);
+    current.scrollHeight += 100;
+
+    fireEvent.scroll(viewport);
+    act(() => notifyResize(screen.getByRole("log")));
+
+    expect(viewport.scrollTop).toBe(CONTENT_HEIGHT + 100 - 400);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+  });
+
   it("autoFollow を切ったまま枠が縮むと、位置を保って末尾へ戻す操作を出す", () => {
     render(<Fixture autoFollow={false} />);
     const viewport = getViewport();
