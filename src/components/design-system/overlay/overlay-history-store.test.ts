@@ -969,6 +969,18 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.href).toBe(`${window.location.origin}/list`);
   });
 
+  it("移った先が、描き終えたと知らせる前に開いた面には、移る前の画面で書いた URL を付けない", async () => {
+    const store = start();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    window.history.pushState({ router: "/items" }, "", "/items");
+
+    store.show(closing(store));
+    await settled();
+    tab.press(-1);
+
+    expect(window.location.href).toBe(`${window.location.origin}/items`);
+  });
+
   it("進めすぎた分を戻した先でも、その組の最後の URL に揃える", async () => {
     const store = start();
     const pushed = await navigateWhileAdvancing(store, "replace");

@@ -283,8 +283,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     window.history.pushState(stateWith({ pair, step: 1 }), "");
     settleAt({ pair, step: 1 });
 
-    // 着いた先がまだ描かれていなければ、URL はこの後で変わり得る。
-    if (!isAway) {
+    // いま居る所がまだ描かれていなければ、最後に書いた URL は、前の画面のものである。
+    if (!isAway && isOnScreen()) {
       remember(pair, currentUrl());
     }
   }
