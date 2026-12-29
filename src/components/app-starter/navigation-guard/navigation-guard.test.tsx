@@ -9,15 +9,17 @@ import { axe } from "vitest-axe";
 import { NavigationGuard } from "./navigation-guard";
 
 const push = vi.fn();
+const replace = vi.fn();
 
 function preventDefault(event: { preventDefault: () => void }) {
   event.preventDefault();
 }
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 
 beforeEach(() => {
   push.mockClear();
+  replace.mockClear();
 });
 
 function GuardFixture({ when = true }: { when?: boolean }) {
@@ -42,16 +44,17 @@ describe("NavigationGuard", () => {
     await userEvent.click(screen.getByRole("link", { name: "設定" }));
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
-  it("続行すると遷移する", async () => {
+  it("続行すると、確認が積んだ履歴を置き換えて移る", async () => {
     render(<GuardFixture />);
     await userEvent.click(screen.getByRole("link", { name: "設定" }));
 
     await userEvent.click(screen.getByRole("button", { name: "移動する" }));
 
-    expect(push).toHaveBeenCalledWith("/settings");
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/settings");
+    expect(push).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -61,7 +64,7 @@ describe("NavigationGuard", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "留まる" }));
 
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -71,6 +74,18 @@ describe("NavigationGuard", () => {
     link.focus();
     await userEvent.click(link);
 
+    await userEvent.click(screen.getByRole("button", { name: "留まる" }));
+
+    await waitFor(() => expect(link).toHaveFocus());
+  });
+
+  it("focus を持たない link を押しても、留まるとその link へ focus が戻る", async () => {
+    render(<GuardFixture />);
+    const link = screen.getByRole("link", { name: "設定" });
+
+    // Safari は link を押しても focus を移さない。その並びを組み立てる。
+    fireEvent.click(link);
+    expect(link).not.toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "留まる" }));
 
     await waitFor(() => expect(link).toHaveFocus());
@@ -108,18 +123,21 @@ describe("NavigationGuard", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("修飾キーつきの click は別タブで開く操作なので対象にしない", async () => {
-    render(<GuardFixture />);
+  it.each(["Meta", "Control", "Shift", "Alt"])(
+    "%s を押しながらの click は、ブラウザの別の操作なので対象にしない",
+    async (key) => {
+      render(<GuardFixture />);
 
-    // 修飾キーの押下状態は同じ instance の中でしか続かない。
-    const user = userEvent.setup();
+      // 修飾キーの押下状態は同じ instance の中でしか続かない。
+      const user = userEvent.setup();
 
-    await user.keyboard("{Meta>}");
-    await user.click(screen.getByRole("link", { name: "設定" }));
-    await user.keyboard("{/Meta}");
+      await user.keyboard(`{${key}>}`);
+      await user.click(screen.getByRole("link", { name: "設定" }));
+      await user.keyboard(`{/${key}}`);
 
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  });
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    },
+  );
 
   it("現在地と同じ URL への link は遷移が起きないので対象にしない", async () => {
     render(
@@ -145,17 +163,17 @@ describe("NavigationGuard", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("別のページへの link は hash を残して遷移する", async () => {
+  it("別のページへの link は、検索条件と hash を残して遷移する", async () => {
     render(
       <NavigationGuard when>
-        <Link href="/settings#profile">プロフィール設定</Link>
+        <Link href="/settings?tab=profile#name">プロフィール設定</Link>
       </NavigationGuard>,
     );
     await userEvent.click(screen.getByRole("link", { name: "プロフィール設定" }));
 
     await userEvent.click(screen.getByRole("button", { name: "移動する" }));
 
-    expect(push).toHaveBeenCalledWith("/settings#profile");
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/settings?tab=profile#name");
   });
 
   it("link 以外の場所の click は傍受しない", async () => {

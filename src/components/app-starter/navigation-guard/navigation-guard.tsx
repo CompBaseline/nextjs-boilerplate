@@ -167,7 +167,7 @@ export function NavigationGuard({
   /** 確認を閉じ、止めていた遷移先へ進む。 */
   const leave = useCallback(() => {
     setOpen(false);
-    router.push(pendingHref);
+    router.replace(pendingHref);
   }, [pendingHref, router]);
 
   return (
