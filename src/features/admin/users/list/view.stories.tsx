@@ -16,7 +16,7 @@ import { failedActionState, idleActionState, succeededActionState } from "@/mode
 import { toPageLinks } from "../../page-window";
 import { ADMIN_DASHBOARD_PATH, ADMIN_PRODUCT_LIST_PATH, ADMIN_USER_LIST_PATH } from "../../paths";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
-import { WITHDRAW_CONFLICT_MESSAGE } from "./form-state";
+import { WITHDRAW_CONFLICT_MESSAGE, type WithdrawUserAction } from "./form-state";
 import { ADMIN_USER_ROWS, LONG_NAME_USER_ROW, WITHDRAWN_USER_ROWS } from "./list.fixture";
 import { toUserListHref, USER_SCOPE } from "./query";
 import type { AdminUserRow } from "./row";
@@ -37,13 +37,11 @@ const succeeding = (name: string) => () =>
   Promise.resolve(succeededActionState<{ readonly name: string }>({ name }));
 
 /** 退会が拒まれた状態を作る。 */
-const rejecting = (formError: string, kind?: ErrorKind) => () =>
-  Promise.resolve(
-    failedActionState<{ readonly name: string }>({
-      formError,
-      ...(kind === undefined ? {} : { kind }),
-    }),
-  );
+const rejecting: WithdrawUserAction = () =>
+  Promise.resolve({
+    ...failedActionState({ formError: WITHDRAW_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+    target: { id: ADMIN_USER_ROWS[0]?.id ?? "", name: "山田 太郎" },
+  });
 
 /** route と同じ器で包む。`admin/layout.tsx` の shell と `page.tsx` の見出しを再現する。 */
 function withPageFrame(Story: () => React.ReactElement) {
@@ -85,7 +83,7 @@ function list({
   items?: readonly AdminUserRow[];
   page?: number;
   pageCount?: number;
-  withdrawAction?: () => Promise<ReturnType<typeof idleActionState<{ readonly name: string }>>>;
+  withdrawAction?: WithdrawUserAction;
 } = {}) {
   return (
     <WithdrawableUserList
@@ -237,7 +235,7 @@ export const Withdrawn: Story = {
 export const WithdrawConflicted: Story = {
   args: {
     children: list({
-      withdrawAction: rejecting(`山田 太郎 は${WITHDRAW_CONFLICT_MESSAGE}`, ErrorKind.CONFLICT),
+      withdrawAction: rejecting,
     }),
   },
   globals: { viewport: { value: "desktop", isRotated: false } },
@@ -245,7 +243,7 @@ export const WithdrawConflicted: Story = {
     await openWithdrawDialog(canvasElement, "山田 太郎");
     await submitWithdraw();
     const canvas = within(canvasElement);
-    await canvas.findByText(`山田 太郎 は${WITHDRAW_CONFLICT_MESSAGE}`);
+    await canvas.findByText("山田 太郎 を退会させられませんでした");
     canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
   },
 };

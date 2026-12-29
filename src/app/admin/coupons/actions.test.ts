@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppError } from "@/errors/app-error";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { ADMIN_BULK_ISSUE_PATH } from "@/features/admin/paths";
@@ -22,6 +23,12 @@ const { bulkIssueCoupons, identifyPerson, redirect, unstable_rethrow, verifySess
   }),
 );
 
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
+}));
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson, verifySession }));
 vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
@@ -43,7 +50,7 @@ import {
   SCREEN,
   SIGNED_IN,
 } from "@/adapters/server/submission-record/recorded-send.fixture";
-import { reserve } from "@/adapters/server/submission-record/submission-record";
+import { readView, reserve } from "@/adapters/server/submission-record/submission-record";
 import { COUPON_BULK_ISSUE } from "@/app/recorded-submission";
 
 import { endBulkIssueAction, reserveBulkIssueAction, sendBulkIssueAction } from "./actions";
@@ -253,6 +260,10 @@ describe("sendBulkIssueAction", () => {
       await sendBulkIssueAction({ ...SCREEN, ref: reserved.ref, attempt: reserved.attempt }),
     ).toMatchObject({ status: "failed", view: { state: "none" } });
     expect(bulkIssueCoupons).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "bulk",
+      cause: "Error: 記録した内容を読めません",
+    });
   });
 
   it("発行 API が未認証を返したときもログインへ移す", async () => {
@@ -344,6 +355,66 @@ describe("sendBulkIssueAction", () => {
     expect(await issue(form())).toMatchObject({
       status: "error",
       kind: ErrorKind.UNAVAILABLE,
+    });
+  });
+
+  it("送る前に止まった最初の一括発行は、分類を付けずに理由を返し、記録を残さない", async () => {
+    bulkIssueCoupons.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await reply(form())).toMatchObject({
+      status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message, kind: undefined },
+      view: { state: "none" },
+    });
+  });
+
+  it.each([
+    { when: "送る前", reports: [], left: "none" },
+    { when: "送った後", reports: ["sent"], left: "sent" },
+  ] as const)(
+    "一括発行を$whenに Next.js の制御の例外を受けたら、失敗にせずそのまま投げ、送ったものだけを記録に残す",
+    async ({ reports, left }) => {
+      const control = new Error("NEXT_REDIRECT:/elsewhere");
+      bulkIssueCoupons.mockImplementation(answering(control, ...reports));
+
+      await expect(reply(form())).rejects.toBe(control);
+      expect(warn).not.toHaveBeenCalled();
+      expect(await readView(COUPON_BULK_ISSUE)).toMatchObject({ view: { state: left } });
+    },
+  );
+
+  it("送る前に止まった一括発行は、原因をログに残す", async () => {
+    const cause = new Error("接続できません");
+    bulkIssueCoupons.mockImplementation(
+      answering(createAppError(ErrorKind.UNAVAILABLE, { cause })),
+    );
+
+    await reply(form());
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "bulk",
+      cause: "Error: 接続できません",
+    });
+  });
+
+  it("送って断られた一括発行は、送る前の失敗としてログに残さない", async () => {
+    bulkIssueCoupons.mockImplementation(
+      answering(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    await reply(form());
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない一括発行の送り直しが送る前に止まったら、分類と記録を残す", async () => {
+    const ref = await leaveOpen();
+    bulkIssueCoupons.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await reply({ ref })).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.UNAVAILABLE },
+      view: { state: "sent", ref },
     });
   });
 });

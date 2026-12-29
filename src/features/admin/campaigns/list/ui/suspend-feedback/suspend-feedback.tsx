@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { withPartSpan } from "@/observability/render-span";
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import type { SuspendCampaignState } from "../../form-state";
 
 /** `SuspendFeedback` の props。 */
@@ -38,7 +38,9 @@ export const SuspendFeedback = withPartSpan(
     if (state.status === "error" && state.formError !== null) {
       return (
         <Alert variant="destructive">
-          <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "配布を停止できませんでした"}</AlertTitle>
+          <AlertTitle>
+            {submissionFailureTitle(outcomeOpen, "配布を停止できませんでした")}
+          </AlertTitle>
           <AlertDescription className="break-all">{state.formError}</AlertDescription>
         </Alert>
       );

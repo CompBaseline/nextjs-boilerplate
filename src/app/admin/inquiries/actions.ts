@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { postInquiryReply } from "@/adapters/server/api/inquiries";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { isUnauthenticated } from "@/errors/app-error";
 import { REPLY_BODY_FIELD } from "@/features/admin/inquiries/form-names";
 import type { AdminInquiryReplyState } from "@/features/admin/inquiries/form-state";
@@ -44,7 +46,7 @@ export async function replyInquiryAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return unsentFailureState("inquiry.reply", error);
   }
 
   const parsed = parseAdminInquiryReplyForm(formData);
@@ -55,10 +57,22 @@ export async function replyInquiryAction(
       : failedActionState({ fieldErrors: { [REPLY_BODY_FIELD]: [parsed.bodyError] } });
   }
 
+  const submission = createSubmissionTally();
+
   try {
-    await postInquiryReply(viewer, parsed.inquiryId, parsed.body, parsed.idempotencyKey);
+    await postInquiryReply(
+      viewer,
+      parsed.inquiryId,
+      parsed.body,
+      parsed.idempotencyKey,
+      submission.onAttempt,
+    );
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_INQUIRY_LIST_PATH));
+
+    if (submission.conclusion === "unsent") return unsentFailureState("inquiry.reply", error);
 
     return actionStateFromError(error);
   }

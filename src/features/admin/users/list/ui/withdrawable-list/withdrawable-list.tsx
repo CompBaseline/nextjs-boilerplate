@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 
+import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 
 import { useConfirmationTarget } from "../../../../use-confirmation-target";
 import { useRowActionState } from "../../../../use-row-action-state";
@@ -40,6 +42,7 @@ export function WithdrawableUserList({
   pagination,
   withdrawAction,
 }: WithdrawableUserListProps) {
+  const viewer = useViewerValue();
   const [answer, formAction] = useRowActionState<WithdrawUserState>(
     withdrawAction,
     idleActionState(),
@@ -50,9 +53,13 @@ export function WithdrawableUserList({
     (current) => current.id === answer.row,
   );
 
+  const { result } = answer;
+  const isOutcomeOpen =
+    result.target != null && hasOpenSubmission(result, viewer, result.target.id);
+
   return (
     <div className="space-y-4">
-      <WithdrawFeedback state={answer.result} />
+      <WithdrawFeedback isOutcomeOpen={isOutcomeOpen} state={result} />
       <AdminUserTable items={items} onWithdraw={confirm} pagination={pagination} />
       <UserWithdrawDialog formAction={formAction} onDismiss={dismiss} target={target} />
     </div>

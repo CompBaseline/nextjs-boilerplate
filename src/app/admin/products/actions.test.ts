@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -7,9 +8,15 @@ import {
   DISCONTINUE_CONFLICT_MESSAGE,
   DISCONTINUE_TARGET_LOST_MESSAGE,
 } from "@/features/admin/products/discontinue/form-state";
-import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "@/features/admin/products/form-state";
+import {
+  PRODUCT_DRAFT_OPEN_MESSAGE,
+  PRODUCT_DRAFT_TARGET,
+  PRODUCT_VERSION_CONFLICT_MESSAGE,
+} from "@/features/admin/products/form-state";
+import { STOCK_OPEN_MESSAGE } from "@/features/admin/products/stock/form-state";
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { SESSION_ROLE } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -25,6 +32,7 @@ const {
   updateProduct,
   uploadProductImage,
   verifySession,
+  warn,
 } = vi.hoisted(() => ({
   assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   adjustProductStock: vi.fn(),
@@ -42,6 +50,12 @@ const {
   updateProduct: vi.fn(),
   uploadProductImage: vi.fn(),
   verifySession: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
@@ -223,6 +237,7 @@ describe("createProductAction", () => {
     expect(createProduct).toHaveBeenCalledExactlyOnceWith(
       SCREEN_PERSON,
       expect.objectContaining({ name: "ワイヤレスイヤホン" }),
+      expect.any(Function),
     );
   });
 
@@ -257,7 +272,9 @@ describe("createProductAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、作成画面へ戻る入り直しへ送る", async () => {
-    createProduct.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    createProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(createProductAction(idleActionState(), productForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/products/new")}`,
@@ -266,11 +283,100 @@ describe("createProductAction", () => {
   });
 
   it("作れなかったことを分類済みの結果として返す", async () => {
-    createProduct.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
+    createProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
 
     const state = await createProductAction(idleActionState(), productForm());
 
     expect(state.status).toBe("error");
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    createProduct.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await createProductAction(idleActionState(), productForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_DRAFT_TARGET)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    createProduct.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await createProductAction(idleActionState(), productForm());
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_DRAFT_TARGET)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    createProduct
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await createProductAction(idleActionState(), productForm());
+    const state = await createProductAction(open, productForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_DRAFT_TARGET)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る間に、次が送る前に止まっても、先に確かめる文を返す", async () => {
+    createProduct
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const open = await createProductAction(idleActionState(), productForm());
+    const state = await createProductAction(open, productForm());
+
+    expect(state).toMatchObject({ status: "error", formError: PRODUCT_DRAFT_OPEN_MESSAGE });
+  });
+
+  it("結果の分からない送信が残る間に入力の誤りで止めたら、項目の誤りだけを返し、記録を残す", async () => {
+    createProduct.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const open = await createProductAction(idleActionState(), productForm());
+    const state = await createProductAction(open, productForm({ name: "" }));
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: null,
+      fieldErrors: { name: expect.any(Array) },
+    });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_DRAFT_TARGET)).toBe(true);
+    expect(createProduct).toHaveBeenCalledOnce();
+  });
+
+  it("応答の届かない送信では、確かめてから送り直す文を分類とともに返す", async () => {
+    createProduct.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await createProductAction(idleActionState(), productForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: PRODUCT_DRAFT_OPEN_MESSAGE,
+      kind: ErrorKind.UNAVAILABLE,
+    });
+  });
+
+  it("断られた送信では、分類ごとの既定の文を返す", async () => {
+    createProduct.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    const state = await createProductAction(idleActionState(), productForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+    });
   });
 });
 
@@ -292,6 +398,7 @@ describe("updateProductAction", () => {
       SCREEN_PERSON,
       PRODUCT_ID,
       expect.objectContaining({ version: 4 }),
+      expect.any(Function),
     );
   });
 
@@ -339,7 +446,9 @@ describe("updateProductAction", () => {
   });
 
   it("版が食い違ったときは、読み込み直せば解けるものとして伝える", async () => {
-    updateProduct.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    updateProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await updateProductAction(idleActionState(), productForm());
 
@@ -347,7 +456,9 @@ describe("updateProductAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、一覧へ戻る入り直しへ送る", async () => {
-    updateProduct.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    updateProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(updateProductAction(idleActionState(), productForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/products")}`,
@@ -356,7 +467,7 @@ describe("updateProductAction", () => {
   });
 
   it("版の食い違い以外は、分類ごとの文言で返す", async () => {
-    updateProduct.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    updateProduct.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await updateProductAction(idleActionState(), productForm());
 
@@ -372,6 +483,42 @@ describe("updateProductAction", () => {
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
     expect(updateProduct).not.toHaveBeenCalled();
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    updateProduct.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await updateProductAction(idleActionState(), productForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    updateProduct.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await updateProductAction(idleActionState(), productForm());
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    updateProduct
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await updateProductAction(idleActionState(), productForm());
+    const state = await updateProductAction(open, productForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(true);
   });
 });
 
@@ -400,7 +547,12 @@ describe("adjustProductStockAction", () => {
       "NEXT_REDIRECT:/admin/products",
     );
 
-    expect(adjustProductStock).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID, 50);
+    expect(adjustProductStock).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      PRODUCT_ID,
+      50,
+      expect.any(Function),
+    );
   });
 
   it("差し引きを負の増減量として送る", async () => {
@@ -408,7 +560,12 @@ describe("adjustProductStockAction", () => {
       adjustProductStockAction(idleActionState(), stockForm({ direction: "deduct" })),
     ).rejects.toThrow("NEXT_REDIRECT:/admin/products");
 
-    expect(adjustProductStock).toHaveBeenCalledWith(SCREEN_PERSON, PRODUCT_ID, -50);
+    expect(adjustProductStock).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      PRODUCT_ID,
+      -50,
+      expect.any(Function),
+    );
   });
 
   it("成立したら一覧へ送る", async () => {
@@ -458,7 +615,9 @@ describe("adjustProductStockAction", () => {
   });
 
   it("並行して動かされて拒まれたら、その分類のまま返す", async () => {
-    adjustProductStock.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    adjustProductStock.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await adjustProductStockAction(idleActionState(), stockForm());
 
@@ -466,7 +625,9 @@ describe("adjustProductStockAction", () => {
   });
 
   it("増減後の在庫が範囲を外れて拒まれたら、量の欄あての文言を返す", async () => {
-    adjustProductStock.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
+    adjustProductStock.mockImplementation(
+      attempting(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
 
     const state = await adjustProductStockAction(idleActionState(), stockForm());
 
@@ -479,7 +640,9 @@ describe("adjustProductStockAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、一覧へ戻る入り直しへ送る", async () => {
-    adjustProductStock.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    adjustProductStock.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(adjustProductStockAction(idleActionState(), stockForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/products")}`,
@@ -488,11 +651,106 @@ describe("adjustProductStockAction", () => {
   });
 
   it("一時的に受け付けられないときは、時間を空ける旨の分類で返す", async () => {
-    adjustProductStock.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    adjustProductStock.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
 
     const state = await adjustProductStockAction(idleActionState(), stockForm());
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.UNAVAILABLE });
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    adjustProductStock.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    const state = await adjustProductStockAction(idleActionState(), stockForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    adjustProductStock.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await adjustProductStockAction(idleActionState(), stockForm());
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    adjustProductStock
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await adjustProductStockAction(idleActionState(), stockForm());
+    const state = await adjustProductStockAction(open, stockForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る間に、次が送る前に止まっても、先に確かめる文を返す", async () => {
+    adjustProductStock
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const open = await adjustProductStockAction(idleActionState(), stockForm());
+    const state = await adjustProductStockAction(open, stockForm());
+
+    expect(state).toMatchObject({ status: "error", formError: STOCK_OPEN_MESSAGE });
+  });
+
+  it("結果の分からない送信が残る間に入力の誤りで止めたら、項目の誤りだけを返し、記録を残す", async () => {
+    adjustProductStock.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    const open = await adjustProductStockAction(idleActionState(), stockForm());
+    const state = await adjustProductStockAction(open, stockForm({ quantity: "" }));
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: null,
+      fieldErrors: { quantity: expect.any(Array) },
+    });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PRODUCT_ID)).toBe(true);
+    expect(adjustProductStock).toHaveBeenCalledOnce();
+  });
+
+  it("応答の届かない送信では、確かめてから送り直す文を分類とともに返す", async () => {
+    adjustProductStock.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    const state = await adjustProductStockAction(idleActionState(), stockForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: STOCK_OPEN_MESSAGE,
+      kind: ErrorKind.UNAVAILABLE,
+    });
+  });
+
+  it("断られた送信では、分類ごとの既定の文を返す", async () => {
+    adjustProductStock.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    const state = await adjustProductStockAction(idleActionState(), stockForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+    });
   });
 });
 
@@ -540,6 +798,7 @@ describe("discontinueProductAction", () => {
       PRODUCT_ID,
       { couponDiscountRate: "0.125", couponValidityDays: 30 },
       IDEMPOTENCY_KEY,
+      expect.any(Function),
     );
   });
 
@@ -575,7 +834,11 @@ describe("discontinueProductAction", () => {
 
     const state = await discontinueProductAction(idleActionState(), discontinueForm());
 
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+      kind: undefined,
+    });
     expect(discontinueProduct).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -610,7 +873,9 @@ describe("discontinueProductAction", () => {
   });
 
   it("進行中の購入が残って拒まれたら、この画面でしか言えない文言で返し、画面を取り直させる", async () => {
-    discontinueProduct.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    discontinueProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await discontinueProductAction(idleActionState(), discontinueForm());
 
@@ -623,10 +888,14 @@ describe("discontinueProductAction", () => {
   });
 
   it("接続先が条件の項目を名指しして拒んだら、その欄あてに返し、全体の文言は出さない", async () => {
-    discontinueProduct.mockRejectedValue(
-      createAppError(ErrorKind.VALIDATION, {
-        cause: withErrorDetails(new Error("拒否"), ["couponDiscountRate"]),
-      }),
+    discontinueProduct.mockImplementation(
+      attempting(
+        createAppError(ErrorKind.VALIDATION, {
+          cause: withErrorDetails(new Error("拒否"), ["couponDiscountRate"]),
+        }),
+        "sent",
+        "refused",
+      ),
     );
 
     const state = await discontinueProductAction(idleActionState(), discontinueForm());
@@ -643,7 +912,9 @@ describe("discontinueProductAction", () => {
   });
 
   it("名指しの無い検証の失敗は、分類の既定の文言で返す", async () => {
-    discontinueProduct.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
+    discontinueProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.VALIDATION), "sent", "refused"),
+    );
 
     const state = await discontinueProductAction(idleActionState(), discontinueForm());
 
@@ -656,7 +927,9 @@ describe("discontinueProductAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、取り直させずに一覧へ戻る入り直しへ送る", async () => {
-    discontinueProduct.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    discontinueProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(discontinueProductAction(idleActionState(), discontinueForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/products")}`,
@@ -666,7 +939,9 @@ describe("discontinueProductAction", () => {
   });
 
   it("一時的に受け付けられないときは、取り直させずに分類のまま返す", async () => {
-    discontinueProduct.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    discontinueProduct.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
 
     const state = await discontinueProductAction(idleActionState(), discontinueForm());
 
@@ -676,5 +951,18 @@ describe("discontinueProductAction", () => {
       kind: ErrorKind.UNAVAILABLE,
     });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
+    discontinueProduct.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const state = await discontinueProductAction(idleActionState(), discontinueForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: undefined,
+    });
+    expect(warn).toHaveBeenCalledOnce();
   });
 });

@@ -9,6 +9,12 @@ import {
   updateProduct,
   uploadProductImage,
 } from "@/adapters/server/api/products";
+import type { AttemptObserver } from "@/adapters/server/http/request";
+import {
+  createSubmissionTally,
+  type SubmissionTally,
+} from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { MAX_UPLOAD_BYTES } from "@/config/http/http.client";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -28,12 +34,18 @@ import type {
   ProductFormState,
   ProductImageUploadState,
 } from "@/features/admin/products/form-state";
-import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "@/features/admin/products/form-state";
+import {
+  PRODUCT_DRAFT_OPEN_MESSAGE,
+  PRODUCT_DRAFT_TARGET,
+  PRODUCT_VERSION_CONFLICT_MESSAGE,
+} from "@/features/admin/products/form-state";
 import {
   parseProductDraftForm,
   parseProductEditForm,
 } from "@/features/admin/products/parse-product-form";
+import { STOCK_FORM_NAMES } from "@/features/admin/products/stock/form-names";
 import {
+  STOCK_OPEN_MESSAGE,
   STOCK_OUT_OF_RANGE_MESSAGE,
   type StockFormState,
 } from "@/features/admin/products/stock/form-state";
@@ -44,6 +56,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { askToCheckFirst, carryOpenSubmissions } from "@/model/open-submission";
 import { type ProductDiscontinueResult, toProductId } from "@/model/product/product";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
@@ -115,13 +128,34 @@ export async function uploadProductImageAction(
  * @remarks
  * 成立したら一覧へ送ります（`docs/spec/route/admin/products/new/page.function.md#on-success-go-to-the-list`）。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 新規作成フォームの送信内容。
  * @returns 送信結果を表す action state。成立時は一覧へ redirect するため戻らない。
  */
 export async function createProductAction(
-  _previous: ProductFormState,
+  previous: ProductFormState,
   formData: FormData,
+): Promise<ProductFormState> {
+  const submission = createSubmissionTally();
+  const state = await createDraft(formData, submission);
+
+  const carried = carryOpenSubmissions(previous, state, formData, [
+    { target: PRODUCT_DRAFT_TARGET, conclusion: submission.conclusion },
+  ]);
+
+  return askToCheckFirst(carried, formData, PRODUCT_DRAFT_TARGET, PRODUCT_DRAFT_OPEN_MESSAGE);
+}
+
+/**
+ * 送信内容を確かめ、商品を作る。
+ *
+ * @param formData - 送信内容
+ * @param submission - この送信の集計
+ * @returns 失敗の状態。成立時は一覧へ redirect するため戻らない
+ */
+async function createDraft(
+  formData: FormData,
+  submission: SubmissionTally,
 ): Promise<ProductFormState> {
   const viewer = readViewerField(formData);
 
@@ -140,11 +174,16 @@ export async function createProductAction(
   }
 
   try {
-    await createProduct(viewer, parsed.value);
+    await createProduct(viewer, parsed.value, submission.onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_NEW_PATH));
 
-    return actionStateFromError(error);
+    return actionStateFromError(
+      error,
+      submission.conclusion === "open" ? PRODUCT_DRAFT_OPEN_MESSAGE : undefined,
+    );
   }
 
   redirect(ADMIN_PRODUCT_LIST_PATH);
@@ -157,13 +196,32 @@ export async function createProductAction(
  * `409` にだけ専用の文言を当てます。カタログの既定文言は分類だけを伝えるもので、拒まれた理由が
  * 「読み込んでからの間に別の人が更新した」ことであるのは、この画面でしか言えません。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 編集フォームの送信内容。
  * @returns 送信結果を表す action state。成立時は一覧へ redirect するため戻らない。
  */
 export async function updateProductAction(
-  _previous: ProductFormState,
+  previous: ProductFormState,
   formData: FormData,
+): Promise<ProductFormState> {
+  const submission = createSubmissionTally();
+  const state = await updateEdited(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: readTarget(formData, "id"), conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容を確かめ、商品を更新する。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 失敗の状態。成立時は一覧へ redirect するため戻らない
+ */
+async function updateEdited(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<ProductFormState> {
   const viewer = readViewerField(formData);
 
@@ -190,8 +248,10 @@ export async function updateProductAction(
   }
 
   try {
-    await updateProduct(viewer, toProductId(id), parsed.value);
+    await updateProduct(viewer, toProductId(id), parsed.value, onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
@@ -214,13 +274,34 @@ export async function updateProductAction(
  * 送るのは増減量だけです。成立したら一覧へ送ります
  * （`docs/spec/route/admin/products/[id]/stock/page.function.md#on-success-go-to-the-list`）。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 在庫の増減を指定する送信内容。
  * @returns 送信結果を表す action state。成立時は一覧へ redirect するため戻らない。
  */
 export async function adjustProductStockAction(
-  _previous: StockFormState,
+  previous: StockFormState,
   formData: FormData,
+): Promise<StockFormState> {
+  const submission = createSubmissionTally();
+  const state = await adjustStock(formData, submission);
+  const target = readTarget(formData, STOCK_FORM_NAMES.productId);
+  const carried = carryOpenSubmissions(previous, state, formData, [
+    { target, conclusion: submission.conclusion },
+  ]);
+
+  return askToCheckFirst(carried, formData, target, STOCK_OPEN_MESSAGE);
+}
+
+/**
+ * 送信内容を確かめ、在庫を増減する。
+ *
+ * @param formData - 送信内容
+ * @param submission - この送信の集計
+ * @returns 失敗の状態。成立時は一覧へ redirect するため戻らない
+ */
+async function adjustStock(
+  formData: FormData,
+  submission: SubmissionTally,
 ): Promise<StockFormState> {
   const viewer = readViewerField(formData);
 
@@ -239,8 +320,10 @@ export async function adjustProductStockAction(
   }
 
   try {
-    await adjustProductStock(viewer, parsed.productId, parsed.delta);
+    await adjustProductStock(viewer, parsed.productId, parsed.delta, submission.onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 
     if (findAppError(error)?.kind === ErrorKind.VALIDATION) {
@@ -251,7 +334,10 @@ export async function adjustProductStockAction(
       });
     }
 
-    return actionStateFromError(error);
+    return actionStateFromError(
+      error,
+      submission.conclusion === "open" ? STOCK_OPEN_MESSAGE : undefined,
+    );
   }
 
   redirect(ADMIN_PRODUCT_LIST_PATH);
@@ -280,7 +366,7 @@ export async function discontinueProductAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return unsentFailureState("product.discontinue", error);
   }
 
   const parsed = parseDiscontinueForm(formData);
@@ -289,6 +375,7 @@ export async function discontinueProductAction(
     return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
   }
 
+  const submission = createSubmissionTally();
   let result: ProductDiscontinueResult;
 
   try {
@@ -297,9 +384,16 @@ export async function discontinueProductAction(
       parsed.productId,
       parsed.conditions,
       parsed.idempotencyKey,
+      submission.onAttempt,
     );
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
+
+    if (submission.conclusion === "unsent") {
+      return unsentFailureState("product.discontinue", error);
+    }
 
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
       refresh();
@@ -322,4 +416,17 @@ export async function discontinueProductAction(
   refresh();
 
   return succeededActionState(result);
+}
+
+/**
+ * 送信内容から、対象の識別子を読む。
+ *
+ * @param formData - 送信内容
+ * @param name - フォームの項目名
+ * @returns 識別子。読めなければ null
+ */
+function readTarget(formData: FormData, name: string): string | null {
+  const value = formData.get(name);
+
+  return typeof value === "string" && value !== "" ? value : null;
 }

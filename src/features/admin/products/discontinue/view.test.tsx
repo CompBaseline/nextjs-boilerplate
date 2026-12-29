@@ -429,6 +429,53 @@ describe("AdminProductDiscontinueView", () => {
     expect(new Set(keys).size).toBe(1);
   });
 
+  it("送る前に止まった送信のあとは、打ち直した条件を同じ鍵で送る", async () => {
+    const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));
+
+    action.mockResolvedValueOnce(failedActionState({ formError: "送れませんでした。" }));
+    renderView({ discontinueAction: action });
+
+    const dialog = await submit("10", "30");
+
+    await within(dialog).findByText("送れませんでした。");
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    await userEvent.clear(rateField());
+    await userEvent.clear(daysField());
+    await submit("20", "30");
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+
+    const [first, second] = action.mock.calls.map(([, sent]) => sent);
+
+    expect(first?.get("idempotencyKey")).toMatch(UUID);
+    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
+    expect(second?.get("couponDiscountRate")).toBe("20");
+  });
+
+  it("結果が定まらない失敗の送り直しが送る前に止まっても、条件を止めたまま、同じ鍵と条件で送り直させる", async () => {
+    const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));
+
+    action
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "混み合っています。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(failedActionState({ formError: "送れませんでした。" }));
+    renderView({ discontinueAction: action });
+
+    const dialog = await submit("10", "30");
+    const press = () => userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+
+    await within(dialog).findByText("混み合っています。");
+    await press();
+    await within(dialog).findByText("送れませんでした。");
+    await press();
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    const [first, , third] = action.mock.calls.map(([, sent]) => [...sent.entries()]);
+
+    expect(third).toEqual(first);
+    expect(first).toContainEqual(["couponDiscountRate", "10"]);
+  });
+
   it("条件を拒まれたあとは、打ち直した条件を別の鍵で送る", async () => {
     const message = "値引き率は受け付けられませんでした。入力し直してください。";
     const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));

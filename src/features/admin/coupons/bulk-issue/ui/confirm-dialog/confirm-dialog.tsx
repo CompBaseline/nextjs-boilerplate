@@ -16,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
 import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { BULK_ISSUE_CONFIRMED_VALUE, BULK_ISSUE_FORM_NAMES } from "../../form-state";
 import type { BulkIssueConfirmation } from "../../issue-summary";
 import { BULK_ISSUE_WORDS } from "../../submission-words";
@@ -107,7 +107,7 @@ export function BulkIssueConfirmDialog({
           {failures.length === 0 ? null : (
             <Alert variant="destructive">
               <AlertTitle>
-                {outcomeOpen ? OPEN_OUTCOME_TITLE : "一括発行できませんでした"}
+                {submissionFailureTitle(outcomeOpen, "一括発行できませんでした")}
               </AlertTitle>
               <AlertDescription>
                 {failures.map((failure) => (

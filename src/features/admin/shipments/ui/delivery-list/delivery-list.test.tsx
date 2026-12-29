@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { DELIVERY_CONFLICT_MESSAGE } from "../../form-state";
 import { SHIPPED_PURCHASES } from "../../shipments.fixture";
@@ -159,5 +160,49 @@ describe("DeliveryListCard", () => {
     expect(viewersToSend()).toEqual(
       Array.from({ length: SHIPPED_PURCHASES.length }, () => SCREEN_PERSON.reference),
     );
+  });
+
+  it.each([
+    { name: "今回送った注文の", sent: 0, title: "結果を確認できませんでした" },
+    { name: "別の注文の", sent: 1, title: "配達済みにできませんでした" },
+  ])("$name結果の分からない確認が残っていれば、見出しは「$title」", async ({ sent, title }) => {
+    deliverAction.mockResolvedValue({
+      ...withOpenSubmission(
+        failedActionState({ formError: "応答がありません。" }),
+        SHIPPED_PURCHASES[0]?.code ?? "",
+      ),
+      purchaseCode: SHIPPED_PURCHASES[sent]?.code,
+    });
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await userEvent.click(deliverActionAt(sent));
+
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("応答がありません。")).toBeVisible();
+  });
+
+  it("続けて送った 2 件の結果がまとめて届いても、先の注文の履歴を次の送信へ渡す", async () => {
+    const [first, second] = SHIPPED_PURCHASES.map(({ code }) => code);
+    const failed = failedActionState({ formError: "応答がありません。" });
+    const opened = { ...withOpenSubmission(failed, first ?? ""), purchaseCode: first };
+    deliverAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = () => resolve(opened);
+      }),
+    );
+    deliverAction.mockResolvedValueOnce({ ...opened, purchaseCode: second });
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await userEvent.click(deliverActionAt(0));
+    await userEvent.click(deliverActionAt(0));
+    await act(async () => settle());
+
+    await waitFor(() => expect(deliverAction).toHaveBeenCalledTimes(2));
+    expect(deliverAction.mock.calls[1]?.[0]).toBe(opened);
+    expect(await screen.findByText("配達済みにできませんでした")).toBeVisible();
   });
 });

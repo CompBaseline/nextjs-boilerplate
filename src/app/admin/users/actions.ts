@@ -5,6 +5,9 @@ import { z } from "zod";
 
 import { issueCoupon } from "@/adapters/server/api/coupons";
 import { getManagedUser, withdrawUser } from "@/adapters/server/api/users";
+import type { AttemptObserver } from "@/adapters/server/http/request";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { reportUnsentFailure } from "@/adapters/server/http/unsent-failure";
 import { reserve, sendRecorded } from "@/adapters/server/submission-record/submission-record";
 import {
   COUPON_ISSUE,
@@ -48,6 +51,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import type { CouponIssueDraft } from "@/model/coupon/coupon-issue-draft";
+import { carryOpenSubmissions } from "@/model/open-submission";
 import type {
   EndReply,
   ReserveReply,
@@ -59,6 +63,9 @@ import type {
 import { toUserId, type UserId } from "@/model/user/user";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin, refusalOf } from "../assert-admin";
+
+/** 退会させる利用者の識別子と呼び名。 */
+type WithdrawTarget = NonNullable<WithdrawUserState["target"]>;
 
 const INVALID_INPUT_MESSAGE =
   "入力内容を受け付けられませんでした。値引き・対象・期限の組み合わせを確認してください。";
@@ -72,13 +79,50 @@ const INVALID_INPUT_MESSAGE =
  *
  * 呼び名を結果へ載せて返すのは、成立した時点でその行が一覧から消えていることがあるためです。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 退会させる利用者の識別子と呼び名を積んだ送信内容。
  * @returns 送信結果を表す action state。
  */
 export async function withdrawUserAction(
-  _previous: WithdrawUserState,
+  previous: WithdrawUserState,
   formData: FormData,
+): Promise<WithdrawUserState> {
+  const target = readWithdrawTarget(formData);
+  const submission = createSubmissionTally();
+  const state = await withdraw(formData, target, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, { ...state, target }, formData, [
+    { target: target?.id ?? null, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容から、退会させる利用者を読む。
+ *
+ * @param formData - 送信内容
+ * @returns 利用者。どちらかを読めなければ null
+ */
+function readWithdrawTarget(formData: FormData): WithdrawTarget | null {
+  const id = formData.get(WITHDRAW_FORM_NAMES.userId);
+  const name = formData.get(WITHDRAW_FORM_NAMES.userName);
+
+  return typeof id !== "string" || id === "" || typeof name !== "string" || name === ""
+    ? null
+    : { id, name };
+}
+
+/**
+ * 送信内容を確かめ、利用者を退会させる。
+ *
+ * @param formData - 送信内容
+ * @param target - 退会させる利用者。読めなければ null
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 退会の結果
+ */
+async function withdraw(
+  formData: FormData,
+  target: WithdrawTarget | null,
+  onAttempt: AttemptObserver,
 ): Promise<WithdrawUserState> {
   const viewer = readViewerField(formData);
 
@@ -90,21 +134,20 @@ export async function withdrawUserAction(
     return actionStateFromError(error);
   }
 
-  const id = formData.get(WITHDRAW_FORM_NAMES.userId);
-  const name = formData.get(WITHDRAW_FORM_NAMES.userName);
-
-  if (typeof id !== "string" || id === "" || typeof name !== "string" || name === "") {
+  if (target === null) {
     return failedActionState({ formError: WITHDRAW_TARGET_LOST_MESSAGE });
   }
 
   try {
-    await withdrawUser(viewer, toUserId(id));
+    await withdrawUser(viewer, toUserId(target.id), onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_USER_LIST_PATH));
 
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
       return failedActionState({
-        formError: `${name} は${WITHDRAW_CONFLICT_MESSAGE}`,
+        formError: WITHDRAW_CONFLICT_MESSAGE,
         kind: ErrorKind.CONFLICT,
       });
     }
@@ -112,7 +155,7 @@ export async function withdrawUserAction(
     return actionStateFromError(error);
   }
 
-  return succeededActionState({ name });
+  return succeededActionState({ name: target.name });
 }
 
 /**
@@ -128,6 +171,8 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
 
     return { kind: "found", deletedAt: user.deletedAt };
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(screenPath));
 
     return findAppError(error)?.kind === ErrorKind.NOT_FOUND
@@ -210,12 +255,21 @@ export async function sendIssueAction(
   const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
     run: async (send, content) => {
       const issue = parseIssueContent(content);
-      if (issue === null) return failedActionState({ formError: null });
+      if (issue === null) {
+        reportUnsentFailure(COUPON_ISSUE.name, new Error("記録した内容を読めません"));
+
+        return failedActionState({ formError: null });
+      }
 
       try {
         await issueCoupon(issue.recipient, issue.draft, send);
       } catch (error) {
-        return issueFailureState(error, issue.recipient, issue.draft, screenPath);
+        unstable_rethrow(error);
+
+        const state = await issueFailureState(error, issue.recipient, issue.draft, screenPath);
+        if (!send.isSent) reportUnsentFailure(COUPON_ISSUE.name, error);
+
+        return state;
       }
 
       return succeededActionState(undefined);

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -16,6 +17,7 @@ import { ISSUE_EXPIRES_AT_MISSING_MESSAGE } from "@/features/admin/users/coupon-
 import { WITHDRAW_CONFLICT_MESSAGE } from "@/features/admin/users/list/form-state";
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { SESSION_ROLE } from "@/model/session";
 import type { SubmissionSource } from "@/model/submission-record";
 import { toUserId } from "@/model/user/user";
@@ -48,6 +50,12 @@ const {
   withdrawUser: vi.fn(),
 }));
 
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
+}));
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson, verifySession }));
 vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
@@ -78,7 +86,7 @@ import {
   SCREEN,
   SIGNED_IN,
 } from "@/adapters/server/submission-record/recorded-send.fixture";
-import { reserve } from "@/adapters/server/submission-record/submission-record";
+import { readView, reserve } from "@/adapters/server/submission-record/submission-record";
 import { COUPON_ISSUE } from "@/app/recorded-submission";
 
 import { endIssueAction, reserveIssueAction, sendIssueAction, withdrawUserAction } from "./actions";
@@ -195,13 +203,17 @@ describe("withdrawUserAction", () => {
   it("受け取った識別子の利用者を退会させる", async () => {
     await withdrawUserAction(idleActionState(), withdrawForm());
 
-    expect(withdrawUser).toHaveBeenCalledWith(SCREEN_PERSON, USER_ID);
+    expect(withdrawUser).toHaveBeenCalledWith(SCREEN_PERSON, USER_ID, expect.any(Function));
   });
 
   it("成立したら、結果に対象の呼び名を載せて返す", async () => {
     const state = await withdrawUserAction(idleActionState(), withdrawForm());
 
-    expect(state).toEqual({ status: "success", value: { name: USER_NAME } });
+    expect(state).toEqual({
+      status: "success",
+      value: { name: USER_NAME },
+      target: { id: USER_ID, name: USER_NAME },
+    });
   });
 
   // ----- 異常系 -----
@@ -228,6 +240,7 @@ describe("withdrawUserAction", () => {
 
     expect(state).toMatchObject({
       status: "error",
+      target: null,
       formError: "対象の利用者が判りません。画面を開き直してください。",
     });
     expect(withdrawUser).not.toHaveBeenCalled();
@@ -243,20 +256,25 @@ describe("withdrawUserAction", () => {
     expect(withdrawUser).not.toHaveBeenCalled();
   });
 
-  it("進行中の購入が残って拒まれたら、対象の呼び名を添えた理由を返す", async () => {
-    withdrawUser.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+  it("進行中の購入が残って拒まれたら、理由と、見出しに使う対象を返す", async () => {
+    withdrawUser.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await withdrawUserAction(idleActionState(), withdrawForm());
 
     expect(state).toMatchObject({
       status: "error",
       kind: ErrorKind.CONFLICT,
-      formError: `${USER_NAME} は${WITHDRAW_CONFLICT_MESSAGE}`,
+      formError: WITHDRAW_CONFLICT_MESSAGE,
+      target: { id: USER_ID, name: USER_NAME },
     });
   });
 
   it("接続先が認証切れで拒んだら、この画面へ戻る入り直しへ送る", async () => {
-    withdrawUser.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    withdrawUser.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(withdrawUserAction(idleActionState(), withdrawForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ADMIN_USER_LIST_PATH)}`,
@@ -265,7 +283,7 @@ describe("withdrawUserAction", () => {
   });
 
   it("競合以外の失敗は、分類ごとの既定の文言で返す", async () => {
-    withdrawUser.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    withdrawUser.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await withdrawUserAction(idleActionState(), withdrawForm());
 
@@ -281,6 +299,54 @@ describe("withdrawUserAction", () => {
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
     expect(withdrawUser).not.toHaveBeenCalled();
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    withdrawUser.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await withdrawUserAction(idleActionState(), withdrawForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, USER_ID)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    withdrawUser.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await withdrawUserAction(idleActionState(), withdrawForm());
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, USER_ID)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    withdrawUser
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await withdrawUserAction(idleActionState(), withdrawForm());
+    const state = await withdrawUserAction(open, withdrawForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, USER_ID)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る対象は、成立したら残さない", async () => {
+    withdrawUser
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await withdrawUserAction(idleActionState(), withdrawForm());
+    const state = await withdrawUserAction(open, withdrawForm());
+
+    expect(state).toMatchObject({ status: "success" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, USER_ID)).toBe(false);
   });
 });
 
@@ -491,6 +557,19 @@ describe("sendIssueAction", () => {
       await sendIssueAction(USER_ID, { ...SCREEN, ref: reserved.ref, attempt: reserved.attempt }),
     ).toMatchObject({ status: "failed", view: { state: "none" } });
     expect(issueCoupon).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "issue",
+      cause: "Error: 記録した内容を読めません",
+    });
+  });
+
+  it("送る前に認証が切れていたら、失敗としてログに残さずに入り直しへ送る", async () => {
+    issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAUTHENTICATED)));
+
+    await expect(issue(issueForm())).rejects.toThrow(
+      `NEXT_REDIRECT:${loginPath(ISSUE_SCREEN_PATH)}`,
+    );
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("接続先が認証切れで拒んだら、宛先を読み直さずにこの画面へ戻る入り直しへ送る", async () => {
@@ -710,6 +789,64 @@ describe("sendIssueAction", () => {
       formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
     });
     expect(getManagedUser).not.toHaveBeenCalled();
+  });
+
+  it("送る前に止まった最初の発行は、分類を付けずに理由を返し、記録を残さない", async () => {
+    issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await reply(issueForm())).toMatchObject({
+      status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message, kind: undefined },
+      view: { state: "none" },
+    });
+  });
+
+  it.each([
+    { when: "送る前", reports: [], left: "none" },
+    { when: "送った後", reports: ["sent"], left: "sent" },
+  ] as const)(
+    "発行を$whenに Next.js の制御の例外を受けたら、失敗にせずそのまま投げ、送ったものだけを記録に残す",
+    async ({ reports, left }) => {
+      const control = new Error("NEXT_REDIRECT:/elsewhere");
+      issueCoupon.mockImplementation(answering(control, ...reports));
+
+      await expect(reply(issueForm())).rejects.toBe(control);
+      expect(warn).not.toHaveBeenCalled();
+      expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: left } });
+    },
+  );
+
+  it("送る前に止まった発行は、原因をログに残す", async () => {
+    const cause = new Error("接続できません");
+    issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE, { cause })));
+
+    await reply(issueForm());
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "issue",
+      cause: "Error: 接続できません",
+    });
+  });
+
+  it("送って断られた発行は、送る前の失敗としてログに残さない", async () => {
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    await reply(issueForm());
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない発行の送り直しが送る前に止まったら、分類と記録を残す", async () => {
+    const ref = await leaveOpen();
+    issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await reply({ ref })).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.UNAVAILABLE },
+      view: { state: "sent", ref },
+    });
   });
 });
 

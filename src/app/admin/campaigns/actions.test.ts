@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -29,6 +30,7 @@ const {
   suspendCampaign,
   unstable_rethrow,
   verifySession,
+  warn,
 } = vi.hoisted(() => ({
   assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   createCampaign: vi.fn(),
@@ -44,6 +46,12 @@ const {
     }
   }),
   verifySession: vi.fn<() => Promise<Session | null>>(),
+  warn: vi.fn(),
+}));
+
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
@@ -150,6 +158,7 @@ describe("suspendCampaignAction", () => {
       SCREEN_PERSON,
       toCampaignId(CAMPAIGN_ID),
       IDEMPOTENCY_KEY,
+      expect.any(Function),
     );
   });
 
@@ -159,7 +168,11 @@ describe("suspendCampaignAction", () => {
 
     const state = await suspendCampaignAction(idleActionState(), suspendForm());
 
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+      kind: undefined,
+    });
     expect(suspendCampaign).not.toHaveBeenCalled();
   });
 
@@ -213,7 +226,9 @@ describe("suspendCampaignAction", () => {
   });
 
   it("既に停止されていて 409 で拒まれたら、コードを添えた競合の文言を返し、一覧も取り直させる", async () => {
-    suspendCampaign.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    suspendCampaign.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await suspendCampaignAction(idleActionState(), suspendForm());
 
@@ -226,7 +241,9 @@ describe("suspendCampaignAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、取り直させずにこの一覧へ戻る入り直しへ送る", async () => {
-    suspendCampaign.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    suspendCampaign.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(suspendCampaignAction(idleActionState(), suspendForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ADMIN_CAMPAIGN_LIST_PATH)}`,
@@ -236,7 +253,7 @@ describe("suspendCampaignAction", () => {
   });
 
   it("409 以外の分類で拒まれたら、分類の既定の文言を返し、一覧は取り直させない", async () => {
-    suspendCampaign.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    suspendCampaign.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await suspendCampaignAction(idleActionState(), suspendForm());
 
@@ -249,7 +266,7 @@ describe("suspendCampaignAction", () => {
   });
 
   it("分類の無い例外で失敗したら、internal として返す", async () => {
-    suspendCampaign.mockRejectedValue(new Error("unexpected"));
+    suspendCampaign.mockImplementation(attempting(new Error("unexpected"), "sent"));
 
     const state = await suspendCampaignAction(idleActionState(), suspendForm());
 
@@ -258,6 +275,19 @@ describe("suspendCampaignAction", () => {
       kind: ErrorKind.INTERNAL,
       formError: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
     });
+  });
+
+  it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
+    suspendCampaign.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const state = await suspendCampaignAction(idleActionState(), suspendForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: undefined,
+    });
+    expect(warn).toHaveBeenCalledOnce();
   });
 });
 
@@ -281,6 +311,7 @@ describe("createCampaignAction", () => {
         perUserLimit: 1,
       },
       IDEMPOTENCY_KEY,
+      expect.any(Function),
     );
   });
 
@@ -301,7 +332,11 @@ describe("createCampaignAction", () => {
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+      kind: undefined,
+    });
     expect(createCampaign).not.toHaveBeenCalled();
   });
 
@@ -338,7 +373,9 @@ describe("createCampaignAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、取り直させずに作成画面へ戻る入り直しへ送る", async () => {
-    createCampaign.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    createCampaign.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ADMIN_CAMPAIGN_NEW_PATH)}`,
@@ -348,7 +385,9 @@ describe("createCampaignAction", () => {
   });
 
   it("409 で拒まれたら、コードの欄へ重複の文言を返し、一覧は取り直させない", async () => {
-    createCampaign.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    createCampaign.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -362,7 +401,9 @@ describe("createCampaignAction", () => {
   });
 
   it("接続先がこの画面の欄を名指しして拒んだら、その欄あてに返し、全体の文言は出さない", async () => {
-    createCampaign.mockRejectedValue(rejectedWithDetails(["totalLimit", "perUserLimit"]));
+    createCampaign.mockImplementation(
+      attempting(rejectedWithDetails(["totalLimit", "perUserLimit"]), "sent", "refused"),
+    );
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -378,7 +419,9 @@ describe("createCampaignAction", () => {
   });
 
   it("名指しにこの画面の欄でない名前が混ざっていたら、読める欄だけを返す", async () => {
-    createCampaign.mockRejectedValue(rejectedWithDetails(["code", "discount.value"]));
+    createCampaign.mockImplementation(
+      attempting(rejectedWithDetails(["code", "discount.value"]), "sent", "refused"),
+    );
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -399,7 +442,7 @@ describe("createCampaignAction", () => {
       error: rejectedWithDetails(["discount.value"]),
     },
   ])("接続先が$name拒んだら、組み合わせを見直す全体の文言を返す", async ({ error }) => {
-    createCampaign.mockRejectedValue(error);
+    createCampaign.mockImplementation(attempting(error, "sent", "refused"));
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -413,7 +456,7 @@ describe("createCampaignAction", () => {
   });
 
   it("409 と 422 以外の分類で拒まれたら、分類の既定の文言を返す", async () => {
-    createCampaign.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
+    createCampaign.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -426,7 +469,7 @@ describe("createCampaignAction", () => {
   });
 
   it("分類の無い例外で失敗したら、internal として返す", async () => {
-    createCampaign.mockRejectedValue(new Error("unexpected"));
+    createCampaign.mockImplementation(attempting(new Error("unexpected"), "sent"));
 
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
@@ -443,7 +486,24 @@ describe("createCampaignAction", () => {
     const state = await createCampaignAction(idleActionState(), campaignForm());
 
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.VIEWER_CHANGED).message,
+      kind: undefined,
+    });
     expect(createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
+    createCampaign.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const state = await createCampaignAction(idleActionState(), campaignForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: undefined,
+    });
+    expect(warn).toHaveBeenCalledOnce();
   });
 });

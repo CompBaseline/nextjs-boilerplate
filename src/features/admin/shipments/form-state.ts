@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { OpenSubmissionCarrier } from "@/model/open-submission";
 
 /**
  * 発送を指示した結果。
@@ -11,7 +12,11 @@ import type { ActionState } from "@/model/action-state";
 export type ShipmentState = ActionState<{
   readonly shipped: number;
   readonly refused: number;
-}>;
+}> &
+  OpenSubmissionCarrier & {
+    /** 今回扱った注文。送る前に止まって打ち切った注文も含む。 */
+    readonly handledCodes?: readonly string[];
+  };
 
 /** 発送の送信先。 */
 export type ShipmentAction = (state: ShipmentState, formData: FormData) => Promise<ShipmentState>;
@@ -36,7 +41,11 @@ export const SHIPMENT_CONFLICT_MESSAGE =
  * **件数を持ちません。** 配達の確認はまとめる軸を持たず、常に注文 1 件です。発送と同じ形にすると、
  * まとめて送れるかのように読めます。
  */
-export type DeliveryState = ActionState<{ readonly purchaseCode: string }>;
+export type DeliveryState = ActionState<{ readonly purchaseCode: string }> &
+  OpenSubmissionCarrier & {
+    /** 今回扱った注文。送る前に止まったときも載る。 */
+    readonly purchaseCode?: string;
+  };
 
 /** 配達の確認の送信先。 */
 export type DeliveryAction = (state: DeliveryState, formData: FormData) => Promise<DeliveryState>;

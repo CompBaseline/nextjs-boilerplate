@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { REPLY_BODY_FIELD, REPLY_INQUIRY_ID_FIELD } from "@/features/admin/inquiries/form-names";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -9,7 +11,7 @@ import { SESSION_ROLE } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstable_rethrow } =
+const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstable_rethrow, warn } =
   vi.hoisted(() => ({
     assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
     verifySession: vi.fn(),
@@ -18,6 +20,7 @@ const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstab
       throw new Error(`NEXT_REDIRECT:${path}`);
     }),
     refresh: vi.fn(),
+    warn: vi.fn(),
     unstable_rethrow: vi.fn((error: unknown) => {
       if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
         throw error;
@@ -26,6 +29,10 @@ const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstab
   }));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
+}));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
 vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
@@ -74,6 +81,7 @@ describe("replyInquiryAction", () => {
       INQUIRY_ID,
       "本日中に発送いたします。",
       KEY,
+      expect.any(Function),
     );
   });
 
@@ -90,7 +98,11 @@ describe("replyInquiryAction", () => {
 
     const state = await replyInquiryAction(idleActionState(), replyForm());
 
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
+      kind: undefined,
+    });
     expect(postInquiryReply).not.toHaveBeenCalled();
   });
 
@@ -129,7 +141,9 @@ describe("replyInquiryAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、取り直させずに一覧へ戻る入り直しへ送る", async () => {
-    postInquiryReply.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    postInquiryReply.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(replyInquiryAction(idleActionState(), replyForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/inquiries")}`,
@@ -139,7 +153,9 @@ describe("replyInquiryAction", () => {
   });
 
   it("存在しない問い合わせへの回答を分類のまま返す", async () => {
-    postInquiryReply.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
+    postInquiryReply.mockImplementation(
+      attempting(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
 
     const state = await replyInquiryAction(idleActionState(), replyForm());
 
@@ -153,7 +169,24 @@ describe("replyInquiryAction", () => {
     const state = await replyInquiryAction(idleActionState(), replyForm());
 
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
-    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.VIEWER_CHANGED).message,
+      kind: undefined,
+    });
     expect(postInquiryReply).not.toHaveBeenCalled();
+  });
+
+  it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
+    postInquiryReply.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const state = await replyInquiryAction(idleActionState(), replyForm());
+
+    expect(state).toMatchObject({
+      status: "error",
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: undefined,
+    });
+    expect(warn).toHaveBeenCalledOnce();
   });
 });

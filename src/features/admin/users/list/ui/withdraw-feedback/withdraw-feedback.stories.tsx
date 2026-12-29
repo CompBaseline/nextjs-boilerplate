@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import {
   WITHDRAW_CONFLICT_MESSAGE,
   WITHDRAW_TARGET_LOST_MESSAGE,
@@ -11,10 +12,24 @@ import { WithdrawFeedback } from "./withdraw-feedback";
 
 const SUCCEEDED: WithdrawUserState = succeededActionState({ name: "山田 太郎" });
 
-const CONFLICTED: WithdrawUserState = failedActionState({
-  formError: `山田 太郎 は${WITHDRAW_CONFLICT_MESSAGE}`,
-  kind: ErrorKind.CONFLICT,
-});
+const TARGET = { id: "0195f0c2-0000-7000-8000-000000000001", name: "山田 太郎" };
+
+const CONFLICTED: WithdrawUserState = {
+  ...failedActionState({ formError: WITHDRAW_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+  target: TARGET,
+};
+
+const OUTCOME_OPEN: WithdrawUserState = {
+  ...withOpenSubmission(
+    failedActionState({
+      formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+      kind: ErrorKind.UNAVAILABLE,
+    }),
+    TARGET.id,
+    "",
+  ),
+  target: TARGET,
+};
 
 const TARGET_LOST: WithdrawUserState = failedActionState({
   formError: WITHDRAW_TARGET_LOST_MESSAGE,
@@ -34,7 +49,7 @@ const meta = {
       },
     },
   },
-  args: { state: SUCCEEDED },
+  args: { isOutcomeOpen: false, state: SUCCEEDED },
 } satisfies Meta<typeof WithdrawFeedback>;
 
 export default meta;
@@ -43,9 +58,14 @@ type Story = StoryObj<typeof meta>;
 /** 成立した状態。誰を退会させたかと、後始末がまだ続くことを添える。 */
 export const Succeeded: Story = {};
 
-/** 進行中の購入が残って拒まれた状態。拒んだ理由をそのまま出す。 */
+/** 進行中の購入が残って拒まれた状態。誰の話かは見出しが、拒んだ理由は本文が持つ。 */
 export const Conflicted: Story = {
   args: { state: CONFLICTED },
+};
+
+/** 応答が返らず、退会したか分からない状態。見出しは失敗と言い切らない。 */
+export const OutcomeOpen: Story = {
+  args: { isOutcomeOpen: true, state: OUTCOME_OPEN },
 };
 
 /** 対象が送られてこなかった状態。開き直す先を文言が示す。 */

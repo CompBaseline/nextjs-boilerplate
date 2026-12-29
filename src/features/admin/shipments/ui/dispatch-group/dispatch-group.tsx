@@ -12,11 +12,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
+import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { ShipmentAction, ShipmentState } from "../../form-state";
 
@@ -83,10 +85,13 @@ function shipmentSummary(shipped: number, refused: number): string {
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps) {
+  const viewer = useViewerValue();
   const [state, formAction] = useActionState<ShipmentState, FormData>(
     shipAction,
     idleActionState(),
   );
+  const isOutcomeOpen =
+    state.handledCodes?.some((code) => hasOpenSubmission(state, viewer, code)) ?? false;
 
   return (
     <Card>
@@ -153,7 +158,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
         {state.status === "error" && state.formError !== null ? (
           <FormFeedback
             description={state.formError}
-            title="発送できませんでした"
+            title={submissionFailureTitle(isOutcomeOpen, "発送できませんでした")}
             variant="destructive"
           />
         ) : null}

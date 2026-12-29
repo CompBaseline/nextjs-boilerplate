@@ -16,8 +16,8 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { submissionFailureTitle } from "@/model/submission-title";
 
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { ISSUE_CONFIRMED_VALUE, ISSUE_FORM_NAMES } from "../../form-names";
 import type { IssueConfirmation } from "../../issue-summary";
 import type { IssueRecipient } from "../../recipient";
@@ -103,7 +103,7 @@ export function IssueConfirmDialog({
           </dl>
           {failures.length === 0 ? null : (
             <Alert variant="destructive">
-              <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "発行できませんでした"}</AlertTitle>
+              <AlertTitle>{submissionFailureTitle(outcomeOpen, "発行できませんでした")}</AlertTitle>
               <AlertDescription>
                 {failures.map((failure) => (
                   <p key={failure}>{failure}</p>

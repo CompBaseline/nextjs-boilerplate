@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { SHIPMENT_CONFLICT_MESSAGE } from "../../form-state";
 import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
@@ -132,5 +133,24 @@ describe("DispatchGroupCard", () => {
         () => SCREEN_PERSON.reference,
       ),
     );
+  });
+
+  it.each([
+    { name: "今回送った注文の", handled: 1, title: "結果を確認できませんでした" },
+    { name: "今回送っていない注文の", handled: 0, title: "発送できませんでした" },
+  ])("$name結果の分からない発送が残っていれば、見出しは「$title」", async ({ handled, title }) => {
+    const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
+    shipAction.mockResolvedValue({
+      ...withOpenSubmission(failedActionState({ formError: "応答がありません。" }), codes[1] ?? ""),
+      handledCodes: [codes[0], codes[handled]],
+    });
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("応答がありません。")).toBeVisible();
   });
 });

@@ -5,6 +5,8 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
 import { createCampaign, suspendCampaign } from "@/adapters/server/api/campaigns";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { SUSPEND_FORM_NAMES } from "@/features/admin/campaigns/list/form-names";
@@ -54,7 +56,7 @@ export async function suspendCampaignAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return unsentFailureState("campaign.suspend", error);
   }
 
   const id = formData.get(SUSPEND_FORM_NAMES.campaignId);
@@ -71,10 +73,16 @@ export async function suspendCampaignAction(
     return failedActionState({ formError: SUSPEND_TARGET_LOST_MESSAGE });
   }
 
+  const submission = createSubmissionTally();
+
   try {
-    await suspendCampaign(viewer, toCampaignId(id), idempotencyKey.data);
+    await suspendCampaign(viewer, toCampaignId(id), idempotencyKey.data, submission.onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_CAMPAIGN_LIST_PATH));
+
+    if (submission.conclusion === "unsent") return unsentFailureState("campaign.suspend", error);
 
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
       refresh();
@@ -117,7 +125,7 @@ export async function createCampaignAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return unsentFailureState("campaign.create", error);
   }
 
   const parsed = parseCampaignForm(formData);
@@ -126,10 +134,16 @@ export async function createCampaignAction(
     return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
   }
 
+  const submission = createSubmissionTally();
+
   try {
-    await createCampaign(viewer, parsed.draft, parsed.idempotencyKey);
+    await createCampaign(viewer, parsed.draft, parsed.idempotencyKey, submission.onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_CAMPAIGN_NEW_PATH));
+
+    if (submission.conclusion === "unsent") return unsentFailureState("campaign.create", error);
 
     const kind = findAppError(error)?.kind;
 

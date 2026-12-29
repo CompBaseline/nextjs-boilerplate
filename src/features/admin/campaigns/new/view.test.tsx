@@ -978,6 +978,42 @@ describe("AdminCampaignCreateView", () => {
     expect(codeField()).toBeEnabled();
   });
 
+  it("送る前に止まった送信のあとは、打ち直した内容を同じ冪等キーで送る", async () => {
+    const action = sending(failedActionState({ formError: FORM_ERROR }));
+
+    renderView(action);
+    const dialog = await fillAndSend();
+
+    await within(dialog).findByText(FORM_ERROR);
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    await userEvent.clear(codeField());
+    await userEvent.type(codeField(), "welcome-2027");
+    await send(await openConfirmation());
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+
+    expect(sent(action, 1).get("code")).toBe("welcome-2027");
+    expect(sent(action, 1).get("idempotencyKey")).toBe(sent(action, 0).get("idempotencyKey"));
+  });
+
+  it("結果が定まらない失敗の送り直しが送る前に止まっても、欄を止めたまま同じ冪等キーと同じ値で送り直す", async () => {
+    const action = sending(UNAVAILABLE, failedActionState({ formError: "送れませんでした。" }));
+
+    renderView(action);
+    const dialog = await fillAndSend();
+
+    await within(dialog).findByText(FORM_ERROR);
+    await send(dialog);
+    await within(dialog).findByText("送れませんでした。");
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("結果を確認できませんでした");
+    expect(codeField()).toBeDisabled();
+
+    await send(screen.getByRole("alertdialog"));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    expect([...sent(action, 2).entries()]).toEqual([...sent(action, 0).entries()]);
+  });
+
   it("欄を止めた状態で a11y 検査を通る", async () => {
     const { container } = renderView(sending(UNAVAILABLE));
 

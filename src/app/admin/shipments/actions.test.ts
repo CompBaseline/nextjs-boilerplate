@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import {
@@ -8,6 +9,7 @@ import {
 } from "@/features/admin/shipments/form-state";
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { SESSION_ROLE, type Session, type SessionRole } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -54,7 +56,7 @@ const CODES = [
   "0195f0c2-0000-7000-9000-000000000003",
 ];
 
-const [FIRST_CODE = ""] = CODES;
+const [FIRST_CODE = "", SECOND_CODE = "", THIRD_CODE = ""] = CODES;
 
 /** 役割だけを変えた session。型を通すことで、実フィールドとずれた形が緑にならない。 */
 function session(role: SessionRole): Session {
@@ -79,6 +81,8 @@ function shipmentForm(purchaseCodes: readonly string[] = CODES): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  shipPurchase.mockReset();
+  deliverPurchase.mockReset();
   assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue(session(SESSION_ROLE.admin));
 });
@@ -104,7 +108,9 @@ describe("shipPurchasesAction", () => {
   });
 
   it("いまの状況で通らなかった注文は数えて先へ進む", async () => {
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.CONFLICT));
+    shipPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -151,7 +157,9 @@ describe("shipPurchasesAction", () => {
   });
 
   it("1 件も通らなければ失敗として返す", async () => {
-    shipPurchase.mockRejectedValue(createAppError(ErrorKind.CONFLICT));
+    shipPurchase.mockImplementation(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -164,7 +172,7 @@ describe("shipPurchasesAction", () => {
   });
 
   it("競合以外の失敗では、残りを送らずに止める", async () => {
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+    shipPurchase.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -174,7 +182,7 @@ describe("shipPurchasesAction", () => {
 
   it("途中で打ち切っても、そこまでに通った発送を一覧へ反映させる", async () => {
     shipPurchase.mockResolvedValueOnce(undefined);
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+    shipPurchase.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -184,7 +192,9 @@ describe("shipPurchasesAction", () => {
 
   it("接続先が認証切れで拒んだら、そこまでの発送を反映させたうえで、この画面へ戻る入り直しへ送る", async () => {
     shipPurchase.mockResolvedValueOnce(undefined);
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
+    shipPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     await expect(shipPurchasesAction(idleActionState(), shipmentForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/shipments")}`,
@@ -195,7 +205,7 @@ describe("shipPurchasesAction", () => {
 
   it("途中で画面を開いた人が変わったら、そこまでの発送を反映させ、残りを送らずに変わったことを返す", async () => {
     shipPurchase.mockResolvedValueOnce(undefined);
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
+    shipPurchase.mockImplementationOnce(attempting(createAppError(ErrorKind.VIEWER_CHANGED)));
 
     const state = await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -208,7 +218,7 @@ describe("shipPurchasesAction", () => {
   });
 
   it("1 件も通らずに打ち切ったときは取り直させない", async () => {
-    shipPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+    shipPurchase.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     await shipPurchasesAction(idleActionState(), shipmentForm());
 
@@ -224,6 +234,109 @@ describe("shipPurchasesAction", () => {
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
     expect(shipPurchase).not.toHaveBeenCalled();
   });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    shipPurchase.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm([FIRST_CODE]));
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    shipPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    shipPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await shipPurchasesAction(idleActionState(), shipmentForm([FIRST_CODE]));
+    const state = await shipPurchasesAction(open, shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る対象は、成立したら残さない", async () => {
+    shipPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await shipPurchasesAction(idleActionState(), shipmentForm([FIRST_CODE]));
+    const state = await shipPurchasesAction(open, shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "success" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(false);
+  });
+
+  it("一部が通った後に応答が失われたら、その注文だけを結果が分からないものとして返す", async () => {
+    shipPurchase
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm());
+
+    expect(state.handledCodes).toEqual([FIRST_CODE, SECOND_CODE]);
+    expect(CODES.map((code) => hasOpenSubmission(state, SCREEN_PERSON.reference, code))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("送る前に止まった注文を、結果が分からないものとして返さない", async () => {
+    shipPurchase
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm());
+
+    expect(state.handledCodes).toEqual([FIRST_CODE, SECOND_CODE]);
+    expect(state.openSubmissions ?? []).toEqual([]);
+  });
+
+  it("前に結果が分からなかった注文が断られ、別の注文の応答が失われたら、両方を返す", async () => {
+    shipPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    const open = await shipPurchasesAction(idleActionState(), shipmentForm());
+    const state = await shipPurchasesAction(open, shipmentForm());
+
+    expect(CODES.map((code) => hasOpenSubmission(state, SCREEN_PERSON.reference, code))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("断られた注文の次も扱い、扱ったすべての注文を返す", async () => {
+    shipPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
+
+    const state = await shipPurchasesAction(idleActionState(), shipmentForm());
+
+    expect(state).toMatchObject({
+      status: "success",
+      handledCodes: [FIRST_CODE, SECOND_CODE, THIRD_CODE],
+    });
+  });
 });
 
 describe("deliverPurchaseAction", () => {
@@ -231,7 +344,11 @@ describe("deliverPurchaseAction", () => {
   it("受け取った注文 1 件を配達済みにする", async () => {
     const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
 
-    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, FIRST_CODE);
+    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      FIRST_CODE,
+      expect.any(Function),
+    );
     expect(state).toMatchObject({ status: "success", value: { purchaseCode: FIRST_CODE } });
   });
 
@@ -244,7 +361,11 @@ describe("deliverPurchaseAction", () => {
   it("複数並んでいても、先頭の 1 件だけを送る", async () => {
     await deliverPurchaseAction(idleActionState(), shipmentForm());
 
-    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, FIRST_CODE);
+    expect(deliverPurchase).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      FIRST_CODE,
+      expect.any(Function),
+    );
   });
 
   // ----- 異常系 -----
@@ -274,7 +395,9 @@ describe("deliverPurchaseAction", () => {
   });
 
   it("いまの状況で通らなければ、この画面の言い方で伝える", async () => {
-    deliverPurchase.mockRejectedValueOnce(createAppError(ErrorKind.CONFLICT));
+    deliverPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
 
     const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
 
@@ -282,7 +405,9 @@ describe("deliverPurchaseAction", () => {
   });
 
   it("接続先が認証切れで拒んだら、取り直させずにこの画面へ戻る入り直しへ送る", async () => {
-    deliverPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED));
+    deliverPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
+    );
 
     const pending = deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
 
@@ -292,11 +417,76 @@ describe("deliverPurchaseAction", () => {
   });
 
   it("競合以外の失敗では、一覧を取り直させない", async () => {
-    deliverPurchase.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+    deliverPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
 
     const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
 
     expect(refresh).not.toHaveBeenCalled();
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.UNAVAILABLE });
+  });
+
+  it("応答の届かない送信を、その対象の結果が分からないものとして返す", async () => {
+    deliverPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(true);
+  });
+
+  it.each([
+    { label: "断られた送信", reports: ["sent", "refused"] as const },
+    { label: "送る前に止まった送信", reports: [] as const },
+  ])("$labelは、結果が分からないものとして返さない", async ({ reports }) => {
+    deliverPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports),
+    );
+
+    const state = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "error" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(false);
+  });
+
+  it("結果の分からない送信が残る対象は、次の送信が断られても残す", async () => {
+    deliverPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
+    const state = await deliverPurchaseAction(open, shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(true);
+  });
+
+  it("結果の分からない送信が残る対象は、成立したら残さない", async () => {
+    deliverPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
+    const state = await deliverPurchaseAction(open, shipmentForm([FIRST_CODE]));
+
+    expect(state).toMatchObject({ status: "success" });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(false);
+  });
+
+  it("別の注文の失敗で、結果の分からない注文を取り違えない", async () => {
+    deliverPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"));
+
+    const open = await deliverPurchaseAction(idleActionState(), shipmentForm([FIRST_CODE]));
+    const state = await deliverPurchaseAction(open, shipmentForm([SECOND_CODE]));
+
+    expect(state.purchaseCode).toBe(SECOND_CODE);
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, SECOND_CODE)).toBe(false);
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, FIRST_CODE)).toBe(true);
   });
 });

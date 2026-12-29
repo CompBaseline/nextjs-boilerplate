@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -335,5 +336,21 @@ describe("AdminProductEditView", () => {
     renderView();
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+  });
+
+  it.each([
+    { name: "この商品の", target: PRODUCT.id, title: "結果を確認できませんでした" },
+    { name: "別の商品の", target: "p-other", title: "更新できませんでした" },
+  ])("$name結果の分からない更新が残っていれば、見出しは「$title」", async ({ target, title }) => {
+    renderView(() =>
+      Promise.resolve(
+        withOpenSubmission(failedActionState<void>({ formError: "応答がありません。" }), target),
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText("応答がありません。")).toBeInTheDocument();
   });
 });

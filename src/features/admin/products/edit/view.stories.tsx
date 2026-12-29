@@ -18,7 +18,10 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SAMPLE_ITEM_URLS } from "~catalog/lib/sample-asset";
 import { ADMIN_PRODUCT_LIST_PATH } from "../../paths";
 import {
@@ -52,6 +55,19 @@ const rejecting =
   ) =>
   () =>
     Promise.resolve(failedActionState<void>({ fieldErrors, formError }));
+
+/** 応答が返らず、更新されたか分からない状態を作る。 */
+const openOutcome = () =>
+  Promise.resolve(
+    withOpenSubmission(
+      failedActionState<void>({
+        formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      SAMPLE_PRODUCT.id,
+      "",
+    ),
+  );
 
 /** 画像は送らずに終わったことにする。canvas で外へ出さないため。 */
 const uploaded = () =>
@@ -189,4 +205,17 @@ export const Conflicted: Story = {
 export const WithoutDescription: Story = {
   args: { product: { ...SAMPLE_PRODUCT, description: null, publishedAt: null }, savedImages: [] },
   globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 応答が返らず、更新されたか分からない状態。見出しは失敗と言い切らない。 */
+export const OutcomeOpen: Story = {
+  args: { updateAction: openOutcome },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "更新する" }));
+    await canvas.findByText("結果を確認できませんでした");
+    canvas.getByRole("button", { name: "更新する" }).focus();
+  },
 };
