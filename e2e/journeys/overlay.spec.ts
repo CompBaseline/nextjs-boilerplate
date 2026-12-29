@@ -345,8 +345,9 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
 
 test("一覧で読み足した件数は、面を開いて戻っても URL に残る", async ({ page }) => {
   await page.goto("/products");
-  const count = await readMore(page);
+  const opened = await readMore(page);
   await openMenu(page);
+  const count = Math.max(opened, loadedCount(page));
 
   await back(page);
 
@@ -361,7 +362,7 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   await page.goto(ORIGIN.path);
   await navigate(page, "push", "/products");
   await expect(page).toHaveURL("/products");
-  const count = await readMore(page);
+  const opened = await readMore(page);
   const drawer = page.getByRole("dialog", { name: "カート" });
   await page
     .getByRole("button", { name: /^カート .+を開く$/ })
@@ -382,6 +383,7 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   // 断られた送信では画面が更新されず、何も確かめずに通ってしまう。
   await expect(drawer.getByRole("alert")).toHaveCount(0);
   await expect(drawer).toBeVisible();
+  const count = Math.max(opened, loadedCount(page));
 
   await back(page);
   await expect(drawer).toBeHidden();

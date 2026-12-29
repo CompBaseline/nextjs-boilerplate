@@ -11,7 +11,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
@@ -51,6 +51,13 @@ function sending(...results: BulkIssueState[]) {
   const action = vi.fn<Answer>(() => Promise.resolve(idleActionState()));
   for (const item of results) action.mockResolvedValueOnce(item);
   return action;
+}
+
+/** 答えを保留する。途中で落ちても、後の試験の送信を待たせないよう、終わりに必ず答える。 */
+function held<T>(fallback: T) {
+  const waiting = Promise.withResolvers<T>();
+  onTestFinished(() => waiting.resolve(fallback));
+  return waiting;
 }
 
 vi.stubGlobal("IntersectionObserver", SeenObserver);
@@ -196,7 +203,7 @@ describe("BulkIssueView", () => {
   });
 
   it("応答待ちは確認を閉じられず、条件も変えられない", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     const action = vi.fn<Answer>(() => waiting.promise);
     renderView(action);
     await fill();
@@ -440,7 +447,7 @@ describe("BulkIssueView", () => {
 
   // ----- 送信中に画面を離れたとき -----
   it("送信中に画面を離れても、後から失敗が届くと、確認を開き直して失敗の知らせへ focus を移す", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     renderView(vi.fn<Answer>(() => waiting.promise));
     await fill();
     await send(await confirm());
@@ -459,7 +466,7 @@ describe("BulkIssueView", () => {
   });
 
   it("失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     const actions = recordedActions(
       vi.fn<Answer>(() => waiting.promise),
       { conflict: BULK_ISSUE_CONFLICT },
@@ -495,7 +502,7 @@ describe("BulkIssueView", () => {
   });
 
   it("失敗と検索条件だけの移動が同時に反映されても、次に開いた確認に失敗を出し、閉じたら下げる", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     const actions = recordedActions(
       vi.fn<Answer>(() => waiting.promise),
       { conflict: BULK_ISSUE_CONFLICT },
@@ -541,7 +548,7 @@ describe("BulkIssueView", () => {
   });
 
   it("読んだ失敗の後に送り直し、次の失敗が移動と同時に届いたら、新しい失敗だけを次の確認に出す", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     const answer = sending(
       failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
     ).mockImplementationOnce(() => waiting.promise);
@@ -575,7 +582,7 @@ describe("BulkIssueView", () => {
   });
 
   it("送信中に画面を離れた後に欄の失敗が届いても、確認を開き直さず、欄に示す", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     renderView(vi.fn<Answer>(() => waiting.promise));
     await fill();
     await send(await confirm());
@@ -596,7 +603,7 @@ describe("BulkIssueView", () => {
   });
 
   it("送信中に画面を離れた後に成功が届いたら、確認を開き直さず、結果を示す", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     renderView(vi.fn<Answer>(() => waiting.promise));
     await fill();
     await send(await confirm());
@@ -609,7 +616,7 @@ describe("BulkIssueView", () => {
   });
 
   it("送信中に画面を離れた後に送信が止まっても、確認を開き直さない", async () => {
-    const stopping = Promise.withResolvers<ReturnType<typeof stoppedReply>>();
+    const stopping = held(stoppedReply("outdated"));
     const actions = {
       ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
       reserve: () => stopping.promise,
