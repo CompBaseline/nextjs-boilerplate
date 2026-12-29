@@ -81,7 +81,10 @@ export const WithContent: Story = {
 export const Preview: Story = {
   ...WithContent,
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole("button", { name: "プレビュー" }));
+    const canvas = within(canvasElement);
+
+    await userEvent.click(await canvas.findByRole("button", { name: "プレビュー" }));
+    await canvas.findByRole("button", { name: "プレビュー", pressed: true });
   },
 };
 

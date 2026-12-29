@@ -9,6 +9,7 @@ import { MultiSelectClient, type MultiSelectClientOption } from "./multi-select-
 function openMultiSelect(name: string | RegExp) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }): Promise<void> => {
     await userEvent.click(within(canvasElement).getByRole("button", { name }));
+    await within(document.body).findByRole("dialog", { name: "タグ" });
   };
 }
 

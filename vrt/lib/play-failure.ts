@@ -5,8 +5,7 @@ import { PLAY_FUNCTION_THREW_EXCEPTION } from "storybook/internal/core-events";
  * story の `play` が投げた例外の文言を読みます。
  *
  * @remarks
- * Storybook は例外の後も story を最後まで終えるので、描画の段階からは失敗を見分けられません。
- * 読むのは描画と操作が終わってからです。ページを開き直すと記録も新しくなります。
+ * 描画と操作が終わってから呼びます。返すのは、いま開いているページの記録だけです。
  *
  * @param page - story を開いた preview のページ。
  * @returns 例外の文言。`play` が投げていないか、`play` を持たない story では空。
