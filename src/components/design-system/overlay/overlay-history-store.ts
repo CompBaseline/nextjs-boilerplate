@@ -283,9 +283,9 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     window.history.pushState(stateWith({ pair, step: 1 }), "");
     settleAt({ pair, step: 1 });
 
-    // いま居る所がまだ描かれていなければ、最後に書いた URL は、前の画面のものである。
-    if (!isAway && isOnScreen()) {
-      remember(pair, currentUrl());
+    // 移った先がまだ描かれていなければ、最後に書いた URL は、前の画面のものである。
+    if (!isAway) {
+      remember(pair, isOnScreen() ? currentUrl() : window.location.href);
     }
   }
 
@@ -479,6 +479,19 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   }
 
   /**
+   * 知らされた画面が、画面の下で最後に書いた URL への、新しい移動かを見る。
+   *
+   * @remarks
+   * 書いた URL をルーターが後から読み直しただけなら、名札は残る。ルーターの移動は名札を消す。
+   *
+   * @param next - 知らされた画面
+   * @returns いまの画面と違い、組の名札も消えていれば真
+   */
+  function isRevisited(next: string): boolean {
+    return screen !== null && screen !== next && place !== null && readTag() === null;
+  }
+
+  /**
    * 戻る・進むで着いた 1 件をルーターが取り直して、名札だけが消えていれば、付け直す。
    *
    * @remarks
@@ -546,9 +559,15 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     },
     sync(next) {
       if (screen === null || screen === next || isWritten(next)) {
+        const isMoved = isRevisited(next);
         screen = next;
         isAway = isAway && !isOnScreen();
         repair();
+
+        if (isMoved) {
+          dismissAll();
+        }
+
         return;
       }
 
