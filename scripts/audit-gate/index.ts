@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { errorMessage } from "../lib/error-message";
-import { type Advisory, isBlocking, parseAudit } from "./advisories";
+import { isBlocking, parseAudit } from "./advisories";
 import { renderReport } from "./report";
 import { parseSuppressions } from "./suppressions";
 
@@ -49,31 +49,9 @@ function runAudit(): string {
   }
 }
 
-/**
- * 監査を回して検出を取る。
- *
- * @returns 検出。監査が成り立たなければ、理由を出して `undefined`
- */
-function readAdvisories(): Advisory[] | undefined {
-  try {
-    return parseAudit(runAudit());
-  } catch (error) {
-    console.error(`❌ 依存の監査が成り立ちませんでした: ${errorMessage(error)}`);
-
-    return undefined;
-  }
-}
-
-/** 監査を回して本文を出し、止めるものがあれば終了コード 1、監査できなければ 2 にする。 */
+/** 監査を回して本文を出し、止めるものがあれば終了コード 1 にする。 */
 function main(): void {
-  const advisories = readAdvisories();
-
-  if (advisories === undefined) {
-    process.exitCode = BROKEN;
-
-    return;
-  }
-
+  const advisories = parseAudit(runAudit());
   const suppressed = parseSuppressions(fs.readFileSync(OSV_CONFIG, "utf8"), new Date());
   const blocking = advisories.filter((advisory) => isBlocking(advisory, suppressed));
 
@@ -89,4 +67,9 @@ function main(): void {
   console.log("\n✅ 修正版のある high / critical はありません。");
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  console.error(`❌ 依存の監査が成り立ちませんでした: ${errorMessage(error)}`);
+  process.exitCode = BROKEN;
+}

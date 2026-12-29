@@ -25,7 +25,7 @@ const auditSchema = z.object({
 
 /** 監査できなかったときに `pnpm audit --json` が出す全体。 */
 const failureSchema = z.object({
-  error: z.object({ code: z.string(), message: z.string() }),
+  error: z.object({ code: z.string() }),
 });
 
 /**
@@ -69,9 +69,10 @@ export function parseAudit(text: string): Advisory[] {
   const failure = failureSchema.safeParse(output);
 
   if (failure.success) {
-    const { code, message } = failure.data.error;
-
-    throw new Error(`pnpm audit が失敗しました（${code}）: ${message}`);
+    // 出力は PR のコメントに載る。上流が書いた説明の文は中身を選べないので、コードだけを出す。
+    throw new Error(
+      `pnpm audit が失敗しました（${failure.data.error.code}）。理由は pnpm audit を直に実行して確かめてください。`,
+    );
   }
 
   return Object.values(auditSchema.parse(output).advisories)

@@ -77,11 +77,11 @@ describe("parseAudit", () => {
   });
 
   // ----- 異常系 -----
-  it("pnpm が監査の失敗を報告したら、その理由を挙げて落とす", () => {
+  it("pnpm が監査の失敗を報告したら、コードだけを挙げて落とす", () => {
     const output = JSON.stringify({ error: { code: "ECONNREFUSED", message: "接続できない" } });
 
     expect(() => parseAudit(output)).toThrow(
-      "pnpm audit が失敗しました（ECONNREFUSED）: 接続できない",
+      "pnpm audit が失敗しました（ECONNREFUSED）。理由は pnpm audit を直に実行して確かめてください。",
     );
   });
 
