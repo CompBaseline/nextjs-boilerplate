@@ -39,8 +39,14 @@ const ASSIGNMENT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[
  */
 const EXPORT = /^(?:[^\s#:=][^#:=]*:)?[ \t]*export[ \t]+([^:?+!=]+)/;
 
-/** 行の終わりまでのコメント。`\#` は文字としての `#`。 */
-const COMMENT = /(?<!\\)#.*$/;
+/**
+ * コメントと、その手前。`\#` と、関数呼び出しの中の `#` は文字として読む。
+ *
+ * @remarks
+ * 括弧を読み切れない行はコメントを残します。残せば余分に報告し、消せば違反を見逃すためです。
+ */
+const COMMENT =
+  /^((?:\\.|\$[({](?:[^(){}]|[({](?:[^(){}]|[({][^(){}]*[)}])*[)}])*[)}]|(?!\$[({])[^#\\])*)#.*$/;
 
 /**
  * 引数を取らない変数の展開。`$(NAME)` と `${NAME}` の両方。
@@ -111,7 +117,7 @@ export function readDeclarations(sources: readonly string[]): Declarations {
 
   for (const source of sources) {
     for (const written of source.replaceAll("\\\n", " ").split("\n")) {
-      const line = written.replace(COMMENT, "");
+      const line = written.replace(COMMENT, "$1");
       const name = ASSIGNMENT.exec(line)?.[1];
 
       if (name !== undefined) {

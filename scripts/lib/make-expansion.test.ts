@@ -59,6 +59,15 @@ describe("readDeclarations", () => {
     expect([...exported]).toEqual(["A"]);
   });
 
+  it("関数呼び出しの中の `#` は、コメントの始まりと読まない", () => {
+    const { expanded } = readDeclarations([
+      "A := $(subst #,,$(X)) # $(Y)\nB := $(strip $(subst #,,$(Z)))",
+    ]);
+
+    expect(expanded.get("A")).toEqual(["X"]);
+    expect(expanded.get("B")).toEqual(["Z"]);
+  });
+
   // ----- 異常系 -----
   it("代入でない行から名前を取らない", () => {
     const { assigned, exported, expanded } = readDeclarations(["\t@echo $(A)\n.PHONY: build"]);
