@@ -61,6 +61,18 @@ export const KNOWN = {
     ["open", ["wall"]],
     ["backReplace", "b"],
   ],
+  "1-7 戻った直後のタイマーで push": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backPush", "b", 0],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 戻った直後のタイマーで replace": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backReplace", "b", 0],
+  ],
   "1-7 戻って 150 ms 後に push": [
     ["push", "a"],
     ["open", ["wall"]],
@@ -386,13 +398,10 @@ async function act(page, [name, arg, after], top, late) {
 export async function walk(browser, { baseURL, api, random, given, length, slow, first, broken }) {
   const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
   await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
-  const page = await context.newPage();
+  let page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (e) => {
-    if (!String(e).includes("labCrash")) errors.push(String(e).slice(0, 200));
-  });
   // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
-  await page.addInitScript((withoutNavigation) => {
+  await context.addInitScript((withoutNavigation) => {
     if (withoutNavigation)
       Object.defineProperty(window, "navigation", { configurable: true, value: undefined });
     // 文書が替わっても数えが残るよう、タブの保管場所に積む。
@@ -407,14 +416,22 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
     const from = performance.now();
     const note = (text) => trail.push(`${Math.round(performance.now() - from)} ${text}`);
     const mark = () => JSON.stringify(history.state?.overlayHistory ?? null);
+    // 履歴の並びと、いま居る位置。読む口が無いブラウザでは件数だけになる。
+    const entries = () => {
+      const list = window.navigation?.entries?.().map((entry) => entry.url?.split("/").at(-1));
+      const at = window.navigation?.currentEntry?.index;
+      return `履歴=${history.length} ${list?.join(",") ?? ""}@${at ?? "?"}`;
+    };
     window.labTrail = trail;
     addEventListener(
       "popstate",
       () => {
         isInside = pairBefore !== undefined && pairBefore === pairNow();
         pairBefore = pairNow();
-        note(`popstate ${location.pathname} ${mark()} 組の中=${isInside}`);
+        note(`popstate ${location.pathname} ${mark()} 組の中=${isInside} ${entries()}`);
         queueMicrotask(() => note(`popstate の直後の microtask: event=${window.event?.type}`));
+        // 通知の処理が全部済んだ後の位置。通知の時点とずれるブラウザがある。
+        setTimeout(() => note(`通知の後 ${location.pathname} ${mark()} ${entries()}`), 0);
         window.labOnPop?.();
       },
       { capture: true },
@@ -461,6 +478,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
               : `${args[2] ?? "(URL なし)"} 木=${treeOf(args[0])} 名札=${JSON.stringify(args[0]?.overlayHistory ?? null)} event=${window.event?.type}`;
         note(`${name} ${detail}`);
         const result = original.apply(this, args);
+        if (name === "pushState") note(`積んだ後 ${entries()}`);
         if (name.endsWith("State")) pairBefore = pairNow();
         return result;
       };
@@ -491,7 +509,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
     });
   }, !api);
   if (slow) {
-    await page.addInitScript((wait) => {
+    await context.addInitScript((wait) => {
       const go = History.prototype.go;
       History.prototype.go = function (delta) {
         if (delta > 0) setTimeout(() => go.call(this, delta), wait);
@@ -500,16 +518,37 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
     }, SLOW_FORWARD);
   }
   if (broken) {
-    await page.addInitScript(() => {
+    await context.addInitScript(() => {
       if (sessionStorage.labStarted) return;
       sessionStorage.labStarted = "1";
       sessionStorage.labBrokenStart = "1";
     });
   }
-  await page.goto(first ? `${PREFIX}r/${first}` : `${PREFIX}start`, { waitUntil: "load" });
+  // 新しいタブは空の文書から始まり、移るとその 1 件が履歴に残るブラウザがある。先頭の画面から始める列は、
+  // 別のタブに開かせる。最初の空の文書は、そこで置き換わる。
+  if (first) {
+    const opened = context.waitForEvent("page");
+    await page.evaluate(
+      (url) => {
+        window.open(url);
+      },
+      new URL(`${PREFIX}r/${first}`, baseURL).href,
+    );
+    page = await opened;
+  }
+  page.on("pageerror", (e) => {
+    if (!String(e).includes("labCrash")) errors.push(String(e).slice(0, 200));
+  });
+  if (first) await page.waitForLoadState("load");
+  else await page.goto(`${PREFIX}start`, { waitUntil: "load" });
   if (broken) await retry(page);
   await page.waitForFunction(() => window.next?.router?.push);
-  if (first) await ready(page);
+  if (first) {
+    await ready(page);
+    // 手前に 1 件でもあれば、先頭の画面を見たことにならない。
+    const entries = await page.evaluate(() => history.length);
+    if (entries !== 1) errors.push(`タブの先頭から始まっていない: 履歴 ${entries} 件`);
+  }
   await page.waitForTimeout(150);
   // 「なし」の組で本当に無いことを確かめる。あるまま流して、通ったことにしない。
   const hasNavigation = await page.evaluate(() => window.navigation !== undefined);
@@ -551,8 +590,8 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
     }
     const result = step(model, op, seen);
     // 通った列の順も、落ちた列と比べるために返す。
-    if (result.bad || /^back[PR]|Back$/.test(op[0]))
-      trail = await page.evaluate(() => window.labTrail.slice(-50)).catch(() => []);
+    if (result.bad || /^back[PR]/.test(op[0]) || op[0].endsWith("Back"))
+      trail = await page.evaluate(() => window.labTrail.slice(-80)).catch(() => []);
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
@@ -573,7 +612,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
   if (counts?.routerInside > 0)
     errors.push(`組の中の通知がルーターへ届いた: ${counts.routerInside} 回`);
   if (errors.length > 0 && trail.length === 0)
-    trail = await page.evaluate(() => window.labTrail.slice(-50)).catch(() => []);
+    trail = await page.evaluate(() => window.labTrail.slice(-80)).catch(() => []);
   await context.close();
   return {
     bad,
