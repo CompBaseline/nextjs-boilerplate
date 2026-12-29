@@ -8,12 +8,9 @@ const RETIRED_KEY = "overlayHistoryRetired";
  *
  * @remarks
  * 面のために積んだ 1 件と、その手前の 1 件は同じ `pair` を持ちます。`step` は手前が 0 で、
- * 積んだ側が 1 以上です。`rewrite` は、組の中で最後に知った URL の書き換えです。
+ * 積んだ側が 1 以上です。`isRewritten` は、画面を変えずに URL を書き換えた印です。
  */
-type Tag = { readonly pair: string; readonly step: number; readonly rewrite?: Rewrite };
-
-/** 画面を変えずに行った URL の書き換え。`order` が大きいほど新しい。 */
-type Rewrite = { readonly order: number; readonly href: string };
+type Tag = { readonly pair: string; readonly step: number; readonly isRewritten?: boolean };
 
 /** いま居る 1 件。名札が消えたときに付け直せるよう、付けた時点の様子も持つ。 */
 type Place = Tag & { readonly href: string; readonly length: number };
@@ -54,23 +51,6 @@ export type OverlayHistoryStore = {
 };
 
 /**
- * 名札に残した URL の書き換えを読む。
- *
- * @param rewrite - 名札から取り出した値
- * @returns 書き換え。残っていないか読めなければ `undefined`
- */
-function readRewrite(rewrite: unknown): Rewrite | undefined {
-  return typeof rewrite === "object" &&
-    rewrite !== null &&
-    "order" in rewrite &&
-    typeof rewrite.order === "number" &&
-    "href" in rewrite &&
-    typeof rewrite.href === "string"
-    ? { order: rewrite.order, href: rewrite.href }
-    : undefined;
-}
-
-/**
  * いまの 1 件に付いている名札を読む。
  *
  * @returns 名札。付いていないか読めなければ `null`
@@ -93,7 +73,7 @@ function readTag(): Tag | null {
     ? {
         pair: tag.pair,
         step: tag.step,
-        rewrite: readRewrite("rewrite" in tag ? tag.rewrite : undefined),
+        isRewritten: "isRewritten" in tag && tag.isRewritten === true,
       }
     : null;
 }
@@ -172,8 +152,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   let distance = 0;
   /** 進めすぎた分を戻している組。戻り着いたら消す。 */
   let undoing: string | null = null;
-  /** 描き終えた画面で書き換えた、前と後の URL。画面が変わったら空にする。 */
-  let screenUrls: ReadonlySet<string> = new Set();
+  /** 描き終えた画面で書き換えた、前の URL と、最後の URL。 */
+  let rewritten: { from: ReadonlySet<string>; to: string } | null = null;
+  /** 描き終えた画面とは別の画面の 1 件へ着き、まだ描かれていないか。 */
+  let isAway = false;
   let isScheduled = false;
   let isListening = false;
   let retired = new Set<string>();
@@ -233,25 +215,31 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * @returns 画面の下で URL を書き換えていれば、書き換える前と後のどちらでも真
    */
   function isOnScreen(): boolean {
-    return screenNow() === screen || screenUrls.has(window.location.href);
+    const { href } = window.location;
+
+    return (
+      screenNow() === screen ||
+      (rewritten !== null && (rewritten.to === href || rewritten.from.has(href)))
+    );
   }
 
   /**
-   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、組の中で最後に書き換えた URL に合わせる。
+   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、書き換えた URL に合わせる。
    *
    * @param from - 離れた 1 件
    * @param to - 着いた 1 件
    */
-  function carryUrl(from: Tag, to: Tag) {
-    const isNewer = (from.rewrite?.order ?? 0) > (to.rewrite?.order ?? 0);
-    const rewrite = isNewer ? from.rewrite : to.rewrite;
+  function carryUrl(from: Place, to: Tag) {
+    // 読み込み直した後など、この画面ではまだ書き換えていなければ、名札の印から分かる分だけを写す。
+    const marked = from.isRewritten === true && to.isRewritten !== true ? from.href : null;
+    const href = rewritten === null || isAway ? marked : rewritten.to;
 
-    if (rewrite === undefined || (!isNewer && rewrite.href === window.location.href)) {
+    if (href === null || href === window.location.href) {
       return;
     }
 
-    const tag = { ...to, rewrite };
-    window.history.replaceState(stateWith(tag), "", rewrite.href);
+    const tag = { ...to, isRewritten: true };
+    window.history.replaceState(stateWith(tag), "", href);
     settleAt(tag);
   }
 
@@ -285,9 +273,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     undoing = null;
     settleAt(tag);
     schedule();
+    isAway = !isOnScreen();
 
     // ほかの移動が割り込むと、別の画面へ着く。そのときはルーターに画面を合わせてもらう。
-    if (isOnScreen()) {
+    if (!isAway) {
       event.stopImmediatePropagation();
     }
   }
@@ -327,8 +316,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     settleAt(tag);
 
     if (tag === null || from === null || tag.pair !== from.pair) {
+      isAway = !isOnScreen();
+
       // 画面が替わらないうちに離れた先から戻ると、開いた面が、積んだ 1 件の上に居ないことがある。
-      if (isOnScreen()) {
+      if (!isAway) {
         schedule();
       }
 
@@ -393,11 +384,11 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
 
     const isPushed = isMoved && window.history.length > place.length;
-    // 積まれた 1 件の URL は、書き換える前のものであることがある。書き換えは引き継ぐ。
+    // 積まれた 1 件の URL は、書き換える前のものであることがある。印は引き継がない。
     stamp({
       pair: place.pair,
       step: isPushed ? place.step + 1 : place.step,
-      rewrite: place.rewrite,
+      isRewritten: !isPushed && place.isRewritten,
     });
   }
 
@@ -454,25 +445,28 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       }
 
       advancing = null;
-      screenUrls = new Set();
+      rewritten = null;
+      isAway = false;
       settleAt(tag);
       dismissAll();
     },
     rewrite(url) {
-      screenUrls = new Set([...screenUrls, window.location.href, url.href]);
-
+      const from = window.location.href;
       const tag = readTag();
 
-      if (place !== null) {
-        const rewrite = { order: (place.rewrite?.order ?? 0) + 1, href: url.href };
-        place = { ...place, rewrite, href: url.href };
+      rewritten = { from: new Set([...(rewritten?.from ?? []), from]), to: url.href };
+
+      if (tag === null) {
+        // 覚えている URL は変えない。変えると、描き直しで 1 件積まれたことに気づけなくなる。
+        place = place && { ...place, isRewritten: true };
+        // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
+        window.history.replaceState(window.history.state, "", url);
+        return;
       }
 
-      // 名札が消えていたら付けない。付けると、描き直しで 1 件積まれたことに気づけなくなる。
-      // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
-      const state =
-        tag === null ? window.history.state : stateWith({ ...tag, rewrite: place?.rewrite });
-      window.history.replaceState(state, "", url);
+      const marked = { ...tag, isRewritten: true };
+      window.history.replaceState(stateWith(marked), "", url);
+      settleAt(marked);
     },
     dismissAll,
   };
