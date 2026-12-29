@@ -27,7 +27,7 @@ describe("classNamesIn", () => {
 
   it("並び・子孫・疑似クラスの引数・@ 規則の中・入れ子の規則から集める", () => {
     const css = `
-      .a, .b > .c:not(.d) { }
+      .a, .b > .c:is(.d) { }
       @media (width >= 40rem) { .e { &:hover { .f { } } } }
     `;
 
@@ -40,15 +40,21 @@ describe("classNamesIn", () => {
     expect([...classNamesIn(css)]).toEqual(["a", "b", "c", "d", "e"]);
   });
 
+  it("対象から外す目印の class も、:not() の中から集める", () => {
+    const css = ".typeset :where(p):not(.not-typeset, .not-typeset *) { }";
+
+    expect([...classNamesIn(css)]).toEqual(["typeset", "not-typeset"]);
+  });
+
   it("selector の外と、引用符の中と、keyframes の割合にある綴りは集めない", () => {
     const css = `
       /* .comment { } */
-      [data-file=".quoted"], [data-file='.single'] { background: url(image.value); }
+      .a[data-file=".quoted"].b, .c[data-file='.single'] { background: url(image.value); }
       #id\\.escaped { }
       @keyframes move { 50.5% { opacity: 0 } }
     `;
 
-    expect([...classNamesIn(css)]).toEqual([]);
+    expect([...classNamesIn(css)]).toEqual(["a", "b", "c"]);
   });
 });
 
@@ -203,12 +209,16 @@ describe("findMissingClasses", () => {
       .text-sm { } .bg-background { } .rounded-md { }
       .focus-visible\\:outline-active:focus-visible { }
       .hover\\:bg-accent { &:hover { } }
+      .size-3\\.5 { } .bg-destructive\\/10 { }
     `;
     const cut = [
       "bg-backgroun",
+      "bg-destructive",
       "focus-visible:outline-activ",
       "hover:bg-accen",
       "rounded-m",
+      "size-3",
+      "text",
       "text-s",
     ];
 
