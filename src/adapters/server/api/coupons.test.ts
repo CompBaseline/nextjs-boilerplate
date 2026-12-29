@@ -362,6 +362,18 @@ describe("issueCoupon", () => {
       kindOfIssue(async () => issueCoupon(RECIPIENT, issueDraft, await recordedSend("key"))),
     ).resolves.toBe(ErrorKind.VALIDATION);
   });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const answered = serveWrite("post", COUPONS_URL, issuedCoupon);
+    const lost = serveNoResponseOnce("post", COUPONS_URL);
+
+    await issueCoupon(RECIPIENT, issueDraft, await recordedSend("idempotency-key"));
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+  });
 });
 
 describe("bulkIssueCoupons", () => {

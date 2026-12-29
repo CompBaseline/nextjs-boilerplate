@@ -60,6 +60,14 @@ describe("createCircuitBreaker", () => {
     expect(breaker.state()).toBe("closed");
   });
 
+  it("押し出された古い失敗は数えず、遮断しない", () => {
+    const breaker = createCircuitBreaker({ ...config, failureRate: 0.4 }, createClock().now);
+
+    settle(breaker, false, true, true, true, false);
+
+    expect(breaker.state()).toBe("closed");
+  });
+
   it("閉じている間は、結果を待たずに何件でも許可する", () => {
     const breaker = createCircuitBreaker(config, createClock().now);
     const permits = Array.from({ length: 10 }, () => breaker.tryAcquire());

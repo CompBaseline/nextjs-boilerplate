@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { serveJson, serveStatus, serveWrite, watchFetch } from "../../../../vitest.setup.msw";
+import {
+  serveJson,
+  serveNoResponseOnce,
+  serveStatus,
+  serveWrite,
+  watchFetch,
+} from "../../../../vitest.setup.msw";
 
 const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
   getAccessToken: vi.fn(async (): Promise<string | null> => null),
@@ -67,6 +73,15 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
   }
 
   return undefined;
+}
+
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue("access-token");
+
+  return import("./products");
 }
 
 beforeEach(() => {
@@ -723,6 +738,19 @@ describe("discontinueProduct", () => {
       kindOf(() => discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key")),
     ).resolves.toBe(ErrorKind.VALIDATION);
   });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", DISCONTINUE_URL, wireResult);
+    const lost = serveNoResponseOnce("post", DISCONTINUE_URL);
+
+    await fresh.discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key");
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
+  });
 });
 
 const wireRanking = {
@@ -874,6 +902,18 @@ describe("uploadProductImage", () => {
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
   });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", IMAGES_URL, 503);
+
+    await expect(
+      fresh.uploadProductImage(SCREEN_PERSON, new File(["x"], "a.png", { type: "image/png" })),
+    ).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
+  });
 });
 
 describe("createProduct", () => {
@@ -929,6 +969,16 @@ describe("createProduct", () => {
     );
     expect(requests).toHaveLength(0);
   });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", PRODUCTS_URL, 503);
+
+    await expect(fresh.createProduct(SCREEN_PERSON, DRAFT)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
+  });
 });
 
 describe("updateProduct", () => {
@@ -982,6 +1032,18 @@ describe("updateProduct", () => {
       kindOf(() => updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 })),
     ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
     expect(requests).toHaveLength(0);
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("patch", PRODUCT_URL, 503);
+
+    await expect(
+      fresh.updateProduct(SCREEN_PERSON, id, { ...DRAFT, version: 4 }),
+    ).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });
 
@@ -1062,12 +1124,17 @@ describe("adjustProductStock", () => {
     );
   });
 
-  it("一時的に受け付けられない応答を、時間を空ける分類にし、再送しない", async () => {
+  it("一時的に受け付けられない応答を、時間を空ける分類にし、送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const { findAppError: findFreshAppError } = await import("@/errors/app-error");
     const requests = serveStatus("patch", STOCK_URL, 503);
 
-    await expect(kindOf(() => adjustProductStock(SCREEN_PERSON, ID, 50))).resolves.toBe(
-      ErrorKind.UNAVAILABLE,
-    );
+    const error = await fresh
+      .adjustProductStock(SCREEN_PERSON, ID, 50)
+      .catch((cause: unknown) => cause);
+
+    expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
     expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });

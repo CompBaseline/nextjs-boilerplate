@@ -71,6 +71,15 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
   return undefined;
 }
 
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue("access-token");
+
+  return import("./purchases");
+}
+
 /** 履歴の取得条件。件数と母集団だけを固定し、各ケースはそこから派生させる。 */
 const HISTORY_QUERY = { first: 10, includeOtherUsers: false } as const;
 
@@ -591,12 +600,14 @@ describe("cancelMyPurchase", () => {
     );
   });
 
-  it("再送しない", async () => {
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
     const requests = serveStatus("patch", `${PURCHASE_URL}/cancel`, 503);
 
-    await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code));
+    await expect(fresh.cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });
 
@@ -633,6 +644,16 @@ describe("payMyPurchase", () => {
     expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code))).toBe(
       ErrorKind.INTERNAL,
     );
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("patch", `${PURCHASE_URL}/pay`, 503);
+
+    await expect(fresh.payMyPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });
 
@@ -746,6 +767,16 @@ describe("shipPurchase", () => {
     expect(await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
       ErrorKind.PERMISSION_DENIED,
     );
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("patch", `${PURCHASE_URL}/ship`, 503);
+
+    await expect(fresh.shipPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });
 
@@ -867,5 +898,15 @@ describe("deliverPurchase", () => {
     expect(await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
       ErrorKind.PERMISSION_DENIED,
     );
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("patch", `${PURCHASE_URL}/deliver`, 503);
+
+    await expect(fresh.deliverPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });

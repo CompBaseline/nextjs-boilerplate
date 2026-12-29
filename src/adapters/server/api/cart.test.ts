@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { serveJson, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
+import {
+  serveJson,
+  serveNoResponseOnce,
+  serveStatus,
+  serveWrite,
+} from "../../../../vitest.setup.msw";
 import type { SignedInPerson } from "../auth/session";
 
 const {
@@ -79,6 +84,16 @@ const wireCart = {
   subtotalAmount: 5997,
   expiresAt: null,
 };
+
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue("access-token");
+  readCartSession.mockResolvedValue(TOKEN);
+
+  return import("./cart");
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -628,5 +643,28 @@ describe("mergeGuestCart", () => {
     );
     expect(requests).toHaveLength(0);
     expect(clearCartSession).not.toHaveBeenCalled();
+  });
+
+  it("試行の識別子があれば、応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", CART_MERGE_URL, { clamped: [], dropped: [] });
+    const lost = serveNoResponseOnce("post", CART_MERGE_URL);
+
+    await fresh.mergeGuestCart("registration-attempt");
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("registration-attempt");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("registration-attempt");
+  });
+
+  it("試行の識別子が無ければ、失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", CART_MERGE_URL, 503);
+
+    await expect(fresh.mergeGuestCart()).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });

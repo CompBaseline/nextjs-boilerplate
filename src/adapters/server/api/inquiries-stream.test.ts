@@ -51,6 +51,16 @@ beforeEach(() => {
   getEnvironment.mockReturnValue(LIVE_ENVIRONMENT);
 });
 
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue(TOKEN);
+  getEnvironment.mockReturnValue(LIVE_ENVIRONMENT);
+
+  return import("./inquiries-stream");
+}
+
 /**
  * mock の配備として module を読み直す。
  *
@@ -139,6 +149,16 @@ describe("issueMyInquiryStreamConnection", () => {
 
     expect(requests).toHaveLength(0);
   });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", MY_TICKET_URL, 503);
+
+    await expect(fresh.issueMyInquiryStreamConnection(SCREEN_PERSON)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
+  });
 });
 
 describe("issueInquiryFeedStreamConnection", () => {
@@ -181,5 +201,15 @@ describe("issueInquiryFeedStreamConnection", () => {
     const { issueInquiryFeedStreamConnection: issueUnderMock, kindOf } = await loadUnderMock();
 
     await expect(issueUnderMock(SCREEN_PERSON).catch(kindOf)).resolves.toBe(ErrorKind.NOT_FOUND);
+  });
+
+  it("失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fresh = await loadWithFreshClient();
+    const requests = serveStatus("post", FEED_TICKET_URL, 503);
+
+    await expect(fresh.issueInquiryFeedStreamConnection(SCREEN_PERSON)).rejects.toThrow();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 });

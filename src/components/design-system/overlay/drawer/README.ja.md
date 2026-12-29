@@ -42,6 +42,8 @@ drag の追従と慣性、閉じる判定のため hydration が必要な client
 
 `DrawerContent` はアクセシブルな名前として `DrawerTitle` を必ず子に置きます。説明が要る場合は `DrawerDescription` を添え、不要な場合は `aria-describedby={undefined}` を明示します。`bottom` のときに出る掴み手は装飾であり、`aria-hidden` で支援技術から隠しています。
 
+**開くと focus は drawer の中へ移り、閉じると、`DrawerTrigger` の有無にかかわらず、drawer を呼び出した要素へ戻ります。** 開いたときの行き先は `Sheet` と同じく、リンクを除いた最初の操作です。操作が無ければ面そのものへ移り、面に枠は出ません。別の行き先が要る場合は、`DrawerContent` の `onOpenAutoFocus` で `preventDefault()` してから focus を移します。閉じたときの規則は `Dialog`、`Sheet`、`AlertDialog` と共有し、レイヤー README の [本文の上へ重なる面](../../../README.ja.md#本文の上へ重なる面) が持ちます。
+
 ### `Sheet` との使い分け
 
 どちらも画面端に固定される modal で、focus trap と Escape は同じように働きます。選ぶ基準は操作方法です。
@@ -67,6 +69,6 @@ vendor は現在 vaul（内部で Radix Dialog）ですが、公開 API に vend
 
 Storybook はデフォルトの開閉、`bottom` / `top` / `left` / `right` の四方向、絞り込み面として form コンポーネントを内容に置く場合、`dismissible={false}` を `open` の制御と組み合わせる場合、説明を持たない場合を確認します。drag の追従は実機での確認が要るため、Storybook では配置・掴み手・開閉の構成までを確認範囲とします。
 
-テストは開くまで内容をレンダリングしないこと、title と説明の関連付け、`alertdialog` ではなく `dialog` の意味論であること、デフォルトと `direction` 指定での引き出し方向、掴み手が支援技術から隠れること、開いている間は trigger を含む背面が隠れること、trigger の `aria-controls` が実在する dialog の id を指すこと、`DrawerClose` と Escape での閉じ、`dismissible={false}` では閉じず `open` の制御でだけ閉じられること、`DrawerPortal` / `DrawerOverlay` の明示指定、a11y 自動検査を確認します。Portal 先は render の `container` の外に出るため、a11y 自動検査には `baseElement` を渡します。
+テストは開くまで内容をレンダリングしないこと、title と説明の関連付け、`alertdialog` ではなく `dialog` の意味論であること、デフォルトと `direction` 指定での引き出し方向、掴み手が支援技術から隠れること、開いている間は trigger を含む背面が隠れること、trigger の `aria-controls` が実在する dialog の id を指すこと、`DrawerClose` と Escape での閉じ、`dismissible={false}` では閉じず `open` の制御でだけ閉じられること、開いたときの focus の行き先と、閉じたときの戻り先、`DrawerPortal` / `DrawerOverlay` の明示指定、a11y 自動検査を確認します。Portal 先は render の `container` の外に出るため、a11y 自動検査には `baseElement` を渡します。
 
 jsdom には vaul が開くときに参照する `matchMedia` が無いため、テスト側で stub しています。実装からその依存を取り除く方向では対処しません。
