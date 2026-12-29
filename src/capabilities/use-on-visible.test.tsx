@@ -13,6 +13,8 @@ let disconnected = 0;
 let options: IntersectionObserverInit | undefined;
 let fire: (entries: { isIntersecting: boolean }[]) => void = noop;
 
+const fireVisible = () => fire([{ isIntersecting: true }]);
+
 beforeEach(() => {
   observed = [];
   disconnected = 0;
@@ -121,9 +123,7 @@ describe("useOnVisible", () => {
     const second = vi.fn();
     const { rerender } = render(<CommitSubject onCommit={noop} onVisible={first} />);
 
-    rerender(
-      <CommitSubject onCommit={() => fire([{ isIntersecting: true }])} onVisible={second} />,
-    );
+    rerender(<CommitSubject onCommit={fireVisible} onVisible={second} />);
 
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
@@ -144,13 +144,7 @@ describe("useOnVisible", () => {
     const { rerender } = render(<CommitSubject onCommit={noop} onVisible={onVisible} />);
     expect(observed).toHaveLength(1);
 
-    rerender(
-      <CommitSubject
-        enabled={false}
-        onCommit={() => fire([{ isIntersecting: true }])}
-        onVisible={onVisible}
-      />,
-    );
+    rerender(<CommitSubject enabled={false} onCommit={fireVisible} onVisible={onVisible} />);
 
     expect(onVisible).not.toHaveBeenCalled();
   });
