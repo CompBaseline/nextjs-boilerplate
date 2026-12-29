@@ -2,78 +2,54 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useActionState } from "react";
+import { useCallback, useOptimistic } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
-import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
-import { toInquiryId } from "@/model/inquiry/inquiry";
-import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { failedActionState, idleActionState } from "@/model/action-state";
 import { REPLY_BODY_FIELD } from "../../../form-names";
 import { AdminInquiryReplyForm } from "./reply-form";
 
-const KEY = "00000000-0000-4000-8000-000000000001";
+type Props = Parameters<typeof AdminInquiryReplyForm>[0];
 
-const INQUIRY_ID = toInquiryId("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60");
+const PROPS: Props = {
+  action: async () => undefined,
+  bodyError: null,
+  fill: null,
+  formProps: { autoComplete: undefined, onInput: () => undefined },
+  isBlocked: false,
+  outcomeOpen: false,
+  pending: false,
+  state: idleActionState<void, typeof REPLY_BODY_FIELD>(),
+};
 
-function renderForm(overrides: Partial<Parameters<typeof AdminInquiryReplyForm>[0]> = {}) {
-  return render(
-    <AdminInquiryReplyForm
-      action={vi.fn()}
-      idempotencyKey={KEY}
-      keyRef={vi.fn()}
-      inquiryId={INQUIRY_ID}
-      outcomeOpen={false}
-      pending={false}
-      state={idleActionState<void, typeof REPLY_BODY_FIELD>()}
-      {...overrides}
-    />,
-    { wrapper: ScreenPersonBoundary },
-  );
+function renderForm(overrides: Partial<Props> = {}) {
+  const props = { ...PROPS, action: vi.fn<Props["action"]>(async () => undefined), ...overrides };
+
+  return { ...render(<AdminInquiryReplyForm {...props} />), props };
 }
 
-const ignoreKeyRef = () => undefined;
-
-/** 送信を `useActionState` につないだ AdminInquiryReplyForm を描く。 */
-function Connected({ send }: { send: (formData: FormData) => Promise<null> }) {
-  const [, dispatch, pending] = useActionState<null, FormData>(
-    (_previous, formData) => send(formData),
-    null,
+/** 送信が終わるまで、送信中として描く。 */
+function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
+  const [isPending, setIsPending] = useOptimistic(false);
+  const sendPending = useCallback(
+    async (formData: FormData) => {
+      setIsPending(true);
+      await send(formData);
+    },
+    [send, setIsPending],
   );
 
   return (
     <AdminInquiryReplyForm
-      action={dispatch}
-      idempotencyKey={KEY}
-      keyRef={ignoreKeyRef}
-      inquiryId={INQUIRY_ID}
-      outcomeOpen={false}
-      pending={pending}
-      state={idleActionState<void, typeof REPLY_BODY_FIELD>()}
+      {...PROPS}
+      action={sendPending}
+      isBlocked={isPending}
+      pending={isPending}
     />
   );
 }
 
 describe("AdminInquiryReplyForm", () => {
-  it("回答先を送信に載せる", () => {
-    const { container } = renderForm();
-
-    expect(container.querySelector('input[name="inquiryId"]')).toHaveValue(INQUIRY_ID);
-  });
-
-  it("冪等キーを送信に載せる", () => {
-    const { container } = renderForm();
-
-    expect(container.querySelector('input[name="idempotencyKey"]')).toHaveValue(KEY);
-  });
-
-  it("冪等キーの欄を、受け取った ref へ渡す", () => {
-    const keyRef = vi.fn();
-    const { container } = renderForm({ keyRef });
-
-    expect(keyRef).toHaveBeenCalledWith(container.querySelector('input[name="idempotencyKey"]'));
-  });
-
   it("空でも送信の操作は押せる", () => {
     renderForm();
 
@@ -92,7 +68,7 @@ describe("AdminInquiryReplyForm", () => {
     ["空白だけ", "   "],
   ])("%sのまま押したら送らず、入力を促す文言を欄に紐づけて出す", async (_label, body) => {
     const user = userEvent.setup();
-    const action = vi.fn();
+    const action = vi.fn<Props["action"]>(async () => undefined);
 
     renderForm({ action });
 
@@ -119,7 +95,7 @@ describe("AdminInquiryReplyForm", () => {
   });
 
   it("書きかけがあれば、押したら送り、入力を促す文言は出さない", async () => {
-    const action = vi.fn();
+    const action = vi.fn<Props["action"]>(async () => undefined);
 
     renderForm({ action });
 
@@ -131,38 +107,24 @@ describe("AdminInquiryReplyForm", () => {
   });
 
   it("送信中は二重に送れない", () => {
-    renderForm({ pending: true });
+    renderForm({ isBlocked: true, pending: true });
 
     expect(screen.getByRole("button", { name: "送信中" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("送信中は本文を書き換えさせず、値は送信に載せ続ける", () => {
-    renderForm({ pending: true });
+    renderForm({ isBlocked: true, pending: true });
 
     expect(screen.getByLabelText("回答")).toHaveAttribute("readonly");
     expect(screen.getByLabelText("回答")).toBeEnabled();
-  });
-
-  it("続けて送っても、1 回目だけを渡す", async () => {
-    const action = vi.fn<(formData: FormData) => void>();
-    renderForm({ action });
-    const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
-    await userEvent.setup().type(textarea, "本文");
-
-    await act(async () => {
-      textarea.form?.requestSubmit();
-      textarea.form?.requestSubmit();
-    });
-
-    expect(action).toHaveBeenCalledOnce();
   });
 
   it("押した後に書き換えていても、応答を待つあいだも応答の後も、送った本文を欄に出す", async () => {
     let answer: () => void = () => undefined;
     const send = vi.fn(
       (_formData: FormData) =>
-        new Promise<null>((resolve) => {
-          answer = () => resolve(null);
+        new Promise<void>((resolve) => {
+          answer = () => resolve();
         }),
     );
     render(<Connected send={send} />);
@@ -210,39 +172,24 @@ describe("AdminInquiryReplyForm", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it("成立したら書きかけを片付ける", async () => {
-    const { rerender } = renderForm();
+  it("空の中身を渡されたら、書きかけを片付ける", async () => {
+    const { props, rerender } = renderForm();
     const textarea = screen.getByLabelText("回答");
 
     await userEvent.type(textarea, "回答");
-    rerender(
-      <AdminInquiryReplyForm
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        inquiryId={INQUIRY_ID}
-        outcomeOpen={false}
-        pending={false}
-        state={succeededActionState<void, typeof REPLY_BODY_FIELD>(undefined)}
-      />,
-    );
+    rerender(<AdminInquiryReplyForm {...props} fill={{ content: null }} />);
 
     expect(textarea).toHaveValue("");
   });
 
   it("通らなかった送信では書きかけを残す", async () => {
-    const { rerender } = renderForm();
+    const { props, rerender } = renderForm();
     const textarea = screen.getByLabelText("回答");
 
     await userEvent.type(textarea, "打ち直したくない回答");
     rerender(
       <AdminInquiryReplyForm
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        inquiryId={INQUIRY_ID}
-        outcomeOpen={false}
-        pending={false}
+        {...props}
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -251,18 +198,14 @@ describe("AdminInquiryReplyForm", () => {
   });
 
   it("結果が定まらないあいだは本文を書き換えさせず、理由を欄に結ぶ", async () => {
-    const { rerender } = renderForm();
+    const { props, rerender } = renderForm();
     const textarea = screen.getByLabelText("回答");
 
     await userEvent.type(textarea, "送った本文");
     rerender(
       <AdminInquiryReplyForm
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        inquiryId={INQUIRY_ID}
-        outcomeOpen={true}
-        pending={false}
+        {...props}
+        outcomeOpen
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -275,28 +218,19 @@ describe("AdminInquiryReplyForm", () => {
   });
 
   it("結果が定まったら、また書き換えられる", async () => {
-    const { rerender } = renderForm();
+    const { props, rerender } = renderForm();
     const textarea = screen.getByLabelText("回答");
 
     rerender(
       <AdminInquiryReplyForm
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        inquiryId={INQUIRY_ID}
-        outcomeOpen={true}
-        pending={false}
+        {...props}
+        outcomeOpen
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
     rerender(
       <AdminInquiryReplyForm
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        inquiryId={INQUIRY_ID}
-        outcomeOpen={false}
-        pending={false}
+        {...props}
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -336,9 +270,43 @@ describe("AdminInquiryReplyForm", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("送信に、画面を開いた人の値を載せる", () => {
-    renderForm();
+  // ----- 前の送信を戻したとき -----
+  it("戻した本文を欄に出す", () => {
+    renderForm({ fill: { content: [[REPLY_BODY_FIELD, "前に送った本文"]] } });
 
-    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+    expect(screen.getByLabelText("回答")).toHaveValue("前に送った本文");
+  });
+
+  it("送信を受けられないあいだは、送信中でなくても本文を書き換えさせない", () => {
+    renderForm({ isBlocked: true });
+
+    expect(screen.getByLabelText("回答")).toHaveAttribute("readOnly");
+    expect(screen.getByRole("button", { name: "回答する" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("欄の復元を止める指定を、フォームに付ける", async () => {
+    const onInput = vi.fn();
+    renderForm({ formProps: { autoComplete: "off", onInput } });
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
+
+    expect(textarea.form).toHaveAttribute("autocomplete", "off");
+
+    await userEvent.type(textarea, "本");
+
+    expect(onInput).toHaveBeenCalledOnce();
+  });
+
+  it("送る前に分かった誤りを、サーバーの項目エラーより先に入力欄へ紐づける", () => {
+    renderForm({
+      bodyError: "長すぎます。",
+      state: failedActionState<void, typeof REPLY_BODY_FIELD>({
+        fieldErrors: { [REPLY_BODY_FIELD]: ["受け付けられませんでした。"] },
+      }),
+    });
+
+    expect(screen.getByLabelText("回答")).toHaveAccessibleDescription("長すぎます。");
   });
 });

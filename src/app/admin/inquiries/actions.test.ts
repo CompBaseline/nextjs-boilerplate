@@ -3,29 +3,38 @@ import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { REPLY_BODY_FIELD, REPLY_INQUIRY_ID_FIELD } from "@/features/admin/inquiries/form-names";
 import { loginPath } from "@/features/auth/facade/paths";
-import { idleActionState } from "@/model/action-state";
+import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { SESSION_ROLE } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { assertViewer, verifySession, postInquiryReply, redirect, refresh, unstable_rethrow } =
-  vi.hoisted(() => ({
-    assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
-    verifySession: vi.fn(),
-    postInquiryReply: vi.fn(),
-    redirect: vi.fn((path: string) => {
-      throw new Error(`NEXT_REDIRECT:${path}`);
-    }),
-    refresh: vi.fn(),
-    unstable_rethrow: vi.fn((error: unknown) => {
-      if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
-        throw error;
-      }
-    }),
-  }));
+const {
+  checkHeld,
+  assertViewer,
+  verifySession,
+  postInquiryReply,
+  redirect,
+  refresh,
+  unstable_rethrow,
+} = vi.hoisted(() => ({
+  checkHeld: vi.fn(),
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
+  verifySession: vi.fn(),
+  postInquiryReply: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+  refresh: vi.fn(),
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
+      throw error;
+    }
+  }),
+}));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ checkHeld }));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
 vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
@@ -48,6 +57,7 @@ function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
     [REPLY_BODY_FIELD]: "本日中に発送いたします。",
     [REPLY_INQUIRY_ID_FIELD]: INQUIRY_ID,
     [IDEMPOTENCY_KEY_FIELD]: KEY,
+    [HELD_SEAL_FIELD]: "seal",
     ...overrides,
   };
 
@@ -60,6 +70,7 @@ function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  checkHeld.mockResolvedValue("sendable");
   assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue({ role: SESSION_ROLE.admin });
 });
@@ -67,7 +78,7 @@ beforeEach(() => {
 describe("replyInquiryAction", () => {
   // ----- 正常系 -----
   it("送信が名指しした問い合わせへ回答を送る", async () => {
-    await replyInquiryAction(idleActionState(), replyForm());
+    await replyInquiryAction(replyForm());
 
     expect(postInquiryReply).toHaveBeenCalledWith(
       SCREEN_PERSON,
@@ -78,17 +89,28 @@ describe("replyInquiryAction", () => {
   });
 
   it("成立したら、開いている 1 件だけを取り直させる", async () => {
-    const state = await replyInquiryAction(idleActionState(), replyForm());
+    const state = await replyInquiryAction(replyForm());
 
     expect(state.status).toBe("success");
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("封を、操作と回答先とキーに照らしてから送る", async () => {
+    await replyInquiryAction(replyForm());
+
+    expect(checkHeld).toHaveBeenCalledWith({
+      operation: "inquiry-reply",
+      target: INQUIRY_ID,
+      key: KEY,
+      seal: "seal",
+    });
   });
 
   // ----- 異常系 -----
   it("役割を持たない主体の要求を、口の内側で止める", async () => {
     verifySession.mockResolvedValue({ role: SESSION_ROLE.user });
 
-    const state = await replyInquiryAction(idleActionState(), replyForm());
+    const state = await replyInquiryAction(replyForm());
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
     expect(postInquiryReply).not.toHaveBeenCalled();
@@ -97,17 +119,14 @@ describe("replyInquiryAction", () => {
   it("session を持たない要求は、送らずに一覧へ戻る入り直しへ送る", async () => {
     verifySession.mockResolvedValue(null);
 
-    await expect(replyInquiryAction(idleActionState(), replyForm())).rejects.toThrow(
+    await expect(replyInquiryAction(replyForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/inquiries")}`,
     );
     expect(postInquiryReply).not.toHaveBeenCalled();
   });
 
   it("空の本文を項目の文言として返し、送らない", async () => {
-    const state = await replyInquiryAction(
-      idleActionState(),
-      replyForm({ [REPLY_BODY_FIELD]: " " }),
-    );
+    const state = await replyInquiryAction(replyForm({ [REPLY_BODY_FIELD]: " " }));
 
     expect(state).toMatchObject({
       status: "error",
@@ -117,10 +136,7 @@ describe("replyInquiryAction", () => {
   });
 
   it("回答先を解けない送信を、項目に紐づかない失敗として返す", async () => {
-    const state = await replyInquiryAction(
-      idleActionState(),
-      replyForm({ [REPLY_INQUIRY_ID_FIELD]: "broken" }),
-    );
+    const state = await replyInquiryAction(replyForm({ [REPLY_INQUIRY_ID_FIELD]: "broken" }));
 
     expect(state).toMatchObject({
       status: "error",
@@ -131,7 +147,7 @@ describe("replyInquiryAction", () => {
   it("接続先が認証切れで拒んだら、取り直させずに一覧へ戻る入り直しへ送る", async () => {
     postInquiryReply.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(replyInquiryAction(idleActionState(), replyForm())).rejects.toThrow(
+    await expect(replyInquiryAction(replyForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath("/admin/inquiries")}`,
     );
     expect(postInquiryReply).toHaveBeenCalledTimes(1);
@@ -141,7 +157,7 @@ describe("replyInquiryAction", () => {
   it("存在しない問い合わせへの回答を分類のまま返す", async () => {
     postInquiryReply.mockRejectedValue(createAppError(ErrorKind.NOT_FOUND));
 
-    const state = await replyInquiryAction(idleActionState(), replyForm());
+    const state = await replyInquiryAction(replyForm());
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.NOT_FOUND });
     expect(refresh).not.toHaveBeenCalled();
@@ -150,10 +166,27 @@ describe("replyInquiryAction", () => {
   it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
     assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
 
-    const state = await replyInquiryAction(idleActionState(), replyForm());
+    const state = await replyInquiryAction(replyForm());
 
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(postInquiryReply).not.toHaveBeenCalled();
+  });
+
+  it("期限を過ぎた封なら、送らずに期限切れとして返す", async () => {
+    checkHeld.mockResolvedValue("expired");
+
+    expect(await replyInquiryAction(replyForm())).toEqual({ status: "expired" });
+    expect(postInquiryReply).not.toHaveBeenCalled();
+  });
+
+  it("封と照らし合わない送信は、送らずに項目に紐づかない失敗として返す", async () => {
+    checkHeld.mockResolvedValue("mismatched");
+
+    expect(await replyInquiryAction(replyForm())).toMatchObject({
+      status: "error",
+      formError: "送信を受け付けられませんでした。画面を読み込み直してください。",
+    });
     expect(postInquiryReply).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,15 @@ import { HeldPortsProvider } from "./use-held-submission";
 
 const FIXTURE_KEY = "00000000-0000-4000-8000-000000000001";
 
+let seals = 0;
+
+/** タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封を作る。 */
+function newSeal(): string {
+  seals += 1;
+
+  return `sealed-${seals}`;
+}
+
 /** 前の送信の見本。`opening` は、開ける頼みへの答え。`never` は、答えないこと。 */
 export type HeldFixture = {
   readonly heldKey: string;
@@ -24,9 +33,8 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
   const items = new Map<string, string>();
   const heldKey = earlier?.heldKey;
   if (heldKey !== undefined) {
-    items.set(heldKey, JSON.stringify(createHeldValue(0, "earlier")));
+    items.set(heldKey, JSON.stringify(createHeldValue(0, newSeal())));
   }
-  let count = 0;
 
   return {
     readPair: () => "pair",
@@ -42,14 +50,11 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
 
       return true;
     },
-    seal: ({ person, operation }) => {
-      count += 1;
-
-      return Promise.resolve({
+    seal: ({ person, operation }) =>
+      Promise.resolve({
         key: `held-submission:${person}:${operation}`,
-        value: createHeldValue(0, `sealed-${count}`),
-      });
-    },
+        value: createHeldValue(0, newSeal()),
+      }),
     open: () =>
       earlier === undefined || earlier.opening === "never"
         ? new Promise(() => undefined)

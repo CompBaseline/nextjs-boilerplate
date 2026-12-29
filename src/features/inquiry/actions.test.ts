@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { idleActionState } from "@/model/action-state";
+import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { postMyInquiryMessage, redirect, refresh } = vi.hoisted(() => ({
+const { checkHeld, postMyInquiryMessage, redirect, refresh } = vi.hoisted(() => ({
+  checkHeld: vi.fn(),
   postMyInquiryMessage: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
@@ -14,6 +15,7 @@ const { postMyInquiryMessage, redirect, refresh } = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ checkHeld }));
 vi.mock("next/cache", () => ({ refresh }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/adapters/server/api/inquiries", () => ({ postMyInquiryMessage }));
@@ -29,32 +31,45 @@ function formOf(body: string, key = KEY): FormData {
 
   formData.set(INQUIRY_BODY_FIELD, body);
   formData.set(IDEMPOTENCY_KEY_FIELD, key);
+  formData.set(HELD_SEAL_FIELD, "seal");
 
   return formData;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  checkHeld.mockResolvedValue("sendable");
 });
 
 describe("sendInquiryMessageAction", () => {
   // ----- 正常系 -----
   it("本文と冪等キーを送る", async () => {
-    await sendInquiryMessageAction(idleActionState(), formOf("本文"));
+    await sendInquiryMessageAction(formOf("本文"));
 
     expect(postMyInquiryMessage).toHaveBeenCalledWith(SCREEN_PERSON, "本文", KEY);
   });
 
   it("成立したら、画面を取り直させる", async () => {
-    const state = await sendInquiryMessageAction(idleActionState(), formOf("本文"));
+    const state = await sendInquiryMessageAction(formOf("本文"));
 
     expect(state.status).toBe("success");
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("封を、操作とキーに照らしてから送る", async () => {
+    await sendInquiryMessageAction(formOf("本文"));
+
+    expect(checkHeld).toHaveBeenCalledWith({
+      operation: "inquiry-message",
+      target: null,
+      key: KEY,
+      seal: "seal",
+    });
+  });
+
   // ----- 異常系 -----
   it("空の本文を項目の文言として返し、送らない", async () => {
-    const state = await sendInquiryMessageAction(idleActionState(), formOf(" "));
+    const state = await sendInquiryMessageAction(formOf(" "));
 
     expect(state).toMatchObject({
       status: "error",
@@ -64,7 +79,7 @@ describe("sendInquiryMessageAction", () => {
   });
 
   it("冪等キーを解けない送信を、項目に紐づかない失敗として返す", async () => {
-    const state = await sendInquiryMessageAction(idleActionState(), formOf("本文", "broken"));
+    const state = await sendInquiryMessageAction(formOf("本文", "broken"));
 
     expect(state).toMatchObject({
       status: "error",
@@ -75,7 +90,7 @@ describe("sendInquiryMessageAction", () => {
   it("認証が切れていたら、この画面へ戻る入り直しへ送る", async () => {
     postMyInquiryMessage.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
 
-    await expect(sendInquiryMessageAction(idleActionState(), formOf("本文"))).rejects.toThrow(
+    await expect(sendInquiryMessageAction(formOf("本文"))).rejects.toThrow(
       "NEXT_REDIRECT:/login?returnUrl=%2Fmypage%2Finquiry",
     );
     expect(refresh).not.toHaveBeenCalled();
@@ -84,7 +99,7 @@ describe("sendInquiryMessageAction", () => {
   it("契約が本文を弾いたら、本文の項目の文言として返し、全体の文言は出さない", async () => {
     postMyInquiryMessage.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
 
-    const state = await sendInquiryMessageAction(idleActionState(), formOf("本文"));
+    const state = await sendInquiryMessageAction(formOf("本文"));
 
     expect(state).toEqual({
       status: "error",
@@ -99,7 +114,7 @@ describe("sendInquiryMessageAction", () => {
   it("ほかの送信の失敗は分類のまま返す", async () => {
     postMyInquiryMessage.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE));
 
-    const state = await sendInquiryMessageAction(idleActionState(), formOf("本文"));
+    const state = await sendInquiryMessageAction(formOf("本文"));
 
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.UNAVAILABLE });
   });
@@ -107,8 +122,25 @@ describe("sendInquiryMessageAction", () => {
   it("通らなかった送信では、画面を取り直させない", async () => {
     postMyInquiryMessage.mockRejectedValue(createAppError(ErrorKind.VALIDATION));
 
-    await sendInquiryMessageAction(idleActionState(), formOf("本文"));
+    await sendInquiryMessageAction(formOf("本文"));
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("期限を過ぎた封なら、送らずに期限切れとして返す", async () => {
+    checkHeld.mockResolvedValue("expired");
+
+    expect(await sendInquiryMessageAction(formOf("本文"))).toEqual({ status: "expired" });
+    expect(postMyInquiryMessage).not.toHaveBeenCalled();
+  });
+
+  it("封と照らし合わない送信は、送らずに項目に紐づかない失敗として返す", async () => {
+    checkHeld.mockResolvedValue("mismatched");
+
+    expect(await sendInquiryMessageAction(formOf("本文"))).toMatchObject({
+      status: "error",
+      formError: "送信を受け付けられませんでした。画面を読み込み直してください。",
+    });
+    expect(postMyInquiryMessage).not.toHaveBeenCalled();
   });
 });
