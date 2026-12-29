@@ -3,6 +3,7 @@
 // レポートにある失敗を PR コメントの集計、承認時の撮り直し範囲、手元での見直しに使う。
 // コメントの表は件数を添えて一部を表示する。撮り直しと見直しはレポートの全件を対象にする。
 
+import { drawToolOutputInline } from "../lib/issue-body.js";
 import {
   asArray,
   isFailed,
@@ -140,24 +141,17 @@ function diffPixels(results: unknown): number | null {
 }
 
 /**
- * 表の升目へ入れられる形にする。
+ * 表の升目へ入れるコードスパンにする。
  *
  * @remarks
- * story の見出しはソースが決めるので、PR を出した側が中身を持ちます。この表は畳んだフェンスの
- * 外で描画されるため、升目の区切りと改行をそのまま通すと、行の形を壊して以降を任意の Markdown
- * として書けます。
- *
- * **逆斜線を先に退避します。** 後に回すと、退避のために足した逆斜線まで対象になり、区切りの
- * 退避が打ち消されます。
+ * 表の升目はコードスパンの中の `|` でも切れるので、区切りを退避します。逆斜線は、コードスパンの
+ * 中では書いたとおりに出るので、そのまま残します。
  *
  * @param text - 升目へ入れる文字列
- * @returns 逆斜線と区切りを退避し、改行を空白にした文字列
+ * @returns 区切りを退避したコードスパン。改行と空白の連なりは 1 つの空白になり、空なら `(空)` を囲む
  */
 function cell(text: string): string {
-  return text
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, String.raw`\|`)
-    .replace(/[\r\n]+/g, " ");
+  return drawToolOutputInline(text).replaceAll("|", String.raw`\|`);
 }
 
 /**

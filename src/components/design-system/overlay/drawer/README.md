@@ -38,6 +38,8 @@ It does not handle scrolling when the content exceeds the height. When needed, t
 
 `DrawerContent` always has a `DrawerTitle` as a child for its accessible name. Add a `DrawerDescription` when a description is needed, and specify `aria-describedby={undefined}` explicitly when it is not. The grab handle that appears for `bottom` is decorative and hidden from assistive technology with `aria-hidden`.
 
+**On open, focus moves into the drawer, and on close it returns to the element that invoked it, with or without `DrawerTrigger`.** As with `Sheet`, it goes on open to the first control other than a link. With no control it goes to the surface itself, which draws no ring. When another destination is needed, call `preventDefault()` in `DrawerContent`'s `onOpenAutoFocus` and then move focus. The rule for closing, shared with `Dialog`, `Sheet` and `AlertDialog`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
+
 ### `Sheet` vs This Component
 
 Both are modals fixed to a screen edge, and the focus trap and Escape work the same way. The basis for choosing is the interaction method.
@@ -63,6 +65,6 @@ The vendor is currently vaul (Radix Dialog internally), but the public API conta
 
 Storybook checks the default opening / closing, the four directions `bottom` / `top` / `left` / `right`, placing form components in the content as a filter surface, combining `dismissible={false}` with control of `open`, and having no description. Following the drag needs checking on a real device, so Storybook's scope extends to placement, the grab handle and the opening / closing composition.
 
-The tests check that the content is not rendered until opened, the association of title and description, that the semantics are `dialog` rather than `alertdialog`, the slide-out direction by default and with `direction`, that the grab handle is hidden from assistive technology, that while open the background including the trigger is hidden, that the trigger's `aria-controls` points at the id of an existing dialog, closing with `DrawerClose` and Escape, that with `dismissible={false}` it does not close and can be closed only by controlling `open`, explicit `DrawerPortal` / `DrawerOverlay`, and the automated a11y check. The Portal target lies outside the render `container`, so `baseElement` is passed to the automated a11y check.
+The tests check that the content is not rendered until opened, the association of title and description, that the semantics are `dialog` rather than `alertdialog`, the slide-out direction by default and with `direction`, that the grab handle is hidden from assistive technology, that while open the background including the trigger is hidden, that the trigger's `aria-controls` points at the id of an existing dialog, closing with `DrawerClose` and Escape, that with `dismissible={false}` it does not close and can be closed only by controlling `open`, where focus goes on open and returns on close, explicit `DrawerPortal` / `DrawerOverlay`, and the automated a11y check. The Portal target lies outside the render `container`, so `baseElement` is passed to the automated a11y check.
 
 jsdom lacks `matchMedia`, which vaul refers to when opening, so the tests stub it. Removing that dependency from the implementation is not the approach taken.

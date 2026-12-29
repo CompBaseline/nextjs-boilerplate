@@ -357,11 +357,27 @@ const NO_CONTENT_STATUS = 204;
  * 空の本文を JSON として解釈しようとすると構文エラーになり、成功した呼び出しが失敗として
  * 表に出ます。
  *
+ * 読めなかった失敗に残すのは、送り先・状態コード・例外の種類だけです。元の例外は `cause` に付けません。
+ *
  * @param response - 読む対象の応答
+ * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 本文が無ければ undefined、あれば JSON として読んだ値
+ * @throws 本文を読めなかったとき（`internal`）。Next.js の制御のエラー（通信の
+ *   取りやめなど）が届いたとき（そのエラーのまま）
  */
-async function readBody(response: Response): Promise<unknown> {
-  return response.status === NO_CONTENT_STATUS ? undefined : response.json();
+async function readBody(response: Response, pathname: string): Promise<unknown> {
+  if (response.status === NO_CONTENT_STATUS) return undefined;
+
+  try {
+    return await response.json();
+  } catch (cause) {
+    unstable_rethrow(cause);
+    const reason = cause instanceof Error ? cause.name : typeof cause;
+
+    throw createAppError(ErrorKind.INTERNAL, {
+      cause: new Error(`応答を読めませんでした: ${pathname}（${response.status}、${reason}）`),
+    });
+  }
 }
 
 /**
@@ -391,8 +407,9 @@ const errorCodeSchema = z.object({ code: z.string() });
  * @remarks
  * 競合は、識別子を読めて、それが処理中を表すものでないときだけ拒否とみなします。
  *
- * @param response - 失敗の応答。本文は読み終わる
+ * @param response - 失敗の応答。競合なら本文を読み終える
  * @returns 言い切れるなら true
+ * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
  */
 async function isCertainRefusal(response: Response): Promise<boolean> {
   if (response.status !== CONFLICT_STATUS) {
@@ -403,7 +420,9 @@ async function isCertainRefusal(response: Response): Promise<boolean> {
     const parsed = errorCodeSchema.safeParse(await response.json());
 
     return parsed.success && parsed.data.code !== IN_PROGRESS_CODE;
-  } catch {
+  } catch (cause) {
+    unstable_rethrow(cause);
+
     return false;
   }
 }
@@ -416,6 +435,7 @@ async function isCertainRefusal(response: Response): Promise<boolean> {
  *
  * @param response - 詳細を読む対象の失敗応答
  * @returns 名指しされた項目名。読めなければ空
+ * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
  */
 async function readErrorDetails(response: Response): Promise<readonly string[]> {
   if (response.status !== UNPROCESSABLE_ENTITY_STATUS) {
@@ -426,7 +446,9 @@ async function readErrorDetails(response: Response): Promise<readonly string[]> 
     const parsed = errorDetailsSchema.safeParse(await response.json());
 
     return parsed.success ? (parsed.data.details ?? []) : [];
-  } catch {
+  } catch (cause) {
+    unstable_rethrow(cause);
+
     return [];
   }
 }
@@ -867,7 +889,11 @@ export function createHttpClient({
         for (let count = 1; count <= profile.maxAttempts; count += 1) {
           const result = await sendAttempt(url, spec, overall, authorization, permit);
           if (result.status === "ok") {
-            const value = parse(spec.schema, await readBody(result.response), spec.path);
+            const value = parse(
+              spec.schema,
+              await readBody(result.response, url.pathname),
+              spec.path,
+            );
             spec.onAttempt?.("completed");
 
             return value;
