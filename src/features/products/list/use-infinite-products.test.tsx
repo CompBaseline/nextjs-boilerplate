@@ -246,6 +246,13 @@ describe("useInfiniteProducts", () => {
     expect(window.history).toHaveLength(entries);
   });
 
+  it("0 件の一覧を開いても URL へ件数を書かない", () => {
+    render(<Probe initial={pageOf([])} />);
+
+    expect(screen.getByText("exhausted")).toBeVisible();
+    expect(loadedCountInUrl()).toBeNull();
+  });
+
   it("件数を持つ URL で開いて読み進めなければ、その件数を残す", () => {
     window.history.replaceState(null, "", `/products?${COUNT_KEY}=48`);
 
