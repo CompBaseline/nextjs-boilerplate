@@ -3,7 +3,6 @@
 import { test as base, expect } from "@playwright/test";
 
 import { CONSENT_CHOICE, CONSENT_COOKIE_NAME, toConsentCookieValue } from "@/model/consent";
-import type { SessionRole } from "@/model/session";
 
 import {
   type BrowserProblem,
@@ -15,7 +14,12 @@ import {
   isServerError,
   isTransportFailure,
 } from "./browser-errors";
-import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "./dev-session.js";
+import {
+  type ScreenSession,
+  TEST_SESSION_ISSUED_STATUS,
+  TEST_SESSION_PATH,
+  testSessionRequest,
+} from "./dev-session.js";
 
 /** 画像の代わりに返す 1×1 の PNG。配信元を差し替える理由は [README](../README.md#images-are-replaced)。 */
 const PLACEHOLDER_PNG = Buffer.from(
@@ -25,7 +29,7 @@ const PLACEHOLDER_PNG = Buffer.from(
 
 type Fixtures = {
   /** ログイン済みの状態を作る。役割を省くと一般利用者になる。 */
-  signIn: (role?: SessionRole) => Promise<void>;
+  signIn: (session?: ScreenSession) => Promise<void>;
 };
 
 declare global {
@@ -120,9 +124,9 @@ export const test = base.extend<Fixtures>({
   },
 
   signIn: async ({ page }, use) => {
-    await use(async (role) => {
+    await use(async (session) => {
       const response = await page.request.post(TEST_SESSION_PATH, {
-        data: role === undefined ? {} : { role },
+        data: testSessionRequest(session),
       });
 
       // 開いていない環境では 404 が返る。ログインできないまま先へ進むと、保護ルートの検証が

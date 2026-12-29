@@ -20,6 +20,7 @@ const auditSchema = z.object({ numericValue: z.number().nonnegative() });
 
 const lhrSchema = z.object({
   requestedUrl: z.string(),
+  finalDisplayedUrl: z.string().optional(),
   runtimeError: z.object({ code: z.string(), message: z.string() }).optional(),
   audits: z.record(z.string(), z.unknown()),
 });
@@ -79,6 +80,12 @@ export function readMetrics(lhr: unknown): MetricValues {
     const { code, message } = parsed.runtimeError;
     const detail = `${parsed.requestedUrl} の計測が失敗しました: ${code} ${message}`;
     throw code === "NO_NAVSTART" ? new MissingNavigationStart(detail) : new Error(detail);
+  }
+
+  const shown = parsed.finalDisplayedUrl;
+
+  if (shown === undefined || new URL(shown).pathname !== new URL(parsed.requestedUrl).pathname) {
+    throw new Error(`${parsed.requestedUrl} を開いたら、別の画面へ送られました: ${String(shown)}`);
   }
 
   /** 指標 1 つを audit から読む。欠けていれば投げる。 */

@@ -77,7 +77,12 @@ export function screenLinks(
     return {
       name,
       url: `${baseURL}${sessionPath}?${returnUrl}`,
-      note: `${screen.signedIn} の session を発行してから開く`,
+      note:
+        // sample:begin
+        screen.signedIn === "unregistered"
+          ? "登録の状態で「未登録」を選び、session を発行してから開く"
+          : // sample:end
+            `${screen.signedIn} の session を発行してから開く`,
     };
   });
 }

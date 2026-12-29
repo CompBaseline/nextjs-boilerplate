@@ -6,6 +6,7 @@ import { aggregate, measureWithRetry, median, readMetrics } from "./metrics";
 function lhr(values: { lcp?: number; cls?: number; tbt?: number } = {}): Record<string, unknown> {
   return {
     requestedUrl: "http://127.0.0.1:3300/",
+    finalDisplayedUrl: "http://127.0.0.1:3300/",
     audits: {
       "largest-contentful-paint": { numericValue: values.lcp ?? 1200 },
       "cumulative-layout-shift": { numericValue: values.cls ?? 0.02 },
@@ -28,6 +29,16 @@ describe("readMetrics", () => {
     expect(readMetrics(lhr({ cls: 0 })).clsScore).toBe(0);
   });
 
+  it("開いた画面が検索条件だけを変えても、パスの綴りが違っても読む", () => {
+    const report = {
+      ...lhr({ lcp: 900 }),
+      requestedUrl: "http://127.0.0.1:3300/この経路",
+      finalDisplayedUrl: `http://127.0.0.1:3300/${encodeURIComponent("この経路")}?page=1`,
+    };
+
+    expect(readMetrics(report).lcpMs).toBe(900);
+  });
+
   // ----- 異常系 -----
   it("計測そのものが失敗していれば、符牒と説明の両方を添えて落ちる", () => {
     expect(() =>
@@ -38,16 +49,21 @@ describe("readMetrics", () => {
     ).toThrow("NO_FCP 描画されませんでした");
   });
 
+  it.each([
+    ["別の画面", "http://127.0.0.1:3300/login?returnUrl=%2F"],
+    ["分からない", undefined],
+  ])("開き終えた場所が%sなら、指標が揃っていても落ちる", (_where, finalDisplayedUrl) => {
+    expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow("別の画面へ送られました");
+  });
+
   it("指標が欠けていれば、どの audit が無いかを言って落ちる", () => {
-    expect(() => readMetrics({ requestedUrl: "http://127.0.0.1:3300/", audits: {} })).toThrow(
-      "largest-contentful-paint",
-    );
+    expect(() => readMetrics({ ...lhr(), audits: {} })).toThrow("largest-contentful-paint");
   });
 
   it("指標が数値でなければ、その audit を指して落ちる", () => {
     expect(() =>
       readMetrics({
-        requestedUrl: "http://127.0.0.1:3300/",
+        ...lhr(),
         audits: { "largest-contentful-paint": { numericValue: null } },
       }),
     ).toThrow("largest-contentful-paint");

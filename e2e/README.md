@@ -192,9 +192,10 @@ screens. It does not use the dev server because the baseline images are captured
 **Your local working tree is not touched**, so it can be called with edits in progress. Stop it with Ctrl-C
 when done.
 
-Screens that need a role (screens that declare `signedIn`) redirect to login when opened directly. The URLs
-listed are those of the dev session surface with a destination attached, so choosing a role lands you on
-the intended screen.
+Screens that need a session (screens that declare `signedIn`) redirect to login when opened without one. The URLs
+listed are those of the dev session surface with a destination attached, so choosing the role shown in the list
+lands you on the intended screen.
+For a screen marked `unregistered`, choose 「未登録」 as the registration state before issuing the session. <!-- sample:line -->
 
 **The working tree remains.** They accumulate in `tmp/review/` with their `node_modules` and production
 builds, so clean up with **`make review-clean`** (which also cleans up those created by the story-level
@@ -554,7 +555,8 @@ reason disappears).
 - **Protected screens are not uncapturable; they are just opened differently.** Opened without a session,
   they redirect to login, and what gets captured is the login screen. `signedIn` declares **down to the
   role** because some paths need more than authentication, and opening with an insufficient role gets sent
-  back, again failing to capture the intended screen
+  back, again failing to capture the intended screen.
+  A screen whose content is the registration form declares `unregistered` in place of a role. <!-- sample:line -->
 - **Exclusion declarations carry a reason and a removal condition.** The same shape exists for the named
   a11y disablements (above) and for paths whose nonexistence is intended (the gate below). It is a shared
   shape so that exclusions do not linger, and a test fails an exclusion without a reason

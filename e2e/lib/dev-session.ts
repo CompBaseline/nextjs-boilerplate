@@ -13,6 +13,8 @@
 // 面の経路のずれは E2E が捕まえる。宣言した route は build の出力と突き合わせるので
 // （`screens.ts`）、アプリ側が動いてこちらが取り残されれば「画面の宣言がありません」で落ちる。
 
+import type { SessionRole } from "@/model/session";
+
 /** IdP を通さずに session を発行する画面。開発用アクセスが許可されたときに開く。 */
 export const DEV_SESSION_PATH = "/dev/session";
 
@@ -24,3 +26,17 @@ export const TEST_SESSION_PATH = "/api/auth/test-session";
 
 /** セッションの発行に成功したときに返る HTTP ステータス。 */
 export const TEST_SESSION_ISSUED_STATUS = 204;
+
+export type ScreenSession =
+  | "unregistered" // sample:line
+  | SessionRole;
+
+export function testSessionRequest(session?: ScreenSession): Readonly<Record<string, string>> {
+  // sample:begin
+  if (session === "unregistered") {
+    return { subject: "unregistered-viewer", registration: "eligible" };
+  }
+
+  // sample:end
+  return session === undefined ? {} : { role: session };
+}
