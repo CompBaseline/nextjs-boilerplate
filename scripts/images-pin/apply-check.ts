@@ -1,7 +1,10 @@
 // ロックファイルを SSOT にした image 参照の固定。apply と check は同じ判定関数を dryRun で
 // 共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
-import fs from "node:fs";
 import path from "node:path";
+import { compareText } from "../lib/compare-text.js";
+import { PendingFiles } from "../lib/pending-files.js";
+import { groupsAt } from "../lib/regex-groups.js";
+import { rewriteMatches } from "../lib/yaml-references.js";
 import {
   type ImageRef,
   type PinTarget,
@@ -9,8 +12,6 @@ import {
   refKey,
   unparsedReferences,
 } from "./image-reference.js";
-
-const FILE_MODE = 0o644;
 
 type RewriteResult = {
   /** 固定を当てた後の内容。 */
@@ -38,7 +39,7 @@ export type PinReport = {
  * ロックファイルを元に、参照を `image:tag@sha256:...` へ固定した内容を返す。
  *
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
+ * @param target - 対象ファイルと、その読み方
  * @param lock - 参照キーから digest への対応
  * @returns 書き換えた内容と、未登録・参照済みのキー
  */
@@ -49,23 +50,22 @@ export function rewritePins(
 ): RewriteResult {
   const missing: string[] = [];
   const referenced: string[] = [];
-  const out = data.replace(
-    target.pattern,
-    (line: string, prefix: string, reference: string, suffix: string) => {
-      const image = parseRef(reference);
-      if (!image) return line;
-      const key = refKey(image);
-      referenced.push(key);
-      const digest = lock.get(key);
-      if (digest === undefined) {
-        missing.push(key);
+  const out = rewriteMatches(data, target.read(data).matches, (match) => {
+    const line = match[0];
+    const [prefix, reference, suffix] = groupsAt(match, 1, 2, 3);
+    const image = parseRef(reference);
+    if (!image) return line;
+    const key = refKey(image);
+    referenced.push(key);
+    const digest = lock.get(key);
+    if (digest === undefined) {
+      missing.push(key);
 
-        return line;
-      }
+      return line;
+    }
 
-      return `${prefix}${pinned(image, digest)}${suffix}`;
-    },
-  );
+    return `${prefix}${pinned(image, digest)}${suffix}`;
+  });
 
   return { out, missing, referenced };
 }
@@ -93,36 +93,35 @@ export function applyPins(
   const missing = new Set<string>();
   const referenced = new Set<string>();
   const unparsed: string[] = [];
-  const pending: { file: string; out: string }[] = [];
+  const files = new PendingFiles();
 
   for (const target of targets) {
-    const data = fs.readFileSync(target.file, "utf8");
-    const relative = path.relative(root, target.file);
+    const data = files.read(target.file);
+    const relative = path.relative(root, target.file.place);
     unparsed.push(...unparsedPlaces(relative, data, target));
 
     const result = rewritePins(data, target, lock);
     for (const key of result.missing) missing.add(key);
     for (const key of result.referenced) referenced.add(key);
-    if (result.out !== data) pending.push({ file: target.file, out: result.out });
+    files.replace(target.file, result.out);
   }
 
-  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort();
+  const orphans = [...lock.keys()].filter((key) => !referenced.has(key)).sort(compareText);
   const blocked = missing.size > 0 || orphans.length > 0 || unparsed.length > 0;
 
-  const updated: string[] = [];
-  if (!dryRun && !blocked) {
-    for (const entry of pending) {
-      fs.writeFileSync(entry.file, entry.out, { mode: FILE_MODE });
-      updated.push(path.relative(root, entry.file));
-    }
-  }
+  const changed = files
+    .changedPlaces()
+    .map((place) => path.relative(root, place))
+    .sort(compareText);
+  const writes = !dryRun && !blocked;
+  if (writes) files.write();
 
   return {
-    missing: [...missing].sort(),
-    drifted: dryRun ? pending.map((entry) => path.relative(root, entry.file)).sort() : [],
-    updated: updated.toSorted(),
+    missing: [...missing].sort(compareText),
+    drifted: dryRun ? changed : [],
+    updated: writes ? changed : [],
     orphans,
-    unparsed: unparsed.toSorted(),
+    unparsed: unparsed.toSorted(compareText),
   };
 }
 
@@ -142,7 +141,7 @@ function pinned(image: ImageRef, digest: string): string {
  *
  * @param relative - 対象ファイルのリポジトリ相対パス
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
+ * @param target - 対象ファイルと、その読み方
  * @returns 位置と直し方。行の順
  */
 function unparsedPlaces(relative: string, data: string, target: PinTarget): string[] {

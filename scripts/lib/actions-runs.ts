@@ -4,6 +4,8 @@
  * @remarks
  * 通信は呼び出し側が持つ。
  */
+import { compareText } from "./compare-text.js";
+
 const PAGE_SIZE = 100;
 /** 一覧が欠けているかもしれない間。run が作られてからの時間。 */
 const UNSETTLED_MS = 120_000;
@@ -415,19 +417,6 @@ export function runsOf(
     own: runs.filter((run) => run.pullRequests.length === 1 && run.pullRequests[0] === number),
     doubtful: runs.some((run) => run.pullRequests.length !== 1),
   };
-}
-
-/**
- * 実行する機械の言語に左右されない順で比べる。
- *
- * @param a - 片方
- * @param b - もう片方
- * @returns `a` が先なら負、後なら正、同じなら 0
- */
-export function compareText(a: string, b: string): number {
-  if (a === b) return 0;
-
-  return a < b ? -1 : 1;
 }
 
 /**

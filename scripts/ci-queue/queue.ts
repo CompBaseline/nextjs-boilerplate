@@ -1,7 +1,6 @@
 // CI の枠の数え方と、一覧の組み立て。規則は [README](README.md) が持つ。
 
 import {
-  compareText,
   currentRuns,
   isSettling,
   isUnfinished,
@@ -10,6 +9,7 @@ import {
   runsOf,
   workflowName,
 } from "../lib/actions-runs.js";
+import { compareText } from "../lib/compare-text.js";
 import { type Github, refusalOf } from "./control.js";
 import { appliesTo, contradicts, type HoldRecord, stillStopped } from "./record.js";
 import { UNTOUCHED_WORKFLOWS } from "./runs.js";
