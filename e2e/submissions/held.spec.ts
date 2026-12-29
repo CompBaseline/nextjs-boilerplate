@@ -13,8 +13,8 @@ const BODY = "前に送った本文です。";
 const CODE = "HELD-2030";
 const EMAIL = "held@example.com";
 const DELIVERED = "前の送信は届いていました";
-// 履歴にも同じ本文が出るので、欄に入った時だけを見分ける。
-const FIELD_MARK = "欄の値: ";
+const NAVIGATION_LIMIT_GONE =
+  "答えを待つ間に画面が移った。React か Next.js の制限が無くなったので、離れた後に届く成立の扱いを見直す";
 const UNKNOWN = "結果を確認できませんでした";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -412,70 +412,62 @@ heldTest(
   },
 );
 
-for (const { situation, isReplaced } of [
-  { situation: "同じ人が戻ると、後から届いた成立を伝える", isReplaced: false },
-  {
-    situation:
-      "別の人に替わると、後から届いた成立を伝えず、本人が戻ったときに、本文を戻さずに伝える",
-    isReplaced: true,
+heldTest(
+  "答えを待つ間は、リンクを押しても画面が替わらず、答えが届くと移り、控えが消える",
+  async ({ backend, context, held }) => {
+    await watchAppearance(context, [DELIVERED]);
+    const page = await held.open(MESSAGE_SCREEN);
+    const answer = await holdAnswer(page);
+
+    try {
+      await MESSAGE_SCREEN.fill(page);
+      await MESSAGE_SCREEN.send(page);
+      expect(await answer.arrived).toBe(200);
+
+      await productsLink(page).click();
+      expect(await appearedAfterSettling(page)).toEqual([]);
+      expect(new URL(page.url()).pathname, NAVIGATION_LIMIT_GONE).toBe(MESSAGE_SCREEN.path);
+      await expect(messageField(page), NAVIGATION_LIMIT_GONE).toBeVisible();
+      expect(Object.keys(await heldItems(page))).toHaveLength(1);
+    } finally {
+      answer.release();
+    }
+    await answer.delivered();
+
+    await expect(page).toHaveURL(/\/products$/);
+    await expect.poll(() => heldItems(page)).toEqual({});
+    expect(await appearedAfterSettling(page)).toEqual([]);
+    const { sent, completed } = await backend.report();
+    expect(sent).toHaveLength(1);
+    expect(completed).toHaveLength(1);
   },
-]) {
-  heldTest(
-    `答えの来ない送信を残したまま、アプリの中で移り、${situation}`,
-    async ({ backend, context, held, signInAs, subject }) => {
-      await watchAppearance(context, [DELIVERED, UNKNOWN, `${FIELD_MARK}${BODY}`]);
-      const page = await held.open(MESSAGE_SCREEN);
-      const { promise: released, resolve: release } = Promise.withResolvers<void>();
-      const { promise: answered, resolve: tellAnswer } = Promise.withResolvers<number>();
-      const untilDelivered = await interceptAction(page, MESSAGE_SCREEN, async (route) => {
-        const fetched = route.fetch({ maxRetries: RESET_RETRIES });
-        tellAnswer(fetched.then((answer) => answer.status()));
-        const response = await fetched;
-        await released;
-        await route.fulfill({ response });
-      });
+);
 
-      try {
-        await MESSAGE_SCREEN.fill(page);
-        await MESSAGE_SCREEN.send(page);
-        expect(await answered).toBe(200);
-        expect((await backend.report()).completed).toHaveLength(1);
+heldTest(
+  "答えを待つ間に別の人に替わると、後から届いた成立を伝えず、控えは残る",
+  async ({ backend, context, held, signInAs, subject }) => {
+    await watchAppearance(context, [DELIVERED]);
+    const page = await held.open(MESSAGE_SCREEN);
+    const answer = await holdAnswer(page);
 
-        await openProducts(page);
-        if (isReplaced) await signInAs("user", `${subject}-other`);
-        await page.goBack();
-        if (isReplaced) {
-          await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
-        } else {
-          await MESSAGE_SCREEN.seesRestored(page);
-        }
-        expect(await appeared(page)).not.toContain(DELIVERED);
-        await forgetAppearance(page);
-      } finally {
-        release();
-      }
-      await untilDelivered();
+    try {
+      await MESSAGE_SCREEN.fill(page);
+      await MESSAGE_SCREEN.send(page);
+      expect(await answer.arrived).toBe(200);
+      await signInAs("user", `${subject}-other`);
+    } finally {
+      answer.release();
+    }
+    await answer.delivered();
 
-      if (isReplaced) {
-        expect(await appearedAfterSettling(page)).toEqual([]);
-        expect(Object.keys(await heldItems(page))).toHaveLength(1);
-
-        await openProducts(page);
-        await signInAs("user");
-        await page.goBack();
-      }
-      await expect(visibleText(page, new RegExp(DELIVERED))).toBeVisible();
-      await MESSAGE_SCREEN.seesCompleted(page);
-      await expect.poll(() => heldItems(page)).toEqual({});
-      const seen = await appearedAfterSettling(page);
-      expect(seen).toContain(DELIVERED);
-      if (isReplaced) expect(seen).toEqual([DELIVERED]);
-      const { sent, completed } = await backend.report();
-      expect(sent).toHaveLength(1);
-      expect(completed).toHaveLength(1);
-    },
-  );
-}
+    await MESSAGE_SCREEN.seesCompleted(page);
+    expect(await appearedAfterSettling(page)).toEqual([]);
+    expect(Object.keys(await heldItems(page))).toHaveLength(1);
+    const { sent, completed } = await backend.report();
+    expect(sent).toHaveLength(1);
+    expect(completed).toHaveLength(1);
+  },
+);
 
 heldTest(
   "送り直しが、同じキーの別の内容として断られても、結果は分からないままにし、控えとキーを残す",
@@ -625,9 +617,23 @@ function heldItems(page: Page): Promise<Record<string, string>> {
   );
 }
 
-async function openProducts(page: Page): Promise<void> {
-  await page.locator('a[href="/products"]').filter({ visible: true }).first().click();
-  await expect(page).toHaveURL(/\/products$/);
+function productsLink(page: Page) {
+  return page.locator('a[href="/products"]').filter({ visible: true }).first();
+}
+
+/** 次の送信を受け手まで届け、答えだけを `release` まで止める。 */
+async function holdAnswer(page: Page) {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: arrived, resolve: tellAnswer } = Promise.withResolvers<number>();
+  const delivered = await interceptAction(page, MESSAGE_SCREEN, async (route) => {
+    const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+    tellAnswer(fetched.then((answer) => answer.status()));
+    const response = await fetched;
+    await released;
+    await route.fulfill({ response });
+  });
+
+  return { arrived, release, delivered };
 }
 
 async function watchAppearance(
@@ -635,7 +641,7 @@ async function watchAppearance(
   texts: readonly string[],
 ): Promise<void> {
   await watched.addInitScript(
-    ({ key, texts: sought, mark }) => {
+    ({ key, texts: sought }) => {
       const read = () => {
         const { seen, frames }: { seen: string[]; frames: number } = JSON.parse(
           localStorage.getItem(key) ?? '{"seen":[],"frames":0}',
@@ -643,10 +649,7 @@ async function watchAppearance(
         const fields = [
           ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
         ].filter((field) => field.checkVisibility());
-        const shown = [
-          document.body?.innerText ?? "",
-          ...fields.map(({ value }) => `${mark}${value}`),
-        ];
+        const shown = [document.body?.innerText ?? "", ...fields.map(({ value }) => value)];
         const now = sought.filter(
           (text) => seen.includes(text) || shown.some((each) => each.includes(text)),
         );
@@ -657,7 +660,7 @@ async function watchAppearance(
 
       requestAnimationFrame(read);
     },
-    { key: APPEARED_KEY, texts, mark: FIELD_MARK },
+    { key: APPEARED_KEY, texts },
   );
 }
 
