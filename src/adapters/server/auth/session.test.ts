@@ -786,15 +786,22 @@ describe("signOut", () => {
     expect(resolver.endSession).toHaveBeenCalledWith(record);
   });
 
-  it("issuer と別の origin でも、宣言してあれば送り先を返す", async () => {
-    idpOrigins.value = ["https://idp.example.test", "https://login.example.test"];
-    cookieStore.get.mockReturnValue({ value: "sealed" });
-    resolver.restore.mockResolvedValue(record);
-    resolver.endSession.mockResolvedValue("https://login.example.test/logout");
+  it.each(["https://login.example.test/logout", "https://logout.example.test/logout"])(
+    "issuer と別の origin でも、宣言してあれば送り先を返す (%s)",
+    async (destination) => {
+      idpOrigins.value = [
+        "https://idp.example.test",
+        "https://login.example.test",
+        "https://logout.example.test",
+      ];
+      cookieStore.get.mockReturnValue({ value: "sealed" });
+      resolver.restore.mockResolvedValue(record);
+      resolver.endSession.mockResolvedValue(destination);
 
-    expect(await signOut()).toBe("https://login.example.test/logout");
-    expect(logger.warn).not.toHaveBeenCalled();
-  });
+      expect(await signOut()).toBe(destination);
+      expect(logger.warn).not.toHaveBeenCalled();
+    },
+  );
 
   it("終わらせる口を持たない IdP なら送り先を返さず、記録もしない", async () => {
     cookieStore.get.mockReturnValue({ value: "sealed" });
@@ -880,12 +887,19 @@ describe("assertAuthorizationAllowed", () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it("issuer と別の origin でも、宣言してあれば通す", () => {
-    idpOrigins.value = ["https://idp.example.test", "https://login.example.test"];
+  it.each(["https://login.example.test/authorize", "https://logout.example.test/authorize"])(
+    "issuer と別の origin でも、宣言してあれば通す (%s)",
+    (url) => {
+      idpOrigins.value = [
+        "https://idp.example.test",
+        "https://login.example.test",
+        "https://logout.example.test",
+      ];
 
-    expect(() => assertAuthorizationAllowed("https://login.example.test/authorize")).not.toThrow();
-    expect(logger.error).not.toHaveBeenCalled();
-  });
+      expect(() => assertAuthorizationAllowed(url)).not.toThrow();
+      expect(logger.error).not.toHaveBeenCalled();
+    },
+  );
 
   // ----- 異常系 -----
   it.each([

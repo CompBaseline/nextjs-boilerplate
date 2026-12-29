@@ -91,8 +91,19 @@ describe("buildSecurityHeaders", () => {
     expect(directives(local).get("form-action")).toStrictEqual(["'self'", "http://localhost:2010"]);
   });
 
-  it("同じディレクティブを 2 度書かない", () => {
-    const names = (header(production, "Content-Security-Policy") ?? "")
+  it.each([
+    { label: "本番", inputs: production },
+    { label: "開発", inputs: local },
+    { label: "タグマネージャを読み込む配備", inputs: withTagManager },
+    {
+      label: "IdP の画面が複数の origin にある配備",
+      inputs: {
+        ...production,
+        idpOrigins: ["https://idp.example.com", "https://login.example.com"],
+      },
+    },
+  ])("$labelでも、同じディレクティブを 2 度書かない", ({ inputs }) => {
+    const names = (header(inputs, "Content-Security-Policy") ?? "")
       .split("; ")
       .map((directive) => directive.split(" ")[0]);
 

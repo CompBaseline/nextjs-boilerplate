@@ -300,6 +300,11 @@ describe("GET", () => {
     expect(retried.headers.get("location")).toBe(
       "https://idp.example.test/oidc/authorize?client_id=x",
     );
+    expect(storeTransaction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        binding: { browser, generation: readBrowserAttempt(browser)?.generation },
+      }),
+    );
   });
 
   it("遅れて届いた失敗は、後から始めた試行を戻さない", async () => {
