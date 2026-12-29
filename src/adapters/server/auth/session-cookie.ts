@@ -29,6 +29,9 @@ export const TRANSACTION_COOKIE_NAME = `${PREFIX}_tx`;
  */
 export const TRANSACTION_MAX_AGE_SECONDS = 600;
 
+/** session を破棄した後に、ブラウザから読める乱数を残す秒数。 */
+export const SIGNED_OUT_TURN_MAX_AGE_SECONDS = 600;
+
 /**
  * cookie に共通で付ける属性。
  *
@@ -56,6 +59,20 @@ export function baseCookieOptions(): {
     sameSite: "lax",
     path: "/",
   };
+}
+
+/**
+ * ログインとログアウトのたびに替わる乱数の cookie に付ける属性。
+ *
+ * @remarks
+ * ブラウザから読めるように、`httpOnly` だけを外します。
+ *
+ * @returns cookie に付ける属性
+ */
+export function turnCookieOptions(): Omit<ReturnType<typeof baseCookieOptions>, "httpOnly"> & {
+  httpOnly: false;
+} {
+  return { ...baseCookieOptions(), httpOnly: false };
 }
 
 /**

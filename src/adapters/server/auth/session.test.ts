@@ -1,5 +1,5 @@
 import { UnsecuredJWT } from "jose";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_ROLE } from "@/model/session";
 import {
   activateRegistrationSession,
@@ -80,6 +80,43 @@ beforeEach(() => {
   resolver.sealTransaction.mockResolvedValue("sealed-transaction");
   resolver.restoreTransaction.mockResolvedValue(transaction);
 });
+
+/** 名前ごとの、最後に書いた値と属性。破棄は undefined。 */
+function lastWrites(): Map<
+  string,
+  { value: string; options: Record<string, unknown> } | undefined
+> {
+  const calls = [
+    ...cookieStore.set.mock.calls.map(([name, value, options], index) => ({
+      name,
+      written: { value, options },
+      order: cookieStore.set.mock.invocationCallOrder[index] ?? 0,
+    })),
+    ...cookieStore.delete.mock.calls.map(([name], index) => ({
+      name,
+      written: undefined,
+      order: cookieStore.delete.mock.invocationCallOrder[index] ?? 0,
+    })),
+  ].sort((a, b) => a.order - b.order);
+
+  return new Map(calls.map(({ name, written }) => [name, written]));
+}
+
+/** 名前で絞った、書き込みの引数。 */
+function writesOf(name: string) {
+  return cookieStore.set.mock.calls.filter(([written]) => written === name);
+}
+
+/** 破棄した応答が、ブラウザから読める乱数を新しい値に替えたことを確かめる。 */
+function expectReplacedOnDiscard(): void {
+  const written = lastWrites();
+  expect(written.has("auth_session")).toBe(true);
+  expect(written.get("auth_session")).toBeUndefined();
+  expect(written.get("auth_turn")).toEqual({
+    value: expect.stringMatching(/^[\w-]{43}$/),
+    options: { httpOnly: false, secure: false, sameSite: "lax", path: "/", maxAge: 600 },
+  });
+}
 
 /** session の cookie では超え、認可の一時状態の cookie では収まる長さ。 */
 const oversizedSession = "a".repeat(4085);
@@ -373,6 +410,38 @@ describe("storeSession", () => {
     expect(options?.maxAge).toBeLessThanOrEqual(3600);
   });
 
+  it("ブラウザから読める乱数を、session と同じ寿命で書く", async () => {
+    await storeSession(record);
+
+    const written = lastWrites();
+    expect(written.get("auth_turn")).toEqual({
+      value: expect.stringMatching(/^[\w-]{43}$/),
+      options: { ...written.get("auth_session")?.options, httpOnly: false },
+    });
+  });
+
+  it("書くたびに、ブラウザから読める乱数を替える", async () => {
+    await storeSession(record);
+    await storeSession(record);
+
+    const values = writesOf("auth_turn").map(([, value]) => value);
+    expect(values).toHaveLength(2);
+    expect(values[1]).not.toBe(values[0]);
+  });
+
+  it("同じ応答で破棄してから書いたときは、書いたときの乱数と寿命を残す", async () => {
+    await clearSession();
+    const discarded = lastWrites().get("auth_turn");
+    await storeSession(record);
+
+    const written = lastWrites();
+    expect(written.get("auth_session")?.value).toBe("sealed-value");
+    expect(written.get("auth_turn")?.value).not.toBe(discarded?.value);
+    expect(written.get("auth_turn")?.options.maxAge).toBe(
+      written.get("auth_session")?.options.maxAge,
+    );
+  });
+
   describe("登録継続の参照がある場合", () => {
     beforeEach(prepareRegistration);
     it("別の登録用セッションで参照を更新し、通常セッションを発行する場合は参照を削除する", async () => {
@@ -382,18 +451,17 @@ describe("storeSession", () => {
         session: { ...pending, registration: "eligible", userId: "user-2" },
       });
 
-      expect(cookieStore.set.mock.calls[0]?.[0]).toBe("auth_registration");
-      expect(cookieStore.set.mock.calls[2]?.[0]).toBe("auth_registration");
-      expect(cookieStore.set.mock.calls[2]?.[1]).not.toBe(cookieStore.set.mock.calls[0]?.[1]);
+      const references = writesOf("auth_registration").map(([, reference]) => reference);
+      expect(references).toHaveLength(2);
+      expect(references[1]).not.toBe(references[0]);
 
       cookieStore.set.mockClear();
       await storeSession(record);
       expect(cookieStore.delete).toHaveBeenCalledWith("auth_registration");
-      expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
-        "auth_session",
-        "active-cookie",
-        expect.objectContaining({ httpOnly: true }),
-      );
+      expect(writesOf("auth_registration")).toEqual([]);
+      expect(writesOf("auth_session")).toEqual([
+        ["auth_session", "active-cookie", expect.objectContaining({ httpOnly: true })],
+      ]);
     });
 
     it("登録用セッションを発行するとき、封緘した記録とブラウザに同じ参照を置く", async () => {
@@ -421,6 +489,37 @@ describe("storeSession", () => {
     await storeSession({ ...record, session: { ...session, expiresAt: new Date(0) } });
 
     expect(cookieStore.set.mock.calls[0]?.[2]).toMatchObject({ maxAge: 0 });
+  });
+  describe("session の残りが短いとき", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00.000Z") });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      { left: 0, session: 0, turn: 600 },
+      { left: 999, session: 0, turn: 600 },
+      { left: 1000, session: 1, turn: 1 },
+    ])("残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒にする", async (row) => {
+      const expiresAt = new Date(Date.now() + row.left);
+
+      await storeSession({ ...record, session: { ...session, expiresAt } });
+
+      const written = lastWrites();
+      expect(written.get("auth_session")?.options.maxAge).toBe(row.session);
+      expect(written.get("auth_turn")?.options.maxAge).toBe(row.turn);
+    });
+  });
+  it("破棄した後に保存できない大きさで断っても、破棄したときの乱数を残す", async () => {
+    await clearSession();
+    const discarded = lastWrites().get("auth_turn");
+    resolver.seal.mockResolvedValue(oversizedSession);
+
+    await expect(storeSession(record)).rejects.toThrow(CookieTooLargeError);
+    expect(lastWrites().get("auth_turn")).toEqual(discarded);
+    expect(discarded?.options.maxAge).toBe(600);
   });
   it.each([
     { kind: "通常", target: record },
@@ -456,6 +555,12 @@ describe("signOut", () => {
     await signOut();
 
     expect(cookieStore.delete).toHaveBeenCalledWith("auth_session");
+  });
+
+  it("ブラウザから読める乱数を、10 分の寿命で新しい値に替える", async () => {
+    await signOut();
+
+    expectReplacedOnDiscard();
   });
 
   it("復元できた session の分だけ、IdP のログアウトへの送り先を返す", async () => {
@@ -517,6 +622,7 @@ describe("signOut", () => {
     beginLocal();
     await expect(signOut("previous")).resolves.toBeNull();
     expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(cookieStore.set).not.toHaveBeenCalled();
     expect(resolver.endSession).not.toHaveBeenCalled();
   });
   // sample:end
@@ -659,11 +765,24 @@ describe("activateRegistrationSession", () => {
       session: { ...session, role: SESSION_ROLE.admin },
       registrationReference: "browser-reference",
     });
-    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
-      "auth_session",
-      "active-cookie",
-      expect.objectContaining({ httpOnly: true, maxAge: expect.any(Number) }),
-    );
+    expect(writesOf("auth_session")).toEqual([
+      [
+        "auth_session",
+        "active-cookie",
+        expect.objectContaining({ httpOnly: true, maxAge: expect.any(Number) }),
+      ],
+    ]);
+  });
+
+  it("ブラウザから読める乱数を、session と同じ寿命で書く", async () => {
+    await activateRegistrationSession("attempt-1", SESSION_ROLE.user);
+
+    const written = lastWrites();
+    expect(written.get("auth_turn")?.value).toEqual(expect.any(String));
+    expect(written.get("auth_turn")?.options).toEqual({
+      ...written.get("auth_session")?.options,
+      httpOnly: false,
+    });
   });
 
   it("登録継続の封緘直後に参照が失効した場合は通常セッションを書かない", async () => {
@@ -713,7 +832,7 @@ describe("activateRegistrationSession", () => {
       expect(await activateRegistrationSession(pending.attempt, SESSION_ROLE.user)).toBe(
         current ? pending.returnUrl : null,
       );
-      expect(cookieStore.set).toHaveBeenCalledTimes(current ? 1 : 0);
+      expect(writesOf("auth_session")).toHaveLength(current ? 1 : 0);
       expect(attempts.currentSessionBinding(binding, "active")).toBe(current);
     },
   );
@@ -725,6 +844,11 @@ describe("clearSession", () => {
     await clearSession();
 
     expect(cookieStore.delete.mock.calls).toEqual([["auth_session"], ["auth_registration"]]);
+  });
+  it("ブラウザから読める乱数を、10 分の寿命で新しい値に替える", async () => {
+    await clearSession();
+
+    expectReplacedOnDiscard();
   });
 });
 
@@ -786,16 +910,20 @@ describe("prepareBrowserAttempt", () => {
   it("初回は参照を発行して以前のセッションを削除し、次回から参照を再利用する", async () => {
     const id = await prepareBrowserAttempt();
     expect(id).toEqual(expect.any(String));
-    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
-      "auth_browser",
-      id,
-      expect.objectContaining({ httpOnly: true, path: "/" }),
-    );
+    expect(writesOf("auth_browser")).toEqual([
+      ["auth_browser", id, expect.objectContaining({ httpOnly: true, path: "/" })],
+    ]);
     expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith("auth_session");
     cookieStore.get.mockReturnValue({ value: id });
+    cookieStore.set.mockClear();
     expect(await prepareBrowserAttempt()).toBe(id);
-    expect(cookieStore.set).toHaveBeenCalledTimes(1);
+    expect(cookieStore.set).not.toHaveBeenCalled();
     expect(cookieStore.delete).toHaveBeenCalledTimes(1);
+  });
+  it("以前のセッションを削除するとき、ブラウザから読める乱数を替える", async () => {
+    await prepareBrowserAttempt();
+
+    expectReplacedOnDiscard();
   });
   it("無効な参照を再発行できなければ Cookie は変更しない", async () => {
     cookieStore.get.mockReturnValue({ value: "expired" });
@@ -862,12 +990,25 @@ describe("storeBoundSession", () => {
     const registration = { ...record, session: { ...pending, registration: "eligible" as const } };
     expect(await storeBoundSession(registration, binding, "running")).toBe(true);
     expect(resolver.seal).toHaveBeenCalledWith({ ...registration, binding });
-    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
-      "auth_session",
-      "pending-cookie",
-      expect.objectContaining({ httpOnly: true, maxAge: expect.any(Number) }),
-    );
+    expect(writesOf("auth_session")).toEqual([
+      [
+        "auth_session",
+        "pending-cookie",
+        expect.objectContaining({ httpOnly: true, maxAge: expect.any(Number) }),
+      ],
+    ]);
     expect(attempts.currentSessionBinding(binding, "pending")).toBe(true);
+  });
+
+  it("ブラウザから読める乱数を、session と同じ寿命で書く", async () => {
+    await storeBoundSession(record, beginLocal(), "running");
+
+    const written = lastWrites();
+    expect(written.get("auth_turn")?.value).toEqual(expect.any(String));
+    expect(written.get("auth_turn")?.options).toEqual({
+      ...written.get("auth_session")?.options,
+      httpOnly: false,
+    });
   });
 
   it("通常の身元を現在の世代に関連付け、終了した世代からの保存は拒む", async () => {
@@ -876,10 +1017,11 @@ describe("storeBoundSession", () => {
 
     await expect(storeBoundSession(record, binding, "running")).resolves.toBe(true);
     expect(attempts.currentSessionBinding(binding, "active")).toBe(true);
-    expect(cookieStore.set).toHaveBeenCalledOnce();
+    expect(writesOf("auth_session")).toHaveLength(1);
+    cookieStore.set.mockClear();
 
     await expect(storeBoundSession(record, binding, "running")).resolves.toBe(false);
-    expect(cookieStore.set).toHaveBeenCalledOnce();
+    expect(cookieStore.set).not.toHaveBeenCalled();
   });
 
   it("ブラウザが保存できない大きさなら、Cookie を発行せずに断る", async () => {
@@ -898,12 +1040,14 @@ describe("discardBrowserSession", () => {
   it("従来の設定ではセッションと登録継続の参照だけを破棄する", async () => {
     expect(await discardBrowserSession()).toBe(true);
     expect(cookieStore.delete.mock.calls).toEqual([["auth_session"], ["auth_registration"]]);
+    expectReplacedOnDiscard();
   });
   // sample:begin
   it("世代が一致するときだけ試行を終了して認可要求も破棄する", async () => {
     const binding = beginLocal();
     expect(await discardBrowserSession("previous")).toBe(false);
     expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(cookieStore.set).not.toHaveBeenCalled();
     expect(await discardBrowserSession(binding.generation)).toBe(true);
     expect(cookieStore.delete.mock.calls).toEqual([
       ["auth_session"],

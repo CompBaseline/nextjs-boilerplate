@@ -6,6 +6,7 @@ import { cache } from "react";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
 import type { PendingSession, Session } from "@/model/session";
+import { AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
@@ -17,8 +18,10 @@ import {
   baseCookieOptions,
   REGISTRATION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
+  SIGNED_OUT_TURN_MAX_AGE_SECONDS,
   TRANSACTION_COOKIE_NAME,
   TRANSACTION_MAX_AGE_SECONDS,
+  turnCookieOptions,
 } from "./session-cookie";
 import type { AuthorizationRecord, AuthorizationTransaction } from "./session-resolver";
 import {
@@ -31,6 +34,9 @@ import {
   type SessionBinding,
 } from "./sign-in-attempt";
 import { TEST_ID_TOKEN_PREFIX } from "./test-session-record";
+
+/** 応答の cookie。 */
+type CookieStore = Awaited<ReturnType<typeof cookies>>;
 
 /**
  * cookie から session とトークンを復元する。
@@ -221,10 +227,7 @@ export async function activateRegistrationSession(attempt: string, role: Session
   assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
   if (store.get(REGISTRATION_COOKIE_NAME)?.value !== record.registrationReference) return null;
-  store.set(SESSION_COOKIE_NAME, sealed, {
-    ...baseCookieOptions(),
-    maxAge: sessionMaxAge(expiresAt),
-  });
+  writeSessionCookie(store, sealed, sessionMaxAge(expiresAt));
   return returnUrl;
 }
 
@@ -253,11 +256,48 @@ export async function storeSession(record: AuthorizationRecord): Promise<void> {
   );
   assertCookieFits(SESSION_COOKIE_NAME, sealed);
   const store = await cookies();
-  const options = { ...baseCookieOptions(), maxAge: sessionMaxAge(record.session.expiresAt) };
-  if (reference !== undefined) store.set(REGISTRATION_COOKIE_NAME, reference, options);
+  const maxAge = sessionMaxAge(record.session.expiresAt);
+  if (reference !== undefined)
+    store.set(REGISTRATION_COOKIE_NAME, reference, { ...baseCookieOptions(), maxAge });
   else if (store.get(REGISTRATION_COOKIE_NAME) !== undefined)
     store.delete(REGISTRATION_COOKIE_NAME);
-  store.set(SESSION_COOKIE_NAME, sealed, options);
+  writeSessionCookie(store, sealed, maxAge);
+}
+
+/**
+ * 封緘した session を cookie に書き、ブラウザから読める乱数を替える。
+ *
+ * @remarks
+ * 寿命が 0 の session は、ブラウザが保存せずに消します。乱数まで同じ寿命にすると、替わったことが
+ * 残らないので、破棄したときと同じ寿命にします。
+ *
+ * @param store - 応答の cookie
+ * @param sealed - 封緘した session
+ * @param maxAge - session の残存秒数
+ */
+function writeSessionCookie(store: CookieStore, sealed: string, maxAge: number): void {
+  store.set(SESSION_COOKIE_NAME, sealed, { ...baseCookieOptions(), maxAge });
+  replaceTurn(store, maxAge > 0 ? maxAge : SIGNED_OUT_TURN_MAX_AGE_SECONDS);
+}
+
+/**
+ * session の cookie を消し、ブラウザから読める乱数を替える。
+ *
+ * @param store - 応答の cookie
+ */
+function deleteSessionCookie(store: CookieStore): void {
+  store.delete(SESSION_COOKIE_NAME);
+  replaceTurn(store, SIGNED_OUT_TURN_MAX_AGE_SECONDS);
+}
+
+/**
+ * ブラウザから読める乱数を、新しい値に替える。
+ *
+ * @param store - 応答の cookie
+ * @param maxAge - 残す秒数
+ */
+function replaceTurn(store: CookieStore, maxAge: number): void {
+  store.set(AUTH_TURN_COOKIE_NAME, createRandomToken(), { ...turnCookieOptions(), maxAge });
 }
 
 /**
@@ -272,7 +312,7 @@ function sessionMaxAge(expiresAt: Date): number {
 /** セッションと登録継続用のブラウザ参照を破棄する。 */
 export async function clearSession(): Promise<void> {
   const store = await cookies();
-  store.delete(SESSION_COOKIE_NAME);
+  deleteSessionCookie(store);
   store.delete(REGISTRATION_COOKIE_NAME);
 }
 
@@ -468,7 +508,7 @@ export async function prepareBrowserAttempt(): Promise<string | null> {
   const browser = createBrowserAttempt();
   if (browser !== null) {
     store.set(BROWSER_ATTEMPT_COOKIE_NAME, browser, baseCookieOptions());
-    store.delete(SESSION_COOKIE_NAME);
+    deleteSessionCookie(store);
   }
   return browser;
 }
@@ -545,7 +585,7 @@ export async function storeBoundSession(
     return false;
   }
   const maxAge = sessionMaxAge(record.session.expiresAt);
-  store.set(SESSION_COOKIE_NAME, sealed, { ...baseCookieOptions(), maxAge });
+  writeSessionCookie(store, sealed, maxAge);
   return true;
 }
 // sample:replace-begin
@@ -574,7 +614,7 @@ export async function discardBrowserSession(expectedGeneration?: string) {
   )
     return false;
   // sample:end
-  store.delete(SESSION_COOKIE_NAME);
+  deleteSessionCookie(store);
   store.delete(REGISTRATION_COOKIE_NAME);
   if (ownedSignInEnabled()) store.delete(TRANSACTION_COOKIE_NAME); // sample:line
   return true;
