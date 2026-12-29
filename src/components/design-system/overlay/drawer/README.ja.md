@@ -34,7 +34,7 @@
 
 drag の追従と慣性、閉じる判定のため hydration が必要な client island です。内容自体に client runtime が要らない場合は、Server Component で組み立てた要素を `children` として渡します。
 
-開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。積むのは同じ URL の履歴 entry だけで、URL 自体は変わりません。
+開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。積むのは同じ URL の履歴 entry だけで、URL 自体は変わりません。閉じた後もその 1 件は残り、同じ画面で次に開く overlay が使います。戻る操作はそれを飛ばします。別の画面へ移るか、検索条件が変わると、呼び出し元が断っても閉じます。
 
 表示する文言、取得、保存、業務判断、開閉を URL へ載せるかの選択は持ちません。`direction` は引き出す方向だけを決め、viewport 幅に応じて drawer と常時表示を切り替える判断は feature 側が持ちます。
 
@@ -57,11 +57,11 @@ drag の追従と慣性、閉じる判定のため hydration が必要な client
 
 drag が要らないなら `Sheet` を使います。同じ画面で両方を使い分けると操作方法が揃わないため、どちらをデフォルトにするかは feature 側で決めます。
 
-### `dismissible={false}` は閉じる経路をすべて塞ぐ
+### `dismissible={false}` でも、戻る操作では閉じられる
 
-`dismissible` を `false` にすると、drag と背面の操作だけでなく **Escape と `DrawerClose` でも閉じなくなります**。実装が `onOpenChange` のエントリポイントで閉じる方向の変化を無視するため、内部に閉じる経路が残りません。
+`dismissible` を `false` にすると、ドラッグと背景の操作に加えて、**Escape と `DrawerClose` でも**閉じなくなります。**戻る操作は、それでも閉じるよう求めます。** `open` を制御していれば `onOpenChange(false)` が呼ばれ、閉じるかは呼び出し元が決めます。制御していなければ閉じます。呼び出し元が `open` を true のままにすると、drawer は残り、画面も移りません。
 
-この指定をする場合は `open` / `onOpenChange` で呼び出し元が開閉を制御し、閉じる条件を自分で決めます。閉じる手段を用意しないまま指定すると、ユーザーが操作不能になります。
+指定するときは、呼び出し元が `open` / `onOpenChange` で開閉を制御し、閉じる条件を決めます。閉じる手段を用意しないと、ユーザーに残るのは戻る操作だけになります。別の画面へ移るか、検索条件が変わると、呼び出し元が断っても閉じます。
 
 vendor は現在 vaul（内部で Radix Dialog）ですが、公開 API に vendor 名は含めません。
 

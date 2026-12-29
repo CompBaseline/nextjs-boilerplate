@@ -88,10 +88,7 @@ pressed — selecting a filter and then typing and submitting a keyword would er
 **The overlay does not discard the conditions being assembled when it opens.** There is one draft per screen, and even while closed the keyword
 input shows part of it. Discarding here would also erase the typed search term.
 
-**The overlay does not close on confirmation; it closes when the confirmed conditions reach the list.** Firing the close operation and the navigation at the same
-time would let the move that rewinds the history the overlay stacked for the back operation cancel the navigation that has not yet arrived. When the conditions
-do not change, nothing is going to arrive, so it closes on the spot. **Confirmation replaces without stacking history** — the overlay
-has already stacked one, and stacking another on top would make the back operation miss once.
+**The overlay does not close on confirmation; it closes when the confirmed conditions reach the list.** Closing at once would show the list under the previous conditions, with nothing to say that the new ones are on their way. When the conditions do not change, nothing is going to arrive, so it closes on the spot. **Confirmation replaces without stacking history** — the overlay has already stacked one, and replacing it keeps the history from growing.
 
 ## Where Things Stay While Reading On
 

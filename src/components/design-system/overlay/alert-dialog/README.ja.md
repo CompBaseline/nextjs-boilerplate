@@ -34,7 +34,7 @@
 
 ## 責務境界
 
-開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。
+開いているあいだは履歴を 1 つ持ち、**戻る操作で自分だけを閉じます**（[0028](../../../../../docs/adr/0028-ui-component-interaction-seam.ja.md)）。閉じた後もその 1 件は残り、同じ画面で次に開く overlay が使います。戻る操作はそれを飛ばします。別の画面へ移るか、検索条件が変わると、呼び出し元が断っても閉じます。
 
 Client island として開閉・focus trap・Escape を担い、確認内容・Server Action・実行結果は feature が children として渡します。
 

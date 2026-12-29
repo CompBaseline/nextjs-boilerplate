@@ -27,7 +27,7 @@ Do not use it to confirm operations that cannot be undone, such as account cance
 
 ## Responsibility Boundaries
 
-While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)). It pushes only a history entry for the same URL; the URL itself does not change.
+While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)). It pushes only a history entry for the same URL; the URL itself does not change. After closing, that entry stays for the next overlay on the same screen, and the back action skips it. Moving to another screen, or changing its search conditions, closes the overlay even when the caller refuses.
 
 It is a client island that needs hydration for the focus trap, Escape, opening / closing and making the background inert. It owns no display text, fetching, saving, business decisions, or the choice of whether to put the open state in the URL. When the content itself needs no client runtime, pass elements assembled in a Server Component as `children`.
 

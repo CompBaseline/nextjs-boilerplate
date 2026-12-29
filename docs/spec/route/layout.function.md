@@ -46,6 +46,14 @@ reading**.
 The pre-check (`src/proxy.ts`) reads the same cookie on the server side. Even with two readers, one place (`src/model/consent.ts`)
 holds the spelling and the interpretation.
 
+## The back action closes what is open first
+
+**While something covers the screen and stays until closed, one back action closes only the topmost one, and the screen does not move.** One that cannot be closed at that moment, such as a confirmation being sent, stays, and the screen does not move either.
+
+**With nothing open, the back action leaves the screen.** On the first screen of a tab where something was opened, one back action can do nothing.
+
+**Moving to another screen, or changing the search conditions, closes everything the previous screen had open.** A navigation started while closing is never lost.
+
 ## Screens are wrapped in one layout shell, with cross-cutting notifications outside it
 
 While open, the asking panel hides the background from assistive technology the whole time.

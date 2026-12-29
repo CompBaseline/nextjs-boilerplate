@@ -30,7 +30,7 @@ Indicate that an operation is destructive not only through color but through tex
 
 ## Responsibility Boundaries
 
-While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)).
+While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)). After closing, that entry stays for the next overlay on the same screen, and the back action skips it. Moving to another screen, or changing its search conditions, closes the overlay even when the caller refuses.
 
 As a client island it handles opening / closing, the focus trap and Escape; the feature passes the confirmation content, the Server Action and the result as children.
 
