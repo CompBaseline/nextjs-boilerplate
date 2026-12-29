@@ -121,7 +121,7 @@ extract_paths() {
       }
       if (typeof input.command === "string") {
         for (const line of input.command.split("\n")) {
-          const match = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/.exec(line);
+          const match = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/.exec(line);
           if (match !== null) found.push(match[1]);
         }
       }

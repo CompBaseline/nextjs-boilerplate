@@ -29,7 +29,7 @@ Codex CLI は、信頼済みプロジェクトの `.codex/config.toml` を読み
 
 コマンドルールは sandbox 外での実行を分類するもので、sandbox 内のファイルシステム権限を広げない。`rules/routine-approvals.rules` は Git の参照、オプションを終えた後のパス操作、worktree の一覧と新規ブランチ用の `git worktree add -b` を許可する。`rules/github.rules` は通常の GitHub 読み取りコマンドを許可し、直接の `gh api`、GitHub 上の削除、リポジトリのアーカイブ、ワークフローの無効化には実行ごとに承認を求める。フック、引数を固定したスクリプト、コミット、push、直接の Make 呼び出しには確認を求める。prefix rule では workdir と末尾の引数をすべて検証できないためである。直接の `make <target>` を許可すると、後続のターゲットやオプションも許可される。ルール変更後は `codex execpolicy check` で許可例と禁止例の両方を検査する。チェッカーが評価するのは渡したファイルであり、セッションの信頼状態と管理要件は別に評価される。
 
-各スクリプトは引数全体を検証する。`scripts/make-ai.sh` は選定した非破壊的な `ai-` チェックを一つ、または `help`、`load-status`、`base-branch` の参照を受け付ける。`scripts/git-switch-new.sh` は有効な feature、bugfix、hotfix ブランチ名と任意の開始点を受け付ける。`scripts/gh-read.sh` は REST リクエストを GET に固定し、機密情報に関わるパスと GraphQL の mutation を拒否する。実行手順は [`CODEX.md`](../CODEX.md) を参照する。
+各スクリプトは引数全体を検証する。`scripts/make-ai.sh` は選定した非破壊的な `ai-` チェックを一つ、または `help`、`load-status`、`base-branch` の参照を受け付ける。`scripts/git-switch-new.sh` は origin の現行リリースから feature と bugfix ブランチを作成する。hotfix には開始点の明示が必要となる。`scripts/git-switch-work.sh` はローカルに存在する feature と bugfix ブランチだけを受け付ける。コマンドルールは直接の `git switch` を禁止し、両スクリプトの実行に承認を求める。`scripts/gh-read.sh` は REST リクエストを GET に固定し、機密情報に関わるパスと GraphQL の mutation を拒否する。実行手順は [`CODEX.md`](../CODEX.md) を参照する。
 
 ## クローズドループ
 
@@ -40,6 +40,6 @@ Codex CLI は、信頼済みプロジェクトの `.codex/config.toml` を読み
 ## 資産を書くとき
 
 - スキルは、`sync-ai` の意味的な移植契約に従って Codex 固有のワークフローとして `skills/<name>/` に追加する。`.agents/` の下には置かない。
-- スキルが必要とするときに限り、役割を `agents/` に追加する。指示は狭い範囲の読み取り専用とし、書き込みとユーザーの判断は呼び出すスキルが受け持つ。
+- スキルが必要とするときに限り、役割を `agents/` に追加する。指示は狭い範囲の読み取り専用とする。サブエージェントは親セッションの権限を継承する。レビュー時にローカルファイルシステムへの書き込みを制限するには、委任前に親のレビューセッションを `sandbox_mode = "read-only"`、`approval_policy = "never"` で開始する。接続済みツールには個別の権限が適用される。書き込み可能なセッションでは、役割の指示で変更を呼び出し側のスキルに任せる。
 - コマンドの禁止事項は `rules/` に置き、Codex の実行ポリシーチェッカーで禁止例と許可例の両方を検証する。
 - `pnpm build`、`pnpm test`、必須の CI チェックの実行経路にエージェント用ツールを入れない。

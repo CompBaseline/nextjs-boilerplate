@@ -176,6 +176,23 @@ describe.skipIf(!existsSync(path.dirname(CODEX_HOOKS_PATH)))("Codex の編集前
     HOOK_TIMEOUT_MS,
   );
 
+  it(
+    "ファイル移動の前に移動元と移動先の文書を案内する",
+    () => {
+      const stdout = runCodexHook(
+        patchPayload(
+          "*** Update File: src/proxy.ts",
+          "*** Move to: src/app/doc-router-example/route.ts",
+        ),
+      );
+      expect(stdout).toContain("src/proxy.ts → docs/adr/0022-middleware-policy.md");
+      expect(stdout).toContain(
+        "src/app/doc-router-example/route.ts → docs/adr/0037-bff-api-integration.md",
+      );
+    },
+    HOOK_TIMEOUT_MS,
+  );
+
   it.each([
     ["対応表に対象がない場合", patchPayload("*** Add File: src/unmatched-doc-router-example.ts")],
     ["JSON が壊れている場合", patchPayload("*** Update File: src/proxy.ts").slice(0, -1)],

@@ -24,7 +24,7 @@ Codex CLI は `.codex/skills/` のスキルを自動検出しない。タスク�
 
 コミットとプルリクエストには、リポジトリの `commit` と `submit-pr` スキルを使う。タスクの feature ブランチへの通常の push は、その手順に従う。既存 PR ブランチで amend した後の確認、履歴書き換えの禁止、保護ブランチのルールは `AGENTS.md` が定める。既存 PR のベースが必要なら `baseRefName` を使い、別の release ブランチを推測しない。
 
-現在の worktree で新しいブランチが必要なら、`sh .codex/scripts/git-switch-new.sh BRANCH [START_POINT]` を使う。オプションや余分な引数は拒否する。別の worktree を作る場合は、`git worktree add -b BRANCH PATH START_POINT` で新しいブランチを作る。この形式はコマンドルールで許可され、ほかの worktree 作成形式はこのルールでは自動許可されない。
+現在の worktree で新しいブランチが必要なら、`sh .codex/scripts/git-switch-new.sh BRANCH [START_POINT]` を使う。feature と bugfix の分岐元は origin の現行リリースを解決して取得する。開始点を指定する場合は、そのリリースと一致させる。hotfix にはユーザーが確認した開始点を渡す。ローカルの既存 feature または bugfix ブランチへ切り替えるには `sh .codex/scripts/git-switch-work.sh BRANCH` を使う。別の worktree を作る場合は、`git worktree add -b BRANCH PATH START_POINT` で新しいブランチを作る。この形式はコマンドルールで許可され、ほかの worktree 作成形式はこのルールでは自動許可されない。
 
 通常の Git 操作では、`git add -- PATH`、`git diff -- PATH`、`git diff --cached -- PATH`、`git log -- PATH`、`git show -- PATH` により、パス引数の前にオプションの解釈を終える。ルールはこれらの形式と列挙した Git の参照を許可する。コミットと push にはリポジトリの commit と PR の手順を使う。
 

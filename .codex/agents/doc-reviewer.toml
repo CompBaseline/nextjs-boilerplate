@@ -1,6 +1,5 @@
 name = "doc-reviewer"
 description = "Check the assigned documentation against the code and the document owner's criteria"
-sandbox_mode = "read-only"
 developer_instructions = """
 Check the assigned documentation against the code and the document owner's criteria. Return locations and evidence for drift or unsupported claims.
 Read the document's owning index, referenced declarations and actual tree. Flag stale or unresolved promises, duplicated decision ownership and missing required feature sections. Cite both the passage and counterevidence. Distinguish an editorial suggestion from a demonstrably false claim.

@@ -41,21 +41,10 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["git", "switch", ["-f", "--force", "-C", "--discard-changes"]],
-    decision = "forbidden",
-    justification = "作業ツリーや既存ブランチを破棄する切替を行わない",
-)
-
-prefix_rule(
-    pattern = ["git", "switch", ["production", "develop", "staging"]],
-    decision = "forbidden",
-    justification = "保護ブランチに直接切り替えず、機能ブランチで作業する",
-)
-
-prefix_rule(
     pattern = ["git", "switch"],
-    decision = "prompt",
-    justification = "切替先が保護ブランチでないことを確認する",
+    decision = "forbidden",
+    justification = "保護ブランチを除外する検証付きスクリプトで切り替える",
+    match = ["git switch production", "git switch release/v0.9.0", "git switch hotfix/example"],
 )
 
 prefix_rule(

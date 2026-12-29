@@ -4,9 +4,10 @@
 
 # Repo Ops
 
-1. 失敗したコマンド・終了コード・worktree・診断を特定する。
-2. 版のずれなら実行ファイルと mise.toml、インストールなら importer・ロック・pnpm のピン、フックなら .lefthook.yaml とゲートログ全文を照合する。
-3. ポート衝突では所有 worktree を確認し空きポートを明示する。
-4. .makefiles/README.md の担当ターゲットを読み、原因に絞って復旧して元の操作を再実行する。
-5. 導入と例外的なフック回避は個別に確認する。
-6. worktree の削除が承認済みの場合は、削除する前に対象の worktree 内で `make ai-dev-tools-network-clean` を実行する。このコマンドが削除するのは、対象の worktree が所有する未使用の Compose ネットワークだけ。`make review-clean` は、選択した各 worktree を削除する前に同じ片付けを試みる。
+1. 失敗したコマンド、終了コード、worktree、正確な診断を記録する。
+2. バージョンの不一致では実行ファイルの解決先と mise.toml を比較する。pnpm install の失敗では importer、ロックファイル、パッケージマネージャーの固定バージョンを比較する。フックの失敗では .lefthook.yaml と、該当ゲートのログ全体を読む。
+3. ポートが競合したら使用元の worktree を特定し、空いているポートを明示的に選ぶ。
+4. .makefiles/README.md で該当する Make ターゲットを確認する。
+5. 影響を絞った復旧を行い、元の操作を再実行して、残るブロッカーを報告する。
+6. インストールは別途承認を取る。フックが失敗したら原因を修正するか、フックを有効にしたままブロッカーを報告する。
+7. worktree の削除が承認されたら、その worktree から `make ai-dev-tools-network-clean` を実行してから削除する。削除される Compose ネットワークはその worktree が所有する未使用のものに限られる。`make review-clean` では、選択された各 worktree を削除する前に同じクリーンアップを試みる。

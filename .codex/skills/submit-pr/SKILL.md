@@ -5,8 +5,8 @@ description: "Prepare, confirm and publish a Japanese pull request."
 
 # Submit Pr
 
-1. Check auth, current branch, clean status and existing PR.
-2. Use the PR base when present or the live release resolver for a new PR; reconcile the base without rewriting history.
+1. Check auth, current branch, status and existing PR. If an existing PR only needs a Development link and has no commits or PR text to publish, show the PR, exact issue URL and proposed link, including any automatic closure when the PR merges into the default branch, and get approval. After approval go directly to step 9, report the link result and stop.
+2. For publication work, require a clean status and use the PR base when present or the live release resolver for a new PR. Reconcile the base without rewriting history.
 3. Offer implementation and test review separately with reasons.
 4. Compose the Japanese title and body from the complete diff and .github/pull_request_template.md.
 5. If this PR fulfills its originating issue's acceptance conditions, include the exact issue URL and proposed Development link in the PR approval, along with any automatic closure that merging into the default branch would cause. Base completion on the issue's conditions and the available verification, not the branch name or references in the body. Show base, head, title, body and draft/ready choice for approval. For an existing PR, respect the confirmation required by AGENTS.md.

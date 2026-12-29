@@ -1,6 +1,5 @@
 name = "arch-auditor"
 description = "Audit one Next.js kernel using its README audit criteria, supplied file set and shared static verdict"
-sandbox_mode = "read-only"
 developer_instructions = """
 Audit one Next.js kernel using its README audit criteria, supplied file set and shared static verdict. Return missing criteria separately.
 For the assigned file list read the kernel README and architecture.ts. Evaluate each Audit Criteria row at the scope it specifies, including cross-kernel callers in the supplied diff. Preserve the static verdict verbatim. Return counts, criterion, location and evidence for each violation, suggestion or unevaluated row.

@@ -4,14 +4,13 @@
 
 # Submit Pr
 
-1. 認証、現在ブランチ、作業ツリー、既存 PR を確認する。
-2. 既存なら PR のベース、新規ならリリース解決結果を使い、履歴を書き換えず同期する。
-3. 実装とテストのレビューを理由付きで個別提示する。
-4. 差分全体と .github/pull_request_template.md から日本語の件名・本文を作る。
-5. PR が起点 Issue の完了条件を満たす場合は、対象の Issue URL と Development への紐付けを PR の承認に含める。デフォルトブランチへのマージで Issue が自動で閉じる場合は、その結果も示す。完了判定は Issue の条件と確認結果に基づける。ブランチ名や本文の参照は完了の根拠にしない。ベース、head、件名、本文、draft か通常かを示して承認を受ける。
-6. 既存 PR は AGENTS.md の確認条件を守る。
-7. pre-push フックと secret scan を有効にし、機能ブランチを明示して push する。検査が失敗したら結果を伝え、原因を解決して同じフックを通す。
-8. 新規作成または既存 PR を確認し、本文変更は許可範囲で行う。
-9. 実 URL とベースを確認し、新規作成後に `CLOSED_LOOP_CODEX=1 .agents/closed-loop/marks.sh prOpenedAt` を実行する。
-10. 承認済みで起点 Issue の完了条件を満たした PR は、GitHub の PR の **Development** 欄で対象 Issue に紐付ける。既に紐付いている場合はそのまま確認する。本文での参照は別扱いとする。`gh pr view <pr> --json closingIssuesReferences --jq '.closingIssuesReferences[].url'` に対象 Issue の URL があることを確認する。完了条件の確認前に PR を開いた場合は、条件を満たした時点でマージ前にこの手順へ戻る。リンクを作成または確認できない場合は、PR と Issue の URL を示して作業が残っていることを報告する。
-11. 承認済みの PR の作成または更新に成功したら、必要な Issue の紐付け手順と PR の結果報告を済ませ、その PR の現在の worktree で最後のローカル操作として `make ai-dev-tools-network-clean` を実行する。Issue の紐付けだけを行った場合や PR の作成・更新に失敗した場合は、クリーンアップを省く。クリーンアップが失敗したら、公開済みの PR URL と一緒に失敗を報告する。CI の修正で再作業する場合も、次回の Compose 実行でネットワークが再作成される。
+1. 認証、現在のブランチ、ローカルの状態、既存 PR を確認する。既存 PR に Development link を付けるだけで、公開するコミットや PR 本文の修正がない場合は、PR・正確な Issue URL・紐付け案に加え、デフォルトブランチへのマージで自動クローズされる場合はその結果も示して承認を得る。承認後は手順9に直接進み、結果を報告して終了する。
+2. 公開する変更がある場合は作業ツリーがクリーンであることを前提とする。既存 PR ではその base を使い、新規 PR では現行リリースを解決する。履歴を書き換えずに base を取り込む。
+3. 実装レビューとテストレビューを、それぞれ理由を添えて提案する。
+4. 差分全体と .github/pull_request_template.md から日本語のタイトルと本文を作る。
+5. PR が元の Issue の受け入れ条件を満たす場合は、正確な Issue URL、Development link の提案、デフォルトブランチへのマージで自動クローズされる場合はその結果も示して承認を得る。完了判断には Issue の条件と検証結果を使う。base、head、タイトル、本文、draft か ready かを示して承認を得る。既存 PR では AGENTS.md の確認に従う。
+6. pre-push フックとシークレットスキャンを有効にした状態で、作業ブランチを明示して push する。チェックが失敗したらその判定を報告し、原因を解消して同じフックを通して再実行する。
+7. PR を作成するか既存 PR を確認する。本文の変更は承認された場合にだけ行う。
+8. 実際の URL と base を確認する。新規作成後に `CLOSED_LOOP_CODEX=1 .agents/closed-loop/marks.sh prOpenedAt` を実行する。
+9. Issue から始まった PR が完了し、紐付けの承認を得ている場合は、未紐付けなら GitHub の PR の **Development** サイドバーで元の Issue を紐付ける。本文中の参照とは別に紐付けが必要となる。`gh pr view <pr> --json closingIssuesReferences --jq '.closingIssuesReferences[].url'` で正確な Issue URL が出ることを確認する。受け入れ確認を終える前に PR を作成した場合は、条件を満たしてからマージ前にこの手順へ戻る。紐付けや検証ができなければ PR と Issue の URL を報告し、紐付けを保留とする。
+10. 承認済みの PR を作成・更新した場合は必要な Issue 紐付けを行い、PR の結果を報告する。最後のローカル操作として PR の worktree から `make ai-dev-tools-network-clean` を実行する。紐付けのみの場合や PR の作成・更新に失敗した場合はクリーンアップを省く。クリーンアップが失敗した場合は公開した PR の URL とともに報告する。次の Compose 実行で、CI 対応時も含めてネットワークが再作成される。
