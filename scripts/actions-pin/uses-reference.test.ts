@@ -375,7 +375,7 @@ describe("unparsedUses", () => {
     ["job の名前に付けた値", "jobs: { uses: ./a }\n"],
   ])("%sの uses は、値によらず、直し方を添えて返す", (_, source) => {
     expect(unparsedUses("w.yaml", source)).toEqual([
-      expect.stringMatching(/^w\.yaml:1（この場所の uses は.*uses-places\.ts/),
+      expect.stringMatching(/^w\.yaml:1（この場所の uses は.*workflow-places\.ts/),
     ]);
     expect(usesMatches(source.replace("./a", "a/b@v1"))).toEqual([]);
   });

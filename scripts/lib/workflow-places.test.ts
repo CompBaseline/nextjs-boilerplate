@@ -1,7 +1,34 @@
 import { describe, expect, it } from "vitest";
 
-import { USES_QUERY } from "./uses-places";
+import { USES_QUERY, workflowShape } from "./workflow-places";
+import { keysOf, referenceIn } from "./yaml-shapes";
 import { yamlValues } from "./yaml-values";
+
+describe("workflowShape", () => {
+  // ----- 正常系 -----
+  it("渡した形を、参照を書ける場所のそれぞれに当てる", () => {
+    const root = workflowShape({
+      actionImage: referenceIn("a"),
+      container: referenceIn("c"),
+      services: keysOf({ b: referenceIn("s") }),
+      uses: referenceIn("u"),
+    });
+    const source =
+      "runs: { image: v }\njobs:\n  j:\n    container: v\n    services: { b: v }\n    uses: v\n    steps: [{ uses: v }]\n";
+
+    expect(
+      yamlValues(source, { isExtension: () => false, key: "none", root }).map(
+        ({ line, notation }) => [line, notation],
+      ),
+    ).toEqual([
+      [1, "a"],
+      [4, "c"],
+      [5, "s"],
+      [6, "u"],
+      [7, "u"],
+    ]);
+  });
+});
 
 describe("USES_QUERY", () => {
   // ----- 正常系 -----

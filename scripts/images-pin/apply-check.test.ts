@@ -278,6 +278,25 @@ describe("applyPins", () => {
     expect(run(true).drifted).toEqual([]);
   });
 
+  it.each([
+    [COMPOSE, "services:\n  a:\n    image: ", ""],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    container: ", ""],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    container:\n      image: ", ""],
+    [".github/workflows/a.yaml", "jobs:\n  a:\n    services:\n      b:\n        image: ", ""],
+    [".github/actions/a/action.yml", "runs:\n  using: docker\n  image: docker://", " # 補助"],
+  ])("%s の %j に書いた参照は、1 度固定すれば、次は差分が出ない", (place, before, after) => {
+    write(place, `${before}alpine:3.24${after}\n`);
+    const run = (dryRun: boolean) =>
+      applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), dryRun);
+
+    expect(run(true).drifted).toEqual([place]);
+    expect(run(false).updated).toEqual([place]);
+    expect(readFileSync(join(root, place), "utf8")).toBe(
+      `${before}alpine:3.24@${DIGEST}${after}\n`,
+    );
+    expect(run(true)).toMatchObject({ drifted: [], unparsed: [] });
+  });
+
   it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {
     const BOTH = "jobs:\n  a:\n";
     const BUILD =

@@ -2,7 +2,7 @@
 import { actionDefinitions } from "../lib/action-definitions.js";
 import type { ContainedPath } from "../lib/contained-path.js";
 import { groupsAt } from "../lib/regex-groups.js";
-import { USES_NOTATION, USES_QUERY } from "../lib/uses-places.js";
+import { USES_NOTATION, USES_QUERY } from "../lib/workflow-places.js";
 import {
   lineNumberAt,
   misplacedAdvice,
@@ -186,7 +186,7 @@ function readUses(data: string): ReferenceReading {
 }
 
 /** 参照の場所か決められない `uses` への説明と直し方。 */
-const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/workflow-places.ts");
 
 /**
  * {@link usesPattern} で解釈できなかった `uses:` の位置を返す。
