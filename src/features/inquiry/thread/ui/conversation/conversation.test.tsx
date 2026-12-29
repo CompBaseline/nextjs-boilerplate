@@ -8,7 +8,12 @@ import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
-import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  openedHeld,
+  openSent,
+} from "@/components/held-ports.fixture";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -114,7 +119,7 @@ function sentAt(index: number): FormData {
   const formData: unknown = sendInquiryMessageAction.mock.calls[index]?.[0];
   if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
 
-  return formData;
+  return openSent(formData);
 }
 
 function renderIn(wrapper: typeof Tab) {

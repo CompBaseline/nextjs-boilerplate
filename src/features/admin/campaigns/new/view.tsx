@@ -101,7 +101,7 @@ export function AdminCampaignCreateView({
     deliver,
   });
   const { fill, outcomeOpen, send, state } = held;
-  const isBlocked = held.isChecking || held.isUnverifiable;
+  const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
   const conflictOpen = outcomeOpen && state.status === "error" && state.kind === ErrorKind.CONFLICT;
   const result = conflictOpen ? resendResultOf(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE) : state;
   const [confirming, setConfirming] = useState(false);

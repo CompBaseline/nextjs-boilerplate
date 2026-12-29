@@ -52,6 +52,20 @@ export const Empty: Story = { args: { history: EMPTY_HISTORY } };
 /** 長い本文と、区切りの無い連続文字列。枠の中で流れ、送信欄は下端に残る。 */
 export const LongBody: Story = { args: { history: LONG_BODY_HISTORY } };
 
+/** 本文を送り、応答を待っている状態。送った本文は、応答が返るまで書き換えられない。 */
+export const Sending: Story = {
+  beforeEach: () => {
+    mocked(sendInquiryMessageAction).mockReturnValue(new Promise(() => undefined));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("お問い合わせ内容"), "在庫はいつ戻りますか。");
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByRole("button", { name: "送信中" });
+  },
+};
+
 /** 応答が返らず、送信が届いたか分からない状態。見出しは失敗と言い切らず、本文は書き換えられない。 */
 export const OutcomeOpen: Story = {
   beforeEach: () => {

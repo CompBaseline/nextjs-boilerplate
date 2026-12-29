@@ -15,7 +15,10 @@ import {
   type SuspendCampaignState,
 } from "@/features/admin/campaigns/list/form-state";
 import { toCampaignFieldErrors } from "@/features/admin/campaigns/new/campaign-rejection";
-import { CAMPAIGN_DEFINE_OPERATION } from "@/features/admin/campaigns/new/form-names";
+import {
+  CAMPAIGN_DEFINE_OPERATION,
+  CAMPAIGN_FORM_NAMES,
+} from "@/features/admin/campaigns/new/form-names";
 import {
   CAMPAIGN_TARGET_LOST_MESSAGE,
   type CreateCampaignField,
@@ -29,7 +32,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
-import { type HeldReply, readHeldSeal } from "@/model/held-submission/held-form";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
@@ -124,22 +127,25 @@ export async function createCampaignAction(
     return actionStateFromError(error);
   }
 
-  const parsed = parseCampaignForm(formData);
-
-  if (!parsed.ok) {
-    return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
-  }
-
   try {
     const held = await checkHeld({
       operation: CAMPAIGN_DEFINE_OPERATION,
       target: null,
-      key: parsed.idempotencyKey,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
       seal: readHeldSeal(formData),
     });
-    if (held === "expired") return { status: "expired" };
-    if (held === "mismatched")
+    if (held.kind === "expired") return { status: "expired" };
+    if (held.kind === "mismatched") {
       return failedActionState({ formError: CAMPAIGN_TARGET_LOST_MESSAGE });
+    }
+
+    const parsed = parseCampaignForm(
+      withHeldContent(held.content, formData, [CAMPAIGN_FORM_NAMES.confirmed]),
+    );
+
+    if (!parsed.ok) {
+      return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
+    }
 
     await createCampaign(viewer, parsed.draft, parsed.idempotencyKey);
   } catch (error) {

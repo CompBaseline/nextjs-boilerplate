@@ -26,6 +26,7 @@ const meta = {
     bodyError: null,
     fill: null,
     formProps: { autoComplete: undefined, onInput: () => undefined },
+    ignoresSend: () => false,
     isBlocked: false,
     outcomeOpen: false,
     pending: false,

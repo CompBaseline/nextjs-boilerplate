@@ -20,14 +20,18 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
-import { type HeldReply, readHeldSeal } from "@/model/held-submission/held-form";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type { ProfileField } from "@/model/user/profile-schema";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
 import type { ProfileFormState, WithdrawFormState } from "./form-state";
-import { REGISTER_OPERATION } from "./onboarding/form-names";
-import { parseRegistrationForm } from "./onboarding/parse-registration-form";
+import { REGISTER_OPERATION, RETURN_URL_FIELD } from "./onboarding/form-names";
+import {
+  parseRegistrationForm,
+  readRegistrationReturnUrl,
+} from "./onboarding/parse-registration-form";
 import { parseProfileForm } from "./parse-profile-form";
 import { ONBOARDING_PATH } from "./paths";
 import { toProfileFieldErrors } from "./profile-rejection";
@@ -179,19 +183,6 @@ async function handleRegistrationFailure(
  * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`
  */
 export async function registerAction(formData: FormData): Promise<HeldReply<void, ProfileField>> {
-  const parsed = parseRegistrationForm(formData);
-
-  if (parsed.status === "broken-request") {
-    return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
-  }
-
-  if (parsed.status === "invalid-input") {
-    return failedActionState({
-      formError: INVALID_INPUT_MESSAGE,
-      fieldErrors: parsed.fieldErrors,
-    });
-  }
-
   const attempt = formData.get(REGISTRATION_ATTEMPT_FIELD);
   if (typeof attempt !== "string" || attempt === "") {
     return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
@@ -204,16 +195,29 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
     held = await checkHeld({
       operation: REGISTER_OPERATION,
       target: null,
-      key: parsed.idempotencyKey,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
       seal: readHeldSeal(formData),
     });
   } catch (error) {
-    if (isUnauthenticated(error)) redirect(loginPath(parsed.returnUrl));
+    if (isUnauthenticated(error)) redirect(loginPath(readRegistrationReturnUrl(formData)));
     return failedActionState({ formError: reportLookupFailure(error) });
   }
   if (status !== "eligible") redirect(ONBOARDING_PATH);
-  if (held === "expired") return { status: "expired" };
-  if (held === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+  if (held.kind === "expired") return { status: "expired" };
+  if (held.kind === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+
+  const parsed = parseRegistrationForm(withHeldContent(held.content, formData, [RETURN_URL_FIELD]));
+
+  if (parsed.status === "broken-request") {
+    return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+  }
+
+  if (parsed.status === "invalid-input") {
+    return failedActionState({
+      formError: INVALID_INPUT_MESSAGE,
+      fieldErrors: parsed.fieldErrors,
+    });
+  }
 
   try {
     await registerUser(parsed.profile, parsed.idempotencyKey);

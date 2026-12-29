@@ -135,14 +135,19 @@ export async function findHeldSeat(
     : { person, heldKey: await heldKeyFor(person, operation, target) };
 }
 
+/** 送信の直前に封を開けた結果。`mismatched` は、封が開かないか、この送信の物でないこと。 */
+export type CheckedHeld =
+  | { readonly kind: "sendable"; readonly content: HeldContent }
+  | { readonly kind: "expired" | "mismatched" };
+
 /**
- * 封をした送信を、いま送ってよいかを確かめる。
+ * 封をした送信を、いま送ってよいかを確かめ、送る内容を取り出す。
  *
  * @remarks
- * 受け手へ送る直前に呼びます。封があっても、内容の検証と権限の確かめは送る側がかけます。
+ * 受け手へ送る前に呼び、返した内容だけを送ります。封があっても、内容の検証と権限の確かめは送る側がかけます。
  *
  * @param submission - 送ろうとしている操作、対象、送信のキーと、付いてきた封
- * @returns `expired` は期限を過ぎていること、`mismatched` は封が開かないか、この送信の物でないこと
+ * @returns 送ってよければ、封の中の内容
  * @throws 秘密の設定を読めないとき
  */
 export async function checkHeld({
@@ -150,9 +155,10 @@ export async function checkHeld({
   target,
   key,
   seal,
-}: Pick<SealedSubmission, "operation" | "target" | "key"> & {
+}: Pick<SealedSubmission, "operation" | "target"> & {
+  readonly key: unknown;
   readonly seal: string;
-}): Promise<"sendable" | "expired" | "mismatched"> {
+}): Promise<CheckedHeld> {
   const rule = ruleFor({ operation, target });
   const submission = await unsealSubmission(seal);
   if (
@@ -163,10 +169,12 @@ export async function checkHeld({
     submission.key !== key ||
     submission.person !== (await senderOf(rule))
   ) {
-    return "mismatched";
+    return { kind: "mismatched" };
   }
 
-  return isPastLimit(submission.at, Date.now()) ? "expired" : "sendable";
+  return isPastLimit(submission.at, Date.now())
+    ? { kind: "expired" }
+    : { kind: "sendable", content: submission.content };
 }
 
 /**

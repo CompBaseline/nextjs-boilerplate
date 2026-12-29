@@ -1,36 +1,26 @@
 // @vitest-environment jsdom
 
-import { render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
-import type { HeldOpening, HeldPorts } from "@/components/held-desk";
-import { HeldPortsProvider, useHeldSubmission } from "@/components/use-held-submission";
-import { createHeldValue } from "@/model/held-submission/held-value";
+import type { HeldPorts, HeldStorageReading } from "@/components/held-desk";
+import { HeldPortsProvider } from "@/components/use-held-submission";
 
 import { RegistrationHeldCleanup } from "./held-cleanup";
 
-vi.mock("@/components/use-held-submission", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/use-held-submission")>();
-
-  return { ...actual, useHeldSubmission: vi.fn(actual.useHeldSubmission) };
-});
-
 const PERSON = "p".repeat(22);
-const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:register` };
+const HELD_KEY = `held-submission:${PERSON}:register`;
 
 const neverSwept = () => () => undefined;
 
-let seals = 0;
-
-/** 登録の控えが残ったタブで描く。 */
-function renderCleanup(opening: HeldOpening) {
-  seals += 1;
-  const text = JSON.stringify(createHeldValue(0, `sealed-registration-${seals}`));
+/** 保存値の読み方を決めたタブで描く。 */
+function renderCleanup(heldKey: string, reading: HeldStorageReading) {
+  const readItem = vi.fn<HeldPorts["readItem"]>(() => reading);
   const removeItem = vi.fn<HeldPorts["removeItem"]>(() => true);
-  const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve(opening));
+  const open = vi.fn<HeldPorts["open"]>(() => Promise.reject(new Error("開けてもらいません")));
   const ports: HeldPorts = {
     readPair: () => "pair",
-    readItem: () => ({ kind: "read", value: text }),
+    readItem,
     writeItem: () => true,
     removeItem,
     seal: () => Promise.reject(new Error("封を頼みません")),
@@ -38,45 +28,40 @@ function renderCleanup(opening: HeldOpening) {
   };
   const view = render(
     <HeldPortsProvider pair="pair" ports={ports} subscribeSwept={neverSwept}>
-      <RegistrationHeldCleanup seat={SEAT} />
+      <RegistrationHeldCleanup seat={{ person: PERSON, heldKey }} />
     </HeldPortsProvider>,
   );
 
-  return { ...view, open, removeItem, text };
+  return { ...view, open, readItem, removeItem };
 }
 
-beforeEach(() => {
-  vi.mocked(useHeldSubmission).mockClear();
-});
-
 describe("RegistrationHeldCleanup", () => {
-  // ----- 登録が済んでいるとき -----
-  it("登録の控えを確かめ、済んでいれば消す。画面には何も出さない", async () => {
-    const { container, removeItem, text } = renderCleanup({ kind: "settled" });
+  // ----- 控えが残っているとき -----
+  it("登録の控えを、開けてもらわずに、描いたその場で消す。画面には何も出さない", () => {
+    const { container, open, removeItem } = renderCleanup(HELD_KEY, {
+      kind: "read",
+      value: "kept",
+    });
 
-    await waitFor(() => expect(removeItem).toHaveBeenCalledExactlyOnceWith(SEAT.heldKey, text));
+    expect(removeItem).toHaveBeenCalledExactlyOnceWith(HELD_KEY, "kept");
+    expect(open).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
 
-  // ----- 済んだと確かめられないとき -----
-  it("確かめられなければ、控えを残す", async () => {
-    const { open, removeItem } = renderCleanup({ kind: "withheld" });
+  // ----- 消す控えが無いとき -----
+  it.each<[string, HeldStorageReading]>([
+    ["控えが無ければ", { kind: "read", value: null }],
+    ["タブの保存を読めなければ", { kind: "failed" }],
+  ])("%s、何も消さない", (_name, reading) => {
+    const { removeItem } = renderCleanup(HELD_KEY, reading);
 
-    await waitFor(() => expect(open).toHaveBeenCalledOnce());
-    await waitFor(() =>
-      expect(vi.mocked(useHeldSubmission).mock.results.at(-1)?.value).toMatchObject({
-        isUnverifiable: true,
-      }),
-    );
     expect(removeItem).not.toHaveBeenCalled();
   });
 
-  it("送る操作には、何も送らないものを渡す", async () => {
-    renderCleanup({ kind: "withheld" });
-    const options = vi.mocked(useHeldSubmission).mock.calls[0]?.[0];
+  it("預けた場所を言い切れなければ、タブの保存に触らない", () => {
+    const { readItem, removeItem } = renderCleanup("", { kind: "read", value: "kept" });
 
-    await expect(options?.deliver({ key: "", content: [], seal: "" })).resolves.toEqual({
-      status: "idle",
-    });
+    expect(readItem).not.toHaveBeenCalled();
+    expect(removeItem).not.toHaveBeenCalled();
   });
 });

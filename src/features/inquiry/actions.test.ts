@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -25,11 +26,13 @@ import { INQUIRY_BODY_FIELD } from "./form-names";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
 
+/** 封の中の内容。送信を組むたびに替わる。 */
+let sealed: HeldContent = [];
+
 function formOf(body: string, key = KEY): FormData {
+  sealed = [[INQUIRY_BODY_FIELD, body]];
   const formData = new FormData();
   formData.append(VIEWER_FIELD, SCREEN_PERSON.reference);
-
-  formData.set(INQUIRY_BODY_FIELD, body);
   formData.set(IDEMPOTENCY_KEY_FIELD, key);
   formData.set(HELD_SEAL_FIELD, "seal");
 
@@ -38,7 +41,7 @@ function formOf(body: string, key = KEY): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  checkHeld.mockResolvedValue("sendable");
+  checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
 });
 
 describe("sendInquiryMessageAction", () => {
@@ -68,6 +71,15 @@ describe("sendInquiryMessageAction", () => {
   });
 
   // ----- 異常系 -----
+  it("封の外で届いた本文は使わず、封の中の本文を送る", async () => {
+    const formData = formOf("本文");
+    formData.set(INQUIRY_BODY_FIELD, "別の本文");
+
+    await sendInquiryMessageAction(formData);
+
+    expect(postMyInquiryMessage).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, "本文", KEY);
+  });
+
   it("空の本文を項目の文言として返し、送らない", async () => {
     const state = await sendInquiryMessageAction(formOf(" "));
 
@@ -128,14 +140,14 @@ describe("sendInquiryMessageAction", () => {
   });
 
   it("期限を過ぎた封なら、送らずに期限切れとして返す", async () => {
-    checkHeld.mockResolvedValue("expired");
+    checkHeld.mockResolvedValue({ kind: "expired" });
 
     expect(await sendInquiryMessageAction(formOf("本文"))).toEqual({ status: "expired" });
     expect(postMyInquiryMessage).not.toHaveBeenCalled();
   });
 
   it("封と照らし合わない送信は、送らずに項目に紐づかない失敗として返す", async () => {
-    checkHeld.mockResolvedValue("mismatched");
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
 
     expect(await sendInquiryMessageAction(formOf("本文"))).toMatchObject({
       status: "error",

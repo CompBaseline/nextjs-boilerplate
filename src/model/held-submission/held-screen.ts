@@ -32,23 +32,19 @@ export type HeldScreen = {
   readonly keepsContent: boolean;
 };
 
-/** 保存値を読んだ結果。`settled` は、成立したと覚えている封の控え。 */
+/** 保存値を読んだ結果。`settled` は、成立したがまだ知らせていない控え、`told` は、知らせたのに消せなかった控え。 */
 export type StoredHeld =
   | { readonly kind: "none" | "broken" | "newer" | "unreadable" }
-  | { readonly kind: "item" | "settled"; readonly seal: string; readonly round: number };
+  | { readonly kind: "item" | "settled" | "told"; readonly seal: string; readonly round: number };
 
 /** 出来事を受けた瞬間の、画面の外の様子。 */
 export type HeldSurroundings = {
   /** いまの、ログインの印の組。 */
   readonly pair: string;
-  /** いまの人の保存値。 */
+  /** 画面を開いた人の保存値。 */
   readonly stored: StoredHeld;
-  /** 成立したが、いまの人にまだ知らせていない封。 */
-  readonly untold: readonly string[];
   /** 封を頼む順番が空いているか。 */
   readonly slotFree: boolean;
-  /** この画面が扱っている封の送信が、まだ答えを待っているか。 */
-  readonly awaitsAnswer: boolean;
 };
 
 /** 送信の答えに付く、送った時の様子。 */
@@ -59,10 +55,6 @@ type Answered = {
   readonly round: number;
   /** 送った時の、ログインの印の組。 */
   readonly pair: string;
-  /** 送った時の人の保存値。 */
-  readonly storedForSender: StoredHeld;
-  /** 同じ封の別の送信が、まだ答えを待っているか。 */
-  readonly othersAwait: boolean;
 };
 
 /** 送信の答え。`expired-unsent` は、期限を過ぎたので送っていないこと。 */
@@ -110,6 +102,7 @@ export type HeldEvent =
 export type HeldAction =
   | {
       readonly type:
+        | "drop-notice"
         | "drop-content"
         | "show-content"
         | "show-refusal"
@@ -123,7 +116,6 @@ export type HeldAction =
   | {
       readonly type:
         | "remember-completed"
-        | "keep-untold"
         | "show-completed"
         | "tell-completed"
         | "remove-completed"
@@ -143,9 +135,9 @@ export type HeldStep = readonly [screen: HeldScreen, actions: readonly HeldActio
 
 /** 保存の操作より先に行うこと。保存に失敗すると残りを行わないので、失われては困る物を先に置く。 */
 const BEFORE_STORAGE: readonly HeldAction["type"][] = [
+  "drop-notice",
   "drop-content",
   "remember-completed",
-  "keep-untold",
   "show-completed",
   "tell-completed",
 ];
@@ -225,10 +217,7 @@ function stepAfterPairChange(
   const [afterReread, first] = respond(screen, { type: "pair-changed" }, around);
   if (isPress(event)) return [afterReread, inOrder(first)];
 
-  const [next, rest] = advanceRevision(
-    afterReread,
-    respond(afterReread, event, { ...around, untold: [] }),
-  );
+  const [next, rest] = advanceRevision(afterReread, respond(afterReread, event, around));
 
   return [next, inOrder([...first, ...rest])];
 }
@@ -289,6 +278,9 @@ function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings)
 /**
  * 保存値から、状態を決め直す。
  *
+ * @remarks
+ * 成立したと覚えている控えも、開けてもらってから知らせます。いま見ている人が、送った本人とは限りません。
+ *
  * @param screen - いまの画面
  * @param around - 受けた瞬間の、画面の外の様子
  * @param before - 読み直す前に行うこと。省けば無し
@@ -296,7 +288,7 @@ function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings)
  */
 function reread(
   screen: HeldScreen,
-  { pair, stored, untold }: HeldSurroundings,
+  { pair, stored }: HeldSurroundings,
   before: readonly HeldAction[] = [],
 ): HeldStep {
   const at = { ...advanced(screen), pair, keepsContent: false };
@@ -305,28 +297,19 @@ function reread(
     ...(screen.keepsContent && !includes(before, "drop-content")
       ? [{ type: "drop-content" } as const]
       : []),
-    ...untold
-      .filter((seal) => !(stored.kind === "settled" && stored.seal === seal))
-      .map((seal) => ({ type: "tell-completed", seal }) as const),
   ];
 
   switch (stored.kind) {
     case "none":
       return [enter(at, "clear"), actions];
     case "item":
+    case "settled":
       return [
         enter(at, "checking", stored.seal),
         [...actions, { type: "request-open", revision: at.revision, seal: stored.seal }],
       ];
-    case "settled":
-      return [
-        enter(at, "clear"),
-        [
-          ...actions,
-          { type: "remove-completed", seal: stored.seal },
-          { type: "show-completed", seal: stored.seal },
-        ],
-      ];
+    case "told":
+      return [enter(at, "clear"), [...actions, { type: "remove-completed", seal: stored.seal }]];
     case "broken":
       return [enter(at, "clear"), [...actions, { type: "remove-broken" }]];
     case "newer":
@@ -339,7 +322,8 @@ function reread(
  * 送信の成立を受ける。
  *
  * @remarks
- * いま本人に知らせられなければ、控えを消しません。読み込み直した後も、控えから確かめられます。
+ * 本人が見ていると言い切れなければ、知らせず、控えも消しません。言い切れるのは、送った時から印の組が
+ * 替わっていないか、いまの組で中身を開けた後だけです。次に読み直した時に、本人を確かめて知らせます。
  *
  * @param screen - いまの画面
  * @param event - 受けた出来事
@@ -348,16 +332,15 @@ function reread(
  */
 function onCompleted(
   screen: HeldScreen,
-  { seal, pair, storedForSender }: AnswerEvent,
+  { seal, pair }: AnswerEvent,
   around: HeldSurroundings,
 ): HeldStep {
   const remembered: HeldAction = { type: "remember-completed", seal };
   const isMine = screen.seal === seal;
-  if (screen.phase === "resting" || (!isMine && pair !== around.pair)) {
-    return [screen, [remembered, { type: "keep-untold", seal }]];
-  }
+  const isSeenBySender = pair === around.pair || (isMine && hasContentOf(screen));
+  if (screen.phase === "resting" || !isSeenBySender) return [screen, [remembered]];
 
-  const isHeld = holds(storedForSender, seal);
+  const isHeld = holds(around.stored, seal);
   const actions: readonly HeldAction[] = isHeld
     ? [remembered, { type: "remove-completed", seal }]
     : [remembered];
@@ -386,14 +369,14 @@ function onCompleted(
  */
 function onRefused(
   screen: HeldScreen,
-  { seal, round, othersAwait }: AnswerEvent,
+  { seal, round }: AnswerEvent,
   around: HeldSurroundings,
 ): HeldStep {
   if (screen.seal !== seal || !hasContentOf(screen)) return unchanged(screen);
 
   const { stored } = around;
   if (!isItemOf(stored, seal)) return reread(screen, around, [{ type: "drop-content" }]);
-  if (stored.round !== round || othersAwait) {
+  if (stored.round !== round) {
     return screen.phase === "sending" && screen.round === round
       ? [{ ...screen, phase: "restored" }, [{ type: "show-unanswered" }]]
       : unchanged(screen);
@@ -434,10 +417,10 @@ function onUnanswered(
  */
 function onExpiredUnsent(
   screen: HeldScreen,
-  { seal, storedForSender }: AnswerEvent,
+  { seal }: AnswerEvent,
   around: HeldSurroundings,
 ): HeldStep {
-  const removals: readonly HeldAction[] = isItemOf(storedForSender, seal)
+  const removals: readonly HeldAction[] = isItemOf(around.stored, seal)
     ? [{ type: "remove", seal }]
     : [];
   if (screen.seal !== seal || !(hasContentOf(screen) || screen.phase === "checking")) {
@@ -465,25 +448,36 @@ function onChecked(
   if (screen.phase !== "checking" || seal === null || revision !== screen.revision) {
     return unchanged(screen);
   }
-  if (!isItemOf(around.stored, seal)) return reread(screen, around);
+  if (!holds(around.stored, seal) || around.stored.kind === "told") return reread(screen, around);
+  if (type === "not-opened") return [enter(screen, "unverifiable"), []];
+  if (around.stored.kind === "settled") return tellFound(screen, seal);
 
   switch (type) {
     case "opened":
       return [{ ...screen, phase: "restored" }, [{ type: "show-content" }]];
     case "found-completed":
-      return [
-        enter(screen, "clear"),
-        [
-          { type: "remember-completed", seal },
-          { type: "remove-completed", seal },
-          { type: "show-completed", seal },
-        ],
-      ];
+      return tellFound(screen, seal);
     case "found-expired":
       return [enter(screen, "clear"), [{ type: "remove", seal }]];
-    case "not-opened":
-      return [enter(screen, "unverifiable"), []];
   }
+}
+
+/**
+ * 本人だと確かめられた画面で、前の送信の成立を知らせ、控えを片付ける。
+ *
+ * @param screen - いまの画面
+ * @param seal - 成立した封
+ * @returns 次の状態と、行うこと
+ */
+function tellFound(screen: HeldScreen, seal: string): HeldStep {
+  return [
+    enter(screen, "clear"),
+    [
+      { type: "remember-completed", seal },
+      { type: "remove-completed", seal },
+      { type: "show-completed", seal },
+    ],
+  ];
 }
 
 /**
@@ -542,7 +536,6 @@ function resend(screen: HeldScreen, around: HeldSurroundings): HeldStep {
   if (screen.seal === null || !isItemOf(stored, screen.seal)) {
     return reread(screen, around, [{ type: "drop-content" }]);
   }
-  if (around.awaitsAnswer) return unchanged(screen);
 
   const sent = { seal: screen.seal, round: stored.round + 1 };
 
@@ -583,11 +576,11 @@ function onPressRecheck(screen: HeldScreen, around: HeldSurroundings): HeldStep 
 function onPressRevise(screen: HeldScreen, around: HeldSurroundings): HeldStep {
   if (screen.phase !== "restored" || screen.seal === null) return unchanged(screen);
 
-  const { stored, untold } = around;
-  if (untold.length === 0 && stored.kind === "none") {
+  const { stored } = around;
+  if (stored.kind === "none") {
     return [enter(screen, "clear"), [{ type: "open-fields" }]];
   }
-  if (untold.length === 0 && isItemOf(stored, screen.seal)) {
+  if (isItemOf(stored, screen.seal)) {
     return [
       enter(screen, "clear"),
       [{ type: "remove", seal: screen.seal }, { type: "open-fields" }],
@@ -607,9 +600,12 @@ function onLeave(screen: HeldScreen): HeldStep {
   if (screen.phase === "resting") return unchanged(screen);
 
   const next = enter(advanced(screen), "resting");
-  if (screen.phase === "sealing") return [next, [{ type: "return-slot" }]];
+  if (screen.phase === "sealing") return [next, [{ type: "drop-notice" }, { type: "return-slot" }]];
 
-  return [next, hasContentOf(screen) ? [{ type: "drop-content" }] : []];
+  return [
+    next,
+    [{ type: "drop-notice" }, ...(hasContentOf(screen) ? [{ type: "drop-content" } as const] : [])],
+  ];
 }
 
 /**
@@ -621,9 +617,14 @@ function onLeave(screen: HeldScreen): HeldStep {
  */
 function onPairChanged(screen: HeldScreen, around: HeldSurroundings): HeldStep {
   if (screen.phase === "resting") return unchanged(screen);
-  if (screen.phase === "sealing") return reread(screen, around, [{ type: "return-slot" }]);
+  if (screen.phase === "sealing") {
+    return reread(screen, around, [{ type: "drop-notice" }, { type: "return-slot" }]);
+  }
 
-  return reread(screen, around, hasContentOf(screen) ? [{ type: "drop-content" }] : []);
+  return reread(screen, around, [
+    { type: "drop-notice" },
+    ...(hasContentOf(screen) ? [{ type: "drop-content" } as const] : []),
+  ]);
 }
 
 /**
@@ -763,10 +764,10 @@ function hasContentOf({ phase }: HeldScreen): boolean {
  * 新しい送信を始めてよいかを答える。
  *
  * @param around - 受けた瞬間の、画面の外の様子
- * @returns 控えも、知らせていない成立も無ければ true
+ * @returns 控えが無ければ true
  */
-function acceptsNew({ stored, untold }: HeldSurroundings): boolean {
-  return stored.kind === "none" && untold.length === 0;
+function acceptsNew({ stored }: HeldSurroundings): boolean {
+  return stored.kind === "none";
 }
 
 /**
@@ -777,7 +778,7 @@ function acceptsNew({ stored, untold }: HeldSurroundings): boolean {
  * @returns その封の控えなら true
  */
 function holds(stored: StoredHeld, seal: string): boolean {
-  return (stored.kind === "item" || stored.kind === "settled") && stored.seal === seal;
+  return "seal" in stored && stored.seal === seal;
 }
 
 /**

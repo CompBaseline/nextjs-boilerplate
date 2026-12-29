@@ -16,6 +16,7 @@ const PROPS: Props = {
   bodyError: null,
   fill: null,
   formProps: { autoComplete: undefined, onInput: () => undefined },
+  ignoresSend: () => false,
   isBlocked: false,
   outcomeOpen: false,
   pending: false,
@@ -45,6 +46,18 @@ function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
 }
 
 describe("InquiryComposer", () => {
+  // ----- ほかの送信を扱っているとき -----
+  it("捨てる送信なら渡さず、打った本文を欄に残す", async () => {
+    const user = userEvent.setup();
+    const { props } = renderComposer({ ignoresSend: () => true });
+    await user.type(screen.getByLabelText("お問い合わせ内容"), "書きかけ");
+
+    await user.click(screen.getByRole("button", { name: "送信" }));
+
+    expect(props.action).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("書きかけ");
+  });
+
   // ----- まだ書いていないとき -----
   it("本文の入力欄に名前を与える", () => {
     renderComposer();

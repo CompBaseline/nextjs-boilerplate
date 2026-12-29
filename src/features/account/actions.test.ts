@@ -5,6 +5,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { withErrorDetails } from "@/errors/error-meta";
 import { idleActionState } from "@/model/action-state";
 import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
@@ -69,6 +70,9 @@ function formDataOf(overrides: Partial<Record<string, string>> = {}): FormData {
   return formData;
 }
 
+/** 封の中の内容。送信を組むたびに替わる。 */
+let sealed: HeldContent = [];
+
 /** 接続先が項目を名指しして拒んだ失敗。 */
 function rejectedFields(details: readonly string[]): Error {
   return createAppError(ErrorKind.VALIDATION, {
@@ -80,7 +84,9 @@ beforeEach(() => {
   redirect.mockClear();
   warn.mockClear();
   revalidatePath.mockReset();
-  checkHeld.mockReset().mockResolvedValue("sendable");
+  checkHeld
+    .mockReset()
+    .mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
   findRegistrationForAttempt.mockReset().mockResolvedValue("eligible");
   registerUser.mockReset().mockResolvedValue(undefined);
   updateMyProfile.mockReset().mockResolvedValue(PROFILE);
@@ -194,14 +200,18 @@ describe("updateProfileAction", () => {
 describe("registerAction", () => {
   const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-8000-00000000000f";
 
-  /** 登録が載せる 2 項目を足した送信。 */
+  /** 登録の送信。入力は封に入れ、封の外にはほかの項目だけを載せる。 */
   function registrationFormDataOf(overrides: Partial<Record<string, string>> = {}): FormData {
-    return formDataOf({
+    const formData = formDataOf({
       idempotencyKey: IDEMPOTENCY_KEY,
       attempt: "test-attempt",
       [RETURN_URL_FIELD]: "/mypage",
       ...overrides,
     });
+    sealed = Object.keys(PROFILE).map((name) => [name, String(formData.get(name))] as const);
+    for (const name of Object.keys(PROFILE)) formData.delete(name);
+
+    return formData;
   }
 
   // ----- 正常系 -----
@@ -233,6 +243,15 @@ describe("registerAction", () => {
   });
 
   // ----- 異常系 -----
+  it("封の外で届いた入力は使わず、封の中の入力を登録へ渡す", async () => {
+    const formData = registrationFormDataOf();
+    formData.set("email", "other@example.com");
+
+    await expect(registerAction(formData)).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(registerUser).toHaveBeenCalledExactlyOnceWith(PROFILE, IDEMPOTENCY_KEY);
+  });
+
   it("入力の誤りは項目ごとに返し、登録を呼ばない", async () => {
     const state = await registerAction(registrationFormDataOf({ email: "" }));
 
@@ -244,14 +263,14 @@ describe("registerAction", () => {
   });
 
   it("封の期限が過ぎていたら、登録を送らずに、期限を過ぎたことを返す", async () => {
-    checkHeld.mockResolvedValue("expired");
+    checkHeld.mockResolvedValue({ kind: "expired" });
 
     await expect(registerAction(registrationFormDataOf())).resolves.toEqual({ status: "expired" });
     expect(registerUser).not.toHaveBeenCalled();
   });
 
   it("封がこの登録のものでなければ、画面を開き直すよう伝えて登録を呼ばない", async () => {
-    checkHeld.mockResolvedValue("mismatched");
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
 
     await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
       status: "error",
@@ -261,7 +280,7 @@ describe("registerAction", () => {
   });
 
   it("封の期限が過ぎていても、登録済みと確認できれば先へ進める", async () => {
-    checkHeld.mockResolvedValue("expired");
+    checkHeld.mockResolvedValue({ kind: "expired" });
     findRegistrationForAttempt.mockResolvedValue("registered");
 
     await expect(registerAction(registrationFormDataOf())).rejects.toThrow(

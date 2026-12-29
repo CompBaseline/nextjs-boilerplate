@@ -12,22 +12,14 @@ describe("heldLedger", () => {
     expect(heldLedger.isSettled("ledger-settled")).toBe(true);
   });
 
-  it("知らせていない成立を、保存キーごとに、同じ封を重ねずに覚える", () => {
-    heldLedger.keepUntold("ledger-a", "first");
-    heldLedger.keepUntold("ledger-a", "second");
-    heldLedger.keepUntold("ledger-a", "first");
+  it("成立を知らせたかは、成立したかと別に覚える", () => {
+    heldLedger.settle("ledger-told");
 
-    expect(heldLedger.untoldOf("ledger-a")).toStrictEqual(["second", "first"]);
-    expect(heldLedger.untoldOf("ledger-b")).toStrictEqual([]);
-  });
+    expect(heldLedger.isTold("ledger-told")).toBe(false);
 
-  it("知らせた成立だけを忘れる", () => {
-    heldLedger.keepUntold("ledger-c", "first");
-    heldLedger.keepUntold("ledger-c", "second");
+    heldLedger.tell("ledger-told");
 
-    heldLedger.tell("ledger-c", "first");
-
-    expect(heldLedger.untoldOf("ledger-c")).toStrictEqual(["second"]);
+    expect(heldLedger.isTold("ledger-told")).toBe(true);
   });
 
   it("順番は、取られた保存キーだけ空きが無くなり、返すと空く", () => {
@@ -41,15 +33,18 @@ describe("heldLedger", () => {
     expect(heldLedger.isTurnFree("ledger-d")).toBe(true);
   });
 
-  it("同じ封の答えを 2 つ待っていれば、1 つ届いてもまだ待っている", () => {
+  it("答えを待っているあいだだけ、待ち終えると解決する Promise を返す", async () => {
+    expect(heldLedger.answerOf("ledger-waiting")).toBeNull();
+
     heldLedger.startWaiting("ledger-waiting");
-    heldLedger.startWaiting("ledger-waiting");
+    const answered = heldLedger.answerOf("ledger-waiting");
+
+    expect(answered).toBeInstanceOf(Promise);
+    expect(heldLedger.answerOf("ledger-other")).toBeNull();
+
     heldLedger.stopWaiting("ledger-waiting");
 
-    expect(heldLedger.isWaiting("ledger-waiting")).toBe(true);
-
-    heldLedger.stopWaiting("ledger-waiting");
-
-    expect(heldLedger.isWaiting("ledger-waiting")).toBe(false);
+    await expect(answered).resolves.toBeUndefined();
+    expect(heldLedger.answerOf("ledger-waiting")).toBeNull();
   });
 });

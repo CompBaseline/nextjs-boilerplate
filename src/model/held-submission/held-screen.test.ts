@@ -44,9 +44,9 @@ const EVENTS: Readonly<Record<string, HeldEvent["type"]>> = {
   "保存の失敗:ほかを消す": "remove-failed",
 };
 const ACTIONS: Readonly<Record<string, HeldAction["type"]>> = {
+  知らせを消す: "drop-notice",
   中身を捨てる: "drop-content",
   成立を覚える: "remember-completed",
-  知らせ待ちに入れる: "keep-untold",
   成立を見せる: "show-completed",
   成立を知らせるだけ: "tell-completed",
   中身を見せる: "show-content",
@@ -66,9 +66,9 @@ const ACTIONS: Readonly<Record<string, HeldAction["type"]>> = {
   壊れた物を消す: "remove-broken",
 };
 const FIRST = [
+  "知らせを消す",
   "中身を捨てる",
   "成立を覚える",
-  "知らせ待ちに入れる",
   "成立を見せる",
   "成立を知らせるだけ",
 ];
@@ -79,14 +79,10 @@ const CALM = {
   封: "同じ",
   画面の回: "答えと同じ",
   送った時の組: "いまと同じ",
-  送った時の単位: "答えと同じ封",
   保存値: "無い",
-  ほかの回: "飛んでいない",
   順番: "空き",
-  この画面の同じ封の送信: "無い",
   何回目の送信: "送り直し",
   戻した中身: "無い",
-  知らせていない成立: "無い",
 };
 type Condition = keyof typeof CALM;
 type Scene = Readonly<Record<Condition, string>>;
@@ -96,30 +92,26 @@ const CONDITIONS: Readonly<Record<Condition, readonly string[]>> = {
   封: ["同じ", "違う"],
   画面の回: ["答えと同じ", "答えと違う", "開け直して未設定"],
   送った時の組: ["いまと同じ", "いまと違う"],
-  送った時の単位: ["答えと同じ封", "違う封", "無い", "壊れた", "新しい版", "読めない"],
   保存値: [
     "無い",
     "同じ封",
     "同じ封だが回が進んだ",
     "違う封",
     "成立済み",
+    "知らせたのに残った",
     "壊れた",
     "新しい版",
     "読めない",
   ],
-  ほかの回: ["飛んでいない", "飛んでいる"],
   順番: ["空き", "取られている"],
-  この画面の同じ封の送信: ["無い", "飛んでいる"],
   何回目の送信: ["送り直し", "初めて"],
   戻した中身: ["無い", "ある"],
-  知らせていない成立: ["無い", "ある"],
 };
 const CONDITION_NAMES = Object.keys(CONDITIONS).filter(
   (name): name is Condition => name in CONDITIONS,
 );
 const REVISION = 5;
 const PAIR = "pair";
-const UNTOLD = "untold";
 
 const cellsOf = (table: string) =>
   table
@@ -148,17 +140,14 @@ const pairs = [...new Set(rows.map(({ phase, event }) => `${phase} | ${event}`))
 
 const variedFor = (phase: string, event: string): readonly Condition[] => [
   "保存値",
-  "知らせていない成立",
   ...(["無し", "預けている", "送っている", "戻した", "確かめられない"].includes(phase)
     ? (["戻した中身"] as const)
     : []),
   ...(/^(確かめ|封|押す):/.test(event) ? (["番号"] as const) : []),
-  ...(event.startsWith("送信:")
-    ? (["封", "画面の回", "送った時の組", "送った時の単位", "ほかの回"] as const)
-    : []),
+  ...(event.startsWith("送信:") ? (["封", "画面の回", "送った時の組"] as const) : []),
   ...(event === "保存の失敗:置く・回を増やす" ? (["何回目の送信"] as const) : []),
   ...(event === "保存の失敗:成立の後に消す" ? (["封"] as const) : []),
-  ...(event === "押す:送る" ? (["順番", "この画面の同じ封の送信"] as const) : []),
+  ...(event === "押す:送る" ? (["順番"] as const) : []),
 ];
 const scenesOf = (names: readonly Condition[]): readonly Scene[] =>
   names.reduce<readonly Scene[]>(
@@ -172,7 +161,6 @@ const storedAs = (value: string, seal: string): StoredHeld => {
     case "無い":
       return { kind: "none" };
     case "同じ封":
-    case "答えと同じ封":
       return { kind: "item", seal, round: 3 };
     case "同じ封だが回が進んだ":
       return { kind: "item", seal, round: 4 };
@@ -180,6 +168,8 @@ const storedAs = (value: string, seal: string): StoredHeld => {
       return { kind: "item", seal: "other", round: 1 };
     case "成立済み":
       return { kind: "settled", seal, round: 3 };
+    case "知らせたのに残った":
+      return { kind: "told", seal, round: 3 };
     case "壊れた":
       return { kind: "broken" };
     case "新しい版":
@@ -191,7 +181,7 @@ const storedAs = (value: string, seal: string): StoredHeld => {
   }
 };
 
-const eventAs = (name: string, scene: Scene, seal: string, stored: StoredHeld): HeldEvent => {
+const eventAs = (name: string, scene: Scene, seal: string): HeldEvent => {
   const type = EVENTS[name];
   const revision = scene.番号 === "最後" ? REVISION : REVISION - 1;
   const eventSeal = scene.封 === "同じ" ? seal : "another";
@@ -202,18 +192,13 @@ const eventAs = (name: string, scene: Scene, seal: string, stored: StoredHeld): 
     case "completed":
     case "refused":
     case "unanswered":
-    case "expired-unsent": {
-      const isSamePair = scene.送った時の組 === "いまと同じ";
-
+    case "expired-unsent":
       return {
         type,
         seal: eventSeal,
         round: scene.画面の回 === "答えと違う" ? 2 : 3,
-        pair: isSamePair ? PAIR : "sender",
-        storedForSender: isSamePair ? stored : storedAs(scene.送った時の単位, eventSeal),
-        othersAwait: scene.ほかの回 === "飛んでいる",
+        pair: scene.送った時の組 === "いまと同じ" ? PAIR : "sender",
       };
-    }
     case "sealed":
       return { type, revision, seal: "fresh" };
     case "seal-failed":
@@ -246,13 +231,10 @@ const play = (phaseName: string, eventName: string, scene: Scene) => {
     round: handlesSeal && scene.画面の回 !== "開け直して未設定" ? lastRound : 0,
     keepsContent: scene.戻した中身 === "ある",
   };
-  const stored = storedAs(scene.保存値, seal);
-  const [next, actions] = stepHeldScreen(screen, eventAs(eventName, scene, seal, stored), {
+  const [next, actions] = stepHeldScreen(screen, eventAs(eventName, scene, seal), {
     pair: PAIR,
-    stored,
-    untold: scene.知らせていない成立 === "ある" ? [UNTOLD] : [],
+    stored: storedAs(scene.保存値, seal),
     slotFree: scene.順番 === "空き",
-    awaitsAnswer: scene.この画面の同じ封の送信 === "飛んでいる",
   });
 
   return {
@@ -300,21 +282,18 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
   }
 
   const reread = rereadRowOf(scene.保存値);
-  const told = scene.知らせていない成立 === "ある" ? ["成立を知らせるだけ"] : [];
 
   return {
     phase: PHASES[reread.outcome.replace("→ ", "")],
     isSameLook: false,
-    actions: inTableOrder([...names, ...told, ...reread.names]),
+    actions: inTableOrder([...names, ...reread.names]),
   };
 };
 
 const calmSurroundings: HeldSurroundings = {
   pair: PAIR,
   stored: { kind: "none" },
-  untold: [],
   slotFree: true,
-  awaitsAnswer: false,
 };
 const item = (seal: string, round = 1): StoredHeld => ({ kind: "item", seal, round });
 const restored: HeldScreen = {
@@ -399,7 +378,7 @@ describe("stepHeldScreen", () => {
     expect(actions).toEqual([{ type: "request-open", revision: next.revision, seal: "mine" }]);
   });
 
-  it("前の人が送った物の成立は、いまの人に知らせず、知らせ待ちに入れる", () => {
+  it("前の人が送った物の成立は、いまの人に知らせず、覚えるだけにする", () => {
     const sending: HeldScreen = { ...restored, phase: "sending", round: 1 };
 
     const [next, actions] = stepHeldScreen(
@@ -409,17 +388,15 @@ describe("stepHeldScreen", () => {
         seal: "mine",
         round: 1,
         pair: PAIR,
-        storedForSender: item("mine"),
-        othersAwait: false,
       },
       { ...calmSurroundings, pair: "next-person" },
     );
 
     expect(next).toMatchObject({ phase: "clear", pair: "next-person", keepsContent: false });
     expect(actions).toEqual([
+      { type: "drop-notice" },
       { type: "drop-content" },
       { type: "remember-completed", seal: "mine" },
-      { type: "keep-untold", seal: "mine" },
     ]);
   });
 
@@ -432,7 +409,7 @@ describe("stepHeldScreen", () => {
     );
 
     expect(next).toMatchObject({ phase: "clear", pair: "next-person" });
-    expect(actions).toEqual([{ type: "drop-content" }]);
+    expect(actions).toEqual([{ type: "drop-notice" }, { type: "drop-content" }]);
   });
 
   it("組が替わった後に届いた中身は、見せない", () => {
@@ -445,17 +422,10 @@ describe("stepHeldScreen", () => {
     );
 
     expect(next).toMatchObject({ phase: "checking", seal: "theirs", keepsContent: false });
-    expect(actions).toEqual([{ type: "request-open", revision: next.revision, seal: "theirs" }]);
-  });
-
-  it("組が替わった後の読み直しで知らせた成立を、届いた答えでもう一度知らせない", () => {
-    const [, actions] = stepHeldScreen(
-      { ...restored, phase: "clear", seal: null, keepsContent: false },
-      { type: "seal-failed", revision: REVISION },
-      { ...calmSurroundings, pair: "next-person", untold: [UNTOLD] },
-    );
-
-    expect(actions).toEqual([{ type: "tell-completed", seal: UNTOLD }]);
+    expect(actions).toEqual([
+      { type: "drop-notice" },
+      { type: "request-open", revision: next.revision, seal: "theirs" },
+    ]);
   });
 
   it("見える物が変わらなければ、受け取った画面をそのまま返す", () => {

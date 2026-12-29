@@ -17,6 +17,7 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
 import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { SESSION_ROLE, type Session, type SessionRole } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -91,6 +92,12 @@ function suspendForm(overrides: Readonly<Record<string, string | null>> = {}): F
   return form;
 }
 
+/** 封の中の内容。送信を組むたびに替わる。 */
+let sealed: HeldContent = [];
+
+/** 封の外で届く項目。ほかの項目は封に入れる。 */
+const OUTSIDE_SEAL: readonly string[] = ["confirmed", "idempotencyKey", HELD_SEAL_FIELD];
+
 function campaignForm(overrides: Readonly<Record<string, string | null>> = {}): FormData {
   const form = new FormData();
   form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
@@ -111,9 +118,13 @@ function campaignForm(overrides: Readonly<Record<string, string | null>> = {}): 
     idempotencyKey: IDEMPOTENCY_KEY,
     ...overrides,
   };
+  const entries = Object.entries(values).flatMap(([key, value]) =>
+    value === null ? [] : [[key, value] as const],
+  );
+  sealed = entries.filter(([key]) => !OUTSIDE_SEAL.includes(key));
 
-  for (const [key, value] of Object.entries(values)) {
-    if (value !== null) form.append(key, value);
+  for (const [key, value] of entries) {
+    if (OUTSIDE_SEAL.includes(key)) form.append(key, value);
   }
 
   return form;
@@ -128,7 +139,7 @@ function rejectedWithDetails(details: readonly string[]): Error {
 beforeEach(() => {
   vi.clearAllMocks();
   assertViewer.mockResolvedValue();
-  checkHeld.mockResolvedValue("sendable");
+  checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
   verifySession.mockResolvedValue(session(SESSION_ROLE.admin));
   suspendCampaign.mockResolvedValue(undefined);
   createCampaign.mockResolvedValue(undefined);
@@ -309,8 +320,21 @@ describe("createCampaignAction", () => {
   });
 
   // ----- 異常系 -----
+  it("封の外で届いた定義は使わず、封の中の定義で作らせる", async () => {
+    const form = campaignForm();
+    form.set("code", "OTHER");
+
+    await createCampaignAction(form);
+
+    expect(createCampaign).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      expect.objectContaining({ code: "WELCOME-2026" }),
+      IDEMPOTENCY_KEY,
+    );
+  });
+
   it("封の期限が過ぎていたら、送らずに、期限を過ぎたことを返す", async () => {
-    checkHeld.mockResolvedValue("expired");
+    checkHeld.mockResolvedValue({ kind: "expired" });
 
     await expect(createCampaignAction(campaignForm())).resolves.toEqual({ status: "expired" });
     expect(createCampaign).not.toHaveBeenCalled();
@@ -318,7 +342,7 @@ describe("createCampaignAction", () => {
   });
 
   it("封がこの送信のものでなければ、開き直す案内を返して送らない", async () => {
-    checkHeld.mockResolvedValue("mismatched");
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
 
     await expect(createCampaignAction(campaignForm())).resolves.toMatchObject({
       status: "error",

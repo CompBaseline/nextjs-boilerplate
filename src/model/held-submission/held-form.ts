@@ -9,11 +9,10 @@ export const HELD_SEAL_FIELD = "heldSeal";
 /** 画面が送信を預ける場所。`person` は画面を開いた人の照合値、`heldKey` は保存キー。言い切れなければ、どちらも空。 */
 export type HeldSeat = { readonly person: string; readonly heldKey: string };
 
-/** 封をした送信。 */
+/** 封をした送信。内容は封の中にだけある。 */
 export type HeldDelivery = {
   /** 送信のキー。 */
   readonly key: string;
-  readonly content: HeldContent;
   readonly seal: string;
 };
 
@@ -47,11 +46,11 @@ export function formDataOf(content: HeldContent): FormData {
  * @defaultValue `outside` は空
  */
 export function toHeldFormData(
-  { key, content, seal }: HeldDelivery,
+  { key, seal }: HeldDelivery,
   viewer: string,
   outside: Readonly<Record<string, string>> = {},
 ): FormData {
-  const formData = formDataOf(content);
+  const formData = new FormData();
   for (const [name, value] of Object.entries(outside)) formData.set(name, value);
   formData.set(VIEWER_FIELD, viewer);
   formData.set(IDEMPOTENCY_KEY_FIELD, key);
@@ -70,6 +69,31 @@ export function readHeldSeal(formData: FormData): string {
   const seal = formData.get(HELD_SEAL_FIELD);
 
   return typeof seal === "string" ? seal : "";
+}
+
+/**
+ * 封から出した内容に、封の外で届いた値を合わせて、検証が読む `FormData` に組む。
+ *
+ * @remarks
+ * 内容の項目が封の外で届いても読みません。戻す内容と送る内容が、いつも同じになります。
+ *
+ * @param content - 封から出した内容
+ * @param received - 届いた `FormData`
+ * @param outside - 封の外から読む項目の名前。内容に同じ名前があれば、届いた値を採る
+ * @returns 組んだ `FormData`
+ */
+export function withHeldContent(
+  content: HeldContent,
+  received: FormData,
+  outside: readonly string[],
+): FormData {
+  const formData = formDataOf(content);
+  for (const name of [IDEMPOTENCY_KEY_FIELD, ...outside]) {
+    formData.delete(name);
+    for (const value of received.getAll(name)) formData.append(name, value);
+  }
+
+  return formData;
 }
 
 /**

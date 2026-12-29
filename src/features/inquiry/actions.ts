@@ -13,7 +13,8 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
-import { type HeldReply, readHeldSeal } from "@/model/held-submission/held-form";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readViewerField } from "@/model/viewer";
 
 import { INQUIRY_PATH } from "./facade/paths/paths";
@@ -50,23 +51,23 @@ const REJECTED_BODY_MESSAGE = "本文は受け付けられませんでした。�
 export async function sendInquiryMessageAction(
   formData: FormData,
 ): Promise<HeldReply<void, typeof INQUIRY_BODY_FIELD>> {
-  const parsed = parseInquiryMessageForm(formData);
-
-  if (!parsed.ok) {
-    return parsed.reason === "unreadable"
-      ? failedActionState({ formError: MALFORMED_MESSAGE })
-      : failedActionState({ fieldErrors: { [INQUIRY_BODY_FIELD]: [parsed.bodyError] } });
-  }
-
   try {
     const held = await checkHeld({
       operation: INQUIRY_MESSAGE_OPERATION,
       target: null,
-      key: parsed.idempotencyKey,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
       seal: readHeldSeal(formData),
     });
-    if (held === "expired") return { status: "expired" };
-    if (held === "mismatched") return failedActionState({ formError: MALFORMED_MESSAGE });
+    if (held.kind === "expired") return { status: "expired" };
+    if (held.kind === "mismatched") return failedActionState({ formError: MALFORMED_MESSAGE });
+
+    const parsed = parseInquiryMessageForm(withHeldContent(held.content, formData, []));
+
+    if (!parsed.ok) {
+      return parsed.reason === "unreadable"
+        ? failedActionState({ formError: MALFORMED_MESSAGE })
+        : failedActionState({ fieldErrors: { [INQUIRY_BODY_FIELD]: [parsed.bodyError] } });
+    }
 
     await postMyInquiryMessage(readViewerField(formData), parsed.body, parsed.idempotencyKey);
   } catch (error) {

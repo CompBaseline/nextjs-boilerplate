@@ -102,6 +102,7 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 | `edit/ui/profile-form/` | 並び。client island |
 | `edit/ui/skeleton/` | プロフィール編集のローディング表示 |
 | `onboarding/page-content.tsx` | 都道府県マスターの取得 |
+| `onboarding/continue-content.tsx` | 登録が済んでいると分かったときに、預けた登録の送信を消すことと、ログインを続けるフォームを出すこと |
 | `onboarding/view.tsx` | 登録の表示。段の器と送信を持つ client island |
 | `onboarding/steps.ts` | どの項目がどの段に属するかと、その段を終えられるかの判定 |
 | `onboarding/form-names.ts` | 隠し項目の `name`。綴りだけを持ち、検証は読む側へ置かない |

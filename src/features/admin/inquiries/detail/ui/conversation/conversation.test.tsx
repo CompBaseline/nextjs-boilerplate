@@ -9,7 +9,12 @@ import { axe } from "vitest-axe";
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
-import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  openedHeld,
+  openSent,
+} from "@/components/held-ports.fixture";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -74,7 +79,7 @@ function sentAt(index: number): FormData {
   const formData = replyAction.mock.calls[index]?.[0];
   if (formData === undefined) throw new Error(`${index} 番目の回答がありません。`);
 
-  return formData;
+  return openSent(formData);
 }
 
 /** 回答欄へ本文を入れて送る。 */

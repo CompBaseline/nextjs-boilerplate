@@ -108,6 +108,7 @@ the same rules**, so the input fields and validation pieces sit directly under t
 | `edit/ui/profile-form/` | The arrangement. A client island |
 | `edit/ui/skeleton/` | The profile edit loading UI |
 | `onboarding/page-content.tsx` | Fetching the prefecture master |
+| `onboarding/continue-content.tsx` | Removing the held registration once the registration is known to be complete, and showing the form that continues the login |
 | `onboarding/view.tsx` | The registration display. A client island holding the step container and the submission |
 | `onboarding/steps.ts` | Which field belongs to which step, and the judgment of whether that step can be completed |
 | `onboarding/form-names.ts` | The `name`s of the hidden fields. Holds only spellings; validation is not placed on the reading side |

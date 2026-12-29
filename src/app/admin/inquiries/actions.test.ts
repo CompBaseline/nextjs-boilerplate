@@ -4,6 +4,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { REPLY_BODY_FIELD, REPLY_INQUIRY_ID_FIELD } from "@/features/admin/inquiries/form-names";
 import { loginPath } from "@/features/auth/facade/paths";
 import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { SESSION_ROLE } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
@@ -49,16 +50,20 @@ const INQUIRY_ID = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
 
+/** 封の中の内容。送信を組むたびに替わる。 */
+let sealed: HeldContent = [];
+
 /** 形の上で通る最小の入力。個々のケースは、ここから 1 項目だけ崩す。 */
 function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
   form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
+  const { [REPLY_BODY_FIELD]: body = "本日中に発送いたします。", ...outside } = overrides;
+  sealed = [[REPLY_BODY_FIELD, body]];
   const values: Record<string, string> = {
-    [REPLY_BODY_FIELD]: "本日中に発送いたします。",
     [REPLY_INQUIRY_ID_FIELD]: INQUIRY_ID,
     [IDEMPOTENCY_KEY_FIELD]: KEY,
     [HELD_SEAL_FIELD]: "seal",
-    ...overrides,
+    ...outside,
   };
 
   for (const [key, value] of Object.entries(values)) {
@@ -70,7 +75,7 @@ function replyForm(overrides: Readonly<Record<string, string>> = {}): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  checkHeld.mockResolvedValue("sendable");
+  checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
   assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue({ role: SESSION_ROLE.admin });
 });
@@ -107,6 +112,31 @@ describe("replyInquiryAction", () => {
   });
 
   // ----- 異常系 -----
+  it("封の外で届いた本文は使わず、封の中の本文を送る", async () => {
+    const form = replyForm();
+    form.set(REPLY_BODY_FIELD, "別の本文");
+
+    await replyInquiryAction(form);
+
+    expect(postInquiryReply).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      INQUIRY_ID,
+      "本日中に発送いたします。",
+      KEY,
+    );
+  });
+
+  it("回答先が届かなければ、回答先の無い送信として封に照らす", async () => {
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
+    const form = replyForm();
+    form.delete(REPLY_INQUIRY_ID_FIELD);
+
+    await replyInquiryAction(form);
+
+    expect(checkHeld).toHaveBeenCalledWith(expect.objectContaining({ target: null }));
+    expect(postInquiryReply).not.toHaveBeenCalled();
+  });
+
   it("役割を持たない主体の要求を、口の内側で止める", async () => {
     verifySession.mockResolvedValue({ role: SESSION_ROLE.user });
 
@@ -174,14 +204,14 @@ describe("replyInquiryAction", () => {
   });
 
   it("期限を過ぎた封なら、送らずに期限切れとして返す", async () => {
-    checkHeld.mockResolvedValue("expired");
+    checkHeld.mockResolvedValue({ kind: "expired" });
 
     expect(await replyInquiryAction(replyForm())).toEqual({ status: "expired" });
     expect(postInquiryReply).not.toHaveBeenCalled();
   });
 
   it("封と照らし合わない送信は、送らずに項目に紐づかない失敗として返す", async () => {
-    checkHeld.mockResolvedValue("mismatched");
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
 
     expect(await replyInquiryAction(replyForm())).toMatchObject({
       status: "error",

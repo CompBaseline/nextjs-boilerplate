@@ -1,5 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { startTransition } from "react";
+import { flushSync } from "react-dom";
 
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -126,6 +127,8 @@ export type HeldDesk<T, TField extends string> = {
     deliver: HeldDeliver<T, TField>,
     signals?: HeldSendSignals,
   ) => Promise<void>;
+  /** いま {@link HeldDesk.send} を呼んでも、ほかの送信を扱っていて捨てるかを答える。 */
+  readonly ignoresSend: (revision: number) => boolean;
   readonly recheck: (revision: number) => Promise<void>;
   readonly revise: (revision: number) => Promise<void>;
 };
@@ -172,6 +175,7 @@ export function createHeldDesk<T, TField extends string>({
   let requests = new AbortController();
   let shownSeal: string | null = null;
   let onCompleted: HeldSendSignals["onCompleted"];
+  let hasTold = false;
 
   /**
    * 保存値を読み直す。
@@ -189,7 +193,7 @@ export function createHeldDesk<T, TField extends string>({
     const { seal, round } = held.value;
 
     return {
-      held: { kind: heldLedger.isSettled(seal) ? "settled" : "item", seal, round },
+      held: { kind: knownKindOf(seal), seal, round },
       text: reading.value,
     };
   }
@@ -227,7 +231,7 @@ export function createHeldDesk<T, TField extends string>({
    * @returns 控えを受け取って答える関数
    */
   function isOf(seal: string): (held: StoredHeld) => boolean {
-    return (held) => (held.kind === "item" || held.kind === "settled") && held.seal === seal;
+    return (held) => "seal" in held && held.seal === seal;
   }
 
   /**
@@ -242,18 +246,22 @@ export function createHeldDesk<T, TField extends string>({
   /**
    * 出来事を渡し、行うことを行ってから、画面に様子を伝える。
    *
+   * @remarks
+   * 成立を知らせたら、その場で描かせます。知らせたと覚えたのに、描く前に画面を離れて見えないままになるのを防ぎます。
+   *
    * @param event - 出来事
    * @param answer - 出来事のもとになった送信の答え
-   * @param publish - 画面への伝え方。省くとすぐに伝える
+   * @param publish - 画面への伝え方。省くと、成立を知らせたときだけその場で描かせる
    * @returns 始めた通信が終わると解決する
    */
   function dispatch(
     event: HeldEvent,
     answer?: Settlement<T, TField>,
-    publish: (notify: () => void) => void = (notify) => notify(),
+    publish?: (notify: () => void) => void,
   ): Promise<void> {
     const started: Promise<void>[] = [];
     const wasResting = screen.phase === "resting";
+    hasTold = false;
     advance(event, started, answer);
 
     const { phase, revision, round } = screen;
@@ -262,7 +270,12 @@ export function createHeldDesk<T, TField extends string>({
       revision,
       outcomeOpen: phase === "restored" || (phase === "sending" && round > 1),
     });
-    if (!(wasResting && phase === "resting")) publish(() => onChange(view));
+    const notify = () => onChange(view);
+    if (!(wasResting && phase === "resting")) {
+      if (publish !== undefined) publish(notify);
+      else if (hasTold) flushSync(notify);
+      else notify();
+    }
 
     return Promise.all(started).then(() => undefined);
   }
@@ -282,9 +295,7 @@ export function createHeldDesk<T, TField extends string>({
     const [next, actions] = stepHeldScreen(screen, event, {
       pair: ports.readPair(),
       stored: readStored().held,
-      untold: heldLedger.untoldOf(heldKey),
       slotFree: heldLedger.isTurnFree(heldKey),
-      awaitsAnswer: screen.seal !== null && heldLedger.isWaiting(screen.seal),
     });
     screen = next;
 
@@ -312,6 +323,9 @@ export function createHeldDesk<T, TField extends string>({
     answer: Settlement<T, TField> | undefined,
   ): HeldEvent | null {
     switch (action.type) {
+      case "drop-notice":
+        show({ earlierCompletions: 0 });
+        return null;
       case "drop-content":
         content = null;
         submissionKey = null;
@@ -320,18 +334,17 @@ export function createHeldDesk<T, TField extends string>({
       case "remember-completed":
         heldLedger.settle(action.seal);
         return null;
-      case "keep-untold":
-        heldLedger.keepUntold(heldKey, action.seal);
-        return null;
       case "show-completed":
-        heldLedger.tell(heldKey, action.seal);
+        heldLedger.tell(action.seal);
+        hasTold = true;
         if (answer?.seal === action.seal) {
           shownSeal = action.seal;
           show({ state: answer.state });
         } else show({ earlierCompletions: view.earlierCompletions + 1 });
         return null;
       case "tell-completed":
-        heldLedger.tell(heldKey, action.seal);
+        heldLedger.tell(action.seal);
+        hasTold = true;
         show({ earlierCompletions: view.earlierCompletions + 1 });
         return null;
       case "show-content":
@@ -467,6 +480,9 @@ export function createHeldDesk<T, TField extends string>({
   /**
    * 封をした送信を送り、答えを出来事として渡す。
    *
+   * @remarks
+   * 同じ封の前の送信が答えを待っていれば、その後に送ります。前の送信が成立したと分かれば、送らずに成立として扱います。
+   *
    * @param seal - 送る控えの封
    * @param round - 同じ封を何回目に送るか
    * @throws Next.js の画面遷移の合図。控えを片付けてから、そのまま伝える
@@ -474,8 +490,19 @@ export function createHeldDesk<T, TField extends string>({
   async function send(seal: string, round: number): Promise<void> {
     if (content === null || submissionKey === null || deliver === null) return;
 
+    const earlier = heldLedger.answerOf(seal);
+    if (earlier !== null) {
+      await earlier;
+      const isCurrent =
+        screen.phase === "sending" && screen.seal === seal && screen.round === round;
+
+      return isCurrent ? send(seal, round) : undefined;
+    }
+
     const { pair } = screen;
-    const delivery = { key: submissionKey, content, seal };
+    if (heldLedger.isSettled(seal)) return dispatch({ type: "completed", seal, round, pair });
+
+    const delivery = { key: submissionKey, seal };
     const answer = (
       type: "completed" | "refused" | "unanswered" | "expired-unsent",
       state: ActionState<T, TField>,
@@ -483,18 +510,7 @@ export function createHeldDesk<T, TField extends string>({
     ): Promise<void> => {
       heldLedger.stopWaiting(seal);
 
-      return dispatch(
-        {
-          type,
-          seal,
-          round,
-          pair,
-          storedForSender: readStored().held,
-          othersAwait: heldLedger.isWaiting(seal),
-        },
-        { seal, state },
-        publish,
-      );
+      return dispatch({ type, seal, round, pair }, { seal, state }, publish);
     };
     heldLedger.startWaiting(seal);
 
@@ -567,6 +583,8 @@ export function createHeldDesk<T, TField extends string>({
 
       await sending;
     },
+    ignoresSend: (revision) =>
+      isBusy(screen) || (screen.phase === "restored" && revision !== screen.revision),
     recheck: (revision) => {
       if (screen.phase === "unverifiable" && revision === screen.revision) {
         show({ state: idleActionState() });
@@ -606,6 +624,18 @@ function asUnavailable(error: unknown): unknown {
   return error instanceof TypeError || error instanceof DOMException
     ? createAppError(ErrorKind.UNAVAILABLE, { cause: error })
     : error;
+}
+
+/**
+ * 読めた控えの封について、このタブが知っていることを答える。
+ *
+ * @param seal - 封
+ * @returns 控えの種類
+ */
+function knownKindOf(seal: string): "item" | "settled" | "told" {
+  if (heldLedger.isTold(seal)) return "told";
+
+  return heldLedger.isSettled(seal) ? "settled" : "item";
 }
 
 /**

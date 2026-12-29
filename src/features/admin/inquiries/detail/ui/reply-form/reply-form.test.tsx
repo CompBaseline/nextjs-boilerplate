@@ -16,6 +16,7 @@ const PROPS: Props = {
   bodyError: null,
   fill: null,
   formProps: { autoComplete: undefined, onInput: () => undefined },
+  ignoresSend: () => false,
   isBlocked: false,
   outcomeOpen: false,
   pending: false,
@@ -50,6 +51,18 @@ function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
 }
 
 describe("AdminInquiryReplyForm", () => {
+  // ----- ほかの送信を扱っているとき -----
+  it("捨てる送信なら渡さず、打った本文を欄に残す", async () => {
+    const user = userEvent.setup();
+    const { props } = renderForm({ ignoresSend: () => true });
+    await user.type(screen.getByLabelText("回答"), "書きかけ");
+
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+
+    expect(props.action).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("回答")).toHaveValue("書きかけ");
+  });
+
   it("空でも送信の操作は押せる", () => {
     renderForm();
 

@@ -19,6 +19,7 @@ vi.mock("@/model/held-submission/operations", () => ({
 }));
 
 type Reply = HeldReply<void>;
+type Desk = ReturnType<typeof createHeldDesk<void, string>>;
 
 const CONTENT: HeldContent = [["body", "届いていますか"]];
 const EARLIER: HeldContent = [["body", "前に送った文"]];
@@ -442,7 +443,9 @@ describe("createHeldDesk", () => {
     const deliver = replying(SUCCESS);
     await desk.send(CONTENT, press(), deliver);
 
-    expect(deliver.mock.calls).toMatchObject([[{ key: EARLIER_KEY, content: EARLIER }]]);
+    expect(deliver.mock.calls).toEqual([
+      [{ key: EARLIER_KEY, seal: expect.stringMatching(/\/earlier$/) }],
+    ]);
     expect(unit.stored()).toBeNull();
   });
 
@@ -613,12 +616,169 @@ describe("createHeldDesk", () => {
     expect(onCompleted).not.toHaveBeenCalled();
     expect(unit.stored()).not.toBeNull();
 
+    unit.open.mockResolvedValueOnce(OPENED);
     const second = unit.show();
     await second.desk.appear();
 
+    expect(second.view()).toMatchObject({ phase: "clear", fill: null, earlierCompletions: 1 });
+    expect(unit.stored()).toBeNull();
+  });
+
+  it("離れた後に成立しても、本人だと確かめられなければ、知らせず、控えを残す", async () => {
+    const unit = openTab();
+    const answer = deferred<Reply>();
+    const first = unit.show();
+    const sending = first.desk.send(CONTENT, 0, () => answer.promise);
+    await vi.waitFor(() => expect(first.view().phase).toBe("sending"));
+    first.desk.leave();
+    answer.settle(SUCCESS);
+    await sending;
+
+    const second = unit.show();
+    await second.desk.appear();
+
+    expect(second.view()).toMatchObject({ phase: "unverifiable", earlierCompletions: 0 });
+    expect(unit.stored()).not.toBeNull();
+  });
+
+  it.each([
+    ["画面を離れたら", (_unit: ReturnType<typeof openTab>, desk: Desk) => desk.leave()],
+    [
+      "ログインの印の組が替わったら",
+      (unit: ReturnType<typeof openTab>, desk: Desk) => {
+        unit.tab.pair = "b";
+
+        return desk.changePair();
+      },
+    ],
+  ])("知らせた前の成立は、%s消す", async (_name, happen) => {
+    const unit = openTab();
+    unit.putEarlier();
+    unit.open.mockResolvedValueOnce({ kind: "settled" });
+    const { desk, view } = unit.show();
+    await desk.appear();
+    expect(view().earlierCompletions).toBe(1);
+
+    await happen(unit, desk);
+
+    expect(view().earlierCompletions).toBe(0);
+  });
+
+  // ----- 前の答えを待つあいだに送り直したとき -----
+  /** 答えを待つあいだに離れて戻り、同じ画面から送り直したところ。 */
+  async function resendWhileWaiting() {
+    const unit = openTab();
+    unit.open.mockResolvedValue(OPENED);
+    const earlier = deferred<Reply>();
+    const shown = unit.show();
+    const { desk, view, press } = shown;
+    const first = vi.fn<HeldDeliver<void, string>>(() => earlier.promise);
+    const sending = desk.send(CONTENT, 0, first);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledOnce());
+    desk.leave();
+    await desk.appear();
+    const again = replying(SUCCESS);
+    const onCompleted = vi.fn();
+    const resending = desk.send(CONTENT, press(), again, { onCompleted });
+    const settle = async (reply: Reply) => {
+      earlier.settle(reply);
+      await Promise.all([sending, resending]);
+    };
+
+    return { ...shown, unit, view, first, again, onCompleted, settle };
+  }
+
+  it("送信中と伝え、前の答えが届くまで送らない", async () => {
+    const { again, settle, view } = await resendWhileWaiting();
+
+    expect(view()).toMatchObject({ phase: "sending", outcomeOpen: true });
+    expect(again).not.toHaveBeenCalled();
+
+    await settle(UNAVAILABLE);
+  });
+
+  it("前の送信が成立したら、送らずに成立として扱う", async () => {
+    const { again, onCompleted, settle, unit, view } = await resendWhileWaiting();
+
+    await settle(SUCCESS);
+
+    expect(again).not.toHaveBeenCalled();
+    expect(onCompleted).toHaveBeenCalledOnce();
+    expect(view()).toMatchObject({
+      phase: "clear",
+      state: SUCCESS,
+      fill: { content: null },
+      earlierCompletions: 0,
+    });
+    expect(unit.stored()).toBeNull();
+  });
+
+  it.each([
+    ["結果が分からなければ", UNAVAILABLE],
+    ["断られても、控えを残したまま", UNCLASSIFIED],
+  ])("前の送信の%s、同じ封で送る", async (_name, reply) => {
+    const { again, first, settle, unit, view } = await resendWhileWaiting();
+    const kept: (string | null)[] = [];
+    again.mockReset().mockImplementation(() => {
+      kept.push(unit.stored());
+
+      return Promise.resolve(SUCCESS);
+    });
+
+    await settle(reply);
+
+    expect(again).toHaveBeenCalledOnce();
+    expect(again.mock.calls[0]?.[0].seal).toBe(first.mock.calls[0]?.[0].seal);
+    expect(kept).toEqual([expect.stringContaining('"round":2')]);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+  });
+
+  it("待つあいだにまた離れたら、送らない", async () => {
+    const { again, desk, settle, unit } = await resendWhileWaiting();
+
+    desk.leave();
+    await settle(UNAVAILABLE);
+
+    expect(again).not.toHaveBeenCalled();
+    expect(unit.stored()).not.toBeNull();
+  });
+
+  it("作り直した画面から送り直しても、前の送信が成立したら、送らずに前の成立を知らせる", async () => {
+    const unit = openTab();
+    unit.open.mockResolvedValue(OPENED);
+    const earlier = deferred<Reply>();
+    const first = unit.show();
+    const sending = first.desk.send(CONTENT, 0, () => earlier.promise);
+    await vi.waitFor(() => expect(first.view().phase).toBe("sending"));
+    first.desk.leave();
+    const second = unit.show();
+    await second.desk.appear();
+    const again = replying(SUCCESS);
+    const resending = second.desk.send(CONTENT, second.press(), again);
+
+    earlier.settle(SUCCESS);
+    await Promise.all([sending, resending]);
+
+    expect(again).not.toHaveBeenCalled();
     expect(second.view()).toMatchObject({ phase: "clear", earlierCompletions: 1 });
     expect(unit.stored()).toBeNull();
-    expect(unit.open).not.toHaveBeenCalled();
+  });
+
+  // ----- いま送っても捨てるとき -----
+  it("ほかの送信を扱っているあいだと、描き直す前のボタンでは、捨てると答える", async () => {
+    const { desk, press } = openTab().show();
+    await desk.appear();
+    const drawn = press();
+    expect(desk.ignoresSend(drawn)).toBe(false);
+    const answer = deferred<Reply>();
+
+    const sending = desk.send(CONTENT, drawn, () => answer.promise);
+    expect(desk.ignoresSend(press())).toBe(true);
+    answer.settle(UNAVAILABLE);
+    await sending;
+
+    expect(desk.ignoresSend(drawn)).toBe(true);
+    expect(desk.ignoresSend(press())).toBe(false);
   });
 
   it("離れると、戻した内容を画面から捨てる", async () => {

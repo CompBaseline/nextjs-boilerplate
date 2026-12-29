@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, startTransition } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -9,7 +9,8 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
 
 import type { HeldDeliver, HeldOpening, HeldPorts } from "./held-desk";
-import { HeldPortsProvider, useHeldSubmission } from "./use-held-submission";
+import { heldLedger } from "./held-ledger";
+import { HeldPortsProvider, useHeldRemoval, useHeldSubmission } from "./use-held-submission";
 
 vi.mock("@/model/held-submission/operations", () => ({
   heldOperationRule: () => ({ sender: "member", hasTarget: false }),
@@ -20,6 +21,18 @@ const EARLIER: HeldContent = [["body", "前に送った文"]];
 const EARLIER_KEY = "00000000-0000-4000-8000-000000000001";
 const OPENED: HeldOpening = { kind: "opened", key: EARLIER_KEY, content: EARLIER };
 const SUCCESS = succeededActionState(undefined);
+
+/** form の action と同じく、transition の中で送り、終わるまで待つ。 */
+const press = (send: () => Promise<void>) =>
+  act(
+    () =>
+      new Promise<void>((resolve) => {
+        startTransition(async () => {
+          await send();
+          resolve();
+        });
+      }),
+  );
 
 let units = 0;
 
@@ -32,6 +45,9 @@ function openTab() {
   const tab = { pair: "a", target: "one" };
   const sweptListeners = new Set<(key: string) => void>();
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
+  const seal = vi.fn<HeldPorts["seal"]>(({ key }) =>
+    Promise.resolve({ key: heldKey, value: createHeldValue(0, `${person}/${key}`) }),
+  );
   const ports: HeldPorts = {
     readPair: () => tab.pair,
     readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
@@ -45,8 +61,7 @@ function openTab() {
 
       return true;
     },
-    seal: ({ key }) =>
-      Promise.resolve({ key: heldKey, value: createHeldValue(0, `${person}/${key}`) }),
+    seal,
     open,
   };
   const outside = {
@@ -69,7 +84,9 @@ function openTab() {
     items,
     heldKey,
     open,
+    seal,
     deliver,
+    wrapper,
     sweptListeners,
     putEarlier: () => items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`))),
     show: () =>
@@ -127,17 +144,17 @@ describe("useHeldSubmission", () => {
     expect(result.current.formProps.autoComplete).toBeUndefined();
   });
 
-  it("送った内容を、キーと封を添えて渡し、成立したら欄を空にする", async () => {
-    const { deliver, items, show } = openTab();
+  it("送った内容に封をして、キーと封だけを渡し、成立したら欄を空にする", async () => {
+    const { deliver, items, seal, show } = openTab();
     const { result } = show();
 
-    await act(() => result.current.send(CONTENT));
+    await press(() => result.current.send(CONTENT));
 
     expect(deliver).toHaveBeenCalledExactlyOnceWith({
       key: expect.any(String),
-      content: CONTENT,
       seal: expect.any(String),
     });
+    expect(seal.mock.calls[0]?.[0].content).toEqual(CONTENT);
     expect(result.current.state).toEqual(SUCCESS);
     expect(result.current.fill).toEqual({ content: null });
     expect(items.size).toBe(0);
@@ -149,7 +166,7 @@ describe("useHeldSubmission", () => {
     deliver.mockReturnValue(answer.promise);
     const { result } = show();
 
-    act(() => void result.current.send(CONTENT));
+    act(() => startTransition(() => result.current.send(CONTENT)));
     await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
 
     expect(result.current.isPending).toBe(true);
@@ -159,6 +176,55 @@ describe("useHeldSubmission", () => {
     await act(async () => answer.resolve(SUCCESS));
 
     expect(result.current.isPending).toBe(false);
+  });
+
+  it("押した直後の、封を待つあいだから送信中として伝え、封ができなければ元へ戻す", async () => {
+    const { deliver, seal, show } = openTab();
+    const answer = Promise.withResolvers<never>();
+    seal.mockReturnValue(answer.promise);
+    const { result } = show();
+
+    act(() => startTransition(() => result.current.send(CONTENT)));
+
+    expect(result.current.isPending).toBe(true);
+    expect(result.current.ignoresSend()).toBe(true);
+
+    await act(async () => answer.reject(new TypeError("failed to fetch")));
+
+    expect(result.current.isPending).toBe(false);
+    expect(result.current.ignoresSend()).toBe(false);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("送信が断られたら、送信中をやめる", async () => {
+    const { deliver, show } = openTab();
+    const refused = failedActionState({ formError: "断りました", kind: ErrorKind.VALIDATION });
+    deliver.mockResolvedValue(refused);
+    const { result } = show();
+
+    await press(() => result.current.send(CONTENT));
+
+    expect(result.current).toMatchObject({ isPending: false, outcomeOpen: false, state: refused });
+  });
+
+  it("答えを待つあいだに離れて戻ったら、前の送信を理由に送信中とは伝えない", async () => {
+    const { deliver, open, show } = openTab();
+    const answer = Promise.withResolvers<typeof SUCCESS>();
+    deliver.mockReturnValue(answer.promise);
+    open.mockResolvedValue(OPENED);
+    const { result } = show();
+    act(() => startTransition(() => result.current.send(CONTENT)));
+    await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      window.dispatchEvent(new Event("pageshow"));
+    });
+
+    await waitFor(() => expect(result.current.outcomeOpen).toBe(true));
+    expect(result.current.isPending).toBe(false);
+
+    await act(async () => answer.resolve(SUCCESS));
   });
 
   // ----- 控えが残っているとき -----
@@ -187,14 +253,30 @@ describe("useHeldSubmission", () => {
     expect(result.current.outcomeOpen).toBe(false);
   });
 
-  it("戻した送信を送ると、前と同じキーと内容で送る", async () => {
+  it("前の送信の成立を知らせたと覚えた時には、もう描いてある", async () => {
+    const { open, putEarlier, show } = openTab();
+    putEarlier();
+    open.mockResolvedValue({ kind: "settled" });
+    const drawn: number[] = [];
+    const tell = vi.spyOn(heldLedger, "tell");
+    const { result } = show();
+    tell.mockImplementation(() => void drawn.push(result.current.earlierCompletions));
+
+    await waitFor(() => expect(tell).toHaveBeenCalled());
+
+    expect(drawn[0]).toBe(1);
+    tell.mockRestore();
+  });
+
+  it("戻した送信を送ると、前と同じキーと封で送る", async () => {
     const { deliver, result } = await showRestored();
 
-    await act(() => result.current.send(CONTENT));
+    await press(() => result.current.send(CONTENT));
 
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: EARLIER_KEY, content: EARLIER }),
-    );
+    expect(deliver).toHaveBeenCalledExactlyOnceWith({
+      key: EARLIER_KEY,
+      seal: expect.stringMatching(/\/earlier$/),
+    });
   });
 
   it("やり直すと、控えを消し、欄はそのままにして、直せるようにする", async () => {
@@ -299,7 +381,7 @@ describe("useHeldSubmission", () => {
 
   it("中身を捨てた後も止めたままにし、次に打たれたら戻す", async () => {
     const { result } = await showRestored();
-    await act(() => result.current.send(CONTENT));
+    await press(() => result.current.send(CONTENT));
 
     expect(result.current.fill).toEqual({ content: null });
     expect(result.current.formProps.autoComplete).toBe("off");
@@ -316,7 +398,7 @@ describe("useHeldSubmission", () => {
     deliver.mockResolvedValue(failed);
     const { result } = show();
 
-    await act(() => result.current.send(CONTENT));
+    await press(() => result.current.send(CONTENT));
 
     expect(result.current.outcomeOpen).toBe(true);
     expect(result.current.state).toEqual(failed);
@@ -338,5 +420,27 @@ describe("useHeldSubmission", () => {
     ).toThrow("HeldPortsProvider の外で送信を預けようとしました");
 
     vi.restoreAllMocks();
+  });
+});
+
+describe("useHeldRemoval", () => {
+  // ----- 控えが残っているとき -----
+  it("開けてもらわずに、その場で消す", () => {
+    const { heldKey, items, open, putEarlier, wrapper } = openTab();
+    putEarlier();
+
+    renderHook(() => useHeldRemoval(heldKey), { wrapper });
+
+    expect(items.size).toBe(0);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("保存キーが空なら、何も消さない", () => {
+    const { items, putEarlier, wrapper } = openTab();
+    putEarlier();
+
+    renderHook(() => useHeldRemoval(""), { wrapper });
+
+    expect(items.size).toBe(1);
   });
 });

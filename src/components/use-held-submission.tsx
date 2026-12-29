@@ -8,6 +8,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useOptimistic,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
@@ -102,8 +103,10 @@ export type HeldSubmission<T, TField extends string> = {
   readonly formProps: HeldFormProps;
   /** 前に送った物が成立していたと分かった回数。 */
   readonly earlierCompletions: number;
-  /** 送る。終わるまで解決しない。 */
+  /** 送る。終わるまで解決しない。form の action か transition の中で呼ぶ。 */
   readonly send: (content: HeldContent, signals?: HeldSendSignals) => Promise<void>;
+  /** いま送っても、ほかの送信を扱っていて捨てるかを答える。描き直す前の画面が呼んでも、いまの様子で答える。 */
+  readonly ignoresSend: () => boolean;
   readonly recheck: () => void;
   readonly revise: () => void;
 };
@@ -131,12 +134,7 @@ export function useHeldSubmission<T, TField extends string = string>({
   conflict,
   deliver,
 }: HeldSubmissionOptions<T, TField>): HeldSubmission<T, TField> {
-  const outside = use(HeldPortsContext);
-  if (outside === null) {
-    throw new Error("HeldPortsProvider の外で送信を預けようとしました");
-  }
-
-  const { ports, pair, subscribeSwept } = outside;
+  const { ports, pair, subscribeSwept } = useOutside();
   const [view, setView] = useState<HeldView<T, TField>>(() => blankView(null));
   const desk = useMemo(
     () =>
@@ -150,6 +148,7 @@ export function useHeldSubmission<T, TField extends string = string>({
     [operation, target, person, heldKey, conflict, ports],
   );
 
+  const [acceptedRevision, setAcceptedRevision] = useOptimistic<number | null>(null);
   const [seenDesk, setSeenDesk] = useState(desk);
 
   if (seenDesk !== desk) {
@@ -184,7 +183,7 @@ export function useHeldSubmission<T, TField extends string = string>({
 
   return {
     state,
-    isPending: phase === "sealing" || phase === "sending",
+    isPending: phase === "sealing" || phase === "sending" || acceptedRevision === revision,
     outcomeOpen,
     isChecking: phase === "checking",
     isUnverifiable: phase === "unverifiable",
@@ -192,12 +191,57 @@ export function useHeldSubmission<T, TField extends string = string>({
     formProps,
     earlierCompletions,
     send: useCallback(
-      (content, signals) => desk.send(content, revision, deliver, signals),
-      [deliver, desk, revision],
+      (content, signals) =>
+        desk.send(content, revision, deliver, {
+          ...signals,
+          onAccepted: () => {
+            setAcceptedRevision(revision);
+            signals?.onAccepted?.();
+          },
+        }),
+      [deliver, desk, revision, setAcceptedRevision],
     ),
+    ignoresSend: useCallback(() => desk.ignoresSend(revision), [desk, revision]),
     recheck: useCallback(() => void desk.recheck(revision), [desk, revision]),
     revise: useCallback(() => void desk.revise(revision), [desk, revision]),
   };
+}
+
+/**
+ * 結果が決まったとサーバーが答えた控えを、確かめ直さずにこのタブから消す。
+ *
+ * @remarks
+ * 控えの保存キーは人ごとに違うので、ほかの人の控えは消えません。消せなければ、期限の掃除が消します。
+ *
+ * @param heldKey - 消す控えの保存キー。空なら何もしない
+ * @throws {@link HeldPortsProvider} の外で呼んだとき
+ */
+export function useHeldRemoval(heldKey: string): void {
+  const { ports } = useOutside();
+
+  useEffect(() => {
+    if (heldKey === "") return;
+
+    const reading = ports.readItem(heldKey);
+    if (reading.kind === "read" && reading.value !== null) {
+      ports.removeItem(heldKey, reading.value);
+    }
+  }, [heldKey, ports]);
+}
+
+/**
+ * 外とのやり取りを読む。
+ *
+ * @returns {@link HeldPortsProvider} が渡した物
+ * @throws {@link HeldPortsProvider} の外で呼んだとき
+ */
+function useOutside(): Outside {
+  const outside = use(HeldPortsContext);
+  if (outside === null) {
+    throw new Error("HeldPortsProvider の外で送信を預けようとしました");
+  }
+
+  return outside;
 }
 
 /**

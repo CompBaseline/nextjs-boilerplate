@@ -178,6 +178,7 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
         bodyError={bodyError}
         fill={held.fill}
         formProps={held.formProps}
+        ignoresSend={held.ignoresSend}
         isBlocked={isBlocked}
         outcomeOpen={outcomeOpen}
         pending={held.isPending}

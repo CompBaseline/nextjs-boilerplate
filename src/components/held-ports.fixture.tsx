@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 
+import { readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import type { HeldContent } from "@/model/held-submission/held-value";
 import { createHeldValue } from "@/model/held-submission/held-value";
 
@@ -8,17 +9,32 @@ import { HeldPortsProvider } from "./use-held-submission";
 
 const FIXTURE_KEY = "00000000-0000-4000-8000-000000000001";
 
-let seals = 0;
+const sealed = new Map<string, HeldContent>();
 
 /**
- * タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封を作る。
+ * 見本の封を作る。
  *
+ * @remarks
+ * タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封にします。
+ *
+ * @param content - 封に入れる内容
  * @returns 封
  */
-function newSeal(): string {
-  seals += 1;
+function newSeal(content: HeldContent): string {
+  const seal = `sealed-${sealed.size + 1}`;
+  sealed.set(seal, content);
 
-  return `sealed-${seals}`;
+  return seal;
+}
+
+/**
+ * 見本の封を付けて送られた物を、サーバーが検証に渡す形に開く。
+ *
+ * @param sent - 送られた `FormData`
+ * @returns 封の内容と、封の外で送られた値を合わせた `FormData`
+ */
+export function openSent(sent: FormData): FormData {
+  return withHeldContent(sealed.get(readHeldSeal(sent)) ?? [], sent, [...sent.keys()]);
 }
 
 /** 前の送信の見本。`opening` は、開ける頼みへの答え。`never` は、答えないこと。 */
@@ -46,9 +62,10 @@ export function openedHeld(content: HeldContent): HeldOpening {
  */
 function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boolean): HeldPorts {
   const items = new Map<string, string>();
-  const heldKey = earlier?.heldKey;
-  if (heldKey !== undefined) {
-    items.set(heldKey, JSON.stringify(createHeldValue(0, newSeal())));
+  if (earlier !== undefined) {
+    const { heldKey, opening } = earlier;
+    const content = opening !== "never" && opening.kind === "opened" ? opening.content : [];
+    items.set(heldKey, JSON.stringify(createHeldValue(0, newSeal(content))));
   }
 
   return {
@@ -65,10 +82,10 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
 
       return true;
     },
-    seal: ({ person, operation }) =>
+    seal: ({ person, operation, content }) =>
       Promise.resolve({
         key: `held-submission:${person}:${operation}`,
-        value: createHeldValue(0, newSeal()),
+        value: createHeldValue(0, newSeal(content)),
       }),
     open: () =>
       earlier === undefined || earlier.opening === "never"

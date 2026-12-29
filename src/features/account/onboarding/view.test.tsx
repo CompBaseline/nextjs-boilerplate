@@ -7,7 +7,12 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  openedHeld,
+  openSent,
+} from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
@@ -84,7 +89,7 @@ function sentAt(index: number): FormData {
   const formData: unknown = registerAction.mock.calls[index]?.[0];
   if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
 
-  return formData;
+  return openSent(formData);
 }
 
 type User = ReturnType<typeof userEvent.setup>;

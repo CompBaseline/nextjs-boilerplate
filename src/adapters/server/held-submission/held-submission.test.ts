@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readHeld } from "@/model/held-submission/held-value";
 import { SESSION_ROLE } from "@/model/session";
 
-import { heldKeyFor, openHeld, sealHeld, sweepHeld } from "./held-submission";
+import {
+  checkHeld,
+  findHeldSeat,
+  heldKeyFor,
+  openHeld,
+  sealHeld,
+  sweepHeld,
+} from "./held-submission";
 
 const auth = vi.hoisted(() => ({
   identifyPerson: vi.fn(),
@@ -300,6 +307,77 @@ describe("openHeld", () => {
     });
 
     await expect(openHeld(asked)).rejects.toBe(failure);
+  });
+});
+
+describe("findHeldSeat", () => {
+  // ----- 正常系 -----
+  it("いま送れる人と、その人の保存キーを返す", async () => {
+    expect(await findHeldSeat("send")).toEqual({
+      person: PERSON,
+      heldKey: await heldKeyFor(PERSON, "send", null),
+    });
+    expect(await findHeldSeat("manage", "target-1")).toEqual({
+      person: PERSON,
+      heldKey: await heldKeyFor(PERSON, "manage", "target-1"),
+    });
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["ログインしていなければ", { kind: "signed-out" }, "send"],
+    ["誰かを言い切れなければ", { kind: "unidentified" }, "send"],
+    ["操作と対象の組が合わなければ", signedInAs(PERSON), "manage"],
+  ])("%s、どこも指さない", async (_, signedIn, operation) => {
+    auth.identifyPerson.mockResolvedValue(signedIn);
+
+    expect(await findHeldSeat(operation)).toEqual({ person: "", heldKey: "" });
+  });
+});
+
+describe("checkHeld", () => {
+  const SENT = { operation: "send", target: null, key: "key-1" };
+
+  // ----- 正常系 -----
+  it("本人の、同じキーの封なら、封の中の内容を返す", async () => {
+    const { value } = await sealed(SEND);
+
+    expect(await checkHeld({ ...SENT, seal: value.seal })).toEqual({
+      kind: "sendable",
+      content: CONTENT,
+    });
+  });
+
+  it("期限の 1 ミリ秒前までは送れ、ちょうどからは expired にする", async () => {
+    const { seal } = (await sealed(SEND)).value;
+
+    vi.setSystemTime(NOW + LIMIT_MS - 1);
+    expect((await checkHeld({ ...SENT, seal })).kind).toBe("sendable");
+
+    vi.setSystemTime(NOW + LIMIT_MS);
+    expect(await checkHeld({ ...SENT, seal })).toEqual({ kind: "expired" });
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["キーが違う", { key: "key-2" }],
+    ["キーが無い", { key: null }],
+    ["操作が違う", { operation: "join" }],
+    ["知らない操作の", { operation: "unknown" }],
+    ["対象が違う", { operation: "manage", target: "target-1" }],
+    ["封が開かない", { seal: "broken" }],
+  ])("%s送信は、期限を過ぎていても mismatched にする", async (_, change) => {
+    const { seal } = (await sealed(SEND)).value;
+    vi.setSystemTime(NOW + LIMIT_MS);
+
+    expect(await checkHeld({ ...SENT, seal, ...change })).toEqual({ kind: "mismatched" });
+  });
+
+  it("封をした人と、いまの人が違えば mismatched にする", async () => {
+    const { seal } = (await sealed(SEND)).value;
+    signIn(OTHER);
+
+    expect(await checkHeld({ ...SENT, seal })).toEqual({ kind: "mismatched" });
   });
 });
 

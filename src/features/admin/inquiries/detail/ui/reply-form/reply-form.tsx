@@ -26,6 +26,8 @@ export type AdminInquiryReplyFormProps = {
   fill: HeldFill | null;
   /** 欄の復元を止める props。 */
   formProps: HeldFormProps;
+  /** いま送っても、ほかの送信を扱っていて捨てるかを答える。捨てる送信の本文は、欄に残さない。 */
+  ignoresSend: () => boolean;
   /** 送信中か。 */
   pending: boolean;
   /** 送信を受けられないか。送信中も含む。true のあいだ本文を書き換えさせない。 */
@@ -65,6 +67,7 @@ export function AdminInquiryReplyForm({
   bodyError,
   fill,
   formProps,
+  ignoresSend,
   isBlocked,
   outcomeOpen,
   pending,
@@ -73,13 +76,15 @@ export function AdminInquiryReplyForm({
   const { text: shown, keep, keepSent } = useHeldText(fill, REPLY_BODY_FIELD);
   const send = useCallback(
     async (formData: FormData) => {
+      if (ignoresSend()) return;
+
       const value = formData.get(REPLY_BODY_FIELD);
 
       /* istanbul ignore next -- 入力欄を持つ form が送るため、欠けることも File になることも無い。TS の絞り込みのためだけの分岐。 */
       keepSent(typeof value === "string" ? value : "");
       await action(formData);
     },
-    [action, keepSent],
+    [action, ignoresSend, keepSent],
   );
   const {
     error: emptyError,

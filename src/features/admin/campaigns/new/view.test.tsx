@@ -6,7 +6,12 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  openedHeld,
+  openSent,
+} from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
@@ -222,7 +227,7 @@ function sent(action: ReturnType<typeof sending>, index: number): FormData {
     throw new Error(`${index + 1} 回目の送信がありません`);
   }
 
-  return formData;
+  return openSent(formData);
 }
 
 function summaryOf(dialog: HTMLElement): [string | null, string | null][] {
