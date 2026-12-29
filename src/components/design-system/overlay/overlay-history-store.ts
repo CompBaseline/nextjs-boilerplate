@@ -29,12 +29,17 @@ export type Surface = {
 export type OverlayHistoryStore = {
   /** 戻る操作の通知を受け取り始める。何度呼んでも登録は 1 回で、文書が終わるまで外さない。 */
   listen: () => void;
+  /** 面が開いたと知らせる。 */
   show: (surface: Surface) => void;
+  /** 面が閉じたか、無くなったと知らせる。 */
   hide: (surface: Surface) => void;
+  /** 閉じるよう頼まれた面が、答えを出したと知らせる。閉じていなければ、断ったものとする。 */
   answer: (surface: Surface) => void;
+  /** 描き終えた画面を知らせる。前と違えば、開いている面をすべて閉じる。同じ画面でも、描き直すたびに呼ぶ。 */
   sync: (screen: string) => void;
   /** 画面を変えずに、いまの 1 件の URL を書き換える。 */
   rewrite: (url: URL) => void;
+  /** 開いている面をすべて閉じる。断れない。 */
   dismissAll: () => void;
 };
 
@@ -142,10 +147,20 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   let isListening = false;
   let retired = new Set<string>();
 
-  /** 名札を付けて、いま居る 1 件として覚える。 */
+  /**
+   * いま居る 1 件として覚える。
+   *
+   * @param tag - そこに付いている名札。付いていなければ `null`
+   */
   const settleAt = (tag: Tag | null) => {
     place = tag && { ...tag, href: window.location.href, length: window.history.length };
   };
+
+  /**
+   * いまの 1 件に名札を付けて、そこに居るものとして覚える。
+   *
+   * @param tag - 付ける名札。`null` なら外す
+   */
   const stamp = (tag: Tag | null) => {
     window.history.replaceState(stateWith(tag), "");
     settleAt(tag);
@@ -181,6 +196,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     settleAt({ pair, step: 1 });
   }
 
+  /** 同じ描画で起きた開閉がそろってから、1 度だけ履歴を合わせる。 */
   function schedule() {
     if (isScheduled) {
       return;
@@ -193,7 +209,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     });
   }
 
-  /** 進めすぎた分を戻し終えたかを見て、終わっていれば、着いた先に居るものとする。 */
+  /**
+   * 進めすぎた分を戻し終えたかを見て、終わっていれば、着いた先に居るものとする。
+   *
+   * @param event - 届いた通知
+   * @param tag - 着いた 1 件の名札
+   */
   function finishUndoing(event: PopStateEvent, tag: Tag | null) {
     // 同じ組の名札が残っていれば、手前は置き換わらず、新しい画面はその上に積まれている。そこへ進み直す。
     if (tag?.pair === undoing) {
@@ -212,6 +233,11 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
   }
 
+  /**
+   * 着いた 1 件を見て、面に閉じるよう頼むか、前の画面まで戻すか、ルーターへ任せるかを決める。
+   *
+   * @param event - 届いた通知
+   */
   function handlePopState(event: PopStateEvent) {
     const tag = readTag();
     const from = place;
@@ -272,10 +298,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     top.ask();
   }
 
+  /** いまの 1 件の名札から、居る場所を覚え直す。 */
   function restore() {
     settleAt(readTag());
   }
 
+  /** 開いている面を、手前のものから順にすべて閉じる。 */
   function dismissAll() {
     asking = null;
     owed = 0;
@@ -366,6 +394,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     },
     rewrite(url) {
       const from = window.location.href;
+      // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
       window.history.replaceState(window.history.state, "", url);
       rewritten = { from: new Set([...(rewritten?.from ?? []), from]), to: url.href };
 
