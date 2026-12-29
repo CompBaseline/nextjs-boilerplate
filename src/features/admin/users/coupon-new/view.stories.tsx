@@ -21,6 +21,7 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 
 import {
@@ -59,6 +60,28 @@ function answering(answer: () => Promise<IssueCouponState>): IssueCouponActions 
 }
 
 const pending = answering(() => neverSettlingAction().then(idle));
+
+/**
+ * 初回の送信と送り直しで、違う結果を返す Server Action の組を作る。
+ *
+ * @param first - 初回の送信に返す結果
+ * @param resent - 同じキーの送り直しに返す結果
+ * @returns Server Action の組
+ */
+function returningInOrder(first: IssueCouponState, resent: IssueCouponState): IssueCouponActions {
+  const sent = new Set<FormDataEntryValue | null>();
+
+  return recordedActions<IssueCouponState>(
+    (formData) => {
+      const key = formData.get(IDEMPOTENCY_KEY_FIELD);
+      const isResent = sent.has(key);
+      sent.add(key);
+
+      return Promise.resolve(isResent ? resent : first);
+    },
+    { conflict: ISSUE_CONFLICT },
+  );
+}
 
 function returning(state: IssueCouponState) {
   return answering(() => Promise.resolve(state));
@@ -361,6 +384,31 @@ export const ResendConflicted: Story = {
     await openAndSubmit({ canvasElement });
     const dialog = await within(document.body).findByRole("alertdialog");
     await within(dialog).findByText(ISSUE_RESEND_CONFLICT_MESSAGE);
+    within(dialog).getByRole("button", { name: "発行する" }).focus();
+  },
+};
+
+/** 結果が分からないまま送り直し、権限の不足で断られた。欄を止めたまま、断られた理由を確認の中に出す。 */
+export const ResendRefused: Story = {
+  args: {
+    actions: returningInOrder(
+      failedActionState({
+        formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      failedActionState({
+        formError: "この操作を実行する権限がありません。",
+        kind: ErrorKind.PERMISSION_DENIED,
+      }),
+    ),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openAndSubmit({ canvasElement });
+    const dialog = await within(document.body).findByRole("alertdialog");
+    await within(dialog).findByText(/現在サービスを利用できません/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "発行する" }));
+    await within(dialog).findByText(/実行する権限がありません/);
     within(dialog).getByRole("button", { name: "発行する" }).focus();
   },
 };

@@ -38,6 +38,11 @@ export const Failed: Story = {
   args: { state: { status: "failed", onRetry: () => {} } },
 };
 
+/** 読み直しても続きを取得できない状態。代わりに何をすればよいかを文で伝える。 */
+export const Stopped: Story = {
+  args: { state: { status: "stopped", message: "画面を読み込み直してください。" } },
+};
+
 /** 最後まで読み終えた状態。空の枠を残すと、まだ続きがあるように読める。 */
 export const ReachedEnd: Story = {
   args: { state: { status: "exhausted" } },

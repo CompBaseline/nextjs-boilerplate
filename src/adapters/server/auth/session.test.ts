@@ -15,6 +15,7 @@ import {
   ownedSignInEnabled,
   prepareBrowserAttempt,
   readBrowserCookie,
+  readRequester,
   signOut,
   storeBoundSession,
   storeSession,
@@ -213,6 +214,39 @@ describe("identifyPerson", () => {
     signInAs({ idToken });
 
     expect(await identifyPerson()).toEqual({ kind: "unidentified" });
+  });
+});
+
+describe("readRequester", () => {
+  // ----- 正常系 -----
+  it("照合値と資格情報を、1 回読んだ同じ記録から取る", async () => {
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    resolver.restore.mockResolvedValue({
+      ...record,
+      idToken: new UnsecuredJWT({}).setIssuer("https://idp.example.test").encode(),
+      accessToken: "current",
+    });
+
+    const requester = await readRequester();
+
+    expect(requester).toMatchObject({ kind: "identified", accessToken: "current" });
+    expect(resolver.restore).toHaveBeenCalledOnce();
+    expect(await identifyPerson()).toEqual({
+      kind: "identified",
+      reference: requester.kind === "identified" ? requester.reference : "",
+    });
+  });
+
+  // ----- 異常系 -----
+  it("cookie が無ければ、ログインしていないとする", async () => {
+    expect(await readRequester()).toEqual({ kind: "signed-out" });
+  });
+
+  it("発行者を読めなければ、資格情報を渡さない", async () => {
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    resolver.restore.mockResolvedValue({ ...record, idToken: "id-token" });
+
+    expect(await readRequester()).toEqual({ kind: "unidentified" });
   });
 });
 

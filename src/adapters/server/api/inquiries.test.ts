@@ -12,9 +12,14 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () => {
+  const { signedInAs } = await import("../auth/session.fixture");
+
+  return signedInAs(getAccessToken);
+});
 
 import { toInquiryId } from "@/model/inquiry/inquiry";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import {
   getInquiryHistory,
   getMyInquiryHistory,
@@ -145,7 +150,7 @@ describe("postMyInquiryMessage", () => {
   it("追加された 1 通を返す", async () => {
     serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await expect(postMyInquiryMessage("本文", "key-1")).resolves.toMatchObject({
+    await expect(postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1")).resolves.toMatchObject({
       id: wireMessage.id,
       sequence: 3,
     });
@@ -154,7 +159,7 @@ describe("postMyInquiryMessage", () => {
   it("本文だけを送る", async () => {
     const requests = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await postMyInquiryMessage("本文", "key-1");
+    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
 
     await expect(requests[0]?.json()).resolves.toEqual({ body: "本文" });
   });
@@ -162,7 +167,7 @@ describe("postMyInquiryMessage", () => {
   it("冪等キーをヘッダへ載せる", async () => {
     const requests = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
 
-    await postMyInquiryMessage("本文", "key-1");
+    await postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("key-1");
   });
@@ -172,7 +177,9 @@ describe("postMyInquiryMessage", () => {
     serveStatus("post", MY_MESSAGES_URL, 422);
 
     await expect(
-      postMyInquiryMessage("本文", "key-1").catch((error) => findAppError(error)?.kind),
+      postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1").catch(
+        (error) => findAppError(error)?.kind,
+      ),
     ).resolves.toBe(ErrorKind.VALIDATION);
   });
 });
@@ -258,7 +265,9 @@ describe("postInquiryReply", () => {
       message: { ...wireMessage, authorKind: "operator" },
     });
 
-    await expect(postInquiryReply(INQUIRY_ID, "回答", "key-2")).resolves.toMatchObject({
+    await expect(
+      postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2"),
+    ).resolves.toMatchObject({
       authorKind: "operator",
     });
     await expect(requests[0]?.json()).resolves.toEqual({ body: "回答" });
@@ -269,7 +278,7 @@ describe("postInquiryReply", () => {
       message: { ...wireMessage, authorKind: "operator" },
     });
 
-    await postInquiryReply(INQUIRY_ID, "回答", "key-2");
+    await postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("key-2");
   });

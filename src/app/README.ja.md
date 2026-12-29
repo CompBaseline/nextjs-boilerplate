@@ -24,6 +24,9 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
   の扱いをここだけが持つ。境界ごとに書くと、その扱いが 1 か所だけ古くなる。テストは `unit` として扱う
 - **中身の失敗を画面の中で受ける境界**（`content-boundary.tsx`）。送信の記録と案内のように、中身の外にあるものを残すときに
   使う。`error.tsx` に任せると画面全体が差し替わる。テストは `component` として扱う
+- **画面を開いた人の値**（`screen-viewer.tsx`）。書き込むフォームを中身に持つ page は、その中身を同じ `Suspense` の内側で `ScreenViewer` で包む。
+  値と中身を同じレンダリングから取るためである。このレイヤーに置くのは、`adapters/server/auth` を引けるのが `app` と `adapters` だけ
+  だからである。テストは `component` として扱う
 - **セクションの Server Action が共有する主体の断言**（`<section>/assert-<role>.ts`）。各 action は自分のエントリポイントで主体を
   改めて確かめ、`actions.ts` ごとに書くと 1 つのコピーだけが動く。このレイヤーに置くのは、`adapters/server/auth` を
   引けるのが `app` と `adapters` だけだからである（共有する形は *運用* にある）。テストは `unit` として扱う
@@ -309,7 +312,8 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
 - **Server Action の形は同じです。** export する action はそれぞれ、先頭で断言の補助（`assertXxx`）を呼びます。
   **同じ主体を要求する action が並ぶセクションは、その補助をセクションの根に 1 つだけ持ち**
   （`<section>/assert-<role>.ts`）、配下の `actions.ts` はどれもそれを呼びます —— すべてのエンドポイントが持つべき確認を
-  ファイルごとに書くと、1 つのコピーだけが食い違っていきます。補助は session の無い要求と、役割を持たない session を
+  ファイルごとに書くと、1 つのコピーだけが食い違っていきます。**補助は画面を開いた人も受け取り、役割より先に比べます。** 別の人が
+  ログインしたことを、役割が足りないこととして伝えないためです。補助は session の無い要求と、役割を持たない session を
   別に扱います。**session が無ければ、フォームのある画面を戻り先として持たせてログインへ redirect します**（`loginPath`）
   —— `401` は認証し直して要求を繰り返すことで解消するもので（[RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)）、
   フォームの隣に出しても利用者にはそこでできることがありません。各 action はその画面のパスを渡します。1 件ごとの画面を持つ

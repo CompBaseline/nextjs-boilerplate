@@ -6,7 +6,9 @@ import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { type InquiryId, toInquiryId } from "@/model/inquiry/inquiry";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
   useStream: vi.fn(),
@@ -54,10 +56,13 @@ beforeEach(() => {
 });
 
 describe("AdminInquiryFeedWatch", () => {
-  it("開始位置を渡さずに購読する", () => {
-    render(<AdminInquiryFeedWatch />);
+  it("開始位置を渡さずに、画面を開いた人として購読する", () => {
+    render(<AdminInquiryFeedWatch />, { wrapper: ScreenPersonBoundary });
 
-    expect(lastOptions().initialCursor).toBeNull();
+    expect(lastOptions()).toMatchObject({
+      initialCursor: null,
+      viewer: SCREEN_PERSON.reference,
+    });
   });
 
   it("更新が届いたら一覧を取り直す", () => {

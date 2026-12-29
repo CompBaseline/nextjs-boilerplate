@@ -4,8 +4,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { withdrawAction } = vi.hoisted(() => ({ withdrawAction: vi.fn() }));
 
@@ -176,5 +177,12 @@ describe("WithdrawButton", () => {
     await open(user);
 
     expect((await axe(baseElement)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    render(<WithdrawButton />, { wrapper: ScreenPersonBoundary });
+    await open(userEvent.setup());
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

@@ -7,6 +7,7 @@ import type { ShownRecord } from "./record-state";
 import {
   acknowledge,
   endRecord,
+  haltFor,
   type RecordedSend,
   readView,
   reserve,
@@ -111,6 +112,20 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("haltFor", () => {
+  // ----- 正常系 -----
+  it("画面を開いた人のままなら、止めない", async () => {
+    expect(await haltFor("person-1")).toBeNull();
+  });
+
+  // ----- 異常系 -----
+  it.each(HALTS)("%s、その理由を返す", async (_, person, halt) => {
+    identifyPerson.mockResolvedValue(person);
+
+    expect(await haltFor("person-1")).toEqual(halt);
+  });
 });
 
 describe("reserve", () => {

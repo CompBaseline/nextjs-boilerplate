@@ -51,7 +51,7 @@ operationIds used.
 | | empty | `Features/Inquiry/Thread/MessageList/Empty` |
 | Composer | idle / submitted empty / pending / field error / outcome open | `Features/Inquiry/Thread/Composer/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | Receiving status | 7 kinds | `Status/ConnectionStatus/*` |
-| Exchange and sending | success / empty / long body | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody}` |
+| Exchange and sending | success / empty / long body / outcome open / a resend refused for lack of permission | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
 | Loading UI | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
 **The screen has no error state of its own.** A send failure is shown next to the composer, and a fetch failure is caught by the route's

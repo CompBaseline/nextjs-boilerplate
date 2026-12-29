@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -9,7 +9,6 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { AdminCampaignCreatePageContent } from "@/features/admin/campaigns/new/page-content";
 import { AdminCampaignCreateSkeleton } from "@/features/admin/campaigns/new/ui/skeleton/skeleton";
-
 import { createCampaignAction } from "../actions";
 
 export const metadata: Metadata = {
@@ -30,7 +29,9 @@ export default function AdminCampaignNewPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<AdminCampaignCreateSkeleton />}>
-        <AdminCampaignCreatePageContent createAction={createCampaignAction} />
+        <ScreenViewer>
+          <AdminCampaignCreatePageContent createAction={createCampaignAction} />
+        </ScreenViewer>
       </Suspense>
     </ContentContainer>
   );

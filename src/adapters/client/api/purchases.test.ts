@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 import { fetchPurchaseHistoryPage } from "./purchases";
 
 const entry = {
@@ -37,12 +37,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** 画面を開いた人の値。 */
+const VIEWER = "person-reference-00001";
+
 describe("fetchPurchaseHistoryPage", () => {
   // ----- 正常系 -----
   it("同一オリジンの口へ、渡された条件をそのまま載せる", async () => {
     const fetchImpl = stubFetch(200, payload);
 
-    await fetchPurchaseHistoryPage(new URLSearchParams("period=recent&days=30&after=cursor"));
+    await fetchPurchaseHistoryPage(
+      new URLSearchParams("period=recent&days=30&after=cursor"),
+      VIEWER,
+    );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe("/api/purchases?period=recent&days=30&after=cursor");
   });
@@ -50,7 +56,7 @@ describe("fetchPurchaseHistoryPage", () => {
   it("注文日時を日付へ戻す", async () => {
     stubFetch(200, payload);
 
-    const page = await fetchPurchaseHistoryPage(new URLSearchParams());
+    const page = await fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER);
 
     expect(page.items[0]?.orderedAt).toBeInstanceOf(Date);
     expect(page.items[0]?.orderedAt.toISOString()).toBe("2026-08-17T01:30:00.000Z");
@@ -59,9 +65,19 @@ describe("fetchPurchaseHistoryPage", () => {
   it("次の鍵が無い応答をそのまま伝える", async () => {
     stubFetch(200, { items: [], nextCursor: null });
 
-    await expect(fetchPurchaseHistoryPage(new URLSearchParams())).resolves.toEqual({
+    await expect(fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER)).resolves.toEqual({
       items: [],
       nextCursor: null,
+    });
+  });
+
+  it("画面を開いた人の値を、要求のヘッダーで伝える", async () => {
+    const fetchImpl = stubFetch(200, payload);
+
+    await fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER);
+
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({
+      headers: { [SCREEN_VIEWER_HEADER]: VIEWER },
     });
   });
 
@@ -69,7 +85,7 @@ describe("fetchPurchaseHistoryPage", () => {
     const fetchImpl = stubFetch(200, payload);
     const controller = new AbortController();
 
-    await fetchPurchaseHistoryPage(new URLSearchParams(), controller.signal);
+    await fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER, controller.signal);
 
     expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ signal: controller.signal });
   });
@@ -78,32 +94,32 @@ describe("fetchPurchaseHistoryPage", () => {
   it("条件が悪い応答は、入力の問題として分類する", async () => {
     stubFetch(400, { message: "不正な条件です" });
 
-    await expect(kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams()))).resolves.toBe(
-      ErrorKind.INVALID_ARGUMENT,
-    );
+    await expect(
+      kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER)),
+    ).resolves.toBe(ErrorKind.INVALID_ARGUMENT);
   });
 
   it("資格情報切れを内部の失敗へ畳まない", async () => {
     stubFetch(401, { message: "認証が必要です。" });
 
-    await expect(kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams()))).resolves.toBe(
-      ErrorKind.UNAUTHENTICATED,
-    );
+    await expect(
+      kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER)),
+    ).resolves.toBe(ErrorKind.UNAUTHENTICATED);
   });
 
   it("それ以外の失敗は internal として分類する", async () => {
     stubFetch(503, { message: "利用できません" });
 
-    await expect(kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams()))).resolves.toBe(
-      ErrorKind.INTERNAL,
-    );
+    await expect(
+      kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER)),
+    ).resolves.toBe(ErrorKind.INTERNAL);
   });
 
   it("形の違う応答を検証せずに通さない", async () => {
     stubFetch(200, { items: [{ ...entry, totalAmount: "21287" }], nextCursor: null });
 
-    await expect(kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams()))).resolves.toBe(
-      ErrorKind.INTERNAL,
-    );
+    await expect(
+      kindOf(() => fetchPurchaseHistoryPage(new URLSearchParams(), VIEWER)),
+    ).resolves.toBe(ErrorKind.INTERNAL);
   });
 });

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -21,10 +22,12 @@ export const metadata: Metadata = {
  */
 async function AdminUserListContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   return (
-    <AdminUserListPageContent
-      searchParams={await searchParams}
-      withdrawAction={withdrawUserAction}
-    />
+    <ScreenViewer>
+      <AdminUserListPageContent
+        searchParams={await searchParams}
+        withdrawAction={withdrawUserAction}
+      />
+    </ScreenViewer>
   );
 }
 

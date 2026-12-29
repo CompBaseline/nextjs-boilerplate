@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { Cart, CartMergeResult } from "@/model/cart/cart";
 import type { ProductId } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   DeleteCartsMeItemResponse,
@@ -15,10 +16,20 @@ import {
   PutCartsMeItemResponse,
 } from "../../gen/api/endpoints.zod";
 import type { CartItemPutRequest } from "../../gen/api/model";
+import { type GuestPass, readViewer } from "../auth/viewer";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import {
+  getCarryOverClient,
+  getUserScopedClient,
+  getViewerWriteClient,
+} from "../http/user-scoped-client";
 import { resolveMediaUrl } from "../media/media-url";
-import { clearCartSession, readCartSession, storeCartSession } from "./cart-session";
+import {
+  clearCartSession,
+  guestReference,
+  readCartSession,
+  storeCartSession,
+} from "./cart-session";
 
 /** ゲストのカートを指すヘッダの名前。 */
 const CART_SESSION_HEADER = "X-Cart-Session";
@@ -40,6 +51,29 @@ async function cartSessionHeader(): Promise<Readonly<Record<string, string>> | u
   const token = await readCartSession();
 
   return token === null ? undefined : { [CART_SESSION_HEADER]: token };
+}
+
+/**
+ * ログインしていない人としてカートを操作するときの、相手の見分け方を組む。
+ *
+ * @returns 相手の見分け方
+ */
+async function guestPass(): Promise<GuestPass> {
+  return { reference: await guestReference() };
+}
+
+/**
+ * カートを見ている人を読む。
+ *
+ * @remarks
+ * ログインしていなければ、ゲストのカートで見分けます。カートの中身と同じ描画の中で読みます。
+ *
+ * @returns カートを見ている人
+ */
+export async function readCartViewer(): Promise<ScreenViewer> {
+  const viewer = await readViewer();
+
+  return viewer.kind === "guest" ? { kind: "guest", reference: await guestReference() } : viewer;
 }
 
 /**
@@ -92,12 +126,15 @@ async function keepIssuedSession(wire: WireCart): Promise<void> {
  * 1 リクエストの中で外枠と画面の双方がカートを読むため memo 化します。
  *
  * @returns 自分のカート
+ * @throws ログインしている人のカートなのに資格情報を取れなければ、`UNAUTHENTICATED` で投げる
  */
 export const getMyCart = cache(async (): Promise<Cart> => {
+  const viewer = await readCartViewer();
+
   return toCart(
     await getUserScopedClient().request({
       path: CART_PATH,
-      allowAnonymous: true,
+      allowAnonymous: viewer.kind === "guest",
       headers: await cartSessionHeader(),
       schema: GetCartsMeResponse,
     }),
@@ -108,8 +145,8 @@ export const getMyCart = cache(async (): Promise<Cart> => {
  * ログイン中の主体のカートを取得する。
  *
  * @remarks
- * 資格情報が無ければ、送らずに `UNAUTHENTICATED` で投げます。{@link getMyCart} は、同じときにゲストの
- * カートを返します。
+ * 資格情報が無ければ、送らずに `UNAUTHENTICATED` で投げます。{@link getMyCart} は、ログインしていない
+ * 人にはゲストのカートを返します。
  *
  * @returns ログイン中の主体のカート
  */
@@ -134,15 +171,67 @@ export async function getSignedInCart(): Promise<Cart> {
  *
  * 在庫を超えた数量も拒まれません。買えるかどうかは明細の `issues` として返ります。
  *
+ * @param viewer - 画面を開いた人
  * @param productId - 対象の商品
  * @param quantity - 設定後の数量
  * @returns 設定後のカート（取得と同じく再評価つき）
  */
-export async function setMyCartItem(productId: ProductId, quantity: number): Promise<Cart> {
-  const wire = await getUserScopedClient().request({
+export async function setMyCartItem(
+  viewer: ScreenViewer,
+  productId: ProductId,
+  quantity: number,
+): Promise<Cart> {
+  return putItem(viewer, productId, quantity);
+}
+
+/**
+ * 商品を、いまのカートに 1 つ足す。
+ *
+ * @remarks
+ * ログインせずに開いた画面からは、その後にログインした人のカートにも足せます。ログイン前の
+ * カートの内容も、画面に出ている数量も使わないためです。数を設定する {@link setMyCartItem} には、この例外を
+ * 使いません。
+ *
+ * 足す相手は始めに 1 人に決めます。途中でログインが切れたら、別のカートへ書かずに止めます。
+ *
+ * 契約の設定は絶対値を取るため、いまの数量を読んでから 1 を足して送ります。読んでから送るまでの間に
+ * 別の画面が同じ商品を操作した場合、後から届いた側の数量になります。
+ *
+ * @param viewer - 画面を開いた人
+ * @param productId - 足す商品
+ */
+export async function addToMyCart(viewer: ScreenViewer, productId: ProductId): Promise<void> {
+  const target = viewer.kind === "guest" ? await readCartViewer() : viewer;
+  const { items } = await getUserScopedClient().request({
+    path: CART_PATH,
+    viewer: target,
+    guest: await guestPass(),
+    headers: await cartSessionHeader(),
+    schema: GetCartsMeResponse,
+  });
+  const inCart = items.find((item) => item.productId === productId)?.quantity ?? 0;
+
+  await putItem(target, productId, inCart + 1);
+}
+
+/**
+ * 明細の数量を設定する要求を送る。
+ *
+ * @param viewer - 画面を開いた人
+ * @param productId - 対象の商品
+ * @param quantity - 設定後の数量
+ * @returns 設定後のカート
+ */
+async function putItem(
+  viewer: ScreenViewer,
+  productId: ProductId,
+  quantity: number,
+): Promise<Cart> {
+  const wire = await getViewerWriteClient().request({
     path: `${CART_PATH}/items/${encodeURIComponent(productId)}`,
-    allowAnonymous: true,
     method: "PUT",
+    viewer,
+    guest: await guestPass(),
     headers: await cartSessionHeader(),
     body: { quantity } satisfies CartItemPutRequest,
     schema: PutCartsMeItemResponse,
@@ -160,13 +249,15 @@ export async function setMyCartItem(productId: ProductId, quantity: number): Pro
  * 対象が無くても成功します。公開が止まった商品も取り除けます（そうでないと、買えない明細を
  * 利用者が片付けられません）。
  *
+ * @param viewer - 画面を開いた人
  * @param productId - 取り除く商品
  */
-export async function removeMyCartItem(productId: ProductId): Promise<void> {
-  await getUserScopedClient().request({
+export async function removeMyCartItem(viewer: ScreenViewer, productId: ProductId): Promise<void> {
+  await getViewerWriteClient().request({
     path: `${CART_PATH}/items/${encodeURIComponent(productId)}`,
-    allowAnonymous: true,
     method: "DELETE",
+    viewer,
+    guest: await guestPass(),
     headers: await cartSessionHeader(),
     schema: DeleteCartsMeItemResponse,
   });
@@ -195,7 +286,7 @@ export async function mergeGuestCart(attempt?: string): Promise<CartMergeResult 
     return null;
   }
 
-  const wire = await getUserScopedClient().request({
+  const wire = await getCarryOverClient().request({
     path: `${CART_PATH}/merge`,
     method: "POST",
     headers:
@@ -220,12 +311,15 @@ export async function mergeGuestCart(attempt?: string): Promise<CartMergeResult 
  * @remarks
  * カートそのものは残ります。空のカートは正当な状態であり、行ごと消すと識別子が発行し直されて
  * 利用者の同一性が切れます。
+ *
+ * @param viewer - 画面を開いた人
  */
-export async function clearMyCart(): Promise<void> {
-  await getUserScopedClient().request({
+export async function clearMyCart(viewer: ScreenViewer): Promise<void> {
+  await getViewerWriteClient().request({
     path: CART_PATH,
-    allowAnonymous: true,
     method: "DELETE",
+    viewer,
+    guest: await guestPass(),
     headers: await cartSessionHeader(),
     schema: DeleteCartsMeResponse,
   });

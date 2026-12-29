@@ -12,6 +12,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { readViewerField } from "@/model/viewer";
 
 import { INQUIRY_PATH } from "./facade/paths/paths";
 import { INQUIRY_BODY_FIELD } from "./form-names";
@@ -58,7 +59,7 @@ export async function sendInquiryMessageAction(
   }
 
   try {
-    await postMyInquiryMessage(parsed.body, parsed.idempotencyKey);
+    await postMyInquiryMessage(readViewerField(formData), parsed.body, parsed.idempotencyKey);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(INQUIRY_PATH));
 

@@ -1,6 +1,3 @@
-/** 画面を開いた人の照合値を載せる、要求のヘッダー。 */
-export const SCREEN_VIEWER_HEADER = "x-screen-viewer";
-
 /** 送信を止めた理由。画面は、これで文を選ぶ。 */
 export type SubmissionStop =
   /** 画面を開いた人と、いまログインしている人が違う。 */

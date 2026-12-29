@@ -83,6 +83,8 @@ sequenceDiagram
 
 **キーを持たない form も、2 回届くと 2 回とも反映されるなら、同じ例外にする。** 保存されている量に足す form がその例である。hydration の前の押下を、ブラウザーは 1 つずつ別の `POST` として送り、受け取る側は、2 回目を新しい要求と見分けられない。
 
+ログインしている人として書き込む form は、`ViewerBoundary` の内側に `ViewerField` を置く。見ている人が変わると、boundary が内側をすべて作り直すので、値と入力の内容はいつも同じ人のものになる。boundary の外に持つ状態は、見ていた人の値を自分で持つ。
+
 rhf を使うときの配線は次のとおり。
 
 - **`useForm` の `resolver` は `standardSchemaResolver`。** 表示検証スキーマは `zod/mini` で書く（[ADR 0016](../adr/0016-type-design-discipline.ja.md)）ため、`zod` の型を要求する `zodResolver` では繋がらない。`zod/mini` は Standard Schema を実装しているので標準側のエントリポイントで繋ぐ
@@ -159,7 +161,7 @@ rhf を使うときの配線は次のとおり。
 
 **冪等キーの作り方と運び方。** 送るアイランドが [`useSubmissionKey`](../../src/components/use-submission-key.ts) を呼び、hook が [`src/model/idempotency-key.ts`](../../src/model/idempotency-key.ts) の `newIdempotencyKey()` で**mount のときにキーを作り**、返ったキーを hidden input（`IDEMPOTENCY_KEY_FIELD`）に載せる。`router.refresh()` はアイランドを unmount せず props だけを差し替えるので、キーは書きかけの入力と一緒に残り、届かなかった送信のやり直しは最初のキーで飛ぶ。**キーは Server Component では作らない。** アイランド自身のサーバーレンダリングはキーを作り、それが配った HTML に載る。その hidden input に付けた hook の `keyRef` が、そのキーをブラウザーに引き継がせる（[components README](../../src/components/README.md#operations)）。Server Component が props に載せた値は、client の router cache が持つ画面のコピーに残る。送信が成立して別の画面へ移った後に「戻る」で戻ると、アイランドはそのコピーから作り直され、次の送信が送り終えたキーで飛ぶ —— バックエンドは最初の結果を返すか、同じキーで中身の違う送信を拒む。Server Action は `z.uuid()` で解き、`adapters/server` が `Idempotency-Key` header に載せる。fetch wrapper（[`adapters/server/http/request.ts`](../../src/adapters/server/http/request.ts)）は `idempotent: true` を宣言した要求だけ再試行する。
 
-応答が送信を確定させたら hook がキーを作り直し、結果が定まらないあいだは保つので、成立していた送信を 2 つにしない。hook は `outcomeOpen` も返し、アイランドはそれで入力を送ったまま保つ。エンドポイントの `409` の意味は `conflict` として 1 度だけ渡す。`409` が初回の送信では業務上の拒否で、送り直しでは「まだ処理中」も意味し得るエンドポイントは `in-progress-on-resend` を渡す。このとき hook は、直近の結果がそうした衝突なら `conflictOpen` を返し、アイランドはどちらの場合とも読める文言を出す。そうした送り直しへの `501` は、どのエンドポイントでもキーを保つ。その前の送信がどうなったかを表さないためである。アイランドは、失敗の見出しも `outcomeOpen` で選べる。true のあいだは操作が成立していることがあるため、失敗したと言い切る見出しは誤りになり得る。
+応答が送信を確定させたら hook がキーを作り直し、結果が定まらないあいだは保つので、成立していた送信を 2 つにしない。hook は `outcomeOpen` も返し、アイランドはそれで入力を送ったまま保つ。エンドポイントの `409` の意味は `conflict` として 1 度だけ渡す。`409` が初回の送信では業務上の拒否で、送り直しでは「まだ処理中」も意味し得るエンドポイントは `in-progress-on-resend` を渡す。このとき hook は、直近の結果がそうした衝突なら `conflictOpen` を返し、アイランドはどちらの場合とも読める文言を出す。そうした送り直しへの `401`・`403`・別の人がログインしていることによる `412`・`501` は、どのエンドポイントでもキーを保つ。その前の送信がどうなったかを表さないためである。アイランドは、失敗の見出しも `outcomeOpen` で選べる。true のあいだは操作が成立していることがあるため、失敗したと言い切る見出しは誤りになり得る。
 
 **二重に成立させてはいけない操作は、2 段で送る。** どの操作が当たるかは [ADR 0083](../adr/0083-submission-record.ja.md) が持つ。`useActionState` に渡す関数が、まず記録を書く action を呼び、次に送る action を呼ぶ。この form は、どこに現れるものでも、JavaScript 無しでは送れない。どの返事にもいまの記録を載せ、画面が読み込み直さずに案内を出せるようにする。画面をレンダリングしたときと違う人への返事には載せず、別の画面へ移る成立の返事は、代わりに知らせのための証拠を運ぶ。成立を見せたという知らせは、その表示の見出しのどの行も画面に入り、ページが前面にあって、本人が送った画面にまだいるときだけ送る。宛先は action ではなく Route Handler にする。そうしないと、ヘッダーの後で本文が途切れたときに、見せないまま記録が消える。別のページへ移った後に呼ばれた action は Cookie を失う。1 段目は、`useActionState` に渡す関数の中で待つ。dispatch の外で待つと、1 段目が断ったときに、`pending` を待つガードが解けなくなる。この形で記録した操作のキーは、後から開いた画面からも送り直せる。
 

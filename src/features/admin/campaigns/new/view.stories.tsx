@@ -361,3 +361,29 @@ export const ResendConflicted: Story = {
     within(dialog).getByRole("button", { name: "定義する" }).focus();
   },
 };
+
+/** 結果が分からないまま送り直し、権限の不足で断られた状態。入力を止めたまま、定義できなかったとは言わない。 */
+export const ResendRefused: Story = {
+  args: {
+    createAction: returningInOrder(
+      failedActionState({
+        formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      failedActionState({
+        formError: "この操作を実行する権限がありません。",
+        kind: ErrorKind.PERMISSION_DENIED,
+      }),
+    ),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openConfirmation(canvasElement);
+    await submitCampaign();
+    const dialog = await within(document.body).findByRole("alertdialog");
+    await within(dialog).findByText(/現在サービスを利用できません/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
+    await within(dialog).findByText(/実行する権限がありません/);
+    within(dialog).getByRole("button", { name: "定義する" }).focus();
+  },
+};

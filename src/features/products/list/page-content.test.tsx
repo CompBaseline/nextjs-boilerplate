@@ -67,6 +67,28 @@ describe("ProductListPageContent", () => {
     );
   });
 
+  it.each(["0", "999", "abc"])(
+    "読めない件数 %s は無視し、ほかの条件は効かせたまま最初の件数で開く",
+    async (first) => {
+      render(await ProductListPageContent({ searchParams: { keyword: "イヤホン", first } }));
+
+      expect(ProductListResults).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({ keyword: "イヤホン", first: 24 }),
+          selection: expect.objectContaining({ keyword: "イヤホン" }),
+        }),
+        undefined,
+      );
+    },
+  );
+
+  it("件数とほかの条件がどちらも読めなければ、ほかの条件だけを案内に出す", async () => {
+    render(await ProductListPageContent({ searchParams: { minPrice: "やすい", first: "0" } }));
+
+    expect(screen.getByText("確認する条件: 価格の下限")).toBeVisible();
+    expect(ProductListResults).not.toHaveBeenCalled();
+  });
+
   it("検索欄に現在のキーワードを引き継ぐ", async () => {
     render(await ProductListPageContent({ searchParams: { keyword: "イヤホン" } }));
 

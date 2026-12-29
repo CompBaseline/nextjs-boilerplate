@@ -328,6 +328,27 @@ describe("SuspendableCampaignList", () => {
     );
   });
 
+  it("結果が分からない停止の送り直しが権限の不足で断られても、停止できなかったとは言わない", async () => {
+    const suspendAction = vi
+      .fn(() =>
+        Promise.resolve<SuspendCampaignState>(
+          failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      );
+
+    renderTwoRows(suspendAction);
+
+    await submitAndClose(await openConfirmationFor(UPCOMING_CAMPAIGN_ROW), suspendAction, 1);
+    await submitAndClose(await openConfirmationFor(UPCOMING_CAMPAIGN_ROW), suspendAction, 2);
+
+    expect(await screen.findByText("権限がありません")).toBeVisible();
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("配布を停止できませんでした")).not.toBeInTheDocument();
+  });
+
   it("開いたままの確認で押し直した送信は、同じ冪等キーで送る", async () => {
     const suspendAction = vi.fn(idle);
 

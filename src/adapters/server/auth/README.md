@@ -18,7 +18,7 @@ Only three modules in this compartment communicate externally.
 
 | Communicates externally (`integration`) | Does not (`unit`) |
 | --- | --- |
-| `oidc-discovery.ts` / `default-session-resolver.ts` / `development-token.ts` | `pkce.ts` / `random-token.ts` / `seal-key.ts` / `session-cookie.ts` / `session.ts` / `resolver.ts` / `optimistic-session.ts` / `test-session.ts` / `test-session-record.ts` / `development-session-resolver.ts` / `development-authorization-code.ts` / `development-access.ts` |
+| `oidc-discovery.ts` / `default-session-resolver.ts` / `development-token.ts` | `pkce.ts` / `random-token.ts` / `seal-key.ts` / `session-cookie.ts` / `session.ts` / `resolver.ts` / `optimistic-session.ts` / `test-session.ts` / `test-session-record.ts` / `development-session-resolver.ts` / `development-authorization-code.ts` / `development-access.ts` / `reference.ts` / `viewer.ts` |
 
 The declaration is `unit` because that is the majority. The three above hold an HTTP boundary, so they
 also satisfy the `integration` requirement. The decision is made by "does the module go outside", not by
@@ -33,6 +33,7 @@ does not go outside itself (what `startAuthorization` returns is a surface on th
 - A value that stands for the person signed in (`identifyPerson()`). It is derived from the issuer verified at sign-in and the subject, because a
   subject is unique only within its issuer. When the issuer cannot be read, the person is reported as unidentified; the configured issuer is not
   used in its place
+- The comparison of the person who opened the screen with the person signed in (`viewer.ts`), and the value a screen carries for it (`readViewer()`)
 
 **A sealed cookie is measured before it is written.** A browser drops a `Set-Cookie` over its limit without telling the server, so
 an oversized session would look like a successful sign-in. The limit and the check are in `session-cookie.ts`. An IdP whose tokens
@@ -69,6 +70,9 @@ Two are bundled.
 | --- | --- |
 | `default-session-resolver.ts` | Default. Makes round trips with a real IdP using Authorization Code + PKCE |
 | `development-session-resolver.ts` | Environments where `AUTH_MODE=dev` and the development-only endpoints are open. Sends to `/dev/session` instead of the IdP |
+
+**A method that replaces these must let the issuer be read from the record.** Without it, every signed-in person is reported as unidentified and every
+write is refused. OpenID Connect requires `iss` in the ID Token, so the bundled ones satisfy this.
 
 **The development one does not narrow the surface.** It replaces only where to send and the authorization code exchange; sealing and restoring
 borrow the default implementation as is. If the cookie shape changed with the method, a session made by one could not be read by the other,

@@ -44,6 +44,8 @@ What the same asymmetry makes impossible is **verifying the session's contents i
 
 **Two types are kept apart.** `Session` (`userId` / `role` / `expiresAt`) is the identity that may be passed to inner layers, and `SessionRecord` is that plus the Access Token and ID Token. `verifySession()` returns only the former; the latter never leaves `adapters/server/auth`. `readSessionRecord` registers the restored record with taint, so passing the record itself to a Client Component makes rendering fail — but because taint can follow only references, it does not reach a copy with fields picked out of it. The promise is primary; taint is a backstop.
 
+**The value that stands for a person is not a credential.** `identifyPerson()` derives it from the issuer and the subject with a key made from `AUTH_SESSION_SECRET`. It is the same for the same person across sign-ins and reveals neither. A screen may hold it. The server always computes it from the session; a value sent by a screen can stop a write but never proves who is signed in.
+
 **Federation uses these two cookies.**
 
 <!-- sample:begin -->
@@ -171,7 +173,7 @@ The development IdP that `local` connects to (started by the backend's compose) 
 | --- | --- |
 | **Browser** | The Access Token is not part of the `Session` type. Cookies are httpOnly. `SessionRecord` and `AUTH_SESSION_SECRET` are registered with taint, and rendering fails the moment one is passed to a Client Component. `/dev/session` has no field that reads back a pasted Access Token |
 | **Logs and spans** | Fields named `authorization` / `cookie` / `password` / `token` are redacted uniformly (`REDACTED_FIELD_NAMES` in `src/logging/logger.ts`; the value's shape is not inspected). The callback records only booleans for what was missing and the `cause` string; tokens are not carried around |
-| **Outbound requests** | The Bearer is attached only to requests going to the same origin as `baseUrl` (`authorizationHeader` in `request.ts`). It is not attached to destinations that leave the connection target, such as absolute URLs returned by Discovery. Only an imported `getBearerToken` can be passed to a fetch endpoint; a captured value or a value carried around as an argument is rejected by lint |
+| **Outbound requests** | The Bearer is attached only to requests going to the same origin as `baseUrl` (`authorizationHeader` in `request.ts`). It is not attached to destinations that leave the connection target, such as absolute URLs returned by Discovery. Only an imported `getBearerToken` or `authorizeWrite` can be passed to a fetch endpoint; a captured value or a value carried around as an argument is rejected by lint |
 | **Third-party clients** | CORS for `/api/*` opens only to origins declared in `HTTP_ALLOWED_ORIGINS`, and pre-screening stops state-changing requests from undeclared origins with 403. Logout accepts only POST (if GET could clear it, an `<img src>` alone could log someone out) |
 | **Configuration** | The bundled `AUTH_SESSION_SECRET` refuses to start outside `local` / `ci`. It is published in plain text in a public repository, so anyone can forge a cookie sealed with it |
 

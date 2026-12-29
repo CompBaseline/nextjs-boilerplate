@@ -9,9 +9,9 @@ import { RequirementBadge } from "@/components/design-system/form/requirement-ba
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import { useEmptyGuard } from "@/components/use-empty-guard";
 import { useSingleSubmission } from "@/components/use-single-submission";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type { InquiryId } from "@/model/inquiry/inquiry";
-
 import { REPLY_BODY_FIELD, REPLY_INQUIRY_ID_FIELD } from "../../../form-names";
 import { type AdminInquiryReplyState, REPLY_EMPTY_MESSAGE } from "../../../form-state";
 
@@ -122,6 +122,7 @@ export function AdminInquiryReplyForm({
 
   return (
     <form action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
+      <ViewerField />
       <input name={IDEMPOTENCY_KEY_FIELD} ref={keyRef} type="hidden" value={idempotencyKey} />
       <input name={REPLY_INQUIRY_ID_FIELD} type="hidden" value={inquiryId} />
 

@@ -1,11 +1,14 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { withPartSpan } from "@/observability/render-span";
+import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import type { SuspendCampaignState } from "../../form-state";
 
 /** `SuspendFeedback` の props。 */
 export type SuspendFeedbackProps = {
   /** 直前の停止の結果。 */
   state: SuspendCampaignState;
+  /** その行に、成立したか分からない停止が残っているか。 */
+  outcomeOpen: boolean;
 };
 
 /**
@@ -20,7 +23,7 @@ export type SuspendFeedbackProps = {
  */
 export const SuspendFeedback = withPartSpan(
   "features/admin/campaigns/list/ui/suspend-feedback/suspend-feedback",
-  ({ state }: SuspendFeedbackProps) => {
+  ({ outcomeOpen, state }: SuspendFeedbackProps) => {
     if (state.status === "success") {
       return (
         <Alert>
@@ -35,7 +38,7 @@ export const SuspendFeedback = withPartSpan(
     if (state.status === "error" && state.formError !== null) {
       return (
         <Alert variant="destructive">
-          <AlertTitle>配布を停止できませんでした</AlertTitle>
+          <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "配布を停止できませんでした"}</AlertTitle>
           <AlertDescription className="break-all">{state.formError}</AlertDescription>
         </Alert>
       );

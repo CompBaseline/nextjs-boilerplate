@@ -70,7 +70,8 @@ a retry sends the same values. A rejected field settles the submission and allow
 
 **Resolve an ambiguous write by rechecking the subject.** A conflict or an ambiguous failure can coincide with a successful
 registration. If the backend confirms the subject is registered, continue without submitting again. If there is still a conflict
-and the subject remains eligible, the user can retry the same submission or explicitly revise the input and start a new one.
+and the subject remains eligible, or a resend is refused for lack of permission, the user can retry the same submission or
+explicitly revise the input and start a new one.
 
 **Finish login by continuing after the registration check.** Once the subject is registered, continuing resolves roles and allows the
 normal session. This step can be retried after a temporary role lookup failure. The destination is the carried return destination,

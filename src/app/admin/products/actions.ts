@@ -45,6 +45,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { type ProductDiscontinueResult, toProductId } from "@/model/product/product";
+import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
 const INVALID_INPUT_MESSAGE = "入力内容を確認してください。";
@@ -75,8 +76,10 @@ export async function uploadProductImageAction(
   _previous: ProductImageUploadState,
   formData: FormData,
 ): Promise<ProductImageUploadState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_PRODUCT_LIST_PATH);
+    await assertAdmin(ADMIN_PRODUCT_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -98,7 +101,7 @@ export async function uploadProductImageAction(
   }
 
   try {
-    return succeededActionState(await uploadProductImage(image));
+    return succeededActionState(await uploadProductImage(viewer, image));
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 
@@ -120,8 +123,10 @@ export async function createProductAction(
   _previous: ProductFormState,
   formData: FormData,
 ): Promise<ProductFormState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_PRODUCT_NEW_PATH);
+    await assertAdmin(ADMIN_PRODUCT_NEW_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -135,7 +140,7 @@ export async function createProductAction(
   }
 
   try {
-    await createProduct(parsed.value);
+    await createProduct(viewer, parsed.value);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_NEW_PATH));
 
@@ -160,8 +165,10 @@ export async function updateProductAction(
   _previous: ProductFormState,
   formData: FormData,
 ): Promise<ProductFormState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_PRODUCT_LIST_PATH);
+    await assertAdmin(ADMIN_PRODUCT_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -183,7 +190,7 @@ export async function updateProductAction(
   }
 
   try {
-    await updateProduct(toProductId(id), parsed.value);
+    await updateProduct(viewer, toProductId(id), parsed.value);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 
@@ -215,8 +222,10 @@ export async function adjustProductStockAction(
   _previous: StockFormState,
   formData: FormData,
 ): Promise<StockFormState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_PRODUCT_LIST_PATH);
+    await assertAdmin(ADMIN_PRODUCT_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -230,7 +239,7 @@ export async function adjustProductStockAction(
   }
 
   try {
-    await adjustProductStock(parsed.productId, parsed.delta);
+    await adjustProductStock(viewer, parsed.productId, parsed.delta);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 
@@ -264,8 +273,10 @@ export async function discontinueProductAction(
   _previous: DiscontinueProductState,
   formData: FormData,
 ): Promise<DiscontinueProductState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_PRODUCT_LIST_PATH);
+    await assertAdmin(ADMIN_PRODUCT_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -281,7 +292,12 @@ export async function discontinueProductAction(
   let result: ProductDiscontinueResult;
 
   try {
-    result = await discontinueProduct(parsed.productId, parsed.conditions, parsed.idempotencyKey);
+    result = await discontinueProduct(
+      viewer,
+      parsed.productId,
+      parsed.conditions,
+      parsed.idempotencyKey,
+    );
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_PRODUCT_LIST_PATH));
 

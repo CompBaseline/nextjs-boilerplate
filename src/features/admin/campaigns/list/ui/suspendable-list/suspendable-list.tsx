@@ -71,7 +71,7 @@ export function SuspendableCampaignList({
 
   return (
     <div className="space-y-4">
-      <SuspendFeedback state={answer.result} />
+      <SuspendFeedback outcomeOpen={answer.outcomeOpen} state={answer.result} />
       <AdminCampaignTable items={items} onSuspend={confirm} pagination={pagination} />
       <CampaignSuspendDialog
         confirmation={confirmation}

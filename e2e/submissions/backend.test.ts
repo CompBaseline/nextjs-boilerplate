@@ -37,6 +37,12 @@ async function start(upstream: Upstream) {
         headers: { authorization: token, ...(key === null ? {} : { "idempotency-key": key }) },
         body,
       }),
+    write: (path: string) =>
+      realFetch(`${origin}${path}`, {
+        method: "PUT",
+        headers: { authorization: TOKEN },
+        body: '{"quantity":2}',
+      }),
     plan: (plan: Plan, token = TOKEN) =>
       realFetch(control(token), { method: "PUT", body: JSON.stringify(plan) }),
     report: async (token = TOKEN) =>
@@ -68,7 +74,7 @@ describe("serveSubmissionBackend", () => {
     expect(answered.status).toBe(404);
     await expect(answered.json()).resolves.toEqual({ name: "a" });
     expect(upstream.mock.calls[0]?.[0]).toBe("http://localhost/v1/products?page=2");
-    await expect(backend.report()).resolves.toEqual({ sent: [], completed: [] });
+    await expect(backend.report()).resolves.toEqual({ sent: [], completed: [], written: [] });
   });
 
   it("接続の都合のヘッダーは中継せず、ほかは渡す", async () => {
@@ -81,6 +87,22 @@ describe("serveSubmissionBackend", () => {
     expect(headers.get("authorization")).toBe(TOKEN);
     expect(headers.has("host")).toBe(false);
     expect(headers.has("connection")).toBe(false);
+  });
+
+  it("操作ではない書き込みは、中継して、method とパスを人ごとに残す", async () => {
+    const upstream = answering({ id: "cart" }, 201);
+    const backend = await start(upstream);
+
+    const answered = await backend.write("/v1/carts/me/items/p?from=list");
+
+    expect(answered.status).toBe(201);
+    await expect(answered.json()).resolves.toEqual({ id: "cart" });
+    expect(upstream).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost/v1/carts/me/items/p?from=list",
+      expect.objectContaining({ method: "PUT", body: '{"quantity":2}' }),
+    );
+    expect((await backend.report()).written).toEqual(["PUT /v1/carts/me/items/p"]);
+    expect((await backend.report("Bearer test-access-token:two")).written).toEqual([]);
   });
 
   it("違うキーの操作は、内容が同じでも別に成立する", async () => {
@@ -128,11 +150,31 @@ describe("serveSubmissionBackend", () => {
       id: "cart",
       items,
     });
-    await backend.plan({ firstLine: { quantity: 3 } });
+    await backend.plan({ firstLine: { productId: "p", quantity: 3 } });
 
     await expect((await backend.get("/v1/carts/me")).json()).resolves.toEqual({
       id: "cart",
-      items: [{ id: "a", unitPrice: "100", quantity: 3 }, items[1]],
+      items: [{ id: "a", productId: "p", unitPrice: "100", quantity: 3 }, items[1]],
+    });
+  });
+
+  it("購入履歴の続きを、重ならない注文で終わりなく返す", async () => {
+    const backend = await start(answering({ items: [{ code: "a", total: 1 }], nextCursor: null }));
+    const page = async (query: string) =>
+      (await backend.get(`${OPERATION.order}?first=20${query}`)).json();
+
+    await backend.plan({ endlessHistory: true });
+
+    await expect(page("")).resolves.toMatchObject({
+      items: expect.arrayContaining([
+        { code: "history-0", total: 1 },
+        { code: "history-19", total: 1 },
+      ]),
+      nextCursor: "20",
+    });
+    await expect(page("&after=20")).resolves.toMatchObject({
+      items: expect.arrayContaining([{ code: "history-20", total: 1 }]),
+      nextCursor: "40",
     });
   });
 
@@ -225,6 +267,7 @@ describe("serveSubmissionBackend", () => {
     await expect(backend.report("")).resolves.toEqual({
       sent: [{ operation: OPERATION.order, key: "", body: "{}" }],
       completed: [],
+      written: [],
     });
   });
 
