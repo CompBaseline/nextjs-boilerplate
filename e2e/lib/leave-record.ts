@@ -13,7 +13,7 @@ export type LeaveRecord = {
 };
 
 /** 記録を置く、`localStorage` のキー。同じ origin の別のページからも読める。 */
-export const LEAVE_RECORD_KEY = "leave-record";
+const LEAVE_RECORD_KEY = "leave-record";
 
 /** 測る欄の名前。 */
 export const PROBE_NAMES = [
