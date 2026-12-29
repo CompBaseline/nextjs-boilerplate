@@ -2,10 +2,11 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
-  readFileSync,
+  readSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -54,8 +55,7 @@ function testFailures(recipe: readonly string[]) {
       "",
     ].join("\n"),
   );
-  const output = join(root, "output.txt");
-  const outputFile = openSync(output, "w");
+  const outputFile = openSync(join(root, "output.txt"), "w+");
   const result = spawnSync("make", ["--no-print-directory", "test-failures", "TEST_RUN=stub"], {
     cwd: root,
     env: {
@@ -67,10 +67,12 @@ function testFailures(recipe: readonly string[]) {
     stdio: ["ignore", outputFile, "ignore"],
     timeout: TIMEOUT_MS / 2,
   });
+  const body = Buffer.alloc(fstatSync(outputFile).size);
+  readSync(outputFile, body, 0, body.length, 0);
   closeSync(outputFile);
   if (result.error) throw result.error;
 
-  return { status: result.status, body: readFileSync(output, "utf8") };
+  return { status: result.status, body: body.toString("utf8") };
 }
 
 const WRITES_REPORT = "cp report.json $(TEST_REPORT_JSON)";
