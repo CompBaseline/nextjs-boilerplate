@@ -26,9 +26,6 @@ const DEFAULT_SCROLL_EDGE_THRESHOLD = 8;
 /** scroll 位置の比較で無視する誤差。小数の scrollTop が上方向の操作に化けるのを防ぐ。 */
 const SCROLL_POSITION_EPSILON = 0.5;
 
-/** 整数へ丸められた寸法から末尾の位置を求めるときの誤差。小数の scrollTop がこれより下に見える。 */
-const SCROLL_END_ROUNDING = 1;
-
 type MessageScrollerContextValue = {
   atEnd: boolean;
   scrollToEnd: (behavior?: ScrollBehavior) => void;
@@ -159,25 +156,15 @@ export function MessageScroller({
 
   const syncAfterScroll = useCallback(
     (viewport: HTMLElement) => {
-      const previousTop = lastScrollTopRef.current;
-      const scrolledUp = viewport.scrollTop < previousTop - SCROLL_POSITION_EPSILON;
-      // 枠が広がるか内容が減ると、ブラウザが届かなくなった位置を詰める。利用者の操作ではない。
-      const clamped =
-        previousTop > viewport.scrollHeight - viewport.clientHeight + SCROLL_END_ROUNDING;
+      const scrolledUp = viewport.scrollTop < lastScrollTopRef.current - SCROLL_POSITION_EPSILON;
 
       lastScrollTopRef.current = viewport.scrollTop;
 
       const nextAtEnd = isAtEdge(viewport);
 
-      if (clamped) {
-        setAtEnd(nextAtEnd);
-        return;
-      }
-
-      if (nextAtEnd) {
-        followingRef.current = true;
-      } else if (scrolledUp) {
-        followingRef.current = false;
+      // 上へ動いて末尾に着くのは、枠の拡大や内容の減少で位置が詰められたとき。追従は変えない。
+      if (nextAtEnd !== scrolledUp) {
+        followingRef.current = nextAtEnd;
       }
 
       setAtEnd(nextAtEnd);
