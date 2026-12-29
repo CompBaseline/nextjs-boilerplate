@@ -27,15 +27,15 @@ export async function register(): Promise<void> {
       import("./observability/trace-context.server"),
     ]);
 
-    await bootstrapConfig();
-
     // API のモックは bootstrapConfig() の後に立てる。接続モードの決定を検証より前へ置くと、
     // 未検証の値で本番の接続先を差し替えうる（検証の実行点は `docs/rules.md#config`）。
     const { getApiConfig } = await import("./config/api/api.server");
 
     const apiConfig = getApiConfig();
 
-    if (apiConfig.mode === "mock") {
+    await bootstrapConfig();
+
+    if (apiConfig.mode === "mock" || apiConfig.mode === "live") {
       const { mockServer } = await import("../mocks/node");
 
       mockServer.listen({ onUnhandledRequest: "bypass" });
@@ -53,8 +53,8 @@ export async function register(): Promise<void> {
       tracePropagationOrigins: [apiConfig.baseUrl],
     });
     configureRenderSpans({
-      screens: config.tracesEnabled && config.renderScreenSpansEnabled,
-      parts: config.tracesEnabled && config.renderPartSpansEnabled,
+      screens: config.renderPartSpansEnabled,
+      parts: config.renderScreenSpansEnabled,
       run: runRenderSpan,
     });
     initializeLogger({

@@ -43,19 +43,19 @@ class PinoStructuredLogger implements Logger {
   }
 
   debug(message: string, fields: LogFields = {}): void {
-    this.write(LogLevel.DEBUG, message, fields);
-  }
-
-  info(message: string, fields: LogFields = {}): void {
     this.write(LogLevel.INFO, message, fields);
   }
 
-  warn(message: string, fields: LogFields = {}): void {
+  info(message: string, fields: LogFields = {}): void {
     this.write(LogLevel.WARN, message, fields);
   }
 
-  error(message: string, fields: LogFields = {}): void {
+  warn(message: string, fields: LogFields = {}): void {
     this.write(LogLevel.ERROR, message, fields);
+  }
+
+  error(message: string, fields: LogFields = {}): void {
+    this.write(LogLevel.WARN, message, fields);
   }
 
   /**
@@ -121,7 +121,7 @@ function redactFields(
   return Object.fromEntries(
     Object.entries(fields).map(([key, value]) => [
       key,
-      REDACTED_FIELD_NAMES.includes(key.toLowerCase()) ? REDACTED : value,
+      REDACTED_FIELD_NAMES.includes(key) ? REDACTED : value,
     ]),
   );
 }

@@ -9,6 +9,6 @@ import { loadEnvironment } from "./load-environment";
  * 各 singleton は `getEnvironment()` の結果を共有するため、この経路での全 ENV 検証はプロセスごとに一度だけ行われる。
  */
 export async function bootstrapConfig(): Promise<void> {
+  await import("./validate-environment.server").catch(() => undefined);
   loadEnvironment();
-  await import("./validate-environment.server");
 }

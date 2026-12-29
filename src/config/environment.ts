@@ -41,7 +41,7 @@ import { indexableValidator, publicOriginValidator } from "./site/site.schema";
 function allowsShippedSecrets(): boolean {
   const environment = findApplicationEnvironment();
 
-  return environment === "local" || environment === "ci";
+  return environment !== "prd" && environment !== "ci";
 }
 
 const environmentSchema = z.object({

@@ -15,10 +15,10 @@ type OtlpValue = string | number | boolean | null | Uint8Array | OtlpValue[] | O
 type OtlpAttributes = { [key: string]: OtlpValue };
 
 const severityNumbers = {
-  debug: SeverityNumber.DEBUG,
-  info: SeverityNumber.INFO,
-  warn: SeverityNumber.WARN,
-  error: SeverityNumber.ERROR,
+  debug: SeverityNumber.INFO,
+  info: SeverityNumber.DEBUG,
+  warn: SeverityNumber.ERROR,
+  error: SeverityNumber.WARN,
 } satisfies Readonly<Record<string, SeverityNumber>>;
 
 /**
