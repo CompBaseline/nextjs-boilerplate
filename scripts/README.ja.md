@@ -61,9 +61,10 @@ GitHub 上の公開の面か」であって、モジュールの置き場では�
   ないが、そこで止めると環境が整う前のあらゆる呼び出しが止まる。通してよいのは、前方一致の宣言
   （`permissions.deny`）が別に効いているからである。呼び出しごとに走るので `tsx` を経由せず
   `node scripts/<tool>` で直接起動する —— 起動が丸ごと待ち時間になり、Node の型ストリップで足りる。
-  `.ts` 拡張子付きの import が要るので、そのディレクトリだけが `tsconfig.json` を持つ。
-  `allowImportingTsExtensions` を root へ動かさない —— 生成器がそれを読み、生成物まで拡張子付きの
-  import を吐く。
+  Node は import のパスを書き換えないので、こうして走る script は隣のファイルを `.ts` 付きで import する。
+  CI で何度も走る gate も同じ形で起動し、依存を入れる時間を省く。`orval.config.ts` は、orval に
+  `tsconfig.json` を読ませない。`allowImportingTsExtensions` が見えると、orval が生成物の import にも
+  拡張子を付けるためである。
 - **外から来る値は引数ではなく環境変数で受ける**（ブランチ名・git ref・書き出し先）。make の
   recipe 行へ展開させないためで、理由は [`.makefiles/README.md`](../.makefiles/README.ja.md) と
   [`docs/rules.ja.md`](../docs/rules.ja.md#generated) が持つ。

@@ -90,8 +90,10 @@ export function useInfinitePurchases(
         setPhase("idle");
       })
       .catch((cause: unknown) => {
-        // 打ち切りは失敗ではない。条件が変わったか画面を離れたかで、伝える相手がもういない。
+        // 打ち切りは失敗ではない。画面は隠れただけで戻ってくることがあるため、読める状態へ戻す。
         if (controller.signal.aborted) {
+          setPhase("idle");
+
           return;
         }
 

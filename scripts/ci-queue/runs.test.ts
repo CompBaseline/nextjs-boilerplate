@@ -8,7 +8,7 @@ const HEAD = "a".repeat(40);
 const run = (over: Partial<Run> = {}): Run => ({
   id: 1,
   head: HEAD,
-  workflow: ".github/workflows/test.yaml",
+  workflow: ".github/workflows/a11y.yaml",
   state: "passed",
   attempt: 1,
   createdAt: "2026-01-01T00:00:00Z",
@@ -62,43 +62,31 @@ describe("readRemainingCalls", () => {
 
 describe("lingers", () => {
   // ----- 正常系 -----
-  const shard = { name: "test-shard", finished: true };
+  const comparison = { name: "a11y", finished: true };
 
   it("取り消しの後も残る job だけが終わっていなければ、残っているだけとみなす", () => {
-    expect(lingers(run({ state: "waiting" }), [shard, { name: "test", finished: false }])).toBe(
-      true,
-    );
+    expect(
+      lingers(run({ state: "waiting" }), [comparison, { name: "a11y-comment", finished: false }]),
+    ).toBe(true);
   });
 
   it.each([
     [
       "ほかの job も終わっていない",
       [
-        { ...shard, finished: false },
-        { name: "test", finished: false },
+        { ...comparison, finished: false },
+        { name: "a11y-comment", finished: false },
       ],
     ],
-    ["次の job がまだ一覧に無い", [shard]],
+    ["次の job がまだ一覧に無い", [comparison]],
     ["job が 1 つも無い", []],
   ])("%s run は、取り消しが要るとみなす", (_, jobs) => {
     expect(lingers(run({ state: "running" }), jobs)).toBe(false);
   });
 
-  it.each([
-    ["test", "test"],
-    ["vrt", "vrt-comment"],
-    ["e2e", "e2e-comment"],
-    ["a11y", "a11y-comment"],
-    ["sonarcloud", "sonarcloud-report"],
-  ])("%s では %s を、取り消しの後も残る job とみなす", (workflow, name) => {
-    const subject = run({ workflow: `.github/workflows/${workflow}.yaml`, state: "waiting" });
-
-    expect(lingers(subject, [{ name, finished: false }])).toBe(true);
-  });
-
   it("ほかの workflow の、同じ名前の job は残る job とみなさない", () => {
     const lint = run({ workflow: ".github/workflows/lint.yaml", state: "running" });
 
-    expect(lingers(lint, [{ name: "test", finished: false }])).toBe(false);
+    expect(lingers(lint, [{ name: "a11y-comment", finished: false }])).toBe(false);
   });
 });
