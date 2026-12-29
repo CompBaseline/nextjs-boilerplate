@@ -81,8 +81,8 @@ const PLATFORM = /--platform=[\w./${}-]+[ \t]+/;
 /** `FROM` が指すものに使える文字。通すかは {@link fromProblem} が決める。 */
 const REFERENCE = /[\w./:@-]+/;
 
-/** `FROM` の後ろに置ける、段の名前の宣言。 */
-const STAGE = /[ \t]+as[ \t]+[a-z][\w.-]*/;
+/** `FROM` の後ろに置ける、段の名前の宣言。前の空白を含まない。 */
+const STAGE = /as[ \t]+[a-z][\w.-]*/;
 
 const LINE_END = /\r?(?:\n|$)/;
 
@@ -132,7 +132,7 @@ const COMPLEX_EXPANSION = /\$\{(?![A-Za-z_]\w*\})/;
  */
 export function dockerfileFromPattern(): RegExp {
   const prefix = String.raw`FROM[ \t]+(?:${PLATFORM.source})?`;
-  const suffix = String.raw`(?:${STAGE.source})?[ \t]*`;
+  const suffix = String.raw`(?:[ \t]+${STAGE.source})?[ \t]*`;
 
   return new RegExp(
     String.raw`(?<![^\n])(${prefix})(${REFERENCE.source})(${suffix})(?=${LINE_END.source})`,
