@@ -364,7 +364,7 @@ fi
 mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
   local name; name="$(printf '%s' "${rel:-root}" | LC_ALL=C tr -c 'A-Za-z0-9.-' '_' | tail -c 80)"
-  local hash; hash="$(printf '%s' "$rel" | git hash-object --stdin)"
+  local hash; hash="$(printf '%s' "$rel" | git hash-object --stdin)" || return 1
   [ -n "$hash" ] || return 1
   printf '%s__%s\n' "$name" "$hash"
 }
@@ -483,6 +483,7 @@ index_is_current() {
   [ -s "$INDEX_DOC" ] && cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || return 1
   local id path
   while IFS=$'\t' read -r id path; do
+    [ -s "$OUT/mod_${id}.md" ] || return 1
     [ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ] && return 1
   done < "$STRUCT/modules.txt"
   return 0

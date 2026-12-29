@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -194,7 +195,7 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
 
     command(
       "git",
-      `[ "$1" != hash-object ] || exit 128; exec "$(PATH="\${PATH#*:}" command -v git)" "$@"`,
+      `[ "$1" != hash-object ] || { echo 1; exit 128; }; exec "$(PATH="\${PATH#*:}" command -v git)" "$@"`,
     );
 
     const { status, stderr } = run("--detect-only");
@@ -224,6 +225,32 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
       status: 2,
       stderr: expect.stringContaining("対象ファイルが0件"),
     });
+  });
+
+  it("結果が集約より新しいか欠けている間は、進行表の集約の欄を未完了にする", () => {
+    const { root, asked, command, run, units } = project(["package.json", "src/a.ts"]);
+    const reviews = join(root, "tmp/reviews");
+    const index = join(reviews, "_index.md");
+    const result = join(reviews, `mod_${units()[0]?.[0]}.md`);
+    const mark = (): string | undefined => {
+      expect(run().status).toBe(0);
+
+      return /_index\.md: (\S)/u.exec(readFileSync(join(reviews, "_progress.md"), "utf8"))?.[1];
+    };
+
+    mkdirSync(asked);
+    expect(mark()).toBe("✅");
+
+    utimesSync(index, 0, 0);
+    command("claude", "exit 1");
+    expect(mark()).toBe("⬜");
+
+    command("claude", COMMANDS.claude);
+    expect(mark()).toBe("✅");
+
+    rmSync(result);
+    command("claude", "exit 1");
+    expect(mark()).toBe("⬜");
   });
 
   it("対象から外れた単位の結果は、残したまま集約に入れない", () => {
