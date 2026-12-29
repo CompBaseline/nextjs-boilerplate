@@ -82,7 +82,7 @@ test("ログアウトすると保護された経路へ戻れなくなる", async
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
 });
 
-test("再ログインとログアウトの応答は、session cookie を先に返す", async ({
+test("再ログインとログアウトの応答は、session cookie を乱数の cookie より先に返す", async ({
   context,
   page,
   signIn,
@@ -103,8 +103,6 @@ test("再ログインとログアウトの応答は、session cookie を先に�
   expect(signedInNames).toContain("auth_session");
   expect(signedOut.status()).toBe(303);
   expect(signedOutNames).not.toContain("auth_session");
-  for (const sent of [sentCookies(signedIn), sentCookies(signedOut)]) {
-    expect(sent.slice(0, -TURN_COOKIES.length)).toContain("auth_session");
-    expect(sent.slice(-TURN_COOKIES.length)).toEqual(TURN_COOKIES);
-  }
+  expect(sentCookies(signedIn)).toEqual(["auth_session", ...TURN_COOKIES]);
+  expect(sentCookies(signedOut)).toEqual(["auth_session", "auth_registration", ...TURN_COOKIES]);
 });

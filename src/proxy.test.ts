@@ -86,9 +86,15 @@ function issuedMeasurementId(response: Response): string | undefined {
 function carrying(cookie: string, path = "/help", init: RequestInit = {}): NextRequest {
   return new NextRequest(new URL(path, "http://localhost:3000"), {
     method: init.method ?? "GET",
-    headers: { ...Object.fromEntries(new Headers(init.headers)), cookie },
+    headers: { host: "localhost:3000", ...Object.fromEntries(new Headers(init.headers)), cookie },
   });
 }
+
+/** 画面と同じ origin から送る POST。 */
+const SAME_ORIGIN_POST: RequestInit = {
+  method: "POST",
+  headers: { origin: "http://localhost:3000" },
+};
 
 /** 後段へ渡る要求のヘッダー。proxy が書き換えなければ、受け取ったもの。 */
 function handedOn(received: NextRequest, response: Response): Headers {
@@ -244,9 +250,10 @@ describe("proxy", () => {
     { title: "保護されていない画面", path: "/help", init: {} },
     { title: "保護された画面", path: "/account", init: {} },
     { title: "ログインの開始", path: "/api/auth/login", init: {} },
+    { title: "フォームのログイン", path: "/api/auth/login", init: SAME_ORIGIN_POST },
     { title: "ログインの完了", path: "/api/auth/callback", init: {} },
-    { title: "フォームで届くログインの完了", path: "/api/auth/callback", init: { method: "POST" } },
-    { title: "ログアウト", path: "/api/auth/logout", init: { method: "POST" } },
+    { title: "登録の確定", path: "/api/auth/callback", init: SAME_ORIGIN_POST },
+    { title: "ログアウト", path: "/api/auth/logout", init: SAME_ORIGIN_POST },
     {
       title: "Server Action",
       path: "/account",
@@ -255,7 +262,7 @@ describe("proxy", () => {
     {
       title: "許した別 origin からの取得",
       path: "/api/help",
-      init: { headers: { origin: PARTNER_ORIGIN, host: "localhost:3000" } },
+      init: { headers: { origin: PARTNER_ORIGIN } },
     },
   ])("$title へ渡す要求から、乱数の cookie だけを外す", async ({ path, init }) => {
     allowedOrigins.current = [PARTNER_ORIGIN];
@@ -316,9 +323,7 @@ describe("proxy", () => {
   });
 
   it("乱数の cookie しか無ければ、cookie のヘッダーごと外す", async () => {
-    const received = carrying("auth_turn=t; auth_last_turn=t", "/help", {
-      headers: { host: "localhost:3000" },
-    });
+    const received = carrying("auth_turn=t; auth_last_turn=t");
 
     expect(handedOn(received, await proxy(received)).has("cookie")).toBe(false);
   });
@@ -343,7 +348,7 @@ describe("proxy", () => {
       signsOut: true,
     },
   ])(
-    "$title の要求が載せる cookie から始めて、session cookie を先に並べる",
+    "$title の要求が載せる cookie から始めて、session cookie を乱数より先に並べる",
     async ({ cookie, signsOut }) => {
       const received = carrying(cookie);
       const headers = handedOn(received, await proxy(received));

@@ -277,7 +277,8 @@ const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_T
  *
  * @remarks
  * Next.js の `cookies()` は、書き換えた cookie を、要求に載っていた位置のまま応答へ並べます。乱数の cookie が
- * 要求に残っていると、session の cookie より先に返ることがあります。外せば、後から書く乱数は最後に並びます。
+ * 要求に残っていると、session の cookie より先に返ることがあります。外しておけば、認証の cookie の後に書いた
+ * 乱数は、その後に並びます。
  *
  * ほかの cookie は、値を読み直さずに文字のまま残します。
  *
