@@ -18,6 +18,8 @@ export function walk(
     slow?: boolean;
     first?: string;
     broken?: boolean;
+    /** 進めすぎが起きないと見込む列か。 */
+    isBlocked?: boolean;
   },
 ): Promise<{
   bad: string | null;

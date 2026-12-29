@@ -292,16 +292,31 @@ const ORDERS = {
   ],
 };
 
-/** 割り込んだ後の姿と、その次の「戻る」を確かめる。起こせていなければ `missed` を返す。 */
-async function afterCrossing(page, { how }, seen, slow) {
-  const { hit, isStale } = await page.evaluate(() => ({
+/**
+ * 割り込んだ後の姿と、その次の「戻る」を確かめる。起こせていなければ `missed` を返す。
+ *
+ * `isBlocked` は、進めすぎが起きないと見込む列である。起きていなければ、面が残らず、次の「戻る」が効くかを
+ * 同じように確かめる。進み直しが移動の後に出ていなければ、見たい場面になっていないので `missed` にする。
+ */
+async function afterCrossing(page, { how, isBlocked }, seen, slow) {
+  const { hit, isStale, isLate, undone } = await page.evaluate(() => ({
     hit: window.labCross?.hit === true,
+    undone: window.labCross?.undone ?? 0,
+    isLate: (() => {
+      const names = window.labTrail.map((line) => line.replace(/^\d+ /, ""));
+      const forward = names.lastIndexOf("go 1");
+      const moved = names.findLastIndex((line) => line.startsWith("pushState /"));
+      return moved >= 0 && forward > moved;
+    })(),
     isStale:
       history.state?.overlayHistory !== undefined &&
       history.state.overlayHistory.pair === sessionStorage.labMorePair &&
       !location.search.includes("first="),
   }));
-  if (!hit) return { missed: true };
+  if (isBlocked) {
+    if (undone > 0) return { bad: "進めすぎが起きた" };
+    if (!isLate) return { missed: true };
+  } else if (!hit) return { missed: true };
   const text = ({ url, screen, open }) => `${url} [${open.join("+")}] 画面 ${screen}`;
   const isMatched = ({ url, screen, open }) => screen === url.split("?")[0] && open.length === 0;
   if (!isMatched(seen)) return { bad: `割り込んだ後、URL と画面が合わない: ${text(seen)}` };
@@ -523,7 +538,10 @@ async function act(page, [name, arg, after], top, late) {
  * 1 本を流す。`given` があればその列を、無ければ乱数で `length` 手を流す。
  * 返す `bad` が `null` でなければ、最後の手で約束が破れている。
  */
-export async function walk(browser, { baseURL, api, random, given, length, slow, first, broken }) {
+export async function walk(
+  browser,
+  { baseURL, api, random, given, length, slow, first, broken, isBlocked },
+) {
   const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
   await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
   let page = await context.newPage();
@@ -711,7 +729,7 @@ export async function walk(browser, { baseURL, api, random, given, length, slow,
     const seen = await settled(page, slow, op[0] === "cross" ? 0 : op[2]);
     // 着く画面が 1 つに決まらないので、模型ではなく、許される並びと比べて終わる。
     if (op[0] === "cross") {
-      crossing = await afterCrossing(page, op[2], seen, slow);
+      crossing = await afterCrossing(page, { ...op[2], isBlocked }, seen, slow);
       trail = await page.evaluate(() => window.labTrail.slice(-80)).catch(() => []);
       bad = crossing.bad ?? null;
       break;

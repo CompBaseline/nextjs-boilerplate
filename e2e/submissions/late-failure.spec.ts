@@ -148,6 +148,19 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     expect(new Set(sent.map((submission) => JSON.stringify(submission))).size).toBe(1);
   });
 
+  test("戻って開いた確認を「やめる」で閉じ、また開ける（試しの枝だけの診断）", async ({ page }) => {
+    await settleAway(page, await leaveWhileSending(page));
+    await travel(page, 1, BULK_ISSUE_SCREEN.path);
+    await expect(failure(page)).toBeVisible();
+    await confirmation(page).getByRole("button", { name: "やめる", exact: true }).click();
+    await expect(confirmation(page)).toHaveCount(0);
+
+    await visibleButton(page, "内容を確認する").click();
+    await expect(confirmation(page)).toBeVisible();
+    await confirmation(page).getByRole("button", { name: "やめる", exact: true }).click();
+    await expect(confirmation(page)).toHaveCount(0);
+  });
+
   test("応答が届く前に戻ってくると、確認に失敗が出て、戻る 1 回で確認だけが閉じる", async ({
     page,
   }) => {

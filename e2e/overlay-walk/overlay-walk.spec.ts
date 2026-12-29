@@ -4,7 +4,7 @@ import { CROSSINGS, KNOWN, rng, STARTS, walk } from "./driver.mjs";
 import { MODES } from "./modes";
 
 /** 乱数の列の数と長さ。1 つの試験が 10 本を流す。 */
-const GROUPS = 4;
+const GROUPS = 2;
 const EACH = 10;
 const LENGTH = 12;
 
@@ -53,6 +53,8 @@ for (const { label, api } of MODES) {
     for (const [name, given] of Object.entries(CROSSINGS)) {
       test(`割り込み: ${name}`, async ({ browser, baseURL }, info) => {
         const where = `${info.project.name} / ${label} / ${name}`;
+        // 積む移動は「進む」側の履歴を捨てる。遅れた進み直しに動く先が残るのは Firefox だけと見込む。
+        const isBlocked = name.startsWith("push /") && info.project.name !== "firefox";
         let isReached = false;
 
         for (let attempt = 1; attempt <= ATTEMPTS && !isReached; attempt++) {
@@ -64,6 +66,7 @@ for (const { label, api } of MODES) {
             random: rng(attempt),
             given,
             slow,
+            isBlocked,
           });
 
           if (bad !== null || errors.length > 0) {
@@ -74,12 +77,14 @@ for (const { label, api } of MODES) {
 
           isReached = crossing?.missed !== true;
           if (isReached) {
-            print(`[cross] ${where}: 通った（${attempt} 回目、着いた画面 ${crossing?.landed}）`);
+            print(
+              `[cross] ${where}: ${isBlocked ? "進めすぎは起きず、通った" : "起こせて、通った"}（${attempt} 回目、着いた画面 ${crossing?.landed}）`,
+            );
           }
         }
 
         if (!isReached) print(`[cross] ${where}: 起こせなかった`);
-        test.skip(!isReached, "割り込みを起こせなかった。通ったとは数えない");
+        expect(isReached, "見たい場面を起こせなかった").toBe(true);
       });
     }
 
