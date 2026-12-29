@@ -16,6 +16,8 @@ import {
   visit,
 } from "yaml";
 
+import { refusedAt } from "./yaml-source.js";
+
 /** あるキーに書かれた値 1 つ。 */
 export type YamlValue = {
   /** キーのある行（1 始まり）。 */
@@ -32,9 +34,6 @@ export type YamlValue = {
 
 /** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
 const MERGE_SPELLING = "<<";
-
-const TAG_ADVICE =
-  "YAML のタグを外してください。<< は、外すと取り込みになります。名前なら、引用符で囲んでください";
 
 /**
  * ノードが始まる行を返す。
@@ -143,8 +142,8 @@ type Found = {
  * YAML として読めなければ、その位置を値の読めない 1 件として返します。0 件に寄せると、壊れた定義が
  * 「参照なし」として通ります。文字列でない値も、読めない値として返します。
  *
- * タグの付いた値、キー、並び、マッピングが 1 つでもあれば、その位置を同じように返します。タグの
- * 意味は読み手によって分かれ、名前や値を取り違えると、参照を見落とすためです。
+ * 読み手によって読み方が分かれる書き方（{@link refusedAt}）が 1 つでもあれば、その位置を同じように
+ * 返します。使う側と読み違えると、参照を見落とすためです。
  *
  * alias と `<<` は、使われた場所でたどります。見ない場所に置かれた定義も、外から取り込まれれば
  * 参照になるためです。`<<` の優先順位は見ず、上書きされて使われない値も返します。優先順位を
@@ -231,30 +230,9 @@ function readYaml(source: string): {
     doc,
     lineCounter,
     broken:
-      parseError === undefined ? (taggedAt(doc) ?? unusableAt(doc)) : { offset: parseError.pos[0] },
+      refusedAt(source) ??
+      (parseError === undefined ? unusableAt(doc) : { offset: parseError.pos[0] }),
   };
-}
-
-/**
- * タグの付いた最初の所を返す。
- *
- * @param doc - 読んだ文書
- * @returns タグの付いた所と、直し方。無ければ `undefined`
- */
-function taggedAt(doc: Document): Broken | undefined {
-  let tagged: Broken | undefined;
-
-  visit(doc, {
-    Node: (_, node) => {
-      if (isAlias(node) || node.tag === undefined) return undefined;
-
-      tagged = { offset: offsetOfNode(node), advice: TAG_ADVICE };
-
-      return visit.BREAK;
-    },
-  });
-
-  return tagged;
 }
 
 /**

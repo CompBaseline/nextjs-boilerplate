@@ -237,32 +237,17 @@ describe("yamlValues", () => {
   });
 
   it.each([
-    ["キー", "!!str uses: y"],
-    ["引用符の付いたキー", '!a "uses": y'],
-    ["値", "uses: !!str y"],
-    ["空の値", "uses: !!null"],
-    ["参照でない値", "with: { b: !reset c }"],
-    ["読まれない項目の値", "x-a: !a b"],
-    ["並び", "steps: !!seq [{ uses: y }]"],
-    ["中身の読み方を変える並び", "steps: !!omap [{ uses: y }]"],
-    ["並びの要素", "steps: [! y]"],
-    ["マッピング", "a: !override { uses: y }"],
-    ["宣言した短縮形の値", "uses: !e!str y"],
-    ["省かずに書いた値", "uses: !<tag:yaml.org,2002:str> y"],
-    ["<<", "!!merge <<: { uses: y }"],
-    ["取り込めない値を持つ <<", "! <<: y"],
-    ["引用符の付いた <<", "!!str '<<': { uses: y }"],
-  ])("タグの付いた%sがあれば、直し方を添えて、値の読めない 1 件として返す", (_, tagged) => {
-    const source = `%TAG !e! tag:yaml.org,2002:\n---\nuses: x\nb:\n  ${tagged}\n`;
+    ["タグ", "uses: x\nb: !a c\n", "タグを外して"],
+    ["見えない文字", "uses: x\n# \u0085\n", "U+0085"],
+  ])("%sがあれば、直し方を添えて、値の読めない 1 件として返す", (_, source, advice) => {
+    expect(yamlValues(source, USES)).toMatchObject([
+      { advice: expect.stringContaining(advice), line: 2, misplaced: false, value: undefined },
+    ]);
+  });
 
-    expect(yamlValues(source, USES)).toEqual([
-      {
-        advice: expect.stringMatching(/タグを外してください.*取り込みになります/),
-        line: 5,
-        misplaced: false,
-        offset: expect.any(Number),
-        value: undefined,
-      },
+  it("構文の誤りより、読み方が分かれる書き方を先に挙げる", () => {
+    expect(yamlValues("a: [\nb: !c d\n", USES)).toMatchObject([
+      { advice: expect.stringContaining("タグを外して"), line: 2 },
     ]);
   });
 
