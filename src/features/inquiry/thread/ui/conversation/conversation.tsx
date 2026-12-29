@@ -138,9 +138,9 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
       setBodyError(parsed.ok ? null : parsed.bodyError);
       if (!parsed.ok) return;
 
-      await sendHeld([[INQUIRY_BODY_FIELD, parsed.body]], () =>
-        addSending({ id: newUuid(), body: parsed.body }),
-      );
+      await sendHeld([[INQUIRY_BODY_FIELD, parsed.body]], {
+        onAccepted: () => addSending({ id: newUuid(), body: parsed.body }),
+      });
     },
     [addSending, isBlocked, sendHeld],
   );

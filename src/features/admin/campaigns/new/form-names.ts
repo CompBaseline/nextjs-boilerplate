@@ -31,3 +31,9 @@ export const CAMPAIGN_FORM_NAMES = {
 
 /** 確認を通ったときに {@link CAMPAIGN_FORM_NAMES.confirmed} へ載せる値。 */
 export const CAMPAIGN_CONFIRMED_VALUE = "true";
+
+/** 選んだ商品の名前を載せる項目。送り直す画面が名前を見せるためだけに載せ、送信先は読まない。 */
+export const CAMPAIGN_PRODUCT_NAME_FIELD = "scopeProductName";
+
+/** 送信を預けるときの、操作の名前。 */
+export const CAMPAIGN_DEFINE_OPERATION = "campaign-define";

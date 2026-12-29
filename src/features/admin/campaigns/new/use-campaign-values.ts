@@ -9,7 +9,7 @@ import { EMPTY_CAMPAIGN_OWN_VALUES, submissionOf, toCampaignDraft } from "./camp
 import type { CampaignOwnField } from "./form-state";
 
 /** 画面が持つ入力の状態と、その操作。 */
-export type CampaignFormValues = Omit<CouponFormValues<CampaignOwnField>, "reset">;
+export type CampaignFormValues = CouponFormValues<CampaignOwnField>;
 
 /**
  * 打たれている値を、日時を瞬間へ確定させてからキャンペーンの判定に掛ける。

@@ -104,6 +104,14 @@ export type HeldDeliver<T, TField extends string> = (
   delivery: HeldDelivery,
 ) => Promise<HeldReply<T, TField>>;
 
+/** 送る操作の途中で呼ぶ合図。 */
+export type HeldSendSignals = {
+  /** 送信を受け付けた。その場で呼ぶ。 */
+  readonly onAccepted?: () => void;
+  /** この送信が成立したことを、いまの画面が出した。画面を離れていれば呼ばない。 */
+  readonly onCompleted?: () => void;
+};
+
 /** 画面 1 つと、預けた送信のあいだを取り持つ物。 */
 export type HeldDesk<T, TField extends string> = {
   readonly appear: () => Promise<void>;
@@ -116,7 +124,7 @@ export type HeldDesk<T, TField extends string> = {
     content: HeldContent,
     revision: number,
     deliver: HeldDeliver<T, TField>,
-    onAccepted?: () => void,
+    signals?: HeldSendSignals,
   ) => Promise<void>;
   readonly recheck: (revision: number) => Promise<void>;
   readonly revise: (revision: number) => Promise<void>;
@@ -150,6 +158,8 @@ export function createHeldDesk<T, TField extends string>({
   let sealed: HeldValue | null = null;
   let deliver: HeldDeliver<T, TField> | null = null;
   let requests = new AbortController();
+  let shownSeal: string | null = null;
+  let onCompleted: HeldSendSignals["onCompleted"];
 
   function readStored(): { readonly held: StoredHeld; readonly text: string | null } {
     const reading = ports.readItem(heldKey);
@@ -252,8 +262,10 @@ export function createHeldDesk<T, TField extends string>({
         return null;
       case "show-completed":
         heldLedger.tell(heldKey, action.seal);
-        if (answer?.seal === action.seal) show({ state: answer.state });
-        else show({ earlierCompletions: view.earlierCompletions + 1 });
+        if (answer?.seal === action.seal) {
+          shownSeal = action.seal;
+          show({ state: answer.state });
+        } else show({ earlierCompletions: view.earlierCompletions + 1 });
         return null;
       case "tell-completed":
         heldLedger.tell(heldKey, action.seal);
@@ -418,7 +430,9 @@ export function createHeldDesk<T, TField extends string>({
       case "expired":
         return answer("expired-unsent", failedActionState({ formError: EXPIRED_MESSAGE }));
       case "success":
-        return answer("completed", reply);
+        await answer("completed", reply);
+        if (shownSeal === seal) onCompleted?.();
+        return;
       default:
         return answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
     }
@@ -444,19 +458,20 @@ export function createHeldDesk<T, TField extends string>({
     sweep: async (key) => {
       if (key === heldKey) await dispatch({ type: "swept" });
     },
-    send: async (next, revision, nextDeliver, onAccepted) => {
+    send: async (next, revision, nextDeliver, signals = {}) => {
       const isBeforeAppearing = revision === 0;
       if (!hasAppeared) void appear();
       if (isBeforeAppearing && screen.phase !== "clear") return;
       if (screen.phase === "clear") content = next;
       deliver = nextDeliver;
+      onCompleted = signals.onCompleted;
 
       const isIdle = !isBusy(screen);
       const sending = dispatch({
         type: "press-send",
         revision: isBeforeAppearing ? screen.revision : revision,
       });
-      if (isIdle && isBusy(screen)) onAccepted?.();
+      if (isIdle && isBusy(screen)) signals.onAccepted?.();
 
       await sending;
     },

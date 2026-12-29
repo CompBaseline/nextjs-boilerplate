@@ -22,15 +22,21 @@ export type HeldReply<T, TField extends string = string> =
   | ActionState<T, TField>
   | { readonly status: "expired" };
 
+export function formDataOf(content: HeldContent): FormData {
+  const formData = new FormData();
+  for (const [name, value] of content) {
+    for (const item of typeof value === "string" ? [value] : value) formData.append(name, item);
+  }
+
+  return formData;
+}
+
 export function toHeldFormData(
   { key, content, seal }: HeldDelivery,
   viewer: string,
   outside: Readonly<Record<string, string>> = {},
 ): FormData {
-  const formData = new FormData();
-  for (const [name, value] of content) {
-    for (const item of typeof value === "string" ? [value] : value) formData.append(name, item);
-  }
+  const formData = formDataOf(content);
   for (const [name, value] of Object.entries(outside)) formData.set(name, value);
   formData.set(VIEWER_FIELD, viewer);
   formData.set(IDEMPOTENCY_KEY_FIELD, key);

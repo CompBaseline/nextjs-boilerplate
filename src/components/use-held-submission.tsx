@@ -22,6 +22,7 @@ import {
   type HeldDeliver,
   type HeldFill,
   type HeldPorts,
+  type HeldSendSignals,
   type HeldView,
 } from "./held-desk";
 
@@ -87,8 +88,8 @@ export type HeldSubmission<T, TField extends string> = {
   readonly fill: HeldFill | null;
   /** 前に送った物が成立していたと分かった回数。 */
   readonly earlierCompletions: number;
-  /** 送る。`onAccepted` は、受け付けたときだけ、その場で呼ぶ。終わるまで解決しない。 */
-  readonly send: (content: HeldContent, onAccepted?: () => void) => Promise<void>;
+  /** 送る。終わるまで解決しない。 */
+  readonly send: (content: HeldContent, signals?: HeldSendSignals) => Promise<void>;
   readonly recheck: () => void;
   readonly revise: () => void;
 };
@@ -157,7 +158,7 @@ export function useHeldSubmission<T, TField extends string = string>({
     fill,
     earlierCompletions,
     send: useCallback(
-      (content, onAccepted) => desk.send(content, revision, deliver, onAccepted),
+      (content, signals) => desk.send(content, revision, deliver, signals),
       [deliver, desk, revision],
     ),
     recheck: useCallback(() => void desk.recheck(revision), [desk, revision]),

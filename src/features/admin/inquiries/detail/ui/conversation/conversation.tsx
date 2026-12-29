@@ -111,9 +111,9 @@ export function AdminInquiryConversation({
       setBodyError(parsed.ok ? null : parsed.bodyError);
       if (!parsed.ok) return;
 
-      await sendHeld([[REPLY_BODY_FIELD, parsed.body]], () =>
-        addSending({ id: newUuid(), body: parsed.body }),
-      );
+      await sendHeld([[REPLY_BODY_FIELD, parsed.body]], {
+        onAccepted: () => addSending({ id: newUuid(), body: parsed.body }),
+      });
     },
     [addSending, isBlocked, sendHeld],
   );
