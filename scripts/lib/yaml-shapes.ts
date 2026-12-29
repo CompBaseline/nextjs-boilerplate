@@ -36,6 +36,14 @@ export type YamlVerdict =
 export type YamlLeaf = (entry: YamlEntry) => YamlVerdict;
 
 /**
+ * マッピング全体の読み方。項目の組み合わせで決まる場所にだけ使う。
+ *
+ * 渡るのは、直下に書かれたキーと、その値。値は、文字列として読めなければ `undefined`。取り込む `<<` も
+ * キーとして渡り、取り込まれる側の項目は渡らない。
+ */
+export type YamlMappingLeaf = (values: ReadonlyMap<string, string | undefined>) => YamlVerdict;
+
+/**
  * YAML の、ある場所に置かれるものの形。並びの中身は、並びと同じ形として読む。
  *
  * マッピングの形の `scalar` は、マッピングの代わりに 1 つの値が書かれたときの読み方。無ければ、値は
@@ -49,6 +57,8 @@ export type YamlShape =
       /** 項目ごとの中身の形。`null` の中に参照は無い。書かれていない項目は、参照があるかを決められない。 */
       readonly keys: ReadonlyMap<string, YamlShape | null>;
       readonly scalar: YamlLeaf | undefined;
+      /** マッピング全体の読み方。無ければ、項目ごとにだけ読む。 */
+      readonly mapping: YamlMappingLeaf | undefined;
     }
   | {
       /** 直下のキーが、利用者の付けた名前である。 */
@@ -66,13 +76,15 @@ export const HARMLESS: YamlVerdict = { kind: "harmless" };
  *
  * @param keys - 項目ごとの中身の形。`null` の中に参照は無い
  * @param scalar - マッピングの代わりに 1 つの値が書かれたときの読み方
+ * @param mapping - マッピング全体の読み方。項目ごとの読み方に足して使う
  * @returns 形
  */
 export function keysOf(
   keys: Readonly<Record<string, YamlShape | null>>,
   scalar?: YamlLeaf,
+  mapping?: YamlMappingLeaf,
 ): YamlShape {
-  return { kind: "keys", keys: new Map(Object.entries(keys)), scalar };
+  return { kind: "keys", keys: new Map(Object.entries(keys)), scalar, mapping };
 }
 
 /**

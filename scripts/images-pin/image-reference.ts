@@ -4,13 +4,21 @@
 // 対象は compose の `image:`、Dockerfile の `FROM`、workflow / composite action の
 // `uses: docker://`。いずれも「接頭辞・参照・接尾辞」の 3 つに割れるため、書き換えは同じ
 // 関数で扱える。
+import path from "node:path";
+
 import { actionDefinitions } from "../lib/action-definitions.js";
 import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_NOTATION, USES_QUERY } from "../lib/uses-places.js";
 import { misplacedAdvice, type ReferenceNotation, readReferences } from "../lib/yaml-references.js";
 import { type YamlValue, yamlValues } from "../lib/yaml-values.js";
-import { COMPOSE_QUERY, IMAGE_NOTATION } from "./compose-places.js";
+import {
+  CONTEXT_NOTATION,
+  CONTEXT_SCHEME,
+  composeQuery,
+  IMAGE_NOTATION,
+  type ScannedFiles,
+} from "./compose-places.js";
 import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
@@ -69,6 +77,15 @@ export type UnparsedReference = {
  */
 export function composeImagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
+}
+
+/**
+ * compose の `additional_contexts` の `<名前>: docker-image://<ref>` 行を捕まえるパターンを作る。
+ *
+ * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
+ */
+export function composeContextPattern(): RegExp {
+  return /^([ \t]+[\w./@:-]+:[ \t]+docker-image:\/\/)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
 
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
@@ -187,9 +204,17 @@ export function targetFiles(root: string): PinTarget[] {
     .filter(isComposeName)
     .map((name) => top.child(name));
 
+  const dockerfiles = dockerfilePlaces(top.child(DOCKER_DIR));
+
   return [
-    ...filesOf(compose, readCompose),
-    ...filesOf(dockerfilePlaces(top.child(DOCKER_DIR)), readDockerfile),
+    ...filesOf(
+      compose,
+      composeReader({
+        isDockerfile: isOneOf(root, dockerfiles),
+        isCompose: isOneOf(root, compose),
+      }),
+    ),
+    ...filesOf(dockerfiles, readDockerfile),
     ...filesOf(actionDefinitions(root), readWorkflow),
   ].sort((a, b) => a.file.place.localeCompare(b.file.place));
 }
@@ -244,18 +269,16 @@ export function unparsedReferences(data: string, target: PinTarget): UnparsedRef
 }
 
 /**
- * compose の `image` を読む。
+ * compose の読み方を組む。
  *
- * @param data - compose の内容
- * @returns 読んだ参照
+ * @param files - 固定の検査が見るファイルの見分け方
+ * @returns 内容から参照を読む関数
  */
-function readCompose(data: string): PinReading {
-  return readYamlReferences(
-    data,
-    COMPOSE_NOTATIONS,
-    yamlValues(data, COMPOSE_QUERY),
-    MISPLACED_IMAGE,
-  );
+function composeReader(files: ScannedFiles): PinTarget["read"] {
+  const query = composeQuery(files);
+
+  return (data) =>
+    readYamlReferences(data, COMPOSE_NOTATIONS, yamlValues(data, query), MISPLACED_IMAGE);
 }
 
 /**
@@ -286,13 +309,18 @@ function notationOf(name: string, pattern: () => RegExp, scheme: string): Refere
     pattern,
     textOf: (match) => {
       const reference = groupAt(match, 2);
+      // 変数は、展開した後の名前も tag も分からない。
+      const isFixed = parseRef(reference) !== null && !reference.includes("$");
 
-      return parseRef(reference) === null ? undefined : `${scheme}${reference}`;
+      return isFixed ? `${scheme}${reference}` : undefined;
     },
   };
 }
 
-const COMPOSE_NOTATIONS = [notationOf(IMAGE_NOTATION, composeImagePattern, "")];
+const COMPOSE_NOTATIONS = [
+  notationOf(IMAGE_NOTATION, composeImagePattern, ""),
+  notationOf(CONTEXT_NOTATION, composeContextPattern, CONTEXT_SCHEME),
+];
 const WORKFLOW_NOTATIONS = [notationOf(USES_NOTATION, usesDockerPattern, DOCKER_SCHEME)];
 
 const MISPLACED_IMAGE = misplacedAdvice("image", "scripts/images-pin/compose-places.ts");
@@ -357,6 +385,21 @@ function isComposeName(name: string): boolean {
  */
 function filesOf(places: readonly ContainedPath[], read: PinTarget["read"]): PinTarget[] {
   return places.filter(({ kind }) => kind === "file").map((file) => ({ file, read }));
+}
+
+/**
+ * リポジトリのルートからのパスが、並べたファイルのどれかを指すかを見分ける関数を作る。
+ *
+ * @param root - リポジトリのルート
+ * @param places - 確かめたパス
+ * @returns 見分ける関数。受け取るのは `/` 区切りのパス
+ */
+function isOneOf(root: string, places: readonly ContainedPath[]): (place: string) => boolean {
+  const known = new Set(
+    places.filter(({ kind }) => kind === "file").map(({ place }) => path.relative(root, place)),
+  );
+
+  return (place) => !place.includes("$") && known.has(place);
 }
 
 /**

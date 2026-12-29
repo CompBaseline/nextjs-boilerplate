@@ -14,6 +14,7 @@ import {
   parseDocument,
   Scalar,
   visit,
+  type YAMLMap,
 } from "yaml";
 
 import {
@@ -21,7 +22,6 @@ import {
   isLeaf,
   isNames,
   shapeUnder,
-  type YamlLeaf,
   type YamlShape,
   type YamlVerdict,
 } from "./yaml-shapes.js";
@@ -203,7 +203,7 @@ function foundIn(doc: Document, query: YamlQuery): Found[] {
     if (shapes.has(shape)) continue;
 
     seen.set(node, shapes.add(shape));
-    found.push(...usesIn(entriesOf(doc, { node, shape }), { node, shape }, query.key));
+    found.push(...usesIn(doc, { node, shape }, query.key));
     places.push(...placesUnder(doc, { node, shape }, query));
   }
 
@@ -308,24 +308,56 @@ function entriesOf(doc: Document, { node, shape }: Place): Entry[] {
 /**
  * 書かれたものを、場所の形に沿って読む。
  *
- * @param entries - 直下に書かれたもの
- * @param place - それが置かれた場所
+ * @param doc - node を持つ定義
+ * @param place - 見る場所
  * @param key - 知らない場所に書かれていれば、決められないと示すキー
  * @returns 読んだもの
  */
-function usesIn(entries: readonly Entry[], place: Place, key: string): Found[] {
+function usesIn(doc: Document, place: Place, key: string): Found[] {
   // 値の場所に並びが書かれていれば、並びのまま 1 件と数えてある。
   if (isSeq(place.node) && isLeaf(place.shape)) return [];
 
-  return entries.map((entry) => ({
+  return entriesOf(doc, place).map((entry) => ({
     key: entry.key,
     value: entry.value,
-    use: useOf(entry, isNames(place.shape), key),
+    use: verdictOn(doc, entry) ?? verdictByName(entry, isNames(place.shape), key),
   }));
 }
 
 /**
- * 書かれたもの 1 つの読み方を決める。
+ * 場所の形が決めた読み方で読む。
+ *
+ * @param doc - node を持つ定義
+ * @param entry - 書かれたもの
+ * @returns 読み方。その場所に決まった読み方が無ければ `undefined`
+ */
+function verdictOn(doc: Document, { name, value, shape }: Entry): YamlVerdict | undefined {
+  if (shape === null) return undefined;
+  if (isLeaf(shape)) return shape({ name, value: textOf(value), plain: plainOf(value) });
+  if (isMap(value)) return shape.kind === "keys" ? shape.mapping?.(textsIn(doc, value)) : undefined;
+  if (!isScalar(value) || value.value === null) return undefined;
+
+  return shape.scalar?.({ name, value: textOf(value), plain: plainOf(value) });
+}
+
+/**
+ * マッピングの直下のキーと値を、文字列で並べる。
+ *
+ * @param doc - node を持つ定義
+ * @param node - マッピング
+ * @returns キーと、文字列として読んだ値。`<<` は取り込まずに、そのままキーとする
+ */
+function textsIn(doc: Document, node: YAMLMap): ReadonlyMap<string, string | undefined> {
+  return new Map(
+    node.items.map(({ key, value }) => [
+      keyName(resolveAlias(doc, key)),
+      textOf(resolveAlias(doc, value)),
+    ]),
+  );
+}
+
+/**
+ * 決まった読み方の無い場所に書かれたものを、キーの名前から読む。
  *
  * @remarks
  * 読むところの無いものも、参照ではないと答えます。同じものが参照の場所でも使われていれば、
@@ -336,27 +368,10 @@ function usesIn(entries: readonly Entry[], place: Place, key: string): Found[] {
  * @param key - 知らない場所に書かれていれば、決められないと示すキー
  * @returns 読み方
  */
-function useOf({ name, value, shape }: Entry, isNamed: boolean, key: string): Use {
-  const leaf = leafFor(shape, value);
-
-  if (leaf !== undefined) return leaf({ name, value: textOf(value), plain: plainOf(value) });
+function verdictByName({ name, value, shape }: Entry, isNamed: boolean, key: string): Use {
   if (shape === null || name !== key) return HARMLESS;
 
   return isNamed && isCollection(value) ? HARMLESS : UNDECIDED;
-}
-
-/**
- * 値の読み方を、場所の形から取り出す。
- *
- * @param shape - 値の置かれた場所の形
- * @param value - 値の node
- * @returns 読み方。その場所の値を読まないなら `undefined`
- */
-function leafFor(shape: YamlShape | null, value: unknown): YamlLeaf | undefined {
-  if (shape === null) return undefined;
-  if (isLeaf(shape)) return shape;
-
-  return isScalar(value) && value.value !== null ? shape.scalar : undefined;
 }
 
 /**

@@ -25,13 +25,15 @@ describe("keysOf", () => {
   // ----- 正常系 -----
   it("項目ごとの形を引けるようにする", () => {
     const child = keysOf({});
+    const mapping = () => HARMLESS;
 
-    expect(keysOf({ a: child, b: null }, LEAF)).toEqual({
+    expect(keysOf({ a: child, b: null }, LEAF, mapping)).toEqual({
       kind: "keys",
       keys: new Map([
         ["a", child],
         ["b", null],
       ]),
+      mapping,
       scalar: LEAF,
     });
   });

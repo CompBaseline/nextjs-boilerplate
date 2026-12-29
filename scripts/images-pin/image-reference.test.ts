@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ContainedPath } from "../lib/contained-path";
 import {
   collectRefs,
+  composeContextPattern,
   composeImagePattern,
   type PinTarget,
   parseRef,
@@ -286,6 +287,28 @@ describe("composeImagePattern", () => {
   });
 });
 
+describe("composeContextPattern", () => {
+  // ----- 正常系 -----
+  it.each(["base", "image", "alpine:3.24", "ghcr.io/a/b"])(
+    "名前が %s の行を、接頭辞・参照・接尾辞へ割る",
+    (name) => {
+      const line = `        ${name}: docker-image://alpine:3.24 # 補助\n`;
+      const [match] = line.matchAll(composeContextPattern());
+
+      expect(match?.slice(1, 4)).toEqual([
+        `        ${name}: docker-image://`,
+        "alpine:3.24",
+        " # 補助",
+      ]);
+    },
+  );
+
+  // ----- 異常系 -----
+  it.each(["'docker-image://a:1'", "service:a", "../a"])("値が %s の行に一致しない", (value) => {
+    expect([...`  a: ${value}\n`.matchAll(composeContextPattern())]).toEqual([]);
+  });
+});
+
 describe("usesDockerPattern", () => {
   // ----- 正常系 -----
   it("uses: docker:// 行を接頭辞・参照・接尾辞へ割る", () => {
@@ -422,6 +445,35 @@ describe("collectRefs", () => {
 
     expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: この場所の ${key} は`);
     expect(() => collectRefs(targetFiles(root))).toThrow(list);
+  });
+
+  it("compose の additional_contexts のイメージを集める", () => {
+    write("docker/a/Dockerfile", "");
+    write(
+      "docker-compose.dev-tools.yml",
+      "services:\n  a:\n    build:\n      context: docker/a\n      dockerfile: Dockerfile\n      additional_contexts:\n        b: docker-image://alpine:3.24\n",
+    );
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24"]);
+  });
+
+  it("compose の build が、置かれていない Dockerfile を指していれば、直し方を添えて落とす", () => {
+    mkdirSync(join(root, "docker/a"), { recursive: true });
+    const file = write(
+      "docker-compose.dev-tools.yml",
+      "services:\n  a:\n    build:\n      context: docker/a\n      dockerfile: Dockerfile\n",
+    );
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(
+      `${file}:3: build には context と dockerfile を両方書き`,
+    );
+  });
+
+  it("名前に変数の印を含むファイルを指していても、同じファイルとはみなさない", () => {
+    write("docker-compose.$A.yml", "");
+    write("docker-compose.dev-tools.yml", "include:\n  - docker-compose.$A.yml\n");
+
+    expect(() => collectRefs(targetFiles(root))).toThrow("検査の場所の中に置いてください");
   });
 
   it("タグを持つ定義を、直し方を添えて落とす", () => {
@@ -587,6 +639,12 @@ describe("unparsedReferences", () => {
     write("docker-compose.dev-tools.yml", "");
 
     expect(unparsedLines("services:\n  a:\n    image: alpine:3.24  \n", target())).toEqual([]);
+  });
+
+  it("変数を含む compose の image を取りこぼしとして報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  a:\n    image: alpine:$TAG\n", target())).toEqual([3]);
   });
 
   it("単一引用符で書かれた compose の image を取りこぼしとして報告する", () => {

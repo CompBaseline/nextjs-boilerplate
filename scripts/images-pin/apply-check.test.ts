@@ -279,9 +279,13 @@ describe("applyPins", () => {
   });
 
   it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {
+    const BOTH = "jobs:\n  a:\n";
+    const BUILD =
+      "    build:\n      context: .\n      dockerfile: docker/a/Dockerfile\n      additional_contexts:\n";
+    write("docker/a/Dockerfile", "");
     write(
       ".github/workflows/test.yaml",
-      "jobs:\n  a:\n    uses: docker://alpine:3.24\n    image: nginx:1.31\n",
+      `${BOTH}    uses: docker://alpine:3.24\n${BUILD}        b: docker-image://nginx:1.31\n`,
     );
     symlinkSync(".github/workflows/test.yaml", join(root, COMPOSE));
 
@@ -296,7 +300,7 @@ describe("applyPins", () => {
     );
 
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(
-      `jobs:\n  a:\n    uses: docker://alpine:3.24@${DIGEST}\n    image: nginx:1.31@${OTHER_DIGEST}\n`,
+      `${BOTH}    uses: docker://alpine:3.24@${DIGEST}\n${BUILD}        b: docker-image://nginx:1.31@${OTHER_DIGEST}\n`,
     );
   });
 
@@ -310,6 +314,18 @@ describe("applyPins", () => {
     expect(report.unparsed).toEqual([expect.stringContaining(`${COMPOSE}:3（見えない文字 U+2028`)]);
     expect(report.updated).toEqual([]);
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(source);
+  });
+
+  it("書いてはいけない項目があれば、直し方を添えて報告し、1 ファイルも書き換えない", () => {
+    const refused = `${UNPINNED}    build: docker/a\n`;
+    write(COMPOSE, refused);
+    write("docker-compose.docs.yaml", "services:\n  b:\n    image: alpine:3.24\n");
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(report.unparsed).toEqual([expect.stringContaining("context と dockerfile を両方書き")]);
+    expect(report.updated).toEqual([]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(refused);
   });
 
   it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {

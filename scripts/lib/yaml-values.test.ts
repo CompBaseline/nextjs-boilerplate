@@ -114,6 +114,28 @@ describe("yamlValues", () => {
     expect(yamlValues(source, query)).toEqual([]);
   });
 
+  it("マッピング全体の読み方へ、直下のキーと文字列の値を渡す", () => {
+    const seen: [string, string | undefined][][] = [];
+    const root = keysOf({
+      a: keysOf({ d: REFERENCE }, undefined, (values) => {
+        seen.push([...values]);
+
+        return HARMLESS;
+      }),
+    });
+
+    expect(
+      yamlValues("x-a: &x x\na: { b: *x, c: 1, <<: { d: y } }\n", { ...USES, root }),
+    ).toMatchObject([{ line: 2, misplaced: false, value: "y" }]);
+    expect(seen).toEqual([
+      [
+        ["b", "x"],
+        ["c", undefined],
+        ["<<", undefined],
+      ],
+    ]);
+  });
+
   it("参照でないと決まった場所のものは、集めるキーと同じ名前でも返さない", () => {
     expect(yamlValues("uses: x\n", { ...USES, root: namesOf(() => HARMLESS) })).toEqual([]);
   });
@@ -246,6 +268,14 @@ describe("yamlValues", () => {
 
     expect(yamlValues("a: x\n", query)).toMatchObject([
       { advice: "外す", line: 1, misplaced: false, notation: undefined, value: undefined },
+    ]);
+  });
+
+  it("マッピング全体が書いてはいけない形なら、直し方を添えて返す", () => {
+    const root = keysOf({ a: keysOf({}, undefined, refusedWith("外す")) });
+
+    expect(yamlValues("a:\n  b: x\n", { ...USES, root })).toMatchObject([
+      { advice: "外す", line: 1, value: undefined },
     ]);
   });
 
