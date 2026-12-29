@@ -521,6 +521,31 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   await expectScreen(page, ORIGIN);
 });
 
+test("画面が自分で URL に条件を書いた後に、横に並ぶ導線でいま居る画面を開き直しても、履歴は増えない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto(ORIGIN.path);
+  await visit(page, MYPAGE);
+  await page.evaluate(() => {
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?first=48`);
+  });
+  await expect(page).toHaveURL(`${MYPAGE.path}?first=48`);
+  const length = await page.evaluate(() => window.history.length);
+
+  await untilRouterWrites(page, () =>
+    page
+      .getByRole("navigation", { name: "主要な導線" })
+      .getByRole("link", { name: MYPAGE.title })
+      .click(),
+  );
+
+  await expect(page).toHaveURL(MYPAGE.path);
+  expect(await page.evaluate(() => window.history.length)).toBe(length);
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
 test("カートの引き出しでいま開いている商品の名前を押すと、引き出しが閉じて先頭に戻る", async ({
   page,
 }) => {
