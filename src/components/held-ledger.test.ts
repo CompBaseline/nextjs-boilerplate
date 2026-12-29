@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { heldLedger } from "./held-ledger";
 
@@ -20,24 +20,6 @@ describe("heldLedger", () => {
     heldLedger.tell("ledger-told");
 
     expect(heldLedger.isTold("ledger-told")).toBe(true);
-  });
-
-  it("成立は、同じ保存キーで受けている、渡した側のほかへだけ渡す", () => {
-    const [sender, same, other, stopped] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
-    heldLedger.startReceiving("ledger-key", sender);
-    heldLedger.startReceiving("ledger-key", same);
-    heldLedger.startReceiving("ledger-key-2", other);
-    heldLedger.startReceiving("ledger-key", stopped);
-    heldLedger.stopReceiving(stopped);
-    onTestFinished(() => {
-      for (const receive of [sender, same, other]) heldLedger.stopReceiving(receive);
-    });
-    const completion = { seal: "ledger-passed", round: 1, pair: "pair" };
-
-    heldLedger.passOn("ledger-key", completion, sender);
-
-    expect(same).toHaveBeenCalledExactlyOnceWith(completion);
-    for (const receive of [sender, other, stopped]) expect(receive).not.toHaveBeenCalled();
   });
 
   it("順番は、取られた保存キーだけ空きが無くなり、返すと空く", () => {

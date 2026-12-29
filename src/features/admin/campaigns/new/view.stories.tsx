@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { type ComponentProps, useEffect, useState } from "react";
-import { expect, fireEvent, fn, mocked, userEvent, waitFor, within } from "storybook/test";
+import { fireEvent, fn, mocked, userEvent, within } from "storybook/test";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Breadcrumb,
@@ -453,43 +452,4 @@ export const Restored: Story = {
 export const EarlierCompleted: Story = {
   decorators: [withSettled],
   globals: { viewport: { value: "desktop", isRotated: false } },
-};
-
-const late: { settle?: () => void; reopen?: () => void } = {};
-
-/** 作り直せる画面。`late.reopen` を呼ぶと、離れて開き直したときと同じく、新しい画面になる。 */
-function Reopenable(props: ComponentProps<typeof AdminCampaignCreateView>) {
-  const [visit, setVisit] = useState(0);
-
-  useEffect(() => {
-    late.reopen = () => setVisit((count) => count + 1);
-  }, []);
-
-  return <AdminCampaignCreateView key={visit} {...props} />;
-}
-
-/** 答えを待つうちに離れ、開き直した画面に、前の定義の成立が届いた状態。欄を空にして知らせる。 */
-export const LateCompletion: Story = {
-  args: {
-    createAction: fn<CreateCampaignAction>(),
-  },
-  beforeEach: ({ args }) => {
-    const answer = Promise.withResolvers<CreateCampaignState>();
-    late.settle = () => answer.resolve(succeededActionState(undefined));
-    mocked(args.createAction).mockReturnValue(answer.promise);
-
-    return () => late.settle?.();
-  },
-  render: (args) => <Reopenable {...args} />,
-  globals: { viewport: { value: "desktop", isRotated: false } },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await openConfirmation(canvasElement);
-    await submitCampaign();
-    await waitFor(() => expect(args.createAction).toHaveBeenCalled());
-    late.reopen?.();
-    await canvas.findByText("結果を確認できませんでした");
-    late.settle?.();
-    await canvas.findByText("前の送信は届いていました");
-  },
 };

@@ -1,17 +1,6 @@
-/** 成立した送信。`pair` は、送った時のログインの印の組。 */
-export type HeldCompletion = {
-  readonly seal: string;
-  readonly round: number;
-  readonly pair: string;
-};
-
-/** 離れていない画面が、ほかの画面で届いた成立を受ける関数。 */
-export type ReceiveCompletion = (completion: HeldCompletion) => void;
-
 const settled = new Set<string>();
 const told = new Set<string>();
 const turns = new Set<string>();
-const receivers = new Map<ReceiveCompletion, string>();
 const waiting = new Map<
   string,
   { readonly answered: Promise<void>; readonly finish: () => void }
@@ -30,22 +19,6 @@ export const heldLedger = {
   /** 成立を知らせたことを覚える。 */
   tell: (seal: string): void => {
     told.add(seal);
-  },
-  /** その保存キーを使う画面で、ほかの画面に届いた成立を受け始める。受けると本人に知らせるので、画面が見えなくなるときは {@link heldLedger.stopReceiving} を呼ぶ。 */
-  startReceiving: (heldKey: string, receive: ReceiveCompletion): void => {
-    receivers.set(receive, heldKey);
-  },
-  /** 成立を受けるのをやめる。 */
-  stopReceiving: (receive: ReceiveCompletion): void => {
-    receivers.delete(receive);
-  },
-  /** 届いた成立を、同じ保存キーで受けている、ほかの画面へ渡す。 */
-  passOn: (heldKey: string, completion: HeldCompletion, sender: ReceiveCompletion): void => {
-    for (const [receive, receivedKey] of [...receivers]) {
-      if (receivedKey === heldKey && receive !== sender) {
-        receive(completion);
-      }
-    }
   },
   /** その控えへ、新しい送信を始めてよいか。 */
   isTurnFree: (heldKey: string): boolean => !turns.has(heldKey),

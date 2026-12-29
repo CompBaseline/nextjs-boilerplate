@@ -27,7 +27,7 @@ import {
   settlesSubmission,
 } from "@/model/idempotency-key";
 
-import { type HeldCompletion, heldLedger } from "./held-ledger";
+import { heldLedger } from "./held-ledger";
 
 const SEAL_TIMEOUT_MS = 5_000;
 const OPEN_TIMEOUT_MS = 12_000;
@@ -423,19 +423,6 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * ほかの画面に届いた成立を、この画面で受ける。
-   *
-   * @param completion - 届いた成立
-   */
-  function receive(completion: HeldCompletion): void {
-    void dispatch({
-      type: "completed",
-      ...completion,
-      isTold: heldLedger.isTold(completion.seal),
-    });
-  }
-
-  /**
    * 画面を離れるか、時間が過ぎたら打ち切る合図を作る。
    *
    * @param timeoutMs - 待つ時間（ミリ秒）
@@ -537,14 +524,11 @@ export function createHeldDesk<T, TField extends string>({
     ): Promise<void> => {
       heldLedger.stopWaiting(seal);
 
-      const finished = dispatch(
+      return dispatch(
         { type, seal, round, pair, isTold: heldLedger.isTold(seal) },
         { seal, state },
         publish,
       );
-      if (type === "completed") heldLedger.passOn(heldKey, { seal, round, pair }, receive);
-
-      return finished;
     };
     heldLedger.startWaiting(seal);
 
@@ -584,7 +568,6 @@ export function createHeldDesk<T, TField extends string>({
     hasAppeared = true;
     if (screen.phase !== "resting") return Promise.resolve();
     requests = new AbortController();
-    heldLedger.startReceiving(heldKey, receive);
 
     return dispatch({ type: "appear" });
   }
@@ -592,7 +575,6 @@ export function createHeldDesk<T, TField extends string>({
   return {
     appear,
     leave: () => {
-      heldLedger.stopReceiving(receive);
       void dispatch({ type: "leave" });
       requests.abort();
     },

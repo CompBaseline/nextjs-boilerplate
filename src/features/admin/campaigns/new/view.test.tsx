@@ -3,7 +3,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import {
@@ -151,21 +151,17 @@ function sending(...results: CreateCampaignState[]) {
   return action;
 }
 
-/** 画面を組む。`visit` を変えて描き直すと、画面が作り直される。 */
-function viewOf(createAction: CreateCampaignAction, visit = "first") {
-  return (
-    <UnsavedChangesGuard key={visit}>
+function renderView(createAction: CreateCampaignAction = sending(), wrapper: typeof Tab = Tab) {
+  return render(
+    <UnsavedChangesGuard>
       <AdminCampaignCreateView
         categoryOptions={CAMPAIGN_CATEGORY_OPTIONS}
         createAction={createAction}
         seat={SEAT}
       />
-    </UnsavedChangesGuard>
+    </UnsavedChangesGuard>,
+    { wrapper },
   );
-}
-
-function renderView(createAction: CreateCampaignAction = sending(), wrapper: typeof Tab = Tab) {
-  return render(viewOf(createAction), { wrapper });
 }
 
 function codeField(): HTMLElement {
@@ -1153,26 +1149,6 @@ describe("AdminCampaignCreateView", () => {
 
     expect([...sent(action, 0).entries()]).toEqual(expect.arrayContaining([...EARLIER]));
     expect(sent(action, 0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
-  });
-
-  it("作り直した画面に前の送信の成立が届いたら、その場で知らせて欄を空にし、一覧へは移らない", async () => {
-    const answer = Promise.withResolvers<CreateCampaignState>();
-    onTestFinished(() => answer.resolve(succeededActionState(undefined)));
-    const action = sending();
-    action.mockReturnValueOnce(answer.promise);
-    const { rerender } = renderView(action);
-    await fillAndSend();
-    await waitFor(() => expect(action).toHaveBeenCalledOnce());
-
-    rerender(viewOf(action, "again"));
-    await waitFor(() => expect(codeField()).toHaveValue("WELCOME-2026"));
-    await act(async () => answer.resolve(succeededActionState(undefined)));
-
-    expect(await screen.findByText("前の送信は届いていました")).toBeVisible();
-    expect(codeField()).toHaveValue("");
-    expect(codeField()).toBeEnabled();
-    expect(action).toHaveBeenCalledOnce();
-    expect(push).not.toHaveBeenCalled();
   });
 
   it("前の送信を確かめているあいだは、欄も確認へ進む操作も止める", async () => {

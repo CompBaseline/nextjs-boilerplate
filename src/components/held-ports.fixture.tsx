@@ -107,12 +107,10 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
         key: heldKeyOf(person, operation, target),
         value: createHeldValue(0, newSeal(content)),
       }),
-    open: ({ heldKey, value }) => {
-      const opening =
-        heldKey === earlier?.heldKey ? earlier.opening : openedHeld(sealed.get(value.seal) ?? []);
-
-      return opening === "never" ? new Promise(() => undefined) : Promise.resolve(opening);
-    },
+    open: () =>
+      earlier === undefined || earlier.opening === "never"
+        ? new Promise(() => undefined)
+        : Promise.resolve(earlier.opening),
   };
 }
 
