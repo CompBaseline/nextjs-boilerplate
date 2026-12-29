@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { preparePullRequestMerge, selectQueuedUpdate } from "./index";
+import { preparePullRequestMerge, selectQueuedUpdate, updateBlocker } from "./index";
 
 const originalPointer = "1".repeat(40);
 const headPointer = "2".repeat(40);
@@ -162,5 +162,67 @@ describe("selectQueuedUpdate", () => {
 
   it("自動更新対象がすべて保留なら更新しない", () => {
     expect(selectQueuedUpdate([pullRequest(5), pullRequest(9)], () => undefined)).toBeUndefined();
+  });
+});
+
+describe("updateBlocker", () => {
+  const target = { repository: "example/repo", branch: "release/v0.9.0", base: "new-base" };
+  const pr = pullRequest(5);
+  const remote = { [target.branch]: target.base, [pr.head.ref]: pr.head.sha };
+
+  /** リモートの先端を答える代わり。知らないブランチには、本物と同じく空文字列を返す。 */
+  function headOf(heads: Record<string, string>) {
+    return vi.fn((branch: string) => heads[branch] ?? "");
+  }
+
+  it("PR の応答にある base のコミットが古いままでも、更新を見送らない", () => {
+    const stale = { ...pr, base: { ref: target.branch, sha: "old-base" } };
+
+    expect(updateBlocker(stale, stale, target, headOf(remote))).toBeUndefined();
+  });
+
+  it.each([
+    ["ドラフトに戻った", { draft: true }],
+    ["閉じられた", { state: "closed" }],
+    ["base のブランチが変わった", { base: { ref: "release/v1.0.0", sha: "new-base" } }],
+  ])("%s PR は、リモートに照会せずに見送る", (_, change) => {
+    const ask = headOf(remote);
+
+    expect(updateBlocker(pr, { ...pr, ...change }, target, ask)).toBe(
+      "自動更新の対象から外れました",
+    );
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["外れた", true, false],
+    ["付いた", false, true],
+  ])("取り込みのラベルが%s PR は見送る", (_, before, after) => {
+    expect(
+      updateBlocker(pullRequest(5, before), pullRequest(5, after), target, headOf(remote)),
+    ).toBe("判定した後に sync-before-merge ラベルが変わりました");
+  });
+
+  it.each([
+    ["ブランチ名", { ref: "feature/renamed" }],
+    ["コミット", { sha: "pushed" }],
+  ])("PR の応答で head の%sが変わっていれば見送る", (_, change) => {
+    const current = { ...pr, head: { ...pr.head, ...change } };
+
+    expect(updateBlocker(pr, current, target, headOf(remote))).toBe(
+      "判定した後に head が更新されました",
+    );
+  });
+
+  it("リモートの head が進んでいれば見送る", () => {
+    const heads = { ...remote, [pr.head.ref]: "pushed" };
+
+    expect(updateBlocker(pr, pr, target, headOf(heads))).toBe("判定した後に head が更新されました");
+  });
+
+  it("リモートの base が進んでいれば見送る", () => {
+    const heads = { ...remote, [target.branch]: "newer-base" };
+
+    expect(updateBlocker(pr, pr, target, headOf(heads))).toBe("判定した後に base が更新されました");
   });
 });

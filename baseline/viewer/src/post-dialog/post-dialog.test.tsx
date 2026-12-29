@@ -6,9 +6,10 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+
 import type { Comparison, ImageChange } from "../../../lib/comparison";
 import type { PostResult } from "../../../lib/review-comment";
-import { isOverlayOnTop } from "../access/access";
 import type { CompareClient } from "../client/compare-client";
 import { EMPTY_REVIEW, markSeen, type Review, setAccepted, writeComment } from "../review/review";
 import type { ChangeReview } from "../use-review/use-review";
@@ -66,7 +67,8 @@ const acceptAll = (review: Review) =>
   comparison.images.reduce((current, image) => setAccepted(current, image, true), review);
 
 beforeEach(() => {
-  vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+  window.history.replaceState(null, "");
+  window.dispatchEvent(new Event("pageshow"));
   client.post.mockReset().mockResolvedValue(SENT);
 });
 
@@ -105,7 +107,6 @@ function show(review: Review, overrides: Partial<OwnerProps> = {}) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  window.history.replaceState(null, "");
 });
 
 function facts(): Record<string, string | null> {
@@ -224,23 +225,34 @@ describe("PostDialog", () => {
     await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
   });
 
-  it("送っている間に「戻る」を押しても閉じず、次の「戻る」のための履歴を積み直す", async () => {
+  it("送っている間に「戻る」を押しても閉じず、次の「戻る」のための 1 件へ進み直す", async () => {
     const sending = Promise.withResolvers<PostResult>();
     client.post.mockReturnValueOnce(sending.promise);
     const { onOpenChange, onPosted } = show(commented);
     await userEvent.setup().click(yes());
-    expect(isOverlayOnTop(window)).toBe(true);
+    const go = vi.spyOn(window.history, "go");
 
-    act(() => {
-      window.history.replaceState(null, "");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    window.history.back();
+    await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith(1));
+    await waitFor(() =>
+      expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+    );
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(isOverlayOnTop(window)).toBe(true);
     sending.resolve(SENT);
     await waitFor(() => expect(onPosted).toHaveBeenCalledOnce());
+  });
+
+  it("送っている間でも、画面を離れたら閉じたことを伝える", async () => {
+    client.post.mockReturnValueOnce(new Promise(() => undefined));
+    const { onOpenChange } = show(commented);
+    await userEvent.setup().click(yes());
+
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(onOpenChange.mock.calls).toEqual([[false]]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("「いいえ」で、何も送らずに閉じる", async () => {

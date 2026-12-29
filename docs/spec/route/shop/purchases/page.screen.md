@@ -100,10 +100,7 @@ is filtering", and finding out what it is filtering by requires opening it.
 Inside the overlay, confirm and the action that returns to all time sit at the bottom edge. While the period is being composed, the list is hidden behind
 the overlay, and the result of a selection is not visible. Opening does not discard a half-composed period.
 
-**The overlay does not close on confirm; it closes when the confirmed period reaches the list.** Firing the close and the navigation together
-means the overlay's step back through the history entry it pushed for the back action cancels the navigation that has not arrived yet. When the period does not
-change, nothing arrives, so it closes on the spot. **Both confirm and the return to all time replace without pushing history**
-— the overlay has already pushed one, and pushing another on top would make the back action miss once.
+**The overlay does not close on confirm; it closes when the confirmed period reaches the list.** Closing at once would show the list for the previous period, with nothing to say that the new one is on its way. When the period does not change, nothing arrives, so it closes on the spot. **Both confirm and the return to all time replace without pushing history** — the overlay has already pushed one, and replacing it keeps the history from growing.
 
 Leave a margin at the bottom of the list for the fixed control. Without it, the last row is hidden behind the control.
 

@@ -1,17 +1,36 @@
 // container image 参照の走査と解釈。固定対象ファイルの列挙と、行から参照 1 件を取り出す
 // 責務を持つ。
 //
-// 対象は compose の `image:`、Dockerfile の `FROM`、workflow / composite action の
-// `uses: docker://`。いずれも「接頭辞・参照・接尾辞」の 3 つに割れるため、書き換えは同じ
-// 関数で扱える。
+// YAML で参照を書ける場所は、compose-places.ts と workflow-image-places.ts と workflow-places.ts が
+// 持つ。どの書き方も「接頭辞・参照・接尾辞」の 3 つに割れるため、書き換えは同じ関数で扱える。
+import path from "node:path";
+
 import { actionDefinitions } from "../lib/action-definitions.js";
 import { ContainedPath } from "../lib/contained-path.js";
 import { groupAt } from "../lib/regex-groups.js";
-import { USES_QUERY } from "../lib/uses-places.js";
-import { misplacedAdvice, readReferences } from "../lib/yaml-references.js";
+import { USES_NOTATION, USES_QUERY } from "../lib/workflow-places.js";
+import { misplacedAdvice, type ReferenceNotation, readReferences } from "../lib/yaml-references.js";
 import { type YamlValue, yamlValues } from "../lib/yaml-values.js";
-import { COMPOSE_QUERY } from "./compose-places.js";
-import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
+import {
+  CONTEXT_NOTATION,
+  CONTEXT_SCHEME,
+  composeQuery,
+  IMAGE_NOTATION,
+  type ScannedFiles,
+} from "./compose-places.js";
+import {
+  dockerfileFromPattern,
+  dockerfileProblems,
+  dockerfileSyntaxPattern,
+  type Problem,
+} from "./dockerfile.js";
+import {
+  ACTION_IMAGE_NOTATION,
+  CONTAINER_NOTATION,
+  DOCKER_SCHEME,
+  JOB_IMAGE_NOTATION,
+  WORKFLOW_IMAGE_QUERY,
+} from "./workflow-image-places.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
 export type ImageRef = {
@@ -34,7 +53,7 @@ type PinReading = {
   readonly matches: readonly RegExpExecArray[];
   /** 固定できない参照。順序と重複は問わない。 */
   readonly unparsed: readonly UnparsedReference[];
-  /** 参照を集められない最初の場所。無ければ `undefined` */
+  /** 参照を集められない場所の 1 つ。無ければ `undefined` */
   readonly broken: BrokenPlace | undefined;
 };
 
@@ -58,7 +77,7 @@ export type UnparsedReference = {
 // その時点の値から走査するため、共有すると先頭付近の参照を黙って読み飛ばしうる。
 
 /**
- * compose service の `image: <ref>` 行を捕まえるパターンを作る。
+ * compose と、workflow の `container`・`services` の `image: <ref>` 行を捕まえるパターンを作る。
  *
  * @remarks
  * 接尾辞は行末の空白と行コメントを取り込んで保つ。引用符を参照から締め出すのは、含めると
@@ -67,13 +86,42 @@ export type UnparsedReference = {
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
-export function composeImagePattern(): RegExp {
+export function imagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
+}
+
+/**
+ * workflow の `container: <ref>` 行を捕まえるパターンを作る。
+ *
+ * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
+ */
+export function containerPattern(): RegExp {
+  return /^([ \t]+container:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
+}
+
+/**
+ * action の `runs` の `image: docker://<ref>` 行を捕まえるパターンを作る。
+ *
+ * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
+ */
+export function actionImagePattern(): RegExp {
+  return /^([ \t]+image:[ \t]+docker:\/\/)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
+}
+
+/**
+ * compose の `additional_contexts` の `<名前>: docker-image://<ref>` 行を捕まえるパターンを作る。
+ *
+ * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
+ */
+export function composeContextPattern(): RegExp {
+  return /^([ \t]+[\w./@:-]+:[ \t]+docker-image:\/\/)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
 
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
 const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
   escape: String.raw`escape の宣言か、それに見えるコメントを外し、行の続きには \ を使ってください`,
+  syntax:
+    "イメージの宣言は、1 行目に # syntax=<image>:<tag> の形で、余分な空白を入れずに書いてください。ほかの行の、宣言に見えるコメントは、書き換えるか外してください。1 行目は、//、{、#!、BOM で始めないでください",
   text: "ASCII でない文字か制御文字があります。制御文字は消し、文は英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
   continuation: String.raw`行末の \ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\ を消してください。FROM は続けられないので、1 行にまとめてください`,
   name: String.raw`知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \ を付けてください。前の命令が FROM なら、続けずに 1 行にまとめてください。ONBUILD と MAINTAINER は使えません`,
@@ -92,19 +140,25 @@ const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
 };
 
 /**
- * Dockerfile の `FROM` を読み、通さない行に直し方を添える。
+ * Dockerfile の `FROM` と先頭の `# syntax=` を読み、通さない行に直し方を添える。
  *
  * @param data - Dockerfile の内容
  * @returns 読んだ参照
  */
 function readDockerfile(data: string): PinReading {
+  const problems = dockerfileProblems(data);
+  const syntax = problems.find(({ problem }) => problem === "syntax");
+
   return {
-    matches: [...data.matchAll(dockerfileFromPattern())],
-    unparsed: dockerfileProblems(data).map(({ line, problem }) => ({
+    matches: [
+      ...data.matchAll(dockerfileSyntaxPattern()),
+      ...data.matchAll(dockerfileFromPattern()),
+    ],
+    unparsed: problems.map(({ line, problem }) => ({
       line,
       advice: DOCKERFILE_ADVICE[problem],
     })),
-    broken: undefined,
+    broken: syntax && { line: syntax.line, reason: DOCKERFILE_ADVICE.syntax },
   };
 }
 
@@ -120,9 +174,6 @@ function readDockerfile(data: string): PinReading {
 export function usesDockerPattern(): RegExp {
   return /^([ \t]*(?:-[ \t]*)?uses:[ \t]*docker:\/\/)((?:[^\s'"@]+\/)?[^\s'"@/:]+:[^\s'"@/]+(?:@[^\s'"]+)?)([ \t]*(?:#.*)?)$/gm;
 }
-
-/** `uses:` が image を指すときの接頭辞。 */
-const DOCKER_SCHEME = "docker://";
 
 const COMPOSE_PREFIX = "docker-compose";
 const YAML_EXTENSIONS = [".yml", ".yaml"];
@@ -172,7 +223,7 @@ export function parseRef(reference: string): ImageRef | null {
  * そこに書かれた image 参照が検疫・固定・drift 検査のいずれからも外れたまま「すべて固定済み」と
  * 報告されます。
  *
- * workflow 側で拾うのは `uses: docker://` の行だけです。
+ * workflow 側で拾うのは、`uses: docker://` と、`container`・`services`・`runs` のイメージです。
  *
  * compose と Dockerfile は、リンクをたどった先も対象です。
  *
@@ -187,9 +238,17 @@ export function targetFiles(root: string): PinTarget[] {
     .filter(isComposeName)
     .map((name) => top.child(name));
 
+  const dockerfiles = dockerfilePlaces(top.child(DOCKER_DIR));
+
   return [
-    ...filesOf(compose, readCompose),
-    ...filesOf(dockerfilePlaces(top.child(DOCKER_DIR)), readDockerfile),
+    ...filesOf(
+      compose,
+      composeReader({
+        isDockerfile: isOneOf(root, dockerfiles),
+        isCompose: isOneOf(root, compose),
+      }),
+    ),
+    ...filesOf(dockerfiles, readDockerfile),
     ...filesOf(actionDefinitions(root), readWorkflow),
   ].sort((a, b) => a.file.place.localeCompare(b.file.place));
 }
@@ -244,20 +303,20 @@ export function unparsedReferences(data: string, target: PinTarget): UnparsedRef
 }
 
 /**
- * compose の `image` を読む。
+ * compose の読み方を組む。
  *
- * @param data - compose の内容
- * @returns 読んだ参照
+ * @param files - 固定の検査が見るファイルの見分け方
+ * @returns 内容から参照を読む関数
  */
-function readCompose(data: string): PinReading {
-  return readYamlReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY), {
-    scheme: "",
-    misplaced: MISPLACED_IMAGE,
-  });
+function composeReader(files: ScannedFiles): PinTarget["read"] {
+  const query = composeQuery(files);
+
+  return (data) =>
+    readYamlReferences(data, COMPOSE_NOTATIONS, yamlValues(data, query), MISPLACED_IMAGE);
 }
 
 /**
- * workflow か composite action の `uses: docker://` を読む。
+ * workflow か composite action の、`uses: docker://` と、ほかのイメージの参照を読む。
  *
  * @param data - workflow か composite action の内容
  * @returns 読んだ参照
@@ -267,22 +326,57 @@ function readWorkflow(data: string): PinReading {
     ({ misplaced, value }) => misplaced || value === undefined || value.startsWith(DOCKER_SCHEME),
   );
 
-  return readYamlReferences(data, usesDockerPattern(), references, {
-    scheme: DOCKER_SCHEME,
-    misplaced: MISPLACED_USES,
-  });
+  const uses = readYamlReferences(data, USES_NOTATIONS, references, MISPLACED_USES);
+  const images = readYamlReferences(
+    data,
+    WORKFLOW_IMAGE_NOTATIONS,
+    yamlValues(data, WORKFLOW_IMAGE_QUERY),
+    MISPLACED_WORKFLOW_IMAGE,
+  );
+
+  return {
+    matches: [...uses.matches, ...images.matches].sort((a, b) => a.index - b.index),
+    unparsed: [...uses.unparsed, ...images.unparsed],
+    broken: uses.broken ?? images.broken,
+  };
 }
 
-/** YAML に書く参照の、書き方ごとの違い。 */
-type YamlNotation = {
-  /** 値のうち、パターンの第 2 群より前に付く部分。 */
-  readonly scheme: string;
-  /** 参照の場所か決められない値への説明と直し方。 */
-  readonly misplaced: string;
-};
+/**
+ * YAML に書く参照の、書き方 1 つを組む。
+ *
+ * @param name - 書き方の名前
+ * @param pattern - 参照の行のパターン。第 2 群が参照
+ * @param scheme - 値のうち、第 2 群より前に付く部分
+ * @returns 書き方
+ */
+function notationOf(name: string, pattern: () => RegExp, scheme: string): ReferenceNotation {
+  return {
+    name,
+    pattern,
+    textOf: (match) => {
+      const reference = groupAt(match, 2);
+      // 変数は、展開した後の名前も tag も分からない。
+      const isFixed = parseRef(reference) !== null && !reference.includes("$");
+
+      return isFixed ? `${scheme}${reference}` : undefined;
+    },
+  };
+}
+
+const COMPOSE_NOTATIONS = [
+  notationOf(IMAGE_NOTATION, imagePattern, ""),
+  notationOf(CONTEXT_NOTATION, composeContextPattern, CONTEXT_SCHEME),
+];
+const USES_NOTATIONS = [notationOf(USES_NOTATION, usesDockerPattern, DOCKER_SCHEME)];
+const WORKFLOW_IMAGE_NOTATIONS = [
+  notationOf(JOB_IMAGE_NOTATION, imagePattern, ""),
+  notationOf(CONTAINER_NOTATION, containerPattern, ""),
+  notationOf(ACTION_IMAGE_NOTATION, actionImagePattern, DOCKER_SCHEME),
+];
 
 const MISPLACED_IMAGE = misplacedAdvice("image", "scripts/images-pin/compose-places.ts");
-const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/uses-places.ts");
+const MISPLACED_USES = misplacedAdvice("uses", "scripts/lib/workflow-places.ts");
+const MISPLACED_WORKFLOW_IMAGE = misplacedAdvice("image", "scripts/lib/workflow-places.ts");
 const UNREADABLE =
   "YAML として読めないか、参照の値が文字列でないため、参照を集められません。書き方を直してください";
 
@@ -294,22 +388,18 @@ const UNREADABLE =
  * 数えます。
  *
  * @param data - 対象ファイルの内容
- * @param pattern - 参照行のパターン
+ * @param notations - 書き換えられる書き方
  * @param references - YAML として読んだ参照
- * @param notation - 参照の書き方
+ * @param misplacedText - 参照の場所か決められない値への説明と直し方
  * @returns 読んだ参照
  */
 function readYamlReferences(
   data: string,
-  pattern: RegExp,
+  notations: readonly ReferenceNotation[],
   references: readonly YamlValue[],
-  notation: YamlNotation,
+  misplacedText: string,
 ): PinReading {
-  const { read, unread } = readReferences(data, pattern, references, (match) => {
-    const reference = groupAt(match, 2);
-
-    return parseRef(reference) === null ? undefined : `${notation.scheme}${reference}`;
-  });
+  const { read, unread } = readReferences(data, notations, references);
 
   const broken = references.find(({ misplaced, value }) => misplaced || value === undefined);
 
@@ -317,11 +407,11 @@ function readYamlReferences(
     matches: read,
     unparsed: unread.map(({ line, misplaced, advice }) => ({
       line,
-      advice: misplaced ? notation.misplaced : advice,
+      advice: misplaced ? misplacedText : advice,
     })),
     broken: broken && {
       line: broken.line,
-      reason: broken.misplaced ? notation.misplaced : (broken.advice ?? UNREADABLE),
+      reason: broken.misplaced ? misplacedText : (broken.advice ?? UNREADABLE),
     },
   };
 }
@@ -347,6 +437,21 @@ function isComposeName(name: string): boolean {
  */
 function filesOf(places: readonly ContainedPath[], read: PinTarget["read"]): PinTarget[] {
   return places.filter(({ kind }) => kind === "file").map((file) => ({ file, read }));
+}
+
+/**
+ * リポジトリのルートからのパスが、並べたファイルのどれかを指すかを見分ける関数を作る。
+ *
+ * @param root - リポジトリのルート
+ * @param places - 確かめたパス
+ * @returns 見分ける関数。受け取るのは `/` 区切りのパス
+ */
+function isOneOf(root: string, places: readonly ContainedPath[]): (place: string) => boolean {
+  const known = new Set(
+    places.filter(({ kind }) => kind === "file").map(({ place }) => path.relative(root, place)),
+  );
+
+  return (place) => !place.includes("$") && known.has(place);
 }
 
 /**

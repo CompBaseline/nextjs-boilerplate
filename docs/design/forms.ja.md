@@ -145,7 +145,7 @@ rhf を使うときの配線は次のとおり。
 | toast | [`shell/toaster`](../../src/components/shell/toaster/README.ja.md) | `useToast().toast()` を `state.status === "success"` の effect で呼ぶ |
 | redirect | Server Action の `redirect()` | 成功の状態が画面に現れることは無い。`ActionState<void>` になる |
 
-**`redirect()` で終わる action は「戻らない」。** 成立時に throw するので、`success` を返す枝が存在しない。したがってその画面の `ActionState` は成功値を持たず、成功の表示も持たない。テストでは成立時の throw を正常系に置く（[`docs/testing-conventions.md`](../testing-conventions.ja.md#何をどこに置くか)）。overlay の中から確定したときは `RedirectType.replace` にする —— overlay が積んだ履歴 1 件が戻り先に残るためである。
+**`redirect()` で終わる action は「戻らない」。** 成立時に throw するので、`success` を返す枝が存在しない。したがってその画面の `ActionState` は成功値を持たず、成功の表示も持たない。テストでは成立時の throw を正常系に置く（[`docs/testing-conventions.md`](../testing-conventions.ja.md#何をどこに置くか)）。overlay の中から確かめるときは `RedirectType.replace` を使う。overlay が積んだ履歴の 1 件を上書きするので、履歴が増えない。
 
 **画面に留まる action は再検証を自分で頼む。** 画面のデータをキャッシュしておらず、変更がこの route にしか出ないなら `refresh()` でレンダリングし直す。`revalidatePath` は別の route にも変更を出すときのもので、その範囲は変更が出る場所で決まる。外枠（header の件数・サイドバー）にも出るものは `revalidatePath("/", "layout")` にしないと、本文だけが新しく外枠が古いままになる。
 

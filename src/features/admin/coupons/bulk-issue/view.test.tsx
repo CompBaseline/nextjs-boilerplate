@@ -2,9 +2,18 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  Activity,
+  type ComponentProps,
+  type ReactNode,
+  startTransition,
+  useCallback,
+  useLayoutEffect,
+  useState,
+} from "react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
   openedWith,
   recordedActions,
@@ -44,6 +53,13 @@ function sending(...results: BulkIssueState[]) {
   return action;
 }
 
+/** 答えを保留する。途中で落ちても、後の試験の送信を待たせないよう、終わりに必ず答える。 */
+function held<T>(fallback: T) {
+  const waiting = Promise.withResolvers<T>();
+  onTestFinished(() => waiting.resolve(fallback));
+  return waiting;
+}
+
 vi.stubGlobal("IntersectionObserver", SeenObserver);
 
 function renderView(
@@ -56,6 +72,36 @@ function renderView(
     <BulkIssueRecord actions={actions} opened={opened} operation="bulk-issue">
       <BulkIssueView actions={actions} categoryOptions={categoryOptions} />
     </BulkIssueRecord>,
+  );
+}
+
+/** ルーターの代わり。画面の移動と送信の結果が、同じ描画で反映される条件を作る。 */
+function Screens({ away = "/away?", children }: { away?: string; children: ReactNode }) {
+  const [isAway, setAway] = useState(false);
+  const toggle = useCallback(() => startTransition(() => setAway((current) => !current)), []);
+
+  useLayoutEffect(() => overlayHistoryStore.sync(isAway ? away : "/issue?"), [away, isAway]);
+
+  return (
+    <>
+      <button onClick={toggle} type="button">
+        画面を移る
+      </button>
+      <Activity mode={isAway && !away.startsWith("/issue?") ? "hidden" : "visible"}>
+        {children}
+      </Activity>
+    </>
+  );
+}
+
+/**
+ * 画面を移る。確認に塞がれた背面のボタンへ、直接 click を送る。
+ *
+ * 送信の結果を読む画面は、同期の `act` では残りの描画が置き去りになるため、`await` で待つ。
+ */
+async function move() {
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "画面を移る", hidden: true })),
   );
 }
 
@@ -74,6 +120,11 @@ async function confirm() {
 async function send(dialog: HTMLElement) {
   await userEvent.click(within(dialog).getByRole("button", { name: "全員へ発行する" }));
   await act(() => new Promise((resolve) => setTimeout(resolve)));
+}
+
+/** 確認の中の、失敗の知らせを包む要素。記録の案内も同じ role を持つので、文から探す。 */
+function failureIn(dialog: HTMLElement): HTMLElement | null {
+  return within(dialog).getByText("接続できません").closest<HTMLElement>("[tabindex]");
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
@@ -158,7 +209,7 @@ describe("BulkIssueView", () => {
   });
 
   it("応答待ちは確認を閉じられず、条件も変えられない", async () => {
-    const waiting = Promise.withResolvers<BulkIssueState>();
+    const waiting = held<BulkIssueState>(idleActionState());
     const action = vi.fn<Answer>(() => waiting.promise);
     renderView(action);
     await fill();
@@ -359,11 +410,12 @@ describe("BulkIssueView", () => {
     ["Escape で", () => userEvent.keyboard("{Escape}")],
     [
       "戻る操作で",
-      () =>
-        act(async () => {
-          window.history.replaceState(null, "");
-          window.dispatchEvent(new PopStateEvent("popstate"));
-        }),
+      async () => {
+        await waitFor(() =>
+          expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+        );
+        window.history.back();
+      },
     ],
     ["「やめる」で", () => userEvent.click(screen.getByRole("button", { name: "やめる" }))],
   ])(
@@ -398,6 +450,197 @@ describe("BulkIssueView", () => {
       expect(sent(action, 0).get("discountValue")).toBe("9.00");
     },
   );
+
+  // ----- 送信中に画面を離れたとき -----
+  it("送信中に画面を離れても、後から失敗が届くと、確認を開き直して失敗の知らせへ focus を移す", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    renderView(vi.fn<Answer>(() => waiting.promise));
+    await fill();
+    await send(await confirm());
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
+      ),
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
+    expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
+  });
+
+  it("失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    const actions = recordedActions(
+      vi.fn<Answer>(() => waiting.promise),
+      { conflict: BULK_ISSUE_CONFLICT },
+    );
+    render(
+      <Screens>
+        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        </BulkIssueRecord>
+      </Screens>,
+    );
+    await fill();
+    await send(await confirm());
+    await move();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    await move();
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
+    expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
+    expect(await confirm()).toBeVisible();
+  });
+
+  it("失敗と検索条件だけの移動が同時に反映されても、次に開いた確認に失敗を出し、閉じたら下げる", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    const actions = recordedActions(
+      vi.fn<Answer>(() => waiting.promise),
+      { conflict: BULK_ISSUE_CONFLICT },
+    );
+    render(
+      <Screens away="/issue?from=menu">
+        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        </BulkIssueRecord>
+      </Screens>,
+    );
+    await fill();
+    await send(await confirm());
+    await move();
+
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    const dialog = await confirm();
+    expect(within(dialog).getByText("人数が上限を超えました")).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    expect(within(await confirm()).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
+  });
+
+  it("確認の中で読んだ失敗は、画面を離れて閉じたら、次に開いた確認に出さない", async () => {
+    renderView(
+      sending(failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT })),
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    expect(await within(dialog).findByText("人数が上限を超えました")).toBeVisible();
+
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    expect(within(await confirm()).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
+  });
+
+  it("読んだ失敗の後に送り直し、次の失敗が移動と同時に届いたら、新しい失敗だけを次の確認に出す", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    const answer = sending(
+      failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
+    ).mockImplementationOnce(() => waiting.promise);
+    const actions = recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT });
+    render(
+      <Screens away="/issue?from=menu">
+        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        </BulkIssueRecord>
+      </Screens>,
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    expect(await within(dialog).findByText("人数が上限を超えました")).toBeVisible();
+
+    await send(dialog);
+    await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
+    await move();
+    expect(dialog).toBeInTheDocument();
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "期限を過ぎています", kind: ErrorKind.CONFLICT }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    const reopened = await confirm();
+    expect(within(reopened).getByText("期限を過ぎています")).toBeVisible();
+    expect(within(reopened).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
+  });
+
+  it("送信中に画面を離れた後に欄の失敗が届いても、確認を開き直さず、欄に示す", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    renderView(vi.fn<Answer>(() => waiting.promise));
+    await fill();
+    await send(await confirm());
+    act(() => overlayHistoryStore.dismissAll());
+
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({
+          formError: null,
+          fieldErrors: { expiresAt: ["期限を直してください"] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      ),
+    );
+
+    expect(await screen.findByText("期限を直してください")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("送信中に画面を離れた後に成功が届いたら、確認を開き直さず、結果を示す", async () => {
+    const waiting = held<BulkIssueState>(idleActionState());
+    renderView(vi.fn<Answer>(() => waiting.promise));
+    await fill();
+    await send(await confirm());
+    act(() => overlayHistoryStore.dismissAll());
+
+    await act(async () => waiting.resolve(succeededActionState(result)));
+
+    expect(await screen.findByText("一括発行が完了しました")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("送信中に画面を離れた後に送信が止まっても、確認を開き直さない", async () => {
+    const stopping = held(stoppedReply("outdated"));
+    const actions = {
+      ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
+      reserve: () => stopping.promise,
+    };
+    render(
+      <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+        <BulkIssueView actions={actions} categoryOptions={[]} />
+      </BulkIssueRecord>,
+    );
+    await fill();
+    await send(await confirm());
+    act(() => overlayHistoryStore.dismissAll());
+
+    await act(async () => stopping.resolve(stoppedReply("outdated")));
+
+    expect(await screen.findByText("別の画面で一括発行が成立しています")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 
   it("別の画面で成立していて止めた送信は、確認の外側を押しても閉じない", async () => {
     renderView(sending(), { stoppedBy: stoppedReply("outdated") });

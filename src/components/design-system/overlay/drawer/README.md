@@ -30,7 +30,7 @@ Opens a modal panel that slides out from a screen edge and can also be closed by
 
 It is a client island that needs hydration for following the drag, inertia and deciding when to close. When the content itself needs no client runtime, pass elements assembled in a Server Component as `children`.
 
-While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)). It pushes only a history entry for the same URL; the URL itself does not change.
+While open it holds one history entry, and **the back action closes only itself** ([0028](../../../../../docs/adr/0028-ui-component-interaction-seam.md)). It pushes only a history entry for the same URL; the URL itself does not change. After closing, that entry stays for the next overlay on the same screen, and the back action skips it. Moving to another screen, or changing its search conditions, closes the overlay even when the caller refuses.
 
 It owns no display text, fetching, saving, business decisions, or the choice of whether to put the open state in the URL. `direction` decides only the direction it slides out from; the decision to switch between a drawer and an always-visible display depending on viewport width belongs to the feature.
 
@@ -53,11 +53,11 @@ Both are modals fixed to a screen edge, and the focus trap and Escape work the s
 
 If drag is not needed, use `Sheet`. Using both on the same screen makes the interaction methods inconsistent, so the feature decides which one is the default.
 
-### `dismissible={false}` blocks every way to close
+### `dismissible={false}` leaves the back action able to close it
 
-Setting `dismissible` to `false` stops it from closing not only by drag and background interaction but **also by Escape and `DrawerClose`**. The implementation ignores changes in the closing direction at the entry point of `onOpenChange`, so no internal way to close remains.
+Setting `dismissible` to `false` stops it from closing not only by drag and background interaction but **also by Escape and `DrawerClose`**. **The back action still asks it to close**: with `open` controlled, `onOpenChange(false)` is called and the caller decides; without it, the drawer closes. When the caller keeps `open` true, the drawer stays and the screen does not change.
 
-When specifying this, the caller controls opening / closing with `open` / `onOpenChange` and decides the closing conditions itself. Specifying it without providing a way to close leaves the user unable to operate.
+When specifying this, the caller controls opening / closing with `open` / `onOpenChange` and decides the closing conditions itself. Specifying it without providing a way to close leaves the user with only the back action. Moving to another screen, or changing its search conditions, closes the drawer even when the caller refuses.
 
 The vendor is currently vaul (Radix Dialog internally), but the public API contains no vendor name.
 

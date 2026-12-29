@@ -9,7 +9,7 @@ import { DocumentContent } from "./document-content";
 
 // Mermaid の描画にはブラウザーが必要です（docs-viewer/README.md）。
 vi.mock("mermaid", () => ({
-  default: { initialize: () => undefined, run: async () => undefined },
+  default: { initialize: () => undefined, render: async () => ({ svg: "<svg></svg>" }) },
 }));
 
 describe("DocumentContent", () => {

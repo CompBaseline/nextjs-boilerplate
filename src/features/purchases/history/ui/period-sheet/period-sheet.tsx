@@ -40,8 +40,7 @@ export type PurchasePeriodSheetProps = {
  * 帯を常設できない幅での期間の絞り込み。overlay の中で期間を組み、まとめて確定する。
  *
  * @remarks
- * overlay の中で期間を組み、確定した期間が一覧へ届いたときに閉じる（確定では閉じない。
- * [use-overlay-history](../../../../../components/design-system/overlay/use-overlay-history.ts)）。
+ * 期間を変えて確定すると、その期間が一覧へ届いたときに閉じる。
  * 履歴は積まずに差し替え、開くときに下書きを捨てない
  * （[画面要件](../../../../../../docs/spec/route/shop/purchases/page.screen.md#responsive-layout)）。待っている
  * 間は `aria-busy` で支援技術へ伝える。
@@ -64,8 +63,7 @@ export function PurchasePeriodSheet({ period }: PurchasePeriodSheetProps) {
   const draftHref = draftPeriod === null ? null : toPurchaseHistoryHref(draftPeriod);
   const [knownHref, setKnownHref] = useState(appliedHref);
 
-  // 一覧に効いている期間が変わったら閉じる。確定で閉じるのではなく、確定した結果が届いたことで
-  // 閉じる。
+  // 一覧に効いている期間が変わったら閉じる。
   if (knownHref !== appliedHref) {
     setKnownHref(appliedHref);
     setOpen(false);

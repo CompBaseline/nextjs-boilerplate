@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { type RefObject, useCallback, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -24,10 +24,10 @@ import { BULK_ISSUE_WORDS } from "../../submission-words";
 export type BulkIssueConfirmDialogProps = {
   /** 確認を表示するか。 */
   readonly open: boolean;
-  /** 応答待ちの間は確認を閉じさせない。 */
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
   readonly pending: boolean;
-  /** 確認を取り消したときの操作。 */
-  readonly onDismiss: () => void;
+  /** 確認が閉じたときの操作。画面を離れて閉じたなら、引数が真になる。 */
+  readonly onDismiss: (isForced?: boolean) => void;
   /** 確認済みの内容を送る操作。 */
   readonly formAction: (formData: FormData) => void;
   /** 送信する欄と読み上げる条件。 */
@@ -38,6 +38,8 @@ export type BulkIssueConfirmDialogProps = {
   readonly failures: readonly string[];
   /** いまのキーで送った発行に、結果の定まらないものが残っているか。失敗の見出しを変える。 */
   readonly outcomeOpen: boolean;
+  /** 確認を開く操作。開いたときに focus があった要素へ戻せなければ、閉じたときにここへ移す。 */
+  readonly openerRef: RefObject<HTMLButtonElement | null>;
 };
 
 /** 送信中は操作名を切り替えて二重送信を止める。 */
@@ -59,25 +61,60 @@ export function BulkIssueConfirmDialog({
   idempotencyKey,
   onDismiss,
   open,
+  openerRef,
   outcomeOpen,
   pending,
 }: BulkIssueConfirmDialogProps) {
+  const failureRef = useRef<HTMLDivElement>(null);
+  const returnRef = useRef<Element | null>(null);
+
   /**
-   * 応答待ち以外で確認が閉じられたことを伝える。
+   * 確認が閉じられたことを伝える。応答待ちの間は、画面を離れたときだけ伝える。
+   *
    * @param nextOpen - 次に開いているか
+   * @param isForced - 画面を離れたので、断れないか
    */
   const changeOpen = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen && !pending) onDismiss();
+    (nextOpen: boolean, isForced = false) => {
+      if (!nextOpen && (isForced || !pending)) onDismiss(isForced);
     },
     [onDismiss, pending],
+  );
+
+  /**
+   * 失敗を伝えるために開いたときは、focus を失敗の知らせへ移す。
+   *
+   * @param event - 開いたときの focus の移動
+   */
+  const focusFailure = useCallback((event: Event) => {
+    returnRef.current = document.activeElement;
+    if (failureRef.current === null) return;
+
+    event.preventDefault();
+    failureRef.current.focus();
+  }, []);
+
+  /**
+   * 開いたときに focus があった要素へ戻せなければ、確認を開く操作へ移す。
+   *
+   * @param event - 閉じたときの focus の移動
+   */
+  const returnFocus = useCallback(
+    (event: Event) => {
+      const isReturnable = returnRef.current !== document.body && returnRef.current?.isConnected;
+      if (isReturnable) return;
+
+      event.preventDefault();
+      openerRef.current?.focus();
+    },
+    [openerRef],
   );
 
   const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
 
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={returnFocus} onOpenAutoFocus={focusFailure}>
         <form action={formAction} className="grid gap-4">
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />
@@ -105,16 +142,18 @@ export function BulkIssueConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <Alert variant="destructive">
-              <AlertTitle>
-                {outcomeOpen ? OPEN_OUTCOME_TITLE : "一括発行できませんでした"}
-              </AlertTitle>
-              <AlertDescription>
-                {failures.map((failure) => (
-                  <p key={failure}>{failure}</p>
-                ))}
-              </AlertDescription>
-            </Alert>
+            <div ref={failureRef} tabIndex={-1}>
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {outcomeOpen ? OPEN_OUTCOME_TITLE : "一括発行できませんでした"}
+                </AlertTitle>
+                <AlertDescription>
+                  {failures.map((failure) => (
+                    <p key={failure}>{failure}</p>
+                  ))}
+                </AlertDescription>
+              </Alert>
+            </div>
           )}
           <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />
           {isOutdated ? null : (

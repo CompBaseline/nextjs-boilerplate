@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ContainedPath } from "../lib/contained-path";
 import {
+  actionImagePattern,
   collectRefs,
-  composeImagePattern,
+  composeContextPattern,
+  containerPattern,
+  imagePattern,
   type PinTarget,
   parseRef,
   refKey,
@@ -265,24 +268,74 @@ describe("targetFiles", () => {
   });
 });
 
-describe("composeImagePattern", () => {
+describe("imagePattern", () => {
   // ----- 正常系 -----
   it("image 行を接頭辞・参照・接尾辞へ割る", () => {
-    const matches = [..."    image: alpine:3.24 # 開発補助\n".matchAll(composeImagePattern())];
+    const matches = [..."    image: alpine:3.24 # 開発補助\n".matchAll(imagePattern())];
 
     expect(matches[0]?.slice(1, 4)).toEqual(["    image: ", "alpine:3.24", " # 開発補助"]);
   });
 
   // ----- 異常系 -----
   it("引用符付きの image 行に一致しない", () => {
-    expect([...'    image: "alpine:3.24"\n'.matchAll(composeImagePattern())]).toEqual([]);
+    expect([...'    image: "alpine:3.24"\n'.matchAll(imagePattern())]).toEqual([]);
   });
 
   it("進めた lastIndex を次の呼び出しへ持ち越さない", () => {
     const source = "    image: alpine:3.24\n    image: node:24-alpine\n";
-    composeImagePattern().exec(source);
+    imagePattern().exec(source);
 
-    expect([...source.matchAll(composeImagePattern())]).toHaveLength(2);
+    expect([...source.matchAll(imagePattern())]).toHaveLength(2);
+  });
+});
+
+describe("containerPattern", () => {
+  // ----- 正常系 -----
+  it("container 行を接頭辞・参照・接尾辞へ割る", () => {
+    const [match] = "    container: alpine:3.24 # 補助\n".matchAll(containerPattern());
+
+    expect(match?.slice(1, 4)).toEqual(["    container: ", "alpine:3.24", " # 補助"]);
+  });
+
+  // ----- 異常系 -----
+  it("引用符付きの container 行に一致しない", () => {
+    expect([...'    container: "alpine:3.24"\n'.matchAll(containerPattern())]).toEqual([]);
+  });
+});
+
+describe("actionImagePattern", () => {
+  // ----- 正常系 -----
+  it("runs の image 行を接頭辞・参照・接尾辞へ割る", () => {
+    const [match] = "  image: docker://alpine:3.24 # 補助\n".matchAll(actionImagePattern());
+
+    expect(match?.slice(1, 4)).toEqual(["  image: docker://", "alpine:3.24", " # 補助"]);
+  });
+
+  // ----- 異常系 -----
+  it("docker:// の付かない image 行に一致しない", () => {
+    expect([..."  image: alpine:3.24\n".matchAll(actionImagePattern())]).toEqual([]);
+  });
+});
+
+describe("composeContextPattern", () => {
+  // ----- 正常系 -----
+  it.each(["base", "image", "alpine:3.24", "ghcr.io/a/b"])(
+    "名前が %s の行を、接頭辞・参照・接尾辞へ割る",
+    (name) => {
+      const line = `        ${name}: docker-image://alpine:3.24 # 補助\n`;
+      const [match] = line.matchAll(composeContextPattern());
+
+      expect(match?.slice(1, 4)).toEqual([
+        `        ${name}: docker-image://`,
+        "alpine:3.24",
+        " # 補助",
+      ]);
+    },
+  );
+
+  // ----- 異常系 -----
+  it.each(["'docker-image://a:1'", "service:a", "../a"])("値が %s の行に一致しない", (value) => {
+    expect([...`  a: ${value}\n`.matchAll(composeContextPattern())]).toEqual([]);
   });
 });
 
@@ -335,6 +388,21 @@ describe("collectRefs", () => {
     write("docker/tools/Dockerfile", "FROM alpine:3.24 AS base\nFROM node:24-alpine\n");
 
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24", "node:24-alpine"]);
+  });
+
+  it("Dockerfile の先頭の # syntax= のイメージを集める", () => {
+    write("docker/tools/Dockerfile", "# syntax=docker/dockerfile:1\nFROM alpine:3.24\n");
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual([
+      "docker/dockerfile:1",
+      "alpine:3.24",
+    ]);
+  });
+
+  it("固定できない # syntax= があれば、直し方を添えて落とす", () => {
+    const file = write("docker/tools/Dockerfile", "# syntax=a\nFROM alpine:3.24\n");
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:1: イメージの宣言は、1 行目に`);
   });
 
   it("platform 指定付きの FROM から参照を取り出す", () => {
@@ -414,14 +482,59 @@ describe("collectRefs", () => {
 
   it.each([
     ["docker-compose.dev-tools.yml", "image", "a:\n  image: alpine:3.24\n", "compose-places.ts"],
-    [".github/workflows/a.yaml", "uses", "a:\n  uses: docker://alpine:3.24\n", "uses-places.ts"],
-    [".github/workflows/b.yaml", "uses", "a:\n  uses: actions/checkout@v7\n", "uses-places.ts"],
-    [".github/workflows/c.yaml", "uses", "a:\n  uses: ./.github/actions/a\n", "uses-places.ts"],
+    [
+      ".github/workflows/a.yaml",
+      "uses",
+      "a:\n  uses: docker://alpine:3.24\n",
+      "workflow-places.ts",
+    ],
+    [".github/workflows/b.yaml", "uses", "a:\n  uses: actions/checkout@v7\n", "workflow-places.ts"],
+    [".github/workflows/d.yaml", "image", "a:\n  image: alpine:3.24\n", "workflow-places.ts"],
+    [".github/workflows/c.yaml", "uses", "a:\n  uses: ./.github/actions/a\n", "workflow-places.ts"],
   ])("%s の、参照か決められない場所の %s を、直し方を添えて落とす", (path, key, source, list) => {
     const file = write(path, source);
 
     expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:2: この場所の ${key} は`);
     expect(() => collectRefs(targetFiles(root))).toThrow(list);
+  });
+
+  it("workflow の container・services と、action の runs のイメージを集める", () => {
+    write(
+      ".github/workflows/test.yaml",
+      "jobs:\n  a:\n    container:\n      image: a:1\n    services:\n      s:\n        image: b:1\n  b:\n    container: c:1\n",
+    );
+    write(".github/actions/a/action.yml", "runs:\n  using: docker\n  image: docker://d:1\n");
+
+    expect([...collectRefs(targetFiles(root)).keys()].sort()).toEqual(["a:1", "b:1", "c:1", "d:1"]);
+  });
+
+  it("compose の additional_contexts のイメージを集める", () => {
+    write("docker/a/Dockerfile", "");
+    write(
+      "docker-compose.dev-tools.yml",
+      "services:\n  a:\n    build:\n      context: docker/a\n      dockerfile: Dockerfile\n      additional_contexts:\n        b: docker-image://alpine:3.24\n",
+    );
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24"]);
+  });
+
+  it("compose の build が、置かれていない Dockerfile を指していれば、直し方を添えて落とす", () => {
+    mkdirSync(join(root, "docker/a"), { recursive: true });
+    const file = write(
+      "docker-compose.dev-tools.yml",
+      "services:\n  a:\n    build:\n      context: docker/a\n      dockerfile: Dockerfile\n",
+    );
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(
+      `${file}:3: build には context と dockerfile を両方書き`,
+    );
+  });
+
+  it("名前に変数の印を含むファイルを指していても、同じファイルとはみなさない", () => {
+    write("docker-compose.$A.yml", "");
+    write("docker-compose.dev-tools.yml", "include:\n  - docker-compose.$A.yml\n");
+
+    expect(() => collectRefs(targetFiles(root))).toThrow("検査の場所の中に置いてください");
   });
 
   it("タグを持つ定義を、直し方を添えて落とす", () => {
@@ -587,6 +700,24 @@ describe("unparsedReferences", () => {
     write("docker-compose.dev-tools.yml", "");
 
     expect(unparsedLines("services:\n  a:\n    image: alpine:3.24  \n", target())).toEqual([]);
+  });
+
+  it.each([
+    ["式", `    container: ${expand("{ matrix.image }")}\n`],
+    ["tag だけの式", `    container: node:${expand("{matrix.node}")}\n`],
+    ["tag の無い名前", "    container: node\n"],
+    ["引用符", '    container: "node:24"\n'],
+    ["flow mapping", "    container: { image: node:24 }\n"],
+  ])("%s で書いた container を取りこぼしとして報告する", (_, container) => {
+    write(".github/workflows/test.yaml", "");
+
+    expect(unparsedLines(`jobs:\n  a:\n${container}`, target())).toEqual([3]);
+  });
+
+  it("変数を含む compose の image を取りこぼしとして報告する", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedLines("services:\n  a:\n    image: alpine:$TAG\n", target())).toEqual([3]);
   });
 
   it("単一引用符で書かれた compose の image を取りこぼしとして報告する", () => {

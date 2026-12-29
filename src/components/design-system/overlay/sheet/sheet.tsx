@@ -8,7 +8,7 @@ import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
 
 import { useFocusReturn } from "../use-focus-return";
-import { useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
 
 import { SHEET_SIDE, type SheetSide } from "./sheet.definition";
 
@@ -44,8 +44,8 @@ const sheetContentVariants = cva(
  * 画面中央へ内容を集めて注視させる場合は `Dialog`、取り消せない操作の確認には専用の意味論
  * (`role="alertdialog"`) を持つ `AlertDialog` を使う。
  *
- * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は trigger と close の操作だけで
- * 開閉する。
+ * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は開閉の状態を自分で
+ * 持つ。
  *
  * @see Storybook `Overlay/Sheet`
  */
@@ -54,16 +54,18 @@ function Sheet({
   defaultOpen,
   onOpenChange,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Root>) {
+}: OverlayRootProps<ComponentProps<typeof SheetPrimitive.Root>>) {
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (
-    <SheetPrimitive.Root
-      data-slot="sheet"
-      onOpenChange={history.setOpen}
-      open={history.open}
-      {...props}
-    />
+    <OverlayDepth value={history.innerDepth}>
+      <SheetPrimitive.Root
+        data-slot="sheet"
+        onOpenChange={history.setOpen}
+        open={history.open}
+        {...props}
+      />
+    </OverlayDepth>
   );
 }
 

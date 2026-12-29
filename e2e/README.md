@@ -642,7 +642,7 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
-| `submissions/` | That a submission does not complete twice, and that a screen left open does not write as someone else who has signed in since. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
+| `submissions/` | That a submission does not complete twice, that a screen left open does not write as someone else who has signed in since, and that going back or moving to another screen while a submission waits loses neither the navigation nor the failure notice. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |

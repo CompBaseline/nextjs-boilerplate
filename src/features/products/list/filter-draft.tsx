@@ -45,9 +45,7 @@ export type FilterDraft = {
    *
    * @remarks
    * **overlay の中の確定はこちらを使います。** 背面を塞ぐ overlay は開いた時点で履歴を 1 つ
-   * 積んでおり（`use-overlay-history.ts`）、そのうえで積むと、戻る操作が 1 度は同じ URL へ
-   * 落ちて何も起きない回になります。差し替えれば、overlay が積んだ 1 件が結果の 1 件へ
-   * 置き換わり、戻る操作は条件を付ける前の一覧へ 1 度で戻ります。
+   * 積んでいます。差し替えれば、その 1 件が結果の 1 件へ置き換わり、履歴が増えません。
    */
   readonly applyInPlace: () => void;
 };

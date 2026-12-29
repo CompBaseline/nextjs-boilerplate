@@ -1,4 +1,15 @@
+import { once } from "node:events";
 import { constants } from "node:os";
+
+import { mockServer } from "../../mocks/node";
+import { startMockApi } from "../../mocks/serve";
+import { assertPortFree, LOOPBACK } from "../lib/free-port";
+
+/** その機械に無いアドレス族で待ち受けたときの、エラーの種類。 */
+const MISSING_ADDRESS: ReadonlySet<unknown> = new Set(["EADDRNOTAVAIL", "EAFNOSUPPORT"]);
+
+/** 空いているポートの渡し方。止めるときの文面に出す。 */
+const KNOB = "APP_API_BASE_URL の URL";
 
 /**
  * 取得先の URL から、待ち受けるポートを読む。既定のポートは URL に現れないので補う。
@@ -29,6 +40,48 @@ export function portOf(baseUrl: string): number {
  */
 export function servesMockApi(mode: string | undefined): boolean {
   return mode === "mock";
+}
+
+/**
+ * モックの取得先を立て、待ち受けを始めるまで待つ。
+ *
+ * @remarks
+ * IPv4 と IPv6 の両方で待ち受けます。`localhost` をどちらで引くかは、待ち受ける側と繋ぐ側で
+ * 食い違うことがあり、片方だけでは build の接続が届かないか、隣のプロセスへ届きます。
+ *
+ * @param baseUrl - 取得先の URL
+ * @returns 待ち受けている HTTP サーバー。その機械に無いアドレス族の分は含まない
+ * @throws ポートが塞がっているとき。待ち受けを始められないとき
+ */
+export async function openMockApi(baseUrl: string): Promise<ReturnType<typeof startMockApi>[]> {
+  const port = portOf(baseUrl);
+
+  await assertPortFree(port, KNOB);
+  // 素通しにすると、掴まれなかった要求がこの口自身へ向き直って輪になる。
+  mockServer.listen({ onUnhandledRequest: "error" });
+
+  const opened = await Promise.all(
+    LOOPBACK.map(async (host) => {
+      const server = startMockApi(port, host);
+
+      try {
+        await once(server, "listening");
+      } catch (error) {
+        if (error instanceof Error && "code" in error && MISSING_ADDRESS.has(error.code)) {
+          return [];
+        }
+
+        throw new Error(
+          `ポート ${port} は ${host} で待ち受けられません。空いている番号を ${KNOB} で渡してください。`,
+          { cause: error },
+        );
+      }
+
+      return [server];
+    }),
+  );
+
+  return opened.flat();
 }
 
 /**
