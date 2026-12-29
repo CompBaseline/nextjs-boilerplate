@@ -44,7 +44,13 @@ export type OverlayHistoryStore = {
    * 戻る操作で閉じられるよう合わせ直せません。
    */
   sync: (screen: string) => void;
-  /** 画面を変えずに、いまの 1 件の URL を書き換える。 */
+  /**
+   * 画面を変えずに、いまの 1 件の URL を書き換える。
+   *
+   * @remarks
+   * 戻る操作で別の画面の 1 件へ着き、その画面がまだ描かれていない間は、何もしません。元の画面へ戻ったら、
+   * 呼び直してください。
+   */
   rewrite: (url: URL) => void;
   /** 開いている面をすべて閉じる。断れない。 */
   dismissAll: () => void;
@@ -451,6 +457,11 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       dismissAll();
     },
     rewrite(url) {
+      // ここで書くと、着いた先の画面の URL が変わる。
+      if (isAway) {
+        return;
+      }
+
       const from = window.location.href;
       const tag = readTag();
 

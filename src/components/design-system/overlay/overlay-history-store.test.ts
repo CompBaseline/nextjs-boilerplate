@@ -780,7 +780,21 @@ describe("createOverlayHistoryStore", () => {
     expect(window.history.state).toEqual({ router: "取り直し" });
 
     store.sync("/list?");
+    removeListeners();
+    start();
     tab.press(-1);
+    expect(window.location.search).toBe("?limit=48");
+  });
+
+  it("別の画面の 1 件へ着いて画面が替わるまでは書き換えず、替わった後は書き換える", () => {
+    const store = start();
+    tab.press(-1);
+
+    store.rewrite(new URL("/before?limit=48", window.location.href));
+    expect(window.location.search).toBe("");
+
+    store.sync("/before?");
+    store.rewrite(new URL("/before?limit=48", window.location.href));
     expect(window.location.search).toBe("?limit=48");
   });
 
