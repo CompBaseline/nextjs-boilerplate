@@ -276,7 +276,7 @@ describe("DispatchGroupCard", () => {
   it("送信中の 1 件を除いてまとめて送ったら、その 1 件の結果が分からなくても、見出しは「発送できませんでした」", async () => {
     const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
     const [first = "", ...rest] = codes;
-    const failed = failedActionState({ formError: "応答がありません。" });
+    const failed: ShipmentState = failedActionState({ formError: "応答がありません。" });
     hold({ ...withOpenSubmission(failed, first), handledCodes: [first] });
     shipAction.mockImplementationOnce(async (previous: ShipmentState, formData: FormData) => ({
       ...previous,
