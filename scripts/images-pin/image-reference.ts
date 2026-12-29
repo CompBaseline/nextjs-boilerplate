@@ -6,13 +6,14 @@
 // 関数で扱える。
 import fs from "node:fs";
 import path from "node:path";
-import { blockScalarLines } from "../lib/block-scalar.js";
 import {
   COMPOSITE_ACTION_DIR,
   collectActionDefinitions,
   readDirOrEmpty,
 } from "../lib/composite-action-files.js";
 import { groupAt } from "../lib/regex-groups.js";
+import { USES_QUERY } from "../lib/workflow-files.js";
+import { type YamlQuery, type YamlValue, yamlValues } from "../lib/yaml-values.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
 export type ImageRef = {
@@ -27,17 +28,8 @@ export type PinTarget = {
   file: string;
   /** 参照行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。 */
   pattern: RegExp;
-  /** 厳格なパターンで拾えなかった行を検出するパターン。 */
-  loose: RegExp;
-  /**
-   * tag を持たなくても固定対象外として正当な参照値。
-   *
-   * @remarks
-   * tag の省略は `:latest` を意味するため、原則は取りこぼしとして落とします。Dockerfile だけは
-   * registry の image を指さない `FROM` が正当に存在する——先行する `AS` で宣言したビルド
-   * ステージと `scratch` で、どちらも固定のしようがありません。持たない対象では未定義です。
-   */
-  exemptTagless?: (data: string) => ReadonlySet<string>;
+  /** 内容を読み、固定できない参照の行番号を返す。順序と重複は問わない。 */
+  unparsed: (data: string) => number[];
 };
 
 // 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
@@ -56,7 +48,19 @@ export type PinTarget = {
 export function composeImagePattern(): RegExp {
   return /^([ \t]+image:[ \t]+)([^\s'"#]+)([ \t]*(?:#.*)?)$/gm;
 }
-const COMPOSE_IMAGE_LOOSE = /^[ \t]+image[ \t]*:[ \t]*\S/;
+
+/** compose で、中のキーを利用者が決めるマッピング。 */
+const COMPOSE_FREE_FORM = new Set(["environment", "labels", "args"]);
+
+/** compose が読まない拡張の接頭辞。中の定義は、取り込まれた場所で見る。 */
+const COMPOSE_EXTENSION = "x-";
+
+/** compose の `image` を集める場所。`image` という名前の環境変数や label は参照ではない。 */
+const COMPOSE_QUERY: YamlQuery = {
+  key: "image",
+  freeForm: (name) => COMPOSE_FREE_FORM.has(name) || name.startsWith(COMPOSE_EXTENSION),
+  named: "services",
+};
 
 /**
  * Dockerfile の `FROM [--platform=...] <ref> [AS <stage>]` 行を捕まえるパターンを作る。
@@ -66,28 +70,61 @@ const COMPOSE_IMAGE_LOOSE = /^[ \t]+image[ \t]*:[ \t]*\S/;
 export function dockerfileFromPattern(): RegExp {
   return /^(FROM[ \t]+(?:--platform=\S+[ \t]+)?)([^\s'"]+)((?:[ \t]+as[ \t]+\S+)?[ \t]*)$/gim;
 }
-const DOCKERFILE_FROM_LOOSE = /^[ \t]*FROM[ \t]+\S/i;
+
+/** `FROM` で始まる行。固定のパターンに合わない書き方も拾う。 */
+const DOCKERFILE_FROM_LINE = /^[ \t]*FROM[ \t]+\S/i;
 
 // `FROM <ref> AS <stage>` の接尾辞から宣言されたステージ名を取り出す。
 const FROM_STAGE_NAME = /\bas[ \t]+(\S+)/i;
+
+/** 中身を持たない土台。registry には無く、固定するものも無い。 */
+const SCRATCH = "scratch";
 
 /**
  * registry の image を指さない `FROM` の値を集める。
  *
  * @remarks
- * ビルドステージ参照は Docker が大文字小文字を区別しないため、比較は小文字へ揃える。
+ * Docker はステージ名の大文字小文字を区別しないため、小文字へ揃えて比べる。
  *
  * @param data - Dockerfile の内容
- * @returns `scratch` と、宣言されたビルドステージ名（小文字）
+ * @returns `scratch` と、宣言されたステージの名前
  */
-function dockerfileExemptTagless(data: string): ReadonlySet<string> {
-  const exempt = new Set(["scratch"]);
+function dockerfileStages(data: string): ReadonlySet<string> {
+  const stages = new Set([SCRATCH]);
+
   for (const match of data.matchAll(dockerfileFromPattern())) {
     const stage = FROM_STAGE_NAME.exec(groupAt(match, 3))?.[1];
-    if (stage) exempt.add(stage.toLowerCase());
+
+    if (stage) stages.add(stage.toLowerCase());
   }
 
-  return exempt;
+  return stages;
+}
+
+/**
+ * Dockerfile の `FROM` のうち、固定できない参照の行番号を返す。
+ *
+ * @remarks
+ * tag を持たない `FROM` で固定対象外として正当なのは、`scratch` と宣言されたステージだけです。ほかは
+ * `:latest` が動くので落とします。
+ *
+ * @param data - Dockerfile の内容
+ * @returns 固定できない参照の行番号
+ */
+function dockerfileUnparsed(data: string): number[] {
+  const stages = dockerfileStages(data);
+
+  return data.split("\n").flatMap((line, index) => {
+    if (!DOCKERFILE_FROM_LINE.test(line)) return [];
+
+    const match = dockerfileFromPattern().exec(line);
+
+    if (match === null) return [index + 1];
+
+    const reference = groupAt(match, 2);
+
+    return parseRef(reference) || stages.has(reference.toLowerCase()) ? [] : [index + 1];
+  });
 }
 
 /**
@@ -102,7 +139,9 @@ function dockerfileExemptTagless(data: string): ReadonlySet<string> {
 export function usesDockerPattern(): RegExp {
   return /^([ \t]*(?:-[ \t]*)?uses:[ \t]*docker:\/\/)((?:[^\s'"@]+\/)?[^\s'"@/:]+:[^\s'"@/]+(?:@[^\s'"]+)?)([ \t]*(?:#.*)?)$/gm;
 }
-const USES_DOCKER_LOOSE = /\buses[ \t]*:[ \t]*['"]?docker:\/\//;
+
+/** `uses:` が image を指すときの接頭辞。 */
+const DOCKER_SCHEME = "docker://";
 
 const COMPOSE_PREFIX = "docker-compose";
 const YAML_EXTENSIONS = [".yml", ".yaml"];
@@ -167,7 +206,8 @@ export function targetFiles(root: string): PinTarget[] {
     targets.push({
       file: path.join(root, entry.name),
       pattern: composeImagePattern(),
-      loose: COMPOSE_IMAGE_LOOSE,
+      unparsed: (data) =>
+        unreadReferences(data, composeImagePattern(), yamlValues(data, COMPOSE_QUERY)),
     });
   }
 
@@ -179,13 +219,12 @@ export function targetFiles(root: string): PinTarget[] {
     targets.push({
       file,
       pattern: dockerfileFromPattern(),
-      loose: DOCKERFILE_FROM_LOOSE,
-      exemptTagless: dockerfileExemptTagless,
+      unparsed: dockerfileUnparsed,
     });
   }
 
   for (const file of workflowFiles(root)) {
-    targets.push({ file, pattern: usesDockerPattern(), loose: USES_DOCKER_LOOSE });
+    targets.push({ file, pattern: usesDockerPattern(), unparsed: usesDockerUnparsed });
   }
 
   return targets.sort((a, b) => a.file.localeCompare(b.file));
@@ -211,55 +250,62 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
 }
 
 /**
- * 厳格なパターンで解釈できなかった参照行の行番号を返す。
+ * 固定できない参照の行番号を返す。
  *
  * @remarks
- * 引用符付き（`image: "alpine:3.24"`）や flow mapping で書かれた参照は、未登録としても
- * 未固定としても数えられず、検査が「異常なし」を返します。固定の網から外れた参照を黙って
- * 通さないよう、対応記法の外を検出して呼び出し元に落とさせます。
+ * 対応記法の外に書かれた参照は、未登録としても未固定としても数えられず、検査が「異常なし」を
+ * 返します。固定の網から外れた参照を黙って通さないよう、呼び出し元に落とさせます。
  *
  * @param data - 対象ファイルの内容
  * @param target - 対象ファイルと参照行のパターン
- * @returns 解釈できなかった行の行番号（昇順）
+ * @returns 固定できない参照の行番号（昇順）
  */
 export function unparsedLines(data: string, target: PinTarget): number[] {
-  const rest = data.replace(target.pattern, (line) => " ".repeat(line.length));
-  // 範囲の判定は潰す前の内容で行う。潰した行は字下げごと空白になり、ブロックの終わりに見える。
-  const inBlockScalar = blockScalarLines(data);
-  const lines: number[] = [];
-  for (const [index, line] of rest.split("\n").entries()) {
-    if (line.trimStart().startsWith("#")) continue;
-    // ブロックスカラーの中身は YAML の構造ではない。`run:` が出力する文字列に反応させない。
-    if (inBlockScalar.has(index + 1)) continue;
-    if (target.loose.test(line)) lines.push(index + 1);
-  }
-  lines.push(...taglessLines(data, target));
-
-  return lines.sort((a, b) => a - b);
+  return [...new Set(target.unparsed(data))].sort((a, b) => a - b);
 }
 
 /**
- * 厳格なパターンには一致したが tag を持たない参照の行番号を返す。
+ * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものの行番号を返す。
  *
  * @remarks
- * この形は上の走査では拾えません——厳格なパターンに一致した時点で空白へ潰され、残らないためです。
- * 一方 `parseRef` は tag が無ければ `null` を返すので固定対象にも載らず、**どの報告にも現れない**
- * まま `:latest` が実行されます。固定の網から参照が黙って消える向きの穴なので、ここで塞ぎます。
+ * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。読めていない側に
+ * 数えます。
  *
  * @param data - 対象ファイルの内容
- * @param target - 対象ファイルと参照行のパターン
- * @returns tag を持たない参照の行番号
+ * @param pattern - 参照行のパターン
+ * @param references - YAML として読んだ参照。値は、パターンの第 2 群に当たる部分
+ * @returns 読めていない参照の行番号
  */
-function taglessLines(data: string, target: PinTarget): number[] {
-  const exempt = target.exemptTagless?.(data) ?? new Set<string>();
-  const lines: number[] = [];
-  for (const match of data.matchAll(target.pattern)) {
+function unreadReferences(
+  data: string,
+  pattern: RegExp,
+  references: readonly YamlValue[],
+): number[] {
+  const read = new Map<number, string>();
+
+  for (const match of data.matchAll(pattern)) {
     const reference = groupAt(match, 2);
-    if (parseRef(reference) || exempt.has(reference.toLowerCase())) continue;
-    lines.push(lineNumberAt(data, match.index));
+
+    if (parseRef(reference)) read.set(lineNumberAt(data, match.index), reference);
   }
 
-  return lines;
+  return references
+    .filter(({ line, value }) => value === undefined || read.get(line) !== value)
+    .map(({ line }) => line);
+}
+
+/**
+ * `uses: docker://` のうち、固定できないものの行番号を返す。
+ *
+ * @param data - workflow か composite action の内容
+ * @returns 固定できない参照の行番号
+ */
+function usesDockerUnparsed(data: string): number[] {
+  const references = yamlValues(data, USES_QUERY)
+    .filter(({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME))
+    .map(({ line, value }) => ({ line, value: value?.slice(DOCKER_SCHEME.length) }));
+
+  return unreadReferences(data, usesDockerPattern(), references);
 }
 
 /**

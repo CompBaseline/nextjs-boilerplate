@@ -1,13 +1,14 @@
 // `uses:` 行の走査と解釈。固定対象ファイルの列挙と、行から参照 1 件を取り出す責務を持つ。
 import fs from "node:fs";
 import path from "node:path";
-import { blockScalarLines } from "../lib/block-scalar.js";
 import {
   COMPOSITE_ACTION_DIR,
   collectActionDefinitions,
   readDirOrEmpty,
 } from "../lib/composite-action-files.js";
 import { groupsAt } from "../lib/regex-groups.js";
+import { USES_QUERY } from "../lib/workflow-files.js";
+import { yamlValues } from "../lib/yaml-values.js";
 
 /** GitHub Actions の参照 1 件。 */
 export type ActionRef = {
@@ -36,12 +37,6 @@ export type ActionRef = {
 export function usesPattern(): RegExp {
   return /^([ \t]*(?:-[ \t]*)?uses:[ \t]*)([^@\s'"]+)@([^\s#'"]+)(?:[ \t]*#[ \t]*(\S+))?[ \t]*$/gm;
 }
-
-// 記法を問わず `uses:` とその値を拾う。usesPattern の取りこぼし検出にのみ使う。
-const LOOSE_USES_PATTERN = /\buses[ \t]*:[ \t]*['"]?([^\s'",}#]+)/;
-
-// `uses:` キーそのもの。値を取れなかった行でも、キーが残っていることを見るために使う。
-const USES_KEY_PATTERN = /\buses[ \t]*:/;
 
 // registry の image を直接実行するステップの記法。
 const DOCKER_SCHEME = "docker://";
@@ -172,46 +167,44 @@ export function collectRefs(files: string[]): Map<string, ActionRef> {
  * {@link usesPattern} で解釈できなかった `uses:` の行番号を返す。
  *
  * @remarks
- * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方
- * （flow mapping・引用符・anchor / alias・タグ・キーと値の行分け）には一致しない。一致しない
- * ものは未登録としても未固定としても数えられず、検査が「異常なし」を返してしまう。
+ * usesPattern が見るのは 1 行 1 ステップのブロック記法だけで、YAML として正当な他の書き方には
+ * 一致しない。一致しないものは未登録としても未固定としても数えられず、検査が「異常なし」を返す。
+ * そこで YAML として読んだ `uses` を正とし、usesPattern が同じ行から同じ値を読めていないものを挙げる。
  *
- * そのため判定は許可制にしてある。残った `uses:` は原則すべて対応記法の外と見なし、固定対象に
- * なりえないローカル参照、container image 参照、版を持たないリポジトリ参照を除く。列挙した
- * 記法を落とす形にすると、列挙から漏れた書き方が黙って網をすり抜ける。
+ * 除くのは、固定対象になりえないローカル参照と版を持たないリポジトリ参照、そして images-pin が
+ * 固定する container image 参照。
  *
  * @param data - workflow の内容
  * @returns 対応記法の外にある `uses:` の行番号（1 始まり）
  */
 export function unparsedUsesLines(data: string): number[] {
-  // 解釈済みの `uses:` を同じ長さの空白へ潰し、残った `uses:` だけを緩いパターンで拾う。
-  const rest = data.replace(usesPattern(), (line) => " ".repeat(line.length));
-  // 範囲の判定は潰す前の内容で行う。潰した行は字下げごと空白になり、ブロックの終わりに見える。
-  const inBlockScalar = blockScalarLines(data);
-  const lines: number[] = [];
-  for (const [index, line] of rest.split("\n").entries()) {
-    // 行全体がコメントなら対象外。散文の中の `uses:` に反応させない。
-    if (line.trimStart().startsWith("#")) continue;
-    // ブロックスカラーの中身は YAML の構造ではない。`run:` が出力する文字列に反応させない。
-    if (inBlockScalar.has(index + 1)) continue;
-    if (!USES_KEY_PATTERN.test(line)) continue;
+  const read = new Map<number, string>();
 
-    const value = LOOSE_USES_PATTERN.exec(line)?.[1];
-    // 値がこの行に無い。何を固定すべきかを行から決められない。
-    if (value === undefined) {
-      lines.push(index + 1);
-      continue;
-    }
-    // ローカル参照は固定対象外。parseUses も対象外にする。
-    if (value.startsWith(".")) continue;
-    // container image 参照は images-pin が固定する。ここで取りこぼしとして落とすと、
-    // 固定済みの参照を両機構が同時に拒む。
-    if (isDockerRef(value)) continue;
-    // owner/repo の形を成さない値は、記法そのものが対応外。形を成していて版を持つものは、
-    // 対応記法なら usesPattern が既に潰しているので、ここに残る時点で書き換えられない形。
-    if (!REPO_VALUE_PATTERN.test(value) || value.includes("@")) lines.push(index + 1);
+  for (const match of data.matchAll(usesPattern())) {
+    const [usesPath, ref] = groupsAt(match, 2, 3);
+
+    read.set(lineNumberAt(data, match.index), `${usesPath}@${ref}`);
   }
-  return lines;
+
+  const lines = yamlValues(data, USES_QUERY)
+    .filter(
+      ({ line, value }) => value === undefined || (isPinned(value) && read.get(line) !== value),
+    )
+    .map(({ line }) => line);
+
+  return [...new Set(lines)];
+}
+
+/**
+ * この機構が固定する参照か。形を読めない値も、見逃さないよう固定する側に数える。
+ *
+ * @param value - `uses:` の値
+ * @returns 固定するなら true
+ */
+function isPinned(value: string): boolean {
+  if (value.startsWith(".") || isDockerRef(value)) return false;
+
+  return value.includes("@") || !REPO_VALUE_PATTERN.test(value);
 }
 
 /**
