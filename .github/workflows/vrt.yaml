@@ -138,6 +138,21 @@ jobs:
           key: vrt-verified-${{ github.run_id }}
           restore-keys: vrt-verified-
 
+      # Trial only, never merged. Every shard compares, shard 2 fails on its first attempt only and
+      # shard 3 fails on every attempt.
+      - name: Change how the stories look for the trial
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          printf '\n:root { --vrt-trial: 1; }\n' >> .storybook/preview.css
+          if [ "${SHARD}" = 3 ] || { [ "${SHARD}" = 2 ] && [ "${ATTEMPT}" = 1 ]; }; then
+            line='if (stories.indexOf(story) % 100 === 0) await page.addStyleTag({ content: "body { background: rgb(255 0 255) !important; }" });'
+            sed -i "s|^    expect(crashes.map|    ${line}\n&|" vrt/stories.spec.ts
+            grep -c 'indexOf(story) % 100' vrt/stories.spec.ts
+          fi
+
       - name: Build Storybook and compare this shard's stories
         id: vrt
         continue-on-error: true
