@@ -343,17 +343,78 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
   expect(new URL(page.url()).pathname).toBe("/products");
 });
 
-test("一覧で読み足した件数は、面を開いて戻っても URL に残る", async ({ page }) => {
-  await page.goto("/products");
-  const opened = await readMore(page);
-  await openMenu(page);
-  const count = Math.max(opened, loadedCount(page));
+test.describe("面を開いている間に読み足した件数", () => {
+  /**
+   * 続きの取得を面が開くまで止め、積んだ 1 件の URL にだけ件数を書かせる。
+   *
+   * @param page - 一覧を開いたページ
+   * @returns 読み足した後の件数
+   */
+  async function readMoreUnderMenu(page: Page): Promise<number> {
+    const before = loadedCount(page);
+    const gate = Promise.withResolvers<void>();
+    const isNextPage = (url: URL) => url.pathname === "/api/products";
+    const requested = page.waitForRequest((request) => isNextPage(new URL(request.url())));
+    await page.route(isNextPage, async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await requested;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await openMenu(page);
+    gate.resolve();
+
+    await expect.poll(() => loadedCount(page)).toBeGreaterThan(before);
+    expect(await stepOf(page)).toBe(1);
+
+    return loadedCount(page);
+  }
+
+  test("戻る操作で面を閉じても、URL に残る", async ({ page }) => {
+    await page.goto("/products");
+    const count = await readMoreUnderMenu(page);
+
+    await back(page);
+
+    await expect(menu(page)).toBeHidden();
+    await expect.poll(() => stepOf(page)).toBe(0);
+    expect(loadedCount(page)).toBeGreaterThanOrEqual(count);
+  });
+
+  test("面の導線で移り、移った先を読み込み直してから戻っても、URL に残る", async ({ page }) => {
+    await page.goto("/products");
+    const count = await readMoreUnderMenu(page);
+    await page.getByRole("link", { name: MYPAGE.title }).click();
+    await expectScreen(page, MYPAGE);
+    // 読み込み直さないと、隠れて残っていた一覧が自分で URL を書き直し、合わせなくても通る。
+    await page.reload();
+    await expectScreen(page, MYPAGE);
+    await page.waitForFunction(() => window.history.state?.["__NA"] === true);
+
+    await back(page);
+
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/products");
+    await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
+  });
+});
+
+test("読み足して面を開閉した一覧へ戻ってきても、戻る 1 回で前の画面へ着く", async ({ page }) => {
+  await page.goto(ORIGIN.path);
+  await navigate(page, "push", "/products");
+  await expect(page).toHaveURL("/products");
+  await readMore(page);
+  await openAndCloseMenu(page);
+  await visit(page, COUPONS);
+  await back(page);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/products");
+  await expect(
+    page.getByRole("heading", { level: 1, name: COUPONS.title }).filter({ visible: true }),
+  ).toHaveCount(0);
 
   await back(page);
 
-  await expect(menu(page)).toBeHidden();
-  // 読み足しが続いていれば、件数は増えることがある。
-  await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
+  await expectScreen(page, ORIGIN);
 });
 
 test("商品を読み足してからカートの数量を変えても、戻る 1 回で引き出しだけが閉じ、読み足した件数が残る", async ({
