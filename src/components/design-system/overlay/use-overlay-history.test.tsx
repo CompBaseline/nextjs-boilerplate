@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { Activity, type ReactNode, StrictMode, use, useLayoutEffect, useState } from "react";
+import {
+  Activity,
+  type ReactNode,
+  StrictMode,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "./alert-dialog/alert-dialog";
@@ -63,7 +71,7 @@ function Owner({ failures }: { failures: number }) {
     setOpen(true);
   }
 
-  const show = () => setOpen(true);
+  const show = useCallback(() => setOpen(true), []);
 
   return (
     <>
@@ -88,6 +96,31 @@ function at(path: string, failures: number) {
     </Screens>
   );
 }
+
+describe("OverlayDepth", () => {
+  it.each([
+    { name: "Dialog", Root: Dialog, Content: DialogContent, Title: DialogTitle },
+    { name: "Sheet", Root: Sheet, Content: SheetContent, Title: SheetTitle },
+    { name: "Drawer", Root: Drawer, Content: DrawerContent, Title: DrawerTitle },
+    {
+      name: "AlertDialog",
+      Root: AlertDialog,
+      Content: AlertDialogContent,
+      Title: AlertDialogTitle,
+    },
+  ])("$name は、中に置く面へ 1 つ深い深さを渡す", ({ Root, Content, Title }) => {
+    render(
+      <Root defaultOpen>
+        <Content aria-describedby={undefined}>
+          <Title>外側</Title>
+          <Depth />
+        </Content>
+      </Root>,
+    );
+
+    expect(screen.getByText("深さ 1")).toBeInTheDocument();
+  });
+});
 
 describe("useOverlayHistory", () => {
   // ----- 開閉の指定 -----
@@ -176,29 +209,6 @@ describe("useOverlayHistory", () => {
 
     await waitFor(() => expect(screen.queryByText("内側")).not.toBeInTheDocument());
     expect(screen.getByText("外側")).toBeInTheDocument();
-  });
-
-  it.each([
-    { name: "Dialog", Root: Dialog, Content: DialogContent, Title: DialogTitle },
-    { name: "Sheet", Root: Sheet, Content: SheetContent, Title: SheetTitle },
-    { name: "Drawer", Root: Drawer, Content: DrawerContent, Title: DrawerTitle },
-    {
-      name: "AlertDialog",
-      Root: AlertDialog,
-      Content: AlertDialogContent,
-      Title: AlertDialogTitle,
-    },
-  ])("$name は、中に置く面へ 1 つ深い深さを渡す", ({ Root, Content, Title }) => {
-    render(
-      <Root defaultOpen>
-        <Content aria-describedby={undefined}>
-          <Title>外側</Title>
-          <Depth />
-        </Content>
-      </Root>,
-    );
-
-    expect(screen.getByText("深さ 1")).toBeInTheDocument();
   });
 
   it("effect が 2 度走っても、積むのは 1 件で、戻る操作で閉じる", async () => {

@@ -908,6 +908,35 @@ describe("createOverlayHistoryStore", () => {
     expect(surface.dismiss).not.toHaveBeenCalled();
   });
 
+  it("最後に書いた URL と同じ画面へ移っても、面を閉じ、戻る 1 回で前の画面へ着く", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+
+    navigate(store, "replace", "/list?limit=48");
+    await settled();
+    expect(surface.dismiss).toHaveBeenCalledOnce();
+
+    tab.press(-1);
+    tab.arrive();
+    expect(window.location.pathname).toBe("/before");
+  });
+
+  it("ルーターが書いた URL を読み直した後でも、その画面の取り直しでは面を閉じない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    store.sync("/list?limit=48");
+
+    navigate(store, "replace", "/list?limit=48");
+
+    expect(surface.dismiss).not.toHaveBeenCalled();
+  });
+
   it("途中で書いた URL と同じ画面へ移っても、画面が変わったものとして面を閉じる", async () => {
     const store = start();
     const surface = closing(store);
@@ -979,6 +1008,23 @@ describe("createOverlayHistoryStore", () => {
     tab.press(-1);
 
     expect(window.location.href).toBe(`${window.location.origin}/items`);
+  });
+
+  it("移った先が、描き終えたと知らせる前に書いた URL は、取り直しで消えても、離れて戻ると残っている", async () => {
+    const store = start();
+    window.history.pushState({ router: "/items" }, "", "/items");
+    store.rewrite(new URL("/items?limit=48", window.location.href));
+    store.show(closing(store));
+    await settled();
+    store.sync("/items?");
+
+    // ルーターの取り直しが、自分の持つ URL を書き戻す。
+    window.history.replaceState({ router: "/items" }, "", "/items");
+    store.sync("/items?");
+    navigate(store, "push", "/next");
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=48");
   });
 
   it("進めすぎた分を戻した先でも、その組の最後の URL に揃える", async () => {

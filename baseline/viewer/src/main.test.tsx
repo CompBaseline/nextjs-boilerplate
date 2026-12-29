@@ -23,6 +23,10 @@ vi.mock(import("react-dom/client"), async (importOriginal) => {
   };
 });
 
+function EmptyApp() {
+  return null;
+}
+
 const nonce = Object.getOwnPropertyDescriptor(window, "__webpack_nonce__");
 let addListener: MockInstance<typeof window.addEventListener>;
 
@@ -144,7 +148,7 @@ it.each([
   { name: "見せている PR のままなら、読み込み直さない", hash: "#pr=7", times: 0 },
 ])("`#` の後ろが変わり、$name", { timeout: 30_000 }, async ({ hash, times }) => {
   vi.resetModules();
-  vi.doMock("./compare-app/compare-app", () => ({ CompareApp: () => null }));
+  vi.doMock("./compare-app/compare-app", () => ({ CompareApp: EmptyApp }));
   onTestFinished(() => {
     vi.doUnmock("./compare-app/compare-app");
     window.history.replaceState(null, "", "/");
