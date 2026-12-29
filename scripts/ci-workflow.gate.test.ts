@@ -1053,6 +1053,14 @@ describe("呼ばれる側の workflow", () => {
 
     expect(ended.status).toBe(0);
     expect(files.toSorted()).toEqual(handed);
+    for (const [from, to] of [
+      ["blob-report/", "blob/"],
+      ["tmp/vrt/results/", "results/"],
+    ] as const) {
+      for (const file of files.filter((name) => name.startsWith(to))) {
+        expect(readFileSync(join(room, "handover", file), "utf8")).toBe(file.replace(to, from));
+      }
+    }
     expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
       written.length > 0 ? "最後の行\n" : "",
     );

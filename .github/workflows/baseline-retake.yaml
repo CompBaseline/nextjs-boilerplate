@@ -68,7 +68,7 @@ permissions:
 # waits. The later one answers for a newer commit or attempt, unless someone reran an older `CI`;
 # rerunning the newest `CI` starts the retake again.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -244,13 +244,14 @@ jobs:
           fi
           echo "mode=${mode}" >> "$GITHUB_OUTPUT"
 
-      # The newest `CI` of the commit goes on, and every older run or attempt steps down, so one
-      # label makes one retake. The run that started this one answers for itself: the list can be
-      # behind, and it is read only to find a newer one.
+      # The newest `CI` of the commit goes on, and an older run or attempt steps down once the list
+      # shows a newer one, whatever that one ends with. The run that started this one answers for
+      # itself: the list can be behind, and it is read only to find a newer one.
       #
-      # The attempt is part of the identity, because a rerun keeps the run id. What the steps
-      # below read is pinned to the attempt chosen here. A commit can also be the head of a
-      # pull request from a fork or from another branch, so only the runs of this branch count.
+      # The attempt is part of the identity, because a rerun keeps the run id. The jobs are read
+      # from the attempt chosen here. The plan belongs to the run: an attempt that does not rerun
+      # `static` leaves none of its own. A commit can also be the head of a pull request from a fork
+      # or from another branch, so only the runs of this branch count.
       #
       # Nothing starts this again later, so a run whose light checks passed without leaving a
       # readable `heavy-plan` fails here instead of passing for "no comparison". So does a job that

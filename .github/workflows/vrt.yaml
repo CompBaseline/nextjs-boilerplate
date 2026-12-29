@@ -175,16 +175,16 @@ jobs:
 
           exit 0
 
-      # Everything this machine hands over goes into one artifact, so a rerun replaces all of it. An
-      # artifact that only a failing machine uploads would outlive the rerun that passed.
+      # Everything this machine hands over goes into one artifact, so a rerun that reaches the
+      # upload replaces all of it. An artifact that only a failing machine uploads would outlive the
+      # rerun that passed.
       #
       # `blob`: the only report `merge-reports` can recombine. It carries the attachments, so the
       # merged HTML holds the expected/actual/diff triplets of every machine.
       # `results`: the raw triplets as they were written, so the `vrt-diff` artifact has the same
       # shape however many shards wrote it.
-      # `logs`: sixty lines per machine, concatenated by `vrt` in shard order. The tail is what
-      # explains a machine that timed out, which is the case the comment cannot reconstruct from
-      # the report. It is written first and always, so the artifact is never empty.
+      # `logs`: concatenated by `vrt` in shard order. The tail explains a comparison that broke off
+      # without a report. It is written first, so the artifact is never empty.
       - name: Gather what this shard hands over
         id: gather
         if: always()

@@ -723,12 +723,24 @@ describe("PR を引き当てる step", () => {
 describe("起動の条件", () => {
   const source = parse(readFileSync(".github/workflows/baseline-retake.yaml", "utf8")) as {
     readonly on: { readonly workflow_run: { readonly workflows: readonly string[] } };
+    readonly concurrency: unknown;
   };
 
   it("CI の完了だけで起動する", () => {
     const { name } = parse(readFileSync(".github/workflows/ci.yaml", "utf8")) as { name: string };
 
     expect(source.on.workflow_run.workflows).toEqual([name]);
+  });
+
+  it("同じ branch の撮り直しは順に走り、fork の同じ名前の branch とは待ち列を分ける", () => {
+    expect(source.concurrency).toEqual({
+      group: [
+        `\${{ github.workflow }}`,
+        `\${{ github.event.workflow_run.head_repository.full_name }}`,
+        `\${{ github.event.workflow_run.head_branch }}`,
+      ].join("-"),
+      "cancel-in-progress": false,
+    });
   });
 });
 
