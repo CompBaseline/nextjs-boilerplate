@@ -1,15 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { overlayHistoryStore, type Surface } from "./overlay-history-store";
 
-/**
- * 履歴に積んだ 1 件が、どの overlay のものかを示す印。
- *
- * @remarks
- * 印は overlay ごとに異なる値を持ちます。有無だけを見ると、重ねて開いた内側から戻ったときに
- * 外側の印を自分のものと読み違えます。
- */
-const OVERLAY_HISTORY_MARKER = "overlayHistory";
+/** 面の重なりの深さ。面の部品が 1 つ被せるごとに 1 増える。 */
+export const OverlayDepth = createContext(0);
 
 /** {@link useOverlayHistory} が受け取る開閉の指定。Radix の Root と同じ形。 */
 export type OverlayHistoryOptions = {
@@ -21,37 +16,28 @@ export type OverlayHistoryOptions = {
    * @defaultValue false
    */
   defaultOpen?: boolean;
-  /** 開閉が変わったときに呼ぶ。 */
-  onOpenChange?: (open: boolean) => void;
+  /**
+   * 開閉が変わったときに呼ぶ。
+   *
+   * @remarks
+   * `isForced` が真なら、画面を離れたので既に閉じています。送信中などで閉じるのを断る持ち主も、
+   * 開いている状態を下ろします。残すと、次に開こうとしても値が変わらず、面が出ません。
+   */
+  onOpenChange?: (open: boolean, isForced?: boolean) => void;
 };
 
 /** 開閉状態と、その切り替え口。 */
 export type OverlayHistory = {
   open: boolean;
-  setOpen: (open: boolean) => void;
+  setOpen: (open: boolean, isForced?: boolean) => void;
+  /** 中に置く面へ渡す深さ。{@link OverlayDepth} に入れる。 */
+  innerDepth: number;
 };
 
 /**
  * 背面を塞ぐ overlay を、戻る操作で閉じられるようにする。
  *
- * @remarks
- * **開いた時点で履歴を 1 つ積みます。** 戻る操作の意味は「いま被さっているものを外す」であって
- * 「前の画面へ移る」ではありません。積まないと、被せたまま戻ったときに画面ごと移り、読んでいた
- * 内容も入力も失われます。
- *
- * **閉じる操作で閉じたときは、積んだぶんを戻します。** 打ち消さないと、開いて閉じただけで履歴が
- * 1 つ増え、戻る操作が何も起きない回になります。
- *
- * **画面を移す操作で閉じたときは戻しません。** 移った先で戻すと、遷移そのものが取り消されます。
- * 積んだ時点の URL と印の両方を見て、自分の 1 件がまだ最前面にあるときだけ戻します。
- *
- * **この判定が見分けられるのは、URL が既に動いた遷移だけです。** 閉じる操作と client 側の遷移を
- * 同時に撃つと、戻しが遷移を消します。overlay の中から遷移するときは、遷移が届いたことで閉じて
- * ください（`docs/rules.md#ui-parts`）。
- *
- * 制御されている（`open` を渡された）場合も同じように積みます。開閉の持ち主が誰であっても、
- * 戻る操作の意味は変わらないためです。
- *
+ * @param options - 開閉の指定
  * @returns 開閉状態と、その切り替え口
  */
 export function useOverlayHistory({
@@ -59,71 +45,71 @@ export function useOverlayHistory({
   defaultOpen = false,
   onOpenChange,
 }: OverlayHistoryOptions): OverlayHistory {
-  const historyId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const [asked, setAsked] = useState(0);
+  const [isDismissed, setDismissed] = useState(false);
+  const depth = useContext(OverlayDepth);
   const isControlled = open !== undefined;
-  const currentOpen = isControlled ? open : uncontrolledOpen;
-  const pushedRef = useRef(false);
+  const requested = isControlled ? open : uncontrolledOpen;
+  const surfaceRef = useRef<Surface | null>(null);
+
+  // 画面を離れて閉じた面は、持ち主が一度閉じてから開き直すまで出さない。
+  if (!requested && isDismissed) {
+    setDismissed(false);
+  }
+
+  const currentOpen = requested && !isDismissed;
 
   const setOpen = useCallback(
-    (next: boolean) => {
+    (next: boolean, isForced = false) => {
       if (!isControlled) {
         setUncontrolledOpen(next);
       }
 
-      onOpenChange?.(next);
+      if (isForced) {
+        onOpenChange?.(next, true);
+      } else {
+        onOpenChange?.(next);
+      }
     },
     [isControlled, onOpenChange],
   );
-
-  // 積むのは開いた 1 回だけにする。切り替え口を効果の依存に置くと、呼び出し側が毎回作り直す
-  // `onOpenChange` を渡しただけで積み直しが起き、打ち消しのために積んだぶんを戻す動きが遅れて
-  // 届いて overlay がひとりでに閉じる。
   const setOpenRef = useRef(setOpen);
 
   useEffect(() => {
     setOpenRef.current = setOpen;
   }, [setOpen]);
 
+  useEffect(() => overlayHistoryStore.listen(), []);
+
   useEffect(() => {
     if (!currentOpen) {
       return;
     }
 
-    const pushedHref = window.location.href;
-
-    window.history.pushState({ ...window.history.state, [OVERLAY_HISTORY_MARKER]: historyId }, "");
-    pushedRef.current = true;
-
-    /** 戻る操作を受けて、自分が積んだ 1 件から離れたときだけ閉じる。 */
-    const handlePopState = () => {
-      // 自分の印が残っているなら、離れたのは自分の 1 件ではない。同じ文書の中での移動でも
-      // popstate は届くため、届いたことだけを閉じる合図にすると、開いた直後に閉じる。
-      if (window.history.state?.[OVERLAY_HISTORY_MARKER] === historyId) {
-        return;
-      }
-
-      pushedRef.current = false;
-      setOpenRef.current(false);
+    const surface: Surface = {
+      depth,
+      ask: () => {
+        setOpenRef.current(false);
+        setAsked((count) => count + 1);
+      },
+      dismiss: () => {
+        setDismissed(true);
+        setOpenRef.current(false, true);
+      },
     };
 
-    window.addEventListener("popstate", handlePopState);
+    surfaceRef.current = surface;
+    overlayHistoryStore.show(surface);
 
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
+    return () => overlayHistoryStore.hide(surface);
+  }, [currentOpen, depth]);
 
-      const isStillOnTop =
-        pushedRef.current &&
-        window.location.href === pushedHref &&
-        window.history.state?.[OVERLAY_HISTORY_MARKER] === historyId;
+  useEffect(() => {
+    if (asked > 0 && surfaceRef.current !== null) {
+      overlayHistoryStore.answer(surfaceRef.current);
+    }
+  }, [asked]);
 
-      pushedRef.current = false;
-
-      if (isStillOnTop) {
-        window.history.back();
-      }
-    };
-  }, [currentOpen, historyId]);
-
-  return { open: currentOpen, setOpen };
+  return { open: currentOpen, setOpen, innerDepth: depth + 1 };
 }

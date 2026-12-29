@@ -7,6 +7,7 @@ import { useCallback, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "../overlay-history-store";
 import {
   Drawer,
   DrawerClose,
@@ -166,35 +167,80 @@ describe("Drawer", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("開いている間は履歴を 1 件だけ持ち、戻る操作で閉じる", () => {
-    const pushState = vi.spyOn(window.history, "pushState");
-
+  it("戻る操作で閉じる", async () => {
     render(<DrawerFixture defaultOpen />);
+    await waitFor(() =>
+      expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+    );
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(pushState).toHaveBeenCalledOnce();
+    window.history.back();
 
-    act(() => {
-      window.history.replaceState(null, "");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("制御されている場合、戻る操作は閉じる求めを持ち主へ渡すだけにする", () => {
+  // ----- dismissible を false にしたとき -----
+  /** `dismissible={false}` の drawer を開き、履歴に 1 件を持つまで待つ。 */
+  async function openNonDismissible(owner: "制御しない" | "受けて閉じる" | "断る") {
     const onOpenChange = vi.fn();
 
-    render(<DrawerFixture onOpenChange={onOpenChange} open />);
+    function Owner() {
+      const [open, setOpen] = useState(true);
+      const change = useCallback((next: boolean, isForced?: boolean) => {
+        onOpenChange(next, isForced);
+        if (owner === "受けて閉じる") setOpen(next);
+      }, []);
 
-    act(() => {
-      window.history.replaceState(null, "");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+      return owner === "制御しない" ? (
+        <DrawerFixture defaultOpen dismissible={false} />
+      ) : (
+        <DrawerFixture dismissible={false} onOpenChange={change} open={open} />
+      );
+    }
 
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    render(<Owner />);
+    await waitFor(() =>
+      expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+    );
+
+    return onOpenChange;
+  }
+
+  it.each(["制御しない", "受けて閉じる"] as const)(
+    "dismissible が false でも、持ち主が%sなら、戻る操作で閉じる",
+    async (owner) => {
+      await openNonDismissible(owner);
+
+      window.history.back();
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    },
+  );
+
+  it("dismissible が false で持ち主が断ると、戻る操作でも面が残り、画面も移らない", async () => {
+    const onOpenChange = await openNonDismissible("断る");
+    const { href } = window.location;
+
+    window.history.back();
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, undefined));
+    await waitFor(() =>
+      expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+    );
+
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(window.location.href).toBe(href);
   });
+
+  it.each(["制御しない", "受けて閉じる", "断る"] as const)(
+    "dismissible が false で持ち主が%s場合も、画面が変わると閉じる",
+    async (owner) => {
+      overlayHistoryStore.sync("/before?");
+      await openNonDismissible(owner);
+
+      act(() => overlayHistoryStore.sync("/after?"));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
 
   it("Escape で閉じる", async () => {
     render(<DrawerFixture defaultOpen />);

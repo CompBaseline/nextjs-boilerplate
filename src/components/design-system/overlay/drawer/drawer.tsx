@@ -6,7 +6,7 @@ import { Drawer as DrawerPrimitive } from "vaul";
 import { cn } from "@/components/cn";
 
 import { useFocusReturn } from "../use-focus-return";
-import { useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, useOverlayHistory } from "../use-overlay-history";
 
 /**
  * 画面端から引き出し、drag でも閉じられる modal panel の root。
@@ -20,7 +20,7 @@ import { useOverlayHistory } from "../use-overlay-history";
  * 場合は `Sheet` を使う。どちらも modal であり、focus trap と Escape は同じように働く。
  *
  * `dismissible` を `false` にすると、drag・overlay・Escape に加えて `DrawerClose` でも閉じなくなる。
- * 内部で開閉を持つ経路がすべて塞がるため、この指定をする場合は `open` / `onOpenChange` で
+ * 戻る操作は、それでも `onOpenChange(false)` を呼ぶ。この指定をする場合は `open` / `onOpenChange` で
  * 呼び出し元が開閉を制御し、閉じる条件を自分で決める。
  *
  * `direction` で引き出す方向、`open` / `onOpenChange` で開閉を制御できる。
@@ -36,13 +36,15 @@ function Drawer({
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (
-    <DrawerPrimitive.Root
-      autoFocus
-      data-slot="drawer"
-      onOpenChange={history.setOpen}
-      open={history.open}
-      {...props}
-    />
+    <OverlayDepth value={history.innerDepth}>
+      <DrawerPrimitive.Root
+        autoFocus
+        data-slot="drawer"
+        onOpenChange={history.setOpen}
+        open={history.open}
+        {...props}
+      />
+    </OverlayDepth>
   );
 }
 

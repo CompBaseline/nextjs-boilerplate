@@ -31,7 +31,7 @@ export type PeriodFilterDraft = {
    *
    * @remarks
    * **overlay の中の確定はこちらを使う。** overlay が開いた時点で積んだ履歴を差し替えるので、
-   * 戻る操作が 1 度で絞る前の一覧へ戻る
+   * 履歴が増えない
    * （[画面要件](../../../../docs/spec/route/shop/purchases/page.screen.md#responsive-layout)）。
    */
   readonly applyInPlace: () => void;

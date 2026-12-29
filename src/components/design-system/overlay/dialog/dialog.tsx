@@ -7,7 +7,7 @@ import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
 
 import { useFocusReturn } from "../use-focus-return";
-import { useOverlayHistory } from "../use-overlay-history";
+import { OverlayDepth, useOverlayHistory } from "../use-overlay-history";
 
 /**
  * 内容の補助表示や通常の編集操作を、画面を覆う modal として開く client island root。
@@ -34,12 +34,14 @@ function Dialog({
   const history = useOverlayHistory({ defaultOpen, onOpenChange, open });
 
   return (
-    <DialogPrimitive.Root
-      data-slot="dialog"
-      onOpenChange={history.setOpen}
-      open={history.open}
-      {...props}
-    />
+    <OverlayDepth value={history.innerDepth}>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        onOpenChange={history.setOpen}
+        open={history.open}
+        {...props}
+      />
+    </OverlayDepth>
   );
 }
 

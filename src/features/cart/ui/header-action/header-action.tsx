@@ -4,8 +4,10 @@ import dynamic from "next/dynamic";
 import { Suspense } from "react";
 
 import { useMediaQuery } from "@/capabilities/use-media-query";
+import { useOverlayHistory } from "@/components/design-system/overlay/use-overlay-history";
 import { mediaBelow } from "@/model/breakpoint";
 import type { Cart } from "@/model/cart/cart";
+import { useCartStore } from "@/stores/cart-store";
 
 import { CartHeaderToggle } from "../header-toggle/header-toggle";
 
@@ -22,6 +24,22 @@ const CartHeaderDrawer = dynamic(() =>
 
 /** 脇に常設できない幅。タブレットを含む（`docs/rules.md#layout`）。 */
 const NARROW = mediaBelow("lg");
+
+/**
+ * drawer を読み込むあいだの入口。
+ *
+ * @remarks
+ * 押された時点で、開いた面として申告します。申告しないと、待つあいだに移った先の画面で drawer が
+ * 開きます。
+ */
+function PendingCartHeaderDrawer({ count }: { count: number }) {
+  const isOpen = useCartStore((state) => state.isOpen);
+  const setOpen = useCartStore((state) => state.setOpen);
+
+  useOverlayHistory({ onOpenChange: setOpen, open: isOpen });
+
+  return <CartHeaderToggle count={count} />;
+}
 
 /** `CartHeaderAction` の props。 */
 export type CartHeaderActionProps = {
@@ -54,7 +72,7 @@ export function CartHeaderAction({ cart }: CartHeaderActionProps) {
   const isNarrow = useMediaQuery(NARROW);
 
   return isNarrow ? (
-    <Suspense fallback={<CartHeaderToggle count={cart.lines.length} />}>
+    <Suspense fallback={<PendingCartHeaderDrawer count={cart.lines.length} />}>
       <CartHeaderDrawer cart={cart} />
     </Suspense>
   ) : (

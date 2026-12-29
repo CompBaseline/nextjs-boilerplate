@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
@@ -56,6 +56,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const [seenRelease, setSeenRelease] = useState(releasedRefs);
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
   const [confirming, setConfirming] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
   const [productKeyword, setProductKeyword] = useState("");
   const [sentSummary, setSentSummary] = useState<BulkIssueConfirmation["summary"]>([]);
   const [issued, setIssued] = useState<{
@@ -72,8 +73,8 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
     setConfirming(false);
     setIssued({ result: state.value, summary: sentSummary });
     values.reset();
-  } else if (resultIsNew && closesConfirmation(result)) {
-    setConfirming(false);
+  } else if (resultIsNew && state.status === "error") {
+    setConfirming(!closesConfirmation(result));
   }
 
   if (seenRelease !== releasedRefs) {
@@ -185,7 +186,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
         </fieldset>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={openConfirmation} type="button">
+        <Button onClick={openConfirmation} ref={openerRef} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">
@@ -199,6 +200,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
         idempotencyKey={idempotencyKey}
         onDismiss={closeConfirmation}
         open={confirming}
+        openerRef={openerRef}
         outcomeOpen={outcomeOpen}
         pending={isPending}
       />

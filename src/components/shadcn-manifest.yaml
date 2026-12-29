@@ -1479,3 +1479,9 @@ components:
     as: feedback
     directory: src/components/shell/loading-announcer
     addedAt: 2026-10-21T17:51:09.152Z
+  overlay-history-bridge:
+    kind: original
+    layer: shell
+    as: overlay
+    directory: src/components/shell/overlay-history-bridge
+    addedAt: 2026-12-29T08:15:10.000Z

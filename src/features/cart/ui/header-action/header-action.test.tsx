@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { use } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -13,12 +14,30 @@ vi.mock("../../actions", () => ({
 
 const { useMediaQuery } = vi.hoisted(() => ({ useMediaQuery: vi.fn<() => boolean>() }));
 
+const { loading } = vi.hoisted(() => ({ loading: { current: Promise.resolve() } }));
+
+// 読み込みの終わりをテストが決めるため、中身は本物のまま、描く前に待たせる。
+vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
+  const { CartHeaderDrawer } =
+    await importOriginal<typeof import("../header-drawer/header-drawer")>();
+
+  return {
+    CartHeaderDrawer: (props: CartHeaderDrawerProps) => {
+      use(loading.current);
+
+      return <CartHeaderDrawer {...props} />;
+    },
+  };
+});
+
 vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery }));
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { mediaBelow } from "@/model/breakpoint";
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART } from "../../cart.fixture";
+import type { CartHeaderDrawerProps } from "../header-drawer/header-drawer";
 import { CartHeaderAction } from "./header-action";
 
 // 被せる姿は `next/dynamic` で読まれる。先に解決しておかないと、要素を待つ時間の中に module の
@@ -31,6 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useMediaQuery.mockReturnValue(false);
   useCartStore.setState({ isOpen: false });
+  loading.current = Promise.resolve();
 });
 
 describe("CartHeaderAction", () => {
@@ -55,6 +75,28 @@ describe("CartHeaderAction", () => {
     await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
 
     expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("読み込むあいだに押してから別の画面へ移ると、読み終えても開かない", async () => {
+    const pending = Promise.withResolvers<void>();
+
+    loading.current = pending.promise;
+    useMediaQuery.mockReturnValue(true);
+    overlayHistoryStore.sync("/products?");
+    render(<CartHeaderAction cart={CART} />);
+    await userEvent.click(await screen.findByRole("button", { name: /カート.*開く/ }));
+    expect(useCartStore.getState().isOpen).toBe(true);
+
+    act(() => overlayHistoryStore.sync("/purchases?"));
+    await act(async () => pending.resolve());
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /カート.*開く/ })).toHaveAttribute(
+        "aria-haspopup",
+        "dialog",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("どちらの姿でも点数は 1 か所だけに出す", () => {

@@ -1,0 +1,594 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+
+import {
+  createOverlayHistoryStore,
+  type OverlayHistoryStore,
+  type Surface,
+} from "./overlay-history-store";
+
+type Entry = { readonly state: unknown; readonly url: string };
+
+/** タブの履歴。`go` は頼まれた件数を溜めるだけで、`arrive` を呼ぶまで届かない。 */
+type Tab = {
+  readonly entries: () => readonly Entry[];
+  readonly requested: () => readonly number[];
+  /** 溜まっている先頭の `go` を届ける。 */
+  readonly arrive: () => void;
+  /** 溜まっている先頭の `go` を捨てる。 */
+  readonly drop: () => void;
+  /** 溜まっている先頭の `go` を、並びから外れた 1 件へ届ける。 */
+  readonly arriveDetached: (entry: Entry | undefined) => void;
+  /** 利用者が、履歴を件数だけ動かす。 */
+  readonly press: (delta: number) => void;
+};
+
+function openTab(): Tab {
+  const show = window.history.replaceState.bind(window.history);
+  let entries: Entry[] = [
+    { state: null, url: `${window.location.origin}/before` },
+    { state: { router: "一覧" }, url: `${window.location.origin}/list` },
+  ];
+  let index = 1;
+  let requested: { readonly delta: number; readonly from: number }[] = [];
+
+  const land = (entry: Entry | undefined) => {
+    show(entry?.state ?? null, "", entry?.url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+  const entryOf = (state: unknown, url: string | URL | null | undefined): Entry => ({
+    state,
+    url: new URL(url ?? window.location.href, window.location.href).href,
+  });
+  const press = (delta: number) => {
+    if (entries[index + delta] === undefined) return;
+
+    index += delta;
+    land(entries[index]);
+  };
+
+  show(entries[1]?.state, "", entries[1]?.url);
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, _title, url) => {
+    const entry = entryOf(state, url);
+    entries = entries.with(index, entry);
+    show(entry.state, "", entry.url);
+  });
+  vi.spyOn(window.history, "pushState").mockImplementation((state, _title, url) => {
+    const entry = entryOf(state, url);
+    entries = [...entries.slice(0, index + 1), entry];
+    index += 1;
+    show(entry.state, "", entry.url);
+  });
+  vi.spyOn(window.history, "go").mockImplementation((delta = 0) => {
+    requested = [...requested, { delta, from: index }];
+  });
+  vi.spyOn(History.prototype, "length", "get").mockImplementation(() => entries.length);
+
+  return {
+    entries: () => entries,
+    requested: () => requested.map(({ delta }) => delta),
+    arrive() {
+      const [first, ...rest] = requested;
+      requested = rest;
+      press(first?.delta ?? 0);
+    },
+    drop() {
+      requested = requested.slice(1);
+    },
+    arriveDetached(entry) {
+      const [first, ...rest] = requested;
+      requested = rest;
+      index = (first?.from ?? index) + (first?.delta ?? 0);
+      land(entry);
+    },
+    press,
+  };
+}
+
+/** ルーターが画面を移す。名札は写さない。 */
+function navigate(store: OverlayHistoryStore, kind: "push" | "replace", url: string) {
+  window.history[kind === "push" ? "pushState" : "replaceState"]({ router: url }, "", url);
+  store.sync(url.includes("?") ? url : `${url}?`);
+}
+
+function settled(): Promise<void> {
+  return Promise.resolve();
+}
+
+type Watched = Surface & { readonly ask: Mock<() => void>; readonly dismiss: Mock<() => void> };
+
+/** 頼まれたら閉じる面。 */
+function closing(store: OverlayHistoryStore, depth = 0): Watched {
+  const surface: Watched = {
+    depth,
+    ask: vi.fn(() => store.hide(surface)),
+    dismiss: vi.fn(() => store.hide(surface)),
+  };
+
+  return surface;
+}
+
+/** 頼まれても閉じない面。 */
+function refusing(store: OverlayHistoryStore): Watched {
+  const surface: Watched = {
+    depth: 0,
+    ask: vi.fn(() => store.answer(surface)),
+    dismiss: vi.fn(() => store.hide(surface)),
+  };
+
+  return surface;
+}
+
+let tab: Tab;
+const router = vi.fn();
+
+/** 受け手を登録した store を作る。ルーターは、その後に登録する。 */
+function start(): OverlayHistoryStore {
+  const store = createOverlayHistoryStore();
+  store.listen();
+  window.addEventListener("popstate", router);
+
+  return store;
+}
+
+/** 文書に登録した受け手を外す。store は自分では外さない。 */
+function removeListeners() {
+  for (const [type, listener, options] of vi.mocked(window.addEventListener).mock.calls) {
+    window.removeEventListener(type, listener, options);
+  }
+}
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  router.mockReset();
+  vi.spyOn(window, "addEventListener");
+  tab = openTab();
+});
+
+afterEach(() => {
+  removeListeners();
+  vi.restoreAllMocks();
+});
+
+describe("createOverlayHistoryStore", () => {
+  // ----- 開く -----
+  it("面が開くと 1 件だけ積み、ルーターの持ち分を残したまま、手前と同じ組の名札を付ける", async () => {
+    const store = start();
+
+    store.show(closing(store));
+    await settled();
+
+    const pair = expect.any(String);
+    expect(tab.entries().slice(1)).toEqual([
+      { state: { router: "一覧", overlayHistory: { pair, step: 0 } }, url: expect.any(String) },
+      { state: { router: "一覧", overlayHistory: { pair, step: 1 } }, url: expect.any(String) },
+    ]);
+  });
+
+  it("重ねて開いても積むのは 1 件で、戻る操作は深いものから 1 つずつ閉じる", async () => {
+    const store = start();
+    const inner = closing(store, 1);
+    const outer = closing(store, 0);
+
+    store.show(inner);
+    store.show(outer);
+    await settled();
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+
+    tab.press(-1);
+    expect(inner.ask).toHaveBeenCalledOnce();
+    expect(outer.ask).not.toHaveBeenCalled();
+
+    await settled();
+    tab.arrive();
+    tab.press(-1);
+    expect(outer.ask).toHaveBeenCalledOnce();
+    expect(router).not.toHaveBeenCalled();
+  });
+
+  it("閉じた後にもう一度開いたら、積んだ 1 件を使い回す", async () => {
+    const store = start();
+    const surface = closing(store);
+
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    await settled();
+    store.show(surface);
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+    expect(tab.requested()).toEqual([]);
+  });
+
+  it("開くのと同じ描画で閉じた面のためには積まない", async () => {
+    const store = start();
+    const surface = closing(store);
+
+    store.show(surface);
+    store.hide(surface);
+    await settled();
+
+    expect(window.history.pushState).not.toHaveBeenCalled();
+  });
+
+  // ----- 戻る操作 -----
+  it("戻る操作で閉じるとき、ルーターへは知らせず、画面を移らない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+
+    tab.press(-1);
+    await settled();
+
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(router).not.toHaveBeenCalled();
+    expect(tab.requested()).toEqual([]);
+    expect(window.location.pathname).toBe("/list");
+  });
+
+  it("面を閉じた後の戻る操作は、残した 1 件を飛ばして前の画面へ戻る", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+
+    tab.press(-1);
+    expect(tab.requested()).toEqual([-1]);
+    expect(router).not.toHaveBeenCalled();
+
+    tab.arrive();
+    expect(window.location.pathname).toBe("/before");
+    expect(router).toHaveBeenCalledOnce();
+  });
+
+  it("戻る操作で閉じた後に開き直したら、新しく積む", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+
+    store.show(surface);
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2);
+    expect(tab.entries()).toHaveLength(3);
+  });
+
+  it("進む操作で積んだ 1 件へ戻っても、画面を移らず、面も開かない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+
+    tab.press(1);
+    await settled();
+
+    expect(router).not.toHaveBeenCalled();
+    expect(tab.requested()).toEqual([]);
+    expect(surface.ask).toHaveBeenCalledOnce();
+  });
+
+  it("面と関わりのない戻る操作は、ルーターへ渡す", () => {
+    start();
+
+    tab.press(-1);
+
+    expect(router).toHaveBeenCalledOnce();
+  });
+
+  // ----- 断られたとき -----
+  it("閉じるのを断られたら、積んだ 1 件へ進み直し、次の戻る操作でもう一度頼む", async () => {
+    const store = start();
+    const surface = refusing(store);
+    store.show(surface);
+    await settled();
+
+    tab.press(-1);
+    await settled();
+    expect(tab.requested()).toEqual([1]);
+
+    tab.arrive();
+    await settled();
+    tab.press(-1);
+
+    expect(surface.ask).toHaveBeenCalledTimes(2);
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+    expect(router).not.toHaveBeenCalled();
+  });
+
+  it("答えを待っていない面からの返事では、履歴を動かさない", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+
+    store.answer(surface);
+    await settled();
+
+    expect(tab.requested()).toEqual([]);
+  });
+
+  it("進み直すのを待つ間に同じ画面の URL が変わったら、進むのをやめて積み直す", async () => {
+    const store = start();
+    store.show(refusing(store));
+    await settled();
+    tab.press(-1);
+    await settled();
+
+    window.history.replaceState({ router: "一覧" }, "", "/list#top");
+    store.sync("/list?");
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2);
+    expect(window.location.hash).toBe("#top");
+  });
+
+  // ----- 画面が変わったとき -----
+  it("画面が変わったら、開いている面をすべて、内側から閉じる", async () => {
+    const store = start();
+    const closed: string[] = [];
+    const outer: Surface = { depth: 0, ask: vi.fn(), dismiss: () => closed.push("外側") };
+    const inner: Surface = { depth: 1, ask: vi.fn(), dismiss: () => closed.push("内側") };
+    store.show(outer);
+    store.show(inner);
+    await settled();
+
+    navigate(store, "push", "/next");
+
+    expect(closed).toEqual(["内側", "外側"]);
+    expect(tab.requested()).toEqual([]);
+  });
+
+  it("検索条件だけが変わっても、画面が変わったものとして閉じる", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+
+    navigate(store, "replace", "/list?keyword=lamp");
+
+    expect(surface.dismiss).toHaveBeenCalledOnce();
+  });
+
+  it("受け手を登録する前に画面を受け取っていれば、その画面から比べる", async () => {
+    const store = createOverlayHistoryStore();
+    const surface = closing(store);
+    store.sync("/list#/group");
+    store.listen();
+    store.show(surface);
+    await settled();
+
+    store.sync("/list#/group");
+    expect(surface.dismiss).not.toHaveBeenCalled();
+
+    store.sync("/list#/other");
+    expect(surface.dismiss).toHaveBeenCalledOnce();
+  });
+
+  it("手前の画面が置き換わった組は使い回さず、進む操作で着いてもルーターへ渡す", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+    navigate(store, "replace", "/next");
+
+    tab.press(1);
+
+    expect(router).toHaveBeenCalledOnce();
+    expect(window.history.state).toEqual({ router: "一覧" });
+  });
+
+  it("手前の画面が置き換わった組を、読み込み直しても覚えている", async () => {
+    const before = start();
+    const surface = closing(before);
+    before.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+    navigate(before, "replace", "/next");
+    removeListeners();
+
+    start();
+    tab.press(1);
+
+    expect(router).toHaveBeenCalledOnce();
+    expect(window.history.state).toEqual({ router: "一覧" });
+  });
+
+  it("保管場所を使えなくても、この文書の間は覚えている", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
+      throw new Error("使えません");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("使えません");
+    });
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+    navigate(store, "replace", "/next");
+
+    tab.press(1);
+
+    expect(router).toHaveBeenCalledOnce();
+  });
+
+  // ----- 進み直す間に画面が変わったとき -----
+  /** 断られて進み直しを頼んだところで、画面を移す。積んだ 1 件を返す。 */
+  async function navigateWhileAdvancing(store: OverlayHistoryStore, kind: "push" | "replace") {
+    store.show(refusing(store));
+    await settled();
+    const pushed = tab.entries().at(-1);
+    tab.press(-1);
+    await settled();
+    navigate(store, kind, "/next");
+
+    return pushed;
+  }
+
+  it("置き換えで移った後に、外れた 1 件へ着いたら、進んだ分を戻す", async () => {
+    const store = start();
+    const pushed = await navigateWhileAdvancing(store, "replace");
+
+    tab.arriveDetached(pushed);
+    expect(tab.requested()).toEqual([-1]);
+    tab.arrive();
+
+    expect(window.location.pathname).toBe("/next");
+    expect(tab.requested()).toEqual([]);
+    expect(router).not.toHaveBeenCalled();
+  });
+
+  it("積んで移った後に、外れた 1 件へ着いたら、戻した先からもう 1 件進む", async () => {
+    const store = start();
+    const pushed = await navigateWhileAdvancing(store, "push");
+
+    tab.arriveDetached(pushed);
+    tab.arrive();
+    expect(tab.requested()).toEqual([1]);
+    tab.arrive();
+
+    expect(window.location.pathname).toBe("/next");
+    expect(tab.requested()).toEqual([]);
+    expect(router).not.toHaveBeenCalled();
+  });
+
+  it("戻している間の移動で別の画面へ着いたら、そこで終え、ルーターへ渡す", async () => {
+    const store = start();
+    const pushed = await navigateWhileAdvancing(store, "replace");
+
+    tab.arriveDetached(pushed);
+    tab.drop();
+    tab.press(-2);
+
+    expect(window.location.pathname).toBe("/before");
+    expect(tab.requested()).toEqual([]);
+    expect(router).toHaveBeenCalledOnce();
+  });
+
+  // ----- 名札が消えたとき -----
+  it("同じ画面の取り直しで消えた名札を付け直し、戻る操作で閉じられる", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+
+    window.history.replaceState({ router: "取り直し" }, "");
+    store.sync("/list?");
+    expect(window.history.state).toMatchObject({
+      router: "取り直し",
+      overlayHistory: { step: 1 },
+    });
+
+    tab.press(-1);
+    expect(surface.ask).toHaveBeenCalledOnce();
+  });
+
+  it("同じ画面の中で 1 件積まれたら、組の続きとして数え、戻る操作は 2 件とも飛ばす", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+
+    window.history.pushState({ router: "一覧" }, "", "/list#top");
+    store.sync("/list?");
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 2 } });
+
+    tab.press(-1);
+    tab.arrive();
+    tab.arrive();
+    expect(window.location.pathname).toBe("/before");
+  });
+
+  it.each([
+    { state: { overlayHistory: null } },
+    { state: { overlayHistory: "post" } },
+    { state: { overlayHistory: { step: 1 } } },
+    { state: { overlayHistory: { pair: 1, step: 1 } } },
+    { state: { overlayHistory: { pair: "a" } } },
+    { state: { overlayHistory: { pair: "a", step: "1" } } },
+    { state: "文字" },
+  ])("名札として読めない $state の上では、新しく積む", async ({ state }) => {
+    window.history.replaceState(state, "");
+    const store = start();
+
+    store.show(closing(store));
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+  });
+
+  // ----- URL の書き換え -----
+  it("面の下で書き換えた URL を、戻った先の 1 件にも写す", async () => {
+    const store = start();
+    store.show(closing(store));
+    await settled();
+
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    store.rewrite(new URL("/list?limit=96", window.location.href));
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=96");
+    expect(window.history.state).toMatchObject({ overlayHistory: { step: 0 } });
+  });
+
+  it("途中の書き換えで止まっていた 1 件へ戻っても、最後の URL に揃える", async () => {
+    const store = start();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    store.show(closing(store));
+    await settled();
+
+    store.rewrite(new URL("/list?limit=96", window.location.href));
+    tab.press(-1);
+
+    expect(window.location.search).toBe("?limit=96");
+  });
+
+  it("書き換えだけでは、履歴の件数も state も変えない", () => {
+    const store = start();
+
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+
+    expect(tab.entries()).toHaveLength(2);
+    expect(window.history.state).toEqual({ router: "一覧" });
+  });
+
+  // ----- 登録 -----
+  it("何度登録しても、受け手は 1 つにする", () => {
+    const store = createOverlayHistoryStore();
+
+    store.listen();
+    store.listen();
+
+    const registered = vi.mocked(window.addEventListener).mock.calls.map(([type]) => type);
+    expect(registered.filter((type) => type === "popstate")).toHaveLength(1);
+  });
+
+  it("保存されたページが戻ってきたら、いま居る 1 件を読み直す", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+
+    window.history.replaceState({ router: "一覧" }, "");
+    window.dispatchEvent(new Event("pageshow"));
+    store.show(surface);
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledTimes(2);
+  });
+});

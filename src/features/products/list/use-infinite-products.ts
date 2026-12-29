@@ -4,6 +4,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { fetchProductListPage, PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import {
@@ -93,8 +94,7 @@ export function useInfiniteProducts(
   const loadedCount = page.items.length;
 
   // 読み進めるまで書かない。この書き込みはルーターへ伝わらず、URL が食い違ったまま Server Action が
-  // 画面を更新すると、履歴が 1 件増える。それでも `history.state` を渡すのは、`null` を渡すとルーター
-  // へ伝わり、応答を待っている遷移が取り消されるため。
+  // 画面を更新すると、履歴が 1 件増える。
   useEffect(() => {
     if (loadedCount <= initialCount) {
       return;
@@ -103,7 +103,7 @@ export function useInfiniteProducts(
     const url = new URL(window.location.href);
 
     url.searchParams.set(COUNT_KEY, String(Math.min(loadedCount, PRODUCT_LIST_MAX_ITEMS)));
-    window.history.replaceState(window.history.state, "", url);
+    overlayHistoryStore.rewrite(url);
   }, [initialCount, loadedCount]);
 
   if (page.nextCursor === null) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -141,20 +141,15 @@ describe("Dialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("開いている間は履歴を 1 件だけ持ち、戻る操作で閉じる", () => {
-    const pushState = vi.spyOn(window.history, "pushState");
-
+  it("戻る操作で閉じる", async () => {
     render(<DialogFixture defaultOpen />);
+    await waitFor(() =>
+      expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
+    );
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(pushState).toHaveBeenCalledOnce();
+    window.history.back();
 
-    act(() => {
-      window.history.replaceState(null, "");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("Escape で閉じる", async () => {

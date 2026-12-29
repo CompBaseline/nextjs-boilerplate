@@ -7,7 +7,15 @@ vi.mock("next/font/google", () => ({
 }));
 // 計装は router の文脈と計測器を要求する。器が何を mount しているかはここの観点ではないので、
 // 供給だけを差し替える（計装そのものは telemetry.test.tsx が持つ）。
-vi.mock("next/navigation", () => ({ usePathname: () => "/", useParams: () => ({}) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useParams: () => ({}),
+  useSearchParams: () => new URLSearchParams(),
+  useSelectedLayoutSegments: () => [],
+}));
+vi.mock("@/components/shell/overlay-history-bridge/overlay-history-bridge", () => ({
+  OverlayHistoryBridge: () => <div data-slot="overlay-history-bridge" />,
+}));
 vi.mock("next/web-vitals", () => ({ useReportWebVitals: () => undefined }));
 // 同意の島はサーバ側で何も描かない。器が置いていることを見るために、描くものへ差し替える
 // （島そのものの振る舞いは `consent.test.tsx` が持つ）。
@@ -90,6 +98,16 @@ describe("RootLayout", () => {
       "--typeface-michroma",
       "--typeface-geist-mono",
     ]);
+  });
+
+  it("戻る操作の橋渡しを、本文の先頭に置く", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <p>テスト用コンテンツ</p>
+      </RootLayout>,
+    );
+
+    expect(markup).toMatch(/<body[^>]*><div data-slot="overlay-history-bridge">/);
   });
 
   it("同意の島を器へ置く", () => {

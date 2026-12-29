@@ -61,8 +61,7 @@ function countActive(selection: ProductListSelection): number {
  * 脇に領域を持てない幅での絞り込み。overlay の中で条件を組み、まとめて確定する。
  *
  * @remarks
- * 確定では閉じず、確定した条件が一覧へ届いたときに閉じます（overlay が積んだ履歴との兼ね合い:
- * [use-overlay-history](../../../../../components/design-system/overlay/use-overlay-history.ts)）。
+ * 確定では閉じず、確定した条件が一覧へ届いたときに閉じます。
  * 確定は履歴を積まず差し替え（`applyInPlace`）、開くときに下書きを捨てません。待っているあいだは
  * `aria-busy` で支援技術へ伝えます。理由は
  * [画面要件](../../../../../../docs/spec/route/shop/products/page.screen.md#applying-the-conditions)
