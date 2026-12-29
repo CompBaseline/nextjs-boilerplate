@@ -33,6 +33,14 @@ describe("createLogger", () => {
       trace_id: "trace-1",
       span_id: "span-1",
     });
+
+    logger.info("付帯する項目はありません");
+
+    expect(readLog(stream)).toMatchObject({
+      msg: "付帯する項目はありません",
+      trace_id: "trace-1",
+      span_id: "span-1",
+    });
   });
 
   it.each([
@@ -40,7 +48,7 @@ describe("createLogger", () => {
     { level: LogLevel.INFO, written: 30 },
     { level: LogLevel.WARN, written: 40 },
     { level: LogLevel.ERROR, written: 50 },
-  ])("$level で書いたログは、stdout にも sink にもその level で出る", ({ level, written }) => {
+  ])("$level で書いたログは、Pino の出力にも sink にもその level で出る", ({ level, written }) => {
     const stream = new PassThrough();
     const logRecordSink = vi.fn<LogRecordSink>();
     const logger = createLogger({ level: LogLevel.DEBUG, destination: stream, logRecordSink });
@@ -48,9 +56,9 @@ describe("createLogger", () => {
     logger[level]("記録です");
 
     expect({
-      stdout: readLog(stream)["level"],
+      output: readLog(stream)["level"],
       sink: logRecordSink.mock.calls.map(([record]) => record.level),
-    }).toEqual({ stdout: written, sink: [level] });
+    }).toEqual({ output: written, sink: [level] });
   });
 
   it("秘匿フィールドを redact する", () => {
@@ -63,18 +71,18 @@ describe("createLogger", () => {
   });
 
   it.each(REDACTED_FIELD_NAMES.map((name) => name.charAt(0).toUpperCase() + name.slice(1)))(
-    "大文字を含む %s も、stdout と sink の両方で伏せる",
+    "大文字を含む %s も、Pino の出力と sink の両方で伏せる",
     (name) => {
       const stream = new PassThrough();
       const logRecordSink = vi.fn<LogRecordSink>();
       const logger = createLogger({ level: LogLevel.INFO, destination: stream, logRecordSink });
 
-      logger.info("記録です", JSON.parse(JSON.stringify({ [name]: "伏せる値" })));
+      logger.info("記録です", { [name]: "伏せる値" });
 
       expect({
-        stdout: readLog(stream)[name],
+        output: readLog(stream)[name],
         sink: logRecordSink.mock.calls.map(([record]) => record.fields[name]),
-      }).toEqual({ stdout: REDACTED, sink: [REDACTED] });
+      }).toEqual({ output: REDACTED, sink: [REDACTED] });
     },
   );
 
