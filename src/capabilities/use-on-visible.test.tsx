@@ -138,6 +138,17 @@ describe("useOnVisible", () => {
     expect(observed).toEqual([getByTestId("sentinel"), getByTestId("sentinel")]);
   });
 
+  it("始めることが変わった直後に、前の見張りの知らせが届いても呼ばず、見張り直してから 1 回だけ呼ぶ", () => {
+    const onVisible = vi.fn();
+    const { rerender } = render(<CommitSubject next="1" onCommit={noop} onVisible={onVisible} />);
+
+    rerender(<CommitSubject next="2" onCommit={fireVisible} onVisible={onVisible} />);
+    expect(onVisible).not.toHaveBeenCalled();
+
+    fireVisible();
+    expect(onVisible).toHaveBeenCalledOnce();
+  });
+
   it("始めることが同じなら、処理が変わっても見張り直さない", () => {
     const { rerender } = render(<Subject next="1" onVisible={vi.fn()} />);
 

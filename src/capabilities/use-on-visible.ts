@@ -41,8 +41,8 @@ export function useOnVisible(
 ): RefObject<HTMLDivElement | null> {
   const { next = "", rootMargin } = options;
   const ref = useRef<HTMLDivElement | null>(null);
-  const notifyVisible = useEffectEvent(() => {
-    if (next !== null) {
+  const notifyVisible = useEffectEvent((watched: string) => {
+    if (watched === next) {
       onVisible();
     }
   });
@@ -58,7 +58,7 @@ export function useOnVisible(
     const observer = new IntersectionObserver(
       (entries) => {
         if (watching && entries.some((entry) => entry.isIntersecting)) {
-          notifyVisible();
+          notifyVisible(next);
         }
       },
       { rootMargin },

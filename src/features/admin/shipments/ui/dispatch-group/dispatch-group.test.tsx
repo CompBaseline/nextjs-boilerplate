@@ -25,10 +25,10 @@ function submittedCodes(call: number): readonly string[] {
 let settle = () => {};
 
 /** 次の送信の応答を、`settle` を呼ぶまで待たせる。 */
-function hold(): void {
+function hold(answer: ShipmentState = succeededActionState({ shipped: 3, refused: 0 })): void {
   const { promise, resolve } = Promise.withResolvers<ShipmentState>();
 
-  settle = () => resolve(succeededActionState({ shipped: 3, refused: 0 }));
+  settle = () => resolve(answer);
   shipAction.mockReturnValueOnce(promise);
 }
 
@@ -271,5 +271,29 @@ describe("DispatchGroupCard", () => {
 
     expect(await screen.findByText(title)).toBeVisible();
     expect(screen.getByText("応答がありません。")).toBeVisible();
+  });
+
+  it("送信中の 1 件を除いてまとめて送ったら、その 1 件の結果が分からなくても、見出しは「発送できませんでした」", async () => {
+    const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
+    const [first = "", ...rest] = codes;
+    const failed = failedActionState({ formError: "応答がありません。" });
+    hold({ ...withOpenSubmission(failed, first), handledCodes: [first] });
+    shipAction.mockImplementationOnce(async (previous: ShipmentState, formData: FormData) => ({
+      ...previous,
+      handledCodes: formData.getAll("purchaseCode").map(String),
+    }));
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+    const [firstRowAction] = screen.getAllByRole("button", { name: "発送する" });
+
+    if (firstRowAction === undefined) throw new Error("行の発送操作が見つかりません");
+
+    await userEvent.click(firstRowAction);
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+    await act(async () => settle());
+
+    expect(await screen.findByText("発送できませんでした")).toBeVisible();
+    expect(submittedCodes(1)).toEqual(rest);
   });
 });
