@@ -388,6 +388,6 @@ count=<動いた枚数>
 pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
 ```
 
-CI 側は PR を 1 本立てれば全ジョブが回る。落ちたジョブの引き先は
+CI 側は、PR を 1 本立てれば検査が始まる。変更が届かない検査は飛ばされる。落ちたジョブの引き先は
 [`.github/workflows/README.md`](../../.github/workflows/README.ja.md)、詰まったときは
 [`.claude/skills/repo-ops`](../../.claude/skills/repo-ops/SKILL.ja.md)。

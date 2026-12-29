@@ -11,11 +11,7 @@ const REMAINING = /^x-ratelimit-remaining: *(\d+)$/i;
  * workflow との一致は [ci-queue.gate.test.ts](../ci-queue.gate.test.ts) が見る。
  */
 export const LINGERING_JOBS: ReadonlyMap<string, string> = new Map([
-  [".github/workflows/test.yaml", "test"],
-  [".github/workflows/vrt.yaml", "vrt-comment"],
-  [".github/workflows/e2e.yaml", "e2e-comment"],
   [".github/workflows/a11y.yaml", "a11y-comment"],
-  [".github/workflows/sonarcloud.yaml", "sonarcloud-report"],
   // boilerplate-only:replace-begin
   // boilerplate-only:replace-with
   // =   [".github/workflows/ci.yaml", "ci-gate"],

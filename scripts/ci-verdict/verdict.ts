@@ -27,6 +27,8 @@ export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
  * @remarks
  * workflow との一致は [ci-verdict.gate.test.ts](../ci-verdict.gate.test.ts) が見る。
  *
+ * 呼ばれる側の workflow は自分の run を持たないので、呼ぶ側の workflow と「呼ぶ job / 呼ばれた job」で書く。
+ *
  * GitHub は、秘密の値と同じ綴りを step の名前でも伏せる。伏せられる名前は使えない。
  */
 export const SCANS: readonly Scan[] = [
@@ -55,9 +57,12 @@ export const SCANS: readonly Scan[] = [
     check: "Opengrep OSS",
   },
   {
-    workflow: ".github/workflows/sonarcloud.yaml",
-    scan: { job: "sonarcloud", name: "Run the SonarCloud scan" },
-    report: { job: "sonarcloud-report", name: "Upload the SonarCloud SARIF to code scanning" },
+    workflow: ".github/workflows/ci.yaml",
+    scan: { job: "sonarcloud / sonarcloud", name: "Run the SonarCloud scan" },
+    report: {
+      job: "sonarcloud / sonarcloud-report",
+      name: "Upload the SonarCloud SARIF to code scanning",
+    },
     check: "SonarQube Cloud",
   },
 ];

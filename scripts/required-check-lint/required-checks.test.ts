@@ -689,11 +689,14 @@ describe("findGateOmissions", () => {
     expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
   });
 
-  it.each(["report", "app-report"])("結果を投稿するだけの %s は、待たなくてよい", (id) => {
-    const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
+  it.each(["report", "app-report", "heavy-report"])(
+    "結果を投稿するだけの %s は、待たなくてよい",
+    (id) => {
+      const jobs = [job("static"), job(id, ["static"]), job("ci-gate", ["static"])];
 
-    expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
-  });
+      expect(findGateOmissions([workflow({ jobs })])).toEqual([]);
+    },
+  );
 
   it("結果を読まずに通る gate は、needs が無くてよい", () => {
     expect(findGateOmissions([workflow({ jobs: [job("static"), job("ci-gate")] })])).toEqual([]);

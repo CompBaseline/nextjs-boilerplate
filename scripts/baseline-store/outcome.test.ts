@@ -186,7 +186,7 @@ describe("composeRetakeOutcome", () => {
     expect(outcome).toContain(
       "この commit で E2E が走っていないため、画面の基準は撮り直していません",
     );
-    expect(outcome).toContain("`baseline-retake` ラベルを付けてから E2E を再実行");
+    expect(outcome).toContain("`baseline-retake` ラベルを付けてから CI を再実行");
     expect(outcome).toContain("merge 後の全数で落ちます");
   });
 
@@ -211,6 +211,16 @@ describe("composeRetakeOutcome", () => {
   ])("$state なら、撮っていない側の理由を書く", ({ state, text }) => {
     expect(composeRetakeOutcome(BASE)).not.toContain(text);
     expect(composeRetakeOutcome({ ...BASE, ...state })).toContain(text);
+  });
+
+  it.each([
+    ["何も欠けていない", {}, 1],
+    ["画面の報告が無い", { screensUnreported: true, screens: "", stories: "a" }, 2],
+    ["story の報告が無い", { storiesUnreported: true }, 2],
+  ])("%sとき、頼み直す先として CI の再実行を、案内の数だけ書く", (_name, state, count) => {
+    const asked = composeRetakeOutcome({ ...BASE, ...state }).match(/CI を再実行してください/g);
+
+    expect(asked).toHaveLength(count);
   });
 
   it("動いた画像が無ければ、表を出さない", () => {

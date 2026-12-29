@@ -38,6 +38,16 @@ describe("findFailedNeeds", () => {
     expect(findFailedNeeds('{"static":{"result":"success"}}')).toEqual([]);
   });
 
+  it("差分が届かないと static が答えた job は、起動していなくても挙げない", () => {
+    const needs = {
+      static: { result: "success", outputs: { vrt: "false", e2e: "true" } },
+      vrt: { result: "skipped", outputs: {} },
+      e2e: { result: "success", outputs: {} },
+    };
+
+    expect(findFailedNeeds(JSON.stringify(needs))).toEqual([]);
+  });
+
   // --- 異常系 -------------------------------------------------------
 
   it.each(["failure", "cancelled", "skipped"])("%s の job を挙げる", (outcome) => {
@@ -45,6 +55,52 @@ describe("findFailedNeeds", () => {
 
     expect(findFailedNeeds(JSON.stringify(needs))).toEqual([`static（${outcome}）`]);
   });
+
+  it.each([
+    ["届くと答えた", { result: "success", outputs: { vrt: "true" } }, ["vrt（skipped）"]],
+    ["空の答えを返した", { result: "success", outputs: { vrt: "" } }, ["vrt（skipped）"]],
+    [
+      "ほかの job にだけ答えた",
+      { result: "success", outputs: { e2e: "false" } },
+      ["vrt（skipped）"],
+    ],
+    ["何も答えていない", { result: "success" }, ["vrt（skipped）"]],
+    [
+      "届かないと答えた後に落ちた",
+      { result: "failure", outputs: { vrt: "false" } },
+      ["static（failure）", "vrt（skipped）"],
+    ],
+    [
+      "届かないと答えた後に取り消された",
+      { result: "cancelled", outputs: { vrt: "false" } },
+      ["static（cancelled）", "vrt（skipped）"],
+    ],
+  ])("static が%sとき、起動しなかった job を挙げる", (_name, deciding, expected) => {
+    const needs = { static: deciding, vrt: { result: "skipped" } };
+
+    expect(findFailedNeeds(JSON.stringify(needs))).toEqual(expected);
+  });
+
+  it("static の答えが無ければ、起動しなかった job を挙げる", () => {
+    const needs = {
+      lint: { result: "success", outputs: { vrt: "false" } },
+      vrt: { result: "skipped" },
+    };
+
+    expect(findFailedNeeds(JSON.stringify(needs))).toEqual(["vrt（skipped）"]);
+  });
+
+  it.each(["failure", "cancelled"])(
+    "差分が届かないと答えがあっても、起動して %s になった job は挙げる",
+    (outcome) => {
+      const needs = {
+        static: { result: "success", outputs: { vrt: "false" } },
+        vrt: { result: outcome },
+      };
+
+      expect(findFailedNeeds(JSON.stringify(needs))).toEqual([`vrt（${outcome}）`]);
+    },
+  );
 
   it("通っていない job が 2 つあれば、両方を挙げる", () => {
     const needs = { static: { result: "failure" }, build: { result: "cancelled" } };
