@@ -336,17 +336,27 @@ describe("applyPins", () => {
     expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(source);
   });
 
-  it("書いてはいけない項目があれば、直し方を添えて報告し、1 ファイルも書き換えない", () => {
-    const refused = `${UNPINNED}    build: docker/a\n`;
-    write(COMPOSE, refused);
-    write("docker-compose.docs.yaml", "services:\n  b:\n    image: alpine:3.24\n");
+  it.each([
+    ["先", "docker-compose.a.yaml"],
+    ["後", "docker-compose.z.yaml"],
+  ])(
+    "書いてはいけない項目があれば、直し方を添えて報告し、%sに読むファイルも書き換えない",
+    (_, other) => {
+      const refused = `${UNPINNED}    build: docker/a\n`;
+      const pinnable = "services:\n  b:\n    image: alpine:3.24\n";
+      write(COMPOSE, refused);
+      write(other, pinnable);
 
-    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+      const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
 
-    expect(report.unparsed).toEqual([expect.stringContaining("context と dockerfile を両方書き")]);
-    expect(report.updated).toEqual([]);
-    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(refused);
-  });
+      expect(report.unparsed).toEqual([
+        expect.stringContaining("context と dockerfile を両方書き"),
+      ]);
+      expect(report.updated).toEqual([]);
+      expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(refused);
+      expect(readFileSync(join(root, other), "utf8")).toBe(pinnable);
+    },
+  );
 
   it("参照でない値だけが使うロックファイルのエントリを、孤児として報告する", () => {
     write(COMPOSE, `${PINNED}    environment:\n      image: other:1.0\n`);

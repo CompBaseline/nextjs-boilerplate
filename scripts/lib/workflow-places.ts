@@ -64,7 +64,7 @@ export const USES_QUERY: YamlQuery = {
   key: "uses",
   isExtension: () => false,
   root: workflowShape({
-    actionImage: null,
+    actionImage: keysOf({}),
     container: keysOf({ env: null }),
     services: null,
     uses: referenceIn(USES_NOTATION),

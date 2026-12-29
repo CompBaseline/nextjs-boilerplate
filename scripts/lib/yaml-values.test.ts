@@ -272,7 +272,7 @@ describe("yamlValues", () => {
   });
 
   it("マッピング全体が書いてはいけない形なら、直し方を添えて返す", () => {
-    const root = keysOf({ a: keysOf({}, undefined, refusedWith("外す")) });
+    const root = keysOf({ a: keysOf({}, undefined, () => ({ advice: "外す", kind: "refused" })) });
 
     expect(yamlValues("a:\n  b: x\n", { ...USES, root })).toMatchObject([
       { advice: "外す", line: 1, value: undefined },

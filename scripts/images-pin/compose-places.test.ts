@@ -173,6 +173,8 @@ describe("composeQuery", () => {
     "args: { BUILDKIT_SYNTAX: a }",
     "args: [BUILDKIT_SYNTAX=a]",
     "args: [BUILDKIT_SYNTAX]",
+    "args: { BUILDKIT_ATTEST_SBOM: a }",
+    "args: [BUILDKIT_OTHER=a]",
     "args: [$A=b]",
     "cache_from: [a]",
     "sbom: true",

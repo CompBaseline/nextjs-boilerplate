@@ -72,6 +72,7 @@ describe("USES_QUERY", () => {
     "jobs: { a: { a: { uses: x } } }",
     "jobs: { a: { strategy: { uses: x } } }",
     "runs: { uses: x }",
+    "runs: { image: { uses: x } }",
   ])("schema に無い場所の uses は、参照か決められないと示す: %s", (source) => {
     expect(yamlValues(source, USES_QUERY)).toMatchObject([{ misplaced: true, value: "x" }]);
   });

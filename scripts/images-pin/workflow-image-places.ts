@@ -2,7 +2,6 @@
 import { workflowShape } from "../lib/workflow-places.js";
 import { keysOf, namesOf, referenceIn, refusedWith, type YamlLeaf } from "../lib/yaml-shapes.js";
 import type { YamlQuery } from "../lib/yaml-values.js";
-import { DECLARE_ADVICE } from "./advice.js";
 
 /** `container` と `services` の `image` に書く参照の、書き方の名前。 */
 export const JOB_IMAGE_NOTATION = "job image";
@@ -19,15 +18,18 @@ export const DOCKER_SCHEME = "docker://";
 const SERVICES_ADVICE =
   "services は、<名前>: の下に image: <image>:<tag> を 1 行で書いてください。式と、イメージを直に書く形は使えません";
 
+const ACTION_IMAGE_ADVICE =
+  "runs の image は、docker://<image>:<tag> の形で書いてください。Dockerfile のパスは使えません";
+
 const CONTAINER = { env: null, image: referenceIn(JOB_IMAGE_NOTATION) } as const;
 
 const refusedService = refusedWith(SERVICES_ADVICE);
 
-/** action の `runs.image` を読む。イメージでなければ、検査の場所の外にある Dockerfile を指す。 */
+/** action の `runs.image` を読む。イメージでなければ Dockerfile のパスで、検査の場所の中には置けない。 */
 const actionImageLeaf: YamlLeaf = ({ value }) =>
   value?.startsWith(DOCKER_SCHEME)
     ? { kind: "reference", notation: ACTION_IMAGE_NOTATION }
-    : { kind: "refused", advice: DECLARE_ADVICE };
+    : { kind: "refused", advice: ACTION_IMAGE_ADVICE };
 
 /** `uses` のほかの、イメージの参照を集める場所。 */
 export const WORKFLOW_IMAGE_QUERY: YamlQuery = {
