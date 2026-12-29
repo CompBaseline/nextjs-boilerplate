@@ -86,7 +86,7 @@ const argKeyLeaf: YamlLeaf = ({ name }) =>
 
 /** 並びで書いた、ビルド引数の `名前=値` を読む。名前が変数なら、何になるか分からない。 */
 const argItemLeaf: YamlLeaf = ({ value = "" }) => {
-  const [name = ""] = value.split("=", 1);
+  const name = value.replace(/=.*/s, "");
 
   return allowed(!name.startsWith(BUILDKIT_ARG_PREFIX) && !name.includes("$"), REMOVE_ADVICE);
 };
