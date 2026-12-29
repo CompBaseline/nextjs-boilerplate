@@ -240,29 +240,29 @@ function inspectPullRequest(
  * @param pr - 一覧取得時点の PR。
  * @param current - 更新の直前に取得し直した PR。
  * @param target - 対象のリポジトリ、base ブランチ名、判定に使った base のコミット ID。
- * @param heads - 更新の直前に照会した、base と PR のブランチ先端。
+ * @param headOf - リモートのブランチ先端を照会する関数。
  * @returns 見送る理由。更新してよければ `undefined`。
  */
 export function updateBlocker(
   pr: PullRequest,
   current: PullRequest,
   target: { repository: string; branch: string; base: string },
-  heads: { base: string; head: string },
+  headOf: (branch: string) => string,
 ): string | undefined {
   if (!eligible(current, target.repository, target.branch)) {
     return "自動更新の対象から外れました";
   }
-  if (
-    current.head.ref !== pr.head.ref ||
-    current.head.sha !== pr.head.sha ||
-    heads.head !== pr.head.sha
-  ) {
-    return "判定した後に head が更新されました";
-  }
   if (requestedSync(current) !== requestedSync(pr)) {
     return `判定した後に ${SYNC_LABEL} ラベルが変わりました`;
   }
-  if (heads.base !== target.base) return "判定した後に base が更新されました";
+  if (
+    current.head.ref !== pr.head.ref ||
+    current.head.sha !== pr.head.sha ||
+    headOf(pr.head.ref) !== pr.head.sha
+  ) {
+    return "判定した後に head が更新されました";
+  }
+  if (headOf(target.branch) !== target.base) return "判定した後に base が更新されました";
   return undefined;
 }
 
@@ -284,12 +284,7 @@ function updatePullRequest(
 ): void {
   const path = `repos/${repository}/pulls/${pr.number}`;
   const current = api<PullRequest>(path);
-  const blocker = updateBlocker(
-    pr,
-    current,
-    { repository, branch, base },
-    { base: remoteHead(branch), head: remoteHead(pr.head.ref) },
-  );
+  const blocker = updateBlocker(pr, current, { repository, branch, base }, remoteHead);
   if (blocker) {
     console.log(`PR #${pr.number}: ${blocker}。この実行では更新しません`);
     return;
