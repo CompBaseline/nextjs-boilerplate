@@ -1,4 +1,9 @@
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+
 const TOKEN_KEY = "vrt-compare-token";
+
+/** いま URL に残している PR の番号。 */
+let shownPullRequest: number | null = null;
 
 /** URL から受け取ったもの。 */
 export type Access = {
@@ -40,44 +45,47 @@ export function takeAccess(page: Pick<Window, "history" | "location" | "sessionS
     page.history.replaceState(null, "", `#${fragment}`);
   }
 
+  shownPullRequest = parsePullRequest(fragment.get("pr") ?? "");
+
   return {
     token: given ?? page.sessionStorage.getItem(TOKEN_KEY) ?? "",
-    pullRequest: parsePullRequest(fragment.get("pr") ?? ""),
+    pullRequest: shownPullRequest,
   };
+}
+
+/**
+ * `#` の後ろが変わったのは、新しい起動の URL が入ったからか。
+ *
+ * @remarks
+ * 戻る操作でダイアログを閉じても `#` の後ろは変わりうるので、変わっただけでは決めません。
+ *
+ * @param page - 今のウィンドウ
+ * @returns 読み込み直すなら true
+ */
+export function isNewLaunch(page: Pick<Window, "location">): boolean {
+  const fragment = new URLSearchParams(page.location.hash.slice(1));
+  const pullRequest = parsePullRequest(fragment.get("pr") ?? "");
+
+  return fragment.has("token") || (pullRequest !== null && pullRequest !== shownPullRequest);
 }
 
 /**
  * 読み込み直しても同じ PR が開くように、番号を URL へ残す。
  *
- * @remarks
- * もう同じ番号なら書き換えない。書き換えると、開いているダイアログが積んだ履歴の印が消え、戻る操作が 1 回空振りする。
- *
  * @param page - 今のウィンドウ
  * @param pullRequest - 開いた PR の番号
  */
-export function rememberPullRequest(
-  page: Pick<Window, "history" | "location">,
-  pullRequest: number,
-): void {
-  const fragment = `#pr=${pullRequest}`;
-  if (page.location.hash !== fragment) page.history.replaceState(null, "", fragment);
+export function rememberPullRequest(page: Pick<Window, "location">, pullRequest: number): void {
+  shownPullRequest = pullRequest;
+  overlayHistoryStore.rewrite(new URL(`#pr=${pullRequest}`, page.location.href));
 }
 
 /**
  * URL から PR の番号を外す。戻る操作の履歴は増やさない。
  *
- * @param page - 画面
+ * @param page - 今のウィンドウ
  */
-export function forgetPullRequest(page: Pick<Window, "history">): void {
-  page.history.replaceState(null, "", "#");
-}
-
-/**
- * 履歴の先頭が、ダイアログを「戻る」で閉じるために積んだものか。
- *
- * @param page - 画面
- * @returns そうなら true
- */
-export function isOverlayOnTop(page: Pick<Window, "history">): boolean {
-  return Boolean(page.history.state?.overlayHistory);
+export function forgetPullRequest(page: Pick<Window, "location">): void {
+  shownPullRequest = null;
+  overlayHistoryStore.rewrite(new URL("#", page.location.href));
 }

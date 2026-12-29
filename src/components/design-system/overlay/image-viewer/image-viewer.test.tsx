@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -315,10 +315,7 @@ describe("ImageViewer", () => {
     const scrollBy = watchHost();
 
     showSlide(screen.getByRole("dialog"), 2);
-    act(() => {
-      window.history.replaceState(null, "");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    window.history.back();
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "3 枚目を拡大する" })).toHaveFocus(),

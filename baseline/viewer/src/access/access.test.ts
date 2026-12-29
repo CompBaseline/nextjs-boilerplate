@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   forgetPullRequest,
-  isOverlayOnTop,
+  isNewLaunch,
   parsePullRequest,
   rememberPullRequest,
   takeAccess,
@@ -64,21 +64,13 @@ describe("rememberPullRequest", () => {
     expect(window.history).toHaveLength(entries);
   });
 
-  it("別の番号を残すときは、閉じるダイアログが積んだ印を引き継がない", () => {
-    window.history.replaceState({ overlayHistory: "search" }, "", "#pr=7");
+  it("履歴の 1 件に付いている state は残す", () => {
+    window.history.replaceState({ mark: 1 }, "", "#pr=7");
 
     rememberPullRequest(window, 8);
 
-    expect(window.history.state).toBeNull();
-    expect(window.location.hash).toBe("#pr=8");
-  });
-
-  it("もう同じ番号を残していれば、積んである履歴に触れない", () => {
-    window.history.replaceState({ mark: 1 }, "", "#pr=7");
-
-    rememberPullRequest(window, 7);
-
     expect(window.history.state).toEqual({ mark: 1 });
+    expect(window.location.hash).toBe("#pr=8");
   });
 });
 
@@ -94,14 +86,34 @@ describe("forgetPullRequest", () => {
   });
 });
 
-describe("isOverlayOnTop", () => {
-  it.each([
-    { state: { overlayHistory: "post" }, on: true },
-    { state: { other: 1 }, on: false },
-    { state: null, on: false },
-  ])("履歴の先頭が $state なら $on", ({ state, on }) => {
-    window.history.replaceState(state, "");
+describe("isNewLaunch", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/#pr=7");
+    takeAccess(window);
+  });
 
-    expect(isOverlayOnTop(window)).toBe(on);
+  it.each([
+    { name: "見せている PR の番号のまま", hash: "#pr=7", expected: false },
+    { name: "番号が無い", hash: "#", expected: false },
+    { name: "別の PR の番号", hash: "#pr=8", expected: true },
+    { name: "合言葉があり、番号は同じ", hash: "#token=abc&pr=7", expected: true },
+    { name: "合言葉だけ", hash: "#token=abc", expected: true },
+  ])("$name なら $expected", ({ hash, expected }) => {
+    window.history.replaceState(null, "", hash);
+
+    expect(isNewLaunch(window)).toBe(expected);
+  });
+
+  it("別の PR を開いた後は、その番号を新しい起動とみなさない", () => {
+    rememberPullRequest(window, 8);
+
+    expect(isNewLaunch(window)).toBe(false);
+  });
+
+  it("番号を外した後に、外した番号の URL が入れば、新しい起動とみなす", () => {
+    forgetPullRequest(window);
+    window.history.replaceState(null, "", "#pr=7");
+
+    expect(isNewLaunch(window)).toBe(true);
   });
 });

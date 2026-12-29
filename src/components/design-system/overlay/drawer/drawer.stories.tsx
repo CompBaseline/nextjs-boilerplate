@@ -175,7 +175,7 @@ export const FromRight: Story = {
 /** 絞り込み面として form 部品を内容に置く場合。入力は native form へ委ねる。 */
 export const WithFormControls: Story = { render: () => <FilterDrawer /> };
 
-/** `dismissible={false}` の場合。内部の閉じる経路がすべて塞がるため `open` を制御する。 */
+/** `dismissible={false}` の場合。画面の中の閉じる操作がすべて塞がるため `open` を制御する。 */
 export const NonDismissible: Story = { render: () => <NonDismissibleDrawer /> };
 
 /** 説明が不要な場合。`aria-describedby={undefined}` を明示する。 */

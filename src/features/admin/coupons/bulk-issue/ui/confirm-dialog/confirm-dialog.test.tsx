@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
 import { idleActionState } from "@/model/action-state";
 import type { BulkIssueState } from "../../form-state";
@@ -31,6 +33,7 @@ function renderDialog(overrides: Partial<BulkIssueConfirmDialogProps> = {}) {
     idempotencyKey: "0195f0c2-0000-7000-9000-0000000000f1",
     failures: [],
     outcomeOpen: false,
+    openerRef: { current: null },
     ...overrides,
   };
   render(
@@ -39,6 +42,41 @@ function renderDialog(overrides: Partial<BulkIssueConfirmDialogProps> = {}) {
     </BulkIssueRecord>,
   );
   return props;
+}
+
+type PageProps = Pick<BulkIssueConfirmDialogProps, "open"> & {
+  /** 確認を開く操作とは別の操作を置くか。 */
+  readonly hasOther?: boolean;
+};
+
+const onPageDismiss = vi.fn();
+const pageAction = vi.fn();
+
+/** 確認を開く操作と、別の操作を持つ画面。 */
+function Page({ open, hasOther = true }: PageProps) {
+  const openerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <>
+      <button ref={openerRef} type="button">
+        内容を確認する
+      </button>
+      {hasOther ? <button type="button">別の操作</button> : null}
+      <BulkIssueRecord actions={ACTIONS} opened={openedWith()} operation="bulk-issue">
+        <BulkIssueConfirmDialog
+          confirmation={confirmation}
+          failures={[]}
+          formAction={pageAction}
+          idempotencyKey="0195f0c2-0000-7000-9000-0000000000f1"
+          onDismiss={onPageDismiss}
+          open={open}
+          openerRef={openerRef}
+          outcomeOpen={false}
+          pending={false}
+        />
+      </BulkIssueRecord>
+    </>
+  );
 }
 
 describe("BulkIssueConfirmDialog", () => {
@@ -86,6 +124,69 @@ describe("BulkIssueConfirmDialog", () => {
     await userEvent.keyboard("{Escape}");
     expect(props.onDismiss).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("応答待ちでも、画面を離れたら閉じたことを伝える", async () => {
+    const props = renderDialog({ pending: true });
+    await screen.findByRole("alertdialog");
+
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(props.onDismiss).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  // ----- focus の行き先 -----
+  it("失敗を持って開くと、失敗の知らせへ focus を移す", async () => {
+    renderDialog({ failures: ["接続できません"] });
+
+    const alert = await screen.findByRole("alert");
+
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+  });
+
+  it("失敗が無ければ、「やめる」へ focus を移す", async () => {
+    renderDialog();
+    await screen.findByRole("alertdialog");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "やめる" })).toHaveFocus());
+  });
+
+  it("閉じると、開いたときに focus があった操作へ戻す", async () => {
+    const { rerender } = render(<Page open={false} />);
+    act(() => screen.getByRole("button", { name: "別の操作" }).focus());
+
+    rerender(<Page open />);
+    await screen.findByRole("alertdialog");
+    rerender(<Page open={false} />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "別の操作" })).toHaveFocus());
+  });
+
+  it("開いたときにどこにも focus が無ければ、閉じると、確認を開く操作へ移す", async () => {
+    const { rerender } = render(<Page open={false} />);
+
+    rerender(<Page open />);
+    await screen.findByRole("alertdialog");
+    rerender(<Page open={false} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveFocus(),
+    );
+  });
+
+  it("開いたときに focus があった操作が消えていれば、閉じると、確認を開く操作へ移す", async () => {
+    const { rerender } = render(<Page open={false} />);
+    act(() => screen.getByRole("button", { name: "別の操作" }).focus());
+
+    rerender(<Page open />);
+    await screen.findByRole("alertdialog");
+    rerender(<Page hasOther={false} open />);
+    rerender(<Page hasOther={false} open={false} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveFocus(),
+    );
   });
 
   it("失敗は確認内に示す", async () => {
