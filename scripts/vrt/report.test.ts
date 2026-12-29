@@ -173,7 +173,7 @@ describe("formatTable", () => {
     const table = formatTable([{ ...failure("a--x"), diffPixels: 1234 }]);
 
     expect(table).toContain("1 件の story が基準画像と食い違いました。");
-    expect(table).toContain("| Action/Button / Default | light | 1,234 px | `a--x` |");
+    expect(table).toContain("| `Action/Button / Default` | `light` | 1,234 px | `a--x` |");
   });
 
   it("画素数が取れなかった行を空欄にせず印で埋める", () => {
@@ -199,7 +199,28 @@ describe("formatTable", () => {
 
     const row = formatTable([broken]).split("\n").at(-1);
 
-    expect(row).toBe("| 壊す \\| 行 ## 見出し | light | — | `x--y` |");
+    expect(row).toBe("| `壊す \\| 行 ## 見出し` | `light` | — | `x--y` |");
+  });
+
+  it("見出しとテーマをコードスパンで囲み、見出しの区切りだけを退避する", () => {
+    const marked: Failure = {
+      id: "x--y",
+      title: "**太字** `囲み` a\\|b",
+      theme: "[表示](先)",
+      diffPixels: null,
+    };
+
+    const row = formatTable([marked]).split("\n").at(-1);
+
+    expect(row).toBe("| ``**太字** `囲み` a\\\\|b`` | `[表示](先)` | — | `x--y` |");
+  });
+
+  it("空文字のテーマを `(空)` と示す", () => {
+    const row = formatTable([failure("a--x", "")])
+      .split("\n")
+      .at(-1);
+
+    expect(row).toBe("| `Action/Button / Default` | `(空)` | — | `a--x` |");
   });
 
   // ----- 異常系 -----
