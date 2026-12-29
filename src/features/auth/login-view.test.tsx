@@ -2,12 +2,19 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { toSafeReturnUrl } from "@/model/return-url";
 
 import { LOGIN_NOTICE } from "./facade/login-notice";
 import { LoginView } from "./login-view";
+
+vi.mock("next/link", () => ({
+  default: ({ prefetch, ...props }: ComponentProps<"a"> & { prefetch?: boolean }) => (
+    <a {...props} data-prefetch={String(prefetch)} />
+  ),
+}));
 
 function formOf(button: string) {
   const submitter = screen.getByRole("button", { name: button });
@@ -218,18 +225,21 @@ describe("LoginView", () => {
 
   it.each([
     { stage: "pending", href: "/onboarding", returnUrl: toSafeReturnUrl("/account/settings") },
-    { stage: "active", href: "/account/settings", returnUrl: toSafeReturnUrl("/account/settings") },
+    {
+      stage: "active",
+      href: "/account?q=a%20b&q=c&all#list",
+      returnUrl: toSafeReturnUrl("/account?q=a%20b&q=c&all#list"),
+    },
     { stage: "active", href: "/mypage", returnUrl: undefined },
   ] as const)(
-    "$stage で続ける操作を $href に送り、ログアウトには現行のフォーム鍵を使う",
+    "$stage で続けるリンクは、先読みせずに $href をそのまま開き、ログアウトには現行のフォーム鍵を使う",
     ({ stage, href, returnUrl }) => {
       render(
         <LoginView notice={null} owned={{ stage, formKey: "current" }} returnUrl={returnUrl} />,
       );
-      expect(screen.getByRole("button", { name: "続ける" }).closest("form")).toHaveAttribute(
-        "action",
-        href,
-      );
+      const next = screen.getByRole("link", { name: "続ける" });
+      expect(next).toHaveAttribute("href", href);
+      expect(next).toHaveAttribute("data-prefetch", "false");
       const logout = screen.getByRole("button", { name: "ログアウトする" }).closest("form");
       expect(logout).toHaveAttribute("action", "/api/auth/logout");
       expect(logout?.querySelector('[name="formKey"]')).toHaveValue("current");
@@ -336,6 +346,12 @@ describe("LoginView", () => {
   });
 
   it.each([
+    {
+      notice: LOGIN_NOTICE.NOT_SAVED,
+      title: "ログインを完了できませんでした",
+      description:
+        "ログインの情報を保存できませんでした。もう一度試しても直らないときは、管理者にご連絡ください。",
+    },
     {
       notice: LOGIN_NOTICE.REJECTED,
       title: "ログインできませんでした",

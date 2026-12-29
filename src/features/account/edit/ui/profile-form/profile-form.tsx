@@ -8,9 +8,9 @@ import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import { FieldGroup, FieldLegend, FieldSet } from "@/components/design-system/form/field/field";
 import { useToast } from "@/components/shell/toaster/toaster";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import type { Prefecture, UserProfile } from "@/model/user/user";
-
 import { updateProfileAction } from "../../../actions";
 import { MYPAGE_PATH } from "../../../facade/paths/paths";
 import { PROFILE_FIELD_LABELS } from "../../../field-labels";
@@ -59,6 +59,7 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
 
   return (
     <form action={formAction} className="flex max-w-2xl flex-col gap-8">
+      <ViewerField />
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}

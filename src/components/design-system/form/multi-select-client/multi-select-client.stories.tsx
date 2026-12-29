@@ -9,6 +9,7 @@ import { MultiSelectClient, type MultiSelectClientOption } from "./multi-select-
 function openMultiSelect(name: string | RegExp) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }): Promise<void> => {
     await userEvent.click(within(canvasElement).getByRole("button", { name }));
+    await within(document.body).findByRole("dialog", { name: "タグ" });
   };
 }
 
@@ -80,7 +81,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 /** 開いた状態。候補は checkbox として並び、選べない候補は押せない。 */
-export const Open: Story = { play: openMultiSelect("タグ") };
+export const Open: Story = { play: openMultiSelect("タグ すべて") };
 
 /** 1 つだけ選んだ状態。要約ではなくその文言がそのまま出る。 */
 export const SingleSelected: Story = { args: { defaultValue: ["3"] } };
@@ -112,4 +113,4 @@ export const Controlled: Story = { render: () => <ControlledMultiSelect /> };
 export const Disabled: Story = { args: { disabled: true, defaultValue: ["3"] } };
 
 /** 候補が無い場合。開いても空の面が出るだけで、落ちない。 */
-export const NoOptions: Story = { args: { options: [] }, play: openMultiSelect("タグ") };
+export const NoOptions: Story = { args: { options: [] }, play: openMultiSelect("タグ すべて") };

@@ -1,15 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { CART_ITEM_MAX_QUANTITY } from "@/adapters/client/api/cart";
 import { Button } from "@/components/design-system/action/button/button";
 import { MinusIcon, PlusIcon } from "@/components/icon";
-import { idleActionState } from "@/model/action-state";
-
-import { type CartActionState, setCartItemQuantityAction } from "../../actions";
+import { ViewerField } from "@/components/viewer-boundary";
+import { CART_ROW_OPERATION, useCartRowOperation } from "../../row-operation";
 import { CartActionError } from "../action-error/action-error";
 
 /** `CartQuantityStepper` の props。 */
@@ -83,14 +81,12 @@ export function CartQuantityStepper({
   label,
   max = CART_ITEM_MAX_QUANTITY,
 }: CartQuantityStepperProps) {
-  const [state, formAction] = useActionState<CartActionState, FormData>(
-    setCartItemQuantityAction,
-    idleActionState(),
-  );
+  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.setQuantity, productId);
 
   return (
     <div className="flex flex-col gap-1">
       <form action={formAction} className="flex items-center gap-1">
+        <ViewerField />
         <input name="productId" type="hidden" value={productId} />
         <StepButton
           disabled={quantity <= 1}
@@ -108,7 +104,7 @@ export function CartQuantityStepper({
           <PlusIcon aria-hidden="true" className="size-4" />
         </StepButton>
       </form>
-      <CartActionError state={state} title="数量を変更できませんでした" />
+      <CartActionError state={state} title={CART_ROW_OPERATION.setQuantity.failureTitle} />
     </div>
   );
 }

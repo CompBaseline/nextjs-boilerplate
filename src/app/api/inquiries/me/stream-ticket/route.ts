@@ -1,5 +1,6 @@
 import { issueMyInquiryStreamConnection } from "@/adapters/server/api/inquiries-stream";
 import { toCaughtErrorResponse } from "@/adapters/server/http/error-response";
+import { parseViewer, SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 /**
  * 自分の問い合わせを購読する口の発券。
@@ -14,9 +15,11 @@ import { toCaughtErrorResponse } from "@/adapters/server/http/error-response";
  * それがそのまま 401 になります。読み進めている最中に session が切れた購読は、この 401 を
  * 見て入り直しへ落ちます。
  */
-export async function POST(): Promise<Response> {
+export async function POST(request: Request): Promise<Response> {
   try {
-    return Response.json(await issueMyInquiryStreamConnection());
+    return Response.json(
+      await issueMyInquiryStreamConnection(parseViewer(request.headers.get(SCREEN_VIEWER_HEADER))),
+    );
   } catch (error) {
     return toCaughtErrorResponse(error);
   }

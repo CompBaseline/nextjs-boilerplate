@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -28,7 +29,11 @@ async function PurchaseHistoryContent({
 }) {
   await requireRegisteredUser(PURCHASE_HISTORY_PATH);
 
-  return <PurchaseHistoryPageContent searchParams={await searchParams} />;
+  return (
+    <ScreenViewer>
+      <PurchaseHistoryPageContent searchParams={await searchParams} />
+    </ScreenViewer>
+  );
 }
 
 /**

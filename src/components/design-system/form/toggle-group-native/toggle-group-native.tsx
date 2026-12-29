@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/components/cn";
 
 import { toggleVariants } from "../../action/toggle/toggle";
+import { KeepCheckedInput } from "../keep-checked-input";
 
 /** {@link ToggleGroupNative} の props。 */
 export type ToggleGroupNativeProps = ComponentProps<"fieldset">;
@@ -60,6 +61,9 @@ export type ToggleGroupNativeItemProps = Omit<ComponentProps<"input">, "size" | 
  *
  * `children` が項目のアクセシブルな名前になる。icon だけを置く場合は `aria-label` を添える。
  *
+ * `checked` を渡すと、form がリセットされても選択を残す。`defaultChecked` を渡すと、native と同じく
+ * 初期値へ戻る。
+ *
  * @see Storybook `Form/ToggleGroupNative`
  */
 export function ToggleGroupNativeItem({
@@ -70,6 +74,8 @@ export function ToggleGroupNativeItem({
   variant,
   ...props
 }: ToggleGroupNativeItemProps) {
+  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+
   return (
     <label
       className={cn(
@@ -78,8 +84,9 @@ export function ToggleGroupNativeItem({
         className,
       )}
       data-slot="toggle-group-native-item"
+      htmlFor={props.id}
     >
-      <input className="sr-only" type={type} {...props} />
+      <Input className="sr-only" type={type} {...props} />
       {children}
     </label>
   );

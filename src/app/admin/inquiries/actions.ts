@@ -16,6 +16,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
 /**
@@ -36,8 +37,10 @@ export async function replyInquiryAction(
   _previous: AdminInquiryReplyState,
   formData: FormData,
 ): Promise<AdminInquiryReplyState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_INQUIRY_LIST_PATH);
+    await assertAdmin(ADMIN_INQUIRY_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -53,7 +56,7 @@ export async function replyInquiryAction(
   }
 
   try {
-    await postInquiryReply(parsed.inquiryId, parsed.body, parsed.idempotencyKey);
+    await postInquiryReply(viewer, parsed.inquiryId, parsed.body, parsed.idempotencyKey);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_INQUIRY_LIST_PATH));
 

@@ -4,8 +4,11 @@ import { userEvent, within } from "storybook/test";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 
+import type { AdminInquiryReplyAction } from "../../../form-state";
 import { ADMIN_INQUIRY_HISTORY, ADMIN_INQUIRY_ID } from "../../../inquiries.fixture";
 import { AdminInquiryConversation } from "./conversation";
+
+const idleAction: AdminInquiryReplyAction = async () => idleActionState();
 
 const meta = {
   title: "Features/Admin/Inquiries/Detail/Conversation",
@@ -33,7 +36,7 @@ const meta = {
   args: {
     history: ADMIN_INQUIRY_HISTORY,
     inquiryId: ADMIN_INQUIRY_ID,
-    replyAction: async () => idleActionState<void, "body">(),
+    replyAction: idleAction,
   },
 } satisfies Meta<typeof AdminInquiryConversation>;
 
@@ -72,5 +75,32 @@ export const OutcomeOpen: Story = {
     await userEvent.type(canvas.getByLabelText("回答"), "承知しました。");
     await userEvent.click(canvas.getByRole("button", { name: "回答する" }));
     await canvas.findByText("結果を確認できませんでした");
+  },
+};
+
+/** 結果が分からないまま送り直し、権限の不足で断られた状態。本文は止めたまま、送信できなかったとは言わない。 */
+export const ResendRefused: Story = {
+  args: {
+    replyAction: (previous) =>
+      Promise.resolve(
+        previous.status === "error"
+          ? failedActionState({
+              formError: "この操作を実行する権限がありません。",
+              kind: ErrorKind.PERMISSION_DENIED,
+            })
+          : failedActionState({
+              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+              kind: ErrorKind.UNAVAILABLE,
+            }),
+      ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("回答"), "承知しました。");
+    await userEvent.click(canvas.getByRole("button", { name: "回答する" }));
+    await canvas.findByText(/現在サービスを利用できません/);
+    await userEvent.click(canvas.getByRole("button", { name: "回答する" }));
+    await canvas.findByText(/実行する権限がありません/);
   },
 };

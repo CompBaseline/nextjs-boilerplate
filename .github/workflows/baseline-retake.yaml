@@ -10,7 +10,7 @@ name: Baseline Retake
 # this commit.
 #
 # The label is NOT an approval (accepting the pixels is `baseline-approval.yaml`'s separate
-# label) and NOT a trigger (it is read when the later of the two comparisons completes, so it may be
+# label) and NOT a trigger (it is read when `CI` completes, so it may be
 # applied at any time before that). It is spent only when the pointer moves; every other
 # outcome leaves it on.
 # All of that follows from the store's shape, which docs/design/vrt.md owns; what the
@@ -28,30 +28,55 @@ name: Baseline Retake
 # the base repository and would hand a fork's head a token with `contents: write`.
 # The refusal therefore runs before anything is checked out. Those contributors run
 # `make vrt-update` locally instead.
+#
+# `CI` calls both comparisons after its light checks, so its end is what tells that they finished.
+# The run carries the artifact `heavy-plan`: `heavy-plan.json` with `vrt` and `e2e`, each `false`
+# when the diff cannot reach that comparison.
 
 on:
   workflow_run:
-    workflows: [VisualRegressionTest, E2E]
+    workflows: [CI]
     types: [completed]
 
 # Select the CI environment file (env/.env.ci).
 env:
   APP_ENV: ci
+  # `gh api` for reads, tried again unless the server answered with a status below 500, such as
+  # 404 or a spent rate limit. Never for a write: one that reached the server
+  # before the connection dropped would be made twice.
+  GH_READ: |
+    set -uo pipefail
+    out="$(mktemp)"
+    err="$(mktemp)"
+    for pause in 2 5 10 ''; do
+      if gh api "$@" > "$out" 2> "$err"; then
+        exec cat "$out"
+      fi
+      # An error can quote the address it failed on, and the query of one is a signature.
+      sed -E 's/\?[^" ]*/?…/g' "$err" >&2
+      if [ -z "$pause" ] || grep -q '(HTTP [1-4]' "$err"; then
+        exit 1
+      fi
+      echo "通信に失敗したため、${pause} 秒後にやり直します。" >&2
+      sleep "$pause"
+    done
 
 permissions:
   contents: read
 
+# GitHub keeps one waiting run per group, so a later end of `CI` on the branch pushes out one that
+# waits. The later one answers for a newer commit or attempt, unless someone reran an older `CI`;
+# rerunning the newest `CI` starts the retake again.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
   retake:
-    # A green comparison starts this too: it may be the last one the retake was waiting for.
     # A run outside a pull request has no branch to push a pointer onto.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     # `GITHUB_TOKEN` only reads here and comments: every push goes out with the App token
     # that `setup-baselines` mints below.
     permissions:
@@ -64,7 +89,7 @@ jobs:
       BASELINE_APP_ID: ${{ secrets.BASELINE_APP_ID }}
 
     outputs:
-      comment: ${{ steps.outcome.outputs.comment }}
+      comment: ${{ steps.outcome.outputs.comment || steps.pr.outputs.comment }}
 
     steps:
       - name: Harden the runner
@@ -114,7 +139,7 @@ jobs:
           permission-contents: read
 
       # `workflow_run` carries the commit but not the pull request, so everything the
-      # later steps branch on is resolved here in one API call.
+      # later steps branch on is resolved here.
       #
       # RESOLVED BY BRANCH, NOT BY COMMIT. `/commits/<sha>/pulls` answers "which pull
       # request introduced this commit", which is not the same question. On a release
@@ -131,12 +156,14 @@ jobs:
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
           RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
-          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
           APP_SLUG: ${{ steps.api-token.outputs.app-slug }}
+          MINTED: ${{ steps.api-token.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
 
-          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls" --method GET \
+          pr="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/pulls" --method GET \
             -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" -f state=open --jq '.[0] // empty')"
           if [ -z "$pr" ]; then
             echo 'ℹ️ このブランチを head に持つ開いた PR がありません。何もしません。'
@@ -150,19 +177,30 @@ jobs:
             exit 0
           fi
 
-          # The refusal below answers a failed comparison, so a green one stays silent.
-          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" != "$GITHUB_REPOSITORY" ] &&
-              [ "$RUN_CONCLUSION" != 'failure' ]; then
-            echo 'found=false' >> "$GITHUB_OUTPUT"
-            exit 0
+          # The refusal below answers a failed comparison, so a green one stays silent. `CI` also
+          # fails on checks that are not comparisons.
+          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" != "$GITHUB_REPOSITORY" ]; then
+            compared="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" \
+              | jq -r 'any(.jobs[]; (.name == "vrt / vrt" or .name == "e2e / e2e") and .conclusion == "failure")')"
+            if [ "$compared" != 'true' ]; then
+              echo 'found=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
-          # Verify the App actor from the run event before using the commit subject.
+          # A commit subject grants a retake only when the run event names the App as its actor.
+          # When the mint failed there is no name to compare with, so a bot commit with that
+          # subject stops here instead of passing for an ordinary one.
           auto_retake=false
-          if [ -n "$APP_SLUG" ] && [ "$RUN_ACTOR" = "${APP_SLUG}[bot]" ] &&
-              [ "$(jq -r '.head.repo.full_name' <<<"$pr")" = "$GITHUB_REPOSITORY" ]; then
-            auto_retake="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD" --jq \
+          if [ "$(jq -r '.head.repo.full_name' <<<"$pr")" = "$GITHUB_REPOSITORY" ] &&
+              { { [ -n "$APP_SLUG" ] && [ "$RUN_ACTOR" = "${APP_SLUG}[bot]" ]; } ||
+                { [ "$MINTED" = 'failure' ] && [ "${RUN_ACTOR%\[bot\]}" != "$RUN_ACTOR" ]; }; }; then
+            auto_retake="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD" --jq \
               '(.parents | length) == 2 and (.commit.message | split("\n")[0]) == "CI: 基準画像ポインターの競合を解消する"')"
+          fi
+          if [ "$auto_retake" = 'true' ] && [ -z "$APP_SLUG" ]; then
+            echo "comment=❌ App のトークンを取得できず、撮り直してよいコミットかを確かめられませんでした。[この実行](${RUN_URL})を再実行してください。" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
 
           {
@@ -206,14 +244,18 @@ jobs:
           fi
           echo "mode=${mode}" >> "$GITHUB_OUTPUT"
 
-      # Both comparisons are read once they have both finished, by the run of the one that
-      # finished last. Waiting for both keeps one label to one retake, and naming a single run
-      # keeps it from starting twice: the two runs of this workflow read the same end times, so
-      # they agree on which of them goes on. An equal time goes to the stories.
+      # The newest `CI` of the commit goes on, and an older run or attempt steps down once the list
+      # shows a newer one, whatever that one ends with. The run that started this one answers for
+      # itself: the list can be behind, and it is read only to find a newer one.
       #
-      # The attempt is part of the identity, because a rerun keeps the run id. What the steps
-      # below read is pinned to the attempts chosen here. A commit can also be the head of a
-      # pull request from a fork or from another branch, so only the runs of this branch count.
+      # The attempt is part of the identity, because a rerun keeps the run id. The jobs are read
+      # from the attempt chosen here. The plan belongs to the run: an attempt that does not rerun
+      # `static` leaves none of its own. A commit can also be the head of a pull request from a fork
+      # or from another branch, so only the runs of this branch count.
+      #
+      # Nothing starts this again later, so a run whose light checks passed without leaving a
+      # readable `heavy-plan` fails here instead of passing for "no comparison". So does a job that
+      # the plan promises and a run that ended does not have: it was renamed or broken.
       - name: Decide whether this run is the one that retakes
         id: turn
         if: steps.mode.outputs.mode != 'none' && steps.mode.outputs.mode != ''
@@ -221,58 +263,79 @@ jobs:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_REF: ${{ steps.pr.outputs.head_ref }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CI_ID: ${{ github.event.workflow_run.id }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
 
-          last=''
-          last_ended=''
-          failed=false
+          step_down() {
+            local message="$1"
+            echo 'act=false' >> "$GITHUB_OUTPUT"
+            echo "$message"
+            exit 0
+          }
 
+          newer="$(bash -c "$GH_READ" gh-read \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+            | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" \
+              --argjson id "$CI_ID" --argjson attempt "$CI_ATTEMPT" 'any(.workflow_runs[];
+                .head_branch == $ref and .head_repository.full_name == $repo
+                and [.id, .run_attempt] > [$id, $attempt])')"
+          [ "$newer" = 'false' ] ||
+            step_down 'ℹ️ この commit には、より新しい CI の実行があります。撮り直しは、その実行が行います。'
+
+          # An attempt that reran some jobs lists the others as they ended, times included.
+          jobs="$(bash -c "$GH_READ" gh-read \
+            "repos/$GITHUB_REPOSITORY/actions/runs/${CI_ID}/attempts/${CI_ATTEMPT}/jobs?per_page=100")"
+          plan="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/runs/${CI_ID}/artifacts?name=heavy-plan&per_page=100" \
+            | jq -r '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .id // empty')"
+
+          if [ -z "$plan" ]; then
+            light="$(jq -r 'any(.jobs[]; .name == "static" and .conclusion == "success")' <<<"$jobs")"
+            if [ "$CI_CONCLUSION" = 'cancelled' ] || [ "$light" = 'false' ]; then
+              step_down 'ℹ️ この CI は、比較を始める前に終わりました。何もしません。'
+            fi
+            echo "reason=この CI の実行に、どの比較を始めたかの記録がありません。base を取り込んで push してください。baseline-retake ラベルが付いていれば、その CI の後に撮り直します。取り込んでも同じコメントが付くときは、[この実行](${RUN_URL})のログを確認してください。" >> "$GITHUB_OUTPUT"
+            echo '❌ この CI の実行に heavy-plan がありません。'
+            exit 1
+          fi
+
+          bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/artifacts/${plan}/zip" > "$RUNNER_TEMP/heavy-plan.zip"
+          plan="$(unzip -p "$RUNNER_TEMP/heavy-plan.zip" heavy-plan.json |
+            jq -cs 'select(length == 1) | .[0] | objects | select([.vrt, .e2e] | all(type == "boolean"))')"
+          [ -n "$plan" ] || { echo '❌ heavy-plan を読めません。'; exit 1; }
+
+          failed=false
           for kind in stories screens; do
             case "$kind" in
-              stories) workflow=vrt.yaml name=vrt ;;
-              screens) workflow=e2e.yaml name=e2e ;;
+              stories) name=vrt ;;
+              screens) name=e2e ;;
               *)
                 echo "❌ 知らない種類です: ${kind}"
                 exit 1
                 ;;
             esac
 
-            run="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
-              | jq -r --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
-                | select(.head_branch == $ref and .head_repository.full_name == $repo)][0] // empty
-                | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.updated_at)"')"
-            if [ -z "$run" ]; then
+            if [ "$(jq --arg name "$name" '.[$name] == false' <<<"$plan")" = 'true' ]; then
               echo "${kind}=absent" >> "$GITHUB_OUTPUT"
               continue
             fi
-            read -r id attempt status conclusion updated <<<"$run"
 
-            if [ "$status" != 'completed' ]; then
-              echo 'act=false' >> "$GITHUB_OUTPUT"
-              echo "⏸️ ${workflow} がまだ終わっていません。終わった側の実行が、story と画面をまとめて撮り直します。"
-              exit 0
-            fi
-
-            jobs="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100")"
-            job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == $name)][0]
+            # A comparison that did not start is listed under the name of the job that calls it.
+            job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == "\($name) / \($name)"
+              or (.name == $name and .conclusion == "skipped"))][0]
               | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
-            # A run cancelled before it created a job has no job to read an end time from.
-            ended="$(jq -r --arg updated "$updated" \
-              '[.jobs[].completed_at // empty] | max // $updated' <<<"$jobs")"
 
             # `-` sorts before every time, so a job without an end time matches no report.
             #
             # A run that was stopped may never have created the job. One that ran to its end
             # has it, unless the job was renamed.
             if [ "$job" = 'missing' ] &&
-                { [ "$conclusion" = 'success' ] || [ "$conclusion" = 'failure' ]; }; then
-              echo "❌ ${workflow} の実行に ${name} ジョブが見つかりません。"
+                { [ "$CI_CONCLUSION" = 'success' ] || [ "$CI_CONCLUSION" = 'failure' ]; }; then
+              echo "❌ CI の実行に ${name} ジョブが見つかりません。"
               exit 1
             fi
 
@@ -285,26 +348,14 @@ jobs:
 
             {
               echo "${kind}=${verdict}"
-              echo "${kind}_run=${id}"
+              echo "${kind}_run=${CI_ID}"
               echo "${kind}_since=${since}"
               echo "${kind}_until=${until}"
             } >> "$GITHUB_OUTPUT"
-
-            if [ -z "$last" ] || [[ "$ended" > "$last_ended" ]]; then
-              last="${id}/${attempt}"
-              last_ended="$ended"
-            fi
           done
 
-          if [ "$last" != "${RUN_ID}/${RUN_ATTEMPT}" ]; then
-            echo 'act=false' >> "$GITHUB_OUTPUT"
-            echo "ℹ️ 後に終わった比較は ${last} です。撮り直しは、その実行が行います。"
-          elif [ "$failed" = 'false' ]; then
-            echo 'act=false' >> "$GITHUB_OUTPUT"
-            echo 'ℹ️ 落ちた比較がありません。撮り直しません。'
-          else
-            echo 'act=true' >> "$GITHUB_OUTPUT"
-          fi
+          echo "act=${failed}" >> "$GITHUB_OUTPUT"
+          [ "$failed" = 'true' ] || echo 'ℹ️ 落ちた比較がありません。撮り直しません。'
 
       # Baselines taken from a failing tree bake that failure into the store, so the
       # retake waits. Why the gate names the checks that can move a pixel instead of
@@ -320,50 +371,79 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           # Everything whose failure can change what a story renders as.
           DECIDES_PIXELS: >-
-            ["lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
+            ["static","lint","typecheck","build","app-build","storybook-build","component-classes","classes","tokens-drift","shadcn-manifest","manifest"]
           # A job that holds several checks counts unless every step under `inside` passed and every
           # step that failed is under `outside`. A step that is new or renamed is in neither, so
           # its failure counts.
           PIXEL_STEPS: >-
-            {"app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
+            {"static":{
+              "inside":["Tokens drift","Component classes","shadcn manifest","Typecheck","Lint"],
+              "outside":["Lockfile drift","Package version","Actions pin","Images pin","Deferred checks",
+                "Actions lint","Markdown lint","Dead code","Gen drift"]},
+            "app-build":{"inside":["Build","Render mode"],"outside":["Bundle budget","Smoke"]}}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          WAIT_SECONDS: 600
         run: |
           set -euo pipefail
 
           # `--slurp` and a real jq: `gh api --jq` takes no `--argjson`, and applies its
           # filter per page, so the names would be deduplicated within a page instead of
-          # across the commit.
-          red="$(gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
-            | jq -c --argjson names "$DECIDES_PIXELS" '[.[].check_runs[]
-              | select(.name | IN($names[]))]
-              | group_by(.name) | map(max_by(.started_at))
-              | map(select(.conclusion == "failure" or .conclusion == "timed_out"))
-              | map({name, id})')"
+          # across the commit. A rerun gives every check of its run a new, larger id. Another
+          # branch can carry the same commit, so only the checks of this branch's runs count.
+          read_checks() {
+            runs="$(bash -c "$GH_READ" gh-read --paginate --slurp \
+              "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100" \
+              | jq -c --arg ref "$HEAD_REF" --arg repo "$GITHUB_REPOSITORY" '[.[].workflow_runs[]
+                | select(.head_branch == $ref and .head_repository.full_name == $repo) | {suite: .check_suite_id}]')"
+            listed="$(bash -c "$GH_READ" gh-read --paginate --slurp \
+              "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
+              | jq -c --argjson names "$DECIDES_PIXELS" --argjson runs "$runs" '[.[].check_runs[]
+                | select((.name | IN($names[])) and (.check_suite.id | IN($runs[].suite)))]')"
+            checks="$(jq -c 'group_by(.name) | map(max_by(.id))' <<<"$listed")"
+            unfinished="$(jq -r 'map(select(.status != "completed") | .name) | join(", ")' <<<"$checks")"
+            red="$(jq -c 'map(select(.status == "completed"
+              and (.conclusion | IN("success", "skipped", "neutral") | not)) | {name, id})' <<<"$checks")"
 
-          # The step that adds up the verdicts fails along with any check, so it is left out. A
-          # job where it alone failed has a check without a verdict, and that counts.
-          jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
-            '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
-          while read -r job id; do
-            [ -n "$job" ] || continue
-            harmless="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
-              | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
-                | [.steps[] | select(.conclusion == "success") | .name] as $passed
-                | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
-                - ["Verify that every check has a verdict"]
-                | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
-            if [ "$harmless" = 'true' ]; then
-              red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
-            fi
-          done <<<"$jobs"
+            # The step that adds up the verdicts fails along with any check, so it is left out. A
+            # job where it alone failed has no failed check to excuse it, and that counts.
+            jobs="$(jq -r --argjson table "$PIXEL_STEPS" \
+              '.[] | select($table[.name]) | "\(.name) \(.id)"' <<<"$red")"
+            while read -r job id; do
+              [ -n "$job" ] || continue
+              harmless="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/jobs/$id" \
+                | jq --argjson table "$PIXEL_STEPS" --arg job "$job" '$table[$job] as $names
+                  | [.steps[] | select(.conclusion == "success") | .name] as $passed
+                  | [.steps[] | select(.conclusion != "success" and .conclusion != "skipped") | .name]
+                  - ["Verify that every check has a verdict"]
+                  | length > 0 and all(IN($names.outside[])) and $names.inside - $passed == []')"
+              if [ "$harmless" = 'true' ]; then
+                red="$(jq -c --arg job "$job" 'map(select(.name != $job))' <<<"$red")"
+              fi
+            done <<<"$jobs"
+          }
+
+          defer() {
+            local output="$1" value="$2" message="$3"
+            {
+              echo "deferred=true"
+              echo "${output}=${value}"
+            } >> "$GITHUB_OUTPUT"
+            echo "⏸️ ${message}: ${value}"
+            exit 0
+          }
+
+          # A check that has not finished may still turn out red. Once one is red, the others
+          # cannot change the answer.
+          read_checks
+          while [ -n "$unfinished" ] && [ "$red" = '[]' ] && [ "$SECONDS" -lt "$WAIT_SECONDS" ]; do
+            echo "待っています: ${unfinished}"
+            sleep 30
+            read_checks
+          done
 
           failed="$(jq -r 'map(.name) | join(", ")' <<<"$red")"
-          if [ -n "$failed" ]; then
-            echo "deferred=true" >> "$GITHUB_OUTPUT"
-            echo "failed=${failed}" >> "$GITHUB_OUTPUT"
-            echo "⏸️ 他のチェックが落ちているため撮り直しません: ${failed}"
-            exit 0
-          fi
+          [ -z "$failed" ] || defer failed "$failed" '他のチェックが通っていないため撮り直しません'
+          [ -z "$unfinished" ] || defer unfinished "$unfinished" '他のチェックが終わらないため撮り直しません'
 
           echo "deferred=false" >> "$GITHUB_OUTPUT"
 
@@ -380,7 +460,7 @@ jobs:
           BASE: ${{ steps.pr.outputs.base_ref }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA" --jq .behind_by)"
+          behind="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA" --jq .behind_by)"
           if [ "$behind" != "0" ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body \
               "❌ base より ${behind} コミット遅れています。判定される木と撮る木が食い違うため、${BASE} を取り込んでください。"
@@ -398,7 +478,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          guarded="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$BRANCH" \
+          guarded="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/rules/branches/$BRANCH" \
             --jq 'any(.[]; .type == "pull_request")')"
 
           if [ "$guarded" = 'true' ]; then
@@ -496,7 +576,7 @@ jobs:
 
             report=''
             if [ "$verdict" = 'failed' ]; then
-              report="$(gh api \
+              report="$(bash -c "$GH_READ" gh-read \
                 "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/artifacts?name=${name}-report&per_page=100" \
                 | jq -r --arg since "$since" --arg until "$until" '[.artifacts[]
                   | select((.expired | not) and .created_at >= $since and .created_at <= $until)]
@@ -509,7 +589,7 @@ jobs:
             fi
 
             mkdir -p "tmp/${name}"
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${report}/zip" > "tmp/${name}/report.zip"
+            bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/actions/artifacts/${report}/zip" > "tmp/${name}/report.zip"
             unzip -q -o "tmp/${name}/report.zip" -d "tmp/${name}"
             rm "tmp/${name}/report.zip"
             echo "${kind}=reported" >> "$GITHUB_OUTPUT"
@@ -795,9 +875,10 @@ jobs:
           AFTER: ${{ steps.push-store.outputs.after }}
           SHA: ${{ steps.push.outputs.sha || steps.pointer-pr.outputs.pull-request-head-sha }}
           POINTER_PR: ${{ steps.pointer-pr.outputs.pull-request-url }}
-          REASON: ${{ steps.retake.outputs.reason }}
+          REASON: ${{ steps.turn.outputs.reason || steps.retake.outputs.reason }}
           DEFERRED: ${{ steps.gate.outputs.deferred }}
           FAILED: ${{ steps.gate.outputs.failed }}
+          UNFINISHED: ${{ steps.gate.outputs.unfinished }}
           # A full retake takes both kinds whatever was reported.
           STORIES_UNREPORTED: >-
             ${{ steps.mode.outputs.mode == 'reported' &&
@@ -817,15 +898,21 @@ jobs:
           UNPAIRED: ${{ steps.push-store.outputs.unpaired }}
         shell: bash
         run: |
-          # The three branches differ in what they can even reach. Only the branch that
+          # The branches differ in what they can even reach. Only the branch that
           # actually retook has both the repository and `node_modules` on the runner, so only
           # it hands the composition to the decision module, where the image table and the
-          # review lines are pinned down by cases. The other two say their piece in plain
-          # shell, which holds whether the deferral gate kept the checkout from happening at
-          # all or the retake itself failed after installing.
-          if [ "$DEFERRED" = 'true' ]; then
+          # review lines are pinned down by cases. The others say their piece in plain
+          # shell, which holds however early the job stopped.
+          if [ -n "$UNFINISHED" ]; then
             {
-              echo "⏸️ 他のチェックが落ちているため、基準画像は撮り直していません: ${FAILED}"
+              echo "⏸️ 他のチェックが終わらないため、基準画像は撮り直していません: ${UNFINISHED}"
+              echo
+              [ "$LABELLED" != 'true' ] || echo 'ラベルは付けたままです。'
+              echo 'チェックが終わった後に、このコミットの比較を再実行すると、撮り直せるか再判定します。'
+            } > comment.md
+          elif [ "$DEFERRED" = 'true' ]; then
+            {
+              echo "⏸️ 他のチェックが通っていないため、基準画像は撮り直していません: ${FAILED}"
               echo
               if [ "$LABELLED" = 'true' ]; then
                 echo 'ラベルは付けたままです。修正を push すると、比較の完了時に再判定します。'
@@ -868,7 +955,11 @@ jobs:
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label baseline-retake
 
   report:
-    if: always() && needs.retake.result != 'skipped' && needs.retake.outputs.comment != ''
+    # A retake that failed before it wrote a comment starts this too; the step below decides
+    # whether anyone is waiting for it.
+    if: >-
+      always() && needs.retake.result != 'skipped' &&
+      (needs.retake.outputs.comment != '' || needs.retake.result == 'failure')
     needs: retake
     runs-on: ubuntu-24.04
     permissions:
@@ -910,10 +1001,31 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+          COMMENT: ${{ needs.retake.outputs.comment }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          number="$(gh api "repos/$GITHUB_REPOSITORY/pulls" --method GET \
-            -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" -f state=open --jq '.[0].number // empty')"
-          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+
+          pr="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/pulls" --method GET \
+            -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" -f state=open --jq '.[0] // empty')"
+
+          # Without a comment, only the pull request that is waiting for this retake is told. A
+          # fork is refused by the retake job itself.
+          if [ -z "$COMMENT" ]; then
+            waiting="$(jq -r --arg head "$RUN_HEAD" --arg repo "$GITHUB_REPOSITORY" '
+              .head.sha == $head and .head.repo.full_name == $repo
+              and (any(.labels[]; .name == "baseline-retake") or (.head.ref | startswith("revert-")))' <<<"$pr")"
+            [ "$waiting" = 'true' ] || exit 0
+            COMMENT="❌ 基準画像の撮り直しが、始まる前に失敗しました。[この実行](${RUN_URL})を再実行してください。"
+          fi
+
+          {
+            echo "number=$(jq -r '.number' <<<"$pr")"
+            echo 'comment<<RETAKE_EOF'
+            echo "$COMMENT"
+            echo 'RETAKE_EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Comment the outcome on PR
         if: steps.pr.outputs.number != ''
@@ -921,5 +1033,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ steps.pr.outputs.number }}
-          BODY: ${{ needs.retake.outputs.comment }}
+          BODY: ${{ steps.pr.outputs.comment }}
         run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$BODY"

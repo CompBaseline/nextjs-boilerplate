@@ -18,6 +18,7 @@ export type RequestOptions = {
    * **本文を載せる口を持ちません。** 引数を持たない要求（取得、購読の発券）だけがここを通ります。
    */
   readonly method?: "GET" | "POST";
+  readonly headers?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -37,11 +38,11 @@ export type RequestOptions = {
  * @typeParam T - 検証を通過した応答本体の型（`schema` の推論結果）
  * @param path - 同一オリジンの絶対パス。クエリを含み、percent-encode 済みであること
  * @param schema - 応答の検証スキーマ。core の型を受けるため、`zod` と `zod/mini` のどちらも渡せる
- * @param options - 打ち切りの合図と、取得以外の要求で使う method
+ * @param options - 打ち切りの合図と、取得以外の要求で使う method、添えるヘッダー
  * @returns 検証を通過した応答本体（`schema` が推論する `T`）
  * @throws 送る前に URL が予算を超えているとき（`uri-too-long`）、応答が `ok` でないとき、または
- *   検証に失敗したときに `AppError` を投げる。通信そのものの失敗・打ち切り（`AbortError`）・JSON
- *   として読めない応答は `AppError` に包まず、そのまま伝わる
+ *   JSON として読めない・検証に失敗したとき（`internal`）に `AppError` を投げる。通信そのものの失敗と
+ *   打ち切り（`AbortError`）は `AppError` に包まず、そのまま伝わる
  */
 export async function request<T>(
   path: string,
@@ -52,7 +53,7 @@ export async function request<T>(
 
   const response = await fetch(path, {
     method: options.method ?? "GET",
-    headers: { accept: "application/json" },
+    headers: { ...options.headers, accept: "application/json" },
     signal: options.signal,
   });
 
@@ -60,11 +61,37 @@ export async function request<T>(
     throw failureOf(response);
   }
 
-  const parsed = safeParse(schema, await response.json());
+  const parsed = safeParse(schema, await readJson(response, path));
 
   if (!parsed.success) {
     throw createAppError(ErrorKind.INTERNAL, { cause: parsed.error });
   }
 
   return parsed.data;
+}
+
+/**
+ * 応答の本文を JSON として読む。
+ *
+ * @remarks
+ * 読めなかった失敗に残すのは、クエリを除いた送り先・状態コード・例外の種類だけです。元の例外は
+ * `cause` に付けません。
+ *
+ * @param response - 読む対象の応答
+ * @param path - 失敗に残す送り先
+ * @returns JSON として読んだ値
+ * @throws JSON として読めないとき（`internal`）。通信の失敗と打ち切りは、そのエラーのまま
+ */
+async function readJson(response: Response, path: string): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError)) throw cause;
+
+    const pathname = path.split("?")[0];
+
+    throw createAppError(ErrorKind.INTERNAL, {
+      cause: new Error(`応答を読めませんでした: ${pathname}（${response.status}、${cause.name}）`),
+    });
+  }
 }

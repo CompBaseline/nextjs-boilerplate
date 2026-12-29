@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -20,8 +19,11 @@ import { idleActionState } from "@/model/action-state";
 import { SESSION_ROLE } from "@/model/session";
 import type { SubmissionSource } from "@/model/submission-record";
 import { toUserId } from "@/model/user/user";
+import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
+import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const {
+  assertViewer,
   getManagedUser,
   identifyPerson,
   issueCoupon,
@@ -30,6 +32,7 @@ const {
   verifySession,
   withdrawUser,
 } = vi.hoisted(() => ({
+  assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
   getManagedUser: vi.fn(),
   identifyPerson: vi.fn(),
   issueCoupon: vi.fn(),
@@ -47,6 +50,7 @@ const {
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson, verifySession }));
+vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
   sealProof: () => Promise.resolve("proof"),
 }));
@@ -99,6 +103,7 @@ const INVALID_INPUT_MESSAGE =
 /** 形の上で通る最小の入力。個々のケースは、ここから 1 項目だけ崩す。 */
 function withdrawForm(overrides: Readonly<Record<string, string>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string> = {
     userId: USER_ID,
     userName: USER_NAME,
@@ -114,6 +119,7 @@ function withdrawForm(overrides: Readonly<Record<string, string>> = {}): FormDat
 
 function issueForm(overrides: Readonly<Record<string, string | null>> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
   const values: Record<string, string | null> = {
     userId: USER_ID,
     idempotencyKey: IDEMPOTENCY_KEY,
@@ -169,8 +175,15 @@ async function leaveOpen(): Promise<string> {
   return replied.view.ref;
 }
 
+/** 画面を開いた後に、役割を持たない別の人がログインした状態にする。 */
+function switchPerson(): void {
+  identifyPerson.mockResolvedValue({ kind: "identified", reference: OTHER_PERSON.reference });
+  verifySession.mockResolvedValue(USER_SESSION);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  assertViewer.mockResolvedValue();
   verifySession.mockResolvedValue(ADMIN_SESSION);
   forgetRecords();
   identifyPerson.mockResolvedValue(SIGNED_IN);
@@ -182,7 +195,7 @@ describe("withdrawUserAction", () => {
   it("受け取った識別子の利用者を退会させる", async () => {
     await withdrawUserAction(idleActionState(), withdrawForm());
 
-    expect(withdrawUser).toHaveBeenCalledWith(USER_ID);
+    expect(withdrawUser).toHaveBeenCalledWith(SCREEN_PERSON, USER_ID);
   });
 
   it("成立したら、結果に対象の呼び名を載せて返す", async () => {
@@ -259,6 +272,16 @@ describe("withdrawUserAction", () => {
     expect(state).toMatchObject({ status: "error", kind: ErrorKind.UNAVAILABLE });
     expect(state).not.toMatchObject({ formError: expect.stringContaining(USER_NAME) });
   });
+
+  it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
+    assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    const state = await withdrawUserAction(idleActionState(), withdrawForm());
+
+    expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(withdrawUser).not.toHaveBeenCalled();
+  });
 });
 
 describe("reserveIssueAction", () => {
@@ -280,6 +303,17 @@ describe("reserveIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、役割を確かめる前に止める", async () => {
+    switchPerson();
+
+    expect(await reserveIssueAction(USER_ID, SCREEN, issueForm())).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(verifySession).not.toHaveBeenCalled();
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveIssueAction(USER_ID, JSON.parse("{}"), issueForm())).toMatchObject({
       stop: "record-missing",
@@ -416,6 +450,15 @@ describe("sendIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("送る直前の照合で断られたら、送らずに止める", async () => {
+    expect(await reply(issueForm(), switchPerson)).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
   it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
     const beforeSend = () => {
       verifySession.mockResolvedValue(USER_SESSION);
@@ -684,6 +727,17 @@ describe("endIssueAction", () => {
   });
 
   // ----- 異常系 -----
+  it("画面を開いた後に別の人がログインしていたら、役割を確かめる前に止める", async () => {
+    switchPerson();
+
+    expect(await endIssueAction(USER_ID, SCREEN.person, [])).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(verifySession).not.toHaveBeenCalled();
+  });
+
   it("管理者でなければ、終わらせずに止める", async () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);

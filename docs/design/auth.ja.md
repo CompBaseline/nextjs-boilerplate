@@ -48,6 +48,8 @@
 
 **2 つの型を分けている。** `Session`（`userId` / `role` / `expiresAt`）は内側のレイヤーへ渡してよい身元で、`SessionRecord` はそれに Access Token と ID Token を足したものである。`verifySession()` が返すのは前者だけで、後者は `adapters/server/auth` の外へ出ない。`readSessionRecord` は復元した記録を taint に登録するので、記録そのものを Client Component へ渡すとレンダリングが落ちる —— ただし参照でしか追えないため、項目を抜き出したコピーには及ばない。約束が主で、taint は補助である。
 
+**人を表す値は、資格情報ではない。** `identifyPerson()` が、発行者と subject から、`AUTH_SESSION_SECRET` で作ったキーを使って導く。同じ人ならログインし直しても同じ値で、元の値は読み取れない。画面が持ってよい。サーバーはいつも session から計算する。画面が送った値は、書き込みを止めることはできても、誰がログインしているかの証拠にはならない。
+
 **federation は以下の 2 つの Cookie を使います。**
 
 <!-- sample:begin -->
@@ -102,7 +104,7 @@ sequenceDiagram
 
 **始めるのは form であってリンクではない。** 認可要求の開始は一時状態の cookie を置く操作なので、リンクにすると prefetch でユーザーが押していないのに始まる。
 
-**callback の失敗はすべて `/login` へ戻す。** `state` 不一致・復号失敗・`nonce` 不一致・`azp` 不一致・IdP がエラーを返した場合のどれも同じ扱いで、理由は画面に出さず記録にだけ残す。何が欠けたか（`code` / `state` / 一時状態）は booleans で記録され、IdP 側の設定違いで全員が入れない状態になったときの手掛かりはそこにしかない。
+**callback の失敗はすべて `/login` へ戻す。** `state` 不一致・復号失敗・`nonce` 不一致・`azp` 不一致・IdP がエラーを返した場合のどれも同じ扱いで、理由は画面に出さず記録にだけ残す。例外は、session がブラウザーに保存できる大きさを超えた場合だけである。これは検証の結果ではなく、同じようにやり直しても同じ失敗になることがあるので、`/login` にログインを完了できなかったという案内を出す。大きさは記録にだけ残す。何が欠けたか（`code` / `state` / 一時状態）は booleans で記録され、IdP 側の設定違いで全員が入れない状態になったときの手掛かりはそこにしかない。
 
 ログアウトは `POST /api/auth/logout` だけが受ける。`signOut()` は**先に自分の cookie を消し**、それから IdP の終了エンドポイント（Discovery の `end_session_endpoint` に `id_token_hint` を添えた URL）を返す。Route Handler はそこへ 303 で送り出す。**IdP 側の session を終わらせるのは、この応答ではなく次の遷移である** —— IdP の session を持っているのはユーザーのブラウザーの cookie で、サーバーから叩いた要求にそれは載らない。送り先を組み立てられなくてもトップへ戻す。手元の cookie は既に消えているので、ユーザーはログアウトできている。
 
@@ -174,7 +176,7 @@ matcher は `_next/static` / `_next/image` / metadata ファイルを外して�
 | --- | --- |
 | **ブラウザー** | Access Token は `Session` 型に含めない。cookie は httpOnly。`SessionRecord` と `AUTH_SESSION_SECRET` は taint に登録され、Client Component へ渡した時点でレンダリングが落ちる。`/dev/session` は貼った Access Token を読み返す欄を持たない |
 | **ログ・span** | `authorization` / `cookie` / `password` / `token` の名前を持つ項目を一律に伏せる（`src/logging/logger.ts` の `REDACTED_FIELD_NAMES`。値の形は見ない）。callback が記録するのは何が欠けたかの booleans と `cause` の文字列だけで、トークンは持ち回らない |
-| **外向きの要求** | Bearer を付けるのは `baseUrl` と同じ origin へ出る要求だけ（`request.ts` の `authorizationHeader`）。Discovery が返す絶対 URL のように接続先を離れる宛先には載せない。取得エンドポイントへ渡せるのは import した `getBearerToken` だけで、掴んだ値・引数で持ち回った値は lint が落とす |
+| **外向きの要求** | Bearer を付けるのは `baseUrl` と同じ origin へ出る要求だけ（`request.ts` の `authorizationHeader`）。Discovery が返す絶対 URL のように接続先を離れる宛先には載せない。取得エンドポイントへ渡せるのは import した `getBearerToken` と `authorizeWrite` だけで、掴んだ値・引数で持ち回った値は lint が落とす |
 | **第三者のクライアント** | `/api/*` への CORS は `HTTP_ALLOWED_ORIGINS` に宣言した origin にしか開かず、宣言に無い origin からの状態を変える要求は前捌きが 403 で止める。ログアウトは POST だけを受ける（GET で消せると `<img src>` だけでログアウトさせられる） |
 | **設定** | 同梱の `AUTH_SESSION_SECRET` は `local` / `ci` 以外で起動を拒む。公開リポジトリに平文で載っている値なので、それで封緘した cookie は誰でも偽造できる |
 
@@ -200,7 +202,7 @@ BFF は専用 TLS リスナーに資格情報や認証コードを中継しま�
 - **`AUTH_MODE=dev` を置いても `APP_ENV` が `local` / `ci` でなければデフォルト Resolver が選ばれる。** 起動は通り、`/login` は IdP へ向かう。`APP_ENV` 未指定はデフォルトへ落ちず起動時に落ちる。
 - **`verifySession()` は「cookie が自分のもので失効していない」までしか確かめない。** 役割は確立時のコピーで、バックエンド側で変わっても session が失効するまで古いままである。役割を変えた主体には入り直させる。
 - **session の寿命は Access Token の寿命である。** 開発用 IdP では 3600 秒。refresh は無いので、それを過ぎると保護された画面がログインへ送り出す。「1 時間ごとにログインを求められる」は不具合ではなくデフォルトの姿で、伸ばす手段は IdP 側の `expires_in` か、`restore` の内側に refresh を足すことである。
-- **callback の失敗は理由なしで `/login` へ戻る。** 画面から原因は読めない。ログの `認可の完了に失敗しました` / `認可の応答を受け取れませんでした` を見る。`auth_tx` は取り出した時点で消えるので、callback の URL を再読み込みすると 2 度目は必ず失敗する。
+- **callback の失敗は、session が大きすぎて保存できない場合を除き、理由なしで `/login` へ戻る。** 画面から原因は読めない。その場合の案内にも、原因は書かれない。ログの `認可の完了に失敗しました` / `認可の応答を受け取れませんでした` を見る。`auth_tx` は取り出した時点で消えるので、callback の URL を再読み込みすると 2 度目は必ず失敗する。
 - **Discovery の `issuer` は `AUTH_ISSUER` と文字列として完全一致していなければならない。** 末尾の `/` の有無だけで `INTERNAL` になり、`/login` に「認証を始められませんでした」が出る。手元では `http://localhost:2010/default` のように、IdP が名乗る形そのままを置く。
 - **`signOut()` は URL を返すだけで、遷移させなければ IdP 側は終わらない。** 返り値を捨てると手元だけのログアウトになり、直後の再ログインが認証を求めずに素通りする。開発用 Resolver は `null` を返すので、`dev` で「ログアウトしても IdP に戻らない」のは正常である。
 - **`sameSite` を `strict` にすると認証が成立しない。** IdP からのリダイレクトで `auth_tx` が届かず、callback は「一時状態が無い」で `/login` へ戻る。

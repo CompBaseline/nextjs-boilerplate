@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { PullRequest, Run } from "../lib/actions-runs";
 import type { Check, Evidence, Reading } from "./answers";
-import { APPROVAL_WORKFLOW, pullRequestNumber, verdictOf } from "./verdict";
+import { pullRequestNumber, verdictOf } from "./verdict";
+
+const APPROVAL_WORKFLOW = ".github/workflows/baseline-approval.yaml";
 
 const HEAD = "a".repeat(40);
 const MERGE = "c".repeat(40);
@@ -92,15 +94,29 @@ describe("verdictOf", () => {
     expect(skipped).toEqual(["vrt", "外の検査"]);
   });
 
-  it("承認の workflow は、いちばん新しい run が通っていれば可と答える", () => {
-    const approval = { workflow: APPROVAL_WORKFLOW };
-    const runs = [
-      run({ ...approval, state: "failed" }),
-      run({ ...approval, id: 2, createdAt: "2026-01-01T00:10:00Z" }),
-    ];
+  it.each([APPROVAL_WORKFLOW, ".github/workflows/label-gate.yaml"])(
+    "%s は、いちばん新しい run が通っていれば可と答える",
+    (workflow) => {
+      const runs = [
+        run({ workflow, state: "failed" }),
+        run({ workflow, id: 2, createdAt: "2026-01-01T00:10:00Z" }),
+      ];
 
-    expect(judge({ runs }).reasons).toEqual([]);
-  });
+      expect(judge({ runs }).reasons).toEqual([]);
+    },
+  );
+
+  it.each([APPROVAL_WORKFLOW, ".github/workflows/label-gate.yaml"])(
+    "%s は、古い run が通っていても、いちばん新しい run が落ちていれば不可と答える",
+    (workflow) => {
+      const runs = [
+        run({ workflow }),
+        run({ workflow, id: 2, state: "failed", createdAt: "2026-01-01T00:10:00Z" }),
+      ];
+
+      expect(judge({ runs }).reasons).toEqual([expect.stringContaining("2")]);
+    },
+  );
 
   it("code scanning でない検査は、中立でも注釈があっても可と答える", () => {
     const checks = [check({ app: "外の app", conclusion: "neutral", annotations: 3 })];

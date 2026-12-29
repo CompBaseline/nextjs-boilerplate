@@ -4,9 +4,9 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { SHIPMENT_CONFLICT_MESSAGE, type ShipmentState } from "../../form-state";
 import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
 import { DispatchGroupCard } from "./dispatch-group";
@@ -238,5 +238,18 @@ describe("DispatchGroupCard", () => {
     await user.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
 
     expect(screen.queryByText("発送できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    expect(viewersToSend()).toEqual(
+      Array.from(
+        { length: MULTI_PURCHASE_GROUP.purchases.length + 1 },
+        () => SCREEN_PERSON.reference,
+      ),
+    );
   });
 });

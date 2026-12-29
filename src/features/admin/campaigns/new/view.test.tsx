@@ -855,6 +855,28 @@ describe("AdminCampaignCreateView", () => {
     expect(sent(action, 2).get("idempotencyKey")).toBe(sent(action, 0).get("idempotencyKey"));
   });
 
+  it("結果が定まらない失敗のあとの送り直しが権限の不足で断られたら、定義できなかったとは言わず、欄を止めたまま同じ冪等キーで送り直す", async () => {
+    const action = sending(
+      UNAVAILABLE,
+      failedActionState({ formError: "権限がありません。", kind: ErrorKind.PERMISSION_DENIED }),
+    );
+
+    renderView(action);
+    const dialog = await fillAndSend();
+
+    await within(dialog).findByText(FORM_ERROR);
+    await send(dialog);
+    await within(dialog).findByText("権限がありません。");
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("結果を確認できませんでした");
+    expect(codeField()).toBeDisabled();
+
+    await send(screen.getByRole("alertdialog"));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    expect(sent(action, 2).get("idempotencyKey")).toBe(sent(action, 0).get("idempotencyKey"));
+  });
+
   it("結果が定まらない失敗のあとの送り直しに欄を名指しした拒否が返れば、確認を閉じて欄に誤りを出し、欄の止めを解き、次は別の冪等キーで送る", async () => {
     const action = sending(
       UNAVAILABLE,

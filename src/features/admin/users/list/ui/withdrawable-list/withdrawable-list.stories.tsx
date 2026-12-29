@@ -83,7 +83,7 @@ export const Withdrawn: Story = {
   play: async ({ canvasElement }) => {
     await withdraw(canvasElement);
     const canvas = within(canvasElement);
-    await canvas.findByText(/進行中の購入の取消と在庫の戻し/);
+    await canvas.findByText(/関連データの処理や一覧への反映/);
     canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
   },
 };

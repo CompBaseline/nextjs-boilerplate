@@ -30,6 +30,9 @@ import { RegistrationConfirmSection } from "./ui/confirm-section/confirm-section
 
 const SUBMIT_LABEL = "登録する";
 const PENDING_LABEL = "登録しています…";
+const FAILURE_TITLE = "登録できませんでした";
+/** 送信の結果が分からないあいだの見出し。登録が成立したかもしれない。 */
+const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 const LOCKED_MESSAGE =
   "前回の登録の結果が分かるまで、内容は変えられません。同じ内容でもう一度登録してください。";
 
@@ -103,21 +106,28 @@ export function OnboardingView({ prefectures, returnUrl, attempt }: OnboardingVi
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title="登録できませんでした"
+          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
           variant="destructive"
         />
       ) : null}
 
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
-      {outcomeOpen && state.status === "error" && state.kind === ErrorKind.CONFLICT ? (
-        <Button type="button" variant={BUTTON_VARIANT.OUTLINE} onClick={startNewSubmission}>
+      {outcomeOpen &&
+      state.status === "error" &&
+      (state.kind === ErrorKind.CONFLICT || state.kind === ErrorKind.PERMISSION_DENIED) ? (
+        <Button
+          disabled={pending}
+          type="button"
+          variant={BUTTON_VARIANT.OUTLINE}
+          onClick={startNewSubmission}
+        >
           入力を修正してやり直す
         </Button>
       ) : null}
 
       <WizardForm
         label="登録"
-        locked={outcomeOpen}
+        locked={pending || outcomeOpen}
         steps={steps}
         submit={<ProfileSubmitButton label={SUBMIT_LABEL} pendingLabel={PENDING_LABEL} />}
       />

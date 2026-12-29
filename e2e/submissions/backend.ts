@@ -35,9 +35,17 @@ const planSchema = z.object({
   held: z.boolean().default(false),
   /** 503 を返すパス。 */
   unreadable: z.string().optional(),
+  /** 購入履歴の続きを、終わりなく返すか。 */
+  endlessHistory: z.boolean().default(false),
   /** カートの先頭の行のうち、変える値。 */
   firstLine: z
-    .object({ unitPrice: z.string().optional(), quantity: z.number().int().optional() })
+    .object({
+      productId: z.string().optional(),
+      unitPrice: z.string().optional(),
+      quantity: z.number().int().optional(),
+      availableQuantity: z.number().int().optional(),
+      issues: z.array(z.string()).optional(),
+    })
     .optional(),
 });
 
@@ -49,22 +57,27 @@ const submissionSchema = z.object({ operation: z.string(), key: z.string(), body
 /** 届いた送信 1 件。 */
 type Submission = z.infer<typeof submissionSchema>;
 
-/** 数えた送信の形。`sent` は届いた分、`completed` は成立させた分。 */
+/** 数えた送信の形。`sent` は届いた分、`completed` は成立させた分、`written` はほかに届いた、GET でない要求の method とパス。 */
 export const reportSchema = z.object({
   sent: z.array(submissionSchema),
   completed: z.array(submissionSchema),
+  written: z.array(z.string()),
 });
 
 /** 数えた送信。 */
 export type SubmissionReport = z.infer<typeof reportSchema>;
 
 const cartSchema = z.looseObject({ items: z.array(z.looseObject({})) });
+/** 尽きない購入履歴が、1 回に返す件数。 */
+export const HISTORY_PAGE_SIZE = 20;
+const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) });
 const userSchema = z.looseObject({ id: z.string() });
 
 type Account = {
   plan: z.output<typeof planSchema>;
   readonly sent: Submission[];
   readonly completed: Submission[];
+  readonly written: string[];
 };
 
 type Exchange = {
@@ -78,7 +91,7 @@ type Exchange = {
 export type Upstream = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
- * 送信と成立を、ログインしている人ごとに数える受け手を立てる。
+ * 送信と成立と書き込みを、ログインしている人ごとに数える受け手を立てる。
  *
  * @param hostname - 待ち受けるホスト
  * @param port - 待ち受けるポート
@@ -101,7 +114,7 @@ export function serveSubmissionBackend(
     const found = accounts.get(token);
     if (found !== undefined) return found;
 
-    const opened = { plan: planSchema.parse({}), sent: [], completed: [] };
+    const opened = { plan: planSchema.parse({}), sent: [], completed: [], written: [] };
     accounts.set(token, opened);
 
     return opened;
@@ -136,13 +149,15 @@ async function answer(
   upstream: Upstream,
 ): Promise<void> {
   const exchange = await read(incoming);
-  const { pathname } = new URL(exchange.url);
+  const { pathname, searchParams } = new URL(exchange.url);
 
   if (pathname.startsWith(CONTROL_PATH)) {
     const account = accountOf(decodeURIComponent(pathname.slice(CONTROL_PATH.length)));
     if (exchange.method === "PUT") account.plan = planSchema.parse(JSON.parse(exchange.body));
 
-    return writeJson(response, 200, { sent: account.sent, completed: account.completed });
+    const { sent, completed, written } = account;
+
+    return writeJson(response, 200, { sent, completed, written });
   }
 
   const account = accountOf(exchange.headers.get("authorization") ?? "");
@@ -151,7 +166,9 @@ async function answer(
     return submit(pathname, exchange, account, response, upstream);
   }
 
-  const { firstLine, unreadable } = account.plan;
+  if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
+
+  const { endlessHistory, firstLine, unreadable } = account.plan;
   if (pathname === unreadable) return writeJson(response, 503, REFUSAL);
 
   const answered = await forward(exchange, upstream);
@@ -163,6 +180,20 @@ async function answer(
     return writeJson(response, answered.status, {
       ...cart,
       items: [{ ...first, ...firstLine }, ...rest],
+    });
+  }
+
+  if (pathname === OPERATION.order && endlessHistory) {
+    const { items, ...page } = historySchema.parse(await answered.json());
+    const start = Number(searchParams.get("after") ?? 0);
+
+    return writeJson(response, answered.status, {
+      ...page,
+      items: Array.from({ length: HISTORY_PAGE_SIZE }, (_, index) => ({
+        ...items[index % items.length],
+        code: `history-${start + index}`,
+      })),
+      nextCursor: String(start + HISTORY_PAGE_SIZE),
     });
   }
 

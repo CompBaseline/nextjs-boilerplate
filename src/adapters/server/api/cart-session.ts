@@ -2,6 +2,7 @@ import "server-only";
 
 import { cookies } from "next/headers";
 
+import { deriveReference } from "../auth/reference";
 import { baseCookieOptions } from "../auth/session-cookie";
 
 /**
@@ -25,6 +26,20 @@ export async function readCartSession(): Promise<string | null> {
   const value = (await cookies()).get(CART_SESSION_COOKIE_NAME)?.value;
 
   return value === undefined || value === "" ? null : value;
+}
+
+/**
+ * ゲストを見分ける照合値を作る。
+ *
+ * @remarks
+ * 識別子そのものはカートへ到達する手段なので、画面には渡しません。
+ *
+ * @returns 照合値。識別子がまだ無ければ null
+ */
+export async function guestReference(): Promise<string | null> {
+  const token = await readCartSession();
+
+  return token === null ? null : deriveReference("guest", [token]);
 }
 
 /**

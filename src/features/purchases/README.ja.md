@@ -48,6 +48,7 @@
 | | loading | `Features/Purchases/History/Skeleton/Default` |
 | | 続きを読んでいる | `Page/Purchases/History/LoadingMore` |
 | | 続きの取得に失敗 | `Page/Purchases/History/LoadMoreFailed` |
+| | 別の人がログインした | `Page/Purchases/History/ViewerChanged` |
 | | 末尾まで読んだ | `Page/Purchases/History/ReachedEnd` |
 | 詳細 | success | `Page/Purchases/Detail/Default` |
 | | 支払い済み / 配達済み | `Page/Purchases/Detail/{Paid,Delivered}` |

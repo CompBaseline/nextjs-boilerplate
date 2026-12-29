@@ -4,9 +4,10 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { DELIVERY_CONFLICT_MESSAGE, type DeliveryState } from "../../form-state";
 import { SHIPPED_PURCHASES } from "../../shipments.fixture";
 import { DeliveryListCard } from "./delivery-list";
@@ -174,5 +175,15 @@ describe("DeliveryListCard", () => {
 
     expect(screen.queryByText("配達済みにできませんでした")).not.toBeInTheDocument();
     expect(screen.queryByText("配達を確認しました")).not.toBeInTheDocument();
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    expect(viewersToSend()).toEqual(
+      Array.from({ length: SHIPPED_PURCHASES.length }, () => SCREEN_PERSON.reference),
+    );
   });
 });

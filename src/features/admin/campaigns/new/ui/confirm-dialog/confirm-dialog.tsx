@@ -14,8 +14,8 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-
 import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import type { CampaignConfirmation } from "../../campaign-summary";
 import { CAMPAIGN_CONFIRMED_VALUE, CAMPAIGN_FORM_NAMES } from "../../form-names";
@@ -89,6 +89,7 @@ export function CampaignConfirmDialog({
     <AlertDialog onOpenChange={close} open={open}>
       <AlertDialogContent>
         <form action={formAction} className="grid gap-4">
+          <ViewerField />
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />
           ))}

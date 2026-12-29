@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import type { ActionState } from "@/model/action-state";
+import { leavesOutcomeOpen, settlesSubmission } from "@/model/idempotency-key";
 
 /** 行に対する操作の結果と、それが答えた行。 */
 export type RowActionAnswer<S> = {
@@ -10,7 +11,12 @@ export type RowActionAnswer<S> = {
   readonly row: string | null;
   /** 操作が返した結果。 */
   readonly result: S;
+  /** 結果が答えた行に、成立したか分からない送信が残っているか。 */
+  readonly outcomeOpen: boolean;
 };
+
+/** 結果とともに持つ、成立したか分からない送信が残っている行。 */
+type RowActionState<S> = RowActionAnswer<S> & { readonly openRows: ReadonlySet<string> };
 
 /**
  * 行に対する操作を送り、結果をそれが答えた行とともに持つ。
@@ -19,6 +25,9 @@ export type RowActionAnswer<S> = {
  * **結果は、送った form が載せていた行の識別子を連れて返ります。** 送信中に確認を閉じて別の行を
  * 開けるため、届いた結果がいま開いている行のものとは限りません。送った順の記録で対応づけると、
  * React が結果をまとめて描いたときにずれます。
+ *
+ * 成立したか分からない送信が残る行も、結果を受けるたびにここで数えます。描かれた結果から数えると、
+ * まとめて描かれた途中の結果を見落とします。
  *
  * 操作そのものの契約は変えません。行の識別子は送った form から読みます。
  *
@@ -33,16 +42,23 @@ export function useRowActionState<S extends ActionState<unknown>>(
   initial: S,
   rowField: string,
 ): [RowActionAnswer<S>, (formData: FormData) => void] {
-  const [answer, dispatch] = useActionState<RowActionAnswer<S>, FormData>(
+  const [answer, dispatch] = useActionState<RowActionState<S>, FormData>(
     async (previous, formData) => {
-      const row = formData.get(rowField);
+      const sentRow = formData.get(rowField);
+      const row = typeof sentRow === "string" ? sentRow : null;
+      const result = await action(previous.result, formData);
+      const openRows = new Set(previous.openRows);
 
-      return {
-        row: typeof row === "string" ? row : null,
-        result: await action(previous.result, formData),
-      };
+      if (row !== null) {
+        const resent = openRows.has(row);
+
+        if (settlesSubmission(result, "state-conflict", resent)) openRows.delete(row);
+        else if (leavesOutcomeOpen(result, "state-conflict", resent)) openRows.add(row);
+      }
+
+      return { row, result, outcomeOpen: row !== null && openRows.has(row), openRows };
     },
-    { row: null, result: initial },
+    { row: null, result: initial, outcomeOpen: false, openRows: new Set() },
   );
 
   return [answer, dispatch];

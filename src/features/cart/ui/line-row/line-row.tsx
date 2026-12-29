@@ -74,13 +74,11 @@ export const CartLineRow = withPartSpan(
             issues={line.issues}
             note={SUBTOTAL_NOTE}
           />
-          {line.availableQuantity === null || line.availableQuantity <= 0 ? null : (
-            <CartMatchStockButton
-              availableQuantity={line.availableQuantity}
-              label={label}
-              productId={line.productId}
-            />
-          )}
+          <CartMatchStockButton
+            availableQuantity={line.availableQuantity}
+            label={label}
+            productId={line.productId}
+          />
         </div>
         <div className="flex items-start gap-1">
           <CartQuantityStepper

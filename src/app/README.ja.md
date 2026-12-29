@@ -24,6 +24,9 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
   の扱いをここだけが持つ。境界ごとに書くと、その扱いが 1 か所だけ古くなる。テストは `unit` として扱う
 - **中身の失敗を画面の中で受ける境界**（`content-boundary.tsx`）。送信の記録と案内のように、中身の外にあるものを残すときに
   使う。`error.tsx` に任せると画面全体が差し替わる。テストは `component` として扱う
+- **画面を開いた人の値**（`screen-viewer.tsx`）。書き込むフォームを中身に持つ page は、その中身を同じ `Suspense` の内側で `ScreenViewer` で包む。
+  値と中身を同じレンダリングから取るためである。このレイヤーに置くのは、`adapters/server/auth` を引けるのが `app` と `adapters` だけ
+  だからである。テストは `component` として扱う
 - **セクションの Server Action が共有する主体の断言**（`<section>/assert-<role>.ts`）。各 action は自分のエントリポイントで主体を
   改めて確かめ、`actions.ts` ごとに書くと 1 つのコピーだけが動く。このレイヤーに置くのは、`adapters/server/auth` を
   引けるのが `app` と `adapters` だけだからである（共有する形は *運用* にある）。テストは `unit` として扱う
@@ -309,7 +312,8 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
 - **Server Action の形は同じです。** export する action はそれぞれ、先頭で断言の補助（`assertXxx`）を呼びます。
   **同じ主体を要求する action が並ぶセクションは、その補助をセクションの根に 1 つだけ持ち**
   （`<section>/assert-<role>.ts`）、配下の `actions.ts` はどれもそれを呼びます —— すべてのエンドポイントが持つべき確認を
-  ファイルごとに書くと、1 つのコピーだけが食い違っていきます。補助は session の無い要求と、役割を持たない session を
+  ファイルごとに書くと、1 つのコピーだけが食い違っていきます。**補助は画面を開いた人も受け取り、役割より先に比べます。** 別の人が
+  ログインしたことを、役割が足りないこととして伝えないためです。補助は session の無い要求と、役割を持たない session を
   別に扱います。**session が無ければ、フォームのある画面を戻り先として持たせてログインへ redirect します**（`loginPath`）
   —— `401` は認証し直して要求を繰り返すことで解消するもので（[RFC 9110 §15.5.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2)）、
   フォームの隣に出しても利用者にはそこでできることがありません。各 action はその画面のパスを渡します。1 件ごとの画面を持つ
@@ -369,6 +373,7 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
 | Server Action（`src/app/**/actions.ts`）は、export する action ごとに内側で `adapters/server/auth` の断言を呼ぶ。レンダリングした画面が保護されていることに依拠しない | 呼び出しが無ければ violation。呼んでいるが、役割・所有の判定として足りているかは suggestion | [0012](../../docs/adr/0012-app-layer-elements.ja.md) 禁止事項 / [0008](../../docs/adr/0008-frontend-responsibility.ja.md) の、Server Action の置き場について/ [docs/rules.ja.md](../../docs/rules.ja.md#authorization) |
 | Server Action は `server config`（`*.server.ts`）を読まない。`NEXT_PUBLIC_` の公開定数（`*.client.ts`）は読んでよい | violation | [0012](../../docs/adr/0012-app-layer-elements.ja.md) 禁止事項と「この表のどこまでが機械で強制されるか」。機械は `config` をレイヤーの粒度でしか見ず、この区別は届かない |
 | Route Handler は中継と入出力の検証だけを持つ薄い proxy で、Node runtime に留まる。分類から status と本文を組むのは `adapters/server/http` のエンドポイントで、handler の中で組み立てない | runtime の宣言を変えていれば violation。応答を handler の中で組み立てていれば suggestion | [0012](../../docs/adr/0012-app-layer-elements.ja.md) element 表 / [docs/rules.ja.md](../../docs/rules.ja.md#layers) / [api/README.md](api/README.ja.md#失敗の返し方)「失敗の返し方」 |
+| アプリの中へ送る応答は、`Location` にパスだけを入れ、`adapters/server/http` の `redirectToPath` で組む。プロキシの後ろでは、要求の URL の host は内側の名前で、ユーザーは開けない | 行き先を要求の URL を基準に組んでいれば violation。綴りがその場で決まる形は `project-rules/no-request-url-base` が止める。引数で受け取った値は、人が読んで判断する | [0023](../../docs/adr/0023-seo-metadata-strategy.ja.md) 禁止事項 / [http/README.md](../adapters/server/http/README.ja.md) |
 | route segment のレイアウトシェル（`layout` / `page` / `template` / `default`）に `"use client"` を置かない | violation | [docs/rules.ja.md](../../docs/rules.ja.md#layers)。機械: ESLint `no-restricted-syntax`（`eslint.config.ts`） |
 | 横断 UI と Provider を mount するのは `layout.tsx` だけで、mount は配置だけを意味する。`page.tsx` は feature を呼ぶだけで、layout は hook を呼んでデータを組まない | violation | [0013](../../docs/adr/0013-layout-shell-mount.ja.md) 禁止事項 / この README「運用」 |
 | segment config（`dynamic` / `revalidate` 等）を持たない。シェルを配れない画面だけが `export const instant = false` を名乗る | violation | この README「このレイヤーが持つ判断」/ [0020](../../docs/adr/0020-cache-components-decision.ja.md) |

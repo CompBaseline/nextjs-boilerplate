@@ -34,7 +34,7 @@ const meta = {
       },
     },
   },
-  args: { state: SUCCEEDED },
+  args: { outcomeOpen: false, state: SUCCEEDED },
 } satisfies Meta<typeof SuspendFeedback>;
 
 export default meta;

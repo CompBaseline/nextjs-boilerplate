@@ -48,16 +48,25 @@ async function openBeforeHydration(
  * 数量を 1 つ増やす form を送り、画面全体が返ったことを確かめる。
  *
  * @param page - 対象のページ
- * @param productId - 送る商品。省くと画面が持つ値のまま送る
+ * @param changed - 書き換えて送る値。省いた値は、画面が持つ値のまま送る
  */
-async function submitIncrease(page: Page, productId?: string): Promise<void> {
+async function submitIncrease(
+  page: Page,
+  changed: { readonly productId?: string; readonly quantity?: string } = {},
+): Promise<void> {
   const increase = page.getByRole("button", ENABLED_INCREASE);
   const form = page.locator("form").filter({ has: increase }).first();
 
-  if (productId !== undefined) {
+  if (changed.productId !== undefined) {
     await form
       .locator('input[name="productId"]')
-      .evaluate((input, value) => input.setAttribute("value", value), productId);
+      .evaluate((input, value) => input.setAttribute("value", value), changed.productId);
+  }
+
+  if (changed.quantity !== undefined) {
+    await form
+      .locator(increase)
+      .evaluate((button, value) => button.setAttribute("value", value), changed.quantity);
   }
 
   const [response] = await Promise.all([
@@ -102,8 +111,8 @@ test("画面がつながる前に送信しても、画面全体が返る", async
   await expectsHydrated(page);
 });
 
-test("画面がつながる前の送信が失敗しても、理由が画面に出る", async ({ page }) => {
-  const reason = "対象が見つかりません。";
+test("画面がつながる前の送信が失敗したら、送った明細に理由が出る", async ({ page }) => {
+  const reason = "操作を受け付けられませんでした。画面を読み込み直してください。";
   const lines = page.getByRole("listitem");
   const productLink = lines
     .filter({ has: page.getByRole("button", ENABLED_INCREASE) })
@@ -116,7 +125,7 @@ test("画面がつながる前の送信が失敗しても、理由が画面に�
     const href = await productLink.getAttribute("href");
 
     submittedLine = lines.filter({ has: page.locator(`a[href="${href}"]`) });
-    await submitIncrease(page, "absent");
+    await submitIncrease(page, { quantity: "absent" });
     await expect(submittedLine.getByText(FAILURE_TITLE)).toBeVisible();
     await expect(submittedLine.getByText(reason)).toBeVisible();
     await expect(page.getByText(FAILURE_TITLE)).toHaveCount(1);
@@ -127,6 +136,23 @@ test("画面がつながる前の送信が失敗しても、理由が画面に�
   await expect(submittedLine.getByText(FAILURE_TITLE)).toBeVisible();
   await expect(submittedLine.getByText(reason)).toBeVisible();
   await expect(page.getByText(FAILURE_TITLE)).toHaveCount(1);
+});
+
+test("画面がつながる前に送った明細がもう無ければ、明細の外に理由が出る", async ({ page }) => {
+  const reason = page.getByRole("alert").filter({ hasText: "対象が見つかりません。" });
+  const inLines = page.getByRole("listitem").getByText(FAILURE_TITLE);
+
+  await openBeforeHydration(page, CART_PATH, async (opened) => {
+    expect(opened?.headers()["x-nextjs-postponed"]).toBe("1");
+    await submitIncrease(page, { productId: "absent" });
+    await expect(reason).toContainText(FAILURE_TITLE);
+    await expect(inLines).toHaveCount(0);
+  });
+
+  await expectsHydrated(page);
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(reason).toContainText(FAILURE_TITLE);
+  await expect(inLines).toHaveCount(0);
 });
 
 test("ログインが切れた後、画面がつながる前に送信しても、ログイン画面が開く", async ({

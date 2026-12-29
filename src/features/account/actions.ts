@@ -10,14 +10,17 @@ import {
   withdrawMe,
 } from "@/adapters/server/api/users";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
+import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { loginPath } from "@/features/auth/facade/paths";
+import { getLogger, reportQuietly } from "@/logging/logging.server";
 import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
+import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
 import type { ProfileFormState, WithdrawFormState } from "./form-state";
 import { parseRegistrationForm } from "./onboarding/parse-registration-form";
@@ -85,7 +88,7 @@ export async function updateProfileAction(
   }
 
   try {
-    await updateMyProfile(parsed.profile);
+    await updateMyProfile(readViewerField(formData), parsed.profile);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(PROFILE_EDIT_PATH));
 
@@ -98,8 +101,29 @@ export async function updateProfileAction(
 }
 
 /**
+ * 登録の状態を照会できなかったことを記録し、画面に出す文言を選ぶ。
+ *
+ * @param cause - 照会で投げられたエラー
+ * @returns 失敗の分類に対するカタログの文言
+ */
+function reportLookupFailure(cause: unknown): string {
+  reportQuietly(() =>
+    getLogger().warn("登録の状態を照会できませんでした", {
+      kind: findAppError(cause)?.kind,
+    }),
+  );
+
+  return (resolveErrorMeta(cause) ?? getDefaultErrorMeta(ErrorKind.INTERNAL)).message;
+}
+
+/**
  * 登録の失敗をフォームに伝え、登録済みになっていれば手続きを継続する。
- * @param error - 登録または登録状態の照会で発生したエラー
+ *
+ * @remarks
+ * 登録の状態を照会できなければ、照会が拒まれたのだとしても、結果の分からない失敗として返します。照会の
+ * 失敗は、登録が成立したかを教えないためです。照会でログインが切れていれば、ログイン画面へ送ります。
+ *
+ * @param error - 登録で投げられたエラー
  * @param attempt - 登録フォームが属する試行
  * @param returnUrl - 認証後の復帰先
  * @returns 登録操作を続けられないときのフォーム状態
@@ -123,7 +147,10 @@ async function handleRegistrationFailure(
       registered = (await findRegistrationForAttempt(attempt)) === "registered";
     } catch (cause) {
       if (isUnauthenticated(cause)) redirect(loginPath(returnUrl));
-      return actionStateFromError(cause);
+      return failedActionState({
+        formError: reportLookupFailure(cause),
+        kind: ErrorKind.UNAVAILABLE,
+      });
     }
     if (registered) redirect(ONBOARDING_PATH);
     if (kind === ErrorKind.CONFLICT) {
@@ -142,7 +169,7 @@ async function handleRegistrationFailure(
  *
  * 冪等キーは画面が載せたものをそのまま渡します（`newIdempotencyKey`）。
  *
- * `409` にだけ専用の文言を当てます。
+ * `409` にだけ専用の文言を当てます。登録を送る前の照会の失敗には、分類を付けません。
  *
  * @param _previous - 直前のフォーム状態。ここでは参照しない
  * @param formData - 送信された `FormData`
@@ -169,10 +196,18 @@ export async function registerAction(
   if (typeof attempt !== "string" || attempt === "") {
     return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
   }
+
+  let status: Awaited<ReturnType<typeof findRegistrationForAttempt>>;
   try {
-    if ((await findRegistrationForAttempt(attempt)) === "eligible") {
-      await registerUser(parsed.profile, parsed.idempotencyKey);
-    }
+    status = await findRegistrationForAttempt(attempt);
+  } catch (error) {
+    if (isUnauthenticated(error)) redirect(loginPath(parsed.returnUrl));
+    return failedActionState({ formError: reportLookupFailure(error) });
+  }
+  if (status !== "eligible") redirect(ONBOARDING_PATH);
+
+  try {
+    await registerUser(parsed.profile, parsed.idempotencyKey);
   } catch (error) {
     return handleRegistrationFailure(error, attempt, parsed.returnUrl);
   }
@@ -193,17 +228,17 @@ export async function registerAction(
  * `409` にだけ専用の文言を当てます。
  *
  * @param _previous - 直前のフォーム状態。ここでは参照しない
- * @param _formData - 送信された `FormData`。ここでは参照しない
+ * @param formData - 画面を開いた人の値を含む送信内容
  * @returns 失敗したときのフォーム状態。成立した場合は redirect するため戻らない
  */
 export async function withdrawAction(
   _previous: WithdrawFormState,
-  _formData: FormData,
+  formData: FormData,
 ): Promise<WithdrawFormState> {
   let destination: string | null;
 
   try {
-    destination = await withdrawMe();
+    destination = await withdrawMe(readViewerField(formData));
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(MYPAGE_PATH));
 

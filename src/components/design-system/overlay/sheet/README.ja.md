@@ -47,7 +47,7 @@ SSR first の選定では `△` に当たります。デフォルトは通常の
 
 `SheetContent` はアクセシブルな名前として `SheetTitle` を必ず子に置きます。説明が要る場合は `SheetDescription` を添え、不要な場合は `aria-describedby={undefined}` を明示します。どちらも無いと Radix が警告します。`showCloseButton` を `false` にする場合は、内容側に `SheetClose` の閉じる手段を必ず用意します。
 
-**閉じると、`SheetTrigger` の有無にかかわらず、sheet を呼び出した要素へフォーカスが戻ります。** `Dialog` と `AlertDialog` と共有するこの規則は、レイヤー README の [本文の上へ重なる面](../../../README.ja.md#本文の上へ重なる面) が持ちます。
+**閉じると、`SheetTrigger` の有無にかかわらず、sheet を呼び出した要素へフォーカスが戻ります。** `Dialog`、`Drawer`、`AlertDialog` と共有するこの規則は、レイヤー README の [本文の上へ重なる面](../../../README.ja.md#本文の上へ重なる面) が持ちます。
 
 内容は Portal で `body` 直下へレンダリングされますが、React のツリー構造としては呼び出し元の配下に残ります。sheet の内部に置いた `form` は通常どおり submit され、`name` / `value` はそのまま送信値になります。
 

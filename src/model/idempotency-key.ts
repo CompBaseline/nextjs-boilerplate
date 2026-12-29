@@ -43,6 +43,7 @@ const SUBMISSION_OUTCOME = {
   [ErrorKind.PERMISSION_DENIED]: "settled",
   [ErrorKind.NOT_FOUND]: "settled",
   [ErrorKind.CONFLICT]: "settled",
+  [ErrorKind.VIEWER_CHANGED]: "settled",
   [ErrorKind.VALIDATION]: "settled",
   [ErrorKind.UNSUPPORTED_MEDIA_TYPE]: "settled",
   [ErrorKind.PAYLOAD_TOO_LARGE]: "settled",
@@ -53,6 +54,20 @@ const SUBMISSION_OUTCOME = {
   [ErrorKind.UNIMPLEMENTED]: "settled",
   [ErrorKind.INTERNAL]: "open",
 } as const satisfies Record<ErrorKind, "settled" | "open">;
+
+/**
+ * 送った内容ではなく、送った人か受け取る側の事情で返る拒否。
+ *
+ * @remarks
+ * 受け取る側は、鍵の記録を見る前にも返せます。内容への拒否をここへ入れないのは、契約が、成立した
+ * 送信と同じ鍵と内容の送り直しには初回の応答を返すと定めるためです。
+ */
+const REFUSED_BEFORE_CONTENT: ReadonlySet<ErrorKind> = new Set<ErrorKind>([
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+  ErrorKind.UNIMPLEMENTED,
+]);
 
 /**
  * 失敗の分類だけで、送信が成立しなかったと言い切れるか。
@@ -86,8 +101,8 @@ export type ConflictMeaning = "state-conflict" | "in-progress" | "in-progress-on
  *
  * @remarks
  * 分類の表（`SUBMISSION_OUTCOME`）が定まったとする拒否のうち、競合は {@link ConflictMeaning} に従って
- * 読み直します。送り直しへの `unimplemented` は、送り直しが実行されなかったことだけを表し、前の送信が
- * 成立したかを教えないので、定まらないままにします。
+ * 読み直します。送り直しへの、送った人か受け取る側の事情による拒否（`REFUSED_BEFORE_CONTENT`）は、送り直しが
+ * 実行されなかったことだけを表し、前の送信が成立したかを教えないので、定まらないままにします。
  *
  * @param kind - 失敗の分類
  * @param conflict - エンドポイントが競合を何に充てているか
@@ -99,7 +114,7 @@ function outcomeOf(
   conflict: ConflictMeaning,
   resent: boolean,
 ): "settled" | "open" {
-  if (resent && kind === ErrorKind.UNIMPLEMENTED) {
+  if (resent && REFUSED_BEFORE_CONTENT.has(kind)) {
     return "open";
   }
 

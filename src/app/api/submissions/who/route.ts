@@ -1,5 +1,5 @@
 import { identifyPerson } from "@/adapters/server/auth/session";
-import { SCREEN_VIEWER_HEADER } from "@/model/submission-record";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 /**
  * 画面を開いた人が、いまもログインしているかを答える。

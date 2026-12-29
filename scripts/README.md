@@ -74,9 +74,10 @@ module ([0078](../docs/adr/0078-script-structure.md)). On top of that, these are
   but stopping there would stop every call before the environment is ready. Letting it through is acceptable because a prefix-match declaration
   (`permissions.deny`) is in effect separately. It runs on every call, so it is started directly with `node scripts/<tool>`
   without going through `tsx` — the startup is pure waiting time, and Node's type stripping is enough.
-  It needs imports with the `.ts` extension, so only that directory has a `tsconfig.json`.
-  Do not move `allowImportingTsExtensions` to the root — the generators read it and would emit extension-bearing imports
-  into the generated artifacts too.
+  Node does not rewrite import paths, so such a script imports its neighbours with the `.ts` extension. A gate that runs
+  often in CI starts the same way, which saves the installation of the dependencies. `orval.config.ts` keeps orval from
+  reading `tsconfig.json`: with `allowImportingTsExtensions` in sight, orval would put the extension into the generated
+  imports too.
 - **Values from outside are received as environment variables, not arguments** (branch names, git refs, output destinations). This keeps them from being expanded into a make
   recipe line; the reasons are owned by [`.makefiles/README.md`](../.makefiles/README.md) and
   [`docs/rules.md`](../docs/rules.md#generated).

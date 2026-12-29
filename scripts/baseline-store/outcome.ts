@@ -208,7 +208,7 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
         "⚠️ **この commit で E2E が走っていないため、画面の基準は撮り直していません。**",
         "",
         "PR の E2E で実行結果が報告されているか確認してください。再実行が必要な場合は、" +
-          "**`baseline-retake` ラベルを付けてから E2E を再実行してください。**",
+          "**`baseline-retake` ラベルを付けてから CI を再実行してください。**",
         "",
         "このまま merge すると、画面の基準が古いまま release へ入り、**merge 後の全数で落ちます**。",
       ].join("\n"),
@@ -218,14 +218,14 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
   if (input.screensUnreported) {
     blocks.push(
       "⚠️ **E2E の実行に、画面の報告が残っていません。** 画面に差分があるかどうかは分からないため、画面の基準画像は撮り直していません。" +
-        "E2E の実行ログで原因を確認してください。直した後も画面の差分で落ちる場合は、`baseline-retake` ラベルを付けてから E2E を再実行してください。",
+        "E2E の実行ログで原因を確認してください。直した後も画面の差分で落ちる場合は、`baseline-retake` ラベルを付けてから CI を再実行してください。",
     );
   }
 
   if (input.storiesUnreported) {
     blocks.push(
       "⚠️ **VRT の実行に、story の報告が残っていません。** story に差分があるかどうかは分からないため、story の基準画像は撮り直していません。" +
-        "VRT の実行ログで原因を確認してください。直した後も story の差分で落ちる場合は、`baseline-retake` ラベルを付けてから VRT を再実行してください。",
+        "VRT の実行ログで原因を確認してください。直した後も story の差分で落ちる場合は、`baseline-retake` ラベルを付けてから CI を再実行してください。",
     );
   }
 
@@ -246,7 +246,7 @@ export function composeRetakeOutcome(input: RetakeOutcomeInput): string {
     input.pointerPrUrl === ""
       ? "**まだ承認ではありません。** 上の表の前後を見比べ、意図した変更であることを確かめたうえで `baseline-approve` ラベルを付けてください。"
       : "**まだ承認ではありません。** 上の表の前後を見比べ、意図した変更であることを確かめたうえで、**上のポインタ PR に** `baseline-approve` ラベルを付けて merge してください。承認はそこに 1 回で足ります。",
-    "**`baseline-retake` は外しました。** 1 回の依頼につき 1 回だけ撮ります。もう一度撮るには、付け直したうえで比較（VRT / E2E）を実行し直してください（ラベルは引き金ではなく、完了時に読まれる条件です）。",
+    "**`baseline-retake` は外しました。** 1 回の依頼につき 1 回だけ撮ります。もう一度撮るには、付け直したうえで CI を再実行してください（ラベルは引き金ではなく、完了時に読まれる条件です）。",
   );
 
   return `${blocks.join("\n\n")}\n`;

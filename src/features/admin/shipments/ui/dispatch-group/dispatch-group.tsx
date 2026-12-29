@@ -11,11 +11,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
-
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { ShipmentAction, ShipmentState } from "../../form-state";
 import { usePurchaseSubmission } from "../../use-purchase-submission";
@@ -112,6 +112,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
                 </span>
               </div>
               <form action={formAction}>
+                <ViewerField />
                 <input
                   name={SHIPMENT_FORM_NAMES.purchaseCode}
                   type="hidden"
@@ -130,6 +131,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
 
         {group.purchases.length > 1 ? (
           <form action={formAction}>
+            <ViewerField />
             {group.purchases.map((purchase) => (
               <input
                 key={purchase.code}

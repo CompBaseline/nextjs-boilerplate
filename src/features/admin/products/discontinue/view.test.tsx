@@ -402,6 +402,33 @@ describe("AdminProductDiscontinueView", () => {
     expect(action.mock.calls[1]?.[1].get("couponDiscountRate")).toBe("10");
   });
 
+  it("結果が定まらない失敗の送り直しが権限の不足で断られても、条件を止めたまま、同じ鍵で送り直させる", async () => {
+    const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));
+
+    action
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "混み合っています。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "権限がありません。", kind: ErrorKind.PERMISSION_DENIED }),
+      );
+    renderView({ discontinueAction: action });
+
+    const dialog = await submit("10", "30");
+    const press = () => userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+
+    await within(dialog).findByText("混み合っています。");
+    await press();
+    await within(dialog).findByText("権限がありません。");
+    await press();
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    const keys = action.mock.calls.map(([, sent]) => sent.get("idempotencyKey"));
+
+    expect(keys[0]).toMatch(UUID);
+    expect(new Set(keys).size).toBe(1);
+  });
+
   it("条件を拒まれたあとは、打ち直した条件を別の鍵で送る", async () => {
     const message = "値引き率は受け付けられませんでした。入力し直してください。";
     const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));

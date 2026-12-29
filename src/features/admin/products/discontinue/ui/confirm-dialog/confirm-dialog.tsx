@@ -14,10 +14,10 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { formatNumber } from "@/model/number";
 import type { ProductId } from "@/model/product/product";
-
 import { DISCONTINUE_CONFIRMED_VALUE, DISCONTINUE_FORM_NAMES } from "../../form-names";
 import type { DiscontinueConditionValues } from "../conditions-fields/conditions-fields";
 
@@ -86,6 +86,7 @@ export function DiscontinueConfirmDialog({
     <AlertDialog onOpenChange={close} open={open}>
       <AlertDialogContent>
         <form action={formAction} className="grid gap-4">
+          <ViewerField />
           <input name={DISCONTINUE_FORM_NAMES.productId} type="hidden" value={product.id} />
           <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
           <input

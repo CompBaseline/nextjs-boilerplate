@@ -19,6 +19,7 @@ import type {
 } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { type TimeWindow, WHOLE_TIME } from "@/model/time-window";
+import type { ScreenViewer } from "@/model/viewer";
 import {
   GetProductsCountResponse,
   GetProductsDetailResponse,
@@ -41,7 +42,7 @@ import type {
 } from "../../gen/api/model";
 import { getPublicClient } from "../http/public-client";
 import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import { resolveMediaUrl } from "../media/media-url";
 
 type WireProductQuery = z.infer<typeof GetProductsQueryParams>;
@@ -454,19 +455,22 @@ export async function getProductDiscontinueImpact(
  * **取り消せません。** 進行中の購入が残る商品は wrapper が `conflict` へ正規化する。版を添えない
  * ので、この口の `conflict` が版の食い違いを指すことはない。
  *
+ * @param viewer - 画面を開いた人
  * @param id - 対象の商品
  * @param conditions - 発行する代替クーポンの条件
  * @param idempotencyKey - 再送を初回の結果へ畳むための鍵
  * @returns 実行の結果
  */
 export async function discontinueProduct(
+  viewer: ScreenViewer,
   id: ProductId,
   conditions: ProductDiscontinueConditions,
   idempotencyKey: string,
 ): Promise<ProductDiscontinueResult> {
-  const result = await getUserScopedClient().request({
+  const result = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}/discontinue`,
     method: "POST",
+    viewer,
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     body: {
       couponDiscountRate: conditions.couponDiscountRate,
@@ -513,16 +517,18 @@ function toWirePublishedAt(publishedAt: Date | null): string | null {
  *
  * 返るのはオブジェクトキーだけで、表示 URL への解決は {@link resolveMediaUrl} が持つ。
  *
+ * @param viewer - 画面を開いた人
  * @param image - アップロードする画像
  * @returns 保存されたオブジェクトキー
  */
-export async function uploadProductImage(image: File): Promise<string> {
+export async function uploadProductImage(viewer: ScreenViewer, image: File): Promise<string> {
   const body = new FormData();
   body.append("image", image);
 
-  const { imagePath } = await getUserScopedClient().request({
+  const { imagePath } = await getViewerWriteClient().request({
     path: "/v1/products/images",
     method: "POST",
+    viewer,
     multipart: body,
     schema: PostProductsImagesResponse,
   });
@@ -536,13 +542,15 @@ export async function uploadProductImage(image: File): Promise<string> {
  * @remarks
  * 自然キーを持たないため**再送しません**。同じ本文を二度送れば商品が 2 件できます。
  *
+ * @param viewer - 画面を開いた人
  * @param draft - 作成する商品の内容
  * @returns 作成された商品
  */
-export async function createProduct(draft: ProductDraft): Promise<Product> {
-  const wire = await getUserScopedClient().request({
+export async function createProduct(viewer: ScreenViewer, draft: ProductDraft): Promise<Product> {
+  const wire = await getViewerWriteClient().request({
     path: "/v1/products",
     method: "POST",
+    viewer,
     body: {
       name: draft.name,
       description: draft.description,
@@ -571,14 +579,20 @@ export async function createProduct(draft: ProductDraft): Promise<Product> {
  * 版が現在値と食い違えば wrapper が `conflict` へ正規化します。呼び出し側はそれを、取り直して
  * から送り直す合図として扱います。
  *
+ * @param viewer - 画面を開いた人
  * @param id - 対象の商品
  * @param edit - 更新後の内容
  * @returns 更新後の商品
  */
-export async function updateProduct(id: ProductId, edit: ProductEdit): Promise<Product> {
-  const wire = await getUserScopedClient().request({
+export async function updateProduct(
+  viewer: ScreenViewer,
+  id: ProductId,
+  edit: ProductEdit,
+): Promise<Product> {
+  const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}`,
     method: "PATCH",
+    viewer,
     body: {
       version: edit.version,
       name: edit.name,
@@ -608,14 +622,20 @@ export async function updateProduct(id: ProductId, edit: ProductEdit): Promise<P
  *
  * 増減後の在庫が保持できる範囲を外れる要求は、wrapper が `validation` へ正規化します。
  *
+ * @param viewer - 画面を開いた人
  * @param id - 対象の商品
  * @param delta - 増減量。正で補充、負で差し引き
  * @returns 増減後の商品
  */
-export async function adjustProductStock(id: ProductId, delta: number): Promise<Product> {
-  const wire = await getUserScopedClient().request({
+export async function adjustProductStock(
+  viewer: ScreenViewer,
+  id: ProductId,
+  delta: number,
+): Promise<Product> {
+  const wire = await getViewerWriteClient().request({
     path: `/v1/products/${encodeURIComponent(id)}/stock`,
     method: "PATCH",
+    viewer,
     body: { delta } satisfies ProductStockPatchRequest,
     schema: PatchProductsStockResponse,
   });
