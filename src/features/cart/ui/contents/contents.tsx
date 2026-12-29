@@ -1,8 +1,7 @@
-import Link from "next/link";
-
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_SIZE } from "@/components/design-system/action/button/button.definition";
 import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import type { Cart } from "@/model/cart/cart";
 import { withPartSpan } from "@/observability/render-span";
 import { CART_PATH } from "../../facade/paths/paths";
@@ -55,7 +54,7 @@ export const CartContents = withPartSpan(
         <div className="grid gap-2">
           <CartCheckoutLink cart={cart} size={BUTTON_SIZE.SMALL} />
           <Button asChild className="w-full" size="sm" variant="outline">
-            <Link href={CART_PATH}>カートを見る</Link>
+            <ScreenLink href={CART_PATH}>カートを見る</ScreenLink>
           </Button>
         </div>
 
