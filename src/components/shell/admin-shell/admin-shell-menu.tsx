@@ -1,8 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useState } from "react";
-
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Sheet,
@@ -28,24 +25,14 @@ export type AdminShellMenuProps = {
  * 出す中身は脇の一覧と同じです。幅によって導線の顔ぶれが変わると、狭い画面でだけ辿り着けない
  * 場所ができます。
  *
- * **選んだら閉じますが、閉じるのは移った後です。** 押した時点で閉じると、overlay が積んだ履歴
- * 1 件を戻す動きが遷移そのものと競合します。
+ * 選んだ画面へ移ると閉じます。閉じるのは
+ * [`OverlayHistoryBridge`](../overlay-history-bridge/README.md) です。
  *
  * @see Storybook `Layout/AdminShell`
  */
 export function AdminShellMenu({ groups }: AdminShellMenuProps) {
-  const [open, setOpen] = useState(false);
-  const pathname = usePathname();
-  const [shownAt, setShownAt] = useState(pathname);
-
-  // effect ではなく描画中に畳む。待つと、移った先の内容がメニューに覆われたまま 1 フレーム出る。
-  if (shownAt !== pathname) {
-    setShownAt(pathname);
-    setOpen(false);
-  }
-
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet>
       <SheetTrigger asChild>
         <Button variant="ghost" size="sm" className="lg:hidden" aria-label="メニューを開く">
           <MenuIcon aria-hidden="true" />

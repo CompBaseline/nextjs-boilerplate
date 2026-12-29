@@ -2,14 +2,10 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
-const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/") }));
-
-vi.mock("next/navigation", () => ({ usePathname }));
-
-import { AppShellMenu, AppShellMenuFallback } from "./app-shell-menu";
+import { AppShellMenu } from "./app-shell-menu";
 
 const ITEMS = [
   { href: "/reports", label: "レポート" },
@@ -33,21 +29,7 @@ describe("AppShellMenu", () => {
     expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/settings");
   });
 
-  it("移った先で閉じる", async () => {
-    usePathname.mockReturnValue("/");
-
-    const { rerender } = render(<AppShellMenu items={ITEMS} />);
-    await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
-
-    usePathname.mockReturnValue("/reports");
-    rerender(<AppShellMenu items={ITEMS} />);
-
-    expect(screen.queryByRole("link", { name: "レポート" })).toBeNull();
-  });
-
-  it("押した時点では閉じない", async () => {
-    usePathname.mockReturnValue("/");
-
+  it("導線を押しただけでは閉じない", async () => {
     render(<AppShellMenu items={ITEMS} />);
     await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
 
@@ -71,27 +53,5 @@ describe("AppShellMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
 
     expect(screen.getByRole("navigation", { name: "メニュー" })).toBeInTheDocument();
-  });
-});
-
-describe("AppShellMenuFallback", () => {
-  it("menu と同じ大きさの枠を、押せない状態で出す", () => {
-    const { unmount } = render(<AppShellMenuFallback />);
-    const fallbackClass = screen.getByRole("button", { name: "メニューを開く" }).className;
-
-    expect(screen.getByRole("button", { name: "メニューを開く" })).toBeDisabled();
-
-    unmount();
-    render(<AppShellMenu items={ITEMS} />);
-
-    expect(screen.getByRole("button", { name: "メニューを開く" })).toHaveClass(fallbackClass);
-  });
-
-  it("a11y 違反を持たない", async () => {
-    const { container } = render(<AppShellMenuFallback />);
-
-    expect(
-      (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
-    ).toEqual([]);
   });
 });

@@ -6,10 +6,7 @@ import Link from "next/link";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/") }));
-
 vi.mock("next/navigation", () => ({
-  usePathname,
   useRouter: () => ({ refresh: () => {} }),
 }));
 
@@ -68,20 +65,6 @@ describe("AppShell", () => {
     await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
 
     expect(screen.getByRole("dialog")).toHaveTextContent("設定");
-  });
-
-  it("side menu は移った先で閉じる", async () => {
-    usePathname.mockReturnValue("/");
-
-    const { rerender } = renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
-
-    expect(within(screen.getByRole("dialog")).getAllByRole("link").length).toBeGreaterThan(0);
-
-    usePathname.mockReturnValue("/reports");
-    rerender(shell());
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("main は読み幅を持たない", () => {

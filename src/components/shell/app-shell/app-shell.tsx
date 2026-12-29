@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type ReactNode, Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { cn } from "@/components/cn";
 import { PullToRefresh } from "../pull-to-refresh/pull-to-refresh";
@@ -8,7 +8,7 @@ import {
   APP_SHELL_MAIN_ID,
   type AppShellNavItem,
 } from "./app-shell.definition";
-import { AppShellMenu, AppShellMenuFallback } from "./app-shell-menu";
+import { AppShellMenu } from "./app-shell-menu";
 import { AppShellNavLink } from "./app-shell-nav-link";
 
 /** `AppShell` の props。 */
@@ -78,7 +78,6 @@ export function AppShell({
   footer,
   className,
 }: AppShellProps) {
-  // 待ち枠と本体は同じ条件で落とす。片方だけ残すと、届いてから消える枠が header の中身を左へずらす。
   const hasMenu = navItems.length > 0 || menuNavSlot !== undefined;
   const hasNav = navItems.length > 0 || navSlot !== undefined;
 
@@ -96,11 +95,7 @@ export function AppShell({
         style={{ height: APP_SHELL_HEADER_HEIGHT }}
       >
         <div className="mx-auto flex h-full w-full max-w-5xl items-center gap-2 px-4 md:px-6">
-          {hasMenu ? (
-            <Suspense fallback={<AppShellMenuFallback />}>
-              <AppShellMenu items={navItems} navSlot={menuNavSlot} />
-            </Suspense>
-          ) : null}
+          {hasMenu ? <AppShellMenu items={navItems} navSlot={menuNavSlot} /> : null}
           <Link href="/" className="font-brand tracking-wider">
             {siteName}
           </Link>
