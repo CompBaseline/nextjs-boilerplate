@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { dockerfileFromPattern, dockerfileProblems, type LineProblem } from "./dockerfile";
+import {
+  dockerfileFromPattern,
+  dockerfileProblems,
+  dockerfileSyntaxPattern,
+  type LineProblem,
+} from "./dockerfile";
 
 /** 波括弧で囲んだ変数の展開を組む。 */
 const expand = (name: string): string => `\${${name}}`;
@@ -70,6 +75,27 @@ describe("dockerfileFromPattern", () => {
 
     expect([...source.matchAll(dockerfileFromPattern())]).toEqual([]);
   });
+});
+
+describe("dockerfileSyntaxPattern", () => {
+  // ----- 正常系 -----
+  it.each(["\n", "\r\n", ""])("行末が %j の 1 行目を、接頭辞・参照・空の接尾辞へ割る", (end) => {
+    const matches = [
+      ..."# syntax=docker/dockerfile:1".concat(end).matchAll(dockerfileSyntaxPattern()),
+    ];
+
+    expect(matches.map((match) => match.slice(1))).toEqual([
+      ["# syntax=", "docker/dockerfile:1", ""],
+    ]);
+  });
+
+  // ----- 異常系 -----
+  it.each(["\n# syntax=a:1", "#syntax=a:1", "# syntax=a:1 ", "# syntax= a:1", "# Syntax=a:1"])(
+    "決めた形でない %j を読まない",
+    (source) => {
+      expect([...source.matchAll(dockerfileSyntaxPattern())]).toEqual([]);
+    },
+  );
 });
 
 describe("dockerfileProblems", () => {
@@ -347,6 +373,49 @@ describe("dockerfileProblems", () => {
       { line: 4, problem: "text" },
     ]);
   });
+
+  it.each([
+    "# syntax=docker/dockerfile:1",
+    `# syntax=docker/dockerfile:1@sha256:${"0".repeat(64)}`,
+    "# syntax=docker/dockerfile:1\r",
+    "# syntax の説明",
+    "# a syntax=b",
+  ])("1 行目の固定できる宣言と、宣言でないコメントの %j を通す", (line) => {
+    expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)).toEqual([]);
+  });
+
+  it.each([
+    "# syntax=docker/dockerfile",
+    "# syntax=scratch",
+    "# syntax=localhost:5000/a",
+    "# syntax=$A:1",
+    "# syntax=",
+    '# syntax="a:1"',
+    "#syntax=a:1",
+    "# SYNTAX = a:1",
+    " # syntax=a:1",
+    "# syntax=a:1 b",
+  ])("1 行目の、固定できる形でない宣言 %j を落とす", (line) => {
+    expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)).toEqual([
+      { line: 1, problem: "syntax" },
+    ]);
+  });
+
+  it.each([
+    ["空行の後", "\n# syntax=a:1\nFROM alpine:3.24\n", 2],
+    ["ほかのコメントの後", "#!/a\n# syntax=a:1\nFROM alpine:3.24\n", 2],
+    ["命令の後", "FROM alpine:3.24\n# syntax=a:1\n", 2],
+    ["heredoc の本文", "FROM alpine:3.24\nRUN <<EOF\n# syntax=a:1\nEOF\n", 3],
+  ])("%sに書かれた宣言は、固定できる形でも落とす", (_, source, line) => {
+    expect(dockerfileProblems(source)).toEqual([{ line, problem: "syntax" }]);
+  });
+
+  it.each(["// syntax=a:1", '{"syntax":"a:1"}', "\uFEFF# syntax=a:1"])(
+    "コメントでない形の宣言 %j も落とす",
+    (line) => {
+      expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)).toMatchObject([{ line: 1 }]);
+    },
+  );
 
   it.each(["# escape=`", "#ESCAPE = \\", "  # escape=`\r"])(
     "escape の宣言に見える %j を、場所を問わず落とす",

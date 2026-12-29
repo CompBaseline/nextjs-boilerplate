@@ -8,6 +8,7 @@ import { groupAt, groupsAt } from "../lib/regex-groups.js";
  * 行を通さない理由。
  *
  * - `escape`: 行の続きに使う文字を変える宣言に見える
+ * - `syntax`: 読み手のイメージを選ぶ宣言に見えるが、1 行目の、固定できる形でない
  * - `text`: コメントのほかに、ASCII でない文字か制御文字がある
  * - `continuation`: 行末の `\` の前に空白が無いか、後ろに空白がある。またはファイルの終わりまで続く
  * - `name`: 知っている命令で始まっていない
@@ -23,6 +24,7 @@ import { groupAt, groupsAt } from "../lib/regex-groups.js";
  */
 export type Problem =
   | "escape"
+  | "syntax"
   | "text"
   | "continuation"
   | "name"
@@ -55,6 +57,8 @@ const COMMENT = /^[ \t]*#/;
 const BLANK = /^[ \t]*$/;
 
 const ESCAPE_DIRECTIVE = /^[ \t]*#\s*escape\s*=/i;
+
+const SYNTAX_DIRECTIVE = /^[ \t]*#\s*syntax\s*=/i;
 
 /** タブと、印字できる ASCII のほかの文字。 */
 const UNSUPPORTED_TEXT = /[^\t -~]/;
@@ -141,6 +145,18 @@ export function dockerfileFromPattern(): RegExp {
 }
 
 /**
+ * Dockerfile の先頭の `# syntax=<ref>` を捕まえるパターンを作る。
+ *
+ * @remarks
+ * 固定の書き換えと、宣言を通すかの判定が共用します。1 行目のほかには一致しません。
+ *
+ * @returns 接頭辞・参照・空の接尾辞の 3 群を持つ、`g` 付きのパターン
+ */
+export function dockerfileSyntaxPattern(): RegExp {
+  return new RegExp(`^(# syntax=)(${REFERENCE.source})()(?=${LINE_END.source})`, "g");
+}
+
+/**
  * Dockerfile の行のうち、外部イメージの参照を見落としうるものを挙げる。
  *
  * @remarks
@@ -149,6 +165,8 @@ export function dockerfileFromPattern(): RegExp {
  *
  * 通すのは次の形だけです。
  *
+ * - 読み手のイメージの宣言は、1 行目の `# syntax=<image>:<tag>` だけ。ほかの行の、宣言に見える
+ *   コメントも落とす
  * - コメントのほかは、タブと、印字できる ASCII だけ。行の続きは、空白の後の `\` で終わる形だけ
  * - `FROM` は、固定できる参照か `scratch` か前に宣言した段を、1 行で指す
  * - `COPY`・`ADD`・`RUN` は、フラグと最初の引数が 1 行目にある。`from` は前に宣言した段を指す
@@ -158,7 +176,7 @@ export function dockerfileFromPattern(): RegExp {
  * 「ここに参照は無い」と決めているのは次の 7 か所です。増やすときは、読み違えても見落とさない理由を
  * 添えてください。
  *
- * 1. コメントと空行: 本文の外なら Docker も捨て、本文の中なら命令ではない
+ * 1. 宣言に見えないコメントと空行: 本文の外なら Docker も捨て、本文の中なら命令ではない
  * 2. 続きの行と heredoc の本文: 命令の名前で始まる行を落とす。名前を行の途中で分ける形も落ちている
  * 3. ほかの命令: イメージを取る書き方が無い
  * 4. 最初の引数より後ろ: Docker がフラグを読むのは、最初の引数の前まで
@@ -173,7 +191,9 @@ export function dockerfileFromPattern(): RegExp {
 export function dockerfileProblems(data: string): LineProblem[] {
   const lines = data.split("\n").map((line) => line.replace(/\r$/, ""));
   const stages: string[] = [];
-  const problems = lines.flatMap((line, index) => at(index, textProblem(line)));
+  const problems = lines.flatMap((line, index) =>
+    at(index, COMMENT.test(line) ? commentProblem(line, index) : textProblem(line)),
+  );
 
   let next = 0;
 
@@ -227,13 +247,28 @@ function isSkipped(line: string): boolean {
 }
 
 /**
- * 置かれた場所に関わらず落とす書き方が、行にあるかを見る。
+ * コメントが、読み方かイメージを変える宣言に見えるかを確かめる。
+ *
+ * @param line - コメントの行
+ * @param index - 行の位置（0 始まり）
+ * @returns 通さない理由。無ければ `null`
+ */
+function commentProblem(line: string, index: number): Problem | null {
+  if (ESCAPE_DIRECTIVE.test(line)) return "escape";
+  if (!SYNTAX_DIRECTIVE.test(line)) return null;
+
+  const [match] = index === 0 ? line.matchAll(dockerfileSyntaxPattern()) : [];
+
+  return match !== undefined && TAGGED.test(groupAt(match, 2)) ? null : "syntax";
+}
+
+/**
+ * コメントでない行に、置かれた場所に関わらず落とす書き方があるかを見る。
  *
  * @param line - 行
  * @returns 通さない理由。無ければ `null`
  */
 function textProblem(line: string): Problem | null {
-  if (COMMENT.test(line)) return ESCAPE_DIRECTIVE.test(line) ? "escape" : null;
   if (UNSUPPORTED_TEXT.test(line)) return "text";
 
   return CONTINUED.test(line) && !PLAIN_CONTINUATION.test(line) ? "continuation" : null;

@@ -390,6 +390,21 @@ describe("collectRefs", () => {
     expect([...collectRefs(targetFiles(root)).keys()]).toEqual(["alpine:3.24", "node:24-alpine"]);
   });
 
+  it("Dockerfile の先頭の # syntax= のイメージを集める", () => {
+    write("docker/tools/Dockerfile", "# syntax=docker/dockerfile:1\nFROM alpine:3.24\n");
+
+    expect([...collectRefs(targetFiles(root)).keys()]).toEqual([
+      "docker/dockerfile:1",
+      "alpine:3.24",
+    ]);
+  });
+
+  it("固定できない # syntax= があれば、直し方を添えて落とす", () => {
+    const file = write("docker/tools/Dockerfile", "# syntax=a\nFROM alpine:3.24\n");
+
+    expect(() => collectRefs(targetFiles(root))).toThrow(`${file}:1: イメージの宣言は、1 行目に`);
+  });
+
   it("platform 指定付きの FROM から参照を取り出す", () => {
     write("docker/tools/Dockerfile", "FROM --platform=linux/amd64 alpine:3.24\n");
 

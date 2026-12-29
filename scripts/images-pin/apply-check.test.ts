@@ -280,6 +280,7 @@ describe("applyPins", () => {
 
   it.each([
     [COMPOSE, "services:\n  a:\n    image: ", ""],
+    ["docker/a/Dockerfile", "# syntax=", "\r\nFROM scratch"],
     [".github/workflows/a.yaml", "jobs:\n  a:\n    container: ", ""],
     [".github/workflows/a.yaml", "jobs:\n  a:\n    container:\n      image: ", ""],
     [".github/workflows/a.yaml", "jobs:\n  a:\n    services:\n      b:\n        image: ", ""],

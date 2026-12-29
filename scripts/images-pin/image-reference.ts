@@ -18,7 +18,12 @@ import {
   IMAGE_NOTATION,
   type ScannedFiles,
 } from "./compose-places.js";
-import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
+import {
+  dockerfileFromPattern,
+  dockerfileProblems,
+  dockerfileSyntaxPattern,
+  type Problem,
+} from "./dockerfile.js";
 import {
   ACTION_IMAGE_NOTATION,
   CONTAINER_NOTATION,
@@ -115,6 +120,8 @@ export function composeContextPattern(): RegExp {
 /** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
 const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
   escape: String.raw`escape の宣言か、それに見えるコメントを外し、行の続きには \ を使ってください`,
+  syntax:
+    "イメージの宣言は、1 行目に # syntax=<image>:<tag> の形で、余分な空白を入れずに書いてください。ほかの行の、宣言に見えるコメントは、書き換えるか外してください",
   text: "ASCII でない文字か制御文字があります。制御文字は消し、文は英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
   continuation: String.raw`行末の \ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\ を消してください。FROM は続けられないので、1 行にまとめてください`,
   name: String.raw`知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \ を付けてください。前の命令が FROM なら、続けずに 1 行にまとめてください。ONBUILD と MAINTAINER は使えません`,
@@ -133,19 +140,25 @@ const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
 };
 
 /**
- * Dockerfile の `FROM` を読み、通さない行に直し方を添える。
+ * Dockerfile の `FROM` と先頭の `# syntax=` を読み、通さない行に直し方を添える。
  *
  * @param data - Dockerfile の内容
  * @returns 読んだ参照
  */
 function readDockerfile(data: string): PinReading {
+  const problems = dockerfileProblems(data);
+  const syntax = problems.find(({ problem }) => problem === "syntax");
+
   return {
-    matches: [...data.matchAll(dockerfileFromPattern())],
-    unparsed: dockerfileProblems(data).map(({ line, problem }) => ({
+    matches: [
+      ...data.matchAll(dockerfileSyntaxPattern()),
+      ...data.matchAll(dockerfileFromPattern()),
+    ],
+    unparsed: problems.map(({ line, problem }) => ({
       line,
       advice: DOCKERFILE_ADVICE[problem],
     })),
-    broken: undefined,
+    broken: syntax && { line: syntax.line, reason: DOCKERFILE_ADVICE.syntax },
   };
 }
 
