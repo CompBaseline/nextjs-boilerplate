@@ -126,7 +126,7 @@ export function useInfinitePurchases(
   );
 
   const sentinelRef = useOnVisible(loadMore, {
-    enabled: page.nextCursor !== null && phase !== "viewer-changed",
+    next: phase === "viewer-changed" ? null : page.nextCursor,
     rootMargin: PREFETCH_MARGIN,
   });
 

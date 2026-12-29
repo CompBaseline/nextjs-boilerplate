@@ -52,6 +52,29 @@ class IntersectionObserverStub {
   }
 }
 
+/** 目印がずっと見えている画面。ブラウザーと同じく、見張り始めたときに 1 回だけ知らせる。 */
+class AlwaysVisibleObserverStub {
+  private isWatching = false;
+  private readonly callback: IntersectionCallback;
+
+  constructor(callback: IntersectionCallback) {
+    this.callback = callback;
+  }
+
+  observe() {
+    this.isWatching = true;
+    queueMicrotask(() => {
+      if (this.isWatching) {
+        act(() => this.callback([{ isIntersecting: true }]));
+      }
+    });
+  }
+
+  disconnect() {
+    this.isWatching = false;
+  }
+}
+
 const NO_QUERY: Readonly<Record<string, string>> = {};
 
 function itemOf(name: string): ProductListItem {
@@ -292,6 +315,36 @@ describe("useInfiniteProducts", () => {
     await screen.findByText("exhausted");
 
     seeSentinel(true);
+
+    expect(fetchProductListPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("1 回読んだ後も終わりが見えたままなら続けて読み、続きが無くなれば止まる", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchProductListPage
+      .mockResolvedValueOnce(pageOf(["スタンドライト"], "cursor-2"))
+      .mockResolvedValueOnce(pageOf([], "cursor-3"))
+      .mockResolvedValueOnce(pageOf(["フロアライト"], null));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+
+    expect(await screen.findByText("exhausted")).toBeVisible();
+    await act(async () => {});
+
+    expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "折りたたみ椅子",
+      "スタンドライト",
+      "フロアライト",
+    ]);
+    expect(fetchProductListPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("終わりが見えたまま失敗したら、読み直されるまで繰り返さない", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchProductListPage.mockRejectedValue(new Error("取得できません"));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+
+    expect(await screen.findByText("failed")).toBeVisible();
+    await act(async () => {});
 
     expect(fetchProductListPage).toHaveBeenCalledTimes(1);
   });

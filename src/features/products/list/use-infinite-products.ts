@@ -87,7 +87,7 @@ export function useInfiniteProducts(
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const sentinelRef = useOnVisible(loadMore, {
-    enabled: page.nextCursor !== null,
+    next: page.nextCursor,
     rootMargin: PREFETCH_MARGIN,
   });
 

@@ -36,8 +36,8 @@ beforeEach(() => {
 
 const noop = () => undefined;
 
-function Subject({ onVisible, enabled }: { onVisible: () => void; enabled?: boolean }) {
-  const ref = useOnVisible(onVisible, { enabled, rootMargin: "400px" });
+function Subject({ onVisible, next }: { onVisible: () => void; next?: string | null }) {
+  const ref = useOnVisible(onVisible, { next, rootMargin: "400px" });
 
   return <div data-testid="sentinel" ref={ref} />;
 }
@@ -85,6 +85,24 @@ describe("useOnVisible", () => {
     expect(second).toHaveBeenCalledOnce();
   });
 
+  it("始めることが変わったら、前の見張りを解いて、同じ要素を見張り直す", () => {
+    const { getByTestId, rerender } = render(<Subject next="1" onVisible={noop} />);
+
+    rerender(<Subject next="2" onVisible={noop} />);
+
+    expect(disconnected).toBe(1);
+    expect(observed).toEqual([getByTestId("sentinel"), getByTestId("sentinel")]);
+  });
+
+  it("始めることが同じなら、処理が変わっても見張り直さない", () => {
+    const { rerender } = render(<Subject next="1" onVisible={vi.fn()} />);
+
+    rerender(<Subject next="1" onVisible={vi.fn()} />);
+
+    expect(disconnected).toBe(0);
+    expect(observed).toHaveLength(1);
+  });
+
   it("見張るのをやめた後に届いた通知では、知らせない", () => {
     const onVisible = vi.fn();
     const { unmount } = render(<Subject onVisible={onVisible} />);
@@ -96,7 +114,7 @@ describe("useOnVisible", () => {
   });
 
   it("見張らない指定では購読を持たない", () => {
-    render(<Subject enabled={false} onVisible={noop} />);
+    render(<Subject next={null} onVisible={noop} />);
 
     expect(observed).toEqual([]);
   });

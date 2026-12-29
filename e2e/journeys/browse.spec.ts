@@ -117,3 +117,24 @@ test("カートが引き出しで出る狭い幅で、一覧から数量を変�
   await expect(drawer).toBeHidden();
   await expect(page).toHaveURL("/products");
 });
+
+test("読み足しても終わりが見えたままの高い画面では、送らなくても、購入履歴を最後まで読む", async ({
+  page,
+  signIn,
+}) => {
+  const cursors: (string | null)[] = [];
+  page.on("response", async (response) => {
+    if (new URL(response.url()).pathname === "/api/purchases") {
+      const { nextCursor } = await response.json();
+      cursors.push(nextCursor);
+    }
+  });
+  await signIn();
+  await page.setViewportSize({ width: 1280, height: 6000 });
+
+  await page.goto("/purchases");
+
+  await expect.poll(() => cursors.at(-1)).toBeNull();
+  expect(cursors.length).toBeGreaterThan(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
