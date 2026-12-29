@@ -482,7 +482,7 @@ Components that indicate a destination, and components that handle the move itse
 | [`menubar`](./design-system/navigation/menubar/README.md) | Groups actions on the whole screen into per-category menus, shown as an always-visible horizontal row |
 | [`navigation-menu`](./design-system/navigation/navigation-menu/README.md) | Lays out the main destinations and opens lower levels as needed |
 | [`pagination`](./design-system/navigation/pagination/README.md) | Represents page movement for a list that navigates by URL |
-| [`screen-link`](./design-system/navigation/screen-link/README.md) | Leads to a screen, and starts the screen over when it is the one already open |
+| [`screen-link`](./design-system/navigation/screen-link/README.md) | Leads to a screen and opens it from the start, even when it is already open |
 | [`tabs-client`](./design-system/navigation/tabs-client/README.md) | Switches between several panels while staying on the same URL |
 | [`tabs-native`](./design-system/navigation/tabs-native/README.md) | Shows the same target from several perspectives and switches the perspective by URL |
 
