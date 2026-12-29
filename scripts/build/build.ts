@@ -1,4 +1,9 @@
+import { once } from "node:events";
 import { constants } from "node:os";
+
+import { mockServer } from "../../mocks/node";
+import { startMockApi } from "../../mocks/serve";
+import { assertPortFree, LOOPBACK } from "../lib/free-port";
 
 /**
  * 取得先の URL から、待ち受けるポートを読む。既定のポートは URL に現れないので補う。
@@ -29,6 +34,27 @@ export function portOf(baseUrl: string): number {
  */
 export function servesMockApi(mode: string | undefined): boolean {
   return mode === "mock";
+}
+
+/**
+ * モックの取得先を立て、待ち受けを始めるまで待つ。
+ *
+ * @param baseUrl - 取得先の URL
+ * @returns 待ち受けている HTTP サーバー
+ * @throws ポートが塞がっているとき。待ち受けを始められないとき
+ */
+export async function openMockApi(baseUrl: string): Promise<ReturnType<typeof startMockApi>> {
+  const port = portOf(baseUrl);
+
+  await assertPortFree(port, "APP_API_BASE_URL の URL");
+  // 素通しにすると、掴まれなかった要求がこの口自身へ向き直って輪になる。
+  mockServer.listen({ onUnhandledRequest: "error" });
+
+  const server = startMockApi(port, LOOPBACK[0]);
+
+  await once(server, "listening");
+
+  return server;
 }
 
 /**

@@ -11,7 +11,7 @@ let server: ReturnType<typeof startMockApi> | undefined;
 
 // 生成した契約を差し替えても、中継の検査が同じ応答を作れるようにする。
 async function serve(): Promise<string> {
-  server = startMockApi(0);
+  server = startMockApi(0, "127.0.0.1");
 
   await new Promise<void>((resolve) => {
     server?.once("listening", () => resolve());
@@ -34,6 +34,12 @@ describe("startMockApi", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ answered: true });
+  });
+
+  it("渡された宛先だけで待ち受ける", async () => {
+    await serve();
+
+    expect(server?.address()).toMatchObject({ address: "127.0.0.1" });
   });
 
   it("クエリを落とさずに渡す", async () => {

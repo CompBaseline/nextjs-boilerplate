@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
  * ビルドに HTTP の待ち受けが必要な理由は [mocks の README](./README.md) を参照してください。
  *
  * @param port - 待ち受けポート。0 を指定すると空きポートが割り当てられます。
+ * @param host - 待ち受ける宛先。
  * @returns HTTP サーバー。待ち受けの準備ができたことは `listening` イベントで確認します。
  * @example
  * ```ts
@@ -17,7 +18,7 @@ import { Readable } from "node:stream";
  * import { startMockApi } from "./serve";
  *
  * mockServer.listen({ onUnhandledRequest: "error" });
- * const server = startMockApi(0);
+ * const server = startMockApi(0, "localhost");
  * try {
  *   await once(server, "listening");
  *   console.log(server.address());
@@ -27,7 +28,7 @@ import { Readable } from "node:stream";
  * }
  * ```
  */
-export function startMockApi(port: number): ReturnType<typeof createServer> {
+export function startMockApi(port: number, host: string): ReturnType<typeof createServer> {
   const server = createServer((incoming, response) => {
     // 待ち受けている口をそのまま名乗る。`0` を渡された（空きを選ばせた）ときは、
     // 引数のままだと組み立てられない URL になる。
@@ -63,7 +64,7 @@ export function startMockApi(port: number): ReturnType<typeof createServer> {
       });
   });
 
-  server.listen(port);
+  server.listen(port, host);
 
   return server;
 }
