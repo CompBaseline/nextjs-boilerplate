@@ -35,7 +35,7 @@
 | デフォルト Resolver（Authorization Code + PKCE、JWE 封緘、RP-Initiated Logout） | `src/adapters/server/auth/default-session-resolver.ts` |
 | 開発用 Resolver（IdP の代わりに `/dev/session` へ送り出す） | `src/adapters/server/auth/development-session-resolver.ts` |
 | どちらの Resolver を選ぶか | `src/adapters/server/auth/resolver.ts` |
-| cookie の名前と属性 | `src/adapters/server/auth/session-cookie.ts` |
+| cookie の名前と属性 | `src/adapters/server/auth/session-cookie.ts`。`auth_turn` の名前は `src/model/viewer.ts` |
 | 認証の往復のエンドポイント | `src/app/api/auth/{login,callback,logout}/route.ts` |
 | ログイン画面 | `src/app/(auth)/login/page.tsx` → `src/features/auth/login-view.tsx` |
 | 開発用のエンドポイント（画面・Server Action・認可 endpoint・直接発行 API） | `src/app/dev/session/` / `src/app/api/auth/test-session/route.dev.ts` |
@@ -50,7 +50,7 @@
 
 **人を表す値は、資格情報ではない。** `identifyPerson()` が、発行者と subject から、`AUTH_SESSION_SECRET` で作ったキーを使って導く。同じ人ならログインし直しても同じ値で、元の値は読み取れない。画面が持ってよい。サーバーはいつも session から計算する。画面が送った値は、書き込みを止めることはできても、誰がログインしているかの証拠にはならない。
 
-**federation は以下の 2 つの Cookie を使います。**
+**federation は以下の Cookie を使います。**
 
 <!-- sample:begin -->
 
@@ -62,8 +62,9 @@
 | --- | --- | --- |
 | `auth_session` | `SessionRecord` を JWE（`dir` / `A256GCM`）で封緘したもの | Access Token の `expires_in`（無ければ ID Token の `exp`） |
 | `auth_tx` | 認可要求の一時状態（`state` / PKCE 検証子 / `nonce` / 復帰先） | 600 秒。callback で取り出すと同時に消える |
+| `auth_turn` | ログインとログアウトのたびに替わる乱数。ブラウザーから読める。誰がログインしているかは表さない | `auth_session` と同じ。ログアウトの後は 600 秒 |
 
-属性はどちらも `httpOnly` / `sameSite: "lax"` / `path: "/"` で、`secure` は `AUTH_REDIRECT_URI` の scheme が `https:` かで決まる。`strict` にしないのは、IdP からのリダイレクトで cookie が届かず callback が成立しなくなるためである。鍵は `AUTH_SESSION_SECRET` を SHA-256 に通した 32 バイトで、設定側に長さの制約を課さない。
+`auth_session` と `auth_tx` の属性は `httpOnly` / `sameSite: "lax"` / `path: "/"` で、`auth_turn` は `httpOnly` だけが無い。どれも、`secure` は `AUTH_REDIRECT_URI` の scheme が `https:` かで決まる。`strict` にしないのは、IdP からのリダイレクトで cookie が届かず callback が成立しなくなるためである。鍵は `AUTH_SESSION_SECRET` を SHA-256 に通した 32 バイトで、設定側に長さの制約を課さない。
 
 **session の寿命は Access Token の寿命と同じである。** Resolver の面に `refresh` は無い —— それを使うデフォルト実装が無いためで、IdP が refresh を持つなら `restore` の内側で完結させる。失効した session は `restore` が `null` を返し、未認証と区別されない（壊れた cookie も同じ）。失効・改竄・鍵の入れ替えを呼び出し側が区別できると、その区別が攻撃者への手掛かりになる。
 
@@ -106,7 +107,7 @@ sequenceDiagram
 
 **callback の失敗はすべて `/login` へ戻す。** `state` 不一致・復号失敗・`nonce` 不一致・`azp` 不一致・IdP がエラーを返した場合のどれも同じ扱いで、理由は画面に出さず記録にだけ残す。例外は、session がブラウザーに保存できる大きさを超えた場合だけである。これは検証の結果ではなく、同じようにやり直しても同じ失敗になることがあるので、`/login` にログインを完了できなかったという案内を出す。大きさは記録にだけ残す。何が欠けたか（`code` / `state` / 一時状態）は booleans で記録され、IdP 側の設定違いで全員が入れない状態になったときの手掛かりはそこにしかない。
 
-ログアウトは `POST /api/auth/logout` だけが受ける。`signOut()` は**先に自分の cookie を消し**、それから IdP の終了エンドポイント（Discovery の `end_session_endpoint` に `id_token_hint` を添えた URL）を返す。Route Handler はそこへ 303 で送り出す。**IdP 側の session を終わらせるのは、この応答ではなく次の遷移である** —— IdP の session を持っているのはユーザーのブラウザーの cookie で、サーバーから叩いた要求にそれは載らない。送り先を組み立てられなくてもトップへ戻す。手元の cookie は既に消えているので、ユーザーはログアウトできている。
+ログアウトは `POST /api/auth/logout` だけが受ける。`signOut()` は**先に自分の cookie を消して `auth_turn` を替え**、それから IdP の終了エンドポイント（Discovery の `end_session_endpoint` に `id_token_hint` を添えた URL）を返す。Route Handler はそこへ 303 で送り出す。**IdP 側の session を終わらせるのは、この応答ではなく次の遷移である** —— IdP の session を持っているのはユーザーのブラウザーの cookie で、サーバーから叩いた要求にそれは載らない。送り先を組み立てられなくてもトップへ戻す。手元の cookie は既に消えているので、ユーザーはログアウトできている。
 
 ## 保護の掛かる場所
 
@@ -174,7 +175,7 @@ matcher は `_next/static` / `_next/image` / metadata ファイルを外して�
 
 | 境界 | 何が止めるか |
 | --- | --- |
-| **ブラウザー** | Access Token は `Session` 型に含めない。cookie は httpOnly。`SessionRecord` と `AUTH_SESSION_SECRET` は taint に登録され、Client Component へ渡した時点でレンダリングが落ちる。`/dev/session` は貼った Access Token を読み返す欄を持たない |
+| **ブラウザー** | Access Token は `Session` 型に含めない。資格情報を載せる cookie は httpOnly。`SessionRecord` と `AUTH_SESSION_SECRET` は taint に登録され、Client Component へ渡した時点でレンダリングが落ちる。`/dev/session` は貼った Access Token を読み返す欄を持たない |
 | **ログ・span** | `authorization` / `cookie` / `password` / `token` の名前を持つ項目を一律に伏せる（`src/logging/logger.ts` の `REDACTED_FIELD_NAMES`。値の形は見ない）。callback が記録するのは何が欠けたかの booleans と `cause` の文字列だけで、トークンは持ち回らない |
 | **外向きの要求** | Bearer を付けるのは `baseUrl` と同じ origin へ出る要求だけ（`request.ts` の `authorizationHeader`）。Discovery が返す絶対 URL のように接続先を離れる宛先には載せない。取得エンドポイントへ渡せるのは import した `getBearerToken` と `authorizeWrite` だけで、掴んだ値・引数で持ち回った値は lint が落とす |
 | **第三者のクライアント** | `/api/*` への CORS は `HTTP_ALLOWED_ORIGINS` に宣言した origin にしか開かず、宣言に無い origin からの状態を変える要求は前捌きが 403 で止める。ログアウトは POST だけを受ける（GET で消せると `<img src>` だけでログアウトさせられる） |

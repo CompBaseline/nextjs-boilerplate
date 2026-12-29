@@ -72,11 +72,31 @@ describe("parseAudit", () => {
     expect(parsed.map((entry) => entry.module)).toEqual(["nanoid", "sharp"]);
   });
 
-  it("検出が 0 件で advisories ごと欠けた出力を空として読む", () => {
-    expect(parseAudit(JSON.stringify({ metadata: {} }))).toEqual([]);
+  it("advisories が空の出力を、検出なしとして読む", () => {
+    expect(parseAudit(audit({}))).toEqual([]);
   });
 
   // ----- 異常系 -----
+  it("pnpm が監査の失敗を報告したら、コードだけを挙げて落とす", () => {
+    const output = JSON.stringify({ error: { code: "ECONNREFUSED", message: "接続できない" } });
+
+    expect(() => parseAudit(output)).toThrow(
+      new Error(
+        "pnpm audit が失敗しました（ECONNREFUSED）。理由は pnpm audit を直に実行して確かめてください。",
+      ),
+    );
+  });
+
+  it("失敗のコードに文が入っていれば、その文を出さずに落とす", () => {
+    const output = JSON.stringify({ error: { code: "接続できない", message: "" } });
+
+    expect(() => parseAudit(output)).toThrow(/^(?!.*接続できない)/s);
+  });
+
+  it("advisories を欠く出力を、検出なしと読まずに落とす", () => {
+    expect(() => parseAudit(JSON.stringify({ metadata: {} }))).toThrow("advisories");
+  });
+
   it("JSON として読めない出力を落とす", () => {
     expect(() => parseAudit("not json")).toThrow();
   });

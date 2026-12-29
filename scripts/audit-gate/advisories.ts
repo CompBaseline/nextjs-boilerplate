@@ -16,11 +16,22 @@ const rawAdvisorySchema = z.object({
  * `pnpm audit --json` の全体。
  *
  * @remarks
- * `advisories` を optional にしてあるのは、検出が 0 件のとき pnpm がこのキーごと落とすためです。
- * 必須にすると「脆弱性が無い」が「出力が壊れている」として落ちます。
+ * `advisories` は必須です。監査できたときの pnpm は、検出が 0 件でも空の `advisories` を出します。
+ * 無い出力は監査の失敗で、0 件と読むと失敗がゲートを通ります。
  */
 const auditSchema = z.object({
-  advisories: z.record(z.string(), rawAdvisorySchema).optional(),
+  advisories: z.record(z.string(), rawAdvisorySchema),
+});
+
+/**
+ * 監査できなかったときに `pnpm audit --json` が出す全体。
+ *
+ * @remarks
+ * コードは PR のコメントに載るので、記号の並びだけを受け取ります。文が入っていれば、形の合わない
+ * 出力として落ちます。
+ */
+const failureSchema = z.object({
+  error: z.object({ code: z.string().regex(/^[A-Z0-9_]+$/) }),
 });
 
 /**
@@ -57,12 +68,20 @@ export type Advisory = {
  *
  * @param text - `pnpm audit --json` の標準出力。
  * @returns module 名の昇順に並べた検出。
- * @throws 形が合わない場合。
+ * @throws pnpm が監査の失敗を報告した場合と、形が合わない場合。
  */
 export function parseAudit(text: string): Advisory[] {
-  const parsed = auditSchema.parse(JSON.parse(text));
+  const output: unknown = JSON.parse(text);
+  const failure = failureSchema.safeParse(output);
 
-  return Object.values(parsed.advisories ?? {})
+  if (failure.success) {
+    // 出力は PR のコメントに載る。上流が書いた説明の文は中身を選べないので、コードだけを出す。
+    throw new Error(
+      `pnpm audit が失敗しました（${failure.data.error.code}）。理由は pnpm audit を直に実行して確かめてください。`,
+    );
+  }
+
+  return Object.values(auditSchema.parse(output).advisories)
     .map((raw) => ({
       id: GHSA_ID.exec(raw.url)?.[1],
       module: raw.module_name,

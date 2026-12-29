@@ -30,12 +30,12 @@ export type RouteBuildManifest = {
  * client component の参照ごとの entry で、route の初期の一式そのものではありません）。数える範囲も
  * こちらと同じで、CSS と polyfill を含みません。
  *
- * ただし**全 route を持つわけではありません**。欠けた route は {@link initialChunks} の和集合へ
- * 落とします。
+ * ただし**全 route を持つわけではありません**。欠けた route と chunk の並びが無い route は、
+ * {@link initialChunks} の和集合へ落とします。
  */
 export type RouteBundleStats = readonly {
   readonly route: string;
-  readonly firstLoadChunkPaths?: readonly string[];
+  readonly firstLoadChunkPaths?: readonly string[] | null;
 }[];
 
 /**
@@ -46,10 +46,11 @@ export type RouteBundleStats = readonly {
  */
 export function statsChunks(stats: RouteBundleStats | undefined): Map<string, string[]> {
   return new Map(
-    (stats ?? []).map(({ route, firstLoadChunkPaths }) => [
-      route,
-      (firstLoadChunkPaths ?? []).map(toArtifactPath),
-    ]),
+    (stats ?? []).flatMap(({ route, firstLoadChunkPaths }) =>
+      firstLoadChunkPaths == null
+        ? []
+        : [[route, firstLoadChunkPaths.map(toArtifactPath)] as const],
+    ),
   );
 }
 
@@ -186,6 +187,35 @@ export function unionByRoute(entries: readonly RouteChunks[]): RouteChunks[] {
     deferred: [...found.deferred].filter((chunk) => !found.initial.has(chunk)),
     css: [...found.css],
   }));
+}
+
+/**
+ * 量を測れない理由を集める。
+ *
+ * @remarks
+ * route を 1 つも読めない成果物、名指しされた資材が無い route、初期 JS を 1 つも引けない route は、
+ * どれも 0 byte に見えて上限を通ります。成果物の形か綴りが変わった印なので、量の判定に入れません。
+ *
+ * @param byRoute - 公開 route ごとの資材。
+ * @param exists - 成果物ディレクトリからの相対パスに、資材があるか
+ * @returns 理由。空なら測れる
+ */
+export function unmeasurable(
+  byRoute: readonly RouteChunks[],
+  exists: (chunk: string) => boolean,
+): string[] {
+  if (byRoute.length === 0) return ["公開 route を 1 つも読めません"];
+
+  const named = new Set(
+    byRoute.flatMap(({ initial, deferred, css }) => [...initial, ...deferred, ...css]),
+  );
+
+  return [
+    ...byRoute
+      .filter(({ initial }) => !initial.some((chunk) => chunk.endsWith(".js")))
+      .map(({ route }) => `${route} の初期 JS を 1 つも引けません`),
+    ...[...named].filter((chunk) => !exists(chunk)).map((chunk) => `${chunk} が成果物にありません`),
+  ];
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   CookieTooLargeError,
   SESSION_COOKIE_NAME,
   TRANSACTION_COOKIE_NAME,
+  turnCookieOptions,
 } from "./session-cookie";
 
 const redirectUri = vi.hoisted(() => ({ value: "http://localhost:3000/api/auth/callback" }));
@@ -36,6 +37,18 @@ describe("baseCookieOptions", () => {
   it("コールバック URL が HTTP なら Secure を付けない", () => {
     expect(baseCookieOptions().secure).toBe(false);
   });
+});
+
+describe("turnCookieOptions", () => {
+  // ----- 正常系 -----
+  it.each(["http://localhost:3000", "https://app.example.test"])(
+    "%s では、ブラウザから読める点だけを共通の属性から変える",
+    (origin) => {
+      redirectUri.value = `${origin}/api/auth/callback`;
+
+      expect(turnCookieOptions()).toEqual({ ...baseCookieOptions(), httpOnly: false });
+    },
+  );
 });
 
 describe("SESSION_COOKIE_NAME", () => {
