@@ -11,8 +11,8 @@
 //
 // 版の SSOT は `uses:` 行末尾のコメント tag であり、`@` 側の SHA ではない。固定済みの行も
 // コメント tag から再解決されるため resolve は冪等。ローカル参照（`uses: ./...`）は対象外。
-import { readFileSync } from "node:fs";
 import path from "node:path";
+import { ContainedPath } from "../lib/contained-path.js";
 import { quarantine } from "../lib/pin-quarantine.js";
 import { applyPins } from "./apply-check.js";
 import { LOCK_FILE, readLock, readLockOrEmpty, writeLock } from "./lockfile.js";
@@ -21,7 +21,7 @@ import {
   type ActionRef,
   collectRefs,
   targetFiles,
-  unparsedUsesLines,
+  unparsedUses,
   unsupportedTagLines,
 } from "./uses-reference.js";
 
@@ -29,7 +29,7 @@ const USAGE = "usage: actions-pin <resolve|apply|check> [--min-age-days=N]";
 const MIN_AGE_PATTERN = /^--min-age-days=(\d+)$/;
 const ALLOW_MOVED_ENV = "ACTIONS_PIN_ALLOW_MOVED";
 const UNPARSED_MESSAGE =
-  "解釈できない記法の uses: があります（1 行 1 ステップのブロック記法へ直してください）";
+  "解釈できない記法の uses: があります（1 行 1 ステップのブロック記法へ直してください。行番号の後ろに直し方があれば、それに従ってください）";
 const UNSUPPORTED_TAG_MESSAGE =
   "版に使えない文字を含む uses: があります（英数と . _ - + / だけで書いてください）";
 
@@ -45,15 +45,20 @@ type ResolveOptions = {
  * tag を SHA へ解決し、検疫と付け替え検知を経てロックファイルを書き出す。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @param options - 検疫の窓と、移動を承認するキー
  */
-async function runResolve(root: string, files: string[], options: ResolveOptions): Promise<void> {
+async function runResolve(
+  root: string,
+  files: ContainedPath[],
+  options: ResolveOptions,
+): Promise<void> {
   const refs = collectRefs(files);
   assertAllUsesParsed(root, files);
   assertAllTagsSupported(root, files);
   assertAllowMovedReferenced(refs, options.allowMoved);
-  const existing = readLockOrEmpty(path.join(root, LOCK_FILE));
+  const lockFile = ContainedPath.follow(root, path.join(root, LOCK_FILE));
+  const existing = readLockOrEmpty(lockFile);
 
   const candidates = await allOrAggregate(
     [...refs].map(async ([key, ref]) => ({
@@ -95,7 +100,7 @@ async function runResolve(root: string, files: string[], options: ResolveOptions
   reportAcceptedMoves(moves.accepted.filter((move) => lock.get(move.key) === move.to));
   reportRedundantApprovals(options.allowMoved, moves.accepted);
 
-  writeLock(path.join(root, LOCK_FILE), lock);
+  writeLock(lockFile, lock);
   console.log(`✅ ${LOCK_FILE} に ${lock.size} 件を書き出しました`);
 }
 
@@ -222,14 +227,13 @@ async function withKey<T>(key: string, run: () => Promise<T>): Promise<T> {
  * ロックファイルどおりに固定する。dryRun ならずれを報告して落ちる。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  * @param dryRun - 書き換えずに検査だけするか
  */
-function runApplyOrCheck(root: string, files: string[], dryRun: boolean): void {
-  const lockPath = path.join(root, LOCK_FILE);
+function runApplyOrCheck(root: string, files: ContainedPath[], dryRun: boolean): void {
   let lock: Map<string, string>;
   try {
-    lock = readLock(lockPath);
+    lock = readLock(ContainedPath.follow(root, path.join(root, LOCK_FILE)));
   } catch (e) {
     fail(
       `ロックファイルを読めません（先に make actions-pin-resolve を実行してください）: ${errorMessage(e)}`,
@@ -257,7 +261,7 @@ function runApplyOrCheck(root: string, files: string[], dryRun: boolean): void {
     failed = true;
   }
   if (report.unparsed.length > 0) {
-    printError(`${UNPARSED_MESSAGE}: ${report.unparsed.join(", ")}`);
+    printError(unparsedMessage(report.unparsed));
     failed = true;
   }
   if (report.unsupportedTags.length > 0) {
@@ -275,6 +279,16 @@ function runApplyOrCheck(root: string, files: string[], dryRun: boolean): void {
 }
 
 /**
+ * 解釈できない `uses:` の報告を組む。
+ *
+ * @param places - 位置と、あれば直し方
+ * @returns 1 件を 1 行に並べた報告
+ */
+function unparsedMessage(places: readonly string[]): string {
+  return [`${UNPARSED_MESSAGE}:`, ...places.map((place) => `  ${place}`)].join("\n");
+}
+
+/**
  * 解釈できない `uses:` があれば落とす。
  *
  * @remarks
@@ -282,30 +296,28 @@ function runApplyOrCheck(root: string, files: string[], dryRun: boolean): void {
  * 対象を検査する。解釈できない行がある状態でロックファイルを更新しないためである。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  */
-function assertAllUsesParsed(root: string, files: string[]): void {
+function assertAllUsesParsed(root: string, files: ContainedPath[]): void {
   const unparsed: string[] = [];
   for (const file of files) {
-    const relative = path.relative(root, file);
-    for (const line of unparsedUsesLines(readFileSync(file, "utf8"))) {
-      unparsed.push(`${relative}:${line}`);
-    }
+    const relative = path.relative(root, file.place);
+    unparsed.push(...unparsedUses(relative, file.read()));
   }
-  if (unparsed.length > 0) fail(`${UNPARSED_MESSAGE}: ${unparsed.join(", ")}`);
+  if (unparsed.length > 0) fail(unparsedMessage(unparsed));
 }
 
 /**
  * 版に使えない文字を含む参照を、ネットワークへ出る前に落とす。
  *
  * @param root - リポジトリルート
- * @param files - 対象ファイルの絶対パス
+ * @param files - 対象ファイル
  */
-function assertAllTagsSupported(root: string, files: string[]): void {
+function assertAllTagsSupported(root: string, files: ContainedPath[]): void {
   const unsupported: string[] = [];
   for (const file of files) {
-    const relative = path.relative(root, file);
-    for (const line of unsupportedTagLines(readFileSync(file, "utf8"))) {
+    const relative = path.relative(root, file.place);
+    for (const line of unsupportedTagLines(file.read())) {
       unsupported.push(`${relative}:${line}`);
     }
   }

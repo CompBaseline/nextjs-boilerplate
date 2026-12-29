@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { ContainedPath } from "../lib/contained-path.js";
 import { readLock, writeLock } from "../lib/pin-lockfile.js";
 import { ruleSetDigest } from "./digest.js";
 import { pinKey, readPin } from "./lock.js";
@@ -42,7 +43,7 @@ function main(): void {
   const resolving = args.includes("--resolve");
 
   const root = process.cwd();
-  const lockFile = path.join(root, RULES_LOCK_FILE);
+  const lockFile = ContainedPath.follow(root, path.join(root, RULES_LOCK_FILE));
   const target = path.join(root, RULES_DIR);
 
   const commit = commitArgument(args) ?? readPin(readLock(lockFile, RULES_LOCK_FORMAT)).commit;
