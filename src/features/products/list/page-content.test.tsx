@@ -75,6 +75,7 @@ describe("ProductListPageContent", () => {
       expect(ProductListResults).toHaveBeenCalledWith(
         expect.objectContaining({
           query: expect.objectContaining({ keyword: "イヤホン", first: 24 }),
+          selection: expect.objectContaining({ keyword: "イヤホン" }),
         }),
         undefined,
       );
