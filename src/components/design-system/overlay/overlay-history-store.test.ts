@@ -304,6 +304,25 @@ describe("createOverlayHistoryStore", () => {
     expect(router).not.toHaveBeenCalled();
   });
 
+  it("画面が替わらないうちに、離れた先から戻ってきたら、積み直して、次の戻る操作で頼む", async () => {
+    const store = start();
+    const surface = refusing(store);
+    store.show(surface);
+    await settled();
+
+    tab.press(-2);
+    await settled();
+    expect(window.history.pushState).toHaveBeenCalledOnce();
+
+    tab.press(1);
+    await settled();
+    expect(window.history.pushState).toHaveBeenCalledTimes(2);
+
+    tab.press(-1);
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe("/list");
+  });
+
   it("答えを待っていない面からの返事では、履歴を動かさない", async () => {
     const store = start();
     const surface = closing(store);

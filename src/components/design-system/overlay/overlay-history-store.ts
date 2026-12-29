@@ -268,6 +268,11 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     settleAt(tag);
 
     if (tag === null || from === null || tag.pair !== from.pair) {
+      // 画面が替わらないうちに戻ってくると、面は開いたまま、積んだ 1 件の外に居る。
+      if (screenNow() === screen) {
+        schedule();
+      }
+
       return;
     }
 

@@ -2,7 +2,15 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import {
+  Activity,
+  type ComponentProps,
+  type ReactNode,
+  startTransition,
+  useCallback,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
@@ -58,6 +66,28 @@ function renderView(
       <BulkIssueView actions={actions} categoryOptions={categoryOptions} />
     </BulkIssueRecord>,
   );
+}
+
+/** ルーターの代わり。画面の移動を transition で行い、描き終えた画面を知らせる。 */
+function Screens({ children }: { children: ReactNode }) {
+  const [isAway, setAway] = useState(false);
+  const move = useCallback(() => startTransition(() => setAway((current) => !current)), []);
+
+  useLayoutEffect(() => overlayHistoryStore.sync(isAway ? "/away?" : "/issue?"), [isAway]);
+
+  return (
+    <>
+      <button onClick={move} type="button">
+        画面を移る
+      </button>
+      <Activity mode={isAway ? "hidden" : "visible"}>{children}</Activity>
+    </>
+  );
+}
+
+/** 画面を移る。確認が開いている間も、戻る操作は背面に塞がれない。 */
+function move() {
+  fireEvent.click(screen.getByRole("button", { name: "画面を移る", hidden: true }));
 }
 
 async function fill() {
@@ -419,6 +449,42 @@ describe("BulkIssueView", () => {
     const alert = within(await screen.findByRole("alertdialog")).getByRole("alert");
     expect(alert).toHaveTextContent("接続できません");
     await waitFor(() => expect(alert.parentElement).toHaveFocus());
+  });
+
+  it("失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける", async () => {
+    const waiting = Promise.withResolvers<BulkIssueState>();
+    const actions = recordedActions(
+      vi.fn<Answer>(() => waiting.promise),
+      { conflict: BULK_ISSUE_CONFLICT },
+    );
+    render(
+      <Screens>
+        <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
+          <BulkIssueView actions={actions} categoryOptions={[]} />
+        </BulkIssueRecord>
+      </Screens>,
+    );
+    await fill();
+    await send(await confirm());
+    move();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await act(async () =>
+      waiting.resolve(
+        failedActionState({ formError: "接続できません", kind: ErrorKind.UNAVAILABLE }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    move();
+    const dialog = await screen.findByRole("alertdialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent("接続できません");
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(await confirm()).toBeVisible();
   });
 
   it("送信中に画面を離れた後に欄の失敗が届いても、確認を開き直さず、欄に示す", async () => {

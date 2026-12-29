@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { type ReactNode, StrictMode } from "react";
+import { Activity, type ReactNode, StrictMode, useLayoutEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { overlayHistoryStore } from "./overlay-history-store";
@@ -42,6 +42,42 @@ function Nested({
       {history.open ? <p>{name}</p> : null}
       {children}
     </OverlayDepth>
+  );
+}
+
+/** 失敗が届くたびに面を開く持ち主。 */
+function Owner({ failures }: { failures: number }) {
+  const [open, setOpen] = useState(true);
+  const [seen, setSeen] = useState(failures);
+  const history = useOverlayHistory({ onOpenChange: setOpen, open });
+
+  if (seen !== failures) {
+    setSeen(failures);
+    setOpen(true);
+  }
+
+  return (
+    <>
+      <button onClick={() => setOpen(true)} type="button">
+        開く
+      </button>
+      {history.open ? <p>面</p> : null}
+    </>
+  );
+}
+
+/** 画面の変化を、描き終えた後に store へ知らせる。 */
+function Screens({ children, path }: { children: ReactNode; path: string }) {
+  useLayoutEffect(() => overlayHistoryStore.sync(`${path}?`), [path]);
+
+  return <Activity mode={path === "/base" ? "visible" : "hidden"}>{children}</Activity>;
+}
+
+function at(path: string, failures: number) {
+  return (
+    <Screens path={path}>
+      <Owner failures={failures} />
+    </Screens>
   );
 }
 
@@ -179,5 +215,56 @@ describe("useOverlayHistory", () => {
     rerender({ open: true });
 
     expect(result.current.open).toBe(true);
+  });
+
+  it("画面が見えたままなら、持ち主が値を下ろさなくても、描き直しでは開き直さない", async () => {
+    const { rerender, result } = renderHook(
+      (props: { open: boolean }) => useOverlayHistory(props),
+      { initialProps: { open: true } },
+    );
+    await opened();
+    navigate();
+
+    rerender({ open: true });
+    await act(async () => {});
+
+    expect(result.current.open).toBe(false);
+  });
+
+  it.each([
+    { timing: "画面の移動と同じ描画で", steps: [at("/moved", 1)] },
+    { timing: "画面の移動より後の描画で", steps: [at("/moved", 0), at("/moved", 1)] },
+  ])(
+    "$timing 持ち主が開き直した面は、戻ると開いていて、閉じた後にもまた開ける",
+    async ({ steps }) => {
+      const { rerender } = render(at("/base", 0));
+      await opened();
+      for (const step of steps) {
+        rerender(step);
+        await act(async () => {});
+      }
+      expect(screen.queryByText("面")).not.toBeInTheDocument();
+
+      rerender(at("/base", 1));
+      await opened();
+      expect(screen.getByText("面")).toBeVisible();
+
+      window.history.back();
+      await waitFor(() => expect(screen.queryByText("面")).not.toBeInTheDocument());
+      act(() => screen.getByRole("button", { name: "開く" }).click());
+      expect(screen.getByText("面")).toBeVisible();
+    },
+  );
+
+  it("持ち主が開き直さなければ、戻っても閉じている", async () => {
+    const { rerender } = render(at("/base", 0));
+    await opened();
+
+    rerender(at("/moved", 0));
+    await act(async () => {});
+    rerender(at("/base", 0));
+    await act(async () => {});
+
+    expect(screen.queryByText("面")).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { overlayHistoryStore, type Surface } from "./overlay-history-store";
 
 /** 面の重なりの深さ。面の部品が 1 つ被せるごとに 1 増える。 */
@@ -21,7 +29,8 @@ export type OverlayHistoryOptions = {
    *
    * @remarks
    * `isForced` が真なら、画面を離れたので断れません。送信中などで閉じるのを断る持ち主も、
-   * 開いている状態を下ろします。残すと、次に開こうとしても値が変わらず、面が出ません。
+   * 開いている状態を下ろします。残すと、見えたままの画面では次に開こうとしても面が出ず、離れた画面では
+   * 戻ったときに開きます。
    */
   onOpenChange?: (open: boolean, isForced?: boolean) => void;
 };
@@ -52,8 +61,9 @@ export function useOverlayHistory({
   const isControlled = open !== undefined;
   const requested = isControlled ? open : uncontrolledOpen;
   const surfaceRef = useRef<Surface | null>(null);
+  const wasDismissedRef = useRef(false);
 
-  // 画面を離れて閉じた面は、持ち主が一度閉じてから開き直すまで出さない。
+  // 画面を離れて閉じた面は、持ち主が一度閉じるか、隠れた画面が戻るまで出さない。
   if (!requested && isDismissed) {
     setDismissed(false);
   }
@@ -82,6 +92,15 @@ export function useOverlayHistory({
 
   useEffect(() => overlayHistoryStore.listen(), []);
 
+  // 隠れた画面が戻ると、もう一度走る。隠れている間は持ち主の開閉が 1 回の描画にまとまり、閉じてから
+  // 開き直したことに気づけない。
+  useLayoutEffect(() => {
+    if (wasDismissedRef.current) {
+      wasDismissedRef.current = false;
+      setDismissed(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!currentOpen) {
       return;
@@ -94,6 +113,7 @@ export function useOverlayHistory({
         setAsked((count) => count + 1);
       },
       dismiss: () => {
+        wasDismissedRef.current = true;
         setDismissed(true);
         setOpenRef.current(false, true);
       },
