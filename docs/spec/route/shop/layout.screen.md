@@ -54,7 +54,7 @@ hydration would move the width of an already-rendered body afterwards.
 - It is pulled out **only by pressing**. There is no swipe from the screen edge (it conflicts with the browser's back gesture, and which one
   happens varies by device)
 - It closes both by pressing the backdrop and by 「閉じる」 ("Close")
-- On opening, focus goes to the drawer itself: what is read out starts from 「カート」 ("Cart"), and when it holds items, the next Tab reaches 「購入手続きへ」 ("Proceed to checkout"). On closing, it returns to the element the user was on before opening
+- On opening, focus goes to the drawer itself: what is read out starts from 「カート」 ("Cart"), and when it holds items that can be bought, the next Tab reaches 「購入手続きへ」 ("Proceed to checkout"). On closing, it returns to the element the user was on before opening
 - How many items it holds is added to the description of the opened contents
 
 ## Links Shown in the Contents
