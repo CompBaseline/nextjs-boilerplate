@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
@@ -67,7 +67,14 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const productCandidates = useProductCandidates(productKeyword);
   const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
 
+  const isFailureReadRef = useRef(false);
+
   useUnsavedChanges(values.dirty);
+
+  // 画面の移動と同じ描画で届いた失敗は、確認が閉じてからここへ来る。閉じる側は、まだ読まれていないと分かる。
+  useEffect(() => {
+    if (confirming && state.status === "error") isFailureReadRef.current = true;
+  }, [confirming, state]);
 
   if (resultIsNew && state.status === "success") {
     setConfirming(false);
@@ -114,7 +121,8 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
     }
   }, [dismiss, result, touchAll]);
   /**
-   * 確認を閉じる。画面を離れて閉じたときは、まだ読まれていない失敗を、次に開いた確認に出すために残す。
+   * 確認を閉じ、失敗を下げる。画面を離れて閉じたときに、まだ読まれていない失敗だけは、次に開いた確認に
+   * 出すために残す。
    *
    * @param isForced - 画面を離れて閉じたか
    */
@@ -122,7 +130,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
     (isForced = false) => {
       setConfirming(false);
       withdraw();
-      if (!isForced) dismiss();
+      if (!isForced || isFailureReadRef.current) dismiss();
     },
     [dismiss, withdraw],
   );
@@ -135,6 +143,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   );
   const submit = useCallback(
     (formData: FormData) => {
+      isFailureReadRef.current = false;
       setSentSummary(confirmation.summary);
       dispatch(formData);
     },

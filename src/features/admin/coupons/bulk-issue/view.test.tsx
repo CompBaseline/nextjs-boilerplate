@@ -486,9 +486,11 @@ describe("BulkIssueView", () => {
     move();
     const dialog = await screen.findByRole("alertdialog");
     await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
+    expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
     expect(await confirm()).toBeVisible();
   });
 
@@ -520,6 +522,21 @@ describe("BulkIssueView", () => {
     expect(within(dialog).getByText("人数が上限を超えました")).toBeVisible();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    expect(within(await confirm()).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
+  });
+
+  it("確認の中で読んだ失敗は、画面を離れて閉じたら、次に開いた確認に出さない", async () => {
+    renderView(
+      sending(failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT })),
+    );
+    await fill();
+    const dialog = await confirm();
+    await send(dialog);
+    expect(await within(dialog).findByText("人数が上限を超えました")).toBeVisible();
+
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
     expect(within(await confirm()).queryByText("人数が上限を超えました")).not.toBeInTheDocument();
   });
 
