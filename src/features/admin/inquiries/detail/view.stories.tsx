@@ -3,19 +3,45 @@ import Link from "next/link";
 import type { ReactElement } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
+import { type HeldFixture, HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
-import { idleActionState } from "@/model/action-state";
+import { succeededActionState } from "@/model/action-state";
 
 import {
   ADMIN_DASHBOARD_PATH,
   ADMIN_INQUIRY_LIST_PATH,
   ADMIN_PRODUCT_LIST_PATH,
 } from "../../paths";
+import { INQUIRY_REPLY_OPERATION, REPLY_BODY_FIELD } from "../form-names";
 import { ADMIN_INQUIRY_HISTORY, ADMIN_INQUIRY_ID } from "../inquiries.fixture";
 import { InquiryBreadcrumbTrail } from "../ui/breadcrumb-trail/breadcrumb-trail";
 import { AdminInquiryDetailView } from "./view";
+
+const PERSON = "A".repeat(22);
+const SEAT = {
+  person: PERSON,
+  heldKey: `held-submission:${PERSON}:${INQUIRY_REPLY_OPERATION}:${"B".repeat(22)}`,
+};
+
+/** 前の回答が残ったタブで開いた姿にする。 */
+function withEarlier(opening: HeldFixture["opening"]) {
+  return (Story: () => ReactElement) => (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 前の回答が無いタブで開いた姿にする。 */
+function withPorts(Story: () => ReactElement) {
+  return (
+    <HeldPortsFixture>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
   { label: "集計", items: [{ href: ADMIN_DASHBOARD_PATH, label: "ダッシュボード" }] },
@@ -64,11 +90,12 @@ const meta = {
       },
     },
   },
-  decorators: [withPageFrame],
+  decorators: [withPageFrame, withPorts],
   args: {
     history: ADMIN_INQUIRY_HISTORY,
     inquiryId: ADMIN_INQUIRY_ID,
-    replyAction: async () => idleActionState<void, "body">(),
+    replyAction: async () => succeededActionState(undefined),
+    seat: SEAT,
   },
 } satisfies Meta<typeof AdminInquiryDetailView>;
 
@@ -77,3 +104,10 @@ type Story = StoryObj<typeof meta>;
 
 /** 利用者と運営のやり取りが並ぶ。 */
 export const Default: Story = {};
+
+/** 結果の分からない回答が残ったタブで、開き直した状態。同じ内容だけを送り直せる。 */
+export const Restored: Story = {
+  decorators: [
+    withEarlier(openedHeld([[REPLY_BODY_FIELD, "交換を承ります。返送用の伝票をお送りします。"]])),
+  ],
+};

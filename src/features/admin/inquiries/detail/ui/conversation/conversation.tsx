@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useCallback, useOptimistic } from "react";
+import { useCallback, useOptimistic, useState } from "react";
 
 import {
   INQUIRY_FEED_STREAM_TICKET_PATH,
@@ -11,24 +11,34 @@ import {
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
-import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
+import { useHeldSubmission } from "@/components/use-held-submission";
 import { useViewerValue } from "@/components/viewer-boundary";
-import { idleActionState } from "@/model/action-state";
+import {
+  type HeldDelivery,
+  type HeldSeat,
+  toHeldFormData,
+} from "@/model/held-submission/held-form";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
+import { newUuid } from "@/model/uuid";
 
 import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { toFeedConnectionStatus } from "../../../connection-status";
-import { REPLY_BODY_FIELD } from "../../../form-names";
+import {
+  INQUIRY_REPLY_OPERATION,
+  REPLY_BODY_FIELD,
+  REPLY_INQUIRY_ID_FIELD,
+} from "../../../form-names";
 import type { AdminInquiryReplyAction } from "../../../form-state";
+import { parseReplyBody } from "../../../parse-reply-form";
 import { type AdminInquiryDraft, AdminInquiryMessageList } from "../message-list/message-list";
 import { AdminInquiryReplyForm } from "../reply-form/reply-form";
 
@@ -49,6 +59,8 @@ export type AdminInquiryConversationProps = {
   history: InquiryHistory;
   /** 回答の送信先。route が渡す。 */
   replyAction: AdminInquiryReplyAction;
+  /** 回答を預ける場所。 */
+  seat: HeldSeat;
 };
 
 /**
@@ -65,29 +77,45 @@ export function AdminInquiryConversation({
   history,
   inquiryId,
   replyAction,
+  seat,
 }: AdminInquiryConversationProps) {
   const router = useRouter();
   const online = useOnlineStatus();
   const viewer = useViewerValue();
 
-  const [state, formAction, pending] = useActionState(replyAction, idleActionState());
   const [sending, addSending] = useOptimistic<readonly AdminInquiryDraft[], AdminInquiryDraft>(
     NO_PENDING,
     (current, draft) => [...current, draft],
   );
-  const { idempotencyKey, keyRef, outcomeOpen } = useSubmissionKey(state, {
+  const [bodyError, setBodyError] = useState<string | null>(null);
+  const deliver = useCallback(
+    (delivery: HeldDelivery) =>
+      replyAction(toHeldFormData(delivery, seat.person, { [REPLY_INQUIRY_ID_FIELD]: inquiryId })),
+    [inquiryId, replyAction, seat.person],
+  );
+  const held = useHeldSubmission({
+    operation: INQUIRY_REPLY_OPERATION,
+    target: inquiryId,
+    seat,
     conflict: REPLY_CONFLICT,
+    deliver,
   });
+  const { outcomeOpen, send: sendHeld, state } = held;
+  const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
 
   const reply = useCallback(
-    (formData: FormData) => {
-      const body = formData.get(REPLY_BODY_FIELD);
+    async (formData: FormData) => {
+      if (isBlocked) return;
 
-      /* istanbul ignore next -- 送信欄を持つ form が送るため、欠けることも File になることも無い。TS の絞り込みのためだけの分岐。 */
-      addSending({ id: idempotencyKey, body: typeof body === "string" ? body : "" });
-      formAction(formData);
+      const parsed = parseReplyBody(formData);
+      setBodyError(parsed.ok ? null : parsed.bodyError);
+      if (!parsed.ok) return;
+
+      await sendHeld([[REPLY_BODY_FIELD, parsed.body]], () =>
+        addSending({ id: newUuid(), body: parsed.body }),
+      );
     },
-    [addSending, formAction, idempotencyKey],
+    [addSending, isBlocked, sendHeld],
   );
 
   const { state: streamState } = useStream({
@@ -123,21 +151,15 @@ export function AdminInquiryConversation({
         <MessageScrollerButton />
       </MessageScroller>
 
-      {state.status === "error" && state.formError !== null ? (
-        <FormFeedback
-          description={state.formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
-          variant="destructive"
-        />
-      ) : null}
+      <HeldNotice failureTitle={FAILURE_TITLE} held={held} openTitle={OPEN_OUTCOME_TITLE} />
 
       <AdminInquiryReplyForm
         action={reply}
-        idempotencyKey={idempotencyKey}
-        inquiryId={inquiryId}
-        keyRef={keyRef}
+        bodyError={bodyError}
+        fill={held.fill}
+        isBlocked={isBlocked}
         outcomeOpen={outcomeOpen}
-        pending={pending}
+        pending={held.isPending}
         state={state}
       />
     </div>
