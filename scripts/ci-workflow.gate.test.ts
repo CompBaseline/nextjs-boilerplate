@@ -4,12 +4,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
@@ -1008,6 +1009,80 @@ describe("呼ばれる側の workflow", () => {
     });
     expect(collecting.steps.at(-1)).not.toHaveProperty("continue-on-error");
     expect(collecting).not.toHaveProperty("continue-on-error");
+  });
+
+  it.each<{ status: string; written: readonly string[]; handed: readonly string[] }>([
+    {
+      status: "failure",
+      written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
+      handed: ["blob/report-2.zip", "logs/shard-2.log", "results/story/diff.png"],
+    },
+    {
+      status: "success",
+      written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
+      handed: ["blob/report-2.zip", "logs/shard-2.log"],
+    },
+    { status: "", written: [], handed: ["logs/shard-2.log"] },
+  ])("vrt の台は、結論が「$status」なら $handed を渡す", ({ status, written, handed }) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-shard-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const gathering = step("gather", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    for (const path of written) {
+      mkdirSync(dirname(join(room, path)), { recursive: true });
+      writeFileSync(join(room, path), path);
+    }
+    if (written.length > 0) writeFileSync(join(room, "full.log"), "最後の行\n");
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (gathering?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: "/usr/bin:/bin",
+          SHARD: "2",
+          STATUS: status,
+          HANDOVER: join(room, "handover"),
+        },
+      },
+    );
+    const files = readdirSync(join(room, "handover"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(join(room, "handover"), join(entry.parentPath, entry.name)));
+
+    expect(ended.status).toBe(0);
+    expect(files.toSorted()).toEqual(handed);
+    expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
+      written.length > 0 ? "最後の行\n" : "",
+    );
+  });
+
+  it("vrt の台は、通っても落ちても 1 つの成果物で渡し、集める job はそれを読む場所へ戻す", () => {
+    const vrt = calledBy(job(ci, "vrt"));
+    const shard = job(vrt, "vrt-shard");
+    const uploads = shard.steps.filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+    const collected = job(vrt, "vrt").steps.filter(({ with: given }) => given?.["pattern"]);
+
+    expect(uploads.map(({ with: given }) => given?.["name"])).toEqual([
+      `vrt-shard-\${{ matrix.shard }}`,
+      "vrt-verified",
+    ]);
+    expect(step("gather", shard)).toMatchObject({
+      if: "always()",
+      env: {
+        SHARD: `\${{ matrix.shard }}`,
+        STATUS: `\${{ steps.vrt.outputs.status }}`,
+        HANDOVER: `\${{ runner.temp }}/vrt-shard`,
+      },
+    });
+    expect(uploads[0]).toMatchObject({
+      if: "always()",
+      with: { path: `\${{ runner.temp }}/vrt-shard/`, "if-no-files-found": "error" },
+    });
+    expect(collected.map(({ with: given }) => given)).toEqual([
+      { pattern: "vrt-shard-*", path: "tmp/vrt", "merge-multiple": true },
+    ]);
   });
 
   it("どれも pull_request では起動せず、呼ばれて走る", () => {

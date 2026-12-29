@@ -175,49 +175,43 @@ jobs:
 
           exit 0
 
-      # The blob report is the only reporter `merge-reports` can recombine, and it carries
-      # the attachments — so the merged HTML holds the expected/actual/diff triplets even
-      # though each triplet was written on a different machine.
-      - name: Upload this shard's report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: vrt-blob-${{ matrix.shard }}
-          path: blob-report/
-          retention-days: 1
-          if-no-files-found: ignore
-
-      # The raw triplets as they were written, kept beside the merged report so the
-      # `vrt-diff` artifact has the same shape however many shards wrote it.
-      - name: Upload this shard's diff images
-        if: always() && steps.vrt.outputs.status == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: vrt-results-${{ matrix.shard }}
-          path: tmp/vrt/results
-          retention-days: 1
-          if-no-files-found: ignore
-
-      # Sixty lines per machine, concatenated by `vrt` in shard order. The tail is what
-      # explains a machine that timed out, which is the case the comment cannot reconstruct
-      # from the report.
-      - name: Upload this shard's log tail
+      # Everything this machine hands over goes into one artifact, so a rerun replaces all of it. An
+      # artifact that only a failing machine uploads would outlive the rerun that passed.
+      #
+      # `blob`: the only report `merge-reports` can recombine. It carries the attachments, so the
+      # merged HTML holds the expected/actual/diff triplets of every machine.
+      # `results`: the raw triplets as they were written, so the `vrt-diff` artifact has the same
+      # shape however many shards wrote it.
+      # `logs`: sixty lines per machine, concatenated by `vrt` in shard order. The tail is what
+      # explains a machine that timed out, which is the case the comment cannot reconstruct from
+      # the report. It is written first and always, so the artifact is never empty.
+      - name: Gather what this shard hands over
+        id: gather
         if: always()
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
+          STATUS: ${{ steps.vrt.outputs.status }}
+          HANDOVER: ${{ runner.temp }}/vrt-shard
         run: |
-          mkdir -p /tmp/vrt-logs
-          tail -n 60 /tmp/vrt-full.log > "/tmp/vrt-logs/shard-${SHARD}.log"
+          set -euo pipefail
 
-      - name: Hand the log tail to the collecting job
+          mkdir -p "${HANDOVER}/logs"
+          { tail -n 60 /tmp/vrt-full.log || true; } > "${HANDOVER}/logs/shard-${SHARD}.log"
+
+          [ ! -d blob-report ] || cp -R blob-report "${HANDOVER}/blob"
+          if [ "${STATUS}" = 'failure' ] && [ -d tmp/vrt/results ]; then
+            cp -R tmp/vrt/results "${HANDOVER}/results"
+          fi
+
+      - name: Hand this shard's results to the collecting job
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vrt-log-${{ matrix.shard }}
-          path: /tmp/vrt-logs/
+          name: vrt-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/vrt-shard/
           retention-days: 1
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       # Only the machine that built Storybook can compute this: the hash covers
       # `storybook-static`. One machine is enough — the inputs are the tree, not the result.
@@ -300,26 +294,13 @@ jobs:
         uses: ./.github/actions/setup-deps
 
       - name: Collect what the shards left behind
+        # Read in v8.0.2 (`filterLatest`): of several artifacts with one name, only the last one
+        # uploaded is taken. Every job that collects by `pattern` rests on this after a re-run. Read
+        # it again on an upgrade.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: vrt-blob-*
-          path: tmp/vrt/blob
-          merge-multiple: true
-
-      - name: Collect the diff images
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: vrt-results-*
-          path: tmp/vrt/results
-          merge-multiple: true
-
-      - name: Collect the log tails
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: vrt-log-*
-          path: tmp/vrt/logs
+          pattern: vrt-shard-*
+          path: tmp/vrt
           merge-multiple: true
 
       # One report out of four. `merge-reports` reads the reporters from the config, which
