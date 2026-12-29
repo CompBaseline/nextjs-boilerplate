@@ -57,6 +57,7 @@ export function useInfiniteProducts(
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
+  /** 続きを 1 ページ分取りに行く。取得中と、続きが無いときは何もしない。 */
   const loadMore = useCallback(() => {
     const cursor = page.nextCursor;
 
@@ -66,31 +67,41 @@ export function useInfiniteProducts(
 
     const controller = new AbortController();
 
+    abortRef.current?.abort();
     abortRef.current = controller;
     setPhase("loading");
 
     const params = toProductListSearchParams(query);
 
-    // 件数を明示する。条件から落としてあるので、渡さないと契約の既定値になり、初回と
-    // 2 ページ目以降で 1 度に増える量が変わる。
     params.set(COUNT_KEY, String(PRODUCT_PAGE_SIZE));
     params.set(CURSOR_KEY, cursor);
 
     fetchProductListPage(params, controller.signal)
       .then((next) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setPage((loaded) => appendCursorPage(loaded, next));
         setPhase("idle");
       })
       .catch(() => {
-        // 打ち切りは失敗ではない。画面は隠れただけで戻ってくることがあるため、読める状態へ戻す。
-        setPhase(controller.signal.aborted ? "idle" : "failed");
+        if (!controller.signal.aborted) {
+          setPhase("failed");
+        }
       });
   }, [page.nextCursor, phase, query]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      setPhase((current) => (current === "loading" ? "idle" : current));
+    },
+    [],
+  );
 
   const sentinelRef = useOnVisible(loadMore, {
-    enabled: page.nextCursor !== null,
+    next: page.nextCursor,
     rootMargin: PREFETCH_MARGIN,
   });
 
