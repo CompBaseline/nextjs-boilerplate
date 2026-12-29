@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { verifyRegistrationSession } from "@/adapters/server/auth/session";
+import { findHeldSeat } from "@/adapters/server/held-submission/held-submission";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -8,8 +9,10 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
+import { REGISTER_OPERATION } from "@/features/account/onboarding/form-names";
 import { OnboardingPageContent } from "@/features/account/onboarding/page-content";
 import { RegistrationContinueForm } from "@/features/account/onboarding/ui/continue-form/continue-form";
+import { RegistrationHeldCleanup } from "@/features/account/onboarding/ui/held-cleanup/held-cleanup";
 import { OnboardingSkeleton } from "@/features/account/onboarding/ui/skeleton/skeleton";
 import { requireUnregisteredUser } from "@/features/account/registration-gate";
 import { toSafeReturnUrl } from "@/model/return-url";
@@ -41,7 +44,12 @@ async function OnboardingContent({
   }
 
   if (status === "ready") {
-    return <RegistrationContinueForm attempt={pending.attempt} retry={retry === "1"} />;
+    return (
+      <>
+        <RegistrationHeldCleanup seat={await findHeldSeat(REGISTER_OPERATION)} />
+        <RegistrationContinueForm attempt={pending.attempt} retry={retry === "1"} />
+      </>
+    );
   }
 
   return (

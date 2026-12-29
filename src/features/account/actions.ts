@@ -9,6 +9,7 @@ import {
   updateMyProfile,
   withdrawMe,
 } from "@/adapters/server/api/users";
+import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -19,10 +20,13 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { type HeldReply, readHeldSeal } from "@/model/held-submission/held-form";
+import type { ProfileField } from "@/model/user/profile-schema";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
 import type { ProfileFormState, WithdrawFormState } from "./form-state";
+import { REGISTER_OPERATION } from "./onboarding/form-names";
 import { parseRegistrationForm } from "./onboarding/parse-registration-form";
 import { parseProfileForm } from "./parse-profile-form";
 import { ONBOARDING_PATH } from "./paths";
@@ -171,14 +175,10 @@ async function handleRegistrationFailure(
  *
  * `409` にだけ専用の文言を当てます。登録を送る前の照会の失敗には、分類を付けません。
  *
- * @param _previous - 直前のフォーム状態。ここでは参照しない
  * @param formData - 送信された `FormData`
- * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は戻り先へ redirect するため戻らない
+ * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は戻り先へ redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`
  */
-export async function registerAction(
-  _previous: ProfileFormState,
-  formData: FormData,
-): Promise<ProfileFormState> {
+export async function registerAction(formData: FormData): Promise<HeldReply<void, ProfileField>> {
   const parsed = parseRegistrationForm(formData);
 
   if (parsed.status === "broken-request") {
@@ -198,13 +198,22 @@ export async function registerAction(
   }
 
   let status: Awaited<ReturnType<typeof findRegistrationForAttempt>>;
+  let held: Awaited<ReturnType<typeof checkHeld>>;
   try {
     status = await findRegistrationForAttempt(attempt);
+    held = await checkHeld({
+      operation: REGISTER_OPERATION,
+      target: null,
+      key: parsed.idempotencyKey,
+      seal: readHeldSeal(formData),
+    });
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(parsed.returnUrl));
     return failedActionState({ formError: reportLookupFailure(error) });
   }
   if (status !== "eligible") redirect(ONBOARDING_PATH);
+  if (held === "expired") return { status: "expired" };
+  if (held === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
 
   try {
     await registerUser(parsed.profile, parsed.idempotencyKey);

@@ -1,28 +1,30 @@
 "use client";
 
-import { useActionState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { useWatch } from "react-hook-form";
 
-import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
+import { HeldNotice } from "@/components/patterns/held-notice/held-notice";
 import type { WizardSteps } from "@/components/patterns/wizard-form/wizard-form";
 import { WizardForm } from "@/components/patterns/wizard-form/wizard-form";
-import { useSingleSubmission } from "@/components/use-single-submission";
-import { useSubmissionKey } from "@/components/use-submission-key";
+import { useHeldSubmission } from "@/components/use-held-submission";
 import { ErrorKind } from "@/errors/error-kind";
-import { idleActionState } from "@/model/action-state";
-import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import {
+  type HeldDelivery,
+  type HeldSeat,
+  toHeldFormData,
+} from "@/model/held-submission/held-form";
 import type { SafeReturnUrl } from "@/model/return-url";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import type { Prefecture } from "@/model/user/user";
 
 import { registerAction } from "../actions";
-import type { ProfileFormState } from "../form-state";
 import { ProfileSubmitButton } from "../ui/submit-button/submit-button";
 import { useAddressField } from "../use-address-field";
 import { useProfileFields } from "../use-profile-fields";
-import { RETURN_URL_FIELD } from "./form-names";
+import { REGISTER_OPERATION, RETURN_URL_FIELD } from "./form-names";
+import { registrationContentOf, registrationValuesOf } from "./registration-content";
 import { ADDRESS_FIELDS, BASICS_FIELDS, isStepComplete, STEP_IDS } from "./steps";
 import { RegistrationAddressSection } from "./ui/address-section/address-section";
 import { RegistrationBasicsSection } from "./ui/basics-section/basics-section";
@@ -42,7 +44,10 @@ export type OnboardingViewProps = {
   readonly prefectures: readonly Prefecture[];
   /** 登録を終えた利用者を戻す先。 */
   readonly returnUrl: SafeReturnUrl;
-  readonly attempt?: string;
+  /** 登録用の session が持つ試行。 */
+  readonly attempt: string;
+  /** 登録を預ける場所。 */
+  readonly seat: HeldSeat;
 };
 
 /**
@@ -61,18 +66,37 @@ export type OnboardingViewProps = {
  *
  * パンくずを置きません。この画面に着いた利用者はまだどの画面にも入れず、戻れる祖先がありません。
  */
-export function OnboardingView({ prefectures, returnUrl, attempt }: OnboardingViewProps) {
-  const [state, dispatch, pending] = useActionState<ProfileFormState, FormData>(
-    registerAction,
-    idleActionState(),
+export function OnboardingView({ prefectures, returnUrl, attempt, seat }: OnboardingViewProps) {
+  const deliver = useCallback(
+    (delivery: HeldDelivery) =>
+      registerAction(
+        toHeldFormData(delivery, seat.person, {
+          [RETURN_URL_FIELD]: returnUrl,
+          [REGISTRATION_ATTEMPT_FIELD]: attempt,
+        }),
+      ),
+    [attempt, returnUrl, seat.person],
   );
-  const formAction = useSingleSubmission(dispatch, pending);
-  const { idempotencyKey, keyRef, outcomeOpen, startNewSubmission } = useSubmissionKey(state, {
+  const held = useHeldSubmission({
+    operation: REGISTER_OPERATION,
+    seat,
     conflict: "in-progress",
+    deliver,
   });
+  const { fill, isPending, outcomeOpen, send, state } = held;
   const fields = useProfileFields(null, state);
   const address = useAddressField(fields);
   const values = useWatch({ control: fields.control });
+  const { getValues, replace } = fields;
+  const [wizard, setWizard] = useState({ fill, round: 0 });
+
+  if (wizard.fill !== fill) setWizard({ fill, round: wizard.round + 1 });
+
+  useLayoutEffect(() => {
+    if (fill !== null) replace(registrationValuesOf(fill.content ?? []));
+  }, [fill, replace]);
+
+  const register = useCallback(() => send(registrationContentOf(getValues())), [getValues, send]);
 
   const steps: WizardSteps = [
     {
@@ -98,39 +122,33 @@ export function OnboardingView({ prefectures, returnUrl, attempt }: OnboardingVi
   ];
 
   return (
-    <form action={formAction} className="flex max-w-2xl flex-col gap-8" onSubmit={address.cancel}>
-      <input name={IDEMPOTENCY_KEY_FIELD} ref={keyRef} type="hidden" value={idempotencyKey} />
-      <input name={RETURN_URL_FIELD} type="hidden" value={returnUrl} />
-      <input name={REGISTRATION_ATTEMPT_FIELD} type="hidden" value={attempt} />
-
-      {state.status === "error" && state.formError !== null ? (
-        <FormFeedback
-          description={state.formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
-          variant="destructive"
-        />
-      ) : null}
+    <form action={register} className="flex max-w-2xl flex-col gap-8" onSubmit={address.cancel}>
+      <HeldNotice failureTitle={FAILURE_TITLE} held={held} openTitle={OPEN_OUTCOME_TITLE} />
 
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
       {outcomeOpen &&
       state.status === "error" &&
       (state.kind === ErrorKind.CONFLICT || state.kind === ErrorKind.PERMISSION_DENIED) ? (
         <Button
-          disabled={pending}
+          disabled={isPending}
           type="button"
           variant={BUTTON_VARIANT.OUTLINE}
-          onClick={startNewSubmission}
+          onClick={held.revise}
         >
           入力を修正してやり直す
         </Button>
       ) : null}
 
-      <WizardForm
-        label="登録"
-        locked={pending || outcomeOpen}
-        steps={steps}
-        submit={<ProfileSubmitButton label={SUBMIT_LABEL} pendingLabel={PENDING_LABEL} />}
-      />
+      <fieldset className="contents" disabled={held.isChecking || held.isUnverifiable}>
+        <WizardForm
+          key={wizard.round}
+          label="登録"
+          locked={isPending || outcomeOpen}
+          startIndex={fill === null || fill.content === null ? 0 : STEP_IDS.length - 1}
+          steps={steps}
+          submit={<ProfileSubmitButton label={SUBMIT_LABEL} pendingLabel={PENDING_LABEL} />}
+        />
+      </fieldset>
     </form>
   );
 }

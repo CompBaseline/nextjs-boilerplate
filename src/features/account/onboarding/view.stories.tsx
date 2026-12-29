@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
 import { mocked, userEvent, within } from "storybook/test";
 
+import { HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -15,7 +16,34 @@ import { toSafeReturnUrl } from "@/model/return-url";
 
 import { PREFECTURES, PROFILE } from "../account.fixture";
 import { registerAction } from "../actions";
+import { REGISTER_OPERATION } from "./form-names";
+import { registrationContentOf } from "./registration-content";
 import { OnboardingView } from "./view";
+
+const PERSON = "A".repeat(22);
+const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:${REGISTER_OPERATION}` };
+
+/** 前の登録が残ったタブで開いた姿にする。 */
+function withEarlier(Story: () => ReactElement) {
+  const opening = openedHeld(
+    registrationContentOf({ ...PROFILE, building: PROFILE.building ?? "" }),
+  );
+
+  return (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 前の登録が無いタブで開いた姿にする。 */
+function withPorts(Story: () => ReactElement) {
+  return (
+    <HeldPortsFixture>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
 
 /**
  * route と同じ器で包む。
@@ -101,6 +129,8 @@ const meta = {
   args: {
     prefectures: PREFECTURES,
     returnUrl: toSafeReturnUrl("/mypage"),
+    attempt: "0195f0c2-0000-7000-a000-000000000001",
+    seat: SEAT,
   },
   parameters: {
     layout: "fullscreen",
@@ -116,7 +146,7 @@ const meta = {
       },
     },
   },
-  decorators: [withPageFrame],
+  decorators: [withPageFrame, withPorts],
 } satisfies Meta<typeof OnboardingView>;
 
 export default meta;
@@ -170,19 +200,19 @@ export const OutcomeOpen: Story = {
 /** 結果が分からないまま送り直し、権限の不足で断られた。段は止めたまま、入力を直してやり直すことも選べる。 */
 export const ResendRefused: Story = {
   beforeEach: () => {
-    mocked(registerAction).mockImplementation((previous) =>
-      Promise.resolve(
-        previous.status === "error"
-          ? failedActionState({
-              formError: "この操作を実行する権限がありません。",
-              kind: ErrorKind.PERMISSION_DENIED,
-            })
-          : failedActionState({
-              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
-              kind: ErrorKind.UNAVAILABLE,
-            }),
-      ),
-    );
+    mocked(registerAction)
+      .mockResolvedValue(
+        failedActionState({
+          formError: "この操作を実行する権限がありません。",
+          kind: ErrorKind.PERMISSION_DENIED,
+        }),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
   },
   play: async (context) => {
     const canvas = within(context.canvasElement);
@@ -247,3 +277,6 @@ export const Mobile: Story = {
   globals: { viewport: { value: "mobile2", isRotated: false } },
   play: showAddressStep,
 };
+
+/** 結果の分からない登録が残ったタブで、開き直した状態。確認の段から始まり、同じ内容だけを送り直せる。 */
+export const Restored: Story = { decorators: [withEarlier] };

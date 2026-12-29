@@ -47,6 +47,8 @@ export type ProfileFields = {
   readonly fieldOf: (field: ProfileField) => ProfileFieldProps;
   readonly getValues: UseFormGetValues<ProfileInput>;
   readonly setValue: UseFormSetValue<ProfileInput>;
+  /** 全項目を入れ替え、検証の結果を捨てる。 */
+  readonly replace: (values: ProfileInput) => void;
   /**
    * 入力中の値を購読するための control。
    *
@@ -86,6 +88,7 @@ export function useProfileFields(
     formState: { errors },
     getValues,
     register,
+    reset,
     setValue,
   } = useForm<ProfileInput>({
     resolver: standardSchemaResolver(profileSchema),
@@ -134,7 +137,7 @@ export function useProfileFields(
     };
   }
 
-  return { fieldOf, getValues, setValue, control };
+  return { fieldOf, getValues, setValue, replace: reset, control };
 }
 
 /**

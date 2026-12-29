@@ -63,7 +63,7 @@ function WizardStepLink({
   );
 }
 
-/** 先頭の段に居て、まだ先へは到達していない進捗。 */
+/** 先頭の段に居て、まだ先へは到達していない進捗。段の並びが変わったときも、ここへ戻る。 */
 const START = { currentIndex: 0, furthestIndex: 0 };
 
 /** {@link WizardForm} の props。 */
@@ -96,6 +96,12 @@ export type WizardFormProps = {
    * @defaultValue false
    */
   locked?: boolean;
+  /**
+   * 開いたときに居る段の位置。そこまでの段は、終えたものとして扱う。
+   *
+   * @defaultValue 0
+   */
+  startIndex?: number;
   /** 外枠の class。 */
   className?: string;
 };
@@ -137,12 +143,16 @@ export function WizardForm({
   previousLabel = "戻る",
   nextLabel = "次へ",
   locked = false,
+  startIndex = 0,
   className,
 }: WizardFormProps) {
   // 現在地と最も先まで進んだ位置を 1 つの状態で持つ。別々に持って片方の更新関数の中でもう片方を
   // 更新すると、更新関数が再実行されたときに副作用も繰り返され、進んでいない段まで到達済みに
   // なる。更新関数は状態から次の状態を返すだけにする。
-  const [progress, setProgress] = useState(START);
+  const [progress, setProgress] = useState({
+    currentIndex: startIndex,
+    furthestIndex: startIndex,
+  });
   // 段が減って現在地が並びの外へ出たら、先頭から始め直す。到達済みも捨てる —— 到達は位置で
   // 数えており、並びが変わった後の位置については、その段を通ったと言えない。
   //
