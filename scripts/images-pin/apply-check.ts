@@ -7,7 +7,7 @@ import {
   type PinTarget,
   parseRef,
   refKey,
-  unparsedLines,
+  unparsedReferences,
 } from "./image-reference.js";
 
 const FILE_MODE = 0o644;
@@ -146,11 +146,7 @@ function pinned(image: ImageRef, digest: string): string {
  * @returns 位置と直し方。行の順
  */
 function unparsedPlaces(relative: string, data: string, target: PinTarget): string[] {
-  const advice = target.advice?.(data);
-
-  return unparsedLines(data, target).map((line) => {
-    const fix = advice?.get(line);
-
-    return fix === undefined ? `${relative}:${line}` : `${relative}:${line}（${fix}）`;
-  });
+  return unparsedReferences(data, target).map(({ line, advice }) =>
+    advice === undefined ? `${relative}:${line}` : `${relative}:${line}（${advice}）`,
+  );
 }

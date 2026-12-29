@@ -11,7 +11,7 @@ import {
   parseRef,
   refKey,
   targetFiles,
-  unparsedLines,
+  unparsedReferences,
   usesDockerPattern,
 } from "./image-reference";
 
@@ -269,7 +269,11 @@ describe("collectRefs", () => {
   });
 });
 
-describe("unparsedLines", () => {
+describe("unparsedReferences", () => {
+  /** 固定できない参照の行番号だけを取り出す。 */
+  const unparsedLines = (data: string, of: PinTarget): number[] =>
+    unparsedReferences(data, of).map(({ line }) => line);
+
   const target = (): PinTarget => {
     const [first] = targetFiles(root);
     if (first === undefined) {
@@ -464,5 +468,66 @@ describe("unparsedLines", () => {
     ].join("\n");
 
     expect(unparsedLines(source, target())).toEqual([4]);
+  });
+
+  it.each([
+    ["# escape=`\nFROM scratch", "escape の宣言", "# 説明\nFROM scratch"],
+    ["FROM scratch\nLABEL a=説明", "英語にするか", "FROM scratch\nLABEL a=note"],
+    ["FROM scratch\nRUN a&&\\\n  b", "前に空白を入れ", "FROM scratch\nRUN a&& \\\n  b"],
+    ["FROM scratch\nRUN a \\\n", "続きが無いなら", "FROM scratch\nRUN a\n"],
+    ["FROM scratch\nCOPPY a b", "綴りを直す", "FROM scratch\nCOPY a b"],
+    ["FROM scratch\nENV a=b\n  c=d", "空白と \\ を付けて", "FROM scratch\nENV a=b \\\n  c=d"],
+    ["FROM alpine", "FROM <image>:<tag>", "FROM alpine:3.24"],
+    [
+      "FROM scratch AS a\nFROM scratch AS A",
+      "ほかの段と重ならず",
+      "FROM scratch AS a\nFROM scratch AS b",
+    ],
+    [
+      'FROM scratch\nCOPY --chown="a:b" c d',
+      "引用符と \\ は外して",
+      "FROM scratch\nCOPY --chown=a:b c d",
+    ],
+    ["FROM scratch\nCOPY --chown= c d", "空の値は消して", "FROM scratch\nCOPY c d"],
+    ["FROM scratch\nRUN \\\n  a", "命令と同じ行に置いて", "FROM scratch\nRUN a"],
+    ['FROM scratch\nRUN "$A"', "前にコマンドを置き", 'FROM scratch\nRUN exec "$A"'],
+    ['FROM scratch\nCOPY "a b" c', '["元", "先"]', 'FROM scratch\nCOPY ["a b", "c"]'],
+    ["FROM scratch\nCOPY -a b", "./ を置いて", "FROM scratch\nCOPY ./-a b"],
+    [
+      "FROM scratch\nCOPY --from=alpine:3.24 a b",
+      "COPY は --from=<名前>",
+      "FROM alpine:3.24 AS a\nFROM scratch\nCOPY --from=a a b",
+    ],
+    [
+      "FROM scratch\nRUN --mount=from=alpine:3.24,target=/a b",
+      "RUN は --mount=...,from=<名前>",
+      "FROM alpine:3.24 AS a\nFROM scratch\nRUN --mount=from=a,target=/a b",
+    ],
+    [
+      'FROM scratch\nRUN <<"EOF"\na\nEOF',
+      "どれか 1 つを空白で区切って",
+      "FROM scratch\nRUN <<'EOF'\na\nEOF",
+    ],
+    ["FROM scratch\nRUN <<EOF\na", "同じ名前だけの行", "FROM scratch\nRUN <<EOF\na\nEOF"],
+    [
+      "FROM scratch\nRUN <<EOF\nfrom a import b\nEOF",
+      "別のファイルに分けて COPY",
+      "FROM scratch\nCOPY a.py /a.py",
+    ],
+    ["FROM scratch\nRUN a <$A", "空白を入れて", "FROM scratch\nRUN a < $A"],
+  ])("Dockerfile の %j に添える直し方のとおりに直せば通る", (source, advice, fixed) => {
+    write("docker/tools/Dockerfile", "");
+    const found = unparsedReferences(source, target()).map((each) => each.advice);
+
+    expect(found[0]).toContain(advice);
+    expect(unparsedReferences(fixed, target())).toEqual([]);
+  });
+
+  it("YAML の参照には、行に限った直し方を添えない", () => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedReferences("services:\n  a:\n    image: alpine\n", target())).toEqual([
+      { line: 3, advice: undefined },
+    ]);
   });
 });

@@ -113,12 +113,13 @@ const COMPLEX_EXPANSION = /\$\{(?![A-Za-z_]\w*\})/;
  * Dockerfile の `FROM [--platform=...] <ref> [AS <stage>]` 行を捕まえるパターンを作る。
  *
  * @remarks
- * 固定の書き換えと、`FROM` を通すかの判定が共用します。片方だけが読める行を作らないためです。
+ * 固定の書き換えと、`FROM` を通すかの判定が共用します。片方だけが読める行を作らないためです。`m` を
+ * 使わず `\n` だけを行の境にするのも、判定と揃えるためです。`m` は U+2028 や単独の CR も境に数えます。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
 export function dockerfileFromPattern(): RegExp {
-  return /^(FROM[ \t]+(?:--platform=[\w./${}-]+[ \t]+)?)([\w./:@-]+)((?:[ \t]+as[ \t]+[a-z][\w.-]*)?[ \t]*)$/gim;
+  return /(?<![^\n])(FROM[ \t]+(?:--platform=[\w./${}-]+[ \t]+)?)([\w./:@-]+)((?:[ \t]+as[ \t]+[a-z][\w.-]*)?[ \t]*)(?=\r?(?:\n|$))/gi;
 }
 
 /**
@@ -221,7 +222,7 @@ function textProblem(line: string): Problem | null {
 }
 
 /**
- * 命令 1 つを、続きの行と heredoc の本文まで読む。
+ * 命令 1 つを、続きの行か heredoc の本文まで読む。
  *
  * @param lines - Dockerfile の全行
  * @param start - 命令の始まる行の位置（0 始まり）
@@ -233,14 +234,25 @@ function readInstruction(lines: readonly string[], start: number, stages: string
 
   if (FROM_INSTRUCTION.test(line))
     return { end: start, problems: at(start, readFrom(line, stages)) };
-  if (SOURCE_INSTRUCTION.test(line)) return readSourceInstruction(lines, start, stages);
-  if (!OTHER_INSTRUCTION.test(line)) return { end: start, problems: at(start, "name") };
 
-  const rest = readContinuation(lines, start);
+  const isSource = SOURCE_INSTRUCTION.test(line);
+
+  if (!isSource && !OTHER_INSTRUCTION.test(line))
+    return { end: start, problems: at(start, "name") };
+
+  const opensHeredoc = isSource && line.includes(HEREDOC);
+  const rest = opensHeredoc ? readHeredoc(lines, start) : readContinuation(lines, start);
+  const written = lines.slice(start, opensHeredoc ? start + 1 : rest.end + 1);
+  // いま作っている段は、まだ指せない。
+  const head = isSource ? sourceProblem(line, stages.slice(0, -1)) : otherProblem(line);
 
   return {
     end: rest.end,
-    problems: [...at(start, line.includes(HEREDOC) ? "heredoc" : null), ...rest.problems],
+    problems: [
+      ...at(start, head),
+      ...rest.problems,
+      ...at(start, expansionProblem(written.filter((each) => !isSkipped(each)))),
+    ],
   };
 }
 
@@ -249,68 +261,60 @@ function readInstruction(lines: readonly string[], start: number, stages: string
  *
  * @remarks
  * 段は、参照を確かめた後に足します。自分自身の名前を指す `FROM` は、外部のイメージを取るためです。
+ * 通さない `FROM` の名前は足しません。段があることだけは、いま作っている段を見分けるために残します。
  *
  * @param line - `FROM` の行
- * @param stages - 前に宣言した段
+ * @param stages - 前に宣言した段。名前の無いものは空文字
  * @returns 通さない理由。無ければ `null`
  */
 function readFrom(line: string, stages: string[]): Problem | null {
   const match = dockerfileFromPattern().exec(line);
+  const [reference, suffix] = match === null ? ["", ""] : groupsAt(match, 2, 3);
+  const stage = STAGE_NAME.exec(suffix)?.[1]?.toLowerCase() ?? "";
+  const problem = fromProblem(reference, stage, stages);
 
-  if (match === null) return "from";
+  stages.push(problem === null ? stage : "");
 
-  const [reference, suffix] = groupsAt(match, 2, 3);
+  return problem;
+}
+
+/**
+ * `FROM` の参照と段の名前を確かめる。
+ *
+ * @param reference - 参照。`FROM` を読めなければ空文字
+ * @param stage - 宣言する段の名前。小文字。無ければ空文字
+ * @param stages - 前に宣言した段
+ * @returns 通さない理由。無ければ `null`
+ */
+function fromProblem(reference: string, stage: string, stages: readonly string[]): Problem | null {
+  if (reference === "") return "from";
+
   const isKnown =
     TAGGED.test(reference) || reference === SCRATCH || stages.includes(reference.toLowerCase());
-  const stage = STAGE_NAME.exec(suffix)?.[1]?.toLowerCase() ?? "";
-  const isTaken = stage !== "" && (stage === SCRATCH || stages.includes(stage));
-
-  stages.push(stage);
 
   if (!isKnown) return "from";
 
-  return isTaken ? "stage" : null;
+  return stage !== "" && [SCRATCH, ...stages].includes(stage) ? "stage" : null;
 }
 
 /**
- * `COPY`・`ADD`・`RUN` を、続きの行か heredoc の本文まで読む。
+ * イメージを取る書き方が無い命令の 1 行目を確かめる。
  *
- * @param lines - Dockerfile の全行
- * @param start - 命令の始まる行の位置（0 始まり）
- * @param stages - 宣言した段。最後の 1 つは、いま作っている段
- * @returns 読んだ結果
+ * @param line - 命令の 1 行目
+ * @returns 通さない理由。無ければ `null`
  */
-function readSourceInstruction(
-  lines: readonly string[],
-  start: number,
-  stages: readonly string[],
-): Reading {
-  const line = lineAt(lines, start);
-  const head = at(start, headProblem(line, stages.slice(0, -1)));
-
-  if (line.includes(HEREDOC)) {
-    const body = readHeredoc(lines, start);
-
-    return { end: body.end, problems: [...head, ...body.problems, ...at(start, expansion(line))] };
-  }
-
-  const rest = readContinuation(lines, start);
-  const text = lines.slice(start, rest.end + 1).filter((each) => !isSkipped(each));
-
-  return {
-    end: rest.end,
-    problems: [...head, ...rest.problems, ...at(start, expansion(text.join("\n")))],
-  };
+function otherProblem(line: string): Problem | null {
+  return line.includes(HEREDOC) ? "heredoc" : null;
 }
 
 /**
- * 命令の 1 行目の、フラグと最初の引数を確かめる。
+ * `COPY`・`ADD`・`RUN` の 1 行目の、フラグと最初の引数を確かめる。
  *
  * @param line - 命令の 1 行目
  * @param stages - `from` が指してよい段
  * @returns 通さない理由。無ければ `null`
  */
-function headProblem(line: string, stages: readonly string[]): Problem | null {
+function sourceProblem(line: string, stages: readonly string[]): Problem | null {
   let rest = line.replace(SOURCE_INSTRUCTION, "");
   const sources: string[] = [];
 
@@ -382,28 +386,26 @@ function nestedProblem(line: string): Problem | null {
  *
  * @param lines - Dockerfile の全行
  * @param start - heredoc を開く行の位置（0 始まり）
- * @returns 読んだ結果。開始を読めなければ、開く行だけを読んだことにする
+ * @returns 読んだ結果。開始を読めなければ開く行だけを、終わりの行が無ければ残り全部を読んだことにする
  */
 function readHeredoc(lines: readonly string[], start: number): Reading {
   const opening = heredocOpening(lineAt(lines, start));
 
   if (opening === null) return { end: start, problems: at(start, "heredoc") };
 
-  const body = lines
-    .slice(start + 1)
-    .map((line) => (opening.indented ? line.replace(/^\t+/, "") : line));
-  const length = body.indexOf(opening.name);
+  const problems: LineProblem[] = [];
 
-  if (length < 0) return { end: start, problems: at(start, "unterminated") };
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lineAt(lines, index);
 
-  return {
-    end: start + 1 + length,
-    problems: body
-      .slice(0, length)
-      .flatMap((line, index) =>
-        at(start + 1 + index, INSTRUCTION_LIKE.test(line) ? "nested" : null),
-      ),
-  };
+    if ((opening.indented ? line.replace(/^\t+/, "") : line) === opening.name) {
+      return { end: index, problems };
+    }
+
+    problems.push(...at(index, INSTRUCTION_LIKE.test(line) ? "nested" : null));
+  }
+
+  return { end: lines.length, problems: at(start, "unterminated") };
 }
 
 /**
@@ -425,14 +427,15 @@ function heredocOpening(line: string): { name: string; indented: boolean } | nul
 /**
  * 変数の展開で `<<` ができうる書き方かを見る。
  *
- * @param text - 命令の行。heredoc の本文を含まない
- * @returns できうるなら `expansion`、そうでなければ `null`
+ * @param written - 命令の行。コメントと heredoc の本文を含まない
+ * @returns 通さない理由。無ければ `null`
  */
-function expansion(text: string): Problem | null {
-  if (!text.includes("<")) return null;
-  if (COMPLEX_EXPANSION.test(text)) return "expansion";
+function expansionProblem(written: readonly string[]): Problem | null {
+  const text = written.join("\n");
 
-  return text.split(/\s+/).some((word) => word.includes("<") && word.includes("$"))
-    ? "expansion"
-    : null;
+  if (!text.includes("<")) return null;
+
+  const isJoined = text.split(/\s+/).some((word) => word.includes("<") && word.includes("$"));
+
+  return isJoined || COMPLEX_EXPANSION.test(text) ? "expansion" : null;
 }

@@ -22,7 +22,19 @@ describe("dockerfileFromPattern", () => {
     expect(matches[0]?.slice(1, 3)).toEqual(["FROM --platform=linux/amd64 ", "alpine:3.24"]);
   });
 
+  it("CRLF の行末を参照に含めず、後ろの行も読む", () => {
+    const matches = [..."FROM alpine:3.24\r\nFROM node:24\r\n".matchAll(dockerfileFromPattern())];
+
+    expect(matches.map((match) => match[2])).toEqual(["alpine:3.24", "node:24"]);
+  });
+
   // ----- 異常系 -----
+  it.each(["\u2028", "\u2029", "\r"])("改行でない %j を、行の境に数えない", (separator) => {
+    const source = `# a${separator}FROM alpine:3.24\nFROM node:24${separator}b\n`;
+
+    expect([...source.matchAll(dockerfileFromPattern())]).toEqual([]);
+  });
+
   it("進めた lastIndex を次の呼び出しへ持ち越さない", () => {
     const source = "FROM alpine:3.24 AS base\nFROM node:24-alpine\n";
     dockerfileFromPattern().exec(source);
@@ -101,6 +113,19 @@ describe("dockerfileProblems", () => {
     expect(dockerfileProblems(source)).toEqual([{ line: 1, problem: "from" }]);
   });
 
+  it("通さない FROM の名前を、段に数えない", () => {
+    expect(dockerfileProblems("FROM alpine AS base\nFROM base\n")).toEqual([
+      { line: 1, problem: "from" },
+      { line: 2, problem: "from" },
+    ]);
+  });
+
+  it("名前の無い段も、いま作っている段として数える", () => {
+    expect(
+      dockerfileProblems("FROM alpine:3.24 AS base\nFROM scratch\nCOPY --from=base a b\n"),
+    ).toEqual([]);
+  });
+
   it("後の行で宣言した段を指す FROM を落とす", () => {
     expect(dockerfileProblems("FROM base\nFROM alpine:3.24 AS base\n")).toEqual([
       { line: 1, problem: "from" },
@@ -124,6 +149,9 @@ describe("dockerfileProblems", () => {
     "RUN --mount=type=bind,from=nginx:1.29,target=/a ls",
     "RUN --mount=type=bind,FROM=nginx,target=/a ls",
     "RUN --mount=from=0,target=/a ls",
+    "RUN --mount=from=base,target=/a --mount=from=nginx,target=/b ls",
+    "RUN --mount=from=nginx,target=/a --mount=from=base,target=/b ls",
+    "COPY --from=nginx <<EOF /a\na\nEOF",
   ])("前に宣言した段を指さない %j を落とす", (instruction) => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([{ line: 3, problem: "source" }]);
   });
@@ -150,6 +178,8 @@ describe("dockerfileProblems", () => {
     ["RUN sort <$A", "expansion"],
     ["RUN sort < ${A:-b}", "expansion"],
     ["RUN sort < a \\\n  ${A:-b}", "expansion"],
+    ["RUN <<EOF <$A\na\nEOF", "expansion"],
+    ["ENV A=< B=${A:-b}", "expansion"],
   ])("%j を、行の形が違うものとして落とす", (instruction, problem) => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([{ line: 3, problem }]);
   });
@@ -181,7 +211,6 @@ describe("dockerfileProblems", () => {
   it("終わりの行が無い heredoc を落とす", () => {
     expect(dockerfileProblems(inStage("RUN <<EOF\n EOF"))).toEqual([
       { line: 3, problem: "unterminated" },
-      { line: 4, problem: "name" },
     ]);
   });
 

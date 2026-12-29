@@ -29,10 +29,16 @@ export type PinTarget = {
   file: string;
   /** 参照行。第 1 群が接頭辞、第 2 群が参照、第 3 群が接尾辞。 */
   pattern: RegExp;
-  /** 内容を読み、固定できない参照の行番号を返す。順序と重複は問わない。 */
-  unparsed: (data: string) => number[];
-  /** 行番号ごとの直し方。行によって直し方が違う対象だけが持つ。 */
-  advice?: (data: string) => ReadonlyMap<number, string>;
+  /** 内容を読み、固定できない参照を返す。順序と重複は問わない。 */
+  unparsed: (data: string) => UnparsedReference[];
+};
+
+/** 固定できない参照 1 件。 */
+export type UnparsedReference = {
+  /** 行番号（1 始まり）。 */
+  readonly line: number;
+  /** その行に限った直し方。どの行も同じ直し方なら `undefined` */
+  readonly advice: string | undefined;
 };
 
 // 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
@@ -44,7 +50,7 @@ export type PinTarget = {
  * @remarks
  * 接尾辞は行末の空白と行コメントを取り込んで保つ。引用符を参照から締め出すのは、含めると
  * `image: "alpine:3.24"` が引用符ごと一致し、`"alpine` を image 名として固定対象に載せてしまう
- * ため。締め出せば一致しなくなり、unparsedLines が対応記法の外として拾う。
+ * ため。締め出せば一致しなくなり、unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -74,13 +80,13 @@ const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
   name: "知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \\ を付けてください。ONBUILD と MAINTAINER は使えません",
   from: "FROM <image>:<tag> AS <名前> の形で、字下げも続きの \\ も付けずに 1 行で書いてください。tag を省けるのは、scratch と、前の行で宣言した段だけです。引用符、変数、digest だけの参照は使えません",
   stage: "段の名前を、ほかの段と重ならず、scratch でもない名前にしてください",
-  flag: "フラグから引用符と \\ を外し、空白を含まない値で書いてください",
+  flag: "フラグは --名前 か --名前=値 の形で書き、空の値は消してください。値に使えるのは、英数字と . _ / : @ , = + $ { } * ~ - だけです。引用符と \\ は外してください",
   argument:
-    '最初のコマンドか引数を、命令と同じ行に置いてください。引用符で始まるなら、RUN では前にコマンドを置き、COPY と ADD では ["元", "先"] の形で書いてください',
+    '最初のコマンドか引数を、命令と同じ行に置いてください。引用符で始まるなら、RUN では前にコマンドを置き、COPY と ADD では ["元", "先"] の形で書いてください。- や # で始まるなら、RUN では前にコマンドを、COPY と ADD ではパスの前に ./ を置いてください',
   source:
-    "先に FROM <image>:<tag> AS <名前> で宣言し、その段の名前で指してください。番号と、いま作っている段は指せません",
+    "先に FROM <image>:<tag> AS <名前> で宣言し、その段の名前で指してください。COPY は --from=<名前>、RUN は --mount=...,from=<名前> です。番号と、いま作っている段は指せません",
   heredoc:
-    "スクリプトを別のファイルに分けて COPY してください。heredoc で書くなら、COPY、ADD、RUN の 1 行目に、<<EOF、<<-EOF、<<'EOF' のどれか 1 つを空白で区切って置き、前に引用符、\\、$ を置かず、その行を続けないでください",
+    "スクリプトを別のファイルに分けて COPY してください。heredoc で書くなら、COPY、ADD、RUN の 1 行目に、<<EOF、<<-EOF、<<'EOF' のどれか 1 つを空白で区切って置き、前に引用符、\\、$ を置かず、その行を続けないでください。本文に、FROM、COPY、ADD、RUN、ONBUILD で始まる行は置けません",
   unterminated:
     "heredoc の終わりの行がありません。本文の後に、開始と同じ名前だけの行を置いてください。字下げできるのは <<- のときのタブだけです",
   nested:
@@ -90,15 +96,16 @@ const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
 };
 
 /**
- * Dockerfile の通さない行について、直し方を行番号ごとに返す。
+ * Dockerfile の通さない行を、直し方を添えて返す。
  *
  * @param data - Dockerfile の内容
- * @returns 行番号（1 始まり）から直し方への対応
+ * @returns 通さない行
  */
-function dockerfileAdvice(data: string): ReadonlyMap<number, string> {
-  return new Map(
-    dockerfileProblems(data).map(({ line, problem }) => [line, DOCKERFILE_ADVICE[problem]]),
-  );
+function dockerfileUnparsed(data: string): UnparsedReference[] {
+  return dockerfileProblems(data).map(({ line, problem }) => ({
+    line,
+    advice: DOCKERFILE_ADVICE[problem],
+  }));
 }
 
 /**
@@ -106,7 +113,7 @@ function dockerfileAdvice(data: string): ReadonlyMap<number, string> {
  *
  * @remarks
  * tag を必須にしてあるのは、省略した参照を通すと parseRef が null を返し、固定対象から静かに
- * 外れるため。一致しなければ unparsedLines が対応記法の外として拾う。
+ * 外れるため。一致しなければ unparsedReferences が対応記法の外として拾う。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */
@@ -193,8 +200,7 @@ export function targetFiles(root: string): PinTarget[] {
     targets.push({
       file,
       pattern: dockerfileFromPattern(),
-      unparsed: (data) => dockerfileProblems(data).map(({ line }) => line),
-      advice: dockerfileAdvice,
+      unparsed: dockerfileUnparsed,
     });
   }
 
@@ -225,7 +231,7 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
 }
 
 /**
- * 固定できない参照の行番号を返す。
+ * 固定できない参照を、1 行に 1 件へ揃えて返す。
  *
  * @remarks
  * 対応記法の外に書かれた参照は、未登録としても未固定としても数えられず、検査が「異常なし」を
@@ -233,14 +239,16 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
  *
  * @param data - 対象ファイルの内容
  * @param target - 対象ファイルと参照行のパターン
- * @returns 固定できない参照の行番号（昇順）
+ * @returns 固定できない参照。行の順
  */
-export function unparsedLines(data: string, target: PinTarget): number[] {
-  return [...new Set(target.unparsed(data))].sort((a, b) => a - b);
+export function unparsedReferences(data: string, target: PinTarget): UnparsedReference[] {
+  const byLine = new Map(target.unparsed(data).map((reference) => [reference.line, reference]));
+
+  return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /**
- * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものの行番号を返す。
+ * YAML として読んだ参照のうち、書き換えるパターンが同じ値を読めていないものを返す。
  *
  * @remarks
  * tag の無い参照は、パターンには一致しても固定対象に載らず、`:latest` が動きます。読めていない側に
@@ -249,13 +257,13 @@ export function unparsedLines(data: string, target: PinTarget): number[] {
  * @param data - 対象ファイルの内容
  * @param pattern - 参照行のパターン
  * @param references - YAML として読んだ参照。値は、パターンの第 2 群に当たる部分
- * @returns 読めていない参照の行番号
+ * @returns 読めていない参照
  */
 function unreadReferences(
   data: string,
   pattern: RegExp,
   references: readonly YamlValue[],
-): number[] {
+): UnparsedReference[] {
   const read = new Map<number, string>();
 
   for (const match of data.matchAll(pattern)) {
@@ -266,16 +274,16 @@ function unreadReferences(
 
   return references
     .filter(({ line, value }) => value === undefined || read.get(line) !== value)
-    .map(({ line }) => line);
+    .map(({ line }) => ({ line, advice: undefined }));
 }
 
 /**
- * `uses: docker://` のうち、固定できないものの行番号を返す。
+ * `uses: docker://` のうち、固定できないものを返す。
  *
  * @param data - workflow か composite action の内容
- * @returns 固定できない参照の行番号
+ * @returns 固定できない参照
  */
-function usesDockerUnparsed(data: string): number[] {
+function usesDockerUnparsed(data: string): UnparsedReference[] {
   const references = yamlValues(data, USES_QUERY)
     .filter(({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME))
     .map(({ line, value }) => ({ line, value: value?.slice(DOCKER_SCHEME.length) }));
