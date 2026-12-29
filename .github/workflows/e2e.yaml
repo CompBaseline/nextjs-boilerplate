@@ -189,7 +189,7 @@ jobs:
           # report standing in for all of them.
           stage journeys tmp/e2e/report.json make e2e
           # sample:begin
-          # Reuses the build above: only the API endpoint differs, and it is read at startup.
+          # Reuses the build above: the API endpoint and the allowed origin differ, and both are read at startup.
           stage submissions tmp/e2e/submissions-report.json make e2e-submissions E2E_PORT=3104 E2E_PARTNER_PORT=3106 E2E_REUSE_BUILD=1
           # sample:end
           stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101 E2E_PARTNER_PORT=3107
