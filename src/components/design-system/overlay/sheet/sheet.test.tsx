@@ -160,6 +160,12 @@ describe("Sheet", () => {
     );
   });
 
+  it("focus を受けても、面そのものには輪を描かない", () => {
+    render(<SheetFixture defaultOpen />);
+
+    expect(screen.getByRole("dialog", { name: "メニュー" })).toHaveClass("outline-hidden");
+  });
+
   it("右上の閉じる操作は読み上げ可能な名前を持ち、押すと閉じる", async () => {
     render(<SheetFixture defaultOpen />);
 
