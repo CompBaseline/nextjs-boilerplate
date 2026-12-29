@@ -62,8 +62,8 @@
 | --- | --- | --- |
 | `auth_session` | `SessionRecord` を JWE（`dir` / `A256GCM`）で封緘したもの | Access Token の `expires_in`（無ければ ID Token の `exp`） |
 | `auth_tx` | 認可要求の一時状態（`state` / PKCE 検証子 / `nonce` / 復帰先） | 600 秒。callback で取り出すと同時に消える |
-| `auth_turn` | ログインとログアウトのたびに替わる乱数。ブラウザーから読める。誰がログインしているかは表さない | `auth_session` と同じ。ログアウトの後は 600 秒 |
-| `auth_last_turn` | `auth_turn` と同じ値。`auth_turn` の期限が切れた後も残る。ブラウザーから読める | 30 日。`auth_session` のほうが長ければ `auth_session` と同じ |
+| `auth_turn` | ログインとログアウトのたびに替わる乱数。ブラウザーから読める。誰がログインしているかは表さない。同じ応答の中で `auth_session` より後に書く | `auth_session` より 1 秒長い。ログアウトの後は 600 秒 |
+| `auth_last_turn` | `auth_turn` と同じ値。`auth_turn` の期限が切れた後も残る。ブラウザーから読める | 30 日。`auth_turn` のほうが長ければ `auth_turn` と同じ |
 
 `auth_session` と `auth_tx` の属性は `httpOnly` / `sameSite: "lax"` / `path: "/"` で、`auth_turn` と `auth_last_turn` は `httpOnly` だけが無い。どれも、`secure` は `AUTH_REDIRECT_URI` の scheme が `https:` かで決まる。`strict` にしないのは、IdP からのリダイレクトで cookie が届かず callback が成立しなくなるためである。鍵は `AUTH_SESSION_SECRET` を SHA-256 に通した 32 バイトで、設定側に長さの制約を課さない。
 

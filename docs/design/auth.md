@@ -58,8 +58,8 @@ For the optional local flow, see the browser binding under [Owned Sign-in and Fe
 | --- | --- | --- |
 | `auth_session` | `SessionRecord` sealed with JWE (`dir` / `A256GCM`) | The Access Token's `expires_in` (the ID Token's `exp` if absent) |
 | `auth_tx` | The temporary state of the authorization request (`state` / PKCE verifier / `nonce` / return destination) | 600 seconds. Deleted at the moment the callback takes it out |
-| `auth_turn` | A random value replaced at every sign-in and sign-out. The browser can read it; it does not say who is signed in | The same as `auth_session`. 600 seconds after a sign-out |
-| `auth_last_turn` | The same value as `auth_turn`, which remains after `auth_turn` expires. The browser can read it | 30 days. The same as `auth_session` when that is longer |
+| `auth_turn` | A random value replaced at every sign-in and sign-out. The browser can read it; it does not say who is signed in. Written after `auth_session` in the same response | 1 second longer than `auth_session`. 600 seconds after a sign-out |
+| `auth_last_turn` | The same value as `auth_turn`, which remains after `auth_turn` expires. The browser can read it | 30 days. The same as `auth_turn` when that is longer |
 
 `auth_session` and `auth_tx` have the attributes `httpOnly` / `sameSite: "lax"` / `path: "/"`; `auth_turn` and `auth_last_turn` have the same except `httpOnly`. For all four, `secure` depends on whether the scheme of `AUTH_REDIRECT_URI` is `https:`. It is not `strict` because then the cookie would not arrive on the redirect from the IdP and the callback could not complete. The key is `AUTH_SESSION_SECRET` passed through SHA-256 into 32 bytes, so no length constraint is imposed on the configuration side.
 

@@ -269,16 +269,16 @@ export async function storeSession(record: AuthorizationRecord): Promise<void> {
  * 封緘した session を cookie に書き、ブラウザから読める乱数を替える。
  *
  * @remarks
- * 寿命が 0 の session は、ブラウザが保存せずに消します。乱数まで同じ寿命にすると、替わったことが
- * 残らないので、破棄したときと同じ寿命にします。
+ * 乱数の寿命は session より 1 秒長くします。寿命が 0 の session は、ブラウザが保存せずに消すので、
+ * 乱数は破棄したときと同じ寿命にします。
  *
  * @param store - 応答の cookie
  * @param sealed - 封緘した session
  * @param maxAge - session の残存秒数
  */
 function writeSessionCookie(store: CookieStore, sealed: string, maxAge: number): void {
-  replaceTurn(store, maxAge > 0 ? maxAge : SIGNED_OUT_TURN_MAX_AGE_SECONDS);
   store.set(SESSION_COOKIE_NAME, sealed, { ...baseCookieOptions(), maxAge });
+  replaceTurn(store, maxAge > 0 ? maxAge + 1 : SIGNED_OUT_TURN_MAX_AGE_SECONDS);
 }
 
 /**
@@ -287,12 +287,16 @@ function writeSessionCookie(store: CookieStore, sealed: string, maxAge: number):
  * @param store - 応答の cookie
  */
 function deleteSessionCookie(store: CookieStore): void {
-  replaceTurn(store, SIGNED_OUT_TURN_MAX_AGE_SECONDS);
   store.delete(SESSION_COOKIE_NAME);
+  replaceTurn(store, SIGNED_OUT_TURN_MAX_AGE_SECONDS);
 }
 
 /**
  * ブラウザから読める乱数を、新しい値に替える。同じ値を、`auth_last_turn` にも残す。
+ *
+ * @remarks
+ * session と、登録やログインの試行の cookie をすべて書き終えてから呼びます。乱数が替わったと読めたときには、
+ * session の cookie が既に替わっているようにするためです。
  *
  * @param store - 応答の cookie
  * @param maxAge - `auth_turn` を残す秒数
@@ -319,8 +323,8 @@ function sessionMaxAge(expiresAt: Date): number {
 /** セッションと登録継続用のブラウザ参照を破棄する。 */
 export async function clearSession(): Promise<void> {
   const store = await cookies();
-  deleteSessionCookie(store);
   store.delete(REGISTRATION_COOKIE_NAME);
+  deleteSessionCookie(store);
 }
 
 /**
@@ -621,8 +625,8 @@ export async function discardBrowserSession(expectedGeneration?: string) {
   )
     return false;
   // sample:end
-  deleteSessionCookie(store);
   store.delete(REGISTRATION_COOKIE_NAME);
   if (ownedSignInEnabled()) store.delete(TRANSACTION_COOKIE_NAME); // sample:line
+  deleteSessionCookie(store);
   return true;
 }
