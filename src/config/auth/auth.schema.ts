@@ -35,7 +35,7 @@ function isPolicyHost(hostname: string): boolean {
 function isIdpOrigin(value: string, allowLoopbackHttp: boolean): boolean {
   const url = URL.parse(value);
 
-  if (url === null || url.origin !== value || !isPolicyHost(url.hostname)) return false;
+  if (url?.origin !== value || !isPolicyHost(url.hostname)) return false;
 
   return (
     url.protocol === "https:" ||
