@@ -9,8 +9,20 @@ const REQUIRED_SEPARATELY: ReadonlySet<string> = new Set([
 /** 赤と数えない結論。ここに無い結論は、知らないものも含めて赤にする。 */
 const PASSING: ReadonlySet<string> = new Set(["success", "skipped", "neutral"]);
 
+/** 重い検査を始めてよいかを決める job。 */
+const DECIDING_JOB = "static";
+
+/** `needs` の job 1 つの記録。 */
+type NeededJob = {
+  readonly result?: unknown;
+  readonly outputs?: Readonly<Record<string, unknown>> | null;
+} | null;
+
 /**
  * `needs` で待った job のうち、通っていないものを挙げる。
+ *
+ * @remarks
+ * 起動しなかった job は、差分がその検査に届かないと答えがあるときだけ通す。
  *
  * @param source - `toJSON(needs)` の文字列
  * @returns 通っていない job の名前と結果
@@ -22,12 +34,29 @@ export function findFailedNeeds(source: string): string[] {
     throw new TypeError("needs が object として読めません");
   }
 
-  const jobs = Object.entries(needs as Readonly<Record<string, { result?: unknown } | null>>);
+  const jobs = Object.entries(needs as Readonly<Record<string, NeededJob>>);
   if (jobs.length === 0) throw new Error("needs に job が 1 つもありません");
+  const deciding = new Map(jobs).get(DECIDING_JOB);
 
   return jobs
-    .filter(([, job]) => job?.result !== "success")
+    .filter(([id, job]) => job?.result !== "success" && !isOutOfScope(id, job, deciding))
     .map(([id, job]) => `${id}（${String(job?.result)}）`);
+}
+
+/**
+ * 差分が届かないという答えがあって、起動しなかった job か。
+ *
+ * @param id - job の id。答えの名前も同じ
+ * @param job - 見る job
+ * @param deciding - 答えを出した job
+ * @returns 起動せず、答えを出した job が通っていて、その答えが `false` なら true
+ */
+function isOutOfScope(id: string, job: NeededJob, deciding: NeededJob | undefined): boolean {
+  return (
+    job?.result === "skipped" &&
+    deciding?.result === "success" &&
+    deciding.outputs?.[id] === "false"
+  );
 }
 
 /** ほかの実行を見た結果。 */

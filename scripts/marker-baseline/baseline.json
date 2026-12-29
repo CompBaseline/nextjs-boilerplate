@@ -18,7 +18,7 @@
   ".github/egress.yaml": 1,
   ".github/workflows/README.ja.md": 10,
   ".github/workflows/README.md": 10,
-  ".github/workflows/ci.yaml": 6,
+  ".github/workflows/ci.yaml": 9,
   ".github/workflows/e2e.yaml": 2,
   ".github/workflows/label-gate.yaml": 6,
   ".github/workflows/purge-verify.yaml": 2,

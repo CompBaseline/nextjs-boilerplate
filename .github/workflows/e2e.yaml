@@ -25,11 +25,26 @@ name: E2E
 # Baselines are never written here. Producing them is a deliberate human act, the same
 # as for the story-level images (vrt/README.md).
 #
-# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR. The
-# job always starts and reports its context; only the expensive steps stand down.
-#
+# On a pull request `ci.yaml` calls this after its light checks, and does not when the diff cannot
+# reach a journey.
+
 on:
-  pull_request:
+  workflow_call:
+    secrets:
+      BASELINE_APP_ID:
+        required: false
+      BASELINE_APP_PRIVATE_KEY:
+        required: false
+    outputs:
+      report:
+        description: Name of the artifact that holds the comment body, empty when there is none
+        value: ${{ jobs.e2e.outputs.report }}
+      status:
+        description: Verdict for the comment
+        value: ${{ jobs.e2e.outputs.status }}
+      title:
+        description: Heading of the comment
+        value: ${{ jobs.e2e.outputs.title }}
   push:
     branches:
       - production
@@ -51,7 +66,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out, not `github.workflow` — README.md says why, under concurrency.
+  group: e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -61,15 +77,13 @@ jobs:
     permissions:
       contents: read
       # Only for the branch issue a failure off a pull request raises; the reporting of a
-      # pull-request result stays in the `e2e-comment` job below.
+      # pull-request result belongs to `heavy-report` of `ci.yaml`.
       issues: write
 
     outputs:
-      title: ${{ steps.e2e.outputs.title || steps.standdown.outputs.title }}
-      # Standing down is a success for the comment: nothing is created on a quiet PR,
-      # and an earlier FAIL comment is overwritten by the stand-down body instead of
-      # being left beside a green check.
-      status: ${{ steps.e2e.outputs.status || 'success' }}
+      title: ${{ steps.e2e.outputs.title }}
+      status: ${{ steps.e2e.outputs.status }}
+      report: ${{ steps.handover.outcome == 'success' && format('e2e-comment-{0}', github.run_attempt) || '' }}
 
     # A step's `if` cannot read `secrets`, only `env`. The app id is not a secret.
     env:
@@ -106,39 +120,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Decide whether the diff can reach a journey
-        id: scope
-        uses: ./.github/actions/diff-scope
-        with:
-          base-ref: ${{ github.base_ref }}
-          ignore: |
-            docs/*
-            *.md
-            .claude/*
-            .agents/*
-            .cursor/*
-            .gemini/*
-
       - name: Setup mise and the pinned tools
-        if: steps.scope.outputs.relevant != 'false'
         uses: ./.github/actions/setup-mise
         with:
           tools: core:node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
-        if: steps.scope.outputs.relevant != 'false'
         uses: ./.github/actions/setup-deps
 
       - name: Fetch the baseline images
-        if: steps.scope.outputs.relevant != 'false'
         uses: ./.github/actions/setup-baselines
         with:
           app-id: ${{ secrets.BASELINE_APP_ID }}
           private-key: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
 
       - name: Cache the Next.js build cache
-        if: steps.scope.outputs.relevant != 'false'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.next/cache
@@ -147,7 +144,6 @@ jobs:
 
       - name: Build the app, start it and drive it
         id: e2e
-        if: steps.scope.outputs.relevant != 'false'
         continue-on-error: true
         shell: bash
         run: |
@@ -222,8 +218,8 @@ jobs:
         shell: bash
         run: |
           # The comment is written to two files, and the split is what decides what renders.
-          # `e2e.log` is folded inside a code block because a log line is whatever the tools
-          # printed — source text a pull request controls, which must not become markup. The
+          # `e2e.log` holds what the tools printed — source text a pull request controls, which
+          # must not become markup — and `scripts/test-report` has fenced it already. The
           # notes are workflow-authored prose, and they render, because a copy-me command says
           # nothing when shown as literal characters.
           mkdir -p /tmp/e2e-comment
@@ -239,28 +235,12 @@ jobs:
           # One run can fail in several kinds at once, and the kinds are what decide which next
           # step is the right one — so the classification is a decision with cases, and it lives
           # in `scripts/e2e/comment.ts` where those cases are pinned down.
-          # Degrades rather than reddening the step. The comment is posted from an `always()`
-          # step either way, so a failure here would otherwise leave the reader an empty notes
-          # section with nothing saying why.
+          # Degrades rather than reddening the step: the result is still worth posting, and an
+          # empty notes section would not say why it is empty.
           pnpm exec tsx scripts/e2e comment /tmp/e2e-full.log tmp/e2e/report.json \
             > /tmp/e2e-comment/e2e-notes.md ||
             echo '（案内を組み立てられませんでした。上のログと artifact を見てください。）' \
               > /tmp/e2e-comment/e2e-notes.md
-
-      # A job that stood down still owes the pull request a verdict. Without this, the ❌
-      # comment an earlier push produced stays beside a green check once the journeys stop
-      # running — README.md's "update the comment on success too" invariant, applied to
-      # standing down. The two files are the ones the comment job reads, so the split
-      # between them (log folded into a code block, notes rendered) has to hold here too.
-      - name: Note that the journeys did not run
-        id: standdown
-        if: steps.scope.outputs.relevant == 'false'
-        shell: bash
-        run: |
-          mkdir -p /tmp/e2e-comment
-          echo 'title=## ⏭️ E2E: SKIP (diff cannot reach a journey)' >> "$GITHUB_OUTPUT"
-          echo 'この PR の差分はジャーニーと画面の比較に影響しないため、実行していません。' > /tmp/e2e-comment/e2e.log
-          : > /tmp/e2e-comment/e2e-notes.md
 
       # The HTML report and the traces. Without them the only evidence of a failure is
       # the assertion text, which cannot be judged for a visual difference.
@@ -290,17 +270,19 @@ jobs:
       # Handed to the commenting job through an artifact rather than a job output,
       # because the body is a file whose size is not bounded by the output limit.
       - name: Hand the comment body to the commenting job
-        if: always() && github.event_name == 'pull_request' && (steps.e2e.outputs.status != '' || steps.standdown.outcome == 'success')
+        id: handover
+        if: always() && github.event_name == 'pull_request' && steps.e2e.outputs.status != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-comment
+          name: e2e-comment-${{ github.run_attempt }}
           path: /tmp/e2e-comment/
-          retention-days: 1
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
           if-no-files-found: error
 
       # Outside a PR, publish failures through the branch issue so scheduled runs are visible.
       - name: Compose what the issue says
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.scope.outputs.relevant != 'false' && steps.e2e.outputs.status != 'success' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.e2e.outputs.status != 'success' }}
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -342,7 +324,7 @@ jobs:
           permission-issues: write
 
       - name: Raise it where it has an owner
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.scope.outputs.relevant != 'false' && steps.e2e.outputs.status != 'success' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.e2e.outputs.status != 'success' }}
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -350,74 +332,6 @@ jobs:
           body-file: /tmp/e2e-guard.md
           label: bug
 
-      # `status` is empty when the run stood down, which is not a failure. The scope guard
-      # has to be repeated here rather than left to `status`, because "no verdict" and "a bad
-      # verdict" read the same to the expression below.
       - name: Fail if any of the three stages failed
-        if: always() && steps.scope.outputs.relevant != 'false' && steps.e2e.outputs.status != 'success'
+        if: always() && steps.e2e.outputs.status != 'success'
         run: exit 1
-
-  # Holds no secret beyond `GITHUB_TOKEN`, so the body it publishes cannot carry one.
-  e2e-comment:
-    if: always() && github.event_name == 'pull_request'
-    needs: e2e
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
-
-    steps:
-      - name: Harden the runner
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-            172.17.0.1
-          allowed-domains: |
-            github.com
-            api.github.com
-            codeload.github.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            *.blob.core.windows.net
-            *.githubapp.com
-            mise-versions.jdx.dev
-            nodejs.org
-            registry.npmjs.org
-            fonts.googleapis.com
-            fonts.gstatic.com
-            mcr.microsoft.com
-            *.data.mcr.microsoft.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Download the comment body
-        id: body
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: e2e-comment
-          path: /tmp/e2e-comment
-
-      - name: Comment the E2E result on PR
-        if: steps.body.outcome == 'success'
-        continue-on-error: true
-        uses: ./.github/actions/upsert-pr-comment
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- e2e-result -->'
-          status: ${{ needs.e2e.outputs.status }}
-          title: ${{ needs.e2e.outputs.title }}
-          body-file: /tmp/e2e-comment/e2e.log
-          # Every failing stage writes its half through `scripts/test-report`, which fences
-          # each unaltered value to its own content — the second way the input's contract can
-          # be met. The stand-down and success bodies are workflow-authored prose.
-          body-sanitized: 'true'
-          notes-file: /tmp/e2e-comment/e2e-notes.md
-          details-summary: 'E2E の失敗（全件）'
