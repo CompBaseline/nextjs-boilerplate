@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { fireEvent, fn, mocked, userEvent, within } from "storybook/test";
+import { type ComponentProps, useEffect, useState } from "react";
+import { expect, fireEvent, fn, mocked, userEvent, waitFor, within } from "storybook/test";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Breadcrumb,
@@ -82,6 +83,15 @@ function returnInOrder(
 
 const PERSON = "A".repeat(22);
 const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:${CAMPAIGN_DEFINE_OPERATION}` };
+
+/** 前の定義が届いていたタブで開いた姿にする。 */
+function withSettled(Story: () => React.ReactElement) {
+  return (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening: { kind: "settled" } }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
 
 /** 前の定義が残ったタブで開いた姿にする。 */
 function withEarlier(Story: () => React.ReactElement) {
@@ -437,4 +447,47 @@ export const ResendRefused: Story = {
 export const Restored: Story = {
   decorators: [withEarlier],
   globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 前の定義が届いていたと分かった状態。一覧へ移らずに知らせ、次の定義を受ける。 */
+export const EarlierCompleted: Story = {
+  decorators: [withSettled],
+  globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+const late: { settle?: () => void; reopen?: () => void } = {};
+
+/** 作り直せる画面。`late.reopen` を呼ぶと、離れて開き直したときと同じく、新しい画面になる。 */
+function Reopenable(props: ComponentProps<typeof AdminCampaignCreateView>) {
+  const [visit, setVisit] = useState(0);
+
+  useEffect(() => {
+    late.reopen = () => setVisit((count) => count + 1);
+  }, []);
+
+  return <AdminCampaignCreateView key={visit} {...props} />;
+}
+
+/** 答えを待つうちに離れ、開き直した画面に、前の定義の成立が届いた状態。欄を空にして知らせる。 */
+export const LateCompletion: Story = {
+  args: {
+    createAction: fn<CreateCampaignAction>(),
+  },
+  beforeEach: ({ args }) => {
+    const answer = Promise.withResolvers<CreateCampaignState>();
+    late.settle = () => answer.resolve(succeededActionState(undefined));
+    mocked(args.createAction).mockReturnValue(answer.promise);
+  },
+  render: (args) => <Reopenable {...args} />,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openConfirmation(canvasElement);
+    await submitCampaign();
+    await waitFor(() => expect(args.createAction).toHaveBeenCalled());
+    late.reopen?.();
+    await canvas.findByText("結果を確認できませんでした");
+    late.settle?.();
+    await canvas.findByText("前の送信は届いていました");
+  },
 };

@@ -40,6 +40,17 @@ function withFullStorage(Story: () => ReactElement) {
   );
 }
 
+/** 前の送信が残り、控えを書き換えられないブラウザーで開いた姿にする。 */
+function withFullStorageAndEarlier(Story: () => ReactElement) {
+  const opening = openedHeld([[INQUIRY_BODY_FIELD, SENT_BODY]]);
+
+  return (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }} isStorageFull>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
 /** 本文を打って送る。 */
 async function sendBody(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
@@ -135,6 +146,17 @@ export const Unstorable: Story = {
   play: async ({ canvasElement }) => {
     await sendBody(canvasElement);
     await within(canvasElement).findByText(/控えを置けなかった/);
+  },
+};
+
+/** 送り直す前に控えへ書けず、送らなかった状態。前の送信の結果は、まだ分からない。 */
+export const UnstorableResend: Story = {
+  decorators: [withFullStorageAndEarlier],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("結果を確認できませんでした");
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByText("前の送信を確かめられませんでした");
   },
 };
 

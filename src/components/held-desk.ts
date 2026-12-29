@@ -27,7 +27,7 @@ import {
   settlesSubmission,
 } from "@/model/idempotency-key";
 
-import { heldLedger } from "./held-ledger";
+import { type HeldCompletion, heldLedger } from "./held-ledger";
 
 const SEAL_TIMEOUT_MS = 5_000;
 const OPEN_TIMEOUT_MS = 12_000;
@@ -361,7 +361,7 @@ export function createHeldDesk<T, TField extends string>({
         return null;
       case "show-unsent":
         show({
-          state: answer?.state ?? failedActionState({ formError: UNSTORABLE_MESSAGE }),
+          state: answer?.state ?? unstorableState(),
         });
         return null;
       case "open-fields":
@@ -405,6 +405,29 @@ export function createHeldDesk<T, TField extends string>({
       case "remove-broken":
         return removeStored((held) => held.kind === "broken") ? null : { type: "remove-failed" };
     }
+  }
+
+  /**
+   * 控えに書けず、送らなかったときに見せる結果を決める。
+   *
+   * @remarks
+   * 前の送信の結果が分からないうちは、失敗を見せません。前の送信も届かなかったように読めるためです。
+   *
+   * @returns 見せる結果
+   */
+  function unstorableState(): ActionState<T, TField> {
+    return view.outcomeOpen
+      ? idleActionState()
+      : failedActionState({ formError: UNSTORABLE_MESSAGE });
+  }
+
+  /**
+   * 離れた画面に届いた成立を、見えているこの画面で受ける。
+   *
+   * @param completion - 届いた成立
+   */
+  function receive(completion: HeldCompletion): void {
+    void dispatch({ type: "completed", ...completion, isTold: false });
   }
 
   /**
@@ -509,11 +532,14 @@ export function createHeldDesk<T, TField extends string>({
     ): Promise<void> => {
       heldLedger.stopWaiting(seal);
 
-      return dispatch(
+      const finished = dispatch(
         { type, seal, round, pair, isTold: heldLedger.isTold(seal) },
         { seal, state },
         publish,
       );
+      if (type === "completed") heldLedger.passOn(heldKey, { seal, round, pair }, receive);
+
+      return finished;
     };
     heldLedger.startWaiting(seal);
 
@@ -553,6 +579,7 @@ export function createHeldDesk<T, TField extends string>({
     hasAppeared = true;
     if (screen.phase !== "resting") return Promise.resolve();
     requests = new AbortController();
+    heldLedger.startReceiving(heldKey, receive);
 
     return dispatch({ type: "appear" });
   }
@@ -560,6 +587,7 @@ export function createHeldDesk<T, TField extends string>({
   return {
     appear,
     leave: () => {
+      heldLedger.stopReceiving(receive);
       void dispatch({ type: "leave" });
       requests.abort();
     },
