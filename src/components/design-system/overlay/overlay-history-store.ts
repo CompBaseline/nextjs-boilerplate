@@ -43,15 +43,19 @@ export type OverlayHistoryStore = {
    * 描き終えた画面を知らせる。前と違えば、開いている面をすべて閉じる。同じ画面でも、描き直すたびに呼ぶ。
    *
    * @remarks
-   * 画面を区別できれば、どんな文字列でも構いません。画面の切り替えを待つことがあるなら、経路と検索条件を
-   * `?` でつないで渡します（検索条件が空でも `?` を付けます）。違う形では、切り替わる前に戻ってきた面を、
-   * 戻る操作で閉じられるよう合わせ直せません。
+   * `rewrite` で書いた URL を、ルーターが後から知って伝えてきたときは、同じ画面とみなします。
+   *
+   * 画面を区別できれば、どんな文字列でも構いません。画面の切り替えを待つことがあるか、`rewrite` を使うなら、
+   * 経路と検索条件を `?` でつないで渡します（検索条件が空でも `?` を付けます）。違う形では、切り替わる前に
+   * 戻ってきた面を、戻る操作で閉じられるよう合わせ直せず、書いた URL を伝えられたときに面を閉じます。
    */
   sync: (screen: string) => void;
   /**
    * 画面を変えずに、いまの 1 件の URL を書き換える。
    *
    * @remarks
+   * 面を開いたことのある画面では、同じ組のほかの 1 件へ着いたときにも、ここで書いた URL に直します。
+   *
    * 戻る操作で別の画面の 1 件へ着き、その画面がまだ描かれていない間は、何もしません。後から
    * 書き換えることもありません。
    */
@@ -177,7 +181,7 @@ function forgetUrls(): void {
  *
  * **組の 1 件へ着いたら、その組の最後の URL に直します。** ルーターは後から通知を受けて
  * `window.location` を読むので、画面も直した URL で復元します。描き直しのたびには直しません。
- * ルーターが持つ URL と食い違い、Server Action のたびに履歴が 1 件増えます。
+ * 直すとルーターが持つ URL と食い違ったままになり、Server Action のたびに履歴が 1 件増えます。
  *
  * @returns 開閉と画面の変化を受け取る口
  */
@@ -299,10 +303,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   /**
    * 描き終えた画面の、いまの URL を求める。
    *
-   * @returns 最後に書いた URL。ルーターが古い URL へ戻していても、書いた方を返す
+   * @returns 最後に書いた URL。ルーターが古い URL へ戻していても、書いた方を返す。書いていないか、その後
+   * `#` へ移っていれば、いま居る所の URL
    */
   function currentUrl(): string {
-    // `#` へ移った後は、書いた URL が、いま居る所より古い。
     return latest !== null && new URL(latest).hash === window.location.hash
       ? latest
       : window.location.href;
@@ -466,7 +470,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * 描き終えたと知らされた画面が、画面の下で最後に書いた URL のものかを見る。
    *
    * @param next - 知らされた画面
-   * @returns ルーターが、書いた URL を後から知って伝えてきただけなら真
+   * @returns 最後に書いた URL が、いま居る所でもあり、知らされた画面でもあれば真
    */
   function isWritten(next: string): boolean {
     return (
@@ -474,7 +478,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     );
   }
 
-  /** 着いた 1 件をルーターが取り直して、同じ URL のまま名札だけが消えていれば、付け直す。 */
+  /**
+   * 戻る・進むで着いた 1 件をルーターが取り直して、名札だけが消えていれば、付け直す。
+   *
+   * @remarks
+   * 着いた後に別の画面へ移っても名札は消えます。URL と履歴の件数が着いたときのままなら、取り直しとみなします。
+   */
   function repairArrival() {
     if (
       isAway &&

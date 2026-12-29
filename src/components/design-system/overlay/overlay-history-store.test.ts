@@ -555,7 +555,7 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.pathname).toBe("/before");
   });
 
-  /** 面を開閉して URL を書き換えてから別の画面へ移り、積んだ 1 件へ戻る。まだ描かれていない。 */
+  /** 別の画面から、積んだ 1 件へ戻ったところまで進める。戻った先は、まだ描かれていない。 */
   async function returnToPushed(): Promise<OverlayHistoryStore> {
     const store = start();
     const surface = closing(store);
@@ -1127,7 +1127,7 @@ describe("createOverlayHistoryStore", () => {
   });
 
   // ----- 異常系 -----
-  /** 保管場所を使えなくする。 */
+  /** 保管場所の、挙げた操作を失敗させる。 */
   function breakStorage(...methods: readonly ("getItem" | "setItem" | "removeItem")[]) {
     for (const method of methods) {
       vi.spyOn(Storage.prototype, method).mockImplementation(() => {
