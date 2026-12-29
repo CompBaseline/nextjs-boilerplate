@@ -1,3 +1,8 @@
+import {
+  appendMutableCookies,
+  MutableRequestCookiesAdapter,
+} from "next/dist/server/web/spec-extension/adapters/request-cookies";
+import { RequestCookies } from "next/dist/server/web/spec-extension/cookies";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PROTECTED_PREFIXES } from "@/model/authz";
@@ -75,6 +80,33 @@ function issuedMeasurementId(response: Response): string | undefined {
     .find((entry) => entry.startsWith(`${MEASUREMENT_ID_COOKIE_NAME}=`))
     ?.slice(MEASUREMENT_ID_COOKIE_NAME.length + 1)
     .split(";")[0];
+}
+
+/** cookie のヘッダーを、文字のまま載せた要求。 */
+function carrying(cookie: string, path = "/help", init: RequestInit = {}): NextRequest {
+  return new NextRequest(new URL(path, "http://localhost:3000"), {
+    method: init.method ?? "GET",
+    headers: { host: "localhost:3000", ...Object.fromEntries(new Headers(init.headers)), cookie },
+  });
+}
+
+/** 画面と同じ origin から送る POST。 */
+const SAME_ORIGIN_POST: RequestInit = {
+  method: "POST",
+  headers: { origin: "http://localhost:3000" },
+};
+
+/** 後段へ渡る要求のヘッダー。proxy が書き換えなければ、受け取ったもの。 */
+function handedOn(received: NextRequest, response: Response): Headers {
+  const overridden = response.headers.get("x-middleware-override-headers");
+  if (!overridden) return received.headers;
+
+  const headers = new Headers();
+  for (const name of overridden.split(",")) {
+    headers.set(name, response.headers.get(`x-middleware-request-${name}`) ?? "");
+  }
+
+  return headers;
 }
 
 /** client の JavaScript が動く前に、ブラウザが画面の遷移として送る form。 */
@@ -214,6 +246,129 @@ describe("proxy", () => {
 
     expect(readOptimisticSession).toHaveBeenCalledWith("sealed-value");
   });
+
+  it.each<{ title: string; path: string; init: RequestInit }>([
+    { title: "保護されていない画面", path: "/help", init: {} },
+    { title: "保護された画面", path: "/account", init: {} },
+    { title: "ログインの開始", path: "/api/auth/login", init: {} },
+    { title: "フォームのログイン", path: "/api/auth/login", init: SAME_ORIGIN_POST },
+    { title: "ログインの完了", path: "/api/auth/callback", init: {} },
+    { title: "登録の確定", path: "/api/auth/callback", init: SAME_ORIGIN_POST },
+    { title: "ログアウト", path: "/api/auth/logout", init: SAME_ORIGIN_POST },
+    {
+      title: "Server Action",
+      path: "/account",
+      init: { method: "POST", headers: { "next-action": "id" } },
+    },
+    {
+      title: "許した別 origin からの取得",
+      path: "/api/help",
+      init: { headers: { origin: PARTNER_ORIGIN } },
+    },
+  ])("$title へ渡す要求から、乱数の cookie だけを外す", async ({ path, init }) => {
+    allowedOrigins.current = [PARTNER_ORIGIN];
+    readOptimisticSession.mockResolvedValue(session);
+    const received = carrying("auth_turn=t; auth_session=sealed; auth_last_turn=t", path, init);
+
+    const response = await proxy(received);
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(handedOn(received, response).get("cookie")).toBe("auth_session=sealed");
+  });
+
+  // sample:begin
+  it("登録用セッションで開く登録画面へ渡す要求からも、乱数の cookie だけを外す", async () => {
+    readOptimisticSession.mockResolvedValue({ ...session, role: null });
+    const received = carrying("auth_turn=t; auth_session=pending; auth_last_turn=t", "/onboarding");
+
+    const response = await proxy(received);
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(handedOn(received, response).get("cookie")).toBe("auth_session=pending");
+  });
+  // sample:end
+
+  it("停止画面へ差し替える要求からも、乱数の cookie だけを外す", async () => {
+    maintenance.isStopped = true;
+    const received = carrying("auth_turn=t; auth_session=sealed; auth_last_turn=t");
+
+    const response = await proxy(received);
+
+    expect(response.headers.get("x-middleware-rewrite")).toBe("http://localhost:3000/maintenance");
+    expect(handedOn(received, response).get("cookie")).toBe("auth_session=sealed");
+  });
+
+  it("ほかの cookie は、似た名前、同じ名前の重なり、値の記号も含めて文字のまま残す", async () => {
+    const received = carrying(
+      'auth_session=a.b=c==; auth_turn=1;auth_turn=2; my_auth_turn=k; auth_turn_x=k; my_auth_last_turn=k; auth_last_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; auth_turn; flag; auth_last_turn=t; note=auth_turn=1',
+    );
+
+    const response = await proxy(received);
+
+    expect(handedOn(received, response).get("cookie")).toBe(
+      'auth_session=a.b=c==; my_auth_turn=k; auth_turn_x=k; my_auth_last_turn=k; auth_last_turn_x=k; same=1; same=2; q="a b"; p=%E3%81%82%; flag; note=auth_turn=1',
+    );
+  });
+
+  it("乱数の cookie を外しても、ほかのヘッダーは変えない", async () => {
+    const received = carrying("auth_turn=t; auth_session=sealed", "/help", {
+      headers: { accept: "text/html", "x-custom": "a, b" },
+    });
+
+    const handed = Object.fromEntries(handedOn(received, await proxy(received)));
+
+    expect(handed).toEqual({
+      ...Object.fromEntries(received.headers),
+      cookie: "auth_session=sealed",
+    });
+  });
+
+  it("乱数の cookie しか無ければ、cookie のヘッダーごと外す", async () => {
+    const received = carrying("auth_turn=t; auth_last_turn=t");
+
+    expect(handedOn(received, await proxy(received)).has("cookie")).toBe(false);
+  });
+
+  it.each([
+    { title: "cookie が無い", received: () => request("/help") },
+    { title: "ほかの cookie だけの", received: () => carrying("auth_session=sealed;  same=1;") },
+  ])("$title 要求は、書き換えずに渡す", async ({ received }) => {
+    const response = await proxy(received());
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("x-middleware-override-headers")).toBeNull();
+  });
+
+  it.each([
+    { title: "初めてのログイン", cookie: "theme=light", signsOut: false },
+    { title: "再ログイン", cookie: "auth_turn=t; auth_last_turn=t", signsOut: false },
+    { title: "間を空けたログイン", cookie: "auth_last_turn=t", signsOut: false },
+    {
+      title: "ログアウト",
+      cookie: "auth_turn=t; auth_last_turn=t; auth_session=sealed",
+      signsOut: true,
+    },
+  ])(
+    "$title の要求が載せる cookie から始めて、session cookie を乱数より先に並べる",
+    async ({ cookie, signsOut }) => {
+      const received = carrying(cookie);
+      const headers = handedOn(received, await proxy(received));
+      const store = MutableRequestCookiesAdapter.wrap(new RequestCookies(headers));
+      const sent = new Headers();
+
+      if (signsOut) store.delete("auth_session");
+      else store.set("auth_session", "sealed");
+      store.set("auth_turn", "next");
+      store.set("auth_last_turn", "next");
+      appendMutableCookies(sent, store);
+
+      expect(sent.getSetCookie().map((line) => line.split("=")[0])).toEqual([
+        "auth_session",
+        "auth_turn",
+        "auth_last_turn",
+      ]);
+    },
+  );
 
   it("session cookie を載せた要求の応答は共有キャッシュへ載せない", async () => {
     readOptimisticSession.mockResolvedValue(session);

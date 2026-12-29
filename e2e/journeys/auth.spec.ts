@@ -1,3 +1,7 @@
+import type { APIResponse } from "@playwright/test";
+
+import { ENGINES } from "../lib/browsers";
+import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
 import { expect, test } from "../lib/test";
 
 /**
@@ -22,6 +26,23 @@ const PROTECTED_PATH = "/account";
  * （`src/app/maintenance/page.tsx`）。
  */
 const STATIC_PATH = "/maintenance";
+
+/** ログインとログアウトのたびに替わる乱数の cookie。 */
+const TURN_COOKIES = ["auth_turn", "auth_last_turn"];
+
+/**
+ * 応答が載せた認証の cookie の名前を、載せた順に返す。
+ *
+ * @param response - ログインかログアウトの応答
+ * @returns `auth_` で始まる cookie の名前
+ */
+function sentCookies(response: APIResponse): string[] {
+  return response
+    .headersArray()
+    .filter(({ name }) => name.toLowerCase() === "set-cookie")
+    .map(({ value }) => value.slice(0, value.indexOf("=")))
+    .filter((name) => name.startsWith("auth_"));
+}
 
 test("未認証で保護された経路を開くと、復帰先を持ってログインへ送られる", async ({ page }) => {
   await page.goto(PROTECTED_PATH);
@@ -59,4 +80,29 @@ test("ログアウトすると保護された経路へ戻れなくなる", async
   await page.goto(PROTECTED_PATH);
 
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
+});
+
+test("再ログインとログアウトの応答は、session cookie を乱数の cookie より先に返す", async ({
+  context,
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== ENGINES[0], "応答の並びは描画エンジンに依らない");
+  await signIn();
+  await page.request.post("/api/auth/logout", { maxRedirects: 0 });
+  const kept = (await context.cookies()).map(({ name }) => name);
+  expect(kept).toEqual(expect.arrayContaining(TURN_COOKIES));
+  expect(kept).not.toContain("auth_session");
+
+  const signedIn = await page.request.post(TEST_SESSION_PATH, { data: {} });
+  const signedInNames = (await context.cookies()).map(({ name }) => name);
+  const signedOut = await page.request.post("/api/auth/logout", { maxRedirects: 0 });
+  const signedOutNames = (await context.cookies()).map(({ name }) => name);
+
+  expect(signedIn.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+  expect(signedInNames).toContain("auth_session");
+  expect(signedOut.status()).toBe(303);
+  expect(signedOutNames).not.toContain("auth_session");
+  expect(sentCookies(signedIn)).toEqual(["auth_session", ...TURN_COOKIES]);
+  expect(sentCookies(signedOut)).toEqual(["auth_session", "auth_registration", ...TURN_COOKIES]);
 });
