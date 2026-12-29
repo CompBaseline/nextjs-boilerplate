@@ -532,7 +532,6 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await page.setViewportSize({ width: NARROW_WIDTH, height: VIEWPORT_HEIGHT });
   // 止めた読み込みが無ければ、待つ間に押したことにならない。
   await expect.poll(() => heldCount).toBeGreaterThan(0);
-  isHolding = false;
 
   const entry = page.getByRole("button", { name: /^カート.*開く$/ }).filter({ visible: true });
   // 引き出しを読み終えた入口だけが、dialog を開くと名乗る。
@@ -540,6 +539,8 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await entry.click();
   await expect.poll(() => stepOf(page)).toBe(1);
   await expect(page.getByRole("dialog", { name: "カート" })).toHaveCount(0);
+  // 移った先の画面が要る読み込みまでは止めない。
+  isHolding = false;
   await visit(page, COUPONS);
   gate.resolve();
 
