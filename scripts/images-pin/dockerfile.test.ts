@@ -151,9 +151,9 @@ describe("dockerfileProblems", () => {
   });
 
   it("違う種類の問題も、行の順に返す", () => {
-    expect(dockerfileProblems(inStage("COPPY a b\nRUN 説明"))).toEqual([
-      { line: 3, problem: "name" },
-      { line: 4, problem: "text" },
+    expect(dockerfileProblems(inStage("RUN 説明\nCOPPY a b"))).toEqual([
+      { line: 3, problem: "text" },
+      { line: 4, problem: "name" },
     ]);
   });
 
@@ -201,6 +201,7 @@ describe("dockerfileProblems", () => {
     "RUN --mount=from=base,target=/a --mount=from=nginx,target=/b ls",
     "RUN --mount=from=nginx,target=/a --mount=from=base,target=/b ls",
     "RUN --mount=from=base,from=nginx,target=/a ls",
+    "RUN --mount=from=nginx,from=base,target=/a ls",
     "COPY --from=nginx <<EOF /a\na\nEOF",
   ])("前に宣言した段を指さない %j を落とす", (instruction) => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([{ line: 3, problem: "source" }]);

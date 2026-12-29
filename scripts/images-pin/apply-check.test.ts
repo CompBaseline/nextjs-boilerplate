@@ -197,7 +197,11 @@ describe("applyPins", () => {
       drifted: [],
       updated: [],
       orphans: [],
-      unparsed: [expect.stringMatching(/^docker\/tools\/Dockerfile:2（/)],
+      unparsed: [
+        expect.stringMatching(
+          /^docker\/tools\/Dockerfile:2（最初のコマンドか引数を、命令と同じ行に/,
+        ),
+      ],
     });
   });
 

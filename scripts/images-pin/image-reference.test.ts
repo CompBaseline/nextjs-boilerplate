@@ -452,8 +452,10 @@ describe("unparsedReferences", () => {
   it.each([
     [1, "# escape=`\nFROM scratch", "escape の宣言", "# 説明\nFROM scratch"],
     [2, "FROM scratch\nLABEL a=説明", "英語にするか", "FROM scratch\nLABEL a=note"],
+    [1, "FROM scratch\r\r\nRUN a", "制御文字は消し", "FROM scratch\r\nRUN a"],
     [2, "FROM scratch\nRUN a&&\\\n  b", "前に空白を入れ", "FROM scratch\nRUN a&& \\\n  b"],
     [2, "FROM scratch\nRUN a \\\n", "続きが無いなら", "FROM scratch\nRUN a\n"],
+    [2, "FROM scratch AS a\nFROM a\\", "1 行にまとめて", "FROM scratch AS a\nFROM a"],
     [2, "FROM scratch\nCOPPY a b", "綴りを直す", "FROM scratch\nCOPY a b"],
     [3, "FROM scratch\nENV a=b\n  c=d", "空白と \\ を付けて", "FROM scratch\nENV a=b \\\n  c=d"],
     [2, "FROM scratch\nAS a", "1 行にまとめて", "FROM scratch AS a"],
@@ -499,11 +501,11 @@ describe("unparsedReferences", () => {
     [2, "FROM scratch\nRUN <<EOF\na", "同じ名前だけの行", "FROM scratch\nRUN <<EOF\na\nEOF"],
     [
       3,
-      "FROM scratch\nRUN <<EOF\nfrom a import b\nEOF",
-      "命令の名前で始まっています",
+      "FROM scratch\nRUN cat > /a.py <<EOF\nfrom a import b\nEOF",
+      "命令の名前で始まっています。スクリプトを別のファイルに分けて COPY",
       "FROM scratch\nCOPY a.py /a.py",
     ],
-    [2, "FROM scratch\nRUN a <$A", "< と変数の間に空白", "FROM scratch\nRUN a < $A"],
+    [2, "FROM scratch\nRUN a <b$A", "< の直後に空白", "FROM scratch\nRUN a < b$A"],
     [
       2,
       `FROM scratch\nENV A=< B=${expand("C:-b")}`,
