@@ -128,6 +128,10 @@ async function expectScreen(page: Page, { path, title }: Destination): Promise<v
 /**
  * キャンペーン一覧から一括発行へ移って送り、応答を止めて、確認が閉じるのを断る状態にする。
  *
+ * @remarks
+ * 記録の応答は先に返し、送る要求だけを止めます。要求はその時点の URL へ出るので、画面を移った後に
+ * 出た要求は、元の画面の URL では捕まりません。
+ *
  * @param page - ページ
  * @returns 止めた要求
  */
@@ -143,20 +147,12 @@ async function sendAndHold(page: Page): Promise<HeldSubmission> {
   const held = await holdSubmission(page, BULK_ISSUE_SCREEN);
   await BULK_ISSUE_SCREEN.submit(page);
   await held.reserve.arrived;
+  await held.reserve.release();
+  await held.send.arrived;
   await expect(visibleButton(page, "発行しています…")).toBeVisible();
   await expect.poll(() => stepOf(page)).toBe(1);
 
   return held;
-}
-
-/**
- * 止めていた 2 つの要求に応答を返す。応答が届くまで、画面の移動は待たされる。
- *
- * @param held - 止めた要求
- */
-async function answer(held: HeldSubmission): Promise<void> {
-  await held.reserve.release();
-  await held.send.release();
 }
 
 /**
@@ -200,7 +196,7 @@ test("応答待ちに 2 回戻っても、そのたびに元の 1 件へ進み�
   expect(after.router).toBe(before.router);
   expect(after.store).toBeGreaterThanOrEqual(before.store + 4);
 
-  await answer(held);
+  await held.send.release();
   await expect(visibleText(page, BULK_ISSUE_SCREEN.succeeded)).toBeVisible();
   const { sent, completed } = await backend.report();
   expect(sent).toHaveLength(1);
@@ -251,7 +247,7 @@ for (const how of ["push", "replace"] as const) {
 
       await page.waitForFunction(() => Reflect.get(window, "hasMoved") === true);
       await expectRefused(page, before);
-      await answer(held);
+      await held.send.release();
 
       await expectScreen(page, USERS);
       await expect(confirmation(page)).toHaveCount(0);
@@ -292,7 +288,7 @@ for (const how of ["push", "replace"] as const) {
     await expectRefused(page, before);
     await expect(page).toHaveURL(BULK_ISSUE_SCREEN.path);
     gate.resolve();
-    await answer(held);
+    await held.send.release();
 
     await expectScreen(page, USERS);
     await expect(confirmation(page)).toHaveCount(0);

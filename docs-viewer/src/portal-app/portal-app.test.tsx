@@ -84,8 +84,10 @@ const server = setupServer();
 
 const scrollIntoView = vi.fn();
 
-beforeEach(() => {
+beforeEach(async () => {
   setHash("");
+  // jsdom は、ハッシュを替えた通知を後から届ける。開いた面が、それを戻る操作として受け取る。
+  await settle();
   scrollIntoView.mockClear();
   vi.mocked(parseMarkdownDocument).mockClear();
   // jsdom は scrollIntoView を実装しない。呼ばれたことだけを見たいので差し替える。
