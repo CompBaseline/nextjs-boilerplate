@@ -151,7 +151,7 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 
 | Action | 置き場 | 戻り値 | 成功後 | 失敗時 |
 | --- | --- | --- | --- | --- |
-| `registerAction` | `actions.ts` | `ProfileFormState` | 戻り先へ `redirect` | 項目ごとの誤りを画面に残す |
+| `registerAction` | `actions.ts` | `HeldReply<void, ProfileField>` | 戻り先へ `redirect` | 項目ごとの誤りを画面に残す |
 | `updateProfileAction` | `actions.ts` | `ProfileFormState` | `revalidatePath`。画面は移さず toast | 項目ごとの誤りを画面に残す |
 | `withdrawAction` | `actions.ts` | `WithdrawFormState` | session を破棄してトップへ | 確認を開いたまま、その中で伝える |
 

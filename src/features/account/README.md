@@ -157,7 +157,7 @@ coupons (`coupons`), the site description (`site-info`).
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `registerAction` | `actions.ts` | `ProfileFormState` | `redirect` to the return destination | Keeps per-field errors on screen |
+| `registerAction` | `actions.ts` | `HeldReply<void, ProfileField>` | `redirect` to the return destination | Keeps per-field errors on screen |
 | `updateProfileAction` | `actions.ts` | `ProfileFormState` | `revalidatePath`. Stays on the screen with a toast | Keeps per-field errors on screen |
 | `withdrawAction` | `actions.ts` | `WithdrawFormState` | Discards the session and goes to the top | Keeps the confirmation open and reports inside it |
 
