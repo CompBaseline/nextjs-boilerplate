@@ -18,7 +18,7 @@ For an operation recorded under [0083](../../../../docs/adr/0083-submission-reco
 
 ## Wording
 
-The caller passes two headings: `failureTitle` for a submission that did not go through, and `openTitle` for one that may have. **A submission whose outcome is unknown never gets the heading of a failure**: it may have gone through. The sentences about the earlier submission are the same on every screen, so this component holds them.
+The caller passes one heading, `failureTitle`, for a submission that did not go through. For one that may have, [`submission-title.ts`](../../../model/submission-title.ts) supplies the heading, the same on every screen. **A submission whose outcome is unknown never gets the heading of a failure**: it may have gone through. The sentences about the earlier submission are the same on every screen, so this component holds them.
 
 ## How It Reaches Assistive Technology
 
