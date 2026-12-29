@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, type MockInstance, onTestFinished, vi } from "vitest";
+
+import type { OpenedComparison } from "../../lib/comparison";
+import type { CompareClient } from "./client/compare-client";
 
 const { roots } = vi.hoisted(() => ({ roots: [] as Root[] }));
 
@@ -30,8 +34,8 @@ afterEach(() => {
   act(() => {
     for (const root of roots.splice(0)) root.unmount();
   });
-  for (const [type, listener] of addListener.mock.calls) {
-    if (type === "hashchange") window.removeEventListener(type, listener);
+  for (const [type, listener, options] of addListener.mock.calls) {
+    window.removeEventListener(type, listener, options);
   }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -58,6 +62,80 @@ it("画面を起動すると、応答の nonce を style に付け、起動し�
   );
   expect(document.title).toBe("wt-a - 基準画像の比較");
   expect(document.querySelector('header [title="wt-a"]')).not.toBeNull();
+});
+
+it("投稿し終えた後に履歴を戻って進んでも、読み込み直さず、投稿した PR を開き直さない", {
+  timeout: 30_000,
+}, async () => {
+  const { location } = window;
+  const reload = vi.fn();
+  const open = vi.fn(
+    async (pullRequest: number): Promise<OpenedComparison> => ({
+      comparison: {
+        key: "7:a:b",
+        pullRequest,
+        title: "題",
+        merged: false,
+        open: true,
+        head: "c",
+        before: "a",
+        after: "b",
+        movement: "moved",
+        pointerPullRequest: null,
+        images: [{ path: "story/0.png", kind: "changed", before: "a", after: "b" }],
+      },
+      opening: 1,
+      repository: "owner/name",
+      readOnlyReason: null,
+      statusPosted: false,
+    }),
+  );
+  const client: CompareClient = {
+    open,
+    image: () => new Promise(() => undefined),
+    post: async () => ({
+      commented: true,
+      posted: true,
+      comments: 1,
+      labelled: false,
+      verdict: null,
+      labelKept: false,
+      failure: null,
+    }),
+    release: () => undefined,
+  };
+  vi.resetModules();
+  vi.doMock("./client/compare-client", () => ({ createCompareClient: () => client }));
+  onTestFinished(() => {
+    vi.doUnmock("./client/compare-client");
+    window.history.replaceState(null, "", "/");
+  });
+  Element.prototype.scrollIntoView = vi.fn();
+  document.body.innerHTML = '<div id="root"></div>';
+  vi.stubGlobal("__VRT_COMPARE_FOLDER__", "wt-a");
+  vi.stubGlobal(
+    "location",
+    new Proxy({}, { get: (_, key) => (key === "reload" ? reload : Reflect.get(location, key)) }),
+  );
+  window.history.pushState(null, "", "/#start");
+  window.history.pushState(null, "", "/#pr=7");
+  await import("./main");
+  await screen.findByRole("button", { name: "#7 題" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "コメントを入力（Space）" }));
+  await user.keyboard("余白{Control>}{Enter}{/Control}");
+  await user.click(await screen.findByRole("button", { name: "はい" }));
+  await screen.findByText("投稿しました");
+
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  window.history.back();
+  await waitFor(() => expect(location.hash).toBe("#start"));
+  window.history.forward();
+  await waitFor(() => expect(location.hash).toBe(""));
+
+  expect(reload).not.toHaveBeenCalled();
+  expect(open.mock.calls).toEqual([[7]]);
 });
 
 it.each([

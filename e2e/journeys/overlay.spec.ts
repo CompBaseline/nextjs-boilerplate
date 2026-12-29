@@ -57,6 +57,8 @@ async function expectScreen(page: Page, { path, title }: Screen): Promise<void> 
  * @param path - 行き先
  */
 async function navigate(page: Page, how: "push" | "replace", path: string): Promise<void> {
+  // 最初の描画を終えるまで、ルーターは操作を受け取れない。終えると、履歴に自分の印を書く。
+  await page.waitForFunction(() => window.history.state?.["__NA"] === true);
   await page.evaluate(
     ([method, to]) => {
       Reflect.get(window, "next").router[method](to);
@@ -77,14 +79,27 @@ async function visit(page: Page, screen: Screen): Promise<void> {
 }
 
 /**
- * いまの画面を取り直し、応答が届くまで待つ。
+ * いまの画面を取り直し、描き直した画面が履歴に書かれるまで待つ。
  *
  * @param page - ページ
  */
 async function refresh(page: Page): Promise<void> {
-  const answered = page.waitForResponse((response) => response.request().headers()["rsc"] === "1");
-  await page.evaluate(() => Reflect.get(window, "next").router.refresh());
-  await answered;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const original = window.history.replaceState;
+
+        window.history.replaceState = function watch(state, ...rest) {
+          original.call(this, state, ...rest);
+          // ルーターが書く state には、面の名札が無い。
+          if (state?.["__NA"] === true && state.overlayHistory === undefined) {
+            window.history.replaceState = original;
+            resolve();
+          }
+        };
+        Reflect.get(window, "next").router.refresh();
+      }),
+  );
 }
 
 /**
@@ -131,11 +146,14 @@ function stepOf(page: Page): Promise<number | null> {
 test("被せた面の中の導線が、その画面へ移る", async ({ page }) => {
   await page.goto(ORIGIN.path);
   await openMenu(page);
+  const opened = await page.evaluate(() => window.history.length);
 
   await page.getByRole("link", { name: MYPAGE.title }).click();
 
   await expectScreen(page, MYPAGE);
   await expect(menu(page)).toBeHidden();
+  // 開いたときに積んだ 1 件を、移った先で置き換える。
+  expect(await page.evaluate(() => window.history.length)).toBe(opened);
 });
 
 test("移ったあとの戻る操作が、面を開く前の画面へ帰る", async ({ page }) => {
@@ -243,8 +261,9 @@ test("タブで最初に開いた画面では、閉じた後の戻る操作は 1
 
 test("移動の応答を待つ間に面を開いても、その画面へ着き、面は閉じる", async ({ page }) => {
   await page.goto(ORIGIN.path);
-  await visit(page, MYPAGE);
+  // 移る元の導線が見えただけで先に取りに行くので、移る元を開く前から止める。
   const held = await holdScreen(page, COUPONS);
+  await visit(page, MYPAGE);
 
   await navigate(page, "push", COUPONS.path);
   await held.arrived;
@@ -275,6 +294,47 @@ test("一覧で読み足した件数は、面を開いて戻っても URL に残
   await expect.poll(loadedCount).toBe(count);
 });
 
+test("商品を読み足してからカートの数量を変えても、戻る 1 回で引き出しだけが閉じ、読み足した件数が残る", async ({
+  page,
+}) => {
+  await page.goto(ORIGIN.path);
+  await navigate(page, "push", "/products");
+  await expect(page).toHaveURL("/products");
+  const loadedCount = () => new URL(page.url()).searchParams.get("first");
+
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(loadedCount()).not.toBeNull();
+  }).toPass();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const drawer = page.getByRole("dialog", { name: "カート" });
+  await page
+    .getByRole("button", { name: /^カート .+を開く$/ })
+    .filter({ visible: true })
+    .click();
+  await expect(drawer).toBeVisible();
+  await expect.poll(() => stepOf(page)).toBe(1);
+  const count = loadedCount();
+
+  const increase = drawer.getByRole("button", { name: /を 1 つ増やす$/ }).first();
+  const saved = page.waitForResponse(
+    (response) => response.request().headers()["next-action"] !== undefined,
+  );
+  await increase.click();
+  await saved;
+  await expect(increase).not.toHaveAttribute("aria-disabled", "true");
+  // 断られた送信では画面が更新されず、何も確かめずに通ってしまう。
+  await expect(drawer.getByRole("alert")).toHaveCount(0);
+  await expect(drawer).toBeVisible();
+
+  await back(page);
+  await expect(drawer).toBeHidden();
+  await expect.poll(loadedCount).toBe(count);
+
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
 test("カートの引き出しを読み込む間に押してから移ると、読み終えても移った先で開かない", async ({
   page,
 }) => {
@@ -298,11 +358,12 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await expect.poll(() => heldCount).toBeGreaterThan(0);
   isHolding = false;
 
-  await page
-    .getByRole("button", { name: /^カート.*開く$/ })
-    .filter({ visible: true })
-    .click();
+  const entry = page.getByRole("button", { name: /^カート.*開く$/ }).filter({ visible: true });
+  // 引き出しを読み終えた入口だけが、dialog を開くと名乗る。
+  await expect(entry).not.toHaveAttribute("aria-haspopup", "dialog");
+  await entry.click();
   await expect.poll(() => stepOf(page)).toBe(1);
+  await expect(page.getByRole("dialog", { name: "カート" })).toHaveCount(0);
   await visit(page, COUPONS);
   gate.resolve();
 

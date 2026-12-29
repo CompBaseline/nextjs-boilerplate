@@ -150,6 +150,7 @@ afterEach(() => {
 });
 
 describe("createOverlayHistoryStore", () => {
+  // ----- 正常系 -----
   // ----- 開く -----
   it("面が開くと 1 件だけ積み、ルーターの持ち分を残したまま、手前と同じ組の名札を付ける", async () => {
     const store = start();
@@ -157,10 +158,12 @@ describe("createOverlayHistoryStore", () => {
     store.show(closing(store));
     await settled();
 
-    const pair = expect.any(String);
+    const url = `${window.location.origin}/list`;
+    const { pair } = window.history.state.overlayHistory;
+    expect(pair).toMatch(/./);
     expect(tab.entries().slice(1)).toEqual([
-      { state: { router: "一覧", overlayHistory: { pair, step: 0 } }, url: expect.any(String) },
-      { state: { router: "一覧", overlayHistory: { pair, step: 1 } }, url: expect.any(String) },
+      { state: { router: "一覧", overlayHistory: { pair, step: 0 } }, url },
+      { state: { router: "一覧", overlayHistory: { pair, step: 1 } }, url },
     ]);
   });
 
@@ -348,6 +351,23 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.hash).toBe("#top");
   });
 
+  it("閉じてよいかの答えを待つ間に同じ画面の URL が変わったら、断られても進まず、積み直す", async () => {
+    const store = start();
+    const surface: Watched = { depth: 0, ask: vi.fn(), dismiss: vi.fn() };
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+
+    window.history.replaceState({ router: "一覧" }, "", "/list#top");
+    store.sync("/list?");
+    store.answer(surface);
+    await settled();
+
+    expect(tab.requested()).toEqual([]);
+    expect(window.history.pushState).toHaveBeenCalledTimes(2);
+    expect(window.location.hash).toBe("#top");
+  });
+
   // ----- 画面が変わったとき -----
   it("画面が変わったら、開いている面をすべて、内側から閉じる", async () => {
     const store = start();
@@ -422,26 +442,6 @@ describe("createOverlayHistoryStore", () => {
     expect(window.history.state).toEqual({ router: "一覧" });
   });
 
-  it("保管場所を使えなくても、この文書の間は覚えている", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
-      throw new Error("使えません");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-      throw new Error("使えません");
-    });
-    const store = start();
-    const surface = closing(store);
-    store.show(surface);
-    await settled();
-    tab.press(-1);
-    await settled();
-    navigate(store, "replace", "/next");
-
-    tab.press(1);
-
-    expect(router).toHaveBeenCalledOnce();
-  });
-
   // ----- 進み直す間に画面が変わったとき -----
   /** 断られて進み直しを頼んだところで、画面を移す。積んだ 1 件を返す。 */
   async function navigateWhileAdvancing(store: OverlayHistoryStore, kind: "push" | "replace") {
@@ -482,6 +482,23 @@ describe("createOverlayHistoryStore", () => {
     expect(router).not.toHaveBeenCalled();
   });
 
+  it("戻した先から進み直す間に利用者が進んで着いても、そこで終え、次の戻る操作はルーターへ渡す", async () => {
+    const store = start();
+    const pushed = await navigateWhileAdvancing(store, "push");
+
+    tab.arriveDetached(pushed);
+    tab.arrive();
+    tab.press(1);
+    tab.arrive();
+    expect(window.location.pathname).toBe("/next");
+    expect(tab.requested()).toEqual([]);
+    expect(router).not.toHaveBeenCalled();
+
+    tab.press(-1);
+    expect(window.location.pathname).toBe("/list");
+    expect(router).toHaveBeenCalledOnce();
+  });
+
   it("戻している間の移動で別の画面へ着いたら、そこで終え、ルーターへ渡す", async () => {
     const store = start();
     const pushed = await navigateWhileAdvancing(store, "replace");
@@ -493,6 +510,14 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.pathname).toBe("/before");
     expect(tab.requested()).toEqual([]);
     expect(router).toHaveBeenCalledOnce();
+
+    const surface = closing(store);
+    store.sync("/before?");
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe("/before");
   });
 
   // ----- 名札が消えたとき -----
@@ -528,24 +553,6 @@ describe("createOverlayHistoryStore", () => {
     tab.arrive();
     tab.arrive();
     expect(window.location.pathname).toBe("/before");
-  });
-
-  it.each([
-    { state: { overlayHistory: null } },
-    { state: { overlayHistory: "post" } },
-    { state: { overlayHistory: { step: 1 } } },
-    { state: { overlayHistory: { pair: 1, step: 1 } } },
-    { state: { overlayHistory: { pair: "a" } } },
-    { state: { overlayHistory: { pair: "a", step: "1" } } },
-    { state: "文字" },
-  ])("名札として読めない $state の上では、新しく積む", async ({ state }) => {
-    window.history.replaceState(state, "");
-    const store = start();
-
-    store.show(closing(store));
-    await settled();
-
-    expect(window.history.pushState).toHaveBeenCalledOnce();
   });
 
   // ----- URL の書き換え -----
@@ -660,5 +667,45 @@ describe("createOverlayHistoryStore", () => {
     await settled();
 
     expect(window.history.pushState).toHaveBeenCalledTimes(2);
+  });
+
+  // ----- 異常系 -----
+  it("保管場所を使えなくても、この文書の間は覚えている", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
+      throw new Error("使えません");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("使えません");
+    });
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+    await settled();
+    navigate(store, "replace", "/next");
+
+    tab.press(1);
+
+    expect(router).toHaveBeenCalledOnce();
+    expect(window.history.state).toEqual({ router: "一覧" });
+  });
+
+  it.each([
+    { state: { overlayHistory: null } },
+    { state: { overlayHistory: "post" } },
+    { state: { overlayHistory: { step: 1 } } },
+    { state: { overlayHistory: { pair: 1, step: 1 } } },
+    { state: { overlayHistory: { pair: "a" } } },
+    { state: { overlayHistory: { pair: "a", step: "1" } } },
+    { state: "文字" },
+  ])("名札として読めない $state の上では、新しく積む", async ({ state }) => {
+    window.history.replaceState(state, "");
+    const store = start();
+
+    store.show(closing(store));
+    await settled();
+
+    expect(window.history.pushState).toHaveBeenCalledOnce();
   });
 });

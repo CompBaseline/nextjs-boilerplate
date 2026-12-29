@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, renderHook, screen } from "@testing-library/react";
-import { Activity, type ReactNode, useEffect } from "react";
+import { Activity, type ReactNode, useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog, DialogContent, DialogTitle } from "./dialog/dialog";
@@ -18,9 +18,11 @@ function Listener() {
   return null;
 }
 
-/** ルーターの代わり。描画の後の effect で登録する。 */
-function Router({ children, onRegister }: { children: ReactNode; onRegister: () => void }) {
-  useEffect(onRegister, [onRegister]);
+/** 描画の後の effect が、どれも始まらないうちに知らせる親。 */
+function Parent({ children, onLayout }: { children: ReactNode; onLayout: () => void }) {
+  useLayoutEffect(() => {
+    onLayout();
+  }, [onLayout]);
 
   return children;
 }
@@ -36,17 +38,19 @@ function Surface() {
 }
 
 describe("useOverlayHistoryListener", () => {
-  it("親の effect より先に、戻る操作の受け取りを始める", () => {
-    const order: string[] = [];
-    vi.spyOn(overlayHistoryStore, "listen").mockImplementation(() => order.push("受け取り"));
+  it("描画の後の effect がどれも始まらないうちに、戻る操作の受け取りを始める", () => {
+    const listen = vi.spyOn(overlayHistoryStore, "listen").mockImplementation(() => undefined);
+    const onLayout = vi.fn(() => {
+      expect(listen).toHaveBeenCalledOnce();
+    });
 
     render(
-      <Router onRegister={() => order.push("ルーター")}>
+      <Parent onLayout={onLayout}>
         <Listener />
-      </Router>,
+      </Parent>,
     );
 
-    expect(order).toEqual(["受け取り", "ルーター"]);
+    expect(onLayout).toHaveBeenCalledOnce();
   });
 
   it("文書を離れるときに、開いている面を、その場で描画まで済ませて閉じる", async () => {

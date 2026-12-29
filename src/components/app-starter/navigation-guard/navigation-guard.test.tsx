@@ -176,6 +176,20 @@ describe("NavigationGuard", () => {
     expect(replace).toHaveBeenCalledExactlyOnceWith("/settings?tab=profile#name");
   });
 
+  it("検索条件だけが違う link は、確認してから遷移する", async () => {
+    render(
+      <NavigationGuard when>
+        <Link href={`${window.location.pathname}?tab=profile`}>プロフィール</Link>
+      </NavigationGuard>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "プロフィール" }));
+    expect(replace).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "移動する" }));
+
+    expect(replace).toHaveBeenCalledExactlyOnceWith(`${window.location.pathname}?tab=profile`);
+  });
+
   it("link 以外の場所の click は傍受しない", async () => {
     render(
       <NavigationGuard when>

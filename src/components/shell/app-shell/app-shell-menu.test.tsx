@@ -38,12 +38,13 @@ describe("AppShellMenu", () => {
     expect(screen.getByRole("link", { name: "レポート" })).toBeVisible();
   });
 
-  it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<AppShellMenu items={ITEMS} />);
+  it("開いたメニューが a11y 自動検査に違反しない", async () => {
+    const { baseElement } = render(<AppShellMenu items={ITEMS} />);
     await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+    await screen.findByRole("dialog", { name: "メニュー" });
 
     expect(
-      (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
+      (await axe(baseElement, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
   });
 

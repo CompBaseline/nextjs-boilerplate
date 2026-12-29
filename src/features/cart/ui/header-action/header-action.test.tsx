@@ -99,6 +99,37 @@ describe("CartHeaderAction", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("引き出しを開いたまま幅が広がっても、脇のカートは開いたままにする", async () => {
+    useMediaQuery.mockReturnValue(true);
+    const { rerender } = render(<CartHeaderAction cart={CART} />);
+    await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
+    await screen.findByRole("dialog");
+
+    useMediaQuery.mockReturnValue(false);
+    rerender(<CartHeaderAction cart={{ ...CART }} />);
+
+    expect(await screen.findByRole("button", { name: /カート.*閉じる/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "引き出しは閉じる", isNarrow: true, isOpen: false },
+    { name: "脇のカートは開いたままにする", isNarrow: false, isOpen: true },
+  ])("検索条件だけが変わると、$name", async ({ isNarrow, isOpen }) => {
+    useMediaQuery.mockReturnValue(isNarrow);
+    overlayHistoryStore.sync("/products?");
+    render(<CartHeaderAction cart={CART} />);
+    await userEvent.click(screen.getByRole("button", { name: /カート.*開く/ }));
+    await waitFor(() => expect(screen.queryAllByRole("dialog")).toHaveLength(isNarrow ? 1 : 0));
+
+    act(() => overlayHistoryStore.sync("/products?keyword=lamp"));
+
+    expect(useCartStore.getState().isOpen).toBe(isOpen);
+  });
+
   it("どちらの姿でも点数は 1 か所だけに出す", () => {
     render(<CartHeaderAction cart={CART} />);
 

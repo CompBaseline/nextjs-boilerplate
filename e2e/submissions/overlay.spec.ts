@@ -202,11 +202,15 @@ test("応答待ちに 2 回戻っても、そのたびに元の 1 件へ進み�
 
   await answer(held);
   await expect(visibleText(page, BULK_ISSUE_SCREEN.succeeded)).toBeVisible();
-  expect((await backend.report()).completed).toHaveLength(1);
+  const { sent, completed } = await backend.report();
+  expect(sent).toHaveLength(1);
+  expect(completed).toEqual(sent);
 });
 
 test("組の外へ出る戻る操作は、面の側が先に受け取り、ルーターへも届く", async ({ page }) => {
   await page.goto(CAMPAIGNS.path);
+  // 最初の描画を終えるまで、ルーターは操作を受け取れない。終えると、履歴に自分の印を書く。
+  await page.waitForFunction(() => window.history.state?.["__NA"] === true);
   await page.evaluate((path) => Reflect.get(window, "next").router.push(path), USERS.path);
   await expectScreen(page, USERS);
 
@@ -265,17 +269,18 @@ for (const how of ["push", "replace"] as const) {
   test(`${how} の応答を待つ間に戻る操作を断っても、移動は消えず、その画面へ着く`, async ({
     page,
   }) => {
-    const held = await sendAndHold(page);
     const arrival = Promise.withResolvers<void>();
     const gate = Promise.withResolvers<void>();
+    // 導線が見えただけで先に取りに行くので、開く前から止める。先読みは、移動の要求に数えない。
     await page.route(
       (url) => url.pathname === USERS.path,
       async (route) => {
-        arrival.resolve();
+        if (route.request().headers()["next-router-prefetch"] === undefined) arrival.resolve();
         await gate.promise;
         await route.continue();
       },
     );
+    const held = await sendAndHold(page);
     const before = await recordOf(page);
 
     await page.evaluate(([method, path]) => Reflect.get(window, "next").router[method](path), [

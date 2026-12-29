@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { Activity, type ReactNode, StrictMode, useLayoutEffect, useState } from "react";
+import { Activity, type ReactNode, StrictMode, use, useLayoutEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "./alert-dialog/alert-dialog";
+import { Dialog, DialogContent, DialogTitle } from "./dialog/dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "./drawer/drawer";
 import { overlayHistoryStore } from "./overlay-history-store";
+import { Sheet, SheetContent, SheetTitle } from "./sheet/sheet";
 import { OverlayDepth, type OverlayHistoryOptions, useOverlayHistory } from "./use-overlay-history";
 
 const ON_TOP = { overlayHistory: { pair: expect.any(String), step: 1 } };
@@ -43,6 +47,10 @@ function Nested({
       {children}
     </OverlayDepth>
   );
+}
+
+function Depth() {
+  return <p>深さ {use(OverlayDepth)}</p>;
 }
 
 function Owner({ failures }: { failures: number }) {
@@ -168,6 +176,29 @@ describe("useOverlayHistory", () => {
     expect(screen.getByText("外側")).toBeInTheDocument();
   });
 
+  it.each([
+    { name: "Dialog", Root: Dialog, Content: DialogContent, Title: DialogTitle },
+    { name: "Sheet", Root: Sheet, Content: SheetContent, Title: SheetTitle },
+    { name: "Drawer", Root: Drawer, Content: DrawerContent, Title: DrawerTitle },
+    {
+      name: "AlertDialog",
+      Root: AlertDialog,
+      Content: AlertDialogContent,
+      Title: AlertDialogTitle,
+    },
+  ])("$name は、中に置く面へ 1 つ深い深さを渡す", ({ Root, Content, Title }) => {
+    render(
+      <Root defaultOpen>
+        <Content aria-describedby={undefined}>
+          <Title>外側</Title>
+          <Depth />
+        </Content>
+      </Root>,
+    );
+
+    expect(screen.getByText("深さ 1")).toBeInTheDocument();
+  });
+
   it("effect が 2 度走っても、積むのは 1 件で、戻る操作で閉じる", async () => {
     const pushState = vi.spyOn(window.history, "pushState");
     render(<Nested defaultOpen name="面" />, { wrapper: StrictMode });
@@ -253,6 +284,27 @@ describe("useOverlayHistory", () => {
       expect(screen.getByText("面")).toBeVisible();
     },
   );
+
+  it("離れて閉じても持ち主が値を下ろさなければ、画面へ戻ると開いていて、戻る操作も届く", async () => {
+    const onOpenChange = vi.fn();
+    const tree = (path: string) => (
+      <Screens path={path}>
+        <Nested name="面" onOpenChange={onOpenChange} open />
+      </Screens>
+    );
+    const { rerender } = render(tree("/base"));
+    await opened();
+    rerender(tree("/moved"));
+    await act(async () => {});
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, true);
+
+    rerender(tree("/base"));
+    await act(async () => {});
+    expect(screen.getByText("面")).toBeVisible();
+
+    window.history.back();
+    await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
+  });
 
   it("持ち主が開き直さなければ、戻っても閉じている", async () => {
     const { rerender } = render(at("/base", 0));

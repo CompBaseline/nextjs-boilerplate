@@ -137,12 +137,14 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     await travel(page, 1, BULK_ISSUE_SCREEN.path);
     await expect(failure(page)).toBeVisible();
 
+    const before = await backend.report();
     await backend.plan({});
     await confirmation(page).getByRole("button", { name: "全員へ発行する", exact: true }).click();
     await expect(visibleText(page, BULK_ISSUE_SCREEN.succeeded)).toBeVisible();
 
     const { completed, sent } = await backend.report();
     expect(completed).toHaveLength(1);
+    expect(sent).toHaveLength(before.sent.length + 1);
     expect(new Set(sent.map((submission) => JSON.stringify(submission))).size).toBe(1);
   });
 
