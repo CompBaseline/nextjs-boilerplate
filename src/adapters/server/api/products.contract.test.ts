@@ -16,6 +16,7 @@ vi.mock("../auth/session", async () => {
 
 import { toProductId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import {
   discontinueProduct,
   getProduct,
@@ -171,6 +172,7 @@ describe("discontinueProduct", () => {
       toProductId("0195f0c2-0000-7000-8000-000000000001"),
       { couponDiscountRate: "0.10", couponValidityDays: 30 },
       "idempotency-key",
+      ignoreAttempts,
     );
 
     expect(Object.keys(result).sort()).toEqual([

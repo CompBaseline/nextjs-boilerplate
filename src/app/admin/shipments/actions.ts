@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { deliverPurchase, shipPurchase } from "@/adapters/server/api/purchases";
+import type { AttemptObserver } from "@/adapters/server/http/request";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { ADMIN_SHIPMENT_QUEUE_PATH } from "@/features/admin/paths";
@@ -21,6 +23,7 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { carryOpenSubmissions, type SubmissionAnswer } from "@/model/open-submission";
 import { readViewerField, type ScreenViewer } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
@@ -40,6 +43,8 @@ function readPurchaseCodes(formData: FormData): readonly string[] {
 type ShipmentProgress = {
   readonly shipped: number;
   readonly refused: number;
+  /** 扱った注文ごとの結論。送る前に止まって打ち切った注文も含む。 */
+  readonly answers: readonly SubmissionAnswer[];
   /** 打ち切った理由。最後まで送れば null。 */
   readonly abort: { readonly error: unknown } | null;
 };
@@ -57,7 +62,7 @@ type ShipmentProgress = {
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCodes - 順に発送する購入コード。
- * @returns 通った件数・拒まれた件数、および打ち切った理由（最後まで送れば null）。
+ * @returns 通った件数・拒まれた件数・注文ごとの送信の結論、および打ち切った理由（最後まで送れば null）。
  */
 async function shipEach(
   viewer: ScreenViewer,
@@ -65,21 +70,30 @@ async function shipEach(
 ): Promise<ShipmentProgress> {
   let shipped = 0;
   let refused = 0;
+  const answers: SubmissionAnswer[] = [];
 
   for (const purchaseCode of purchaseCodes) {
+    const submission = createSubmissionTally();
+
     try {
-      await shipPurchase(viewer, purchaseCode);
+      await shipPurchase(viewer, purchaseCode, submission.onAttempt);
       shipped += 1;
     } catch (error) {
+      unstable_rethrow(error);
+
       if (findAppError(error)?.kind !== ErrorKind.CONFLICT) {
-        return { shipped, refused, abort: { error } };
+        answers.push({ target: purchaseCode, conclusion: submission.conclusion });
+
+        return { shipped, refused, answers, abort: { error } };
       }
 
       refused += 1;
     }
+
+    answers.push({ target: purchaseCode, conclusion: submission.conclusion });
   }
 
-  return { shipped, refused, abort: null };
+  return { shipped, refused, answers, abort: null };
 }
 
 /**
@@ -88,19 +102,35 @@ async function shipEach(
  * @remarks
  * 1 件ずつの発送も、組をまとめた発送も、同じ送信で受けます（{@link SHIPMENT_FORM_NAMES}）。
  *
- * 1 件も通らなかったときだけ失敗にします。1 件でも通れば、途中で打ち切ったときも一覧を
- * 取り直させます（`docs/spec/route/admin/shipments/page.function.md#refetch-if-even-one-went-through`）。
+ * 1 件も通らなかったときと、途中で打ち切ったときに失敗にします。1 件でも通っていれば、どちらでも
+ * 一覧を取り直させます（`docs/spec/route/admin/shipments/page.function.md#refetch-if-even-one-went-through`）。
  *
  * 主体の断言が要る action なので、この層に置きます（[同層の README](../../README.md)）。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 発送する購入の識別子群を積んだ送信内容。
  * @returns 発送結果を表す action state。
  */
 export async function shipPurchasesAction(
-  _previous: ShipmentState,
+  previous: ShipmentState,
   formData: FormData,
 ): Promise<ShipmentState> {
+  const { state, answers } = await shipAll(formData);
+  const handledCodes = answers.flatMap(({ target }) => (target === null ? [] : [target]));
+
+  return carryOpenSubmissions(previous, { ...state, handledCodes }, formData, answers);
+}
+
+/**
+ * 送信内容を確かめ、注文を順に発送する。
+ *
+ * @param formData - 送信内容
+ * @returns 発送の結果と、扱った注文ごとの結論
+ */
+async function shipAll(formData: FormData): Promise<{
+  readonly state: ShipmentState;
+  readonly answers: readonly SubmissionAnswer[];
+}> {
   const viewer = readViewerField(formData);
 
   try {
@@ -108,16 +138,19 @@ export async function shipPurchasesAction(
   } catch (error) {
     unstable_rethrow(error);
 
-    return actionStateFromError(error);
+    return { state: actionStateFromError(error), answers: [] };
   }
 
   const purchaseCodes = readPurchaseCodes(formData);
 
   if (purchaseCodes.length === 0) {
-    return failedActionState({ formError: SHIPMENT_TARGET_LOST_MESSAGE });
+    return {
+      state: failedActionState({ formError: SHIPMENT_TARGET_LOST_MESSAGE }),
+      answers: [],
+    };
   }
 
-  const { shipped, refused, abort } = await shipEach(viewer, purchaseCodes);
+  const { shipped, refused, answers, abort } = await shipEach(viewer, purchaseCodes);
 
   if (shipped > 0) {
     refresh();
@@ -126,14 +159,17 @@ export async function shipPurchasesAction(
   if (abort !== null) {
     if (isUnauthenticated(abort.error)) redirect(loginPath(ADMIN_SHIPMENT_QUEUE_PATH));
 
-    return actionStateFromError(abort.error);
+    return { state: actionStateFromError(abort.error), answers };
   }
 
   if (shipped === 0) {
-    return failedActionState({ formError: SHIPMENT_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
+    return {
+      state: failedActionState({ formError: SHIPMENT_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+      answers,
+    };
   }
 
-  return succeededActionState({ shipped, refused });
+  return { state: succeededActionState({ shipped, refused }), answers };
 }
 
 /**
@@ -146,14 +182,31 @@ export async function shipPurchasesAction(
  *
  * 置き場の判断は {@link shipPurchasesAction} と同じです。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
+ * @param previous - 直前の action state。
  * @param formData - 配達を確認する購入コードを積んだ送信内容。
  * @returns 配達確認の結果を表す action state。
  */
 export async function deliverPurchaseAction(
-  _previous: DeliveryState,
+  previous: DeliveryState,
   formData: FormData,
 ): Promise<DeliveryState> {
+  const [purchaseCode] = readPurchaseCodes(formData);
+  const submission = createSubmissionTally();
+  const state = await deliver(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, { ...state, purchaseCode }, formData, [
+    { target: purchaseCode ?? null, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容を確かめ、注文を配達済みにする。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 配達の確認の結果
+ */
+async function deliver(formData: FormData, onAttempt: AttemptObserver): Promise<DeliveryState> {
   const viewer = readViewerField(formData);
 
   try {
@@ -171,8 +224,10 @@ export async function deliverPurchaseAction(
   }
 
   try {
-    await deliverPurchase(viewer, purchaseCode);
+    await deliverPurchase(viewer, purchaseCode, onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_SHIPMENT_QUEUE_PATH));
 
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {

@@ -21,7 +21,9 @@ vi.mock("../../actions", () => ({
   removeCartItemAction: serverAction("remove"),
 }));
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import type { CartActionState } from "../../actions";
 import { CART_ROW_OPERATION, useCartRowOperation } from "../../row-operation";
@@ -32,11 +34,15 @@ const REASON = "ログインしている人が変わりました。";
 const REFUSED: CartActionState = { ...failedActionState({ formError: REASON }), productId: "p-1" };
 
 function Row({ productId }: { productId: string }) {
-  const [state] = useCartRowOperation(CART_ROW_OPERATION.setQuantity, productId);
+  const [state, , isOutcomeOpen] = useCartRowOperation(CART_ROW_OPERATION.setQuantity, productId);
 
   return (
     <section aria-label={productId}>
-      <CartActionError state={state} title={CART_ROW_OPERATION.setQuantity.failureTitle} />
+      <CartActionError
+        isOutcomeOpen={isOutcomeOpen}
+        state={state}
+        title={CART_ROW_OPERATION.setQuantity.failureTitle}
+      />
     </section>
   );
 }
@@ -88,6 +94,19 @@ describe("CartMissingRowError", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("操作した行が無く、その結果が分からないなら、できなかったとは言い切らない", () => {
+    render(
+      <CartMissingRowError
+        presentProductIds={[]}
+        state={withOpenSubmission(REFUSED, "p-1")}
+        title="削除できませんでした"
+      />,
+      { wrapper: ScreenPersonBoundary },
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(`結果を確認できませんでした${REASON}`);
   });
 });
 

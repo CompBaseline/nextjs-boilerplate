@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { VIEWER_FIELD } from "@/model/viewer";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
@@ -115,6 +116,44 @@ describe("CartRemovalNotice", () => {
 
     expect(await screen.findByText("カートに戻せませんでした")).toBeVisible();
     expect(screen.getByText("現在サービスを利用できません。")).toBeVisible();
+  });
+
+  it("取り除いた人の結果の分からない送信が残っていれば、戻せなかったとは言い切らない", async () => {
+    setCartItemQuantityAction.mockResolvedValue(
+      withOpenSubmission(failedActionState({ formError: "応答がありません。" }), "p-1", "person-1"),
+    );
+
+    render(<CartRemovalNotice removed={{ ...EARPHONE, viewer: "person-1" }} />);
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByText("カートに戻せませんでした")).not.toBeInTheDocument();
+  });
+
+  it("続けて戻した 2 回の結果がまとめて届いても、1 回目の履歴を次の送信へ渡す", async () => {
+    const opened = withOpenSubmission(
+      failedActionState({ formError: "応答がありません。" }),
+      "p-1",
+      "person-1",
+    );
+    let settle: (() => void) | undefined;
+    setCartItemQuantityAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = () => resolve(opened);
+      }),
+    );
+    setCartItemQuantityAction.mockImplementationOnce((previous) =>
+      Promise.resolve({ ...previous, ...failedActionState({ formError: "在庫がありません。" }) }),
+    );
+
+    render(<CartRemovalNotice removed={{ ...EARPHONE, viewer: "person-1" }} />);
+    await userEvent.click(screen.getByRole("button"));
+    await userEvent.click(screen.getByRole("button"));
+    await act(async () => settle?.());
+
+    expect(await screen.findByText("在庫がありません。")).toBeVisible();
+    expect(setCartItemQuantityAction.mock.calls[1]?.[0]).toBe(opened);
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 });
 

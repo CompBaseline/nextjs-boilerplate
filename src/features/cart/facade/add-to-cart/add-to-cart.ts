@@ -1,16 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 
 import { addToMyCart } from "@/adapters/server/api/cart";
+import {
+  createSubmissionTally,
+  type SubmissionTally,
+} from "@/adapters/server/http/submission-tally";
 import {
   type ActionState,
   actionStateFromError,
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
-import { toProductId } from "@/model/product/product";
+import { askToCheckFirst, carryOpenSubmissions } from "@/model/open-submission";
 import { readViewerField } from "@/model/viewer";
+
+import { readProductId } from "../../parse-cart-form";
+import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "./form-state";
 
 /** 送信された内容を解けなかったときの文言。 */
 const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画面を読み込み直してください。";
@@ -23,30 +31,64 @@ const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画�
  *
  * 在庫を超えても拒みません。買えるかどうかはバックエンドが明細の事情として返します。
  *
- * @param _previous - `useActionState` が渡す直前の結果。ここでは使いません。
+ * @param previous - `useActionState` が渡す直前の結果。
  * @param formData - `productId` と、画面を開いた人の値を含む送信内容。
  * @returns 受け付けた・拒んだ・失敗したのいずれかの結果。
  */
 export async function addToCartAction(
-  _previous: ActionState<void>,
+  previous: AddToCartState,
   formData: FormData,
-): Promise<ActionState<void>> {
-  const raw = formData.get("productId");
+): Promise<AddToCartState> {
+  const submission = createSubmissionTally();
+  const state = await addToCart(formData, submission);
+  const target = readProductId(formData);
+  const carried = carryOpenSubmissions(previous, state, formData, [
+    { target, conclusion: submission.conclusion },
+  ]);
 
-  if (typeof raw !== "string" || raw === "") {
+  return askToCheckFirst(carried, formData, target, ADD_TO_CART_OPEN_MESSAGE);
+}
+
+/**
+ * 送信内容を確かめ、商品をカートへ入れる。
+ *
+ * @remarks
+ * 入ったか分からないときも、外枠の明細を読み直します。古い明細を見て、入っていないと読まれるのを
+ * 防ぐためです。
+ *
+ * @param formData - 送信内容
+ * @param submission - この送信の集計
+ * @returns 操作の結果
+ */
+async function addToCart(
+  formData: FormData,
+  submission: SubmissionTally,
+): Promise<ActionState<void>> {
+  const productId = readProductId(formData);
+
+  if (productId === null) {
     return failedActionState({ formError: MALFORMED_MESSAGE });
   }
 
-  const productId = toProductId(raw);
-
   try {
-    await addToMyCart(readViewerField(formData), productId);
+    await addToMyCart(readViewerField(formData), productId, submission.onAttempt);
   } catch (error) {
-    return actionStateFromError(error);
+    unstable_rethrow(error);
+
+    if (submission.conclusion !== "open") return actionStateFromError(error);
+
+    revalidateCart();
+
+    return actionStateFromError(error, ADD_TO_CART_OPEN_MESSAGE);
   }
 
-  // eslint-disable-next-line project-rules/no-app-wide-revalidate -- 明細は外枠に出る
-  revalidatePath("/", "layout");
+  revalidateCart();
 
   return succeededActionState(undefined);
+}
+
+/** 外枠に出ている明細を、次の描画で読み直させる。 */
+function revalidateCart(): void {
+  // eslint-disable-next-line project-rules/no-app-wide-revalidate -- 明細は外枠に出る
+  revalidatePath("/", "layout");
 }

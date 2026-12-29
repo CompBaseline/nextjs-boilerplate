@@ -29,6 +29,7 @@ vi.mock("../submission-record/record-cookie", async () => {
 import { toCouponId } from "@/model/coupon/coupon";
 import { toProductId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { ignoreAttempts } from "../http/submission-tally.fixture";
 import { recordedSend } from "../submission-record/recorded-send.fixture";
 import {
   cancelMyPurchase,
@@ -746,34 +747,50 @@ describe("shipPurchase", () => {
       shippedAt: "2026-08-18T01:30:00.000Z",
     });
 
-    await shipPurchase(SCREEN_PERSON, wireTransitioned.code);
+    await shipPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/ship`);
     expect(requests[0]?.method).toBe("PATCH");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", `${PURCHASE_URL}/ship`, {
+      ...wireTransitioned,
+      status: { id: "0195f0c2-0000-7000-8000-0000000000d3", code: 8, name: "発送済み" },
+      canceledAt: undefined,
+      shippedAt: "2026-08-18T01:30:00.000Z",
+    });
+
+    await shipPurchase(SCREEN_PERSON, wireTransitioned.code, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/ship`, 409);
 
-    expect(await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.CONFLICT,
-    );
+    expect(
+      await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.CONFLICT);
   });
 
   it("役割が足りない要求を、権限なしとして返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/ship`, 403);
 
-    expect(await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.PERMISSION_DENIED,
-    );
+    expect(
+      await kindOf(() => shipPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.PERMISSION_DENIED);
   });
 
   it("失敗しても送り直さず、冪等キーも載せない", async () => {
     const fresh = await loadWithFreshClient();
     const requests = serveStatus("patch", `${PURCHASE_URL}/ship`, 503);
 
-    await expect(fresh.shipPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+    await expect(
+      fresh.shipPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts),
+    ).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
@@ -877,34 +894,51 @@ describe("deliverPurchase", () => {
       deliveredAt: "2026-08-20T01:30:00.000Z",
     });
 
-    await deliverPurchase(SCREEN_PERSON, wireTransitioned.code);
+    await deliverPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/deliver`);
     expect(requests[0]?.method).toBe("PATCH");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", `${PURCHASE_URL}/deliver`, {
+      ...wireTransitioned,
+      status: { id: "0195f0c2-0000-7000-8000-0000000000d4", code: 9, name: "配達済み" },
+      canceledAt: undefined,
+      shippedAt: "2026-08-18T01:30:00.000Z",
+      deliveredAt: "2026-08-20T01:30:00.000Z",
+    });
+
+    await deliverPurchase(SCREEN_PERSON, wireTransitioned.code, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/deliver`, 409);
 
-    expect(await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.CONFLICT,
-    );
+    expect(
+      await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.CONFLICT);
   });
 
   it("役割が足りない要求を、権限なしとして返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/deliver`, 403);
 
-    expect(await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.PERMISSION_DENIED,
-    );
+    expect(
+      await kindOf(() => deliverPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.PERMISSION_DENIED);
   });
 
   it("失敗しても送り直さず、冪等キーも載せない", async () => {
     const fresh = await loadWithFreshClient();
     const requests = serveStatus("patch", `${PURCHASE_URL}/deliver`, 503);
 
-    await expect(fresh.deliverPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+    await expect(
+      fresh.deliverPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts),
+    ).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();

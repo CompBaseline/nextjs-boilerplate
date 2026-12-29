@@ -28,22 +28,24 @@ const meta = {
       },
     },
   },
-  args: { state: UNAVAILABLE, title: "数量を変更できませんでした" },
+  args: { isOutcomeOpen: false, state: UNAVAILABLE, title: "数量を変更できませんでした" },
   decorators: [(Story) => <div className="max-w-md">{Story()}</div>],
 } satisfies Meta<typeof CartActionError>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** 一時的に受け付けられなかった状態。 */
-export const Unavailable: Story = {};
+/** 応答が返らず、通ったか分からない状態。見出しは失敗と言い切らない。 */
+export const Unavailable: Story = {
+  args: { isOutcomeOpen: true },
+};
 
 /** 在庫の都合で通らなかった状態。見出しは操作ごとに呼び出し元が渡す。 */
 export const Conflicted: Story = {
   args: { state: CONFLICT, title: "数量を変更できませんでした" },
 };
 
-/** 取り除く操作が通らなかった状態。 */
+/** 取り除く操作を送れなかった状態。 */
 export const RemoveFailed: Story = {
   args: { title: "商品を取り除けませんでした" },
 };

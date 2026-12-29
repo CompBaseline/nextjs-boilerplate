@@ -11,10 +11,12 @@ import {
   TabsClientTrigger,
 } from "@/components/design-system/navigation/tabs-client/tabs-client";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import type { Product } from "@/model/product/product";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { adminProductEditPath } from "../../paths";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { PRODUCT_FORM_NAMES } from "../form-names";
@@ -82,6 +84,7 @@ export function AdminProductEditView({
   updateAction,
   uploadAction,
 }: AdminProductEditViewProps) {
+  const viewer = useViewerValue();
   const idPrefix = useId();
   const [state, dispatch, pending] = useActionState<ProductFormState, FormData>(
     updateAction,
@@ -138,7 +141,10 @@ export function AdminProductEditView({
         dismissed={dismissed}
         idPrefix={idPrefix}
         state={state}
-        title="更新できませんでした"
+        title={submissionFailureTitle(
+          hasOpenSubmission(state, viewer, product.id),
+          "更新できませんでした",
+        )}
       >
         {conflicted ? (
           <Button asChild size="sm" variant="outline">

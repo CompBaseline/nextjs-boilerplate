@@ -1,7 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { userEvent, within } from "storybook/test";
+import { mocked, userEvent, within } from "storybook/test";
+
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import { PREFECTURES, PROFILE } from "../../../account.fixture";
+import { updateProfileAction } from "../../../actions";
+import { PROFILE_TARGET } from "../../../form-state";
 import { ProfileForm } from "./profile-form";
 
 /**
@@ -141,6 +148,32 @@ export const AddressCompletedToTown: Story = {
 export const AddressNotFound: Story = {
   args: { prefectures: PREFECTURES, profile: { ...PROFILE, postalCode: "999-9999" } },
   play: searchAddress,
+};
+
+/**
+ * 応答が返らず、保存されたか分からない状態。見出しは失敗と言い切らず、入力した内容は残る。
+ */
+export const OutcomeOpen: Story = {
+  args: { prefectures: PREFECTURES, profile: PROFILE },
+  beforeEach: () => {
+    mocked(updateProfileAction).mockResolvedValue(
+      withOpenSubmission(
+        failedActionState({
+          formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+        PROFILE_TARGET,
+        "",
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "保存する" }));
+    await canvas.findByText("結果を確認できませんでした");
+    canvas.getByRole("button", { name: "保存する" }).focus();
+  },
 };
 
 /** タブレット幅。横並びにしていた組が縦へ落ちる境界を見る。 */

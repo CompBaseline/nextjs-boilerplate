@@ -1,0 +1,21 @@
+import type { AttemptReport } from "./request";
+
+/** 要求の行方を使わない呼び出しに渡す。 */
+export function ignoreAttempts(): void {}
+
+/**
+ * 書き込みの関数の代わりを作る。最後の引数へ、要求の行方を伝える。
+ *
+ * @typeParam T - 成功したときに返す値
+ * @param outcome - 返す値。`Error` なら投げる
+ * @param reports - 伝える行方
+ * @returns 書き込みの関数の代わり
+ */
+export function attempting<T>(outcome: T | Error, ...reports: readonly AttemptReport[]) {
+  return (...received: readonly unknown[]): Promise<T> => {
+    const observe = received.at(-1);
+    if (typeof observe === "function") for (const report of reports) observe(report);
+
+    return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
+  };
+}

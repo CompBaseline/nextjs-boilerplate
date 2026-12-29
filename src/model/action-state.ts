@@ -95,8 +95,9 @@ export function failedActionState<T, TField extends string = string>(
  * 投げられたエラーを失敗の状態へ写す。
  *
  * @remarks
- * 文言は `errors` カタログが分類ごとに持つものを使い、ここでは書きません。Server Action の
- * 数だけ同じ失敗に別の文言が付くのを避けるためです。
+ * 文言は、渡されなければ `errors` カタログが分類ごとに持つものを使います。Server Action の
+ * 数だけ同じ失敗に別の文言が付くのを避けるため、渡すのは、その操作でしか言えないことがあるときだけに
+ * します。
  *
  * 分類の付いていないエラーは `internal` として扱います。文言を付けずに返すと、画面には
  * 「失敗したが理由の表示は無い」状態が出ます。原因の詳細は外へ出せませんが、失敗したことは
@@ -105,13 +106,29 @@ export function failedActionState<T, TField extends string = string>(
  * @typeParam T - 成功時に画面へ返す値
  * @typeParam TField - 項目エラーのキーになり得る項目名
  * @param error - 投げられた値
- * @returns カタログの文言を載せた失敗の状態
+ * @param formError - カタログの文言の代わりに載せる文言
+ * @returns 文言と分類を載せた失敗の状態
  */
 export function actionStateFromError<T, TField extends string = string>(
   error: unknown,
+  formError?: string,
 ): ActionState<T, TField> {
   const kind = findAppError(error)?.kind ?? ErrorKind.INTERNAL;
   const meta = resolveErrorMeta(error) ?? getDefaultErrorMeta(ErrorKind.INTERNAL);
 
-  return failedActionState({ formError: meta.message, kind });
+  return failedActionState({ formError: formError ?? meta.message, kind });
+}
+
+/**
+ * 失敗の状態から、分類だけを外す。
+ *
+ * @typeParam T - 成功時に画面へ返す値
+ * @typeParam TField - 項目エラーのキーになり得る項目名
+ * @param state - 外す前の状態
+ * @returns 分類を持たない失敗の状態。失敗でなければ `state` のまま
+ */
+export function withoutFailureKind<T, TField extends string = string>(
+  state: ActionState<T, TField>,
+): ActionState<T, TField> {
+  return state.status === "error" ? { ...state, kind: undefined } : state;
 }

@@ -5,8 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { toUserId } from "@/model/user/user";
 
 import type { WithdrawUserState } from "../../form-state";
@@ -198,5 +200,36 @@ describe("WithdrawableUserList", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it.each([
+    { name: "この利用者の", opened: ROW.id, title: "山田 太郎 の退会の結果を確認できませんでした" },
+    { name: "別の利用者の", opened: OTHER.id, title: "山田 太郎 を退会させられませんでした" },
+  ])("$name結果の分からない退会が残っていれば、見出しは「$title」", async ({ opened, title }) => {
+    const answer: WithdrawUserState = {
+      ...withOpenSubmission(failedActionState({ formError: "応答がありません。" }), opened),
+      target: { id: ROW.id, name: ROW.name },
+    };
+    const withdrawAction = () => Promise.resolve(answer);
+    render(<WithdrawableUserList items={[ROW]} withdrawAction={withdrawAction} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await confirmWithdraw();
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it("対象の読めない失敗では、呼び名の無い見出しを出す", async () => {
+    renderList(() =>
+      Promise.resolve({
+        ...failedActionState({ formError: "開き直してください。" }),
+        target: null,
+      }),
+    );
+
+    await confirmWithdraw();
+
+    expect(await screen.findByText("退会させられませんでした")).toBeInTheDocument();
   });
 });

@@ -365,6 +365,27 @@ describe("OnboardingView", () => {
     expect(screen.getByRole("button", { name: "入力を修正してやり直す" })).toBeEnabled();
   });
 
+  it("送る前に止まった登録のあとは、戻って直した内容を同じ鍵で送る", async () => {
+    const user = userEvent.setup();
+
+    registerAction.mockResolvedValueOnce(failedActionState({ formError: "送れませんでした。" }));
+    renderView();
+    await goToConfirm(user);
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await screen.findByText("送れませんでした。");
+    await user.click(screen.getByRole("button", { name: "戻る" }));
+    await user.type(screen.getByLabelText("丁目・番地"), "101");
+    await goNext(user, "確認へ進む");
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
+
+    const [first, second]: FormData[] = registerAction.mock.calls.map(([, sent]) => sent);
+
+    expect(first?.get(IDEMPOTENCY_KEY_FIELD)).toMatch(UUID);
+    expect(second?.get(IDEMPOTENCY_KEY_FIELD)).toBe(first?.get(IDEMPOTENCY_KEY_FIELD));
+    expect(second?.get("street")).toBe(`${PROFILE.street}101`);
+  });
+
   it("結果が定まらない失敗の送り直しが分類の無い失敗になっても、段を止めたまま、同じ鍵と内容で送る", async () => {
     const user = userEvent.setup();
 
