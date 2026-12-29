@@ -4,7 +4,12 @@ import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
-import { serveJson, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
+import {
+  serveJson,
+  serveNoResponseOnce,
+  serveStatus,
+  serveWrite,
+} from "../../../../vitest.setup.msw";
 
 const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
   getAccessToken: vi.fn(async (): Promise<string | null> => null),
@@ -53,6 +58,15 @@ const wireHistory = {
   nextAfterSequence: null,
   streamCursor: 3,
 };
+
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  getAccessToken.mockResolvedValue(TOKEN);
+
+  return import("./inquiries");
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -182,6 +196,19 @@ describe("postMyInquiryMessage", () => {
       ),
     ).resolves.toBe(ErrorKind.VALIDATION);
   });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", MY_MESSAGES_URL, { message: wireMessage });
+    const lost = serveNoResponseOnce("post", MY_MESSAGES_URL);
+
+    await fresh.postMyInquiryMessage(SCREEN_PERSON, "本文", "key-1");
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("key-1");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("key-1");
+  });
 });
 
 describe("listInquiries", () => {
@@ -278,5 +305,19 @@ describe("postInquiryReply", () => {
     await postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2");
 
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("key-2");
+  });
+
+  // ----- 異常系 -----
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", DETAIL_MESSAGES_URL, { message: wireMessage });
+    const lost = serveNoResponseOnce("post", DETAIL_MESSAGES_URL);
+
+    await fresh.postInquiryReply(SCREEN_PERSON, INQUIRY_ID, "回答", "key-2");
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe("key-2");
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe("key-2");
   });
 });

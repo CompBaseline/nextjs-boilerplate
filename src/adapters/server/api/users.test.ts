@@ -3,7 +3,12 @@ import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { toUserId } from "@/model/user/user";
-import { serveJson, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
+import {
+  serveJson,
+  serveNoResponseOnce,
+  serveStatus,
+  serveWrite,
+} from "../../../../vitest.setup.msw";
 import { getUsersQueryPerPageMax } from "../../gen/api/endpoints.zod";
 
 const {
@@ -130,6 +135,16 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
   }
 
   return undefined;
+}
+
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  browserAttemptContext.mockResolvedValue(null);
+  getRegistrationAccessToken.mockResolvedValue("registration-token");
+
+  return import("./users");
 }
 
 beforeEach(() => {
@@ -555,6 +570,19 @@ describe("registerUser", () => {
     serveStatus("post", USERS_URL, 409);
 
     expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
+  });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", USERS_URL, wireUser);
+    const lost = serveNoResponseOnce("post", USERS_URL);
+
+    await fresh.registerUser(profile, IDEMPOTENCY_KEY);
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe(IDEMPOTENCY_KEY);
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe(IDEMPOTENCY_KEY);
   });
 });
 

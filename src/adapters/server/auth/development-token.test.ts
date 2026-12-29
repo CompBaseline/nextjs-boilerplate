@@ -193,4 +193,16 @@ describe("issueDevelopmentAccessToken", () => {
       await kindOf(() => issueDevelopmentAccessToken({ subject: "user-john-doe", issuer })),
     ).toBe(ErrorKind.INTERNAL);
   });
+
+  it("トークンの要求が失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fetchImpl = stubFetch(respond({ error: "unavailable" }, 503));
+
+    await expect(
+      issueDevelopmentAccessToken({ subject: "user-john-doe", issuer }),
+    ).rejects.toThrow();
+
+    const sent = fetchImpl.mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(sent).toHaveLength(1);
+    expect(new Headers(sent[0]?.[1]?.headers).get("Idempotency-Key")).toBeNull();
+  });
 });

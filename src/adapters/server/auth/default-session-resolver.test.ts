@@ -759,6 +759,27 @@ describe("createDefaultSessionResolver", () => {
     });
   });
 
+  it("認可コードの交換が失敗しても送り直さず、冪等キーも載せない", async () => {
+    const idp = createIdp({ value: "", challenge: "" }, 3600);
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) =>
+      init?.method === "POST" ? json({ error: "unavailable" }, 503) : idp(input, init),
+    );
+    const resolver = createResolver(fetchImpl);
+    const { transaction } = await resolver.startAuthorization("/");
+
+    await expect(
+      resolver.completeAuthorization({
+        code: "authorization-code",
+        state: transaction.state,
+        transaction,
+      }),
+    ).rejects.toThrow();
+
+    const sent = fetchImpl.mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(sent).toHaveLength(1);
+    expect(new Headers(sent[0]?.[1]?.headers).get("Idempotency-Key")).toBeNull();
+  });
+
   it("別の秘密値で封緘された cookie を復元しない", async () => {
     const { resolver, fetchImpl, complete } = await startSignIn();
     const sealed = await resolver.seal(await complete());
