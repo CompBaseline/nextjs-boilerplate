@@ -28,7 +28,10 @@ not blocked. However, **when another shell re-reads the quoted text as a command
 `bash -lc` / `eval` / `su -c` / `runuser -c`, and the remaining arguments passed to `ssh <host>` / `watch`
 (the far shell reads the line after this side has removed one layer of quoting). A line whose quoting cannot be fully read (an unclosed
 quote, `$'…'`, command substitution inside double quotes) is split including its quotes, erring on the side of blocking too much. When writing a dangerous
-spelling as prose in such a line, put it in a heredoc (the body is dropped before splitting).
+spelling as prose in such a line, put it in a heredoc with a quoted delimiter (`<<'EOF'`); its body is dropped before splitting
+when the delimiter ends the line. When something follows the delimiter on that line, its body stays in the verdict.
+The body also stays in the verdict when the line that opens the heredoc names a command that reads it as a command line (a shell, `ssh`, `su` / `runuser`, `eval`, `source`, a `sudo` login shell). With an unquoted
+delimiter, everything from the first command substitution in the body onward also stays, so that a substitution the shell runs is not missed.
 
 It reads only shell grammar, and does not split quoted text passed to another language, such as `python -c` / `node -e`.
 Whether that language calls a shell from inside cannot be told from the shape; what closes that path is AGENTS.md's rule that
