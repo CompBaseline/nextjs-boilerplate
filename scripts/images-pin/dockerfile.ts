@@ -78,7 +78,7 @@ const OTHER_INSTRUCTION =
 /** `FROM` の直後に置ける、platform の指定。後ろの空白を含む。 */
 const PLATFORM = /--platform=[\w./${}-]+[ \t]+/;
 
-/** `FROM` が指すものに使える文字。参照として読めるかは {@link TAGGED} が決める。 */
+/** `FROM` が指すものに使える文字。通すかは {@link fromProblem} が決める。 */
 const REFERENCE = /[\w./:@-]+/;
 
 /** `FROM` の後ろに置ける、段の名前の宣言。 */
@@ -126,6 +126,7 @@ const COMPLEX_EXPANSION = /\$\{(?![A-Za-z_]\w*\})/;
  * @remarks
  * 固定の書き換えと、`FROM` を通すかの判定が共用します。片方だけが読める行を作らないためです。`m` を
  * 使わず `\n` だけを行の境にするのも、判定と揃えるためです。`m` は U+2028 や単独の CR も境に数えます。
+ * 行末では、`\n` か入力の終わりの直前にある CR を 1 つだけ許します。
  *
  * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
  */

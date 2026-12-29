@@ -29,11 +29,13 @@ describe("dockerfileFromPattern", () => {
     ["タブの区切り", "FROM\t", "alpine:3.24", "\tAS\tbase"],
     ["行末の空白", "FROM ", "alpine:3.24", " \t"],
     ["変数の platform", `FROM --platform=${expand("A_1")}\t `, "alpine:3.24", ""],
-    ["記号を含む段の名前", "from  ", "localhost:5000/a_b/c-d:1.0", " as a.b_c-1 "],
+    ["小文字の命令と 2 つの空白", "from  ", "alpine:3.24", ""],
+    ["ポートと記号を含む参照", "FROM ", "localhost:5000/a_b/c-d:1.0", ""],
+    ["記号を含む段の名前", "FROM ", "alpine:3.24", " AS a.b_c-1"],
   ])("%sも、書かれたとおりに割る", (_, prefix, reference, suffix) => {
     const matches = [...`${prefix}${reference}${suffix}`.matchAll(dockerfileFromPattern())];
 
-    expect(matches.map((match) => match.slice(1, 4))).toEqual([[prefix, reference, suffix]]);
+    expect(matches.map((match) => match.slice(1))).toEqual([[prefix, reference, suffix]]);
   });
 
   it("CRLF の行末を参照に含めず、後ろの行も読む", () => {
@@ -52,6 +54,7 @@ describe("dockerfileFromPattern", () => {
   // ----- 異常系 -----
   it.each([
     "xFROM alpine:3.24",
+    "FROM ",
     "FROM --platform= alpine:3.24",
     "FROM --platform=linux/amd64",
     "FROM --other=a alpine:3.24",
