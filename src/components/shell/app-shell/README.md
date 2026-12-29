@@ -10,7 +10,6 @@ Builds the outer frame of user-facing screens. It groups the header, navigation,
 | --- | --- |
 | `AppShell` | Outer frame with header / nav / skip link / `main` / footer. |
 | `AppShellMenu` | Side menu that collapses the header navigation on narrow screens. |
-| `AppShellMenuFallback` | Non-pressable frame that occupies the same space at the same size until `AppShellMenu` arrives. |
 | `AppShellNavLink` | Link that renders one navigation item. Inside the side menu it navigates without pushing history. |
 
 `app-shell.definition.ts` holds the type of one navigation item (`AppShellNavItem`), the `id` of `main`, and the header height.

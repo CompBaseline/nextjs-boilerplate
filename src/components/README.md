@@ -585,6 +585,7 @@ Components whose mount position is decided by the component itself ([Layers](#la
 | [`page-header`](./shell/page-header/README.md) | At the top of a page, shows that page's name, description and main actions |
 | [`toaster`](./shell/toaster/README.md) | Shows the success or failure of a mutation that does not redirect as a temporary notification |
 | [`loading-announcer`](./shell/loading-announcer/README.md) | Tells assistive technology, from one region at the root, that part of the screen is loading and when it has finished |
+| [`overlay-history-bridge`](./shell/overlay-history-bridge/README.md) | Connects the history kept by the surfaces open over the page with the router, from one place at the root. Closes them when the screen changes |
 | [`pull-to-refresh`](./shell/pull-to-refresh/README.md) | Pulls down from the top edge of the screen to refetch the current route. Works only in environments with touch |
 | [`consent-banner`](./shell/consent-banner/README.md) | Keeps asking at the bottom edge, until a choice is made, whether cookies may be used for optional purposes |
 

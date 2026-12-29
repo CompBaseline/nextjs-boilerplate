@@ -14,7 +14,6 @@
 | --- | --- |
 | `AppShell` | header / nav / skip link / `main` / footer を持つ外枠です。 |
 | `AppShellMenu` | 狭い画面で header の導線を畳む side menu です。 |
-| `AppShellMenuFallback` | `AppShellMenu` が届くまで同じ大きさで場所を占める、押せない枠です。 |
 | `AppShellNavLink` | 導線 1 件をレンダリングする link です。side menu の中では履歴を積まずに移ります。 |
 
 `app-shell.definition.ts` は、導線 1 件の型（`AppShellNavItem`）と、`main` の `id` と header の高さを持ちます。

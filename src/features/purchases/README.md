@@ -162,9 +162,8 @@ the person who pressed can take (reloading the screen) differs from other failur
   as chips and clears them together. With only a period, the input itself shows the effective condition,
   and a chip would be nothing but a copy of it. At widths where it sits inside an overlay and the input is not visible, the opening action's text
   shows the effective period
-- **Confirming in the overlay does not close it.** It closes when the confirmed period has reached the list. Firing the close action and the navigation
-  at the same time lets the overlay's undoing of the history entry it pushed for back navigation cancel the navigation that has not arrived yet
-  ([`use-overlay-history`](../../components/design-system/overlay/use-overlay-history.ts)). Both confirming and
+- **Confirming in the overlay does not close it.** It closes when the confirmed period has reached the list. Closing at once
+  would show the list for the previous period, with nothing to say that the new one is on its way. Both confirming and
   the action that resets to all periods replace the entry without pushing history. When the period does not change nothing arrives, so it closes
   on the spot
 - **The purchase display is owned by `facade`.** Purchase completion (`checkout`) shows the same receipt, line items and breakdown.
