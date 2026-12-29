@@ -12,7 +12,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 
-import { useRowActionState } from "./use-row-action-state";
+import { type RowActionReading, useRowActionState } from "./use-row-action-state";
 
 type State = ActionState<{ readonly name: string }>;
 
@@ -30,8 +30,11 @@ function formWith(entries: Record<string, string>): FormData {
   return formData;
 }
 
-function renderRowAction(action: (state: State, formData: FormData) => Promise<State>) {
-  return renderHook(() => useRowActionState<State>(action, IDLE, "rowId"));
+function renderRowAction(
+  action: (state: State, formData: FormData) => Promise<State>,
+  reading: Omit<RowActionReading, "row"> = {},
+) {
+  return renderHook(() => useRowActionState<State>(action, IDLE, { row: "rowId", ...reading }));
 }
 
 async function send(dispatch: (formData: FormData) => void, formData: FormData) {
@@ -45,7 +48,7 @@ describe("useRowActionState", () => {
   it("まだ何も送っていなければ、どの行にも答えていない初めの結果を持つ", () => {
     const { result } = renderRowAction(() => Promise.resolve(IDLE));
 
-    expect(result.current[0]).toMatchObject({ row: null, result: IDLE, outcomeOpen: false });
+    expect(result.current[0][0]).toMatchObject({ row: null, result: IDLE, outcomeOpen: false });
   });
 
   it("送った form が載せていた行とともに、操作の結果を持つ", async () => {
@@ -54,7 +57,7 @@ describe("useRowActionState", () => {
 
     await send(result.current[1], formWith({ rowId: "row-1" }));
 
-    expect(result.current[0]).toMatchObject({
+    expect(result.current[0][0]).toMatchObject({
       row: "row-1",
       result: succeeded,
       outcomeOpen: false,
@@ -78,11 +81,11 @@ describe("useRowActionState", () => {
 
     await send(result.current[1], formWith({ rowId: "row-1" }));
 
-    expect(result.current[0].row).toBe("row-1");
+    expect(result.current[0][0].row).toBe("row-1");
 
     await send(result.current[1], formWith({ rowId: "row-2" }));
 
-    expect(result.current[0].row).toBe("row-2");
+    expect(result.current[0][0].row).toBe("row-2");
   });
 
   // ----- 異常系 -----
@@ -98,10 +101,10 @@ describe("useRowActionState", () => {
       const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
 
       await send(result.current[1], formWith({ rowId: "row-1" }));
-      expect(result.current[0].outcomeOpen).toBe(true);
+      expect(result.current[0][0].outcomeOpen).toBe(true);
 
       await send(result.current[1], formWith({ rowId: "row-1" }));
-      expect(result.current[0].outcomeOpen).toBe(open);
+      expect(result.current[0][0].outcomeOpen).toBe(open);
     },
   );
 
@@ -110,7 +113,7 @@ describe("useRowActionState", () => {
 
     await send(result.current[1], formWith({ rowId: "row-1" }));
 
-    expect(result.current[0].outcomeOpen).toBe(false);
+    expect(result.current[0][0].outcomeOpen).toBe(false);
   });
 
   it("続けて送った 2 回の結果がまとめて届いても、結果の分からない送信を見落とさない", async () => {
@@ -124,7 +127,7 @@ describe("useRowActionState", () => {
       });
     });
 
-    expect(result.current[0]).toMatchObject({
+    expect(result.current[0][0]).toMatchObject({
       result: failure(ErrorKind.PERMISSION_DENIED),
       outcomeOpen: true,
     });
@@ -137,7 +140,7 @@ describe("useRowActionState", () => {
     await send(result.current[1], formWith({ rowId: "row-1" }));
     await send(result.current[1], formWith({ rowId: "row-2" }));
 
-    expect(result.current[0].outcomeOpen).toBe(false);
+    expect(result.current[0][0].outcomeOpen).toBe(false);
   });
 
   it("行の識別子が form に無ければ、どの行にも答えていない結果として持つ", async () => {
@@ -145,6 +148,82 @@ describe("useRowActionState", () => {
 
     await send(result.current[1], formWith({}));
 
-    expect(result.current[0].row).toBeNull();
+    expect(result.current[0][0].row).toBeNull();
+  });
+
+  // ----- 結果の並び -----
+  it("失敗は、別の行の結果が届いても、新しい順の下に残す", async () => {
+    const results = [failure(ErrorKind.UNAVAILABLE), failure(ErrorKind.PERMISSION_DENIED)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+
+    expect(result.current[0].map(({ order, row }) => ({ order, row }))).toEqual([
+      { order: 2, row: "row-2" },
+      { order: 1, row: "row-1" },
+    ]);
+  });
+
+  it("同じ行の次の結果が届いたら、前の失敗を外し、ほかの行の失敗は残す", async () => {
+    const results = [
+      failure(ErrorKind.UNAVAILABLE),
+      failure(ErrorKind.PERMISSION_DENIED),
+      succeededActionState({ name: "山田" }),
+    ];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+
+    expect(result.current[0].map(({ result: { status }, row }) => ({ row, status }))).toEqual([
+      { row: "row-1", status: "success" },
+      { row: "row-2", status: "error" },
+    ]);
+  });
+
+  it.each([
+    { name: "成立", rowId: "row-1", first: succeededActionState({ name: "山田" }) },
+    { name: "行の分からない失敗", rowId: null, first: failure(undefined) },
+  ])("$name は、次の結果が届いたら残さない", async ({ first, rowId }) => {
+    const results = [first, failure(ErrorKind.UNAVAILABLE)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await send(result.current[1], formWith(rowId === null ? {} : { rowId }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+
+    expect(result.current[0].map(({ row }) => row)).toEqual(["row-2"]);
+  });
+
+  // ----- 読み方 -----
+  it("呼び名の field を渡すと、送った form の呼び名を持つ。渡さなければ持たない", async () => {
+    const formData = formWith({ rowId: "row-1", rowName: "SPRING2026" });
+    const named = renderRowAction(() => Promise.resolve(IDLE), { label: "rowName" }).result;
+    const unnamed = renderRowAction(() => Promise.resolve(IDLE)).result;
+
+    await send(named.current[1], formData);
+    await send(unnamed.current[1], formData);
+
+    expect(named.current[0][0].label).toBe("SPRING2026");
+    expect(unnamed.current[0][0].label).toBeNull();
+  });
+
+  it("送り直しへの競合を処理中と読む宣言なら、その競合の後も結果は分からないまま", async () => {
+    const results = [
+      failure(ErrorKind.UNAVAILABLE),
+      failure(ErrorKind.CONFLICT),
+      failure(ErrorKind.CONFLICT),
+    ];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE), {
+      conflict: "in-progress-on-resend",
+    });
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+    expect(result.current[0][0]).toMatchObject({ outcomeOpen: false, row: "row-2" });
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    expect(result.current[0][0]).toMatchObject({ outcomeOpen: true, row: "row-1" });
   });
 });

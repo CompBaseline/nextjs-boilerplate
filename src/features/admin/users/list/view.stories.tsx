@@ -21,6 +21,7 @@ import { ADMIN_USER_ROWS, LONG_NAME_USER_ROW, WITHDRAWN_USER_ROWS } from "./list
 import { toUserListHref, USER_SCOPE } from "./query";
 import type { AdminUserRow } from "./row";
 import { WithdrawableUserList } from "./ui/withdrawable-list/withdrawable-list";
+import { UserWithdrawal } from "./ui/withdrawal/withdrawal";
 import { AdminUserListView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -86,18 +87,19 @@ function list({
   withdrawAction?: WithdrawUserAction;
 } = {}) {
   return (
-    <WithdrawableUserList
-      items={items}
-      pagination={
-        <OffsetPagination
-          label="利用者一覧のページ送り"
-          links={toPageLinks(page, pageCount, (target) =>
-            toUserListHref({ scope: USER_SCOPE.ALL, page: target }),
-          )}
-        />
-      }
-      withdrawAction={withdrawAction}
-    />
+    <UserWithdrawal place={String(page)} withdrawAction={withdrawAction}>
+      <WithdrawableUserList
+        items={items}
+        pagination={
+          <OffsetPagination
+            label="利用者一覧のページ送り"
+            links={toPageLinks(page, pageCount, (target) =>
+              toUserListHref({ scope: USER_SCOPE.ALL, page: target }),
+            )}
+          />
+        }
+      />
+    </UserWithdrawal>
   );
 }
 

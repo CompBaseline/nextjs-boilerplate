@@ -2,7 +2,6 @@ import { getCampaignPage } from "@/adapters/server/api/campaigns";
 import { toPageCount } from "@/model/pagination";
 import { toPageLinks } from "../../page-window";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
-import type { SuspendCampaignAction } from "./form-state";
 import { type AdminCampaignListLocation, toCampaignListHref } from "./query";
 import { toAdminCampaignRows } from "./row";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
@@ -15,8 +14,6 @@ export type AdminCampaignResultsProps = {
   perPage: number;
   /** 状態の判定の基準にする時刻。 */
   now: Date;
-  /** 停止の送信先。 */
-  suspendAction: SuspendCampaignAction;
 };
 
 /**
@@ -31,14 +28,9 @@ export type AdminCampaignResultsProps = {
  * ページ数は全件数から導きます。契約が返すのは全件数で、何ページあるかは返しません
  * （[`toPageCount`](../../../../model/pagination.ts)）。
  *
- * @param props - いま見ている場所・1 ページの件数・判定の基準時刻・停止の送信先
+ * @param props - いま見ている場所・1 ページの件数・判定の基準時刻
  */
-export async function AdminCampaignResults({
-  location,
-  now,
-  perPage,
-  suspendAction,
-}: AdminCampaignResultsProps) {
+export async function AdminCampaignResults({ location, now, perPage }: AdminCampaignResultsProps) {
   const page = await getCampaignPage({ page: location.page, perPage });
 
   return (
@@ -52,7 +44,6 @@ export async function AdminCampaignResults({
           )}
         />
       }
-      suspendAction={suspendAction}
     />
   );
 }

@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, succeededActionState } from "@/model/action-state";
+import { type CampaignId, toCampaignId } from "@/model/campaign/campaign";
+
+import { SUSPEND_FORM_NAMES } from "../../form-names";
+import {
+  SUSPEND_RESEND_CONFLICT_MESSAGE,
+  type SuspendCampaignAction,
+  type SuspendCampaignState,
+} from "../../form-state";
+import { CampaignSuspension, useCampaignSuspension } from "./suspension";
+
+const SPRING = { id: toCampaignId("0195f0c2-0000-7000-8000-0000000000c1"), code: "SPRING2026" };
+const SUMMER = { id: toCampaignId("0195f0c2-0000-7000-8000-0000000000c2"), code: "SUMMER2026" };
+
+/** 停止を送る行。 */
+function Row({ code, id }: { code: string; id: CampaignId }) {
+  const { formAction } = useCampaignSuspension();
+
+  return (
+    <form action={formAction}>
+      <input name={SUSPEND_FORM_NAMES.campaignId} type="hidden" value={id} />
+      <input name={SUSPEND_FORM_NAMES.campaignCode} type="hidden" value={code} />
+      <button type="submit">{code} を停止する</button>
+    </form>
+  );
+}
+
+/** 停止済みの行を外側へ知らせる操作。 */
+function Reporter({ ids }: { ids: readonly CampaignId[] }) {
+  const { reportSuspended } = useCampaignSuspension();
+
+  return (
+    <button onClick={() => reportSuspended(ids)} type="button">
+      一覧を取り直す
+    </button>
+  );
+}
+
+function pageOf(place: string, suspendAction: SuspendCampaignAction) {
+  return (
+    <CampaignSuspension place={place} suspendAction={suspendAction}>
+      <div key={place}>
+        <Row {...SPRING} />
+        <Row {...SUMMER} />
+        <Reporter ids={[SPRING.id]} />
+      </div>
+    </CampaignSuspension>
+  );
+}
+
+const unavailable = () =>
+  failedActionState<{ readonly code: string }>({
+    formError: "応答がありません",
+    kind: ErrorKind.UNAVAILABLE,
+  });
+
+const answering = (...states: SuspendCampaignState[]) =>
+  vi.fn<SuspendCampaignAction>(() =>
+    Promise.resolve(states.shift() ?? { status: "idle" as const }),
+  );
+
+const suspend = ({ code }: { code: string }) =>
+  userEvent.click(screen.getByRole("button", { name: `${code} を停止する` }));
+
+const titles = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+
+describe("CampaignSuspension", () => {
+  it("送る前は、一覧だけを出す", () => {
+    render(pageOf("1", answering()));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "SPRING2026 を停止する" })).toBeInTheDocument();
+  });
+
+  it("2 行の失敗を、新しい順に両方出す", async () => {
+    render(pageOf("1", answering(unavailable(), unavailable())));
+
+    await suspend(SPRING);
+    await screen.findByText(/^SPRING2026 の停止の結果/);
+    await suspend(SUMMER);
+    await screen.findByText(/^SUMMER2026 の停止の結果/);
+
+    expect(titles()).toEqual([
+      expect.stringContaining("SUMMER2026"),
+      expect.stringContaining("SPRING2026"),
+    ]);
+  });
+
+  it("失敗した行を送り直して成立したら、その行の失敗だけを下げる", async () => {
+    render(
+      pageOf(
+        "1",
+        answering(unavailable(), unavailable(), succeededActionState({ code: SPRING.code })),
+      ),
+    );
+
+    await suspend(SPRING);
+    await screen.findByText(/^SPRING2026 の停止の結果/);
+    await suspend(SUMMER);
+    await screen.findByText(/^SUMMER2026 の停止の結果/);
+    await suspend(SPRING);
+    await screen.findByText("SPRING2026 の配布を停止しました");
+
+    expect(titles()).toEqual([
+      expect.stringContaining("SPRING2026 の配布を停止しました"),
+      expect.stringContaining("SUMMER2026"),
+    ]);
+  });
+
+  it("結果が分からないまま送り直して競合したら、どちらとも読める文を出す", async () => {
+    render(
+      pageOf(
+        "1",
+        answering(
+          unavailable(),
+          failedActionState({ formError: "すでに停止されています", kind: ErrorKind.CONFLICT }),
+        ),
+      ),
+    );
+
+    await suspend(SPRING);
+    await screen.findByText("応答がありません");
+    await suspend(SPRING);
+
+    expect(
+      await screen.findByText(`SPRING2026 ${SUSPEND_RESEND_CONFLICT_MESSAGE}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("すでに停止されています")).not.toBeInTheDocument();
+    expect(screen.getByText("SPRING2026 の停止の結果を確認できませんでした")).toBeInTheDocument();
+  });
+
+  it("一覧が停止済みと知らせた行の失敗は、最新の結果でなければ下げる", async () => {
+    render(pageOf("1", answering(unavailable(), unavailable())));
+
+    await suspend(SPRING);
+    await screen.findByText(/^SPRING2026 の停止の結果/);
+    await userEvent.click(screen.getByRole("button", { name: "一覧を取り直す" }));
+    expect(titles()).toEqual([expect.stringContaining("SPRING2026")]);
+
+    await suspend(SUMMER);
+    await screen.findByText(/^SUMMER2026 の停止の結果/);
+
+    expect(titles()).toEqual([expect.stringContaining("SUMMER2026")]);
+  });
+
+  it("ページを移った後に届いた失敗を、移った先の一覧の上に出し、もう一度移ると下げる", async () => {
+    const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    const suspendAction = () => promise;
+    const { rerender } = render(pageOf("1", suspendAction));
+
+    await suspend(SPRING);
+    rerender(pageOf("2", suspendAction));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => resolve(unavailable()));
+    expect(titles()).toEqual([expect.stringContaining("SPRING2026")]);
+    expect(
+      screen
+        .getByRole("alert")
+        .compareDocumentPosition(screen.getByRole("button", { name: "SPRING2026 を停止する" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    rerender(pageOf("3", suspendAction));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("useCampaignSuspension", () => {
+  it("外側の部品が無ければ、使い方の誤りとして投げる", () => {
+    expect(() => render(<Row {...SPRING} />)).toThrow("CampaignSuspension の内側で使ってください");
+  });
+});

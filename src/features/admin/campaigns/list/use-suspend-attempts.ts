@@ -6,7 +6,7 @@ import type { CampaignId } from "@/model/campaign/campaign";
 import { newIdempotencyKey, settlesSubmission } from "@/model/idempotency-key";
 
 import type { RowActionAnswer } from "../../use-row-action-state";
-import type { SuspendCampaignState } from "./form-state";
+import { SUSPEND_CONFLICT, type SuspendCampaignState } from "./form-state";
 
 /**
  * 停止する行ごとに、試みの冪等キーを渡す。
@@ -32,7 +32,7 @@ export function useSuspendAttempts(
 
     if (
       answer.row !== null &&
-      settlesSubmission(answer.result, "state-conflict", true) &&
+      settlesSubmission(answer.result, SUSPEND_CONFLICT, true) &&
       keys.has(answer.row)
     ) {
       const next = new Map(keys);

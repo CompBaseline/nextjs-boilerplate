@@ -18,10 +18,12 @@ const NOTHING_SENT: RowActionAnswer<SuspendCampaignState> = {
   row: null,
   result: idleActionState(),
   outcomeOpen: false,
+  label: null,
+  order: 0,
 };
 
 function answerOf(row: CampaignId, result: SuspendCampaignState) {
-  return { row, result, outcomeOpen: false };
+  return { row, result, outcomeOpen: false, label: null, order: 1 };
 }
 
 function renderAttempts() {
@@ -76,9 +78,18 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.CONFLICT })) });
+    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.NOT_FOUND })) });
 
     expect(keyOf(result, FIRST)).not.toBe(sent);
+  });
+
+  it("競合で断られた後は、前の停止が処理中かもしれないので、同じキーで送り直す", () => {
+    const { result, rerender } = renderAttempts();
+    const sent = keyOf(result, FIRST);
+
+    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.CONFLICT })) });
+
+    expect(keyOf(result, FIRST)).toBe(sent);
   });
 
   it("人が変わって断られても、同じ行の次の送信は同じキーで送る", () => {

@@ -34,6 +34,7 @@ import { toCampaignListHref } from "./query";
 import type { AdminCampaignRow } from "./row";
 import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
+import { CampaignSuspension } from "./ui/suspension/suspension";
 import { AdminCampaignListView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -117,16 +118,17 @@ function list({
   suspendAction?: SuspendCampaignAction;
 } = {}) {
   return (
-    <SuspendableCampaignList
-      items={items}
-      pagination={
-        <OffsetPagination
-          label="キャンペーン一覧のページ送り"
-          links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
-        />
-      }
-      suspendAction={suspendAction}
-    />
+    <CampaignSuspension place={String(page)} suspendAction={suspendAction}>
+      <SuspendableCampaignList
+        items={items}
+        pagination={
+          <OffsetPagination
+            label="キャンペーン一覧のページ送り"
+            links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
+          />
+        }
+      />
+    </CampaignSuspension>
   );
 }
 

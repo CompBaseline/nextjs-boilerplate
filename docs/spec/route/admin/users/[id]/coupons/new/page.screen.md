@@ -36,6 +36,8 @@ value in words, and an empty optional field as what it means (「発行した時
 **Failures that do not point at a field are shown inside the confirmation**, beside the send control.
 While the outcome is open, the heading says that the result could not be confirmed, not that the issuance failed.
 
+**While sending, the confirmation cannot be closed and the fields cannot be changed.** If the administrator has moved to another screen and the submission fails, the confirmation is open with the reason when they come back. **While an earlier issuance is being checked or ended, a new one cannot be sent.**
+
 **While the outcome of a submission is open, the form is held.** A line above the form says why — 「前回の発行の結果が分かるまで、
 内容は変えられません。同じ内容でもう一度発行してください。」 — and the fields cannot be changed.
 

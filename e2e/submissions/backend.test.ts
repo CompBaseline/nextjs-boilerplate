@@ -250,6 +250,18 @@ describe("serveSubmissionBackend", () => {
     expect((await backend.get("/v1/products")).status).toBe(200);
   });
 
+  it("書き込みを断る指示では、届いた分を数えて断り、読み取りと数える操作は通す", async () => {
+    const upstream = answering({});
+    const backend = await start(upstream);
+    await backend.plan({ refuseWrites: 503 });
+
+    expect((await backend.write("/v1/carts/me/items/p")).status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+    expect((await backend.get("/v1/carts/me/items/p")).status).toBe(200);
+    expect((await backend.submit("k", "{}")).status).toBe(200);
+    expect((await backend.report()).written).toEqual(["PUT /v1/carts/me/items/p"]);
+  });
+
   it("利用者が見つからない応答は、そのまま中継する", async () => {
     const backend = await start(answering({ code: "NOT_FOUND" }, 404));
 

@@ -55,6 +55,8 @@ keeps the loaded rows until the user reloads. After the reload reflects the clos
 
 **The failure message includes the target's name.** Which row the result is for remains clear even after the row disappears.
 
+**A result that arrives after moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it.
+
 ## Pagination
 
 **Below the table, place pagination that can jump to any page.** Show the first, the last, and the neighbors of the current page, and

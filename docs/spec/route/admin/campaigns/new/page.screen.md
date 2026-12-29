@@ -40,6 +40,8 @@ optional field as what it means (「受け取った時点から」 / 「なし�
 **Failures that do not point at a field are shown inside the confirmation**, beside the send control, so the person can send again
 from where they are.
 
+**While sending, the confirmation cannot be closed and the fields cannot be changed.** If the administrator has moved to another screen and the submission fails, the confirmation is open with the reason when they come back. **If it was saved meanwhile, coming back leads to the list.** Opening this screen again after a definition was saved shows an empty form.
+
 **While the outcome of a submission is open, the form is held.** A line above the form says why — 「前回の定義の結果が分かるまで、
 内容は変えられません。同じ内容でもう一度定義してください。」 — and the fields cannot be changed; the confirmation can still be opened to
 send the same content again.

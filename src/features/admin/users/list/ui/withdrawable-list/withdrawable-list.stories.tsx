@@ -1,86 +1,43 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { userEvent, within } from "storybook/test";
-import { getDefaultErrorMeta } from "@/errors/error-catalog";
-import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
-import { withOpenSubmission } from "@/model/open-submission.fixture";
+
+import { idleActionState } from "@/model/action-state";
 import { toPageLinks } from "../../../../page-window";
 import { ADMIN_USER_LIST_PATH } from "../../../../paths";
 import { OffsetPagination } from "../../../../ui/offset-pagination/offset-pagination";
-import { WITHDRAW_CONFLICT_MESSAGE, type WithdrawUserAction } from "../../form-state";
 import { ADMIN_USER_ROWS } from "../../list.fixture";
 import { toUserListHref, USER_SCOPE } from "../../query";
+import { UserWithdrawal } from "../withdrawal/withdrawal";
 import { WithdrawableUserList } from "./withdrawable-list";
-
-const TARGET = { id: ADMIN_USER_ROWS[0]?.id ?? "", name: "山田 太郎" };
-
-/** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
-const idle: WithdrawUserAction = () => Promise.resolve(idleActionState());
-
-/** 退会が成立した状態を作る。 */
-const succeeding: WithdrawUserAction = () =>
-  Promise.resolve(succeededActionState({ name: "山田 太郎" }));
-
-/** 進行中の購入が残って拒まれた状態を作る。 */
-const rejecting: WithdrawUserAction = () =>
-  Promise.resolve({
-    ...failedActionState({ formError: WITHDRAW_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
-    target: TARGET,
-  });
-
-/** 応答が返らず、退会したか分からない状態を作る。 */
-const openOutcome: WithdrawUserAction = () =>
-  Promise.resolve({
-    ...withOpenSubmission(
-      failedActionState({
-        formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
-        kind: ErrorKind.UNAVAILABLE,
-      }),
-      TARGET.id,
-      "",
-    ),
-    target: TARGET,
-  });
-
-/**
- * 行の操作 menu を開いてから「退会させる」を選び、確認の中の送信まで押す。
- *
- * menu も dialog も portal で `body` の側へ出るため、canvas の内側からは辿れない。
- */
-async function withdraw(canvasElement: HTMLElement) {
-  const body = within(document.body);
-
-  await userEvent.click(within(canvasElement).getByRole("button", { name: "山田 太郎 の操作" }));
-  await userEvent.click(await body.findByRole("menuitem", { name: "退会させる" }));
-
-  const dialog = await body.findByRole("alertdialog");
-
-  await userEvent.click(within(dialog).getByRole("button", { name: "退会させる" }));
-}
 
 const meta = {
   title: "Features/Admin/Users/List/WithdrawableList",
   component: WithdrawableUserList,
+  decorators: [
+    (Story) => (
+      <UserWithdrawal place="1" withdrawAction={() => Promise.resolve(idleActionState())}>
+        <Story />
+      </UserWithdrawal>
+    ),
+  ],
   parameters: {
     layout: "fullscreen",
     nextjs: { navigation: { pathname: ADMIN_USER_LIST_PATH } },
     docs: {
       story: { inline: false, iframeHeight: 640 },
       description: {
-        component: [
-          "退会の始まりと終わりを繋ぐ層です。行・確認の面・結果の報せは別々の部品にあり、**どれとどれが同じ相手の話かを知っているのはここだけ**です。",
-          "確認は成否によらず閉じ、結果は一覧の上に残ります。",
-        ].join(""),
+        component:
+          "行から退会の確認を開き、送る一覧です。**送信の結果は持ちません** —— ページを移ると一覧ごと作り直されるので、結果は外側の `UserWithdrawal` が持ちます。",
       },
     },
   },
   args: {
     items: ADMIN_USER_ROWS,
-    withdrawAction: idle,
     pagination: (
       <OffsetPagination
         label="利用者一覧のページ送り"
-        links={toPageLinks(1, 4, (page) => toUserListHref({ scope: USER_SCOPE.ALL, page }))}
+        links={toPageLinks(1, 4, (target) =>
+          toUserListHref({ scope: USER_SCOPE.ALL, page: target }),
+        )}
       />
     ),
   },
@@ -89,38 +46,5 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** まだ何も送っていない状態。報せの領域は場所を取らない。 */
+/** 行の操作とページ送りが並ぶ。 */
 export const Default: Story = {};
-
-/** 退会が成立した状態。確認は閉じ、何が起きたかは一覧の上に残る。 */
-export const Withdrawn: Story = {
-  args: { withdrawAction: succeeding },
-  play: async ({ canvasElement }) => {
-    await withdraw(canvasElement);
-    const canvas = within(canvasElement);
-    await canvas.findByText(/関連データの処理や一覧への反映/);
-    canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
-  },
-};
-
-/** 拒まれた状態。確認は同じく閉じ、拒まれた理由が一覧の上に残る。 */
-export const Conflicted: Story = {
-  args: { withdrawAction: rejecting },
-  play: async ({ canvasElement }) => {
-    await withdraw(canvasElement);
-    const canvas = within(canvasElement);
-    await canvas.findByText("山田 太郎 を退会させられませんでした");
-    canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
-  },
-};
-
-/** 応答が返らず、退会したか分からない状態。確認は閉じ、分からないことが一覧の上に残る。 */
-export const OutcomeOpen: Story = {
-  args: { withdrawAction: openOutcome },
-  play: async ({ canvasElement }) => {
-    await withdraw(canvasElement);
-    const canvas = within(canvasElement);
-    await canvas.findByText("山田 太郎 の退会の結果を確認できませんでした");
-    canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
-  },
-};

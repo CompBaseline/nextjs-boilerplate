@@ -1,19 +1,34 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { MANAGED_USER_PAGE_MAX } from "@/adapters/server/api/users";
+import { failedActionState } from "@/model/action-state";
+import type { RawSearchParams } from "@/model/search-params";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-vi.mock("./results", () => ({
-  AdminUserResults: (props: { location: { scope: string; page: number }; perPage: number }) => (
-    <output>{`${props.location.scope}:${props.location.page}:${props.perPage}`}</output>
-  ),
-}));
+vi.mock("./results", async () => {
+  const { useUserWithdrawal } = await import("./ui/withdrawal/withdrawal");
 
+  return {
+    AdminUserResults: (props: { location: { scope: string; page: number }; perPage: number }) => {
+      const { formAction } = useUserWithdrawal();
+
+      return (
+        <form action={formAction}>
+          <output>{`${props.location.scope}:${props.location.page}:${props.perPage}`}</output>
+          <button type="submit">退会させる</button>
+        </form>
+      );
+    },
+  };
+});
+
+import type { WithdrawUserState } from "./form-state";
 import { AdminUserListPageContent } from "./page-content";
 import { ADMIN_USER_PAGE_SIZE } from "./page-size";
 import { USER_SCOPE } from "./query";
@@ -53,6 +68,29 @@ describe("AdminUserListPageContent", () => {
     renderContent({ scope: "active" });
 
     expect(screen.getByRole("combobox", { name: "状態" })).toBeInTheDocument();
+  });
+
+  it.each<{ name: string; moved: RawSearchParams }>([
+    { name: "ページ", moved: { page: "2" } },
+    { name: "範囲", moved: { scope: "active" } },
+  ])("$name を移った後に届いた退会の失敗を、移った先の一覧の上に出す", async ({ moved }) => {
+    const { promise, resolve } = Promise.withResolvers<WithdrawUserState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    const withdrawLater = () => promise;
+    const contentOf = (searchParams: RawSearchParams) => (
+      <AdminUserListPageContent searchParams={searchParams} withdrawAction={withdrawLater} />
+    );
+    const { rerender } = render(contentOf({}));
+
+    await userEvent.click(await screen.findByRole("button", { name: "退会させる" }));
+    rerender(contentOf(moved));
+    await act(async () => resolve(failedActionState({ formError: "応答がありません" })));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
+
+    rerender(contentOf({}));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 検査を通る", async () => {
