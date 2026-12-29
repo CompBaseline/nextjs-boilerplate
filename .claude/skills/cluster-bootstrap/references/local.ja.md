@@ -207,5 +207,5 @@ PR ごとに 1 回、その PR を開いたウィンドウで打つ。PR を開�
 
 | ファイル | 中身 |
 | --- | --- |
-| `.claude/skills/cluster-lead/references/local-merge.md` | 統括が merge の列に足すもの: 確かめ、更新のラベル、付け替え、CI の枠 |
+| `.claude/skills/cluster-lead/references/local-merge.md` | 統括が merge の列に足すもの: 確かめ、更新のラベル、付け替え、最後まで流す CI |
 | `.claude/skills/cluster-worker/references/local-checks.md` | worker が PR から `merge 可` の報告までに行うことと、統括が CI を止めたときにすること |
