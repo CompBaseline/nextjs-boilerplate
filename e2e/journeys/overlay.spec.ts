@@ -36,7 +36,11 @@ const COUPONS: Screen = { path: "/mypage/coupons", title: "クーポン" };
  * @remarks
  * モックの応答は URL ごとに決まり、条件を付けない一覧は 1 ページで終わります。
  */
-const LIST = "/products?sort=publishedAt";
+const LIST_SEARCH = "minPrice=400";
+const LIST = `/products?${LIST_SEARCH}`;
+
+/** 一覧の最初のページを、画面と同じ件数で読む URL。件数が違うと、モックの応答も変わる。 */
+const FIRST_PAGE = `/api/products?${LIST_SEARCH}&first=24`;
 
 test.use({ viewport: { width: NARROW_WIDTH, height: VIEWPORT_HEIGHT } });
 
@@ -218,10 +222,14 @@ async function readMore(
   prepare?: () => Promise<void>,
 ): Promise<number> {
   const before = loadedCount(page);
+  const { nextCursor } = await (await page.request.get(FIRST_PAGE)).json();
+  expect(nextCursor, "選んだ一覧に続きがありません。続きのある条件を選び直してください").toEqual(
+    expect.any(String),
+  );
 
   await expect(async () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(next.isRequested()).toBe(true);
+    expect(next.isRequested(), "続きがあるのに、末尾まで送っても取りに行きません").toBe(true);
   }).toPass();
   await page.evaluate(() => window.scrollTo(0, 0));
   await prepare?.();
