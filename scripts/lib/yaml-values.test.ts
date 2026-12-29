@@ -239,10 +239,10 @@ describe("yamlValues", () => {
     ]);
   });
 
-  it.each(["!!merge", "!!str", "!", "!a"])(
-    "タグ %s の付いた << は、取り込みとも名前とも決めずに、直し方を添えて落とす",
-    (tag) => {
-      const source = `x-a: &a\n  uses: x\njobs:\n  ${tag} <<: { b: *a }\n`;
+  it.each(["!!merge <<", "!!str <<", "! <<", "!a <<", '!!str "<<"', "!!merge '<<'"])(
+    "タグの付いた %s は、取り込みとも名前とも決めずに、直し方を添えて落とす",
+    (key) => {
+      const source = `x-a: &a\n  uses: x\njobs:\n  ${key}: { b: *a }\n`;
 
       expect(yamlValues(source, USES)).toMatchObject([
         { advice: expect.stringContaining("<< にタグを付けず"), line: 4, value: undefined },

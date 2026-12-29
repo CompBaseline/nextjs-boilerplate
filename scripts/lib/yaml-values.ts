@@ -33,7 +33,8 @@ export type YamlValue = {
 /** 別の場所のマッピングを、その場へ取り込むキーの綴り。 */
 const MERGE_SPELLING = "<<";
 
-const TAGGED_MERGE_ADVICE = "<< にタグを付けず、そのまま書いてください";
+const TAGGED_MERGE_ADVICE =
+  "<< にタグを付けず、そのまま書いてください。取り込みではなく名前なら、引用符で囲んでください";
 
 /**
  * ノードが始まる行を返す。
