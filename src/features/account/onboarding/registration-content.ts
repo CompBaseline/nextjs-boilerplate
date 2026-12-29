@@ -11,7 +11,7 @@ import { REGISTRATION_FIELDS } from "./steps";
  * @returns 送る内容
  */
 export function registrationContentOf(values: ProfileInput): HeldContent {
-  return REGISTRATION_FIELDS.map((field) => [field, values[field] ?? ""] as const);
+  return REGISTRATION_FIELDS.map((field) => [field, values[field]] as const);
 }
 
 /**

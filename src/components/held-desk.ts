@@ -168,10 +168,10 @@ export function createHeldDesk<T, TField extends string>({
   };
   let hasAppeared = false;
   let hasTurn = false;
-  let content: HeldContent | null = null;
-  let submissionKey: string | null = null;
+  let content: HeldContent = [];
+  let submissionKey = "";
   let sealed: HeldValue | null = null;
-  let deliver: HeldDeliver<T, TField> | null = null;
+  let deliver: HeldDeliver<T, TField>;
   let requests = new AbortController();
   let shownSeal: string | null = null;
   let awaitedSeal: string | null = null;
@@ -329,8 +329,8 @@ export function createHeldDesk<T, TField extends string>({
         show({ earlierCompletions: 0 });
         return null;
       case "drop-content":
-        content = null;
-        submissionKey = null;
+        content = [];
+        submissionKey = "";
         show({ fill: { content: null }, state: idleActionState() });
         return null;
       case "remember-completed":
@@ -428,10 +428,7 @@ export function createHeldDesk<T, TField extends string>({
     let answer: Awaited<ReturnType<HeldPorts["seal"]>>;
 
     try {
-      answer = await ports.seal(
-        { ...subject, key, content: content ?? [] },
-        signalFor(SEAL_TIMEOUT_MS),
-      );
+      answer = await ports.seal({ ...subject, key, content }, signalFor(SEAL_TIMEOUT_MS));
       if (answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
     } catch (error) {
       return dispatch(
@@ -490,8 +487,6 @@ export function createHeldDesk<T, TField extends string>({
    * @throws Next.js の画面遷移の合図。控えを片付けてから、そのまま伝える
    */
   async function send(seal: string, round: number): Promise<void> {
-    if (content === null || submissionKey === null || deliver === null) return;
-
     const earlier = heldLedger.answerOf(seal);
     if (earlier !== null) {
       await earlier;
