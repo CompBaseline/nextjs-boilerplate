@@ -8,9 +8,12 @@ const RETIRED_KEY = "overlayHistoryRetired";
  *
  * @remarks
  * 面のために積んだ 1 件と、その手前の 1 件は同じ `pair` を持ちます。`step` は手前が 0 で、
- * 積んだ側が 1 以上です。
+ * 積んだ側が 1 以上です。`rewrite` は、組の中で最後に知った URL の書き換えです。
  */
-type Tag = { readonly pair: string; readonly step: number };
+type Tag = { readonly pair: string; readonly step: number; readonly rewrite?: Rewrite };
+
+/** 画面を変えずに行った URL の書き換え。`order` が大きいほど新しい。 */
+type Rewrite = { readonly order: number; readonly href: string };
 
 /** いま居る 1 件。名札が消えたときに付け直せるよう、付けた時点の様子も持つ。 */
 type Place = Tag & { readonly href: string; readonly length: number };
@@ -51,6 +54,23 @@ export type OverlayHistoryStore = {
 };
 
 /**
+ * 名札に残した URL の書き換えを読む。
+ *
+ * @param rewrite - 名札から取り出した値
+ * @returns 書き換え。残っていないか読めなければ `undefined`
+ */
+function readRewrite(rewrite: unknown): Rewrite | undefined {
+  return typeof rewrite === "object" &&
+    rewrite !== null &&
+    "order" in rewrite &&
+    typeof rewrite.order === "number" &&
+    "href" in rewrite &&
+    typeof rewrite.href === "string"
+    ? { order: rewrite.order, href: rewrite.href }
+    : undefined;
+}
+
+/**
  * いまの 1 件に付いている名札を読む。
  *
  * @returns 名札。付いていないか読めなければ `null`
@@ -70,7 +90,11 @@ function readTag(): Tag | null {
     typeof tag.pair === "string" &&
     "step" in tag &&
     typeof tag.step === "number"
-    ? { pair: tag.pair, step: tag.step }
+    ? {
+        pair: tag.pair,
+        step: tag.step,
+        rewrite: readRewrite("rewrite" in tag ? tag.rewrite : undefined),
+      }
     : null;
 }
 
@@ -148,8 +172,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   let distance = 0;
   /** 進めすぎた分を戻している組。戻り着いたら消す。 */
   let undoing: string | null = null;
-  /** 書き換える前の URL と、後の URL。同じ組の別の 1 件へ着いたら、そこへも写す。 */
-  let rewritten: { from: ReadonlySet<string>; to: string } | null = null;
+  /** 描き終えた画面で書き換えた、前と後の URL。画面が変わったら空にする。 */
+  let screenUrls: ReadonlySet<string> = new Set();
   let isScheduled = false;
   let isListening = false;
   let retired = new Set<string>();
@@ -209,27 +233,26 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * @returns 画面の下で URL を書き換えていれば、書き換える前と後のどちらでも真
    */
   function isOnScreen(): boolean {
-    const { href } = window.location;
-
-    return (
-      screenNow() === screen ||
-      (rewritten !== null && (rewritten.to === href || rewritten.from.has(href)))
-    );
+    return screenNow() === screen || screenUrls.has(window.location.href);
   }
 
   /**
-   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、離れた 1 件の URL に合わせる。
+   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、組の中で最後に書き換えた URL に合わせる。
    *
    * @param from - 離れた 1 件
+   * @param to - 着いた 1 件
    */
-  function carryUrl(from: Place) {
-    // 書き換えの後に、書き換える前の URL で 1 件積まれることがある。そこから戻るときは、書き換えた方を残す。
-    const carried = rewritten?.to ?? from.href;
+  function carryUrl(from: Tag, to: Tag) {
+    const isNewer = (from.rewrite?.order ?? 0) > (to.rewrite?.order ?? 0);
+    const rewrite = isNewer ? from.rewrite : to.rewrite;
 
-    if (carried !== window.location.href) {
-      window.history.replaceState(window.history.state, "", carried);
-      settleAt(readTag());
+    if (rewrite === undefined || (!isNewer && rewrite.href === window.location.href)) {
+      return;
     }
+
+    const tag = { ...to, rewrite };
+    window.history.replaceState(stateWith(tag), "", rewrite.href);
+    settleAt(tag);
   }
 
   /** 同じ描画で起きた開閉がそろってから、1 度だけ履歴を合わせる。 */
@@ -314,7 +337,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     event.stopImmediatePropagation();
 
-    carryUrl(from);
+    carryUrl(from, tag);
 
     // 番号が同じになるのは、積まれたことに気づけなかったときだけである。戻ったものとして扱う。
     if (tag.step > from.step || !isBack) {
@@ -370,7 +393,12 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     }
 
     const isPushed = isMoved && window.history.length > place.length;
-    stamp({ pair: place.pair, step: isPushed ? place.step + 1 : place.step });
+    // 積まれた 1 件の URL は、書き換える前のものであることがある。書き換えは引き継ぐ。
+    stamp({
+      pair: place.pair,
+      step: isPushed ? place.step + 1 : place.step,
+      rewrite: place.rewrite,
+    });
   }
 
   return {
@@ -426,19 +454,25 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       }
 
       advancing = null;
-      rewritten = null;
+      screenUrls = new Set();
       settleAt(tag);
       dismissAll();
     },
     rewrite(url) {
-      const from = window.location.href;
-      // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
-      window.history.replaceState(window.history.state, "", url);
-      rewritten = { from: new Set([...(rewritten?.from ?? []), from]), to: url.href };
+      screenUrls = new Set([...screenUrls, window.location.href, url.href]);
+
+      const tag = readTag();
 
       if (place !== null) {
-        place = { ...place, href: url.href };
+        const rewrite = { order: (place.rewrite?.order ?? 0) + 1, href: url.href };
+        place = { ...place, rewrite, href: url.href };
       }
+
+      // 名札が消えていたら付けない。付けると、描き直しで 1 件積まれたことに気づけなくなる。
+      // state に `null` を渡すとルーターへ伝わり、応答を待っている移動が取り消される。
+      const state =
+        tag === null ? window.history.state : stateWith({ ...tag, rewrite: place?.rewrite });
+      window.history.replaceState(state, "", url);
     },
     dismissAll,
   };
