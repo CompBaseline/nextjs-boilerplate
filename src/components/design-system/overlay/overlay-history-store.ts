@@ -200,8 +200,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     if (undoing !== null) {
       event.stopImmediatePropagation();
 
-      // 戻す間に上へ積まれると、戻り着く先は進めすぎた 1 件になる。積まれた画面へ進み直す。
-      if (tag !== null && tag.step > 0 && tag.pair === undoing) {
+      // 同じ組の名札が残っていれば、手前は置き換わらず、新しい画面はその上に積まれている。そこへ進み直す。
+      if (tag?.pair === undoing) {
         window.history.go(1);
         return;
       }
