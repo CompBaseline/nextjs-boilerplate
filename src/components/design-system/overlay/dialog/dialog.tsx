@@ -20,8 +20,8 @@ import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-o
  * 退会・削除のような取り消せない操作の確認には使わない。その用途は専用の意味論
  * (`role="alertdialog"`) を持つ `AlertDialog` を使う。
  *
- * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は trigger と close の操作だけで
- * 開閉する。
+ * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は開閉の状態を自分で
+ * 持つ。
  *
  * @see Storybook `Overlay/Dialog`
  */

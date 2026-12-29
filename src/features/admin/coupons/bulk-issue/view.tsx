@@ -71,7 +71,8 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
 
   useUnsavedChanges(values.dirty);
 
-  // 画面の移動と同じ描画で届いた失敗は、確認が閉じてからここへ来る。閉じる側は、まだ読まれていないと分かる。
+  // 画面の移動と同じ描画で届いた失敗は、確認が閉じてからここへ来る。閉じる側は、
+  // 確認の中にまだ出ていないと分かる。
   useEffect(() => {
     if (confirming && state.status === "error") isFailureReadRef.current = true;
   }, [confirming, state]);
@@ -121,7 +122,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
     }
   }, [dismiss, result, touchAll]);
   /**
-   * 確認を閉じ、失敗を下げる。画面を離れて閉じたときに、まだ読まれていない失敗だけは、次に開いた確認に
+   * 確認を閉じ、失敗を下げる。画面を離れて閉じたときに、確認の中にまだ出ていない失敗だけは、次に開いた確認に
    * 出すために残す。
    *
    * @param isForced - 画面を離れて閉じたか

@@ -44,8 +44,8 @@ const sheetContentVariants = cva(
  * 画面中央へ内容を集めて注視させる場合は `Dialog`、取り消せない操作の確認には専用の意味論
  * (`role="alertdialog"`) を持つ `AlertDialog` を使う。
  *
- * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は trigger と close の操作だけで
- * 開閉する。
+ * `open` / `defaultOpen` / `onOpenChange` で開閉を制御でき、省略時は開閉の状態を自分で
+ * 持つ。
  *
  * @see Storybook `Overlay/Sheet`
  */

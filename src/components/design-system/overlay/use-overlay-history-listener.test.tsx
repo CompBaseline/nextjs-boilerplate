@@ -18,7 +18,7 @@ function Listener() {
   return null;
 }
 
-/** 描画の後の effect が、どれも始まらないうちに知らせる親。 */
+/** `useEffect` が動き始める前に知らせる親。 */
 function Parent({ children, onLayout }: { children: ReactNode; onLayout: () => void }) {
   useLayoutEffect(() => {
     onLayout();

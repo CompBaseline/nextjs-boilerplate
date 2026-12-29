@@ -232,7 +232,8 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
    * @param to - 着いた 1 件
    */
   function carryUrl(from: Place, to: Tag) {
-    // 読み込み直した後など、この画面ではまだ書き換えていなければ、離れた 1 件の印を頼りに写す。
+    // 描かれている画面の書き換えは、別の画面の組へ持ち込まない。読み込み直した後など、覚えていないときも、
+    // 離れた 1 件の印を頼りに写す。
     const marked = from.isRewritten === true ? from.href : null;
     const href = rewritten === null || isAway ? marked : rewritten.to;
 
@@ -455,7 +456,6 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       dismissAll();
     },
     rewrite(url) {
-      // ここで書くと、着いた先の画面の URL が変わる。
       if (isAway) {
         return;
       }

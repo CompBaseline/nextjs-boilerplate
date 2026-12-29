@@ -24,7 +24,7 @@ import { BULK_ISSUE_WORDS } from "../../submission-words";
 export type BulkIssueConfirmDialogProps = {
   /** 確認を表示するか。 */
   readonly open: boolean;
-  /** 応答待ちの間は確認を閉じさせない。 */
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
   readonly pending: boolean;
   /** 確認が閉じたときの操作。画面を離れて閉じたなら、引数が真になる。 */
   readonly onDismiss: (isForced?: boolean) => void;

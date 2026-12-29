@@ -157,7 +157,7 @@ async function openAndCloseMenu(page: Page): Promise<void> {
  * いま居る履歴の 1 件が、面のために積んだものかを読む。
  *
  * @param page - ページ
- * @returns 積んだ 1 件なら 1、その手前なら 0、どちらでもなければ null
+ * @returns 積んだ 1 件なら 1 以上、その手前なら 0、どちらでもなければ null
  */
 function stepOf(page: Page): Promise<number | null> {
   return page.evaluate(() => window.history.state?.overlayHistory?.step ?? null);
@@ -380,7 +380,6 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
     await saved;
   });
   await expect(increase).not.toHaveAttribute("aria-disabled", "true");
-  // 断られた送信では画面が更新されず、何も確かめずに通ってしまう。
   await expect(drawer.getByRole("alert")).toHaveCount(0);
   await expect(drawer).toBeVisible();
   const count = Math.max(opened, loadedCount(page));
