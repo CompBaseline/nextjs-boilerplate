@@ -203,6 +203,35 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     settleAt({ pair, step: 1 });
   }
 
+  /**
+   * いま居る 1 件が、描き終えた画面のものかを見る。
+   *
+   * @returns 画面の下で URL を書き換えていれば、書き換える前と後のどちらでも真
+   */
+  function isOnScreen(): boolean {
+    const { href } = window.location;
+
+    return (
+      screenNow() === screen ||
+      (rewritten !== null && (rewritten.to === href || rewritten.from.has(href)))
+    );
+  }
+
+  /**
+   * 同じ組の別の 1 件へ着いたとき、画面は替わらないので、離れた 1 件の URL に合わせる。
+   *
+   * @param from - 離れた 1 件
+   */
+  function carryUrl(from: Place) {
+    // 書き換えの後に、書き換える前の URL で 1 件積まれることがある。そこから戻るときは、書き換えた方を残す。
+    const carried = rewritten?.to ?? from.href;
+
+    if (carried !== window.location.href) {
+      window.history.replaceState(window.history.state, "", carried);
+      settleAt(readTag());
+    }
+  }
+
   /** 同じ描画で起きた開閉がそろってから、1 度だけ履歴を合わせる。 */
   function schedule() {
     if (isScheduled) {
@@ -235,7 +264,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     schedule();
 
     // ほかの移動が割り込むと、別の画面へ着く。そのときはルーターに画面を合わせてもらう。
-    if (screenNow() === screen) {
+    if (isOnScreen()) {
       event.stopImmediatePropagation();
     }
   }
@@ -276,7 +305,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     if (tag === null || from === null || tag.pair !== from.pair) {
       // 画面が替わらないうちに離れた先から戻ると、開いた面が、積んだ 1 件の上に居ないことがある。
-      if (screenNow() === screen) {
+      if (isOnScreen()) {
         schedule();
       }
 
@@ -285,10 +314,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     event.stopImmediatePropagation();
 
-    if (rewritten?.from.has(window.location.href)) {
-      window.history.replaceState(window.history.state, "", rewritten.to);
-      settleAt(tag);
-    }
+    carryUrl(from);
 
     // 番号が同じになるのは、積まれたことに気づけなかったときだけである。戻ったものとして扱う。
     if (tag.step > from.step || !isBack) {

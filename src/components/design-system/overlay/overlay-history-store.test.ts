@@ -574,6 +574,59 @@ describe("createOverlayHistoryStore", () => {
     expect(window.location.search).toBe("?limit=96");
   });
 
+  it("別の画面へ移って戻った後でも、書き換えた URL を、戻った先の 1 件に写す", async () => {
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    store.hide(surface);
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    navigate(store, "push", "/next");
+    tab.press(-1);
+    store.sync("/list?limit=48");
+
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(window.location.search).toBe("?limit=48");
+  });
+
+  it("読み込み直した後でも、書き換えた URL を、戻った先の 1 件に写す", async () => {
+    const before = start();
+    before.show(closing(before));
+    await settled();
+    before.rewrite(new URL("/list#item=2", window.location.href));
+    removeListeners();
+
+    const store = start();
+    const surface = closing(store);
+    store.show(surface);
+    await settled();
+    tab.press(-1);
+
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe("#item=2");
+  });
+
+  it("URL を書き換えた画面へ、替わらないうちに戻ってきても、積み直して頼む", async () => {
+    const store = start();
+    store.rewrite(new URL("/list?limit=48", window.location.href));
+    const surface = refusing(store);
+    store.show(surface);
+    await settled();
+
+    tab.press(-2);
+    await settled();
+    tab.press(1);
+    await settled();
+    tab.press(-1);
+
+    expect(surface.ask).toHaveBeenCalledOnce();
+    expect(window.location.search).toBe("?limit=48");
+  });
+
   it("書き換えだけでは、履歴の件数も state も変えない", () => {
     const store = start();
 
