@@ -508,6 +508,12 @@ describe("unparsedReferences", () => {
     [2, "FROM scratch\nRUN a <b$A", "< の直後に空白", "FROM scratch\nRUN a < b$A"],
     [
       2,
+      'FROM scratch\nRUN echo "$A<b"',
+      "RUN ならスクリプトを別のファイルに分けて COPY",
+      "FROM scratch\nCOPY a.sh /a.sh\nRUN /a.sh",
+    ],
+    [
+      2,
       `FROM scratch\nENV A=< B=${expand("C:-b")}`,
       "別の命令に分けて",
       `FROM scratch\nENV A=<\nENV B=${expand("C:-b")}`,
@@ -523,6 +529,16 @@ describe("unparsedReferences", () => {
       expect(unparsedReferences(fixed, target())).toEqual([]);
     },
   );
+
+  it("続きの行に分けた FROM は、1 行にまとめれば通る", () => {
+    write("docker/tools/Dockerfile", "");
+
+    expect(unparsedReferences("FROM alpine:3.24\\\nAS a", target())).toEqual([
+      { line: 1, advice: expect.stringContaining("1 行にまとめて") },
+      { line: 2, advice: expect.stringContaining("1 行にまとめて") },
+    ]);
+    expect(unparsedReferences("FROM alpine:3.24 AS a", target())).toEqual([]);
+  });
 
   it("tag を持たない compose の image を、行に限った直し方を添えずに報告する", () => {
     write("docker-compose.dev-tools.yml", "");

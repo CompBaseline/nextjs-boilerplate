@@ -70,6 +70,7 @@ describe("dockerfileProblems", () => {
     "COPY --from=BASE /a /b",
     "ADD --checksum=sha256:0 https://example.com/a /a",
     "RUN --mount=type=bind,from=base,target=/a ls",
+    "RUN --mount=from=base,from=base,target=/a ls",
     "RUN --mount=type=cache,target=/root/.cache --network=none ls --from=x",
     "RUN a && \\\n  # 説明\n\n  b \\\n  --from=x",
     `RUN echo ${expand("A:-b")} $C`,
