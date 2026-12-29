@@ -62,7 +62,7 @@ function testFailures(recipe: readonly string[]) {
       ...process.env,
       MAKEFLAGS: "",
       MAKELEVEL: "0",
-      PATH: `${join(root, "bin")}${delimiter}${process.env.PATH}`,
+      PATH: `${join(root, "bin")}${delimiter}${process.env["PATH"]}`,
     },
     stdio: ["ignore", outputFile, "ignore"],
     timeout: TIMEOUT_MS / 2,
