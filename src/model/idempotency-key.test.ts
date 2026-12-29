@@ -16,7 +16,17 @@ const OUTCOME_OPEN_KINDS: readonly ErrorKind[] = [
   ErrorKind.UNAVAILABLE,
   ErrorKind.INTERNAL,
 ];
+/** 送った人か受け取る側の事情による拒否。 */
+const NOT_ABOUT_CONTENT_KINDS: readonly ErrorKind[] = [
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+  ErrorKind.UNIMPLEMENTED,
+];
 const OUTCOME_SETTLED_KINDS = errorKinds.filter((kind) => !OUTCOME_OPEN_KINDS.includes(kind));
+const ABOUT_CONTENT_KINDS = OUTCOME_SETTLED_KINDS.filter(
+  (kind) => !NOT_ABOUT_CONTENT_KINDS.includes(kind),
+);
 
 describe("newIdempotencyKey", () => {
   // ----- 正常系 -----
@@ -102,20 +112,15 @@ describe("settlesSubmission", () => {
     ).toBe(true);
   });
 
-  it("送り直しに実装が無いと返っても、前の送信の結果は分からないので同じ鍵で送り直す", () => {
-    expect(
-      settlesSubmission(
-        failedActionState({ kind: ErrorKind.UNIMPLEMENTED }),
-        "state-conflict",
-        true,
-      ),
-    ).toBe(false);
-  });
+  it.each(NOT_ABOUT_CONTENT_KINDS)(
+    "送り直しが %s で拒まれても、前の送信の結果は分からないので同じ鍵で送り直す",
+    (kind) => {
+      expect(settlesSubmission(failedActionState({ kind }), "state-conflict", true)).toBe(false);
+    },
+  );
 
-  it("競合を状態の衝突に充てるエンドポイントでは、送り直しへの競合も鍵の役目を終える", () => {
-    expect(
-      settlesSubmission(failedActionState({ kind: ErrorKind.CONFLICT }), "state-conflict", true),
-    ).toBe(true);
+  it.each(ABOUT_CONTENT_KINDS)("送り直しが %s で拒まれたら、鍵の役目を終える", (kind) => {
+    expect(settlesSubmission(failedActionState({ kind }), "state-conflict", true)).toBe(true);
   });
 });
 
@@ -157,14 +162,8 @@ describe("leavesOutcomeOpen", () => {
     ).toBe(true);
   });
 
-  it("送り直しに実装が無いと返ったら、結果が定まっていない", () => {
-    expect(
-      leavesOutcomeOpen(
-        failedActionState({ kind: ErrorKind.UNIMPLEMENTED }),
-        "state-conflict",
-        true,
-      ),
-    ).toBe(true);
+  it.each(NOT_ABOUT_CONTENT_KINDS)("送り直しが %s で拒まれたら、結果が定まっていない", (kind) => {
+    expect(leavesOutcomeOpen(failedActionState({ kind }), "state-conflict", true)).toBe(true);
   });
 
   it("送り直しへの競合だけを処理中と読むエンドポイントでも、初回の送信への競合は結果が定まっていないとはしない", () => {

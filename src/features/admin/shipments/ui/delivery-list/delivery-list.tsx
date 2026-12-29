@@ -12,11 +12,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
-
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { DeliveryAction, DeliveryState } from "../../form-state";
 
@@ -92,6 +92,7 @@ export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardP
                   </span>
                 </div>
                 <form action={formAction}>
+                  <ViewerField />
                   <input
                     name={SHIPMENT_FORM_NAMES.purchaseCode}
                     type="hidden"

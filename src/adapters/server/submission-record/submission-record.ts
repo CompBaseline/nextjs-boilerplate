@@ -10,6 +10,7 @@ import type {
   SubmissionTicket,
   SubmissionView,
 } from "@/model/submission-record";
+import type { ScreenViewer } from "@/model/viewer";
 
 import { identifyPerson } from "../auth/session";
 import type { AttemptReport } from "../http/request";
@@ -89,12 +90,15 @@ export type RecordedSend = Observation;
 
 class Observation {
   readonly idempotencyKey: string;
+  /** 記録を開いたときに確かめた、画面を開いた人。 */
+  readonly viewer: ScreenViewer;
   #sent = 0;
   #refused = 0;
   #isCompleted = false;
 
-  constructor(idempotencyKey: string) {
+  constructor(idempotencyKey: string, viewer: ScreenViewer) {
     this.idempotencyKey = idempotencyKey;
+    this.viewer = viewer;
   }
 
   readonly onAttempt = (report: AttemptReport): void => {
@@ -187,7 +191,7 @@ export async function sendRecorded<T>(
   }
 
   const { record } = cleared;
-  const send = new Observation(record.key);
+  const send = new Observation(record.key, { kind: "person", reference: record.person });
   let receipt: string | null = null;
   let value: T;
   try {
@@ -297,6 +301,24 @@ type Desk = {
 };
 
 /**
+ * 画面を開いた人として続けられないなら、その理由を返す。
+ *
+ * @param person - 画面を開いた人の照合値
+ * @returns 続けられない理由。続けられるなら null
+ */
+export async function haltFor(person: string): Promise<SubmissionHalt | null> {
+  const signedIn = await identifyPerson();
+  if (signedIn.kind === "signed-out") return { status: "signed-out" };
+  if (signedIn.kind === "unidentified") {
+    return { status: "stopped", stop: "person-unidentified", view: null };
+  }
+
+  return signedIn.reference === person
+    ? null
+    : { status: "stopped", stop: "person-changed", view: null };
+}
+
+/**
  * 画面を開いた人と、いまの人が同じことを確かめてから、記録を開く。
  *
  * @param operation - 操作
@@ -307,15 +329,8 @@ async function openDesk(
   { name }: RecordedOperation,
   person: string,
 ): Promise<Desk | { readonly kind: "halted"; readonly halt: SubmissionHalt }> {
-  const signedIn = await identifyPerson();
-  if (signedIn.kind === "signed-out") return { kind: "halted", halt: { status: "signed-out" } };
-
-  const isIdentified = signedIn.kind === "identified";
-  if (!isIdentified || signedIn.reference !== person) {
-    const stop = isIdentified ? "person-changed" : "person-unidentified";
-
-    return { kind: "halted", halt: { status: "stopped", stop, view: null } };
-  }
+  const halt = await haltFor(person);
+  if (halt !== null) return { kind: "halted", halt };
 
   return createDesk(name, { person, now: Date.now() }, await readRecords());
 }

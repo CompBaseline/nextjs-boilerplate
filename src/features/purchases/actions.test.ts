@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { cancelMyPurchase, payMyPurchase, redirect, refresh } = vi.hoisted(() => ({
   cancelMyPurchase: vi.fn(),
@@ -39,6 +40,7 @@ const PURCHASE_CODE = "0195f0c2-0000-7000-9000-000000000001";
  */
 function transitionForm(purchaseCode: string = PURCHASE_CODE): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   if (purchaseCode !== "") form.append("purchaseCode", purchaseCode);
 
@@ -54,7 +56,7 @@ describe("cancelPurchaseAction", () => {
   it("受け取った購入コードの購入を取り消す", async () => {
     await cancelPurchaseAction(idleActionState(), transitionForm());
 
-    expect(cancelMyPurchase).toHaveBeenCalledWith(PURCHASE_CODE);
+    expect(cancelMyPurchase).toHaveBeenCalledWith(SCREEN_PERSON, PURCHASE_CODE);
   });
 
   it("成立したら、その購入の詳細を取り直させる", async () => {
@@ -120,7 +122,7 @@ describe("payPurchaseAction", () => {
   it("受け取った購入コードの購入を支払う", async () => {
     await payPurchaseAction(idleActionState(), transitionForm());
 
-    expect(payMyPurchase).toHaveBeenCalledWith(PURCHASE_CODE);
+    expect(payMyPurchase).toHaveBeenCalledWith(SCREEN_PERSON, PURCHASE_CODE);
   });
 
   it("成立したら、その購入の詳細を取り直させる", async () => {

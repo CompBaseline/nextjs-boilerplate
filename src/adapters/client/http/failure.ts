@@ -11,6 +11,9 @@ import { ErrorKind, type ErrorKind as ErrorKindType } from "@/errors/error-kind"
  * `414` を載せるのは、経路の中継が返すためです。予算を広く取りすぎた設定では送信前の判定を
  * すり抜け、ブラウザには中継が組み立てた応答だけが返ります。
  *
+ * `412` は、画面を開いた人として応えられないことを表します。BFF がこの status を返すのは、画面を開いた人の
+ * 照合だけです。
+ *
  * **`401` / `403` / `404` を内部の失敗へ畳みません。** 呼び出し側が入り直しの促しや購読の
  * 打ち切りを分けるためです（[adapters の README](../../README.md#browser-originated-fetch-endpoints)）。
  */
@@ -19,6 +22,7 @@ const KIND_BY_STATUS: Readonly<Partial<Record<number, ErrorKindType>>> = {
   401: ErrorKind.UNAUTHENTICATED,
   403: ErrorKind.PERMISSION_DENIED,
   404: ErrorKind.NOT_FOUND,
+  412: ErrorKind.VIEWER_CHANGED,
   414: ErrorKind.URI_TOO_LONG,
 };
 

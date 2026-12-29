@@ -403,6 +403,7 @@ import { cache } from "react";
 import type { z } from "zod";
 
 import { type Note, type NoteId, type NotePage, type NoteSummary, toNoteId } from "@/model/note/note";
+import type { ScreenViewer } from "@/model/viewer";
 
 import {
   GetNotesDetailResponse,
@@ -410,7 +411,7 @@ import {
   PatchNotesDetailResponse,
 } from "../../gen/api/endpoints.zod";
 import type { NotePatchRequest } from "../../gen/api/model";
-import { getUserScopedClient } from "../http/user-scoped-client";
+import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 
 const NOTES_PATH = "/v1/notes";
 
@@ -472,11 +473,21 @@ export const getMyNote = cache(async (id: NoteId): Promise<Note> => {
  * @remarks
  * 送るのは絶対値（設定）なので、再送しても結果は変わりません。冪等キーは要りません。
  * 他の場所で先に更新されていた場合は `conflict` として返ります。
+ *
+ * @param viewer - 画面を開いた人
+ * @param id - 保存するメモ
+ * @param input - 保存する題名と本文
+ * @returns 保存した後のメモ
  */
-export async function updateMyNote(id: NoteId, input: NotePatchRequest): Promise<Note> {
-  const wire = await getUserScopedClient().request({
+export async function updateMyNote(
+  viewer: ScreenViewer,
+  id: NoteId,
+  input: NotePatchRequest,
+): Promise<Note> {
+  const wire = await getViewerWriteClient().request({
     path: `${NOTES_PATH}/${encodeURIComponent(id)}`,
     method: "PATCH",
+    viewer,
     body: { title: input.title, body: input.body } satisfies NotePatchRequest,
     schema: PatchNotesDetailResponse,
   });
@@ -488,6 +499,8 @@ export async function updateMyNote(id: NoteId, input: NotePatchRequest): Promise
 押さえること。
 
 - **client は組まず、分類に合う接続ポイントを引く。** 主体を名乗るエンドポイントは `getUserScopedClient()` を引く。
+  これは読み取り専用で、書き込みは `getViewerWriteClient()` を引いて、画面を開いた人（`viewer`）を渡す。値はフォームが `ViewerField` で運び、
+  page が `ScreenViewer` で配る。その後に別の人がログインしていれば、書き込みは断られる
   資格情報の取得エンドポイントを渡すのは接続ポイントだけで、`createHttpClient` を直に引くと
   `project-rules/no-client-outside-connection-port` が落とす
 - **`scope` はエンドポイントの性質で決まる。** 資格情報を載せうるエンドポイントは、載せなかった回も含めて
@@ -1231,6 +1244,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { toNoteId } from "@/model/note/note";
+import { readViewerField } from "@/model/viewer";
 
 import { NOTE_ID_FIELD } from "./form-names";
 import {
@@ -1278,7 +1292,7 @@ export async function updateNoteAction(
   }
 
   try {
-    await updateMyNote(toNoteId(id), parsed.input);
+    await updateMyNote(readViewerField(formData), toNoteId(id), parsed.input);
   } catch (error) {
     if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
       return failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
@@ -1383,6 +1397,7 @@ import { Input } from "@/components/design-system/form/input/input";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import { FormField } from "@/components/patterns/form-field/form-field";
 import { useToast } from "@/components/shell/toaster/toaster";
+import { ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { Note } from "@/model/note/note";
@@ -1444,6 +1459,7 @@ export function NoteForm({ note }: NoteFormProps) {
 
   return (
     <form action={formAction} className="flex max-w-2xl flex-col gap-6">
+      <ViewerField />
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback description={state.formError} title="保存できませんでした" variant="destructive">
           {state.kind === ErrorKind.CONFLICT ? (
@@ -1529,6 +1545,7 @@ sb.mock(import("../src/features/notes/actions.ts"));
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -1551,7 +1568,11 @@ async function NoteEditContent({ params }: { params: Promise<{ id: string }> }) 
 
   await requireSession(noteEditPath(id));
 
-  return <NoteEditPageContent id={id} />;
+  return (
+    <ScreenViewer>
+      <NoteEditPageContent id={id} />
+    </ScreenViewer>
+  );
 }
 
 /**
@@ -1637,6 +1658,7 @@ import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { toNoteId } from "@/model/note/note";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { serveJson, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
 
 const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
@@ -1645,7 +1667,9 @@ const { getAccessToken, getEnvironment } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/environment", () => ({ getEnvironment }));
-vi.mock("../auth/session", () => ({ getAccessToken }));
+vi.mock("../auth/session", async () =>
+  (await import("../auth/session.fixture")).signedInAs(getAccessToken),
+);
 
 import { getMyNote, getMyNotes, updateMyNote } from "./notes";
 
@@ -1735,7 +1759,7 @@ describe("updateMyNote", () => {
   it("題名と本文を PATCH の本文で送る", async () => {
     const requests = serveWrite("patch", NOTE_URL, wireNote);
 
-    await updateMyNote(toNoteId(wireNote.id), { title: "題名", body: "本文" });
+    await updateMyNote(SCREEN_PERSON, toNoteId(wireNote.id), { title: "題名", body: "本文" });
 
     await expect(requests[0]?.json()).resolves.toEqual({ title: "題名", body: "本文" });
   });
@@ -1745,7 +1769,9 @@ describe("updateMyNote", () => {
     serveStatus("patch", NOTE_URL, 409);
 
     await expect(
-      kindOf(() => updateMyNote(toNoteId(wireNote.id), { title: "題名", body: "本文" })),
+      kindOf(() =>
+        updateMyNote(SCREEN_PERSON, toNoteId(wireNote.id), { title: "題名", body: "本文" }),
+      ),
     ).resolves.toBe(ErrorKind.CONFLICT);
   });
 });
@@ -1810,6 +1836,8 @@ import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { updateMyNote, revalidatePath } = vi.hoisted(() => ({
   updateMyNote: vi.fn(),
@@ -1827,6 +1855,7 @@ const NOTE_ID = "0195f0c2-0000-7000-8000-000000000001";
 /** 形の上で通る最小の入力。 */
 function noteForm(fields: Record<string, string> = {}): FormData {
   const form = new FormData();
+  form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   for (const [name, value] of Object.entries({ noteId: NOTE_ID, title: "題名", body: "本文", ...fields })) {
     if (value !== "") form.append(name, value);
@@ -1841,10 +1870,13 @@ beforeEach(() => {
 
 describe("updateNoteAction", () => {
   // ----- 正常系 -----
-  it("解いた題名と本文で保存する", async () => {
+  it("画面を開いた人として、解いた題名と本文で保存する", async () => {
     await updateNoteAction(idleActionState(), noteForm());
 
-    expect(updateMyNote).toHaveBeenCalledWith(NOTE_ID, { title: "題名", body: "本文" });
+    expect(updateMyNote).toHaveBeenCalledWith(SCREEN_PERSON, NOTE_ID, {
+      title: "題名",
+      body: "本文",
+    });
   });
 
   it("成立したら、詳細と一覧を取り直させる", async () => {

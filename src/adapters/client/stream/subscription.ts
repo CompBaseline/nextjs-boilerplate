@@ -3,6 +3,7 @@ import { type $ZodType, safeParse } from "zod/v4/core";
 
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
 import { request } from "../http/request";
 import { nextDelayMs } from "./backoff";
@@ -32,6 +33,8 @@ export const STREAM_STOP_REASON = {
   unauthenticated: "unauthenticated",
   /** 権限を失った。 */
   permissionDenied: "permission-denied",
+  /** 画面を開いた人が変わった。開き直しが要る。 */
+  viewerChanged: "viewer-changed",
   /** 購読する対象がまだ無い。 */
   absent: "absent",
   /** サーバが打ち切りを指示した。 */
@@ -68,7 +71,7 @@ type StreamSource = {
  * 時刻・乱数・待機・接続・可視性を差し替えられる口です。既定はブラウザのものです（{@link openStream} の `deps`）。
  */
 export type StreamDeps = {
-  readonly requestConnection: (path: string) => Promise<StreamConnection>;
+  readonly requestConnection: (path: string, viewer: string) => Promise<StreamConnection>;
   readonly createSource: (url: string, handlers: StreamSourceHandlers) => StreamSource;
   /**
    * 待機を 1 つ仕掛け、**取り消す手段を返す**。
@@ -90,6 +93,8 @@ export type StreamDeps = {
 export type OpenStreamOptions<T> = {
   /** 発券を中継する同一オリジンの口。 */
   readonly ticketPath: string;
+  /** 画面を開いた人の値。いまの人と違えば、発券は断られる。 */
+  readonly viewer: string;
   /**
    * 購読を始める位置。
    *
@@ -143,10 +148,14 @@ const connectionPayload = z.object({
  * 同一オリジンの中継から発券を受け取る。生の ticket はこの URL の中にしか現れない。
  *
  * @param path - 発券を中継する同一オリジンの絶対パス
+ * @param viewer - 画面を開いた人の値
  * @returns 接続先の URL と、この口で新しい接続を始められる期限
  */
-async function requestConnection(path: string): Promise<StreamConnection> {
-  const payload = await request(path, connectionPayload, { method: "POST" });
+async function requestConnection(path: string, viewer: string): Promise<StreamConnection> {
+  const payload = await request(path, connectionPayload, {
+    method: "POST",
+    headers: { [SCREEN_VIEWER_HEADER]: viewer },
+  });
 
   return { url: payload.url, expiresAt: new Date(payload.expiresAt).getTime() };
 }
@@ -549,7 +558,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     emit({ kind: "connecting" });
 
     try {
-      return await deps.requestConnection(options.ticketPath);
+      return await deps.requestConnection(options.ticketPath, options.viewer);
     } catch (error) {
       const kind = findAppError(error)?.kind;
 
@@ -557,6 +566,8 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         stop(STREAM_STOP_REASON.unauthenticated);
       } else if (kind === ErrorKind.PERMISSION_DENIED) {
         stop(STREAM_STOP_REASON.permissionDenied);
+      } else if (kind === ErrorKind.VIEWER_CHANGED) {
+        stop(STREAM_STOP_REASON.viewerChanged);
       } else if (kind === ErrorKind.NOT_FOUND) {
         stop(STREAM_STOP_REASON.absent);
       } else {

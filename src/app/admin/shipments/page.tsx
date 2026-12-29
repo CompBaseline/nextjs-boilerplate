@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -33,10 +34,12 @@ export default function AdminShipmentQueuePage() {
         </div>
       </PageHeader>
       <Suspense fallback={<ShipmentQueueSkeleton />}>
-        <ShipmentQueuePageContent
-          deliverAction={deliverPurchaseAction}
-          shipAction={shipPurchasesAction}
-        />
+        <ScreenViewer>
+          <ShipmentQueuePageContent
+            deliverAction={deliverPurchaseAction}
+            shipAction={shipPurchasesAction}
+          />
+        </ScreenViewer>
       </Suspense>
     </ContentContainer>
   );

@@ -1,8 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useEffect } from "react";
+import { mocked, userEvent, within } from "storybook/test";
 
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 
+import { setCartItemQuantityAction } from "../../actions";
 import { EARPHONE_LINE, INSUFFICIENT_LINE, WATCH_LINE } from "../../cart.fixture";
 import { CartRemovalNoticeProvider, useCartRemovalNotice } from "../../removal-memory";
 import { CartLineList } from "../line-list/line-list";
@@ -30,7 +35,7 @@ function SeedRemovals({ lines }: { lines: readonly CartLine[] }) {
 
     for (const line of lines) {
       notify?.(
-        { productId: line.productId, name: line.name ?? "", quantity: line.quantity },
+        { productId: line.productId, name: line.name ?? "", quantity: line.quantity, viewer: "" },
         displayed,
       );
       displayed = displayed.filter((id) => id !== line.productId);
@@ -114,4 +119,21 @@ export const WithoutLines: Story = {
       <CartRemovalNoticeList presentProductIds={args.presentProductIds} />
     </div>
   ),
+};
+
+/** 戻せなかった場合。案内を残したまま、その下に理由を出す。 */
+export const UndoFailed: Story = {
+  beforeEach: () => {
+    mocked(setCartItemQuantityAction).mockResolvedValue(
+      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+    );
+  },
+  render: () => <LineList removed={[WATCH_LINE]} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(await canvas.findByRole("button", { name: /をカートに戻す/ }));
+    await canvas.findByText("カートに戻せませんでした");
+    canvas.getByRole("button", { name: /をカートに戻す/ }).focus();
+  },
 };

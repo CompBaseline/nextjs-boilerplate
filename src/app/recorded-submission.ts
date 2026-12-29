@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   endRecord,
+  haltFor,
   type RecordedOperation,
   type ReservationResult,
   reserveResend,
@@ -68,6 +69,23 @@ export function readContext(value: unknown): ScreenContext | null {
  */
 export function readTicket(value: unknown): SubmissionTicket | null {
   return ticketSchema.safeParse(value).data ?? null;
+}
+
+/**
+ * 画面を開いた人として続けられないなら、画面への返事を返す。
+ *
+ * @remarks
+ * 記録を開く前に役割の判定や読み取りがある操作で、それより先に呼ぶ。
+ *
+ * @param person - 画面を開いた人の照合値
+ * @param returnTo - ログインした後に戻る画面のパス。ログインしていなければ、ログイン画面へ送る
+ * @returns 止める返事。続けられるなら null
+ */
+export async function stopFor(person: string, returnTo: string): Promise<StoppedReply | null> {
+  const halt = await haltFor(person);
+  if (halt?.status === "signed-out") redirect(loginPath(returnTo));
+
+  return halt;
 }
 
 /**

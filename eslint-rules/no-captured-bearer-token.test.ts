@@ -19,6 +19,10 @@ describe("noCapturedBearerToken", () => {
           code: `${IMPORT_RESOLVER}const client = createHttpClient({ getBearerToken: getAccessToken });`,
           filename: FILENAME,
         },
+        {
+          code: 'import { authorizeViewer } from "../auth/viewer";\nconst client = createHttpClient({ authorizeWrite: authorizeViewer });',
+          filename: FILENAME,
+        },
         // 短縮記法でも、指しているのは import した口である。
         {
           code: 'import { getBearerToken } from "../auth/session";\nconst client = createHttpClient({ getBearerToken });',
@@ -88,6 +92,11 @@ describe("noCapturedBearerToken", () => {
           code: "const client = createHttpClient({ getBearerToken: async () => accessToken });",
           filename: FILENAME,
           errors: [{ messageId: "noCapturedResolver" }],
+        },
+        {
+          code: "const client = createHttpClient({ authorizeWrite: async () => accessToken });",
+          filename: FILENAME,
+          errors: [{ messageId: "noCapturedResolver", data: { name: "authorizeWrite" } }],
         },
         // 文字列キーでも渡す先は同じ。
         {

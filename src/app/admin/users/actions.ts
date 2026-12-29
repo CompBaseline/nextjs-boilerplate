@@ -12,6 +12,7 @@ import {
   readContext,
   readTicket,
   reserveAgain,
+  stopFor,
   toReserveReply,
   toSendReply,
   UNREADABLE,
@@ -56,6 +57,7 @@ import type {
   SubmissionTicket,
 } from "@/model/submission-record";
 import { toUserId, type UserId } from "@/model/user/user";
+import { readViewerField } from "@/model/viewer";
 import { assertAdmin, refusalOf } from "../assert-admin";
 
 const INVALID_INPUT_MESSAGE =
@@ -78,8 +80,10 @@ export async function withdrawUserAction(
   _previous: WithdrawUserState,
   formData: FormData,
 ): Promise<WithdrawUserState> {
+  const viewer = readViewerField(formData);
+
   try {
-    await assertAdmin(ADMIN_USER_LIST_PATH);
+    await assertAdmin(ADMIN_USER_LIST_PATH, viewer);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -94,7 +98,7 @@ export async function withdrawUserAction(
   }
 
   try {
-    await withdrawUser(toUserId(id));
+    await withdrawUser(viewer, toUserId(id));
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(ADMIN_USER_LIST_PATH));
 
@@ -150,10 +154,12 @@ export async function reserveIssueAction(
   source: SubmissionSource,
 ): Promise<ReserveReply<IssueCouponState>> {
   const screenPath = issuePathOf(pageId);
+  const context = readContext(screen);
+  const stopped = context === null ? null : await stopFor(context.person, screenPath);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(screenPath);
   if (refusal !== null) return { status: "rejected", state: refusal };
-
-  const context = readContext(screen);
   if (context === null) return UNREADABLE;
   if (!(source instanceof FormData)) {
     return reserveAgain(COUPON_ISSUE, context, source, screenPath);
@@ -193,10 +199,12 @@ export async function sendIssueAction(
   ticket: SubmissionTicket,
 ): Promise<SendReply<IssueCouponState>> {
   const screenPath = issuePathOf(pageId);
+  const recorded = readTicket(ticket);
+  const stopped = recorded === null ? null : await stopFor(recorded.person, screenPath);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(screenPath);
   if (refusal !== null) return { status: "failed", state: refusal, view: null };
-
-  const recorded = readTicket(ticket);
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
@@ -231,6 +239,9 @@ export async function endIssueAction(
   refs: readonly string[],
 ): Promise<EndReply> {
   const screenPath = issuePathOf(pageId);
+  const stopped = await stopFor(person, screenPath);
+  if (stopped !== null) return stopped;
+
   const refusal = await refusalOf(screenPath);
   if (refusal !== null) return UNREADABLE;
 

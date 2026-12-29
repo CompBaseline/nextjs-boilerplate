@@ -11,8 +11,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-
 import { SUSPEND_FORM_NAMES } from "../../form-names";
 import type { AdminCampaignRow } from "../../row";
 import { SuspendSubmitButton } from "../submit-button/submit-button";
@@ -65,6 +65,7 @@ export function CampaignSuspendDialog({
     <AlertDialog onOpenChange={close} open={confirmation !== null}>
       <AlertDialogContent>
         <form action={formAction}>
+          <ViewerField />
           <input name={SUSPEND_FORM_NAMES.campaignId} type="hidden" value={target?.id ?? ""} />
           <input name={SUSPEND_FORM_NAMES.campaignCode} type="hidden" value={target?.code ?? ""} />
           <input

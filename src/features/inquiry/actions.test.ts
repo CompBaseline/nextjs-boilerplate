@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { postMyInquiryMessage, redirect, refresh } = vi.hoisted(() => ({
   postMyInquiryMessage: vi.fn(),
@@ -24,6 +25,7 @@ const KEY = "00000000-0000-4000-8000-000000000001";
 
 function formOf(body: string, key = KEY): FormData {
   const formData = new FormData();
+  formData.append(VIEWER_FIELD, SCREEN_PERSON.reference);
 
   formData.set(INQUIRY_BODY_FIELD, body);
   formData.set(IDEMPOTENCY_KEY_FIELD, key);
@@ -40,7 +42,7 @@ describe("sendInquiryMessageAction", () => {
   it("本文と冪等キーを送る", async () => {
     await sendInquiryMessageAction(idleActionState(), formOf("本文"));
 
-    expect(postMyInquiryMessage).toHaveBeenCalledWith("本文", KEY);
+    expect(postMyInquiryMessage).toHaveBeenCalledWith(SCREEN_PERSON, "本文", KEY);
   });
 
   it("成立したら、画面を取り直させる", async () => {

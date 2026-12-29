@@ -4,13 +4,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
 import type { ButtonVariant } from "@/components/design-system/action/button/button.definition";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import type { ActionState } from "@/model/action-state";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
-
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { PurchaseTransitionButton } from "./transition-button";
 
 const PURCHASE_CODE = "0195f0c2-0000-7000-9000-000000000001";
@@ -48,6 +48,7 @@ function renderButton(
         ? {}
         : { confirmVariant: overrides.confirmVariant })}
     />,
+    { wrapper: ScreenPersonBoundary },
   );
 
   return { formAction };
@@ -214,5 +215,12 @@ describe("PurchaseTransitionButton", () => {
     const dialog = await open(user);
 
     expect(within(dialog).queryByText("キャンセルできませんでした")).not.toBeInTheDocument();
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    renderButton();
+    await open(userEvent.setup());
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

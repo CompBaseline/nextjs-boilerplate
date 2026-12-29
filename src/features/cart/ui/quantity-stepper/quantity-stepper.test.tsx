@@ -4,17 +4,17 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
-
 import { CART_ITEM_MAX_QUANTITY } from "@/adapters/client/api/cart";
-
+import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { setCartItemQuantityAction } = vi.hoisted(() => ({
   setCartItemQuantityAction:
     vi.fn<(previous: ActionState<void>, formData: FormData) => Promise<ActionState<void>>>(),
 }));
 
-vi.mock("../../actions", () => ({ setCartItemQuantityAction }));
+vi.mock("../../actions", () => ({ setCartItemQuantityAction, removeCartItemAction: vi.fn() }));
 
 import { CartQuantityStepper } from "./quantity-stepper";
 
@@ -154,5 +154,13 @@ describe("CartQuantityStepper", () => {
     );
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", () => {
+    render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={3} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });
