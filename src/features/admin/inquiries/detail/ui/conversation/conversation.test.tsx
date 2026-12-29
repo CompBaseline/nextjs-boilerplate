@@ -304,17 +304,18 @@ describe("AdminInquiryConversation", () => {
     const answer = Promise.withResolvers<Awaited<ReturnType<AdminInquiryReplyAction>>>();
     onTestFinished(() => answer.resolve(succeededActionState(undefined)));
     replyAction.mockReturnValue(answer.promise);
-    renderIn(Tab);
-    const written = () =>
-      screen.queryAllByText("承知しました。").filter((node) => node.closest("form") === null);
+    const { container } = renderIn(Tab);
+    const last = () => [...container.querySelectorAll('[data-slot="message"]')].at(-1);
 
     await reply("承知しました。");
 
-    await waitFor(() => expect(written()).toHaveLength(1));
+    await waitFor(() => expect(last()).toHaveTextContent("承知しました。"));
+    expect(last()).toHaveTextContent("送信中");
 
     await act(async () => answer.resolve(succeededActionState(undefined)));
 
-    await waitFor(() => expect(written()).toHaveLength(0));
+    await waitFor(() => expect(last()).not.toHaveTextContent("送信中"));
+    expect(last()).not.toHaveTextContent("承知しました。");
   });
 
   it("送る前に止まった回答のあとは、書き直した本文を別の送信として送る", async () => {

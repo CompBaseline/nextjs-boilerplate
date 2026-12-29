@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 
@@ -15,6 +15,7 @@ const EMAIL = "held@example.com";
 const DELIVERED = "前の送信は届いていました";
 const NAVIGATION_LIMIT_GONE =
   "答えを待つ間に画面が移った。React か Next.js の制限が無くなったので、離れた後に届く成立の扱いを見直す";
+const SENDING = /^送信中$/;
 const UNKNOWN = "結果を確認できませんでした";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -424,7 +425,10 @@ heldTest(
       await MESSAGE_SCREEN.send(page);
       expect(await answer.arrived).toBe(200);
 
+      const loading = watchLoading(page, "/products");
       await productsLink(page).click();
+      await appearedAfterSettling(page);
+      await expect.poll(() => loading.size).toBe(0);
       expect(await appearedAfterSettling(page)).toEqual([]);
       expect(new URL(page.url()).pathname, NAVIGATION_LIMIT_GONE).toBe(MESSAGE_SCREEN.path);
       await expect(messageField(page), NAVIGATION_LIMIT_GONE).toBeVisible();
@@ -435,6 +439,7 @@ heldTest(
     await answer.delivered();
 
     await expect(page).toHaveURL(/\/products$/);
+    await expect(messageField(page)).toBeHidden();
     await expect.poll(() => heldItems(page)).toEqual({});
     expect(await appearedAfterSettling(page)).toEqual([]);
     const { sent, completed } = await backend.report();
@@ -455,11 +460,13 @@ heldTest(
       await MESSAGE_SCREEN.send(page);
       expect(await answer.arrived).toBe(200);
       await signInAs("user", `${subject}-other`);
+      await expect(visibleText(page, SENDING).first()).toBeVisible();
     } finally {
       answer.release();
     }
     await answer.delivered();
 
+    await expect(visibleText(page, SENDING)).toHaveCount(0);
     await MESSAGE_SCREEN.seesCompleted(page);
     expect(await appearedAfterSettling(page)).toEqual([]);
     expect(Object.keys(await heldItems(page))).toHaveLength(1);
@@ -619,6 +626,18 @@ function heldItems(page: Page): Promise<Record<string, string>> {
 
 function productsLink(page: Page) {
   return page.locator('a[href="/products"]').filter({ visible: true }).first();
+}
+
+/** その画面のために始まり、まだ終わっていない要求を数える。 */
+function watchLoading(page: Page, path: string): ReadonlySet<Request> {
+  const loading = new Set<Request>();
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === path) loading.add(request);
+  });
+  page.on("requestfinished", (request) => loading.delete(request));
+  page.on("requestfailed", (request) => loading.delete(request));
+
+  return loading;
 }
 
 /** 次の送信を受け手まで届け、答えだけを `release` まで止める。 */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { heldLedger } from "./held-ledger";
 
@@ -53,8 +53,13 @@ describe("heldLedger", () => {
     heldLedger.startWaiting("ledger-second");
     const second = heldLedger.answerOf("ledger-second");
 
-    heldLedger.stopWaiting("ledger-first");
+    const finished = vi.fn();
+    void second?.then(finished);
 
+    heldLedger.stopWaiting("ledger-first");
+    await Promise.resolve();
+
+    expect(finished).not.toHaveBeenCalled();
     expect(heldLedger.answerOf("ledger-first")).toBeNull();
     expect(heldLedger.answerOf("ledger-second")).toBe(second);
 
