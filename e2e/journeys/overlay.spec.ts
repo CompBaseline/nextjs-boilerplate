@@ -1,16 +1,17 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "../lib/test";
 import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
- * 被せた面から画面を移す。
+ * 被せた面と、画面の移動と、戻る操作。
  *
  * @remarks
- * 背面を塞ぐ overlay は開いた時点で履歴を 1 つ積み、戻る操作でそれを消して自分だけを閉じます。
- * **この積み下ろしと、面の中から始まる画面遷移は同じ履歴を奪い合います。** 閉じる動きが先に走ると
- * 遷移が打ち消され、押しても移らない導線ができます。
+ * 背面を塞ぐ overlay は、開くと履歴を 1 件だけ積み、閉じても戻しません。**この 1 件と、ルーターの
+ * 画面の移動は、同じ履歴を使います。** 合わせ方が崩れると、押しても移らない導線や、何も起きない
+ * 戻る操作ができます。
  *
- * **単体テストでは捕まりません。** 競合するのは実ブラウザの履歴操作どうしで、jsdom には再現する
- * 相手が居ません。ここが唯一の検査地点です。
+ * **単体テストでは捕まりません。** 相手は実ブラウザーの履歴とルーターで、jsdom には居ません。
  *
  * 題材の画面を使いますが、**見ているのは題材ではなく overlay と履歴の関係**です。ジャーニーを
  * 自分の画面へ書き換えるときも、この観点は残してください（[README](../README.md)）。
@@ -19,42 +20,386 @@ import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 /** 被せる姿の入口が出る幅。脇に常設できる幅では、そもそもこの面が無い。 */
 const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
 
-/**
- * 面を開いた画面と、その中から選ぶ導線。
- *
- * @remarks
- * 行き先には**自分で URL を書き換えない画面**を選びます。理由は [README](../README.md#history)。
- */
-const ORIGIN_PATH = "/about";
-const DESTINATION = { label: "マイページ", path: "/mypage" };
+/** 脇のカートを常設できる幅。ここでは、カートの引き出しがまだ読み込まれない。 */
+const WIDE_WIDTH = 1280;
+
+/** 開く画面。どれも、自分で URL を書き換えない（理由は [README](../README.md#history)）。 */
+type Screen = { readonly path: string; readonly title: string };
+
+const ORIGIN: Screen = { path: "/about", title: "このサイトについて" };
+const MYPAGE: Screen = { path: "/mypage", title: "マイページ" };
+const COUPONS: Screen = { path: "/mypage/coupons", title: "クーポン" };
 
 test.use({ viewport: { width: NARROW_WIDTH, height: VIEWPORT_HEIGHT } });
 
-test("被せた面の中の導線が、その画面へ移る", async ({ page, signIn }) => {
+test.beforeEach(async ({ signIn }) => {
   await signIn();
-  await page.goto(ORIGIN_PATH);
-
-  await page.getByRole("button", { name: "メニューを開く" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-
-  await page.getByRole("link", { name: DESTINATION.label }).click();
-
-  await expect(page).toHaveURL(DESTINATION.path);
-  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
-test("移ったあとの戻る操作が、面を開く前の画面へ帰る", async ({ page, signIn }) => {
-  await signIn();
-  await page.goto(ORIGIN_PATH);
+const menu = (page: Page) => page.getByRole("dialog", { name: "メニュー" });
 
-  await page.getByRole("button", { name: "メニューを開く" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("link", { name: DESTINATION.label }).click();
-  await expect(page).toHaveURL(DESTINATION.path);
+/**
+ * その画面が、URL だけでなく見た目でも出ていることを確かめる。
+ *
+ * @param page - ページ
+ * @param screen - 出ているはずの画面
+ */
+async function expectScreen(page: Page, { path, title }: Screen): Promise<void> {
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { level: 1 }).filter({ visible: true })).toHaveText(title);
+}
+
+/**
+ * 導線を押さずに、ルーターで画面を移る。
+ *
+ * @param page - ページ
+ * @param how - 移り方
+ * @param path - 行き先
+ */
+async function navigate(page: Page, how: "push" | "replace", path: string): Promise<void> {
+  await page.evaluate(
+    ([method, to]) => {
+      Reflect.get(window, "next").router[method](to);
+    },
+    [how, path] as const,
+  );
+}
+
+/**
+ * ルーターで画面を移り、着くまで待つ。
+ *
+ * @param page - ページ
+ * @param screen - 行き先
+ */
+async function visit(page: Page, screen: Screen): Promise<void> {
+  await navigate(page, "push", screen.path);
+  await expectScreen(page, screen);
+}
+
+/**
+ * いまの画面を取り直し、応答が届くまで待つ。
+ *
+ * @param page - ページ
+ */
+async function refresh(page: Page): Promise<void> {
+  const answered = page.waitForResponse((response) => response.request().headers()["rsc"] === "1");
+  await page.evaluate(() => Reflect.get(window, "next").router.refresh());
+  await answered;
+}
+
+/**
+ * 戻る操作を 1 回だけ行う。
+ *
+ * @param page - ページ
+ */
+async function back(page: Page): Promise<void> {
+  await page.evaluate(() => window.history.back());
+}
+
+/**
+ * メニューを開き、履歴に 1 件を持つまで待つ。
+ *
+ * @param page - ページ
+ */
+async function openMenu(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "メニューを開く" }).filter({ visible: true }).click();
+  await expect(menu(page)).toBeVisible();
+  await expect.poll(() => stepOf(page)).toBe(1);
+}
+
+/**
+ * メニューを開き、Escape で閉じる。
+ *
+ * @param page - ページ
+ */
+async function openAndCloseMenu(page: Page): Promise<void> {
+  await openMenu(page);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toBeHidden();
+}
+
+/**
+ * いま居る履歴の 1 件が、面のために積んだものかを読む。
+ *
+ * @param page - ページ
+ * @returns 積んだ 1 件なら 1、その手前なら 0、どちらでもなければ null
+ */
+function stepOf(page: Page): Promise<number | null> {
+  return page.evaluate(() => window.history.state?.overlayHistory?.step ?? null);
+}
+
+test("被せた面の中の導線が、その画面へ移る", async ({ page }) => {
+  await page.goto(ORIGIN.path);
+  await openMenu(page);
+
+  await page.getByRole("link", { name: MYPAGE.title }).click();
+
+  await expectScreen(page, MYPAGE);
+  await expect(menu(page)).toBeHidden();
+});
+
+test("移ったあとの戻る操作が、面を開く前の画面へ帰る", async ({ page }) => {
+  await page.goto(ORIGIN.path);
+  await openMenu(page);
+  await page.getByRole("link", { name: MYPAGE.title }).click();
+  await expectScreen(page, MYPAGE);
 
   // 1 回で帰ること自体が判定である。面が積んだ 1 件が残っていると、ここが同じ URL の
   // 何も起きない 1 回になり、元の画面へは 2 回目でしか帰れない。
-  await page.goBack();
+  await back(page);
 
-  await expect(page).toHaveURL(ORIGIN_PATH);
+  await expectScreen(page, ORIGIN);
 });
+
+for (const { label, hasNavigation } of [
+  { label: "Navigation API のあるブラウザー", hasNavigation: true },
+  { label: "Navigation API の無いブラウザー", hasNavigation: false },
+]) {
+  test.describe(label, () => {
+    test.beforeEach(async ({ page }) => {
+      if (hasNavigation) return;
+
+      await page.addInitScript(() =>
+        Object.defineProperty(window, "navigation", { configurable: true, value: undefined }),
+      );
+      await page.goto(ORIGIN.path);
+      // 消せていないまま流すと、上の組と同じものを見て通ってしまう。
+      expect(await page.evaluate(() => Reflect.get(window, "navigation") === undefined)).toBe(true);
+    });
+
+    test("開いて閉じた画面へ来直して開いても、戻る操作は面だけを閉じ、次の 1 回で前の画面へ着く", async ({
+      page,
+    }) => {
+      await page.goto(ORIGIN.path);
+      await visit(page, MYPAGE);
+      await openAndCloseMenu(page);
+      await visit(page, COUPONS);
+      await visit(page, MYPAGE);
+      await openMenu(page);
+
+      await back(page);
+      await expect(menu(page)).toBeHidden();
+      await expectScreen(page, MYPAGE);
+
+      await back(page);
+      await expectScreen(page, COUPONS);
+    });
+
+    test("取り直しと往復をはさんで何度開閉しても、戻る 1 回で前の画面へ着く", async ({ page }) => {
+      await page.goto(ORIGIN.path);
+      await visit(page, MYPAGE);
+
+      for (let round = 0; round < 2; round += 1) {
+        await openAndCloseMenu(page);
+        await refresh(page);
+        await visit(page, COUPONS);
+        await back(page);
+        await expectScreen(page, MYPAGE);
+      }
+      await openAndCloseMenu(page);
+
+      await back(page);
+      await expectScreen(page, ORIGIN);
+    });
+  });
+}
+
+test("検索条件だけが変わる移動でも、開いている面を閉じる", async ({ page }) => {
+  await page.goto(ORIGIN.path);
+  await visit(page, MYPAGE);
+  await openMenu(page);
+
+  await navigate(page, "push", `${MYPAGE.path}?from=menu`);
+  await expect(page).toHaveURL(`${MYPAGE.path}?from=menu`);
+  await expect(menu(page)).toBeHidden();
+
+  await back(page);
+  await expectScreen(page, MYPAGE);
+  await expect(menu(page)).toBeHidden();
+
+  await back(page);
+  await expectScreen(page, ORIGIN);
+});
+
+test("タブで最初に開いた画面では、閉じた後の戻る操作は 1 回だけ何も起こさず、画面は残る", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // 新しいタブは空の文書から始まり、それが履歴に残るブラウザーがある。別のタブに開かせると残らない。
+  await page.goto(ORIGIN.path);
+  const opened = context.waitForEvent("page");
+  await page.evaluate((url) => void window.open(url), new URL(MYPAGE.path, baseURL).href);
+  const first = await opened;
+  await expectScreen(first, MYPAGE);
+  expect(await first.evaluate(() => window.history.length)).toBe(1);
+  await openAndCloseMenu(first);
+
+  await back(first);
+
+  await expect.poll(() => stepOf(first)).toBe(0);
+  await expectScreen(first, MYPAGE);
+});
+
+test("移動の応答を待つ間に面を開いても、その画面へ着き、面は閉じる", async ({ page }) => {
+  await page.goto(ORIGIN.path);
+  await visit(page, MYPAGE);
+  const held = await holdScreen(page, COUPONS);
+
+  await navigate(page, "push", COUPONS.path);
+  await held.arrived;
+  await openMenu(page);
+  await held.release();
+
+  await expectScreen(page, COUPONS);
+  await expect(menu(page)).toBeHidden();
+  await back(page);
+  await expectScreen(page, MYPAGE);
+});
+
+test("一覧で読み足した件数は、面を開いて戻っても URL に残る", async ({ page }) => {
+  await page.goto("/products");
+  const loadedCount = () => new URL(page.url()).searchParams.get("first");
+
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(loadedCount()).not.toBeNull();
+  }).toPass();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await openMenu(page);
+  const count = loadedCount();
+
+  await back(page);
+
+  await expect(menu(page)).toBeHidden();
+  await expect.poll(loadedCount).toBe(count);
+});
+
+test("カートの引き出しを読み込む間に押してから移ると、読み終えても移った先で開かない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto(MYPAGE.path);
+  await expectScreen(page, MYPAGE);
+  await page.waitForLoadState("networkidle");
+
+  const gate = Promise.withResolvers<void>();
+  let isHolding = true;
+  let heldCount = 0;
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    if (isHolding) {
+      heldCount += 1;
+      await gate.promise;
+    }
+    await route.continue();
+  });
+  await page.setViewportSize({ width: NARROW_WIDTH, height: VIEWPORT_HEIGHT });
+  // 止めた読み込みが無ければ、待つ間に押したことにならない。
+  await expect.poll(() => heldCount).toBeGreaterThan(0);
+  isHolding = false;
+
+  await page
+    .getByRole("button", { name: /^カート.*開く$/ })
+    .filter({ visible: true })
+    .click();
+  await expect.poll(() => stepOf(page)).toBe(1);
+  await visit(page, COUPONS);
+  gate.resolve();
+
+  await expect(
+    page.getByRole("button", { name: /^カート.*開く$/ }).filter({ visible: true }),
+  ).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(page.getByRole("dialog", { name: "カート" })).toBeHidden();
+  await expectScreen(page, COUPONS);
+});
+
+/**
+ * 文書に約束の無い、ルーターの動き。
+ *
+ * @remarks
+ * 面と履歴の合わせ方は、この動きに頼っています。Next.js の版を上げてここが落ちたら、
+ * `src/components/design-system/overlay/overlay-history-store.ts` を見直してください。
+ */
+test.describe("ルーターが履歴の state を書く動き", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const writes: string[] = [];
+
+      Reflect.set(window, "routerWrites", writes);
+      for (const method of ["pushState", "replaceState"] as const) {
+        const original = window.history[method];
+
+        window.history[method] = function record(state, ...rest) {
+          if (state?.["__NA"] === true) {
+            writes.push(state.overlayHistory === undefined ? "名札なし" : "名札あり");
+          }
+          original.call(this, state, ...rest);
+        };
+      }
+    });
+    await page.goto(ORIGIN.path);
+    await visit(page, MYPAGE);
+    await openAndCloseMenu(page);
+    await page.evaluate(() => Reflect.get(window, "routerWrites").splice(0));
+  });
+
+  const writesOf = (page: Page) =>
+    page.evaluate((): string[] => Reflect.get(window, "routerWrites"));
+
+  for (const { name, move } of [
+    { name: "push", move: (page: Page) => navigate(page, "push", COUPONS.path) },
+    { name: "replace", move: (page: Page) => navigate(page, "replace", COUPONS.path) },
+    { name: "refresh", move: refresh },
+  ]) {
+    test(`${name} は、面の名札を消した state を書く`, async ({ page }) => {
+      await move(page);
+
+      await expect.poll(() => writesOf(page)).toContain("名札なし");
+    });
+  }
+
+  test("戻る操作と進む操作は、面の名札を残す", async ({ page }) => {
+    await visit(page, COUPONS);
+
+    await back(page);
+    await expectScreen(page, MYPAGE);
+    expect(await stepOf(page)).toBe(1);
+
+    await back(page);
+    await expectScreen(page, ORIGIN);
+    await page.evaluate(() => window.history.forward());
+    await expectScreen(page, MYPAGE);
+    expect(await stepOf(page)).toBe(0);
+  });
+});
+
+/**
+ * その画面へ移る要求を、指示するまで止める。
+ *
+ * @param page - ページ
+ * @param screen - 止める画面
+ * @returns 要求が届くのを待つ約束と、進める関数
+ */
+async function holdScreen(
+  page: Page,
+  { path }: Screen,
+): Promise<{ readonly arrived: Promise<void>; readonly release: () => Promise<void> }> {
+  const arrival = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      if (route.request().headers()["next-router-prefetch"] === undefined) arrival.resolve();
+      await gate.promise;
+      await route.continue();
+    },
+  );
+
+  return {
+    arrived: arrival.promise,
+    release: async () => {
+      gate.resolve();
+    },
+  };
+}
