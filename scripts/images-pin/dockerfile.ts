@@ -268,7 +268,8 @@ function readInstruction(lines: readonly string[], start: number, stages: string
  * @returns 通さない理由。無ければ `null`
  */
 function readFrom(line: string, stages: string[]): Problem | null {
-  const match = dockerfileFromPattern().exec(line);
+  // 行の切り出しで外し切れない CR を、パターンが行末として許さないようにする。
+  const match = UNSUPPORTED_TEXT.test(line) ? null : dockerfileFromPattern().exec(line);
   const [reference, suffix] = match === null ? ["", ""] : groupsAt(match, 2, 3);
   const stage = STAGE_NAME.exec(suffix)?.[1]?.toLowerCase() ?? "";
   const problem = fromProblem(reference, stage, stages);

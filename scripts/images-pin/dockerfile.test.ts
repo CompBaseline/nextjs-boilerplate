@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { dockerfileFromPattern, dockerfileProblems } from "./dockerfile";
+import { dockerfileFromPattern, dockerfileProblems, type LineProblem } from "./dockerfile";
+
+/** 波括弧で囲んだ変数の展開を組む。 */
+const expand = (name: string): string => `\${${name}}`;
 
 /** 段を 2 つ宣言し、2 つ目を作っている所に命令を置く。命令は 3 行目から始まる。 */
 const inStage = (instruction: string): string =>
@@ -28,18 +31,18 @@ describe("dockerfileFromPattern", () => {
     expect(matches.map((match) => match[2])).toEqual(["alpine:3.24", "node:24"]);
   });
 
-  // ----- 異常系 -----
-  it.each(["\u2028", "\u2029", "\r"])("改行でない %j を、行の境に数えない", (separator) => {
-    const source = `# a${separator}FROM alpine:3.24\nFROM node:24${separator}b\n`;
-
-    expect([...source.matchAll(dockerfileFromPattern())]).toEqual([]);
-  });
-
   it("進めた lastIndex を次の呼び出しへ持ち越さない", () => {
     const source = "FROM alpine:3.24 AS base\nFROM node:24-alpine\n";
     dockerfileFromPattern().exec(source);
 
     expect([...source.matchAll(dockerfileFromPattern())]).toHaveLength(2);
+  });
+
+  // ----- 異常系 -----
+  it.each(["\u2028", "\u2029", "\r"])("改行でない %j を、行の境に数えない", (separator) => {
+    const source = `# a${separator}FROM alpine:3.24\nFROM node:24${separator}b\n`;
+
+    expect([...source.matchAll(dockerfileFromPattern())]).toEqual([]);
   });
 });
 
@@ -52,7 +55,7 @@ describe("dockerfileProblems", () => {
     ["platform の指定", "FROM --platform=$BUILDPLATFORM alpine:3.24 AS base"],
     ["scratch", "FROM scratch"],
     ["前に宣言した段", "FROM alpine:3.24 AS base\nFROM base AS final"],
-    ["大文字小文字の違う段", "FROM alpine:3.24 AS Base\nFROM base"],
+    ["大文字小文字の違う段", "FROM alpine:3.24 AS Base\nFROM BASE"],
     ["小文字の命令", "from alpine:3.24 as base"],
     ["CRLF の改行", "FROM alpine:3.24\r\nRUN a \\\r\n  b\r"],
   ])("FROM の%sを通す", (_, source) => {
@@ -69,13 +72,16 @@ describe("dockerfileProblems", () => {
     "RUN --mount=type=bind,from=base,target=/a ls",
     "RUN --mount=type=cache,target=/root/.cache --network=none ls --from=x",
     "RUN a && \\\n  # 説明\n\n  b \\\n  --from=x",
-    "RUN echo ${A:-b} $C",
-    "RUN sort < /a > ${OUT}",
+    `RUN echo ${expand("A:-b")} $C`,
+    `RUN sort < /a > ${expand("OUT")}`,
     "RUN sort < $A",
     'RUN test -n "$A"',
     "COPY run.sh /run.sh",
     "RUN <<EOF\nset -e\nadduser a\nEOF",
     "RUN cat <<-EOF > /a\n\tb\n\tEOF",
+    "RUN <<END\nEOF\nEND",
+    "RUN <<EOF\ncopy-helper\nrun_helper\na <$A\nEOF",
+    "RUN a < b \\\n  # <$A\n  copy-helper",
     "COPY <<'EOF' /a\n$A `b` \"c\"\nEOF",
     "ENV \\\n  A=1 \\\n  B=2",
     'LABEL a="b c"',
@@ -89,17 +95,17 @@ describe("dockerfileProblems", () => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([]);
   });
 
-  it("heredoc の後ろの命令を読む", () => {
-    expect(dockerfileProblems(inStage("RUN <<EOF\na\nEOF\nCOPY --from=x /a /b"))).toEqual([
-      { line: 6, problem: "source" },
-    ]);
+  it("名前の無い段も、いま作っている段として数える", () => {
+    expect(
+      dockerfileProblems("FROM alpine:3.24 AS base\nFROM scratch\nCOPY --from=base a b\n"),
+    ).toEqual([]);
   });
 
   // ----- 異常系 -----
   it.each([
     ["tag の無い参照", "FROM alpine"],
     ["引用符", 'FROM "alpine:3.24"'],
-    ["変数", "FROM alpine:${TAG}"],
+    ["変数", `FROM alpine:${expand("TAG")}`],
     ["digest だけの参照", `FROM alpine@sha256:${"0".repeat(64)}`],
     ["余分な語", "FROM alpine:3.24 AS base extra"],
     ["空白を含む platform", 'FROM --platform="a b" alpine:3.24'],
@@ -120,10 +126,47 @@ describe("dockerfileProblems", () => {
     ]);
   });
 
-  it("名前の無い段も、いま作っている段として数える", () => {
-    expect(
-      dockerfileProblems("FROM alpine:3.24 AS base\nFROM scratch\nCOPY --from=base a b\n"),
-    ).toEqual([]);
+  it("通さない FROM の後でも、その前に宣言した段を指せる", () => {
+    expect(dockerfileProblems("FROM alpine:3.24 AS base\nFROM\nCOPY --from=base a b\n")).toEqual([
+      { line: 2, problem: "from" },
+    ]);
+  });
+
+  it("行末に余分な CR のある FROM の名前を、段に数えない", () => {
+    expect(dockerfileProblems("FROM alpine:3.24 AS base\r\r\nFROM base\n")).toEqual([
+      { line: 1, problem: "text" },
+      { line: 2, problem: "from" },
+    ]);
+  });
+
+  it("heredoc の本文と続きの行にある FROM の名前を、段に数えない", () => {
+    expect(dockerfileProblems(inStage("RUN <<EOF\nFROM scratch AS body\nEOF\nFROM body"))).toEqual([
+      { line: 4, problem: "nested" },
+      { line: 6, problem: "from" },
+    ]);
+    expect(dockerfileProblems(inStage("RUN a \\\n  FROM scratch AS body\nFROM body"))).toEqual([
+      { line: 4, problem: "nested" },
+      { line: 5, problem: "from" },
+    ]);
+  });
+
+  it("違う種類の問題も、行の順に返す", () => {
+    expect(dockerfileProblems(inStage("COPPY a b\nRUN 説明"))).toEqual([
+      { line: 3, problem: "name" },
+      { line: 4, problem: "text" },
+    ]);
+  });
+
+  it("heredoc の後ろの命令を読む", () => {
+    expect(dockerfileProblems(inStage("RUN <<EOF\na\nEOF\nCOPY --from=x /a /b"))).toEqual([
+      { line: 6, problem: "source" },
+    ]);
+  });
+
+  it("続きの行の後ろの命令を読む", () => {
+    expect(dockerfileProblems(inStage("RUN a \\\n  b\nCOPY --from=x /a /b"))).toEqual([
+      { line: 5, problem: "source" },
+    ]);
   });
 
   it("後の行で宣言した段を指す FROM を落とす", () => {
@@ -132,9 +175,15 @@ describe("dockerfileProblems", () => {
     ]);
   });
 
-  it.each(["BASE", "scratch"])("段の名前に %s を重ねて使えない", (name) => {
-    expect(dockerfileProblems(`FROM alpine:3.24 AS base\nFROM scratch AS ${name}\n`)).toEqual([
+  it("前の段と、大文字小文字だけが違う名前を落とす", () => {
+    expect(dockerfileProblems("FROM alpine:3.24 AS base\nFROM scratch AS BASE\n")).toEqual([
       { line: 2, problem: "stage" },
+    ]);
+  });
+
+  it("段の名前に scratch を使えない", () => {
+    expect(dockerfileProblems("FROM alpine:3.24 AS scratch\n")).toEqual([
+      { line: 1, problem: "stage" },
     ]);
   });
 
@@ -151,6 +200,7 @@ describe("dockerfileProblems", () => {
     "RUN --mount=from=0,target=/a ls",
     "RUN --mount=from=base,target=/a --mount=from=nginx,target=/b ls",
     "RUN --mount=from=nginx,target=/a --mount=from=base,target=/b ls",
+    "RUN --mount=from=base,from=nginx,target=/a ls",
     "COPY --from=nginx <<EOF /a\na\nEOF",
   ])("前に宣言した段を指さない %j を落とす", (instruction) => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([{ line: 3, problem: "source" }]);
@@ -162,6 +212,7 @@ describe("dockerfileProblems", () => {
     ["COPY --fro\\m=x /a /b", "flag"],
     ['RUN --mo"un"t=type=bind,from=x ls', "flag"],
     ["COPY --from= /a /b", "flag"],
+    ["ADD --checksum= /a /b", "flag"],
     ["RUN -- ls", "flag"],
     ["COPY --link \\\n  /a /b", "argument"],
     ["RUN \\\n  ls", "argument"],
@@ -176,10 +227,10 @@ describe("dockerfileProblems", () => {
     ["COPY", "name"],
     ["// a", "name"],
     ["RUN sort <$A", "expansion"],
-    ["RUN sort < ${A:-b}", "expansion"],
-    ["RUN sort < a \\\n  ${A:-b}", "expansion"],
+    [`RUN sort < ${expand("A:-b")}`, "expansion"],
+    [`RUN sort < a \\\n  ${expand("A:-b")}`, "expansion"],
     ["RUN <<EOF <$A\na\nEOF", "expansion"],
-    ["ENV A=< B=${A:-b}", "expansion"],
+    [`ENV A=< B=${expand("A:-b")}`, "expansion"],
   ])("%j を、行の形が違うものとして落とす", (instruction, problem) => {
     expect(dockerfileProblems(inStage(instruction))).toEqual([{ line: 3, problem }]);
   });
@@ -202,14 +253,19 @@ describe("dockerfileProblems", () => {
     "RUN cat <<EOF \\",
     "ENV A= <<EOF",
   ])("読める形でない << のある %j を落とし、後ろの行を読み飛ばさない", (instruction) => {
-    const problems = dockerfileProblems(inStage(`${instruction}\nCOPY --from=x /a /b\nEOF`));
-
-    expect(problems[0]).toEqual({ line: 3, problem: "heredoc" });
-    expect(problems[1]?.line).toBe(4);
+    expect(dockerfileProblems(inStage(`${instruction}\nCOPY --from=x /a /b`))).toEqual([
+      { line: 3, problem: "heredoc" },
+      { line: 4, problem: "source" },
+    ]);
   });
 
-  it("終わりの行が無い heredoc を落とす", () => {
-    expect(dockerfileProblems(inStage("RUN <<EOF\n EOF"))).toEqual([
+  it.each([
+    ["字下げに空白を使った", "RUN <<EOF\n EOF"],
+    ["`-` が無いのにタブで字下げした", "RUN <<EOF\na\n\tEOF"],
+    ["`-` があっても空白で字下げした", "RUN <<-EOF\na\n  EOF"],
+    ["名前の違う", "RUN <<END\na\nEOF"],
+  ])("%s行を、heredoc の終わりと読まない", (_, instruction) => {
+    expect(dockerfileProblems(inStage(instruction))).toEqual([
       { line: 3, problem: "unterminated" },
     ]);
   });
@@ -274,14 +330,42 @@ describe("dockerfileProblems", () => {
     },
   );
 
-  it.each([
-    ["名前", "CO\\\nPY --from=x /a /b"],
-    ["名前の後", "COPY\\\n --from=x /a /b"],
-    ["フラグ", "COPY --fr\\\nom=x /a /b"],
-    ["フラグの間", "COPY --link \\\n  --from=x /a /b"],
-    ["heredoc の開始", "COPY <\\\n<EOF /a\nFROM scratch AS x\nEOF\nFROM x"],
-    ["後ろに空白のある heredoc の開始", "COPY <\\ \n<EOF /a\nFROM scratch AS x\nEOF\nFROM x"],
-  ])("%sを行の続きで分けた命令を落とす", (_, instruction) => {
-    expect(dockerfileProblems(inStage(instruction))[0]?.line).toBe(3);
+  it.each<[string, string, LineProblem[]]>([
+    [
+      "名前",
+      "CO\\\nPY --from=x /a /b",
+      [
+        { line: 3, problem: "continuation" },
+        { line: 4, problem: "name" },
+      ],
+    ],
+    [
+      "名前の後",
+      "COPY\\\n --from=x /a /b",
+      [
+        { line: 3, problem: "continuation" },
+        { line: 4, problem: "name" },
+      ],
+    ],
+    ["フラグ", "COPY --fr\\\nom=x /a /b", [{ line: 3, problem: "continuation" }]],
+    ["フラグの間", "COPY --link \\\n  --from=x /a /b", [{ line: 3, problem: "argument" }]],
+    [
+      "heredoc の開始",
+      "COPY <\\\n<EOF /a\nFROM scratch AS x\nEOF\nFROM x",
+      [
+        { line: 3, problem: "continuation" },
+        { line: 6, problem: "name" },
+      ],
+    ],
+    [
+      "後ろに空白のある heredoc の開始",
+      "COPY <\\ \n<EOF /a\nFROM scratch AS x\nEOF\nFROM x",
+      [
+        { line: 3, problem: "continuation" },
+        { line: 6, problem: "name" },
+      ],
+    ],
+  ])("%sを行の続きで分けた命令を落とす", (_, instruction, problems) => {
+    expect(dockerfileProblems(inStage(instruction))).toEqual(problems);
   });
 });
