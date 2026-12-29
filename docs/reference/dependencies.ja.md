@@ -95,6 +95,7 @@
 | lint / format | `markdownlint-cli2` | Markdown の lint（[0072](../adr/0072-ci-configuration.ja.md)） |
 | スタイリングのビルド | `tailwindcss` | Tailwind v4 本体（[0025](../adr/0025-styling-strategy.ja.md)） |
 | スタイリングのビルド | `postcss` | CSS 変換のパイプライン。Next の CSS 処理が要求する |
+| スタイリングのビルド | `postcss-selector-parser` | 組んだ CSS の selector から class 名を読む。class の検査だけが使う |
 | React Compiler | `babel-plugin-react-compiler` | `reactCompiler`（annotation mode）の実体（[0021](../adr/0021-react19-rendering-api.ja.md)） |
 | UI コンポーネントの取り込み | `shadcn` | shadcn/ui の copy-in CLI（`pnpm add:ui`。[0027](../adr/0027-ui-component-policy.ja.md)） |
 | 単体テスト | `vitest` | テストランナー（[0049](../adr/0049-testing-strategy.ja.md)） |

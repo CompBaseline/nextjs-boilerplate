@@ -1,29 +1,54 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  classNamesIn,
   collectClassCandidates,
   findMissingClasses,
   isKnownWithoutCss,
-  toSelector,
   utilityOf,
 } from "./check-classes";
 
-describe("toSelector", () => {
-  it("記号を含まない class はそのまま selector になる", () => {
-    expect(toSelector("flex")).toBe(".flex");
+describe("classNamesIn", () => {
+  // ----- 正常系 -----
+  it.each([
+    [".flex { }", ["flex"]],
+    [".focus-visible\\:outline-2:focus-visible { }", ["focus-visible:outline-2"]],
+    [".size-3\\.5 { }", ["size-3.5"]],
+    [".bg-destructive\\/10 { }", ["bg-destructive/10"]],
+    [".w-\\[calc\\(100\\%-1rem\\)\\] { }", ["w-[calc(100%-1rem)]"]],
+    [".\\32 xl\\:flex { }", ["2xl:flex"]],
+    [
+      ".\\[\\&_svg\\:not\\(\\[class\\*\\=\\'size-\\'\\]\\)\\]\\:size-4 svg { }",
+      ["[&_svg:not([class*='size-'])]:size-4"],
+    ],
+  ])("%s の class を、書いたままの名前で返す", (css, names) => {
+    expect([...classNamesIn(css)]).toEqual(names);
   });
 
-  it("variant 修飾子の区切りを逃がす", () => {
-    expect(toSelector("focus-visible:outline-2")).toBe(".focus-visible\\:outline-2");
+  it("並び・子孫・疑似クラスの引数・@ 規則の中・入れ子の規則から集める", () => {
+    const css = `
+      .a, .b > .c:not(.d) { }
+      @media (width >= 40rem) { .e { &:hover { .f { } } } }
+    `;
+
+    expect([...classNamesIn(css)]).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
 
-  it("小数の段を持つ class の `.` を逃がす", () => {
-    expect(toSelector("size-3.5")).toBe(".size-3\\.5");
+  it("selector の中のコメントにある綴りと引用符は、読み飛ばす", () => {
+    const css = `.a/* .comment */.b { } .c/*"*/.d/*"*/.e { }`;
+
+    expect([...classNamesIn(css)]).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("任意値と不透明度の記号を逃がす", () => {
-    expect(toSelector("bg-destructive/10")).toBe(".bg-destructive\\/10");
-    expect(toSelector("w-[calc(100%-1rem)]")).toBe(".w-\\[calc\\(100\\%-1rem\\)\\]");
+  it("selector の外と、引用符の中と、keyframes の割合にある綴りは集めない", () => {
+    const css = `
+      /* .comment { } */
+      [data-file=".quoted"], [data-file='.single'] { background: url(image.value); }
+      #id\\.escaped { }
+      @keyframes move { 50.5% { opacity: 0 } }
+    `;
+
+    expect([...classNamesIn(css)]).toEqual([]);
   });
 });
 
@@ -171,6 +196,25 @@ describe("findMissingClasses", () => {
     expect(
       findMissingClasses(css, new Map([["a.tsx", new Set(["focus-visible:outline-2"])]])),
     ).toEqual([]);
+  });
+
+  it("定義済みの class の先頭だけに当たる名前を、未定義として返す", () => {
+    const css = `
+      .text-sm { } .bg-background { } .rounded-md { }
+      .focus-visible\\:outline-active:focus-visible { }
+      .hover\\:bg-accent { &:hover { } }
+    `;
+    const cut = [
+      "bg-backgroun",
+      "focus-visible:outline-activ",
+      "hover:bg-accen",
+      "rounded-m",
+      "text-s",
+    ];
+
+    expect(findMissingClasses(css, new Map([["a.tsx", new Set(cut)]]))).toEqual(
+      cut.map((className) => ({ className, files: ["a.tsx"] })),
+    );
   });
 
   it("複数見つかった場合は名前順に並べる", () => {

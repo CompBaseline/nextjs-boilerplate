@@ -112,7 +112,7 @@ Resolving `source` requires talking to the registry and the GitHub API. Even whe
 
 There are three key points to the check.
 
-- **Matching is done in selector form.** `focus-visible:outline-2` is output as `.focus-visible\:outline-2`, so searching for the bare string would miss classes with variant modifiers
+- **Matching is done on whole class names.** The names are collected from the selectors of the built CSS with their escapes undone, so `.focus-visible\:outline-2` is compared as `focus-visible:outline-2`. A name that is only the beginning of a defined class, such as `text-s` for `text-sm`, is reported as undefined
 - **Candidates are taken only from the `className` attribute and the arguments of `cn()` / `cva()`.** Picking up every string in a file would include `data-slot` values and even `role`. Comparison operands mixed into the same area (`orientation === "horizontal"`), variant names in `defaultVariants`, and index keys are excluded from the candidates
 - **Classes that intentionally have no CSS go in `KNOWN_WITHOUT_CSS`.** This only removes them from the findings; they are not removed from the implementation
 

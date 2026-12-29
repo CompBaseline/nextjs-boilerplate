@@ -90,6 +90,7 @@ but both are a **single** upstream (OpenTelemetry itself), not two. They are not
 | lint / format | `markdownlint-cli2` | Markdown lint ([0072](../adr/0072-ci-configuration.md)) |
 | Styling build | `tailwindcss` | Tailwind v4 itself ([0025](../adr/0025-styling-strategy.md)) |
 | Styling build | `postcss` | The CSS transformation pipeline. Required by Next's CSS handling |
+| Styling build | `postcss-selector-parser` | Reads the class names out of the selectors of the built CSS. Used only by the class check |
 | React Compiler | `babel-plugin-react-compiler` | The implementation of `reactCompiler` (annotation mode) ([0021](../adr/0021-react19-rendering-api.md)) |
 | Bringing in UI components | `shadcn` | shadcn/ui's copy-in CLI (`pnpm add:ui`. [0027](../adr/0027-ui-component-policy.md)) |
 | Unit tests | `vitest` | The test runner ([0049](../adr/0049-testing-strategy.md)) |

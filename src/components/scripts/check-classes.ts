@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/postcss";
 import postcss from "postcss";
+import selectorParser from "postcss-selector-parser";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const entryCssPath = resolve(repositoryRoot, "src/app/globals.css");
@@ -37,18 +38,23 @@ const KNOWN_WITHOUT_CSS_PREFIXES: readonly string[] = [
 ];
 
 /**
- * class 名を CSS の selector で使える形へ変換する。
+ * CSS が定義する class の名前を集める。
  *
- * @remarks
- * Tailwind は `:` `.` `/` `[` `]` `(` `)` `%` などを含む class を、その文字を `\` で
- * 逃がした selector として出力する。素の文字列で探すと variant 修飾子の付いた class を
- * 取りこぼすため、照合する前に同じ形へ揃える。
- *
- * @param className - ソースに書かれた class 名。
- * @returns 生成された CSS を探すための selector。
+ * @param css - build して得た CSS。
+ * @returns selector に現れる class の名前。エスケープを戻し、ソースに書く綴りに揃える。
  */
-export function toSelector(className: string): string {
-  return `.${className.replace(/[^\w-]/g, (character) => `\\${character}`)}`;
+export function classNamesIn(css: string): ReadonlySet<string> {
+  const names = new Set<string>();
+
+  postcss.parse(css).walkRules(({ selector }) => {
+    selectorParser()
+      .astSync(selector)
+      .walkClasses(({ value }) => {
+        names.add(value);
+      });
+  });
+
+  return names;
 }
 
 /**
@@ -277,12 +283,13 @@ export function findMissingClasses(
   css: string,
   sources: ReadonlyMap<string, ReadonlySet<string>>,
 ): { className: string; files: string[] }[] {
+  const defined = classNamesIn(css);
   const missing = new Map<string, string[]>();
 
   for (const [file, candidates] of sources) {
     for (const candidate of candidates) {
       if (isKnownWithoutCss(candidate)) continue;
-      if (css.includes(toSelector(candidate))) continue;
+      if (defined.has(candidate)) continue;
       missing.set(candidate, [...(missing.get(candidate) ?? []), file]);
     }
   }
