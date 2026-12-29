@@ -344,23 +344,28 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
 });
 
 test.describe("面を開いている間に読み足した件数", () => {
+  const isNextPage = (url: URL) => url.pathname === "/api/products";
+
   /**
-   * 続きの取得を面が開くまで止め、積んだ 1 件の URL にだけ件数を書かせる。
+   * 一覧を開き、続きの取得を面が開くまで止めて、積んだ 1 件の URL にだけ件数を書かせる。
    *
-   * @param page - 一覧を開いたページ
+   * @param page - ページ
    * @returns 読み足した後の件数
    */
   async function readMoreUnderMenu(page: Page): Promise<number> {
-    const before = loadedCount(page);
+    let isRequested = false;
     const gate = Promise.withResolvers<void>();
-    const isNextPage = (url: URL) => url.pathname === "/api/products";
-    const requested = page.waitForRequest((request) => isNextPage(new URL(request.url())));
     await page.route(isNextPage, async (route) => {
+      isRequested = true;
       await gate.promise;
       await route.continue();
     });
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await requested;
+    await page.goto("/products");
+    const before = loadedCount(page);
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      expect(isRequested).toBe(true);
+    }).toPass();
     await page.evaluate(() => window.scrollTo(0, 0));
     await openMenu(page);
     gate.resolve();
@@ -372,7 +377,6 @@ test.describe("面を開いている間に読み足した件数", () => {
   }
 
   test("戻る操作で面を閉じても、URL に残る", async ({ page }) => {
-    await page.goto("/products");
     const count = await readMoreUnderMenu(page);
 
     await back(page);
@@ -383,7 +387,6 @@ test.describe("面を開いている間に読み足した件数", () => {
   });
 
   test("面の導線で移り、移った先を読み込み直してから戻っても、URL に残る", async ({ page }) => {
-    await page.goto("/products");
     const count = await readMoreUnderMenu(page);
     await page.getByRole("link", { name: MYPAGE.title }).click();
     await expectScreen(page, MYPAGE);
@@ -391,6 +394,8 @@ test.describe("面を開いている間に読み足した件数", () => {
     await page.reload();
     await expectScreen(page, MYPAGE);
     await page.waitForFunction(() => window.history.state?.["__NA"] === true);
+    // 戻った一覧がまた読み足すと、合わせなくても件数が届く。応答を返さずに止める。
+    await page.route(isNextPage, () => {});
 
     await back(page);
 
