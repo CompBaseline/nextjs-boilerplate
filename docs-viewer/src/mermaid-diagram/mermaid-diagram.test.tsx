@@ -1,41 +1,38 @@
 // @vitest-environment jsdom
 
 import { act, render, waitFor } from "@testing-library/react";
+import mermaid, { type RenderResult } from "mermaid";
 import { StrictMode, useLayoutEffect, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { MermaidDiagram } from "./mermaid-diagram";
 
-type Drawing = { svg: string; bindFunctions?: (element: Element) => void };
+vi.mock("mermaid", { spy: true });
 
-const initialize = vi.fn<(options: { theme: string }) => void>();
-const draw = vi.fn<(id: string, source: string, stage: Element) => Promise<Drawing>>();
-
-vi.mock("mermaid", () => ({
-  default: {
-    initialize: (options: never) => initialize(options),
-    render: (id: never, source: never, stage: never) => draw(id, source, stage),
-  },
-}));
+const initialize = vi.mocked(mermaid.initialize);
+const draw = vi.mocked(mermaid.render);
 
 const SOURCE = "flowchart TD\n  A[入力] --> B[出力]";
 const NEXT = "flowchart TD\n  C[次] --> D[終わり]";
 
-function drawn(source: string): Drawing {
+function drawn(source: string): RenderResult {
   const svg = document.createElement("svg");
 
   svg.setAttribute("aria-label", source);
 
-  return { svg: svg.outerHTML };
+  return { svg: svg.outerHTML, diagramType: "flowchart-v2" };
 }
 
-function leaveDraft(stage: Element): void {
-  stage.innerHTML = "<div><svg></svg></div>";
+function leaveDraft(stage: Element | undefined): void {
+  stage?.insertAdjacentHTML("beforeend", "<div><svg></svg></div>");
 }
 
-function pending(): { finish: (drawing: Drawing) => Promise<void>; fail: () => Promise<void> } {
-  const { promise, resolve, reject } = Promise.withResolvers<Drawing>();
+function pending(): {
+  finish: (drawing: RenderResult) => Promise<void>;
+  fail: () => Promise<void>;
+} {
+  const { promise, resolve, reject } = Promise.withResolvers<RenderResult>();
 
   draw.mockImplementationOnce((_id, _source, stage) => {
     leaveDraft(stage);
@@ -96,7 +93,8 @@ function Page({ source, onCommit }: PageProps) {
 
 describe("MermaidDiagram", () => {
   beforeEach(() => {
-    initialize.mockClear();
+    initialize.mockReset();
+    initialize.mockImplementation(() => undefined);
     draw.mockReset();
     draw.mockImplementation((_id, source, stage) => {
       leaveDraft(stage);
