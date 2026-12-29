@@ -500,7 +500,9 @@ export function createHeldDesk<T, TField extends string>({
     }
 
     const { pair } = screen;
-    if (heldLedger.isSettled(seal)) return dispatch({ type: "completed", seal, round, pair });
+    if (heldLedger.isSettled(seal)) {
+      return dispatch({ type: "completed", seal, round, pair, isTold: heldLedger.isTold(seal) });
+    }
 
     const delivery = { key: submissionKey, seal };
     const answer = (
@@ -510,7 +512,11 @@ export function createHeldDesk<T, TField extends string>({
     ): Promise<void> => {
       heldLedger.stopWaiting(seal);
 
-      return dispatch({ type, seal, round, pair }, { seal, state }, publish);
+      return dispatch(
+        { type, seal, round, pair, isTold: heldLedger.isTold(seal) },
+        { seal, state },
+        publish,
+      );
     };
     heldLedger.startWaiting(seal);
 

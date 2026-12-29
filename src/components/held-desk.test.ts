@@ -764,6 +764,28 @@ describe("createHeldDesk", () => {
     expect(unit.stored()).toBeNull();
   });
 
+  it("開け直して知らせた成立は、送り直しの答えが後から成立で届いても、知らせ直さない", async () => {
+    const unit = openTab();
+    const { desk, press, view } = unit.show();
+    await desk.send(CONTENT, 0, replying(UNAVAILABLE));
+    const answer = deferred<Reply>();
+    const again = vi.fn<HeldDeliver<void, string>>(() => answer.promise);
+    const onCompleted = vi.fn();
+    const resending = desk.send(CONTENT, press(), again, { onCompleted });
+    await vi.waitFor(() => expect(again).toHaveBeenCalledOnce());
+    desk.leave();
+    unit.open.mockResolvedValueOnce({ kind: "settled" });
+    await desk.appear();
+    expect(view()).toMatchObject({ phase: "clear", earlierCompletions: 1 });
+
+    answer.settle(SUCCESS);
+    await resending;
+
+    expect(view()).toMatchObject({ phase: "clear", earlierCompletions: 1 });
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(unit.stored()).toBeNull();
+  });
+
   // ----- いま送っても捨てるとき -----
   it("ほかの送信を扱っているあいだと、描き直す前のボタンでは、捨てると答える", async () => {
     const { desk, press } = openTab().show();

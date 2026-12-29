@@ -79,6 +79,7 @@ const CALM = {
   封: "同じ",
   画面の回: "答えと同じ",
   送った時の組: "いまと同じ",
+  その成立: "まだ知らせていない",
   保存値: "無い",
   順番: "空き",
   何回目の送信: "送り直し",
@@ -92,6 +93,7 @@ const CONDITIONS: Readonly<Record<Condition, readonly string[]>> = {
   封: ["同じ", "違う"],
   画面の回: ["答えと同じ", "答えと違う", "開け直して未設定"],
   送った時の組: ["いまと同じ", "いまと違う"],
+  その成立: ["まだ知らせていない", "もう知らせた"],
   保存値: [
     "無い",
     "同じ封",
@@ -145,6 +147,7 @@ const variedFor = (phase: string, event: string): readonly Condition[] => [
     : []),
   ...(/^(確かめ|封|押す):/.test(event) ? (["番号"] as const) : []),
   ...(event.startsWith("送信:") ? (["封", "画面の回", "送った時の組"] as const) : []),
+  ...(event === "送信:成立" ? (["その成立"] as const) : []),
   ...(event === "保存の失敗:置く・回を増やす" ? (["何回目の送信"] as const) : []),
   ...(event === "保存の失敗:成立の後に消す" ? (["封"] as const) : []),
   ...(event === "押す:送る" ? (["順番"] as const) : []),
@@ -198,6 +201,7 @@ const eventAs = (name: string, scene: Scene, seal: string): HeldEvent => {
         seal: eventSeal,
         round: scene.画面の回 === "答えと違う" ? 2 : 3,
         pair: scene.送った時の組 === "いまと同じ" ? PAIR : "sender",
+        isTold: scene.その成立 === "もう知らせた",
       };
     case "sealed":
       return { type, revision, seal: "fresh" };
@@ -388,6 +392,7 @@ describe("stepHeldScreen", () => {
         seal: "mine",
         round: 1,
         pair: PAIR,
+        isTold: false,
       },
       { ...calmSurroundings, pair: "next-person" },
     );

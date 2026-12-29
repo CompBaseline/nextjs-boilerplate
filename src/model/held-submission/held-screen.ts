@@ -55,6 +55,8 @@ type Answered = {
   readonly round: number;
   /** 送った時の、ログインの印の組。 */
   readonly pair: string;
+  /** その封の成立を、もう本人に知らせたか。 */
+  readonly isTold: boolean;
 };
 
 /** 送信の答え。`expired-unsent` は、期限を過ぎたので送っていないこと。 */
@@ -325,6 +327,8 @@ function reread(
  * 本人が見ていると言い切れなければ、知らせず、控えも消しません。言い切れるのは、送った時から印の組が
  * 替わっていないか、いまの組で中身を開けた後だけです。次に読み直した時に、本人を確かめて知らせます。
  *
+ * もう知らせた成立は、知らせ直しません。同じ封を送り直していると、成立の答えが 2 回届くことがあります。
+ *
  * @param screen - いまの画面
  * @param event - 受けた出来事
  * @param around - 受けた瞬間の、画面の外の様子
@@ -332,7 +336,7 @@ function reread(
  */
 function onCompleted(
   screen: HeldScreen,
-  { seal, pair }: AnswerEvent,
+  { seal, pair, isTold }: AnswerEvent,
   around: HeldSurroundings,
 ): HeldStep {
   const remembered: HeldAction = { type: "remember-completed", seal };
@@ -344,14 +348,12 @@ function onCompleted(
   const actions: readonly HeldAction[] = isHeld
     ? [remembered, { type: "remove-completed", seal }]
     : [remembered];
+  const shown: readonly HeldAction[] = isTold ? [] : [{ type: "show-completed", seal }];
   const cleared = enter(advanced(screen), "clear");
 
-  if (isMine) {
-    return [cleared, [...actions, { type: "show-completed", seal }, { type: "drop-content" }]];
-  }
-  if (screen.phase === "unverifiable" && isHeld) {
-    return [cleared, [...actions, { type: "show-completed", seal }]];
-  }
+  if (isMine) return [cleared, [...actions, ...shown, { type: "drop-content" }]];
+  if (screen.phase === "unverifiable" && isHeld) return [cleared, [...actions, ...shown]];
+  if (isTold) return [screen, actions];
   if (screen.phase === "sealing") {
     return [cleared, [{ type: "return-slot" }, ...actions, { type: "tell-completed", seal }]];
   }
