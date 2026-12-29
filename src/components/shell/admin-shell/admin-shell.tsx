@@ -1,9 +1,8 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-
 import { cn } from "@/components/cn";
 import { SURFACE } from "@/components/design-system/foundation/surface/surface.definition";
 import { SurfacePortalBridge } from "@/components/design-system/foundation/surface/surface-portal-bridge";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import { ContentContainer } from "../content-container/content-container";
 import {
   ADMIN_SHELL_HEADER_HEIGHT,
@@ -97,9 +96,9 @@ export function AdminShell({
           className="flex shrink-0 items-center border-b px-4"
           style={{ height: ADMIN_SHELL_HEADER_HEIGHT }}
         >
-          <Link href={homeHref} className="font-emphasis">
+          <ScreenLink href={homeHref} className="font-emphasis">
             {consoleName}
-          </Link>
+          </ScreenLink>
         </div>
         <AdminShellNav
           className="min-h-0 flex-1 overflow-y-auto p-3"
@@ -118,9 +117,9 @@ export function AdminShell({
           <div className="flex h-full w-full items-center gap-2 px-4 md:px-6">
             <AdminShellMenu groups={navGroups} />
             <AdminShellNavToggle />
-            <Link href={siteHref} className="font-emphasis">
+            <ScreenLink href={siteHref} className="font-emphasis">
               {siteName}
-            </Link>
+            </ScreenLink>
             <div className="ml-auto flex items-center gap-1">{headerActions}</div>
           </div>
         </header>

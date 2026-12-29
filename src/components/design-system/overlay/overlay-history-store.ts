@@ -60,6 +60,13 @@ export type OverlayHistoryStore = {
    * 書き換えることもありません。
    */
   rewrite: (url: URL) => void;
+  /**
+   * 描き終えて、いま見えている画面への URL かを見る。
+   *
+   * @remarks
+   * 比べるのは `sync` で知らされた画面です。`rewrite` で書いた検索条件の違いは数えません。
+   */
+  isCurrent: (url: URL) => boolean;
   /** 開いている面をすべて閉じる。断れない。 */
   dismissAll: () => void;
 };
@@ -624,6 +631,9 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       if (place !== null) {
         remember(place.pair, url.href);
       }
+    },
+    isCurrent(url) {
+      return !isAway && screen === screenOf(url);
     },
     dismissAll,
   };

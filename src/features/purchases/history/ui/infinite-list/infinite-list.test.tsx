@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { restartScreen } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
@@ -60,6 +63,23 @@ describe("PurchaseInfiniteList", () => {
     render(<PurchaseInfiniteList initial={INITIAL} pageSize={20} window={{}} />);
 
     expect(screen.getByRole("status", { name: "続きを読み込んでいます" })).toBeInTheDocument();
+  });
+
+  it("いまの画面を開き直すと、読み進めた分を捨てて最初のページから始める", async () => {
+    const next: PurchaseHistoryEntry = { ...ENTRY, code: "0195f0c2-0000-7000-9000-000000000002" };
+    useInfinitePurchases.mockImplementation((initial: CursorPage<PurchaseHistoryEntry>) => {
+      const [items, setItems] = useState(initial.items);
+      const onRetry = () => setItems((loaded) => [...loaded, next]);
+
+      return { items, loadMore: { status: "failed", onRetry }, sentinelRef: { current: null } };
+    });
+    render(<PurchaseInfiniteList initial={INITIAL} pageSize={20} window={{}} />);
+    await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+
+    act(() => restartScreen());
+
+    expect(screen.getByRole("link")).toHaveAttribute("href", `/purchases/${ENTRY.code}`);
   });
 
   it("a11y 自動検査に違反しない", async () => {

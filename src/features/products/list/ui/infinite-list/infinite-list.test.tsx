@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { restartScreen } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
@@ -119,6 +120,24 @@ describe("ProductInfiniteList", () => {
     await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
 
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("いまの画面を開き直すと、読み進めた分を捨てて最初のページから始める", async () => {
+    const next: ProductListItem = { ...ITEM, id: toProductId("next"), name: "フロアライト" };
+    useInfiniteProducts.mockImplementation((initial: CursorPage<ProductListItem>) => {
+      const [items, setItems] = useState(initial.items);
+      const onRetry = () => setItems((loaded) => [...loaded, next]);
+
+      return { items, loadMore: { status: "failed", onRetry }, sentinelRef: { current: null } };
+    });
+    render(<ProductInfiniteList initial={INITIAL} query={QUERY} />);
+    await userEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(screen.getByText("フロアライト")).toBeVisible();
+
+    act(() => restartScreen());
+
+    expect(screen.queryByText("フロアライト")).not.toBeInTheDocument();
+    expect(screen.getByText("スタンドライト")).toBeVisible();
   });
 
   it("a11y 違反を持たない", async () => {

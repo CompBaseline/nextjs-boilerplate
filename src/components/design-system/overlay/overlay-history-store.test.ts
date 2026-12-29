@@ -1270,6 +1270,28 @@ describe("createOverlayHistoryStore", () => {
     expect(window.history.state).toEqual({ router: "一覧" });
   });
 
+  // ----- 画面を見分ける -----
+  it("描き終えた画面への URL を、画面の下で検索条件を書き換えた後でも見分ける", () => {
+    const store = start();
+    store.sync("/list?sort=new");
+    store.rewrite(new URL("/list?sort=new&limit=48", window.location.href));
+
+    const isCurrent = (path: string) => store.isCurrent(new URL(path, window.location.href));
+
+    expect(isCurrent("/list?sort=new")).toBe(true);
+    expect(isCurrent("/list")).toBe(false);
+    expect(isCurrent("/items?sort=new")).toBe(false);
+  });
+
+  it("別の画面の 1 件へ着き、まだ描かれていない間は、前の画面をいまの画面とみなさない", () => {
+    const store = start();
+    navigate(store, "push", "/items");
+
+    tab.press(-1);
+
+    expect(store.isCurrent(new URL("/items", window.location.href))).toBe(false);
+  });
+
   it.each([
     { state: { overlayHistory: null } },
     { state: { overlayHistory: "post" } },

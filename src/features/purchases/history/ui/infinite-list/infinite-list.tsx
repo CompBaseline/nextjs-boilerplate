@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenRestarts } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import type { TimeWindow } from "@/model/time-window";
@@ -19,18 +20,11 @@ export type PurchaseInfiniteListProps = {
 };
 
 /**
- * 読み進められる購入履歴。
+ * 読み進めた分を持つ購入履歴。
  *
- * @remarks
- * 取得と見た目をつなぐだけです。見た目は {@link PurchaseLoadMoreList} が持ち、取得と末尾到達の
- * 検知は `useInfinitePurchases` が持ちます。
- *
- * 詳細への行き先をここで組みます。ルートを知っているのはこの feature で、行の側は渡された
- * 行き先を描くだけです。
- *
- * @see Storybook `Features/Purchases/History/InfiniteList`
+ * @param props - {@link PurchaseInfiniteList} と同じ
  */
-export function PurchaseInfiniteList({ initial, window, pageSize }: PurchaseInfiniteListProps) {
+function LoadedPurchases({ initial, window, pageSize }: PurchaseInfiniteListProps) {
   const { items, loadMore, sentinelRef } = useInfinitePurchases(initial, window, pageSize);
 
   return (
@@ -40,4 +34,24 @@ export function PurchaseInfiniteList({ initial, window, pageSize }: PurchaseInfi
       sentinelRef={sentinelRef}
     />
   );
+}
+
+/**
+ * 読み進められる購入履歴。
+ *
+ * @remarks
+ * 取得と見た目をつなぐだけです。見た目は {@link PurchaseLoadMoreList} が持ち、取得と末尾到達の
+ * 検知は `useInfinitePurchases` が持ちます。
+ *
+ * 詳細への行き先をここで組みます。ルートを知っているのはこの feature で、行の側は渡された
+ * 行き先を描くだけです。
+ *
+ * いまの画面を開き直すと、読み進めた分を捨てて最初のページから始めます。
+ *
+ * @see Storybook `Features/Purchases/History/InfiniteList`
+ */
+export function PurchaseInfiniteList(props: PurchaseInfiniteListProps) {
+  const restarts = useScreenRestarts();
+
+  return <LoadedPurchases key={restarts} {...props} />;
 }

@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
-
 import { cn } from "@/components/cn";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import { ChevronRightIcon } from "@/components/icon";
 
 import type { AdminShellNavGroup } from "./admin-shell.definition";
@@ -54,7 +53,7 @@ export function AdminShellNav({ groups, label, className }: AdminShellNavProps) 
 
               return (
                 <li key={item.href}>
-                  <Link
+                  <ScreenLink
                     href={item.href}
                     aria-current={current ? "page" : undefined}
                     className={cn(
@@ -63,7 +62,7 @@ export function AdminShellNav({ groups, label, className }: AdminShellNavProps) 
                     )}
                   >
                     {item.label}
-                  </Link>
+                  </ScreenLink>
                 </li>
               );
             })}

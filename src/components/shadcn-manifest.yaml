@@ -1479,6 +1479,14 @@ components:
     as: feedback
     directory: src/components/shell/loading-announcer
     addedAt: 2026-10-21T17:51:09.152Z
+  screen-link:
+    kind: original
+    layer: design-system
+    as: navigation
+    directory: src/components/design-system/navigation/screen-link
+    addedAt: 2026-12-29T14:00:00.000Z
+    dependencies:
+      - next
   overlay-history-bridge:
     kind: original
     layer: shell

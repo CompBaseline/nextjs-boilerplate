@@ -477,6 +477,7 @@ trigger から本文の上へ面を開くコンポーネント。
 | [`menubar`](design-system/navigation/menubar/README.ja.md) | 画面全体に対する操作を分類ごとの menu にまとめ、常に見えている横一列として示す |
 | [`navigation-menu`](design-system/navigation/navigation-menu/README.ja.md) | 主要な遷移先を並べ、必要に応じて下位階層を開く |
 | [`pagination`](design-system/navigation/pagination/README.ja.md) | URL 遷移する一覧のページ移動を表す |
+| [`screen-link`](design-system/navigation/screen-link/README.ja.md) | 画面へのリンク。すでに開いている画面へのものなら、その画面を最初から開き直す |
 | [`tabs-client`](design-system/navigation/tabs-client/README.ja.md) | 同じ URL のまま、複数のパネルを切り替えて表示する |
 | [`tabs-native`](design-system/navigation/tabs-native/README.ja.md) | 同じ対象を複数の観点で見せ分け、観点を URL で切り替える |
 
