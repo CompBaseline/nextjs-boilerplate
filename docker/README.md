@@ -19,9 +19,9 @@ The lockfile's coverage extends beyond this directory. Three places are scanned.
 
 | Location | Notation |
 | --- | --- |
-| `docker-compose*.{yml,yaml}` at the repository root | `image: <image>:<tag>` |
-| `docker/<purpose>/Dockerfile` | `FROM <image>:<tag>` |
-| `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>` |
+| `docker-compose*.{yml,yaml}` at the repository root | `image: <image>:<tag>`, and `docker-image://<image>:<tag>` under `additional_contexts` |
+| `docker/<purpose>/Dockerfile` | `FROM <image>:<tag>`, and a leading `# syntax=<image>:<tag>` |
+| `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>`, `image: <image>:<tag>` under `container` and `services`, `container: <image>:<tag>`, and `image: docker://<image>:<tag>` under `runs` |
 
 The third is the notation for a step in which GitHub Actions runs a registry image directly; it is a `uses:`
 line, but what it references is not a GitHub repository. actions-pin, which handles SHA pinning, resolves a
@@ -65,12 +65,16 @@ and the check would return "no anomalies", so anything outside the supported not
 | Form | Handling |
 | --- | --- |
 | `image: <image>:<tag>` / `FROM <image>:<tag>` / `uses: docker://<image>:<tag>` | Pinned |
+| The forms above under `container`, `services`, `runs` and `additional_contexts` | Pinned |
 | A reference that already carries `@sha256:...` | Only the tag part is read; the digest is aligned to the lockfile value |
 | `FROM --platform=... <image>:<tag> AS <stage>` | Pinned. Only the reference is rewritten; `--platform` and `AS <stage>` must be preserved |
 | `FROM <stage>` / `FROM scratch` | A legitimate tagless reference that cannot be pinned, when an earlier line declares `<stage>`. An exception for Dockerfiles only |
 | `COPY --from=<image>` / `RUN --mount=...,from=<image>` | Error. Declare the image first with `FROM <image>:<tag> AS <stage>`, then name the stage: `--from=<stage>` |
 | A line with `<<` other than a plain `<<EOF`, `<<-EOF` or `<<'EOF'` (also when a quote or `\` comes before it on the line), or a leading `escape` directive | Error. It is rejected rather than interpreted, so that no reference is missed. Move the script into its own file and `COPY` it; remove the `escape` directive |
+| An image mount, `dockerfile_inline`, a build that omits `context` or `dockerfile`, or a build, `include` or `extends` that points at a URL or outside the scanned locations | Error. Declare the image with `FROM` in `docker/<purpose>/Dockerfile`, and keep the definition inside the scanned locations |
+| An `sbom` other than `false`, `cache_from`, or a build argument starting with `BUILDKIT_` | Error. It can bring in an image that cannot be pinned by digest here, so remove it |
 | Quoted, flow mapping, or tagless | Error (reported as `<relative-path>:<line>`) |
+| A command inside `run` or `command`, a `with` value, or `models` | Not covered. The check does not look at them |
 
 `apply` rewrites to `<image>:<tag>@sha256:...` while keeping the tag and the trailing comment.
 

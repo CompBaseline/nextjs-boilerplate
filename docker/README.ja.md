@@ -23,9 +23,9 @@ Docker で動かさない（[0006](../docs/adr/0006-no-docker.ja.md)）。無印
 
 | 場所 | 記法 |
 | --- | --- |
-| リポジトリ直下の `docker-compose*.{yml,yaml}` | `image: <image>:<tag>` |
-| `docker/<用途>/Dockerfile` | `FROM <image>:<tag>` |
-| `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>` |
+| リポジトリ直下の `docker-compose*.{yml,yaml}` | `image: <image>:<tag>`、`additional_contexts` の `docker-image://<image>:<tag>` |
+| `docker/<用途>/Dockerfile` | `FROM <image>:<tag>`、先頭の `# syntax=<image>:<tag>` |
+| `.github/workflows/**` / `.github/actions/**` | `uses: docker://<image>:<tag>`、`container` と `services` の `image: <image>:<tag>`、`container: <image>:<tag>`、`runs` の `image: docker://<image>:<tag>` |
 
 3 つ目は GitHub Actions が registry の image を直接実行するステップの記法で、`uses:` の行ではあるが
 参照先は GitHub のリポジトリではない。SHA 固定を担う actions-pin は tag を `git ls-remote` で
@@ -67,12 +67,16 @@ make images-pin-check     # 固定済みか検証する（書き換えなし。p
 | 形 | 扱い |
 | --- | --- |
 | `image: <image>:<tag>` / `FROM <image>:<tag>` / `uses: docker://<image>:<tag>` | 固定対象 |
+| `container`・`services`・`runs`・`additional_contexts` に書く、上の表の形 | 固定対象 |
 | 既に `@sha256:...` が付いた参照 | tag の部分だけを読み、digest はロックファイルの値へ揃える |
 | `FROM --platform=... <image>:<tag> AS <stage>` | 固定対象。書き換わるのは参照だけで、`--platform` と `AS <stage>` は保たれるべきもの |
 | `FROM <stage>` / `FROM scratch` | 固定のしようが無い正当な tag なし参照。`<stage>` は前の行で宣言したものに限る。Dockerfile だけの例外 |
 | `COPY --from=<image>` / `RUN --mount=...,from=<image>` | error。先に `FROM <image>:<tag> AS <stage>` で宣言し、`--from=<stage>` のように段の名前で指す |
 | 単独の `<<EOF`、`<<-EOF`、`<<'EOF'` 以外で `<<` を含む行（同じ行の前に引用符か `\` があるものも含む）と、先頭の `escape` の宣言 | error。参照を見落とさないよう、読み解かずに落とす。スクリプトは別のファイルに分けて `COPY` し、`escape` の宣言は外す |
+| イメージのマウント、`dockerfile_inline`、`context` と `dockerfile` のどちらかを省いた build、URL か検査の場所の外を指す build・`include`・`extends` | error。イメージは `docker/<用途>/Dockerfile` の `FROM` で宣言し、定義は検査の場所の中に置く |
+| `false` でない `sbom`、`cache_from`、`BUILDKIT_` で始まるビルド引数 | error。digest で固定できないイメージを取り込むことがあるので、外す |
 | 引用符付き・flow mapping・tag なし | error（`<相対パス>:<行番号>` で報告） |
+| `run` と `command` の中のコマンド、`with` の値、`models` | 対象外。検査は見ない |
 
 `apply` は tag と行末コメントを保ったまま `<image>:<tag>@sha256:...` へ書き換える。
 
