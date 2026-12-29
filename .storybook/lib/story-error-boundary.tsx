@@ -44,8 +44,8 @@ export class StoryErrorBoundary extends Component<
       >
         <strong className="text-destructive">この story は最後まで描けませんでした</strong>
         <p className="text-muted-foreground">
-          カタログには server がないため、Server Action を押すとその先の読み込みで落ちます。
-          画面としての動きは、起動したアプリで確かめてください。
+          カタログには server がないため、Server Action
+          を押すとその先の読み込みで落ちます。画面としての動きは、起動したアプリで確かめてください。
         </p>
         <code className="whitespace-pre-wrap break-all text-muted-foreground text-xs">
           {message}
