@@ -25,6 +25,9 @@ describe("attempting", () => {
   });
 
   it("最後の引数が関数でなければ、行方を伝えずに返す", async () => {
-    await expect(attempting(undefined, "sent")("対象")).resolves.toBeUndefined();
+    const other = vi.fn();
+
+    await expect(attempting(undefined, "sent")(other, "対象")).resolves.toBeUndefined();
+    expect(other).not.toHaveBeenCalled();
   });
 });
