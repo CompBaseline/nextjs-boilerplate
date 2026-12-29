@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
@@ -12,6 +12,7 @@ import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
+import type { UpdateProductAction } from "../form-state";
 import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "../form-state";
 import { AdminProductEditView } from "./view";
 
@@ -84,9 +85,7 @@ const SAVED_IMAGES = [{ imagePath: "products/saved.png", url: "/saved.png" }];
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
 
-type UpdateAction = ComponentProps<typeof AdminProductEditView>["updateAction"];
-
-function renderView(updateAction: UpdateAction = idle) {
+function renderView(updateAction: UpdateProductAction = idle) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductEditView
@@ -126,6 +125,29 @@ describe("AdminProductEditView", () => {
     renderView();
 
     expect(screen.queryByLabelText("在庫数")).not.toBeInTheDocument();
+  });
+
+  it("続けて送っても、読み込んだ版と商品名で 1 回だけ更新し、応答の後はもう一度送れる", async () => {
+    const update = vi.fn<UpdateProductAction>(idle);
+    const { container } = renderView(update);
+    const form = container.querySelector("form");
+
+    await act(async () => {
+      form?.requestSubmit();
+      form?.requestSubmit();
+    });
+
+    expect(update).toHaveBeenCalledTimes(1);
+
+    await act(async () => form?.requestSubmit());
+
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(
+      update.mock.calls.map(([, formData]) => [formData.get("version"), formData.get("name")]),
+    ).toEqual([
+      ["4", "ワイヤレスイヤホン"],
+      ["4", "ワイヤレスイヤホン"],
+    ]);
   });
 
   it("読み込んだ時点の版を送信へ載せる", () => {
@@ -304,7 +326,7 @@ describe("AdminProductEditView", () => {
   });
 
   it("失敗した後も選び直した分類を残し、押し直すとその値を送る", async () => {
-    const updateAction = vi.fn<UpdateAction>(() =>
+    const updateAction = vi.fn<UpdateProductAction>(() =>
       Promise.resolve(failedActionState<void>({ formError: "失敗しました。" })),
     );
 
