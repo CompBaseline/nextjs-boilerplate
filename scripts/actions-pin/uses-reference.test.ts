@@ -13,6 +13,7 @@ import {
   targetFiles,
   unparsedUsesLines,
   unsupportedTagLines,
+  usesMatches,
   usesPattern,
 } from "./uses-reference";
 
@@ -197,10 +198,37 @@ describe("collectRefs", () => {
   });
 
   // ----- 異常系 -----
+  it("run の本文の uses を集めない", () => {
+    const file = place("a.yaml", "- run: |\n    uses: a/b@v1\n");
+
+    expect(collectRefs([file]).size).toBe(0);
+  });
+
   it("固定対象外の参照を集めない", () => {
     const file = place("a.yaml", "      - uses: ./.github/actions/setup@v1\n");
 
     expect(collectRefs([file]).size).toBe(0);
+  });
+});
+
+describe("usesMatches", () => {
+  // ----- 正常系 -----
+  it("参照として書かれた uses の行を、書かれた順に返す", () => {
+    const source = "- uses: a/b@v1\n- name: c\n  uses: c/d@v2 # v2\n";
+
+    expect(usesMatches(source).map((match) => match.slice(2, 5))).toEqual([
+      ["a/b", "v1", undefined],
+      ["c/d", "v2", "v2"],
+    ]);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["run の本文", "- run: |\n    uses: a/b@v1\n"],
+    ["with の値", "- name: a\n  with:\n    uses: a/b@v1\n"],
+    ["YAML として読めない定義", "- uses: a/b@v1\n- [\n"],
+  ])("%sからは返さない", (_, source) => {
+    expect(usesMatches(source)).toEqual([]);
   });
 });
 
@@ -355,6 +383,10 @@ describe("unsupportedTagLines", () => {
 
   it("固定対象外の参照は版を見ない", () => {
     expect(unsupportedTagLines("      - uses: ./.github/actions/setup@v7;id\n")).toEqual([]);
+  });
+
+  it("run の本文の uses は版を見ない", () => {
+    expect(unsupportedTagLines("- run: |\n    uses: a/b@v7;id\n")).toEqual([]);
   });
 
   // ----- 異常系 -----

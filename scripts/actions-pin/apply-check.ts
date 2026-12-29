@@ -2,13 +2,15 @@
 // dryRun で共用し、「検査は通るのに適用結果が違う」乖離が構造的に起きないようにする。
 import fs from "node:fs";
 import path from "node:path";
+import { groupAt, groupsAt } from "../lib/regex-groups.js";
+import { rewriteMatches } from "../lib/yaml-references.js";
 import {
   parseUses,
   refKey,
   refPath,
   unparsedUsesLines,
   unsupportedTagLines,
-  usesPattern,
+  usesMatches,
 } from "./uses-reference.js";
 
 const FILE_MODE = 0o644;
@@ -47,21 +49,21 @@ export type PinReport = {
 export function rewritePins(data: string, lock: Map<string, string>): RewriteResult {
   const missing: string[] = [];
   const referenced: string[] = [];
-  const out = data.replace(
-    usesPattern(),
-    (line: string, prefix: string, usesPath: string, ref: string, comment?: string) => {
-      const action = parseUses(usesPath, ref, comment);
-      if (!action) return line;
-      const key = refKey(action);
-      referenced.push(key);
-      const sha = lock.get(key);
-      if (sha === undefined) {
-        missing.push(key);
-        return line;
-      }
-      return `${prefix}${refPath(action)}@${sha} # ${action.tag}`;
-    },
-  );
+  const out = rewriteMatches(data, usesMatches(data), (match) => {
+    const line = match[0];
+    const prefix = groupAt(match, 1);
+    const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
+    const action = parseUses(usesPath, ref, comment);
+    if (!action) return line;
+    const key = refKey(action);
+    referenced.push(key);
+    const sha = lock.get(key);
+    if (sha === undefined) {
+      missing.push(key);
+      return line;
+    }
+    return `${prefix}${refPath(action)}@${sha} # ${action.tag}`;
+  });
   return { out, missing, referenced };
 }
 

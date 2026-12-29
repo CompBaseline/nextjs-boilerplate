@@ -57,6 +57,22 @@ describe("rewritePins", () => {
   });
 
   // ----- 異常系 -----
+  it("run の本文の uses は、ロックファイルに在る名前でも書き換えない", () => {
+    const script = "- run: |\n    uses: actions/checkout@v7\n";
+
+    const result = rewritePins(
+      `${script}- uses: actions/checkout@v7\n`,
+      lockOf(["actions/checkout@v7", SHA]),
+    );
+
+    expect(result.out).toBe(`${script}- uses: actions/checkout@${SHA} # v7\n`);
+    expect(result.referenced).toEqual(["actions/checkout@v7"]);
+  });
+
+  it("run の本文の uses を、未登録に数えない", () => {
+    expect(rewritePins("- run: |\n    uses: a/b@v1\n", lockOf()).missing).toEqual([]);
+  });
+
   it("ロックファイルに無い参照は書き換えず missing へ挙げる", () => {
     const line = "      - uses: actions/checkout@v7\n";
     const result = rewritePins(line, lockOf());

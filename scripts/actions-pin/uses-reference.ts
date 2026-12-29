@@ -8,6 +8,7 @@ import {
 } from "../lib/composite-action-files.js";
 import { groupsAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
+import { lineNumberAt, type ReferenceReading, readReferences } from "../lib/yaml-references.js";
 import { yamlValues } from "../lib/yaml-values.js";
 
 /** GitHub Actions の参照 1 件。 */
@@ -154,13 +155,37 @@ export function collectRefs(files: string[]): Map<string, ActionRef> {
   const refs = new Map<string, ActionRef>();
   for (const file of files) {
     const data = fs.readFileSync(file, "utf8");
-    for (const match of data.matchAll(usesPattern())) {
+    for (const match of usesMatches(data)) {
       const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
       const parsed = parseUses(usesPath, ref, comment);
       if (parsed) refs.set(refKey(parsed), parsed);
     }
   }
   return refs;
+}
+
+/**
+ * 参照として書かれた `uses:` の行を返す。
+ *
+ * @param data - workflow の内容
+ * @returns {@link usesPattern} の一致。書かれた順
+ */
+export function usesMatches(data: string): readonly RegExpExecArray[] {
+  return readUses(data).read;
+}
+
+/**
+ * YAML として読んだ `uses` と、{@link usesPattern} の一致を突き合わせる。
+ *
+ * @param data - workflow の内容
+ * @returns 読めた一致と、読めていない `uses`
+ */
+function readUses(data: string): ReferenceReading {
+  return readReferences(data, usesPattern(), yamlValues(data, USES_QUERY), (match) => {
+    const [usesPath, ref] = groupsAt(match, 2, 3);
+
+    return `${usesPath}@${ref}`;
+  });
 }
 
 /**
@@ -178,18 +203,8 @@ export function collectRefs(files: string[]): Map<string, ActionRef> {
  * @returns 対応記法の外にある `uses:` の行番号（1 始まり）
  */
 export function unparsedUsesLines(data: string): number[] {
-  const read = new Map<number, string>();
-
-  for (const match of data.matchAll(usesPattern())) {
-    const [usesPath, ref] = groupsAt(match, 2, 3);
-
-    read.set(lineNumberAt(data, match.index), `${usesPath}@${ref}`);
-  }
-
-  const lines = yamlValues(data, USES_QUERY)
-    .filter(
-      ({ line, value }) => value === undefined || (isPinned(value) && read.get(line) !== value),
-    )
+  const lines = readUses(data)
+    .unread.filter(({ value }) => value === undefined || isPinned(value))
     .map(({ line }) => line);
 
   return [...new Set(lines)];
@@ -219,27 +234,11 @@ function isPinned(value: string): boolean {
  */
 export function unsupportedTagLines(data: string): number[] {
   const lines: number[] = [];
-  for (const match of data.matchAll(usesPattern())) {
+  for (const match of usesMatches(data)) {
     const [usesPath, ref, comment] = groupsAt(match, 2, 3, 4);
     const parsed = parseUses(usesPath, ref, comment);
     if (parsed === null || isSupportedTag(parsed.tag)) continue;
     lines.push(lineNumberAt(data, match.index));
   }
   return lines;
-}
-
-/**
- * 一致位置の行番号（1 始まり）。usesPattern は行頭に一致するため、位置までの改行数で決まる。
- *
- * @param data - 走査した内容
- * @param index - 一致位置
- * @returns 行番号
- */
-function lineNumberAt(data: string, index: number): number {
-  let count = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (data[i] === "\n") count += 1;
-  }
-
-  return count;
 }
