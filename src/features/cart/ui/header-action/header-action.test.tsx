@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { use } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,11 @@ vi.mock("../../actions", () => ({
 
 const { useMediaQuery } = vi.hoisted(() => ({ useMediaQuery: vi.fn<() => boolean>() }));
 
-const { loading } = vi.hoisted(() => ({ loading: { current: Promise.resolve() } }));
+const { loading } = vi.hoisted(() => {
+  const held: { current: Promise<void> | null } = { current: null };
+
+  return { loading: held };
+});
 
 // 読み込みの終わりをテストが決めるため、中身は本物のまま、描く前に待たせる。
 vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
@@ -23,7 +27,7 @@ vi.mock("../header-drawer/header-drawer", async (importOriginal) => {
 
   return {
     CartHeaderDrawer: (props: CartHeaderDrawerProps) => {
-      use(loading.current);
+      if (loading.current !== null) use(loading.current);
 
       return <CartHeaderDrawer {...props} />;
     },
@@ -50,7 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useMediaQuery.mockReturnValue(false);
   useCartStore.setState({ isOpen: false });
-  loading.current = Promise.resolve();
+  loading.current = null;
 });
 
 describe("CartHeaderAction", () => {
@@ -83,11 +87,11 @@ describe("CartHeaderAction", () => {
     loading.current = pending.promise;
     useMediaQuery.mockReturnValue(true);
     overlayHistoryStore.sync("/products?");
-    render(<CartHeaderAction cart={CART} />);
-    await userEvent.click(await screen.findByRole("button", { name: /カート.*開く/ }));
-    expect(useCartStore.getState().isOpen).toBe(true);
+    await act(async () => render(<CartHeaderAction cart={CART} />));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /カート.*開く/ })));
+    expect(screen.getByRole("button", { name: /カート.*閉じる/ })).toBeVisible();
 
-    act(() => overlayHistoryStore.sync("/purchases?"));
+    await act(async () => overlayHistoryStore.sync("/purchases?"));
     await act(async () => pending.resolve());
 
     await waitFor(() =>

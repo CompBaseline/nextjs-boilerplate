@@ -94,9 +94,15 @@ function Screens({ away = "/away?", children }: { away?: string; children: React
   );
 }
 
-/** 画面を移る。確認に塞がれた背面のボタンへ、直接 click を送る。 */
-function move() {
-  fireEvent.click(screen.getByRole("button", { name: "画面を移る", hidden: true }));
+/**
+ * 画面を移る。確認に塞がれた背面のボタンへ、直接 click を送る。
+ *
+ * 送信の結果を読む画面は、同期の `act` では残りの描画が置き去りになるため、`await` で待つ。
+ */
+async function move() {
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "画面を移る", hidden: true })),
+  );
 }
 
 async function fill() {
@@ -480,7 +486,7 @@ describe("BulkIssueView", () => {
     );
     await fill();
     await send(await confirm());
-    move();
+    await move();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 
     await act(async () =>
@@ -490,7 +496,7 @@ describe("BulkIssueView", () => {
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 
-    move();
+    await move();
     const dialog = await screen.findByRole("alertdialog");
     await waitFor(() => expect(failureIn(dialog)).toHaveFocus());
     expect(within(dialog).getByText("前の一括発行の結果を確認できていません。")).toBeVisible();
@@ -516,7 +522,7 @@ describe("BulkIssueView", () => {
     );
     await fill();
     await send(await confirm());
-    move();
+    await move();
 
     await act(async () =>
       waiting.resolve(
@@ -567,7 +573,7 @@ describe("BulkIssueView", () => {
 
     await send(dialog);
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
-    move();
+    await move();
     expect(dialog).toBeInTheDocument();
     await act(async () =>
       waiting.resolve(
