@@ -359,9 +359,9 @@ describe("judge", () => {
   ])(
     "シェルが読む、区切り語を引用しない heredoc で、%sだけに在る綴りを捕まえる",
     (_where, body) => {
-      expect(judge(`sh <<EOF\n${body}\nEOF`, LITERALS)).toBe("rm -rf");
+      expect(judge(["sh <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
       expect(
-        judge(`sh <<EOF\n${body.replace("rm -rf /", "echo c")}\nEOF`, LITERALS),
+        judge(["sh <<EOF", body.replace("rm -rf /", "echo c"), "EOF"].join("\n"), LITERALS),
       ).toBeUndefined();
     },
   );
@@ -377,7 +377,7 @@ describe("judge", () => {
     "$(echo a # )\nrm -rf /)",
     "$\\\n(rm -rf /)",
   ])("区切り語を引用しない heredoc の本体で、展開されるコマンド置換を捕まえる（%#）", (body) => {
-    expect(judge(`cat > a <<EOF\n${body}\nEOF`, LITERALS)).toBe("rm -rf");
+    expect(judge(["cat > a <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
     expect(judge(`cat > a <<'EOF'\n${body}\nEOF`, LITERALS)).toBeUndefined();
   });
 

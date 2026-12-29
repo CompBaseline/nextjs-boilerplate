@@ -472,7 +472,7 @@ function readsCommands(line: string): boolean {
 
     return [...stages, unwrapped].some(
       (stage) =>
-        LOGIN_SHELL.test(stage) || READS_COMMANDS.test(dequote(/^\S*/.exec(stage)?.[0] ?? "")),
+        LOGIN_SHELL.test(stage) || READS_COMMANDS.test(dequote(stage.replace(/\s[\s\S]*$/, ""))),
     );
   });
 }
@@ -756,7 +756,7 @@ function segmentsOf(commandLine: string, depth: number): readonly string[] | und
     ...executed.map((body) => segmentsOf(body, depth + 1)),
   ];
 
-  return found.includes(undefined) ? undefined : found.flatMap((segments) => segments ?? []);
+  return found.every((segments) => segments !== undefined) ? found.flat() : undefined;
 }
 
 /**
