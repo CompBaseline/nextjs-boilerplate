@@ -125,6 +125,16 @@ function expectFreshTurn(value: string | undefined): void {
   expect(value).toBe(vi.mocked(createRandomToken).mock.results.at(-1)?.value);
 }
 
+/** 同じ応答が、同じ乱数を、同じ属性で `auth_last_turn` にも書いたことを確かめる。 */
+function expectSameValueKept(written: ReturnType<typeof lastWrites>, maxAge = THIRTY_DAYS): void {
+  const turn = written.get("auth_turn");
+  expect(turn).toBeDefined();
+  expect(written.get("auth_last_turn")).toEqual({
+    value: turn?.value,
+    options: { ...turn?.options, maxAge },
+  });
+}
+
 /** session を書いた応答が、ブラウザから読める乱数を session と同じ寿命で書いたことを確かめる。 */
 function expectReplacedWithSession(): void {
   const written = lastWrites();
@@ -132,6 +142,7 @@ function expectReplacedWithSession(): void {
   expect(written.get("auth_session")).toBeDefined();
   expectFreshTurn(turn?.value);
   expect(turn?.options).toEqual({ ...written.get("auth_session")?.options, httpOnly: false });
+  expectSameValueKept(written);
 }
 
 /** session を破棄した応答が、ブラウザから読める乱数を 10 分の寿命で書いたことを確かめる。 */
@@ -148,11 +159,12 @@ function expectReplacedOnDiscard(): void {
     path: "/",
     maxAge: 600,
   });
+  expectSameValueKept(written);
 }
 
 function expectOnlySessionReplaced(): void {
   const names = cookieStore.set.mock.calls.map(([name]) => name);
-  expect(names.sort()).toEqual(["auth_session", "auth_turn"]);
+  expect(names.sort()).toEqual(["auth_last_turn", "auth_session", "auth_turn"]);
   expect(cookieStore.delete).not.toHaveBeenCalled();
 }
 
@@ -161,18 +173,27 @@ function expectCookiesUntouched(): void {
   expect(cookieStore.delete).not.toHaveBeenCalled();
 }
 
-/** session の残りと、書かれる寿命の秒数。 */
-const SHORT_LIVES = [
-  { left: 999, session: 0, turn: 600 },
-  { left: 1000, session: 1, turn: 1 },
+const THIRTY_DAYS = 2_592_000;
+
+type Lives = { readonly session: number; readonly turn: number; readonly last: number };
+
+/** 1 秒以上残る session の残りと、書かれる寿命の秒数。 */
+const LIVES = [
+  { left: 1000, session: 1, turn: 1, last: THIRTY_DAYS },
+  { left: 2_592_000_000, session: THIRTY_DAYS, turn: THIRTY_DAYS, last: THIRTY_DAYS },
+  { left: 2_592_001_000, session: 2_592_001, turn: 2_592_001, last: 2_592_001 },
 ] as const;
 
-function lastMaxAges() {
+/** 1 秒に満たない session の残りと、書かれる寿命の秒数。 */
+const ENDING = { left: 999, session: 0, turn: 600, last: THIRTY_DAYS } as const;
+
+/** 書いた寿命と、2 つの乱数の値と属性が揃っていることを確かめる。 */
+function expectLives({ session: sessionLife, turn, last }: Lives): void {
   const written = lastWrites();
-  return {
-    session: written.get("auth_session")?.options.maxAge,
-    turn: written.get("auth_turn")?.options.maxAge,
-  };
+  expect(written.get("auth_session")?.options.maxAge).toBe(sessionLife);
+  expect(written.get("auth_turn")?.options.maxAge).toBe(turn);
+  expectFreshTurn(written.get("auth_turn")?.value);
+  expectSameValueKept(written, last);
 }
 
 /** session の cookie では超え、認可の一時状態の cookie では収まる長さ。 */
@@ -489,8 +510,21 @@ describe("storeSession", () => {
     expect(values[1]).not.toBe(values[0]);
   });
 
+  it.each(LIVES)(
+    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒、長く残すほうは $last 秒にする",
+    async ({ left, ...lives }) => {
+      vi.useFakeTimers();
+      const expiresAt = new Date(Date.now() + left);
+
+      await storeSession({ ...record, session: { ...session, expiresAt } });
+
+      expectLives(lives);
+    },
+  );
+
   it("同じ応答で破棄してから書いたときは、書いたときの乱数と寿命を残す", async () => {
     await clearSession();
+    expectReplacedOnDiscard();
     const discarded = lastWrites().get("auth_turn");
     await storeSession(record);
 
@@ -498,7 +532,7 @@ describe("storeSession", () => {
     expect(lastWrites().get("auth_turn")?.value).not.toBe(discarded?.value);
   });
 
-  it("破棄してから書いた応答に、ブラウザから読める乱数を 1 つだけ載せる", async () => {
+  it("破棄してから書いた応答に、ブラウザから読める cookie を 1 つずつ載せる", async () => {
     const response = new NextResponse(null);
     cookieStore.set.mockImplementation((...args: Parameters<typeof response.cookies.set>) =>
       response.cookies.set(...args),
@@ -508,15 +542,18 @@ describe("storeSession", () => {
     await clearSession();
     await storeSession(record);
 
-    const turn = lastWrites().get("auth_turn");
+    const written = lastWrites();
     const sent = response.headers.getSetCookie();
     expect(sent.filter((line) => line.startsWith("auth_session="))).toEqual([
       expect.stringMatching(/^auth_session=sealed-value;.*HttpOnly/),
     ]);
-    expect(sent.filter((line) => line.startsWith("auth_turn="))).toEqual([
-      expect.stringContaining(`auth_turn=${turn?.value};`),
-    ]);
-    expect(sent.find((line) => line.startsWith("auth_turn="))).not.toContain("HttpOnly");
+    for (const name of ["auth_turn", "auth_last_turn"]) {
+      const [line, ...rest] = sent.filter((candidate) => candidate.startsWith(`${name}=`));
+
+      expect(rest).toEqual([]);
+      expect(line).toContain(`${name}=${written.get(name)?.value};`);
+      expect(line).not.toContain("HttpOnly");
+    }
   });
 
   describe("登録継続の参照がある場合", () => {
@@ -569,17 +606,17 @@ describe("storeSession", () => {
 
     await storeSession({ ...record, session: { ...session, expiresAt: new Date(0) } });
 
-    expect(lastMaxAges()).toEqual({ session: 0, turn: 600 });
+    expectLives({ session: 0, turn: 600, last: THIRTY_DAYS });
   });
-  it.each([{ left: 0, session: 0, turn: 600 }, ...SHORT_LIVES])(
-    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒にする",
+  it.each([{ ...ENDING, left: 0 }, ENDING])(
+    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒、長く残すほうは $last 秒にする",
     async ({ left, ...lives }) => {
       vi.useFakeTimers();
       const expiresAt = new Date(Date.now() + left);
 
       await storeSession({ ...record, session: { ...session, expiresAt } });
 
-      expect(lastMaxAges()).toEqual(lives);
+      expectLives(lives);
     },
   );
   it("封緘に失敗したら、cookie を 1 つも変えない", async () => {
@@ -590,12 +627,12 @@ describe("storeSession", () => {
   });
   it("破棄した後に保存できない大きさで断っても、破棄したときの乱数を残す", async () => {
     await clearSession();
-    const discarded = lastWrites().get("auth_turn");
+    const discarded = lastWrites();
     resolver.seal.mockResolvedValue(oversizedSession);
 
     await expect(storeSession(record)).rejects.toThrow(CookieTooLargeError);
-    expect(lastWrites().get("auth_turn")).toEqual(discarded);
-    expect(discarded?.options.maxAge).toBe(600);
+    expect(lastWrites()).toEqual(discarded);
+    expectReplacedOnDiscard();
   });
   it.each([
     { kind: "通常", target: record },
@@ -901,8 +938,8 @@ describe("activateRegistrationSession", () => {
     expectReplacedWithSession();
   });
 
-  it.each(SHORT_LIVES)(
-    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒にする",
+  it.each([ENDING, ...LIVES])(
+    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒、長く残すほうは $last 秒にする",
     async ({ left, ...lives }) => {
       vi.useFakeTimers();
       resolver.restore.mockResolvedValue({
@@ -913,7 +950,7 @@ describe("activateRegistrationSession", () => {
 
       await activateRegistrationSession("attempt-1", SESSION_ROLE.user);
 
-      expect(lastMaxAges()).toEqual(lives);
+      expectLives(lives);
     },
   );
 
@@ -1182,8 +1219,8 @@ describe("storeBoundSession", () => {
     expectReplacedWithSession();
   });
 
-  it.each(SHORT_LIVES)(
-    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒にする",
+  it.each([ENDING, ...LIVES])(
+    "残り $left ミリ秒なら、session は $session 秒、乱数は $turn 秒、長く残すほうは $last 秒にする",
     async ({ left, ...lives }) => {
       vi.useFakeTimers();
       const expiresAt = new Date(Date.now() + left);
@@ -1194,7 +1231,7 @@ describe("storeBoundSession", () => {
         "running",
       );
 
-      expect(lastMaxAges()).toEqual(lives);
+      expectLives(lives);
     },
   );
 

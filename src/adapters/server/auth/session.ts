@@ -6,7 +6,7 @@ import { cache } from "react";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
 import type { PendingSession, Session } from "@/model/session";
-import { AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
+import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
@@ -16,6 +16,7 @@ import {
   assertCookieFits,
   BROWSER_ATTEMPT_COOKIE_NAME,
   baseCookieOptions,
+  LAST_TURN_MAX_AGE_SECONDS,
   REGISTRATION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   SIGNED_OUT_TURN_MAX_AGE_SECONDS,
@@ -291,13 +292,19 @@ function deleteSessionCookie(store: CookieStore): void {
 }
 
 /**
- * ブラウザから読める乱数を、新しい値に替える。
+ * ブラウザから読める乱数を、新しい値に替える。同じ値を、`auth_last_turn` にも残す。
  *
  * @param store - 応答の cookie
- * @param maxAge - 残す秒数
+ * @param maxAge - `auth_turn` を残す秒数
  */
 function replaceTurn(store: CookieStore, maxAge: number): void {
-  store.set(AUTH_TURN_COOKIE_NAME, createRandomToken(), { ...turnCookieOptions(), maxAge });
+  const turn = createRandomToken();
+
+  store.set(AUTH_TURN_COOKIE_NAME, turn, { ...turnCookieOptions(), maxAge });
+  store.set(AUTH_LAST_TURN_COOKIE_NAME, turn, {
+    ...turnCookieOptions(),
+    maxAge: Math.max(maxAge, LAST_TURN_MAX_AGE_SECONDS),
+  });
 }
 
 /**
