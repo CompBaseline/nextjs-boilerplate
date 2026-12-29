@@ -46,6 +46,12 @@ export type MultiSelectClientProps = {
    * @defaultValue 「<先頭の文言> 他 N 件」を組む関数。
    */
   formatSummary?: (labels: readonly string[]) => string;
+  /**
+   * 候補が 1 件も無いときに、開いた面へ出す文言。
+   *
+   * @defaultValue `"選べる候補がありません"`
+   */
+  emptyMessage?: string;
   /** trigger のアクセシブルな名前。`aria-labelledby` を渡す場合は不要。 */
   "aria-label"?: string;
   /** 名前を外の要素から参照する場合の id。 */
@@ -150,6 +156,7 @@ export function MultiSelectClient({
   onValueChange,
   placeholder = "すべて",
   formatSummary = defaultSummary,
+  emptyMessage = "選べる候補がありません",
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   disabled = false,
@@ -158,6 +165,7 @@ export function MultiSelectClient({
   const triggerId = useId();
   const ownLabelId = useId();
   const optionIdPrefix = useId();
+  const emptyMessageId = useId();
   const nameSourceId = ariaLabelledBy ?? (ariaLabel === undefined ? undefined : ownLabelId);
   const [internalValues, setInternalValues] = useState<readonly string[]>(defaultValue ?? []);
   const currentValues = value ?? internalValues;
@@ -211,35 +219,42 @@ export function MultiSelectClient({
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          aria-describedby={options.length === 0 ? emptyMessageId : undefined}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
           className="w-(--radix-popover-trigger-width) p-1"
         >
-          <ul>
-            {options.map((option, index) => {
-              const optionId = `${optionIdPrefix}-${index}`;
+          {options.length === 0 ? (
+            <p className="py-6 text-center text-sm" id={emptyMessageId}>
+              {emptyMessage}
+            </p>
+          ) : (
+            <ul>
+              {options.map((option, index) => {
+                const optionId = `${optionIdPrefix}-${index}`;
 
-              return (
-                <li key={option.value}>
-                  {/* 入れ子と htmlFor の両方を持たせる。面ごと押せるのは入れ子、
-                      控えの関連付けが htmlFor で、静的解析が見るのは後者。 */}
-                  <label
-                    className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50"
-                    htmlFor={optionId}
-                  >
-                    <CheckboxNative
-                      checked={currentValues.includes(option.value)}
-                      disabled={option.disabled}
-                      id={optionId}
-                      onChange={toggle}
-                      value={option.value}
-                    />
-                    {option.label}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+                return (
+                  <li key={option.value}>
+                    {/* 入れ子と htmlFor の両方を持たせる。面ごと押せるのは入れ子、
+                        控えの関連付けが htmlFor で、静的解析が見るのは後者。 */}
+                    <label
+                      className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent has-disabled:cursor-not-allowed has-disabled:opacity-50"
+                      htmlFor={optionId}
+                    >
+                      <CheckboxNative
+                        checked={currentValues.includes(option.value)}
+                        disabled={option.disabled}
+                        id={optionId}
+                        onChange={toggle}
+                        value={option.value}
+                      />
+                      {option.label}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </PopoverContent>
       </Popover>
       {currentValues.map((selected) => (

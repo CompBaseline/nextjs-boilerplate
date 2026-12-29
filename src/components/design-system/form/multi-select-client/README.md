@@ -23,6 +23,8 @@ Selects several values at once while keeping the options collapsed. The result a
 
 **It owns no fetching of options, their order or limits on their count.** It lists the array passed as `options` as is, in the order given.
 
+**With no options at all, the open surface shows a message.** The text can be replaced through `emptyMessage`. Focus goes to the surface itself, and the message is tied to it as its description. The trigger is not disabled, because that would leave nowhere to say why it cannot be pressed.
+
 **It owns no selection order.** The array `onValueChange` passes is always in option order. Stacking values in the order pressed would change the order in the URL for the same combination, so the same condition would look like a different link.
 
 **Values are carried in hidden inputs.** The overlay leaves the form through a Portal, so giving the checkboxes inside a `name` does not put them into native submission. Hidden inputs with the same name, one per selected value, are placed on the trigger side, so they are sent as **repetitions of the same name**, like `categoryCodes=1&categoryCodes=2`.
@@ -55,4 +57,4 @@ Just putting the item name as text directly inside the button leaves no break be
 
 Storybook checks nothing selected, the open state, one selected, several selected, the open state with several selected, a replaced summary, naming via an outside element, the caller holding the value, disabled, and no options.
 
-The tests check the building of the summary (nothing selected / one / several / replaced), that checkbox `checked` is reflected, that selecting and deselecting increases and decreases the submitted values, that values are sent in option order rather than the order pressed, that when controlled only the caller's value is reflected, that the name becomes "item name + summary" (via both `aria-label` and `aria-labelledby`), that unselectable options cannot be pressed, that it does not break with empty options, that it does not open when disabled, and the automated a11y check.
+The tests check the building of the summary (nothing selected / one / several / replaced), that checkbox `checked` is reflected, that selecting and deselecting increases and decreases the submitted values, that values are sent in option order rather than the order pressed, that when controlled only the caller's value is reflected, that the name becomes "item name + summary" (via both `aria-label` and `aria-labelledby`), that unselectable options cannot be pressed, that with no options the message shows on the surface and is tied to it as its description, its replacement through `emptyMessage`, that it does not open when disabled, and the automated a11y check.
