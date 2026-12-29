@@ -107,8 +107,13 @@ for (const { noun, path, role, submit, write } of WRITE_SCREENS) {
     subject,
   }) => {
     const other = `${subject}-other`;
-    const writesOf = async (as: string) =>
-      (await backend.report(as)).written.filter((written) => write.test(written));
+    const writesOf = async (as: string) => {
+      const { sent, written } = await backend.report(as);
+
+      return [...sent.map(({ operation }) => `POST ${operation}`), ...written].filter((each) =>
+        write.test(each),
+      );
+    };
     await signInAs(role);
     await page.goto(path);
 
