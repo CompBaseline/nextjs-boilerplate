@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { dockerfileFromPattern } from "./dockerfile";
 import {
   collectRefs,
   composeImagePattern,
-  dockerfileFromPattern,
   type PinTarget,
   parseRef,
   refKey,
@@ -174,31 +174,6 @@ describe("composeImagePattern", () => {
     composeImagePattern().exec(source);
 
     expect([...source.matchAll(composeImagePattern())]).toHaveLength(2);
-  });
-});
-
-describe("dockerfileFromPattern", () => {
-  // ----- 正常系 -----
-  it("FROM 行を接頭辞・参照・接尾辞へ割る", () => {
-    const matches = [..."FROM alpine:3.24 AS base\n".matchAll(dockerfileFromPattern())];
-
-    expect(matches[0]?.slice(1, 4)).toEqual(["FROM ", "alpine:3.24", " AS base"]);
-  });
-
-  it("platform 指定を接頭辞に含めて参照だけを取り出す", () => {
-    const matches = [
-      ..."FROM --platform=linux/amd64 alpine:3.24\n".matchAll(dockerfileFromPattern()),
-    ];
-
-    expect(matches[0]?.slice(1, 3)).toEqual(["FROM --platform=linux/amd64 ", "alpine:3.24"]);
-  });
-
-  // ----- 異常系 -----
-  it("進めた lastIndex を次の呼び出しへ持ち越さない", () => {
-    const source = "FROM alpine:3.24 AS base\nFROM node:24-alpine\n";
-    dockerfileFromPattern().exec(source);
-
-    expect([...source.matchAll(dockerfileFromPattern())]).toHaveLength(2);
   });
 });
 

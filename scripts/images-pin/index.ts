@@ -105,7 +105,7 @@ function runApplyOrCheck(root: string, dryRun: boolean): void {
   }
   if (report.unparsed.length > 0) {
     printError(
-      `解釈できない記法の image 参照があります（引用符を外し、1 行 1 参照・tag 明示の形へ直してください）: ${report.unparsed.join(", ")}`,
+      `解釈できない記法の image 参照があります（引用符を外し、1 行 1 参照・tag 明示の形へ直してください。行番号の後ろに直し方があれば、それに従ってください）:\n${report.unparsed.map((at) => `  ${at}`).join("\n")}`,
     );
     failed = true;
   }

@@ -14,6 +14,7 @@ import {
 import { groupAt } from "../lib/regex-groups.js";
 import { USES_QUERY } from "../lib/workflow-files.js";
 import { type YamlQuery, type YamlValue, yamlValues } from "../lib/yaml-values.js";
+import { dockerfileFromPattern, dockerfileProblems, type Problem } from "./dockerfile.js";
 
 /** container image の参照 1 件。key は `image:tag`。 */
 export type ImageRef = {
@@ -30,6 +31,8 @@ export type PinTarget = {
   pattern: RegExp;
   /** 内容を読み、固定できない参照の行番号を返す。順序と重複は問わない。 */
   unparsed: (data: string) => number[];
+  /** 行番号ごとの直し方。行によって直し方が違う対象だけが持つ。 */
+  advice?: (data: string) => ReadonlyMap<number, string>;
 };
 
 // 走査用パターンは対象 1 件ごとに作る。`g` 付きの RegExp は `lastIndex` を持ち回り、`matchAll`
@@ -62,69 +65,40 @@ const COMPOSE_QUERY: YamlQuery = {
   named: "services",
 };
 
+/** Dockerfile の行を通さない理由ごとの、書いた人への直し方。 */
+const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
+  escape: "escape の宣言か、それに見えるコメントを外し、行の続きには \\ を使ってください",
+  text: "ASCII でない文字か制御文字があります。英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
+  continuation:
+    "行末の \\ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\\ を消してください",
+  name: "知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \\ を付けてください。ONBUILD と MAINTAINER は使えません",
+  from: "FROM <image>:<tag> AS <名前> の形で、字下げも続きの \\ も付けずに 1 行で書いてください。tag を省けるのは、scratch と、前の行で宣言した段だけです。引用符、変数、digest だけの参照は使えません",
+  stage: "段の名前を、ほかの段と重ならず、scratch でもない名前にしてください",
+  flag: "フラグから引用符と \\ を外し、空白を含まない値で書いてください",
+  argument:
+    '最初のコマンドか引数を、命令と同じ行に置いてください。引用符で始まるなら、RUN では前にコマンドを置き、COPY と ADD では ["元", "先"] の形で書いてください',
+  source:
+    "先に FROM <image>:<tag> AS <名前> で宣言し、その段の名前で指してください。番号と、いま作っている段は指せません",
+  heredoc:
+    "スクリプトを別のファイルに分けて COPY してください。heredoc で書くなら、COPY、ADD、RUN の 1 行目に、<<EOF、<<-EOF、<<'EOF' のどれか 1 つを空白で区切って置き、前に引用符、\\、$ を置かず、その行を続けないでください",
+  unterminated:
+    "heredoc の終わりの行がありません。本文の後に、開始と同じ名前だけの行を置いてください。字下げできるのは <<- のときのタブだけです",
+  nested:
+    "heredoc の本文か続きの行が、命令の名前で始まっています。スクリプトを別のファイルに分けて COPY してください。新しい命令なら、前の行の末尾の \\ を消してください",
+  expansion:
+    "< と変数の間に空白を入れてください。${名前} のほかの展開は、< のある命令では使わず、スクリプトを別のファイルに分けて COPY してください",
+};
+
 /**
- * Dockerfile の `FROM [--platform=...] <ref> [AS <stage>]` 行を捕まえるパターンを作る。
- *
- * @returns 接頭辞・参照・接尾辞の 3 群を持つ、`g` 付きのパターン
- */
-export function dockerfileFromPattern(): RegExp {
-  return /^(FROM[ \t]+(?:--platform=\S+[ \t]+)?)([^\s'"]+)((?:[ \t]+as[ \t]+\S+)?[ \t]*)$/gim;
-}
-
-/** `FROM` で始まる行。固定のパターンに合わない書き方も拾う。 */
-const DOCKERFILE_FROM_LINE = /^[ \t]*FROM[ \t]+\S/i;
-
-// `FROM <ref> AS <stage>` の接尾辞から宣言されたステージ名を取り出す。
-const FROM_STAGE_NAME = /\bas[ \t]+(\S+)/i;
-
-/** 中身を持たない土台。registry には無く、固定するものも無い。 */
-const SCRATCH = "scratch";
-
-/**
- * registry の image を指さない `FROM` の値を集める。
- *
- * @remarks
- * Docker はステージ名の大文字小文字を区別しないため、小文字へ揃えて比べる。
+ * Dockerfile の通さない行について、直し方を行番号ごとに返す。
  *
  * @param data - Dockerfile の内容
- * @returns `scratch` と、宣言されたステージの名前
+ * @returns 行番号（1 始まり）から直し方への対応
  */
-function dockerfileStages(data: string): ReadonlySet<string> {
-  const stages = new Set([SCRATCH]);
-
-  for (const match of data.matchAll(dockerfileFromPattern())) {
-    const stage = FROM_STAGE_NAME.exec(groupAt(match, 3))?.[1];
-
-    if (stage) stages.add(stage.toLowerCase());
-  }
-
-  return stages;
-}
-
-/**
- * Dockerfile の `FROM` のうち、固定できない参照の行番号を返す。
- *
- * @remarks
- * tag を持たない `FROM` で固定対象外として正当なのは、`scratch` と宣言されたステージだけです。ほかは
- * `:latest` が動くので落とします。
- *
- * @param data - Dockerfile の内容
- * @returns 固定できない参照の行番号
- */
-function dockerfileUnparsed(data: string): number[] {
-  const stages = dockerfileStages(data);
-
-  return data.split("\n").flatMap((line, index) => {
-    if (!DOCKERFILE_FROM_LINE.test(line)) return [];
-
-    const match = dockerfileFromPattern().exec(line);
-
-    if (match === null) return [index + 1];
-
-    const reference = groupAt(match, 2);
-
-    return parseRef(reference) || stages.has(reference.toLowerCase()) ? [] : [index + 1];
-  });
+function dockerfileAdvice(data: string): ReadonlyMap<number, string> {
+  return new Map(
+    dockerfileProblems(data).map(({ line, problem }) => [line, DOCKERFILE_ADVICE[problem]]),
+  );
 }
 
 /**
@@ -219,7 +193,8 @@ export function targetFiles(root: string): PinTarget[] {
     targets.push({
       file,
       pattern: dockerfileFromPattern(),
-      unparsed: dockerfileUnparsed,
+      unparsed: (data) => dockerfileProblems(data).map(({ line }) => line),
+      advice: dockerfileAdvice,
     });
   }
 

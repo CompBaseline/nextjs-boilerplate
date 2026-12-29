@@ -163,4 +163,17 @@ describe("applyPins", () => {
     expect(report.unparsed).toEqual([`${COMPOSE}:3`]);
     expect(report.updated).toEqual([]);
   });
+
+  it("通さない Dockerfile があれば、直し方を添えて挙げ、ほかのファイルも書き換えない", () => {
+    write(COMPOSE, UNPINNED);
+    write("docker/tools/Dockerfile", "FROM scratch\nRUN \\\n  ls\n");
+
+    const report = applyPins(root, targetFiles(root), lock([["alpine:3.24", DIGEST]]), false);
+
+    expect(report.unparsed).toEqual([
+      expect.stringMatching(/^docker\/tools\/Dockerfile:2（最初のコマンドか引数を、命令と同じ行に/),
+    ]);
+    expect(report.updated).toEqual([]);
+    expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
+  });
 });
