@@ -120,7 +120,6 @@ function writesOf(name: string) {
   return cookieStore.set.mock.calls.filter(([written]) => written === name);
 }
 
-/** 応答のために作ったばかりの乱数であることを確かめる。 */
 function expectFreshTurn(value: string | undefined): void {
   expect(value).toMatch(/^[\w-]{43}$/);
   expect(value).toBe(vi.mocked(createRandomToken).mock.results.at(-1)?.value);
@@ -151,7 +150,6 @@ function expectReplacedOnDiscard(): void {
   });
 }
 
-/** 書いた cookie が session と乱数の 1 回ずつだけで、何も消していないことを確かめる。 */
 function expectOnlySessionReplaced(): void {
   const names = cookieStore.set.mock.calls.map(([name]) => name);
   expect(names.sort()).toEqual(["auth_session", "auth_turn"]);
@@ -473,7 +471,7 @@ describe("storeSession", () => {
     "%s で、ブラウザから読める乱数を session と同じ寿命で書く",
     async (value) => {
       publicOrigin.value = value;
-      cookieStore.get.mockReturnValue({ value: "received" });
+      cookieStore.get.mockReturnValue({ value: "r".repeat(43) });
 
       await storeSession(record);
 
@@ -631,7 +629,6 @@ describe("storeSession", () => {
     expect(resolver.seal).not.toHaveBeenCalled();
     expectCookiesUntouched();
   });
-  // sample:begin
   it("所有ログインの記録を直接保存しない", async () => {
     const { session: identity, accessToken } = record;
 
@@ -643,12 +640,15 @@ describe("storeSession", () => {
         issuer: "https://api.example.test",
       }),
     ).rejects.toThrow("ブラウザの認証試行を確定できませんでした");
+    expect(resolver.seal).not.toHaveBeenCalled();
     expectCookiesUntouched();
   });
+  // sample:begin
   it("所有ログインを使う設定では、試行を通さずに保存しない", async () => {
     localSignIn.mockReturnValue({});
 
     await expect(storeSession(record)).rejects.toThrow("ブラウザの認証試行を確定できませんでした");
+    expect(resolver.seal).not.toHaveBeenCalled();
     expectCookiesUntouched();
   });
   // sample:end
@@ -976,6 +976,9 @@ describe("activateRegistrationSession", () => {
       if (current) {
         expectReplacedWithSession();
         expectOnlySessionReplaced();
+        expect(lastWrites().get("auth_turn")?.value).not.toBe(
+          attempts.readBrowserAttempt(binding.browser)?.formKey,
+        );
       } else {
         expectCookiesUntouched();
       }
@@ -995,7 +998,7 @@ describe("clearSession", () => {
     "%s で、ブラウザから読める乱数を 10 分の寿命で新しい値に替える",
     async (value) => {
       publicOrigin.value = value;
-      cookieStore.get.mockReturnValue({ value: "received" });
+      cookieStore.get.mockReturnValue({ value: "r".repeat(43) });
 
       await clearSession();
 
@@ -1167,6 +1170,9 @@ describe("storeBoundSession", () => {
       ],
     ]);
     expectReplacedWithSession();
+    expect(lastWrites().get("auth_turn")?.value).not.toBe(
+      attempts.readBrowserAttempt(binding.browser)?.formKey,
+    );
     expect(attempts.currentSessionBinding(binding, "pending")).toBe(true);
   });
 
