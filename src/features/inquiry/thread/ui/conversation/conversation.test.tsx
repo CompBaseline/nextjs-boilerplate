@@ -96,7 +96,8 @@ function eventFor(sequence: number, body: string): InquiryConversationEvent {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
   opened = null;
   useOnlineStatus.mockReturnValue(true);
   useStream.mockImplementation((options: UseStreamOptions<InquiryConversationEvent>) => {
@@ -503,7 +504,7 @@ describe("InquiryConversation", () => {
   it("応答を待つあいだにもう一度送っても、増やさない", async () => {
     const answer = Promise.withResolvers<Awaited<ReturnType<typeof SendAction>>>();
     onTestFinished(() => answer.resolve(succeededActionState(undefined)));
-    sendInquiryMessageAction.mockReturnValue(answer.promise);
+    sendInquiryMessageAction.mockReturnValueOnce(answer.promise);
     renderIn(Tab);
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
     await send("本文");

@@ -126,7 +126,7 @@ function feedEvent(inquiryId: InquiryId): InquiryFeedEvent {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   opened = null;
   useOnlineStatus.mockReturnValue(true);
   useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
@@ -421,7 +421,7 @@ describe("AdminInquiryConversation", () => {
   it("応答を待つあいだにもう一度送っても、増やさない", async () => {
     const answer = Promise.withResolvers<Awaited<ReturnType<AdminInquiryReplyAction>>>();
     onTestFinished(() => answer.resolve(succeededActionState(undefined)));
-    replyAction.mockReturnValue(answer.promise);
+    replyAction.mockReturnValueOnce(answer.promise);
     renderIn(Tab);
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
     await reply("本文");

@@ -15,6 +15,7 @@ import {
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { VIEWER_FIELD } from "@/model/viewer";
 
 import { COUPON_DISCOUNT_KIND_MISSING_MESSAGE } from "../../coupon-discount";
@@ -24,12 +25,9 @@ import {
 } from "../../coupon-scope";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { campaignContentOf } from "./campaign-content";
 import {
   CAMPAIGN_CATEGORY_OPTIONS,
-  FILLED_DISCOUNT_VALUES,
   FILLED_OWN_VALUES,
-  FILLED_SCOPE_VALUES,
   FOUND_PRODUCTS,
 } from "./campaign-new.fixture";
 import {
@@ -96,11 +94,21 @@ const SEAT: HeldSeat = {
   person: PERSON,
   heldKey: `held-submission:${PERSON}:campaign-define`,
 };
-const EARLIER = campaignContentOf({
-  own: FILLED_OWN_VALUES,
-  discount: FILLED_DISCOUNT_VALUES,
-  scope: FILLED_SCOPE_VALUES,
-});
+const EARLIER: HeldContent = [
+  ["code", "WELCOME-2026"],
+  ["startsAt", "2026-09-30T15:00:00.000Z"],
+  ["endsAt", "2026-11-30T14:59:00.000Z"],
+  ["couponExpiresAt", "2026-12-31T14:59:00.000Z"],
+  ["usableFrom", "2026-10-31T15:00:00.000Z"],
+  ["totalLimit", "1000"],
+  ["perUserLimit", "2"],
+  ["minPurchaseAmount", "50"],
+  ["discountKind", "rate"],
+  ["discountValue", "15"],
+  ["discountMaxAmount", "20"],
+  ["scopeKind", "category"],
+  ["scopeCategoryId", "5dd52d84-78eb-4a52-ba0b-2e11c95c2af2"],
+];
 
 /** 控えを持たないタブで描く。 */
 function Tab({ children }: { readonly children: ReactNode }) {
@@ -1120,8 +1128,16 @@ describe("AdminCampaignCreateView", () => {
     await waitFor(() => expect(codeField()).toHaveValue("WELCOME-2026"));
     expect(codeField()).toBeDisabled();
     expect(codeField().closest("form")).toHaveAttribute("autocomplete", "off");
-    expect(dateField("配布開始")).toHaveValue(FILLED_OWN_VALUES.startsAt);
+    expect(dateField("配布開始")).toHaveValue("2026-10-01T00:00");
+    expect(dateField("配布終了")).toHaveValue("2026-11-30T23:59");
+    expect(dateField("クーポンの有効期限")).toHaveValue("2026-12-31T23:59");
+    expect(dateField("クーポンの利用開始")).toHaveValue("2026-11-01T00:00");
+    expect(countField("総枚数の上限")).toHaveValue(1000);
+    expect(countField("1 人あたりの上限")).toHaveValue(2);
+    expect(screen.getByRole("textbox", { name: "最低購入額（ドル）" })).toHaveValue("50");
     expect(screen.getByRole("radio", { name: "定率" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "値引き率（%）" })).toHaveValue("15");
+    expect(screen.getByRole("textbox", { name: "上限額（ドル）" })).toHaveValue("20");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
     expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
     expect(action).not.toHaveBeenCalled();

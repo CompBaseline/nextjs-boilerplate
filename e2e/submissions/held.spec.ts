@@ -461,6 +461,7 @@ heldTest(
   async ({ backend, held }) => {
     const page = await held.open(MESSAGE_SCREEN);
     await held.loseAnswer(page, MESSAGE_SCREEN);
+    expect((await backend.report()).completed).toHaveLength(1);
     await page.reload();
     await MESSAGE_SCREEN.seesRestored(page);
 

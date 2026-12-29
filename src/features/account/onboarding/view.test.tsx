@@ -16,6 +16,7 @@ import {
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { toSafeReturnUrl } from "@/model/return-url";
 import { VIEWER_FIELD } from "@/model/viewer";
@@ -42,7 +43,6 @@ vi.mock("../actions", () => ({ registerAction }));
 import { ADDRESS_LOOKUP, PREFECTURES, PROFILE } from "../account.fixture";
 import type { ProfileFormState } from "../form-state";
 import { RETURN_URL_FIELD } from "./form-names";
-import { registrationContentOf } from "./registration-content";
 import { OnboardingView } from "./view";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,7 +52,17 @@ const LOCKED_MESSAGE =
 
 const PERSON = "p".repeat(22);
 const SEAT: HeldSeat = { person: PERSON, heldKey: `held-submission:${PERSON}:register` };
-const EARLIER = registrationContentOf({ ...PROFILE, building: PROFILE.building ?? "" });
+const EARLIER: HeldContent = [
+  ["lastName", "山田"],
+  ["firstName", "太郎"],
+  ["email", "taro.yamada@example.com"],
+  ["phone", "09012345678"],
+  ["postalCode", "150-0001"],
+  ["prefecture", "東京都"],
+  ["city", "渋谷区"],
+  ["street", "神宮前 1-2-3"],
+  ["building", "パークサイドレジデンス 1201"],
+];
 
 /** 控えを持たないタブで描く。 */
 function Tab({ children }: { readonly children: ReactNode }) {
@@ -90,6 +100,11 @@ function sentAt(index: number): FormData {
   if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
 
   return openSent(formData, [RETURN_URL_FIELD, "attempt", VIEWER_FIELD]);
+}
+
+/** 確認の段が読み返す値。 */
+function shownValues(): (string | null)[] {
+  return screen.getAllByRole("definition").map(({ textContent }) => textContent);
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -527,46 +542,39 @@ describe("OnboardingView", () => {
 
   it("住所の補完を待っているうちに登録を送ったら、遅れて返った補完で送った住所を書き換えない", async () => {
     const user = userEvent.setup();
-    let release: ((lookup: typeof ADDRESS_LOOKUP) => void) | undefined;
-    let settle: (() => void) | undefined;
-
-    registerAction.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          settle = () => resolve(succeededActionState(undefined));
-        }),
-    );
+    const lookup = Promise.withResolvers<typeof ADDRESS_LOOKUP>();
+    const registered = Promise.withResolvers<ProfileFormState>();
+    onTestFinished(() => {
+      lookup.resolve(ADDRESS_LOOKUP);
+      registered.resolve(succeededActionState(undefined));
+    });
+    registerAction.mockReturnValueOnce(registered.promise);
     renderView();
     await goToConfirm(user);
     await user.click(screen.getByRole("button", { name: "戻る" }));
-    fetchAddresses.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
+    fetchAddresses.mockClear().mockReturnValueOnce(lookup.promise);
 
     const postalCode = screen.getByLabelText("郵便番号");
 
     await user.clear(postalCode);
     await user.type(postalCode, "105-0014");
     await goNext(user, "確認へ進む");
+    await waitFor(() =>
+      expect(fetchAddresses).toHaveBeenCalledExactlyOnceWith("105-0014", expect.anything()),
+    );
     await user.click(await screen.findByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(registerAction).toHaveBeenCalledOnce());
+    expect(sentAt(0).get("city")).toBe(PROFILE.city);
 
-    try {
-      await act(async () => {
-        release?.({
-          candidates: [{ prefecture: PROFILE.prefecture, city: "港区", town: "芝" }],
-          isFallback: false,
-        });
+    await act(async () => {
+      lookup.resolve({
+        candidates: [{ prefecture: PROFILE.prefecture, city: "港区", town: "芝" }],
+        isFallback: false,
       });
+    });
 
-      expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
-    } finally {
-      await act(async () => {
-        settle?.();
-      });
-    }
+    expect(shownValues()).toContain(PROFILE.city);
+    expect(shownValues()).not.toContain("港区");
   });
 
   it("拒まれたあとも、打った内容を欄に残す", async () => {
@@ -655,7 +663,7 @@ describe("OnboardingView", () => {
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
     expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
     expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
-    expect(screen.getByText(PROFILE.email)).toBeVisible();
+    expect(shownValues()).toEqual(EARLIER.map(([, value]) => value));
     expect(submit.closest("form")).toHaveAttribute("autocomplete", "off");
     expect(registerAction).not.toHaveBeenCalled();
 

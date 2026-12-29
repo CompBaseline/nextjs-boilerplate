@@ -415,6 +415,16 @@ const restored: HeldScreen = {
   keepsContent: true,
 };
 
+const CLEARED_FOR_NEXT: HeldScreen = {
+  phase: "clear",
+  revision: REVISION + 1,
+  pair: "next-person",
+  seal: null,
+  round: 0,
+  keepsContent: false,
+};
+const CHECKING_FOR_NEXT: HeldScreen = { ...CLEARED_FOR_NEXT, phase: "checking", seal: "theirs" };
+
 describe("createHeldScreen", () => {
   // ----- 正常系 -----
   it("隠れている画面として始める", () => {
@@ -509,7 +519,14 @@ describe("stepHeldScreen", () => {
       { ...calmSurroundings, stored: item("mine") },
     );
 
-    expect(next).toMatchObject({ phase: "checking", pair: PAIR, seal: "mine" });
+    expect(next).toEqual({
+      phase: "checking",
+      revision: 1,
+      pair: PAIR,
+      seal: "mine",
+      round: 0,
+      keepsContent: false,
+    });
     expect(actions).toEqual([{ type: "request-open", revision: 1, seal: "mine" }]);
   });
 
@@ -528,12 +545,71 @@ describe("stepHeldScreen", () => {
       { ...calmSurroundings, pair: "next-person" },
     );
 
-    expect(next).toMatchObject({ phase: "clear", pair: "next-person", keepsContent: false });
+    expect(next).toEqual(CLEARED_FOR_NEXT);
     expect(actions).toEqual([
       { type: "drop-notice" },
       { type: "drop-content" },
       { type: "remember-completed", seal: "mine" },
     ]);
+  });
+
+  it.each(["checking", "sending", "restored"] as const)(
+    "%s の画面に、違う封の期限切れが届いても、画面は変えず、その封の控えだけを消す",
+    (phase) => {
+      const screen: HeldScreen = { ...restored, phase };
+
+      const [next, actions] = stepHeldScreen(
+        screen,
+        { type: "expired-unsent", seal: "theirs", round: 1, pair: PAIR, isTold: false },
+        { ...calmSurroundings, stored: item("theirs") },
+      );
+
+      expect(next).toEqual(screen);
+      expect(actions).toEqual([{ type: "remove", seal: "theirs" }]);
+    },
+  );
+
+  it.each(["checking", "sending", "restored"] as const)(
+    "%s の画面に、違う封の成立が届いたら、画面は変えずに知らせ、その封の控えだけを消す",
+    (phase) => {
+      const screen: HeldScreen = { ...restored, phase };
+
+      const [next, actions] = stepHeldScreen(
+        screen,
+        { type: "completed", seal: "theirs", round: 1, pair: PAIR, isTold: false },
+        { ...calmSurroundings, stored: item("theirs") },
+      );
+
+      expect(next).toEqual(screen);
+      expect(actions).toEqual([
+        { type: "remember-completed", seal: "theirs" },
+        { type: "tell-completed", seal: "theirs" },
+        { type: "remove-completed", seal: "theirs" },
+      ]);
+    },
+  );
+
+  it.each([
+    "checking",
+    "clear",
+    "sealing",
+    "sending",
+    "restored",
+    "unverifiable",
+    "uncleared",
+  ] as const)("%s の画面は、組が替わると、いまの組と新しい番号で読み直す", (phase) => {
+    const [next, actions] = stepHeldScreen(
+      { ...restored, phase, round: 3 },
+      { type: "not-opened", revision: REVISION },
+      { ...calmSurroundings, pair: "next-person", stored: item("theirs") },
+    );
+
+    expect(next).toEqual(CHECKING_FOR_NEXT);
+    expect(actions).toContainEqual({
+      type: "request-open",
+      revision: REVISION + 1,
+      seal: "theirs",
+    });
   });
 
   // ----- 異常系 -----
@@ -544,7 +620,7 @@ describe("stepHeldScreen", () => {
       { ...calmSurroundings, pair: "next-person" },
     );
 
-    expect(next).toMatchObject({ phase: "clear", pair: "next-person" });
+    expect(next).toEqual(CLEARED_FOR_NEXT);
     expect(actions).toEqual([{ type: "drop-notice" }, { type: "drop-content" }]);
   });
 
@@ -557,7 +633,7 @@ describe("stepHeldScreen", () => {
       { ...calmSurroundings, pair: "next-person", stored: item("theirs") },
     );
 
-    expect(next).toMatchObject({ phase: "checking", seal: "theirs", keepsContent: false });
+    expect(next).toEqual(CHECKING_FOR_NEXT);
     expect(actions).toEqual([
       { type: "drop-notice" },
       { type: "request-open", revision: REVISION + 1, seal: "theirs" },

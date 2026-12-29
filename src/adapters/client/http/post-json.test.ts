@@ -1,40 +1,36 @@
 import { inspect } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
+import { serveNoResponseOnce, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
 import { postJson } from "./post-json";
 
 const MARK = "mark-in-answer";
 const schema = z.strictObject({ ok: z.boolean() });
 const { signal } = new AbortController();
 
-const stubFetch = (fetchImpl: typeof fetch) => {
-  const stub = vi.fn<typeof fetch>(fetchImpl);
-  vi.stubGlobal("fetch", stub);
+const THING_URL = "http://localhost/api/thing";
+vi.stubGlobal("location", new URL("http://localhost/"));
 
-  return stub;
-};
-const send = () => postJson("/api/thing", { text: MARK }, schema, signal);
+const send = (stop = signal) => postJson("/api/thing", { text: MARK }, schema, stop);
 
-afterEach(() => {
+afterAll(() => {
   vi.unstubAllGlobals();
 });
 
 describe("postJson", () => {
   // ----- 正常系 -----
   it("本文を JSON で送り、検証を通った答えを返す", async () => {
-    const stub = stubFetch(async () => Response.json({ ok: true }));
+    const requests = serveWrite("post", THING_URL, { ok: true });
 
     expect(await send()).toEqual({ ok: true });
-    expect(stub).toHaveBeenCalledExactlyOnceWith("/api/thing", {
-      method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ text: MARK }),
-      signal,
-    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("accept")).toBe("application/json");
+    expect(requests[0]?.headers.get("content-type")).toBe("application/json");
+    expect(await requests[0]?.json()).toEqual({ text: MARK });
   });
 
   // ----- 異常系 -----
@@ -42,7 +38,7 @@ describe("postJson", () => {
     [412, ErrorKind.VIEWER_CHANGED],
     [413, ErrorKind.INTERNAL],
   ])("%i の応答は %s の失敗にする", async (status, kind) => {
-    stubFetch(async () => new Response(null, { status }));
+    serveStatus("post", THING_URL, status);
 
     const failure = await send().catch((error: unknown) => error);
 
@@ -50,7 +46,7 @@ describe("postJson", () => {
   });
 
   it("形の違う答えは、その中身も送った本文も残さずに internal にする", async () => {
-    stubFetch(async () => Response.json({ ok: MARK, [MARK]: true }));
+    serveWrite("post", THING_URL, { ok: MARK, [MARK]: true });
 
     const failure = await send().catch((error: unknown) => error);
 
@@ -60,9 +56,15 @@ describe("postJson", () => {
   });
 
   it("通信の失敗は、そのまま伝える", async () => {
-    const failure = new TypeError("失敗");
-    stubFetch(() => Promise.reject(failure));
+    serveNoResponseOnce("post", THING_URL);
 
-    await expect(send()).rejects.toBe(failure);
+    await expect(send()).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it("打ち切ったら、打ち切りの理由をそのまま伝える", async () => {
+    serveWrite("post", THING_URL, { ok: true });
+    const reason = new Error("打ち切り");
+
+    await expect(send(AbortSignal.abort(reason))).rejects.toBe(reason);
   });
 });

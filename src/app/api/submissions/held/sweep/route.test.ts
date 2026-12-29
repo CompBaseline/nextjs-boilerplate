@@ -40,11 +40,11 @@ describe("POST", () => {
 
   // ----- 異常系 -----
   it.each([
-    ["JSON を名乗らない本文", requestWith("{}", "text/plain"), 415],
-    ["2 KiB を超える本文", requestWith(" ".repeat(2 * 1024 + 1)), 413],
-    ["JSON として読めない本文", requestWith("{"), 400],
-  ])("%sは断る", async (_, request, status) => {
-    expect((await POST(request)).status).toBe(status);
+    ["JSON を名乗らない本文", "{}", "text/plain", 415],
+    ["2 KiB を超える本文", " ".repeat(2 * 1024 + 1), "application/json", 413],
+    ["JSON として読めない本文", "{", "application/json", 400],
+  ])("%sは断る", async (_, body, contentType, status) => {
+    expect((await POST(requestWith(body, contentType))).status).toBe(status);
   });
 
   it.each([

@@ -702,7 +702,7 @@ describe("createHeldDesk", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it("離れた後に成立したら、控えを残し、次に開いた画面が知らせてから消す", async () => {
+  it("離れた後に成立したら、控えを残し、次に開いた画面が知らせ、控えを消す", async () => {
     const unit = openTab();
     const answer = deferred<Reply>();
     const onCompleted = vi.fn();
