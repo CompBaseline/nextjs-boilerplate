@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { LoadingAnnouncerProvider } from "@/components/shell/loading-announcer/loading-announcer";
-import { OverlayScreenSync } from "@/components/shell/overlay-screen-sync/overlay-screen-sync";
+import {
+  OverlayHistoryListener,
+  OverlayScreenSync,
+} from "@/components/shell/overlay-screen-sync/overlay-screen-sync";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { getSiteConfig } from "@/config/site/site.server";
 import { findActiveTraceparent } from "@/observability/trace-context.server";
@@ -56,6 +59,7 @@ export default function RootLayout({
   return (
     <html lang="ja" className={`${FONT_VARIABLES} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
+        <OverlayHistoryListener />
         <Suspense fallback={null}>
           <TelemetryHole />
         </Suspense>
