@@ -5,6 +5,7 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/components/cn";
 
+import { useFocusReturn } from "../use-focus-return";
 import { useOverlayHistory } from "../use-overlay-history";
 
 /**
@@ -36,6 +37,7 @@ function Drawer({
 
   return (
     <DrawerPrimitive.Root
+      autoFocus
       data-slot="drawer"
       onOpenChange={history.setOpen}
       open={history.open}
@@ -114,6 +116,9 @@ function DrawerOverlay({ className, ...props }: ComponentProps<typeof DrawerPrim
  * 切り替わり、`bottom` のときだけ上端に drag を促す掴み手が現れる。掴み手は装飾であり、支援技術
  * からは隠れる。
  *
+ * 開くと focus は内容の中の最初の操作（リンクを除く）へ移り、操作が無ければ面そのものへ移る。行き先を
+ * 変えるには、`onOpenAutoFocus` で `preventDefault()` してから focus を移す。
+ *
  * アクセシブルな名前として `DrawerTitle` を必ず子に置く。説明が要る場合は `DrawerDescription` を
  * 添え、不要な場合は `aria-describedby={undefined}` を明示する。どちらも無いと警告が出る。
  *
@@ -126,14 +131,18 @@ function DrawerOverlay({ className, ...props }: ComponentProps<typeof DrawerPrim
 function DrawerContent({
   className,
   children,
+  onCloseAutoFocus,
+  onOpenAutoFocus,
   ...props
 }: ComponentProps<typeof DrawerPrimitive.Content>) {
+  const focusReturn = useFocusReturn({ onCloseAutoFocus, onOpenAutoFocus });
+
   return (
     <DrawerPortal>
       <DrawerOverlay />
       <DrawerPrimitive.Content
         className={cn(
-          "group/drawer-content fixed z-50 flex h-auto flex-col bg-background",
+          "group/drawer-content fixed z-50 flex h-auto flex-col bg-background outline-hidden",
           "data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-lg data-[vaul-drawer-direction=top]:border-b",
           "data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-lg data-[vaul-drawer-direction=bottom]:border-t",
           "data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=right]:sm:max-w-sm",
@@ -141,6 +150,8 @@ function DrawerContent({
           className,
         )}
         data-slot="drawer-content"
+        onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+        onOpenAutoFocus={focusReturn.onOpenAutoFocus}
         {...props}
       >
         <div
