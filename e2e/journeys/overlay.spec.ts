@@ -391,6 +391,11 @@ test.describe("面を開いている間に読み足した件数", () => {
     await page.getByRole("link", { name: MYPAGE.title }).click();
     await expectScreen(page, MYPAGE);
     // 読み込み直さないと、隠れて残っていた一覧が自分で URL を書き直し、合わせなくても通る。
+    // ルーターの印は読み込み直しても残る。先に外し、付け直されるのを、動き始めた合図にする。
+    await page.evaluate(() => {
+      const state = { ...window.history.state, __NA: undefined };
+      History.prototype.replaceState.call(window.history, state, "");
+    });
     await page.reload();
     await expectScreen(page, MYPAGE);
     await page.waitForFunction(() => window.history.state?.["__NA"] === true);
