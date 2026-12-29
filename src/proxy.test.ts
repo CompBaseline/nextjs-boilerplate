@@ -101,11 +101,12 @@ function handedOn(received: NextRequest, response: Response): Headers {
   const overridden = response.headers.get("x-middleware-override-headers");
   if (!overridden) return received.headers;
 
-  return new Headers(
-    overridden
-      .split(",")
-      .map((name) => [name, response.headers.get(`x-middleware-request-${name}`) ?? ""]),
-  );
+  const headers = new Headers();
+  for (const name of overridden.split(",")) {
+    headers.set(name, response.headers.get(`x-middleware-request-${name}`) ?? "");
+  }
+
+  return headers;
 }
 
 /** client の JavaScript が動く前に、ブラウザが画面の遷移として送る form。 */
