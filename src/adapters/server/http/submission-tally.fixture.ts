@@ -1,7 +1,8 @@
-import type { AttemptReport } from "./request";
+import type { AttemptObserver, AttemptReport } from "./request";
+import { createSubmissionTally } from "./submission-tally";
 
-/** 要求の行方を使わない呼び出しに渡す。 */
-export function ignoreAttempts(): void {}
+/** 要求の行方を使わない呼び出しに渡す。受け取った行方は、どこからも読まれない。 */
+export const ignoreAttempts: AttemptObserver = createSubmissionTally().onAttempt;
 
 /**
  * 書き込みの関数の代わりを作る。最後の引数へ、要求の行方を伝える。

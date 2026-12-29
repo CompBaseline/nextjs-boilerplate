@@ -99,18 +99,16 @@ async function visit(page: Page, screen: Screen): Promise<void> {
 async function untilRouterWrites(page: Page, trigger: () => Promise<void>): Promise<void> {
   await page.evaluate(() => {
     const { pushState, replaceState } = window.history;
+    const treeKey = "__PRIVATE_NEXTJS_INTERNALS_TREE";
     const written = new Promise<void>((resolve) => {
       const watch =
         (original: typeof pushState): typeof pushState =>
         (state, ...rest) => {
+          // 画面が URL だけを書き換えるときは、いまの state をそのまま渡す。ルーターは描き直すたびに
+          // 木を作り直して渡し、面の名札も消す。
+          const isRewritten = state?.[treeKey] !== window.history.state?.[treeKey];
           original.call(window.history, state, ...rest);
-          // 描き直しでは、ルーターが state を作り直すので、面の名札が消える。押した処理の中で URL を
-          // 書き換えるのは画面で、ルーターはその後に書く。
-          if (
-            state?.["__NA"] === true &&
-            state.overlayHistory === undefined &&
-            window.event?.type !== "click"
-          ) {
+          if (state?.["__NA"] === true && state.overlayHistory === undefined && isRewritten) {
             Object.assign(window.history, { pushState, replaceState });
             resolve();
           }

@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { attempting, ignoreAttempts } from "./submission-tally.fixture";
 
 describe("ignoreAttempts", () => {
-  it("何も返さない", () => {
-    expect(ignoreAttempts()).toBeUndefined();
+  it("行方を受け取っても、何も返さない", () => {
+    expect(ignoreAttempts("sent")).toBeUndefined();
   });
 });
 

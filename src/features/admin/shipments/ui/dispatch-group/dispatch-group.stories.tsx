@@ -134,10 +134,10 @@ export const Refused: Story = {
 export const OutcomeOpen: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(async () => {
+    shipAction: fn(() => {
       const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
 
-      return {
+      return Promise.resolve({
         ...withOpenSubmission(
           failedActionState({
             formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
@@ -147,7 +147,7 @@ export const OutcomeOpen: Story = {
           "",
         ),
         handledCodes: codes,
-      };
+      });
     }),
   },
   play: async ({ canvasElement }) => {
