@@ -121,7 +121,7 @@ export function composeContextPattern(): RegExp {
 const DOCKERFILE_ADVICE: Readonly<Record<Problem, string>> = {
   escape: String.raw`escape の宣言か、それに見えるコメントを外し、行の続きには \ を使ってください`,
   syntax:
-    "イメージの宣言は、1 行目に # syntax=<image>:<tag> の形で、余分な空白を入れずに書いてください。ほかの行の、宣言に見えるコメントは、書き換えるか外してください",
+    "イメージの宣言は、1 行目に # syntax=<image>:<tag> の形で、余分な空白を入れずに書いてください。ほかの行の、宣言に見えるコメントは、書き換えるか外してください。1 行目は、//、{、#!、BOM で始めないでください",
   text: "ASCII でない文字か制御文字があります。制御文字は消し、文は英語にするか、スクリプトなら別のファイルに分けて COPY してください。コメントの日本語はそのままで構いません",
   continuation: String.raw`行末の \ の前に空白を入れ、後ろの空白は消してください。続きが無いなら、\ を消してください。FROM は続けられないので、1 行にまとめてください`,
   name: String.raw`知らない命令です。綴りを直すか、前の命令の続きなら、前の行の末尾に空白と \ を付けてください。前の命令が FROM なら、続けずに 1 行にまとめてください。ONBUILD と MAINTAINER は使えません`,

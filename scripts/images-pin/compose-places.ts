@@ -202,7 +202,7 @@ export function composeQuery({ isDockerfile, isCompose }: ScannedFiles): YamlQue
 }
 
 /**
- * パスの先頭の `./` と、末尾の `/` を落とす。
+ * パスの先頭の `./` と、末尾の `/` を落とす。`/` だけのパスは、ルートを指すので残す。
  *
  * @param place - 書かれたパス
  * @returns 落としたパス。`.` と `./` は空文字
@@ -211,7 +211,7 @@ function trimmed(place: string): string {
   if (place === ".") return "";
 
   const start = place.startsWith("./") ? 2 : 0;
-  const end = place.length > start && place.endsWith("/") ? -1 : undefined;
+  const end = place.length > start + 1 && place.endsWith("/") ? -1 : undefined;
 
   return place.slice(start, end);
 }

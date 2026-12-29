@@ -8,7 +8,8 @@ import { groupAt, groupsAt } from "../lib/regex-groups.js";
  * 行を通さない理由。
  *
  * - `escape`: 行の続きに使う文字を変える宣言に見える
- * - `syntax`: 読み手のイメージを選ぶ宣言に見えるが、1 行目の、固定できる形でない
+ * - `syntax`: 読み手のイメージを選ぶ宣言に見えるが、1 行目の、固定できる形でない。または、1 行目が、宣言の
+ *   ほかの書き方か、次の行を宣言にする書き方で始まる
  * - `text`: コメントのほかに、ASCII でない文字か制御文字がある
  * - `continuation`: 行末の `\` の前に空白が無いか、後ろに空白がある。またはファイルの終わりまで続く
  * - `name`: 知っている命令で始まっていない
@@ -59,6 +60,9 @@ const BLANK = /^[ \t]*$/;
 const ESCAPE_DIRECTIVE = /^[ \t]*#\s*escape\s*=/i;
 
 const SYNTAX_DIRECTIVE = /^[ \t]*#\s*syntax\s*=/i;
+
+/** 宣言のほかの書き方か、次の行を宣言にする書き方の、1 行目の始まり。 */
+const UNREADABLE_START = /^(?:\uFEFF|[ \t]*(?:\/\/|\{|#!))/;
 
 /** タブと、印字できる ASCII のほかの文字。 */
 const UNSUPPORTED_TEXT = /[^\t -~]/;
@@ -166,7 +170,7 @@ export function dockerfileSyntaxPattern(): RegExp {
  * 通すのは次の形だけです。
  *
  * - 読み手のイメージの宣言は、1 行目の `# syntax=<image>:<tag>` だけ。ほかの行の、宣言に見える
- *   コメントも落とす
+ *   コメントも落とす。1 行目は、`//`・`{`・`#!`・BOM で始めない
  * - コメントのほかは、タブと、印字できる ASCII だけ。行の続きは、空白の後の `\` で終わる形だけ
  * - `FROM` は、固定できる参照か `scratch` か前に宣言した段を、1 行で指す
  * - `COPY`・`ADD`・`RUN` は、フラグと最初の引数が 1 行目にある。`from` は前に宣言した段を指す
@@ -192,7 +196,7 @@ export function dockerfileProblems(data: string): LineProblem[] {
   const lines = data.split("\n").map((line) => line.replace(/\r$/, ""));
   const stages: string[] = [];
   const problems = lines.flatMap((line, index) =>
-    at(index, COMMENT.test(line) ? commentProblem(line, index) : textProblem(line)),
+    at(index, directiveProblem(line, index) ?? textProblem(line)),
   );
 
   let next = 0;
@@ -247,28 +251,32 @@ function isSkipped(line: string): boolean {
 }
 
 /**
- * コメントが、読み方かイメージを変える宣言に見えるかを確かめる。
+ * 行が、読み方かイメージを変える宣言に見えるかを確かめる。
  *
- * @param line - コメントの行
+ * @param line - 行
  * @param index - 行の位置（0 始まり）
  * @returns 通さない理由。無ければ `null`
  */
-function commentProblem(line: string, index: number): Problem | null {
+function directiveProblem(line: string, index: number): Problem | null {
+  if (index === 0 && UNREADABLE_START.test(line)) return "syntax";
   if (ESCAPE_DIRECTIVE.test(line)) return "escape";
   if (!SYNTAX_DIRECTIVE.test(line)) return null;
 
-  const [match] = index === 0 ? line.matchAll(dockerfileSyntaxPattern()) : [];
+  // 行の切り出しで外し切れない CR を、パターンが行末として許さないようにする。
+  const isReadable = index === 0 && !UNSUPPORTED_TEXT.test(line);
+  const [match] = isReadable ? line.matchAll(dockerfileSyntaxPattern()) : [];
 
   return match !== undefined && TAGGED.test(groupAt(match, 2)) ? null : "syntax";
 }
 
 /**
- * コメントでない行に、置かれた場所に関わらず落とす書き方があるかを見る。
+ * 置かれた場所に関わらず落とす書き方が、コメントでない行にあるかを見る。
  *
  * @param line - 行
  * @returns 通さない理由。無ければ `null`
  */
 function textProblem(line: string): Problem | null {
+  if (COMMENT.test(line)) return null;
   if (UNSUPPORTED_TEXT.test(line)) return "text";
 
   return CONTINUED.test(line) && !PLAIN_CONTINUATION.test(line) ? "continuation" : null;

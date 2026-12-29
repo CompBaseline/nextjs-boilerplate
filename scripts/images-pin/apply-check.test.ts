@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContainedPath } from "../lib/contained-path";
 import { applyPins, rewritePins } from "./apply-check";
-import { type PinTarget, targetFiles } from "./image-reference";
+import { collectRefs, type PinTarget, targetFiles } from "./image-reference";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
@@ -296,6 +296,39 @@ describe("applyPins", () => {
       `${before}alpine:3.24@${DIGEST}${after}\n`,
     );
     expect(run(true)).toMatchObject({ drifted: [], unparsed: [] });
+  });
+
+  it.each(["// a", '{"a":"b"}', "\uFEFF# a", "#!/a"])(
+    "1 行目が %j の Dockerfile があれば、集めるのも、固定も、検査も止める",
+    (first) => {
+      const place = "docker/a/Dockerfile";
+      const source = `${first}\nFROM alpine:3.24@${DIGEST}\n`;
+      write(place, source);
+      write(COMPOSE, UNPINNED);
+      const files = targetFiles(root);
+
+      expect(() => collectRefs(files)).toThrow("1 行目は、//、{、#!、BOM で始めないで");
+
+      for (const dryRun of [true, false])
+        expect(applyPins(root, files, lock([["alpine:3.24", DIGEST]]), dryRun)).toMatchObject({
+          unparsed: [expect.stringContaining(`${place}:1`)],
+          updated: [],
+        });
+
+      expect(readFileSync(join(root, place), "utf8")).toBe(source);
+      expect(readFileSync(join(root, COMPOSE), "utf8")).toBe(UNPINNED);
+    },
+  );
+
+  it("1 行目がふつうのコメントの Dockerfile は、集めて、検査を通す", () => {
+    write("docker/a/Dockerfile", `# a\nFROM alpine:3.24@${DIGEST}\n`);
+    const files = targetFiles(root);
+
+    expect([...collectRefs(files).keys()]).toEqual(["alpine:3.24"]);
+    expect(applyPins(root, files, lock([["alpine:3.24", DIGEST]]), true)).toMatchObject({
+      drifted: [],
+      unparsed: [],
+    });
   });
 
   it("同じファイルを違う読み方で読んでも、両方の固定を残す", () => {

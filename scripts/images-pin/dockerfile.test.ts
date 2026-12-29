@@ -378,6 +378,8 @@ describe("dockerfileProblems", () => {
     "# syntax=docker/dockerfile:1",
     `# syntax=docker/dockerfile:1@sha256:${"0".repeat(64)}`,
     "# syntax=docker/dockerfile:1\r",
+    "# 説明",
+    "# !説明",
     "# syntax の説明",
     "# a syntax=b",
   ])("1 行目の固定できる宣言と、宣言でないコメントの %j を通す", (line) => {
@@ -395,6 +397,7 @@ describe("dockerfileProblems", () => {
     "# SYNTAX = a:1",
     " # syntax=a:1",
     "# syntax=a:1 b",
+    "# syntax=a:1\r\r",
   ])("1 行目の、固定できる形でない宣言 %j を落とす", (line) => {
     expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)).toEqual([
       { line: 1, problem: "syntax" },
@@ -403,19 +406,26 @@ describe("dockerfileProblems", () => {
 
   it.each([
     ["空行の後", "\n# syntax=a:1\nFROM alpine:3.24\n", 2],
-    ["ほかのコメントの後", "#!/a\n# syntax=a:1\nFROM alpine:3.24\n", 2],
+    ["ほかのコメントの後", "# a\n# syntax=a:1\nFROM alpine:3.24\n", 2],
     ["命令の後", "FROM alpine:3.24\n# syntax=a:1\n", 2],
     ["heredoc の本文", "FROM alpine:3.24\nRUN <<EOF\n# syntax=a:1\nEOF\n", 3],
   ])("%sに書かれた宣言は、固定できる形でも落とす", (_, source, line) => {
     expect(dockerfileProblems(source)).toEqual([{ line, problem: "syntax" }]);
   });
 
-  it.each(["// syntax=a:1", '{"syntax":"a:1"}', "\uFEFF# syntax=a:1"])(
-    "コメントでない形の宣言 %j も落とす",
+  it.each(["// a", " // a", '{"a":"b"}', " {", "\uFEFF# a", "\uFEFFFROM alpine:3.24", "#!/a"])(
+    "1 行目が、宣言のほかの書き方に使える形の %j なら、syntax として落とす",
     (line) => {
-      expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)).toMatchObject([{ line: 1 }]);
+      expect(dockerfileProblems(`${line}\nFROM alpine:3.24\n`)[0]).toEqual({
+        line: 1,
+        problem: "syntax",
+      });
     },
   );
+
+  it("1 行目でない #! は、ふつうのコメントとして通す", () => {
+    expect(dockerfileProblems("# a\n#!/a\nFROM alpine:3.24\n")).toEqual([]);
+  });
 
   it.each(["# escape=`", "#ESCAPE = \\", "  # escape=`\r"])(
     "escape の宣言に見える %j を、場所を問わず落とす",
