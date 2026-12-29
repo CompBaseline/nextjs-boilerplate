@@ -2,19 +2,21 @@
 // entry: { url, opened（この画面で面を開いたことがある）, ghost（replace で置き換えたが、下に残ってよい元の画面） }
 const same = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 const REFUSES = new Set(["wall"]);
-export const begin = () => ({
-  list: [{ url: "start", opened: false }],
+export const begin = (first = "start") => ({
+  list: [{ url: first, opened: false }],
   at: 0,
   open: [],
-  empties: 0,
 });
 const clone = (m) => structuredClone(m);
 /** 操作の結果を見て、許されるなら次の模型を、許されないなら理由を返す。 */
-export function step(m0, op, seen, env) {
+export function step(m0, op, seen) {
   const m = clone(m0);
   const cur = m.list[m.at];
   const [name, arg] = op;
   const now = `${seen.url} [${seen.open.join("+")}]`;
+  const shown = seen.url.split("?")[0];
+  if (seen.screen !== shown)
+    return { bad: `URL と見えている画面が違う: ${now} / 画面 ${seen.screen}` };
   const no = (promise, want) => ({ bad: `${promise} 見込み ${want} / 実際 ${now}` });
   const stay = (promise) =>
     seen.url === cur.url && same(seen.open, m.open)
@@ -23,7 +25,6 @@ export function step(m0, op, seen, env) {
   const arrive = (index) => {
     m.at = index;
     m.open = [];
-    m.empties = 0;
     return { next: m };
   };
   const moved = (list, index) => {
@@ -45,7 +46,8 @@ export function step(m0, op, seen, env) {
       m.open = [...m.open, ...arg];
       cur.opened = true;
       cur.doc = false;
-      m.list = m.list.slice(0, m.at + 1); /* 積むので、進む先は無くなる */
+      // 積めば進む先は無くなり、前に積んだ 1 件を使い回せば残る。どちらかは、進めば分かる。
+      if (m.list[m.at + 1]) m.list[m.at + 1].maybe = true;
       return stay("開く");
     case "close":
       m.open = m.open.filter((x) => x !== arg && !(arg === "outer" && x === "inner"));
@@ -53,7 +55,14 @@ export function step(m0, op, seen, env) {
     case "refresh":
     case "write":
     case "resize":
+    case "more":
+    case "renew":
+    case "count":
+    case "head":
       return stay("変わらない");
+    case "backHash":
+      return stay("②");
+    case "crash":
     case "reload":
       m.open = [];
       return stay("変わらない");
@@ -76,15 +85,20 @@ export function step(m0, op, seen, env) {
       return stay("⑤");
     case "forward": {
       const next = m.list[m.at + 1];
-      if (next && seen.url === next.url)
-        return seen.open.length ? no("⑤", `${next.url} []`) : arrive(m.at + 1);
-      if (seen.url === cur.url && same(seen.open, m.open) && cur.opened && m.open.length === 0) {
-        m.empties = 0;
+      if (next?.maybe && seen.url === cur.url && same(seen.open, m.open)) {
+        m.list = m.list.slice(0, m.at + 1);
         return { next: m };
       }
+      if (next && seen.url === next.url)
+        return seen.open.length ? no("⑤", `${next.url} []`) : arrive(m.at + 1);
+      if (seen.url === cur.url && same(seen.open, m.open) && cur.opened && m.open.length === 0)
+        return { next: m };
       if (cur.ghost && seen.url === cur.ghost.url && seen.open.length === 0) {
         const { ghost, ...rest } = cur;
-        return moved([...m.list.slice(0, m.at), rest, ghost, ...m.list.slice(m.at + 1)], m.at + 1);
+        return moved(
+          [...m.list.slice(0, m.at), rest, { ...ghost, opened: false }, ...m.list.slice(m.at + 1)],
+          m.at + 1,
+        );
       }
       return no("進む", next ? next.url : cur.url);
     }
@@ -95,13 +109,7 @@ export function step(m0, op, seen, env) {
         return stay(REFUSES.has(top) ? "②" : "①");
       }
       if (seen.open.length) return no("⑤", "面が無い");
-      if (seen.url === cur.url) {
-        if (env.api) return no("④", "前の画面（空振り 0 回）");
-        if (!cur.opened || m.empties >= 1)
-          return no("④", `前の画面（空振り ${m.empties + 1} 回め）`);
-        m.empties++;
-        return { next: m };
-      }
+      if (seen.url === cur.url) return no("④", "前の画面（空振り 0 回）");
       if (cur.ghost && seen.url === cur.ghost.url) {
         const list = [...m.list];
         const { ghost, ...rest } = cur;
@@ -122,14 +130,10 @@ export function choices(m) {
   const out = [];
   const add = (w, ...op) => out.push([w, op]);
   const near = new Set([cur.url, m.list[m.at - 1]?.url, m.list[m.at + 1]?.url, cur.ghost?.url]);
-  const path = (u) => u.split("?")[0];
-  // 検索条件だけの移動で、ほかの面が残るかは約束に無い。面が残る操作の列には混ぜない。
-  const pushTo = ["a", "b", "a?q=1", "b?q=1"].filter(
-    (u) => u !== cur.url && (m.open.length === 0 || path(u) !== path(cur.url)),
-  );
+  const pushTo = ["a", "b", "a?q=1", "b?q=1"].filter((u) => u !== cur.url);
   const replaceTo = pushTo.filter((u) => !near.has(u));
   const next = m.list[m.at + 1];
-  if (next && (m.open.length === 0 || path(next.url) !== path(cur.url))) add(2, "forward");
+  if (next) add(2, "forward");
   if (cur.url === "start") {
     for (const u of ["a", "b"]) add(2, "push", u);
     return out;
@@ -138,6 +142,11 @@ export function choices(m) {
   add(1, "refresh");
   add(1, "resize");
   add(0.6, "write");
+  // 面を開いたことのない画面で起きる空振りは、面と関わりなく今もある。ここでは見ない。
+  if (cur.opened) {
+    add(0.6, "more");
+    add(0.6, "renew");
+  }
   for (const u of pushTo) add(0.5, "push", u);
   for (const u of replaceTo) add(0.4, "replace", u);
   if (m.open.length === 0) {

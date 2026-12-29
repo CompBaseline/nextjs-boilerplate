@@ -15,6 +15,7 @@ import { Consent } from "./consent";
 import { FONT_VARIABLES } from "./fonts";
 import { SITE_DESCRIPTION, SITE_NAME } from "./site";
 import { Telemetry } from "./telemetry";
+import { LabCrash } from "./zz-overlay-lab/crash";
 import "./globals.css";
 
 const site = getSiteConfig();
@@ -60,6 +61,7 @@ export default function RootLayout({
     <html lang="ja" className={`${FONT_VARIABLES} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <OverlayHistoryListener />
+        <LabCrash />
         <Suspense fallback={null}>
           <TelemetryHole />
         </Suspense>

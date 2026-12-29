@@ -1,8 +1,5 @@
-/**
- * 流し方。`api` は「何も開いていないときの空振りを 1 回も許さない」ことと、
- * Navigation API を使わせるかどうかの両方を表す。
- */
+/** 流し方。`api` が偽なら、Navigation API の無いブラウザと同じにして流す。約束はどちらも同じ。 */
 export const MODES = [
-  { label: "Navigation API あり", api: true },
-  { label: "Navigation API なし", api: false },
+  { label: "Navigation API を消さない", api: true },
+  { label: "Navigation API を消す", api: false },
 ];

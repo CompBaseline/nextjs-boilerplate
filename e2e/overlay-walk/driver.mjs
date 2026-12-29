@@ -117,20 +117,130 @@ export const KNOWN = {
     ["open", ["side"]],
     ["back"],
   ],
+  "2-3 手前が替わった後に読み込み直す": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["back"],
+    ["replace", "b"],
+    ["reload"],
+    ["forward"],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-3 検索条件だけの移動": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["push", "a?q=1"],
+    ["back"],
+    ["back"],
+  ],
+  "1-5 断る面のまま検索条件だけ移り、開き直す": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["push", "a?q=1"],
+    ["open", ["wall"]],
+    ["back"],
+  ],
+  "1-5 断る面のまま移り、戻って開き直す": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["push", "b"],
+    ["back"],
+    ["open", ["wall"]],
+    ["back"],
+  ],
+  "1-4 面の下で読み足し、取り直してから戻る": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["more"],
+    ["renew"],
+    ["back"],
+    ["back"],
+  ],
+  "1-4 面の下で読み足し、取り直してからボタンで閉じる": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["more"],
+    ["renew"],
+    ["close", "side"],
+    ["back"],
+  ],
+  "1-4 読み足してから開き、取り直す": [
+    ["push", "a"],
+    ["more"],
+    ["open", ["side"]],
+    ["renew"],
+    ["close", "side"],
+    ["back"],
+  ],
+  "1-4 面の下で読み足した件数が、戻っても残る": [
+    ["push", "a"],
+    ["open", ["side"]],
+    ["more"],
+    ["back"],
+    ["count"],
+  ],
+  "1-7 進みを待つ間に、同じ画面の中を移る": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["backHash"],
+    ["back"],
+    ["back"],
+  ],
+  "1-7 ルートのエラーから復帰した後": [
+    ["push", "a"],
+    ["crash"],
+    ["open", ["wall"]],
+    ["pushBack", "b", 300],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "1-7 初めからルートのエラーだった後": [
+    ["push", "a"],
+    ["open", ["wall"]],
+    ["pushBack", "b", 300],
+    ["open", ["side"]],
+    ["back"],
+  ],
+  "④ タブの先頭": [["open", ["side"]], ["close", "side"], ["head"]],
+  "④ タブの先頭で、読み足して取り直す": [
+    ["more"],
+    ["open", ["side"]],
+    ["renew"],
+    ["close", "side"],
+    ["head"],
+  ],
+};
+
+/** 始め方が違う列。`first` はタブで最初に開く画面、`broken` は最初の描画から落とす。 */
+export const STARTS = {
+  "1-7 初めからルートのエラーだった後": { broken: true },
+  "④ タブの先頭": { first: "a" },
+  "④ タブの先頭で、読み足して取り直す": { first: "a" },
 };
 
 const see = (page) =>
   page
     .evaluate(
       (prefix) => ({
-        url: (location.pathname + location.search).replace(prefix, "").replace(/^r\//, ""),
+        // 読み足した件数は、取り直すと URL から消える。消えてよい値なので、画面の区別には使わない。
+        url: (location.pathname + location.search)
+          .replace(prefix, "")
+          .replace(/^r\//, "")
+          .replace(/([?&])first=\d+&?/, "$1")
+          .replace(/[?&]$/, ""),
+        // URL だけが変わって画面が替わらないことがある。実際に見えている画面も読む。
+        screen: [...document.querySelectorAll("h1")]
+          .filter((e) => e.checkVisibility?.() !== false)
+          .map((e) => e.textContent)
+          .join("+"),
         open: [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')]
           .filter((e) => e.dataset.state === "open" && e.checkVisibility?.() !== false)
           .map((e) => e.querySelector("h2")?.textContent ?? "?"),
       }),
       PREFIX,
     )
-    .catch(() => ({ url: "(読めない)", open: [] }));
+    .catch(() => ({ url: "(読めない)", screen: "", open: [] }));
 
 /** 進む操作を遅らせる時間。断る面を元へ戻す「進み」の間に、別の移動を挟めるようにする。 */
 const SLOW_FORWARD = 400;
@@ -167,16 +277,33 @@ const flip = (page, names, on) =>
     [names, on, SHELL],
   );
 
+/** ルートのエラー画面から「再試行する」で戻る。 */
+async function retry(page) {
+  const button = page.getByRole("button", { name: "再試行する" });
+  await button.waitFor({ timeout: 15_000 });
+  await page.evaluate(() => sessionStorage.removeItem("labBrokenStart"));
+  await button.click();
+  await button.waitFor({ state: "detached", timeout: 15_000 });
+}
+
 async function act(page, [name, arg, after], top, late) {
   const url = typeof arg === "string" ? `${PREFIX}r/${arg}` : null;
   switch (name) {
     case "open":
-      // 画面を離れて閉じた断る面は、持ち主の値が「開く」のまま残る。開き直す前に一度下ろす。
-      await flip(page, arg, false);
-      await page.waitForTimeout(60);
+      // 持ち主の値は、検査の側では下ろさない。下ろすと、閉じた後に開き直せない不具合を見逃す。
       return flip(page, arg, true);
     case "close":
-      return flip(page, [arg], false);
+      return flip(page, arg === "outer" ? ["outer", "inner"] : [arg], false);
+    case "more":
+      return page.evaluate(() => window.labScreen.more());
+    case "renew":
+      return page.evaluate(() => window.labScreen.renew());
+    case "count":
+      return;
+    case "crash":
+      await page.evaluate(() => window.labCrash());
+      await retry(page);
+      return ready(page);
     case "refresh":
       return page.evaluate(() => window.next.router.refresh());
     case "write":
@@ -234,7 +361,16 @@ async function act(page, [name, arg, after], top, late) {
         },
         [name, url, after],
       );
+    case "backHash":
+      return page.evaluate(() => {
+        window.labOnPop = () => {
+          window.labOnPop = undefined;
+          window.next.router.push(`${location.pathname}${location.search}#x`);
+        };
+        history.back();
+      });
     case "back":
+    case "head":
       return page.evaluate(() => history.back());
     case "forward":
       return page.evaluate(() => history.forward());
@@ -247,15 +383,25 @@ async function act(page, [name, arg, after], top, late) {
  * 1 本を流す。`given` があればその列を、無ければ乱数で `length` 手を流す。
  * 返す `bad` が `null` でなければ、最後の手で約束が破れている。
  */
-export async function walk(browser, { baseURL, api, random, given, length, slow }) {
+export async function walk(browser, { baseURL, api, random, given, length, slow, first, broken }) {
   const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
   await context.addCookies([{ name: "consent_choice", value: "denied.1", url: baseURL }]);
   const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
+  page.on("pageerror", (e) => {
+    if (!String(e).includes("labCrash")) errors.push(String(e).slice(0, 200));
+  });
   // 実装が popstate の伝わりを止めても受け取れるよう、文書の先頭で先に登録する。
-  await page.addInitScript((noKey) => {
-    window.noKey = noKey;
+  await page.addInitScript((withoutNavigation) => {
+    if (withoutNavigation)
+      Object.defineProperty(window, "navigation", { configurable: true, value: undefined });
+    // 文書が替わっても数えが残るよう、タブの保管場所に積む。
+    const count = (name) =>
+      sessionStorage.setItem(name, String(Number(sessionStorage.getItem(name) ?? 0) + 1));
+    // 同じ組の中の移動か。直前に居た 1 件の名札と、着いた 1 件の名札を比べる。
+    const pairNow = () => history.state?.overlayHistory?.pair;
+    let pairBefore = pairNow();
+    let isInside = false;
     // 起きた順を残す。落ちたときに、どこで移動が消えたかを記録から読むため。
     const trail = [];
     const from = performance.now();
@@ -265,7 +411,9 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     addEventListener(
       "popstate",
       () => {
-        note(`popstate ${location.pathname} ${mark()}`);
+        isInside = pairBefore !== undefined && pairBefore === pairNow();
+        pairBefore = pairNow();
+        note(`popstate ${location.pathname} ${mark()} 組の中=${isInside}`);
         queueMicrotask(() => note(`popstate の直後の microtask: event=${window.event?.type}`));
         window.labOnPop?.();
       },
@@ -275,7 +423,6 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     const wrapped = new WeakMap();
     // ルーターが先に受け取った回数。移動が消えるかは時間の当たり方で変わるので、順そのものを数える。
     const received = new WeakSet();
-    window.labRouterFirst = 0;
     const add = EventTarget.prototype.addEventListener;
     const remove = EventTarget.prototype.removeEventListener;
     EventTarget.prototype.addEventListener = function (type, listener, options) {
@@ -285,7 +432,10 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
       const run = (event) => {
         note(`受信: ${who}`);
         if (options?.capture) received.add(event);
-        else if (!received.has(event)) window.labRouterFirst++;
+        else {
+          if (!received.has(event)) count("labRouterFirst");
+          count(isInside ? "labRouterInside" : "labRouterOutside");
+        }
         listener.call(this, event);
         note(`受信おわり: ${who} 止めた=${event.cancelBubble}`);
       };
@@ -310,7 +460,9 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
               ? ""
               : `${args[2] ?? "(URL なし)"} 木=${treeOf(args[0])} 名札=${JSON.stringify(args[0]?.overlayHistory ?? null)} event=${window.event?.type}`;
         note(`${name} ${detail}`);
-        return original.apply(this, args);
+        const result = original.apply(this, args);
+        if (name.endsWith("State")) pairBefore = pairNow();
+        return result;
       };
     }
     const request = window.fetch;
@@ -347,11 +499,22 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
       };
     }, SLOW_FORWARD);
   }
-  await page.goto(`${PREFIX}start`, { waitUntil: "load" });
+  if (broken) {
+    await page.addInitScript(() => {
+      if (sessionStorage.labStarted) return;
+      sessionStorage.labStarted = "1";
+      sessionStorage.labBrokenStart = "1";
+    });
+  }
+  await page.goto(first ? `${PREFIX}r/${first}` : `${PREFIX}start`, { waitUntil: "load" });
+  if (broken) await retry(page);
   await page.waitForFunction(() => window.next?.router?.push);
+  if (first) await ready(page);
   await page.waitForTimeout(150);
-  const env = { api };
-  let model = begin();
+  // 「なし」の組で本当に無いことを確かめる。あるまま流して、通ったことにしない。
+  const hasNavigation = await page.evaluate(() => window.navigation !== undefined);
+  if (!api && hasNavigation) errors.push("Navigation API を無くせていない");
+  let model = begin(first);
   let bad = null;
   let trail = [];
   const done = [];
@@ -377,18 +540,48 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     // 応答を待っていなければ、見たい場面になっていない。通ったことにしない。
     if (/Back$/.test(op[0]) && !(await page.evaluate(() => window.labHeld)))
       errors.push(`操作 ${op[0]}: 応答を待っていなかった`);
-    const result = step(model, op, seen, env);
+    if (op[0] === "count" && !(await page.evaluate(() => location.search.includes("first="))))
+      errors.push("読み足した件数が URL から消えた");
+    // 先頭より手前へは戻れない。1 回で先頭の 1 件に着いていれば、空振りはその 1 回で終わる。
+    if (op[0] === "head") {
+      const left = await page.evaluate(
+        () => window.navigation?.currentEntry?.index ?? history.state?.overlayHistory?.step,
+      );
+      if (left !== 0) errors.push(`タブの先頭へ 1 回で着かない: 残り ${left}`);
+    }
+    const result = step(model, op, seen);
     // 通った列の順も、落ちた列と比べるために返す。
     if (result.bad || /^back[PR]|Back$/.test(op[0]))
       trail = await page.evaluate(() => window.labTrail.slice(-50)).catch(() => []);
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
-  const restored = await page
-    .evaluate(() => Number(sessionStorage.labRestored ?? 0))
-    .catch(() => 0);
-  const routerFirst = await page.evaluate(() => window.labRouterFirst).catch(() => 0);
-  if (routerFirst > 0) errors.push(`ルーターが先に通知を受けた: ${routerFirst} 回`);
+  // 読めなければ 0 とみなさず、落とす。
+  const counts = await page
+    .evaluate(() => {
+      const read = (name) => Number(sessionStorage.getItem(name) ?? 0);
+      return {
+        restored: read("labRestored"),
+        routerFirst: read("labRouterFirst"),
+        routerInside: read("labRouterInside"),
+        routerOutside: read("labRouterOutside"),
+      };
+    })
+    .catch(() => null);
+  if (counts === null) errors.push("数えを読めなかった");
+  if (counts?.routerFirst > 0) errors.push(`ルーターが先に通知を受けた: ${counts.routerFirst} 回`);
+  if (counts?.routerInside > 0)
+    errors.push(`組の中の通知がルーターへ届いた: ${counts.routerInside} 回`);
+  if (errors.length > 0 && trail.length === 0)
+    trail = await page.evaluate(() => window.labTrail.slice(-50)).catch(() => []);
   await context.close();
-  return { bad, done, errors, restored, trail };
+  return {
+    bad,
+    done,
+    errors,
+    trail,
+    restored: counts?.restored ?? 0,
+    outside: counts?.routerOutside ?? 0,
+    hasNavigation,
+  };
 }

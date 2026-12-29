@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { KNOWN, rng, walk } from "./driver.mjs";
+import { KNOWN, rng, STARTS, walk } from "./driver.mjs";
 import { MODES } from "./modes";
 
 /** 乱数の列の数と長さ。1 つの試験が 10 本を流す。 */
@@ -23,11 +23,21 @@ for (const { label, api } of MODES) {
 
     for (const { name, given, slow } of known) {
       test(`決めた列: ${name}`, async ({ browser, baseURL }, info) => {
-        const result = await walk(browser, { baseURL, api, random: rng(7), given, slow });
+        const result = await walk(browser, {
+          baseURL,
+          api,
+          random: rng(7),
+          given,
+          slow,
+          ...STARTS[name.replace("（進みを遅らせる）", "")],
+        });
         info.annotations.push({ type: "bfcache", description: String(result.restored) });
         print(
-          `[walk] ${info.project.name} / ${label} / ${name}: ${result.bad ?? "ok"}（bfcache ${result.restored}）`,
+          `[walk] ${info.project.name} / ${label} / ${name}: ${result.bad ?? "ok"}（bfcache ${result.restored} / 組の外でルーターが受けた ${result.outside} / Navigation API ${result.hasNavigation}）`,
         );
+        for (const line of result.errors) {
+          print(`[error] ${info.project.name} / ${label} / ${name}: ${line}`);
+        }
         for (const line of result.trail) {
           print(`[trail] ${info.project.name} / ${label} / ${name}: ${line}`);
         }

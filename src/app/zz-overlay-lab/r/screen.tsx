@@ -12,12 +12,18 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/design-system/overlay/dialog/dialog";
-import { sendAndMove } from "../actions";
+import { renew, sendAndMove } from "../actions";
 
 const NONE = { outer: false, inner: false, wall: false, side: false };
 type Name = keyof typeof NONE;
 /** 閉じる頼みを断る。 */
 const refuse = () => undefined;
+/** 一覧の読み足しと同じ書き方で、件数を URL へ書く。 */
+const more = () => {
+  const url = new URL(window.location.href);
+  url.searchParams.set("first", "2");
+  window.history.replaceState(window.history.state, "", url);
+};
 
 export function Screen({ name }: { name: string }) {
   const [on, setOn] = useState(NONE);
@@ -27,6 +33,8 @@ export function Screen({ name }: { name: string }) {
         name,
         set: (p: Partial<Record<Name, boolean>>) => setOn((now) => ({ ...now, ...p })),
         send: (to: string) => startTransition(() => sendAndMove(to)),
+        renew: () => startTransition(() => renew()),
+        more,
       },
     });
     return () => {
