@@ -16,14 +16,20 @@ export type OverlayHistoryOptions = {
    * @defaultValue false
    */
   defaultOpen?: boolean;
-  /** 開閉が変わったときに呼ぶ。 */
-  onOpenChange?: (open: boolean) => void;
+  /**
+   * 開閉が変わったときに呼ぶ。
+   *
+   * @remarks
+   * `isForced` が真なら、画面を離れたので既に閉じています。送信中などで閉じるのを断る持ち主も、
+   * 開いている状態を下ろします。残すと、次に開こうとしても値が変わらず、面が出ません。
+   */
+  onOpenChange?: (open: boolean, isForced?: boolean) => void;
 };
 
 /** 開閉状態と、その切り替え口。 */
 export type OverlayHistory = {
   open: boolean;
-  setOpen: (open: boolean) => void;
+  setOpen: (open: boolean, isForced?: boolean) => void;
   /** 中に置く面へ渡す深さ。{@link OverlayDepth} に入れる。 */
   innerDepth: number;
 };
@@ -55,11 +61,16 @@ export function useOverlayHistory({
   const currentOpen = requested && !isDismissed;
 
   const setOpen = useCallback(
-    (next: boolean) => {
+    (next: boolean, isForced = false) => {
       if (!isControlled) {
         setUncontrolledOpen(next);
       }
-      onOpenChange?.(next);
+
+      if (isForced) {
+        onOpenChange?.(next, true);
+      } else {
+        onOpenChange?.(next);
+      }
     },
     [isControlled, onOpenChange],
   );
@@ -84,7 +95,7 @@ export function useOverlayHistory({
       },
       dismiss: () => {
         setDismissed(true);
-        setOpenRef.current(false);
+        setOpenRef.current(false, true);
       },
     };
 

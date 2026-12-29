@@ -12,17 +12,16 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/design-system/overlay/dialog/dialog";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { renew, sendAndMove } from "../actions";
 
 const NONE = { outer: false, inner: false, wall: false, side: false };
 type Name = keyof typeof NONE;
-/** 閉じる頼みを断る。 */
-const refuse = () => undefined;
 /** 一覧の読み足しと同じ書き方で、件数を URL へ書く。 */
 const more = () => {
   const url = new URL(window.location.href);
   url.searchParams.set("first", "2");
-  window.history.replaceState(window.history.state, "", url);
+  overlayHistoryStore.rewrite(url);
 };
 
 export function Screen({ name }: { name: string }) {
@@ -41,6 +40,10 @@ export function Screen({ name }: { name: string }) {
       Object.assign(window, { labScreen: undefined });
     };
   }, [name]);
+  /** 閉じる頼みは断り、画面を離れて閉じたときだけ受け入れる。 */
+  const refuse = (next: boolean, isForced?: boolean) => {
+    if (isForced) setOn((now) => ({ ...now, wall: next }));
+  };
   const change = (n: Name) => (next: boolean) => setOn((now) => ({ ...now, [n]: next }));
   return (
     <main>

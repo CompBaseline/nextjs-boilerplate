@@ -12,12 +12,22 @@ import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-
  * @remarks
  * **ルートレイアウトの、`Suspense` の外に置きます。** Chromium は window に届く通知を、capture の指定に
  * よらず登録した順に渡します。ルーターは最初の描画の effect で登録するので、同じ描画の layout effect なら
- * 必ず先になります。`Suspense` の内側では登録が遅れ、ルーターが応答を待っている移動を捨てます。
+ * 必ず先になります。登録は外さないので、ルートのエラー画面から戻った後も先のままです。
+ * エラー画面から始まった文書でも先にするため、`global-error.tsx` にも置きます。`Suspense` の内側では登録が遅れ、ルーターが応答を待っている移動を捨てます。
  *
  * @returns 何も描画しない
  */
 export function OverlayHistoryListener() {
   useLayoutEffect(() => overlayHistoryStore.listen(), []);
+
+  useEffect(() => {
+    /** 文書を離れる前に閉じる。描画を待つと、開いたままの姿が保存されて戻ってくる。 */
+    const close = () => flushSync(() => overlayHistoryStore.dismissAll());
+
+    window.addEventListener("pagehide", close);
+
+    return () => window.removeEventListener("pagehide", close);
+  }, []);
 
   return null;
 }
@@ -40,15 +50,6 @@ export function OverlayScreenSync() {
   useLayoutEffect(() => {
     overlayHistoryStore.sync(`${pathname}?${search}`);
   });
-
-  useEffect(() => {
-    /** 文書を離れる前に閉じる。描画を待つと、開いたままの姿が保存されて戻ってくる。 */
-    const close = () => flushSync(() => overlayHistoryStore.dismissAll());
-
-    window.addEventListener("pagehide", close);
-
-    return () => window.removeEventListener("pagehide", close);
-  }, []);
 
   return null;
 }

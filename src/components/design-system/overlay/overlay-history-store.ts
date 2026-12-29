@@ -1,5 +1,7 @@
 /** 履歴の 1 件に付ける名札の置き場所。 */
 const TAG_KEY = "overlayHistory";
+/** 手前の画面が替わった組を、読み込み直しても覚えておく置き場所。 */
+const RETIRED_KEY = "overlayHistoryRetired";
 
 /**
  * 履歴の 1 件に付ける名札。
@@ -25,11 +27,14 @@ export type Surface = {
 
 /** 面の開閉と画面の変化を受け取り、履歴を合わせる口。 */
 export type OverlayHistoryStore = {
-  listen: () => () => void;
+  /** 戻る操作の通知を受け取り始める。何度呼んでも登録は 1 回で、文書が終わるまで外さない。 */
+  listen: () => void;
   show: (surface: Surface) => void;
   hide: (surface: Surface) => void;
   answer: (surface: Surface) => void;
   sync: (screen: string) => void;
+  /** 画面を変えずに、いまの 1 件の URL を書き換える。 */
+  rewrite: (url: URL) => void;
   dismissAll: () => void;
 };
 
@@ -68,6 +73,43 @@ function stateWith(tag: Tag | null): unknown {
 }
 
 /**
+ * いまの URL から、画面の区別に使う文字列を作る。
+ *
+ * @returns 経路と検索条件
+ */
+function screenNow(): string {
+  const { pathname, search } = window.location;
+
+  return `${pathname}?${new URLSearchParams(search).toString()}`;
+}
+
+/**
+ * 手前の画面が替わった組を読む。
+ *
+ * @returns 組の名前。保管場所を使えなければ空
+ */
+function readRetired(): string[] {
+  try {
+    return window.sessionStorage.getItem(RETIRED_KEY)?.split(" ") ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 手前の画面が替わった組を残す。
+ *
+ * @param pairs - 組の名前
+ */
+function writeRetired(pairs: ReadonlySet<string>): void {
+  try {
+    window.sessionStorage.setItem(RETIRED_KEY, [...pairs].join(" "));
+  } catch {
+    // 保管場所を使えない設定では、この文書の間だけ覚える。
+  }
+}
+
+/**
  * 面と履歴を合わせる持ち主を作る。
  *
  * @remarks
@@ -92,10 +134,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   /** 進めている間に画面が変わった組。届いたら、進めた分を戻す。 */
   let stray: { pair: string; distance: number } | null = null;
   let distance = 0;
-  let undoing = false;
-  let scheduled = false;
-  let listeners = 0;
-  const retired = new Set<string>();
+  /** 進めすぎた分を戻している組。戻り着いたら消す。 */
+  let undoing: string | null = null;
+  /** 書き換える前と後の URL。同じ組の別の 1 件へ着いたら、そこへも写す。 */
+  let rewritten: { from: string; to: string } | null = null;
+  let isScheduled = false;
+  let isListening = false;
+  let retired = new Set<string>();
 
   /** 名札を付けて、いま居る 1 件として覚える。 */
   const settleAt = (tag: Tag | null) => {
@@ -108,10 +153,10 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
   /** 開いている面があるのに積んだ 1 件の上に居なければ、進めて戻すか、新しく積む。 */
   function settle() {
-    surfaces = [...surfaces, ...arrivals.toSorted((a, b) => a.depth - b.depth)];
+    surfaces = [...surfaces, ...[...arrivals].sort((a, b) => a.depth - b.depth)];
     arrivals = [];
 
-    if (asking !== null || advancing !== null || undoing) {
+    if (asking !== null || advancing !== null || undoing !== null) {
       return;
     }
 
@@ -137,13 +182,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
   }
 
   function schedule() {
-    if (scheduled) {
+    if (isScheduled) {
       return;
     }
 
-    scheduled = true;
+    isScheduled = true;
     queueMicrotask(() => {
-      scheduled = false;
+      isScheduled = false;
       settle();
     });
   }
@@ -152,9 +197,16 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     const tag = readTag();
     const from = place;
 
-    if (undoing) {
-      undoing = false;
+    if (undoing !== null) {
       event.stopImmediatePropagation();
+
+      // 戻す間に上へ積まれると、戻り着く先は進めすぎた 1 件になる。積まれた画面へ進み直す。
+      if (tag !== null && tag.step > 0 && tag.pair === undoing) {
+        window.history.go(1);
+        return;
+      }
+
+      undoing = null;
       settleAt(tag);
       schedule();
       return;
@@ -163,12 +215,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     if (tag !== null && tag.step > 0 && stray?.pair === tag.pair) {
       const back = stray.distance;
       stray = null;
-      undoing = true;
+      undoing = tag.pair;
       event.stopImmediatePropagation();
       window.history.go(-back);
       return;
     }
 
+    const isBack = advancing === null;
     advancing = null;
 
     // 手前の画面が替わった組。積んだ側から戻っても同じ画面へは着かないので、ただの 1 件に戻す。
@@ -185,7 +238,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     event.stopImmediatePropagation();
 
-    if (tag.step >= from.step) {
+    if (rewritten !== null && window.location.href === rewritten.from) {
+      window.history.replaceState(window.history.state, "", rewritten.to);
+      settleAt(tag);
+    }
+
+    // 番号が同じになるのは、積まれたことに気づけなかったときだけである。戻ったものとして扱う。
+    if (tag.step > from.step || !isBack) {
       schedule();
       return;
     }
@@ -193,12 +252,13 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
     const top = surfaces.at(-1);
 
     if (top === undefined) {
-      // 何も開いていないので、利用者が戻りたいのは前の画面である。
-      window.history.go(-(tag.step + 1));
+      // 何も開いていないので、利用者が戻りたいのは前の画面である。タブの先頭より手前を指すと 1 件も
+      // 動かないので、まず手前の 1 件まで戻し、そこからもう 1 件戻す。
+      window.history.go(-Math.max(tag.step, 1));
       return;
     }
 
-    owed = from.step - tag.step;
+    owed = Math.max(from.step - tag.step, 1);
     asking = top;
     top.ask();
   }
@@ -222,28 +282,35 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       return;
     }
 
-    const pushed = window.location.href !== place.href && window.history.length > place.length;
-    stamp({ pair: place.pair, step: pushed ? place.step + 1 : place.step });
+    const isMoved = window.location.href !== place.href;
+
+    // 断られて進む前か、進みを待つ間に URL が変わると、進む先が残っているか分からない。進むのをやめて
+    // 積み直す。
+    if (isMoved && (advancing !== null || owed > 0)) {
+      advancing = null;
+      owed = 0;
+      settleAt(null);
+      schedule();
+      return;
+    }
+
+    const isPushed = isMoved && window.history.length > place.length;
+    stamp({ pair: place.pair, step: isPushed ? place.step + 1 : place.step });
   }
 
   return {
     listen() {
-      listeners += 1;
-
-      if (listeners === 1) {
-        restore();
-        window.addEventListener("popstate", handlePopState, { capture: true });
-        window.addEventListener("pageshow", restore);
+      if (isListening) {
+        return;
       }
 
-      return () => {
-        listeners -= 1;
-
-        if (listeners === 0) {
-          window.removeEventListener("popstate", handlePopState, { capture: true });
-          window.removeEventListener("pageshow", restore);
-        }
-      };
+      isListening = true;
+      retired = new Set(readRetired());
+      // 画面の変化を知らせる側は遅れて動き始める。それまでに移った分も、変化として数える。
+      screen ??= screenNow();
+      restore();
+      window.addEventListener("popstate", handlePopState, { capture: true });
+      window.addEventListener("pageshow", restore);
     },
     show(surface) {
       arrivals = [...arrivals, surface];
@@ -279,12 +346,23 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
       // 手前は別の画面に替わる。
       if (tag === null && place?.step === 0) {
         retired.add(place.pair);
+        writeRetired(retired);
         stray = advancing === null ? stray : { pair: advancing, distance };
       }
 
       advancing = null;
+      rewritten = null;
       settleAt(tag);
       dismissAll();
+    },
+    rewrite(url) {
+      const from = window.location.href;
+      window.history.replaceState(window.history.state, "", url);
+      rewritten = { from: rewritten?.from ?? from, to: url.href };
+
+      if (place !== null) {
+        place = { ...place, href: url.href };
+      }
     },
     dismissAll,
   };

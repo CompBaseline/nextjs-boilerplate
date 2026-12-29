@@ -1,6 +1,7 @@
 "use client";
 
 import { isStaleActionError } from "@/app/boundary-feedback";
+import { OverlayHistoryListener } from "@/components/shell/overlay-screen-sync/overlay-screen-sync";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 
@@ -26,6 +27,7 @@ export default function GlobalError({
   return (
     <html lang="ja">
       <body style={{ fontFamily: "sans-serif", margin: 0, padding: "2rem" }}>
+        <OverlayHistoryListener />
         <h1 style={{ fontSize: "1.25rem" }}>
           {stale
             ? "表示していた内容が新しくなりました。"
