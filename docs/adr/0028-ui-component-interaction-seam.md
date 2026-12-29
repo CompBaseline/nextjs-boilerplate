@@ -105,15 +105,17 @@ Information and operations show **only what is needed for the judgment at that m
 
 ### Overlays that stay until closed are closed by the back action
 
-Things that overlay and stay until closed (dialog / alert dialog / sheet / drawer) **push one history entry when opened and close only themselves on the back action**. When closed by the close action, the pushed entry is popped to cancel out the change in history.
+Things that overlay and stay until closed (dialog / alert dialog / sheet / drawer) **push one history entry when opened and close only themselves on the back action**. When closed by the close action, the pushed entry stays, and the next overlay opened on the same screen reuses it. Popping it would complete later than the close, and would cancel a navigation started in the meantime.
 
 The reason is that **the meaning of the back action is "remove what is currently overlaid"**. Without pushing, going back while something is overlaid moves the whole screen to the previous page. The screen being read disappears, and anything being entered on the overlay is lost. Especially in touch environments, the back action is the first thing tried as a way to close an overlay.
 
 **The targets are only things that stay until closed**. popover / dropdown / tooltip / hover card close on the next operation, so they do not span a back action. Pushing history for these too would dilute the meaning of one back action to "close one of them", and the screen could no longer go back.
 
-**When closed by an operation that moves the screen, the pushed entry is not popped.** Otherwise, when going back from the destination, the overlay that was supposed to be closed would reappear. The decision is made with the URL at the time of pushing and a marker in the history.
+**With nothing open, the back action skips the remaining entry and leaves the screen.** It can miss at most once: on the first screen of a tab, where there is nothing to go back to. The entry is recognised by a marker in the history, not by its URL.
 
-**Instead, when moving the screen from inside an overlay, move by replacing rather than pushing more.** The one pushed entry is a duplicate of the current location, and leaving it as a back destination makes one back action spin idle (the URL does not change, so the screen does not move either). If the moving side replaces, that one entry is overwritten by the destination and disappears. Links specify `replace`, and a Server Action's `redirect` specifies `RedirectType.replace`.
+**When the path or the search conditions change, every overlay of the previous screen closes, including one that refuses to close.** An overlay left open would cover a screen it does not belong to.
+
+**When moving the screen from inside an overlay, replace by default.** The one pushed entry is a duplicate of the current location, and replacing overwrites it with the destination, so the history does not grow. Links specify `replace`, and a Server Action's `redirect` specifies `RedirectType.replace`. Pushing still works: the duplicate is skipped on the way back.
 
 ### A dropdown's menu is modal by default
 
