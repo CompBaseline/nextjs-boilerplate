@@ -749,8 +749,11 @@ if [ "$NO_INDEX" -eq 1 ]; then
 fi
 
 incomplete=0
+stale=0
+cmp -s "$STRUCT/modules.txt" "$STRUCT/indexed.txt" || stale=1
 while IFS=$'\t' read -r id path; do
   [ -s "$OUT/mod_${id}.md" ] || { incomplete=$((incomplete+1)); }
+  [ "$OUT/mod_${id}.md" -nt "$INDEX_DOC" ] && stale=1
 done < "$STRUCT/modules.txt"
 
 if [ "$incomplete" -gt 0 ]; then
@@ -758,9 +761,13 @@ if [ "$incomplete" -gt 0 ]; then
   exit 0
 fi
 
+excluded="$(comm -13 <(cut -f1 "$STRUCT/modules.txt" | sort -u) \
+  <(find "$OUT" -maxdepth 1 -name 'mod_*.md' | sed 's|.*/mod_||; s|\.md$||' | sort) | grep -c .)"
+[ "$excluded" -gt 0 ] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
+
 # 後から検証対象を追加した場合も、新しいユニット結果があれば集約し直す。
-if [ -s "$INDEX_DOC" ] && [ -z "$(find "$OUT" -maxdepth 1 -name 'mod_*.md' -newer "$INDEX_DOC" -print -quit 2>/dev/null)" ]; then
-  log "Pass3 スキップ（_index.md は最新。より新しい mod_*.md なし）"
+if [ -s "$INDEX_DOC" ] && [ "$stale" -eq 0 ]; then
+  log "Pass3 スキップ（_index.md は最新。ユニットも結果も変わっていない）"
   log "完了。成果物: tmp/reviews/"
   exit 0
 fi
@@ -775,8 +782,9 @@ ${OUTREL}/_index.md の本文だけを出力せよ。
 
 手順:
 1. ${OUTREL}/architecture.md を Read（設計起因の所見）。スタブ（生成失敗の記録）なら無視してよい。
-2. Glob で ${OUTREL}/mod_*.md を全件列挙し、各ファイルを Read する。
+2. ${OUTREL}/_structure/modules.txt を Read し、各行の 1 列目を id として ${OUTREL}/mod_<id>.md を全件 Read する。
    ただし内容が「問題なし」のみのファイル（指摘ゼロ）は集約対象から除外する。
+   この一覧に無い mod_*.md は、いまの対象の結果ではないので読まない。
 3. ${OUTREL}/_structure/meta.txt を Read（基準・対象の確認）。
 
 出力要件:
@@ -793,10 +801,12 @@ run_one "$AGG_PROMPT" "$INDEX_DOC"; rc=$?
 if [ $rc -eq 99 ]; then
   log "Pass3 で上限。5h 待機して 1 回再送"
   sleep "$LIMIT_WAIT"
-  run_one "$AGG_PROMPT" "$INDEX_DOC" || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
+  run_one "$AGG_PROMPT" "$INDEX_DOC"; rc=$?
+  [ $rc -eq 0 ] || log "Pass3 再送も失敗/上限。後で再投入すれば集約のみ再実行される。"
 elif [ $rc -ne 0 ]; then
   log "Pass3 失敗（run.err 参照）。後で再投入すれば集約のみ再実行される。"
 fi
+[ $rc -eq 0 ] && cp "$STRUCT/modules.txt" "$STRUCT/indexed.txt"
 
 write_progress
 log "完了。成果物: tmp/reviews/ （architecture.md / mod_*.md / _index.md / _progress.md）"

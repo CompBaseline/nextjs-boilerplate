@@ -49,6 +49,7 @@ function project(tracked: readonly string[], untracked: readonly string[] = []) 
 
   return {
     root,
+    asked,
     command,
     run,
     units: (): string[][] => {
@@ -150,6 +151,37 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
       status: 2,
       stderr: expect.stringContaining("対象ファイルが0件"),
     });
+  });
+
+  it("対象から外れた単位の結果は、残したまま集約に入れない", () => {
+    const { root, asked, run } = project(["package.json", "src/a/a.ts", "src/b/b.ts"]);
+    const added = (): { prompts: string[]; log: string } => {
+      rmSync(asked, { recursive: true, force: true });
+      mkdirSync(asked);
+      const { status, stdout } = run();
+
+      expect(status).toBe(0);
+
+      return {
+        prompts: readdirSync(asked).map((name) => readFileSync(join(asked, name), "utf8")),
+        log: stdout,
+      };
+    };
+
+    expect(added().prompts).toHaveLength(4);
+    rmSync(join(root, "src/b"), { recursive: true });
+
+    const { prompts, log } = added();
+
+    expect(prompts).toEqual([
+      expect.stringContaining("tmp/reviews/_structure/modules.txt を Read"),
+    ]);
+    expect(log).toContain("いまのユニットに無い結果 1 件は集約に入れない");
+    expect(readFileSync(join(root, "tmp/reviews/_structure/modules.txt"), "utf8")).toBe(
+      "src_a\tsrc/a\n",
+    );
+    expect(existsSync(join(root, "tmp/reviews/mod_src_b.md"))).toBe(true);
+    expect(added().prompts).toEqual([]);
   });
 
   it.each([
