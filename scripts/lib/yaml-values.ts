@@ -12,6 +12,7 @@ import {
   isSeq,
   LineCounter,
   parseDocument,
+  Scalar,
   visit,
 } from "yaml";
 
@@ -108,9 +109,6 @@ export function namesOf(each: YamlShape): YamlShape {
 
 /** 項目を知らない場所の形。 */
 const UNKNOWN: YamlShape = keysOf({});
-
-/** 別の場所のマッピングを、その場へ取り込むキー。 */
-const MERGE_KEY = "<<";
 
 /** 見る node と、それが置かれた場所の形。参照の無い場所なら `null`。 */
 type Place = {
@@ -239,7 +237,7 @@ function unusableAt(doc: Document): number | undefined {
   visit(doc, {
     Alias: (_, alias) => (alias.resolve(doc) === undefined ? stopAt(alias) : undefined),
     Pair: (_, { key, value }) =>
-      keyName(key) === MERGE_KEY && !isMergeable(doc, value) ? stopAt(key) : undefined,
+      isMergeKey(key) && !isMergeable(doc, value) ? stopAt(key) : undefined,
   });
 
   return at;
@@ -303,23 +301,37 @@ function isNames(shape: YamlShape | null): boolean {
 }
 
 /**
+ * 読まれない項目を置ける場所か。
+ *
+ * @remarks
+ * 参照の無い場所では、利用者の付けた名前が並ぶことがあり、読まれない項目と見分けられません。中を見て、
+ * 同じ定義が参照の場所でも使われていないかを確かめます。
+ *
+ * @param shape - 場所の形
+ * @returns 項目の並ぶ場所なら真
+ */
+function hasExtensions(shape: YamlShape | null): boolean {
+  return shape !== null && !isNames(shape);
+}
+
+/**
  * 次に見る場所を並べる。
  *
  * @param doc - node を持つ定義
  * @param place - いま見ている場所
  * @param query - 読まれない項目の見分け方
- * @returns 直下の場所。読まれない項目は含まない
+ * @returns 直下の場所。項目の並ぶ場所の、読まれない項目は含まない
  */
 function placesUnder(doc: Document, { node, shape }: Place, query: YamlQuery): Place[] {
   if (isSeq(node)) return node.items.map((item) => ({ node: item, shape }));
   if (!isMap(node)) return [];
 
   return node.items
-    .map(({ key, value }) => ({ name: keyName(resolveAlias(doc, key)), value }))
-    .filter(({ name }) => isNames(shape) || !query.isExtension(name))
-    .map(({ name, value }) => ({
+    .map(({ key, value }) => ({ key, name: keyName(resolveAlias(doc, key)), value }))
+    .filter(({ name }) => !hasExtensions(shape) || !query.isExtension(name))
+    .map(({ key, name, value }) => ({
       node: value,
-      shape: name === MERGE_KEY ? shape : shapeUnder(shape, name),
+      shape: isMergeKey(key) ? shape : shapeUnder(shape, name),
     }));
 }
 
@@ -363,6 +375,25 @@ function resolveAlias(doc: Document, node: unknown): unknown {
  */
 function keyName(key: unknown): string {
   return isScalar(key) ? String(key.source) : "";
+}
+
+/** 取り込みであることを明示するタグ。 */
+const MERGE_TAG = "tag:yaml.org,2002:merge";
+
+/**
+ * 別の場所のマッピングを、その場へ取り込む `<<` か。
+ *
+ * @remarks
+ * 引用符か、文字列のタグの付いた `<<` は、ただの名前です。値の型では見分けません。YAML の版によって、
+ * 取り込む `<<` も文字列になるためです。
+ *
+ * @param key - キーの node
+ * @returns 取り込むなら真
+ */
+function isMergeKey(key: unknown): boolean {
+  if (!isScalar(key) || key.source !== "<<") return false;
+
+  return key.tag === undefined ? key.type === Scalar.PLAIN : key.tag === MERGE_TAG;
 }
 
 /** 文字列であることを明示するタグ。 */

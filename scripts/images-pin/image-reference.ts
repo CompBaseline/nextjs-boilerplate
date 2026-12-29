@@ -232,14 +232,17 @@ export function collectRefs(targets: PinTarget[]): Map<string, ImageRef> {
  * 対応記法の外に書かれた参照は、未登録としても未固定としても数えられず、検査が「異常なし」を
  * 返します。固定の網から外れた参照を黙って通さないよう、呼び出し元に落とさせます。
  *
+ * 同じ行に 2 件以上あれば、直し方のあるものを残します。
+ *
  * @param data - 対象ファイルの内容
  * @param target - 対象ファイルと、その読み方
  * @returns 固定できない参照。行の順
  */
 export function unparsedReferences(data: string, target: PinTarget): UnparsedReference[] {
-  const byLine = new Map(
-    target.read(data).unparsed.map((reference) => [reference.line, reference]),
-  );
+  const byLine = new Map<number, UnparsedReference>();
+  for (const reference of target.read(data).unparsed) {
+    if (byLine.get(reference.line)?.advice === undefined) byLine.set(reference.line, reference);
+  }
 
   return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
@@ -265,7 +268,7 @@ function readCompose(data: string): PinReading {
  */
 function readWorkflow(data: string): PinReading {
   const references = yamlValues(data, USES_QUERY).filter(
-    ({ value }) => value === undefined || value.startsWith(DOCKER_SCHEME),
+    ({ misplaced, value }) => misplaced || value === undefined || value.startsWith(DOCKER_SCHEME),
   );
 
   return readYamlReferences(data, usesDockerPattern(), references, {

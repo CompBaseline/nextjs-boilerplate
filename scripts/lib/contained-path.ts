@@ -60,10 +60,11 @@ export class ContainedPath {
    * リンクをたどり、行き先がリポジトリの中にあることを確かめる。
    *
    * @remarks
-   * 行き先は OS に決めさせます。`fs.realpathSync` は `..` をリンクより先に畳むことがあり、読み書きが
-   * 実際に届くファイルと違う場所を返しうるためです。
+   * リンクの行き先は OS に決めさせます。`fs.realpathSync` は `..` をリンクより先に畳むことがあり、
+   * 読み書きが実際に届くファイルと違う場所を返しうるためです。
    *
-   * 何も置かれていなければ、置かれている親まで戻って確かめます。
+   * リンクでなければ、行き先は親の行き先の直下です。名前をもう一度たどると、その間にリンクへ
+   * 置き換わったものを、リンクでないまま受け入れます。
    *
    * @param root - リポジトリのルート
    * @param place - 調べるパス
@@ -72,26 +73,22 @@ export class ContainedPath {
    */
   static follow(root: string, place: string): ContainedPath {
     const stats = tracing(place, () => fs.lstatSync(place, { throwIfNoEntry: false }));
+    const isLink = stats?.isSymbolicLink() ?? false;
+    const target = isLink
+      ? tracing(place, () => fs.realpathSync.native(place))
+      : path.join(realParentOf(place), path.basename(place));
 
-    if (stats === undefined) {
-      const parent = ContainedPath.follow(root, path.dirname(place));
-      const target = path.join(parent.#target, path.basename(place));
-
-      return new ContainedPath(VERIFIED, root, { place, target, kind: "absent", isLink: false });
-    }
-
-    const target = tracing(place, () => fs.realpathSync.native(place));
     if (isOutsideRoot(fs.realpathSync.native(root), target)) {
       throw new Error(
-        `${place}: リンクの先がリポジトリの外にあります。リポジトリの中に置いてください`,
+        `${place}: リポジトリの外を指しています。リンクなら、行き先をリポジトリの中にしてください`,
       );
     }
 
     return new ContainedPath(VERIFIED, root, {
       place,
       target,
-      kind: kindOf(fs.statSync(target)),
-      isLink: stats.isSymbolicLink(),
+      kind: kindOf(isLink ? fs.lstatSync(target) : stats),
+      isLink,
     });
   }
 
@@ -187,12 +184,29 @@ function tracing<Result>(place: string, trace: () => Result): Result {
 }
 
 /**
+ * 親ディレクトリの行き先を返す。
+ *
+ * @param place - 調べるパス
+ * @returns 親の行き先。親も置かれていなければ、置かれている祖先の行き先に、残りの名前を続けたもの
+ * @throws 途中のリンクをたどれないとき
+ */
+function realParentOf(place: string): string {
+  const parent = path.dirname(place);
+  const stats = tracing(parent, () => fs.lstatSync(parent, { throwIfNoEntry: false }));
+
+  return stats === undefined
+    ? path.join(realParentOf(parent), path.basename(parent))
+    : tracing(parent, () => fs.realpathSync.native(parent));
+}
+
+/**
  * 置かれているものの種類を返す。
  *
- * @param stats - 調べた結果
+ * @param stats - 調べた結果。何も置かれていなければ `undefined`
  * @returns 種類
  */
-function kindOf(stats: fs.Stats): PathKind {
+function kindOf(stats: fs.Stats | undefined): PathKind {
+  if (stats === undefined) return "absent";
   if (stats.isFile()) return "file";
 
   return stats.isDirectory() ? "directory" : "other";

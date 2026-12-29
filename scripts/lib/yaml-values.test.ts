@@ -153,6 +153,16 @@ describe("yamlValues", () => {
     expect(yamlValues(source, USES)).toMatchObject([{ misplaced: false, value: "x" }]);
   });
 
+  it.each([
+    ["引用符の付いた", '"<<"'],
+    ["文字列のタグの付いた", "!!str <<"],
+  ])("%s << は、取り込みではなく名前として読む", (_, key) => {
+    expect(yamlValues(`uses: x\nwith:\n  ${key}: y\n`, USES)).toMatchObject([
+      { line: 1, misplaced: false, value: "x" },
+    ]);
+    expect(misplaced(`x-a: &a\n  uses: x\na:\n  ${key}: *a\n`)).toMatchObject([{ line: 2 }]);
+  });
+
   it("参照の無い場所で << が取り込んだ値は返さない", () => {
     expect(yamlValues("x-a: &a\n  uses: x\nwith:\n  <<: *a\n", USES)).toEqual([]);
   });
@@ -203,6 +213,10 @@ describe("yamlValues", () => {
     ["参照の値の中", "uses:\n  uses: x\n"],
     ["並びの参照の値の中", "uses:\n- uses: x\n"],
     ["参照の場所と、参照の無い場所の両方", "a: &a\n  uses: x\nwith: *a\n"],
+    [
+      "参照の場所と、参照の無い場所の x- で始まる名前の両方",
+      "a: &a\n  uses: x\nwith: { x-b: *a }\n",
+    ],
     ["参照の場所と、知らない項目の両方", "a: &a\n  uses: x\nb: *a\n"],
   ])("%sに書かれた値を、参照の場所か決められないと示す", (_, source) => {
     expect(misplaced(source)).toMatchObject([{ line: 2, value: "x" }]);

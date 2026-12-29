@@ -134,6 +134,12 @@ describe("ContainedPath", () => {
   });
 
   // ----- 異常系 -----
+  it("何も置かれていない場所から .. で外へ出るパスを落とす", () => {
+    const place = `${root}/none/../../repo-next/new`;
+
+    expect(() => ContainedPath.follow(root, place)).toThrow("リポジトリの外を指しています");
+  });
+
   it("確かめた後に、ファイルそのものがリンクへ置き換わったら、読みも書きもしない", () => {
     const file = follow("file");
     rmSync(join(root, "file"));
@@ -181,13 +187,13 @@ describe("ContainedPath", () => {
     link("out", "../repo-next/deep");
     const place = link("a", target);
 
-    expect(() => follow("a")).toThrow(`${place}: リンクの先がリポジトリの外`);
+    expect(() => follow("a")).toThrow(`${place}: リポジトリの外を指しています`);
   });
 
   it.each(["file", "none"])("リポジトリの外のディレクトリを通る %s も落とす", (name) => {
     link("out", "../repo-next");
 
-    expect(() => follow(`out/${name}`)).toThrow("リンクの先がリポジトリの外");
+    expect(() => follow(`out/${name}`)).toThrow("リポジトリの外を指しています");
   });
 
   it("ファイルの直下の名前は並べられない", () => {

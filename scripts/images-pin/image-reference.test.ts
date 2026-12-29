@@ -104,7 +104,7 @@ describe("targetFiles", () => {
     write("docker/tools/Dockerfile", "");
     write(".github/workflows/test.yaml", "");
     const sources = [
-      "- uses: docker://alpine:3.24\n",
+      inSteps("- uses: docker://alpine:3.24\n"),
       "services:\n  a:\n    image: alpine:3.24\n",
       "FROM alpine:3.24\n",
     ];
@@ -139,6 +139,21 @@ describe("targetFiles", () => {
 
     expect(lines()).toEqual(["FROM a:1", "FROM b:1"]);
     expect(lines()).toEqual(["FROM a:1", "FROM b:1"]);
+  });
+
+  it("2 つの workflow を交互に読んでも、それぞれの参照を返す", () => {
+    write(".github/workflows/a.yaml", "");
+    write(".github/workflows/b.yaml", "");
+    const [a, b] = targetFiles(root);
+    const read = (target: PinTarget | undefined, image: string) =>
+      target?.read(inSteps(`- uses: docker://${image}\n`)).matches.map((match) => match[2]);
+
+    expect([read(a, "a:1"), read(b, "b:1"), read(a, "a:1"), read(b, "b:1")]).toEqual([
+      ["a:1"],
+      ["b:1"],
+      ["a:1"],
+      ["b:1"],
+    ]);
   });
 
   it("入れ子の composite action を対象に含める", () => {
@@ -239,7 +254,7 @@ describe("targetFiles", () => {
     symlinkSync(join(root, "outside"), join(root, "repo", place));
 
     expect(() => targetFiles(join(root, "repo"))).toThrow(
-      `${join(root, "repo", place)}: リンクの先がリポジトリの外`,
+      `${join(root, "repo", place)}: リポジトリの外を指しています`,
     );
   });
 
@@ -403,6 +418,8 @@ describe("collectRefs", () => {
   it.each([
     ["docker-compose.dev-tools.yml", "image", "a:\n  image: alpine:3.24\n", "compose-places.ts"],
     [".github/workflows/a.yaml", "uses", "a:\n  uses: docker://alpine:3.24\n", "uses-places.ts"],
+    [".github/workflows/b.yaml", "uses", "a:\n  uses: actions/checkout@v7\n", "uses-places.ts"],
+    [".github/workflows/c.yaml", "uses", "a:\n  uses: ./.github/actions/a\n", "uses-places.ts"],
   ])("%s の、参照か決められない場所の %s を、直し方を添えて落とす", (path, key, source, list) => {
     const file = write(path, source);
 
@@ -510,6 +527,17 @@ describe("unparsedReferences", () => {
       { line: 2, advice: expect.stringMatching(/^この場所の image は.*compose-places\.ts/) },
     ]);
     expect(target().read(source).matches).toEqual([]);
+  });
+
+  it.each([
+    ["先", "services: { a: { b: { image: a:1 }, image: b:1 } }\n"],
+    ["後", "services: { a: { image: b:1, b: { image: a:1 } } }\n"],
+  ])("同じ行に 2 件あれば、直し方のある方が%sに書かれていても、そちらを返す", (_, source) => {
+    write("docker-compose.dev-tools.yml", "");
+
+    expect(unparsedReferences(source, target())).toEqual([
+      { line: 1, advice: expect.stringMatching(/^この場所の image は/) },
+    ]);
   });
 
   it("除くキーと同じ名前のサービスの image は、参照として数える", () => {

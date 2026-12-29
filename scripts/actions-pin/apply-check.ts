@@ -32,7 +32,7 @@ export type PinReport = {
   updated: string[];
   /** ロックファイルにあるがどの `uses:` からも参照されないキー。 */
   orphans: string[];
-  /** 対応記法の外にあり解釈できなかった `uses:` の位置（`<相対パス>:<行番号>`）。 */
+  /** 対応記法の外にあり解釈できなかった `uses:` の位置（`<相対パス>:<行番号>`）。あれば直し方が続く。 */
   unparsed: string[];
   /** 版に使えない文字を含む `uses:` の位置（`<相対パス>:<行番号>`）。 */
   unsupportedTags: string[];

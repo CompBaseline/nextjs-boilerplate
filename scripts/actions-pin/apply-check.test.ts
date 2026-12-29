@@ -127,10 +127,12 @@ describe("applyPins", () => {
 
   it("既に固定済みなら drifted にも updated にも挙げない", () => {
     const file = place("w.yaml", inSteps(`      - uses: actions/checkout@${SHA} # v7\n`));
-    const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), true);
+    const lock = lockOf(["actions/checkout@v7", SHA]);
+    const report = applyPins(root, [file], lock, true);
 
     expect(report.drifted).toEqual([]);
     expect(report.missing).toEqual([]);
+    expect(applyPins(root, [file], lock, false).updated).toEqual([]);
   });
 
   it("同じファイルを指すパスが 2 つあれば、どちらも挙げ、同じ内容に固定する", () => {
@@ -166,6 +168,15 @@ describe("applyPins", () => {
     expect(report.orphans).toEqual(["actions/cache@v6"]);
   });
 
+  it("参照されないキーだけを理由に、書き込まずに止める", () => {
+    const file = place("w.yaml", inSteps("- uses: actions/checkout@v7\n"));
+    const lock = lockOf(["actions/checkout@v7", SHA], ["actions/cache@v6", SHA]);
+    const report = applyPins(root, [file], lock, false);
+
+    expect(report).toMatchObject({ missing: [], unparsed: [], unsupportedTags: [], updated: [] });
+    expect(file.read()).toBe(inSteps("- uses: actions/checkout@v7\n"));
+  });
+
   it("対応記法の外の uses を位置付きで unparsed へ挙げる", () => {
     const file = place("w.yaml", inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), true);
@@ -191,14 +202,15 @@ describe("applyPins", () => {
     expect(report.unparsed).toEqual([]);
   });
 
-  it("対応記法の外の uses があれば書き込まない", () => {
-    const file = place("w.yaml", inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
+  it("対応記法の外の uses だけを理由に、書き込まずに止める", () => {
+    const source = inSteps("- uses: actions/checkout@v7\n- {uses: actions/checkout@v7}\n");
+    const file = place("w.yaml", source);
     const report = applyPins(root, [file], lockOf(["actions/checkout@v7", SHA]), false);
 
     expect(report.updated).toEqual([]);
-    expect(file.read()).toBe(inSteps("# 1 行目\n  - {uses: actions/checkout@v7}\n"));
+    expect(file.read()).toBe(source);
     expect(report.unparsed).toEqual(["w.yaml:4"]);
-    expect(report.missing).toEqual([]);
+    expect(report).toMatchObject({ missing: [], orphans: [], unsupportedTags: [] });
   });
 
   it("1 ファイルでも中断条件に当たれば、他のファイルも書き換えない", () => {

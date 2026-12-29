@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,6 +56,13 @@ describe("actionDefinitions", () => {
     ]);
   });
 
+  it("定義の名前が付いていても、ファイルでなければ集めない", () => {
+    place(".github/workflows/a.yaml");
+    execFileSync("mkfifo", [join(root, ".github/workflows/b.yaml")]);
+
+    expect(found()).toEqual([".github/workflows/a.yaml"]);
+  });
+
   it("定義でない名前と、定義の名前が付いたディレクトリを集めない", () => {
     place(".github/workflows/README.md");
     place(".github/workflows/nested.yaml/a.yaml");
@@ -86,7 +94,7 @@ describe("actionDefinitions", () => {
       mkdirSync(join(base, "outside/workflows"), { recursive: true });
       link(path, join(base, "outside"));
 
-      expect(() => found()).toThrow("リンクの先がリポジトリの外");
+      expect(() => found()).toThrow("リポジトリの外を指しています");
     },
   );
 
@@ -111,7 +119,7 @@ describe("actionDefinitions", () => {
     symlinkSync(join(root, "real"), join(base, "outside/workflows"));
     link(".github", join(base, "outside"));
 
-    expect(() => found()).toThrow(`${join(root, ".github")}: リンクの先がリポジトリの外`);
+    expect(() => found()).toThrow(`${join(root, ".github")}: リポジトリの外を指しています`);
   });
 
   it("中に切れたリンクがあれば落とす", () => {
