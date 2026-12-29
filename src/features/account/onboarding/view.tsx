@@ -55,14 +55,14 @@ export type OnboardingViewProps = {
  *
  * @remarks
  * 進捗と行き来だけを `WizardForm` が持ちます。
- * **表示していない段も DOM に残る**ため、送信には全項目が載ります。
+ * **送るのは、欄の値を持つ rhf の値です。** 前の送信を戻すと確認の段から開き、前の段の欄は DOM にありません。
  *
  * 検証といつ誤りを見せるかは `useProfileFields`、住所の補完は住所の段が持ちます。
  *
  * **今の段が埋まるまで次へは進めません**（`blocked`。判定は `steps.ts` の `isStepComplete`）。
  *
- * 鍵は mount のときに作り、応答が送信を確定させたら作り直します（`model/idempotency-key.ts`、
- * 画面の約束は `docs/spec/route/auth/onboarding/page.function.md#submission`）。
+ * 鍵と、結果が分かるまでの控えは {@link useHeldSubmission} が持ちます（画面の約束は
+ * `docs/spec/route/auth/onboarding/page.function.md#submission`）。
  *
  * パンくずを置きません。この画面に着いた利用者はまだどの画面にも入れず、戻れる祖先がありません。
  */

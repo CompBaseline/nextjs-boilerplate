@@ -18,6 +18,15 @@ export type SweepPlan = {
   readonly batches: readonly (readonly SweepTarget[])[];
 };
 
+/**
+ * タブに残る控えの、期限の掃除の段取りを決める。
+ *
+ * @remarks
+ * 控えでない物は、どちらにも入れません。
+ *
+ * @param items - 保存キーと値の並び
+ * @returns 尋ねずに消す物と、期限を尋ねる物
+ */
 export function planSweep(items: readonly (readonly [key: string, text: string])[]): SweepPlan {
   const broken: SweepPlan["broken"][number][] = [];
   const targets: SweepTarget[] = [];

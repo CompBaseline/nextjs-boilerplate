@@ -10,6 +10,14 @@ import { type CampaignOwnValues, normalizeCampaignCode, submissionOf } from "./c
 import { CAMPAIGN_FORM_NAMES, CAMPAIGN_PRODUCT_NAME_FIELD } from "./form-names";
 import type { CampaignOwnField } from "./form-state";
 
+/**
+ * 画面が持つ欄の値を、預けて送る内容にする。
+ *
+ * @remarks
+ * **ブラウザで呼びます。** 日時を、入力した人の時間帯で瞬間へ確定させるためです。値は送信先が読む形へ揃えます。
+ *
+ * @returns 送る内容
+ */
 export function campaignContentOf({
   own: typed,
   discount,
@@ -34,6 +42,15 @@ export function campaignContentOf({
   ];
 }
 
+/**
+ * 預けて送った内容を、画面が持つ欄の値へ戻す。
+ *
+ * @remarks
+ * **ブラウザで呼びます。** 瞬間を、見ている人の時間帯の日時へ戻すためです。
+ *
+ * @param content - 送った内容
+ * @returns 欄の値
+ */
 export function campaignValuesOf(content: HeldContent): CouponFormInputs<CampaignOwnField> {
   const formData = formDataOf(content);
   const textOf = (name: string): string => {
@@ -62,14 +79,31 @@ export function campaignValuesOf(content: HeldContent): CouponFormInputs<Campaig
   };
 }
 
+/**
+ * 数の綴りから、先頭の余分な 0 を落とす。小数の桁は変えない。
+ *
+ * @param digits - 数の綴り
+ * @returns 落とした綴り
+ */
 function withoutLeadingZeros(digits: string): string {
   return digits.replace(/^0+(?=\d)/, "");
 }
 
+/**
+ * クーポンの項目が、額か率を持つかを答える。
+ *
+ * @param name - 項目の名前
+ * @returns 額か率を持つなら true
+ */
 function isAmount(name: string): boolean {
   return name === COUPON_DISCOUNT_FORM_NAMES.value || name === COUPON_DISCOUNT_FORM_NAMES.maxAmount;
 }
 
+/**
+ * 商品を選んだときだけ、選んだ商品の名前を載せる。
+ *
+ * @returns 名前を載せる項目。商品を選んでいなければ空
+ */
 function productNameOf({ kind, productName }: CouponScopeValues): HeldContent {
   return kind === "product" ? [[CAMPAIGN_PRODUCT_NAME_FIELD, productName]] : [];
 }

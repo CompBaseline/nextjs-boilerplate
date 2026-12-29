@@ -20,6 +20,12 @@ export type HeldNoticeProps = {
   openTitle: string;
 };
 
+/**
+ * 預けた送信の様子と、直前の送信の失敗を伝える。
+ *
+ * @remarks
+ * 結果が分からない送信には、送信できなかったと言わず、`openTitle` を見出しにします。出すものが無ければ何も描きません。
+ */
 export function HeldNotice({ held, failureTitle, openTitle }: HeldNoticeProps) {
   const { state, outcomeOpen, isChecking, isUnverifiable, earlierCompletions, recheck } = held;
   const formError = state.status === "error" ? state.formError : null;

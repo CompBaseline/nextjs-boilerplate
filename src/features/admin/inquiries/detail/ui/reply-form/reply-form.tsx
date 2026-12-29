@@ -59,8 +59,6 @@ const LOCKED_MESSAGE =
  * （`model/idempotency-key.ts`）。送信中に書き換えると、結果が定まらなかったときに、送ったものと違う
  * 本文のまま止まります。値を送信に載せ続けるよう、`disabled` ではなく `readOnly` で止めます。理由は、
  * 結果が定まらないあいだだけ欄に結びます。
- *
- * @param props - 回答先・送信の受け口・直前の結果・冪等キー・送信中かどうか・結果が定まっていないか。
  */
 export function AdminInquiryReplyForm({
   action,

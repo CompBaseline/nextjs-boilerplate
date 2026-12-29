@@ -99,6 +99,10 @@ export type WizardFormProps = {
   /**
    * 開いたときに居る段の位置。そこまでの段は、終えたものとして扱う。
    *
+   * @remarks
+   * 途中の段から開くと、前の段の欄は、そこへ戻るまで DOM に無い。送信には、DOM ではなく呼び出し元が
+   * 持つ値を載せる。
+   *
    * @defaultValue 0
    */
   startIndex?: number;

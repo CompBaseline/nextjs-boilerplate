@@ -135,6 +135,18 @@ type Settlement<T, TField extends string> = {
   readonly state: ActionState<T, TField>;
 };
 
+/**
+ * 画面 1 つと、預けた送信のあいだを取り持つ物を作る。
+ *
+ * @remarks
+ * 次に何をするかは `model/held-submission/held-screen.ts` が決め、ここはそれを並んだ順に行います。
+ *
+ * React から使うには {@link useHeldSubmission} を通します。
+ *
+ * @typeParam T - 成立したときに返る値
+ * @typeParam TField - 誤りを返せる項目の名前
+ * @returns 画面が呼ぶ操作の一式
+ */
 export function createHeldDesk<T, TField extends string>({
   subject,
   heldKey,
@@ -161,6 +173,11 @@ export function createHeldDesk<T, TField extends string>({
   let shownSeal: string | null = null;
   let onCompleted: HeldSendSignals["onCompleted"];
 
+  /**
+   * 保存値を読み直す。
+   *
+   * @returns 控えの様子と、読んだままの値
+   */
   function readStored(): { readonly held: StoredHeld; readonly text: string | null } {
     const reading = ports.readItem(heldKey);
     if (reading.kind === "failed") return { held: { kind: "unreadable" }, text: null };
@@ -177,6 +194,12 @@ export function createHeldDesk<T, TField extends string>({
     };
   }
 
+  /**
+   * その封の控えを読む。
+   *
+   * @param seal - 封
+   * @returns 控え。別の物に替わっていれば null
+   */
   function readValue(seal: string): HeldValue | null {
     const { text } = readStored();
     const held = text === null ? null : readHeld(heldKey, text);
@@ -184,6 +207,12 @@ export function createHeldDesk<T, TField extends string>({
     return held?.kind === "readable" && held.value.seal === seal ? held.value : null;
   }
 
+  /**
+   * 保存値が狙った控えのままなら消す。
+   *
+   * @param isTarget - 狙った控えかを答える関数
+   * @returns 残っていなければ true。消せなければ false
+   */
   function removeStored(isTarget: (held: StoredHeld) => boolean): boolean {
     const { held, text } = readStored();
     if (held.kind === "unreadable") return false;
@@ -191,14 +220,33 @@ export function createHeldDesk<T, TField extends string>({
     return text === null || !isTarget(held) || ports.removeItem(heldKey, text);
   }
 
+  /**
+   * その封の控えかを答える関数を作る。
+   *
+   * @param seal - 封
+   * @returns 控えを受け取って答える関数
+   */
   function isOf(seal: string): (held: StoredHeld) => boolean {
     return (held) => (held.kind === "item" || held.kind === "settled") && held.seal === seal;
   }
 
+  /**
+   * 画面に見せる様子の一部を替える。伝えるのは {@link dispatch} が行う。
+   *
+   * @param change - 替える項目
+   */
   function show(change: Partial<HeldView<T, TField>>): void {
     view = { ...view, ...change };
   }
 
+  /**
+   * 出来事を渡し、行うことを行ってから、画面に様子を伝える。
+   *
+   * @param event - 出来事
+   * @param answer - 出来事のもとになった送信の答え
+   * @param publish - 画面への伝え方。省くとすぐに伝える
+   * @returns 始めた通信が終わると解決する
+   */
   function dispatch(
     event: HeldEvent,
     answer?: Settlement<T, TField>,
@@ -219,6 +267,13 @@ export function createHeldDesk<T, TField extends string>({
     return Promise.all(started).then(() => undefined);
   }
 
+  /**
+   * 次の状態へ進め、行うことを順に行う。失敗したら残りをやめ、失敗を出来事として渡す。
+   *
+   * @param event - 出来事
+   * @param started - 始めた通信を足す並び
+   * @param answer - 出来事のもとになった送信の答え
+   */
   function advance(
     event: HeldEvent,
     started: Promise<void>[],
@@ -243,6 +298,14 @@ export function createHeldDesk<T, TField extends string>({
     }
   }
 
+  /**
+   * 行うことを 1 つ行う。
+   *
+   * @param action - 行うこと
+   * @param started - 始めた通信を足す並び
+   * @param answer - 出来事のもとになった送信の答え
+   * @returns 保存に失敗したら、その出来事。ほかは null
+   */
   function perform(
     action: HeldAction,
     started: Promise<void>[],
@@ -329,10 +392,21 @@ export function createHeldDesk<T, TField extends string>({
     }
   }
 
+  /**
+   * 画面を離れるか、時間が過ぎたら打ち切る合図を作る。
+   *
+   * @param timeoutMs - 待つ時間（ミリ秒）
+   * @returns 打ち切りの合図
+   */
   function signalFor(timeoutMs: number): AbortSignal {
     return AbortSignal.any([requests.signal, AbortSignal.timeout(timeoutMs)]);
   }
 
+  /**
+   * 封を頼み、答えを出来事として渡す。
+   *
+   * @param revision - 頼んだ時の画面の番号
+   */
   async function requestSeal(revision: number): Promise<void> {
     const key = newIdempotencyKey();
     submissionKey = key;
@@ -356,6 +430,12 @@ export function createHeldDesk<T, TField extends string>({
     return dispatch({ type: "sealed", revision, seal: answer.value.seal });
   }
 
+  /**
+   * 控えを開けてもらい、答えを出来事として渡す。
+   *
+   * @param revision - 頼んだ時の画面の番号
+   * @param seal - 開ける控えの封
+   */
   async function requestOpen(revision: number, seal: string): Promise<void> {
     const value = readValue(seal);
     let answer: HeldOpening = { kind: "withheld" };
@@ -384,6 +464,13 @@ export function createHeldDesk<T, TField extends string>({
     }
   }
 
+  /**
+   * 封をした送信を送り、答えを出来事として渡す。
+   *
+   * @param seal - 送る控えの封
+   * @param round - 同じ封を何回目に送るか
+   * @throws Next.js の画面遷移の合図。控えを片付けてから、そのまま伝える
+   */
   async function send(seal: string, round: number): Promise<void> {
     if (content === null || submissionKey === null || deliver === null) return;
 
@@ -438,6 +525,11 @@ export function createHeldDesk<T, TField extends string>({
     }
   }
 
+  /**
+   * 画面が見えたことを受ける。2 度目からは、離れた後のときだけ確かめ直す。
+   *
+   * @returns 確かめ終えると解決する
+   */
   function appear(): Promise<void> {
     hasAppeared = true;
     if (screen.phase !== "resting") return Promise.resolve();
@@ -486,6 +578,17 @@ export function createHeldDesk<T, TField extends string>({
   };
 }
 
+/**
+ * 答えが、送信が成立しなかったと言い切っているかを決める。
+ *
+ * @remarks
+ * 分類の無い失敗は、送る前に断ったものです。送り直しでは、前の送信の結果を教えないので、断りと数えません。
+ *
+ * @param state - 送信の答え
+ * @param conflict - 送信先が 409 を何に充てているか
+ * @param round - 同じ封を何回目に送ったか
+ * @returns 成立しなかったと言い切れるなら true
+ */
 function refuses(state: ActionState<unknown>, conflict: ConflictMeaning, round: number): boolean {
   const isResent = round > 1;
   const isUnclassified = state.status === "error" && state.kind === undefined;
@@ -493,16 +596,33 @@ function refuses(state: ActionState<unknown>, conflict: ConflictMeaning, round: 
   return isUnclassified ? !isResent : settlesSubmission(state, conflict, isResent);
 }
 
+/**
+ * 通信の失敗と打ち切りを、分類のある失敗にする。
+ *
+ * @param error - 投げられた物
+ * @returns 分類のある失敗。ほかは渡された物のまま
+ */
 function asUnavailable(error: unknown): unknown {
   return error instanceof TypeError || error instanceof DOMException
     ? createAppError(ErrorKind.UNAVAILABLE, { cause: error })
     : error;
 }
 
+/**
+ * 封か送信の答えを待っているかを答える。
+ *
+ * @returns 待っているなら true
+ */
 function isBusy({ phase }: HeldScreen): boolean {
   return phase === "sealing" || phase === "sending";
 }
 
+/**
+ * Next.js が画面遷移のために投げた物かを答える。
+ *
+ * @param error - 投げられた物
+ * @returns 画面遷移の合図なら true
+ */
 function isNavigation(error: unknown): boolean {
   try {
     unstable_rethrow(error);

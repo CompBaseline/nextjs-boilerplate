@@ -44,6 +44,12 @@ export type HeldPortsProviderProps = {
   readonly children: ReactNode;
 };
 
+/**
+ * 送信を預けるための外とのやり取りを、中の {@link useHeldSubmission} へ渡す。
+ *
+ * @remarks
+ * `components` は通信もブラウザの保存も持たないため、app がここへ渡します。
+ */
 export function HeldPortsProvider({
   ports,
   pair,
@@ -102,6 +108,22 @@ export type HeldSubmission<T, TField extends string> = {
   readonly revise: () => void;
 };
 
+/**
+ * 送信に封をしてタブに預けてから送り、結果が分かるまで残す。
+ *
+ * @remarks
+ * 画面を離れて戻ると、本人にだけ前の内容を戻します。戻しただけでは送りません。
+ *
+ * 欄を持つ form には `formProps` を渡し、`fill` が替わったら欄へ入れてください。成立した後に画面を移すなら、
+ * `send` の `onCompleted` で行います。Server Action が `redirect` すると、控えが結果の分からないまま残ります。
+ *
+ * 使い方は [README](README.md)。
+ *
+ * @typeParam T - 成立したときに返る値
+ * @typeParam TField - 誤りを返せる項目の名前
+ * @returns 送信の様子と、送る操作
+ * @throws {@link HeldPortsProvider} の外で呼んだとき
+ */
 export function useHeldSubmission<T, TField extends string = string>({
   operation,
   target = null,
@@ -200,6 +222,14 @@ function useStoppedRestoring(holdsContent: boolean): HeldFormProps {
   };
 }
 
+/**
+ * まだ何も起きていない画面の様子を作る。
+ *
+ * @typeParam T - 成立したときに返る値
+ * @typeParam TField - 誤りを返せる項目の名前
+ * @param fill - 欄に入れる中身
+ * @returns 画面の様子
+ */
 function blankView<T, TField extends string>(fill: HeldFill | null): HeldView<T, TField> {
   return {
     phase: "resting",

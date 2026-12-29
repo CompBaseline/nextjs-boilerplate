@@ -45,7 +45,7 @@ const REJECTED_BODY_MESSAGE = "本文は受け付けられませんでした。�
  * @param _previous - 直前の呼び出しの結果。ここでは参照しない。
  * @param formData - 送信欄から届いたフォームの内容。
  * @returns 送信結果。成功時は値を持たず、失敗時は項目ごとの理由を持つ。認証が切れていた場合は
- * redirect するため戻らない。
+ * redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`。
  */
 export async function sendInquiryMessageAction(
   formData: FormData,
