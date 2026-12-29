@@ -295,7 +295,9 @@ test("タブで最初に開いた画面では、閉じた後の戻る操作は 1
   // 新しいタブは空の文書から始まり、それが履歴に残るブラウザーがある。別のタブに開かせると残らない。
   await page.goto(ORIGIN.path);
   const opened = context.waitForEvent("page");
-  await page.evaluate((url) => void window.open(url), new URL(MYPAGE.path, baseURL).href);
+  await page.evaluate((url) => {
+    window.open(url);
+  }, new URL(MYPAGE.path, baseURL).href);
   const first = await opened;
   await expectScreen(first, MYPAGE);
   expect(await first.evaluate(() => window.history.length)).toBe(1);

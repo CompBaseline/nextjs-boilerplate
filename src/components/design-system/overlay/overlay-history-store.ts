@@ -400,7 +400,7 @@ export function createOverlayHistoryStore(): OverlayHistoryStore {
 
     arriveAt(tag);
 
-    if (tag === null || from === null || tag.pair !== from.pair) {
+    if (tag === null || tag.pair !== from?.pair) {
       latest = null;
       isAway = !isOnScreen();
 
