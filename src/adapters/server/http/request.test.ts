@@ -630,7 +630,7 @@ describe("createHttpClient", () => {
       random: () => 0.5,
     });
 
-    const answered = client.request({ path: "/v1/ping", schema });
+    const settled = Promise.allSettled([client.request({ path: "/v1/ping", schema })]);
 
     await vi.advanceTimersByTimeAsync(49);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -642,7 +642,7 @@ describe("createHttpClient", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
 
-    await expect(answered).resolves.toEqual({ ok: true });
+    await expect(settled).resolves.toEqual([{ status: "fulfilled", value: { ok: true } }]);
   });
 
   it("冪等の宣言があれば POST も再試行する", async () => {
