@@ -765,7 +765,7 @@ excluded="$(comm -13 <(cut -f1 "$STRUCT/modules.txt" | sort -u) \
   <(find "$OUT" -maxdepth 1 -name 'mod_*.md' | sed 's|.*/mod_||; s|\.md$||' | sort) | grep -c .)"
 [ "$excluded" -gt 0 ] && log "いまのユニットに無い結果 $excluded 件は集約に入れない（ファイルは残す）"
 
-# 後から検証対象を追加した場合も、新しいユニット結果があれば集約し直す。
+# ユニットの一覧が前の集約と違うか、集約より新しい結果があれば、集約し直す。
 if [ -s "$INDEX_DOC" ] && [ "$stale" -eq 0 ]; then
   log "Pass3 スキップ（_index.md は最新。ユニットも結果も変わっていない）"
   log "完了。成果物: tmp/reviews/"
@@ -773,7 +773,7 @@ if [ -s "$INDEX_DOC" ] && [ "$stale" -eq 0 ]; then
 fi
 
 log "Pass3 集約を実行（_index.md を再生成）"
-# 結果のパスをプロンプトに列挙せず、集約時に出力先から取得する。
+# 結果のパスをプロンプトに列挙せず、集約時にユニットの一覧から取得する。
 AGG_PROMPT="$(cat <<EOF
 あなたはリポジトリ全体レビューの集約担当。read-only。新たな検証はせず、既存の md を統合する。
 ${OUTREL}/_index.md の本文だけを出力せよ。
