@@ -3,12 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ContainedPath } from "../lib/contained-path";
 import { LOCK_FILE, readLock, readLockOrEmpty, writeLock } from "./lockfile";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
 let root: string;
 let lockPath: string;
+
+/** 一時ディレクトリの中のパスを確かめて返す。 */
+const at = (name: string): ContainedPath => ContainedPath.follow(root, join(root, name));
+
+const lockFile = (): ContainedPath => at("images-pin.toml");
 
 /** ロックファイルの内容を差し替える。 */
 function writeRaw(content: string): void {
@@ -36,34 +42,34 @@ describe("readLock", () => {
   it("代入行を image:tag → digest の対応として読む", () => {
     writeRaw(`"alpine:3.24" = "${DIGEST}"\n`);
 
-    expect(readLock(lockPath)).toEqual(new Map([["alpine:3.24", DIGEST]]));
+    expect(readLock(lockFile())).toEqual(new Map([["alpine:3.24", DIGEST]]));
   });
 
   // ----- 異常系 -----
   it("sha256 の 64 桁でない digest を落とす", () => {
     writeRaw(`"alpine:3.24" = "sha256:abc"\n`);
 
-    expect(() => readLock(lockPath)).toThrow(/digest が sha256 の 64 桁 16 進ではありません/);
+    expect(() => readLock(lockFile())).toThrow(/digest が sha256 の 64 桁 16 進ではありません/);
   });
 
   it("digest 以外の値を落とす", () => {
     writeRaw(`"alpine:3.24" = "3.24"\n`);
 
-    expect(() => readLock(lockPath)).toThrow(/digest が sha256 の 64 桁 16 進ではありません/);
+    expect(() => readLock(lockFile())).toThrow(/digest が sha256 の 64 桁 16 進ではありません/);
   });
 });
 
 describe("readLockOrEmpty", () => {
   // ----- 異常系 -----
   it("ファイル不在だけを空として扱う", () => {
-    expect(readLockOrEmpty(join(root, "不在.toml"))).toEqual(new Map());
+    expect(readLockOrEmpty(at("不在.toml"))).toEqual(new Map());
   });
 });
 
 describe("writeLock", () => {
   // ----- 正常系 -----
   it("解決と反映の手順を示す見出しを添えて書き出す", () => {
-    writeLock(lockPath, new Map([["alpine:3.24", DIGEST]]));
+    writeLock(lockFile(), new Map([["alpine:3.24", DIGEST]]));
 
     expect(readFileSync(lockPath, "utf8")).toBe(
       [
@@ -77,8 +83,8 @@ describe("writeLock", () => {
 
   it("書き出した内容を readLock で読み戻せる", () => {
     const lock = new Map([["alpine:3.24", DIGEST]]);
-    writeLock(lockPath, lock);
+    writeLock(lockFile(), lock);
 
-    expect(readLock(lockPath)).toEqual(lock);
+    expect(readLock(lockFile())).toEqual(lock);
   });
 });
