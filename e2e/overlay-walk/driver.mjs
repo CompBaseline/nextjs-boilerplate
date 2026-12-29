@@ -276,6 +276,9 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     );
     // アプリが登録した受け手へ、実際に届いた分だけを残す。先の受け手が止めていれば、ここには出ない。
     const wrapped = new WeakMap();
+    // ルーターが先に受け取った回数。移動が消えるかは時間の当たり方で変わるので、順そのものを数える。
+    const received = new WeakSet();
+    window.labRouterFirst = 0;
     const add = EventTarget.prototype.addEventListener;
     const remove = EventTarget.prototype.removeEventListener;
     EventTarget.prototype.addEventListener = function (type, listener, options) {
@@ -284,6 +287,8 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
       const who = options?.capture ? "面の持ち主" : "ルーター";
       const run = (event) => {
         note(`受信: ${who}`);
+        if (options?.capture) received.add(event);
+        else if (!received.has(event)) window.labRouterFirst++;
         listener.call(this, event);
         note(`受信おわり: ${who} 止めた=${event.cancelBubble}`);
       };
@@ -382,6 +387,8 @@ export async function walk(browser, { baseURL, api, random, given, length, slow 
     if (result.bad) bad = result.bad;
     else model = result.next;
   }
+  const routerFirst = await page.evaluate(() => window.labRouterFirst).catch(() => 0);
+  if (routerFirst > 0) errors.push(`ルーターが先に通知を受けた: ${routerFirst} 回`);
   await context.close();
   return { bad, done, errors, restored, trail };
 }
