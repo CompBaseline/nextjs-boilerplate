@@ -12,6 +12,12 @@ describe("実装タスクの検査の取り消し", () => {
     expect(workflow).not.toHaveProperty("concurrency");
   });
 
+  it("対象でないラベルが付いた run と、対象でない issue の run は、検査の job を飛ばす", () => {
+    expect(workflow.jobs["issue-field-lint"].if).toBe(
+      "(github.event.action != 'labeled' || github.event.label.name == 'implementation-task') && (contains(github.event.issue.labels.*.name, 'implementation-task') || contains(github.event.issue.body, '### 対象 ADR'))",
+    );
+  });
+
   it("同じ issue を検査する run は、新しい方だけを残す", () => {
     expect(workflow.jobs["issue-field-lint"].concurrency).toEqual({
       group: `\${{ github.workflow }}-\${{ github.event.issue.number }}`,

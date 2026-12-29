@@ -139,9 +139,59 @@ describe("Lighthouse の見送り", () => {
     expect(body).toContain(expected);
   });
 
+  it("理由を決める条件は、計測しないと決める条件と揃っている", () => {
+    expect(jobs?.["plan"]?.outputs?.["run"]).toBe(
+      `\${{ steps.scope.outputs.relevant == 'true' && steps.gate.outputs.decision != 'skip' && (steps.cadence.outputs.run == 'true' || steps.trigger.outputs.kind == 'force') }}`,
+    );
+  });
+
+  it("計測する job が飛ばされても、まとめる job は始まる", () => {
+    expect(jobs?.["lighthouse"]?.if).toBe(
+      `\${{ !cancelled() && needs.lighthouse-shard.result != 'cancelled' }}`,
+    );
+  });
+
+  it.each([
+    ["同じなら、投稿してよいと答える", "abc", "current=true\n"],
+    ["新しい commit へ進んでいたら、投稿してよいと答えない", "def", ""],
+  ])("PR の head が%s", (_, current, expected) => {
+    const root = mkdtempSync(join(tmpdir(), "lighthouse-head-"));
+    const output = join(root, "output");
+
+    writeFileSync(output, "");
+    writeFileSync(
+      join(root, "gh"),
+      `#!/bin/bash\n[ "$*" = "api repos/owner/name/pulls/42 --jq .head.sha" ] || exit 1\necho ${current}\n`,
+      { mode: 0o755 },
+    );
+    const { status } = spawnSync(
+      "bash",
+      ["-e", "-c", steps.find(({ id }) => id === "head")?.run ?? "exit 99"],
+      {
+        env: {
+          ...process.env,
+          PATH: `${root}:${process.env["PATH"]}`,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "owner/name",
+          PR_NUMBER: "42",
+          HEAD_SHA: "abc",
+        },
+      },
+    );
+
+    expect(status).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(expected);
+  });
+
   it("計測の結果と同じコメントを、新しくは作らずに置き換える", () => {
     const measured = steps.find((step) => step.if?.includes("steps.table.outcome"));
 
+    expect(measured?.if).toBe(
+      `\${{ !cancelled() && steps.head.outputs.current == 'true' && steps.table.outcome == 'success' }}`,
+    );
+    expect(post?.if).toBe(
+      `\${{ !cancelled() && steps.head.outputs.current == 'true' && steps.standdown.outcome == 'success' }}`,
+    );
     expect(post?.uses).toBe("./.github/actions/upsert-pr-comment");
     expect(post?.with).toMatchObject({
       marker: measured?.with?.["marker"],

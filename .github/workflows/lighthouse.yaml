@@ -451,12 +451,30 @@ jobs:
             echo 'has-table=false' >> "$GITHUB_OUTPUT"
           fi
 
+      # A re-run of an older commit would overwrite the comment with an old result.
+      - name: Check that the pull request still points at this commit
+        id: head
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+
+          if [ "${current}" = "${HEAD_SHA}" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit was pushed; leaving the comment to its run.'
+          fi
+
       # `body-sanitized` follows the table's presence. The cells are screen names —
       # `resolveScreens` constrains them to a set that cannot make markup — and numbers this
       # job computed, so a table renders. When the measurement died before printing one there
       # is nothing sanitized to show, and the fallback sentence goes in a code block instead.
       - name: Comment the measurement on PR
-        if: ${{ !cancelled() && steps.table.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && steps.table.outcome == 'success' }}
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -497,7 +515,7 @@ jobs:
           } > /tmp/lighthouse-standdown.md
 
       - name: Replace an earlier measurement on the PR
-        if: ${{ !cancelled() && steps.standdown.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && steps.standdown.outcome == 'success' }}
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
