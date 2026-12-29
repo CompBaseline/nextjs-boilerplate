@@ -375,6 +375,9 @@ export function summarise(raw: string): Summary | undefined {
  */
 const BODY_BUDGET = 40_000;
 
+/** 成功して、カバレッジの不足も無い実行。 */
+const SUCCEEDED: RunResult = { exitCode: 0, shortfalls: [] };
+
 /**
  * 報告の本文を組む。
  *
@@ -398,7 +401,7 @@ export function formatReport(
   summary: Summary,
   tailLog: string,
   budget = BODY_BUDGET,
-  run: RunResult = { exitCode: 0, shortfalls: [] },
+  run = SUCCEEDED,
 ): string {
   const { total, failures } = summary;
 
