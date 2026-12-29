@@ -139,8 +139,11 @@ async function run(source: SubmissionSource, beforeSend?: () => void): Promise<O
 }
 
 /** 応答の届かない購入を 1 つ送り、画面が見せる照合値を返す。 */
-async function leaveOpen(overrides: Readonly<Record<string, string>> = {}): Promise<string> {
-  createPurchase.mockImplementationOnce(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+async function leaveOpen(
+  overrides: Readonly<Record<string, string>> = {},
+  kind: ErrorKind = ErrorKind.UNAVAILABLE,
+): Promise<string> {
+  createPurchase.mockImplementationOnce(answering(createAppError(kind), "sent"));
   const { reply } = await run(formDataOf(overrides));
 
   if (reply?.status !== "failed" || reply.view?.state !== "sent") {
@@ -615,8 +618,11 @@ describe("sendOrderAction", () => {
 
 describe("endOrderAction", () => {
   // ----- 正常系 -----
-  it("結果の分からない購入を終わらせ、次の購入を記録できるようにする", async () => {
-    const ref = await leaveOpen();
+  it.each([
+    ["結果の分からない", ErrorKind.UNAVAILABLE],
+    ["同じキーを別の内容に使ったと断られた", ErrorKind.INTERNAL],
+  ])("%s購入を終わらせ、次の購入を記録できるようにする", async (_name, kind) => {
+    const ref = await leaveOpen({}, kind);
 
     expect(await endOrderAction(SCREEN.person, [ref])).toMatchObject({
       status: "ended",

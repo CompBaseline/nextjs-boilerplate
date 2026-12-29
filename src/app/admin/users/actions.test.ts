@@ -165,8 +165,8 @@ async function issue(source: SubmissionSource) {
 }
 
 /** 応答の届かない発行を 1 つ送り、画面が見せる照合値を返す。 */
-async function leaveOpen(): Promise<string> {
-  issueCoupon.mockImplementationOnce(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+async function leaveOpen(kind: ErrorKind = ErrorKind.UNAVAILABLE): Promise<string> {
+  issueCoupon.mockImplementationOnce(answering(createAppError(kind), "sent"));
   const replied = await reply(issueForm());
   if (replied.status !== "failed" || replied.view?.state !== "sent") {
     throw new Error("結果の分からない発行が残っていません");
@@ -715,8 +715,11 @@ describe("sendIssueAction", () => {
 
 describe("endIssueAction", () => {
   // ----- 正常系 -----
-  it("結果の分からない発行を終わらせ、次の発行を記録できるようにする", async () => {
-    const ref = await leaveOpen();
+  it.each([
+    ["結果の分からない", ErrorKind.UNAVAILABLE],
+    ["同じキーを別の内容に使ったと断られた", ErrorKind.INTERNAL],
+  ])("%s発行を終わらせ、次の発行を記録できるようにする", async (_name, kind) => {
+    const ref = await leaveOpen(kind);
 
     expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({ status: "ended" });
     expect(

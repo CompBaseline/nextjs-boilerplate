@@ -93,8 +93,8 @@ async function issue(source: SubmissionSource) {
 }
 
 /** 応答の届かない一括発行を 1 つ送り、画面が見せる照合値を返す。 */
-async function leaveOpen(): Promise<string> {
-  bulkIssueCoupons.mockImplementationOnce(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+async function leaveOpen(kind: ErrorKind = ErrorKind.UNAVAILABLE): Promise<string> {
+  bulkIssueCoupons.mockImplementationOnce(answering(createAppError(kind), "sent"));
   const replied = await reply(form());
   if (replied.status !== "failed" || replied.view?.state !== "sent") {
     throw new Error("結果の分からない一括発行が残っていません");
@@ -350,8 +350,11 @@ describe("sendBulkIssueAction", () => {
 
 describe("endBulkIssueAction", () => {
   // ----- 正常系 -----
-  it("結果の分からない一括発行を終わらせ、次の一括発行を記録できるようにする", async () => {
-    const ref = await leaveOpen();
+  it.each([
+    ["結果の分からない", ErrorKind.UNAVAILABLE],
+    ["同じキーを別の内容に使ったと断られた", ErrorKind.INTERNAL],
+  ])("%s一括発行を終わらせ、次の一括発行を記録できるようにする", async (_name, kind) => {
+    const ref = await leaveOpen(kind);
 
     expect(await endBulkIssueAction(SCREEN.person, [ref])).toMatchObject({ status: "ended" });
     expect(await reserveBulkIssueAction(SCREEN, form({ idempotencyKey: OTHER_KEY }))).toMatchObject(
