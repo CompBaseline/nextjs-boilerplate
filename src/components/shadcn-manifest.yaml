@@ -1485,3 +1485,5 @@ components:
     as: overlay
     directory: src/components/shell/overlay-history-bridge
     addedAt: 2026-12-29T08:15:10.000Z
+    dependencies:
+      - next

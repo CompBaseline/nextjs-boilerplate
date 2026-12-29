@@ -66,6 +66,32 @@ function DrawerFixture({
   );
 }
 
+type DrawerOwner = "制御しない" | "受けて閉じる" | "断る";
+
+/** `dismissible={false}` の drawer を開いておく持ち主。 */
+function NonDismissibleFixture({
+  onOpenChange,
+  owner,
+}: {
+  onOpenChange: (open: boolean, isForced?: boolean) => void;
+  owner: DrawerOwner;
+}) {
+  const [open, setOpen] = useState(true);
+  const change = useCallback(
+    (next: boolean, isForced?: boolean) => {
+      onOpenChange(next, isForced);
+      if (owner === "受けて閉じる") setOpen(next);
+    },
+    [onOpenChange, owner],
+  );
+
+  return owner === "制御しない" ? (
+    <DrawerFixture defaultOpen dismissible={false} />
+  ) : (
+    <DrawerFixture dismissible={false} onOpenChange={change} open={open} />
+  );
+}
+
 function TriggerlessDrawerFixture() {
   const [open, setOpen] = useState(false);
   const openSurface = useCallback(() => setOpen(true), []);
@@ -180,24 +206,9 @@ describe("Drawer", () => {
 
   // ----- dismissible を false にしたとき -----
   /** `dismissible={false}` の drawer を開き、履歴に 1 件を持つまで待つ。 */
-  async function openNonDismissible(owner: "制御しない" | "受けて閉じる" | "断る") {
+  async function openNonDismissible(owner: DrawerOwner) {
     const onOpenChange = vi.fn();
-
-    function Owner() {
-      const [open, setOpen] = useState(true);
-      const change = useCallback((next: boolean, isForced?: boolean) => {
-        onOpenChange(next, isForced);
-        if (owner === "受けて閉じる") setOpen(next);
-      }, []);
-
-      return owner === "制御しない" ? (
-        <DrawerFixture defaultOpen dismissible={false} />
-      ) : (
-        <DrawerFixture dismissible={false} onOpenChange={change} open={open} />
-      );
-    }
-
-    render(<Owner />);
+    render(<NonDismissibleFixture onOpenChange={onOpenChange} owner={owner} />);
     await waitFor(() =>
       expect(window.history.state).toMatchObject({ overlayHistory: { step: 1 } }),
     );
