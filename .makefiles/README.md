@@ -471,7 +471,7 @@ plus inventories of suppressions and pins ([ADR 0054](../docs/adr/0054-security-
 "does a library we pulled in have known vulnerabilities", SAST asks "does the code we wrote contain vulnerable patterns",
 and DAST asks "is the running app delivering as declared".
 
-Suppressions are limited to `.gitleaks.toml` / `.gitleaksignore` / `.trivyignore.yaml`, recorded with reasons following the suppression policy at the top of each file. **Only `make audit` has no suppression file** — its threshold is "a fixed version exists", so it is built on the premise that if you would suppress it, you could upgrade instead. This premise breaks when upstream pins a vulnerable version exactly.
+Suppressions go only in the files that [ADR 0054](../docs/adr/0054-security-operations.md) lists, recorded with reasons. **`make audit` has no suppression file of its own and reads the entries in `osv-scanner.toml`**, honoring `ignoreUntil` where one is set. Its threshold is "a fixed version exists", so upgrading comes first; suppress only when you cannot upgrade, such as when upstream pins a vulnerable version exactly.
 
 | Command | Description | Notes |
 | --- | --- | --- |
