@@ -2,6 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -235,7 +236,7 @@ describe("Drawer", () => {
       <Drawer defaultOpen>
         <DrawerContent aria-describedby={undefined}>
           <DrawerTitle>表示条件</DrawerTitle>
-          <a href="/help">説明を読む</a>
+          <Link href="/help">説明を読む</Link>
           <DrawerClose>戻る</DrawerClose>
         </DrawerContent>
       </Drawer>,
