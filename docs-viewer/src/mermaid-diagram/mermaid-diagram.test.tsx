@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -78,6 +78,22 @@ function expectDrawn(diagram: HTMLElement, source: string): void {
   expect(diagram.querySelector("svg")).toHaveAttribute("aria-label", source);
 }
 
+type PageProps = { source: string; onCommit: (shown: string | null | undefined) => void };
+
+function Page({ source, onCommit }: PageProps) {
+  const page = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    onCommit(page.current?.textContent);
+  });
+
+  return (
+    <div ref={page}>
+      <MermaidDiagram source={source} />
+    </div>
+  );
+}
+
 describe("MermaidDiagram", () => {
   beforeEach(() => {
     initialize.mockClear();
@@ -127,16 +143,29 @@ describe("MermaidDiagram", () => {
     expect(new Set(draw.mock.calls.map(([id]) => id)).size).toBe(2);
   });
 
-  it("図に付ける操作を、置いた図へつなぐ", async () => {
-    const bindFunctions = vi.fn<(element: Element) => void>();
+  it("前後の空行を除いて描かせる", async () => {
+    render(<MermaidDiagram source={`\n${SOURCE}\n`} />);
 
-    draw.mockResolvedValue({ ...drawn(SOURCE), bindFunctions });
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+
+    expect(draw.mock.calls[0]?.[1]).toBe(SOURCE);
+  });
+
+  it("図に付ける操作を、置いた後の図へつなぐ", async () => {
+    const bound: (string | null | undefined)[] = [];
+
+    draw.mockResolvedValue({
+      ...drawn(SOURCE),
+      bindFunctions: (element) => {
+        bound.push(element.querySelector("svg")?.getAttribute("aria-label"));
+      },
+    });
 
     const diagram = diagramIn(render(<MermaidDiagram source={SOURCE} />).container);
 
     await waitFor(() => expectDrawn(diagram, SOURCE));
 
-    expect(bindFunctions).toHaveBeenCalledExactlyOnceWith(diagram.lastElementChild);
+    expect(bound).toEqual([SOURCE]);
   });
 
   it("暗い面では暗い配色を選ぶ", async () => {
@@ -178,55 +207,50 @@ describe("MermaidDiagram", () => {
     expect(draw).toHaveBeenCalledTimes(1);
   });
 
+  it("原文が変わったら、描き終えた図を同じ commit で新しい原文に替える", async () => {
+    const onCommit = vi.fn<(shown: string | null | undefined) => void>();
+    const { container, rerender } = render(<Page onCommit={onCommit} source={SOURCE} />);
+
+    await waitFor(() => expectDrawn(diagramIn(container), SOURCE));
+    pending();
+    rerender(<Page onCommit={onCommit} source={NEXT} />);
+
+    expect(onCommit.mock.calls).toEqual([[SOURCE], [NEXT]]);
+    expectSource(diagramIn(container), NEXT);
+  });
+
   it("描いた原文へ戻っても、次に描けるまで原文を見せる", async () => {
     const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
-    const diagram = diagramIn(container);
 
-    await waitFor(() => expectDrawn(diagram, SOURCE));
+    await waitFor(() => expectDrawn(diagramIn(container), SOURCE));
 
     draw.mockRejectedValue(new Error("描画できません"));
     rerender(<MermaidDiagram source={NEXT} />);
     await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
-    expectSource(diagram, NEXT);
+    expectSource(diagramIn(container), NEXT);
 
     rerender(<MermaidDiagram source={SOURCE} />);
     await waitFor(() => expect(draw).toHaveBeenCalledTimes(3));
-    expectSource(diagram, SOURCE);
-    expect(diagram.querySelector("svg")).not.toBeInTheDocument();
+    expectSource(diagramIn(container), SOURCE);
   });
 
-  it("描いている間に原文が変わったら、前の原文の結果を使わない", async () => {
+  it.each([
+    ["結果", (first: ReturnType<typeof pending>) => first.finish(drawn(SOURCE))],
+    ["失敗", (first: ReturnType<typeof pending>) => first.fail()],
+  ])("描いている間に原文が変わったら、前の原文の%sを使わない", async (_what, settle) => {
     const first = pending();
     const second = pending();
     const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
-    const diagram = diagramIn(container);
 
     await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
     rerender(<MermaidDiagram source={NEXT} />);
     await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
 
-    await first.finish(drawn(SOURCE));
-    expectSource(diagram, NEXT);
+    await settle(first);
+    expectSource(diagramIn(container), NEXT);
 
     await second.finish(drawn(NEXT));
-    await waitFor(() => expectDrawn(diagram, NEXT));
-  });
-
-  it("描いている間に原文が変わったら、前の原文の失敗で次の図を消さない", async () => {
-    const first = pending();
-    const second = pending();
-    const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
-    const diagram = diagramIn(container);
-
-    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
-    rerender(<MermaidDiagram source={NEXT} />);
-    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
-
-    await second.finish(drawn(NEXT));
-    await waitFor(() => expectDrawn(diagram, NEXT));
-
-    await first.fail();
-    expectDrawn(diagram, NEXT);
+    await waitFor(() => expectDrawn(diagramIn(container), NEXT));
   });
 
   it("a11y 自動検査に違反しない", async () => {

@@ -24,6 +24,16 @@ export type MermaidDiagramProps = {
  * 描きかけの図を残すため、原文とは別の要素に描かせ、描けるまで隠します。失敗したときは原文が残ります。
  */
 export function MermaidDiagram({ source }: MermaidDiagramProps) {
+  return <Drawing key={source} source={source} />;
+}
+
+/**
+ * 1 つの原文を図として描きます。
+ *
+ * @remarks
+ * 原文が変わったら作り直され、前の原文の図と状態を引き継ぎません。
+ */
+function Drawing({ source }: MermaidDiagramProps) {
   const figure = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(false);
   const id = `mermaid-${useId().replaceAll(":", "")}`;
@@ -47,7 +57,7 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
           theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
         });
 
-        const { svg, bindFunctions } = await mermaid.render(id, source, node);
+        const { svg, bindFunctions } = await mermaid.render(id, source.trim(), node);
 
         if (!alive) return;
 
@@ -55,14 +65,10 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
         bindFunctions?.(node);
         setRendered(true);
       })
-      .catch(() => {
-        if (alive) node.replaceChildren();
-      });
+      .catch(() => node.replaceChildren());
 
     return () => {
       alive = false;
-      node.replaceChildren();
-      setRendered(false);
     };
   }, [id, source]);
 
