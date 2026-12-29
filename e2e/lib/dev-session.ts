@@ -27,7 +27,7 @@ export const TEST_SESSION_PATH = "/api/auth/test-session";
 /** セッションの発行に成功したときに返る HTTP ステータス。 */
 export const TEST_SESSION_ISSUED_STATUS = 204;
 
-/** 画面を開くときの session。役割か、役割がまだ決まらない未登録の状態。 */
+/** 画面を開くときに作る session の指定。 */
 export type ScreenSession =
   | "unregistered" // sample:line
   | SessionRole;

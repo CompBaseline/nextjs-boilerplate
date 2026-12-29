@@ -67,7 +67,7 @@ export async function measureWithRetry(
  *
  * @param lhr - Lighthouse が返した結果。
  * @returns 中央値を求める前の 1 回分の LCP / CLS / TBT。
- * @throws 計測そのものが失敗していた場合、別の画面へ送られていた場合と、指標が欠けていた場合。
+ * @throws 計測そのものが失敗していた場合、開き終えた場所が分からないか別の画面だった場合と、指標が欠けていた場合。
  *
  * @remarks
  * `runtimeError` を持つ試行は、指標の値に関わらず失敗として扱います。

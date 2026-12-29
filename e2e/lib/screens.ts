@@ -42,7 +42,7 @@ export type Screen = {
   /** 実際に開く URL のパス。 */
   readonly path: string;
   /**
-   * 開く前に作る session の役割。
+   * 開く前に作る session。
    *
    * @remarks
    * 保護された経路は、session を持たずに開くとログインへ送られます。撮れるのはログイン画面で

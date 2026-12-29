@@ -173,7 +173,7 @@ make e2e-review BRANCH=<ブランチ> RUN=<run-id> E2E_ONLY=<画面名>,<画面�
 
 session の要る画面（`signedIn` を宣言した画面）は、session を持たずに開くとログインへ送られる。並ぶのは行き先を
 持たせた開発用 session の面の URL なので、一覧に出た役割を選ぶと、目当ての画面が開く。
-`unregistered` と出た画面は、登録の状態で「未登録」を選んでから発行する。 <!-- sample:line -->
+「未登録」を選ぶよう注記の出た画面は、登録の状態で「未登録」を選んでから発行する。 <!-- sample:line -->
 
 **作業ツリーは残る。**`node_modules` と本番ビルドを抱えたまま `tmp/review/` に溜まっていくので、
 片付けるときは **`make review-clean`**（story 単位の側で生やしたものも一緒に片付く）。ディレクトリを
@@ -235,6 +235,7 @@ make e2e-metadata   # 索引させる設定で build して起動し、公開面
 
 撮る側が待つ相手を知っている必要があるので、画面の宣言（[`lib/screens.ts`](lib/screens.ts)）へ
 `settled` として**中身にしか現れない要素**を書く。枠そのものを指しても意味がない。
+同じ URL で別の面が出うる画面にも書き、目当ての面にしか無い要素を指す。
 
 ```ts
 { route: "/<route>", name: "<画面名>", path: "/<開く URL>", settled: "<中身にしか現れない要素>" }

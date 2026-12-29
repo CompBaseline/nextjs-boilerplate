@@ -195,7 +195,7 @@ when done.
 Screens that need a session (screens that declare `signedIn`) redirect to login when opened without one. The URLs
 listed are those of the dev session surface with a destination attached, so choosing the role shown in the list
 lands you on the intended screen.
-For a screen marked `unregistered`, choose 「未登録」 as the registration state before issuing the session. <!-- sample:line -->
+For a screen whose note says to choose 「未登録」, choose it as the registration state before issuing the session. <!-- sample:line -->
 
 **The working tree remains.** They accumulate in `tmp/review/` with their `node_modules` and production
 builds, so clean up with **`make review-clean`** (which also cleans up those created by the story-level
@@ -265,6 +265,7 @@ cannot wait for it. Pictures from days it arrived and days it did not alternate 
 The capturing side has to know what to wait for, so the screen declaration
 ([`lib/screens.ts`](lib/screens.ts)) gets, as `settled`, **an element that appears only in the content**.
 Pointing at the frame itself is meaningless.
+A screen that can show a different surface at the same URL gets one too, pointing at an element only the intended surface has.
 
 ```ts
 { route: "/<route>", name: "<screen-name>", path: "/<URL to open>", settled: "<element that appears only in the content>" }

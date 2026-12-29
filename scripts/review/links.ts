@@ -37,8 +37,8 @@ export function storyLinks(baseURL: string, ids: readonly string[]): ReviewLink[
  * 画面の名前をアプリの URL へ変える。
  *
  * @remarks
- * 役割を要る画面は、直接開くとログインへ送られます。行き先を持たせた開発用 session の面を
- * 返すので、役割を選べばそのまま目的の画面へ着きます。
+ * session の要る画面は、直接開くとログインへ送られます。行き先を持たせた開発用 session の面を
+ * 返すので、注記のとおりに session を発行すれば、目的の画面へ着きます。
  *
  * 宣言に無い名前は落とさず、理由を添えて残します。落とすと、報告に出ていた画面が黙って
  * 一覧から消えます。
