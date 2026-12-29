@@ -7,6 +7,8 @@
 1. pnpm fix の後、ブランチ、HEAD、インデックス、未ステージ・未追跡ファイル、進行中の Git 操作、PR の状態を確認する。
 2. 保護ブランチと未完了の Git 操作では停止する。
 3. ステージ済み限定と dry-run を尊重する。
-4. 意図別の分割案を示し、承認後に明示パスだけをステージする。
-5. commitlint の接頭辞と日本語の件名を使い、`CLOSED_LOOP_CODEX=1 git commit` で、commit-msg フックを通して記録する。件名が弾かれたら件名を直す。`commitAt` は post-commit だけが打刻する。
-6. 各コミットと残差を確認し、push は $submit-pr に渡す。
+4. 意図別の分割案を示し、承認を得る。
+5. グループごとに対象パスを明示してステージし、commitlint が許可する接頭辞と日本語の件名を使う。
+6. Codex が変更に関与した場合は、コミットメッセージ末尾に空行を置き、トレーラー欄に `Co-authored-by: Codex <noreply@openai.com>` を加える。既存の共同著者を保持し、Codex のトレーラーは1回だけ記載する。
+7. `CLOSED_LOOP_CODEX=1 git commit` で commit-msg フックを通して記録する。件名が弾かれたら件名を直す。作成したコミットと残りの変更を確認する。`commitAt` は post-commit だけが打刻する。
+8. push は $submit-pr に渡す。
