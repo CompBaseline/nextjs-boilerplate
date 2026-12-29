@@ -162,7 +162,7 @@ export function MessageScroller({
 
       const nextAtEnd = isAtEdge(viewport);
 
-      // 上へ動いて末尾に着くのは、枠の拡大や内容の減少で位置が詰められたとき。追従は変えない。
+      // 枠の拡大や内容の減少で位置が詰められたときも、上へ動いて末尾に着く。追従は変えない。
       if (nextAtEnd !== scrolledUp) {
         followingRef.current = nextAtEnd;
       }
