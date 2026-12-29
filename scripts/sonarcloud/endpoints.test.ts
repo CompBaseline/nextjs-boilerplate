@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { ceTaskUrl, issuesSearchUrl, qualityGateUrl } from "./endpoints";
+import {
+  type AnalysisTarget,
+  analysisTarget,
+  ceTaskUrl,
+  issuesSearchUrl,
+  qualityGateUrl,
+} from "./endpoints";
 
 const SERVER = "https://sonarcloud.io";
+
+const PULL_REQUEST: AnalysisTarget = { by: "pullRequest", name: "42" };
 
 describe("ceTaskUrl", () => {
   // ----- 正常系 -----
@@ -44,29 +52,45 @@ describe("qualityGateUrl", () => {
   });
 });
 
+describe("analysisTarget", () => {
+  // ----- 正常系 -----
+  it("PR 番号があれば、branch の名前があっても PR の解析を指す", () => {
+    expect(analysisTarget("42", "42/merge")).toEqual({ by: "pullRequest", name: "42" });
+  });
+
+  it.each([undefined, ""])("PR 番号が %j なら branch の解析を指す", (pullRequest) => {
+    expect(analysisTarget(pullRequest, "production")).toEqual({ by: "branch", name: "production" });
+  });
+
+  // ----- 異常系 -----
+  it.each([undefined, ""])("PR 番号が無く、branch の名前が %j なら落とす", (branch) => {
+    expect(() => analysisTarget("", branch)).toThrow("neither a pull request nor a branch");
+  });
+});
+
 describe("issuesSearchUrl", () => {
   // ----- 正常系 -----
   it("PR 番号があれば PR の解析へ絞る", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", { pullRequest: "42" }, 1)).toBe(
+    expect(issuesSearchUrl(SERVER, "example_project", PULL_REQUEST, 1)).toBe(
       "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1&pullRequest=42",
     );
   });
 
   it("branch の解析なら、その branch へ絞る", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", { branch: "feature/a" }, 1)).toBe(
+    expect(issuesSearchUrl(SERVER, "example_project", { by: "branch", name: "feature/a" }, 1)).toBe(
       "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=1&branch=feature%2Fa",
     );
   });
 
   it("取るページを名指す", () => {
-    expect(issuesSearchUrl(SERVER, "example_project", { pullRequest: "42" }, 3)).toBe(
+    expect(issuesSearchUrl(SERVER, "example_project", PULL_REQUEST, 3)).toBe(
       "https://sonarcloud.io/api/issues/search?componentKeys=example_project&resolved=false&ps=500&p=3&pullRequest=42",
     );
   });
 
   // ----- 異常系 -----
   it("project key に含まれる記号を符号化する", () => {
-    expect(issuesSearchUrl(SERVER, "example&ps=1", { pullRequest: "42" }, 1)).toBe(
+    expect(issuesSearchUrl(SERVER, "example&ps=1", PULL_REQUEST, 1)).toBe(
       "https://sonarcloud.io/api/issues/search?componentKeys=example%26ps%3D1&resolved=false&ps=500&p=1&pullRequest=42",
     );
   });

@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { errorMessage } from "../lib/error-message.js";
 import { formatOutputLines } from "../lib/github-output.js";
 import { nextPollOutcome, type PollOutcome, readCeTask } from "./analysis.js";
-import { ceTaskUrl, issuesSearchUrl, qualityGateUrl } from "./endpoints.js";
+import { analysisTarget, ceTaskUrl, issuesSearchUrl, qualityGateUrl } from "./endpoints.js";
 import { issuePageCount, mergeIssuePages } from "./issue-pages.js";
 import { readGateStatus, renderFailingConditions } from "./quality-gate.js";
 import { toSarif } from "./sarif.js";
@@ -156,8 +156,7 @@ async function fetchIssues(): Promise<void> {
   const serverUrl = required("SERVER_URL");
   const projectKey = required("PROJECT_KEY");
   const token = required("SONAR_TOKEN");
-  const pullRequest = process.env["PR_NUMBER"] ?? "";
-  const target = pullRequest === "" ? { branch: required("BRANCH") } : { pullRequest };
+  const target = analysisTarget(process.env["PR_NUMBER"], process.env["BRANCH"]);
 
   const firstPage = await getJson(issuesSearchUrl(serverUrl, projectKey, target, 1), token);
   const restPages = await Promise.all(

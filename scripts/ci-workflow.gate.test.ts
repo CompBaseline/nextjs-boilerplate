@@ -1289,6 +1289,22 @@ describe("呼ばれた SonarQube Cloud", { skip: !("sonarcloud" in ci.jobs) }, (
     expect(code).toBe(expected);
   });
 
+  it("所見は、走査した PR か branch を指して取り、どちらでもない tag は走査の前に断る", () => {
+    const { steps } = job(called, "sonarcloud");
+    const fetching = steps.find(({ run }) => run?.endsWith("scripts/sonarcloud issues"));
+    const refusing = steps.findIndex(
+      ({ if: condition }) => condition === "github.ref_type == 'tag'",
+    );
+    const scanning = steps.findIndex(({ uses }) =>
+      uses?.startsWith("SonarSource/sonarqube-scan-action@"),
+    );
+
+    expect(fetching?.env?.["PR_NUMBER"]).toBe(`\${{ github.event.pull_request.number }}`);
+    expect(fetching?.env?.["BRANCH"]).toBe(`\${{ github.ref_name }}`);
+    expect(steps[refusing]?.run).toMatch(/\nexit 1\n$/);
+    expect(refusing).toBeLessThan(scanning);
+  });
+
   it("走査は token があるときだけ動き、報告は走査を待つ", () => {
     expect(job(called, "sonarcloud").if).toBe(
       `\${{ needs.preflight.outputs.configured == 'true' }}`,

@@ -200,6 +200,14 @@ jobs:
             keyserver.ubuntu.com
             *.keyserver.ubuntu.com
 
+      # An analysis belongs to a pull request or a branch. A tag names neither, so its findings could
+      # not be asked for by name afterwards.
+      - name: Refuse a tag
+        if: github.ref_type == 'tag'
+        run: |
+          echo '::error::SonarQube Cloud の解析は branch か PR に対して行います。tag ではなく branch を選んで実行してください。'
+          exit 1
+
       # Sonar attributes an issue to the commit that introduced it, which it can only do
       # with the history present. `fetch-depth: 0` is the vendor's documented requirement
       # for that, not a convenience.
