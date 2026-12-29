@@ -34,7 +34,7 @@ While open it holds one history entry, and **the back action closes only itself*
 
 As a client island it handles opening / closing, the focus trap and Escape; the feature passes the confirmation content, the Server Action and the result as children.
 
-**On close, focus returns to the element that invoked the dialog, with or without `AlertDialogTrigger`.** The rule, shared with `Dialog` and `Sheet`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
+**On close, focus returns to the element that invoked the dialog, with or without `AlertDialogTrigger`.** The rule, shared with `Dialog`, `Sheet` and `Drawer`, is owned by the layer README's [Surfaces Layered over the Content](../../../README.md#surfaces-layered-over-the-content).
 
 It does not own what is deleted, where to navigate after running, or what to show on failure. `AlertDialogAction` goes only as far as closing the dialog; running the operation itself is done by the caller's handler or a `form` submission.
 

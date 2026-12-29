@@ -67,7 +67,9 @@ and the check would return "no anomalies", so anything outside the supported not
 | `image: <image>:<tag>` / `FROM <image>:<tag>` / `uses: docker://<image>:<tag>` | Pinned |
 | A reference that already carries `@sha256:...` | Only the tag part is read; the digest is aligned to the lockfile value |
 | `FROM --platform=... <image>:<tag> AS <stage>` | Pinned. Only the reference is rewritten; `--platform` and `AS <stage>` must be preserved |
-| `FROM <stage>` / `FROM scratch` | A legitimate tagless reference that cannot be pinned. An exception for Dockerfiles only |
+| `FROM <stage>` / `FROM scratch` | A legitimate tagless reference that cannot be pinned, when an earlier line declares `<stage>`. An exception for Dockerfiles only |
+| `COPY --from=<image>` / `RUN --mount=...,from=<image>` | Error. Declare the image first with `FROM <image>:<tag> AS <stage>`, then name the stage: `--from=<stage>` |
+| A line with `<<` other than a plain `<<EOF`, `<<-EOF` or `<<'EOF'` (also when a quote or `\` comes before it on the line), or a leading `escape` directive | Error. It is rejected rather than interpreted, so that no reference is missed. Move the script into its own file and `COPY` it; remove the `escape` directive |
 | Quoted, flow mapping, or tagless | Error (reported as `<relative-path>:<line>`) |
 
 `apply` rewrites to `<image>:<tag>@sha256:...` while keeping the tag and the trailing comment.

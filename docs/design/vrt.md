@@ -82,7 +82,7 @@ sequenceDiagram
     gha->>gha: Build Storybook and capture every story
     gha->>main: Diff table to the PR / fail red
 
-    main->>gha: Completion of both comparisons starts baseline-retake
+    main->>gha: Completion of CI starts baseline-retake
     gha->>gha: Read the label → retake only the reported stories and screens
     gha->>store: Push the set
     store-->>gha: New sha
@@ -115,6 +115,8 @@ so one label covers both kinds in one retake. CI runs the two comparisons, so th
 Each report is read from the latest attempt of its comparison, so once a rerun passes, what an earlier attempt reported is not retaken.
 When a comparison leaves no report, or fails for a reason other than a picture, only the other kind is retaken and the comment says which of the two it was.
 If no E2E run exists for the commit, the comment reports that the screen images were left out.
+When the light checks passed and the CI run still does not say which comparisons it started, the retake fails
+instead of ending quietly, because no later event would start it again. A run cancelled before it started a comparison is the exception.
 
 **The gitlink is part of the tree.** The pointer is carried by merges just like code, so there is no
 synchronization work. A hotfix cut from `production` starts with both code and pointer in production's state,

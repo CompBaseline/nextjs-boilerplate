@@ -69,7 +69,9 @@ make images-pin-check     # 固定済みか検証する（書き換えなし。p
 | `image: <image>:<tag>` / `FROM <image>:<tag>` / `uses: docker://<image>:<tag>` | 固定対象 |
 | 既に `@sha256:...` が付いた参照 | tag の部分だけを読み、digest はロックファイルの値へ揃える |
 | `FROM --platform=... <image>:<tag> AS <stage>` | 固定対象。書き換わるのは参照だけで、`--platform` と `AS <stage>` は保たれるべきもの |
-| `FROM <stage>` / `FROM scratch` | 固定のしようが無い正当な tag なし参照。Dockerfile だけの例外 |
+| `FROM <stage>` / `FROM scratch` | 固定のしようが無い正当な tag なし参照。`<stage>` は前の行で宣言したものに限る。Dockerfile だけの例外 |
+| `COPY --from=<image>` / `RUN --mount=...,from=<image>` | error。先に `FROM <image>:<tag> AS <stage>` で宣言し、`--from=<stage>` のように段の名前で指す |
+| 単独の `<<EOF`、`<<-EOF`、`<<'EOF'` 以外で `<<` を含む行（同じ行の前に引用符か `\` があるものも含む）と、先頭の `escape` の宣言 | error。参照を見落とさないよう、読み解かずに落とす。スクリプトは別のファイルに分けて `COPY` し、`escape` の宣言は外す |
 | 引用符付き・flow mapping・tag なし | error（`<相対パス>:<行番号>` で報告） |
 
 `apply` は tag と行末コメントを保ったまま `<image>:<tag>@sha256:...` へ書き換える。

@@ -129,7 +129,7 @@
   "src/adapters/server/auth/development-session-resolver.ts": 3,
   "src/adapters/server/auth/resolver.test.ts": 3,
   "src/adapters/server/auth/resolver.ts": 2,
-  "src/adapters/server/auth/session.test.ts": 22,
+  "src/adapters/server/auth/session.test.ts": 24,
   "src/adapters/server/auth/session.ts": 41,
   "src/adapters/server/auth/test-session-record.test.ts": 5,
   "src/adapters/server/auth/test-session-record.ts": 9,

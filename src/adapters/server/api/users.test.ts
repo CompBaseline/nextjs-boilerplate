@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARSED_ENVIRONMENT } from "@/config/environment.fixture";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { toUserId } from "@/model/user/user";
-import { serveJson, serveStatus, serveWrite } from "../../../../vitest.setup.msw";
+import {
+  serveJson,
+  serveNoResponseOnce,
+  serveStatus,
+  serveWrite,
+} from "../../../../vitest.setup.msw";
 import { getUsersQueryPerPageMax } from "../../gen/api/endpoints.zod";
 
 const {
@@ -131,6 +136,20 @@ async function kindOf(run: () => Promise<unknown>): Promise<string | undefined> 
 
   return undefined;
 }
+
+/** 前のケースの失敗を数えていない client で送るよう、module を読み直す。 */
+async function loadWithFreshClient() {
+  vi.resetAllMocks();
+  vi.resetModules();
+  browserAttemptContext.mockResolvedValue(null);
+  getRegistrationAccessToken.mockResolvedValue("registration-token");
+
+  return import("./users");
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   getAccessToken.mockReset();
@@ -555,6 +574,35 @@ describe("registerUser", () => {
     serveStatus("post", USERS_URL, 409);
 
     expect(await kindOf(() => registerUser(profile, IDEMPOTENCY_KEY))).toBe(ErrorKind.CONFLICT);
+  });
+
+  it("成功の応答を読めなければ、結果の分からない失敗として投げる", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("<html>", { status: 201 }));
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const error = await registerUser(profile, IDEMPOTENCY_KEY).catch((thrown: unknown) => thrown);
+
+    expect(findAppError(error)?.kind).toBe(ErrorKind.INTERNAL);
+    expect(findAppError(error)?.cause).toStrictEqual(
+      new Error("応答を読めませんでした: /v1/users（201、SyntaxError）"),
+    );
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      USERS_URL,
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("応答の無い試行のあと、同じ冪等キーで自動で再送する", async () => {
+    const fresh = await loadWithFreshClient();
+    const answered = serveWrite("post", USERS_URL, wireUser);
+    const lost = serveNoResponseOnce("post", USERS_URL);
+
+    await fresh.registerUser(profile, IDEMPOTENCY_KEY);
+
+    expect(lost).toHaveLength(1);
+    expect(answered).toHaveLength(1);
+    expect(lost[0]?.headers.get("Idempotency-Key")).toBe(IDEMPOTENCY_KEY);
+    expect(answered[0]?.headers.get("Idempotency-Key")).toBe(IDEMPOTENCY_KEY);
   });
 });
 

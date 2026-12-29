@@ -1,19 +1,25 @@
 // @vitest-environment jsdom
 
 import { render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useOnVisible } from "./use-on-visible";
 
+const noop = () => undefined;
+
 let observed: Element[] = [];
 let disconnected = 0;
 let options: IntersectionObserverInit | undefined;
-let fire: (entries: { isIntersecting: boolean }[]) => void = () => undefined;
+let fire: (entries: { isIntersecting: boolean }[]) => void = noop;
+
+const fireVisible = () => fire([{ isIntersecting: true }]);
 
 beforeEach(() => {
   observed = [];
   disconnected = 0;
   options = undefined;
+  fire = noop;
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -34,8 +40,6 @@ beforeEach(() => {
   );
 });
 
-const noop = () => undefined;
-
 function Subject({ onVisible, enabled }: { onVisible: () => void; enabled?: boolean }) {
   const ref = useOnVisible(onVisible, { enabled, rootMargin: "400px" });
 
@@ -44,6 +48,24 @@ function Subject({ onVisible, enabled }: { onVisible: () => void; enabled?: bool
 
 function BareSubject({ onVisible }: { onVisible: () => void }) {
   const ref = useOnVisible(onVisible);
+
+  return <div data-testid="sentinel" ref={ref} />;
+}
+
+function CommitSubject({
+  onVisible,
+  onCommit,
+  enabled,
+}: {
+  onVisible: () => void;
+  onCommit: () => void;
+  enabled?: boolean;
+}) {
+  const ref = useOnVisible(onVisible, { enabled });
+
+  useLayoutEffect(() => {
+    onCommit();
+  }, [onCommit]);
 
   return <div data-testid="sentinel" ref={ref} />;
 }
@@ -73,13 +95,35 @@ describe("useOnVisible", () => {
     expect(onVisible).toHaveBeenCalledOnce();
   });
 
-  it("いちばん新しい処理を呼ぶ", () => {
+  it("まとめて届いた通知の 1 つでも見えていれば、1 回だけ知らせる", () => {
+    const onVisible = vi.fn();
+
+    render(<Subject onVisible={onVisible} />);
+    fire([{ isIntersecting: false }, { isIntersecting: true }]);
+
+    expect(onVisible).toHaveBeenCalledOnce();
+  });
+
+  it("処理が変わっても購読を張り直さず、いちばん新しい処理を呼ぶ", () => {
     const first = vi.fn();
     const second = vi.fn();
     const { rerender } = render(<Subject onVisible={first} />);
 
     rerender(<Subject onVisible={second} />);
     fire([{ isIntersecting: true }]);
+
+    expect(observed).toHaveLength(1);
+    expect(disconnected).toBe(0);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  it("描き直した直後に見えても、いちばん新しい処理を呼ぶ", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<CommitSubject onCommit={noop} onVisible={first} />);
+
+    rerender(<CommitSubject onCommit={fireVisible} onVisible={second} />);
 
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
@@ -93,6 +137,29 @@ describe("useOnVisible", () => {
     fire([{ isIntersecting: true }]);
 
     expect(onVisible).not.toHaveBeenCalled();
+  });
+
+  it("見張らない指定に変わった直後に見えても、知らせない", () => {
+    const onVisible = vi.fn();
+    const { rerender } = render(<CommitSubject onCommit={noop} onVisible={onVisible} />);
+    expect(observed).toHaveLength(1);
+
+    rerender(<CommitSubject enabled={false} onCommit={fireVisible} onVisible={onVisible} />);
+
+    expect(onVisible).not.toHaveBeenCalled();
+  });
+
+  it("見張らない指定に変わったら購読を解き、戻したら見張り直す", () => {
+    const onVisible = vi.fn();
+    const { rerender } = render(<Subject onVisible={onVisible} />);
+
+    rerender(<Subject enabled={false} onVisible={onVisible} />);
+    expect(disconnected).toBe(1);
+
+    rerender(<Subject onVisible={onVisible} />);
+    fire([{ isIntersecting: true }]);
+    expect(observed).toHaveLength(2);
+    expect(onVisible).toHaveBeenCalledOnce();
   });
 
   it("見張らない指定では購読を持たない", () => {

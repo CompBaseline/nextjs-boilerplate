@@ -4,12 +4,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
@@ -961,29 +962,49 @@ describe("呼ばれる側の workflow", () => {
   });
 
   it.each([
-    ["shard が落ちれば、比較を省いていても失敗", "failure", "vrt-gate: skip", "failure", "FAIL"],
+    ["shard が落ちれば、比較を省いていても失敗", "failure", ["skip"], "failure", "FAIL"],
+    ["比べる前に shard が落ちても、失敗", "failure", ["", "run"], "failure", "FAIL"],
+    [
+      "全部の shard が比べれば、違いが無いと書いて成功",
+      "success",
+      ["run", "run"],
+      "success",
+      "no visual change",
+    ],
     [
       "全部の shard が省けば、省いたと書いて成功",
       "success",
-      "vrt-gate: skip",
+      ["skip", "skip"],
       "success",
       "skipped",
     ],
     [
       "1 つでも比べていれば、違いが無いと書いて成功",
       "success",
-      "vrt-gate: skip\nvrt-gate: run",
+      ["run", "skip"],
       "success",
       "no visual change",
     ],
-  ])("vrt は、%sにする", (_name, shards, log, status, title) => {
+    [
+      "後の shard だけが比べていても、違いが無いと書いて成功",
+      "success",
+      ["skip", "run"],
+      "success",
+      "no visual change",
+    ],
+  ])("vrt は、%sにする", (_name, shards, gates, status, title) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
     const collecting = job(calledBy(job(ci, "vrt")), "vrt");
     const deciding = step("verdict", collecting);
     const output = join(room, "output");
-    mkdirSync(join(room, "tmp/vrt/logs"), { recursive: true });
-    writeFileSync(join(room, "tmp/vrt/logs/1.log"), `${log}\n`);
+    for (const kind of ["gates", "logs"]) {
+      mkdirSync(join(room, "tmp/vrt", kind), { recursive: true });
+    }
+    for (const [index, gate] of gates.entries()) {
+      writeFileSync(join(room, `tmp/vrt/gates/shard-${index + 1}`), `${gate}\n`);
+      writeFileSync(join(room, `tmp/vrt/logs/shard-${index + 1}.log`), `${index + 1} 台目\n`);
+    }
 
     const ended = spawnSync(
       "bash",
@@ -1002,12 +1023,154 @@ describe("呼ばれる側の workflow", () => {
     expect(ended.status).toBe(0);
     expect(readFileSync(output, "utf8")).toContain(`status=${status}\n`);
     expect(readFileSync(output, "utf8")).toMatch(new RegExp(`title=.*${title}`));
+    expect(readFileSync(join(room, "comment/vrt.log"), "utf8")).toBe(
+      gates.map((_gate, index) => `${index + 1} 台目\n`).join(""),
+    );
     expect(collecting.steps.at(-1)).toMatchObject({
       if: "steps.verdict.outputs.status == 'failure'",
       run: "exit 1",
     });
     expect(collecting.steps.at(-1)).not.toHaveProperty("continue-on-error");
     expect(collecting).not.toHaveProperty("continue-on-error");
+  });
+
+  it.each([
+    ["vrt-gate: skip", 0, "gate=skip\nstatus=success\n"],
+    ["vrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run", 1, "gate=run\nstatus=failure\n"],
+  ])("vrt の台は、「%s」と書いて %i で終わった比較を、判定と結論にする", (line, code, written) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-compare-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const comparing = step("vrt", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    writeFileSync(join(room, "make"), `#!/bin/sh\necho '準備'\necho '${line}'\nexit ${code}\n`, {
+      mode: 0o755,
+    });
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (comparing?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: `${room}:/usr/bin:/bin`,
+          SHARD: "2",
+          SHARDS: "4",
+          GITHUB_OUTPUT: join(room, "output"),
+        },
+      },
+    );
+
+    expect(ended.status).toBe(0);
+    expect(readFileSync(join(room, "output"), "utf8")).toBe(written);
+  });
+
+  it.each<{
+    status: string;
+    gate: string;
+    written: readonly string[];
+    handed: readonly string[];
+  }>([
+    {
+      status: "failure",
+      gate: "run",
+      written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
+      handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log", "results/story/diff.png"],
+    },
+    {
+      status: "success",
+      gate: "skip",
+      written: ["blob-report/report-2.zip", "tmp/vrt/results/story/diff.png"],
+      handed: ["blob/report-2.zip", "gates/shard-2", "logs/shard-2.log"],
+    },
+    { status: "", gate: "", written: [], handed: ["gates/shard-2", "logs/shard-2.log"] },
+  ])("vrt の台は、結論が「$status」なら $handed を渡す", ({ status, gate, written, handed }) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-shard-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const gathering = step("gather", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    for (const path of written) {
+      mkdirSync(dirname(join(room, path)), { recursive: true });
+      writeFileSync(join(room, path), path);
+    }
+    if (written.length > 0) writeFileSync(join(room, "full.log"), "最後の行\n");
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (gathering?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: "/usr/bin:/bin",
+          SHARD: "2",
+          STATUS: status,
+          GATE: gate,
+          HANDOVER: join(room, "handover"),
+        },
+      },
+    );
+    const files = readdirSync(join(room, "handover"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(join(room, "handover"), join(entry.parentPath, entry.name)));
+
+    expect(ended.status).toBe(0);
+    expect(files.toSorted()).toEqual(handed);
+    for (const [from, to] of [
+      ["blob-report/", "blob/"],
+      ["tmp/vrt/results/", "results/"],
+    ] as const) {
+      for (const file of files.filter((name) => name.startsWith(to))) {
+        expect(readFileSync(join(room, "handover", file), "utf8")).toBe(file.replace(to, from));
+      }
+    }
+    expect(readFileSync(join(room, "handover/logs/shard-2.log"), "utf8")).toBe(
+      written.length > 0 ? "最後の行\n" : "",
+    );
+    expect(readFileSync(join(room, "handover/gates/shard-2"), "utf8")).toBe(`${gate}\n`);
+  });
+
+  it("vrt の台は、通っても落ちても 1 つの成果物で渡し、集める job はそれを読む場所へ戻す", () => {
+    const vrt = calledBy(job(ci, "vrt"));
+    const shard = job(vrt, "vrt-shard");
+    const uploads = shard.steps.filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+    const collected = job(vrt, "vrt").steps.filter(({ with: given }) => given?.["pattern"]);
+
+    expect(uploads.map(({ with: given }) => given?.["name"])).toEqual([
+      `vrt-shard-\${{ matrix.shard }}`,
+      "vrt-verified",
+    ]);
+    expect(uploads.at(-1)?.with?.["retention-days"]).toBe(30);
+    expect(step("gather", shard)).toMatchObject({
+      if: "always()",
+      env: {
+        SHARD: `\${{ matrix.shard }}`,
+        STATUS: `\${{ steps.vrt.outputs.status }}`,
+        GATE: `\${{ steps.vrt.outputs.gate }}`,
+        HANDOVER: `\${{ runner.temp }}/vrt-shard`,
+      },
+    });
+    expect(uploads[0]).toMatchObject({
+      if: "always()",
+      with: { path: `\${{ runner.temp }}/vrt-shard/`, "if-no-files-found": "error" },
+    });
+    expect(collected.map(({ with: given }) => given)).toEqual([
+      { pattern: "vrt-shard-*", path: "tmp/vrt", "merge-multiple": true },
+    ]);
+  });
+
+  it("vrt は、報告を作れなくても、コメントの本文を渡してから赤で終わる", () => {
+    const { steps } = job(calledBy(job(ci, "vrt")), "vrt");
+    const report = steps.find(({ with: given }) => given?.["name"] === "vrt-report");
+    const handing = steps.findIndex(({ id }) => id === "handover");
+
+    expect(report?.with).toMatchObject({
+      path: "tmp/vrt/report.json",
+      "if-no-files-found": "warn",
+    });
+    expect(steps[handing]?.if).toBe("github.event_name == 'pull_request'");
+    expect(handing).toBeGreaterThan(steps.findIndex((entry) => entry === report));
+    expect(handing).toBeLessThan(steps.length - 1);
+    expect(steps.at(-1)?.run).toBe("exit 1");
   });
 
   it("どれも pull_request では起動せず、呼ばれて走る", () => {
@@ -1078,7 +1241,76 @@ describe("呼ばれた SonarQube Cloud", { skip: !("sonarcloud" in ci.jobs) }, (
     expect(scanning.outputs?.["report"]).toBe(
       `\${{ steps.upload.outcome == 'success' && steps.summarize.outcome == 'success' && format('sonarcloud-{0}', github.run_attempt) || '' }}`,
     );
-    expect(step("upload", scanning)?.if).toBe("always() && hashFiles('sonarcloud.sarif') != ''");
+    expect(step("upload", scanning)?.if).toBe(
+      `\${{ always() && (success() || hashFiles('sonarcloud.sarif') != '') }}`,
+    );
+  });
+
+  it("結果を GitHub へ渡す step は、どれも失敗を許さず、受け取る側は条件を付けずに動く", () => {
+    const sending = job(called, "sonarcloud-report");
+    const using = (action: string): Step | undefined =>
+      sending.steps.find(({ uses }) => uses?.startsWith(`${action}@`));
+    const handing = step("upload", job(called, "sonarcloud"));
+    const taking = using("actions/download-artifact");
+    const delivering = using("github/codeql-action/upload-sarif");
+
+    expect(handing?.uses).toMatch(/^actions\/upload-artifact@/);
+    for (const entry of [handing, taking, delivering]) {
+      expect(entry).toBeDefined();
+      expect(entry).not.toHaveProperty("continue-on-error");
+    }
+    expect(taking).not.toHaveProperty("if");
+    expect(delivering).not.toHaveProperty("if");
+    expect(sending).not.toHaveProperty("continue-on-error");
+  });
+
+  it("品質ゲートは、報告を渡せなくても、判定が空でも確かめる", () => {
+    const enforcing = job(called, "sonarcloud").steps.at(-1);
+
+    expect(enforcing?.env?.["GATE_STATUS"]).toBe(`\${{ steps.gate.outputs.status }}`);
+    expect(enforcing?.if).toBe(`\${{ !cancelled() && steps.gate.outcome == 'success' }}`);
+  });
+
+  it.each([
+    ["OK", 0],
+    ["ERROR", 1],
+    ["NONE", 1],
+    ["", 1],
+  ])("品質ゲートの判定が「%s」なら、終了コードは %i", (status, expected) => {
+    const enforcing = job(called, "sonarcloud").steps.at(-1);
+    const { status: code } = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-eo", "pipefail", "-c", enforcing?.run ?? "exit 99"],
+      {
+        env: { NODE_ENV: "test", PATH: "/usr/bin:/bin", GATE_STATUS: status, DASHBOARD_URL: "" },
+      },
+    );
+
+    expect(code).toBe(expected);
+  });
+
+  it("所見は、走査した PR か branch を指して取り、どちらでもない tag は走査の前に断る", () => {
+    const { steps } = job(called, "sonarcloud");
+    const fetching = steps.find(({ run }) => run?.endsWith("scripts/sonarcloud issues"));
+    const refusing = steps.findIndex(
+      ({ if: condition }) => condition === "github.ref_type == 'tag'",
+    );
+    const scanning = steps.findIndex(({ uses }) =>
+      uses?.startsWith("SonarSource/sonarqube-scan-action@"),
+    );
+
+    expect(fetching?.env?.["PR_NUMBER"]).toBe(`\${{ github.event.pull_request.number }}`);
+    expect(fetching?.env?.["BRANCH"]).toBe(`\${{ github.ref_name }}`);
+    expect(steps[refusing]?.run).toMatch(/\nexit 1\n$/);
+    expect(refusing).toBeLessThan(scanning);
+  });
+
+  it("走査は token があるときだけ動き、報告は走査を待つ", () => {
+    expect(job(called, "sonarcloud").if).toBe(
+      `\${{ needs.preflight.outputs.configured == 'true' }}`,
+    );
+    expect(job(called, "sonarcloud").needs).toBe("preflight");
+    expect(job(called, "sonarcloud-report").needs).toBe("sonarcloud");
   });
 
   it("未設定の案内だけをそのまま載せ、走査の結果は囲んで載せる", () => {

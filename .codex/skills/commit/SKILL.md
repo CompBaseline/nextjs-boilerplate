@@ -10,5 +10,6 @@ description: "Group local changes into scoped commits with Japanese subjects."
 3. Respect staged-only and dry-run scopes.
 4. Propose groups by intent and get approval.
 5. Stage explicit paths per group, use an allowed commitlint prefix and Japanese subject.
-6. Commit with `CLOSED_LOOP_CODEX=1 git commit`, through the commit-msg hook. If it rejects the subject, correct the subject. Then verify the resulting commits and remaining changes. Only post-commit records `commitAt`.
-7. Leave the push to $submit-pr.
+6. When Codex contributed to the change, include `Co-authored-by: Codex <noreply@openai.com>` in the commit message's final trailer block after a blank line. Keep existing co-authors and include the Codex trailer once.
+7. Commit with `CLOSED_LOOP_CODEX=1 git commit`, through the commit-msg hook. If it rejects the subject, correct the subject. Then verify the resulting commits and remaining changes. Only post-commit records `commitAt`.
+8. Leave the push to $submit-pr.

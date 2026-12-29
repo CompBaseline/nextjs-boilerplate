@@ -200,6 +200,14 @@ jobs:
             keyserver.ubuntu.com
             *.keyserver.ubuntu.com
 
+      # An analysis belongs to a pull request or a branch. A tag names neither, so its findings could
+      # not be asked for by name afterwards.
+      - name: Refuse a tag
+        if: github.ref_type == 'tag'
+        run: |
+          echo '::error::SonarQube Cloud の解析は branch か PR に対して行います。tag ではなく branch を選んで実行してください。'
+          exit 1
+
       # Sonar attributes an issue to the commit that introduced it, which it can only do
       # with the history present. `fetch-depth: 0` is the vendor's documented requirement
       # for that, not a convenience.
@@ -252,13 +260,15 @@ jobs:
         run: pnpm exec tsx scripts/sonarcloud gate
 
       # A pull-request analysis is stored against the PR rather than the branch, so the
-      # issues have to be requested the same way the scanner filed them.
+      # issues have to be requested the same way the scanner filed them. Without a pull request the
+      # branch is named: a request that names neither is answered for the main branch.
       - name: Fetch the issues
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SERVER_URL: ${{ steps.task.outputs.serverUrl }}
           PROJECT_KEY: ${{ steps.task.outputs.projectKey }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.ref_name }}
         run: pnpm exec tsx scripts/sonarcloud issues
 
       # The issue list becomes SARIF here. Sonar reports the component as
@@ -276,11 +286,11 @@ jobs:
         run: pnpm exec tsx scripts/sonarcloud summary
 
       # The report job below has no token and runs on its own runner, so it reads the result
-      # from here rather than from this runner's filesystem.
+      # from here rather than from this runner's filesystem. It is skipped only after a failure that
+      # left no SARIF: when everything above passed, a missing SARIF has to fail in the job below.
       - name: Upload the SonarCloud report
         id: upload
-        if: always() && hashFiles('sonarcloud.sarif') != ''
-        continue-on-error: true
+        if: ${{ always() && (success() || hashFiles('sonarcloud.sarif') != '') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sonarcloud-${{ github.run_attempt }}
@@ -294,7 +304,11 @@ jobs:
 
       # Last, so everything above has already reported. NONE fails alongside ERROR: it means
       # the project carries no gate, and a verdict nobody defined is not a pass.
+      #
+      # The condition reads whether the gate was read, not its value: an empty value has to reach the
+      # script and fail there, rather than skip this step and leave the job green.
       - name: Enforce the quality gate
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
         shell: bash
         env:
           GATE_STATUS: ${{ steps.gate.outputs.status }}
@@ -367,16 +381,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Neither step below is `continue-on-error`, for the reason `bearer.yaml` states: findings that
+      # did not reach code scanning would look the same as no findings.
       - name: Download the SonarCloud report
-        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ needs.sonarcloud.outputs.sarif }}
           path: reports
 
       - name: Upload the SonarCloud SARIF to code scanning
-        if: always() && hashFiles('reports/sonarcloud.sarif') != ''
-        continue-on-error: true
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: reports/sonarcloud.sarif

@@ -117,7 +117,7 @@ module ([0078](../docs/adr/0078-script-structure.md)). On top of that, these are
   [`lib/shard-completeness.ts`](lib/shard-completeness.ts), and the spelling that reads the shard count from a name is owned by
   the side that assigned the name — if the shared side memorised the spelling, it would go stale silently when the naming changed.
 - **Do not read the same file two ways.** Frontmatter, pins in `mise.toml`, workflow definitions, composite
-  action definitions, `git diff --numstat` and YAML block scalars each have several readers, so how to read them is owned in
+  action definitions, `git diff --numstat` and the values written under a YAML key each have several readers, so how to read them is owned in
   one place in `lib/`. With two ways of reading side by side, only one keeps up with the format, and only the check on the side that
   cannot keep up breaks silently.
 - **Things that follow different upstreams are split into separate modules.** The scan that follows TypeScript's lexical syntax

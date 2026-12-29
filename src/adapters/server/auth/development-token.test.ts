@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { findAppError } from "@/errors/app-error";
+import { resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { errorMetaFrom } from "@/errors/error-meta";
 
@@ -186,11 +187,35 @@ describe("issueDevelopmentAccessToken", () => {
     ).toBe(ErrorKind.INTERNAL);
   });
 
+  it("JSON でない応答でも、宛先と段を名指しした文言を表示用に残す", async () => {
+    stubFetch(new Response("<html>"));
+
+    const error = await issueDevelopmentAccessToken({ subject: "user-john-doe", issuer }).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(resolveErrorMeta(error)?.message).toBe(
+      `${issuer} が 主体を名指ししたトークンを取れませんでした。求めているのは ${REQUIRED_IDP} です。`,
+    );
+  });
+
   it("空のトークンも契約破れとして扱う", async () => {
     stubFetch(respond({ access_token: "" }));
 
     expect(
       await kindOf(() => issueDevelopmentAccessToken({ subject: "user-john-doe", issuer })),
     ).toBe(ErrorKind.INTERNAL);
+  });
+
+  it("トークンの要求が失敗しても送り直さず、冪等キーも載せない", async () => {
+    const fetchImpl = stubFetch(respond({ error: "unavailable" }, 503));
+
+    await expect(
+      issueDevelopmentAccessToken({ subject: "user-john-doe", issuer }),
+    ).rejects.toThrow();
+
+    const sent = fetchImpl.mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(sent).toHaveLength(1);
+    expect(new Headers(sent[0]?.[1]?.headers).get("Idempotency-Key")).toBeNull();
   });
 });
