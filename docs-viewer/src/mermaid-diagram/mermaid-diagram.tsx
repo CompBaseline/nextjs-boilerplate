@@ -20,29 +20,26 @@ export type MermaidDiagramProps = {
  *
  * 配色は面に合わせます。
  *
- * CI の `mermaid-lint` が構文を検証します。`mermaid.run` は渡した要素の中身を消してから描くため、器の外の
- * 要素に描かせ、描けたときだけ器の中身を差し替えます。失敗したときは原文が残ります。
+ * CI の `mermaid-lint` が構文を検証します。`mermaid.render` は渡した要素の中身を消してから描き、失敗すると
+ * 描きかけの図を残すため、原文とは別の要素に描かせ、描けるまで隠します。失敗したときは原文が残ります。
  */
 export function MermaidDiagram({ source }: MermaidDiagramProps) {
-  const container = useRef<HTMLDivElement>(null);
-  const [drawn, setDrawn] = useState<string | null>(null);
-  const rendered = drawn === source;
-  const id = useId();
+  const figure = useRef<HTMLDivElement>(null);
+  const [rendered, setRendered] = useState(false);
+  const id = `mermaid-${useId().replaceAll(":", "")}`;
 
   useEffect(() => {
-    const node = container.current;
+    const node = figure.current;
 
-    /* istanbul ignore next -- 器は同じ描画で必ず置かれるため、TS の絞り込みのためだけの分岐。 */
+    /* istanbul ignore next -- 図の置き場は同じ描画で必ず置かれるため、TS の絞り込みのためだけの分岐。 */
     if (node === null) return;
 
     let alive = true;
-    const stage = document.createElement("div");
-
-    stage.textContent = source;
-    stage.style.cssText = `position: absolute; visibility: hidden; width: ${node.clientWidth}px`;
 
     void import("mermaid")
       .then(async ({ default: mermaid }) => {
+        if (!alive) return;
+
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
@@ -50,35 +47,42 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
           theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
         });
 
-        document.body.append(stage);
-        await mermaid.run({ nodes: [stage] });
+        const { svg, bindFunctions } = await mermaid.render(id, source, node);
 
-        if (alive) {
-          node.replaceChildren(...stage.childNodes);
-          setDrawn(source);
-        }
+        if (!alive) return;
+
+        node.replaceChildren(...new DOMParser().parseFromString(svg, "text/html").body.childNodes);
+        bindFunctions?.(node);
+        setRendered(true);
       })
-      .catch(() => undefined)
-      .finally(() => stage.remove());
+      .catch(() => {
+        if (alive) node.replaceChildren();
+      });
 
     return () => {
       alive = false;
+      node.replaceChildren();
+      setRendered(false);
     };
-  }, [source]);
+  }, [id, source]);
 
   return (
     <div
-      className={
-        rendered
-          ? "my-4 flex justify-center overflow-x-auto"
-          : "my-4 overflow-x-auto whitespace-pre-wrap font-mono text-muted-foreground text-xs"
-      }
+      className="relative my-4 overflow-x-auto"
       data-slot="mermaid-diagram"
       data-state={rendered ? "rendered" : "source"}
-      id={`mermaid-${id.replaceAll(":", "")}`}
-      ref={container}
     >
-      {source}
+      {rendered ? null : (
+        <div className="whitespace-pre-wrap font-mono text-muted-foreground text-xs">{source}</div>
+      )}
+      <div
+        className={
+          rendered
+            ? "flex justify-center"
+            : "invisible absolute inset-x-0 top-0 h-0 overflow-hidden"
+        }
+        ref={figure}
+      />
     </div>
   );
 }

@@ -104,8 +104,8 @@ as follows.
   The container indicates its state with `data-state` (`source` / `rendered`).
 - **mermaid requires a browser.** It determines the diagram's actual size from text measurement, so it
   cannot render in an environment that imitates the DOM (`mermaid.parse` passes but `mermaid.render`
-  fails). Tests mock `mermaid` and check only that it was handed the source in an element outside the
-  container and asked to render, that the container's content is swapped only on success, and the state
+  fails). Tests mock `mermaid` and check only that it was handed the source and an element separate from
+  the one showing the source, that the diagram replaces the source only on success, and the state
   transitions.
 
 ## View state and routing

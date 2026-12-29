@@ -1,39 +1,61 @@
 // @vitest-environment jsdom
 
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { MermaidDiagram } from "./mermaid-diagram";
 
+type Drawing = { svg: string; bindFunctions?: (element: Element) => void };
+
 const initialize = vi.fn<(options: { theme: string }) => void>();
-const run = vi.fn<(options: { nodes: readonly Element[] }) => Promise<void>>();
+const draw = vi.fn<(id: string, source: string, stage: Element) => Promise<Drawing>>();
 
 vi.mock("mermaid", () => ({
-  default: { initialize: (o: never) => initialize(o), run: (o: never) => run(o) },
+  default: {
+    initialize: (options: never) => initialize(options),
+    render: (id: never, source: never, stage: never) => draw(id, source, stage),
+  },
 }));
 
 const SOURCE = "flowchart TD\n  A[入力] --> B[出力]";
+const NEXT = "flowchart TD\n  C[次] --> D[終わり]";
 
-async function draw({ nodes }: { nodes: readonly Element[] }): Promise<void> {
-  for (const node of nodes) {
-    const source = node.textContent;
+function drawn(source: string): Drawing {
+  const svg = document.createElement("svg");
 
-    node.innerHTML = "<svg></svg>";
-    await Promise.resolve();
-    node.firstElementChild?.setAttribute("aria-label", source);
-  }
+  svg.setAttribute("aria-label", source);
+
+  return { svg: svg.outerHTML };
 }
 
-async function fail({ nodes }: { nodes: readonly Element[] }): Promise<void> {
-  for (const node of nodes) node.innerHTML = "<svg><text>Syntax error</text></svg>";
-
-  await Promise.reject(new Error("描画できません"));
+function leaveDraft(stage: Element): void {
+  stage.innerHTML = "<div><svg></svg></div>";
 }
 
-function renderDiagram(): HTMLElement {
-  const { container } = render(<MermaidDiagram source={SOURCE} />);
+function pending(): { finish: (drawing: Drawing) => Promise<void>; fail: () => Promise<void> } {
+  const { promise, resolve, reject } = Promise.withResolvers<Drawing>();
+
+  draw.mockImplementationOnce((_id, _source, stage) => {
+    leaveDraft(stage);
+
+    return promise;
+  });
+
+  const settled = (settle: () => void): Promise<void> =>
+    act(async () => {
+      settle();
+      await Promise.allSettled([promise]);
+    });
+
+  return {
+    finish: (drawing) => settled(() => resolve(drawing)),
+    fail: () => settled(() => reject(new Error("描画できません"))),
+  };
+}
+
+function diagramIn(container: HTMLElement): HTMLElement {
   const diagram = container.querySelector<HTMLElement>('[data-slot="mermaid-diagram"]');
 
   if (diagram === null) {
@@ -43,49 +65,84 @@ function renderDiagram(): HTMLElement {
   return diagram;
 }
 
+function expectSource(diagram: HTMLElement, source: string): void {
+  expect(diagram).toHaveAttribute("data-state", "source");
+  expect(diagram.firstElementChild?.textContent).toBe(source);
+  expect(diagram.firstElementChild).toHaveClass("whitespace-pre-wrap");
+}
+
+function expectDrawn(diagram: HTMLElement, source: string): void {
+  expect(diagram).toHaveAttribute("data-state", "rendered");
+  expect(diagram.textContent).toBe("");
+  expect(diagram.querySelectorAll("svg")).toHaveLength(1);
+  expect(diagram.querySelector("svg")).toHaveAttribute("aria-label", source);
+}
+
 describe("MermaidDiagram", () => {
   beforeEach(() => {
     initialize.mockClear();
-    run.mockClear();
-    run.mockImplementation(draw);
+    draw.mockReset();
+    draw.mockImplementation((_id, source, stage) => {
+      leaveDraft(stage);
+
+      return Promise.resolve(drawn(source));
+    });
     vi.unstubAllGlobals();
   });
 
-  it("描き終わるまで原文を見せる", () => {
-    run.mockReturnValue(new Promise(() => undefined));
+  it("描き終わるまで、描きかけの図を隠して原文を見せる", async () => {
+    pending();
 
-    const diagram = renderDiagram();
+    const diagram = diagramIn(render(<MermaidDiagram source={SOURCE} />).container);
 
-    expect(diagram).toHaveAttribute("data-state", "source");
-    expect(diagram).toHaveTextContent("A[入力] --> B[出力]");
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+
+    expectSource(diagram, SOURCE);
+    expect(diagram.lastElementChild).toHaveClass("invisible");
   });
 
-  it("原文を入れた要素を、器の外で mermaid へ渡して描かせる", async () => {
-    const handed: { source: string | null; connected: boolean; inside: boolean }[] = [];
+  it("原文とは別の要素を渡し、原文どおりに描かせる", async () => {
+    const diagram = diagramIn(render(<MermaidDiagram source={SOURCE} />).container);
 
-    run.mockImplementation(async (options) => {
-      const [node] = options.nodes;
+    await waitFor(() => expectDrawn(diagram, SOURCE));
 
-      handed.push({
-        source: node?.textContent ?? null,
-        connected: node?.isConnected ?? false,
-        inside: node?.closest('[data-slot="mermaid-diagram"]') !== null,
-      });
-      await draw(options);
-    });
-
-    renderDiagram();
-
-    await waitFor(() =>
-      expect(handed).toEqual([{ source: SOURCE, connected: true, inside: false }]),
+    expect(draw).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^mermaid-[\w-]+$/),
+      SOURCE,
+      diagram.lastElementChild,
     );
     expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it("並んだ図に、それぞれ違う id を渡す", async () => {
+    render(
+      <>
+        <MermaidDiagram source={SOURCE} />
+        <MermaidDiagram source={SOURCE} />
+      </>,
+    );
+
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+
+    expect(new Set(draw.mock.calls.map(([id]) => id)).size).toBe(2);
+  });
+
+  it("図に付ける操作を、置いた図へつなぐ", async () => {
+    const bindFunctions = vi.fn<(element: Element) => void>();
+
+    draw.mockResolvedValue({ ...drawn(SOURCE), bindFunctions });
+
+    const diagram = diagramIn(render(<MermaidDiagram source={SOURCE} />).container);
+
+    await waitFor(() => expectDrawn(diagram, SOURCE));
+
+    expect(bindFunctions).toHaveBeenCalledExactlyOnceWith(diagram.lastElementChild);
   });
 
   it("暗い面では暗い配色を選ぶ", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("dark") }));
 
-    renderDiagram();
+    render(<MermaidDiagram source={SOURCE} />);
 
     await waitFor(() => expect(initialize).toHaveBeenCalledTimes(1));
 
@@ -95,49 +152,81 @@ describe("MermaidDiagram", () => {
   it("明るい面では明るい配色を選ぶ", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
 
-    renderDiagram();
+    render(<MermaidDiagram source={SOURCE} />);
 
     await waitFor(() => expect(initialize).toHaveBeenCalledTimes(1));
 
     expect(initialize.mock.calls[0]?.[0]?.theme).toBe("default");
   });
 
-  it("描き終わったら、原文を図に差し替えて状態で示す", async () => {
-    const diagram = renderDiagram();
+  it("描けなかった場合は、描きかけの図を消して原文を残す", async () => {
+    const drawing = pending();
+    const diagram = diagramIn(render(<MermaidDiagram source={SOURCE} />).container);
 
-    await waitFor(() => expect(diagram).toHaveAttribute("data-state", "rendered"));
+    await waitFor(() => expect(diagram.querySelector("svg")).toBeInTheDocument());
+    await drawing.fail();
+    await waitFor(() => expect(diagram.querySelector("svg")).not.toBeInTheDocument());
 
-    expect(diagram.innerHTML).toBe(`<svg aria-label="${SOURCE.replace(">", "&gt;")}"></svg>`);
-    expect(document.querySelectorAll("svg")).toHaveLength(1);
+    expectSource(diagram, SOURCE);
   });
 
-  it("描画が 2 度走っても、図は 1 つだけ残る", async () => {
+  it("effect が 2 度走っても、1 度だけ描かせる", async () => {
     const { container } = render(<MermaidDiagram source={SOURCE} />, { wrapper: StrictMode });
 
-    await waitFor(() =>
-      expect(container.querySelector('[data-slot="mermaid-diagram"]')).toHaveAttribute(
-        "data-state",
-        "rendered",
-      ),
-    );
+    await waitFor(() => expectDrawn(diagramIn(container), SOURCE));
 
-    expect(run).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(document.querySelectorAll("svg")).toHaveLength(1));
+    expect(draw).toHaveBeenCalledTimes(1);
   });
 
-  it("原文が変わったら、新しい原文で描き直す", async () => {
-    const next = "flowchart TD\n  C[次] --> D[終わり]";
+  it("描いた原文へ戻っても、次に描けるまで原文を見せる", async () => {
     const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
-    const diagram = container.querySelector('[data-slot="mermaid-diagram"]');
+    const diagram = diagramIn(container);
 
-    await waitFor(() => expect(diagram).toHaveAttribute("data-state", "rendered"));
+    await waitFor(() => expectDrawn(diagram, SOURCE));
 
-    rerender(<MermaidDiagram source={next} />);
+    draw.mockRejectedValue(new Error("描画できません"));
+    rerender(<MermaidDiagram source={NEXT} />);
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+    expectSource(diagram, NEXT);
 
-    expect(diagram).toHaveAttribute("data-state", "source");
-    expect(diagram?.textContent).toBe(next);
-    await waitFor(() => expect(diagram).toHaveAttribute("data-state", "rendered"));
-    expect(diagram?.querySelector("svg")).toHaveAttribute("aria-label", next);
+    rerender(<MermaidDiagram source={SOURCE} />);
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(3));
+    expectSource(diagram, SOURCE);
+    expect(diagram.querySelector("svg")).not.toBeInTheDocument();
+  });
+
+  it("描いている間に原文が変わったら、前の原文の結果を使わない", async () => {
+    const first = pending();
+    const second = pending();
+    const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
+    const diagram = diagramIn(container);
+
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+    rerender(<MermaidDiagram source={NEXT} />);
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+
+    await first.finish(drawn(SOURCE));
+    expectSource(diagram, NEXT);
+
+    await second.finish(drawn(NEXT));
+    await waitFor(() => expectDrawn(diagram, NEXT));
+  });
+
+  it("描いている間に原文が変わったら、前の原文の失敗で次の図を消さない", async () => {
+    const first = pending();
+    const second = pending();
+    const { container, rerender } = render(<MermaidDiagram source={SOURCE} />);
+    const diagram = diagramIn(container);
+
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+    rerender(<MermaidDiagram source={NEXT} />);
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+
+    await second.finish(drawn(NEXT));
+    await waitFor(() => expectDrawn(diagram, NEXT));
+
+    await first.fail();
+    expectDrawn(diagram, NEXT);
   });
 
   it("a11y 自動検査に違反しない", async () => {
@@ -146,17 +235,5 @@ describe("MermaidDiagram", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
-  });
-
-  it("描けなかった場合は原文を残し、描きかけの図を残さない", async () => {
-    run.mockImplementation(fail);
-
-    const diagram = renderDiagram();
-
-    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector("svg")).not.toBeInTheDocument());
-
-    expect(diagram).toHaveAttribute("data-state", "source");
-    expect(diagram.textContent).toBe(SOURCE);
   });
 });
