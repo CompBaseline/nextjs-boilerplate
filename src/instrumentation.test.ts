@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LogLevel } from "./logging/logger";
 
+const listen = vi.fn();
+const configureRenderSpans = vi.fn();
+
 type BootSettings = Readonly<{
   mode?: "live" | "mock";
   tracesEnabled?: boolean;
@@ -18,12 +21,9 @@ async function loadRegister({
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
   const bootstrapConfig = vi.fn(async () => {});
   const getApiConfig = vi.fn(() => ({ baseUrl: "https://api.example.test", mode }));
-  const listen = vi.fn();
-  const configureRenderSpans = vi.fn();
   const runRenderSpan = vi.fn();
   vi.doMock("./config/bootstrap.server", () => ({ bootstrapConfig }));
   vi.doMock("./config/api/api.server", () => ({ getApiConfig }));
-  vi.doMock("../mocks/node", () => ({ mockServer: { listen } }));
   vi.doMock("./config/observability/observability.server", () => ({
     getObservabilityConfig: () => ({
       serviceName: "Boilerplate Web",
@@ -36,7 +36,6 @@ async function loadRegister({
     }),
   }));
   vi.doMock("./observability/initialize.server", () => ({ initializeObservability: vi.fn() }));
-  vi.doMock("./observability/render-span", () => ({ configureRenderSpans }));
   vi.doMock("./observability/render-span-runner.server", () => ({ runRenderSpan }));
   vi.doMock("./logging/logging.server", () => ({
     getLogger: vi.fn(),
@@ -48,7 +47,7 @@ async function loadRegister({
   }));
   const { register } = await import("./instrumentation");
 
-  return { register, bootstrapConfig, getApiConfig, listen, configureRenderSpans, runRenderSpan };
+  return { register, bootstrapConfig, getApiConfig, runRenderSpan };
 }
 
 const RENDER_SPAN_RANGES = [
@@ -62,8 +61,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.unstubAllEnvs();
   // どちらもプロセス全体へ残る副作用を持つので、見ないケースでも本物を動かさない。
-  vi.doMock("../mocks/node", () => ({ mockServer: { listen: vi.fn() } }));
-  vi.doMock("./observability/render-span", () => ({ configureRenderSpans: vi.fn() }));
+  vi.doMock("../mocks/node", () => ({ mockServer: { listen } }));
+  vi.doMock("./observability/render-span", () => ({ configureRenderSpans }));
 });
 
 afterEach(() => {
@@ -253,7 +252,7 @@ describe("register", () => {
   });
 
   it("mock モードでは API の interception を立てる", async () => {
-    const { register, listen } = await loadRegister({ mode: "mock" });
+    const { register } = await loadRegister({ mode: "mock" });
 
     await register();
 
@@ -261,7 +260,7 @@ describe("register", () => {
   });
 
   it("live モードでは API の interception を立てない", async () => {
-    const { register, getApiConfig, listen } = await loadRegister({ mode: "live" });
+    const { register, getApiConfig } = await loadRegister({ mode: "live" });
     const { mockServer } = await import("../mocks/node");
 
     await register();
@@ -281,11 +280,13 @@ describe("register", () => {
     });
     await import("./config/api/api.server");
 
-    const started = register();
+    const finished = vi.fn();
+    const started = register().then(finished);
     try {
       await Promise.race([reached.promise, started]);
       await vi.dynamicImportSettled();
       expect(getApiConfig).not.toHaveBeenCalled();
+      expect(finished).not.toHaveBeenCalled();
     } finally {
       validated.resolve();
       await started;
@@ -297,7 +298,7 @@ describe("register", () => {
   it.each(RENDER_SPAN_RANGES)(
     "trace が有効で描画 span の範囲が $range なら、その範囲を渡す",
     async ({ screens, parts }) => {
-      const { register, configureRenderSpans, runRenderSpan } = await loadRegister({
+      const { register, runRenderSpan } = await loadRegister({
         tracesEnabled: true,
         renderScreenSpansEnabled: screens,
         renderPartSpansEnabled: parts,
@@ -316,7 +317,7 @@ describe("register", () => {
   it.each(RENDER_SPAN_RANGES)(
     "trace が無効なら、描画 span の範囲が $range でもすべて無効にする",
     async ({ screens, parts }) => {
-      const { register, configureRenderSpans, runRenderSpan } = await loadRegister({
+      const { register, runRenderSpan } = await loadRegister({
         tracesEnabled: false,
         renderScreenSpansEnabled: screens,
         renderPartSpansEnabled: parts,
