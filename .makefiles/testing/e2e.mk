@@ -182,14 +182,15 @@ e2e-run: e2e-build
 	stop_servers() { \
 		status=$$?; \
 		trap '' INT TERM; \
+		status=$${interrupted:-$$status}; \
 		kill $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
 		for _ in $$(seq 1 $(E2E_STOP_TIMEOUT)); do \
 			alive || break; \
 			sleep 1; \
 		done; \
 		if alive; then \
-			echo "⚠️ サーバが $(E2E_STOP_TIMEOUT) 秒で止まらなかったので、強制終了しました。" >&2; \
 			kill -KILL $$server_pid $$partner_pid $$api_pid 2>/dev/null || true; \
+			echo "⚠️ サーバが $(E2E_STOP_TIMEOUT) 秒で止まらなかったので、強制終了しました。" >&2 || true; \
 		fi; \
 		wait; \
 		exit $$status; \
@@ -198,6 +199,7 @@ e2e-run: e2e-build
 	trap stop_servers EXIT; \
 	trap 'interrupted=130' INT; \
 	trap 'interrupted=143' TERM; \
+	trap ':' PIPE; \
 	if [ -n "$(E2E_API_PORT)" ]; then \
 		$(E2E_API_COMMAND) > tmp/e2e/api.log 2>&1 & \
 		api_pid=$$!; \
@@ -206,11 +208,9 @@ e2e-run: e2e-build
 	server_pid=$$!; \
 	node --import tsx scripts/e2e/index.ts serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
 	partner_pid=$$!; \
-	trap 'exit 130' INT; \
-	trap 'exit 143' TERM; \
-	if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 	booted=0; \
 	for _ in $$(seq 1 $(E2E_BOOT_TIMEOUT)); do \
+		if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 		if ! kill -0 $$server_pid 2>/dev/null; then \
 			cat tmp/e2e/server.log; \
 			echo "❌ アプリが応答を返す前に終了しました。"; exit 1; \
@@ -230,6 +230,7 @@ e2e-run: e2e-build
 	if [ "$$BASELINE_RETAKE" = "1" ] && [ -z "$$E2E_ONLY$$E2E_ARGS" ]; then \
 		pnpm exec tsx scripts/e2e clear-screens; \
 	fi; \
+	if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 	$(E2E_COMMAND)
 
 e2e: E2E_UPDATE :=
