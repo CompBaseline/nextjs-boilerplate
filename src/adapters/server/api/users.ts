@@ -263,7 +263,8 @@ export async function updateMyProfile(
  * 利用者から見た結果は変わりません。IdP に session が残ったことは運用が拾えるよう記録します。
  *
  * @param viewer - 画面を開いた人
- * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、引けなかったとき null
+ * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、その origin を設定で許していないとき、
+ * 引けなかったとき null
  */
 export async function withdrawMe(viewer: ScreenViewer): Promise<string | null> {
   const generation = (await browserAttemptContext())?.generation;

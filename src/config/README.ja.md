@@ -240,7 +240,7 @@ metadata と `robots.txt` は build 時に読まれるため、配信物は環�
 `security-headers/security-headers.ts` はヘッダーの**内容**の根拠を持ちません（[0055](../../docs/adr/0055-csp-security-headers.ja.md)）。
 ここが持つのは組み立ての形です。
 
-- **入力は検証済みの ENV の生値と配信の条件**（https か / 開発サーバーか）で、`next.config.ts` が
+- **入力は検証済みの ENV の値、そこから組み立てた IdP の origin（`toIdpOrigins()`）、配信の条件**（https か / 開発サーバーか）で、`next.config.ts` が
   `getEnvironment()` から渡す。ENV 由来の origin をここへ直接書くと、環境変数と設定の 2 か所が
   別々に動く。
 - **値の意味づけは 1 か所で行う。** 「空は読み込まない」を呼び出し側で真偽値へ潰さず、コンテナー ID を
