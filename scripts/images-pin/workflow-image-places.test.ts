@@ -47,9 +47,13 @@ describe("WORKFLOW_IMAGE_QUERY", () => {
     [
       "runs の image の、イメージでない値",
       "runs: { image: Dockerfile }",
-      "docker://<image>:<tag> の形で",
+      "image: docker://<image>:<tag> を 1 行で",
     ],
-    ["runs の image の、文字列でない値", "runs: { image: 1 }", "docker://<image>:<tag> の形で"],
+    [
+      "runs の image の、文字列でない値",
+      "runs: { image: 1 }",
+      "image: docker://<image>:<tag> を 1 行で",
+    ],
   ])("%s を、直し方を添えて落とす", (_, source, advice) => {
     expect(yamlValues(source, WORKFLOW_IMAGE_QUERY)).toMatchObject([
       { advice: expect.stringContaining(advice), value: undefined },

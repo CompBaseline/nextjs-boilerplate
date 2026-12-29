@@ -19,7 +19,7 @@ const SERVICES_ADVICE =
   "services は、<名前>: の下に image: <image>:<tag> を 1 行で書いてください。式と、イメージを直に書く形は使えません";
 
 const ACTION_IMAGE_ADVICE =
-  "runs の image は、docker://<image>:<tag> の形で書いてください。Dockerfile のパスは使えません";
+  "runs の image は、runs: の下に image: docker://<image>:<tag> を 1 行で書いてください。Dockerfile のパスは使えません";
 
 const CONTAINER = { env: null, image: referenceIn(JOB_IMAGE_NOTATION) } as const;
 
