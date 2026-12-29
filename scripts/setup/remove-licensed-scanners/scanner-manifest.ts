@@ -225,6 +225,18 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         fragment: "vrt, e2e, dast, sonarcloud,",
         replacement: "vrt, e2e, dast,",
       },
+      {
+        file: ".github/workflows/README.md",
+        fragment:
+          "`sonarcloud` fails too when its findings do not reach code scanning, because a passing quality gate does not mean there are no findings. ",
+        replacement: "",
+      },
+      {
+        file: ".github/workflows/README.ja.md",
+        fragment:
+          "`sonarcloud` も、所見が code scanning へ届かなければ落ちる。quality gate が通っても、所見が無いとは限らないためである。",
+        replacement: "",
+      },
     ],
     docSections: [
       { file: "docs/get-started/setup-repository.md", heading: "### Keeping Them" },
