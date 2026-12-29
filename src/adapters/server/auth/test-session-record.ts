@@ -1,6 +1,5 @@
 import "server-only";
 
-import { getApiConfig } from "@/config/api/api.server"; // sample:line
 import type { SessionRole } from "@/model/session";
 
 import { createRandomToken } from "./random-token"; // sample:line
@@ -65,11 +64,7 @@ export function toDevelopmentSessionRecord(
 ): AuthorizationRecord {
   const record = toTestSessionRecord(spec);
   // sample:replace-begin
-  if (
-    spec.registration === undefined ||
-    spec.accessToken !== undefined ||
-    getApiConfig().mode !== "mock"
-  ) {
+  if (spec.registration === undefined || spec.accessToken !== undefined) {
     return record;
   }
   return {
