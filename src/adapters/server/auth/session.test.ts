@@ -13,6 +13,7 @@ import {
   getAuthRedirectOrigin,
   getRegistrationAccessToken,
   identifyPerson,
+  identifyRegistrant,
   matchesLocalAuthOrigin,
   ownedSignInEnabled,
   prepareBrowserAttempt,
@@ -344,6 +345,67 @@ describe("identifyPerson", () => {
     signInAs({ idToken });
 
     expect(await identifyPerson()).toEqual({ kind: "unidentified" });
+  });
+});
+
+describe("identifyRegistrant", () => {
+  const issued = (issuer: string) => ({
+    idToken: new UnsecuredJWT({}).setIssuer(issuer).encode(),
+  });
+  const register = async (over: object) => {
+    prepareRegistration();
+    const registering = await resolver.restore("sealed");
+    resolver.restore.mockResolvedValue({ ...registering, ...over });
+
+    return registering;
+  };
+
+  // ----- 正常系 -----
+  it("登録の途中の人を、登録を終えた後と同じ照合値で表す", async () => {
+    await register(issued("https://idp.example.test"));
+
+    const registrant = await identifyRegistrant();
+
+    expect(registrant).toMatchObject({ kind: "identified" });
+    expect(await identifyPerson()).toEqual({ kind: "signed-out" });
+    resolver.restore.mockResolvedValue({ ...record, ...issued("https://idp.example.test") });
+    expect(await identifyPerson()).toEqual(registrant);
+  });
+
+  it("試行が替わっても、同じ人なら同じ照合値にする", async () => {
+    const registering = await register(issued("https://idp.example.test"));
+    const first = await identifyRegistrant();
+    resolver.restore.mockResolvedValue({
+      ...registering,
+      ...issued("https://idp.example.test"),
+      session: { ...registering.session, attempt: "attempt-2" },
+    });
+
+    expect(await identifyRegistrant()).toEqual(first);
+  });
+
+  it("発行者が違えば、別の照合値にする", async () => {
+    await register(issued("https://a.example.test"));
+    const first = await identifyRegistrant();
+    await register(issued("https://b.example.test"));
+
+    expect(await identifyRegistrant()).not.toEqual(first);
+  });
+
+  // ----- 異常系 -----
+  it("通常のログインと、ログインしていない状態は signed-out にする", async () => {
+    resolver.restore.mockResolvedValue({ ...record, ...issued("https://idp.example.test") });
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    expect(await identifyRegistrant()).toEqual({ kind: "signed-out" });
+
+    resolver.restore.mockResolvedValue(null);
+    expect(await identifyRegistrant()).toEqual({ kind: "signed-out" });
+  });
+
+  it("発行者を読めなければ、誰かを言い切らない", async () => {
+    await register({ idToken: "unreadable" });
+
+    expect(await identifyRegistrant()).toEqual({ kind: "unidentified" });
   });
 });
 
