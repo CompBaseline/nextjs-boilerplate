@@ -131,8 +131,27 @@ describe.skipIf(!existsSync(AGENT_SETTINGS))("full-verify の run.sh", () => {
 
     expect(units()).toEqual([
       ["packages_a", "packages/a"],
-      ['packages_日本語_"b"', 'packages/日本語 "b"'],
+      [expect.stringMatching(/^packages_日本語_"b"-\d+$/), 'packages/日本語 "b"'],
     ]);
+  });
+
+  it("「_」と空白と区切りだけが違うパスに、別々の id を付ける", () => {
+    const { units } = project(["package.json", "src/a_b/a.ts", "src/a b/a.ts"]);
+
+    expect(new Set(units().map(([id]) => id)).size).toBe(2);
+  });
+
+  it("違うパスの id が重なったら、検証を始めずに終了コード 2 で終わる", () => {
+    const { command, run } = project(["package.json", "src/a_b/a.ts", "src/a b/a.ts"]);
+
+    command("cksum", "echo 1 1");
+
+    const { status, stderr } = run("--detect-only");
+
+    expect({ status, stderr }).toEqual({
+      status: 2,
+      stderr: expect.stringContaining("src_a_b-1"),
+    });
   });
 
   it("分ける先が無ければ、ルートを root という id の 1 単位にする", () => {

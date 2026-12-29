@@ -360,11 +360,15 @@ fi
 : > "$STRUCT/modules.txt"
 mod_id() { # $1=path(file or dir) -> 安全な id
   local rel="${1#"$REPO_ROOT"}"; rel="${rel#/}"
-  echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#root#'
+  local id; id="$(echo "$rel" | sed 's#[/ ]#_#g; s#^_*##; s#__*#_#g' | sed 's#^$#root#')"
+  case "$rel" in *_*|*" "*) id="$id-$(printf '%s' "$rel" | cksum | cut -d ' ' -f 1)" ;; esac
+  echo "$id"
 }
 for d in "${MODULES[@]}"; do
   printf '%s\t%s\n' "$(mod_id "$d")" "${d#"$REPO_ROOT"/}" >> "$STRUCT/modules.txt"
 done
+same_id="$(sort -u "$STRUCT/modules.txt" | cut -f1 | sort | uniq -d)"
+[ -z "$same_id" ] || { echo "違うパスの ID が重なった。どちらかの名前を変えること: $same_id" >&2; exit 2; }
 log "粒度=$GRANULARITY  ユニット数=${#MODULES[@]}  (include_tests=$INCLUDE_TESTS)"
 
 # =============================================================================
