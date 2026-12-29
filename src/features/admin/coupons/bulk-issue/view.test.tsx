@@ -559,7 +559,9 @@ describe("BulkIssueView", () => {
     expect(await within(dialog).findByText("人数が上限を超えました")).toBeVisible();
 
     await send(dialog);
+    await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
     move();
+    expect(dialog).toBeInTheDocument();
     await act(async () =>
       waiting.resolve(
         failedActionState({ formError: "期限を過ぎています", kind: ErrorKind.CONFLICT }),

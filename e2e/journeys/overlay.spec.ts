@@ -92,7 +92,7 @@ async function untilRouterWrites(page: Page, trigger: () => Promise<void>): Prom
         (original: typeof pushState): typeof pushState =>
         (state, ...rest) => {
           original.call(window.history, state, ...rest);
-          // ルーターが書く state には、面の名札が無い。
+          // 描き直しでは、ルーターが state を作り直すので、面の名札が消える。
           if (state?.["__NA"] === true && state.overlayHistory === undefined) {
             Object.assign(window.history, { pushState, replaceState });
             resolve();
@@ -161,6 +161,34 @@ async function openAndCloseMenu(page: Page): Promise<void> {
  */
 function stepOf(page: Page): Promise<number | null> {
   return page.evaluate(() => window.history.state?.overlayHistory?.step ?? null);
+}
+
+/**
+ * 商品の一覧が URL に残した、読み足した件数を読む。
+ *
+ * @param page - ページ
+ * @returns 件数。残していなければ 0
+ */
+function loadedCount(page: Page): number {
+  return Number(new URL(page.url()).searchParams.get("first"));
+}
+
+/**
+ * 商品の一覧を読み足し、先頭へ戻る。
+ *
+ * @param page - ページ
+ * @returns 読み足した後の件数
+ */
+async function readMore(page: Page): Promise<number> {
+  const before = loadedCount(page);
+
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(loadedCount(page)).toBeGreaterThan(before);
+  }).toPass();
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  return loadedCount(page);
 }
 
 test("被せた面の中の導線が、その画面へ移る", async ({ page }) => {
@@ -303,39 +331,28 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
   const held = await holdScreen(page, COUPONS);
   await navigate(page, "push", "/products");
   await expect(page).toHaveURL("/products");
-  const loadedCount = () => new URL(page.url()).searchParams.get("first");
 
   await navigate(page, "push", COUPONS.path);
   await held.arrived;
-  await expect(async () => {
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(loadedCount()).not.toBeNull();
-  }).toPass();
+  const count = await readMore(page);
   await held.release();
 
   await expectScreen(page, COUPONS);
   await back(page);
-  await expect.poll(loadedCount).not.toBeNull();
+  await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
   expect(new URL(page.url()).pathname).toBe("/products");
 });
 
 test("一覧で読み足した件数は、面を開いて戻っても URL に残る", async ({ page }) => {
   await page.goto("/products");
-  const loadedCount = () => new URL(page.url()).searchParams.get("first");
-
-  await expect(async () => {
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(loadedCount()).not.toBeNull();
-  }).toPass();
-  await page.evaluate(() => window.scrollTo(0, 0));
+  const count = await readMore(page);
   await openMenu(page);
-  const count = Number(loadedCount());
 
   await back(page);
 
   await expect(menu(page)).toBeHidden();
   // 読み足しが続いていれば、件数は増えることがある。
-  await expect.poll(() => Number(loadedCount())).toBeGreaterThanOrEqual(count);
+  await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
 });
 
 test("商品を読み足してからカートの数量を変えても、戻る 1 回で引き出しだけが閉じ、読み足した件数が残る", async ({
@@ -344,13 +361,7 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   await page.goto(ORIGIN.path);
   await navigate(page, "push", "/products");
   await expect(page).toHaveURL("/products");
-  const loadedCount = () => new URL(page.url()).searchParams.get("first");
-
-  await expect(async () => {
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(loadedCount()).not.toBeNull();
-  }).toPass();
-  await page.evaluate(() => window.scrollTo(0, 0));
+  const count = await readMore(page);
   const drawer = page.getByRole("dialog", { name: "カート" });
   await page
     .getByRole("button", { name: /^カート .+を開く$/ })
@@ -358,7 +369,6 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
     .click();
   await expect(drawer).toBeVisible();
   await expect.poll(() => stepOf(page)).toBe(1);
-  const count = Number(loadedCount());
 
   const increase = drawer.getByRole("button", { name: /を 1 つ増やす$/ }).first();
   const saved = page.waitForResponse(
@@ -376,7 +386,7 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   await back(page);
   await expect(drawer).toBeHidden();
   // 読み足しが続いていれば、件数は増えることがある。
-  await expect.poll(() => Number(loadedCount())).toBeGreaterThanOrEqual(count);
+  await expect.poll(() => loadedCount(page)).toBeGreaterThanOrEqual(count);
 
   await back(page);
   await expectScreen(page, ORIGIN);
