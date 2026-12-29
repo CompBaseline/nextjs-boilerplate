@@ -132,7 +132,7 @@ export const UndoFailed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await userEvent.click(canvas.getByRole("button", { name: /をカートに戻す/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /をカートに戻す/ }));
     await canvas.findByText("カートに戻せませんでした");
     canvas.getByRole("button", { name: /をカートに戻す/ }).focus();
   },
