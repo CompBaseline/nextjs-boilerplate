@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
 import { idleActionState } from "@/model/action-state";
@@ -56,6 +56,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const [seenRelease, setSeenRelease] = useState(releasedRefs);
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
   const [confirming, setConfirming] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
   const [productKeyword, setProductKeyword] = useState("");
   const [sentSummary, setSentSummary] = useState<BulkIssueConfirmation["summary"]>([]);
   const [issued, setIssued] = useState<{
@@ -66,19 +67,28 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const productCandidates = useProductCandidates(productKeyword);
   const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
 
+  const isFailureReadRef = useRef(false);
+
   useUnsavedChanges(values.dirty);
+
+  // 画面の移動と同じ描画で届いた失敗は、確認が閉じてからここへ来る。閉じる側は、
+  // 確認の中にまだ出ていないと分かる。
+  useEffect(() => {
+    if (confirming && state.status === "error") isFailureReadRef.current = true;
+  }, [confirming, state]);
 
   if (resultIsNew && state.status === "success") {
     setConfirming(false);
     setIssued({ result: state.value, summary: sentSummary });
     values.reset();
-  } else if (resultIsNew && closesConfirmation(result)) {
-    setConfirming(false);
+  } else if (resultIsNew && state.status === "error") {
+    setConfirming(!closesConfirmation(result));
   }
 
   if (seenRelease !== releasedRefs) {
     setSeenRelease(releasedRefs);
     setConfirming(false);
+    dismiss();
   }
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
@@ -107,14 +117,24 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const leaveExpiresAt = useCallback(() => touch("expiresAt"), [touch]);
   const openConfirmation = useCallback(() => {
     if (touchAll()) {
-      dismiss();
+      if (closesConfirmation(result)) dismiss();
       setConfirming(true);
     }
-  }, [dismiss, touchAll]);
-  const closeConfirmation = useCallback(() => {
-    setConfirming(false);
-    withdraw();
-  }, [withdraw]);
+  }, [dismiss, result, touchAll]);
+  /**
+   * 確認を閉じ、失敗を下げる。画面を離れて閉じたときに、確認の中にまだ出ていない失敗だけは、次に開いた確認に
+   * 出すために残す。
+   *
+   * @param isForced - 画面を離れて閉じたか
+   */
+  const closeConfirmation = useCallback(
+    (isForced = false) => {
+      setConfirming(false);
+      withdraw();
+      if (!isForced || isFailureReadRef.current) dismiss();
+    },
+    [dismiss, withdraw],
+  );
   const issueAnother = useCallback(() => setIssued(null), []);
   const categoryName =
     categoryOptions.find((option) => option.value === values.scope.categoryId)?.label ?? "";
@@ -124,6 +144,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   );
   const submit = useCallback(
     (formData: FormData) => {
+      isFailureReadRef.current = false;
       setSentSummary(confirmation.summary);
       dispatch(formData);
     },
@@ -185,7 +206,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
         </fieldset>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={openConfirmation} type="button">
+        <Button onClick={openConfirmation} ref={openerRef} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">
@@ -199,6 +220,7 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
         idempotencyKey={idempotencyKey}
         onDismiss={closeConfirmation}
         open={confirming}
+        openerRef={openerRef}
         outcomeOpen={outcomeOpen}
         pending={isPending}
       />

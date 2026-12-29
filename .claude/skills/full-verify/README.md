@@ -147,6 +147,7 @@ not enumerated. No preamble, summary, or praise is written. The location of the 
 - A `mod_<id>.md` with contents is skipped → **a re-run resumes only the unfinished units**. The single line `問題なし` for zero findings is the completion
   marker, so empty output is not misjudged as "unfinished".
 - **The `_index.md` aggregation** runs after all units complete. It does not aggregate while unfinished units remain.
+  It reads only the results of the current units; results of units that are no longer targets stay on disk and are left out.
 
 Re-running the same command continues from the unfinished part and eventually reaches the aggregation. The remaining count can be checked in `_progress.md`.
 

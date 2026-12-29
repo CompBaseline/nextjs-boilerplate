@@ -2,12 +2,8 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
-
-const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/admin/reports") }));
-
-vi.mock("next/navigation", () => ({ usePathname }));
 
 import type { AdminShellNavGroup } from "./admin-shell.definition";
 import { AdminShellMenu } from "./admin-shell-menu";
@@ -53,19 +49,6 @@ describe("AdminShellMenu", () => {
     await userEvent.click(trigger());
 
     expect(await screen.findByRole("dialog", { name: "メニュー" })).toBeInTheDocument();
-  });
-
-  // ----- 移った先 -----
-  it("移った先で閉じる", async () => {
-    const { rerender } = renderMenu();
-
-    await userEvent.click(trigger());
-    await screen.findByRole("dialog");
-
-    usePathname.mockReturnValue("/admin/users");
-    rerender(<AdminShellMenu groups={GROUPS} />);
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("a11y 検査を通る", async () => {

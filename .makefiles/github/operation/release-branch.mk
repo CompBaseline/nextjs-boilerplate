@@ -16,7 +16,9 @@
 base-branch:
 	@pnpm --config.verify-deps-before-run=false exec tsx scripts/base-branch
 
-BASE_MERGE_BASE_FLAG := $(if $(BASE),--base=$(BASE),)
+BASE ?=
+export BASE
+BASE_MERGE_BASE_FLAG := $(if $(BASE),--base="$$BASE",)
 BASE_MERGE_DRY_RUN_FLAG := $(if $(filter 1,$(DRY_RUN)),--dry-run,)
 
 # 取り込みだけを持つ。衝突をどう裁くかは resolve-merge スキルの判断で、分類表はそちらが持つ。

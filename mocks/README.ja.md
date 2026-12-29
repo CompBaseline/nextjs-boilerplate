@@ -79,7 +79,7 @@ HTTP 自身が意味を決めるステータスや照合の並び順だけなら
 プリレンダーは別の worker プロセスで走ります（`src/instrumentation.ts` からも `next.config.ts` からも
 届かないことを実測で確かめました）。`use cache` を持つ取得は組み立て時に評価されるので
 （[0037](../docs/adr/0037-bff-api-integration.ja.md)）、`pnpm build` は mock のとき
-[`serve.ts`](serve.ts) を `APP_API_BASE_URL` のエンドポイントへ立ててから `next build` を回します。
+[`serve.ts`](serve.ts) を `APP_API_BASE_URL` のエンドポイントへ立て、待ち受けを始めたのを確かめてから `next build` を回します。ポートが塞がっているときのことは [env/README.ja.md](../env/README.ja.md) にあります。
 
 **応答は interception に作らせます。** `serve.ts` は届いたリクエストをそのまま `fetch` へ渡すだけで、MSW が
 socket へ出る前に掴みます。ハンドラーを二重に持たないので、HTTP から見た応答と in-process の応答が

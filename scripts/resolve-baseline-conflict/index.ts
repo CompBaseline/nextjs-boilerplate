@@ -18,7 +18,7 @@ type PullRequest = {
   state: string;
   draft: boolean;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
-  base: { ref: string; sha: string };
+  base: { ref: string };
   labels: { name: string }[];
 };
 
@@ -231,6 +231,42 @@ function inspectPullRequest(
 }
 
 /**
+ * 判定した後に状況が変わり、更新を見送る理由を返す。
+ *
+ * @remarks
+ * base が進んだかは、リモートのブランチ先端で比べます。PR の応答にある `base.sha` は、base が進んでも
+ * 前のコミットのまま残ることがあるためです。
+ *
+ * @param pr - 一覧取得時点の PR。
+ * @param current - 更新の直前に取得し直した PR。
+ * @param target - 対象のリポジトリ、base ブランチ名、判定に使った base のコミット ID。
+ * @param headOf - リモートのブランチ先端を照会する関数。
+ * @returns 見送る理由。更新してよければ `undefined`。
+ */
+export function updateBlocker(
+  pr: PullRequest,
+  current: PullRequest,
+  target: { repository: string; branch: string; base: string },
+  headOf: (branch: string) => string,
+): string | undefined {
+  if (!eligible(current, target.repository, target.branch)) {
+    return "自動更新の対象から外れました";
+  }
+  if (requestedSync(current) !== requestedSync(pr)) {
+    return `判定した後に ${SYNC_LABEL} ラベルが変わりました`;
+  }
+  if (
+    current.head.ref !== pr.head.ref ||
+    current.head.sha !== pr.head.sha ||
+    headOf(pr.head.ref) !== pr.head.sha
+  ) {
+    return "判定した後に head が更新されました";
+  }
+  if (headOf(target.branch) !== target.base) return "判定した後に base が更新されました";
+  return undefined;
+}
+
+/**
  * 再確認した head に base のマージを反映する。
  * @param pr - 一覧取得時点の PR。
  * @param repository - 対象の GitHub リポジトリ。
@@ -248,16 +284,11 @@ function updatePullRequest(
 ): void {
   const path = `repos/${repository}/pulls/${pr.number}`;
   const current = api<PullRequest>(path);
-  if (
-    !eligible(current, repository, branch) ||
-    current.head.ref !== pr.head.ref ||
-    current.head.sha !== pr.head.sha ||
-    requestedSync(current) !== requestedSync(pr) ||
-    current.base.sha !== base ||
-    remoteHead(branch) !== base ||
-    remoteHead(pr.head.ref) !== pr.head.sha
-  )
+  const blocker = updateBlocker(pr, current, { repository, branch, base }, remoteHead);
+  if (blocker) {
+    console.log(`PR #${pr.number}: ${blocker}。この実行では更新しません`);
     return;
+  }
 
   if (update.kind === "clean") {
     api(`${path}/update-branch`, "--method", "PUT", "-f", `expected_head_sha=${pr.head.sha}`);

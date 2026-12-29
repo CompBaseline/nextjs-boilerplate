@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import GlobalError from "./global-error";
 
 const { isUnrecognizedActionError } = vi.hoisted(() => ({ isUnrecognizedActionError: vi.fn() }));
@@ -30,6 +31,15 @@ describe("GlobalError", () => {
       screen.getByRole("heading", { name: "問題が発生しました。時間をおいて再試行してください。" }),
     ).toBeVisible();
     expect(screen.getByText(/9f2c/)).toBeVisible();
+  });
+
+  it("ルートレイアウトの代わりに、戻る操作の受け取りを始める", () => {
+    const listen = vi.spyOn(overlayHistoryStore, "listen");
+
+    render(<GlobalError error={new Error("失敗")} reset={vi.fn()} />);
+
+    expect(listen).toHaveBeenCalled();
+    listen.mockRestore();
   });
 
   it("再試行の操作で reset を呼ぶ", async () => {

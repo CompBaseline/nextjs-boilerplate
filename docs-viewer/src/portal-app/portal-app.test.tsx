@@ -84,8 +84,10 @@ const server = setupServer();
 
 const scrollIntoView = vi.fn();
 
-beforeEach(() => {
+beforeEach(async () => {
   setHash("");
+  // jsdom は、ハッシュを替えた通知を後から届ける。開いた面が、それを戻る操作として受け取る。
+  await settle();
   scrollIntoView.mockClear();
   vi.mocked(parseMarkdownDocument).mockClear();
   // jsdom は scrollIntoView を実装しない。呼ばれたことだけを見たいので差し替える。
@@ -301,6 +303,32 @@ describe("PortalApp", () => {
 
     screen.getByRole("button", { name: "閉じる" }).click();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    response.open();
+    await waitFor(() => expect(parseMarkdownDocument).toHaveBeenCalledTimes(1));
+    await settle();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("位置ハッシュが変わると開いている文書を閉じ、あとから応答が届いても開き直さない", async () => {
+    const response = gate();
+
+    server.use(
+      http.get("*/guides/0001.md", async () => {
+        await response.opened;
+
+        return HttpResponse.text("## 節\n\n本文\n");
+      }),
+    );
+
+    render(<PortalApp docs={docs} />);
+    screen.getByRole("button", { name: "ADR 0001" }).click();
+    const dialog = await screen.findByRole("dialog");
+
+    setHash("#/get-started");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { level: 2, name: "Get Started" })).toBeInTheDocument();
 
     response.open();
     await waitFor(() => expect(parseMarkdownDocument).toHaveBeenCalledTimes(1));
