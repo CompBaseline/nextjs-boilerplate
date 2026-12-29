@@ -276,6 +276,29 @@ test("移動の応答を待つ間に面を開いても、その画面へ着き�
   await expectScreen(page, MYPAGE);
 });
 
+test("移動の応答を待つ間に一覧を読み足して URL が書き換わっても、その画面へ着く", async ({
+  page,
+}) => {
+  await page.goto(ORIGIN.path);
+  const held = await holdScreen(page, COUPONS);
+  await navigate(page, "push", "/products");
+  await expect(page).toHaveURL("/products");
+  const loadedCount = () => new URL(page.url()).searchParams.get("first");
+
+  await navigate(page, "push", COUPONS.path);
+  await held.arrived;
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(loadedCount()).not.toBeNull();
+  }).toPass();
+  await held.release();
+
+  await expectScreen(page, COUPONS);
+  await back(page);
+  await expect.poll(loadedCount).not.toBeNull();
+  expect(new URL(page.url()).pathname).toBe("/products");
+});
+
 test("一覧で読み足した件数は、面を開いて戻っても URL に残る", async ({ page }) => {
   await page.goto("/products");
   const loadedCount = () => new URL(page.url()).searchParams.get("first");
