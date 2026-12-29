@@ -174,7 +174,7 @@ describe("SCREENS", () => {
     );
 
     expect(onboarding?.signedIn).toBe("unregistered");
-    expect(onboarding?.settled).toContain("wizard-form");
+    expect(onboarding?.settled).toBe('[data-slot="wizard-form"] input[autocomplete="family-name"]');
   });
   // sample:end
 });

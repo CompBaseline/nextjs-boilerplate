@@ -49,13 +49,17 @@ describe("readMetrics", () => {
     ).toThrow("NO_FCP 描画されませんでした");
   });
 
-  it("別の画面へ送られていれば、指標が揃っていても、送られた先を言って落ちる", () => {
-    const finalDisplayedUrl = "http://127.0.0.1:3300/login?returnUrl=%2F";
-
-    expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow(
-      `別の画面へ送られました: ${finalDisplayedUrl}`,
-    );
-  });
+  it.each([
+    ["別のパス", "http://127.0.0.1:3300/login?returnUrl=%2F"],
+    ["別のサーバの同じパス", "http://127.0.0.1:3301/"],
+  ])(
+    "%sへ送られていれば、指標が揃っていても、送られた先を言って落ちる",
+    (_where, finalDisplayedUrl) => {
+      expect(() => readMetrics({ ...lhr(), finalDisplayedUrl })).toThrow(
+        `別の画面へ送られました: ${finalDisplayedUrl}`,
+      );
+    },
+  );
 
   it.each([undefined, "", "about"])(
     "開き終えた場所が読めなければ（%j）、指標が揃っていても落ちる",

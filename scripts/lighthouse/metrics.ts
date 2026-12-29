@@ -88,7 +88,10 @@ export function readMetrics(lhr: unknown): MetricValues {
     throw new Error(`${parsed.requestedUrl} を開き終えた場所が分かりません: ${String(shown)}`);
   }
 
-  if (new URL(shown).pathname !== new URL(parsed.requestedUrl).pathname) {
+  const requested = new URL(parsed.requestedUrl);
+  const { origin, pathname } = new URL(shown);
+
+  if (origin !== requested.origin || pathname !== requested.pathname) {
     throw new Error(`${parsed.requestedUrl} を開いたら、別の画面へ送られました: ${shown}`);
   }
 
