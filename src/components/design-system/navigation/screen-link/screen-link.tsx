@@ -5,7 +5,7 @@ import { type ComponentProps, useCallback } from "react";
 import { flushSync } from "react-dom";
 
 import { overlayHistoryStore } from "../../overlay/overlay-history-store";
-import { ownKeysOf, restartScreen } from "./use-screen-restarts";
+import { ownKeysOf, restartOnNextRender, restartScreen } from "./use-screen-restarts";
 
 /** {@link ScreenLink} の props。`next/link` のもののうち、`onNavigate` は受け取らない。 */
 export type ScreenLinkProps = Omit<ComponentProps<typeof Link>, "href" | "onNavigate"> & {
@@ -24,13 +24,11 @@ export function ScreenLink({ href, ...props }: ScreenLinkProps) {
   /** 行き先の画面に、開き直すよう知らせる。画面の取り直しは、この後の移動が行う。 */
   const restart = useCallback(() => {
     const url = new URL(href, window.location.href);
+    /** 行き先が、いま見えている画面かを見る。 */
     const isCurrent = () => overlayHistoryStore.isCurrent(url, ownKeysOf(url.pathname));
 
     if (!isCurrent()) {
-      // 条件だけが違う画面は、移った先で一覧ごと作り直される。先に捨てると、待つ間に見た目が動く。
-      if (url.pathname !== window.location.pathname) {
-        restartScreen(url.pathname);
-      }
+      restartOnNextRender(url.pathname);
 
       return;
     }
@@ -42,7 +40,6 @@ export function ScreenLink({ href, ...props }: ScreenLinkProps) {
     // 画面の下で書いた URL が残っていると、同じ画面への移動でも履歴が 1 件増える。
     overlayHistoryStore.rewrite(url);
     // 引き出しは、閉じた後の描画の前に、開く前のスクロールの位置へ戻すことがある。その後に送る。
-    // それまでに別の画面へ戻っていれば、その画面の位置には触らない。
     requestAnimationFrame(() => {
       if (isCurrent()) {
         window.scrollTo(0, 0);

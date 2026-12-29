@@ -4,12 +4,14 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { fetchProductListPage, PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { restartsOf } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import {
   COUNT_KEY,
   CURSOR_KEY,
+  PRODUCT_LIST_PATH,
   type ProductListSelection,
   toProductListSearchParams,
 } from "../facade/list-url/list-url";
@@ -51,6 +53,7 @@ export function useInfiniteProducts(
 ): InfiniteProducts {
   const [page, setPage] = useState(initial);
   const [initialCount] = useState(initial.items.length);
+  const [restarts] = useState(() => restartsOf(PRODUCT_LIST_PATH));
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
 
@@ -100,11 +103,16 @@ export function useInfiniteProducts(
       return;
     }
 
+    // 隠れていた画面が見えると、捨てられる前の一覧でも、ここがもう一度動く。古い件数は書かない。
+    if (restarts !== restartsOf(PRODUCT_LIST_PATH)) {
+      return;
+    }
+
     const url = new URL(window.location.href);
 
     url.searchParams.set(COUNT_KEY, String(Math.min(loadedCount, PRODUCT_LIST_MAX_ITEMS)));
     overlayHistoryStore.rewrite(url);
-  }, [initialCount, loadedCount]);
+  }, [initialCount, loadedCount, restarts]);
 
   if (page.nextCursor === null) {
     return { items: page.items, loadMore: { status: "exhausted" }, sentinelRef };

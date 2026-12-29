@@ -51,7 +51,6 @@ afterEach(() => {
 
 const OWN_KEYS = ["count"];
 
-/** 描いてから、開き直すよう求められた回数。前のテストの分は数えない。 */
 function Restarts({ path = "/reports" }: { path?: string }) {
   const restarts = useScreenRestarts(path, OWN_KEYS);
   const [before] = useState(restarts);
@@ -155,20 +154,44 @@ describe("ScreenLink", () => {
     expect(window.scrollTo).not.toHaveBeenCalled();
   });
 
-  it("別の画面へのものを押すと、行き先の画面にだけ、開き直しを知らせる", async () => {
-    render(
+  it.each([
+    { name: "経路が違う画面", href: "/settings", counts: ["0", "1"] },
+    { name: "検索条件だけが違う画面", href: "/reports?sort=old", counts: ["1", "0"] },
+  ])(
+    "$nameへのものを押すと、次に描かれたときに、行き先の経路の画面だけが開き直す",
+    async ({ counts, href }) => {
+      const both = () => (
+        <>
+          <Restarts />
+          <Restarts path="/settings" />
+          <ScreenLink href={href}>行き先</ScreenLink>
+        </>
+      );
+      const { rerender } = render(both());
+      const shown = () => screen.getAllByRole("status").map(({ textContent }) => textContent);
+
+      await userEvent.click(screen.getByRole("link", { name: "行き先" }));
+      expect(shown()).toEqual(["0", "0"]);
+
+      rerender(both());
+      expect(shown()).toEqual(counts);
+    },
+  );
+
+  it("戻る操作で着いた画面がまだ描かれていない間に、そこへのものを押しても、描かれたときに開き直す", async () => {
+    const list = () => (
       <>
         <Restarts />
-        <p>
-          行き先 <Restarts path="/settings" />
-        </p>
-        <ScreenLink href="/settings">設定</ScreenLink>
-      </>,
+        <ScreenLink href="/reports?sort=new">一覧</ScreenLink>
+      </>
     );
+    overlayHistoryStore.sync("/settings?");
+    const { rerender } = render(list());
 
-    await userEvent.click(screen.getByRole("link", { name: "設定" }));
+    await userEvent.click(screen.getByRole("link", { name: "一覧" }));
+    rerender(list());
 
-    expect(screen.getAllByRole("status").map(({ textContent }) => textContent)).toEqual(["0", "1"]);
+    expect(screen.getByText("1")).toBeInTheDocument();
   });
 
   // ----- 対象外 -----

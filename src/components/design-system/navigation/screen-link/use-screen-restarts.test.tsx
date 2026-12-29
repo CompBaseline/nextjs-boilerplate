@@ -5,7 +5,13 @@ import { Activity } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ownKeysOf, restartScreen, useScreenRestarts } from "./use-screen-restarts";
+import {
+  ownKeysOf,
+  restartOnNextRender,
+  restartScreen,
+  restartsOf,
+  useScreenRestarts,
+} from "./use-screen-restarts";
 
 function Restarts({ path }: { path: string }) {
   return <output>{useScreenRestarts(path)}</output>;
@@ -18,6 +24,27 @@ describe("restartScreen", () => {
     const { result } = renderHook(() => useScreenRestarts("/later"));
 
     expect(result.current).toBe(1);
+  });
+});
+
+describe("restartOnNextRender", () => {
+  it("いまの姿は変えず、次に描かれたときに数える", () => {
+    const { rerender, result } = renderHook(() => useScreenRestarts("/waiting"));
+
+    act(() => restartOnNextRender("/waiting"));
+    expect(result.current).toBe(0);
+
+    rerender();
+    expect(result.current).toBe(1);
+  });
+});
+
+describe("restartsOf", () => {
+  it("求められた回数を、画面ごとに返す", () => {
+    restartOnNextRender("/read");
+
+    expect(restartsOf("/read")).toBe(1);
+    expect(restartsOf("/never")).toBe(0);
   });
 });
 

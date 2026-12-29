@@ -9,19 +9,38 @@ const ownKeys = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 
 /**
- * 画面を最初から開き直すよう、その画面の部品へ知らせる。
+ * 画面が次に描かれるときに、最初から開き直させる。
  *
  * @remarks
- * 隠れている画面は、次に見えたときに気づきます。
+ * いま見えている姿は変えません。移動を待つ間に、離れる画面の見た目が動かないようにするためです。
+ *
+ * @param path - 開き直す画面の経路
+ */
+export function restartOnNextRender(path: string): void {
+  restarts.set(path, restartsOf(path) + 1);
+}
+
+/**
+ * いま見えている画面を、すぐに最初から開き直す。
  *
  * @param path - 開き直す画面の経路
  */
 export function restartScreen(path: string): void {
-  restarts.set(path, (restarts.get(path) ?? 0) + 1);
+  restartOnNextRender(path);
 
   for (const listener of listeners) {
     listener();
   }
+}
+
+/**
+ * 画面を開き直すよう求められた回数を、いまの値で読む。
+ *
+ * @param path - 画面の経路
+ * @returns 求められた回数
+ */
+export function restartsOf(path: string): number {
+  return restarts.get(path) ?? 0;
 }
 
 /**
@@ -38,12 +57,11 @@ export function ownKeysOf(path: string): readonly string[] {
  * 画面を開き直すよう求められた回数を数える。
  *
  * @remarks
- * 開き直すときに捨てたい状態を持つ部品の `key` に使います。増えるのは導線を押したときだけなので、
- * 戻る操作で着いた画面は、離れたときの姿で戻ります。
+ * 開き直すときに捨てたい状態を持つ部品の `key` に使います。
  *
  * @param path - この部品を置く画面の経路
  * @param keys - この部品が、読み進めた件数のように自分で URL に書く検索条件の名前。違っていても、
- *   別の画面とはみなさない
+ *   別の画面とはみなさない。書かないなら省く
  * @returns 求められた回数
  */
 export function useScreenRestarts(path: string, keys: readonly string[] = NO_KEYS): number {
@@ -60,7 +78,7 @@ export function useScreenRestarts(path: string, keys: readonly string[] = NO_KEY
     },
     [keys, path],
   );
-  const read = useCallback(() => restarts.get(path) ?? 0, [path]);
+  const read = useCallback(() => restartsOf(path), [path]);
 
   return useSyncExternalStore(subscribe, read, () => 0);
 }
