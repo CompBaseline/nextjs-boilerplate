@@ -30,6 +30,14 @@ const ORIGIN: Screen = { path: "/about", title: "このサイトについて" };
 const MYPAGE: Screen = { path: "/mypage", title: "マイページ" };
 const COUPONS: Screen = { path: "/mypage/coupons", title: "クーポン" };
 
+/**
+ * 続きのある商品の一覧。
+ *
+ * @remarks
+ * モックの応答は URL ごとに決まり、条件を付けない一覧は 1 ページで終わります。
+ */
+const LIST = "/products?sort=publishedAt";
+
 test.use({ viewport: { width: NARROW_WIDTH, height: VIEWPORT_HEIGHT } });
 
 test.beforeEach(async ({ signIn }) => {
@@ -173,20 +181,52 @@ function loadedCount(page: Page): number {
   return Number(new URL(page.url()).searchParams.get("first"));
 }
 
+const isNextPage = (url: URL) => url.pathname === "/api/products";
+
+/** 止めた、一覧の続きの取得。 */
+type HeldNextPage = { readonly isRequested: () => boolean; readonly release: () => void };
+
 /**
- * 商品の一覧を読み足し、先頭へ戻る。
+ * 一覧の続きの取得を止める。一覧を開く前に呼ぶ。
  *
  * @param page - ページ
+ * @returns 止めた取得
+ */
+async function holdNextPage(page: Page): Promise<HeldNextPage> {
+  const gate = Promise.withResolvers<void>();
+  let isRequested = false;
+  await page.route(isNextPage, async (route) => {
+    isRequested = true;
+    await gate.promise;
+    await route.continue();
+  });
+
+  return { isRequested: () => isRequested, release: gate.resolve };
+}
+
+/**
+ * 商品の一覧の末尾まで送って続きを取りに行かせ、先頭へ戻ってから応答を通す。
+ *
+ * @param page - ページ
+ * @param next - 止めた取得
+ * @param prepare - 応答を通す前に行う操作
  * @returns 読み足した後の件数
  */
-async function readMore(page: Page): Promise<number> {
+async function readMore(
+  page: Page,
+  next: HeldNextPage,
+  prepare?: () => Promise<void>,
+): Promise<number> {
   const before = loadedCount(page);
 
   await expect(async () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(loadedCount(page)).toBeGreaterThan(before);
+    expect(next.isRequested()).toBe(true);
   }).toPass();
   await page.evaluate(() => window.scrollTo(0, 0));
+  await prepare?.();
+  next.release();
+  await expect.poll(() => loadedCount(page)).toBeGreaterThan(before);
 
   return loadedCount(page);
 }
@@ -331,12 +371,13 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
 }) => {
   await page.goto(ORIGIN.path);
   const held = await holdScreen(page, COUPONS);
-  await navigate(page, "push", "/products");
-  await expect(page).toHaveURL("/products");
+  const next = await holdNextPage(page);
+  await navigate(page, "push", LIST);
+  await expect(page).toHaveURL(LIST);
 
   await navigate(page, "push", COUPONS.path);
   await held.arrived;
-  const count = await readMore(page);
+  const count = await readMore(page, next);
   await held.release();
 
   await expectScreen(page, COUPONS);
@@ -346,8 +387,6 @@ test("移動の応答を待つ間に一覧を読み足して URL が書き換わ
 });
 
 test.describe("面を開いている間に読み足した件数", () => {
-  const isNextPage = (url: URL) => url.pathname === "/api/products";
-
   /**
    * 一覧を開き、続きの取得を面が開くまで止めて、積んだ 1 件の URL にだけ件数を書かせる。
    *
@@ -355,27 +394,12 @@ test.describe("面を開いている間に読み足した件数", () => {
    * @returns 読み足した後の件数
    */
   async function readMoreUnderMenu(page: Page): Promise<number> {
-    let isRequested = false;
-    const gate = Promise.withResolvers<void>();
-    await page.route(isNextPage, async (route) => {
-      isRequested = true;
-      await gate.promise;
-      await route.continue();
-    });
-    await page.goto("/products");
-    const before = loadedCount(page);
-    await expect(async () => {
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      expect(isRequested).toBe(true);
-    }).toPass();
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await openMenu(page);
-    gate.resolve();
-
-    await expect.poll(() => loadedCount(page)).toBeGreaterThan(before);
+    const next = await holdNextPage(page);
+    await page.goto(LIST);
+    const count = await readMore(page, next, () => openMenu(page));
     expect(await stepOf(page)).toBe(1);
 
-    return loadedCount(page);
+    return count;
   }
 
   test("戻る操作で面を閉じても、URL に残る", async ({ page }) => {
@@ -422,9 +446,10 @@ test.describe("面を開いている間に読み足した件数", () => {
 
 test("読み足して面を開閉した一覧へ戻ってきても、戻る 1 回で前の画面へ着く", async ({ page }) => {
   await page.goto(ORIGIN.path);
-  await navigate(page, "push", "/products");
-  await expect(page).toHaveURL("/products");
-  await readMore(page);
+  const next = await holdNextPage(page);
+  await navigate(page, "push", LIST);
+  await expect(page).toHaveURL(LIST);
+  await readMore(page, next);
   await openAndCloseMenu(page);
   await visit(page, COUPONS);
   await back(page);
@@ -442,9 +467,10 @@ test("商品を読み足してからカートの数量を変えても、戻る 1
   page,
 }) => {
   await page.goto(ORIGIN.path);
-  await navigate(page, "push", "/products");
-  await expect(page).toHaveURL("/products");
-  const opened = await readMore(page);
+  const next = await holdNextPage(page);
+  await navigate(page, "push", LIST);
+  await expect(page).toHaveURL(LIST);
+  const opened = await readMore(page, next);
   const drawer = page.getByRole("dialog", { name: "カート" });
   await page
     .getByRole("button", { name: /^カート .+を開く$/ })
