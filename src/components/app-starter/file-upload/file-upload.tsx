@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { assignRef } from "@/components/assign-ref";
 import { cn } from "@/components/cn";
 import { UploadIcon } from "@/components/icon";
 import { ProgressClient } from "../../design-system/status/progress-client/progress-client";
@@ -45,7 +46,7 @@ export type FileUploadProps = Omit<ComponentProps<"input">, "onSelect" | "type" 
    */
   onSelect?: (files: File[]) => void;
   /**
-   * 渡し終えたら受け口を空へ戻すか。
+   * 受け付けた分を渡すときに、受け口を空へ戻すか。
    *
    * @remarks
    * 選んだ内容の持ち主が呼び出し元にある場合に使います。受け口が自分の控えを持ち続けると、
@@ -58,6 +59,22 @@ export type FileUploadProps = Omit<ComponentProps<"input">, "onSelect" | "type" 
   /** 受け付けなかったファイルと、その理由を伝える。 */
   onReject?: (rejections: FileUploadRejection[]) => void;
 };
+
+/**
+ * ファイルの並びを、`input.files` へ代入できる形にする。
+ *
+ * @param files - 並べるファイル
+ * @returns 同じ順の `FileList`
+ */
+function toFileList(files: readonly File[]): FileList {
+  const transfer = new DataTransfer();
+
+  for (const file of files) {
+    transfer.items.add(file);
+  }
+
+  return transfer.files;
+}
 
 /**
  * `accept` の指定にファイルが当てはまるか。
@@ -139,7 +156,8 @@ function rejectionOf(
  * それ以上の組み立ては上位の composition が担う。
  *
  * `accept` と `multiple` は native の属性としてそのまま働き、検証にも使われる。
- * drop で受け付けたファイルは `input.files` へ書き戻すので、native form でも送信できる。
+ * `input.files` に残るのは、drop でも選択ダイアログでも受け付けたファイルだけで、native form が
+ * 弾いたファイルを送ることはない。`resetOnSelect` では、どちらの経路でも空のままになる。
  * `multiple` を指定しない場合、複数を落としても先頭の 1 件だけを受け付ける。
  *
  * native の下地は `Field` と `Input type="file"` の組み合わせで、Server Action による検証だけで
@@ -175,6 +193,7 @@ export function FileUpload({
   onChange,
   onReject,
   onSelect,
+  ref,
   resetOnSelect,
   pending = false,
   progress,
@@ -191,13 +210,33 @@ export function FileUpload({
   const isBlocked = disabled === true || pending;
 
   /**
+   * `input` を控え、呼び出し元の ref にも渡す。
+   *
+   * @param element - 付いた要素
+   * @returns 外れたときに、両方の控えを後始末する関数
+   */
+  const attachRef = useCallback(
+    (element: HTMLInputElement) => {
+      inputRef.current = element;
+      const release = assignRef(ref, element);
+
+      return () => {
+        inputRef.current = null;
+        release();
+      };
+    },
+    [ref],
+  );
+
+  /**
    * 選択された分を検証し、受け付けた分を `onSelect` へ、弾いた分を `onReject` へ渡す。
    *
    * @param chosen - 選択されたファイル。
-   * @returns 受け付けたファイル。
+   * @param settleInput - 受け付けた分に合わせて `input` を整える処理。知らせを受けた側が form を
+   *   読めるよう、知らせる前に呼ぶ。
    */
   const applySelection = useCallback(
-    (chosen: File[]) => {
+    (chosen: File[], settleInput: (accepted: File[]) => void) => {
       const limited = multiple === true ? chosen : chosen.slice(0, 1);
       const rejections = limited
         .map((file) => rejectionOf(file, accept, maxSize))
@@ -206,32 +245,35 @@ export function FileUpload({
         (file) => !rejections.some((rejection) => rejection.file === file),
       );
 
+      settleInput(accepted);
       setSelected(resetOnSelect === true ? [] : accepted);
       onSelect?.(accepted);
 
       if (rejections.length > 0) {
         onReject?.(rejections);
       }
-
-      return accepted;
     },
     [accept, maxSize, multiple, onReject, onSelect, resetOnSelect],
   );
 
   /**
-   * 選択ダイアログで選ばれた分を受け取る。
+   * 選択ダイアログで選ばれた分を受け取り、弾いた分を `input` から除く。
    *
    * @param event - `input` の `change`。
    */
   const handleChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       onChange?.(event);
-      applySelection([...(event.target.files ?? [])]);
+      const chosen = [...(event.target.files ?? [])];
 
-      if (resetOnSelect === true) {
-        // 値を空へ戻さないと、同じファイルを選び直しても `change` が出ない。
-        event.target.value = "";
-      }
+      applySelection(chosen, (accepted) => {
+        if (resetOnSelect === true) {
+          // 値を空へ戻さないと、同じファイルを選び直しても `change` が出ない。
+          event.target.value = "";
+        } else if (accepted.length < chosen.length) {
+          event.target.files = toFileList(accepted);
+        }
+      });
     },
     [applySelection, onChange, resetOnSelect],
   );
@@ -266,7 +308,8 @@ export function FileUpload({
   }, []);
 
   /**
-   * 落とされた分を受け付け、native form の送信に載るよう `input` へ書き戻す。
+   * 落とされた分を受け付け、native form の送信に載るよう `input` へ書き戻す。`resetOnSelect` では
+   * 空にする。
    *
    * @param event - `drop`。
    */
@@ -279,20 +322,15 @@ export function FileUpload({
         return;
       }
 
-      const accepted = applySelection([...event.dataTransfer.files]);
       const input = inputRef.current;
       /* istanbul ignore next -- drop を受けるのは input を包む label で、要素が無い状態では起きない。TS の絞り込みのためだけの分岐。 */
       if (input === null) return;
 
-      const transfer = new DataTransfer();
-
-      for (const file of accepted) {
-        transfer.items.add(file);
-      }
-
-      input.files = transfer.files;
+      applySelection([...event.dataTransfer.files], (accepted) => {
+        input.files = toFileList(resetOnSelect === true ? [] : accepted);
+      });
     },
-    [applySelection, isBlocked],
+    [applySelection, isBlocked, resetOnSelect],
   );
 
   return (
@@ -320,7 +358,7 @@ export function FileUpload({
           id={controlId}
           multiple={multiple}
           onChange={handleChange}
-          ref={inputRef}
+          ref={attachRef}
           type="file"
           {...props}
         />

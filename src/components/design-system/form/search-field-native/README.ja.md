@@ -57,4 +57,4 @@ landmark は `role="search"` 属性ではなく HTML の `search` 要素で表�
 
 Storybook はデフォルトの検索欄、補助文を添える場合、現在の検索条件を反映する場合、引き継ぐ query がある場合、送信ボタンの文言を変える場合、query の名前を変える場合を確認します。
 
-テストは `search` 要素の landmark に GET の form を置くこと、`type="search"` とデフォルトの query 名、query 名と初期値の指定、`hiddenParams` が送信値に含まれること、引き継ぎを渡さない場合は検索語だけが送信されること、送信ボタンが `type="submit"` であること、a11y 自動検査を確認します。
+テストは `search` 要素の landmark に GET の form を置くこと、`type="search"` とデフォルトの query 名、query 名と初期値の指定、`hiddenParams` が送信値に含まれること、引き継ぎを渡さない場合は検索語だけが送信されること、送信ボタンが `type="submit"` であること、虫眼鏡を押すと入力へ focus が移ること、a11y 自動検査を確認します。

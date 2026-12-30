@@ -37,6 +37,26 @@ test("選び終えるまで尋ね続ける", async ({ page }) => {
   await expect(asking, "Escape で閉じられると、選ばれないまま尋ねるのをやめてしまう").toBeVisible();
 });
 
+// sample:begin
+test("導線の先の文書を読め、ほかの画面へ移ると再び尋ねる", async ({ page }) => {
+  await page.goto(ENTRY_PATH);
+
+  const asking = page.getByRole("dialog", { name: CONSENT_BANNER_COPY.title });
+
+  await asking.getByRole("link", { name: CONSENT_BANNER_COPY.policy }).click();
+  await expect(page).toHaveURL("/privacy");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "プライバシーポリシー" }),
+    "面が残ると、背面が aria-hidden になり見出しを役割で引けない",
+  ).toBeVisible();
+  await expect(asking).toBeHidden();
+
+  await page.goBack();
+  await expect(page).toHaveURL(ENTRY_PATH);
+  await expect(asking).toBeVisible();
+});
+// sample:end
+
 test("同意する前は計測 id を配らない", async ({ page }) => {
   await page.goto(ENTRY_PATH);
 

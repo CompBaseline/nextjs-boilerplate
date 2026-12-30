@@ -66,6 +66,13 @@ describe("ApiErrorAlert", () => {
     expect(screen.getByRole("alert")).toHaveClass("bg-destructive/10");
   });
 
+  it("再試行できない失敗では、再試行の手続きを渡されてもボタンを出さない", () => {
+    render(<ApiErrorAlert error={{ kind: "server", message: "失敗" }} onRetry={noop} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("失敗");
+    expect(screen.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
+  });
+
   it("client error は warning として表示する", () => {
     render(<ApiErrorAlert error={{ kind: "client", message: "入力を確認してください。" }} />);
 
@@ -140,11 +147,12 @@ describe("ApiErrorDialog", () => {
     expect(screen.getByRole("link", { name: "ログイン" })).toBeVisible();
   });
 
-  it("再試行できない失敗では再試行ボタンを出さない", () => {
+  it("再試行できない失敗では、再試行の手続きを渡されてもボタンを出さない", () => {
     render(
       <ApiErrorDialog
         error={{ kind: "client", message: "入力を確認してください。" }}
         onOpenChange={noop}
+        onRetry={noop}
         open
       />,
     );

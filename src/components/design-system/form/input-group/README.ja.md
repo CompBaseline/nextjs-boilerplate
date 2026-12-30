@@ -51,10 +51,10 @@ SSR first の選定では `△` に当たります。デフォルトは `Input` 
 
 `InputGroupButton` のデフォルトは `type="button"` で、form の中に置いても送信しません。検索実行など submit させたい場合だけ `type="submit"` を指定します。
 
-外部の interaction library は使わず、variant 定義に `class-variance-authority` を使うだけです。addon から control への focus 委譲は、`data-slot="input-group-control"` を目印にした DOM スキャンで行います。
+外部の interaction library は使わず、variant 定義に `class-variance-authority` を使うだけです。addon から control への focus 委譲は、`data-slot="input-group-control"` を目印にした DOM スキャンで行います。この値は `InputGroupInput` と `InputGroupTextarea` が固定するため、呼び出し元が `data-slot` を渡しても効きません。
 
 ## Storybook とテスト
 
 Storybook は単位の addon、先頭のアイコン、前後両方の addon、button の四つの大きさ、上下へ積む配置と複数行入力、`aria-invalid`、そして操作できる状態・control だけ `disabled`・枠ごと `disabled` の三つを並べた disabled を確認します。
 
-テストは group の構造、`Label` によるアクセシブルな名前と `aria-describedby` による説明、`align` の反映、addon から単一行・複数行それぞれの control への focus 委譲、addon 内 button を押したときに focus を奪わないこと、control を持たない枠と枠の外へ置いた addon で何も起きないこと、button のデフォルトが form を送信しないこと、`type="submit"` のときに `name` と値が送信されること、native 属性と `disabled` / `aria-invalid` の伝播、a11y 自動検査を確認します。
+テストは group の構造、`Label` によるアクセシブルな名前と `aria-describedby` による説明、`align` の反映、addon から単一行・複数行それぞれの control への focus 委譲、呼び出し元が `data-slot` を渡しても委譲が働くこと、addon 内 button を押したときに focus を奪わないこと、control を持たない枠と枠の外へ置いた addon で何も起きないこと、button のデフォルトが form を送信しないこと、`type="submit"` のときに `name` と値が送信されること、native 属性と `disabled` / `aria-invalid` の伝播、a11y 自動検査を確認します。
