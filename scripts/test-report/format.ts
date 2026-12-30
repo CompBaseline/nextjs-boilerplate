@@ -164,22 +164,73 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
   return [`${fence}text`, plain, fence];
 }
 
+/** 記録が 1 文字増えたときに、囲みまで含めて増えうる文字数。囲みの記号が続くと、開きと閉じも伸びる。 */
+const GROWTH = 3;
+
 /**
  * 記録の終わりの側を塊にする。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
  *
  * @param tailLog - 実行の記録
- * @param limit - 塊に載せる文字数の上限
+ * @param room - 囲みと注記を含めて使える文字数
+ * @param limit - 塊に載せる記録の文字数の上限
  * @returns 塊の行。切ったときは、その旨の文が前に付く
  */
-export function tailBlock(tailLog: string, limit = BLOCK_BUDGET): readonly string[] {
+export function tailBlock(tailLog: string, room: number, limit = room): readonly string[] {
   const plain = decolour(tailLog).trim();
-  if (plain.length <= limit) return codeBlock(plain, limit);
+  let kept = Math.max(1, Math.min(room, limit, plain.length));
+  let block = tailOf(plain, kept);
+
+  while (kept > 1 && sizeOf(block) > room + 1) {
+    kept = Math.max(1, kept - Math.ceil((sizeOf(block) - room - 1) / GROWTH));
+    block = tailOf(plain, kept);
+  }
+
+  return block;
+}
+
+/**
+ * 記録の末尾を、決まった文字数だけ塊にする。
+ *
+ * @param plain - 色の制御列を落とした記録
+ * @param kept - 載せる文字数
+ * @returns 塊の行。全部を載せないときは、その旨の文が前に付く
+ */
+function tailOf(plain: string, kept: number): readonly string[] {
+  if (plain.length <= kept) return codeBlock(plain, kept);
 
   return [
-    `記録は ${plain.length} 文字あり、末尾の ${limit} 文字だけを載せています。`,
+    `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`,
     "",
-    ...codeBlock(plain.slice(-limit), limit),
+    ...codeBlock(plain.slice(-kept), kept),
   ];
+}
+
+/**
+ * 文の後ろに、記録の末尾を添える。
+ *
+ * @param lines - 先に置く行
+ * @param tailLog - 実行の記録
+ * @param budget - 全体の上限
+ * @returns 本文
+ */
+function withTail(lines: readonly string[], tailLog: string, budget: number): string {
+  return [...lines, ...tailBlock(tailLog, budget - sizeOf(lines), BLOCK_BUDGET)].join("\n");
+}
+
+/**
+ * レポートから何が起きたかを決められないときの本文を組む。
+ *
+ * @param reasons - 決められない理由の行
+ * @param tailLog - 実行の記録
+ * @param budget - 本文の上限。既定は {@link BODY_BUDGET}
+ * @returns 報告の本文
+ */
+export function formatUndecided(
+  reasons: readonly string[],
+  tailLog: string,
+  budget = BODY_BUDGET,
+): string {
+  return withTail([...reasons, "末尾のログを添えます。", ""], tailLog, budget);
 }
 
 /**
@@ -530,22 +581,28 @@ export function formatReport(
   }
 
   if (failures.length === 0 && run.shortfalls.length > 0) {
-    return [
-      ...describeShortfalls(total, run.shortfalls, budget - BLOCK_BUDGET),
-      "",
-      "記録の末尾も添えます。",
-      "",
-      ...tailBlock(tailLog),
-    ].join("\n");
+    return withTail(
+      [
+        ...describeShortfalls(total, run.shortfalls, budget - BLOCK_BUDGET),
+        "",
+        "記録の末尾も添えます。",
+        "",
+      ],
+      tailLog,
+      budget,
+    );
   }
 
   if (failures.length === 0) {
-    return [
-      `テストは全 ${total} 件が通りましたが、**実行はテスト以外の理由で失敗しています**。`,
-      "その理由は、この報告からは分かりません。記録の末尾を添えます。",
-      "",
-      ...tailBlock(tailLog),
-    ].join("\n");
+    return withTail(
+      [
+        `テストは全 ${total} 件が通りましたが、**実行はテスト以外の理由で失敗しています**。`,
+        "その理由は、この報告からは分かりません。記録の末尾を添えます。",
+        "",
+      ],
+      tailLog,
+      budget,
+    );
   }
 
   return describeFailures(total, failures.map(toEntry), budget);

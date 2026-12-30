@@ -8,6 +8,7 @@ import {
   collectPlaywrightFailures,
   collectVitestFailures,
   formatReport,
+  formatUndecided,
   type Summary,
   summarise,
   tailBlock,
@@ -231,6 +232,12 @@ describe("formatReport", () => {
     expect(body).toContain("最後の行");
     expect(body).not.toContain("先頭の行");
     expect(body).toContain(`記録は ${tail.length} 文字あり`);
+  });
+
+  it("テスト以外の理由で落ちたときも、本文は渡した上限に収まる", () => {
+    const summary = { total: 3, failures: [], failedWithoutTestFailure: true };
+
+    expect(formatReport(summary, "x".repeat(9_000), 2_000).length).toBeLessThanOrEqual(2_000);
   });
 
   it("足りないファイルが上限を超えたら、総数と載せた数を述べる", () => {
@@ -687,25 +694,63 @@ describe("codeBlock", () => {
 });
 
 describe("tailBlock", () => {
-  // ----- 境界値 -----
-  it("上限ちょうどの記録は、そのまま囲む", () => {
-    expect(tailBlock("x".repeat(8_000))).toEqual(["```text", "x".repeat(8_000), "```"]);
+  const LOG = `${"y".repeat(5_000)}おわり`;
+
+  // ----- 正常系 -----
+  it("枠に収まる記録は、そのまま囲む", () => {
+    expect(tailBlock("記録", 100)).toEqual(["```text", "記録", "```"]);
   });
 
-  it.each([10, 8_000, 9_000])(
-    "上限の %s 字を超えたら、終わりの側だけを載せて全体の長さを述べる",
-    (limit) => {
-      const end = "x".repeat(limit - 3);
+  // ----- 境界値 -----
+  it("囲みまで含めて枠ちょうどなら全部を載せ、1 文字足りなければ終わりの側だけにする", () => {
+    const whole = tailBlock(LOG, 10_000).join("\n");
 
-      expect(tailBlock(`${"y".repeat(5_000)}${end}おわり`, limit)).toEqual([
-        `記録は ${5_000 + limit} 文字あり、末尾の ${limit} 文字だけを載せています。`,
-        "",
-        "```text",
-        `${end}おわり`,
-        "```",
-      ]);
-    },
-  );
+    expect(tailBlock(LOG, whole.length).join("\n")).toBe(whole);
+    expect(tailBlock(LOG, whole.length - 1)[0]).toContain("記録は 5003 文字あり、末尾の");
+  });
+
+  it.each([60, 100, 777, 4_000])("枠が %s 字なら、注記と囲みを含めてその中に収まる", (room) => {
+    const lines = tailBlock(LOG, room);
+
+    expect(lines.join("\n").length).toBeLessThanOrEqual(room);
+    expect(lines.at(-2)?.endsWith("おわり")).toBe(true);
+  });
+
+  it("記録の上限を別に渡せば、枠が余っていてもそこで切る", () => {
+    expect(tailBlock(LOG, 10_000, 10)).toEqual([
+      "記録は 5003 文字あり、末尾の 10 文字だけを載せています。",
+      "",
+      "```text",
+      "yyyyyyyおわり",
+      "```",
+    ]);
+  });
+
+  // ----- 異常系 -----
+  it("枠が無くても、最後の 1 文字は載せる", () => {
+    expect(tailBlock(LOG, -10).slice(-3)).toEqual(["```text", "り", "```"]);
+  });
+
+  it("記録が空でも、囲みを閉じる", () => {
+    expect(tailBlock("", 100)).toEqual(["```text", "", "```"]);
+  });
+});
+
+describe("formatUndecided", () => {
+  // ----- 正常系 -----
+  it("決められない理由の後ろに、記録の末尾を添える", () => {
+    expect(formatUndecided(["理由"], "記録")).toBe(
+      "理由\n末尾のログを添えます。\n\n```text\n記録\n```",
+    );
+  });
+
+  // ----- 境界値 -----
+  it("記録が長ければ、終わりの側を残して上限に収める", () => {
+    const body = formatUndecided(["理由"], `${"x".repeat(9_000)}おわり`, 1_000);
+
+    expect(body.length).toBeLessThanOrEqual(1_000);
+    expect(body.endsWith("おわり\n```")).toBe(true);
+  });
 });
 
 describe("codeSpan", () => {

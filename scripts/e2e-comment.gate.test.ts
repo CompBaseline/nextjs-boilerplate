@@ -1,0 +1,138 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+type Step = { id?: string; run?: string };
+
+/** `scripts/test-report` が読み書きを許すのは作業ツリーと `/tmp` だけなので、`os.tmpdir()` は使わない。 */
+const TEMPORARY = "/tmp/e2e-comment-";
+const COMMENT_LIMIT = 45_000;
+
+const steps: readonly Step[] = parse(readFileSync(".github/workflows/e2e.yaml", "utf8")).jobs.e2e
+  .steps;
+const run = steps.find((step) => step.id === "e2e")?.run ?? "";
+/** 段の名前と、その報告のファイル名。 */
+const stages = [...run.matchAll(/^stage (\S+) tmp\/e2e\/(\S+)/gm)].map(([, name, report]) => ({
+  name: String(name),
+  report: String(report),
+}));
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** 失敗を `count` 件持つ Playwright のレポート。 */
+function reportOf(stage: string, count: number): string {
+  const specs = Array.from({ length: count }, (_, index) => ({
+    title: `${stage} ${index}`,
+    file: "a.spec.ts",
+    ok: false,
+    tests: [
+      {
+        status: "unexpected",
+        results: [{ status: "failed", error: { message: "z".repeat(3_000) } }],
+      },
+    ],
+  }));
+
+  return JSON.stringify({
+    stats: { unexpected: count },
+    suites: [{ title: "a", file: "a.spec.ts", specs }],
+  });
+}
+
+/** step を動かし、コメントの本文になるファイルを返す。段の本体は、落ちた数だけを決めて置き換える。 */
+function commentOf(failures: Readonly<Record<string, number>>, script = run): string {
+  const root = mkdtempSync(TEMPORARY);
+  const bin = join(root, "bin");
+  const reports = join(root, "reports");
+  const stub = (name: string, body: string) =>
+    writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+
+  roots.push(root);
+  mkdirSync(bin);
+  mkdirSync(reports);
+  for (const { name, report } of stages) {
+    writeFileSync(join(reports, report), reportOf(name, failures[name] ?? 0));
+  }
+  const failing = stages
+    .filter(({ name }) => (failures[name] ?? 0) > 0)
+    .map(({ name }) => (name === "journeys" ? "e2e" : `e2e-${name}`));
+  stub("make", `case " ${failing.join(" ")} " in *" $1 "*) exit 1 ;; esac`);
+  stub("pnpm", `shift 2; exec "${resolve("node_modules/.bin/tsx")}" "$@"`);
+
+  const { status } = spawnSync(
+    "bash",
+    [
+      "--noprofile",
+      "--norc",
+      "-eo",
+      "pipefail",
+      "-c",
+      script.replaceAll("/tmp/", `${root}/`).replaceAll(" tmp/e2e/", ` ${reports}/`),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env["PATH"]}`,
+        HOME: root,
+        GITHUB_OUTPUT: join(root, "output"),
+      },
+    },
+  );
+  expect(status).toBe(0);
+
+  return readFileSync(join(root, "e2e-failed.log"), "utf8");
+}
+
+const everyStage = (count: number) =>
+  Object.fromEntries(stages.map(({ name }) => [name, count] as const));
+
+describe("E2E のコメントの本文", () => {
+  // ----- 正常系 -----
+  it("すべての段が通れば、空のままにする", () => {
+    expect(commentOf({})).toBe("");
+  });
+
+  it("落ちた段だけを、段の見出しに続けて載せる", () => {
+    const body = commentOf({ maintenance: 1 });
+
+    expect(body.startsWith("## maintenance\n\n全 1 件中 **1 件が失敗**しました。")).toBe(true);
+    expect(body.match(/^## /gm)).toHaveLength(1);
+  });
+
+  // ----- 境界値 -----
+  it("すべての段が大きく落ちても、コメントの上限に収まり、どの段の名前も残る", () => {
+    const body = commentOf(everyStage(30));
+
+    expect(body.length).toBeLessThan(COMMENT_LIMIT);
+    expect((body.match(/^```/gm) ?? []).length % 2).toBe(0);
+    for (const { name } of stages) {
+      expect(body).toContain(`## ${name}\n`);
+      expect(body).toContain(`\`${name} 0\``);
+    }
+  });
+
+  it("前の段が短ければ、後ろの段が残りを広く使う", () => {
+    const body = commentOf({ journeys: 1, metadata: 30 });
+
+    expect(body.slice(body.indexOf("## metadata")).length).toBeGreaterThan(35_000);
+  });
+
+  it("段が 1 つ減った木でも、上限に収まる", () => {
+    const [, removed] = stages;
+    const script = run
+      .split("\n")
+      .filter((line) => !line.startsWith(`stage ${removed?.name} `))
+      .join("\n");
+    const body = commentOf(everyStage(30), script);
+
+    expect(body).not.toContain(`## ${removed?.name}\n`);
+    expect(body.length).toBeLessThan(COMMENT_LIMIT);
+    expect(body.length).toBeGreaterThan(40_000);
+  });
+});

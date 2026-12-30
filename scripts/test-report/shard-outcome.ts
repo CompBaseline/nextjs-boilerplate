@@ -23,9 +23,6 @@ const TAIL_MARKER = "--- tail ---";
 /** 台の節を足した後の全体の上限。PR コメントが 45,000 字で切られるので、その内側に置く。 */
 const WHOLE_BUDGET = 44_000;
 
-/** 記録が 1 文字増えたときに、囲みまで含めて増えうる文字数。囲みの記号が続くと、開きと閉じも伸びる。 */
-const GROWTH = 3;
-
 const EMPTY_TAIL = "(その台のログが空でした)";
 
 /** 本文と台の節の境目。 */
@@ -86,26 +83,6 @@ function headingOf(outcome: ShardOutcome): string {
 }
 
 /**
- * 記録の終わりの側を、囲みと注記を含めて決まった長さに収める。
- *
- * @param tail - 台の記録
- * @param room - 囲みと注記を含めて使える文字数
- * @returns 塊の行
- */
-function tailWithin(tail: string, room: number): readonly string[] {
-  let limit = Math.max(1, Math.min(room, tail.length));
-  let block = tailBlock(tail, limit);
-
-  while (limit > 1 && block.join("\n").length > room) {
-    const over = block.join("\n").length - room;
-    limit = Math.max(1, limit - Math.ceil(over / GROWTH));
-    block = tailBlock(tail, limit);
-  }
-
-  return block;
-}
-
-/**
  * 落ちたテストが在るときに、0 以外で終わった台を述べる。
  *
  * @remarks
@@ -125,7 +102,7 @@ function describeEndedShards(failed: readonly ShardOutcome[], room: number): str
   return [
     lead,
     ...failed.map((outcome) =>
-      [headingOf(outcome), "", ...tailWithin(outcome.tail || EMPTY_TAIL, share)].join("\n"),
+      [headingOf(outcome), "", ...tailBlock(outcome.tail || EMPTY_TAIL, share)].join("\n"),
     ),
   ].join("\n\n");
 }

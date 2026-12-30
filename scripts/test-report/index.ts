@@ -2,12 +2,14 @@
 //
 // 組み立ては [format.ts](format.ts) が持つ。ここが担うのは読み書きと終了コードだけである。
 //
-//   pnpm exec tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info]
+//   pnpm exec tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info] [--budget=<文字数>]
 //
 // **台の結果の置き場**は分割実行のときだけ渡す。合流した JSON はケースの成否とカバレッジしか持たず、
 // 台がテスト結果の外で落ちたことは現れない（[shard-outcome.ts](shard-outcome.ts)）。
 //
 // **終了コードと lcov.info** は、カバレッジを測る実行のときだけ渡す。しきい値で落ちたことは JSON に現れない。
+//
+// **--budget** は、ほかの報告とつなげて 1 つのコメントにするときに渡す。無ければ、報告 1 つ分の既定の上限を使う。
 //
 // **読めなかったら黙って空にしない。** JSON が無い・壊れている・形が違うのは「失敗が無い」ではなく「何が起きたか
 // 分からない」であり、そのまま緑の報告へ倒すと壊れた瞬間から永久に通る
@@ -16,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { type CoverageShortfall, parseCoverageShortfalls } from "./coverage-shortfall";
-import { codeBlock, formatReport, type Summary, summarise } from "./format";
+import { formatReport, formatUndecided, type Summary, summarise } from "./format";
 import { parseShardOutcome, type ShardOutcome, withShardOutcomes } from "./shard-outcome";
 
 /** 触ってよい場所。作業ツリーと、実行系が中間物を置く場所に限る。 */
@@ -57,11 +59,22 @@ function resolveInside(candidate: string, sinks: readonly string[] = []): string
   throw new Error(`触ってよい場所の外を指しています: ${candidate}`);
 }
 
-const [, , reportArg, tailArg, outputArg, shardStatusArg, exitCodeArg, lcovArg] = process.argv;
+const BUDGET_FLAG = "--budget=";
 
-if (!reportArg || !tailArg || !outputArg) {
+const [reportArg, tailArg, outputArg, shardStatusArg, exitCodeArg, lcovArg] = process.argv
+  .slice(2)
+  .filter((arg) => !arg.startsWith(BUDGET_FLAG));
+
+/** 書き出すファイルの文字数の上限。終わりの改行の分を引いて、本文に渡す。 */
+const budget = ((): number | undefined => {
+  const flag = process.argv.find((arg) => arg.startsWith(BUDGET_FLAG));
+
+  return flag === undefined ? undefined : Number(flag.slice(BUDGET_FLAG.length)) - 1;
+})();
+
+if (!reportArg || !tailArg || !outputArg || Number.isNaN(budget)) {
   process.stderr.write(
-    "使い方: tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info]\n",
+    "使い方: tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info] [--budget=<文字数>]\n",
   );
   process.exit(2);
 }
@@ -118,16 +131,13 @@ const shortfalls = ((): readonly CoverageShortfall[] => {
 })();
 
 /**
- * 何が起きたかを決められないときの本文を組む。
+ * 何が起きたかを決められないときの結果を組む。
  *
  * @param reasons - 決められない理由の行
- * @returns 理由と末尾のログの本文。落ちたテストは分からないので、無いものとして返す
+ * @returns 本文。落ちたテストは分からないので、無いものとして返す
  */
 function undecided(...reasons: readonly string[]): { body: string; hasTestFailure: boolean } {
-  return {
-    body: [...reasons, "末尾のログを添えます。", "", ...codeBlock(tailLog.trim())].join("\n"),
-    hasTestFailure: false,
-  };
+  return { body: formatUndecided(reasons, tailLog, budget), hasTestFailure: false };
 }
 
 const { body, hasTestFailure } = ((): { body: string; hasTestFailure: boolean } => {
@@ -159,7 +169,7 @@ const { body, hasTestFailure } = ((): { body: string; hasTestFailure: boolean } 
   }
 
   return {
-    body: formatReport(summary, tailLog, undefined, {
+    body: formatReport(summary, tailLog, budget, {
       exitCode: Number(exitCodeArg ?? 0),
       shortfalls,
     }),
