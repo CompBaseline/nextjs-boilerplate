@@ -913,56 +913,58 @@ describe("createHeldDesk", () => {
   });
 
   it.each([
+    { situation: "控えが無い", stored: null, isReadable: true, phase: "clear" },
     {
-      reason: "控えを置けなかった",
-      earlier: null,
-      isReadable: true,
-      phase: "clear",
-    },
-    {
-      reason: "後の版の控えが残る",
-      earlier: JSON.stringify({ v: 2, at: 0 }),
+      situation: "後の版の控えがある",
+      stored: JSON.stringify({ v: 2, at: 0 }),
       isReadable: true,
       phase: "unverifiable",
     },
     {
-      reason: "保存の仕組みを読めない",
-      earlier: null,
+      situation: "控えを読めない",
+      stored: JSON.stringify(createHeldValue(0, "unreadable")),
       isReadable: false,
       phase: "unverifiable",
     },
   ])(
-    "$reasonために確かめられないまま、印が替わったら、控えは変えずに、欄を空にする",
-    async ({ earlier, isReadable, phase }) => {
+    "控えを置けずに確かめられないまま、印が替わったら、$situationときも、控えを残し、欄を空にする",
+    async ({ stored, isReadable, phase }) => {
       const unit = openTab();
-      if (earlier !== null) unit.put(earlier);
-      unit.tab.isReadable = isReadable;
       unit.tab.isWritable = false;
-      const { desk, view, press } = unit.show();
-      await desk.appear();
-      await desk.send(CONTENT, press(), replying(SUCCESS));
+      const { desk, view } = unit.show();
+      await desk.send(CONTENT, 0, replying(SUCCESS));
       expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+      if (stored !== null) unit.put(stored);
+      unit.tab.isReadable = isReadable;
 
       unit.tab.pair = "b";
       await desk.changePair();
 
       expect(view()).toMatchObject({ phase, fill: { content: null } });
-      expect(unit.stored()).toBe(earlier);
+      expect(unit.stored()).toBe(stored);
     },
   );
 
-  it("控えが開かずに確かめられないまま、印が替わっても、開けば、控えの内容を戻す", async () => {
+  it("控えが開かずに確かめられないまま、印が替わったら、欄を空にしてから開け、開いた内容を戻す", async () => {
     const unit = openTab();
     unit.putEarlier();
-    unit.open.mockResolvedValueOnce({ kind: "withheld" }).mockResolvedValueOnce(OPENED);
+    const stored = unit.stored();
+    const opening = deferred<HeldOpening>();
+    unit.open.mockResolvedValueOnce({ kind: "withheld" }).mockReturnValueOnce(opening.promise);
     const { desk, view } = unit.show();
     await desk.appear();
     expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
 
     unit.tab.pair = "b";
-    await desk.changePair();
+    const changing = desk.changePair();
+
+    expect(view()).toMatchObject({ phase: "checking", fill: { content: null } });
+
+    opening.settle(OPENED);
+    await changing;
 
     expect(view()).toMatchObject({ phase: "restored", fill: { content: EARLIER } });
+    expect(unit.stored()).toBe(stored);
   });
 
   it("印が替わった直後に続けて 2 回押しても、1 回の送信として送る", async () => {
