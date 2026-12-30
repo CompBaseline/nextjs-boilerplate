@@ -19,7 +19,7 @@ export type Draft = {
   readonly count: number;
   /** 詳しく載せない分の名前を、一覧にできるか。 */
   readonly hasNames: boolean;
-  /** 本文を書く。どの量を増やしても、本文は短くならない。ただし、全件を詳しく載せる形は、一覧が付かない分だけ短くなりうる。 */
+  /** 本文を書く。どの量を増やしても、本文は短くならない。ただし、残りの件数や一覧が要らなくなる所では、短くなりうる。 */
   readonly write: (shape: Shape) => string;
 };
 
@@ -33,20 +33,23 @@ type Range = {
  * 載せる形を、多いほうから並べる。
  *
  * @remarks
- * 詳しく載せる分から減らし、名前は最後まで残す。
+ * 詳しく載せる分を 1 件まで減らし、次に名前を減らす。最初の 1 件は、全部が同じ原因で落ちたときに理由を
+ * 読めるように残す。その 1 件が収まらなければ、名前だけを載せる。
  *
  * @param draft - 報告
  * @returns 形の並び。前に在るほど多く載せる
  */
 function rangesOf({ count, hasNames }: Draft): readonly Range[] {
   const whole: Range = { most: 0, at: () => ({ details: count, names: 0 }) };
-  const fewer: Range = {
-    most: count - 1,
-    at: (details) => ({ details, names: hasNames ? count - details : 0 }),
-  };
-  const namesOnly: Range = { most: count - 1, at: (names) => ({ details: 0, names }) };
+  if (!hasNames) return [whole, { most: count - 1, at: (details) => ({ details, names: 0 }) }];
 
-  return hasNames ? [whole, fewer, namesOnly] : [whole, fewer];
+  return [
+    whole,
+    { most: count - 2, at: (more) => ({ details: more + 1, names: count - more - 1 }) },
+    { most: count - 2, at: (names) => ({ details: 1, names }) },
+    { most: 0, at: () => ({ details: 0, names: count }) },
+    { most: count - 1, at: (names) => ({ details: 0, names }) },
+  ];
 }
 
 /**
@@ -61,7 +64,7 @@ function largest(most: number, fits: (amount: number) => boolean): number {
   let high = most;
 
   while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
+    const middle = low + Math.ceil((high - low) / 2);
     if (fits(middle)) low = middle;
     else high = middle - 1;
   }
@@ -73,7 +76,7 @@ function largest(most: number, fits: (amount: number) => boolean): number {
  * 書き出すファイルの全文を、上限に収まるいちばん多い形で組む。
  *
  * @remarks
- * 減らす順は、記録、詳しく載せる分、名前。
+ * 記録から減らし、次に {@link rangesOf} の順で減らす。
  *
  * @param draft - 報告
  * @param limit - 全文の文字数の上限。終わりの改行も数える

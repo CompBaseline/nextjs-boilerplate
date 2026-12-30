@@ -159,9 +159,20 @@ export function codeSpan(text: string): string {
  * @returns 開きのフェンス・本文・閉じのフェンスの 3 行
  */
 export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[] {
-  const plain = clamp(decolour(text), limit);
-  const longest = Math.max(0, ...[...plain.matchAll(/`+/g)].map((run) => run[0].length));
-  const fence = "`".repeat(Math.max(3, longest + 1));
+  return fenced(clamp(decolour(text), limit));
+}
+
+/**
+ * 文字列を、中のどのバッククォートの連なりよりも長い囲みに入れる。
+ *
+ * @param plain - 色の制御列を落とした文字列
+ * @returns 開きのフェンス・本文・閉じのフェンスの 3 行
+ */
+function fenced(plain: string): readonly string[] {
+  let longest = 2;
+  for (const [run] of plain.matchAll(/`+/g)) longest = Math.max(longest, run.length);
+  const fence = "`".repeat(longest + 1);
+
   return [`${fence}text`, plain, fence];
 }
 
@@ -169,21 +180,25 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
 const sizeOf = (rows: readonly string[]) => rows.reduce((sum, row) => sum + row.length + 1, 0);
 
 /**
- * 記録の終わりの側を塊にする。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
+ * 記録の終わりの側を塊にする関数を作る。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
  *
  * @param tailLog - 実行の記録
- * @param kept - 載せる記録の文字数の上限。切ると注記の分だけかえって長くなる記録は、全部を載せる
- * @returns 塊の行。切ったときは、その旨の文が前に付く。1 文字も載せなければ、その文だけになる
+ * @returns 載せる文字数の上限を受け取り、塊の行を返す関数。切ったときは、その旨の文が前に付く。1 文字も
+ * 載せなければ、その文だけになる。切ると注記の分だけかえって長くなる記録は、全部を載せる
  */
-export function tailBlock(tailLog: string, kept: number): readonly string[] {
+export function tailWriter(tailLog: string): (kept: number) => readonly string[] {
   const plain = decolour(tailLog).trim();
-  const whole = codeBlock(plain, plain.length);
-  if (plain.length <= kept) return whole;
+  const whole = fenced(plain);
+  const wholeSize = sizeOf(whole);
 
-  const notice = `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`;
-  const cut = kept === 0 ? [notice] : [notice, "", ...codeBlock(plain.slice(-kept), kept)];
+  return (kept) => {
+    if (plain.length <= kept) return whole;
 
-  return sizeOf(cut) < sizeOf(whole) ? cut : whole;
+    const notice = `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`;
+    const cut = kept === 0 ? [notice] : [notice, "", ...fenced(plain.slice(-kept))];
+
+    return sizeOf(cut) < wholeSize ? cut : whole;
+  };
 }
 
 /**
@@ -194,10 +209,12 @@ export function tailBlock(tailLog: string, kept: number): readonly string[] {
  * @returns 報告
  */
 function withTail(lines: readonly string[], tailLog: string): Draft {
+  const tail = tailWriter(tailLog);
+
   return {
     count: 0,
     hasNames: false,
-    write: ({ log }) => [...lines, ...tailBlock(tailLog, Math.min(log, BLOCK_BUDGET))].join("\n"),
+    write: ({ log }) => [...lines, ...tail(Math.min(log, BLOCK_BUDGET))].join("\n"),
   };
 }
 
@@ -226,6 +243,7 @@ function describeShortfalls(
   tailLog: string,
 ): Draft {
   const count = shortfalls.length;
+  const tail = tailWriter(tailLog);
   const rows = shortfalls.map((shortfall) => formatCoverageShortfall(shortfall, codeSpan));
   const lead =
     `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
@@ -244,7 +262,7 @@ function describeShortfalls(
         "",
         "記録の末尾も添えます。",
         "",
-        ...tailBlock(tailLog, Math.min(log, BLOCK_BUDGET)),
+        ...tail(Math.min(log, BLOCK_BUDGET)),
       ].join("\n"),
   };
 }

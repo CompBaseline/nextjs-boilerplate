@@ -76,7 +76,7 @@ const budget = Number(
     DEFAULT_BUDGET,
 );
 
-if (!reportArg || !tailArg || !outputArg || Number.isNaN(budget)) {
+if (!reportArg || !tailArg || !outputArg || !Number.isSafeInteger(budget)) {
   process.stderr.write(
     "使い方: tsx scripts/test-report <report.json> <tail.log> <出力先> [台の結果の置き場] [終了コード] [lcov.info] [--budget=<文字数>]\n",
   );

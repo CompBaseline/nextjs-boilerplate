@@ -8,7 +8,7 @@
 // 各台は自分の終了コードを書き出し、合流側がそれを読む。**判定は台が持ち、ここは運ぶだけ**である。
 
 import type { Draft } from "./fit-within";
-import { tailBlock } from "./format";
+import { tailWriter } from "./format";
 
 /** 分割の 1 台が、何を返して終わったか。 */
 export type ShardOutcome = {
@@ -101,28 +101,26 @@ function leadOf(count: number, hasTestFailure: boolean): string {
 }
 
 /**
- * 落ちた台の節を組む。
+ * 落ちた台の節を書く関数を作る。
  *
  * @param outcomes - 全台の結果
  * @param hasTestFailure - 集計に、落ちたテストが在るか
- * @param kept - 台ごとに載せる記録の文字数の上限
- * @returns 報告の本文の一節。落ちた台が無ければ空文字
+ * @returns 台ごとに載せる記録の文字数の上限を受け取り、報告の本文の一節を返す関数。落ちた台が無ければ undefined
  */
-export function formatShardOutcomes(
+export function shardSectionWriter(
   outcomes: readonly ShardOutcome[],
   hasTestFailure: boolean,
-  kept: number,
-): string {
-  const failed = failedShards(outcomes);
-  if (failed.length === 0) return "";
+): ((kept: number) => string) | undefined {
+  const failed = failedShards(outcomes).map((outcome) => ({
+    heading: headingOf(outcome),
+    tail: tailWriter(outcome.tail || EMPTY_TAIL),
+  }));
+  if (failed.length === 0) return undefined;
 
-  return [
-    leadOf(failed.length, hasTestFailure),
-    ...failed.flatMap((outcome) => [
-      headingOf(outcome),
-      tailBlock(outcome.tail || EMPTY_TAIL, kept).join("\n"),
-    ]),
-  ].join(GAP);
+  const lead = leadOf(failed.length, hasTestFailure);
+
+  return (kept) =>
+    [lead, ...failed.flatMap(({ heading, tail }) => [heading, tail(kept).join("\n")])].join(GAP);
 }
 
 /**
@@ -144,13 +142,14 @@ export function withShardOutcomes(
   outcomes: readonly ShardOutcome[],
   hasTestFailure: boolean,
 ): Draft {
-  if (failedShards(outcomes).length === 0) return draft;
+  const sectionOf = shardSectionWriter(outcomes, hasTestFailure);
+  if (sectionOf === undefined) return draft;
 
   return {
     ...draft,
     write: (shape) => {
       const body = draft.write(shape);
-      const section = formatShardOutcomes(outcomes, hasTestFailure, shape.log);
+      const section = sectionOf(shape.log);
 
       return (hasTestFailure ? [body, section] : [section, body]).join(DIVIDER);
     },

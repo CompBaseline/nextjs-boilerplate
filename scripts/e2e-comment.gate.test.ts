@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 /** 失敗を `count` 件持つ Playwright のレポート。 */
-function reportOf(stage: string, count: number): string {
+function reportOf(stage: string, count: number, messageLength: number): string {
   const specs = Array.from({ length: count }, (_, index) => ({
     title: `${stage} ${index}`,
     file: "a.spec.ts",
@@ -34,7 +34,7 @@ function reportOf(stage: string, count: number): string {
     tests: [
       {
         status: "unexpected",
-        results: [{ status: "failed", error: { message: "z".repeat(3_000) } }],
+        results: [{ status: "failed", error: { message: "z".repeat(messageLength) } }],
       },
     ],
   }));
@@ -45,10 +45,12 @@ function reportOf(stage: string, count: number): string {
   });
 }
 
-const REPORTER = `exec "${resolve("node_modules/.bin/tsx")}" "$@"`;
-
 /** step を動かし、コメントの本文になるファイルと、後の step が読む判定を返す。段の本体は、落ちた数だけを決めて置き換える。 */
-function commentOf(failures: Readonly<Record<string, number>>, script = run, reporter = REPORTER) {
+function commentOf(
+  failures: Readonly<Record<string, number>>,
+  script = run,
+  messageLength = 3_000,
+) {
   const root = mkdtempSync(TEMPORARY);
   const bin = join(root, "bin");
   const reports = join(root, "reports");
@@ -59,13 +61,24 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run, rep
   mkdirSync(bin);
   mkdirSync(reports);
   for (const { name, report } of stages) {
-    writeFileSync(join(reports, report), reportOf(name, failures[name] ?? 0));
+    writeFileSync(join(reports, report), reportOf(name, failures[name] ?? 0, messageLength));
   }
   const failing = stages
     .filter(({ name }) => (failures[name] ?? 0) > 0)
     .map(({ name }) => (name === "journeys" ? "e2e" : `e2e-${name}`));
   stub("make", `case " ${failing.join(" ")} " in *" $1 "*) exit 1 ;; esac`);
-  stub("pnpm", `echo "\${!#}" >> "${join(root, "budgets")}"; shift 2; ${reporter}`);
+  stub(
+    "pnpm",
+    [
+      `echo "\${!#}" >> "${join(root, "budgets")}"`,
+      "shift 2",
+      `"${resolve("node_modules/.bin/tsx")}" "$@"`,
+      "code=$?",
+      `echo "$code" >> "${join(root, "codes")}"`,
+      'exit "$code"',
+    ].join("\n"),
+  );
+  writeFileSync(join(root, "codes"), "");
   writeFileSync(join(root, "budgets"), "");
 
   const { status } = spawnSync(
@@ -94,6 +107,7 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run, rep
     budgets: [...readFileSync(join(root, "budgets"), "utf8").matchAll(/^--budget=(.+)$/gm)].map(
       ([, budget]) => Number(budget),
     ),
+    codes: readFileSync(join(root, "codes"), "utf8").split("\n").filter(Boolean),
     verdict: /^status=(.*)$/m.exec(readFileSync(join(root, "output"), "utf8"))?.[1],
   };
 }
@@ -104,7 +118,7 @@ const everyStage = (count: number) =>
 describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
   // ----- 正常系 -----
   it("すべての段が通れば、空のままにする", () => {
-    expect(commentOf({})).toEqual({ body: "", budgets: [], verdict: "success" });
+    expect(commentOf({})).toEqual({ body: "", budgets: [], codes: [], verdict: "success" });
   });
 
   it("落ちた段だけを、段の見出しに続けて載せる", () => {
@@ -158,7 +172,7 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
 
   it("渡しうるいちばん短い上限でも、失敗が多い段の集計を書ける", () => {
     const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=1900");
-    const { body } = commentOf({ metadata: 3_000 }, script);
+    const { body } = commentOf({ metadata: 3_000 }, script, 10);
 
     expect(script).not.toBe(run);
     expect(body).toContain("全 3000 件中 **3000 件が失敗**");
@@ -167,8 +181,10 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
 
   // ----- 異常系 -----
   it("報告を作れなくても、落ちた段の見出しと、失敗の判定は残す", () => {
-    const { body, verdict } = commentOf({ journeys: 1, metadata: 1 }, run, "exit 2");
+    const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=10");
+    const { body, codes, verdict } = commentOf({ journeys: 1, metadata: 1 }, script);
 
+    expect(codes).toEqual(["2", "2"]);
     expect(verdict).toBe("failure");
     expect(body).toBe("## journeys\n\n## metadata\n\n");
   });

@@ -34,6 +34,13 @@ const short = describeReport(passing, "w".repeat(300), {
   })),
 });
 
+/** 載せうる形のすべて。 */
+function shapesOf({ count, hasNames }: Draft) {
+  return Array.from({ length: count + 1 }, (_, details) =>
+    Array.from({ length: hasNames ? count - details + 1 : 1 }, (__, names) => ({ details, names })),
+  ).flat();
+}
+
 /** 詳しく載せた件数、名前だけの件数、件数にまとめた件数。 */
 function countsOf(text: string) {
   const [sections = "", list = ""] = text.split(/^載せきれなかった \d+ 件の名前:$/m);
@@ -101,6 +108,9 @@ describe("fitWithin", () => {
     "%sは、どの上限でも、集計と終了コードを残して収まる",
     (_name, draft, tally, shards) => {
       const { tooSmall, fitted } = sweep(draft);
+      const smallest = Math.min(
+        ...shapesOf(draft).map((shape) => draft.write({ ...shape, log: 0 }).length + 1),
+      );
       const broken = fitted.filter(
         ({ limit, text = "" }) =>
           text.length > limit ||
@@ -109,7 +119,7 @@ describe("fitWithin", () => {
       );
 
       expect(broken).toEqual([]);
-      expect(tooSmall.length).toBeGreaterThan(0);
+      expect(tooSmall).toHaveLength(smallest - 1);
       expect(fitted.length).toBeGreaterThan(100);
     },
   );
@@ -130,23 +140,29 @@ describe("fitWithin", () => {
   it.each([
     ["台が無い", failing],
     ["台が在る", failingOnShards],
-  ])("%sとき、上限を増やして、見える名前も詳しい件数も減らない", (_name, draft) => {
+  ])("%sとき、上限を増やして、詳しい件数も、見える名前も減らない", (_name, draft) => {
     const counts = sweep(draft).fitted.map(({ text = "" }) => countsOf(text));
-    const named = counts.map(({ details, names }) => details + names);
-    const detailed = counts.map((count) => count.details);
+    const detailed = counts.map(({ details }) => details);
+    // 最初の 1 件が入るようになる上限でだけ、名前の場所をその 1 件へ譲る。
+    const namesOnly = counts.filter(({ details }) => details === 0).map(({ names }) => names);
+    const named = counts
+      .filter(({ details }) => details > 0)
+      .map(({ details, names }) => details + names);
 
-    expect(named).toEqual(named.toSorted((a, b) => a - b));
     expect(detailed).toEqual(detailed.toSorted((a, b) => a - b));
-    expect(new Set(named).size).toBe(FAILURES.length + 1);
+    expect(namesOnly).toEqual(namesOnly.toSorted((a, b) => a - b));
+    expect(named).toEqual(named.toSorted((a, b) => a - b));
     expect(new Set(detailed).size).toBe(FAILURES.length + 1);
+    expect(new Set(named).size).toBe(FAILURES.length);
   });
 
-  it("どの上限でも、収まる形のうち、名前、詳しい件数の順にいちばん多いものを選ぶ", () => {
+  it("どの上限でも、決めた順で最初に収まる形を選ぶ", () => {
     const draft = failingOnShards;
     const all = FAILURES.length;
     const shapes = [
-      ...Array.from({ length: all + 1 }, (_, index) => ({ details: all - index, names: index })),
-      ...Array.from({ length: all }, (_, index) => ({ details: 0, names: all - 1 - index })),
+      ...Array.from({ length: all }, (_, index) => ({ details: all - index, names: index })),
+      ...Array.from({ length: all - 1 }, (_, index) => ({ details: 1, names: all - 2 - index })),
+      ...Array.from({ length: all + 1 }, (_, index) => ({ details: 0, names: all - index })),
     ].map((shape) => ({ ...shape, size: draft.write({ ...shape, log: 0 }).length + 1 }));
     const wrong = sweep(draft).fitted.filter(({ limit, text = "" }) => {
       const best = shapes.find(({ size }) => size <= limit);
@@ -156,6 +172,10 @@ describe("fitWithin", () => {
     });
 
     expect(wrong).toEqual([]);
+  });
+
+  it("上限がとても大きくても、全部を載せて終わる", () => {
+    expect(fitWithin(failingOnShards, Number.MAX_SAFE_INTEGER)).toBe(sweep(failingOnShards).whole);
   });
 
   // ----- 異常系 -----

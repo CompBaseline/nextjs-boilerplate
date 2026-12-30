@@ -4,8 +4,8 @@ import { type Draft, fitWithin } from "./fit-within";
 import { describeReport } from "./format";
 import {
   failedShards,
-  formatShardOutcomes,
   parseShardOutcome,
+  shardSectionWriter,
   withShardOutcomes,
 } from "./shard-outcome";
 
@@ -59,20 +59,19 @@ describe("failedShards", () => {
   });
 });
 
-describe("formatShardOutcomes", () => {
+describe("shardSectionWriter", () => {
   // ----- 正常系 -----
   it("全台が 0 なら何も述べない", () => {
     const outcomes = ["1/4", "2/4"].map((shard) => parseShardOutcome(statusFile(shard, "0")));
 
-    expect(formatShardOutcomes(outcomes, false, ROOM)).toBe("");
+    expect(shardSectionWriter(outcomes, false)).toBeUndefined();
   });
 
   it("落ちた台の名乗りと終了コードを、集計より先に述べる", () => {
-    const body = formatShardOutcomes(
+    const body = shardSectionWriter(
       [parseShardOutcome(statusFile("3/4", "1", "何も出なかった"))],
       false,
-      ROOM,
-    );
+    )?.(ROOM);
 
     expect(body).toContain("**1 台が、テスト結果の外で落ちています**。");
     expect(body).toContain("### 台 3/4 —— 終了コード 1");
@@ -80,14 +79,14 @@ describe("formatShardOutcomes", () => {
   });
 
   it("終了コードが不明でも台を伏せない", () => {
-    const body = formatShardOutcomes([parseShardOutcome(statusFile("2/4", "x"))], false, ROOM);
+    const body = shardSectionWriter([parseShardOutcome(statusFile("2/4", "x"))], false)?.(ROOM);
 
     expect(body).toContain("### 台 2/4 —— 終了コード 不明");
   });
 
   // ----- 異常系 -----
   it("その台のログが空でも、落ちた事実を述べる", () => {
-    const body = formatShardOutcomes([parseShardOutcome(statusFile("1/4", "2", ""))], false, ROOM);
+    const body = shardSectionWriter([parseShardOutcome(statusFile("1/4", "2", ""))], false)?.(ROOM);
 
     expect(body).toContain("### 台 1/4 —— 終了コード 2");
     expect(body).toContain("(その台のログが空でした)");

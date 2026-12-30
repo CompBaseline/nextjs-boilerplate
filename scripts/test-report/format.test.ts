@@ -12,7 +12,7 @@ import {
   describeUndecided,
   type Summary,
   summarise,
-  tailBlock,
+  tailWriter,
   type VitestReport,
 } from "./format";
 
@@ -383,6 +383,28 @@ describe("describeReport", () => {
     expect(reportOf(summary, "tail", 400).endsWith(`- \`${name}\``)).toBe(true);
   });
 
+  it("名前だけで上限を超えるほど失敗が多くても、最初の 1 件は詳しく載せる", () => {
+    const body = reportOf(manyFailures(5_000), "tail");
+
+    expect(body.match(/^### /gm)).toHaveLength(1);
+    expect(body).toContain("y".repeat(500));
+    expect(body).toMatch(/^- ほか \d+ 件$/m);
+    expect(body.length).toBeLessThanOrEqual(40_000);
+  });
+
+  it("最初の 1 件の詳細が上限に入らなければ、名前だけを並べる", () => {
+    const { failures } = manyFailures(3);
+    const summary = {
+      total: 3,
+      failures: failures.map((failure) => ({ ...failure, message: "y".repeat(3_000) })),
+      failedWithoutTestFailure: false,
+    };
+
+    expect(
+      reportOf(summary, "tail", 2_000).endsWith("- `ケース 0`\n- `ケース 1`\n- `ケース 2`"),
+    ).toBe(true);
+  });
+
   it("最初の 1 件の名前が上限より長ければ、件数に入れて上限を守る", () => {
     const { failures } = manyFailures(2);
     const summary = {
@@ -743,16 +765,16 @@ describe("codeBlock", () => {
   });
 });
 
-describe("tailBlock", () => {
+describe("tailWriter", () => {
   const LOG = `${"y".repeat(5_000)}おわり`;
 
   // ----- 正常系 -----
   it("上限までの記録は、そのまま囲む", () => {
-    expect(tailBlock("記録", 2)).toEqual(["```text", "記録", "```"]);
+    expect(tailWriter("記録")(2)).toEqual(["```text", "記録", "```"]);
   });
 
   it("上限より長い記録は、終わりの側だけを載せ、全体の長さを述べる", () => {
-    expect(tailBlock(LOG, 10)).toEqual([
+    expect(tailWriter(LOG)(10)).toEqual([
       "記録は 5003 文字あり、末尾の 10 文字だけを載せています。",
       "",
       "```text",
@@ -763,25 +785,30 @@ describe("tailBlock", () => {
 
   // ----- 境界値 -----
   it("1 文字も載せないときは、囲みを付けずに、載せていないことだけを述べる", () => {
-    expect(tailBlock(LOG, 0)).toEqual(["記録は 5003 文字あり、末尾の 0 文字だけを載せています。"]);
+    expect(tailWriter(LOG)(0)).toEqual(["記録は 5003 文字あり、末尾の 0 文字だけを載せています。"]);
   });
 
   it("切るとかえって長くなる短い記録は、全部を載せる", () => {
-    expect(tailBlock("記録", 0)).toEqual(["```text", "記録", "```"]);
+    expect(tailWriter("記録")(0)).toEqual(["```text", "記録", "```"]);
   });
 
   it.each([
     ["記号の無い記録", "x".repeat(200)],
     ["囲みの記号が続く記録", `${"`".repeat(90)}x${"`".repeat(90)}`],
+    ["色の制御列が入れ子の記録", `${"p".repeat(100)}\u001B[\u001B[31m0m${"x".repeat(60)}`],
   ])("%sでも、載せる文字数を増やして塊が短くなることは無い", (_name, log) => {
-    const sizes = Array.from({ length: 220 }, (_, kept) => tailBlock(log, kept).join("\n").length);
+    const sizes = Array.from({ length: 220 }, (_, kept) => tailWriter(log)(kept).join("\n").length);
 
     expect(sizes).toEqual(sizes.toSorted((a, b) => a - b));
   });
 
   // ----- 異常系 -----
+  it("囲みの記号の連なりがとても多い記録でも、末尾を載せる", () => {
+    expect(tailWriter("x`".repeat(400_000))(3).slice(1)).toEqual(["", "```text", "`x`", "```"]);
+  });
+
   it("記録が空でも、囲みを閉じる", () => {
-    expect(tailBlock("", 100)).toEqual(["```text", "", "```"]);
+    expect(tailWriter("")(100)).toEqual(["```text", "", "```"]);
   });
 });
 
