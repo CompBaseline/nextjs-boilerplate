@@ -1104,11 +1104,15 @@ jobs:
     permissions:
       contents: read
     # boilerplate-only:replace-with
-    # = needs: [
-    # =   static, app-build,
-    # =   test, vrt, e2e, dast, sonarcloud,
-    # =   purge-verify, # sample:line
-    # = ]
+    # = needs:
+    # =   - static
+    # =   - app-build
+    # =   - test
+    # =   - vrt
+    # =   - e2e
+    # =   - dast
+    # =   - sonarcloud
+    # =   - purge-verify # sample:line
     # = # A skipped required check counts as passed, so this job must never be skipped.
     # = if: always()
     # = permissions:
