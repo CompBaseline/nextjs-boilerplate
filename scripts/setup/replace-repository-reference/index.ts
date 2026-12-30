@@ -16,6 +16,7 @@ import {
 } from "../lib/validators.js";
 import { planReplacement } from "./plan.js";
 import { buildDefaultPortalUrl } from "./portal.js";
+import { SONAR_PROPERTIES_FILE } from "./sonar.js";
 
 type Options = {
   repository?: string;
@@ -63,7 +64,11 @@ const EXCLUDED_DIRECTORIES = new Set([
   "tmp",
 ]);
 const EXCLUDED_FILE_NAMES = new Set(["pnpm-lock.yaml"]);
-const EXCLUDED_PATH_PREFIXES = [`scripts${path.sep}setup${path.sep}`];
+// リリースノートは、テンプレートの過去の版の記録である。当時の URL や PR の番号は、新しい名前では何も指さない。
+const EXCLUDED_PATH_PREFIXES = [
+  `scripts${path.sep}setup${path.sep}`,
+  `.github${path.sep}release${path.sep}`,
+];
 
 /** 使い方を標準出力へ出す。 */
 function printUsage(): void {
@@ -80,7 +85,7 @@ function printUsage(): void {
   <owner>/<現プロジェクト名> 形式のリポジトリ参照と、単独のプロジェクト名の両方を置換します。
   ドキュメントポータルへのリンクも同時に差し替えます。--portal-url を省くと GitHub Pages の
   配信先（https://<owner>.github.io/<repo>/）を使います。custom domain を使う場合に渡します。
-  docs 配下・.claude 配下・scripts/setup 配下・ビルド成果物・ロックファイルは対象外です。
+  docs 配下・.claude 配下・scripts/setup 配下・.github/release 配下・ビルド成果物・ロックファイルは対象外です。
 `);
 }
 
@@ -171,7 +176,11 @@ function shouldProcessFile(filePath: string): boolean {
     return false;
   }
 
-  return TARGET_FILE_NAMES.has(fileName) || TARGET_EXTENSIONS.has(path.extname(filePath));
+  return (
+    relativePath === SONAR_PROPERTIES_FILE ||
+    TARGET_FILE_NAMES.has(fileName) ||
+    TARGET_EXTENSIONS.has(path.extname(filePath))
+  );
 }
 
 /**
