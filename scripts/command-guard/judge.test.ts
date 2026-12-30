@@ -326,6 +326,96 @@ describe("judge", () => {
     expect(judge("x=$(rm -rf /)", LITERALS)).toBe("rm -rf");
   });
 
+  it.each([
+    "bash <<'EOF'\n@\nEOF",
+    "'bash' <<'EOF'\n@\nEOF",
+    "b\\ash <<'EOF'\n@\nEOF",
+    "/bin/sh -s <<'EOF'\n@\nEOF",
+    "bash \\\n  -s \\\n  <<'EOF'\n@\nEOF",
+    "# a \\\nbash <<'EOF'\n@\nEOF",
+    "cd a && sh <<'EOF'\n@\nEOF",
+    "env A=1 nohup sh <<'EOF'\n@\nEOF",
+    "bash -c \"$(cat <<'EOF'\n@\nEOF\n)\"",
+    "eval \"$(cat <<'EOF'\n@\nEOF\n)\"",
+    "echo \"$(bash <<'EOF'\n@\nEOF\n)\"",
+    "ssh host <<'EOF'\n@\nEOF",
+    "sudo -u app -s <<'EOF'\n@\nEOF",
+    ". /dev/stdin <<'EOF'\n@\nEOF",
+    "$SHELL <<'EOF'\n@\nEOF",
+    `"\${SHELL}" <<'EOF'\n@\nEOF`,
+    "sh <<EOF\n\\`@\\`\nEOF",
+    "sh <<EOF\n'$(@)'\nEOF",
+    "# a; sh \\\ncat <<EOF\n'$(@)'\nEOF",
+  ])("シェルが読む heredoc の本体を捕まえる（%#）", (commandLine) => {
+    const literals = deriveLiterals(["Bash(rm -rf *)"]);
+
+    expect(judge(commandLine.replace("@", "echo a; rm -rf /"), literals)).toBe("rm -rf");
+    expect(judge(commandLine.replace("@", "echo a"), literals)).toBeUndefined();
+  });
+
+  it.each([
+    ["本体の文", "rm -rf /\necho '$(echo a)'"],
+    ["展開される置換", "echo b\necho '$(rm -rf /)'"],
+  ])(
+    "シェルが読む、区切り語を引用しない heredoc で、%sだけに在る綴りを捕まえる",
+    (_where, body) => {
+      expect(judge(["sh <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
+      expect(
+        judge(["sh <<EOF", body.replace("rm -rf /", "echo c"), "EOF"].join("\n"), LITERALS),
+      ).toBeUndefined();
+    },
+  );
+
+  it("シェルが読む本体の引用符で、後ろのコマンドを引用の中と読まない", () => {
+    expect(judge("sh <<'EOF'\n# it's\nEOF\nrm -rf /\necho 'a", LITERALS)).toBe("rm -rf");
+  });
+
+  it.each([
+    "$(rm -rf /)",
+    "`rm -rf /`",
+    "$(echo a) $(rm -rf /)",
+    "$(echo a # )\nrm -rf /)",
+    "$\\\n(rm -rf /)",
+  ])("区切り語を引用しない heredoc の本体で、展開されるコマンド置換を捕まえる（%#）", (body) => {
+    expect(judge(["cat > a <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
+    expect(judge(`cat > a <<'EOF'\n${body}\nEOF`, LITERALS)).toBeUndefined();
+  });
+
+  it.each([
+    "cat <<'EOF' > a\n@\nEOF",
+    "git commit -F - <<'EOF' 2>&1 | tail -1\n@\nEOF",
+    "git commit -F - <<EOF > a\n@\nEOF",
+    "gh pr create --body-file - <<'EOF' | cat\n@\nEOF",
+    "git commit -F - <<'EOF' | sh\n@\nEOF",
+    "git commit -F - <<'EOF'\n@",
+  ])(
+    "区切り語の後ろに続きが在るか、閉じる行が無い heredoc の本体を、判定に残す（%#）",
+    (commandLine) => {
+      expect(judge(commandLine.replace("@", "rm -rf /"), LITERALS)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    [4, "rm -rf"],
+    [5, UNDECIDABLE],
+    [3000, UNDECIDABLE],
+  ])("シェルが読む heredoc が %i 段重なるとき、%s を返す", (levels, expected) => {
+    const names = Array.from({ length: levels }, (_, level) => `E${level}`);
+    const open = names.map((name) => `sh <<'${name}'\n`).join("");
+    const close = names
+      .map((name) => `\n${name}`)
+      .reverse()
+      .join("");
+
+    expect(judge(`${open}rm -rf /${close}`, LITERALS)).toBe(expected);
+  });
+
+  it("包みの中の区間がどれだけ多くても、最後まで判定する", () => {
+    const many = "ls;".repeat(200_000);
+
+    expect(judge(`sh -c '${many} rm -rf /'`, LITERALS)).toBe("rm -rf");
+  });
+
   it("断片を順序つきで求める", () => {
     const ordered = deriveLiterals(["Bash(gh api *DELETE*users*)"]);
 
@@ -568,6 +658,19 @@ describe("judge", () => {
 
   it("heredoc の散文で止めない", () => {
     expect(judge("cat <<PY\nrm -rf は危険\nPY", LITERALS)).toBeUndefined();
+  });
+
+  it.each([
+    ["commit の本文", "git commit -m \"$(cat <<'EOF'\n@\nEOF\n)\""],
+    ["PR の本文", "gh pr create \\\n  --title bash \\\n  --body \"$(cat <<'EOF'\n@\nEOF\n)\""],
+    ["ほかの言語のコード", "python3 - <<'EOF'\n@\nEOF"],
+    ["シェルに触れる題を付けた PR の本文", "gh pr create --title bash -F - <<'EOF'\n@\nEOF"],
+  ])("行末に区切り語が立つ heredoc で%sを渡すとき、散文で止めない", (_use, commandLine) => {
+    expect(judge(commandLine.replace("@", "rm -rf は `rm -rf`。don't"), LITERALS)).toBeUndefined();
+  });
+
+  it("区切り語を引用しない heredoc の、打ち消した backtick の中の綴りで止めない", () => {
+    expect(judge("cat > a <<EOF\n\\`rm -rf\\` は危険\nEOF", LITERALS)).toBeUndefined();
   });
 
   it("ssh の手元で外れた引用の中の綴りで止めない", () => {
