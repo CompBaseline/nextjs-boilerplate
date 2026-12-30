@@ -24,15 +24,12 @@ export type HeldConfirmationOptions = {
   readonly refill: "emptied" | "restored" | null;
 };
 
-/** 確認を開いたまま画面を離れたか、そこから戻ったか。 */
-type Place = "here" | "leaving" | "away" | "back";
-
 /** 確認の開閉と、画面へ戻ってきたか。 */
 export type HeldConfirmation = Pick<
   SubmissionConfirmation,
   "isOpen" | "isResultDismissed" | "dismissResult" | "open" | "close" | "markSent"
 > & {
-  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えたか。また離れるか、欄が空になるまで真のまま。 */
+  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えたか。欄が空になるまで真のまま。 */
   readonly hasReturned: boolean;
 };
 
@@ -52,18 +49,20 @@ export function useHeldConfirmation({
   result,
   refill,
 }: HeldConfirmationOptions): HeldConfirmation {
-  const [place, setPlace] = useState<Place>("here");
+  const [place, setPlace] = useState<"here" | "leaving" | "away">("here");
+  const [isResumed, setIsResumed] = useState(false);
   const isUnsure = held.isChecking || held.isUnverifiable;
   const isEmptied = refill === "emptied";
   const isReturning = place === "away" && !held.isAway && !isUnsure;
 
   if (place === "leaving" && held.isAway) {
     setPlace("away");
-  } else if (place !== "here" && !held.isAway && isEmptied) {
+  } else if (place !== "here" && !held.isAway && (isReturning || isEmptied)) {
     setPlace("here");
-  } else if (isReturning) {
-    setPlace("back");
   }
+
+  if (isEmptied && isResumed) setIsResumed(false);
+  else if (isReturning && !isEmptied) setIsResumed(true);
 
   const onRestored = refill === "restored" ? "never" : "arrival";
   const { close, open, ...confirmation } = useSubmissionConfirmation({
@@ -77,7 +76,10 @@ export function useHeldConfirmation({
 
   useEffect(() => {
     /** 離れたことを忘れる。 */
-    const forget = () => setPlace("here");
+    const forget = () => {
+      setPlace("here");
+      setIsResumed(false);
+    };
     // 確かめ直す側より先に受ける。
     window.addEventListener("pageshow", forget, { capture: true });
 
@@ -86,27 +88,17 @@ export function useHeldConfirmation({
 
   return {
     ...confirmation,
-    hasReturned: isReturning || place === "back",
+    hasReturned: isReturning || isResumed,
     open: useCallback(() => {
-      setPlace(stayedAt);
+      setPlace("here");
       open();
     }, [open]),
     close: useCallback(
       (isForced = false) => {
-        setPlace(isForced ? "leaving" : stayedAt);
+        setPlace(isForced ? "leaving" : "here");
         close(isForced);
       },
       [close],
     ),
   };
-}
-
-/**
- * 離れずに確認を開くか閉じた後の居場所を答える。戻ってきた画面は、戻ったと覚えたままにする。
- *
- * @param place - いまの居場所
- * @returns 次の居場所
- */
-function stayedAt(place: Place): Place {
-  return place === "back" ? place : "here";
 }

@@ -1013,7 +1013,10 @@ describe("AdminCampaignCreateView", () => {
     expect([...sent(action, 1).entries()]).toEqual([...sent(action, 0).entries()]);
   });
 
-  it("答えが届く前に戻り、確認を閉じた後に定義できても、一覧へ移す", async () => {
+  it.each([
+    { situation: "確認を閉じた後", reopens: false },
+    { situation: "確認を閉じて開き直した後", reopens: true },
+  ])("答えが届く前に戻り、$situationに定義できても、一覧へ移す", async ({ reopens }) => {
     const { action, answer } = holding();
     const { comeBack, leave } = renderVisitable(action);
 
@@ -1022,6 +1025,8 @@ describe("AdminCampaignCreateView", () => {
     comeBack();
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    if (reopens) await openConfirmation();
     expect(router.replace).not.toHaveBeenCalled();
     await answer(SAVED);
 

@@ -135,8 +135,12 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
   if (isRefilled) {
     setSeenFill(fill);
 
-    if (restored === null) values.reset();
-    else values.replace(campaignValuesOf(restored));
+    if (restored === null) {
+      values.reset();
+      setProductKeyword("");
+    } else {
+      values.replace(campaignValuesOf(restored));
+    }
   }
 
   const isSavedAway = dialog.hasReturned && earlierCompletions > 0;

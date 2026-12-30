@@ -86,7 +86,7 @@ describe("useHeldConfirmation", () => {
     expect(result.current.isOpen).toBe(true);
   });
 
-  it("戻ったことは、確認を閉じて開き直しても伝え、欄が空になった次の描画から伝えない", () => {
+  it("戻ったことは、確認を閉じて開き直しても、また閉じて離れようとしても伝え、欄が空になったら伝えない", () => {
     const { leave, open, result, show } = renderConfirmation();
     open();
     leave();
@@ -100,10 +100,10 @@ describe("useHeldConfirmation", () => {
     open();
     expect(result.current.hasReturned).toBe(true);
 
-    show({ refill: "emptied" });
+    leave();
     expect(result.current.hasReturned).toBe(true);
 
-    show(VISIBLE);
+    show({ refill: "emptied" });
     expect(result.current.hasReturned).toBe(false);
   });
 
