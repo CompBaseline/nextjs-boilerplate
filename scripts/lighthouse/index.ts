@@ -35,7 +35,7 @@ import {
   parseBudget,
   parseMeasurements,
 } from "./budget";
-import { buildChromeFlags, buildLighthouseArgs } from "./command";
+import { buildChromeFlags, buildLighthouseArgs, readBlockedOrigin } from "./command";
 import { runFilesOf } from "./diagnosis";
 import { collectMeasureInputs, measureInputsHash } from "./measure-inputs";
 import {
@@ -219,7 +219,7 @@ async function runOnceStrict(
         target,
         output,
         browser.port,
-        process.env["LIGHTHOUSE_BLOCKED_ORIGIN"],
+        readBlockedOrigin(process.env["LIGHTHOUSE_BLOCKED_ORIGIN"]),
       ),
       { stdio: "inherit" },
     );
@@ -421,7 +421,7 @@ function merge(): void {
 /**
  * 選んだ画面を測り、割った台なら結果を書き出し、割らなければ予算と照らす。
  *
- * @throws `E2E_BASE_URL` が無いとき、分割の指定が読めないとき、計測に失敗したとき
+ * @throws `E2E_BASE_URL` が無いとき、止める配信元を読めないとき、分割の指定が読めないとき、計測に失敗したとき
  */
 async function measureAll(): Promise<void> {
   const baseUrl = process.env["E2E_BASE_URL"];
@@ -448,6 +448,10 @@ async function measureAll(): Promise<void> {
   const consent = consentCookie(host);
   const sessions = new Map<string, BrowserCookie[]>();
   const measurements: Measurement[] = [];
+
+  const blockedOrigin = readBlockedOrigin(process.env["LIGHTHOUSE_BLOCKED_ORIGIN"]);
+
+  console.error(`🚧 要求を止める配信元: ${blockedOrigin ?? "ありません"}`);
 
   for (const target of planTargets(screens, baseUrl)) {
     if (target.role !== undefined && !sessions.has(target.role)) {

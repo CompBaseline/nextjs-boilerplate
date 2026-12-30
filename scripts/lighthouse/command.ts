@@ -46,13 +46,37 @@ export function buildChromeFlags(env: { readonly CI?: string }): string[] {
 }
 
 /**
+ * 要求を止める配信元を、渡された値から読む。
+ *
+ * @remarks
+ * 読めない値を見過ごすと、何も止まらないまま、終わらない要求を待つ計測になります。
+ *
+ * @param value - 渡された値
+ * @returns 配信元。渡されていないか空なら `undefined`
+ * @throws `http` か `https` の URL として読めないとき
+ */
+export function readBlockedOrigin(value: string | undefined): string | undefined {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+
+  if (url?.protocol !== "http:" && url?.protocol !== "https:") {
+    throw new Error(`要求を止める配信元を読めません: ${value}`);
+  }
+
+  return url.origin;
+}
+
+/**
  * Lighthouse の CLI へ渡す引数を組み立てる。
  *
  * @param cli - CLI の入口。
  * @param target - 開く画面。
  * @param output - 結果（LHR）の書き出し先。
  * @param port - 立ち上げ済みのブラウザが CDP を受け付けているポート。
- * @param blockedOrigin - 要求を止める配信元。空か `undefined` なら何も止めない。
+ * @param blockedOrigin - 要求を止める配信元。`undefined` なら何も止めない。
  *
  * @remarks
  * 応答の成否を見ない指定は**常に**付けます。宣言には 404 を返す画面が含まれ
@@ -83,6 +107,6 @@ export function buildLighthouseArgs(
     IGNORE_STATUS_CODE,
     `--port=${String(port)}`,
     KEEP_STORAGE,
-    ...(blockedOrigin ? [`--blocked-url-patterns=${blockedOrigin}/*`] : []),
+    ...(blockedOrigin === undefined ? [] : [`--blocked-url-patterns=${blockedOrigin}/*`]),
   ];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildChromeFlags, buildLighthouseArgs } from "./command";
+import { buildChromeFlags, buildLighthouseArgs, readBlockedOrigin } from "./command";
 import type { Target } from "./plan";
 
 const TARGET: Target = { name: "home", url: "http://127.0.0.1:3300/", role: undefined };
@@ -49,10 +49,8 @@ describe("buildLighthouseArgs", () => {
     ).toContain("--blocked-url-patterns=http://localhost:3902/*");
   });
 
-  it.each([undefined, ""])("止める配信元が %j なら、何も止めない", (origin) => {
-    const built = buildLighthouseArgs("/cli/index.js", TARGET, "out.json", 9222, origin);
-
-    expect(built.some((arg) => arg.startsWith("--blocked-url-patterns"))).toBe(false);
+  it("止める配信元を渡さなければ、何も止めない", () => {
+    expect(args().some((arg) => arg.startsWith("--blocked-url-patterns"))).toBe(false);
   });
 
   it("応答が 2xx でない画面も測る", () => {
@@ -71,4 +69,26 @@ describe("buildLighthouseArgs", () => {
   it("ブラウザを自分で起動する指定は渡さない", () => {
     expect(args().some((arg) => arg.startsWith("--chrome-flags"))).toBe(false);
   });
+});
+
+describe("readBlockedOrigin", () => {
+  // ----- 正常系 -----
+  it.each([undefined, ""])("%j なら、止める配信元は無い", (value) => {
+    expect(readBlockedOrigin(value)).toBeUndefined();
+  });
+
+  it.each([
+    ["http://localhost:3902", "http://localhost:3902"],
+    ["https://media.example.com/", "https://media.example.com"],
+  ])("%s から、配信元 %s を読む", (value, origin) => {
+    expect(readBlockedOrigin(value)).toBe(origin);
+  });
+
+  // ----- 異常系 -----
+  it.each(['"http://localhost:3902"', "http://localhost:3902 # CI", "localhost:3902"])(
+    "%s は配信元として読めないので、値を挙げて落ちる",
+    (value) => {
+      expect(() => readBlockedOrigin(value)).toThrow(value);
+    },
+  );
 });
