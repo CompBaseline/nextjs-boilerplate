@@ -40,8 +40,8 @@ describe("applySonarIdentifiers", () => {
 
     const keys = readFileSync(target, "utf8")
       .split("\n")
-      .map((line) => line.slice(0, line.indexOf("=")))
-      .filter((key) => /^sonar\.(projectKey|organization|projectName)$/.test(key));
+      .map((line) => line.split("=")[0])
+      .filter((key) => /^sonar\.(projectKey|organization|projectName)$/.test(key ?? ""));
 
     expect(keys.sort()).toEqual(["sonar.organization", "sonar.projectKey", "sonar.projectName"]);
   });
