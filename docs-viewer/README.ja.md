@@ -55,8 +55,11 @@ Markdown 文字列
 - **レンダリング側の判断はツリーの形だけで行います。** 図にするかどうかは `pre > code.language-mermaid` という
   形で決め、レンダリング側が文字列を再度 parse することはしません。再 parse すると、sanitize を通ったツリーと
   レンダリングの判断が別の根拠を持つことになります。差し替えは `hast-util-to-jsx-runtime` の `components`
-  で `pre` 1 要素に閉じ、`passNode` で元のセクションを受け取って判定します。
+  で `a` / `pre` / `table` に限り、`pre` は `passNode` で元の節を受け取って判定します。
 - hast の `className` は型上は配列ですが parser は文字列のまま持つこともあるため、**値の形で受けます**。
+- **先頭の設定（frontmatter）は本文へ出しません。** 道具が読む設定であり、読む人へ向けた文ではないためです。外すのは文書の先頭の 1 つだけです。
+- **後ろの内容を文字として飲み込むタグ（`title`、`textarea`、`xmp`、`iframe`、`noembed`、`noframes`、`plaintext`）は、文字として出します。** タグのまま parse すると、文書の残りが 1 つの文字列になります。GitHub も同じタグを文字にします。
+- **横に長い表、コード、図は、それぞれの中で横に送ります。** 本文の幅は面に収めます。送る領域は `ScrollArea` で包み、キーボードだけでも届くようにします。
 
 ### 無害化 schema の決め方
 
@@ -96,6 +99,23 @@ schema は `sanitize/document.definition.ts` が持ち、**このパッケージ
   `mermaid` を mock し、この部品が `mermaid` をどう使うかと、原文と図のどちらを見せるかを見ます。図の
   描き方そのものは見ません。
 
+## 文書の中のリンク
+
+- **リンクは、文書を取得した URL ではなく、文書の元のパス（`docs.json` の `source`）から解決します。** `guides/` へ複製した文書は、元と違う場所に置かれるためです。
+- 行き先は次の 1 つに決まります。
+
+| 行き先 | 動き |
+| --- | --- |
+| ポータルに在る文書（README が在るフォルダも） | 同じ面で開く。見出しを指していれば、その見出しまで送る |
+| 同じ文書の見出し | URL を変えずに、見出しへ送る |
+| ポータルに在る生成 HTML、外部のページ | 別のタブで開く |
+| ポータルに無いファイルとフォルダ | リポジトリのファイルを別のタブで開く |
+| リポジトリの外へ出るパス、URL を組めないもの | リンクにせず、文字で出す |
+
+- **リポジトリの URL と版は `docs.json` の `repository` が持ちます。** GitHub Actions では動かしているリポジトリと commit を、手元では `origin` と既定の枝を指します。決まらなければ、項目ごと省きます。
+- **本文のリンクは、同じ面で開くものも `a` です。** 題が長くても文の中で折り返せて、修飾キーを押しながらなら、リポジトリの同じ文書を別のタブで開けるためです。カードの操作要素の決め方とは別です。
+- **見出しの錨は、sanitize の後に、ビューアーが `data-anchors` として付けます。** 文書が書いた `id` は通しません。綴りの規則は GitHub と同じで、リンクの検査（[`scripts/lib/markdown-anchor.ts`](../scripts/lib/markdown-anchor.ts)）と同じ答えになることを、全文書を読むテストが確かめます。
+
 ## 表示状態と経路
 
 - **共有・履歴・戻る操作に対して復元可能なのは位置ハッシュだけです。** 静的配信されるため経路を
@@ -108,9 +128,11 @@ schema は `sanitize/document.definition.ts` が持ち、**このパッケージ
   あるため、無ければ先頭の group へ寄せ、候補が無ければ空である旨を出します。
 - **section を指すハッシュではその見出しまで送ります。** group を切り替えるだけでは長い group の
   末尾にある section へ辿り着けず、link が指した先と表示がずれます。
-- **文書は面（Dialog）で開きます。** 面は trigger を持たず、開くのはカード側からだけで、閉じる
-  要求だけが面から来ます。開いた直後は題だけを確定させ本文は取得中としてレンダリングし、取得に失敗したら
+- **文書は面（Dialog）で開きます。** 面は trigger を持たず、カードと、本文のリンクから
+  開きます。開いた直後は題だけを確定させ本文は取得中としてレンダリングし、取得に失敗したら
   面を開いたままにしません。
+- **リンクで移った先では、1 つ前の文書へ戻るボタンを面の上に出します。** 何度移っても 1 つずつ戻れて、戻ると、読んでいた位置と押したリンクに focus が戻ります。ブラウザの戻る操作は、面を閉じます。面を閉じると、たどった文書は残しません。
+- **移った先では、focus を題へ移します。** 見出しを指すリンクなら、その見出しへ移します。
 - **検索コーパスは言語フィルター後の group から組みます。** 表示していない項目が検索で引けると、
   結果を開けない状態になるためです。subgroup の項目も平坦化して含めます —— subgroup だけに置かれた
   項目が検索から漏れると、ユーザーからは「存在するのに引けない」状態になります。所属する section /
@@ -207,9 +229,13 @@ UI は [`src/components/design-system`](../src/components/README.ja.md) のコ�
 | `src/lang-filter/` | 表示言語での絞り込み。JA の実体が無い section は EN へ落とし、section 内で言語が混ざらないようにする |
 | `src/search/` | 検索コーパスの組み立て。所属する section / group 名を項目へ畳み込む |
 | `src/hash-route/` | 位置ハッシュ `#/<group>/<section>` の解釈と組み立て |
-| `src/markdown/` | Markdown から HTML 文字列への変換。出力は必ず sanitize へ渡す |
-| `src/sanitize/` | ドキュメント用 allowlist と、sanitize 済みであることを表す Value Object |
-| `src/document-content/` | sanitize 済みのツリーを React 要素としてレンダリングする。`pre` の差し替えだけを持つ |
+| `src/markdown/` | Markdown から HTML 文字列への変換。先頭の設定を外し、出力は必ず sanitize へ渡す |
+| `src/sanitize/` | ドキュメント用 allowlist と、sanitize 済みであることを表す Value Object。見出しの錨もここで付ける |
+| `src/document-content/` | sanitize 済みのツリーを React 要素としてレンダリングする。リンク、コード、表の差し替えと、画像の場所の解決を持つ |
+| `src/document-link/` | 文書の中のリンクと画像の行き先を決める |
+| `src/document-anchor/` | 見出しの錨の綴り |
+| `src/document-trail/` | 文書の取得と、リンクでたどった文書の並び |
+| `src/document-surface/` | 文書を開く面。戻るボタンと、位置と focus の移動を持つ |
 | `src/mermaid-diagram/` | ツリーの形からの mermaid 原文の取り出しと、原文を図としてレンダリングするコンポーネント |
 | `src/portal-app/` | ビューアー本体。表示状態（ハッシュ・言語・検索語・開いている文書）を持つ |
 | `src/portal-sidebar/` | group と section への導線と、生成 HTML / 外部ツールへの常設リンク |
@@ -227,7 +253,7 @@ UI は [`src/components/design-system`](../src/components/README.ja.md) のコ�
   保つ前提があり、引き込んだ依存はそのまま移植コストになる。対に `-native` / `-client` があるコンポーネントは、
   要件が許す限り `-native` を優先する（表示言語の切替は `ToggleGroupNative`。検索欄は打鍵に追従する
   要件があるため `SearchFieldClient`）
-- 経路・絞り込み・検索・生成物の読み取り（`docs-json` / `lang-filter` / `search` / `hash-route`）は
-  zod 以外に依存させない。Markdown の変換と無害化（`markdown` / `sanitize`）は marked と hast の
+- 経路・絞り込み・検索・生成物の読み取り（`docs-json` / `lang-filter` / `search` / `hash-route` / `document-link`）は
+  zod 以外に依存させない。Markdown の変換と無害化（`markdown` / `sanitize` / `document-anchor`）は marked と hast の
   一式に閉じる。輸出時にそのまま持っていける状態を保つ
 - Next.js 固有 API（`next/link` / `next/image` / Server Components）は使わない
