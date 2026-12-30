@@ -984,6 +984,7 @@ describe("judge", () => {
     ["make install-tools setup-repo", "make setup-repo"],
     ["make ai-base-merge ai-tag-patch", "make tag-patch"],
     ["make -s A=b tag-patch", "make tag-patch"],
+    [`sh -c 'make "$(pwd)" tag-patch'`, "make tag-patch"],
   ])("make のどのターゲットでも捕まえる: %s", (commandLine, source) => {
     expect(judge(commandLine, LITERALS)).toBe(source);
   });
