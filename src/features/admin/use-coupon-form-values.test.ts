@@ -145,6 +145,22 @@ describe("useCouponFormValues", () => {
     expect(result.current.errors).toEqual({});
   });
 
+  it("値をまとめて入れ替えると、触れた印を外し、書きかけとして扱う", () => {
+    const own = { name: "", note: "メモ" };
+    const { result } = renderValues();
+    touchAll(result);
+
+    act(() => result.current.replace({ own, discount: VALID_DISCOUNT, scope: VALID_SCOPE }));
+
+    expect(result.current).toMatchObject({
+      own,
+      discount: VALID_DISCOUNT,
+      scope: VALID_SCOPE,
+      errors: {},
+      dirty: true,
+    });
+  });
+
   it("元に戻すと、値も触れた印も書きかけも初めの状態へ戻す", () => {
     const { result } = renderValues();
     fillValid(result);

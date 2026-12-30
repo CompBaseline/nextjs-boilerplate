@@ -10,13 +10,15 @@ vi.mock("./ui/conversation/conversation", () => ({
   AdminInquiryConversation: () => <p>やり取り</p>,
 }));
 
-import { idleActionState } from "@/model/action-state";
+import { succeededActionState } from "@/model/action-state";
 
 import { ADMIN_INQUIRY_HISTORY, ADMIN_INQUIRY_ID } from "../inquiries.fixture";
 
-const replyAction = async () => idleActionState<void, "body">();
+const replyAction = async () => succeededActionState<void, "body">(undefined);
 
 import { AdminInquiryDetailView } from "./view";
+
+const SEAT = { person: "p".repeat(22), heldKey: "held-key" };
 
 describe("AdminInquiryDetailView", () => {
   it("やり取りを画面の本体として出す", () => {
@@ -25,6 +27,7 @@ describe("AdminInquiryDetailView", () => {
         history={ADMIN_INQUIRY_HISTORY}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 
@@ -37,6 +40,7 @@ describe("AdminInquiryDetailView", () => {
         history={ADMIN_INQUIRY_HISTORY}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 
@@ -49,6 +53,7 @@ describe("AdminInquiryDetailView", () => {
         history={ADMIN_INQUIRY_HISTORY}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 
@@ -63,6 +68,7 @@ describe("AdminInquiryDetailView", () => {
         history={ADMIN_INQUIRY_HISTORY}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 
@@ -78,6 +84,7 @@ describe("AdminInquiryDetailView", () => {
         history={{ ...ADMIN_INQUIRY_HISTORY, messages: [] }}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 
@@ -90,6 +97,7 @@ describe("AdminInquiryDetailView", () => {
         history={ADMIN_INQUIRY_HISTORY}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
+        seat={SEAT}
       />,
     );
 

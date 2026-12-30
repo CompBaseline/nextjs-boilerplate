@@ -30,12 +30,10 @@ import { Readable } from "node:stream";
  */
 export function startMockApi(port: number, host: string): ReturnType<typeof createServer> {
   const server = createServer((incoming, response) => {
-    // 待ち受けている口をそのまま名乗る。`0` を渡された（空きを選ばせた）ときは、
-    // 引数のままだと組み立てられない URL になる。
-    const address = server.address();
-    const listening = typeof address === "object" && address !== null ? address.port : port;
-    const url = `http://localhost:${listening}${incoming.url ?? "/"}`;
-    const method = incoming.method ?? "GET";
+    // 要求が届いた口をそのまま名乗る。`0` を渡された（空きを選ばせた）ときは、
+    // 引数と実際の口が違う。
+    const url = `http://localhost:${incoming.socket.localPort}${incoming.url}`;
+    const { method } = incoming;
     const headers = new Headers();
 
     for (const [name, value] of Object.entries(incoming.headers)) {

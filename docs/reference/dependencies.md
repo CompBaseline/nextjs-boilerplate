@@ -87,6 +87,7 @@ but both are a **single** upstream (OpenTelemetry itself), not two. They are not
 | lint / format | `eslint-plugin-react-hooks` | Hooks rules (writing a ref during render, setState inside an effect, etc.) |
 | lint / format | `eslint-plugin-security` | Edit-time SAST ([0054](../adr/0054-security-operations.md)) |
 | lint / format | `knip` | Detecting unused files / exports / dependencies |
+| lint / format | `unbash` | Reads a command line as shell grammar in `scripts/command-guard` |
 | lint / format | `markdownlint-cli2` | Markdown lint ([0072](../adr/0072-ci-configuration.md)) |
 | Styling build | `tailwindcss` | Tailwind v4 itself ([0025](../adr/0025-styling-strategy.md)) |
 | Styling build | `postcss` | The CSS transformation pipeline. Required by Next's CSS handling |

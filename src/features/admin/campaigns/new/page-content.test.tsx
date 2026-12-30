@@ -3,13 +3,16 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { idleActionState } from "@/model/action-state";
+import { succeededActionState } from "@/model/action-state";
 
 import type { CreateCampaignAction } from "./form-state";
 
-const { getProductCategories } = vi.hoisted(() => ({
+const { findHeldSeat, getProductCategories } = vi.hoisted(() => ({
+  findHeldSeat: vi.fn(),
   getProductCategories: vi.fn(),
 }));
+
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ findHeldSeat }));
 
 vi.mock("@/adapters/server/api/product-masters", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/product-masters")>()),
@@ -24,7 +27,9 @@ vi.mock("./view", () => ({
 
 import { AdminCampaignCreatePageContent } from "./page-content";
 
-const createAction: CreateCampaignAction = () => Promise.resolve(idleActionState());
+const createAction: CreateCampaignAction = () => Promise.resolve(succeededActionState(undefined));
+
+const SEAT = { person: "viewer-a", heldKey: "held-submission:viewer-a:campaign-define" };
 
 function assemble() {
   return AdminCampaignCreatePageContent({ createAction });
@@ -36,6 +41,7 @@ function passedOptions(): unknown {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  findHeldSeat.mockResolvedValue(SEAT);
   getProductCategories.mockResolvedValue([
     { id: "category-1", name: "家電", code: 1 },
     { id: "category-2", name: "雑貨", code: 2 },
@@ -57,6 +63,13 @@ describe("AdminCampaignCreatePageContent", () => {
     const element = await assemble();
 
     expect(element.props.createAction).toBe(createAction);
+  });
+
+  it("定義の操作で送信を預ける場所を尋ね、画面へ渡す", async () => {
+    const element = await assemble();
+
+    expect(findHeldSeat).toHaveBeenCalledExactlyOnceWith("campaign-define");
+    expect(element.props.seat).toEqual(SEAT);
   });
 
   it("カテゴリのマスタを 1 度だけ取る", async () => {

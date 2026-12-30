@@ -1113,7 +1113,7 @@ so the not-found surface is verified by the tests in Step 7.
 Reconciling the build output against the rendering declarations is run after the build.
 
 ```bash
-APP_API_MODE=mock pnpm build && pnpm render-mode
+APP_ENV=local APP_API_MODE=mock pnpm build && pnpm render-mode
 ```
 
 ---

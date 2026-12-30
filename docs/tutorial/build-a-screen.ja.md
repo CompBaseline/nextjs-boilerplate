@@ -1117,7 +1117,7 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:3000/n
 build の成果物とレンダリングの宣言の突合は、build のあとに回す。
 
 ```bash
-APP_API_MODE=mock pnpm build && pnpm render-mode
+APP_ENV=local APP_API_MODE=mock pnpm build && pnpm render-mode
 ```
 
 ---

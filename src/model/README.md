@@ -27,6 +27,7 @@ The pure kernel that holds display Value Objects, formatters, unit conversion, d
 | Module | Role |
 | --- | --- |
 | [`rich-text/`](rich-text/README.md) | The rich text sanitize port. Converts an HTML string into a tree limited to what may be displayed |
+| `held-submission/` | The shape of a submission a screen keeps until its outcome is known, the key it is kept under, and the operations that may be kept. The browser and the server read the same declaration |
 | `breakpoint.ts` | Builds media queries for widths that have not reached a tier. The widths are owned by design tokens |
 | `datetime.ts` | Locale-aware formatters for dates, times and month names |
 | `number.ts` | Locale-aware number formatting (digit grouping, rates as percentages) and the guard that hands a decimal string to `Intl` without converting it to a number. Money is owned by `money.ts` |

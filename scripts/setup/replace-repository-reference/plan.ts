@@ -1,8 +1,9 @@
 // 1 ファイルぶんの書き換えの組み立て。走査とファイル入出力は index.ts が担い、ここは
 // 「本文を渡すと書き換えた本文が返る」判定だけを持つ。
 
-import { applyPortalUrl } from "./portal.js";
+import { applyPortalUrl, stashPortalUrl } from "./portal.js";
 import { applyRepositoryReference } from "./reference.js";
+import { applySonarIdentifiers, SONAR_PROPERTIES_FILE } from "./sonar.js";
 
 /** 書き換えの結果。`occurrences` は書き換えた箇所の数。 */
 export type PlannedReplacement = {
@@ -11,13 +12,13 @@ export type PlannedReplacement = {
 };
 
 /**
- * リポジトリ参照の置換と portal リンクの差し替えを、この順に適用する。
+ * 前の portal の URL の退避、リポジトリ参照の置換、portal リンクの差し替えを、この順に適用する。
  *
  * @remarks
- * **順序が効きます。** portal を先に置くと、差し込んだ URL の `<owner>.github.io/<repo>` が
- * リポジトリ参照のスラッグとして読まれ、host ごと書き換わります。オーナーだけを変えて
- * リポジトリ名を据え置いてテンプレートから作った場合（`currentName` と書き換え先の名前が同じ）で
- * 必ず踏みます。
+ * **順序が効きます。** 名前を先に替えると、前の URL を見分けられません。新しい URL を先に
+ * 差し込むと、その中の名前が、書き換える相手として読まれます。
+ *
+ * 解析設定だけは、決まった 3 つの値を替えます（[sonar.ts](sonar.ts)）。
  *
  * @param relativePath - 対象ファイルのリポジトリルート相対パス
  * @param original - 対象ファイルの本文
@@ -34,7 +35,17 @@ export function planReplacement(
   repository: string,
   portalUrl: string,
 ): PlannedReplacement | null {
-  const reference = applyRepositoryReference(original, currentName, repository);
+  if (relativePath === SONAR_PROPERTIES_FILE) {
+    const sonar = applySonarIdentifiers(original, repository);
+
+    return sonar.occurrences === 0 ? null : sonar;
+  }
+
+  const reference = applyRepositoryReference(
+    stashPortalUrl(original, currentName),
+    currentName,
+    repository,
+  );
   const portal = applyPortalUrl(relativePath, reference.content, portalUrl);
 
   if (portal.content === original) {
