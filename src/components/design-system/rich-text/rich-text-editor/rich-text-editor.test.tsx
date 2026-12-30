@@ -771,19 +771,19 @@ describe("RichTextEditor", () => {
       editor.destroy();
     });
 
-    it.each(["tel:0312345678", "//other.example/x"])(
-      "allowlist に無いリンク先 %s を、読み込んだ内容に残さない",
-      (href) => {
-        const editor = createHeadlessEditor();
+    it.each([
+      { href: "tel:0312345678", html: '<p><a href="tel:0312345678">リンク</a></p>' },
+      { href: "//other.example/x", html: '<p><a href="//other.example/x">リンク</a></p>' },
+    ])("allowlist に無いリンク先 $href を、読み込んだ内容に残さない", ({ href, html }) => {
+      const editor = createHeadlessEditor();
 
-        editor.commands.setContent(`<p><a href="${href}">リンク</a></p>`);
+      editor.commands.setContent(html);
 
-        expect(editor.getHTML()).toContain("リンク");
-        expect(editor.getHTML()).not.toContain(href);
+      expect(editor.getHTML()).toContain("リンク");
+      expect(editor.getHTML()).not.toContain(href);
 
-        editor.destroy();
-      },
-    );
+      editor.destroy();
+    });
 
     it("編集中に本文のリンクを押しても、リンク先を開かない", () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
