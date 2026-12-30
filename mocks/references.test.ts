@@ -99,7 +99,12 @@ function exchange(query: Readonly<Record<string, string>>) {
     quote: "生成された通貨",
     original: "19.99",
     converted: "-19.99",
-    referenceAmount: null,
+    referenceAmount: {
+      currency: "生成された通貨",
+      amount: 1,
+      rate: "1",
+      rateDate: "生成された日付",
+    },
   };
 
   return GetExchangeRatesResponse.parse(
@@ -477,6 +482,14 @@ describe("REFERENCE_PATCHES", () => {
     expect(exchange({ original }).converted).toBe("1858024674635802467463.5802467463580245390");
   });
 
+  it("円の額を整数として正確に表せるところまで返し、超えたら参考換算額を持たない", () => {
+    const amountOf = (original: string) =>
+      exchange({ original, displayCurrency: "JPY" }).referenceAmount?.amount;
+
+    expect(amountOf("59847834157744.12")).toBe(9_007_099_040_740_490);
+    expect(amountOf("60000000000000.02")).toBeUndefined();
+  });
+
   it("表示通貨の指定が無ければ、参考換算額を持たない", () => {
     expect(exchange({ original: "39.98" }).referenceAmount).toBeNull();
   });
@@ -493,8 +506,19 @@ describe("REFERENCE_PATCHES", () => {
   // ----- 異常系 -----
   it("換算元の金額を持たない為替換算の応答は落ちる", () => {
     expect(() => patchOf("getGetExchangeRatesResponseMock")({}, draw)).toThrow(
-      "換算元の金額を持ちません",
+      "換算元の金額を読めません",
     );
+  });
+
+  it.each(["", "-1", "1.", ".5", "1e3", "一"])("契約が受け付けない金額 %j は落ちる", (original) => {
+    expect(() => exchange({ original })).toThrow("換算元の金額を読めません");
+  });
+
+  it.each([
+    { base: "EUR", quote: "JPY" },
+    { base: "USD", quote: "EUR" },
+  ])("レートを持たない通貨の組 $base → $quote は落ちる", (pair) => {
+    expect(() => exchange({ ...pair, original: "1" })).toThrow("レートを持たない通貨の組です");
   });
 
   it("小計を持たない購入詳細は値引きを揃えられないので落ちる", () => {

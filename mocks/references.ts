@@ -532,6 +532,12 @@ function alignStatusBreakdown(key: string) {
 /** 参考換算に使うレート。契約の例と同じ値。 */
 const REFERENCE_RATE = { currency: "JPY", rate: "150.5", rateDate: "2026-07-21" } as const;
 
+/** レートを持っている通貨の組。 */
+const RATED_PAIR = { base: "USD", quote: REFERENCE_RATE.currency } as const;
+
+/** 契約が受け付ける金額の綴り。 */
+const ORIGINAL_AMOUNT = /^\d{1,20}(?:\.\d{1,18})?$/;
+
 /** 整数へ直した decimal。`value` を 10 の `scale` 乗で割った値を表す。 */
 type ScaledDecimal = { readonly value: bigint; readonly scale: number };
 
@@ -540,24 +546,26 @@ type ScaledDecimal = { readonly value: bigint; readonly scale: number };
  *
  * @param text - decimal 文字列
  * @returns 整数と小数の桁数
- * @throws {SyntaxError} decimal 文字列でないとき
  */
 function scaled(text: string): ScaledDecimal {
-  const [whole = "", fraction = ""] = text.split(".");
+  const point = text.indexOf(".");
 
-  return { value: BigInt(whole + fraction), scale: fraction.length };
+  return {
+    value: BigInt(text.replace(".", "")),
+    scale: point === -1 ? 0 : text.length - point - 1,
+  };
 }
 
 /**
  * 整数へ直した decimal を、文字列へ戻す。
  *
- * @param decimal - 整数へ直した値
+ * @param decimal - 整数へ直した値。小数を 1 桁以上持つ
  * @returns decimal 文字列。終わりの 0 は残す
  */
 function toDecimalText({ value, scale }: ScaledDecimal): string {
   const digits = value.toString().padStart(scale + 1, "0");
 
-  return scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
 /**
@@ -569,36 +577,40 @@ function toDecimalText({ value, scale }: ScaledDecimal): string {
  * @param response - 為替換算の応答
  * @param _draw - 使わない
  * @param request - 換算する金額と表示通貨を持つ要求
- * @returns 要求の金額を換算した応答。表示通貨の指定が無ければ、契約のとおり参考換算額は null
+ * @returns 要求の金額（無ければ、生成された金額）を換算した応答。表示通貨の指定が無いか、円の額を整数として正確に表せなければ、
+ * 参考換算額は null
  * @throws {TypeError} 応答が object でない、または金額を読めないとき
+ * @throws {Error} レートを持たない通貨の組を要求されたとき
  */
 function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?: Request): unknown {
   const record = recordOf(response, "為替換算");
   const query = new URL(request?.url ?? "", "http://localhost").searchParams;
   const original = query.get("original") ?? record["original"];
 
-  if (typeof original !== "string") {
-    throw new TypeError("為替換算の応答が換算元の金額を持ちません");
+  if (typeof original !== "string" || !ORIGINAL_AMOUNT.test(original)) {
+    throw new TypeError("換算元の金額を読めません");
+  }
+
+  for (const [side, currency] of Object.entries(RATED_PAIR)) {
+    if ((query.get(side) ?? currency) !== currency) {
+      throw new Error(`レートを持たない通貨の組です: ${side}=${query.get(side)}`);
+    }
   }
 
   const amount = scaled(original);
   const rate = scaled(REFERENCE_RATE.rate);
   const converted = { value: amount.value * rate.value, scale: amount.scale + rate.scale };
   const unit = BigInt(10) ** BigInt(converted.scale);
+  const yen = Number((converted.value * BigInt(2) + unit) / (unit * BigInt(2)));
+  const isShown =
+    query.get("displayCurrency") === REFERENCE_RATE.currency && Number.isSafeInteger(yen);
 
   return {
     ...record,
-    base: "USD",
-    quote: REFERENCE_RATE.currency,
+    ...RATED_PAIR,
     original,
     converted: toDecimalText(converted),
-    referenceAmount:
-      query.get("displayCurrency") === REFERENCE_RATE.currency
-        ? {
-            ...REFERENCE_RATE,
-            amount: Number((converted.value * BigInt(2) + unit) / (unit * BigInt(2))),
-          }
-        : null,
+    referenceAmount: isShown ? { ...REFERENCE_RATE, amount: yen } : null,
   };
 }
 
