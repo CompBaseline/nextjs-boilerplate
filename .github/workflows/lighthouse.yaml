@@ -545,7 +545,7 @@ jobs:
         run: |
           # The table is what says which screen moved, and it is left to render as markdown:
           # its cells are screen names the declaration fixes, numbers this job computed,
-          # and element selectors the report strips of Markdown syntax.
+          # and element selectors the report reduces to safe characters and wraps in a code span.
           # The measurement may never have produced a table at all — the browser can fail to
           # install — so every fallback ends in something printable.
           # `|| true` is what makes the fallbacks below reachable: under `-e`, a `sed` against
