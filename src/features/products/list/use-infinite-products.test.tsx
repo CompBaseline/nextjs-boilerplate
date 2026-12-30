@@ -146,6 +146,13 @@ function seeSentinel(isIntersecting: boolean): void {
   act(() => observer.callback([{ isIntersecting }]));
 }
 
+/** 目印が見えたことにし、読んだ続きの後ろを見張り直すまで待つ。文字は、見張りより先に替わる。 */
+async function seeSentinelUntilWatchedAgain(): Promise<void> {
+  const watching = observers.at(-1);
+  seeSentinel(true);
+  await waitFor(() => expect(observers.at(-1)).not.toBe(watching));
+}
+
 function loadedCountInUrl(): string | null {
   return new URL(window.location.href).searchParams.get(COUNT_KEY);
 }
@@ -438,8 +445,8 @@ describe("useInfiniteProducts", () => {
     fetchProductListPage.mockResolvedValueOnce(pageOf(["本棚"]));
     const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
     const view = render(<Activity mode="visible">{probe}</Activity>);
-    seeSentinel(true);
-    await screen.findByText("スタンドライト");
+    await seeSentinelUntilWatchedAgain();
+    expect(screen.getByText("スタンドライト")).toBeVisible();
     seeSentinel(true);
     const observed = observers.length;
 
