@@ -17,6 +17,7 @@ import {
   type JSONTest,
   parseSpecs,
 } from "../lib/playwright-report";
+import { type CoverageShortfall, formatCoverageShortfall } from "./coverage-shortfall";
 
 /** 失敗 1 件。どのファイルのどのケースが、何を言って落ちたか。 */
 export type Failure = {
@@ -32,6 +33,12 @@ export type Summary = {
   readonly failures: readonly Failure[];
   /** テストの失敗以外で実行が落ちたか（カバレッジの閾値割れ、実行系そのもの）。 */
   readonly failedWithoutTestFailure: boolean;
+};
+
+/** 実行そのものの結果。JSON レポートには載らない。 */
+type RunResult = {
+  readonly exitCode: number;
+  readonly shortfalls: readonly CoverageShortfall[];
 };
 
 /** Vitest の JSON レポートのうち、報告に要る部分だけ。 */
@@ -155,6 +162,60 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
   const longest = Math.max(0, ...[...plain.matchAll(/`+/g)].map((run) => run[0].length));
   const fence = "`".repeat(Math.max(3, longest + 1));
   return [`${fence}text`, plain, fence];
+}
+
+/**
+ * 記録の終わりの側を塊にする。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
+ *
+ * @param tailLog - 実行の記録
+ * @returns 塊の行。切ったときは、その旨の文が前に付く
+ */
+function tailBlock(tailLog: string): readonly string[] {
+  const plain = decolour(tailLog).trim();
+  if (plain.length <= BLOCK_BUDGET) return codeBlock(plain);
+
+  return [
+    `記録は ${plain.length} 文字あり、末尾の ${BLOCK_BUDGET} 文字だけを載せています。`,
+    "",
+    ...codeBlock(plain.slice(-BLOCK_BUDGET)),
+  ];
+}
+
+/**
+ * カバレッジの不足を述べる節を組む。
+ *
+ * @param total - 走ったテストの総数
+ * @param shortfalls - 足りないファイルの一覧
+ * @param budget - 一覧に使う文字数の上限。超える分は落とし、載せた数を書く
+ * @returns 節の行
+ */
+function describeShortfalls(
+  total: number,
+  shortfalls: readonly CoverageShortfall[],
+  budget: number,
+): readonly string[] {
+  const rows: string[] = [];
+  let used = 0;
+
+  for (const shortfall of shortfalls) {
+    const row = formatCoverageShortfall(shortfall, codeSpan);
+    if (rows.length > 0 && used + row.length > budget) break;
+    rows.push(row);
+    used += row.length;
+  }
+
+  const dropped = shortfalls.length - rows.length;
+  const lead =
+    `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
+    `足りないのは ${shortfalls.length} ファイルです。`;
+
+  return [
+    dropped === 0
+      ? lead
+      : `${lead}本文の長さの上限に達したため、以下はそのうち ${rows.length} ファイルです。`,
+    "",
+    ...rows,
+  ];
 }
 
 /**
@@ -314,13 +375,16 @@ export function summarise(raw: string): Summary | undefined {
  */
 const BODY_BUDGET = 40_000;
 
+/** 成功して、カバレッジの不足も無い実行。 */
+const SUCCEEDED: RunResult = { exitCode: 0, shortfalls: [] };
+
 /**
  * 報告の本文を組む。
  *
  * @remarks
- * **テストが 1 件も落ちていないのに実行が失敗しているときは、原因がテストではありません**（カバレッジの
- * 閾値割れ、実行系そのものの失敗）。その場合だけ、判定を持っている末尾のログを添えます。分岐は
- * 構造化された値だけで決まり、ログの語彙を読みません。
+ * **テストが 1 件も落ちていないのに実行が失敗しているときは、原因がテストではありません。** カバレッジが
+ * 足りなければ足りない所を述べ、無ければ、理由が分からないと述べます。どちらも、記録の末尾を添えます。
+ * 分岐は構造化された値だけで決まり、ログの語彙を読みません。
  *
  * **上限に達したら、落とした件数と残りの在処を本文へ書きます。** 黙って行を落とすのが
  * [README](../README.md) の禁じる濾過であって、長さに
@@ -330,21 +394,37 @@ const BODY_BUDGET = 40_000;
  * @param summary - 均したレポート
  * @param tailLog - 判定を持つ末尾のログ
  * @param budget - 本文の上限。既定は {@link BODY_BUDGET}
+ * @param run - 実行の終了コードと、カバレッジの不足。既定は、成功して不足の無い実行
  * @returns 報告の本文
  */
-export function formatReport(summary: Summary, tailLog: string, budget = BODY_BUDGET): string {
+export function formatReport(
+  summary: Summary,
+  tailLog: string,
+  budget = BODY_BUDGET,
+  run = SUCCEEDED,
+): string {
   const { total, failures } = summary;
 
-  if (failures.length === 0 && !summary.failedWithoutTestFailure) {
+  if (failures.length === 0 && !summary.failedWithoutTestFailure && run.exitCode === 0) {
     return `全 ${total} 件のテストが通りました。`;
+  }
+
+  if (failures.length === 0 && run.shortfalls.length > 0) {
+    return [
+      ...describeShortfalls(total, run.shortfalls, budget - BLOCK_BUDGET),
+      "",
+      "記録の末尾も添えます。",
+      "",
+      ...tailBlock(tailLog),
+    ].join("\n");
   }
 
   if (failures.length === 0) {
     return [
-      `テストは全 ${total} 件が通り、**実行はテスト以外の理由で失敗しています**（カバレッジの閾値、`,
-      "または実行系そのもの）。判定を持つ末尾のログを添えます。",
+      `テストは全 ${total} 件が通りましたが、**実行はテスト以外の理由で失敗しています**。`,
+      "その理由は、この報告からは分かりません。記録の末尾を添えます。",
       "",
-      ...codeBlock(tailLog.trim()),
+      ...tailBlock(tailLog),
     ].join("\n");
   }
 

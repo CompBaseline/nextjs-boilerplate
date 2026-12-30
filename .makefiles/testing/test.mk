@@ -6,6 +6,7 @@ export SHARD
 
 TEST_REPORT_JSON := tmp/test-report.json
 TEST_LOG := tmp/test.log
+TEST_LCOV := coverage/lcov.info
 TEST_REPORTERS := --reporter=dot --reporter=json --outputFile=$(TEST_REPORT_JSON)
 
 .PHONY: test-full ## カバレッジを測定し、100% のしきい値を検証する
@@ -57,8 +58,9 @@ TEST_RUN ?= test-full
 
 .PHONY: test-failures ## テストを走らせ、失敗したケースだけを出す (TEST_RUN=test-merge で合流側)
 test-failures:
+	@mkdir -p $(dir $(TEST_LOG)); rm -f $(TEST_REPORT_JSON) $(TEST_LCOV)
 	@$(MAKE) --no-print-directory $(TEST_RUN) > $(TEST_LOG) 2>&1; status=$$?; \
 		tail -n 400 $(TEST_LOG) > $(TEST_LOG).tail; \
 		pnpm exec tsx scripts/test-report $(TEST_REPORT_JSON) $(TEST_LOG).tail /dev/stdout \
-			$(TEST_SHARD_STATUS_DIR); \
+			$(TEST_SHARD_STATUS_DIR) "$$status" $(TEST_LCOV); \
 		exit $$status
