@@ -92,6 +92,17 @@ describe("handlers", () => {
       });
     });
 
+    it("為替換算は、要求の金額を円に換算した参考額を返す", async () => {
+      const query = "base=USD&quote=JPY&original=39.98&displayCurrency=JPY";
+      const response = await fetch(`${ORIGIN}/v1/exchange-rates?${query}`);
+
+      await expect(response.json()).resolves.toMatchObject({
+        original: "39.98",
+        converted: "6016.990",
+        referenceAmount: { currency: "JPY", amount: 6_017 },
+      });
+    });
+
     it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {
       const requests = handlers.map((handler) => {
         const method = String(handler.info.method);

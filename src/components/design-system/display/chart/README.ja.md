@@ -53,4 +53,4 @@ Storybook は複数系列の棒グラフ、折れ線、tooltip のマーカー�
 
 テストは `ChartContainer` の `data-chart` 付与と `id` の反映、`ChartStyle` の CSS 変数出力と配色モードごとの振り分け、色を持つ系列が無い場合、`ChartTooltipContent` の開閉・表示名と値・桁区切り・`hideLabel` / `labelFormatter` / `formatter` / `hideIndicator` / `indicator` の各分岐・`nameKey` / `labelKey` による定義解決・値が無い系列・`type` が `none` の系列、`ChartLegendContent` の表示名・`verticalAlign`・アイコンの出し分け、`ChartContainer` の外で使った場合の例外、a11y 自動検査を確認します。
 
-jsdom は要素の寸法を常に 0 と報告し `ResizeObserver` も持たないため、recharts が children をレンダリングしません。テスト側で実寸を返す `ResizeObserver` と `getBoundingClientRect` を stub しています。実装からその依存を取り除く方向では対処しません。
+jsdom は要素の寸法を常に 0 と報告し `ResizeObserver` も持たないため、recharts が children をレンダリングしません。テスト側で実寸を返す `ResizeObserver`、`clientWidth` / `clientHeight`、`getBoundingClientRect` を stub しています。実装からその依存を取り除く方向では対処しません。

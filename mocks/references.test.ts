@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { GetExchangeRatesResponse } from "@/adapters/gen/api/endpoints.zod";
+import { formatReferenceAmount } from "@/model/money";
+
 import { REFERENCE_PATCHES } from "./references";
 import type { DrawFromEndpoint } from "./stable-responses";
 
@@ -86,6 +89,27 @@ function patchOf(name: string) {
   }
 
   return patch;
+}
+
+/** 為替換算の応答を、画面と同じ形の要求で引く。 */
+function exchange(query: Readonly<Record<string, string>>) {
+  const url = `https://api.test/v1/exchange-rates?${new URLSearchParams(query)}`;
+  const generated = {
+    base: "生成された通貨",
+    quote: "生成された通貨",
+    original: "19.99",
+    converted: "-19.99",
+    referenceAmount: {
+      currency: "生成された通貨",
+      amount: 1,
+      rate: "1",
+      rateDate: "生成された日付",
+    },
+  };
+
+  return GetExchangeRatesResponse.parse(
+    patchOf("getGetExchangeRatesResponseMock")(generated, draw, new Request(url)),
+  );
 }
 
 const CATEGORY_NAMES = CATEGORIES.map((category) => category.name);
@@ -428,7 +452,75 @@ describe("REFERENCE_PATCHES", () => {
     );
   });
 
+  it.each([
+    ["39.98", "6016.990", 6017, "¥6,017"],
+    ["6721.74", "1011621.870", 1_011_622, "¥1,011,622"],
+    ["0.01", "1.505", 2, "¥2"],
+    ["1", "150.5", 151, "¥151"],
+    ["0.00", "0.000", 0, "¥0"],
+  ])(
+    "%s ドルの換算額を、レートを掛けて円に丸めた組で返す",
+    (original, converted, amount, shown) => {
+      const answer = exchange({ base: "USD", quote: "JPY", original, displayCurrency: "JPY" });
+      const { referenceAmount } = answer;
+
+      expect(answer).toMatchObject({ base: "USD", quote: "JPY", original, converted });
+      expect(referenceAmount).toEqual({
+        currency: "JPY",
+        amount,
+        rate: "150.5",
+        rateDate: "2026-07-21",
+      });
+      if (referenceAmount === null) throw new Error("参考換算額がありません");
+      expect(formatReferenceAmount(referenceAmount, "en-US")).toBe(shown);
+    },
+  );
+
+  it("浮動小数点で表せない桁の金額も、誤差なく換算する", () => {
+    const original = "12345678901234567890.123456789012345678";
+
+    expect(exchange({ original }).converted).toBe("1858024674635802467463.5802467463580245390");
+  });
+
+  it("円の額を整数として正確に表せるところまで返し、超えたら参考換算額を持たない", () => {
+    const amountOf = (original: string) =>
+      exchange({ original, displayCurrency: "JPY" }).referenceAmount?.amount;
+
+    expect(amountOf("59847834157744.12")).toBe(9_007_099_040_740_490);
+    expect(amountOf("60000000000000.02")).toBeUndefined();
+  });
+
+  it("表示通貨の指定が無ければ、参考換算額を持たない", () => {
+    expect(exchange({ original: "39.98" }).referenceAmount).toBeNull();
+  });
+
+  it("金額の無い要求と、要求を渡さない呼び方では、生成された金額を換算する", () => {
+    const expected = { original: "19.99", converted: "3008.495", referenceAmount: null };
+
+    expect(exchange({})).toMatchObject(expected);
+    expect(patchOf("getGetExchangeRatesResponseMock")({ original: "19.99" }, draw)).toMatchObject(
+      expected,
+    );
+  });
+
   // ----- 異常系 -----
+  it("換算元の金額を持たない為替換算の応答は落ちる", () => {
+    expect(() => patchOf("getGetExchangeRatesResponseMock")({}, draw)).toThrow(
+      "換算元の金額を読めません",
+    );
+  });
+
+  it.each(["", "-1", "1.", ".5", "1e3", "一"])("契約が受け付けない金額 %j は落ちる", (original) => {
+    expect(() => exchange({ original })).toThrow("換算元の金額を読めません");
+  });
+
+  it.each([
+    { base: "EUR", quote: "JPY" },
+    { base: "USD", quote: "EUR" },
+  ])("レートを持たない通貨の組 $base → $quote は落ちる", (pair) => {
+    expect(() => exchange({ ...pair, original: "1" })).toThrow("レートを持たない通貨の組です");
+  });
+
   it("小計を持たない購入詳細は値引きを揃えられないので落ちる", () => {
     expect(() =>
       patchOf("getGetPurchasesDetailResponseMock")(
