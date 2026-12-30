@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { withScreenSpan } from "@/observability/render-span";
 import type { DeliveryAction, ShipmentAction } from "./form-state";
 import { ShipmentQueueResults } from "./results";
+import { ShipmentResults } from "./ui/shipment-results/shipment-results";
 import { ShipmentQueueSkeleton } from "./ui/skeleton/skeleton";
 
 /** `ShipmentQueuePageContent` の props。 */
@@ -22,9 +23,11 @@ export const ShipmentQueuePageContent = withScreenSpan(
   "features/admin/shipments/page-content",
   ({ shipAction, deliverAction }: ShipmentQueuePageContentProps) => {
     return (
-      <Suspense fallback={<ShipmentQueueSkeleton />}>
-        <ShipmentQueueResults deliverAction={deliverAction} shipAction={shipAction} />
-      </Suspense>
+      <ShipmentResults>
+        <Suspense fallback={<ShipmentQueueSkeleton />}>
+          <ShipmentQueueResults deliverAction={deliverAction} shipAction={shipAction} />
+        </Suspense>
+      </ShipmentResults>
     );
   },
 );

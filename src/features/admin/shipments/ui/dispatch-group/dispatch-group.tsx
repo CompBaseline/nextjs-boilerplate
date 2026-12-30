@@ -2,28 +2,19 @@
 
 import { useActionState } from "react";
 
-import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/design-system/display/card/card";
-import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
+import { Card, CardContent, CardHeader } from "@/components/design-system/display/card/card";
+import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
-import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
-import { submissionFailureTitle } from "@/model/submission-title";
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
-import { type ShipmentAction, type ShipmentState, shipmentSummary } from "../../form-state";
+import type { ShipmentAction, ShipmentState } from "../../form-state";
 import { usePurchaseSubmission } from "../../use-purchase-submission";
-
-/** 失敗した発送の結果。 */
-type FailedShipment = Extract<ShipmentState, { status: "error" }>;
+import { RecipientTitle } from "../recipient-title/recipient-title";
+import { ShipmentNotice } from "../shipment-notice/shipment-notice";
 
 /** `DispatchGroupCard` の props。 */
 export type DispatchGroupCardProps = {
@@ -61,44 +52,6 @@ function ShipSubmit({
 }
 
 /**
- * 失敗した発送の知らせ。1 件以上通った後に止まったなら、件数の内訳も伝える。
- *
- * @param props - 失敗した結果と、今回扱った注文に結果の分からないものが残っているか
- */
-function ShipmentFailure({
-  state,
-  isOutcomeOpen,
-}: {
-  state: FailedShipment;
-  isOutcomeOpen: boolean;
-}) {
-  const { counts, formError } = state;
-
-  if (counts !== undefined && counts.shipped > 0) {
-    return (
-      <FormFeedback
-        description={
-          <>
-            <p>{shipmentSummary(counts)}</p>
-            {formError === null ? null : <p>{formError}</p>}
-          </>
-        }
-        title="途中で止まりました"
-        variant="destructive"
-      />
-    );
-  }
-
-  return formError === null ? null : (
-    <FormFeedback
-      description={formError}
-      title={submissionFailureTitle(isOutcomeOpen, "発送できませんでした")}
-      variant="destructive"
-    />
-  );
-}
-
-/**
  * まとめて発送してよい 1 組。
  *
  * @remarks
@@ -112,24 +65,16 @@ function ShipmentFailure({
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps) {
-  const viewer = useViewerValue();
   const [state, dispatch, pending] = useActionState<ShipmentState, FormData>(
     shipAction,
     idleActionState(),
   );
   const [formAction, sending] = usePurchaseSubmission(dispatch, pending);
-  const isOutcomeOpen =
-    state.handledCodes?.some((code) => hasOpenSubmission(state, viewer, code)) ?? false;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-baseline gap-2 text-base">
-          宛先
-          <span className="break-all font-mono font-normal text-muted-foreground text-sm">
-            {group.userId}
-          </span>
-        </CardTitle>
+        <RecipientTitle userId={group.userId} />
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <ul className="flex flex-col divide-y">
@@ -181,13 +126,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
           </form>
         ) : null}
 
-        {state.status === "success" ? (
-          <FormFeedback description={shipmentSummary(state.value)} title="発送を受け付けました" />
-        ) : null}
-
-        {state.status === "error" ? (
-          <ShipmentFailure isOutcomeOpen={isOutcomeOpen} state={state} />
-        ) : null}
+        <ShipmentNotice state={state} />
       </CardContent>
     </Card>
   );
