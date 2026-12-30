@@ -197,3 +197,38 @@ function isUsableBranchName(branch: string): boolean {
   if (/[\s~^:?*[\\]/.test(branch)) return false;
   return ![...branch].some((character) => character < " " || character === "\u007f");
 }
+
+/**
+ * 置き場にあるコミットが、これから送る一式と同じかを見る。
+ *
+ * @param commit - `git cat-file commit` の出力
+ * @param tree - これから送る一式の tree
+ * @param root - 置き場の根のコミット
+ * @returns 中身が同じで、根の直下に 1 つだけ積まれていれば true
+ */
+export function isSameSnapshot(commit: string, tree: string, root: string): boolean {
+  const lines = commit.slice(0, commit.indexOf("\n\n")).split("\n");
+  const parents = lines.filter((line) => line.startsWith("parent "));
+
+  return lines.includes(`tree ${tree}`) && parents.length === 1 && parents[0] === `parent ${root}`;
+}
+
+/** 保存先をどう扱うか。 */
+export type SnapshotAction = "create" | "reuse" | "refuse";
+
+/**
+ * 保存先に在る物から、これから送る一式をどう置くかを決める。
+ *
+ * @param store - 保存先のコミットが送る一式と同じか（保存先がまだ無ければ null）と、上書きを禁じるか
+ * @returns 新しいコミットを作るか、在るコミットを使うか、断るか
+ */
+export function planSnapshot(store: {
+  readonly isSame: boolean | null;
+  readonly createOnly: boolean;
+}): SnapshotAction {
+  if (store.isSame === true) {
+    return "reuse";
+  }
+
+  return store.isSame === false && store.createOnly ? "refuse" : "create";
+}

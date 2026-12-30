@@ -4,51 +4,69 @@
 //
 //   pnpm exec tsx scripts/issue-field-lint            開いている実装タスクを見る
 //   pnpm exec tsx scripts/issue-field-lint --all      閉じたものも含めて見る
+//
+// 欠けがあれば 1、一覧を最後まで読めなければ 2 で終わる。
 import { execFileSync } from "node:child_process";
 
-import { type IssueBody, missingRequiredFields } from "./required-fields.js";
+import { errorMessage } from "../lib/error-message.js";
+import { parseIssuePages } from "./issue-pages.js";
+import { type IssueBody, isImplementationTask, missingRequiredFields } from "./required-fields.js";
 
 /**
- * issue を gh で引いて、検査する形へ直す。
+ * issue を gh で最後のページまで引く。
  *
  * @param requested - 引く issue の状態（`open` / `all`）
  * @returns 検査する issue
+ * @throws `gh` が途中のページで失敗したとき。応答が一覧の形をしていないとき
  */
 function listIssues(requested: string): readonly IssueBody[] {
-  const raw = execFileSync(
-    "gh",
-    ["issue", "list", "--state", requested, "--limit", "200", "--json", "number,title,body,labels"],
-    { encoding: "utf8" },
+  return parseIssuePages(
+    execFileSync(
+      "gh",
+      [
+        "api",
+        `repos/{owner}/{repo}/issues?state=${requested}&per_page=100`,
+        "--paginate",
+        "--slurp",
+      ],
+      { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    ),
   );
-
-  return (
-    JSON.parse(raw) as {
-      number: number;
-      title: string;
-      body: string | null;
-      labels: { name: string }[];
-    }[]
-  ).map((issue) => ({
-    number: issue.number,
-    title: issue.title,
-    body: issue.body ?? "",
-    labels: issue.labels.map((label) => label.name),
-  }));
 }
 
-const issueState = process.argv.includes("--all") ? "all" : "open";
-const missing = missingRequiredFields(listIssues(issueState));
+/**
+ * 検査を回し、結果を書き出す。
+ *
+ * @param requested - 引く issue の状態（`open` / `all`）
+ * @returns 終了コード。欠けが無ければ 0、あれば 1
+ * @throws 一覧を最後まで読めないとき
+ */
+function lint(requested: string): number {
+  const issues = listIssues(requested);
+  const tasks = issues.filter(isImplementationTask);
+  const missing = missingRequiredFields(tasks);
+  const read = `issue ${issues.length} 件のうち実装タスク ${tasks.length} 件`;
 
-if (missing.length === 0) {
-  console.log("✓ issue-field-lint: 実装タスクの必須項目はすべて埋まっています");
-  process.exit(0);
+  if (missing.length === 0) {
+    console.log(`✓ issue-field-lint: ${read}。必須項目はすべて埋まっています`);
+    return 0;
+  }
+
+  console.error(`✗ issue-field-lint: ${read}。${missing.length} 件の欠け\n`);
+  for (const entry of missing) {
+    console.error(`  #${entry.number} ${entry.title} —— 「${entry.field}」が無い`);
+  }
+  console.error(
+    "\nテンプレートの必須項目は Web フォームしか縛りません。--body-file で起票するときは自分で書いてください。",
+  );
+  return 1;
 }
 
-console.error(`✗ issue-field-lint: ${missing.length} 件の欠け\n`);
-for (const entry of missing) {
-  console.error(`  #${entry.number} ${entry.title} —— 「${entry.field}」が無い`);
+try {
+  process.exitCode = lint(process.argv.includes("--all") ? "all" : "open");
+} catch (error) {
+  console.error(
+    `✗ issue-field-lint: issue の一覧を最後まで読めませんでした: ${errorMessage(error)}`,
+  );
+  process.exitCode = 2;
 }
-console.error(
-  "\nテンプレートの必須項目は Web フォームしか縛りません。--body-file で起票するときは自分で書いてください。",
-);
-process.exit(1);

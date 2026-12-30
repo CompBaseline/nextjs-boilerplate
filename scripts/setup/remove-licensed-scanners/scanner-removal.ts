@@ -185,6 +185,183 @@ export function declaredFiles(domain: ScannerDomain): readonly string[] {
   ];
 }
 
+/** 撤去で書き換えうる、製品の宣言の外にあるファイルの置き場。 */
+export type SharedPaths = {
+  /** action の pin のファイル。 */
+  pinLock: string;
+  /** 宛先の宣言。 */
+  egress: string;
+  /** workflow のディレクトリ。 */
+  workflows: string;
+};
+
+/**
+ * 1 製品分の撤去が触りうるパスを、重複なく並べる。
+ *
+ * @remarks
+ * workflow はディレクトリごと含めます。宛先の絞り直しがどのファイルを書き換えるかは、書くまで
+ * 決まらないためです。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @param shared - 製品の宣言の外にあるファイルの置き場
+ * @returns リポジトリ相対のパス
+ */
+export function touchedPaths(domain: ScannerDomain, shared: SharedPaths): readonly string[] {
+  return [
+    ...new Set([
+      ...domain.paths,
+      ...declaredFiles(domain),
+      shared.pinLock,
+      shared.egress,
+      shared.workflows,
+    ]),
+  ];
+}
+
+/**
+ * 撤去が消すか書き換えうるものを、重複なく並べる。workflow は、走査が見る定義だけにする。
+ *
+ * @remarks
+ * {@link touchedPaths} と違い、workflow のディレクトリを含めません。中の控えなど、触らないファイルを
+ * 理由に止めないためです。
+ *
+ * @param domains - 撤去する製品の宣言
+ * @param shared - 製品の宣言の外にあるファイルの置き場
+ * @param workflowFiles - workflow の定義のパス
+ * @returns リポジトリ相対のパス
+ */
+export function rewritablePaths(
+  domains: readonly ScannerDomain[],
+  shared: SharedPaths,
+  workflowFiles: readonly string[],
+): readonly string[] {
+  const touched = domains.flatMap((domain) => touchedPaths(domain, shared));
+
+  return [
+    ...new Set([...touched.filter((target) => target !== shared.workflows), ...workflowFiles]),
+  ];
+}
+
+/**
+ * 目印の無い製品について、撤去されずに残っている宣言を並べる。
+ *
+ * @remarks
+ * pin は見ません。ほかの workflow が同じ action を使い続けるので、撤去した後にも残ります。
+ *
+ * @param domain - 製品の宣言
+ * @param read - リポジトリ相対のパスから本文を読む。ファイルが無ければ `null`、ディレクトリなら空文字
+ * @param egressKeys - 宛先の宣言に在る workflow のキー
+ * @returns 残っている宣言の説明。撤去済みなら空
+ */
+export function leftoverDeclarations(
+  domain: ScannerDomain,
+  read: (relativePath: string) => string | null,
+  egressKeys: readonly string[],
+): readonly string[] {
+  const has = (file: string, text: string): boolean => read(file)?.includes(text) ?? false;
+
+  return [
+    ...domain.paths.filter((target) => read(target) !== null),
+    ...domain.egressWorkflows
+      .filter((name) => egressKeys.includes(name))
+      .map((name) => `宛先の宣言 ${name}`),
+    ...new Set([
+      ...domain.docBlocks.filter(({ file, block }) => has(file, block)).map(({ file }) => file),
+      ...domain.docFragments
+        .filter(({ file, fragment }) => has(file, fragment))
+        .map(({ file }) => file),
+      ...domain.docSections
+        .filter(({ file, heading }) => read(file)?.split("\n").includes(heading) ?? false)
+        .map(({ file }) => file),
+    ]),
+  ];
+}
+
+/**
+ * まだ撤去していない製品と、撤去済みの製品に分ける。
+ *
+ * @param domains - 製品の宣言
+ * @param read - リポジトリ相対のパスから本文を読む。ファイルが無ければ `null`、ディレクトリなら空文字
+ * @param egressKeys - 宛先の宣言に在る workflow のキー
+ * @returns 撤去する製品と、撤去済みの製品
+ * @throws 目印だけが無く、ほかの宣言が残っている製品があるとき
+ */
+export function partitionDomains(
+  domains: readonly ScannerDomain[],
+  read: (relativePath: string) => string | null,
+  egressKeys: readonly string[],
+): { remaining: readonly ScannerDomain[]; removed: readonly ScannerDomain[] } {
+  const remaining = domains.filter((domain) => isPresent(domain, read(domain.presenceMarker)));
+  const removed = domains.filter((domain) => !remaining.includes(domain));
+
+  for (const domain of removed) {
+    const leftovers = leftoverDeclarations(domain, read, egressKeys);
+
+    if (leftovers.length > 0) {
+      throw new Error(
+        `${domain.label}: 目印（${domain.presenceMarker}）はありませんが、次が残っています。撤去の途中の状態です: ${leftovers.join(" / ")}`,
+      );
+    }
+  }
+
+  return { remaining, removed };
+}
+
+/**
+ * `git ls-files -v` の出力から、手元の変更を git に見せない設定のファイルを選ぶ。
+ *
+ * @param listing - `git ls-files -v -z` の出力
+ * @returns リポジトリ相対のパス
+ */
+export function hiddenChanges(listing: string): readonly string[] {
+  return listing
+    .split("\0")
+    .filter((entry) => /^[a-zS] /.test(entry))
+    .map((entry) => entry.slice(2));
+}
+
+/**
+ * 書き換えを始める前に止める理由を並べる。
+ *
+ * @param state - 作業ツリーの状態
+ * @param state.changes - `git status --porcelain` の出力
+ * @param state.ignored - 消すか書き換える場所に在る、git が無視しているファイル
+ * @param state.hidden - 消すか書き換えるファイルのうち、手元の変更を git に見せない設定のもの
+ * @param state.unreadable - 書き換えるファイルのうち、無いか、読めないか、シンボリックリンクのもの
+ * @returns 止める理由。無ければ空
+ */
+export function blockers(state: {
+  changes: string;
+  ignored: readonly string[];
+  hidden: readonly string[];
+  unreadable: readonly string[];
+}): readonly string[] {
+  const reasons: string[] = [];
+
+  if (state.changes.trim() !== "") {
+    reasons.push(
+      `作業ツリーに未コミットの変更があります。先に commit してください:\n${state.changes.trimEnd()}`,
+    );
+  }
+  if (state.ignored.length > 0) {
+    reasons.push(
+      `消すか書き換える場所に、git が無視しているファイルがあります。元へ戻せないので、先に移してください: ${state.ignored.join(" / ")}`,
+    );
+  }
+  if (state.hidden.length > 0) {
+    reasons.push(
+      `手元の変更を git が見ない設定（assume-unchanged か skip-worktree）のファイルがあります。先に外してください: ${state.hidden.join(" / ")}`,
+    );
+  }
+  if (state.unreadable.length > 0) {
+    reasons.push(
+      `書き換えるファイルが無いか、読めないか、シンボリックリンクです: ${state.unreadable.join(" / ")}`,
+    );
+  }
+
+  return reasons;
+}
+
 /** 文書 1 件に残った製品名。 */
 export type Mention = {
   file: string;

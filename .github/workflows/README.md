@@ -73,7 +73,7 @@ A failure outside `pull_request` (pushes to a protected branch / daily) has no p
 **It must be turned into something that has an owner, so an issue is opened. One per branch; a second failure comments
 on the same issue** — failing again on a branch whose flag is already up is the same single unresolved fact.
 
-`a11y` / `e2e` / `lighthouse` / `vrt-guard` / `baseline-prune` share this shape, and the part that searches and opens is held once,
+`a11y` / `e2e` / `lighthouse` / `vrt-guard` / `baseline-prune` / `suppression-expiry` share this shape, and the part that searches and opens is held once,
 by [`../actions/upsert-issue`](../actions/upsert-issue/action.yaml). What remains in each workflow
 is **the step that assembles the body**, and all it needs to add is the one sentence specific to that check (for axe, "do not turn off a rule
 to make it pass").
@@ -321,7 +321,7 @@ CI is the authority for every check but one. [lefthook](../../.lefthook.yaml) ho
 | Dependency vulnerabilities | CI only | For the same reason as "Three verdicts look at the same dependency vulnerabilities" above, putting it in hooks would teach habitual `--no-verify` |
 | `sast` | CI only | Same as `lint` and the others, and the scan takes about a minute. To confirm locally, `make sast` runs the same check as is |
 | `sonarcloud` | CI only | The analysis runs on SonarCloud's side; locally there is only an endpoint to read results. `SONAR_TOKEN` is not handed out to developer environments in the first place |
-| `dast` | CI only | It involves build and startup, so it does not fit in hooks. To confirm locally, point `DAST_TARGET=http://host.docker.internal:3000 make dast` at something started with `pnpm start` |
+| `dast` | CI only | It involves build and startup, so it does not fit in hooks. To confirm locally, point `DAST_TARGET=http://host.docker.internal:3000 make dast` at something started with `APP_ENV=ci pnpm start` |
 
 ## Common Skeleton
 

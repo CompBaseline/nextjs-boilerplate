@@ -44,8 +44,8 @@ release-centric のブランチモデルを採る（[0069](../adr/0069-git-workf
    一致を見る
 2. `release/*` → `develop` → `staging` → `production` を別々の PR で昇格する
 3. `.github/release/v<X.Y.Z>.md` にリリースノートを置く
-4. `production` HEAD で `make tag-patch` / `tag-minor` / `tag-major` を実行する。直近のタグから次の
-   バージョンを計算してタグを打ち、リリースノートを本文に GitHub Release を作る。**ノートが無ければ失敗する**
+4. `make tag-patch` / `tag-minor` / `tag-major` を実行する。どのブランチに居てもよい。`origin` の直近のタグから
+   次のバージョンを計算して `origin` の `production` の先端にタグを打ち、リリースノートを本文に GitHub Release を作る。**ノートが無ければ失敗する**
 
 ### Hotfix
 

@@ -143,7 +143,7 @@ make help
 | コマンド | 説明 | 補足 |
 | --- | --- | --- |
 | `make setup-replace-license-copyright COPYRIGHT_HOLDER=<name> [COPYRIGHT_YEAR=<year>]` | LICENSE の著作権表記を更新します。 | 年は省略可能です。 |
-| `make setup-replace-repository-reference REPOSITORY=<owner>/<repo> [PORTAL_URL=<url>]` | GitHub リポジトリ参照とプロジェクト名（`package.json` の `name`）、およびドキュメントポータルへのリンクを、新しいリポジトリのものへ置換します。 | `PORTAL_URL` を省くと GitHub Pages の配信先（`https://<owner>.github.io/<repo>/`）を組み立てます。custom domain のときだけ渡します。`docs/` / `.claude/` / `scripts/setup/` / ビルド成果物（`.next` / `dist` / `build` / `tmp`）/ ロックファイルは対象外です。 |
+| `make setup-replace-repository-reference REPOSITORY=<owner>/<repo> [PORTAL_URL=<url>]` | GitHub リポジトリ参照とプロジェクト名（`package.json` の `name`）、およびドキュメントポータルへのリンクを、新しいリポジトリのものへ置換します。 | `PORTAL_URL` を省くと GitHub Pages の配信先（`https://<owner>.github.io/<repo>/`）を組み立てます。custom domain のときだけ渡します。`docs/` / `.claude/` / `scripts/setup/` / `.github/release/` / ビルド成果物（`.next` / `dist` / `build` / `tmp`）/ ロックファイルは対象外です。 |
 | `make setup-remove-licensed-scanners` | 資格情報を要するスキャナー（CodeQL / SonarQube Cloud / Dependency Review）を 3 つまとめて撤去します。 | **製品ごとに別のコミットへ分けます。**1 つだけ残したくなったらそのコミットを `git revert` します。作業ツリーはクリーンである必要があります。workflow・pin・宛先の宣言に加えて、**宣言した文書の行も落とします** —— 宣言が現物と一致することはテストが見るので、行が動いていれば撤去は投げて止まります。撤去は選択なので、決めるまでの間に壊れるものはありません（どれも未設定なら自分を飛ばして緑を返します）。 |
 | `make setup-remove-boilerplate-only` | boilerplate 限定の記述（配る側にしか意味を持たない規則・注記）を剥がします。 | 剥がし終えると道具自身も消えます。飛ばす選択肢はありません（[0071](../docs/adr/0071-agents-md-policy.ja.md)）。 <!-- boilerplate-only:line --> |
 | `make setup-remove-sample` | 題材を持つ画面一式を破棄し、検証まで実行します。 | **破壊的です。** 残す側にサンプル固有の語彙を持ち込まないための出口で、削除後にゲートが通ることまで確かめます。 <!-- sample:line --> |
@@ -278,7 +278,7 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 | コマンド | 説明 | 補足 |
 | --- | --- | --- |
 | `make base-branch` | 最新のリリースライン（`release/vX.Y.Z`）のブランチ名を 1 行で出力します。 | `git ls-remote` で `origin` の実状態を読むため、`git fetch` では更新されないローカルの `refs/remotes/origin/HEAD` が古くても、GitHub のデフォルトブランチが前のラインを指したままでも答えは変わりません。「最新」はコミット日時ではなくバージョンの数値比較で、リリースブランチを切る側と同じ判定を使います。出力は装飾を持たないので `$(make -s base-branch)` でそのまま受けられます。リリースラインが 1 本も無ければ exit 1 で、空文字を返しません。PR が既にあるならその `baseRefName` が正で、これは PR が無いときの答えです。 |
-| `make base-merge [BASE=<ref>] [DRY_RUN=1]` | ベースブランチを現在のブランチへ取り込み、未解決のパスを 1 行 1 件で出力します。 | ベースは `--base` → PR の `baseRefName` → 最新のリリースライン の順で最初に決まったものを採ります。PR がある枝でそのベース以外を取り込むと、追いつかせるつもりが行き先の付け替えになります。**rebase はしません**（[0069](../docs/adr/0069-git-workflow.ja.md)。加えて追記専用のファイルでは同じ内容が別のハッシュで再着地します）。保護ブランチの上と作業ツリーが汚れている状態は拒みます。衝突が残ると exit 1 で、**作業ツリーは MERGING のまま残します** —— 解決は `resolve-merge` が続けるので、ここで捨てるとその入力ごと失われます。分類と解決は持ちません（[`scripts/base-merge/README.md`](../scripts/base-merge/README.ja.md)）。 |
+| `make base-merge [BASE=<ref>] [DRY_RUN=1]` | ベースブランチを現在のブランチへ取り込み、未解決のパスを 1 行 1 件で出力します。 | ベースは `--base` → PR の `baseRefName` → 最新のリリースライン の順で最初に決まったものを採ります。`BASE` を渡さず、PR の有無も確かめられなければ止まる。PR がある枝でそのベース以外を取り込むと、追いつかせるつもりが行き先の付け替えになります。**rebase はしません**（[0069](../docs/adr/0069-git-workflow.ja.md)。加えて追記専用のファイルでは同じ内容が別のハッシュで再着地します）。保護ブランチの上と作業ツリーが汚れている状態は拒みます。衝突が残れば、`make` は失敗で終わり、**作業ツリーは MERGING のまま残します** —— 解決は `resolve-merge` が続けるので、ここで捨てるとその入力ごと失われます。分類と解決は持ちません（[`scripts/base-merge/README.md`](../scripts/base-merge/README.ja.md)）。 |
 
 ### リリースブランチ関連
 
@@ -314,6 +314,8 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 判断は [`scripts/release/tag.ts`](../scripts/release/tag.ts) が持ちます。基準にする最新タグの選定は
 [`scripts/semver/latest.ts`](../scripts/semver/latest.ts) が一箇所で担い、`pnpm exec tsx scripts/semver latest`
 としても引けます。
+
+どれも `origin/production` の先端に打ち、ノートもその commit から読む。手元のブランチと作業ツリーは動かさない。
 
 | コマンド | 説明 | 補足 |
 | --- | --- | --- |
@@ -439,7 +441,7 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 | --- | --- | --- |
 | `make test-cached` | Vitest を cache 利用で実行します。 | 手元で反復するときの高速フィードバック。coverage gate は実行しません。 |
 | `make test-full` | Vitest を cache 無効・coverage 付きで実行します。 | CI 用。Statements / Branches / Functions / Lines の各 100% を下回ると失敗します。人間向けの reporter は `dot` です —— **通過を捨てるのはテキストの濾過ではなく reporter の選択で行います**。失敗行を語彙で拾う形は失敗の理由そのものを通過行として捨てうるのに対し、`dot` は vitest 自身が通過を 1 文字へ畳む出口で、失敗の理由もカバレッジ表も残ります。これでログの大きさが通過件数に比例しなくなり、`tail -n 400` が全文を覆います。 |
-| `make test-failures [TEST_RUN=<target>]` | テストを走らせ、**落ちたケースだけ**を出力します。通過したケースは 1 行も出ません。 | 読むのは vitest の JSON レポート（`status` / `failureMessages`）で、失敗行を語彙で拾う要約器ではありません（[0076](../docs/adr/0076-inspection-declaration-discipline.ja.md)）。全通過なら 1 行、失敗ならその全件が件数つきで出ます。カバレッジのしきい値割れは JSON に載らないため、テストが 1 件も落ちていないのに失敗しているときは、足りないファイルと行を `coverage/lcov.info` から出します。そこに不足が無ければ、理由が分からないと述べます。どちらのときも、末尾のログを添えます（分岐は構造化された値だけで決まり、ログの語彙は読みません）。`TEST_RUN` は走らせる先で、デフォルトは `test-full`、CI の合流側は `test-merge`。報告の組み立ては 1 か所しか無く、終了コードは走らせた側のものをそのまま返します。**`tmp/test-report.json` を直接読まないこと** —— 通過したケースも全件書くので、実測で素のテキスト出力の 1,100 倍（690B に対して 785KB）あります。 |
+| `make test-failures [TEST_RUN=<target>]` | テストを走らせ、**落ちたケースだけ**を出力します。通過したケースは 1 行も出ません。 | 読むのは vitest の JSON レポート（`status` / `failureMessages`）で、失敗行を語彙で拾う要約器ではありません（[0076](../docs/adr/0076-inspection-declaration-discipline.ja.md)）。全通過なら 1 行です。落ちたときは件数と一緒に出し、長さの上限に収まらない分は名前だけを並べます。分割の台が 0 以外で終わったことは、その後に書きます。落ちたテストが無ければ、先に書きます。カバレッジのしきい値割れは JSON に載らないため、テストが 1 件も落ちていないのに失敗しているときは、足りないファイルと行を `coverage/lcov.info` から出します。そこに不足が無ければ、理由が分からないと述べます。どちらのときも、末尾のログを添えます（分岐は構造化された値だけで決まり、ログの語彙は読みません）。`TEST_RUN` は走らせる先で、デフォルトは `test-full`、CI の合流側は `test-merge`。報告の組み立ては 1 か所しか無く、終了コードは走らせた側のものをそのまま返します。**`tmp/test-report.json` を直接読まないこと** —— 通過したケースも全件書くので、実測で素のテキスト出力の 1,100 倍（690B に対して 785KB）あります。 |
 | `make scripts-test-cached` | 補助スクリプト（`scripts/**`）の suite を cache 利用で実行します。 | 手元で反復するとき用。export と describe の 1:1 ゲートを含みます。 |
 | `make scripts-test` | 補助スクリプトの suite を cache 無効・coverage 付きで実行します。 | CI（`scripts-check`）用。アプリ本体の suite と分けるのは、`scripts/` に居るのが検査機構そのもので、落ちた理由を取り違えないためです（[0049](../docs/adr/0049-testing-strategy.ja.md)）。 |
 | `make test-shard SHARD=<i>/<n>` | 分割の 1 台ぶんを走らせ、blob と自分の終了コードを書き出します。 | 割るのは PR の待ち時間のためだけで、保護ブランチと手元は `test-full` のままです（台数ぶん固定費が重複するので、誰も待っていない実行で払う理由が無い）。**各台はしきい値を持ちません** —— 割った実行が見るのは自分に割り当てられたファイルだけで、他の台が覆う行は未到達として数えられます。判定は合流させた側が行います。blob の置き場は vitest デフォルトの `.vitest-reports` ではなく `tmp/` 配下です —— **ドットで始まる名前を upload-artifact の glob が拾わず**、台が書いても成果物が空で上がります。**終了コードとログの末尾も自分で書き出します**（blob とは別の区画へ）—— 合流側が読む JSON はケースの成否とカバレッジしか持たないので、台が失敗を 1 件も記録せずに非ゼロで終わると、その事実はどこにも残らず「全件通りました」と述べたまま検査だけが赤くなります。 |
@@ -496,7 +498,7 @@ tag を省いた `uses: docker://alpine`（＝`:latest`）は検査の網に入�
 | `make sast-sarif` | 同じ検査を SARIF で書き出します。 | code scanning への取り込み用。**検査条件は `make sast` と同じ変数を読む** —— ゲートと Security タブの一覧が違うスキャンを指すと、どちらも信用できなくなります。書き出したあと `scripts/sarif` が整えます —— `// nosemgrep:` で抑止した所見は SARIF に残るため、落とさないと Security タブにだけ積み上がります。 |
 | `make osv-scan` | 依存の脆弱性を OSV データベースで見ます。 | 報告専用。Trivy とも `pnpm audit` とも参照先が違うので件数は一致しません。**CI だけが `OSV_DETECT_FILE` を渡し**、検出の有無をそのファイルで受け取ってコメントの要否を決めます（手元では渡さず、従来どおり落ちません）。 |
 | `make osv-scan-release` | 昇格前の依存脆弱性を OSV で見ます。 | 保護ブランチ宛 PR で CI が呼ぶゲート。検出で exit 1。抑止は `osv-scanner.toml` が持ち、**フィルターした所見は理由付きで出力に残ります**。 |
-| `make dast` | 走っているアプリへ HTTP を撃ち、配信面を検査します。 | **ここだけが成果物ではなく応答を読みます** —— CSP と同伴ヘッダーが宣言どおり配信されているかは、成果物を読んでも分かりません。撃つ相手は `DAST_TARGET` で渡します（デフォルトはコンテナーから見たホストの :3000。走るのがコンテナーの中だからで、CI はランナー内で起動したアプリを、手元では `pnpm start` したものを指します）。受動スキャン（baseline）を採り、OpenAPI 駆動の api-scan は採りません —— このレイヤーはプレゼンテーションレイヤーで API は別リポジトリが持つため、撃つ先が実質ありません。ファイルのパスはすべてマウント点（リポジトリ直下）からの相対で、cwd では動きません。既知の欠落は `.github/zap/rules.tsv` の一覧が持ち、**一覧に無い所見は exit 1**。ZAP は `IGNORE` にした規則も出力に残すので、黙殺と区別が付きます。 |
+| `make dast` | 走っているアプリへ HTTP を撃ち、配信面を検査します。 | **ここだけが成果物ではなく応答を読みます** —— CSP と同伴ヘッダーが宣言どおり配信されているかは、成果物を読んでも分かりません。撃つ相手は `DAST_TARGET` で渡します（デフォルトはコンテナーから見たホストの :3000。走るのがコンテナーの中だからで、CI はランナー内で起動したアプリを、手元では `APP_ENV=ci pnpm start` したものを指します）。受動スキャン（baseline）を採り、OpenAPI 駆動の api-scan は採りません —— このレイヤーはプレゼンテーションレイヤーで API は別リポジトリが持つため、撃つ先が実質ありません。ファイルのパスはすべてマウント点（リポジトリ直下）からの相対で、cwd では動きません。既知の欠落は `.github/zap/rules.tsv` の一覧が持ち、**一覧に無い所見は exit 1**。ZAP は `IGNORE` にした規則も出力に残すので、黙殺と区別が付きます。 |
 | `make bearer-scan` | 値がプロセスの外へ出る地点を、その値の分類と併せて見ます。 | opengrep も CodeQL もパターンや taint 経路をそれ自体の条件で判定するだけで、**logger へ届いた文字列がメールアドレスであること**は知りません。**落としません。** 誤検知の傾向が強く、fail-closed にすると規則単位の無効化へ寄っていくためです（それは禁止）。所見は code scanning へ送り、差分が持ち込んだものを GitHub 側のチェックが赤にします。スキャンから外すパスは「秘密ではないと分かっている値」のファイルだけに限り、**個別の誤検知は `bearer.ignore` がフィンガープリントで受けます** —— パスで外すと、そのファイルに後から入る本物の所見まで消えます。 |
 | `make bearer-sarif` | 同じ検査を SARIF で書き出します。 | code scanning への取り込み用。所見が 0 件のとき Bearer は `results: null` を書きますが SARIF にその値は無いため、`scripts/sarif` が配列へ揃えます。揃えないと取り込みが弾かれ、「所見が無い」と「報告できていない」が見分けられなくなります。 |
 | `make suppression-expiry` | 抑止の撤回条件を突き合わせ、満たしたものか様式を欠くものがあれば落とします。 | 週に一度 CI が回します。**限界が 2 つあり、報告がそれを名指しします。** 決められるのは日付だけなので出力は全件の一覧を伴い、理由をコメントに持つ面（gitleaks / zizmor / pnpm の override / sonar）は宣言単位では読めず日付を含む行だけが出ます。ウィンドウの免除（`pnpm-workspace.yaml` の `minimumReleaseAgeExclude` と `trustPolicyExclude`、`mise.toml` の `tools-cooldown-ignore:`）は宣言単位で読み、理由が無い・バージョンを名指ししていない・日付を持たないものを様式違反として落とします。`SUPPRESSION_REPORT` を環境から渡すと issue の本文を書き出します（recipe 行へは展開しません）。 |
