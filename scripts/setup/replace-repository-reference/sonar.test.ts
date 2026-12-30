@@ -38,9 +38,12 @@ describe("applySonarIdentifiers", () => {
     const target = join(ROOT_DIR, SONAR_PROPERTIES_FILE);
     skip(!existsSync(target));
 
-    expect(applySonarIdentifiers(readFileSync(target, "utf8"), "z-owner/z-name").occurrences).toBe(
-      3,
-    );
+    const keys = readFileSync(target, "utf8")
+      .split("\n")
+      .map((line) => line.slice(0, line.indexOf("=")))
+      .filter((key) => /^sonar\.(projectKey|organization|projectName)$/.test(key));
+
+    expect(keys.sort()).toEqual(["sonar.organization", "sonar.projectKey", "sonar.projectName"]);
   });
 
   it("値が既に同じ行は、変わった数に入れない", () => {

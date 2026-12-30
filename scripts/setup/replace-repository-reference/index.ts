@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import fs from "node:fs";
-import path from "node:path";
 import {
   listFilesRecursive,
   readUtf8File,
@@ -16,7 +15,7 @@ import {
 } from "../lib/validators.js";
 import { planReplacement } from "./plan.js";
 import { buildDefaultPortalUrl } from "./portal.js";
-import { SONAR_PROPERTIES_FILE } from "./sonar.js";
+import { isTargetFile } from "./targets.js";
 
 type Options = {
   repository?: string;
@@ -35,22 +34,6 @@ type PlannedChange = {
 
 const PACKAGE_JSON = "package.json";
 
-const TARGET_EXTENSIONS = new Set([
-  ".md",
-  ".json",
-  ".jsonc",
-  ".ts",
-  ".tsx",
-  ".js",
-  ".mjs",
-  ".cjs",
-  ".yaml",
-  ".yml",
-  ".toml",
-  ".mk",
-]);
-const TARGET_FILE_NAMES = new Set(["Makefile"]);
-
 // docs は boilerplate 自身の設計記録であり、作った側の名前へ書き換える対象ではない。
 // .claude はエージェント設定と worktree の実体を含む。
 const EXCLUDED_DIRECTORIES = new Set([
@@ -63,12 +46,6 @@ const EXCLUDED_DIRECTORIES = new Set([
   "docs",
   "tmp",
 ]);
-const EXCLUDED_FILE_NAMES = new Set(["pnpm-lock.yaml"]);
-// リリースノートは、テンプレートの過去の版の記録である。当時の URL や PR の番号は、新しい名前では何も指さない。
-const EXCLUDED_PATH_PREFIXES = [
-  `scripts${path.sep}setup${path.sep}`,
-  `.github${path.sep}release${path.sep}`,
-];
 
 /** 使い方を標準出力へ出す。 */
 function printUsage(): void {
@@ -159,31 +136,6 @@ function readCurrentProjectName(): string {
 }
 
 /**
- * 書き換えの対象にするファイルか。
- *
- * @param filePath - 判定するファイルの絶対パス
- * @returns 対象なら true
- */
-function shouldProcessFile(filePath: string): boolean {
-  const relativePath = path.relative(ROOT_DIR, filePath);
-  const fileName = path.basename(filePath);
-
-  if (EXCLUDED_PATH_PREFIXES.some((prefix) => relativePath.startsWith(prefix))) {
-    return false;
-  }
-
-  if (EXCLUDED_FILE_NAMES.has(fileName)) {
-    return false;
-  }
-
-  return (
-    relativePath === SONAR_PROPERTIES_FILE ||
-    TARGET_FILE_NAMES.has(fileName) ||
-    TARGET_EXTENSIONS.has(path.extname(filePath))
-  );
-}
-
-/**
  * 1 ファイルの書き換えを組む。
  *
  * @param filePath - 対象ファイルの絶対パス
@@ -249,7 +201,7 @@ function run(repository: string, portalUrl: string, dryRun: boolean): void {
 
   const files = listFilesRecursive(ROOT_DIR, {
     excludedDirectories: EXCLUDED_DIRECTORIES,
-    shouldIncludeFile: shouldProcessFile,
+    shouldIncludeFile: (filePath) => isTargetFile(toRelativePath(filePath)),
   });
 
   const planned: PlannedChange[] = [];

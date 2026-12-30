@@ -57,7 +57,7 @@ export function buildDefaultPortalUrl(repository: string): string {
  *
  * @remarks
  * 名前を書き換えた後では、前の URL を見分けられません。独自ドメインの URL は、前の値を知る方法が
- * 無いので戻しません。
+ * 無いので戻しません。前の owner も分からないので、ほかの owner の同じ名前のサイトの URL も戻します。
  *
  * user / organization site は、後ろに path が続けば触りません。同じ host に、ほかのリポジトリの
  * サイトも並ぶためです。

@@ -59,6 +59,30 @@ describe("planReplacement", () => {
     });
   });
 
+  it("差し込んだ URL の中の名前は、書き換えも数えもしない", () => {
+    expect(
+      planReplacement(
+        "story.tsx",
+        "__PORTAL_URL__ と app\n",
+        "app",
+        "example-org/shop",
+        "https://docs.example.com/app/",
+      ),
+    ).toEqual({ content: "https://docs.example.com/app/ と shop\n", occurrences: 2 });
+  });
+
+  it("戻した URL が同じ値に戻るだけなら null を返す", () => {
+    expect(
+      planReplacement(
+        "story.tsx",
+        '"https://example-org.github.io/shop/"\n',
+        "shop",
+        "example-org/shop",
+        "https://example-org.github.io/shop/",
+      ),
+    ).toBeNull();
+  });
+
   it("解析設定では識別子だけを替え、名前と同じ語を含むパスを残す", () => {
     const planned = planReplacement(
       "sonar-project.properties",

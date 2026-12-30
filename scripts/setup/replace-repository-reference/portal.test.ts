@@ -49,6 +49,16 @@ describe("stashPortalUrl", () => {
     );
   });
 
+  it("同じ行に並んだ URL を、すべて戻す", () => {
+    const url = "https://old-org.github.io/app/";
+    const site = "https://old-org.github.io/";
+
+    expect(stashPortalUrl(`${url} ${url}`, "app")).toBe("__PORTAL_URL__ __PORTAL_URL__");
+    expect(stashPortalUrl(`${site} ${site}`, "old-org.github.io")).toBe(
+      "__PORTAL_URL__ __PORTAL_URL__",
+    );
+  });
+
   it("いまの名前の user site の URL を、置き場へ戻す", () => {
     expect(stashPortalUrl('"https://old-org.github.io/"', "old-org.github.io")).toBe(
       '"__PORTAL_URL__"',
