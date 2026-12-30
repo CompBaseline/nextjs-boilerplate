@@ -220,6 +220,35 @@ describe("useRowActionState", () => {
     ]);
   });
 
+  it("同じ行の成立と失敗がまとめて届いても、成立した番号を残す", async () => {
+    const results = [succeededActionState({ name: "山田" }), failure(ErrorKind.UNAVAILABLE)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await act(async () => {
+      startTransition(() => {
+        result.current[1](formWith({ rowId: "row-1" }));
+        result.current[1](formWith({ rowId: "row-1" }));
+      });
+    });
+
+    expect(result.current[0]).toEqual([
+      expect.objectContaining({ order: 2, row: "row-1", settledOrder: 1 }),
+    ]);
+  });
+
+  it("前の送信の成否を教えない拒否と、別の行の成立では、成否が定まった番号を進めない", async () => {
+    const results = [succeededActionState({ name: "山田" }), failure(ErrorKind.PERMISSION_DENIED)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+
+    expect(result.current[0].map(({ row, settledOrder }) => ({ row, settledOrder }))).toEqual([
+      { row: "row-2", settledOrder: 0 },
+      { row: "row-1", settledOrder: 1 },
+    ]);
+  });
+
   it("行の分からない失敗は、次の結果が届いたら残さない", async () => {
     const results = [failure(undefined), failure(ErrorKind.UNAVAILABLE)];
     const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));

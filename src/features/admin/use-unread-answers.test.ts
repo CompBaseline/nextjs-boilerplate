@@ -9,7 +9,14 @@ import { useUnreadAnswers } from "./use-unread-answers";
 type Answers = readonly [RowActionAnswer<string>, ...RowActionAnswer<string>[]];
 
 function answer(order: number): RowActionAnswer<string> {
-  return { label: null, order, outcomeOpen: false, result: `結果 ${order}`, row: `row-${order}` };
+  return {
+    label: null,
+    order,
+    outcomeOpen: false,
+    result: `結果 ${order}`,
+    row: `row-${order}`,
+    settledOrder: 0,
+  };
 }
 
 function renderUnread(answers: Answers) {

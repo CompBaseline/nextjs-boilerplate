@@ -27,7 +27,15 @@ function answer(
   result: SuspendCampaignState,
   overrides: Partial<RowActionAnswer<SuspendCampaignState>> = {},
 ): RowActionAnswer<SuspendCampaignState> {
-  return { label: CODE, order: 1, outcomeOpen: false, result, row: "campaign-1", ...overrides };
+  return {
+    label: CODE,
+    order: 1,
+    outcomeOpen: false,
+    result,
+    row: "campaign-1",
+    settledOrder: 0,
+    ...overrides,
+  };
 }
 
 describe("SuspendFeedback", () => {
