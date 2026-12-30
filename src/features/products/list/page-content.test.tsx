@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, startTransition, use } from "react";
+import { type ReactNode, startTransition, use, useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -41,6 +41,22 @@ const CATEGORIES: readonly ProductCategory[] = [
 /** 読み終わらない一覧。 */
 function UnfinishedList({ reading }: { reading: Promise<ReactNode> }) {
   return use(reading);
+}
+
+/** 続きを読み足せる一覧。最初のページは、どの条件でも同じ。 */
+function GrowingList() {
+  const [isGrown, setGrown] = useState(false);
+  const grow = useCallback(() => setGrown(true), []);
+
+  return (
+    <>
+      <p>最初のページ</p>
+      {isGrown ? <p>読み足した分</p> : null}
+      <button onClick={grow} type="button">
+        続きを読む
+      </button>
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -85,6 +101,18 @@ describe("ProductListPageContent", () => {
     await act(async () => startTransition(() => rerender(next)));
 
     expect(screen.queryByText("一覧と件数")).not.toBeInTheDocument();
+  });
+
+  it("条件が変わったら、最初のページが同じでも、読み足した分を残さない", async () => {
+    ProductListResults.mockReturnValue(<GrowingList />);
+    const { rerender } = render(await ProductListPageContent({ searchParams: {} }));
+    await userEvent.click(screen.getByRole("button", { name: "続きを読む" }));
+    expect(screen.getByText("読み足した分")).toBeVisible();
+
+    rerender(await ProductListPageContent({ searchParams: { keyword: "鞄" } }));
+
+    expect(screen.getByText("最初のページ")).toBeVisible();
+    expect(screen.queryByText("読み足した分")).not.toBeInTheDocument();
   });
 
   it("URL の条件を契約に照らして取得条件へ渡す", async () => {

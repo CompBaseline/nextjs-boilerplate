@@ -219,6 +219,19 @@ describe("ProductFilterSheet", () => {
     expect(fetchProductCount).not.toHaveBeenCalled();
   });
 
+  it("閉じたら、走っている件数の取得を打ち切り、閉じた後に取りに行かない", async () => {
+    fetchProductCount.mockReturnValue(new Promise(() => undefined));
+    renderSheet();
+    await open();
+    await vi.waitFor(() => expect(fetchProductCount).toHaveBeenCalledOnce());
+    const signal: AbortSignal | undefined = fetchProductCount.mock.calls[0]?.[1];
+
+    await userEvent.keyboard("{Escape}");
+
+    await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+    expect(fetchProductCount).toHaveBeenCalledOnce();
+  });
+
   it("開き直しても、組み立て中の条件を捨てない", async () => {
     renderSheet();
 
