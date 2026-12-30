@@ -121,6 +121,25 @@ describe("readPaint", () => {
     expect(readPaint(painted(node))?.element).toBe("input > div");
   });
 
+  it("部品の内側にさらに部品があれば、一番外の部品の名前を前に付ける", () => {
+    const node = {
+      type: "node",
+      path: "1,X-CARD,a,#document-fragment,0,INPUT,a,#document-fragment,0,DIV",
+      selector: "div",
+    };
+
+    expect(readPaint(painted(node))?.element).toBe("x-card > div");
+  });
+
+  it.each([
+    ["印の前に何も無い", ",a,#document-fragment,0,DIV"],
+    ["印の前が要素の名前でない", "1,DIV,1,a,#document-fragment,0,DIV"],
+    ["長い名前が続くだけで、印が無い", "A".repeat(500_000)],
+    ["印の前に、名前でない長い並びがある", `${"A".repeat(500_000)}!,a,#document-fragment`],
+  ])("%s なら、要素の名前だけを取り出す", (_, path) => {
+    expect(readPaint(painted({ type: "node", path, selector: "div" }))?.element).toBe("div");
+  });
+
   it("要素の位置が無くても、要素の名前は取り出す", () => {
     expect(readPaint(painted({ type: "node", selector: "h1" }))?.element).toBe("h1");
   });

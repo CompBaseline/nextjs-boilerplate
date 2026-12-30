@@ -107,10 +107,7 @@ function elementCell(element: string): string {
  */
 function isPaintWorthShowing({ over, paint }: Verdict): boolean {
   return (
-    over.lcpMs !== undefined ||
-    paint === null ||
-    paint.element === null ||
-    paint.fcpMs !== paint.lcpMs
+    over.lcpMs !== undefined || typeof paint?.element !== "string" || paint.fcpMs !== paint.lcpMs
   );
 }
 

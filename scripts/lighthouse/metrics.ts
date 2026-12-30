@@ -56,8 +56,11 @@ const nodeSchema = z.object({
   path: z.string().default(""),
 });
 
-/** 要素の位置から、部品の内側に入る直前の要素を取り出す形。 */
-const SHADOW_HOST = /([A-Z][A-Z0-9-]*),a,#document-fragment/;
+/** 要素の位置の中で、部品の内側へ入る所の印。 */
+const SHADOW_ENTRY = ",a,#document-fragment";
+
+/** 要素の位置に出る、要素の名前の形。 */
+const TAG_NAME = /^[A-Z][A-Z0-9-]*$/;
 
 /** 試行 1 回ぶんの計測。 */
 export type Attempt = {
@@ -181,9 +184,30 @@ function readElement(audit: unknown): string | null {
     return null;
   }
 
-  const host = SHADOW_HOST.exec(node.path)?.[1];
+  const host = readShadowHost(node.path);
 
-  return host === undefined ? node.selector : `${host.toLowerCase()} > ${node.selector}`;
+  return host === null ? node.selector : `${host.toLowerCase()} > ${node.selector}`;
+}
+
+/**
+ * 要素の位置から、部品の内側に入る直前の要素の名前を取り出す。
+ *
+ * @remarks
+ * 位置は画面の側が決める値で、長さに上限がありません。長さに比例する時間で読み終えます。
+ *
+ * @param path - 要素の位置
+ * @returns 外側の要素の名前。部品の内側に入らないか、名前の形でなければ `null`
+ */
+function readShadowHost(path: string): string | null {
+  const entry = path.indexOf(SHADOW_ENTRY);
+
+  if (entry === -1) {
+    return null;
+  }
+
+  const host = path.slice(path.lastIndexOf(",", entry - 1) + 1, entry);
+
+  return TAG_NAME.test(host) ? host : null;
 }
 
 /**
