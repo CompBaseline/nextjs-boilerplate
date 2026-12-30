@@ -1,7 +1,6 @@
-import Link from "next/link";
-
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_SIZE } from "@/components/design-system/action/button/button.definition";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import { CHECKOUT_PATH } from "@/features/checkout/facade/paths/paths";
 import type { Cart } from "@/model/cart/cart";
 import { withPartSpan } from "@/observability/render-span";
@@ -44,7 +43,7 @@ export const CartCheckoutLink = withPartSpan(
 
     return (
       <Button asChild className="w-full" size={size}>
-        <Link href={CHECKOUT_PATH}>{LABEL}</Link>
+        <ScreenLink href={CHECKOUT_PATH}>{LABEL}</ScreenLink>
       </Button>
     );
   },

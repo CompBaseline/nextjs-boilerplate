@@ -30,6 +30,8 @@
 | [`request.ts`](request.ts) | `integration` | 外部 API を叩く。冪等キーを載せるヘッダー名も持つ |
 | [`user-scoped-client.ts`](user-scoped-client.ts) | `integration` | 主体に紐づくものの接続ポイント。同じ client の上に、読み取り用と書き込み用を分けて置く。資格情報の取得口と、画面を開いた人の照合を渡すのはここだけ |
 | [`retry-policy.ts`](retry-policy.ts) | `unit` | status から、再試行の可否と、試行の数え方と、試行の結果が定まっていないかを決める |
+| [`submission-tally.ts`](submission-tally.ts) | `unit` | 送信 1 回ぶんの試行から、送っていない・断られた・成立した・分からないのどれかを決める |
+| [`unsent-failure.ts`](unsent-failure.ts) | `unit` | 冪等キーを載せる要求を送る前の失敗の結果。`kind` を付けずに文言だけを返し、原因はログに残す |
 | [`search-params.ts`](search-params.ts) | `unit` | クエリを素の値へ写す |
 | [`circuit-breaker.ts`](circuit-breaker.ts) | `unit` | 失敗率で接続先を遮断する。時計は呼び出し側が渡す |
 | [`retry-budget.ts`](retry-budget.ts) | `unit` | 再試行の予算。使い切ると再試行しない |

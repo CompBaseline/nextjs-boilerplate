@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 
 import type { AppShellNavItem } from "./app-shell.definition";
 
@@ -27,12 +27,12 @@ export type AppShellNavLinkProps = {
  */
 export function AppShellNavLink({ item, replace }: AppShellNavLinkProps) {
   return (
-    <Link
+    <ScreenLink
       href={item.href}
       className="rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
       replace={replace}
     >
       {item.label}
-    </Link>
+    </ScreenLink>
   );
 }

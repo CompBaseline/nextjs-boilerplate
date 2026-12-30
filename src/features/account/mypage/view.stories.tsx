@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import type { ReactElement } from "react";
+import type { ReactElement, SubmitEvent } from "react";
 
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -15,6 +15,7 @@ import {
   PURCHASE_HISTORY,
   PURCHASE_SUMMARY,
 } from "../account.fixture";
+import { MypageHeader, MypageLogoutForm } from "./header";
 import { MypageView } from "./view";
 
 const NAV_ITEMS = [
@@ -22,6 +23,19 @@ const NAV_ITEMS = [
   { href: "/purchases", label: "購入履歴" },
   { href: "/mypage", label: "マイページ" },
 ];
+
+/**
+ * カタログでログアウト送信による画面遷移を止める。
+ * @param event - カタログ内のフォーム送信
+ */
+function preventPreviewLogout(event: SubmitEvent<HTMLDivElement>) {
+  if (
+    event.target instanceof HTMLFormElement &&
+    event.target.getAttribute("action") === "/api/auth/logout"
+  ) {
+    event.preventDefault();
+  }
+}
 
 /**
  * route と同じ器で包む。
@@ -43,7 +57,8 @@ function withPageFrame(Story: () => ReactElement) {
         sidebar={<CartPanel cart={EMPTY_CART} />}
         siteName="nextjs-boilerplate"
       >
-        <ContentContainer className="py-8">
+        <ContentContainer className="py-8" onSubmit={preventPreviewLogout}>
+          <MypageHeader actions={<MypageLogoutForm />} />
           <Story />
         </ContentContainer>
       </AppShell>
@@ -61,6 +76,7 @@ const meta = {
       description: {
         component: [
           "マイページです。読むための 2 枚を段に並べ、戻せない操作である退会だけを区切りの下へ落とします。",
+          "ログアウトは見出し付近に表示します。カタログではセッションを終了しません。",
           "**退会はカタログでは実行されません** —— 確認 dialog までが確かめられる範囲です。",
         ].join(""),
       },

@@ -1,7 +1,8 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { bulkIssueCoupons } from "@/adapters/server/api/coupons";
+import { reportUnsentFailure } from "@/adapters/server/http/unsent-failure";
 import { reserve, sendRecorded } from "@/adapters/server/submission-record/submission-record";
 import {
   COUPON_BULK_ISSUE,
@@ -107,12 +108,21 @@ export async function sendBulkIssueAction(
   const result = await sendRecorded<BulkIssueState>(COUPON_BULK_ISSUE, recorded, {
     run: async (send, content) => {
       const draft = parseBulkIssueContent(content);
-      if (draft === null) return failedActionState({ formError: null });
+      if (draft === null) {
+        reportUnsentFailure(COUPON_BULK_ISSUE.name, new Error("記録した内容を読めません"));
+
+        return failedActionState({ formError: null });
+      }
 
       try {
         return succeededActionState(await bulkIssueCoupons(draft, send));
       } catch (error) {
-        return bulkIssueFailureState(error, draft);
+        unstable_rethrow(error);
+
+        const state = bulkIssueFailureState(error, draft);
+        if (!send.isSent) reportUnsentFailure(COUPON_BULK_ISSUE.name, error);
+
+        return state;
       }
     },
   });

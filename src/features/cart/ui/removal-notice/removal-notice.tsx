@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { UndoIcon } from "@/components/icon";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { VIEWER_FIELD } from "@/model/viewer";
 
 import { type CartActionState, setCartItemQuantityAction } from "../../actions";
@@ -56,7 +57,11 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
           カートに戻す
         </Button>
       </form>
-      <CartActionError state={state} title="カートに戻せませんでした" />
+      <CartActionError
+        isOutcomeOpen={hasOpenSubmission(state, removed.viewer, removed.productId)}
+        state={state}
+        title="カートに戻せませんでした"
+      />
     </div>
   );
 }

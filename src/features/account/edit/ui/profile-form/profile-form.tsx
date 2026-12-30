@@ -8,13 +8,15 @@ import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import { FieldGroup, FieldLegend, FieldSet } from "@/components/design-system/form/field/field";
 import { useToast } from "@/components/shell/toaster/toaster";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
+import { submissionFailureTitle } from "@/model/submission-title";
 import type { Prefecture, UserProfile } from "@/model/user/user";
 import { updateProfileAction } from "../../../actions";
 import { MYPAGE_PATH } from "../../../facade/paths/paths";
 import { PROFILE_FIELD_LABELS } from "../../../field-labels";
-import type { ProfileFormState } from "../../../form-state";
+import { PROFILE_TARGET, type ProfileFormState } from "../../../form-state";
 import { PostalCodeField } from "../../../ui/postal-code-field/postal-code-field";
 import { PrefectureField } from "../../../ui/prefecture-field/prefecture-field";
 import { ProfileSubmitButton } from "../../../ui/submit-button/submit-button";
@@ -44,6 +46,7 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
     updateProfileAction,
     idleActionState(),
   );
+  const viewer = useViewerValue();
   const { toast } = useToast();
   const fields = useProfileFields(profile, state);
   const address = useAddressField(fields);
@@ -63,7 +66,10 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title="保存できませんでした"
+          title={submissionFailureTitle(
+            hasOpenSubmission(state, viewer, PROFILE_TARGET),
+            "保存できませんでした",
+          )}
           variant="destructive"
         />
       ) : null}

@@ -7,8 +7,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
+import { PRODUCT_DRAFT_OPEN_MESSAGE, PRODUCT_DRAFT_TARGET } from "../form-state";
 import { AdminProductCreateView } from "./view";
 
 // 申告の宛先は器で、器が何を見張っているかは `NavigationGuard` へ渡る `when` に現れる。
@@ -274,5 +276,32 @@ describe("AdminProductCreateView", () => {
     renderView();
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+  });
+
+  it.each([
+    {
+      name: "結果が分からなければ",
+      state: withOpenSubmission(
+        failedActionState<void>({ formError: PRODUCT_DRAFT_OPEN_MESSAGE }),
+        PRODUCT_DRAFT_TARGET,
+      ),
+      title: "結果を確認できませんでした",
+    },
+    {
+      name: "断られたら",
+      state: failedActionState<void>({ formError: "失敗しました。" }),
+      title: "登録できませんでした",
+    },
+  ])("登録の$name、見出しは「$title」", async ({ state, title }) => {
+    renderView(() => Promise.resolve(state));
+    await fillBasics();
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await userEvent.selectOptions(screen.getByLabelText("状態"), "status-1");
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+    await userEvent.click(screen.getByRole("button", { name: "登録する" }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
   });
 });

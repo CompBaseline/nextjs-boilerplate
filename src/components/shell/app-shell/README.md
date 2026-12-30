@@ -34,7 +34,7 @@ The layout shell is not printed. The header, footer and skip link are for moving
 
 Admin screens have a separate layout shell ([`AdminShell`](../admin-shell/README.md)). The audience and the navigation differ, so merging them into one would make the layout shell carry branches.
 
-`AppShell` is a Server Component. Only `AppShellMenu` is a client island that needs hydration for opening and closing.
+`AppShell` is a Server Component. Only `AppShellMenu` is a client island that needs hydration for opening and closing. When the navigation is taller than the screen, only the navigation scrolls inside the side menu; the heading and the close control stay in place.
 
 ## Storybook and Tests
 

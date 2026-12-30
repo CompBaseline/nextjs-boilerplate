@@ -48,7 +48,7 @@ The removal means of `FilterChip` matches the composed search field. With `Searc
 
 Pass `FilterChip` exactly one of `removeHref` or `onRemove`.
 
-- `removeHref`: for lists that put conditions in the URL. The state with the condition removed stays in history and can be shared as a URL.
+- `removeHref`: for lists that put conditions in the URL. The state with the condition removed stays in history and can be shared as a URL. Pass `onNavigate` with it when the caller does the navigation itself. It is called only when the link is about to navigate within the screen, not when it is opened in another tab.
 - `onRemove`: for lists that hold conditions on the client side.
 
 If neither is passed, the condition is display-only.

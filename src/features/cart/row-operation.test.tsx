@@ -17,17 +17,23 @@ const { setCartItemQuantityAction, removeCartItemAction } = vi.hoisted(() => ({
 
 vi.mock("./actions", () => ({ setCartItemQuantityAction, removeCartItemAction }));
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import { CART_ROW_OPERATION, CartRowResultsContext, useCartRowOperation } from "./row-operation";
 
 function Row({ productId }: { productId: string }) {
-  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.remove, productId);
+  const [state, formAction, isOutcomeOpen] = useCartRowOperation(
+    CART_ROW_OPERATION.remove,
+    productId,
+  );
 
   return (
     <form action={formAction}>
       <button type="submit">送る</button>
       <p data-testid="status">{state.status}</p>
+      <p data-testid="open">{String(isOutcomeOpen)}</p>
     </form>
   );
 }
@@ -82,5 +88,20 @@ describe("useCartRowOperation", () => {
 
     await vi.waitFor(() => expect(removeCartItemAction).toHaveBeenCalledOnce());
     expect(await screen.findByTestId("status")).toHaveTextContent(status);
+  });
+
+  it.each([
+    { name: "この行の", target: "p-1", isOpen: true },
+    { name: "別の行の", target: "p-2", isOpen: false },
+  ])("$name結果の分からない送信が残っていれば $isOpen を返す", async ({ target, isOpen }) => {
+    removeCartItemAction.mockResolvedValue(
+      withOpenSubmission({ ...failedActionState(), productId: "p-1" }, target),
+    );
+    render(<Row productId="p-1" />, { wrapper: ScreenPersonBoundary });
+
+    await userEvent.click(screen.getByRole("button"));
+
+    await vi.waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("error"));
+    expect(screen.getByTestId("open")).toHaveTextContent(String(isOpen));
   });
 });

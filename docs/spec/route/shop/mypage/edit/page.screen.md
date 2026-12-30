@@ -45,6 +45,8 @@ There is no loading text (with a fast response it would swap with the result and
 Even on success the screen does not move; a toast reports it. It is a save that stays in the form's context
 ([0035](../../../../../adr/0035-mutation-result-notification.md)).
 
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed.
+
 ## Breadcrumbs
 
 `マイページ > プロフィール編集` is placed. It has an ancestor that cannot be reached in one step from the global nav

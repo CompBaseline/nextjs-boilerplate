@@ -51,6 +51,8 @@ another row's confirmation was opened meanwhile, that one stays open.
 **Both success and failure appear above the table.** The confirmation closes, so the result is shown outside it. The table
 keeps the loaded rows until the user reloads. After the reload reflects the closure, the 「有効」 filter excludes that account.
 
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result of closing that account could not be confirmed.** It may have gone through, so the screen does not say that it failed.
+
 **The failure message includes the target's name.** Which row the result is for remains clear even after the row disappears.
 
 ## Pagination

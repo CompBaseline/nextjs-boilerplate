@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import type { NextRouter } from "next/router";
+import { startTransition } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { push, fetchProductCount } = vi.hoisted(() => ({
@@ -16,6 +20,27 @@ import { FILTER_KEY, type ProductListSelection } from "../facade/list-url/list-u
 import type { FilterOption } from "./query";
 import { ProductListView } from "./view";
 
+/** `Link` の `onNavigate` を呼ばせるための router。 */
+const LINK_ROUTER: NextRouter = {
+  asPath: "/",
+  back: vi.fn(),
+  basePath: "",
+  beforePopState: vi.fn(),
+  events: { emit: vi.fn(), off: vi.fn(), on: vi.fn() },
+  forward: vi.fn(),
+  isFallback: false,
+  isLocaleDomain: false,
+  isPreview: false,
+  isReady: true,
+  pathname: "/",
+  prefetch: () => Promise.resolve(),
+  push: vi.fn(() => Promise.resolve(true)),
+  query: {},
+  reload: vi.fn(),
+  replace: vi.fn(),
+  route: "/",
+};
+
 const CATEGORIES: readonly FilterOption[] = [
   { value: "10", label: "オーディオ" },
   { value: "20", label: "ウェアラブル" },
@@ -28,14 +53,16 @@ const SORT_OPTIONS: readonly FilterOption[] = [
 
 function renderView(selection: ProductListSelection = {}) {
   return render(
-    <ProductListView
-      categories={CATEGORIES}
-      categoryLimit={32}
-      selection={selection}
-      sortOptions={SORT_OPTIONS}
-    >
-      <p>一覧本体</p>
-    </ProductListView>,
+    <RouterContext value={LINK_ROUTER}>
+      <ProductListView
+        categories={CATEGORIES}
+        categoryLimit={32}
+        selection={selection}
+        sortOptions={SORT_OPTIONS}
+      >
+        <p>一覧本体</p>
+      </ProductListView>
+    </RouterContext>,
   );
 }
 
@@ -62,10 +89,17 @@ function sheetTrigger(): HTMLElement {
   return found;
 }
 
+let settle: (() => void) | undefined;
+
 beforeEach(() => {
   push.mockReset();
   fetchProductCount.mockReset();
   fetchProductCount.mockResolvedValue(7);
+});
+
+afterEach(async () => {
+  await act(async () => settle?.());
+  settle = undefined;
 });
 
 describe("ProductListView", () => {
@@ -130,6 +164,43 @@ describe("ProductListView", () => {
     renderView({ [FILTER_KEY.KEYWORD]: "鞄" });
 
     expect(screen.queryByRole("link", { name: "条件をすべて解除" })).not.toBeInTheDocument();
+  });
+
+  it("応答を待つあいだに元の並びへ戻すと、元の一覧へ移り直す", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    settle = resolve;
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    renderView();
+
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "publishedAt");
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "");
+
+    expect(push.mock.calls).toEqual([["/products?sort=publishedAt"], ["/products"]]);
+  });
+
+  it("応答を待つあいだに並び替えと条件の解除を続けても、先の変更に重ねる", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    settle = resolve;
+    push.mockImplementation(() => {
+      startTransition(() => promise);
+    });
+    renderView({ [FILTER_KEY.CATEGORY]: ["10"], [FILTER_KEY.KEYWORD]: "bag" });
+
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "publishedAt");
+    const keyword = screen.getByRole("link", { name: /bag/ });
+
+    expect(keyword).toHaveAttribute("href", "/products?categoryCodes=10&sort=publishedAt");
+
+    await userEvent.click(keyword);
+    await userEvent.selectOptions(screen.getByLabelText("並び替え"), "");
+
+    expect(push.mock.calls).toEqual([
+      ["/products?categoryCodes=10&keyword=bag&sort=publishedAt"],
+      ["/products?categoryCodes=10&sort=publishedAt"],
+      ["/products?categoryCodes=10"],
+    ]);
   });
 
   it("条件が無ければ下端の操作に数を添えない", () => {

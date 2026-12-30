@@ -11,14 +11,12 @@ minimumReleaseAge: 10080
 # 項目は `name@version` で書き、直上のコメントに理由と、窓が明ける日（YYYY-MM-DD）を添える。
 # 週次の棚卸し（make suppression-expiry）が宣言単位で読み、どちらか欠けていれば落ちる。
 minimumReleaseAgeExclude:
-  # GHSA-3924-r96c-gp9w (low) の修正版。lint と開発用 CLI で走り、配信物には入らない。
-  # /supply-chain-triage は LOW。窓が明けた翌日の 2026-12-09 に外す。
-  - "minimatch@11.0.10"
-  # GHSA-ghv9-86vm-4v8m (critical) / GHSA-m6qr-m48x-3xhh /
-  # GHSA-w3gc-668g-rf8f (high) の修正版。lint と開発用 CLI で走り、配信物には入らない。
-  # /supply-chain-triage は 2/12 LOW (発行者は継続、tarball の全9ファイルが上流 v7 ブランチの
-  # ソースと一致。出所証明は無い)。窓が明ける 2026-12-07 に外す。
-  - "cross-spawn@7.1.1"
+  # GHSA-p9q2-3w37-w9wr (medium) の修正版。lint と開発用 CLI で走り、配信物には入らない。
+  # /supply-chain-triage は 1/12 LOW。窓が明ける 2027-01-02 に外す。
+  - "minimatch@11.0.25"
+  # minimatch 11.0.25 が ^1.1.13 で引く。/supply-chain-triage は 1/12 LOW。
+  # 窓が明ける 2027-01-02 に外す。
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
 # 冷却期間を満たす版がなければ解決を失敗させる。
 minimumReleaseAgeStrict: true
 # 公開日時を返さないレジストリの依存は解決を失敗させる。
@@ -77,14 +75,17 @@ overrides:
   # typedoc (orval 経由) の推移的依存。API 型の生成時にしか走らない。
   # GHSA-g3hv-75wg-m249 / GHSA-c859-jr93-m5j4 (moderate): 11.0.8 で塞ぐ。
   # GHSA-3924-r96c-gp9w (low): 11.0.10 で塞ぐ。
+  # GHSA-p9q2-3w37-w9wr (medium): 11.0.25 で塞ぐ。
   # 上流の宣言 ^10.2.5 の範囲外。API 型の生成と lint で組み合わせを検証する。
-  # typedoc が 11.0.10 以上を要求したら撤去する。
-  "minimatch@>=10 <11": ">=11.0.10 <12"
+  # typedoc が 11.0.25 以上を要求したら撤去する。
+  "minimatch@>=10 <11": ">=11.0.25 <12"
   # eslint / typescript-eslint / glob (Storybook と Lighthouse 経由) の推移的依存。
   # GHSA-3924-r96c-gp9w (low): __proto__ を含む options が共有キャッシュの照合結果を変える。
   # 11.0.10 で塞ぐ。
-  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.10 以上を要求したら撤去する。
-  "minimatch@>=11 <11.0.10": ">=11.0.10 <12"
+  # GHSA-p9q2-3w37-w9wr (medium): 展開した行をまとめる計算が入力長に対して二次を超えて伸びる。
+  # 11.0.25 で塞ぐ。
+  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.25 以上を要求したら撤去する。
+  "minimatch@>=11 <11.0.25": ">=11.0.25 <12"
   # minimatch (glob 経由で Storybook の依存、typescript-eslint、eslint が引く) の推移的依存。
   # GHSA-cchq-frgv-rjh5 (high): 展開の中間結果に上限が無く、短い入力で処理が止まらなくなる。
   # GHSA-6j4f-fj2g-mc7p / GHSA-qhr7-859c-m2p7 (high): カンマ区切りと入れ子の波括弧の再帰に上限が

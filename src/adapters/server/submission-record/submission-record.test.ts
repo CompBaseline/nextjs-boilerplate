@@ -347,14 +347,15 @@ describe("sendRecorded", () => {
   });
 
   it.each([
-    ["1 度も送っていなければ", []],
-    ["どの試みも確かに拒まれたなら", ["sent", "refused", "sent", "refused"]],
-  ] as const)("%s、記録を消す", async (_, reports) => {
+    ["1 度も送っていなければ", [], false],
+    ["どの試みも確かに拒まれたなら", ["sent", "refused", "sent", "refused"], true],
+  ] as const)("%s、記録を消し、送ったかどうかを返す", async (_, reports, isSent) => {
     expect(await send(await reserved(), ...reports)).toEqual({
       status: "failed",
       value: "応答",
       isOpen: false,
       isResent: false,
+      isSent,
       view: { state: "none", marks: [] },
     });
     expect(jar.size).toBe(0);
@@ -369,6 +370,7 @@ describe("sendRecorded", () => {
     expect(await send(ticket, ...reports)).toMatchObject({
       status: "failed",
       isOpen: true,
+      isSent: true,
       view: { state: "sent", ref: ticket.ref },
     });
     expect(await kinds()).toEqual(["sent"]);
@@ -382,6 +384,17 @@ describe("sendRecorded", () => {
     expect(
       await send({ person: "person-1", known: [], ref, attempt: again.attempt }, "sent", "refused"),
     ).toMatchObject({ isOpen: true, isResent: true });
+  });
+
+  it("送り直しを送る前に失敗したら、送っていないと返し、前の送信の記録を残す", async () => {
+    const { ref } = await reserved();
+    const again = await reserveResend(TRANSFER, pageShowing(ref));
+    if (again.status !== "reserved") throw new Error("止まりました");
+
+    expect(
+      await send({ person: "person-1", known: [], ref, attempt: again.attempt }),
+    ).toMatchObject({ isOpen: true, isResent: true, isSent: false });
+    expect(await kinds()).toEqual(["sent"]);
   });
 
   // ----- 異常系 -----

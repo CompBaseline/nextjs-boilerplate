@@ -1,8 +1,7 @@
-import Link from "next/link";
-
 import { cn } from "@/components/cn";
 import { MediaImage } from "@/components/design-system/display/media-image/media-image";
 import { MEDIA_IMAGE_ASPECT_RATIO } from "@/components/design-system/display/media-image/media-image.definition";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import type { CartLine } from "@/model/cart/cart";
 import { hasBlockingIssue } from "@/model/cart/issue-notice";
 import { NO_IMAGE_URL } from "@/model/media";
@@ -54,7 +53,7 @@ export const CartLineRow = withPartSpan(
           {line.name === null ? (
             <p className="font-emphasis text-muted-foreground text-sm">{UNKNOWN_NAME}</p>
           ) : (
-            <Link
+            <ScreenLink
               className={cn(
                 "line-clamp-2 font-emphasis text-sm hover:underline",
                 blocked && "text-muted-foreground",
@@ -62,7 +61,7 @@ export const CartLineRow = withPartSpan(
               href={`/products/${line.productId}`}
             >
               {line.name}
-            </Link>
+            </ScreenLink>
           )}
           {line.unitPrice === null ? null : (
             <p className={cn("text-sm", blocked ? "text-muted-foreground" : undefined)}>
