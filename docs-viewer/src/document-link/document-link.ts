@@ -43,6 +43,16 @@ type RepositoryPath = { path: string; query: string; fragment: string; isDirecto
 
 const WEB_PAGE = /^https?:\/\/[^/?#\\]/i;
 
+/**
+ * ページとして開ける URL かどうかを答える。
+ *
+ * @param url - 文書に書かれた URL
+ * @returns ホストを持つ http か https の URL なら `true`
+ */
+function isWebPage(url: string): boolean {
+  return WEB_PAGE.test(url) && URL.canParse(url);
+}
+
 const MAIL = /^mailto:/i;
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
@@ -207,7 +217,7 @@ export function createDocumentLinks({
   }
 
   function linkOf(source: string | undefined, href: string): DocumentLink {
-    if (WEB_PAGE.test(href)) {
+    if (isWebPage(href)) {
       return { kind: "page", href };
     }
 
@@ -244,7 +254,7 @@ export function createDocumentLinks({
   }
 
   function imageOf(source: string | undefined, src: string): string | null {
-    if (WEB_PAGE.test(src)) {
+    if (isWebPage(src)) {
       return src;
     }
 

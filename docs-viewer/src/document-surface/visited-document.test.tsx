@@ -73,6 +73,8 @@ describe("VisitedDocument", () => {
 
     expect(screen.getByRole("link", { name: "コード" })).toBe(link);
     expect(container.firstElementChild).not.toHaveAttribute("inert");
-    expect(container.firstElementChild).not.toHaveClass("invisible");
+    for (const hiding of ["invisible", "absolute", "h-0", "overflow-hidden"]) {
+      expect(container.firstElementChild).not.toHaveClass(hiding);
+    }
   });
 });

@@ -216,6 +216,8 @@ describe("createDocumentLinks", () => {
     "https:a",
     "https://",
     "https:///example.com/a",
+    "https://:443/a",
+    "https://@/a",
     "javascript:alert(1)",
     "data:text/html,a",
   ])("ページとして開けない URL %s には、行き先を与えない", (url) => {
