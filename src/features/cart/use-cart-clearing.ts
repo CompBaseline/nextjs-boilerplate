@@ -43,6 +43,7 @@ function isSettled(state: CartActionState): boolean {
  *
  * @remarks
  * 確認を閉じたときに、開いた操作がもう無ければ、focus の行き先は {@link focusCart} が選びます。
+ * 画面の移動と同時に失敗が届いたときは、閉じ終えてから、移った先の画面で開き直します。
  *
  * @param openerRef - 確認を開く操作。開いたときに focus があった要素へ戻せなければ、ここへ移す
  * @returns 確認と送信
@@ -52,7 +53,7 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
     clearCartAction,
     idleActionState(),
   );
-  const { close, isOpen, isResultDismissed, markSent, open } = useSubmissionConfirmation({
+  const { close, isOpen, isResultDismissed, markSent, open, reopen } = useSubmissionConfirmation({
     state,
     closes: isSettled,
   });
@@ -60,10 +61,15 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
   const { onCloseAutoFocus } = dialog;
   const returnFocus = useCallback(
     (event: Event) => {
+      if (reopen()) {
+        event.preventDefault();
+        return;
+      }
+
       onCloseAutoFocus(event);
       if (event.defaultPrevented && openerRef.current === null) focusCart(APP_SHELL_MAIN_ID);
     },
-    [onCloseAutoFocus, openerRef],
+    [onCloseAutoFocus, openerRef, reopen],
   );
   const submit = useCallback(
     (formData: FormData) => {

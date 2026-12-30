@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, renderHook } from "@testing-library/react";
+import { Activity, createElement, useEffect, useLayoutEffect } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   type ActionState,
@@ -11,6 +12,7 @@ import {
 } from "@/model/action-state";
 
 import {
+  type SubmissionConfirmation,
   type SubmissionConfirmationOptions,
   useSubmissionConfirmation,
 } from "./use-submission-confirmation";
@@ -44,6 +46,53 @@ function renderConfirmation(initial: State = IDLE) {
       useSubmissionConfirmation({ state, result, closes, ...options }),
     { initialProps },
   );
+}
+
+type ScreenProps = {
+  readonly state: State;
+  /** 見えている間、描くたびに確認を渡す。 */
+  readonly onShown: (confirmation: SubmissionConfirmation) => void;
+};
+
+/** 確認を持つ画面。 */
+function Screen({ onShown, state }: ScreenProps) {
+  const confirmation = useSubmissionConfirmation({ state, closes });
+
+  useEffect(() => onShown(confirmation));
+
+  return null;
+}
+
+/** 確認を開き、失敗が届いた描画で画面も替わったところまで進める。 */
+function renderMovedWithFailure() {
+  const view = renderHook(
+    ({ isMoved, state }: { isMoved: boolean; state: State }) => {
+      const confirmation = useSubmissionConfirmation({ state, closes });
+      const { close } = confirmation;
+
+      useLayoutEffect(() => {
+        if (isMoved) close(true);
+      }, [close, isMoved]);
+
+      return confirmation;
+    },
+    { initialProps: { isMoved: false, state: IDLE } },
+  );
+
+  act(() => view.result.current.open());
+  view.rerender({ isMoved: true, state: failure() });
+
+  return view;
+}
+
+/** 閉じ終えたことを知らせ、開き直したかを見る。 */
+function reopenOf(current: SubmissionConfirmation): boolean {
+  let isReopened = false;
+  act(() => {
+    isReopened = current.reopen();
+  });
+
+  return isReopened;
 }
 
 describe("useSubmissionConfirmation", () => {
@@ -118,6 +167,63 @@ describe("useSubmissionConfirmation", () => {
     rerender({ state: failure() });
 
     expect(result.current.isOpen).toBe(true);
+  });
+
+  it("失敗が届いた描画で画面も替わって閉じたら、頼まれたときに 1 回だけ開き直し、失敗を残す", () => {
+    const { result } = renderMovedWithFailure();
+    expect(result.current.isOpen).toBe(false);
+
+    expect(reopenOf(result.current)).toBe(true);
+    expect(result.current).toMatchObject({ isOpen: true, isResultDismissed: false });
+    expect(reopenOf(result.current)).toBe(false);
+
+    act(() => result.current.close(true));
+    expect(result.current.isResultDismissed).toBe(true);
+  });
+
+  it("画面が替わって閉じた後に、閉じる操作もしていれば、頼まれても開き直さない", () => {
+    const { result } = renderMovedWithFailure();
+
+    act(() => result.current.close());
+
+    expect(reopenOf(result.current)).toBe(false);
+    expect(result.current.isOpen).toBe(false);
+  });
+
+  it.each([
+    { situation: "読んだ失敗を閉じた後", isForced: false },
+    { situation: "読んだ失敗のまま画面を離れた後", isForced: true },
+  ])("$situationは、頼まれても開き直さない", ({ isForced }) => {
+    const { rerender, result } = renderConfirmation();
+
+    act(() => result.current.open());
+    rerender({ state: failure() });
+    act(() => result.current.close(isForced));
+
+    expect(reopenOf(result.current)).toBe(false);
+    expect(result.current.isOpen).toBe(false);
+  });
+
+  it("隠れている間に届いた失敗も、戻って読めば、次に画面を離れたときに下げる", () => {
+    const onShown = vi.fn<ScreenProps["onShown"]>();
+    const shown = () => onShown.mock.lastCall?.[0];
+    const at = (mode: "hidden" | "visible", state: State) =>
+      createElement(Activity, { mode }, createElement(Screen, { onShown, state }));
+    const failed = failure();
+    const { rerender } = render(at("visible", IDLE));
+
+    act(() => shown()?.open());
+    act(() => {
+      shown()?.close(true);
+      rerender(at("hidden", IDLE));
+    });
+    rerender(at("hidden", failed));
+    rerender(at("visible", failed));
+    expect(shown()).toMatchObject({ isOpen: true, isResultDismissed: false });
+
+    act(() => shown()?.close(true));
+
+    expect(shown()).toMatchObject({ isOpen: false, isResultDismissed: true });
   });
 
   it("欄の失敗では閉じ、閉じる操作でも下げず、開き直すと下げる", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ActionState } from "@/model/action-state";
 
@@ -22,6 +22,13 @@ export type SubmissionConfirmation = {
   readonly close: (isForced?: boolean) => void;
   /** 送ることを知らせる。送るたびに、送信より先に呼ぶ。 */
   readonly markSent: () => void;
+  /**
+   * 失敗が届いた描画で画面も替わり、読まれないまま閉じていれば、確認を開き直す。開き直したら真を返す。
+   *
+   * @remarks
+   * 画面が替わっても残る確認が、dialog が閉じ終えたときに呼びます。
+   */
+  readonly reopen: () => boolean;
 };
 
 /** {@link useSubmissionConfirmation} に渡す値。 */
@@ -77,6 +84,8 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
 }: SubmissionConfirmationOptions<TState>): SubmissionConfirmation {
   const [isOpen, setIsOpen] = useState(false);
   const isFailureReadRef = useRef(false);
+  const isLeavingRef = useRef(false);
+  const isReopenNeededRef = useRef(false);
   const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
   const isClosing = closes(result);
   const isAboutField =
@@ -90,8 +99,22 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
     setIsOpen(true);
   }
 
+  // 隠れた画面では下の effect が走らず、離れたときの印が残る。戻った画面が見える前に下ろす。
+  useLayoutEffect(() => {
+    isLeavingRef.current = false;
+  }, []);
+
   useEffect(() => {
-    if (isOpen && state.status === "error") isFailureReadRef.current = true;
+    if (!isOpen) {
+      isLeavingRef.current = false;
+      return;
+    }
+
+    if (state.status !== "error") return;
+
+    // 画面が替わって閉じる操作は layout effect から届くので、同じ描画で閉じていれば、ここでは印が立っている。
+    if (isLeavingRef.current) isReopenNeededRef.current = true;
+    else isFailureReadRef.current = true;
   }, [isOpen, state]);
 
   const open = useCallback(() => {
@@ -101,6 +124,8 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
 
   const close = useCallback(
     (isForced = false) => {
+      isLeavingRef.current = isForced;
+      if (!isForced) isReopenNeededRef.current = false;
       setIsOpen(false);
       if (isAboutField || keepsFailure) return;
       if (!isForced || isFailureReadRef.current) dismiss();
@@ -112,6 +137,15 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
     isFailureReadRef.current = false;
   }, []);
 
+  const reopen = useCallback(() => {
+    const isNeeded = isReopenNeededRef.current;
+
+    isReopenNeededRef.current = false;
+    if (isNeeded) setIsOpen(true);
+
+    return isNeeded;
+  }, []);
+
   return {
     isOpen,
     isResultNew: resultIsNew,
@@ -120,5 +154,6 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
     open,
     close,
     markSent,
+    reopen,
   };
 }
