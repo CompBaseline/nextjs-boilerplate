@@ -13,7 +13,7 @@ import {
 } from "../../form-state";
 
 /** 一覧から消えた便。 */
-export type DepartedShipment = {
+type DepartedShipment = {
   /** 便の購入者の識別子。 */
   readonly userId: string;
   /** 便に最後に届いた結果の件数。 */

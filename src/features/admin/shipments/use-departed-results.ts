@@ -5,7 +5,7 @@ import { useCallback, useReducer } from "react";
 import type { ShipmentState } from "./form-state";
 
 /** 便に最後に届いた発送の結果。 */
-export type LatestResult = {
+type LatestResult = {
   /** 便の購入者。 */
   readonly userId: string;
   readonly result: ShipmentState;
