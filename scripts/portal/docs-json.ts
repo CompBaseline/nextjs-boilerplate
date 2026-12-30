@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isMirror } from "../lib/mirror";
 
 import { META_KEY, portalManifestSchema } from "./portal-manifest";
+import type { SourceRepository } from "./source-repository";
 
 /** ルート直下の `*.md` をまとめる section id。 */
 const ROOT_MD_SECTION_ID = "overview";
@@ -234,10 +235,15 @@ const LANG_ORDER: Record<DocItem["lang"], number> = { en: 0, ja: 1, all: 2 };
  *
  * @param manifest - 読み込んだ manifest の値
  * @param discovered - `docs/` の走査結果
+ * @param repository - 元のファイルを開けるリポジトリ。分からなければ省く
  * @returns `docs.json` の中身と、記述漏れの警告
  * @throws manifest が形に合わないとき
  */
-export function buildDocsJson(manifest: unknown, discovered: DiscoveredDocs) {
+export function buildDocsJson(
+  manifest: unknown,
+  discovered: DiscoveredDocs,
+  repository?: SourceRepository,
+) {
   const parsed = portalManifestSchema.parse(manifest);
   const meta = metaSchema.parse(parsed[META_KEY] ?? {});
   const store = createSectionStore(meta.section_titles);
@@ -499,7 +505,13 @@ export function buildDocsJson(manifest: unknown, discovered: DiscoveredDocs) {
   }
 
   return {
-    docs: { title: meta.title, subtitle: meta.subtitle, groups, referenceLinks },
+    docs: {
+      title: meta.title,
+      subtitle: meta.subtitle,
+      groups,
+      referenceLinks,
+      ...(repository ? { repository } : {}),
+    },
     warnings: store.warnings,
   };
 }

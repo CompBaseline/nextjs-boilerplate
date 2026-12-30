@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { parseDocsJson } from "./docs-json";
+import { isDocument, parseDocsJson } from "./docs-json";
 
 const minimalDocs = {
   title: "Docs",
@@ -76,7 +76,21 @@ describe("parseDocsJson", () => {
     expect(() => parseDocsJson(invalid)).toThrow(z.ZodError);
   });
 
+  it("https でないリポジトリの URL を拒否する", () => {
+    const repository = { url: "javascript:alert(1)", ref: "HEAD" };
+
+    expect(() => parseDocsJson({ ...minimalDocs, repository })).toThrow(z.ZodError);
+  });
+
   it("groups を欠いた生成物を拒否する", () => {
     expect(() => parseDocsJson({ title: "Docs", subtitle: "x" })).toThrow(z.ZodError);
+  });
+});
+
+describe("isDocument", () => {
+  // ----- 正常系 -----
+  it("Markdown を指す項目だけを文書と見なす", () => {
+    expect(isDocument({ name: "ADR", path: "../adr/0001.md", lang: "en" })).toBe(true);
+    expect(isDocument({ name: "API", path: "../openapi/index.html", lang: "all" })).toBe(false);
   });
 });

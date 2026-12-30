@@ -447,6 +447,19 @@ describe("buildDocsJson", () => {
     expect(warnings[0]).toContain('meta.reference_links: section id "missing" は存在しません');
   });
 
+  it("元のファイルを開けるリポジトリを、ビューアーが読める形で載せる", () => {
+    const repository = { url: "https://github.com/owner/name", ref: "0123abc" };
+    const { docs } = buildDocsJson({}, empty, repository);
+
+    expect(parseDocsJson(docs).repository).toEqual(repository);
+  });
+
+  it("リポジトリが分からなければ、項目ごと省く", () => {
+    const { docs } = buildDocsJson({}, empty);
+
+    expect(docs).not.toHaveProperty("repository");
+  });
+
   it("項目を持たない section を指した常設リンクを飛ばす", () => {
     const { docs } = buildDocsJson({ meta: { reference_links: ["adr"] }, adr: [] }, empty);
 

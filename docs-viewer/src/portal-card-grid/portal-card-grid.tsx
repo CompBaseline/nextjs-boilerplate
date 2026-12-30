@@ -8,17 +8,7 @@ import {
 } from "@/components/design-system/display/card/card";
 import { ExternalLinkIcon } from "@/components/icon";
 
-import type { PortalItem } from "../docs-json/docs-json";
-
-/**
- * 項目のパスが Markdown ファイルを指すかを判定する。
- *
- * @param item - 表示する文書一覧の項目。
- * @returns パスが `.md` で終わる場合は `true`。
- */
-function isDocument(item: PortalItem): boolean {
-  return item.path.endsWith(".md");
-}
+import { isDocument, type PortalItem } from "../docs-json/docs-json";
 
 /**
  * カードの面全体を操作の当たり判定にする class。
