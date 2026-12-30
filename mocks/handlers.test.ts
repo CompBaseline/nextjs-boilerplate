@@ -1,7 +1,7 @@
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { getGoBoilerplateAPIMock } from "./api/endpoints.msw";
+import * as generated from "./api/endpoints.msw";
 import { handlers } from "./handlers";
 
 const ORIGIN = "https://api.test";
@@ -30,6 +30,12 @@ function indexOf(suffix: string): number {
 
   return index;
 }
+
+/** 応答本文を組み立てる関数を、生成物が持たない口の数。 */
+const BODILESS_COUNT = Object.keys(generated).filter(
+  (name) =>
+    name.endsWith("MockHandler") && !(name.replace(/MockHandler$/, "ResponseMock") in generated),
+).length;
 
 /** すべての口へ 1 回ずつ送る要求。 */
 const requests = handlers.map((handler) => {
@@ -62,9 +68,9 @@ describe("handlers", () => {
     // 呼ぶたび別インスタンスが返るので、突き合わせは口（method + path）で行う。
     const endpointOf = (handler: (typeof handlers)[number]) =>
       `${String(handler.info.method)} ${pathOf(handler)}`;
-    const generated = getGoBoilerplateAPIMock().map(endpointOf).sort();
+    const expected = generated.getGoBoilerplateAPIMock().map(endpointOf).sort();
 
-    expect(handlers.map(endpointOf).sort()).toEqual(generated);
+    expect(handlers.map(endpointOf).sort()).toEqual(expected);
   });
 
   describe("応答本文を持つ口", () => {
@@ -127,6 +133,7 @@ describe("handlers", () => {
       );
 
       expect(unexpected).toEqual([]);
+      expect(answers.filter(({ status }) => status === 204)).toHaveLength(BODILESS_COUNT);
     });
 
     it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {

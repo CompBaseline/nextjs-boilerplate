@@ -12,13 +12,9 @@ const registrationToken = /^Bearer test-registration:(eligible|unavailable):(adm
 
 function scenarioFor(request: Request | undefined) {
   const match = registrationToken.exec(request?.headers.get("authorization") ?? "");
-  const status = match?.[1];
-  const role = match?.[2];
-  const subject = match?.[3];
-  if ((status !== "eligible" && status !== "unavailable") || subject === undefined) {
-    return null;
-  }
-  return { status, role, subject } as const;
+  if (match === null) return null;
+  const [, status, role, subject] = match;
+  return { status: status === "eligible" ? "eligible" : "unavailable", role, subject } as const;
 }
 
 export const registrationPatches: ReferencePatches = new Map([

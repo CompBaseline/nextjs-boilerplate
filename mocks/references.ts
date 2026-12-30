@@ -214,22 +214,24 @@ function alignProductRanking(response: unknown): unknown {
 /** 適用したクーポンの識別子。購入をまたいで同じクーポンを指してよいので 1 つで足りる。 */
 const APPLIED_COUPON_ID = "0195f0c2-0000-7000-8000-0000000000c1";
 
+/** クーポンの額面と範囲、それによる値引き額の求め方。 */
+type CouponPattern = {
+  readonly discount: Record<string, unknown>;
+  readonly scopeKind: "all" | "category";
+  readonly discountOf: (subtotal: number) => number;
+};
+
 /**
- * 購入に適用したクーポンと、それによる値引き額の組。
+ * 値引きの立つクーポンと、それによる値引き額の組。
  *
  * @remarks
  * 契約は「値引きが立っていること」と「クーポンが入っていること」が常に一致し、値引きは小計を
- * 超えないと言っています。生成器は 2 つを別々に引くため、組をこの表から購入ごとに 1 つ選びます。
+ * 超えないと言っています。生成器は 2 つを別々に引くため、組をこの表から選びます。
  *
  * 小計は $10 以上で生成されます（`orval.config.ts`）。定額と上限付きの定率は、その下限でも
  * 成り立つ額を表に持ち、上限の無い定率だけ小計から求めます。
  */
-const COUPON_PATTERNS: readonly {
-  readonly discount: Record<string, unknown> | null;
-  readonly scopeKind: "all" | "category";
-  readonly discountOf: (subtotal: number) => number;
-}[] = [
-  { discount: null, scopeKind: "all", discountOf: () => 0 },
+const COUPON_PATTERNS: readonly CouponPattern[] = [
   {
     discount: { kind: "flat", value: "5.00", maxAmount: null },
     scopeKind: "all",
@@ -260,14 +262,15 @@ function alignCoupon(
   record: Record<string, unknown>,
   draw: DrawFromEndpoint,
 ): Record<string, unknown> {
-  const pattern = pick(COUPON_PATTERNS, record["code"]);
+  // クーポンを使わない購入も混ぜる。
+  const pattern = pick([null, ...COUPON_PATTERNS], record["code"]);
   const subtotal = record["subtotalAmount"];
 
   if (typeof subtotal !== "number") {
     throw new TypeError("購入の応答が小計を持ちません");
   }
 
-  if (pattern.discount === null) {
+  if (pattern === null) {
     return { discountAmount: 0, appliedCoupon: null };
   }
 
@@ -391,13 +394,12 @@ function alignCartCoupons(response: unknown, draw: DrawFromEndpoint): unknown {
   const record = recordOf(response, "使えるクーポン");
   const { subtotalAmount } = alignCart(draw("getGetCartsMeResponseMock", CART_PATH));
 
-  const patterns = COUPON_PATTERNS.filter((pattern) => pattern.discount !== null);
   const categories = entriesOf(draw("getGetProductCategoriesResponseMock", CATEGORIES_PATH));
 
   return {
     ...record,
     coupons: arrayOf(record, "coupons", "使えるクーポン").flatMap((entry, index) => {
-      const pattern = patterns[index];
+      const pattern = COUPON_PATTERNS[index];
 
       if (pattern === undefined) return [];
 

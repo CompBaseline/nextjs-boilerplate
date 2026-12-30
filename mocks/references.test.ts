@@ -347,15 +347,27 @@ describe("REFERENCE_PATCHES", () => {
 
   it("購入一覧は行ごとにステータスと代表商品名を揃える", () => {
     const patched = patchOf("getGetPurchasesResponseMock")(
-      { items: [purchase("c1"), purchase("c2")], nextCursor: null },
+      {
+        items: [
+          { code: "c1", status: { id: "s0" } },
+          { code: "c2", status: { id: "s1" } },
+        ],
+        nextCursor: null,
+      },
       draw,
-    ) as { items: readonly { status: { code: number }; firstItemName: string }[] };
+    );
 
-    expect(patched.items.length).toBeGreaterThan(0);
-    for (const entry of patched.items) {
-      expect(PURCHASE_STATUSES.map((status) => status.code)).toContain(entry.status.code);
-      expect(entry.firstItemName.length).toBeGreaterThan(0);
-    }
+    expect(patched).toEqual({
+      items: [
+        {
+          code: "c1",
+          status: PURCHASE_STATUSES[1],
+          firstItemName: "ランニングシューズ 軽量クッション",
+        },
+        { code: "c2", status: PURCHASE_STATUSES[2], firstItemName: "文庫本カバー 帆布" },
+      ],
+      nextCursor: null,
+    });
   });
 
   it("ステータス別の内訳は同じステータスを 2 度出さない", () => {

@@ -1,8 +1,8 @@
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
 import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
-import { passThroughOrigin } from "../vitest.setup.msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { passThroughOrigin, watchFetch } from "../vitest.setup.msw";
 
 import { mockServer } from "./node";
 import { startMockApi } from "./serve";
@@ -24,7 +24,7 @@ async function serve(): Promise<string> {
   return origin;
 }
 
-/** `fetch` では作れない要求を、行のまま送る。閉じられるまでに届いた応答の全部を返す。 */
+/** `fetch` では作れない要求を、行のまま送り、応答の全部を返す。終わる前に切れたら落とす。 */
 function sendRaw(origin: string, lines: readonly string[]): Promise<string> {
   const head = [...lines, "Host: localhost", "Connection: close", "", ""].join("\r\n");
 
@@ -35,15 +35,18 @@ function sendRaw(origin: string, lines: readonly string[]): Promise<string> {
 
     let answer = "";
 
+    socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
-      answer += chunk.toString();
+      answer += chunk;
     });
     socket.once("end", () => resolve(answer));
     socket.once("error", reject);
+    socket.once("close", () => reject(new Error("応答が終わる前に切れました")));
   });
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   server?.close();
   server = undefined;
 });
@@ -85,10 +88,17 @@ describe("startMockApi", () => {
       ),
     );
 
-    const response = await fetch(`${await serve()}/probe`, { method: "HEAD" });
+    const origin = await serve();
+    const calls = watchFetch();
+    const response = await fetch(`${origin}/probe`, { method: "HEAD" });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-answered")).toBe("1");
+
+    const relayed = calls.mock.calls.find(([url]) => String(url).startsWith("http://localhost:"));
+
+    expect(relayed?.[1]).toMatchObject({ method: "HEAD", body: undefined });
+    expect(relayed?.[1]).not.toHaveProperty("duplex");
   });
 
   it("渡された宛先だけで待ち受ける", async () => {
@@ -139,8 +149,13 @@ describe("startMockApi", () => {
       }),
     );
 
-    await sendRaw(await serve(), ["GET /probe HTTP/1.1", "X-Probe: 1", "Set-Cookie: a=1"]);
+    const answer = await sendRaw(await serve(), [
+      "GET /probe HTTP/1.1",
+      "X-Probe: 1",
+      "Set-Cookie: a=1",
+    ]);
 
+    expect(answer).toMatch(/^HTTP\/1\.1 200 /);
     expect(received).toEqual(["1", null]);
   });
 
@@ -162,5 +177,6 @@ describe("startMockApi", () => {
     const answer = await sendRaw(await serve(), ["GET http://elsewhere.invalid/probe HTTP/1.1"]);
 
     expect(answer).toMatch(/^HTTP\/1\.1 502 /);
+    expect(answer).toMatch(/\r\n\r\n[\s\S]*TypeError/);
   });
 });
