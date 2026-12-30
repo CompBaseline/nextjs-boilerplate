@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 
 import { SearchFieldClient } from "@/components/design-system/form/search-field-client/search-field-client";
 import { SEARCH_FIELD_COMMIT } from "@/components/design-system/form/search-field-client/search-field-client.definition";
 
-import { type AdminProductListConditions, toConditionHref } from "../../query";
+import { type AdminProductListConditions, FILTER_KEY, toConditionHref } from "../../query";
 
 /** `AdminProductKeywordField` の props。 */
 export type AdminProductKeywordFieldProps = {
@@ -25,8 +25,8 @@ export type AdminProductKeywordFieldProps = {
  * URL が持ちます。
  *
  * **URL の変化を「自分が送ったもの」と「外から来たもの」で区別します。** 外から来た変化
- * （chip の解除、戻る操作）でだけ下書きを揃えます。送った覚えは、次に URL が変わるまで持ちます。
- * いま効いている語を送っても URL は変わらないので、覚えません。
+ * （chip の解除、戻る操作）でだけ下書きを揃えます。送った覚えは、次に URL が変わるか、待ち終わるか、
+ * 戻る・進むで別の語へ移るまで持ちます。移った先の語が送った語と同じでも、応答ではないので揃えます。
  *
  * **空のまま押せるのは、いま検索語が効いているときだけです。**
  *
@@ -36,23 +36,42 @@ export type AdminProductKeywordFieldProps = {
  */
 export function AdminProductKeywordField({ conditions }: AdminProductKeywordFieldProps) {
   const router = useRouter();
-  const [draft, setDraft] = useState(conditions.keyword);
-  const [seen, setSeen] = useState(conditions.keyword);
-  const [sent, setSent] = useState<string | null>(null);
+  const { keyword: appliedKeyword } = conditions;
+  const appliedHref = toConditionHref(conditions);
+  const [pending, startTransition] = useTransition();
+  const [draft, setDraft] = useState(appliedKeyword);
+  const [seen, setSeen] = useState({ href: appliedHref, keyword: appliedKeyword });
+  const [sentHref, setSentHref] = useState<string | null>(null);
 
-  if (seen !== conditions.keyword) {
-    setSeen(conditions.keyword);
-    setSent(null);
+  if (seen.href !== appliedHref) {
+    setSeen({ href: appliedHref, keyword: appliedKeyword });
+    setSentHref(null);
 
-    if (sent !== conditions.keyword) setDraft(conditions.keyword);
+    if (seen.keyword !== appliedKeyword && sentHref !== appliedHref) setDraft(appliedKeyword);
+  } else if (!pending && sentHref !== null) {
+    setSentHref(null);
   }
+
+  useEffect(() => {
+    /** 戻る・進むで別の語へ移ったら、送った覚えを捨てる。 */
+    const forgetSent = () => {
+      const keyword = new URLSearchParams(window.location.search).get(FILTER_KEY.KEYWORD) ?? "";
+
+      if (keyword.trim() !== appliedKeyword) setSentHref(null);
+    };
+
+    // ルーターが復元した一覧を描く前に捨てる。
+    window.addEventListener("popstate", forgetSent, { capture: true });
+
+    return () => window.removeEventListener("popstate", forgetSent, { capture: true });
+  }, [appliedKeyword]);
 
   const search = useCallback(
     (value: string) => {
-      const keyword = value.trim();
+      const href = toConditionHref({ ...conditions, keyword: value.trim() });
 
-      setSent(keyword === conditions.keyword ? null : keyword);
-      router.push(toConditionHref({ ...conditions, keyword }));
+      setSentHref(href);
+      startTransition(() => router.push(href));
     },
     [conditions, router],
   );
@@ -65,7 +84,7 @@ export function AdminProductKeywordField({ conditions }: AdminProductKeywordFiel
       onSearch={search}
       onValueChange={setDraft}
       placeholder="商品名・説明で探す"
-      submitDisabled={draft.trim() === "" && conditions.keyword === ""}
+      submitDisabled={draft.trim() === "" && appliedKeyword === ""}
       value={draft}
     />
   );
