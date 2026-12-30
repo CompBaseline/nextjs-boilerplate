@@ -122,3 +122,89 @@ export function conflictedPaths(diffOutput: string): readonly string[] {
     .map((line) => line.trim())
     .filter((line) => line !== "");
 }
+
+/** 走らせたコマンドの終わり方。 */
+export type CommandOutcome = {
+  /** 正常に終わったか。 */
+  readonly succeeded: boolean;
+  /** 標準出力。 */
+  readonly stdout: string;
+  /** 標準エラー。起動できなかったか上限時間を超えたときは、その理由。 */
+  readonly stderr: string;
+};
+
+/** PR のベースを引いた結果。 */
+export type PullRequestBase =
+  | { readonly kind: "found"; readonly base: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "unknown"; readonly reason: string };
+
+/** PR が無いときに `gh pr view` が出す文の始まり。 */
+const NO_PULL_REQUEST = "no pull requests found";
+
+/**
+ * `gh pr view --json baseRefName` の終わり方から、PR のベースを読む。
+ *
+ * @remarks
+ * `gh` は PR が無いときも、認証や通信の失敗でも、同じ終了コードで終わります。見分けられるのは文だけです。
+ * 知らない文は「PR が無い」と読みません。PR のベースと違うラインを取り込むよりも、止まるほうを採ります。
+ *
+ * @param outcome - `gh` の終わり方
+ * @returns PR のベース、PR が無いこと、または確かめられなかった理由
+ */
+export function readPullRequestBase(outcome: CommandOutcome): PullRequestBase {
+  const base = outcome.stdout.trim();
+  const reason = outcome.stderr.trim();
+
+  if (outcome.succeeded) {
+    return base === ""
+      ? { kind: "unknown", reason: "gh が空の答えを返しました" }
+      : { kind: "found", base };
+  }
+
+  return reason.startsWith(NO_PULL_REQUEST) ? { kind: "none" } : { kind: "unknown", reason };
+}
+
+/** マージの終わり方。 */
+export type MergeEnd = {
+  /** 終了コード。 */
+  readonly exitCode: 0 | 1 | 2;
+  /** 終わり方を言う 1 行。 */
+  readonly reason: string;
+};
+
+/**
+ * マージの後の状態から、終わり方を決める。
+ *
+ * @param state - `git merge` が正常に終わったか、未解決のパス（調べられなければ null）、マージの途中のままか
+ * @returns 終了コードと、終わり方を言う 1 行
+ */
+export function judgeMergeEnd(state: {
+  readonly succeeded: boolean;
+  readonly conflicted: readonly string[] | null;
+  readonly inProgress: boolean;
+}): MergeEnd {
+  const { succeeded, conflicted, inProgress } = state;
+
+  if (conflicted === null) {
+    return { exitCode: 2, reason: "未解決のパスを調べられませんでした" };
+  }
+
+  if (conflicted.length > 0) {
+    return {
+      exitCode: 1,
+      reason: `衝突（未解決のパスが ${conflicted.length} 件。作業ツリーは MERGING のまま）`,
+    };
+  }
+
+  if (succeeded && !inProgress) {
+    return { exitCode: 0, reason: "取り込みました" };
+  }
+
+  return {
+    exitCode: 2,
+    reason: `衝突ではない理由で、マージが終わりませんでした（${
+      inProgress ? "作業ツリーは MERGING のまま" : "マージの途中ではない"
+    }）`,
+  };
+}

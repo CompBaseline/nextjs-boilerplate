@@ -6,15 +6,18 @@
 //
 // ベースの解き方・rebase しないこと・拒む状態・終わり方は [README](README.md) が持つ。
 // ベースの判定は [base-branch](../base-branch/README.md) と共有する。
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 import { selectLatestReleaseLine } from "../base-branch/resolve.js";
 import { errorMessage } from "../lib/error-message.js";
 import {
   baseOverride,
+  type CommandOutcome,
   conflictedPaths,
   invalidArguments,
   isDryRun,
+  judgeMergeEnd,
+  readPullRequestBase,
   refuseDirtyTree,
   refuseProtectedBranch,
 } from "./resolve.js";
@@ -53,13 +56,11 @@ function main(argv: readonly string[]): void {
   console.error(`ベース: ${base}`);
 
   if (isDryRun(argv)) {
-    console.error("--dry-run のため取り込みは行いません");
-
-    return;
+    finish("--dry-run のため、取り込みは行いません", 0);
   }
 
   git(["fetch", REMOTE, base]);
-  reportMerge(base, mergeInto(`${REMOTE}/${base}`));
+  merge(`${REMOTE}/${base}`);
 }
 
 /**
@@ -71,54 +72,49 @@ function main(argv: readonly string[]): void {
  * @returns 取り込むベースのブランチ名
  */
 function resolveBase(): string {
-  const fromPullRequest = tryCommand("gh", [
-    "pr",
-    "view",
-    "--json",
-    "baseRefName",
-    "-q",
-    ".baseRefName",
-  ]);
+  const found = readPullRequestBase(
+    attempt("gh", ["pr", "view", "--json", "baseRefName", "-q", ".baseRefName"]),
+  );
 
-  if (fromPullRequest !== null && fromPullRequest.trim() !== "") {
-    return fromPullRequest.trim();
+  if (found.kind === "found") {
+    return found.base;
   }
+
+  if (found.kind === "unknown") {
+    fail(
+      `PR の有無を確かめられません: ${found.reason}\n   取り込むベースが分かっていれば、BASE=<線> を渡してください`,
+    );
+  }
+
+  console.error("このブランチの PR が無いので、最新のリリースラインを取り込みます");
 
   return selectLatestReleaseLine(git(["ls-remote", "--heads", REMOTE, RELEASE_REFS]));
 }
 
 /**
- * マージを試み、衝突が残ったかを返す。
+ * マージを試み、終わり方を決めて報告する。
+ *
+ * @remarks
+ * 上限時間を付けません。マージの後の hook が、基準画像を取りに行くことがあります。
  *
  * @param ref - 取り込む参照
- * @returns 衝突が残ったら true
  */
-function mergeInto(ref: string): boolean {
-  return tryCommand("git", ["merge", "--no-edit", ref]) === null;
-}
+function merge(ref: string): void {
+  // stdout はパスだけに空けてあるので、git の出力は両方とも stderr へ流す。
+  const { status } = spawnSync("git", ["merge", "--no-edit", ref], { stdio: ["ignore", 2, 2] });
+  const unmerged = attempt("git", ["diff", "--name-only", "--diff-filter=U"]);
+  const conflicted = unmerged.succeeded ? conflictedPaths(unmerged.stdout) : null;
+  const end = judgeMergeEnd({
+    succeeded: status === 0,
+    conflicted,
+    inProgress: attempt("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).succeeded,
+  });
 
-/**
- * マージの結果を報告する。衝突が残っていれば終了コード 1。
- *
- * @param base - 取り込んだベース
- * @param conflicted - 衝突が残ったか
- */
-function reportMerge(base: string, conflicted: boolean): void {
-  if (!conflicted) {
-    console.error(`✅ ${base} を取り込みました`);
-
-    return;
-  }
-
-  const paths = conflictedPaths(git(["diff", "--name-only", "--diff-filter=U"]));
-
-  console.error(`⚠️ 未解決のパスが ${paths.length} 件あります（作業ツリーは MERGING のままです）`);
-
-  for (const path of paths) {
+  for (const path of conflicted ?? []) {
     console.log(path);
   }
 
-  process.exit(1);
+  finish(end.reason, end.exitCode);
 }
 
 /**
@@ -137,36 +133,44 @@ function git(args: readonly string[]): string {
 }
 
 /**
- * 失敗を例外にせず null で返す実行。
- *
- * @remarks
- * `gh pr view` は PR が無いときに、`git merge` は衝突したときに、どちらも異常ではない理由で
- * 非ゼロで終わります。ここで例外にすると、その 2 つが本当の失敗と区別できません。
+ * コマンドを走らせ、失敗も例外にせず、終わり方として返す。
  *
  * @param command - 実行するコマンド
  * @param args - コマンドへ渡す引数
- * @returns 標準出力。失敗したときは null
+ * @returns 終わり方
  */
-function tryCommand(command: string, args: readonly string[]): string | null {
-  try {
-    return execFileSync(command, args, {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: TIMEOUT_MS,
-    });
-  } catch {
-    return null;
-  }
+function attempt(command: string, args: readonly string[]): CommandOutcome {
+  const { status, stdout, stderr, error } = spawnSync(command, args, {
+    encoding: "utf8",
+    timeout: TIMEOUT_MS,
+  });
+
+  return {
+    succeeded: status === 0,
+    stdout: stdout ?? "",
+    stderr: error === undefined ? stderr : error.message,
+  };
 }
 
 /**
- * 失敗を出して終了コード 1 で終える。
+ * 終わり方の 1 行を出して終える。
  *
- * @param message - 出す文言
+ * @param reason - 終わり方
+ * @param exitCode - 終了コード
+ */
+function finish(reason: string, exitCode: number): never {
+  console.error(`終了理由: ${reason}`);
+  process.exit(exitCode);
+}
+
+/**
+ * 取り込みを始める前に止める。
+ *
+ * @param message - 止めた理由
  */
 function fail(message: string): never {
   console.error(`❌ ${message}`);
-  process.exit(1);
+  finish("取り込む前に止まりました", 1);
 }
 
 /* istanbul ignore next -- CLI entry。起動経路は make base-merge が実地で通す。 */
