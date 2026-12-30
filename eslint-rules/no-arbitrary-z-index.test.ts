@@ -35,6 +35,16 @@ describe("noArbitraryZIndex", () => {
     });
   });
 
+  it("閉じない括弧や引用符が長く続く文字列を、最後まで読んで通す", () => {
+    ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
+      valid: [":z-[", ":z-(", ":[z-index:", "'a\"b"].map((part) => ({
+        name: part,
+        code: `const a = ${JSON.stringify(part.repeat(50_000))};`,
+      })),
+      invalid: [],
+    });
+  });
+
   // ----- 異常系 -----
   it("任意値で書いた段を挙げる", () => {
     ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
