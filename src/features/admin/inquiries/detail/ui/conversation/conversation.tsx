@@ -24,8 +24,8 @@ import { idleActionState } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
+import { submissionFailureTitle } from "@/model/submission-title";
 
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
 import { toFeedConnectionStatus } from "../../../connection-status";
 import { REPLY_BODY_FIELD } from "../../../form-names";
 import type { AdminInquiryReplyAction } from "../../../form-state";
@@ -126,7 +126,7 @@ export function AdminInquiryConversation({
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
+          title={submissionFailureTitle(outcomeOpen, FAILURE_TITLE)}
           variant="destructive"
         />
       ) : null}

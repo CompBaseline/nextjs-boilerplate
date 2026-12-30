@@ -6,6 +6,7 @@ import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRODUCT_LIST_MAX_ITEMS } from "@/adapters/client/api/products";
+import { restartOnNextRender } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
@@ -49,6 +50,29 @@ class IntersectionObserverStub {
 
   takeRecords() {
     return [];
+  }
+}
+
+/** 目印が見えたままの状態。見張り始めたときの 1 回しか知らせない。 */
+class AlwaysVisibleObserverStub {
+  private isWatching = false;
+  private readonly callback: IntersectionCallback;
+
+  constructor(callback: IntersectionCallback) {
+    this.callback = callback;
+  }
+
+  observe() {
+    this.isWatching = true;
+    queueMicrotask(() => {
+      if (this.isWatching) {
+        act(() => this.callback([{ isIntersecting: true }]));
+      }
+    });
+  }
+
+  disconnect() {
+    this.isWatching = false;
   }
 }
 
@@ -237,6 +261,22 @@ describe("useInfiniteProducts", () => {
     expect(window.history.state).toEqual(routerState);
   });
 
+  it("隠れている間に開き直すよう求められたら、戻ってきても、捨てられる件数を URL へ書かない", async () => {
+    fetchProductListPage.mockResolvedValue(pageOf(["スタンドライト"], "cursor-2"));
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+    await waitFor(() => expect(loadedCountInUrl()).toBe("2"));
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    window.history.replaceState(null, "", "/products");
+    restartOnNextRender("/products");
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+
+    expect(screen.getByText("スタンドライト")).toBeVisible();
+    expect(loadedCountInUrl()).toBeNull();
+  });
+
   it("開いただけでは URL も履歴の件数も変えない", () => {
     const entries = window.history.length;
 
@@ -292,6 +332,36 @@ describe("useInfiniteProducts", () => {
     await screen.findByText("exhausted");
 
     seeSentinel(true);
+
+    expect(fetchProductListPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("1 回読んだ後も終わりが見えたままなら続けて読み、続きが無くなれば止まる", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchProductListPage
+      .mockResolvedValueOnce(pageOf(["スタンドライト"], "cursor-2"))
+      .mockResolvedValueOnce(pageOf([], "cursor-3"))
+      .mockResolvedValueOnce(pageOf(["フロアライト"], null));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+
+    expect(await screen.findByText("exhausted")).toBeVisible();
+    await act(async () => {});
+
+    expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "折りたたみ椅子",
+      "スタンドライト",
+      "フロアライト",
+    ]);
+    expect(fetchProductListPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("終わりが見えたまま失敗したら、読み直されるまで繰り返さない", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchProductListPage.mockRejectedValue(new Error("取得できません"));
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+
+    expect(await screen.findByText("failed")).toBeVisible();
+    await act(async () => {});
 
     expect(fetchProductListPage).toHaveBeenCalledTimes(1);
   });
@@ -387,6 +457,53 @@ describe("useInfiniteProducts", () => {
 
     expect(await screen.findByText("本棚")).toBeVisible();
     expect(fetchProductListPage.mock.calls.at(-1)?.[0].get(CURSOR_KEY)).toBe("cursor-2");
+  });
+
+  it("取得中に隠れた画面へすぐ戻ると、打ち切った結果を待たずに続きを読み直し、打ち切った分を失敗にしない", async () => {
+    const aborted = deferredPage();
+    const resumed = deferredPage();
+
+    fetchProductListPage.mockReturnValueOnce(aborted.promise);
+    fetchProductListPage.mockReturnValueOnce(resumed.promise);
+    const probe = <Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />;
+    const view = render(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+
+    view.rerender(<Activity mode="hidden">{probe}</Activity>);
+    expect(signalOfLastFetch().aborted).toBe(true);
+    view.rerender(<Activity mode="visible">{probe}</Activity>);
+    seeSentinel(true);
+    await act(async () => aborted.reject(new Error("打ち切りました")));
+    expect(screen.getByText("loading")).toBeVisible();
+
+    await act(async () => resumed.resolve(pageOf(["本棚"])));
+    expect(screen.getByText("本棚")).toBeVisible();
+    expect(screen.getByText("exhausted")).toBeVisible();
+  });
+
+  it("失敗の後、末尾の通知と読み直しが重なっても、後から始めた方だけを継ぎ足す", async () => {
+    const earlier = deferredPage();
+    const later = deferredPage();
+    fetchProductListPage.mockRejectedValueOnce(new Error("取得できません"));
+    fetchProductListPage.mockReturnValueOnce(earlier.promise);
+    fetchProductListPage.mockReturnValueOnce(later.promise);
+    render(<Probe initial={pageOf(["折りたたみ椅子"], "cursor-1")} />);
+    seeSentinel(true);
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+
+    await act(async () => {
+      observers.at(-1)?.callback([{ isIntersecting: true }]);
+      retry.click();
+    });
+    expect(fetchProductListPage).toHaveBeenCalledTimes(3);
+    await act(async () => later.resolve(pageOf(["本棚"])));
+    await act(async () => earlier.resolve(pageOf(["スタンドライト"], "cursor-2")));
+
+    expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "折りたたみ椅子",
+      "本棚",
+    ]);
+    expect(screen.getByText("exhausted")).toBeVisible();
   });
 
   it("複数選んだ分類を、続きの取得へ同じキーの繰り返しで引き継ぐ", async () => {

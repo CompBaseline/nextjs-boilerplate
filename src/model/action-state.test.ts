@@ -8,6 +8,7 @@ import {
   failedActionState,
   idleActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "./action-state";
 
 describe("idleActionState", () => {
@@ -101,6 +102,15 @@ describe("actionStateFromError", () => {
     });
   });
 
+  it("文言を渡したら、分類はそのままに、その文言を載せる", () => {
+    expect(actionStateFromError(createAppError(ErrorKind.CONFLICT), "確かめてください")).toEqual({
+      status: "error",
+      formError: "確かめてください",
+      fieldErrors: undefined,
+      kind: ErrorKind.CONFLICT,
+    });
+  });
+
   // ----- 異常系 -----
   it("分類の付いていないエラーは internal の文言にする", () => {
     expect(actionStateFromError(new Error("boom"))).toEqual({
@@ -117,4 +127,23 @@ describe("actionStateFromError", () => {
       formError: "問題が発生しました。時間をおいて再試行してください。",
     });
   });
+});
+
+describe("withoutFailureKind", () => {
+  it("失敗から分類だけを外し、文言と項目の誤りを残す", () => {
+    const failed = failedActionState({
+      formError: "失敗しました",
+      fieldErrors: { name: ["空です"] },
+      kind: ErrorKind.UNAVAILABLE,
+    });
+
+    expect(withoutFailureKind(failed)).toEqual({ ...failed, kind: undefined });
+  });
+
+  it.each([idleActionState(), succeededActionState("値")])(
+    "失敗でない $status はそのまま返す",
+    (state) => {
+      expect(withoutFailureKind(state)).toBe(state);
+    },
+  );
 });

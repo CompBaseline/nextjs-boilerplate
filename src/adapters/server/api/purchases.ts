@@ -28,7 +28,7 @@ import {
 } from "../../gen/api/endpoints.zod";
 import { getPurchasesDetailPathPurchaseCodeMax } from "../../gen/api/limits";
 import type { PurchasesPostRequest } from "../../gen/api/model";
-import { IDEMPOTENCY_KEY_HEADER } from "../http/request";
+import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import { getUserScopedClient, getViewerWriteClient } from "../http/user-scoped-client";
 import type { RecordedSend } from "../submission-record/submission-record";
 import { toCouponDiscount } from "./coupon-discount";
@@ -316,17 +316,20 @@ export async function createPurchase(
  * @param purchaseCode - 対象の購入コード
  * @param action - 契約の URL に載せる遷移操作名
  * @param schema - 応答を検証する契約のスキーマ
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
 async function transition<T>(
   viewer: ScreenViewer,
   purchaseCode: string,
   action: string,
   schema: ZodType<T>,
+  onAttempt?: AttemptObserver,
 ): Promise<void> {
   await getViewerWriteClient().request({
     path: `${PURCHASES_PATH}/${encodeURIComponent(purchaseCode)}/${action}`,
     method: "PATCH",
     viewer,
+    onAttempt,
     schema,
   });
 }
@@ -441,9 +444,14 @@ export async function getInProgressPurchasesOfProduct(
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function deliverPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "deliver", PatchPurchasesDeliverResponse);
+export async function deliverPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "deliver", PatchPurchasesDeliverResponse, onAttempt);
 }
 
 /**
@@ -451,7 +459,12 @@ export async function deliverPurchase(viewer: ScreenViewer, purchaseCode: string
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function shipPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "ship", PatchPurchasesShipResponse);
+export async function shipPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "ship", PatchPurchasesShipResponse, onAttempt);
 }

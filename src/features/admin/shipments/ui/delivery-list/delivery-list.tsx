@@ -12,13 +12,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
+import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { DeliveryAction, DeliveryState } from "../../form-state";
+import { usePurchaseSubmission } from "../../use-purchase-submission";
 
 /** `DeliveryListCard` の props。 */
 export type DeliveryListCardProps = {
@@ -65,10 +68,14 @@ function DeliverSubmit() {
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardProps) {
-  const [state, formAction] = useActionState<DeliveryState, FormData>(
+  const viewer = useViewerValue();
+  const [state, dispatch, pending] = useActionState<DeliveryState, FormData>(
     deliverAction,
     idleActionState(),
   );
+  const [formAction] = usePurchaseSubmission(dispatch, pending);
+  const isOutcomeOpen =
+    state.purchaseCode !== undefined && hasOpenSubmission(state, viewer, state.purchaseCode);
 
   return (
     <Card>
@@ -115,7 +122,7 @@ export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardP
         {state.status === "error" && state.formError !== null ? (
           <FormFeedback
             description={state.formError}
-            title="配達済みにできませんでした"
+            title={submissionFailureTitle(isOutcomeOpen, "配達済みにできませんでした")}
             variant="destructive"
           />
         ) : null}

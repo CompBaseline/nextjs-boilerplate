@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 
 import { FILTER_KEY } from "../../../facade/list-url/list-url";
+import { ProductFilterDraftProvider } from "../../filter-draft";
 import { ProductSortSelect } from "./sort-select";
 
 const meta = {
@@ -22,8 +23,10 @@ const meta = {
       { value: "", label: "新着順" },
       { value: "publishedAt", label: "古い順" },
     ],
-    selection: {},
   },
+  decorators: [
+    (Story) => <ProductFilterDraftProvider selection={{}}>{Story()}</ProductFilterDraftProvider>,
+  ],
 } satisfies Meta<typeof ProductSortSelect>;
 
 export default meta;
@@ -34,5 +37,11 @@ export const Default: Story = {};
 
 /** 既定以外を選んだ状態。 */
 export const Oldest: Story = {
-  args: { selection: { [FILTER_KEY.SORT]: "publishedAt" } },
+  decorators: [
+    (Story) => (
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.SORT]: "publishedAt" }}>
+        {Story()}
+      </ProductFilterDraftProvider>
+    ),
+  ],
 };

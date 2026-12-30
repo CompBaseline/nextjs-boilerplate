@@ -110,15 +110,15 @@
 
 /* 余白は後続 block 自身にだけ付け、streaming append で既存 block を再スタイルしない。 */
 .typeset
-  :where(p, ul, ol, blockquote, pre, figure, table, hr, h1, h2, h3, h4, h5, h6)
-  + :where(p, ul, ol, blockquote, pre, figure, table, hr):not(.not-typeset):not(.not-typeset *):not(
-    [data-not-typeset]
-  ):not([data-not-typeset] *) {
+  :where(p, ul, ol, blockquote, pre, figure, table, hr, .typeset-scroll, h1, h2, h3, h4, h5, h6)
+  + :where(p, ul, ol, blockquote, pre, figure, table, hr, .typeset-scroll):not(.not-typeset):not(
+    .not-typeset *
+  ):not([data-not-typeset]):not([data-not-typeset] *) {
   margin-block-start: var(--typeset-flow);
 }
 
 .typeset
-  :where(p, ul, ol, blockquote, pre, figure, table, hr, h1, h2, h3, h4, h5, h6)
+  :where(p, ul, ol, blockquote, pre, figure, table, hr, .typeset-scroll, h1, h2, h3, h4, h5, h6)
   + :where(h1, h2, h3, h4, h5, h6):not(.not-typeset):not(.not-typeset *):not(
     [data-not-typeset]
   ):not([data-not-typeset] *) {

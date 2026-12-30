@@ -1,5 +1,6 @@
 import { getSessionResolver } from "@/adapters/server/auth/resolver";
 import {
+  assertAuthorizationAllowed,
   browserAttemptContext,
   matchesLocalAuthOrigin,
   ownedSignInEnabled,
@@ -7,7 +8,11 @@ import {
   storeTransaction,
 } from "@/adapters/server/auth/session";
 import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
-import { beginBrowserAttempt, currentSessionBinding } from "@/adapters/server/auth/sign-in-attempt";
+import {
+  advanceSessionBinding,
+  beginBrowserAttempt,
+  currentSessionBinding,
+} from "@/adapters/server/auth/sign-in-attempt";
 import { redirectToPath } from "@/adapters/server/http/path-redirect";
 import { notSavedLoginPath, unavailableLoginPath } from "@/features/auth/facade/login-notice";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -64,6 +69,7 @@ export async function GET(request: Request): Promise<Response> {
 
     if (binding !== undefined && !currentSessionBinding(binding, "federation"))
       return redirectToPath(login, 302);
+    assertAuthorizationAllowed(authorizationUrl);
     await storeTransaction({
       ...transaction,
       hasReturnUrl: suppliedReturnUrl !== null,
@@ -72,13 +78,15 @@ export async function GET(request: Request): Promise<Response> {
 
     return Response.redirect(authorizationUrl, 302);
   } catch (cause) {
+    // 試行を途中の段階に残すと、ログイン画面が入力を出さず、やり直せない。
+    if (binding !== undefined) advanceSessionBinding(binding, "federation", "idle");
     if (cause instanceof CookieTooLargeError) {
       reportQuietly(() =>
         getLogger().warn("ログインの状態を保存できませんでした", { cause: String(cause) }),
       );
       return redirectToPath(notSavedLoginPath(), 302);
     }
-    // 認可要求の組み立てと一時状態の保管のどちらが落ちても、認証は始まっていない。
+    // 認可要求の組み立て、送り先の確認、一時状態の保管のどれが落ちても、認証は始まっていない。
     // ここで例外を外へ出すと利用者には本文の無い 500 だけが残り、戻る手段が無くなるので、
     // 始めた場所へ返して再試行させる。
     return redirectToPath(unavailableLoginPath(returnUrl), 302);

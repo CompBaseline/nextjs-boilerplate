@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   authClientIdValidator,
+  authIdpOriginsValidator,
   authIssuerValidator,
   authModeValidator,
   authRedirectUriValidator,
   authScopesValidator,
   authSessionSecretValidator,
   isServedOverTls,
+  toIdpOrigins,
 } from "./auth.schema";
 
 describe("authIssuerValidator", () => {
@@ -16,9 +18,114 @@ describe("authIssuerValidator", () => {
     expect(authIssuerValidator().safeParse("https://id.example.test").success).toBe(true);
   });
 
+  it.each([
+    "https://id.example.test/realms/shop",
+    "http://localhost:2010/default",
+    "http://mock_idp:8080/default",
+    "http://[::1]/default",
+  ])("パスやポートの付いた issuer を受け入れる (%s)", (issuer) => {
+    expect(authIssuerValidator().safeParse(issuer).data).toBe(issuer);
+  });
+
   // ----- 異常系 -----
   it("http(s) 以外の issuer を拒否する", () => {
     expect(authIssuerValidator().safeParse("ftp://id.example.test").success).toBe(false);
+  });
+
+  it.each(["https://*.example.test/realms/shop", "https://id.example.test;script-src/realms/shop"])(
+    "CSP の source に書けないホスト名を拒否する (%s)",
+    (issuer) => {
+      expect(authIssuerValidator().safeParse(issuer).success).toBe(false);
+    },
+  );
+});
+
+describe("authIdpOriginsValidator", () => {
+  // ----- 正常系 -----
+  it.each([undefined, "", " , "])("指定が無ければ空の一覧にする (%j)", (value) => {
+    expect(authIdpOriginsValidator(false).safeParse(value).data).toEqual([]);
+  });
+
+  it("カンマ区切りの https の origin を、前後の空白を除いて並べる", () => {
+    expect(
+      authIdpOriginsValidator(false).safeParse(
+        "https://login.example.test, https://logout.example.test:8443",
+      ).data,
+    ).toEqual(["https://login.example.test", "https://logout.example.test:8443"]);
+  });
+
+  it.each(["http://localhost:2010", "http://127.0.0.1:2010"])(
+    "開発と CI ではループバックの http を受け入れる (%s)",
+    (origin) => {
+      expect(authIdpOriginsValidator(true).safeParse(origin).data).toEqual([origin]);
+    },
+  );
+
+  // ----- 異常系 -----
+  it.each([
+    ["パス", "https://login.example.test/authorize"],
+    ["末尾のスラッシュ", "https://login.example.test/"],
+    ["大文字", "https://LOGIN.example.test"],
+    ["利用者名", "https://user@login.example.test"],
+    ["既定のポート", "https://login.example.test:443"],
+    ["ワイルドカード", "https://*.example.test"],
+    ["ディレクティブの区切り", "https://login.example.test;script-src"],
+    ["引用符", "https://login'.example.test"],
+    ["空白", "https://login.example.test https://other.example.test"],
+    ["IPv6 アドレス", "https://[::1]"],
+    ["URL でない値", "login.example.test"],
+    ["http(s) 以外", "ftp://login.example.test"],
+  ])("%s を含む値を、開発と CI でも拒否する", (_label, value) => {
+    expect(authIdpOriginsValidator(true).safeParse(value).success).toBe(false);
+  });
+
+  it("1 つでも不正なら全体を拒否する", () => {
+    expect(
+      authIdpOriginsValidator(false).safeParse("https://login.example.test,https://*.example.test")
+        .success,
+    ).toBe(false);
+  });
+
+  it("開発と CI でも、ループバックでない http を拒否する", () => {
+    expect(authIdpOriginsValidator(true).safeParse("http://login.example.test").success).toBe(
+      false,
+    );
+  });
+
+  it("開発と CI でなければ、ループバックの http も拒否する", () => {
+    expect(authIdpOriginsValidator(false).safeParse("http://localhost:2010").success).toBe(false);
+  });
+});
+
+describe("toIdpOrigins", () => {
+  // ----- 正常系 -----
+  it("宣言が無ければ、issuer の origin だけを返す", () => {
+    expect(toIdpOrigins("https://id.example.test/realms/shop", [])).toEqual([
+      "https://id.example.test",
+    ]);
+  });
+
+  it("issuer の origin に続けて、宣言した origin を並べる", () => {
+    expect(
+      toIdpOrigins("https://id.example.test/realms/shop", [
+        "https://login.example.test",
+        "https://logout.example.test",
+      ]),
+    ).toEqual([
+      "https://id.example.test",
+      "https://login.example.test",
+      "https://logout.example.test",
+    ]);
+  });
+
+  it("重なった origin は 1 つにする", () => {
+    expect(
+      toIdpOrigins("https://id.example.test/realms/shop", [
+        "https://id.example.test",
+        "https://login.example.test",
+        "https://login.example.test",
+      ]),
+    ).toEqual(["https://id.example.test", "https://login.example.test"]);
   });
 });
 

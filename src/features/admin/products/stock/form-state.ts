@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { OpenSubmissionCarrier } from "@/model/open-submission";
 
 /**
  * 在庫を動かすフォームが持つ項目。
@@ -15,7 +16,11 @@ export type StockFormField = "quantity";
  * @remarks
  * 成功値を持ちません。成立したら一覧へ送るためです。
  */
-export type StockFormState = ActionState<void, StockFormField>;
+export type StockFormState = ActionState<void, StockFormField> & OpenSubmissionCarrier;
+
+/** 在庫が変わったか分からないときの文言。もう一度送ると増減が重なるので、先に確かめてもらう。 */
+export const STOCK_OPEN_MESSAGE =
+  "在庫が変わっているかもしれません。「読み込み直す」を押して今の在庫を確かめてから、もう一度お試しください。";
 
 /**
  * 在庫を動かす送信先。

@@ -34,7 +34,37 @@ const SHORT_FLAG = /^-[^-\s]+$/;
  * 本体は `[^]` の否定でなく行単位で数える。`[\s\S]*?` と行頭固定の組み合わせは、閉じ綴りが
  * 現れない入力で後戻りが指数的に増える。
  */
-const HEREDOC_BODY = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1\n(?:(?!\2$)[^\n]*\n)*\2$/gm;
+const HEREDOC_BODY = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1\n((?:(?!\2$)[^\n]*\n)*)\2$/gm;
+
+/** 標準入力か引数の文を、コマンド行として読むコマンドの名前。 */
+const READS_COMMANDS: ReadonlySet<string> = new Set([
+  "sh",
+  "bash",
+  "dash",
+  "ksh",
+  "mksh",
+  "zsh",
+  "ash",
+  "hush",
+  "csh",
+  "tcsh",
+  "fish",
+  "ssh",
+  "su",
+  "runuser",
+  "eval",
+  "source",
+  ".",
+]);
+
+/** シェルのパスを持つ変数。 */
+const SHELL_VARIABLE = /^\$\{?(?:SHELL|BASH)\b/;
+
+/** 包みを剥がすと何も残らない `sudo` / `doas`。剥がす前の綴りに当てる。 */
+const PRIVILEGED = /^(?:sudo|doas)\s/;
+
+/** `sudo` / `doas` に、シェルを起動させる指定。 */
+const SHELL_OPTION = /^-(?:(?=[A-Za-z]*$)[A-Za-hj-rt-z]*[is]|-(?:login|shell)$)/;
 
 /** 環境変数の代入 1 語。値は引用や打ち消しを含んでよく、`FOO="a b"` も 1 語として読む。 */
 const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])*`;
@@ -398,21 +428,105 @@ function unwrapStages(segment: string): {
  * @returns 引用と heredoc の本体を空白へ置き換えた行
  */
 export function stripQuoted(commandLine: string): string {
-  return stripQuotes(stripHeredoc(commandLine));
+  return stripQuotes(separateHeredocs(commandLine).text);
+}
+
+/** heredoc の本体を外したコマンド行と、本体のうち実行される綴り。 */
+type Separated = { readonly text: string; readonly executed: readonly string[] };
+
+/**
+ * heredoc の本体を、コマンド行から分ける。
+ *
+ * @remarks
+ * 本体は改行をまたぐので、**区切りで割る前に**分けます。割ったあとでは `\n` が既に境界に
+ * なっていて、散文の 1 行 1 行がコマンド行として現れます。
+ *
+ * 実行される本体は、元の行へ残さず別に返します。残すと、本体の中の引用符が後ろの行の引用符と対になり、
+ * その間のコマンドが引用の中に隠れます。
+ *
+ * @param commandLine - コマンド行
+ * @returns 分けた結果
+ */
+function separateHeredocs(commandLine: string): Separated {
+  const executed: string[] = [];
+  const text = commandLine.replace(
+    HEREDOC_BODY,
+    (_all, quote: string, _word, body: string, at: number) => {
+      const runs = openingLines(commandLine, at).some(readsCommands);
+      executed.push(...executedParts(body, quote !== "", runs).filter((part) => part !== ""));
+
+      return " ";
+    },
+  );
+
+  return { text, executed };
 }
 
 /**
- * heredoc の本体だけを落とす。
+ * heredoc を開く行を、そのままの 1 行と、前の行からの続きを繋いだ 1 行の両方で返す。
  *
  * @remarks
- * 本体は改行をまたぐので、**区切りで割る前に**落とします。割ったあとでは `\n` が既に境界に
- * なっていて、散文の 1 行 1 行がコマンド行として現れます。
+ * コメントや単引用の中の `\` は行を続けない。繋いだ行だけを見ると、続いていない行のコマンドの名前が隠れる。
  *
  * @param commandLine - コマンド行
- * @returns heredoc の本体を空白へ置き換えた行
+ * @param at - 開く記号の位置
+ * @returns 開く記号の手前までの 2 通りの行
  */
-function stripHeredoc(commandLine: string): string {
-  return commandLine.replace(HEREDOC_BODY, " ");
+function openingLines(commandLine: string, at: number): readonly string[] {
+  const line = commandLine.lastIndexOf("\n", at - 1) + 1;
+  let start = line;
+  while (commandLine.endsWith("\\\n", start) && start > 0) {
+    start = commandLine.lastIndexOf("\n", start - 2) + 1;
+  }
+
+  return [commandLine.slice(line, at), commandLine.slice(start, at).replaceAll("\\\n", "")];
+}
+
+/**
+ * 標準入力か引数の文をコマンド行として読むものが、コマンド位置に立つか。
+ *
+ * @param line - 調べる行
+ * @returns 立っていれば true
+ */
+function readsCommands(line: string): boolean {
+  return splitOutsideQuotes(line).some((segment) => {
+    const { stages, unwrapped } = unwrapStages(segment.trim());
+
+    return [...stages, unwrapped].some((stage) => {
+      const words = stage.split(/\s+/);
+      const command = dequote(words.slice(0, 1).join(""));
+
+      return (
+        (PRIVILEGED.test(stage) && words.some((word) => SHELL_OPTION.test(word))) ||
+        READS_COMMANDS.has(command.slice(command.lastIndexOf("/") + 1)) ||
+        SHELL_VARIABLE.test(command)
+      );
+    });
+  });
+}
+
+/**
+ * heredoc の本体のうち、シェルが実行しうる部分を取り出す。
+ *
+ * @remarks
+ * 区切り語を引用しない本体では、コマンド置換も実行される。閉じる位置を読み違えないよう、最初の置換から
+ * 本体の終わりまでを返す。本体の全体が読まれるときも、全体とは別に返す。
+ *
+ * @param body - 本体
+ * @param quoted - 区切り語が引用されていれば true
+ * @param runs - 本体の全体がコマンド行として読まれるなら true
+ * @returns 判定に渡す綴り。実行されない文字も含みうる。本体が空なら空文字列も返す
+ */
+function executedParts(body: string, quoted: boolean, runs: boolean): readonly string[] {
+  if (quoted) return runs ? [body] : [];
+
+  const joined = body.replaceAll("\\\n", "");
+  const start = joined.replace(/\\[\s\S]/g, FILL + FILL).search(/`|\$\(/);
+
+  return [
+    ...(runs ? [joined.replace(/\\([$`\\])/g, "$1")] : []),
+    ...(start < 0 ? [] : [joined.slice(start)]),
+  ];
 }
 
 /**
@@ -645,13 +759,32 @@ function splitSegments(line: string, depth: number): readonly string[] | undefin
     for (const commandLine of nested) {
       const inner = splitSegments(commandLine, depth + 1);
       if (inner === undefined) return undefined;
-      out.push(...inner);
+      for (const found of inner) out.push(found);
     }
     // 包み自身も 1 つのコマンドである。剥がした側だけを見ると、`sudo` のように包みの綴りそのものを
     // 塞いだ宣言が区切りの後ろや別の包みの内側で当たらなくなる。
     out.push(...stages.map(stripQuotes));
   }
   return out;
+}
+
+/**
+ * heredoc の本体を分けてから、コマンド行を区間の一覧へ割る。
+ *
+ * @param commandLine - コマンド行
+ * @param depth - 包みを剥がした深さ
+ * @returns 実行される本体の区間も含む一覧。剥がし切れなければ `undefined`
+ */
+function segmentsOf(commandLine: string, depth: number): readonly string[] | undefined {
+  if (depth > NEST_LIMIT) return undefined;
+
+  const { text, executed } = separateHeredocs(commandLine);
+  const found = [
+    splitSegments(text, depth),
+    ...executed.map((body) => segmentsOf(body, depth + 1)),
+  ];
+
+  return found.every((segments) => segments !== undefined) ? found.flat() : undefined;
 }
 
 /**
@@ -731,7 +864,7 @@ function hits(segment: string, got: CommandShape, literal: Literal, want: Comman
  */
 export function judge(commandLine: string, literals: readonly Literal[]): string | undefined {
   const shapes = literals.map((literal) => ({ literal, want: parseShape(literal.head) }));
-  const segments = splitSegments(stripHeredoc(commandLine), 0);
+  const segments = segmentsOf(commandLine, 0);
   if (segments === undefined) return UNDECIDABLE;
 
   for (const segment of segments) {

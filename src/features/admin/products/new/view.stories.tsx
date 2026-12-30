@@ -19,9 +19,12 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import { ADMIN_PRODUCT_LIST_PATH } from "../../paths";
+import { PRODUCT_DRAFT_OPEN_MESSAGE, PRODUCT_DRAFT_TARGET } from "../form-state";
 import { CATEGORY_OPTIONS, MAX_UPLOAD_BYTES, STATUS_OPTIONS } from "../products.fixture";
 import { AdminProductCreateView } from "./view";
 
@@ -40,6 +43,19 @@ const rejecting =
   ) =>
   () =>
     Promise.resolve(failedActionState<void>({ fieldErrors, formError }));
+
+/** 応答が返らず、登録されたか分からない状態を作る。 */
+const openOutcome = () =>
+  Promise.resolve(
+    withOpenSubmission(
+      failedActionState<void>({
+        formError: PRODUCT_DRAFT_OPEN_MESSAGE,
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      PRODUCT_DRAFT_TARGET,
+      "",
+    ),
+  );
 
 /** 画像は送らずに終わったことにする。canvas で外へ出さないため。 */
 const uploaded = () =>
@@ -180,6 +196,28 @@ export const Rejected: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "確認" }));
     await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
     await canvas.findByText("登録できませんでした");
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  },
+};
+
+/** 応答が返らず、登録されたか分からない状態。送り直す前に、一覧で確かめるよう案内する。 */
+export const OutcomeOpen: Story = {
+  args: { createAction: openOutcome },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("商品名"), "ワイヤレスイヤホン Pro");
+    await userEvent.type(canvas.getByLabelText("価格"), "24.99");
+    await userEvent.type(canvas.getByLabelText("在庫数"), "25");
+    await userEvent.selectOptions(canvas.getByLabelText("分類"), "電子機器");
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
+    await userEvent.click(canvas.getByRole("button", { name: "次へ" }));
+    await userEvent.selectOptions(canvas.getByLabelText("状態"), "在庫あり");
+    await userEvent.click(canvas.getByRole("button", { name: "確認" }));
+    await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
+    await canvas.findByText("結果を確認できませんでした");
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   },
 };

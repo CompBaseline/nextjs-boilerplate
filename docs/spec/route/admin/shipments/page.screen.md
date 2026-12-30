@@ -57,6 +57,7 @@ impossible to read which shipment a result belongs to.
 | All went through | 「N 件を発送しました。」 (shipped N orders) |
 | Some went through | 「N 件を発送しました。M 件はいまの状況では発送できませんでした。」 (shipped N; M could not be shipped in the current situation) |
 | None went through | The reason for rejection (that it cannot be shipped in the current situation) |
+| The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
 
 **Show both the number that went through and the number that did not.** The contract's shipping is per order, so a grouped shipment
 can go through partway. Folding it into a single success or failure would hide what went through.
@@ -82,6 +83,7 @@ states multiply with the number of identical actions, and which result is the la
 | --- | --- |
 | Went through | 「注文 &lt;注文番号&gt; を配達済みにしました。」 (marked order &lt;order number&gt; as delivered) |
 | Did not go through | The reason for rejection (it was already confirmed between loading and now) |
+| The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
 
 **Write which order was confirmed.** The list disappears on refetch, so with only "confirmed" the sole remaining clue is that the
 pressed row vanished.

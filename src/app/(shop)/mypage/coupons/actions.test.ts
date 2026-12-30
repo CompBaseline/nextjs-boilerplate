@@ -1,21 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppError } from "@/errors/app-error";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { actionStateFromError } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
-const { claimCampaignCoupon, identifyPerson, redirect, refresh } = vi.hoisted(() => ({
-  claimCampaignCoupon: vi.fn(),
-  identifyPerson: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
+const { claimCampaignCoupon, identifyPerson, redirect, refresh, unstable_rethrow } = vi.hoisted(
+  () => ({
+    claimCampaignCoupon: vi.fn(),
+    identifyPerson: vi.fn(),
+    redirect: vi.fn((path: string) => {
+      throw new Error(`NEXT_REDIRECT:${path}`);
+    }),
+    refresh: vi.fn(),
+    unstable_rethrow: vi.fn((error: unknown) => {
+      if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) throw error;
+    }),
   }),
-  refresh: vi.fn(),
-}));
+);
 
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+
+vi.mock("@/logging/logging.server", () => ({
+  getLogger: () => ({ warn }),
+  reportQuietly: (task: () => void) => task(),
+}));
 vi.mock("next/cache", () => ({ refresh }));
-vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("@/adapters/server/api/campaigns", () => ({ claimCampaignCoupon }));
 vi.mock("@/adapters/server/auth/session", () => ({ identifyPerson }));
 vi.mock("@/adapters/server/submission-record/completion-proof", () => ({
@@ -41,10 +53,11 @@ import {
   SCREEN,
   SIGNED_IN,
 } from "@/adapters/server/submission-record/recorded-send.fixture";
+import { readView } from "@/adapters/server/submission-record/submission-record";
+import { COUPON_CLAIM } from "@/app/recorded-submission";
 import { CLAIM_CODE_FIELD } from "@/features/coupons/form-names";
 import { LONG_CODE_MESSAGE } from "@/features/coupons/form-state";
 import type { SubmissionSource } from "@/model/submission-record";
-
 import { endClaimAction, reserveClaimAction, sendClaimAction } from "./actions";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
@@ -322,6 +335,66 @@ describe("sendClaimAction", () => {
     await claim(formOf("SPRING"));
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("送る前に止まった最初の受け取りは、分類を付けずに理由を返し、記録を残さない", async () => {
+    claimCampaignCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await claim(formOf("SPRING"))).toMatchObject({
+      status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message, kind: undefined },
+      view: { state: "none" },
+    });
+  });
+
+  it.each([
+    { when: "送る前", reports: [], left: "none" },
+    { when: "送った後", reports: ["sent"], left: "sent" },
+  ] as const)(
+    "受け取りを$whenに Next.js の制御の例外を受けたら、失敗にせずそのまま投げ、送ったものだけを記録に残す",
+    async ({ reports, left }) => {
+      const control = new Error("NEXT_REDIRECT:/elsewhere");
+      claimCampaignCoupon.mockImplementation(answering(control, ...reports));
+
+      await expect(claim(formOf("SPRING"))).rejects.toBe(control);
+      expect(warn).not.toHaveBeenCalled();
+      expect(await readView(COUPON_CLAIM)).toMatchObject({ view: { state: left } });
+    },
+  );
+
+  it("送る前に止まった受け取りは、原因をログに残す", async () => {
+    const cause = new Error("接続できません");
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.UNAVAILABLE, { cause })),
+    );
+
+    await claim(formOf("SPRING"));
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      operation: "claim",
+      cause: "Error: 接続できません",
+    });
+  });
+
+  it("送って断られた受け取りは、送る前の失敗としてログに残さない", async () => {
+    claimCampaignCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+    );
+
+    await claim(formOf("SPRING"));
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない受け取りの送り直しが送る前に止まったら、分類と記録を残す", async () => {
+    const ref = await leaveOpen();
+    claimCampaignCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE)));
+
+    expect(await claim({ ref })).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.UNAVAILABLE },
+      view: { state: "sent", ref },
+    });
   });
 });
 

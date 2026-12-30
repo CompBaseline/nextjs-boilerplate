@@ -317,6 +317,48 @@ describe("InquiryConversation", () => {
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
+  it("送る前に止まった送信のあとは、書き直した本文を同じ鍵で飛ばす", async () => {
+    sendInquiryMessageAction.mockResolvedValue(
+      failedActionState({ formError: "送れませんでした。" }),
+    );
+
+    render(<InquiryConversation history={EMPTY_HISTORY} />);
+
+    await send("在庫はいつ戻りますか。");
+    await screen.findByText("送れませんでした。");
+    await send("急ぎです。");
+    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
+
+    const [first, second]: FormData[] = sendInquiryMessageAction.mock.calls.map(([, sent]) => sent);
+    expect(first?.get("idempotencyKey")).toBeTruthy();
+    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
+    expect(second?.get("body")).toBe("在庫はいつ戻りますか。急ぎです。");
+  });
+
+  it("結果が定まらない失敗の送り直しが送る前に止まっても、同じ鍵と本文を保つ", async () => {
+    sendInquiryMessageAction
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
+
+    render(<InquiryConversation history={EMPTY_HISTORY} />);
+
+    await send("在庫はいつ戻りますか。");
+    await screen.findByText("応答がありません");
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await screen.findByText("送れませんでした。");
+    await send("追記");
+    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
+
+    const [first, , third]: FormData[] = sendInquiryMessageAction.mock.calls.map(
+      ([, sent]) => sent,
+    );
+    expect(third?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
+    expect(third?.get("body")).toBe("在庫はいつ戻りますか。");
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+  });
+
   it("投稿の競合（409）は同じ鍵の投稿が処理中のことなので、同じ鍵のまま送り直させる", async () => {
     sendInquiryMessageAction.mockResolvedValue(
       failedActionState({ formError: "処理中です", kind: ErrorKind.CONFLICT }),

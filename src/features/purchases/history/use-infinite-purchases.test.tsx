@@ -58,6 +58,29 @@ class IntersectionObserverStub {
   }
 }
 
+/** 目印が見えたままの状態。見張り始めたときの 1 回しか知らせない。 */
+class AlwaysVisibleObserverStub {
+  private isWatching = false;
+  private readonly callback: IntersectionCallback;
+
+  constructor(callback: IntersectionCallback) {
+    this.callback = callback;
+  }
+
+  observe() {
+    this.isWatching = true;
+    queueMicrotask(() => {
+      if (this.isWatching) {
+        act(() => this.callback([{ isIntersecting: true }]));
+      }
+    });
+  }
+
+  disconnect() {
+    this.isWatching = false;
+  }
+}
+
 /** 末尾が見えたことにする。 */
 function reachEnd(): void {
   act(() => {
@@ -143,6 +166,32 @@ describe("useInfinitePurchases", () => {
 
     await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b,c"));
     expect(screen.getByTestId("status")).toHaveTextContent("exhausted");
+  });
+
+  it("1 回読んだ後も終わりが見えたままなら続けて読み、続きが無くなれば止まる", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchPurchaseHistoryPage
+      .mockResolvedValueOnce(pageOf(["b"], "cursor-2"))
+      .mockResolvedValueOnce(pageOf([], "cursor-3"))
+      .mockResolvedValueOnce(pageOf(["c"], null));
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("exhausted"));
+    await act(async () => {});
+
+    expect(screen.getByTestId("codes")).toHaveTextContent("a,b,c");
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("終わりが見えたまま失敗したら、読み直されるまで繰り返さない", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchPurchaseHistoryPage.mockRejectedValue(new Error("取得できません"));
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("failed"));
+    await act(async () => {});
+
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(1);
   });
 
   it("続きの取得へ、効いている区間と件数と鍵を渡す", async () => {
@@ -266,6 +315,28 @@ describe("useInfinitePurchases", () => {
       "cursor-1",
       "cursor-1",
     ]);
+  });
+
+  it("失敗の後、末尾の通知と読み直しが重なっても、後から始めた方だけを継ぎ足す", async () => {
+    const earlier = Promise.withResolvers<CursorPage<PurchaseHistoryEntry>>();
+    const later = Promise.withResolvers<CursorPage<PurchaseHistoryEntry>>();
+    fetchPurchaseHistoryPage.mockRejectedValueOnce(new Error("失敗"));
+    fetchPurchaseHistoryPage.mockReturnValueOnce(earlier.promise);
+    fetchPurchaseHistoryPage.mockReturnValueOnce(later.promise);
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+    reachEnd();
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+
+    await act(async () => {
+      observers.at(-1)?.callback([{ isIntersecting: true }]);
+      retry.click();
+    });
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(3);
+    await act(async () => later.resolve(pageOf(["b"], null)));
+    await act(async () => earlier.resolve(pageOf(["c"], "cursor-2")));
+
+    expect(screen.getByTestId("codes")).toHaveTextContent(/^a,b$/);
+    expect(screen.getByTestId("status")).toHaveTextContent("exhausted");
   });
 
   it("画面を離れたあとの失敗は、失敗として扱わない", async () => {

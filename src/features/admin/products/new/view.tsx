@@ -3,14 +3,17 @@
 import { useActionState, useCallback, useId, useMemo } from "react";
 
 import { WizardForm } from "@/components/patterns/wizard-form/wizard-form";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
+import { submissionFailureTitle } from "@/model/submission-title";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { PRODUCT_SECTION_TITLES } from "../form-sections";
-import type {
-  CreateProductAction,
-  ProductFormState,
-  UploadProductImageAction,
+import {
+  type CreateProductAction,
+  PRODUCT_DRAFT_TARGET,
+  type ProductFormState,
+  type UploadProductImageAction,
 } from "../form-state";
 import { ProductBasicsSection } from "../ui/basics-section/basics-section";
 import { ProductConfirmSection } from "../ui/confirm-section/confirm-section";
@@ -64,6 +67,7 @@ export function AdminProductCreateView({
   statusOptions,
   uploadAction,
 }: AdminProductCreateViewProps) {
+  const viewer = useViewerValue();
   const idPrefix = useId();
   const [state, formAction] = useActionState<ProductFormState, FormData>(
     createAction,
@@ -98,7 +102,10 @@ export function AdminProductCreateView({
         dismissed={dismissed}
         idPrefix={idPrefix}
         state={state}
-        title="登録できませんでした"
+        title={submissionFailureTitle(
+          hasOpenSubmission(state, viewer, PRODUCT_DRAFT_TARGET),
+          "登録できませんでした",
+        )}
       />
       <WizardForm
         label="商品の登録"

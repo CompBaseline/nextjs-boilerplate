@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { OpenSubmissionCarrier } from "@/model/open-submission";
 import type { ProfileField } from "@/model/user/profile-schema";
 
 /**
@@ -11,7 +12,10 @@ import type { ProfileField } from "@/model/user/profile-schema";
  * 項目エラーの鍵が同じなのは、両者が同じスキーマで入力項目を検証するからです
  * （`model/user/profile-schema.ts`）。
  */
-export type ProfileFormState = ActionState<void, ProfileField>;
+export type ProfileFormState = ActionState<void, ProfileField> & OpenSubmissionCarrier;
+
+/** 自分のプロフィールへの送信を、結果の分からない送信の履歴で指す値。 */
+export const PROFILE_TARGET = "profile";
 
 /**
  * 退会の結果。

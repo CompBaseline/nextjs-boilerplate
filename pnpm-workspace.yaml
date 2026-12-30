@@ -104,6 +104,14 @@ overrides:
   # GHSA-hxh3-vqpv-xpqv (moderate): hono/jsx の境界コンポーネントが文字列をエスケープせずに描き XSS になる。
   # sdk の宣言は ^4.11.4 で 4.13.7 はその内側。@modelcontextprotocol/sdk が 4.13.7 以上を要求したら撤去する。
   "hono@<4.13.7": ">=4.13.7 <5"
+  # @grpc/grpc-js (@opentelemetry/otlp-grpc-exporter-base 経由で @opentelemetry/sdk-node が引く) の推移的依存。
+  # 計測を OTLP/gRPC で送り出すサーバ側の経路で走る。
+  # GHSA-m9gg-hp2v-232j (high): 設定によって getAuthContext が未認可の証明書を認可済みとして返す。
+  # GHSA-f596-whhp-79r4 (low): method handler が投げたエラーの文言を status message でクライアントへ返す。
+  # 依存の検査が、修正済みの 1.14.5 も対象と答えるため、1.14.7 に上げる。
+  # otlp-grpc-exporter-base の宣言は ^1.14.5 で 1.14.7 はその内側。
+  # @opentelemetry/otlp-grpc-exporter-base が 1.14.7 以上を要求したら撤去する。
+  "@grpc/grpc-js@>=1.14.0 <1.14.7": ">=1.14.7 <2"
   # @grpc/proto-loader が引く実行時の推移的依存。GHSA-85hq-9rm8-3w8q / GHSA-vr58-973w-rrxh を 7.6.6 で塞ぐ。
   # 親の宣言 ^7.5.5 の内側。親が 7.6.6 以上を要求したら撤去する。
   "protobufjs@>=7 <7.6.6": ">=7.6.6 <8"

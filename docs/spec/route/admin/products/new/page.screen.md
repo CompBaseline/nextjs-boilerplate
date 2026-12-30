@@ -47,6 +47,8 @@ errors that check can catch appear next to the field before sending.
 **When the submission is rejected, show the rejected fields as a list.** The list carries the overall picture and the links to go
 fix them. Errors only the submission side can detect do not appear next to fields; they appear only in this list.
 
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
+
 **Once the input is corrected, the previous result is cleared.** Keeping it shown makes a fix look unfixed.
 
 ## Confirmation Step

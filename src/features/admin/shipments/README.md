@@ -57,6 +57,7 @@ the parent's `Features/Admin/ErrorState` (States and Design References in [`admi
 | --- | --- |
 | `form-names.ts` | The field names the submission carries. Orders to ship are listed repeatedly |
 | `form-state.ts` | The container for submission results (for shipping, the counts that went through and did not; for delivery, the confirmed order) and the wording when refused |
+| `use-purchase-submission.ts` | Drops orders already in flight from a submission, so one order is sent once until the response arrives |
 | `shipments.fixture.ts` | Fixed groups and orders awaiting delivery used by stories and tests |
 | `page-content.tsx` | Assembling the loading boundary |
 | `results.tsx` | Fetching what awaits shipment and what has shipped. Holds no appearance |

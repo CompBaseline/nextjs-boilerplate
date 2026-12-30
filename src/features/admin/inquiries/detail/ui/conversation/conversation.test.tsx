@@ -337,6 +337,65 @@ describe("AdminInquiryConversation", () => {
     expect(screen.getByLabelText("回答")).toHaveValue("承知しました。");
   });
 
+  it("送る前に止まった回答のあとは、書き直した本文を同じ鍵で飛ばす", async () => {
+    const user = userEvent.setup();
+    const action = vi.fn<AdminInquiryReplyAction>(async () =>
+      failedActionState({ formError: "送れませんでした。" }),
+    );
+
+    render(
+      <AdminInquiryConversation
+        history={ADMIN_INQUIRY_HISTORY}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={action}
+      />,
+    );
+    await user.type(screen.getByLabelText("回答"), "承知しました。");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await screen.findByText("送れませんでした。");
+    await user.type(screen.getByLabelText("回答"), "追記");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+
+    const [first, second] = action.mock.calls.map(([, sent]) => sent);
+
+    expect(first?.get("idempotencyKey")).toMatch(UUID);
+    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
+    expect(second?.get("body")).toBe("承知しました。追記");
+  });
+
+  it("結果が定まらない失敗の送り直しが送る前に止まっても、同じ鍵と本文を保つ", async () => {
+    const user = userEvent.setup();
+    const action = vi.fn<AdminInquiryReplyAction>(async () =>
+      failedActionState({ formError: "送れませんでした。" }),
+    );
+
+    action.mockResolvedValueOnce(
+      failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+    );
+    render(
+      <AdminInquiryConversation
+        history={ADMIN_INQUIRY_HISTORY}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={action}
+      />,
+    );
+    await user.type(screen.getByLabelText("回答"), "承知しました。");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await screen.findByText("応答がありません");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await screen.findByText("送れませんでした。");
+    await user.type(screen.getByLabelText("回答"), "追記");
+    await user.click(screen.getByRole("button", { name: "回答する" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    const [first, , third] = action.mock.calls.map(([, sent]) => sent);
+
+    expect(third?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
+    expect(third?.get("body")).toBe("承知しました。");
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+  });
+
   it("同じ鍵の回答がまだ処理中だと 409 で拒まれたら、本文を書き換えさせず、同じ鍵と同じ本文で送り直させる", async () => {
     const user = userEvent.setup();
 

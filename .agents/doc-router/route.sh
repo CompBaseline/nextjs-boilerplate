@@ -88,7 +88,7 @@ routes_for() {
 
     [ -n "${pattern}" ] && [ -n "${doc}" ] || continue
 
-    # `*` が区切りを跨ぐので、`src/app/*/layout.tsx` は入れ子の深さに関わらず当たる。
+    # `*` が区切りを跨ぐので、`src/app/*/layout.tsx` は `src/app/` より下なら入れ子の深さに関わらず当たる。
     # shellcheck disable=SC2254 # パターンとして展開させるのが目的
     case "${target}" in
       ${pattern}) printf '%s\t%s\n' "${doc}" "${why}" ;;

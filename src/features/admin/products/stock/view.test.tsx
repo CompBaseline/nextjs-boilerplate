@@ -7,12 +7,13 @@ import { axe } from "vitest-axe";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
-import type { StockFormState } from "./form-state";
+import { STOCK_OPEN_MESSAGE, type StockFormState } from "./form-state";
 import { STOCK_DIRECTION } from "./stock-direction";
 import { AdminProductStockView, type AdminProductStockViewProps } from "./view";
 
@@ -208,5 +209,31 @@ describe("AdminProductStockView", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("結果の分からない更新が残っていれば、更新できなかったとは言い切らない", async () => {
+    renderView(() =>
+      Promise.resolve(
+        withOpenSubmission(failedActionState<void>({ formError: STOCK_OPEN_MESSAGE }), PRODUCT.id),
+      ),
+    );
+
+    await submit();
+
+    expect(await screen.findByText("結果を確認できませんでした")).toBeInTheDocument();
+    expect(screen.getByText(STOCK_OPEN_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText("在庫を更新できませんでした")).not.toBeInTheDocument();
+  });
+
+  it("別の商品の結果の分からない更新では、見出しを替えない", async () => {
+    renderView(() =>
+      Promise.resolve(
+        withOpenSubmission(failedActionState<void>({ formError: "失敗しました。" }), "p-other"),
+      ),
+    );
+
+    await submit();
+
+    expect(await screen.findByText("在庫を更新できませんでした")).toBeInTheDocument();
   });
 });

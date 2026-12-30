@@ -58,7 +58,10 @@ export function CartRemoveButton({ productId, label, quantity }: CartRemoveButto
   const notice = useCartRemovalNotice();
   const displayedOrder = useDisplayedOrder();
   const viewer = useViewerValue();
-  const [state, formAction] = useCartRowOperation(CART_ROW_OPERATION.remove, productId);
+  const [state, formAction, isOutcomeOpen] = useCartRowOperation(
+    CART_ROW_OPERATION.remove,
+    productId,
+  );
   const announce = useCallback(
     () => notice?.notify({ productId, name: label, quantity, viewer }, displayedOrder),
     [notice, displayedOrder, productId, label, quantity, viewer],
@@ -71,7 +74,11 @@ export function CartRemoveButton({ productId, label, quantity }: CartRemoveButto
         <input name="productId" type="hidden" value={productId} />
         <RemoveSubmit label={label} onSubmit={announce} />
       </form>
-      <CartActionError state={state} title={CART_ROW_OPERATION.remove.failureTitle} />
+      <CartActionError
+        isOutcomeOpen={isOutcomeOpen}
+        state={state}
+        title={CART_ROW_OPERATION.remove.failureTitle}
+      />
     </div>
   );
 }
