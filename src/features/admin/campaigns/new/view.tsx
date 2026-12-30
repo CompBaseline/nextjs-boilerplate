@@ -103,7 +103,9 @@ export function AdminCampaignCreateView({
   const { fill, outcomeOpen, send, state } = held;
   const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
   const conflictOpen = outcomeOpen && state.status === "error" && state.kind === ErrorKind.CONFLICT;
-  const result = conflictOpen ? resendResultOf(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE) : state;
+  const result = conflictOpen
+    ? resendResultOf<void, CreateCampaignField>(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE)
+    : state;
   const [confirming, setConfirming] = useState(false);
   const [productKeyword, setProductKeyword] = useState("");
   const values = useCampaignValues();
