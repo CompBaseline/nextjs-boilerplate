@@ -671,8 +671,8 @@ describe("stepHeldScreen", () => {
       situation: "壊れた控えが残る画面",
       phase: "clear",
       stored: { kind: "broken" },
-      tidying: { type: "remove-broken", failure: "remove-broken-failed" },
-      failure: { type: "remove-broken-failed" },
+      tidying: { type: "remove-broken", failure: "remove-failed" },
+      failure: { type: "remove-failed" },
     },
   ] as const)(
     "$situationでは、組が替わった後の送る押下を、残りを片付けてから受け、片付けられなければ送らない",
