@@ -25,6 +25,7 @@ import {
   SCREENS,
   selectScreens,
 } from "../../e2e/lib/screens";
+import { loadEnvironment } from "../../src/config/load-environment";
 import { CONSENT_CHOICE, CONSENT_COOKIE_NAME, toConsentCookieValue } from "../../src/model/consent";
 import { errorMessage } from "../lib/error-message";
 import { decideGate } from "../lib/input-hash";
@@ -224,7 +225,7 @@ async function runOnceStrict(
         target,
         output,
         browser.port,
-        readBlockedOrigin(process.env["LIGHTHOUSE_BLOCKED_ORIGIN"]),
+        readBlockedOrigin(process.env["MEDIA_ORIGIN"]),
       ),
       { stdio: "inherit" },
     );
@@ -454,7 +455,9 @@ async function measureAll(): Promise<void> {
   const sessions = new Map<string, BrowserCookie[]>();
   const measurements: Measurement[] = [];
 
-  const blockedOrigin = readBlockedOrigin(process.env["LIGHTHOUSE_BLOCKED_ORIGIN"]);
+  loadEnvironment();
+
+  const blockedOrigin = readBlockedOrigin(process.env["MEDIA_ORIGIN"]);
 
   console.error(`🚧 要求を止める配信元: ${blockedOrigin ?? "ありません"}`);
 
