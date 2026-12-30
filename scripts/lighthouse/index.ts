@@ -31,7 +31,9 @@ import {
   judge,
   type Measurement,
   missingScreens,
+  overFloors,
   parseBudget,
+  parseMeasurements,
 } from "./budget";
 import { buildChromeFlags, buildLighthouseArgs } from "./command";
 import { runFilesOf } from "./diagnosis";
@@ -212,7 +214,13 @@ async function runOnceStrict(
     rmSync(output, { force: true });
     result = spawnSync(
       process.execPath,
-      buildLighthouseArgs(LIGHTHOUSE_CLI, target, output, browser.port),
+      buildLighthouseArgs(
+        LIGHTHOUSE_CLI,
+        target,
+        output,
+        browser.port,
+        process.env["LIGHTHOUSE_BLOCKED_ORIGIN"],
+      ),
       { stdio: "inherit" },
     );
   } finally {
@@ -268,6 +276,10 @@ async function measure(
     attempts.push(await runOnce(target, run, cookies));
   }
 
+  console.error(
+    `📏 ${target.name} の TBT: ${attempts.map(({ values }) => Math.round(values.tbtMs)).join(" / ")} ms`,
+  );
+
   return {
     name: target.name,
     values: aggregate(attempts.map(({ values }) => values)),
@@ -322,8 +334,14 @@ function trigger(baseRef: string): void {
  *
  * @param measurements - 全画面ぶんの計測
  * @param budget - 宣言
+ * @param shards - 結果がそろっているはずの台。割らなかった実行は `undefined` 1 つ
+ * @throws どれかの台で、床が 1 件でないとき
  */
-function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
+function judgeAll(
+  measurements: readonly Measurement[],
+  budget: Budget,
+  shards: readonly (number | undefined)[],
+): void {
   // 絞った実行では見ない。在るべき画面の集合が絞った側に縮み、対象外の緩和がすべて
   // 「居ない画面への宣言」として上がる（`selectScreens` が撮影側について言うのと同じ）。
   const missing = process.env["E2E_ONLY"] ? [] : missingScreens(measurements, budget);
@@ -338,7 +356,8 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
     return;
   }
 
-  const verdicts = judge(measurements, budget);
+  const verdicts = judge(measurements, budget, shards);
+  const floors = overFloors(measurements, budget);
   const warning = paintWarning(verdicts);
 
   if (warning !== "" && process.env["GITHUB_ACTIONS"] === "true") {
@@ -346,9 +365,14 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
     console.log(`::warning::${warning}`);
   }
 
-  console.log(
-    renderReport(verdicts, budget.runs.count, renderFloor(measurements, budget.floor.screen)),
-  );
+  console.log(renderReport(verdicts, budget.runs.count, renderFloor(measurements, budget)));
+
+  if (floors.length > 0) {
+    console.error(
+      `\n❌ 床（${budget.floor.screen}）の TBT が上限を超えました（${floors.map(({ values }) => Math.round(values.tbtMs)).join("、")} / ${budget.floor.tbtMs.limit} ms）。引いた後の差は当てになりません。`,
+    );
+    process.exitCode = 1;
+  }
 
   if (hasFailure(verdicts)) {
     console.error("\n❌ Core Web Vitals が予算を超えました。");
@@ -357,7 +381,9 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
     return;
   }
 
-  console.log("\n✅ 全ての画面が予算に収まっています。");
+  if (floors.length === 0) {
+    console.log("\n✅ 全ての画面が予算に収まっています。");
+  }
 }
 
 /**
@@ -368,19 +394,23 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
  * 束ねると、測らなかった画面が「緩和が宣言されているのに居ない画面」として現れ、原因を
  * 取り違えます。
  *
- * @throws 結果の台数が揃っていないとき（{@link expectedTotal}）
+ * @throws 結果の台数が揃っていないとき（{@link expectedTotal}）、結果の値が欠けているとき
  */
 function merge(): void {
   const budget = parseBudget(readFileSync(BUDGET_FILE, "utf8"));
   const names = readdirSync(OUTPUT_DIR);
 
-  expectedTotal(names);
+  const total = expectedTotal(names);
 
   const measurements = names
     .filter(isShardFile)
-    .flatMap((name) => JSON.parse(readFileSync(join(OUTPUT_DIR, name), "utf8")) as Measurement[]);
+    .flatMap((name) => parseMeasurements(readFileSync(join(OUTPUT_DIR, name), "utf8")));
 
-  judgeAll(measurements, budget);
+  judgeAll(
+    measurements,
+    budget,
+    Array.from({ length: total }, (_, index) => index + 1),
+  );
 }
 
 /**
@@ -398,16 +428,14 @@ async function measureAll(): Promise<void> {
   const budget = parseBudget(readFileSync(BUDGET_FILE, "utf8"));
 
   // 絞りは撮影側と同じ入口を使う（`E2E_ONLY`）。
-  const selected = selectScreens(
-    resolveScreens(listScreenRoutes(readFileSync(SCREEN_MANIFEST_FILE, "utf8")), SCREENS),
-    process.env["E2E_ONLY"],
-  );
+  const all = resolveScreens(listScreenRoutes(readFileSync(SCREEN_MANIFEST_FILE, "utf8")), SCREENS);
+  const selected = selectScreens(all, process.env["E2E_ONLY"]);
 
   // **空文字列も「指定なし」として受けます。** make は既定値を空で `export` するので、手元の
   // 実行では未定義ではなく空が届きます。`undefined` だけを見ると、割らない経路が誰も通れません。
   const spec = process.env["LIGHTHOUSE_SHARD"] || undefined;
   const shard = spec === undefined ? { index: 1, total: 1 } : parseShard(spec);
-  const { screens, control } = planScreens(selected, shard, budget.floor.screen);
+  const { screens, control } = planScreens(all, selected, shard, budget.floor.screen);
 
   mkdirSync(OUTPUT_DIR, { recursive: true });
 
@@ -446,7 +474,7 @@ async function measureAll(): Promise<void> {
     return;
   }
 
-  judgeAll(measurements, budget);
+  judgeAll(measurements, budget, [undefined]);
 }
 
 /**

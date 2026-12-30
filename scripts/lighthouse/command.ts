@@ -21,6 +21,15 @@ const IGNORE_STATUS_CODE = "--ignore-status-code";
 const KEEP_STORAGE = "--disable-storage-reset";
 
 /**
+ * 回線と CPU を実際に遅くして測るための指定。
+ *
+ * @remarks
+ * 既定の方式は、速いまま測った結果から遅い条件の値を見積もります。描画の時刻がわずかにずれる
+ * だけで、見積もりの LCP は大きく変わります。
+ */
+const APPLY_THROTTLING = "--throttling-method=devtools";
+
+/**
  * ブラウザへ渡す起動時の指定を決める。
  *
  * @param env - 実行時の環境変数。**読むものだけを型に書きます** —— 環境変数の全体を受け取る形に
@@ -43,12 +52,16 @@ export function buildChromeFlags(env: { readonly CI?: string }): string[] {
  * @param target - 開く画面。
  * @param output - 結果（LHR）の書き出し先。
  * @param port - 立ち上げ済みのブラウザが CDP を受け付けているポート。
+ * @param blockedOrigin - 要求を止める配信元。空か `undefined` なら何も止めない。
  *
  * @remarks
  * 応答の成否を見ない指定は**常に**付けます。宣言には 404 を返す画面が含まれ
  * （[`../../e2e/lib/screens.ts`](../../e2e/lib/screens.ts) の not-found）、既定では Lighthouse が
  * それを「読み込めなかった」として結果を落とすためです。ここが見ているのは応答の成否ではなく
  * 描画の速さで、404 の画面も利用者が実際に見る画面です。
+ *
+ * 配信元を止めるのは、立っていない相手への要求が終わらず、読み込みの終わりを上限まで待つことが
+ * あるためです。
  *
  * @returns CLI へ渡す引数の並び
  */
@@ -57,6 +70,7 @@ export function buildLighthouseArgs(
   target: Target,
   output: string,
   port: number,
+  blockedOrigin?: string,
 ): string[] {
   return [
     cli,
@@ -65,8 +79,10 @@ export function buildLighthouseArgs(
     "--output=json",
     `--output-path=${output}`,
     "--only-categories=performance",
+    APPLY_THROTTLING,
     IGNORE_STATUS_CODE,
     `--port=${String(port)}`,
     KEEP_STORAGE,
+    ...(blockedOrigin ? [`--blocked-url-patterns=${blockedOrigin}/*`] : []),
   ];
 }

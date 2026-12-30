@@ -39,6 +39,22 @@ describe("buildLighthouseArgs", () => {
     expect(args()).toContain("--only-categories=performance");
   });
 
+  it("回線と CPU を実際に遅くして測る", () => {
+    expect(args()).toContain("--throttling-method=devtools");
+  });
+
+  it("止める配信元を渡せば、そこへの要求をすべて止める", () => {
+    expect(
+      buildLighthouseArgs("/cli/index.js", TARGET, "out.json", 9222, "http://localhost:3902"),
+    ).toContain("--blocked-url-patterns=http://localhost:3902/*");
+  });
+
+  it.each([undefined, ""])("止める配信元が %j なら、何も止めない", (origin) => {
+    const built = buildLighthouseArgs("/cli/index.js", TARGET, "out.json", 9222, origin);
+
+    expect(built.some((arg) => arg.startsWith("--blocked-url-patterns"))).toBe(false);
+  });
+
   it("応答が 2xx でない画面も測る", () => {
     expect(args()).toContain("--ignore-status-code");
   });

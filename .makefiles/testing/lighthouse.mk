@@ -49,7 +49,7 @@ lighthouse: E2E_PORT := 3300
 # 手元へ留める線で、広げれば任意の役割の session を発行する口の露出面がそのぶん広がる。
 lighthouse: E2E_HOSTNAME := 127.0.0.1
 
-lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) pnpm exec tsx scripts/lighthouse
+lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) LIGHTHOUSE_BLOCKED_ORIGIN="$$(sed -n 's/^MEDIA_ORIGIN=//p' env/.env.$(E2E_APP_ENV))" pnpm exec tsx scripts/lighthouse
 lighthouse: e2e-run
 
 lighthouse-report:

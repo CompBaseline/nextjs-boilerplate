@@ -55,43 +55,80 @@ function screen(name: string): Screen {
 
 const SELECTED: Screen[] = [screen("home"), screen("reports"), screen("not-found")];
 
+/** 名前で絞った画面。 */
+function selectOnly(name: string): Screen[] {
+  return SELECTED.filter((entry) => entry.name === name);
+}
+
 describe("planScreens", () => {
   // ----- 正常系 -----
   it("担当ぶんだけを測る", () => {
-    const plan = planScreens(SELECTED, { index: 1, total: 2 }, "not-found");
+    const plan = planScreens(SELECTED, SELECTED, { index: 1, total: 2 }, "not-found");
 
     expect(plan.screens.map((s) => s.name)).toEqual(["home", "not-found"]);
   });
 
   it("床を担当しない台は、床を足して測る", () => {
-    const plan = planScreens(SELECTED, { index: 2, total: 2 }, "not-found");
+    const plan = planScreens(SELECTED, SELECTED, { index: 2, total: 2 }, "not-found");
 
     expect(plan.screens.map((s) => s.name)).toEqual(["reports", "not-found"]);
   });
 
   it("足した床は、機械の速さを読むためだけのものとして返す", () => {
-    expect(planScreens(SELECTED, { index: 2, total: 2 }, "not-found").control?.name).toBe(
+    expect(planScreens(SELECTED, SELECTED, { index: 2, total: 2 }, "not-found").control?.name).toBe(
       "not-found",
     );
   });
 
   it("床を担当する台は、二度測らない", () => {
-    const plan = planScreens(SELECTED, { index: 1, total: 2 }, "not-found");
+    const plan = planScreens(SELECTED, SELECTED, { index: 1, total: 2 }, "not-found");
 
     expect(plan.control).toBeUndefined();
   });
 
   it("割らない実行では足さない", () => {
-    const plan = planScreens(SELECTED, { index: 1, total: 1 }, "not-found");
+    const plan = planScreens(SELECTED, SELECTED, { index: 1, total: 1 }, "not-found");
 
     expect(plan.screens.map((s) => s.name)).toEqual(["home", "reports", "not-found"]);
     expect(plan.control).toBeUndefined();
   });
 
-  // ----- 異常系 -----
-  it("絞りが床を落としていれば足さない", () => {
-    const plan = planScreens([screen("reports")], { index: 1, total: 2 }, "not-found");
+  it("割らない実行でも、絞りが床を落としていれば足す", () => {
+    const plan = planScreens(SELECTED, [screen("reports")], { index: 1, total: 1 }, "not-found");
 
+    expect(plan.screens.map((s) => s.name)).toEqual(["reports", "not-found"]);
+    expect(plan.control?.name).toBe("not-found");
+  });
+
+  it("床が担当の先頭に在れば、並びを変えずに一度だけ測る", () => {
+    const all = [screen("not-found"), screen("home"), screen("reports")];
+    const plan = planScreens(all, all, { index: 1, total: 2 }, "not-found");
+
+    expect(plan.screens.map((s) => s.name)).toEqual(["not-found", "reports"]);
     expect(plan.control).toBeUndefined();
+  });
+
+  it("床だけに絞った実行では、床を判定の対象として測る", () => {
+    const plan = planScreens(
+      SELECTED,
+      selectOnly("not-found"),
+      { index: 1, total: 1 },
+      "not-found",
+    );
+
+    expect(plan.screens.map((s) => s.name)).toEqual(["not-found"]);
+    expect(plan.control).toBeUndefined();
+  });
+
+  it("担当する画面が無い台でも、床は測る", () => {
+    const plan = planScreens(SELECTED, selectOnly("home"), { index: 2, total: 2 }, "not-found");
+
+    expect(plan.screens.map((s) => s.name)).toEqual(["not-found"]);
+    expect(plan.control?.name).toBe("not-found");
+  });
+
+  // ----- 異常系 -----
+  it("床の画面が宣言に無ければ、その名前を挙げて落ちる", () => {
+    expect(() => planScreens(SELECTED, SELECTED, { index: 1, total: 1 }, "gone")).toThrow(/gone/);
   });
 });
