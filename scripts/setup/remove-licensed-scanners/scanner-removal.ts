@@ -254,17 +254,32 @@ export function leftoverDeclarations(
 }
 
 /**
+ * `git ls-files -v` の出力から、手元の変更を git に見せない設定のファイルを選ぶ。
+ *
+ * @param listing - `git ls-files -v -z` の出力
+ * @returns リポジトリ相対のパス
+ */
+export function hiddenChanges(listing: string): readonly string[] {
+  return listing
+    .split("\0")
+    .filter((entry) => /^[a-zS] /.test(entry))
+    .map((entry) => entry.slice(2));
+}
+
+/**
  * 書き換えを始める前に止める理由を並べる。
  *
  * @param state - 作業ツリーの状態
  * @param state.changes - `git status --porcelain` の出力
- * @param state.ignored - 消す場所に在る、git が無視しているファイル
+ * @param state.ignored - 消すか書き換える場所に在る、git が無視しているファイル
+ * @param state.hidden - 消すか書き換えるファイルのうち、手元の変更を git に見せない設定のもの
  * @param state.unreadable - 宣言した文書のうち、読めないもの
  * @returns 止める理由。無ければ空
  */
 export function blockers(state: {
   changes: string;
   ignored: readonly string[];
+  hidden: readonly string[];
   unreadable: readonly string[];
 }): readonly string[] {
   const reasons: string[] = [];
@@ -276,7 +291,12 @@ export function blockers(state: {
   }
   if (state.ignored.length > 0) {
     reasons.push(
-      `消す場所に、git が無視しているファイルがあります。消すと戻せません。先に移してください: ${state.ignored.join(" / ")}`,
+      `消すか書き換える場所に、git が無視しているファイルがあります。元へ戻せないので、先に移してください: ${state.ignored.join(" / ")}`,
+    );
+  }
+  if (state.hidden.length > 0) {
+    reasons.push(
+      `手元の変更を git が見ない設定（assume-unchanged か skip-worktree）のファイルがあります。先に外してください: ${state.hidden.join(" / ")}`,
     );
   }
   if (state.unreadable.length > 0) {

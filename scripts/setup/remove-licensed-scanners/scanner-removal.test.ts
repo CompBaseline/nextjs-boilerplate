@@ -6,6 +6,7 @@ import {
   blockers,
   declaredFiles,
   findMentions,
+  hiddenChanges,
   isPinReferenced,
   isPresent,
   leftoverDeclarations,
@@ -303,8 +304,20 @@ describe("leftoverDeclarations", () => {
   });
 });
 
+describe("hiddenChanges", () => {
+  // ----- 正常系 -----
+  it("assume-unchanged と skip-worktree の印が付いたファイルだけを選ぶ", () => {
+    expect(hiddenChanges("H a.ts\0h b c.ts\0S d.ts\0s e.ts\0")).toEqual(["b c.ts", "d.ts", "e.ts"]);
+  });
+
+  it("印が無ければ空を返す", () => {
+    expect(hiddenChanges("H a.ts\0")).toEqual([]);
+    expect(hiddenChanges("")).toEqual([]);
+  });
+});
+
 describe("blockers", () => {
-  const clean = { changes: "", ignored: [], unreadable: [] };
+  const clean = { changes: "", ignored: [], hidden: [], unreadable: [] };
 
   // ----- 正常系 -----
   it("止める理由が無ければ空を返す", () => {
@@ -326,6 +339,13 @@ describe("blockers", () => {
     expect(reasons[0]).toContain("x/.env / x/log");
   });
 
+  it("変更を git に見せない設定のファイルを、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, hidden: ["x.properties"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("x.properties");
+  });
+
   it("読めない文書を、名前を添えて挙げる", () => {
     const reasons = blockers({ ...clean, unreadable: ["SECURITY.md"] });
 
@@ -334,6 +354,8 @@ describe("blockers", () => {
   });
 
   it("理由が重なれば、すべて挙げる", () => {
-    expect(blockers({ changes: "?? a", ignored: ["b"], unreadable: ["c"] })).toHaveLength(3);
+    expect(
+      blockers({ changes: "?? a", ignored: ["b"], hidden: ["c"], unreadable: ["d"] }),
+    ).toHaveLength(4);
   });
 });

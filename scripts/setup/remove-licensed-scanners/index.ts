@@ -32,6 +32,7 @@ import {
   blockers,
   declaredFiles,
   findMentions,
+  hiddenChanges,
   isPinReferenced,
   isPresent,
   leftoverDeclarations,
@@ -222,8 +223,10 @@ function isReadableText(relativePath: string): boolean {
  * @throws 目印だけが無く、ほかの宣言が残っている製品があるとき
  */
 function selectRemaining(): readonly ScannerDomain[] {
-  const { workflows, audit, sudo } = readDeclaration(path.join(ROOT_DIR, EGRESS_DECLARATION_FILE));
-  const egressKeys = [workflows, audit, sudo].flatMap((section) => Object.keys(section));
+  const { workflows, jobs, audit, sudo } = readDeclaration(
+    path.join(ROOT_DIR, EGRESS_DECLARATION_FILE),
+  );
+  const egressKeys = [workflows, jobs, audit, sudo].flatMap((section) => Object.keys(section));
 
   return SCANNER_DOMAINS.filter((domain) => {
     if (isPresent(domain, readRepositoryFile(domain.presenceMarker))) return true;
@@ -243,22 +246,38 @@ function selectRemaining(): readonly ScannerDomain[] {
 }
 
 /**
+ * 1 製品分の撤去が触りうるパスを、このリポジトリの置き場で並べる。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @returns リポジトリ相対のパス
+ */
+function touchedByRemoval(domain: ScannerDomain): readonly string[] {
+  return touchedPaths(domain, {
+    pinLock: ACTIONS_PIN_LOCK_FILE,
+    egress: EGRESS_DECLARATION_FILE,
+    workflows: WORKFLOWS_DIR,
+  });
+}
+
+/**
  * 書き換えを始めてよい状態かを確かめる。
  *
  * @param domains - 撤去する製品の宣言
  * @param dryRun - 真なら、未コミットの変更は見ない
- * @throws 未コミットの変更、消すと戻せないファイル、読めない文書のどれかがあるとき
+ * @throws 未コミットの変更、元へ戻せないファイル、読めない文書のどれかがあるとき
  */
 function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): void {
-  const targets = domains.flatMap((domain) => domain.paths);
+  const targets = [
+    ...domains.flatMap((domain) => domain.paths),
+    `${WORKFLOWS_DIR}/*.yaml`,
+    `${WORKFLOWS_DIR}/*.yml`,
+  ];
   const reasons = blockers({
     changes: dryRun ? "" : git("status", "--porcelain", "--untracked-files=all"),
-    ignored:
-      targets.length === 0
-        ? []
-        : git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...targets)
-            .split("\0")
-            .filter((file) => file !== ""),
+    ignored: git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...targets)
+      .split("\0")
+      .filter((file) => file !== ""),
+    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...domains.flatMap(touchedByRemoval))),
     unreadable: [...new Set(domains.flatMap(declaredFiles))].filter(
       (file) => !isReadableText(file),
     ),
@@ -274,11 +293,7 @@ function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): vo
  * @throws 撤去かコミットに失敗したとき
  */
 function removeAndCommit(domain: ScannerDomain): void {
-  const paths = touchedPaths(domain, {
-    pinLock: ACTIONS_PIN_LOCK_FILE,
-    egress: EGRESS_DECLARATION_FILE,
-    workflows: WORKFLOWS_DIR,
-  }).filter((target) => git("ls-files", "--", target) !== "");
+  const paths = touchedByRemoval(domain).filter((target) => git("ls-files", "--", target) !== "");
 
   try {
     removeDomain(domain, false);
@@ -289,7 +304,7 @@ function removeAndCommit(domain: ScannerDomain): void {
       git("restore", "--staged", "--worktree", "--", ...paths);
     } catch (restoreError) {
       console.error(
-        `[${domain.label}] 書き換えを元へ戻せませんでした。git status で確かめてください: ${errorMessage(restoreError)}`,
+        `[${domain.label}] 書き換えを元へ戻せませんでした: ${errorMessage(restoreError)}\n原因を除いてから、次で戻せます: git restore --staged --worktree -- ${paths.join(" ")}`,
       );
 
       throw error;
@@ -347,6 +362,10 @@ const options = parseCommonFlags(process.argv.slice(2));
 if (options.help) {
   printUsage();
   process.exit(0);
+}
+
+if (options.rest.length > 0) {
+  exitWithUsage(new Error(`不明な引数です: ${options.rest.join(" ")}`), printUsage);
 }
 
 try {
