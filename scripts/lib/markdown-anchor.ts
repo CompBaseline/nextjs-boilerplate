@@ -15,6 +15,17 @@ const HEADING = /^#{1,6}[ \t]+(.*)/;
 /** 見出しの末尾に付く閉じハッシュ。見出しの一部ではない。手前の空白は `trimEnd` が落とす。 */
 const CLOSING_HASHES = /[ \t]#+$/;
 
+/** 文書の先頭の設定の始まり。区切りの線で始まる本文と取り違えないよう、次の行が設定の形かも見る。 */
+const FRONTMATTER_START = /^---\r?\n[\w-]+:/;
+
+const FRONTMATTER_END = /\n---\r?(?:\n|$)/;
+
+/** HTML のタグ。ASCII でない文字を含むものは、`<機能名>` のような、タグではない文字として残す。 */
+const TAG = /<(?:![^<>]*|[\x20-\x3b=\x3f-\x7e]+)>/g;
+
+/** コードの囲み。中の記号は、タグやリンクとして読まない。 */
+const CODE_SPAN = /(`+)([^`]+)\1/g;
+
 /**
  * 文書が自分で綴りを決めた錨。
  *
@@ -24,7 +35,7 @@ const CLOSING_HASHES = /[ \t]#+$/;
  *
  * 見出しの slug ではなく明示の錨を正とする判断は、[scripts](../README.md#related-adrs)が持ちます。
  */
-const EXPLICIT_ANCHOR = /(?<=<a\s[^<>]*\bid=")[^"]+/gi;
+const EXPLICIT_ANCHOR = /(?<=<a\s[^<>]*\bid=")[^"\s]+(?=")/gi;
 
 /**
  * 見出しを GitHub と同じ規則でアンカーへ変換する。
@@ -40,7 +51,11 @@ const EXPLICIT_ANCHOR = /(?<=<a\s[^<>]*\bid=")[^"]+/gi;
  * @returns GitHub が付けるのと同じアンカー
  */
 export function toAnchor(heading: string): string {
-  return withoutTags(heading.trim())
+  return withoutTags(
+    heading
+      .trim()
+      .replace(CODE_SPAN, (_span, _ticks, code: string) => code.replace(/[<>[\]()]/g, "")),
+  )
     .replace(/\[([^\]]*)\]\([^()]*\)/g, "$1")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M} _-]/gu, "")
@@ -51,7 +66,7 @@ export function toAnchor(heading: string): string {
  * Markdown が持つアンカーを集める。
  *
  * @remarks
- * 同じ見出しが 2 度目以降に現れたときは `-1` / `-2` が付きます。GitHub の採番に合わせています。
+ * 同じ見出しが 2 度目以降に現れたときは `-1` / `-2` が付きます。
  *
  * コードフェンスの中の `#` は見出しではありません。外さないと、例示した見出しがアンカーとして
  * 数えられ、実在しない節への参照が通ります。明示の錨も同じ理由でフェンスの外だけを見ます。
@@ -66,7 +81,7 @@ export function collectAnchors(markdown: string): Set<string> {
 
   // BOM は 1 行目の見出しの手前に付く。剥がさないと `^#` に当たらず、実在する節への参照が
   // 「見出しが無い」として報告される。
-  for (const line of markdown.replace(/^\uFEFF/, "").split("\n")) {
+  for (const line of withoutFrontmatter(markdown.replace(/^\uFEFF/, "")).split("\n")) {
     if (FENCE.test(line)) {
       inFence = !inFence;
       continue;
@@ -74,20 +89,51 @@ export function collectAnchors(markdown: string): Set<string> {
 
     if (inFence) continue;
 
-    for (const [id] of line.matchAll(EXPLICIT_ANCHOR)) anchors.add(id.toLowerCase());
+    for (const [id] of line.replace(CODE_SPAN, "").matchAll(EXPLICIT_ANCHOR))
+      anchors.add(id.toLowerCase());
 
     const heading = HEADING.exec(line)?.[1];
 
     if (heading === undefined) continue;
 
-    const base = toAnchor(heading.trimEnd().replace(CLOSING_HASHES, ""));
-    const count = seen.get(base) ?? 0;
-
-    seen.set(base, count + 1);
-    anchors.add(count === 0 ? base : `${base}-${count}`);
+    anchors.add(numbered(toAnchor(heading.trimEnd().replace(CLOSING_HASHES, "")), seen));
   }
 
   return anchors;
+}
+
+/**
+ * 前に使った錨と重ならないよう、番号を付ける。
+ *
+ * @param base - 番号を付ける前の錨
+ * @param seen - 使った錨と、そこから付けた番号の最大。書き換える
+ * @returns 重ならない錨
+ */
+function numbered(base: string, seen: Map<string, number>): string {
+  let anchor = base;
+  let count = seen.get(base) ?? 0;
+
+  while (seen.has(anchor)) {
+    count += 1;
+    anchor = `${base}-${count}`;
+  }
+
+  seen.set(base, count);
+  seen.set(anchor, seen.get(anchor) ?? 0);
+
+  return anchor;
+}
+
+/**
+ * 文書の先頭の設定を外す。
+ *
+ * @param markdown - Markdown 本文
+ * @returns 設定を外した本文。設定が無ければ、渡した値のまま
+ */
+function withoutFrontmatter(markdown: string): string {
+  const end = FRONTMATTER_START.test(markdown) ? FRONTMATTER_END.exec(markdown) : null;
+
+  return end === null ? markdown : markdown.slice(end.index + end[0].length);
 }
 
 /**
@@ -137,7 +183,7 @@ function withoutTags(heading: string): string {
 
   while (current !== previous) {
     previous = current;
-    current = current.replace(/<[^<>]*>/g, "");
+    current = current.replace(TAG, "");
   }
 
   return current;

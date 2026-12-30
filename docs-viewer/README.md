@@ -62,10 +62,13 @@ Markdown string
 - **The rendering side decides by the shape of the tree alone.** Whether something becomes a diagram is
   decided by the shape `pre > code.language-mermaid`, and the rendering side never parses strings again.
   Re-parsing would give the sanitized tree and the rendering decision different grounds. Replacement is
-  confined to the single `pre` element via `components` of `hast-util-to-jsx-runtime`, and the decision
-  receives the original node through `passNode`.
+  limited to `a` / `pre` / `table` via `components` of `hast-util-to-jsx-runtime`, and the decision on
+  `pre` receives the original node through `passNode`.
 - hast's `className` is an array in the types, but the parser may keep it as a string, so **it is accepted
   by the shape of the value**.
+- **The leading settings block (frontmatter) is not shown.** It is configuration that tools read, not text for readers. Only the one at the very start of the document is removed.
+- **Tags that swallow what follows as plain text (`title`, `textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`) are shown as text.** Parsed as tags, they would turn the rest of the document into one string. GitHub turns the same tags into text.
+- **Wide tables, code and diagrams scroll horizontally on their own.** The body stays within the width of the surface. The scrolling region is wrapped in `ScrollArea`, so the keyboard alone can reach it too.
 
 ### How the sanitization schema is decided
 
@@ -107,6 +110,23 @@ as follows.
   fails). Tests mock `mermaid` and check how this component uses it and which of the source and the
   diagram it shows. They do not check the drawing itself.
 
+## Links inside a document
+
+- **Links resolve from the document's original path (`source` in `docs.json`), not from the URL it was fetched from.** Documents copied into `guides/` sit somewhere other than their origin.
+- Every link leads to exactly one of these.
+
+| Destination | Behavior |
+| --- | --- |
+| A document in the portal (or a folder whose README is) | Opens in the same surface, scrolled to the heading if the link names one |
+| A heading in the same document, or its top | Scrolls there without changing the URL |
+| Generated HTML in the portal, or an external page | Opens in a new tab |
+| A file or folder that is not in the portal | Opens the file in the repository, in a new tab |
+| A path that leaves the repository, or one whose URL cannot be built | Shown as text, not as a link |
+
+- **`repository` in `docs.json` holds the repository's URL and revision.** On GitHub Actions it is the running repository and commit; locally it is `origin` and the default branch. When it cannot be determined, the field is omitted.
+- **A link in the body is an `a` even when it opens in the same surface.** A long title can wrap inside the sentence, and with a modifier key the same document opens from the repository in a new tab. This is separate from how the card chooses its element.
+- **The viewer attaches heading anchors as `data-anchors` after sanitization.** An `id` written in a document does not pass. The spelling follows GitHub, and a test that reads every document checks that it gives the same answer as the link check ([`scripts/lib/markdown-anchor.ts`](../scripts/lib/markdown-anchor.ts)).
+
 ## View state and routing
 
 - **Only the location hash can be restored across sharing, history and back navigation.** The site is
@@ -121,9 +141,11 @@ as follows.
   shown.
 - **A hash pointing at a section scrolls to that heading.** Switching the group alone cannot reach a section
   at the end of a long group, and what the link pointed at and what is shown would diverge.
-- **Documents open in a surface (Dialog).** The surface has no trigger; it is opened only from the card
-  side, and only close requests come from the surface. Right after opening, only the title is settled and
+- **Documents open in a surface (Dialog).** The surface has no trigger; it is opened from a card, or
+  from a link in the body. Right after opening, only the title is settled and
   the body is rendered as loading; if the fetch fails, the surface does not stay open.
+- **After following a link, the surface shows a button that goes back to the previous document.** It goes back one document at a time however many links were followed, and restores the reading position with focus on the link that was followed. The browser's back operation closes the surface, and closing it discards the documents followed so far.
+- **After following a link, focus moves to the title**, or to the heading when the link names one.
 - **The search corpus is built from the groups after language filtering.** If items not shown could be
   found by search, their results could not be opened. Subgroup items are flattened in too — if items placed
   only in a subgroup were missing from search, users would see them as "existing but unfindable". The
@@ -228,9 +250,13 @@ Body typesetting is owned by the design system's `typeset` foundation, and the d
 | `src/lang-filter/` | Filtering by display language. A section without JA content falls back to EN so that languages do not mix within a section |
 | `src/search/` | Building the search corpus. Folds the owning section / group names into each item |
 | `src/hash-route/` | Parsing and building the location hash `#/<group>/<section>` |
-| `src/markdown/` | Converting Markdown to an HTML string. The output always goes to sanitize |
-| `src/sanitize/` | The documentation allowlist, and the Value Object that represents being sanitized |
-| `src/document-content/` | Renders the sanitized tree as React elements. Holds only the `pre` replacement |
+| `src/markdown/` | Converting Markdown to an HTML string. Removes the leading settings block; the output always goes to sanitize |
+| `src/sanitize/` | The documentation allowlist, and the Value Object that represents being sanitized. Heading anchors are attached here too |
+| `src/document-content/` | Renders the sanitized tree as React elements. Holds the replacement of links, code and tables, and resolves where images are |
+| `src/document-link/` | Decides where the links and images inside a document lead |
+| `src/document-anchor/` | The spelling of heading anchors |
+| `src/document-trail/` | Fetching documents, and the sequence of documents followed by links |
+| `src/document-surface/` | The surface that opens documents. Holds the back button and moves the scroll position and focus |
 | `src/mermaid-diagram/` | Extracting mermaid source from the tree's shape, and the component that renders the source as a diagram |
 | `src/portal-app/` | The viewer itself. Holds the view state (hash, language, search term, open document) |
 | `src/portal-sidebar/` | Navigation to groups and sections, and permanent links to generated HTML / external tools |
@@ -250,6 +276,6 @@ something the deploying side can decide.
   (display language switching is `ToggleGroupNative`; the search box has to follow keystrokes, so it is
   `SearchFieldClient`)
 - Routing, filtering, search and reading the generated artifact (`docs-json` / `lang-filter` / `search` /
-  `hash-route`) depend on nothing but zod. Markdown conversion and sanitization (`markdown` / `sanitize`)
+  `hash-route` / `document-link`) depend on nothing but zod. Markdown conversion and sanitization (`markdown` / `sanitize` / `document-anchor`)
   are confined to marked and the hast toolset. This keeps them ready to take along as is when exported
 - Next.js-specific APIs (`next/link` / `next/image` / Server Components) are not used
