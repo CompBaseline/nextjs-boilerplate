@@ -138,6 +138,10 @@ type ListOptions = {
 /**
  * ディレクトリの下のファイルを再帰的に集める。
  *
+ * @remarks
+ * 直下に `.git` があるディレクトリへは降りません。別の作業ツリーかサブモジュールで、中のファイルは
+ * このリポジトリの物ではありません。起点そのものには当てません。
+ *
  * @param dirPath - 起点のディレクトリの絶対パス
  * @param options - 降りないディレクトリ名と、拾うファイルの条件
  * @param files - 集めた結果を積む配列
@@ -156,7 +160,7 @@ export function listFilesRecursive(
     const entryPath = path.join(dirPath, entry.name);
 
     if (entry.isDirectory()) {
-      if (excludedDirectories.has(entry.name)) {
+      if (excludedDirectories.has(entry.name) || fs.existsSync(path.join(entryPath, ".git"))) {
         continue;
       }
 

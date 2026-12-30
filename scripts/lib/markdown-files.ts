@@ -16,11 +16,12 @@ export const EXCLUDE_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git"
  * ルートからの相対パスの先頭一致で外すもの。
  *
  * @remarks
- * **この走査は `.gitignore` を見ません。** 並ぶのはすべて gitignore 済みの生成物で、外さないと
- * それを生成した人だけ手元の成果物で検査が落ちます。
+ * **この走査は `.gitignore` を見ません。** 並ぶのは gitignore 済みの生成物と、別のリポジトリである
+ * サブモジュールで、外さないと、それが手元に在る人だけ検査が落ちます。
  */
 export const EXCLUDE_PREFIXES: readonly string[] = [
   path.join(".claude", "worktrees"),
+  path.join("baseline", "images"),
   "graphify-out",
   // カタログの build が `.storybook/README.md` を写し込むため、リンクが 1 段ずれた写しが入る。
   "storybook-static",

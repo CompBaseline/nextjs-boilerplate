@@ -130,9 +130,36 @@ export async function readRequester(): Promise<Requester> {
 
   return {
     kind: "identified",
-    reference: await deriveReference("person", [issuer, record.session.userId]),
+    reference: await personReference(issuer, record.session.userId),
     accessToken: record.accessToken,
   };
+}
+
+/**
+ * 人の照合値を作る。
+ *
+ * @param issuer - 識別子の発行者
+ * @param userId - 発行者の中での識別子
+ * @returns 照合値
+ */
+function personReference(issuer: string, userId: string): Promise<string> {
+  return deriveReference("person", [issuer, userId]);
+}
+
+/**
+ * 会員登録の途中の人を、照合値で表す。
+ *
+ * @returns 登録の途中の人。登録を終えた後のログインと同じ照合値になる。登録の途中でなければ `signed-out`
+ */
+export async function identifyRegistrant(): Promise<SignedInPerson> {
+  const record = await currentRecord(await readRegistrationSessionRecord());
+  if (record?.session.role !== null) return { kind: "signed-out" };
+
+  const issuer = issuerOf(record);
+
+  return issuer === null
+    ? { kind: "unidentified" }
+    : { kind: "identified", reference: await personReference(issuer, record.session.userId) };
 }
 
 /**

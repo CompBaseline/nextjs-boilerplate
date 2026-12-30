@@ -520,7 +520,7 @@ itself lives only in code that may be discarded, and discarding it takes the con
 
 The timing is not negotiable: **CI 緑後・merge 前.** Fixes arrive from three moments — during
 implementation, from the reviews, and from CI — and harvesting before the PR exists misses the third.
-Enumerate mechanically with `git log --oneline <base>..HEAD`, never from memory.
+Enumerate mechanically with `git log --oneline origin/<base>..HEAD`, never from memory.
 
 [`docs/rules.md#workflow`](../../../docs/rules.md#workflow) owns the two filters that keep the documents from bloating, and
 requires that what was dropped is stated rather than silently discarded.
@@ -537,8 +537,8 @@ but spend the same machine. **Say so before starting them**, and pick a port tha
 holds.
 
 ```bash
-APP_ENV=local pnpm build
-APP_ENV=local pnpm start --port <3000+N>
+APP_ENV=local APP_API_MODE=mock pnpm build
+APP_ENV=local APP_API_MODE=live pnpm start --port <3000+N>
 curl -i http://localhost:<port>/<path>
 ```
 

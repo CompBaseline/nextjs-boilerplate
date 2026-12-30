@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { HeldSubmissions } from "@/app/held-submissions";
 import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
@@ -40,9 +41,11 @@ async function InquiryContent() {
 export default function InquiryPage() {
   return (
     <ContentContainer className="py-4">
-      <Suspense fallback={<InquiryThreadSkeleton />}>
-        <InquiryContent />
-      </Suspense>
+      <HeldSubmissions>
+        <Suspense fallback={<InquiryThreadSkeleton />}>
+          <InquiryContent />
+        </Suspense>
+      </HeldSubmissions>
     </ContentContainer>
   );
 }

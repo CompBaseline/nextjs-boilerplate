@@ -214,7 +214,7 @@ config のテスト方針は **env スタブ + factory 再生成**（`vi.stubEnv
 
 ```sh
 pnpm fix        # 整形の吸収
-pnpm build      # スキーマ全量のビルド時検証（required の欠落はここで落ちる）
+APP_ENV=local APP_API_MODE=mock pnpm build      # スキーマ全量のビルド時検証（required の欠落はここで落ちる）
 ```
 
 **lint、型検査、テストは CI に任せる**（[`docs/playbook.md`](../../../docs/playbook.ja.md)「ゲートを先回りして回さない」）。`lint:ci` は `src/config/` 外の `process.env` 直読を捕まえる `noProcessEnv` を含み、新しい getter は型検査が見る。本スキルにとって意味のあるゲートは `pnpm build` である — [0017](../../../docs/adr/0017-environment-variable-management.ja.md) の全量検証が実際に走るのがそこだから。

@@ -3,12 +3,24 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getMyInquiryHistory } = vi.hoisted(() => ({ getMyInquiryHistory: vi.fn() }));
+const { getMyInquiryHistory, findHeldSeat } = vi.hoisted(() => ({
+  getMyInquiryHistory: vi.fn(),
+  findHeldSeat: vi.fn(),
+}));
 
 vi.mock("@/adapters/server/api/inquiries", () => ({ getMyInquiryHistory }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ findHeldSeat }));
 vi.mock("./view", () => ({
-  InquiryThreadView: ({ history }: { history: { streamCursor: number } }) => (
-    <p>開始位置 {history.streamCursor}</p>
+  InquiryThreadView: ({
+    history,
+    seat,
+  }: {
+    history: { streamCursor: number };
+    seat: { heldKey: string };
+  }) => (
+    <p>
+      開始位置 {history.streamCursor} 預け先 {seat.heldKey}
+    </p>
   ),
 }));
 
@@ -18,13 +30,15 @@ import { InquiryThreadPageContent } from "./page-content";
 beforeEach(() => {
   vi.clearAllMocks();
   getMyInquiryHistory.mockResolvedValue(HISTORY);
+  findHeldSeat.mockResolvedValue({ person: "p", heldKey: "held-key" });
 });
 
 describe("InquiryThreadPageContent", () => {
-  it("取得した履歴をそのまま画面へ渡す", async () => {
+  it("取得した履歴と、送信を預ける場所を画面へ渡す", async () => {
     render(await InquiryThreadPageContent());
 
-    expect(screen.getByText("開始位置 4")).toBeVisible();
+    expect(screen.getByText("開始位置 4 預け先 held-key")).toBeVisible();
+    expect(findHeldSeat).toHaveBeenCalledWith("inquiry-message");
   });
 
   it("1 ページだけ取る", async () => {

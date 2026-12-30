@@ -49,6 +49,13 @@ export type CouponFormRead<TOwnField extends string> = (
   scope: CouponScopeValues,
 ) => CouponFormReading<TOwnField>;
 
+/** 画面が持つ欄の値の一式。 */
+export type CouponFormInputs<TOwnField extends string> = {
+  readonly own: Readonly<Record<TOwnField, string>>;
+  readonly discount: CouponDiscountValues;
+  readonly scope: CouponScopeValues;
+};
+
 /**
  * クーポンを組むフォームが持つ入力の状態と、その操作。
  *
@@ -79,6 +86,8 @@ export type CouponFormValues<TOwnField extends string> = {
    * @returns 誤りが無ければ true
    */
   readonly touchAll: () => boolean;
+  /** 値をまとめて入れ替え、触れた印を空へ戻す。 */
+  readonly replace: (values: CouponFormInputs<TOwnField>) => void;
   /** 値と触れた印を空へ戻す。 */
   readonly reset: () => void;
 };
@@ -163,12 +172,22 @@ export function useCouponFormValues<TOwnField extends string>(
     return Object.keys(failures).length === 0;
   }, [failures]);
 
-  const reset = useCallback(() => {
-    setOwnValues(emptyOwn);
-    setDiscountValues(EMPTY_COUPON_DISCOUNT_VALUES);
-    setScopeValues(EMPTY_COUPON_SCOPE_VALUES);
+  const replace = useCallback(({ own, discount, scope }: CouponFormInputs<TOwnField>) => {
+    setOwnValues(own);
+    setDiscountValues(discount);
+    setScopeValues(scope);
     setTouched(new Set());
-  }, [emptyOwn]);
+  }, []);
+
+  const reset = useCallback(
+    () =>
+      replace({
+        own: emptyOwn,
+        discount: EMPTY_COUPON_DISCOUNT_VALUES,
+        scope: EMPTY_COUPON_SCOPE_VALUES,
+      }),
+    [emptyOwn, replace],
+  );
 
   const dirty =
     ownValues !== emptyOwn ||
@@ -186,6 +205,7 @@ export function useCouponFormValues<TOwnField extends string>(
     setScope,
     touch,
     touchAll,
+    replace,
     reset,
   };
 }

@@ -121,7 +121,7 @@ Vitest does not resolve with the `react-server` condition, so the public `react`
 Calling a function wrapped in `cache()` twice in the same render runs it twice, and the test always sees the "not deduplicated" form.
 **Whether the intent of wrapping it takes effect cannot be determined from this path.**
 
-- **If you count, count in a real process.** Run it with `pnpm build && pnpm start`, temporarily count the calls on the inside of the wrapped side (the actual
+- **If you count, count in a real process.** Run `pnpm build` and then `pnpm start`, both with `APP_ENV=local APP_API_MODE=mock`, on a free port, temporarily count the calls on the inside of the wrapped side (the actual
   decryption or fetch), and check that they are deduplicated to one within a single request.
 - **Do not claim a mechanism that is not working in a comment.** If it is not deduplicating, remove `cache()` and fall back to fetching once
   on the calling side. The worst state is one where only the words "once per request" remain.
@@ -130,7 +130,7 @@ Calling a function wrapped in `cache()` twice in the same render runs it twice, 
 
 With `experimental.taint` enabled, Next.js runs the application on the experimental build of React it bundles, while Vitest resolves the `react-dom` that is installed. **The two treat an `<input>` differently on hydration**: the installed one writes the client's value into `defaultValue`, and the experimental one leaves the served HTML as it is. When the server and the client render different values into the same hidden field (an identifier made during rendering, for example), the test sees the client's value and the browser sends the server's.
 
-- **Check it on a production build.** Run it with `pnpm build && pnpm start`, and compare the value in the served HTML with the value that is sent.
+- **Check it on a production build.** Run `pnpm build` and then `pnpm start`, both with `APP_ENV=local APP_API_MODE=mock`, on a free port, and compare the value in the served HTML with the value that is sent.
 - **For a form whose `action` is a client function, also press before hydration.** Hold back the client scripts, press the submit button twice, then let the scripts load while the response to the first submission is held. A form that must send only once sends one request, with the values the fields held at the press. In another run, press once and edit a field before the scripts load. A form whose `action` the browser can submit by itself sends a page `POST` at the press instead, so this procedure does not apply to it.
 - To pin in a unit test what a component does with a value already in the HTML, render to a string, put that markup in the document, and hydrate it with the `defaultValue` setter of that input stopped. Without stopping it, the installed React overwrites the value the test is about.
 

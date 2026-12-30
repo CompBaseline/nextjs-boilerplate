@@ -1,15 +1,25 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
+import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
+import {
+  type HeldFixture,
+  HeldPortsFixture,
+  openedHeld,
+  openSent,
+} from "@/components/held-ports.fixture";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import type { HeldSeat } from "@/model/held-submission/held-form";
 import { INQUIRY_AUTHOR_KIND, type InquiryMessage } from "@/model/inquiry/inquiry";
+import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { useStream, resume, refresh, useOnlineStatus, sendInquiryMessageAction } = vi.hoisted(
@@ -27,8 +37,38 @@ vi.mock("@/capabilities/use-online-status", () => ({ useOnlineStatus }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("../../../actions", () => ({ sendInquiryMessageAction }));
 
+import type { sendInquiryMessageAction as SendAction } from "../../../actions";
 import { EMPTY_HISTORY, HISTORY, INQUIRY_ID } from "../../../inquiry.fixture";
 import { InquiryConversation } from "./conversation";
+
+const PERSON = "p".repeat(22);
+
+/** 送信を預ける場所と、見本のタブ。 */
+const SEAT: HeldSeat = {
+  person: PERSON,
+  heldKey: `held-submission:${PERSON}:inquiry-message`,
+};
+
+/** 控えを持たないタブで描く。 */
+function Tab({ children }: { readonly children: ReactNode }) {
+  return (
+    <ScreenPersonBoundary>
+      <HeldPortsFixture>{children}</HeldPortsFixture>
+    </ScreenPersonBoundary>
+  );
+}
+
+/** 前の送信が残ったタブで描くための包み。 */
+function tabWithEarlier(opening: HeldFixture["opening"]) {
+  return ({ children }: { readonly children: ReactNode }) => (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening }}>{children}</HeldPortsFixture>
+  );
+}
+
+/** 控えを置けないタブで描く。 */
+function FullTab({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture isStorageFull>{children}</HeldPortsFixture>;
+}
 
 /** 購読へ渡された指定。差し替えた `useStream` が受け取ったものをそのまま覚える。 */
 let opened: UseStreamOptions<InquiryConversationEvent> | null = null;
@@ -56,7 +96,8 @@ function eventFor(sequence: number, body: string): InquiryConversationEvent {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
   opened = null;
   useOnlineStatus.mockReturnValue(true);
   useStream.mockImplementation((options: UseStreamOptions<InquiryConversationEvent>) => {
@@ -74,27 +115,34 @@ async function send(body: string): Promise<void> {
   await user.click(screen.getByRole("button", { name: "送信" }));
 }
 
-/** 送信欄が次の 1 通へ載せる冪等キー。 */
-function idempotencyKeyOf(container: HTMLElement): string {
-  return container.querySelector<HTMLInputElement>('input[name="idempotencyKey"]')?.value ?? "";
+/** `index` 番目に送った内容。 */
+function sentAt(index: number): FormData {
+  const formData: unknown = sendInquiryMessageAction.mock.calls[index]?.[0];
+  if (!(formData instanceof FormData)) throw new Error(`${index} 番目の送信がありません。`);
+
+  return openSent(formData, [VIEWER_FIELD]);
+}
+
+function renderIn(wrapper: typeof Tab) {
+  return render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper });
 }
 
 describe("InquiryConversation", () => {
   // ----- 受信しているとき -----
   it("取得した正本を並べる", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(screen.getByText(HISTORY.messages[0]?.body ?? "")).toBeVisible();
   });
 
   it("受信の状態を出す", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "receiving");
+    expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
   });
 
   it("取得が返した位置から、画面を開いた人として購読する", () => {
-    render(<InquiryConversation history={HISTORY} />, { wrapper: ScreenPersonBoundary });
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(lastOptions()).toMatchObject({
       initialCursor: "4",
@@ -103,7 +151,7 @@ describe("InquiryConversation", () => {
   });
 
   it("届いた 1 通を並びへ足す", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     act(() => lastOptions().onEvents([eventFor(5, "追跡番号をご案内します。")]));
 
@@ -111,7 +159,7 @@ describe("InquiryConversation", () => {
   });
 
   it("同じ 1 通が二度届いても、二重に並ばない", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     act(() => lastOptions().onEvents([eventFor(5, "重複")]));
     act(() => lastOptions().onEvents([eventFor(5, "重複")]));
@@ -120,7 +168,7 @@ describe("InquiryConversation", () => {
   });
 
   it("取り直しを求められたら、正本を取り直す", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     act(() => lastOptions().onResync());
 
@@ -128,7 +176,9 @@ describe("InquiryConversation", () => {
   });
 
   it("取り直した正本の位置で購読を再開する", () => {
-    const { rerender } = render(<InquiryConversation history={HISTORY} />);
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
     const settled: InquiryMessage = {
       id: "m5",
       authorKind: INQUIRY_AUTHOR_KIND.operator,
@@ -141,6 +191,7 @@ describe("InquiryConversation", () => {
     rerender(
       <InquiryConversation
         history={{ ...HISTORY, messages: [...HISTORY.messages, settled], streamCursor: 5 }}
+        seat={SEAT}
       />,
     );
 
@@ -149,53 +200,57 @@ describe("InquiryConversation", () => {
   });
 
   it("取り直した正本の位置が変わらなくても、購読を再開する", () => {
-    const { rerender } = render(<InquiryConversation history={HISTORY} />);
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
 
     act(() => lastOptions().onResync());
-    rerender(<InquiryConversation history={{ ...HISTORY }} />);
+    rerender(<InquiryConversation history={{ ...HISTORY }} seat={SEAT} />);
 
     expect(resume).toHaveBeenCalledWith(String(HISTORY.streamCursor));
   });
 
   it("求めていない取り直しでは、位置が同じまま購読を張り直さない", () => {
-    const { rerender } = render(<InquiryConversation history={HISTORY} />);
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
 
-    rerender(<InquiryConversation history={{ ...HISTORY }} />);
+    rerender(<InquiryConversation history={{ ...HISTORY }} seat={SEAT} />);
 
     expect(resume).not.toHaveBeenCalled();
   });
 
   it("最初の描画では購読を張り直さない", () => {
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(resume).not.toHaveBeenCalled();
   });
 
   // ----- まだ 1 通も無いとき -----
   it("まだ 1 通も無いときは、案内を出す", () => {
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(screen.getByText(/まだやり取りはありません/)).toBeVisible();
   });
 
   it("まだ問い合わせが無ければ購読しない", () => {
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(lastOptions().enabled).toBe(false);
   });
 
   it("まだ問い合わせが無ければ、受信の状態は待機として出る", () => {
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "suspended");
+    expect(screen.getByText("待機中")).toHaveAttribute("data-status", "suspended");
   });
 
   // ----- 回線が切れているとき -----
   it("回線が切れていれば、購読の状態より先に伝える", () => {
     useOnlineStatus.mockReturnValue(false);
-    render(<InquiryConversation history={HISTORY} />);
+    render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "offline");
+    expect(screen.getByText("オフライン")).toHaveAttribute("data-status", "offline");
   });
 
   // ----- 送っているとき -----
@@ -210,8 +265,9 @@ describe("InquiryConversation", () => {
           };
         }),
     );
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
+    await waitFor(() => expect(settle.resolve).not.toBeNull());
 
     try {
       expect(
@@ -229,12 +285,13 @@ describe("InquiryConversation", () => {
   it("送信が成立したら、次の 1 通は別の鍵で飛ばす", async () => {
     sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
 
-    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
-    const before = idempotencyKeyOf(container);
-
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
+    await waitFor(() => expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue(""));
+    await send("色違いはありますか。");
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    expect(idempotencyKeyOf(container)).not.toBe(before);
+    expect(sentAt(1).get("idempotencyKey")).not.toBe(sentAt(0).get("idempotencyKey"));
   });
 
   it("送信が拒まれて結果が定まったら、書き直した 1 通は別の鍵で飛ばす", async () => {
@@ -242,12 +299,13 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "送れません", kind: ErrorKind.VALIDATION }),
     );
 
-    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
-    const before = idempotencyKeyOf(container);
-
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
+    await screen.findByText("送れません");
+    await send("色も知りたいです。");
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    expect(idempotencyKeyOf(container)).not.toBe(before);
+    expect(sentAt(1).get("idempotencyKey")).not.toBe(sentAt(0).get("idempotencyKey"));
   });
 
   it("結果が定まらない失敗では、同じ鍵のまま送り直させる", async () => {
@@ -255,12 +313,13 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "送れません", kind: ErrorKind.UNAVAILABLE }),
     );
 
-    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
-    const before = idempotencyKeyOf(container);
-
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
+    await screen.findByText("送れません");
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    expect(idempotencyKeyOf(container)).toBe(before);
+    expect(sentAt(1).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
   });
 
   it("結果が定まらない失敗の見出しでは、送信できなかったと言わない", async () => {
@@ -268,7 +327,7 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
     );
 
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     await send("在庫はいつ戻りますか。");
 
@@ -281,7 +340,7 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
     );
 
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     await send("在庫はいつ戻りますか。");
 
@@ -298,9 +357,7 @@ describe("InquiryConversation", () => {
         failedActionState({ formError: "権限がありません", kind: ErrorKind.PERMISSION_DENIED }),
       );
 
-    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
-    const before = idempotencyKeyOf(container);
-
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
     await screen.findByText("応答がありません");
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
@@ -309,30 +366,26 @@ describe("InquiryConversation", () => {
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
 
-    const last: FormData = sendInquiryMessageAction.mock.calls[2]?.[1];
-    expect(last.get("idempotencyKey")).toBe(before);
-    expect(last.get("body")).toBe("在庫はいつ戻りますか。");
-    expect(idempotencyKeyOf(container)).toBe(before);
+    expect(sentAt(2).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(2).get("body")).toBe("在庫はいつ戻りますか。");
     expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("在庫はいつ戻りますか。");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
-  it("送る前に止まった送信のあとは、書き直した本文を同じ鍵で飛ばす", async () => {
+  it("送る前に止まった送信のあとは、書き直した本文を別の送信として送る", async () => {
     sendInquiryMessageAction.mockResolvedValue(
       failedActionState({ formError: "送れませんでした。" }),
     );
-
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    renderIn(Tab);
 
     await send("在庫はいつ戻りますか。");
     await screen.findByText("送れませんでした。");
     await send("急ぎです。");
-    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    const [first, second]: FormData[] = sendInquiryMessageAction.mock.calls.map(([, sent]) => sent);
-    expect(first?.get("idempotencyKey")).toBeTruthy();
-    expect(second?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(second?.get("body")).toBe("在庫はいつ戻りますか。急ぎです。");
+    expect(sentAt(1).get("idempotencyKey")).toBeTruthy();
+    expect(sentAt(1).get("idempotencyKey")).not.toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(1).get("body")).toBe("在庫はいつ戻りますか。急ぎです。");
   });
 
   it("結果が定まらない失敗の送り直しが送る前に止まっても、同じ鍵と本文を保つ", async () => {
@@ -341,21 +394,17 @@ describe("InquiryConversation", () => {
         failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
       )
       .mockResolvedValue(failedActionState({ formError: "送れませんでした。" }));
-
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    renderIn(Tab);
 
     await send("在庫はいつ戻りますか。");
     await screen.findByText("応答がありません");
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     await screen.findByText("送れませんでした。");
     await send("追記");
-    await vi.waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(3));
 
-    const [first, , third]: FormData[] = sendInquiryMessageAction.mock.calls.map(
-      ([, sent]) => sent,
-    );
-    expect(third?.get("idempotencyKey")).toBe(first?.get("idempotencyKey"));
-    expect(third?.get("body")).toBe("在庫はいつ戻りますか。");
+    expect(sentAt(2).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
+    expect(sentAt(2).get("body")).toBe("在庫はいつ戻りますか。");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 
@@ -364,13 +413,13 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "処理中です", kind: ErrorKind.CONFLICT }),
     );
 
-    const { container } = render(<InquiryConversation history={EMPTY_HISTORY} />);
-    const before = idempotencyKeyOf(container);
-
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
     await screen.findByText("処理中です");
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledTimes(2));
 
-    expect(idempotencyKeyOf(container)).toBe(before);
+    expect(sentAt(1).get("idempotencyKey")).toBe(sentAt(0).get("idempotencyKey"));
   });
 
   it("結果が定まらない失敗のあとは、送った本文を書き換えさせない", async () => {
@@ -378,7 +427,7 @@ describe("InquiryConversation", () => {
       failedActionState({ formError: "送れません", kind: ErrorKind.CONFLICT }),
     );
 
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     await send("在庫はいつ戻りますか。");
     await screen.findByText(
@@ -401,7 +450,7 @@ describe("InquiryConversation", () => {
     sendInquiryMessageAction.mockResolvedValue(
       failedActionState({ formError: "しばらくしてからお試しください。" }),
     );
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
 
     expect(await screen.findByText("送信できませんでした")).toBeVisible();
@@ -412,7 +461,7 @@ describe("InquiryConversation", () => {
     sendInquiryMessageAction.mockResolvedValue(
       failedActionState({ fieldErrors: { body: ["本文を入力してください。"] } }),
     );
-    render(<InquiryConversation history={EMPTY_HISTORY} />);
+    render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
     await send("在庫はいつ戻りますか。");
 
     expect(await screen.findByText("本文を入力してください。")).toBeVisible();
@@ -420,8 +469,136 @@ describe("InquiryConversation", () => {
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<InquiryConversation history={HISTORY} />);
+    const { container } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("送信に、画面を開いた人の値を載せる", async () => {
+    sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
+    renderIn(Tab);
+    await send("在庫はいつ戻りますか。");
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledOnce());
+
+    expect(sentAt(0).get(VIEWER_FIELD)).toBe(PERSON);
+  });
+
+  // ----- 送信を預けたとき -----
+  it("続けて送っても、1 通だけを送る", async () => {
+    sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
+    renderIn(Tab);
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+    await userEvent.type(textarea, "本文");
+
+    await act(async () => {
+      textarea.form?.requestSubmit();
+      textarea.form?.requestSubmit();
+    });
+
+    await waitFor(() => expect(textarea).toHaveValue(""));
+    expect(sendInquiryMessageAction).toHaveBeenCalledOnce();
+  });
+
+  it("応答を待つあいだにもう一度送っても、増やさない", async () => {
+    const answer = Promise.withResolvers<Awaited<ReturnType<typeof SendAction>>>();
+    onTestFinished(() => answer.resolve(succeededActionState(undefined)));
+    sendInquiryMessageAction.mockReturnValueOnce(answer.promise);
+    renderIn(Tab);
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+    await send("本文");
+    await waitFor(() => expect(sendInquiryMessageAction).toHaveBeenCalledOnce());
+
+    await act(async () => textarea.form?.requestSubmit());
+    await act(async () => answer.resolve(succeededActionState(undefined)));
+
+    await waitFor(() => expect(textarea).toHaveValue(""));
+    expect(sendInquiryMessageAction).toHaveBeenCalledOnce();
+  });
+
+  it("上限を超えた本文は、送らずに欄の誤りとして出す", async () => {
+    renderIn(Tab);
+    const textarea = screen.getByLabelText("お問い合わせ内容");
+    fireEvent.change(textarea, { target: { value: "あ".repeat(INQUIRY_BODY_MAX_LENGTH + 1) } });
+
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    expect(textarea).toHaveAccessibleDescription(
+      `本文は ${INQUIRY_BODY_MAX_LENGTH} 文字以内で入力してください。`,
+    );
+    expect(sendInquiryMessageAction).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない送信が残っていれば、本文を戻し、前と同じキーと本文だけを送らせる", async () => {
+    sendInquiryMessageAction.mockResolvedValue(succeededActionState(undefined));
+    renderIn(tabWithEarlier(openedHeld([["body", "前に送った本文"]])));
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+
+    await waitFor(() => expect(textarea).toHaveValue("前に送った本文"));
+    expect(textarea).toHaveAttribute("readOnly");
+    expect(textarea.form).toHaveAttribute("autocomplete", "off");
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    await waitFor(() => expect(textarea).toHaveValue(""));
+    expect(sentAt(0).get("body")).toBe("前に送った本文");
+    expect(sentAt(0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
+  });
+
+  it("前の送信を確かめられないあいだは、本文を持つフォームが送られても送らない", async () => {
+    renderIn(tabWithEarlier({ kind: "withheld" }));
+    await screen.findByRole("button", { name: "もう一度確かめる" });
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+    fireEvent.change(textarea, { target: { value: "本文" } });
+
+    await act(async () => textarea.form?.requestSubmit());
+
+    expect(sendInquiryMessageAction).not.toHaveBeenCalled();
+  });
+
+  it("前の送信を確かめているあいだは、送信を受けない", async () => {
+    renderIn(tabWithEarlier("never"));
+
+    expect(await screen.findByText("前の送信を確かめています…")).toBeVisible();
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveAttribute("readOnly");
+    expect(screen.getByRole("button", { name: "送信" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("前の送信を確かめられなければ、送信を受けず、もう一度確かめさせる", async () => {
+    renderIn(tabWithEarlier({ kind: "withheld" }));
+
+    expect(await screen.findByRole("button", { name: "もう一度確かめる" })).toBeVisible();
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveAttribute("readOnly");
+  });
+
+  it("前の送信が届いていたと分かったら知らせ、次の送信を受ける", async () => {
+    renderIn(tabWithEarlier({ kind: "settled" }));
+
+    expect(await screen.findByText("前の送信は届いていました")).toBeVisible();
+    expect(screen.getByLabelText("お問い合わせ内容")).not.toHaveAttribute("readOnly");
+  });
+
+  it("控えを置けなければ送らず、書いた本文を残し、確かめ直すと直せる", async () => {
+    renderIn(FullTab);
+    await send("書いた本文");
+
+    await userEvent.click(await screen.findByRole("button", { name: "もう一度確かめる" }));
+
+    const textarea = screen.getByLabelText("お問い合わせ内容");
+    expect(screen.getByRole("form", { name: "お問い合わせの送信" })).toHaveFocus();
+    expect(textarea).toHaveValue("書いた本文");
+    expect(textarea).not.toHaveAttribute("readOnly");
+    expect(sendInquiryMessageAction).not.toHaveBeenCalled();
+  });
+
+  it("期限を過ぎて送られなかったら知らせ、本文を残す", async () => {
+    sendInquiryMessageAction.mockResolvedValue({ status: "expired" });
+    renderIn(Tab);
+    await send("書いた本文");
+
+    expect(await screen.findByText(/時間がたったため/)).toBeVisible();
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("書いた本文");
   });
 });

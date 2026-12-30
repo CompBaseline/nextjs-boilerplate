@@ -213,6 +213,14 @@ describe("parseMeasurements", () => {
     );
   });
 
+  it("2 台目の結果に 1 台目の計測だけが入っていても落ちる", () => {
+    const written = [floorOf(40, { shard: 1 })];
+
+    expect(() => parseMeasurements(JSON.stringify(written), 2)).toThrow(
+      /2 台目.*not-found（1 台目）/,
+    );
+  });
+
   it("どの台が測ったかを持たない計測は、受け取らない", () => {
     expect(() => parseMeasurements(JSON.stringify([measurement("home")]), 1)).toThrow(/別の台/);
   });

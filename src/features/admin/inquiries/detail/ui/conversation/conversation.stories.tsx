@@ -1,14 +1,23 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { userEvent, within } from "storybook/test";
+import { fn, mocked, userEvent, within } from "storybook/test";
 
+import { HeldPortsFixture, heldKeyOf } from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 
+import { INQUIRY_REPLY_OPERATION } from "../../../form-names";
 import type { AdminInquiryReplyAction } from "../../../form-state";
 import { ADMIN_INQUIRY_HISTORY, ADMIN_INQUIRY_ID } from "../../../inquiries.fixture";
 import { AdminInquiryConversation } from "./conversation";
 
-const idleAction: AdminInquiryReplyAction = async () => idleActionState();
+const PERSON = "A".repeat(22);
+const SEAT = {
+  person: PERSON,
+  heldKey: heldKeyOf(PERSON, INQUIRY_REPLY_OPERATION, ADMIN_INQUIRY_ID),
+};
+
+/** 回答が届いた答えを返す。 */
+const accept: AdminInquiryReplyAction = async () => succeededActionState(undefined);
 
 const meta = {
   title: "Features/Admin/Inquiries/Detail/Conversation",
@@ -29,14 +38,17 @@ const meta = {
   decorators: [
     (Story) => (
       <div className="flex h-[640px] flex-col">
-        <Story />
+        <HeldPortsFixture>
+          <Story />
+        </HeldPortsFixture>
       </div>
     ),
   ],
   args: {
     history: ADMIN_INQUIRY_HISTORY,
     inquiryId: ADMIN_INQUIRY_ID,
-    replyAction: idleAction,
+    replyAction: accept,
+    seat: SEAT,
   },
 } satisfies Meta<typeof AdminInquiryConversation>;
 
@@ -81,18 +93,22 @@ export const OutcomeOpen: Story = {
 /** 結果が分からないまま送り直し、権限の不足で断られた状態。本文は止めたまま、送信できなかったとは言わない。 */
 export const ResendRefused: Story = {
   args: {
-    replyAction: (previous) =>
-      Promise.resolve(
-        previous.status === "error"
-          ? failedActionState({
-              formError: "この操作を実行する権限がありません。",
-              kind: ErrorKind.PERMISSION_DENIED,
-            })
-          : failedActionState({
-              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
-              kind: ErrorKind.UNAVAILABLE,
-            }),
-      ),
+    replyAction: fn<AdminInquiryReplyAction>(),
+  },
+  beforeEach: ({ args }) => {
+    mocked(args.replyAction)
+      .mockResolvedValue(
+        failedActionState({
+          formError: "この操作を実行する権限がありません。",
+          kind: ErrorKind.PERMISSION_DENIED,
+        }),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

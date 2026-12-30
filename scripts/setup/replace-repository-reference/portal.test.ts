@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyPortalUrl, buildDefaultPortalUrl } from "./portal";
+import { applyPortalUrl, buildDefaultPortalUrl, stashPortalUrl } from "./portal";
 
 /** 置換前の木が持つ形。有効側が汎用リンク、退避側が portal のリンク。 */
 const MARKED_SOURCE = [
@@ -38,6 +38,44 @@ describe("buildDefaultPortalUrl", () => {
     expect(() => buildDefaultPortalUrl("owner-only")).toThrow(
       '所有者とリポジトリ名を "/" で繋いだ形ではありません',
     );
+  });
+});
+
+describe("stashPortalUrl", () => {
+  // ----- 正常系 -----
+  it("いまの名前の project site の URL を、owner に関わらず置き場へ戻す", () => {
+    expect(stashPortalUrl('href="https://old-org.github.io/app/"', "app")).toBe(
+      'href="__PORTAL_URL__"',
+    );
+  });
+
+  it("同じ行に並んだ URL を、すべて戻す", () => {
+    const url = "https://old-org.github.io/app/";
+    const site = "https://old-org.github.io/";
+
+    expect(stashPortalUrl(`${url} ${url}`, "app")).toBe("__PORTAL_URL__ __PORTAL_URL__");
+    expect(stashPortalUrl(`${site} ${site}`, "old-org.github.io")).toBe(
+      "__PORTAL_URL__ __PORTAL_URL__",
+    );
+  });
+
+  it("いまの名前の user site の URL を、置き場へ戻す", () => {
+    expect(stashPortalUrl('"https://old-org.github.io/"', "old-org.github.io")).toBe(
+      '"__PORTAL_URL__"',
+    );
+  });
+
+  it.each([
+    ["別の名前のサイト", "https://old-org.github.io/app-docs/", "app"],
+    ["独自ドメイン", "https://docs.example.com/app/", "app"],
+    ["user site と host を分け合う別のサイト", "https://old-org.github.io/x/", "old-org.github.io"],
+    [
+      "名前の . を任意の 1 文字と読めば当たる host",
+      "https://old-orgxgithub.io/",
+      "old-org.github.io",
+    ],
+  ])("%s の URL には触れない", (_, url, currentName) => {
+    expect(stashPortalUrl(url, currentName)).toBe(url);
   });
 });
 

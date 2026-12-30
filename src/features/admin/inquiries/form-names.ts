@@ -9,3 +9,6 @@ export const REPLY_BODY_FIELD = "body";
 
 /** 回答先を載せる項目の名前。 */
 export const REPLY_INQUIRY_ID_FIELD = "inquiryId";
+
+/** 送信を預けるときの、操作の名前。 */
+export const INQUIRY_REPLY_OPERATION = "inquiry-reply";

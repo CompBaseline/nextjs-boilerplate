@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { verifyRegistrationSession } from "@/adapters/server/auth/session";
+import { HeldSubmissions } from "@/app/held-submissions";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -8,8 +9,8 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
+import { RegistrationContinueContent } from "@/features/account/onboarding/continue-content";
 import { OnboardingPageContent } from "@/features/account/onboarding/page-content";
-import { RegistrationContinueForm } from "@/features/account/onboarding/ui/continue-form/continue-form";
 import { OnboardingSkeleton } from "@/features/account/onboarding/ui/skeleton/skeleton";
 import { requireUnregisteredUser } from "@/features/account/registration-gate";
 import { toSafeReturnUrl } from "@/model/return-url";
@@ -41,7 +42,7 @@ async function OnboardingContent({
   }
 
   if (status === "ready") {
-    return <RegistrationContinueForm attempt={pending.attempt} retry={retry === "1"} />;
+    return <RegistrationContinueContent attempt={pending.attempt} retry={retry === "1"} />;
   }
 
   return (
@@ -75,9 +76,11 @@ export default function OnboardingPage({
           </PageHeaderDescription>
         </div>
       </PageHeader>
-      <Suspense fallback={<OnboardingSkeleton />}>
-        <OnboardingContent searchParams={searchParams} />
-      </Suspense>
+      <HeldSubmissions>
+        <Suspense fallback={<OnboardingSkeleton />}>
+          <OnboardingContent searchParams={searchParams} />
+        </Suspense>
+      </HeldSubmissions>
     </ContentContainer>
   );
 }
