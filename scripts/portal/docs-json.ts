@@ -70,6 +70,24 @@ type WorkingSection = {
 
 type WorkingItem = DocItem & { guideId: string };
 
+type Meta = z.infer<typeof metaSchema>;
+
+type SubgroupConfig = z.infer<typeof subgroupConfigSchema>;
+
+type WorkingSubgroup = { title: string; items: WorkingItem[] };
+
+type OutputSection = {
+  id: string;
+  slug: string;
+  title: string;
+  items: DocItem[];
+  subgroups?: { title: string; items: DocItem[] }[];
+};
+
+type OutputGroup = { title: string; slug: string; sections: OutputSection[] };
+
+type ReferenceLink = { sectionId: string; title: string; path: string; source?: string };
+
 /**
  * ファイル名やディレクトリ名から表示用の題を作る。
  *
@@ -221,7 +239,358 @@ function createSectionStore(sectionTitles: Record<string, string>) {
   return { add, ensure, sections, warnings };
 }
 
+type SectionStore = ReturnType<typeof createSectionStore>;
+
 const LANG_ORDER: Record<DocItem["lang"], number> = { en: 0, ja: 1, all: 2 };
+
+/**
+ * manifest が複製を宣言したファイルを、section ごとの項目にする。
+ *
+ * @param store - 足す先
+ * @param manifest - 検証を終えた manifest
+ */
+function addManifestItems(
+  store: SectionStore,
+  manifest: z.infer<typeof portalManifestSchema>,
+): void {
+  for (const [sectionId, value] of Object.entries(manifest)) {
+    if (sectionId === META_KEY || !Array.isArray(value)) {
+      continue;
+    }
+
+    const section = store.ensure(sectionId, autoTitle(sectionId));
+
+    for (const entry of value) {
+      store.add(
+        section,
+        {
+          name: autoTitle(basename(entry.dst)),
+          path: entry.dst.replace(/^docs\/portal\//, "./"),
+          source: entry.src,
+          lang: langOf(entry.dst),
+        },
+        guideIdOf(entry.dst),
+      );
+    }
+  }
+}
+
+/**
+ * 1 つの置き場の Markdown を、英語、日本語の順に足す。
+ *
+ * @param store - 足す先
+ * @param section - 足す先の section
+ * @param prefix - `docs/` から置き場までの経路。直下なら空文字、それ以外は `/` で終える
+ * @param files - 置き場の中のファイル名
+ */
+function addMarkdownFiles(
+  store: SectionStore,
+  section: WorkingSection,
+  prefix: string,
+  files: Record<"en" | "ja", readonly string[]>,
+): void {
+  for (const lang of ["en", "ja"] as const) {
+    for (const file of files[lang]) {
+      store.add(
+        section,
+        {
+          name: autoTitle(file),
+          path: `../${prefix}${file}`,
+          source: `docs/${prefix}${file}`,
+          lang,
+        },
+        guideIdOf(file),
+      );
+    }
+  }
+}
+
+/**
+ * `docs/` の直下のディレクトリを、同じ名前の section にする。中身が無ければ作らない。
+ *
+ * @param store - 足す先
+ * @param directory - 走査で見つけたディレクトリ
+ */
+function addDirectory(
+  store: SectionStore,
+  { name, hasIndexHtml, enFiles, jaFiles }: DiscoveredDirectory,
+): void {
+  if (!hasIndexHtml && !enFiles.length && !jaFiles.length) {
+    return;
+  }
+
+  const section = store.ensure(name, autoTitle(name));
+
+  if (hasIndexHtml) {
+    store.add(
+      section,
+      {
+        name: section.title,
+        path: `../${name}/index.html`,
+        source: `docs/${name}/index.html`,
+        lang: "all",
+      },
+      name,
+    );
+  }
+
+  addMarkdownFiles(store, section, `${name}/`, { en: enFiles, ja: jaFiles });
+}
+
+/**
+ * `docs/` の走査で見つけたものを、section ごとの項目にする。
+ *
+ * @param store - 足す先
+ * @param discovered - `docs/` の走査結果
+ */
+function addDiscoveredItems(
+  store: SectionStore,
+  { directories, rootEnFiles, rootJaFiles }: DiscoveredDocs,
+): void {
+  for (const directory of directories) {
+    addDirectory(store, directory);
+  }
+
+  if (rootEnFiles.length || rootJaFiles.length) {
+    const section = store.ensure(ROOT_MD_SECTION_ID, autoTitle(ROOT_MD_SECTION_ID));
+
+    addMarkdownFiles(store, section, "", { en: rootEnFiles, ja: rootJaFiles });
+  }
+}
+
+/**
+ * 項目の並びを決める。言語を先に比べ、同じ言語の中は名前で比べる。
+ *
+ * @param left - 比べる項目
+ * @param right - 比べる相手
+ * @returns `left` が先なら負、後なら正
+ */
+function compareItems(left: DocItem, right: DocItem): number {
+  return LANG_ORDER[left.lang] === LANG_ORDER[right.lang]
+    ? left.name.localeCompare(right.name)
+    : LANG_ORDER[left.lang] - LANG_ORDER[right.lang];
+}
+
+/**
+ * 1 つの section の項目を、manifest が指定した subgroup へ分ける。
+ *
+ * @param section - 分ける section
+ * @param configs - manifest が指定した subgroup
+ * @param warnings - 存在しない guide id の警告を足す先
+ * @returns 項目を持つ subgroup。どこにも入らなかった項目は、最後の `Other` に入る
+ */
+function splitIntoSubgroups(
+  section: WorkingSection,
+  configs: readonly SubgroupConfig[],
+  warnings: string[],
+): WorkingSubgroup[] {
+  const byGuideId = new Map<string, WorkingItem[]>();
+
+  for (const item of section.items) {
+    byGuideId.set(item.guideId, [...(byGuideId.get(item.guideId) ?? []), item]);
+  }
+
+  const placed = new Set<string>();
+
+  /**
+   * guide id が指す項目を引く。
+   *
+   * @param title - 指定が書かれた subgroup の題
+   * @param guideId - 引く guide id
+   * @returns 英語と日本語の項目。存在しなければ空
+   */
+  function take(title: string, guideId: string): WorkingItem[] {
+    const matched = byGuideId.get(guideId);
+
+    if (!matched) {
+      warnings.push(
+        `meta.subgroups[${section.id}][${title}]: guide id "${guideId}" は存在しません`,
+      );
+
+      return [];
+    }
+
+    placed.add(guideId);
+
+    return matched;
+  }
+
+  const subgroups = configs.map(({ title, items }) => ({
+    title,
+    items: items.flatMap((guideId) => take(title, guideId)),
+  }));
+  const others = section.items.filter((item) => !placed.has(item.guideId));
+
+  return [...subgroups, { title: "Other", items: others }].filter(({ items }) => items.length);
+}
+
+/**
+ * manifest が subgroup を指定した section を、すべて分ける。
+ *
+ * @param store - 項目を並べ終えた section
+ * @param configs - section id ごとの subgroup の指定
+ * @returns section id から subgroup を引く表。分けた結果が空の section は載せない
+ */
+function resolveSubgroups(
+  store: SectionStore,
+  configs: Meta["subgroups"],
+): Map<string, WorkingSubgroup[]> {
+  const resolved = new Map<string, WorkingSubgroup[]>();
+
+  for (const [sectionId, subgroupConfigs] of Object.entries(configs)) {
+    const section = store.sections.get(sectionId);
+
+    if (!section) {
+      store.warnings.push(`meta.subgroups: section id "${sectionId}" は存在しません`);
+
+      continue;
+    }
+
+    const subgroups = splitIntoSubgroups(section, subgroupConfigs, store.warnings);
+
+    if (subgroups.length) {
+      resolved.set(sectionId, subgroups);
+    }
+  }
+
+  return resolved;
+}
+
+/**
+ * 出力する項目の形へ戻す。guideId は subgroup へ割り当てるための内部の鍵で、ビューアーは使わない。
+ *
+ * @param item - 組み立て中の項目
+ * @returns `docs.json` に載せる項目
+ */
+function toOutputItem({ guideId: _guideId, ...item }: WorkingItem): DocItem {
+  return item;
+}
+
+/**
+ * 出力する section の形へ組む。subgroup があれば添える。
+ *
+ * @param section - 組み立て中の section
+ * @param subgroups - その section の subgroup
+ * @returns `docs.json` に載せる section
+ */
+function toOutputSection(section: WorkingSection, subgroups?: WorkingSubgroup[]): OutputSection {
+  return {
+    id: section.id,
+    slug: slugify(section.id),
+    title: section.title,
+    items: section.items.map(toOutputItem),
+    ...(subgroups
+      ? {
+          subgroups: subgroups.map(({ title, items }) => ({
+            title,
+            items: items.map(toOutputItem),
+          })),
+        }
+      : {}),
+  };
+}
+
+/**
+ * manifest の group へ section を並べる。同じ section は、先に書かれた group にだけ入れる。
+ *
+ * @param store - 組み立て中の section
+ * @param configs - manifest が指定した group
+ * @param placed - 置き終えた section id を足す先
+ * @returns group の題と、そこに入る section。section が 1 つも無い group は含めない
+ */
+function placeInGroups(
+  store: SectionStore,
+  configs: Meta["groups"],
+  placed: Set<string>,
+): { title: string; sections: WorkingSection[] }[] {
+  /**
+   * group に書かれた section を引く。
+   *
+   * @param title - 指定が書かれた group の題
+   * @param id - 引く section id
+   * @returns 引いた section。存在しないか、置き終えていれば空
+   */
+  function take(title: string, id: string): WorkingSection[] {
+    const section = store.sections.get(id);
+
+    if (!section) {
+      store.warnings.push(`meta.groups: section id "${id}" は存在しません（group: ${title}）`);
+
+      return [];
+    }
+
+    if (placed.has(id)) {
+      store.warnings.push(
+        `meta.groups: section id "${id}" が複数の group にあります（"${title}" 側を飛ばしました）`,
+      );
+
+      return [];
+    }
+
+    placed.add(id);
+
+    return [section];
+  }
+
+  return configs
+    .map(({ title, sections }) => ({ title, sections: sections.flatMap((id) => take(title, id)) }))
+    .filter(({ sections }) => sections.length);
+}
+
+/**
+ * サイドバー下部の常設リンクを組む。
+ *
+ * @param store - 組み立て中の section
+ * @param configs - manifest が指定した常設リンク
+ * @param placed - 常設リンクが指した section id を足す先
+ * @returns `docs.json` に載せる常設リンク
+ */
+function buildReferenceLinks(
+  store: SectionStore,
+  configs: Meta["reference_links"],
+  placed: Set<string>,
+): ReferenceLink[] {
+  return configs.flatMap((config): ReferenceLink[] => {
+    if (typeof config !== "string") {
+      return [{ sectionId: slugify(config.title), ...config }];
+    }
+
+    placed.add(config);
+
+    const section = store.sections.get(config);
+
+    if (!section) {
+      store.warnings.push(`meta.reference_links: section id "${config}" は存在しません`);
+
+      return [];
+    }
+
+    return section.items
+      .slice(0, 1)
+      .map(({ path, source }) => ({ sectionId: config, title: section.title, path, source }));
+  });
+}
+
+/**
+ * group にも常設リンクにも入らなかった section を、題の順に集める。
+ *
+ * @param store - 組み立て中の section
+ * @param placed - 置き終えた section id
+ * @returns 残った section
+ */
+function collectOrphans(store: SectionStore, placed: ReadonlySet<string>): WorkingSection[] {
+  const orphans = [...store.sections.values()]
+    .filter((section) => !placed.has(section.id))
+    .sort((left, right) => left.title.localeCompare(right.title));
+
+  if (orphans.length) {
+    store.warnings.push(
+      `どの group にも入っていない section (${orphans.map((section) => section.id).join(", ")}) を "Uncategorized" へまとめました`,
+    );
+  }
+
+  return orphans;
+}
 
 /**
  * manifest と走査結果から `docs.json` を組む。
@@ -248,266 +617,26 @@ export function buildDocsJson(
   const meta = metaSchema.parse(parsed[META_KEY] ?? {});
   const store = createSectionStore(meta.section_titles);
 
-  for (const [sectionId, value] of Object.entries(parsed)) {
-    if (sectionId === META_KEY || !Array.isArray(value)) {
-      continue;
-    }
-
-    const section = store.ensure(sectionId, autoTitle(sectionId));
-
-    for (const entry of value) {
-      store.add(
-        section,
-        {
-          name: autoTitle(basename(entry.dst)),
-          path: entry.dst.replace(/^docs\/portal\//, "./"),
-          source: entry.src,
-          lang: langOf(entry.dst),
-        },
-        guideIdOf(entry.dst),
-      );
-    }
-  }
-
-  for (const directory of discovered.directories) {
-    if (!directory.hasIndexHtml && !directory.enFiles.length && !directory.jaFiles.length) {
-      continue;
-    }
-
-    const section = store.ensure(directory.name, autoTitle(directory.name));
-
-    if (directory.hasIndexHtml) {
-      store.add(
-        section,
-        {
-          name: section.title,
-          path: `../${directory.name}/index.html`,
-          source: `docs/${directory.name}/index.html`,
-          lang: "all",
-        },
-        directory.name,
-      );
-    }
-
-    for (const file of directory.enFiles) {
-      store.add(
-        section,
-        {
-          name: autoTitle(file),
-          path: `../${directory.name}/${file}`,
-          source: `docs/${directory.name}/${file}`,
-          lang: "en",
-        },
-        guideIdOf(file),
-      );
-    }
-
-    for (const file of directory.jaFiles) {
-      store.add(
-        section,
-        {
-          name: autoTitle(file),
-          path: `../${directory.name}/${file}`,
-          source: `docs/${directory.name}/${file}`,
-          lang: "ja",
-        },
-        guideIdOf(file),
-      );
-    }
-  }
-
-  if (discovered.rootEnFiles.length || discovered.rootJaFiles.length) {
-    const section = store.ensure(ROOT_MD_SECTION_ID, autoTitle(ROOT_MD_SECTION_ID));
-
-    for (const file of discovered.rootEnFiles) {
-      store.add(
-        section,
-        { name: autoTitle(file), path: `../${file}`, source: `docs/${file}`, lang: "en" },
-        guideIdOf(file),
-      );
-    }
-
-    for (const file of discovered.rootJaFiles) {
-      store.add(
-        section,
-        { name: autoTitle(file), path: `../${file}`, source: `docs/${file}`, lang: "ja" },
-        guideIdOf(file),
-      );
-    }
-  }
+  addManifestItems(store, parsed);
+  addDiscoveredItems(store, discovered);
 
   for (const section of store.sections.values()) {
-    section.items.sort((left, right) =>
-      LANG_ORDER[left.lang] === LANG_ORDER[right.lang]
-        ? left.name.localeCompare(right.name)
-        : LANG_ORDER[left.lang] - LANG_ORDER[right.lang],
-    );
+    section.items.sort(compareItems);
   }
 
-  const subgroupsBySection = new Map<string, { title: string; items: WorkingItem[] }[]>();
-
-  for (const [sectionId, configs] of Object.entries(meta.subgroups)) {
-    const section = store.sections.get(sectionId);
-
-    if (!section) {
-      store.warnings.push(`meta.subgroups: section id "${sectionId}" は存在しません`);
-
-      continue;
-    }
-
-    const byGuideId = new Map<string, WorkingItem[]>();
-
-    for (const item of section.items) {
-      byGuideId.set(item.guideId, [...(byGuideId.get(item.guideId) ?? []), item]);
-    }
-
-    const subgroups: { title: string; items: WorkingItem[] }[] = [];
-    const placed = new Set<string>();
-
-    for (const config of configs) {
-      const items: WorkingItem[] = [];
-
-      for (const guideId of config.items) {
-        const matched = byGuideId.get(guideId);
-
-        if (!matched) {
-          store.warnings.push(
-            `meta.subgroups[${sectionId}][${config.title}]: guide id "${guideId}" は存在しません`,
-          );
-
-          continue;
-        }
-
-        placed.add(guideId);
-        items.push(...matched);
-      }
-
-      if (items.length) {
-        subgroups.push({ title: config.title, items });
-      }
-    }
-
-    const others = section.items.filter((item) => !placed.has(item.guideId));
-
-    if (others.length) {
-      subgroups.push({ title: "Other", items: others });
-    }
-
-    if (subgroups.length) {
-      subgroupsBySection.set(sectionId, subgroups);
-    }
-  }
-
-  /** 出力する項目の形へ戻す。guideId は subgroup へ割り当てるための内部の鍵で、ビューアーは使わない。 */
-  const toOutputItem = ({ guideId: _guideId, ...item }: WorkingItem): DocItem => item;
-
-  /**
-   * 出力する section の形へ組む。subgroup があれば添える。
-   *
-   * @param section - 組み立て中の section
-   * @returns `docs.json` に載せる section
-   */
-  const toOutputSection = (section: WorkingSection) => {
-    const subgroups = subgroupsBySection.get(section.id);
-
-    return {
-      id: section.id,
-      slug: slugify(section.id),
-      title: section.title,
-      items: section.items.map(toOutputItem),
-      ...(subgroups
-        ? {
-            subgroups: subgroups.map((subgroup) => ({
-              title: subgroup.title,
-              items: subgroup.items.map(toOutputItem),
-            })),
-          }
-        : {}),
-    };
-  };
-
-  const groups: { title: string; slug: string; sections: ReturnType<typeof toOutputSection>[] }[] =
-    [];
-  const placedSectionIds = new Set<string>();
-
-  for (const config of meta.groups) {
-    const groupSections: ReturnType<typeof toOutputSection>[] = [];
-
-    for (const id of config.sections) {
-      const section = store.sections.get(id);
-
-      if (!section) {
-        store.warnings.push(
-          `meta.groups: section id "${id}" は存在しません（group: ${config.title}）`,
-        );
-
-        continue;
-      }
-
-      if (placedSectionIds.has(id)) {
-        store.warnings.push(
-          `meta.groups: section id "${id}" が複数の group にあります（"${config.title}" 側を飛ばしました）`,
-        );
-
-        continue;
-      }
-
-      placedSectionIds.add(id);
-      groupSections.push(toOutputSection(section));
-    }
-
-    if (groupSections.length) {
-      groups.push({ title: config.title, slug: slugify(config.title), sections: groupSections });
-    }
-  }
-
-  const referenceLinks: { sectionId: string; title: string; path: string; source?: string }[] = [];
-
-  for (const config of meta.reference_links) {
-    if (typeof config !== "string") {
-      referenceLinks.push({ sectionId: slugify(config.title), ...config });
-
-      continue;
-    }
-
-    placedSectionIds.add(config);
-
-    const section = store.sections.get(config);
-
-    if (!section) {
-      store.warnings.push(`meta.reference_links: section id "${config}" は存在しません`);
-
-      continue;
-    }
-
-    const primary = section.items[0];
-
-    if (primary) {
-      referenceLinks.push({
-        sectionId: config,
-        title: section.title,
-        path: primary.path,
-        source: primary.source,
-      });
-    }
-  }
-
-  const orphans = [...store.sections.values()].filter(
-    (section) => !placedSectionIds.has(section.id),
-  );
-
-  if (orphans.length) {
-    groups.push({
-      title: "Uncategorized",
-      slug: "uncategorized",
-      sections: orphans
-        .sort((left, right) => left.title.localeCompare(right.title))
-        .map(toOutputSection),
-    });
-    store.warnings.push(
-      `どの group にも入っていない section (${orphans.map((section) => section.id).join(", ")}) を "Uncategorized" へまとめました`,
-    );
-  }
+  const subgroups = resolveSubgroups(store, meta.subgroups);
+  const placed = new Set<string>();
+  const placedGroups = placeInGroups(store, meta.groups, placed);
+  const referenceLinks = buildReferenceLinks(store, meta.reference_links, placed);
+  const orphans = collectOrphans(store, placed);
+  const groups: OutputGroup[] = [
+    ...placedGroups,
+    ...(orphans.length ? [{ title: "Uncategorized", sections: orphans }] : []),
+  ].map(({ title, sections }) => ({
+    title,
+    slug: slugify(title),
+    sections: sections.map((section) => toOutputSection(section, subgroups.get(section.id))),
+  }));
 
   return {
     docs: {
