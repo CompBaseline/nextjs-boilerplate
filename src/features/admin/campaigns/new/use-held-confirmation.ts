@@ -70,6 +70,7 @@ export function useHeldConfirmation({
   });
 
   useEffect(() => {
+    /** 離れたことを忘れる。 */
     const forget = () => setPlace("here");
     // 確かめ直す側より先に受ける。
     window.addEventListener("pageshow", forget, { capture: true });
