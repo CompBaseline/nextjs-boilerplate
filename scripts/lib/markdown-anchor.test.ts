@@ -76,6 +76,18 @@ describe("collectAnchors", () => {
     expect(collectAnchors("---\nkey: value\n# 注記\n---\n# 表題\n")).toEqual(new Set(["表題"]));
   });
 
+  it("区切り線の次の行が見出しなら、設定と見なさずに読む", () => {
+    expect(collectAnchors("---\n# 表題\n\n---\n")).toEqual(new Set(["表題"]));
+  });
+
+  it("連番が別の見出しの綴りと重なるときは、次の番号へ進む", () => {
+    expect(collectAnchors("## A\n## A\n## A-1\n")).toEqual(new Set(["a", "a-1", "a-1-1"]));
+  });
+
+  it("空白の入った id は、錨にしない", () => {
+    expect(collectAnchors('<a id="one two"></a>\n')).toEqual(new Set());
+  });
+
   it("閉じていない設定の後ろも読む", () => {
     expect(collectAnchors("---\nkey: value\n# 表題\n")).toEqual(new Set(["表題"]));
   });

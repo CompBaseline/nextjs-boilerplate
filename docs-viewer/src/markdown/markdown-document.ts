@@ -3,7 +3,7 @@ import { marked } from "marked";
 import { SanitizedDocument } from "../sanitize/sanitized-document";
 
 /** 文書の先頭の設定の始まり。区切りの線で始まる本文と取り違えないよう、次の行が設定の形かも見る。 */
-const FRONTMATTER_START = /^\uFEFF?---\r?\n(?:#|[\w-]+:)/;
+const FRONTMATTER_START = /^\uFEFF?---\r?\n[\w-]+:/;
 
 const FRONTMATTER_END = /\n---\r?(?:\n|$)/;
 

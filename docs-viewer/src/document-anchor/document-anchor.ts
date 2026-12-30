@@ -2,6 +2,9 @@ import type { Element, Nodes } from "hast";
 
 const HEADING = /^h[1-6]$/;
 
+/** 錨として使える `id`。空白の入った値は、1 つの錨として指せない。 */
+const EXPLICIT_ID = /^\S+$/;
+
 /**
  * 節が見出しの要素かを判定する。
  *
@@ -41,12 +44,34 @@ function anchorOf(heading: string): string {
 }
 
 /**
+ * 前に使った錨と重ならないよう、番号を付ける。
+ *
+ * @param base - 番号を付ける前の錨
+ * @param seen - 使った錨と、そこから付けた番号の最大。書き換える
+ * @returns 重ならない錨
+ */
+function numbered(base: string, seen: Map<string, number>): string {
+  let anchor = base;
+  let count = seen.get(base) ?? 0;
+
+  while (seen.has(anchor)) {
+    count += 1;
+    anchor = `${base}-${count}`;
+  }
+
+  seen.set(base, count);
+  seen.set(anchor, seen.get(anchor) ?? 0);
+
+  return anchor;
+}
+
+/**
  * 見出しごとに、その見出しを指せる錨を集める。
  *
  * @remarks
  * 文書が `<a id>` で書いた錨は、次に現れる見出しか、それを囲む見出しに付ける。
  *
- * sanitize を通す前の木を渡す。sanitize は `id` を落とすため、通した後では `<a id>` を拾えない。
+ * 本文として表示する木は `id` を持たないので、`id` を残した木を渡す。
  *
  * @param root - 文書の木
  * @returns 見出しの順に並べた錨。それぞれの先頭が、見出しの文字から作った錨
@@ -62,17 +87,21 @@ export function collectHeadingAnchors(root: Nodes): string[][] {
    * @param node - たどる節
    */
   function visit(node: Nodes) {
-    if (node.type === "element" && node.tagName === "a" && typeof node.properties.id === "string") {
-      pending.push(node.properties.id.toLowerCase());
+    if (
+      node.type === "element" &&
+      node.tagName === "a" &&
+      EXPLICIT_ID.test(String(node.properties.id ?? ""))
+    ) {
+      pending.push(String(node.properties.id).toLowerCase());
     }
 
     if (isHeading(node)) {
-      const base = anchorOf(textOf(node));
-      const count = seen.get(base) ?? 0;
+      const anchors = [numbered(anchorOf(textOf(node)), seen), ...pending];
 
-      seen.set(base, count + 1);
+      pending = [];
+      headings.push(anchors);
       node.children.forEach(visit);
-      headings.push([count === 0 ? base : `${base}-${count}`, ...pending]);
+      anchors.push(...pending);
       pending = [];
     } else if ("children" in node) {
       node.children.forEach(visit);

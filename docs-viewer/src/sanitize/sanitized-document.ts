@@ -3,7 +3,7 @@ import { fromHtml } from "hast-util-from-html";
 import { sanitize } from "hast-util-sanitize";
 
 import { collectHeadingAnchors, isHeading } from "../document-anchor/document-anchor";
-import { DOCUMENT_SANITIZE_SCHEMA } from "./document.definition";
+import { DOCUMENT_ANCHOR_SCHEMA, DOCUMENT_SANITIZE_SCHEMA } from "./document.definition";
 
 /**
  * hast のノードを root ノードへ揃えます。
@@ -102,7 +102,10 @@ export class SanitizedDocument {
     const sanitized = toDocumentRoot(sanitize(parsed, DOCUMENT_SANITIZE_SCHEMA));
 
     dropProtocolRelativeUrls(sanitized);
-    attachHeadingAnchors(sanitized, collectHeadingAnchors(parsed));
+    attachHeadingAnchors(
+      sanitized,
+      collectHeadingAnchors(sanitize(parsed, DOCUMENT_ANCHOR_SCHEMA)),
+    );
 
     return new SanitizedDocument(sanitized);
   }

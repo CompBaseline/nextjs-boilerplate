@@ -16,7 +16,7 @@ const HEADING = /^#{1,6}[ \t]+(.*)/;
 const CLOSING_HASHES = /[ \t]#+$/;
 
 /** 文書の先頭の設定の始まり。区切りの線で始まる本文と取り違えないよう、次の行が設定の形かも見る。 */
-const FRONTMATTER_START = /^---\r?\n(?:#|[\w-]+:)/;
+const FRONTMATTER_START = /^---\r?\n[\w-]+:/;
 
 const FRONTMATTER_END = /\n---\r?(?:\n|$)/;
 
@@ -35,7 +35,7 @@ const CODE_SPAN = /(`+)([^`]+)\1/g;
  *
  * 見出しの slug ではなく明示の錨を正とする判断は、[scripts](../README.md#related-adrs)が持ちます。
  */
-const EXPLICIT_ANCHOR = /(?<=<a\s[^<>]*\bid=")[^"]+/gi;
+const EXPLICIT_ANCHOR = /(?<=<a\s[^<>]*\bid=")[^"\s]+(?=")/gi;
 
 /**
  * 見出しを GitHub と同じ規則でアンカーへ変換する。
@@ -66,7 +66,7 @@ export function toAnchor(heading: string): string {
  * Markdown が持つアンカーを集める。
  *
  * @remarks
- * 同じ見出しが 2 度目以降に現れたときは `-1` / `-2` が付きます。GitHub の採番に合わせています。
+ * 同じ見出しが 2 度目以降に現れたときは `-1` / `-2` が付きます。
  *
  * コードフェンスの中の `#` は見出しではありません。外さないと、例示した見出しがアンカーとして
  * 数えられ、実在しない節への参照が通ります。明示の錨も同じ理由でフェンスの外だけを見ます。
@@ -96,14 +96,32 @@ export function collectAnchors(markdown: string): Set<string> {
 
     if (heading === undefined) continue;
 
-    const base = toAnchor(heading.trimEnd().replace(CLOSING_HASHES, ""));
-    const count = seen.get(base) ?? 0;
-
-    seen.set(base, count + 1);
-    anchors.add(count === 0 ? base : `${base}-${count}`);
+    anchors.add(numbered(toAnchor(heading.trimEnd().replace(CLOSING_HASHES, "")), seen));
   }
 
   return anchors;
+}
+
+/**
+ * 前に使った錨と重ならないよう、番号を付ける。
+ *
+ * @param base - 番号を付ける前の錨
+ * @param seen - 使った錨と、そこから付けた番号の最大。書き換える
+ * @returns 重ならない錨
+ */
+function numbered(base: string, seen: Map<string, number>): string {
+  let anchor = base;
+  let count = seen.get(base) ?? 0;
+
+  while (seen.has(anchor)) {
+    count += 1;
+    anchor = `${base}-${count}`;
+  }
+
+  seen.set(base, count);
+  seen.set(anchor, seen.get(anchor) ?? 0);
+
+  return anchor;
 }
 
 /**

@@ -27,7 +27,7 @@ function anchorsIn(node: Nodes): string[] {
 function compare(markdown: string) {
   return {
     checked: [...collectAnchors(markdown)].sort(),
-    shown: [...new Set(anchorsIn(parseMarkdownDocument(markdown).root))].sort(),
+    shown: anchorsIn(parseMarkdownDocument(markdown).root).sort(),
   };
 }
 
@@ -35,6 +35,8 @@ describe("見出しの錨", () => {
   // ----- 正常系 -----
   it.each([
     ["同じ見出しが 3 つ在る文書", "## 節\n\n## 節\n\n### 節\n", ["節", "節-1", "節-2"]],
+    ["連番と同じ綴りの見出しが在る文書", "## A\n\n## A\n\n## A-1\n", ["a", "a-1", "a-1-1"]],
+    ["連番より先に同じ綴りの見出しが在る文書", "## A\n\n## A-1\n\n## A\n", ["a", "a-1", "a-2"]],
     ["記号の入った見出し", "## A / B: C (D) & E_F!\n", ["a--b-c-d--e_f"]],
     ["全角の文字と記号の見出し", "## Ａ１（注）・「値」の扱い\n", ["ａ１注値の扱い"]],
     ["コードの入った見出し", "## `<purpose>.schema.ts` と `[id]`\n", ["purposeschemats-と-id"]],
@@ -57,7 +59,7 @@ describe("見出しの錨", () => {
       expect(compared.length).toBeGreaterThan(MINIMUM_MARKDOWN);
       expect(compared.flatMap(({ shown }) => shown).length).toBeGreaterThan(MINIMUM_ANCHORS);
       expect(
-        compared.filter(({ checked, shown }) => checked.join(" ") !== shown.join(" ")),
+        compared.filter(({ checked, shown }) => JSON.stringify(checked) !== JSON.stringify(shown)),
       ).toEqual([]);
     },
     TIMEOUT_MS,

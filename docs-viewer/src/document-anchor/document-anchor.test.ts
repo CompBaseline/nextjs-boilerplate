@@ -42,6 +42,20 @@ describe("collectHeadingAnchors", () => {
     expect(anchorsOf("<h2>節</h2><h3>節</h3><h2>節</h2>")).toEqual([["節"], ["節-1"], ["節-2"]]);
   });
 
+  it("連番が別の見出しの綴りと重なるときは、次の番号へ進む", () => {
+    expect(anchorsOf("<h2>A</h2><h2>A</h2><h2>A-1</h2><h2>A</h2>")).toEqual([
+      ["a"],
+      ["a-1"],
+      ["a-1-1"],
+      ["a-2"],
+    ]);
+    expect(anchorsOf("<h2>A</h2><h2>A-1</h2><h2>A</h2>")).toEqual([["a"], ["a-1"], ["a-2"]]);
+  });
+
+  it("入れ子の見出しは、外側を先に数える", () => {
+    expect(anchorsOf("<h2>外<span><h3>内</h3></span></h2>")).toEqual([["外内"], ["内"]]);
+  });
+
   it("明示の錨を、すぐ後ろの見出しへ小文字で添える", () => {
     expect(anchorsOf('<p><a id="A"></a><a id="b"></a></p><h2>節</h2><h2>次</h2>')).toEqual([
       ["節", "a", "b"],
@@ -54,6 +68,14 @@ describe("collectHeadingAnchors", () => {
   });
 
   // ----- 錨にならないもの -----
+  it("見出しの中のコメントは、綴りに入れない", () => {
+    expect(anchorsOf("<h2>前<!-- 注記 -->後</h2>")).toEqual([["前後"]]);
+  });
+
+  it("空白の入った id は、錨にしない", () => {
+    expect(anchorsOf('<a id="one two"></a><h2>節</h2>')).toEqual([["節"]]);
+  });
+
   it("コメントと、id を持たない link と、後ろに見出しの無い錨は数えない", () => {
     expect(anchorsOf('<!-- x --><a href="#a">a</a><h2>節</h2><a id="last"></a>')).toEqual([["節"]]);
   });

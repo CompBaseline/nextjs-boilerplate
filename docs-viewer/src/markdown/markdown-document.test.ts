@@ -75,7 +75,7 @@ describe("parseMarkdownDocument", () => {
   // ----- 先頭の設定 -----
   it.each([
     ["設定", "---\nkey: value\n---\n\n# 題\n"],
-    ["コメントから始まる設定", "---\n# 注記\nkey: value\n---\n# 題\n"],
+    ["コメントの入った設定", "---\nkey: value\n# 注記\n---\n# 題\n"],
     ["改行が CRLF の設定", "---\r\nkey: value\r\n---\r\n\r\n# 題\r\n"],
     ["BOM の後の設定", "\uFEFF---\nkey: value\n---\n# 題\n"],
   ])("先頭の%sを本文へ出さない", (_name, markdown) => {
@@ -96,6 +96,12 @@ describe("parseMarkdownDocument", () => {
     const { root } = parseMarkdownDocument("---\n\n本文\n\n---\n\n続き\n");
 
     expect(tagNamesOf(root)).toEqual(["hr", "p", "hr", "p"]);
+  });
+
+  it("区切り線の次の行が見出しなら、設定と見なさずに残す", () => {
+    const { root } = parseMarkdownDocument("---\n# 題\n\n本文\n\n---\n\n続き\n");
+
+    expect(tagNamesOf(root)).toEqual(["hr", "h1", "p", "hr", "p"]);
   });
 
   it("閉じていない設定は、本文として残す", () => {

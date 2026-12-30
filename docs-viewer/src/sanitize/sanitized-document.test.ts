@@ -124,10 +124,30 @@ describe("SanitizedDocument", () => {
     ]);
   });
 
-  it("本文が書いた id と錨の属性は通さない", () => {
-    const { root } = SanitizedDocument.from('<h2 id="x" data-anchors="偽" tabindex="0">節</h2>');
+  it("本文が書いた id と錨と focus の属性は、どの要素からも通さない", () => {
+    const { root } = SanitizedDocument.from(
+      ["h2", "p", "a"]
+        .map((name) => `<${name} id="${name}" data-anchors="偽" tabindex="0">節</${name}>`)
+        .join(""),
+    );
 
-    expect(firstElement(root, "h2")?.properties).toEqual({ dataAnchors: "節", tabIndex: -1 });
+    expect(collectElements(root).map(({ tagName, properties }) => [tagName, properties])).toEqual([
+      ["h2", { dataAnchors: "節", tabIndex: -1 }],
+      ["p", {}],
+      ["a", {}],
+    ]);
+  });
+
+  it("通さない見出しと文字が在っても、残った見出しに自分の錨を付ける", () => {
+    const { root } = SanitizedDocument.from(
+      "<svg><script><desc><h2>消える</h2></desc></script></svg><h2>残る<script>x</script></h2><h2>外<span><h3>内</h3></span></h2>",
+    );
+
+    expect(
+      collectElements(root)
+        .filter((element) => /^h\d$/.test(element.tagName))
+        .map((element) => element.properties.dataAnchors),
+    ).toEqual(["残る", "外内", "内"]);
   });
 
   it("リポジトリ内を指す相対 link を通す", () => {
