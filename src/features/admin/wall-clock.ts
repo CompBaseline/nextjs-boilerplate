@@ -38,7 +38,8 @@ export function wallClockToInstant(wallClock: string): string {
  *
  * @remarks
  * 時差の無い値と、暦に無い日付は読みません。`Date` は前者を実行環境の時間帯で、後者を翌月の日付として
- * 読むので、送った人が決めたのと違う瞬間になります。
+ * 読むので、送った人が決めたのと違う瞬間になります。UTC に直すと 4 桁の年を外れる値も、API へ送れないので
+ * 読みません。
  *
  * @param text - 時差のある瞬間の文字列
  * @returns 読めた日時。空か読めなければ null
@@ -52,7 +53,7 @@ export function instantOf(text: string): Date | null {
 
   const instant = new Date(text);
 
-  if (Number.isNaN(instant.getTime())) {
+  if (Number.isNaN(instant.getTime()) || !INSTANT_PATTERN.test(instant.toISOString())) {
     return null;
   }
 
