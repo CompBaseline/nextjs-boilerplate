@@ -67,14 +67,13 @@ describe("VisitedDocument", () => {
       <VisitedDocument isCurrent links={links} onFollow={onFollow} visit={visit} />,
     );
     const link = screen.getByRole("link", { name: "コード" });
+    const shown = container.firstElementChild?.getAttribute("class");
 
     rerender(<VisitedDocument isCurrent={false} links={links} onFollow={onFollow} visit={visit} />);
     rerender(<VisitedDocument isCurrent links={links} onFollow={onFollow} visit={visit} />);
 
     expect(screen.getByRole("link", { name: "コード" })).toBe(link);
     expect(container.firstElementChild).not.toHaveAttribute("inert");
-    for (const hiding of ["invisible", "absolute", "h-0", "overflow-hidden"]) {
-      expect(container.firstElementChild).not.toHaveClass(hiding);
-    }
+    expect(container.firstElementChild).toHaveAttribute("class", shown);
   });
 });

@@ -41,17 +41,7 @@ export type DocumentLinks = {
 /** リポジトリの中の場所。`path` は先頭の `/` を持たず、最上位は空文字になる。 */
 type RepositoryPath = { path: string; query: string; fragment: string; isDirectory: boolean };
 
-const WEB_PAGE = /^https?:\/\/[^/?#\\]/i;
-
-/**
- * ページとして開ける URL かどうかを答える。
- *
- * @param url - 文書に書かれた URL
- * @returns ホストを持つ http か https の URL なら `true`
- */
-function isWebPage(url: string): boolean {
-  return WEB_PAGE.test(url) && URL.canParse(url);
-}
+const WEB_PAGE = /^https?:\/\/[^/?#\\:@]/i;
 
 const MAIL = /^mailto:/i;
 
@@ -217,7 +207,7 @@ export function createDocumentLinks({
   }
 
   function linkOf(source: string | undefined, href: string): DocumentLink {
-    if (isWebPage(href)) {
+    if (WEB_PAGE.test(href)) {
       return { kind: "page", href };
     }
 
@@ -254,7 +244,7 @@ export function createDocumentLinks({
   }
 
   function imageOf(source: string | undefined, src: string): string | null {
-    if (isWebPage(src)) {
+    if (WEB_PAGE.test(src)) {
       return src;
     }
 
