@@ -76,6 +76,9 @@ describe("RichTextEditor", () => {
     fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
 
     expect(screen.queryByRole("button", { name: "リンク" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "太字" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "箇条書き" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "区切り線" })).not.toBeInTheDocument();
   });
 
   it("プレビューから戻ると書きかけが残っている", async () => {
@@ -218,6 +221,78 @@ describe("RichTextEditor", () => {
     expect(toolbarButton("箇条書き")).toBeDisabled();
     expect(toolbarButton("リンク")).toBeDisabled();
     expect(toolbarButton("区切り線")).toBeDisabled();
+  });
+
+  it("表示した後で読み取り専用へ切り替えると、編集も toolbar の操作もできなくなる", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <RichTextEditor defaultValue="<p>本文</p>" label="本文" onChange={onChange} />,
+    );
+
+    rerender(
+      <RichTextEditor defaultValue="<p>本文</p>" disabled label="本文" onChange={onChange} />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "本文" })).toHaveAttribute(
+      "contenteditable",
+      "false",
+    );
+    expect(toolbarButton("太字")).toBeDisabled();
+    expect(toolbarButton("箇条書き")).toBeDisabled();
+    expect(toolbarButton("リンク")).toBeDisabled();
+    expect(toolbarButton("区切り線")).toBeDisabled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("読み取り専用から戻すと、書きかけを保ったまま編集できる", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <RichTextEditor defaultValue="<p>本文</p>" disabled label="本文" onChange={onChange} />,
+    );
+
+    rerender(<RichTextEditor defaultValue="<p>本文</p>" label="本文" onChange={onChange} />);
+
+    expect(screen.getByRole("textbox", { name: "本文" })).toHaveAttribute(
+      "contenteditable",
+      "true",
+    );
+    expect(screen.getByRole("textbox", { name: "本文" })).toHaveTextContent("本文");
+    expect(toolbarButton("太字")).toBeEnabled();
+    expect(toolbarButton("リンク")).toBeEnabled();
+    expect(toolbarButton("区切り線")).toBeEnabled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("読み取り専用へ切り替えて戻しても、編集した内容と元に戻す履歴が残る", () => {
+    const { rerender } = render(
+      <RichTextEditor defaultValue="<p>本文</p>" label="本文" onChange={noop} />,
+    );
+    fireEvent.click(toolbarButton("見出し 2"));
+
+    rerender(<RichTextEditor defaultValue="<p>本文</p>" disabled label="本文" onChange={noop} />);
+    expect(toolbarButton("元に戻す")).toBeDisabled();
+    expect(screen.getByRole("heading", { level: 2, name: "本文" })).toBeInTheDocument();
+
+    rerender(<RichTextEditor defaultValue="<p>本文</p>" label="本文" onChange={noop} />);
+    expect(screen.getByRole("heading", { level: 2, name: "本文" })).toBeInTheDocument();
+
+    fireEvent.click(toolbarButton("元に戻す"));
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "本文" })).toHaveTextContent("本文");
+  });
+
+  it("開いているリンクの入力は、読み取り専用の間だけ隠し、打ちかけを残す", () => {
+    const { rerender } = render(<RichTextEditor label="本文" onChange={noop} />);
+    fireEvent.click(toolbarButton("リンク"));
+    fireEvent.change(screen.getByLabelText("リンク先"), { target: { value: "/items" } });
+
+    rerender(<RichTextEditor disabled label="本文" onChange={noop} />);
+    expect(screen.queryByLabelText("リンク先")).not.toBeInTheDocument();
+    expect(toolbarButton("リンク")).toHaveAttribute("aria-expanded", "false");
+
+    rerender(<RichTextEditor label="本文" onChange={noop} />);
+    expect(screen.getByLabelText("リンク先")).toHaveValue("/items");
+    expect(toolbarButton("リンク")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("読み取り専用でもプレビューへは切り替えられる", () => {
@@ -481,6 +556,45 @@ describe("RichTextEditor", () => {
       );
     });
 
+    it("選択範囲が無いまま挿入した後は、続く入力をリンクに含めない", () => {
+      renderEditor({ defaultValue: "<p>本文</p>" });
+
+      fireEvent.click(toolbarButton("リンク"));
+      fireEvent.change(screen.getByLabelText("リンク先"), {
+        target: { value: "https://example.com/b" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+      expect(toolbarButton("リンク")).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("Enter の既定の動作を止め、外側のフォームを送信させない", () => {
+      renderEditor({ defaultValue: "<p>本文</p>" });
+
+      fireEvent.click(toolbarButton("リンク"));
+
+      expect(fireEvent.keyDown(screen.getByLabelText("リンク先"), { key: "Enter" })).toBe(false);
+    });
+
+    it.each([
+      ["変換中と名乗る Enter", { key: "Enter", keyCode: 13, isComposing: true }],
+      ["IME が処理した Enter", { key: "Enter", keyCode: 229 }],
+    ])("%s では適用せず、変換を終えた後の Enter で適用する", (_, composing) => {
+      renderEditor({ defaultValue: '<p><a href="https://example.com/a">リンク</a></p>' });
+      fireEvent.click(toolbarButton("リンク"));
+      const input = screen.getByLabelText("リンク先");
+      fireEvent.change(input, { target: { value: "/items/1" } });
+
+      fireEvent.keyDown(input, composing);
+      expect(screen.getByRole("link", { name: "リンク" })).toHaveAttribute(
+        "href",
+        "https://example.com/a",
+      );
+
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+      expect(screen.getByRole("link", { name: "リンク" })).toHaveAttribute("href", "/items/1");
+    });
+
     it("Enter でも適用する", () => {
       renderEditor({ defaultValue: '<p><a href="https://example.com/a">リンク</a></p>' });
 
@@ -653,6 +767,45 @@ describe("RichTextEditor", () => {
       editor.commands.setLink({ href: "javascript:alert(1)" });
 
       expect(editor.getHTML()).toBe("<p>本文</p>");
+
+      editor.destroy();
+    });
+
+    it.each(["tel:0312345678", "//other.example/x"])(
+      "allowlist に無いリンク先 %s を、読み込んだ内容に残さない",
+      (href) => {
+        const editor = createHeadlessEditor();
+
+        editor.commands.setContent(`<p><a href="${href}">リンク</a></p>`);
+
+        expect(editor.getHTML()).toContain("リンク");
+        expect(editor.getHTML()).not.toContain(href);
+
+        editor.destroy();
+      },
+    );
+
+    it("編集中に本文のリンクを押しても、リンク先を開かない", () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const editor = createHeadlessEditor();
+      editor.commands.setContent('<p><a href="https://example.com/a">リンク</a></p>');
+      const link = editor.view.dom.querySelector("a");
+      if (link === null) throw new Error("リンクが見つかりません");
+      const asked = vi.fn();
+
+      // jsdom は座標から本文の位置を引けないので、editor が持つ click の受け手を直接呼ぶ。
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        editor.view.someProp("handleClick", (handleClick) => {
+          asked();
+
+          return handleClick(editor.view, 1, event);
+        });
+      });
+      fireEvent.click(link);
+
+      expect(asked).toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
 
       editor.destroy();
     });
