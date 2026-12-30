@@ -67,14 +67,15 @@ export function CampaignConfirmDialog({
   outcomeOpen,
   pending,
 }: CampaignConfirmDialogProps) {
-  const dialog = useConfirmationDialog({ onDismiss, openerRef, pending });
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   return (
-    <AlertDialog onOpenChange={dialog.onOpenChange} open={open}>
-      <AlertDialogContent
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-        onOpenAutoFocus={dialog.onOpenAutoFocus}
-      >
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
           <AlertDialogHeader>
             <AlertDialogTitle>この内容でキャンペーンを定義しますか？</AlertDialogTitle>
@@ -91,7 +92,7 @@ export function CampaignConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <div className="outline-hidden" ref={dialog.failureRef} tabIndex={-1}>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
               <Alert variant="destructive">
                 <AlertTitle>
                   {submissionFailureTitle(outcomeOpen, "定義できませんでした")}

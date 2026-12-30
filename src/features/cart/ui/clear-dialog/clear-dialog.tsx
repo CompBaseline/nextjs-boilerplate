@@ -35,14 +35,12 @@ export type CartClearDialogProps = {
  */
 export function CartClearDialog({ clearing }: CartClearDialogProps) {
   const { dialog, isOpen, isOutcomeOpen, pending, state, submit } = clearing;
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = dialog;
   const hasFailure = state.status === "error" && state.formError !== null;
 
   return (
-    <AlertDialog onOpenChange={dialog.onOpenChange} open={isOpen}>
-      <AlertDialogContent
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-        onOpenAutoFocus={dialog.onOpenAutoFocus}
-      >
+    <AlertDialog onOpenChange={onOpenChange} open={isOpen}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={submit}>
           <ViewerField />
           <AlertDialogHeader>
@@ -52,7 +50,7 @@ export function CartClearDialog({ clearing }: CartClearDialogProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {hasFailure ? (
-            <div className="mt-4 outline-hidden" ref={dialog.failureRef} tabIndex={-1}>
+            <div className="mt-4 outline-hidden" ref={failureRef} tabIndex={-1}>
               <CartActionError
                 isOutcomeOpen={isOutcomeOpen}
                 state={state}
