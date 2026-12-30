@@ -77,6 +77,10 @@ describe("validateQuantity", () => {
     expect(validateQuantity("1.5")).toBe("在庫数は 0 以上の整数で入力してください。");
   });
 
+  it("数字だけでない綴りを断る", () => {
+    expect(validateQuantity("1e3")).toBe("在庫数は 0 以上の整数で入力してください。");
+  });
+
   it("負の値を断る", () => {
     expect(validateQuantity("-1")).toBe("在庫数は 0 以上の整数で入力してください。");
   });
@@ -95,6 +99,12 @@ describe("validateStockWarningThreshold", () => {
   // ----- 異常系 -----
   it("整数でない入力を断る", () => {
     expect(validateStockWarningThreshold("2.5")).toBe(
+      "在庫警告の閾値は 0 以上の整数で入力してください。",
+    );
+  });
+
+  it("数字だけでない綴りを断る", () => {
+    expect(validateStockWarningThreshold("0x10")).toBe(
       "在庫警告の閾値は 0 以上の整数で入力してください。",
     );
   });
