@@ -57,6 +57,23 @@ const failingEach: WithdrawUserAction = (previous, formData) =>
         target: { id: ADMIN_USER_ROWS[1]?.id ?? "", name: "佐藤 花子" },
       });
 
+/** どの利用者の退会も成立した状態を作る。 */
+const succeedingEach: WithdrawUserAction = (_previous, formData) =>
+  Promise.resolve(
+    succeededActionState({
+      name:
+        ADMIN_USER_ROWS.find(({ id }) => id === formData.get(WITHDRAW_FORM_NAMES.userId))?.name ??
+        "",
+    }),
+  );
+
+/** 山田 太郎 の退会は成立し、ほかの利用者は進行中の購入が残って拒まれた状態を作る。 */
+const succeedingFirst: WithdrawUserAction = (previous, formData) =>
+  (formData.get(WITHDRAW_FORM_NAMES.userId) === TARGET.id ? succeeding : failingEach)(
+    previous,
+    formData,
+  );
+
 /**
  * 行の操作 menu を開いてから「退会させる」を選び、確認の中の送信まで押す。
  *
@@ -182,6 +199,34 @@ export const TwoFailures: Story = {
 
     await withdraw(canvasElement);
     await canvas.findByText("山田 太郎 の退会の結果を確認できませんでした");
+    await withdraw(canvasElement, "佐藤 花子");
+    await canvas.findByText("佐藤 花子 を退会させられませんでした");
+    canvas.getByRole("button", { name: "佐藤 花子 の操作" }).focus();
+  },
+};
+
+/** 別の利用者の退会が続けて成立した状態。どちらの成立も、新しい順に並べる。 */
+export const TwoSuccesses: Story = {
+  args: { withdrawAction: succeedingEach },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await withdraw(canvasElement);
+    await canvas.findByText("山田 太郎 を退会させました");
+    await withdraw(canvasElement, "佐藤 花子");
+    await canvas.findByText("佐藤 花子 を退会させました");
+    canvas.getByRole("button", { name: "佐藤 花子 の操作" }).focus();
+  },
+};
+
+/** 1 人目の退会は成立し、2 人目は断られた状態。後の失敗の下に、前の成立も残す。 */
+export const SuccessThenFailure: Story = {
+  args: { withdrawAction: succeedingFirst },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await withdraw(canvasElement);
+    await canvas.findByText("山田 太郎 を退会させました");
     await withdraw(canvasElement, "佐藤 花子");
     await canvas.findByText("佐藤 花子 を退会させられませんでした");
     canvas.getByRole("button", { name: "佐藤 花子 の操作" }).focus();

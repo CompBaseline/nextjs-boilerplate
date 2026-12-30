@@ -152,6 +152,29 @@ describe("CampaignSuspension", () => {
     expect(titles()).toEqual([expect.stringContaining("SUMMER2026")]);
   });
 
+  it("2 行の停止が成立したら、一覧が停止済みと並べた後も、どちらの成立も出す", async () => {
+    render(
+      pageOf(
+        "1",
+        answering(
+          succeededActionState({ code: SPRING.code }),
+          succeededActionState({ code: SUMMER.code }),
+        ),
+      ),
+    );
+
+    await suspend(SPRING);
+    await screen.findByText("SPRING2026 の配布を停止しました");
+    await suspend(SUMMER);
+    await screen.findByText("SUMMER2026 の配布を停止しました");
+    await userEvent.click(screen.getByRole("button", { name: "一覧を取り直す" }));
+
+    expect(titles()).toEqual([
+      expect.stringContaining("SUMMER2026 の配布を停止しました"),
+      expect.stringContaining("SPRING2026 の配布を停止しました"),
+    ]);
+  });
+
   it("ページを移った後に届いた失敗を、移った先の一覧の上に出し、もう一度移ると下げる", async () => {
     const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
     onTestFinished(() => resolve({ status: "idle" }));

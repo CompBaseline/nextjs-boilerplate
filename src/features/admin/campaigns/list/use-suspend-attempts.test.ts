@@ -22,13 +22,15 @@ const NOTHING_SENT: RowActionAnswer<SuspendCampaignState> = {
   order: 0,
 };
 
-function answerOf(row: CampaignId, result: SuspendCampaignState) {
-  return { row, result, outcomeOpen: false, label: null, order: 1 };
+type Answer = RowActionAnswer<SuspendCampaignState>;
+
+function answerOf(row: CampaignId, result: SuspendCampaignState, order = 1): Answer {
+  return { row, result, outcomeOpen: false, label: null, order };
 }
 
 function renderAttempts() {
-  return renderHook(({ answer }) => useSuspendAttempts(answer), {
-    initialProps: { answer: NOTHING_SENT },
+  return renderHook(({ answers }) => useSuspendAttempts(answers), {
+    initialProps: { answers: [NOTHING_SENT] as [Answer, ...Answer[]] },
   });
 }
 
@@ -60,7 +62,7 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.UNAVAILABLE })) });
+    rerender({ answers: [answerOf(FIRST, failedActionState({ kind: ErrorKind.UNAVAILABLE }))] });
 
     expect(keyOf(result, FIRST)).toBe(sent);
   });
@@ -69,7 +71,7 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, succeededActionState({ code: "SPRING2026" })) });
+    rerender({ answers: [answerOf(FIRST, succeededActionState({ code: "SPRING2026" }))] });
 
     expect(keyOf(result, FIRST)).not.toBe(sent);
   });
@@ -78,7 +80,7 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.NOT_FOUND })) });
+    rerender({ answers: [answerOf(FIRST, failedActionState({ kind: ErrorKind.NOT_FOUND }))] });
 
     expect(keyOf(result, FIRST)).not.toBe(sent);
   });
@@ -87,7 +89,7 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.CONFLICT })) });
+    rerender({ answers: [answerOf(FIRST, failedActionState({ kind: ErrorKind.CONFLICT }))] });
 
     expect(keyOf(result, FIRST)).toBe(sent);
   });
@@ -96,7 +98,7 @@ describe("useSuspendAttempts", () => {
     const { result, rerender } = renderAttempts();
     const sent = keyOf(result, FIRST);
 
-    rerender({ answer: answerOf(FIRST, failedActionState({ kind: ErrorKind.VIEWER_CHANGED })) });
+    rerender({ answers: [answerOf(FIRST, failedActionState({ kind: ErrorKind.VIEWER_CHANGED }))] });
 
     expect(keyOf(result, FIRST)).toBe(sent);
   });
@@ -106,8 +108,38 @@ describe("useSuspendAttempts", () => {
     const pending = keyOf(result, FIRST);
 
     keyOf(result, SECOND);
-    rerender({ answer: answerOf(SECOND, succeededActionState({ code: "SUMMER2026" })) });
+    rerender({ answers: [answerOf(SECOND, succeededActionState({ code: "SUMMER2026" }))] });
 
     expect(keyOf(result, FIRST)).toBe(pending);
+  });
+
+  it("2 行の結果がまとめて届いたら、成立したどちらの行も、次の送信を新しいキーにする", () => {
+    const { result, rerender } = renderAttempts();
+    const first = keyOf(result, FIRST);
+    const second = keyOf(result, SECOND);
+
+    rerender({
+      answers: [
+        answerOf(SECOND, succeededActionState({ code: "SUMMER2026" }), 2),
+        answerOf(FIRST, succeededActionState({ code: "SPRING2026" }), 1),
+      ],
+    });
+
+    expect(keyOf(result, FIRST)).not.toBe(first);
+    expect(keyOf(result, SECOND)).not.toBe(second);
+  });
+
+  it("前に見た成立が残っていても、その後に選び直した行のキーは手放さない", () => {
+    const { result, rerender } = renderAttempts();
+    const succeeded = answerOf(FIRST, succeededActionState({ code: "SPRING2026" }), 1);
+
+    keyOf(result, FIRST);
+    rerender({ answers: [succeeded] });
+    const chosenAgain = keyOf(result, FIRST);
+    rerender({
+      answers: [answerOf(SECOND, succeededActionState({ code: "SUMMER2026" }), 2), succeeded],
+    });
+
+    expect(keyOf(result, FIRST)).toBe(chosenAgain);
   });
 });

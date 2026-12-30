@@ -44,7 +44,8 @@ export type CampaignSuspensionProps = {
  * 停止の送信と結果を、一覧の作り直しより外で持つ。
  *
  * @remarks
- * 一覧が停止済みと並べた行の失敗は、直近の結果でなければ下げます。
+ * 一覧が停止済みと並べた行の失敗は、直近の結果でなければ下げます。成立した行も一覧は停止済みと
+ * 並べるので、成立は下げません。
  *
  * @param props - {@link CampaignSuspensionProps} を参照。
  * @see Storybook `Features/Admin/Campaigns/List/Suspension`
@@ -60,7 +61,7 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
     },
   );
   const [answer] = answers;
-  const keyFor = useSuspendAttempts(answer);
+  const keyFor = useSuspendAttempts(answers);
   const unread = useUnreadAnswers(answers, place);
   const [suspended, setSuspended] = useState<readonly (string | null)[]>([]);
   const controls = useMemo(
@@ -73,7 +74,8 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
       <div className="space-y-4">
         <SuspendFeedback
           answers={unread.filter(
-            ({ order, row }) => order === answer.order || !suspended.includes(row),
+            ({ order, result, row }) =>
+              order === answer.order || result.status === "success" || !suspended.includes(row),
           )}
         />
         {children}

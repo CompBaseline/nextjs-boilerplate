@@ -72,6 +72,22 @@ describe("UserWithdrawal", () => {
     expect(others).toEqual([]);
   });
 
+  it("別の利用者の退会が続けて成立したら、どちらの成立も新しい順に出す", async () => {
+    const states = [YAMADA, SATO].map(({ name }) => succeededActionState({ name }));
+
+    render(pageOf("all-1", () => Promise.resolve(states.shift() ?? { status: "idle" })));
+
+    await withdraw(YAMADA);
+    await screen.findByText("山田 太郎 を退会させました");
+    await withdraw(SATO);
+    await screen.findByText("佐藤 花子 を退会させました");
+
+    expect(screen.getAllByRole("alert").map(({ textContent }) => textContent)).toEqual([
+      expect.stringContaining("佐藤 花子 を退会させました"),
+      expect.stringContaining("山田 太郎 を退会させました"),
+    ]);
+  });
+
   it("別々の利用者の読まれていない失敗は、いくつあっても新しい順にすべて並べる", async () => {
     const states = [refusalOf(YAMADA), refusalOf(SATO), refusalOf(SUZUKI)];
 

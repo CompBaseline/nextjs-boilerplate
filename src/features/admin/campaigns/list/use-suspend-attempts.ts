@@ -17,30 +17,36 @@ import { SUSPEND_CONFLICT, type SuspendCampaignState } from "./form-state";
  *
  * 同じ行の停止はいつも同じ内容なので、実行されなかっただけの拒否では、キーを手放しません。
  *
- * @param answer - 直近の結果と、それが答えた行
+ * 続けて送った結果はまとめて届くことがあるので、前に見た後に届いた結果をすべて見ます。
+ *
+ * @param answers - 届いた結果と、それが答えた行。新しい順
  * @returns 行の識別子から、その行の試みのキーを返す関数
  */
 export function useSuspendAttempts(
-  answer: RowActionAnswer<SuspendCampaignState>,
+  answers: readonly [
+    RowActionAnswer<SuspendCampaignState>,
+    ...RowActionAnswer<SuspendCampaignState>[],
+  ],
 ): (id: CampaignId) => string {
   const [keys, setKeys] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const [seenAnswer, setSeenAnswer] = useState(answer);
+  const { order } = answers[0];
+  const [seenOrder, setSeenOrder] = useState(order);
   let current = keys;
 
-  if (seenAnswer !== answer) {
-    setSeenAnswer(answer);
+  if (seenOrder !== order) {
+    setSeenOrder(order);
 
-    if (
-      answer.row !== null &&
-      settlesSubmission(answer.result, SUSPEND_CONFLICT, true) &&
-      keys.has(answer.row)
-    ) {
-      const next = new Map(keys);
+    const settledRows = new Set(
+      answers
+        .filter(
+          (answer) =>
+            answer.order > seenOrder && settlesSubmission(answer.result, SUSPEND_CONFLICT, true),
+        )
+        .map((answer) => answer.row),
+    );
 
-      next.delete(answer.row);
-      current = next;
-      setKeys(next);
-    }
+    current = new Map([...keys].filter(([row]) => !settledRows.has(row)));
+    setKeys(current);
   }
 
   return useCallback(

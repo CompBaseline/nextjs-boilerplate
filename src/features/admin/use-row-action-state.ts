@@ -47,6 +47,9 @@ type RowActionState<S> = {
  * 開けるため、届いた結果がいま開いている行のものとは限りません。送った順の記録で対応づけると、
  * React が結果をまとめて描いたときにずれます。
  *
+ * **行ごとに、最後に届いた結果を残します。** 同じ行の次の結果が届いたら入れ替えます。どの行に
+ * 答えたか分からない結果は、次の結果が届いたら残しません。
+ *
  * 成立したか分からない送信が残る行も、結果を受けるたびにここで数えます。描かれた結果から数えると、
  * まとめて描かれた途中の結果を見落とします。
  *
@@ -66,7 +69,7 @@ export function useRowActionState<S extends ActionState<unknown>>(
   const [{ answers }, dispatch] = useActionState<RowActionState<S>, FormData>(
     async (previous, formData) => {
       const row = readText(formData, rowField);
-      const [latest, ...earlier] = previous.answers;
+      const [latest] = previous.answers;
       const result = await action(latest.result, formData);
       const openRows = new Set(previous.openRows);
 
@@ -86,10 +89,7 @@ export function useRowActionState<S extends ActionState<unknown>>(
             label: labelField === undefined ? null : readText(formData, labelField),
             order: latest.order + 1,
           },
-          ...[latest, ...earlier].filter(
-            (answer) =>
-              answer.result.status === "error" && answer.row !== null && answer.row !== row,
-          ),
+          ...previous.answers.filter((answer) => answer.row !== null && answer.row !== row),
         ],
         openRows,
       };

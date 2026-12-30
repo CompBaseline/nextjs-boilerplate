@@ -57,7 +57,7 @@ keeps the loaded rows until the user reloads. After the reload reflects the clos
 
 **A result that arrives after moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it.
 
-**Failures for different accounts that have not been seen yet are all shown, newest first.** A later result does not hide an earlier failure. Sending again for the same account replaces its earlier failure.
+**Results for different accounts that have not been seen yet are all shown, newest first.** A later result does not hide an earlier one. Sending again for the same account replaces its earlier result.
 
 ## Pagination
 

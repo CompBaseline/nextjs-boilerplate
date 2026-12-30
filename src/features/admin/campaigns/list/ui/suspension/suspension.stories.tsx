@@ -97,6 +97,19 @@ const failingEach: SuspendCampaignAction = (_previous, formData) =>
         }),
   );
 
+/** どの行の停止も成立する。 */
+const succeedingEach: SuspendCampaignAction = (_previous, formData) =>
+  Promise.resolve(
+    succeededActionState({ code: String(formData.get(SUSPEND_FORM_NAMES.campaignCode)) }),
+  );
+
+/** 先頭の行の停止は成立し、ほかの行は断られる。 */
+const succeedingFirst: SuspendCampaignAction = (previous, formData) =>
+  (formData.get(SUSPEND_FORM_NAMES.campaignCode) === "SPRING2026" ? succeedingEach : failingEach)(
+    previous,
+    formData,
+  );
+
 /** 失敗を返す。遅れて届く場面は、最初の 1 回の返事を `play` が持つ。 */
 const failingLate = fn<SuspendCampaignAction>(failingEach);
 
@@ -130,7 +143,7 @@ const meta = {
       description: {
         component: [
           "停止の送信と、その結果の報せを持つ層です。",
-          "**一覧の外側に置く**ので、ページを移った後に届いた結果も失いません。失敗は、その行をもう一度送って結果が届くまで残ります。",
+          "**一覧の外側に置く**ので、ページを移った後に届いた結果も失いません。結果は、その行をもう一度送って次の結果が届くまで残ります。",
         ].join(""),
       },
     },
@@ -188,6 +201,34 @@ export const TwoFailures: Story = {
 
     await suspend(canvasElement);
     await canvas.findByText("SPRING2026 の停止の結果を確認できませんでした");
+    await suspend(canvasElement, SECOND_CODE);
+    await canvas.findByText(`${SECOND_CODE} の配布を停止できませんでした`);
+    canvas.getByRole("button", { name: `${SECOND_CODE} の操作` }).focus();
+  },
+};
+
+/** 2 行の停止が続けて成立した状態。どちらの成立も、新しい順に並べる。 */
+export const TwoSuccesses: Story = {
+  args: { suspendAction: succeedingEach },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await suspend(canvasElement);
+    await canvas.findByText("SPRING2026 の配布を停止しました");
+    await suspend(canvasElement, SECOND_CODE);
+    await canvas.findByText(`${SECOND_CODE} の配布を停止しました`);
+    canvas.getByRole("button", { name: `${SECOND_CODE} の操作` }).focus();
+  },
+};
+
+/** 1 行目の停止は成立し、2 行目は断られた状態。後の失敗の下に、前の成立も残す。 */
+export const SuccessThenFailure: Story = {
+  args: { suspendAction: succeedingFirst },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await suspend(canvasElement);
+    await canvas.findByText("SPRING2026 の配布を停止しました");
     await suspend(canvasElement, SECOND_CODE);
     await canvas.findByText(`${SECOND_CODE} の配布を停止できませんでした`);
     canvas.getByRole("button", { name: `${SECOND_CODE} の操作` }).focus();

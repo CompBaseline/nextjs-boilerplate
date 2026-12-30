@@ -183,14 +183,48 @@ describe("useRowActionState", () => {
     ]);
   });
 
-  it.each([
-    { name: "成立", rowId: "row-1", first: succeededActionState({ name: "山田" }) },
-    { name: "行の分からない失敗", rowId: null, first: failure(undefined) },
-  ])("$name は、次の結果が届いたら残さない", async ({ first, rowId }) => {
-    const results = [first, failure(ErrorKind.UNAVAILABLE)];
+  it("成立も、別の行の結果が届いても残し、同じ行の次の結果が届いたら入れ替える", async () => {
+    const succeeded = succeededActionState({ name: "山田" });
+    const results = [succeeded, succeeded, failure(ErrorKind.UNAVAILABLE)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+    const kept = () => result.current[0].map(({ result: { status }, row }) => ({ row, status }));
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    await send(result.current[1], formWith({ rowId: "row-2" }));
+    expect(kept()).toEqual([
+      { row: "row-2", status: "success" },
+      { row: "row-1", status: "success" },
+    ]);
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+    expect(kept()).toEqual([
+      { row: "row-1", status: "error" },
+      { row: "row-2", status: "success" },
+    ]);
+  });
+
+  it("続けて送った 2 行の結果がまとめて届いても、どちらも残す", async () => {
+    const results = [failure(ErrorKind.CONFLICT), succeededActionState({ name: "佐藤" })];
     const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
 
-    await send(result.current[1], formWith(rowId === null ? {} : { rowId }));
+    await act(async () => {
+      startTransition(() => {
+        result.current[1](formWith({ rowId: "row-1" }));
+        result.current[1](formWith({ rowId: "row-2" }));
+      });
+    });
+
+    expect(result.current[0].map(({ result: { status }, row }) => ({ row, status }))).toEqual([
+      { row: "row-2", status: "success" },
+      { row: "row-1", status: "error" },
+    ]);
+  });
+
+  it("行の分からない失敗は、次の結果が届いたら残さない", async () => {
+    const results = [failure(undefined), failure(ErrorKind.UNAVAILABLE)];
+    const { result } = renderRowAction(() => Promise.resolve(results.shift() ?? IDLE));
+
+    await send(result.current[1], formWith({}));
     await send(result.current[1], formWith({ rowId: "row-2" }));
 
     expect(result.current[0].map(({ row }) => row)).toEqual(["row-2"]);
