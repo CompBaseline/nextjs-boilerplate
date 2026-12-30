@@ -99,13 +99,18 @@ describe("readGrammar", () => {
     "gh pr create -F - <<'E'\nbody\nE",
     `gh pr edit 1 -F - <<'E' && gh pr view "\${n}"\nbody\nE`,
     "cat > f <<'E'\nbody\nE",
-    "cat <<'E' | tee f\nbody\nE",
-    "tee -a f <<'E'\nbody\nE",
     'cat <<"E" | head\nbody\nE',
     "cat <<'E F' | head\nbody\nE F",
     "cat <<\\E | head\nbody\nE",
   ])("本体を文として扱う行からは、本体を抜く: %s", (commandLine) => {
     expect(read(commandLine)?.withoutProse).not.toContain("body");
+  });
+
+  it.each([
+    ["cat <<'E' | tee f\nbody\nE", "cat   | tee f\n "],
+    ["tee -a f <<'E'\nbody\nE", "tee -a f  \n "],
+  ])("引数のファイルへ書く行からは、本体だけを抜く: %s", (commandLine, expected) => {
+    expect(read(commandLine)?.withoutProse).toBe(expected);
   });
 
   it.each([
