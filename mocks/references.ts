@@ -529,6 +529,79 @@ function alignStatusBreakdown(key: string) {
   };
 }
 
+/** 参考換算に使うレート。契約の例と同じ値。 */
+const REFERENCE_RATE = { currency: "JPY", rate: "150.5", rateDate: "2026-07-21" } as const;
+
+/** 整数へ直した decimal。`value` を 10 の `scale` 乗で割った値を表す。 */
+type ScaledDecimal = { readonly value: bigint; readonly scale: number };
+
+/**
+ * decimal 文字列を、桁を失わない整数へ直す。
+ *
+ * @param text - decimal 文字列
+ * @returns 整数と小数の桁数
+ * @throws {SyntaxError} decimal 文字列でないとき
+ */
+function scaled(text: string): ScaledDecimal {
+  const [whole = "", fraction = ""] = text.split(".");
+
+  return { value: BigInt(whole + fraction), scale: fraction.length };
+}
+
+/**
+ * 整数へ直した decimal を、文字列へ戻す。
+ *
+ * @param decimal - 整数へ直した値
+ * @returns decimal 文字列。終わりの 0 は残す
+ */
+function toDecimalText({ value, scale }: ScaledDecimal): string {
+  const digits = value.toString().padStart(scale + 1, "0");
+
+  return scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+/**
+ * 為替換算の金額とレートを、噛み合う組へ揃える。
+ *
+ * @remarks
+ * 生成器は換算後の金額もレートも要求と別に引き、通貨コードには通貨でない文字列を入れます。
+ *
+ * @param response - 為替換算の応答
+ * @param _draw - 使わない
+ * @param request - 換算する金額と表示通貨を持つ要求
+ * @returns 要求の金額を換算した応答。表示通貨の指定が無ければ、契約のとおり参考換算額は null
+ * @throws {TypeError} 応答が object でない、または金額を読めないとき
+ */
+function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?: Request): unknown {
+  const record = recordOf(response, "為替換算");
+  const query = new URL(request?.url ?? "", "http://localhost").searchParams;
+  const original = query.get("original") ?? record["original"];
+
+  if (typeof original !== "string") {
+    throw new TypeError("為替換算の応答が換算元の金額を持ちません");
+  }
+
+  const amount = scaled(original);
+  const rate = scaled(REFERENCE_RATE.rate);
+  const converted = { value: amount.value * rate.value, scale: amount.scale + rate.scale };
+  const unit = BigInt(10) ** BigInt(converted.scale);
+
+  return {
+    ...record,
+    base: "USD",
+    quote: REFERENCE_RATE.currency,
+    original,
+    converted: toDecimalText(converted),
+    referenceAmount:
+      query.get("displayCurrency") === REFERENCE_RATE.currency
+        ? {
+            ...REFERENCE_RATE,
+            amount: Number((converted.value * BigInt(2) + unit) / (unit * BigInt(2))),
+          }
+        : null,
+  };
+}
+
 /**
  * 口をまたいで指し合う項目と、組で決まる値を揃える表。
  *
@@ -556,4 +629,5 @@ export const REFERENCE_PATCHES: ReferencePatches = new Map([
   ["getPatchPurchasesDeliverResponseMock", alignPurchase],
   ["getGetUsersMePurchasesSummaryResponseMock", alignStatusBreakdown("statusBreakdown")],
   ["getGetDashboardSummaryResponseMock", alignStatusBreakdown("purchaseStatusCounts")],
+  ["getGetExchangeRatesResponseMock", alignExchangeRate],
 ]);
