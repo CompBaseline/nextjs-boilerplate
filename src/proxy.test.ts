@@ -175,6 +175,26 @@ describe("proxy", () => {
     expect((await proxy(headRequest("/login"))).headers.get("location")).toBeNull();
   });
 
+  it.each([
+    { path: "/help", destination: null, next: "1" },
+    { path: "/api/auth/login?prepare=1", destination: null, next: "1" },
+    {
+      path: "/account",
+      destination: "http://localhost:3000/login?returnUrl=%2Faccount",
+      next: null,
+    },
+  ])(
+    "ブラウザ識別子のない GET でも、ログイン画面でない $path は準備に送らない",
+    async ({ path, destination, next }) => {
+      localSignIn.mockReturnValue({});
+
+      const response = await proxy(request(path));
+
+      expect(response.headers.get("location")).toBe(destination);
+      expect(response.headers.get("x-middleware-next")).toBe(next);
+    },
+  );
+
   // sample:end
 
   // sample:replace-begin
@@ -404,6 +424,15 @@ describe("proxy", () => {
     },
   );
 
+  it.each(["/login", "/api/auth/login", "/api/auth/callback", "/api/auth/logout"])(
+    "認証を扱う %s への応答は、session cookie が無くても共有キャッシュへ載せない",
+    async (path) => {
+      const response = await proxy(request(path));
+
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    },
+  );
+
   it.each(["/help", "/api/help", "/api/submissions"])(
     "session cookie を持たない %s への応答には Cache-Control を付けない",
     async (path) => {
@@ -413,11 +442,12 @@ describe("proxy", () => {
     },
   );
 
-  it("宣言で許した origin からの BFF への要求に CORS ヘッダを付ける", async () => {
+  it("宣言で許した origin からの BFF への要求は、CORS ヘッダを付けて後段へ渡す", async () => {
     allowedOrigins.current = [PARTNER_ORIGIN];
 
     const response = await proxy(crossOrigin("/api/help", PARTNER_ORIGIN));
 
+    expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("access-control-allow-origin")).toBe(PARTNER_ORIGIN);
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
     expect(response.headers.get("vary")).toBe("Origin");
@@ -585,6 +615,17 @@ describe("proxy", () => {
     );
 
     expect(issuedMeasurementId(response)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("計測 id には、ブラウザ側の計測が読めるよう HttpOnly を付けない", async () => {
+    const response = await proxy(
+      withCookies({ [CONSENT_COOKIE_NAME]: toConsentCookieValue(CONSENT_CHOICE.granted) }),
+    );
+
+    const issued = setCookieFor(response, MEASUREMENT_ID_COOKIE_NAME);
+
+    expect(issued).toContain("Path=/");
+    expect(issued).not.toMatch(/httponly/i);
   });
 
   it("すでに配ってある計測 id は作り直さない", async () => {
