@@ -584,7 +584,7 @@ function toDecimalText({ value, scale }: ScaledDecimal): string {
  */
 function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?: Request): unknown {
   const record = recordOf(response, "為替換算");
-  const query = new URL(request?.url ?? "", "http://localhost").searchParams;
+  const query = request === undefined ? new URLSearchParams() : new URL(request.url).searchParams;
   const original = query.get("original") ?? record["original"];
 
   if (typeof original !== "string" || !ORIGINAL_AMOUNT.test(original)) {
