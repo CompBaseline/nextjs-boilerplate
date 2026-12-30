@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 /** 失敗を `count` 件持つ Playwright のレポート。 */
-function reportOf(stage: string, count: number, messageLength: number): string {
+function reportOf(stage: string, count: number, lengthOf: (index: number) => number): string {
   const specs = Array.from({ length: count }, (_, index) => ({
     title: `${stage} ${index}`,
     file: "a.spec.ts",
@@ -34,9 +34,7 @@ function reportOf(stage: string, count: number, messageLength: number): string {
     tests: [
       {
         status: "unexpected",
-        results: [
-          { status: "failed", error: { message: "z".repeat(index === 0 ? 3_000 : messageLength) } },
-        ],
+        results: [{ status: "failed", error: { message: "z".repeat(lengthOf(index)) } }],
       },
     ],
   }));
@@ -51,7 +49,7 @@ function reportOf(stage: string, count: number, messageLength: number): string {
 function commentOf(
   failures: Readonly<Record<string, number>>,
   script = run,
-  messageLength = 3_000,
+  lengthOf = (_index: number) => 3_000,
 ) {
   const root = mkdtempSync(TEMPORARY);
   const bin = join(root, "bin");
@@ -63,7 +61,7 @@ function commentOf(
   mkdirSync(bin);
   mkdirSync(reports);
   for (const { name, report } of stages) {
-    writeFileSync(join(reports, report), reportOf(name, failures[name] ?? 0, messageLength));
+    writeFileSync(join(reports, report), reportOf(name, failures[name] ?? 0, lengthOf));
   }
   const failing = stages
     .filter(({ name }) => (failures[name] ?? 0) > 0)
@@ -174,7 +172,9 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
 
   it("渡しうるいちばん短い上限でも、失敗が多い段の集計を書ける", () => {
     const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=1900");
-    const { body, codes } = commentOf({ metadata: 3_000 }, script, 10);
+    const { body, codes } = commentOf({ metadata: 3_000 }, script, (index) =>
+      index === 0 ? 3_000 : 10,
+    );
 
     expect(script).not.toBe(run);
     expect(codes).toEqual(["0"]);
@@ -182,6 +182,15 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
     expect(body).toContain("- `metadata 0`\n");
     expect(body).not.toContain("### `");
     expect(body.length).toBeLessThanOrEqual(1_900 + "## metadata\n\n".length);
+  });
+
+  it("後ろの段の残りが少なく、詳細と全部の名前が並ばないときは、名前を全部残す", () => {
+    const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=2000");
+    const { body } = commentOf({ metadata: 60 }, script, () => 1_000);
+
+    expect(body.match(/^- `metadata \d+`$/gm)).toHaveLength(60);
+    expect(body).not.toContain("### `");
+    expect(body).not.toContain("- ほか");
   });
 
   // ----- 異常系 -----

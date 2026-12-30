@@ -33,8 +33,9 @@ type Range = {
  * 載せる形を、多いほうから並べる。
  *
  * @remarks
- * 詳しく載せる分を 1 件まで減らし、次に名前を減らす。最初の 1 件は、全部が同じ原因で落ちたときに理由を
- * 読めるように残す。その 1 件が収まらなければ、名前だけを載せる。
+ * 全部の名前が収まるなら、名前を残して詳しく載せる分を減らす。収まらなければ、最初の 1 件を詳しく載せ、
+ * 残りの場所に名前を並べる。全部が同じ原因で落ちたときに、理由を読めるようにするため。その 1 件も
+ * 収まらなければ、名前だけを載せる。
  *
  * @param draft - 報告
  * @returns 形の並び。前に在るほど多く載せる
@@ -46,8 +47,8 @@ function rangesOf({ count, hasNames }: Draft): readonly Range[] {
   return [
     whole,
     { most: count - 2, at: (more) => ({ details: more + 1, names: count - more - 1 }) },
-    { most: count - 2, at: (names) => ({ details: 1, names }) },
     { most: 0, at: () => ({ details: 0, names: count }) },
+    { most: count - 2, at: (names) => ({ details: 1, names }) },
     { most: count - 1, at: (names) => ({ details: 0, names }) },
   ];
 }

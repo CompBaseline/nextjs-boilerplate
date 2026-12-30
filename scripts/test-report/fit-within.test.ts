@@ -140,29 +140,55 @@ describe("fitWithin", () => {
   it.each([
     ["台が無い", failing],
     ["台が在る", failingOnShards],
-  ])("%sとき、上限を増やして、詳しい件数も、見える名前も減らない", (_name, draft) => {
-    const counts = sweep(draft).fitted.map(({ text = "" }) => countsOf(text));
+  ])("%sとき、全部の名前が収まる上限では、名前が 1 つも欠けない", (_name, draft) => {
+    const all = FAILURES.length;
+    const enough = draft.write({ details: 0, names: all, log: 0 }).length + 1;
+    const counts = sweep(draft)
+      .fitted.filter(({ limit }) => limit >= enough)
+      .map(({ text = "" }) => countsOf(text));
     const detailed = counts.map(({ details }) => details);
-    // 最初の 1 件が入るようになる上限でだけ、名前の場所をその 1 件へ譲る。
-    const namesOnly = counts.filter(({ details }) => details === 0).map(({ names }) => names);
-    const named = counts
-      .filter(({ details }) => details > 0)
-      .map(({ details, names }) => details + names);
 
+    expect(counts.filter(({ details, names }) => details + names !== all)).toEqual([]);
     expect(detailed).toEqual(detailed.toSorted((a, b) => a - b));
-    expect(namesOnly).toEqual(namesOnly.toSorted((a, b) => a - b));
-    expect(named).toEqual(named.toSorted((a, b) => a - b));
-    expect(new Set(detailed).size).toBe(FAILURES.length + 1);
-    expect(new Set(named).size).toBe(FAILURES.length);
+    expect(new Set(detailed).size).toBe(all + 1);
   });
+
+  it.each([
+    ["台が無い", failing],
+    ["台が在る", failingOnShards],
+  ])(
+    "%sとき、全部の名前が収まらない上限では最初の 1 件を詳しく載せ、収まる上限に届くと、いったん名前だけに戻る",
+    (_name, draft) => {
+      const all = FAILURES.length;
+      const enough = draft.write({ details: 0, names: all, log: 0 }).length + 1;
+      const { fitted } = sweep(draft);
+      const counts = fitted
+        .filter(({ limit }) => limit < enough)
+        .map(({ text = "" }) => countsOf(text));
+      const namesOnly = counts.filter(({ details }) => details === 0).map(({ names }) => names);
+      const besideOne = counts.filter(({ details }) => details === 1).map(({ names }) => names);
+
+      expect(counts).toHaveLength(namesOnly.length + besideOne.length);
+      expect(counts.at(-1)?.details).toBe(1);
+      expect(countsOf(fitted.find(({ limit }) => limit === enough)?.text ?? "")).toEqual({
+        details: 0,
+        names: all,
+        rest: 0,
+      });
+      expect(namesOnly).toEqual(namesOnly.toSorted((a, b) => a - b));
+      expect(besideOne).toEqual(besideOne.toSorted((a, b) => a - b));
+      expect(new Set(besideOne).size).toBeGreaterThan(5);
+    },
+  );
 
   it("どの上限でも、決めた順で最初に収まる形を選ぶ", () => {
     const draft = failingOnShards;
     const all = FAILURES.length;
     const shapes = [
       ...Array.from({ length: all }, (_, index) => ({ details: all - index, names: index })),
+      { details: 0, names: all },
       ...Array.from({ length: all - 1 }, (_, index) => ({ details: 1, names: all - 2 - index })),
-      ...Array.from({ length: all + 1 }, (_, index) => ({ details: 0, names: all - index })),
+      ...Array.from({ length: all }, (_, index) => ({ details: 0, names: all - 1 - index })),
     ].map((shape) => ({ ...shape, size: draft.write({ ...shape, log: 0 }).length + 1 }));
     const wrong = sweep(draft).fitted.filter(({ limit, text = "" }) => {
       const best = shapes.find(({ size }) => size <= limit);
