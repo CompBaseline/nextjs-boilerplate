@@ -104,4 +104,12 @@ describe("issue-field-lint の入口", { timeout: 30_000 }, () => {
     expect(stdout).toBe("");
     expect(stderr).toContain("最後まで読めませんでした");
   });
+
+  it("gh が 0 で終わっても、応答が一覧の形でなければ 2 で終わる", () => {
+    const { status, stdout, stderr } = lint([{ message: "Not Found" }]);
+
+    expect(status).toBe(2);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("最後まで読めませんでした");
+  });
 });

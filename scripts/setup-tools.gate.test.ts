@@ -5,7 +5,11 @@ import { parse } from "yaml";
 
 import { listWorkflowFiles } from "./lib/workflow-files";
 
-type Step = { readonly uses?: string; readonly with?: { readonly tools?: string } };
+type Step = {
+  readonly uses?: string;
+  readonly if?: string;
+  readonly with?: { readonly tools?: string };
+};
 type Workflow = { readonly jobs: Readonly<Record<string, { readonly steps?: readonly Step[] }>> };
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -13,7 +17,7 @@ const SETUP_MISE = "./.github/actions/setup-mise";
 const SETUP_DEPS = "./.github/actions/setup-deps";
 const REQUIRED_TOOLS = ["core:node", "aqua:pnpm/pnpm"];
 
-/** 依存を入れる job と、それより前に入れてあるツール。 */
+/** 依存を入れる job と、依存を入れる回には必ず先に入るツール。 */
 const installing = listWorkflowFiles(ROOT).flatMap((file) => {
   const { jobs } = parse(readFileSync(join(ROOT, file), "utf8")) as Workflow;
 
@@ -23,7 +27,8 @@ const installing = listWorkflowFiles(ROOT).flatMap((file) => {
 
     const tools = steps
       .slice(0, at)
-      .filter(({ uses }) => uses === SETUP_MISE)
+      .filter((step) => step.uses === SETUP_MISE)
+      .filter((step) => step.if === undefined || step.if === steps[at]?.if)
       .flatMap((step) => step.with?.tools?.split(/\s+/) ?? []);
 
     return [{ job: `${file} の ${job}`, tools }];

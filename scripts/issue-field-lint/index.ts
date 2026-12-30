@@ -35,40 +35,38 @@ function listIssues(requested: string): readonly IssueBody[] {
 }
 
 /**
- * 一覧を引けなければ、検査が成り立たないことを伝えて 2 で終わる。
+ * 検査を回し、結果を書き出す。
  *
  * @param requested - 引く issue の状態（`open` / `all`）
- * @returns 検査する issue
+ * @returns 終了コード。欠けが無ければ 0、あれば 1
+ * @throws 一覧を最後まで読めないとき
  */
-function listIssuesOrExit(requested: string): readonly IssueBody[] {
-  try {
-    return listIssues(requested);
-  } catch (error) {
-    console.error(
-      `✗ issue-field-lint: issue の一覧を最後まで読めませんでした: ${errorMessage(error)}`,
-    );
-    process.exit(2);
+function lint(requested: string): number {
+  const issues = listIssues(requested);
+  const tasks = issues.filter(isImplementationTask);
+  const missing = missingRequiredFields(tasks);
+  const read = `issue ${issues.length} 件のうち実装タスク ${tasks.length} 件`;
+
+  if (missing.length === 0) {
+    console.log(`✓ issue-field-lint: ${read}。必須項目はすべて埋まっています`);
+    return 0;
   }
-}
 
-const issues = listIssuesOrExit(process.argv.includes("--all") ? "all" : "open");
-const tasks = issues.filter(isImplementationTask);
-const missing = missingRequiredFields(tasks);
-
-if (missing.length === 0) {
-  console.log(
-    `✓ issue-field-lint: issue ${issues.length} 件のうち実装タスク ${tasks.length} 件。必須項目はすべて埋まっています`,
+  console.error(`✗ issue-field-lint: ${read}。${missing.length} 件の欠け\n`);
+  for (const entry of missing) {
+    console.error(`  #${entry.number} ${entry.title} —— 「${entry.field}」が無い`);
+  }
+  console.error(
+    "\nテンプレートの必須項目は Web フォームしか縛りません。--body-file で起票するときは自分で書いてください。",
   );
-  process.exit(0);
+  return 1;
 }
 
-console.error(
-  `✗ issue-field-lint: issue ${issues.length} 件のうち実装タスク ${tasks.length} 件。${missing.length} 件の欠け\n`,
-);
-for (const entry of missing) {
-  console.error(`  #${entry.number} ${entry.title} —— 「${entry.field}」が無い`);
+try {
+  process.exitCode = lint(process.argv.includes("--all") ? "all" : "open");
+} catch (error) {
+  console.error(
+    `✗ issue-field-lint: issue の一覧を最後まで読めませんでした: ${errorMessage(error)}`,
+  );
+  process.exitCode = 2;
 }
-console.error(
-  "\nテンプレートの必須項目は Web フォームしか縛りません。--body-file で起票するときは自分で書いてください。",
-);
-process.exit(1);
