@@ -76,10 +76,43 @@ const TEXT_ONLY_SYNTAX: ReadonlySet<SyntaxNode["type"]> = new Set([
   "HereDocBody",
 ]);
 
+/**
+ * シェル以外の言語と文書の拡張子。設定のファイルは含まない。
+ *
+ * @remarks
+ * 書いたものをシェルが読みうる行では、この拡張子でも本体をコマンド行として読む。
+ */
+const NOT_SHELL =
+  /\.(?:mdx?|txt|[cm]?tsx?|[cm]?jsx?|py|go|rs|rb|php|java|kt|swift|cs|cc?|cpp|hh?|hpp|sql|s?css|html|svg|diff|patch|jq)$/;
+
+/** 後ろの語を、コマンドとして実行する指定。 */
+const EXEC_OPTION = /^-(?:exec|ok)(?:dir)?$/;
+
+/** 次の語を、文や検索の型として取る指定。 */
+const TAKES_TEXT =
+  /^(?:-[A-Za-z]*[bemotF]|--(?:body|message|notes|push-option|regexp|repo|title))$/;
+
+/** 引用しなくても、そのまま 1 語として読める語。 */
+const BARE_WORD = /^[\w./:=@%+,~-]+$/;
+
+/** 副コマンドの後ろの語を、コマンドとして実行する道具。 */
+const LAUNCHER = /^(?:pnpm|npm|yarn|bun|mise|uv|poetry|docker|podman)$/;
+
+/** 道具の引数のうち、後ろの語をコマンドとして実行させる語。 */
+const LAUNCHES = /^(?:exec|run|--)$/;
+
+/** 渡したものをコマンド行として読む、または実行するコマンドの名前。 */
+const SHELL_NAME = /^(?:.*\/)?(?:(?:ba|da|k|mk|z|a|hu|c|tc)?sh|fish|source|eval|xargs)$/;
+
+/** パスで呼んでも、入れてある実行ファイルとみなす綴り。同じ行で書いたファイルかどうかは確かめない。 */
+const INSTALLED_COMMAND = /^[/$].*\/(?:python3|node)$|(?:^|\/)node_modules\/\.bin\/[\w.-]+$/;
+
 /** コマンド行を読んだ結果。 */
 type Reading = {
   /** 実行されるコマンドの綴り。置換の中も含み、リダイレクトは含まない。 */
   readonly commands: readonly string[];
+  /** 引用符を外した語を並べた綴り。空白や展開を含む語は `_` に置き換える。 */
+  readonly plain: readonly string[];
   /** コマンド行として実行されうる本体。 */
   readonly executed: readonly string[];
   /** 引用した区切り語の本体を抜いた綴り。本体を文として扱うコマンドだけの行でなければ `undefined`。 */
@@ -90,6 +123,7 @@ type Reading = {
 export type GrammarReader = (
   commandLine: string,
   readsCommands: (line: string) => boolean,
+  namesOf: (line: string) => readonly string[],
 ) => Reading | undefined;
 
 /** 節と、その位置が指す元の綴り。置換の中は、元のコマンド行と別の綴りを指すことがある。 */
@@ -243,6 +277,143 @@ function writesFile({ node, source }: Located): boolean {
 }
 
 /**
+ * コマンドの名前を、引用符とパスを外して返す。
+ *
+ * @param node - コマンド
+ * @returns 名前。代入かリダイレクトだけの文なら空
+ */
+function bareName({ name }: Command): string {
+  const text = dequote(name?.text ?? "");
+
+  return text.slice(text.lastIndexOf("/") + 1);
+}
+
+/**
+ * 文を取る指定の値として置かれた語か。
+ *
+ * @param words - 引用符を外した引数の並び
+ * @param at - 調べる語の位置
+ * @returns 直前の語が文を取る指定なら true
+ */
+function isTextValue(words: readonly string[], at: number): boolean {
+  return words.slice(Math.max(0, at - 1), at).some((before) => TAKES_TEXT.test(before));
+}
+
+/**
+ * コマンドの語を、引用符を外して並べる。
+ *
+ * @remarks
+ * 文を取る指定の直後に在る `-` 始まりの語は、指定の値なので `_` にする（`-m '--all'`）。
+ *
+ * @param placed - コマンド
+ * @returns 並べた綴り。名前が無ければ空の並び
+ */
+function plainWords({ node }: Placed): readonly string[] {
+  if (node.name === undefined) return [];
+
+  const words = node.args.map(({ text }) => dequote(text));
+  const args = words.map((word, at) => {
+    if (BARE_WORD.test(word) && !(word.startsWith("-") && isTextValue(words, at))) return word;
+
+    return `${/^--[\w-]+=/.exec(word)?.join("") ?? ""}_`;
+  });
+  const name = bareName(node);
+
+  return [[/^[\w.:@%+,~-]+$/.test(name) ? name : "_", ...args].join(" ")];
+}
+
+/**
+ * `tee` の引数のうち、書くファイルの名前を返す。
+ *
+ * @param node - コマンド
+ * @returns 引用符を外した名前。`tee` でなければ空
+ */
+function teeFiles(node: Command): readonly string[] {
+  if (bareName(node) !== "tee") return [];
+
+  const args = node.args.map(({ text }) => dequote(text));
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+
+  return [
+    ...options.filter((arg) => !arg.startsWith("-")),
+    ...(end < 0 ? [] : args.slice(end + 1)),
+  ];
+}
+
+/** 出力の書き先。`document` は、シェルとして読まない拡張子のファイルだけへ書くこと。 */
+type Sink = "none" | "document" | "file";
+
+/**
+ * 書き先を 1 つにまとめる。
+ *
+ * @param sinks - まとめる書き先
+ * @returns 最も広く判定するもの
+ */
+function widest(sinks: readonly Sink[]): Sink {
+  if (sinks.includes("file")) return "file";
+
+  return sinks.includes("document") ? "document" : "none";
+}
+
+/**
+ * ファイルの名前から、書き先を決める。
+ *
+ * @param name - 引用符を外した名前
+ * @returns 書き先。`/dev/null` と置換の先は `none`
+ */
+function sinkOfName(name: string): Sink {
+  if (name === "/dev/null" || name.startsWith(">(")) return "none";
+
+  return NOT_SHELL.test(name) ? "document" : "file";
+}
+
+/** 記述子の番号と書き先。 */
+type Sinks = ReadonlyMap<number, Sink>;
+
+/**
+ * リダイレクトを順に当てて、記述子ごとの書き先を返す。
+ *
+ * @remarks
+ * zsh は同じ記述子への複数のリダイレクトの全部へ書くので、後のもので置き換えずに合わせる。
+ *
+ * @param located - 調べる節
+ * @param opened - 行の `exec` が開いた記述子の書き先
+ * @returns 節が移した記述子の書き先
+ */
+function redirectedSinks({ node, source }: Located, opened: Sinks): Sinks {
+  const sinks = new Map<number, Sink>();
+  for (const redirect of redirectsOf(node)) {
+    if (redirect.type !== "Redirect" || !redirect.operator.includes(">") || !redirect.target) {
+      continue;
+    }
+    const { descriptor, operator, target } = redirect;
+    const name = dequote(source.slice(target.pos, target.end));
+    const from = descriptor?.type === "FileDescriptor" ? descriptor.value : 1;
+    const to =
+      operator === ">&" && /^(?:\d+|-)$/.test(name)
+        ? (sinks.get(Number(name)) ?? opened.get(Number(name)))
+        : sinkOfName(name);
+    sinks.set(from, widest([sinks.get(from) ?? "none", to ?? "none"]));
+  }
+
+  return sinks;
+}
+
+/**
+ * 節が標準出力を書く先を、`tee` の引数も含めて返す。
+ *
+ * @param located - 調べる節
+ * @param opened - 行の `exec` が開いた記述子の書き先
+ * @returns 書き先
+ */
+function sinkOf(located: Located, opened: Sinks): Sink {
+  const teed = located.node.type === "Command" ? teeFiles(located.node) : [];
+
+  return widest([redirectedSinks(located, opened).get(1) ?? "none", ...teed.map(sinkOfName)]);
+}
+
+/**
  * シェルが読む形の本体を返す。
  *
  * @param heredoc - heredoc
@@ -384,6 +555,201 @@ function readsOnlyText(nodes: readonly Located[], commands: readonly Placed[]): 
 }
 
 /**
+ * 本体を文として扱うだけで、フックも動かさないコマンドか。名前の無い文も含む。
+ *
+ * @param placed - 調べるコマンド
+ * @returns 名前が無いか、一覧に在れば true
+ */
+function onlyHandlesText({ words }: Placed): boolean {
+  return words === "" || HANDLES_TEXT.has(words.split(" ").slice(0, 1).join(""));
+}
+
+/**
+ * 引数の中で、別のコマンドとして実行される部分を取り出す。
+ *
+ * @param node - コマンド
+ * @returns 実行される部分の綴り。引用しないと 1 語にならない文字は `_` に置き換える
+ */
+function launchedBy(node: Command): readonly string[] {
+  const args = node.args.map(({ text }) => dequote(text));
+  const isLauncher = LAUNCHER.test(bareName(node));
+  const starts = args.flatMap((word, at) =>
+    EXEC_OPTION.test(word) || (isLauncher && LAUNCHES.test(word)) ? [at + 1] : [],
+  );
+
+  return starts.map((start, at) => {
+    const words = args.slice(start, starts[at + 1]);
+
+    return words
+      .slice(words.findIndex((word) => !word.startsWith("-")))
+      .map((word) => word.replace(/[^\w./:=@%+,~$-]+/g, "_"))
+      .join(" ");
+  });
+}
+
+/**
+ * 渡したものか、パスで指したファイルを、コマンド行として実行しうるコマンドか。
+ *
+ * @param placed - 調べるコマンド
+ * @param readsCommands - コマンド行として読む綴りかを答える関数
+ * @param namesOf - 包みを剥がしながら、先頭に立つ名前を返す関数
+ * @returns 実行しうるなら true
+ */
+function mayRunFile(
+  placed: Placed,
+  readsCommands: (line: string) => boolean,
+  namesOf: (line: string) => readonly string[],
+): boolean {
+  const { node, spelled, words } = placed;
+  const launched = launchedBy(node);
+
+  return (
+    SHELL_NAME.test(bareName(node)) ||
+    [spelled, ...launched].some(readsCommands) ||
+    [words, ...launched]
+      .flatMap(namesOf)
+      .some((name) => name === "xargs" || (name.includes("/") && !INSTALLED_COMMAND.test(name)))
+  );
+}
+
+/**
+ * 受け取った本体を、そのまま標準出力へ流しうるコマンドか。
+ *
+ * @param node - コマンド
+ * @returns 名前が無いか、文を扱う一覧に在れば true
+ */
+function passesText(node: Command): boolean {
+  const name = bareName(node);
+
+  return name === "" || HANDLES_TEXT.has(name);
+}
+
+/** 節ごとの書き先。 */
+type Traced = {
+  readonly located: Located;
+  /** 節が自分で書く先。 */
+  readonly own: Sink;
+  /** 節と、その下の全部の節の書き先を合わせたもの。 */
+  readonly within: Sink;
+  readonly children: readonly Traced[];
+};
+
+/**
+ * 節ごとの書き先を、下から 1 度だけ集める。
+ *
+ * @param located - 起点の節
+ * @param opened - 行の `exec` が開いた記述子の書き先
+ * @returns 書き先を添えた木
+ */
+function trace(located: Located, opened: Sinks): Traced {
+  const children = childrenOf(located).map((child) => trace(child, opened));
+  const own = sinkOf(located, opened);
+
+  return { located, own, within: widest([own, ...children.map(({ within }) => within)]), children };
+}
+
+/** ファイルへ書かれる本体と、その書き先。 */
+type Written = { readonly body: string; readonly sink: Sink };
+
+/**
+ * 節の中の、ファイルへ書かれる本体を集める。
+ *
+ * @remarks
+ * 外側の書き先を内側へ渡す。文を扱わないコマンドの引数の中へは渡さない。
+ *
+ * @param traced - 起点の節
+ * @param outer - 外側の節の出力の書き先
+ * @returns 文を扱うコマンドが受け取り、ファイルへ書かれる本体
+ */
+function writtenIn({ located, own, within, children }: Traced, outer: Sink): readonly Written[] {
+  const { node } = located;
+  const bodies = redirectsOf(node).flatMap((redirect) =>
+    redirect.type === "HereDoc" ? [executedText(redirect)] : [],
+  );
+  const sink = widest([outer, node.type === "Pipeline" || bodies.length > 0 ? within : own]);
+  const receives =
+    bodies.length > 0 &&
+    sink !== "none" &&
+    (node.type === "Command"
+      ? passesText(node)
+      : commandsIn(located).some((placed) => passesText(placed.node)));
+  const inner = node.type === "Command" && !passesText(node) ? "none" : sink;
+
+  return [
+    ...(receives ? bodies.map((body) => ({ body, sink })) : []),
+    ...children.flatMap((child) => writtenIn(child, inner)),
+  ];
+}
+
+/**
+ * コマンドを伴わない `exec` が開いた、記述子ごとの書き先を集める。
+ *
+ * @param nodes - 行の全部の節
+ * @returns 書き先。同じ記述子を何度も開いていれば合わせる
+ */
+function openedByExec(nodes: readonly Located[]): Sinks {
+  const opened = new Map<number, Sink>();
+  for (const located of nodes) {
+    const { node } = located;
+    if (node.type !== "Command" || bareName(node) !== "exec" || node.args.length > 0) continue;
+
+    for (const [descriptor, sink] of redirectedSinks(located, opened)) {
+      opened.set(descriptor, widest([opened.get(descriptor) ?? "none", sink]));
+    }
+  }
+
+  return opened;
+}
+
+/**
+ * 節の位置によらず、行の出力が書かれうる先を返す。
+ *
+ * @param nodes - 行の全部の節
+ * @param opened - 行の `exec` が開いた記述子の書き先
+ * @returns `exec` が移した標準出力の書き先。関数の定義が在れば、行の全部の書き先も合わせる
+ */
+function lineSink(nodes: readonly Located[], opened: Sinks): Sink {
+  const defines = nodes.some(({ node }) => node.type === "Function");
+
+  return widest([
+    opened.get(1) ?? "none",
+    ...(defines ? nodes.map((located) => sinkOf(located, opened)) : []),
+  ]);
+}
+
+/**
+ * ファイルへ書かれる本体のうち、同じ行のほかのコマンドが実行しうるものを返す。
+ *
+ * @remarks
+ * ファイルの名前は追わない。写しや変数を経ても、判定が変わらないようにするため。
+ *
+ * @param root - 行の全体
+ * @param commands - 行の全部のコマンド
+ * @param readsCommands - コマンド行として読む綴りかを答える関数
+ * @param namesOf - 包みを剥がしながら、先頭に立つ名前を返す関数
+ * @returns 本体の並び
+ */
+function writtenThenRun(
+  root: Located,
+  commands: readonly Placed[],
+  readsCommands: (line: string) => boolean,
+  namesOf: (line: string) => readonly string[],
+): readonly string[] {
+  const nodes = flatten(root);
+  if (!nodes.some(({ node }) => node.type === "HereDoc") || commands.every(onlyHandlesText)) {
+    return [];
+  }
+
+  const runsFile = commands.some((placed) => mayRunFile(placed, readsCommands, namesOf));
+
+  const opened = openedByExec(nodes);
+
+  return writtenIn(trace(root, opened), lineSink(nodes, opened))
+    .filter(({ sink }) => runsFile || sink === "file")
+    .map(({ body }) => body);
+}
+
+/**
  * 引用した区切り語の本体を、開きと一緒に抜く。
  *
  * @param nodes - 行の全部の節
@@ -418,12 +784,14 @@ function removeProse(nodes: readonly Located[], commandLine: string): string | u
  *
  * @param commandLine - コマンド行
  * @param readsCommands - 標準入力か引数をコマンド行として読む綴りかを答える関数
+ * @param namesOf - 包みを剥がしながら、先頭に立つ名前を返す関数
  * @returns 読んだ結果。文法として読めなければ `undefined`
  * @throws 読み取り器が投げた例外。時間も読み取り器しだいなので、[limit.ts](limit.ts) の中で呼ぶ
  */
 export function readGrammar(
   commandLine: string,
   readsCommands: (line: string) => boolean,
+  namesOf: (line: string) => readonly string[],
 ): Reading | undefined {
   const root: Located = { node: parse(commandLine), source: commandLine };
   const nodes = flatten(root);
@@ -445,9 +813,15 @@ export function readGrammar(
 
   return {
     commands: commands.map(({ spelled }) => spelled).filter((spelled) => spelled !== ""),
-    executed: childrenOf(root).flatMap((statement) =>
-      executedIn(statement, isShell, feedsShell(outlives ? nodes : flatten(statement))),
-    ),
+    plain: commands.flatMap(plainWords),
+    executed: [
+      ...new Set([
+        ...childrenOf(root).flatMap((statement) =>
+          executedIn(statement, isShell, feedsShell(outlives ? nodes : flatten(statement))),
+        ),
+        ...writtenThenRun(root, commands, readsCommands, namesOf),
+      ]),
+    ],
     withoutProse: readsOnlyText(nodes, commands) ? removeProse(nodes, commandLine) : undefined,
   };
 }
