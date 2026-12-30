@@ -55,7 +55,7 @@ export const IMPLEMENTATION_TASK_HEADING = "対象 ADR";
  * @param issue - 検査する issue
  * @returns 実装タスクのラベルか、雛形にしか無い見出しを持てば true
  */
-function isImplementationTask(issue: IssueBody): boolean {
+export function isImplementationTask(issue: IssueBody): boolean {
   return (
     issue.labels.includes(IMPLEMENTATION_TASK_LABEL) ||
     issue.body.includes(`### ${IMPLEMENTATION_TASK_HEADING}`)
