@@ -957,7 +957,8 @@ describe("judge", () => {
     ['git --git-dir="$(pwd)/a" push --force', "git push --force"],
     ["'/a b/git' push --force", "git push --force"],
     ['make -C "$(pwd)" help tag-patch', "make tag-patch"],
-  ])("置換を値に取る指定の後ろでも捕まえる: %s", (commandLine, source) => {
+    ['make "$(pwd)" tag-patch', "make tag-patch"],
+  ])("置換を含む語の後ろでも捕まえる: %s", (commandLine, source) => {
     expect(judge(commandLine, LITERALS, readGrammar)).toBe(source);
   });
 

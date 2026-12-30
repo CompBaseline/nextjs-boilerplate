@@ -521,9 +521,7 @@ function readsCommands(line: string): boolean {
  * @returns 引用符を外した名前。剥がす前の先頭を最初にした並び
  */
 function namesOf(line: string): readonly string[] {
-  return unwrapStages(line).stages.map((stage) =>
-    dequote((stage.match(WORDS) ?? []).slice(0, 1).join("")),
-  );
+  return unwrapStages(line).stages.map((stage) => dequote(wordsOf(stage).slice(0, 1).join("")));
 }
 
 /**
@@ -790,6 +788,16 @@ function alignName(segment: string): string {
 /** 引用を 1 語の中に含めて、空白で分けた語。 */
 const WORDS = new RegExp(WORD, "g");
 
+/**
+ * 引用を 1 語の中に含めて、空白で語に分ける。
+ *
+ * @param text - 分ける綴り
+ * @returns 引用符を残した語の並び
+ */
+function wordsOf(text: string): readonly string[] {
+  return Array.from(text.matchAll(WORDS), ([word]) => word);
+}
+
 /** 次の語を値に取る `make` の指定。値を付けて書いた短い指定（`-Cdir`）は含まない。 */
 const MAKE_TAKES_NEXT =
   /^(?:-[^-CfIoW]*[CfIoW]|--(?:directory|file|makefile|include-dir|old-file|assume-old|what-if|new-file|assume-new|eval))$/;
@@ -807,7 +815,7 @@ const MAKE_TAKES_NEXT =
 function makeTargets(stage: string): readonly string[] {
   if (!/^make\s/.test(stage)) return [];
 
-  const words = (stage.match(WORDS) ?? []).slice(1);
+  const words = wordsOf(stage).slice(1);
   const comment = words.findIndex((word) => word.startsWith("#"));
 
   return words
