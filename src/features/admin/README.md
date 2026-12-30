@@ -332,6 +332,7 @@ defines or issues a coupon asks for.
 | `campaigns/new/campaign-rules.ts` | Reading and wording the code, period and limits, and their order relations. Both the sending and receiving sides go through it |
 | `campaigns/new/form-state.ts` `campaigns/new/form-names.ts` | The definition result type, the submission target's type, field labels, and the submission's `name`s |
 | `campaigns/new/use-campaign-values.ts` | Binds `use-coupon-form-values.ts` to this screen's fields and judgment |
+| `campaigns/new/use-held-confirmation.ts` | Fits the opening and closing of the confirmation to the kept submission: coming back to a screen that was left with the confirmation open shows the remaining failure inside it |
 | `campaigns/new/parse-campaign-form.ts` | Reading the submitted definition, idempotency key and confirmation signal |
 | `campaigns/new/campaign-rejection.ts` | Maps a code conflict and the fields the connection target named onto this screen's input fields |
 | `campaigns/new/campaign-feedback.ts` | Which result closes the confirmation |
@@ -341,7 +342,7 @@ defines or issues a coupon asks for.
 | `campaigns/new/view.tsx` | The only client island. Holds the submission state, the key and the values being typed; holds the inputs while an outcome is open |
 | `campaigns/new/breadcrumb-content.tsx` | The hierarchy down to the creation screen |
 | `campaigns/new/ui/period-fields/` `campaigns/new/ui/limit-fields/` | The distribution period, coupon validity and limits. The caller holds the values |
-| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. Receives only `formAction` |
+| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. The caller holds whether it is open and the result |
 | `campaigns/new/ui/skeleton/` | The form loading UI |
 | `ui/error-state/` | What is shown when fetching fails. Used by the `/admin` error boundary. There is one boundary, so it names no screen |
 | `shipments/` | The shipments screen. **Has its own README** ([README](shipments/README.md)) |

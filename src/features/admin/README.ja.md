@@ -317,6 +317,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `campaigns/new/campaign-rules.ts` | コード・期間・上限の読み方と文言、その前後関係。送る側と受ける側の両方が通る |
 | `campaigns/new/form-state.ts` `campaigns/new/form-names.ts` | 定義の結果の型、送信先の型、欄の呼び名、送信の `name` |
 | `campaigns/new/use-campaign-values.ts` | `use-coupon-form-values.ts` をこの画面の入力欄と判断へバインドする |
+| `campaigns/new/use-held-confirmation.ts` | 確認の開閉を、預けた送信の様子に合わせる。確認を開いたまま離れた画面へ戻ると、残った失敗を確認の中に出す |
 | `campaigns/new/parse-campaign-form.ts` | 送られた定義・冪等キー・確認の合図を読む |
 | `campaigns/new/campaign-rejection.ts` | コードの競合と、接続先が名指した欄を、この画面の入力欄へ写す |
 | `campaigns/new/campaign-feedback.ts` | どの結果で確認を閉じるか |
@@ -326,7 +327,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `campaigns/new/view.tsx` | 唯一の client island。送信の状態・キー・打っている値を持ち、結果が定まらないあいだは入力を止める |
 | `campaigns/new/breadcrumb-content.tsx` | 作成画面までの階層 |
 | `campaigns/new/ui/period-fields/` `campaigns/new/ui/limit-fields/` | 配布期間、クーポンの有効期間、上限。値は呼び出し元が持つ |
-| `campaigns/new/ui/confirm-dialog/` | 確認。定義は後から変えられないことを言う。受け取るのは `formAction` だけ |
+| `campaigns/new/ui/confirm-dialog/` | 確認。定義は後から変えられないことを言う。開閉と結果は呼び出し元が持つ |
 | `campaigns/new/ui/skeleton/` | フォームのローディング表示 |
 | `ui/error-state/` | 取得に失敗したときの表示。`/admin` の error 境界が使う。境界は 1 枚なので画面を名指ししない |
 | `shipments/` | 発送の画面。**自分の README を持つ**（[README](shipments/README.ja.md)） |
