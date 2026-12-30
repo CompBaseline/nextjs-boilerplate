@@ -1070,7 +1070,7 @@ describe("AdminCampaignCreateView", () => {
     await send(await openConfirmation());
     await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
 
-    expect(sent(action, 1).get("code")).toBe("welcome-2027");
+    expect(sent(action, 1).get("code")).toBe("WELCOME-2027");
     expect(sent(action, 1).get("idempotencyKey")).toBeTruthy();
     expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
   });

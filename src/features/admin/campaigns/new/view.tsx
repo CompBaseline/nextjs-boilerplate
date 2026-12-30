@@ -190,7 +190,10 @@ export function AdminCampaignCreateView({
       {confirming ? null : (
         <HeldNotice
           failureTitle={FAILURE_TITLE}
-          held={{ ...held, state: shown ?? idleActionState() }}
+          held={{
+            ...held,
+            state: shown === null || closesConfirmation(shown) ? idleActionState() : shown,
+          }}
         />
       )}
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
