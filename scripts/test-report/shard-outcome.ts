@@ -7,6 +7,7 @@
 //
 // 各台は自分の終了コードを書き出し、合流側がそれを読む。**判定は台が持ち、ここは運ぶだけ**である。
 
+import type { Draft } from "./fit-within";
 import { tailBlock } from "./format";
 
 /** 分割の 1 台が、何を返して終わったか。 */
@@ -22,9 +23,6 @@ const TAIL_MARKER = "--- tail ---";
 
 /** 台の節の、書き出しと見出しと記録の間。 */
 const GAP = "\n\n";
-
-/** 台の節を足した後の全体の上限。PR コメントが 45,000 字で切られるので、その内側に置く。 */
-const WHOLE_BUDGET = 44_000;
 
 const EMPTY_TAIL = "(その台のログが空でした)";
 
@@ -105,73 +103,56 @@ function leadOf(count: number, hasTestFailure: boolean): string {
 /**
  * 落ちた台の節を組む。
  *
- * @remarks
- * 記録は台ごとに同じ長さまで載せ、長ければ終わりの側を残す。枠が足りなくても、名乗りと終了コードは残す。
- *
  * @param outcomes - 全台の結果
  * @param hasTestFailure - 集計に、落ちたテストが在るか
- * @param room - この節に使える文字数
+ * @param kept - 台ごとに載せる記録の文字数の上限
  * @returns 報告の本文の一節。落ちた台が無ければ空文字
  */
 export function formatShardOutcomes(
   outcomes: readonly ShardOutcome[],
   hasTestFailure: boolean,
-  room: number,
+  kept: number,
 ): string {
   const failed = failedShards(outcomes);
   if (failed.length === 0) return "";
 
-  const lead = leadOf(failed.length, hasTestFailure);
-  const fixed = failed.reduce(
-    (sum, outcome) => sum + headingOf(outcome).length + GAP.length * 2,
-    lead.length,
-  );
-  const share = Math.floor((room - fixed) / failed.length);
-
   return [
-    lead,
+    leadOf(failed.length, hasTestFailure),
     ...failed.flatMap((outcome) => [
       headingOf(outcome),
-      tailBlock(outcome.tail || EMPTY_TAIL, share).join("\n"),
+      tailBlock(outcome.tail || EMPTY_TAIL, kept).join("\n"),
     ]),
   ].join(GAP);
 }
 
 /**
- * テストの集計と、落ちた台の節を、上限の中で 1 つの本文にする。
+ * テストの集計へ、落ちた台の節を足す。
  *
  * @remarks
- * 落ちたテストが在れば、集計を先に置き、場所も先に渡す。コメントは後ろから切られるので、落ちたテストの
- * 名前を残すため。
+ * 落ちたテストが在れば、集計を先に置く。コメントは後ろから切られるので、落ちたテストの名前を残すため。
  *
  * 無ければ、台の節を先に置く。集計は「通った」としか言えないので、先に置くと、読み手は赤の理由に
- * 辿り着く前に納得してしまう。集計が長いときは、場所を半分ずつにする。
+ * 辿り着く前に納得してしまう。
  *
- * @param write - 使える文字数を受け取って、テストの集計を書く関数
+ * @param draft - テストの集計
  * @param outcomes - 全台の結果
  * @param hasTestFailure - 集計に、落ちたテストが在るか
- * @param budget - 全体の上限
- * @returns 報告の本文
+ * @returns 台の節を足した報告
  */
 export function withShardOutcomes(
-  write: (room: number) => string,
+  draft: Draft,
   outcomes: readonly ShardOutcome[],
   hasTestFailure: boolean,
-  budget = WHOLE_BUDGET,
-): string {
-  const sectionOf = (room: number) => formatShardOutcomes(outcomes, hasTestFailure, room);
-  const smallest = sectionOf(0);
-  if (smallest === "") return write(budget);
+): Draft {
+  if (failedShards(outcomes).length === 0) return draft;
 
-  const both = budget - DIVIDER.length;
+  return {
+    ...draft,
+    write: (shape) => {
+      const body = draft.write(shape);
+      const section = formatShardOutcomes(outcomes, hasTestFailure, shape.log);
 
-  if (hasTestFailure) {
-    const body = write(both - smallest.length);
-
-    return [body, sectionOf(both - body.length)].join(DIVIDER);
-  }
-
-  const section = sectionOf(both - write(Math.floor(both / 2)).length);
-
-  return [section, write(both - section.length)].join(DIVIDER);
+      return (hasTestFailure ? [body, section] : [section, body]).join(DIVIDER);
+    },
+  };
 }

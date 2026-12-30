@@ -45,8 +45,10 @@ function reportOf(stage: string, count: number): string {
   });
 }
 
+const REPORTER = `exec "${resolve("node_modules/.bin/tsx")}" "$@"`;
+
 /** step を動かし、コメントの本文になるファイルと、後の step が読む判定を返す。段の本体は、落ちた数だけを決めて置き換える。 */
-function commentOf(failures: Readonly<Record<string, number>>, script = run) {
+function commentOf(failures: Readonly<Record<string, number>>, script = run, reporter = REPORTER) {
   const root = mkdtempSync(TEMPORARY);
   const bin = join(root, "bin");
   const reports = join(root, "reports");
@@ -63,7 +65,8 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run) {
     .filter(({ name }) => (failures[name] ?? 0) > 0)
     .map(({ name }) => (name === "journeys" ? "e2e" : `e2e-${name}`));
   stub("make", `case " ${failing.join(" ")} " in *" $1 "*) exit 1 ;; esac`);
-  stub("pnpm", `shift 2; exec "${resolve("node_modules/.bin/tsx")}" "$@"`);
+  stub("pnpm", `echo "\${!#}" >> "${join(root, "budgets")}"; shift 2; ${reporter}`);
+  writeFileSync(join(root, "budgets"), "");
 
   const { status } = spawnSync(
     "bash",
@@ -88,6 +91,9 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run) {
 
   return {
     body: readFileSync(join(root, "e2e-failed.log"), "utf8"),
+    budgets: [...readFileSync(join(root, "budgets"), "utf8").matchAll(/^--budget=(.+)$/gm)].map(
+      ([, budget]) => Number(budget),
+    ),
     verdict: /^status=(.*)$/m.exec(readFileSync(join(root, "output"), "utf8"))?.[1],
   };
 }
@@ -98,7 +104,7 @@ const everyStage = (count: number) =>
 describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
   // ----- 正常系 -----
   it("すべての段が通れば、空のままにする", () => {
-    expect(commentOf({})).toEqual({ body: "", verdict: "success" });
+    expect(commentOf({})).toEqual({ body: "", budgets: [], verdict: "success" });
   });
 
   it("落ちた段だけを、段の見出しに続けて載せる", () => {
@@ -122,6 +128,15 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
     }
   });
 
+  it("最後の段には、44,000 字から、それまでに書いた長さを引いた残りをすべて渡す", () => {
+    const { body, budgets } = commentOf(everyStage(30));
+    const last = `## ${stages.at(-1)?.name}\n\n`;
+
+    expect(budgets).toHaveLength(stages.length);
+    expect(body.indexOf(last) + last.length + (budgets.at(-1) ?? 0)).toBe(COMMENT_LIMIT);
+    expect(Math.min(...budgets)).toBeGreaterThan(1_900);
+  });
+
   it("前の段が短ければ、後ろの段が残りを広く使う", () => {
     const { body } = commentOf({ journeys: 1, metadata: 30 });
 
@@ -139,5 +154,22 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
     expect(body).not.toContain(`## ${removed?.name}\n`);
     expect(body.length).toBeLessThanOrEqual(COMMENT_LIMIT);
     expect(body.length).toBeGreaterThan(40_000);
+  });
+
+  it("渡しうるいちばん短い上限でも、失敗が多い段の集計を書ける", () => {
+    const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=1900");
+    const { body } = commentOf({ metadata: 3_000 }, script);
+
+    expect(script).not.toBe(run);
+    expect(body).toContain("全 3000 件中 **3000 件が失敗**");
+    expect(body.length).toBeLessThanOrEqual(1_900 + "## metadata\n\n".length);
+  });
+
+  // ----- 異常系 -----
+  it("報告を作れなくても、落ちた段の見出しと、失敗の判定は残す", () => {
+    const { body, verdict } = commentOf({ journeys: 1, metadata: 1 }, run, "exit 2");
+
+    expect(verdict).toBe("failure");
+    expect(body).toBe("## journeys\n\n## metadata\n\n");
   });
 });

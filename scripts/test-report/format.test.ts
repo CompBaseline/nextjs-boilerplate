@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { parseSpecs } from "../lib/playwright-report";
 
+import { type Draft, fitWithin } from "./fit-within";
 import {
   codeBlock,
   codeSpan,
   collectPlaywrightFailures,
   collectVitestFailures,
-  formatReport,
-  formatUndecided,
+  describeReport,
+  describeUndecided,
   type Summary,
   summarise,
   tailBlock,
@@ -20,6 +21,26 @@ function summariseOf(report: unknown): Summary {
   const summary = summarise(JSON.stringify(report));
   if (!summary) throw new Error("レポートの形を見分けられませんでした");
   return summary;
+}
+
+/** 報告を、`budget` 字までの本文にする。終わりの改行は数えない。 */
+function bodyOf(draft: Draft, budget: number): string {
+  const text = fitWithin(draft, budget + 1);
+  if (text === undefined) throw new Error("上限に収まりません");
+  return text.slice(0, -1);
+}
+
+function reportOf(
+  summary: Summary,
+  tailLog: string,
+  budget = 40_000,
+  run?: Parameters<typeof describeReport>[2],
+): string {
+  return bodyOf(describeReport(summary, tailLog, run), budget);
+}
+
+function undecidedOf(reasons: readonly string[], tailLog: string, budget = 40_000): string {
+  return bodyOf(describeUndecided(reasons, tailLog), budget);
 }
 
 /** 上限の検査で使う、同じ大きさの失敗を任意件数持つ要約。 */
@@ -149,14 +170,14 @@ describe("collectVitestFailures", () => {
   });
 });
 
-describe("formatReport", () => {
+describe("describeReport", () => {
   // ----- 正常系 -----
   it("全件通ったことを件数つきで述べる", () => {
-    expect(formatReport(summariseOf(PASSING), "tail")).toBe("全 3 件のテストが通りました。");
+    expect(reportOf(summariseOf(PASSING), "tail")).toBe("全 3 件のテストが通りました。");
   });
 
   it("失敗の全件と、母数に対する件数を述べる", () => {
-    const body = formatReport(summariseOf(FAILING), "tail");
+    const body = reportOf(summariseOf(FAILING), "tail");
 
     expect(body).toContain("全 3 件中 **1 件が失敗**");
     expect(body).toContain("以下がその全件です");
@@ -165,20 +186,20 @@ describe("formatReport", () => {
   });
 
   it("通ったケースを本文へ出さない", () => {
-    expect(formatReport(summariseOf(FAILING), "tail")).not.toContain("a > ok");
+    expect(reportOf(summariseOf(FAILING), "tail")).not.toContain("a > ok");
   });
 
   // ----- 異常系 -----
   it("テストが落ちていないのに実行が失敗したら、判定を持つログを添える", () => {
     const report: VitestReport = { numTotalTests: 3, success: false, testResults: [] };
-    const body = formatReport(summariseOf(report), "Unhandled Rejection");
+    const body = reportOf(summariseOf(report), "Unhandled Rejection");
 
     expect(body).toContain("実行はテスト以外の理由で失敗しています");
     expect(body).toContain("Unhandled Rejection");
   });
 
   it("テストが通ってもカバレッジが足りずに落ちたら、足りないファイルと行を述べる", () => {
-    const body = formatReport(summariseOf(PASSING), "記録の末尾", undefined, {
+    const body = reportOf(summariseOf(PASSING), "記録の末尾", undefined, {
       exitCode: 2,
       shortfalls: [
         { file: "src/a.ts", lines: [4, 5], branches: [], functions: [] },
@@ -203,7 +224,7 @@ describe("formatReport", () => {
   });
 
   it("落ちた理由がどの記録にも無ければ、分からないと述べて記録の末尾を添える", () => {
-    const body = formatReport(summariseOf(PASSING), "最後の行", undefined, {
+    const body = reportOf(summariseOf(PASSING), "最後の行", undefined, {
       exitCode: 2,
       shortfalls: [],
     });
@@ -214,7 +235,7 @@ describe("formatReport", () => {
   });
 
   it("実行が成功していれば、届いていない行が在っても通ったと述べる", () => {
-    const body = formatReport(summariseOf(PASSING), "記録の末尾", undefined, {
+    const body = reportOf(summariseOf(PASSING), "記録の末尾", undefined, {
       exitCode: 0,
       shortfalls: [{ file: "src/a.ts", lines: [4], branches: [], functions: [] }],
     });
@@ -224,7 +245,7 @@ describe("formatReport", () => {
 
   it("添える記録が長ければ、終わりの側を残して全体の長さを述べる", () => {
     const tail = `先頭の行\n${"x".repeat(9_000)}\n最後の行`;
-    const body = formatReport(summariseOf(PASSING), tail, undefined, {
+    const body = reportOf(summariseOf(PASSING), tail, undefined, {
       exitCode: 2,
       shortfalls: [],
     });
@@ -237,11 +258,11 @@ describe("formatReport", () => {
   it("テスト以外の理由で落ちたときも、本文は渡した上限に収まる", () => {
     const summary = { total: 3, failures: [], failedWithoutTestFailure: true };
 
-    expect(formatReport(summary, "x".repeat(9_000), 2_000).length).toBeLessThanOrEqual(2_000);
+    expect(reportOf(summary, "x".repeat(9_000), 2_000).length).toBeLessThanOrEqual(2_000);
   });
 
   it("足りないファイルが上限を超えたら、総数と載せた数を述べる", () => {
-    const body = formatReport(summariseOf(PASSING), "x".repeat(9_000), 9_000, {
+    const body = reportOf(summariseOf(PASSING), "x".repeat(9_000), 9_000, {
       exitCode: 2,
       shortfalls: Array.from({ length: 1_000 }, (_, index) => ({
         file: `src/${index}.ts`,
@@ -260,7 +281,7 @@ describe("formatReport", () => {
   });
 
   it("足りないファイルの 1 行だけで上限を超えるなら、その行を落とし、記録の末尾は残す", () => {
-    const body = formatReport(summariseOf(PASSING), "最後の行", 2_000, {
+    const body = reportOf(summariseOf(PASSING), "最後の行", 2_000, {
       exitCode: 2,
       shortfalls: [
         {
@@ -279,14 +300,14 @@ describe("formatReport", () => {
   });
 
   it("上限に収まるなら全件を出し、全件だと述べる", () => {
-    const body = formatReport(manyFailures(3), "tail");
+    const body = reportOf(manyFailures(3), "tail");
 
     expect(body).toContain("以下がその全件です");
     expect(body).toContain("ケース 2");
   });
 
   it("上限を超えたら、載せた件数と落とした件数と在処を述べる", () => {
-    const body = formatReport(manyFailures(100), "tail", 2_000);
+    const body = reportOf(manyFailures(100), "tail", 2_000);
 
     expect(body).toContain("全 100 件中 **100 件が失敗**");
     expect(body).toContain("本文の長さの上限に達したため");
@@ -297,7 +318,7 @@ describe("formatReport", () => {
   });
 
   it("載せきれない失敗は、名前だけを最後に並べる", () => {
-    const body = formatReport(manyFailures(10), "tail", 3_000);
+    const body = reportOf(manyFailures(10), "tail", 3_000);
     const [sections = "", names = ""] = body.split(/載せきれなかった \d+ 件の名前:/);
     const shown = sections.match(/^### /gm)?.length ?? 0;
 
@@ -310,10 +331,10 @@ describe("formatReport", () => {
   });
 
   it("上限ちょうどまでは全件を節で載せ、1 文字でも足りなければ名前へ回す", () => {
-    const whole = formatReport(manyFailures(3), "tail");
+    const whole = reportOf(manyFailures(3), "tail");
 
-    expect(formatReport(manyFailures(3), "tail", whole.length)).toBe(whole);
-    expect(formatReport(manyFailures(3), "tail", whole.length - 1)).toContain(
+    expect(reportOf(manyFailures(3), "tail", whole.length)).toBe(whole);
+    expect(reportOf(manyFailures(3), "tail", whole.length - 1)).toContain(
       "載せきれなかった 1 件の名前:\n\n- `ケース 2`",
     );
   });
@@ -321,22 +342,22 @@ describe("formatReport", () => {
   it("名前の一覧が上限ちょうどなら名前を残し、1 文字でも足りなければ件数にする", () => {
     const failure = { file: "a.ts", name: "名".repeat(1_000), message: "z".repeat(3_000) };
     const summary = { total: 1, failures: [failure], failedWithoutTestFailure: false };
-    const named = formatReport(summary, "", 1_500);
+    const named = reportOf(summary, "", 1_500);
 
     expect(named.endsWith(`- \`${failure.name}\``)).toBe(true);
-    expect(formatReport(summary, "", named.length)).toBe(named);
-    expect(formatReport(summary, "", named.length - 1).endsWith("- ほか 1 件")).toBe(true);
+    expect(reportOf(summary, "", named.length)).toBe(named);
+    expect(reportOf(summary, "", named.length - 1).endsWith("- ほか 1 件")).toBe(true);
   });
 
   it.each([400, 401, 777, 2_000, 5_000, 20_000])(
     "上限が %s 字なら、本文はその中に収まる",
     (budget) => {
-      expect(formatReport(manyFailures(1_000), "tail", budget).length).toBeLessThanOrEqual(budget);
+      expect(reportOf(manyFailures(1_000), "tail", budget).length).toBeLessThanOrEqual(budget);
     },
   );
 
   it("名前だけでも収まらなければ、名前の途中で切らずに残りの件数を書く", () => {
-    const body = formatReport(manyFailures(1_000), "tail", 2_000);
+    const body = reportOf(manyFailures(1_000), "tail", 2_000);
     const rows = body.split("件の名前:\n\n")[1]?.split("\n") ?? [];
     const rest = Number(/^- ほか (\d+) 件$/.exec(rows.at(-1) ?? "")?.[1]);
     const shown = body.match(/^### /gm)?.length ?? 0;
@@ -359,7 +380,7 @@ describe("formatReport", () => {
       failedWithoutTestFailure: false,
     };
 
-    expect(formatReport(summary, "tail", 400).endsWith(`- \`${name}\``)).toBe(true);
+    expect(reportOf(summary, "tail", 400).endsWith(`- \`${name}\``)).toBe(true);
   });
 
   it("最初の 1 件の名前が上限より長ければ、件数に入れて上限を守る", () => {
@@ -371,7 +392,7 @@ describe("formatReport", () => {
       ),
       failedWithoutTestFailure: false,
     };
-    const body = formatReport(summary, "tail");
+    const body = reportOf(summary, "tail");
 
     expect(body.length).toBeLessThanOrEqual(40_000);
     expect(body.endsWith("載せきれなかった 2 件の名前:\n\n- ほか 2 件")).toBe(true);
@@ -387,7 +408,7 @@ describe("formatReport", () => {
       failedWithoutTestFailure: false,
     };
 
-    expect(formatReport(summary, "tail", 700)).toContain("- `` `x` [y](z) # @who ``");
+    expect(reportOf(summary, "tail", 700)).toContain("- `` `x` [y](z) # @who ``");
   });
 
   it("E2E のレポートでも、載せきれない失敗の名前を並べる", () => {
@@ -409,7 +430,7 @@ describe("formatReport", () => {
       ],
     });
 
-    expect(formatReport(summary, "tail", 800)).toContain(
+    expect(reportOf(summary, "tail", 800)).toContain(
       "載せきれなかった 2 件の名前:\n\n- `checkout`\n- `inquiry`",
     );
   });
@@ -422,7 +443,7 @@ describe("formatReport", () => {
       failedWithoutTestFailure: false,
     };
 
-    expect(formatReport(summary, "tail")).toContain("### `ケース 0`");
+    expect(reportOf(summary, "tail")).toContain("### `ケース 0`");
   });
 });
 
@@ -726,27 +747,12 @@ describe("tailBlock", () => {
   const LOG = `${"y".repeat(5_000)}おわり`;
 
   // ----- 正常系 -----
-  it("枠に収まる記録は、そのまま囲む", () => {
-    expect(tailBlock("記録", 100)).toEqual(["```text", "記録", "```"]);
+  it("上限までの記録は、そのまま囲む", () => {
+    expect(tailBlock("記録", 2)).toEqual(["```text", "記録", "```"]);
   });
 
-  // ----- 境界値 -----
-  it("囲みまで含めて枠ちょうどなら全部を載せ、1 文字足りなければ終わりの側だけにする", () => {
-    const whole = tailBlock(LOG, 10_000).join("\n");
-
-    expect(tailBlock(LOG, whole.length).join("\n")).toBe(whole);
-    expect(tailBlock(LOG, whole.length - 1)[0]).toContain("記録は 5003 文字あり、末尾の");
-  });
-
-  it.each([60, 100, 777, 4_000])("枠が %s 字なら、注記と囲みを含めてその中に収まる", (room) => {
-    const lines = tailBlock(LOG, room);
-
-    expect(lines.join("\n").length).toBeLessThanOrEqual(room);
-    expect(lines.at(-2)?.endsWith("おわり")).toBe(true);
-  });
-
-  it("記録の上限を別に渡せば、枠が余っていてもそこで切る", () => {
-    expect(tailBlock(LOG, 10_000, 10)).toEqual([
+  it("上限より長い記録は、終わりの側だけを載せ、全体の長さを述べる", () => {
+    expect(tailBlock(LOG, 10)).toEqual([
       "記録は 5003 文字あり、末尾の 10 文字だけを載せています。",
       "",
       "```text",
@@ -755,29 +761,41 @@ describe("tailBlock", () => {
     ]);
   });
 
-  // ----- 異常系 -----
-  it("枠が無ければ、載せていないことだけを述べる", () => {
-    expect(tailBlock(LOG, -10)).toEqual([
-      "記録は 5003 文字あり、末尾の 0 文字だけを載せています。",
-    ]);
+  // ----- 境界値 -----
+  it("1 文字も載せないときは、囲みを付けずに、載せていないことだけを述べる", () => {
+    expect(tailBlock(LOG, 0)).toEqual(["記録は 5003 文字あり、末尾の 0 文字だけを載せています。"]);
   });
 
+  it("切るとかえって長くなる短い記録は、全部を載せる", () => {
+    expect(tailBlock("記録", 0)).toEqual(["```text", "記録", "```"]);
+  });
+
+  it.each([
+    ["記号の無い記録", "x".repeat(200)],
+    ["囲みの記号が続く記録", `${"`".repeat(90)}x${"`".repeat(90)}`],
+  ])("%sでも、載せる文字数を増やして塊が短くなることは無い", (_name, log) => {
+    const sizes = Array.from({ length: 220 }, (_, kept) => tailBlock(log, kept).join("\n").length);
+
+    expect(sizes).toEqual(sizes.toSorted((a, b) => a - b));
+  });
+
+  // ----- 異常系 -----
   it("記録が空でも、囲みを閉じる", () => {
     expect(tailBlock("", 100)).toEqual(["```text", "", "```"]);
   });
 });
 
-describe("formatUndecided", () => {
+describe("describeUndecided", () => {
   // ----- 正常系 -----
   it("決められない理由の後ろに、記録の末尾を添える", () => {
-    expect(formatUndecided(["理由"], "記録")).toBe(
+    expect(undecidedOf(["理由"], "記録")).toBe(
       "理由\n末尾のログを添えます。\n\n```text\n記録\n```",
     );
   });
 
   // ----- 境界値 -----
   it("記録が長ければ、終わりの側を残して上限に収める", () => {
-    const body = formatUndecided(["理由"], `${"x".repeat(9_000)}おわり`, 1_000);
+    const body = undecidedOf(["理由"], `${"x".repeat(9_000)}おわり`, 1_000);
 
     expect(body.length).toBeLessThanOrEqual(1_000);
     expect(body.endsWith("おわり\n```")).toBe(true);

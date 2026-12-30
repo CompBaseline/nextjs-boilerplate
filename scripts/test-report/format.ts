@@ -18,6 +18,7 @@ import {
   parseSpecs,
 } from "../lib/playwright-report";
 import { type CoverageShortfall, formatCoverageShortfall } from "./coverage-shortfall";
+import type { Draft } from "./fit-within";
 
 /** 失敗 1 件。どのファイルのどのケースが、何を言って落ちたか。 */
 export type Failure = {
@@ -106,7 +107,7 @@ function decolour(text: string): string {
  * 1 つの塊に載せる上限。
  *
  * @remarks
- * 失敗 1 件だけで本文を埋めさせないため、{@link BODY_BUDGET} より十分に小さく取ります。切り出しの
+ * 失敗 1 件だけで本文を埋めさせないため、全体の上限より十分に小さく取ります。切り出しの
  * 大きい表明や、長い call log を持つ 1 件がこれに当たります。
  */
 const BLOCK_BUDGET = 8_000;
@@ -164,104 +165,88 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
   return [`${fence}text`, plain, fence];
 }
 
-/** 記録が 1 文字増えたときに、囲みまで含めて増えうる文字数。囲みの記号が続くと、開きと閉じも伸びる。 */
-const GROWTH = 3;
+/** 行が占める文字数。行ごとの改行を含む。 */
+const sizeOf = (rows: readonly string[]) => rows.reduce((sum, row) => sum + row.length + 1, 0);
 
 /**
  * 記録の終わりの側を塊にする。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
  *
  * @param tailLog - 実行の記録
- * @param room - 囲みと注記を含めて使える文字数
- * @param limit - 塊に載せる記録の文字数の上限
- * @returns 塊の行。切ったときは、その旨の文が前に付く。1 文字も入らなければ、その文だけを返す
+ * @param kept - 載せる記録の文字数の上限。切ると注記の分だけかえって長くなる記録は、全部を載せる
+ * @returns 塊の行。切ったときは、その旨の文が前に付く。1 文字も載せなければ、その文だけになる
  */
-export function tailBlock(tailLog: string, room: number, limit = room): readonly string[] {
+export function tailBlock(tailLog: string, kept: number): readonly string[] {
   const plain = decolour(tailLog).trim();
-  let kept = Math.max(0, Math.min(room, limit, plain.length));
-  let block = tailOf(plain, kept);
-
-  while (kept > 0 && sizeOf(block) > room + 1) {
-    kept = Math.max(0, kept - Math.ceil((sizeOf(block) - room - 1) / GROWTH));
-    block = tailOf(plain, kept);
-  }
-
-  return block;
-}
-
-/**
- * 記録の末尾を、決まった文字数だけ塊にする。
- *
- * @param plain - 色の制御列を落とした記録
- * @param kept - 載せる文字数
- * @returns 塊の行。全部を載せないときは、その旨の文が前に付く
- */
-function tailOf(plain: string, kept: number): readonly string[] {
-  if (plain.length <= kept) return codeBlock(plain, kept);
+  const whole = codeBlock(plain, plain.length);
+  if (plain.length <= kept) return whole;
 
   const notice = `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`;
+  const cut = kept === 0 ? [notice] : [notice, "", ...codeBlock(plain.slice(-kept), kept)];
 
-  return kept === 0 ? [notice] : [notice, "", ...codeBlock(plain.slice(-kept), kept)];
+  return sizeOf(cut) < sizeOf(whole) ? cut : whole;
 }
 
 /**
- * 文の後ろに、記録の末尾を添える。
+ * 文の後ろに記録の末尾を添えた、件数を持たない報告にする。
  *
  * @param lines - 先に置く行
  * @param tailLog - 実行の記録
- * @param budget - 全体の上限
- * @returns 本文
+ * @returns 報告
  */
-function withTail(lines: readonly string[], tailLog: string, budget: number): string {
-  return [...lines, ...tailBlock(tailLog, budget - sizeOf(lines), BLOCK_BUDGET)].join("\n");
+function withTail(lines: readonly string[], tailLog: string): Draft {
+  return {
+    count: 0,
+    hasNames: false,
+    write: ({ log }) => [...lines, ...tailBlock(tailLog, Math.min(log, BLOCK_BUDGET))].join("\n"),
+  };
 }
 
 /**
- * レポートから何が起きたかを決められないときの本文を組む。
+ * レポートから何が起きたかを決められないときの報告を組む。
  *
  * @param reasons - 決められない理由の行
  * @param tailLog - 実行の記録
- * @param budget - 本文の上限。既定は {@link BODY_BUDGET}
- * @returns 報告の本文
+ * @returns 報告
  */
-export function formatUndecided(
-  reasons: readonly string[],
-  tailLog: string,
-  budget = BODY_BUDGET,
-): string {
-  return withTail([...reasons, "末尾のログを添えます。", ""], tailLog, budget);
+export function describeUndecided(reasons: readonly string[], tailLog: string): Draft {
+  return withTail([...reasons, "末尾のログを添えます。", ""], tailLog);
 }
 
 /**
- * カバレッジの不足を述べる節を組む。
+ * カバレッジの不足を述べる報告を組む。
  *
  * @param total - 走ったテストの総数
  * @param shortfalls - 足りないファイルの一覧
- * @param budget - 節の文字数の上限。超える分の行は落とし、載せた数を書く
- * @returns 節の行
+ * @param tailLog - 実行の記録
+ * @returns 報告
  */
 function describeShortfalls(
   total: number,
   shortfalls: readonly CoverageShortfall[],
-  budget: number,
-): readonly string[] {
-  const leadOf = (shown: number) => {
-    const lead =
-      `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
-      `足りないのは ${shortfalls.length} ファイルです。`;
+  tailLog: string,
+): Draft {
+  const count = shortfalls.length;
+  const rows = shortfalls.map((shortfall) => formatCoverageShortfall(shortfall, codeSpan));
+  const lead =
+    `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
+    `足りないのは ${count} ファイルです。`;
 
-    return shown === shortfalls.length
-      ? lead
-      : `${lead}本文の長さの上限に達したため、以下はそのうち ${shown} ファイルです。`;
+  return {
+    count,
+    hasNames: false,
+    write: ({ details, log }) =>
+      [
+        details === count
+          ? lead
+          : `${lead}本文の長さの上限に達したため、以下はそのうち ${details} ファイルです。`,
+        "",
+        ...rows.slice(0, details),
+        "",
+        "記録の末尾も添えます。",
+        "",
+        ...tailBlock(tailLog, Math.min(log, BLOCK_BUDGET)),
+      ].join("\n"),
   };
-  const rows: string[] = [];
-
-  for (const shortfall of shortfalls) {
-    const row = formatCoverageShortfall(shortfall, codeSpan);
-    if (sizeOf([leadOf(rows.length + 1), "", ...rows, row]) > budget) break;
-    rows.push(row);
-  }
-
-  return [leadOf(rows.length), "", ...rows];
 }
 
 /**
@@ -408,22 +393,6 @@ export function summarise(raw: string): Summary | undefined {
   return undefined;
 }
 
-/**
- * 本文の長さの上限。
- *
- * @remarks
- * 載せる先の上限より内側に置きます。PR コメントは 45,000 字で切り、issue の本文は GitHub 自体が
- * 65,536 字で拒む —— **後者は切られるのではなく issue が立ちません**。切る側に任せると、フェンスの
- * 途中で切れて残りが記法として描かれもします。
- *
- * 全 story が一度に落ちる形は実在するので（[docs/design/vrt.md](../../docs/design/vrt.md) の
- * "Limitations"）、上限が無ければ本文は際限なく伸びます。
- */
-export const BODY_BUDGET = 40_000;
-
-/** 本文の上限のうち、載せきれない失敗の名前に残しておく割合。 */
-const NAMES_SHARE = 0.2;
-
 /** 失敗 1 件の、本文での 2 通りの書き方。 */
 type Entry = {
   /** 見出しとファイル名と文言の節。 */
@@ -447,9 +416,6 @@ function toEntry({ file, name, message }: Failure): Entry {
   };
 }
 
-/** 一覧にした行が占める文字数。行ごとの改行を含む。 */
-const sizeOf = (rows: readonly string[]) => rows.reduce((sum, row) => sum + row.length + 1, 0);
-
 /**
  * 失敗の件数と、そのうち何件を節で載せたかを述べる。
  *
@@ -470,141 +436,86 @@ function describeCount(total: number, failed: number, shown: number): string {
 /**
  * 節として載せきれなかった失敗の名前を並べる。
  *
- * @param entries - 載せきれなかった失敗
- * @param room - 書き出しより後ろに使える文字数。名前の途中では切らず、入らない分は件数を書く
+ * @param rows - 載せきれなかった失敗の、名前だけの行
+ * @param shown - 並べる件数。残りは件数を書く
  * @returns 一覧の行
  */
-function listNames(entries: readonly Entry[], room: number): readonly string[] {
-  const all = entries.map(({ row }) => row);
-  const header = namesHeader(entries.length);
-  if (sizeOf(all) <= room) return [...header, ...all];
+function listNames(rows: readonly string[], shown: number): readonly string[] {
+  const rest = rows.length - shown;
 
-  const rows: string[] = [];
-  let used = sizeOf([restRow(all.length)]);
-
-  for (const row of all) {
-    used += row.length + 1;
-    if (used > room) break;
-    rows.push(row);
-  }
-
-  return [...header, ...rows, restRow(all.length - rows.length)];
+  return [
+    `載せきれなかった ${rows.length} 件の名前:`,
+    "",
+    ...rows.slice(0, shown),
+    ...(rest === 0 ? [] : [`- ほか ${rest} 件`]),
+  ];
 }
 
-/** 名前の一覧の書き出し。 */
-const namesHeader = (count: number) => [`載せきれなかった ${count} 件の名前:`, ""];
-
-/** 名前も載せきれなかった分の行。 */
-const restRow = (count: number) => `- ほか ${count} 件`;
-
 /**
- * 失敗の一覧を、上限の内側で組む。
- *
- * @remarks
- * 節の数は、名前の一覧の場所を残したまま収まる、いちばん多い数にします。最初の 1 件も収まらなければ、
- * 名前の側へ回します。
+ * 落ちたテストを述べる報告を組む。
  *
  * @param total - 走ったテストの総数
  * @param entries - 失敗の全件
- * @param budget - 本文の上限
- * @returns 本文
+ * @returns 報告
  */
-function describeFailures(total: number, entries: readonly Entry[], budget: number): string {
-  const failed = entries.length;
+function describeFailures(total: number, entries: readonly Entry[]): Draft {
+  const count = entries.length;
   const sections = entries.map(({ section }) => section);
-  const whole = [describeCount(total, failed, failed), "", ...sections].join("\n").trimEnd();
-  if (whole.length <= budget) return whole;
+  const rows = entries.map(({ row }) => row);
 
-  // 終わりの行には改行が付かないので、1 文字多く使える。
-  const roomAfter = (count: number) =>
-    budget +
-    1 -
-    sizeOf([
-      describeCount(total, failed, count),
-      "",
-      ...sections.slice(0, count),
-      ...namesHeader(failed - count),
-    ]);
-
-  let shown = failed - 1;
-  let names = sizeOf(entries.slice(shown).map(({ row }) => row));
-
-  for (const { row } of entries.slice(0, -1).toReversed()) {
-    if (roomAfter(shown) >= Math.min(names, budget * NAMES_SHARE)) break;
-    shown -= 1;
-    names += row.length + 1;
-  }
-
-  return [
-    describeCount(total, failed, shown),
-    "",
-    ...sections.slice(0, shown),
-    ...listNames(entries.slice(shown), roomAfter(shown)),
-  ].join("\n");
+  return {
+    count,
+    hasNames: true,
+    write: ({ details, names }) =>
+      [
+        describeCount(total, count, details),
+        "",
+        ...sections.slice(0, details),
+        ...(details === count ? [] : listNames(rows.slice(details), names)),
+      ]
+        .join("\n")
+        .trimEnd(),
+  };
 }
 
 /** 成功して、カバレッジの不足も無い実行。 */
 const SUCCEEDED: RunResult = { exitCode: 0, shortfalls: [] };
 
 /**
- * 報告の本文を組む。
+ * 均したレポートから、報告を組む。
  *
  * @remarks
  * **テストが 1 件も落ちていないのに実行が失敗しているときは、原因がテストではありません。** カバレッジが
  * 足りなければ足りない所を述べ、無ければ、理由が分からないと述べます。どちらも、記録の末尾を添えます。
  * 分岐は構造化された値だけで決まり、ログの語彙を読みません。
  *
- * **上限に達したら、落とした件数と残りの在処を本文へ書きます。** 黙って行を落とすのが
+ * **載せきれないときは、落とした件数と残りの在処を本文へ書きます。** 黙って行を落とすのが
  * [README](../README.md) の禁じる濾過であって、長さに
  * 上限があること自体ではありません。母数と失敗の総数は必ず先頭に出るので、載せた件数がその一部で
  * あることは本文だけで分かります。
  *
  * @param summary - 均したレポート
  * @param tailLog - 判定を持つ末尾のログ
- * @param budget - 本文の上限。既定は {@link BODY_BUDGET}
  * @param run - 実行の終了コードと、カバレッジの不足。既定は、成功して不足の無い実行
- * @returns 報告の本文
+ * @returns 報告
  */
-export function formatReport(
-  summary: Summary,
-  tailLog: string,
-  budget = BODY_BUDGET,
-  run = SUCCEEDED,
-): string {
+export function describeReport(summary: Summary, tailLog: string, run = SUCCEEDED): Draft {
   const { total, failures } = summary;
 
-  if (failures.length === 0 && !summary.failedWithoutTestFailure && run.exitCode === 0) {
-    return `全 ${total} 件のテストが通りました。`;
+  if (failures.length > 0) return describeFailures(total, failures.map(toEntry));
+
+  if (!summary.failedWithoutTestFailure && run.exitCode === 0) {
+    return { count: 0, hasNames: false, write: () => `全 ${total} 件のテストが通りました。` };
   }
 
-  if (failures.length === 0 && run.shortfalls.length > 0) {
-    return withTail(
-      [
-        ...describeShortfalls(
-          total,
-          run.shortfalls,
-          budget - Math.min(BLOCK_BUDGET, Math.floor(budget / 2)),
-        ),
-        "",
-        "記録の末尾も添えます。",
-        "",
-      ],
-      tailLog,
-      budget,
-    );
-  }
+  if (run.shortfalls.length > 0) return describeShortfalls(total, run.shortfalls, tailLog);
 
-  if (failures.length === 0) {
-    return withTail(
-      [
-        `テストは全 ${total} 件が通りましたが、**実行はテスト以外の理由で失敗しています**。`,
-        "その理由は、この報告からは分かりません。記録の末尾を添えます。",
-        "",
-      ],
-      tailLog,
-      budget,
-    );
-  }
-
-  return describeFailures(total, failures.map(toEntry), budget);
+  return withTail(
+    [
+      `テストは全 ${total} 件が通りましたが、**実行はテスト以外の理由で失敗しています**。`,
+      "その理由は、この報告からは分かりません。記録の末尾を添えます。",
+      "",
+    ],
+    tailLog,
+  );
 }

@@ -9,7 +9,8 @@
 //
 // **終了コードと lcov.info** は、カバレッジを測る実行のときだけ渡す。しきい値で落ちたことは JSON に現れない。
 //
-// **--budget** は、ほかの報告とつなげて 1 つのコメントにするときに渡す。無ければ、報告 1 つ分の既定の上限を使う。
+// **--budget** は、ほかの報告とつなげて 1 つのコメントにするときに渡す。無ければ、コメント 1 つ分の既定の上限を使う。
+// 集計の 1 行と台の終了コードも収まらない上限は、使い方の誤りとして終了コード 2 で終わる。
 //
 // **読めなかったら黙って空にしない。** JSON が無い・壊れている・形が違うのは「失敗が無い」ではなく「何が起きたか
 // 分からない」であり、そのまま緑の報告へ倒すと壊れた瞬間から永久に通る
@@ -18,7 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { type CoverageShortfall, parseCoverageShortfalls } from "./coverage-shortfall";
-import { BODY_BUDGET, formatReport, formatUndecided, type Summary, summarise } from "./format";
+import { type Draft, fitWithin } from "./fit-within";
+import { describeReport, describeUndecided, type Summary, summarise } from "./format";
 import { parseShardOutcome, type ShardOutcome, withShardOutcomes } from "./shard-outcome";
 
 /** 触ってよい場所。作業ツリーと、実行系が中間物を置く場所に限る。 */
@@ -65,12 +67,14 @@ const [reportArg, tailArg, outputArg, shardStatusArg, exitCodeArg, lcovArg] = pr
   .slice(2)
   .filter((arg) => !arg.startsWith(BUDGET_FLAG));
 
-/** 書き出すファイルの文字数の上限。終わりの改行の分を引いて、本文に渡す。 */
-const budget = ((): number | undefined => {
-  const flag = process.argv.find((arg) => arg.startsWith(BUDGET_FLAG));
+/** 上限の既定。PR コメントは 45,000 字で切られ、issue の本文は 65,536 字を超えると立たないので、その内側に置く。 */
+const DEFAULT_BUDGET = 44_000;
 
-  return flag === undefined ? undefined : Number(flag.slice(BUDGET_FLAG.length)) - 1;
-})();
+/** 書き出すファイルの文字数の上限。 */
+const budget = Number(
+  process.argv.find((arg) => arg.startsWith(BUDGET_FLAG))?.slice(BUDGET_FLAG.length) ??
+    DEFAULT_BUDGET,
+);
 
 if (!reportArg || !tailArg || !outputArg || Number.isNaN(budget)) {
   process.stderr.write(
@@ -131,11 +135,7 @@ const shortfalls = ((): readonly CoverageShortfall[] => {
 })();
 
 /** テストの集計。 */
-type Tally = {
-  /** 使える文字数を受け取って、本文を書く。 */
-  readonly write: (room: number) => string;
-  readonly hasTestFailure: boolean;
-};
+type Tally = { readonly draft: Draft; readonly hasTestFailure: boolean };
 
 /**
  * 何が起きたかを決められないときの結果を組む。
@@ -144,10 +144,10 @@ type Tally = {
  * @returns 集計。落ちたテストは分からないので、無いものとして返す
  */
 function undecided(...reasons: readonly string[]): Tally {
-  return { write: (room) => formatUndecided(reasons, tailLog, room), hasTestFailure: false };
+  return { draft: describeUndecided(reasons, tailLog), hasTestFailure: false };
 }
 
-const { write, hasTestFailure } = ((): Tally => {
+const { draft, hasTestFailure } = ((): Tally => {
   let raw: string;
   try {
     raw = fs.readFileSync(reportPath, "utf8");
@@ -176,17 +176,16 @@ const { write, hasTestFailure } = ((): Tally => {
   }
 
   return {
-    write: (room) =>
-      formatReport(summary, tailLog, room, { exitCode: Number(exitCodeArg ?? 0), shortfalls }),
+    draft: describeReport(summary, tailLog, { exitCode: Number(exitCodeArg ?? 0), shortfalls }),
     hasTestFailure: summary.failures.length > 0,
   };
 })();
 
-const body = withShardOutcomes(
-  (room) => write(Math.min(room, budget ?? BODY_BUDGET)),
-  shardOutcomes,
-  hasTestFailure,
-  budget,
-);
+const text = fitWithin(withShardOutcomes(draft, shardOutcomes, hasTestFailure), budget);
 
-fs.writeFileSync(outputPath, `${body}\n`);
+if (text === undefined) {
+  process.stderr.write(`上限の ${budget} 字には、集計と台の終了コードが収まりません。\n`);
+  process.exit(2);
+}
+
+fs.writeFileSync(outputPath, text);
