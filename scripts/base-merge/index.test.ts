@@ -45,7 +45,7 @@ function baseMerge() {
   const { status, stdout, stderr } = spawnSync(
     join(ROOT, "node_modules/.bin/tsx"),
     [join(ROOT, "scripts/base-merge"), `--base=${LINE}`],
-    { cwd: app, env, encoding: "utf8" },
+    { cwd: app, env, encoding: "utf8", timeout: 20_000 },
   );
 
   return { status, stdout, stderr };

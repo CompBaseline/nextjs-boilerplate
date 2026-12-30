@@ -11,6 +11,7 @@ const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
+  LC_ALL: "C",
   GIT_AUTHOR_NAME: "Test",
   GIT_AUTHOR_EMAIL: "test@example.com",
   GIT_COMMITTER_NAME: "Test",
@@ -31,14 +32,16 @@ function git(cwd: string, ...args: readonly string[]): string {
  *
  * @param disturbance - `failAt` はその git の操作を失敗させ、`moveAt` は保存先を触るその操作の直前に、
  *   保存先を別のコミットへ動かす
- * @returns 終了コード
+ * @returns 終了コードと標準エラー出力
  */
-function push(disturbance: { failAt?: string; moveAt?: string } = {}): number | null {
-  return spawnSync(
+function push(disturbance: { failAt?: string; moveAt?: string } = {}) {
+  const { status, stderr } = spawnSync(
     join(ROOT, "node_modules/.bin/tsx"),
     [join(ROOT, "scripts/baseline-store"), "push", "feature/x"],
     {
       cwd: app,
+      encoding: "utf8",
+      timeout: 20_000,
       env: {
         ...env,
         PATH: `${join(room, "bin")}:${process.env["PATH"]}`,
@@ -49,7 +52,9 @@ function push(disturbance: { failAt?: string; moveAt?: string } = {}): number | 
         MOVE_AT: disturbance.moveAt ?? "",
       },
     },
-  ).status;
+  );
+
+  return { status, stderr };
 }
 
 function pointer(): string {
@@ -101,9 +106,9 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
   it.each(["push", "update-index", "reset"])(
     "git の %s で落ちても、同じ操作でやり直せて、送った先と親の指し先がそろう",
     (failAt) => {
-      expect(push({ failAt })).toBe(1);
+      expect(push({ failAt }).status).toBe(1);
 
-      expect(push()).toBe(0);
+      expect(push().status).toBe(0);
       expect(pointer()).not.toBe(root);
       expect(pointer()).toBe(git(store, "rev-parse", DESTINATION));
       expect(git(join(app, "baseline/images"), "rev-parse", "HEAD")).toBe(pointer());
@@ -111,12 +116,15 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
   );
 
   // ----- 異常系 -----
-  it.each(["fetch", "push"])(
+  it.each([
+    ["fetch", "別の撮り直しが保存先へ入りました"],
+    ["push", "stale info"],
+  ])(
     "やり直しの %s の直前に保存先が別の一式へ替わっていれば、上書きも指し先の更新もせずに止まる",
-    (moveAt) => {
+    (moveAt, reason) => {
       push({ failAt: "update-index" });
 
-      expect(push({ moveAt })).toBe(1);
+      expect(push({ moveAt })).toEqual({ status: 1, stderr: expect.stringContaining(reason) });
       expect(git(store, "rev-parse", DESTINATION)).toBe(root);
       expect(pointer()).toBe(root);
     },

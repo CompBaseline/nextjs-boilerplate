@@ -147,7 +147,7 @@ describe("planReleaseTag", () => {
       "エラーが無く、refs/tags/v1.3.0 の行も無ければ、送れていません。git tag -d v1.3.0 で消してから、やり直してください。",
       "同じ値なら、送れています。やり直さず、残りの 1 手を打ってください。",
       `   git show ${COMMIT}:.github/release/v1.3.0.md | gh release create v1.3.0 --repo github.com/owner/app --verify-tag --title v1.3.0 --notes-file -`,
-      "違う値なら、別の人が同じ版を送っています。何も打たず、その人に確かめてください。",
+      "違う値か、比べられないなら、何も打たないでください。同じ版を送った人がいないかを、先に確かめてください。",
     ]);
   });
 

@@ -39,6 +39,7 @@ function release(push: "lost" | "rival") {
     {
       cwd: app,
       encoding: "utf8",
+      timeout: 20_000,
       env: {
         ...env,
         PATH: `${join(room, "bin")}:${process.env["PATH"]}`,
@@ -117,8 +118,7 @@ describe("release tag の入口", { timeout: 30_000 }, () => {
   });
 
   it("手元のブランチも、書きかけのファイルも、そのまま残す", () => {
-    release("lost");
-
+    expect(release("lost").status).toBe(0);
     expect(git(app, "branch", "--show-current")).toBe("feature/x");
     expect(readFileSync(join(app, ".github/release/v1.0.1.md"), "utf8")).toBe("書きかけ");
   });
@@ -127,6 +127,7 @@ describe("release tag の入口", { timeout: 30_000 }, () => {
   it("送信が失敗し、中身の違う同名のタグが在れば、Release を作らずに案内して止まる", () => {
     const { status, stdout, gh } = release("rival");
 
+    expect(git(origin, "tag", "-l", "--format=%(contents:subject)", "v1.0.1")).toBe("別の人のタグ");
     expect(gh).toBeUndefined();
     expect(status).toBe(1);
     expect(stdout).toContain("タグ v1.0.1 を送れたことを確かめられません");

@@ -154,7 +154,9 @@ export function planReleaseTag(input: {
       ),
       logStep("同じ値なら、送れています。やり直さず、残りの 1 手を打ってください。"),
       remainder,
-      logStep("違う値なら、別の人が同じ版を送っています。何も打たず、その人に確かめてください。"),
+      logStep(
+        "違う値か、比べられないなら、何も打たないでください。同じ版を送った人がいないかを、先に確かめてください。",
+      ),
     ],
     publish: [
       runStep("gh", create, notes),
