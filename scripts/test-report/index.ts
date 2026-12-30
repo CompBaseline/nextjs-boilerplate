@@ -70,11 +70,12 @@ const [reportArg, tailArg, outputArg, shardStatusArg, exitCodeArg, lcovArg] = pr
 /** 上限の既定。PR コメントは 45,000 字で切られ、issue の本文は 65,536 字を超えると立たないので、その内側に置く。 */
 const DEFAULT_BUDGET = 44_000;
 
-/** 書き出すファイルの文字数の上限。 */
-const budget = Number(
+const budgetArg =
   process.argv.find((arg) => arg.startsWith(BUDGET_FLAG))?.slice(BUDGET_FLAG.length) ??
-    DEFAULT_BUDGET,
-);
+  String(DEFAULT_BUDGET);
+
+/** 書き出すファイルの文字数の上限。整数の表記でなければ NaN。 */
+const budget = /^\d+$/.test(budgetArg) ? Number(budgetArg) : Number.NaN;
 
 if (!reportArg || !tailArg || !outputArg || !Number.isSafeInteger(budget)) {
   process.stderr.write(

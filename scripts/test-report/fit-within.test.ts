@@ -175,7 +175,18 @@ describe("fitWithin", () => {
   });
 
   it("上限がとても大きくても、全部を載せて終わる", () => {
-    expect(fitWithin(failingOnShards, Number.MAX_SAFE_INTEGER)).toBe(sweep(failingOnShards).whole);
+    let written = 0;
+    const draft: Draft = {
+      count: 0,
+      hasNames: false,
+      write: () => {
+        written += 1;
+        if (written > 64) throw new Error("探索が終わりません");
+        return "集計";
+      },
+    };
+
+    expect(fitWithin(draft, Number.MAX_SAFE_INTEGER)).toBe("集計\n");
   });
 
   // ----- 異常系 -----

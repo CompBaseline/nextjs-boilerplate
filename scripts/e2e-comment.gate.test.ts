@@ -34,7 +34,9 @@ function reportOf(stage: string, count: number, messageLength: number): string {
     tests: [
       {
         status: "unexpected",
-        results: [{ status: "failed", error: { message: "z".repeat(messageLength) } }],
+        results: [
+          { status: "failed", error: { message: "z".repeat(index === 0 ? 3_000 : messageLength) } },
+        ],
       },
     ],
   }));
@@ -172,10 +174,13 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
 
   it("渡しうるいちばん短い上限でも、失敗が多い段の集計を書ける", () => {
     const script = run.replace(/--budget=\$\(\(.*\)\)/, "--budget=1900");
-    const { body } = commentOf({ metadata: 3_000 }, script, 10);
+    const { body, codes } = commentOf({ metadata: 3_000 }, script, 10);
 
     expect(script).not.toBe(run);
+    expect(codes).toEqual(["0"]);
     expect(body).toContain("全 3000 件中 **3000 件が失敗**");
+    expect(body).toContain("- `metadata 0`\n");
+    expect(body).not.toContain("### `");
     expect(body.length).toBeLessThanOrEqual(1_900 + "## metadata\n\n".length);
   });
 

@@ -803,6 +803,14 @@ describe("tailWriter", () => {
   });
 
   // ----- 異常系 -----
+  it("色の制御列は記録の全体から 1 度だけ落とし、切った後は変えない", () => {
+    const tail = tailWriter(`${"p".repeat(100)}\u001B[\u001B[31m0m${"x".repeat(60)}`);
+
+    expect(tail(64).at(-2)).toBe(`\u001B[0m${"x".repeat(60)}`);
+    expect(tail(62).at(-2)).toBe(`0m${"x".repeat(60)}`);
+    expect(tail(1_000).at(-2)).not.toContain("[31m");
+  });
+
   it("囲みの記号の連なりがとても多い記録でも、末尾を載せる", () => {
     expect(tailWriter("x`".repeat(400_000))(3).slice(1)).toEqual(["", "```text", "`x`", "```"]);
   });
