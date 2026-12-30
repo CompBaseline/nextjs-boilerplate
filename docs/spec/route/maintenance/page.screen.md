@@ -30,8 +30,8 @@ outside the route groups. This screen places `main` itself.
 The header and nav are not shown because, if shown, every link in them would lead back to this screen.
 
 **It does pass through the root outer frame** ([`../layout.screen.md`](../layout.screen.md)). A user who has not yet chosen a consent option
-sees the consent surface over this screen too, and cannot leave it until choosing. While stopped, the links the surface offers to the
-material for that decision lead back to this screen. The notification region is also placed, but this screen has no operation that
+sees the consent surface over this screen too, and it stays until they choose or follow its link. While stopped, that link leads back
+to this screen, shown without the surface. The notification region is also placed, but this screen has no operation that
 raises a notification, so it stays empty.
 
 ## Related

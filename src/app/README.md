@@ -288,6 +288,7 @@ them.
 The externally visible origin and whether to index are environment variables, held by [`env/README.md`](../../env/README.md#what-to-change-when-adopting). `site.ts` holds only the environment-independent identity.
 
 Set `POLICY_HREF` in [`consent.tsx`](consent.tsx) to the deployment's privacy policy before publishing the app.
+The banner is not shown on that page.
 When the value is unset, the consent banner omits the link.
 The bundled sample uses the `/privacy` page in `(site-info)`, which is removed with the sample. <!-- sample:line -->
 

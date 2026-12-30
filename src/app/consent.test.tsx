@@ -9,6 +9,9 @@ import { axe } from "vitest-axe";
 import { CONSENT_BANNER_COPY } from "@/components/shell/consent-banner/consent-banner.definition";
 import { CONSENT_COOKIE_NAME } from "@/model/consent";
 
+const navigation = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
+
 /**
  * ゲートの先に置く資材。同意が無い間は DOM に現れてはならない。
  *
@@ -32,6 +35,7 @@ async function loadIsland() {
 }
 
 afterEach(() => {
+  navigation.pathname = "/";
   document.cookie = `${CONSENT_COOKIE_NAME}=; max-age=0; path=/`;
 });
 
@@ -54,6 +58,28 @@ describe("Consent", () => {
       "href",
       "/privacy",
     );
+  });
+
+  it("導線の行き先を開いている間は尋ねず、ほかの画面へ移ると再び尋ねる", async () => {
+    const Consent = await loadIsland();
+    navigation.pathname = "/privacy";
+
+    const { rerender } = render(<Consent />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    navigation.pathname = "/";
+    rerender(<Consent />);
+    expect(screen.getByRole("dialog", { name: CONSENT_BANNER_COPY.title })).toBeVisible();
+  });
+
+  it("導線の行き先を開いている間も、選んだことにはせず、ゲートの先の資材を置かない", async () => {
+    const Consent = await loadIsland();
+    navigation.pathname = "/privacy";
+
+    render(<Consent>{GATED}</Consent>);
+
+    expect(document.querySelector('[data-testid="gated"]')).toBeNull();
+    expect(document.cookie).not.toContain(CONSENT_COOKIE_NAME);
   });
   // sample:end
 
