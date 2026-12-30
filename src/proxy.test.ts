@@ -176,17 +176,22 @@ describe("proxy", () => {
   });
 
   it.each([
-    { path: "/help", destination: null },
-    { path: "/api/auth/login?prepare=1", destination: null },
-    { path: "/account", destination: "http://localhost:3000/login?returnUrl=%2Faccount" },
+    { path: "/help", destination: null, next: "1" },
+    { path: "/api/auth/login?prepare=1", destination: null, next: "1" },
+    {
+      path: "/account",
+      destination: "http://localhost:3000/login?returnUrl=%2Faccount",
+      next: null,
+    },
   ])(
     "ブラウザ識別子のない GET でも、ログイン画面でない $path は準備に送らない",
-    async ({ path, destination }) => {
+    async ({ path, destination, next }) => {
       localSignIn.mockReturnValue({});
 
       const response = await proxy(request(path));
 
       expect(response.headers.get("location")).toBe(destination);
+      expect(response.headers.get("x-middleware-next")).toBe(next);
     },
   );
 
