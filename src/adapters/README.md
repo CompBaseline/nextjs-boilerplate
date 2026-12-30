@@ -309,7 +309,7 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 ([0039](../../docs/adr/0039-pagination-fetch-boundary.md)).
 
 `client/http/held-submission.ts` is the one endpoint kept outside `client/api/`. The root layout takes it on every screen, and it names no
-resource, so it stays when the bundled sample is removed.
+resource.
 
 - **Write the validation schema by hand.** What this path receives is not the backend's response but the display shape the BFF built,
   so the contract's generated artifacts have a different shape and do not pass. It is still validated because the principle of not passing an unvalidated response to the UI
