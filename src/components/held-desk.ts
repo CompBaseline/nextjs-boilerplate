@@ -483,6 +483,13 @@ export function createHeldDesk<T, TField extends string>({
   function waitForSeal(revision: number): Promise<void> {
     return new Promise((resolve, reject) => {
       let current = new AbortController();
+      /**
+       * 頼みの答えを渡し、そこから始まる送信が終わったら、押下の待ちを終える。
+       *
+       * @param at - 頼んだ時の画面の番号
+       * @param request - この頼みの、差し替えか取りやめの合図
+       * @throws Next.js の画面遷移の合図
+       */
       const follow = async (at: number, request: AbortSignal): Promise<void> => {
         const [event, answer] = await requestSeal(at, request);
         if (request.aborted) return;
@@ -491,11 +498,17 @@ export function createHeldDesk<T, TField extends string>({
         await dispatch(event, answer);
         resolve();
       };
+      /**
+       * いまの頼みを打ち切り、頼み直す。
+       *
+       * @param at - 頼んだ時の画面の番号
+       */
       const ask = (at: number) => {
         current.abort();
         current = new AbortController();
         follow(at, current.signal).catch(reject);
       };
+      /** 頼みを打ち切り、押下の待ちを終える。 */
       const stop = () => {
         current.abort();
         sealWait = null;
