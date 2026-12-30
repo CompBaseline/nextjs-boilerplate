@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import {
@@ -205,6 +205,18 @@ describe("ProductFilterSheet", () => {
     await open();
 
     expect(await screen.findByRole("button", { name: /該当件数 7 件/ })).toBeInTheDocument();
+  });
+
+  it("開いていない間は、件数を取りに行かない", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderSheet({ [FILTER_KEY.CATEGORY]: ["10"] });
+
+    await act(async () => vi.runAllTimersAsync());
+
+    expect(fetchProductCount).not.toHaveBeenCalled();
   });
 
   it("開き直しても、組み立て中の条件を捨てない", async () => {
