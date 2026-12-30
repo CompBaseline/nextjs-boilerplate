@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { fn } from "storybook/test";
 
 import { useCartStore } from "@/stores/cart-store";
 import { CART, CART_WITH_ISSUES, EMPTY_CART } from "../../cart.fixture";
+import { CartHeaderToggle } from "../header-toggle/header-toggle";
 import { CartHeaderDrawer } from "./header-drawer";
 
 /** 中身を見たいという要求を、story の初期状態として指定する。 */
@@ -18,14 +20,20 @@ const meta = {
       story: { inline: false, iframeHeight: 640 },
       description: {
         component: [
-          "脇に常設できない幅での、カートの入口と中身です（常設できる幅は `Features/Cart/HeaderToggle` が受け持ちます）。",
+          "脇に常設できない幅での、カートの中身です。開くボタンは持たず、ここでは入口（`Features/Cart/HeaderToggle`）と並べて見せます。",
           "**引き出す操作は押下だけ**で、画面端からの swipe は持ちません —— browser の戻る操作と競合するためです。",
           "開閉は `stores` の要求に従います。",
         ].join(""),
       },
     },
   },
-  args: { cart: CART },
+  args: { cart: CART, onReady: fn() },
+  render: (args) => (
+    <>
+      <CartHeaderToggle count={args.cart.lines.length} opensDialog={true} />
+      <CartHeaderDrawer {...args} />
+    </>
+  ),
   globals: { viewport: { value: "mobile2", isRotated: false } },
   decorators: [
     (Story) => {

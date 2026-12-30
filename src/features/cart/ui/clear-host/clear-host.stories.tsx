@@ -12,7 +12,7 @@ import { useCartStore } from "@/stores/cart-store";
 import { type CartActionState, clearCartAction } from "../../actions";
 import { CART } from "../../cart.fixture";
 import { CartClearRequestProvider } from "../../clear-request";
-import { CartHeaderDrawer } from "../header-drawer/header-drawer";
+import { CartHeaderAction } from "../header-action/header-action";
 import { CartClearHost } from "./clear-host";
 
 const RESPONSE_DELAY_MS = 4_000;
@@ -47,7 +47,7 @@ const meta = {
           <CartClearRequestProvider>
             <header className="flex items-center justify-between border-b p-2">
               <AppShellMenu items={[{ href: "/products", label: "商品" }]} />
-              <CartHeaderDrawer cart={CART} />
+              <CartHeaderAction cart={CART} />
             </header>
             <main className="p-4" id={APP_SHELL_MAIN_ID}>
               本文

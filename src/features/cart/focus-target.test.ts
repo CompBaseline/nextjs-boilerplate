@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { CART_FOCUS_TARGET, focusCart } from "./focus-target";
+import { CART_FOCUS_TARGET, focusCart, focusCartEntrance } from "./focus-target";
 
 const MAIN_ID = "main";
 
@@ -67,5 +67,25 @@ describe("focusCart", () => {
     focusCart(MAIN_ID);
 
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("focusCartEntrance", () => {
+  it("空にする操作があっても、入口へ移す", () => {
+    addButton("空にする", CART_FOCUS_TARGET.CLEAR);
+    const entrance = addButton("入口", CART_FOCUS_TARGET.ENTRANCE);
+
+    focusCartEntrance();
+
+    expect(document.activeElement).toBe(entrance);
+  });
+
+  it("入口が無ければ、focus を動かさない", () => {
+    const clear = addButton("空にする", CART_FOCUS_TARGET.CLEAR);
+    clear.focus();
+
+    focusCartEntrance();
+
+    expect(document.activeElement).toBe(clear);
   });
 });

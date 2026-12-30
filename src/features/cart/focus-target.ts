@@ -46,3 +46,10 @@ export function focusCart(fallbackId: string): void {
   fallback?.setAttribute("tabindex", "-1");
   fallback?.focus();
 }
+
+/**
+ * header に置くカートの入口へ focus を移す。入口が無ければ何もしない。
+ */
+export function focusCartEntrance(): void {
+  elementsOf(CART_FOCUS_TARGET.ENTRANCE)[0]?.focus();
+}

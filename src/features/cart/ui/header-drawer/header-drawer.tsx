@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -10,35 +10,38 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
-  DrawerTrigger,
 } from "@/components/design-system/overlay/drawer/drawer";
 import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
-import { CART_FOCUS_TARGET } from "../../focus-target";
+import { focusCartEntrance } from "../../focus-target";
 import { CartContents } from "../contents/contents";
-import { CartCount } from "../count/count";
 
 /** `CartHeaderDrawer` の props。 */
 export type CartHeaderDrawerProps = {
   /** 表示するカート。 */
   cart: Cart;
+  /** 描かれて、要求に従って開けるようになったときに呼ぶ。 */
+  onReady: () => void;
 };
 
 /**
- * 脇に常設できない幅での、カートの入口と中身。
+ * 脇に常設できない幅での、カートの中身。
  *
  * @remarks
- * 本文へ被せる drawer の引き手になります。背面は半透明で覆われ、背面の押下と「閉じる」のどちらでも
- * 閉じます。**引き出す操作は押下だけ**で、画面端からの swipe は持ちません。端からの swipe は
- * browser の戻る操作と競合し、どちらが起きるかが端末ごとに変わります。
+ * 本文へ被せて開く drawer です。開くボタンは持たず、入口（`CartHeaderToggle`）は外にあります。背面は
+ * 半透明で覆われ、背面の押下と「閉じる」のどちらでも閉じます。**引き出す操作は押下だけ**で、画面端
+ * からの swipe は持ちません。端からの swipe は browser の戻る操作と競合し、どちらが起きるかが端末
+ * ごとに変わります。
  *
  * 開閉は `stores` の要求に従います。商品をカートへ入れたときも開く必要があり、その操作は別の
  * feature にあるためです。
  *
+ * 閉じたときの focus は、開いたときに focus があった要素へ戻ります。戻せないときは入口が受け取ります。
+ *
  * @see Storybook `Features/Cart/HeaderDrawer`
  */
-export function CartHeaderDrawer({ cart }: CartHeaderDrawerProps) {
+export function CartHeaderDrawer({ cart, onReady }: CartHeaderDrawerProps) {
   const isOpen = useCartStore((state) => state.isOpen);
   const setOpen = useCartStore((state) => state.setOpen);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -47,22 +50,20 @@ export function CartHeaderDrawer({ cart }: CartHeaderDrawerProps) {
     surfaceRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    onReady();
+  }, [onReady]);
+
   return (
     <Drawer direction="right" onOpenChange={setOpen} open={isOpen}>
-      <DrawerTrigger asChild>
-        <Button
-          aria-label={
-            cart.lines.length === 0 ? "カートを開く" : `カート ${cart.lines.length} 点を開く`
-          }
-          data-cart-focus={CART_FOCUS_TARGET.ENTRANCE}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          <CartCount count={cart.lines.length} />
-        </Button>
-      </DrawerTrigger>
-      <DrawerContent className="flex flex-col" onOpenAutoFocus={focusSurface} ref={surfaceRef}>
+      <DrawerContent
+        className="flex flex-col"
+        // 引き手を持たない drawer は既定の戻し先が無い。先に入口へ移しておくと、開いたときの要素へ
+        // 戻せないときに入口が残る。
+        onCloseAutoFocus={focusCartEntrance}
+        onOpenAutoFocus={focusSurface}
+        ref={surfaceRef}
+      >
         <DrawerHeader>
           <DrawerTitle>カート</DrawerTitle>
           <DrawerDescription>

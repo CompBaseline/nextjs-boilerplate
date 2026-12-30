@@ -12,19 +12,26 @@ import { CartCount } from "../count/count";
 export type CartHeaderToggleProps = {
   /** header に出す点数（明細の行数）。 */
   count: number;
+  /**
+   * 押すと本文へ被せて開くか。支援技術へ、dialog を開く操作だと伝える。
+   *
+   * @defaultValue false
+   */
+  opensDialog?: boolean;
 };
 
 /**
- * 脇に常設できる幅での、カートの入口。
+ * カートの入口のボタン。どの幅でも同じものを使う。
  *
  * @remarks
- * 中身を持ちません。押すと脇の領域が出るか消えるかで、開閉の要求そのものは `stores` が持ちます。
+ * 中身を持ちません。押すと `stores` の開閉の要求が替わり、脇の領域か本文へ被せる drawer がそれに
+ * 従います。
  *
  * `aria-expanded` を持たせるのは、この操作が別の領域の開閉を担っているためです。
  *
  * @see Storybook `Features/Cart/HeaderToggle`
  */
-export function CartHeaderToggle({ count }: CartHeaderToggleProps) {
+export function CartHeaderToggle({ count, opensDialog = false }: CartHeaderToggleProps) {
   const isOpen = useCartStore((state) => state.isOpen);
   const setOpen = useCartStore((state) => state.setOpen);
   const toggle = useCallback(() => setOpen(!isOpen), [isOpen, setOpen]);
@@ -35,6 +42,7 @@ export function CartHeaderToggle({ count }: CartHeaderToggleProps) {
   return (
     <Button
       aria-expanded={isOpen}
+      aria-haspopup={opensDialog ? "dialog" : undefined}
       aria-label={accessibleName}
       data-cart-focus={CART_FOCUS_TARGET.ENTRANCE}
       onClick={toggle}
