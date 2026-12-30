@@ -56,6 +56,15 @@ describe("collectHeadingAnchors", () => {
     expect(anchorsOf("<h2>外<span><h3>内</h3></span></h2>")).toEqual([["外内"], ["内"]]);
   });
 
+  it("入れ子の見出しの明示の錨は、囲む一番近い見出しへ添える", () => {
+    expect(
+      anchorsOf('<h2>外<span><a id="outer"></a><h3><a id="inner"></a>内</h3></span></h2>'),
+    ).toEqual([
+      ["外内", "outer"],
+      ["内", "inner"],
+    ]);
+  });
+
   it("明示の錨を、すぐ後ろの見出しへ小文字で添える", () => {
     expect(anchorsOf('<p><a id="A"></a><a id="b"></a></p><h2>節</h2><h2>次</h2>')).toEqual([
       ["節", "a", "b"],

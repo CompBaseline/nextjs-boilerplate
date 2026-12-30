@@ -211,13 +211,17 @@ describe("createDocumentLinks", () => {
     },
   );
 
-  it.each(["https:/example.com/a", "https:a", "javascript:alert(1)", "data:text/html,a"])(
-    "ページとして開けない URL %s には、行き先を与えない",
-    (url) => {
-      expect(links.linkOf("docs/adr/README.md", url)).toEqual({ kind: "unavailable" });
-      expect(links.imageOf("docs/adr/README.md", url)).toBeNull();
-    },
-  );
+  it.each([
+    "https:/example.com/a",
+    "https:a",
+    "https://",
+    "https:///example.com/a",
+    "javascript:alert(1)",
+    "data:text/html,a",
+  ])("ページとして開けない URL %s には、行き先を与えない", (url) => {
+    expect(links.linkOf("docs/adr/README.md", url)).toEqual({ kind: "unavailable" });
+    expect(links.imageOf("docs/adr/README.md", url)).toBeNull();
+  });
 
   it("元のパスを持たない文書の相対リンクには、行き先を与えない", () => {
     expect(links.linkOf(undefined, "0001-first.md")).toEqual({ kind: "unavailable" });

@@ -69,7 +69,7 @@ function numbered(base: string, seen: Map<string, number>): string {
  * 見出しごとに、その見出しを指せる錨を集める。
  *
  * @remarks
- * 文書が `<a id>` で書いた錨は、次に現れる見出しか、それを囲む見出しに付ける。
+ * 文書が `<a id>` で書いた錨は、それを囲む見出しに付ける。見出しの外なら、次に現れる見出しに付ける。
  *
  * 本文として表示する木は `id` を持たないので、`id` を残した木を渡す。
  *
@@ -85,30 +85,33 @@ export function collectHeadingAnchors(root: Nodes): string[][] {
    * 節を文書の順にたどり、錨を集める。
    *
    * @param node - たどる節
+   * @param enclosing - 節を囲む一番近い見出しの錨。見出しの外なら `null`
    */
-  function visit(node: Nodes) {
+  function visit(node: Nodes, enclosing: string[] | null) {
     if (
       node.type === "element" &&
       node.tagName === "a" &&
       EXPLICIT_ID.test(String(node.properties.id ?? ""))
     ) {
-      pending.push(String(node.properties.id).toLowerCase());
+      (enclosing ?? pending).push(String(node.properties.id).toLowerCase());
     }
 
-    if (isHeading(node)) {
-      const anchors = [numbered(anchorOf(textOf(node)), seen), ...pending];
+    let owner = enclosing;
 
+    if (isHeading(node)) {
+      owner = [numbered(anchorOf(textOf(node)), seen), ...pending];
+      headings.push(owner);
       pending = [];
-      headings.push(anchors);
-      node.children.forEach(visit);
-      anchors.push(...pending);
-      pending = [];
-    } else if ("children" in node) {
-      node.children.forEach(visit);
+    }
+
+    if ("children" in node) {
+      for (const child of node.children) {
+        visit(child, owner);
+      }
     }
   }
 
-  visit(root);
+  visit(root, null);
 
   return headings;
 }

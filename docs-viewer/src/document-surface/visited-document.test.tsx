@@ -58,6 +58,7 @@ describe("VisitedDocument", () => {
     expect(screen.getByText("コード")).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(container.firstElementChild).toHaveAttribute("inert");
+    expect(container.firstElementChild).toHaveClass("invisible", "absolute", "h-0");
   });
 
   it("戻ったときに、同じ要素のまま表に出す", () => {
@@ -72,5 +73,6 @@ describe("VisitedDocument", () => {
 
     expect(screen.getByRole("link", { name: "コード" })).toBe(link);
     expect(container.firstElementChild).not.toHaveAttribute("inert");
+    expect(container.firstElementChild).not.toHaveClass("invisible");
   });
 });

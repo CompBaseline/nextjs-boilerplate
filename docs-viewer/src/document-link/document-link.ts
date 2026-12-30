@@ -41,7 +41,7 @@ export type DocumentLinks = {
 /** リポジトリの中の場所。`path` は先頭の `/` を持たず、最上位は空文字になる。 */
 type RepositoryPath = { path: string; query: string; fragment: string; isDirectory: boolean };
 
-const WEB_PAGE = /^https?:\/\//i;
+const WEB_PAGE = /^https?:\/\/[^/?#\\]/i;
 
 const MAIL = /^mailto:/i;
 

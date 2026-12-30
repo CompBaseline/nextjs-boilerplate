@@ -99,11 +99,13 @@ describe("useDocumentTrail", () => {
 
     act(() => result.current.follow(second, "", place));
     await waitFor(() => expect(loadedNames(result.current.visits)).toEqual(["First", "Second"]));
+    server.use(http.get(first.path, () => HttpResponse.text("# First again")));
     act(() => result.current.follow(first, "", place));
     await waitFor(() =>
       expect(loadedNames(result.current.visits)).toEqual(["First", "Second", "First"]),
     );
-    expect(new Set(result.current.visits.map(({ id }) => id)).size).toBe(3);
+    expect(result.current.visits[0]?.content).toBe(opened?.content);
+    expect(result.current.visits[2]?.content).not.toEqual(opened?.content);
 
     act(() => result.current.back());
     expect(loadedNames(result.current.visits)).toEqual(["First", "Second"]);
