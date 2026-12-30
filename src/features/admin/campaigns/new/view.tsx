@@ -97,7 +97,6 @@ export function AdminCampaignCreateView(props: AdminCampaignCreateViewProps) {
  */
 function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCreateViewProps) {
   const idPrefix = useId();
-  const router = useRouter();
   const deliver = useCallback(
     (delivery: HeldDelivery) =>
       createAction(
@@ -119,8 +118,6 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
     ? resendResultOf<void, CreateCampaignField>(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE)
     : state;
   const openerRef = useRef<HTMLButtonElement>(null);
-  const hasMovedRef = useRef(false);
-  const [isSaved, setIsSaved] = useState(false);
   const [seenFill, setSeenFill] = useState(fill);
   const [productKeyword, setProductKeyword] = useState("");
   const values = useCampaignValues();
@@ -130,6 +127,11 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
   const refill = restored === null ? "emptied" : "restored";
   const dialog = useHeldConfirmation({ held, result, refill: isRefilled ? refill : null });
   const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
+  const isSavedAway = dialog.hasReturned && earlierCompletions > 0;
+  const isSaved = useSaved({
+    isCompleted: state.status === "success" || isSavedAway,
+    isGivenUp: isRefilled && restored === null && !held.isAway,
+  });
   const isWaiting = held.isPending || isSaved;
   const isLocked = isWaiting || held.isChecking || held.isUnverifiable;
 
@@ -144,32 +146,8 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
     }
   }
 
-  const isSavedAway = dialog.hasReturned && earlierCompletions > 0;
-  const isGivenUp = isRefilled && restored === null && !held.isAway;
-  if (isSaved && isGivenUp) setIsSaved(false);
-  else if (!isSaved && (state.status === "success" || isSavedAway)) setIsSaved(true);
-
   useUnsavedChanges(values.dirty && !isSaved);
-
-  useEffect(() => {
-    if (!isSaved) {
-      hasMovedRef.current = false;
-      return;
-    }
-
-    /** 一覧へ 1 回だけ移す。戻るや進むでほかの画面へ向かっていれば、またこの画面が見えるまで移さない。 */
-    const moveToList = () => {
-      if (hasMovedRef.current || window.location.pathname !== ADMIN_CAMPAIGN_NEW_PATH) return;
-
-      hasMovedRef.current = true;
-      restartOnNextRender(ADMIN_CAMPAIGN_NEW_PATH);
-      router.replace(ADMIN_CAMPAIGN_LIST_PATH);
-    };
-    moveToList();
-    window.addEventListener("popstate", moveToList);
-
-    return () => window.removeEventListener("popstate", moveToList);
-  }, [isSaved, router]);
+  useMoveToList(isSaved);
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
 
@@ -292,6 +270,58 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
       />
     </div>
   );
+}
+
+/**
+ * この画面で送った定義が成立したかを覚える。
+ *
+ * @param isCompleted - 成立の答えが届いたか、戻った後に成立していたと分かったか
+ * @param isGivenUp - 見えている間に中身を手放し、空の欄から始めるか
+ * @returns 成立したか
+ */
+function useSaved({
+  isCompleted,
+  isGivenUp,
+}: {
+  readonly isCompleted: boolean;
+  readonly isGivenUp: boolean;
+}): boolean {
+  const [isSaved, setIsSaved] = useState(false);
+
+  if (isSaved && isGivenUp) setIsSaved(false);
+  else if (!isSaved && isCompleted) setIsSaved(true);
+
+  return isSaved;
+}
+
+/**
+ * 定義が成立したら、一覧へ 1 回だけ移す。
+ *
+ * @param isSaved - この画面で送った定義が成立したか
+ */
+function useMoveToList(isSaved: boolean): void {
+  const router = useRouter();
+  const hasMovedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isSaved) {
+      hasMovedRef.current = false;
+      return;
+    }
+
+    /** 一覧へ 1 回だけ移す。戻るや進むでほかの画面へ向かっていれば、またこの画面が見えるまで移さない。 */
+    const moveToList = () => {
+      if (hasMovedRef.current || window.location.pathname !== ADMIN_CAMPAIGN_NEW_PATH) return;
+
+      hasMovedRef.current = true;
+      restartOnNextRender(ADMIN_CAMPAIGN_NEW_PATH);
+      router.replace(ADMIN_CAMPAIGN_LIST_PATH);
+    };
+    moveToList();
+    window.addEventListener("popstate", moveToList);
+
+    return () => window.removeEventListener("popstate", moveToList);
+  }, [isSaved, router]);
 }
 
 /**

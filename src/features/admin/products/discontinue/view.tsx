@@ -137,7 +137,8 @@ export function AdminProductDiscontinueView({
   const conflicted = shown?.status === "error" && shown.kind === ErrorKind.CONFLICT;
   const canExecute = standing.kind === "open" && standing.impact.inProgressPurchaseCount === 0;
   const failures = shown === null ? [] : failuresOf(shown);
-  const isFailureOnScreen = conflicted || !canExecute;
+  const [screenFailures, dialogFailures] =
+    conflicted || !canExecute ? [failures, []] : [[], failures];
   const reloadHref = adminProductDiscontinuePath(product.id);
   const lockedReason = outcomeOpen ? LOCKED_MESSAGE : undefined;
 
@@ -158,17 +159,7 @@ export function AdminProductDiscontinueView({
         <>
           <DiscontinueImpactSummary impact={standing.impact} reloadHref={reloadHref} />
 
-          {isFailureOnScreen && failures.length > 0 ? (
-            <FormFeedback
-              description={failures.map((failure) => (
-                <span className="block" key={failure}>
-                  {failure}
-                </span>
-              ))}
-              title={submissionFailureTitle(outcomeOpen, "廃番にできませんでした")}
-              variant="destructive"
-            />
-          ) : null}
+          <DiscontinueFailure failures={screenFailures} outcomeOpen={outcomeOpen} />
 
           {canExecute ? (
             <>
@@ -194,7 +185,7 @@ export function AdminProductDiscontinueView({
               </div>
               <DiscontinueConfirmDialog
                 estimatedUserCount={standing.impact.affectedUserCount}
-                failures={isFailureOnScreen ? [] : failures}
+                failures={dialogFailures}
                 formAction={submit}
                 idempotencyKey={idempotencyKey}
                 onDismiss={dialog.close}
@@ -212,5 +203,32 @@ export function AdminProductDiscontinueView({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * 確認の外に出す、廃番の失敗。無ければ何も出さない。
+ *
+ * @param props - 失敗の文言と、結果の定まらない送信が残っているか
+ */
+function DiscontinueFailure({
+  failures,
+  outcomeOpen,
+}: {
+  failures: readonly string[];
+  outcomeOpen: boolean;
+}) {
+  if (failures.length === 0) return null;
+
+  return (
+    <FormFeedback
+      description={failures.map((failure) => (
+        <span className="block" key={failure}>
+          {failure}
+        </span>
+      ))}
+      title={submissionFailureTitle(outcomeOpen, "廃番にできませんでした")}
+      variant="destructive"
+    />
   );
 }
