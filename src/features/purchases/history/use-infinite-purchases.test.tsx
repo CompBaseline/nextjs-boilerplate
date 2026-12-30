@@ -92,7 +92,10 @@ function reachEnd(): void {
 async function reachEndUntilWatchedAgain(): Promise<void> {
   const watching = observers.at(-1);
   reachEnd();
-  await waitFor(() => expect(observers.at(-1)).not.toBe(watching));
+  await waitFor(() => {
+    expect(observers).toHaveLength(1);
+    expect(observers.at(-1)).not.toBe(watching);
+  });
 }
 
 function entryOf(code: string): PurchaseHistoryEntry {
