@@ -36,6 +36,12 @@ export async function AdminUserResults({ location, perPage }: AdminUserResultsPr
   });
 
   const pageCount = toPageCount(page.total, page.perPage);
+  /**
+   * いまの一覧の、指定したページの URL を組む。
+   *
+   * @param target - 移る先のページ番号
+   * @returns そのページの URL
+   */
   const hrefOf = (target: number) => toUserListHref({ scope: location.scope, page: target });
 
   if (location.page > pageCount) redirect(hrefOf(pageCount));

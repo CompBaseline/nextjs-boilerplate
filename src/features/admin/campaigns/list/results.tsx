@@ -37,6 +37,12 @@ export async function AdminCampaignResults({ location, now, perPage }: AdminCamp
   const page = await getCampaignPage({ page: location.page, perPage });
 
   const pageCount = toPageCount(page.total, page.perPage);
+  /**
+   * いまの一覧の、指定したページの URL を組む。
+   *
+   * @param target - 移る先のページ番号
+   * @returns そのページの URL
+   */
   const hrefOf = (target: number) => toCampaignListHref({ page: target });
 
   if (location.page > pageCount) redirect(hrefOf(pageCount));
