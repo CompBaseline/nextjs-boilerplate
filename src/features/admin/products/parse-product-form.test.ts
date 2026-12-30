@@ -169,6 +169,14 @@ describe("parseProductDraftForm", () => {
 
     expect(result.ok && result.value.publishedAt).toBeNull();
   });
+
+  it("描いた値を消した入力なら、時間帯によらず決まるので、未公開にする", () => {
+    const result = parseProductDraftForm(
+      validForm({ publishedAt: "", publishedAtRendered: "2026-08-07T09:00" }),
+    );
+
+    expect(result.ok && result.value.publishedAt).toBeNull();
+  });
 });
 
 describe("parseProductEditForm", () => {
