@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { axe } from "vitest-axe";
 
 import { failedActionState, idleActionState } from "@/model/action-state";
@@ -313,6 +315,33 @@ describe("DevSessionForm", () => {
       expiresInSeconds: "90000",
       accessToken: "pasted-token",
     });
+  });
+
+  it("画面がつながる前に 2 つの欄へ打った文は、つながった後に片方を直しても残る", async () => {
+    const user = userEvent.setup();
+    const form = (
+      <DevSessionForm
+        action={issue}
+        authorization={null}
+        connectsLiveApi={false}
+        defaultIssuer="https://idp.example.test"
+        returnUrl="/"
+      />
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(form);
+    onTestFinished(() => container.remove());
+
+    fireEvent.input(screen.getByLabelText("誰として入るか"), { target: { value: "alice" } });
+    fireEvent.input(screen.getByLabelText("Access Token（任意）"), {
+      target: { value: "pasted-token" },
+    });
+    const root = await act(async () => hydrateRoot(container, form));
+    onTestFinished(() => act(() => root.unmount()));
+    await user.type(screen.getByLabelText("誰として入るか"), "-0001");
+
+    expect(screen.getByLabelText("誰として入るか")).toHaveValue("alice-0001");
+    expect(screen.getByLabelText("Access Token（任意）")).toHaveValue("pasted-token");
   });
 
   it("弾かれた後も、書き換えた接続先を残す", async () => {
