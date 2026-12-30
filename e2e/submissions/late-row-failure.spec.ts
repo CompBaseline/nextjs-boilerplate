@@ -118,3 +118,39 @@ test("キャンペーンの停止: 応答を待つ間に別のページへ移る
   await expect(noticeOf(page, "WELCOME の停止の結果を確認できませんでした")).toBeVisible();
   await expect(confirmation(page)).toHaveCount(0);
 });
+
+test("発送: 応答を待つ間に別の画面へ移り、便が一覧から消えても、戻ると、その便の結果が残りの便の上に出る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  const title = page.locator('[data-slot="card-title"]', { hasText: /^宛先/ });
+  const cards = page.locator('[data-slot="card"]', { has: title }).filter({ visible: true });
+  await signInAs("admin");
+  await page.goto("/admin/shipments");
+  const recipient = await cards.first().locator('[data-slot="card-title"] > span').innerText();
+  const code = await cards.first().locator('input[name="purchaseCode"]').first().inputValue();
+  const count = await cards.count();
+
+  const held = await holdNextAction(page);
+  await cards.first().getByRole("button", { name: "発送する", exact: true }).first().click();
+  await held.arrived;
+  await push(page, "/admin/users");
+  await expect(page).toHaveURL("/admin/users");
+  await backend.plan({ refuseWrites: 503, hidesFirstGroup: true });
+  await held.release();
+  await push(page, "/admin/shipments");
+
+  const departed = cards.filter({ hasText: recipient });
+  await expect(departed.getByRole("alert")).toContainText(
+    "この便の注文は、発送待ちの一覧にもうありません。発送済みの一覧にも無ければ、運用の担当へ確かめてください。",
+  );
+  await expect(departed).toHaveCount(1);
+  await expect(departed.getByRole("button")).toHaveCount(0);
+  await expect(page.getByText(code, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await expect(cards).toHaveCount(count);
+  await expect(page.locator('[data-slot="card"]').filter({ visible: true }).first()).toContainText(
+    recipient,
+  );
+  expect((await backend.report()).written).toContain(`PATCH /v1/purchases/${code}/ship`);
+});

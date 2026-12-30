@@ -24,6 +24,8 @@ const OPERATIONS: ReadonlySet<string> = new Set(Object.values(OPERATION));
 export const COUPONS_PATH = "/v1/users/me/coupons";
 
 const CART_PATH = "/v1/carts/me";
+/** 発送を待つ便を読むパス。 */
+export const SHIPPABLE_PATH = "/v1/purchases/shippable";
 const USER_PATH = /^\/v1\/users\/(?<id>[0-9a-f-]{36})$/;
 
 const planSchema = z.object({
@@ -39,6 +41,8 @@ const planSchema = z.object({
   unreadable: z.string().optional(),
   /** 購入履歴の続きを、終わりなく返すか。 */
   endlessHistory: z.boolean().default(false),
+  /** 発送待ちの一覧から、先頭の便を除くか。 */
+  hidesFirstGroup: z.boolean().default(false),
   /** カートの先頭の行のうち、変える値。 */
   firstLine: z
     .object({
@@ -73,6 +77,7 @@ const cartSchema = z.looseObject({ items: z.array(z.looseObject({})) });
 /** 尽きない購入履歴が、1 回に返す件数。 */
 export const HISTORY_PAGE_SIZE = 20;
 const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) });
+const shippableSchema = z.looseObject({ groups: z.array(z.unknown()) });
 const userSchema = z.looseObject({ id: z.string() });
 
 type Account = {
@@ -170,7 +175,7 @@ async function answer(
 
   if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
 
-  const { endlessHistory, firstLine, refuseWrites, unreadable } = account.plan;
+  const { endlessHistory, firstLine, hidesFirstGroup, refuseWrites, unreadable } = account.plan;
   if (exchange.method !== "GET" && refuseWrites !== undefined) {
     return writeJson(response, refuseWrites, REFUSAL);
   }
@@ -186,6 +191,12 @@ async function answer(
       ...cart,
       items: [{ ...first, ...firstLine }, ...rest],
     });
+  }
+
+  if (pathname === SHIPPABLE_PATH && hidesFirstGroup) {
+    const { groups, ...page } = shippableSchema.parse(await answered.json());
+
+    return writeJson(response, answered.status, { ...page, groups: groups.slice(1) });
   }
 
   if (pathname === OPERATION.order && endlessHistory) {
