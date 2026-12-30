@@ -238,6 +238,58 @@ describe("createHeldDesk", () => {
     expect(ignored.onCompleted).not.toHaveBeenCalled();
   });
 
+  it("封を待つあいだに印が続けて替わっても、替わった回数だけ頼み直し、最後の封で 1 回だけ送る", async () => {
+    const unit = openTab();
+    const late = [
+      deferred<Awaited<ReturnType<HeldPorts["seal"]>>>(),
+      deferred<Awaited<ReturnType<HeldPorts["seal"]>>>(),
+    ] as const;
+    unit.seal.mockReturnValueOnce(late[0].promise).mockReturnValueOnce(late[1].promise);
+    const { desk, view } = unit.show();
+    const deliver = replying(SUCCESS);
+
+    const sending = desk.send(CONTENT, 0, deliver);
+    unit.tab.pair = "b";
+    const second = desk.changePair();
+    unit.tab.pair = "a";
+    const third = desk.changePair();
+    await desk.changePair();
+    late[0].settle({ key: unit.heldKey, value: createHeldValue(0, "late-0") });
+    late[1].settle({ key: unit.heldKey, value: createHeldValue(0, "late-1") });
+    await Promise.all([sending, second, third]);
+
+    expect(unit.seal).toHaveBeenCalledTimes(3);
+    expect(unit.seal.mock.lastCall?.[0].content).toEqual(CONTENT);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0]?.[0].key).toBe(unit.seal.mock.lastCall?.[0].key);
+    expect(["late-0", "late-1"]).not.toContain(deliver.mock.calls[0]?.[0].seal);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+  });
+
+  it("封を待つあいだに別の人へ替わったら、送らずに、人が変わったと伝え、欄は変えない", async () => {
+    const unit = openTab();
+    const first = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
+    unit.seal
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
+    const { desk, view } = unit.show();
+    const deliver = replying(SUCCESS);
+
+    const sending = desk.send(CONTENT, 0, deliver);
+    unit.tab.pair = "b";
+    first.settle({ key: unit.heldKey, value: createHeldValue(0, "late") });
+    await sending;
+
+    expect(unit.seal).toHaveBeenCalledTimes(2);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(unit.stored()).toBeNull();
+    expect(view()).toMatchObject({
+      phase: "clear",
+      fill: null,
+      state: { status: "error", kind: ErrorKind.VIEWER_CHANGED },
+    });
+  });
+
   it("描き直す前のボタンを押しても、送らない", async () => {
     const { desk, press } = openTab().show();
     await desk.appear();

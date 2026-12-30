@@ -758,6 +758,42 @@ describe("stepHeldScreen", () => {
     },
   );
 
+  it("封を頼んでいる間に組が替われば、替わるたびに 1 回だけ頼み直し、前の頼みの答えは使わない", () => {
+    const first: HeldScreen = { ...restored, phase: "sealing", seal: null, keepsContent: false };
+    const nextPerson: HeldSurroundings = {
+      ...calmSurroundings,
+      pair: "next-person",
+      slotFree: false,
+    };
+
+    const [second, actions] = stepHeldScreen(first, { type: "pair-changed" }, nextPerson);
+
+    expect(second).toEqual({ ...first, pair: "next-person", revision: first.revision + 1 });
+    expect(actions).toEqual([
+      { type: "drop-notice" },
+      { type: "request-seal", revision: second.revision },
+    ]);
+    for (const late of [
+      { type: "sealed", revision: first.revision, seal: "late" },
+      { type: "seal-failed", revision: first.revision },
+    ] as const) {
+      expect(stepHeldScreen(second, late, nextPerson)).toEqual([second, []]);
+    }
+
+    const back: HeldSurroundings = { ...nextPerson, pair: PAIR };
+    const [third, again] = stepHeldScreen(
+      second,
+      { type: "sealed", revision: second.revision, seal: "late" },
+      back,
+    );
+
+    expect(third).toEqual({ ...second, pair: PAIR, revision: second.revision + 1 });
+    expect(again).toEqual([
+      { type: "drop-notice" },
+      { type: "request-seal", revision: third.revision },
+    ]);
+  });
+
   it("次の封を頼んでいる間に、知らせ終えた成立がもう一度届き、控えを消せなければ、いまの送信をやめて、送っていないと伝える", () => {
     const around: HeldSurroundings = {
       ...calmSurroundings,

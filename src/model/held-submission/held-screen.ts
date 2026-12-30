@@ -172,6 +172,7 @@ export function createHeldScreen(pair: string): HeldScreen {
  *
  * 画面が固定した組と、いまの組が違えば、先に読み直します。押したことは、そこで捨てます。ただし、
  * 戻した中身の無い画面で送ろうとし、控えも無いか片付けるだけの物なら、読み直した後の画面で受けます。
+ * 封を頼んでいる間に替わり、戻した中身も控えも無ければ、いまの組で頼み直します。前の頼みの答えは使いません。
  *
  * @param screen - いまの画面
  * @param event - 受けた出来事
@@ -680,7 +681,13 @@ function onNotTidied(screen: HeldScreen): HeldStep {
 function onPairChanged(screen: HeldScreen, around: HeldSurroundings): HeldStep {
   if (screen.phase === "resting") return unchanged(screen);
   if (screen.phase === "sealing") {
-    return reread(screen, around, [{ type: "drop-notice" }, { type: "return-slot" }]);
+    if (screen.keepsContent || !acceptsNew(around)) {
+      return reread(screen, around, [{ type: "drop-notice" }, { type: "return-slot" }]);
+    }
+
+    const next = { ...advanced(screen), pair: around.pair };
+
+    return [next, [{ type: "drop-notice" }, { type: "request-seal", revision: next.revision }]];
   }
 
   return reread(screen, around, [
