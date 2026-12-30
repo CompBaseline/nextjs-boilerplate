@@ -898,7 +898,13 @@ jobs:
   # that receives a secret of a scan or of the baselines leaves its posting to this job. The coverage
   # is posted by octocov in `test`.
   heavy-report:
-    needs: [static, test, vrt, e2e, dast, sonarcloud]
+    needs:
+      - static
+      - test
+      - vrt
+      - e2e
+      - dast
+      - sonarcloud
     # Nothing to say when `static` failed: no heavy check started, and what an earlier commit left on
     # the pull request still describes that commit. A fork and Dependabot get a read-only token.
     if: >-

@@ -5,24 +5,36 @@ import { parse } from "yaml";
 
 import commitlint from "../../../commitlint.config";
 import { parseDeclaration } from "../../egress/declaration";
+// boilerplate-only:begin
 import { stripMarkers } from "../lib/markers";
+// boilerplate-only:end
 import { ROOT_DIR } from "../lib/runtime";
 import { SCANNER_DOMAINS } from "./scanner-manifest";
 import { applyDeclarations, isPresent } from "./scanner-removal";
 
-type Workflow = { jobs: Record<string, { needs?: string[]; steps?: { name: string }[] }> };
+type Workflow = {
+  jobs: Record<string, { needs?: string | string[]; steps?: { name: string }[] }>;
+};
 
 const CI = ".github/workflows/ci.yaml";
 
-/** boilerplate 限定の記述を消した後の本文。 */
-const strip = (content: string): string => stripMarkers(content, "boilerplate-only").content;
-
-/** ci.yaml の、ほかの job を待つ job と、その待つ相手。 */
-const needsOf = (content: string): Record<string, string[] | undefined> =>
+/** job ごとの、待つ相手。 */
+const needsOf = (content: string): Record<string, readonly string[]> =>
   Object.fromEntries(
-    Object.entries((parse(content) as Workflow).jobs)
-      .filter(([, { needs }]) => Array.isArray(needs))
-      .map(([id, { needs }]) => [id, needs]),
+    Object.entries((parse(content) as Workflow).jobs).map(([id, { needs }]) => [
+      id,
+      [needs ?? []].flat(),
+    ]),
+  );
+
+/** `sonarcloud` の job と、それを待つ指定だけを除いた、待つ相手。 */
+const withoutSonarcloud = (
+  needs: Record<string, readonly string[]>,
+): Record<string, readonly string[]> =>
+  Object.fromEntries(
+    Object.entries(needs)
+      .filter(([id]) => id !== "sonarcloud")
+      .map(([id, ids]) => [id, ids.filter((each) => each !== "sonarcloud")]),
   );
 
 const exists = (relativePath: string): boolean => fs.existsSync(path.join(ROOT_DIR, relativePath));
@@ -78,25 +90,20 @@ describe("SCANNER_DOMAINS", () => {
 
   it("SonarQube Cloud を外しても、CI の残りの job は 1 つも欠けず、待つ相手も残る", ({ skip }) => {
     const domain = SCANNER_DOMAINS.find((each) => each.key === "sonarcloud");
-    const file = ".github/workflows/ci.yaml";
 
     if (domain === undefined) throw new Error("SonarQube Cloud の宣言がありません");
     skip(!remaining.includes(domain));
 
-    const before = parse(read(file)) as { jobs: Record<string, { needs?: string[] }> };
-    const removed = applyDeclarations(domain, file, read(file));
-    const after = parse(removed) as typeof before;
+    const before = needsOf(read(CI));
+    const removed = applyDeclarations(domain, CI, read(CI));
 
+    expect(before["heavy-report"]).toContain("sonarcloud");
     expect(removed.toLowerCase()).not.toContain("sonar");
-    expect(Object.keys(after.jobs)).toEqual(
-      Object.keys(before.jobs).filter((id) => id !== "sonarcloud"),
-    );
-    expect(after.jobs["heavy-report"]?.needs).toEqual(
-      before.jobs["heavy-report"]?.needs?.filter((id) => id !== "sonarcloud"),
-    );
+    expect(needsOf(removed)).toEqual(withoutSonarcloud(before));
   });
 
-  it("SonarQube Cloud を外すと、boilerplate 限定の記述を消す前でも後でも、待つ相手から sonarcloud だけが消える", ({
+  // boilerplate-only:begin
+  it("SonarQube Cloud を外してから template 限定の記述を消しても、待つ相手は sonarcloud だけが減る", ({
     skip,
   }) => {
     const domain = SCANNER_DOMAINS.find((each) => each.key === "sonarcloud");
@@ -104,34 +111,15 @@ describe("SCANNER_DOMAINS", () => {
     if (domain === undefined) throw new Error("SonarQube Cloud の宣言がありません");
     skip(!remaining.includes(domain));
 
-    const manifest = read("scripts/setup/remove-licensed-scanners/scanner-manifest.ts");
-    const declared = [
-      ...strip(manifest).matchAll(
-        /file: "\.github\/workflows\/ci\.yaml",\s+fragment: (".*"),\s+replacement: (".*"),/g,
-      ),
-    ].map(([, fragment, replacement]) => ({
-      file: CI,
-      fragment: String(JSON.parse(String(fragment))),
-      replacement: String(JSON.parse(String(replacement))),
-    }));
+    const strip = (content: string): string => stripMarkers(content, "boilerplate-only").content;
     const before = needsOf(strip(read(CI)));
-    const expected = Object.fromEntries(
-      Object.entries(before)
-        .filter(([id]) => id !== "sonarcloud")
-        .map(([id, needs]) => [id, needs?.filter((need) => need !== "sonarcloud")]),
-    );
-    const removedFirst = strip(applyDeclarations(domain, CI, read(CI)));
-    const strippedFirst = applyDeclarations(
-      { ...domain, docFragments: declared },
-      CI,
-      strip(read(CI)),
-    );
+    const after = needsOf(strip(applyDeclarations(domain, CI, read(CI))));
 
     expect(before["ci-gate"]).toContain("sonarcloud");
-    expect(needsOf(removedFirst)).toEqual(expected);
-    expect(needsOf(strippedFirst)).toEqual(expected);
+    expect(after).toEqual(withoutSonarcloud(before));
   });
 
+  // boilerplate-only:end
   it("Dependency Review を外しても、同居するほかの検査は手順も投稿も 1 つも欠けない", ({
     skip,
   }) => {

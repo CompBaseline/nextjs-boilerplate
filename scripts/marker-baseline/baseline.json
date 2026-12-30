@@ -125,6 +125,7 @@
   "scripts/review/links.test.ts": 3,
   "scripts/review/links.ts": 2,
   "scripts/setup/lib/markers.test.ts": 11,
+  "scripts/setup/remove-licensed-scanners/scanner-manifest.test.ts": 4,
   "scripts/setup/remove-licensed-scanners/scanner-manifest.ts": 3,
   "sonar-project.properties": 9,
   "src/adapters/README.ja.md": 5,

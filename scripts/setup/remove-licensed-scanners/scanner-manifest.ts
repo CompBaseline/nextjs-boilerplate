@@ -217,8 +217,8 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     docFragments: [
       {
         file: ".github/workflows/ci.yaml",
-        fragment: "vrt, e2e, dast, sonarcloud]",
-        replacement: "vrt, e2e, dast]",
+        fragment: "      - sonarcloud\n",
+        replacement: "",
       },
       {
         file: ".github/workflows/ci.yaml",
