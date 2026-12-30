@@ -215,7 +215,7 @@ async function openConfirmation(): Promise<HTMLElement> {
 }
 
 async function send(dialog: HTMLElement) {
-  await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: "定義する" }));
 }
 
 async function fillAndSend(overrides: Partial<CampaignOwnValues> = {}): Promise<HTMLElement> {

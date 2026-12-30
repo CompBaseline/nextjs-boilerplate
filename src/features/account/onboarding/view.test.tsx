@@ -238,7 +238,7 @@ describe("OnboardingView", () => {
     await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("すでに登録が済んでいます。");
     await user.click(screen.getByRole("button", { name: "入力を修正してやり直す" }));
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
@@ -270,7 +270,7 @@ describe("OnboardingView", () => {
     expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "基本情報" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
 
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
@@ -298,7 +298,7 @@ describe("OnboardingView", () => {
     expect(
       screen.queryByRole("button", { name: "入力を修正してやり直す" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("権限がありません。");
 
     expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
@@ -308,7 +308,7 @@ describe("OnboardingView", () => {
 
     await user.click(screen.getByRole("button", { name: "入力を修正してやり直す" }));
 
-    const submit = screen.getByRole("button", { name: "登録する" });
+    const submit = await screen.findByRole("button", { name: "登録する" });
     expect(screen.getByRole("form", { name: "会員登録" })).toHaveFocus();
     expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "戻る" })).toBeEnabled();
@@ -359,7 +359,7 @@ describe("OnboardingView", () => {
     await goToConfirm(user);
     await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("すでに登録が済んでいます。");
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
 
     expect(screen.getByRole("button", { name: "入力を修正してやり直す" })).toBeDisabled();
 
@@ -399,7 +399,7 @@ describe("OnboardingView", () => {
     await goToConfirm(user);
     await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("現在利用できません。");
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("照会できませんでした。");
 
     expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
@@ -407,7 +407,7 @@ describe("OnboardingView", () => {
       screen.queryByRole("button", { name: "入力を修正してやり直す" }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
 
     const [first, second, third] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
@@ -444,7 +444,7 @@ describe("OnboardingView", () => {
       expect(screen.queryByText("登録できませんでした")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "戻る" })).toBeDisabled();
 
-      await user.click(screen.getByRole("button", { name: "登録する" }));
+      await user.click(await screen.findByRole("button", { name: "登録する" }));
       await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
       const [first, second] = registerAction.mock.calls.map(([sent]) => [...sent.entries()]);
@@ -521,7 +521,7 @@ describe("OnboardingView", () => {
     await goToConfirm(user);
     await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText(LOCKED_MESSAGE);
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
     await screen.findByText("入力内容を確認してください。");
 
     expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
@@ -607,7 +607,7 @@ describe("OnboardingView", () => {
 
     expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
 
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(await screen.findByRole("button", { name: "登録する" }));
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(2));
 
     expect(sentAt(1).get("prefecture")).toBe(PROFILE.prefecture);
@@ -718,7 +718,7 @@ describe("OnboardingView", () => {
 
     await user.click(recheck);
 
-    const submit = screen.getByRole("button", { name: "登録する" });
+    const submit = await screen.findByRole("button", { name: "登録する" });
     await waitFor(() => expect(submit).toBeEnabled());
     expect(screen.getByRole("form", { name: "会員登録" })).toHaveFocus();
     expect(screen.getByLabelText("名字")).toHaveValue(PROFILE.lastName);
