@@ -4,6 +4,7 @@ import { HELD_KEY_PREFIX } from "./held-key";
 import { heldOperationRule } from "./operations";
 
 const REFERENCE_PATTERN = /^[\w-]{22}$/;
+/** 預ける値の版。上げるときは、前の版も読めるようにする。読めない控えは壊れた物として消え、結果の分からない送信を送り直せなくなる。 */
 const HELD_VERSION = 1;
 
 /** 期限を 1 回に尋ねてよい数。 */

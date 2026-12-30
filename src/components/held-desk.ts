@@ -174,6 +174,8 @@ export function createHeldDesk<T, TField extends string>({
   let sealed: HeldValue | null = null;
   let deliver: HeldDeliver<T, TField>;
   let requests = new AbortController();
+  /** 答えを待っている封の頼みをやめ、それを待つ押下に、頼み直した側の終わりを待たせる。待っていなければ null。 */
+  let passOn: ((next: Promise<void>) => void) | null = null;
   let shownSeal: string | null = null;
   /** 出来事を受けた時に、画面が答えを待っていた封。違う封の成立は、いまの送信の結果でなく、前の送信の成立として知らせる。 */
   let awaitedSeal: string | null = null;
@@ -406,11 +408,16 @@ export function createHeldDesk<T, TField extends string>({
         heldLedger.takeTurn(heldKey);
         return null;
       case "return-slot":
+        passOn = null;
         returnTurn();
         return null;
-      case "request-seal":
-        started.push(requestSeal(action.revision));
+      case "request-seal": {
+        const passToNext = passOn;
+        const next = requestSeal(action.revision);
+        if (passToNext === null) started.push(next);
+        else passToNext(next);
         return null;
+      }
       case "request-open":
         started.push(requestOpen(action.revision, action.seal));
         return null;
@@ -461,23 +468,45 @@ export function createHeldDesk<T, TField extends string>({
   /**
    * 封を頼み、答えを出来事として渡す。
    *
+   * @remarks
+   * 答えの前に頼み直されたら、頼み直した側の送信が終わるまで待ちます。画面遷移の合図も、押した form へ届きます。
+   *
    * @param revision - 頼んだ時の画面の番号
+   * @throws Next.js の画面遷移の合図
    */
   async function requestSeal(revision: number): Promise<void> {
     const key = newIdempotencyKey();
     submissionKey = key;
-    let answer: Awaited<ReturnType<HeldPorts["seal"]>>;
+    const request = new AbortController();
+    const replaced = new Promise<{ readonly next: Promise<void> }>((resolve) => {
+      passOn = (next) => {
+        resolve({ next });
+        request.abort();
+      };
+    });
+    const ownPassOn = passOn;
+    let answer: Awaited<ReturnType<HeldPorts["seal"]>> | Awaited<typeof replaced>;
 
     try {
-      answer = await ports.seal({ ...subject, key, content }, signalFor(SEAL_TIMEOUT_MS));
-      if (answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
+      answer = await Promise.race([
+        ports.seal(
+          { ...subject, key, content },
+          AbortSignal.any([request.signal, signalFor(SEAL_TIMEOUT_MS)]),
+        ),
+        replaced,
+      ]);
+      if ("key" in answer && answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
     } catch (error) {
+      if (passOn === ownPassOn) passOn = null;
+
       return dispatch(
         { type: "seal-failed", revision },
         { seal: "", state: actionStateFromError(asUnavailable(error)) },
       );
     }
 
+    if ("next" in answer) return answer.next;
+    if (passOn === ownPassOn) passOn = null;
     if (revision === screen.revision) sealed = answer.value;
 
     return dispatch({ type: "sealed", revision, seal: answer.value.seal });

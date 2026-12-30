@@ -266,6 +266,103 @@ describe("createHeldDesk", () => {
     expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
   });
 
+  it("封を頼み直したら、前の頼みを打ち切り、押した form は、頼み直した側の画面遷移の合図を受ける", async () => {
+    const unit = openTab();
+    unit.seal.mockReturnValueOnce(deferred<Awaited<ReturnType<HeldPorts["seal"]>>>().promise);
+    const { desk } = unit.show();
+
+    const sending = desk.send(CONTENT, 0, () => Promise.resolve().then(() => redirect("/done")));
+    unit.tab.pair = "b";
+    await Promise.all([
+      expect(sending).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") }),
+      expect(desk.changePair()).resolves.toBeUndefined(),
+    ]);
+
+    expect(unit.seal.mock.calls[0]?.[1].aborted).toBe(true);
+  });
+
+  it("封を頼み直しているあいだは、前の頼みの答えが先に届いても、押した form を待たせる", async () => {
+    const unit = openTab();
+    const first = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
+    const second = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
+    unit.seal.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { desk } = unit.show();
+    const onCompleted = vi.fn();
+    const onSettled = vi.fn();
+
+    const sending = desk.send(CONTENT, 0, replying(SUCCESS), { onCompleted }).then(onSettled);
+    unit.tab.pair = "b";
+    await desk.changePair();
+    first.settle({ key: unit.heldKey, value: createHeldValue(0, "late") });
+    await first.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onSettled).not.toHaveBeenCalled();
+
+    second.settle({ key: unit.heldKey, value: createHeldValue(0, "latest") });
+    await sending;
+
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it("封を待つのをやめた後の押下は、前の頼みの答えを待たずに、自分の送信の終わりまで待つ", async () => {
+    const unit = openTab();
+    const first = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
+    unit.seal.mockReturnValueOnce(first.promise);
+    const { desk, view, press } = unit.show();
+    const ignored = replying(SUCCESS);
+    const abandoned = desk.send(CONTENT, 0, ignored);
+    unit.putEarlier();
+    unit.tab.pair = "b";
+    await desk.changePair();
+    unit.clear();
+    await desk.recheck(press());
+    const deliver = replying(SUCCESS);
+
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+
+    first.settle({ key: unit.heldKey, value: createHeldValue(0, "late") });
+    await abandoned;
+
+    expect(ignored).not.toHaveBeenCalled();
+  });
+
+  it("次の封を待つあいだに、知らせ終えた成立がもう一度届き、控えを消せなければ、成立でなく、送っていないと伝える", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    const late = deferred<Reply>();
+    const earlier = vi.fn<HeldDeliver<void, string>>(() => late.promise);
+    const first = desk.send(CONTENT, 0, earlier);
+    await vi.waitFor(() => expect(earlier).toHaveBeenCalled());
+    const kept = unit.stored() ?? "";
+    desk.leave();
+    unit.open.mockResolvedValueOnce({ kind: "settled" });
+    await desk.appear();
+    expect(view().phase).toBe("clear");
+    const sealing = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
+    unit.seal.mockReturnValueOnce(sealing.promise);
+    const deliver = replying(SUCCESS);
+
+    const second = desk.send(CONTENT, press(), deliver);
+    unit.put(kept);
+    unit.tab.isRemovable = false;
+    late.settle(SUCCESS);
+    await first;
+
+    expect(view()).toMatchObject({
+      phase: "unverifiable",
+      state: { status: "error", formError: expect.stringContaining("控えを置けなかった") },
+    });
+
+    sealing.settle({ key: unit.heldKey, value: createHeldValue(0, "late") });
+    await second;
+
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("封を待つあいだに別の人へ替わったら、送らずに、人が変わったと伝え、欄は変えない", async () => {
     const unit = openTab();
     const first = deferred<Awaited<ReturnType<HeldPorts["seal"]>>>();
