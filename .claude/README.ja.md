@@ -26,7 +26,7 @@ Codex 固有の設定とスキルの正本は [`.codex/README.md`](../.codex/REA
 `command-guard` は `deny` の `Bash(...)` 宣言だけを読み、自分では何も持たない —— 塞ぐ対象の母集合は
 この 1 か所である。判定はコマンド行を**引用の外の**区切り（`;` / `|` / `&&` / `$(` など）で割り、
 包み（`sh -c` と `csh` / `fish` / `busybox sh` などの同類 / `rtk run` / `make ai-<target>` / `sudo` / `env` / `FOO=bar` の前置き /
-`nohup` / `timeout` / `nice` / `xargs` / `command` / `exec` / `builtin` / `coproc` / `noglob` / `nocorrect` / `repeat`）を剥がしてから、各区間の先頭を宣言と照合する。包みの綴りそのものも区間として照合するので、`sudo` を
+`nohup` / `timeout` / `nice` / `xargs` / `command` / `exec` / `builtin` / `coproc` / `noglob` / `nocorrect` / `repeat`）を剥がしてから、各区間の先頭を宣言と照合する。コマンドの名前に付いたパスと先頭の `\`、`git` の副コマンドの前に立つ指定（`git -C <dir>` など）も、照合の前に落とす。`make` の行は、先頭だけでなく全部のターゲットを照合する。包みの綴りそのものも区間として照合するので、`sudo` を
 載せれば `echo; sudo …` も止まる。引用の中は散文として読むので、`grep -E 'a|git reset --hard'` は
 止まらない。ただし**引用を別のシェルがコマンド行として読み直す場合**は中身を割る —— `sh -c` /
 `bash -lc` / `eval` / `su -c` / `runuser -c` へ渡した引用と、`ssh <host>` / `watch` へ渡した残りの
@@ -36,6 +36,7 @@ Codex 固有の設定とスキルの正本は [`.codex/README.md`](../.codex/REA
 本体は、区切り語が行末に在れば、割る前に落とされる。ただし、コマンド行として読むもの（シェル、`ssh`、`su` / `runuser`、`eval`、`source`、`sudo` のログインシェル、名前が実行するまで
 決まらないコマンド）が受け取りうるときは、判定に残る。それらへ渡すヒアストリングも同じである。
 区切り語を引用しないときは、本体の中のコマンド置換も読む。
+ファイルへ書く本体は、文を扱う一覧に無いコマンドが同じ行に在れば、コマンド行としても読む。書く先が文書かシェル以外の言語のファイルだけなら読まないが、書いたものをシェルとして動かしうるコマンドが同じ行に在れば読む（一覧と拡張子は `grammar.ts` が持つ）。
 
 `command-guard` は、コマンド行を綴りとシェルの文法の 2 通りで読み（文法は [`grammar.ts`](../scripts/command-guard/grammar.ts)、`unbash` を使う）、
 どちらかで塞いだ綴りが見つかれば止める。本体を文として扱うコマンド（`cat`、`git commit`、`gh pr create` など。一覧は `grammar.ts` が持つ）
