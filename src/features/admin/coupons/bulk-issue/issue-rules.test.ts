@@ -28,6 +28,16 @@ describe("toBulkIssueDraft", () => {
     });
   });
 
+  it.each([
+    { label: "期限", wrong: { own: { expiresAt: "" } }, field: "expiresAt" },
+    { label: "値引き", wrong: { discount: EMPTY_COUPON_DISCOUNT_VALUES }, field: "discountKind" },
+    { label: "対象", wrong: { scope: EMPTY_COUPON_SCOPE_VALUES }, field: "scopeKind" },
+  ])("$labelだけが誤っていても拒み、その欄にだけ文言を返す", ({ wrong, field }) => {
+    expect(
+      toBulkIssueDraft({ own: { expiresAt: "2030-12-31T23:00:00Z" }, discount, scope, ...wrong }),
+    ).toStrictEqual({ ok: false, errors: { [field]: expect.any(String) } });
+  });
+
   it("期限と値引きと対象をそれぞれ拒否する", () => {
     const actual = toBulkIssueDraft({
       own: { expiresAt: "" },
