@@ -1,4 +1,5 @@
 import { APP_SHELL_HEADER_HEIGHT } from "@/components/shell/app-shell/app-shell.definition";
+import type { HeldSeat } from "@/model/held-submission/held-form";
 import type { InquiryHistory } from "@/model/inquiry/inquiry";
 import { withScreenSpan } from "@/observability/render-span";
 
@@ -11,6 +12,8 @@ const VERTICAL_PADDING = "2rem";
 export type InquiryThreadViewProps = {
   /** 取得した正本と、購読の開始位置。 */
   history: InquiryHistory;
+  /** 送信を預ける場所。 */
+  seat: HeldSeat;
 };
 
 /**
@@ -23,14 +26,14 @@ export type InquiryThreadViewProps = {
  */
 export const InquiryThreadView = withScreenSpan(
   "features/inquiry/thread/view",
-  ({ history }: InquiryThreadViewProps) => {
+  ({ history, seat }: InquiryThreadViewProps) => {
     return (
       <div
         className="flex min-h-0 flex-col gap-4"
         style={{ height: `calc(100dvh - ${APP_SHELL_HEADER_HEIGHT}px - ${VERTICAL_PADDING})` }}
       >
         <h1 className="sr-only">お問い合わせ</h1>
-        <InquiryConversation history={history} />
+        <InquiryConversation history={history} seat={seat} />
       </div>
     );
   },

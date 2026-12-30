@@ -6,6 +6,7 @@ import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
 import { failureOf } from "./failure";
+import { readJson } from "./response-json";
 
 /** 呼び出し 1 件の指定。既定は打ち切りも持たない GET。 */
 export type RequestOptions = {
@@ -25,7 +26,8 @@ export type RequestOptions = {
  * 同一オリジンの BFF を叩き、応答を検証して返す。
  *
  * @remarks
- * ブラウザーから BFF へ送る本文のない要求に使います。本文を届けるだけの要求は `deliver` です。ストリーム接続とテレメトリーの送信は
+ * ブラウザーから BFF へ送る本文のない要求に使います。本文を届けるだけの要求は `deliver`、本文を送って答えを
+ * 読む要求は `postJson` です。ストリーム接続とテレメトリーの送信は
  * それぞれのアダプターが持ちます。timeout・再試行・遮断を持たない理由は
  * [adapters の README](../../README.md#browser-originated-fetch-endpoints) が持ちます。
  *
@@ -68,30 +70,4 @@ export async function request<T>(
   }
 
   return parsed.data;
-}
-
-/**
- * 応答の本文を JSON として読む。
- *
- * @remarks
- * 読めなかった失敗に残すのは、クエリを除いた送り先・状態コード・例外の種類だけです。元の例外は
- * `cause` に付けません。
- *
- * @param response - 読む対象の応答
- * @param path - 失敗に残す送り先
- * @returns JSON として読んだ値
- * @throws JSON として読めないとき（`internal`）。通信の失敗と打ち切りは、そのエラーのまま
- */
-async function readJson(response: Response, path: string): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch (cause) {
-    if (!(cause instanceof SyntaxError)) throw cause;
-
-    const pathname = path.split("?")[0];
-
-    throw createAppError(ErrorKind.INTERNAL, {
-      cause: new Error(`応答を読めませんでした: ${pathname}（${response.status}、${cause.name}）`),
-    });
-  }
 }

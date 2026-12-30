@@ -10,3 +10,6 @@
  * client bundle へ載ります。
  */
 export const RETURN_URL_FIELD = "returnUrl";
+
+/** 送信を預けるときの、操作の名前。 */
+export const REGISTER_OPERATION = "register";

@@ -63,7 +63,7 @@ function WizardStepLink({
   );
 }
 
-/** 先頭の段に居て、まだ先へは到達していない進捗。 */
+/** 先頭の段に居て、まだ先へは到達していない進捗。段の並びが変わったときも、ここへ戻る。 */
 const START = { currentIndex: 0, furthestIndex: 0 };
 
 /** {@link WizardForm} の props。 */
@@ -96,6 +96,16 @@ export type WizardFormProps = {
    * @defaultValue false
    */
   locked?: boolean;
+  /**
+   * 開いたときに居る段の位置。そこまでの段は、終えたものとして扱う。
+   *
+   * @remarks
+   * 途中の段から開くと、前の段の欄は、そこへ戻るまで DOM に無い。送信には、DOM ではなく呼び出し元が
+   * 持つ値を載せる。
+   *
+   * @defaultValue 0
+   */
+  startIndex?: number;
   /** 外枠の class。 */
   className?: string;
 };
@@ -137,12 +147,16 @@ export function WizardForm({
   previousLabel = "戻る",
   nextLabel = "次へ",
   locked = false,
+  startIndex = 0,
   className,
 }: WizardFormProps) {
   // 現在地と最も先まで進んだ位置を 1 つの状態で持つ。別々に持って片方の更新関数の中でもう片方を
   // 更新すると、更新関数が再実行されたときに副作用も繰り返され、進んでいない段まで到達済みに
   // なる。更新関数は状態から次の状態を返すだけにする。
-  const [progress, setProgress] = useState(START);
+  const [progress, setProgress] = useState({
+    currentIndex: startIndex,
+    furthestIndex: startIndex,
+  });
   // 段が減って現在地が並びの外へ出たら、先頭から始め直す。到達済みも捨てる —— 到達は位置で
   // 数えており、並びが変わった後の位置については、その段を通ったと言えない。
   //
@@ -186,9 +200,9 @@ export function WizardForm({
    * 飛べると、呼び出し元が `blocked` で持つ判定を迂回できてしまう。前へ戻る側は
    * 終えられていなくても移れる —— 戻ることは、その段を済ませたと主張しないため。
    *
-   * **`index <= furthestIndex` を緩めると、飛ばした段が mount されないまま送信される。**
-   * 段の中身を組み立てるかは `StepPanel` が「一度でも現在地だったか」で決めており、ここが 1 段ずつ
-   * しか進ませないことがその判断の前提になっている。
+   * **`index <= furthestIndex` を緩めると、使う人が見ていない段を飛ばして送信できる。**
+   * 段の中身を組み立てるかは `StepPanel` が「一度でも現在地だったか」で決めている。`startIndex` で
+   * 途中から開くときだけは、前の段を見せずに終えたものとして扱う。
    */
   const canGoTo = useCallback(
     (index: number) =>
@@ -303,7 +317,7 @@ function stepState(index: number, currentIndex: number, furthestIndex: number) {
  *
  * @remarks
  * 中身は到達するまで組み立てず、到達した段階は現在地を離れても DOM へ残して `hidden` で隠す。
- * unmount すると `<form action>` で送信したときにその段の入力値が送られない。`display: none` を
+ * unmount すると、DOM から値を集める form では、その段の入力値が送られない。`display: none` を
  * class で当てるのではなく属性で隠す。
  *
  * focus は移すが輪は描かない（`src/components/README.md` の Focus Indicators）。
@@ -322,7 +336,7 @@ function StepPanel({
   id: string;
   title: string;
 }) {
-  // 到達済みを「一度でも現在地だったか」で数える。両者が一致する前提は `canGoTo` が持つ。
+  // 中身を組み立てるかは、到達済みかではなく「一度でも現在地だったか」で決める。
   const reached = useLatched(active);
 
   return (

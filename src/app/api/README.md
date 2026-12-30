@@ -50,6 +50,9 @@ the number of endpoints, and every new one would have to be read to confirm they
 | [`telemetry/traces/`](telemetry/traces) | The endpoint that hands spans the browser created to the collector as OTLP. The contract originates on the OTel side, so it is a separate endpoint from its neighbour |
 | [`submissions/shown/`](submissions/shown) | Receives the report that a screen has shown a success, and ends that record. It changes nothing without evidence of the success, and answers the same either way. A Route Handler rather than a Server Action, because an Action called after moving to another page loses its cookies ([0083](../../../docs/adr/0083-submission-record.md)) |
 | [`submissions/who/`](submissions/who) | Tells a screen whether the person it was opened for is still signed in. The answer is the status alone: 204 when it is the same person, 412 otherwise. It returns nothing about the person signed in now |
+| [`submissions/held/seal/`](submissions/held/seal) | Seals a submission for the person signed in, so that a screen can keep it in the tab until its outcome is known. It answers 412, with nothing sealed, when the screen was opened for someone else. A Route Handler rather than a Server Action, because Next.js sends Actions one at a time and a submission without an answer would hold it back |
+| [`submissions/held/open/`](submissions/held/open) | Opens a sealed submission for the person who sent it, and for no one else. When it does not open, the answer does not say why |
+| [`submissions/held/sweep/`](submissions/held/sweep) | Tells a screen which kept submissions are past their time limit. **It does not ask who is signed in**, because a submission can still be in the tab after signing out. It receives only times and returns only whether each may be removed, judged by the server's clock, so it touches neither a person nor the content |
 
 <!-- sample:begin -->
 What the bundled sample adds:

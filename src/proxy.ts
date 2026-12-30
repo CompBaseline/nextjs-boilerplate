@@ -155,9 +155,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
     return new NextResponse(null, { status: 403 });
   }
 
-  const isSameOriginOnly = SAME_ORIGIN_ONLY_PREFIXES.some((prefix) =>
-    url.pathname.startsWith(prefix),
-  );
+  const isSameOriginOnly = isSameOriginOnlyPath(url.pathname);
   const isOwnWrite = verdict.kind === "same-origin" && request.headers.has("origin");
   if (
     isSameOriginOnly &&
@@ -207,6 +205,9 @@ export async function proxy(request: NextRequest): Promise<Response> {
  * `s-maxage` を伴うため、その応答を保存した CDN は以後の訪問者全員へ同じ id を配ります
  * （`docs/rules.md#data-classification`）。
  *
+ * このアプリケーションの画面だけが呼ぶ経路の応答も載せません。答えが人ごとに違い、session cookie を
+ * 持たない要求にも返るためです。
+ *
  * @param request - 受信した要求
  * @param response - 差し替え後の応答
  * @param url - 要求の URL
@@ -218,6 +219,7 @@ function finalize(request: NextRequest, response: NextResponse, url: URL): NextR
   if (
     url.pathname === "/login" ||
     url.pathname.startsWith("/api/auth/") ||
+    isSameOriginOnlyPath(url.pathname) ||
     request.cookies.has(SESSION_COOKIE_NAME) ||
     response.headers.getSetCookie().length > 0
   ) {
@@ -225,6 +227,16 @@ function finalize(request: NextRequest, response: NextResponse, url: URL): NextR
   }
 
   return response;
+}
+
+/**
+ * このアプリケーションの画面だけが呼ぶ経路かを答える。
+ *
+ * @param pathname - 要求のパス
+ * @returns {@link SAME_ORIGIN_ONLY_PREFIXES} のどれかで始まれば true
+ */
+function isSameOriginOnlyPath(pathname: string): boolean {
+  return SAME_ORIGIN_ONLY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 /**
