@@ -94,9 +94,9 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `facade/line-issues/` | Displaying the issues raised on a line. **The endpoint that lets checkout confirmation show them with the same weight and wording** |
 | `ui/contents/` | The cart contents (subtotal, paths, lines). Holds no container; the caller decides where it goes |
 | `ui/panel/` | The region that shows the contents at the side. Renders nothing when empty or closed. PC only |
-| `ui/header-action/` | The entry point placed in the header. Decides which form to show per band |
-| `ui/header-toggle/` | The entry point for widths that can keep a permanent side region. Opens and closes the sidebar |
-| `ui/header-drawer/` | The entry point and contents for widths that cannot keep a permanent side region. Overlays the body |
+| `ui/header-action/` | The entry point placed in the header. One button for every band, kept while the drawer loads; decides whether pressing it opens the sidebar or the drawer |
+| `ui/header-toggle/` | The button itself. Opens and closes the cart |
+| `ui/header-drawer/` | The contents for widths that cannot keep a permanent side region. Overlays the body; the button is outside it |
 | `ui/count/` | The item count shown in the header |
 | `ui/line-list/` | The container that lists lines and inserts an undo where a removed row used to be |
 | `ui/line-row/` | One line. Used by both the sidebar and the full screen |
