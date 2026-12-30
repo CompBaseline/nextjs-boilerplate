@@ -94,6 +94,7 @@ function commentOf(
     {
       encoding: "utf8",
       env: {
+        NODE_ENV: "test",
         PATH: `${bin}:${dirname(process.execPath)}:${process.env["PATH"]}`,
         HOME: root,
         GITHUB_OUTPUT: join(root, "output"),
