@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { instantOf, wallClockToInstant } from "./wall-clock";
+import { instantOf, instantToWallClock, wallClockToInstant } from "./wall-clock";
 
 describe("wallClockToInstant", () => {
   // ----- 正常系 -----
@@ -40,5 +40,17 @@ describe("instantOf", () => {
 
   it("確定できずに渡された値のまま返った壁時計の値は、読めないと判定する", () => {
     expect(instantOf(wallClockToInstant("99999-01-01T00:00"))).toBeNull();
+  });
+});
+
+describe("instantToWallClock", () => {
+  // ----- 正常系 -----
+  it("瞬間の文字列を、実行環境の時間帯の壁時計の値へ戻す", () => {
+    expect(instantToWallClock("2026-09-30T15:00:00.000Z")).toBe("2026-10-01T00:00");
+  });
+
+  // ----- 異常系 -----
+  it.each(["", "abc"])("空か読めない値（%s）は、空文字を返す", (instant) => {
+    expect(instantToWallClock(instant)).toBe("");
   });
 });

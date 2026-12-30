@@ -129,6 +129,7 @@ const FAILURES = {
   [NOT_JSON]: async () => new Response("<html>"),
 } as const;
 
+const KEY_REUSED = { code: "IDEMPOTENCY_KEY_REUSED" };
 const UNREADABLE_SUCCESSES = [BODY_CUT, BODY_TIMED_OUT, NOT_JSON] as const;
 
 const EMPTY_STATUSES: readonly number[] = [204, 304];
@@ -1012,6 +1013,14 @@ describe("createHttpClient", () => {
     expect(await detailsOf(() => client.request({ path: "/v1/users/1", schema }))).toEqual([]);
   });
 
+  it("同じキーを別の本文に使ったという 422 は、前の結果が分からないので internal にする", async () => {
+    const client = createClient(vi.fn(async () => jsonResponse(422, KEY_REUSED)));
+
+    expect(await kindOf(() => client.request({ path: "/v1/users/1", schema }))).toBe(
+      ErrorKind.INTERNAL,
+    );
+  });
+
   it("本文が JSON でない 422 でも、分類をすり替えない", async () => {
     const client = createClient(
       vi.fn(async () => new Response("<html>Gateway</html>", { status: 422 })),
@@ -1599,7 +1608,7 @@ describe("createHttpClient", () => {
   it.each(
     [
       { status: 409, reports: ["sent"] },
-      { status: 422, reports: ["sent", "refused"] },
+      { status: 422, reports: ["sent"] },
     ].flatMap((refusal) =>
       ([CALLED_OFF, NOT_FOUND] as const).map((outcome) => ({ ...refusal, outcome })),
     ),
@@ -1904,9 +1913,10 @@ describe("createHttpClient", () => {
 
   it.each([
     ["処理中を表す識別子", () => jsonResponse(409, { code: "IDEMPOTENCY_KEY_IN_PROGRESS" })],
+    ["同じキーを別の本文に使ったという識別子", () => jsonResponse(422, KEY_REUSED)],
     ["識別子の無い本文", () => jsonResponse(409, {})],
     ["JSON でない本文", () => new Response("<html>", { status: 409 })],
-  ])("%sの競合では、拒否と知らせない", async (_, respond) => {
+  ])("%sの失敗では、拒否と知らせない", async (_, respond) => {
     expect(await reportsOf(async () => respond())).toEqual(["sent"]);
   });
 

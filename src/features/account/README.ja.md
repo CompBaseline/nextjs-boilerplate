@@ -103,14 +103,17 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 | `edit/ui/profile-form/` | 並び。client island |
 | `edit/ui/skeleton/` | プロフィール編集のローディング表示 |
 | `onboarding/page-content.tsx` | 都道府県マスターの取得 |
+| `onboarding/continue-content.tsx` | 登録が済んでいると分かったときに、預けた登録の送信を消すことと、ログインを続けるフォームを出すこと |
 | `onboarding/view.tsx` | 登録の表示。段の器と送信を持つ client island |
 | `onboarding/steps.ts` | どの項目がどの段に属するかと、その段を終えられるかの判定 |
 | `onboarding/form-names.ts` | 隠し項目の `name`。綴りだけを持ち、検証は読む側へ置かない |
 | `onboarding/parse-registration-form.ts` | 送信された `FormData` を、登録に渡せる形へ解く |
+| `onboarding/registration-content.ts` | 欄の値と、預けた送信の内容を、互いに変換する |
 | `onboarding/ui/basics-section/` | 名前と連絡先の段 |
 | `onboarding/ui/address-section/` | 住所の段。郵便番号からの補完をここが配線する |
 | `onboarding/ui/confirm-section/` | 確認の段。入力欄を持たず、送る値を読み返す |
 | `onboarding/ui/continue-form/` | 登録の確認後にログインを続ける操作と、再試行のときの案内 |
+| `onboarding/ui/held-cleanup/` | 登録が済んだ人のタブに残る登録の控えを消す。何もレンダリングしない |
 | `onboarding/ui/skeleton/` | 登録のローディング表示 |
 | `account.fixture.ts` | story とテストが読む固定値 |
 
@@ -148,7 +151,7 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 
 | Action | 置き場 | 戻り値 | 成功後 | 失敗時 |
 | --- | --- | --- | --- | --- |
-| `registerAction` | `actions.ts` | `ProfileFormState` | 戻り先へ `redirect` | 項目ごとの誤りを画面に残す |
+| `registerAction` | `actions.ts` | `HeldReply<void, ProfileField>` | 戻り先へ `redirect` | 項目ごとの誤りを画面に残す |
 | `updateProfileAction` | `actions.ts` | `ProfileFormState` | `revalidatePath`。画面は移さず toast | 項目ごとの誤りを画面に残す |
 | `withdrawAction` | `actions.ts` | `WithdrawFormState` | session を破棄してトップへ | 確認を開いたまま、その中で伝える |
 
@@ -214,8 +217,9 @@ error は route の `error` 境界（`src/app/(shop)/mypage/error.tsx` と
 - **登録では、埋まっていない段から進めません**。同じ規則を Server Action も通りますが、往復して
   初めて「入っていない」と言われるより、その場で判る方が直しやすいためです。誤りの文言を出すのは
   触れた項目だけで、進んでよいかの判定は触れたかどうかを見ません
-- **登録の二重送信は冪等キーが畳みます**。登録は 1 回きりの送信なので、ウィザードが mount のときにキーを作って送信に載せ、
-  同じ画面から何度送ってもユーザーは 1 人のままです。キーは応答が登録を確定させたら作り直します（ここでの `409` は
+- **登録の二重送信は冪等キーが畳みます**。登録は 1 回きりの送信なので、送り直しは最初の送信のキーを載せ、
+  ユーザーは 1 人のままです。結果の分からない登録はタブに残り、開き直すと確認の段に戻ります。登録が成立していたと
+  分かったら消し、出し直しません。キーは応答が登録を確定させたら作り直します（ここでの `409` は
   既存のユーザーで、結果の定まった競合です）。結果が定まらないあいだは段を確認から動かせず、送り直しが送った内容のまま
   飛びます
 - **パンくずは編集画面だけが持ちます**。マイページは global nav が直接指すので、同じ導線を二重に

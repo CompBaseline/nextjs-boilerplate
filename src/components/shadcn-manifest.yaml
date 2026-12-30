@@ -51,6 +51,12 @@ components:
     as: feedback
     directory: src/components/app-starter/form-validation-summary
     addedAt: 2026-08-03T14:45:00.000Z
+  held-notice:
+    kind: original
+    layer: app-starter
+    as: feedback
+    directory: src/components/app-starter/held-notice
+    addedAt: 2026-12-30T00:00:00.000Z
   # `pnpm add:ui toast --dry-run` は "The toast component is only available for Base UI
   # projects. Use the sonner component instead." で終了する。registry の `toast` は
   # new-york-v4 style に存在せず（404）、`@base-ui/react` は非ロックインを理由に不採用。

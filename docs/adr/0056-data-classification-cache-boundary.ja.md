@@ -129,7 +129,7 @@ Page
 
 - 必要な属性だけを取得する(決定 8)
 - client state への保持を最小にする
-- `localStorage` / `sessionStorage` 等へ不必要に永続化しない
+- `localStorage` / `sessionStorage` 等へ不必要に永続化しない。例外は、結果がまだ分からない送信の 1 つだけである。同じ人が同じ内容を送り直せるように、`sessionStorage` に置く。サーバーが封をするので、スクリプトやブラウザーの道具から読めるのは、操作の種類、時刻、誰かを表さない値だけになる。サーバーは、送った本人にだけ、最初に送ってから 23 時間のあいだ開ける
 - analytics / telemetry / log / error report へ載せない([0047](0047-observability-logging.ja.md) / [0048](0048-client-observability.ja.md) の redaction が正)
 - Client DTO を最小にし、server object をそのまま渡さない(不変条件 5)
 
