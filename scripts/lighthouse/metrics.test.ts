@@ -87,7 +87,10 @@ describe("readPaint", () => {
   const TIMES = {
     details: {
       type: "debugdata",
-      items: [{ observedFirstContentfulPaint: 257, observedLargestContentfulPaint: 550 }],
+      items: [
+        { observedFirstContentfulPaint: 257, observedLargestContentfulPaint: 550 },
+        { lcpInvalidated: false },
+      ],
     },
   };
   const BREAKDOWN = { type: "table", items: [{ subpart: "timeToFirstByte", duration: 23 }] };
@@ -109,6 +112,83 @@ describe("readPaint", () => {
     const node = { type: "node", path: "1,HTML,1,BODY,1,DD", selector: "dl.grid > dd" };
 
     expect(readPaint(painted(node))).toEqual({ fcpMs: 257, lcpMs: 550, element: "dl.grid > dd" });
+  });
+
+  it("Lighthouse 13.6.0 が書き出した結果から、時刻と要素を取り出す", () => {
+    const report = {
+      lighthouseVersion: "13.6.0",
+      audits: {
+        metrics: {
+          id: "metrics",
+          title: "Metrics",
+          description: "Collects all available metrics.",
+          score: 1,
+          scoreDisplayMode: "informative",
+          numericValue: 3632,
+          numericUnit: "millisecond",
+          details: {
+            type: "debugdata",
+            items: [
+              {
+                firstContentfulPaint: 1062,
+                largestContentfulPaint: 1062,
+                interactive: 3632,
+                totalBlockingTime: 173,
+                observedFirstPaint: 171,
+                observedFirstContentfulPaint: 171,
+                observedFirstContentfulPaintTs: 490888438,
+                observedLargestContentfulPaint: 171,
+                observedLargestContentfulPaintTs: 490888438,
+                observedLoad: 229,
+              },
+              { lcpInvalidated: false },
+            ],
+          },
+        },
+        "lcp-breakdown-insight": {
+          id: "lcp-breakdown-insight",
+          title: "LCP breakdown",
+          score: 1,
+          scoreDisplayMode: "informative",
+          metricSavings: { LCP: 0 },
+          details: {
+            type: "list",
+            items: [
+              {
+                type: "table",
+                headings: [
+                  { key: "label", valueType: "text", label: "Subpart" },
+                  { key: "duration", valueType: "ms", label: "Duration" },
+                ],
+                items: [
+                  { subpart: "timeToFirstByte", label: "Time to first byte", duration: 10.327 },
+                  {
+                    subpart: "elementRenderDelay",
+                    label: "Element render delay",
+                    duration: 161.009,
+                  },
+                ],
+              },
+              {
+                type: "node",
+                lhId: "page-0-A",
+                path: "1,HTML,1,BODY,3,DIV,3,HEADER,0,DIV,3,A",
+                selector: "div.flex > header.print-hidden > div.mx-auto > a.font-brand",
+                boundingRect: { top: 16, bottom: 40, left: 72, right: 289, width: 217, height: 24 },
+                nodeLabel: "nextjs-boilerplate",
+              },
+            ],
+          },
+          guidanceLevel: 3,
+        },
+      },
+    };
+
+    expect(readPaint(report)).toEqual({
+      fcpMs: 171,
+      lcpMs: 171,
+      element: "div.flex > header.print-hidden > div.mx-auto > a.font-brand",
+    });
   });
 
   it("入力欄の内側の要素なら、入力欄の名前を前に付ける", () => {

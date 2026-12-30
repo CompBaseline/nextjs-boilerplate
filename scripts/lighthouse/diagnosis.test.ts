@@ -31,7 +31,10 @@ function paintedLhr(fcpMs: number, lcpMs: number) {
   return lhrOf({
     metrics: {
       details: {
-        items: [{ observedFirstContentfulPaint: fcpMs, observedLargestContentfulPaint: lcpMs }],
+        items: [
+          { observedFirstContentfulPaint: fcpMs, observedLargestContentfulPaint: lcpMs },
+          { lcpInvalidated: false },
+        ],
       },
     },
   });

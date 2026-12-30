@@ -37,11 +37,14 @@ const lhrSchema = z.object({
 
 const timesSchema = z.object({
   details: z.object({
-    items: z.array(
-      z.object({
-        observedFirstContentfulPaint: z.number(),
-        observedLargestContentfulPaint: z.number(),
-      }),
+    items: z.tuple(
+      [
+        z.object({
+          observedFirstContentfulPaint: z.number(),
+          observedLargestContentfulPaint: z.number(),
+        }),
+      ],
+      z.unknown(),
     ),
   }),
 });
