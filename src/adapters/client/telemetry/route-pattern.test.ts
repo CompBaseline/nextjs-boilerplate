@@ -39,7 +39,7 @@ describe("toRoutePattern", () => {
   });
 
   it.each([
-    ["/purchases/p", { code: "p" }, "/purchases/[code]"],
+    ["/pages/p", { code: "p" }, "/pages/[code]"],
     ["/admin/users/ad", { id: "ad" }, "/admin/users/[id]"],
     ["/shops/12/items/1", { itemId: "1", shopId: "12" }, "/shops/[shopId]/items/[itemId]"],
   ])(
@@ -50,7 +50,7 @@ describe("toRoutePattern", () => {
   );
 
   it("値が手前の固定のセグメントと同じでも、後ろの値を名前へ戻す", () => {
-    expect(toRoutePattern("/products/products", { id: "products" })).toBe("/products/[id]");
+    expect(toRoutePattern("/docs/docs", { id: "docs" })).toBe("/docs/[id]");
   });
 
   it("同じ値の動的セグメントが並ぶとき、params の順に名前を当てる", () => {
