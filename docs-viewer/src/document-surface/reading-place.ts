@@ -1,16 +1,6 @@
 import type { ReadingPlace } from "../document-trail/use-document-trail";
 
 /**
- * 文書の中のリンクのうち、ポータルの中で移るものを集める。
- *
- * @param surface - 文書を開いた面
- * @returns 書かれた順のリンク
- */
-function followablesIn(surface: HTMLElement | null): HTMLElement[] {
-  return [...(surface?.querySelectorAll<HTMLElement>("[data-document-link]") ?? [])];
-}
-
-/**
  * いま読んでいる位置を読み取る。
  *
  * @param surface - 文書を開いた面
@@ -18,21 +8,22 @@ function followablesIn(surface: HTMLElement | null): HTMLElement[] {
  * @returns 戻ったときに渡す位置
  */
 export function readPlace(surface: HTMLElement | null, link: HTMLElement): ReadingPlace {
-  return {
-    scrollTop: surface?.scrollTop ?? 0,
-    linkIndex: followablesIn(surface).indexOf(link),
-  };
+  return { scrollTop: surface?.scrollTop ?? 0, link };
 }
 
 /**
  * 読んでいた位置と、押したリンクへの focus を戻す。
  *
+ * @remarks
+ * 離れている間に上の画像や図の高さが変わっていても、押したリンクは見える所に来る。
+ *
  * @param surface - 文書を開いた面
  * @param place - 戻す位置
  */
-export function restorePlace(surface: HTMLElement, { scrollTop, linkIndex }: ReadingPlace): void {
+export function restorePlace(surface: HTMLElement, { scrollTop, link }: ReadingPlace): void {
   surface.scrollTop = scrollTop;
-  followablesIn(surface)[linkIndex]?.focus({ preventScroll: true });
+  link.focus({ preventScroll: true });
+  link.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 /**
@@ -41,19 +32,29 @@ export function restorePlace(surface: HTMLElement, { scrollTop, linkIndex }: Rea
  * @param surface - 文書を開いた面
  * @param title - 面の題
  */
-export function goToTop(surface: HTMLElement, title: HTMLElement | null): void {
-  surface.scrollTop = 0;
+export function goToTop(surface: HTMLElement | null, title: HTMLElement | null): void {
+  if (surface !== null) {
+    surface.scrollTop = 0;
+  }
+
   title?.focus({ preventScroll: true });
 }
 
 /**
  * 錨が指す見出しへ送り、focus する。見出しが無ければ、位置を変えない。
  *
+ * @remarks
+ * 面は、たどった文書を隠して残している。`aria-hidden` の付いた文書の見出しは探さない。
+ *
  * @param surface - 文書を開いた面
  * @param fragment - 錨。大文字と小文字は区別しない
  */
 export function goToHeading(surface: HTMLElement | null, fragment: string): void {
-  const headings = [...(surface?.querySelectorAll<HTMLElement>("[data-anchors]") ?? [])];
+  const headings = [
+    ...(surface?.querySelectorAll<HTMLElement>(
+      "[data-slot=visited-document]:not([aria-hidden]) [data-anchors]",
+    ) ?? []),
+  ];
   const heading = headings.find((candidate) =>
     String(candidate.dataset.anchors).split(" ").includes(fragment.toLowerCase()),
   );

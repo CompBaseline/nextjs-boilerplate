@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -177,7 +177,11 @@ describe("DocumentContent", () => {
   ])("%s を、keyboard で届く領域に入れる", (name, html) => {
     render(<DocumentContent content={SanitizedDocument.from(html)} navigation={navigation} />);
 
-    expect(screen.getByRole("group", { name })).toHaveAttribute("tabindex", "0");
+    const area = screen.getByRole("group", { name });
+
+    expect(area).toHaveAttribute("tabindex", "0");
+    expect(area).toHaveClass("overflow-x-auto");
+    expect(within(area).getByText(/値|const a/)).toBeInTheDocument();
   });
 
   it("ドキュメント用の組版を既定で当てる", () => {

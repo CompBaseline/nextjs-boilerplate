@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   BUTTON_SIZE,
@@ -11,10 +11,11 @@ import {
   DialogTitle,
 } from "@/components/design-system/overlay/dialog/dialog";
 
-import { DocumentContent, type FollowableLink } from "../document-content/document-content";
+import type { FollowableLink } from "../document-content/document-content";
 import type { DocumentLinks } from "../document-link/document-link";
 import type { DocumentTrail } from "../document-trail/use-document-trail";
 import { goToHeading, goToTop, readPlace, restorePlace } from "./reading-place";
+import { VisitedDocument } from "./visited-document";
 
 /** {@link DocumentSurface} が受け取る props です。 */
 export type DocumentSurfaceProps = {
@@ -37,7 +38,6 @@ export function DocumentSurface({ links, trail }: DocumentSurfaceProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const current = visits.at(-1);
   const previous = visits.at(-2);
-  const source = current?.item.source;
 
   useLayoutEffect(() => {
     if (surface.current === null || current === undefined) {
@@ -55,22 +55,15 @@ export function DocumentSurface({ links, trail }: DocumentSurfaceProps) {
 
   const onFollow = useCallback(
     (link: FollowableLink, element: HTMLElement) => {
-      if (link.kind === "heading") {
-        goToHeading(surface.current, link.fragment);
-      } else {
+      if (link.kind === "document") {
         follow(link.item, link.fragment, readPlace(surface.current, element));
+      } else if (link.fragment === "") {
+        goToTop(surface.current, title.current);
+      } else {
+        goToHeading(surface.current, link.fragment);
       }
     },
     [follow],
-  );
-
-  const navigation = useMemo(
-    () => ({
-      linkOf: (href: string) => links.linkOf(source, href),
-      imageOf: (src: string) => links.imageOf(source, src),
-      onFollow,
-    }),
-    [links, source, onFollow],
   );
 
   return (
@@ -94,11 +87,17 @@ export function DocumentSurface({ links, trail }: DocumentSurfaceProps) {
             {current?.item.name ?? ""}
           </DialogTitle>
         </DialogHeader>
-        {current?.content ? (
-          <DocumentContent content={current.content} navigation={navigation} />
-        ) : (
-          <p className="text-muted-foreground">Loading...</p>
-        )}
+        <div className="relative min-w-0">
+          {visits.map((visit) => (
+            <VisitedDocument
+              isCurrent={visit === current}
+              key={visit.id}
+              links={links}
+              onFollow={onFollow}
+              visit={visit}
+            />
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   );

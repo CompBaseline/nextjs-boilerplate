@@ -8,12 +8,14 @@ import type { SanitizedDocument } from "../sanitize/sanitized-document";
 export type ReadingPlace = {
   /** 面を縦に送った量。 */
   scrollTop: number;
-  /** 押したリンクが、ポータルの中で移るリンクの何番目か。 */
-  linkIndex: number;
+  /** 押したリンクの要素。 */
+  link: HTMLElement;
 };
 
 /** 開いた文書の 1 つ。 */
 export type DocumentVisit = {
+  /** 開いた順の番号。同じ文書を 2 度開いても重ならない。 */
+  id: number;
   /** 文書の項目。 */
   item: PortalItem;
   /** 本文。取得中は `null`。 */
@@ -66,6 +68,28 @@ async function fetchDocument(path: string): Promise<SanitizedDocument> {
 }
 
 /**
+ * 届いた本文を、取得を始めた文書へ入れる。
+ *
+ * @param visits - いまの並び
+ * @param id - 取得を始めた文書の番号
+ * @param content - 届いた本文。取得できなかったら `null`
+ * @returns 新しい並び。文書がもう並びに無ければ、いまの並びのまま
+ */
+function settle(
+  visits: readonly DocumentVisit[],
+  id: number,
+  content: SanitizedDocument | null,
+): readonly DocumentVisit[] {
+  if (!visits.some((visit) => visit.id === id)) {
+    return visits;
+  }
+
+  return content === null
+    ? []
+    : visits.map((visit) => (visit.id === id ? { ...visit, content } : visit));
+}
+
+/**
  * 開いている文書と、リンクでたどった文書を持つ。
  *
  * @remarks
@@ -75,56 +99,44 @@ async function fetchDocument(path: string): Promise<SanitizedDocument> {
  */
 export function useDocumentTrail(): DocumentTrail {
   const [visits, setVisits] = useState<readonly DocumentVisit[]>([]);
-  // 文書の取得の世代。開く・閉じるたびに進め、応答が届いた時点で世代が変わっていれば捨てる。
-  // 捨てないと、閉じた面が遅れた応答で開き直り、後から開いた文書が先の応答で上書きされる。
-  const generation = useRef(0);
+  const lastId = useRef(0);
 
-  const load = useCallback((item: PortalItem, fragment: string) => {
-    generation.current += 1;
-    const request = generation.current;
+  const visit = useCallback((item: PortalItem, fragment: string): DocumentVisit => {
+    lastId.current += 1;
+    const id = lastId.current;
 
     void fetchDocument(item.path)
       .catch(() => null)
-      .then((content) => {
-        if (request !== generation.current) return;
+      .then((content) => setVisits((current) => settle(current, id, content)));
 
-        setVisits((current) =>
-          content === null
-            ? []
-            : [...current.slice(0, -1), { item, content, fragment, place: null }],
-        );
-      });
+    return { id, item, content: null, fragment, place: null };
   }, []);
 
   const open = useCallback(
     (item: PortalItem) => {
-      setVisits([{ item, content: null, fragment: "", place: null }]);
-      load(item, "");
+      const next = visit(item, "");
+
+      setVisits([next]);
     },
-    [load],
+    [visit],
   );
 
   const follow = useCallback(
     (item: PortalItem, fragment: string, place: ReadingPlace) => {
+      const next = visit(item, fragment);
+
       setVisits((current) => [
         ...current.slice(0, -1),
-        ...current.slice(-1).map((visit) => ({ ...visit, place })),
-        { item, content: null, fragment, place: null },
+        ...current.slice(-1).map((left) => ({ ...left, place })),
+        next,
       ]);
-      load(item, fragment);
     },
-    [load],
+    [visit],
   );
 
-  const back = useCallback(() => {
-    generation.current += 1;
-    setVisits((current) => current.slice(0, -1));
-  }, []);
+  const back = useCallback(() => setVisits((current) => current.slice(0, -1)), []);
 
-  const close = useCallback(() => {
-    generation.current += 1;
-    setVisits([]);
-  }, []);
+  const close = useCallback(() => setVisits([]), []);
 
   return { visits, open, follow, back, close };
 }

@@ -35,44 +35,37 @@ afterEach(() => {
   scrollIntoView.mockReset();
 });
 
-const LINKS =
-  '<a href="#x" id="page">別</a><a href="#a" data-document-link>一</a><a href="#b" id="second" data-document-link>二</a>';
-
 describe("readPlace", () => {
   // ----- 正常系 -----
-  it("送った量と、文書の中で移る link の何番目かを読む", () => {
-    const surface = surfaceOf(LINKS);
+  it("送った量と、押した link を読む", () => {
+    const surface = surfaceOf('<a href="#x">一</a>');
+    const link = find(surface, "a");
 
     surface.scrollTop = 120;
 
-    expect(readPlace(surface, find(surface, "#second"))).toEqual({ scrollTop: 120, linkIndex: 1 });
+    expect(readPlace(surface, link)).toEqual({ scrollTop: 120, link });
   });
 
   // ----- 面が無いとき -----
-  it("面が無ければ、先頭を指す", () => {
-    expect(readPlace(null, document.createElement("a"))).toEqual({ scrollTop: 0, linkIndex: -1 });
+  it("面が無ければ、先頭と見なす", () => {
+    const link = document.createElement("a");
+
+    expect(readPlace(null, link)).toEqual({ scrollTop: 0, link });
   });
 });
 
 describe("restorePlace", () => {
   // ----- 正常系 -----
-  it("送った量と、押した link への focus を戻す", () => {
-    const surface = surfaceOf(LINKS);
+  it("送った量を戻し、押した link へ focus して、縦にも横にも見える所へ出す", () => {
+    const surface = surfaceOf('<a href="#x">一</a>');
+    const link = find(surface, "a");
 
-    restorePlace(surface, { scrollTop: 120, linkIndex: 1 });
-
-    expect(surface.scrollTop).toBe(120);
-    expect(find(surface, "#second")).toHaveFocus();
-  });
-
-  // ----- link が無いとき -----
-  it("link が見つからなければ、送った量だけを戻す", () => {
-    const surface = surfaceOf(LINKS);
-
-    restorePlace(surface, { scrollTop: 120, linkIndex: -1 });
+    restorePlace(surface, { scrollTop: 120, link });
 
     expect(surface.scrollTop).toBe(120);
-    expect(document.body).toHaveFocus();
+    expect(link).toHaveFocus();
+    expect(scrollIntoView.mock.contexts).toEqual([link]);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
   });
 });
 
@@ -88,7 +81,7 @@ describe("goToTop", () => {
     expect(find(surface, "h2")).toHaveFocus();
   });
 
-  // ----- 題が無いとき -----
+  // ----- 面か題が無いとき -----
   it("題が無くても、先頭へは戻す", () => {
     const surface = surfaceOf("");
 
@@ -97,26 +90,42 @@ describe("goToTop", () => {
 
     expect(surface.scrollTop).toBe(0);
   });
+
+  it("面が無くても、題へは focus する", () => {
+    const title = find(surfaceOf('<h2 tabindex="-1">題</h2>'), "h2");
+
+    goToTop(null, title);
+
+    expect(title).toHaveFocus();
+  });
 });
 
 describe("goToHeading", () => {
-  const HEADINGS =
-    '<h2 data-anchors="節" tabindex="-1">節</h2><h2 data-anchors="次の節 next" id="next" tabindex="-1">次の節</h2>';
+  const LEFT =
+    '<div data-slot="visited-document" aria-hidden="true"><h2 data-anchors="next">前の文書</h2></div>';
+  const CURRENT =
+    '<div data-slot="visited-document"><h2 data-anchors="節" tabindex="-1">節</h2><h2 data-anchors="次の節 next" id="next" tabindex="-1">次の節</h2></div>';
 
   // ----- 正常系 -----
-  it.each(["next", "Next", "次の節"])("錨 %s を持つ見出しへ送り、focus する", (fragment) => {
-    const surface = surfaceOf(HEADINGS);
-    const heading = find(surface, "#next");
+  it.each(["next", "Next", "次の節"])(
+    "錨 %s を持つ、表示中の文書の見出しへ送り、focus する",
+    (fragment) => {
+      const surface = surfaceOf(LEFT + CURRENT);
+      const heading = find(surface, "#next");
 
-    goToHeading(surface, fragment);
+      goToHeading(surface, fragment);
 
-    expect(heading).toHaveFocus();
-    expect(scrollIntoView.mock.contexts).toEqual([heading]);
-  });
+      expect(heading).toHaveFocus();
+      expect(scrollIntoView.mock.contexts).toEqual([heading]);
+    },
+  );
 
   // ----- 見出しが無いとき -----
-  it("錨の一部だけが同じ見出しへは送らない", () => {
-    goToHeading(surfaceOf(HEADINGS), "次の");
+  it.each([
+    ["錨の一部だけが同じ見出し", LEFT + CURRENT, "次の"],
+    ["隠した文書だけに在る見出し", LEFT, "next"],
+  ])("%sへは送らない", (_name, html, fragment) => {
+    goToHeading(surfaceOf(html), fragment);
 
     expect(scrollIntoView).not.toHaveBeenCalled();
   });

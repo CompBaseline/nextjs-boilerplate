@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { delay, HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useCallback } from "react";
@@ -18,6 +18,13 @@ function itemOf(name: string): PortalItem {
 
 const first = itemOf("first");
 
+const guide: PortalItem = {
+  name: "guide",
+  path: "./guides/guide.md",
+  source: "src/app/README.md",
+  lang: "en",
+};
+
 const docs: DocsJson = {
   title: "Docs",
   subtitle: "",
@@ -30,7 +37,7 @@ const docs: DocsJson = {
           id: "section",
           slug: "section",
           title: "Section",
-          items: [first, itemOf("second"), itemOf("third")],
+          items: [first, itemOf("second"), itemOf("third"), guide],
         },
       ],
     },
@@ -38,7 +45,10 @@ const docs: DocsJson = {
   referenceLinks: [],
 };
 
-const links = createDocumentLinks(docs);
+const links = createDocumentLinks({
+  ...docs,
+  repository: { url: "https://github.com/owner/name", ref: "0123abc" },
+});
 
 function Harness() {
   const trail = useDocumentTrail();
@@ -58,13 +68,18 @@ function Harness() {
 const server = setupServer(
   http.get("*/guides/first.md", () =>
     HttpResponse.text(
-      "# First\n\n[同じ文書](#状態) [次](second.md) [見出し](second.md#状態)\n\n![図](a.png)\n\n## 状態\n",
+      "# First\n\n[同じ文書](#状態) [先頭](first.md) [次](second.md) [見出し](second.md#状態)\n\n![図](a.png)\n\n## 状態\n",
     ),
   ),
   http.get("*/guides/second.md", () =>
     HttpResponse.text("# Second\n\n[先](third.md)\n\n## 状態\n"),
   ),
-  http.get("*/guides/third.md", () => HttpResponse.text("# Third\n")),
+  http.get("*/guides/third.md", () =>
+    HttpResponse.text("# Third\n\n[別の階層](../src/app/README.md)\n"),
+  ),
+  http.get("*/guides/guide.md", () =>
+    HttpResponse.text("# Guide\n\n![構成](../../docs/img/b.png)\n\n[隣](page.tsx)\n"),
+  ),
 );
 
 const scrollIntoView = vi.fn();
@@ -137,26 +152,68 @@ describe("DocumentSurface", () => {
   it("同じ文書の見出しへの link は、文書も URL も変えずにその見出しへ送る", async () => {
     await openFirst();
 
-    const { href } = window.location;
+    const link = screen.getByRole("link", { name: "同じ文書" });
+    const click = createEvent.click(link);
 
-    fireEvent.click(screen.getByRole("link", { name: "同じ文書" }));
+    fireEvent(link, click);
 
+    expect(click.defaultPrevented).toBe(true);
     expect(screen.getByRole("heading", { level: 2, name: "状態" })).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
-    expect(window.location.href).toBe(href);
+  });
+
+  it("同じ文書の先頭への link は、取り直さずに先頭へ送る", async () => {
+    await openFirst();
+    server.use(http.get("*/guides/first.md", () => new HttpResponse(null, { status: 404 })));
+
+    const dialog = screen.getByRole("dialog");
+
+    dialog.scrollTop = 120;
+    fireEvent.click(screen.getByRole("link", { name: "先頭" }));
+
+    expect(dialog.scrollTop).toBe(0);
+    expect(screen.getByRole("heading", { name: "first" })).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
+  });
+
+  it("前の文書にも同じ見出しが在るとき、移った先の見出しへ送る", async () => {
+    await openFirst();
+    await follow("見出し", "Second");
+
+    const [heading] = scrollIntoView.mock.contexts;
+
+    expect(heading).toBe(screen.getByRole("heading", { level: 2, name: "状態" }));
+    expect(screen.getAllByText("状態")).toHaveLength(2);
+  });
+
+  it("別の階層の文書へ移ったら、link と画像を移った先から解決する", async () => {
+    await openFirst();
+    await follow("次", "Second");
+    await follow("先", "Third");
+    await follow("別の階層", "Guide");
+
+    expect(screen.getByRole("img", { name: "構成" })).toHaveAttribute("src", "../img/b.png");
+    expect(screen.getByRole("link", { name: "隣" })).toHaveAttribute(
+      "href",
+      "https://github.com/owner/name/blob/0123abc/src/app/page.tsx",
+    );
   });
 
   // ----- 前の文書へ戻る -----
   it("戻ると、読んでいた位置と、押した link への focus を戻す", async () => {
     await openFirst();
     screen.getByRole("dialog").scrollTop = 120;
+
+    const link = screen.getByRole("link", { name: "次" });
+
     await follow("次", "Second");
 
     fireEvent.click(screen.getByRole("button", { name: "Back to first" }));
 
     expect(screen.getByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
     expect(screen.getByRole("dialog").scrollTop).toBe(120);
-    expect(screen.getByRole("link", { name: "次" })).toHaveFocus();
+    expect(link).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
   });
 
