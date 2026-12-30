@@ -118,7 +118,7 @@ as follows.
 | Destination | Behavior |
 | --- | --- |
 | A document in the portal (or a folder whose README is) | Opens in the same surface, scrolled to the heading if the link names one |
-| A heading in the same document | Scrolls to the heading without changing the URL |
+| A heading in the same document, or its top | Scrolls there without changing the URL |
 | Generated HTML in the portal, or an external page | Opens in a new tab |
 | A file or folder that is not in the portal | Opens the file in the repository, in a new tab |
 | A path that leaves the repository, or one whose URL cannot be built | Shown as text, not as a link |

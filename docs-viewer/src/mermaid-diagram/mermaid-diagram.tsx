@@ -20,7 +20,7 @@ export type MermaidDiagramProps = {
  * サニタイズ済みの Markdown ツリーからコードブロックの文字列を受け取り、Mermaid の
  * `securityLevel: "strict"` で図にします。
  *
- * 配色は面に合わせます。
+ * 配色は面に合わせます。図は実寸で描き、面に収まらなければ、その中で横に送ります。
  *
  * CI の `mermaid-lint` が構文を検証します。`mermaid.render` は渡した要素の中身を消してから描き、失敗すると
  * 描きかけの図を残すため、原文とは別の要素に描かせ、描けるまで隠します。失敗したときは原文が残ります。
@@ -64,6 +64,10 @@ function Drawing({ source }: MermaidDiagramProps) {
         if (!alive) return;
 
         node.replaceChildren(...new DOMParser().parseFromString(svg, "text/html").body.childNodes);
+        // Mermaid は面の幅まで縮む形で返し、実寸は `max-width` にだけ書く。
+        for (const drawing of node.querySelectorAll<SVGSVGElement>(":scope > svg")) {
+          drawing.style.width = drawing.style.maxWidth;
+        }
         bindFunctions?.(node);
         setRendered(true);
       })
@@ -89,7 +93,7 @@ function Drawing({ source }: MermaidDiagramProps) {
       <div
         className={
           rendered
-            ? "flex justify-center"
+            ? "flex w-max min-w-full justify-center *:shrink-0"
             : "invisible absolute inset-x-0 top-0 h-0 overflow-hidden"
         }
         ref={figure}
