@@ -2,16 +2,19 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, startTransition, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { AddToCartState } from "@/features/cart/facade/add-to-cart/form-state";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-import type { ProductCategoryId, ProductRef } from "@/model/product/product";
+import type { ProductCategory } from "@/model/product/product";
 import { toProductCategoryId } from "@/model/product/product";
 
-const { getProductCategories } = vi.hoisted(() => ({ getProductCategories: vi.fn() }));
+const { getProductCategories } = vi.hoisted(() => ({
+  getProductCategories:
+    vi.fn<typeof import("@/adapters/server/api/product-masters").getProductCategories>(),
+}));
 const { ProductListResults } = vi.hoisted(() => ({
   ProductListResults: vi.fn((): ReactNode => <p>一覧と件数</p>),
 }));
@@ -26,14 +29,23 @@ vi.mock("@/adapters/client/api/products", () => ({ fetchProductCount: vi.fn(asyn
 import { AddToCartButton } from "@/features/cart/facade/add-to-cart/add-to-cart-button";
 import { ProductListPageContent } from "./page-content";
 
-const CATEGORIES: readonly ProductRef<ProductCategoryId>[] = [
-  { id: toProductCategoryId("0195f0c2-0000-7000-8000-0000000000c1"), name: "オーディオ" },
-  { id: toProductCategoryId("0195f0c2-0000-7000-8000-0000000000c2"), name: "ウェアラブル" },
+const CATEGORIES: readonly ProductCategory[] = [
+  { id: toProductCategoryId("0195f0c2-0000-7000-8000-0000000000c1"), name: "オーディオ", code: 10 },
+  {
+    id: toProductCategoryId("0195f0c2-0000-7000-8000-0000000000c2"),
+    name: "ウェアラブル",
+    code: 20,
+  },
 ];
+
+/** 読み終わらない一覧。 */
+function UnfinishedList({ reading }: { reading: Promise<ReactNode> }) {
+  return use(reading);
+}
 
 beforeEach(() => {
   getProductCategories.mockReset().mockResolvedValue(CATEGORIES);
-  ProductListResults.mockClear();
+  ProductListResults.mockReset();
 });
 
 afterEach(() => {
@@ -48,10 +60,31 @@ describe("ProductListPageContent", () => {
     expect(screen.getAllByLabelText("オーディオ")[0]).toBeInTheDocument();
   });
 
+  it("分類の選択肢の値に、マスタの番号を使う", async () => {
+    render(await ProductListPageContent({ searchParams: { categoryCodes: "20" } }));
+
+    expect(screen.getAllByLabelText("オーディオ")[0]).toHaveAttribute("value", "10");
+    expect(screen.getAllByLabelText("ウェアラブル")[0]).toBeChecked();
+    expect(screen.getAllByLabelText("オーディオ")[0]).not.toBeChecked();
+  });
+
   it("条件で変わるものを待機表示の境界の内側へ置く", async () => {
     render(await ProductListPageContent({ searchParams: {} }));
 
     expect(await screen.findByText("一覧と件数")).toBeVisible();
+  });
+
+  it("条件が変わったら、次の一覧が届く前に、前の一覧を待機表示へ替える", async () => {
+    const { rerender } = render(await ProductListPageContent({ searchParams: {} }));
+    expect(screen.getByText("一覧と件数")).toBeVisible();
+
+    ProductListResults.mockReturnValue(
+      <UnfinishedList reading={Promise.withResolvers<ReactNode>().promise} />,
+    );
+    const next = await ProductListPageContent({ searchParams: { keyword: "鞄" } });
+    await act(async () => startTransition(() => rerender(next)));
+
+    expect(screen.queryByText("一覧と件数")).not.toBeInTheDocument();
   });
 
   it("URL の条件を契約に照らして取得条件へ渡す", async () => {
@@ -122,7 +155,7 @@ describe("ProductListPageContent", () => {
   });
 
   it("契約を外れた条件では取得へ進まない", async () => {
-    render(await ProductListPageContent({ searchParams: { categoryCodes: "not-a-uuid" } }));
+    render(await ProductListPageContent({ searchParams: { categoryCodes: "オーディオ" } }));
 
     expect(ProductListResults).not.toHaveBeenCalled();
     expect(screen.queryByRole("searchbox", { name: "商品名・説明で探す" })).not.toBeInTheDocument();
