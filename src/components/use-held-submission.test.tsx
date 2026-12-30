@@ -396,6 +396,18 @@ describe("useHeldSubmission", () => {
     expect(result.current.isUnverifiable).toBe(true);
   });
 
+  it("控えの無い画面でも、送る相手が替わったら、欄を空にする合図を出したままにする", async () => {
+    const { show, tab } = openTab();
+    const { rerender, result } = show();
+    expect(result.current.fill).toBeNull();
+
+    tab.target = "two";
+    rerender();
+    await act(async () => undefined);
+
+    expect(result.current.fill).toEqual({ content: null });
+  });
+
   // ----- 欄をブラウザーの復元から外すとき -----
   it("戻した中身を持つあいだは、打っても、ブラウザーの復元を止めたままにする", async () => {
     const { result } = await showRestored();

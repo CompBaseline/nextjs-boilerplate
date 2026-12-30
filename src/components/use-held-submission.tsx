@@ -135,7 +135,9 @@ export function useHeldSubmission<T, TField extends string = string>({
   deliver,
 }: HeldSubmissionOptions<T, TField>): HeldSubmission<T, TField> {
   const { ports, pair, subscribeSwept } = useOutside();
-  const [view, setView] = useState<HeldView<T, TField>>(() => blankView(null));
+  const [view, setView] = useState<HeldView<T, TField>>(blankView);
+  /** 送る相手が替わったら入れる、空の中身。null に戻すと、前の相手へ打った文が、新しい相手の欄に出る。 */
+  const [emptied, setEmptied] = useState<HeldFill | null>(null);
   const desk = useMemo(
     () =>
       createHeldDesk<T, TField>({
@@ -153,7 +155,8 @@ export function useHeldSubmission<T, TField extends string = string>({
 
   if (seenDesk !== desk) {
     setSeenDesk(desk);
-    setView(blankView({ content: null }));
+    setView(blankView());
+    setEmptied({ content: null });
   }
 
   useLayoutEffect(() => {
@@ -178,7 +181,8 @@ export function useHeldSubmission<T, TField extends string = string>({
 
   useEffect(() => subscribeSwept((key) => void desk.sweep(key)), [desk, subscribeSwept]);
 
-  const { phase, revision, outcomeOpen, state, fill, earlierCompletions } = view;
+  const { phase, revision, outcomeOpen, state, earlierCompletions } = view;
+  const fill = view.fill ?? emptied;
   const formProps = useStoppedRestoring(
     phase === "sending" || phase === "restored" || (fill !== null && fill.content !== null),
   );
@@ -273,16 +277,15 @@ function useStoppedRestoring(holdsContent: boolean): HeldFormProps {
  *
  * @typeParam T - 成立したときに返る値
  * @typeParam TField - 誤りを返せる項目の名前
- * @param fill - 欄に入れる中身
  * @returns 画面の様子
  */
-function blankView<T, TField extends string>(fill: HeldFill | null): HeldView<T, TField> {
+function blankView<T, TField extends string>(): HeldView<T, TField> {
   return {
     phase: "resting",
     revision: 0,
     outcomeOpen: false,
     state: idleActionState(),
-    fill,
+    fill: null,
     earlierCompletions: 0,
   };
 }
