@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
+
 /** {@link MermaidDiagram} が受け取る props です。 */
 export type MermaidDiagramProps = {
   /** mermaid のコードフェンスの原文。 */
@@ -73,10 +75,13 @@ function Drawing({ source }: MermaidDiagramProps) {
   }, [id, source]);
 
   return (
-    <div
-      className="relative my-4 overflow-x-auto"
+    <ScrollArea
+      aria-label="Diagram"
+      className="relative my-4 overscroll-auto"
       data-slot="mermaid-diagram"
       data-state={rendered ? "rendered" : "source"}
+      orientation="horizontal"
+      role="group"
     >
       {rendered ? null : (
         <div className="whitespace-pre-wrap font-mono text-muted-foreground text-xs">{source}</div>
@@ -89,6 +94,6 @@ function Drawing({ source }: MermaidDiagramProps) {
         }
         ref={figure}
       />
-    </div>
+    </ScrollArea>
   );
 }
