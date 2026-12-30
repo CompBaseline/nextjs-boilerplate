@@ -118,6 +118,18 @@ describe("AddToCartFailures", () => {
     expect(screen.queryByText(EARPHONE_FAILED)).not.toBeInTheDocument();
   });
 
+  it("行の中に出した失敗は、隠れて戻っても、行の中にだけ出し続ける", async () => {
+    const { rerender } = render(<List place="a" />);
+
+    const answer = await addAndHold(EARPHONE);
+    await answer(FAILED);
+    rerender(<List isHidden place="a" />);
+    rerender(<List place="a" />);
+
+    expect(rowOf(EARPHONE).getByText(IN_ROW_FAILED)).toBeVisible();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
   // ----- 行が無くなった後に届いたとき -----
   it("条件を変えた後に届いた失敗は商品名を添えて一覧の上に出し、もう一度変えると下げる", async () => {
     const { rerender } = render(<List place="a" />);
@@ -198,6 +210,22 @@ describe("AddToCartFailures", () => {
     expect(first).toHaveTextContent(EARPHONE_FAILED);
     expect(second).toHaveTextContent(CABLE_FAILED);
     expect(rest).toEqual([]);
+  });
+
+  it("隠れていた行が失敗を抱えて戻っても、行の無い別の商品の失敗は一覧の上に残す", async () => {
+    const { rerender } = render(<List place="a" />);
+
+    const answerEarphone = await addAndHold(EARPHONE);
+    rerender(<List place="b" />);
+    await answerEarphone(FAILED);
+    const answerCable = await addAndHold(CABLE);
+    rerender(<List isHidden place="b" />);
+    await answerCable(FAILED);
+    rerender(<List place="b" />);
+
+    expect(screen.getByText(EARPHONE_FAILED)).toBeVisible();
+    expect(rowOf(CABLE).getByText(IN_ROW_FAILED)).toBeVisible();
+    expect(screen.queryByText(CABLE_FAILED)).not.toBeInTheDocument();
   });
 
   it("同じ商品を入れ直して追加できたら、その商品の失敗だけを下げる", async () => {
