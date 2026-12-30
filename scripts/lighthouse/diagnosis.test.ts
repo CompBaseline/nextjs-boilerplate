@@ -1,10 +1,13 @@
+import defaultConfig from "lighthouse/core/config/default-config.js";
 import { describe, expect, it } from "vitest";
 
 import {
+  DIAGNOSIS_AUDITS,
   type Diagnosis,
   estimateShift,
   formatDiagnosis,
   readDiagnosis,
+  runFilesOf,
   type ShiftedElement,
 } from "./diagnosis";
 
@@ -22,6 +25,50 @@ type Audits = NonNullable<Parameters<typeof readDiagnosis>[1]["audits"]>;
 function lhrOf(audits: Audits): Parameters<typeof readDiagnosis>[1] {
   return { audits, configSettings: { screenEmulation: { height: VIEWPORT_HEIGHT } } };
 }
+
+/** 実測の時刻だけを持つ LHR。 */
+function paintedLhr(fcpMs: number, lcpMs: number) {
+  return lhrOf({
+    metrics: {
+      details: {
+        items: [
+          { observedFirstContentfulPaint: fcpMs, observedLargestContentfulPaint: lcpMs },
+          { lcpInvalidated: false },
+        ],
+      },
+    },
+  });
+}
+
+describe("DIAGNOSIS_AUDITS", () => {
+  it("どれも、入っている Lighthouse が性能の計測で動かす audit である", () => {
+    const performance = defaultConfig.categories?.["performance"];
+
+    expect(performance?.auditRefs.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([...DIAGNOSIS_AUDITS]),
+    );
+  });
+});
+
+describe("runFilesOf", () => {
+  it("試行の番号の順に並べる", () => {
+    const names = ["home-10.json", "home-2.json", "home-1.json"];
+
+    expect(runFilesOf(names, "home")).toEqual(["home-1.json", "home-2.json", "home-10.json"]);
+  });
+
+  it("名前の前か後ろが同じだけの画面と、試行でないファイルは選ばない", () => {
+    const names = [
+      "home-1.json",
+      "home-edit-1.json",
+      "admin-home-1.json",
+      "home.json",
+      "home-1.txt",
+    ];
+
+    expect(runFilesOf(names, "home")).toEqual(["home-1.json"]);
+  });
+});
 
 describe("estimateShift", () => {
   // ----- 正常系 -----
@@ -85,17 +132,20 @@ describe("readDiagnosis", () => {
     expect(diagnosis.bootup).toEqual([{ url: "/a.js", total: 284, scripting: 254 }]);
   });
 
-  it("最大の描画になった要素を拾う", () => {
-    const diagnosis = readDiagnosis(
-      "reports",
-      lhrOf({
-        "largest-contentful-paint-element": {
-          details: { items: [{ items: [{ node: { selector: "h1" } }] }] },
-        },
-      }),
-    );
+  it("渡した試行の順に、実測の描画を拾う", () => {
+    const first = paintedLhr(180, 180);
+    const diagnosis = readDiagnosis("reports", first, [first, paintedLhr(200, 480)]);
 
-    expect(diagnosis.largestPaintElement).toBe("h1");
+    expect(diagnosis.paints).toEqual([
+      { fcpMs: 180, lcpMs: 180, element: null },
+      { fcpMs: 200, lcpMs: 480, element: null },
+    ]);
+  });
+
+  it("ほかの試行を渡さなければ、その 1 回の実測だけを拾う", () => {
+    expect(readDiagnosis("reports", paintedLhr(180, 480)).paints).toEqual([
+      { fcpMs: 180, lcpMs: 480, element: null },
+    ]);
   });
 
   // ----- 異常系 -----
@@ -104,7 +154,7 @@ describe("readDiagnosis", () => {
 
     expect(diagnosis.shifted).toEqual([]);
     expect(diagnosis.bootup).toEqual([]);
-    expect(diagnosis.largestPaintElement).toBeUndefined();
+    expect(diagnosis.paints).toEqual([null]);
   });
 
   it("位置を持たない要素は拾わない", () => {
@@ -160,7 +210,7 @@ describe("formatDiagnosis", () => {
     viewportHeight: VIEWPORT_HEIGHT,
     shifted: [],
     bootup: [],
-    largestPaintElement: undefined,
+    paints: [],
   };
 
   // ----- 正常系 -----
@@ -193,12 +243,31 @@ describe("formatDiagnosis", () => {
     expect(text).not.toContain("/tiny.js");
   });
 
-  it("最大の描画を出す", () => {
-    expect(formatDiagnosis({ ...base, largestPaintElement: "h1" })).toContain("最大の描画: h1");
+  it("実測の描画を、試行ごとに出す", () => {
+    const text = formatDiagnosis({
+      ...base,
+      paints: [
+        { fcpMs: 180.4, lcpMs: 180.4, element: "h1" },
+        { fcpMs: 200, lcpMs: 479.6, element: "dl > dd" },
+      ],
+    });
+
+    expect(text).toContain("実測の描画（1 回目）: 最初 180 ms / 最大 180 ms / 対象 h1");
+    expect(text).toContain("実測の描画（2 回目）: 最初 200 ms / 最大 480 ms / 対象 dl > dd");
   });
 
   // ----- 異常系 -----
   it("動いた要素が無ければ、その旨を出す", () => {
     expect(formatDiagnosis(base)).toContain("画素は動いていません");
+  });
+
+  it("実測を読めなかった試行は、読めなかったと出す", () => {
+    const text = formatDiagnosis({
+      ...base,
+      paints: [null, { fcpMs: 180, lcpMs: 180, element: null }],
+    });
+
+    expect(text).toContain("実測の描画（1 回目）: 取れませんでした");
+    expect(text).toContain("最大 180 ms / 対象 取れませんでした");
   });
 });
