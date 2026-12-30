@@ -247,7 +247,7 @@ jobs:
     needs: vrt-shard
     # Not `always()`: reading a cancelled run as a failure is the condition's responsibility to
     # avoid (README.md, concurrency). A superseded run has no business leaving a red comment.
-    if: '!cancelled()'
+    if: "!cancelled()"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

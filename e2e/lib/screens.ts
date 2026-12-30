@@ -6,9 +6,7 @@
 // 一方で、URL は build の出力からは決まらない。動的区間へ何を入れるか、どの画面が URL では
 // 開けないかは宣言でしか表せないため、**route ごとの宣言を必須にする**。宣言の無い route が
 // 現れたら落ちるので、足した画面は必ずここへ現れる。
-import type { SessionRole } from "@/model/session";
-
-import { DEV_SESSION_PATH } from "./dev-session.js";
+import { DEV_SESSION_PATH, type ScreenSession } from "./dev-session.js";
 
 /**
  * build が書き出す、app の path と route の対応表。
@@ -44,7 +42,7 @@ export type Screen = {
   /** 実際に開く URL のパス。 */
   readonly path: string;
   /**
-   * 開く前に作る session の役割。
+   * 開く前に作る session。
    *
    * @remarks
    * 保護された経路は、session を持たずに開くとログインへ送られます。撮れるのはログイン画面で
@@ -53,7 +51,7 @@ export type Screen = {
    * 役割まで宣言するのは、認証だけでは足りない経路があるためです。役割が足りないまま開くと
    * 送り返され、やはり目的の画面は撮れません（`src/model/authz.ts`）。
    */
-  readonly signedIn?: SessionRole;
+  readonly signedIn?: ScreenSession;
   /**
    * 撮影から外す領域の CSS 選択子。
    *
@@ -69,12 +67,13 @@ export type Screen = {
    * 撮る前に現れているべき要素の CSS 選択子。
    *
    * @remarks
-   * **最初の一式から外した島（`next/dynamic`）を持つ画面にだけ与えます。** その島は枠だけを置いて
+   * **最初の一式から外した島（`next/dynamic`）を持つ画面と、同じ URL で別の面が出うる画面にだけ与えます。** 島は枠だけを置いて
    * 後から描かれるので、届く前に撮ると枠のまま写ります。枠は連続して撮っても同じなので、
    * **Playwright の「同じ絵が 2 回続いたら撮る」判定を素通りします** —— 撮る側が待つ相手を
    * 知っていなければ、届いた日と届かなかった日の絵が交互に基準へ入ります。
    *
    * 指すのは島が描き終えた印です。枠（`loading`）ではなく、中身にしか現れない要素を選びます。
+   * 同じ URL で別の面が出うる画面では、目当ての面にしか無い要素を選びます。
    */
   readonly settled?: string;
 };
@@ -85,7 +84,7 @@ export type ScreenDeclaration =
       readonly route: string;
       readonly name: string;
       readonly path: string;
-      readonly signedIn?: SessionRole;
+      readonly signedIn?: ScreenSession;
       /** 撮影から外す領域の CSS 選択子（{@link Screen.mask}）。 */
       readonly mask?: readonly string[];
       /** 撮る前に現れているべき要素の CSS 選択子（{@link Screen.settled}）。 */
@@ -138,11 +137,10 @@ export const SCREENS: readonly ScreenDeclaration[] = [
   { route: "/mypage/coupons", name: "coupons", path: "/mypage/coupons", signedIn: "user" },
   {
     route: "/onboarding",
-    skip:
-      "開く手段が無い。認証は済んでいるが利用者の記録がまだ無い主体だけが入れる画面で、" +
-      "契約から生成したモックは `/v1/users/me` に必ず応えるため、その状態を作れない。" +
-      "登録済みの主体で開くと戻り先へ送り返される。撤去条件は、モックが未登録の主体を" +
-      "表せるようになったとき",
+    name: "onboarding",
+    path: "/onboarding",
+    signedIn: "unregistered",
+    settled: '[data-slot="wizard-form"] input[autocomplete="family-name"]',
   },
   { route: "/about", name: "about", path: "/about" },
   { route: "/privacy", name: "privacy", path: "/privacy" },

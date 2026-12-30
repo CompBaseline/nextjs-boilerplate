@@ -1,5 +1,11 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+// 既定は、後ろに `text-*` があると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に置いた
+// 行の高さを保つので、CSS の側に合わせて残す。
+const mergeClassNames = extendTailwindMerge({
+  override: { conflictingClassGroups: { "font-size": [] } },
+});
 
 /**
  * 条件付き class 名を連結し、Tailwind の競合する utility を最後の指定へ正規化する。
@@ -17,5 +23,5 @@ import { twMerge } from "tailwind-merge";
  * @returns 競合を解いた class 名
  */
 export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
+  return mergeClassNames(clsx(inputs));
 }
