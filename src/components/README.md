@@ -4,6 +4,7 @@ forbidden: [fetch, config, capabilities, stores, business-state]
 coverage-exclusions:
   - "src/components/icon.ts"
   - "src/components/recorded-submission.fixture.ts"
+  - "src/components/held-ports.fixture.tsx"
 test-requirement: component
 ---
 
