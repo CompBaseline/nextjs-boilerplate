@@ -831,26 +831,38 @@ describe("getShippedPurchases", () => {
     expect(query.get("statusCodes")).toBe("8");
     expect(query.get("includeOtherUsers")).toBe("true");
     expect(query.get("first")).toBe("50");
+    expect(query.has("after")).toBe(false);
+  });
+
+  it("続きは、前のページの鍵を添えて求める", async () => {
+    const requests = serveJson(PURCHASES_URL, wirePage);
+
+    await getShippedPurchases(50, "cursor-1");
+
+    expect(new URL(requests[0]?.url ?? "").searchParams.get("after")).toBe("cursor-1");
   });
 
   it("契約の 1 件を表示用の項目へ写す", async () => {
     serveJson(PURCHASES_URL, wirePage);
 
-    await expect(getShippedPurchases(50)).resolves.toEqual([
-      {
-        code: wireItem.code,
-        totalAmount: 123_456,
-        statusCode: 8,
-        statusName: "発送済み",
-        orderedAt: new Date("2026-08-07T00:00:00.000Z"),
-      },
-    ]);
+    await expect(getShippedPurchases(50)).resolves.toEqual({
+      items: [
+        {
+          code: wireItem.code,
+          totalAmount: 123_456,
+          statusCode: 8,
+          statusName: "発送済み",
+          orderedAt: new Date("2026-08-07T00:00:00.000Z"),
+        },
+      ],
+      nextCursor: "next",
+    });
   });
 
   it("配達を待っている注文が無いとき空の並びを返す", async () => {
     serveJson(PURCHASES_URL, { items: [], nextCursor: null, hasNext: false });
 
-    await expect(getShippedPurchases(50)).resolves.toEqual([]);
+    await expect(getShippedPurchases(50)).resolves.toEqual({ items: [], nextCursor: null });
   });
 
   // ----- 異常系 -----

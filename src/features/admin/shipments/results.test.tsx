@@ -24,7 +24,7 @@ const deliverAction = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   getShippablePurchases.mockResolvedValue(DISPATCH_GROUPS);
-  getShippedPurchases.mockResolvedValue(SHIPPED_PURCHASES);
+  getShippedPurchases.mockResolvedValue({ items: SHIPPED_PURCHASES, nextCursor: null });
 });
 
 describe("ShipmentQueueResults", () => {
@@ -44,6 +44,47 @@ describe("ShipmentQueueResults", () => {
     render(await ShipmentQueueResults({ shipAction, deliverAction }));
 
     expect(screen.getByText(SHIPPED_PURCHASES[0]?.code ?? "")).toBeVisible();
+  });
+
+  it("続きが無くなるまで読み、注文を古い順に並べる", async () => {
+    const [older, newer] = SHIPPED_PURCHASES;
+    getShippedPurchases.mockResolvedValueOnce({ items: [newer], nextCursor: "cursor-1" });
+    getShippedPurchases.mockResolvedValueOnce({ items: [older], nextCursor: null });
+
+    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+
+    expect(getShippedPurchases.mock.calls).toEqual([[200], [200, "cursor-1"]]);
+    expect(
+      screen.getAllByText(/^0195f0c2-0000-7000-9000-00000000001/).map((code) => code.textContent),
+    ).toEqual([older?.code, newer?.code]);
+    expect(screen.queryByText(/これより古い注文は/)).not.toBeInTheDocument();
+  });
+
+  it("10 回読んでも続きがあれば、そこで止め、欠けた注文があることを伝える", async () => {
+    getShippedPurchases.mockImplementation(async (_first: number, after = "0") => ({
+      items: [{ ...SHIPPED_PURCHASES[0], code: `order-${after}` }],
+      nextCursor: String(Number(after) + 1),
+    }));
+
+    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+
+    expect(getShippedPurchases).toHaveBeenCalledTimes(10);
+    expect(screen.getByText(/新しい 10 件だけを古い順に並べています/)).toBeVisible();
+    expect(screen.getAllByText(/^order-/).map((code) => code.textContent)).toEqual(
+      [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((index) => `order-${index}`),
+    );
+  });
+
+  it("10 回目で読み終えたら、欠けた注文があるとは言わない", async () => {
+    getShippedPurchases.mockImplementation(async (_first: number, after = "0") => ({
+      items: [{ ...SHIPPED_PURCHASES[0], code: `order-${after}` }],
+      nextCursor: after === "9" ? null : String(Number(after) + 1),
+    }));
+
+    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+
+    expect(screen.getAllByText(/^order-/)).toHaveLength(10);
+    expect(screen.queryByText(/これより古い注文は/)).not.toBeInTheDocument();
   });
 
   it("2 つの取得をどちらも行う", async () => {

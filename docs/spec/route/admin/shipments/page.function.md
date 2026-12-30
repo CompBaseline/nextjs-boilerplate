@@ -42,8 +42,12 @@ with the admin role can specify it; otherwise the contract returns 403.
 **There is no axis to group by.** The contract's delivery confirmation is per purchase, and whether something arrived also differs
 per order. No shipment groups like those for dispatch are built.
 
-**No pagination.** Adding it would need an incremental fetch endpoint ([0039](../../../../adr/0039-pagination-fetch-boundary.md)).
-When the limit is reached, the rest appear as confirmations proceed.
+**Every shipped order is read, and the oldest comes first.** The contract returns the newest first, 200 at a time at most, so the
+screen follows the cursor to the end and reverses the order. An order that has waited longest is the one most likely to need
+attention.
+
+**Reading stops at 2,000 orders.** The orders left out are the oldest ones, because the contract returns the newest first. The
+screen then says that not every order is shown.
 
 ## Dispatch
 

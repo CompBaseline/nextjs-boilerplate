@@ -33,7 +33,7 @@ operationIds used.
 | operationId | Purpose | Caller |
 | --- | --- | --- |
 | `GetPurchasesShippable` | Groups awaiting shipment | feature |
-| `GetPurchases` | Shipped orders awaiting delivery confirmation | feature |
+| `GetPurchases` | Shipped orders awaiting delivery confirmation, read to the end up to a limit | feature |
 | `PatchPurchasesShip` | Shipping. Called once per purchase even when a group is shipped together | An app-layer Action |
 | `PatchPurchasesDeliver` | Confirming delivery | An app-layer Action |
 
@@ -100,9 +100,9 @@ through up to then never happened.
 
 - **Delivery confirmations are not bulked.** Whether something arrived differs per order, so a shape that
   confirms in bulk creates a path to marking unchecked items as confirmed
-- **No reordering.** How groups are divided, the order within a group and the order between groups are all
+- **Groups are not reordered.** How groups are divided, the order within a group and the order between groups are all
   decided by the contract. If the screen reordered them, the screen's judgment would overlay the contract's
-  judgment of "the unit that may be shipped together"
+  judgment of "the unit that may be shipped together". Shipped orders are listed oldest first
 - **The bulk operation just lines the orders up in the same submission.** The contract ships one purchase at a
   time and has no endpoint for bulk instructions. Expressing the bulk unit as a different submission shape
   would give the receiving side two forms to handle

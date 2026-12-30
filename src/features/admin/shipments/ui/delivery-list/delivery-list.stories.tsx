@@ -66,6 +66,11 @@ type Story = StoryObj<typeof meta>;
 /** 確認を待っている注文が並んだ状態。操作は注文ごとに付く。 */
 export const Default: Story = {};
 
+/** 読む上限に達し、古い側の注文が欠けている状態。何件並べているかを一覧の上で伝える。 */
+export const Partial: Story = {
+  args: { partial: true },
+};
+
 /** 確認を待っている注文が無い状態。カードの枠は残したまま、無いことだけを伝える。 */
 export const Empty: Story = {
   args: { purchases: [] },

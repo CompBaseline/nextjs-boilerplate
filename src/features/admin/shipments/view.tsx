@@ -11,6 +11,12 @@ export type ShipmentQueueViewProps = {
   groups: readonly PurchaseDispatchGroup[];
   /** 発送済みで、まだ配達済みになっていない注文。 */
   shipped: readonly PurchaseHistoryEntry[];
+  /**
+   * 古い側に、読み切れずに欠けた注文があるか。
+   *
+   * @defaultValue false
+   */
+  shippedPartial?: boolean;
   /** 発送の送信先。 */
   shipAction: ShipmentAction;
   /** 配達の確認の送信先。 */
@@ -29,12 +35,18 @@ export type ShipmentQueueViewProps = {
  * **どちらも空のときだけ「何もない」と言います。** 片方だけが空なのは仕事が片付いた状態で、
  * 画面から何も無くなるわけではありません。
  *
- * 契約が決めた並びをそのまま出します。並べ直さない理由は
+ * 便も注文も、受け取った並びのまま出します。便を並べ直さない理由は
  * [機能要件](../../../../docs/spec/route/admin/shipments/page.function.md#fetching)。
  */
 export const ShipmentQueueView = withScreenSpan(
   "features/admin/shipments/view",
-  ({ groups, shipped, shipAction, deliverAction }: ShipmentQueueViewProps) => {
+  ({
+    groups,
+    shipped,
+    shippedPartial = false,
+    shipAction,
+    deliverAction,
+  }: ShipmentQueueViewProps) => {
     if (groups.length === 0 && shipped.length === 0) {
       return <ShipmentQueueEmpty />;
     }
@@ -44,7 +56,11 @@ export const ShipmentQueueView = withScreenSpan(
         {groups.map((group) => (
           <DispatchGroupCard group={group} key={group.userId} shipAction={shipAction} />
         ))}
-        <DeliveryListCard deliverAction={deliverAction} purchases={shipped} />
+        <DeliveryListCard
+          deliverAction={deliverAction}
+          partial={shippedPartial}
+          purchases={shipped}
+        />
       </div>
     );
   },

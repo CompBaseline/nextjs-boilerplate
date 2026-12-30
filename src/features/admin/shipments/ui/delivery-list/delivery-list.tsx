@@ -16,6 +16,7 @@ import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
+import { formatNumber } from "@/model/number";
 import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { submissionFailureTitle } from "@/model/submission-title";
@@ -27,6 +28,12 @@ import { usePurchaseSubmission } from "../../use-purchase-submission";
 export type DeliveryListCardProps = {
   /** 発送済みで、まだ配達済みになっていない注文。 */
   purchases: readonly PurchaseHistoryEntry[];
+  /**
+   * 古い側に、並べ切れずに欠けた注文があるか。
+   *
+   * @defaultValue false
+   */
+  partial?: boolean;
   /** 配達の確認の送信先。 */
   deliverAction: DeliveryAction;
 };
@@ -67,7 +74,11 @@ function DeliverSubmit() {
  * 何をどう見せるかは
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
-export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardProps) {
+export function DeliveryListCard({
+  purchases,
+  partial = false,
+  deliverAction,
+}: DeliveryListCardProps) {
   const viewer = useViewerValue();
   const [state, dispatch, pending] = useActionState<DeliveryState, FormData>(
     deliverAction,
@@ -83,6 +94,12 @@ export function DeliveryListCard({ purchases, deliverAction }: DeliveryListCardP
         <CardTitle className="text-base">発送済み</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {partial ? (
+          <p className="text-muted-foreground text-sm">
+            発送済みの注文が多いため、新しい {formatNumber(purchases.length)}{" "}
+            件だけを古い順に並べています。これより古い注文は、ここに出ていません。
+          </p>
+        ) : null}
         {purchases.length === 0 ? (
           <p className="text-muted-foreground text-sm">配達の確認を待っている注文はありません。</p>
         ) : (
