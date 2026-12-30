@@ -85,16 +85,15 @@ function entriesOf(response: unknown): readonly MasterEntry[] {
  * @throws {Error} entries が空のとき
  */
 function pick<T>(entries: readonly T[], current: unknown, shift = 0): T {
-  const [first] = entries;
+  const key = typeof current === "string" ? current : "";
+  const offset = [...key].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  const chosen = entries[(offset + shift) % entries.length];
 
-  if (first === undefined) {
+  if (chosen === undefined) {
     throw new Error("マスタの一覧が空です");
   }
 
-  const key = typeof current === "string" ? current : "";
-  const offset = [...key].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-
-  return entries[(offset + shift) % entries.length] ?? first;
+  return chosen;
 }
 
 /**
@@ -320,33 +319,32 @@ const CART_UNIT_PRICE_MINOR = 1_999;
  * 小計は買える明細の単価と数量から決まります。明細と別に引くと、明細を足しても小計が合いません。
  *
  * @param response - カートの応答
- * @returns 明細と小計を揃えた応答
+ * @returns 明細と小計を揃えた応答。事情の組の数を超える明細は落とす
  * @throws {TypeError} 応答や明細が読めないとき
- * @throws {Error} 明細の事情の組が無いとき
  */
-function alignCart(response: unknown): unknown {
+function alignCart(
+  response: unknown,
+): Record<string, unknown> & { readonly subtotalAmount: number } {
   const record = recordOf(response, "カート");
-  const lines = arrayOf(record, "items", "カート")
-    .slice(0, CART_LINE_PATTERNS.length)
-    .map((item, index) => {
-      const line = recordOf(item, "カートの明細");
-      const pattern = CART_LINE_PATTERNS[index];
+  const lines = arrayOf(record, "items", "カート").flatMap((item, index) => {
+    const pattern = CART_LINE_PATTERNS[index];
 
-      if (pattern === undefined) {
-        throw new Error("明細の事情の組がありません");
-      }
+    if (pattern === undefined) return [];
 
-      const quantity = typeof line["quantity"] === "number" ? (line["quantity"] % 3) + 1 : 1;
+    const line = recordOf(item, "カートの明細");
+    const quantity = typeof line["quantity"] === "number" ? (line["quantity"] % 3) + 1 : 1;
 
-      return {
+    return [
+      {
         ...line,
         productName: pick(PRODUCT_CATALOGUE, line["productId"], index).name,
         quantity,
         unitPrice: CART_UNIT_PRICE,
         issues: pattern.issues,
         availableQuantity: pattern.availableQuantity,
-      };
-    });
+      },
+    ];
+  });
 
   return {
     ...record,
@@ -387,39 +385,28 @@ const CART_COUPON_EXPIRIES = [
  * @param response - 使えるクーポンの応答
  * @param draw - 参照先の口の応答を引く関数
  * @returns 値引きの立つ組だけへ揃えた応答
- * @throws {TypeError} 応答・小計が読めないとき
- * @throws {Error} 値引きの立つ組が無いとき
+ * @throws {TypeError} 応答や行が読めないとき
  */
 function alignCartCoupons(response: unknown, draw: DrawFromEndpoint): unknown {
   const record = recordOf(response, "使えるクーポン");
-  const subtotal = recordOf(alignCart(draw("getGetCartsMeResponseMock", CART_PATH)), "カート")[
-    "subtotalAmount"
-  ];
-
-  if (typeof subtotal !== "number") {
-    throw new TypeError("カートの応答が小計を持ちません");
-  }
+  const { subtotalAmount } = alignCart(draw("getGetCartsMeResponseMock", CART_PATH));
 
   const patterns = COUPON_PATTERNS.filter((pattern) => pattern.discount !== null);
   const categories = entriesOf(draw("getGetProductCategoriesResponseMock", CATEGORIES_PATH));
 
   return {
     ...record,
-    coupons: arrayOf(record, "coupons", "使えるクーポン")
-      .slice(0, patterns.length)
-      .map((entry, index) => {
-        const pattern = patterns[index];
-        const candidate = recordOf(entry, "使えるクーポンの行");
-        const coupon = recordOf(candidate["coupon"], "クーポン");
+    coupons: arrayOf(record, "coupons", "使えるクーポン").flatMap((entry, index) => {
+      const pattern = patterns[index];
 
-        if (pattern === undefined) {
-          throw new Error("値引きの立つ組がありません");
-        }
+      if (pattern === undefined) return [];
 
-        const targetId =
-          pattern.scopeKind === "category" ? pick(categories, coupon["id"]).id : null;
+      const candidate = recordOf(entry, "使えるクーポンの行");
+      const coupon = recordOf(candidate["coupon"], "クーポン");
+      const targetId = pattern.scopeKind === "category" ? pick(categories, coupon["id"]).id : null;
 
-        return {
+      return [
+        {
           ...candidate,
           coupon: {
             ...coupon,
@@ -430,9 +417,10 @@ function alignCartCoupons(response: unknown, draw: DrawFromEndpoint): unknown {
             usableFrom: null,
             minPurchaseAmount: null,
           },
-          discountAmount: pattern.discountOf(subtotal),
-        };
-      }),
+          discountAmount: pattern.discountOf(subtotalAmount),
+        },
+      ];
+    }),
   };
 }
 

@@ -259,6 +259,16 @@ describe("REFERENCE_PATCHES", () => {
     expect(patched.details[0]?.quantity).toBe(2);
   });
 
+  it("商品名を持たない明細には商品名を足さない", () => {
+    const details = [{ productId: "p1", quantity: 2 }];
+    const patched = patchOf("getGetPurchasesDetailResponseMock")(
+      { ...purchase("c1"), details },
+      draw,
+    ) as { details: unknown };
+
+    expect(patched.details).toStrictEqual(details);
+  });
+
   it("値引き額と適用したクーポンを、値引きが立つときだけクーポンが入る組へ揃える", () => {
     const codes = Array.from({ length: 12 }, (_, index) => `c${index}`);
     const patched = codes.map(
@@ -431,6 +441,17 @@ describe("REFERENCE_PATCHES", () => {
       expect(line.unitPrice).toBe("19.99");
       expect(line.quantity).toBeGreaterThan(0);
     }
+  });
+
+  it("識別子も数量も持たない明細は、題材の商品 1 個として揃える", () => {
+    const patched = patchOf("getGetCartsMeResponseMock")({ items: [{}] }, draw) as {
+      items: readonly { productName: unknown; quantity: number }[];
+      subtotalAmount: number;
+    };
+
+    expect(patched.items).toHaveLength(1);
+    expect(patched.items[0]).toMatchObject({ productName: expect.any(String), quantity: 1 });
+    expect(patched.subtotalAmount).toBe(1_999);
   });
 
   it("カートの小計を、買える明細の単価と数量から組む", () => {
