@@ -2,11 +2,11 @@ import "server-only";
 
 import { isAdmin } from "@/model/authz";
 import type { HeldSeat } from "@/model/held-submission/held-form";
+import { toHeldKey } from "@/model/held-submission/held-key";
 import {
   createHeldValue,
   type HeldContent,
   type HeldValue,
-  toHeldKey,
 } from "@/model/held-submission/held-value";
 import { type HeldOperationRule, heldOperationRule } from "@/model/held-submission/operations";
 
