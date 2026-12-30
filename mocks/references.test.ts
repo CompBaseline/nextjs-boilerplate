@@ -112,8 +112,6 @@ function exchange(query: Readonly<Record<string, string>>) {
   );
 }
 
-const CATEGORY_NAMES = CATEGORIES.map((category) => category.name);
-
 /** 契約から生成した候補 1 件のうち、揃える項目だけを持つ形。 */
 function candidate(id: string) {
   return {
@@ -162,12 +160,11 @@ describe("REFERENCE_PATCHES", () => {
   it("商品名と分類を噛み合う組にする", () => {
     const patched = patchOf("getGetProductsDetailResponseMock")(product("p1"), draw) as {
       name: string;
-      category: { name: string };
+      category: unknown;
     };
 
-    // 名前は題材から採るので、生成器が入れた値は残らない。
-    expect(patched.name).not.toBe("生成された商品名");
-    expect(CATEGORY_NAMES).toContain(patched.category.name);
+    expect(patched.name).toBe("ドリップコーヒー 中煎り 200g");
+    expect(patched.category).toEqual({ id: "category-2", name: "食品" });
   });
 
   it("参照の項目以外はそのまま残す", () => {
@@ -191,12 +188,15 @@ describe("REFERENCE_PATCHES", () => {
     const patched = patchOf("getGetProductsResponseMock")(
       { products: [product("p1"), product("p2")], nextCursor: "next" },
       draw,
-    ) as { products: readonly { category: { id: string } }[]; nextCursor: string };
+    ) as {
+      products: readonly { id: string; category: { id: string } }[];
+      nextCursor: string;
+    };
 
-    for (const entry of patched.products) {
-      expect(CATEGORIES.map((category) => category.id)).toContain(entry.category.id);
-    }
-
+    expect(patched.products.map(({ id, category }) => [id, category.id])).toEqual([
+      ["p1", "category-2"],
+      ["p2", "category-5"],
+    ]);
     expect(patched.nextCursor).toBe("next");
   });
 
@@ -204,8 +204,9 @@ describe("REFERENCE_PATCHES", () => {
     const patched = patchOf("getGetProductsLowStockResponseMock")(
       { products: [product("p1"), product("p2")] },
       draw,
-    ) as { products: readonly { status: { id: string } }[] };
+    ) as { products: readonly { id: string; status: { id: string } }[] };
 
+    expect(patched.products.map((entry) => entry.id)).toEqual(["p1", "p2"]);
     for (const entry of patched.products) {
       expect(STATUSES.map((status) => status.id)).toContain(entry.status.id);
     }
@@ -238,6 +239,15 @@ describe("REFERENCE_PATCHES", () => {
     }
   });
 
+  it("状態の識別子が無い商品には、状態の先頭を選ぶ", () => {
+    const patched = patchOf("getGetProductsDetailResponseMock")(
+      { ...product("p1"), status: null },
+      draw,
+    ) as { status: unknown };
+
+    expect(patched.status).toEqual(STATUSES[0]);
+  });
+
   it("購入のステータスを、業務キーを持つ組へ揃える", () => {
     const patched = patchOf("getGetPurchasesDetailResponseMock")(purchase("c1"), draw) as {
       status: { code: number };
@@ -259,6 +269,15 @@ describe("REFERENCE_PATCHES", () => {
     expect(patched.details[0]?.quantity).toBe(2);
   });
 
+  it("商品名を持たない明細には商品名を足さない", () => {
+    const patched = patchOf("getGetPurchasesDetailResponseMock")(
+      { ...purchase("c1"), details: [{ productId: "p1", quantity: 2 }] },
+      draw,
+    ) as { details: unknown };
+
+    expect(patched.details).toStrictEqual([{ productId: "p1", quantity: 2 }]);
+  });
+
   it("値引き額と適用したクーポンを、値引きが立つときだけクーポンが入る組へ揃える", () => {
     const codes = Array.from({ length: 12 }, (_, index) => `c${index}`);
     const patched = codes.map(
@@ -276,9 +295,10 @@ describe("REFERENCE_PATCHES", () => {
 
     for (const entry of patched) {
       expect(entry.discountAmount > 0).toBe(entry.appliedCoupon !== null);
-      // 小計 $10.00 に対して、なし / 定額 $5.00 / 上限 $1.00 の 10% / 上限の無い 15% の切り捨て。
-      expect([0, 500, 100, 150]).toContain(entry.discountAmount);
     }
+
+    // 小計 $10.00 に対して、上限の無い 15% の切り捨て / なし / 定額 $5.00 / 上限 $1.00 の 10%。
+    expect(patched.slice(0, 4).map((entry) => entry.discountAmount)).toEqual([150, 0, 500, 100]);
 
     expect(new Set(patched.map((entry) => entry.appliedCoupon === null)).size).toBe(2);
   });
@@ -328,14 +348,28 @@ describe("REFERENCE_PATCHES", () => {
 
   it("購入一覧は行ごとにステータスと代表商品名を揃える", () => {
     const patched = patchOf("getGetPurchasesResponseMock")(
-      { items: [purchase("c1"), purchase("c2")], nextCursor: null },
+      {
+        items: [
+          { code: "c1", totalAmount: 1_200, status: { id: "s0" } },
+          { code: "c2", status: { id: "s1" } },
+        ],
+        nextCursor: null,
+      },
       draw,
-    ) as { items: readonly { status: { code: number }; firstItemName: string }[] };
+    );
 
-    for (const entry of patched.items) {
-      expect(PURCHASE_STATUSES.map((status) => status.code)).toContain(entry.status.code);
-      expect(entry.firstItemName.length).toBeGreaterThan(0);
-    }
+    expect(patched).toEqual({
+      items: [
+        {
+          code: "c1",
+          totalAmount: 1_200,
+          status: PURCHASE_STATUSES[1],
+          firstItemName: "ランニングシューズ 軽量クッション",
+        },
+        { code: "c2", status: PURCHASE_STATUSES[2], firstItemName: "文庫本カバー 帆布" },
+      ],
+      nextCursor: null,
+    });
   });
 
   it("ステータス別の内訳は同じステータスを 2 度出さない", () => {
@@ -431,6 +465,17 @@ describe("REFERENCE_PATCHES", () => {
       expect(line.unitPrice).toBe("19.99");
       expect(line.quantity).toBeGreaterThan(0);
     }
+  });
+
+  it("識別子も数量も持たない明細は、題材の商品 1 個として揃える", () => {
+    const patched = patchOf("getGetCartsMeResponseMock")({ items: [{}] }, draw) as {
+      items: readonly { productName: unknown; quantity: number }[];
+      subtotalAmount: number;
+    };
+
+    expect(patched.items).toHaveLength(1);
+    expect(patched.items[0]).toMatchObject({ productName: "ワイヤレスイヤホン", quantity: 1 });
+    expect(patched.subtotalAmount).toBe(1_999);
   });
 
   it("カートの小計を、買える明細の単価と数量から組む", () => {
@@ -556,15 +601,17 @@ describe("REFERENCE_PATCHES", () => {
     ).toThrow("分類マスタに");
   });
 
-  it("商品の応答が object でなければ落ちる", () => {
-    expect(() => patchOf("getGetProductsDetailResponseMock")(null, draw)).toThrow(
+  it.each([null, "商品", undefined])("商品の応答が object でなければ落ちる: %s", (response) => {
+    expect(() => patchOf("getGetProductsDetailResponseMock")(response, draw)).toThrow(
       "object ではありません",
     );
   });
 
-  it("参照の項目が契約から消えていれば落ちる", () => {
+  it.each(["category", "status"])("参照の項目 %s が契約から消えていれば落ちる", (key) => {
+    const entries = Object.entries(product("p1")).filter(([name]) => name !== key);
+
     expect(() =>
-      patchOf("getGetProductsDetailResponseMock")({ id: "p1", name: "商品" }, draw),
+      patchOf("getGetProductsDetailResponseMock")(Object.fromEntries(entries), draw),
     ).toThrow("分類または状態を持ちません");
   });
 

@@ -15,6 +15,7 @@ ignores:
   - "**/node_modules/**"
   - "**/.git/**"
   - ".claude/worktrees/**"
+  - "baseline/images/**"
   - "graphify-out/**"
   - "storybook-static/**"
   - "tmp/**"

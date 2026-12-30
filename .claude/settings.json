@@ -435,7 +435,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f \"$CLAUDE_PROJECT_DIR/scripts/command-guard/index.ts\" && node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/command-guard/index.ts\" --hook"
+            "command": "test ! -f \"$CLAUDE_PROJECT_DIR/scripts/command-guard/index.ts\" || node --no-warnings \"$CLAUDE_PROJECT_DIR/scripts/command-guard/index.ts\" --hook",
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }

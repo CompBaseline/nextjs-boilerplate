@@ -204,10 +204,10 @@ Why a clean cancel rather than a pause-and-resume: a local review commonly produ
 Collect the inputs needed to compose title and body. `<base>` is the base branch decided in Step 1.
 
 ```sh
-git log <base>..HEAD --pretty=format:'%h %s'                # commit titles
-git log <base>..HEAD --pretty=format:'%h%n%s%n%b%n---'      # commit titles + bodies
-git diff <base>...HEAD --shortstat                          # diff summary
-git diff <base>...HEAD --name-only                          # changed files
+git log origin/<base>..HEAD --pretty=format:'%h %s'                # commit titles
+git log origin/<base>..HEAD --pretty=format:'%h%n%s%n%b%n---'      # commit titles + bodies
+git diff origin/<base>...HEAD --shortstat                          # diff summary
+git diff origin/<base>...HEAD --name-only                          # changed files
 ```
 
 Read `.github/pull_request_template.md` and identify sections by `#` / `##` headers. The current template defines:
@@ -233,7 +233,7 @@ Fill each template section in Japanese:
 
 - **概要**: 1–3 sentences summarizing the PR's intent. Use commit messages as the primary source.
 - **変更内容**: Bullet list grouped by area (API / DB / 内部ロジック / テスト / ドキュメント など). Reference changed files and commit titles. Group meaningfully — do not paste a raw file list. A merge commit produced by Step 2 is not a change of this PR; do not list it.
-- **動作確認方法**: Concrete verification steps. Adapt to what actually changed: `pnpm dev` plus the screens to open for UI changes, `pnpm build` when the change can break the production build, and the CI checks that hold the verdict for the rest.
+- **動作確認方法**: Concrete verification steps. Adapt to what actually changed: `pnpm dev` plus the screens to open for UI changes, `APP_ENV=local APP_API_MODE=mock pnpm build` when the change can break the production build, and the CI checks that hold the verdict for the rest.
 
 Use `Refs #N` for an issue mentioned in the body. For a PR that fulfills its originating issue,
 establish completion from the issue's acceptance conditions and verification results. Use the exact
