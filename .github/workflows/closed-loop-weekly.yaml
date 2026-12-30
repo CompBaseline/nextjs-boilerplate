@@ -34,7 +34,7 @@ on:
         required: false
         type: string
       create_drafts:
-        description: 'Also propose and create integration issues for the current backlog.'
+        description: "Also propose and create integration issues for the current backlog."
         required: false
         default: false
         type: boolean
@@ -201,8 +201,8 @@ jobs:
         if: steps.candidates.outputs.found == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
-          CLAUDE_CODE_SAFE_MODE: '1'
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          CLAUDE_CODE_SAFE_MODE: "1"
         with:
           github_token: ${{ github.token }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_TOKEN }}
