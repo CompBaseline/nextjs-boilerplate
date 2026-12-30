@@ -135,7 +135,14 @@ describe("withShardOutcomes", () => {
     expect(body.startsWith(summary)).toBe(true);
     expect(body.length).toBeLessThanOrEqual(44_000);
     for (const shard of SHARDS) expect(body).toContain(`### 台 ${shard} —— 終了コード 1`);
-    expect(body.match(/^`{3,}/gm)).toHaveLength(SHARDS.length * 2);
+    expect(body.match(/おわり\n`{3,}$/gm)).toHaveLength(SHARDS.length);
+    expect(body.length).toBeGreaterThan(43_900);
+  });
+
+  it("枠に余裕が在れば、長い記録も全部載せる", () => {
+    const tail = `はじめ${"x".repeat(9_000)}おわり`;
+
+    expect(withShardOutcomes("集計", [ended(tail)], true)).toContain(`\n${tail}\n`);
   });
 
   it("記録を切るときは、終わりの側を残す", () => {
@@ -143,6 +150,12 @@ describe("withShardOutcomes", () => {
 
     expect(body).toContain("記録は 5003 文字あり、末尾の");
     expect(body).toContain("xおわり\n```");
+  });
+
+  it("枠が残っていなくても、台の終了コードは述べる", () => {
+    const body = withShardOutcomes("s".repeat(44_000), [ended("ログ")], true);
+
+    expect(body).toContain("### 台 3/4 —— 終了コード 1");
   });
 
   // ----- 異常系 -----

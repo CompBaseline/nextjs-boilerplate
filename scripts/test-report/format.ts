@@ -173,12 +173,12 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
  */
 export function tailBlock(tailLog: string, limit = BLOCK_BUDGET): readonly string[] {
   const plain = decolour(tailLog).trim();
-  if (plain.length <= limit) return codeBlock(plain);
+  if (plain.length <= limit) return codeBlock(plain, limit);
 
   return [
     `記録は ${plain.length} 文字あり、末尾の ${limit} 文字だけを載せています。`,
     "",
-    ...codeBlock(plain.slice(-limit)),
+    ...codeBlock(plain.slice(-limit), limit),
   ];
 }
 
@@ -376,7 +376,7 @@ export function summarise(raw: string): Summary | undefined {
  */
 const BODY_BUDGET = 40_000;
 
-/** 本文の上限のうち、載せきれない失敗の名前に使ってよい割合。 */
+/** 本文の上限のうち、載せきれない失敗の名前に残しておく割合。 */
 const NAMES_SHARE = 0.2;
 
 /** 失敗 1 件の、本文での 2 通りの書き方。 */
@@ -402,58 +402,97 @@ function toEntry({ file, name, message }: Failure): Entry {
   };
 }
 
+/** 一覧にした行が占める文字数。行ごとの改行を含む。 */
+const sizeOf = (rows: readonly string[]) => rows.reduce((sum, row) => sum + row.length + 1, 0);
+
 /**
- * 節として載せる失敗の件数を決める。
+ * 失敗の件数と、そのうち何件を節で載せたかを述べる。
  *
- * @remarks
- * 載せきれない分の名前にも場所が要るので、節と名前の合計で測ります。
- *
- * @param entries - 失敗の全件
- * @param budget - 節と名前に使える文字数
- * @returns 先頭から載せる件数。1 件は必ず載せる
+ * @param total - 走ったテストの総数
+ * @param failed - 失敗の総数
+ * @param shown - 節として載せた件数
+ * @returns 先頭の文
  */
-function countShown(entries: readonly Entry[], budget: number): number {
-  let shown = entries.length;
-  let sections = entries.reduce((sum, { section }) => sum + section.length + 1, 0);
-  let rows = 0;
+function describeCount(total: number, failed: number, shown: number): string {
+  const head = `全 ${total} 件中 **${failed} 件が失敗**しました。`;
 
-  for (const { section, row } of entries.slice(1).toReversed()) {
-    if (sections + Math.min(rows, budget * NAMES_SHARE) <= budget) break;
-    shown -= 1;
-    sections -= section.length + 1;
-    rows += row.length + 1;
-  }
-
-  return shown;
+  return shown === failed
+    ? `${head}以下がその全件です。`
+    : `${head}本文の長さの上限に達したため、**以下はそのうち ${shown} 件**です。` +
+        `残る ${failed - shown} 件は JSON レポート（artifact）に入っています。`;
 }
 
 /**
  * 節として載せきれなかった失敗の名前を並べる。
  *
  * @param entries - 載せきれなかった失敗
- * @param budget - 名前に使える文字数。名前の途中では切らず、入らない分は件数を書く
- * @returns 一覧の行。載せきれなかったものが無ければ空
+ * @param room - 名前の行に使える文字数。名前の途中では切らず、入らない分は件数を書く
+ * @returns 一覧の行
  */
-function listNames(entries: readonly Entry[], budget: number): readonly string[] {
-  if (entries.length === 0) return [];
-
+function listNames(entries: readonly Entry[], room: number): readonly string[] {
   const rows: string[] = [];
   let used = 0;
 
   for (const { row } of entries) {
     used += row.length + 1;
-    if (used > budget) break;
+    if (used > room) break;
     rows.push(row);
   }
 
   const rest = entries.length - rows.length;
 
+  return [...namesHeader(entries.length), ...rows, ...(rest === 0 ? [] : [restRow(rest)])];
+}
+
+/** 名前の一覧の書き出し。 */
+const namesHeader = (count: number) => [`載せきれなかった ${count} 件の名前:`, ""];
+
+/** 名前も載せきれなかった分の行。 */
+const restRow = (count: number) => `- ほか ${count} 件`;
+
+/**
+ * 失敗の一覧を、上限の内側で組む。
+ *
+ * @remarks
+ * 節の数は、名前の一覧の場所を残したまま収まる、いちばん多い数にします。最初の 1 件も収まらなければ、
+ * 名前の側へ回します。
+ *
+ * @param total - 走ったテストの総数
+ * @param entries - 失敗の全件
+ * @param budget - 本文の上限
+ * @returns 本文
+ */
+function describeFailures(total: number, entries: readonly Entry[], budget: number): string {
+  const failed = entries.length;
+  const sections = entries.map(({ section }) => section);
+  const whole = [describeCount(total, failed, failed), "", ...sections].join("\n").trimEnd();
+  if (whole.length <= budget) return whole;
+
+  const roomAfter = (count: number) =>
+    budget -
+    sizeOf([
+      describeCount(total, failed, count),
+      "",
+      ...sections.slice(0, count),
+      ...namesHeader(failed - count),
+      restRow(failed - count),
+    ]);
+
+  let shown = failed - 1;
+  let names = sizeOf(entries.slice(shown).map(({ row }) => row));
+
+  for (const { row } of entries.slice(0, -1).toReversed()) {
+    if (roomAfter(shown) >= Math.min(names, budget * NAMES_SHARE)) break;
+    shown -= 1;
+    names += row.length + 1;
+  }
+
   return [
-    `載せきれなかった ${entries.length} 件の名前:`,
+    describeCount(total, failed, shown),
     "",
-    ...rows,
-    ...(rest === 0 ? [] : [`- ほか ${rest} 件`]),
-  ];
+    ...sections.slice(0, shown),
+    ...listNames(entries.slice(shown), roomAfter(shown)),
+  ].join("\n");
 }
 
 /** 成功して、カバレッジの不足も無い実行。 */
@@ -509,23 +548,5 @@ export function formatReport(
     ].join("\n");
   }
 
-  const head = `全 ${total} 件中 **${failures.length} 件が失敗**しました。`;
-  const entries = failures.map(toEntry);
-  const room = budget - head.length;
-  const shown = countShown(entries, room);
-  const dropped = failures.length - shown;
-  const lead =
-    dropped === 0
-      ? `${head}以下がその全件です。`
-      : `${head}本文の長さの上限に達したため、**以下はそのうち ${shown} 件**です。` +
-        `残る ${dropped} 件は JSON レポート（artifact）に入っています。`;
-
-  return [
-    lead,
-    "",
-    ...entries.slice(0, shown).map(({ section }) => section),
-    ...listNames(entries.slice(shown), room * NAMES_SHARE),
-  ]
-    .join("\n")
-    .trimEnd();
+  return describeFailures(total, failures.map(toEntry), budget);
 }

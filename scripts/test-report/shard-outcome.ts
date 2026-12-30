@@ -23,8 +23,8 @@ const TAIL_MARKER = "--- tail ---";
 /** 台の節を足した後の全体の上限。PR コメントが 45,000 字で切られるので、その内側に置く。 */
 const WHOLE_BUDGET = 44_000;
 
-/** 記録を切ったときに付く注記の長さの見積もり。 */
-const NOTE_ROOM = 60;
+/** 記録が 1 文字増えたときに、囲みまで含めて増えうる文字数。囲みの記号が続くと、開きと閉じも伸びる。 */
+const GROWTH = 3;
 
 const EMPTY_TAIL = "(その台のログが空でした)";
 
@@ -93,10 +93,16 @@ function headingOf(outcome: ShardOutcome): string {
  * @returns 塊の行
  */
 function tailWithin(tail: string, room: number): readonly string[] {
-  const whole = tailBlock(tail, Math.max(1, room));
-  const over = whole.join("\n").length - room;
+  let limit = Math.max(1, Math.min(room, tail.length));
+  let block = tailBlock(tail, limit);
 
-  return over <= 0 ? whole : tailBlock(tail, Math.max(1, room - over - NOTE_ROOM));
+  while (limit > 1 && block.join("\n").length > room) {
+    const over = block.join("\n").length - room;
+    limit = Math.max(1, limit - Math.ceil(over / GROWTH));
+    block = tailBlock(tail, limit);
+  }
+
+  return block;
 }
 
 /**
