@@ -812,20 +812,23 @@ describe("createHeldDesk", () => {
 
     await desk.appear();
 
+    expect(reads).toBe(3);
     expect(unit.stored()).toBe("broken");
     expect(view().phase).toBe("unverifiable");
   });
 
-  it("描き直す前のボタンで確かめ直しても、開け直さず、確かめられないままにする", async () => {
+  it("描き直す前のボタンで確かめ直しても、開けず、送っていないという知らせを残す", async () => {
     const unit = openTab();
-    unit.putEarlier();
+    unit.tab.isWritable = false;
     const { desk, view, press } = unit.show();
-    await desk.appear();
+    await desk.send(CONTENT, 0, replying());
     const shown = view();
+    expect(shown).toMatchObject({ phase: "unverifiable", state: { status: "error" } });
+    unit.putEarlier();
 
     await desk.recheck(press() - 1);
 
-    expect(unit.open).toHaveBeenCalledTimes(1);
+    expect(unit.open).not.toHaveBeenCalled();
     expect(view()).toEqual(shown);
   });
 
