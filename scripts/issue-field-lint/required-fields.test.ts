@@ -6,6 +6,7 @@ import {
   IMPLEMENTATION_TASK_HEADING,
   IMPLEMENTATION_TASK_LABEL,
   type IssueBody,
+  isImplementationTask,
   missingRequiredFields,
   REQUIRED_HEADINGS,
 } from "./required-fields";
@@ -19,6 +20,20 @@ function issue(overrides: Partial<IssueBody> = {}): IssueBody {
     ...overrides,
   };
 }
+
+describe("isImplementationTask", () => {
+  // ----- 正常系 -----
+  it.each([
+    ["ラベルが付いている", issue({ body: "本文だけ" })],
+    ["雛形の見出しを持つ", issue({ labels: [], body: `### ${IMPLEMENTATION_TASK_HEADING}` })],
+  ])("%s issue は実装タスクである", (_, task) => {
+    expect(isImplementationTask(task)).toBe(true);
+  });
+
+  it("ラベルも雛形の見出しも無い issue は、実装タスクではない", () => {
+    expect(isImplementationTask(issue({ labels: ["bug"] }))).toBe(false);
+  });
+});
 
 describe("missingRequiredFields", () => {
   // ----- 正常系 -----

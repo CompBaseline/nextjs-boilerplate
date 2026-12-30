@@ -281,7 +281,7 @@ the user decides whether to stack a fix-up commit.
   ```txt
   N 件のコミットを作成しました。
   検証: <Step 6 の結果>
-  プッシュは手動で実行してください: `git push`
+  プッシュは手動で実行してください: `git push -u origin <branch>`
   ```
 
   When Step 6's formatting changed a tracked file, say so and name the files — the committed state

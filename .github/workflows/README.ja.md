@@ -72,7 +72,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 **持ち主のいる形に変える必要があるので issue を立てる。ブランチごとに 1 本で、2 度目は同じ issue へ
 コメントする** —— 既に旗の立っているブランチでもう一度落ちたのは、同じ 1 つの未解決の事実である。
 
-同じ形を `a11y` / `e2e` / `lighthouse` / `vrt-guard` / `baseline-prune` が持ち、探して立てる側は
+同じ形を `a11y` / `e2e` / `lighthouse` / `vrt-guard` / `baseline-prune` / `suppression-expiry` が持ち、探して立てる側は
 [`../actions/upsert-issue`](../actions/upsert-issue/action.yaml) が 1 つだけ持つ。各ワークフローに
 残るのは**本文を組み立てるステップ**で、書き足すのはその検査に固有の一文（axe なら「rule を切って
 通さないでください」）だけでよい。
@@ -320,7 +320,7 @@ Node / pnpm などの供給は composite action [`../actions/setup-mise`](../act
 | 依存の脆弱性 | CI のみ | 上記「依存の脆弱性は、3 つの判定が同じ対象を見る」と同じ理由で、hook に載せると `--no-verify` の常用を教える |
 | `sast` | CI のみ | `lint` などと同じ。加えてスキャンに 1 分前後かかる。手元で確かめるなら `make sast` がそのまま同じ検査を回す |
 | `sonarcloud` | CI のみ | 解析を実行するのは SonarCloud 側で、手元には結果を読むエンドポイントしか無い。そもそも `SONAR_TOKEN` を開発者の環境へ配らない |
-| `dast` | CI のみ | build と起動を伴うので hook には収まらない。手元で確かめるなら `pnpm start` したものへ `DAST_TARGET=http://host.docker.internal:3000 make dast` を当てる |
+| `dast` | CI のみ | build と起動を伴うので hook には収まらない。手元で確かめるなら `APP_ENV=ci pnpm start` したものへ `DAST_TARGET=http://host.docker.internal:3000 make dast` を当てる |
 
 ## 共通の骨格
 
