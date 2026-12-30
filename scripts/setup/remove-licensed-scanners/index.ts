@@ -228,6 +228,7 @@ function isRewritableText(relativePath: string): boolean {
  * @throws 未コミットの変更、元へ戻せないファイル、読めない文書のどれかがあるとき
  */
 function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): void {
+  const restored = domains.flatMap((domain) => touchedPaths(domain, SHARED_PATHS));
   const rewritable = rewritablePaths(domains, SHARED_PATHS, listWorkflowFiles(ROOT_DIR));
   const reasons = blockers({
     changes: dryRun ? "" : git("status", "--porcelain", "--untracked-files=all"),
@@ -242,7 +243,7 @@ function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): vo
     )
       .split("\0")
       .filter((file) => file !== ""),
-    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...rewritable)),
+    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...restored)),
     unreadable: [
       ...new Set([
         ACTIONS_PIN_LOCK_FILE,
