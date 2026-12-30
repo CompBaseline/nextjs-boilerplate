@@ -9,7 +9,7 @@ const scrollIntoView = vi.fn();
 function surfaceOf(html: string): HTMLElement {
   const surface = document.createElement("div");
 
-  surface.innerHTML = html;
+  surface.append(...new DOMParser().parseFromString(html, "text/html").body.childNodes);
   document.body.append(surface);
 
   return surface;
