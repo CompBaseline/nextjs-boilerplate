@@ -5,7 +5,6 @@ import {
   missingNotesSteps,
   planReleaseTag,
   releaseNotesPath,
-  remoteCommit,
   remoteTagNames,
 } from "./tag";
 
@@ -40,18 +39,6 @@ describe("remoteTagNames", () => {
   });
 });
 
-describe("remoteCommit", () => {
-  // ----- 正常系 -----
-  it("origin の答えから SHA を読む", () => {
-    expect(remoteCommit(`${COMMIT}\trefs/heads/production\n`)).toBe(COMMIT);
-  });
-
-  // ----- 異常系 -----
-  it("その ref が無ければ null を返す", () => {
-    expect(remoteCommit("")).toBeNull();
-  });
-});
-
 describe("leftoverTagSteps", () => {
   // ----- 正常系 -----
   it("手元にだけ残ったタグの、消し方を示す", () => {
@@ -75,10 +62,15 @@ describe("missingNotesSteps", () => {
 });
 
 describe("planReleaseTag", () => {
-  const plan = planReleaseTag({ next: "v1.3.0", commit: COMMIT, notes: NOTES });
+  const plan = planReleaseTag({
+    next: "v1.3.0",
+    commit: COMMIT,
+    notes: NOTES,
+    repository: "owner/app",
+  });
 
   // ----- 正常系 -----
-  it("渡されたコミットへタグを打ち、送る", () => {
+  it("渡されたコミットへ、ノートをそのまま注釈にしてタグを打つ", () => {
     expect(plan.tag).toEqual([
       {
         kind: "run",
@@ -86,7 +78,16 @@ describe("planReleaseTag", () => {
         args: ["tag", "-a", "v1.3.0", "--cleanup=verbatim", "-F", "-", COMMIT],
         input: NOTES,
       },
-      { kind: "run", command: "git", args: ["push", "origin", "v1.3.0"] },
+    ]);
+  });
+
+  it("打ったタグだけを送る", () => {
+    expect(plan.push).toEqual([
+      {
+        kind: "run",
+        command: "git",
+        args: ["push", "--no-follow-tags", "origin", "refs/tags/v1.3.0"],
+      },
     ]);
   });
 
@@ -99,6 +100,8 @@ describe("planReleaseTag", () => {
           "release",
           "create",
           "v1.3.0",
+          "--repo",
+          "owner/app",
           "--verify-tag",
           "--title",
           "v1.3.0",
@@ -112,16 +115,26 @@ describe("planReleaseTag", () => {
   });
 
   it("手元のブランチも作業ツリーも動かさない", () => {
-    expect(commandsOf([...plan.tag, ...plan.publish])).not.toContainEqual(
+    expect(commandsOf([...plan.tag, ...plan.push, ...plan.publish])).not.toContainEqual(
       expect.stringMatching(/^git (switch|checkout|reset|restore|clean)/),
     );
   });
 
   // ----- 異常系 -----
+  it("送れたか分からないときは、確かめ方と、どちらの場合の続きも示す", () => {
+    const shown = plan.pushFailure
+      .map((step) => (step.kind === "log" ? step.message : ""))
+      .join("\n");
+
+    expect(shown).toContain("git ls-remote origin refs/tags/v1.3.0");
+    expect(shown).toContain("git tag -d v1.3.0");
+    expect(shown).toContain("gh release create v1.3.0 --repo owner/app");
+  });
+
   it("Release だけを作れなかったら、残りの 1 手を示す", () => {
     expect(plan.publishFailure).toContainEqual({
       kind: "log",
-      message: `   git show ${COMMIT}:.github/release/v1.3.0.md | gh release create v1.3.0 --verify-tag --title v1.3.0 --notes-file -`,
+      message: `   git show ${COMMIT}:.github/release/v1.3.0.md | gh release create v1.3.0 --repo owner/app --verify-tag --title v1.3.0 --notes-file -`,
     });
   });
 });

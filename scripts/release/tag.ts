@@ -19,8 +19,12 @@ export const NO_RELEASE_TAG_STEPS: readonly ReleaseStep[] = [
 
 /** タグを打って GitHub Release を作るまでの手順。 */
 export type ReleaseTagPlan = {
-  /** タグを打って送る手順。 */
+  /** 手元でタグを打つ手順。 */
   readonly tag: readonly ReleaseStep[];
+  /** 打ったタグを送る手順。 */
+  readonly push: readonly ReleaseStep[];
+  /** 送れたことを確かめられなかったときに出す行。 */
+  readonly pushFailure: readonly ReleaseStep[];
   /** 送ったタグから Release を作る手順。 */
   readonly publish: readonly ReleaseStep[];
   /** タグは送れたが Release を作れなかったときに出す行。 */
@@ -52,16 +56,6 @@ export function remoteTagNames(output: string): string[] {
 
     return name === undefined ? [] : [name.trim()];
   });
-}
-
-/**
- * `git ls-remote` が返した 1 つの ref の SHA を読む。
- *
- * @param output - ref を 1 つに絞った `git ls-remote` の出力
- * @returns SHA。その ref が無ければ null
- */
-export function remoteCommit(output: string): string | null {
-  return /^([0-9a-f]{40,64})\t/.exec(output)?.[1] ?? null;
 }
 
 /**
@@ -101,21 +95,47 @@ export function missingNotesSteps(version: string): readonly ReleaseStep[] {
  * `--cleanup=verbatim` が無いと、git は `#` で始まる行を注釈から落とします。Markdown の見出しが
  * すべて消えます。
  *
- * @param input - 打つ版、打つ先のコミット、そのコミットが持つリリースノートの中身
- * @returns タグを打って送る手順、Release を作る手順、Release だけを作れなかったときに出す行
+ * `--no-follow-tags` が無いと、`push.followTags` を設定した手元では、残っていた別の版のタグも一緒に
+ * 送られます。`--repo` が無いと、`gh` は既定に設定したリポジトリへ Release を作り、タグを送った先と
+ * 食い違い得ます。
+ *
+ * @param input - 打つ版、打つ先のコミット、そのコミットが持つリリースノートの中身、送る先のリポジトリ
+ * @returns タグを打つ手順、送る手順、Release を作る手順、途中で落ちたときに出す行
  */
 export function planReleaseTag(input: {
   readonly next: string;
   readonly commit: string;
   readonly notes: string;
+  readonly repository: string;
 }): ReleaseTagPlan {
-  const { next, commit, notes } = input;
-  const create = ["release", "create", next, "--verify-tag", "--title", next, "--notes-file", "-"];
+  const { next, commit, notes, repository } = input;
+  const create = [
+    "release",
+    "create",
+    next,
+    "--repo",
+    repository,
+    "--verify-tag",
+    "--title",
+    next,
+    "--notes-file",
+    "-",
+  ];
+  const remainder = logStep(
+    `   git show ${commit}:${releaseNotesPath(next)} | gh ${create.join(" ")}`,
+  );
 
   return {
-    tag: [
-      runStep("git", ["tag", "-a", next, "--cleanup=verbatim", "-F", "-", commit], notes),
-      runStep("git", ["push", "origin", next]),
+    tag: [runStep("git", ["tag", "-a", next, "--cleanup=verbatim", "-F", "-", commit], notes)],
+    push: [runStep("git", ["push", "--no-follow-tags", "origin", `refs/tags/${next}`])],
+    pushFailure: [
+      logStep(`❌ タグ ${next} を送れたことを確かめられません。次で確かめてください。`),
+      logStep(`   git ls-remote origin refs/tags/${next}`),
+      logStep(
+        `何も出なければ、送れていません。git tag -d ${next} で消してから、やり直してください。`,
+      ),
+      logStep("出れば、送れています。やり直さず、残りの 1 手を打ってください。"),
+      remainder,
     ],
     publish: [
       runStep("gh", create, notes),
@@ -125,7 +145,7 @@ export function planReleaseTag(input: {
       logStep(
         `❌ タグ ${next} は送りましたが、GitHub Release を作れませんでした。残りは次の 1 手です。`,
       ),
-      logStep(`   git show ${commit}:${releaseNotesPath(next)} | gh ${create.join(" ")}`),
+      remainder,
     ],
   };
 }

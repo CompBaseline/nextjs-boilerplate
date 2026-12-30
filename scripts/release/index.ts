@@ -11,6 +11,8 @@
 // コマンドが失敗した時点で止まり、依存する後続の手順へ進まない。先に成立した操作は元へ戻さない。
 import { execFileSync } from "node:child_process";
 
+import { originSlug } from "../closed-loop/remote.js";
+import { remoteRefSha } from "../lib/remote-ref.js";
 import { type BumpType, bumpVersion, isBumpType, normalizeVersion } from "../semver/bump.js";
 import { selectLatestVersion } from "../semver/latest.js";
 import {
@@ -31,7 +33,6 @@ import {
   NO_RELEASE_TAG_STEPS,
   planReleaseTag,
   releaseNotesPath,
-  remoteCommit,
   remoteTagNames,
 } from "./tag.js";
 
@@ -123,9 +124,13 @@ function createTag(type: string | undefined): void {
     abort(leftoverTagSteps(next));
   }
 
-  const commit = remoteCommit(
-    capture("git", ["ls-remote", "origin", `refs/heads/${PRODUCTION_BRANCH}`]),
-  );
+  const repository = originSlug((args) => capture("git", args));
+
+  if (repository === null) {
+    fail("origin から、Release を作る GitHub のリポジトリを 1 つに決められません。");
+  }
+
+  const commit = remoteSha(`refs/heads/${PRODUCTION_BRANCH}`);
 
   if (commit === null) {
     fail(`origin に ${PRODUCTION_BRANCH} ブランチがありません。`);
@@ -143,14 +148,50 @@ function createTag(type: string | undefined): void {
     next,
     commit,
     notes: capture("git", ["show", `${commit}:${notesPath}`]),
+    repository,
   });
 
   perform(plan.tag);
 
   try {
+    perform(plan.push);
+  } catch {
+    // 送った後に接続だけが切れると、git は失敗で終わる。やり直すと、Release の無い版を残して次へ進む。
+    if (!isTagSent(next)) {
+      abort(plan.pushFailure);
+    }
+  }
+
+  try {
     perform(plan.publish);
   } catch {
     abort(plan.publishFailure);
+  }
+}
+
+/**
+ * origin の ref の SHA を読む。
+ *
+ * @param ref - ref の完全な名前
+ * @returns SHA。その ref が無ければ null
+ */
+function remoteSha(ref: string): string | null {
+  return remoteRefSha(capture("git", ["ls-remote", "origin", ref]), ref);
+}
+
+/**
+ * 手元で打ったタグが、そのまま origin に在るかを見る。
+ *
+ * @param version - 打った版
+ * @returns 同じタグが在れば true。確かめられなければ false
+ */
+function isTagSent(version: string): boolean {
+  const ref = `refs/tags/${version}`;
+
+  try {
+    return remoteSha(ref) === capture("git", ["rev-parse", "--verify", ref]).trim();
+  } catch {
+    return false;
   }
 }
 
