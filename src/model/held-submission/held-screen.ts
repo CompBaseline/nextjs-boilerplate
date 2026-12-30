@@ -243,7 +243,7 @@ function startsAfresh(screen: HeldScreen, event: PressEvent): boolean {
   return (
     event.type === "press-send" &&
     event.revision === screen.revision &&
-    (screen.phase === "clear" || screen.phase === "uncleared") &&
+    takesNew(screen) &&
     !screen.keepsContent
   );
 }
@@ -538,17 +538,39 @@ function onSealed(screen: HeldScreen, event: SealEvent, around: HeldSurroundings
  * @returns 次の状態と、行うこと
  */
 function onPressSend(screen: HeldScreen, around: HeldSurroundings): HeldStep {
-  if (screen.phase === "clear") {
-    if (!acceptsNew(around)) return reread(screen, around);
-    if (!around.slotFree) return unchanged(screen);
-
-    const next = enter(advanced(screen), "sealing");
-
-    return [next, [{ type: "take-slot" }, { type: "request-seal", revision: next.revision }]];
-  }
   if (screen.phase === "restored") return resend(screen, around);
+  if (!takesNew(screen)) return unchanged(screen);
 
-  return screen.phase === "uncleared" ? reread(screen, around) : unchanged(screen);
+  const isEmpty = screen.phase === "clear" && acceptsNew(around);
+  const tidying = tidyingOf(around.stored);
+  if (tidying === null || (screen.keepsContent && !isEmpty)) return reread(screen, around);
+  if (!around.slotFree) return isEmpty ? unchanged(screen) : reread(screen, around);
+
+  const next = enter(advanced(screen), "sealing");
+
+  return [
+    next,
+    [...tidying, { type: "take-slot" }, { type: "request-seal", revision: next.revision }],
+  ];
+}
+
+/**
+ * 新しい送信を始める前に、残っている控えを片付ける操作を決める。
+ *
+ * @param stored - 保存値
+ * @returns 行うこと。控えが無ければ空。片付けてはならない控えか、確かめられない控えなら null
+ */
+function tidyingOf(stored: StoredHeld): readonly HeldAction[] | null {
+  switch (stored.kind) {
+    case "none":
+      return [];
+    case "told":
+      return [{ type: "remove-completed", seal: stored.seal }];
+    case "broken":
+      return [{ type: "remove-broken" }];
+    default:
+      return null;
+  }
 }
 
 /**
@@ -795,6 +817,16 @@ function isPress(event: HeldEvent): event is PressEvent {
  */
 function hasContentOf({ phase }: HeldScreen): boolean {
   return phase === "sending" || phase === "restored";
+}
+
+/**
+ * 送るボタンが、新しい送信を始める画面かを答える。
+ *
+ * @param screen - いまの画面
+ * @returns 控えの無い画面か、成立した送信の控えが消せずに残っただけの画面なら true
+ */
+export function takesNew({ phase }: HeldScreen): boolean {
+  return phase === "clear" || phase === "uncleared";
 }
 
 /**

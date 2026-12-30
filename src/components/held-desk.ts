@@ -19,6 +19,7 @@ import {
   type HeldScreen,
   type StoredHeld,
   stepHeldScreen,
+  takesNew,
 } from "@/model/held-submission/held-screen";
 import { type HeldContent, type HeldValue, readHeld } from "@/model/held-submission/held-value";
 import {
@@ -619,8 +620,8 @@ export function createHeldDesk<T, TField extends string>({
     send: async (next, revision, nextDeliver, signals = {}) => {
       const isBeforeAppearing = revision === 0;
       if (!hasAppeared) void appear();
-      if (isBeforeAppearing && screen.phase !== "clear") return;
-      if (screen.phase === "clear" || screen.phase === "uncleared") content = next;
+      if (isBeforeAppearing && !takesNew(screen)) return;
+      if (takesNew(screen)) content = next;
 
       const isIdle = !isBusy(screen);
       if (isIdle) {

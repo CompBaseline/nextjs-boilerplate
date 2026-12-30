@@ -10,6 +10,7 @@ import {
   type HeldSurroundings,
   type StoredHeld,
   stepHeldScreen,
+  takesNew,
 } from "./held-screen";
 import { REREAD_TABLE, STEP_TABLE } from "./held-screen.fixture";
 
@@ -725,6 +726,38 @@ describe("stepHeldScreen", () => {
     expect(actions.map(({ type }) => type)).not.toContain("send");
   });
 
+  it.each([
+    { situation: "答えを待っていた送信", phase: "sending", seal: "mine", told: "show-completed" },
+    {
+      situation: "次の封を頼んでいる間に届いた、前の送信",
+      phase: "sealing",
+      seal: null,
+      told: "tell-completed",
+    },
+  ] as const)(
+    "$situationの成立を知らせた後に控えを消せなくても、確かめられないとはしない",
+    ({ phase, seal, told }) => {
+      const [cleared, actions] = stepHeldScreen(
+        { ...restored, phase, seal, keepsContent: false },
+        { type: "completed", seal: "mine", round: 1, pair: PAIR, isTold: false },
+        { ...calmSurroundings, stored: item("mine") },
+      );
+
+      expect(cleared.phase).toBe("clear");
+      expect(actions).toContainEqual({ type: told, seal: "mine" });
+      expect(actions).toContainEqual({ type: "remove-completed", seal: "mine" });
+
+      const [next, afterFailure] = stepHeldScreen(
+        cleared,
+        { type: "remove-completed-failed", seal: "mine" },
+        { ...calmSurroundings, stored: { kind: "told", seal: "mine", round: 1 } },
+      );
+
+      expect(next).toMatchObject({ phase: "uncleared", seal: "mine" });
+      expect(afterFailure).toEqual([]);
+    },
+  );
+
   it("組が替わった後に届いた中身は、見せない", () => {
     const checking: HeldScreen = { ...restored, phase: "checking", keepsContent: false };
 
@@ -750,5 +783,21 @@ describe("stepHeldScreen", () => {
 
     expect(next).toBe(restored);
     expect(actions).toEqual([]);
+  });
+});
+
+describe("takesNew", () => {
+  // ----- 正常系 -----
+  it.each([
+    ["clear", true],
+    ["uncleared", true],
+    ["resting", false],
+    ["checking", false],
+    ["sealing", false],
+    ["sending", false],
+    ["restored", false],
+    ["unverifiable", false],
+  ] as const)("%s の画面なら %s と答える", (phase, expected) => {
+    expect(takesNew({ ...createHeldScreen("pair"), phase })).toBe(expected);
   });
 });
