@@ -16,7 +16,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import { OPEN_OUTCOME_TITLE } from "../../../../open-outcome";
+import { submissionFailureTitle } from "@/model/submission-title";
 import type { CampaignConfirmation } from "../../campaign-summary";
 import { CAMPAIGN_CONFIRMED_VALUE, CAMPAIGN_FORM_NAMES } from "../../form-names";
 
@@ -115,7 +115,7 @@ export function CampaignConfirmDialog({
           </dl>
           {failures.length === 0 ? null : (
             <Alert variant="destructive">
-              <AlertTitle>{outcomeOpen ? OPEN_OUTCOME_TITLE : "定義できませんでした"}</AlertTitle>
+              <AlertTitle>{submissionFailureTitle(outcomeOpen, "定義できませんでした")}</AlertTitle>
               <AlertDescription>
                 {failures.map((failure) => (
                   <p key={failure}>{failure}</p>

@@ -5,6 +5,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { submissionFailureTitle } from "@/model/submission-title";
 
 import { NOTHING_TO_ORDER_MESSAGE } from "../../../form-state";
 import { OrderChanges } from "../order-changes/order-changes";
@@ -27,7 +28,6 @@ export type PlaceOrderSubmitProps = {
 
 const PENDING_LABEL = "注文を確定しています";
 const FAILURE_TITLE = "注文を確定できませんでした";
-const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 const CHANGED_TITLE = "注文の内容が変わりました";
 const OPEN_OUTCOME_CHANGED_MESSAGE =
   "前回の注文が成立したかは、まだ分かりません。注文の内容が変わったため、今回の注文は送っていません。購入履歴で前回の注文を確かめてから、もう一度確定してください。";
@@ -103,7 +103,7 @@ function PlaceOrderNotice({
     <div ref={feedback} tabIndex={-1}>
       <FormFeedback
         description={description ?? formError}
-        title={outcomeOpen ? OPEN_OUTCOME_TITLE : refused}
+        title={submissionFailureTitle(outcomeOpen, refused)}
         variant="destructive"
       >
         {children}

@@ -21,4 +21,4 @@ It is a client island that needs hydration because of `react-day-picker`. It own
 
 ## Storybook and Tests
 
-Storybook checks a single date, a date range and unselectable dates; the tests check the grid semantics, date selection and a11y.
+Storybook checks a single date, a date range, unselectable dates and a range that ends within one month; the tests check the grid semantics, date selection and a11y.

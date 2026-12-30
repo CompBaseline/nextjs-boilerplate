@@ -21,10 +21,12 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 
 import { ADMIN_PRODUCT_LIST_PATH, ADMIN_USER_LIST_PATH } from "../../paths";
+import { STOCK_OPEN_MESSAGE } from "./form-state";
 import { AdminProductStockView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -63,6 +65,16 @@ const idle = () => Promise.resolve(idleActionState<void>());
 /** 送信が拒まれた状態を作る。 */
 const rejecting = (formError: string, kind?: ErrorKind) => () =>
   Promise.resolve(failedActionState<void>({ formError, ...(kind === undefined ? {} : { kind }) }));
+
+/** 応答が返らず、在庫が変わったか分からない状態を作る。 */
+const openOutcome = () =>
+  Promise.resolve(
+    withOpenSubmission(
+      failedActionState<void>({ formError: STOCK_OPEN_MESSAGE, kind: ErrorKind.UNAVAILABLE }),
+      PRODUCT.id,
+      "",
+    ),
+  );
 
 /** 数量の欄が弾かれた状態を作る。 */
 const rejectingQuantity = () =>
@@ -224,19 +236,16 @@ export const Conflicted: Story = {
   },
 };
 
-/** 一時的に受け付けられない状態。やり直す先ではなく、時間を空ける旨だけを伝える。 */
+/** 応答が返らず、在庫が変わったか分からない状態。今の在庫を確かめてから送り直すよう案内する。 */
 export const Unavailable: Story = {
   args: {
-    adjustAction: rejecting(
-      "現在サービスを利用できません。しばらくしてから再試行してください。",
-      ErrorKind.UNAVAILABLE,
-    ),
+    adjustAction: openOutcome,
   },
   globals: { viewport: { value: "desktop", isRotated: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "在庫を更新" }));
-    await canvas.findByText("現在サービスを利用できません。しばらくしてから再試行してください。");
+    await canvas.findByText("結果を確認できませんでした");
     canvas.getByRole("button", { name: "在庫を更新" }).focus();
   },
 };

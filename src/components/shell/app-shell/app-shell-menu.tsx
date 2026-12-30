@@ -44,7 +44,11 @@ export function AppShellMenu({ items, navSlot }: AppShellMenuProps) {
         <SheetHeader>
           <SheetTitle>メニュー</SheetTitle>
         </SheetHeader>
-        <nav aria-label="メニュー" className="flex flex-col gap-1 px-4 pb-4">
+        {/* 送る領域は、上に余白が無いと先頭の導線の focus の枠を切り落とす。 */}
+        <nav
+          aria-label="メニュー"
+          className="-mt-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-4 pt-1 pb-4"
+        >
           {items.map((item) => (
             <AppShellNavLink key={item.href} item={item} replace />
           ))}

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useCallback, useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
 import { FileUpload } from "@/components/app-starter/file-upload/file-upload";
 import { SAMPLE_DOCUMENT_URL } from "~catalog/lib/sample-asset";
@@ -65,7 +66,7 @@ export const Reorderable: Story = {
 
 /**
  * `state` 5 種。進行状況は `state` と文言の両方で示す。`state` だけでは支援技術へ伝わらない。
- * `uploading` / `processing` では再試行が spinner へ変わる。
+ * `uploading` / `processing` では再試行の button を出さず、spinner を出す。
  */
 export const States: Story = {
   args: {
@@ -173,46 +174,69 @@ export const WithFileUpload: Story = {
   render: () => <WiredFixture />,
 };
 
-function RetryFixture() {
+type RetryOutcome = typeof ATTACHMENT_STATE.DONE | typeof ATTACHMENT_STATE.ERROR;
+
+const RETRY_DESCRIPTION = {
+  [ATTACHMENT_STATE.DONE]: "送信しました",
+  [ATTACHMENT_STATE.ERROR]: "送信に失敗しました",
+} as const satisfies Record<RetryOutcome, string>;
+
+/** 再試行を受けて送信中へ移す呼び出し元の再現。`outcome` を渡すと、2 秒後にその結果へ移す。 */
+function RetryFixture({ outcome }: { outcome?: RetryOutcome }) {
   const [items, setItems] = useState<UploadPreviewItem[]>([
     {
-      description: "送信に失敗しました",
+      description: RETRY_DESCRIPTION[ATTACHMENT_STATE.ERROR],
       id: "1",
       name: "cover.png",
       state: ATTACHMENT_STATE.ERROR,
     },
+    { description: "0.9 MB", id: "2", name: "diagram.png", state: ATTACHMENT_STATE.DONE },
   ]);
   const handleRemoveOne = useCallback((id: string) => {
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
-  const handleRetry = useCallback((id: string) => {
-    setItems((current) =>
-      current.map((item) =>
-        item.id === id
-          ? { ...item, description: "再送信しています", state: ATTACHMENT_STATE.UPLOADING }
-          : item,
-      ),
-    );
-    window.setTimeout(() => {
-      setItems((current) =>
-        current.map((item) =>
-          item.id === id
-            ? { ...item, description: "送信しました", state: ATTACHMENT_STATE.DONE }
-            : item,
-        ),
-      );
-    }, 2000);
-  }, []);
+  const handleRetry = useCallback(
+    (id: string) => {
+      const move = (description: string, state: UploadPreviewItem["state"]) =>
+        setItems((current) =>
+          current.map((item) => (item.id === id ? { ...item, description, state } : item)),
+        );
+
+      move("再送信しています", ATTACHMENT_STATE.UPLOADING);
+      if (outcome === undefined) return;
+
+      window.setTimeout(() => move(RETRY_DESCRIPTION[outcome], outcome), 2000);
+    },
+    [outcome],
+  );
 
   return <UploadPreview items={items} onRemove={handleRemoveOne} onRetry={handleRetry} />;
 }
 
 /**
- * 再試行を押した場合。押した位置の button が spinner へ変わり、呼び出し元が `state` を
- * `done` へ移すと再試行へ戻る。spinner は `state` によって出るため、終わりを決めるのは
- * 呼び出し元である。
+ * 再試行を押し、結果を待っている状態。押した button が同じ場所に残り、focus も残る。最初の送信で
+ * 出る spinner は、この件では出ない。
  */
-export const RetryInFlight: Story = {
+export const Retrying: Story = {
   args: { items: [] },
   render: () => <RetryFixture />,
+  play: async ({ canvasElement }) => {
+    const retry = within(canvasElement).getByRole("button", { name: "cover.png を再試行する" });
+
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "true"));
+  },
+};
+
+/** 再試行を押すと、2 秒後に送り終わる。button が消え、focus は同じ件の取り消しへ移る。 */
+export const RetryInFlight: Story = {
+  args: { items: [] },
+  render: () => <RetryFixture outcome={ATTACHMENT_STATE.DONE} />,
+};
+
+/** 再試行を押すと、2 秒後にもう一度失敗する。同じ button がそのまま使え、focus も残る。 */
+export const RetryFailsAgain: Story = {
+  args: { items: [] },
+  render: () => <RetryFixture outcome={ATTACHMENT_STATE.ERROR} />,
 };

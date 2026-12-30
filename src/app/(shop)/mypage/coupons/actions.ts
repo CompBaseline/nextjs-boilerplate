@@ -1,9 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 import { claimCampaignCoupon } from "@/adapters/server/api/campaigns";
+import { reportUnsentFailure } from "@/adapters/server/http/unsent-failure";
 import { reserve, sendRecorded } from "@/adapters/server/submission-record/submission-record";
 import {
   COUPON_CLAIM,
@@ -118,7 +119,12 @@ export async function sendClaimAction(
       try {
         await claimCampaignCoupon(claimCodeOf(content), send);
       } catch (error) {
-        return claimFailureState(error);
+        unstable_rethrow(error);
+
+        const state = claimFailureState(error);
+        if (!send.isSent) reportUnsentFailure(COUPON_CLAIM.name, error);
+
+        return state;
       }
 
       return succeededActionState(undefined);

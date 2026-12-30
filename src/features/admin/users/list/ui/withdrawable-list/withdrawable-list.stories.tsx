@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { userEvent, within } from "storybook/test";
-
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { toPageLinks } from "../../../../page-window";
 import { ADMIN_USER_LIST_PATH } from "../../../../paths";
 import { OffsetPagination } from "../../../../ui/offset-pagination/offset-pagination";
@@ -10,6 +11,8 @@ import { WITHDRAW_CONFLICT_MESSAGE, type WithdrawUserAction } from "../../form-s
 import { ADMIN_USER_ROWS } from "../../list.fixture";
 import { toUserListHref, USER_SCOPE } from "../../query";
 import { WithdrawableUserList } from "./withdrawable-list";
+
+const TARGET = { id: ADMIN_USER_ROWS[0]?.id ?? "", name: "山田 太郎" };
 
 /** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
 const idle: WithdrawUserAction = () => Promise.resolve(idleActionState());
@@ -20,12 +23,24 @@ const succeeding: WithdrawUserAction = () =>
 
 /** 進行中の購入が残って拒まれた状態を作る。 */
 const rejecting: WithdrawUserAction = () =>
-  Promise.resolve(
-    failedActionState({
-      formError: `山田 太郎 は${WITHDRAW_CONFLICT_MESSAGE}`,
-      kind: ErrorKind.CONFLICT,
-    }),
-  );
+  Promise.resolve({
+    ...failedActionState({ formError: WITHDRAW_CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+    target: TARGET,
+  });
+
+/** 応答が返らず、退会したか分からない状態を作る。 */
+const openOutcome: WithdrawUserAction = () =>
+  Promise.resolve({
+    ...withOpenSubmission(
+      failedActionState({
+        formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+        kind: ErrorKind.UNAVAILABLE,
+      }),
+      TARGET.id,
+      "",
+    ),
+    target: TARGET,
+  });
 
 /**
  * 行の操作 menu を開いてから「退会させる」を選び、確認の中の送信まで押す。
@@ -94,7 +109,18 @@ export const Conflicted: Story = {
   play: async ({ canvasElement }) => {
     await withdraw(canvasElement);
     const canvas = within(canvasElement);
-    await canvas.findByText(`山田 太郎 は${WITHDRAW_CONFLICT_MESSAGE}`);
+    await canvas.findByText("山田 太郎 を退会させられませんでした");
+    canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
+  },
+};
+
+/** 応答が返らず、退会したか分からない状態。確認は閉じ、分からないことが一覧の上に残る。 */
+export const OutcomeOpen: Story = {
+  args: { withdrawAction: openOutcome },
+  play: async ({ canvasElement }) => {
+    await withdraw(canvasElement);
+    const canvas = within(canvasElement);
+    await canvas.findByText("山田 太郎 の退会の結果を確認できませんでした");
     canvas.getByRole("button", { name: "山田 太郎 の操作" }).focus();
   },
 };

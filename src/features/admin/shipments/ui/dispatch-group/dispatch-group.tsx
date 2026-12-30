@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -12,13 +11,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
 import { formatMoney } from "@/model/money";
+import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
 import type { ShipmentAction, ShipmentState } from "../../form-state";
+import { usePurchaseSubmission } from "../../use-purchase-submission";
 
 /** `DispatchGroupCard` の props。 */
 export type DispatchGroupCardProps = {
@@ -32,23 +34,22 @@ export type DispatchGroupCardProps = {
  * 送信中は押せなくする操作。
  *
  * @remarks
- * `useFormStatus` は `form` の子でしか送信状態を読めないため、別の部品に切り出しています。
  * 二重送信を止めるのと、押した操作が進んでいることを示すのを兼ねます。
  *
- * @param props - ボタンの文言と見た目
+ * @param props - ボタンの文言と見た目と、送る注文がすべて送信中か
  * @defaultValue variant = BUTTON_VARIANT.DEFAULT
  */
 function ShipSubmit({
   label,
+  pending,
   pendingLabel,
   variant = BUTTON_VARIANT.DEFAULT,
 }: {
   label: string;
+  pending: boolean;
   pendingLabel: string;
   variant?: typeof BUTTON_VARIANT.DEFAULT | typeof BUTTON_VARIANT.OUTLINE;
 }) {
-  const { pending } = useFormStatus();
-
   return (
     <Button pending={pending} pendingLabel={pendingLabel} size="sm" type="submit" variant={variant}>
       {label}
@@ -83,10 +84,14 @@ function shipmentSummary(shipped: number, refused: number): string {
  * [画面要件](../../../../../../docs/spec/route/admin/shipments/page.screen.md)。
  */
 export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps) {
-  const [state, formAction] = useActionState<ShipmentState, FormData>(
+  const viewer = useViewerValue();
+  const [state, dispatch, pending] = useActionState<ShipmentState, FormData>(
     shipAction,
     idleActionState(),
   );
+  const [formAction, sending] = usePurchaseSubmission(dispatch, pending);
+  const isOutcomeOpen =
+    state.handledCodes?.some((code) => hasOpenSubmission(state, viewer, code)) ?? false;
 
   return (
     <Card>
@@ -120,6 +125,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
                 />
                 <ShipSubmit
                   label="発送する"
+                  pending={sending.includes(purchase.code)}
                   pendingLabel="発送しています…"
                   variant={BUTTON_VARIANT.OUTLINE}
                 />
@@ -139,7 +145,11 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
                 value={purchase.code}
               />
             ))}
-            <ShipSubmit label="この便をまとめて発送" pendingLabel="発送しています…" />
+            <ShipSubmit
+              label="この便をまとめて発送"
+              pending={group.purchases.every(({ code }) => sending.includes(code))}
+              pendingLabel="この便をまとめて発送しています…"
+            />
           </form>
         ) : null}
 
@@ -153,7 +163,7 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
         {state.status === "error" && state.formError !== null ? (
           <FormFeedback
             description={state.formError}
-            title="発送できませんでした"
+            title={submissionFailureTitle(isOutcomeOpen, "発送できませんでした")}
             variant="destructive"
           />
         ) : null}
