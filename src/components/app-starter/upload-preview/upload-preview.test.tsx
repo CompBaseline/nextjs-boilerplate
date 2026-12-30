@@ -174,9 +174,22 @@ describe("UploadPreview", () => {
   });
 
   it("送信中は操作を止めるが、一覧は残す", () => {
-    render(<UploadPreview items={ITEMS} onRemove={vi.fn()} pending />);
+    render(
+      <UploadPreview
+        items={[...FAILED_ITEMS, { id: "2", name: "handbook.pdf" }]}
+        onMoveDown={vi.fn()}
+        onMoveUp={vi.fn()}
+        onRemove={vi.fn()}
+        onReplace={vi.fn()}
+        onRetry={vi.fn()}
+        pending
+      />,
+    );
 
-    for (const button of screen.getAllByRole("button")) {
+    const buttons = screen.getAllByRole("button");
+
+    expect(buttons).toHaveLength(9);
+    for (const button of buttons) {
       expect(button).toBeDisabled();
     }
     expect(screen.getByText("cover.png")).toBeInTheDocument();

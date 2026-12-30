@@ -64,6 +64,33 @@ function pull(move: number): void {
   dispatchTouch("touchmove", { touches: [{ identifier: FIRST_FINGER, clientY: move }] });
 }
 
+/** 画面の中の要素に触れて引き始める。 */
+function pullFrom(element: Element, move: number): void {
+  const touches = [{ identifier: FIRST_FINGER, clientY: 0 }];
+  const event = Object.assign(new Event("touchstart", { bubbles: true }), {
+    touches,
+    changedTouches: touches,
+  });
+
+  act(() => {
+    element.dispatchEvent(event);
+  });
+  dispatchTouch("touchmove", { touches: [{ identifier: FIRST_FINGER, clientY: move }] });
+}
+
+/** 縦に送った量を持つ領域を、画面の中に置いて描画する。 */
+function renderWithRegion(overflowY: "auto" | "scroll" | "hidden", scrollTop: number): void {
+  render(
+    <>
+      <Probe onRelease={vi.fn()} />
+      <section aria-label="領域" style={{ overflowY }}>
+        <p>領域の中身</p>
+      </section>
+    </>,
+  );
+  screen.getByRole("region", { name: "領域" }).scrollTop = scrollTop;
+}
+
 /** 引き始めた指を離す。画面に残る指は無い。 */
 function release(type: "touchend" | "touchcancel" = "touchend"): void {
   dispatchTouch(type, { changedTouches: [{ identifier: FIRST_FINGER, clientY: 0 }] });
@@ -233,16 +260,32 @@ describe("usePullGesture", () => {
     expect(screen.getByText("0px")).toBeVisible();
   });
 
-  it("引いている途中で中断されると実行せずに戻す", () => {
+  it("実行の域まで引いていても、中断されると実行せずに戻す", () => {
     stubMatchMedia(true);
     const onRelease = vi.fn();
     render(<Probe onRelease={onRelease} />);
 
-    pull(40);
+    pull(REACHING_MOVE);
+    expect(screen.getByText(PULL_STATE.READY)).toBeVisible();
     release("touchcancel");
 
     expect(onRelease).not.toHaveBeenCalled();
+    expect(screen.getByText(PULL_STATE.IDLE)).toBeVisible();
     expect(screen.getByText("0px")).toBeVisible();
+  });
+
+  it("引いていない指が中断されても、引き量を保つ", () => {
+    stubMatchMedia(true);
+    render(<Probe onRelease={vi.fn()} />);
+
+    pull(40);
+    dispatchTouch("touchcancel", {
+      touches: [{ identifier: FIRST_FINGER, clientY: 40 }],
+      changedTouches: [{ identifier: SECOND_FINGER, clientY: 200 }],
+    });
+
+    expect(screen.getByText(PULL_STATE.PULLING)).toBeVisible();
+    expect(screen.getByText("18px")).toBeVisible();
   });
 
   it("引いていない指を離しても実行しない", () => {
@@ -285,6 +328,74 @@ describe("usePullGesture", () => {
 
     expect(screen.getByText(PULL_STATE.IDLE)).toBeVisible();
     expect(screen.getByText("0px")).toBeVisible();
+  });
+
+  it("引いている途中で 2 本目が触れると取りやめ、その後に離しても実行しない", () => {
+    stubMatchMedia(true);
+    const onRelease = vi.fn();
+    render(<Probe onRelease={onRelease} />);
+
+    pull(REACHING_MOVE);
+    dispatchTouch("touchstart", {
+      touches: [
+        { identifier: FIRST_FINGER, clientY: REACHING_MOVE },
+        { identifier: SECOND_FINGER, clientY: 200 },
+      ],
+    });
+
+    expect(screen.getByText(PULL_STATE.IDLE)).toBeVisible();
+    expect(screen.getByText("0px")).toBeVisible();
+
+    release();
+
+    expect(onRelease).not.toHaveBeenCalled();
+  });
+
+  it("引き始めた指でない指だけが動いても、引き量を変えない", () => {
+    stubMatchMedia(true);
+    render(<Probe onRelease={vi.fn()} />);
+
+    pull(40);
+    dispatchTouch("touchmove", {
+      touches: [
+        { identifier: SECOND_FINGER, clientY: REACHING_MOVE },
+        { identifier: FIRST_FINGER, clientY: 40 },
+      ],
+    });
+
+    expect(screen.getByText(PULL_STATE.PULLING)).toBeVisible();
+    expect(screen.getByText("18px")).toBeVisible();
+  });
+
+  it.each(["auto", "scroll"] as const)(
+    "途中まで送った領域（overflow-y: %s）の中から引いても拾わない",
+    (overflowY) => {
+      stubMatchMedia(true);
+      renderWithRegion(overflowY, 40);
+
+      pullFrom(screen.getByText("領域の中身"), REACHING_MOVE);
+
+      expect(screen.getByText(PULL_STATE.IDLE)).toBeVisible();
+      expect(screen.getByText("0px")).toBeVisible();
+    },
+  );
+
+  it("領域が上端にあれば、その中から引いても拾う", () => {
+    stubMatchMedia(true);
+    renderWithRegion("auto", 0);
+
+    pullFrom(screen.getByText("領域の中身"), REACHING_MOVE);
+
+    expect(screen.getByText(PULL_STATE.READY)).toBeVisible();
+  });
+
+  it("はみ出しを切り取るだけの領域は、送った量を持っていても拾う", () => {
+    stubMatchMedia(true);
+    renderWithRegion("hidden", 40);
+
+    pullFrom(screen.getByText("領域の中身"), REACHING_MOVE);
+
+    expect(screen.getByText(PULL_STATE.READY)).toBeVisible();
   });
 
   it("上端にいないときは拾わない", () => {

@@ -18,6 +18,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** calendar に出ている日を、暦の日付で取り出す。 */
+function shownDays(): (string | null)[] {
+  return screen.getAllByRole("button").map((button) => button.getAttribute("data-day"));
+}
+
 describe("DatePickerClient", () => {
   it("初期値を表示し、calendar 選択値を hidden input へ反映する", () => {
     const onValueChange = vi.fn();
@@ -50,9 +55,28 @@ describe("DatePickerClient", () => {
     render(<DatePickerClient defaultValue="2026-12-03" name="date" />);
     await userEvent.click(screen.getByRole("button", { name: /日付を選択$/ }));
 
-    expect(screen.getByRole("button", { name: "Go to the Next Month" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Go to the Next Month" }));
-    expect(screen.getByRole("grid")).toBeVisible();
+
+    expect(shownDays()).toContain("2027-01-15");
+    expect(shownDays()).not.toContain("2026-12-15");
+  });
+
+  it("選択済みの日付があれば、今月ではなくその月を開く", async () => {
+    render(<DatePickerClient defaultValue="2026-12-03" name="date" />);
+    await userEvent.click(screen.getByRole("button", { name: /日付を選択$/ }));
+
+    expect(shownDays()).toContain("2026-12-03");
+    expect(shownDays()).not.toContain("2026-08-15");
+  });
+
+  it("月の選択肢を 1月から 12月までの名前で出し、開いた月を選んでおく", async () => {
+    render(<DatePickerClient defaultValue="2026-12-03" name="date" />);
+    await userEvent.click(screen.getByRole("button", { name: /日付を選択$/ }));
+
+    expect(
+      screen.getAllByRole("option", { name: /^\d+月$/ }).map((option) => option.textContent),
+    ).toEqual(Array.from({ length: 12 }, (_, index) => `${index + 1}月`));
+    expect(screen.getByRole("option", { name: "12月" })).toHaveProperty("selected", true);
   });
 
   it("日付を選ぶと hidden input へ反映し、calendar を閉じる", async () => {

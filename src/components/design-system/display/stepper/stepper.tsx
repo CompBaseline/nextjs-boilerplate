@@ -80,8 +80,7 @@ export function Stepper({
  * `state` が `current` の項目へ `aria-current="step"` を与える。**1 つの `Stepper` の中で
  * `current` は 1 つだけにする。** 複数あると現在地が定まらない。
  *
- * 印は装飾で、`complete` では check、それ以外では `marker` に渡した番号を出す。色と印だけでは
- * 区別できないため、状態を表す語を読み上げ専用のテキストとして添える。
+ * 印は装飾で、色と印だけでは区別できないため、状態を表す語を読み上げ専用のテキストとして添える。
  *
  * @see Storybook `Display/Stepper`
  */
@@ -112,8 +111,8 @@ export function StepperItem({
    */
   stateLabel?: string;
   /**
-   * 現在地であっても、既に済ませた段階か。印だけを `complete` と同じにし、状態そのものは
-   * `current` のまま残す（現在地は 1 つに定まっている必要がある）。戻ったときに印まで消えると、
+   * 現在地であっても、既に済ませた段階か。印だけを `complete` と同じにして外側に
+   * 輪を付け、状態そのものは `current` のまま残す（現在地は 1 つに定まっている必要がある）。戻ったときに印まで消えると、
    * 済ませた入力が無かったように見える。
    *
    * @defaultValue `false`
@@ -139,7 +138,11 @@ export function StepperItem({
         className={cn(
           "size-6 shrink-0 rounded-full border border-border text-xs font-emphasis",
           showsCheck ? "bg-foreground text-background" : "bg-background text-muted-foreground",
-          state === STEPPER_STATE.CURRENT ? "border-foreground text-foreground" : "",
+          state === STEPPER_STATE.CURRENT && "border-foreground",
+          state === STEPPER_STATE.CURRENT &&
+            (passed
+              ? "ring-2 ring-foreground ring-offset-2 ring-offset-background forced-colors:outline-2 forced-colors:outline-offset-2"
+              : "text-foreground"),
         )}
         data-slot="stepper-item-marker"
       >

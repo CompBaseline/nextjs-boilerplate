@@ -64,6 +64,45 @@ describe("Stepper", () => {
     expect(item).toHaveTextContent("現在の段階・完了");
   });
 
+  it("済ませた現在地の印は、通過した段階と同じ塗りに輪を足し、文字の色を地の色のままにする", () => {
+    render(
+      <Stepper label="申請の進捗">
+        <StepperItem marker={1} passed={true} state="current">
+          入力
+        </StepperItem>
+        <StepperItem marker={2} state="complete">
+          確認
+        </StepperItem>
+      </Stepper>,
+    );
+
+    const [current, complete] = screen
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector('[data-slot="stepper-item-marker"]'));
+
+    expect(current).toHaveClass("bg-foreground", "text-background", "ring-2", "ring-foreground");
+    // 強制カラーでは ring が消えるため、同じ位置の outline が現在地を示す。
+    expect(current).toHaveClass("forced-colors:outline-2", "forced-colors:outline-offset-2");
+    expect(current).not.toHaveClass("text-foreground");
+    expect(complete).toHaveClass("bg-foreground", "text-background");
+    expect(complete).not.toHaveClass("ring-2");
+  });
+
+  it("まだ済ませていない現在地の印には、輪を付けない", () => {
+    render(
+      <Stepper label="申請の進捗">
+        <StepperItem marker={1} state="current">
+          入力
+        </StepperItem>
+      </Stepper>,
+    );
+
+    const marker = screen.getByRole("listitem").querySelector('[data-slot="stepper-item-marker"]');
+
+    expect(marker).toHaveClass("border-foreground", "text-foreground");
+    expect(marker).not.toHaveClass("ring-2");
+  });
+
   it("横に並べる指定では、向きを属性としても示す", () => {
     render(
       <Stepper label="申請の進捗" orientation="horizontal">

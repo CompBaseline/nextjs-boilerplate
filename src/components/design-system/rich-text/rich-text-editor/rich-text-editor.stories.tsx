@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useCallback, useState } from "react";
 import { userEvent, within } from "storybook/test";
 
+import { Button } from "../../action/button/button";
+import { BUTTON_SIZE, BUTTON_VARIANT } from "../../action/button/button.definition";
 import { Marker, MarkerContent } from "../../display/marker/marker";
 import { RichTextEditor } from "./rich-text-editor";
 
@@ -42,6 +44,25 @@ function RichTextEditorFixture({
         </Marker>
         <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{html}</pre>
       </section>
+    </div>
+  );
+}
+
+function SwitchingFixture() {
+  const [disabled, setDisabled] = useState(false);
+  const toggle = useCallback(() => setDisabled((current) => !current), []);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Button
+        className="self-start"
+        onClick={toggle}
+        size={BUTTON_SIZE.SMALL}
+        variant={BUTTON_VARIANT.OUTLINE}
+      >
+        {disabled ? "編集できるように戻す" : "読み取り専用にする"}
+      </Button>
+      <RichTextEditorFixture defaultValue={SAMPLE_HTML} disabled={disabled} />
     </div>
   );
 }
@@ -95,6 +116,11 @@ export const Preview: Story = {
 export const Disabled: Story = {
   render: () => <RichTextEditorFixture defaultValue={SAMPLE_HTML} disabled />,
 };
+
+/**
+ * 表示した後で読み取り専用へ切り替える場合。書きかけは残り、開いていたリンクの入力は隠れる。
+ */
+export const SwitchedAfterMount: Story = { render: () => <SwitchingFixture /> };
 
 /**
  * allowlist の外にあるタグを初期値へ渡した場合。
