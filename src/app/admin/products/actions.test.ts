@@ -28,6 +28,7 @@ const {
   discontinueProduct,
   redirect,
   refresh,
+  revalidatePath,
   unstable_rethrow,
   updateProduct,
   uploadProductImage,
@@ -42,6 +43,7 @@ const {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
   refresh: vi.fn(),
+  revalidatePath: vi.fn(),
   unstable_rethrow: vi.fn((error: unknown) => {
     if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT:")) {
       throw error;
@@ -59,7 +61,7 @@ vi.mock("@/logging/logging.server", () => ({
 }));
 
 vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
-vi.mock("next/cache", () => ({ refresh }));
+vi.mock("next/cache", () => ({ refresh, revalidatePath }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
 vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
 vi.mock("@/config/http/http.client", () => ({ MAX_UPLOAD_BYTES: 4 * 1024 * 1024 }));
@@ -122,6 +124,11 @@ beforeEach(() => {
   assertViewer.mockResolvedValue();
   asAdmin();
 });
+
+/** 商品 1 件を読む管理の画面。 */
+const PRODUCT_SCREENS = ["edit", "stock", "discontinue"].map(
+  (screen) => `/admin/products/${PRODUCT_ID}/${screen}`,
+);
 
 describe("uploadProductImageAction", () => {
   // ----- 正常系 -----
@@ -402,6 +409,26 @@ describe("updateProductAction", () => {
     );
   });
 
+  it("成立したら、一覧へ送る前に、その商品を読む画面を取り直させる", async () => {
+    updateProduct.mockImplementation(async () => {
+      expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    await expect(updateProductAction(idleActionState(), productForm())).rejects.toThrow(
+      "NEXT_REDIRECT:/admin/products",
+    );
+
+    expect(revalidatePath.mock.calls.flat()).toEqual(PRODUCT_SCREENS);
+  });
+
+  it("成立しなければ、取り直させない", async () => {
+    updateProduct.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
+
+    await updateProductAction(idleActionState(), productForm());
+
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   // ----- 異常系 -----
   it("session が無ければ更新せずに、一覧へ戻る入り直しへ送る", async () => {
     verifySession.mockResolvedValue(null);
@@ -572,6 +599,28 @@ describe("adjustProductStockAction", () => {
     await expect(adjustProductStockAction(idleActionState(), stockForm())).rejects.toThrow(
       "NEXT_REDIRECT:/admin/products",
     );
+  });
+
+  it("成立したら、一覧へ送る前に、その商品を読む画面を取り直させる", async () => {
+    adjustProductStock.mockImplementation(async () => {
+      expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    await expect(adjustProductStockAction(idleActionState(), stockForm())).rejects.toThrow(
+      "NEXT_REDIRECT:/admin/products",
+    );
+
+    expect(revalidatePath.mock.calls.flat()).toEqual(PRODUCT_SCREENS);
+  });
+
+  it("成立しなければ、取り直させない", async () => {
+    adjustProductStock.mockImplementation(
+      attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"),
+    );
+
+    await adjustProductStockAction(idleActionState(), stockForm());
+
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   // ----- 異常系 -----
