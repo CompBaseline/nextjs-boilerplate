@@ -9,6 +9,7 @@ import {
   judgeMergeEnd,
   PROTECTED_BRANCH_MESSAGE,
   readPullRequestBase,
+  readRefPresence,
   refuseDirtyTree,
   refuseProtectedBranch,
   USAGE_MESSAGE,
@@ -120,8 +121,8 @@ describe("conflictedPaths", () => {
     ]);
   });
 
-  it("空白や日本語を含むパスも、そのまま返す", () => {
-    expect(conflictedPaths("docs/手順 1.md \0")).toEqual(["docs/手順 1.md "]);
+  it("空白、日本語、改行を含むパスも、そのまま返す", () => {
+    expect(conflictedPaths("docs/手順 1.md \0a\nb.md\0")).toEqual(["docs/手順 1.md ", "a\nb.md"]);
   });
 
   it("衝突が無ければ空にする", () => {
@@ -150,17 +151,14 @@ describe("readPullRequestBase", () => {
 
   // ----- 異常系 -----
   it.each([
-    "HTTP 401: Bad credentials (https://api.github.com/graphql)",
-    "error connecting to api.github.com",
-    "spawnSync gh ENOENT",
-    "could not list: no pull requests found",
-  ])("%s は「PR が無い」と読まず、理由を返す", (reason) => {
+    [1, "HTTP 401: Bad credentials (https://api.github.com/graphql)"],
+    [1, "error connecting to api.github.com"],
+    [null, "spawnSync gh ENOENT"],
+    [1, "could not list: no pull requests found"],
+  ])("終了コード %s の「%s」は「PR が無い」と読まず、理由を返す", (exitCode, reason) => {
     expect(
-      readPullRequestBase({ succeeded: false, exitCode: 1, stdout: "", stderr: `${reason}\n` }),
-    ).toEqual({
-      kind: "unknown",
-      reason,
-    });
+      readPullRequestBase({ succeeded: false, exitCode, stdout: "", stderr: `${reason}\n` }),
+    ).toEqual({ kind: "unknown", reason });
   });
 
   it("成功したのに答えが空なら、確かめられなかったと読む", () => {
@@ -173,6 +171,24 @@ describe("readPullRequestBase", () => {
   });
 });
 
+describe("readRefPresence", () => {
+  // ----- 正常系 -----
+  it("正常に終われば、在る", () => {
+    expect(readRefPresence({ succeeded: true, exitCode: 0, stdout: "aaa\n", stderr: "" })).toBe(
+      true,
+    );
+  });
+
+  it("1 で終われば、無い", () => {
+    expect(readRefPresence({ succeeded: false, exitCode: 1, stdout: "", stderr: "" })).toBe(false);
+  });
+
+  // ----- 異常系 -----
+  it.each([null, 128])("終了コードが %s なら、無いとは読まない", (exitCode) => {
+    expect(readRefPresence({ succeeded: false, exitCode, stdout: "", stderr: "" })).toBeNull();
+  });
+});
+
 describe("judgeMergeEnd", () => {
   const MERGED = { succeeded: true, conflicted: [], inProgress: false, contained: true };
 
@@ -182,16 +198,20 @@ describe("judgeMergeEnd", () => {
   });
 
   // ----- 異常系 -----
-  it("未解決のパスがあれば 1 で、件数を言う", () => {
-    expect(
-      judgeMergeEnd({
-        succeeded: false,
-        conflicted: ["a.ts", "b.ts"],
-        inProgress: true,
-        contained: false,
-      }),
-    ).toEqual({ exitCode: 1, reason: expect.stringContaining("2 件") });
-  });
+  it.each([
+    [1, ["a.ts"]],
+    [2, ["a.ts", "b.ts"]],
+  ])(
+    "マージの途中で未解決のパスが %i 件あれば 1 で、件数と途中のままであることを言う",
+    (count, conflicted) => {
+      expect(
+        judgeMergeEnd({ succeeded: false, conflicted, inProgress: true, contained: false }),
+      ).toEqual({
+        exitCode: 1,
+        reason: `衝突（未解決のパスが ${count} 件。作業ツリーは MERGING のまま）`,
+      });
+    },
+  );
 
   it("未解決のパスが無いのに落ちたら、衝突と言わずに 2", () => {
     expect(judgeMergeEnd({ ...MERGED, succeeded: false, contained: false })).toEqual({
@@ -201,7 +221,7 @@ describe("judgeMergeEnd", () => {
   });
 
   it("成功で終わってもマージの途中のままなら、取り込んだと言わずに 2", () => {
-    expect(judgeMergeEnd({ ...MERGED, inProgress: true, contained: false })).toEqual({
+    expect(judgeMergeEnd({ ...MERGED, inProgress: true })).toEqual({
       exitCode: 2,
       reason: "衝突ではない理由で、マージが終わりませんでした（作業ツリーは MERGING のまま）",
     });

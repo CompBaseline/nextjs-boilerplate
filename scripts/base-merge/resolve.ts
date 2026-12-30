@@ -165,6 +165,23 @@ export function readPullRequestBase(outcome: CommandOutcome): PullRequestBase {
   return reason.startsWith(NO_PULL_REQUEST) ? { kind: "none" } : { kind: "unknown", reason };
 }
 
+/**
+ * `git rev-parse --verify --quiet` の終わり方から、その ref が在るかを読む。
+ *
+ * @remarks
+ * 無いときだけ 1 で終わります。ほかの終わり方は、有無を答えていません。
+ *
+ * @param outcome - `git rev-parse` の終わり方
+ * @returns 在れば true、無ければ false、確かめられなければ null
+ */
+export function readRefPresence(outcome: CommandOutcome): boolean | null {
+  if (outcome.succeeded) {
+    return true;
+  }
+
+  return outcome.exitCode === 1 ? false : null;
+}
+
 /** マージの終わり方。 */
 export type MergeEnd = {
   /** 終了コード。 */

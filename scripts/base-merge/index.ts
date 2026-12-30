@@ -18,6 +18,7 @@ import {
   isDryRun,
   judgeMergeEnd,
   readPullRequestBase,
+  readRefPresence,
   refuseDirtyTree,
   refuseProtectedBranch,
 } from "./resolve.js";
@@ -59,7 +60,8 @@ function main(argv: readonly string[]): void {
     finish("--dry-run のため、取り込みは行いません", 0);
   }
 
-  git(["fetch", REMOTE, base]);
+  // 追跡する ref を明示する。手元の fetch の設定がこの線を含まないと、origin/<線> は古いまま残る。
+  git(["fetch", REMOTE, `+refs/heads/${base}:refs/remotes/${REMOTE}/${base}`]);
   merge(`${REMOTE}/${base}`);
 }
 
@@ -100,17 +102,17 @@ function resolveBase(): string {
  * @param ref - 取り込む参照
  */
 function merge(ref: string): void {
+  // 並行する別の作業ツリーの fetch で ref が動いても、取り込んだ物と照らせるよう、先に SHA を採る。
+  const target = git(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
   // stdout はパスだけに空けてあるので、git の出力は両方とも stderr へ流す。
   const { status } = spawnSync("git", ["merge", "--no-edit", ref], { stdio: ["ignore", 2, 2] });
   const unmerged = attempt("git", ["diff", "-z", "--name-only", "--diff-filter=U"]);
   const conflicted = unmerged.succeeded ? conflictedPaths(unmerged.stdout) : null;
-  const mergeHead = attempt("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
   const end = judgeMergeEnd({
     succeeded: status === 0,
     conflicted,
-    // `--quiet` の rev-parse は、無いときだけ 1 で終わる。ほかの終わり方は、有無を答えていない。
-    inProgress: mergeHead.succeeded || (mergeHead.exitCode === 1 ? false : null),
-    contained: attempt("git", ["merge-base", "--is-ancestor", ref, "HEAD"]).succeeded,
+    inProgress: readRefPresence(attempt("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])),
+    contained: attempt("git", ["merge-base", "--is-ancestor", target, "HEAD"]).succeeded,
   });
 
   if (end.exitCode === 1) {
