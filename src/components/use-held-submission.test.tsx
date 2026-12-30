@@ -155,7 +155,7 @@ async function showPressable(operation: "recheck" | "revise") {
     form,
     press: ({ removes = true, afterwards = () => undefined }: PressOptions = {}) =>
       act(async () => {
-        result.current[operation]();
+        result.current[operation]({ currentTarget: button });
         if (removes) button.remove();
         afterwards();
       }),
@@ -336,7 +336,7 @@ describe("useHeldSubmission", () => {
   it("やり直すと、控えを消し、欄はそのままにして、直せるようにする", async () => {
     const { items, result } = await showRestored();
 
-    act(() => result.current.revise());
+    act(() => result.current.revise({ currentTarget: document.body }));
 
     expect(items.size).toBe(0);
     expect(result.current.outcomeOpen).toBe(false);
@@ -351,7 +351,7 @@ describe("useHeldSubmission", () => {
     await waitFor(() => expect(result.current.isUnverifiable).toBe(true));
     open.mockResolvedValue(OPENED);
 
-    await act(async () => result.current.recheck());
+    await act(async () => result.current.recheck({ currentTarget: document.body }));
 
     await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
     expect(result.current.isUnverifiable).toBe(false);
@@ -370,12 +370,21 @@ describe("useHeldSubmission", () => {
     },
   );
 
+  it("押してもボタンに focus が乗らないブラウザーでも、ボタンが消えれば form へ移す", async () => {
+    const { button, form, press: pressButton } = await showPressable("recheck");
+    button.blur();
+
+    await pressButton();
+
+    expect(form).toHaveFocus();
+  });
+
   it("押したボタンが残っていれば、focus を動かさない", async () => {
     const { button, press: pressButton } = await showPressable("recheck");
 
-    await pressButton({ removes: false });
+    await pressButton({ removes: false, afterwards: () => button.blur() });
 
-    expect(button).toHaveFocus();
+    expect(document.body).toHaveFocus();
   });
 
   it("押した後にほかの所へ移っていれば、focus を奪わない", async () => {

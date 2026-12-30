@@ -89,6 +89,11 @@ export type HeldFormProps = {
   readonly tabIndex: -1;
 };
 
+/** ボタンの押下。押したボタンは、押しても focus が乗らないブラウザーがあるので、`document.activeElement` では分からない。 */
+export type HeldPress = {
+  readonly currentTarget: Element;
+};
+
 /** {@link useHeldSubmission} が返すもの。 */
 export type HeldSubmission<T, TField extends string> = {
   /** 直前の送信の結果。 */
@@ -111,8 +116,8 @@ export type HeldSubmission<T, TField extends string> = {
   readonly send: (content: HeldContent, signals?: HeldSendSignals) => Promise<void>;
   /** いま送っても、ほかの送信を扱っていて捨てるかを答える。描き直す前の画面が呼んでも、いまの様子で答える。 */
   readonly ignoresSend: () => boolean;
-  readonly recheck: () => void;
-  readonly revise: () => void;
+  readonly recheck: (press: HeldPress) => void;
+  readonly revise: (press: HeldPress) => void;
 };
 
 /**
@@ -213,14 +218,20 @@ export function useHeldSubmission<T, TField extends string = string>({
       [deliver, desk, revision, setAcceptedRevision],
     ),
     ignoresSend: useCallback(() => desk.ignoresSend(revision), [desk, revision]),
-    recheck: useCallback(() => {
-      keepFocus();
-      void desk.recheck(revision);
-    }, [desk, keepFocus, revision]),
-    revise: useCallback(() => {
-      keepFocus();
-      void desk.revise(revision);
-    }, [desk, keepFocus, revision]),
+    recheck: useCallback(
+      (press) => {
+        keepFocus(press);
+        void desk.recheck(revision);
+      },
+      [desk, keepFocus, revision],
+    ),
+    revise: useCallback(
+      (press) => {
+        keepFocus(press);
+        void desk.revise(revision);
+      },
+      [desk, keepFocus, revision],
+    ),
   };
 }
 
@@ -283,8 +294,8 @@ function useFocusKeeping() {
 
   return {
     form,
-    keepFocus: useCallback(() => {
-      pressed.current = document.activeElement;
+    keepFocus: useCallback(({ currentTarget }: HeldPress) => {
+      pressed.current = currentTarget;
     }, []),
   };
 }

@@ -715,11 +715,15 @@ describe("AdminCampaignCreateView", () => {
 
     const opener = await screen.findByRole("button", { name: "内容を確認する" });
     await waitFor(() => expect(opener).toHaveFocus());
+    expect(opener).toHaveAttribute("aria-disabled", "true");
 
     await userEvent.keyboard("{Enter}");
-    await userEvent.keyboard("[Space]");
-    await userEvent.click(opener);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
+    await userEvent.keyboard("[Space]");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.click(opener);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
     await act(async () => answer.resolve(UNAVAILABLE));
