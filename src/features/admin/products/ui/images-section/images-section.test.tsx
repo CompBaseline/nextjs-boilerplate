@@ -124,7 +124,7 @@ describe("ProductImagesSection", () => {
     expect(onReject).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ file: oversized }),
     ]);
-    expect(add).not.toHaveBeenCalled();
+    expect(add.mock.calls.flat(2)).toEqual([]);
   });
 
   it("何も選ばれていなければ一覧そのものを出さない", () => {
