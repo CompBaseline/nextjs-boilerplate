@@ -420,8 +420,7 @@ export function createHeldDesk<T, TField extends string>({
         returnTurn();
         return null;
       case "request-seal":
-        if (sealWait === null) started.push(waitForSeal(action.revision));
-        else sealWait.ask(action.revision);
+        askSeal(action.revision, started);
         return null;
       case "request-open":
         started.push(requestOpen(action.revision, action.seal));
@@ -468,6 +467,17 @@ export function createHeldDesk<T, TField extends string>({
    */
   function signalFor(timeoutMs: number): AbortSignal {
     return AbortSignal.any([requests.signal, AbortSignal.timeout(timeoutMs)]);
+  }
+
+  /**
+   * 封を頼む。もう待っている押下があれば、その中で頼み直す。
+   *
+   * @param revision - 頼んだ時の画面の番号
+   * @param started - 始めた通信を足す並び。頼み直しは足さない
+   */
+  function askSeal(revision: number, started: Promise<void>[]): void {
+    if (sealWait === null) started.push(waitForSeal(revision));
+    else sealWait.ask(revision);
   }
 
   /**

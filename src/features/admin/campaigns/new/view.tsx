@@ -6,7 +6,6 @@ import { useCallback, useId, useMemo, useState } from "react";
 import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
 import { Button } from "@/components/design-system/action/button/button";
 import { useHeldSubmission } from "@/components/use-held-submission";
-import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import {
   type HeldDelivery,
@@ -39,6 +38,7 @@ import {
   type CampaignOwnField,
   type CreateCampaignAction,
   type CreateCampaignField,
+  type CreateCampaignState,
 } from "./form-state";
 import { CampaignConfirmDialog } from "./ui/confirm-dialog/confirm-dialog";
 import { CampaignLimitFields } from "./ui/limit-fields/limit-fields";
@@ -102,8 +102,7 @@ export function AdminCampaignCreateView({
   });
   const { fill, outcomeOpen, send, state } = held;
   const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
-  const conflictOpen = outcomeOpen && state.status === "error" && state.kind === ErrorKind.CONFLICT;
-  const result = conflictOpen
+  const result = outcomeOpen
     ? resendResultOf<void, CreateCampaignField>(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE)
     : state;
   const [confirming, setConfirming] = useState(false);
@@ -192,7 +191,7 @@ export function AdminCampaignCreateView({
           failureTitle={FAILURE_TITLE}
           held={{
             ...held,
-            state: shown === null || closesConfirmation(shown) ? idleActionState() : shown,
+            state: noticeStateOf(shown),
           }}
         />
       )}
@@ -259,4 +258,14 @@ export function AdminCampaignCreateView({
       />
     </div>
   );
+}
+
+/**
+ * 欄の上の知らせに出す結果を決める。欄の誤りは、それぞれの欄が伝えるので出さない。
+ *
+ * @param shown - 画面に出している結果。無ければ null
+ * @returns 知らせに出す結果
+ */
+function noticeStateOf(shown: CreateCampaignState | null): CreateCampaignState {
+  return shown === null || closesConfirmation(shown) ? idleActionState() : shown;
 }
