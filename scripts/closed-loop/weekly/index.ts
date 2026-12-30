@@ -592,6 +592,31 @@ function writeProposalPrompt(slug: string, manifest: string): void {
 }
 
 /**
+ * 通常のファイルから、バイト数に上限を設けて起票用の入力を読む。
+ * @param file - 起票ジョブが受け取った入力ファイルのパス
+ * @param limit - 受け付ける最大バイト数
+ * @param input - 診断に表示する入力の名称
+ * @returns 開いたファイルの UTF-8 テキスト
+ * @throws 通常のファイルとして読めないか、上限を超えたとき
+ */
+function readDraftInput(file: string, limit: number, input: string): string {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${input}を通常のファイルとして読めません`);
+    const buffer = Buffer.alloc(limit + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const bytes = fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (bytes === 0) return buffer.toString("utf8", 0, offset);
+      offset += bytes;
+    }
+    throw new Error(`${input}の容量上限を超えました`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
  * 現在の根拠と照合し、同じ案を再利用して新しい案だけを起票する。
  * @param slug - origin のリポジトリ
  * @param file - モデルの構造化出力を持つファイル
@@ -600,16 +625,13 @@ function writeProposalPrompt(slug: string, manifest: string): void {
  */
 function publishDrafts(slug: string, file: string, manifest: string): void {
   const { known, published, integrations } = draftSources(slug);
-  if (fs.statSync(file).size > 56_000) throw new Error("統合案の容量上限を超えました");
-  if (fs.statSync(manifest).size > 1_000) throw new Error("根拠一覧の容量上限を超えました");
+  const proposalInput = readDraftInput(file, 56_000, "統合案");
+  const manifestInput = readDraftInput(manifest, 1_000, "根拠一覧");
   let presented: number[];
   let proposal: unknown;
   try {
-    presented = z
-      .array(z.int().positive())
-      .max(30)
-      .parse(JSON.parse(fs.readFileSync(manifest, "utf8")));
-    proposal = JSON.parse(fs.readFileSync(file, "utf8"));
+    presented = z.array(z.int().positive()).max(30).parse(JSON.parse(manifestInput));
+    proposal = JSON.parse(proposalInput);
   } catch {
     throw new Error("統合案または提示した根拠の形式が不正です");
   }

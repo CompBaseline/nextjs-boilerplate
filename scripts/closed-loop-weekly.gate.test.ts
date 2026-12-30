@@ -878,6 +878,23 @@ describe("週次の統合案起票", { timeout }, () => {
     expect(result.output).not.toContain("PRIVATE_OUTPUT_SENTINEL");
     expect(fixture.calls().filter(({ args }) => args[0] === "issue")).toEqual([]);
   });
+
+  it.each([
+    { proposalSize: 56_001, manifestSize: 0, input: "統合案" },
+    { proposalSize: 0, manifestSize: 1_001, input: "根拠一覧" },
+  ])("$input が容量上限を超えたときは起票しない", ({ proposalSize, manifestSize, input }) => {
+    const fixture = setup([[issue(1, "手順を減らす")]]);
+    const proposal = path.join(fixture.root, "proposal.json");
+    const manifest = path.join(fixture.root, "manifest.json");
+    writeFileSync(proposal, proposalSize > 0 ? " ".repeat(proposalSize) : '{"concerns":[]}');
+    writeFileSync(manifest, manifestSize > 0 ? " ".repeat(manifestSize) : "[1]");
+
+    const result = fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(`${input}の容量上限を超えました`);
+    expect(fixture.calls().filter(({ args }) => args[0] === "issue")).toEqual([]);
+  });
 });
 
 describe("担当窓の週次レポート", { timeout }, () => {

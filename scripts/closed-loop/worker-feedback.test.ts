@@ -54,11 +54,9 @@ describe("parseWorkerFinding", () => {
 });
 
 describe("parseWorkerObservation", () => {
-  it("信頼された投稿者の計測値だけを読み、PR 番号を出力しない", () => {
-    const body = renderWorkerObservation({ ...measured, pr: 123, humanPrompts: 5 });
+  it("信頼された投稿者の計測値だけを読む", () => {
+    const body = renderWorkerObservation(measured);
     expect(parseWorkerObservation(body, "COLLABORATOR")).toEqual(measured);
-    expect(body).not.toContain("123");
-    expect(body).not.toContain("humanPrompts");
     expect(parseWorkerObservation(body, "CONTRIBUTOR")).toBeUndefined();
     expect(parseWorkerObservation("計測コメントではない", "OWNER")).toBeUndefined();
     expect(
@@ -93,6 +91,14 @@ describe("parseWorkerObservation", () => {
     ).toBeUndefined();
     expect(parseWorkerObservation(body.replace("closed_at: 20\n", ""), "OWNER")).toBeUndefined();
     expect(parseWorkerObservation(body.replace("w1000-worker1", "bad"), "OWNER")).toBeUndefined();
+  });
+});
+
+describe("renderWorkerObservation", () => {
+  it("専用 Issue の計測に PR 番号と人間の入力回数を含めない", () => {
+    expect(renderWorkerObservation({ ...measured, pr: 123, humanPrompts: 5 })).toBe(
+      renderWorkerObservation(measured),
+    );
   });
 });
 

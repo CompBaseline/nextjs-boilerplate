@@ -5,7 +5,7 @@ import { dropSecretSections, FINDING_KINDS, findingIn, type Summary } from "./su
 
 export const WORKER_SINK_LABEL = "feedback-worker-observations";
 export const WORKER_SINK_MARKER = "<!-- closed-loop-worker-sink:v1 -->";
-export const WORKER_OBSERVATION_MARKER = "<!-- closed-loop-worker-observation:v1 -->";
+const WORKER_OBSERVATION_MARKER = "<!-- closed-loop-worker-observation:v1 -->";
 
 const WORKER_SECTIONS = new Map([
   ["Friction", "摩擦"],
