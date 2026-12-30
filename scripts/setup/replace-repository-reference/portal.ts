@@ -69,7 +69,7 @@ export function buildDefaultPortalUrl(repository: string): string {
 export function stashPortalUrl(content: string, currentName: string): string {
   const name = RegExp.escape(currentName);
   const stashed = content.replace(
-    new RegExp(`https://${OWNER_PATTERN}\\.github\\.io/${name}/`, "g"),
+    new RegExp(String.raw`https://${OWNER_PATTERN}\.github\.io/${name}/`, "g"),
     PORTAL_URL_PLACEHOLDER,
   );
 
