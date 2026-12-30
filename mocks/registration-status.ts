@@ -12,13 +12,9 @@ const registrationToken = /^Bearer test-registration:(eligible|unavailable):(adm
 
 function scenarioFor(request: Request | undefined) {
   const match = registrationToken.exec(request?.headers.get("authorization") ?? "");
-  const status = match?.[1];
-  const role = match?.[2];
-  const subject = match?.[3];
-  if ((status !== "eligible" && status !== "unavailable") || subject === undefined) {
-    return null;
-  }
-  return { status, role, subject } as const;
+  if (match === null) return null;
+  const [, status, role, subject] = match;
+  return { status: status === "eligible" ? "eligible" : "unavailable", role, subject } as const;
 }
 
 export const registrationPatches: ReferencePatches = new Map([
@@ -52,9 +48,9 @@ export const registrationPatches: ReferencePatches = new Map([
         const key = `${scenario.status}:${scenario.subject}`;
         registered.delete(key);
         registered.set(key, Date.now() + REGISTERED_TTL_MS);
-        if (registered.size > MAX_RECORDED_SUBJECTS) {
-          const oldest = registered.keys().next().value;
-          if (oldest !== undefined) registered.delete(oldest);
+        for (const oldest of registered.keys()) {
+          if (registered.size <= MAX_RECORDED_SUBJECTS) break;
+          registered.delete(oldest);
         }
       }
       return response;

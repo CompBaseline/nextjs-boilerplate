@@ -1,7 +1,7 @@
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { getGoBoilerplateAPIMock } from "./api/endpoints.msw";
+import * as generated from "./api/endpoints.msw";
 import { handlers } from "./handlers";
 
 const ORIGIN = "https://api.test";
@@ -31,6 +31,30 @@ function indexOf(suffix: string): number {
   return index;
 }
 
+/** 口（method + path）の綴り。 */
+function endpointOf(handler: (typeof handlers)[number]): string {
+  return `${String(handler.info.method)} ${pathOf(handler)}`;
+}
+
+/** 応答本文を組み立てる関数を、生成物が持たない口。 */
+const BODILESS_ENDPOINTS = Object.entries(generated)
+  .filter(
+    ([name]) =>
+      name.endsWith("MockHandler") && !(name.replace(/MockHandler$/, "ResponseMock") in generated),
+  )
+  .map(([, build]) => endpointOf((build as () => (typeof handlers)[number])()));
+
+/** すべての口へ 1 回ずつ送る要求。 */
+const requests = handlers.map((handler) => {
+  const method = String(handler.info.method);
+  const url = `${ORIGIN}${pathOf(handler)
+    .replace(/^\*/, "")
+    .replace(/:[^/]+/g, "1")}`;
+  const body = METHODS_WITH_BODY.has(method) ? "{}" : undefined;
+
+  return { endpoint: endpointOf(handler), url, init: { method, body } };
+});
+
 describe("handlers", () => {
   // ----- 正常系 -----
   it("パラメータ区間の少ない口から順に並べる", () => {
@@ -49,11 +73,9 @@ describe("handlers", () => {
 
   it("生成物が持つ口をすべて通し、落とさず増やさない", () => {
     // 呼ぶたび別インスタンスが返るので、突き合わせは口（method + path）で行う。
-    const endpointOf = (handler: (typeof handlers)[number]) =>
-      `${String(handler.info.method)} ${pathOf(handler)}`;
-    const generated = getGoBoilerplateAPIMock().map(endpointOf).sort();
+    const expected = generated.getGoBoilerplateAPIMock().map(endpointOf).sort();
 
-    expect(handlers.map(endpointOf).sort()).toEqual(generated);
+    expect(handlers.map(endpointOf).sort()).toEqual(expected);
   });
 
   describe("応答本文を持つ口", () => {
@@ -103,16 +125,28 @@ describe("handlers", () => {
       });
     });
 
-    it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {
-      const requests = handlers.map((handler) => {
-        const method = String(handler.info.method);
-        const url = `${ORIGIN}${pathOf(handler)
-          .replace(/^\*/, "")
-          .replace(/:[^/]+/g, "1")}`;
-        const body = METHODS_WITH_BODY.has(method) ? "{}" : undefined;
+    it("どの口も成功の応答を返し、本文が無いのは 204 だけである", async () => {
+      const answers = await Promise.all(
+        requests.map(async ({ endpoint, url, init }) => {
+          const response = await fetch(url, init);
 
-        return { endpoint: `${method} ${url}`, url, init: { method, body } };
-      });
+          return { endpoint, status: response.status, body: await response.text() };
+        }),
+      );
+      const unexpected = answers.filter(
+        ({ status, body }) => status < 200 || status > 299 || (status === 204) !== (body === ""),
+      );
+
+      expect(unexpected).toEqual([]);
+      expect(
+        answers
+          .filter(({ status }) => status === 204)
+          .map(({ endpoint }) => endpoint)
+          .sort(),
+      ).toEqual([...BODILESS_ENDPOINTS].sort());
+    });
+
+    it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {
       const answer = ({ url, init }: (typeof requests)[number]) =>
         fetch(url, init).then((response) => response.text());
 
