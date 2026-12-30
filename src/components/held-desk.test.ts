@@ -326,10 +326,12 @@ describe("createHeldDesk", () => {
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
 
+    const shown = view();
     first.settle({ key: unit.heldKey, value: createHeldValue(0, "late") });
-    await first.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(ignored).not.toHaveBeenCalled();
+    expect(view()).toBe(shown);
   });
 
   it.each([
