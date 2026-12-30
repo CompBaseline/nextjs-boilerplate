@@ -22,7 +22,7 @@ So adding something "just in case" uniformly blocks even its safe uses.
 `command-guard` reads only the `Bash(...)` declarations in `deny` and holds nothing of its own — the population of what it blocks
 is this single place. The verdict splits the command line at separators **outside quotes** (`;` / `|` / `&&` / `$(` and so on),
 strips wrappers (`sh -c` and its kin such as `csh` / `fish` / `busybox sh` / `rtk run` / `make ai-<target>` / `sudo` / `env` / a `FOO=bar` prefix /
-`nohup` / `timeout` / `nice` / `xargs` / `command` / `exec` / `builtin` / `coproc` / `noglob` / `nocorrect` / `repeat`), and then matches the head of each segment against the declarations. The wrapper's own spelling is also matched as a segment, so listing
+`nohup` / `timeout` / `nice` / `xargs` / `command` / `exec` / `builtin` / `coproc` / `noglob` / `nocorrect` / `repeat`), and then matches the head of each segment against the declarations. A path or a leading `\` on the command name, and the options that stand before a `git` subcommand (`git -C <dir>` and so on), are also dropped before matching. On a `make` line, every target is matched, not only the first. The wrapper's own spelling is also matched as a segment, so listing
 `sudo` also blocks `echo; sudo …`. Text inside quotes is read as prose, so `grep -E 'a|git reset --hard'` is
 not blocked. However, **when another shell re-reads the quoted text as a command line**, its contents are split — quoted text passed to `sh -c` /
 `bash -lc` / `eval` / `su -c` / `runuser -c`, and the remaining arguments passed to `ssh <host>` / `watch`
@@ -32,6 +32,7 @@ spelling as prose in such a line, put it in a heredoc with a quoted delimiter (`
 when the delimiter ends the line. The body stays in the verdict, however, when something that reads it as a command line may receive it (a shell, `ssh`, `su` / `runuser`, `eval`, `source`,
 a `sudo` login shell, or a command whose name is settled only at run time). A here-string handed to one of these is treated the same way.
 With an unquoted delimiter, the command substitutions in the body are read too.
+A body written to a file is also read as a command line when the same line has a command outside the text-handling list. It is not read when every file written to is a document or another language's source, unless a command on the line may run what was written as a shell script (`grammar.ts` holds the list and the extensions).
 
 `command-guard` reads the line in two ways, by its spelling and by the shell grammar ([`grammar.ts`](../scripts/command-guard/grammar.ts), which uses `unbash`),
 and blocks when either finds a listed spelling. On a line made only of commands that treat a body as text (`cat`, `git commit`, `gh pr create` and so on;
