@@ -1,5 +1,8 @@
 // 測った結果から「なぜその値になったか」を引く。数値そのものは budget.ts が判定する。
 
+import type { ObservedPaint } from "./budget";
+import { readPaint } from "./metrics";
+
 /** 画素が動いた要素 1 つ。 */
 export type ShiftedElement = {
   /** その要素が寄与した CLS。 */
@@ -25,13 +28,38 @@ export type Diagnosis = {
   readonly viewportHeight: number;
   readonly shifted: readonly ShiftedElement[];
   readonly bootup: readonly BootupScript[];
-  readonly largestPaintElement: string | undefined;
+  /** 試行ごとの実測の描画。読めなかった試行は `null`。 */
+  readonly paints: readonly (ObservedPaint | null)[];
 };
 
 type Lhr = {
   audits?: Record<string, { details?: { items?: unknown[] } } | undefined>;
   configSettings?: { screenEmulation?: { height?: number } };
 };
+
+const SHIFT_AUDIT = "layout-shifts";
+const BOOTUP_AUDIT = "bootup-time";
+
+/** このモジュールが自分で読む audit の id。実測の描画のぶんは `metrics.ts` が持つ。 */
+export const DIAGNOSIS_AUDITS: readonly string[] = [SHIFT_AUDIT, BOOTUP_AUDIT];
+
+/**
+ * 画面 1 つの、試行ごとの結果のファイルを選ぶ。
+ *
+ * @param names - 出力先にあるファイルの名前
+ * @param screen - 画面の名前
+ * @returns 試行の順に並べたファイルの名前
+ */
+export function runFilesOf(names: readonly string[], screen: string): string[] {
+  return names
+    .flatMap((name) => {
+      const [, owner, run] = /^(.+)-(\d+)\.json$/.exec(name) ?? [];
+
+      return owner === screen ? [{ name, run: Number(run) }] : [];
+    })
+    .toSorted((left, right) => left.run - right.run)
+    .map(({ name }) => name);
+}
 
 /**
  * 監査 1 つの明細を取り出す。
@@ -85,11 +113,17 @@ export function estimateShift(
  * LHR から見立てを引く。
  *
  * @param screen - 画面の名前
- * @param lhr - Lighthouse の結果
+ * @param lhr - 動いた要素と script を読む、Lighthouse の結果
+ * @param runs - 実測の描画を読む、同じ画面の全試行の結果
+ * @defaultValue `runs` は `lhr` の 1 回だけ
  * @returns 1 画面ぶんの見立て
  */
-export function readDiagnosis(screen: string, lhr: Lhr): Diagnosis {
-  const shifted = itemsOf(lhr, "layout-shifts").flatMap((raw) => {
+export function readDiagnosis(
+  screen: string,
+  lhr: Lhr,
+  runs: readonly unknown[] = [lhr],
+): Diagnosis {
+  const shifted = itemsOf(lhr, SHIFT_AUDIT).flatMap((raw) => {
     const item = raw as { score?: number; node?: { selector?: string; boundingRect?: unknown } };
     const rect = item.node?.boundingRect as { top?: number; height?: number } | undefined;
 
@@ -105,7 +139,7 @@ export function readDiagnosis(screen: string, lhr: Lhr): Diagnosis {
         ];
   });
 
-  const bootup = itemsOf(lhr, "bootup-time").flatMap((raw) => {
+  const bootup = itemsOf(lhr, BOOTUP_AUDIT).flatMap((raw) => {
     const item = raw as { url?: string; total?: number; scripting?: number };
 
     return item.url === undefined || item.total === undefined
@@ -113,16 +147,12 @@ export function readDiagnosis(screen: string, lhr: Lhr): Diagnosis {
       : [{ url: item.url, total: item.total, scripting: item.scripting ?? 0 }];
   });
 
-  const paint = itemsOf(lhr, "largest-contentful-paint-element")[0] as
-    | { items?: { node?: { selector?: string } }[] }
-    | undefined;
-
   return {
     screen,
     viewportHeight: lhr.configSettings?.screenEmulation?.height ?? 0,
     shifted,
     bootup,
-    largestPaintElement: paint?.items?.[0]?.node?.selector,
+    paints: runs.map(readPaint),
   };
 }
 
@@ -169,9 +199,25 @@ export function formatDiagnosis(diagnosis: Diagnosis): string {
     }
   }
 
-  if (diagnosis.largestPaintElement !== undefined) {
-    lines.push(`  最大の描画: ${diagnosis.largestPaintElement}`);
+  for (const [index, paint] of diagnosis.paints.entries()) {
+    lines.push(`  実測の描画（${index + 1} 回目）: ${describePaint(paint)}`);
   }
 
   return lines.join("\n");
+}
+
+/**
+ * 実測の描画 1 つを、人が読む 1 行にする。
+ *
+ * @param paint - 実測の描画
+ * @returns 時刻と対象の要素。読めなければその旨
+ */
+function describePaint(paint: ObservedPaint | null): string {
+  if (paint === null) {
+    return "取れませんでした";
+  }
+
+  const times = `最初 ${Math.round(paint.fcpMs)} ms / 最大 ${Math.round(paint.lcpMs)} ms`;
+
+  return `${times} / 対象 ${paint.element ?? "取れませんでした"}`;
 }

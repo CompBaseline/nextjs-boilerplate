@@ -30,15 +30,22 @@ import {
   hasFailure,
   judge,
   type Measurement,
-  type MetricValues,
   missingScreens,
   parseBudget,
 } from "./budget";
 import { buildChromeFlags, buildLighthouseArgs } from "./command";
+import { runFilesOf } from "./diagnosis";
 import { collectMeasureInputs, measureInputsHash } from "./measure-inputs";
-import { aggregate, measureWithRetry, readMetrics } from "./metrics";
+import {
+  type Attempt,
+  aggregate,
+  measureWithRetry,
+  paintAtMedian,
+  readMetrics,
+  readPaint,
+} from "./metrics";
 import { planScreens, planTargets, type Target } from "./plan";
-import { renderFloor, renderReport } from "./report";
+import { paintWarning, renderFloor, renderReport } from "./report";
 import { parseCookiePairs } from "./session";
 import { expectedTotal, isShardFile, parseShard, shardFileName } from "./shard";
 import { decideTrigger } from "./trigger";
@@ -160,7 +167,7 @@ async function runOnce(
   target: Target,
   run: number,
   cookies: readonly BrowserCookie[],
-): Promise<MetricValues> {
+): Promise<Attempt> {
   return measureWithRetry(
     () => runOnceStrict(target, run, cookies),
     () => {
@@ -191,7 +198,7 @@ async function runOnceStrict(
   target: Target,
   run: number,
   cookies: readonly BrowserCookie[],
-): Promise<MetricValues> {
+): Promise<Attempt> {
   const output = join(OUTPUT_DIR, `${target.name}-${run}.json`);
   const browser = await startBrowser(
     chromium.executablePath(),
@@ -223,13 +230,14 @@ async function runOnceStrict(
     throw new Error(`${target.url} の計測結果がありません（終了コード ${String(result.status)}）`);
   }
 
-  const metrics = readMetrics(JSON.parse(readFileSync(output, "utf8")));
+  const lhr: unknown = JSON.parse(readFileSync(output, "utf8"));
+  const values = readMetrics(lhr);
 
   if (result.status !== 0) {
     throw new Error(`${target.url} の計測が失敗しました（終了コード ${String(result.status)}）`);
   }
 
-  return metrics;
+  return { values, paint: readPaint(lhr) };
 }
 
 /**
@@ -249,13 +257,22 @@ async function measure(
   runs: number,
   cookies: readonly BrowserCookie[],
 ): Promise<Measurement> {
-  const values: MetricValues[] = [];
+  const attempts: Attempt[] = [];
 
-  for (let run = 1; run <= runs; run += 1) {
-    values.push(await runOnce(target, run, cookies));
+  // 途中で止めた回の後に、前の回の試行が今回のものとして読まれないようにする。
+  for (const name of runFilesOf(readdirSync(OUTPUT_DIR), target.name)) {
+    rmSync(join(OUTPUT_DIR, name));
   }
 
-  return { name: target.name, values: aggregate(values) };
+  for (let run = 1; run <= runs; run += 1) {
+    attempts.push(await runOnce(target, run, cookies));
+  }
+
+  return {
+    name: target.name,
+    values: aggregate(attempts.map(({ values }) => values)),
+    paint: paintAtMedian(attempts),
+  };
 }
 
 /**
@@ -322,6 +339,12 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
   }
 
   const verdicts = judge(measurements, budget);
+  const warning = paintWarning(verdicts);
+
+  if (warning !== "" && process.env["GITHUB_ACTIONS"] === "true") {
+    // 報告より前に出す。PR のコメントは、ログの表の見出しから後ろを全部載せる。
+    console.log(`::warning::${warning}`);
+  }
 
   console.log(
     renderReport(verdicts, budget.runs.count, renderFloor(measurements, budget.floor.screen)),
