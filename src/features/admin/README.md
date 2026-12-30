@@ -266,7 +266,7 @@ defines or issues a coupon asks for.
 | `ui/radio-field/` | One choice among a few. The caller holds the value |
 | `page-window.ts` | How the page numbers listed in offset pagination are chosen, and attaching each its destination. Collapses distant ranges into an ellipsis marker; the screen supplies how a destination is built |
 | `use-confirmation-target.ts` | Which row is being confirmed, and closing the confirmation once a result for it returns. The caller decides what it holds per confirmation, and may say which row a result answers |
-| `use-row-action-state.ts` | Sending an operation on a row and keeping its results together with the rows they answer, read from the submitted form. A failure stays until a result for the same row arrives. The confirmation is closable while sending, so a result need not belong to the row open now |
+| `use-row-action-state.ts` | Sending an operation on a row and keeping its results together with the rows they answer, read from the submitted form. The latest result of each row stays until a result for the same row arrives. The confirmation is closable while sending, so a result need not belong to the row open now |
 | `use-unread-answers.ts` | The results still to be shown above a list. Moving to another page lowers the ones that were on screen, and keeps one that arrives afterwards |
 | `ui/offset-pagination/` | Pagination that jumps to any page. Receives the links and the accessible name as data, so it renders on either side of the client boundary |
 | `users/display-name.ts` | Lines up family and given names into the display name. The order is a presentation decision the contract leaves open |
