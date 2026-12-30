@@ -31,11 +31,18 @@ function indexOf(suffix: string): number {
   return index;
 }
 
-/** 応答本文を組み立てる関数を、生成物が持たない口の数。 */
-const BODILESS_COUNT = Object.keys(generated).filter(
-  (name) =>
-    name.endsWith("MockHandler") && !(name.replace(/MockHandler$/, "ResponseMock") in generated),
-).length;
+/** 口（method + path）の綴り。 */
+function endpointOf(handler: (typeof handlers)[number]): string {
+  return `${String(handler.info.method)} ${pathOf(handler)}`;
+}
+
+/** 応答本文を組み立てる関数を、生成物が持たない口。 */
+const BODILESS_ENDPOINTS = Object.entries(generated)
+  .filter(
+    ([name]) =>
+      name.endsWith("MockHandler") && !(name.replace(/MockHandler$/, "ResponseMock") in generated),
+  )
+  .map(([, build]) => endpointOf((build as () => (typeof handlers)[number])()));
 
 /** すべての口へ 1 回ずつ送る要求。 */
 const requests = handlers.map((handler) => {
@@ -45,7 +52,7 @@ const requests = handlers.map((handler) => {
     .replace(/:[^/]+/g, "1")}`;
   const body = METHODS_WITH_BODY.has(method) ? "{}" : undefined;
 
-  return { endpoint: `${method} ${url}`, url, init: { method, body } };
+  return { endpoint: endpointOf(handler), url, init: { method, body } };
 });
 
 describe("handlers", () => {
@@ -66,8 +73,6 @@ describe("handlers", () => {
 
   it("生成物が持つ口をすべて通し、落とさず増やさない", () => {
     // 呼ぶたび別インスタンスが返るので、突き合わせは口（method + path）で行う。
-    const endpointOf = (handler: (typeof handlers)[number]) =>
-      `${String(handler.info.method)} ${pathOf(handler)}`;
     const expected = generated.getGoBoilerplateAPIMock().map(endpointOf).sort();
 
     expect(handlers.map(endpointOf).sort()).toEqual(expected);
@@ -133,7 +138,12 @@ describe("handlers", () => {
       );
 
       expect(unexpected).toEqual([]);
-      expect(answers.filter(({ status }) => status === 204)).toHaveLength(BODILESS_COUNT);
+      expect(
+        answers
+          .filter(({ status }) => status === 204)
+          .map(({ endpoint }) => endpoint)
+          .sort(),
+      ).toEqual([...BODILESS_ENDPOINTS].sort());
     });
 
     it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {

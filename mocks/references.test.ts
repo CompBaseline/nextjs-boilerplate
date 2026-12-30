@@ -295,9 +295,10 @@ describe("REFERENCE_PATCHES", () => {
 
     for (const entry of patched) {
       expect(entry.discountAmount > 0).toBe(entry.appliedCoupon !== null);
-      // 小計 $10.00 に対して、なし / 定額 $5.00 / 上限 $1.00 の 10% / 上限の無い 15% の切り捨て。
-      expect([0, 500, 100, 150]).toContain(entry.discountAmount);
     }
+
+    // 小計 $10.00 に対して、上限の無い 15% の切り捨て / なし / 定額 $5.00 / 上限 $1.00 の 10%。
+    expect(patched.slice(0, 4).map((entry) => entry.discountAmount)).toEqual([150, 0, 500, 100]);
 
     expect(new Set(patched.map((entry) => entry.appliedCoupon === null)).size).toBe(2);
   });
@@ -349,7 +350,7 @@ describe("REFERENCE_PATCHES", () => {
     const patched = patchOf("getGetPurchasesResponseMock")(
       {
         items: [
-          { code: "c1", status: { id: "s0" } },
+          { code: "c1", totalAmount: 1_200, status: { id: "s0" } },
           { code: "c2", status: { id: "s1" } },
         ],
         nextCursor: null,
@@ -361,6 +362,7 @@ describe("REFERENCE_PATCHES", () => {
       items: [
         {
           code: "c1",
+          totalAmount: 1_200,
           status: PURCHASE_STATUSES[1],
           firstItemName: "ランニングシューズ 軽量クッション",
         },
