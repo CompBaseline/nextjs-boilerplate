@@ -170,7 +170,8 @@ export function createHeldScreen(pair: string): HeldScreen {
  * @remarks
  * 何も行いません。行うことは、呼んだ側が並んだ順に行います。保存値は、出来事を受けた瞬間に読み直して渡します。
  *
- * 画面が固定した組と、いまの組が違えば、先に読み直します。押したことは、そこで捨てます。
+ * 画面が固定した組と、いまの組が違えば、先に読み直します。押したことは、そこで捨てます。ただし、
+ * 戻した中身も控えも無い画面で送ろうとしたのなら、読み直した後の画面で受けます。
  *
  * @param screen - いまの画面
  * @param event - 受けた出来事
@@ -217,11 +218,29 @@ function stepAfterPairChange(
   around: HeldSurroundings,
 ): HeldStep {
   const [afterReread, first] = respond(screen, { type: "pair-changed" }, around);
-  if (isPress(event)) return [afterReread, inOrder(first)];
+  if (isPress(event) && !startsAfresh(screen, event, around)) return [afterReread, inOrder(first)];
 
   const [next, rest] = advanceRevision(afterReread, respond(afterReread, event, around));
 
   return [next, inOrder([...first, ...rest])];
+}
+
+/**
+ * ログインの印の組が替わった後の押下を、新しい送信としてそのまま受けてよいかを答える。
+ *
+ * @param screen - 読み直す前の画面
+ * @param event - 押したこと
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 戻した中身も控えも無い画面で、いま見えている送るボタンを押したのなら true
+ */
+function startsAfresh(screen: HeldScreen, event: PressEvent, around: HeldSurroundings): boolean {
+  return (
+    event.type === "press-send" &&
+    event.revision === screen.revision &&
+    screen.phase === "clear" &&
+    !screen.keepsContent &&
+    acceptsNew(around)
+  );
 }
 
 /**

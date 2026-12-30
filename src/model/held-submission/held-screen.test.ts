@@ -624,6 +624,53 @@ describe("stepHeldScreen", () => {
     expect(actions).toEqual([{ type: "drop-notice" }, { type: "drop-content" }]);
   });
 
+  it("戻した中身も控えも無い画面なら、組が替わった後の送る押下を、いまの組で受ける", () => {
+    const clear: HeldScreen = {
+      ...restored,
+      phase: "clear",
+      seal: null,
+      round: 0,
+      keepsContent: false,
+    };
+
+    const [next, actions] = stepHeldScreen(
+      clear,
+      { type: "press-send", revision: REVISION },
+      { ...calmSurroundings, pair: "next-person", stored: { kind: "none" } },
+    );
+
+    expect(next).toMatchObject({ phase: "sealing", pair: "next-person", keepsContent: false });
+    expect(next.revision).toBeGreaterThan(REVISION);
+    expect(actions).toEqual([
+      { type: "drop-notice" },
+      { type: "take-slot" },
+      { type: "request-seal", revision: next.revision },
+    ]);
+  });
+
+  it.each<{
+    readonly situation: string;
+    readonly screen?: Partial<HeldScreen>;
+    readonly around?: Partial<HeldSurroundings>;
+    readonly revision?: number;
+  }>([
+    { situation: "戻した中身が欄に残っている", screen: { keepsContent: true } },
+    { situation: "控えが見つかった", around: { stored: item("theirs") } },
+    { situation: "保存値が壊れている", around: { stored: { kind: "broken" } } },
+    { situation: "保存値を読めない", around: { stored: { kind: "unreadable" } } },
+    { situation: "ほかの画面が送信を始めている", around: { slotFree: false } },
+    { situation: "描き直す前のボタンを押した", revision: REVISION - 1 },
+  ])("組が替わった後の送る押下は、$situationなら、封を頼まない", ({ screen, around, revision }) => {
+    const [, actions] = stepHeldScreen(
+      { ...restored, phase: "clear", seal: null, round: 0, keepsContent: false, ...screen },
+      { type: "press-send", revision: revision ?? REVISION },
+      { ...calmSurroundings, pair: "next-person", stored: { kind: "none" }, ...around },
+    );
+
+    expect(actions.map(({ type }) => type)).not.toContain("request-seal");
+    expect(actions.map(({ type }) => type)).not.toContain("send");
+  });
+
   it("組が替わった後に届いた中身は、見せない", () => {
     const checking: HeldScreen = { ...restored, phase: "checking", keepsContent: false };
 

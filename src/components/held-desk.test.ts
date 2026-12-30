@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldReply } from "@/model/held-submission/held-form";
@@ -670,6 +671,42 @@ describe("createHeldDesk", () => {
     expect(unit.open).toHaveBeenCalledTimes(2);
     expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
     expect(unit.stored()).not.toBeNull();
+  });
+
+  it("印が替わった直後に続けて 2 回押しても、1 回の送信として送る", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    const deliver = replying(SUCCESS);
+    const revision = press();
+
+    unit.tab.pair = "b";
+    await Promise.all([
+      desk.send(CONTENT, revision, deliver),
+      desk.send(CONTENT, revision, deliver),
+    ]);
+
+    expect(unit.seal).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+  });
+
+  it("印が替わった直後の押下でも、画面を開いた人と違うと断られたら、送らず理由を出す", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    unit.seal.mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
+    const deliver = replying(SUCCESS);
+
+    unit.tab.pair = "b";
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(unit.stored()).toBeNull();
+    expect(view()).toMatchObject({
+      phase: "clear",
+      state: { status: "error", kind: ErrorKind.VIEWER_CHANGED },
+    });
   });
 
   it("印が同じなら、確かめ直さない", async () => {
