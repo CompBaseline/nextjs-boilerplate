@@ -138,7 +138,7 @@ audits the change and nothing else").
 
 ## Step 1 — Gather Context
 
-- Resolve the base ref and produce the review target: `git diff <base>...HEAD` (or `git diff` for uncommitted), plus the changed-file list (`git diff --name-only ...`).
+- Resolve the base ref and produce the review target: after `git fetch origin <base>`, `git diff origin/<base>...HEAD` (or `git diff` for uncommitted), plus the changed-file list (`git diff --name-only ...`).
 - Detect which **kernels / elements** are touched. The inventory is ADR [0014](../../../docs/adr/0014-directory-structure.md)'s physical layout, and what each may import is ADR [0008](../../../docs/adr/0008-frontend-responsibility.md)'s dependency matrix: `src/app/**` (3 elements — route-segment `page`/`layout`, route-handler `route.ts`, metadata), `src/features/<name>/**`, `src/model/**`, `src/components/**`, `src/adapters/server/**` · `src/adapters/client/**`, `src/capabilities/**`, `src/stores/**`, `src/config/**`, `src/errors/**`, `src/logging/**`, `src/observability/**` — plus the **boot / build boundary entries that sit outside the kernels**: `src/proxy.ts`, `src/instrumentation.ts`, `next.config.ts`. A kernel can be absent from disk (ADR 0014 creates each only when its decision lands); detect what exists rather than assuming the full set.
 - Note whether a **request-time seam** is touched — a Route Handler (`src/app/**/route.ts`), a Server Action (`src/features/<name>/actions.ts`), `src/proxy.ts`, the response header configuration (`next.config.ts` `headers()`), or the **layout shell / Provider composition** (`src/app/**/layout.tsx` — ADR [0013](../../../docs/adr/0013-layout-shell-mount.md); a missing Provider only fails when the route actually renders). This decides whether Step 4-2 runs. <!-- skill-lint-ignore -->
 - Note whether a **generated API artifact** is touched (`**/gen/**` — the types / zod schemas of ADR [0038](../../../docs/adr/0038-api-type-generation.md)). A regenerated artifact ripples to every consumer, so widen the review to the `adapters` conversions and features that import it, not just the changed file.
@@ -206,7 +206,7 @@ Run this from the **orchestrator (main session)**, not a subagent — it needs i
 
 Gate: the diff touches `src/**`, `next.config.ts`, `src/proxy.ts`, or `src/instrumentation.ts`.
 
-Run `pnpm build`. This is not a slower `pnpm lint:ci` / `pnpm typecheck` — those are per-file and structurally cannot see the module graph the build assembles:
+Run `APP_ENV=local APP_API_MODE=mock pnpm build`. This is not a slower `pnpm lint:ci` / `pnpm typecheck` — those are per-file and structurally cannot see the module graph the build assembles:
 
 - **RSC / Client boundary violations** — a `server-only` module reachable from the client graph, `"use client"` on a module that imports server config, a client hook mixed into `adapters/server` (ADR [0011](../../../docs/adr/0011-adapters-server-client-split.md)).
 - **Secret leakage into the client bundle** — server config reached from a client-side layer. ADR [0017](../../../docs/adr/0017-environment-variable-management.md) lets only `NEXT_PUBLIC_` literals cross, and the bundle is where the violation actually materializes.
@@ -219,7 +219,7 @@ A build failure **is** a CONFIRMED finding: report it with the output. Do not fi
 
 Gate: Step 1 found a touched **request-time seam** (the list is in Step 1).
 
-1. Start the app built in 4-1: `pnpm start --port <3000+N>`, on a port distinct from other worktrees so a parallel session's server is not the one under test. Run it in the background and stop it when done.
+1. Start the app built in 4-1: `APP_ENV=local APP_API_MODE=live pnpm start --port <3000+N>`, on a port distinct from other worktrees so a parallel session's server is not the one under test. Run it in the background and stop it when done. Parts prerendered in 4-1 still hold mock values. Do not read them as a success response from the backend.
 2. `curl -i` the touched path(s) and assert:
    - the happy-path status and body shape;
    - **no raw upstream status leaks** — a backend failure must surface as the normalized `errors` classification, not a pass-through 4xx/5xx (ADR [0037](../../../docs/adr/0037-bff-api-integration.md));
@@ -310,7 +310,7 @@ The confirmation above covers the target, count, and content of the review. Keep
 
    The anchor commit MUST be the commit pushed to the PR. If local `HEAD` ≠ `@{u}`, warn the user to push first (the API rejects comments whose `commit_id` is not on the PR).
 
-2. Decide which findings can be inline. A GitHub inline comment must target a line present in the PR diff. Parse the diff hunks (`gh pr diff <PR> --patch` or `git diff <base>...HEAD`):
+2. Decide which findings can be inline. A GitHub inline comment must target a line present in the PR diff. Parse the diff hunks (`gh pr diff <PR> --patch` or `git diff origin/<base>...HEAD`):
    - `(path, line)` inside an added/context hunk → inline comment, `side: "RIGHT"`.
    - `(path, line)` on a removed line → inline comment, `side: "LEFT"`.
    - Off-diff (the reviewer referenced unchanged context) → **cannot** be inline; fold it into the review summary `body`.

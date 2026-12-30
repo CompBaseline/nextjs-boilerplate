@@ -107,7 +107,7 @@
 
 ## Step 1 — コンテキスト収集
 
-- ベース ref を解決しレビュー対象を作る: `git diff <base>...HEAD`（未コミットなら `git diff`）+ 変更ファイル一覧（`git diff --name-only ...`）。
+- ベース ref を解決しレビュー対象を作る: `git fetch origin <base>` の後に `git diff origin/<base>...HEAD`（未コミットなら `git diff`）+ 変更ファイル一覧（`git diff --name-only ...`）。
 - どの**カーネル / element** が触られたか検出する。何が在るかは ADR [0014](../../../docs/adr/0014-directory-structure.ja.md) の物理レイアウト、各々が何を import してよいかは ADR [0008](../../../docs/adr/0008-frontend-responsibility.ja.md) の依存マトリクスが正: `src/app/**`（3 element — route-segment `page`/`layout` / route-handler `route.ts` / metadata）、`src/features/<name>/**`、`src/model/**`、`src/components/**`、`src/adapters/server/**`・`src/adapters/client/**`、`src/capabilities/**`、`src/stores/**`、`src/config/**`、`src/errors/**`、`src/logging/**`、`src/observability/**` — に加えて**カーネルの外側にある起動 / ビルド境界エントリ**: `src/proxy.ts`、`src/instrumentation.ts`、`next.config.ts`。カーネルはディスク上に無いことがある（ADR 0014 は対応決定が下りた時点で初めて作成する）ので、全部揃っている前提を置かず実在するものを検出する。
 - **リクエスト時の seam** が触られたか — Route Handler（`src/app/**/route.ts`）/ Server Action（`src/features/<name>/actions.ts`）/ `src/proxy.ts` / レスポンスヘッダー設定（`next.config.ts` の `headers()`）/ **layout shell・Provider 合成**（`src/app/**/layout.tsx` — ADR [0013](../../../docs/adr/0013-layout-shell-mount.ja.md)。Provider の欠落は当該ルートが実際にレンダリングされて初めて落ちる）。Step 4-2 を回すかの判定。 <!-- skill-lint-ignore -->
 - **生成 API 成果物**（`**/gen/**` — ADR [0038](../../../docs/adr/0038-api-type-generation.ja.md) の型 / zod スキーマ）が触られたか。再生成は全 consumer に波及するので、変更ファイルだけでなくそれを import する `adapters` 変換と feature までレビュー範囲を広げる。
@@ -171,7 +171,7 @@ subagent ではなく **オーケストレーター（メインセッション�
 
 ゲート: diff が `src/**` / `next.config.ts` / `src/proxy.ts` / `src/instrumentation.ts` に触れている。
 
-`pnpm build` を実行する。これは遅い `pnpm lint:ci` / `pnpm typecheck` ではない。あちらはファイル単位であり、build が組み上げるモジュールグラフを構造的に見られない:
+`APP_ENV=local APP_API_MODE=mock pnpm build` を実行する。これは遅い `pnpm lint:ci` / `pnpm typecheck` ではない。あちらはファイル単位であり、build が組み上げるモジュールグラフを構造的に見られない:
 
 - **RSC / Client 境界違反** — `server-only` モジュールが client グラフから到達可能、server config を import するモジュールへの `"use client"`、`adapters/server` への client hook 混入（ADR [0011](../../../docs/adr/0011-adapters-server-client-split.ja.md)）。
 - **secret の client バンドル漏洩** — client 側の層から server config へ到達している。ADR [0017](../../../docs/adr/0017-environment-variable-management.ja.md) が越境を許すのは `NEXT_PUBLIC_` リテラルのみで、違反が実体化するのはバンドルの中。
@@ -184,7 +184,7 @@ build 失敗は **それ自体が CONFIRMED な finding**。出力付きで報�
 
 ゲート: Step 1 が**リクエスト時の seam**の変更を検出している（一覧は Step 1 が持つ）。
 
-1. 4-1 でビルドしたアプリを起動: `pnpm start --port <3000+N>`。並行 worktree のサーバーを叩いてしまわないよう、他と異なるポートを使う。バックグラウンドで走らせ、終わったら止める。
+1. 4-1 でビルドしたアプリを起動: `APP_ENV=local APP_API_MODE=live pnpm start --port <3000+N>`。並行 worktree のサーバーを叩いてしまわないよう、他と異なるポートを使う。バックグラウンドで走らせ、終わったら止める。4-1 でプリレンダーした部分にはモックの値が残る。バックエンドの成功応答と読まない。
 2. 対象パスへ `curl -i` し検証する:
    - 正常系のステータスとボディ形。
    - **生の上流ステータスを漏らしていないこと** — バックエンド障害は素通しの 4xx/5xx ではなく正規化された `errors` 分類として現れねばならない（ADR [0037](../../../docs/adr/0037-bff-api-integration.ja.md)）。
@@ -268,7 +268,7 @@ tier 順に、tier 内で重大度順、CONFIRMED を PLAUSIBLE より先に —
 
    アンカーコミットは PR へ push 済みのコミットでなければならない。ローカル `HEAD` ≠ `@{u}` なら先に push するようユーザーへ警告する（PR 上に無い `commit_id` のコメントは API が拒否する）。
 
-2. どの finding をインラインにできるか判定する。GitHub のインラインコメントは PR diff に存在する行しか対象にできない。diff ハンクを解析する（`gh pr diff <PR> --patch` または `git diff <base>...HEAD`）:
+2. どの finding をインラインにできるか判定する。GitHub のインラインコメントは PR diff に存在する行しか対象にできない。diff ハンクを解析する（`gh pr diff <PR> --patch` または `git diff origin/<base>...HEAD`）:
    - 追加行/文脈行のハンク内の `(path, line)` → インラインコメント、`side: "RIGHT"`。
    - 削除行の `(path, line)` → インラインコメント、`side: "LEFT"`。
    - diff 外（reviewer が未変更の文脈を参照した）→ インライン **不可**。レビューサマリの `body` へ畳み込む。

@@ -385,7 +385,7 @@ count=<動いた枚数>
 ## 確認
 
 ```bash
-pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
+pnpm lint:ci && pnpm typecheck && APP_ENV=local APP_API_MODE=mock pnpm build && pnpm test
 ```
 
 CI 側は、PR を 1 本立てれば検査が始まる。変更が届かない検査は飛ばされる。落ちたジョブの引き先は

@@ -382,7 +382,7 @@ detailed usage, see [`src/features/dev-session/README.md`](../../src/features/de
 ## Confirmation
 
 ```bash
-pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
+pnpm lint:ci && pnpm typecheck && APP_ENV=local APP_API_MODE=mock pnpm build && pnpm test
 ```
 
 On the CI side, opening one PR starts the checks. One that the change cannot reach is skipped. To look up a failed job, see
