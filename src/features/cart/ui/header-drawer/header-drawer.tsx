@@ -17,6 +17,18 @@ import { useCartStore } from "@/stores/cart-store";
 import { focusCartEntrance } from "../../focus-target";
 import { CartContents } from "../contents/contents";
 
+/**
+ * drawer が閉じて、focus がどこにも戻らなかったら、入口へ移す。
+ *
+ * @remarks
+ * 開いたときの要素へ戻す処理が終わってから確かめます。先に入口へ移すと、戻せるときにも入口を経由します。
+ */
+function focusEntranceIfLost(): void {
+  queueMicrotask(() => {
+    if (document.activeElement === document.body) focusCartEntrance();
+  });
+}
+
 /** `CartHeaderDrawer` の props。 */
 export type CartHeaderDrawerProps = {
   /** 表示するカート。 */
@@ -58,9 +70,7 @@ export function CartHeaderDrawer({ cart, onReady }: CartHeaderDrawerProps) {
     <Drawer direction="right" onOpenChange={setOpen} open={isOpen}>
       <DrawerContent
         className="flex flex-col"
-        // 引き手を持たない drawer は既定の戻し先が無い。先に入口へ移しておくと、開いたときの要素へ
-        // 戻せないときに入口が残る。
-        onCloseAutoFocus={focusCartEntrance}
+        onCloseAutoFocus={focusEntranceIfLost}
         onOpenAutoFocus={focusSurface}
         ref={surfaceRef}
       >

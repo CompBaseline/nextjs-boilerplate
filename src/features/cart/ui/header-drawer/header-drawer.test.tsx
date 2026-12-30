@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -108,6 +109,8 @@ describe("CartHeaderDrawer", () => {
         <CartHeaderDrawer cart={CART} onReady={vi.fn()} />
       </>,
     );
+    const focusEntrance = vi.fn();
+    entrance().addEventListener("focus", focusEntrance);
     await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
 
     const dialog = await screen.findByRole("dialog", { name: "カート" });
@@ -118,6 +121,34 @@ describe("CartHeaderDrawer", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "商品の側から開く" })).toHaveFocus(),
     );
+    expect(focusEntrance).not.toHaveBeenCalled();
+  });
+
+  it("開いた操作が画面から消えていたら、閉じると入口へ focus を移す", async () => {
+    const user = userEvent.setup();
+    const screenOf = (opener: ReactNode) => (
+      <>
+        {opener}
+        <CartHeaderToggle count={CART.lines.length} />
+        <CartHeaderDrawer cart={CART} onReady={vi.fn()} />
+      </>
+    );
+    const { rerender } = render(
+      screenOf(
+        <button onClick={openFromProduct} type="button">
+          商品の側から開く
+        </button>,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    rerender(screenOf(null));
+    await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
+
+    await waitFor(() => expect(entrance()).toHaveFocus());
   });
 
   it("入口から開いたときは、閉じると入口へ focus を戻す", async () => {
