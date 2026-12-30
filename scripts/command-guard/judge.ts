@@ -515,6 +515,16 @@ function readsCommands(line: string): boolean {
 }
 
 /**
+ * 包みを 1 枚ずつ剥がしながら、先頭に立つコマンドの名前を返す。
+ *
+ * @param line - コマンド 1 つの綴り
+ * @returns 引用符を外した名前。剥がす前の先頭を最初にした並び
+ */
+function namesOf(line: string): readonly string[] {
+  return unwrapStages(line).stages.map((stage) => dequote(wordsOf(stage).slice(0, 1).join("")));
+}
+
+/**
  * コマンド行として読むものか、名前が実行するまで決まらないものが、コマンド位置に立つか。
  *
  * @param line - 調べる行
@@ -745,6 +755,87 @@ function remoteCommandLines(segment: string): readonly string[] {
   });
 }
 
+const GIT_VALUED_LONG = "git-dir|work-tree|namespace|super-prefix|config-env|attr-source";
+
+/** コマンドの名前の手前に付く打ち消しとパス、git の副コマンドの前に立つ指定と、落とした後に残す綴り。 */
+const NAME_PREFIXES: readonly (readonly [RegExp, string])[] = [
+  [/^\\(?=[\w./~])/, ""],
+  [/^(?![A-Za-z_]\w*=)(?:[^\s'"\\/<>]*\/)+(?=[\w.-]+(?:\s|$))/, ""],
+  [
+    new RegExp(
+      String.raw`^git\s+(?:(?:-[Cc]\s+${WORD}|--(?:${GIT_VALUED_LONG})\s+${WORD}|-[pP]|--(?!(?:${GIT_VALUED_LONG})\s)[\w-]+(?:=${WORD})?)\s+)+`,
+    ),
+    "git ",
+  ],
+];
+
+/**
+ * コマンドの名前と副コマンドの別の綴りを、宣言と同じ綴りに揃える。
+ *
+ * @remarks
+ * 区切りを越えて読まないよう、区切りで割った後の区間にだけ使う。
+ *
+ * @param segment - 区切りで割った 1 区間
+ * @returns 揃えた綴り。揃える所が無ければ元のまま
+ */
+function alignName(segment: string): string {
+  return NAME_PREFIXES.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    segment,
+  );
+}
+
+/** 引用を 1 語の中に含めて、空白で分けた語。 */
+const WORDS = new RegExp(WORD, "g");
+
+/**
+ * 引用を 1 語の中に含めて、空白で語に分ける。
+ *
+ * @param text - 分ける綴り
+ * @returns 引用符を残した語の並び
+ */
+function wordsOf(text: string): readonly string[] {
+  return Array.from(text.matchAll(WORDS), ([word]) => word);
+}
+
+/** 次の語を値に取る `make` の指定。値を付けて書いた短い指定（`-Cdir`）は含まない。 */
+const MAKE_TAKES_NEXT =
+  /^(?:-[^-CfIoW]*[CfIoW]|--(?:directory|file|makefile|include-dir|old-file|assume-old|what-if|new-file|assume-new|eval))$/;
+
+/**
+ * `make` の行から、ターゲット 1 つずつの行を作る。
+ *
+ * @param stage - 引用を残した 1 区間
+ * @returns ターゲットごとの `make <ターゲット>`。`make` の行でなければ空
+ * @example
+ * ```ts
+ * makeTargets("make -C dir ai-build A=1 'test' > log"); // ["make build", "make test"]
+ * ```
+ */
+function makeTargets(stage: string): readonly string[] {
+  if (!/^make\s/.test(stage)) return [];
+
+  const words = wordsOf(stage).slice(1);
+  const comment = words.findIndex((word) => word.startsWith("#"));
+
+  return words
+    .slice(0, comment < 0 ? undefined : comment)
+    .filter(
+      (_word, at, all) =>
+        !all
+          .slice(Math.max(0, at - 1), at)
+          .some((before) => MAKE_TAKES_NEXT.test(before) || /[<>][&|]?$/.test(before)),
+    )
+    .map((word) => {
+      const at = (maskQuoted(word) ?? word).search(/[<>]/);
+      const before = at < 0 ? word : word.slice(0, at);
+
+      return at > 0 && /^\d+$/.test(before) ? "" : dequote(before);
+    })
+    .filter((word) => word !== "" && !word.startsWith("-") && !/[\s=<>;&|)]/.test(word))
+    .map((word) => `make ${word.replace(/^ai-/, "")}`);
+}
+
 /** 包みを剥がすたびに中身がまたコマンド行になるので、その深さの上限。 */
 const NEST_LIMIT = 4;
 
@@ -756,6 +847,33 @@ const NEST_LIMIT = 4;
  * 綴りとして返す。
  */
 export const UNDECIDABLE = "(判定できません)";
+
+/** 区間から取り出した、もう一度割るコマンド行と、その深さ。 */
+type Nested = { readonly line: string; readonly depth: number };
+
+/**
+ * 区間から、もう一度割るコマンド行を取り出す。
+ *
+ * @remarks
+ * 名前の綴りを揃えたものは、包みを剥がしていないので深さを進めない。揃えるたびに短くなるので終わる。
+ *
+ * @param segment - 区切りで割った 1 区間
+ * @param unwrapped - 包みを剥がした区間
+ * @param depth - 区間の深さ
+ * @returns もう一度割るコマンド行
+ */
+function nestedLines(segment: string, unwrapped: string, depth: number): readonly Nested[] {
+  const inner =
+    unwrapped === segment
+      ? [...interpreterPayloads(segment), ...remoteCommandLines(segment)]
+      : [unwrapped];
+  const aligned = alignName(segment);
+
+  return [
+    ...inner.map((line) => ({ line, depth: depth + 1 })),
+    ...(aligned === segment ? [] : [{ line: aligned, depth }]),
+  ];
+}
 
 /**
  * コマンド行を、コマンド位置に立つ区間の一覧へ割る。
@@ -781,18 +899,14 @@ function splitSegments(line: string, depth: number): readonly string[] | undefin
     if (!trimmed) continue;
 
     const { stages, unwrapped } = unwrapStages(trimmed);
-    const nested =
-      unwrapped !== trimmed
-        ? [unwrapped]
-        : [...interpreterPayloads(trimmed), ...remoteCommandLines(trimmed)];
-    for (const commandLine of nested) {
-      const inner = splitSegments(commandLine, depth + 1);
+    for (const nested of nestedLines(trimmed, unwrapped, depth)) {
+      const inner = splitSegments(nested.line, nested.depth);
       if (inner === undefined) return undefined;
       for (const found of inner) out.push(found);
     }
     // 包み自身も 1 つのコマンドである。剥がした側だけを見ると、`sudo` のように包みの綴りそのものを
     // 塞いだ宣言が区切りの後ろや別の包みの内側で当たらなくなる。
-    out.push(...stages.map(stripQuotes));
+    out.push(...stages.map(stripQuotes), ...stages.flatMap(makeTargets));
   }
   return out;
 }
@@ -815,9 +929,10 @@ function segmentsOf(
 ): readonly string[] | undefined {
   if (depth > NEST_LIMIT) return undefined;
 
-  const prosed = depth === 0 ? read?.(commandLine, mayReadCommands)?.withoutProse : undefined;
+  const prosed =
+    depth === 0 ? read?.(commandLine, mayReadCommands, namesOf)?.withoutProse : undefined;
   const line = prosed ?? commandLine;
-  const reading = read?.(line, mayReadCommands);
+  const reading = read?.(line, mayReadCommands, namesOf);
   const { text, executed } = separateHeredocs(line);
   const found = [
     splitSegments(text, depth),
@@ -825,6 +940,7 @@ function segmentsOf(
     ...(reading?.commands ?? []).map((command) =>
       splitSegments(separateHeredocs(command).text, depth),
     ),
+    ...(reading?.plain ?? []).map((command) => splitSegments(command, depth)),
     ...(reading?.executed ?? []).map((body) => segmentsOf(body, depth + 1, read)),
   ];
 
