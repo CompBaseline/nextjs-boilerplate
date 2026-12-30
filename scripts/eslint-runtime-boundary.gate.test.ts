@@ -109,7 +109,7 @@ describe("実行場所の境界の規則", () => {
     async (specifier) => {
       const fired = await rulesFiredOn(
         "src/features/probe/probe.ts",
-        `import * as a from "${specifier}";\n\nexport const b = [a, import("${specifier}")];\n`,
+        `import * as a from "${specifier}";\n\nexport const b = [a, import("${specifier}"), require("${specifier}")];\n`,
       );
 
       expect(fired).not.toContain("no-restricted-imports");

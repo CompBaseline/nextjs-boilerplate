@@ -28,6 +28,7 @@ describe("noArbitraryZIndex", () => {
         "const a = 'z-15px';",
         "const a = <div className='bg-[url(/z-15.svg)] data-[layer=z-15]:block'>上</div>;",
         "const a = <div className='group-[z-15]:z-10'>上</div>;",
+        `const a = <div className="before:content-['tag:z-[15]']">上</div>;`,
         "const a = <div style={{ zIndex: 15 }}>上</div>;",
       ],
       invalid: [],
@@ -81,6 +82,10 @@ describe("noArbitraryZIndex", () => {
         },
         {
           code: "const a = <div className='data-[a:b]:!z-15'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
+        },
+        {
+          code: "const a = <div className='z-15 z-100'>上</div>;",
           errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
         },
         {

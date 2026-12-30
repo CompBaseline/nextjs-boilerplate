@@ -8,26 +8,45 @@ import type { Rule } from "eslint";
  * 文字列リテラルだけを見る。式で組んだ class は見送る（`no-raw-font-weight` と同じ線引き）。
  */
 
-/**
- * class 1 つの末尾に在る、重なりの段を値で指定する utility。`z-auto` は値を持たないので当たらない。
- *
- * 前に付くのは変種の接頭辞と `!` だけ。変種の括弧や引用符の中は読まない。
- */
-const STACKING_UTILITY = /(?:^|:)!?(-?z-(?:\d+|\[.*\]|\(.*\))|\[z-index:.*\])!?$/;
+/** 重なりの段を値で指定する utility。`z-auto` は値を持たないので当たらない。 */
+const STACKING_UTILITY = /^(?:-?z-(?:\d+|\[.*\]|\(.*\))|\[z-index:.*\])$/;
+
+/** class の中の、引用符で囲んだ文字列と、`\` で逃がした 1 文字。 */
+const QUOTED = /\\.|'[^']*'|"[^"]*"/g;
 
 /** 使ってよい段。帯ごとの意味は `docs/adr/0026-styling-system.md` が持つ。 */
 const STEPS: ReadonlySet<string> = new Set(["0", "10", "20", "30", "40", "50"]);
 
 /**
- * 決まった段の外の重なりの段を、class 1 つから取り出す。
+ * class 1 つから、変種の接頭辞と `!` を除いた utility を取り出す。
  *
  * @param className - 空白で区切った class 1 つ
- * @returns 接頭辞と `!` を除いた utility。段の外の値でなければ undefined。段の負の値は段として扱う
+ * @returns utility。引用符と括弧の中の `:` は、接頭辞の区切りとして扱わない
  */
-function outsideStepOf(className: string): string | undefined {
-  const utility = STACKING_UTILITY.exec(className)?.[1];
+function utilityOf(className: string): string {
+  const unquoted = className.replace(QUOTED, (quoted) => "_".repeat(quoted.length));
+  let depth = 0;
+  let start = 0;
 
-  return utility === undefined || STEPS.has(utility.replace(/^-?z-/, "")) ? undefined : utility;
+  for (let index = 0; index < unquoted.length; index += 1) {
+    const character = unquoted.charAt(index);
+
+    if ("[(".includes(character)) depth += 1;
+    if ("])".includes(character)) depth -= 1;
+    if (character === ":" && depth === 0) start = index + 1;
+  }
+
+  return className.slice(start).replace(/^!/, "").replace(/!$/, "");
+}
+
+/**
+ * 決まった段の外の重なりの段か。
+ *
+ * @param utility - 接頭辞を除いた utility
+ * @returns 重なりの段を値で指定し、その値が段に無ければ true。段の負の値は段として扱う
+ */
+function isOutsideSteps(utility: string): boolean {
+  return STACKING_UTILITY.test(utility) && !STEPS.has(utility.replace(/^-?z-/, ""));
 }
 
 const noArbitraryZIndex: Rule.RuleModule = {
@@ -54,7 +73,7 @@ const noArbitraryZIndex: Rule.RuleModule = {
         return;
       }
 
-      const [utility] = value.split(/\s+/).flatMap((name) => outsideStepOf(name) ?? []);
+      const utility = value.split(/\s+/).map(utilityOf).find(isOutsideSteps);
 
       if (utility !== undefined) {
         context.report({ node, messageId: "noArbitraryZIndex", data: { utility } });
