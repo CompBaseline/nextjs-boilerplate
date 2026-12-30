@@ -478,7 +478,7 @@ describe("createCampaign", () => {
     const conflicts = serveStatus("post", CAMPAIGNS_URL, 409);
     const lost = serveNoResponseOnce("post", CAMPAIGNS_URL);
 
-    const error = await createWithFreshClient(SCREEN_PERSON, draft, "key").catch(
+    const error = await createWithFreshClient(SCREEN_PERSON, draft, "key", ignoreAttempts).catch(
       (cause: unknown) => cause,
     );
 

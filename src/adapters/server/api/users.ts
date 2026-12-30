@@ -273,7 +273,8 @@ export async function updateMyProfile(
  *
  * @param viewer - 画面を開いた人
  * @param onAttempt - 退会の試行ごとに、分かったことを受け取る関数
- * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、引けなかったとき null
+ * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、その origin を設定で許していないとき、
+ * 引けなかったとき null
  */
 export async function withdrawMe(
   viewer: ScreenViewer,

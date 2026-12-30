@@ -34,6 +34,7 @@ describe("getEnvironment", () => {
       NEXT_PUBLIC_HTTP_MAX_URL_BYTES: 8000,
       NEXT_PUBLIC_HTTP_MAX_UPLOAD_BYTES: 4194304,
       HTTP_ALLOWED_ORIGINS: [],
+      AUTH_IDP_ORIGINS: [],
     });
     expect(() => validateEnvironment()).not.toThrow();
   });
@@ -44,6 +45,26 @@ describe("getEnvironment", () => {
 
     expect(getEnvironment().AUTH_MODE).toBe("idp");
   });
+
+  it.each(["local", "ci"])("%s では、IdP の画面にループバックの http を使える", async (appEnv) => {
+    vi.stubEnv("APP_ENV", appEnv);
+    vi.stubEnv("AUTH_IDP_ORIGINS", "http://localhost:2010");
+    const { getEnvironment } = await import("./environment");
+
+    expect(getEnvironment().AUTH_IDP_ORIGINS).toEqual(["http://localhost:2010"]);
+  });
+
+  // ----- 異常系 -----
+  it.each(["dev", "stg", "prd", undefined])(
+    "APP_ENV が %s なら、IdP の画面にループバックの http を使えない",
+    async (appEnv) => {
+      vi.stubEnv("APP_ENV", appEnv);
+      vi.stubEnv("AUTH_IDP_ORIGINS", "http://localhost:2010");
+      const { getEnvironment } = await import("./environment");
+
+      expect(() => getEnvironment()).toThrow("AUTH_IDP_ORIGINS");
+    },
+  );
 });
 
 describe("validateEnvironment", () => {

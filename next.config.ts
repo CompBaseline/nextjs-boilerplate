@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 import { isDevelopmentOnlyEndpointOpen } from "./src/config/application-environment";
-import { isServedOverTls } from "./src/config/auth/auth.schema";
+import { isServedOverTls, toIdpOrigins } from "./src/config/auth/auth.schema";
 import { getEnvironment, validateEnvironment } from "./src/config/environment";
 import { loadEnvironment } from "./src/config/load-environment";
 import { buildSecurityHeaders } from "./src/config/security-headers/security-headers";
@@ -67,7 +67,7 @@ const nextConfig = async (phase: string): Promise<NextConfig> => {
           headers: buildSecurityHeaders({
             apiOrigin: environment.APP_API_BASE_URL,
             mediaOrigin: environment.MEDIA_ORIGIN,
-            authIssuer: environment.AUTH_ISSUER,
+            idpOrigins: toIdpOrigins(environment.AUTH_ISSUER, environment.AUTH_IDP_ORIGINS),
             servesOverTls: isServedOverTls(environment.AUTH_REDIRECT_URI),
             development: phase === PHASE_DEVELOPMENT_SERVER,
             gtmContainerId: environment.NEXT_PUBLIC_ANALYTICS_GTM_CONTAINER_ID,

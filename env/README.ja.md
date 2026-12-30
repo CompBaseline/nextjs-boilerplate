@@ -30,7 +30,7 @@ build 中にも呼ばれます。`APP_API_MODE=live` で取得先へ到達でき
 プロセスで走るため、HTTP のエンドポイントとして立てないと届きません。待ち受けるのは `APP_API_BASE_URL` のポートで、この機械の中だけです。そのため `mock` のときのホストは `localhost` にします。そのポートを既に何かが使っていれば、`next build` を始める前に止まります。`APP_API_BASE_URL=http://localhost:18080 APP_ENV=local pnpm build` のように、空いているポートを渡してください。`make e2e` の前に付けても同じように効きます。
 
 `next.config.ts` も build 時に検証済みの値を読み、`next/image` の許可 host（`MEDIA_ORIGIN`）、配信
-ヘッダーが許す origin（`APP_API_BASE_URL` / `MEDIA_ORIGIN` / `AUTH_ISSUER` / コンテナー ID）、https で配信して
+ヘッダーが許す origin（`APP_API_BASE_URL` / `MEDIA_ORIGIN` / `AUTH_ISSUER` / `AUTH_IDP_ORIGINS` / コンテナー ID）、https で配信して
 いるか（`AUTH_REDIRECT_URI` の scheme）、リクエスト本体の上限（`NEXT_PUBLIC_HTTP_MAX_UPLOAD_BYTES`）を
 決めます。これらは `pnpm build` と `pnpm start` に同じ値を渡します。
 
@@ -118,10 +118,19 @@ Type 列の `URL` は http / https だけを、`origin` はパス無し（`new U
 | --- | --- | --- | --- | --- |
 | `AUTH_MODE` | 認可の開始先 | `idp` / `dev` | `idp` | Code default `idp`。`dev` は IdP を立てずに `/dev/session` から session を発行させる。開発専用のエンドポイントが開く環境（`local` / `ci`）でしか効かない |
 | `AUTH_ISSUER` | OIDC issuer と Discovery の起点 | URL | `https://idp.example.com/realms/main` | Required。**同梱の `local` / `ci` が指すのは開発用の IdP**で、最初に自分の IdP へ差し替える |
+| `AUTH_IDP_ORIGINS` | IdP の画面の origin のうち、`AUTH_ISSUER` の origin と違うもの | origin のカンマ区切り | `https://login.example.com` | Optional。空なら `AUTH_ISSUER` の origin だけ。書くものは、下の「IdP の画面が別の origin にあるとき」を見る。`https` だけで、`local` / `ci` では `localhost` と `127.0.0.1` の `http` も使える。パス付き、`*`、IPv6 アドレスは不可。変えたら build し直す |
 | `AUTH_CLIENT_ID` | Authorization Code + PKCE の public client ID | string | `<IdP が発行した public client ID>` | Required。client secret は不要。同梱の値は開発用の IdP に登録されたものなので、自分の IdP へ登録し直した ID に差し替える |
 | `AUTH_REDIRECT_URI` | OIDC callback URL | URL | `http://localhost:3000/api/auth/callback` | Required。IdP 登録値と完全一致させる |
 | `AUTH_SCOPES` | 認可リクエストの space-delimited scope | string | `openid profile email api.read api.write` | Required |
 | `AUTH_SESSION_SECRET` | BFF session cookie を保護する秘密値 | string | `local-development-session-secret-change-before-production` | **Secret management required**。32 文字以上。`local` / `ci` に同梱している値は公開リポジトリに載っているため、それ以外の環境では起動時に拒否される |
+
+**IdP の画面が `AUTH_ISSUER` と別の origin にあるとき**は、次のものを `AUTH_IDP_ORIGINS` に書く。
+
+- IdP の Discovery にある `authorization_endpoint` の origin。書かないと、ログインが始まらない
+- `end_session_endpoint` の origin。書かないと、ログアウトや退会をしても IdP 側のログインが残る
+- IdP が画面を出すまでに経由する origin すべて。書き忘れてもサーバーでは見つけられない。ブラウザーが移動を止めることがあり、止めてもログには何も出ない
+
+設定したら、Chromium 系のブラウザーでログインとログアウトを 1 回ずつ試す。画面が動かないときは、止められた origin がブラウザーのコンソールに出る。
 
 <!-- sample:begin -->
 
@@ -167,7 +176,7 @@ secret store へ入れます。
 | 何を | デフォルト | 変更する箇所 |
 | --- | --- | --- |
 | API の接続先 | `APP_API_BASE_URL` が手元の相方を指す | `.env.local` / `.env.ci` と、配信する環境の設定。**build 時にも読まれる**（上記） |
-| IdP | `AUTH_ISSUER` / `AUTH_CLIENT_ID` が開発用 IdP とそこへ登録した client を指す | 同上。`AUTH_REDIRECT_URI` は IdP 登録値と完全一致させる |
+| IdP | `AUTH_ISSUER` / `AUTH_CLIENT_ID` が開発用 IdP とそこへ登録した client を指す | 同上。`AUTH_REDIRECT_URI` は IdP 登録値と完全一致させる。IdP の画面が別の origin にあれば、`AUTH_IDP_ORIGINS` に書く |
 | session の秘密値 | `AUTH_SESSION_SECRET` は `local` / `ci` の値が公開リポジトリに載っており、他の環境では起動時に拒否される | 配信する環境ごとに secret store から供給する |
 | 画像の配信元 | `MEDIA_ORIGIN` が手元の置き場を指す。**画像を 1 枚も置かない間も必須**で、この値だけが `next/image` の許可 host と CSP の `img-src` を決める | 同上 |
 | テレメトリの送信先 | `OTEL_EXPORTER_OTLP_ENDPOINT` が手元の collector を、`OBS_SERVICE_NAME` がデフォルトの service 名を指す | 送信先と、相方のサービスと重ならない名前へ |

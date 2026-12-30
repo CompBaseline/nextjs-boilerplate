@@ -29,7 +29,7 @@ Values that vary by environment are **derived from the validated ENV**. There is
 | Input | Source | Affects |
 | --- | --- | --- |
 | `mediaOrigin` | `MEDIA_ORIGIN` | `img-src` |
-| `authIssuer` | `AUTH_ISSUER` | `form-action` (where the login form is redirected to the IdP) |
+| `idpOrigins` | `AUTH_ISSUER` / `AUTH_IDP_ORIGINS` | `form-action` (where the login and logout forms are redirected to the IdP) |
 | `apiOrigin` | `APP_API_BASE_URL` | `connect-src` (the destination of subscriptions the browser opens directly to the backend; round trips go through the BFF, so they do not need it) |
 | `servesOverTls` | the scheme of `AUTH_REDIRECT_URI` (`isServedOverTls()`) | whether HSTS and `upgrade-insecure-requests` are emitted |
 | `development` | whether this is `next dev` (phase) | whether `'unsafe-eval'` is added to `script-src` |
