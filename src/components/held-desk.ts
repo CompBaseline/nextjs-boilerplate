@@ -401,8 +401,6 @@ export function createHeldDesk<T, TField extends string>({
         return null;
       case "show-refusal":
       case "show-unanswered":
-        if (answer !== undefined) show({ state: answer.state });
-        return null;
       case "show-unsent":
         show({
           state: answer?.state ?? unstorableState(),
