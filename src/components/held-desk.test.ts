@@ -800,6 +800,35 @@ describe("createHeldDesk", () => {
     expect(view().phase).toBe("unverifiable");
   });
 
+  it("読めない形の控えを消す直前に、保存の仕組みが読めなくなったら、控えを残し、確かめられないとする", async () => {
+    const unit = openTab();
+    unit.put("broken");
+    let reads = 0;
+    unit.tab.onRead = () => {
+      reads += 1;
+      if (reads === 2) unit.tab.isReadable = false;
+    };
+    const { desk, view } = unit.show();
+
+    await desk.appear();
+
+    expect(unit.stored()).toBe("broken");
+    expect(view().phase).toBe("unverifiable");
+  });
+
+  it("描き直す前のボタンで確かめ直しても、開け直さず、確かめられないままにする", async () => {
+    const unit = openTab();
+    unit.putEarlier();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    const shown = view();
+
+    await desk.recheck(press() - 1);
+
+    expect(unit.open).toHaveBeenCalledTimes(1);
+    expect(view()).toEqual(shown);
+  });
+
   it("開けてもらう前に控えが無くなったら、開けてもらわずに、送れる状態にする", async () => {
     const unit = openTab();
     unit.putEarlier();

@@ -42,6 +42,16 @@ describe("toHeldFormData", () => {
     ]);
   });
 
+  it("控えに入れない値を渡さなければ、キー、封、画面を開いた人だけを載せる", () => {
+    const formData = toHeldFormData({ key: "key", seal: "seal" }, "viewer");
+
+    expect([...formData.entries()]).toStrictEqual([
+      [VIEWER_FIELD, "viewer"],
+      [IDEMPOTENCY_KEY_FIELD, "key"],
+      [HELD_SEAL_FIELD, "seal"],
+    ]);
+  });
+
   // ----- 異常系 -----
   it("控えに入れない値にキー、封、人と同じ名前があっても、この送信の値にする", () => {
     const formData = toHeldFormData({ key: "key", seal: "seal" }, "viewer", {

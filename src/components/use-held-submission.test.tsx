@@ -48,6 +48,11 @@ function openTab() {
   const seal = vi.fn<HeldPorts["seal"]>(({ key }) =>
     Promise.resolve({ key: heldKey, value: createHeldValue(0, `${person}/${key}`) }),
   );
+  const removeItem = vi.fn<HeldPorts["removeItem"]>((key, expected) => {
+    if (items.get(key) === expected) items.delete(key);
+
+    return true;
+  });
   const ports: HeldPorts = {
     readPair: () => tab.pair,
     readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
@@ -56,11 +61,7 @@ function openTab() {
 
       return true;
     },
-    removeItem: (key, expected) => {
-      if (items.get(key) === expected) items.delete(key);
-
-      return true;
-    },
+    removeItem,
     seal,
     open,
   };
@@ -85,6 +86,7 @@ function openTab() {
     heldKey,
     open,
     seal,
+    removeItem,
     deliver,
     wrapper,
     sweptListeners,
@@ -474,6 +476,15 @@ describe("useHeldRemoval", () => {
 
     expect(items.size).toBe(0);
     expect(open).not.toHaveBeenCalled();
+  });
+
+  // ----- 消さないとき -----
+  it("控えが無ければ、消す操作をしない", () => {
+    const { heldKey, removeItem, wrapper } = openTab();
+
+    renderHook(() => useHeldRemoval(heldKey), { wrapper });
+
+    expect(removeItem).not.toHaveBeenCalled();
   });
 
   it("保存キーが空なら、何も消さない", () => {
