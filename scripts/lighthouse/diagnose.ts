@@ -6,14 +6,41 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { formatDiagnosis, readDiagnosis } from "./diagnosis";
+import { formatDiagnosis, readDiagnosis, runFilesOf } from "./diagnosis";
+import { isShardFile } from "./shard";
 
 const OUTPUT_DIR = "tmp/lighthouse";
 
-// 1 画面につき試行の数だけ LHR が残る。同じ話を試行ぶん繰り返さないよう、先頭だけを読む。
+// 1 画面につき試行の数だけ LHR が残る。同じ話を試行ぶん繰り返さないよう、描画の時刻のほかは、
+// 先頭だけを読む。
 const FIRST_RUN = /^(.+)-1\.json$/;
 
-const files = readdirSync(OUTPUT_DIR).filter((name) => FIRST_RUN.test(name));
+const names = readdirSync(OUTPUT_DIR).filter((name) => !isShardFile(name));
+const files = names.filter((name) => FIRST_RUN.test(name));
+
+/**
+ * 結果のファイルを読む。
+ *
+ * @param name - 出力先の中でのファイル名
+ * @returns 読み取った JSON
+ */
+function read(name: string) {
+  return JSON.parse(readFileSync(join(OUTPUT_DIR, name), "utf8"));
+}
+
+/**
+ * 結果のファイルを読む。途中で切れた試行があっても、ほかの試行は出せるようにする。
+ *
+ * @param name - 出力先の中でのファイル名
+ * @returns 読み取った JSON。読めなければ `null`
+ */
+function readOrNull(name: string): unknown {
+  try {
+    return read(name);
+  } catch {
+    return null;
+  }
+}
 
 if (files.length === 0) {
   process.stderr.write(
@@ -25,7 +52,7 @@ if (files.length === 0) {
     const screen = FIRST_RUN.exec(name)?.[1] ?? name;
 
     return formatDiagnosis(
-      readDiagnosis(screen, JSON.parse(readFileSync(join(OUTPUT_DIR, name), "utf8"))),
+      readDiagnosis(screen, read(name), runFilesOf(names, screen).map(readOrNull)),
     );
   });
 

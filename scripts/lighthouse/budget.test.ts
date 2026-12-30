@@ -23,7 +23,7 @@ const BUDGET: Budget = {
 
 /** 予算に収まる計測。 */
 function measurement(name: string, values: Partial<Measurement["values"]> = {}): Measurement {
-  return { name, values: { lcpMs: 1000, clsScore: 0.01, tbtMs: 50, ...values } };
+  return { name, values: { lcpMs: 1000, clsScore: 0.01, tbtMs: 50, ...values }, paint: null };
 }
 
 const YAML = [
