@@ -70,6 +70,18 @@ describe("RangeDialog", () => {
     expect(dialog.querySelector('input[name="period"]')).toHaveValue("range");
   });
 
+  it("期間の区分と両端の日付を、それぞれの項目として送る", async () => {
+    render(<RangeDialog from="2026-08-01" selected to="2026-08-19" />);
+    const dialog = await open();
+    const form = dialog.querySelector("form");
+
+    expect([...new FormData(form ?? undefined)]).toEqual([
+      ["period", "range"],
+      ["from", "2026-08-01"],
+      ["to", "2026-08-19"],
+    ]);
+  });
+
   it("前後の関係を min / max で示す", async () => {
     render(<RangeDialog from="2026-08-01" selected to="2026-08-19" />);
     await open();
