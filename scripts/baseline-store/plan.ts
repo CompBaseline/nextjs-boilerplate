@@ -197,3 +197,19 @@ function isUsableBranchName(branch: string): boolean {
   if (/[\s~^:?*[\\]/.test(branch)) return false;
   return ![...branch].some((character) => character < " " || character === "\u007f");
 }
+
+/**
+ * 置き場にあるコミットが、これから送る一式と同じかを見る。
+ *
+ * @param commit - `git cat-file commit` の出力
+ * @param tree - これから送る一式の tree
+ * @param root - 置き場の根のコミット
+ * @returns 中身が同じで、根の直下に 1 つだけ積まれていれば true
+ */
+export function isSameSnapshot(commit: string, tree: string, root: string): boolean {
+  const [header = ""] = commit.split("\n\n", 1);
+  const lines = header.split("\n");
+  const parents = lines.filter((line) => line.startsWith("parent "));
+
+  return lines.includes(`tree ${tree}`) && parents.length === 1 && parents[0] === `parent ${root}`;
+}

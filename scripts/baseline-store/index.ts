@@ -34,6 +34,7 @@ import { composeRetakeOutcome } from "./outcome.js";
 import {
   formatPrunePlan,
   isNotFound,
+  isSameSnapshot,
   needsPrune,
   parseDefaultBranch,
   planPrune,
@@ -327,8 +328,10 @@ function printSnapshotRef(branch: string | undefined): void {
  * 呼び出し側が読めるよう `before=` / `after=` / `count=` / `images=` / `unpaired=` と、撮り直した
  * 対象を見直しの入口が取る形にした `stories=` / `screens=` を出す。
  *
- * 保存先が既にあれば `--force` で上書きする。`BASELINE_CREATE_ONLY=1` のときは、保存先が既に
- * あれば上書きせずに失敗として終わる。
+ * 保存先に別の一式が既にあれば上書きする。`BASELINE_CREATE_ONLY=1` のときは、上書きせずに失敗
+ * として終わる。同じ一式が既にあれば、送り終えていると見て、送らずに先へ進む。
+ *
+ * **置き場の HEAD は最後に動かす。** 途中で落ちても差分が残り、同じ操作でやり直せる。
  *
  * @param branch - 主リポジトリのブランチ名。省けば作業ツリーの現在のブランチ
  * @throws git が失敗したとき
@@ -344,10 +347,6 @@ function push(branch: string | undefined): void {
   const ref = snapshotRefName(target);
   const destination = `refs/heads/${ref}`;
   const createOnly = process.env["BASELINE_CREATE_ONLY"] === "1";
-  const existing = store(["ls-remote", "--refs", "origin", destination]);
-  if (createOnly && existing !== "") {
-    fail(`基準画像の保存先 ${ref} は既に存在します。`);
-  }
   const before = store(["rev-parse", "HEAD"]);
 
   store(["add", "--all"]);
@@ -356,34 +355,64 @@ function push(branch: string | undefined): void {
     fail("撮り直した画像が既存と同じです。基準画像は更新していません。");
   }
 
-  // 読むのは commit の手前だけ —— 送出は置き場の根へ reset してから積むので、そのあとでは
-  // 差分の相手が変わる。
   const { stories, screens, images, unpaired } = retakenTargets(
     store(["diff", "--cached", "--name-status"]).split("\n"),
   );
 
-  const root = parseDefaultBranch(store(["ls-remote", "--symref", "origin", "HEAD"]));
-  store(["fetch", "--quiet", "--depth", "1", "origin", root]);
-  store(["reset", "--soft", "FETCH_HEAD"]);
-  store(["commit", "--quiet", "-m", `Test: ${target} の基準画像を撮り直す`]);
-  store([
-    "push",
-    "--quiet",
-    ...(existing === "" ? [] : ["--force"]),
-    "origin",
-    `HEAD:${destination}`,
-  ]);
+  const rootBranch = parseDefaultBranch(store(["ls-remote", "--symref", "origin", "HEAD"]));
+  store(["fetch", "--quiet", "--depth", "1", "origin", rootBranch]);
+  const root = store(["rev-parse", "FETCH_HEAD"]);
+  const tree = store(["write-tree"]);
+  if (tree === store(["rev-parse", `${root}^{tree}`])) {
+    fail("送る画像が 1 枚もありません。基準画像は更新していません。");
+  }
 
-  git(["add", SUBMODULE_PATH]);
+  const [existing = ""] = store(["ls-remote", "--refs", "origin", destination]).split("\t", 1);
+  const isSent = existing !== "" && isSentSnapshot(existing, tree, root);
+  if (createOnly && existing !== "" && !isSent) {
+    fail(`基準画像の保存先 ${ref} は既に存在します。`);
+  }
+
+  const after = isSent
+    ? existing
+    : store(["commit-tree", tree, "-p", root, "-m", `Test: ${target} の基準画像を撮り直す`]);
+  if (!isSent) {
+    store([
+      "push",
+      "--quiet",
+      `--force-with-lease=${destination}:${existing}`,
+      "origin",
+      `${after}:${destination}`,
+    ]);
+  }
+
+  git(["update-index", "--cacheinfo", `160000,${after},${SUBMODULE_PATH}`]);
 
   console.log(`before=${before}`);
-  console.log(`after=${store(["rev-parse", "HEAD"])}`);
+  console.log(`after=${after}`);
   // 数えるのは画像だけ。`staged` には絵を決める入力のハッシュも載る。
   console.log(`count=${images.length}`);
   console.log(`images=${images.join(",")}`);
   console.log(`unpaired=${unpaired.join(",")}`);
   console.log(`stories=${stories.join(",")}`);
   console.log(`screens=${screens.join(",")}`);
+
+  store(["reset", "--quiet", "--soft", after]);
+}
+
+/**
+ * 保存先のコミットを取り込み、これから送る一式と同じかを見る。
+ *
+ * @param commit - 保存先のコミット
+ * @param tree - これから送る一式の tree
+ * @param root - 置き場の根のコミット
+ * @returns 同じ一式なら true
+ * @throws git が失敗したとき
+ */
+function isSentSnapshot(commit: string, tree: string, root: string): boolean {
+  store(["fetch", "--quiet", "--depth", "1", "origin", commit]);
+
+  return isSameSnapshot(store(["cat-file", "commit", commit]), tree, root);
 }
 
 /** 掃除の計画を出し、閾値に達していれば終了コード {@link NEEDS_PRUNE_EXIT_CODE} で終わる。 */
