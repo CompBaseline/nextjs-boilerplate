@@ -770,7 +770,7 @@ describe("stepHeldScreen", () => {
       dropped: [{ type: "drop-content" }],
     },
   ] as const)(
-    "$situation読み直し、壊れた控えを消せなければ、$failure として受ける",
+    "$situation、確かめられない画面が読み直し、壊れた控えを消せなければ、$failure として受ける",
     ({ pair, failure, dropped }) => {
       const around: HeldSurroundings = { ...calmSurroundings, pair, stored: { kind: "broken" } };
       const [cleared, actions] = stepHeldScreen(
@@ -781,6 +781,7 @@ describe("stepHeldScreen", () => {
 
       expect(cleared.phase).toBe("clear");
       expect(actions).toContainEqual({ type: "remove-broken", failure });
+      expect(actions.filter(({ type }) => type === "drop-content")).toEqual(dropped);
 
       const [next, afterFailure] = stepHeldScreen(cleared, { type: failure }, around);
 

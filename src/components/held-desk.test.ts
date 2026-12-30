@@ -880,6 +880,36 @@ describe("createHeldDesk", () => {
     expect(unit.stored()).not.toBeNull();
   });
 
+  describe.each([
+    { route: "確かめ直した", returns: false },
+    { route: "離れて戻った", returns: true },
+  ])("壊れた控えを消せないまま、$routeとき", ({ returns }) => {
+    it.each([
+      { result: "消せるようになっても", isRemovable: true, phase: "clear" },
+      { result: "まだ消せなくても", isRemovable: false, phase: "unverifiable" },
+    ])("印が替わったら、控えを$result、欄を空にする", async ({ isRemovable, phase }) => {
+      const unit = openTab();
+      const { desk, view, press } = unit.show();
+      await desk.appear();
+      unit.put("{");
+      unit.tab.isRemovable = false;
+      await desk.send(CONTENT, press(), replying(SUCCESS));
+      if (returns) {
+        desk.leave();
+        await desk.appear();
+      } else {
+        await desk.recheck(press());
+      }
+      expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+
+      unit.tab.isRemovable = isRemovable;
+      unit.tab.pair = "b";
+      await desk.changePair();
+
+      expect(view()).toMatchObject({ phase, fill: { content: null } });
+    });
+  });
+
   it("印が替わった直後に続けて 2 回押しても、1 回の送信として送る", async () => {
     const unit = openTab();
     const { desk, view, press } = unit.show();
