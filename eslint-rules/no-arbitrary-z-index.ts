@@ -12,7 +12,7 @@ import type { Rule } from "eslint";
 const STACKING_UTILITY = /^(?:-?z-(?:\d+|\[.*\]|\(.*\))|\[z-index:.*\])$/;
 
 /** class の中の、引用符で囲んだ文字列と、`\` で逃がした 1 文字。 */
-const QUOTED = /\\.|'[^']*'|"[^"]*"/g;
+const QUOTED = /\\.|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 
 /** 使ってよい段。帯ごとの意味は `docs/adr/0026-styling-system.md` が持つ。 */
 const STEPS: ReadonlySet<string> = new Set(["0", "10", "20", "30", "40", "50"]);

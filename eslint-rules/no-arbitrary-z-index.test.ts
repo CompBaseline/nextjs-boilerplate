@@ -35,6 +35,28 @@ describe("noArbitraryZIndex", () => {
     });
   });
 
+  it("変種と任意値の、引用符と `\\` の中は読まない", () => {
+    ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
+      valid: ["before:content-['it\\'s_]:z-[15']", 'before:content-["a\\"_]:z-[15"]'].map(
+        (name) => ({
+          name,
+          code: `const a = ${JSON.stringify(name)};`,
+        }),
+      ),
+      invalid: [
+        "data-[label=')']:z-15",
+        'data-[label=")"]:z-15',
+        "data-[label=\\)]:z-15",
+        "data-[label='it\\'s_(']:z-15",
+        'data-[label="a\\"_("]:z-15',
+      ].map((name) => ({
+        name,
+        code: `const a = ${JSON.stringify(name)};`,
+        errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
+      })),
+    });
+  });
+
   it("閉じない括弧や引用符が長く続く文字列を、最後まで読んで通す", () => {
     ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
       valid: [":z-[", ":z-(", ":[z-index:", "'a\"b"].map((part) => ({
