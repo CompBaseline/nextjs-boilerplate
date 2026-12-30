@@ -16,6 +16,9 @@ const SEAT = {
   heldKey: heldKeyOf(PERSON, INQUIRY_REPLY_OPERATION, ADMIN_INQUIRY_ID),
 };
 
+/** 回答が届いた答えを返す。 */
+const accept: AdminInquiryReplyAction = async () => succeededActionState(undefined);
+
 const meta = {
   title: "Features/Admin/Inquiries/Detail/Conversation",
   component: AdminInquiryConversation,
@@ -44,7 +47,7 @@ const meta = {
   args: {
     history: ADMIN_INQUIRY_HISTORY,
     inquiryId: ADMIN_INQUIRY_ID,
-    replyAction: async () => succeededActionState(undefined),
+    replyAction: accept,
     seat: SEAT,
   },
 } satisfies Meta<typeof AdminInquiryConversation>;

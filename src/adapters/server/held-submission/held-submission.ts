@@ -138,7 +138,8 @@ export async function findHeldSeat(
 /** 送信の直前に封を開けた結果。`mismatched` は、封が開かないか、この送信の物でないこと。 */
 export type CheckedHeld =
   | { readonly kind: "sendable"; readonly content: HeldContent }
-  | { readonly kind: "expired" | "mismatched" };
+  | { readonly kind: "expired" }
+  | { readonly kind: "mismatched" };
 
 /**
  * 封をした送信を、いま送ってよいかを確かめ、送る内容を取り出す。

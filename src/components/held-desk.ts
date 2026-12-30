@@ -518,6 +518,13 @@ export function createHeldDesk<T, TField extends string>({
     }
 
     const delivery = { key: submissionKey, seal };
+    /**
+     * 待つのを終え、届いた答えを出来事として渡す。
+     *
+     * @param type - 答えの種類
+     * @param state - 画面に出す結果
+     * @param publish - 画面への伝え方。省くと、成立を知らせたときだけその場で描かせる
+     */
     const answer = (
       type: "completed" | "refused" | "unanswered" | "expired-unsent",
       state: ActionState<T, TField>,

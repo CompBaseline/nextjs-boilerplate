@@ -38,6 +38,7 @@ import {
   CAMPAIGN_RESEND_CONFLICT_MESSAGE,
   type CampaignOwnField,
   type CreateCampaignAction,
+  type CreateCampaignField,
 } from "./form-state";
 import { CampaignConfirmDialog } from "./ui/confirm-dialog/confirm-dialog";
 import { CampaignLimitFields } from "./ui/limit-fields/limit-fields";
@@ -93,7 +94,7 @@ export function AdminCampaignCreateView({
       ),
     [createAction, seat.person],
   );
-  const held = useHeldSubmission({
+  const held = useHeldSubmission<void, CreateCampaignField>({
     operation: CAMPAIGN_DEFINE_OPERATION,
     seat,
     conflict: CREATE_CONFLICT,

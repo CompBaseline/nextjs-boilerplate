@@ -1,7 +1,7 @@
 import { isHeldKey, MAX_SWEEP_TIMES, readHeld } from "./held-value";
 
 /** 期限を尋ねる控え。 */
-export type SweepTarget = {
+type SweepTarget = {
   /** 保存キー。 */
   readonly key: string;
   /** 並べた時の値。 */
