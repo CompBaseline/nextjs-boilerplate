@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, renderHook } from "@testing-library/react";
-import { Activity, createElement, useEffect, useLayoutEffect } from "react";
+import { Activity, useEffect, useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -207,8 +207,11 @@ describe("useSubmissionConfirmation", () => {
   it("隠れている間に届いた失敗も、戻って読めば、次に画面を離れたときに下げる", () => {
     const onShown = vi.fn<ScreenProps["onShown"]>();
     const shown = () => onShown.mock.lastCall?.[0];
-    const at = (mode: "hidden" | "visible", state: State) =>
-      createElement(Activity, { mode }, createElement(Screen, { onShown, state }));
+    const at = (mode: "hidden" | "visible", state: State) => (
+      <Activity mode={mode}>
+        <Screen onShown={onShown} state={state} />
+      </Activity>
+    );
     const failed = failure();
     const { rerender } = render(at("visible", IDLE));
 
