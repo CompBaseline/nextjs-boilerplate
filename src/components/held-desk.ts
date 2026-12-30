@@ -54,8 +54,7 @@ export type HeldOpening =
 
 /** 保存の仕組みから読んだ結果。`failed` は、仕組みそのものが使えないこと。 */
 export type HeldStorageReading =
-  | { readonly kind: "read"; readonly value: string | null }
-  | { readonly kind: "failed" };
+  { readonly kind: "read"; readonly value: string | null } | { readonly kind: "failed" };
 
 /** 預けた送信が、画面の外とやり取りする口。 */
 export type HeldPorts = {

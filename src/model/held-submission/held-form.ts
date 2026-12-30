@@ -18,8 +18,7 @@ export type HeldDelivery = {
 
 /** 封をした送信への答え。`expired` は、期限を過ぎていたので送っていないこと。 */
 export type HeldReply<T, TField extends string = string> =
-  | ActionState<T, TField>
-  | { readonly status: "expired" };
+  ActionState<T, TField> | { readonly status: "expired" };
 
 /**
  * 送る内容を `FormData` に組む。値が並びなら、同じ名前で 1 つずつ載せる。

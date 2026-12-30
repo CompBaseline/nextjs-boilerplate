@@ -20,8 +20,7 @@ export type AdminInquiryReplyFormResult =
 
 /** 本文を読んだ結果。 */
 export type ReplyBodyResult =
-  | { readonly ok: true; readonly body: string }
-  | { readonly ok: false; readonly bodyError: string };
+  { readonly ok: true; readonly body: string } | { readonly ok: false; readonly bodyError: string };
 
 const TOO_LONG_MESSAGE = `本文は ${INQUIRY_BODY_MAX_LENGTH} 文字以内で入力してください。`;
 

@@ -1,7 +1,6 @@
 /** 保存の仕組みから読んだ結果。`failed` は、仕組みそのものが使えないこと。 */
 export type StorageReading =
-  | { readonly kind: "read"; readonly value: string | null }
-  | { readonly kind: "failed" };
+  { readonly kind: "read"; readonly value: string | null } | { readonly kind: "failed" };
 
 /**
  * このタブの保存の仕組みに、いまある保存キーを並べる。

@@ -93,12 +93,7 @@ type StorageFailure =
 
 /** 画面が受ける出来事。 */
 export type HeldEvent =
-  | ScreenEvent
-  | PressEvent
-  | CheckEvent
-  | SealEvent
-  | AnswerEvent
-  | StorageFailure;
+  ScreenEvent | PressEvent | CheckEvent | SealEvent | AnswerEvent | StorageFailure;
 
 /** 画面、保存、通信が、並んだ順に行うこと。保存に失敗したら、残りを行わずに失敗の出来事を渡す。 */
 export type HeldAction =
