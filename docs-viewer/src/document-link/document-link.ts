@@ -151,7 +151,9 @@ function repositoryUrl(
  * @returns `?` と `#` から後ろ。どちらも無ければ空文字
  */
 function suffixOf({ query, fragment }: RepositoryPath): string {
-  return `${query}${fragment === "" ? "" : `#${encodeURIComponent(fragment)}`}`;
+  const hash = fragment === "" ? "" : `#${encodeURIComponent(fragment)}`;
+
+  return `${query}${hash}`;
 }
 
 /**
@@ -224,8 +226,9 @@ export function createDocumentLinks({
     const { path, fragment, isDirectory } = target;
     const item = itemAt(path, source);
     const suffix = suffixOf(target);
+    const view = isDirectory && !item ? "tree" : "blob";
     const upstream = repository
-      ? `${repositoryUrl(repository, isDirectory && !item ? "tree" : "blob", item?.source ?? path)}${suffix}`
+      ? `${repositoryUrl(repository, view, item?.source ?? path)}${suffix}`
       : null;
 
     if (item && !isDocument(item)) {
