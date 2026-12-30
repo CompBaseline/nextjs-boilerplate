@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { readGrammar } from "./grammar";
 
 const isShell = (line: string) => /^(?:sh|\.|\$r)(?= |$)/.test(line);
-const read = (commandLine: string) => readGrammar(commandLine, isShell);
+const namesOf = (line: string) =>
+  line
+    .split(" ")
+    .filter((name) => name !== "env")
+    .slice(0, 1);
+const read = (commandLine: string) => readGrammar(commandLine, isShell, namesOf);
 
 describe("readGrammar", () => {
   // ----- 正常系: コマンド -----
@@ -38,6 +43,14 @@ describe("readGrammar", () => {
     expect(read("> a")?.commands).toEqual([]);
   });
 
+  it("引用符を外した語を、リダイレクトを除いて並べる", () => {
+    expect(read("A=1 'cat' \"a\" 'b c' \"$(date)\" > d")?.plain).toEqual(["cat a _ _", "date"]);
+    expect(read("A=1")?.plain).toEqual([]);
+    expect(read("a -m '--b' --c=\"$(date)\"")?.plain).toEqual(["a -m _ --c=_", "date"]);
+    expect(read("a -q '--b' c")?.plain).toEqual(["a -q --b c"]);
+    expect(read("'/a b/c' d; $r e")?.plain).toEqual(["c d", "_ e"]);
+  });
+
   // ----- 正常系: 実行される本体 -----
   it.each([
     ["受け手がシェル", "sh <<'E'\nbody\nE"],
@@ -68,6 +81,124 @@ describe("readGrammar", () => {
 
   it("行頭のタブを落とす区切り語なら、本体のタブを落として返す", () => {
     expect(read("sh <<-'E'\n\t\tbody\n\tE")?.executed).toEqual(["body\n"]);
+  });
+
+  it.each([
+    "cat > f <<'E'\nbody\nE\nunknown",
+    "cat <<'E' | tee -a f\nbody\nE\nunknown",
+    "cat <<'E' | unknown > f\nbody\nE",
+    "{ cat <<'E'\nbody\nE\n} > f; unknown",
+    "> f <<'E'\nbody\nE\nunknown",
+    "exec > f; cat <<'E'\nbody\nE",
+    "cat 1> f <<'E'\nbody\nE\nunknown",
+    "cat 2> f 1>&2 <<'E'\nbody\nE\nunknown",
+    "exec 3> f; cat >&3 <<'E'\nbody\nE",
+    "cat > \"$n\" <<'E'\nbody\nE\nunknown",
+    "cat > a.md > f <<'E'\nbody\nE\nunknown",
+    "cat > a.toml <<'E'\nbody\nE\nunknown",
+    "cat > a.md <<'E'\nbody\nE\nsh a.md",
+    "cat > a.md <<'E'\nbody\nE\nunknown -exec sh {} +",
+    "cat > a.md <<'E'\nbody\nE\nxargs unknown",
+    "cat > a.md <<'E'\nbody\nE\npnpm run xargs 'a b'",
+    "cat > a.md <<'E'\nbody\nE\nunknown -exec echo {} + -exec sh {} +",
+    "cat > a.md <<'E'\nbody\nE\npnpm -s exec sh a.md",
+    "cat > a.md <<'E'\nbody\nE\npnpm exec /b/xargs a.md",
+    "cat > a.md <<'E'\nbody\nE\nunknown -exec ./a.md {} +",
+    "cat > a.md <<'E'\nbody\nE\nunknown -exec '/b c/d' {} +",
+    "cat > a.md <<'E'\nbody\nE\nnpm exec --yes -- sh a.md",
+    "cat <<'E' | tee f | sh\nbody\nE",
+    "exec 3> a.md; cat >&3 <<'E'\nbody\nE\nsh a.md",
+    "exec 2> f; cat >&2 <<'E'\nbody\nE",
+    "exec 3> f 4>&3; cat >&4 <<'E'\nbody\nE",
+    "cat > a.md <<'E'\nbody\nE\nb/a.md",
+    "cat > a.md <<'E'\nbody\nE\n$r",
+    "cat > a.md <<'E'\nbody\nE\nenv ./a.md",
+    "cat > a.md <<'E'\nbody\nE\n./node",
+    "/bin/cat > f <<'E'\nbody\nE\nunknown",
+    "cat > \"$(unknown)/f\" <<'E'\nbody\nE",
+    "tee -- -f <<'E'\nbody\nE\nunknown",
+    "f() { cat <<'E'\nbody\nE\n}; f > g",
+    "while read -r l; do echo \"$l\"; done > f <<'E'\nbody\nE",
+    "while read -r l; do echo \"$l\" >> f; done <<'E'\nbody\nE",
+    "echo \"$(cat <<'E'\nbody\nE\n)\" > f; unknown",
+  ])("ファイルへ書く本体を、同じ行のコマンドが実行しうるなら返す（%#）", (commandLine) => {
+    expect(read(commandLine)?.executed).toEqual(["body\n"]);
+  });
+
+  it.each([
+    ["書くだけの行", "cat > f <<'E'\nbody\nE\nls"],
+    ["ファイルへ書かない本体", "cat <<'E'\nbody\nE\nunknown > f"],
+    ["出力を捨てる本体", "cat <<'E' | tee /dev/null\nbody\nE\nunknown"],
+    ["文書へ書く本体", "cat > a.md <<'E'\nbody\nE\nunknown a.md"],
+    ["引用した名前の文書へ書く本体", "cat > \"a b.md\" <<'E'\nbody\nE\nunknown"],
+    ["シェル以外の言語のファイルへ書く本体", "cat > a.py <<'E'\nbody\nE\n/usr/bin/python3 a.py"],
+    [
+      "依存のコマンドで調べるファイルへ書く本体",
+      "cat > a.ts <<'E'\nbody\nE\nnode_modules/.bin/biome check a.ts",
+    ],
+    ["指定だけを付けて出力を捨てる本体", "tee -a /dev/null <<'E'\nbody\nE\nunknown"],
+    ["指定を付けて文書へ書く本体", "tee -a a.md <<'E'\nbody\nE\nunknown"],
+    ["誤りの出力だけをファイルへ書く本体", "cat 2> f <<'E'\nbody\nE\nunknown"],
+    ["文書を開いた記述子へ書く本体", "exec 3> a.md 2> f; cat >&3 <<'E'\nbody\nE\nunknown"],
+    [
+      "実行の指定と同じ語を値に取る行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\nunknown -m run sh",
+    ],
+    [
+      "実行の指定と同じ語を検索する行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\nrg 'run' b/a.md",
+    ],
+    ["使わない記述子でファイルを開く行の本体", "exec 3> f; cat <<'E'\nbody\nE\nsh a"],
+    [
+      "検索の型にシェルの名前と区切りが在る行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\npnpm exec rg 'zsh|bash' a.md",
+    ],
+    ["出力を閉じた本体", "cat >&- <<'E'\nbody\nE\nunknown"],
+    ["シェルの名前を検索する行の、文書へ書く本体", "cat > a.md <<'E'\nbody\nE\nunknown bash a.md"],
+    ["書いていない記述子へ出力を移す本体", "cat >&2 {n}> /dev/null <<'E'\nbody\nE\nunknown"],
+    ["コマンドを伴う exec が出力を書く行の本体", "cat <<'E'\nbody\nE\nexec unknown > f"],
+    [
+      "題名がシェルの名前だけの記録をする行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\ngit commit -m bash",
+    ],
+    [
+      "別のコマンドの出力をファイルへ書く行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\npnpm exec unknown a.md | tee f",
+    ],
+    [
+      "引用した語の中にシェルの名前が在る行の、文書へ書く本体",
+      "cat > a.md <<'E'\nbody\nE\nunknown -m 'use bash now'",
+    ],
+    ["置換を受け取るコマンドが出力を書く本体", "unknown -m \"$(cat <<'E'\nbody\nE\n)\" > f"],
+    ["文を扱う一覧に無いコマンドが受け取る本体", "python3 - > f <<'E'\nbody\nE"],
+  ])("%sは、実行されるものに含めない", (_kind, commandLine) => {
+    expect(read(commandLine)?.executed).toEqual([]);
+  });
+
+  it.each(
+    "md mdx txt ts tsx cts ctsx mts mtsx js jsx cjs cjsx mjs mjsx py go rs rb php java kt swift cs c cc cpp h hh hpp sql css scss html svg diff patch jq".split(
+      " ",
+    ),
+  )("シェル以外の拡張子 %s のファイルへ書く本体は、実行されるものに含めない", (extension) => {
+    expect(read(`cat > a.${extension} <<'E'\nbody\nE\nunknown`)?.executed).toEqual([]);
+  });
+
+  it.each([
+    "a.sh",
+    "a.bash",
+    "a.zsh",
+    "a.fish",
+    "a.json",
+    "a.yaml",
+    "a.toml",
+    "a.mdy",
+    "a.xmd",
+    "a.MD",
+    "md",
+    "a.md.sh",
+    "a.md/b",
+  ])("シェルが読みうるファイル %s へ書く本体は、実行されうるものとして返す", (name) => {
+    expect(read(`cat > ${name} <<'E'\nbody\nE\nunknown`)?.executed).toEqual(["body\n"]);
   });
 
   // ----- 正常系: 本体を抜いた綴り -----

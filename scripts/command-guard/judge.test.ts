@@ -896,6 +896,7 @@ describe("judge", () => {
   it("実行される本体が剥がし切れないほど重なったら、判定できないとして返す", () => {
     const nested: GrammarReader = (commandLine) => ({
       commands: [],
+      plain: [],
       executed: [commandLine],
       withoutProse: undefined,
     });
@@ -909,8 +910,8 @@ describe("judge", () => {
   ])("変数で始まるパスの最後の名前が%s", (_name, name, expected) => {
     const line = `"$D/${name}" - <<'E'\nbody\nE`;
     const executed: (readonly string[] | undefined)[] = [];
-    const recording: GrammarReader = (commandLine, readsCommands) => {
-      const reading = readGrammar(commandLine, readsCommands);
+    const recording: GrammarReader = (commandLine, readsCommands, namesOf) => {
+      const reading = readGrammar(commandLine, readsCommands, namesOf);
       if (commandLine === line) executed.push(reading?.executed);
 
       return reading;
@@ -919,6 +920,128 @@ describe("judge", () => {
     judge(line, LITERALS, recording);
 
     expect(executed).toEqual([expected, expected]);
+  });
+
+  it.each([
+    ["for d in a b; do rm -rf $d; done", "rm -rf"],
+    ["if true; then git reset --hard HEAD; fi", "git reset --hard"],
+    ["while read f; do git clean -fd; done", "git clean"],
+    ["{ rm -rf x; }", "rm -rf"],
+    ["! rm -rf x", "rm -rf"],
+    ["case x in x) rm -rf y;; esac", "rm -rf"],
+    ["f(){ rm -rf x; }; f", "rm -rf"],
+  ])("予約語とまとめた文の中の綴りを捕まえる: %s", (commandLine, source) => {
+    const literals = deriveLiterals([...DENY, "Bash(git reset --hard*)", "Bash(git clean *)"]);
+
+    expect(judge(commandLine, literals, readGrammar)).toBe(source);
+  });
+
+  it.each([
+    ["git -C a push --force", "git push --force"],
+    ["git -c a='b c' branch -D d", "git branch -D"],
+    ["git -C 'a b' --no-pager -P push --force", "git push --force"],
+    ["git --git-dir a --work-tree=b push --force", "git push --force"],
+    ["/bin/rm -rf a", "rm -rf"],
+    ["../bin/rm -rf a", "rm -rf"],
+    ["/a+b/作業/rm -rf a", "rm -rf"],
+    ["\\rm -rf a", "rm -rf"],
+    ["sudo -u a /bin/rm -rf a", "rm -rf"],
+  ])("名前と副コマンドの別の綴りも捕まえる: %s", (commandLine, source) => {
+    const literals = deriveLiterals(DENY.filter((entry) => !entry.includes("sudo")));
+
+    expect(judge(commandLine, literals)).toBe(source);
+  });
+
+  it.each([
+    ['git -C "$(pwd)" push --force', "git push --force"],
+    ['git --git-dir="$(pwd)/a" push --force', "git push --force"],
+    ["'/a b/git' push --force", "git push --force"],
+    ['make -C "$(pwd)" help tag-patch', "make tag-patch"],
+    ['make "$(pwd)" tag-patch', "make tag-patch"],
+  ])("置換を含む語の後ろでも捕まえる: %s", (commandLine, source) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe(source);
+  });
+
+  it.each(["git push '--force'", "git push --quiet '--force'"])(
+    "引用した指定も捕まえる: %s",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("git push --force");
+    },
+  );
+
+  it("名前と副コマンドの綴りを揃えても、元の区間の判定を残す", () => {
+    expect(judge("git -C ssh add 'make tag-patch'", LITERALS)).toBe("make tag-patch");
+    expect(judge(`env -S 'sh -c "git -C /tmp; rm -rf a"'`, LITERALS)).toBe("rm -rf");
+    expect(judge(`env -S 'sh -c "git --version\n git push --force"'`, LITERALS)).toBe(
+      "git push --force",
+    );
+  });
+
+  it.each([
+    ["make help 'tag-patch'", "make tag-patch"],
+    ["make help -IincludeC tag-patch", "make tag-patch"],
+    ["make base-merge tag-patch", "make tag-patch"],
+    ["make install-tools setup-repo", "make setup-repo"],
+    ["make ai-base-merge ai-tag-patch", "make tag-patch"],
+    ["make -s A=b tag-patch", "make tag-patch"],
+    [`sh -c 'make "$(pwd)" tag-patch'`, "make tag-patch"],
+  ])("make のどのターゲットでも捕まえる: %s", (commandLine, source) => {
+    expect(judge(commandLine, LITERALS)).toBe(source);
+  });
+
+  it.each([
+    "make base-merge BASE=release/v1.0.0",
+    "make base-merge A='tag-patch b'",
+    "make base-merge A=b\\ tag-patch",
+    "make 'tag-patch b'",
+    "make -C tag-patch help",
+    "make --file tag-patch help",
+    "make help > tag-patch",
+    "make help> tag-patch",
+    "make help >tag-patch",
+    "make help 2>tag-patch",
+    "make help tag-patch2>log",
+    "make help -I tag-patch",
+    "git push -o '--force'",
+    "git push --repo '--force'",
+    "cat > a.md <<'E'\nrm -rf a\nE\npnpm exec rg 'zsh|bash' a.md",
+    "make help 'tag-patch>log'",
+    "/usr/bin/env /usr/bin/time /bin/echo ok",
+    "A=/b/rm -rf a",
+    "a/ rm -rf b",
+    "git log -C a push --force",
+    "echo>/tmp/rm -rf dist",
+    "make help # tag-patch",
+    "make base-merge tag-patch-dry",
+    "git -C a status",
+    "git -C a commit -m 'git push --force'",
+    "/bin/rm -r a",
+  ])("塞がれていないターゲットと別の綴りは通す: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    ["f", "pnpm lint"],
+    ["a.md", "bash a.md"],
+    ["a.md", "env ./a.md"],
+    ["a.md", "find . -name a.md -exec env bash {} +"],
+    ["a.md", '"b c/run" a.md'],
+    ["a.md", "$r a.md"],
+  ])("書いた本体を同じ行で実行しうるなら捕まえる（%#）", (file, next) => {
+    const commandLine = `cat > ${file} <<'E'\nrm -rf dist\nE\n${next}`;
+
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    "pnpm exec markdownlint-cli2 a.md > log",
+    "git add a.md && git commit -m 'use bash now'",
+    "git add a.md && git commit -m 'bash'",
+    "gh issue create --title 'Fix bash example' --body-file a.md",
+  ])("書いた文書を整形、記録、投稿する行は、散文で止めない: %s", (next) => {
+    const commandLine = `cat > a.md <<'E'\nrm -rf dist\nE\n${next}`;
+
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
   });
 
   it("宣言が空なら、読み取りを呼ばずに通す", () => {
