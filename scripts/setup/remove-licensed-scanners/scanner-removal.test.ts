@@ -3,15 +3,18 @@ import { describe, expect, it } from "vitest";
 import type { ScannerDomain } from "./scanner-manifest";
 import {
   applyDeclarations,
+  blockers,
   declaredFiles,
   findMentions,
   isPinReferenced,
   isPresent,
+  leftoverDeclarations,
   MalformedHeadingError,
   MissingDeclarationError,
   removeSection,
   replaceExact,
   repoOf,
+  touchedPaths,
 } from "./scanner-removal";
 
 const domain: ScannerDomain = {
@@ -250,5 +253,87 @@ describe("declaredFiles", () => {
     expect(declaredFiles({ ...domain, docBlocks: [], docFragments: [], docSections: [] })).toEqual(
       [],
     );
+  });
+});
+
+describe("touchedPaths", () => {
+  // ----- 正常系 -----
+  it("消すもの、宣言した文書、共有のファイルを、重複なく並べる", () => {
+    expect(
+      touchedPaths(
+        { ...domain, paths: ["x.yaml", "a.yaml"] },
+        { pinLock: "pin.toml", egress: "b.md", workflows: "workflows" },
+      ),
+    ).toEqual(["x.yaml", "a.yaml", "b.md", "pin.toml", "workflows"]);
+  });
+});
+
+describe("leftoverDeclarations", () => {
+  const removed: ScannerDomain = { ...domain, paths: ["x.yaml", "x"], egressWorkflows: ["x"] };
+
+  /** 渡した本文だけが在るリポジトリの読み取り。 */
+  const reading =
+    (files: Record<string, string>) =>
+    (file: string): string | null =>
+      files[file] ?? null;
+
+  // ----- 正常系 -----
+  it("何も残っていなければ、文書が在っても無くても空を返す", () => {
+    expect(leftoverDeclarations(removed, reading({}), ["y"])).toEqual([]);
+    expect(
+      leftoverDeclarations(removed, reading({ "a.yaml": "- uses: y\n", "b.md": "## Y\n" }), ["y"]),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["消すファイル", { "x.yaml": "" }, [], ["x.yaml"]],
+    ["消すディレクトリ", { x: "" }, [], ["x"]],
+    ["宛先の宣言", {}, ["x"], ["宛先の宣言 x"]],
+    ["塊", { "a.yaml": "- env: x\n" }, [], ["a.yaml"]],
+    ["語句", { "a.yaml": "x / y" }, [], ["a.yaml"]],
+    ["節", { "b.md": "## X\n" }, [], ["b.md"]],
+  ])("%s だけが残っていても拾う", (_, files, egressKeys, expected) => {
+    expect(leftoverDeclarations(removed, reading(files), egressKeys)).toEqual(expected);
+  });
+
+  it("1 つの文書に幾つ残っていても、名前は 1 度だけ出す", () => {
+    const files = { "a.yaml": "# x / y\n- uses: x\n- env: x\n" };
+
+    expect(leftoverDeclarations(removed, reading(files), [])).toEqual(["a.yaml"]);
+  });
+});
+
+describe("blockers", () => {
+  const clean = { changes: "", ignored: [], unreadable: [] };
+
+  // ----- 正常系 -----
+  it("止める理由が無ければ空を返す", () => {
+    expect(blockers(clean)).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it("未コミットの変更を、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, changes: " M README.md\n?? new.txt\n" });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain(" M README.md\n?? new.txt");
+  });
+
+  it("git が無視しているファイルを、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, ignored: ["x/.env", "x/log"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("x/.env / x/log");
+  });
+
+  it("読めない文書を、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, unreadable: ["SECURITY.md"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("SECURITY.md");
+  });
+
+  it("理由が重なれば、すべて挙げる", () => {
+    expect(blockers({ changes: "?? a", ignored: ["b"], unreadable: ["c"] })).toHaveLength(3);
   });
 });

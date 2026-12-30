@@ -175,7 +175,7 @@ make setup-remove-licensed-scanners                    # 撤去
 ```
 
 **製品ごとに別のコミットへ分ける。** 後からライセンスを得たら `git revert` 1 回で戻せる。作業ツリーは
-クリーンである必要がある。
+クリーンである必要がある。手順 4 の書き換えは、先に commit しておく。
 
 workflow・`.github/actions-pin.toml` の pin・`.github/egress.yaml` の宛先を始末する。`make
 actions-pin-check` と `make egress-check` はどちらも「どの workflow からも参照されないエントリ」で

@@ -185,6 +185,107 @@ export function declaredFiles(domain: ScannerDomain): readonly string[] {
   ];
 }
 
+/** 撤去で書き換えうる、製品の宣言の外にあるファイルの置き場。 */
+export type SharedPaths = {
+  /** action の pin のファイル。 */
+  pinLock: string;
+  /** 宛先の宣言。 */
+  egress: string;
+  /** workflow のディレクトリ。 */
+  workflows: string;
+};
+
+/**
+ * 1 製品分の撤去が触りうるパスを、重複なく並べる。
+ *
+ * @remarks
+ * workflow はディレクトリごと含めます。宛先の絞り直しがどのファイルを書き換えるかは、書くまで
+ * 決まらないためです。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @param shared - 製品の宣言の外にあるファイルの置き場
+ * @returns リポジトリ相対のパス
+ */
+export function touchedPaths(domain: ScannerDomain, shared: SharedPaths): readonly string[] {
+  return [
+    ...new Set([
+      ...domain.paths,
+      ...declaredFiles(domain),
+      shared.pinLock,
+      shared.egress,
+      shared.workflows,
+    ]),
+  ];
+}
+
+/**
+ * 目印の無い製品について、撤去されずに残っている宣言を並べる。
+ *
+ * @remarks
+ * pin は見ません。ほかの workflow が同じ action を使い続けるので、撤去した後にも残ります。
+ *
+ * @param domain - 製品の宣言
+ * @param read - リポジトリ相対のパスから本文を読む。ファイルが無ければ `null`、ディレクトリなら空文字
+ * @param egressKeys - 宛先の宣言に在る workflow のキー
+ * @returns 残っている宣言の説明。撤去済みなら空
+ */
+export function leftoverDeclarations(
+  domain: ScannerDomain,
+  read: (relativePath: string) => string | null,
+  egressKeys: readonly string[],
+): readonly string[] {
+  const has = (file: string, text: string): boolean => read(file)?.includes(text) ?? false;
+
+  return [
+    ...domain.paths.filter((target) => read(target) !== null),
+    ...domain.egressWorkflows
+      .filter((name) => egressKeys.includes(name))
+      .map((name) => `宛先の宣言 ${name}`),
+    ...new Set([
+      ...domain.docBlocks.filter(({ file, block }) => has(file, block)).map(({ file }) => file),
+      ...domain.docFragments
+        .filter(({ file, fragment }) => has(file, fragment))
+        .map(({ file }) => file),
+      ...domain.docSections
+        .filter(({ file, heading }) => read(file)?.split("\n").includes(heading) ?? false)
+        .map(({ file }) => file),
+    ]),
+  ];
+}
+
+/**
+ * 書き換えを始める前に止める理由を並べる。
+ *
+ * @param state - 作業ツリーの状態
+ * @param state.changes - `git status --porcelain` の出力
+ * @param state.ignored - 消す場所に在る、git が無視しているファイル
+ * @param state.unreadable - 宣言した文書のうち、読めないもの
+ * @returns 止める理由。無ければ空
+ */
+export function blockers(state: {
+  changes: string;
+  ignored: readonly string[];
+  unreadable: readonly string[];
+}): readonly string[] {
+  const reasons: string[] = [];
+
+  if (state.changes.trim() !== "") {
+    reasons.push(
+      `作業ツリーに未コミットの変更があります。先に commit してください:\n${state.changes.trimEnd()}`,
+    );
+  }
+  if (state.ignored.length > 0) {
+    reasons.push(
+      `消す場所に、git が無視しているファイルがあります。消すと戻せません。先に移してください: ${state.ignored.join(" / ")}`,
+    );
+  }
+  if (state.unreadable.length > 0) {
+    reasons.push(`書き換える文書が無いか、読めません: ${state.unreadable.join(" / ")}`);
+  }
+
+  return reasons;
+}
+
 /** 文書 1 件に残った製品名。 */
 export type Mention = {
   file: string;

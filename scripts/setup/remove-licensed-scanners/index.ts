@@ -15,6 +15,7 @@ import path from "node:path";
 import { applyEgress, runEgress, workflowNames } from "../../egress/apply-check.js";
 import { readDeclaration } from "../../egress/declaration.js";
 import { stopReasons } from "../../egress/failures.js";
+import { errorMessage } from "../../lib/error-message.js";
 import { dropOrphanedPins } from "../lib/actions-pin.js";
 import { dropOrphanedDeclarations } from "../lib/egress-declaration.js";
 import {
@@ -28,11 +29,14 @@ import { exitWithUsage, parseCommonFlags, ROOT_DIR } from "../lib/runtime.js";
 import { SCANNER_DOMAINS, type ScannerDomain } from "./scanner-manifest.js";
 import {
   applyDeclarations,
+  blockers,
   declaredFiles,
   findMentions,
   isPinReferenced,
   isPresent,
+  leftoverDeclarations,
   type Mention,
+  touchedPaths,
 } from "./scanner-removal.js";
 
 const ACTIONS_PIN_LOCK_FILE = ".github/actions-pin.toml";
@@ -50,7 +54,9 @@ function printUsage(): void {
       "",
       "  --dry-run  実際には書き換えず、対象だけを表示する",
       "",
+      "  作業ツリーに未コミットの変更があれば、何も書き換えずに止まる。",
       "  製品ごとに別のコミットへ分ける。1 つだけ残したくなったらそのコミットを git revert する。",
+      "  途中で失敗したら、その製品の書き換えだけを元へ戻す。先に終えた製品のコミットは残る。",
     ].join("\n"),
   );
 }
@@ -80,10 +86,9 @@ function survivingWorkflowContents(domain: ScannerDomain): string[] {
  *
  * @param domain - 撤去する製品の宣言
  * @param dryRun - 真なら書き換えない
- * @returns 宛先の宣言に合わせて書き直した workflow のリポジトリ相対パス
  * @throws 宣言した文書の記述が現物に無いとき
  */
-function removeDomain(domain: ScannerDomain, dryRun: boolean): readonly string[] {
+function removeDomain(domain: ScannerDomain, dryRun: boolean): void {
   const surviving = survivingWorkflowContents(domain);
   const removed: string[] = [];
 
@@ -124,8 +129,6 @@ function removeDomain(domain: ScannerDomain, dryRun: boolean): readonly string[]
   const edited = domain.docBlocks.length + domain.docFragments.length + domain.docSections.length;
 
   if (edited > 0) console.log(`- 記述を書き換え ${edited} 箇所`);
-
-  return repinned;
 }
 
 /**
@@ -172,27 +175,130 @@ function residualMentions(domains: readonly ScannerDomain[]): readonly Mention[]
 }
 
 /**
- * 1 製品分の撤去を 1 つのコミットに記録する。
+ * git を動かし、標準出力を返す。
  *
- * @param domain - 撤去した製品の宣言
- * @param repinned - 宛先の宣言に合わせて書き直した workflow のリポジトリ相対パス
+ * @param args - git へ渡す引数
+ * @returns 標準出力
  * @throws git の操作に失敗したとき
  */
-function commit(domain: ScannerDomain, repinned: readonly string[]): void {
-  execFileSync(
-    "git",
-    [
-      "add",
-      "--",
-      ...domain.paths,
-      ACTIONS_PIN_LOCK_FILE,
-      EGRESS_DECLARATION_FILE,
-      ...declaredFiles(domain),
-      ...repinned,
-    ],
-    { cwd: ROOT_DIR },
-  );
-  execFileSync("git", ["commit", "-m", domain.commitSubject], { cwd: ROOT_DIR });
+function git(...args: string[]): string {
+  return execFileSync("git", args, { cwd: ROOT_DIR, encoding: "utf8" });
+}
+
+/**
+ * リポジトリの中のファイルを読む。
+ *
+ * @param relativePath - リポジトリ相対のパス
+ * @returns 本文。無ければ `null`、ディレクトリなら空文字
+ * @throws 在るのに読めないとき
+ */
+function readRepositoryFile(relativePath: string): string | null {
+  const absolute = path.join(ROOT_DIR, relativePath);
+  const stat = fs.statSync(absolute, { throwIfNoEntry: false });
+
+  if (stat === undefined) return null;
+
+  return stat.isDirectory() ? "" : fs.readFileSync(absolute, "utf8");
+}
+
+/**
+ * 宣言した文書を、書き換えられる形で読めるか。
+ *
+ * @param relativePath - リポジトリ相対のパス
+ * @returns 読めれば true
+ */
+function isReadableText(relativePath: string): boolean {
+  try {
+    return readUtf8File(path.join(ROOT_DIR, relativePath)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * まだ撤去していない製品を選ぶ。
+ *
+ * @returns 撤去する製品の宣言
+ * @throws 目印だけが無く、ほかの宣言が残っている製品があるとき
+ */
+function selectRemaining(): readonly ScannerDomain[] {
+  const { workflows, audit, sudo } = readDeclaration(path.join(ROOT_DIR, EGRESS_DECLARATION_FILE));
+  const egressKeys = [workflows, audit, sudo].flatMap((section) => Object.keys(section));
+
+  return SCANNER_DOMAINS.filter((domain) => {
+    if (isPresent(domain, readRepositoryFile(domain.presenceMarker))) return true;
+
+    const leftovers = leftoverDeclarations(domain, readRepositoryFile, egressKeys);
+
+    if (leftovers.length > 0) {
+      throw new Error(
+        `${domain.label}: 目印（${domain.presenceMarker}）はありませんが、次が残っています。撤去の途中の状態です: ${leftovers.join(" / ")}`,
+      );
+    }
+
+    console.log(`[${domain.label}] 撤去済みのため何もしない`);
+
+    return false;
+  });
+}
+
+/**
+ * 書き換えを始めてよい状態かを確かめる。
+ *
+ * @param domains - 撤去する製品の宣言
+ * @param dryRun - 真なら、未コミットの変更は見ない
+ * @throws 未コミットの変更、消すと戻せないファイル、読めない文書のどれかがあるとき
+ */
+function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): void {
+  const targets = domains.flatMap((domain) => domain.paths);
+  const reasons = blockers({
+    changes: dryRun ? "" : git("status", "--porcelain", "--untracked-files=all"),
+    ignored:
+      targets.length === 0
+        ? []
+        : git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...targets)
+            .split("\0")
+            .filter((file) => file !== ""),
+    unreadable: [...new Set(domains.flatMap(declaredFiles))].filter(
+      (file) => !isReadableText(file),
+    ),
+  });
+
+  if (reasons.length > 0) throw new Error(reasons.join("\n"));
+}
+
+/**
+ * 1 製品分を撤去してコミットする。失敗したら、その製品の書き換えを元へ戻す。
+ *
+ * @param domain - 撤去する製品の宣言
+ * @throws 撤去かコミットに失敗したとき
+ */
+function removeAndCommit(domain: ScannerDomain): void {
+  const paths = touchedPaths(domain, {
+    pinLock: ACTIONS_PIN_LOCK_FILE,
+    egress: EGRESS_DECLARATION_FILE,
+    workflows: WORKFLOWS_DIR,
+  }).filter((target) => git("ls-files", "--", target) !== "");
+
+  try {
+    removeDomain(domain, false);
+    git("add", "--", ...paths);
+    git("commit", "-m", domain.commitSubject);
+  } catch (error) {
+    try {
+      git("restore", "--staged", "--worktree", "--", ...paths);
+    } catch (restoreError) {
+      console.error(
+        `[${domain.label}] 書き換えを元へ戻せませんでした。git status で確かめてください: ${errorMessage(restoreError)}`,
+      );
+
+      throw error;
+    }
+
+    console.error(`[${domain.label}] 失敗したので、この製品の書き換えを元へ戻しました。`);
+
+    throw error;
+  }
 }
 
 /**
@@ -217,28 +323,23 @@ function reportMentions(mentions: readonly Mention[]): void {
  * @throws 撤去やコミットに失敗したとき
  */
 function run(dryRun: boolean): void {
-  const removed: ScannerDomain[] = [];
+  const remaining = selectRemaining();
 
-  for (const domain of SCANNER_DOMAINS) {
-    const marker = path.join(ROOT_DIR, domain.presenceMarker);
-
-    if (!isPresent(domain, fs.existsSync(marker) ? readUtf8File(marker) : null)) {
-      console.log(`[${domain.label}] 撤去済みのため何もしない`);
-      continue;
-    }
-
-    const repinned = removeDomain(domain, dryRun);
-    removed.push(domain);
-    if (!dryRun) commit(domain, repinned);
-  }
-
-  if (removed.length === 0) {
+  if (remaining.length === 0) {
     console.log("撤去する製品がありません。");
     return;
   }
 
-  if (dryRun) console.log("\n--dry-run のため何も書き換えていません。");
-  else reportMentions(residualMentions(removed));
+  ensureRemovable(remaining, dryRun);
+
+  if (dryRun) {
+    for (const domain of remaining) removeDomain(domain, true);
+    console.log("\n--dry-run のため何も書き換えていません。");
+    return;
+  }
+
+  for (const domain of remaining) removeAndCommit(domain);
+  reportMentions(residualMentions(remaining));
 }
 
 const options = parseCommonFlags(process.argv.slice(2));
