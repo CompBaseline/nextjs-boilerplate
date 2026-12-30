@@ -19,6 +19,7 @@ import { retakenTargets } from "../../baseline/lib/targets.js";
 import { collectFailedScreens } from "../e2e/report.js";
 import { errorMessage } from "../lib/error-message.js";
 import { imagesRepository } from "../lib/images-repository.js";
+import { remoteRefSha } from "../lib/remote-ref.js";
 import { collectFailures } from "../vrt/report.js";
 import {
   describeVerdict,
@@ -34,9 +35,11 @@ import { composeRetakeOutcome } from "./outcome.js";
 import {
   formatPrunePlan,
   isNotFound,
+  isSameSnapshot,
   needsPrune,
   parseDefaultBranch,
   planPrune,
+  planSnapshot,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -327,8 +330,10 @@ function printSnapshotRef(branch: string | undefined): void {
  * 呼び出し側が読めるよう `before=` / `after=` / `count=` / `images=` / `unpaired=` と、撮り直した
  * 対象を見直しの入口が取る形にした `stories=` / `screens=` を出す。
  *
- * 保存先が既にあれば `--force` で上書きする。`BASELINE_CREATE_ONLY=1` のときは、保存先が既に
- * あれば上書きせずに失敗として終わる。
+ * 保存先に別の一式が既にあれば上書きする。`BASELINE_CREATE_ONLY=1` のときは、上書きせずに失敗
+ * として終わる。同じ一式が既にあれば、そのコミットをそのまま使う。
+ *
+ * **置き場の HEAD は最後に動かす。** 途中で落ちても差分が残り、同じ操作でやり直せる。
  *
  * @param branch - 主リポジトリのブランチ名。省けば作業ツリーの現在のブランチ
  * @throws git が失敗したとき
@@ -344,10 +349,6 @@ function push(branch: string | undefined): void {
   const ref = snapshotRefName(target);
   const destination = `refs/heads/${ref}`;
   const createOnly = process.env["BASELINE_CREATE_ONLY"] === "1";
-  const existing = store(["ls-remote", "--refs", "origin", destination]);
-  if (createOnly && existing !== "") {
-    fail(`基準画像の保存先 ${ref} は既に存在します。`);
-  }
   const before = store(["rev-parse", "HEAD"]);
 
   store(["add", "--all"]);
@@ -356,34 +357,74 @@ function push(branch: string | undefined): void {
     fail("撮り直した画像が既存と同じです。基準画像は更新していません。");
   }
 
-  // 読むのは commit の手前だけ —— 送出は置き場の根へ reset してから積むので、そのあとでは
-  // 差分の相手が変わる。
   const { stories, screens, images, unpaired } = retakenTargets(
     store(["diff", "--cached", "--name-status"]).split("\n"),
   );
 
-  const root = parseDefaultBranch(store(["ls-remote", "--symref", "origin", "HEAD"]));
-  store(["fetch", "--quiet", "--depth", "1", "origin", root]);
-  store(["reset", "--soft", "FETCH_HEAD"]);
-  store(["commit", "--quiet", "-m", `Test: ${target} の基準画像を撮り直す`]);
+  const rootBranch = parseDefaultBranch(store(["ls-remote", "--symref", "origin", "HEAD"]));
+  store(["fetch", "--quiet", "--depth", "1", "origin", rootBranch]);
+  const root = store(["rev-parse", "FETCH_HEAD"]);
+  const tree = store(["write-tree"]);
+  if (store(["ls-files", "--", "*.png"]) === "") {
+    fail("送る画像が 1 枚もありません。基準画像は更新していません。");
+  }
+
+  const existing = fetchSnapshot(destination);
+  const action = planSnapshot({
+    isSame:
+      existing === null
+        ? null
+        : isSameSnapshot(store(["cat-file", "commit", existing]), tree, root),
+    createOnly,
+  });
+  if (action === "refuse") {
+    fail(`基準画像の保存先 ${ref} は既に存在します。`);
+  }
+
+  const after =
+    action === "reuse" && existing !== null
+      ? existing
+      : store(["commit-tree", tree, "-p", root, "-m", `Test: ${target} の基準画像を撮り直す`]);
+  // 同じ一式が既にあっても送る。見た後に別の撮り直しが入っていれば、ここで拒まれて止まる。
   store([
     "push",
     "--quiet",
-    ...(existing === "" ? [] : ["--force"]),
+    `--force-with-lease=${destination}:${existing ?? ""}`,
     "origin",
-    `HEAD:${destination}`,
+    `${after}:${destination}`,
   ]);
 
-  git(["add", SUBMODULE_PATH]);
+  git(["update-index", "--cacheinfo", `160000,${after},${SUBMODULE_PATH}`]);
 
   console.log(`before=${before}`);
-  console.log(`after=${store(["rev-parse", "HEAD"])}`);
+  console.log(`after=${after}`);
   // 数えるのは画像だけ。`staged` には絵を決める入力のハッシュも載る。
   console.log(`count=${images.length}`);
   console.log(`images=${images.join(",")}`);
   console.log(`unpaired=${unpaired.join(",")}`);
   console.log(`stories=${stories.join(",")}`);
   console.log(`screens=${screens.join(",")}`);
+
+  store(["reset", "--quiet", "--soft", after]);
+}
+
+/**
+ * 保存先のコミットを取り込む。
+ *
+ * @param destination - 保存先の ref の完全な名前
+ * @returns 取り込んだコミット。保存先がまだ無ければ null
+ * @throws git が失敗したとき
+ */
+function fetchSnapshot(destination: string): string | null {
+  const seen = remoteRefSha(store(["ls-remote", "--refs", "origin", destination]), destination);
+  if (seen === null) return null;
+
+  store(["fetch", "--quiet", "--depth", "1", "origin", destination]);
+  if (store(["rev-parse", "FETCH_HEAD"]) !== seen) {
+    fail("確かめている間に、別の撮り直しが保存先へ入りました。やり直してください。");
+  }
+
+  return seen;
 }
 
 /** 掃除の計画を出し、閾値に達していれば終了コード {@link NEEDS_PRUNE_EXIT_CODE} で終わる。 */

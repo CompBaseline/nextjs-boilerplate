@@ -10,7 +10,10 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 
-import { useSubmissionConfirmation } from "./use-submission-confirmation";
+import {
+  type SubmissionConfirmationOptions,
+  useSubmissionConfirmation,
+} from "./use-submission-confirmation";
 
 type State = ActionState<null>;
 
@@ -27,11 +30,19 @@ const closes = (result: State) =>
   result.status === "success" ||
   (result.status === "error" && Object.keys(result.fieldErrors ?? {}).length > 0);
 
+type Props = {
+  state: State;
+  result?: State;
+  options?: Partial<SubmissionConfirmationOptions<State>>;
+};
+
 function renderConfirmation(initial: State = IDLE) {
+  const initialProps: Props = { state: initial };
+
   return renderHook(
-    ({ result, state }: { state: State; result?: State }) =>
-      useSubmissionConfirmation({ state, result, closes }),
-    { initialProps: { state: initial } as { state: State; result?: State } },
+    ({ options, result, state }: Props) =>
+      useSubmissionConfirmation({ state, result, closes, ...options }),
+    { initialProps },
   );
 }
 
@@ -77,6 +88,15 @@ describe("useSubmissionConfirmation", () => {
 
     expect(result.current.isResultDismissed).toBe(true);
     expect(result.current.isOpen).toBe(true);
+  });
+
+  it("開いておけない間は、開いていれば閉じる", () => {
+    const { rerender, result } = renderConfirmation();
+
+    act(() => result.current.open());
+    rerender({ state: IDLE, options: { isBlocked: true } });
+
+    expect(result.current.isOpen).toBe(false);
   });
 
   // ----- 異常系 -----
@@ -144,6 +164,43 @@ describe("useSubmissionConfirmation", () => {
     act(() => result.current.close(true));
 
     expect(result.current.isResultDismissed).toBe(false);
+  });
+
+  it.each([
+    { situation: "開いておけない間", options: { isBlocked: true } },
+    { situation: "開かないと決めた失敗", options: { opensOnFailure: "never" } },
+  ] as const)("$situationは、失敗が届いても開かない", ({ options }) => {
+    const { rerender, result } = renderConfirmation();
+
+    rerender({ state: failure(), options });
+
+    expect(result.current.isOpen).toBe(false);
+  });
+
+  it("いま開くと決めたら、前から残っている失敗で開く。欄の失敗では開かない", () => {
+    const state = failure();
+    const { rerender, result } = renderConfirmation(state);
+    expect(result.current.isOpen).toBe(false);
+
+    rerender({ state, options: { opensOnFailure: "now" } });
+    expect(result.current.isOpen).toBe(true);
+
+    const other = renderConfirmation(fieldFailure());
+    other.rerender({ state: fieldFailure(), options: { opensOnFailure: "now" } });
+    expect(other.result.current.isOpen).toBe(false);
+  });
+
+  it("確認の外にも出す失敗は、読んで閉じても下げず、開き直すと下げる", () => {
+    const options = { keepsFailure: true };
+    const { rerender, result } = renderConfirmation();
+
+    act(() => result.current.open());
+    rerender({ state: failure(), options });
+    act(() => result.current.close());
+    expect(result.current.isResultDismissed).toBe(false);
+
+    act(() => result.current.open());
+    expect(result.current.isResultDismissed).toBe(true);
   });
 
   it("読み替えた結果で閉じるかを決める。欄の失敗を確認の中の失敗へ読み替えたら、閉じない", () => {

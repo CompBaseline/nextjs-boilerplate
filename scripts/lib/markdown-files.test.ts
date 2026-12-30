@@ -65,6 +65,17 @@ describe("collectMarkdownFiles", () => {
     expect(collectMarkdownFiles(root)).toEqual(["b.md", join("docs", "a.md")].sort());
   });
 
+  it("基準画像のサブモジュールだけを外し、似た名前や入れ子の同名は集める", () => {
+    place(join("baseline", "images", "README.md"));
+    place(join("baseline", "images-backup", "README.md"));
+    place(join("x", "baseline", "images", "README.md"));
+
+    expect(collectMarkdownFiles(root)).toEqual([
+      join("baseline", "images-backup", "README.md"),
+      join("x", "baseline", "images", "README.md"),
+    ]);
+  });
+
   // ----- 異常系 -----
   it("Markdown でないファイルを集めない", () => {
     place("README.txt");

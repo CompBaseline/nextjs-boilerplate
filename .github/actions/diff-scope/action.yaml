@@ -20,22 +20,27 @@ inputs:
     description: Branch the diff is taken against (`github.base_ref`)
   ignore:
     required: false
-    default: ''
+    default: ""
     description: |
       Newline-separated patterns for paths that cannot affect this job. Matched with bash `[[ ==
       ]]`, where `*` also spans `/` — write `docs/*`, not `docs/**`.
   only:
     required: false
-    default: ''
+    default: ""
     description: |
       Newline-separated patterns for the only paths that CAN affect this job; everything else
       stands the job down. Same matching as `ignore`, and mutually exclusive with it. Use only
       where a scheduled run covers what a pull request cannot reach — see the note above.
 
+  github-token:
+    required: false
+    default: ${{ github.token }}
+    description: Token that reads the base branch of a private repository. Empty means fetch anonymously.
+
 outputs:
   relevant:
     value: ${{ steps.decide.outputs.relevant }}
-    description: '`true` when at least one changed path is not covered by `ignore`, or when the diff could not be taken'
+    description: "`true` when at least one changed path is not covered by `ignore`, or when the diff could not be taken"
 
 runs:
   using: composite
@@ -47,8 +52,10 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
         IGNORE: ${{ inputs.ignore }}
         ONLY: ${{ inputs.only }}
+        TOKEN: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
+        export -n TOKEN
 
         # Rejected rather than resolved by precedence. Silently picking one list would decide
         # the job's scope by the order of two inputs, and the two lists mean opposite things.
@@ -68,13 +75,37 @@ runs:
           exit 0
         fi
 
+        # The token reaches this one fetch and nothing after it: it travels in the environment, so
+        # neither the arguments nor `.git/config` hold it. Redirects are refused with it, because git
+        # sends the header again to the host it was redirected to. Tracing is off, because it would
+        # print the value before the runner knows to mask it.
+        fetch_base() (
+          { set +x; } 2>/dev/null
+          if [ -n "${TOKEN}" ]; then
+            basic="$({ printf 'x-access-token:%s' "${TOKEN}" | base64 | tr -d '\n'; } 2>/dev/null)" || exit 1
+            echo "::add-mask::${basic}"
+            export GIT_CONFIG_COUNT=2
+            export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}"
+            export GIT_CONFIG_KEY_1="http.${GITHUB_SERVER_URL}/.followRedirects"
+            export GIT_CONFIG_VALUE_1=false
+            export GIT_TRACE_REDACT=1
+            export GIT_TRACE2=0
+            export GIT_TRACE2_EVENT=0
+            export GIT_TRACE2_PERF=0
+          fi
+          git fetch --no-tags "$@" origin "${BASE_REF}" >/dev/null 2>&1
+        )
+
         # Shallow only where the checkout already is. Deepening is fine, but a depth limit on a
         # full clone makes it shallow, and a later step taking a merge base then finds none.
+        depth=""
         if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-          git fetch --no-tags --depth=1 origin "${BASE_REF}" >/dev/null 2>&1 || true
-        else
-          git fetch --no-tags origin "${BASE_REF}" >/dev/null 2>&1 || true
+          depth="--depth=1"
         fi
+
+        fetch_base ${depth:+"${depth}"} ||
+          echo "::warning::Could not fetch ${BASE_REF}. If the comparison fails too, this check runs in full."
 
         # Two commits, not `...`. A merge base needs shared history, which a shallow checkout
         # does not have; comparing the tips only needs both trees. The difference is that

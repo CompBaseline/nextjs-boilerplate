@@ -5,24 +5,16 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
-import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
-import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import type { CampaignConfirmation } from "../../campaign-summary";
 import { CampaignConfirmDialog, type CampaignConfirmDialogProps } from "./confirm-dialog";
 
 const CONFIRMATION: CampaignConfirmation = {
-  fields: [
-    ["code", "welcome-2026"],
-    ["discountKind", "rate"],
-    ["discountMaxAmount", "20"],
-  ],
   summary: [
     { term: "キャンペーンコード", detail: "WELCOME-2026" },
     { term: "値引き", detail: "15% 引き（1 回 20 ドルまで）" },
     { term: "最低購入額", detail: "なし" },
   ],
 };
-const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-a000-000000000003";
 
 function renderDialog(overrides: Partial<CampaignConfirmDialogProps> = {}) {
   const props: CampaignConfirmDialogProps = {
@@ -32,14 +24,13 @@ function renderDialog(overrides: Partial<CampaignConfirmDialogProps> = {}) {
     onDismiss: vi.fn(),
     formAction: vi.fn(),
     confirmation: CONFIRMATION,
-    idempotencyKey: IDEMPOTENCY_KEY,
     failures: [],
     outcomeOpen: false,
     ...overrides,
   };
 
   return {
-    ...render(<CampaignConfirmDialog {...props} />, { wrapper: ScreenPersonBoundary }),
+    ...render(<CampaignConfirmDialog {...props} />),
     props,
   };
 }
@@ -86,29 +77,14 @@ describe("CampaignConfirmDialog", () => {
     ).toEqual(["WELCOME-2026", "15% 引き（1 回 20 ドルまで）", "なし"]);
   });
 
-  it("送ると、送る項目・冪等キー・確認の合図を載せる", async () => {
+  it("定義する操作で 1 度だけ送り、自分では閉じない", async () => {
     const { props } = renderDialog();
 
     const dialog = await screen.findByRole("alertdialog");
 
     await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
 
-    const sent = vi.mocked(props.formAction).mock.calls[0]?.[0];
-
-    expect(sent?.get("code")).toBe("welcome-2026");
-    expect(sent?.get("discountKind")).toBe("rate");
-    expect(sent?.get("discountMaxAmount")).toBe("20");
-    expect(sent?.get("idempotencyKey")).toBe(IDEMPOTENCY_KEY);
-    expect(sent?.get("confirmed")).toBe("true");
-  });
-
-  it("送っても自分では閉じない", async () => {
-    const { props } = renderDialog();
-
-    const dialog = await screen.findByRole("alertdialog");
-
-    await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
-
+    expect(props.formAction).toHaveBeenCalledOnce();
     expect(props.onDismiss).not.toHaveBeenCalled();
   });
 
@@ -213,12 +189,5 @@ describe("CampaignConfirmDialog", () => {
     expect(
       (await axe(dialog, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
-  });
-
-  it("送信に、画面を開いた人の値を載せる", async () => {
-    renderDialog();
-    await screen.findByRole("alertdialog");
-
-    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
 });

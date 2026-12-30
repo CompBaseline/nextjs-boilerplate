@@ -21,7 +21,7 @@ An operation is recorded when both hold:
 - Going through twice moves money or value twice
 - The receiver has no means other than the key to refuse the second one
 
-An operation that sends an absolute value, or one whose second submission the receiver refuses by its own state, is not recorded.
+An operation that sends an absolute value, or one whose second submission the receiver refuses by its own state, is not recorded. An operation that is not recorded but carries an idempotency key keeps its submission, sealed, in the tab until the outcome is known ([0056](0056-data-classification-cache-boundary.md)). It is lost with the tab, so it does not replace a record.
 
 ### 2. Record first, then send
 

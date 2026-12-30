@@ -83,10 +83,8 @@ const claim = (source: SubmissionSource) =>
   recordedReply({ reserve: reserveClaimAction, send: sendClaimAction }, source);
 
 /** 応答の届かない受け取りを 1 つ送り、画面が見せる照合値を返す。 */
-async function leaveOpen(): Promise<string> {
-  claimCampaignCoupon.mockImplementationOnce(
-    answering(createAppError(ErrorKind.UNAVAILABLE), "sent"),
-  );
+async function leaveOpen(kind: ErrorKind = ErrorKind.UNAVAILABLE): Promise<string> {
+  claimCampaignCoupon.mockImplementationOnce(answering(createAppError(kind), "sent"));
   const reply = await claim(formOf(" SPRING "));
   if (reply.status !== "failed" || reply.view?.state !== "sent") {
     throw new Error("結果の分からない受け取りが残っていません");
@@ -400,8 +398,11 @@ describe("sendClaimAction", () => {
 
 describe("endClaimAction", () => {
   // ----- 正常系 -----
-  it("結果の分からない受け取りを終わらせ、次の受け取りを記録できるようにする", async () => {
-    const ref = await leaveOpen();
+  it.each([
+    ["結果の分からない", ErrorKind.UNAVAILABLE],
+    ["同じキーを別の内容に使ったと断られた", ErrorKind.INTERNAL],
+  ])("%s受け取りを終わらせ、次の受け取りを記録できるようにする", async (_name, kind) => {
+    const ref = await leaveOpen(kind);
 
     expect(await endClaimAction(SCREEN.person, [ref])).toMatchObject({ status: "ended" });
     expect(await reserveClaimAction(SCREEN, formOf("SUMMER", OTHER_KEY))).toMatchObject({

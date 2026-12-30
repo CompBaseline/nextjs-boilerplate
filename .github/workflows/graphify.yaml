@@ -4,8 +4,8 @@ on:
   push:
     branches:
       - production
-      - 'release/**'
-      - 'hotfix/**'
+      - "release/**"
+      - "hotfix/**"
   workflow_dispatch:
     inputs:
       semantic:

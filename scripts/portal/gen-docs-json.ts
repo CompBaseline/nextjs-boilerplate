@@ -1,6 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
+
+import { originSlug } from "../closed-loop/remote";
 
 import {
   buildDocsJson,
@@ -8,6 +11,7 @@ import {
   type DiscoveredDocs,
   splitByLanguage,
 } from "./docs-json";
+import { sourceRepositoryOf } from "./source-repository";
 
 const DOCS_DIR = "docs";
 const MANIFEST_PATH = "docs/portal/manifest.yaml";
@@ -51,7 +55,20 @@ if (!existsSync(MANIFEST_PATH)) {
   process.exit(1);
 }
 
-const { docs, warnings } = buildDocsJson(parse(readFileSync(MANIFEST_PATH, "utf8")), discover());
+const repository = sourceRepositoryOf(process.env, () =>
+  originSlug((args) => execFileSync("git", args, { encoding: "utf8" })),
+);
+const { docs, warnings } = buildDocsJson(
+  parse(readFileSync(MANIFEST_PATH, "utf8")),
+  discover(),
+  repository,
+);
+
+if (!repository) {
+  console.warn(
+    "⚠ リポジトリの URL が決まらないため、ポータルに無いファイルへのリンクは文字で出します",
+  );
+}
 
 for (const warning of warnings) {
   console.warn(`⚠ ${warning}`);

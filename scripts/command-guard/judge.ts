@@ -14,6 +14,8 @@
 // 読むのはシェルの文法だけである。`python -c` / `node -e` の引数はその言語の文字列で、そこから
 // シェルを呼ぶかどうかは形から分からない。迂回を禁じるのは AGENTS.md の規則であって、ここではない。
 
+import type { GrammarReader } from "./grammar.ts";
+
 /**
  * 区切りの直後はコマンド位置になる。単体の `(` だけは散文に多すぎるので採らない。
  *
@@ -69,6 +71,9 @@ const SHELL_OPTION = /^-(?:(?=[A-Za-z]*$)[A-Za-hj-rt-z]*[is]|-(?:login|shell)$)/
 /** 環境変数の代入 1 語。値は引用や打ち消しを含んでよく、`FOO="a b"` も 1 語として読む。 */
 const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])*`;
 
+/** 引用や打ち消しを含む 1 語。 */
+const WORD = String.raw`(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])+`;
+
 /** `env` の、実行するコマンドの手前に立つ flag と環境変数の代入。`-S` は含まない。 */
 const ENV_OPTIONS = String.raw`(?:(?:-[A-Za-z]*[uC](?:\s+|(?=[^A-Za-z\s]))\S+|--(?:unset|chdir)\s+\S+|-(?![A-Za-z]*S|[A-Za-z]*[uC]\s)[A-Za-z]+|--(?!split-string|(?:unset|chdir)\s)[\w-]+(?:=\S+)?|${ASSIGNMENT})\s+)*`;
 
@@ -104,6 +109,10 @@ const WRAPPERS: readonly (readonly [RegExp, string])[] = [
   [/^rtk\s+(?:run|summary|smart)\s+/, ""],
   [new RegExp(String.raw`^(?:${ASSIGNMENT}\s+)+`), ""],
   [/^(?:nohup|time)\s+(?:--\s+)?/, ""],
+  [/^(?:noglob|nocorrect|coproc|repeat\s+\S+)\s+/, ""],
+  [/^builtin\s+(?:--\s+)?/, ""],
+  [/^command\s+(?:-p\s+)*(?:--\s+)?(?!-)/, ""],
+  [new RegExp(String.raw`^exec\s+(?:-(?:[cl]*a\s*${WORD}|[cl]+)\s+)*(?:--\s+)?(?!-)`), ""],
   [new RegExp(String.raw`${ENV_SPLIT}(["'])([\s\S]*?)\1`), "$2"],
   [new RegExp(ENV_SPLIT), ""],
   [new RegExp(String.raw`^env\s+${ENV_OPTIONS}(?:--\s+)?`), ""],
@@ -506,6 +515,26 @@ function readsCommands(line: string): boolean {
 }
 
 /**
+ * コマンド行として読むものか、名前が実行するまで決まらないものが、コマンド位置に立つか。
+ *
+ * @param line - 調べる行
+ * @returns 立ちうるなら true
+ */
+function mayReadCommands(line: string): boolean {
+  return (
+    readsCommands(line) ||
+    unwrapStages(line).stages.some(
+      (stage) =>
+        !/^[A-Za-z_]\w*=/.test(stage) &&
+        stage
+          .split(/\s/)
+          .slice(0, 1)
+          .some((name) => /[$`*?]/.test(name) && !/\/[\w.-]+$/.test(dequote(name))),
+    )
+  );
+}
+
+/**
  * heredoc の本体のうち、シェルが実行しうる部分を取り出す。
  *
  * @remarks
@@ -720,13 +749,13 @@ function remoteCommandLines(segment: string): readonly string[] {
 const NEST_LIMIT = 4;
 
 /**
- * 剥がし切れなかったときに返す綴り。塞いだ操作の名前ではないので、報告でそれと分かる形にする。
+ * 判定できなかったときに返す綴り。塞いだ操作の名前ではないので、報告でそれと分かる形にする。
  *
  * @remarks
  * 空へ倒すと「塞ぐ対象が無い」と読め、深く包むだけでガードを抜けられるため、判定できないことを
  * 綴りとして返す。
  */
-export const UNDECIDABLE = "(包みが深すぎて判定できません)";
+export const UNDECIDABLE = "(判定できません)";
 
 /**
  * コマンド行を、コマンド位置に立つ区間の一覧へ割る。
@@ -771,17 +800,32 @@ function splitSegments(line: string, depth: number): readonly string[] | undefin
 /**
  * heredoc の本体を分けてから、コマンド行を区間の一覧へ割る。
  *
+ * @remarks
+ * 綴りの読み取りと文法の読み取りの両方で割る。一番外側の行では、引用した本体の散文を先に抜く。
+ *
  * @param commandLine - コマンド行
  * @param depth - 包みを剥がした深さ
+ * @param read - 文法の読み取り。無ければ綴りだけで割る
  * @returns 実行される本体の区間も含む一覧。剥がし切れなければ `undefined`
  */
-function segmentsOf(commandLine: string, depth: number): readonly string[] | undefined {
+function segmentsOf(
+  commandLine: string,
+  depth: number,
+  read: GrammarReader | undefined,
+): readonly string[] | undefined {
   if (depth > NEST_LIMIT) return undefined;
 
-  const { text, executed } = separateHeredocs(commandLine);
+  const prosed = depth === 0 ? read?.(commandLine, mayReadCommands)?.withoutProse : undefined;
+  const line = prosed ?? commandLine;
+  const reading = read?.(line, mayReadCommands);
+  const { text, executed } = separateHeredocs(line);
   const found = [
     splitSegments(text, depth),
-    ...executed.map((body) => segmentsOf(body, depth + 1)),
+    ...executed.map((body) => segmentsOf(body, depth + 1, read)),
+    ...(reading?.commands ?? []).map((command) =>
+      splitSegments(separateHeredocs(command).text, depth),
+    ),
+    ...(reading?.executed ?? []).map((body) => segmentsOf(body, depth + 1, read)),
   ];
 
   return found.every((segments) => segments !== undefined) ? found.flat() : undefined;
@@ -860,11 +904,18 @@ function hits(segment: string, got: CommandShape, literal: Literal, want: Comman
  *
  * @param commandLine - 判定するコマンド行
  * @param literals - 照合する宣言
+ * @param read - 文法の読み取り。無ければ綴りだけで判定する
  * @returns 当たった綴り。入れ子が深すぎれば {@link UNDECIDABLE}。当たらなければ undefined
  */
-export function judge(commandLine: string, literals: readonly Literal[]): string | undefined {
+export function judge(
+  commandLine: string,
+  literals: readonly Literal[],
+  read?: GrammarReader,
+): string | undefined {
+  if (literals.length === 0) return undefined;
+
   const shapes = literals.map((literal) => ({ literal, want: parseShape(literal.head) }));
-  const segments = segmentsOf(commandLine, 0);
+  const segments = segmentsOf(commandLine, 0, read);
   if (segments === undefined) return UNDECIDABLE;
 
   for (const segment of segments) {

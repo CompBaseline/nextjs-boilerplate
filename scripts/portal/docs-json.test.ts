@@ -280,7 +280,12 @@ describe("buildDocsJson", () => {
     );
 
     expect(docs.referenceLinks).toEqual([
-      { sectionId: "coverage", title: "Coverage", path: "../coverage/index.html" },
+      {
+        sectionId: "coverage",
+        title: "Coverage",
+        path: "../coverage/index.html",
+        source: "docs/coverage/index.html",
+      },
     ]);
   });
 
@@ -447,6 +452,19 @@ describe("buildDocsJson", () => {
     expect(warnings[0]).toContain('meta.reference_links: section id "missing" は存在しません');
   });
 
+  it("元のファイルを開けるリポジトリを、ビューアーが読める形で載せる", () => {
+    const repository = { url: "https://github.com/owner/name", ref: "0123abc" };
+    const { docs } = buildDocsJson({}, empty, repository);
+
+    expect(parseDocsJson(docs).repository).toEqual(repository);
+  });
+
+  it("リポジトリが分からなければ、項目ごと省く", () => {
+    const { docs } = buildDocsJson({}, empty);
+
+    expect(docs).not.toHaveProperty("repository");
+  });
+
   it("項目を持たない section を指した常設リンクを飛ばす", () => {
     const { docs } = buildDocsJson({ meta: { reference_links: ["adr"] }, adr: [] }, empty);
 
@@ -463,6 +481,55 @@ describe("buildDocsJson", () => {
     );
 
     expect(docs.groups[0]?.sections.map((section) => section.id)).toEqual(["alpha", "zebra"]);
+  });
+
+  it("英語と日本語の対を、同じ guide id の指定でまとめて subgroup へ入れる", () => {
+    const { docs } = buildDocsJson(
+      {
+        meta: {
+          groups: [{ title: "Architecture", sections: ["adr"] }],
+          subgroups: { adr: [{ title: "Basics", items: ["a"] }] },
+        },
+      },
+      {
+        ...empty,
+        directories: [
+          { name: "adr", hasIndexHtml: false, enFiles: ["a.md"], jaFiles: ["a.ja.md"] },
+        ],
+      },
+    );
+
+    expect(
+      docs.groups[0]?.sections[0]?.subgroups?.map(({ title, items }) => [
+        title,
+        items.map(({ path }) => path),
+      ]),
+    ).toEqual([["Basics", ["../adr/a.md", "../adr/a.ja.md"]]]);
+  });
+
+  it("警告を、項目、subgroup、group、常設リンク、残りの順に並べる", () => {
+    const entry = { src: "a.md", dst: "docs/portal/guides/a.md" };
+    const { warnings } = buildDocsJson(
+      {
+        meta: {
+          groups: [{ title: "Architecture", sections: ["no-group"] }],
+          reference_links: ["no-link"],
+          subgroups: { "no-subgroup": [], alpha: [{ title: "Basics", items: ["no-guide"] }] },
+        },
+        zebra: [entry, entry],
+        alpha: [entry],
+      },
+      empty,
+    );
+
+    expect(warnings).toEqual([
+      '重複した項目を飛ばしました: section="zebra" path="./guides/a.md"',
+      'meta.subgroups: section id "no-subgroup" は存在しません',
+      'meta.subgroups[alpha][Basics]: guide id "no-guide" は存在しません',
+      'meta.groups: section id "no-group" は存在しません（group: Architecture）',
+      'meta.reference_links: section id "no-link" は存在しません',
+      'どの group にも入っていない section (alpha, zebra) を "Uncategorized" へまとめました',
+    ]);
   });
 
   it("meta 以外に map を置いた section を複製対象から外す", () => {

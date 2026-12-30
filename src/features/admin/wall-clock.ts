@@ -35,3 +35,21 @@ export function instantOf(text: string): Date | null {
 
   return Number.isNaN(instant.getTime()) ? null : instant;
 }
+
+/**
+ * 瞬間の文字列を、見ている人の時間帯の壁時計の値へ戻す。
+ *
+ * @remarks
+ * **ブラウザで呼びます。** 理由は {@link wallClockToInstant} と同じです。
+ *
+ * @param instant - {@link wallClockToInstant} で確定させた瞬間の文字列
+ * @returns `datetime-local` の値。空か読めなければ空文字
+ */
+export function instantToWallClock(instant: string): string {
+  const read = instantOf(instant);
+  if (read === null) return "";
+
+  const local = new Date(read.getTime() - read.getTimezoneOffset() * 60_000);
+
+  return local.toISOString().slice(0, "YYYY-MM-DDTHH:mm".length);
+}

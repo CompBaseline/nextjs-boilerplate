@@ -36,6 +36,24 @@ export type SubmissionConfirmationOptions<TState> = {
   readonly result?: TState;
   /** 結果が返ったときに確認を閉じるか。 */
   readonly closes: (result: TState) => boolean;
+  /**
+   * 確認を開いておけないか。真のあいだは、開いていれば閉じ、失敗が届いても開かない。
+   *
+   * @defaultValue false
+   */
+  readonly isBlocked?: boolean;
+  /**
+   * 失敗でいつ確認を開くか。`arrival` は届いたとき、`now` は残っていればこの描画で、`never` は開かない。
+   *
+   * @defaultValue "arrival"
+   */
+  readonly opensOnFailure?: "arrival" | "now" | "never";
+  /**
+   * 確認を閉じた後も、失敗を確認の外に出すか。真なら、閉じても下げず、次に開くときに下げる。
+   *
+   * @defaultValue false
+   */
+  readonly keepsFailure?: boolean;
 };
 
 /**
@@ -53,6 +71,9 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
   state,
   result = state,
   closes,
+  isBlocked = false,
+  opensOnFailure = "arrival",
+  keepsFailure = false,
 }: SubmissionConfirmationOptions<TState>): SubmissionConfirmation {
   const [isOpen, setIsOpen] = useState(false);
   const isFailureReadRef = useRef(false);
@@ -61,9 +82,11 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
   const isAboutField =
     result.status === "error" && Object.keys(result.fieldErrors ?? {}).length > 0;
 
-  if (resultIsNew && isClosing) {
-    setIsOpen(false);
-  } else if (resultIsNew && state.status === "error") {
+  const isOpening = opensOnFailure === "now" || (opensOnFailure === "arrival" && resultIsNew);
+
+  if (isBlocked || (resultIsNew && isClosing)) {
+    if (isOpen) setIsOpen(false);
+  } else if (isOpening && !isClosing && state.status === "error" && !isOpen) {
     setIsOpen(true);
   }
 
@@ -72,17 +95,17 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
   }, [isOpen, state]);
 
   const open = useCallback(() => {
-    if (isClosing || isAboutField) dismiss();
+    if (isClosing || isAboutField || keepsFailure) dismiss();
     setIsOpen(true);
-  }, [dismiss, isAboutField, isClosing]);
+  }, [dismiss, isAboutField, isClosing, keepsFailure]);
 
   const close = useCallback(
     (isForced = false) => {
       setIsOpen(false);
-      if (isAboutField) return;
+      if (isAboutField || keepsFailure) return;
       if (!isForced || isFailureReadRef.current) dismiss();
     },
-    [dismiss, isAboutField],
+    [dismiss, isAboutField, keepsFailure],
   );
 
   const markSent = useCallback(() => {

@@ -5,8 +5,7 @@ const CONTENT_TYPE = "application/json";
 
 /** 上限のもとで読んだ本体。 */
 export type JsonBody =
-  | Readonly<{ ok: true; value: unknown }>
-  | Readonly<{ ok: false; kind: ErrorKindType }>;
+  Readonly<{ ok: true; value: unknown }> | Readonly<{ ok: false; kind: ErrorKindType }>;
 
 /**
  * JSON を名乗る要求の本体を、上限のもとで読む。

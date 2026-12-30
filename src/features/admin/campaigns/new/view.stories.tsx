@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { fireEvent, userEvent, within } from "storybook/test";
+import { fireEvent, fn, mocked, userEvent, within } from "storybook/test";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   Breadcrumb,
@@ -10,6 +10,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/design-system/navigation/breadcrumb/breadcrumb";
+import { HeldPortsFixture, openedHeld } from "@/components/held-ports.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -19,7 +20,7 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 
 import {
@@ -27,7 +28,14 @@ import {
   ADMIN_CAMPAIGN_NEW_PATH,
   ADMIN_PRODUCT_LIST_PATH,
 } from "../../paths";
-import { CAMPAIGN_CATEGORY_OPTIONS, FILLED_OWN_VALUES } from "./campaign-new.fixture";
+import { campaignContentOf } from "./campaign-content";
+import {
+  CAMPAIGN_CATEGORY_OPTIONS,
+  FILLED_DISCOUNT_VALUES,
+  FILLED_OWN_VALUES,
+  FILLED_SCOPE_VALUES,
+} from "./campaign-new.fixture";
+import { CAMPAIGN_DEFINE_OPERATION } from "./form-names";
 import {
   CAMPAIGN_CODE_CONFLICT_MESSAGE,
   type CreateCampaignAction,
@@ -40,8 +48,8 @@ const NAV_GROUPS: readonly AdminShellNavGroup[] = [
   { label: "販促", items: [{ href: ADMIN_CAMPAIGN_LIST_PATH, label: "キャンペーン一覧" }] },
 ];
 
-/** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
-const idle = () => Promise.resolve<CreateCampaignState>(idleActionState());
+/** canvas では送らない。すぐに成立を返す。一覧へは移らない。 */
+const idle = () => Promise.resolve<CreateCampaignState>(succeededActionState(undefined));
 const idleAction: CreateCampaignAction = idle;
 
 /** 終わらない送信先。送信中の姿を留める。 */
@@ -58,15 +66,54 @@ function returning(state: CreateCampaignState) {
 }
 
 /**
- * 初回の送信と送り直しで、違う結果を返す送信先を作る。
+ * 初回の送信と送り直しで、違う結果を返させる。
  *
+ * @param action - 送信先
  * @param first - 初回の送信に返す結果
- * @param resent - 失敗の後の送り直しに返す結果
- * @returns 送信先
+ * @param resent - 送り直しに返す結果
  */
-function returningInOrder(first: CreateCampaignState, resent: CreateCampaignState) {
-  return (previous: CreateCampaignState) =>
-    Promise.resolve(previous.status === "error" ? resent : first);
+function returnInOrder(
+  action: CreateCampaignAction,
+  first: CreateCampaignState,
+  resent: CreateCampaignState,
+) {
+  mocked(action).mockResolvedValue(resent).mockResolvedValueOnce(first);
+}
+
+const PERSON = "A".repeat(22);
+const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:${CAMPAIGN_DEFINE_OPERATION}` };
+
+/** 前の定義が届いていたタブで開いた姿にする。 */
+function withSettled(Story: () => React.ReactElement) {
+  return (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening: { kind: "settled" } }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 前の定義が残ったタブで開いた姿にする。 */
+function withEarlier(Story: () => React.ReactElement) {
+  const content = campaignContentOf({
+    own: FILLED_OWN_VALUES,
+    discount: FILLED_DISCOUNT_VALUES,
+    scope: FILLED_SCOPE_VALUES,
+  });
+
+  return (
+    <HeldPortsFixture earlier={{ heldKey: SEAT.heldKey, opening: openedHeld(content) }}>
+      <Story />
+    </HeldPortsFixture>
+  );
+}
+
+/** 前の定義が無いタブで開いた姿にする。 */
+function withPorts(Story: () => React.ReactElement) {
+  return (
+    <HeldPortsFixture>
+      <Story />
+    </HeldPortsFixture>
+  );
 }
 
 /** route と同じ器で包む。`admin/layout.tsx` の shell と `page.tsx` の見出し・階層を再現する。 */
@@ -186,10 +233,11 @@ const meta = {
     layout: "fullscreen",
     nextjs: { navigation: { pathname: ADMIN_CAMPAIGN_NEW_PATH } },
   },
-  decorators: [withPageFrame],
+  decorators: [withPageFrame, withPorts],
   args: {
     categoryOptions: CAMPAIGN_CATEGORY_OPTIONS,
     createAction: idleAction,
+    seat: SEAT,
   },
 } satisfies Meta<typeof AdminCampaignCreateView>;
 
@@ -253,6 +301,7 @@ export const Submitting: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(document.body).findByRole("button", { name: "定義しています…" });
   },
 };
 
@@ -271,6 +320,7 @@ export const CodeConflicted: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(canvasElement).findByText(CAMPAIGN_CODE_CONFLICT_MESSAGE);
   },
 };
 
@@ -291,6 +341,7 @@ export const RejectedFields: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(canvasElement).findByText(/有効期限は受け付けられませんでした/);
   },
 };
 
@@ -338,7 +389,11 @@ export const Unavailable: Story = {
 /** 結果が分からないまま送り直し、409 が返った状態。前回が処理中の場合とどちらとも読める文言を出す。 */
 export const ResendConflicted: Story = {
   args: {
-    createAction: returningInOrder(
+    createAction: fn<CreateCampaignAction>(),
+  },
+  beforeEach: ({ args }) =>
+    returnInOrder(
+      args.createAction,
       failedActionState({
         formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -349,7 +404,6 @@ export const ResendConflicted: Story = {
         kind: ErrorKind.CONFLICT,
       }),
     ),
-  },
   globals: { viewport: { value: "desktop", isRotated: false } },
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
@@ -365,7 +419,11 @@ export const ResendConflicted: Story = {
 /** 結果が分からないまま送り直し、権限の不足で断られた状態。入力を止めたまま、定義できなかったとは言わない。 */
 export const ResendRefused: Story = {
   args: {
-    createAction: returningInOrder(
+    createAction: fn<CreateCampaignAction>(),
+  },
+  beforeEach: ({ args }) =>
+    returnInOrder(
+      args.createAction,
       failedActionState({
         formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
         kind: ErrorKind.UNAVAILABLE,
@@ -375,7 +433,6 @@ export const ResendRefused: Story = {
         kind: ErrorKind.PERMISSION_DENIED,
       }),
     ),
-  },
   globals: { viewport: { value: "desktop", isRotated: false } },
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
@@ -386,4 +443,16 @@ export const ResendRefused: Story = {
     await within(dialog).findByText(/実行する権限がありません/);
     within(dialog).getByRole("button", { name: "定義する" }).focus();
   },
+};
+
+/** 結果の分からない定義が残ったタブで、開き直した状態。欄は止まり、同じ内容だけを送り直せる。 */
+export const Restored: Story = {
+  decorators: [withEarlier],
+  globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 前の定義が届いていたと分かった状態。一覧へ移らずに知らせ、次の定義を受ける。 */
+export const EarlierCompleted: Story = {
+  decorators: [withSettled],
+  globals: { viewport: { value: "desktop", isRotated: false } },
 };

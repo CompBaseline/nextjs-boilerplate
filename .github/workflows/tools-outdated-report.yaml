@@ -2,7 +2,7 @@ name: Tools Outdated Report
 
 on:
   schedule:
-    - cron: '15 5 * * 1'
+    - cron: "15 5 * * 1"
   workflow_dispatch:
 
 permissions:

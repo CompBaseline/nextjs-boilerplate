@@ -5,7 +5,7 @@ on:
     inputs:
       provider:
         type: string
-        default: ''
+        default: ""
       require-credentials:
         type: boolean
         default: false

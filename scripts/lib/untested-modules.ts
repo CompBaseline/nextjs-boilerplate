@@ -153,6 +153,7 @@ const TEST_FIXTURE_MODULES = [
   "src/adapters/server/taint/experimental-react.fixture.ts",
   "src/adapters/server/submission-record/recorded-send.fixture.ts",
   "src/components/recorded-submission.fixture.ts",
+  "src/components/held-ports.fixture.tsx",
   "src/features/account/account.fixture.ts", // sample:line
   "src/features/cart/cart.fixture.ts", // sample:line
   "src/features/checkout/checkout.fixture.ts", // sample:line

@@ -8,15 +8,7 @@
   "files": {
     "ignoreUnknown": true,
     "maxSize": 1048576,
-    "includes": [
-      "**",
-      "!!**/node_modules",
-      "!!**/.next",
-      "!!**/dist",
-      "!!**/build",
-      "!!**/types",
-      "!**/*.md"
-    ]
+    "includes": ["**", "!!**/node_modules", "!!**/.next", "!!**/dist", "!**/*.md"]
   },
   "formatter": {
     "enabled": true,
@@ -44,6 +36,7 @@
         "noExplicitAny": "error",
         "noConstantBinaryExpressions": "error",
         "noLeakedRender": "error",
+        "noJsxLeakedDollar": "warn",
         "noReactForwardRef": "warn",
         "noNestedPromises": "warn",
         "noShadow": "warn",
@@ -63,6 +56,7 @@
       },
       "correctness": {
         "noUnusedImports": "error",
+        "noComponentHookFactories": "error",
         "noUnusedVariables": "error",
         "noUndeclaredDependencies": "error",
         "noNestedComponentDefinitions": "error",
@@ -72,16 +66,14 @@
         "noUnusedInstantiation": "on",
         "useUniqueElementIds": "on"
       },
-      "nursery": {
-        "noComponentHookFactories": "error",
-        "useIframeSandbox": "warn",
-        "noJsxLeakedDollar": "warn"
-      },
       "performance": {
         "noSyncScripts": "on",
         "noJsxPropsBind": "on",
         "noAwaitInLoops": "on",
         "noDelete": "on"
+      },
+      "security": {
+        "useIframeSandbox": "warn"
       },
       "style": {
         "noProcessEnv": "error"
@@ -170,6 +162,16 @@
           },
           "style": {
             "noProcessEnv": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/**/*.test.ts", "src/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noPlaywrightMissingAwait": "off"
           }
         }
       }

@@ -19,6 +19,9 @@ resolver の再実行、追記専用のレジストリなら和集合）は `res
 3. origin の最新のリリースライン —— PR が無いときだけ。判定は
    [`../base-branch/resolve.ts`](../base-branch/resolve.ts) と共有する
 
+`gh` が、PR の有無を答えられなければ（未ログイン、未導入、通信の失敗、空の答え）、取り込まずに止まり、`gh` の文か、
+起動できなかった理由を出す。続けるときは `--base=<ref>` を渡す。
+
 **`refs/remotes/origin/HEAD` と `gh repo view --json defaultBranchRef` は読まない。**どちらも警告を出さずに
 前のリリースラインを答え、その結果 diff が 1 世代ぶん黙って広がる。理由の詳細は
 [`../base-branch/README.md`](../base-branch/README.ja.md) が持つ。
@@ -49,6 +52,9 @@ hotfix を名指さない。`--base=<ref>` を人から受け取る。
 | --- | --- | --- |
 | 取り込めた | 0 | stderr に取り込んだベース |
 | 衝突が残った | 1 | **stdout に未解決のパスを 1 行 1 件**、stderr に件数 |
+| 衝突ではない理由で、マージが終わらなかった | 2 | git の文と、マージの途中のままかどうかを stderr に。stdout は空 |
+
+`make` 越しでは、どちらの失敗も `make` の終了コードは 2 になる。見分けるのは、`終了理由:` で始まる行。
 
 衝突が残っても**作業ツリーは MERGING のまま残す。**解決は `resolve-merge` が続けるので、ここで
 `git merge --abort` を打つと、その入力ごと捨てることになる。

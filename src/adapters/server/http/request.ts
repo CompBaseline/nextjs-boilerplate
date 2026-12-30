@@ -189,10 +189,7 @@ export type ViewerWriteSpec<T> = ViewerBoundSpec<T> & { method: WriteMethod };
 export type ViewerReadSpec<T> = ViewerBoundSpec<T> & { method: "GET" };
 
 type RequestSpec<T> =
-  | PublicRequestSpec<T>
-  | UserScopedRequestSpec<T>
-  | ViewerReadSpec<T>
-  | ViewerWriteSpec<T>;
+  PublicRequestSpec<T> | UserScopedRequestSpec<T> | ViewerReadSpec<T> | ViewerWriteSpec<T>;
 
 /**
  * 冪等キーを載せるヘッダ名。
@@ -405,32 +402,42 @@ const errorDetailsSchema = z.object({ details: z.array(z.string()).optional() })
 const CONFLICT_STATUS = 409;
 /** 同じ冪等キーの要求が処理中であることを表す、契約の識別子。 */
 const IN_PROGRESS_CODE = "IDEMPOTENCY_KEY_IN_PROGRESS";
+/** 同じ冪等キーを別の本文に使ったことを表す、契約の識別子。 */
+const KEY_REUSED_CODE = "IDEMPOTENCY_KEY_REUSED";
 const errorCodeSchema = z.object({ code: z.string() });
+
+/**
+ * 失敗の応答から、契約の識別子を読む。
+ *
+ * @param response - 失敗の応答。本文を読み終える
+ * @returns 識別子。読めなければ null
+ * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
+ */
+async function readErrorCode(response: Response): Promise<string | null> {
+  try {
+    return errorCodeSchema.safeParse(await response.json()).data?.code ?? null;
+  } catch (cause) {
+    unstable_rethrow(cause);
+
+    return null;
+  }
+}
 
 /**
  * 失敗の応答が、要求が成立しなかったと言い切れる拒否か。
  *
  * @remarks
- * 競合は、識別子を読めて、それが処理中を表すものでないときだけ拒否とみなします。
+ * 競合は、識別子を読めて、それが処理中を表すものでないときだけ拒否とみなします。同じキーを別の本文に使った
+ * という拒否は、前に送った要求が成立したかを教えないので、拒否とみなしません。
  *
- * @param response - 失敗の応答。競合なら本文を読み終える
+ * @param status - 応答の status
+ * @param code - 応答から読んだ識別子。読めなければ null
  * @returns 言い切れるなら true
- * @throws 本文を読むあいだに Next.js の制御のエラー（通信の取りやめなど）が届いたとき（そのエラーのまま）
  */
-async function isCertainRefusal(response: Response): Promise<boolean> {
-  if (response.status !== CONFLICT_STATUS) {
-    return rulesOutSubmission(toErrorKind(response.status));
-  }
+function isCertainRefusal(status: number, code: string | null): boolean {
+  if (status === CONFLICT_STATUS) return code !== null && code !== IN_PROGRESS_CODE;
 
-  try {
-    const parsed = errorCodeSchema.safeParse(await response.json());
-
-    return parsed.success && parsed.data.code !== IN_PROGRESS_CODE;
-  } catch (cause) {
-    unstable_rethrow(cause);
-
-    return false;
-  }
+  return code !== KEY_REUSED_CODE && rulesOutSubmission(toErrorKind(status));
 }
 
 /**
@@ -818,15 +825,21 @@ export function createHttpClient({
       throw rejection;
     }
 
-    if (spec.onAttempt !== undefined && (await isCertainRefusal(response.clone()))) {
-      spec.onAttempt("refused");
+    const { status } = response;
+    const readsCode =
+      status === UNPROCESSABLE_ENTITY_STATUS ||
+      (status === CONFLICT_STATUS && spec.onAttempt !== undefined);
+    const code = readsCode ? await readErrorCode(response.clone()) : null;
+
+    if (isCertainRefusal(status, code)) {
+      spec.onAttempt?.("refused");
     }
 
     return {
       status: "failed" as const,
       response,
       error: new Error(`${spec.method ?? "GET"} ${spec.path} が失敗しました`),
-      kind: toErrorKind(response.status),
+      kind: code === KEY_REUSED_CODE ? ErrorKind.INTERNAL : toErrorKind(status),
       details: await readErrorDetails(response),
     };
   }

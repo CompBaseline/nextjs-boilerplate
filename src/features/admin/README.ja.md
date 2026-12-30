@@ -320,7 +320,8 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `campaigns/new/parse-campaign-form.ts` | 送られた定義・冪等キー・確認の合図を読む |
 | `campaigns/new/campaign-rejection.ts` | コードの競合と、接続先が名指した欄を、この画面の入力欄へ写す |
 | `campaigns/new/campaign-feedback.ts` | どの結果で確認を閉じるか |
-| `campaigns/new/campaign-summary.ts` | 確認が出す値と読み上げ |
+| `campaigns/new/campaign-summary.ts` | 確認が出す復唱 |
+| `campaigns/new/campaign-content.ts` | 欄の値と、預けた送信の内容を、互いに変換する |
 | `campaigns/new/page-content.tsx` | 範囲で選べるカテゴリを取る |
 | `campaigns/new/view.tsx` | 唯一の client island。送信の状態・キー・打っている値を持ち、結果が定まらないあいだは入力を止める |
 | `campaigns/new/breadcrumb-content.tsx` | 作成画面までの階層 |
@@ -367,7 +368,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `withdrawUserAction` | `src/app/admin/users/actions.ts` | `WithdrawUserState` | **一覧は取り直させない** | 競合は言い分け、確認が閉じても残る場所に出す |
 | `reserveIssueAction` / `sendIssueAction` / `endIssueAction` | `src/app/admin/users/actions.ts` | `IssueCouponState`、または発行を止めた理由 | **画面に留まり**、何も取り直させない。画面は発行したものを出す | 失われた受け取り手はフォームを差し替え、失われた範囲の対象はその欄へ、接続先が名指した欄はその入力欄へ返す。`409` は同じキーのリクエストがまだ処理中と読み、入力を止めたままにする。それ以外は確認の中に出す |
 | `reserveBulkIssueAction` / `sendBulkIssueAction` / `endBulkIssueAction` | `src/app/admin/coupons/actions.ts` | `BulkIssueState`、または発行を止めた理由 | **画面に留まり**、backend が返した受給者数と枚数を示す | `409` は人数上限の確定した拒否。ただし結果が定まらないあいだの再送への `409` は、処理中の送信とも読める文言にし、入力は止めたままにする。範囲対象の喪失はその欄へ返し、結果不明の間は同じ内容とキーを保つ |
-| `createCampaignAction` | `src/app/admin/campaigns/actions.ts` | `CreateCampaignState` | 一覧を取り直させてから、一覧へ `redirect` する | 使用済みのコード（競合）はコードの欄へ（結果が定まらないあいだの再送への競合は、入力を止めたまま確認の中へ）、接続先が名指した欄はその入力欄へ、それ以外は確認の中に出す。結果が定まらないあいだは入力を止める |
+| `createCampaignAction` | `src/app/admin/campaigns/actions.ts` | `CreateCampaignState` か、期限を過ぎていて送らなかったこと | 一覧を取り直させる。一覧へは、控えを消した画面が移す | 使用済みのコード（競合）はコードの欄へ（結果が定まらないあいだの再送への競合は、入力を止めたまま確認の中へ）、接続先が名指した欄はその入力欄へ、それ以外は確認の中に出す。結果が定まらないあいだは入力を止める |
 | `suspendCampaignAction` | `src/app/admin/campaigns/actions.ts` | `SuspendCampaignState` | 一覧に留まり、`refresh()` で一覧を取り直させる | 停止済みのキャンペーン（競合）は言い分け、これも一覧を取り直させる。確認が閉じても残る場所に出す |
 
 **退会だけ一覧を取り直させません。**後始末が結果整合で続くため、直後に取り直しても反映前の
@@ -406,7 +407,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 - [ ] 既に使われているキャンペーンコード（409）はコードの欄に出る
 - [ ] 結果が定まらないあいだの再送への 409 は、コードの欄ではなく確認の中にどちらとも読める形で出し、入力は止めたまま
 - [ ] 期間と上限の前後関係は送る前に出す。判定するのは引き続き接続先である
-- [ ] 結果が定まらないあいだの再送は同じ冪等キーを載せ、入力は止まったまま。次に開いた画面は新しいキーを載せる
+- [ ] 結果が定まらないあいだの再送は同じ冪等キーを載せ、入力は止まったまま。画面を開き直すと、送った本人にだけ、同じ内容とキーを戻す
 - [ ] 一括発行では、結果が定まらないあいだの再送への 409 はキーを保ち、入力を止めたままにする。キーの初回の送信への 409 は入力を解放する
 - [ ] キャンペーンの定義、クーポンの 2 つの発行、問い合わせの回答では、結果が定まらない失敗に、操作が失敗したという見出しを付けない
 - [ ] クーポンの発行の受け取り手は URL で決まる。画面はそれを選ぶ手段を出さず、送信は route が名指した受け取り手を載せる

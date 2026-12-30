@@ -1,36 +1,35 @@
 "use client";
 
-import {
-  type ChangeEvent,
-  type KeyboardEvent,
-  type RefCallback,
-  useCallback,
-  useOptimistic,
-  useState,
-} from "react";
+import { type ChangeEvent, type KeyboardEvent, useCallback } from "react";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { Button } from "@/components/design-system/action/button/button";
 import { Label } from "@/components/design-system/form/label/label";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
+import type { HeldFill } from "@/components/held-desk";
 import { useEmptyGuard } from "@/components/use-empty-guard";
-import { useSingleSubmission } from "@/components/use-single-submission";
-import { ViewerField } from "@/components/viewer-boundary";
-import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import type { HeldFormProps } from "@/components/use-held-submission";
+import { useHeldText } from "@/components/use-held-text";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { EMPTY_BODY_MESSAGE, type InquiryMessageActionState } from "../../../form-state";
 
 /** `InquiryComposer` の props。 */
 export type InquiryComposerProps = {
-  /** 送信の受け口。`pending` と同じ `useActionState` の dispatch を、呼ばれたその場で呼ぶもの。 */
-  action: (formData: FormData) => void;
-  /** 直前の送信の結果。成功していれば書きかけを片付ける。 */
+  /** 送信の受け口。送信が終わるまで解決しない。 */
+  action: (formData: FormData) => Promise<void>;
+  /** 直前の送信の結果。 */
   state: InquiryMessageActionState;
-  /** この送信に載せる冪等キー。結果が定まるまで同じ値を使う。 */
-  idempotencyKey: string;
-  /** 冪等キーを載せる隠し項目に付ける ref。 */
-  keyRef: RefCallback<HTMLInputElement>;
-  /** 送信中か。true のあいだ本文を書き換えさせない。 */
+  /** 送る前に分かった、本文の誤り。無ければ null。 */
+  bodyError: string | null;
+  /** 欄に入れる中身。別の値になったら入れる。 */
+  fill: HeldFill | null;
+  /** 欄の復元を止め、focus を受ける props。 */
+  formProps: HeldFormProps;
+  /** いま送っても、ほかの送信を扱っていて捨てるかを答える。捨てる送信の本文は、欄に残さない。 */
+  ignoresSend: () => boolean;
+  /** 送信中か。 */
   pending: boolean;
+  /** 送信を受けられないか。送信中も含む。true のあいだ本文を書き換えさせない。 */
+  isBlocked: boolean;
   /** 直前の送信の結果が定まっていないか。true のあいだ本文を書き換えさせない。 */
   outcomeOpen: boolean;
 };
@@ -63,44 +62,36 @@ const LOCKED_MESSAGE =
 export function InquiryComposer({
   action,
   state,
-  idempotencyKey,
-  keyRef,
+  bodyError,
+  fill,
+  formProps,
+  ignoresSend,
   pending,
+  isBlocked,
   outcomeOpen,
 }: InquiryComposerProps) {
-  const [draft, setDraft] = useState("");
-  const [shown, setShown] = useOptimistic(draft);
-  const sendAsShown = useCallback(
-    (formData: FormData) => {
-      const sent = formData.get(INQUIRY_BODY_FIELD);
+  const { text: shown, keep, keepSent } = useHeldText(fill, INQUIRY_BODY_FIELD);
+  const send = useCallback(
+    async (formData: FormData) => {
+      if (ignoresSend()) return;
+
+      const value = formData.get(INQUIRY_BODY_FIELD);
 
       /* istanbul ignore next -- 入力欄を持つ form が送るため、欠けることも File になることも無い。TS の絞り込みのためだけの分岐。 */
-      const text = typeof sent === "string" ? sent : "";
-      setShown(text);
-      setDraft(text);
-      action(formData);
+      keepSent(typeof value === "string" ? value : "");
+      await action(formData);
     },
-    [action, setShown],
+    [action, ignoresSend, keepSent],
   );
-  const send = useSingleSubmission(sendAsShown, pending);
   const {
     error: emptyError,
     clear: clearEmpty,
     refuseEmpty,
-  } = useEmptyGuard(draft, EMPTY_BODY_MESSAGE);
-  const [seenState, setSeenState] = useState(state);
-
-  if (seenState !== state) {
-    setSeenState(state);
-
-    if (state.status === "success") {
-      setDraft("");
-    }
-  }
-
+  } = useEmptyGuard(shown, EMPTY_BODY_MESSAGE);
   const serverBodyErrors =
     state.status === "error" ? (state.fieldErrors?.[INQUIRY_BODY_FIELD] ?? []) : [];
-  const bodyErrors = emptyError === null ? serverBodyErrors : [emptyError];
+  const refusal = emptyError ?? bodyError;
+  const bodyErrors = refusal === null ? serverBodyErrors : [refusal];
   const submitLabel = pending ? SENDING_LABEL : SUBMIT_LABEL;
   const describedBy = [
     outcomeOpen ? LOCKED_ID : null,
@@ -111,15 +102,15 @@ export function InquiryComposer({
 
   const keepDraft = useCallback(
     (event: ChangeEvent<HTMLTextAreaElement>) => {
-      setDraft(event.target.value);
+      keep(event.target.value);
       clearEmpty();
     },
-    [clearEmpty],
+    [clearEmpty, keep],
   );
 
   const submitOnModifierEnter = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (pending || event.nativeEvent.isComposing || event.keyCode === IME_PROCESS_KEY_CODE) {
+      if (isBlocked || event.nativeEvent.isComposing || event.keyCode === IME_PROCESS_KEY_CODE) {
         return;
       }
 
@@ -131,14 +122,17 @@ export function InquiryComposer({
         }
       }
     },
-    [pending],
+    [isBlocked],
   );
 
   return (
-    <form action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
-      <ViewerField />
-      <input name={IDEMPOTENCY_KEY_FIELD} ref={keyRef} type="hidden" value={idempotencyKey} />
-
+    <form
+      {...formProps}
+      action={send}
+      aria-label="お問い合わせの送信"
+      className="flex flex-col gap-2 outline-hidden"
+      onSubmit={refuseEmpty}
+    >
       <Label className="sr-only" htmlFor={INQUIRY_BODY_FIELD}>
         {LABEL}
       </Label>
@@ -152,7 +146,7 @@ export function InquiryComposer({
         onChange={keepDraft}
         onKeyDown={submitOnModifierEnter}
         placeholder={PLACEHOLDER}
-        readOnly={pending || outcomeOpen}
+        readOnly={isBlocked || outcomeOpen}
         rows={3}
         value={shown}
       />
@@ -170,7 +164,7 @@ export function InquiryComposer({
       )}
 
       <div className="flex justify-end">
-        <Button aria-disabled={pending} type="submit">
+        <Button aria-disabled={isBlocked} type="submit">
           {submitLabel}
         </Button>
       </div>

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StoryErrorBoundary } from "./story-error-boundary";
 
-function Thrower({ message }: { message?: string }) {
+function Thrower({ message }: { message?: string }): never {
   throw message === undefined ? "文字列の例外" : new Error(message);
 }
 
