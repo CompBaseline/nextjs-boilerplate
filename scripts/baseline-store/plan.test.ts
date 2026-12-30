@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   formatPrunePlan,
   isNotFound,
+  isSameSnapshot,
   isSnapshotRef,
   needsPrune,
   parseDefaultBranch,
   planPrune,
+  planSnapshot,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -192,5 +194,57 @@ describe("formatPrunePlan", () => {
 
     expect(report).not.toContain("消す対象:");
     expect(report).toContain("消せる ref: 0 本");
+  });
+});
+
+describe("isSameSnapshot", () => {
+  /** `git cat-file commit` の出力。 */
+  const commit = (tree: string, parents: readonly string[], message = "Test: 撮り直す"): string =>
+    [`tree ${tree}`, ...parents.map((sha) => `parent ${sha}`), "author a", "", message, ""].join(
+      "\n",
+    );
+
+  // ----- 正常系 -----
+  it("中身が同じで、根の直下に積まれていれば true", () => {
+    expect(isSameSnapshot(commit("t1", ["root"]), "t1", "root")).toBe(true);
+  });
+
+  // ----- 異常系 -----
+  it("中身が違えば false", () => {
+    expect(isSameSnapshot(commit("t2", ["root"]), "t1", "root")).toBe(false);
+  });
+
+  it.each([
+    ["別のコミットの上", ["other"]],
+    ["根を含む 2 つの親の上", ["root", "other"]],
+    ["親なし", []],
+  ])("%sに積まれていれば、中身が同じでも false", (_, parents) => {
+    expect(isSameSnapshot(commit("t1", parents), "t1", "root")).toBe(false);
+  });
+
+  it("文面に tree や parent の行があっても、見出しの行とは読まない", () => {
+    expect(isSameSnapshot(commit("t2", ["root"], "tree t1"), "t1", "root")).toBe(false);
+    expect(isSameSnapshot(commit("t1", ["root"], "parent other"), "t1", "root")).toBe(true);
+    expect(isSameSnapshot(commit("t2", ["root"], "tree t1\n\n追記"), "t1", "root")).toBe(false);
+  });
+});
+
+describe("planSnapshot", () => {
+  // ----- 正常系 -----
+  it.each([true, false])("保存先がまだ無ければ作る（上書きの禁止: %s）", (createOnly) => {
+    expect(planSnapshot({ isSame: null, createOnly })).toBe("create");
+  });
+
+  it.each([true, false])("同じ一式が在れば、それを使う（上書きの禁止: %s）", (createOnly) => {
+    expect(planSnapshot({ isSame: true, createOnly })).toBe("reuse");
+  });
+
+  it("別の一式が在れば、作り直して上書きする", () => {
+    expect(planSnapshot({ isSame: false, createOnly: false })).toBe("create");
+  });
+
+  // ----- 異常系 -----
+  it("別の一式が在り、上書きを禁じられていれば断る", () => {
+    expect(planSnapshot({ isSame: false, createOnly: true })).toBe("refuse");
   });
 });

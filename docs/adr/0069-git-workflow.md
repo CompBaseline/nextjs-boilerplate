@@ -185,9 +185,9 @@ Rewriting history (force push after `git commit --amend`, `git rebase`) is rejec
 3. When the release content is complete, open a PR `release/v<X.Y.Z>` → `develop` (example title: `Release v<X.Y.Z>`)
 4. Add the release notes for that version as Markdown under `.github/release/` (this repository's convention; see the existing files for the format)
 5. Promotions `develop` → `staging` → `production` are each a separate PR and follow the protection rules
-6. Run `make tag-patch` / `tag-minor` / `tag-major` at the `production` HEAD
-   - It computes the next SemVer version from the latest release tag and tags the `production` HEAD
-   - It runs `gh release create` with `.github/release/<v>.md` as `--notes-file`, producing the GitHub Release
+6. Run `make tag-patch` / `tag-minor` / `tag-major`, from any branch
+   - It computes the next SemVer version from the latest release tag on `origin` and tags the tip of `production` on `origin`
+   - It runs `gh release create` with the content of `.github/release/<v>.md` at that commit, producing the GitHub Release
    - If the corresponding release-note Markdown does not exist, the command fails (to keep tags and Releases consistent)
 
 **The `version` in `package.json` is derived from the release branch name.** `package.json` is placed on the side that

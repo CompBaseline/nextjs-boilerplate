@@ -189,9 +189,9 @@ PR タイトルも日本語で書き、関連 issue / ADR を本文末尾に記�
 3. リリース対象が揃ったら `release/v<X.Y.Z>` → `develop` の PR を作る (タイトル例: `Release v<X.Y.Z>`)
 4. `.github/release/` に該当バージョンのリリースノートを Markdown で追加する (本リポの慣例。フォーマットは既存ファイルを参照)
 5. `develop` → `staging` → `production` の昇格はそれぞれ別 PR で行い、保護ルールに従う
-6. `production` HEAD で `make tag-patch` / `tag-minor` / `tag-major` を実行する
-   - 直近のリリースタグから SemVer の次バージョンを計算し、`production` HEAD にタグを打つ
-   - `.github/release/<v>.md` を `--notes-file` として `gh release create` を行い、GitHub Release を生成する
+6. `make tag-patch` / `tag-minor` / `tag-major` を実行する (どのブランチに居てもよい)
+   - `origin` の直近のリリースタグから SemVer の次バージョンを計算し、`origin` の `production` の先端にタグを打つ
+   - そのコミットの `.github/release/<v>.md` の中身を渡して `gh release create` を行い、GitHub Release を生成する
    - 対応するリリースノート Markdown が存在しない場合、コマンドは失敗する (タグ・Release の整合性担保のため)
 
 **`package.json` の `version` はリリースブランチ名から導く。**`package.json` はバージョンを決める側ではなく、

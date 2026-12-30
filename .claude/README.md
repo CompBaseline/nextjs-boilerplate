@@ -65,10 +65,10 @@ and 0156 has decided not to adopt it. Downgrading it to a confirmation would reo
 
 Whether to list `make <target>` **is decided by whether its recipe contains a `deny` operation.**
 [`command-guard`](../scripts/command-guard/) looks at the shape of the command, not inside the Makefile,
-so if it is not listed, the target name becomes a hole in `deny` as is. `make tag-*` remains listed not because it creates tags
-but because [`scripts/release`](../scripts/release/), which the recipe calls, runs `git switch production` and
-`git reset --hard origin/production`. Even when a recipe delegates to another script,
+so if it is not listed, the target name becomes a hole in `deny` as is. Even when a recipe delegates to another script,
 what is looked at is what actually runs, including the inside of that script.
+
+`make tag-*` stays in `deny` as an exception: a release tag, once pushed, is protected and cannot be made again.
 
 ### What Is Not Listed
 
