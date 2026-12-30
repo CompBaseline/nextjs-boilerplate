@@ -1,67 +1,24 @@
 // リポジトリ参照とプロジェクト名の書き換え。走査とファイル入出力は index.ts が持ち、
 // ここは「本文を渡すと書き換えた本文が返る」判定だけを持つ。
 
+import { OWNER_PATTERN } from "../lib/validators.js";
+
 /** 書き換えの結果。`occurrences` は書き換えた箇所の数。 */
 export type ReferenceReplacement = {
   content: string;
   occurrences: number;
 };
 
-/**
- * 正規表現の特殊記号を無害化する。
- *
- * @param value - 文字どおりに照合したい文字列
- * @returns 正規表現へ埋め込める形
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * 置換文字列の `$` を無害化する。`String.replace` の置換文字列では `$` が後方参照などの
- * 特殊記号になる。
- *
- * @param value - 文字どおりに差し込みたい文字列
- * @returns 置換文字列へ渡せる形
- */
-function escapeReplacement(value: string): string {
-  return value.replace(/\$/g, "$$$$");
-}
-
 // 名前の途中で切らないための境界。`.git` や `.md` のような拡張子は境界として扱う
 const NAME_TAIL_BOUNDARY = "(?![A-Za-z0-9_-])";
 const NAME_HEAD_BOUNDARY = "(?<![A-Za-z0-9._-])";
 
 /**
- * `<owner>/<現プロジェクト名>` 形式のリポジトリ参照に当たる正規表現を組む。owner 部分も
- * テンプレートから作った側へ差し替える対象に含める。
- *
- * @param currentName - 現在のプロジェクト名
- * @returns スラッグ全体に当たる正規表現（`g`）
- */
-function buildSlugPattern(currentName: string): RegExp {
-  return new RegExp(
-    `${NAME_HEAD_BOUNDARY}[A-Za-z0-9._-]+/${escapeRegExp(currentName)}${NAME_TAIL_BOUNDARY}`,
-    "g",
-  );
-}
-
-/**
- * 単独で現れるプロジェクト名に当たる正規表現を組む。`package.json` の `name` もこれで置換される。
- *
- * @param currentName - 現在のプロジェクト名
- * @returns 名前に当たる正規表現（`g`）
- */
-function buildNamePattern(currentName: string): RegExp {
-  return new RegExp(`${NAME_HEAD_BOUNDARY}${escapeRegExp(currentName)}${NAME_TAIL_BOUNDARY}`, "g");
-}
-
-/**
  * リポジトリ参照とプロジェクト名を、テンプレートから作った側のものへ書き換える。
  *
  * @remarks
- * `<owner>/<現プロジェクト名>` 形式のスラッグを先に潰してから、残った単独の名前を書き換えます。
- * 数え上げもこの順で行います —— 先に数えると `<owner>/<name>` を両方のパターンで二重に数えます。
+ * スラッグと単独の名前を、元の本文の上で 1 度に決めます。2 度に分けると、差し込んだ値の中の名前に
+ * もう一度当たります（`app` を `app/shop` へ替えるときの owner）。
  *
  * @param content - 対象ファイルの本文
  * @param currentName - 現在のプロジェクト名（`package.json` の `name`）
@@ -80,15 +37,16 @@ export function applyRepositoryReference(
       `所有者とリポジトリ名を "/" で繋いだ形ではありません: ${JSON.stringify(repository)}`,
     );
   }
-  const slugPattern = buildSlugPattern(currentName);
-  const namePattern = buildNamePattern(currentName);
+  const pattern = new RegExp(
+    `${NAME_HEAD_BOUNDARY}(${OWNER_PATTERN}/)?${RegExp.escape(currentName)}${NAME_TAIL_BOUNDARY}`,
+    "g",
+  );
+  let occurrences = 0;
+  const replaced = content.replace(pattern, (_, owner: string | undefined) => {
+    occurrences += 1;
 
-  const afterSlug = content.replace(slugPattern, escapeReplacement(repository));
-  const occurrences =
-    (content.match(slugPattern)?.length ?? 0) + (afterSlug.match(namePattern)?.length ?? 0);
+    return owner === undefined ? newName : repository;
+  });
 
-  return {
-    content: afterSlug.replace(namePattern, escapeReplacement(newName)),
-    occurrences,
-  };
+  return { content: replaced, occurrences };
 }

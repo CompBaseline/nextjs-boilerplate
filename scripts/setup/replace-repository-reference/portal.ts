@@ -4,6 +4,7 @@
 // 別のターゲットに分けると、テンプレートから作った側は同じ値を 2 回渡すことになり、片方だけ忘れた木が作れてしまう。
 
 import { type StripResult, stripMarkers } from "../lib/markers.js";
+import { OWNER_PATTERN } from "../lib/validators.js";
 
 /**
  * マーカーの名前。`portal:replace-begin` / `replace-with` / `replace-end` を作る。
@@ -49,6 +50,35 @@ export function buildDefaultPortalUrl(repository: string): string {
   const host = `${owner.toLowerCase()}.github.io`;
 
   return name.toLowerCase() === host ? `https://${host}/` : `https://${host}/${name}/`;
+}
+
+/**
+ * 前に差し込んだ GitHub Pages の URL を、差し込む前の置き場へ戻す。
+ *
+ * @remarks
+ * 名前を書き換えた後では、前の URL を見分けられません。独自ドメインの URL は、前の値を知る方法が
+ * 無いので戻しません。前の owner も分からないので、ほかの owner の同じ名前のサイトの URL も戻します。
+ *
+ * user / organization site は、後ろに path が続けば触りません。同じ host に、ほかのリポジトリの
+ * サイトも並ぶためです。
+ *
+ * @param content - 対象ファイルの本文
+ * @param currentName - 現在のプロジェクト名（`package.json` の `name`）
+ * @returns URL を置き場へ戻した本文
+ */
+export function stashPortalUrl(content: string, currentName: string): string {
+  const name = RegExp.escape(currentName);
+  const stashed = content.replace(
+    new RegExp(`https://${OWNER_PATTERN}\\.github\\.io/${name}/`, "g"),
+    PORTAL_URL_PLACEHOLDER,
+  );
+
+  return currentName.endsWith(".github.io")
+    ? stashed.replace(
+        new RegExp(`https://${name}/(?![A-Za-z0-9._~%-])`, "g"),
+        PORTAL_URL_PLACEHOLDER,
+      )
+    : stashed;
 }
 
 /** 差し替えの結果。`changes` はマーカーで消した行と差し替えた箇所の合計。 */

@@ -171,7 +171,7 @@ make setup-remove-licensed-scanners                    # removes them
 ```
 
 **Each product goes into a separate commit.** If you obtain a license later, one `git revert` restores it. The working tree
-must be clean.
+must be clean. Commit the changes from step 4 first.
 
 It cleans up the workflows, the pins in `.github/actions-pin.toml`, and the destinations in `.github/egress.yaml`. `make
 actions-pin-check` and `make egress-check` both fail on "an entry no workflow references",
