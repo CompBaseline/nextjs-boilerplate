@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Measurement, ObservedPaint, Verdict } from "./budget";
-import { renderFloor, renderReport } from "./report";
+import { paintWarning, renderFloor, renderReport } from "./report";
 
 const LIMITS = { lcpMs: 2500, clsScore: 0.1, tbtMs: 200 };
 
@@ -54,6 +54,33 @@ describe("renderFloor", () => {
 
   it("床が 1 台ぶんしか無ければ、見比べる相手が居ないので出さない", () => {
     expect(renderFloor([floor(1, 40)], "not-found")).toBe("");
+  });
+});
+
+describe("paintWarning", () => {
+  const NO_PAINT =
+    "⚠️ 実測の描画を、どの画面でも取れませんでした。Lighthouse の結果の形が変わっていないか、確かめてください。";
+  const NO_ELEMENT =
+    "⚠️ 最大の描画の要素を、どの画面でも取れませんでした。Lighthouse の結果の形が変わっていないか、確かめてください。";
+  const TIMES_ONLY: ObservedPaint = { ...SAME, element: null };
+
+  // ----- 正常系 -----
+  it.each([
+    ["どの画面でも取れた", [SAME, SAME]],
+    ["1 画面だけ、時刻も要素も取れなかった", [null, SAME]],
+    ["1 画面だけ、要素を取れなかった", [TIMES_ONLY, SAME]],
+    ["画面が 1 つも無い", []],
+  ])("%sなら、警告しない", (_, paints) => {
+    expect(paintWarning(paints.map((paint) => verdict("home", {}, paint)))).toBe("");
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["どの画面でも、時刻も要素も取れなかった", [null, null], NO_PAINT],
+    ["どの画面でも、要素だけを取れなかった", [TIMES_ONLY, TIMES_ONLY], NO_ELEMENT],
+    ["時刻は一部の画面で取れたが、要素はどの画面でも取れなかった", [null, TIMES_ONLY], NO_ELEMENT],
+  ])("%sなら、1 行で警告する", (_, paints, expected) => {
+    expect(paintWarning(paints.map((paint) => verdict("home", {}, paint)))).toBe(expected);
   });
 });
 
@@ -143,6 +170,18 @@ describe("renderReport", () => {
     expect(renderReport([verdict("home", {}, null)], 3)).toContain(
       "| `home` | 取れませんでした | 取れませんでした | 取れませんでした |",
     );
+  });
+
+  it("どの画面でも実測を取れなければ、画面の表と実測の表の間で警告する", () => {
+    const lines = renderReport([verdict("home", {}, null)], 3).split("\n");
+    const warning = lines.findIndex((line) => line.startsWith("⚠️ 実測の描画を"));
+
+    expect(warning).toBeGreaterThan(lines.findIndex((line) => line.startsWith("| 画面 | LCP")));
+    expect(warning).toBeLessThan(lines.findIndex((line) => line.startsWith("| 画面 | 実測の")));
+  });
+
+  it("1 画面でも実測を取れていれば、警告を出さない", () => {
+    expect(renderReport([verdict("home", {}, null), verdict("mypage")], 3)).not.toContain("⚠️");
   });
 
   it("対象の要素だけ読めなかった画面は、時刻を示し、要素は読めなかったと示す", () => {

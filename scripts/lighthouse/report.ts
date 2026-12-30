@@ -128,6 +128,28 @@ function paintCells(paint: ObservedPaint | null): string {
 }
 
 /**
+ * 実測がどの画面でも取れなかったときの、警告の 1 行を決める。
+ *
+ * @param verdicts - 判定
+ * @returns 警告の文。1 画面でも取れていれば、または画面が無ければ空文字
+ */
+export function paintWarning(verdicts: readonly Verdict[]): string {
+  if (verdicts.length === 0) {
+    return "";
+  }
+
+  if (verdicts.every(({ paint }) => paint === null)) {
+    return "⚠️ 実測の描画を、どの画面でも取れませんでした。Lighthouse の結果の形が変わっていないか、確かめてください。";
+  }
+
+  if (verdicts.every(({ paint }) => typeof paint?.element !== "string")) {
+    return "⚠️ 最大の描画の要素を、どの画面でも取れませんでした。Lighthouse の結果の形が変わっていないか、確かめてください。";
+  }
+
+  return "";
+}
+
+/**
  * 実測の描画の表を組み立てる。
  *
  * @param verdicts - 判定。並びはそのまま使う
@@ -140,7 +162,10 @@ function renderPaint(verdicts: readonly Verdict[]): string[] {
     return [];
   }
 
+  const warning = paintWarning(verdicts);
+
   return [
+    ...(warning === "" ? [] : ["", warning]),
     "",
     "最初の描画と最大の描画がずれた画面は、LCP の見積もりに JavaScript の取得と実行が加わります。",
     "",

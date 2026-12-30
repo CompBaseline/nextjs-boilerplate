@@ -45,7 +45,7 @@ import {
   readPaint,
 } from "./metrics";
 import { planScreens, planTargets, type Target } from "./plan";
-import { renderFloor, renderReport } from "./report";
+import { paintWarning, renderFloor, renderReport } from "./report";
 import { parseCookiePairs } from "./session";
 import { expectedTotal, isShardFile, parseShard, shardFileName } from "./shard";
 import { decideTrigger } from "./trigger";
@@ -339,6 +339,12 @@ function judgeAll(measurements: readonly Measurement[], budget: Budget): void {
   }
 
   const verdicts = judge(measurements, budget);
+  const warning = paintWarning(verdicts);
+
+  if (warning !== "" && process.env["GITHUB_ACTIONS"] === "true") {
+    // 報告より前に出す。PR のコメントは、ログの表の見出しから後ろを全部載せる。
+    console.log(`::warning::${warning}`);
+  }
 
   console.log(
     renderReport(verdicts, budget.runs.count, renderFloor(measurements, budget.floor.screen)),
