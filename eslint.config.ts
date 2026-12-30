@@ -2,6 +2,8 @@
 // 整形・汎用 lint は Biome の責務。
 //
 // 依存マトリクスは architecture.ts が正であり、ここは宣言を写さず import して強制へ変換する。
+import { builtinModules } from "node:module";
+
 import boundaries from "eslint-plugin-boundaries";
 import reactHooks from "eslint-plugin-react-hooks";
 import security from "eslint-plugin-security";
@@ -29,11 +31,42 @@ import noRawFontWeight from "./eslint-rules/no-raw-font-weight";
 import noRequestUrlBase from "./eslint-rules/no-request-url-base";
 import noUserScopedInCachedModule from "./eslint-rules/no-user-scoped-in-cached-module";
 
-/** Node の組み込みモジュールの締め出し。 */
+/**
+ * Node の組み込みモジュールを指す綴り。`node:` の有無を問わない。
+ *
+ * 接頭辞の無い綴りは実在する名前との完全一致で見る。`fs/adapter` は組み込みではない。
+ * `/` を `\x2F` と書くのは、esquery の正規表現がそこで終わるため。
+ */
+const NODE_BUILTIN_SPECIFIER = `^(?:node:.+|${builtinModules.join("|").replaceAll("/", String.raw`\x2F`)})$`;
+
+const NODE_BUILTIN_MESSAGE =
+  "Node の組み込みモジュールは client の束へ載った時点で壊れます。server 側へ寄せるか、config カーネルを通してください。";
+
+/**
+ * Node の組み込みモジュールの締め出し。
+ *
+ * `group` は途中の区間にも当たり、`@/x/path` のような自前のモジュールまで落とすので使わない。
+ */
 const nodeBuiltinImports = {
-  group: ["node:*"],
-  message:
-    "Node の組み込みモジュールは client の束へ載った時点で壊れます。server 側へ寄せるか、config カーネルを通してください。",
+  regex: NODE_BUILTIN_SPECIFIER,
+  caseSensitive: true,
+  message: NODE_BUILTIN_MESSAGE,
+};
+
+/**
+ * 組み込みモジュールを指すリテラルを選ぶ条件を組む。式を含まないテンプレートリテラルも見る。
+ *
+ * @param attribute - リテラルが入る属性の、節からの位置
+ * @returns 節の選択子に続ける条件
+ */
+function nodeBuiltinAt(attribute: string): string {
+  return `:matches([${attribute}.value=/${NODE_BUILTIN_SPECIFIER}/], [${attribute}.expressions.length=0][${attribute}.quasis.0.value.cooked=/${NODE_BUILTIN_SPECIFIER}/])`;
+}
+
+/** `no-restricted-imports` が見ない、動的な `import()` と `require()` での読み込みを落とす選択子。 */
+const NODE_BUILTIN_LOAD_SELECTOR = {
+  selector: `ImportExpression${nodeBuiltinAt("source")}, CallExpression[callee.name="require"]${nodeBuiltinAt("arguments.0")}`,
+  message: NODE_BUILTIN_MESSAGE,
 };
 
 /**
@@ -83,6 +116,19 @@ const HAND_FORMATTED_MONEY_SELECTOR = {
   message:
     "金額は `@/model/money` の書式関数で表示してください（ADR 0058）。`$` を手で付けると基準通貨と locale の差し替えが届きません。",
 };
+
+/**
+ * 束へ載る `src/` のどのファイルでも締め出す構文。
+ *
+ * `no-restricted-syntax` を持つブロックは、これに自分の分を足して組む。自分の分だけを渡すと、
+ * flat config が値を後勝ちで置き換え、ここの締め出しが黙って外れる。
+ */
+const commonSyntaxRestrictions = [
+  PROCESS_ACCESS_SELECTOR,
+  NODE_BUILTIN_LOAD_SELECTOR,
+  SUBSCRIPTION_CONSTRUCTION_SELECTOR,
+  HAND_FORMATTED_MONEY_SELECTOR,
+];
 
 /**
  * どのファイルでも締め出すもの。
@@ -320,12 +366,7 @@ export default [
       "src/**/*.test.{js,jsx,ts,tsx}",
     ],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        PROCESS_ACCESS_SELECTOR,
-        SUBSCRIPTION_CONSTRUCTION_SELECTOR,
-        HAND_FORMATTED_MONEY_SELECTOR,
-      ],
+      "no-restricted-syntax": ["error", ...commonSyntaxRestrictions],
       "no-restricted-imports": [
         "error",
         { patterns: [...commonImportRestrictions, iconVendorImports] },
@@ -333,12 +374,15 @@ export default [
     },
   },
   {
-    // 購読 adapter だけが接続を組み立てる。**規則ごと外さない** —— 同じ束の `process` の禁止は
-    // ここでも効いたままにする（flat config は規則の値を後勝ちで置き換えるので、並べ直すのではなく
-    // 残す側を書き下す）。
+    // 購読 adapter だけが接続を組み立てる。**規則ごと外さない** —— 外すのは購読の選択子だけで、
+    // 残りの締め出しはここでも効いたままにする。
     files: ["src/adapters/client/stream/**/*.{js,jsx,ts,tsx}"],
+    ignores: ["src/**/*.test.{js,jsx,ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", PROCESS_ACCESS_SELECTOR, HAND_FORMATTED_MONEY_SELECTOR],
+      "no-restricted-syntax": [
+        "error",
+        ...commonSyntaxRestrictions.filter((it) => it !== SUBSCRIPTION_CONSTRUCTION_SELECTOR),
+      ],
     },
   },
   {
@@ -366,6 +410,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...commonSyntaxRestrictions,
         {
           selector: 'Program > ExpressionStatement > Literal[value="use client"]',
           message:
@@ -416,6 +461,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...commonSyntaxRestrictions,
         {
           selector: "Identifier[name=/^(http|status|response)$/i]",
           message: "errors カーネルへ transport 語彙を持ち込んではいけません。",
