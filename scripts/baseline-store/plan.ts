@@ -212,3 +212,23 @@ export function isSameSnapshot(commit: string, tree: string, root: string): bool
 
   return lines.includes(`tree ${tree}`) && parents.length === 1 && parents[0] === `parent ${root}`;
 }
+
+/** 保存先をどう扱うか。 */
+export type SnapshotAction = "create" | "reuse" | "refuse";
+
+/**
+ * 保存先に在る物から、これから送る一式をどう置くかを決める。
+ *
+ * @param store - 保存先のコミットが送る一式と同じか（保存先がまだ無ければ null）と、上書きを禁じるか
+ * @returns 新しいコミットを作るか、在るコミットを使うか、断るか
+ */
+export function planSnapshot(store: {
+  readonly isSame: boolean | null;
+  readonly createOnly: boolean;
+}): SnapshotAction {
+  if (store.isSame === true) {
+    return "reuse";
+  }
+
+  return store.isSame === false && store.createOnly ? "refuse" : "create";
+}

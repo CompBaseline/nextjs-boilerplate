@@ -39,6 +39,7 @@ import {
   needsPrune,
   parseDefaultBranch,
   planPrune,
+  planSnapshot,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -369,15 +370,21 @@ function push(branch: string | undefined): void {
   }
 
   const existing = fetchSnapshot(destination);
-  const isSent =
-    existing !== null && isSameSnapshot(store(["cat-file", "commit", existing]), tree, root);
-  if (createOnly && existing !== null && !isSent) {
+  const action = planSnapshot({
+    isSame:
+      existing === null
+        ? null
+        : isSameSnapshot(store(["cat-file", "commit", existing]), tree, root),
+    createOnly,
+  });
+  if (action === "refuse") {
     fail(`基準画像の保存先 ${ref} は既に存在します。`);
   }
 
-  const after = isSent
-    ? existing
-    : store(["commit-tree", tree, "-p", root, "-m", `Test: ${target} の基準画像を撮り直す`]);
+  const after =
+    action === "reuse" && existing !== null
+      ? existing
+      : store(["commit-tree", tree, "-p", root, "-m", `Test: ${target} の基準画像を撮り直す`]);
   // 同じ一式が既にあっても送る。見た後に別の撮り直しが入っていれば、ここで拒まれて止まる。
   store([
     "push",
@@ -409,13 +416,15 @@ function push(branch: string | undefined): void {
  * @throws git が失敗したとき
  */
 function fetchSnapshot(destination: string): string | null {
-  if (remoteRefSha(store(["ls-remote", "--refs", "origin", destination]), destination) === null) {
-    return null;
-  }
+  const seen = remoteRefSha(store(["ls-remote", "--refs", "origin", destination]), destination);
+  if (seen === null) return null;
 
   store(["fetch", "--quiet", "--depth", "1", "origin", destination]);
+  if (store(["rev-parse", "FETCH_HEAD"]) !== seen) {
+    fail("確かめている間に、別の撮り直しが保存先へ入りました。やり直してください。");
+  }
 
-  return store(["rev-parse", "FETCH_HEAD"]);
+  return seen;
 }
 
 /** 掃除の計画を出し、閾値に達していれば終了コード {@link NEEDS_PRUNE_EXIT_CODE} で終わる。 */

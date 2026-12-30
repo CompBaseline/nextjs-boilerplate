@@ -8,6 +8,7 @@ import {
   needsPrune,
   parseDefaultBranch,
   planPrune,
+  planSnapshot,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -224,5 +225,26 @@ describe("isSameSnapshot", () => {
   it("文面に tree や parent の行があっても、見出しの行とは読まない", () => {
     expect(isSameSnapshot(commit("t2", ["root"], "tree t1"), "t1", "root")).toBe(false);
     expect(isSameSnapshot(commit("t1", ["root"], "parent other"), "t1", "root")).toBe(true);
+    expect(isSameSnapshot(commit("t2", ["root"], "tree t1\n\n追記"), "t1", "root")).toBe(false);
+  });
+});
+
+describe("planSnapshot", () => {
+  // ----- 正常系 -----
+  it.each([true, false])("保存先がまだ無ければ作る（上書きの禁止: %s）", (createOnly) => {
+    expect(planSnapshot({ isSame: null, createOnly })).toBe("create");
+  });
+
+  it.each([true, false])("同じ一式が在れば、それを使う（上書きの禁止: %s）", (createOnly) => {
+    expect(planSnapshot({ isSame: true, createOnly })).toBe("reuse");
+  });
+
+  it("別の一式が在れば、作り直して上書きする", () => {
+    expect(planSnapshot({ isSame: false, createOnly: false })).toBe("create");
+  });
+
+  // ----- 異常系 -----
+  it("別の一式が在り、上書きを禁じられていれば断る", () => {
+    expect(planSnapshot({ isSame: false, createOnly: true })).toBe("refuse");
   });
 });
