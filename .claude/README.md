@@ -126,7 +126,9 @@ test -x "$CLAUDE_PROJECT_DIR/<implementation>" && "$CLAUDE_PROJECT_DIR/<implemen
 - **Hooks that only inform are closed with `|| true`.** A failed ledger lookup or mark is no reason to stop
   an edit or a session.
 - **Only blocking hooks omit `|| true`.** For `command-guard`, exit 2 is the refusal itself, so
-  swallowing the exit code would make it stop nothing.
+  swallowing the exit code would make it stop nothing. Its registration also sets `onFailure: "block"` and a `timeout`,
+  so a hook that fails to start or runs too long stops the call as well; it is written `test ! -f … || …`, because
+  `test -f … && …` exits 1 when the file is absent, and that would count as a failure.
 - **The `PreToolUse` for `Bash` runs on every call, so slow startup turns directly into waiting time.**
   That is why `command-guard` is called directly with `node` rather than `tsx`.
 - **The form for putting repository-derived spellings into the text a hook returns** is owned by [`docs/rules.md`](../docs/rules.md#workflow)
