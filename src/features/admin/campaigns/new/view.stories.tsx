@@ -301,6 +301,7 @@ export const Submitting: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(document.body).findByRole("button", { name: "定義しています…" });
   },
 };
 
@@ -319,6 +320,7 @@ export const CodeConflicted: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(canvasElement).findByText(CAMPAIGN_CODE_CONFLICT_MESSAGE);
   },
 };
 
@@ -339,6 +341,7 @@ export const RejectedFields: Story = {
   play: async ({ canvasElement }) => {
     await openConfirmation(canvasElement);
     await submitCampaign();
+    await within(canvasElement).findByText(/有効期限は受け付けられませんでした/);
   },
 };
 

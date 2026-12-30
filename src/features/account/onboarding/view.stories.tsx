@@ -173,8 +173,11 @@ export const Submitting: Story = {
     mocked(registerAction).mockReturnValue(new Promise(() => undefined));
   },
   play: async (context) => {
+    const canvas = within(context.canvasElement);
+
     await fillToConfirm(context);
-    await userEvent.click(within(context.canvasElement).getByRole("button", { name: "登録する" }));
+    await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
+    await canvas.findByRole("button", { name: "登録しています…" });
   },
 };
 
@@ -192,8 +195,11 @@ export const OutcomeOpen: Story = {
     );
   },
   play: async (context) => {
+    const canvas = within(context.canvasElement);
+
     await fillToConfirm(context);
-    await userEvent.click(within(context.canvasElement).getByRole("button", { name: "登録する" }));
+    await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
+    await canvas.findByText("結果を確認できませんでした");
   },
 };
 
