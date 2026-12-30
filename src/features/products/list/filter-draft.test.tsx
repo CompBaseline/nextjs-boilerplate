@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { startTransition, useCallback } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   FILTER_KEY,
@@ -30,6 +30,12 @@ function Probe() {
   const typeKeyword = useCallback(() => {
     change({ ...draft, [FILTER_KEY.KEYWORD]: "傘" });
   }, [change, draft]);
+  const typeSpacedKeyword = useCallback(() => {
+    change({ ...draft, [FILTER_KEY.KEYWORD]: "傘 " });
+  }, [change, draft]);
+  const selectSoldOut = useCallback(() => {
+    change({ ...draft, [FILTER_KEY.MIN_QUANTITY]: "", [FILTER_KEY.MAX_QUANTITY]: "0" });
+  }, [change, draft]);
   const sortNow = useCallback(() => {
     amend((current) => ({ ...current, [FILTER_KEY.SORT]: "publishedAt" }));
   }, [amend]);
@@ -51,6 +57,12 @@ function Probe() {
       </button>
       <button onClick={typeKeyword} type="button">
         検索語を打つ
+      </button>
+      <button onClick={typeSpacedKeyword} type="button">
+        空白で終わる検索語を打つ
+      </button>
+      <button onClick={selectSoldOut} type="button">
+        在庫なしを選ぶ
       </button>
       <button onClick={sortNow} type="button">
         並び替える
@@ -99,6 +111,21 @@ function holdResponse(): () => void {
   });
 
   return resolve;
+}
+
+/**
+ * 戻る操作で、履歴の 1 件へ移る。
+ *
+ * @param href - 移った先の URL
+ */
+function traverseTo(href: string): void {
+  const { href: before } = window.location;
+
+  onTestFinished(() => window.history.replaceState(null, "", before));
+  window.history.replaceState(null, "", href);
+  act(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
 }
 
 beforeEach(() => {
@@ -322,6 +349,81 @@ describe("ProductFilterDraftProvider", () => {
     );
 
     expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: "" });
+  });
+
+  it("空白で終わる検索語が届いても、待つあいだに変えた条件を下書きに残す", async () => {
+    holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "空白で終わる検索語を打つ" }));
+    await userEvent.click(screen.getByRole("button", { name: "反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "分類を選ぶ" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.KEYWORD]: "傘" }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(push).toHaveBeenCalledWith("/products?keyword=%E5%82%98");
+    expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: ["10"], [FILTER_KEY.KEYWORD]: "傘" });
+  });
+
+  it("待つあいだに上限だけを変えても、届いた下限と混ぜない", async () => {
+    holdResponse();
+    const { rerender } = renderProbe({ [FILTER_KEY.MIN_QUANTITY]: "1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "外す" }));
+    await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
+    await userEvent.click(screen.getByRole("button", { name: "在庫なしを選ぶ" }));
+    rerender(
+      <ProductFilterDraftProvider
+        selection={{ [FILTER_KEY.MIN_QUANTITY]: "1", [FILTER_KEY.SORT]: "publishedAt" }}
+      >
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({
+      [FILTER_KEY.MIN_QUANTITY]: "",
+      [FILTER_KEY.MAX_QUANTITY]: "0",
+      [FILTER_KEY.SORT]: "publishedAt",
+    });
+  });
+
+  it("反映を待つあいだに、戻る操作で同じ条件へ移ったら、下書きを捨ててそちらへ揃える", async () => {
+    holdResponse();
+    const { rerender } = renderProbe({ [FILTER_KEY.KEYWORD]: "bag" });
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "検索語を打つ" }));
+    traverseTo("/products?categoryCodes=20&keyword=bag");
+    rerender(
+      <ProductFilterDraftProvider
+        selection={{ [FILTER_KEY.KEYWORD]: "bag", [FILTER_KEY.CATEGORY]: ["20"] }}
+      >
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.KEYWORD]: "bag", [FILTER_KEY.CATEGORY]: ["20"] });
+  });
+
+  it("反映を待つあいだに、条件の変わらない履歴の移動があっても、待つあいだの変更を残す", async () => {
+    holdResponse();
+    const { rerender } = renderProbe({ [FILTER_KEY.KEYWORD]: "bag" });
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "検索語を打つ" }));
+    traverseTo("/products?keyword=bag&first=48");
+    rerender(
+      <ProductFilterDraftProvider
+        selection={{ [FILTER_KEY.KEYWORD]: "bag", [FILTER_KEY.CATEGORY]: ["20"] }}
+      >
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.KEYWORD]: "傘", [FILTER_KEY.CATEGORY]: ["20"] });
   });
 
   it("続けて反映した条件が順に届いても、最後に組み立てた条件を下書きに残す", async () => {
