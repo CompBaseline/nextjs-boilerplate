@@ -39,6 +39,9 @@ function Probe() {
   const capPrice = useCallback(() => {
     change({ ...draft, [FILTER_KEY.MAX_PRICE]: "50" });
   }, [change, draft]);
+  const floorPrice = useCallback(() => {
+    change({ ...draft, [FILTER_KEY.MIN_PRICE]: "50" });
+  }, [change, draft]);
   const sortNow = useCallback(() => {
     amend((current) => ({ ...current, [FILTER_KEY.SORT]: "publishedAt" }));
   }, [amend]);
@@ -69,6 +72,9 @@ function Probe() {
       </button>
       <button onClick={capPrice} type="button">
         価格の上限を決める
+      </button>
+      <button onClick={floorPrice} type="button">
+        価格の下限を決める
       </button>
       <button onClick={sortNow} type="button">
         並び替える
@@ -377,34 +383,42 @@ describe("ProductFilterDraftProvider", () => {
   it.each([
     {
       button: "在庫なしを選ぶ",
-      min: FILTER_KEY.MIN_QUANTITY,
-      max: FILTER_KEY.MAX_QUANTITY,
-      cap: "0",
+      changed: FILTER_KEY.MAX_QUANTITY,
+      other: FILTER_KEY.MIN_QUANTITY,
+      value: "0",
     },
     {
       button: "価格の上限を決める",
-      min: FILTER_KEY.MIN_PRICE,
-      max: FILTER_KEY.MAX_PRICE,
-      cap: "50",
+      changed: FILTER_KEY.MAX_PRICE,
+      other: FILTER_KEY.MIN_PRICE,
+      value: "50",
+    },
+    {
+      button: "価格の下限を決める",
+      changed: FILTER_KEY.MIN_PRICE,
+      other: FILTER_KEY.MAX_PRICE,
+      value: "50",
     },
   ])(
-    "待つあいだに「$button」で上限だけを変えても、届いた下限と混ぜない",
-    async ({ button, cap, max, min }) => {
+    "待つあいだに「$button」で範囲の片方だけを変えても、届いたもう片方と混ぜない",
+    async ({ button, changed, other, value }) => {
       holdResponse();
-      const { rerender } = renderProbe({ [min]: "100" });
+      const { rerender } = renderProbe({ [other]: "100" });
 
       await userEvent.click(screen.getByRole("button", { name: "外す" }));
       await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
       await userEvent.click(screen.getByRole("button", { name: button }));
       rerender(
-        <ProductFilterDraftProvider selection={{ [min]: "100", [FILTER_KEY.SORT]: "publishedAt" }}>
+        <ProductFilterDraftProvider
+          selection={{ [other]: "100", [FILTER_KEY.SORT]: "publishedAt" }}
+        >
           <Probe />
         </ProductFilterDraftProvider>,
       );
 
       expect(shownDraft()).toEqual({
-        [min]: "",
-        [max]: cap,
+        [other]: "",
+        [changed]: value,
         [FILTER_KEY.SORT]: "publishedAt",
       });
     },

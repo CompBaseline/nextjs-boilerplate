@@ -208,7 +208,7 @@ describe("ProductFilterSheet", () => {
   });
 
   it("開いていない間は、件数を取りに行かない", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
@@ -223,7 +223,7 @@ describe("ProductFilterSheet", () => {
     { name: "取りに行く前に閉じたら、取りに行かない", openMs: 100, calls: 0 },
     { name: "取得の途中で閉じたら、打ち切り、その後も取りに行かない", openMs: 1_000, calls: 1 },
   ])("$name", async ({ calls, openMs }) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
