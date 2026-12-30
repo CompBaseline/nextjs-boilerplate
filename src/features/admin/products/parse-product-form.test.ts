@@ -13,7 +13,7 @@ function validForm(overrides: Readonly<Record<string, string>> = {}): FormData {
     categoryId: "01936f6d-0000-7000-8000-000000000001",
     statusId: "01936f6d-0000-7000-8000-000000000101",
     publishedAt: "2026-08-07T09:00",
-    timezoneOffset: "-540",
+    publishedAtInstant: "2026-08-07T00:00:00.000Z",
     description: "<p>説明</p>",
     version: "4",
     ...overrides,
@@ -119,8 +119,11 @@ describe("parseProductDraftForm", () => {
   });
 
   // ----- 異常系 -----
-  it("時差が送られてこなければ、公開日時を確定せずに断る", () => {
-    const result = parseProductDraftForm(validForm({ timezoneOffset: "" }));
+  it.each([
+    { name: "瞬間が送られてこなければ", publishedAtInstant: "" },
+    { name: "瞬間として読めなければ", publishedAtInstant: "いつか" },
+  ])("$name、公開日時を確定せずに断る", ({ publishedAtInstant }) => {
+    const result = parseProductDraftForm(validForm({ publishedAtInstant }));
 
     expect(result.ok).toBe(false);
     expect(!result.ok && result.fieldErrors.publishedAt).toEqual([
@@ -128,28 +131,18 @@ describe("parseProductDraftForm", () => {
     ]);
   });
 
-  it("規則は通るが瞬間にできない綴りも、確定せずに断る", () => {
-    const result = parseProductDraftForm(validForm({ publishedAt: "2026-08-07T09:00:00Z" }));
+  it("送られた瞬間を、そのまま公開日時にする", () => {
+    const result = parseProductDraftForm(
+      validForm({ publishedAtInstant: "2026-08-07T00:00:12.345Z" }),
+    );
 
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.fieldErrors.publishedAt).toEqual([
-      "公開日時を確定できませんでした。入力し直してください。",
-    ]);
+    expect(result.ok && result.value.publishedAt?.toISOString()).toBe("2026-08-07T00:00:12.345Z");
   });
 
-  it("時差が範囲外なら、公開日時を確定せずに断る", () => {
-    const result = parseProductDraftForm(validForm({ timezoneOffset: "-2000" }));
+  it("公開日時が空欄なら、瞬間が届いても未公開にする", () => {
+    const result = parseProductDraftForm(validForm({ publishedAt: "" }));
 
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.fieldErrors.publishedAt).toEqual([
-      "公開日時を確定できませんでした。入力し直してください。",
-    ]);
-  });
-
-  it("入力された壁時計を、送られた時差の側の瞬間として確定する", () => {
-    const result = parseProductDraftForm(validForm());
-
-    expect(result.ok && result.value.publishedAt?.toISOString()).toBe("2026-08-07T00:00:00.000Z");
+    expect(result.ok && result.value.publishedAt).toBeNull();
   });
 });
 

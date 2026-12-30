@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { emptyProductValues, useProductValues } from "../../use-product-values";
@@ -14,10 +14,12 @@ const STATUS_OPTIONS = [{ value: "status-1", label: "在庫あり" }];
 
 function Harness({
   children,
+  publishedAt = "",
 }: {
   children: (form: ReturnType<typeof useProductValues>) => ReactNode;
+  publishedAt?: string;
 }) {
-  const form = useProductValues(emptyProductValues(), { withQuantity: true });
+  const form = useProductValues({ ...emptyProductValues(), publishedAt }, { withQuantity: true });
 
   return <>{children(form)}</>;
 }
@@ -30,6 +32,24 @@ function renderSection() {
       )}
     </Harness>,
   );
+}
+
+/** 送信に載る瞬間。 */
+function sentInstant(): HTMLElement | null {
+  return document.querySelector('input[name="publishedAtInstant"]');
+}
+
+/** 公開日時を打つ。 */
+function typePublishedAt(wallClock: string) {
+  fireEvent.change(screen.getByLabelText("公開日時"), { target: { value: wallClock } });
+}
+
+/** 時間帯を替える。テストが終わると戻す。 */
+function inTimeZone(timeZone: string) {
+  vi.stubEnv("TZ", timeZone);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
 }
 
 describe("ProductPublishSection", () => {
@@ -82,17 +102,54 @@ describe("ProductPublishSection", () => {
     expect(screen.getByText("状態を選んでください。")).toBeInTheDocument();
   });
 
-  it("入力した側の時差を、送信に載せる", () => {
+  it("打った日時を、打った人の時間帯で確定させた瞬間として送信に載せる", () => {
     renderSection();
 
-    const offset = document.querySelector('input[name="timezoneOffset"]');
+    typePublishedAt("2026-08-07T09:00");
 
-    // 実装と同じ式を書き写すと、実装 == 実装の確認になる。時差は Asia/Tokyo に固定してあり
-    // （`vitest.config.ts`）、`getTimezoneOffset()` は UTC より東を負で返す。
-    expect(offset).toHaveValue("-540");
+    expect(sentInstant()).toHaveValue("2026-08-07T00:00:00.000Z");
   });
 
-  it("描く場所が server なら時差を載せない。server の時差を送っても意味が無い", () => {
+  it.each([
+    { season: "夏時間", wallClock: "2026-07-01T09:00", instant: "2026-07-01T13:00:00.000Z" },
+    { season: "冬時間", wallClock: "2026-12-01T09:00", instant: "2026-12-01T14:00:00.000Z" },
+  ])("$season の日時は、その日の時差で確定させる", ({ wallClock, instant }) => {
+    inTimeZone("America/New_York");
+    renderSection();
+
+    typePublishedAt(wallClock);
+
+    expect(sentInstant()).toHaveValue(instant);
+  });
+
+  it("空欄なら、瞬間も空で載せる", () => {
+    renderSection();
+
+    expect(sentInstant()).toHaveValue("");
+  });
+
+  it("保存されている日時を変えなければ、秒より下もそのまま載せる", () => {
+    render(
+      <Harness publishedAt="2026-08-07T09:00">
+        {(form) => (
+          <ProductPublishSection
+            form={form}
+            idPrefix="form"
+            savedPublishedAt={new Date("2026-08-07T00:00:12.345Z")}
+            statusOptions={STATUS_OPTIONS}
+          />
+        )}
+      </Harness>,
+    );
+
+    expect(sentInstant()).toHaveValue("2026-08-07T00:00:12.345Z");
+
+    typePublishedAt("2026-08-07T09:01");
+
+    expect(sentInstant()).toHaveValue("2026-08-07T00:01:00.000Z");
+  });
+
+  it("server の描画には、瞬間を載せない", () => {
     const markup = renderToStaticMarkup(
       <Harness>
         {(form) => (
@@ -101,7 +158,7 @@ describe("ProductPublishSection", () => {
       </Harness>,
     );
 
-    expect(markup).not.toContain('name="timezoneOffset"');
+    expect(markup).not.toContain('name="publishedAtInstant"');
   });
 
   it("a11y 自動検査に違反しない", async () => {
