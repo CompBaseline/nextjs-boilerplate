@@ -157,7 +157,7 @@ file — no Dockerfile, no runtime manifest — carries a duplicated version
 
 ```sh
 pnpm install
-pnpm build
+APP_ENV=local APP_API_MODE=mock pnpm build
 ```
 
 **Leave lint and the tests to CI** ([`docs/playbook.md#do-not-pre-run-the-gates`](../../../docs/playbook.md#do-not-pre-run-the-gates)), which installs the versions `mise.toml` now pins.

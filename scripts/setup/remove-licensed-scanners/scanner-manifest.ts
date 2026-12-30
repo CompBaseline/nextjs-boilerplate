@@ -41,7 +41,7 @@ export type ScannerDomain = {
   label: string;
   /** commitlint の prefix を含むコミット件名。 */
   commitSubject: string;
-  /** このファイルが無ければ撤去済みと見なし、その製品には手を付けない。 */
+  /** 在否の目印。無く、ほかの宣言も残っていなければ撤去済みと見なす。ほかの宣言が残っていれば止める。 */
   presenceMarker: string;
   /** 製品がほかの検査とファイルを分け合うとき、`presenceMarker` の中でその製品だけが持つ本文。 */
   presenceText?: string;

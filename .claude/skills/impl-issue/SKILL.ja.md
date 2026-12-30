@@ -489,7 +489,7 @@ Development への正式な紐付けとその確認は `submit-pr` が担当す�
 結論ごと消える。
 
 時点は動かせない —— **CI 緑後・merge 前。**修正は 3 つの瞬間から来る（実装中・レビュー・CI）ので、
-PR を出す前に回収すると 3 つめを取り逃がす。列挙は `git log --oneline <base>..HEAD` から機械的に取り、
+PR を出す前に回収すると 3 つめを取り逃がす。列挙は `git log --oneline origin/<base>..HEAD` から機械的に取り、
 記憶から作らない。
 
 文書が膨らまないようにする 2 つのフィルターは `docs/rules.md`「作業とエージェント」が持ち、落としたものを
@@ -506,8 +506,8 @@ Server Action・`src/proxy.ts`・応答ヘッダーの設定・レイアウト�
 同じ機械を食う。**始める前にそう言い**、並行する worktree が握っていないポートを選ぶ。
 
 ```bash
-APP_ENV=local pnpm build
-APP_ENV=local pnpm start --port <3000+N>
+APP_ENV=local APP_API_MODE=mock pnpm build
+APP_ENV=local APP_API_MODE=live pnpm start --port <3000+N>
 curl -i http://localhost:<port>/<path>
 ```
 

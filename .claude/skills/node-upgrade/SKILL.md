@@ -143,7 +143,7 @@ Review the `pnpm-lock.yaml` diff: it should be minimal (often empty). A large di
 ## Step 5. Verify
 
 ```sh
-pnpm build            # next build — must succeed on the new runtime
+APP_ENV=local APP_API_MODE=mock pnpm build            # next build — must succeed on the new runtime
 ```
 
 **Lint and both test suites run in CI** ([`docs/playbook.md#do-not-pre-run-the-gates`](../../../docs/playbook.md#do-not-pre-run-the-gates)), on the Node version `mise.toml` now pins. Read their verdict there before calling the

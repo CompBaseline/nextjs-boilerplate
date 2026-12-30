@@ -75,6 +75,7 @@ jobs:
       - name: Setup mise and the pinned tools
         uses: ./.github/actions/setup-mise
         with:
+          tools: core:node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
@@ -102,14 +103,32 @@ jobs:
           permission-issues: write
           permission-contents: read
 
-      # One issue for the subject, commented on while it stays open. A fresh issue each
+      # The check writes the report whenever it reads the declarations to the end, so a missing
+      # report means nothing was judged. Shell only: this also runs after a failed setup.
+      - name: Choose what the issue says
+        id: subject
+        if: ${{ !cancelled() && steps.expiry.outcome != 'success' }}
+        env:
+          SUPPRESSION_REPORT: /tmp/suppression-expiry.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='[Suppression] 撤回条件を満たした抑止が残っている'
+          if [ ! -s "$SUPPRESSION_REPORT" ]; then
+            title='[Suppression] 抑止の検査が動いていない'
+            printf '%s\n\n実行: %s\n' \
+              '抑止の検査が最後まで動きませんでした。撤回条件を過ぎた抑止があるかは、分かっていません。' \
+              "$RUN_URL" > "$SUPPRESSION_REPORT"
+          fi
+          echo "title=${title}" >> "$GITHUB_OUTPUT"
+
+      # One issue for each subject, commented on while it stays open. A fresh issue each
       # week would bury the thread where the decision to keep or drop was argued.
       - name: Raise it where it has an owner
-        if: ${{ steps.expiry.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.expiry.outcome != 'success' }}
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: "[Suppression] 撤回条件を満たした抑止が残っている"
+          title: ${{ steps.subject.outputs.title }}
           body-file: /tmp/suppression-expiry.md
           label: chore
 

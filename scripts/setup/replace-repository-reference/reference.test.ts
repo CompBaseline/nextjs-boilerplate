@@ -71,6 +71,23 @@ describe("applyRepositoryReference", () => {
     expect(content).toBe("example-org/app$&name と app$&name");
   });
 
+  it("差し込んだ owner が元の名前と同じでも、もう一度は書き換えない", () => {
+    expect(applyRepositoryReference("old-org/app と app", "app", "app/shop")).toEqual({
+      content: "app/shop と shop",
+      occurrences: 2,
+    });
+  });
+
+  it.each([
+    ["host の途中", "tomy-ch.github.io/nextjs-boilerplate", "tomy-ch.github.io/example-app"],
+    ["owner に使えない形", "foo_bar-/nextjs-boilerplate", "foo_bar-/example-app"],
+  ])("%s を owner と読まず、名前だけを書き換える", (_, original, expected) => {
+    expect(applyRepositoryReference(original, CURRENT, REPOSITORY)).toEqual({
+      content: expected,
+      occurrences: 1,
+    });
+  });
+
   it("現れない本文はそのまま返す", () => {
     expect(applyRepositoryReference("何も無い本文", CURRENT, REPOSITORY)).toEqual({
       content: "何も無い本文",

@@ -141,7 +141,7 @@ eligible のバージョンだけとする。最新、未確認、対象外は�
 
 ```sh
 pnpm install
-pnpm build
+APP_ENV=local APP_API_MODE=mock pnpm build
 ```
 
 **lint とテストは CI に任せる**（[`docs/playbook.md`](../../../docs/playbook.ja.md)「ゲートを先回りして回さない」）。CI は `mise.toml` が新しくピン留めしたバージョンを入れて走る。

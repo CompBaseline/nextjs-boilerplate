@@ -220,7 +220,7 @@ Run the scripts that exist in `package.json`:
 
 ```sh
 pnpm fix        # absorb formatting
-pnpm build      # build-time validation of the full schema (a missing required var fails here)
+APP_ENV=local APP_API_MODE=mock pnpm build      # build-time validation of the full schema (a missing required var fails here)
 ```
 
 **Leave lint, the type check and the tests to CI** ([`docs/playbook.md#do-not-pre-run-the-gates`](../../../docs/playbook.md#do-not-pre-run-the-gates)): `lint:ci` includes `noProcessEnv`, which catches `process.env` read outside `src/config/`, and the type check covers the new getter. `pnpm build` is the meaningful gate for this skill: it is where [0017](../../../docs/adr/0017-environment-variable-management.md)'s full-set validation actually executes.
