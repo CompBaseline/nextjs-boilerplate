@@ -65,6 +65,7 @@ export function buildLighthouseArgs(
     "--output=json",
     `--output-path=${output}`,
     "--only-categories=performance",
+    "--throttling-method=devtools",
     IGNORE_STATUS_CODE,
     `--port=${String(port)}`,
     KEEP_STORAGE,
