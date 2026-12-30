@@ -168,6 +168,21 @@ describe("listFilesRecursive", () => {
     ).toEqual([join(root, "tree", "a.txt")]);
   });
 
+  it("別の作業ツリーやサブモジュールの中へは、置き場所や深さに関わらず降りない", () => {
+    place("tree/.git", "gitdir: 起点の実体");
+    place("tree/a.txt", "a");
+    place("tree/images/.git", "gitdir: サブモジュールの実体");
+    place("tree/images/b.txt", "b");
+    place("tree/nested/worktree/.git", "gitdir: 作業ツリーの実体");
+    place("tree/nested/worktree/deep/c.txt", "c");
+    place("tree/nested/clone/.git/HEAD", "ref: refs/heads/main");
+    place("tree/nested/clone/d.txt", "d");
+
+    expect(listFilesRecursive(join(root, "tree")).sort()).toEqual(
+      [join(root, "tree", ".git"), join(root, "tree", "a.txt")].sort(),
+    );
+  });
+
   it("述語を満たさないファイルを集めない", () => {
     place("tree/a.txt", "a");
     place("tree/b.md", "b");
