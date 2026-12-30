@@ -1,13 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import type { Measurement, Verdict } from "./budget";
+import type { Measurement, ObservedPaint, Verdict } from "./budget";
 import { renderFloor, renderReport } from "./report";
 
 const LIMITS = { lcpMs: 2500, clsScore: 0.1, tbtMs: 200 };
 
-/** 判定 1 件。既定は予算に収まっている。 */
-function verdict(name: string, over: Verdict["over"] = {}): Verdict {
-  return { name, values: { lcpMs: 1200, clsScore: 0.02, tbtMs: 40 }, limits: LIMITS, over };
+/** 最初の描画と最大の描画が同じ時刻の実測。 */
+const SAME: ObservedPaint = { fcpMs: 184, lcpMs: 184, element: "h1" };
+
+/** 判定 1 件。既定は予算に収まり、2 つの描画の時刻も同じ。 */
+function verdict(
+  name: string,
+  over: Verdict["over"] = {},
+  paint: ObservedPaint | null = SAME,
+): Verdict {
+  return {
+    name,
+    values: { lcpMs: 1200, clsScore: 0.02, tbtMs: 40 },
+    paint,
+    limits: LIMITS,
+    over,
+  };
 }
 
 /** 床の計測 1 件。 */
@@ -15,6 +28,7 @@ function floor(shard: number | undefined, tbtMs: number): Measurement {
   return {
     name: "not-found",
     values: { lcpMs: 2200, clsScore: 0, tbtMs },
+    paint: null,
     ...(shard === undefined ? {} : { shard }),
   };
 }
@@ -61,6 +75,30 @@ describe("renderReport", () => {
     expect(renderReport([verdict("home")], 3).endsWith("|")).toBe(true);
   });
 
+  it("どの画面も 2 つの描画の時刻が同じで予算に収まっていれば、実測の表を出さない", () => {
+    expect(renderReport([verdict("home")], 3)).not.toContain("実測の最初の描画");
+  });
+
+  it("2 つの描画の時刻がずれた画面だけを、実測の表に載せる", () => {
+    const late = verdict("mypage", {}, { fcpMs: 257.4, lcpMs: 549.6, element: "dl.grid > dd" });
+    const report = renderReport([verdict("home"), late], 3);
+
+    expect(report.split("\n").slice(-5)).toEqual([
+      "最初の描画と最大の描画がずれた画面は、LCP の見積もりに JavaScript の取得と実行が加わります。",
+      "",
+      "| 画面 | 実測の最初の描画 | 実測の最大の描画 | 対象の要素 |",
+      "| --- | --- | --- | --- |",
+      "| `mypage` | 257 ms | 550 ms | `dl.grid > dd` |",
+    ]);
+  });
+
+  it("実測の表は、台ごとの床の後ろに置く", () => {
+    const late = verdict("mypage", {}, { fcpMs: 257, lcpMs: 550, element: "dd" });
+    const report = renderReport([late], 3, "台ごとの床: 1 台目 40 ms");
+
+    expect(report).toMatch(/台ごとの床: 1 台目 40 ms\n[\s\S]*実測の最初の描画/);
+  });
+
   it("何回の中央値かを添える", () => {
     expect(renderReport([verdict("home")], 5)).toContain("5 回ずつ計測した中央値");
   });
@@ -89,6 +127,68 @@ describe("renderReport", () => {
     expect(renderReport([verdict("heavy", { clsScore: 0.05 })], 3)).toContain(
       "❌ 0.020 / 0.100（+0.050）",
     );
+  });
+
+  it("LCP が超えた画面は、2 つの描画の時刻が同じでも、実測の表に載せる", () => {
+    expect(renderReport([verdict("heavy", { lcpMs: 500 })], 3)).toContain(
+      "| `heavy` | 184 ms | 184 ms | `h1` |",
+    );
+  });
+
+  it("LCP のほかの指標が超えただけの画面は、実測の表に載せない", () => {
+    expect(renderReport([verdict("heavy", { tbtMs: 300 })], 3)).not.toContain("実測の最初の描画");
+  });
+
+  it("実測を読めなかった画面は、読めなかったと示す", () => {
+    expect(renderReport([verdict("home", {}, null)], 3)).toContain(
+      "| `home` | 取れませんでした | 取れませんでした | 取れませんでした |",
+    );
+  });
+
+  it("対象の要素だけ読めなかった画面は、時刻を示し、要素は読めなかったと示す", () => {
+    expect(renderReport([verdict("home", {}, { ...SAME, element: null })], 3)).toContain(
+      "| `home` | 184 ms | 184 ms | 取れませんでした |",
+    );
+  });
+
+  it.each([
+    ["表の区切り", "a|b", "a_b"],
+    ["改行", "a\r\nb\u2028c", "a__b_c"],
+    ["コードの表記の終わり", "a`b", "a_b"],
+    ["HTML のタグ", "a<img src=x>b", "a_img src_x>b"],
+    ["HTML のコメント", "<!-- result:ok -->", "__-- result:ok -->"],
+    ["リンク", "[a](b)", "_a__b_"],
+    ["画像", "![a](b)", "__a__b_"],
+    ["呼びかけ", "@someone", "_someone"],
+    ["issue の参照", "a#12", "a_12"],
+    ["URL", "https://example.com/a", "https:_/example.com/a"],
+    ["逆斜線", "a\\b", "a_b"],
+    ["ASCII の外の文字", "a\u202eb｜c", "a_b_c"],
+  ])("要素の名前にある%sを、コードの表記の中の無害な文字に替える", (_, element, expected) => {
+    const report = renderReport([verdict("home", {}, { fcpMs: 1, lcpMs: 2, element })], 3);
+
+    expect(report.split("\n").at(-1)).toBe(`| \`home\` | 1 ms | 2 ms | \`${expected}\` |`);
+  });
+
+  it("要素の名前にある CSS の id と階層は、読める形で残す", () => {
+    const element = "main > div#radix-_R_1f5_ > p.text-sm";
+    const report = renderReport([verdict("home", {}, { fcpMs: 1, lcpMs: 2, element })], 3);
+
+    expect(report).toContain(`| \`${element}\` |`);
+  });
+
+  it("要素の名前が 160 文字なら、切らない", () => {
+    const element = "a".repeat(160);
+    const report = renderReport([verdict("home", {}, { fcpMs: 1, lcpMs: 2, element })], 3);
+
+    expect(report).toContain(`| \`${element}\` |`);
+  });
+
+  it("要素の名前が 160 文字を超えたら、末尾を残して切る", () => {
+    const element = `x${"a".repeat(158)}h1`;
+    const report = renderReport([verdict("home", {}, { fcpMs: 1, lcpMs: 2, element })], 3);
+
+    expect(report).toContain(`| \`...${"a".repeat(158)}h1\` |`);
   });
 
   it("超過した画面を先に並べる", () => {

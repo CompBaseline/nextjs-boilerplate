@@ -1,4 +1,10 @@
-import { METRIC_KEYS, type Measurement, type MetricKey, type Verdict } from "./budget";
+import {
+  METRIC_KEYS,
+  type Measurement,
+  type MetricKey,
+  type ObservedPaint,
+  type Verdict,
+} from "./budget";
 
 /**
  * 判定を PR コメントの本文へ畳む。
@@ -68,6 +74,85 @@ export function renderFloor(measurements: readonly Measurement[], screen: string
   return `台ごとの床（\`${screen}\` の TBT）: ${cells.join(" / ")}`;
 }
 
+const UNREADABLE = "取れませんでした";
+
+/** 要素の名前に残してよい文字のほかと、issue の参照や URL になる並び。 */
+const UNSAFE_IN_COMMENT = /[^\w .:#>/-]|#(?=\d)|\/(?=\/)/g;
+
+/** 要素の名前を切る長さ。 */
+const ELEMENT_LENGTH = 160;
+
+/**
+ * 要素の名前を、PR のコメントに載せられる形にする。
+ *
+ * @remarks
+ * 名前は画面の側が決める値で、表は Markdown のまま載ります。コードの表記を閉じる文字、表の区切り、
+ * 改行を残すと、表の外へ出られます。長い名前は、対象そのものを指す末尾を残します。
+ *
+ * @param element - 要素の名前
+ * @returns コードの表記で囲んだ名前
+ */
+function elementCell(element: string): string {
+  const safe = element.replace(UNSAFE_IN_COMMENT, "_");
+  const short = safe.length > ELEMENT_LENGTH ? `...${safe.slice(-ELEMENT_LENGTH)}` : safe;
+
+  return `\`${short}\``;
+}
+
+/**
+ * 実測の表に載せる画面かを決める。
+ *
+ * @param verdict - 判定
+ * @returns LCP が超えたか、2 つの描画の時刻が違うか、実測に読めない所があれば true
+ */
+function isPaintWorthShowing({ over, paint }: Verdict): boolean {
+  return (
+    over.lcpMs !== undefined ||
+    paint === null ||
+    paint.element === null ||
+    paint.fcpMs !== paint.lcpMs
+  );
+}
+
+/**
+ * 実測 1 つを、表のマスに並べる。
+ *
+ * @param paint - 実測の描画
+ * @returns 最初の描画、最大の描画、対象の要素を区切った文字列
+ */
+function paintCells(paint: ObservedPaint | null): string {
+  if (paint === null) {
+    return [UNREADABLE, UNREADABLE, UNREADABLE].join(" | ");
+  }
+
+  const element = paint.element === null ? UNREADABLE : elementCell(paint.element);
+
+  return [`${Math.round(paint.fcpMs)} ms`, `${Math.round(paint.lcpMs)} ms`, element].join(" | ");
+}
+
+/**
+ * 実測の描画の表を組み立てる。
+ *
+ * @param verdicts - 判定。並びはそのまま使う
+ * @returns 前の空行から始まる行。載せる画面が無ければ空
+ */
+function renderPaint(verdicts: readonly Verdict[]): string[] {
+  const shown = verdicts.filter(isPaintWorthShowing);
+
+  if (shown.length === 0) {
+    return [];
+  }
+
+  return [
+    "",
+    "最初の描画と最大の描画がずれた画面は、LCP の見積もりに JavaScript の取得と実行が加わります。",
+    "",
+    "| 画面 | 実測の最初の描画 | 実測の最大の描画 | 対象の要素 |",
+    "| --- | --- | --- | --- |",
+    ...shown.map((verdict) => `| \`${verdict.name}\` | ${paintCells(verdict.paint)} |`),
+  ];
+}
+
 /**
  * 超過した画面を先に並べた、全画面の表を組み立てる。
  *
@@ -79,7 +164,7 @@ export function renderFloor(measurements: readonly Measurement[], screen: string
  *
  * @remarks
  * 全画面を出すのは、超過していない画面の余裕がどれだけ残っているかが、次に重くする判断の
- * 材料になるためです。
+ * 材料になるためです。実測の描画は、理由を読む必要のある画面だけに絞って後ろへ添えます。
  */
 export function renderReport(verdicts: readonly Verdict[], runs: number, floor = ""): string {
   const failed = verdicts.filter((verdict) => Object.keys(verdict.over).length > 0);
@@ -96,5 +181,6 @@ export function renderReport(verdicts: readonly Verdict[], runs: number, floor =
         `| \`${verdict.name}\` | ${METRIC_KEYS.map((key) => cell(verdict, key)).join(" | ")} |`,
     ),
     ...(floor === "" ? [] : ["", floor]),
+    ...renderPaint(rows),
   ].join("\n");
 }
