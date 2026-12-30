@@ -175,18 +175,30 @@ describe("readGrammar", () => {
     expect(read(commandLine)?.executed).toEqual([]);
   });
 
-  it("シェル以外の拡張子のファイルへ書く本体だけを、実行されるものに含めない", () => {
-    const executedFor = (name: string) =>
-      read(`cat > ${name} <<'E'\nbody\nE\nunknown`)?.executed.length;
-    const documents =
-      "md mdx txt ts tsx cts ctsx mts mtsx js jsx cjs cjsx mjs mjsx py go rs rb php java kt swift cs c cc cpp h hh hpp sql css scss html svg diff patch jq".split(
-        " ",
-      );
-    const others = ["sh", "bash", "zsh", "fish", "json", "yaml", "toml", "mdy", "xmd", "MD"];
+  it.each(
+    "md mdx txt ts tsx cts ctsx mts mtsx js jsx cjs cjsx mjs mjsx py go rs rb php java kt swift cs c cc cpp h hh hpp sql css scss html svg diff patch jq".split(
+      " ",
+    ),
+  )("シェル以外の拡張子 %s のファイルへ書く本体は、実行されるものに含めない", (extension) => {
+    expect(read(`cat > a.${extension} <<'E'\nbody\nE\nunknown`)?.executed).toEqual([]);
+  });
 
-    expect(documents.filter((extension) => executedFor(`a.${extension}`) !== 0)).toEqual([]);
-    expect(others.filter((extension) => executedFor(`a.${extension}`) !== 1)).toEqual([]);
-    expect(["md", "a.md.sh", "a.md/b"].filter((name) => executedFor(name) !== 1)).toEqual([]);
+  it.each([
+    "a.sh",
+    "a.bash",
+    "a.zsh",
+    "a.fish",
+    "a.json",
+    "a.yaml",
+    "a.toml",
+    "a.mdy",
+    "a.xmd",
+    "a.MD",
+    "md",
+    "a.md.sh",
+    "a.md/b",
+  ])("シェルが読みうるファイル %s へ書く本体は、実行されうるものとして返す", (name) => {
+    expect(read(`cat > ${name} <<'E'\nbody\nE\nunknown`)?.executed).toEqual(["body\n"]);
   });
 
   // ----- 正常系: 本体を抜いた綴り -----

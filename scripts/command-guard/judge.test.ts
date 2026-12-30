@@ -956,12 +956,17 @@ describe("judge", () => {
     ['git -C "$(pwd)" push --force', "git push --force"],
     ['git --git-dir="$(pwd)/a" push --force', "git push --force"],
     ["'/a b/git' push --force", "git push --force"],
-    ["git push '--force'", "git push --force"],
-    ["git push --quiet '--force'", "git push --force"],
     ['make -C "$(pwd)" help tag-patch', "make tag-patch"],
   ])("置換を値に取る指定の後ろでも捕まえる: %s", (commandLine, source) => {
     expect(judge(commandLine, LITERALS, readGrammar)).toBe(source);
   });
+
+  it.each(["git push '--force'", "git push --quiet '--force'"])(
+    "引用した指定も捕まえる: %s",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("git push --force");
+    },
+  );
 
   it("名前と副コマンドの綴りを揃えても、元の区間の判定を残す", () => {
     expect(judge("git -C ssh add 'make tag-patch'", LITERALS)).toBe("make tag-patch");
