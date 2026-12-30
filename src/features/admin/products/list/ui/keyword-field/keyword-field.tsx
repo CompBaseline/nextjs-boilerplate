@@ -55,9 +55,12 @@ export function AdminProductKeywordField({ conditions }: AdminProductKeywordFiel
   useEffect(() => {
     /** 戻る・進むで別の語へ移ったら、送った覚えを捨てる。 */
     const forgetSent = () => {
-      const keyword = new URLSearchParams(window.location.search).get(FILTER_KEY.KEYWORD) ?? "";
+      const [keyword = "", ...others] = new URLSearchParams(window.location.search).getAll(
+        FILTER_KEY.KEYWORD,
+      );
+      const arrivedKeyword = others.length === 0 ? keyword.trim() : "";
 
-      if (keyword.trim() !== appliedKeyword) setSentHref(null);
+      if (arrivedKeyword !== appliedKeyword) setSentHref(null);
     };
 
     // ルーターが復元した一覧を描く前に捨てる。

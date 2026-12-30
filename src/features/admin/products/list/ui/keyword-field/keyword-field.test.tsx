@@ -219,6 +219,19 @@ describe("AdminProductKeywordField", () => {
     expect(input()).toHaveValue("shoe");
   });
 
+  it("検索語を外して待つ間に、検索語が重複した URL へ戻ったら、入力欄を空に揃える", async () => {
+    holdResponse();
+    const { rerender } = renderField({ ...NO_CONDITIONS, keyword: "shoe" });
+
+    await userEvent.clear(input());
+    await userEvent.click(submit());
+    await userEvent.type(input(), "hat");
+    traverseTo("/admin/products?keyword=shoe&keyword=bag");
+    rerender(<AdminProductKeywordField conditions={NO_CONDITIONS} />);
+
+    expect(input()).toHaveValue("");
+  });
+
   it("送った検索語を待つ間に、検索語の変わらない履歴の移動があっても、打鍵を残す", async () => {
     holdResponse();
     const { rerender } = renderField();
