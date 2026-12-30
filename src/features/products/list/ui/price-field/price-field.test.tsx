@@ -26,6 +26,30 @@ function high(): HTMLElement {
   return screen.getByLabelText("価格の上限", { selector: "select" });
 }
 
+/**
+ * スライダーの上限のつまみを押し、2 目盛り手前まで滑らせて、押したままにする。
+ *
+ * @param container - 描いた先の要素。
+ * @returns 指を離す関数。
+ */
+async function dragHighThumb(container: HTMLElement): Promise<() => Promise<void>> {
+  const slider = container.querySelector('[data-slot="slider"]');
+
+  if (slider === null) throw new Error("スライダーが無い");
+
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, PRICE_RANGE_MAX * 10, 16);
+
+  const user = userEvent.setup();
+  const target = screen.getByRole("slider", { name: "価格の上限" });
+
+  await user.pointer([
+    { coords: { clientX: PRICE_RANGE_MAX * 10 }, keys: "[MouseLeft>]", target },
+    { coords: { clientX: (PRICE_RANGE_MAX - 2) * 10 }, target },
+  ]);
+
+  return () => user.pointer({ keys: "[/MouseLeft]", target });
+}
+
 describe("ProductPriceField", () => {
   it("同じ範囲を選択とスライダーの 2 つの操作面で出す", () => {
     render(<ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />);
@@ -114,23 +138,58 @@ describe("ProductPriceField", () => {
     expect(onChange).toHaveBeenCalledWith([PRICE_RANGE_MIN + 1, PRICE_RANGE_MAX]);
   });
 
-  it("スライダーで動かした位置を、外から来る位置より優先して映す", async () => {
-    // 外からは常に端を渡す。動かした位置を自分で持っていなければ、表示は端のままになる。
-    render(<ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />);
+  it("滑らせている間は、外へ伝えずに自分の位置を映す", async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
+    );
+
+    await dragHighThumb(container);
+
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 2));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("指を離すと、離した位置を 1 回だけ伝え、外から来る位置を映す", async () => {
+    const onChange = vi.fn();
+    const { container, rerender } = render(
+      <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
+    );
+
+    const release = await dragHighThumb(container);
+    await release();
+
+    expect(onChange.mock.calls).toEqual([[[PRICE_RANGE_MIN, PRICE_RANGE_MAX - 2]]]);
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX));
+
+    rerender(
+      <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX - 3]} />,
+    );
+
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 3));
+    expect(screen.getByRole("slider", { name: "価格の上限" })).toHaveAttribute(
+      "aria-valuenow",
+      String(PRICE_RANGE_MAX - 3),
+    );
+  });
+
+  it("矢印キーで動かすと、その位置を 1 回だけ伝え、外から来る位置を映す", async () => {
+    const onChange = vi.fn();
+    render(<ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />);
 
     screen.getByRole("slider", { name: "価格の上限" }).focus();
     await userEvent.keyboard("{ArrowLeft}");
 
-    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 1));
+    expect(onChange.mock.calls).toEqual([[[PRICE_RANGE_MIN, PRICE_RANGE_MAX - 1]]]);
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX));
   });
 
   it("セレクトボックスで選び直すと、スライダーが持っていた位置を捨てる", async () => {
-    const { rerender } = render(
+    const { container, rerender } = render(
       <ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
     );
 
-    screen.getByRole("slider", { name: "価格の上限" }).focus();
-    await userEvent.keyboard("{ArrowLeft}");
+    await dragHighThumb(container);
     await userEvent.selectOptions(low(), "2");
     rerender(<ProductPriceField onChange={vi.fn()} value={[2, PRICE_RANGE_MAX]} />);
 

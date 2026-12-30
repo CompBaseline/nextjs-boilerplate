@@ -5,7 +5,7 @@ on:
     inputs:
       provider:
         type: string
-        default: ''
+        default: ""
       prompt:
         type: string
         required: true

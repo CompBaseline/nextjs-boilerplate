@@ -21,8 +21,7 @@ const LAYER_OPTION = "--layer";
 
 /** 読み取りの結果。配置が定まったか、利用者へ見せる 1 行か。 */
 export type PlacementResult =
-  | { readonly placement: ComponentPlacement }
-  | { readonly error: string };
+  { readonly placement: ComponentPlacement } | { readonly error: string };
 
 /**
  * オプション列から、component を置く層と見出しを決める。
