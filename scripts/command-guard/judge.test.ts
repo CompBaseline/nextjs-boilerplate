@@ -941,7 +941,6 @@ describe("judge", () => {
     ["git -c a='b c' branch -D d", "git branch -D"],
     ["git -C 'a b' --no-pager -P push --force", "git push --force"],
     ["git --git-dir a --work-tree=b push --force", "git push --force"],
-    ["git push --quiet '--force'", "git push --force"],
     ["/bin/rm -rf a", "rm -rf"],
     ["../bin/rm -rf a", "rm -rf"],
     ["/a+b/作業/rm -rf a", "rm -rf"],
@@ -958,6 +957,7 @@ describe("judge", () => {
     ['git --git-dir="$(pwd)/a" push --force', "git push --force"],
     ["'/a b/git' push --force", "git push --force"],
     ["git push '--force'", "git push --force"],
+    ["git push --quiet '--force'", "git push --force"],
     ['make -C "$(pwd)" help tag-patch', "make tag-patch"],
   ])("置換を値に取る指定の後ろでも捕まえる: %s", (commandLine, source) => {
     expect(judge(commandLine, LITERALS, readGrammar)).toBe(source);

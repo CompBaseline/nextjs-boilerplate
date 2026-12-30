@@ -82,8 +82,46 @@ const TEXT_ONLY_SYNTAX: ReadonlySet<SyntaxNode["type"]> = new Set([
  * @remarks
  * 書いたものをシェルが読みうる行では、この拡張子でも本体をコマンド行として読む。
  */
-const NOT_SHELL =
-  /\.(?:mdx?|txt|[cm]?tsx?|[cm]?jsx?|py|go|rs|rb|php|java|kt|swift|cs|cc?|cpp|hh?|hpp|sql|s?css|html|svg|diff|patch|jq)$/;
+const NOT_SHELL: ReadonlySet<string> = new Set([
+  ".md",
+  ".mdx",
+  ".txt",
+  ".ts",
+  ".tsx",
+  ".cts",
+  ".ctsx",
+  ".mts",
+  ".mtsx",
+  ".js",
+  ".jsx",
+  ".cjs",
+  ".cjsx",
+  ".mjs",
+  ".mjsx",
+  ".py",
+  ".go",
+  ".rs",
+  ".rb",
+  ".php",
+  ".java",
+  ".kt",
+  ".swift",
+  ".cs",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".h",
+  ".hh",
+  ".hpp",
+  ".sql",
+  ".css",
+  ".scss",
+  ".html",
+  ".svg",
+  ".diff",
+  ".patch",
+  ".jq",
+]);
 
 /** 後ろの語を、コマンドとして実行する指定。 */
 const EXEC_OPTION = /^-(?:exec|ok)(?:dir)?$/;
@@ -365,7 +403,7 @@ function widest(sinks: readonly Sink[]): Sink {
 function sinkOfName(name: string): Sink {
   if (name === "/dev/null" || name.startsWith(">(")) return "none";
 
-  return NOT_SHELL.test(name) ? "document" : "file";
+  return NOT_SHELL.has(name.slice(name.lastIndexOf("."))) ? "document" : "file";
 }
 
 /** 記述子の番号と書き先。 */

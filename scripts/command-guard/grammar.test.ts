@@ -175,6 +175,20 @@ describe("readGrammar", () => {
     expect(read(commandLine)?.executed).toEqual([]);
   });
 
+  it("シェル以外の拡張子のファイルへ書く本体だけを、実行されるものに含めない", () => {
+    const executedFor = (name: string) =>
+      read(`cat > ${name} <<'E'\nbody\nE\nunknown`)?.executed.length;
+    const documents =
+      "md mdx txt ts tsx cts ctsx mts mtsx js jsx cjs cjsx mjs mjsx py go rs rb php java kt swift cs c cc cpp h hh hpp sql css scss html svg diff patch jq".split(
+        " ",
+      );
+    const others = ["sh", "bash", "zsh", "fish", "json", "yaml", "toml", "mdy", "xmd", "MD"];
+
+    expect(documents.filter((extension) => executedFor(`a.${extension}`) !== 0)).toEqual([]);
+    expect(others.filter((extension) => executedFor(`a.${extension}`) !== 1)).toEqual([]);
+    expect(["md", "a.md.sh", "a.md/b"].filter((name) => executedFor(name) !== 1)).toEqual([]);
+  });
+
   // ----- 正常系: 本体を抜いた綴り -----
   it("文を扱うコマンドだけなら、引用した区切り語の本体だけを抜いて返す", () => {
     expect(read("cat <<'E' 2>&1 | head -5\nbody\nE\necho a")?.withoutProse).toBe(

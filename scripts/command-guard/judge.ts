@@ -824,7 +824,7 @@ function makeTargets(stage: string): readonly string[] {
 
       return at > 0 && /^\d+$/.test(before) ? "" : dequote(before);
     })
-    .filter((word) => word !== "" && !/^-|[\s=<>;&|)]/.test(word))
+    .filter((word) => word !== "" && !word.startsWith("-") && !/[\s=<>;&|)]/.test(word))
     .map((word) => `make ${word.replace(/^ai-/, "")}`);
 }
 
