@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { verifyRegistrationSession } from "@/adapters/server/auth/session";
+import { HeldSubmissions } from "@/app/held-submissions";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -75,9 +76,11 @@ export default function OnboardingPage({
           </PageHeaderDescription>
         </div>
       </PageHeader>
-      <Suspense fallback={<OnboardingSkeleton />}>
-        <OnboardingContent searchParams={searchParams} />
-      </Suspense>
+      <HeldSubmissions>
+        <Suspense fallback={<OnboardingSkeleton />}>
+          <OnboardingContent searchParams={searchParams} />
+        </Suspense>
+      </HeldSubmissions>
     </ContentContainer>
   );
 }

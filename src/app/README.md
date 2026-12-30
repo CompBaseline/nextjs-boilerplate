@@ -62,10 +62,11 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **The tag manager placed behind the consent island** (`analytics.tsx`). A client component that reads the container ID from config and loads only in
   deployments that declare one. It cannot be placed in `components` — that cannot take `config`.
   Tests are treated as `component`
-- **The held-submission island the root layout mounts** (`held-submissions.tsx`). A client component that supplies the storage and
-  requests a form uses to hold a submission until its outcome is known, and that asks on every screen which held submissions may be
-  removed. It can be placed in neither `components` nor `features`: `components` cannot take `adapters`, `capabilities` or `stores`, and
-  the removal must run on screens that belong to no such feature. Tests are treated as `component`
+- **The held-submission islands** (`held-submissions.tsx` and `held-sweep.tsx`). `held-submissions.tsx` supplies the storage and
+  requests a form uses to hold a submission until its outcome is known; the page of a screen that holds one wraps it.
+  `held-sweep.tsx` is mounted by the root layout and asks on every screen whether there are held submissions that may be removed. It
+  loads what it needs only when the tab holds one, so that a screen without such a form is not sent the extra code. They can be
+  placed in neither `components` nor `features`: `components` cannot take `adapters`, `capabilities` or `stores`, and the removal must run on screens that belong to no such feature. Tests are treated as `component`
 
 **A screen that does not pass through a layout shell places its own `main`.** A screen that stands outside a route group (`not-found.tsx` or
 under `dev/`) does not have the landmark the route group's layout places. Without that wrapper, assistive technology

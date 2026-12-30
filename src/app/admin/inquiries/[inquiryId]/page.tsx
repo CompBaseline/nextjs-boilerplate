@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { HeldSubmissions } from "@/app/held-submissions";
 import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { AdminInquiryDetailPageContent } from "@/features/admin/inquiries/detail/page-content";
@@ -45,9 +46,11 @@ export default function AdminInquiryDetailPage({
 }) {
   return (
     <ContentContainer className="py-8">
-      <Suspense fallback={<AdminInquiryDetailSkeleton />}>
-        <AdminInquiryDetailContent params={params} />
-      </Suspense>
+      <HeldSubmissions>
+        <Suspense fallback={<AdminInquiryDetailSkeleton />}>
+          <AdminInquiryDetailContent params={params} />
+        </Suspense>
+      </HeldSubmissions>
     </ContentContainer>
   );
 }

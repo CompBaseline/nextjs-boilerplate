@@ -10,7 +10,7 @@ import { findActiveTraceparent } from "@/observability/trace-context.server";
 import { Analytics } from "./analytics";
 import { Consent } from "./consent";
 import { FONT_VARIABLES } from "./fonts";
-import { HeldSubmissions } from "./held-submissions";
+import { HeldSweep } from "./held-sweep";
 import { SITE_DESCRIPTION, SITE_NAME } from "./site";
 import { Telemetry } from "./telemetry";
 import "./globals.css";
@@ -58,16 +58,15 @@ export default function RootLayout({
     <html lang="ja" className={`${FONT_VARIABLES} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <OverlayHistoryBridge />
+        <HeldSweep />
         <Suspense fallback={null}>
           <TelemetryHole />
         </Suspense>
         <ToastProvider>
           <LoadingAnnouncerProvider>
-            <HeldSubmissions>
-              <div className="flex flex-1 flex-col" data-slot="app-root">
-                {children}
-              </div>
-            </HeldSubmissions>
+            <div className="flex flex-1 flex-col" data-slot="app-root">
+              {children}
+            </div>
           </LoadingAnnouncerProvider>
         </ToastProvider>
         <Consent>

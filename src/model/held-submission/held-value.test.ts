@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createHeldValue, isHeldKey, readHeld, toHeldKey } from "./held-value";
+import { toHeldKey } from "./held-key";
+import { createHeldValue, readHeld } from "./held-value";
 
 vi.mock("./operations", () => ({
   heldOperationRule: (operation: string) => {
@@ -25,36 +26,6 @@ describe("createHeldValue", () => {
     expect(value.round).toBe(1);
     expect(readHeld(PLAIN_KEY, JSON.stringify(value))).toEqual({ kind: "readable", value });
   });
-});
-
-describe("toHeldKey", () => {
-  // ----- 正常系 -----
-  it("人、操作、対象のどれかが違えば、別のキーにする", () => {
-    const keys = [
-      { person: PERSON, operation: "targeted", target: TARGET },
-      { person: "q".repeat(22), operation: "targeted", target: TARGET },
-      { person: PERSON, operation: "plain", target: TARGET },
-      { person: PERSON, operation: "targeted", target: "u".repeat(22) },
-      { person: PERSON, operation: "targeted", target: null },
-    ].map(toHeldKey);
-
-    expect(new Set(keys).size).toBe(keys.length);
-  });
-});
-
-describe("isHeldKey", () => {
-  // ----- 正常系 -----
-  it("この用途のキーを見分ける", () => {
-    expect(isHeldKey(PLAIN_KEY)).toBe(true);
-  });
-
-  // ----- 異常系 -----
-  it.each(["held-submission", "held-submissions:a", "other:held-submission:"])(
-    "ほかの用途のキー %s は含めない",
-    (key) => {
-      expect(isHeldKey(key)).toBe(false);
-    },
-  );
 });
 
 describe("readHeld", () => {

@@ -1,4 +1,5 @@
-import { isHeldKey, MAX_SWEEP_TIMES, readHeld } from "./held-value";
+import { isHeldKey } from "./held-key";
+import { MAX_SWEEP_TIMES, readHeld } from "./held-value";
 
 /** 期限を尋ねる控え。 */
 type SweepTarget = {

@@ -1,8 +1,8 @@
 import * as z from "zod/mini";
 
+import { HELD_KEY_PREFIX } from "./held-key";
 import { heldOperationRule } from "./operations";
 
-const KEY_PREFIX = "held-submission";
 const REFERENCE_PATTERN = /^[\w-]{22}$/;
 const HELD_VERSION = 1;
 
@@ -31,15 +31,6 @@ export const heldContentSchema = z.array(
 /** 送信の内容。欄の名前と値の組。 */
 export type HeldContent = readonly (readonly [name: string, value: string | readonly string[]])[];
 
-/** 控えを 1 件に決める組。 */
-export type HeldUnit = {
-  /** 人の照合値。 */
-  readonly person: string;
-  readonly operation: string;
-  /** 対象の照合値。対象の無い操作では null。 */
-  readonly target: string | null;
-};
-
 /** 預けた値の読み取り。`newer` は、後の版が置いた値。 */
 export type HeldReading =
   | { readonly kind: "readable"; readonly value: HeldValue }
@@ -58,29 +49,6 @@ export function createHeldValue(at: number, seal: string): HeldValue {
 }
 
 /**
- * 控えを置く保存キーを作る。
- *
- * @param unit - 控えを 1 件に決める組
- * @returns 保存キー
- */
-export function toHeldKey({ person, operation, target }: HeldUnit): string {
-  return [KEY_PREFIX, person, operation, ...(target === null ? [] : [target])].join(":");
-}
-
-/**
- * 保存キーが、預けた送信のものかを見分ける。
- *
- * @remarks
- * 見るのは用途だけです。人や操作を読めるかは `readHeld` が答えます。
- *
- * @param key - 保存キー
- * @returns 預けた送信のものなら true
- */
-export function isHeldKey(key: string): boolean {
-  return key.startsWith(`${KEY_PREFIX}:`);
-}
-
-/**
  * 保存キーから、人、操作、対象を読めるかを答える。
  *
  * @param key - 保存キー
@@ -91,7 +59,7 @@ function hasReadableUnit(key: string): boolean {
   const rule = heldOperationRule(operation);
 
   return (
-    prefix === KEY_PREFIX &&
+    prefix === HELD_KEY_PREFIX &&
     rule !== null &&
     REFERENCE_PATTERN.test(person) &&
     targets.length === (rule.hasTarget ? 1 : 0) &&
