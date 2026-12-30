@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { planReleaseTag, releaseNotesPath } from "./tag";
+import {
+  leftoverTagSteps,
+  missingNotesSteps,
+  planReleaseTag,
+  releaseNotesPath,
+  remoteCommit,
+  remoteTagNames,
+} from "./tag";
+
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const NOTES = "# v1.3.0\n\n## 変更\n\n- 一覧を足した\n";
+
+/** 手順のうち、走らせるコマンドだけを 1 行ずつ並べる。 */
+function commandsOf(steps: ReturnType<typeof planReleaseTag>["tag"]): string[] {
+  return steps.flatMap((step) =>
+    step.kind === "run" ? [[step.command, ...step.args].join(" ")] : [],
+  );
+}
 
 describe("releaseNotesPath", () => {
   // ----- 正常系 -----
@@ -9,41 +26,72 @@ describe("releaseNotesPath", () => {
   });
 });
 
-describe("planReleaseTag", () => {
+describe("remoteTagNames", () => {
   // ----- 正常系 -----
-  it("次の版のリリースノートを参照先に取る", () => {
-    expect(planReleaseTag({ latest: "v1.2.3", next: "v1.3.0" }).notesPath).toBe(
-      ".github/release/v1.3.0.md",
-    );
+  it("origin の答えから、タグの名前だけを並べる", () => {
+    const output = `${COMMIT}\trefs/tags/v1.2.3\n${COMMIT}\trefs/tags/v1.2.4\n`;
+
+    expect(remoteTagNames(output)).toEqual(["v1.2.3", "v1.2.4"]);
   });
 
-  it("production を origin の先端へ戻してからタグを取り込む", () => {
-    const plan = planReleaseTag({ latest: "v1.2.3", next: "v1.3.0" });
+  // ----- 異常系 -----
+  it("タグが 1 つも無ければ空を返す", () => {
+    expect(remoteTagNames("")).toEqual([]);
+  });
+});
 
-    expect(plan.preparation).toEqual([
-      { kind: "log", message: "🔄 productionブランチの最新を取得中..." },
-      { kind: "run", command: "git", args: ["fetch", "origin", "production"] },
-      { kind: "run", command: "git", args: ["switch", "production"] },
-      { kind: "run", command: "git", args: ["reset", "--hard", "origin/production"] },
-      { kind: "log", message: "✅ 最新のproductionを取得完了" },
-      { kind: "log", message: "🔄 最新のタグを取得中..." },
-      { kind: "run", command: "git", args: ["fetch", "--tags", "origin"] },
-      { kind: "log", message: "✅ 最新のタグを取得完了" },
-      { kind: "log", message: "🔖 タグから最新タグバージョンを取得: v1.2.3" },
-      { kind: "log", message: "➡️ 次のリリースバージョンを作成: v1.3.0" },
+describe("remoteCommit", () => {
+  // ----- 正常系 -----
+  it("origin の答えから SHA を読む", () => {
+    expect(remoteCommit(`${COMMIT}\trefs/heads/production\n`)).toBe(COMMIT);
+  });
+
+  // ----- 異常系 -----
+  it("その ref が無ければ null を返す", () => {
+    expect(remoteCommit("")).toBeNull();
+  });
+});
+
+describe("leftoverTagSteps", () => {
+  // ----- 正常系 -----
+  it("手元にだけ残ったタグの、消し方を示す", () => {
+    expect(leftoverTagSteps("v1.3.0")).toContainEqual({
+      kind: "log",
+      message: expect.stringContaining("git tag -d v1.3.0"),
+    });
+  });
+});
+
+describe("missingNotesSteps", () => {
+  // ----- 正常系 -----
+  it("無かったリリースノートのパスを挙げる", () => {
+    expect(missingNotesSteps("v1.3.0")).toEqual([
+      {
+        kind: "log",
+        message: "❌ .github/release/v1.3.0.md が存在しません。タグとリリースをスキップしました。",
+      },
     ]);
   });
+});
 
-  it("同じリリースノートをタグの注釈と Release の本文に使う", () => {
-    const plan = planReleaseTag({ latest: "v1.2.3", next: "v1.3.0" });
+describe("planReleaseTag", () => {
+  const plan = planReleaseTag({ next: "v1.3.0", commit: COMMIT, notes: NOTES });
 
-    expect(plan.steps).toEqual([
+  // ----- 正常系 -----
+  it("渡されたコミットへタグを打ち、送る", () => {
+    expect(plan.tag).toEqual([
       {
         kind: "run",
         command: "git",
-        args: ["tag", "-a", "v1.3.0", "-F", ".github/release/v1.3.0.md"],
+        args: ["tag", "-a", "v1.3.0", "--cleanup=verbatim", "-F", "-", COMMIT],
+        input: NOTES,
       },
       { kind: "run", command: "git", args: ["push", "origin", "v1.3.0"] },
+    ]);
+  });
+
+  it("送ったタグから、注釈と同じ中身で Release を作る", () => {
+    expect(plan.publish).toEqual([
       {
         kind: "run",
         command: "gh",
@@ -51,24 +99,29 @@ describe("planReleaseTag", () => {
           "release",
           "create",
           "v1.3.0",
+          "--verify-tag",
           "--title",
           "v1.3.0",
           "--notes-file",
-          ".github/release/v1.3.0.md",
+          "-",
         ],
+        input: NOTES,
       },
       { kind: "log", message: "✅ タグを打ちました v1.3.0 on production HEAD" },
     ]);
   });
 
-  it("リリースノートが無いときに出す行を持つ", () => {
-    const plan = planReleaseTag({ latest: "v1.2.3", next: "v1.3.0" });
+  it("手元のブランチも作業ツリーも動かさない", () => {
+    expect(commandsOf([...plan.tag, ...plan.publish])).not.toContainEqual(
+      expect.stringMatching(/^git (switch|checkout|reset|restore|clean)/),
+    );
+  });
 
-    expect(plan.missingNotes).toEqual([
-      {
-        kind: "log",
-        message: "❌ .github/release/v1.3.0.md が存在しません。タグとリリースをスキップしました。",
-      },
-    ]);
+  // ----- 異常系 -----
+  it("Release だけを作れなかったら、残りの 1 手を示す", () => {
+    expect(plan.publishFailure).toContainEqual({
+      kind: "log",
+      message: `   git show ${COMMIT}:.github/release/v1.3.0.md | gh release create v1.3.0 --verify-tag --title v1.3.0 --notes-file -`,
+    });
   });
 });
