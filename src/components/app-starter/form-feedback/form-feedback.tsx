@@ -16,6 +16,12 @@ export type FormFeedbackProps = {
    * @defaultValue "default"
    */
   variant?: "default" | "warning" | "destructive";
+  /**
+   * 読み上げの急ぎ方。`alert` は読み上げに割り込み、`status` は区切りを待つ。
+   *
+   * @defaultValue "alert"
+   */
+  role?: "alert" | "status";
   /** link など、次の行動へ進む要素。 */
   children?: ReactNode;
 };
@@ -36,10 +42,11 @@ export function FormFeedback({
   description,
   requestId,
   variant = "default",
+  role = "alert",
   children,
 }: FormFeedbackProps) {
   return (
-    <Alert variant={variant}>
+    <Alert role={role} variant={variant}>
       <AlertTitle className="line-clamp-none break-words">{title}</AlertTitle>
       <AlertDescription>
         {description}

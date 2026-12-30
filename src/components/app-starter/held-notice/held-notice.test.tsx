@@ -49,6 +49,7 @@ describe("HeldNotice", () => {
     renderNotice({ earlierCompletions });
 
     expect(screen.getByRole("status")).toHaveTextContent("前の送信は届いていました");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   // ----- 確かめているとき -----

@@ -33,9 +33,7 @@ export function HeldNotice({ held, failureTitle }: HeldNoticeProps) {
   return (
     <>
       {earlierCompletions > 0 ? (
-        <div role="status">
-          <FormFeedback title="前の送信は届いていました" />
-        </div>
+        <FormFeedback role="status" title="前の送信は届いていました" />
       ) : null}
       {isChecking ? (
         <p className="text-muted-foreground text-sm" role="status">
