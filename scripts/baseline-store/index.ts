@@ -19,6 +19,7 @@ import { retakenTargets } from "../../baseline/lib/targets.js";
 import { collectFailedScreens } from "../e2e/report.js";
 import { errorMessage } from "../lib/error-message.js";
 import { imagesRepository } from "../lib/images-repository.js";
+import { remoteRefSha } from "../lib/remote-ref.js";
 import { collectFailures } from "../vrt/report.js";
 import {
   describeVerdict,
@@ -329,7 +330,7 @@ function printSnapshotRef(branch: string | undefined): void {
  * 対象を見直しの入口が取る形にした `stories=` / `screens=` を出す。
  *
  * 保存先に別の一式が既にあれば上書きする。`BASELINE_CREATE_ONLY=1` のときは、上書きせずに失敗
- * として終わる。同じ一式が既にあれば、送り終えていると見て、送らずに先へ進む。
+ * として終わる。同じ一式が既にあれば、そのコミットをそのまま使う。
  *
  * **置き場の HEAD は最後に動かす。** 途中で落ちても差分が残り、同じ操作でやり直せる。
  *
@@ -363,28 +364,28 @@ function push(branch: string | undefined): void {
   store(["fetch", "--quiet", "--depth", "1", "origin", rootBranch]);
   const root = store(["rev-parse", "FETCH_HEAD"]);
   const tree = store(["write-tree"]);
-  if (tree === store(["rev-parse", `${root}^{tree}`])) {
+  if (store(["ls-files", "--", "*.png"]) === "") {
     fail("送る画像が 1 枚もありません。基準画像は更新していません。");
   }
 
-  const [existing = ""] = store(["ls-remote", "--refs", "origin", destination]).split("\t", 1);
-  const isSent = existing !== "" && isSentSnapshot(existing, tree, root);
-  if (createOnly && existing !== "" && !isSent) {
+  const existing = fetchSnapshot(destination);
+  const isSent =
+    existing !== null && isSameSnapshot(store(["cat-file", "commit", existing]), tree, root);
+  if (createOnly && existing !== null && !isSent) {
     fail(`基準画像の保存先 ${ref} は既に存在します。`);
   }
 
   const after = isSent
     ? existing
     : store(["commit-tree", tree, "-p", root, "-m", `Test: ${target} の基準画像を撮り直す`]);
-  if (!isSent) {
-    store([
-      "push",
-      "--quiet",
-      `--force-with-lease=${destination}:${existing}`,
-      "origin",
-      `${after}:${destination}`,
-    ]);
-  }
+  // 同じ一式が既にあっても送る。見た後に別の撮り直しが入っていれば、ここで拒まれて止まる。
+  store([
+    "push",
+    "--quiet",
+    `--force-with-lease=${destination}:${existing ?? ""}`,
+    "origin",
+    `${after}:${destination}`,
+  ]);
 
   git(["update-index", "--cacheinfo", `160000,${after},${SUBMODULE_PATH}`]);
 
@@ -401,18 +402,20 @@ function push(branch: string | undefined): void {
 }
 
 /**
- * 保存先のコミットを取り込み、これから送る一式と同じかを見る。
+ * 保存先のコミットを取り込む。
  *
- * @param commit - 保存先のコミット
- * @param tree - これから送る一式の tree
- * @param root - 置き場の根のコミット
- * @returns 同じ一式なら true
+ * @param destination - 保存先の ref の完全な名前
+ * @returns 取り込んだコミット。保存先がまだ無ければ null
  * @throws git が失敗したとき
  */
-function isSentSnapshot(commit: string, tree: string, root: string): boolean {
-  store(["fetch", "--quiet", "--depth", "1", "origin", commit]);
+function fetchSnapshot(destination: string): string | null {
+  if (remoteRefSha(store(["ls-remote", "--refs", "origin", destination]), destination) === null) {
+    return null;
+  }
 
-  return isSameSnapshot(store(["cat-file", "commit", commit]), tree, root);
+  store(["fetch", "--quiet", "--depth", "1", "origin", destination]);
+
+  return store(["rev-parse", "FETCH_HEAD"]);
 }
 
 /** 掃除の計画を出し、閾値に達していれば終了コード {@link NEEDS_PRUNE_EXIT_CODE} で終わる。 */

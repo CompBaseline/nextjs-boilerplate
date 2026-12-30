@@ -207,8 +207,7 @@ function isUsableBranchName(branch: string): boolean {
  * @returns 中身が同じで、根の直下に 1 つだけ積まれていれば true
  */
 export function isSameSnapshot(commit: string, tree: string, root: string): boolean {
-  const [header = ""] = commit.split("\n\n", 1);
-  const lines = header.split("\n");
+  const lines = commit.slice(0, commit.indexOf("\n\n")).split("\n");
   const parents = lines.filter((line) => line.startsWith("parent "));
 
   return lines.includes(`tree ${tree}`) && parents.length === 1 && parents[0] === `parent ${root}`;

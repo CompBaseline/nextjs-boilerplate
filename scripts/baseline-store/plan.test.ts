@@ -222,8 +222,7 @@ describe("isSameSnapshot", () => {
   });
 
   it("文面に tree や parent の行があっても、見出しの行とは読まない", () => {
-    const raw = commit("t2", ["root"], "tree t1");
-
-    expect(isSameSnapshot(raw, "t1", "root")).toBe(false);
+    expect(isSameSnapshot(commit("t2", ["root"], "tree t1"), "t1", "root")).toBe(false);
+    expect(isSameSnapshot(commit("t1", ["root"], "parent other"), "t1", "root")).toBe(true);
   });
 });
