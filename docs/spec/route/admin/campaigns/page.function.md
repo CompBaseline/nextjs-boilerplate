@@ -34,6 +34,9 @@ rejected", and moves for reasons unrelated to how many items can be listed reada
 **Users can edit the URL directly.** An unreadable page number, or one above the contract's cap, falls back to the first page.
 The result of the fallback is visible as the current page in the pagination, so it is the kind that may fall back.
 
+**A page number past the last page moves to the last page.** Rows can leave the list while someone is on its last page, and an
+empty table would say that there are none.
+
 **The default is not put in the URL.** It would give the same list two addresses.
 
 ## Four statuses

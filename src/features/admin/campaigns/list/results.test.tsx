@@ -8,6 +8,17 @@ import { type Campaign, toCampaignId } from "@/model/campaign/campaign";
 
 const { getCampaignPage } = vi.hoisted(() => ({ getCampaignPage: vi.fn() }));
 
+const { redirect } = vi.hoisted(() => ({
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+}));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  redirect,
+}));
+
 vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/campaigns")>()),
   getCampaignPage,
@@ -163,18 +174,13 @@ describe("AdminCampaignResults", () => {
     expect(screen.getByText("キャンペーンはまだありません。")).toBeInTheDocument();
   });
 
-  it("総ページ数を超えるページを開いたとき、空の一覧と、現在地を持たないページ送りを示す", async () => {
-    getCampaignPage.mockResolvedValue(page([], 3));
+  it.each([
+    { name: "最後のページ", total: 45, path: `${ADMIN_CAMPAIGN_LIST_PATH}?page=3` },
+    { name: "1 件も無ければ先頭のページ", total: 0, path: ADMIN_CAMPAIGN_LIST_PATH },
+  ])("最後のページを越えた番号なら、$nameへ移す", async ({ total, path }) => {
+    getCampaignPage.mockResolvedValue(page([], total));
 
-    render(await renderResults({ page: 50 }));
-
-    const nav = screen.getByRole("navigation", { name: "キャンペーン一覧のページ送り" });
-
-    expect(screen.getByText("キャンペーンはまだありません。")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "1 ページ目" })).not.toHaveAttribute(
-      "aria-current",
-    );
-    expect(within(nav).queryAllByRole("link", { current: "page" })).toHaveLength(0);
+    await expect(renderResults({ page: 50 })).rejects.toThrow(new Error(`NEXT_REDIRECT:${path}`));
   });
 
   // ----- 取得が失敗したとき -----

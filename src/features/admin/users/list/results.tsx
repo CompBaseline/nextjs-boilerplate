@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+
 import { getManagedUserPage } from "@/adapters/server/api/users";
 import { toPageCount } from "@/model/pagination";
 import { toPageLinks } from "../../page-window";
@@ -20,6 +22,9 @@ export type AdminUserResultsProps = {
  * @remarks
  * 取り直す範囲の区切りは [`AdminUserListPageContent`](./page-content.tsx) が持ちます。
  *
+ * 最後のページを越えた番号は、最後のページへ移します。最後のページは全件数から決まるので、
+ * 取得した後でなければ分かりません。
+ *
  * @param props - いま見ている場所・1 ページの件数
  */
 export async function AdminUserResults({ location, perPage }: AdminUserResultsProps) {
@@ -30,15 +35,18 @@ export async function AdminUserResults({ location, perPage }: AdminUserResultsPr
     ...(active === undefined ? {} : { active }),
   });
 
+  const pageCount = toPageCount(page.total, page.perPage);
+  const hrefOf = (target: number) => toUserListHref({ scope: location.scope, page: target });
+
+  if (location.page > pageCount) redirect(hrefOf(pageCount));
+
   return (
     <WithdrawableUserList
       items={toAdminUserRows(page.items)}
       pagination={
         <OffsetPagination
           label="利用者一覧のページ送り"
-          links={toPageLinks(location.page, toPageCount(page.total, page.perPage), (target) =>
-            toUserListHref({ scope: location.scope, page: target }),
-          )}
+          links={toPageLinks(location.page, pageCount, hrefOf)}
         />
       }
     />

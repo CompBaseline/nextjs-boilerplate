@@ -8,6 +8,17 @@ import { toUserId } from "@/model/user/user";
 
 const { getManagedUserPage } = vi.hoisted(() => ({ getManagedUserPage: vi.fn() }));
 
+const { redirect } = vi.hoisted(() => ({
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+}));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  redirect,
+}));
+
 vi.mock("@/adapters/server/api/users", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/users")>()),
   getManagedUserPage,
@@ -112,6 +123,26 @@ describe("AdminUserResults", () => {
     expect(screen.getByRole("link", { name: "3 ページ目" })).toHaveAttribute(
       "href",
       `${ADMIN_USER_LIST_PATH}?scope=withdrawn&page=3`,
+    );
+  });
+
+  it("最後のページを越えた番号なら、範囲を保って最後のページへ移す", async () => {
+    await expect(
+      AdminUserResults({ location: { scope: USER_SCOPE.ACTIVE, page: 4 }, perPage: PER_PAGE }),
+    ).rejects.toThrow(`NEXT_REDIRECT:${ADMIN_USER_LIST_PATH}?scope=active&page=3`);
+  });
+
+  it("最後のページでは移らず、現在地として示す", async () => {
+    render(
+      await AdminUserResults({
+        location: { scope: USER_SCOPE.ALL, page: 3 },
+        perPage: PER_PAGE,
+      }),
+    );
+
+    expect(screen.getByRole("link", { name: "3 ページ目" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
   });
 

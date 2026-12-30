@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+
 import { getCampaignPage } from "@/adapters/server/api/campaigns";
 import { toPageCount } from "@/model/pagination";
 import { toPageLinks } from "../../page-window";
@@ -26,12 +28,18 @@ export type AdminCampaignResultsProps = {
  * 渡し、「いま」も日時もブラウザで読み直させません。
  *
  * ページ数は全件数から導きます。契約が返すのは全件数で、何ページあるかは返しません
- * （[`toPageCount`](../../../../model/pagination.ts)）。
+ * （[`toPageCount`](../../../../model/pagination.ts)）。最後のページを越えた番号は、最後のページへ
+ * 移します。
  *
  * @param props - いま見ている場所・1 ページの件数・判定の基準時刻
  */
 export async function AdminCampaignResults({ location, now, perPage }: AdminCampaignResultsProps) {
   const page = await getCampaignPage({ page: location.page, perPage });
+
+  const pageCount = toPageCount(page.total, page.perPage);
+  const hrefOf = (target: number) => toCampaignListHref({ page: target });
+
+  if (location.page > pageCount) redirect(hrefOf(pageCount));
 
   return (
     <SuspendableCampaignList
@@ -39,9 +47,7 @@ export async function AdminCampaignResults({ location, now, perPage }: AdminCamp
       pagination={
         <OffsetPagination
           label="キャンペーン一覧のページ送り"
-          links={toPageLinks(location.page, toPageCount(page.total, page.perPage), (target) =>
-            toCampaignListHref({ page: target }),
-          )}
+          links={toPageLinks(location.page, pageCount, hrefOf)}
         />
       }
     />
