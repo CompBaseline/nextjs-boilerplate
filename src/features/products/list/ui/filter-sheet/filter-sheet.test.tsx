@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -219,17 +219,26 @@ describe("ProductFilterSheet", () => {
     expect(fetchProductCount).not.toHaveBeenCalled();
   });
 
-  it("閉じたら、走っている件数の取得を打ち切り、閉じた後に取りに行かない", async () => {
+  it.each([
+    { name: "取りに行く前に閉じたら、取りに行かない", openMs: 100, calls: 0 },
+    { name: "取得の途中で閉じたら、打ち切り、その後も取りに行かない", openMs: 1_000, calls: 1 },
+  ])("$name", async ({ calls, openMs }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     fetchProductCount.mockReturnValue(new Promise(() => undefined));
     renderSheet();
-    await open();
-    await vi.waitFor(() => expect(fetchProductCount).toHaveBeenCalledOnce());
-    const signal: AbortSignal | undefined = fetchProductCount.mock.calls[0]?.[1];
 
-    await userEvent.keyboard("{Escape}");
+    fireEvent.click(trigger());
+    await act(async () => vi.advanceTimersByTimeAsync(openMs));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
-    await vi.waitFor(() => expect(signal?.aborted).toBe(true));
-    expect(fetchProductCount).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchProductCount.mock.calls.map(([, signal]) => signal.aborted)).toEqual(
+      Array.from({ length: calls }, () => true),
+    );
   });
 
   it("開き直しても、組み立て中の条件を捨てない", async () => {

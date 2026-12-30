@@ -36,6 +36,9 @@ function Probe() {
   const selectSoldOut = useCallback(() => {
     change({ ...draft, [FILTER_KEY.MIN_QUANTITY]: "", [FILTER_KEY.MAX_QUANTITY]: "0" });
   }, [change, draft]);
+  const capPrice = useCallback(() => {
+    change({ ...draft, [FILTER_KEY.MAX_PRICE]: "50" });
+  }, [change, draft]);
   const sortNow = useCallback(() => {
     amend((current) => ({ ...current, [FILTER_KEY.SORT]: "publishedAt" }));
   }, [amend]);
@@ -63,6 +66,9 @@ function Probe() {
       </button>
       <button onClick={selectSoldOut} type="button">
         在庫なしを選ぶ
+      </button>
+      <button onClick={capPrice} type="button">
+        価格の上限を決める
       </button>
       <button onClick={sortNow} type="button">
         並び替える
@@ -368,27 +374,41 @@ describe("ProductFilterDraftProvider", () => {
     expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: ["10"], [FILTER_KEY.KEYWORD]: "傘" });
   });
 
-  it("待つあいだに上限だけを変えても、届いた下限と混ぜない", async () => {
-    holdResponse();
-    const { rerender } = renderProbe({ [FILTER_KEY.MIN_QUANTITY]: "1" });
+  it.each([
+    {
+      button: "在庫なしを選ぶ",
+      min: FILTER_KEY.MIN_QUANTITY,
+      max: FILTER_KEY.MAX_QUANTITY,
+      cap: "0",
+    },
+    {
+      button: "価格の上限を決める",
+      min: FILTER_KEY.MIN_PRICE,
+      max: FILTER_KEY.MAX_PRICE,
+      cap: "50",
+    },
+  ])(
+    "待つあいだに「$button」で上限だけを変えても、届いた下限と混ぜない",
+    async ({ button, cap, max, min }) => {
+      holdResponse();
+      const { rerender } = renderProbe({ [min]: "100" });
 
-    await userEvent.click(screen.getByRole("button", { name: "外す" }));
-    await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
-    await userEvent.click(screen.getByRole("button", { name: "在庫なしを選ぶ" }));
-    rerender(
-      <ProductFilterDraftProvider
-        selection={{ [FILTER_KEY.MIN_QUANTITY]: "1", [FILTER_KEY.SORT]: "publishedAt" }}
-      >
-        <Probe />
-      </ProductFilterDraftProvider>,
-    );
+      await userEvent.click(screen.getByRole("button", { name: "外す" }));
+      await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
+      await userEvent.click(screen.getByRole("button", { name: button }));
+      rerender(
+        <ProductFilterDraftProvider selection={{ [min]: "100", [FILTER_KEY.SORT]: "publishedAt" }}>
+          <Probe />
+        </ProductFilterDraftProvider>,
+      );
 
-    expect(shownDraft()).toEqual({
-      [FILTER_KEY.MIN_QUANTITY]: "",
-      [FILTER_KEY.MAX_QUANTITY]: "0",
-      [FILTER_KEY.SORT]: "publishedAt",
-    });
-  });
+      expect(shownDraft()).toEqual({
+        [min]: "",
+        [max]: cap,
+        [FILTER_KEY.SORT]: "publishedAt",
+      });
+    },
+  );
 
   it("反映を待つあいだに、戻る操作で同じ条件へ移ったら、下書きを捨ててそちらへ揃える", async () => {
     holdResponse();
