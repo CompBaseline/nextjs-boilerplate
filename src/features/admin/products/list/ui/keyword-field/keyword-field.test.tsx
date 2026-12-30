@@ -127,6 +127,28 @@ describe("AdminProductKeywordField", () => {
     expect(input()).toHaveValue("");
   });
 
+  it("いま効いている検索語を送り直した後でも、外れてから戻ったらその検索語を出す", async () => {
+    const applied = { ...NO_CONDITIONS, keyword: "鞄" };
+    const { rerender } = renderField(applied);
+
+    await userEvent.click(submit());
+    rerender(<AdminProductKeywordField conditions={NO_CONDITIONS} />);
+    rerender(<AdminProductKeywordField conditions={applied} />);
+
+    expect(input()).toHaveValue("鞄");
+  });
+
+  it("送った検索語が効く前に別の条件へ移ったら、後からその検索語が効いても入力欄を揃える", async () => {
+    const { rerender } = renderField();
+
+    await userEvent.type(input(), "鞄");
+    await userEvent.click(submit());
+    rerender(<AdminProductKeywordField conditions={{ ...NO_CONDITIONS, keyword: "靴" }} />);
+    rerender(<AdminProductKeywordField conditions={{ ...NO_CONDITIONS, keyword: "鞄" }} />);
+
+    expect(input()).toHaveValue("鞄");
+  });
+
   it("a11y 検査を通る", async () => {
     const { container } = renderField();
 

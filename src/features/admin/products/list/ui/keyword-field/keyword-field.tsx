@@ -25,7 +25,8 @@ export type AdminProductKeywordFieldProps = {
  * URL が持ちます。
  *
  * **URL の変化を「自分が送ったもの」と「外から来たもの」で区別します。** 外から来た変化
- * （chip の解除）でだけ下書きを揃えます。
+ * （chip の解除、戻る操作）でだけ下書きを揃えます。送った覚えは、次に URL が変わるまで持ちます。
+ * いま効いている語を送っても URL は変わらないので、覚えません。
  *
  * **空のまま押せるのは、いま検索語が効いているときだけです。**
  *
@@ -41,19 +42,16 @@ export function AdminProductKeywordField({ conditions }: AdminProductKeywordFiel
 
   if (seen !== conditions.keyword) {
     setSeen(conditions.keyword);
+    setSent(null);
 
-    if (sent === conditions.keyword) {
-      setSent(null);
-    } else {
-      setDraft(conditions.keyword);
-    }
+    if (sent !== conditions.keyword) setDraft(conditions.keyword);
   }
 
   const search = useCallback(
     (value: string) => {
       const keyword = value.trim();
 
-      setSent(keyword);
+      setSent(keyword === conditions.keyword ? null : keyword);
       router.push(toConditionHref({ ...conditions, keyword }));
     },
     [conditions, router],
