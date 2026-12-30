@@ -51,15 +51,18 @@ describe("readContext", () => {
   // ----- 正常系 -----
   it("画面の前提だけを読む", () => {
     expect(readContext({ ...SCREEN, extra: 1 })).toEqual(SCREEN);
+    expect(readContext({ ...SCREEN, isResend: true })).toEqual({ ...SCREEN, isResend: true });
   });
 
   // ----- 異常系 -----
-  it.each([[null], [{ person: "person" }], [{ person: "person", known: [1] }]])(
-    "%j は読めない",
-    (value) => {
-      expect(readContext(value)).toBeNull();
-    },
-  );
+  it.each([
+    [null],
+    [{ person: "person" }],
+    [{ person: "person", known: [1] }],
+    [{ ...SCREEN, isResend: 1 }],
+  ])("%j は読めない", (value) => {
+    expect(readContext(value)).toBeNull();
+  });
 });
 
 describe("readTicket", () => {
@@ -147,10 +150,11 @@ describe("toSendReply", () => {
     );
   });
 
-  it("成立しなかったと分かっていれば、拒まれた理由を返す", () => {
+  it("成立しなかったと分かっていれば、拒まれた理由と、記録を片付けた印を返す", () => {
     expect(toSendReply({ ...failed, isOpen: false }, "state-conflict", RETURN_TO)).toEqual({
       status: "failed",
       state: conflict,
+      settled: true,
       view: VIEW,
     });
   });
@@ -211,7 +215,12 @@ describe("toSendReply", () => {
         "state-conflict",
         RETURN_TO,
       ),
-    ).toEqual({ status: "failed", state: { ...unavailable, kind: undefined }, view: VIEW });
+    ).toEqual({
+      status: "failed",
+      state: { ...unavailable, kind: undefined },
+      settled: true,
+      view: VIEW,
+    });
   });
 
   it("送り直しを送る前に失敗しても、結果の分からない記録が残っていれば、分類を外さない", () => {
@@ -237,7 +246,7 @@ describe("toSendReply", () => {
         "state-conflict",
         RETURN_TO,
       ),
-    ).toEqual({ status: "failed", state: unavailable, view });
+    ).toEqual({ status: "failed", state: unavailable, settled: true, view });
   });
 });
 

@@ -210,6 +210,22 @@ describe("reserveOrderAction", () => {
     expect(getSignedInCart).not.toHaveBeenCalled();
   });
 
+  it("結果の分からない購入を押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    createPurchase.mockClear();
+
+    expect(
+      await recordedReply({ reserve: reserveOrderAction, send: sendOrderAction }, formDataOf(), {
+        isResend: true,
+      }),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
   it("前の購入の結果が分からないあいだは、新しい購入を記録しない", async () => {
     const ref = await leaveOpen();
 
@@ -498,6 +514,23 @@ describe("sendOrderAction", () => {
     });
     expect(createPurchase).not.toHaveBeenCalled();
     expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved" });
+  });
+
+  it("結果の分からない購入を押し直したとき、カートを読めなければ、記録を残し、片付けた印を付けない", async () => {
+    await leaveOpen();
+    createPurchase.mockClear();
+    const reply = await recordedReply(
+      { reserve: reserveOrderAction, send: sendOrderAction },
+      formDataOf(),
+      {
+        beforeSend: () => getSignedInCart.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE)),
+        isResend: true,
+      },
+    );
+
+    expect(reply).toMatchObject({ status: "failed", view: { state: "sent" } });
+    expect(reply).not.toHaveProperty("settled");
+    expect(createPurchase).not.toHaveBeenCalled();
   });
 
   it("前の購入を確かめるとき、カートの取得で Next.js の制御の例外を受けたら、そのまま投げる", async () => {

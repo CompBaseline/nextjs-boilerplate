@@ -5,6 +5,9 @@ test("管理の導線から一括発行し、確認した結果の人数と枚�
   await page.goto("/admin/campaigns");
   await page.getByRole("link", { name: "クーポン一括発行" }).click();
   await expect(page).toHaveURL(/\/admin\/coupons\/bulk-issue$/);
+  await expect(page.getByText("退会していない全利用者へ").filter({ visible: true })).toHaveText(
+    "退会していない全利用者へ、同じ条件のクーポンを 1 枚ずつ発行します。受給者は指定できません。",
+  );
 
   await page
     .getByRole("group", { name: "値引きの種類" })

@@ -11,6 +11,12 @@ import {
   reserveResend,
   type SendResult,
 } from "@/adapters/server/submission-record/submission-record";
+// sample:begin
+import {
+  isReadableBulkIssue,
+  isSameBulkIssue,
+} from "@/features/admin/coupons/bulk-issue/issue-content";
+// sample:end
 import { loginPath } from "@/features/auth/facade/paths";
 import { type ActionState, actionStateFromError, withoutFailureKind } from "@/model/action-state";
 import { type ConflictMeaning, leavesOutcomeOpen } from "@/model/idempotency-key";
@@ -40,13 +46,20 @@ export const COUPON_ISSUE = {
 export const COUPON_BULK_ISSUE = {
   name: "bulk",
   stopsOutdated: true,
+  disclosure: { isReadable: isReadableBulkIssue, isSame: isSameBulkIssue },
 } as const satisfies RecordedOperation;
 // sample:end
 
 /** 画面から届いた値を読めなかったときの返事。 */
 export const UNREADABLE: StoppedReply = { status: "stopped", stop: "record-missing", view: null };
 
-const contextSchema = z.object({ person: z.string(), known: z.array(z.string()) });
+const SETTLED = z.literal(true).brand<"submissionSettled">().parse(true);
+
+const contextSchema = z.object({
+  person: z.string(),
+  known: z.array(z.string()),
+  isResend: z.boolean().optional(),
+});
 const ticketSchema = contextSchema.extend({ ref: z.string(), attempt: z.string() });
 const sourceSchema = z.object({ ref: z.string() });
 const endSchema = z.object({ person: z.string(), refs: z.array(z.string()) });
@@ -129,7 +142,12 @@ export function toSendReply<T, TField extends string>(
       return { status: "completed", state: result.value, ref: result.ref, proof: result.proof };
     case "failed": {
       if (!result.isSent && !result.isOpen && result.view.state === "none") {
-        return { status: "failed", state: withoutFailureKind(result.value), view: result.view };
+        return {
+          status: "failed",
+          state: withoutFailureKind(result.value),
+          settled: SETTLED,
+          view: result.view,
+        };
       }
 
       const isMisleading =
@@ -138,6 +156,7 @@ export function toSendReply<T, TField extends string>(
       return {
         status: "failed",
         state: isMisleading ? actionStateFromError(null) : result.value,
+        ...(result.isOpen ? {} : { settled: SETTLED }),
         view: result.view,
       };
     }

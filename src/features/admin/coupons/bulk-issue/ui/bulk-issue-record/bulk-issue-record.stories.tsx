@@ -4,7 +4,6 @@ import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-e
 import {
   completedView,
   openedWith,
-  recordedActions,
   recordScenes,
   sentView,
   UNREADABLE_ERROR,
@@ -17,6 +16,12 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord } from "@/model/submission-record";
 
 import { BULK_ISSUE_CONFLICT, type BulkIssueActions } from "../../form-state";
+import {
+  PREVIOUS_CATEGORY_ID,
+  PREVIOUS_TERMS,
+  recordedBulkIssue,
+} from "../../recorded-bulk-issue.fixture";
+import { clipScopeName } from "../../scope-name";
 import { BulkIssueView } from "../../view";
 import { BulkIssueRecord } from "./bulk-issue-record";
 
@@ -61,8 +66,13 @@ const issued = () =>
     }),
   );
 
-/** 発行の条件を入れて、確認から送る。 */
-async function press({ canvasElement }: { canvasElement: HTMLElement }) {
+/**
+ * 発行の条件を入れて、確認を開く。
+ *
+ * @param canvasElement - story の画面
+ * @returns 開いた確認
+ */
+async function openConfirmation(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
 
   await userEvent.click(canvas.getByLabelText("定額"));
@@ -70,11 +80,33 @@ async function press({ canvasElement }: { canvasElement: HTMLElement }) {
   await userEvent.click(canvas.getByLabelText("全商品"));
   fireEvent.change(canvas.getByLabelText("有効期限"), { target: { value: "2030-12-31T23:00" } });
   await userEvent.click(canvas.getByRole("button", { name: "内容を確認する" }));
-  const dialog = await within(document.body).findByRole("alertdialog");
+
+  return within(document.body).findByRole("alertdialog");
+}
+
+/** 発行の条件を入れて、確認から送る。 */
+async function press({ canvasElement }: { canvasElement: HTMLElement }) {
+  const dialog = await openConfirmation(canvasElement);
   await userEvent.click(within(dialog).getByRole("button", { name: "全員へ発行する" }));
 }
 
-const SCENES = recordScenes({ answer: issued, conflict: BULK_ISSUE_CONFLICT });
+/** 前の一括発行の結果を確かめる。 */
+async function check({ canvasElement }: { canvasElement: HTMLElement }) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "前の一括発行の結果を確かめる" }));
+  await canvas.findByText("別の画面で一括発行が成立しています");
+}
+
+/** 長さの上限まで使った、対象の名前。 */
+const LONG_NAME = clipScopeName(
+  "季節の贈り物に選ばれている産地直送の野菜と果物とその加工品をまとめたカテゴリ",
+);
+
+const SCENES = recordScenes({
+  answer: issued,
+  conflict: BULK_ISSUE_CONFLICT,
+  disclosed: PREVIOUS_TERMS,
+});
 const MOBILE = { viewport: { value: "mobile2", isRotated: false } };
 
 const meta = {
@@ -91,7 +123,7 @@ const meta = {
     },
   },
   args: {
-    actions: recordedActions(issued, { conflict: BULK_ISSUE_CONFLICT }),
+    actions: recordedBulkIssue(issued),
     opened: openedWith(),
   },
 } satisfies Meta<typeof Switching>;
@@ -104,6 +136,45 @@ export const Unknown: Story = SCENES.unknown;
 
 /** 前の一括発行の結果が分からない。スマホ幅。 */
 export const UnknownOnMobile: Story = { ...SCENES.unknown, globals: MOBILE };
+
+/** 前の一括発行の結果が分からないまま、確認を開いた。前の条件と、これから送る条件が並ぶ。 */
+export const UnknownInDialog: Story = {
+  ...SCENES.unknown,
+  play: async ({ canvasElement }) => {
+    await openConfirmation(canvasElement);
+  },
+};
+
+/** 前の一括発行の結果が分からないまま、確認を開いた。スマホ幅。 */
+export const UnknownInDialogOnMobile: Story = { ...UnknownInDialog, globals: MOBILE };
+
+/** 前の一括発行の結果が分からず、対象の名前も残っていない。 */
+export const UnknownWithoutName: Story = {
+  args: { opened: openedWith(sentView({ disclosed: { ...PREVIOUS_TERMS, labels: [] } })) },
+};
+
+/** 前の一括発行の結果が分からず、対象の名前が長い。スマホ幅。 */
+export const UnknownWithLongName: Story = {
+  args: {
+    opened: openedWith(
+      sentView({
+        disclosed: { ...PREVIOUS_TERMS, labels: [[`category:${PREVIOUS_CATEGORY_ID}`, LONG_NAME]] },
+      }),
+    ),
+  },
+  globals: MOBILE,
+};
+
+/** 前の一括発行の結果が分からず、その条件も読めない。 */
+export const UnknownWithUnreadableTerms: Story = {
+  args: { opened: openedWith(sentView({ disclosed: { content: [], labels: [] } })) },
+};
+
+/** 前の一括発行を確かめようとしたら、別の画面で成立していた。 */
+export const ResentWhileOutdated: Story = { ...SCENES.resentWhileOutdated, play: check };
+
+/** 前の一括発行を確かめようとしたら、別の画面で成立していた。スマホ幅。 */
+export const ResentWhileOutdatedOnMobile: Story = { ...ResentWhileOutdated, globals: MOBILE };
 
 /** 前の一括発行の結果が分からないまま、確かめられる時間を過ぎた。 */
 export const Expired: Story = SCENES.expired;
@@ -118,7 +189,7 @@ export const Parallel: Story = SCENES.parallel;
 
 /** 前の一括発行の結果が分からないまま、カテゴリを読めなかった。 */
 export const Unreadable: Story = {
-  args: { opened: openedWith(sentView()), unreadable: true },
+  args: { opened: openedWith(sentView({ disclosed: PREVIOUS_TERMS })), unreadable: true },
 };
 
 /** 前の一括発行の結果が分からないまま、カテゴリを読めなかった。スマホ幅。 */
@@ -136,10 +207,9 @@ export const SentWhileCompleted: Story = { ...SCENES.sentWhileCompleted, play: p
 /** 前の一括発行を確かめたが、まだ結果が分からない。 */
 export const StillUnknown: Story = {
   args: {
-    opened: openedWith(sentView()),
-    actions: recordedActions(
-      () => Promise.resolve(failedActionState({ formError: null, kind: ErrorKind.CONFLICT })),
-      { conflict: BULK_ISSUE_CONFLICT },
+    opened: openedWith(sentView({ disclosed: PREVIOUS_TERMS })),
+    actions: recordedBulkIssue(() =>
+      Promise.resolve(failedActionState({ formError: null, kind: ErrorKind.CONFLICT })),
     ),
   },
   play: async ({ canvasElement }) => {

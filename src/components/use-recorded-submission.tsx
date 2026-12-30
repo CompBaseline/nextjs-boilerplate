@@ -20,15 +20,18 @@ import { ErrorKind } from "@/errors/error-kind";
 import type { ActionState, FieldErrors } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import type {
+  DisclosedContent,
   OpenedRecord,
   RecordedActions,
   ScreenContext,
   StoppedReply,
   SubmissionStop,
+  SubmissionTerm,
   SubmissionView,
 } from "@/model/submission-record";
 
 import { knownCompletions } from "./known-completions";
+import { useSingleSubmission } from "./use-single-submission";
 import { type SubmissionKey, useSubmissionKey } from "./use-submission-key";
 
 /** 成立した送信。画面に見せたら `onShown` を呼ぶ。 */
@@ -60,7 +63,14 @@ export type SubmissionHalted = {
   readonly formData: FormData | null;
   /** 確かめる操作を止めたなら、その操作の照合値。それ以外なら null。 */
   readonly ref: string | null;
+  /** 続けるときに了承したことになる成立。止めた送信の前提と、止めた返事が示したものだけを含む。 */
+  readonly accepted: readonly string[];
+  /** 止めたのが前の操作の送り直しなら、その操作の照合値。新しい送信なら undefined。 */
+  readonly resentRef: string | undefined;
 };
+
+/** 止めた送信を続けると行うこと。 */
+export type SubmissionProceeding = "new" | "resend";
 
 /** 案内が読む、記録の状態と操作。 */
 export type SubmissionRecord = {
@@ -68,6 +78,10 @@ export type SubmissionRecord = {
   readonly view: SubmissionView | null;
   /** 直前の送信を止めたこと。止めていなければ null。 */
   readonly halted: SubmissionHalted | null;
+  /** 止めた送信を続けられるなら、続けると行うこと。続けられなければ null。 */
+  readonly proceeding: SubmissionProceeding | null;
+  /** 結果の分からない操作で送った内容。読めなければ `unreadable`、見せない操作か状態なら null。 */
+  readonly terms: readonly SubmissionTerm[] | "unreadable" | null;
   /** 直前の、確かめるか終わらせる操作が失敗した文言。無ければ null。 */
   readonly failure: string | null;
   /** 画面を開いた人と、いまログインしている人が違うか。 */
@@ -97,13 +111,30 @@ export type SubmissionRecord = {
 };
 
 type RecordInternals = {
-  readonly contextOf: () => ScreenContext;
+  readonly contextOf: (accepted?: readonly string[]) => ScreenContext;
   readonly markSending: (isSending: boolean) => void;
-  readonly halt: (reply: StoppedReply, stopped?: Partial<Omit<SubmissionHalted, "stop">>) => void;
+  readonly halt: (
+    reply: StoppedReply,
+    stopped?: Partial<Pick<SubmissionHalted, "formData" | "ref"> & Pick<ScreenContext, "known">>,
+  ) => void;
   readonly settle: (view: SubmissionView | null) => void;
   readonly complete: (ref: string, proof: string) => SubmissionCompletion;
-  readonly connect: (send: (formData: FormData) => void) => () => void;
+  readonly connect: (send: SubmissionSender) => () => void;
 };
+
+/** 始める送信。 */
+type Submission = {
+  readonly formData: FormData;
+  /** 続けるときに了承した成立。新しく押したなら省く。 */
+  readonly accepted?: readonly string[];
+  /** 結果の分からない送信の送り直しなら true。 */
+  readonly isResend?: boolean;
+};
+
+/** 照合値で指す、前の操作の送り直し。 */
+type Resend = Pick<Submission, "accepted"> & { readonly ref: string };
+
+type SubmissionSender = (submission: Submission) => void;
 
 /** 前の操作を確かめた送り直しが、409 で拒まれたときの文言。まだ処理中なのか、拒まれたのかは分からない。 */
 export const UNCONFIRMED_MESSAGE =
@@ -128,6 +159,11 @@ export type SubmissionRecordProviderProps = {
    * @defaultValue null
    */
   target?: string | null;
+  /**
+   * 記録した内容を、案内で見せる行にする。読めなければ null を返す。内容を見せない操作では省く。
+   * 描画のたびに作り直さず、同じ関数を渡す。
+   */
+  readTerms?: (disclosed: DisclosedContent) => readonly SubmissionTerm[] | null;
   /** 案内と、送信する form を含む木。 */
   children: ReactNode;
 };
@@ -144,11 +180,12 @@ export function SubmissionRecordProvider({
   actions,
   ports,
   target = null,
+  readTerms,
   children,
 }: SubmissionRecordProviderProps) {
   const [person] = useState(opened?.person ?? "");
   const known = useRef<ReadonlySet<string>>(new Set(opened?.view.marks));
-  const sender = useRef<((formData: FormData) => void) | null>(null);
+  const sender = useRef<SubmissionSender | null>(null);
   const [view, setView] = useState(opened?.view ?? UNRECORDED);
   const [seenOpened, setSeenOpened] = useState(opened);
   const [completedRef, setCompletedRef] = useState<string | null>(null);
@@ -203,7 +240,10 @@ export function SubmissionRecordProvider({
   }, [person, isStillSignedIn]);
 
   const contextOf = useCallback(
-    (): ScreenContext => ({ person, known: [...known.current, ...knownCompletions] }),
+    (accepted?: readonly string[]): ScreenContext => ({
+      person,
+      known: accepted ?? [...known.current, ...knownCompletions],
+    }),
     [person],
   );
   const clearResult = useCallback(() => {
@@ -214,8 +254,14 @@ export function SubmissionRecordProvider({
     setHalted((current) => (current?.stop === "outdated" ? null : current));
   }, []);
   const halt = useCallback<RecordInternals["halt"]>(
-    (reply, { formData = null, ref = null } = {}) => {
-      setHalted({ stop: reply.stop, formData, ref });
+    (reply, { formData = null, known: knownThen = [], ref = null } = {}) => {
+      setHalted({
+        stop: reply.stop,
+        formData,
+        ref,
+        accepted: [...new Set([...knownThen, ...(reply.view?.marks ?? [])])],
+        resentRef: ref ?? unsettledRefOf(reply.view),
+      });
       setFailure(null);
       if (formData !== null) setCompletedRef(null);
       if (reply.view !== null) setView(reply.view);
@@ -245,7 +291,7 @@ export function SubmissionRecordProvider({
     },
     [acknowledge, clearResult],
   );
-  const connect = useCallback((send: (formData: FormData) => void) => {
+  const connect = useCallback((send: SubmissionSender) => {
     sender.current = send;
 
     return () => {
@@ -259,17 +305,17 @@ export function SubmissionRecordProvider({
     return () => setIsInDialog(false);
   }, []);
 
-  const confirm = useCallback(
-    (ref: string) => {
+  const startResend = useCallback(
+    ({ ref, accepted }: Resend) => {
       startPending(async () => {
-        const context = contextOf();
+        const context = contextOf(accepted);
         const reserved = await actions.reserve(context, { ref });
-        if (reserved.status === "stopped") return halt(reserved, { ref });
+        if (reserved.status === "stopped") return halt(reserved, { ref, known: context.known });
         if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
 
         const { attempt } = reserved;
         const sent = await actions.send({ ...context, ref: reserved.ref, attempt }, null);
-        if (sent.status === "stopped") return halt(sent, { ref });
+        if (sent.status === "stopped") return halt(sent, { ref, known: context.known });
         if (sent.status === "failed") {
           settle(sent.view);
 
@@ -286,6 +332,8 @@ export function SubmissionRecordProvider({
     },
     [actions, contextOf, halt, settle],
   );
+  const resend = useSingleSubmission(startResend, isPending);
+  const confirm = useCallback((ref: string) => resend({ ref }), [resend]);
   const end = useCallback(
     (refs: readonly string[]) => {
       startPending(async () => {
@@ -298,14 +346,19 @@ export function SubmissionRecordProvider({
     },
     [actions, person, halt, settle],
   );
+  const terms = useMemo(() => termsOf(view, readTerms), [readTerms, view]);
+  const proceeding = proceedingOf(halted, view, terms !== "unreadable");
   const proceed = useCallback(() => {
-    if (halted === null) return;
+    if (halted === null || proceeding === null) return;
 
-    const { formData, ref } = halted;
-    known.current = new Set([...known.current, ...view.marks]);
-    if (formData !== null) startTransition(() => sender.current?.(formData));
-    else if (ref !== null) confirm(ref);
-  }, [confirm, halted, view]);
+    const { accepted, formData, ref } = halted;
+    known.current = new Set(accepted);
+    if (formData !== null) {
+      const isResend = proceeding === "resend";
+      startTransition(() => sender.current?.({ formData, accepted, isResend }));
+    }
+    if (ref !== null) resend({ ref, accepted });
+  }, [halted, proceeding, resend]);
 
   const isShowing =
     !isSending && !(view.state === "completed" && view.ref === completedRef) && !isPersonChanged;
@@ -313,6 +366,8 @@ export function SubmissionRecordProvider({
     () => ({
       view: isShowing ? view : null,
       halted: isSending ? null : halted,
+      proceeding: isSending ? null : proceeding,
+      terms: isShowing ? terms : null,
       failure,
       isPersonChanged,
       isPending,
@@ -338,6 +393,8 @@ export function SubmissionRecordProvider({
       view,
       isSending,
       halted,
+      proceeding,
+      terms,
       failure,
       isPersonChanged,
       isPending,
@@ -363,6 +420,64 @@ export function SubmissionRecordProvider({
   return (
     <SubmissionRecordContext.Provider value={value}>{children}</SubmissionRecordContext.Provider>
   );
+}
+
+/**
+ * 止めた返事に、片付いていない自分の操作があれば、その照合値を取り出す。
+ *
+ * @param view - 止めた返事が示した状態
+ * @returns 照合値。無ければ undefined
+ */
+function unsettledRefOf(view: SubmissionView | null): string | undefined {
+  switch (view?.state) {
+    case "sent":
+      return view.ref;
+    case "parallel":
+      return view.refs[0];
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * 結果の分からない操作で送った内容を、案内で見せる行にする。
+ *
+ * @param view - 記録の状態
+ * @param readTerms - 内容を行にする関数。見せない操作では省かれる
+ * @returns 行。渡されていないか読めなければ `unreadable`、見せない操作か状態なら null
+ */
+function termsOf(
+  view: SubmissionView,
+  readTerms: SubmissionRecordProviderProps["readTerms"],
+): SubmissionRecord["terms"] {
+  if (readTerms === undefined || view.state !== "sent") return null;
+
+  return (view.disclosed === undefined ? null : readTerms(view.disclosed)) ?? "unreadable";
+}
+
+/**
+ * 止めた送信を、続けられるか決める。
+ *
+ * @remarks
+ * 送り直しは、止めたときの記録が期限内に残り、内容を読めるときだけ続けられる。終わらせる操作は続けられない。
+ *
+ * @param halted - 止めたこと
+ * @param view - いまの記録の状態
+ * @param isReadable - 送った内容を読めるか。見せない操作では真
+ * @returns 続けると行うこと。続けられなければ null
+ */
+function proceedingOf(
+  halted: SubmissionHalted | null,
+  view: SubmissionView,
+  isReadable: boolean,
+): SubmissionProceeding | null {
+  if (halted?.stop !== "outdated") return null;
+  if (halted.formData === null && halted.ref === null) return null;
+  if (halted.resentRef === undefined) return "new";
+
+  return view.state === "sent" && view.ref === halted.resentRef && !view.expired && isReadable
+    ? "resend"
+    : null;
 }
 
 /**
@@ -428,7 +543,7 @@ export type RecordedSubmission<TState> = Omit<SubmissionKey, "startNewSubmission
 type Round<TState> = {
   readonly state: TState;
   readonly completion: SubmissionCompletion | null;
-  /** いまのキーの操作が別の画面で片付いていて、次を新しいキーで送るか。 */
+  /** いまのキーの操作が片付いていて、次を新しいキーで送るか。 */
   readonly isKeyUsed: boolean;
 };
 
@@ -453,18 +568,23 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
   const { contextOf, markSending, halt, settle, complete, dismiss, releasedRefs, connect } =
     useRecordInternals();
   const [sentRef, setSentRef] = useState<string | null>(null);
-  const [round, dispatch, isPending] = useActionState(
-    async (_previous: Round<TState>, formData: FormData): Promise<Round<TState>> => {
+  const [round, start, isPending] = useActionState(
+    async (
+      _previous: Round<TState>,
+      { accepted, formData, isResend = false }: Submission,
+    ): Promise<Round<TState>> => {
+      const context = contextOf(accepted);
       /**
        * 成立を伴わない結果を、直前の送信の結果にする。
        *
        * @param state - 操作の結果
+       * @param isKeyUsed - いまのキーの操作が片付いたか
        * @returns 直前の送信の結果
        */
-      const answer = (state: TState): Round<TState> => ({
+      const answer = (state: TState, isKeyUsed = false): Round<TState> => ({
         state,
         completion: null,
-        isKeyUsed: false,
+        isKeyUsed,
       });
       /**
        * 止めたことを記録に伝え、最初の状態へ戻す。
@@ -473,14 +593,16 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
        * @returns 直前の送信の結果
        */
       const stopped = (reply: StoppedReply): Round<TState> => {
-        halt(reply, { formData });
+        halt(reply, { formData, known: context.known });
 
         return { state: initial, completion: null, isKeyUsed: KEY_USED.has(reply.stop) };
       };
 
       markSending(true);
-      const context = contextOf();
-      const reserved = await actions.reserve(context, formData);
+      const reserved = await actions.reserve(
+        isResend ? { ...context, isResend } : context,
+        formData,
+      );
       if (reserved.status === "stopped") return stopped(reserved);
       if (reserved.status === "rejected") {
         dismiss();
@@ -498,7 +620,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
         if (sent.status === "failed") {
           settle(sent.view);
 
-          return answer(sent.state);
+          return answer(sent.state, sent.settled === true);
         }
 
         isCompleted = true;
@@ -528,7 +650,14 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
     }
   }
 
-  useLayoutEffect(() => connect(dispatch), [connect, dispatch]);
+  const { outcomeOpen } = key;
+  const startOnce = useSingleSubmission(start, isPending);
+  const dispatch = useCallback(
+    (formData: FormData) => startOnce({ formData, isResend: outcomeOpen }),
+    [outcomeOpen, startOnce],
+  );
+
+  useLayoutEffect(() => connect(startOnce), [connect, startOnce]);
 
   return {
     ...key,

@@ -22,14 +22,15 @@ import {
   type BulkIssueState,
 } from "@/features/admin/coupons/bulk-issue/form-state";
 import {
+  bulkIssueContentOf,
+  bulkIssueLabelsOf,
+  parseBulkIssueContent,
+} from "@/features/admin/coupons/bulk-issue/issue-content";
+import {
   bulkIssueMissingScopeErrors,
   bulkIssueValidationErrors,
 } from "@/features/admin/coupons/bulk-issue/issue-rejection";
-import {
-  bulkIssueContentOf,
-  parseBulkIssueContent,
-  parseBulkIssueForm,
-} from "@/features/admin/coupons/bulk-issue/parse-issue-form";
+import { parseBulkIssueForm } from "@/features/admin/coupons/bulk-issue/parse-issue-form";
 import { ADMIN_BULK_ISSUE_PATH } from "@/features/admin/paths";
 import { loginPath } from "@/features/auth/facade/paths";
 import {
@@ -82,7 +83,7 @@ export async function reserveBulkIssueAction(
     await reserve(
       COUPON_BULK_ISSUE,
       { ...context, key: parsed.idempotencyKey },
-      { content: bulkIssueContentOf(source), target: null },
+      { content: bulkIssueContentOf(source), labels: bulkIssueLabelsOf(source), target: null },
     ),
     ADMIN_BULK_ISSUE_PATH,
   );
@@ -98,15 +99,13 @@ export async function sendBulkIssueAction(
   ticket: SubmissionTicket,
 ): Promise<SendReply<BulkIssueState>> {
   const recorded = readTicket(ticket);
-  const stopped = recorded === null ? null : await stopFor(recorded.person, ADMIN_BULK_ISSUE_PATH);
-  if (stopped !== null) return stopped;
-
-  const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
-  if (refusal !== null) return { status: "failed", state: refusal, view: null };
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<BulkIssueState>(COUPON_BULK_ISSUE, recorded, {
     run: async (send, content) => {
+      const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
+      if (refusal !== null) return refusal;
+
       const draft = parseBulkIssueContent(content);
       if (draft === null) {
         reportUnsentFailure(COUPON_BULK_ISSUE.name, new Error("記録した内容を読めません"));

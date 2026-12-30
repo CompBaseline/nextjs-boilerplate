@@ -1,5 +1,7 @@
 import {
   expect,
+  forgetRecords,
+  holdNextAction,
   noticeOf,
   openAnother,
   SCREENS,
@@ -10,7 +12,7 @@ import {
 } from "./test";
 
 for (const screen of SCREENS) {
-  const { noun, path, role, submit, succeeded, confirmed } = screen;
+  const { noun, path, role, submit, resubmit, succeeded, confirmed } = screen;
   const unknown = `前の${noun}の結果を確認できていません。`;
 
   test.describe(noun, () => {
@@ -89,6 +91,48 @@ for (const screen of SCREENS) {
       expect(report.completed).toHaveLength(1);
       expect(report.sent.length).toBeGreaterThan(before.sent.length);
       expect(new Set(report.sent.map((sent) => JSON.stringify(sent))).size).toBe(1);
+    });
+
+    test("結果の分からないまま記録が消えたら、何度押し直しても送らず、読み込み直すと新しいキーで送れる", async ({
+      page,
+      context,
+      backend,
+      signInAs,
+    }) => {
+      await signInAs(role);
+      await backend.plan({ refuse: 503 });
+      await page.goto(path);
+      await submit(page);
+      await expect(noticeOf(page, unknown)).toBeVisible({ timeout: 30_000 });
+      const before = await backend.report();
+
+      await backend.plan({});
+      await forgetRecords(context);
+      const missing = noticeOf(page, "送信の記録を確かめられないため");
+      for (const turn of ["1 回目", "2 回目"]) {
+        await test.step(turn, async () => {
+          const held = await holdNextAction(page);
+          await resubmit(page);
+          await held.arrived;
+          await expect(missing).toHaveCount(0);
+          await held.release();
+          await expect(missing).toBeVisible();
+
+          expect(await backend.report()).toEqual(before);
+        });
+      }
+
+      page.on("dialog", (dialog) => void dialog.accept());
+      const reloaded = page.waitForEvent("load");
+      await visibleButton(page, "読み込み直す").click();
+      await reloaded;
+      await expect(missing).toHaveCount(0);
+      await submit(page);
+      await expect(visibleText(page, succeeded)).toBeVisible();
+
+      const { completed } = await backend.report();
+      expect(completed).toHaveLength(1);
+      expect(before.sent.map(({ key }) => key)).not.toContain(completed[0]?.key);
     });
 
     test("送信の途中で画面を離れても、開き直して確かめれば 1 件のまま", async ({

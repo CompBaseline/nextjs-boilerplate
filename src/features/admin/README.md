@@ -9,6 +9,7 @@ coverage-exclusions:
   - "src/features/admin/products/list/list.fixture.ts"
   - "src/features/admin/users/list/list.fixture.ts"
   - "src/features/admin/users/coupon-new/coupon-new.fixture.ts"
+  - "src/features/admin/coupons/bulk-issue/recorded-bulk-issue.fixture.ts"
   - "src/features/admin/campaigns/list/list.fixture.ts"
   - "src/features/admin/campaigns/new/campaign-new.fixture.ts"
 ---
@@ -305,6 +306,8 @@ defines or issues a coupon asks for.
 | `users/coupon-new/ui/unavailable-recipient/` | The recipient cannot receive: closed at load, or lost when sending. Only the way back to the list |
 | `users/coupon-new/ui/skeleton/` | The screen loading UI |
 | `coupons/bulk-issue/issue-rules.ts` `coupons/bulk-issue/parse-issue-form.ts` | Reads discount, scope and required expiry for the same validation before sending and in the Server Action; requires confirmation and an idempotency key |
+| `coupons/bulk-issue/issue-content.ts` | What the record of an issuance keeps, and reading it back into the terms. The resend is refused with the same reading |
+| `coupons/bulk-issue/recorded-terms.ts` `coupons/bulk-issue/scope-name.ts` | The rows of an earlier issuance's terms in the notice, and shortening the scope name to what the record can hold |
 | `coupons/bulk-issue/issue-rejection.ts` | Maps backend validation and missing scope targets to input fields |
 | `coupons/bulk-issue/issue-summary.ts` | The submitted fields and the terms repeated in confirmation and the result |
 | `coupons/bulk-issue/page-content.tsx` | Fetches categories for the scope choices |
@@ -430,6 +433,7 @@ route hands the Action down.
 - [ ] The order of the period and the limits is shown before sending; the connection target still judges it
 - [ ] A resend while the outcome is open carries the same idempotency key and the inputs stay held; opening the screen again gives the same content and key back to the person who sent it
 - [ ] A bulk issue's 409 on a resend while the outcome is open keeps the key and the inputs held; on a key's first submission it unlocks them
+- [ ] The notice of an earlier bulk issue shows its terms wherever checking or issuing anyway is offered, and offers neither when the terms cannot be read
 - [ ] On the campaign definition, both coupon issues and the inquiry reply, a failure whose outcome is open is not headed as a failed operation
 - [ ] The coupon issue's recipient is fixed by the URL: the screen offers no way to choose it, and the submission carries the recipient the route named
 - [ ] The two `404`s of a coupon issue are told apart: a closed or absent recipient replaces the form, a missing scope target goes to its field, and when the recipient cannot be reread neither is claimed
