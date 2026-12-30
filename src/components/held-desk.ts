@@ -134,6 +134,14 @@ export type HeldDesk<T, TField extends string> = {
   readonly revise: (revision: number) => Promise<void>;
 };
 
+/** 封の答えを待っている押下への、頼み直しと取りやめ。 */
+type SealWait = {
+  /** いまの頼みを打ち切り、その番号で頼み直す。 */
+  readonly ask: (revision: number) => void;
+  /** 頼みを打ち切り、押下の待ちを終える。 */
+  readonly stop: () => void;
+};
+
 type Settlement<T, TField extends string> = {
   readonly seal: string;
   readonly state: ActionState<T, TField>;
@@ -174,8 +182,8 @@ export function createHeldDesk<T, TField extends string>({
   let sealed: HeldValue | null = null;
   let deliver: HeldDeliver<T, TField>;
   let requests = new AbortController();
-  /** 答えを待っている封の頼みをやめ、それを待つ押下に、頼み直した側の終わりを待たせる。待っていなければ null。 */
-  let passOn: ((next: Promise<void>) => void) | null = null;
+  /** 封の答えを待っている押下。待っていなければ null。 */
+  let sealWait: SealWait | null = null;
   let shownSeal: string | null = null;
   /** 出来事を受けた時に、画面が答えを待っていた封。違う封の成立は、いまの送信の結果でなく、前の送信の成立として知らせる。 */
   let awaitedSeal: string | null = null;
@@ -408,16 +416,13 @@ export function createHeldDesk<T, TField extends string>({
         heldLedger.takeTurn(heldKey);
         return null;
       case "return-slot":
-        passOn = null;
+        sealWait?.stop();
         returnTurn();
         return null;
-      case "request-seal": {
-        const passToNext = passOn;
-        const next = requestSeal(action.revision);
-        if (passToNext === null) started.push(next);
-        else passToNext(next);
+      case "request-seal":
+        if (sealWait === null) started.push(waitForSeal(action.revision));
+        else sealWait.ask(action.revision);
         return null;
-      }
       case "request-open":
         started.push(requestOpen(action.revision, action.seal));
         return null;
@@ -466,49 +471,71 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * 封を頼み、答えを出来事として渡す。
+   * 封を頼み、答えを出来事として渡し、そこから始まる送信が終わるまで待つ。
    *
    * @remarks
-   * 答えの前に頼み直されたら、頼み直した側の送信が終わるまで待ちます。画面遷移の合図も、押した form へ届きます。
+   * 待つのは、受けた押下ごとに 1 つです。頼み直しても、押した form が終わりと画面遷移の合図を受けます。
+   * 差し替えた頼みと、やめた頼みの答えは、渡しません。
    *
    * @param revision - 頼んだ時の画面の番号
-   * @throws Next.js の画面遷移の合図
+   * @returns 送信が終わるか、待つのをやめると解決する。画面遷移の合図なら拒否する
    */
-  async function requestSeal(revision: number): Promise<void> {
+  function waitForSeal(revision: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let current = new AbortController();
+      const follow = async (at: number, request: AbortSignal): Promise<void> => {
+        const [event, answer] = await requestSeal(at, request);
+        if (request.aborted) return;
+
+        sealWait = null;
+        await dispatch(event, answer);
+        resolve();
+      };
+      const ask = (at: number) => {
+        current.abort();
+        current = new AbortController();
+        follow(at, current.signal).catch(reject);
+      };
+      const stop = () => {
+        current.abort();
+        sealWait = null;
+        resolve();
+      };
+
+      sealWait = { ask, stop };
+      ask(revision);
+    });
+  }
+
+  /**
+   * 封を頼む。
+   *
+   * @param revision - 頼んだ時の画面の番号
+   * @param replaced - 頼み直したか、やめた合図
+   * @returns 画面が受ける出来事と、頼めなかったときに画面へ出す結果
+   */
+  async function requestSeal(
+    revision: number,
+    replaced: AbortSignal,
+  ): Promise<readonly [event: HeldEvent, answer?: Settlement<T, TField>]> {
     const key = newIdempotencyKey();
     submissionKey = key;
-    const request = new AbortController();
-    const replaced = new Promise<{ readonly next: Promise<void> }>((resolve) => {
-      passOn = (next) => {
-        resolve({ next });
-        request.abort();
-      };
-    });
-    const ownPassOn = passOn;
-    let answer: Awaited<ReturnType<HeldPorts["seal"]>> | Awaited<typeof replaced>;
 
     try {
-      answer = await Promise.race([
-        ports.seal(
-          { ...subject, key, content },
-          AbortSignal.any([request.signal, signalFor(SEAL_TIMEOUT_MS)]),
-        ),
-        replaced,
-      ]).finally(() => {
-        if (passOn === ownPassOn) passOn = null;
-      });
-      if ("key" in answer && answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
+      const answer = await ports.seal(
+        { ...subject, key, content },
+        AbortSignal.any([replaced, signalFor(SEAL_TIMEOUT_MS)]),
+      );
+      if (answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
+      if (!replaced.aborted) sealed = answer.value;
+
+      return [{ type: "sealed", revision, seal: answer.value.seal }];
     } catch (error) {
-      return dispatch(
+      return [
         { type: "seal-failed", revision },
         { seal: "", state: actionStateFromError(asUnavailable(error)) },
-      );
+      ];
     }
-
-    if ("next" in answer) return answer.next;
-    if (revision === screen.revision) sealed = answer.value;
-
-    return dispatch({ type: "sealed", revision, seal: answer.value.seal });
   }
 
   /**
