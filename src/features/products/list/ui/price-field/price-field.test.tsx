@@ -26,6 +26,24 @@ function high(): HTMLElement {
   return screen.getByLabelText("価格の上限", { selector: "select" });
 }
 
+/**
+ * スライダーの上限を 1 目盛り手前まで滑らせ、押したままにする。
+ *
+ * @param container - 描いた先の要素。
+ */
+async function holdHighThumb(container: HTMLElement): Promise<void> {
+  const slider = container.querySelector('[data-slot="slider"]');
+
+  if (slider === null) throw new Error("スライダーが無い");
+
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, PRICE_RANGE_MAX * 10, 16);
+  await userEvent.pointer({
+    coords: { clientX: (PRICE_RANGE_MAX - 1) * 10 },
+    keys: "[MouseLeft>]",
+    target: slider,
+  });
+}
+
 describe("ProductPriceField", () => {
   it("同じ範囲を選択とスライダーの 2 つの操作面で出す", () => {
     render(<ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />);
@@ -114,23 +132,33 @@ describe("ProductPriceField", () => {
     expect(onChange).toHaveBeenCalledWith([PRICE_RANGE_MIN + 1, PRICE_RANGE_MAX]);
   });
 
-  it("スライダーで動かした位置を、外から来る位置より優先して映す", async () => {
-    // 外からは常に端を渡す。動かした位置を自分で持っていなければ、表示は端のままになる。
+  it("滑らせている間は、外へ伝えずに自分の位置を映す", async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
+    );
+
+    await holdHighThumb(container);
+
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 1));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("矢印キーで位置が確定した後は、外から来る位置を映す", async () => {
     render(<ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />);
 
     screen.getByRole("slider", { name: "価格の上限" }).focus();
     await userEvent.keyboard("{ArrowLeft}");
 
-    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 1));
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX));
   });
 
   it("セレクトボックスで選び直すと、スライダーが持っていた位置を捨てる", async () => {
-    const { rerender } = render(
+    const { container, rerender } = render(
       <ProductPriceField onChange={vi.fn()} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
     );
 
-    screen.getByRole("slider", { name: "価格の上限" }).focus();
-    await userEvent.keyboard("{ArrowLeft}");
+    await holdHighThumb(container);
     await userEvent.selectOptions(low(), "2");
     rerender(<ProductPriceField onChange={vi.fn()} value={[2, PRICE_RANGE_MAX]} />);
 
