@@ -220,7 +220,7 @@ describe("AddToCartFailures", () => {
     await answerEarphone(FAILED);
     const answerCable = await addAndHold(CABLE);
     rerender(<List isHidden place="b" />);
-    await answerCable(FAILED);
+    await answerCable({ ...FAILED });
     rerender(<List place="b" />);
 
     expect(screen.getByText(EARPHONE_FAILED)).toBeVisible();
