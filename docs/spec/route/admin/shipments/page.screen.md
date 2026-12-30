@@ -67,7 +67,8 @@ can go through partway. Folding it into a single success or failure would hide w
 
 **Shipments that went through disappear from the list** ([`page.function.md`](page.function.md)). A shipment where everything went
 through disappears along with its result text, but the shipment's disappearance itself shows it went through. A shipment where only
-some went through remains, and the breakdown of counts appears there.
+some went through remains, and the breakdown of counts appears there. If the orders that did not go through have also left the list,
+the whole shipment disappears, and the breakdown does not remain.
 
 ## How Shipped Orders Look
 
