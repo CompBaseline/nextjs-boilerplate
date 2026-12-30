@@ -16,6 +16,7 @@ import {
   removeSection,
   replaceExact,
   repoOf,
+  rewritablePaths,
   touchedPaths,
 } from "./scanner-removal";
 
@@ -270,6 +271,20 @@ describe("touchedPaths", () => {
   });
 });
 
+describe("rewritablePaths", () => {
+  // ----- 正常系 -----
+  it("共有のファイルを含め、workflow はディレクトリの代わりに定義だけを並べる", () => {
+    const shared = { pinLock: "pin.toml", egress: "egress.yaml", workflows: "workflows" };
+
+    expect(
+      rewritablePaths([domain, { ...domain, paths: ["x.yaml"] }], shared, [
+        "workflows/ci.yaml",
+        "a.yaml",
+      ]),
+    ).toEqual(["a.yaml", "b.md", "pin.toml", "egress.yaml", "x.yaml", "workflows/ci.yaml"]);
+  });
+});
+
 describe("leftoverDeclarations", () => {
   const removed: ScannerDomain = { ...domain, paths: ["x.yaml", "x"], egressWorkflows: ["x"] };
 
@@ -328,6 +343,13 @@ describe("partitionDomains", () => {
     expect(partitionDomains([domain, other], read, ["x"])).toEqual({
       remaining: [domain],
       removed: [other],
+    });
+  });
+
+  it("ほかの検査と分け合うファイルが在っても、自分の本文が無ければ撤去済みに入れる", () => {
+    expect(partitionDomains([domain], () => "- uses: y\n", [])).toEqual({
+      remaining: [],
+      removed: [domain],
     });
   });
 

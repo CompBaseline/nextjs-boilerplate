@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { commitOrRestore } from "./commit-or-restore";
 
@@ -17,11 +17,12 @@ function write(name: string, content: string): void {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "commit-or-restore-"));
+  vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  root = mkdtempSync(join(tmpdir(), "commit-or-restore's "));
   git("init", "--quiet");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
-  git("config", "commit.gpgsign", "false");
   write("keep.md", "前\n");
   write("gone.yaml", "前\n");
   git("add", "keep.md", "gone.yaml");
@@ -30,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(root, { recursive: true });
+  vi.unstubAllEnvs();
 });
 
 describe("commitOrRestore", () => {
@@ -72,14 +74,26 @@ describe("commitOrRestore", () => {
     expect(git("status", "--porcelain")).toBe("");
   });
 
-  it("元へ戻せなければ、原因と、どこからでも打てる戻し方を伝える", () => {
-    expect(() =>
+  it("元へ戻せなければ、2 つの原因を伝え、出した戻し方はどこからでもそのまま打てる", () => {
+    let message = "";
+
+    try {
       commitOrRestore(root, ["keep.md"], "撤去する", () => {
         write("keep.md", "後\n");
         write(".git/index.lock", "");
-      }),
-    ).toThrow(`git -C '${root}' restore --staged --worktree -- keep.md`);
+        throw new Error("文書が動いています");
+      });
+    } catch (error) {
+      message = String(error);
+    }
 
+    expect(message).toContain("文書が動いています");
+    expect(message).toMatch(/書き換えを元へ戻せませんでした: .*index\.lock/);
     expect(readFileSync(join(root, "keep.md"), "utf8")).toBe("後\n");
+
+    rmSync(join(root, ".git/index.lock"));
+    execFileSync("sh", ["-c", message.slice(message.indexOf("git -C "))], { cwd: tmpdir() });
+
+    expect(readFileSync(join(root, "keep.md"), "utf8")).toBe("前\n");
   });
 });

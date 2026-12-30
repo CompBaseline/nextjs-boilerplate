@@ -15,16 +15,10 @@ import path from "node:path";
 import { applyEgress, runEgress, workflowNames } from "../../egress/apply-check.js";
 import { readDeclaration } from "../../egress/declaration.js";
 import { stopReasons } from "../../egress/failures.js";
-import { listWorkflowFiles } from "../../lib/workflow-files.js";
+import { listWorkflowFiles, WORKFLOW_DIR } from "../../lib/workflow-files.js";
 import { dropOrphanedPins } from "../lib/actions-pin.js";
 import { dropOrphanedDeclarations } from "../lib/egress-declaration.js";
-import {
-  listFilesRecursive,
-  readUtf8File,
-  removeTarget,
-  toRelativePath,
-  updateFile,
-} from "../lib/file-utils.js";
+import { readUtf8File, removeTarget, updateFile } from "../lib/file-utils.js";
 import { exitWithUsage, parseCommonFlags, ROOT_DIR } from "../lib/runtime.js";
 import { commitOrRestore } from "./commit-or-restore.js";
 import { SCANNER_DOMAINS, type ScannerDomain } from "./scanner-manifest.js";
@@ -37,12 +31,18 @@ import {
   isPinReferenced,
   type Mention,
   partitionDomains,
+  rewritablePaths,
+  type SharedPaths,
   touchedPaths,
 } from "./scanner-removal.js";
 
 const ACTIONS_PIN_LOCK_FILE = ".github/actions-pin.toml";
 const EGRESS_DECLARATION_FILE = ".github/egress.yaml";
-const WORKFLOWS_DIR = ".github/workflows";
+const SHARED_PATHS: SharedPaths = {
+  pinLock: ACTIONS_PIN_LOCK_FILE,
+  egress: EGRESS_DECLARATION_FILE,
+  workflows: WORKFLOW_DIR,
+};
 
 /** 使い方を標準出力へ出す。 */
 function printUsage(): void {
@@ -70,8 +70,7 @@ function printUsage(): void {
  * @throws 宣言した本文が現物に無いとき
  */
 function survivingWorkflowContents(domain: ScannerDomain): string[] {
-  return listFilesRecursive(path.join(ROOT_DIR, WORKFLOWS_DIR))
-    .map((filePath) => toRelativePath(filePath).split(path.sep).join("/"))
+  return listWorkflowFiles(ROOT_DIR)
     .filter((relativePath) => !domain.paths.includes(relativePath))
     .map((relativePath) =>
       applyDeclarations(
@@ -203,31 +202,22 @@ function readRepositoryFile(relativePath: string): string | null {
 }
 
 /**
- * 宣言した文書を、書き換えられる形で読めるか。
+ * 書き換えても git で元へ戻せる形で、読めるか。
+ *
+ * @remarks
+ * シンボリックリンクは受け付けません。書き換えるのはリンクの先で、git が戻すのはリンクだけです。
  *
  * @param relativePath - リポジトリ相対のパス
- * @returns 読めれば true
+ * @returns 通常のファイルで、UTF-8 として読めれば true
  */
-function isReadableText(relativePath: string): boolean {
+function isRewritableText(relativePath: string): boolean {
+  const absolute = path.join(ROOT_DIR, relativePath);
+
   try {
-    return readUtf8File(path.join(ROOT_DIR, relativePath)) !== null;
+    return fs.lstatSync(absolute).isFile() && readUtf8File(absolute) !== null;
   } catch {
     return false;
   }
-}
-
-/**
- * 1 製品分の撤去が触りうるパスを、このリポジトリの置き場で並べる。
- *
- * @param domain - 撤去する製品の宣言
- * @returns リポジトリ相対のパス
- */
-function touchedByRemoval(domain: ScannerDomain): readonly string[] {
-  return touchedPaths(domain, {
-    pinLock: ACTIONS_PIN_LOCK_FILE,
-    egress: EGRESS_DECLARATION_FILE,
-    workflows: WORKFLOWS_DIR,
-  });
 }
 
 /**
@@ -238,11 +228,7 @@ function touchedByRemoval(domain: ScannerDomain): readonly string[] {
  * @throws 未コミットの変更、元へ戻せないファイル、読めない文書のどれかがあるとき
  */
 function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): void {
-  const touched = [...new Set(domains.flatMap(touchedByRemoval))];
-  const rewritten = [
-    ...touched.filter((target) => target !== WORKFLOWS_DIR),
-    ...listWorkflowFiles(ROOT_DIR),
-  ];
+  const rewritable = rewritablePaths(domains, SHARED_PATHS, listWorkflowFiles(ROOT_DIR));
   const reasons = blockers({
     changes: dryRun ? "" : git("status", "--porcelain", "--untracked-files=all"),
     ignored: git(
@@ -252,14 +238,18 @@ function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): vo
       "--ignored",
       "--exclude-standard",
       "--",
-      ...rewritten,
+      ...rewritable,
     )
       .split("\0")
       .filter((file) => file !== ""),
-    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...touched)),
-    unreadable: [...new Set(domains.flatMap(declaredFiles))].filter(
-      (file) => !isReadableText(file),
-    ),
+    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...rewritable)),
+    unreadable: [
+      ...new Set([
+        ACTIONS_PIN_LOCK_FILE,
+        EGRESS_DECLARATION_FILE,
+        ...domains.flatMap(declaredFiles),
+      ]),
+    ].filter((file) => !isRewritableText(file)),
   });
 
   if (reasons.length > 0) throw new Error(reasons.join("\n"));
@@ -312,7 +302,7 @@ function run(dryRun: boolean): void {
   }
 
   for (const domain of remaining) {
-    commitOrRestore(ROOT_DIR, touchedByRemoval(domain), domain.commitSubject, () =>
+    commitOrRestore(ROOT_DIR, touchedPaths(domain, SHARED_PATHS), domain.commitSubject, () =>
       removeDomain(domain, false),
     );
   }

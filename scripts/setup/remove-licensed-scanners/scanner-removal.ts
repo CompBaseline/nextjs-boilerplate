@@ -219,6 +219,30 @@ export function touchedPaths(domain: ScannerDomain, shared: SharedPaths): readon
 }
 
 /**
+ * 撤去が消すか書き換えうるものを、重複なく並べる。workflow は、走査が見る定義だけにする。
+ *
+ * @remarks
+ * {@link touchedPaths} と違い、workflow のディレクトリを含めません。中の控えなど、触らないファイルを
+ * 理由に止めないためです。
+ *
+ * @param domains - 撤去する製品の宣言
+ * @param shared - 製品の宣言の外にあるファイルの置き場
+ * @param workflowFiles - workflow の定義のパス
+ * @returns リポジトリ相対のパス
+ */
+export function rewritablePaths(
+  domains: readonly ScannerDomain[],
+  shared: SharedPaths,
+  workflowFiles: readonly string[],
+): readonly string[] {
+  const touched = domains.flatMap((domain) => touchedPaths(domain, shared));
+
+  return [
+    ...new Set([...touched.filter((target) => target !== shared.workflows), ...workflowFiles]),
+  ];
+}
+
+/**
  * 目印の無い製品について、撤去されずに残っている宣言を並べる。
  *
  * @remarks
@@ -303,7 +327,7 @@ export function hiddenChanges(listing: string): readonly string[] {
  * @param state.changes - `git status --porcelain` の出力
  * @param state.ignored - 消すか書き換える場所に在る、git が無視しているファイル
  * @param state.hidden - 消すか書き換えるファイルのうち、手元の変更を git に見せない設定のもの
- * @param state.unreadable - 宣言した文書のうち、読めないもの
+ * @param state.unreadable - 書き換えるファイルのうち、無いか、読めないか、シンボリックリンクのもの
  * @returns 止める理由。無ければ空
  */
 export function blockers(state: {
@@ -330,7 +354,9 @@ export function blockers(state: {
     );
   }
   if (state.unreadable.length > 0) {
-    reasons.push(`書き換える文書が無いか、読めません: ${state.unreadable.join(" / ")}`);
+    reasons.push(
+      `書き換えるファイルが無いか、読めないか、シンボリックリンクです: ${state.unreadable.join(" / ")}`,
+    );
   }
 
   return reasons;

@@ -4,6 +4,16 @@ import { execFileSync } from "node:child_process";
 import { errorMessage } from "../../lib/error-message.js";
 
 /**
+ * シェルへ 1 つの引数として渡せる形に引用する。
+ *
+ * @param value - 引用する値
+ * @returns 単一引用符で囲んだ値
+ */
+function quote(value: string): string {
+  return `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/**
  * 書き換えて commit する。どこで失敗しても、対象のパスを書き換える前へ戻してから投げる。
  *
  * @remarks
@@ -38,7 +48,7 @@ export function commitOrRestore(
         [
           errorMessage(error),
           `書き換えを元へ戻せませんでした: ${errorMessage(restoreError)}`,
-          `原因を除いてから、次で戻せます: git -C '${root}' restore --staged --worktree -- ${tracked.join(" ")}`,
+          `原因を除いてから、次で戻せます: git -C ${quote(root)} restore --staged --worktree -- ${tracked.map(quote).join(" ")}`,
         ].join("\n"),
         { cause: error },
       );
