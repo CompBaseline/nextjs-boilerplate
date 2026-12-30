@@ -65,16 +65,28 @@ export type DevSessionFormProps = {
   defaultIssuer: string;
 };
 
+/** 画面が値を持つ項目の名前。送信の項目の名前と同じ綴り。 */
+type ValueField = "subject" | "role" | "expiresInSeconds" | "issuerUrl" | "accessToken";
+
 /** 既定の subject。実在の利用者を指さない値にしておく。 */
 const DEFAULT_SUBJECT = "dev-user";
 
 /** 既定の失効までの秒数。 */
-const DEFAULT_EXPIRES_IN_SECONDS = 3600;
+const DEFAULT_EXPIRES_IN_SECONDS = "3600";
 
 const ROLE_LABEL: Readonly<Record<SessionRole, string>> = {
   [SESSION_ROLE.user]: "一般利用者",
   [SESSION_ROLE.admin]: "管理者",
 };
+
+// sample:begin
+/** 登録状態の選択肢。 */
+const REGISTRATION_OPTIONS = [
+  { value: "", label: "登録済み" },
+  { value: "eligible", label: "未登録" },
+  { value: "unavailable", label: "利用不可" },
+] as const;
+// sample:end
 
 const SUBJECT_DESCRIPTION = "この値がそのまま session の利用者 ID になります。";
 const EXPIRES_DESCRIPTION = "短くすると、失効したあとの見え方をその場で確かめられます。";
@@ -135,6 +147,9 @@ function IssueSubmit() {
  * 「API 接続モード」が入っているときはトークンを取りに行き、貼る欄の代わりに接続先を出します。
  * 両方を同時に出さないでください（[画面要件](../../../../../docs/spec/route/dev/session/page.screen.md)）。
  *
+ * 打った値は画面が持ちます。送信が終わると form は最初の値へ戻るので、持たないと、弾かれた理由が
+ * 既定値の隣に出ます。
+ *
  * 認可の往復の途中は素の form 送信になり、送信中の表示と項目ごとの理由は出ません
  * （[機能要件](../../../../../docs/spec/route/dev/session/page.function.md)）。
  */
@@ -155,21 +170,40 @@ export function DevSessionForm({
   const issueTokenId = useId();
   const issuerId = useId();
   const [issuesToken, setIssuesToken] = useState(connectsLiveApi);
+  const [values, setValues] = useState<Record<ValueField, string>>({
+    subject: DEFAULT_SUBJECT,
+    role: SESSION_ROLE.user,
+    expiresInSeconds: DEFAULT_EXPIRES_IN_SECONDS,
+    issuerUrl: defaultIssuer,
+    accessToken: "",
+  });
   const errors = state.status === "error" ? state.fieldErrors : undefined;
   const feedback = toFeedback(state, authorization);
   // sample:replace-begin
+  const [registration, setRegistration] = useState("");
+  /**
+   * 選ばれた登録状態を覚える。
+   *
+   * @param event - 登録状態の radio の change event。
+   */
+  const changeRegistration = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setRegistration(event.currentTarget.value);
+  }, []);
   const registrationOptions = connectsLiveApi ? null : (
     <RadioGroupNative>
       <legend className="mb-3 font-emphasis text-sm">登録状態</legend>
-      <label>
-        <input type="radio" name="registration" value="" defaultChecked /> 登録済み
-      </label>
-      <label>
-        <input type="radio" name="registration" value="eligible" /> 未登録
-      </label>
-      <label>
-        <input type="radio" name="registration" value="unavailable" /> 利用不可
-      </label>
+      {REGISTRATION_OPTIONS.map(({ value, label }) => (
+        <div className="flex items-center gap-2" key={value}>
+          <RadioGroupNativeItem
+            checked={registration === value}
+            id={`${subjectId}-registration-${value}`}
+            name="registration"
+            onChange={changeRegistration}
+            value={value}
+          />
+          <Label htmlFor={`${subjectId}-registration-${value}`}>{label}</Label>
+        </div>
+      ))}
     </RadioGroupNative>
   );
   // sample:replace-with
@@ -182,6 +216,16 @@ export function DevSessionForm({
    */
   const toggleIssuesToken = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     setIssuesToken(event.currentTarget.checked);
+  }, []);
+  /**
+   * 打たれた値を、その欄の名前で覚える。
+   *
+   * @param event - 入力欄か役割の radio の change event。
+   */
+  const changeValue = useCallback((event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const { name, value } = event.currentTarget;
+
+    setValues((current) => ({ ...current, [name]: value }));
   }, []);
 
   return (
@@ -202,7 +246,9 @@ export function DevSessionForm({
         message={errors?.subject?.[0]}
         required
       >
-        {(control) => <Input {...control} defaultValue={DEFAULT_SUBJECT} name="subject" />}
+        {(control) => (
+          <Input {...control} name="subject" onChange={changeValue} value={values.subject} />
+        )}
       </FormField>
 
       <RadioGroupNative>
@@ -210,9 +256,10 @@ export function DevSessionForm({
         {Object.values(SESSION_ROLE).map((role) => (
           <div className="flex items-center gap-2" key={role}>
             <RadioGroupNativeItem
-              defaultChecked={role === SESSION_ROLE.user}
+              checked={values.role === role}
               id={`${subjectId}-${role}`}
               name="role"
+              onChange={changeValue}
               value={role}
             />
             <Label htmlFor={`${subjectId}-${role}`}>{ROLE_LABEL[role]}</Label>
@@ -232,9 +279,10 @@ export function DevSessionForm({
         {(control) => (
           <Input
             {...control}
-            defaultValue={DEFAULT_EXPIRES_IN_SECONDS}
             inputMode="numeric"
             name="expiresInSeconds"
+            onChange={changeValue}
+            value={values.expiresInSeconds}
           />
         )}
       </FormField>
@@ -268,9 +316,10 @@ export function DevSessionForm({
             <Input
               {...control}
               className="font-mono text-xs"
-              defaultValue={defaultIssuer}
               inputMode="url"
               name="issuerUrl"
+              onChange={changeValue}
+              value={values.issuerUrl}
             />
           )}
         </FormField>
@@ -285,7 +334,14 @@ export function DevSessionForm({
           required={false}
         >
           {(control) => (
-            <Textarea {...control} className="font-mono text-xs" name="accessToken" rows={4} />
+            <Textarea
+              {...control}
+              className="font-mono text-xs"
+              name="accessToken"
+              onChange={changeValue}
+              rows={4}
+              value={values.accessToken}
+            />
           )}
         </FormField>
       )}

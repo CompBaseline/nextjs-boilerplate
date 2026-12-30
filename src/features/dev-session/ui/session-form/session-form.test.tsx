@@ -270,6 +270,96 @@ describe("DevSessionForm", () => {
     expect(screen.getByLabelText("Access Token（任意）")).toHaveAttribute("aria-invalid", "false");
   });
 
+  it("弾かれた後も、打った値と選んだ役割を残し、次の送信に載せる", async () => {
+    const user = userEvent.setup();
+    const sent: FormData[] = [];
+    const failingIssue: IssueDevSessionAction = async (_state, formData) => {
+      sent.push(formData);
+
+      return failedActionState({
+        fieldErrors: { expiresInSeconds: ["秒数は 86400 以下で指定してください。"] },
+      });
+    };
+
+    render(
+      <DevSessionForm
+        action={failingIssue}
+        authorization={null}
+        connectsLiveApi={false}
+        defaultIssuer="https://idp.example.test"
+        returnUrl="/"
+      />,
+    );
+    await user.clear(screen.getByLabelText("誰として入るか"));
+    await user.type(screen.getByLabelText("誰として入るか"), "alice-0001");
+    await user.click(screen.getByRole("radio", { name: "管理者" }));
+    await user.clear(screen.getByLabelText("失効までの秒数"));
+    await user.type(screen.getByLabelText("失効までの秒数"), "90000");
+    await user.type(screen.getByLabelText("Access Token（任意）"), "pasted-token");
+    await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+
+    expect(await screen.findByText("秒数は 86400 以下で指定してください。")).toBeVisible();
+    expect(screen.getByLabelText("誰として入るか")).toHaveValue("alice-0001");
+    expect(screen.getByRole("radio", { name: "管理者" })).toBeChecked();
+    expect(screen.getByLabelText("失効までの秒数")).toHaveValue("90000");
+    expect(screen.getByLabelText("Access Token（任意）")).toHaveValue("pasted-token");
+
+    await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(Object.fromEntries(sent[1] ?? [])).toMatchObject({
+      subject: "alice-0001",
+      role: "admin",
+      expiresInSeconds: "90000",
+      accessToken: "pasted-token",
+    });
+  });
+
+  it("弾かれた後も、書き換えた接続先を残す", async () => {
+    const user = userEvent.setup();
+    const failingIssue: IssueDevSessionAction = async () =>
+      failedActionState({ formError: "接続先からトークンを取れませんでした。" });
+
+    render(
+      <DevSessionForm
+        action={failingIssue}
+        authorization={null}
+        connectsLiveApi
+        defaultIssuer="https://idp.example.test"
+        returnUrl="/"
+      />,
+    );
+    await user.clear(screen.getByLabelText("IdP の接続先"));
+    await user.type(screen.getByLabelText("IdP の接続先"), "https://other.example.test");
+    await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+
+    expect(await screen.findByText("接続先からトークンを取れませんでした。")).toBeVisible();
+    expect(screen.getByLabelText("IdP の接続先")).toHaveValue("https://other.example.test");
+  });
+
+  // sample:begin
+  it("弾かれた後も、選んだ登録状態を残す", async () => {
+    const user = userEvent.setup();
+    const failingIssue: IssueDevSessionAction = async () =>
+      failedActionState({ formError: "指定を確認してください。" });
+
+    render(
+      <DevSessionForm
+        action={failingIssue}
+        authorization={null}
+        connectsLiveApi={false}
+        defaultIssuer="https://idp.example.test"
+        returnUrl="/"
+      />,
+    );
+    await user.click(screen.getByRole("radio", { name: "未登録" }));
+    await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+
+    expect(await screen.findByText("指定を確認してください。")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "未登録" })).toBeChecked();
+  });
+  // sample:end
+
   it("項目に紐づかない理由は、操作の隣に出す", async () => {
     const user = userEvent.setup();
     const failingIssue: IssueDevSessionAction = async () =>
