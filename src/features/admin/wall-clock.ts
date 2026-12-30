@@ -1,6 +1,5 @@
-/** 瞬間の文字列の形。時差は省けない。4 桁に収まらない年は、`toISOString` と同じく符号と 6 桁で書く。 */
-const INSTANT_PATTERN =
-  /^((?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** 瞬間の文字列の形。API の契約と同じく、時差は省けず、年は 4 桁に限る。 */
+const INSTANT_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /**
  * `datetime-local` の壁時計の値を、入力した人の時間帯で瞬間の文字列へ確定させる。
@@ -52,13 +51,12 @@ export function instantOf(text: string): Date | null {
   }
 
   const instant = new Date(text);
-  const onCalendar = new Date(`${written}Z`);
 
-  if (Number.isNaN(instant.getTime()) || Number.isNaN(onCalendar.getTime())) {
+  if (Number.isNaN(instant.getTime())) {
     return null;
   }
 
-  return onCalendar.toISOString().startsWith(written) ? instant : null;
+  return new Date(`${written}Z`).toISOString().startsWith(written) ? instant : null;
 }
 
 /**
