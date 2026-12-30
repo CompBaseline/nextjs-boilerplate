@@ -231,6 +231,7 @@ test("キャンペーンの定義: 送信中に離れた後に届いた失敗も
   await backend.plan({ refuse: 503 });
   await defineAndLeave(page);
   const before = await backend.report();
+  expect(before.sent.length).toBeGreaterThan(0);
   await travel(page, 1, CAMPAIGN_NEW_PATH);
 
   await expect(failure(page)).toBeVisible();

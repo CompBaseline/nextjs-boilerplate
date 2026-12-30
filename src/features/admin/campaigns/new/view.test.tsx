@@ -947,6 +947,10 @@ describe("AdminCampaignCreateView", () => {
     act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
+
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+
+    expect(router.replace).toHaveBeenCalledOnce();
   });
 
   // ----- 画面を開いた人が替わったとき -----
@@ -960,6 +964,27 @@ describe("AdminCampaignCreateView", () => {
     expect(codeField()).not.toBe(before);
     expect(codeField()).toHaveValue("");
     expect(guard.when).toBe(false);
+  });
+
+  it("見えている間に中身を手放したら、一覧へ移さず、空の欄から始める", async () => {
+    const { action, answer } = holding();
+    const pageOf = (pair: string) => (
+      <HeldPortsFixture pair={pair}>{screenOf(action)}</HeldPortsFixture>
+    );
+    const { rerender } = render(pageOf("pair"));
+
+    await fillAndSend();
+    window.history.replaceState(null, "", "/admin/users");
+    await answer(SAVED);
+    await waitFor(() => expect(guard.when).toBe(false));
+    rerender(pageOf("next-pair"));
+    await waitFor(() => expect(codeField()).toHaveValue(""));
+    window.history.replaceState(null, "", ADMIN_CAMPAIGN_NEW_PATH);
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(codeField()).toBeEnabled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   // ----- 確認を開いたまま離れて戻ったとき -----
@@ -988,14 +1013,15 @@ describe("AdminCampaignCreateView", () => {
     expect([...sent(action, 1).entries()]).toEqual([...sent(action, 0).entries()]);
   });
 
-  it("答えが届く前に戻り、その後に定義できたら、一覧へ移す", async () => {
+  it("答えが届く前に戻り、確認を閉じた後に定義できても、一覧へ移す", async () => {
     const { action, answer } = holding();
     const { comeBack, leave } = renderVisitable(action);
 
     await fillAndSend();
     leave();
     comeBack();
-    await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
     expect(router.replace).not.toHaveBeenCalled();
     await answer(SAVED);
 

@@ -140,12 +140,17 @@ function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCrea
   }
 
   const isSavedAway = dialog.hasReturned && earlierCompletions > 0;
-  if (!isSaved && (state.status === "success" || isSavedAway)) setIsSaved(true);
+  const isGivenUp = isRefilled && restored === null && !held.isAway;
+  if (isSaved && isGivenUp) setIsSaved(false);
+  else if (!isSaved && (state.status === "success" || isSavedAway)) setIsSaved(true);
 
   useUnsavedChanges(values.dirty && !isSaved);
 
   useEffect(() => {
-    if (!isSaved) return;
+    if (!isSaved) {
+      hasMovedRef.current = false;
+      return;
+    }
 
     /** 一覧へ 1 回だけ移す。戻るや進むでほかの画面へ向かっていれば、またこの画面が見えるまで移さない。 */
     const moveToList = () => {

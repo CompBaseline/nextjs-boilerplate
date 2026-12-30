@@ -24,12 +24,15 @@ export type HeldConfirmationOptions = {
   readonly refill: "emptied" | "restored" | null;
 };
 
+/** 確認を開いたまま画面を離れたか、そこから戻ったか。 */
+type Place = "here" | "leaving" | "away" | "back";
+
 /** 確認の開閉と、画面へ戻ってきたか。 */
 export type HeldConfirmation = Pick<
   SubmissionConfirmation,
   "isOpen" | "isResultDismissed" | "dismissResult" | "open" | "close" | "markSent"
 > & {
-  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えたか。次に確認を開くか閉じるまで真のまま。 */
+  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えたか。また離れるか、欄が空になるまで真のまま。 */
   readonly hasReturned: boolean;
 };
 
@@ -48,7 +51,7 @@ export function useHeldConfirmation({
   result,
   refill,
 }: HeldConfirmationOptions): HeldConfirmation {
-  const [place, setPlace] = useState<"here" | "leaving" | "away" | "back">("here");
+  const [place, setPlace] = useState<Place>("here");
   const isUnsure = held.isChecking || held.isUnverifiable;
   const isEmptied = refill === "emptied";
   const isReturning = place === "away" && !held.isAway && !isUnsure;
@@ -84,15 +87,25 @@ export function useHeldConfirmation({
     ...confirmation,
     hasReturned: isReturning || place === "back",
     open: useCallback(() => {
-      setPlace("here");
+      setPlace(stayedAt);
       open();
     }, [open]),
     close: useCallback(
       (isForced = false) => {
-        setPlace(isForced ? "leaving" : "here");
+        setPlace(isForced ? "leaving" : stayedAt);
         close(isForced);
       },
       [close],
     ),
   };
+}
+
+/**
+ * 離れずに確認を開くか閉じた後の居場所を答える。戻ってきた画面は、戻ったと覚えたままにする。
+ *
+ * @param place - いまの居場所
+ * @returns 次の居場所
+ */
+function stayedAt(place: Place): Place {
+  return place === "back" ? place : "here";
 }

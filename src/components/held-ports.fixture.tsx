@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 
 import { readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import type { HeldContent } from "@/model/held-submission/held-value";
@@ -59,6 +59,9 @@ export function heldKeyOf(person: string, operation: string, target: string | nu
   return target === null ? key : `${key}:${target.slice(-22)}`;
 }
 
+/** 見本のログインに付く、印の組。 */
+const FIXTURE_PAIR = "pair";
+
 /** 前の送信の見本。`opening` は、開ける頼みへの答え。`never` は、答えないこと。 */
 export type HeldFixture = {
   readonly heldKey: string;
@@ -81,13 +84,14 @@ export function openedHeld(content: HeldContent): HeldOpening {
  * @param earlier - 前の送信の見本
  * @param isStorageFull - 保存に失敗させるなら true
  * @param withheldOpenings - 見本の画面から預けた送信を、初めの何回だけ開けないことにするか
- * @returns 見本の口
+ * @returns 見本の口と、印の組を替える関数
  */
 function createFixturePorts(
   earlier: HeldFixture | undefined,
   isStorageFull: boolean,
   withheldOpenings: number,
-): HeldPorts {
+): { readonly ports: HeldPorts; readonly turnPair: (pair: string) => void } {
+  let currentPair = FIXTURE_PAIR;
   let refusals = withheldOpenings;
   let earlierSeal: string | null = null;
   const items = new Map<string, string>();
@@ -98,8 +102,8 @@ function createFixturePorts(
     items.set(heldKey, JSON.stringify(createHeldValue(0, earlierSeal)));
   }
 
-  return {
-    readPair: () => "pair",
+  const ports: HeldPorts = {
+    readPair: () => currentPair,
     readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
     writeItem: (key, value) => {
       if (isStorageFull) return false;
@@ -132,6 +136,13 @@ function createFixturePorts(
       );
     },
   };
+
+  return {
+    ports,
+    turnPair: (pair) => {
+      currentPair = pair;
+    },
+  };
 }
 
 /**
@@ -146,17 +157,23 @@ export function HeldPortsFixture({
   earlier,
   isStorageFull = false,
   withheldOpenings = 0,
+  pair = FIXTURE_PAIR,
   children,
 }: {
   readonly earlier?: HeldFixture;
   readonly isStorageFull?: boolean;
   readonly withheldOpenings?: number;
+  readonly pair?: string;
   readonly children: ReactNode;
 }) {
-  const [ports] = useState(() => createFixturePorts(earlier, isStorageFull, withheldOpenings));
+  const [{ ports, turnPair }] = useState(() =>
+    createFixturePorts(earlier, isStorageFull, withheldOpenings),
+  );
+
+  useLayoutEffect(() => turnPair(pair), [pair, turnPair]);
 
   return (
-    <HeldPortsProvider pair="pair" ports={ports} subscribeSwept={neverSwept}>
+    <HeldPortsProvider pair={pair} ports={ports} subscribeSwept={neverSwept}>
       {children}
     </HeldPortsProvider>
   );
