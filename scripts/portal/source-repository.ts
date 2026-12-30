@@ -1,13 +1,6 @@
 /** ポータルに無いファイルを開く先のリポジトリ。`ref` は枝、タグ、commit のどれか。 */
 export type SourceRepository = { url: string; ref: string };
 
-/** GitHub Actions が渡す環境変数のうち、使うもの。 */
-type Environment = {
-  GITHUB_SERVER_URL?: string | undefined;
-  GITHUB_REPOSITORY?: string | undefined;
-  GITHUB_SHA?: string | undefined;
-};
-
 /**
  * 元のファイルを開く先のリポジトリを決める。
  *
@@ -20,7 +13,7 @@ type Environment = {
  * @returns 開く先。決まらなければ `undefined`
  */
 export function sourceRepositoryOf(
-  { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: slug, GITHUB_SHA: sha }: Environment,
+  { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: slug, GITHUB_SHA: sha }: NodeJS.Dict<string>,
   readOriginSlug: () => string | null,
 ): SourceRepository | undefined {
   if (server && slug && sha) {

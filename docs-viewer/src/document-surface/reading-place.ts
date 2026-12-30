@@ -56,7 +56,7 @@ export function goToHeading(surface: HTMLElement | null, fragment: string): void
     ) ?? []),
   ];
   const heading = headings.find((candidate) =>
-    String(candidate.dataset.anchors).split(" ").includes(fragment.toLowerCase()),
+    String(candidate.dataset["anchors"]).split(" ").includes(fragment.toLowerCase()),
   );
 
   heading?.focus({ preventScroll: true });

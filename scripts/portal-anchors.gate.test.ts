@@ -17,8 +17,8 @@ const TIMEOUT_MS = 300_000;
 
 function anchorsIn(node: Nodes): string[] {
   const own =
-    node.type === "element" && node.properties.dataAnchors !== undefined
-      ? String(node.properties.dataAnchors).split(" ")
+    node.type === "element" && node.properties["dataAnchors"] !== undefined
+      ? String(node.properties["dataAnchors"]).split(" ")
       : [];
 
   return "children" in node ? [...own, ...node.children.flatMap(anchorsIn)] : own;

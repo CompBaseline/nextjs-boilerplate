@@ -146,7 +146,7 @@ describe("SanitizedDocument", () => {
     expect(
       collectElements(root)
         .filter((element) => /^h\d$/.test(element.tagName))
-        .map((element) => element.properties.dataAnchors),
+        .map((element) => element.properties["dataAnchors"]),
     ).toEqual(["残る", "外内", "内"]);
   });
 
