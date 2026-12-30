@@ -177,6 +177,12 @@ describe("parseMeasurements", () => {
     expect(parseMeasurements(JSON.stringify(written), 1)).toEqual(written);
   });
 
+  it("2 台目の結果は、2 台目のものとして受け取る", () => {
+    const written = [floorOf(40, { shard: 2 })];
+
+    expect(parseMeasurements(JSON.stringify(written), 2)).toEqual(written);
+  });
+
   // ----- 異常系 -----
   it.each(["lcpMs", "clsScore", "tbtMs"] as const)(
     "%s が欠けていれば、その名前を指して落ちる",

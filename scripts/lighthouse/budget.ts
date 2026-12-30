@@ -54,7 +54,7 @@ export type Budget = z.infer<typeof lighthouseSchema>;
  * ブラウザーが実際に描いた時刻と、最大の描画の対象。
  *
  * @remarks
- * 遅い回線と端末を見積もる前の値です。予算とは比べません。
+ * 計測の中でブラウザーが記録した時刻です。予算とは比べません。
  */
 export type ObservedPaint = {
   /** 最初の描画の時刻 (ms)。 */
@@ -171,7 +171,7 @@ export function limitsFor(budget: Budget, name: string): MetricValues {
 }
 
 /**
- * その台で測った床の TBT を引く。
+ * その台で測った床の TBT を取り出す。
  *
  * @param measurements - その実行の全計測。
  * @param shard - 何台目か。割らなかった実行では `undefined`。
