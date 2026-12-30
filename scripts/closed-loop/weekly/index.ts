@@ -712,6 +712,25 @@ function publishDrafts(slug: string): void {
 }
 
 /**
+ * PR のマージ待ち時間を所見に添え、同じ PR の取得結果を集計中に再利用する。
+ * @param slug - origin のリポジトリ
+ * @param issue - 集計期間内の所見
+ * @param mergeTimes - PR 番号ごとの取得結果。測れなかった結果も保持する
+ * @returns 待ち時間を測れた場合は待ち時間付きの所見
+ */
+function withMeasuredMergeWait(
+  slug: string,
+  issue: FeedbackIssue,
+  mergeTimes: Map<number, number | undefined>,
+): FeedbackIssue {
+  const pr = issue.observation.pr;
+  if (pr === undefined || !Number.isSafeInteger(pr) || pr <= 0) return issue;
+  if (!mergeTimes.has(pr)) mergeTimes.set(pr, measureMergeWait(slug, pr));
+  const mergeWait = mergeTimes.get(pr);
+  return mergeWait === undefined ? issue : { ...issue, mergeWait };
+}
+
+/**
  * 遡及評価に使う所見と、表示期間内の所見を集める。
  * @param slug - origin のリポジトリ
  * @param raw - 取得を完了した所見の履歴
@@ -741,27 +760,21 @@ function collectFeedback(
     }
 
     const createdAt = toEpochSec(item.createdAt);
+    const resolvedAt = toEpochSec(item.closedAt);
     const issue: FeedbackIssue = {
       number: item.number,
       labels: item.labels.nodes.map((label) => label.name),
       observation,
       sections: parseIssueSections(item.body),
       ...(createdAt === undefined ? {} : { createdAt }),
-      ...(toEpochSec(item.closedAt) === undefined ? {} : { resolvedAt: toEpochSec(item.closedAt) }),
+      ...(resolvedAt === undefined ? {} : { resolvedAt }),
       completed: item.stateReason === "COMPLETED",
     };
 
     all.push(issue);
 
     if (createdAt !== undefined && withinPeriod(createdAt, period)) {
-      const pr = observation.pr;
-      if (pr !== undefined && Number.isSafeInteger(pr) && pr > 0) {
-        if (!mergeTimes.has(pr)) mergeTimes.set(pr, measureMergeWait(slug, pr));
-        const mergeWait = mergeTimes.get(pr);
-        inPeriod.push(mergeWait === undefined ? issue : { ...issue, mergeWait });
-      } else {
-        inPeriod.push(issue);
-      }
+      inPeriod.push(withMeasuredMergeWait(slug, issue, mergeTimes));
     }
   }
 
