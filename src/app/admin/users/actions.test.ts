@@ -555,8 +555,9 @@ describe("sendIssueAction", () => {
       status: "failed",
       state: { formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message },
       settled: true,
-      view: { state: "none" },
+      view: null,
     });
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "none" } });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
 
@@ -580,9 +581,24 @@ describe("sendIssueAction", () => {
     expect(replied).toMatchObject({
       status: "failed",
       state: { kind: ErrorKind.PERMISSION_DENIED },
-      view: { state: "sent" },
+      view: null,
     });
     expect(replied).not.toHaveProperty("settled");
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "sent" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("記録した後に管理者でなくなり、記録も無くなっていれば、理由だけを返して止める", async () => {
+    const beforeSend = () => {
+      verifySession.mockResolvedValue(USER_SESSION);
+      forgetRecords();
+    };
+
+    expect(await reply(issueForm(), beforeSend)).toEqual({
+      status: "stopped",
+      stop: "record-missing",
+      view: null,
+    });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
 

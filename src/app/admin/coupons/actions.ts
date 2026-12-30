@@ -14,6 +14,7 @@ import {
   toReserveReply,
   toSendReply,
   UNREADABLE,
+  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -99,11 +100,14 @@ export async function sendBulkIssueAction(
   ticket: SubmissionTicket,
 ): Promise<SendReply<BulkIssueState>> {
   const recorded = readTicket(ticket);
+  const stopped = recorded === null ? null : await stopFor(recorded.person, ADMIN_BULK_ISSUE_PATH);
+  if (stopped !== null) return stopped;
+
+  const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<BulkIssueState>(COUPON_BULK_ISSUE, recorded, {
     run: async (send, content) => {
-      const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
       if (refusal !== null) return refusal;
 
       const draft = parseBulkIssueContent(content);
@@ -126,7 +130,9 @@ export async function sendBulkIssueAction(
     },
   });
 
-  return toSendReply(result, BULK_ISSUE_CONFLICT, ADMIN_BULK_ISSUE_PATH);
+  const reply = toSendReply(result, BULK_ISSUE_CONFLICT, ADMIN_BULK_ISSUE_PATH);
+
+  return refusal === null ? reply : withoutView(reply);
 }
 
 /**

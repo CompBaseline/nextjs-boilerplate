@@ -164,6 +164,20 @@ export function toSendReply<T, TField extends string>(
 }
 
 /**
+ * 送信への返事から、記録の状態を外す。
+ *
+ * @remarks
+ * 操作の役割を失った人へ返すときに使う。記録の内容と名前を、画面へ渡さない。
+ *
+ * @typeParam TState - 操作の結果の型
+ * @param reply - 送信への返事
+ * @returns 状態を null にした返事。成立した返事は状態を持たないので、そのまま
+ */
+export function withoutView<TState>(reply: SendReply<TState>): SendReply<TState> {
+  return reply.status === "completed" ? reply : { ...reply, view: null };
+}
+
+/**
  * 画面が見せていた操作を終わらせる。
  *
  * @param operation - 操作

@@ -19,6 +19,7 @@ import {
   toReserveReply,
   toSendReply,
   UNREADABLE,
+  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -245,11 +246,14 @@ export async function sendIssueAction(
 ): Promise<SendReply<IssueCouponState>> {
   const screenPath = issuePathOf(pageId);
   const recorded = readTicket(ticket);
+  const stopped = recorded === null ? null : await stopFor(recorded.person, screenPath);
+  if (stopped !== null) return stopped;
+
+  const refusal = await refusalOf(screenPath);
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
     run: async (send, content) => {
-      const refusal = await refusalOf(screenPath);
       if (refusal !== null) return refusal;
 
       const issue = parseIssueContent(content);
@@ -274,7 +278,9 @@ export async function sendIssueAction(
     },
   });
 
-  return toSendReply(result, ISSUE_CONFLICT, screenPath);
+  const reply = toSendReply(result, ISSUE_CONFLICT, screenPath);
+
+  return refusal === null ? reply : withoutView(reply);
 }
 
 /**
