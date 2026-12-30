@@ -27,8 +27,15 @@ function Probe() {
   const selectNow = useCallback(() => {
     commit({ ...draft, [FILTER_KEY.CATEGORY]: ["20"] });
   }, [commit, draft]);
+  const typeKeyword = useCallback(() => {
+    change({ ...draft, [FILTER_KEY.KEYWORD]: "傘" });
+  }, [change, draft]);
   const sortNow = useCallback(() => {
     amend((current) => ({ ...current, [FILTER_KEY.SORT]: "publishedAt" }));
+  }, [amend]);
+
+  const removeEverything = useCallback(() => {
+    amend(() => ({}));
   }, [amend]);
 
   return (
@@ -42,8 +49,14 @@ function Probe() {
       <button onClick={selectNow} type="button">
         分類を選んで反映
       </button>
+      <button onClick={typeKeyword} type="button">
+        検索語を打つ
+      </button>
       <button onClick={sortNow} type="button">
         並び替える
+      </button>
+      <button onClick={removeEverything} type="button">
+        すべて解除
       </button>
       <button onClick={clear} type="button">
         外す
@@ -243,6 +256,128 @@ describe("ProductFilterDraftProvider", () => {
     );
 
     expect(shownDraft()).toEqual({ [FILTER_KEY.KEYWORD]: "靴" });
+  });
+
+  it("反映した条件が届いても、待つあいだに変えた条件を下書きに残す", async () => {
+    holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "分類を選ぶ" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.CATEGORY]: ["20"] }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: ["10"] });
+  });
+
+  it("並びだけを反映して届くと、反映した後の入力だけを下書きに残す", async () => {
+    holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選ぶ" }));
+    await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
+    await userEvent.click(screen.getByRole("button", { name: "検索語を打つ" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.SORT]: "publishedAt" }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({
+      [FILTER_KEY.KEYWORD]: "傘",
+      [FILTER_KEY.SORT]: "publishedAt",
+    });
+  });
+
+  it("反映した後に外した条件は、届いても外れたままにする", async () => {
+    holdResponse();
+    const { rerender } = renderProbe({ [FILTER_KEY.KEYWORD]: "鞄" });
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "外す" }));
+    rerender(
+      <ProductFilterDraftProvider
+        selection={{ [FILTER_KEY.KEYWORD]: "鞄", [FILTER_KEY.CATEGORY]: ["20"] }}
+      >
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.KEYWORD]: "鞄", [FILTER_KEY.CATEGORY]: "" });
+  });
+
+  it("待つあいだにすべて解除したら、先の条件が届いても戻さない", async () => {
+    holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "すべて解除" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.CATEGORY]: ["20"] }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: "" });
+  });
+
+  it("続けて反映した条件が順に届いても、最後に組み立てた条件を下書きに残す", async () => {
+    holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await userEvent.click(screen.getByRole("button", { name: "並び替える" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.CATEGORY]: ["20"] }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "分類を選ぶ" }));
+    rerender(
+      <ProductFilterDraftProvider
+        selection={{ [FILTER_KEY.CATEGORY]: ["20"], [FILTER_KEY.SORT]: "publishedAt" }}
+      >
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({
+      [FILTER_KEY.CATEGORY]: ["10"],
+      [FILTER_KEY.SORT]: "publishedAt",
+    });
+  });
+
+  it("反映を待つあいだに別の条件へ移ったら、下書きを捨ててそちらへ揃える", async () => {
+    holdResponse();
+    const { rerender } = renderProbe({ [FILTER_KEY.KEYWORD]: "鞄" });
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.KEYWORD]: "靴" }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.KEYWORD]: "靴" });
+  });
+
+  it("届かないまま待ち終わった条件へ後から移ったら、下書きを捨ててそちらへ揃える", async () => {
+    const respond = holdResponse();
+    const { rerender } = renderProbe();
+
+    await userEvent.click(screen.getByRole("button", { name: "分類を選んで反映" }));
+    await act(async () => respond());
+    await userEvent.click(screen.getByRole("button", { name: "分類を選ぶ" }));
+    rerender(
+      <ProductFilterDraftProvider selection={{ [FILTER_KEY.CATEGORY]: ["20"] }}>
+        <Probe />
+      </ProductFilterDraftProvider>,
+    );
+
+    expect(shownDraft()).toEqual({ [FILTER_KEY.CATEGORY]: ["20"] });
   });
 });
 
