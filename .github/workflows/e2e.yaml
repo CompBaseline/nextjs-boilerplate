@@ -152,6 +152,7 @@ jobs:
           status=success
           : > /tmp/e2e-full.log
           : > /tmp/e2e-failed.log
+          failed=()
 
           # Each stage keeps its own log and its own JSON report, and only the failing ones
           # are reported. The report is what the body reads: Playwright already separated the
@@ -174,10 +175,7 @@ jobs:
             if [ "${code}" -ne 0 ]; then
               status=failure
               tail -n 200 "/tmp/e2e-${name}.log" > "/tmp/e2e-${name}.tail"
-              printf '## %s\n\n' "${name}" >> /tmp/e2e-failed.log
-              pnpm exec tsx scripts/test-report \
-                "${report}" "/tmp/e2e-${name}.tail" "/tmp/e2e-${name}.md"
-              cat "/tmp/e2e-${name}.md" >> /tmp/e2e-failed.log
+              failed+=("${name}=${report}")
             fi
           }
 
@@ -194,6 +192,20 @@ jobs:
           # sample:end
           stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101 E2E_PARTNER_PORT=3107
           stage metadata tmp/e2e/metadata-report.json make e2e-metadata E2E_PORT=3103 E2E_PARTNER_PORT=3108
+
+          # The reports share one comment, which is cut at 45,000 characters. Each takes what the
+          # ones before it left, less 2,000 for every failed stage still to come.
+          waiting=${#failed[@]}
+          for entry in "${failed[@]}"; do
+            name="${entry%%=*}"
+            waiting=$((waiting - 1))
+            printf '## %s\n\n' "${name}" >> /tmp/e2e-failed.log
+            used="$(node -p 'require("node:fs").readFileSync(process.argv[1], "utf8").length' /tmp/e2e-failed.log)"
+            pnpm exec tsx scripts/test-report \
+              "${entry#*=}" "/tmp/e2e-${name}.tail" "/tmp/e2e-${name}.md" \
+              "--budget=$((44000 - used - waiting * 2000))"
+            cat "/tmp/e2e-${name}.md" >> /tmp/e2e-failed.log
+          done
 
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 
