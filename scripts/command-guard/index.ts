@@ -13,7 +13,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { deriveLiterals, extractDenyEntries, judge, readCommandLine } from "./judge.ts";
+import type { GrammarReader } from "./grammar.ts";
+import {
+  deriveLiterals,
+  extractDenyEntries,
+  judge,
+  readCommandLine,
+  UNDECIDABLE,
+} from "./judge.ts";
+import { settle } from "./limit.ts";
+
+/** 1 回の判定に掛けてよい時間。普段は数ミリ秒で終わる。機械が混んでも、終わる判定は打ち切らない長さにする。 */
+const LIMIT_MS = 2_000;
 
 /** Claude Code がフックへ渡すリポジトリルート。直に呼ばれたときは cwd へ落ちる。 */
 const PROJECT_DIR_ENV = "CLAUDE_PROJECT_DIR";
@@ -44,10 +55,41 @@ function readDenyEntries(): readonly string[] {
  */
 function refuse(literal: string): never {
   process.stderr.write(
-    `${literal} は permissions.deny が塞いでいる操作です。宣言の前方一致が届かない位置に現れたため、ここで止めました。\n` +
-      "別のインタプリタや包みへ迂回させず、必要なら利用者へ渡してください。\n",
+    literal === UNDECIDABLE
+      ? "このコマンド行は、塞いだ操作を含むかを判定できないため、ここで止めました。\n" +
+          "短く分けて実行し直すか、必要なら利用者へ渡してください。\n"
+      : `${literal} は permissions.deny が塞いでいる操作です。宣言の前方一致が届かない位置に現れたため、ここで止めました。\n` +
+          "別のインタプリタや包みへ迂回させず、必要なら利用者へ渡してください。\n",
   );
   process.exit(2);
+}
+
+/**
+ * 文法の読み取りを用意する。依存が入っていなければ、無しで判定する。
+ *
+ * @returns 文法の読み取り。読み込めなければ `undefined`
+ */
+async function loadReader(): Promise<GrammarReader | undefined> {
+  try {
+    return (await import("./grammar.ts")).readGrammar;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * コマンド行を、時間の上限の中で判定する。
+ *
+ * @param commandLine - コマンド行
+ * @param read - 文法の読み取り
+ * @returns 止める理由の綴り。通すなら `undefined`
+ */
+function decide(commandLine: string, read: GrammarReader | undefined): string | undefined {
+  return settle<string | undefined>(
+    LIMIT_MS,
+    () => judge(commandLine, literals, read),
+    UNDECIDABLE,
+  );
 }
 
 const [, , mode, ...rest] = process.argv;
@@ -56,6 +98,7 @@ const literals = deriveLiterals(readDenyEntries());
 if (mode === "--list") {
   for (const literal of literals) process.stdout.write(`${literal.source}\n`);
 } else if (mode === "--hook") {
+  const read = literals.length === 0 ? undefined : await loadReader();
   let raw = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk) => {
@@ -65,13 +108,14 @@ if (mode === "--list") {
     const commandLine = readCommandLine(raw);
     if (!commandLine) process.exit(0);
 
-    const hit = judge(commandLine, literals);
+    const hit = decide(commandLine, read);
     if (hit) refuse(hit);
     process.exit(0);
   });
 } else if (rest.length > 0 || mode) {
-  const hit = judge([mode, ...rest].join(" "), literals);
+  const hit = decide([mode, ...rest].join(" "), await loadReader());
   process.stdout.write(hit ? `拒否: ${hit}\n` : "通過\n");
+  if (hit === UNDECIDABLE) process.exit(2);
   process.exit(hit ? 1 : 0);
 } else {
   process.stderr.write(
