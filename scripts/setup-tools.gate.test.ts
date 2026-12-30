@@ -6,6 +6,7 @@ import { parse } from "yaml";
 import { listWorkflowFiles } from "./lib/workflow-files";
 
 type Step = {
+  readonly id?: string;
   readonly uses?: string;
   readonly if?: string;
   readonly with?: { readonly tools?: string };
@@ -16,6 +17,21 @@ const ROOT = resolve(import.meta.dirname, "..");
 const SETUP_MISE = "./.github/actions/setup-mise";
 const SETUP_DEPS = "./.github/actions/setup-deps";
 const REQUIRED_TOOLS = ["core:node", "aqua:pnpm/pnpm"];
+
+/**
+ * 依存を入れる step が動く回には、ツールを入れる step も必ず動いているか。
+ *
+ * @param mise - ツールを入れる step
+ * @param deps - 依存を入れる step
+ * @returns 条件が無いか、同じ条件か、依存の側がツールの側の成功を条件にしていれば true
+ */
+function runsBefore(mise: Step, deps: Step | undefined): boolean {
+  return (
+    mise.if === undefined ||
+    mise.if === deps?.if ||
+    (mise.id !== undefined && deps?.if?.includes(`steps.${mise.id}.outcome == 'success'`) === true)
+  );
+}
 
 /** 依存を入れる job と、依存を入れる回には必ず先に入るツール。 */
 const installing = listWorkflowFiles(ROOT).flatMap((file) => {
@@ -28,7 +44,7 @@ const installing = listWorkflowFiles(ROOT).flatMap((file) => {
     const tools = steps
       .slice(0, at)
       .filter((step) => step.uses === SETUP_MISE)
-      .filter((step) => step.if === undefined || step.if === steps[at]?.if)
+      .filter((step) => runsBefore(step, steps[at]))
       .flatMap((step) => step.with?.tools?.split(/\s+/) ?? []);
 
     return [{ job: `${file} の ${job}`, tools }];
