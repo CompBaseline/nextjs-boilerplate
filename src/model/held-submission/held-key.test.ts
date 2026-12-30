@@ -18,6 +18,13 @@ describe("toHeldKey", () => {
 
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it.each([
+    { target: TARGET, key: `held-submission:${PERSON}:targeted:${TARGET}` },
+    { target: null, key: `held-submission:${PERSON}:targeted` },
+  ])("前の版が置いた控えも読めるよう、$key の形を変えない", ({ target, key }) => {
+    expect(toHeldKey({ person: PERSON, operation: "targeted", target })).toBe(key);
+  });
 });
 
 describe("isHeldKey", () => {

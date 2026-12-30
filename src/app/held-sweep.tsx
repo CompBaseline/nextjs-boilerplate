@@ -32,10 +32,13 @@ export function subscribeSwept(listener: (key: string) => void): () => void {
  * 控えを消し、消した保存キーを開いている画面へ知らせる。
  *
  * @param key - 保存キー
- * @param text - 並べた時の値。替わっていれば消さない
+ * @param text - 並べた時の値。替わっていれば、消さず、知らせない
  */
 function removeSwept(key: string, text: string): void {
   if (!removeSessionItem(key, text)) return;
+
+  const left = readSessionItem(key);
+  if (left.kind === "read" && left.value !== null) return;
 
   for (const listener of sweptListeners) listener(key);
 }

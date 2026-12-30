@@ -80,9 +80,11 @@ describe("HeldSweep", () => {
     expect(sweepHeld).not.toHaveBeenCalled();
   });
 
-  it("答えを待つあいだに替わった控えは、消さない", async () => {
+  it("答えを待つあいだに替わった控えは、消さず、消したとも知らせない", async () => {
     const answer = Promise.withResolvers<boolean[]>();
     const key = putHeld(1000);
+    const listener = vi.fn();
+    onTestFinished(subscribeSwept(listener));
     sweepHeld.mockReturnValue(answer.promise);
     render(<HeldSweep />);
     await waitFor(() => expect(sweepHeld).toHaveBeenCalledOnce());
@@ -92,6 +94,7 @@ describe("HeldSweep", () => {
     await act(async () => answer.resolve([true]));
 
     expect(sessionStorage.getItem(key)).toBe(next);
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it("50 件ずつ尋ね、途中で失敗したら、答えの来た分だけを消して、そこでやめる", async () => {

@@ -297,7 +297,7 @@ export function createHeldDesk<T, TField extends string>({
     for (const action of actions) {
       const failure = perform(action, started, answer);
       if (failure !== null) {
-        advance(failure, started, answer);
+        advance(failure, started);
 
         return;
       }

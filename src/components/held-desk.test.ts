@@ -723,7 +723,11 @@ describe("createHeldDesk", () => {
 
       expect(unit.seal).not.toHaveBeenCalled();
       expect(deliver).not.toHaveBeenCalled();
-      expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+      expect(view()).toMatchObject({
+        phase: "unverifiable",
+        fill: null,
+        state: { status: "error", formError: expect.stringContaining("控えを置けなかった") },
+      });
 
       unit.tab.isRemovable = true;
       await desk.recheck(press());
@@ -747,7 +751,10 @@ describe("createHeldDesk", () => {
       await desk.send(next, press(), deliver);
 
       expect(deliver).toHaveBeenCalledTimes(1);
-      expect(view().phase).toBe("unverifiable");
+      expect(view()).toMatchObject({
+        phase: "unverifiable",
+        state: { status: "error", formError: expect.stringContaining("控えを置けなかった") },
+      });
 
       await desk.recheck(press());
       expect(view().phase).toBe("uncleared");

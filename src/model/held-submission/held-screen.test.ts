@@ -694,7 +694,7 @@ describe("stepHeldScreen", () => {
         const [next, afterFailure] = stepHeldScreen(sealing, failure, { ...around, stored: left });
 
         expect(next).toMatchObject({ phase: "unverifiable", revision: sealing.revision + 1 });
-        expect(afterFailure).toEqual([{ type: "return-slot" }]);
+        expect(afterFailure).toEqual([{ type: "return-slot" }, { type: "show-unsent" }]);
       }
     },
   );
@@ -757,6 +757,30 @@ describe("stepHeldScreen", () => {
       expect(afterFailure).toEqual([]);
     },
   );
+
+  it("次の封を頼んでいる間に、知らせ終えた成立がもう一度届き、控えを消せなければ、いまの送信をやめて、送っていないと伝える", () => {
+    const around: HeldSurroundings = {
+      ...calmSurroundings,
+      stored: { kind: "told", seal: "mine", round: 1 },
+    };
+    const [sealing, actions] = stepHeldScreen(
+      { ...restored, phase: "sealing", seal: null, keepsContent: false },
+      { type: "completed", seal: "mine", round: 1, pair: PAIR, isTold: true },
+      around,
+    );
+
+    expect(sealing.phase).toBe("sealing");
+    expect(actions).toContainEqual({ type: "remove-completed", seal: "mine" });
+
+    const [next, afterFailure] = stepHeldScreen(
+      sealing,
+      { type: "remove-completed-failed", seal: "mine" },
+      around,
+    );
+
+    expect(next.phase).toBe("unverifiable");
+    expect(afterFailure).toEqual([{ type: "return-slot" }, { type: "show-unsent" }]);
+  });
 
   it("組が替わった後に届いた中身は、見せない", () => {
     const checking: HeldScreen = { ...restored, phase: "checking", keepsContent: false };

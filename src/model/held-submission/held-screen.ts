@@ -4,7 +4,7 @@ export type HeldPhase =
   | "resting"
   /** 控えを開けてもらっている。 */
   | "checking"
-  /** 控えが無い。新しい送信を受けるのは、この状態だけ。 */
+  /** 控えが無い。新しい送信を受ける。 */
   | "clear"
   /** 封を頼んでいる。まだ何も送っていない。 */
   | "sealing"
@@ -14,7 +14,7 @@ export type HeldPhase =
   | "restored"
   /** 控えを確かめられない。 */
   | "unverifiable"
-  /** 成立したが、控えを消せていない。 */
+  /** 成立したが、控えを消せていない。消せれば、新しい送信を受ける。 */
   | "uncleared";
 
 /** 控えと向き合う画面。 */
@@ -658,13 +658,16 @@ function onLeave(screen: HeldScreen): HeldStep {
 }
 
 /**
- * 送る前に片付ける控えを、消せなかったことを受ける。欄の中身は残す。
+ * 封を頼んでいる間に、残っていた控えを消せなかったことを受ける。送るのをやめ、欄の中身は残す。
  *
  * @param screen - いまの画面
  * @returns 次の状態と、行うこと
  */
 function onNotTidied(screen: HeldScreen): HeldStep {
-  return [enter(advanced(screen), "unverifiable"), [{ type: "return-slot" }]];
+  return [
+    enter(advanced(screen), "unverifiable"),
+    [{ type: "return-slot" }, { type: "show-unsent" }],
+  ];
 }
 
 /**
