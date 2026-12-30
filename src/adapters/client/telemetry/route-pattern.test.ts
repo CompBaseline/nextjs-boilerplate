@@ -38,6 +38,36 @@ describe("toRoutePattern", () => {
     expect(toRoutePattern("/docs/42/edit", { id: "42" })).toBe("/docs/[id]/edit");
   });
 
+  it.each([
+    ["/purchases/p", { code: "p" }, "/purchases/[code]"],
+    ["/admin/users/ad", { id: "ad" }, "/admin/users/[id]"],
+    ["/shops/12/items/1", { itemId: "1", shopId: "12" }, "/shops/[shopId]/items/[itemId]"],
+  ])(
+    "値がほかのセグメントの先頭と重なる %s でも、値のセグメントだけを戻す",
+    (path, params, route) => {
+      expect(toRoutePattern(path, params)).toBe(route);
+    },
+  );
+
+  it("値が手前の固定のセグメントと同じでも、後ろの値を名前へ戻す", () => {
+    expect(toRoutePattern("/products/products", { id: "products" })).toBe("/products/[id]");
+  });
+
+  it("同じ値の動的セグメントが並ぶとき、params の順に名前を当てる", () => {
+    expect(toRoutePattern("/teams/7/docs/7", { teamId: "7", id: "7" })).toBe(
+      "/teams/[teamId]/docs/[id]",
+    );
+  });
+
+  it("catch-all の値は、並びのすべてが揃う位置だけを名前へ戻す", () => {
+    expect(toRoutePattern("/docs/guides/docs/guides", { slug: ["docs", "guides"] })).toBe(
+      "/docs/guides/[...slug]",
+    );
+    expect(toRoutePattern("/docs/foo/bar/foo", { slug: ["foo", "bar", "foo"] })).toBe(
+      "/docs/[...slug]",
+    );
+  });
+
   it("値の無いセグメントを名前へ戻さない", () => {
     expect(toRoutePattern("/docs", { id: undefined })).toBe("/docs");
   });
