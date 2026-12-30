@@ -269,6 +269,79 @@ describe("formatReport", () => {
     expect(body.length).toBeLessThan(2_000 * 1.5);
   });
 
+  it("載せきれない失敗は、名前だけを最後に並べる", () => {
+    const body = formatReport(manyFailures(10), "tail", 3_000);
+    const [sections = "", names = ""] = body.split(/載せきれなかった \d+ 件の名前:/);
+    const shown = sections.match(/^### /gm)?.length ?? 0;
+
+    expect(shown).toBeGreaterThan(0);
+    expect(body).toContain(`載せきれなかった ${10 - shown} 件の名前:`);
+    expect(names.trim().split("\n")).toEqual(
+      Array.from({ length: 10 - shown }, (_, index) => `- \`ケース ${shown + index}\``),
+    );
+    expect(body.length).toBeLessThan(3_000 + 200);
+  });
+
+  it("上限ちょうどまでは全件を節で載せ、1 文字でも足りなければ名前へ回す", () => {
+    const whole = formatReport(manyFailures(3), "tail");
+    const fits = (budget: number) =>
+      formatReport(manyFailures(3), "tail", budget).includes("以下がその全件です");
+    const smallest = Array.from({ length: whole.length + 10 }, (_, index) => index).find(fits);
+
+    expect(smallest).toBeGreaterThan(whole.length - 20);
+    expect(formatReport(manyFailures(3), "tail", smallest)).toBe(whole);
+    expect(formatReport(manyFailures(3), "tail", Number(smallest) - 1)).toContain(
+      "載せきれなかった 1 件の名前:\n\n- `ケース 2`",
+    );
+  });
+
+  it("名前だけでも収まらなければ、名前の途中で切らずに残りの件数を書く", () => {
+    const body = formatReport(manyFailures(1_000), "tail", 2_000);
+    const rows = body.split("件の名前:\n\n")[1]?.split("\n") ?? [];
+    const rest = Number(/^- ほか (\d+) 件$/.exec(rows.at(-1) ?? "")?.[1]);
+    const shown = body.match(/^### /gm)?.length ?? 0;
+
+    expect(rows.slice(0, -1).every((row) => /^- `ケース \d+`$/.test(row))).toBe(true);
+    expect(shown + rows.length - 1 + rest).toBe(1_000);
+  });
+
+  it("名前の記号を、一覧でも記法にしない", () => {
+    const { failures } = manyFailures(2);
+    const [first, second] = failures;
+    if (!first || !second) throw new Error("失敗が 2 件ありません");
+    const summary = {
+      total: 2,
+      failures: [first, { ...second, name: "`x` [y](z)\n# @who" }],
+      failedWithoutTestFailure: false,
+    };
+
+    expect(formatReport(summary, "tail", 700)).toContain("- `` `x` [y](z) # @who ``");
+  });
+
+  it("E2E のレポートでも、載せきれない失敗の名前を並べる", () => {
+    const failed = (title: string) => ({
+      title,
+      file: "a.spec.ts",
+      ok: false,
+      tests: [
+        {
+          status: "unexpected",
+          results: [{ status: "failed", error: { message: "z".repeat(500) } }],
+        },
+      ],
+    });
+    const summary = summariseOf({
+      stats: { unexpected: 3 },
+      suites: [
+        { title: "a", file: "a.spec.ts", specs: ["cart", "checkout", "inquiry"].map(failed) },
+      ],
+    });
+
+    expect(formatReport(summary, "tail", 800)).toContain(
+      "載せきれなかった 2 件の名前:\n\n- `checkout`\n- `inquiry`",
+    );
+  });
+
   it("1 件も載らない本文にはしない", () => {
     expect(formatReport(manyFailures(100), "tail", 1)).toContain("ケース 0");
   });

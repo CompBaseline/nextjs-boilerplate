@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { codeBlock } from "./format";
-import { failedShards, formatShardOutcomes, parseShardOutcome } from "./shard-outcome";
+import {
+  failedShards,
+  formatShardOutcomes,
+  parseShardOutcome,
+  withShardOutcomes,
+} from "./shard-outcome";
 
 /** 台が書き出す綴りを組む。本番と同じ形で読ませるため、テスト側で手書きしない。 */
 function statusFile(shard: string, exit: string, tail = "ログ"): string {
@@ -64,7 +69,7 @@ describe("formatShardOutcomes", () => {
       codeBlock,
     );
 
-    expect(body).toContain("**1 台が、テスト結果の外で落ちています。**");
+    expect(body).toContain("**1 台が、テスト結果の外で落ちています**。");
     expect(body).toContain("### 台 3/4 —— 終了コード 1");
     expect(body).toContain("何も出なかった");
   });
@@ -80,6 +85,71 @@ describe("formatShardOutcomes", () => {
     const body = formatShardOutcomes([parseShardOutcome(statusFile("1/4", "2", ""))], codeBlock);
 
     expect(body).toContain("### 台 1/4 —— 終了コード 2");
+    expect(body).toContain("(その台のログが空でした)");
+  });
+});
+
+describe("withShardOutcomes", () => {
+  const ended = (tail: string, shard = "3/4", exit = "1") =>
+    parseShardOutcome(statusFile(shard, exit, tail));
+  const SHARDS = ["1/4", "2/4", "3/4", "4/4"];
+
+  // ----- 正常系 -----
+  it("落ちた台が無ければ、集計をそのまま返す", () => {
+    expect(withShardOutcomes("集計", [ended("ログ", "1/4", "0")], true)).toBe("集計");
+  });
+
+  it("落ちたテストが在れば、集計を先に置き、台の終了コードだけを述べる", () => {
+    const body = withShardOutcomes("集計", [ended("落ちた理由")], true);
+
+    expect(body).toBe(
+      [
+        "集計",
+        "---",
+        "**1 台が、0 でない終了コードで終わりました**。テストが落ちた台も、ここに入ります。",
+        "### 台 3/4 —— 終了コード 1",
+        "```text\n落ちた理由\n```",
+      ].join("\n\n"),
+    );
+  });
+
+  it("落ちたテストが無ければ、テスト結果の外で落ちた台を先に述べる", () => {
+    const body = withShardOutcomes("集計", [ended("落ちた理由")], false);
+
+    expect(body.startsWith("**1 台が、テスト結果の外で落ちています**。")).toBe(true);
+    expect(body.endsWith("\n\n---\n\n集計")).toBe(true);
+  });
+
+  // ----- 境界値 -----
+  it.each([
+    ["長い記録", "x".repeat(20_000)],
+    ["囲みの記号が続く記録", "`".repeat(20_000)],
+  ])("%sが 4 台分在っても、集計を残し、全体をコメントの上限に収める", (_name, tail) => {
+    const summary = "s".repeat(40_000);
+    const body = withShardOutcomes(
+      summary,
+      SHARDS.map((shard) => ended(`${tail}おわり`, shard)),
+      true,
+    );
+
+    expect(body.startsWith(summary)).toBe(true);
+    expect(body.length).toBeLessThanOrEqual(44_000);
+    for (const shard of SHARDS) expect(body).toContain(`### 台 ${shard} —— 終了コード 1`);
+    expect(body.match(/^`{3,}/gm)).toHaveLength(SHARDS.length * 2);
+  });
+
+  it("記録を切るときは、終わりの側を残す", () => {
+    const body = withShardOutcomes("s".repeat(43_000), [ended(`${"x".repeat(5_000)}おわり`)], true);
+
+    expect(body).toContain("記録は 5003 文字あり、末尾の");
+    expect(body).toContain("xおわり\n```");
+  });
+
+  // ----- 異常系 -----
+  it("終了コードが不明な台と、記録が空の台も述べる", () => {
+    const body = withShardOutcomes("集計", [ended("", "2/4", "x")], true);
+
+    expect(body).toContain("### 台 2/4 —— 終了コード 不明");
     expect(body).toContain("(その台のログが空でした)");
   });
 });

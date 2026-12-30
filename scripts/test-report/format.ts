@@ -168,16 +168,17 @@ export function codeBlock(text: string, limit = BLOCK_BUDGET): readonly string[]
  * 記録の終わりの側を塊にする。落ちた理由は終わりに出るので、長ければ先頭を落とし、全体の長さを書く。
  *
  * @param tailLog - 実行の記録
+ * @param limit - 塊に載せる文字数の上限
  * @returns 塊の行。切ったときは、その旨の文が前に付く
  */
-function tailBlock(tailLog: string): readonly string[] {
+export function tailBlock(tailLog: string, limit = BLOCK_BUDGET): readonly string[] {
   const plain = decolour(tailLog).trim();
-  if (plain.length <= BLOCK_BUDGET) return codeBlock(plain);
+  if (plain.length <= limit) return codeBlock(plain);
 
   return [
-    `記録は ${plain.length} 文字あり、末尾の ${BLOCK_BUDGET} 文字だけを載せています。`,
+    `記録は ${plain.length} 文字あり、末尾の ${limit} 文字だけを載せています。`,
     "",
-    ...codeBlock(plain.slice(-BLOCK_BUDGET)),
+    ...codeBlock(plain.slice(-limit)),
   ];
 }
 
@@ -375,6 +376,86 @@ export function summarise(raw: string): Summary | undefined {
  */
 const BODY_BUDGET = 40_000;
 
+/** 本文の上限のうち、載せきれない失敗の名前に使ってよい割合。 */
+const NAMES_SHARE = 0.2;
+
+/** 失敗 1 件の、本文での 2 通りの書き方。 */
+type Entry = {
+  /** 見出しとファイル名と文言の節。 */
+  readonly section: string;
+  /** 名前だけの、一覧の 1 行。 */
+  readonly row: string;
+};
+
+/**
+ * 失敗 1 件を、節と名前だけの行の両方に書く。
+ *
+ * @param failure - 失敗 1 件
+ * @returns 2 通りの書き方
+ */
+function toEntry({ file, name, message }: Failure): Entry {
+  return {
+    section: [`### ${codeSpan(name)}`, "", codeSpan(file), "", ...codeBlock(message), ""].join(
+      "\n",
+    ),
+    row: `- ${codeSpan(name)}`,
+  };
+}
+
+/**
+ * 節として載せる失敗の件数を決める。
+ *
+ * @remarks
+ * 載せきれない分の名前にも場所が要るので、節と名前の合計で測ります。
+ *
+ * @param entries - 失敗の全件
+ * @param budget - 節と名前に使える文字数
+ * @returns 先頭から載せる件数。1 件は必ず載せる
+ */
+function countShown(entries: readonly Entry[], budget: number): number {
+  let shown = entries.length;
+  let sections = entries.reduce((sum, { section }) => sum + section.length + 1, 0);
+  let rows = 0;
+
+  for (const { section, row } of entries.slice(1).toReversed()) {
+    if (sections + Math.min(rows, budget * NAMES_SHARE) <= budget) break;
+    shown -= 1;
+    sections -= section.length + 1;
+    rows += row.length + 1;
+  }
+
+  return shown;
+}
+
+/**
+ * 節として載せきれなかった失敗の名前を並べる。
+ *
+ * @param entries - 載せきれなかった失敗
+ * @param budget - 名前に使える文字数。名前の途中では切らず、入らない分は件数を書く
+ * @returns 一覧の行。載せきれなかったものが無ければ空
+ */
+function listNames(entries: readonly Entry[], budget: number): readonly string[] {
+  if (entries.length === 0) return [];
+
+  const rows: string[] = [];
+  let used = 0;
+
+  for (const { row } of entries) {
+    used += row.length + 1;
+    if (used > budget) break;
+    rows.push(row);
+  }
+
+  const rest = entries.length - rows.length;
+
+  return [
+    `載せきれなかった ${entries.length} 件の名前:`,
+    "",
+    ...rows,
+    ...(rest === 0 ? [] : [`- ほか ${rest} 件`]),
+  ];
+}
+
 /** 成功して、カバレッジの不足も無い実行。 */
 const SUCCEEDED: RunResult = { exitCode: 0, shortfalls: [] };
 
@@ -429,26 +510,9 @@ export function formatReport(
   }
 
   const head = `全 ${total} 件中 **${failures.length} 件が失敗**しました。`;
-  const lines: string[] = [];
-  let shown = 0;
-  let used = head.length;
-
-  for (const failure of failures) {
-    const block = [
-      `### ${codeSpan(failure.name)}`,
-      "",
-      codeSpan(failure.file),
-      "",
-      ...codeBlock(failure.message),
-      "",
-    ];
-    const size = block.join("\n").length;
-    if (shown > 0 && used + size > budget) break;
-    lines.push(...block);
-    used += size;
-    shown += 1;
-  }
-
+  const entries = failures.map(toEntry);
+  const room = budget - head.length;
+  const shown = countShown(entries, room);
   const dropped = failures.length - shown;
   const lead =
     dropped === 0
@@ -456,5 +520,12 @@ export function formatReport(
       : `${head}本文の長さの上限に達したため、**以下はそのうち ${shown} 件**です。` +
         `残る ${dropped} 件は JSON レポート（artifact）に入っています。`;
 
-  return [lead, "", ...lines].join("\n").trimEnd();
+  return [
+    lead,
+    "",
+    ...entries.slice(0, shown).map(({ section }) => section),
+    ...listNames(entries.slice(shown), room * NAMES_SHARE),
+  ]
+    .join("\n")
+    .trimEnd();
 }

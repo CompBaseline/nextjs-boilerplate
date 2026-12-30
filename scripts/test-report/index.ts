@@ -17,7 +17,7 @@ import path from "node:path";
 
 import { type CoverageShortfall, parseCoverageShortfalls } from "./coverage-shortfall";
 import { codeBlock, formatReport, type Summary, summarise } from "./format";
-import { formatShardOutcomes, parseShardOutcome, type ShardOutcome } from "./shard-outcome";
+import { parseShardOutcome, type ShardOutcome, withShardOutcomes } from "./shard-outcome";
 
 /** 触ってよい場所。作業ツリーと、実行系が中間物を置く場所に限る。 */
 const ALLOWED_ROOTS: readonly string[] = [
@@ -117,50 +117,54 @@ const shortfalls = ((): readonly CoverageShortfall[] => {
   }
 })();
 
-const body = ((): string => {
+/**
+ * 何が起きたかを決められないときの本文を組む。
+ *
+ * @param reasons - 決められない理由の行
+ * @returns 理由と末尾のログの本文。落ちたテストは分からないので、無いものとして返す
+ */
+function undecided(...reasons: readonly string[]): { body: string; hasTestFailure: boolean } {
+  return {
+    body: [...reasons, "末尾のログを添えます。", "", ...codeBlock(tailLog.trim())].join("\n"),
+    hasTestFailure: false,
+  };
+}
+
+const { body, hasTestFailure } = ((): { body: string; hasTestFailure: boolean } => {
   let raw: string;
   try {
     raw = fs.readFileSync(reportPath, "utf8");
   } catch {
-    return [
+    return undecided(
       `**JSON レポート（\`${reportPath}\`）がありません。**`,
       "失敗が無かったのか、レポートを書く前に落ちたのかを、この報告からは決められません。",
-      "末尾のログを添えます。",
-      "",
-      ...codeBlock(tailLog.trim()),
-    ].join("\n");
+    );
   }
 
   let summary: Summary | undefined;
   try {
     summary = summarise(raw);
   } catch {
-    return [
+    return undecided(
       "**JSON レポートを読めませんでした（形が期待と違います）。**",
       "失敗が無かったのか、レポートの形が変わったのかを、この報告からは決められません。",
-      "末尾のログを添えます。",
-      "",
-      ...codeBlock(tailLog.trim()),
-    ].join("\n");
+    );
   }
 
   if (!summary) {
-    return [
+    return undecided(
       "**JSON レポートの形を見分けられませんでした**（Vitest でも Playwright でもない）。",
       "失敗が無かったのか、別の実行系が書いたのかを、この報告からは決められません。",
-      "末尾のログを添えます。",
-      "",
-      ...codeBlock(tailLog.trim()),
-    ].join("\n");
+    );
   }
 
-  return formatReport(summary, tailLog, undefined, {
-    exitCode: Number(exitCodeArg ?? 0),
-    shortfalls,
-  });
+  return {
+    body: formatReport(summary, tailLog, undefined, {
+      exitCode: Number(exitCodeArg ?? 0),
+      shortfalls,
+    }),
+    hasTestFailure: summary.failures.length > 0,
+  };
 })();
 
-const shardSection = formatShardOutcomes(shardOutcomes, codeBlock);
-const shardPrefix = shardSection === "" ? "" : `${shardSection}\n\n---\n\n`;
-
-fs.writeFileSync(outputPath, `${shardPrefix}${body}\n`);
+fs.writeFileSync(outputPath, `${withShardOutcomes(body, shardOutcomes, hasTestFailure)}\n`);

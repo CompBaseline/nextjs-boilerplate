@@ -7,6 +7,8 @@
 //
 // 各台は自分の終了コードを書き出し、合流側がそれを読む。**判定は台が持ち、ここは運ぶだけ**である。
 
+import { codeBlock, tailBlock } from "./format";
+
 /** 分割の 1 台が、何を返して終わったか。 */
 export type ShardOutcome = {
   /** 台の名乗り（`3/4` の形）。 */
@@ -17,6 +19,17 @@ export type ShardOutcome = {
 };
 
 const TAIL_MARKER = "--- tail ---";
+
+/** 台の節を足した後の全体の上限。PR コメントが 45,000 字で切られるので、その内側に置く。 */
+const WHOLE_BUDGET = 44_000;
+
+/** 記録を切ったときに付く注記の長さの見積もり。 */
+const NOTE_ROOM = 60;
+
+const EMPTY_TAIL = "(その台のログが空でした)";
+
+/** 本文と台の節の境目。 */
+const DIVIDER = "\n\n---\n\n";
 
 /**
  * 台が書き出した 1 件を読む。
@@ -61,6 +74,57 @@ export function failedShards(outcomes: readonly ShardOutcome[]): readonly ShardO
 }
 
 /**
+ * 台の見出しを組む。
+ *
+ * @param outcome - 台の結果
+ * @returns 名乗りと終了コードの見出し
+ */
+function headingOf(outcome: ShardOutcome): string {
+  const code = Number.isNaN(outcome.exitCode) ? "不明" : String(outcome.exitCode);
+
+  return `### 台 ${outcome.shard} —— 終了コード ${code}`;
+}
+
+/**
+ * 記録の終わりの側を、囲みと注記を含めて決まった長さに収める。
+ *
+ * @param tail - 台の記録
+ * @param room - 囲みと注記を含めて使える文字数
+ * @returns 塊の行
+ */
+function tailWithin(tail: string, room: number): readonly string[] {
+  const whole = tailBlock(tail, Math.max(1, room));
+  const over = whole.join("\n").length - room;
+
+  return over <= 0 ? whole : tailBlock(tail, Math.max(1, room - over - NOTE_ROOM));
+}
+
+/**
+ * 落ちたテストが在るときに、0 以外で終わった台を述べる。
+ *
+ * @remarks
+ * テストが落ちた台も 0 以外で終わるので、テスト結果の外で落ちたとは言えない。
+ *
+ * @param failed - 0 以外で終わった台
+ * @param room - この節に使える文字数
+ * @returns 節の本文
+ */
+function describeEndedShards(failed: readonly ShardOutcome[], room: number): string {
+  const lead =
+    `**${failed.length} 台が、0 でない終了コードで終わりました**。` +
+    "テストが落ちた台も、ここに入ります。";
+  const fixed = [lead, ...failed.map(headingOf)].reduce((sum, text) => sum + text.length + 4, 0);
+  const share = Math.floor((room - fixed) / failed.length);
+
+  return [
+    lead,
+    ...failed.map((outcome) =>
+      [headingOf(outcome), "", ...tailWithin(outcome.tail || EMPTY_TAIL, share)].join("\n"),
+    ),
+  ].join("\n\n");
+}
+
+/**
  * 落ちた台を報告の本文へ組む。落ちた台が無ければ空文字を返す。
  *
  * @remarks
@@ -79,20 +143,38 @@ export function formatShardOutcomes(
   if (failed.length === 0) return "";
 
   const lines: string[] = [
-    `**${failed.length} 台が、テスト結果の外で落ちています。**` +
+    `**${failed.length} 台が、テスト結果の外で落ちています**。` +
       "合流した結果には失敗が現れないため、下のテストの集計だけでは緑に見えます。",
     "",
   ];
 
   for (const outcome of failed) {
-    const code = Number.isNaN(outcome.exitCode) ? "不明" : String(outcome.exitCode);
-    lines.push(
-      `### 台 ${outcome.shard} —— 終了コード ${code}`,
-      "",
-      ...fence(outcome.tail || "(その台のログが空でした)"),
-      "",
-    );
+    lines.push(headingOf(outcome), "", ...fence(outcome.tail || EMPTY_TAIL), "");
   }
 
   return lines.join("\n").trimEnd();
+}
+
+/**
+ * テストの集計へ、落ちた台の節を足す。
+ *
+ * @remarks
+ * 落ちたテストが在れば、集計を先に置く。コメントは後ろから切られるので、落ちたテストの名前を残すため。
+ *
+ * @param body - テストの集計
+ * @param outcomes - 全台の結果
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @returns 報告の本文
+ */
+export function withShardOutcomes(
+  body: string,
+  outcomes: readonly ShardOutcome[],
+  hasTestFailure: boolean,
+): string {
+  const failed = failedShards(outcomes);
+  if (failed.length === 0) return body;
+
+  return hasTestFailure
+    ? [body, describeEndedShards(failed, WHOLE_BUDGET - body.length - DIVIDER.length)].join(DIVIDER)
+    : [formatShardOutcomes(outcomes, codeBlock), body].join(DIVIDER);
 }
