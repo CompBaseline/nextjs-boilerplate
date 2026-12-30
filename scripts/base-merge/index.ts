@@ -102,10 +102,14 @@ function resolveBase(): string {
  * @param ref - 取り込む参照
  */
 function merge(ref: string): void {
-  // 並行する別の作業ツリーの fetch で ref が動いても、取り込んだ物と照らせるよう、先に SHA を採る。
+  // 並行する別の作業ツリーの fetch で ref が動いても、取り込む物と照らす物が同じになるよう、SHA で渡す。
   const target = git(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+  const message = `Merge remote-tracking branch '${ref}' into ${branch}`;
   // stdout はパスだけに空けてあるので、git の出力は両方とも stderr へ流す。
-  const { status } = spawnSync("git", ["merge", "--no-edit", ref], { stdio: ["ignore", 2, 2] });
+  const { status } = spawnSync("git", ["merge", "--no-edit", "-m", message, target], {
+    stdio: ["ignore", 2, 2],
+  });
   const unmerged = attempt("git", ["diff", "-z", "--name-only", "--diff-filter=U"]);
   const conflicted = unmerged.succeeded ? conflictedPaths(unmerged.stdout) : null;
   const end = judgeMergeEnd({

@@ -146,10 +146,11 @@ export function planReleaseTag(input: {
     ],
     pushFailure: [
       logStep(`❌ タグ ${next} を送れたことを確かめられません。次の 2 つを比べてください。`),
-      logStep(`   git ls-remote origin refs/tags/${next}`),
+      logStep(`   git ls-remote --refs origin refs/tags/${next}`),
       logStep(`   git rev-parse refs/tags/${next}`),
+      logStep("1 つ目がエラーなら、まだ分かりません。タグを消さず、つながってから比べてください。"),
       logStep(
-        `origin に無ければ、送れていません。git tag -d ${next} で消してから、やり直してください。`,
+        `エラーが無く、refs/tags/${next} の行も無ければ、送れていません。git tag -d ${next} で消してから、やり直してください。`,
       ),
       logStep("同じ値なら、送れています。やり直さず、残りの 1 手を打ってください。"),
       remainder,

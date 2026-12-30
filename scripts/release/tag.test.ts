@@ -141,9 +141,10 @@ describe("planReleaseTag", () => {
   it("送れたか分からないときは、2 つの値の比べ方と、場合ごとの続きを示す", () => {
     expect(plan.pushFailure.map((step) => (step.kind === "log" ? step.message : step))).toEqual([
       "❌ タグ v1.3.0 を送れたことを確かめられません。次の 2 つを比べてください。",
-      "   git ls-remote origin refs/tags/v1.3.0",
+      "   git ls-remote --refs origin refs/tags/v1.3.0",
       "   git rev-parse refs/tags/v1.3.0",
-      "origin に無ければ、送れていません。git tag -d v1.3.0 で消してから、やり直してください。",
+      "1 つ目がエラーなら、まだ分かりません。タグを消さず、つながってから比べてください。",
+      "エラーが無く、refs/tags/v1.3.0 の行も無ければ、送れていません。git tag -d v1.3.0 で消してから、やり直してください。",
       "同じ値なら、送れています。やり直さず、残りの 1 手を打ってください。",
       `   git show ${COMMIT}:.github/release/v1.3.0.md | gh release create v1.3.0 --repo github.com/owner/app --verify-tag --title v1.3.0 --notes-file -`,
       "違う値なら、別の人が同じ版を送っています。何も打たず、その人に確かめてください。",
