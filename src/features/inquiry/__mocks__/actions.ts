@@ -2,7 +2,9 @@ import { fn } from "storybook/test";
 
 import { succeededActionState } from "@/model/action-state";
 
-import type { InquiryMessageActionState } from "../form-state";
+import type { HeldReply } from "@/model/held-submission/held-form";
+
+import type { INQUIRY_BODY_FIELD } from "../form-names";
 
 /**
  * カタログでの [sendInquiryMessageAction](../actions.ts)。
@@ -12,5 +14,6 @@ import type { InquiryMessageActionState } from "../form-state";
  * 無いので、成功を返して送った後の画面に留まります。
  */
 export const sendInquiryMessageAction = fn(
-  (): Promise<InquiryMessageActionState> => Promise.resolve(succeededActionState(undefined)),
+  (): Promise<HeldReply<void, typeof INQUIRY_BODY_FIELD>> =>
+    Promise.resolve(succeededActionState(undefined)),
 ).mockName("sendInquiryMessageAction");

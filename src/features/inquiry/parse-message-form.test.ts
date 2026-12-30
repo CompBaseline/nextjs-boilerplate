@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { INQUIRY_BODY_FIELD } from "./form-names";
-import { parseInquiryMessageForm } from "./parse-message-form";
+import { parseInquiryBody, parseInquiryMessageForm } from "./parse-message-form";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
 
@@ -74,6 +74,24 @@ describe("parseInquiryMessageForm", () => {
     expect(parseInquiryMessageForm(formOf("本文", "not-a-uuid"))).toEqual({
       ok: false,
       reason: "unreadable",
+    });
+  });
+});
+
+describe("parseInquiryBody", () => {
+  // ----- 正常系 -----
+  it("冪等キーが無くても、前後の空白を落とした本文を返す", () => {
+    const formData = new FormData();
+    formData.set(INQUIRY_BODY_FIELD, "  本文  ");
+
+    expect(parseInquiryBody(formData)).toEqual({ ok: true, body: "本文" });
+  });
+
+  // ----- 異常系 -----
+  it("送れない本文は、項目の文言で返す", () => {
+    expect(parseInquiryBody(new FormData())).toEqual({
+      ok: false,
+      bodyError: "本文を入力してください。",
     });
   });
 });

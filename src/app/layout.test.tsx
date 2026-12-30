@@ -20,6 +20,7 @@ vi.mock("next/web-vitals", () => ({ useReportWebVitals: () => undefined }));
 // 同意の島はサーバ側で何も描かない。器が置いていることを見るために、描くものへ差し替える
 // （島そのものの振る舞いは `consent.test.tsx` が持つ）。
 vi.mock("./consent", () => ({ Consent: () => <div data-slot="consent-island" /> }));
+vi.mock("./held-sweep", () => ({ HeldSweep: () => <div data-slot="held-sweep" /> }));
 
 const site = vi.hoisted(() => ({ publicOrigin: "https://www.example.test", isIndexable: false }));
 
@@ -108,6 +109,16 @@ describe("RootLayout", () => {
     );
 
     expect(markup).toMatch(/<body[^>]*><div data-slot="overlay-history-bridge">/);
+  });
+
+  it("期限の掃除を、どの画面にも置く", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <p>テスト用コンテンツ</p>
+      </RootLayout>,
+    );
+
+    expect(markup).toContain("held-sweep");
   });
 
   it("同意の島を器へ置く", () => {

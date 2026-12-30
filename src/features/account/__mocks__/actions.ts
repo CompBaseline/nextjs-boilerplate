@@ -2,6 +2,9 @@ import { fn } from "storybook/test";
 
 import { succeededActionState } from "@/model/action-state";
 
+import type { HeldReply } from "@/model/held-submission/held-form";
+import type { ProfileField } from "@/model/user/profile-schema";
+
 import type { ProfileFormState, WithdrawFormState } from "../form-state";
 
 /**
@@ -12,7 +15,7 @@ import type { ProfileFormState, WithdrawFormState } from "../form-state";
  * 無いので、成功を返して押した後の画面に留まります。
  */
 export const registerAction = fn(
-  (): Promise<ProfileFormState> => Promise.resolve(succeededActionState(undefined)),
+  (): Promise<HeldReply<void, ProfileField>> => Promise.resolve(succeededActionState(undefined)),
 ).mockName("registerAction");
 
 /** カタログでの [updateProfileAction](../actions.ts)。 */

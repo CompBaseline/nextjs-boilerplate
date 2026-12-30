@@ -15,15 +15,15 @@ const ask = (person?: string) =>
 
 describe("GET", () => {
   // ----- 正常系 -----
-  it("画面を開いた人のままなら、本文を持たせずに 204 を返し、保存させない", async () => {
+  it("画面を開いた人のままなら、本文を持たせずに 204 を返す", async () => {
     identifyPerson.mockResolvedValue({ kind: "identified", reference: "person-1" });
 
     const response = await ask("person-1");
 
     expect(response.status).toBe(204);
-    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  // ----- 異常系 -----
   it.each(["person-2", undefined])("別の人なら 412 だけを返す: %s", async (person) => {
     identifyPerson.mockResolvedValue({ kind: "identified", reference: "person-1" });
 

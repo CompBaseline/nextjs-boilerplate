@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { HeldSubmissions } from "@/app/held-submissions";
 import { ScreenViewer } from "@/app/screen-viewer";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -28,11 +29,13 @@ export default function AdminCampaignNewPage() {
           </PageHeaderDescription>
         </div>
       </PageHeader>
-      <Suspense fallback={<AdminCampaignCreateSkeleton />}>
-        <ScreenViewer>
-          <AdminCampaignCreatePageContent createAction={createCampaignAction} />
-        </ScreenViewer>
-      </Suspense>
+      <HeldSubmissions>
+        <Suspense fallback={<AdminCampaignCreateSkeleton />}>
+          <ScreenViewer>
+            <AdminCampaignCreatePageContent createAction={createCampaignAction} />
+          </ScreenViewer>
+        </Suspense>
+      </HeldSubmissions>
     </ContentContainer>
   );
 }

@@ -57,7 +57,7 @@ the content is read back once before it leaves.
 of a code already defined is a conflict that cannot lead back to the first result — so whether a resend repeats the first
 submission is decided by the key. **While a failure leaves the outcome open (the connection dropped, the service is
 unavailable), the content cannot be changed**, only sent again as it is: different content under the same key is rejected.
-Once a response settles the outcome, the next submission carries a new key. A screen opened again carries a new key.
+Once a response settles the outcome, the next submission carries a new key. A submission whose outcome is unknown survives leaving the screen: when the same person opens it again in the same tab within 23 hours of the first send, the same content is shown and can be sent again under the same key. After that it is gone, and the next submission is a new one.
 
 **A conflict returned to such a resend is not read as a used code.** The backend returns the same conflict for a
 submission with the same key that is still being processed, so the first submission may have gone through; the key and

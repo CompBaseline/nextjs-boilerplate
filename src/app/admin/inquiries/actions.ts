@@ -4,11 +4,15 @@ import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { postInquiryReply } from "@/adapters/server/api/inquiries";
+import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { isUnauthenticated } from "@/errors/app-error";
-import { REPLY_BODY_FIELD } from "@/features/admin/inquiries/form-names";
-import type { AdminInquiryReplyState } from "@/features/admin/inquiries/form-state";
+import {
+  INQUIRY_REPLY_OPERATION,
+  REPLY_BODY_FIELD,
+  REPLY_INQUIRY_ID_FIELD,
+} from "@/features/admin/inquiries/form-names";
 import { REPLY_MALFORMED_MESSAGE } from "@/features/admin/inquiries/form-state";
 import { parseAdminInquiryReplyForm } from "@/features/admin/inquiries/parse-reply-form";
 import { ADMIN_INQUIRY_LIST_PATH } from "@/features/admin/paths";
@@ -18,6 +22,8 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
@@ -31,14 +37,12 @@ import { assertAdmin } from "../assert-admin";
  *
  * 送信の後に開いている 1 件だけを取り直します。一覧は購読が知らせます。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
  * @param formData - 回答フォームの送信内容。
- * @returns 送信結果を表す action state。
+ * @returns 送信結果を表す action state。期限を過ぎていて送らなかったときは `expired`。
  */
 export async function replyInquiryAction(
-  _previous: AdminInquiryReplyState,
   formData: FormData,
-): Promise<AdminInquiryReplyState> {
+): Promise<HeldReply<void, typeof REPLY_BODY_FIELD>> {
   const viewer = readViewerField(formData);
 
   try {
@@ -49,17 +53,32 @@ export async function replyInquiryAction(
     return unsentFailureState("inquiry.reply", error);
   }
 
-  const parsed = parseAdminInquiryReplyForm(formData);
-
-  if (!parsed.ok) {
-    return parsed.reason === "unreadable"
-      ? failedActionState({ formError: REPLY_MALFORMED_MESSAGE })
-      : failedActionState({ fieldErrors: { [REPLY_BODY_FIELD]: [parsed.bodyError] } });
-  }
+  const inquiryId = formData.get(REPLY_INQUIRY_ID_FIELD);
 
   const submission = createSubmissionTally();
 
   try {
+    const held = await checkHeld({
+      operation: INQUIRY_REPLY_OPERATION,
+      target: typeof inquiryId === "string" ? inquiryId : null,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
+      seal: readHeldSeal(formData),
+    });
+    if (held.kind === "expired") return { status: "expired" };
+    if (held.kind === "mismatched") {
+      return failedActionState({ formError: REPLY_MALFORMED_MESSAGE });
+    }
+
+    const parsed = parseAdminInquiryReplyForm(
+      withHeldContent(held.content, formData, [REPLY_INQUIRY_ID_FIELD]),
+    );
+
+    if (!parsed.ok) {
+      return parsed.reason === "unreadable"
+        ? failedActionState({ formError: REPLY_MALFORMED_MESSAGE })
+        : failedActionState({ fieldErrors: { [REPLY_BODY_FIELD]: [parsed.bodyError] } });
+    }
+
     await postInquiryReply(
       viewer,
       parsed.inquiryId,

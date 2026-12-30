@@ -25,8 +25,6 @@ const deps = {
 const resolver = createDevelopmentSessionResolver(deps);
 
 // sample:begin
-vi.mock("@/config/api/api.server", () => ({ getApiConfig: () => ({ mode: "mock" }) }));
-
 async function registrationRequest() {
   const { transaction } = await resolver.startAuthorization("/");
   const code = await issueDevelopmentAuthorizationCode({

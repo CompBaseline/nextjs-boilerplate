@@ -48,12 +48,22 @@ export function parseRegistrationForm(formData: FormData): RegistrationFormParse
     return { status: "invalid-input", fieldErrors: parsed.fieldErrors };
   }
 
-  const returnUrl = formData.get(RETURN_URL_FIELD);
-
   return {
     status: "ok",
     profile: parsed.profile,
     idempotencyKey: idempotencyKey.data,
-    returnUrl: toSafeReturnUrl(typeof returnUrl === "string" ? returnUrl : undefined),
+    returnUrl: readRegistrationReturnUrl(formData),
   };
+}
+
+/**
+ * 登録を終えた後の戻り先を読む。
+ *
+ * @param formData - 登録の画面から送信された `FormData`
+ * @returns 検証を通した相対パス。載っていなければ既定の戻り先
+ */
+export function readRegistrationReturnUrl(formData: FormData): SafeReturnUrl {
+  const returnUrl = formData.get(RETURN_URL_FIELD);
+
+  return toSafeReturnUrl(typeof returnUrl === "string" ? returnUrl : undefined);
 }

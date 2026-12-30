@@ -90,13 +90,14 @@ operationIds used.
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `sendInquiryMessageAction` | `actions.ts` | `ActionState<void, "body">` | `refresh()` | A field message (the body; for both pre-send validation and a contract 422), or a message next to the composer. If authentication has expired, `redirect` to login with this screen as the return destination |
+| `sendInquiryMessageAction` | `actions.ts` | `ActionState<void, "body">`, or that the submission was too old and was not sent | `refresh()` | A field message (the body; for both pre-send validation and a contract 422), or a message next to the composer. If authentication has expired, `redirect` to login with this screen as the return destination |
 
 **An idempotency key is always attached.** A message has no natural key, so resending a send whose response merely
 did not arrive produces a second message. The key keeps the same value while the outcome is open and is regenerated once a response
 settles the send. The contract's `409` can only mean a post under the same key still being processed — posts are only appended, and
 concurrent first posts both succeed — so the conversation declares that meaning (`in-progress`). While the outcome is open the body is
-`readOnly` and the field says why, so the resend carries the body that was sent.
+`readOnly` and the field says why, so the resend carries the body that was sent. A send whose outcome is unknown stays in the tab,
+and opening the screen again gives the same body and key back to the person who sent it.
 
 ## Test Perspectives
 

@@ -578,7 +578,7 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `a11y/` | 画面単位の a11y。1 つのエンジンで回る |
 | `maintenance/` | 配信を止めた状態の成立。**別の起動で回る**（前述） |
 | `metadata/` | インデックスさせる側の公開面。**別の build で回る**（前述） |
-| `submissions/` | 送信が二重に成立しないこと、開いたままの画面が、その後にログインした別の人として書き込まないこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
+| `submissions/` | 送信が二重に成立しないこと、結果の分からない送信が送った本人にだけ戻ること、開いたままの画面が、その後にログインした別の人として書き込まないこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、ベースライン画像は撮らない <!-- sample:line --> |
@@ -622,7 +622,7 @@ E2E だが、E2E は費用のため PR ごとには回らない（`.github/workf
 | `journeys/coupons` | 経由するマイページ・クーポンの画面・受け取りの Server Action が、題材の画面そのものである |
 | `journeys/checkout-coupon` | 経由するカート・クーポンを選ぶ購入確認・確定の Server Action が、題材の画面そのものである |
 | `journeys/form-before-hydration` | 開くカートと発送の一覧、送信する Server Action が、題材の画面そのものである |
-| `submissions/` | 送る対象の購入、クーポンの受け取り、2 つのクーポン発行が、サンプルの画面そのもの |
+| `submissions/` | 送る対象の購入、クーポンの受け取り、2 つのクーポン発行、会員登録、2 つの問い合わせの送信、キャンペーンの定義が、サンプルの画面そのもの |
 
 **残る spec は、残る画面しか指してはならない。**機構を見る spec（同意・CSP・別 origin・公開面・
 認証の前捌き）はどれも題材を要求していないので、入口（`/`）・停止画面・ログインのいずれかを
