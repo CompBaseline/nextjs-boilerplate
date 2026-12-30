@@ -105,11 +105,21 @@ const measurementsSchema = z.array(
  * 台が書き出した計測を読み戻す。
  *
  * @param text - 台が書いた JSON。
+ * @param shard - それを書いたはずの台。
  * @returns 読み取った計測
- * @throws JSON として読めないとき、値が欠けているか数でないとき。
+ * @throws JSON として読めないとき、値が欠けているか数でないとき、別の台の計測が混ざっているとき。
  */
-export function parseMeasurements(text: string): Measurement[] {
-  return measurementsSchema.parse(JSON.parse(text));
+export function parseMeasurements(text: string, shard: number): Measurement[] {
+  const measurements = measurementsSchema.parse(JSON.parse(text));
+  const stray = measurements.find((measurement) => measurement.shard !== shard);
+
+  if (stray !== undefined) {
+    throw new Error(
+      `${shard} 台目の結果に、別の台の計測が混ざっています: ${stray.name}（${String(stray.shard)} 台目）`,
+    );
+  }
+
+  return measurements;
 }
 
 /** 画面 1 つぶんの判定。 */
@@ -208,7 +218,7 @@ export function judge(
   }
 
   return measurements
-    .filter((measurement) => measurement.control !== true)
+    .filter(({ control, name }) => control !== true || name !== budget.floor.screen)
     .map((measurement) => {
       const limits = limitsFor(budget, measurement.name);
       const floorTbtMs =

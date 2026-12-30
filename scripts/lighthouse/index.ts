@@ -49,7 +49,7 @@ import {
 import { planScreens, planTargets, type Target } from "./plan";
 import { paintWarning, renderFloor, renderReport } from "./report";
 import { parseCookiePairs } from "./session";
-import { expectedTotal, isShardFile, parseShard, shardFileName } from "./shard";
+import { expectedTotal, parseShard, shardFileName, shardIndexOf } from "./shard";
 import { decideTrigger } from "./trigger";
 
 /**
@@ -369,7 +369,7 @@ function judgeAll(
 
   if (floors.length > 0) {
     console.error(
-      `\n❌ 床（${budget.floor.screen}）の TBT が上限を超えました（${floors.map(({ values }) => Math.round(values.tbtMs)).join("、")} / ${budget.floor.tbtMs.limit} ms）。引いた後の差は当てになりません。`,
+      `\n❌ 床（${budget.floor.screen}）の TBT が上限を超えました（${floors.map(({ values }) => values.tbtMs.toFixed(1)).join("、")} / ${budget.floor.tbtMs.limit} ms）。引いた後の差は当てになりません。`,
     );
     process.exitCode = 1;
   }
@@ -394,7 +394,8 @@ function judgeAll(
  * 束ねると、測らなかった画面が「緩和が宣言されているのに居ない画面」として現れ、原因を
  * 取り違えます。
  *
- * @throws 結果の台数が揃っていないとき（{@link expectedTotal}）、結果の値が欠けているとき
+ * @throws 結果の台数が揃っていないとき（{@link expectedTotal}）、結果の値が欠けているか、
+ * 別の台の計測が混ざっているとき
  */
 function merge(): void {
   const budget = parseBudget(readFileSync(BUDGET_FILE, "utf8"));
@@ -402,9 +403,13 @@ function merge(): void {
 
   const total = expectedTotal(names);
 
-  const measurements = names
-    .filter(isShardFile)
-    .flatMap((name) => parseMeasurements(readFileSync(join(OUTPUT_DIR, name), "utf8")));
+  const measurements = names.flatMap((name) => {
+    const shard = shardIndexOf(name);
+
+    return shard === undefined
+      ? []
+      : parseMeasurements(readFileSync(join(OUTPUT_DIR, name), "utf8"), shard);
+  });
 
   judgeAll(
     measurements,

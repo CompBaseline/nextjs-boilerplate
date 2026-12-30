@@ -174,7 +174,7 @@ describe("parseMeasurements", () => {
       },
     ];
 
-    expect(parseMeasurements(JSON.stringify(written))).toEqual(written);
+    expect(parseMeasurements(JSON.stringify(written), 1)).toEqual(written);
   });
 
   // ----- 異常系 -----
@@ -183,20 +183,32 @@ describe("parseMeasurements", () => {
     (key) => {
       const { [key]: _, ...values } = measurement("home").values;
 
-      expect(() => parseMeasurements(JSON.stringify([{ ...measurement("home"), values }]))).toThrow(
-        key,
-      );
+      expect(() =>
+        parseMeasurements(JSON.stringify([{ ...measurement("home"), values }]), 1),
+      ).toThrow(key);
     },
   );
 
   it("数にならなかった値は null で届くので、落とす", () => {
     const broken = measurement("home", { tbtMs: Number.NaN });
 
-    expect(() => parseMeasurements(JSON.stringify([broken]))).toThrow(/tbtMs/);
+    expect(() => parseMeasurements(JSON.stringify([broken]), 1)).toThrow(/tbtMs/);
   });
 
   it("JSON として壊れていれば落ちる", () => {
-    expect(() => parseMeasurements("[")).toThrow(SyntaxError);
+    expect(() => parseMeasurements("[", 1)).toThrow(SyntaxError);
+  });
+
+  it("別の台の計測が混ざっていれば、画面と台を挙げて落ちる", () => {
+    const written = [floorOf(40, { shard: 1 }), floorOf(40, { shard: 2 })];
+
+    expect(() => parseMeasurements(JSON.stringify(written), 1)).toThrow(
+      /1 台目.*not-found（2 台目）/,
+    );
+  });
+
+  it("どの台が測ったかを持たない計測は、受け取らない", () => {
+    expect(() => parseMeasurements(JSON.stringify([measurement("home")]), 1)).toThrow(/別の台/);
   });
 });
 
@@ -273,10 +285,15 @@ describe("judge", () => {
       floorOf(90, { shard: 2, control: true }),
     ];
 
-    expect(judge(measurements, BUDGET, [1, 2]).map(({ floorTbtMs }) => floorTbtMs)).toEqual([
-      40,
-      90,
-      undefined,
+    expect(
+      judge(measurements, BUDGET, [1, 2]).map(({ floorTbtMs, judged }) => [
+        floorTbtMs,
+        judged.tbtMs,
+      ]),
+    ).toEqual([
+      [40, 260],
+      [90, 210],
+      [undefined, 40],
     ]);
   });
 
@@ -347,6 +364,12 @@ describe("judge", () => {
     expect(judge([measurement("home", { tbtMs: 340 }), floorOf(100)], BUDGET)[0]?.over).toEqual({
       tbtMs: 40,
     });
+  });
+
+  it("床でない画面は、機械の速さを読む印が付いていても判定から外さない", () => {
+    const marked: Measurement = { ...measurement("home", { lcpMs: 3000 }), control: true };
+
+    expect(judge([marked, floorOf()], BUDGET)[0]?.over).toEqual({ lcpMs: 500 });
   });
 
   it("床の画面が床の上限を超えれば現れる", () => {
