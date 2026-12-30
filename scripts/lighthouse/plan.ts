@@ -1,3 +1,4 @@
+import type { ScreenSession } from "../../e2e/lib/dev-session";
 import type { Screen } from "../../e2e/lib/screens";
 import { type Shard, selectShard } from "./shard";
 
@@ -15,8 +16,8 @@ export type Target = {
   readonly name: string;
   /** 実際に開く URL。 */
   readonly url: string;
-  /** 開く前に作る session の役割。要らない画面では `undefined`。 */
-  readonly role: string | undefined;
+  /** 開く前に作る session。要らない画面では `undefined`。 */
+  readonly session: ScreenSession | undefined;
 };
 
 /**
@@ -36,7 +37,7 @@ export function planTargets(screens: readonly Screen[], baseUrl: string): Target
   return screens.map((screen) => ({
     name: screen.name,
     url: new URL(screen.path, baseUrl).toString(),
-    role: screen.signedIn,
+    session: screen.signedIn,
   }));
 }
 

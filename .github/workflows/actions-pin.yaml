@@ -94,11 +94,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- actions-pin-result -->'
+          marker: "<!-- actions-pin-result -->"
           status: ${{ steps.actions-pin.outputs.status }}
           title: ${{ steps.actions-pin.outputs.title }}
           body-file: /tmp/actions-pin.log
-          details-summary: 'actions-pin log'
+          details-summary: "actions-pin log"
 
       - name: Fail if the pin check failed
         if: always() && steps.actions-pin.outputs.status != 'success'

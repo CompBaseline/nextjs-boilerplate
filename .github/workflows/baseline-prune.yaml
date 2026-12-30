@@ -14,7 +14,7 @@ name: Baseline Prune
 on:
   schedule:
     # 04:00 UTC on the first of the month.
-    - cron: '0 4 1 * *'
+    - cron: "0 4 1 * *"
   workflow_dispatch:
 
 permissions:
@@ -115,6 +115,6 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[VRT] 基準画像の置き場を掃除する'
+          title: "[VRT] 基準画像の置き場を掃除する"
           body-file: /tmp/baseline-store-issue.md
           label: test

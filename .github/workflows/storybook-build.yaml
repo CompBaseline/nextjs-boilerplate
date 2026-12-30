@@ -134,11 +134,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- storybook-build-result -->'
+          marker: "<!-- storybook-build-result -->"
           status: ${{ steps.storybook-build.outputs.status || 'success' }}
           title: ${{ steps.storybook-build.outputs.title || steps.standdown.outputs.title }}
           body-file: /tmp/storybook-build.log
-          details-summary: 'build-storybook log'
+          details-summary: "build-storybook log"
 
       - name: Fail if build-storybook failed
         if: always() && steps.scope.outputs.relevant == 'true' && steps.storybook-build.outputs.status != 'success'

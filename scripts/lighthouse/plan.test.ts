@@ -11,7 +11,7 @@ describe("planTargets", () => {
     const screens: Screen[] = [{ route: "/", name: "home", path: "/" }];
 
     expect(planTargets(screens, BASE_URL)).toEqual([
-      { name: "home", url: "http://127.0.0.1:3300/", role: undefined },
+      { name: "home", url: "http://127.0.0.1:3300/", session: undefined },
     ]);
   });
 
@@ -40,8 +40,18 @@ describe("planTargets", () => {
       { route: "/admin/reports", name: "admin", path: "/admin/reports", signedIn: "admin" },
     ];
 
-    expect(planTargets(screens, BASE_URL)[0]?.role).toBe("admin");
+    expect(planTargets(screens, BASE_URL)[0]?.session).toBe("admin");
   });
+
+  // sample:begin
+  it("未登録で開くと宣言した画面は、その指定を運ぶ", () => {
+    const screens: Screen[] = [
+      { route: "/onboarding", name: "onboarding", path: "/onboarding", signedIn: "unregistered" },
+    ];
+
+    expect(planTargets(screens, BASE_URL)[0]?.session).toBe("unregistered");
+  });
+  // sample:end
 
   it("画面が 1 つも無ければ空を返す", () => {
     expect(planTargets([], BASE_URL)).toEqual([]);

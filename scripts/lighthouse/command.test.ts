@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildChromeFlags, buildLighthouseArgs, readBlockedOrigin } from "./command";
 import type { Target } from "./plan";
 
-const TARGET: Target = { name: "home", url: "http://127.0.0.1:3300/", role: undefined };
+const TARGET: Target = { name: "home", url: "http://127.0.0.1:3300/", session: undefined };
 
 /** 引数を組み立てる。 */
 function args(): string[] {

@@ -12,7 +12,12 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import { chromium } from "@playwright/test";
-import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../../e2e/lib/dev-session";
+import {
+  type ScreenSession,
+  TEST_SESSION_ISSUED_STATUS,
+  TEST_SESSION_PATH,
+  testSessionRequest,
+} from "../../e2e/lib/dev-session";
 import {
   listScreenRoutes,
   resolveScreens,
@@ -116,23 +121,23 @@ function consentCookie(host: string): BrowserCookie {
 }
 
 /**
- * 役割を持つ画面のための session cookie を発行する。
+ * session の要る画面のための cookie を発行する。
  *
  * @param baseUrl - 計測するアプリの起点
- * @param role - 発行する役割
+ * @param session - 発行する session
  * @param host - cookie を効かせる宛先
  * @returns ブラウザへ置く cookie。同意ぶんは呼び出し側が足す。
  * @throws 発行の口が session を発行しなかったとき、cookie を返さなかったとき
  */
 async function issueSessionCookies(
   baseUrl: string,
-  role: string,
+  session: ScreenSession,
   host: string,
 ): Promise<BrowserCookie[]> {
   const response = await fetch(new URL(TEST_SESSION_PATH, baseUrl), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ role }),
+    body: JSON.stringify(testSessionRequest(session)),
   });
 
   if (response.status !== TEST_SESSION_ISSUED_STATUS) {
@@ -454,15 +459,15 @@ async function measureAll(): Promise<void> {
   console.error(`🚧 要求を止める配信元: ${blockedOrigin ?? "ありません"}`);
 
   for (const target of planTargets(screens, baseUrl)) {
-    if (target.role !== undefined && !sessions.has(target.role)) {
-      sessions.set(target.role, await issueSessionCookies(baseUrl, target.role, host));
+    if (target.session !== undefined && !sessions.has(target.session)) {
+      sessions.set(target.session, await issueSessionCookies(baseUrl, target.session, host));
     }
 
     console.error(`⏱️  ${target.name}`);
 
     const measurement = await measure(target, budget.runs.count, [
       consent,
-      ...(target.role === undefined ? [] : (sessions.get(target.role) ?? [])),
+      ...(target.session === undefined ? [] : (sessions.get(target.session) ?? [])),
     ]);
 
     measurements.push({

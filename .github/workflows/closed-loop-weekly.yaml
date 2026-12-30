@@ -24,15 +24,15 @@ name: Closed Loop Weekly
 on:
   schedule:
     # 22:00 UTC Sunday — Monday 07:00 JST, so the report is waiting at the start of the week.
-    - cron: '0 22 * * 0'
+    - cron: "0 22 * * 0"
   workflow_dispatch:
     inputs:
       from:
-        description: 'Start of the period (YYYY-MM-DD). Alone, covers 7 days from it. With neither, the last complete week (Mon-Sun, JST).'
+        description: "Start of the period (YYYY-MM-DD). Alone, covers 7 days from it. With neither, the last complete week (Mon-Sun, JST)."
         required: false
         type: string
       to:
-        description: 'End of the period (YYYY-MM-DD). Alone, covers the 7 days ending on it.'
+        description: "End of the period (YYYY-MM-DD). Alone, covers the 7 days ending on it."
         required: false
         type: string
 

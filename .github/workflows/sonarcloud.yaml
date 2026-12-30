@@ -74,7 +74,7 @@ jobs:
       report: ${{ steps.handover.outcome == 'success' && format('sonarcloud-comment-{0}', github.run_attempt) || '' }}
       # Not `success`: the point of this comment is that no verdict exists.
       status: unconfigured
-      title: '## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)'
+      title: "## ⏭️ SonarQube Cloud: SKIP (SONAR_TOKEN 未設定)"
 
     steps:
       - name: Harden the runner

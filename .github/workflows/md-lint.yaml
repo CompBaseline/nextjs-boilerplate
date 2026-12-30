@@ -86,11 +86,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- md-lint-result -->'
+          marker: "<!-- md-lint-result -->"
           status: ${{ steps.md-lint.outputs.status }}
           title: ${{ steps.md-lint.outputs.title }}
           body-file: /tmp/md-lint.log
-          details-summary: 'markdownlint / mermaid log'
+          details-summary: "markdownlint / mermaid log"
 
       - name: Fail if markdown lint failed
         if: always() && steps.md-lint.outputs.status != 'success'

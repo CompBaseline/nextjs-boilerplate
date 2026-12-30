@@ -86,13 +86,6 @@ overrides:
   # 11.0.25 で塞ぐ。
   # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.25 以上を要求したら撤去する。
   "minimatch@>=11 <11.0.25": ">=11.0.25 <12"
-  # minimatch (glob 経由で Storybook の依存、typescript-eslint、eslint が引く) の推移的依存。
-  # GHSA-cchq-frgv-rjh5 (high): 展開の中間結果に上限が無く、短い入力で処理が止まらなくなる。
-  # GHSA-6j4f-fj2g-mc7p / GHSA-qhr7-859c-m2p7 (high): カンマ区切りと入れ子の波括弧の再帰に上限が
-  # 無く、スタックを使い切る。GHSA-q2hr-2g5m-vwhr (moderate): `{a},b}` の書き換えが入力長に対して
-  # 二次で伸びる。5.0.12 で 3 件とも塞がれた。
-  # minimatch の宣言は ^5.0.5 / ^5.0.8 で 5.0.12 はその内側。minimatch が 5.0.12 以上を要求したら撤去する。
-  "brace-expansion@<5.0.12": ">=5.0.12 <6"
   # cosmiconfig (commitlint が引く) の推移的依存。
   # GHSA-pmgw-qhcx-hj4c (high): !!omap の解決が入力長に対して二次で伸びる。
   # cosmiconfig の宣言は ^4.1.0 で 4.3.1 はその内側。cosmiconfig が 4.3.1 以上を要求したら撤去する。
@@ -103,16 +96,10 @@ overrides:
   # GHSA-vfgh-jcmw-g37q (low): html を有効にするとインライン HTML の解析が二次で伸びる。14.3.3 で塞がれた。
   # typedoc の宣言は ^14.3.0 で 14.3.3 はその内側。typedoc が 14.3.3 以上を要求したら撤去する。
   "markdown-it@<14.3.3": ">=14.3.3 <15"
-  # markdownlint-cli2 の推移的依存。lint の実行時にしか走らない。
-  # GHSA-gfr2-rv44-r23c / GHSA-vfgh-jcmw-g37q に加え、GHSA-r7fv-28h4-cvq7 (high): smartquotes が
-  # 閉じない引用符で二次で伸びる。15.0.3 で 3 件とも塞がれた。
-  # **この宣言は上流の宣言範囲の内側から外れる。** markdownlint-cli2 は 15.0.1 の完全固定で、
-  # 内側に留まると塞げない。15.0.3 は 15.0.x の patch で、組み合わせの検証は pnpm lint:md が代える。
-  # markdownlint-cli2 が 15.0.3 以上を要求したら撤去する。
-  "markdown-it@>=15.0.0 <15.0.3": ">=15.0.3 <16"
-  # postcss の推移的依存。
+  # postcss（直接依存と、next が引くもの）の推移的依存。
   # GHSA-8v8w-v8xg-79rf (high): 自前の生成器を渡すと終わらない場合がある。
-  # postcss の宣言は ^3.3.6 で 3.3.18 はその内側。postcss が 3.3.18 以上を要求したら撤去する。
+  # 最も狭いのは next が引く postcss の ^3.3.16 で、3.3.18 はその内側。
+  # 木にあるすべての postcss が 3.3.18 以上を要求したら撤去する。
   "nanoid@>=3 <3.3.18": ">=3.3.18 <4"
   # body-parser（shadcn CLI > @modelcontextprotocol/sdk > express が引く）の推移的依存。
   # GHSA-4mjr-xmp4-gh2g / GHSA-x5fp-wj9c-mxmx (high): 配列・オブジェクトの解析が入力長に対して
@@ -131,7 +118,7 @@ overrides:
   # GHSA-m9gg-hp2v-232j (high): 設定によって getAuthContext が未認可の証明書を認可済みとして返す。
   # GHSA-f596-whhp-79r4 (low): method handler が投げたエラーの文言を status message でクライアントへ返す。
   # 依存の検査が、修正済みの 1.14.5 も対象と答えるため、1.14.7 に上げる。
-  # otlp-grpc-exporter-base の宣言は ^1.14.3 で 1.14.7 はその内側。
+  # otlp-grpc-exporter-base の宣言は ^1.14.5 で 1.14.7 はその内側。
   # @opentelemetry/otlp-grpc-exporter-base が 1.14.7 以上を要求したら撤去する。
   "@grpc/grpc-js@>=1.14.0 <1.14.7": ">=1.14.7 <2"
   # @grpc/proto-loader が引く実行時の推移的依存。GHSA-85hq-9rm8-3w8q / GHSA-vr58-973w-rrxh を 7.6.6 で塞ぐ。
@@ -183,8 +170,8 @@ overrides:
   "probe-image-size@>=7 <7.5.0": ">=7.5.0 <8"
   # @tiptap/pm ほか prosemirror の各パッケージが引く。リッチテキストの編集面で browser 上を走る。
   # GHSA-c8x8-7fp4-3x9w (high): 攻撃者が用意した HTML を貼り付けると、編集面のある window で
-  # スクリプトが走る。宣言は最も狭い @tiptap/pm でも ^1.41.9 で 1.42.3 はその内側。
-  # @tiptap/pm が 1.42.3 以上を要求したら撤去する。
+  # スクリプトが走る。@tiptap/pm は 1.42.3 以上を要求するが、prosemirror-tables の
+  # ^1.41.4 など、下回る宣言が残る。引く側のすべてが 1.42.3 以上を要求したら撤去する。
   "prosemirror-view@<1.42.3": ">=1.42.3 <2"
   # express（shadcn CLI > @modelcontextprotocol/sdk が引く）の推移的依存。
   # GHSA-jqcg-44mw-7w3h (critical): IPv4-mapped IPv6 で短い prefix の信頼サブネットを書くと、
@@ -201,25 +188,6 @@ overrides:
   # event loop を長時間塞ぐ。宣言はいずれも ^1.2.1 で 1.2.2 はその内側。
   # 4 つがすべて 1.2.2 以上を要求したら撤去する。
   "source-map-js@>=1.0.0 <1.2.2": ">=1.2.2 <2"
-  # markdownlint-cli2 / knip の推移的依存で、直接依存でもある。lint と未使用検査の実行時にしか走らない。
-  # GHSA-r4xh-jqrq-34v2 (moderate): parse() が鍵の行ごとに文書の末尾まで走査し直し、二次で伸びる。
-  # **この宣言は上流の宣言範囲の内側から外れる。** markdownlint-cli2 は範囲ではなく 1.8.0 の完全
-  # 固定で、最新の 0.23.3 でも同じなので、内側に留まると塞げない。組み合わせの検証は、markdown を
-  # 触る変更ごとに走る pnpm lint:md で代える。markdownlint-cli2 が 1.9.0 以上を要求したら撤去する。
-  "smol-toml@<1.9.0": ">=1.9.0 <2"
-  # eslint-plugin-boundaries の推移的依存。lint の実行時にしか走らず、配信物には入らない。
-  # GHSA-8r5x-fm3f-whwj / GHSA-p8wg-vrv2-v86f (critical): AST の型の取り違えと own property 検査の
-  # 迂回で、compile が任意の JavaScript を差し込める。GHSA-xw65-4hp5-5hc7 (moderate): 事前コンパイル
-  # 済みテンプレートのインライン埋め込みで同じことが起きる。
-  # **この宣言は上流の宣言範囲の内側から外れる。** eslint-plugin-boundaries は 4.7.9 の完全固定で、
-  # 内側に留まると塞げない。4.7.10 は 4.7.x の patch で、組み合わせの検証は lint:ci が代える。
-  # eslint-plugin-boundaries が 4.7.10 以上を要求したら撤去する。
-  "handlebars@<4.7.10": ">=4.7.10 <5"
-  # lighthouse の推移的依存。Lighthouse の計測時にしか走らず、配信物には入らない。
-  # GHSA-mrhx-c7xc-m3w5 (high): 25.13.0 未満が引く chromium-bidi 17 は zod 3 を引き、3.x に修正版が無い。
-  # 25.13.0 以降は zod 4 系の chromium-bidi 157.0.8090-0 を引く (trustPolicyExclude を参照)。
-  # lighthouse の宣言は ^25.3.0 で 25.13.0 はその内側。lighthouse が 25.13.0 以上を要求したら撤去する。
-  "puppeteer-core@>=25 <25.13.0": ">=25.13.0 <26"
   # @dotenvx/dotenvx (shadcn CLI の推移的依存) の推移的依存。配信物には入らない。
   # GHSA-3f7j-7jwc-fxfj (high) / GHSA-7648-jmwf-vw7j (moderate) /
   # GHSA-4vjg-vx72-qq4g (low): 5.33.16 で塞ぐ。宣言 ^5.22.11 の内側。

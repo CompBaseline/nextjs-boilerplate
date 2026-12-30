@@ -141,8 +141,7 @@ export const COUPON_MIN_PURCHASE_INVALID_MESSAGE =
 
 /** 打たれた最低購入額を読んだ結果。 */
 export type MinPurchaseAmountReading =
-  | { readonly ok: true; readonly amount: number | null }
-  | { readonly ok: false };
+  { readonly ok: true; readonly amount: number | null } | { readonly ok: false };
 
 /**
  * 主単位で打たれた最低購入額を、最小単位の額として読む。

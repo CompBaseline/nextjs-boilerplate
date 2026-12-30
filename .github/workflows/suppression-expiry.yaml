@@ -23,7 +23,7 @@ on:
   schedule:
     # Weekly, offset from the other Monday jobs so the runner queue is not asked for
     # several at the same minute.
-    - cron: '15 2 * * 1'
+    - cron: "15 2 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -109,7 +109,7 @@ jobs:
         uses: ./.github/actions/upsert-issue
         with:
           github-token: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
-          title: '[Suppression] 撤回条件を満たした抑止が残っている'
+          title: "[Suppression] 撤回条件を満たした抑止が残っている"
           body-file: /tmp/suppression-expiry.md
           label: chore
 
