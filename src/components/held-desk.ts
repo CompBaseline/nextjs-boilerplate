@@ -494,11 +494,11 @@ export function createHeldDesk<T, TField extends string>({
           AbortSignal.any([request.signal, signalFor(SEAL_TIMEOUT_MS)]),
         ),
         replaced,
-      ]);
+      ]).finally(() => {
+        if (passOn === ownPassOn) passOn = null;
+      });
       if ("key" in answer && answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
     } catch (error) {
-      if (passOn === ownPassOn) passOn = null;
-
       return dispatch(
         { type: "seal-failed", revision },
         { seal: "", state: actionStateFromError(asUnavailable(error)) },
@@ -506,7 +506,6 @@ export function createHeldDesk<T, TField extends string>({
     }
 
     if ("next" in answer) return answer.next;
-    if (passOn === ownPassOn) passOn = null;
     if (revision === screen.revision) sealed = answer.value;
 
     return dispatch({ type: "sealed", revision, seal: answer.value.seal });
