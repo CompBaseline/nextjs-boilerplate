@@ -23,9 +23,19 @@ export const postSignInsBodyAttemptIdMin = 16;
 
 export const postSignInsBodyAttemptIdMax = 128;
 
+export const postSignInsBodyLoginIdMin = 1;
+
 export const postSignInsBodyLoginIdMax = 256;
 
+export const postSignInsBodyPasswordMin = 1;
+
 export const postSignInsBodyPasswordMax = 256;
+
+export const postSignInsResponseOneAccessTokenMin = 1;
+
+export const postSignInsResponseOneIssuerMin = 1;
+
+export const postSignInsResponseOneSubjectMin = 1;
 
 export const postSignInsResponseTwoContinuationMin = 16;
 
@@ -45,15 +55,25 @@ export const postSignInChallengesBodyCodeMax = 6;
 
 export const postSignInChallengesBodyCodeRegExp = new RegExp("^[0-9]{6}$");
 
+export const postSignInChallengesResponseOneAccessTokenMin = 1;
+
+export const postSignInChallengesResponseOneIssuerMin = 1;
+
+export const postSignInChallengesResponseOneSubjectMin = 1;
+
 export const postSignInChallengesResponseTwoContinuationMin = 16;
 
 export const postSignInChallengesResponseTwoContinuationMax = 256;
 
 export const getUsersQueryPageDefault = 1;
 
+export const getUsersQueryPageMin = 1;
+
 export const getUsersQueryPageMax = 10000;
 
 export const getUsersQueryPerPageDefault = 10;
+
+export const getUsersQueryPerPageMin = 1;
 
 export const getUsersQueryPerPageMax = 100;
 
@@ -72,6 +92,8 @@ export const getUsersResponseOneUsersItemCityMax = 100;
 export const getUsersResponseOneUsersItemStreetMax = 255;
 
 export const getUsersResponseOneUsersItemBuildingMax = 255;
+
+export const postUsersHeaderIdempotencyKeyMin = 1;
 
 export const postUsersHeaderIdempotencyKeyMax = 255;
 
@@ -243,13 +265,19 @@ export const getUsersMeCouponsResponseCouponsItemDiscountValueRegExp = new RegEx
   "^\\d+(\\.\\d+)?$",
 );
 
+export const getUsersSearchQueryKeywordMin = 1;
+
 export const getUsersSearchQueryKeywordMax = 255;
 
 export const getUsersSearchQueryPageDefault = 1;
 
+export const getUsersSearchQueryPageMin = 1;
+
 export const getUsersSearchQueryPageMax = 10000;
 
 export const getUsersSearchQueryPerPageDefault = 10;
+
+export const getUsersSearchQueryPerPageMin = 1;
 
 export const getUsersSearchQueryPerPageMax = 100;
 
@@ -277,6 +305,8 @@ export const getUsersFeedQueryAfterRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const getUsersFeedQueryFirstDefault = 50;
 
+export const getUsersFeedQueryFirstMin = 1;
+
 export const getUsersFeedQueryFirstMax = 200;
 
 export const getUsersFeedResponseOneUsersItemFirstNameMax = 100;
@@ -301,6 +331,8 @@ export const getProductsQueryAfterRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const getProductsQueryFirstDefault = 50;
 
+export const getProductsQueryFirstMin = 1;
+
 export const getProductsQueryFirstMax = 200;
 
 export const getProductsQueryCategoryIdMax = 36;
@@ -315,13 +347,19 @@ export const getProductsQueryStatusIdRegExp = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
 
+export const getProductsQueryCategoryCodesItemMin = 1;
+
 export const getProductsQueryCategoryCodesItemMax = 32767;
 
 export const getProductsQueryCategoryCodesMax = 32;
 
+export const getProductsQueryStatusCodesItemMin = 1;
+
 export const getProductsQueryStatusCodesItemMax = 32767;
 
 export const getProductsQueryStatusCodesMax = 32;
+
+export const getProductsQueryKeywordMin = 1;
 
 export const getProductsQueryKeywordMax = 255;
 
@@ -345,6 +383,8 @@ export const getProductsResponseOneProductsItemNameMax = 255;
 
 export const getProductsResponseOneProductsItemPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const getProductsResponseOneProductsItemImagesItemDisplaySortMin = 1;
+
 export const getProductsResponseOneProductsItemImagesItemDisplaySortMax = 32767;
 
 export const postProductsBodyNameMax = 255;
@@ -367,6 +407,8 @@ export const postProductsBodyImagesItemImagePathRegExp = new RegExp(
   "^products/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg|webp)$",
 );
 
+export const postProductsBodyImagesItemDisplaySortMin = 1;
+
 export const postProductsBodyImagesItemDisplaySortMax = 32767;
 
 export const postProductsBodyImagesMax = 20;
@@ -374,6 +416,8 @@ export const postProductsBodyImagesMax = 20;
 export const postProductsResponseNameMax = 255;
 
 export const postProductsResponsePriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const postProductsResponseImagesItemDisplaySortMin = 1;
 
 export const postProductsResponseImagesItemDisplaySortMax = 32767;
 
@@ -389,13 +433,19 @@ export const getProductsCountQueryStatusIdRegExp = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
 
+export const getProductsCountQueryCategoryCodesItemMin = 1;
+
 export const getProductsCountQueryCategoryCodesItemMax = 32767;
 
 export const getProductsCountQueryCategoryCodesMax = 32;
 
+export const getProductsCountQueryStatusCodesItemMin = 1;
+
 export const getProductsCountQueryStatusCodesItemMax = 32767;
 
 export const getProductsCountQueryStatusCodesMax = 32;
+
+export const getProductsCountQueryKeywordMin = 1;
 
 export const getProductsCountQueryKeywordMax = 255;
 
@@ -427,6 +477,8 @@ export const getProductsDetailResponseNameMax = 255;
 
 export const getProductsDetailResponsePriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const getProductsDetailResponseImagesItemDisplaySortMin = 1;
+
 export const getProductsDetailResponseImagesItemDisplaySortMax = 32767;
 
 export const patchProductsDetailPathProductIdMax = 36;
@@ -455,6 +507,8 @@ export const patchProductsDetailBodyImagesItemImagePathRegExp = new RegExp(
   "^products/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg|webp)$",
 );
 
+export const patchProductsDetailBodyImagesItemDisplaySortMin = 1;
+
 export const patchProductsDetailBodyImagesItemDisplaySortMax = 32767;
 
 export const patchProductsDetailBodyImagesMax = 20;
@@ -462,6 +516,8 @@ export const patchProductsDetailBodyImagesMax = 20;
 export const patchProductsDetailResponseNameMax = 255;
 
 export const patchProductsDetailResponsePriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const patchProductsDetailResponseImagesItemDisplaySortMin = 1;
 
 export const patchProductsDetailResponseImagesItemDisplaySortMax = 32767;
 
@@ -471,11 +527,15 @@ export const postProductsDiscontinuePathProductIdRegExp = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
 
+export const postProductsDiscontinueHeaderIdempotencyKeyMin = 1;
+
 export const postProductsDiscontinueHeaderIdempotencyKeyMax = 255;
 
 export const postProductsDiscontinueHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
 
 export const postProductsDiscontinueBodyCouponDiscountRateRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const postProductsDiscontinueBodyCouponValidityDaysMin = 1;
 
 export const postProductsDiscontinueBodyCouponValidityDaysMax = 365;
 
@@ -495,9 +555,13 @@ export const patchProductsStockResponseNameMax = 255;
 
 export const patchProductsStockResponsePriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const patchProductsStockResponseImagesItemDisplaySortMin = 1;
+
 export const patchProductsStockResponseImagesItemDisplaySortMax = 32767;
 
 export const getProductsRankingQuantityQueryLimitDefault = 10;
+
+export const getProductsRankingQuantityQueryLimitMin = 1;
 
 export const getProductsRankingQuantityQueryLimitMax = 100;
 
@@ -508,6 +572,8 @@ export const getProductsRankingQuantityResponseRankingsItemPriceRegExp = new Reg
 );
 
 export const getProductsRankingAmountQueryLimitDefault = 10;
+
+export const getProductsRankingAmountQueryLimitMin = 1;
 
 export const getProductsRankingAmountQueryLimitMax = 100;
 
@@ -523,11 +589,15 @@ export const getProductsRankingAmountResponseRankingsItemSalesAmountRegExp = new
 
 export const getProductsLowStockQueryLimitDefault = 20;
 
+export const getProductsLowStockQueryLimitMin = 1;
+
 export const getProductsLowStockQueryLimitMax = 100;
 
 export const getProductsLowStockResponseProductsItemNameMax = 255;
 
 export const getProductsLowStockResponseProductsItemPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const getProductsLowStockResponseProductsItemImagesItemDisplaySortMin = 1;
 
 export const getProductsLowStockResponseProductsItemImagesItemDisplaySortMax = 32767;
 
@@ -553,13 +623,19 @@ export const getPurchasesQueryAfterRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const getPurchasesQueryFirstDefault = 50;
 
+export const getPurchasesQueryFirstMin = 1;
+
 export const getPurchasesQueryFirstMax = 200;
+
+export const getPurchasesQueryStatusCodesItemMin = 1;
 
 export const getPurchasesQueryStatusCodesItemMax = 32767;
 
 export const getPurchasesQueryStatusCodesMax = 32;
 
 export const getPurchasesQueryIncludeOtherUsersDefault = false;
+
+export const postPurchasesHeaderIdempotencyKeyMin = 1;
 
 export const postPurchasesHeaderIdempotencyKeyMax = 255;
 
@@ -581,7 +657,13 @@ export const postPurchasesResponseReferenceAmountRateRegExp = new RegExp("^\\d+(
 
 export const getPurchasesShippableQueryLimitDefault = 20;
 
+export const getPurchasesShippableQueryLimitMin = 1;
+
 export const getPurchasesShippableQueryLimitMax = 100;
+
+export const getPurchasesShippableResponseGroupsItemPurchasesMin = 1;
+
+export const getPurchasesDetailPathPurchaseCodeMin = 1;
 
 export const getPurchasesDetailPathPurchaseCodeMax = 50;
 
@@ -591,19 +673,27 @@ export const getPurchasesDetailResponseAppliedCouponOneDiscountValueRegExp = new
 
 export const getPurchasesDetailResponseDetailsItemUnitPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const patchPurchasesCancelPathPurchaseCodeMin = 1;
+
 export const patchPurchasesCancelPathPurchaseCodeMax = 50;
 
 export const patchPurchasesCancelResponseDetailsItemUnitPriceRegExp = new RegExp(
   "^\\d+(\\.\\d+)?$",
 );
 
+export const patchPurchasesPayPathPurchaseCodeMin = 1;
+
 export const patchPurchasesPayPathPurchaseCodeMax = 50;
 
 export const patchPurchasesPayResponseDetailsItemUnitPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const patchPurchasesShipPathPurchaseCodeMin = 1;
+
 export const patchPurchasesShipPathPurchaseCodeMax = 50;
 
 export const patchPurchasesShipResponseDetailsItemUnitPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const patchPurchasesDeliverPathPurchaseCodeMin = 1;
 
 export const patchPurchasesDeliverPathPurchaseCodeMax = 50;
 
@@ -637,6 +727,8 @@ export const putCartsMeItemHeaderXCartSessionMax = 43;
 
 export const putCartsMeItemHeaderXCartSessionRegExp = new RegExp("^[A-Za-z0-9_-]{43}$");
 
+export const putCartsMeItemBodyQuantityMin = 1;
+
 export const putCartsMeItemBodyQuantityMax = 99;
 
 export const putCartsMeItemResponseItemsItemUnitPriceRegExp = new RegExp("^\\d+(\\.\\d+)?$");
@@ -659,6 +751,8 @@ export const postCartsMeMergeHeaderXCartSessionMax = 43;
 
 export const postCartsMeMergeHeaderXCartSessionRegExp = new RegExp("^[A-Za-z0-9_-]{43}$");
 
+export const postCartsMeMergeHeaderIdempotencyKeyMin = 1;
+
 export const postCartsMeMergeHeaderIdempotencyKeyMax = 255;
 
 export const postCartsMeMergeHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
@@ -666,6 +760,8 @@ export const postCartsMeMergeHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\
 export const getCartsMeCouponsResponseCouponsItemCouponDiscountValueRegExp = new RegExp(
   "^\\d+(\\.\\d+)?$",
 );
+
+export const postCouponsHeaderIdempotencyKeyMin = 1;
 
 export const postCouponsHeaderIdempotencyKeyMax = 255;
 
@@ -675,11 +771,15 @@ export const postCouponsBodyDiscountValueRegExp = new RegExp("^\\d+(\\.\\d+)?$")
 
 export const postCouponsResponseDiscountValueRegExp = new RegExp("^\\d+(\\.\\d+)?$");
 
+export const postCouponsBulkIssueHeaderIdempotencyKeyMin = 1;
+
 export const postCouponsBulkIssueHeaderIdempotencyKeyMax = 255;
 
 export const postCouponsBulkIssueHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
 
 export const postCouponsBulkIssueBodyDiscountValueRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const postCampaignsHeaderIdempotencyKeyMin = 1;
 
 export const postCampaignsHeaderIdempotencyKeyMax = 255;
 
@@ -691,13 +791,19 @@ export const postCampaignsResponseDiscountValueRegExp = new RegExp("^\\d+(\\.\\d
 
 export const getCampaignsQueryPageDefault = 1;
 
+export const getCampaignsQueryPageMin = 1;
+
 export const getCampaignsQueryPageMax = 10000;
 
 export const getCampaignsQueryPerPageDefault = 10;
 
+export const getCampaignsQueryPerPageMin = 1;
+
 export const getCampaignsQueryPerPageMax = 100;
 
 export const getCampaignsResponseCampaignsItemDiscountValueRegExp = new RegExp("^\\d+(\\.\\d+)?$");
+
+export const postCampaignsClaimsHeaderIdempotencyKeyMin = 1;
 
 export const postCampaignsClaimsHeaderIdempotencyKeyMax = 255;
 
@@ -711,6 +817,8 @@ export const postCampaignsSuspendPathCampaignIdRegExp = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
 
+export const postCampaignsSuspendHeaderIdempotencyKeyMin = 1;
+
 export const postCampaignsSuspendHeaderIdempotencyKeyMax = 255;
 
 export const postCampaignsSuspendHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
@@ -723,32 +831,54 @@ export const getInquiriesQueryAfterRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const getInquiriesQueryFirstDefault = 50;
 
+export const getInquiriesQueryFirstMin = 1;
+
 export const getInquiriesQueryFirstMax = 200;
 
 export const getInquiriesMeMessagesQueryAfterSequenceMin = 0;
 
 export const getInquiriesMeMessagesQueryFirstDefault = 50;
 
+export const getInquiriesMeMessagesQueryFirstMin = 1;
+
 export const getInquiriesMeMessagesQueryFirstMax = 200;
 
+export const getInquiriesMeMessagesResponseMessagesItemSequenceMin = 1;
+
 export const getInquiriesMeMessagesResponseStreamCursorMin = 0;
+
+export const postInquiriesMeMessagesHeaderIdempotencyKeyMin = 1;
 
 export const postInquiriesMeMessagesHeaderIdempotencyKeyMax = 255;
 
 export const postInquiriesMeMessagesHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
 
+export const postInquiriesMeMessagesBodyBodyMin = 1;
+
 export const postInquiriesMeMessagesBodyBodyMax = 4000;
+
+export const postInquiriesMeMessagesResponseMessageSequenceMin = 1;
 
 export const getInquiriesDetailMessagesQueryAfterSequenceMin = 0;
 
 export const getInquiriesDetailMessagesQueryFirstDefault = 50;
 
+export const getInquiriesDetailMessagesQueryFirstMin = 1;
+
 export const getInquiriesDetailMessagesQueryFirstMax = 200;
 
+export const getInquiriesDetailMessagesResponseMessagesItemSequenceMin = 1;
+
 export const getInquiriesDetailMessagesResponseStreamCursorMin = 0;
+
+export const postInquiriesDetailMessagesHeaderIdempotencyKeyMin = 1;
 
 export const postInquiriesDetailMessagesHeaderIdempotencyKeyMax = 255;
 
 export const postInquiriesDetailMessagesHeaderIdempotencyKeyRegExp = new RegExp("^[\\x21-\\x7E]+$");
 
+export const postInquiriesDetailMessagesBodyBodyMin = 1;
+
 export const postInquiriesDetailMessagesBodyBodyMax = 4000;
+
+export const postInquiriesDetailMessagesResponseMessageSequenceMin = 1;

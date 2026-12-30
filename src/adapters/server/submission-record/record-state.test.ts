@@ -477,14 +477,7 @@ type Bounds = {
 };
 
 type Phase =
-  | "cleared"
-  | "completed"
-  | "halted"
-  | "idle"
-  | "parallel"
-  | "sent"
-  | "shown"
-  | "waiting";
+  "cleared" | "completed" | "halted" | "idle" | "parallel" | "sent" | "shown" | "waiting";
 
 type Tab = {
   readonly person: string;

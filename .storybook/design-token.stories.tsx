@@ -340,6 +340,6 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   render: (_args, context) => (
     // 配色と系統が変わったら作り直す（値を読むのは mount のときだけ）。
-    <Catalog key={`${String(context.globals.theme)}/${String(context.globals.surface)}`} />
+    <Catalog key={`${String(context.globals["theme"])}/${String(context.globals["surface"])}`} />
   ),
 };

@@ -29,7 +29,7 @@ env:
   # The changed-line count past which the comment appears when no label could be named from the
   # diff's structure. **There is no theoretical basis for 400** — crossing it costs a comment
   # and nothing else, so if it nags, raise it; if things land unchecked, lower it.
-  ALERT_AT: '400'
+  ALERT_AT: "400"
 
 jobs:
   deferred-checks:
@@ -117,9 +117,9 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- deferred-checks-nudge -->'
+          marker: "<!-- deferred-checks-nudge -->"
           title: ${{ steps.nudge.outputs.title }}
           body-file: /tmp/deferred-checks-nudge.md
           # Every cell comes from the declaration in `recommend.ts`, and the one computed value
           # is a line count. Nothing here is taken from the diff's own text.
-          body-sanitized: 'true'
+          body-sanitized: "true"

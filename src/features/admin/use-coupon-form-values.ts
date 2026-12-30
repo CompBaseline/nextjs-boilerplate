@@ -19,9 +19,7 @@ import {
  * @typeParam TOwnField - 画面が自前で持つ欄
  */
 export type CouponFormField<TOwnField extends string> =
-  | TOwnField
-  | CouponDiscountField
-  | CouponScopeField;
+  TOwnField | CouponDiscountField | CouponScopeField;
 
 /**
  * 欄ごとの誤りの文言。
@@ -38,8 +36,7 @@ type CouponFormErrors<TOwnField extends string> = Readonly<
  * @typeParam TOwnField - 画面が自前で持つ欄
  */
 type CouponFormReading<TOwnField extends string> =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly errors: CouponFormErrors<TOwnField> };
+  { readonly ok: true } | { readonly ok: false; readonly errors: CouponFormErrors<TOwnField> };
 
 /**
  * 打たれている値を判定に掛ける関数。

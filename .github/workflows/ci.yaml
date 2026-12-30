@@ -251,7 +251,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           # The same number as in `deferred-checks.yaml`, which says what it is for.
-          ALERT_AT: '400'
+          ALERT_AT: "400"
         run: >-
           pnpm exec tsx scripts/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
@@ -483,12 +483,12 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- static-result -->'
+          marker: "<!-- static-result -->"
           status: ${{ needs.static.outputs.status }}
           title: >-
             ${{ needs.static.outputs.status == 'success' && '## ✅ Static checks: PASS' || '## ❌ Static checks: FAIL' }}
           body-file: ${{ runner.temp }}/static-report/report.md
-          details-summary: 'static checks log'
+          details-summary: "static checks log"
 
   # The production build of this commit, and every check that reads it, so the head is built once.
   # The rules of `static` hold here too, and the order of the steps adds these:
@@ -825,12 +825,12 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- app-build-result -->'
+          marker: "<!-- app-build-result -->"
           status: ${{ needs.app-build.outputs.status }}
           title: >-
             ${{ needs.app-build.outputs.status == 'success' && '## ✅ App build: PASS' || '## ❌ App build: FAIL' }}
           body-file: ${{ runner.temp }}/app-build-report/report.md
-          details-summary: 'app build log'
+          details-summary: "app build log"
 
   # The heavy checks. Each starts only when `static` passed, and not when `static` answered that the
   # diff cannot reach it. No answer starts it.
@@ -898,7 +898,13 @@ jobs:
   # that receives a secret of a scan or of the baselines leaves its posting to this job. The coverage
   # is posted by octocov in `test`.
   heavy-report:
-    needs: [static, test, vrt, e2e, dast, sonarcloud]
+    needs:
+      - static
+      - test
+      - vrt
+      - e2e
+      - dast
+      - sonarcloud
     # Nothing to say when `static` failed: no heavy check started, and what an earlier commit left on
     # the pull request still describes that commit. A fork and Dependabot get a read-only token.
     if: >-
@@ -988,14 +994,14 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- test-result -->'
+          marker: "<!-- test-result -->"
           status: ${{ needs.static.outputs.test == 'false' && 'success' || needs.test.outputs.status }}
           title: "${{ needs.static.outputs.test == 'false' && '## ⏭️ Test: SKIP (diff cannot reach a test)' || needs.test.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/test/test-comment.log
           # `scripts/test-report` fences each unaltered value to its own content, which is the second way
           # the input's contract can be met.
-          body-sanitized: 'true'
-          details-summary: 'Vitest の失敗（全件）'
+          body-sanitized: "true"
+          details-summary: "Vitest の失敗（全件）"
 
       - name: Take the VRT result
         id: vrt
@@ -1010,12 +1016,12 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- vrt-result -->'
+          marker: "<!-- vrt-result -->"
           status: ${{ needs.static.outputs.vrt == 'false' && 'success' || needs.vrt.outputs.status }}
           title: "${{ needs.static.outputs.vrt == 'false' && '## ⏭️ VRT: SKIP (diff cannot reach a picture)' || needs.vrt.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/vrt/vrt.log
           notes-file: ${{ runner.temp }}/heavy/vrt/vrt-notes.md
-          details-summary: 'VRT の実行ログ'
+          details-summary: "VRT の実行ログ"
 
       - name: Take the E2E result
         id: e2e
@@ -1030,14 +1036,14 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- e2e-result -->'
+          marker: "<!-- e2e-result -->"
           status: ${{ needs.static.outputs.e2e == 'false' && 'success' || needs.e2e.outputs.status }}
           title: "${{ needs.static.outputs.e2e == 'false' && '## ⏭️ E2E: SKIP (diff cannot reach a journey)' || needs.e2e.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/e2e/e2e.log
           # Fenced by `scripts/test-report`, as in the test result above.
-          body-sanitized: 'true'
+          body-sanitized: "true"
           notes-file: ${{ runner.temp }}/heavy/e2e/e2e-notes.md
-          details-summary: 'E2E の失敗（全件）'
+          details-summary: "E2E の失敗（全件）"
 
       - name: Take the DAST result
         id: dast
@@ -1052,11 +1058,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- dast-result -->'
+          marker: "<!-- dast-result -->"
           status: ${{ needs.static.outputs.dast == 'false' && 'success' || needs.dast.outputs.status }}
           title: "${{ needs.static.outputs.dast == 'false' && '## ⏭️ DAST: SKIP (配信面に届かない差分)' || needs.dast.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/dast/dast.log
-          details-summary: 'ZAP log'
+          details-summary: "ZAP log"
 
       - name: Take the SonarQube Cloud result
         id: sonarcloud
@@ -1071,7 +1077,7 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- sonarcloud-result -->'
+          marker: "<!-- sonarcloud-result -->"
           status: ${{ needs.sonarcloud.outputs.status }}
           title: "${{ needs.sonarcloud.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/sonarcloud/sonarcloud-summary.md
@@ -1104,11 +1110,15 @@ jobs:
     permissions:
       contents: read
     # boilerplate-only:replace-with
-    # = needs: [
-    # =   static, app-build,
-    # =   test, vrt, e2e, dast, sonarcloud,
-    # =   purge-verify, # sample:line
-    # = ]
+    # = needs:
+    # =   - static
+    # =   - app-build
+    # =   - test
+    # =   - vrt
+    # =   - e2e
+    # =   - dast
+    # =   - sonarcloud
+    # =   - purge-verify # sample:line
     # = # A skipped required check counts as passed, so this job must never be skipped.
     # = if: always()
     # = permissions:

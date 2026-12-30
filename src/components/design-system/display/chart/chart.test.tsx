@@ -43,6 +43,10 @@ beforeAll(() => {
     },
   );
 
+  Object.defineProperties(Element.prototype, {
+    clientWidth: { configurable: true, get: () => CHART_WIDTH },
+    clientHeight: { configurable: true, get: () => CHART_HEIGHT },
+  });
   Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, CHART_WIDTH, CHART_HEIGHT);
 });
 
