@@ -107,26 +107,26 @@ export function refuseDirtyTree(statusOutput: string): string | null {
 }
 
 /**
- * `git diff --name-only --diff-filter=U` の出力から、未解決のパスを並べる。
+ * `git diff -z --name-only --diff-filter=U` の出力から、未解決のパスを並べる。
  *
  * @remarks
- * 空行を落とすだけで、分類はしません。どのクラスに属するかは呼び出す側(`resolve-merge`)の
- * 判断で、ここが持つと分類表が 2 か所に住みます。
+ * 分類はしません。どのクラスに属するかは呼び出す側(`resolve-merge`)の判断で、ここが持つと
+ * 分類表が 2 か所に住みます。
  *
- * @param diffOutput - `git diff --name-only --diff-filter=U` の出力
+ * @param diffOutput - `-z` を付けた `git diff` の出力。付けないと、git は日本語などのパスを引用符と
+ *   数字の綴りに替えます
  * @returns 未解決のパス
  */
 export function conflictedPaths(diffOutput: string): readonly string[] {
-  return diffOutput
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  return diffOutput.split("\0").filter((path) => path !== "");
 }
 
 /** 走らせたコマンドの終わり方。 */
 export type CommandOutcome = {
   /** 正常に終わったか。 */
   readonly succeeded: boolean;
+  /** 終了コード。起動できなかったか、途中で止められたときは null。 */
+  readonly exitCode: number | null;
   /** 標準出力。 */
   readonly stdout: string;
   /** 標準エラー。起動できなかったか上限時間を超えたときは、その理由。 */
@@ -173,31 +173,43 @@ export type MergeEnd = {
   readonly reason: string;
 };
 
+/** マージの後の状態。 */
+export type MergeState = {
+  /** `git merge` が正常に終わったか。 */
+  readonly succeeded: boolean;
+  /** 未解決のパス。調べられなければ null。 */
+  readonly conflicted: readonly string[] | null;
+  /** マージの途中のままか。調べられなければ null。 */
+  readonly inProgress: boolean | null;
+  /** 取り込む参照が、いまのブランチの履歴に入っているか。 */
+  readonly contained: boolean;
+};
+
 /**
  * マージの後の状態から、終わり方を決める。
  *
- * @param state - `git merge` が正常に終わったか、未解決のパス（調べられなければ null）、マージの途中のままか
+ * @remarks
+ * `git merge` の成功だけでは取り込んだと言いません。設定（`--no-commit` や `--squash`）によっては、
+ * 履歴に入れないまま成功で終わります。
+ *
+ * @param state - マージの後の状態
  * @returns 終了コードと、終わり方を言う 1 行
  */
-export function judgeMergeEnd(state: {
-  readonly succeeded: boolean;
-  readonly conflicted: readonly string[] | null;
-  readonly inProgress: boolean;
-}): MergeEnd {
-  const { succeeded, conflicted, inProgress } = state;
+export function judgeMergeEnd(state: MergeState): MergeEnd {
+  const { succeeded, conflicted, inProgress, contained } = state;
 
-  if (conflicted === null) {
-    return { exitCode: 2, reason: "未解決のパスを調べられませんでした" };
+  if (conflicted === null || inProgress === null) {
+    return { exitCode: 2, reason: "マージの後の状態を調べられませんでした" };
   }
 
-  if (conflicted.length > 0) {
+  if (conflicted.length > 0 && inProgress) {
     return {
       exitCode: 1,
       reason: `衝突（未解決のパスが ${conflicted.length} 件。作業ツリーは MERGING のまま）`,
     };
   }
 
-  if (succeeded && !inProgress) {
+  if (succeeded && contained && !inProgress) {
     return { exitCode: 0, reason: "取り込みました" };
   }
 

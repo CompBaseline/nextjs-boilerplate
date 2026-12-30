@@ -102,19 +102,26 @@ function resolveBase(): string {
 function merge(ref: string): void {
   // stdout はパスだけに空けてあるので、git の出力は両方とも stderr へ流す。
   const { status } = spawnSync("git", ["merge", "--no-edit", ref], { stdio: ["ignore", 2, 2] });
-  const unmerged = attempt("git", ["diff", "--name-only", "--diff-filter=U"]);
+  const unmerged = attempt("git", ["diff", "-z", "--name-only", "--diff-filter=U"]);
   const conflicted = unmerged.succeeded ? conflictedPaths(unmerged.stdout) : null;
+  const mergeHead = attempt("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
   const end = judgeMergeEnd({
     succeeded: status === 0,
     conflicted,
-    inProgress: attempt("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).succeeded,
+    // `--quiet` の rev-parse は、無いときだけ 1 で終わる。ほかの終わり方は、有無を答えていない。
+    inProgress: mergeHead.succeeded || (mergeHead.exitCode === 1 ? false : null),
+    contained: attempt("git", ["merge-base", "--is-ancestor", ref, "HEAD"]).succeeded,
   });
 
-  for (const path of conflicted ?? []) {
-    console.log(path);
+  if (end.exitCode === 1) {
+    for (const path of conflicted ?? []) {
+      console.log(path);
+    }
   }
 
-  finish(end.reason, end.exitCode);
+  console.error(`終了理由: ${end.reason}`);
+  // `process.exit` で終えると、パイプへ書きかけのパスが失われ得る。
+  process.exitCode = end.exitCode;
 }
 
 /**
@@ -147,6 +154,7 @@ function attempt(command: string, args: readonly string[]): CommandOutcome {
 
   return {
     succeeded: status === 0,
+    exitCode: status,
     stdout: stdout ?? "",
     stderr: error === undefined ? stderr : error.message,
   };
