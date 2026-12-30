@@ -152,7 +152,7 @@ describe("ProductPriceField", () => {
 
   it("指を離すと、離した位置を 1 回だけ伝え、外から来る位置を映す", async () => {
     const onChange = vi.fn();
-    const { container } = render(
+    const { container, rerender } = render(
       <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX]} />,
     );
 
@@ -161,6 +161,16 @@ describe("ProductPriceField", () => {
 
     expect(onChange.mock.calls).toEqual([[[PRICE_RANGE_MIN, PRICE_RANGE_MAX - 2]]]);
     expect(high()).toHaveValue(String(PRICE_RANGE_MAX));
+
+    rerender(
+      <ProductPriceField onChange={onChange} value={[PRICE_RANGE_MIN, PRICE_RANGE_MAX - 3]} />,
+    );
+
+    expect(high()).toHaveValue(String(PRICE_RANGE_MAX - 3));
+    expect(screen.getByRole("slider", { name: "価格の上限" })).toHaveAttribute(
+      "aria-valuenow",
+      String(PRICE_RANGE_MAX - 3),
+    );
   });
 
   it("矢印キーで動かすと、その位置を 1 回だけ伝え、外から来る位置を映す", async () => {
