@@ -109,14 +109,17 @@ the same rules**, so the input fields and validation pieces sit directly under t
 | `edit/ui/profile-form/` | The arrangement. A client island |
 | `edit/ui/skeleton/` | The profile edit loading UI |
 | `onboarding/page-content.tsx` | Fetching the prefecture master |
+| `onboarding/continue-content.tsx` | Removing the held registration once the registration is known to be complete, and showing the form that continues the login |
 | `onboarding/view.tsx` | The registration display. A client island holding the step container and the submission |
 | `onboarding/steps.ts` | Which field belongs to which step, and the judgment of whether that step can be completed |
 | `onboarding/form-names.ts` | The `name`s of the hidden fields. Holds only spellings; validation is not placed on the reading side |
 | `onboarding/parse-registration-form.ts` | Decodes the submitted `FormData` into a shape that can be passed to registration |
+| `onboarding/registration-content.ts` | Converts between the values of the fields and the content of a kept submission |
 | `onboarding/ui/basics-section/` | The name and contact step |
 | `onboarding/ui/address-section/` | The address step. Wires up autocomplete from the postal code |
 | `onboarding/ui/confirm-section/` | The confirmation step. Holds no input fields and reads back the values to send |
 | `onboarding/ui/continue-form/` | The operation that continues sign-in once registration is confirmed, and the notice shown on a retry |
+| `onboarding/ui/held-cleanup/` | Removes the kept registration from the tab of someone already registered. Renders nothing |
 | `onboarding/ui/skeleton/` | The registration loading UI |
 | `account.fixture.ts` | Fixed values read by stories and tests |
 
@@ -154,7 +157,7 @@ coupons (`coupons`), the site description (`site-info`).
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `registerAction` | `actions.ts` | `ProfileFormState` | `redirect` to the return destination | Keeps per-field errors on screen |
+| `registerAction` | `actions.ts` | `HeldReply<void, ProfileField>` | `redirect` to the return destination | Keeps per-field errors on screen |
 | `updateProfileAction` | `actions.ts` | `ProfileFormState` | `revalidatePath`. Stays on the screen with a toast | Keeps per-field errors on screen |
 | `withdrawAction` | `actions.ts` | `WithdrawFormState` | Discards the session and goes to the top | Keeps the confirmation open and reports inside it |
 
@@ -228,9 +231,9 @@ On `UNAUTHENTICATED`, every action redirects to sign-in with this screen as the 
   is shown only for touched fields, while the judgment of whether you may proceed does not look at whether a
   field was touched
 - **The idempotency key collapses duplicate registration submissions**. Registration is a one-time submission,
-  so the wizard makes the key when it mounts and puts it on the submission; however many times it is sent from the
-  same screen, the user remains one person. The key is renewed once a response settles the
-  registration. If a conflict leaves the subject eligible, the wizard offers either replaying the same submission from
+  so every resend carries the key of the first send, and the user remains one person. The key is renewed once a response
+  settles the registration. A registration whose outcome is unknown stays in the tab and comes back at the confirmation
+  step; once the registration turns out to have gone through, it is removed and not shown again. If a conflict leaves the subject eligible, the wizard offers either replaying the same submission from
   the confirmation step or revising the form with a fresh key
 - **Only the edit screen has breadcrumbs**. My Page is pointed at directly by the global nav, so breadcrumbs
   there would duplicate the same path

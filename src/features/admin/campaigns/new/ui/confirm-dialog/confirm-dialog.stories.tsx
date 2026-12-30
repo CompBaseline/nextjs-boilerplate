@@ -34,9 +34,8 @@ const meta = {
   args: {
     open: true,
     onDismiss: () => undefined,
-    formAction: () => undefined,
+    formAction: () => Promise.resolve(),
     confirmation: CONFIRMATION,
-    idempotencyKey: "0195f0c2-0000-7000-a000-000000000003",
     failures: [],
     outcomeOpen: false,
   },

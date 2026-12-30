@@ -9,3 +9,6 @@
  * （[`parse-message-form.ts`](parse-message-form.ts)）は要りません。
  */
 export const INQUIRY_BODY_FIELD = "body";
+
+/** 送信を預けるときの、操作の名前。 */
+export const INQUIRY_MESSAGE_OPERATION = "inquiry-message";

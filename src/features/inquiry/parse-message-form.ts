@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -11,6 +11,10 @@ export type InquiryMessageFormResult =
   | { readonly ok: true; readonly body: string; readonly idempotencyKey: string }
   | { readonly ok: false; readonly reason: "unreadable" }
   | { readonly ok: false; readonly reason: "field"; readonly bodyError: string };
+
+/** 本文を読んだ結果。 */
+export type InquiryBodyResult =
+  { readonly ok: true; readonly body: string } | { readonly ok: false; readonly bodyError: string };
 
 const TOO_LONG_MESSAGE = `本文は ${INQUIRY_BODY_MAX_LENGTH} 文字以内で入力してください。`;
 
@@ -27,22 +31,34 @@ const TOO_LONG_MESSAGE = `本文は ${INQUIRY_BODY_MAX_LENGTH} 文字以内で�
  * @returns 解いた結果。成功なら本文と冪等キー、失敗なら本文の項目エラー。
  */
 export function parseInquiryMessageForm(formData: FormData): InquiryMessageFormResult {
-  const body = z.string().safeParse(formData.get(INQUIRY_BODY_FIELD));
   const idempotencyKey = z.uuid().safeParse(formData.get(IDEMPOTENCY_KEY_FIELD));
 
   if (!idempotencyKey.success) {
     return { ok: false, reason: "unreadable" };
   }
 
-  const trimmed = body.success ? body.data.trim() : "";
+  const body = parseInquiryBody(formData);
 
-  if (trimmed === "") {
-    return { ok: false, reason: "field", bodyError: EMPTY_BODY_MESSAGE };
-  }
+  return body.ok
+    ? { ok: true, body: body.body, idempotencyKey: idempotencyKey.data }
+    : { ok: false, reason: "field", bodyError: body.bodyError };
+}
 
-  if ([...trimmed].length > INQUIRY_BODY_MAX_LENGTH) {
-    return { ok: false, reason: "field", bodyError: TOO_LONG_MESSAGE };
-  }
+/**
+ * 送信の内容から本文を読む。
+ *
+ * @remarks
+ * 画面も、封を頼む前に同じ読み取りを通します。
+ *
+ * @param formData - 送信の内容
+ * @returns 前後の空白を落とした本文。送れなければ、項目の文言
+ */
+export function parseInquiryBody(formData: FormData): InquiryBodyResult {
+  const value = formData.get(INQUIRY_BODY_FIELD);
+  const body = typeof value === "string" ? value.trim() : "";
 
-  return { ok: true, body: trimmed, idempotencyKey: idempotencyKey.data };
+  if (body === "") return { ok: false, bodyError: EMPTY_BODY_MESSAGE };
+  if ([...body].length > INQUIRY_BODY_MAX_LENGTH) return { ok: false, bodyError: TOO_LONG_MESSAGE };
+
+  return { ok: true, body };
 }

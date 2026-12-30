@@ -1,53 +1,19 @@
 import type { CouponDiscountValues } from "../../coupon-discount";
 import type { CouponScopeValues } from "../../coupon-scope";
-import {
-  couponFieldsOf,
-  discountDetail,
-  readableWallClock,
-  scopeDetail,
-} from "../../coupon-summary";
-import {
-  type CampaignOwnValues,
-  type CampaignSubmission,
-  normalizeCampaignCode,
-  submissionOf,
-} from "./campaign-rules";
-import { CAMPAIGN_FORM_NAMES } from "./form-names";
+import { discountDetail, readableWallClock, scopeDetail } from "../../coupon-summary";
+import { type CampaignOwnValues, normalizeCampaignCode } from "./campaign-rules";
 
 /** 確認に並べる 1 行。 */
 type CampaignSummaryRow = { readonly term: string; readonly detail: string };
 
 /** 確認に要るもの一式。 */
 export type CampaignConfirmation = {
-  /** 送る項目と値。確認の form が hidden で載せる。 */
-  readonly fields: readonly (readonly [name: string, value: string])[];
   /** 人に見せる復唱。 */
   readonly summary: readonly CampaignSummaryRow[];
 };
 
 /**
- * 送る項目と値を並べる。
- *
- * @param submission - 日時を瞬間へ確定させた一式
- * @returns 送る項目と値
- */
-function fieldsOf(submission: CampaignSubmission): CampaignConfirmation["fields"] {
-  const { discount, own, scope } = submission;
-  return [
-    [CAMPAIGN_FORM_NAMES.code, own.code],
-    [CAMPAIGN_FORM_NAMES.startsAt, own.startsAt],
-    [CAMPAIGN_FORM_NAMES.endsAt, own.endsAt],
-    [CAMPAIGN_FORM_NAMES.couponExpiresAt, own.couponExpiresAt],
-    [CAMPAIGN_FORM_NAMES.usableFrom, own.usableFrom],
-    [CAMPAIGN_FORM_NAMES.totalLimit, own.totalLimit],
-    [CAMPAIGN_FORM_NAMES.perUserLimit, own.perUserLimit],
-    [CAMPAIGN_FORM_NAMES.minPurchaseAmount, own.minPurchaseAmount],
-    ...couponFieldsOf(discount, scope),
-  ];
-}
-
-/**
- * 確認に要るもの（送る値と、人に見せる復唱）を揃える。
+ * 確認で人に見せる復唱を揃える。
  *
  * @remarks
  * 復唱のコードは**保存される綴り**で見せます。打った綴りのまま見せると、確認で読んだ綴りと
@@ -68,7 +34,6 @@ export function confirmationOf(
   categoryName: string,
 ): CampaignConfirmation {
   return {
-    fields: fieldsOf(submissionOf(own, discount, scope)),
     summary: [
       { term: "キャンペーンコード", detail: normalizeCampaignCode(own.code) },
       { term: "値引き", detail: discountDetail(discount) },

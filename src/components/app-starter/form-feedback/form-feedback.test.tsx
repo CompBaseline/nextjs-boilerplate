@@ -19,6 +19,14 @@ describe("FormFeedback", () => {
     expect(screen.getByRole("link", { name: "確認する" })).toHaveAttribute("href", "/");
   });
 
+  it("置いた側に伝え方を任せたら、自分では live region にならない", () => {
+    render(<FormFeedback role="none" title="保存しました" />);
+
+    expect(screen.getByText("保存しました")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(<FormFeedback title="保存しました" />);
     expect((await axe(container)).violations).toEqual([]);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { RETURN_URL_FIELD } from "./form-names";
-import { parseRegistrationForm } from "./parse-registration-form";
+import { parseRegistrationForm, readRegistrationReturnUrl } from "./parse-registration-form";
 
 const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-8000-00000000000f";
 
@@ -103,5 +103,24 @@ describe("parseRegistrationForm", () => {
     );
 
     expect(result).toEqual({ status: "broken-request" });
+  });
+});
+
+describe("readRegistrationReturnUrl", () => {
+  // ----- 正常系 -----
+  it("載せられた相対パスを返す", () => {
+    expect(readRegistrationReturnUrl(formDataOf())).toBe("/mypage");
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["外部の URL なら", "https://evil.test"],
+    ["ファイルなら", new File([], "return-url")],
+    ["載っていなければ", null],
+  ])("%s、既定の行き先を返す", (_name, value) => {
+    const formData = new FormData();
+    if (value !== null) formData.set(RETURN_URL_FIELD, value);
+
+    expect(readRegistrationReturnUrl(formData)).toBe("/");
   });
 });

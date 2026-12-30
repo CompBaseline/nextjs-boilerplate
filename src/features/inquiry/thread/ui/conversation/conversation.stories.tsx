@@ -1,11 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { mocked, userEvent, within } from "storybook/test";
 
+import { HeldPortsFixture } from "@/components/held-ports.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import { sendInquiryMessageAction } from "../../../actions";
+import { INQUIRY_MESSAGE_OPERATION } from "../../../form-names";
 import { EMPTY_HISTORY, HISTORY, LONG_BODY_HISTORY } from "../../../inquiry.fixture";
 import { InquiryConversation } from "./conversation";
+
+const PERSON = "A".repeat(22);
+const SEAT = { person: PERSON, heldKey: `held-submission:${PERSON}:${INQUIRY_MESSAGE_OPERATION}` };
 
 const meta = {
   title: "Features/Inquiry/Thread/Conversation",
@@ -26,11 +31,13 @@ const meta = {
   decorators: [
     (Story) => (
       <div className="flex h-[640px] flex-col">
-        <Story />
+        <HeldPortsFixture>
+          <Story />
+        </HeldPortsFixture>
       </div>
     ),
   ],
-  args: { history: HISTORY },
+  args: { history: HISTORY, seat: SEAT },
 } satisfies Meta<typeof InquiryConversation>;
 
 export default meta;
@@ -44,6 +51,20 @@ export const Empty: Story = { args: { history: EMPTY_HISTORY } };
 
 /** 長い本文と、区切りの無い連続文字列。枠の中で流れ、送信欄は下端に残る。 */
 export const LongBody: Story = { args: { history: LONG_BODY_HISTORY } };
+
+/** 本文を送り、応答を待っている状態。送った本文は、応答が返るまで書き換えられない。 */
+export const Sending: Story = {
+  beforeEach: () => {
+    mocked(sendInquiryMessageAction).mockReturnValue(new Promise(() => undefined));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.type(canvas.getByLabelText("お問い合わせ内容"), "在庫はいつ戻りますか。");
+    await userEvent.click(canvas.getByRole("button", { name: "送信" }));
+    await canvas.findByRole("button", { name: "送信中" });
+  },
+};
 
 /** 応答が返らず、送信が届いたか分からない状態。見出しは失敗と言い切らず、本文は書き換えられない。 */
 export const OutcomeOpen: Story = {
@@ -67,19 +88,19 @@ export const OutcomeOpen: Story = {
 /** 結果が分からないまま送り直し、権限の不足で断られた状態。本文は止めたまま、送信できなかったとは言わない。 */
 export const ResendRefused: Story = {
   beforeEach: () => {
-    mocked(sendInquiryMessageAction).mockImplementation((previous) =>
-      Promise.resolve(
-        previous.status === "error"
-          ? failedActionState({
-              formError: "この操作を実行する権限がありません。",
-              kind: ErrorKind.PERMISSION_DENIED,
-            })
-          : failedActionState({
-              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
-              kind: ErrorKind.UNAVAILABLE,
-            }),
-      ),
-    );
+    mocked(sendInquiryMessageAction)
+      .mockResolvedValue(
+        failedActionState({
+          formError: "この操作を実行する権限がありません。",
+          kind: ErrorKind.PERMISSION_DENIED,
+        }),
+      )
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

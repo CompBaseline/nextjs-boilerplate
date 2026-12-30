@@ -56,7 +56,7 @@ end it (reconnecting would take the same path). No reconnection happens while th
   a second message. The key keeps the same value while the outcome is open, and is regenerated once a response settles the submission —
   a success, or a refusal after which the rewritten message may differ. A `409` means a post under the same key is still being
   processed (posts are only appended, and concurrent first posts both succeed), so it keeps the key. Until the outcome is known the
-  body cannot be edited, so the resend carries the body that was sent
+  body cannot be edited, so the resend carries the body that was sent. A submission whose outcome is unknown survives leaving the screen: when the same person opens it again in the same tab within 23 hours of the first send, the same content is shown and can be sent again under the same key. After that it is gone, and the next submission is a new one.
 - **Submission does not go through the subscription path.** A submission failure needs to come back to the screen as a classification, and the subscription has no such round
   trip
 - A sent message appears in **the refetched authoritative copy**, not via the subscription. The refetch response returns a new subscription start position,

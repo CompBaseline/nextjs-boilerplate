@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useCallback } from "react";
 import { describe, expect, it } from "vitest";
 
 import { failedActionState, idleActionState } from "@/model/action-state";
@@ -12,17 +13,23 @@ import { PROFILE } from "./account.fixture";
 import type { ProfileFormState } from "./form-state";
 import { useProfileFields } from "./use-profile-fields";
 
+const REPLACED = { ...PROFILE, lastName: "佐藤", building: "" };
+
 /** 2 項目ぶんの入力欄と、組まれた props をそのまま描画する。 */
 function Probe({
   fields = ["lastName", "building"],
   profile = PROFILE,
   state = idleActionState<void, ProfileField>(),
+  autoComplete,
 }: {
   fields?: readonly ProfileField[];
   profile?: UserProfile;
   state?: ProfileFormState;
+  autoComplete?: "off";
 }) {
-  const profileFields = useProfileFields(profile, state);
+  const profileFields = useProfileFields(profile, state, autoComplete);
+  const { replace } = profileFields;
+  const refill = useCallback(() => replace(REPLACED), [replace]);
 
   return (
     <div>
@@ -44,6 +51,9 @@ function Probe({
           ? "同じ"
           : "別"}
       </p>
+      <button onClick={refill} type="button">
+        入れ替える
+      </button>
     </div>
   );
 }
@@ -136,5 +146,30 @@ describe("useProfileFields", () => {
     await user.tab();
 
     expect(await screen.findByText("名字を入力してください。")).toBeVisible();
+  });
+
+  it("値を入れ替えると、欄へ出し、それまでの誤りを下げる", async () => {
+    const user = userEvent.setup();
+
+    render(<Probe />);
+    await user.clear(screen.getByLabelText("lastName"));
+    await user.tab();
+    await screen.findByText("名字を入力してください。");
+    await user.click(screen.getByRole("button", { name: "入れ替える" }));
+
+    expect(screen.getByLabelText("lastName")).toHaveValue("佐藤");
+    expect(screen.getByLabelText("building")).toHaveValue("");
+    expect(screen.getByTestId("lastName-message")).toBeEmptyDOMElement();
+  });
+
+  it("ブラウザーの復元と補完を止める指定は、渡されたときだけ全部の欄に付ける", () => {
+    const { rerender } = render(<Probe />);
+
+    expect(screen.getByLabelText("lastName")).not.toHaveAttribute("autocomplete");
+
+    rerender(<Probe autoComplete="off" />);
+
+    expect(screen.getByLabelText("lastName")).toHaveAttribute("autocomplete", "off");
+    expect(screen.getByLabelText("building")).toHaveAttribute("autocomplete", "off");
   });
 });

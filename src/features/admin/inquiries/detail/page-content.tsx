@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 
 import { getInquiryHistory } from "@/adapters/server/api/inquiries";
+import { findHeldSeat } from "@/adapters/server/held-submission/held-submission";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { withScreenSpan } from "@/observability/render-span";
 
+import { INQUIRY_REPLY_OPERATION } from "../form-names";
 import type { AdminInquiryReplyAction } from "../form-state";
 import { AdminInquiryDetailView } from "./view";
 
@@ -49,10 +51,18 @@ async function loadHistory(inquiryId: InquiryId): Promise<InquiryHistory> {
 export const AdminInquiryDetailPageContent = withScreenSpan(
   "features/admin/inquiries/detail/page-content",
   async ({ inquiryId, replyAction }: AdminInquiryDetailPageContentProps) => {
-    const history = await loadHistory(inquiryId);
+    const [history, seat] = await Promise.all([
+      loadHistory(inquiryId),
+      findHeldSeat(INQUIRY_REPLY_OPERATION, inquiryId),
+    ]);
 
     return (
-      <AdminInquiryDetailView history={history} inquiryId={inquiryId} replyAction={replyAction} />
+      <AdminInquiryDetailView
+        history={history}
+        inquiryId={inquiryId}
+        replyAction={replyAction}
+        seat={seat}
+      />
     );
   },
 );

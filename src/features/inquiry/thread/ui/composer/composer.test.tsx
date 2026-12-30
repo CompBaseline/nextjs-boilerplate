@@ -2,53 +2,67 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useActionState } from "react";
+import { useCallback, useOptimistic } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
-import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
-import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { failedActionState, idleActionState } from "@/model/action-state";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { InquiryComposer } from "./composer";
 
-const KEY = "00000000-0000-4000-8000-000000000001";
+type Props = Parameters<typeof InquiryComposer>[0];
 
-function renderComposer(overrides: Partial<Parameters<typeof InquiryComposer>[0]> = {}) {
-  const props = {
-    action: vi.fn(),
-    idempotencyKey: KEY,
-    keyRef: vi.fn(),
-    outcomeOpen: false,
-    pending: false,
-    state: idleActionState<void, typeof INQUIRY_BODY_FIELD>(),
-    ...overrides,
-  };
+const PROPS: Props = {
+  action: async () => undefined,
+  bodyError: null,
+  fill: null,
+  formProps: {
+    ref: { current: null },
+    autoComplete: undefined,
+    onInput: () => undefined,
+    tabIndex: -1,
+  },
+  ignoresSend: () => false,
+  isBlocked: false,
+  outcomeOpen: false,
+  pending: false,
+  state: idleActionState<void, typeof INQUIRY_BODY_FIELD>(),
+};
 
-  return { ...render(<InquiryComposer {...props} />, { wrapper: ScreenPersonBoundary }), props };
+function renderComposer(overrides: Partial<Props> = {}) {
+  const props = { ...PROPS, action: vi.fn<Props["action"]>(async () => undefined), ...overrides };
+
+  return { ...render(<InquiryComposer {...props} />), props };
 }
 
-const ignoreKeyRef = () => undefined;
-
-/** 送信を `useActionState` につないだ InquiryComposer を描く。 */
-function Connected({ send }: { send: (formData: FormData) => Promise<null> }) {
-  const [, dispatch, pending] = useActionState<null, FormData>(
-    (_previous, formData) => send(formData),
-    null,
+/** 送信が終わるまで、送信中として描く。 */
+function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
+  const [isPending, setIsPending] = useOptimistic(false);
+  const sendPending = useCallback(
+    async (formData: FormData) => {
+      setIsPending(true);
+      await send(formData);
+    },
+    [send, setIsPending],
   );
 
   return (
-    <InquiryComposer
-      action={dispatch}
-      idempotencyKey={KEY}
-      keyRef={ignoreKeyRef}
-      outcomeOpen={false}
-      pending={pending}
-      state={idleActionState<void, typeof INQUIRY_BODY_FIELD>()}
-    />
+    <InquiryComposer {...PROPS} action={sendPending} isBlocked={isPending} pending={isPending} />
   );
 }
 
 describe("InquiryComposer", () => {
+  // ----- ほかの送信を扱っているとき -----
+  it("捨てる送信なら渡さず、打った本文を欄に残す", async () => {
+    const user = userEvent.setup();
+    const { props } = renderComposer({ ignoresSend: () => true });
+    await user.type(screen.getByLabelText("お問い合わせ内容"), "書きかけ");
+
+    await user.click(screen.getByRole("button", { name: "送信" }));
+
+    expect(props.action).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("書きかけ");
+  });
+
   // ----- まだ書いていないとき -----
   it("本文の入力欄に名前を与える", () => {
     renderComposer();
@@ -60,20 +74,6 @@ describe("InquiryComposer", () => {
     renderComposer();
 
     expect(screen.getByLabelText("お問い合わせ内容")).toHaveAttribute("maxLength", "4000");
-  });
-
-  it("冪等キーを送信に載せる", () => {
-    const { container } = renderComposer();
-
-    expect(container.querySelector('input[name="idempotencyKey"]')).toHaveValue(KEY);
-  });
-
-  it("冪等キーの欄を、受け取った ref へ渡す", () => {
-    const { container, props } = renderComposer();
-
-    expect(props.keyRef).toHaveBeenCalledWith(
-      container.querySelector('input[name="idempotencyKey"]'),
-    );
   });
 
   it("空でも送信の操作は押せる", () => {
@@ -181,7 +181,7 @@ describe("InquiryComposer", () => {
   });
 
   it("送信中は修飾キーつき Enter でも送らない", async () => {
-    renderComposer({ pending: true });
+    renderComposer({ isBlocked: true, pending: true });
 
     const textarea = screen.getByLabelText("お問い合わせ内容");
     const submit = vi.fn((event: SubmitEvent) => event.preventDefault());
@@ -207,38 +207,25 @@ describe("InquiryComposer", () => {
 
   // ----- 送っているとき -----
   it("送信中は二重に送れない", () => {
-    renderComposer({ pending: true });
+    renderComposer({ isBlocked: true, pending: true });
 
     expect(screen.getByRole("button", { name: "送信中" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // ----- 送り終えたとき -----
   it("送信中は本文を書き換えさせず、値は送信に載せ続ける", () => {
-    renderComposer({ pending: true });
+    renderComposer({ isBlocked: true, pending: true });
 
     expect(screen.getByLabelText("お問い合わせ内容")).toHaveAttribute("readOnly");
     expect(screen.getByLabelText("お問い合わせ内容")).toBeEnabled();
-  });
-
-  it("続けて送っても、1 回目だけを渡す", async () => {
-    const { props } = renderComposer();
-    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
-    await userEvent.setup().type(textarea, "本文");
-
-    await act(async () => {
-      textarea.form?.requestSubmit();
-      textarea.form?.requestSubmit();
-    });
-
-    expect(props.action).toHaveBeenCalledOnce();
   });
 
   it("押した後に書き換えていても、応答を待つあいだも応答の後も、送った本文を欄に出す", async () => {
     let answer: () => void = () => undefined;
     const send = vi.fn(
       (_formData: FormData) =>
-        new Promise<null>((resolve) => {
-          answer = () => resolve(null);
+        new Promise<void>((resolve) => {
+          answer = () => resolve();
         }),
     );
     render(<Connected send={send} />);
@@ -273,37 +260,25 @@ describe("InquiryComposer", () => {
     expect(textarea).toHaveValue("送った本文");
   });
 
-  it("成立したら書きかけを片付ける", () => {
-    const { rerender } = renderComposer();
+  it("空の中身を渡されたら、書きかけを片付ける", async () => {
+    const { props, rerender } = renderComposer();
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
-    rerender(
-      <InquiryComposer
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        outcomeOpen={false}
-        pending={false}
-        state={succeededActionState<void, typeof INQUIRY_BODY_FIELD>(undefined)}
-      />,
-    );
+    await userEvent.type(textarea, "送った本文");
+    rerender(<InquiryComposer {...props} fill={{ content: null }} />);
 
     expect(textarea).toHaveValue("");
   });
 
   // ----- 送れなかったとき -----
   it("通らなかった送信では書きかけを残す", async () => {
-    const { rerender } = renderComposer();
+    const { props, rerender } = renderComposer();
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
     await userEvent.type(textarea, "打ち直したくない本文");
     rerender(
       <InquiryComposer
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        outcomeOpen={false}
-        pending={false}
+        {...props}
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -313,17 +288,14 @@ describe("InquiryComposer", () => {
   });
 
   it("結果が定まらないあいだは本文を書き換えさせず、理由を欄に結ぶ", async () => {
-    const { rerender } = renderComposer();
+    const { props, rerender } = renderComposer();
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
     await userEvent.type(textarea, "送った本文");
     rerender(
       <InquiryComposer
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        outcomeOpen={true}
-        pending={false}
+        {...props}
+        outcomeOpen
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -336,26 +308,19 @@ describe("InquiryComposer", () => {
   });
 
   it("結果が定まったら、また書き換えられる", async () => {
-    const { rerender } = renderComposer();
+    const { props, rerender } = renderComposer();
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
     rerender(
       <InquiryComposer
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        outcomeOpen={true}
-        pending={false}
+        {...props}
+        outcomeOpen
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
     rerender(
       <InquiryComposer
-        action={vi.fn()}
-        idempotencyKey={KEY}
-        keyRef={vi.fn()}
-        outcomeOpen={false}
-        pending={false}
+        {...props}
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
@@ -382,9 +347,42 @@ describe("InquiryComposer", () => {
     expect(screen.getByText("本文を入力してください。")).toBeVisible();
   });
 
-  it("送信に、画面を開いた人の値を載せる", () => {
-    renderComposer();
+  // ----- 前の送信を戻したとき -----
+  it("戻した本文を欄に出す", () => {
+    renderComposer({ fill: { content: [[INQUIRY_BODY_FIELD, "前に送った本文"]] } });
 
-    expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveValue("前に送った本文");
+  });
+
+  it("送信を受けられないあいだは、送信中でなくても本文を書き換えさせない", () => {
+    renderComposer({ isBlocked: true });
+
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveAttribute("readOnly");
+    expect(screen.getByRole("button", { name: "送信" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("欄の復元を止める指定を、フォームに付ける", async () => {
+    const onInput = vi.fn();
+    renderComposer({
+      formProps: { ref: { current: null }, autoComplete: "off", onInput, tabIndex: -1 },
+    });
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
+
+    expect(textarea.form).toHaveAttribute("autocomplete", "off");
+
+    await userEvent.type(textarea, "本");
+
+    expect(onInput).toHaveBeenCalledOnce();
+  });
+
+  it("送る前に分かった誤りを、サーバーの項目エラーより先に入力欄へ紐づける", () => {
+    renderComposer({
+      bodyError: "長すぎます。",
+      state: failedActionState<void, typeof INQUIRY_BODY_FIELD>({
+        fieldErrors: { [INQUIRY_BODY_FIELD]: ["受け付けられませんでした。"] },
+      }),
+    });
+
+    expect(screen.getByLabelText("お問い合わせ内容")).toHaveAccessibleDescription("長すぎます。");
   });
 });

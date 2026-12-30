@@ -125,7 +125,7 @@ Page
 
 - Fetch only the needed attributes (Decision 8)
 - Keep what is held in client state to a minimum
-- Do not persist unnecessarily to `localStorage` / `sessionStorage` and the like
+- Do not persist unnecessarily to `localStorage` / `sessionStorage` and the like. The one exception is a submission whose outcome is not known yet: it is kept in `sessionStorage` so that the same person can send the same content again. The server seals it, so script and browser tools read only the kind of operation, the times, and values that name nobody, and the server opens it only for the person who sent it, for 23 hours from the first send
 - Do not put it into analytics / telemetry / logs / error reports (the redaction of [0047](0047-observability-logging.md) / [0048](0048-client-observability.md) is authoritative)
 - Keep the Client DTO minimal, and do not pass server objects as is (invariant 5)
 

@@ -29,6 +29,16 @@ describe("PrivacyView", () => {
     expect(screen.getByRole("heading", { name: heading })).toBeVisible();
   });
 
+  it("ブラウザーに一時的に残るものの節に、残る長さと消える時を書く", () => {
+    render(<PrivacyView />);
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "ブラウザーに一時的に残るもの" }),
+    ).toBeVisible();
+    expect(screen.getByText(/最初に送ってから 23 時間まで/)).toBeVisible();
+    expect(screen.getByText(/タブを閉じると消えます/)).toBeVisible();
+  });
+
   it("追跡と第三者提供の節に見出しを置く", () => {
     render(<PrivacyView />);
 
