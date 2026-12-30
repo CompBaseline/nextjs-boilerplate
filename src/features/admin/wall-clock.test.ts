@@ -57,15 +57,24 @@ describe("instantOf", () => {
   it.each([
     { name: "読めない値", text: "いつか" },
     { name: "時差の無い日時", text: "2026-10-01T10:00:00" },
-    { name: "Z 以外の時差を持つ日時", text: "2026-10-01T10:00:00+09:00" },
     { name: "暦に無い日付", text: "2026-02-30T00:00:00.000Z" },
+    { name: "暦に無い日付に時差を付けた値", text: "2026-02-30T00:00:00+09:00" },
     { name: "暦に無い月", text: "2026-13-01T00:00:00.000Z" },
   ])("$nameは、例外を投げずに null を返す", ({ text }) => {
     expect(instantOf(text)).toBeNull();
   });
 
-  it("秒より下が無くても読む", () => {
-    expect(instantOf("2026-10-01T01:00:00Z")).toStrictEqual(new Date("2026-10-01T01:00:00.000Z"));
+  it.each(["2026-10-01T01:00:00Z", "2026-10-01T10:00:00+09:00", "2026-09-30T20:00:00-05:00"])(
+    "秒より下が無くても、UTC 以外の時差でも、同じ瞬間を読む（%s）",
+    (text) => {
+      expect(instantOf(text)).toStrictEqual(new Date("2026-10-01T01:00:00.000Z"));
+    },
+  );
+
+  it("UTC で 5 桁の年になる日時も、確定させて読み戻せる", () => {
+    inTimeZone("America/New_York");
+
+    expect(instantToWallClock(wallClockToInstant("9999-12-31T23:59"))).toBe("9999-12-31T23:59");
   });
 
   it("確定できずに渡された値のまま返った壁時計の値は、読めないと判定する", () => {

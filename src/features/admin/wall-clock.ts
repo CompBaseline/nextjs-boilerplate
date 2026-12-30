@@ -1,8 +1,6 @@
-/** 確定させた瞬間の形。UTC で書く。秒より下は無くてもよい。 */
-const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
-
-/** 瞬間の文字列のうち、秒までの長さ。 */
-const LENGTH_TO_SECONDS = "YYYY-MM-DDTHH:mm:ss".length;
+/** 瞬間の文字列の形。時差は省けない。4 桁に収まらない年は、`toISOString` と同じく符号と 6 桁で書く。 */
+const INSTANT_PATTERN =
+  /^((?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /**
  * `datetime-local` の壁時計の値を、入力した人の時間帯で瞬間の文字列へ確定させる。
@@ -43,21 +41,24 @@ export function wallClockToInstant(wallClock: string): string {
  * 時差の無い値と、暦に無い日付は読みません。`Date` は前者を実行環境の時間帯で、後者を翌月の日付として
  * 読むので、送った人が決めたのと違う瞬間になります。
  *
- * @param text - {@link wallClockToInstant} で確定させた瞬間の文字列
+ * @param text - 時差のある瞬間の文字列
  * @returns 読めた日時。空か読めなければ null
  */
 export function instantOf(text: string): Date | null {
-  if (!INSTANT_PATTERN.test(text)) {
+  const written = INSTANT_PATTERN.exec(text)?.[1];
+
+  if (written === undefined) {
     return null;
   }
 
   const instant = new Date(text);
+  const onCalendar = new Date(`${written}Z`);
 
-  if (Number.isNaN(instant.getTime())) {
+  if (Number.isNaN(instant.getTime()) || Number.isNaN(onCalendar.getTime())) {
     return null;
   }
 
-  return instant.toISOString().startsWith(text.slice(0, LENGTH_TO_SECONDS)) ? instant : null;
+  return onCalendar.toISOString().startsWith(written) ? instant : null;
 }
 
 /**
