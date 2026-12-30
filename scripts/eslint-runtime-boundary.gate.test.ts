@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  * だから実物の設定を通して lint する。セレクタを狭めても、除外を広げても、ここが落ちる。
  */
 
-/** `src/` のどこでも締め出すものと、それを 1 つだけ含むソース。 */
+/** 共通の締め出しと、それを 1 つだけ含むソース。 */
 const COMMON_RESTRICTIONS = [
   ["`process` の直読み", "export const a = process.cwd();\n"],
   ["組み込みモジュールの動的な読み込み", 'export const a = import("node:fs");\n'],
@@ -113,6 +113,19 @@ describe("実行場所の境界の規則", () => {
       );
 
       expect(fired).not.toContain("no-restricted-imports");
+      expect(fired).not.toContain("no-restricted-syntax");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "式を含むテンプレートリテラルの動的な読み込みは、名前が決まらないので通す",
+    async () => {
+      const fired = await rulesFiredOn(
+        "src/features/probe/probe.ts",
+        ["export const a = (b: string) => import(`fs${", "b}`);\n"].join(""),
+      );
+
       expect(fired).not.toContain("no-restricted-syntax");
     },
     TIMEOUT_MS,
@@ -226,6 +239,7 @@ describe("実行場所の境界の規則", () => {
     'import("node:test")',
     "import(`node:fs`)",
     'require("fs")',
+    'require("node:fs")',
     "require(`fs/promises`)",
   ])(
     "組み込みモジュールの動的な読み込みを止める: %s",

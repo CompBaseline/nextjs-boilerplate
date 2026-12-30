@@ -76,6 +76,10 @@ describe("noArbitraryZIndex", () => {
           errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
         },
         {
+          code: "const a = <div className=\"data-[label=')']:z-15\">上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
+        },
+        {
           code: "const a = <div className='data-[a:b]:!z-15'>上</div>;",
           errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
         },
