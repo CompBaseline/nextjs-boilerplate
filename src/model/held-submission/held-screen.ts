@@ -145,14 +145,14 @@ const BEFORE_STORAGE: readonly HeldAction["type"][] = [
 ];
 
 /** 組の比べを先に行わない出来事。 */
-const CHECKED_BY_ITSELF: readonly HeldEvent["type"][] = [
+const CHECKED_BY_ITSELF: ReadonlySet<HeldEvent["type"]> = new Set([
   "appear",
   "leave",
   "pair-changed",
   "write-failed",
   "remove-failed",
   "remove-completed-failed",
-];
+]);
 
 /**
  * まだ見えていない画面を作る。
@@ -185,7 +185,7 @@ export function stepHeldScreen(
   if (
     screen.phase !== "resting" &&
     screen.pair !== around.pair &&
-    !CHECKED_BY_ITSELF.includes(event.type)
+    !CHECKED_BY_ITSELF.has(event.type)
   ) {
     return stepAfterPairChange(screen, event, around);
   }

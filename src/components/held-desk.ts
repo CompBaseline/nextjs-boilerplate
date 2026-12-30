@@ -227,16 +227,6 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * その封の控えかを答える関数を作る。
-   *
-   * @param seal - 封
-   * @returns 控えを受け取って答える関数
-   */
-  function isOf(seal: string): (held: StoredHeld) => boolean {
-    return (held) => "seal" in held && held.seal === seal;
-  }
-
-  /**
    * 画面に見せる様子の一部を替える。伝えるのは {@link dispatch} が行う。
    *
    * @param change - 替える項目
@@ -314,6 +304,54 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
+   * 前に送った物が成立していたと、本人に知らせる。
+   *
+   * @param seal - 成立した送信の封
+   */
+  function tellCompleted(seal: string): void {
+    heldLedger.tell(seal);
+    hasTold = true;
+    show({ earlierCompletions: view.earlierCompletions + 1 });
+  }
+
+  /**
+   * 送信が成立したことを、本人に知らせる。押して待っていた送信なら、その答えを見せる。
+   *
+   * @param seal - 成立した送信の封
+   * @param answer - 出来事のもとになった送信の答え
+   */
+  function showCompleted(seal: string, answer: Settlement<T, TField> | undefined): void {
+    if (answer?.seal !== seal || awaitedSeal !== seal) {
+      tellCompleted(seal);
+      return;
+    }
+
+    heldLedger.tell(seal);
+    hasTold = true;
+    shownSeal = seal;
+    show({ state: answer.state });
+  }
+
+  /** 送信を始める番を、この画面が取っていれば返す。 */
+  function returnTurn(): void {
+    if (hasTurn) heldLedger.returnTurn(heldKey);
+    hasTurn = false;
+  }
+
+  /**
+   * その封の控えに、何回目に送るかを書く。
+   *
+   * @param seal - 封
+   * @param round - 同じ封を何回目に送るか
+   * @returns 書けたら true。控えが別の物に替わっているか、書けなければ false
+   */
+  function writeRound(seal: string, round: number): boolean {
+    const value = readValue(seal);
+
+    return value !== null && ports.writeItem(heldKey, JSON.stringify({ ...value, round }));
+  }
+
+  /**
    * 行うことを 1 つ行う。
    *
    * @param action - 行うこと
@@ -339,17 +377,10 @@ export function createHeldDesk<T, TField extends string>({
         heldLedger.settle(action.seal);
         return null;
       case "show-completed":
-        heldLedger.tell(action.seal);
-        hasTold = true;
-        if (answer?.seal === action.seal && awaitedSeal === action.seal) {
-          shownSeal = action.seal;
-          show({ state: answer.state });
-        } else show({ earlierCompletions: view.earlierCompletions + 1 });
+        showCompleted(action.seal, answer);
         return null;
       case "tell-completed":
-        heldLedger.tell(action.seal);
-        hasTold = true;
-        show({ earlierCompletions: view.earlierCompletions + 1 });
+        tellCompleted(action.seal);
         return null;
       case "show-content":
         show({
@@ -374,8 +405,7 @@ export function createHeldDesk<T, TField extends string>({
         heldLedger.takeTurn(heldKey);
         return null;
       case "return-slot":
-        if (hasTurn) heldLedger.returnTurn(heldKey);
-        hasTurn = false;
+        returnTurn();
         return null;
       case "request-seal":
         started.push(requestSeal(action.revision));
@@ -387,14 +417,8 @@ export function createHeldDesk<T, TField extends string>({
         return sealed !== null && ports.writeItem(heldKey, JSON.stringify(sealed))
           ? null
           : { type: "write-failed" };
-      case "update-round": {
-        const value = readValue(action.seal);
-        const isWritten =
-          value !== null &&
-          ports.writeItem(heldKey, JSON.stringify({ ...value, round: action.round }));
-
-        return isWritten ? null : { type: "write-failed" };
-      }
+      case "update-round":
+        return writeRound(action.seal, action.round) ? null : { type: "write-failed" };
       case "send":
         started.push(send(action.seal, action.round));
         return null;
@@ -622,6 +646,16 @@ export function createHeldDesk<T, TField extends string>({
     },
     revise: (revision) => dispatch({ type: "press-revise", revision }),
   };
+}
+
+/**
+ * その封の控えかを答える関数を作る。
+ *
+ * @param seal - 封
+ * @returns 控えを受け取って答える関数
+ */
+function isOf(seal: string): (held: StoredHeld) => boolean {
+  return (held) => "seal" in held && held.seal === seal;
 }
 
 /**

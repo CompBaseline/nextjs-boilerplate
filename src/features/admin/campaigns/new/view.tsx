@@ -120,8 +120,9 @@ export function AdminCampaignCreateView({
     setSeenFill(fill);
     setConfirming(false);
 
-    if (fill === null || fill.content === null) values.reset();
-    else values.replace(campaignValuesOf(fill.content));
+    const restored = fill?.content ?? null;
+    if (restored === null) values.reset();
+    else values.replace(campaignValuesOf(restored));
   }
 
   if (confirming && held.isUnverifiable) setConfirming(false);

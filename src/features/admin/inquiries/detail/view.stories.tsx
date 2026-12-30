@@ -99,7 +99,7 @@ const meta = {
   args: {
     history: ADMIN_INQUIRY_HISTORY,
     inquiryId: ADMIN_INQUIRY_ID,
-    replyAction: async () => succeededActionState(undefined),
+    replyAction: () => Promise.resolve(succeededActionState(undefined)),
     seat: SEAT,
   },
 } satisfies Meta<typeof AdminInquiryDetailView>;

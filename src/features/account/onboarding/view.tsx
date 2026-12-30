@@ -146,7 +146,7 @@ export function OnboardingView({ prefectures, returnUrl, attempt, seat }: Onboar
           key={wizard.round}
           label="登録"
           locked={isPending || outcomeOpen}
-          startIndex={fill === null || fill.content === null ? 0 : STEP_IDS.length - 1}
+          startIndex={(fill?.content ?? null) === null ? 0 : STEP_IDS.length - 1}
           steps={steps}
           submit={<ProfileSubmitButton label={SUBMIT_LABEL} pendingLabel={PENDING_LABEL} />}
         />
