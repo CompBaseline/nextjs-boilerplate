@@ -73,49 +73,16 @@ describe("failureRate", () => {
 });
 
 describe("mergeWaitSec", () => {
-  // ----- 正常系 -----
-  it("PR を開いてからマージまでの区間を取り出す", () => {
-    const observation = observationOf({
-      phases: [
-        { from: "openedAt", to: "prOpenedAt", sec: 100 },
-        { from: "prOpenedAt", to: "mergedAt", sec: 900 },
-      ],
-    });
-
-    expect(mergeWaitSec(observation)).toBe(900);
-  });
-
-  it("公開後レビューで分かれた2区間を合計する", () => {
-    expect(
-      mergeWaitSec(
-        observationOf({
-          phases: [
-            { from: "prOpenedAt", to: "reviewStartedAt", sec: 500 },
-            { from: "reviewStartedAt", to: "mergedAt", sec: 300 },
-          ],
-        }),
-      ),
-    ).toBe(800);
-  });
-
-  // ----- 異常系 -----
-  it("その区間が無ければ undefined を返す", () => {
-    expect(mergeWaitSec(observationOf())).toBeUndefined();
+  it("GitHub の PR 作成からマージまでの時刻差を求める", () => {
+    expect(mergeWaitSec("2026-12-01T10:00:00Z", "2026-12-01T10:15:00Z")).toBe(900);
   });
 
   it.each([
-    { afterReview: [] },
-    { afterReview: [{ from: "commitAt", to: "mergedAt", sec: 300 }] },
-    { afterReview: [{ from: "reviewStartedAt", to: "closedAt", sec: 300 }] },
-    { afterReview: [{ from: "reviewStartedAt", to: "mergedAt", sec: -10 }] },
-  ])("連続した有効なマージ区間が無ければ待ち時間を出さない %#", ({ afterReview }) => {
-    expect(
-      mergeWaitSec(
-        observationOf({
-          phases: [{ from: "prOpenedAt", to: "reviewStartedAt", sec: 500 }, ...afterReview],
-        }),
-      ),
-    ).toBeUndefined();
+    ["2026-12-01T10:00:00Z", null],
+    ["2026-12-01T10:00:00Z", "2026-12-01T09:59:59Z"],
+    ["不明", "2026-12-01T10:15:00Z"],
+  ])("未マージ・逆順・不明の時刻を未計測にする %#", (created, merged) => {
+    expect(mergeWaitSec(created, merged)).toBeUndefined();
   });
 });
 
@@ -195,6 +162,7 @@ describe("clusterIssues", () => {
 
 describe("waitDominated", () => {
   const dominated = issueOf(1, {
+    mergeWait: 900,
     observation: observationOf({
       phases: [
         { from: "openedAt", to: "prOpenedAt", sec: 100 },
@@ -212,6 +180,7 @@ describe("waitDominated", () => {
     expect(
       waitDominated([
         issueOf(8, {
+          mergeWait: 800,
           observation: observationOf({
             phases: [
               { from: "openedAt", to: "prOpenedAt", sec: 600 },
@@ -234,14 +203,16 @@ describe("waitDominated", () => {
       ],
     });
 
-    expect(waitDominated([issueOf(10, { observation: beforeOpening })])).toEqual([]);
+    expect(waitDominated([issueOf(10, { observation: beforeOpening, mergeWait: 600 })])).toEqual(
+      [],
+    );
   });
 
   it.each([
-    { beforePr: 20, expected: [11, 12] },
+    { beforePr: 20, expected: [12] },
     { beforePr: 80, expected: [] },
   ])(
-    "旧形式でもコミットから公開までが $beforePr 秒の窓を同じように判定する",
+    "公開前に負の区間がある旧形式を比較から外す（正常な窓の公開前区間 $beforePr 秒）",
     ({ beforePr, expected }) => {
       const legacy = observationOf({
         phases: [
@@ -264,8 +235,8 @@ describe("waitDominated", () => {
 
       expect(
         waitDominated([
-          issueOf(11, { observation: legacy }),
-          issueOf(12, { observation: chronological }),
+          issueOf(11, { observation: legacy, mergeWait: 70 }),
+          issueOf(12, { observation: chronological, mergeWait: 70 }),
         ]),
       ).toEqual(expected);
     },
@@ -274,6 +245,7 @@ describe("waitDominated", () => {
   // ----- 異常系 -----
   it("実装のほうが長ければ挙げない", () => {
     const worked = issueOf(2, {
+      mergeWait: 900,
       observation: observationOf({
         phases: [
           { from: "openedAt", to: "prOpenedAt", sec: 5000 },
@@ -283,6 +255,30 @@ describe("waitDominated", () => {
     });
 
     expect(waitDominated([worked])).toEqual([]);
+  });
+
+  it("公開前の区間がなければ比較から外す", () => {
+    const observation = observationOf({
+      phases: [
+        { from: "prOpenedAt", to: "reviewStartedAt", sec: 100 },
+        { from: "reviewStartedAt", to: "mergedAt", sec: 200 },
+      ],
+    });
+
+    expect(waitDominated([issueOf(3, { observation, mergeWait: 100 })])).toEqual([]);
+  });
+
+  it("打刻順が逆転した窓の負の区間をゼロに丸めて比較しない", () => {
+    const observation = observationOf({
+      phases: [
+        { from: "openedAt", to: "commitAt", sec: 20 },
+        { from: "commitAt", to: "reviewStartedAt", sec: -10 },
+        { from: "reviewStartedAt", to: "prOpenedAt", sec: 20 },
+        { from: "prOpenedAt", to: "mergedAt", sec: 100 },
+      ],
+    });
+
+    expect(waitDominated([issueOf(3, { observation, mergeWait: 100 })])).toEqual([]);
   });
 
   it("待ちを観測できていなければ挙げない", () => {
@@ -298,7 +294,10 @@ describe("waitDominated", () => {
     });
 
     expect(
-      waitDominated([issueOf(9, { observation: waiting }), issueOf(2, { observation: waiting })]),
+      waitDominated([
+        issueOf(9, { observation: waiting, mergeWait: 900 }),
+        issueOf(2, { observation: waiting, mergeWait: 900 }),
+      ]),
     ).toEqual([2, 9]);
   });
 });

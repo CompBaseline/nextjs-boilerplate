@@ -64,6 +64,12 @@ describe("rollupTargets", () => {
 });
 
 describe("buildConcernPrompt", () => {
+  it("定期起票では各根拠を一案に限るよう指示する", () => {
+    const prompt = buildConcernPrompt([], false);
+    expect(prompt).toContain("各 Issue は統合案 1 件までの根拠に使います");
+    expect(prompt).not.toContain("別々の問題が出ているなら分けます");
+  });
+
   // ----- 正常系 -----
   it("所見の番号と中身を並べる", () => {
     const prompt = buildConcernPrompt([sourceOf(7, { 改善案: "commit スキルへ寄せる" })]);

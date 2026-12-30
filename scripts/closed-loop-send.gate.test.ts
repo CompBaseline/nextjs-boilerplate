@@ -44,6 +44,26 @@ if (args.includes("GET") && args.at(-1) === "repos/example/mock-831") {
   }
   const renamed = fs.existsSync(file("renamed"));
   console.log(JSON.stringify({ full_name: renamed ? "example/renamed" : "Example/Mock-831" }));
+ } else if (graphql && args.some((arg) => arg.includes("query WorkerComments"))) {
+  const data = fs.existsSync(file("worker-comments")) ? JSON.parse(fs.readFileSync(file("worker-comments"), "utf8")) : [];
+  console.log(JSON.stringify({ data: { repository: { nameWithOwner: "example/mock-831", issue: {
+    number: 85, state: "OPEN", body: "<!-- closed-loop-worker-sink:v1 -->",
+    labels: { nodes: [{ name: "feedback-worker-observations" }], pageInfo: { hasNextPage: false } },
+    comments: { nodes: data, pageInfo: { hasNextPage: false, endCursor: null } },
+  } } } }));
+} else if (graphql && args.some((arg) => arg.includes("feedback-worker-observations"))) {
+  const nodes = fs.existsSync(file("worker-sink")) ? [{ number: 85, body: "<!-- closed-loop-worker-sink:v1 -->" }] : [];
+  console.log(JSON.stringify({ data: { repository: { nameWithOwner: "example/mock-831", issues: {
+    nodes, pageInfo: { hasNextPage: false, endCursor: null },
+  } } } }));
+} else if (args.includes("POST") && args.at(-1) === "repos/example/mock-831/issues/85/comments") {
+  const body = args.find((arg) => arg.startsWith("body=")).slice("body=".length);
+  if (fs.existsSync(file("no-worker-write"))) process.exit(1);
+  const comments = fs.existsSync(file("worker-comments")) ? JSON.parse(fs.readFileSync(file("worker-comments"), "utf8")) : [];
+  comments.push({ id: String(comments.length + 1), body, authorAssociation: "OWNER" });
+  fs.writeFileSync(file("worker-comments"), JSON.stringify(comments));
+  if (fs.existsSync(file("lose-worker-reply"))) process.exit(1);
+  console.log("OWNER");
 } else if (graphql) {
   const fields = args.slice(4).filter((arg, i) => i % 2 === 1 || arg !== "-f");
   const { query, owner, repo, cursor, ...others } = Object.fromEntries(fields.map((field) => field.split(/=(.*)/s, 2)));
@@ -1480,5 +1500,81 @@ ${transcript}
     expect(status.stdout).toContain("未送出: 不明");
     expect(status.stdout + status.stderr).not.toContain("SECRET_TOKEN_AND_RAW_BODY");
     expect(fixture.lines("posts")).toEqual([]);
+  });
+});
+
+describe("担当窓の送出", { timeout }, () => {
+  function worker(fixture: ReturnType<typeof setup>, id: string) {
+    const storage = path.join(fixture.main, ".git/closed-loop-workers/example/mock-831");
+    fixture.mark(id, storage);
+    writeFileSync(path.join(storage, "tmp/closed-loop/marks", id, "worker-root"), fixture.main);
+  }
+
+  it("書き込み応答を失っても窓 ID の照合でコメントを一度だけ送る", () => {
+    const fixture = setup();
+    worker(fixture, "w1-worker");
+    fixture.touch("worker-sink");
+    fixture.touch("lose-worker-reply");
+    expect(fixture.sender().status).toBe(1);
+    expect(fixture.hasAttempt("w1-worker")).toBe(true);
+    const recovered = fixture.sender();
+    expect(recovered.status, recovered.stderr).toBe(0);
+    expect(fixture.hasAttempt("w1-worker")).toBe(false);
+    const comments = JSON.parse(readFileSync(path.join(fixture.root, "worker-comments"), "utf8"));
+    expect(comments).toHaveLength(1);
+    expect(comments[0]?.body).toContain("window_id: w1-worker");
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("未作成を照合した試行だけを窓 ID 指定で再送する", () => {
+    const fixture = setup();
+    worker(fixture, "w3-worker");
+    fixture.touch("worker-sink");
+    fixture.touch("no-worker-write");
+    expect(fixture.sender().status).toBe(1);
+    expect(fixture.hasAttempt("w3-worker")).toBe(true);
+    rmSync(path.join(fixture.root, "no-worker-write"));
+    const result = fixture.sender(fixture.main, "--retry-unconfirmed", "w3-worker");
+    expect(result.status, result.stderr).toBe(0);
+    expect(fixture.hasAttempt("w3-worker")).toBe(false);
+    const comments = JSON.parse(readFileSync(path.join(fixture.root, "worker-comments"), "utf8"));
+    expect(comments).toHaveLength(1);
+    expect(comments[0]?.body).toContain("window_id: w3-worker");
+  });
+
+  it("公開可能な３節を持つ担当窓は通常の Feedback Issue へ送る", () => {
+    const fixture = setup();
+    worker(fixture, "w4-worker");
+    const folder = path.join(
+      fixture.main,
+      ".git/closed-loop-workers/example/mock-831/tmp/closed-loop/marks/w4-worker",
+    );
+    writeFileSync(
+      path.join(folder, "worker-note"),
+      [
+        "kind: ci",
+        "## Friction",
+        "ゲートの結果を探す手間があった。",
+        "## Evidence",
+        "集約ジョブに結果が書かれていなかった。",
+        "## Suggested Improvement",
+        "集約ジョブにリンクを表示する。",
+      ].join("\n"),
+    );
+    const result = fixture.sender();
+    expect(result.status, result.stderr).toBe(0);
+    expect(fixture.lines("posts")).toEqual(["w4-worker"]);
+    expect(existsSync(path.join(fixture.root, "worker-comments"))).toBe(false);
+  });
+
+  it("専用 Issue が無ければ書き込まず、登録された後に送出できる", () => {
+    const fixture = setup();
+    worker(fixture, "w2-worker");
+    expect(fixture.sender().status).toBe(1);
+    expect(fixture.hasAttempt("w2-worker")).toBe(false);
+    expect(existsSync(path.join(fixture.root, "worker-comments"))).toBe(false);
+    fixture.touch("worker-sink");
+    const result = fixture.sender();
+    expect(result.status, result.stderr).toBe(0);
   });
 });

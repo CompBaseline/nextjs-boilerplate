@@ -85,6 +85,8 @@ usage() {
                      モデルによる読解を省き、集計だけを送る
   send.sh --dry-run  何を送るかだけ出す。issue は投稿しない
   send.sh --status   自動送出の設定、未送出候補と直近の失敗をローカルで確認する
+  send.sh --retry-unconfirmed <window-id>
+                     未作成を人が確認した担当窓だけを再試行する
 
 送出には pnpm と認証済みの gh が要る。使えない場合は窓を未送出のまま残す。
 Claude Code の窓は、選んだ発話の抜粋を手元の Claude CLI に渡して読解する。CLI が使えなければ集計だけを送る。
@@ -102,6 +104,10 @@ case "${1:-}" in
       (run_background </dev/null >/dev/null 2>&1 &) || :
     fi
     exit 0
+    ;;
+  --retry-unconfirmed)
+    [ "$#" -eq 2 ] || { usage >&2; exit 2; }
+    run "$@"
     ;;
   --dry-run | --no-summary)
     run "$1"

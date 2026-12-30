@@ -61,6 +61,7 @@ import {
 } from "../sent-index.js";
 import {
   buildPrompt,
+  dropSecretSections,
   issueLabels,
   MODEL_ARGS,
   parseSummary,
@@ -69,6 +70,8 @@ import {
 } from "../summarize.js";
 import { countEvents, declaredCalls } from "../transcript.js";
 import { readWindowObservation } from "../window-observation.js";
+import { parseWorkerFinding, renderWorkerObservation } from "../worker-feedback.js";
+import { fetchWorkerObservations, findWorkerSink } from "../worker-issue.js";
 
 /** 送出済みの索引（作業ツリー相対、追跡外）。 */
 const INDEX_FILE = ".agents/private/closed-loop-sent.json";
@@ -77,6 +80,8 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
 const DRY_RUN = process.argv.includes("--dry-run");
 const STATUS = process.argv.includes("--status");
+const retryIndex = process.argv.indexOf("--retry-unconfirmed");
+const retryWindow = retryIndex < 0 ? undefined : process.argv[retryIndex + 1];
 const BACKGROUND = process.argv.includes("--background");
 const GITHUB_TIMEOUT_MS = 30_000;
 const LOCK_STALE_MS = 30 * 60 * 1000;
@@ -231,6 +236,8 @@ function splitByOrigin(file: string, slug: string, index: SentIndex): SharedRoot
   const sharing = readable.filter(
     (root) => originSlug((args) => git(args, root))?.toLowerCase() === slug.toLowerCase(),
   );
+  const workerRoot = path.join(common, "closed-loop-workers", slug.toLowerCase());
+  if (hasEntry(workerRoot)) sharing.push(workerRoot);
   const others = readable.filter((root) => !sharing.includes(root));
   const unseen = roots.length - readable.length;
 
@@ -489,19 +496,81 @@ function prepareIssue({ window, measured }: SendCandidate) {
   const { observation: measuredValues, claudeEvents } = measured ?? readWindowObservation(window);
   const observation = {
     ...measuredValues,
+    ...(window.codex === undefined && window.worker?.pr != null ? { pr: window.worker.pr } : {}),
     skills: declaredCalls(countEvents(claudeEvents).commands, declaredSkills()),
   };
-  const noSummary = NO_SUMMARY || window.codex !== undefined;
+  const noSummary = NO_SUMMARY || window.codex !== undefined || window.worker !== undefined;
   const candidates = noSummary ? [] : selectMaterial(claudeEvents);
+  const inputWorker = workerSummary(window, claudeEvents);
   const summary =
-    candidates.length === 0
+    inputWorker ??
+    (candidates.length === 0
       ? undefined
-      : readWithModel(buildPrompt(observation, candidates), candidates);
+      : readWithModel(buildPrompt(observation, candidates), candidates));
   const gap = readingGap(summary, candidates.length > 0, noSummary);
   const title = issueTitle(window);
   const body = renderIssueBody(window, observation, summary, gap);
   if ([title, body].some(looksSecret)) throw new DeliveryError("prepare");
   return { title, body, gap, summary };
+}
+
+/**
+ * 担当窓の所見を送出直前に再確認する。
+ * @param window - 担当窓とローカルの所見
+ * @param events - 逐語と照合するための記録
+ * @returns そのまま公開できる所見。無ければ計測コメントへ回す
+ */
+function workerSummary(
+  window: ClosedLoopWindow,
+  events: ReturnType<typeof readWindowObservation>["claudeEvents"],
+): Summary | undefined {
+  const note = window.worker?.note;
+  if (NO_SUMMARY || note == null) return undefined;
+  const summary = parseWorkerFinding(note);
+  if (summary === undefined) return undefined;
+  const checked = dropSecretSections(summary.sections, selectMaterial(events));
+  return checked.dropped.length === 0 ? summary : undefined;
+}
+
+/**
+ * 試行印を残してから、専用 Issue に計測コメントを送出する。
+ * @param file - 共有送出索引
+ * @param slug - 照合済みの送出先リポジトリ
+ * @param issue - 一意に確認した専用 Issue の番号
+ * @param candidate - 送出する担当窓
+ * @returns 投稿確認済みの専用 Issue の番号
+ * @throws 宛先や投稿結果を確認できないとき
+ */
+function postWorkerObservation(
+  file: string,
+  slug: string,
+  issue: number,
+  candidate: SendCandidate,
+): number {
+  const sink = findWorkerSink(slug, gh);
+  if (sink.kind !== "found" || sink.issue !== issue) throw new DeliveryError("lookup");
+  const { window, measured } = candidate;
+  const { observation } = measured ?? readWindowObservation(window);
+  const body = renderWorkerObservation(observation);
+  ensureAttempt(file, window.id);
+  const commentsEndpoint = ["repos", slug, "issues", String(issue), "comments"].join("/");
+  const association = gh([
+    "api",
+    "--hostname",
+    "github.com",
+    "--method",
+    "POST",
+    "--jq",
+    ".author_association",
+    "-f",
+    "body=" + body,
+    commentsEndpoint,
+  ]);
+
+  if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(association)) {
+    throw new DeliveryError("create");
+  }
+  return issue;
 }
 
 type SendCandidate = {
@@ -531,6 +600,13 @@ function previewDelivery(
   console.log(`送出先: ${withoutSecret(slug)} / ローカル未送出候補: ${pending.length} 件`);
   for (const candidate of pending) {
     if (hasAttempt(file, candidate.window.id)) continue;
+    if (candidate.window.worker !== undefined) {
+      const measured = candidate.measured ?? readWindowObservation(candidate.window);
+      if (workerSummary(candidate.window, measured.claudeEvents) === undefined) {
+        console.log(renderWorkerObservation(measured.observation));
+        continue;
+      }
+    }
     const { title, body, gap } = prepareIssue(candidate);
     console.log(`\n--- ${title}  [${gap}]`);
     console.log(body);
@@ -548,7 +624,7 @@ function previewDelivery(
 function createWindowIssue(file: string, slug: string, candidate: SendCandidate): number {
   const { window } = candidate;
   const { title, body, summary } = atStage("prepare", () => prepareIssue(candidate));
-  startAttempt(file, window.id);
+  ensureAttempt(file, window.id);
   const created = atStage("create", () => createIssue(slug, title, body, issueLabels(summary)));
   if (created.kind === "rejected") {
     atStage("attempt-write", () => fs.rmSync(attemptPath(file, window.id)));
@@ -589,9 +665,23 @@ function sendPlannedWindows(
     }
     try {
       const issue =
-        action.kind === "recover" ? action.issue : createWindowIssue(file, slug, candidate);
+        action.kind === "recover"
+          ? action.issue
+          : action.kind === "worker-comment"
+            ? postWorkerObservation(file, slug, action.issue, candidate)
+            : createWindowIssue(file, slug, candidate);
+      const workerObservation =
+        action.kind === "worker-comment" || (action.kind === "recover" && action.workerObservation)
+          ? { workerObservation: true as const }
+          : {};
       if (index !== null) {
-        const next = withSent(index, { repository, windowId: window.id, issue, sentAt: now() });
+        const next = withSent(index, {
+          repository,
+          windowId: window.id,
+          issue,
+          sentAt: now(),
+          ...workerObservation,
+        });
         writeIndex(file, next);
         index = next;
       }
@@ -705,7 +795,19 @@ function deliver(file: string): boolean {
 
   if (unread) recordFailure(file, "prepare");
 
-  if (pending.length === 0 && state.kind !== "corrupt") {
+  const selected =
+    retryWindow === undefined ? pending : pending.filter(({ window }) => window.id === retryWindow);
+  if (
+    retryIndex >= 0 &&
+    (retryWindow === undefined ||
+      !isWindowId(retryWindow) ||
+      selected.length !== 1 ||
+      selected[0]?.window.worker === undefined)
+  ) {
+    console.error("保留中の担当窓 ID を1件指定してください");
+    return false;
+  }
+  if (selected.length === 0 && state.kind !== "corrupt") {
     console.log("送る窓はありません");
     return !unread;
   }
@@ -719,10 +821,50 @@ function deliver(file: string): boolean {
   }
   const matches = atStage("lookup", () => lookUpIssues(slug));
   const repository = slug.toLowerCase();
-  const actions = pending.map((candidate) => ({
-    ...candidate,
-    action: plannedAction(file, candidate.window.id, { matches, repository, state }),
-  }));
+  const hasWorker = selected.some(({ window }) => window.worker !== undefined);
+  const sink = hasWorker ? findWorkerSink(slug, gh) : { kind: "missing" as const };
+  const comments = new Set<string>();
+  let commentsVerified = false;
+  if (sink.kind === "found") {
+    try {
+      for (const { windowId } of fetchWorkerObservations(slug, sink.issue, gh))
+        comments.add(windowId);
+      commentsVerified = true;
+    } catch {
+      console.error("担当窓の既存コメントを確認できません");
+    }
+  }
+
+  const actions: PlannedDelivery[] = selected.map((candidate) => {
+    const { window } = candidate;
+    const normal = plannedAction(file, window.id, { matches, repository, state });
+    if (window.worker === undefined) return { ...candidate, action: normal };
+    if (comments.has(window.id) && sink.kind === "found") {
+      const action: DeliveryAction =
+        normal.kind === "recover"
+          ? { kind: "hold" }
+          : { kind: "recover", issue: sink.issue, workerObservation: true };
+      return { ...candidate, action };
+    }
+    if (normal.kind === "recover") return { ...candidate, action: normal };
+
+    const measured = candidate.measured ?? readWindowObservation(window);
+    const explicitRetry =
+      retryWindow === window.id &&
+      commentsVerified &&
+      state.kind !== "corrupt" &&
+      !matches.conflicts.has(window.id) &&
+      !matches.numbers.has(window.id);
+    if (normal.kind === "hold" && !explicitRetry) return { ...candidate, action: normal };
+    if (workerSummary(window, measured.claudeEvents) !== undefined) {
+      return { ...candidate, measured, action: { kind: "create" } };
+    }
+    if (sink.kind !== "found" || !commentsVerified) {
+      console.error("担当窓 " + window.id + ": 専用 Issue または既存コメントを確認できません");
+      return { ...candidate, measured, action: { kind: "hold" } };
+    }
+    return { ...candidate, measured, action: { kind: "worker-comment", issue: sink.issue } };
+  });
 
   const held = actions
     .filter(({ action }) => action.kind === "hold")
@@ -736,6 +878,7 @@ function deliver(file: string): boolean {
         repository,
         windowId: window.id,
         issue: action.issue,
+        ...(action.workerObservation === true ? { workerObservation: true } : {}),
         sentAt: now(),
       });
     }, state.index);
@@ -743,7 +886,9 @@ function deliver(file: string): boolean {
     return sendPlannedWindows(file, slug, actions, null);
   }
 
-  for (const id of held) ensureAttempt(file, id);
+  for (const { window, action } of actions) {
+    if (action.kind === "hold" && window.worker === undefined) ensureAttempt(file, window.id);
+  }
 
   return sendPlannedWindows(file, slug, actions, state.index) && !unread;
 }

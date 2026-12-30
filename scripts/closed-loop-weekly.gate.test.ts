@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { ANSWER_SCHEMA, type Concern, renderIntegrationBody } from "./closed-loop/integration";
 import { renderObservation } from "./closed-loop/observation";
+import { renderWorkerObservation } from "./closed-loop/worker-feedback";
 
 const repo = path.resolve(import.meta.dirname, "..");
 const tsx = import.meta.resolve("tsx");
@@ -49,6 +50,26 @@ console.error("${RAW_ERROR}");
 if (token !== "fixture") process.exit(98);
 if (args[0] === "api" && args[1] === "graphql") {
   const query = args.find((arg) => arg.startsWith("query=")).replaceAll(/#.*/g, "");
+  if (query.includes("query WorkerComments")) {
+    const cursor = Number((args.find((arg) => arg.startsWith("cursor=")) ?? "cursor=0").slice(7));
+    const pages = read("worker-pages.json");
+    const hasNextPage = cursor + 1 < pages.length;
+    console.log(JSON.stringify({ data: { repository: {
+      nameWithOwner: read("name.json"), issue: {
+        number: 40, state: "OPEN", body: "<!-- closed-loop-worker-sink:v1 -->",
+        labels: { nodes: [{ name: "feedback-worker-observations" }], pageInfo: { hasNextPage: false } },
+        comments: { nodes: pages[cursor], pageInfo: { hasNextPage, endCursor: hasNextPage ? String(cursor + 1) : null } },
+      },
+    } } }));
+    process.exit(0);
+  }
+  if (query.includes('"feedback-worker-observations"')) {
+    console.log(JSON.stringify({ data: { repository: {
+      nameWithOwner: read("name.json"),
+      issues: { nodes: fs.existsSync(file("worker-pages.json")) ? [{ number: 40, body: "<!-- closed-loop-worker-sink:v1 -->" }] : [], pageInfo: { hasNextPage: false, endCursor: null } },
+    } } }));
+    process.exit(0);
+  }
   if (query.includes('"feedback-integration"')) {
     if (!/filterBy: \\{ labels: \\["feedback-integration"\\], states: \\[OPEN, CLOSED\\] \\}/.test(query)) process.exit(99);
     if (fs.existsSync(file("deny-integrations"))) process.exit(1);
@@ -70,11 +91,16 @@ if (args[0] === "api" && args[1] === "graphql") {
     nodes: pages[index],
     pageInfo: { hasNextPage, endCursor: hasNextPage ? String(index + 1) : null },
   } } } }));
+} else if (args.includes("GET") && args.at(-1)?.includes("/pulls/")) {
+  const number = Number(args.at(-1).split("/").at(-1));
+  const timing = read("pulls.json")[number];
+  if (timing === undefined) process.exit(1);
+  console.log(JSON.stringify({ number, ...timing, base: { repo: { full_name: "example/weekly" } } }));
 } else if (args[0] === "issue" && args[1] === "create") {
   if (!args[args.indexOf("--body") + 1] || !args.includes("--body")) process.exit(97);
   const url = read("created.json")[args[args.indexOf("--title") + 1]];
   if (url === undefined) process.exit(1);
-  const made = { number: Number(url.split("/").at(-1)), body: args[args.indexOf("--body") + 1] };
+  const made = { number: Number(url.split("/").at(-1)), title: args[args.indexOf("--title") + 1], body: args[args.indexOf("--body") + 1] };
   if (made.number && args[args.indexOf("--label") + 1] === "feedback-integration") fs.writeFileSync(file("integrations.json"), JSON.stringify([...read("integrations.json"), made]));
   console.log(url);
 } else if (args[0] === "issue" && args[1] === "close") {
@@ -233,6 +259,7 @@ describe("週次の宛先", { timeout }, () => {
       "api graphql",
       "api graphql",
       "api graphql",
+      "api graphql",
       "issue create",
       "issue close",
       "issue close",
@@ -312,7 +339,7 @@ describe("週次の宛先", { timeout }, () => {
     const { output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(output).toContain("claude が動くか、版が古くないか");
-    expect(fixture.calls()).toHaveLength(2);
+    expect(fixture.calls()).toHaveLength(3);
   });
 
   it("ほかのリポジトリの中に置いた写しでは、GitHub に問い合わせずに止まる", () => {
@@ -478,7 +505,7 @@ describe("週次の workflow が渡す期間", { timeout }, () => {
   });
 
   it("入力の値を、workflow の式で展開しない", () => {
-    expect(source).not.toMatch(/\$\{\{[^}]*(?:inputs|github\.event\b)/);
+    expect(source).not.toMatch(/\$\{\{[^}]*(?:inputs\.(?:from|to)\b|github\.event\b)/);
   });
 
   it.each([
@@ -559,7 +586,7 @@ describe("週次の公開範囲", { timeout }, () => {
       expect(output).not.toContain(MARKER);
       expect(output).toContain("所見 2 件");
       expect(output).toContain("#2 手順を減らす");
-      expect(fixture.calls()).toHaveLength(1);
+      expect(fixture.calls()).toHaveLength(2);
     },
   );
 
@@ -619,7 +646,7 @@ describe("週次の公開範囲", { timeout }, () => {
     const { status, output } = fixture.weekly(...PERIOD, "--consolidate");
 
     expect(status, output).toBe(1);
-    expect(fixture.calls()).toHaveLength(2);
+    expect(fixture.calls()).toHaveLength(3);
     expect(output).toContain("もう一度実行してください");
     expect(output).toContain("何も作らず、何も閉じていません");
   });
@@ -713,7 +740,7 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(output).toContain("#1 は開いたままです（畳み先 #10）");
     expect(output).not.toContain("#7");
     expect(existsSync(path.join(fixture.root, "model-args"))).toBe(false);
-    expect(fixture.calls()).toHaveLength(2);
+    expect(fixture.calls()).toHaveLength(3);
   });
 
   it("前の統合の 2 ページ目にある根拠も、畳み先があるとみなす", () => {
@@ -741,7 +768,7 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(output).toContain("何も作らず、何も閉じていません");
     expect(output).not.toContain(RAW_ERROR);
     expect(existsSync(path.join(fixture.root, "model-args"))).toBe(false);
-    expect(fixture.calls()).toHaveLength(2);
+    expect(fixture.calls()).toHaveLength(3);
   });
 
   it.each([
@@ -786,5 +813,126 @@ describe("週次の公開範囲", { timeout }, () => {
     expect(status).toBe(1);
     expect(output).toContain("もう一度実行してください");
     expect(output).not.toContain(MARKER);
+  });
+});
+
+describe("週次の統合案起票", { timeout }, () => {
+  function proposals(
+    fixture: ReturnType<typeof setup>,
+    concerns: readonly object[],
+    presented = [1, 2],
+  ) {
+    const proposal = path.join(fixture.root, "proposal.json");
+    const manifest = path.join(fixture.root, "manifest.json");
+    writeFileSync(proposal, JSON.stringify({ concerns }));
+    writeFileSync(manifest, JSON.stringify(presented));
+    return fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+  }
+
+  it("部分失敗後に同じ提案を再実行すると起票済み案を再利用し、残りだけを起票する", () => {
+    const fixture = setup([[issue(1, "手順を減らす"), issue(2, "画面の説明を直す")]]);
+    const concerns = [
+      { title: "作業手順を短くする", sources: [1], body: "案の説明" },
+      { title: "画面の説明を短くする", sources: [2], body: "別案の説明" },
+    ];
+    fixture.concerns(concerns, { 作業手順を短くする: urlOf(10) });
+    const first = proposals(fixture, concerns);
+    expect(first.status, first.output).toBe(1);
+    fixture.concerns(concerns, { 作業手順を短くする: urlOf(10), 画面の説明を短くする: urlOf(11) });
+    const second = proposals(fixture, concerns);
+    expect(second.status, second.output).toBe(0);
+    expect(second.output).toContain("起票済み");
+    const created = fixture.calls().filter(({ args }) => args[1] === "create");
+    expect(created).toHaveLength(3);
+    expect(created[0]?.args).toContain("feedback/skill");
+    expect(created[2]?.args).toContain("画面の説明を短くする");
+    expect(closedBy(fixture)).toEqual([]);
+  });
+
+  it.each([
+    { draft: { title: "対象外の根拠", sources: [99], body: "案の説明" }, manifest: [1, 99] },
+    { draft: { title: "提示されていない根拠", sources: [2], body: "案の説明" }, manifest: [1] },
+    {
+      draft: { title: "公開できない案", sources: [2], body: "token=" + "Ab3".repeat(20) },
+      manifest: [1, 2],
+    },
+  ])("後ろに $draft.title がある提案は一件も起票しない", ({ draft, manifest }) => {
+    const fixture = setup([[issue(1, "手順を減らす"), issue(2, "画面の説明を直す")]]);
+    const result = proposals(
+      fixture,
+      [{ title: "最初の正常案", sources: [1], body: "案の説明" }, draft],
+      manifest,
+    );
+    expect(result.status, result.output).toBe(1);
+    expect(fixture.calls().filter(({ args }) => args[0] === "issue")).toEqual([]);
+  });
+
+  it("不正なモデル出力の断片をログへ出さない", () => {
+    const fixture = setup([[issue(1, "手順を減らす")]]);
+    const proposal = path.join(fixture.root, "proposal.json");
+    const manifest = path.join(fixture.root, "manifest.json");
+    writeFileSync(proposal, "PRIVATE_OUTPUT_SENTINEL");
+    writeFileSync(manifest, "[1]");
+    const result = fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+    expect(result.status).toBe(1);
+    expect(result.output).not.toContain("PRIVATE_OUTPUT_SENTINEL");
+    expect(fixture.calls().filter(({ args }) => args[0] === "issue")).toEqual([]);
+  });
+});
+
+describe("担当窓の週次レポート", { timeout }, () => {
+  it("専用 Issue の後続ページと GitHub の PR 時刻を週次に反映する", () => {
+    const stamp = Date.parse("2026-09-03T00:00:00Z") / 1_000;
+    const inside = renderWorkerObservation({
+      windowId: "w100",
+      openedAt: stamp - 10,
+      closedAt: stamp,
+      phases: [],
+      toolCalls: 2,
+    });
+    const missing = renderWorkerObservation({
+      windowId: "w101",
+      openedAt: stamp - 5,
+      closedAt: stamp,
+      phases: [],
+    });
+    const out = renderWorkerObservation({
+      windowId: "w102",
+      openedAt: stamp,
+      closedAt: stamp + 30 * 86_400,
+      phases: [],
+      toolCalls: 20,
+    });
+    const feedback = issue(1, "説明を揃える");
+    feedback.body =
+      renderObservation({
+        windowId: "w110",
+        openedAt: stamp - 20,
+        closedAt: stamp,
+        pr: 30,
+        phases: [{ from: "openedAt", to: "prOpenedAt", sec: 20 }],
+      }) + "\n\n## 改善案\n\n説明を揃える\n";
+    const fixture = setup([[feedback]]);
+    writeFileSync(
+      path.join(fixture.root, "worker-pages.json"),
+      JSON.stringify([
+        [{ id: "a", body: inside, authorAssociation: "OWNER" }],
+        [
+          { id: "b", body: inside, authorAssociation: "OWNER" },
+          { id: "c", body: missing, authorAssociation: "MEMBER" },
+          { id: "d", body: out, authorAssociation: "COLLABORATOR" },
+        ],
+      ]),
+    );
+    writeFileSync(
+      path.join(fixture.root, "pulls.json"),
+      JSON.stringify({
+        30: { created_at: "2026-09-03T00:00:00Z", merged_at: "2026-09-03T00:10:00Z" },
+      }),
+    );
+    const result = fixture.weekly(...PERIOD);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain("担当窓: 2 件 / 道具を計測した窓: 1 件 / 呼び出し: 2 回");
+    expect(result.output).toContain("PR 公開からマージまで 10 分");
   });
 });

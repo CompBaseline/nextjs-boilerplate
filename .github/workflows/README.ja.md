@@ -494,6 +494,13 @@ ADR は番号もセクションも決定の所在も動くが、この README �
 - [0076](../../docs/adr/0076-inspection-declaration-discipline.ja.md) — ゲートは自身が報告したとおりに報告する。語彙で分類するフィルターを通さない
 - [0080](../../docs/adr/0080-agent-environment-loop.ja.md) — 再計測の段と、ループが読んでよいもの
 
+### Closed Loop の週次実行
+
+定期実行は JST の直近の完了週を集計し、公開済み Feedback Issue から統合案を提案する。手動実行の既定はレポートだけで、
+`create_drafts` を有効にすると統合案も扱う。提案ジョブは任意設定の `CLAUDE_CODE_TOKEN` を使い、GitHub は読み取り専用とする。
+別の起票ジョブが提案を検証し、`issues: write` で Issue を作成する。元 Issue は開いたままとする。
+定期実行の失敗とキャンセルは共通の通知ワークフローに渡す。
+
 ## 任意の AI ジョブ
 
 同じリポジトリの job から [`run-ai-agent.yaml`](run-ai-agent.yaml) を呼び出します。プロンプトを受け取り、

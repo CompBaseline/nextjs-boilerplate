@@ -196,6 +196,15 @@ workflows:
 # job 固有。workflow の 1 つの job だけが要る宛先は、ほかの job に開かないようにここへ書く。
 # キーは workflow のファイル名 → `jobs:` の下のキー。
 jobs:
+  closed-loop-weekly:
+    propose:
+      - 'claude.ai'
+      - 'downloads.claude.ai'
+      - 'api.anthropic.com'
+      - '*.anthropic.com'
+      - 'statsig.anthropic.com'
+      - 'sentry.io'
+      - '*.ingest.sentry.io'
   ci:
     app-build: *fonts
 
