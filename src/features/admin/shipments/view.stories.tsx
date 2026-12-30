@@ -11,7 +11,8 @@ import {
 } from "@/components/shell/page-header/page-header";
 import { succeededActionState } from "@/model/action-state";
 
-import { DISPATCH_GROUPS, SHIPPED_PURCHASES } from "./shipments.fixture";
+import type { ShipmentAction } from "./form-state";
+import { DISPATCH_GROUPS, SHIPPED_PURCHASES, shipEverything } from "./shipments.fixture";
 import { ShipmentQueueView } from "./view";
 
 const NAV_GROUPS = [
@@ -66,7 +67,7 @@ const meta = {
     },
   },
   args: {
-    shipAction: fn(async () => succeededActionState({ shipped: 1, refused: 0 })),
+    shipAction: fn<ShipmentAction>(shipEverything),
     deliverAction: fn(async () =>
       succeededActionState({ purchaseCode: "0195f0c2-0000-7000-9000-000000000011" }),
     ),

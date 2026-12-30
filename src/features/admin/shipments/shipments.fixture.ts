@@ -1,5 +1,8 @@
+import { succeededActionState } from "@/model/action-state";
 import type { PurchaseDispatchGroup, PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
+import { SHIPMENT_FORM_NAMES } from "./form-names";
+import type { ShipmentCounts, ShipmentState } from "./form-state";
 
 /** 同じ宛先へ 3 件たまっている便。まとめて発送する値打ちがある形。 */
 const MULTI_PURCHASE_GROUP: PurchaseDispatchGroup = {
@@ -60,3 +63,29 @@ export const SHIPPED_PURCHASES = [
     orderedAt: new Date("2026-08-12T15:48:00+09:00"),
   },
 ] satisfies readonly [PurchaseHistoryEntry, ...PurchaseHistoryEntry[]];
+
+/**
+ * 注文ごとの結果の件数を作る。渡さない件数は 0 にする。
+ *
+ * @param counts - 0 でない件数
+ * @returns 4 つの件数
+ */
+export function shipmentCounts(counts: Partial<ShipmentCounts>): ShipmentCounts {
+  return { shipped: 0, refused: 0, unknown: 0, unsent: 0, ...counts };
+}
+
+/**
+ * 送られた注文がすべて通る、発送の送信先。
+ *
+ * @param _previous - 直前の結果。使わない
+ * @param formData - 注文を並べた送信
+ * @returns 送られた数だけ発送した結果
+ */
+export async function shipEverything(
+  _previous: ShipmentState,
+  formData: FormData,
+): Promise<ShipmentState> {
+  const { length } = formData.getAll(SHIPMENT_FORM_NAMES.purchaseCode);
+
+  return succeededActionState(shipmentCounts({ shipped: length }));
+}

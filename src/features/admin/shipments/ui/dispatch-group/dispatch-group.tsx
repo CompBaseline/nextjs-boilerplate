@@ -19,8 +19,11 @@ import { hasOpenSubmission } from "@/model/open-submission";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
 import { submissionFailureTitle } from "@/model/submission-title";
 import { SHIPMENT_FORM_NAMES } from "../../form-names";
-import type { ShipmentAction, ShipmentState } from "../../form-state";
+import { type ShipmentAction, type ShipmentState, shipmentSummary } from "../../form-state";
 import { usePurchaseSubmission } from "../../use-purchase-submission";
+
+/** 失敗した発送の結果。 */
+type FailedShipment = Extract<ShipmentState, { status: "error" }>;
 
 /** `DispatchGroupCard` の props。 */
 export type DispatchGroupCardProps = {
@@ -58,16 +61,41 @@ function ShipSubmit({
 }
 
 /**
- * 結果の文言。通った件数と、いまの状況では通らなかった件数を伝える。
+ * 失敗した発送の知らせ。1 件以上通った後に止まったなら、件数の内訳も伝える。
  *
- * @param shipped - 発送できた件数
- * @param refused - いまの状況では発送できなかった件数
- * @returns 結果を伝える文言
+ * @param props - 失敗した結果と、今回扱った注文に結果の分からないものが残っているか
  */
-function shipmentSummary(shipped: number, refused: number): string {
-  return refused === 0
-    ? `${shipped} 件を発送しました。`
-    : `${shipped} 件を発送しました。${refused} 件はいまの状況では発送できませんでした。`;
+function ShipmentFailure({
+  state,
+  isOutcomeOpen,
+}: {
+  state: FailedShipment;
+  isOutcomeOpen: boolean;
+}) {
+  const { counts, formError } = state;
+
+  if (counts !== undefined && counts.shipped > 0) {
+    return (
+      <FormFeedback
+        description={
+          <>
+            <p>{shipmentSummary(counts)}</p>
+            {formError === null ? null : <p>{formError}</p>}
+          </>
+        }
+        title="途中で止まりました"
+        variant="destructive"
+      />
+    );
+  }
+
+  return formError === null ? null : (
+    <FormFeedback
+      description={formError}
+      title={submissionFailureTitle(isOutcomeOpen, "発送できませんでした")}
+      variant="destructive"
+    />
+  );
 }
 
 /**
@@ -154,18 +182,11 @@ export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps)
         ) : null}
 
         {state.status === "success" ? (
-          <FormFeedback
-            description={shipmentSummary(state.value.shipped, state.value.refused)}
-            title="発送を受け付けました"
-          />
+          <FormFeedback description={shipmentSummary(state.value)} title="発送を受け付けました" />
         ) : null}
 
-        {state.status === "error" && state.formError !== null ? (
-          <FormFeedback
-            description={state.formError}
-            title={submissionFailureTitle(isOutcomeOpen, "発送できませんでした")}
-            variant="destructive"
-          />
+        {state.status === "error" ? (
+          <ShipmentFailure isOutcomeOpen={isOutcomeOpen} state={state} />
         ) : null}
       </CardContent>
     </Card>

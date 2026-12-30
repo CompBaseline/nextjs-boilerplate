@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -9,7 +9,11 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { SHIPMENT_CONFLICT_MESSAGE, type ShipmentState } from "../../form-state";
-import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
+import {
+  MULTI_PURCHASE_GROUP,
+  SINGLE_PURCHASE_GROUP,
+  shipmentCounts,
+} from "../../shipments.fixture";
 import { DispatchGroupCard } from "./dispatch-group";
 
 const shipAction = vi.fn();
@@ -25,7 +29,7 @@ function submittedCodes(call: number): readonly string[] {
 let settle = () => {};
 
 /** 次の送信の応答を、`settle` を呼ぶまで待たせる。 */
-function hold(answer: ShipmentState = succeededActionState({ shipped: 3, refused: 0 })): void {
+function hold(answer: ShipmentState = succeededActionState(shipmentCounts({ shipped: 3 }))): void {
   const { promise, resolve } = Promise.withResolvers<ShipmentState>();
 
   settle = () => resolve(answer);
@@ -39,7 +43,7 @@ afterEach(async () => {
 
 beforeEach(() => {
   shipAction.mockReset();
-  shipAction.mockResolvedValue(succeededActionState({ shipped: 1, refused: 0 }));
+  shipAction.mockResolvedValue(succeededActionState(shipmentCounts({ shipped: 1 })));
 });
 
 describe("DispatchGroupCard", () => {
@@ -174,7 +178,7 @@ describe("DispatchGroupCard", () => {
 
   it("全件が通ったことを件数で伝える", async () => {
     const user = userEvent.setup();
-    shipAction.mockResolvedValue(succeededActionState({ shipped: 3, refused: 0 }));
+    shipAction.mockResolvedValue(succeededActionState(shipmentCounts({ shipped: 3 })));
     render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
 
     await user.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
@@ -210,7 +214,7 @@ describe("DispatchGroupCard", () => {
 
   it("途中まで通った送信を、通った件数と通らなかった件数の両方で伝える", async () => {
     const user = userEvent.setup();
-    shipAction.mockResolvedValue(succeededActionState({ shipped: 2, refused: 1 }));
+    shipAction.mockResolvedValue(succeededActionState(shipmentCounts({ shipped: 2, refused: 1 })));
     render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
 
     await user.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
@@ -229,6 +233,44 @@ describe("DispatchGroupCard", () => {
 
     expect(await screen.findByText("発送できませんでした")).toBeVisible();
     expect(screen.getByText(SHIPMENT_CONFLICT_MESSAGE)).toBeVisible();
+  });
+
+  it.each([
+    { name: "止まった理由を別の段落で", formError: "この操作を実行する権限がありません。" },
+    { name: "理由の文が無くても", formError: null },
+  ])("1 件以上通った後に止まったら、$name、件数の内訳とともに伝える", async ({ formError }) => {
+    shipAction.mockResolvedValue({
+      ...failedActionState({ formError }),
+      counts: shipmentCounts({ shipped: 1, unknown: 1, unsent: 1 }),
+    });
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("途中で止まりました")).toBeVisible();
+    expect(
+      within(alert)
+        .getAllByRole("paragraph")
+        .map(({ textContent }) => textContent),
+    ).toEqual([
+      "1 件を発送しました。1 件は結果を確認できませんでした。1 件は送っていません。一覧で確かめてください。",
+      ...(formError === null ? [] : [formError]),
+    ]);
+  });
+
+  it("1 件も通らずに止まったら、件数を出さず、止まった理由だけを伝える", async () => {
+    shipAction.mockResolvedValue({
+      ...failedActionState({ formError: "この操作を実行する権限がありません。" }),
+      counts: shipmentCounts({ refused: 1, unsent: 2 }),
+    });
+    render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "この便をまとめて発送" }));
+
+    expect(await screen.findByText("発送できませんでした")).toBeVisible();
+    expect(screen.getByText("この操作を実行する権限がありません。")).toBeVisible();
+    expect(screen.queryByText(/件は送っていません/)).not.toBeInTheDocument();
   });
 
   it("文言の無い失敗では何も出さない", async () => {

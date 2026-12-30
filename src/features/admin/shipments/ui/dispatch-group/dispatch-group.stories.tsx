@@ -5,8 +5,19 @@ import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
-import { SHIPMENT_CONFLICT_MESSAGE, type ShipmentState } from "../../form-state";
-import { MULTI_PURCHASE_GROUP, SINGLE_PURCHASE_GROUP } from "../../shipments.fixture";
+import {
+  SHIPMENT_CONFLICT_MESSAGE,
+  type ShipmentAction,
+  type ShipmentCounts,
+  type ShipmentState,
+  shipmentSummary,
+} from "../../form-state";
+import {
+  MULTI_PURCHASE_GROUP,
+  SINGLE_PURCHASE_GROUP,
+  shipEverything,
+  shipmentCounts,
+} from "../../shipments.fixture";
 import { DispatchGroupCard } from "./dispatch-group";
 
 const meta = {
@@ -22,7 +33,7 @@ const meta = {
       },
     },
   },
-  args: { shipAction: fn(async () => succeededActionState({ shipped: 1, refused: 0 })) },
+  args: { shipAction: fn<ShipmentAction>(shipEverything) },
 } satisfies Meta<typeof DispatchGroupCard>;
 
 export default meta;
@@ -50,7 +61,7 @@ async function shipAll(canvasElement: HTMLElement, expected: string) {
 export const ShippingAll: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(() => Promise.withResolvers<ShipmentState>().promise),
+    shipAction: fn<ShipmentAction>(() => Promise.withResolvers<ShipmentState>().promise),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -72,7 +83,7 @@ export const ShippingAll: Story = {
 export const ShippingOne: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(() => Promise.withResolvers<ShipmentState>().promise),
+    shipAction: fn<ShipmentAction>(() => Promise.withResolvers<ShipmentState>().promise),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -98,7 +109,9 @@ export const ShippingOne: Story = {
 export const Shipped: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(async () => succeededActionState({ shipped: 3, refused: 0 })),
+    shipAction: fn<ShipmentAction>(async () =>
+      succeededActionState(shipmentCounts({ shipped: 3 })),
+    ),
   },
   play: async ({ canvasElement }) => {
     await shipAll(canvasElement, "3 件を発送しました。");
@@ -110,7 +123,9 @@ export const Shipped: Story = {
 export const PartiallyShipped: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(async () => succeededActionState({ shipped: 2, refused: 1 })),
+    shipAction: fn<ShipmentAction>(async () =>
+      succeededActionState(shipmentCounts({ shipped: 2, refused: 1 })),
+    ),
   },
   play: async ({ canvasElement }) => {
     await shipAll(canvasElement, "2 件を発送しました。1 件はいまの状況では発送できませんでした。");
@@ -122,7 +137,9 @@ export const PartiallyShipped: Story = {
 export const Refused: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(async () => failedActionState({ formError: SHIPMENT_CONFLICT_MESSAGE })),
+    shipAction: fn<ShipmentAction>(async () =>
+      failedActionState({ formError: SHIPMENT_CONFLICT_MESSAGE }),
+    ),
   },
   play: async ({ canvasElement }) => {
     await shipAll(canvasElement, SHIPMENT_CONFLICT_MESSAGE);
@@ -134,7 +151,7 @@ export const Refused: Story = {
 export const OutcomeOpen: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn(async () => {
+    shipAction: fn<ShipmentAction>(async () => {
       const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
 
       return {
@@ -152,6 +169,121 @@ export const OutcomeOpen: Story = {
   },
   play: async ({ canvasElement }) => {
     await shipAll(canvasElement, "結果を確認できませんでした");
+    within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
+  },
+};
+
+/** 最後まで送り、一部の結果が分からない状態。 */
+export const PartiallyUnknown: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: fn<ShipmentAction>(async () =>
+      succeededActionState(shipmentCounts({ shipped: 1, refused: 1, unknown: 1 })),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await shipAll(
+      canvasElement,
+      "1 件を発送しました。1 件はいまの状況では発送できませんでした。1 件は結果を確認できませんでした。一覧で確かめてください。",
+    );
+    within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
+  },
+};
+
+/** 最後まで送り、1 件も通らず、結果の分からない注文がある状態。 */
+export const NoneShippedWithUnknown: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: fn<ShipmentAction>(async () => {
+      const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
+      const counts = shipmentCounts({ refused: 2, unknown: 1 });
+      const failed = failedActionState<ShipmentCounts>({
+        formError: shipmentSummary(counts),
+        kind: ErrorKind.CONFLICT,
+      });
+
+      return { ...withOpenSubmission(failed, codes[0] ?? "", ""), counts, handledCodes: codes };
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await shipAll(canvasElement, shipmentSummary(shipmentCounts({ refused: 2, unknown: 1 })));
+    within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
+  },
+};
+
+/**
+ * 1 件以上通った後に止まった結果を返す送信先を作る。
+ *
+ * @param kind - 止まった理由の分類
+ * @param counts - 結果ごとの件数
+ * @returns 止まった結果を返す送信先
+ */
+function stopping(kind: ErrorKind, counts: ShipmentCounts) {
+  return fn<ShipmentAction>(async () => ({
+    ...failedActionState<ShipmentCounts>({ formError: getDefaultErrorMeta(kind).message, kind }),
+    counts,
+  }));
+}
+
+/** 応答が届かずに途中で止まった状態。発送した・分からない・送っていないがそろう。 */
+export const StoppedMidway: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: stopping(
+      ErrorKind.UNAVAILABLE,
+      shipmentCounts({ shipped: 1, unknown: 1, unsent: 1 }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await shipAll(
+      canvasElement,
+      shipmentSummary(shipmentCounts({ shipped: 1, unknown: 1, unsent: 1 })),
+    );
+    await expect(
+      within(canvasElement).getByText(getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message),
+    ).toBeVisible();
+    within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
+  },
+};
+
+/** 権限が無くて途中で止まった状態。断られた注文は、通らなかった件数に入る。 */
+export const StoppedByPermission: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: stopping(
+      ErrorKind.PERMISSION_DENIED,
+      shipmentCounts({ shipped: 1, refused: 1, unsent: 1 }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await shipAll(
+      canvasElement,
+      shipmentSummary(shipmentCounts({ shipped: 1, refused: 1, unsent: 1 })),
+    );
+    await expect(
+      within(canvasElement).getByText(getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message),
+    ).toBeVisible();
+    within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
+  },
+};
+
+/** 権限が無くて途中で止まり、残りの 1 件が前の送信から分からないままの状態。 */
+export const StoppedWithEarlierUnknown: Story = {
+  args: {
+    group: MULTI_PURCHASE_GROUP,
+    shipAction: stopping(
+      ErrorKind.PERMISSION_DENIED,
+      shipmentCounts({ shipped: 1, refused: 1, unknown: 1 }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await shipAll(
+      canvasElement,
+      shipmentSummary(shipmentCounts({ shipped: 1, refused: 1, unknown: 1 })),
+    );
+    await expect(
+      within(canvasElement).getByText(getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message),
+    ).toBeVisible();
     within(canvasElement).getByRole("button", { name: "この便をまとめて発送" }).focus();
   },
 };
