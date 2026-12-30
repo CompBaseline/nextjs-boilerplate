@@ -40,8 +40,8 @@ A release-centric branch model is adopted ([0069](../adr/0069-git-workflow.md)).
    that they match
 2. Promote `release/*` → `develop` → `staging` → `production` in separate PRs
 3. Place the release notes at `.github/release/v<X.Y.Z>.md`
-4. On the `production` HEAD, run `make tag-patch` / `tag-minor` / `tag-major`. It computes the next
-   version from the latest tag, places the tag, and creates a GitHub Release with the release notes as its body. **It fails if there are no notes**
+4. Run `make tag-patch` / `tag-minor` / `tag-major`, from any branch. It computes the next version from the
+   latest tag on `origin`, tags the tip of `production` on `origin`, and creates a GitHub Release with the release notes as its body. **It fails if there are no notes**
 
 ### Hotfix
 
