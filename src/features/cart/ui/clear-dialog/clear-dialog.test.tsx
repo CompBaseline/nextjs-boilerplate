@@ -7,10 +7,12 @@ import { axe } from "vitest-axe";
 
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 vi.mock("../../actions", () => ({ clearCartAction: vi.fn() }));
 
+import { CART_TARGET } from "../../cart-target";
 import type { CartClearing } from "../../use-cart-clearing";
 import { CartClearDialog } from "./clear-dialog";
 
@@ -28,7 +30,6 @@ function renderDialog(overrides: Partial<CartClearing> = {}) {
     },
     pending: false,
     state: idleActionState(),
-    isOutcomeOpen: false,
     submit: vi.fn(),
     ...overrides,
   } satisfies CartClearing;
@@ -77,10 +78,10 @@ describe("CartClearDialog", () => {
   });
 
   it.each([
-    { isOutcomeOpen: false, title: "カートを空にできませんでした" },
-    { isOutcomeOpen: true, title: "結果を確認できませんでした" },
-  ])("失敗を「$title」の見出しで、focus を移せる場所に出す", ({ isOutcomeOpen, title }) => {
-    const { dialog } = renderDialog({ state: FAILED, isOutcomeOpen });
+    { state: FAILED, title: "カートを空にできませんでした" },
+    { state: withOpenSubmission(FAILED, CART_TARGET), title: "結果を確認できませんでした" },
+  ])("失敗を「$title」の見出しで、focus を移せる場所に出す", ({ state, title }) => {
+    const { dialog } = renderDialog({ state });
     const alert = screen.getByRole("alert");
 
     expect(alert).toHaveTextContent(title);

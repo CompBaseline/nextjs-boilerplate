@@ -1,12 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, screen } from "storybook/test";
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
+import { CART_TARGET } from "../../cart-target";
 import type { CartClearing } from "../../use-cart-clearing";
 import { CartClearDialog } from "./clear-dialog";
+
+const UNAVAILABLE = failedActionState<void>({
+  formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+  kind: ErrorKind.UNAVAILABLE,
+});
 
 const OPEN: CartClearing = {
   open: fn(),
@@ -19,7 +27,6 @@ const OPEN: CartClearing = {
   },
   pending: false,
   state: idleActionState(),
-  isOutcomeOpen: false,
   submit: fn(),
 };
 
@@ -47,6 +54,13 @@ const meta = {
     },
   },
   args: { clearing: OPEN },
+  decorators: [
+    (Story) => (
+      <ScreenPersonBoundary>
+        <Story />
+      </ScreenPersonBoundary>
+    ),
+  ],
 } satisfies Meta<typeof CartClearDialog>;
 
 export default meta;
@@ -79,11 +93,7 @@ export const OutcomeUnknown: Story = {
   args: {
     clearing: {
       ...OPEN,
-      isOutcomeOpen: true,
-      state: failedActionState({
-        formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
-        kind: ErrorKind.UNAVAILABLE,
-      }),
+      state: withOpenSubmission(UNAVAILABLE, CART_TARGET),
     },
   },
   play: focusFailure,
