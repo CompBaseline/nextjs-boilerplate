@@ -138,7 +138,7 @@ describe("InquiryConversation", () => {
   it("受信の状態を出す", () => {
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "receiving");
+    expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
   });
 
   it("取得が返した位置から、画面を開いた人として購読する", () => {
@@ -242,7 +242,7 @@ describe("InquiryConversation", () => {
   it("まだ問い合わせが無ければ、受信の状態は待機として出る", () => {
     render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "suspended");
+    expect(screen.getByText("待機中")).toHaveAttribute("data-status", "suspended");
   });
 
   // ----- 回線が切れているとき -----
@@ -250,7 +250,7 @@ describe("InquiryConversation", () => {
     useOnlineStatus.mockReturnValue(false);
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "offline");
+    expect(screen.getByText("オフライン")).toHaveAttribute("data-status", "offline");
   });
 
   // ----- 送っているとき -----

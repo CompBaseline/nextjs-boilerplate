@@ -182,7 +182,7 @@ describe("AdminInquiryConversation", () => {
   it("受信の状態を出す", () => {
     renderIn(Tab);
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "receiving");
+    expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
   });
 
   it("a11y 自動検査に違反しない", async () => {

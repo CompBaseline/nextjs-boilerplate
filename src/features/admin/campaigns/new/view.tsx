@@ -186,15 +186,14 @@ export function AdminCampaignCreateView({
 
   return (
     <div className="grid gap-8">
-      {confirming ? null : (
-        <HeldNotice
-          failureTitle={FAILURE_TITLE}
-          held={{
-            ...held,
-            state: noticeStateOf(shown),
-          }}
-        />
-      )}
+      <HeldNotice
+        failureTitle={FAILURE_TITLE}
+        held={{
+          ...held,
+          state: noticeStateOf(shown),
+        }}
+        isCovered={confirming}
+      />
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
       <form {...held.formProps} aria-label="キャンペーンの定義" className="outline-hidden">
         <fieldset className="grid gap-8" disabled={isBlocked || outcomeOpen}>

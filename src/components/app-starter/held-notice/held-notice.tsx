@@ -17,30 +17,40 @@ export type HeldNoticeProps = {
   >;
   /** 送信が成立しなかったときの見出し。 */
   failureTitle: string;
+  /**
+   * ほかの面に覆われていて、まだ伝えないか。
+   *
+   * @defaultValue false
+   */
+  isCovered?: boolean;
 };
 
 /**
  * 預けた送信の様子と、直前の送信の失敗を伝える。
  *
  * @remarks
- * 結果が分からない送信には、`failureTitle` を見出しにしません。出すものが無ければ何も描きません。
+ * 結果が分からない送信には、`failureTitle` を見出しにしません。出すものが無ければ、
+ * 目に見える物は描きません。空の `role="status"` だけは置き続けます。文と同時に置くと、読み上げられない
+ * ことがあります。
  */
-export function HeldNotice({ held, failureTitle }: HeldNoticeProps) {
+export function HeldNotice({ held, failureTitle, isCovered = false }: HeldNoticeProps) {
   const { state, outcomeOpen, isChecking, isUnverifiable, earlierCompletions, recheck } = held;
   const formError = state.status === "error" ? state.formError : null;
   const isEarlierUnknown = isUnverifiable && formError === null;
 
   return (
     <>
-      {earlierCompletions > 0 ? (
-        <FormFeedback role="status" title="前の送信は届いていました" />
-      ) : null}
-      {isChecking ? (
-        <p className="text-muted-foreground text-sm" role="status">
-          前の送信を確かめています…
-        </p>
-      ) : null}
-      {isEarlierUnknown || formError !== null ? (
+      <div className="empty:absolute" role="status">
+        {earlierCompletions > 0 && !isCovered ? (
+          <FormFeedback role="none" title="前の送信は届いていました" />
+        ) : null}
+      </div>
+      <div className="empty:absolute" role="status">
+        {isChecking && !isCovered ? (
+          <p className="text-muted-foreground text-sm">前の送信を確かめています…</p>
+        ) : null}
+      </div>
+      {!isCovered && (isEarlierUnknown || formError !== null) ? (
         <FormFeedback
           description={isEarlierUnknown ? UNVERIFIABLE_MESSAGE : formError}
           title={

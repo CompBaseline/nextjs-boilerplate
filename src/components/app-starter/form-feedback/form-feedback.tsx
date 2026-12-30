@@ -17,11 +17,11 @@ export type FormFeedbackProps = {
    */
   variant?: "default" | "warning" | "destructive";
   /**
-   * 読み上げの急ぎ方。`alert` は読み上げに割り込み、`status` は区切りを待つ。
+   * 読み上げへの伝え方。`alert` は割り込んで伝える。`none` は、置いた側の live region に任せる。
    *
    * @defaultValue "alert"
    */
-  role?: "alert" | "status";
+  role?: "alert" | "none";
   /** link など、次の行動へ進む要素。 */
   children?: ReactNode;
 };

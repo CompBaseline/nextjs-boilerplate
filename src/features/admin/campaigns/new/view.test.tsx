@@ -752,6 +752,19 @@ describe("AdminCampaignCreateView", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("確認を開いて閉じても、状態として伝える領域を置いたままにする", async () => {
+    renderView(sending(UNAVAILABLE));
+    const regions = screen.getAllByRole("status");
+
+    const dialog = await fillAndSend();
+    await within(dialog).findByText(FORM_ERROR);
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    expect(await screen.findByText(FORM_ERROR)).toBeVisible();
+    expect(regions).not.toHaveLength(0);
+    for (const region of regions) expect(region).toBeInTheDocument();
+  });
+
   // ----- 欄の誤りで差し戻されたとき -----
   it("コードが既に使われていたら確認を閉じ、コードの欄に重複の文言を出す", async () => {
     renderView(sending(CONFLICTED));

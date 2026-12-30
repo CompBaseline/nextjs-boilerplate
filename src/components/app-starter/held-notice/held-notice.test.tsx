@@ -12,9 +12,9 @@ import { HeldNotice, type HeldNoticeProps } from "./held-notice";
 const FAILED = failedActionState({ formError: "いま使えません" });
 const UNVERIFIABLE_TITLE = "前の送信を確かめられませんでした";
 
-function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}) {
+function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}, isCovered = false) {
   const recheck = vi.fn();
-  const view = render(
+  const draw = (changed: Partial<HeldNoticeProps["held"]>, isNowCovered: boolean) => (
     <HeldNotice
       failureTitle="送れませんでした"
       held={{
@@ -25,38 +25,81 @@ function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}) {
         earlierCompletions: 0,
         recheck,
         ...held,
+        ...changed,
       }}
-    />,
+      isCovered={isNowCovered}
+    />
   );
+  const view = render(draw({}, isCovered));
 
-  return { ...view, recheck };
+  return {
+    ...view,
+    recheck,
+    change: (changed: Partial<HeldNoticeProps["held"]>, isNowCovered = false) =>
+      view.rerender(draw(changed, isNowCovered)),
+  };
 }
+
+/** 状態として伝える領域。前の送信が届いていたことと、確かめていることの順に並ぶ。 */
+const regions = () => screen.getAllByRole("status");
 
 describe("HeldNotice", () => {
   // ----- 知らせることが無いとき -----
-  it("何も起きていなければ、何も出さない", () => {
-    expect(renderNotice().container).toBeEmptyDOMElement();
-  });
+  it.each([
+    { scene: "何も起きていなければ", held: {} },
+    { scene: "全体の文言の無い失敗では", held: { state: failedActionState({ formError: null }) } },
+  ])("$scene、空の状態の領域だけを、場所を取らずに置く", ({ held }) => {
+    const { container } = renderNotice(held);
 
-  it("全体の文言の無い失敗では、何も出さない", () => {
-    const { container } = renderNotice({ state: failedActionState({ formError: null }) });
-
-    expect(container).toBeEmptyDOMElement();
+    expect([...container.children]).toEqual(regions());
+    for (const region of regions()) {
+      expect(region).toBeEmptyDOMElement();
+      expect(region).toHaveClass("empty:absolute");
+    }
   });
 
   // ----- 前の送信が成立していたとき -----
-  it.each([1, 2])("前の送信が届いていたことを、状態として伝える（%i 件）", (earlierCompletions) => {
-    renderNotice({ earlierCompletions });
+  it.each([1, 2])(
+    "前の送信が届いていたことを、置いてあった状態の領域に入れて伝える（%i 件）",
+    (earlierCompletions) => {
+      const { change } = renderNotice();
+      const [delivered, checking] = regions();
 
-    expect(screen.getByRole("status")).toHaveTextContent("前の送信は届いていました");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
+      change({ earlierCompletions });
+
+      expect(delivered).toHaveTextContent("前の送信は届いていました");
+      expect(checking).toBeEmptyDOMElement();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
 
   // ----- 確かめているとき -----
-  it("前の送信を確かめていることを、状態として伝える", () => {
-    renderNotice({ isChecking: true });
+  it("前の送信を確かめていることを、置いてあった状態の領域に入れて伝える", () => {
+    const { change } = renderNotice();
+    const [delivered, checking] = regions();
 
-    expect(screen.getByRole("status")).toHaveTextContent("前の送信を確かめています…");
+    change({ isChecking: true });
+
+    expect(checking).toHaveTextContent("前の送信を確かめています…");
+    expect(delivered).toBeEmptyDOMElement();
+  });
+
+  // ----- ほかの面に覆われているとき -----
+  it("覆われている間は何も伝えず、覆いが外れたら、置いてあった状態の領域に文を入れる", () => {
+    const { change } = renderNotice(
+      { earlierCompletions: 1, isChecking: true, isUnverifiable: true, state: FAILED },
+      true,
+    );
+    const [delivered, checking] = regions();
+    expect(delivered).toBeEmptyDOMElement();
+    expect(checking).toBeEmptyDOMElement();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    change({});
+
+    expect(delivered).toHaveTextContent("前の送信は届いていました");
+    expect(checking).toHaveTextContent("前の送信を確かめています…");
+    expect(screen.getByRole("alert")).toHaveTextContent("いま使えません");
   });
 
   // ----- 確かめられないとき -----

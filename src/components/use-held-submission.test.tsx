@@ -370,14 +370,17 @@ describe("useHeldSubmission", () => {
     },
   );
 
-  it("押してもボタンに focus が乗らないブラウザーでも、ボタンが消えれば form へ移す", async () => {
-    const { button, form, press: pressButton } = await showPressable("recheck");
-    button.blur();
+  it.each(["recheck", "revise"] as const)(
+    "%s を押しても focus が乗らないブラウザーでも、ボタンが消えれば form へ移す",
+    async (operation) => {
+      const { button, form, press: pressButton } = await showPressable(operation);
+      button.blur();
 
-    await pressButton();
+      await pressButton();
 
-    expect(form).toHaveFocus();
-  });
+      expect(form).toHaveFocus();
+    },
+  );
 
   it("押したボタンが残っていれば、focus を動かさない", async () => {
     const { button, press: pressButton } = await showPressable("recheck");

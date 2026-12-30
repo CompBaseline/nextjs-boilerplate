@@ -19,10 +19,10 @@ describe("FormFeedback", () => {
     expect(screen.getByRole("link", { name: "確認する" })).toHaveAttribute("href", "/");
   });
 
-  it("急がない知らせは、alert でなく status として伝える", () => {
-    render(<FormFeedback role="status" title="保存しました" />);
+  it("置いた側に伝え方を任せたら、割り込む知らせにしない", () => {
+    render(<FormFeedback role="none" title="保存しました" />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("保存しました");
+    expect(screen.getByText("保存しました")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
