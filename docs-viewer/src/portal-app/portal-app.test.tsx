@@ -56,6 +56,27 @@ const docs: DocsJson = {
   referenceLinks: [{ sectionId: "coverage", title: "Coverage", path: "./coverage/index.html" }],
 };
 
+const docsWithSources: DocsJson = {
+  ...docs,
+  groups: [
+    {
+      title: "Architecture",
+      slug: "architecture",
+      sections: [
+        {
+          id: "adr",
+          slug: "adr",
+          title: "ADR",
+          items: [
+            { name: "ADR 0001", path: "./guides/0001.md", source: "docs/adr/0001.md", lang: "all" },
+            { name: "ADR 0008", path: "./guides/0021.md", source: "docs/adr/0008.md", lang: "all" },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 function setHash(hash: string) {
   window.location.hash = hash;
 }
@@ -461,5 +482,25 @@ describe("PortalApp", () => {
 
     expect(screen.getByRole("dialog", { name: "ADR 0008" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "後の節" })).toBeInTheDocument();
+  });
+
+  // ----- 本文の link -----
+  it("本文の link で別の文書へ移り、戻るボタンで元の文書へ戻る", async () => {
+    server.use(
+      http.get("*/guides/0001.md", () => HttpResponse.text("## 元の節\n\n[次へ](0008.md)\n")),
+      http.get("*/guides/0021.md", () => HttpResponse.text("## 次の節\n")),
+    );
+    render(<PortalApp docs={docsWithSources} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "ADR 0001" }));
+    fireEvent.click(await screen.findByRole("link", { name: "次へ" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "次の節" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "ADR 0008" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to ADR 0001" }));
+
+    expect(screen.getByRole("heading", { level: 2, name: "元の節" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "ADR 0001" })).toBeInTheDocument();
   });
 });
