@@ -691,6 +691,63 @@ describe("createHeldDesk", () => {
     expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
   });
 
+  it("印が替わった直後の押下は、壊れた控えを片付けてから、1 回で送る", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    unit.put("{");
+    const deliver = replying(SUCCESS);
+
+    unit.tab.pair = "b";
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+    expect(unit.stored()).toBeNull();
+  });
+
+  it("印が替わった直後の押下で壊れた控えを消せなければ、送らず、欄を空にせず、直ればまた送れる", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    unit.put("{");
+    unit.tab.isRemovable = false;
+    const deliver = replying(SUCCESS);
+
+    unit.tab.pair = "b";
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(unit.seal).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+
+    unit.tab.isRemovable = true;
+    await desk.recheck(press());
+    await desk.send(CONTENT, press(), deliver);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(view()).toMatchObject({ phase: "clear", state: SUCCESS });
+  });
+
+  it("知らせ終えた控えが残った画面でも、印が替わった直後に押した内容を送る", async () => {
+    const unit = openTab();
+    const { desk, view, press } = unit.show();
+    await desk.appear();
+    unit.tab.isRemovable = false;
+    const deliver = replying(SUCCESS, SUCCESS);
+    await desk.send(CONTENT, press(), deliver);
+    expect(view().phase).toBe("uncleared");
+
+    unit.tab.isRemovable = true;
+    unit.tab.pair = "b";
+    const next: HeldContent = [["body", "次の本文"]];
+    await desk.send(next, press(), deliver);
+
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(unit.seal.mock.lastCall?.[0].content).toEqual(next);
+    expect(view().phase).toBe("clear");
+  });
+
   it("印が替わった直後の押下でも、画面を開いた人と違うと断られたら、送らず理由を出す", async () => {
     const unit = openTab();
     const { desk, view, press } = unit.show();

@@ -620,7 +620,7 @@ export function createHeldDesk<T, TField extends string>({
       const isBeforeAppearing = revision === 0;
       if (!hasAppeared) void appear();
       if (isBeforeAppearing && screen.phase !== "clear") return;
-      if (screen.phase === "clear") content = next;
+      if (screen.phase === "clear" || screen.phase === "uncleared") content = next;
 
       const isIdle = !isBusy(screen);
       if (isIdle) {

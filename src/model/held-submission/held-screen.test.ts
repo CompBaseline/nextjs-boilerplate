@@ -648,6 +648,56 @@ describe("stepHeldScreen", () => {
     ]);
   });
 
+  it.each([
+    {
+      situation: "知らせ終えた控えが残る、片付け待ちの画面",
+      phase: "uncleared",
+      stored: { kind: "told", seal: "mine", round: 1 },
+      tidying: { type: "remove-completed", seal: "mine" },
+      failure: { type: "remove-completed-failed", seal: "mine" },
+    },
+    {
+      situation: "知らせ終えた控えが残る画面",
+      phase: "clear",
+      stored: { kind: "told", seal: "mine", round: 1 },
+      tidying: { type: "remove-completed", seal: "mine" },
+      failure: { type: "remove-completed-failed", seal: "mine" },
+    },
+    {
+      situation: "壊れた控えが残る画面",
+      phase: "clear",
+      stored: { kind: "broken" },
+      tidying: { type: "remove-broken" },
+      failure: { type: "remove-failed" },
+    },
+  ] as const)(
+    "$situationでは、組が替わった後の送る押下を、残りを片付けてから受け、片付けられなければ送らない",
+    ({ phase, stored, tidying, failure }) => {
+      const around: HeldSurroundings = { ...calmSurroundings, pair: "next-person", stored };
+
+      const [sealing, actions] = stepHeldScreen(
+        { ...restored, phase, seal: phase === "uncleared" ? "mine" : null, keepsContent: false },
+        { type: "press-send", revision: REVISION },
+        around,
+      );
+
+      expect(sealing.phase).toBe("sealing");
+      expect(actions).toEqual([
+        { type: "drop-notice" },
+        tidying,
+        { type: "take-slot" },
+        { type: "request-seal", revision: sealing.revision },
+      ]);
+
+      for (const left of [stored, { kind: "unreadable" }, { kind: "none" }] as const) {
+        const [next, afterFailure] = stepHeldScreen(sealing, failure, { ...around, stored: left });
+
+        expect(next).toMatchObject({ phase: "unverifiable", revision: sealing.revision + 1 });
+        expect(afterFailure).toEqual([{ type: "return-slot" }]);
+      }
+    },
+  );
+
   it.each<{
     readonly situation: string;
     readonly screen?: Partial<HeldScreen>;
@@ -656,7 +706,11 @@ describe("stepHeldScreen", () => {
   }>([
     { situation: "戻した中身が欄に残っている", screen: { keepsContent: true } },
     { situation: "控えが見つかった", around: { stored: item("theirs") } },
-    { situation: "保存値が壊れている", around: { stored: { kind: "broken" } } },
+    {
+      situation: "成立したがまだ知らせていない控えがある",
+      around: { stored: { kind: "settled", seal: "theirs", round: 1 } },
+    },
+    { situation: "新しい版の控えがある", around: { stored: { kind: "newer" } } },
     { situation: "保存値を読めない", around: { stored: { kind: "unreadable" } } },
     { situation: "ほかの画面が送信を始めている", around: { slotFree: false } },
     { situation: "描き直す前のボタンを押した", revision: REVISION - 1 },

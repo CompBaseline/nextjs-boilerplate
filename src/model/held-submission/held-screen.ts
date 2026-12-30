@@ -171,7 +171,7 @@ export function createHeldScreen(pair: string): HeldScreen {
  * 何も行いません。行うことは、呼んだ側が並んだ順に行います。保存値は、出来事を受けた瞬間に読み直して渡します。
  *
  * 画面が固定した組と、いまの組が違えば、先に読み直します。押したことは、そこで捨てます。ただし、
- * 戻した中身も控えも無い画面で送ろうとしたのなら、読み直した後の画面で受けます。
+ * 戻した中身の無い画面で送ろうとし、控えも無いか片付けるだけの物なら、読み直した後の画面で受けます。
  *
  * @param screen - いまの画面
  * @param event - 受けた出来事
@@ -218,28 +218,33 @@ function stepAfterPairChange(
   around: HeldSurroundings,
 ): HeldStep {
   const [afterReread, first] = respond(screen, { type: "pair-changed" }, around);
-  if (isPress(event) && !startsAfresh(screen, event, around)) return [afterReread, inOrder(first)];
+  if (!isPress(event)) {
+    const [next, rest] = advanceRevision(afterReread, respond(afterReread, event, around));
 
-  const [next, rest] = advanceRevision(afterReread, respond(afterReread, event, around));
+    return [next, inOrder([...first, ...rest])];
+  }
+  if (!startsAfresh(screen, event) || afterReread.phase !== "clear") {
+    return [afterReread, inOrder(first)];
+  }
+
+  const [next, rest] = onPressSend(afterReread, { ...around, stored: { kind: "none" } });
 
   return [next, inOrder([...first, ...rest])];
 }
 
 /**
- * ログインの印の組が替わった後の押下を、新しい送信としてそのまま受けてよいかを答える。
+ * 新しい送信を始めるつもりで押したのかを答える。
  *
- * @param screen - 読み直す前の画面
+ * @param screen - 押した時の画面
  * @param event - 押したこと
- * @param around - 受けた瞬間の、画面の外の様子
- * @returns 戻した中身も控えも無い画面で、いま見えている送るボタンを押したのなら true
+ * @returns 戻した中身も、結果の分からない送信も無い画面で、いま見えている送るボタンを押したのなら true
  */
-function startsAfresh(screen: HeldScreen, event: PressEvent, around: HeldSurroundings): boolean {
+function startsAfresh(screen: HeldScreen, event: PressEvent): boolean {
   return (
     event.type === "press-send" &&
     event.revision === screen.revision &&
-    screen.phase === "clear" &&
-    !screen.keepsContent &&
-    acceptsNew(around)
+    (screen.phase === "clear" || screen.phase === "uncleared") &&
+    !screen.keepsContent
   );
 }
 
@@ -286,10 +291,14 @@ function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings)
     case "write-failed":
       return onWriteFailed(screen);
     case "remove-completed-failed":
+      if (screen.phase === "sealing") return onNotTidied(screen);
+
       return screen.phase === "clear" && holds(around.stored, event.seal)
         ? [enter(screen, "uncleared", event.seal), []]
         : unchanged(screen);
     case "remove-failed":
+      if (screen.phase === "sealing") return onNotTidied(screen);
+
       return screen.phase === "clear" && around.stored.kind !== "none"
         ? [enter(advanced(screen), "unverifiable"), [{ type: "drop-content" }]]
         : unchanged(screen);
@@ -624,6 +633,16 @@ function onLeave(screen: HeldScreen): HeldStep {
     next,
     [{ type: "drop-notice" }, ...(hasContentOf(screen) ? [{ type: "drop-content" } as const] : [])],
   ];
+}
+
+/**
+ * 送る前に片付ける控えを、消せなかったことを受ける。欄の中身は残す。
+ *
+ * @param screen - いまの画面
+ * @returns 次の状態と、行うこと
+ */
+function onNotTidied(screen: HeldScreen): HeldStep {
+  return [enter(advanced(screen), "unverifiable"), [{ type: "return-slot" }]];
 }
 
 /**
