@@ -781,6 +781,10 @@ describe("createHeldDesk", () => {
         state: { status: "error", formError: expect.stringContaining("控えを置けなかった") },
       });
 
+      await desk.recheck(press());
+
+      expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+
       unit.tab.isRemovable = true;
       await desk.recheck(press());
       await desk.send(CONTENT, press(), deliver);
@@ -798,6 +802,7 @@ describe("createHeldDesk", () => {
       await desk.send(CONTENT, press(), deliver);
       expect(view()).toMatchObject({ phase: "uncleared", state: SUCCESS });
       const next: HeldContent = [["body", "次の本文"]];
+      const { fill } = view();
 
       unit.tab.pair = pair;
       await desk.send(next, press(), deliver);
@@ -810,6 +815,7 @@ describe("createHeldDesk", () => {
 
       await desk.recheck(press());
       expect(view().phase).toBe("uncleared");
+      expect(view().fill).toBe(fill);
 
       unit.tab.isRemovable = true;
       await desk.send(next, press(), deliver);

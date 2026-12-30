@@ -430,7 +430,7 @@ export function createHeldDesk<T, TField extends string>({
       case "remove":
         return removeStored(isOf(action.seal)) ? null : { type: "remove-failed" };
       case "remove-broken":
-        return removeStored((held) => held.kind === "broken") ? null : { type: "remove-failed" };
+        return removeStored((held) => held.kind === "broken") ? null : { type: action.failure };
     }
   }
 

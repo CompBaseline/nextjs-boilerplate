@@ -45,6 +45,7 @@ const EVENTS: Readonly<Record<string, HeldEvent["type"]>> = {
   "保存の失敗:置く・回を増やす": "write-failed",
   "保存の失敗:成立の後に消す": "remove-completed-failed",
   "保存の失敗:ほかを消す": "remove-failed",
+  "保存の失敗:壊れた物を消す": "remove-broken-failed",
 };
 const ACTIONS: Readonly<Record<string, HeldAction["type"]>> = {
   知らせを消す: "drop-notice",
@@ -344,6 +345,8 @@ const actionOf = (name: string, eventName: string, scene: Scene): HeldAction => 
   switch (type) {
     case undefined:
       throw new Error(`知らないこと: ${name}`);
+    case "remove-broken":
+      return { type, failure: "remove-broken-failed" };
     case "request-seal":
       return { type, revision: REVISION + 1 };
     case "request-open":
@@ -435,7 +438,7 @@ describe("createHeldScreen", () => {
 
 describe("stepHeldScreen", () => {
   // ----- 正常系 -----
-  it("表の組と、起こらない組を合わせると、8 つの状態と 20 の出来事のすべての組になる", () => {
+  it("表の組と、起こらない組を合わせると、8 つの状態と 21 の出来事のすべての組になる", () => {
     const all = Object.keys(PHASES).flatMap((phase) =>
       Object.keys(EVENTS).map((event) => `${phase} | ${event}`),
     );
@@ -668,8 +671,8 @@ describe("stepHeldScreen", () => {
       situation: "壊れた控えが残る画面",
       phase: "clear",
       stored: { kind: "broken" },
-      tidying: { type: "remove-broken" },
-      failure: { type: "remove-failed" },
+      tidying: { type: "remove-broken", failure: "remove-broken-failed" },
+      failure: { type: "remove-broken-failed" },
     },
   ] as const)(
     "$situationでは、組が替わった後の送る押下を、残りを片付けてから受け、片付けられなければ送らない",
@@ -755,6 +758,34 @@ describe("stepHeldScreen", () => {
 
       expect(next).toMatchObject({ phase: "uncleared", seal: "mine" });
       expect(afterFailure).toEqual([]);
+    },
+  );
+
+  it.each([
+    { situation: "同じ組のまま", pair: PAIR, failure: "remove-broken-failed", dropped: [] },
+    {
+      situation: "組が替わって",
+      pair: "next-person",
+      failure: "remove-failed",
+      dropped: [{ type: "drop-content" }],
+    },
+  ] as const)(
+    "$situation読み直し、壊れた控えを消せなければ、$failure として受ける",
+    ({ pair, failure, dropped }) => {
+      const around: HeldSurroundings = { ...calmSurroundings, pair, stored: { kind: "broken" } };
+      const [cleared, actions] = stepHeldScreen(
+        { ...restored, phase: "unverifiable", seal: null, keepsContent: false },
+        pair === PAIR ? { type: "press-recheck", revision: REVISION } : { type: "pair-changed" },
+        around,
+      );
+
+      expect(cleared.phase).toBe("clear");
+      expect(actions).toContainEqual({ type: "remove-broken", failure });
+
+      const [next, afterFailure] = stepHeldScreen(cleared, { type: failure }, around);
+
+      expect(next.phase).toBe("unverifiable");
+      expect(afterFailure).toEqual(dropped);
     },
   );
 

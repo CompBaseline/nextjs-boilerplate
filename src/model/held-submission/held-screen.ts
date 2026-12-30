@@ -86,9 +86,9 @@ type SealEvent =
 /** 画面そのものに起きたこと。`swept` は、期限の掃除がこの控えを消したこと。 */
 type ScreenEvent = { readonly type: "appear" | "leave" | "pair-changed" | "swept" };
 
-/** 行おうとした保存の操作の失敗。 */
+/** 行おうとした保存の操作の失敗。`remove-broken-failed` は、同じログインのまま、壊れた控えを消せなかったこと。 */
 type StorageFailure =
-  | { readonly type: "write-failed" | "remove-failed" }
+  | { readonly type: "write-failed" | "remove-failed" | "remove-broken-failed" }
   | { readonly type: "remove-completed-failed"; readonly seal: string };
 
 /** 画面が受ける出来事。 */
@@ -112,8 +112,12 @@ export type HeldAction =
         | "show-unanswered"
         | "open-fields"
         | "take-slot"
-        | "return-slot"
-        | "remove-broken";
+        | "return-slot";
+    }
+  | {
+      readonly type: "remove-broken";
+      /** 消せなかったときに渡す出来事。 */
+      readonly failure: "remove-failed" | "remove-broken-failed";
     }
   | {
       readonly type:
@@ -151,6 +155,7 @@ const CHECKED_BY_ITSELF: ReadonlySet<HeldEvent["type"]> = new Set([
   "pair-changed",
   "write-failed",
   "remove-failed",
+  "remove-broken-failed",
   "remove-completed-failed",
 ]);
 
@@ -298,11 +303,8 @@ function respond(screen: HeldScreen, event: HeldEvent, around: HeldSurroundings)
         ? [enter(screen, "uncleared", event.seal), []]
         : unchanged(screen);
     case "remove-failed":
-      if (screen.phase === "sealing") return onNotTidied(screen);
-
-      return screen.phase === "clear" && around.stored.kind !== "none"
-        ? [enter(advanced(screen), "unverifiable"), [{ type: "drop-content" }]]
-        : unchanged(screen);
+    case "remove-broken-failed":
+      return onRemoveFailed(screen, event.type, around);
   }
 }
 
@@ -342,7 +344,16 @@ function reread(
     case "told":
       return [enter(at, "clear"), [...actions, { type: "remove-completed", seal: stored.seal }]];
     case "broken":
-      return [enter(at, "clear"), [...actions, { type: "remove-broken" }]];
+      return [
+        enter(at, "clear"),
+        [
+          ...actions,
+          {
+            type: "remove-broken",
+            failure: screen.pair === pair ? "remove-broken-failed" : "remove-failed",
+          },
+        ],
+      ];
     case "newer":
     case "unreadable":
       return [enter(at, "unverifiable"), actions];
@@ -568,7 +579,7 @@ function tidyingOf(stored: StoredHeld): readonly HeldAction[] | null {
     case "told":
       return [{ type: "remove-completed", seal: stored.seal }];
     case "broken":
-      return [{ type: "remove-broken" }];
+      return [{ type: "remove-broken", failure: "remove-broken-failed" }];
     default:
       return null;
   }
@@ -735,6 +746,30 @@ function onWriteFailed(screen: HeldScreen): HeldStep {
       { type: "show-unsent" },
     ],
   ];
+}
+
+/**
+ * 控えを消せなかったことを受ける。
+ *
+ * @remarks
+ * 壊れた控えからは、中身を戻せません。同じログインのままなら、打った中身を欄に残します。
+ *
+ * @param screen - いまの画面
+ * @param failure - 受けた失敗の種類
+ * @param around - 受けた瞬間の、画面の外の様子
+ * @returns 次の状態と、行うこと
+ */
+function onRemoveFailed(
+  screen: HeldScreen,
+  failure: "remove-failed" | "remove-broken-failed",
+  { stored }: HeldSurroundings,
+): HeldStep {
+  if (screen.phase === "sealing") return onNotTidied(screen);
+  if (screen.phase !== "clear" || stored.kind === "none") return unchanged(screen);
+
+  const drops = failure === "remove-failed" || screen.keepsContent;
+
+  return [enter(advanced(screen), "unverifiable"), drops ? [{ type: "drop-content" }] : []];
 }
 
 /**
