@@ -164,7 +164,10 @@ describe("PurchaseTransitionButton", () => {
     const user = userEvent.setup();
     renderButton({
       state: withOpenSubmission(
-        failedActionState({ formError: "いまの状況では…", kind: ErrorKind.CONFLICT }),
+        failedActionState<undefined>({
+          formError: "いまの状況では…",
+          kind: ErrorKind.CONFLICT,
+        }),
         PURCHASE_CODE,
       ),
     });

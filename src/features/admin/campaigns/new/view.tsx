@@ -81,6 +81,7 @@ export type AdminCampaignCreateViewProps = {
  * 画面が何を約束するかは
  * [機能要件](../../../../../docs/spec/route/admin/campaigns/new/page.function.md)と[画面要件](../../../../../docs/spec/route/admin/campaigns/new/page.screen.md)。
  *
+ * @param props - {@link AdminCampaignCreateViewProps} を参照。
  * @see Storybook `Page/Admin/Campaigns/New`
  */
 export function AdminCampaignCreateView(props: AdminCampaignCreateViewProps) {

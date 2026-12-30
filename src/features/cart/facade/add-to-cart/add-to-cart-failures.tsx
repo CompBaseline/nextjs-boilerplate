@@ -6,7 +6,7 @@ import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedba
 import type { AddToCartState } from "./form-state";
 
 /** 届いた結果と、それがどの商品のものか。 */
-export type AddToCartAnswer = {
+type AddToCartAnswer = {
   /** 送信先が返した結果。 */
   readonly result: AddToCartState;
   /** 入れようとした商品。 */

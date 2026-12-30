@@ -2,6 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useCallback } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -35,9 +36,10 @@ function Row({ code, id }: { code: string; id: CampaignId }) {
 /** 停止済みの行を外側へ知らせる操作。 */
 function Reporter({ ids }: { ids: readonly CampaignId[] }) {
   const { reportSuspended } = useCampaignSuspension();
+  const report = useCallback(() => reportSuspended(ids), [ids, reportSuspended]);
 
   return (
-    <button onClick={() => reportSuspended(ids)} type="button">
+    <button onClick={report} type="button">
       一覧を取り直す
     </button>
   );
