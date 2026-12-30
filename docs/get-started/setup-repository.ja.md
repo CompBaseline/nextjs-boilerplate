@@ -175,7 +175,7 @@ make setup-remove-licensed-scanners                    # 撤去
 ```
 
 **製品ごとに別のコミットへ分ける。** 後からライセンスを得たら `git revert` 1 回で戻せる。作業ツリーは
-クリーンである必要がある。
+クリーンである必要がある。手順 4 の書き換えは、先に commit しておく。
 
 workflow・`.github/actions-pin.toml` の pin・`.github/egress.yaml` の宛先を始末する。`make
 actions-pin-check` と `make egress-check` はどちらも「どの workflow からも参照されないエントリ」で
@@ -385,7 +385,7 @@ count=<動いた枚数>
 ## 確認
 
 ```bash
-pnpm lint:ci && pnpm typecheck && APP_ENV=local pnpm build && pnpm test
+pnpm lint:ci && pnpm typecheck && APP_ENV=local APP_API_MODE=mock pnpm build && pnpm test
 ```
 
 CI 側は、PR を 1 本立てれば検査が始まる。変更が届かない検査は飛ばされる。落ちたジョブの引き先は

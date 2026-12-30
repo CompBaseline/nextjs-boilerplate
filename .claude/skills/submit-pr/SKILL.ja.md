@@ -191,10 +191,10 @@ Step 2 の後に置くのは意図的である。取り込み前の状態をレ�
 タイトル・本文を組み立てるための入力を収集する。`<base>` は Step 1 で確定したベースブランチ。
 
 ```sh
-git log <base>..HEAD --pretty=format:'%h %s'                # コミットタイトル
-git log <base>..HEAD --pretty=format:'%h%n%s%n%b%n---'      # コミットタイトル + 本文
-git diff <base>...HEAD --shortstat                          # diff サマリ
-git diff <base>...HEAD --name-only                          # 変更ファイル
+git log origin/<base>..HEAD --pretty=format:'%h %s'                # コミットタイトル
+git log origin/<base>..HEAD --pretty=format:'%h%n%s%n%b%n---'      # コミットタイトル + 本文
+git diff origin/<base>...HEAD --shortstat                          # diff サマリ
+git diff origin/<base>...HEAD --name-only                          # 変更ファイル
 ```
 
 `.github/pull_request_template.md` を読み、`#` / `##` ヘッダーでセクションを識別する。現行テンプレートは以下のセクションを持つ。
@@ -220,7 +220,7 @@ HTML コメントのプレースホルダーは除去する。テンプレート
 
 - **概要**: PR の意図を 1〜3 文で要約する。コミットメッセージを一次情報にする。
 - **変更内容**: 領域ごと（API / DB / 内部ロジック / テスト / ドキュメント など）に箇条書きでまとめる。変更ファイルとコミットタイトルを参照する。意味のある単位でまとめ、生のファイル一覧を貼らない。Step 2 が生成したマージコミットはこの PR の変更ではないので、列挙しない。
-- **動作確認方法**: 具体的な確認手順。実際に変わったものに合わせる。UI の変更なら `pnpm dev` と開く画面、production build を壊しうる変更なら `pnpm build`、それ以外は判定を持つ CI の検査。
+- **動作確認方法**: 具体的な確認手順。実際に変わったものに合わせる。UI の変更なら `pnpm dev` と開く画面、production build を壊しうる変更なら `APP_ENV=local APP_API_MODE=mock pnpm build`、それ以外は判定を持つ CI の検査。
 
 本文で Issue に触れる場合は `Refs #N` を使う。PR が起点 Issue の完了条件を満たしたかは、
 Issue の条件と確認結果から判断する。正式な紐付けは、対象の Issue URL を使い Step 8 の Development 欄で行う。

@@ -72,7 +72,7 @@ module ([0078](../docs/adr/0078-script-structure.md)). On top of that, these are
 - **A tool called from an agent hook falls the other way.** When it cannot decide (the configuration cannot be read,
   a dependency is missing, the payload is broken), it lets the call through. "Not knowing what to block" is not "nothing to block",
   but stopping there would stop every call before the environment is ready. Letting it through is acceptable because a prefix-match declaration
-  (`permissions.deny`) is in effect separately. It runs on every call, so it is started directly with `node scripts/<tool>`
+  (`permissions.deny`) is in effect separately. The exception is a verdict that started and did not finish: `command-guard` blocks when its time limit passes or the verdict throws, because there what to block is known. It runs on every call, so it is started directly with `node scripts/<tool>`
   without going through `tsx` — the startup is pure waiting time, and Node's type stripping is enough.
   Node does not rewrite import paths, so such a script imports its neighbours with the `.ts` extension. A gate that runs
   often in CI starts the same way, which saves the installation of the dependencies. `orval.config.ts` keeps orval from

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { type GrammarReader, readGrammar } from "./grammar";
 import {
   deriveLiterals,
   extractDenyEntries,
@@ -766,6 +767,166 @@ describe("judge", () => {
     const ordered = deriveLiterals(["Bash(gh api *DELETE*users*)"]);
 
     expect(judge("gh api /users -X DELETE", ordered)).toBeUndefined();
+  });
+
+  // ----- 文法を読む読み取りを渡したとき -----
+  it.each(["noglob rm -rf dist", "repeat 3 rm -rf dist", "repeat 3 sh -c 'rm -rf dist'"])(
+    "zsh の前置きの後ろの綴りを捕まえる: %s",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    "command rm -rf dist",
+    "command -p -- rm -rf dist",
+    "exec rm -rf dist",
+    "exec -cl rm -rf dist",
+    "exec -a 'a b' rm -rf dist",
+    "builtin -- eval 'rm -rf dist'",
+    "nocorrect rm -rf dist",
+    "coproc rm -rf dist",
+  ])("シェルの前置きの後ろの綴りを捕まえる: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+  });
+
+  it("名前の付いた coproc の中の綴りを捕まえる", () => {
+    expect(judge("coproc A { rm -rf dist; }", LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    "command -v rm -rf",
+    "command -V rm -rf",
+    "exec -a rm ls -rf",
+    "exec ls rm -rf",
+    "commandx rm -rf",
+  ])("前置きが後ろの綴りを実行しないなら止めない: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBeUndefined();
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it("前置きと同じ綴りが語の途中に在るだけなら止めない", () => {
+    expect(judge("echo noglob rm -rf dist", LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each(["cat <<'E' | $r\nrm -rf dist\nE", "tee >(sh) <<'E'\nrm -rf dist\nE"])(
+    "実行される本体の綴りを捕まえる（%#）",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    ["ファイルへも書く本体", "cat <<'E' | tee notes.md\nrm -rf は危険\nE"],
+    ["後ろへ続く文が在る本体", "git commit -F - <<'E' 2>&1 | tail -1\nrm -rf は危険\nE"],
+    [
+      "引数の置換の中に在る本体",
+      "gh pr create --title a --body \"$(cat <<'E' | head\nit's\nrm -rf は危険\nE\n)\"",
+    ],
+  ])("%sの散文で止めない", (_use, commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    (body: string) => `git commit -m ${body}`,
+    (body: string) => `git add a && git commit -m ${body} && git push`,
+    (body: string) => `git push && gh pr create --title a --body ${body}`,
+    (body: string) => `gh pr merge 1 --merge --body ${body} 2>&1 | tail -1`,
+    (body: string) => `gh issue comment 1 --body ${body}; pnpm lint`,
+    (body: string) => `gh api a -f body=${body}`,
+    (body: string) => `body=${body}; echo "$body"`,
+    (body: string) => `for i in a; do gh issue create --title a --body ${body}; done`,
+  ])("記録や投稿の本文に書いた綴りで止めない（%#）", (compose) => {
+    const body = "\"$(cat <<'EOF'\nit's `rm -rf dist`\nrm -rf は危険\nEOF\n)\"";
+
+    expect(judge(compose(body), LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    "git commit -m \"$(sh <<'E'\nrm -rf dist\nE\n)\" && git push",
+    'git commit -m "$(cat <<E\na $(rm -rf dist)\nE\n)" && git push',
+    'git commit -m "$(rm -rf dist)" && git push',
+    "git commit -m \"$(cat <<'E' | sh\nrm -rf dist\nE\n)\" && git push",
+  ])("引数の置換の中で実行される綴りは、ほかのコマンドが続いても捕まえる（%#）", (commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("本体の置換の中の綴りは、散文が在っても捕まえる", () => {
+    expect(judge("cat <<E | head\n$(rm -rf dist)\nE", LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    `for i in \${(f)"$(rm -rf dist)"}; do echo "$i"; done`,
+    `cat <<< \${$(rm -rf dist)}`,
+    `[[ -n \${$(rm -rf dist)} ]] && echo a`,
+    `(( \${$(rm -rf dist)} )) && echo a`,
+    `case \${$(rm -rf dist)} in a) echo;; esac`,
+    `cat <<E | head\na \${$(rm -rf dist)}\nE`,
+    `cat <<E | head\n"\${a:-'$(rm -rf dist)'}"\nE`,
+    `cat <<'E' | head\nit's\nE\necho \${$(rm -rf dist)}`,
+    "ls (#i)a*; rm -rf dist",
+    "cat > f <<'E' && sh f\nrm -rf dist\nE",
+    "cat > f <<'E'; . ./f\nrm -rf dist\nE",
+    "cat > f <<'E' | cat; bash f\nrm -rf dist\nE",
+    "tee f <<'E' | cat && source f\nrm -rf dist\nE",
+    "cat > f <<'E' && chmod +x f && ./f\nrm -rf dist\nE",
+    "cat > f <<'E' | cat\nrm -rf dist\nE\nsh f",
+    "cat > f <<'E' | cat\nrm -rf dist\nE\nrg a --pre sh f",
+    "uniq - f <<'E' && git commit -m a\nrm -rf dist\nE",
+  ])("読み取りを渡さないときに止まる行は、渡しても止める（%#）", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("文だけを扱わないコマンドが在れば、読み取りを渡さないときの判定を緩めない", () => {
+    const commandLine = "python3 - <<'E' 2>&1 | tail -1\nrm -rf dist\nE";
+
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("文法として読めなければ、読み取りを渡さないときと同じ判定をする", () => {
+    const unread: GrammarReader = () => undefined;
+
+    expect(judge("ls && rm -rf dist", LITERALS, unread)).toBe("rm -rf");
+    expect(judge("ls && pwd", LITERALS, unread)).toBeUndefined();
+  });
+
+  it("実行される本体が剥がし切れないほど重なったら、判定できないとして返す", () => {
+    const nested: GrammarReader = (commandLine) => ({
+      commands: [],
+      executed: [commandLine],
+      withoutProse: undefined,
+    });
+
+    expect(judge("ls", LITERALS, nested)).toBe(UNDECIDABLE);
+  });
+
+  it.each([
+    ["シェルなら、本体を実行されるものとして読む", "bash", ["body\n"]],
+    ["シェルでなければ、本体を実行されるものに含めない", "python", []],
+  ])("変数で始まるパスの最後の名前が%s", (_name, name, expected) => {
+    const line = `"$D/${name}" - <<'E'\nbody\nE`;
+    const executed: (readonly string[] | undefined)[] = [];
+    const recording: GrammarReader = (commandLine, readsCommands) => {
+      const reading = readGrammar(commandLine, readsCommands);
+      if (commandLine === line) executed.push(reading?.executed);
+
+      return reading;
+    };
+
+    judge(line, LITERALS, recording);
+
+    expect(executed).toEqual([expected, expected]);
+  });
+
+  it("宣言が空なら、読み取りを呼ばずに通す", () => {
+    const broken: GrammarReader = () => {
+      throw new Error("呼ばれた");
+    };
+
+    expect(judge("ls", [], broken)).toBeUndefined();
   });
 });
 

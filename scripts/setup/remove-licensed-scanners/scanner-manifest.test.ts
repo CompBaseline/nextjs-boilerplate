@@ -10,7 +10,12 @@ import { stripMarkers } from "../lib/markers";
 // boilerplate-only:end
 import { ROOT_DIR } from "../lib/runtime";
 import { SCANNER_DOMAINS } from "./scanner-manifest";
-import { applyDeclarations, isPresent } from "./scanner-removal";
+import {
+  applyDeclarations,
+  declaredFiles,
+  isPresent,
+  leftoverDeclarations,
+} from "./scanner-removal";
 
 type Workflow = {
   jobs: Record<string, { needs?: string | string[]; steps?: { name: string }[] }>;
@@ -85,6 +90,22 @@ describe("SCANNER_DOMAINS", () => {
       expect(isPresent(domain, applyDeclarations(domain, domain.presenceMarker, content))).toBe(
         false,
       );
+    }
+  });
+
+  it("順に撤去した後の文書を、撤去の途中とは読まない", () => {
+    const contents = new Map<string, string>();
+    const current = (file: string): string => contents.get(file) ?? read(file);
+
+    for (const [index, domain] of remaining.entries()) {
+      for (const file of declaredFiles(domain)) {
+        contents.set(file, applyDeclarations(domain, file, current(file)));
+      }
+      for (const done of remaining.slice(0, index + 1)) {
+        const readRemoved = (file: string) => (done.paths.includes(file) ? null : current(file));
+
+        expect(leftoverDeclarations(done, readRemoved, []), done.key).toEqual([]);
+      }
     }
   });
 

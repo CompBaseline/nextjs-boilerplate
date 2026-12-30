@@ -1,5 +1,8 @@
+/** GitHub のアカウント名の形。正規表現へ埋め込む。 */
+export const OWNER_PATTERN = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+
 /** `<owner>/<repo>` の形。 */
-const REPOSITORY_REFERENCE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+const REPOSITORY_REFERENCE = new RegExp(`^${OWNER_PATTERN}/[A-Za-z0-9._-]+$`);
 
 /**
  * リポジトリ参照が `<owner>/<repo>` の形であることを確かめる。
