@@ -31,6 +31,17 @@ function indexOf(suffix: string): number {
   return index;
 }
 
+/** すべての口へ 1 回ずつ送る要求。 */
+const requests = handlers.map((handler) => {
+  const method = String(handler.info.method);
+  const url = `${ORIGIN}${pathOf(handler)
+    .replace(/^\*/, "")
+    .replace(/:[^/]+/g, "1")}`;
+  const body = METHODS_WITH_BODY.has(method) ? "{}" : undefined;
+
+  return { endpoint: `${method} ${url}`, url, init: { method, body } };
+});
+
 describe("handlers", () => {
   // ----- 正常系 -----
   it("パラメータ区間の少ない口から順に並べる", () => {
@@ -103,16 +114,22 @@ describe("handlers", () => {
       });
     });
 
-    it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {
-      const requests = handlers.map((handler) => {
-        const method = String(handler.info.method);
-        const url = `${ORIGIN}${pathOf(handler)
-          .replace(/^\*/, "")
-          .replace(/:[^/]+/g, "1")}`;
-        const body = METHODS_WITH_BODY.has(method) ? "{}" : undefined;
+    it("どの口も成功の応答を返し、本文が無いのは 204 だけである", async () => {
+      const answers = await Promise.all(
+        requests.map(async ({ endpoint, url, init }) => {
+          const response = await fetch(url, init);
 
-        return { endpoint: `${method} ${url}`, url, init: { method, body } };
-      });
+          return { endpoint, status: response.status, body: await response.text() };
+        }),
+      );
+      const unexpected = answers.filter(
+        ({ status, body }) => status < 200 || status > 299 || (status === 204) !== (body === ""),
+      );
+
+      expect(unexpected).toEqual([]);
+    });
+
+    it("どれも同じ要求へ同じ応答を返し、応答の組み立てに差し替えが掛かっている", async () => {
       const answer = ({ url, init }: (typeof requests)[number]) =>
         fetch(url, init).then((response) => response.text());
 

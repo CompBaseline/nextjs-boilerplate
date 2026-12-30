@@ -52,8 +52,8 @@ export const registrationPatches: ReferencePatches = new Map([
         const key = `${scenario.status}:${scenario.subject}`;
         registered.delete(key);
         registered.set(key, Date.now() + REGISTERED_TTL_MS);
-        const [oldest] = registered.keys();
-        if (registered.size > MAX_RECORDED_SUBJECTS && oldest !== undefined) {
+        for (const oldest of registered.keys()) {
+          if (registered.size <= MAX_RECORDED_SUBJECTS) break;
           registered.delete(oldest);
         }
       }

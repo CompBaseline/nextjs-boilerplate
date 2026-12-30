@@ -24,7 +24,7 @@ async function serve(): Promise<string> {
   return origin;
 }
 
-/** `fetch` では作れない要求を、行のまま送る。応答の最初のかたまりを返す。 */
+/** `fetch` では作れない要求を、行のまま送る。閉じられるまでに届いた応答の全部を返す。 */
 function sendRaw(origin: string, lines: readonly string[]): Promise<string> {
   const head = [...lines, "Host: localhost", "Connection: close", "", ""].join("\r\n");
 
@@ -33,7 +33,12 @@ function sendRaw(origin: string, lines: readonly string[]): Promise<string> {
       socket.write(head);
     });
 
-    socket.once("data", (chunk) => resolve(chunk.toString()));
+    let answer = "";
+
+    socket.on("data", (chunk) => {
+      answer += chunk.toString();
+    });
+    socket.once("end", () => resolve(answer));
     socket.once("error", reject);
   });
 }
@@ -54,6 +59,36 @@ describe("startMockApi", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ answered: true });
+  });
+
+  it("届いた口の番号で中継し、相手の Host は引き継がない", async () => {
+    mockServer.use(
+      http.get("http://localhost:*/probe", ({ request }) =>
+        HttpResponse.json({ url: request.url, host: request.headers.get("host") }),
+      ),
+    );
+
+    const origin = await serve();
+    const response = await fetch(`${origin}/probe`);
+
+    await expect(response.json()).resolves.toEqual({
+      url: `http://localhost:${new URL(origin).port}/probe`,
+      host: null,
+    });
+  });
+
+  it("本文を持たない HEAD を、そのまま渡す", async () => {
+    mockServer.use(
+      http.head(
+        "http://localhost:*/probe",
+        () => new HttpResponse(null, { headers: { "x-answered": "1" } }),
+      ),
+    );
+
+    const response = await fetch(`${await serve()}/probe`, { method: "HEAD" });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-answered")).toBe("1");
   });
 
   it("渡された宛先だけで待ち受ける", async () => {
@@ -126,6 +161,6 @@ describe("startMockApi", () => {
     // HTTP プロキシ向けの要求行では、パスの位置に絶対 URL が入る。
     const answer = await sendRaw(await serve(), ["GET http://elsewhere.invalid/probe HTTP/1.1"]);
 
-    expect(answer).toContain("502");
+    expect(answer).toMatch(/^HTTP\/1\.1 502 /);
   });
 });

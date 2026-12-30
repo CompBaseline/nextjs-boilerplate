@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { registrationPatches } from "./registration-status";
+import type { ReferencePatches } from "./stable-responses";
 
 const STATUS = "getGetUsersMeRegistrationStatusResponseMock";
 const ROLES = "getGetUsersMeRolesResponseMock";
@@ -10,6 +10,9 @@ const REGISTER = "getPostUsersResponseMock";
 const RECORD_LIMIT = 1_000;
 
 const GENERATED = { generated: true };
+
+/** ケースごとに読み直した差し替えの表。登録の記録はモジュールが持つ。 */
+let registrationPatches: ReferencePatches;
 
 /** 差し替えを 1 つ引き、資格情報を付けた要求で呼ぶ。 */
 function answer(name: string, credential: string): unknown {
@@ -37,8 +40,12 @@ function registerMany(prefix: string, count: number): void {
 }
 
 describe("registrationPatches", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ registrationPatches } = await import("./registration-status"));
+
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
   });
 
   afterEach(() => {
@@ -77,6 +84,15 @@ describe("registrationPatches", () => {
 
   it("登録の状態を選ばない資格情報には、生成された役割を返す", () => {
     expect(answer(ROLES, "test-access-token:member")).toBe(GENERATED);
+  });
+
+  it("資格情報の無い要求には、登録済みと、生成された役割を返す", () => {
+    const request = new Request("https://api.test/");
+
+    expect(registrationPatches.get(STATUS)?.(GENERATED, () => undefined, request)).toEqual({
+      status: "registered",
+    });
+    expect(registrationPatches.get(ROLES)?.(GENERATED, () => undefined, request)).toBe(GENERATED);
   });
 
   it("要求を渡さない呼び方では、登録済みを返す", () => {
