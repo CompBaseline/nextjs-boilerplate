@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { type CoverageShortfall, parseCoverageShortfalls } from "./coverage-shortfall";
-import { formatReport, formatUndecided, type Summary, summarise } from "./format";
+import { BODY_BUDGET, formatReport, formatUndecided, type Summary, summarise } from "./format";
 import { parseShardOutcome, type ShardOutcome, withShardOutcomes } from "./shard-outcome";
 
 /** 触ってよい場所。作業ツリーと、実行系が中間物を置く場所に限る。 */
@@ -130,17 +130,24 @@ const shortfalls = ((): readonly CoverageShortfall[] => {
   }
 })();
 
+/** テストの集計。 */
+type Tally = {
+  /** 使える文字数を受け取って、本文を書く。 */
+  readonly write: (room: number) => string;
+  readonly hasTestFailure: boolean;
+};
+
 /**
  * 何が起きたかを決められないときの結果を組む。
  *
  * @param reasons - 決められない理由の行
- * @returns 本文。落ちたテストは分からないので、無いものとして返す
+ * @returns 集計。落ちたテストは分からないので、無いものとして返す
  */
-function undecided(...reasons: readonly string[]): { body: string; hasTestFailure: boolean } {
-  return { body: formatUndecided(reasons, tailLog, budget), hasTestFailure: false };
+function undecided(...reasons: readonly string[]): Tally {
+  return { write: (room) => formatUndecided(reasons, tailLog, room), hasTestFailure: false };
 }
 
-const { body, hasTestFailure } = ((): { body: string; hasTestFailure: boolean } => {
+const { write, hasTestFailure } = ((): Tally => {
   let raw: string;
   try {
     raw = fs.readFileSync(reportPath, "utf8");
@@ -169,12 +176,17 @@ const { body, hasTestFailure } = ((): { body: string; hasTestFailure: boolean } 
   }
 
   return {
-    body: formatReport(summary, tailLog, budget, {
-      exitCode: Number(exitCodeArg ?? 0),
-      shortfalls,
-    }),
+    write: (room) =>
+      formatReport(summary, tailLog, room, { exitCode: Number(exitCodeArg ?? 0), shortfalls }),
     hasTestFailure: summary.failures.length > 0,
   };
 })();
 
-fs.writeFileSync(outputPath, `${withShardOutcomes(body, shardOutcomes, hasTestFailure)}\n`);
+const body = withShardOutcomes(
+  (room) => write(Math.min(room, budget ?? BODY_BUDGET)),
+  shardOutcomes,
+  hasTestFailure,
+  budget,
+);
+
+fs.writeFileSync(outputPath, `${body}\n`);

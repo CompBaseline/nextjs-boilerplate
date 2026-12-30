@@ -7,7 +7,7 @@
 //
 // 各台は自分の終了コードを書き出し、合流側がそれを読む。**判定は台が持ち、ここは運ぶだけ**である。
 
-import { codeBlock, tailBlock } from "./format";
+import { tailBlock } from "./format";
 
 /** 分割の 1 台が、何を返して終わったか。 */
 export type ShardOutcome = {
@@ -19,6 +19,9 @@ export type ShardOutcome = {
 };
 
 const TAIL_MARKER = "--- tail ---";
+
+/** 台の節の、書き出しと見出しと記録の間。 */
+const GAP = "\n\n";
 
 /** 台の節を足した後の全体の上限。PR コメントが 45,000 字で切られるので、その内側に置く。 */
 const WHOLE_BUDGET = 44_000;
@@ -83,81 +86,92 @@ function headingOf(outcome: ShardOutcome): string {
 }
 
 /**
- * 落ちたテストが在るときに、0 以外で終わった台を述べる。
+ * 台の節の書き出し。
  *
  * @remarks
- * テストが落ちた台も 0 以外で終わるので、テスト結果の外で落ちたとは言えない。
+ * テストが落ちた台も 0 以外で終わるので、落ちたテストが在れば、テスト結果の外で落ちたとは言えない。
  *
- * @param failed - 0 以外で終わった台
- * @param room - この節に使える文字数
- * @returns 節の本文
+ * @param count - 落ちた台の数
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @returns 書き出しの文
  */
-function describeEndedShards(failed: readonly ShardOutcome[], room: number): string {
-  const lead =
-    `**${failed.length} 台が、0 でない終了コードで終わりました**。` +
-    "テストが落ちた台も、ここに入ります。";
-  const fixed = [lead, ...failed.map(headingOf)].reduce((sum, text) => sum + text.length + 4, 0);
-  const share = Math.floor((room - fixed) / failed.length);
-
-  return [
-    lead,
-    ...failed.map((outcome) =>
-      [headingOf(outcome), "", ...tailBlock(outcome.tail || EMPTY_TAIL, share)].join("\n"),
-    ),
-  ].join("\n\n");
+function leadOf(count: number, hasTestFailure: boolean): string {
+  return hasTestFailure
+    ? `**${count} 台が、0 でない終了コードで終わりました**。テストが落ちた台も、ここに入ります。`
+    : `**${count} 台が、テスト結果の外で落ちています**。` +
+        "合流した結果には失敗が現れないため、下のテストの集計だけでは緑に見えます。";
 }
 
 /**
- * 落ちた台を報告の本文へ組む。落ちた台が無ければ空文字を返す。
+ * 落ちた台の節を組む。
  *
  * @remarks
- * **テストの集計より前に置く。** 集計は「通った」としか言えないので、後ろに置くと読み手は先に
- * 緑を読み、赤の理由に辿り着く前に納得してしまう。
+ * 記録は台ごとに同じ長さまで載せ、長ければ終わりの側を残す。枠が足りなくても、名乗りと終了コードは残す。
  *
  * @param outcomes - 全台の結果
- * @param fence - 末尾のログを記法として読まれない塊にする関数
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @param room - この節に使える文字数
  * @returns 報告の本文の一節。落ちた台が無ければ空文字
  */
 export function formatShardOutcomes(
   outcomes: readonly ShardOutcome[],
-  fence: (text: string) => readonly string[],
+  hasTestFailure: boolean,
+  room: number,
 ): string {
   const failed = failedShards(outcomes);
   if (failed.length === 0) return "";
 
-  const lines: string[] = [
-    `**${failed.length} 台が、テスト結果の外で落ちています**。` +
-      "合流した結果には失敗が現れないため、下のテストの集計だけでは緑に見えます。",
-    "",
-  ];
+  const lead = leadOf(failed.length, hasTestFailure);
+  const fixed = failed.reduce(
+    (sum, outcome) => sum + headingOf(outcome).length + GAP.length * 2,
+    lead.length,
+  );
+  const share = Math.floor((room - fixed) / failed.length);
 
-  for (const outcome of failed) {
-    lines.push(headingOf(outcome), "", ...fence(outcome.tail || EMPTY_TAIL), "");
-  }
-
-  return lines.join("\n").trimEnd();
+  return [
+    lead,
+    ...failed.flatMap((outcome) => [
+      headingOf(outcome),
+      tailBlock(outcome.tail || EMPTY_TAIL, share).join("\n"),
+    ]),
+  ].join(GAP);
 }
 
 /**
- * テストの集計へ、落ちた台の節を足す。
+ * テストの集計と、落ちた台の節を、上限の中で 1 つの本文にする。
  *
  * @remarks
- * 落ちたテストが在れば、集計を先に置く。コメントは後ろから切られるので、落ちたテストの名前を残すため。
+ * 落ちたテストが在れば、集計を先に置き、場所も先に渡す。コメントは後ろから切られるので、落ちたテストの
+ * 名前を残すため。
  *
- * @param body - テストの集計
+ * 無ければ、台の節を先に置く。集計は「通った」としか言えないので、先に置くと、読み手は赤の理由に
+ * 辿り着く前に納得してしまう。集計が長いときは、場所を半分ずつにする。
+ *
+ * @param write - 使える文字数を受け取って、テストの集計を書く関数
  * @param outcomes - 全台の結果
  * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @param budget - 全体の上限
  * @returns 報告の本文
  */
 export function withShardOutcomes(
-  body: string,
+  write: (room: number) => string,
   outcomes: readonly ShardOutcome[],
   hasTestFailure: boolean,
+  budget = WHOLE_BUDGET,
 ): string {
-  const failed = failedShards(outcomes);
-  if (failed.length === 0) return body;
+  const sectionOf = (room: number) => formatShardOutcomes(outcomes, hasTestFailure, room);
+  const smallest = sectionOf(0);
+  if (smallest === "") return write(budget);
 
-  return hasTestFailure
-    ? [body, describeEndedShards(failed, WHOLE_BUDGET - body.length - DIVIDER.length)].join(DIVIDER)
-    : [formatShardOutcomes(outcomes, codeBlock), body].join(DIVIDER);
+  const both = budget - DIVIDER.length;
+
+  if (hasTestFailure) {
+    const body = write(both - smallest.length);
+
+    return [body, sectionOf(both - body.length)].join(DIVIDER);
+  }
+
+  const section = sectionOf(both - write(Math.floor(both / 2)).length);
+
+  return [section, write(both - section.length)].join(DIVIDER);
 }

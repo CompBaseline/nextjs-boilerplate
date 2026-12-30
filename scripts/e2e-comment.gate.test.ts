@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -8,7 +8,7 @@ type Step = { id?: string; run?: string };
 
 /** `scripts/test-report` が読み書きを許すのは作業ツリーと `/tmp` だけなので、`os.tmpdir()` は使わない。 */
 const TEMPORARY = "/tmp/e2e-comment-";
-const COMMENT_LIMIT = 45_000;
+const COMMENT_LIMIT = 44_000;
 
 const steps: readonly Step[] = parse(readFileSync(".github/workflows/e2e.yaml", "utf8")).jobs.e2e
   .steps;
@@ -45,8 +45,8 @@ function reportOf(stage: string, count: number): string {
   });
 }
 
-/** step を動かし、コメントの本文になるファイルを返す。段の本体は、落ちた数だけを決めて置き換える。 */
-function commentOf(failures: Readonly<Record<string, number>>, script = run): string {
+/** step を動かし、コメントの本文になるファイルと、後の step が読む判定を返す。段の本体は、落ちた数だけを決めて置き換える。 */
+function commentOf(failures: Readonly<Record<string, number>>, script = run) {
   const root = mkdtempSync(TEMPORARY);
   const bin = join(root, "bin");
   const reports = join(root, "reports");
@@ -78,7 +78,7 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run): st
     {
       encoding: "utf8",
       env: {
-        PATH: `${bin}:${process.env["PATH"]}`,
+        PATH: `${bin}:${dirname(process.execPath)}:${process.env["PATH"]}`,
         HOME: root,
         GITHUB_OUTPUT: join(root, "output"),
       },
@@ -86,30 +86,35 @@ function commentOf(failures: Readonly<Record<string, number>>, script = run): st
   );
   expect(status).toBe(0);
 
-  return readFileSync(join(root, "e2e-failed.log"), "utf8");
+  return {
+    body: readFileSync(join(root, "e2e-failed.log"), "utf8"),
+    verdict: /^status=(.*)$/m.exec(readFileSync(join(root, "output"), "utf8"))?.[1],
+  };
 }
 
 const everyStage = (count: number) =>
   Object.fromEntries(stages.map(({ name }) => [name, count] as const));
 
-describe("E2E のコメントの本文", () => {
+describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
   // ----- 正常系 -----
   it("すべての段が通れば、空のままにする", () => {
-    expect(commentOf({})).toBe("");
+    expect(commentOf({})).toEqual({ body: "", verdict: "success" });
   });
 
   it("落ちた段だけを、段の見出しに続けて載せる", () => {
-    const body = commentOf({ maintenance: 1 });
+    const { body, verdict } = commentOf({ maintenance: 1 });
 
+    expect(verdict).toBe("failure");
     expect(body.startsWith("## maintenance\n\n全 1 件中 **1 件が失敗**しました。")).toBe(true);
     expect(body.match(/^## /gm)).toHaveLength(1);
   });
 
   // ----- 境界値 -----
   it("すべての段が大きく落ちても、コメントの上限に収まり、どの段の名前も残る", () => {
-    const body = commentOf(everyStage(30));
+    const { body, verdict } = commentOf(everyStage(30));
 
-    expect(body.length).toBeLessThan(COMMENT_LIMIT);
+    expect(verdict).toBe("failure");
+    expect(body.length).toBeLessThanOrEqual(COMMENT_LIMIT);
     expect((body.match(/^```/gm) ?? []).length % 2).toBe(0);
     for (const { name } of stages) {
       expect(body).toContain(`## ${name}\n`);
@@ -118,7 +123,7 @@ describe("E2E のコメントの本文", () => {
   });
 
   it("前の段が短ければ、後ろの段が残りを広く使う", () => {
-    const body = commentOf({ journeys: 1, metadata: 30 });
+    const { body } = commentOf({ journeys: 1, metadata: 30 });
 
     expect(body.slice(body.indexOf("## metadata")).length).toBeGreaterThan(35_000);
   });
@@ -129,10 +134,10 @@ describe("E2E のコメントの本文", () => {
       .split("\n")
       .filter((line) => !line.startsWith(`stage ${removed?.name} `))
       .join("\n");
-    const body = commentOf(everyStage(30), script);
+    const { body } = commentOf(everyStage(30), script);
 
     expect(body).not.toContain(`## ${removed?.name}\n`);
-    expect(body.length).toBeLessThan(COMMENT_LIMIT);
+    expect(body.length).toBeLessThanOrEqual(COMMENT_LIMIT);
     expect(body.length).toBeGreaterThan(40_000);
   });
 });

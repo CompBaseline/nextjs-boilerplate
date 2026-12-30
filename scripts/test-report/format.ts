@@ -173,15 +173,15 @@ const GROWTH = 3;
  * @param tailLog - 実行の記録
  * @param room - 囲みと注記を含めて使える文字数
  * @param limit - 塊に載せる記録の文字数の上限
- * @returns 塊の行。切ったときは、その旨の文が前に付く
+ * @returns 塊の行。切ったときは、その旨の文が前に付く。1 文字も入らなければ、その文だけを返す
  */
 export function tailBlock(tailLog: string, room: number, limit = room): readonly string[] {
   const plain = decolour(tailLog).trim();
-  let kept = Math.max(1, Math.min(room, limit, plain.length));
+  let kept = Math.max(0, Math.min(room, limit, plain.length));
   let block = tailOf(plain, kept);
 
-  while (kept > 1 && sizeOf(block) > room + 1) {
-    kept = Math.max(1, kept - Math.ceil((sizeOf(block) - room - 1) / GROWTH));
+  while (kept > 0 && sizeOf(block) > room + 1) {
+    kept = Math.max(0, kept - Math.ceil((sizeOf(block) - room - 1) / GROWTH));
     block = tailOf(plain, kept);
   }
 
@@ -198,11 +198,9 @@ export function tailBlock(tailLog: string, room: number, limit = room): readonly
 function tailOf(plain: string, kept: number): readonly string[] {
   if (plain.length <= kept) return codeBlock(plain, kept);
 
-  return [
-    `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`,
-    "",
-    ...codeBlock(plain.slice(-kept), kept),
-  ];
+  const notice = `記録は ${plain.length} 文字あり、末尾の ${kept} 文字だけを載せています。`;
+
+  return kept === 0 ? [notice] : [notice, "", ...codeBlock(plain.slice(-kept), kept)];
 }
 
 /**
@@ -238,7 +236,7 @@ export function formatUndecided(
  *
  * @param total - 走ったテストの総数
  * @param shortfalls - 足りないファイルの一覧
- * @param budget - 一覧に使う文字数の上限。超える分は落とし、載せた数を書く
+ * @param budget - 節の文字数の上限。超える分の行は落とし、載せた数を書く
  * @returns 節の行
  */
 function describeShortfalls(
@@ -246,28 +244,24 @@ function describeShortfalls(
   shortfalls: readonly CoverageShortfall[],
   budget: number,
 ): readonly string[] {
+  const leadOf = (shown: number) => {
+    const lead =
+      `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
+      `足りないのは ${shortfalls.length} ファイルです。`;
+
+    return shown === shortfalls.length
+      ? lead
+      : `${lead}本文の長さの上限に達したため、以下はそのうち ${shown} ファイルです。`;
+  };
   const rows: string[] = [];
-  let used = 0;
 
   for (const shortfall of shortfalls) {
     const row = formatCoverageShortfall(shortfall, codeSpan);
-    if (rows.length > 0 && used + row.length > budget) break;
+    if (sizeOf([leadOf(rows.length + 1), "", ...rows, row]) > budget) break;
     rows.push(row);
-    used += row.length;
   }
 
-  const dropped = shortfalls.length - rows.length;
-  const lead =
-    `テストは全 ${total} 件が通りましたが、**カバレッジがしきい値に届いていません**。` +
-    `足りないのは ${shortfalls.length} ファイルです。`;
-
-  return [
-    dropped === 0
-      ? lead
-      : `${lead}本文の長さの上限に達したため、以下はそのうち ${rows.length} ファイルです。`,
-    "",
-    ...rows,
-  ];
+  return [leadOf(rows.length), "", ...rows];
 }
 
 /**
@@ -425,7 +419,7 @@ export function summarise(raw: string): Summary | undefined {
  * 全 story が一度に落ちる形は実在するので（[docs/design/vrt.md](../../docs/design/vrt.md) の
  * "Limitations"）、上限が無ければ本文は際限なく伸びます。
  */
-const BODY_BUDGET = 40_000;
+export const BODY_BUDGET = 40_000;
 
 /** 本文の上限のうち、載せきれない失敗の名前に残しておく割合。 */
 const NAMES_SHARE = 0.2;
@@ -477,22 +471,24 @@ function describeCount(total: number, failed: number, shown: number): string {
  * 節として載せきれなかった失敗の名前を並べる。
  *
  * @param entries - 載せきれなかった失敗
- * @param room - 名前の行に使える文字数。名前の途中では切らず、入らない分は件数を書く
+ * @param room - 書き出しより後ろに使える文字数。名前の途中では切らず、入らない分は件数を書く
  * @returns 一覧の行
  */
 function listNames(entries: readonly Entry[], room: number): readonly string[] {
-  const rows: string[] = [];
-  let used = 0;
+  const all = entries.map(({ row }) => row);
+  const header = namesHeader(entries.length);
+  if (sizeOf(all) <= room) return [...header, ...all];
 
-  for (const { row } of entries) {
+  const rows: string[] = [];
+  let used = sizeOf([restRow(all.length)]);
+
+  for (const row of all) {
     used += row.length + 1;
     if (used > room) break;
     rows.push(row);
   }
 
-  const rest = entries.length - rows.length;
-
-  return [...namesHeader(entries.length), ...rows, ...(rest === 0 ? [] : [restRow(rest)])];
+  return [...header, ...rows, restRow(all.length - rows.length)];
 }
 
 /** 名前の一覧の書き出し。 */
@@ -519,14 +515,15 @@ function describeFailures(total: number, entries: readonly Entry[], budget: numb
   const whole = [describeCount(total, failed, failed), "", ...sections].join("\n").trimEnd();
   if (whole.length <= budget) return whole;
 
+  // 終わりの行には改行が付かないので、1 文字多く使える。
   const roomAfter = (count: number) =>
-    budget -
+    budget +
+    1 -
     sizeOf([
       describeCount(total, failed, count),
       "",
       ...sections.slice(0, count),
       ...namesHeader(failed - count),
-      restRow(failed - count),
     ]);
 
   let shown = failed - 1;
@@ -583,7 +580,11 @@ export function formatReport(
   if (failures.length === 0 && run.shortfalls.length > 0) {
     return withTail(
       [
-        ...describeShortfalls(total, run.shortfalls, budget - BLOCK_BUDGET),
+        ...describeShortfalls(
+          total,
+          run.shortfalls,
+          budget - Math.min(BLOCK_BUDGET, Math.floor(budget / 2)),
+        ),
         "",
         "記録の末尾も添えます。",
         "",
