@@ -12,9 +12,9 @@ import { HeldNotice, type HeldNoticeProps } from "./held-notice";
 const FAILED = failedActionState({ formError: "いま使えません" });
 const UNVERIFIABLE_TITLE = "前の送信を確かめられませんでした";
 
-function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}, isCovered = false) {
+function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}, isCovered?: boolean) {
   const recheck = vi.fn();
-  const draw = (changed: Partial<HeldNoticeProps["held"]>, isNowCovered: boolean) => (
+  const draw = (changed: Partial<HeldNoticeProps["held"]>, isNowCovered?: boolean) => (
     <HeldNotice
       failureTitle="送れませんでした"
       held={{
@@ -27,7 +27,7 @@ function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}, isCovered = f
         ...held,
         ...changed,
       }}
-      isCovered={isNowCovered}
+      {...(isNowCovered === undefined ? {} : { isCovered: isNowCovered })}
     />
   );
   const view = render(draw({}, isCovered));
@@ -35,7 +35,7 @@ function renderNotice(held: Partial<HeldNoticeProps["held"]> = {}, isCovered = f
   return {
     ...view,
     recheck,
-    change: (changed: Partial<HeldNoticeProps["held"]>, isNowCovered = false) =>
+    change: (changed: Partial<HeldNoticeProps["held"]>, isNowCovered?: boolean) =>
       view.rerender(draw(changed, isNowCovered)),
   };
 }
@@ -98,7 +98,7 @@ describe("HeldNotice", () => {
     expect(checking).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    change({});
+    change({}, false);
 
     expect(delivered).toHaveTextContent("前の送信は届いていました");
     expect(checking).toHaveTextContent("前の送信を確かめています…");
