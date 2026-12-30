@@ -752,16 +752,18 @@ describe("AdminCampaignCreateView", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("確認を開いて閉じても、状態として伝える領域を置いたままにする", async () => {
+  it("確認が開いている間は、背面では何も伝えず、状態として伝える領域だけを置いたままにする", async () => {
     renderView(sending(UNAVAILABLE));
     const regions = screen.getAllByRole("status");
+    expect(regions).toHaveLength(2);
 
     const dialog = await fillAndSend();
     await within(dialog).findByText(FORM_ERROR);
+    expect(screen.getAllByText(FORM_ERROR)).toHaveLength(1);
+    for (const region of regions) expect(region).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
 
     expect(await screen.findByText(FORM_ERROR)).toBeVisible();
-    expect(regions).not.toHaveLength(0);
     for (const region of regions) expect(region).toBeInTheDocument();
   });
 

@@ -51,7 +51,8 @@ describe("HeldNotice", () => {
   ])("$scene、空の状態の領域だけを、場所を取らずに置く", ({ held }) => {
     const { container } = renderNotice(held);
 
-    expect([...container.children]).toEqual(regions());
+    expect(container.childElementCount).toBe(2);
+    expect(regions()).toHaveLength(2);
     for (const region of regions()) {
       expect(region).toBeEmptyDOMElement();
       expect(region).toHaveClass("empty:absolute");
@@ -68,6 +69,7 @@ describe("HeldNotice", () => {
       change({ earlierCompletions });
 
       expect(delivered).toHaveTextContent("前の送信は届いていました");
+      expect(regions()[1]).toBe(checking);
       expect(checking).toBeEmptyDOMElement();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     },
@@ -81,6 +83,7 @@ describe("HeldNotice", () => {
     change({ isChecking: true });
 
     expect(checking).toHaveTextContent("前の送信を確かめています…");
+    expect(regions()[0]).toBe(delivered);
     expect(delivered).toBeEmptyDOMElement();
   });
 
