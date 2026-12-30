@@ -912,6 +912,59 @@ describe("createHeldDesk", () => {
     });
   });
 
+  it.each([
+    {
+      reason: "控えを置けなかった",
+      earlier: null,
+      isReadable: true,
+      phase: "clear",
+    },
+    {
+      reason: "後の版の控えが残る",
+      earlier: JSON.stringify({ v: 2, at: 0 }),
+      isReadable: true,
+      phase: "unverifiable",
+    },
+    {
+      reason: "保存の仕組みを読めない",
+      earlier: null,
+      isReadable: false,
+      phase: "unverifiable",
+    },
+  ])(
+    "$reasonために確かめられないまま、印が替わったら、控えは変えずに、欄を空にする",
+    async ({ earlier, isReadable, phase }) => {
+      const unit = openTab();
+      if (earlier !== null) unit.put(earlier);
+      unit.tab.isReadable = isReadable;
+      unit.tab.isWritable = false;
+      const { desk, view, press } = unit.show();
+      await desk.appear();
+      await desk.send(CONTENT, press(), replying(SUCCESS));
+      expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+
+      unit.tab.pair = "b";
+      await desk.changePair();
+
+      expect(view()).toMatchObject({ phase, fill: { content: null } });
+      expect(unit.stored()).toBe(earlier);
+    },
+  );
+
+  it("控えが開かずに確かめられないまま、印が替わっても、開けば、控えの内容を戻す", async () => {
+    const unit = openTab();
+    unit.putEarlier();
+    unit.open.mockResolvedValueOnce({ kind: "withheld" }).mockResolvedValueOnce(OPENED);
+    const { desk, view } = unit.show();
+    await desk.appear();
+    expect(view()).toMatchObject({ phase: "unverifiable", fill: null });
+
+    unit.tab.pair = "b";
+    await desk.changePair();
+
+    expect(view()).toMatchObject({ phase: "restored", fill: { content: EARLIER } });
+  });
+
   it("印が替わった直後に続けて 2 回押しても、1 回の送信として送る", async () => {
     const unit = openTab();
     const { desk, view, press } = unit.show();

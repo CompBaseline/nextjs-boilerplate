@@ -686,7 +686,7 @@ function onNotTidied(screen: HeldScreen): HeldStep {
  * ログインの印の組が替わったことを受ける。
  *
  * @remarks
- * 壊れた控えのために確かめられない画面では、控えを消せるかによらず、打った中身も捨てます。
+ * 確かめられない画面では、保存値によらず、打った中身も捨てます。
  *
  * @param screen - いまの画面
  * @param around - 受けた瞬間の、画面の外の様子
@@ -704,11 +704,11 @@ function onPairChanged(screen: HeldScreen, around: HeldSurroundings): HeldStep {
     return [next, [{ type: "drop-notice" }, { type: "request-seal", revision: next.revision }]];
   }
 
-  const leavesDraft = screen.phase === "unverifiable" && around.stored.kind === "broken";
-
   return reread(screen, around, [
     { type: "drop-notice" },
-    ...(hasContentOf(screen) || leavesDraft ? [{ type: "drop-content" } as const] : []),
+    ...(hasContentOf(screen) || screen.phase === "unverifiable"
+      ? [{ type: "drop-content" } as const]
+      : []),
   ]);
 }
 
