@@ -3,6 +3,9 @@
 import { execFileSync } from "node:child_process";
 import { errorMessage } from "../../lib/error-message.js";
 
+/** 単一引用符で囲んだ値の中に、単一引用符を 1 つ置く綴り。 */
+const ESCAPED_QUOTE = String.raw`'\''`;
+
 /**
  * シェルへ 1 つの引数として渡せる形に引用する。
  *
@@ -10,7 +13,7 @@ import { errorMessage } from "../../lib/error-message.js";
  * @returns 単一引用符で囲んだ値
  */
 function quote(value: string): string {
-  return `'${value.replaceAll("'", String.raw`'\''`)}'`;
+  return `'${value.replaceAll("'", ESCAPED_QUOTE)}'`;
 }
 
 /**
