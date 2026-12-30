@@ -99,6 +99,8 @@ describe("readGrammar", () => {
     "gh pr create -F - <<'E'\nbody\nE",
     `gh pr edit 1 -F - <<'E' && gh pr view "\${n}"\nbody\nE`,
     "cat > f <<'E'\nbody\nE",
+    "cat <<'E' | tee f\nbody\nE",
+    "tee -a f <<'E'\nbody\nE",
     'cat <<"E" | head\nbody\nE',
     "cat <<'E F' | head\nbody\nE F",
     "cat <<\\E | head\nbody\nE",
@@ -154,6 +156,8 @@ describe("readGrammar", () => {
     ["値を読み直す展開", `echo "\${x@P}"`],
     ["添字の付いた展開", `echo "\${x[1]}"`],
     ["ファイルへ書いてから記録する文", "cat > f <<'E'\nbody\nE\ngit commit -m a"],
+    ["引数のファイルへ書いてから記録する文", "cat <<'E' | tee f\nbody\nE\ngit commit -m a"],
+    ["引数のファイルへ書いた出力を渡す記録", "cat <<'E' | tee f | git commit -F -\nbody\nE"],
   ])("%sが在れば、本体を抜いた綴りを返さない", (_kind, commandLine) => {
     expect(read(commandLine)).toMatchObject({ withoutProse: undefined });
   });

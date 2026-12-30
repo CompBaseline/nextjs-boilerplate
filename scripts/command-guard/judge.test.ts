@@ -818,6 +818,7 @@ describe("judge", () => {
   );
 
   it.each([
+    ["ファイルへも書く本体", "cat <<'E' | tee notes.md\nrm -rf は危険\nE"],
     ["後ろへ続く文が在る本体", "git commit -F - <<'E' 2>&1 | tail -1\nrm -rf は危険\nE"],
     [
       "引数の置換の中に在る本体",

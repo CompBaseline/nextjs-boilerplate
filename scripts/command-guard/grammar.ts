@@ -13,6 +13,7 @@ import { type Command, forEachChild, type HereDoc, parse, type SyntaxNode } from
  */
 const HANDLES_TEXT: ReadonlySet<string> = new Set([
   "cat",
+  "tee",
   "head",
   "tail",
   "grep",
@@ -377,7 +378,9 @@ function readsOnlyText(nodes: readonly Located[], commands: readonly Placed[]): 
       (!placed.words.startsWith("git ") || !receivers.has(placed.node) || readsMessage(placed)),
   );
 
-  return known && plain && !(nodes.some(writesFile) && commands.some(mayRunHooks));
+  const writes = nodes.some(writesFile) || commands.some(({ words }) => /^tee(?: |$)/.test(words));
+
+  return known && plain && !(writes && commands.some(mayRunHooks));
 }
 
 /**
