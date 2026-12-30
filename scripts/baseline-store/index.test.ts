@@ -9,6 +9,7 @@ const DESTINATION = "refs/heads/snapshot/feature/x";
 
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+  NODE_ENV: "test" as const,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
   LC_ALL: "C",
