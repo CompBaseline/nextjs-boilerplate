@@ -24,7 +24,7 @@ async function serve(): Promise<string> {
   return origin;
 }
 
-/** `fetch` では作れない要求を、行のまま送り、応答の全部を返す。終わる前に切れたら落とす。 */
+/** `fetch` では作れない要求を、行のまま送り、相手が閉じるまでに届いた分を返す。 */
 function sendRaw(origin: string, lines: readonly string[]): Promise<string> {
   const head = [...lines, "Host: localhost", "Connection: close", "", ""].join("\r\n");
 
