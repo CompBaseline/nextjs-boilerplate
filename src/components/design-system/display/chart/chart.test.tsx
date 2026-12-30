@@ -136,6 +136,21 @@ describe("ChartContainer", () => {
     );
   });
 
+  it("系列の色を、自分の枠を指す CSS 変数として配る", () => {
+    const { container } = render(
+      <ChartContainer config={config}>
+        <div>内容</div>
+      </ChartContainer>,
+    );
+
+    const chart = container.querySelector("[data-slot='chart']");
+    const css = chart?.querySelector("[data-slot='chart-style']")?.innerHTML;
+
+    expect(css).toContain(`[data-chart=${chart?.getAttribute("data-chart")}]`);
+    expect(css).toContain("--color-opened: #111111;");
+    expect(css).toContain("--color-closed: #222222;");
+  });
+
   it("初期描画領域を指定しても chart の枠を描画する", () => {
     const { container } = render(
       <ChartContainer config={config} initialDimension={{ width: 640, height: 360 }}>
@@ -214,13 +229,33 @@ describe("ChartTooltipContent", () => {
   });
 
   it("系列がひとつも無ければ何も描画しない", () => {
-    render(
+    const { container } = render(
       <Wrapper>
         <ChartTooltipContent active payload={[]} />
       </Wrapper>,
     );
 
-    expect(screen.queryByText("受付")).not.toBeInTheDocument();
+    expect(container.querySelector("[data-slot='chart-tooltip-content']")).not.toBeInTheDocument();
+  });
+
+  it("indicator が dot 以外でも、系列が複数あれば見出しを 1 度だけ出す", () => {
+    render(
+      <Wrapper>
+        <ChartTooltipContent
+          active
+          indicator={CHART_INDICATOR.DASHED}
+          label="8月"
+          payload={[
+            ...tooltipPayload(),
+            tooltipItem({ dataKey: "closed", name: "closed", value: 80, color: "#222222" }),
+          ]}
+        />
+      </Wrapper>,
+    );
+
+    expect(screen.getAllByText("8月")).toHaveLength(1);
+    expect(screen.getByText("受付")).toBeVisible();
+    expect(screen.getByText("完了")).toBeVisible();
   });
 
   it("系列の表示名と値を表示する", () => {
@@ -386,7 +421,7 @@ describe("ChartTooltipContent", () => {
     );
 
     expect(screen.getAllByText("受付").length).toBeGreaterThan(0);
-    expect(screen.queryByText("186")).not.toBeInTheDocument();
+    expect(screen.queryByText("undefined")).not.toBeInTheDocument();
   });
 
   it("type が none の系列は表示しない", () => {
@@ -705,6 +740,22 @@ describe("ChartLegendContent", () => {
 
     expect(screen.getByText("受付")).toBeVisible();
     expect(screen.getByText("完了")).toBeVisible();
+  });
+
+  it("系列の色見本に、その系列の色を付ける", () => {
+    render(
+      <Wrapper>
+        <ChartLegendContent
+          payload={[
+            { dataKey: "opened", value: "opened", color: "#111111" },
+            { dataKey: "closed", value: "closed", color: "#222222" },
+          ]}
+        />
+      </Wrapper>,
+    );
+
+    expect(screen.getByText("受付").firstElementChild).toHaveStyle({ backgroundColor: "#111111" });
+    expect(screen.getByText("完了").firstElementChild).toHaveStyle({ backgroundColor: "#222222" });
   });
 
   it("verticalAlign が top のときは下側に余白を置く", () => {
