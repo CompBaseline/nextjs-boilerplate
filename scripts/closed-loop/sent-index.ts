@@ -20,6 +20,8 @@ export type SentIndex = {
   readonly entries: readonly SentEntry[];
 };
 
+type IssueOccupant = Pick<SentEntry, "repository" | "issue" | "workerObservation">;
+
 /**
  * 2 つの項目が、同じ issue を指しうるか。
  *
@@ -27,10 +29,7 @@ export type SentIndex = {
  * @param b - 比べる項目
  * @returns 番号が同じで、宛先も同じか、どちらかの宛先が分からなければ真
  */
-function mayShareIssue(
-  a: Pick<SentEntry, "repository" | "issue" | "workerObservation">,
-  b: Pick<SentEntry, "repository" | "issue" | "workerObservation">,
-): boolean {
+function mayShareIssue(a: IssueOccupant, b: IssueOccupant): boolean {
   return (
     !a.workerObservation &&
     !b.workerObservation &&
@@ -48,10 +47,7 @@ function mayShareIssue(
  * @param target - 調べる宛先と issue の番号
  * @returns 窓の ID。無ければ undefined
  */
-export function occupantOf(
-  index: SentIndex,
-  target: Pick<SentEntry, "repository" | "issue" | "workerObservation">,
-): string | undefined {
+export function occupantOf(index: SentIndex, target: IssueOccupant): string | undefined {
   return index.entries.find((entry) => mayShareIssue(entry, target))?.windowId;
 }
 
@@ -87,7 +83,7 @@ export function parseSent(raw: unknown): SentIndex {
   }
 
   const windows = new Set<string>();
-  const issues = new Map<number, Pick<SentEntry, "repository" | "issue" | "workerObservation">[]>();
+  const issues = new Map<number, IssueOccupant[]>();
   return {
     entries: entries.map((entry) => {
       if (typeof entry !== "object" || entry === null) {

@@ -96,7 +96,7 @@ export function parseWorkerObservation(
 
   const values = new Map(
     lines.flatMap((line) => {
-      const match = /^([a-z_]+): (0|[1-9][0-9]*)$/u.exec(line);
+      const match = /^([a-z_]+): (0|[1-9]\d*)$/u.exec(line);
       return match?.[1] === undefined ? [] : [[match[1], Number(match[2])] as const];
     }),
   );

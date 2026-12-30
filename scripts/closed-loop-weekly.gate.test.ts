@@ -817,17 +817,42 @@ describe("週次の公開範囲", { timeout }, () => {
 });
 
 describe("週次の統合案起票", { timeout }, () => {
+  function publishInputs(fixture: Fixture, proposal: string, sources: string) {
+    const dir = path.join(fixture.main, "tmp", "closed-loop");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "proposal.json"), proposal);
+    writeFileSync(path.join(dir, "sources.json"), sources);
+    return fixture.weekly("--publish-drafts");
+  }
+
   function proposals(
     fixture: ReturnType<typeof setup>,
     concerns: readonly object[],
     presented = [1, 2],
   ) {
-    const proposal = path.join(fixture.root, "proposal.json");
-    const manifest = path.join(fixture.root, "manifest.json");
-    writeFileSync(proposal, JSON.stringify({ concerns }));
-    writeFileSync(manifest, JSON.stringify(presented));
-    return fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+    return publishInputs(fixture, JSON.stringify({ concerns }), JSON.stringify(presented));
   }
+
+  it("提示した根拠をワークフローと同じ固定パスに保存する", () => {
+    const fixture = setup([[issue(1, "手順を減らす")]]);
+    const dir = path.join(fixture.main, "tmp", "closed-loop");
+
+    const result = fixture.weekly("--draft-prompt");
+
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain("手順を減らす");
+    expect(JSON.parse(readFileSync(path.join(dir, "sources.json"), "utf8"))).toEqual([1]);
+  });
+
+  it("起票に任意のファイル引数を渡せない", () => {
+    const fixture = setup([[issue(1, "手順を減らす")]]);
+
+    const result = fixture.weekly("--publish-drafts", path.join(fixture.root, "other.json"));
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain("引数を読めません");
+    expect(fixture.calls()).toEqual([]);
+  });
 
   it("部分失敗後に同じ提案を再実行すると起票済み案を再利用し、残りだけを起票する", () => {
     const fixture = setup([[issue(1, "手順を減らす"), issue(2, "画面の説明を直す")]]);
@@ -869,11 +894,7 @@ describe("週次の統合案起票", { timeout }, () => {
 
   it("不正なモデル出力の断片をログへ出さない", () => {
     const fixture = setup([[issue(1, "手順を減らす")]]);
-    const proposal = path.join(fixture.root, "proposal.json");
-    const manifest = path.join(fixture.root, "manifest.json");
-    writeFileSync(proposal, "PRIVATE_OUTPUT_SENTINEL");
-    writeFileSync(manifest, "[1]");
-    const result = fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+    const result = publishInputs(fixture, "PRIVATE_OUTPUT_SENTINEL", "[1]");
     expect(result.status).toBe(1);
     expect(result.output).not.toContain("PRIVATE_OUTPUT_SENTINEL");
     expect(fixture.calls().filter(({ args }) => args[0] === "issue")).toEqual([]);
@@ -884,12 +905,11 @@ describe("週次の統合案起票", { timeout }, () => {
     { proposalSize: 0, manifestSize: 1_001, input: "根拠一覧" },
   ])("$input が容量上限を超えたときは起票しない", ({ proposalSize, manifestSize, input }) => {
     const fixture = setup([[issue(1, "手順を減らす")]]);
-    const proposal = path.join(fixture.root, "proposal.json");
-    const manifest = path.join(fixture.root, "manifest.json");
-    writeFileSync(proposal, proposalSize > 0 ? " ".repeat(proposalSize) : '{"concerns":[]}');
-    writeFileSync(manifest, manifestSize > 0 ? " ".repeat(manifestSize) : "[1]");
-
-    const result = fixture.weekly("--publish-drafts", proposal, "--draft-manifest", manifest);
+    const result = publishInputs(
+      fixture,
+      proposalSize > 0 ? " ".repeat(proposalSize) : '{"concerns":[]}',
+      manifestSize > 0 ? " ".repeat(manifestSize) : "[1]",
+    );
 
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain(`${input}の容量上限を超えました`);

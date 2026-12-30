@@ -182,7 +182,7 @@ jobs:
             exit 0
           fi
           mkdir -p tmp/closed-loop
-          pnpm exec tsx scripts/closed-loop/weekly --draft-prompt --draft-manifest tmp/closed-loop/sources.json > tmp/closed-loop/feedback.txt
+          pnpm exec tsx scripts/closed-loop/weekly --draft-prompt > tmp/closed-loop/feedback.txt
           if [ -s tmp/closed-loop/feedback.txt ]; then
             delimiter="$(openssl rand -hex 16)"
             {
@@ -277,8 +277,7 @@ jobs:
           mkdir -p tmp/closed-loop
           jq -er '.proposal | strings | select(length > 0)' <<< "$PROPOSAL_JSON" > tmp/closed-loop/proposal.json
           printf '%s\n' "$DRAFT_MANIFEST" > tmp/closed-loop/sources.json
-          pnpm exec tsx scripts/closed-loop/weekly --publish-drafts tmp/closed-loop/proposal.json \
-            --draft-manifest tmp/closed-loop/sources.json >> "$GITHUB_STEP_SUMMARY"
+          pnpm exec tsx scripts/closed-loop/weekly --publish-drafts >> "$GITHUB_STEP_SUMMARY"
 
   notify-failure:
     needs: [remeasure, propose, publish]

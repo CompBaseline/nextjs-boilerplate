@@ -6,6 +6,8 @@
 //   closed-loop-weekly --from A --to B            期間を指定する
 //   closed-loop-weekly --event                    期間を GitHub Actions のイベントから読む
 //   closed-loop-weekly --consolidate              関心へ畳む（issue を作って大元を閉じる）
+//   closed-loop-weekly --draft-prompt             起票候補を選び、モデルへ渡す入力を出す
+//   closed-loop-weekly --publish-drafts           固定パスから提案と根拠一覧を読み、統合案を起票する
 //
 // **再計測はこのループの必須の段である**。省略した時点でループは蓄積器へ退化し、効かなかった改善も環境に残り続ける。
 //
@@ -68,6 +70,9 @@ import { countWorkerObservations } from "../worker-feedback.js";
 import { fetchWorkerObservations, findWorkerSink } from "../worker-issue.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+const DRAFT_DIR = path.join(REPO_ROOT, "tmp", "closed-loop");
+const SOURCES_FILE = path.join(DRAFT_DIR, "sources.json");
+const PROPOSAL_FILE = path.join(DRAFT_DIR, "proposal.json");
 
 /** 関心への分解を求める Claude CLI の引数。 */
 const CONCERN_ARGS: readonly string[] = [
@@ -87,7 +92,7 @@ const GITHUB_TIMEOUT_MS = 15_000;
 /**
  * コマンドラインの引数を読む。
  *
- * @returns 期間の両端と、関心へ畳むかどうか
+ * @returns 集計期間と、明示された統合・起票の操作
  * @throws 知らない引数か、値の無い指定があるとき
  */
 function readOptions() {
@@ -99,8 +104,7 @@ function readOptions() {
         event: { type: "boolean", default: false },
         consolidate: { type: "boolean", default: false },
         "draft-prompt": { type: "boolean", default: false },
-        "draft-manifest": { type: "string" },
-        "publish-drafts": { type: "string" },
+        "publish-drafts": { type: "boolean", default: false },
       },
     }).values;
   } catch {
@@ -572,16 +576,29 @@ function draftSources(slug: string) {
 /**
  * 公開済みの未処理所見から、読み取り専用ジョブのモデル入力を出す。
  * @param slug - origin のリポジトリ
- * @param manifest - その回に提示した根拠番号を保存するファイル
  * @throws 候補を確認できないか、公開フィルターを通らないとき
  */
-function writeProposalPrompt(slug: string, manifest: string): void {
+function writeProposalPrompt(slug: string): void {
   const { known, published } = draftSources(slug);
   const candidates = [...known.values()]
     .map(({ source }) => source)
     .filter(({ number }) => !published.has(number))
     .slice(0, 30);
-  fs.writeFileSync(manifest, JSON.stringify(candidates.map(({ number }) => number)));
+  fs.mkdirSync(DRAFT_DIR, { recursive: true });
+  const fd = fs.openSync(
+    SOURCES_FILE,
+    fs.constants.O_WRONLY |
+      fs.constants.O_CREAT |
+      fs.constants.O_TRUNC |
+      fs.constants.O_NOFOLLOW |
+      fs.constants.O_NONBLOCK,
+    0o600,
+  );
+  try {
+    fs.writeFileSync(fd, JSON.stringify(candidates.map(({ number }) => number)));
+  } finally {
+    fs.closeSync(fd);
+  }
   if (candidates.length === 0) return;
 
   const prompt = buildConcernPrompt(candidates, false);
@@ -600,7 +617,10 @@ function writeProposalPrompt(slug: string, manifest: string): void {
  * @throws 通常のファイルとして読めないか、上限を超えたとき
  */
 function readDraftInput(file: string, limit: number, input: string): string {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  const fd = fs.openSync(
+    file,
+    fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+  );
   try {
     if (!fs.fstatSync(fd).isFile()) throw new Error(`${input}を通常のファイルとして読めません`);
     const buffer = Buffer.alloc(limit + 1);
@@ -619,14 +639,12 @@ function readDraftInput(file: string, limit: number, input: string): string {
 /**
  * 現在の根拠と照合し、同じ案を再利用して新しい案だけを起票する。
  * @param slug - origin のリポジトリ
- * @param file - モデルの構造化出力を持つファイル
- * @param manifest - 提案ジョブがモデル出力と独立に記録した、提示済みの根拠番号
  * @throws 提案一式を起票できると確認できないとき
  */
-function publishDrafts(slug: string, file: string, manifest: string): void {
+function publishDrafts(slug: string): void {
   const { known, published, integrations } = draftSources(slug);
-  const proposalInput = readDraftInput(file, 56_000, "統合案");
-  const manifestInput = readDraftInput(manifest, 1_000, "根拠一覧");
+  const proposalInput = readDraftInput(PROPOSAL_FILE, 56_000, "統合案");
+  const manifestInput = readDraftInput(SOURCES_FILE, 1_000, "根拠一覧");
   let presented: number[];
   let proposal: unknown;
   try {
@@ -694,38 +712,17 @@ function publishDrafts(slug: string, file: string, manifest: string): void {
 }
 
 /**
- * 期間内の所見を集計して報告し、指定があれば関心へ畳む。
- *
- * @throws 送出先を導けないとき、期間の指定が読めないとき
+ * 遡及評価に使う所見と、表示期間内の所見を集める。
+ * @param slug - origin のリポジトリ
+ * @param raw - 取得を完了した所見の履歴
+ * @param period - レポートの集計期間
+ * @returns 全所見、期間中の所見、観測を読めなかった件数
  */
-function main(): void {
-  const options = readOptions();
-  if (options["draft-prompt"] || options["publish-drafts"] !== undefined) {
-    if (
-      options.consolidate ||
-      (options["draft-prompt"] && options["publish-drafts"] !== undefined)
-    ) {
-      throw new Error("統合案の提示・起票・手動統合は個別に指定してください");
-    }
-    const slug = repoSlug();
-    const manifest = options["draft-manifest"];
-    if (manifest === undefined) throw new Error("提案と起票には --draft-manifest が必要です");
-    if (options["draft-prompt"]) writeProposalPrompt(slug, manifest);
-    else if (options["publish-drafts"] !== undefined)
-      publishDrafts(slug, options["publish-drafts"], manifest);
-    return;
-  }
-  const asked = askedPeriod(options);
-  const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
-  const slug = repoSlug();
-  const history = fetchWeeklyHistory(slug, gh);
-  if (!history.complete) {
-    console.log(history.diagnostic);
-    process.exitCode = 1;
-    return;
-  }
-  const raw = history.issues;
-
+function collectFeedback(
+  slug: string,
+  raw: Extract<ReturnType<typeof fetchWeeklyHistory>, { complete: true }>["issues"],
+  period: ReturnType<typeof resolvePeriod>,
+) {
   // 検討課題は期間内に投稿された所見を使う。測り直しには週初より前の着地や再発、
   // 期間末までに閉じて後日届いた窓も要るため、取得した全件を渡す。
   const all: FeedbackIssue[] = [];
@@ -768,17 +765,15 @@ function main(): void {
     }
   }
 
-  for (const line of reportWeekly({
-    period,
-    issues: inPeriod,
-    clusters: clusterIssues(inPeriod),
-    ...reevaluations(all, period.to),
-    waiting: waitDominated(inPeriod),
-    unparsed,
-  })) {
-    console.log(line);
-  }
+  return { all, inPeriod, unparsed };
+}
 
+/**
+ * 専用 Issue の担当窓の計測値を集約して表示する。
+ * @param slug - origin のリポジトリ
+ * @param period - 窓の終了時刻を照合する集計期間
+ */
+function reportWorkerFeedback(slug: string, period: ReturnType<typeof resolvePeriod>): void {
   const sink = findWorkerSink(slug, gh);
   if (sink.kind === "found") {
     try {
@@ -799,6 +794,51 @@ function main(): void {
     console.error(`担当窓: ${reasons[sink.kind]}。集計を保留しました`);
     if (sink.kind !== "missing") process.exitCode = 1;
   }
+}
+
+/**
+ * 期間内の所見を集計して報告し、指定があれば関心へ畳む。
+ *
+ * @throws 送出先を導けないとき、期間の指定が読めないとき
+ */
+function main(): void {
+  const options = readOptions();
+  const draftPrompt = options["draft-prompt"];
+  const publish = options["publish-drafts"];
+  if (draftPrompt || publish) {
+    if (options.consolidate || (draftPrompt && publish)) {
+      throw new Error("統合案の提示・起票・手動統合は個別に指定してください");
+    }
+    const slug = repoSlug();
+    if (draftPrompt) writeProposalPrompt(slug);
+    else publishDrafts(slug);
+    return;
+  }
+  const asked = askedPeriod(options);
+  const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
+  const slug = repoSlug();
+  const history = fetchWeeklyHistory(slug, gh);
+  if (!history.complete) {
+    console.log(history.diagnostic);
+    process.exitCode = 1;
+    return;
+  }
+  const raw = history.issues;
+
+  const { all, inPeriod, unparsed } = collectFeedback(slug, raw, period);
+
+  for (const line of reportWeekly({
+    period,
+    issues: inPeriod,
+    clusters: clusterIssues(inPeriod),
+    ...reevaluations(all, period.to),
+    waiting: waitDominated(inPeriod),
+    unparsed,
+  })) {
+    console.log(line);
+  }
+
+  reportWorkerFeedback(slug, period);
 
   // 畳み込みは明示したときだけ走らせる。既定を読むだけに保つのは、issue を作って閉じる副作用が
   // 既定に入ると、意図しない畳み込みが起きたときに気づく人がいないため。

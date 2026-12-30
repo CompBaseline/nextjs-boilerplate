@@ -462,8 +462,9 @@ EOF
 }
 
 read_bound_source() {
-  [ -n "$1" ] || return 0
-  source="${LOOP_DIR}/marks/$1/${session_client}"
+  bound_window=$1
+  [ -n "$bound_window" ] || return 0
+  source="${LOOP_DIR}/marks/$bound_window/${session_client}"
   [ -f "${source}" ] || return 0
   {
     IFS= read -r bound || return 0
@@ -475,6 +476,8 @@ read_bound_source() {
 
 worker_task() {
   operation=$1
+  target_window=${2:-}
+  pr_number=${3:-}
   select_direct_session "${operation}"
   [ -n "${session_id}" ] || return 1
   umask 077
@@ -502,7 +505,7 @@ worker_task() {
     return 0
   fi
 
-  [ -n "${current}" ] && [ "${current}" = "$2" ] || return 1
+  [ -n "${current}" ] && [ "${current}" = "$target_window" ] || return 1
   if [ "${operation}" = --worker-finish ]; then
     close_window || return 1
     mv "${worker_selector}" "${worker_selector}.finished"
@@ -511,9 +514,9 @@ worker_task() {
 
   ! is_window_closed "${current}" || return 1
   if [ "${operation}" = --worker-pr ]; then
-    case "$3" in
+    case "$pr_number" in
       ''|0*|*[!0-9]*) return 1 ;;
-      *) publish_held "${LOOP_DIR}/marks/${current}/worker-pr" "$3"; return ;;
+      *) publish_held "${LOOP_DIR}/marks/${current}/worker-pr" "$pr_number"; return ;;
     esac
   fi
   note="${LOCK_HELD}/next.${lock_owner}"
