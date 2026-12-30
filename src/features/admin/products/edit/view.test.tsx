@@ -80,7 +80,7 @@ const PRODUCT: Product = {
   stockWarningThreshold: 3,
   status: { id: toProductStatusId("status-1"), name: "在庫あり" },
   category: { id: toProductCategoryId("category-1"), name: "電子機器" },
-  publishedAt: new Date("2026-08-07T09:00:00.000Z"),
+  publishedAt: new Date("2026-08-07T09:00:12.345Z"),
   discontinuedAt: null,
   imagePaths: ["products/saved.png"],
   version: 4,
@@ -178,7 +178,7 @@ describe("AdminProductEditView", () => {
       images: "products/saved.png",
       statusId: "status-1",
       publishedAt: "2026-08-07T18:00",
-      publishedAtInstant: "2026-08-07T09:00:00.000Z",
+      publishedAtInstant: "2026-08-07T09:00:12.345Z",
     });
   });
 

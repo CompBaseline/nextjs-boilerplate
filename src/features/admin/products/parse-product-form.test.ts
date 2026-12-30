@@ -127,6 +127,7 @@ describe("parseProductDraftForm", () => {
   it.each([
     { name: "瞬間が送られてこなければ", publishedAtInstant: "" },
     { name: "瞬間として読めなければ", publishedAtInstant: "いつか" },
+    { name: "瞬間に時差が無ければ", publishedAtInstant: "2026-08-07T00:00:00" },
   ])("$name、公開日時を確定せずに断る", ({ publishedAtInstant }) => {
     const result = parseProductDraftForm(validForm({ publishedAtInstant }));
 
@@ -139,6 +140,25 @@ describe("parseProductDraftForm", () => {
   it("送られた瞬間を、そのまま公開日時にする", () => {
     const result = parseProductDraftForm(
       validForm({ publishedAtInstant: "2026-08-07T00:00:12.345Z" }),
+    );
+
+    expect(result.ok && result.value.publishedAt?.toISOString()).toBe("2026-08-07T00:00:12.345Z");
+  });
+
+  it("描いた値から書き換えた入力なら、添えてある瞬間を使わずに断る", () => {
+    const result = parseProductDraftForm(validForm({ publishedAtRendered: "2026-08-07T08:00" }));
+
+    expect(!result.ok && result.fieldErrors.publishedAt).toEqual([
+      "公開日時を確定できませんでした。入力し直してください。",
+    ]);
+  });
+
+  it("描いた値のままの入力なら、添えてある瞬間を公開日時にする", () => {
+    const result = parseProductDraftForm(
+      validForm({
+        publishedAtInstant: "2026-08-07T00:00:12.345Z",
+        publishedAtRendered: "2026-08-07T09:00",
+      }),
     );
 
     expect(result.ok && result.value.publishedAt?.toISOString()).toBe("2026-08-07T00:00:12.345Z");

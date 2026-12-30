@@ -79,7 +79,8 @@ export type ProductPublishSectionProps = {
  * 複数回要るのは、意図と操作の粒度が合っていません。
  *
  * 公開日時は、入力した人の時間帯で確定させた瞬間を添えて送ります。確定できるのはブラウザだけなので、
- * server の描画には載せません。
+ * server の描画には、保存されている瞬間と、入力欄に描いた値を載せます。ブラウザで描き直す前に送られても、
+ * 読む側は、入力欄が描いたままのときだけ、保存されている瞬間を使えます。
  *
  * @param props - 入力欄の `id` の前置き・選べる状態・入力の状態と操作。
  */
@@ -105,17 +106,23 @@ export function ProductPublishSection({
   const leavePublishedAt = useCallback(() => touch("publishedAt"), [touch]);
 
   const isInBrowser = useIsInBrowser();
+  const savedInstant = savedPublishedAt?.toISOString() ?? "";
   const unpublish = useCallback(() => setValue("publishedAt", ""), [setValue]);
 
   return (
     <div className="grid gap-6">
-      {isInBrowser ? (
+      <input
+        name={PRODUCT_FORM_NAMES.publishedAtInstant}
+        type="hidden"
+        value={isInBrowser ? toPublishedInstant(values.publishedAt, savedInstant) : savedInstant}
+      />
+      {isInBrowser ? null : (
         <input
-          name={PRODUCT_FORM_NAMES.publishedAtInstant}
+          name={PRODUCT_FORM_NAMES.publishedAtRendered}
           type="hidden"
-          value={toPublishedInstant(values.publishedAt, savedPublishedAt?.toISOString() ?? "")}
+          value={values.publishedAt}
         />
-      ) : null}
+      )}
       <AdminSelectField
         controlId={controlIdOf(idPrefix, "statusId")}
         label="状態"

@@ -8,7 +8,8 @@ import type { ProductFormField } from "./form-state";
  * 読む Server Action の両方が引きます。どちらかに書き写すと、綴りを直した側だけが届かなくなり、
  * 「送ったのに空で届く」形の失敗になります。
  *
- * 版と、公開日時を確定させた瞬間は項目ではありませんが、同じ form で運ぶため並べます。
+ * 版と、公開日時を確定させた瞬間、server が描いた公開日時は項目ではありませんが、同じ form で運ぶため
+ * 並べます。
  */
 export const PRODUCT_FORM_NAMES = {
   name: "name",
@@ -22,4 +23,7 @@ export const PRODUCT_FORM_NAMES = {
   images: "images",
   version: "version",
   publishedAtInstant: "publishedAtInstant",
-} as const satisfies Readonly<Record<ProductFormField | "version" | "publishedAtInstant", string>>;
+  publishedAtRendered: "publishedAtRendered",
+} as const satisfies Readonly<
+  Record<ProductFormField | "version" | "publishedAtInstant" | "publishedAtRendered", string>
+>;

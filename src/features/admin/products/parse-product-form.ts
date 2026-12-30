@@ -59,10 +59,19 @@ function readImages(form: FormData): readonly ProductImageDraft[] {
  * 入力欄が運ぶ壁時計の値は、入力した人の時間帯でしか瞬間にできません。画面が瞬間を載せる前に
  * 送られたときは、配備先の時間帯で読むとずれた日時が正しい値として保存されるので、読まずに返します。
  *
+ * server が描いた入力欄の値が届いたときは、画面が確定させる前に送られています。入力欄がその値のまま
+ * なら、添えてある保存済みの瞬間を使います。書き換わっていれば、その瞬間は別の日時を指すので使いません。
+ *
  * @param form - 読み取り元の form
- * @returns 確定させた瞬間。運ばれてこないか、読めなければ undefined
+ * @returns 確定させた瞬間。運ばれてこないか、読めないか、入力欄と食い違えば undefined
  */
 function readPublishedInstant(form: FormData): Date | undefined {
+  const rendered = readText(form, PRODUCT_FORM_NAMES.publishedAtRendered);
+
+  if (rendered !== undefined && rendered !== readText(form, PRODUCT_FORM_NAMES.publishedAt)) {
+    return undefined;
+  }
+
   return instantOf(readText(form, PRODUCT_FORM_NAMES.publishedAtInstant) ?? "") ?? undefined;
 }
 

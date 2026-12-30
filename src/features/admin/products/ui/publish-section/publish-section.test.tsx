@@ -149,16 +149,37 @@ describe("ProductPublishSection", () => {
     expect(sentInstant()).toHaveValue("2026-08-07T00:01:00.000Z");
   });
 
-  it("server の描画には、瞬間を載せない", () => {
-    const markup = renderToStaticMarkup(
-      <Harness>
-        {(form) => (
-          <ProductPublishSection form={form} idPrefix="form" statusOptions={STATUS_OPTIONS} />
-        )}
-      </Harness>,
+  it("server の描画には、保存されている瞬間と、入力欄に描いた値を載せる", () => {
+    const { body } = new DOMParser().parseFromString(
+      renderToStaticMarkup(
+        <Harness publishedAt="2026-08-07T09:00">
+          {(form) => (
+            <ProductPublishSection
+              form={form}
+              idPrefix="form"
+              savedPublishedAt={new Date("2026-08-07T00:00:12.345Z")}
+              statusOptions={STATUS_OPTIONS}
+            />
+          )}
+        </Harness>,
+      ),
+      "text/html",
     );
 
-    expect(markup).not.toContain('name="publishedAtInstant"');
+    expect(
+      [...body.querySelectorAll<HTMLInputElement>('input[type="hidden"]')].map(
+        ({ name, value }) => ({ name, value }),
+      ),
+    ).toEqual([
+      { name: "publishedAtInstant", value: "2026-08-07T00:00:12.345Z" },
+      { name: "publishedAtRendered", value: "2026-08-07T09:00" },
+    ]);
+  });
+
+  it("ブラウザの描画には、server が描いた値を載せない", () => {
+    renderSection();
+
+    expect(document.querySelector('input[name="publishedAtRendered"]')).toBeNull();
   });
 
   it("a11y 自動検査に違反しない", async () => {
