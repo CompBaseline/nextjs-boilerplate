@@ -104,8 +104,7 @@ export async function openHeld(
 
   const submission = await unsealSubmission(seal);
   if (
-    submission === null ||
-    submission.person !== person ||
+    submission?.person !== person ||
     submission.operation !== operation ||
     submission.target !== target
   ) {
@@ -164,8 +163,7 @@ export async function checkHeld({
   const submission = await unsealSubmission(seal);
   if (
     rule === null ||
-    submission === null ||
-    submission.operation !== operation ||
+    submission?.operation !== operation ||
     submission.target !== target ||
     submission.key !== key ||
     submission.person !== (await senderOf(rule))
