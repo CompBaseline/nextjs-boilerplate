@@ -1,34 +1,22 @@
 import Fuse from "fuse.js";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
 import { SearchFieldClient } from "@/components/design-system/form/search-field-client/search-field-client";
 import {
   ToggleGroupNative,
   ToggleGroupNativeItem,
 } from "@/components/design-system/form/toggle-group-native/toggle-group-native";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/design-system/overlay/dialog/dialog";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { useOverlayHistoryListener } from "@/components/design-system/overlay/use-overlay-history-listener";
 
 import type { DocsJson, PortalGroup, PortalItem } from "../docs-json/docs-json";
-import { DocumentContent } from "../document-content/document-content";
+import { createDocumentLinks } from "../document-link/document-link";
+import { DocumentSurface } from "../document-surface/document-surface";
+import { useDocumentTrail } from "../document-trail/use-document-trail";
 import { parseHashRoute, resolveActiveGroupSlug } from "../hash-route/hash-route";
 import { applyLangFilter, type PortalLang } from "../lang-filter/lang-filter";
-import { parseMarkdownDocument } from "../markdown/markdown-document";
 import { PortalCardGrid } from "../portal-card-grid/portal-card-grid";
 import { PortalSidebar } from "../portal-sidebar/portal-sidebar";
-import type { SanitizedDocument } from "../sanitize/sanitized-document";
 import { buildSearchCorpus, type SearchEntry, searchKeys } from "../search/search-corpus";
-
-/** 開いている文書。取得中は本文が未確定なので、題だけ先に確定させる。 */
-type OpenDocument = {
-  name: string;
-  content: SanitizedDocument | null;
-};
 
 export type PortalAppProps = {
   docs: DocsJson;
@@ -45,19 +33,11 @@ export function PortalApp({ docs }: PortalAppProps) {
   const [lang, setLang] = useState<PortalLang>("EN");
   const [query, setQuery] = useState("");
   const [hash, setHash] = useState(() => window.location.hash);
-  const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
+  const trail = useDocumentTrail();
   const searchResultsHeadingId = useId();
 
   const selectEnglish = useCallback(() => setLang("EN"), []);
   const selectJapanese = useCallback(() => setLang("JA"), []);
-  // 文書の取得の世代。開く・閉じるたびに進め、応答が届いた時点で世代が変わっていれば捨てる。
-  // 捨てないと、閉じた面が遅れた応答で開き直り、後から開いた文書が先の応答で上書きされる。
-  const documentRequest = useRef(0);
-  const closeDocument = useCallback(() => {
-    documentRequest.current += 1;
-    setOpenDocument(null);
-  }, []);
-
   // `#` の後ろも画面の区別に使う。通知を受け取り始める前に渡さないと、最初の画面を移動と数える。
   useLayoutEffect(() => {
     overlayHistoryStore.sync(`${window.location.pathname}${hash}`);
@@ -96,28 +76,7 @@ export function PortalApp({ docs }: PortalAppProps) {
     ? fuse.search(query).map((hit) => hit.item)
     : null;
 
-  const onOpenDocument = useCallback((item: PortalItem) => {
-    documentRequest.current += 1;
-    const request = documentRequest.current;
-
-    setOpenDocument({ name: item.name, content: null });
-
-    void fetch(item.path)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Could not fetch the document: ${response.status}`);
-        }
-
-        return response.text();
-      })
-      .then(parseMarkdownDocument)
-      .catch(() => null)
-      .then((content) => {
-        if (request !== documentRequest.current) return;
-
-        setOpenDocument(content === null ? null : { name: item.name, content });
-      });
-  }, []);
+  const links = useMemo(() => createDocumentLinks(docs), [docs]);
 
   return (
     <div className="min-h-dvh">
@@ -168,26 +127,14 @@ export function PortalApp({ docs }: PortalAppProps) {
         <main className="min-w-0 flex-1">
           <PortalMain
             group={activeGroup}
-            onOpenDocument={onOpenDocument}
+            onOpenDocument={trail.open}
             results={results}
             searchResultsHeadingId={searchResultsHeadingId}
           />
         </main>
       </div>
 
-      {/* trigger を持たないため、開くのはカード側からだけ。閉じる要求だけがここへ来る。 */}
-      <Dialog onOpenChange={closeDocument} open={openDocument !== null}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{openDocument?.name ?? ""}</DialogTitle>
-          </DialogHeader>
-          {openDocument?.content ? (
-            <DocumentContent content={openDocument.content} />
-          ) : (
-            <p className="text-muted-foreground">Loading...</p>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DocumentSurface links={links} trail={trail} />
     </div>
   );
 }

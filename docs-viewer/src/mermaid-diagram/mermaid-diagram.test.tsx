@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import mermaid, { type RenderResult } from "mermaid";
 import { StrictMode, useLayoutEffect, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -126,6 +126,26 @@ describe("MermaidDiagram", () => {
       diagram.lastElementChild,
     );
     expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it("図を縮めずに実寸で置き、keyboard で届く領域の中で送る", async () => {
+    draw.mockResolvedValue({
+      svg: '<svg width="100%" style="max-width: 1200px;"><svg style="width: 10px;"></svg></svg>',
+      diagramType: "sequence",
+    });
+
+    render(<MermaidDiagram source={SOURCE} />);
+
+    const area = screen.getByRole("group", { name: "Diagram" });
+
+    await waitFor(() => expect(area).toHaveAttribute("data-state", "rendered"));
+
+    expect(area).toHaveAttribute("tabindex", "0");
+    expect(area).toHaveClass("overflow-x-auto");
+    expect([...area.querySelectorAll<SVGSVGElement>("svg")].map((svg) => svg.style.width)).toEqual([
+      "1200px",
+      "10px",
+    ]);
   });
 
   it("並んだ図に、それぞれ違う id を渡す", async () => {

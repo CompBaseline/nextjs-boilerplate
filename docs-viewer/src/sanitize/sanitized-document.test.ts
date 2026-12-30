@@ -110,6 +110,46 @@ describe("SanitizedDocument", () => {
     expect(tagNamesOf(root)).toEqual(["h1", "h2", "h6"]);
   });
 
+  it("見出しに、錨と、プログラムから focus できる印を付ける", () => {
+    const { root } = SanitizedDocument.from('<a id="Top"></a><h1>題</h1><h2>節</h2><h2>節</h2>');
+
+    expect(
+      collectElements(root)
+        .filter((element) => element.tagName !== "a")
+        .map((element) => element.properties),
+    ).toEqual([
+      { dataAnchors: "題 top", tabIndex: -1 },
+      { dataAnchors: "節", tabIndex: -1 },
+      { dataAnchors: "節-1", tabIndex: -1 },
+    ]);
+  });
+
+  it("本文が書いた id と錨と focus の属性は、どの要素からも通さない", () => {
+    const { root } = SanitizedDocument.from(
+      ["h2", "p", "a"]
+        .map((name) => `<${name} id="${name}" data-anchors="偽" tabindex="0">節</${name}>`)
+        .join(""),
+    );
+
+    expect(collectElements(root).map(({ tagName, properties }) => [tagName, properties])).toEqual([
+      ["h2", { dataAnchors: "節", tabIndex: -1 }],
+      ["p", {}],
+      ["a", {}],
+    ]);
+  });
+
+  it("通さない見出しと文字が在っても、残った見出しに自分の錨を付ける", () => {
+    const { root } = SanitizedDocument.from(
+      "<svg><script><desc><h2>消える</h2></desc></script></svg><h2>残る<script>x</script></h2><h2>外<span><h3>内</h3></span></h2>",
+    );
+
+    expect(
+      collectElements(root)
+        .filter((element) => /^h\d$/.test(element.tagName))
+        .map((element) => element.properties["dataAnchors"]),
+    ).toEqual(["残る", "外内", "内"]);
+  });
+
   it("リポジトリ内を指す相対 link を通す", () => {
     const { root } = SanitizedDocument.from('<a href="./guides/adr.md">ADR</a>');
 

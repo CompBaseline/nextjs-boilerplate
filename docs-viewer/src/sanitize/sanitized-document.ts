@@ -1,8 +1,9 @@
-import type { Nodes, Root } from "hast";
+import type { Element, Nodes, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { sanitize } from "hast-util-sanitize";
 
-import { DOCUMENT_SANITIZE_SCHEMA } from "./document.definition";
+import { collectHeadingAnchors, isHeading } from "../document-anchor/document-anchor";
+import { DOCUMENT_ANCHOR_SCHEMA, DOCUMENT_SANITIZE_SCHEMA } from "./document.definition";
 
 /**
  * hast のノードを root ノードへ揃えます。
@@ -43,6 +44,37 @@ function dropProtocolRelativeUrls(node: Nodes): void {
 }
 
 /**
+ * 見出しを、文書の順に集める。
+ *
+ * @param node - 探す範囲の節
+ * @returns 見出しの要素
+ */
+function headingsIn(node: Nodes): Element[] {
+  const own = isHeading(node) ? [node] : [];
+
+  return "children" in node ? [...own, ...node.children.flatMap(headingsIn)] : own;
+}
+
+/**
+ * 見出しに、錨と、プログラムから focus できる印を付ける。
+ *
+ * @param root - sanitize 済みの木。その場で書き換える
+ * @param anchors - 見出しの順に並べた錨
+ */
+function attachHeadingAnchors(root: Root, anchors: readonly (readonly string[])[]): void {
+  for (const [index, heading] of headingsIn(root).entries()) {
+    heading.properties = {
+      ...heading.properties,
+      dataAnchors: anchors
+        .slice(index, index + 1)
+        .flat()
+        .join(" "),
+      tabIndex: -1,
+    };
+  }
+}
+
+/**
  * sanitize 済みのドキュメント本文を表す Value Object です。
  *
  * @remarks
@@ -66,11 +98,14 @@ export class SanitizedDocument {
    * @returns サニタイズした hast ルートを持つドキュメント本文。
    */
   static from(html: string): SanitizedDocument {
-    const sanitized = toDocumentRoot(
-      sanitize(fromHtml(html, { fragment: true }), DOCUMENT_SANITIZE_SCHEMA),
-    );
+    const parsed = fromHtml(html, { fragment: true });
+    const sanitized = toDocumentRoot(sanitize(parsed, DOCUMENT_SANITIZE_SCHEMA));
 
     dropProtocolRelativeUrls(sanitized);
+    attachHeadingAnchors(
+      sanitized,
+      collectHeadingAnchors(sanitize(parsed, DOCUMENT_ANCHOR_SCHEMA)),
+    );
 
     return new SanitizedDocument(sanitized);
   }
