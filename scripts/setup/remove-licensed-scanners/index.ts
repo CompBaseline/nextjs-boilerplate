@@ -193,12 +193,16 @@ function git(...args: string[]): string {
  * @throws 在るのに読めないとき
  */
 function readRepositoryFile(relativePath: string): string | null {
-  const absolute = path.join(ROOT_DIR, relativePath);
-  const stat = fs.statSync(absolute, { throwIfNoEntry: false });
+  try {
+    return fs.readFileSync(path.join(ROOT_DIR, relativePath), "utf8");
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
 
-  if (stat === undefined) return null;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    if (code === "EISDIR") return "";
 
-  return stat.isDirectory() ? "" : fs.readFileSync(absolute, "utf8");
+    throw error;
+  }
 }
 
 /**
