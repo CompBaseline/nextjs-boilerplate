@@ -86,6 +86,25 @@ describe("useHeldConfirmation", () => {
     expect(result.current.isOpen).toBe(true);
   });
 
+  it("戻ったことは、欄が空になった描画まで伝え、確認を閉じるか、欄が空になった後は伝えない", () => {
+    const { leave, open, result, show } = renderConfirmation();
+    open();
+    leave();
+    show(AWAY, CHECKING);
+    expect(result.current.hasReturned).toBe(false);
+
+    show(RESTORED, { state: REFUSED, refill: null });
+    expect(result.current.hasReturned).toBe(true);
+
+    act(() => result.current.close());
+    expect(result.current.hasReturned).toBe(false);
+
+    open();
+    leave();
+    show(AWAY, CHECKING, RESTORED, { refill: "emptied" }, VISIBLE);
+    expect(result.current.hasReturned).toBe(false);
+  });
+
   it("失敗が残っていなければ、戻っても確認を開かない", () => {
     const { leave, open, result, show } = renderConfirmation();
     open();

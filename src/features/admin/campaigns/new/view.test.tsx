@@ -173,13 +173,13 @@ function holding() {
   };
 }
 
-function screenOf(createAction: CreateCampaignAction) {
+function screenOf(createAction: CreateCampaignAction, seat = SEAT) {
   return (
     <UnsavedChangesGuard>
       <AdminCampaignCreateView
         categoryOptions={CAMPAIGN_CATEGORY_OPTIONS}
         createAction={createAction}
-        seat={SEAT}
+        seat={seat}
       />
     </UnsavedChangesGuard>
   );
@@ -949,6 +949,19 @@ describe("AdminCampaignCreateView", () => {
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
   });
 
+  // ----- 画面を開いた人が替わったとき -----
+  it("画面を開いた人が替わったら、フォームを作り直す", async () => {
+    const { rerender } = renderView();
+    await userEvent.type(codeField(), "WELCOME");
+    const before = codeField();
+
+    rerender(screenOf(sending(), { person: "next-person", heldKey: "next-key" }));
+
+    expect(codeField()).not.toBe(before);
+    expect(codeField()).toHaveValue("");
+    expect(guard.when).toBe(false);
+  });
+
   // ----- 確認を開いたまま離れて戻ったとき -----
   it("結果が分からないまま戻ると、内容を戻してから確認を開き、理由を出して、押すまで送らない", async () => {
     const { action, answer } = holding();
@@ -973,6 +986,23 @@ describe("AdminCampaignCreateView", () => {
     await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
 
     expect([...sent(action, 1).entries()]).toEqual([...sent(action, 0).entries()]);
+  });
+
+  it("答えが届く前に戻り、その後に定義できたら、一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    leave();
+    comeBack();
+    await screen.findByRole("alertdialog");
+    expect(router.replace).not.toHaveBeenCalled();
+    await answer(SAVED);
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("断られたと出た直後に離れても、戻ると確認を開いて理由を出す", async () => {

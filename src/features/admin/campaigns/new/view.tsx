@@ -71,8 +71,8 @@ export type AdminCampaignCreateViewProps = {
  *
  * @remarks
  * **送信の状態・冪等キー・打っている値は、この内側のフォームだけが持ちます。** 確認の面は送るときに
- * その値を載せ直し、弾かれたときは結果がそこへ返ります。定義した後にこの画面へ戻ると、フォームを
- * 作り直し、空の欄から始めます。
+ * その値を載せ直し、弾かれたときは結果がそこへ返ります。定義した後にこの画面へ戻るか、画面を開いた人が
+ * 替わると、フォームを作り直し、空の欄から始めます。
  *
  * **冪等キーと控えは {@link useHeldSubmission} が持ちます。** 結果が定まらない失敗の後は欄を止め、同じ
  * 内容の再送だけを受け付けます。別の内容を同じキーで送ると、接続先が拒むためです。その再送への
@@ -86,7 +86,7 @@ export type AdminCampaignCreateViewProps = {
 export function AdminCampaignCreateView(props: AdminCampaignCreateViewProps) {
   const restarts = useScreenRestarts(ADMIN_CAMPAIGN_NEW_PATH);
 
-  return <CampaignForm key={restarts} {...props} />;
+  return <CampaignForm key={`${restarts}:${props.seat.person}`} {...props} />;
 }
 
 /**

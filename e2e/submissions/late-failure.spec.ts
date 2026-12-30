@@ -243,6 +243,7 @@ test("キャンペーンの定義: 送信中に離れた後に届いた失敗も
 
   const { completed, sent } = await backend.report();
   expect(completed).toHaveLength(1);
+  expect(sent).toHaveLength(before.sent.length + 1);
   expect(new Set(sent.map((submission) => JSON.stringify(submission))).size).toBe(1);
 });
 

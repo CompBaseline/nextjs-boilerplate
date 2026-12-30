@@ -29,7 +29,7 @@ export type HeldConfirmation = Pick<
   SubmissionConfirmation,
   "isOpen" | "isResultDismissed" | "dismissResult" | "open" | "close" | "markSent"
 > & {
-  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えた描画か。 */
+  /** 確認を開いたまま離れた画面へ戻り、前の送信を確かめ終えたか。次に確認を開くか閉じるまで真のまま。 */
   readonly hasReturned: boolean;
 };
 
@@ -48,15 +48,17 @@ export function useHeldConfirmation({
   result,
   refill,
 }: HeldConfirmationOptions): HeldConfirmation {
-  const [place, setPlace] = useState<"here" | "leaving" | "away">("here");
+  const [place, setPlace] = useState<"here" | "leaving" | "away" | "back">("here");
   const isUnsure = held.isChecking || held.isUnverifiable;
   const isEmptied = refill === "emptied";
-  const hasReturned = place === "away" && !held.isAway && !isUnsure;
+  const isReturning = place === "away" && !held.isAway && !isUnsure;
 
   if (place === "leaving" && held.isAway) {
     setPlace("away");
-  } else if (place !== "here" && !held.isAway && (hasReturned || isEmptied)) {
+  } else if (place !== "here" && !held.isAway && isEmptied) {
     setPlace("here");
+  } else if (isReturning) {
+    setPlace("back");
   }
 
   const onRestored = refill === "restored" ? "never" : "arrival";
@@ -65,7 +67,7 @@ export function useHeldConfirmation({
     result,
     closes: closesConfirmation,
     isBlocked: isUnsure || isEmptied,
-    opensOnFailure: hasReturned ? "now" : onRestored,
+    opensOnFailure: isReturning ? "now" : onRestored,
     keepsFailure: true,
   });
 
@@ -80,7 +82,7 @@ export function useHeldConfirmation({
 
   return {
     ...confirmation,
-    hasReturned,
+    hasReturned: isReturning || place === "back",
     open: useCallback(() => {
       setPlace("here");
       open();
