@@ -37,7 +37,7 @@ While open it holds one history entry, and **the back action closes only itself*
 
 It does not own the text it displays, fetching, saving, business decisions, or the choice of whether to put the open state in the URL. `side` decides only which screen edge it appears from; the feature owns the decision to switch between a sheet and a permanent display depending on viewport width.
 
-`SheetContent` lays out its content in a vertical flex, and `mt-auto` on `SheetFooter` pushes the footer to the bottom edge when there is spare room. It does not handle scrolling when the content exceeds the sheet's height; when needed, the caller sets overflow through `className`.
+`SheetContent` lays out its content in a vertical flex, and `mt-auto` on `SheetFooter` pushes the footer to the bottom edge when there is spare room. The sheet never grows past the screen. To keep the heading and the footer in place, the caller makes the area between them scroll; when too little height is left for it, the whole sheet scrolls.
 
 `SheetFooter` only handles placement and does not render a close control of its own. The caller places the close control by composing `SheetClose` onto a `Button`.
 
