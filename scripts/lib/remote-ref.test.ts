@@ -14,7 +14,10 @@ describe("remoteRefSha", () => {
     expect(remoteRefSha(output, "refs/heads/production")).toBe("bbb");
   });
 
-  // ----- 異常系 -----
+  it("最後の改行を落とした出力からも、タグの SHA を返す", () => {
+    expect(remoteRefSha("aaa\trefs/tags/v1.2.3", "refs/tags/v1.2.3")).toBe("aaa");
+  });
+
   it("末尾だけが同じ ref しか無ければ null を返す", () => {
     expect(
       remoteRefSha("aaa\trefs/heads/feature/refs/heads/production\n", "refs/heads/production"),

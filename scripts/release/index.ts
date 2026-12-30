@@ -28,6 +28,7 @@ import {
   type ReleaseStep,
 } from "./steps.js";
 import {
+  isSentTag,
   leftoverTagSteps,
   missingNotesSteps,
   NO_RELEASE_TAG_STEPS,
@@ -189,7 +190,7 @@ function isTagSent(version: string): boolean {
   const ref = `refs/tags/${version}`;
 
   try {
-    return remoteSha(ref) === capture("git", ["rev-parse", "--verify", ref]).trim();
+    return isSentTag(remoteSha(ref), capture("git", ["rev-parse", "--verify", ref]).trim());
   } catch {
     return false;
   }

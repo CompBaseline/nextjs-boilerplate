@@ -74,6 +74,20 @@ export function leftoverTagSteps(version: string): readonly ReleaseStep[] {
 }
 
 /**
+ * 手元で打ったタグが、そのまま origin に在るかを決める。
+ *
+ * @remarks
+ * 名前だけでは決めません。別の人が同じ版を先に送っていれば、名前は在っても中身が違います。
+ *
+ * @param remote - origin のタグの SHA。無ければ null
+ * @param local - 手元のタグの SHA
+ * @returns 同じタグなら true
+ */
+export function isSentTag(remote: string | null, local: string): boolean {
+  return remote === local;
+}
+
+/**
  * リリースノートが無いときに出す行。
  *
  * @param version - これから打つ版
@@ -96,10 +110,10 @@ export function missingNotesSteps(version: string): readonly ReleaseStep[] {
  * すべて消えます。
  *
  * `--no-follow-tags` が無いと、`push.followTags` を設定した手元では、残っていた別の版のタグも一緒に
- * 送られます。`--repo` が無いと、`gh` は既定に設定したリポジトリへ Release を作り、タグを送った先と
- * 食い違い得ます。
+ * 送られます。送り先の名前を省くと、`remote.origin.push` の設定が別の名前へ替え得ます。`--repo` を
+ * ホストから書かないと、`gh` は手元の設定が指す別の所へ Release を作り得ます。
  *
- * @param input - 打つ版、打つ先のコミット、そのコミットが持つリリースノートの中身、送る先のリポジトリ
+ * @param input - 打つ版、打つ先のコミット、そのコミットが持つリリースノートの中身、送る先の `owner/repo`
  * @returns タグを打つ手順、送る手順、Release を作る手順、途中で落ちたときに出す行
  */
 export function planReleaseTag(input: {
@@ -114,7 +128,7 @@ export function planReleaseTag(input: {
     "create",
     next,
     "--repo",
-    repository,
+    `github.com/${repository}`,
     "--verify-tag",
     "--title",
     next,
@@ -127,15 +141,19 @@ export function planReleaseTag(input: {
 
   return {
     tag: [runStep("git", ["tag", "-a", next, "--cleanup=verbatim", "-F", "-", commit], notes)],
-    push: [runStep("git", ["push", "--no-follow-tags", "origin", `refs/tags/${next}`])],
+    push: [
+      runStep("git", ["push", "--no-follow-tags", "origin", `refs/tags/${next}:refs/tags/${next}`]),
+    ],
     pushFailure: [
-      logStep(`❌ タグ ${next} を送れたことを確かめられません。次で確かめてください。`),
+      logStep(`❌ タグ ${next} を送れたことを確かめられません。次の 2 つを比べてください。`),
       logStep(`   git ls-remote origin refs/tags/${next}`),
+      logStep(`   git rev-parse refs/tags/${next}`),
       logStep(
-        `何も出なければ、送れていません。git tag -d ${next} で消してから、やり直してください。`,
+        `origin に無ければ、送れていません。git tag -d ${next} で消してから、やり直してください。`,
       ),
-      logStep("出れば、送れています。やり直さず、残りの 1 手を打ってください。"),
+      logStep("同じ値なら、送れています。やり直さず、残りの 1 手を打ってください。"),
       remainder,
+      logStep("違う値なら、別の人が同じ版を送っています。何も打たず、その人に確かめてください。"),
     ],
     publish: [
       runStep("gh", create, notes),
