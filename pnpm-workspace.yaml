@@ -10,7 +10,13 @@ minimumReleaseAge: 10080
 # 緊急のセキュリティ修正は、影響を受ける特定バージョンだけを一時的に例外化する。(パッケージ名だけの例外は禁止)
 # 項目は `name@version` で書き、直上のコメントに理由と、窓が明ける日（YYYY-MM-DD）を添える。
 # 週次の棚卸し（make suppression-expiry）が宣言単位で読み、どちらか欠けていれば落ちる。
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude:
+  # GHSA-p9q2-3w37-w9wr (medium) の修正版。lint と開発用 CLI で走り、配信物には入らない。
+  # /supply-chain-triage は 1/12 LOW。窓が明ける 2027-01-02 に外す。
+  - "minimatch@11.0.25"
+  # minimatch 11.0.25 が ^1.1.13 で引く。/supply-chain-triage は 1/12 LOW。
+  # 窓が明ける 2027-01-02 に外す。
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
 # 冷却期間を満たす版がなければ解決を失敗させる。
 minimumReleaseAgeStrict: true
 # 公開日時を返さないレジストリの依存は解決を失敗させる。
@@ -69,14 +75,17 @@ overrides:
   # typedoc (orval 経由) の推移的依存。API 型の生成時にしか走らない。
   # GHSA-g3hv-75wg-m249 / GHSA-c859-jr93-m5j4 (moderate): 11.0.8 で塞ぐ。
   # GHSA-3924-r96c-gp9w (low): 11.0.10 で塞ぐ。
+  # GHSA-p9q2-3w37-w9wr (medium): 11.0.25 で塞ぐ。
   # 上流の宣言 ^10.2.5 の範囲外。API 型の生成と lint で組み合わせを検証する。
-  # typedoc が 11.0.10 以上を要求したら撤去する。
-  "minimatch@>=10 <11": ">=11.0.10 <12"
+  # typedoc が 11.0.25 以上を要求したら撤去する。
+  "minimatch@>=10 <11": ">=11.0.25 <12"
   # eslint / typescript-eslint / glob (Storybook と Lighthouse 経由) の推移的依存。
   # GHSA-3924-r96c-gp9w (low): __proto__ を含む options が共有キャッシュの照合結果を変える。
   # 11.0.10 で塞ぐ。
-  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.10 以上を要求したら撤去する。
-  "minimatch@>=11 <11.0.10": ">=11.0.10 <12"
+  # GHSA-p9q2-3w37-w9wr (medium): 展開した行をまとめる計算が入力長に対して二次を超えて伸びる。
+  # 11.0.25 で塞ぐ。
+  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.25 以上を要求したら撤去する。
+  "minimatch@>=11 <11.0.25": ">=11.0.25 <12"
   # cosmiconfig (commitlint が引く) の推移的依存。
   # GHSA-pmgw-qhcx-hj4c (high): !!omap の解決が入力長に対して二次で伸びる。
   # cosmiconfig の宣言は ^4.1.0 で 4.3.1 はその内側。cosmiconfig が 4.3.1 以上を要求したら撤去する。
