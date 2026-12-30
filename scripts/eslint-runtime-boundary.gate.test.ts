@@ -14,6 +14,14 @@ import { beforeAll, describe, expect, it } from "vitest";
  * だから実物の設定を通して lint する。セレクタを狭めても、除外を広げても、ここが落ちる。
  */
 
+/** `src/` のどこでも締め出すものと、それを 1 つだけ含むソース。 */
+const COMMON_RESTRICTIONS = [
+  ["`process` の直読み", "export const a = process.cwd();\n"],
+  ["組み込みモジュールの動的な読み込み", 'export const a = import("node:fs");\n'],
+  ["購読の組み立て", 'export const a = new WebSocket("wss://x");\n'],
+  ["手書きの金額", "export const a = `$${1}`;\n"],
+] as const;
+
 const REPOSITORY_ROOT = new URL("..", import.meta.url).pathname;
 
 let eslint: ESLint;
@@ -22,11 +30,21 @@ beforeAll(() => {
   eslint = new ESLint({ cwd: REPOSITORY_ROOT });
 });
 
-/** 1 ファイルぶんを設定どおりに検査し、出た message の rule 名を返す。 */
+/**
+ * 1 ファイルぶんを設定どおりに検査し、出た message の rule 名を返す。
+ *
+ * @throws {Error} 構文の誤りや対象外で、規則を当てられなかったとき
+ */
 async function rulesFiredOn(filePath: string, source: string): Promise<string[]> {
   const [result] = await eslint.lintText(source, { filePath });
 
-  return (result?.messages ?? []).map((message) => message.ruleId ?? "");
+  if (result === undefined) throw new Error(`検査の結果がありません: ${filePath}`);
+
+  return result.messages.map(({ ruleId, message }) => {
+    if (ruleId === null) throw new Error(`規則を当てられません: ${filePath}: ${message}`);
+
+    return ruleId;
+  });
 }
 
 // 実物の設定を読み込むため、既定の 5 秒では足りない。
@@ -86,7 +104,7 @@ describe("実行場所の境界の規則", () => {
     TIMEOUT_MS,
   );
 
-  it.each(["./path", "@/model/url", "fs-extra", "events-kit"])(
+  it.each(["./path", "@/model/url", "fs-extra", "fs/adapter", "FS", "test"])(
     "組み込みモジュールと名前が似ただけのモジュールは通す: %s",
     async (specifier) => {
       const fired = await rulesFiredOn(
@@ -153,39 +171,29 @@ describe("実行場所の境界の規則", () => {
     TIMEOUT_MS,
   );
 
-  it.each([
+  describe.each([
     "src/features/probe/probe.ts",
     "src/app/probe/layout.tsx",
     "src/app/probe/page.tsx",
     "src/app/probe/template.tsx",
     "src/app/probe/default.tsx",
     "src/errors/probe.ts",
-  ])(
-    "`process`・購読の組み立て・手書きの金額を、どの置き場でも止める: %s",
-    async (filePath) => {
-      const fired = await rulesFiredOn(
-        filePath,
-        'export const a = [process.cwd(), new WebSocket("wss://x"), `$${1}`];\n',
-      );
+  ])("%s", (filePath) => {
+    it.each(COMMON_RESTRICTIONS)(
+      "%sを止める",
+      async (_name, source) => {
+        expect(await rulesFiredOn(filePath, source)).toEqual(["no-restricted-syntax"]);
+      },
+      TIMEOUT_MS,
+    );
+  });
 
-      expect(fired).toEqual([
-        "no-restricted-syntax",
-        "no-restricted-syntax",
-        "no-restricted-syntax",
-      ]);
-    },
-    TIMEOUT_MS,
-  );
+  it.each(COMMON_RESTRICTIONS)(
+    "購読 adapter では、購読の組み立てだけを通す: %s",
+    async (name, source) => {
+      const fired = await rulesFiredOn("src/adapters/client/stream/probe.ts", source);
 
-  it(
-    "購読 adapter では、購読の組み立てだけを通す",
-    async () => {
-      const fired = await rulesFiredOn(
-        "src/adapters/client/stream/probe.ts",
-        'export const a = [process.cwd(), new WebSocket("wss://x"), `$${1}`];\n',
-      );
-
-      expect(fired).toEqual(["no-restricted-syntax", "no-restricted-syntax"]);
+      expect(fired).toEqual(name === "購読の組み立て" ? [] : ["no-restricted-syntax"]);
     },
     TIMEOUT_MS,
   );
@@ -200,7 +208,7 @@ describe("実行場所の境界の規則", () => {
     TIMEOUT_MS,
   );
 
-  it.each(["fs", "fs/promises", "crypto", "node:path"])(
+  it.each(["fs", "fs/promises", "path/posix", "node:path", "node:fs/promises", "node:test"])(
     "組み込みモジュールの import を、`node:` の有無によらず止める: %s",
     async (specifier) => {
       const fired = await rulesFiredOn(
@@ -213,7 +221,13 @@ describe("実行場所の境界の規則", () => {
     TIMEOUT_MS,
   );
 
-  it.each(['import("fs/promises")', 'import("node:fs")', 'require("fs")', 'require("node:fs")'])(
+  it.each([
+    'import("fs/promises")',
+    'import("node:test")',
+    "import(`node:fs`)",
+    'require("fs")',
+    "require(`fs/promises`)",
+  ])(
     "組み込みモジュールの動的な読み込みを止める: %s",
     async (load) => {
       const fired = await rulesFiredOn(

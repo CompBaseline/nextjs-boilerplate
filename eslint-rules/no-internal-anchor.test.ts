@@ -29,6 +29,7 @@ describe("noInternalAnchor", () => {
         ["const a = <a href={`${", "origin}/resources`}>ラベル</a>;"].join(""),
         ["const a = <a href={`//example.com/${", "id}`}>ラベル</a>;"].join(""),
         "const a = <a href={1}>ラベル</a>;",
+        "const a = <a href={() => '/resources'}>ラベル</a>;",
       ],
       invalid: [],
     });
@@ -49,6 +50,10 @@ describe("noInternalAnchor", () => {
         },
         {
           code: "const a = <a href={'/resources'}>ラベル</a>;",
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+        {
+          code: "const a = <a download href='/resources.csv'>ラベル</a>;",
           errors: [{ messageId: "noInternalAnchor" }],
         },
       ],

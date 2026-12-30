@@ -8,11 +8,42 @@ import type { Rule } from "eslint";
  * 文字列リテラルだけを見る。式で組んだ class は見送る（`no-raw-font-weight` と同じ線引き）。
  */
 
-/** 重なりの段を値で指定する綴り。`z-auto` は値を持たないので当たらない。 */
-const STACKING_UTILITY = /(?<![\w-])-?z-(?:\d+(?![\w-])|\[[^\]]*\]|\([^)]*\))|\[z-index:[^\]]*\]/g;
+/** 重なりの段を値で指定する utility。`z-auto` は値を持たないので当たらない。 */
+const STACKING_UTILITY = /^(?:-?z-(?:\d+|\[.*\]|\(.*\))|\[z-index:.*\])$/;
 
 /** 使ってよい段。帯ごとの意味は `docs/adr/0026-styling-system.md` が持つ。 */
 const STEPS: ReadonlySet<string> = new Set(["0", "10", "20", "30", "40", "50"]);
+
+/**
+ * class 1 つから、変種の接頭辞と `!` を除いた utility を取り出す。
+ *
+ * @param className - 空白で区切った class 1 つ
+ * @returns utility。括弧の中の `:` は接頭辞の区切りとして扱わない
+ */
+function utilityOf(className: string): string {
+  let depth = 0;
+  let start = 0;
+
+  for (let index = 0; index < className.length; index += 1) {
+    const character = className.charAt(index);
+
+    if ("[(".includes(character)) depth += 1;
+    if ("])".includes(character)) depth -= 1;
+    if (character === ":" && depth === 0) start = index + 1;
+  }
+
+  return className.slice(start).replace(/^!/, "").replace(/!$/, "");
+}
+
+/**
+ * 決まった段の外の重なりの段か。
+ *
+ * @param utility - 接頭辞を除いた utility
+ * @returns 重なりの段を値で指定し、その値が段に無ければ true。段の負の値は段として扱う
+ */
+function isOutsideSteps(utility: string): boolean {
+  return STACKING_UTILITY.test(utility) && !STEPS.has(utility.replace(/^-?z-/, ""));
+}
 
 const noArbitraryZIndex: Rule.RuleModule = {
   meta: {
@@ -38,9 +69,7 @@ const noArbitraryZIndex: Rule.RuleModule = {
         return;
       }
 
-      const utility = value
-        .match(STACKING_UTILITY)
-        ?.find((found) => !STEPS.has(found.replace(/^-?z-/, "")));
+      const utility = value.split(/\s+/).map(utilityOf).find(isOutsideSteps);
 
       if (utility !== undefined) {
         context.report({ node, messageId: "noArbitraryZIndex", data: { utility } });
@@ -52,7 +81,7 @@ const noArbitraryZIndex: Rule.RuleModule = {
         check(node, node.value);
       },
       TemplateElement(node) {
-        check(node as unknown as Rule.Node, node.value.cooked);
+        check(node, node.value.cooked);
       },
     };
   },

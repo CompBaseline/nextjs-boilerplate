@@ -6,25 +6,23 @@ import type { Rule } from "eslint";
  * 生の `<a>` で、`/` から始まる綴りを `href` に指定した箇所を報告する。`//` 始まりは外部なので通す。
  */
 
-/** `href` の値として読む節。式の入れ物と、綴りを持つ 2 種のリテラルだけを使う。 */
-type HrefValue = {
+/** `href` に書いた節のうち、綴りを読むのに使う分。 */
+type WrittenHref = {
   readonly type: string;
   readonly value?: unknown;
-  readonly expression?: HrefValue;
   readonly quasis?: readonly { readonly value: { readonly cooked?: string | null } }[];
 };
 
 /**
- * `href` の先頭の、静的に確定する綴りを返す。
+ * `href` に書いた節が、内部リンクの綴りで始まるかを返す。
  *
- * @param value - `href` に渡した値の節。値を持たない属性なら null
- * @returns 文字列ならその全部、テンプレートリテラルなら最初の式までの部分。確定しなければ undefined
+ * @param written - `href` に書いた節。値を持たない属性なら null
+ * @returns 文字列か、テンプレートリテラルの最初の式までの部分が、`//` でない `/` で始まるなら true
  */
-function leadingSpelling(value: HrefValue | null | undefined): unknown {
-  if (value?.type === "JSXExpressionContainer") return leadingSpelling(value.expression);
-  if (value?.type === "TemplateLiteral") return value.quasis?.[0]?.value.cooked;
+function startsInternal(written: WrittenHref | null | undefined): boolean {
+  const spelling = written?.type === "Literal" ? written.value : written?.quasis?.[0]?.value.cooked;
 
-  return value?.type === "Literal" ? value.value : undefined;
+  return typeof spelling === "string" && /^\/(?!\/)/.test(spelling);
 }
 
 const noInternalAnchor: Rule.RuleModule = {
@@ -54,9 +52,12 @@ const noInternalAnchor: Rule.RuleModule = {
             continue;
           }
 
-          const spelling = leadingSpelling(attribute.value);
+          const written =
+            attribute.value?.type === "JSXExpressionContainer"
+              ? attribute.value.expression
+              : attribute.value;
 
-          if (typeof spelling === "string" && /^\/(?!\/)/.test(spelling)) {
+          if (startsInternal(written)) {
             context.report({ node, messageId: "noInternalAnchor" });
           }
 

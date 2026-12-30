@@ -31,14 +31,13 @@ import noRawFontWeight from "./eslint-rules/no-raw-font-weight";
 import noRequestUrlBase from "./eslint-rules/no-request-url-base";
 import noUserScopedInCachedModule from "./eslint-rules/no-user-scoped-in-cached-module";
 
-const NODE_BUILTIN_ROOTS = builtinModules.filter((name) => !/[:/]/.test(name));
-
 /**
  * Node の組み込みモジュールを指す綴り。`node:` の有無を問わない。
  *
- * `/` を直に書かないのは、esquery の正規表現がそこで終わるため。
+ * 接頭辞の無い綴りは実在する名前との完全一致で見る。`fs/adapter` は組み込みではない。
+ * `/` を `\x2F` と書くのは、esquery の正規表現がそこで終わるため。
  */
-const NODE_BUILTIN_SPECIFIER = String.raw`^(?:node:|(?:${NODE_BUILTIN_ROOTS.join("|")})(?![\w.-]))`;
+const NODE_BUILTIN_SPECIFIER = `^(?:node:.+|${builtinModules.join("|").replaceAll("/", String.raw`\x2F`)})$`;
 
 const NODE_BUILTIN_MESSAGE =
   "Node の組み込みモジュールは client の束へ載った時点で壊れます。server 側へ寄せるか、config カーネルを通してください。";
@@ -48,11 +47,25 @@ const NODE_BUILTIN_MESSAGE =
  *
  * `group` は途中の区間にも当たり、`@/x/path` のような自前のモジュールまで落とすので使わない。
  */
-const nodeBuiltinImports = { regex: NODE_BUILTIN_SPECIFIER, message: NODE_BUILTIN_MESSAGE };
+const nodeBuiltinImports = {
+  regex: NODE_BUILTIN_SPECIFIER,
+  caseSensitive: true,
+  message: NODE_BUILTIN_MESSAGE,
+};
+
+/**
+ * 組み込みモジュールを指すリテラルを選ぶ条件を組む。式を含まないテンプレートリテラルも見る。
+ *
+ * @param attribute - リテラルが入る属性の、節からの位置
+ * @returns 節の選択子に続ける条件
+ */
+function nodeBuiltinAt(attribute: string): string {
+  return `:matches([${attribute}.value=/${NODE_BUILTIN_SPECIFIER}/], [${attribute}.expressions.length=0][${attribute}.quasis.0.value.cooked=/${NODE_BUILTIN_SPECIFIER}/])`;
+}
 
 /** `no-restricted-imports` が見ない、動的な `import()` と `require()` での読み込みを落とす選択子。 */
 const NODE_BUILTIN_LOAD_SELECTOR = {
-  selector: `ImportExpression[source.value=/${NODE_BUILTIN_SPECIFIER}/], CallExpression[callee.name="require"][arguments.0.value=/${NODE_BUILTIN_SPECIFIER}/]`,
+  selector: `ImportExpression${nodeBuiltinAt("source")}, CallExpression[callee.name="require"]${nodeBuiltinAt("arguments.0")}`,
   message: NODE_BUILTIN_MESSAGE,
 };
 
