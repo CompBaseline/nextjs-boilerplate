@@ -208,6 +208,13 @@ export function createDocumentLinks({
     return [path, ...readmesOf(path, source)].map((key) => items.get(key)).find(Boolean);
   }
 
+  /**
+   * リンクの行き先を決める。文書を画面の中で開けるときは、GitHub の URL も一緒に返す。
+   *
+   * @param source - リンクが書かれた文書のパス
+   * @param href - 文書に書かれたままの行き先
+   * @returns 行き先。決まらなければ `unavailable`
+   */
   function linkOf(source: string | undefined, href: string): DocumentLink {
     if (WEB_PAGE.test(href)) {
       return { kind: "page", href };
@@ -246,6 +253,13 @@ export function createDocumentLinks({
     return upstream === null ? { kind: "unavailable" } : { kind: "page", href: upstream };
   }
 
+  /**
+   * 画像を読み込む場所を決める。サイトに置いた画像は、サイトの中から読む。
+   *
+   * @param source - 画像が書かれた文書のパス
+   * @param src - 文書に書かれたままの場所
+   * @returns 読み込む場所。決まらなければ `null`
+   */
   function imageOf(source: string | undefined, src: string): string | null {
     if (WEB_PAGE.test(src)) {
       return src;

@@ -363,7 +363,7 @@ function addDiscoveredItems(
  *
  * @param left - 比べる項目
  * @param right - 比べる相手
- * @returns `left` が先なら負、後なら正
+ * @returns `left` が先なら負、後なら正、言語も名前も同じなら 0
  */
 function compareItems(left: DocItem, right: DocItem): number {
   return LANG_ORDER[left.lang] === LANG_ORDER[right.lang]
@@ -393,11 +393,11 @@ function splitIntoSubgroups(
   const placed = new Set<string>();
 
   /**
-   * guide id が指す項目を引く。
+   * guide id が指す項目を、置き終えたものとして引く。無ければ警告を残す。
    *
    * @param title - 指定が書かれた subgroup の題
    * @param guideId - 引く guide id
-   * @returns 英語と日本語の項目。存在しなければ空
+   * @returns 同じ guide id を持つすべての項目。存在しなければ空
    */
   function take(title: string, guideId: string): WorkingItem[] {
     const matched = byGuideId.get(guideId);
@@ -504,7 +504,7 @@ function placeInGroups(
   placed: Set<string>,
 ): { title: string; sections: WorkingSection[] }[] {
   /**
-   * group に書かれた section を引く。
+   * group に書かれた section を、置き終えたものとして引く。引けなければ警告を残す。
    *
    * @param title - 指定が書かれた group の題
    * @param id - 引く section id
