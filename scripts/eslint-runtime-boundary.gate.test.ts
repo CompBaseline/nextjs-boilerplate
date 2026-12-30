@@ -73,6 +73,33 @@ describe("実行場所の境界の規則", () => {
     TIMEOUT_MS,
   );
 
+  it(
+    "購読 adapter のテストは対象外",
+    async () => {
+      const fired = await rulesFiredOn(
+        "src/adapters/client/stream/probe.test.ts",
+        'export const a = [process.cwd(), new WebSocket("wss://x"), `$${1}`];\n',
+      );
+
+      expect(fired).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each(["./path", "@/model/url", "fs-extra", "events-kit"])(
+    "組み込みモジュールと名前が似ただけのモジュールは通す: %s",
+    async (specifier) => {
+      const fired = await rulesFiredOn(
+        "src/features/probe/probe.ts",
+        `import * as a from "${specifier}";\n\nexport const b = [a, import("${specifier}")];\n`,
+      );
+
+      expect(fired).not.toContain("no-restricted-imports");
+      expect(fired).not.toContain("no-restricted-syntax");
+    },
+    TIMEOUT_MS,
+  );
+
   // ----- 異常系 -----
   it(
     "config カーネルの外からの `process` の直読みを止める",
@@ -119,6 +146,79 @@ describe("実行場所の境界の規則", () => {
       const fired = await rulesFiredOn(
         "src/app/probe/page.tsx",
         '"use client";\n\nexport default function P() {\n  return null;\n}\n',
+      );
+
+      expect(fired).toEqual(["no-restricted-syntax"]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    "src/features/probe/probe.ts",
+    "src/app/probe/layout.tsx",
+    "src/app/probe/page.tsx",
+    "src/app/probe/template.tsx",
+    "src/app/probe/default.tsx",
+    "src/errors/probe.ts",
+  ])(
+    "`process`・購読の組み立て・手書きの金額を、どの置き場でも止める: %s",
+    async (filePath) => {
+      const fired = await rulesFiredOn(
+        filePath,
+        'export const a = [process.cwd(), new WebSocket("wss://x"), `$${1}`];\n',
+      );
+
+      expect(fired).toEqual([
+        "no-restricted-syntax",
+        "no-restricted-syntax",
+        "no-restricted-syntax",
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "購読 adapter では、購読の組み立てだけを通す",
+    async () => {
+      const fired = await rulesFiredOn(
+        "src/adapters/client/stream/probe.ts",
+        'export const a = [process.cwd(), new WebSocket("wss://x"), `$${1}`];\n',
+      );
+
+      expect(fired).toEqual(["no-restricted-syntax", "no-restricted-syntax"]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "errors カーネルへ transport 語彙を持ち込むことを止める",
+    async () => {
+      const fired = await rulesFiredOn("src/errors/probe.ts", "export const status = 1;\n");
+
+      expect(fired).toEqual(["no-restricted-syntax"]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each(["fs", "fs/promises", "crypto", "node:path"])(
+    "組み込みモジュールの import を、`node:` の有無によらず止める: %s",
+    async (specifier) => {
+      const fired = await rulesFiredOn(
+        "src/features/probe/probe.ts",
+        `import * as a from "${specifier}";\n\nexport const b = a;\n`,
+      );
+
+      expect(fired).toEqual(["no-restricted-imports"]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each(['import("fs/promises")', 'import("node:fs")', 'require("fs")', 'require("node:fs")'])(
+    "組み込みモジュールの動的な読み込みを止める: %s",
+    async (load) => {
+      const fired = await rulesFiredOn(
+        "src/features/probe/probe.ts",
+        `export const a = ${load};\n`,
       );
 
       expect(fired).toEqual(["no-restricted-syntax"]);

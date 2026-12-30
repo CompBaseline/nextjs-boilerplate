@@ -19,10 +19,13 @@ describe("noArbitraryZIndex", () => {
         "const a = <div className='z-10'>上</div>;",
         "const a = <div className='z-50 fixed'>上</div>;",
         "const a = <div className='-z-10'>下</div>;",
+        "const a = <div className='z-0 md:z-20 hover:z-30 z-40! z-auto'>上</div>;",
         // 段を表さない、任意値を持つ別の utility を巻き込まない。
         "const a = <div className='w-[320px]'>幅</div>;",
         // 段の名前を含むだけの、より長い class 名を巻き込まない（語境界）。
         "const a = <div className='size-[2px]'>点</div>;",
+        "const a = '[a-z-0-9]';",
+        "const a = 'z-15px';",
       ],
       invalid: [],
     });
@@ -44,6 +47,50 @@ describe("noArbitraryZIndex", () => {
         {
           code: "const a = <div className='-z-[1]'>下</div>;",
           errors: [{ messageId: "noArbitraryZIndex" }],
+        },
+      ],
+    });
+  });
+
+  it("括弧を付けずに書いた、段階値の外の整数を挙げる", () => {
+    ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
+      valid: [],
+      invalid: [
+        {
+          code: "const a = <div className='z-15'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-15" } }],
+        },
+        {
+          code: "const a = <div className='z-100'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-100" } }],
+        },
+        {
+          code: "const a = <div className='md:-z-15'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "-z-15" } }],
+        },
+        {
+          code: "const a = <div className='z-10 hover:z-11'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-11" } }],
+        },
+      ],
+    });
+  });
+
+  it("カスタムプロパティと任意プロパティで書いた段を、値によらず挙げる", () => {
+    ruleTester.run("no-arbitrary-z-index", noArbitraryZIndex, {
+      valid: [],
+      invalid: [
+        {
+          code: "const a = <div className='z-(--layer)'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "z-(--layer)" } }],
+        },
+        {
+          code: "const a = <div className='-z-(--layer)'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "-z-(--layer)" } }],
+        },
+        {
+          code: "const a = <div className='[z-index:10]'>上</div>;",
+          errors: [{ messageId: "noArbitraryZIndex", data: { utility: "[z-index:10]" } }],
         },
       ],
     });

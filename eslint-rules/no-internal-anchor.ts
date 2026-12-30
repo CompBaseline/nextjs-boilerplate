@@ -3,8 +3,30 @@ import type { Rule } from "eslint";
 /**
  * `docs/rules.md#urls-and-search-conditions` の内部リンク規則を検査する。
  *
- * 生の `<a>` で、`/` から始まる文字列リテラルを `href` に直接指定した箇所を報告する。
+ * 生の `<a>` で、`/` から始まる綴りを `href` に指定した箇所を報告する。`//` 始まりは外部なので通す。
  */
+
+/** `href` の値として読む節。式の入れ物と、綴りを持つ 2 種のリテラルだけを使う。 */
+type HrefValue = {
+  readonly type: string;
+  readonly value?: unknown;
+  readonly expression?: HrefValue;
+  readonly quasis?: readonly { readonly value: { readonly cooked?: string | null } }[];
+};
+
+/**
+ * `href` の先頭の、静的に確定する綴りを返す。
+ *
+ * @param value - `href` に渡した値の節。値を持たない属性なら null
+ * @returns 文字列ならその全部、テンプレートリテラルなら最初の式までの部分。確定しなければ undefined
+ */
+function leadingSpelling(value: HrefValue | null | undefined): unknown {
+  if (value?.type === "JSXExpressionContainer") return leadingSpelling(value.expression);
+  if (value?.type === "TemplateLiteral") return value.quasis?.[0]?.value.cooked;
+
+  return value?.type === "Literal" ? value.value : undefined;
+}
+
 const noInternalAnchor: Rule.RuleModule = {
   meta: {
     type: "problem",
@@ -32,15 +54,11 @@ const noInternalAnchor: Rule.RuleModule = {
             continue;
           }
 
-          if (attribute.value?.type !== "Literal") {
-            return;
-          }
+          const spelling = leadingSpelling(attribute.value);
 
-          if (!String(attribute.value.value).startsWith("/")) {
-            return;
+          if (typeof spelling === "string" && /^\/(?!\/)/.test(spelling)) {
+            context.report({ node, messageId: "noInternalAnchor" });
           }
-
-          context.report({ node, messageId: "noInternalAnchor" });
 
           return;
         }
