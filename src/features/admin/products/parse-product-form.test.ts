@@ -32,11 +32,16 @@ describe("parseProductDraftForm", () => {
     const result = parseProductDraftForm(validForm());
 
     expect(result.ok).toBe(true);
-    expect(result.ok && result.value).toMatchObject({
+    expect(result.ok && result.value).toEqual({
       name: "ワイヤレスイヤホン",
+      description: "<p>説明</p>",
       price: "19.99",
       quantity: 3,
       stockWarningThreshold: 2,
+      categoryId: "01936f6d-0000-7000-8000-000000000001",
+      statusId: "01936f6d-0000-7000-8000-000000000101",
+      publishedAt: new Date("2026-08-07T00:00:00.000Z"),
+      images: [],
     });
   });
 

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
 import type { ProductImages } from "../../use-product-images";
 import { ProductImagesSection } from "./images-section";
 
@@ -31,13 +32,13 @@ function imagesOf(overrides: Partial<ProductImages> = {}): ProductImages {
   };
 }
 
-function renderSection(images = imagesOf(), rejection?: string) {
+function renderSection(images = imagesOf(), rejection?: string, onReject = vi.fn()) {
   return render(
     <ProductImagesSection
       idPrefix="form"
       images={images}
       maxUploadBytes={MAX}
-      onReject={vi.fn()}
+      onReject={onReject}
       rejection={rejection}
     />,
   );
@@ -85,21 +86,45 @@ describe("ProductImagesSection", () => {
     expect(container.querySelector('input[name="images"]')).toHaveValue("products/a.png");
   });
 
-  it("並び替えの操作を渡す", async () => {
-    const moveUp = vi.fn();
+  it.each([
+    { operation: "moveUp", button: "side.png を前へ移動する" },
+    { operation: "moveDown", button: "side.png を後ろへ移動する" },
+    { operation: "remove", button: "side.png を取り消す" },
+    { operation: "retry", button: "side.png を再試行する" },
+  ] as const)("「$button」は、その画像の $operation だけを呼ぶ", async ({ button, operation }) => {
+    const operations = { moveUp: vi.fn(), moveDown: vi.fn(), remove: vi.fn(), retry: vi.fn() };
     renderSection(
       imagesOf({
+        ...operations,
         items: [
           { id: "1", name: "cover.png" },
-          { id: "2", name: "back.png" },
+          { id: "2", name: "side.png", state: ATTACHMENT_STATE.ERROR },
+          { id: "3", name: "back.png" },
         ],
-        moveUp,
       }),
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "back.png を前へ移動する" }));
+    await userEvent.click(screen.getByRole("button", { name: button }));
 
-    expect(moveUp).toHaveBeenCalledWith("2");
+    const called = Object.entries(operations).flatMap(([name, mock]) =>
+      mock.mock.calls.map((args) => [name, ...args]),
+    );
+
+    expect(called).toEqual([[operation, "2"]]);
+  });
+
+  it("受け付けない大きさのファイルは、送らずに理由の受け取り先へ渡す", async () => {
+    const add = vi.fn();
+    const onReject = vi.fn();
+    const oversized = new File([new Uint8Array(MAX + 1)], "big.png", { type: "image/png" });
+    renderSection(imagesOf({ add }), undefined, onReject);
+
+    await userEvent.upload(screen.getByLabelText(/商品の画像/), [oversized]);
+
+    expect(onReject).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ file: oversized }),
+    ]);
+    expect(add).not.toHaveBeenCalled();
   });
 
   it("何も選ばれていなければ一覧そのものを出さない", () => {

@@ -243,7 +243,17 @@ describe("createProductAction", () => {
     );
     expect(createProduct).toHaveBeenCalledExactlyOnceWith(
       SCREEN_PERSON,
-      expect.objectContaining({ name: "ワイヤレスイヤホン" }),
+      {
+        name: "ワイヤレスイヤホン",
+        description: null,
+        price: "19.99",
+        quantity: 3,
+        stockWarningThreshold: null,
+        categoryId: "01936f6d-0000-7000-8000-000000000001",
+        statusId: "01936f6d-0000-7000-8000-000000000101",
+        publishedAt: null,
+        images: [],
+      },
       expect.any(Function),
     );
   });
