@@ -254,6 +254,36 @@ export function leftoverDeclarations(
 }
 
 /**
+ * まだ撤去していない製品と、撤去済みの製品に分ける。
+ *
+ * @param domains - 製品の宣言
+ * @param read - リポジトリ相対のパスから本文を読む。ファイルが無ければ `null`、ディレクトリなら空文字
+ * @param egressKeys - 宛先の宣言に在る workflow のキー
+ * @returns 撤去する製品と、撤去済みの製品
+ * @throws 目印だけが無く、ほかの宣言が残っている製品があるとき
+ */
+export function partitionDomains(
+  domains: readonly ScannerDomain[],
+  read: (relativePath: string) => string | null,
+  egressKeys: readonly string[],
+): { remaining: readonly ScannerDomain[]; removed: readonly ScannerDomain[] } {
+  const remaining = domains.filter((domain) => isPresent(domain, read(domain.presenceMarker)));
+  const removed = domains.filter((domain) => !remaining.includes(domain));
+
+  for (const domain of removed) {
+    const leftovers = leftoverDeclarations(domain, read, egressKeys);
+
+    if (leftovers.length > 0) {
+      throw new Error(
+        `${domain.label}: 目印（${domain.presenceMarker}）はありませんが、次が残っています。撤去の途中の状態です: ${leftovers.join(" / ")}`,
+      );
+    }
+  }
+
+  return { remaining, removed };
+}
+
+/**
  * `git ls-files -v` の出力から、手元の変更を git に見せない設定のファイルを選ぶ。
  *
  * @param listing - `git ls-files -v -z` の出力

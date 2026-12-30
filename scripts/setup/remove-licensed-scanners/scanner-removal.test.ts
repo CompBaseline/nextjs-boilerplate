@@ -12,6 +12,7 @@ import {
   leftoverDeclarations,
   MalformedHeadingError,
   MissingDeclarationError,
+  partitionDomains,
   removeSection,
   replaceExact,
   repoOf,
@@ -263,9 +264,9 @@ describe("touchedPaths", () => {
     expect(
       touchedPaths(
         { ...domain, paths: ["x.yaml", "a.yaml"] },
-        { pinLock: "pin.toml", egress: "b.md", workflows: "workflows" },
+        { pinLock: "pin.toml", egress: "egress.yaml", workflows: "workflows" },
       ),
-    ).toEqual(["x.yaml", "a.yaml", "b.md", "pin.toml", "workflows"]);
+    ).toEqual(["x.yaml", "a.yaml", "b.md", "pin.toml", "egress.yaml", "workflows"]);
   });
 });
 
@@ -282,7 +283,11 @@ describe("leftoverDeclarations", () => {
   it("何も残っていなければ、文書が在っても無くても空を返す", () => {
     expect(leftoverDeclarations(removed, reading({}), ["y"])).toEqual([]);
     expect(
-      leftoverDeclarations(removed, reading({ "a.yaml": "- uses: y\n", "b.md": "## Y\n" }), ["y"]),
+      leftoverDeclarations(
+        removed,
+        reading({ "a.yaml": "- uses: y\n", "b.md": "## X extra\n\n本文の ## X\n" }),
+        ["y"],
+      ),
     ).toEqual([]);
   });
 
@@ -304,6 +309,36 @@ describe("leftoverDeclarations", () => {
   });
 });
 
+describe("partitionDomains", () => {
+  const other: ScannerDomain = {
+    ...domain,
+    key: "y",
+    label: "Y",
+    presenceMarker: "y.yaml",
+    presenceText: undefined,
+    egressWorkflows: ["y"],
+    docBlocks: [],
+    docFragments: [],
+    docSections: [],
+  };
+  const read = (file: string): string | null => (file === "a.yaml" ? "- uses: x\n" : null);
+
+  // ----- 正常系 -----
+  it("目印が在る製品と、何も残っていない製品に分ける", () => {
+    expect(partitionDomains([domain, other], read, ["x"])).toEqual({
+      remaining: [domain],
+      removed: [other],
+    });
+  });
+
+  // ----- 異常系 -----
+  it("目印が無いのに宣言が残る製品があれば、製品と残りの名前を添えて止める", () => {
+    expect(() => partitionDomains([domain, other], read, ["y"])).toThrow(
+      "Y: 目印（y.yaml）はありませんが、次が残っています。撤去の途中の状態です: 宛先の宣言 y",
+    );
+  });
+});
+
 describe("hiddenChanges", () => {
   // ----- 正常系 -----
   it("assume-unchanged と skip-worktree の印が付いたファイルだけを選ぶ", () => {
@@ -311,7 +346,7 @@ describe("hiddenChanges", () => {
   });
 
   it("印が無ければ空を返す", () => {
-    expect(hiddenChanges("H a.ts\0")).toEqual([]);
+    expect(hiddenChanges("H a.ts\0H dir/S note.ts\0")).toEqual([]);
     expect(hiddenChanges("")).toEqual([]);
   });
 });
@@ -354,8 +389,16 @@ describe("blockers", () => {
   });
 
   it("理由が重なれば、すべて挙げる", () => {
-    expect(
-      blockers({ changes: "?? a", ignored: ["b"], hidden: ["c"], unreadable: ["d"] }),
-    ).toHaveLength(4);
+    const reasons = blockers({
+      changes: "?? a.txt",
+      ignored: ["b.txt"],
+      hidden: ["c.txt"],
+      unreadable: ["d.txt"],
+    });
+
+    expect(reasons).toHaveLength(4);
+    for (const [index, name] of ["a.txt", "b.txt", "c.txt", "d.txt"].entries()) {
+      expect(reasons[index]).toContain(name);
+    }
   });
 });

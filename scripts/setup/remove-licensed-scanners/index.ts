@@ -15,7 +15,7 @@ import path from "node:path";
 import { applyEgress, runEgress, workflowNames } from "../../egress/apply-check.js";
 import { readDeclaration } from "../../egress/declaration.js";
 import { stopReasons } from "../../egress/failures.js";
-import { errorMessage } from "../../lib/error-message.js";
+import { listWorkflowFiles } from "../../lib/workflow-files.js";
 import { dropOrphanedPins } from "../lib/actions-pin.js";
 import { dropOrphanedDeclarations } from "../lib/egress-declaration.js";
 import {
@@ -26,6 +26,7 @@ import {
   updateFile,
 } from "../lib/file-utils.js";
 import { exitWithUsage, parseCommonFlags, ROOT_DIR } from "../lib/runtime.js";
+import { commitOrRestore } from "./commit-or-restore.js";
 import { SCANNER_DOMAINS, type ScannerDomain } from "./scanner-manifest.js";
 import {
   applyDeclarations,
@@ -34,9 +35,8 @@ import {
   findMentions,
   hiddenChanges,
   isPinReferenced,
-  isPresent,
-  leftoverDeclarations,
   type Mention,
+  partitionDomains,
   touchedPaths,
 } from "./scanner-removal.js";
 
@@ -217,35 +217,6 @@ function isReadableText(relativePath: string): boolean {
 }
 
 /**
- * まだ撤去していない製品を選ぶ。
- *
- * @returns 撤去する製品の宣言
- * @throws 目印だけが無く、ほかの宣言が残っている製品があるとき
- */
-function selectRemaining(): readonly ScannerDomain[] {
-  const { workflows, jobs, audit, sudo } = readDeclaration(
-    path.join(ROOT_DIR, EGRESS_DECLARATION_FILE),
-  );
-  const egressKeys = [workflows, jobs, audit, sudo].flatMap((section) => Object.keys(section));
-
-  return SCANNER_DOMAINS.filter((domain) => {
-    if (isPresent(domain, readRepositoryFile(domain.presenceMarker))) return true;
-
-    const leftovers = leftoverDeclarations(domain, readRepositoryFile, egressKeys);
-
-    if (leftovers.length > 0) {
-      throw new Error(
-        `${domain.label}: 目印（${domain.presenceMarker}）はありませんが、次が残っています。撤去の途中の状態です: ${leftovers.join(" / ")}`,
-      );
-    }
-
-    console.log(`[${domain.label}] 撤去済みのため何もしない`);
-
-    return false;
-  });
-}
-
-/**
  * 1 製品分の撤去が触りうるパスを、このリポジトリの置き場で並べる。
  *
  * @param domain - 撤去する製品の宣言
@@ -267,53 +238,31 @@ function touchedByRemoval(domain: ScannerDomain): readonly string[] {
  * @throws 未コミットの変更、元へ戻せないファイル、読めない文書のどれかがあるとき
  */
 function ensureRemovable(domains: readonly ScannerDomain[], dryRun: boolean): void {
-  const targets = [
-    ...domains.flatMap((domain) => domain.paths),
-    `${WORKFLOWS_DIR}/*.yaml`,
-    `${WORKFLOWS_DIR}/*.yml`,
+  const touched = [...new Set(domains.flatMap(touchedByRemoval))];
+  const rewritten = [
+    ...touched.filter((target) => target !== WORKFLOWS_DIR),
+    ...listWorkflowFiles(ROOT_DIR),
   ];
   const reasons = blockers({
     changes: dryRun ? "" : git("status", "--porcelain", "--untracked-files=all"),
-    ignored: git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...targets)
+    ignored: git(
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--",
+      ...rewritten,
+    )
       .split("\0")
       .filter((file) => file !== ""),
-    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...domains.flatMap(touchedByRemoval))),
+    hidden: hiddenChanges(git("ls-files", "-v", "-z", "--", ...touched)),
     unreadable: [...new Set(domains.flatMap(declaredFiles))].filter(
       (file) => !isReadableText(file),
     ),
   });
 
   if (reasons.length > 0) throw new Error(reasons.join("\n"));
-}
-
-/**
- * 1 製品分を撤去してコミットする。失敗したら、その製品の書き換えを元へ戻す。
- *
- * @param domain - 撤去する製品の宣言
- * @throws 撤去かコミットに失敗したとき
- */
-function removeAndCommit(domain: ScannerDomain): void {
-  const paths = touchedByRemoval(domain).filter((target) => git("ls-files", "--", target) !== "");
-
-  try {
-    removeDomain(domain, false);
-    git("add", "--", ...paths);
-    git("commit", "-m", domain.commitSubject);
-  } catch (error) {
-    try {
-      git("restore", "--staged", "--worktree", "--", ...paths);
-    } catch (restoreError) {
-      console.error(
-        `[${domain.label}] 書き換えを元へ戻せませんでした: ${errorMessage(restoreError)}\n原因を除いてから、次で戻せます: git restore --staged --worktree -- ${paths.join(" ")}`,
-      );
-
-      throw error;
-    }
-
-    console.error(`[${domain.label}] 失敗したので、この製品の書き換えを元へ戻しました。`);
-
-    throw error;
-  }
 }
 
 /**
@@ -338,7 +287,16 @@ function reportMentions(mentions: readonly Mention[]): void {
  * @throws 撤去やコミットに失敗したとき
  */
 function run(dryRun: boolean): void {
-  const remaining = selectRemaining();
+  const { workflows, jobs, audit, sudo } = readDeclaration(
+    path.join(ROOT_DIR, EGRESS_DECLARATION_FILE),
+  );
+  const { remaining, removed } = partitionDomains(
+    SCANNER_DOMAINS,
+    readRepositoryFile,
+    [workflows, jobs, audit, sudo].flatMap((section) => Object.keys(section)),
+  );
+
+  for (const domain of removed) console.log(`[${domain.label}] 撤去済みのため何もしない`);
 
   if (remaining.length === 0) {
     console.log("撤去する製品がありません。");
@@ -353,7 +311,11 @@ function run(dryRun: boolean): void {
     return;
   }
 
-  for (const domain of remaining) removeAndCommit(domain);
+  for (const domain of remaining) {
+    commitOrRestore(ROOT_DIR, touchedByRemoval(domain), domain.commitSubject, () =>
+      removeDomain(domain, false),
+    );
+  }
   reportMentions(residualMentions(remaining));
 }
 
