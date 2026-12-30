@@ -1,5 +1,8 @@
 import vm from "node:vm";
 
+/** 上限を掛けて動かすコード。固定の呼び出しだけを書き、データは混ぜない。 */
+const CALL = new vm.Script("run()");
+
 /**
  * 決めた時間の中で答えを出す。
  *
@@ -15,8 +18,7 @@ import vm from "node:vm";
 export function settle<Value>(limitMs: number, run: () => Value, unsettled: Value): Value {
   let settled = unsettled;
   try {
-    vm.runInNewContext(
-      "run()",
+    CALL.runInNewContext(
       {
         run: () => {
           settled = run();
