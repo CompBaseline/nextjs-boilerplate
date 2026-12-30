@@ -196,7 +196,7 @@ export function AdminCampaignCreateView({
         />
       )}
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
-      <form {...held.formProps}>
+      <form {...held.formProps} aria-label="キャンペーンの定義" className="outline-hidden">
         <fieldset className="grid gap-8" disabled={isBlocked || outcomeOpen}>
           <div className="sm:max-w-md">
             <AdminTextField
@@ -241,7 +241,7 @@ export function AdminCampaignCreateView({
         </fieldset>
       </form>
       <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={isBlocked} onClick={openConfirmation} type="button">
+        <Button aria-disabled={isBlocked} onClick={openConfirmation} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">

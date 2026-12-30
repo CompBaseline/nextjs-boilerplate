@@ -587,6 +587,7 @@ describe("InquiryConversation", () => {
     await userEvent.click(await screen.findByRole("button", { name: "もう一度確かめる" }));
 
     const textarea = screen.getByLabelText("お問い合わせ内容");
+    expect(screen.getByRole("form", { name: "お問い合わせの送信" })).toHaveFocus();
     expect(textarea).toHaveValue("書いた本文");
     expect(textarea).not.toHaveAttribute("readOnly");
     expect(sendInquiryMessageAction).not.toHaveBeenCalled();

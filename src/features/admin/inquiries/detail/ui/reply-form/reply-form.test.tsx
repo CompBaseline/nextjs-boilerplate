@@ -15,7 +15,12 @@ const PROPS: Props = {
   action: async () => undefined,
   bodyError: null,
   fill: null,
-  formProps: { autoComplete: undefined, onInput: () => undefined },
+  formProps: {
+    ref: { current: null },
+    autoComplete: undefined,
+    onInput: () => undefined,
+    tabIndex: -1,
+  },
   ignoresSend: () => false,
   isBlocked: false,
   outcomeOpen: false,
@@ -302,7 +307,9 @@ describe("AdminInquiryReplyForm", () => {
 
   it("欄の復元を止める指定を、フォームに付ける", async () => {
     const onInput = vi.fn();
-    renderForm({ formProps: { autoComplete: "off", onInput } });
+    renderForm({
+      formProps: { ref: { current: null }, autoComplete: "off", onInput, tabIndex: -1 },
+    });
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("回答");
 
     expect(textarea.form).toHaveAttribute("autocomplete", "off");

@@ -25,7 +25,12 @@ const meta = {
     action: () => Promise.resolve(),
     bodyError: null,
     fill: null,
-    formProps: { autoComplete: undefined, onInput: () => undefined },
+    formProps: {
+      ref: { current: null },
+      autoComplete: undefined,
+      onInput: () => undefined,
+      tabIndex: -1,
+    },
     ignoresSend: () => false,
     isBlocked: false,
     outcomeOpen: false,

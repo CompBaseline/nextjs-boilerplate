@@ -308,10 +308,12 @@ describe("OnboardingView", () => {
 
     await user.click(screen.getByRole("button", { name: "入力を修正してやり直す" }));
 
+    const submit = screen.getByRole("button", { name: "登録する" });
+    expect(screen.getByRole("form", { name: "会員登録" })).toHaveFocus();
     expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "戻る" })).toBeEnabled();
 
-    await user.click(screen.getByRole("button", { name: "登録する" }));
+    await user.click(submit);
     await waitFor(() => expect(registerAction).toHaveBeenCalledTimes(3));
 
     const [first, second, third] = registerAction.mock.calls.map(([sent]) =>
@@ -716,7 +718,9 @@ describe("OnboardingView", () => {
 
     await user.click(recheck);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled());
+    const submit = screen.getByRole("button", { name: "登録する" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(screen.getByRole("form", { name: "会員登録" })).toHaveFocus();
     expect(screen.getByLabelText("名字")).toHaveValue(PROFILE.lastName);
   });
 

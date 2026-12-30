@@ -15,7 +15,12 @@ const PROPS: Props = {
   action: async () => undefined,
   bodyError: null,
   fill: null,
-  formProps: { autoComplete: undefined, onInput: () => undefined },
+  formProps: {
+    ref: { current: null },
+    autoComplete: undefined,
+    onInput: () => undefined,
+    tabIndex: -1,
+  },
   ignoresSend: () => false,
   isBlocked: false,
   outcomeOpen: false,
@@ -358,7 +363,9 @@ describe("InquiryComposer", () => {
 
   it("欄の復元を止める指定を、フォームに付ける", async () => {
     const onInput = vi.fn();
-    renderComposer({ formProps: { autoComplete: "off", onInput } });
+    renderComposer({
+      formProps: { ref: { current: null }, autoComplete: "off", onInput, tabIndex: -1 },
+    });
     const textarea = screen.getByLabelText<HTMLTextAreaElement>("お問い合わせ内容");
 
     expect(textarea.form).toHaveAttribute("autocomplete", "off");

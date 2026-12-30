@@ -111,6 +111,12 @@ function openTab() {
   };
 }
 
+/** 押した後に起きること。 */
+type PressOptions = {
+  readonly removes?: boolean;
+  readonly afterwards?: () => void;
+};
+
 /** 前の送信が戻った画面。 */
 async function showRestored() {
   const unit = openTab();
@@ -120,6 +126,40 @@ async function showRestored() {
   await waitFor(() => expect(view.result.current.fill).toEqual({ content: EARLIER }));
 
   return { ...unit, ...view };
+}
+
+/** 押すと消えるボタンと、focus を受ける form を置いた画面。 */
+async function showPressable(operation: "recheck" | "revise") {
+  const unit = openTab();
+  unit.putEarlier();
+  unit.open.mockResolvedValue(operation === "revise" ? OPENED : { kind: "withheld" });
+  const { result } = unit.show();
+  await waitFor(() =>
+    expect(
+      operation === "revise" ? result.current.outcomeOpen : result.current.isUnverifiable,
+    ).toBe(true),
+  );
+
+  const button = document.body.appendChild(document.createElement("button"));
+  const form = document.body.appendChild(document.createElement("form"));
+  onTestFinished(() => {
+    button.remove();
+    form.remove();
+  });
+  form.tabIndex = result.current.formProps.tabIndex;
+  result.current.formProps.ref.current = form;
+  button.focus();
+
+  return {
+    button,
+    form,
+    press: ({ removes = true, afterwards = () => undefined }: PressOptions = {}) =>
+      act(async () => {
+        result.current[operation]();
+        if (removes) button.remove();
+        afterwards();
+      }),
+  };
 }
 
 describe("HeldPortsProvider", () => {
@@ -316,6 +356,36 @@ describe("useHeldSubmission", () => {
     await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
     expect(result.current.isUnverifiable).toBe(false);
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  // ----- 押したボタンが消えるとき -----
+  it.each(["recheck", "revise"] as const)(
+    "%s を押したボタンが消え、focus がどこにも無ければ、form へ移す",
+    async (operation) => {
+      const { form, press: pressButton } = await showPressable(operation);
+
+      await pressButton();
+
+      expect(form).toHaveFocus();
+    },
+  );
+
+  it("押したボタンが残っていれば、focus を動かさない", async () => {
+    const { button, press: pressButton } = await showPressable("recheck");
+
+    await pressButton({ removes: false });
+
+    expect(button).toHaveFocus();
+  });
+
+  it("押した後にほかの所へ移っていれば、focus を奪わない", async () => {
+    const { press: pressButton } = await showPressable("recheck");
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    onTestFinished(() => elsewhere.remove());
+
+    await pressButton({ afterwards: () => elsewhere.focus() });
+
+    expect(elsewhere).toHaveFocus();
   });
 
   // ----- 画面を離れるとき -----

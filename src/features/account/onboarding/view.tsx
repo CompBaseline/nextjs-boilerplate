@@ -121,8 +121,9 @@ export function OnboardingView({ prefectures, returnUrl, attempt, seat }: Onboar
   return (
     <form
       {...held.formProps}
+      aria-label="会員登録"
       action={register}
-      className="flex max-w-2xl flex-col gap-8"
+      className="flex max-w-2xl flex-col gap-8 outline-hidden"
       onSubmit={address.cancel}
     >
       <HeldNotice failureTitle={FAILURE_TITLE} held={held} />

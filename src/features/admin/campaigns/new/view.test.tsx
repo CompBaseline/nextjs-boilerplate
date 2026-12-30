@@ -705,6 +705,29 @@ describe("AdminCampaignCreateView", () => {
     expect(screen.getByRole("alertdialog")).toBe(dialog);
   });
 
+  it("送っているあいだに確認を閉じると、開いたボタンへ focus が戻り、結果が返るまで開き直せない", async () => {
+    const answer = Promise.withResolvers<CreateCampaignState>();
+    renderView(vi.fn<CreateCampaignAction>(() => answer.promise));
+    const dialog = await fillAndSend();
+    await within(dialog).findByRole("button", { name: "定義しています…" });
+
+    await userEvent.keyboard("{Escape}");
+
+    const opener = await screen.findByRole("button", { name: "内容を確認する" });
+    await waitFor(() => expect(opener).toHaveFocus());
+
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("[Space]");
+    await userEvent.click(opener);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => answer.resolve(UNAVAILABLE));
+    await waitFor(() => expect(opener).not.toHaveAttribute("aria-disabled"));
+
+    expect(await openConfirmation()).toBeVisible();
+  });
+
   // ----- 成立したとき -----
   it("成立したら、書きかけの見張りを解いて一覧へ移る", async () => {
     renderView();
@@ -1170,7 +1193,10 @@ describe("AdminCampaignCreateView", () => {
 
     expect(await screen.findByText("前の送信を確かめています…")).toBeVisible();
     expect(codeField()).toBeDisabled();
-    expect(screen.getByRole("button", { name: "内容を確認する" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("前の送信を確かめられなければ、欄も確認へ進む操作も止め、もう一度確かめさせる", async () => {
@@ -1178,7 +1204,10 @@ describe("AdminCampaignCreateView", () => {
 
     expect(await screen.findByRole("button", { name: "もう一度確かめる" })).toBeVisible();
     expect(codeField()).toBeDisabled();
-    expect(screen.getByRole("button", { name: "内容を確認する" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("控えを置けなければ、送らずに確認を閉じ、確かめ直すと、打った値を残したまま直せるようにする", async () => {
@@ -1196,6 +1225,7 @@ describe("AdminCampaignCreateView", () => {
     await userEvent.click(recheck);
 
     await waitFor(() => expect(codeField()).toBeEnabled());
+    expect(screen.getByRole("form", { name: "キャンペーンの定義" })).toHaveFocus();
     expect(codeField()).toHaveValue(FILLED_OWN_VALUES.code);
   });
 });

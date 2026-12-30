@@ -24,7 +24,7 @@ export type AdminInquiryReplyFormProps = {
   bodyError: string | null;
   /** 欄に入れる中身。別の値になったら入れる。 */
   fill: HeldFill | null;
-  /** 欄の復元を止める props。 */
+  /** 欄の復元を止め、focus を受ける props。 */
   formProps: HeldFormProps;
   /** いま送っても、ほかの送信を扱っていて捨てるかを答える。捨てる送信の本文は、欄に残さない。 */
   ignoresSend: () => boolean;
@@ -112,7 +112,13 @@ export function AdminInquiryReplyForm({
   );
 
   return (
-    <form {...formProps} action={send} className="flex flex-col gap-2" onSubmit={refuseEmpty}>
+    <form
+      {...formProps}
+      action={send}
+      aria-label="回答の送信"
+      className="flex flex-col gap-2 outline-hidden"
+      onSubmit={refuseEmpty}
+    >
       <div className="flex items-center gap-2">
         <RequirementBadge required />
         <Label htmlFor={REPLY_BODY_FIELD}>{LABEL}</Label>

@@ -3,12 +3,14 @@
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   use,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useOptimistic,
+  useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
@@ -81,8 +83,10 @@ export type HeldSubmissionOptions<T, TField extends string> = {
 
 /** 欄を持つ form に渡す props。 */
 export type HeldFormProps = {
+  readonly ref: RefObject<HTMLFormElement | null>;
   readonly autoComplete: "off" | undefined;
   readonly onInput: () => void;
+  readonly tabIndex: -1;
 };
 
 /** {@link useHeldSubmission} が返すもの。 */
@@ -99,7 +103,7 @@ export type HeldSubmission<T, TField extends string> = {
   readonly isUnverifiable: boolean;
   /** 欄に入れる中身。別の値になったら欄へ入れる。まだ何も指していなければ null。 */
   readonly fill: HeldFill | null;
-  /** 画面を離れるときに捨てた中身を、ブラウザーが欄へ書き戻さないようにする props。欄を持つ form に渡す。 */
+  /** 捨てた中身をブラウザーが欄へ書き戻すのを防ぎ、押したボタンが消えたときに focus を受ける props。欄を持つ form に渡す。 */
   readonly formProps: HeldFormProps;
   /** 前に送った物が成立していたと分かった回数。 */
   readonly earlierCompletions: number;
@@ -183,7 +187,8 @@ export function useHeldSubmission<T, TField extends string = string>({
 
   const { phase, revision, outcomeOpen, state, earlierCompletions } = view;
   const fill = view.fill ?? emptied;
-  const formProps = useStoppedRestoring(
+  const { form, keepFocus } = useFocusKeeping();
+  const restoring = useStoppedRestoring(
     phase === "sending" || phase === "restored" || (fill !== null && fill.content !== null),
   );
 
@@ -194,7 +199,7 @@ export function useHeldSubmission<T, TField extends string = string>({
     isChecking: phase === "checking",
     isUnverifiable: phase === "unverifiable",
     fill,
-    formProps,
+    formProps: { ...restoring, ref: form, tabIndex: -1 },
     earlierCompletions,
     send: useCallback(
       (content, signals) =>
@@ -208,8 +213,14 @@ export function useHeldSubmission<T, TField extends string = string>({
       [deliver, desk, revision, setAcceptedRevision],
     ),
     ignoresSend: useCallback(() => desk.ignoresSend(revision), [desk, revision]),
-    recheck: useCallback(() => void desk.recheck(revision), [desk, revision]),
-    revise: useCallback(() => void desk.revise(revision), [desk, revision]),
+    recheck: useCallback(() => {
+      keepFocus();
+      void desk.recheck(revision);
+    }, [desk, keepFocus, revision]),
+    revise: useCallback(() => {
+      keepFocus();
+      void desk.revise(revision);
+    }, [desk, keepFocus, revision]),
   };
 }
 
@@ -251,6 +262,34 @@ function useOutside(): Outside {
 }
 
 /**
+ * 押したボタンが消えて focus がどこにも無くなったら、form へ移す。
+ *
+ * @remarks
+ * ほかの所へ移った利用者からは奪いません。
+ *
+ * @returns form に渡す ref と、ボタンが押された時に呼ぶ関数
+ */
+function useFocusKeeping() {
+  const form = useRef<HTMLFormElement>(null);
+  const pressed = useRef<Element | null>(null);
+
+  useLayoutEffect(() => {
+    const isGone = pressed.current?.isConnected === false;
+    pressed.current = null;
+    if (isGone && document.activeElement === document.body) {
+      form.current?.focus({ preventScroll: true });
+    }
+  });
+
+  return {
+    form,
+    keepFocus: useCallback(() => {
+      pressed.current = document.activeElement;
+    }, []),
+  };
+}
+
+/**
  * 離れるときに捨てる中身を持った欄を、ブラウザーの復元から外す。
  *
  * @remarks
@@ -259,7 +298,9 @@ function useOutside(): Outside {
  * @param holdsContent - 離れるときに捨てる中身を、いま持っているか
  * @returns 欄を持つ form に渡す props
  */
-function useStoppedRestoring(holdsContent: boolean): HeldFormProps {
+function useStoppedRestoring(
+  holdsContent: boolean,
+): Pick<HeldFormProps, "autoComplete" | "onInput"> {
   const [isStopped, setIsStopped] = useState(holdsContent);
 
   if (holdsContent && !isStopped) setIsStopped(true);

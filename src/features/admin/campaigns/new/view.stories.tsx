@@ -294,7 +294,7 @@ export const ConfirmingMobile: Story = {
   play: async ({ canvasElement }) => openConfirmation(canvasElement),
 };
 
-/** 送信中。操作は押せなくなり、確認は閉じない。 */
+/** 送信中。送信の操作は押せなくなる。確認は開いたままで、「やめる」と Esc では閉じる。 */
 export const Submitting: Story = {
   args: { createAction: pending },
   globals: { viewport: { value: "desktop", isRotated: false } },
