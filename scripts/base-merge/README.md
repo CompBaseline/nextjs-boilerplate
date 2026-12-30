@@ -15,6 +15,9 @@ The first one that decides, in order, is taken.
 3. The latest release line on origin — only when there is no PR. The decision is shared with
    [`../base-branch/resolve.ts`](../base-branch/resolve.ts)
 
+When `gh` cannot say whether there is a PR (not signed in, not installed, no connection, an empty answer), it stops
+without merging and shows what `gh` said, or why it could not run. To go on, pass `--base=<ref>`.
+
 **`refs/remotes/origin/HEAD` and `gh repo view --json defaultBranchRef` are not read.** Both answer the previous
 release line without a warning, and the diff silently widens by one generation as a result. The detailed reasons are owned by
 [`../base-branch/README.md`](../base-branch/README.md).
@@ -45,6 +48,10 @@ additions.
 | --- | --- | --- |
 | Merged | 0 | The merged base on stderr |
 | Conflicts remain | 1 | **Unresolved paths on stdout, one per line**, and the count on stderr |
+| The merge did not finish, for a reason other than conflicts | 2 | git's own message, and whether the merge is still in progress, on stderr. Nothing on stdout |
+
+Through `make`, both failures end with `make`'s own exit code 2. What tells them apart is the line that starts with
+`終了理由:`.
 
 Even when conflicts remain, **the working tree is left in MERGING.** `resolve-merge` continues the resolution, so running
 `git merge --abort` here would throw away its input along with it.

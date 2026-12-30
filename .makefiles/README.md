@@ -272,7 +272,7 @@ add it to this check's list of entry points.
 | Command | Description | Notes |
 | --- | --- | --- |
 | `make base-branch` | Prints the branch name of the latest release line (`release/vX.Y.Z`) on one line. | It reads `origin`'s actual state with `git ls-remote`, so the answer does not change even if the local `refs/remotes/origin/HEAD`, which `git fetch` does not update, is stale, or GitHub's default branch still points at the previous line. "Latest" is a numeric version comparison, not a commit date, using the same judgment as the side that cuts release branches. The output has no decoration, so it can be taken as is with `$(make -s base-branch)`. If there is no release line at all, it exits 1 rather than returning an empty string. If a PR already exists, its `baseRefName` is authoritative; this is the answer when there is no PR. |
-| `make base-merge [BASE=<ref>] [DRY_RUN=1]` | Merges the base branch into the current branch and prints unresolved paths one per line. | The base is the first one decided in the order `--base` → the PR's `baseRefName` → the latest release line. On a branch with a PR, merging anything other than that base turns what was meant as catching up into retargeting. **It does not rebase** ([0069](../docs/adr/0069-git-workflow.md); in addition, in append-only files the same content would re-land with a different hash). It refuses on a protected branch and with a dirty working tree. If conflicts remain it exits 1, and **leaves the working tree in MERGING** — `resolve-merge` continues the resolution, so discarding it here would lose its input along with it. It holds no classification or resolution ([`scripts/base-merge/README.md`](../scripts/base-merge/README.md)). |
+| `make base-merge [BASE=<ref>] [DRY_RUN=1]` | Merges the base branch into the current branch and prints unresolved paths one per line. | The base is the first one decided in the order `--base` → the PR's `baseRefName` → the latest release line. Without `BASE`, it stops if it cannot tell whether there is a PR. On a branch with a PR, merging anything other than that base turns what was meant as catching up into retargeting. **It does not rebase** ([0069](../docs/adr/0069-git-workflow.md); in addition, in append-only files the same content would re-land with a different hash). It refuses on a protected branch and with a dirty working tree. If conflicts remain, `make` fails, and it **leaves the working tree in MERGING** — `resolve-merge` continues the resolution, so discarding it here would lose its input along with it. It holds no classification or resolution ([`scripts/base-merge/README.md`](../scripts/base-merge/README.md)). |
 
 ### Release Branches
 
@@ -306,6 +306,8 @@ Conventions above). How an omitted `REF` is handled (`GITHUB_REF_NAME` → the l
 
 The decision is held by [`scripts/release/tag.ts`](../scripts/release/tag.ts). Choosing the latest tag to base on is handled in one place by
 [`scripts/semver/latest.ts`](../scripts/semver/latest.ts), which can also be invoked as `pnpm exec tsx scripts/semver latest`.
+
+All three tag the tip of `production` on `origin` and read the note from that commit. They do not move your branch or your working tree.
 
 | Command | Description | Notes |
 | --- | --- | --- |

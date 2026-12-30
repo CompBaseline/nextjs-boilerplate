@@ -76,8 +76,11 @@ dirty tree, merges without rebasing, and prints the unresolved paths on stdout w
 in its merging state.
 
 ```bash
-make base-merge            # 衝突が残れば exit 1 で未解決のパスを 1 行 1 件
+make base-merge            # 衝突が残れば失敗で終わり、未解決のパスを 1 行 1 件
 ```
+
+When it ends for a reason other than conflicts, it prints no paths. Do not go on to resolve; fix the
+reason git gave first.
 
 Two rules decide correctness here, and both live outside this skill:
 
