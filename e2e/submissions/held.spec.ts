@@ -668,7 +668,13 @@ async function watchAppearance(
         const fields = [
           ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
         ].filter((field) => field.checkVisibility());
-        const shown = [document.body?.innerText ?? "", ...fields.map(({ value }) => value)];
+        const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+        let visible = "";
+        while (walker.nextNode() !== null) {
+          const { parentElement, nodeValue } = walker.currentNode;
+          if (parentElement?.checkVisibility({ visibilityProperty: true })) visible += nodeValue;
+        }
+        const shown = [visible, ...fields.map(({ value }) => value)];
         const now = sought.filter(
           (text) => seen.includes(text) || shown.some((each) => each.includes(text)),
         );
