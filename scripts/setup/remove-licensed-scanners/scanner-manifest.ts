@@ -222,8 +222,12 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
       },
       {
         file: ".github/workflows/ci.yaml",
-        fragment: "vrt, e2e, dast, sonarcloud,",
-        replacement: "vrt, e2e, dast,",
+        // boilerplate-only:replace-begin
+        fragment: "    # =   - sonarcloud\n",
+        // boilerplate-only:replace-with
+        // = fragment: "      - sonarcloud\n",
+        // boilerplate-only:replace-end
+        replacement: "",
       },
       {
         file: ".github/workflows/README.md",
