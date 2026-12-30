@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sourceRepositoryOf } from "./source-repository";
 
 const environment = {
-  GITHUB_SERVER_URL: "https://github.com",
+  GITHUB_SERVER_URL: "https://git.example.com",
   GITHUB_REPOSITORY: "owner/name",
   GITHUB_SHA: "0123abc",
 };
@@ -12,7 +12,7 @@ describe("sourceRepositoryOf", () => {
   // ----- 正常系 -----
   it("GitHub Actions では、動かしているリポジトリと commit を指す", () => {
     expect(sourceRepositoryOf(environment, () => "someone/fork")).toEqual({
-      url: "https://github.com/owner/name",
+      url: "https://git.example.com/owner/name",
       ref: "0123abc",
     });
   });
@@ -27,6 +27,15 @@ describe("sourceRepositoryOf", () => {
   );
 
   // ----- リポジトリが決まらないとき -----
+  it("サーバーが https でなければ、何も返さない", () => {
+    expect(
+      sourceRepositoryOf(
+        { ...environment, GITHUB_SERVER_URL: "http://git.example.com" },
+        () => "someone/fork",
+      ),
+    ).toBeUndefined();
+  });
+
   it("origin も決まらなければ、何も返さない", () => {
     expect(sourceRepositoryOf({}, () => null)).toBeUndefined();
   });

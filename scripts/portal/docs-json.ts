@@ -461,7 +461,7 @@ export function buildDocsJson(
     }
   }
 
-  const referenceLinks: { sectionId: string; title: string; path: string }[] = [];
+  const referenceLinks: { sectionId: string; title: string; path: string; source?: string }[] = [];
 
   for (const config of meta.reference_links) {
     if (typeof config !== "string") {
@@ -483,7 +483,12 @@ export function buildDocsJson(
     const primary = section.items[0];
 
     if (primary) {
-      referenceLinks.push({ sectionId: config, title: section.title, path: primary.path });
+      referenceLinks.push({
+        sectionId: config,
+        title: section.title,
+        path: primary.path,
+        source: primary.source,
+      });
     }
   }
 

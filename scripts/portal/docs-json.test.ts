@@ -280,7 +280,12 @@ describe("buildDocsJson", () => {
     );
 
     expect(docs.referenceLinks).toEqual([
-      { sectionId: "coverage", title: "Coverage", path: "../coverage/index.html" },
+      {
+        sectionId: "coverage",
+        title: "Coverage",
+        path: "../coverage/index.html",
+        source: "docs/coverage/index.html",
+      },
     ]);
   });
 

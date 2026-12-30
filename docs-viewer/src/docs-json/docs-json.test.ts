@@ -76,9 +76,11 @@ describe("parseDocsJson", () => {
     expect(() => parseDocsJson(invalid)).toThrow(z.ZodError);
   });
 
-  it("https でないリポジトリの URL を拒否する", () => {
-    const repository = { url: "javascript:alert(1)", ref: "HEAD" };
-
+  it.each([
+    ["https でない URL", { url: "http://github.com/owner/name", ref: "HEAD" }],
+    ["ページではない URL", { url: "javascript:alert(1)", ref: "HEAD" }],
+    ["空の版", { url: "https://github.com/owner/name", ref: "" }],
+  ])("リポジトリの%sを拒否する", (_name, repository) => {
     expect(() => parseDocsJson({ ...minimalDocs, repository })).toThrow(z.ZodError);
   });
 

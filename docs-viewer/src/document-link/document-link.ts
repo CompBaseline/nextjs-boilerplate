@@ -41,7 +41,9 @@ export type DocumentLinks = {
 /** リポジトリの中の場所。`path` は先頭の `/` を持たず、最上位は空文字になる。 */
 type RepositoryPath = { path: string; query: string; fragment: string; isDirectory: boolean };
 
-const WEB_PAGE = /^https?:/i;
+const WEB_PAGE = /^https?:\/\//i;
+
+const MAIL = /^mailto:/i;
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
@@ -91,9 +93,15 @@ function resolvePath(source: string, reference: string): RepositoryPath | null {
     return { path: source, isDirectory: false, ...rest };
   }
 
+  const names = relative.split("/").map(decode);
   const segments = relative.startsWith("/") ? [] : source.split("/").slice(0, -1);
 
-  for (const segment of relative.split("/").map(decode)) {
+  // 解いた後に区切りが現れる名前は、下の `..` の判定を通り抜けてリポジトリの外を指せる。
+  if (names.some((name) => name.includes("/"))) {
+    return null;
+  }
+
+  for (const segment of names) {
     if (segment === "..") {
       if (segments.pop() === undefined) {
         return null;
@@ -105,7 +113,7 @@ function resolvePath(source: string, reference: string): RepositoryPath | null {
 
   return {
     path: segments.join("/"),
-    isDirectory: segments.length === 0 || /(?:^|\/)\.{0,2}$/.test(relative),
+    isDirectory: segments.length === 0 || ["", ".", ".."].includes(String(names.at(-1))),
     ...rest,
   };
 }
@@ -137,6 +145,16 @@ function repositoryUrl(
 }
 
 /**
+ * パスの後ろに付ける `?` と `#` を組み直す。
+ *
+ * @param target - リポジトリの中の場所
+ * @returns `?` と `#` から後ろ。どちらも無ければ空文字
+ */
+function suffixOf({ query, fragment }: RepositoryPath): string {
+  return `${query}${fragment === "" ? "" : `#${encodeURIComponent(fragment)}`}`;
+}
+
+/**
  * フォルダを指すリンクで開く README の候補を、優先する順に並べる。
  *
  * @param directory - フォルダのパス
@@ -155,12 +173,26 @@ function readmesOf(directory: string, source: string): string[] {
  * @param docs - 読み取った `docs.json`
  * @returns 行き先を引く関数の組
  */
-export function createDocumentLinks({ groups, repository }: DocsJson): DocumentLinks {
+export function createDocumentLinks({
+  groups,
+  referenceLinks,
+  repository,
+}: DocsJson): DocumentLinks {
   const items = new Map<string, PortalItem>(
-    groups
-      .flatMap((group) => group.sections)
-      .flatMap((section) => section.items)
-      .flatMap((item) => (item.source === undefined ? [] : [[item.source, item] as const])),
+    [
+      ...referenceLinks.map(({ title, path, source }) => ({
+        name: title,
+        path,
+        source,
+        lang: "all" as const,
+      })),
+      ...groups
+        .flatMap((group) => group.sections)
+        .flatMap((section) => [
+          ...section.items,
+          ...(section.subgroups ?? []).flatMap((subgroup) => subgroup.items),
+        ]),
+    ].flatMap((item) => (item.source === undefined ? [] : [[item.source, item] as const])),
   );
 
   /**
@@ -179,19 +211,19 @@ export function createDocumentLinks({ groups, repository }: DocsJson): DocumentL
       return { kind: "page", href };
     }
 
-    if (SCHEME.test(href)) {
+    if (MAIL.test(href)) {
       return { kind: "external", href };
     }
 
-    const target = source === undefined ? null : resolvePath(source, href);
+    const target = source === undefined || SCHEME.test(href) ? null : resolvePath(source, href);
 
     if (source === undefined || target === null) {
       return { kind: "unavailable" };
     }
 
-    const { path, query, fragment, isDirectory } = target;
+    const { path, fragment, isDirectory } = target;
     const item = itemAt(path, source);
-    const suffix = `${query}${fragment === "" ? "" : `#${encodeURIComponent(fragment)}`}`;
+    const suffix = suffixOf(target);
     const upstream = repository
       ? `${repositoryUrl(repository, isDirectory && !item ? "tree" : "blob", item?.source ?? path)}${suffix}`
       : null;
@@ -203,7 +235,7 @@ export function createDocumentLinks({ groups, repository }: DocsJson): DocumentL
     if (item) {
       const link = { fragment, href: upstream ?? item.path };
 
-      return item.source === source && fragment !== ""
+      return item.source === source
         ? { kind: "heading", ...link }
         : { kind: "document", item, ...link };
     }
@@ -212,21 +244,23 @@ export function createDocumentLinks({ groups, repository }: DocsJson): DocumentL
   }
 
   function imageOf(source: string | undefined, src: string): string | null {
-    if (SCHEME.test(src)) {
+    if (WEB_PAGE.test(src)) {
       return src;
     }
 
-    const target = source === undefined ? null : resolvePath(source, src);
+    const target = source === undefined || SCHEME.test(src) ? null : resolvePath(source, src);
 
     if (target === null) {
       return null;
     }
 
+    const suffix = suffixOf(target);
+
     if (target.path.startsWith(SITE_SOURCE)) {
-      return `../${encodePath(target.path.slice(SITE_SOURCE.length))}`;
+      return `../${encodePath(target.path.slice(SITE_SOURCE.length))}${suffix}`;
     }
 
-    return repository ? repositoryUrl(repository, "raw", target.path) : null;
+    return repository ? `${repositoryUrl(repository, "raw", target.path)}${suffix}` : null;
   }
 
   return { linkOf, imageOf };

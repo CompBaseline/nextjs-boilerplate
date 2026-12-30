@@ -37,6 +37,7 @@ const portalReferenceLinkSchema = z.object({
   sectionId: z.string(),
   title: z.string(),
   path: z.string(),
+  source: z.string().optional(),
 });
 
 const portalRepositorySchema = z.object({
