@@ -70,10 +70,10 @@ Codex 固有の設定とスキルの正本は [`.codex/README.md`](../.codex/REA
 
 `make <target>` を載せるかは、**recipe の中に `deny` の操作が在るかで決まる。**
 [`command-guard`](../scripts/command-guard/) が見るのはコマンドの形であって Makefile の中ではない
-ので、載せなければターゲット名がそのまま `deny` の穴になる。`make tag-*` が残るのはタグを打つ
-からではなく、recipe が呼ぶ [`scripts/release`](../scripts/release/) が `git switch production` と
-`git reset --hard origin/production` を踏むからである。recipe が別のスクリプトへ委ねていても、
+ので、載せなければターゲット名がそのまま `deny` の穴になる。recipe が別のスクリプトへ委ねていても、
 見るのはそのスクリプトの中まで含めた実行内容である。
+
+`make tag-*` は例外として `deny` に残す。送ったリリースのタグは保護されていて、打ち直せない。
 
 ### 載せないもの
 
