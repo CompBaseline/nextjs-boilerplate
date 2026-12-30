@@ -24,7 +24,7 @@ export function CartClearRequestButton() {
   return (
     <Button
       aria-haspopup="dialog"
-      className="w-full"
+      className="w-full shrink-0"
       data-cart-focus={CART_FOCUS_TARGET.CLEAR}
       onClick={request}
       size={BUTTON_SIZE.SMALL}
