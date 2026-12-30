@@ -113,7 +113,7 @@ const inputGroupAddonVariants = cva(
  * @param event - addon が受け取った click event。
  */
 function forwardFocusToControl(event: MouseEvent<HTMLDivElement>): void {
-  if (event.target instanceof HTMLElement && event.target.closest("button")) {
+  if (event.target instanceof Element && event.target.closest("button")) {
     return;
   }
 
@@ -274,8 +274,8 @@ export function InputGroupInput({ className, ...props }: InputGroupInputProps) {
         "flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:outline-hidden dark:bg-transparent",
         className,
       )}
-      data-slot="input-group-control"
       {...props}
+      data-slot="input-group-control"
     />
   );
 }
@@ -304,8 +304,8 @@ export function InputGroupTextarea({ className, ...props }: InputGroupTextareaPr
         "flex-1 resize-none rounded-none border-0 bg-transparent py-3 shadow-none focus-visible:outline-hidden dark:bg-transparent",
         className,
       )}
-      data-slot="input-group-control"
       {...props}
+      data-slot="input-group-control"
     />
   );
 }

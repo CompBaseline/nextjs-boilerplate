@@ -7,7 +7,7 @@ import {
 } from "@/components/design-system/display/list/list";
 
 import { Stepper, StepperItem } from "./stepper";
-import { STEPPER_STATE } from "./stepper.definition";
+import { STEPPER_ORIENTATION, STEPPER_STATE } from "./stepper.definition";
 
 const meta = {
   title: "Display/Stepper",
@@ -55,6 +55,30 @@ export const NotStarted: Story = {
         </ListItemContent>
       </StepperItem>
       <StepperItem marker={2}>
+        <ListItemContent>
+          <ListItemTitle>確認</ListItemTitle>
+        </ListItemContent>
+      </StepperItem>
+      <StepperItem marker={3}>
+        <ListItemContent>
+          <ListItemTitle>完了</ListItemTitle>
+        </ListItemContent>
+      </StepperItem>
+    </Stepper>
+  ),
+};
+
+/** 済ませた段階へ戻った状態。印は通過済みと同じ check で、外側に現在地を示す輪が付く。 */
+export const PassedCurrent: Story = {
+  args: { label: "登録の進捗", orientation: STEPPER_ORIENTATION.HORIZONTAL },
+  render: (args) => (
+    <Stepper {...args}>
+      <StepperItem marker={1} state={STEPPER_STATE.COMPLETE}>
+        <ListItemContent>
+          <ListItemTitle>入力</ListItemTitle>
+        </ListItemContent>
+      </StepperItem>
+      <StepperItem marker={2} passed state={STEPPER_STATE.CURRENT}>
         <ListItemContent>
           <ListItemTitle>確認</ListItemTitle>
         </ListItemContent>

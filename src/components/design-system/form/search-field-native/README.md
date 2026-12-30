@@ -53,4 +53,4 @@ The landmark is expressed with the HTML `search` element rather than a `role="se
 
 Storybook checks the default search field, adding helper text, reflecting the current search condition, a query to carry over, changing the submit button's text, and changing the query name.
 
-The tests check that a GET form sits in the landmark of a `search` element, `type="search"` and the default query name, specifying the query name and initial value, that `hiddenParams` are included in the submitted values, that only the search term is submitted when nothing is carried over, that the submit button is `type="submit"`, and the automated a11y check.
+The tests check that a GET form sits in the landmark of a `search` element, `type="search"` and the default query name, specifying the query name and initial value, that `hiddenParams` are included in the submitted values, that only the search term is submitted when nothing is carried over, that the submit button is `type="submit"`, that pressing the search icon moves focus to the input, and the automated a11y check.

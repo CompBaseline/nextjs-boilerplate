@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -32,6 +33,16 @@ describe("SearchFieldNative", () => {
 
     expect(input).toHaveAttribute("type", "search");
     expect(input).toHaveAttribute("name", "q");
+  });
+
+  it("虫眼鏡を押すと検索欄へ focus が移る", async () => {
+    const { container } = render(<SearchFieldNative action="/items" label="項目を検索" />);
+    const addon = container.querySelector("[data-slot='input-group-addon']");
+    if (addon === null) throw new Error("addon が見つかりません");
+
+    await userEvent.click(addon);
+
+    expect(screen.getByRole("searchbox", { name: "項目を検索" })).toHaveFocus();
   });
 
   it("query の名前と初期値を呼び出し元が決められる", () => {

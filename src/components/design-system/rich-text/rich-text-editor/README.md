@@ -25,7 +25,7 @@ The main props are as follows.
 | `label` (required) | The accessible name of the editing surface. The editing surface is exposed as a `textbox` but has no visual label, so this alone conveys "what this field is for". |
 | `onChange` (required) | Receives the current content as an HTML string whenever the content changes. |
 | `defaultValue` | HTML string to show initially. Pass it when editing saved content. |
-| `disabled` | While `true`, the editor is read-only and the formatting actions do not work; switching to the preview still works. |
+| `disabled` | While `true`, the editor is read-only and the formatting actions do not work; switching to the preview still works. It can be switched after mount without losing the content or the undo history. An open link input is hidden while `true`. |
 | `className` | Class added to the outer frame. |
 
 ## Use Cases
@@ -144,6 +144,8 @@ With a selection, the selection becomes the link; with only a cursor, the link t
 
 To avoid creating an `a` with no link target, empty input is not applied and the reason is shown.
 
+The Enter that confirms an IME conversion does not apply the link.
+
 While editing, clicking a link does not open it. This avoids unintended navigation inside the editing surface.
 
 ### Moving within the toolbar
@@ -180,6 +182,6 @@ The implementation uses TipTap (ProseMirror), but the vendor does not appear in 
 
 Storybook covers the empty state, the state with saved content loaded, the read-only state, and the case where tags outside the allowlist are passed as the initial value. Each story lists the HTML passed to the caller, so the correspondence between actions and output can actually be checked.
 
-The tests cover rendering the toolbar and a named editing surface, moving within the toolbar with the arrow keys and Home / End while skipping actions that cannot be pressed, that only one button stays in the Tab order, loading the initial value and dropping tags outside the allowlist, that editing is impossible when read-only, that every formatting button toggles its pressed state, that changing the paragraph kind notifies the changed HTML, that undo and redo can be pressed only while they can run, link entry, applying it with and without a selection, applying it with Enter, showing the reason when rejecting a protocol outside the allowlist or empty input, removing it, **that the hinted keys match the extensions' registrations**, and the automated a11y check.
+The tests cover rendering the toolbar and a named editing surface, moving within the toolbar with the arrow keys and Home / End while skipping actions that cannot be pressed, that only one button stays in the Tab order, loading the initial value and dropping tags outside the allowlist, that editing is impossible when read-only, switching to read-only and back after mount, that every formatting button toggles its pressed state, that changing the paragraph kind notifies the changed HTML, that undo and redo can be pressed only while they can run, link entry, applying it with and without a selection, applying it with Enter but not with the Enter that confirms an IME conversion, that this Enter does not submit an outer form, that text typed after an insertion stays out of the link, that clicking a link while editing does not open it, showing the reason when rejecting a protocol outside the allowlist or empty input, removing it, **that the hinted keys match the extensions' registrations**, and the automated a11y check.
 
 **The relationship with the allowlist is pinned by tests.** They check that the list of nodes and marks the editor reads and writes matches the derived set, that the tags the editor can emit fit in `RICH_TEXT_TAG_NAMES`, that the editor's output keeps its elements and attributes after sanitizing, and that the editor itself does not output a protocol outside the allowlist. Adding an extension makes these four fail.

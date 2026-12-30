@@ -241,6 +241,7 @@ describe("startBrowserTracing", () => {
     expect(trace.getSpanContext(context.active())).toMatchObject({
       traceId: TRACE_ID,
       spanId: DOCUMENT_SPAN_ID,
+      traceFlags: 1,
     });
   });
 
@@ -340,6 +341,16 @@ describe("startBrowserTracing", () => {
   });
 
   // ----- 異常系 -----
+  it.each([
+    ["版が違う", `01-${TRACE_ID}-${DOCUMENT_SPAN_ID}-01`],
+    ["trace の id が短い", `00-${TRACE_ID.slice(1)}-${DOCUMENT_SPAN_ID}-01`],
+    ["後ろに余分が付く", `${TRACEPARENT}-00`],
+  ])("形式に合わない traceparent（%s）では、根の文脈から始める", async (_, traceparent) => {
+    (await load()).startBrowserTracing(traceparent);
+
+    expect(context.active()).toBe(ROOT_CONTEXT);
+  });
+
   it("直列化できない span を送らず、送出を終わったものとして閉じる", async () => {
     (await load()).startBrowserTracing(TRACEPARENT);
     mocks.serialize.mockReturnValue(undefined);
