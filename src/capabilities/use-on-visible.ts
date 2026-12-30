@@ -5,54 +5,44 @@ import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 /** {@link useOnVisible} の調整。 */
 export type OnVisibleOptions = {
   /**
-   * 見えたと見なす手前の距離（CSS の長さ）。
+   * 見えたとみなす範囲を広げる余白（CSS の長さ）。画面に入り切る前に知らせたいときに使う。
    *
-   * @remarks
-   * 画面に入り切る前に知らせたいときに広げます。省略すると、実際に交差した時点で知らせます。
+   * @defaultValue 余白なし
    */
   rootMargin?: string;
   /**
-   * 見張るかどうか。
+   * 見えたら始めることを見分ける値。続きの印など。
    *
    * @remarks
-   * `false` にした描画から、知らせは止まります。目印を描いたまま知らせだけを止めたい場面
-   * （読み終えている、続きが無い）で、要素の出し入れと分けて扱えます。
+   * 要素が見えたまま、次のことを始めたいときは、値を変えてください。変わるたびに、見えていれば
+   * もう一度知らせます。`null` にした描画から、知らせは止まります。要素は置いたままにできます。
    *
-   * @defaultValue `true`
+   * @defaultValue 空文字列
    */
-  enabled?: boolean;
+  next?: string | null;
 };
 
 /**
  * 要素が見えたことを知る。
  *
  * @remarks
- * `IntersectionObserver` の購読を hook として供給します。**何をするかは持ちません。** 見えた
- * ことを知らせるだけで、そこで何を始めるかは呼び出し側が決めます。
+ * 見えたままの要素は、`next` が変わるまで、もう一度は知らせません。描き直した直後でも、いちばん新しい
+ * `onVisible` を呼びます。
  *
- * **状態ではなく callback で返します。** 「見えている」を state として配ると、読む側はそれを
- * 見張る effect を書くことになり、最新の処理を掴み続ける仕組みもそこで要ります。見えた
- * 瞬間に一度だけ何かを始める使い方では、その一式が読む側の数だけ増えます。
- *
- * 渡された処理は、描き直した直後でも、いちばん新しいものが呼ばれます。処理が変わるたびに
- * 購読を張り直さないのは、張り直しの瞬間に交差が起きていると知らせが落ちるためです。
- *
- * サーバでは何も起きません。`IntersectionObserver` は browser にしか無く、初回の描画は
- * 「まだ見えていない」として進みます。**位置が動く出し分けには使わないでください**（この hook が
- * 知らせるのは見えたことだけで、レイアウトを決める材料ではありません）。
+ * **最初の描画の配置を、この知らせに頼らないでください。** サーバでは知らせません。
  *
  * @param onVisible - 要素が見えたときに呼ぶ処理
- * @param options - 手前の距離と、見張るかどうか
+ * @param options - 見えたとみなす範囲と、見張り方
  * @returns 見張る要素へ渡す ref
  */
 export function useOnVisible(
   onVisible: () => void,
   options: OnVisibleOptions = {},
 ): RefObject<HTMLDivElement | null> {
-  const { rootMargin, enabled = true } = options;
+  const { next = "", rootMargin } = options;
   const ref = useRef<HTMLDivElement | null>(null);
-  const notifyVisible = useEffectEvent(() => {
-    if (enabled) {
+  const notifyVisible = useEffectEvent((watched: string) => {
+    if (watched === next) {
       onVisible();
     }
   });
@@ -60,7 +50,7 @@ export function useOnVisible(
   useEffect(() => {
     const target = ref.current;
 
-    if (target === null || !enabled) {
+    if (target === null || next === null) {
       return;
     }
 
@@ -68,7 +58,7 @@ export function useOnVisible(
     const observer = new IntersectionObserver(
       (entries) => {
         if (watching && entries.some((entry) => entry.isIntersecting)) {
-          notifyVisible();
+          notifyVisible(next);
         }
       },
       { rootMargin },
@@ -77,11 +67,10 @@ export function useOnVisible(
     observer.observe(target);
 
     return () => {
-      // `disconnect()` は、すでに予約された通知を取り消さない。
       watching = false;
       observer.disconnect();
     };
-  }, [enabled, rootMargin]);
+  }, [next, rootMargin]);
 
   return ref;
 }

@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { RedirectType, redirect } from "next/navigation";
+import { RedirectType, redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
 import { getSignedInCart, removeMyCartItem } from "@/adapters/server/api/cart";
 import { createPurchase, PURCHASE_COUPON_FIELD } from "@/adapters/server/api/purchases";
+import { reportUnsentFailure } from "@/adapters/server/http/unsent-failure";
 import { reserve, sendRecorded } from "@/adapters/server/submission-record/submission-record";
 import {
   endSubmission,
@@ -167,6 +168,8 @@ async function removeOrderedLines(
   try {
     await Promise.all(lines.map(({ productId }) => removeMyCartItem(viewer, productId)));
   } catch (cause) {
+    unstable_rethrow(cause);
+
     reportQuietly(() =>
       getLogger().warn("購入した明細をカートから取り除けませんでした", { cause: String(cause) }),
     );
@@ -217,6 +220,8 @@ export async function reserveOrderAction(
   try {
     cart = await getSignedInCart();
   } catch (error) {
+    unstable_rethrow(error);
+
     return rejected(unsentFailureState(error));
   }
 
@@ -293,7 +298,12 @@ export async function sendOrderAction(
 
         return succeededActionState(purchaseId);
       } catch (error) {
-        return purchaseFailureState(error);
+        unstable_rethrow(error);
+
+        const state = purchaseFailureState(error);
+        if (!send.isSent) reportUnsentFailure(ORDER.name, error);
+
+        return state;
       }
     },
     receiptOf: () => ordered.purchaseId,
@@ -364,6 +374,8 @@ async function linesToOrder(
   try {
     lines = shownLinesOf((await getSignedInCart()).lines);
   } catch (error) {
+    unstable_rethrow(error);
+
     return { status: "unread", state: unsentFailureState(error) };
   }
 

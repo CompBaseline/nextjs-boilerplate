@@ -7,8 +7,9 @@ import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
-import { DELIVERY_CONFLICT_MESSAGE } from "../../form-state";
+import { DELIVERY_CONFLICT_MESSAGE, type DeliveryState } from "../../form-state";
 import { SHIPPED_PURCHASES } from "../../shipments.fixture";
 import { DeliveryListCard } from "./delivery-list";
 
@@ -75,13 +76,35 @@ describe("DeliveryListCard", () => {
     expect(submittedCodes(0)).toEqual([SHIPPED_PURCHASES[1]?.code]);
   });
 
-  it("成立すると配達確認の見出しを出す", async () => {
+  it("同じ注文を続けて押しても 1 回だけ送り、別の注文は送る", async () => {
     render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
 
-    await userEvent.click(deliverActionAt(0));
+    await act(async () => {
+      deliverActionAt(0).click();
+      deliverActionAt(0).click();
+      deliverActionAt(1).click();
+    });
 
-    expect(await screen.findByText("配達を確認しました")).toBeVisible();
+    expect(deliverAction).toHaveBeenCalledTimes(2);
+    expect(submittedCodes(0)).toEqual([SHIPPED_PURCHASES[0]?.code]);
+    expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[1]?.code]);
   });
+
+  it.each([0, 1])(
+    "%i 番目の注文の確認が成立すると、その番号を添えて配達確認の見出しを出す",
+    async (index) => {
+      const code = SHIPPED_PURCHASES[index]?.code;
+      deliverAction.mockImplementation(async (_state: DeliveryState, formData: FormData) =>
+        succeededActionState({ purchaseCode: String(formData.get("purchaseCode")) }),
+      );
+      render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
+
+      await userEvent.click(deliverActionAt(index));
+
+      expect(await screen.findByText("配達を確認しました")).toBeVisible();
+      expect(screen.getByText(`注文 ${code} を配達済みにしました。`)).toBeVisible();
+    },
+  );
 
   it("配達を待っている注文が無ければ、その旨を述べる", () => {
     render(<DeliveryListCard deliverAction={deliverAction} purchases={[]} />);
@@ -136,6 +159,10 @@ describe("DeliveryListCard", () => {
     await waitFor(() => expect(deliverActionAt(0)).toBe(pending));
     expect(pending).toBeEnabled();
     expect(pending).not.toHaveAttribute("aria-disabled");
+
+    await userEvent.click(pending);
+
+    expect(submittedCodes(1)).toEqual([SHIPPED_PURCHASES[0]?.code]);
   });
 
   it("通らなかった理由が無ければ、何も述べない", async () => {
@@ -159,5 +186,49 @@ describe("DeliveryListCard", () => {
     expect(viewersToSend()).toEqual(
       Array.from({ length: SHIPPED_PURCHASES.length }, () => SCREEN_PERSON.reference),
     );
+  });
+
+  it.each([
+    { name: "今回送った注文の", sent: 0, title: "結果を確認できませんでした" },
+    { name: "別の注文の", sent: 1, title: "配達済みにできませんでした" },
+  ])("$name結果の分からない確認が残っていれば、見出しは「$title」", async ({ sent, title }) => {
+    deliverAction.mockResolvedValue({
+      ...withOpenSubmission(
+        failedActionState({ formError: "応答がありません。" }),
+        SHIPPED_PURCHASES[0]?.code ?? "",
+      ),
+      purchaseCode: SHIPPED_PURCHASES[sent]?.code,
+    });
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await userEvent.click(deliverActionAt(sent));
+
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("応答がありません。")).toBeVisible();
+  });
+
+  it("続けて送った 2 件の結果がまとめて届いても、先の注文の履歴を次の送信へ渡す", async () => {
+    const [first, second] = SHIPPED_PURCHASES.map(({ code }) => code);
+    const failed = failedActionState({ formError: "応答がありません。" });
+    const opened = { ...withOpenSubmission(failed, first ?? ""), purchaseCode: first };
+    deliverAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = () => resolve(opened);
+      }),
+    );
+    deliverAction.mockResolvedValueOnce({ ...opened, purchaseCode: second });
+    render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+      wrapper: ScreenPersonBoundary,
+    });
+
+    await userEvent.click(deliverActionAt(0));
+    await userEvent.click(deliverActionAt(0));
+    await act(async () => settle());
+
+    await waitFor(() => expect(deliverAction).toHaveBeenCalledTimes(2));
+    expect(deliverAction.mock.calls[1]?.[0]).toBe(opened);
+    expect(await screen.findByText("配達済みにできませんでした")).toBeVisible();
   });
 });

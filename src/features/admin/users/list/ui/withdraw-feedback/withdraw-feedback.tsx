@@ -6,7 +6,24 @@ import type { WithdrawUserState } from "../../form-state";
 export type WithdrawFeedbackProps = {
   /** 直前の退会の結果。 */
   state: WithdrawUserState;
+  /** 同じ利用者に、結果の分からない退会が残っているか。 */
+  isOutcomeOpen: boolean;
 };
+
+/**
+ * 退会の失敗に付ける見出しを選ぶ。
+ *
+ * @param name - 退会させようとした利用者の呼び名。読めなければ undefined
+ * @param isOutcomeOpen - 同じ利用者に、結果の分からない退会が残っているか
+ * @returns 見出し
+ */
+function failureTitle(name: string | undefined, isOutcomeOpen: boolean): string {
+  if (name === undefined) return "退会させられませんでした";
+
+  return isOutcomeOpen
+    ? `${name} の退会の結果を確認できませんでした`
+    : `${name} を退会させられませんでした`;
+}
 
 /**
  * 退会させた結果の報せ。
@@ -20,7 +37,7 @@ export type WithdrawFeedbackProps = {
  */
 export const WithdrawFeedback = withPartSpan(
   "features/admin/users/list/ui/withdraw-feedback/withdraw-feedback",
-  ({ state }: WithdrawFeedbackProps) => {
+  ({ state, isOutcomeOpen }: WithdrawFeedbackProps) => {
     if (state.status === "success") {
       return (
         <Alert>
@@ -35,7 +52,7 @@ export const WithdrawFeedback = withPartSpan(
     if (state.status === "error" && state.formError !== null) {
       return (
         <Alert variant="destructive">
-          <AlertTitle>退会させられませんでした</AlertTitle>
+          <AlertTitle>{failureTitle(state.target?.name, isOutcomeOpen)}</AlertTitle>
           <AlertDescription>{state.formError}</AlertDescription>
         </Alert>
       );

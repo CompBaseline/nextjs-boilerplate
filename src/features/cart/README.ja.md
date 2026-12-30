@@ -124,7 +124,7 @@
 | `setCartItemQuantityAction` | `actions.ts` | `CartActionState` | `revalidatePath` | その操作の隣に出す |
 | `removeCartItemAction` | `actions.ts` | `CartActionState` | 同上。取り消しの案内を消えた行の場所へ | 同上 |
 | `clearCartAction` | `actions.ts` | `CartActionState` | 同上 | 同上 |
-| `addToCartAction` | `facade/add-to-cart/` | `ActionState<void>` | 同上。中身を開く | 同上 |
+| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | 同上。中身を開く | 同上 |
 
 **`addToCartAction` だけ置き場が違います。** 呼ぶのは他の feature で、区画は feature の内部を
 参照できないため（`architecture.ts` の `features-facade`）、Action も区画の中に置きます。

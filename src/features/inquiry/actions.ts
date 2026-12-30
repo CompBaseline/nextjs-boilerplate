@@ -1,9 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 import { postMyInquiryMessage } from "@/adapters/server/api/inquiries";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
+import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -43,7 +45,7 @@ const REJECTED_BODY_MESSAGE = "本文は受け付けられませんでした。�
  *
  * @param _previous - 直前の呼び出しの結果。ここでは参照しない。
  * @param formData - 送信欄から届いたフォームの内容。
- * @returns 送信結果。成功時は値を持たず、失敗時は項目ごとの理由を持つ。認証が切れていた場合は
+ * @returns 送信結果。成功時は値を持たず、失敗時は項目かフォーム全体の理由を持つ。認証が切れていた場合は
  * redirect するため戻らない。
  */
 export async function sendInquiryMessageAction(
@@ -58,10 +60,21 @@ export async function sendInquiryMessageAction(
       : failedActionState({ fieldErrors: { [INQUIRY_BODY_FIELD]: [parsed.bodyError] } });
   }
 
+  const submission = createSubmissionTally();
+
   try {
-    await postMyInquiryMessage(readViewerField(formData), parsed.body, parsed.idempotencyKey);
+    await postMyInquiryMessage(
+      readViewerField(formData),
+      parsed.body,
+      parsed.idempotencyKey,
+      submission.onAttempt,
+    );
   } catch (error) {
+    unstable_rethrow(error);
+
     if (isUnauthenticated(error)) redirect(loginPath(INQUIRY_PATH));
+
+    if (submission.conclusion === "unsent") return unsentFailureState("inquiry.send", error);
 
     if (findAppError(error)?.kind === ErrorKind.VALIDATION) {
       return failedActionState({

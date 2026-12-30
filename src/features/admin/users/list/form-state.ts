@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { OpenSubmissionCarrier } from "@/model/open-submission";
 
 /**
  * 退会させた結果。
@@ -8,7 +9,11 @@ import type { ActionState } from "@/model/action-state";
  * 織り込む必要があり、**成立した時点でその行は一覧から消えている**ことがあるからです
  * （「有効」で絞り込んでいるとき）。
  */
-export type WithdrawUserState = ActionState<{ readonly name: string }>;
+export type WithdrawUserState = ActionState<{ readonly name: string }> &
+  OpenSubmissionCarrier & {
+    /** 退会させようとした利用者。読めなければ null。 */
+    readonly target?: { readonly id: string; readonly name: string } | null;
+  };
 
 /**
  * 利用者を退会させる送信先。

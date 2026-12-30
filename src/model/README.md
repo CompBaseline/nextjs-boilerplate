@@ -36,6 +36,8 @@ The pure kernel that holds display Value Objects, formatters, unit conversion, d
 | `media.ts` | Builds display URLs from object keys of the delivery platform |
 | `pagination.ts` | Types representing one page for cursor-based and offset-based paging, plus appending for incremental fetching and conversion to page numbers |
 | `action-state.ts` | The container for the result a Server Action returns to the screen. Field errors, form errors, success value |
+| `open-submission.ts` | Which submissions of a form without an idempotency key still have an unknown outcome, per person and target. The history rides on the result and lasts until that target goes through, or until newer ones push it past the limit |
+| `submission-title.ts` | The heading of a failure: the operation's own wording, or that the result could not be confirmed |
 | `search-params.ts` | Rules that turn how many times the same URL key appears into a value's meaning. Used together with zod schemas |
 | `idempotency-key.ts` | The key that identifies one change, the name of the form field that carries it, and which responses settle a submission (renew the key) or leave its outcome open (keep the key and the content) |
 | `uuid.ts` | Unique values a screen creates. RFC 9562 version 7, creatable even from sources that are not a secure context |

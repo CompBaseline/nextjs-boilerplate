@@ -6,6 +6,7 @@ import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 import { setCartItemQuantityAction } from "../../actions";
 import { EARPHONE_LINE, INSUFFICIENT_LINE, WATCH_LINE } from "../../cart.fixture";
@@ -121,11 +122,15 @@ export const WithoutLines: Story = {
   ),
 };
 
-/** 戻せなかった場合。案内を残したまま、その下に理由を出す。 */
+/** 応答が返らず、戻せたか分からない場合。案内を残したまま、その下に理由を出す。 */
 export const UndoFailed: Story = {
   beforeEach: () => {
     mocked(setCartItemQuantityAction).mockResolvedValue(
-      failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+      withOpenSubmission(
+        failedActionState({ formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message }),
+        WATCH_LINE.productId,
+        "",
+      ),
     );
   },
   render: () => <LineList removed={[WATCH_LINE]} />,
@@ -133,7 +138,7 @@ export const UndoFailed: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(await canvas.findByRole("button", { name: /をカートに戻す/ }));
-    await canvas.findByText("カートに戻せませんでした");
+    await canvas.findByText("結果を確認できませんでした");
     canvas.getByRole("button", { name: /をカートに戻す/ }).focus();
   },
 };

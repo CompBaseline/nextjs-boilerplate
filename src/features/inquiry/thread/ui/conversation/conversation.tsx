@@ -25,6 +25,7 @@ import { idleActionState } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import { mergeMessages, pruneApplied, toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryMessage } from "@/model/inquiry/inquiry";
+import { submissionFailureTitle } from "@/model/submission-title";
 
 import { sendInquiryMessageAction } from "../../../actions";
 import { toConnectionStatus } from "../../../connection-status";
@@ -43,8 +44,6 @@ const VIEWPORT_LABEL = "サポートとのやり取り";
 const EMPTY_MESSAGE = "まだやり取りはありません。ご用件をお送りください。";
 
 const FAILURE_TITLE = "送信できませんでした";
-/** 結果の定まらない失敗の見出し。届いていることがあるので、送信できなかったとは言わない。 */
-const OPEN_OUTCOME_TITLE = "結果を確認できませんでした";
 
 /**
  * 投稿の契約が競合（409）を何に充てているか。
@@ -153,7 +152,7 @@ export function InquiryConversation({ history }: InquiryConversationProps) {
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title={outcomeOpen ? OPEN_OUTCOME_TITLE : FAILURE_TITLE}
+          title={submissionFailureTitle(outcomeOpen, FAILURE_TITLE)}
           variant="destructive"
         />
       ) : null}

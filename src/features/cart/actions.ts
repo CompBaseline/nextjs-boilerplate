@@ -1,16 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 
 import { clearMyCart, removeMyCartItem, setMyCartItem } from "@/adapters/server/api/cart";
+import type { AttemptObserver } from "@/adapters/server/http/request";
+import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import {
   type ActionState,
   actionStateFromError,
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { carryOpenSubmissions, type OpenSubmissionCarrier } from "@/model/open-submission";
 import { readViewerField } from "@/model/viewer";
 
+import { CART_TARGET } from "./cart-target";
 import { readProductId, readQuantity } from "./parse-cart-form";
 
 /**
@@ -32,10 +37,11 @@ function revalidateCart(): void {
  * 成功しても返す値はありません。操作の後に画面が出すのは更新後のカートであり、それは同じ往復で
  * 再描画される Server Component が持ちます。
  */
-export type CartActionState = ActionState<void> & {
-  /** 操作した行の商品。失敗を、その行へ返すために持つ。 */
-  readonly productId?: string;
-};
+export type CartActionState = ActionState<void> &
+  OpenSubmissionCarrier & {
+    /** 操作した行の商品。失敗を、その行へ返すために持つ。 */
+    readonly productId?: string;
+  };
 
 /** 送信された内容を解けなかったときの文言。 */
 const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画面を読み込み直してください。";
@@ -49,13 +55,32 @@ const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画�
  *
  * 在庫を超えた数量も拒みません。買えるかどうかは明細の `issues` として次の取得で現れます。
  *
- * @param _previous - 直前の結果。参照しない
+ * @param previous - 直前の結果
  * @param formData - 送信された商品と数量
  * @returns 操作の結果
  */
 export async function setCartItemQuantityAction(
-  _previous: CartActionState,
+  previous: CartActionState,
   formData: FormData,
+): Promise<CartActionState> {
+  const submission = createSubmissionTally();
+  const state = await setQuantity(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: readProductId(formData), conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容を確かめ、明細の数量を変える。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 操作の結果
+ */
+async function setQuantity(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<CartActionState> {
   const productId = readProductId(formData);
   const quantity = readQuantity(formData);
@@ -68,8 +93,10 @@ export async function setCartItemQuantityAction(
   }
 
   try {
-    await setMyCartItem(readViewerField(formData), productId, quantity);
+    await setMyCartItem(readViewerField(formData), productId, quantity, onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     return { ...actionStateFromError(error), productId };
   }
 
@@ -84,13 +111,32 @@ export async function setCartItemQuantityAction(
  * @remarks
  * 対象が既に無くても成功します。買えない明細も取り除けます。
  *
- * @param _previous - 直前の結果。参照しない
+ * @param previous - 直前の結果
  * @param formData - 送信された商品
  * @returns 操作の結果
  */
 export async function removeCartItemAction(
-  _previous: CartActionState,
+  previous: CartActionState,
   formData: FormData,
+): Promise<CartActionState> {
+  const submission = createSubmissionTally();
+  const state = await removeItem(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: readProductId(formData), conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 送信内容を確かめ、明細を取り除く。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 操作の結果
+ */
+async function removeItem(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<CartActionState> {
   const productId = readProductId(formData);
 
@@ -99,8 +145,10 @@ export async function removeCartItemAction(
   }
 
   try {
-    await removeMyCartItem(readViewerField(formData), productId);
+    await removeMyCartItem(readViewerField(formData), productId, onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     return { ...actionStateFromError(error), productId };
   }
 
@@ -115,17 +163,35 @@ export async function removeCartItemAction(
  * @remarks
  * カートそのものは残ります。空にしても利用者の同一性は切れません。
  *
- * @param _previous - 直前の結果。参照しない
+ * @param previous - 直前の結果
  * @param formData - 画面を開いた人の値を含む送信内容
  * @returns 操作の結果
  */
 export async function clearCartAction(
-  _previous: CartActionState,
+  previous: CartActionState,
   formData: FormData,
 ): Promise<CartActionState> {
+  const submission = createSubmissionTally();
+  const state = await clearCart(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: CART_TARGET, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * カートを空にする。
+ *
+ * @param formData - 送信内容
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
+ * @returns 操作の結果
+ */
+async function clearCart(formData: FormData, onAttempt: AttemptObserver): Promise<CartActionState> {
   try {
-    await clearMyCart(readViewerField(formData));
+    await clearMyCart(readViewerField(formData), onAttempt);
   } catch (error) {
+    unstable_rethrow(error);
+
     return actionStateFromError(error);
   }
 

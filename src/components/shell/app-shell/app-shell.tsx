@@ -1,7 +1,6 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-
 import { cn } from "@/components/cn";
+import { ScreenLink } from "@/components/design-system/navigation/screen-link/screen-link";
 import { PullToRefresh } from "../pull-to-refresh/pull-to-refresh";
 import {
   APP_SHELL_HEADER_HEIGHT,
@@ -96,9 +95,9 @@ export function AppShell({
       >
         <div className="mx-auto flex h-full w-full max-w-5xl items-center gap-2 px-4 md:px-6">
           {hasMenu ? <AppShellMenu items={navItems} navSlot={menuNavSlot} /> : null}
-          <Link href="/" className="font-brand tracking-wider">
+          <ScreenLink href="/" className="font-brand tracking-wider">
             {siteName}
-          </Link>
+          </ScreenLink>
           <div className="ml-auto flex items-center gap-1">
             {hasNav ? (
               <nav aria-label="主要な導線" className="hidden items-center gap-1 md:flex">

@@ -6,10 +6,12 @@ import { useActionState } from "react";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import type { Product } from "@/model/product/product";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
 import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { ProductSubmitButton } from "../ui/submit-button/submit-button";
@@ -39,6 +41,7 @@ export type AdminProductStockViewProps = {
  * @see Storybook `Page/Admin/Products/Stock`
  */
 export function AdminProductStockView({ adjustAction, product }: AdminProductStockViewProps) {
+  const viewer = useViewerValue();
   const [state, dispatch, pending] = useActionState<StockFormState, FormData>(
     adjustAction,
     idleActionState(),
@@ -57,7 +60,10 @@ export function AdminProductStockView({ adjustAction, product }: AdminProductSto
       {failed && state.formError !== null ? (
         <FormFeedback
           description={state.formError}
-          title="在庫を更新できませんでした"
+          title={submissionFailureTitle(
+            hasOpenSubmission(state, viewer, product.id),
+            "在庫を更新できませんでした",
+          )}
           variant="destructive"
         >
           {conflicted ? (
