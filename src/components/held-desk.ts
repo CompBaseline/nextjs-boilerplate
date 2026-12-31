@@ -2,7 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 import { startTransition } from "react";
 import { flushSync } from "react-dom";
 
-import { createAppError } from "@/errors/app-error";
+import { createAppError, findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import {
   type ActionState,
@@ -108,6 +108,8 @@ export type HeldDeskOptions<T, TField extends string> = {
    * @defaultValue false
    */
   readonly keepsCompleted?: boolean;
+  /** 封、開ける頼み、送信のどれかが失敗した分類を受け取り、ログインの理由なら、いまの人を確かめさせる。 */
+  readonly recheckViewer: (kind: ErrorKind | undefined) => void;
   readonly onChange: (view: HeldView<T, TField>) => void;
 };
 
@@ -170,6 +172,7 @@ export function createHeldDesk<T, TField extends string>({
   ports,
   isShown,
   keepsCompleted = false,
+  recheckViewer,
   onChange,
 }: HeldDeskOptions<T, TField>): HeldDesk<T, TField> {
   let screen: HeldScreen = createHeldScreen("");
@@ -537,6 +540,8 @@ export function createHeldDesk<T, TField extends string>({
 
       return [{ type: "sealed", revision, seal: answer.value.seal }];
     } catch (error) {
+      recheckViewer(findAppError(error)?.kind);
+
       return [
         { type: "seal-failed", revision },
         { seal: "", state: actionStateFromError(asUnavailable(error)) },
@@ -558,7 +563,8 @@ export function createHeldDesk<T, TField extends string>({
       if (value !== null) {
         answer = await ports.open({ ...subject, heldKey, value }, signalFor(OPEN_TIMEOUT_MS));
       }
-    } catch {
+    } catch (error) {
+      recheckViewer(findAppError(error)?.kind);
       answer = { kind: "withheld" };
     }
 
@@ -656,6 +662,8 @@ export function createHeldDesk<T, TField extends string>({
         if (shownSeal === seal) onCompleted?.();
         return;
       default:
+        recheckViewer(reply.status === "error" ? reply.kind : undefined);
+
         return answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
     }
   }

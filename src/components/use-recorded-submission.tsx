@@ -30,6 +30,7 @@ import type {
 } from "@/model/submission-record";
 
 import { sendingSubmissions, shownCompletions } from "./known-completions";
+import { useViewerRecheck } from "./personal-content";
 import { useSingleSubmission } from "./use-single-submission";
 import { type SubmissionKey, useSubmissionKey } from "./use-submission-key";
 
@@ -149,6 +150,12 @@ export const UNCONFIRMED_MESSAGE =
 
 const UNRECORDED: SubmissionView = { state: "none", marks: [] };
 
+/** 画面を開いた人として続けられずに止めた理由。 */
+const VIEWER_STOPS: ReadonlySet<SubmissionStop> = new Set([
+  "person-changed",
+  "person-unidentified",
+]);
+
 const SubmissionRecordContext = createContext<(SubmissionRecord & RecordInternals) | null>(null);
 
 /** {@link SubmissionRecordProvider} の props。 */
@@ -179,6 +186,8 @@ export type SubmissionRecordProviderProps = {
  * 1 つの操作の送信の記録を持ち、案内と form に配る。
  *
  * @remarks
+ * 送信がログインの理由で断られたら、囲んでいる区画に、いまの人を確かめさせます。
+ *
  * 画面の中身を読めなくても案内が残る位置に置きます。使い方は [README](./README.md#operations) を参照。
  */
 export function SubmissionRecordProvider({
@@ -210,6 +219,7 @@ export function SubmissionRecordProvider({
   }
 
   const { reportShown } = ports;
+  const recheckViewer = useViewerRecheck();
 
   const premiseOf = useCallback(
     (accepted?: readonly string[]): SubmissionPremise => {
@@ -247,8 +257,9 @@ export function SubmissionRecordProvider({
       setFailure(null);
       if (formData !== null) setCompletedRef(null);
       if (reply.view !== null) setView(reply.view);
+      if (VIEWER_STOPS.has(reply.stop)) recheckViewer(ErrorKind.VIEWER_CHANGED);
     },
-    [],
+    [recheckViewer],
   );
   const settle = useCallback(
     (next: SubmissionView | null) => {
@@ -295,7 +306,11 @@ export function SubmissionRecordProvider({
         const stopped = { premise, ref };
         const reserved = await actions.reserve(context, { ref });
         if (reserved.status === "stopped") return halt(reserved, stopped);
-        if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
+        if (reserved.status === "rejected") {
+          recheckViewer(kindOf(reserved.state));
+
+          return setFailure(failureOf(reserved.state));
+        }
 
         const { attempt, ref: sending } = reserved;
         sendingSubmissions.add(sending);
@@ -305,11 +320,11 @@ export function SubmissionRecordProvider({
         if (sent.status === "stopped") return halt(sent, stopped);
         if (sent.status === "failed") {
           settle(sent.view);
+          const kind = kindOf(sent.state);
+          recheckViewer(kind);
 
           return setFailure(
-            sent.state.status === "error" && sent.state.kind === ErrorKind.CONFLICT
-              ? UNCONFIRMED_MESSAGE
-              : failureOf(sent.state),
+            kind === ErrorKind.CONFLICT ? UNCONFIRMED_MESSAGE : failureOf(sent.state),
           );
         }
 
@@ -317,7 +332,7 @@ export function SubmissionRecordProvider({
         setReleasedRefs([sent.ref]);
       });
     },
-    [actions, premiseOf, halt, settle],
+    [actions, premiseOf, halt, recheckViewer, settle],
   );
   const resend = useSingleSubmission(startResend, isPending);
   const confirm = useCallback((ref: string) => resend({ ref }), [resend]);
@@ -468,6 +483,16 @@ function proceedingOf(
 }
 
 /**
+ * 失敗の分類を取り出す。
+ *
+ * @param state - 操作の結果
+ * @returns 分類。失敗でないか、分類が無ければ undefined
+ */
+function kindOf(state: ActionState<unknown>): ErrorKind | undefined {
+  return state.status === "error" ? state.kind : undefined;
+}
+
+/**
  * 失敗の文言を取り出す。
  *
  * @param state - 操作の結果
@@ -554,6 +579,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
 }: RecordedSubmissionOptions<TState>): RecordedSubmission<TState> {
   const { premiseOf, markSending, halt, settle, complete, dismiss, releasedRefs, connect } =
     useRecordInternals();
+  const recheckViewer = useViewerRecheck();
   const [sentRef, setSentRef] = useState<string | null>(null);
   const [round, start, isPending] = useActionState(
     async (
@@ -594,6 +620,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
       if (reserved.status === "stopped") return stopped(reserved);
       if (reserved.status === "rejected") {
         dismiss();
+        recheckViewer(kindOf(reserved.state));
 
         return answer(reserved.state);
       }
@@ -606,6 +633,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
         if (sent.status === "stopped") return stopped(sent);
         if (sent.status === "failed") {
           settle(sent.view);
+          recheckViewer(kindOf(sent.state));
 
           return answer(sent.state, sent.settled === true);
         }

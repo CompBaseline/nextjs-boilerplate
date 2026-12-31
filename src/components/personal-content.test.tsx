@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Activity, type ReactNode, useEffect, useLayoutEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { ErrorKind, errorKinds } from "@/errors/error-kind";
 import type { PersonalView, ViewedAs, ViewerHearing, ViewerQuestion } from "@/model/viewer";
 
 import {
@@ -31,6 +32,7 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useViewerRecheck,
 } from "./personal-content";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
@@ -361,6 +363,67 @@ describe("usePersonalVisibility", () => {
 
     expect(hearing.onConfirmed).not.toHaveBeenCalled();
     expect(hearing.onDropped).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});
+
+const VIEWER_KINDS: readonly ErrorKind[] = [
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+];
+
+/** いまの人を確かめさせる関数を、外へ渡す。 */
+function RecheckProbe({
+  onRead,
+}: {
+  readonly onRead: (recheck: ReturnType<typeof useViewerRecheck>) => void;
+}) {
+  const recheck = useViewerRecheck();
+  useLayoutEffect(() => onRead(recheck));
+
+  return null;
+}
+
+describe("useViewerRecheck", () => {
+  it.each(VIEWER_KINDS)("%s なら、その区画でいまの人を 1 度だけ訊き、聞き続けない", (kind) => {
+    const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
+    const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
+
+    onRead.mock.lastCall?.[0](kind);
+
+    expect(watcher.hear).toHaveBeenCalledOnce();
+    const [id, hearing] = watcher.hear.mock.calls[0] ?? [];
+    const handle = watcher.hear.mock.results[0]?.value;
+    expect(id).toBe(watcher.arrive.mock.calls[0]?.[0]);
+    expect(handle?.ask).toHaveBeenCalledOnce();
+    expect(handle?.stop).toHaveBeenCalledOnce();
+    expect(() => hearing?.onDropped(1)).not.toThrow();
+  });
+
+  it.each([undefined, ...errorKinds.filter((kind) => !VIEWER_KINDS.includes(kind))])(
+    "ログインと関わりのない失敗（%s）では訊かない",
+    (kind) => {
+      const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
+      const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
+
+      onRead.mock.lastCall?.[0](kind);
+
+      expect(watcher.hear).not.toHaveBeenCalled();
+    },
+  );
+
+  it("見え方が替わっても、返す関数は替わらない", () => {
+    const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
+    const { turn } = show({ content: <RecheckProbe onRead={onRead} /> });
+    turn(HIDDEN);
+
+    expect(new Set(onRead.mock.calls.map(([recheck]) => recheck)).size).toBe(1);
+  });
+
+  it("区画の外では、訊いても何も起きない", () => {
+    const { result } = renderHook(useViewerRecheck);
+
+    expect(() => result.current(ErrorKind.VIEWER_CHANGED)).not.toThrow();
   });
 });
 

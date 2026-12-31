@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
+import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, succeededActionState } from "@/model/action-state";
+import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import type { HeldReply } from "@/model/held-submission/held-form";
 import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
 
@@ -62,6 +62,7 @@ function openTab() {
     return Promise.resolve({ key: heldKey, value });
   });
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
+  const recheckViewer = vi.fn<(kind: ErrorKind | undefined) => void>();
   const ports: HeldPorts = {
     readPair: () => tab.pair,
     readItem: (key) => {
@@ -94,6 +95,7 @@ function openTab() {
       ports,
       isShown: () => tab.isShown(),
       ...(keepsCompleted === undefined ? {} : { keepsCompleted }),
+      recheckViewer,
       onChange: (next) => views.push(next),
     });
     const view = (): HeldView<void, string> => {
@@ -110,6 +112,7 @@ function openTab() {
     tab,
     seal,
     open,
+    recheckViewer,
     show,
     heldKey,
     stored: () => items.get(heldKey) ?? null,
@@ -349,6 +352,51 @@ describe("createHeldDesk", () => {
 
     expect(deliver).not.toHaveBeenCalled();
     expect(view().state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
+    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.VIEWER_CHANGED);
+  });
+
+  it("封を断られたら、その分類を 1 度だけ伝える", async () => {
+    const unit = openTab();
+    unit.seal.mockRejectedValueOnce(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    await unit.show().desk.send(CONTENT, 0, replying(SUCCESS));
+
+    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.PERMISSION_DENIED);
+  });
+
+  it("開ける頼みを断られたら、その分類を 1 度だけ伝え、控えを残す", async () => {
+    const unit = openTab();
+    unit.putEarlier();
+    unit.open.mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    await unit.show().desk.appear();
+
+    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.VIEWER_CHANGED);
+    expect(unit.stored()).not.toBeNull();
+  });
+
+  it.each<{ title: string; reply: Reply; kind: ErrorKind | undefined }>([
+    {
+      title: "分類のある失敗",
+      reply: failedActionState({ kind: ErrorKind.VIEWER_CHANGED }),
+      kind: ErrorKind.VIEWER_CHANGED,
+    },
+    { title: "分類の無い失敗", reply: UNCLASSIFIED, kind: undefined },
+    { title: "結果にならない返事", reply: idleActionState(), kind: undefined },
+  ])("送信の返事が$titleなら、分類をそのまま 1 度だけ伝える", async ({ reply, kind }) => {
+    const unit = openTab();
+
+    await unit.show().desk.send(CONTENT, 0, replying(reply));
+
+    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(kind);
+  });
+
+  it("成立した送信では、失敗を伝えない", async () => {
+    const unit = openTab();
+
+    await unit.show().desk.send(CONTENT, 0, replying(SUCCESS));
+
+    expect(unit.recheckViewer).not.toHaveBeenCalled();
   });
 
   it("初めての送信の控えを置けなければ送らず、欄は変えない。確かめ直すと送れる", async () => {

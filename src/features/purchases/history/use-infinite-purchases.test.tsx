@@ -11,7 +11,6 @@ import { ErrorKind } from "@/errors/error-kind";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
-import type { ViewerHearing } from "@/model/viewer";
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 
@@ -153,15 +152,7 @@ function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
     reveal: () => true,
     isShown: () => true,
     isConfirmed: () => true,
-    hear: (_id: string, hearing: ViewerHearing) => ({
-      ask: () => {
-        ask();
-        hearing.onAsked(1);
-        hearing.onDropped(1);
-      },
-      look: () => undefined,
-      stop: () => undefined,
-    }),
+    hear: () => ({ ask, look: () => undefined, stop: () => undefined }),
   };
   render(
     <PersonalWatch views={{ views: new Map(), reasons: new Set() }} watcher={watcher}>

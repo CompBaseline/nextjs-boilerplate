@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { ErrorKind } from "@/errors/error-kind";
 import type {
   DiscardReason,
   PersonalDrawing,
@@ -80,6 +81,20 @@ const OPERATIONS = [
   "submit",
 ];
 const SHOWN: PersonalView = { kind: "shown" };
+
+/** 画面を開いた人が、いまも見ているとは限らない失敗の分類。 */
+const VIEWER_FAILURES: ReadonlySet<ErrorKind | undefined> = new Set([
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+]);
+
+/** 訊くだけで、答えを聞かない側。中身を隠すのも外すのも、囲んでいる区画が行う。 */
+const UNHEARD: ViewerHearing = {
+  onAsked: () => {},
+  onConfirmed: () => {},
+  onDropped: () => {},
+};
 
 /**
  * 見張りが無い場所で、訊かずに本人として答える。
@@ -151,6 +166,29 @@ export function useDiscardReasons(): ReadonlySet<DiscardReason> {
  */
 export function usePersonalVisibility(): PersonalVisibility {
   return useContext(VisibilityContext);
+}
+
+/**
+ * サーバーに断られたとき、囲んでいる区画に、いまの人を確かめさせる関数を読む。
+ *
+ * @remarks
+ * 失敗の分類を渡すと、ログインの理由のときだけ訊きます。ほかの分類と、分類の無い失敗では何もしません。
+ * 返す関数は、同じ区画にいる間は替わりません。
+ *
+ * @returns 失敗の分類を受け取る関数
+ */
+export function useViewerRecheck(): (kind: ErrorKind | undefined) => void {
+  const { hear } = usePersonalVisibility();
+
+  return useCallback(
+    (kind) => {
+      if (!VIEWER_FAILURES.has(kind)) return;
+      const hearing = hear(UNHEARD);
+      hearing.ask();
+      hearing.stop();
+    },
+    [hear],
+  );
 }
 
 /**
