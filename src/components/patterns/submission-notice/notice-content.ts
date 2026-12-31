@@ -1,4 +1,5 @@
-import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
+import type { SubmissionProceeding, SubmissionRecord } from "@/components/use-recorded-submission";
+import type { SubmissionStop, SubmissionTerm, SubmissionView } from "@/model/submission-record";
 
 /** 案内から開く画面。 */
 export type NoticeLink = { readonly href: string; readonly label: string };
@@ -35,11 +36,16 @@ export type NoticeAction =
   | { readonly kind: "proceed" | "dismiss" | "reload"; readonly label: string }
   | ({ readonly kind: "link" } & NoticeLink);
 
+/** 案内に出す、前の操作で送った内容。 */
+export type NoticeTerms = { readonly title: string; readonly rows: readonly SubmissionTerm[] };
+
 /** 案内 1 つぶんの中身。 */
 export type NoticeContent = {
   readonly tone: "default" | "warning";
   readonly title: string;
   readonly lines: readonly string[];
+  /** 前の操作で送った内容と、その見出し。見せないなら null。 */
+  readonly terms: NoticeTerms | null;
   readonly actions: readonly NoticeAction[];
   /** この案内が成立を伝えるなら、その操作の照合値。 */
   readonly completedRef: string | null;
@@ -52,6 +58,10 @@ export type NoticeSource = {
   /** 止めたのが新しい送信か。前の操作を確かめる送り直しなら false。 */
   readonly isNewSend: boolean;
   readonly isPersonChanged: boolean;
+  /** 止めた送信を続けられるなら、続けると行うこと。 */
+  readonly proceeding: SubmissionProceeding | null;
+  /** 前の操作で送った内容。読めなければ `unreadable`、見せないなら null。 */
+  readonly terms: SubmissionRecord["terms"];
   /** 直前の、確かめるか終わらせる操作が失敗した文言。 */
   readonly failure: string | null;
   /** この画面が扱う操作の相手。 */
@@ -69,9 +79,10 @@ const RESTART_LABEL = "確かめたので、新しく始める";
  * @returns 案内の中身。出すものが無ければ null
  */
 export function noticeContentOf(
-  { view, stop, isNewSend, isPersonChanged, failure, target }: NoticeSource,
+  source: NoticeSource,
   words: SubmissionWords,
 ): NoticeContent | null {
+  const { view, stop, isNewSend, isPersonChanged, failure, proceeding } = source;
   if (isPersonChanged && stop !== "person-changed" && stop !== "person-unidentified") {
     return warning(
       ["ログインしている人が変わりました。", "画面を読み込み直してください。"],
@@ -79,32 +90,53 @@ export function noticeContentOf(
     );
   }
 
-  const own = stop === null ? null : stopContentOf(stop, words);
+  const own = stop === null ? null : stopContentOf(stop, proceeding, words);
   if (own !== null) {
-    return stop === "already-completed" && view?.state === "completed"
-      ? { ...own, completedRef: view.ref }
-      : own;
+    return {
+      ...own,
+      terms: proceeding === "resend" ? termsOf(source, words) : null,
+      completedRef: stop === "already-completed" && view?.state === "completed" ? view.ref : null,
+    };
   }
 
-  const content = view === null ? null : viewContentOf(view, stop, target, words);
+  const content = view === null ? null : viewContentOf(view, source, words);
 
   if (content === null) return failure === null ? null : warning([failure]);
 
   const lines = failure === null ? content.lines : [...content.lines, failure];
+  const terms = termsOf(source, words);
 
   return stop === null || !isNewSend
-    ? { ...content, lines }
-    : { ...content, lines: [...lines, `今回の${words.noun}は送っていません。`] };
+    ? { ...content, terms, lines }
+    : { ...content, terms, lines: [...lines, `今回の${words.noun}は送っていません。`] };
+}
+
+/**
+ * 前の操作で送った内容に、見出しを付ける。
+ *
+ * @param source - 記録の状態
+ * @param words - 操作ごとの文
+ * @returns 見出しと内容。見せないか読めなければ null
+ */
+function termsOf({ terms }: NoticeSource, { noun }: SubmissionWords): NoticeTerms | null {
+  return terms === null || terms === "unreadable"
+    ? null
+    : { title: `前の${noun}の条件`, rows: terms };
 }
 
 /**
  * 記録の状態によらず、止めた理由だけで決まる案内を組む。
  *
  * @param stop - 止めた理由
+ * @param proceeding - 続けると行うこと。続けられなければ null
  * @param words - 操作ごとの文
- * @returns 案内の中身。記録の状態で決まる理由なら null
+ * @returns 案内の中身。記録の状態で決まる理由か、続けられなくなったなら null
  */
-function stopContentOf(stop: SubmissionStop, words: SubmissionWords): NoticeContent | null {
+function stopContentOf(
+  stop: SubmissionStop,
+  proceeding: SubmissionProceeding | null,
+  words: SubmissionWords,
+): NoticeContent | null {
   const { noun, outdated, history } = words;
   const unsent = `今回の${noun}は送っていません。`;
 
@@ -136,7 +168,7 @@ function stopContentOf(stop: SubmissionStop, words: SubmissionWords): NoticeCont
         "もう一度押すと、新しく送ります。",
       ]);
     case "outdated":
-      return outdated === undefined
+      return outdated === undefined || proceeding === null
         ? null
         : warning(
             [outdated.title, outdated.body],
@@ -175,15 +207,13 @@ function stopContentOf(stop: SubmissionStop, words: SubmissionWords): NoticeCont
  * 記録の状態を伝える案内を組む。
  *
  * @param view - 記録の状態
- * @param stop - 止めた理由
- * @param target - この画面が扱う操作の相手
+ * @param source - 止めた理由と、この画面が扱う操作の相手、送った内容
  * @param words - 操作ごとの文
  * @returns 案内の中身。伝える状態が無ければ null
  */
 function viewContentOf(
   view: SubmissionView,
-  stop: SubmissionStop | null,
-  target: string | null,
+  { stop, target, terms }: NoticeSource,
   words: SubmissionWords,
 ): NoticeContent | null {
   const { noun, history, whereToCheck, historyDelay } = words;
@@ -208,6 +238,7 @@ function viewContentOf(
         tone: "default",
         title: `前の${noun}は成立しています。`,
         lines: [],
+        terms: null,
         actions: linksOf(view.receipt === null ? undefined : words.receiptLinkOf?.(view.receipt)),
         completedRef: view.ref,
       };
@@ -237,9 +268,14 @@ function viewContentOf(
         );
       }
 
-      if (view.expired) {
+      const obstacles = [
+        ...(terms === "unreadable" ? [`前の${noun}の条件を読めませんでした。`] : []),
+        ...(view.expired ? ["時間がたったため、ここからは確かめられません。"] : []),
+      ];
+
+      if (obstacles.length > 0) {
         return warning(
-          [unknown, "時間がたったため、ここからは確かめられません。", ...elsewhere],
+          [unknown, ...obstacles, ...elsewhere],
           [...linksOf(history), restart([ref])],
         );
       }
@@ -267,7 +303,7 @@ function warning(
   [title, ...lines]: readonly [string, ...string[]],
   actions: readonly NoticeAction[] = [],
 ): NoticeContent {
-  return { tone: "warning", title, lines, actions, completedRef: null };
+  return { tone: "warning", title, lines, terms: null, actions, completedRef: null };
 }
 
 /**

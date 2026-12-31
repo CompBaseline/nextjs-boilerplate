@@ -11,11 +11,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/design-system/navigation/breadcrumb/breadcrumb";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
-import {
-  openedWith,
-  recordedActions,
-  stoppedReply,
-} from "@/components/recorded-submission.fixture";
+import { openedWith, stoppedReply } from "@/components/recorded-submission.fixture";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
@@ -29,7 +25,8 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type { StoppedReply } from "@/model/submission-record";
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
-import { BULK_ISSUE_CONFLICT, type BulkIssueActions, type BulkIssueState } from "./form-state";
+import type { BulkIssueActions, BulkIssueState } from "./form-state";
+import { recordedBulkIssue } from "./recorded-bulk-issue.fixture";
 import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 import { BulkIssueView } from "./view";
 
@@ -47,7 +44,7 @@ const RESULT = {
  * @returns Server Action の組
  */
 const answering = (answer: (formData: FormData) => Promise<BulkIssueState>): BulkIssueActions =>
-  recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT });
+  recordedBulkIssue(answer);
 /** まだ送信していない状態を返す。 */
 const idle = () => Promise.resolve<BulkIssueState>(idleActionState());
 const idleActions = answering(idle);
@@ -124,7 +121,8 @@ function withPageFrame(
           <div>
             <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
             <PageHeaderDescription>
-              退会していない全利用者へ、同じ内容の販促クーポンを発行します。
+              退会していない全利用者へ、同じ条件のクーポンを 1
+              枚ずつ発行します。受給者は指定できません。
             </PageHeaderDescription>
           </div>
         </PageHeader>

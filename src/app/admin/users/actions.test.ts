@@ -386,6 +386,27 @@ describe("reserveIssueAction", () => {
     });
   });
 
+  it("結果の分からない発行を押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    issueCoupon.mockClear();
+
+    expect(
+      await recordedReply(
+        {
+          reserve: reserveIssueAction.bind(null, USER_ID),
+          send: sendIssueAction.bind(null, USER_ID),
+        },
+        issueForm(),
+        { isResend: true },
+      ),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
   it("前の発行の結果が分からないあいだは、新しい発行を記録しない", async () => {
     const ref = await leaveOpen();
 
@@ -525,14 +546,57 @@ describe("sendIssueAction", () => {
     expect(issueCoupon).not.toHaveBeenCalled();
   });
 
-  it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
+  it("記録した後に管理者でなくなっていれば、送らずに拒み、記録を片付ける", async () => {
     const beforeSend = () => {
       verifySession.mockResolvedValue(USER_SESSION);
     };
 
     expect(await reply(issueForm(), beforeSend)).toMatchObject({
       status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message },
+      settled: true,
+      view: null,
+    });
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "none" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない発行を押し直したとき、記録した後に管理者でなくなっていれば、片付けた印を付けずに拒む", async () => {
+    await leaveOpen();
+    issueCoupon.mockClear();
+    const replied = await recordedReply(
+      {
+        reserve: reserveIssueAction.bind(null, USER_ID),
+        send: sendIssueAction.bind(null, USER_ID),
+      },
+      issueForm(),
+      {
+        beforeSend: () => {
+          verifySession.mockResolvedValue(USER_SESSION);
+        },
+        isResend: true,
+      },
+    );
+
+    expect(replied).toMatchObject({
+      status: "failed",
       state: { kind: ErrorKind.PERMISSION_DENIED },
+      view: null,
+    });
+    expect(replied).not.toHaveProperty("settled");
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "sent" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("記録した後に管理者でなくなり、記録も無くなっていれば、理由だけを返して止める", async () => {
+    const beforeSend = () => {
+      verifySession.mockResolvedValue(USER_SESSION);
+      forgetRecords();
+    };
+
+    expect(await reply(issueForm(), beforeSend)).toEqual({
+      status: "stopped",
+      stop: "record-missing",
       view: null,
     });
     expect(issueCoupon).not.toHaveBeenCalled();

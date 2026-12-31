@@ -46,7 +46,8 @@ export default function AdminBulkIssuePage() {
         <div>
           <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
           <PageHeaderDescription>
-            退会していない全利用者へ、同じ内容の販促クーポンを発行します。
+            退会していない全利用者へ、同じ条件のクーポンを 1
+            枚ずつ発行します。受給者は指定できません。
           </PageHeaderDescription>
         </div>
       </PageHeader>

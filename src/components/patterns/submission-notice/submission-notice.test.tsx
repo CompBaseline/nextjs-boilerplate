@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { type ComponentProps, useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -65,10 +65,12 @@ function open({
   actions = recordedActions(answer),
   view = UNRECORDED_VIEW,
   notices = [{}],
+  readTerms,
 }: {
   actions?: RecordedActions<State>;
   view?: Parameters<typeof openedWith>[0];
   notices?: readonly Omit<SubmissionNoticeProps, "words">[];
+  readTerms?: ComponentProps<typeof SubmissionRecordProvider>["readTerms"];
 } = {}) {
   return render(
     <SubmissionRecordProvider
@@ -76,6 +78,7 @@ function open({
       opened={openedWith(view)}
       operation="transfer"
       ports={{ reportShown, isStillSignedIn: () => Promise.resolve(true) }}
+      readTerms={readTerms}
     >
       {notices.map((props) => (
         <SubmissionNotice key={String(props.inDialog)} words={WORDS} {...props} />
@@ -139,6 +142,21 @@ describe("SubmissionNotice", () => {
     );
 
     await act(async () => reply.resolve(succeededActionState("成立")));
+  });
+
+  it("前の操作で送った内容を、項目と値の組で出す", async () => {
+    const { container } = open({
+      view: sentView({ disclosed: { content: [["amount", "10"]], labels: [] } }),
+      readTerms: ({ content }) => content.map(([, detail]) => ({ term: "送った額", detail })),
+    });
+    const notice = screen.getByRole("alert");
+
+    expect(within(notice).getByText("前の送金の条件")).toBeVisible();
+    expect(within(notice).getByRole("term")).toHaveTextContent("送った額");
+    expect(within(notice).getByRole("definition")).toHaveTextContent("10");
+    expect(
+      (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
+    ).toEqual([]);
   });
 
   it("終わらせたら、案内を消す", async () => {

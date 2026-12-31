@@ -11,6 +11,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
  * hydration の前に続けて押した送信は、ボタンを押せなくする前に順に届きます。まとめて送ると画面は
  * 最後の結果だけを受け取り、先の結果が定まらなかったことを知れません。
  *
+ * @typeParam TSubmission - 送るもの
  * @param send - 送信を始める関数。`useActionState` が返す dispatch か、呼ばれたその場でそれを呼ぶ関数。
  *   dispatch を呼ばないと `pending` が変わらず、次の送信からすべて捨てられます
  * @param pending - 送信中か。`send` が呼ぶ dispatch と同じ `useActionState` の 3 つめの値
@@ -37,10 +38,10 @@ import { useCallback, useLayoutEffect, useRef } from "react";
  * }
  * ```
  */
-export function useSingleSubmission(
-  send: (formData: FormData) => void,
+export function useSingleSubmission<TSubmission = FormData>(
+  send: (submission: TSubmission) => void,
   pending: boolean,
-): (formData: FormData) => void {
+): (submission: TSubmission) => void {
   const inFlight = useRef(false);
 
   useLayoutEffect(() => {
@@ -50,13 +51,13 @@ export function useSingleSubmission(
   }, [pending]);
 
   return useCallback(
-    (formData: FormData) => {
+    (submission: TSubmission) => {
       if (inFlight.current) {
         return;
       }
 
       inFlight.current = true;
-      send(formData);
+      send(submission);
     },
     [send],
   );

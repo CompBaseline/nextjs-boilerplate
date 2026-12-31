@@ -34,6 +34,7 @@ import {
   toReserveReply,
   toSendReply,
   UNREADABLE,
+  withoutView,
 } from "./recorded-submission";
 
 const OPERATION = { name: "operation", stopsOutdated: false };
@@ -51,15 +52,18 @@ describe("readContext", () => {
   // ----- 正常系 -----
   it("画面の前提だけを読む", () => {
     expect(readContext({ ...SCREEN, extra: 1 })).toEqual(SCREEN);
+    expect(readContext({ ...SCREEN, isResend: true })).toEqual({ ...SCREEN, isResend: true });
   });
 
   // ----- 異常系 -----
-  it.each([[null], [{ person: "person" }], [{ person: "person", known: [1] }]])(
-    "%j は読めない",
-    (value) => {
-      expect(readContext(value)).toBeNull();
-    },
-  );
+  it.each([
+    [null],
+    [{ person: "person" }],
+    [{ person: "person", known: [1] }],
+    [{ ...SCREEN, isResend: 1 }],
+  ])("%j は読めない", (value) => {
+    expect(readContext(value)).toBeNull();
+  });
 });
 
 describe("readTicket", () => {
@@ -147,10 +151,11 @@ describe("toSendReply", () => {
     );
   });
 
-  it("成立しなかったと分かっていれば、拒まれた理由を返す", () => {
+  it("成立しなかったと分かっていれば、拒まれた理由と、記録を片付けた印を返す", () => {
     expect(toSendReply({ ...failed, isOpen: false }, "state-conflict", RETURN_TO)).toEqual({
       status: "failed",
       state: conflict,
+      settled: true,
       view: VIEW,
     });
   });
@@ -211,7 +216,12 @@ describe("toSendReply", () => {
         "state-conflict",
         RETURN_TO,
       ),
-    ).toEqual({ status: "failed", state: { ...unavailable, kind: undefined }, view: VIEW });
+    ).toEqual({
+      status: "failed",
+      state: { ...unavailable, kind: undefined },
+      settled: true,
+      view: VIEW,
+    });
   });
 
   it("送り直しを送る前に失敗しても、結果の分からない記録が残っていれば、分類を外さない", () => {
@@ -237,7 +247,30 @@ describe("toSendReply", () => {
         "state-conflict",
         RETURN_TO,
       ),
-    ).toEqual({ status: "failed", state: unavailable, view });
+    ).toEqual({ status: "failed", state: unavailable, settled: true, view });
+  });
+});
+
+describe("withoutView", () => {
+  // ----- 正常系 -----
+  it("失敗の返事からは、状態だけを外す", () => {
+    const failed = { status: "failed", state: "失敗" } as const;
+
+    expect(withoutView({ ...failed, view: VIEW })).toEqual({ ...failed, view: null });
+  });
+
+  it("止めた返事からは、理由を残して状態を外す", () => {
+    expect(withoutView({ status: "stopped", stop: "outdated", view: VIEW })).toEqual({
+      status: "stopped",
+      stop: "outdated",
+      view: null,
+    });
+  });
+
+  it("成立した返事は、そのまま返す", () => {
+    const completed = { status: "completed", state: "成立", ref: "ref", proof: "proof" } as const;
+
+    expect(withoutView(completed)).toBe(completed);
   });
 });
 

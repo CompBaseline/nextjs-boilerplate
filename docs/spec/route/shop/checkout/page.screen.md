@@ -103,7 +103,7 @@ not settled or when an order was stopped. When nothing is open, nothing is shown
 | The outcome of an earlier order is unknown | Checking its result, which says that the order goes through now if it had not, and starting over |
 | It can no longer be checked from here (23 hours have passed, or checking or confirming again found that the cart had changed), or two tabs each left an unknown outcome | The purchase history, and starting over. It says that an order still being processed may not be listed yet |
 | An earlier order went through and the user has not seen it | The receipt |
-| Another tab completed an order after this screen was opened | Stopping, the purchase history, and ordering anyway, which says that it becomes one more order |
+| Another tab completed an order after this screen was opened | Stopping, the purchase history, and ordering anyway, which says that it becomes one more order. If yet another tab has completed an order since, it is stopped again. When checking an earlier order was stopped, ordering anyway is offered only while that order can still be checked |
 | The person signed in has changed | Reloading |
 
 When an order was stopped, the notice says that this order was not sent, and receives focus when focus was on a button or on nothing.

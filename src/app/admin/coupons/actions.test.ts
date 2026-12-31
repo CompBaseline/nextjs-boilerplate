@@ -64,6 +64,12 @@ const USER_SESSION = {
 };
 const ADMIN_SESSION = { ...USER_SESSION, role: SESSION_ROLE.admin };
 
+const CATEGORY = {
+  scopeKind: "category",
+  scopeCategoryId: "0195f0c2-0000-7000-9000-0000000000c1",
+  scopeName: "食品",
+};
+
 const result = {
   issuedAt: "2026-12-07T03:00:00Z",
   expiresAt: "2030-12-31T23:00:00Z",
@@ -100,9 +106,12 @@ async function issue(source: SubmissionSource) {
 }
 
 /** 応答の届かない一括発行を 1 つ送り、画面が見せる照合値を返す。 */
-async function leaveOpen(kind: ErrorKind = ErrorKind.UNAVAILABLE): Promise<string> {
+async function leaveOpen(
+  kind: ErrorKind = ErrorKind.UNAVAILABLE,
+  overrides: Parameters<typeof form>[0] = {},
+): Promise<string> {
   bulkIssueCoupons.mockImplementationOnce(answering(createAppError(kind), "sent"));
-  const replied = await reply(form());
+  const replied = await reply(form(overrides));
   if (replied.status !== "failed" || replied.view?.state !== "sent") {
     throw new Error("結果の分からない一括発行が残っていません");
   }
@@ -140,7 +149,43 @@ describe("reserveBulkIssueAction", () => {
     });
   });
 
+  it("結果の分からない一括発行を、送った条件と、送るときに出ていた名前と一緒に見せる", async () => {
+    await leaveOpen(ErrorKind.UNAVAILABLE, CATEGORY);
+
+    expect(await readView(COUPON_BULK_ISSUE)).toMatchObject({
+      view: {
+        state: "sent",
+        disclosed: {
+          content: expect.arrayContaining([["scopeCategoryId", CATEGORY.scopeCategoryId]]),
+          labels: [[`category:${CATEGORY.scopeCategoryId}`, "食品"]],
+        },
+      },
+    });
+  });
+
   // ----- 異常系 -----
+  it("前の一括発行と同じキーで、違う条件を送ろうとしたら、記録せずに止める", async () => {
+    await leaveOpen();
+
+    expect(await reserveBulkIssueAction(SCREEN, form({ discountValue: "50.00" }))).toMatchObject({
+      stop: "content-changed",
+      view: { state: "sent" },
+    });
+  });
+
+  it("前の一括発行の条件を読めなければ、同じキーでも照合値でも送り直さない", async () => {
+    const broken = await reserve(
+      { name: COUPON_BULK_ISSUE.name, stopsOutdated: true },
+      { ...SCREEN, key: KEY },
+      { content: [["discountKind", "broken"]], target: null },
+    );
+    if (broken.status !== "reserved") throw new Error("記録できませんでした");
+
+    for (const source of [form(), { ref: broken.ref }]) {
+      expect(await reserveBulkIssueAction(SCREEN, source)).toMatchObject({ stop: "unsettled" });
+    }
+  });
+
   it("画面を開いた後に別の人がログインしていたら、役割を確かめる前に止める", async () => {
     switchPerson();
 
@@ -156,6 +201,22 @@ describe("reserveBulkIssueAction", () => {
     expect(await reserveBulkIssueAction(JSON.parse("{}"), form())).toMatchObject({
       stop: "record-missing",
     });
+  });
+
+  it("結果の分からない一括発行を押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    bulkIssueCoupons.mockClear();
+
+    expect(
+      await recordedReply({ reserve: reserveBulkIssueAction, send: sendBulkIssueAction }, form(), {
+        isResend: true,
+      }),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(bulkIssueCoupons).not.toHaveBeenCalled();
   });
 
   it("前の一括発行の結果が分からないあいだは、新しい一括発行を記録しない", async () => {
@@ -209,7 +270,7 @@ describe("sendBulkIssueAction", () => {
   });
 
   it("前の一括発行を確かめるときは、記録した内容を同じ冪等キーで送る", async () => {
-    const ref = await leaveOpen();
+    const ref = await leaveOpen(ErrorKind.UNAVAILABLE, CATEGORY);
     const [first] = bulkIssueCoupons.mock.calls;
     bulkIssueCoupons.mockClear();
 
@@ -218,6 +279,7 @@ describe("sendBulkIssueAction", () => {
       first?.slice(0, -1),
     ]);
     expect(bulkIssueCoupons.mock.lastCall?.at(-1)).toMatchObject({ idempotencyKey: KEY });
+    expect(JSON.stringify(first?.slice(0, -1))).not.toContain(CATEGORY.scopeName);
   });
 
   // ----- 異常系 -----
@@ -230,14 +292,54 @@ describe("sendBulkIssueAction", () => {
     expect(bulkIssueCoupons).not.toHaveBeenCalled();
   });
 
-  it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
+  it("記録した後に管理者でなくなっていれば、送らずに拒み、記録を片付ける", async () => {
     const beforeSend = () => {
       verifySession.mockResolvedValue(USER_SESSION);
     };
 
     expect(await reply(form(), beforeSend)).toMatchObject({
       status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message },
+      settled: true,
+      view: null,
+    });
+    expect(await readView(COUPON_BULK_ISSUE)).toMatchObject({ view: { state: "none" } });
+    expect(bulkIssueCoupons).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない一括発行を押し直したとき、記録した後に管理者でなくなっていれば、片付けた印を付けずに拒む", async () => {
+    await leaveOpen();
+    bulkIssueCoupons.mockClear();
+    const replied = await recordedReply(
+      { reserve: reserveBulkIssueAction, send: sendBulkIssueAction },
+      form(),
+      {
+        beforeSend: () => {
+          verifySession.mockResolvedValue(USER_SESSION);
+        },
+        isResend: true,
+      },
+    );
+
+    expect(replied).toMatchObject({
+      status: "failed",
       state: { kind: ErrorKind.PERMISSION_DENIED },
+      view: null,
+    });
+    expect(replied).not.toHaveProperty("settled");
+    expect(await readView(COUPON_BULK_ISSUE)).toMatchObject({ view: { state: "sent" } });
+    expect(bulkIssueCoupons).not.toHaveBeenCalled();
+  });
+
+  it("記録した後に管理者でなくなり、記録も無くなっていれば、理由だけを返して止める", async () => {
+    const beforeSend = () => {
+      verifySession.mockResolvedValue(USER_SESSION);
+      forgetRecords();
+    };
+
+    expect(await reply(form(), beforeSend)).toEqual({
+      status: "stopped",
+      stop: "record-missing",
       view: null,
     });
     expect(bulkIssueCoupons).not.toHaveBeenCalled();

@@ -16,7 +16,6 @@ import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
   openedWith,
-  recordedActions,
   SeenObserver,
   sentView,
   stoppedReply,
@@ -27,7 +26,8 @@ import { failedActionState, idleActionState, succeededActionState } from "@/mode
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readableWallClock } from "../../coupon-summary";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { BULK_ISSUE_CONFLICT, type BulkIssueState } from "./form-state";
+import type { BulkIssueState } from "./form-state";
+import { PREVIOUS_TERMS, recordedBulkIssue } from "./recorded-bulk-issue.fixture";
 import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 
 import { BulkIssueView } from "./view";
@@ -52,7 +52,7 @@ const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 type Answer = (formData: FormData) => Promise<BulkIssueState>;
 type ViewOptions = Partial<Pick<ComponentProps<typeof BulkIssueView>, "categoryOptions">> &
   Partial<Pick<ComponentProps<typeof BulkIssueRecord>, "opened">> &
-  Omit<NonNullable<Parameters<typeof recordedActions>[1]>, "conflict">;
+  NonNullable<Parameters<typeof recordedBulkIssue>[1]>;
 
 const result = {
   issuedAt: "2026-12-07T03:00:00Z",
@@ -82,7 +82,7 @@ function renderView(
   answer: Answer = sending(),
   { categoryOptions = [], opened = openedWith(), ...stops }: ViewOptions = {},
 ) {
-  const actions = recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT, ...stops });
+  const actions = recordedBulkIssue(answer, stops);
 
   return render(
     <UnsavedChangesGuard>
@@ -161,10 +161,9 @@ function sent(action: ReturnType<typeof sending>, index: number): FormData {
 }
 
 describe("BulkIssueView", () => {
-  it("受給者を指定する欄を置かず、全利用者へ発行することを示す", () => {
+  it("受給者を指定する欄を置かない", () => {
     renderView();
 
-    expect(screen.getByText(/退会していない全利用者へ/)).toBeVisible();
     expect(screen.queryByRole("textbox", { name: /受給者|利用者/ })).not.toBeInTheDocument();
   });
 
@@ -457,7 +456,7 @@ describe("BulkIssueView", () => {
 
   it("別の画面で一括発行が成立していれば、確認の中で止め、続けると送る", async () => {
     const action = sending(succeededActionState(result));
-    const actions = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+    const actions = recordedBulkIssue(action);
     const reserve = vi.fn(actions.reserve).mockResolvedValueOnce(stoppedReply("outdated"));
     const stopping = { ...actions, reserve };
     render(
@@ -510,7 +509,7 @@ describe("BulkIssueView", () => {
     "別の画面で成立していて止めた送信を%s閉じ、条件を変えて送り直すと、変えた条件を送る",
     async (_, close) => {
       const action = sending(succeededActionState(result));
-      const actions = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+      const actions = recordedBulkIssue(action);
       const reserve = vi.fn(actions.reserve).mockResolvedValueOnce(stoppedReply("outdated"));
       const stopping = { ...actions, reserve };
       render(
@@ -561,10 +560,7 @@ describe("BulkIssueView", () => {
 
   it("失敗と画面の移動が同時に反映されても、戻ると確認が開いていて、閉じた後にもまた開ける", async () => {
     const waiting = held<BulkIssueState>(idleActionState());
-    const actions = recordedActions(
-      vi.fn<Answer>(() => waiting.promise),
-      { conflict: BULK_ISSUE_CONFLICT },
-    );
+    const actions = recordedBulkIssue(vi.fn<Answer>(() => waiting.promise));
     render(
       <Screens>
         <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
@@ -597,10 +593,7 @@ describe("BulkIssueView", () => {
 
   it("失敗と検索条件だけの移動が同時に反映されても、次に開いた確認に失敗を出し、閉じたら下げる", async () => {
     const waiting = held<BulkIssueState>(idleActionState());
-    const actions = recordedActions(
-      vi.fn<Answer>(() => waiting.promise),
-      { conflict: BULK_ISSUE_CONFLICT },
-    );
+    const actions = recordedBulkIssue(vi.fn<Answer>(() => waiting.promise));
     render(
       <Screens away="/issue?from=menu">
         <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
@@ -646,7 +639,7 @@ describe("BulkIssueView", () => {
     const answer = sending(
       failedActionState({ formError: "人数が上限を超えました", kind: ErrorKind.CONFLICT }),
     ).mockImplementationOnce(() => waiting.promise);
-    const actions = recordedActions(answer, { conflict: BULK_ISSUE_CONFLICT });
+    const actions = recordedBulkIssue(answer);
     render(
       <Screens away="/issue?from=menu">
         <BulkIssueRecord actions={actions} opened={openedWith()} operation="bulk-issue">
@@ -712,7 +705,7 @@ describe("BulkIssueView", () => {
   it("送信中に画面を離れた後に送信が止まったら、確認を開き直して案内を中に出し、続けると送る", async () => {
     const stopping = held(stoppedReply("outdated"));
     const action = sending(succeededActionState(result));
-    const recorded = recordedActions(action, { conflict: BULK_ISSUE_CONFLICT });
+    const recorded = recordedBulkIssue(action);
     const actions = {
       ...recorded,
       reserve: vi.fn(recorded.reserve).mockReturnValueOnce(stopping.promise),
@@ -752,7 +745,7 @@ describe("BulkIssueView", () => {
   it("送信中に画面を離れた後に、続けるかを選ばせない理由で送信が止まったら、確認を開かずに案内を出す", async () => {
     const stopping = held(stoppedReply("collided"));
     const actions = {
-      ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
+      ...recordedBulkIssue(sending()),
       reserve: () => stopping.promise,
     };
     render(
@@ -777,7 +770,7 @@ describe("BulkIssueView", () => {
     async (away) => {
       const stopping = held(stoppedReply("outdated"));
       const actions = {
-        ...recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT }),
+        ...recordedBulkIssue(sending()),
         reserve: () => stopping.promise,
       };
       render(
@@ -852,7 +845,7 @@ describe("BulkIssueView", () => {
     "前の一括発行を確かめる %s の返事を待つあいだは送る操作を押せなくし、送信も始めない",
     async (phase) => {
       const waiting = held<void>(undefined);
-      const actions = recordedActions(sending(), { conflict: BULK_ISSUE_CONFLICT });
+      const actions = recordedBulkIssue(sending());
       const reserve = vi.fn<typeof actions.reserve>(async (...args) => {
         if (phase === "reserve") await waiting.promise;
 
@@ -865,7 +858,11 @@ describe("BulkIssueView", () => {
       });
       const waited = { ...actions, reserve, send: sendAgain };
       render(
-        <BulkIssueRecord actions={waited} opened={openedWith(sentView())} operation="bulk-issue">
+        <BulkIssueRecord
+          actions={waited}
+          opened={openedWith(sentView({ disclosed: PREVIOUS_TERMS }))}
+          operation="bulk-issue"
+        >
           <BulkIssueView actions={waited} categoryOptions={[]} />
         </BulkIssueRecord>,
       );
@@ -886,8 +883,28 @@ describe("BulkIssueView", () => {
     },
   );
 
+  it("別の画面で成立していて前の一括発行の送り直しが止まると、確認の中で、前の条件を見せたまま続けられる", async () => {
+    const disclosed = PREVIOUS_TERMS;
+    renderView(sending(), {
+      opened: openedWith(sentView({ disclosed })),
+      confirmStoppedBy: stoppedReply("outdated", sentView({ disclosed, marks: ["ref-another"] })),
+    });
+    await fill();
+    const dialog = await confirm();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "前の一括発行の結果を確かめる" }),
+    );
+
+    expect(await within(dialog).findByText("別の画面で一括発行が成立しています")).toBeVisible();
+    expect(within(dialog).getByText("カテゴリ：食品")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "それでも発行する" })).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "全員へ発行する" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("前の一括発行が片付いていないあいだに確認を開くと、案内を確認の中へ移す", async () => {
-    renderView(sending(), { opened: openedWith(sentView()) });
+    renderView(sending(), { opened: openedWith(sentView({ disclosed: PREVIOUS_TERMS })) });
     const title = "前の一括発行の結果を確認できていません。";
 
     expect(screen.getByText(title)).toBeVisible();
