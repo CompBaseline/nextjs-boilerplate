@@ -136,9 +136,10 @@ test("発送: 応答を待つ間に別の画面へ移り、便が一覧から消
   await cards.first().getByRole("button", { name: "発送する", exact: true }).first().click();
   await held.arrived;
   await push(page, "/admin/users");
-  await expect(page).toHaveURL("/admin/users");
   await backend.plan({ refuseWrites: 503, hidesFirstGroup: true });
   await held.release();
+  await expect(page.getByRole("heading", { level: 1, name: "利用者一覧" })).toBeVisible();
+  await expect(page).toHaveURL("/admin/users");
   await push(page, "/admin/shipments");
 
   const departed = cards.filter({ hasText: recipient });
