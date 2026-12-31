@@ -629,6 +629,7 @@ Components that know the backend contract ([Layers](#layers)).
 | [`cursor-pagination`](./app-starter/cursor-pagination/README.md) | Moves to the previous / next page in a cursor-based list |
 | [`feedback-state`](./app-starter/feedback-state/README.md) | Conveys the loading / empty / error / success display states consistently |
 | [`load-more`](./app-starter/load-more/README.md) | At the end of a list that accumulates as you read on, shows the state of loading the next part |
+| [`load-earlier`](./app-starter/load-earlier/README.md) | At the start of a list that opens at its latest part, the action that loads the part before it |
 | [`file-upload`](./app-starter/file-upload/README.md) | Chooses files to send and tells, before sending, whether their format and size meet the requirements |
 | [`form-feedback`](./app-starter/form-feedback/README.md) | Shows the result of a Server Action or native form as a summary and the next action |
 | [`form-validation-summary`](./app-starter/form-validation-summary/README.md) | Summarizes the whole form's validation errors in one place and lists links to each input |

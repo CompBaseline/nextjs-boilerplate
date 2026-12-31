@@ -549,6 +549,34 @@ describe("REFERENCE_PATCHES", () => {
   });
 
   // ----- 異常系 -----
+  it.each(["getGetInquiriesMeMessagesResponseMock", "getGetInquiriesDetailMessagesResponseMock"])(
+    "%s の履歴は、位置を 1 からの続き番号にして 1 ページに収める",
+    (name) => {
+      const patched = patchOf(name)(
+        {
+          inquiryId: "inquiry-1",
+          messages: [
+            { id: "m1", sequence: 900 },
+            { id: "m2", sequence: 7 },
+          ],
+          nextAfterSequence: 12,
+          streamCursor: 5,
+        },
+        draw,
+      );
+
+      expect(patched).toEqual({
+        inquiryId: "inquiry-1",
+        messages: [
+          { id: "m1", sequence: 1 },
+          { id: "m2", sequence: 2 },
+        ],
+        nextAfterSequence: null,
+        streamCursor: 2,
+      });
+    },
+  );
+
   it("換算元の金額を持たない為替換算の応答は落ちる", () => {
     expect(() => patchOf("getGetExchangeRatesResponseMock")({}, draw)).toThrow(
       "換算元の金額を読めません",

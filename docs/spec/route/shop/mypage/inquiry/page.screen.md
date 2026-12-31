@@ -39,6 +39,11 @@ Long strings without break points wrap.
 Only what is added is announced to the screen reader. Messages already listed are never rewritten (per the contract, they are
 only appended).
 
+**When there are older messages, a 「以前のやり取りを読む」 ("Read earlier messages") button is placed above the first message.** Pressing it adds
+up to 50 messages above, and the message being read does not move. While they load, the button cannot be pressed and says so. If they cannot be
+loaded, 「以前のやり取りを読み込めませんでした。」 ("Could not load earlier messages.") is shown there, and the button can be pressed again. Once the
+first message of the inquiry is shown, the button is gone. Messages added this way are not announced as new.
+
 ## How Submission Looks
 
 **The message being sent is placed at the end with the same direction and the same surface as a confirmed one.** Neither its position nor its look

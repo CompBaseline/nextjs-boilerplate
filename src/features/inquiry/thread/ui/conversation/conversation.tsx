@@ -11,8 +11,10 @@ import {
 import { toStreamCursor } from "@/adapters/client/stream/cursor";
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
+import { useReplacedQuery } from "@/capabilities/use-replaced-query";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
 import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
+import { LoadEarlier } from "@/components/app-starter/load-earlier/load-earlier";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -28,7 +30,12 @@ import {
   toHeldFormData,
 } from "@/model/held-submission/held-form";
 import type { ConflictMeaning } from "@/model/idempotency-key";
-import { mergeMessages, pruneApplied, toConversationDays } from "@/model/inquiry/conversation";
+import {
+  mergeMessages,
+  pruneApplied,
+  READING_START_KEY,
+  toConversationDays,
+} from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryMessage } from "@/model/inquiry/inquiry";
 import { newUuid } from "@/model/uuid";
 
@@ -36,6 +43,7 @@ import { sendInquiryMessageAction } from "../../../actions";
 import { toConnectionStatus } from "../../../connection-status";
 import { INQUIRY_BODY_FIELD, INQUIRY_MESSAGE_OPERATION } from "../../../form-names";
 import { parseInquiryBody } from "../../../parse-message-form";
+import { useThreadReading } from "../../use-thread-reading";
 import { InquiryComposer } from "../composer/composer";
 import { type InquiryDraft, InquiryMessageList } from "../message-list/message-list";
 
@@ -80,6 +88,9 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
   const viewer = useViewerValue();
   const gate = usePersonalVisibility();
 
+  const frameRef = useRef<HTMLElement>(null);
+  const { announcedFrom, earlier, given, kept, readFrom } = useThreadReading(history, frameRef);
+
   const [appended, setAppended] = useState<readonly InquiryMessage[]>(NO_MESSAGES);
   const [sending, addSending] = useOptimistic<readonly InquiryDraft[], InquiryDraft>(
     NO_PENDING,
@@ -98,6 +109,12 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
   });
   const { outcomeOpen, send: sendHeld, state } = held;
   const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
+
+  useReplacedQuery(
+    READING_START_KEY,
+    held.isPending || readFrom === null ? null : String(readFrom),
+  );
+
   const retaking = useRef(false);
 
   const { state: streamState, resume } = useStream({
@@ -116,20 +133,29 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
     },
   });
 
-  const applied = useRef(history.streamCursor);
+  const { streamCursor } = kept;
+  const taken = useRef(given);
+  const applied = useRef(streamCursor);
 
   useEffect(() => {
+    // 以前の分を足しただけでは、正本は替わらない。取り直しを待つ間にここを通すと、届く前に再開を告げる。
+    if (taken.current === given) {
+      return;
+    }
+
+    taken.current = given;
+
     // 求めた取り直しは、位置が動かない正本で返ることがある。位置の変化だけを合図にすると、
     // その往復では誰も再開を告げず、購読は張り直しを待ったまま止まる。
-    if (!retaking.current && applied.current === history.streamCursor) {
+    if (!retaking.current && applied.current === streamCursor) {
       return;
     }
 
     retaking.current = false;
-    applied.current = history.streamCursor;
-    setAppended((current) => pruneApplied(current, history.streamCursor));
-    resume(toStreamCursor(history.streamCursor));
-  }, [history, resume]);
+    applied.current = streamCursor;
+    setAppended((current) => pruneApplied(current, streamCursor));
+    resume(toStreamCursor(streamCursor));
+  }, [given, resume, streamCursor]);
 
   const send = useCallback(
     async (formData: FormData) => {
@@ -146,7 +172,7 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
     [addSending, isBlocked, sendHeld],
   );
 
-  const messages = mergeMessages(history.messages, appended);
+  const messages = mergeMessages(kept.messages, appended);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -160,12 +186,17 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
       </div>
 
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1">
+        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1" ref={frameRef}>
           <MessageScrollerContent>
+            <LoadEarlier {...earlier} />
             {messages.length === 0 && sending.length === 0 ? (
               <p className="py-8 text-center text-muted-foreground">{EMPTY_MESSAGE}</p>
             ) : (
-              <InquiryMessageList days={toConversationDays(messages)} pending={sending} />
+              <InquiryMessageList
+                announcedFrom={announcedFrom}
+                days={toConversationDays(messages)}
+                pending={sending}
+              />
             )}
           </MessageScrollerContent>
         </MessageScrollerViewport>

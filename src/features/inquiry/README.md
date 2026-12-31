@@ -35,7 +35,7 @@ operationIds used.
 
 | operationId | Purpose |
 | --- | --- |
-| `GetInquiriesMeMessages` | Fetches the history. The response's `streamCursor` becomes the subscription's starting position |
+| `GetInquiriesMeMessages` | Fetches the history. The response's `streamCursor` becomes the subscription's starting position. Earlier messages are read by the browser through the relay (`/api/`) |
 | `PostInquiriesMeMessages` | Sends one message. The first message creates the inquiry |
 | `PostInquiriesMeStreamTicket` | Issues a ticket for the endpoint that opens the subscription. The browser calls it through the relay (`/api/`) |
 | `GetStream` | The subscription itself. **The browser opens it directly against the backend**, so this slice does not build the URL |
@@ -52,10 +52,11 @@ operationIds used.
 | Composer | idle / submitted empty / pending / field error / outcome open | `Features/Inquiry/Thread/Composer/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | Receiving status | 7 kinds | `Status/ConnectionStatus/*` |
 | Exchange and sending | success / empty / long body / outcome open / a resend refused for lack of permission | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
+| | earlier messages remain / could not be loaded | `Features/Inquiry/Thread/Conversation/{HasEarlier,EarlierUnread}` |
 | Loading UI | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
-**The screen has no error state of its own.** A send failure is shown next to the composer, and a fetch failure is caught by the route's
-`error` boundary (`src/app/(shop)/mypage/inquiry/error.tsx`).
+**The screen has no error state of its own.** A send failure is shown next to the composer, and a failure to fetch the latest messages is caught by the route's
+`error` boundary (`src/app/(shop)/mypage/inquiry/error.tsx`). A failure to fetch only the earlier messages is shown where the button to read them is.
 
 ## Structure
 
@@ -68,6 +69,7 @@ operationIds used.
 | `connection-status.ts` | Maps the subscription state and network presence to the one word shown on screen |
 | `facade/paths/` | The routes this feature owns. **The entry other features point at** |
 | `thread/page-content.tsx` | Fetches the history and assembles it |
+| `thread/use-thread-reading.ts` | Ties the endpoint and wording for reading earlier messages to the screen. How what was read changes is in `model/inquiry` |
 | `thread/view.tsx` | The full-screen display. Fixes the height of the container |
 | `thread/ui/conversation/` | The client island that ties together subscribing, sending and folding |
 | `thread/ui/message-list/` | The list of messages. Holds neither fetching nor reordering |
@@ -83,7 +85,7 @@ operationIds used.
 | `adapters` | Fetching and sending the history, subscribing (`client/stream`), validating events (`client/api/inquiries`), the body limit (`client/api/inquiry-limits`) |
 | `model` | Display models (`InquiryMessage` / `InquiryHistory`), folding the authoritative copy with what was received, `ActionState`, idempotency keys |
 | `components` | The conversation surface (`Message` / `Bubble` / `Marker` / `MessageScroller`) and the receiving status |
-| `capabilities` | Network presence (`use-online-status`) |
+| `capabilities` | Network presence (`use-online-status`), writing the reading start to the URL (`use-replaced-query`) |
 | `observability` | Puts rendering on spans |
 
 ## Action Return Contract
@@ -102,6 +104,9 @@ and opening the screen again gives the same body and key back to the person who 
 ## Test Perspectives
 
 - [ ] What has entered the refetched authoritative copy is dropped from the copies received through the subscription (the same message is not listed twice)
+- [ ] When the refetched authoritative copy holds only the latest messages, those already shown before them stay. If there is a gap between the two, only the refetched ones are shown
+- [ ] Adding earlier messages while waiting for a refetch does not resume the subscription before the refetched copy arrives
+- [ ] The reading start is not written to the URL while a send has no answer yet
 - [ ] Even when messages arrive out of order, they are listed in ascending order of position
 - [ ] For a user with no messages yet, the subscription is not started (the ticket endpoint is not called)
 - [ ] When a send succeeds the draft is cleared, and when it does not the draft remains
@@ -117,6 +122,8 @@ and opening the screen again gives the same body and key back to the person who 
 - **The signal to refetch comes from the subscription.** A subscription that finds an event delayed beyond the window asks for the authoritative copy
   to be refetched instead of inserting it at the position where it arrived. The receiving side calls `router.refresh()` and resumes the
   subscription at the new position
+- **Earlier messages widen only the start of the authoritative copy.** The end, which decides where the subscription resumes, does not move.
+  The URL is written after they were read, so a failed read does not change what a reload shows
 - **Sending goes outside the subscription.** A send failure must be returned to the caller as a classification, and the subscription
   has no such round trip. A sent message appears in the refetched authoritative copy
 - **Optimistic additions are not reconciled by identifier.** The contract's send does not accept a client-side identifier,

@@ -623,6 +623,7 @@ mount 位置がコンポーネント側で決まっているコンポーネン�
 | [`cursor-pagination`](app-starter/cursor-pagination/README.ja.md) | cursor 方式の一覧で前後のページへ移動する |
 | [`feedback-state`](app-starter/feedback-state/README.ja.md) | loading / empty / error / success の表示状態を一貫して伝える |
 | [`load-more`](app-starter/load-more/README.ja.md) | 読み進めて積み増す一覧の末尾で、続きの読み込みの状態を示す |
+| [`load-earlier`](app-starter/load-earlier/README.ja.md) | 最新の分から開く一覧の先頭で、以前の分を読み込む操作を出す |
 | [`file-upload`](app-starter/file-upload/README.ja.md) | 送信するファイルを選び、送る前に形式と大きさが要件に合っているかを知らせる |
 | [`form-feedback`](app-starter/form-feedback/README.ja.md) | Server Action や native form の結果を、要約と次の行動として表示する |
 | [`form-validation-summary`](app-starter/form-validation-summary/README.ja.md) | form 全体の検証エラーを一箇所に要約し、各入力欄への link を並べる |

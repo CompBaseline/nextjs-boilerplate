@@ -6,6 +6,8 @@ import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { INQUIRY_PATH } from "@/features/inquiry/facade/paths/paths";
 import { InquiryThreadPageContent } from "@/features/inquiry/thread/page-content";
 import { InquiryThreadSkeleton } from "@/features/inquiry/thread/ui/skeleton/skeleton";
+import { parsePosition, READING_START_KEY } from "@/model/inquiry/conversation";
+import type { RawSearchParams } from "@/model/search-params";
 
 export const metadata: Metadata = {
   title: "お問い合わせ",
@@ -19,13 +21,15 @@ export const metadata: Metadata = {
  * @remarks
  * 登録済みかの判定を穴の内側で行う理由は `src/app/README.md`（Static Shell and Dynamic Hole Pattern）。
  */
-async function InquiryContent() {
+async function InquiryContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   await requireRegisteredUser(INQUIRY_PATH);
+
+  const { [READING_START_KEY]: from } = await searchParams;
 
   return (
     <HeldSubmissions>
       <ScreenViewer>
-        <InquiryThreadPageContent />
+        <InquiryThreadPageContent from={parsePosition(from)} />
       </ScreenViewer>
     </HeldSubmissions>
   );

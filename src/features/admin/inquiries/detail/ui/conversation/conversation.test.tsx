@@ -25,12 +25,17 @@ import type { InquiryId } from "@/model/inquiry/inquiry";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
+const { fetchEarlierMessages, useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
+  fetchEarlierMessages: vi.fn(),
   useStream: vi.fn(),
   refresh: vi.fn(),
   useOnlineStatus: vi.fn(() => true),
 }));
 
+vi.mock("@/adapters/client/api/inquiries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/adapters/client/api/inquiries")>()),
+  fetchEarlierMessages,
+}));
 vi.mock("@/adapters/client/stream/use-stream", () => ({ useStream }));
 vi.mock("@/capabilities/use-online-status", () => ({ useOnlineStatus }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -138,8 +143,52 @@ beforeEach(() => {
 });
 
 describe("AdminInquiryConversation", () => {
+  it("以前の分を、開いている問い合わせの口から読み、読めた位置を URL に書く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const { messages } = ADMIN_INQUIRY_HISTORY;
+    fetchEarlierMessages.mockResolvedValue(messages.slice(0, 1));
+    render(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY, messages: messages.slice(1) }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+      { wrapper: Tab },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+
+    expect(await screen.findByText(messages[0]?.body ?? "")).toBeVisible();
+    expect(fetchEarlierMessages).toHaveBeenCalledExactlyOnceWith(
+      `/api/inquiries/${ADMIN_INQUIRY_ID}/messages`,
+      2,
+      SCREEN_PERSON.reference,
+      expect.any(AbortSignal),
+    );
+    expect(window.location.search).toBe("?from=1");
+  });
+
   it("取得した正本を並べる", () => {
     renderIn(Tab);
+
+    expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
+  });
+
+  it("最新の分だけの正本に替わっても、前に読んだ分を残す", () => {
+    const { rerender } = renderIn(Tab);
+
+    rerender(
+      <AdminInquiryConversation
+        history={{
+          ...ADMIN_INQUIRY_HISTORY,
+          messages: ADMIN_INQUIRY_HISTORY.messages.slice(1),
+        }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+    );
 
     expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
   });

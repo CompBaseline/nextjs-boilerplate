@@ -26,6 +26,36 @@ const DEFAULT_SCROLL_EDGE_THRESHOLD = 8;
 /** scroll 位置の比較で無視する誤差。小数の scrollTop が上方向の操作に化けるのを防ぐ。 */
 const SCROLL_POSITION_EPSILON = 0.5;
 
+/** 上に足されたときに位置を合わせる項目の印。 */
+const ANCHOR_SELECTOR = "[data-scroll-anchor]";
+
+/** 読んでいる項目と、枠の上端からの距離。 */
+type ReadingPlace = {
+  readonly first: Element;
+  readonly element: Element;
+  readonly offset: number;
+};
+
+/**
+ * いま読んでいる項目を測る。
+ *
+ * @param viewport - スクロールする枠
+ * @param content - 項目を並べる領域
+ * @returns 枠の上端より下に見えている最初の項目。印の付いた項目が見えていなければ null
+ */
+function measureReadingPlace(viewport: HTMLElement, content: HTMLElement): ReadingPlace | null {
+  const anchors = [...content.querySelectorAll(ANCHOR_SELECTOR)];
+  const top = viewport.getBoundingClientRect().top;
+  const element = anchors.find((anchor) => anchor.getBoundingClientRect().bottom > top);
+  const first = anchors.at(0);
+
+  if (element === undefined || first === undefined) {
+    return null;
+  }
+
+  return { first, element, offset: element.getBoundingClientRect().top - top };
+}
+
 type MessageScrollerContextValue = {
   atEnd: boolean;
   scrollToEnd: (behavior?: ScrollBehavior) => void;
@@ -80,6 +110,9 @@ export type MessageScrollerProps = ComponentProps<"div"> & {
  * 追従を外す条件は「利用者が上へ動かしたこと」だけである。内容が増えて末尾から離れた状態も
  * 見かけ上は同じだが、それで追従を外すと新着のたびに追従が止まる。
  *
+ * 上に足されたときは、末尾にいても追従せず、読んでいた項目の位置を保つ。項目に
+ * `data-scroll-anchor` を付けたときだけ働く。
+ *
  * 一覧の中身・取得・並び順は持たない。1 件ぶんの表示は `Message` や `Bubble` を子として組む。
  * 局所スクロールだけが必要で追従が要らない場合は、client runtime を持たない `ScrollArea` を使う。
  *
@@ -112,6 +145,7 @@ export function MessageScroller({
   const followingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const returningRef = useRef(false);
+  const placeRef = useRef<ReadingPlace | null>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
 
   const setButtonElement = useCallback((element: HTMLElement | null) => {
@@ -138,6 +172,18 @@ export function MessageScroller({
     [scrollEdgeThreshold],
   );
 
+  /**
+   * 読んでいる項目と、その位置を覚える。
+   *
+   * @param viewport - スクロールする枠
+   */
+  const rememberPlace = useCallback(
+    (viewport: HTMLElement) => {
+      placeRef.current = contentElement && measureReadingPlace(viewport, contentElement);
+    },
+    [contentElement],
+  );
+
   const scrollToEnd = useCallback(
     /* istanbul ignore next -- 呼び出し元は器の中の 2 箇所だけで、どちらも値を渡す。context は
        外へ出していないため、引数を省いた呼び出しが起こる経路が無い。 */
@@ -150,31 +196,10 @@ export function MessageScroller({
       viewportElement.scrollTo({ behavior, top: viewportElement.scrollHeight });
       lastScrollTopRef.current = viewportElement.scrollTop;
       returningRef.current = !isAtEdge(viewportElement);
+      rememberPlace(viewportElement);
       showAtEnd(viewportElement, true);
     },
-    [isAtEdge, showAtEnd, viewportElement],
-  );
-
-  const syncAfterScroll = useCallback(
-    (viewport: HTMLElement) => {
-      const scrolledUp = viewport.scrollTop < lastScrollTopRef.current - SCROLL_POSITION_EPSILON;
-
-      lastScrollTopRef.current = viewport.scrollTop;
-
-      const nextAtEnd = isAtEdge(viewport);
-
-      // 枠の拡大や内容の減少で位置が詰められたときも、上へ動いて末尾に着く。追従は変えない。
-      if (nextAtEnd !== scrolledUp) {
-        followingRef.current = nextAtEnd;
-      }
-
-      if (nextAtEnd || scrolledUp) {
-        returningRef.current = false;
-      }
-
-      showAtEnd(viewport, nextAtEnd || returningRef.current);
-    },
-    [isAtEdge, showAtEnd],
+    [isAtEdge, rememberPlace, showAtEnd, viewportElement],
   );
 
   /**
@@ -188,6 +213,33 @@ export function MessageScroller({
       showAtEnd(viewport, isAtEdge(viewport));
     },
     [isAtEdge, showAtEnd],
+  );
+
+  const syncAfterScroll = useCallback(
+    (viewport: HTMLElement) => {
+      rememberPlace(viewport);
+
+      const moved = viewport.scrollTop - lastScrollTopRef.current;
+      const scrolledUp = moved < -SCROLL_POSITION_EPSILON;
+      const scrolledDown = moved > SCROLL_POSITION_EPSILON;
+
+      lastScrollTopRef.current = viewport.scrollTop;
+
+      const nextAtEnd = isAtEdge(viewport);
+
+      // 枠の拡大や内容の減少で位置が詰められたときも、上へ動いて末尾に着く。位置を合わせた後は、
+      // 動かないまま末尾で通知が届く。どちらも追従は変えない。
+      if (nextAtEnd ? scrolledDown : scrolledUp) {
+        followingRef.current = nextAtEnd;
+      }
+
+      if (nextAtEnd || scrolledUp) {
+        returningRef.current = false;
+      }
+
+      showAtEnd(viewport, nextAtEnd || returningRef.current);
+    },
+    [isAtEdge, rememberPlace, showAtEnd],
   );
 
   useEffect(() => {
@@ -216,11 +268,59 @@ export function MessageScroller({
   }, [settleScroll, viewportElement]);
 
   useEffect(() => {
+    if (!contentElement || !viewportElement) {
+      return;
+    }
+
+    /** 上に足されていれば、読んでいた項目を元の位置へ戻す。末尾へ向かう途中なら、増えた後の末尾へ移す。 */
+    const keepReadingPlace = () => {
+      const held = placeRef.current;
+      const isPrepended =
+        held !== null &&
+        contentElement.contains(held.first) &&
+        contentElement.contains(held.element) &&
+        contentElement.querySelector(ANCHOR_SELECTOR) !== held.first;
+
+      if (isPrepended) {
+        if (returningRef.current) {
+          viewportElement.scrollTop = viewportElement.scrollHeight;
+        } else {
+          const offset =
+            held.element.getBoundingClientRect().top - viewportElement.getBoundingClientRect().top;
+
+          viewportElement.scrollTop += offset - held.offset;
+          followingRef.current = followingRef.current && isAtEdge(viewportElement);
+        }
+
+        lastScrollTopRef.current = viewportElement.scrollTop;
+        settleScroll(viewportElement);
+      }
+
+      rememberPlace(viewportElement);
+    };
+
+    rememberPlace(viewportElement);
+
+    // 寸法や scroll の通知を待つと、足された後に利用者が動かした分まで、足された分として戻してしまう。
+    const observer = new MutationObserver(keepReadingPlace);
+
+    observer.observe(contentElement, { childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [contentElement, isAtEdge, rememberPlace, settleScroll, viewportElement]);
+
+  useEffect(() => {
     if (!contentElement || typeof ResizeObserver === "undefined") {
       return;
     }
 
     const observer = new ResizeObserver(() => {
+      if (viewportElement) {
+        rememberPlace(viewportElement);
+      }
+
       if (autoFollow && followingRef.current) {
         scrollToEnd("auto");
         return;
@@ -245,7 +345,7 @@ export function MessageScroller({
     return () => {
       observer.disconnect();
     };
-  }, [autoFollow, contentElement, scrollToEnd, settleScroll, viewportElement]);
+  }, [autoFollow, contentElement, rememberPlace, scrollToEnd, settleScroll, viewportElement]);
 
   const context = useMemo<MessageScrollerContextValue>(
     () => ({

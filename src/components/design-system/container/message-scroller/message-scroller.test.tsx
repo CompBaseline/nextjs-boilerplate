@@ -2,6 +2,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -183,6 +184,28 @@ function Fixture({
         <MessageScrollerContent>
           <p>1 件目</p>
           <p>2 件目</p>
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      <MessageScrollerButton />
+    </MessageScroller>
+  );
+}
+
+const ITEM_HEIGHT = 100;
+
+/** 高さのそろった項目を、`from` 番から `to` 番まで並べる。 */
+function Items({ from, isMarked = true, to }: { from: number; isMarked?: boolean; to: number }) {
+  const numbers = Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+  return (
+    <MessageScroller>
+      <MessageScrollerViewport aria-label="やり取り">
+        <MessageScrollerContent>
+          {numbers.map((number) => (
+            <p data-item="" data-scroll-anchor={isMarked ? "" : undefined} key={number}>
+              {number} 件目
+            </p>
+          ))}
         </MessageScrollerContent>
       </MessageScrollerViewport>
       <MessageScrollerButton />
@@ -633,6 +656,143 @@ describe("MessageScroller", () => {
     });
 
     expect(result.violations).toEqual([]);
+  });
+
+  describe("上に足したとき", () => {
+    beforeEach(() => {
+      const original = Element.prototype.getBoundingClientRect;
+      const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        const index = [...document.querySelectorAll("[data-item]")].indexOf(this);
+
+        return index === -1
+          ? original.call(this)
+          : new DOMRect(0, index * ITEM_HEIGHT - getViewport().scrollTop, 0, ITEM_HEIGHT);
+      });
+
+      return () => spy.mockRestore();
+    });
+
+    /** 項目が変わって高さが増え、寸法の通知がまだ届いていないところまで進める。 */
+    async function change(rerender: (ui: ReactNode) => void, ui: ReactNode, by: number) {
+      metricsOf(getViewport()).scrollHeight += by * ITEM_HEIGHT;
+      await act(async () => rerender(ui));
+    }
+
+    /** 高さが変わったことの通知を届ける。 */
+    function notifyGrowth(): void {
+      act(() => notifyResize(screen.getByRole("log")));
+    }
+
+    it.each([
+      { where: "先頭", top: 0 },
+      { where: "途中", top: 250 },
+    ])("$whereで読んでいた項目の位置を保つ", async ({ top }) => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, top);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(top + 5 * ITEM_HEIGHT);
+    });
+
+    it("末尾にいて同時に新着が届いても、末尾へ飛ばさず、最新へ移動する操作を出す", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+
+      await change(rerender, <Items from={6} to={21} />, 6);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport) - ITEM_HEIGHT);
+      expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+    });
+
+    it("足した後に末尾にいれば、次の新着には追従する", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      await change(rerender, <Items from={6} to={20} />, 5);
+      notifyGrowth();
+
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("新着へ追従した直後に足しても、末尾にいる扱いを保つ", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      await change(rerender, <Items from={11} to={21} />, 1);
+      notifyGrowth();
+
+      await change(rerender, <Items from={6} to={21} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      await change(rerender, <Items from={6} to={22} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("足した直後に利用者が動かした分は、戻さない", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 250);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(750);
+      scrollTo(viewport, 650);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(650);
+    });
+
+    it("末尾へ戻す途中なら、増えた後の末尾へ着いて追従を続ける", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 0);
+      await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+      scrollTo(viewport, 400);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+      notifyGrowth();
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("追従を外した後に枠が末尾まで広がっていても、足したことで追従を戻さない", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 300);
+      act(() => resizeViewport(viewport, 750));
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      scrollTo(viewport, viewport.scrollTop);
+      notifyGrowth();
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport) - ITEM_HEIGHT);
+      expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+    });
+
+    it("印の無い項目では位置を合わせない", async () => {
+      const { rerender } = render(<Items from={11} isMarked={false} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 250);
+
+      await change(rerender, <Items from={6} isMarked={false} to={20} />, 5);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(250);
+    });
   });
 });
 

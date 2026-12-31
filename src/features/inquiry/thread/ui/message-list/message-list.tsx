@@ -42,16 +42,28 @@ export type InquiryDraft = {
 export type InquiryMessageListProps = {
   /** 日付で区切った、確定しているやり取り。 */
   days: readonly ConversationDay[];
+  /** この位置より前は、新着として読み上げない。 */
+  announcedFrom: number;
   /** まだ応答が返っていない送信。並びの末尾に置く。 */
   pending: readonly InquiryDraft[];
 };
 
 /** 1 通ぶんの吹き出し。誰の発言かで向きと面が変わる。 */
-function InquiryMessageRow({ message }: { message: InquiryMessage }) {
+function InquiryMessageRow({
+  isAnnounced,
+  message,
+}: {
+  isAnnounced: boolean;
+  message: InquiryMessage;
+}) {
   const mine = message.authorKind === INQUIRY_AUTHOR_KIND.user;
 
   return (
-    <Message align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START}>
+    <Message
+      align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START}
+      aria-live={isAnnounced ? undefined : "off"}
+      data-scroll-anchor=""
+    >
       <MessageContent>
         <MessageHeader>
           {AUTHOR_LABEL[message.authorKind]} {formatTime(message.createdAt)}
@@ -73,17 +85,26 @@ function InquiryMessageRow({ message }: { message: InquiryMessage }) {
  */
 export const InquiryMessageList = withPartSpan(
   "features/inquiry/thread/ui/message-list/message-list",
-  ({ days, pending }: InquiryMessageListProps) => {
+  ({ announcedFrom, days, pending }: InquiryMessageListProps) => {
     return (
       <div className="flex flex-col gap-4">
         {days.map((day) => (
           <Fragment key={day.day}>
-            <Marker variant={MARKER_VARIANT.SEPARATOR}>
+            <Marker
+              aria-live={
+                (day.messages.at(0)?.sequence ?? announcedFrom) < announcedFrom ? "off" : undefined
+              }
+              variant={MARKER_VARIANT.SEPARATOR}
+            >
               <MarkerContent>{day.day}</MarkerContent>
             </Marker>
             <MessageGroup>
               {day.messages.map((message) => (
-                <InquiryMessageRow key={message.id} message={message} />
+                <InquiryMessageRow
+                  isAnnounced={message.sequence >= announcedFrom}
+                  key={message.id}
+                  message={message}
+                />
               ))}
             </MessageGroup>
           </Fragment>

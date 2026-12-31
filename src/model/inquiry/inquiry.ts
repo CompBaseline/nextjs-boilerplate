@@ -56,28 +56,30 @@ export type InquiryMessage = {
   readonly id: string;
   readonly authorKind: InquiryAuthorKind;
   readonly body: string;
-  /** 問い合わせ内での位置。1 起算で欠番が無く、並べ替えの基準になる。 */
+  /** 問い合わせ内での位置。1 起算で欠番が無いことを契約が約束し、並べ替えと範囲の計算の基準になる。 */
   readonly sequence: number;
   readonly createdAt: Date;
 };
 
 /**
- * 問い合わせの履歴 1 ページ。
+ * 問い合わせの履歴のうち、読んだ範囲。
  *
  * @remarks
- * `streamCursor` はこのページを読んだ時点の購読の位置です。**購読の開始位置としてそのまま
- * 渡します** —— `messages` はこの位置以下だけを含むため、取得と購読の間に追加された分が
- * 抜け落ちません。
+ * `messages` は、途中の位置から `streamCursor` までを欠けなく含みます。**`streamCursor` は購読の
+ * 開始位置としてそのまま渡します** —— この位置より後ろは購読が受けるため、取得と購読の間に
+ * 追加された分が抜け落ちません。
  */
 export type InquiryHistory = {
   /** 対象の問い合わせ。まだ 1 通も送っていない利用者では `null`。 */
   readonly inquiryId: InquiryId | null;
   /** 位置の昇順に並んだメッセージ。 */
   readonly messages: readonly InquiryMessage[];
-  /** 次ページの開始位置。次ページが無ければ `null`。 */
-  readonly nextAfterSequence: number | null;
-  /** このページを読んだ時点の購読の位置。まだ 1 通も無ければ `0`。 */
+  /** 最初の 1 通の時刻。`messages` に入っていなくても持つ。まだ 1 通も無ければ `null`。 */
+  readonly startedAt: Date | null;
+  /** 読み始めた時点の購読の位置。まだ 1 通も無ければ `0`。 */
   readonly streamCursor: number;
+  /** 頼まれた以前の分だけを、読めないままか。 */
+  readonly isEarlierUnread: boolean;
 };
 
 /**

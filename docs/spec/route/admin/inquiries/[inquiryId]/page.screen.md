@@ -13,6 +13,9 @@ A screen for reading one exchange and replying to it.
 | Exchange | Date separators, and messages split left and right by sender |
 | Reply field | Body input and submission |
 
+**The start of the exchange is the time of its first message, even while that message is not shown.** The button for reading older messages looks
+and works as on the customer side.
+
 **The operator's messages sit on the right.** In the same exchange, "me" switches with who is reading. Left and right are
 reversed relative to the customer-side screen.
 

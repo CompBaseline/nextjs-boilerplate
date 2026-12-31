@@ -36,7 +36,7 @@
 | operationId | 用途 |
 | --- | --- |
 | `GetInquiries` | 一覧の取得。更新の新しい順で本文を含まない |
-| `GetInquiriesDetailMessages` | 1 件のやり取りの取得 |
+| `GetInquiriesDetailMessages` | 1 件のやり取りの取得。以前の分は、ブラウザーが中継（`/api/`）を通して読む |
 | `PostInquiriesDetailMessages` | 回答の送信。送り手の種別はサーバーが決める |
 | `PostInquiriesFeedStreamTicket` | 更新フィードを購読するエンドポイントの発券 |
 
@@ -81,6 +81,7 @@
 | `list/ui/feed-watch/` | 更新フィードの購読と、受信の状態 |
 | `list/ui/skeleton/` | 一覧のローディング表示 |
 | `detail/page-content.tsx` | 1 件の取得と組み立て |
+| `detail/use-detail-reading.ts` | 以前の分を読む口と文言を、画面につなぐ。読んだ分の移り変わりは `model/inquiry` が持つ |
 | `detail/view.tsx` | 対応の画面。概要とやり取りを縦に並べる |
 | `detail/breadcrumb-content.tsx` | 現在地までの階層。`@breadcrumb` の slot が使う |
 | `detail/ui/conversation/` | 購読・回答・表示を束ねる client island |
@@ -97,7 +98,7 @@
 | `adapters` | 一覧・やり取りの取得と回答の送信、フィードの購読 |
 | `model` | 表示モデル（`InquirySummary` / `InquiryHistory`）、日付の区切り、`ActionState`、冪等キー |
 | `components` | 表・会話の面・ページ送り・受信の状態 |
-| `capabilities` | 回線の有無（`use-online-status`） |
+| `capabilities` | 回線の有無（`use-online-status`）、読み始めの位置を URL へ書くこと（`use-replaced-query`） |
 | `observability` | レンダリングを span に載せる |
 
 ## Action 戻り値契約
@@ -118,6 +119,7 @@
 - [ ] 通ってきた起点を URL へ積み、戻る操作で 1 段ずつ降ろす
 - [ ] 起点が消えた URL で、先頭ページとして読む（「前へ」が押せない）
 - [ ] 開いている問い合わせ以外の更新では、取り直さない
+- [ ] 取り直した正本が最新の分だけでも、前から出ていた分は残る。間が空いたときは、取り直した分だけを出す
 - [ ] 回答が成立すると、開いている 1 件だけを取り直す
 
 ## 運用

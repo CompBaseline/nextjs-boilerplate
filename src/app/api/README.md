@@ -62,7 +62,7 @@ What the bundled sample adds:
 | `products/` | A BFF that relays incremental fetching of a list |
 | `addresses/` | A BFF that relays address autocomplete from a postal code. Called by a screen during input |
 | `purchases/` | Relays pagination for the purchase history |
-| `inquiries/` | Relays ticket requests for the user’s inquiry stream and the administrative update feed |
+| `inquiries/` | Relays ticket requests for the user’s inquiry stream and the administrative update feed, and fetches earlier messages of an inquiry. The administrative one checks the role here, because it can name any inquiry |
 <!-- sample:end -->
 
 ## Related ADRs

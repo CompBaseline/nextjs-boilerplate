@@ -29,6 +29,8 @@ const SENDING_LABEL = "送信中";
 export type AdminInquiryMessageListProps = {
   /** 日付で区切った、確定しているやり取り。 */
   days: readonly ConversationDay[];
+  /** この位置より前は、新着として読み上げない。 */
+  announcedFrom: number;
   /** まだ応答が返っていない回答。識別子を伴う理由は利用者側と同じ。 */
   pending: readonly AdminInquiryDraft[];
 };
@@ -44,11 +46,21 @@ export type AdminInquiryDraft = {
  *
  * @param props - 描画するメッセージ 1 件。
  */
-function AdminInquiryMessageRow({ message }: { message: InquiryMessage }) {
+function AdminInquiryMessageRow({
+  isAnnounced,
+  message,
+}: {
+  isAnnounced: boolean;
+  message: InquiryMessage;
+}) {
   const mine = message.authorKind === INQUIRY_AUTHOR_KIND.operator;
 
   return (
-    <Message align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START}>
+    <Message
+      align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START}
+      aria-live={isAnnounced ? undefined : "off"}
+      data-scroll-anchor=""
+    >
       <MessageContent>
         <MessageHeader>
           {AUTHOR_LABEL[message.authorKind]} {formatTime(message.createdAt)}
@@ -72,17 +84,26 @@ function AdminInquiryMessageRow({ message }: { message: InquiryMessage }) {
  */
 export const AdminInquiryMessageList = withPartSpan(
   "features/admin/inquiries/detail/ui/message-list/message-list",
-  ({ days, pending }: AdminInquiryMessageListProps) => {
+  ({ announcedFrom, days, pending }: AdminInquiryMessageListProps) => {
     return (
       <div className="flex flex-col gap-4">
         {days.map((day) => (
           <Fragment key={day.day}>
-            <Marker variant={MARKER_VARIANT.SEPARATOR}>
+            <Marker
+              aria-live={
+                (day.messages.at(0)?.sequence ?? announcedFrom) < announcedFrom ? "off" : undefined
+              }
+              variant={MARKER_VARIANT.SEPARATOR}
+            >
               <MarkerContent>{day.day}</MarkerContent>
             </Marker>
             <MessageGroup>
               {day.messages.map((message) => (
-                <AdminInquiryMessageRow key={message.id} message={message} />
+                <AdminInquiryMessageRow
+                  isAnnounced={message.sequence >= announcedFrom}
+                  key={message.id}
+                  message={message}
+                />
               ))}
             </MessageGroup>
           </Fragment>

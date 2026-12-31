@@ -13,13 +13,15 @@ const DAYS = toConversationDays(ADMIN_INQUIRY_HISTORY.messages);
 
 describe("AdminInquiryMessageList", () => {
   it("やり取りを本文として並べる", () => {
-    render(<AdminInquiryMessageList days={DAYS} pending={[]} />);
+    render(<AdminInquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
 
     expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
   });
 
   it("運営の発言を右へ、利用者を左へ寄せる", () => {
-    const { container } = render(<AdminInquiryMessageList days={DAYS} pending={[]} />);
+    const { container } = render(
+      <AdminInquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />,
+    );
     const messages = container.querySelectorAll('[data-slot="message"]');
 
     expect(messages[0]).toHaveAttribute("data-align", "start");
@@ -27,7 +29,9 @@ describe("AdminInquiryMessageList", () => {
   });
 
   it("送り手の文字と寄せる向きを、同じ 1 通の中で対応させる", () => {
-    const { container } = render(<AdminInquiryMessageList days={DAYS} pending={[]} />);
+    const { container } = render(
+      <AdminInquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />,
+    );
     const messages = [...container.querySelectorAll<HTMLElement>('[data-slot="message"]')];
 
     for (const message of messages) {
@@ -39,7 +43,9 @@ describe("AdminInquiryMessageList", () => {
   });
 
   it("送り手ごとに吹き出しの見え方を変える", () => {
-    const { container } = render(<AdminInquiryMessageList days={DAYS} pending={[]} />);
+    const { container } = render(
+      <AdminInquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />,
+    );
     const messages = [...container.querySelectorAll<HTMLElement>('[data-slot="message"]')];
 
     for (const message of messages) {
@@ -53,6 +59,7 @@ describe("AdminInquiryMessageList", () => {
   it("保留中の回答に本文と送信中の表示を出す", () => {
     render(
       <AdminInquiryMessageList
+        announcedFrom={1}
         days={DAYS}
         pending={[{ id: "draft-1", body: "確認しております。" }]}
       />,
@@ -65,6 +72,7 @@ describe("AdminInquiryMessageList", () => {
   it("送信中の回答を、確定した運営の発言と同じ面で描く", () => {
     render(
       <AdminInquiryMessageList
+        announcedFrom={1}
         days={DAYS}
         pending={[{ id: "draft-1", body: "確認しております。" }]}
       />,
@@ -81,8 +89,27 @@ describe("AdminInquiryMessageList", () => {
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<AdminInquiryMessageList days={DAYS} pending={[]} />);
+    const { container } = render(
+      <AdminInquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />,
+    );
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("読み上げを始める位置より前の分は、足しても読み上げさせない", () => {
+    const { container } = render(
+      <AdminInquiryMessageList announcedFrom={3} days={DAYS} pending={[]} />,
+    );
+
+    expect(
+      [...container.querySelectorAll('[data-slot="message"]')]
+        .slice(0, 3)
+        .map((message) => message.getAttribute("aria-live")),
+    ).toEqual(["off", "off", null]);
+    expect(
+      [...container.querySelectorAll('[data-slot="marker"]')].map((marker) =>
+        marker.getAttribute("aria-live"),
+      ),
+    ).toEqual(["off", null]);
   });
 });

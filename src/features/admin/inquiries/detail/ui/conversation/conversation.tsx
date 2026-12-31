@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useOptimistic, useState } from "react";
+import { useCallback, useOptimistic, useRef, useState } from "react";
 
 import {
   INQUIRY_FEED_STREAM_TICKET_PATH,
@@ -10,8 +10,10 @@ import {
 } from "@/adapters/client/api/inquiries";
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
+import { useReplacedQuery } from "@/capabilities/use-replaced-query";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
 import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
+import { LoadEarlier } from "@/components/app-starter/load-earlier/load-earlier";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -27,7 +29,7 @@ import {
   toHeldFormData,
 } from "@/model/held-submission/held-form";
 import type { ConflictMeaning } from "@/model/idempotency-key";
-import { toConversationDays } from "@/model/inquiry/conversation";
+import { READING_START_KEY, toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { newUuid } from "@/model/uuid";
 
@@ -39,6 +41,7 @@ import {
 } from "../../../form-names";
 import type { AdminInquiryReplyAction } from "../../../form-state";
 import { parseReplyBody } from "../../../parse-reply-form";
+import { useDetailReading } from "../../use-detail-reading";
 import { type AdminInquiryDraft, AdminInquiryMessageList } from "../message-list/message-list";
 import { AdminInquiryReplyForm } from "../reply-form/reply-form";
 
@@ -84,6 +87,9 @@ export function AdminInquiryConversation({
   const viewer = useViewerValue();
   const gate = usePersonalVisibility();
 
+  const frameRef = useRef<HTMLElement>(null);
+  const { announcedFrom, earlier, kept, readFrom } = useDetailReading(inquiryId, history, frameRef);
+
   const [sending, addSending] = useOptimistic<readonly AdminInquiryDraft[], AdminInquiryDraft>(
     NO_PENDING,
     (current, draft) => [...current, draft],
@@ -103,6 +109,11 @@ export function AdminInquiryConversation({
   });
   const { outcomeOpen, send: sendHeld, state } = held;
   const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
+
+  useReplacedQuery(
+    READING_START_KEY,
+    held.isPending || readFrom === null ? null : String(readFrom),
+  );
 
   const reply = useCallback(
     async (formData: FormData) => {
@@ -142,10 +153,12 @@ export function AdminInquiryConversation({
       </div>
 
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1">
+        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1" ref={frameRef}>
           <MessageScrollerContent>
+            <LoadEarlier {...earlier} />
             <AdminInquiryMessageList
-              days={toConversationDays(history.messages)}
+              announcedFrom={announcedFrom}
+              days={toConversationDays(kept.messages)}
               pending={sending}
             />
           </MessageScrollerContent>

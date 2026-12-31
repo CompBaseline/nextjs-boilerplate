@@ -23,23 +23,39 @@ import { INQUIRY_AUTHOR_KIND, type InquiryMessage } from "@/model/inquiry/inquir
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { useStream, resume, refresh, useOnlineStatus, sendInquiryMessageAction } = vi.hoisted(
-  () => ({
-    useStream: vi.fn(),
-    resume: vi.fn(),
-    refresh: vi.fn(),
-    useOnlineStatus: vi.fn(() => true),
-    sendInquiryMessageAction: vi.fn(),
-  }),
-);
+const {
+  fetchEarlierMessages,
+  useStream,
+  resume,
+  refresh,
+  useOnlineStatus,
+  sendInquiryMessageAction,
+} = vi.hoisted(() => ({
+  fetchEarlierMessages: vi.fn(),
+  useStream: vi.fn(),
+  resume: vi.fn(),
+  refresh: vi.fn(),
+  useOnlineStatus: vi.fn(() => true),
+  sendInquiryMessageAction: vi.fn(),
+}));
 
+vi.mock("@/adapters/client/api/inquiries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/adapters/client/api/inquiries")>()),
+  fetchEarlierMessages,
+}));
 vi.mock("@/adapters/client/stream/use-stream", () => ({ useStream }));
 vi.mock("@/capabilities/use-online-status", () => ({ useOnlineStatus }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("../../../actions", () => ({ sendInquiryMessageAction }));
 
 import type { sendInquiryMessageAction as SendAction } from "../../../actions";
-import { EMPTY_HISTORY, HISTORY, INQUIRY_ID } from "../../../inquiry.fixture";
+import {
+  EMPTY_HISTORY,
+  HISTORY,
+  INQUIRY_ID,
+  LATEST_HISTORY,
+  MESSAGES,
+} from "../../../inquiry.fixture";
 import { InquiryConversation } from "./conversation";
 
 const PERSON = "p".repeat(22);
@@ -128,7 +144,66 @@ function renderIn(wrapper: typeof Tab) {
   return render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, { wrapper });
 }
 
+/** 以前のやり取りを読む操作を押す。 */
+function readEarlier(): Promise<void> {
+  return userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+}
+
 describe("InquiryConversation", () => {
+  // ----- 以前の分を読むとき -----
+  it("以前の分を読むと先頭へ足し、読めた位置を URL に書き、購読には触れない", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));
+    render(<InquiryConversation history={LATEST_HISTORY} seat={SEAT} />, { wrapper: Tab });
+
+    await readEarlier();
+
+    expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(fetchEarlierMessages).toHaveBeenCalledExactlyOnceWith(
+      "/api/inquiries/me/messages",
+      3,
+      SCREEN_PERSON.reference,
+      expect.any(AbortSignal),
+    );
+    expect(window.location.search).toBe("?from=1");
+    expect(resume).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "以前のやり取りを読む" })).not.toBeInTheDocument();
+  });
+
+  it("送信の答えを待つ間は URL を書かず、答えの後に書く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));
+    const { promise, resolve } = Promise.withResolvers<Awaited<ReturnType<typeof SendAction>>>();
+    sendInquiryMessageAction.mockReturnValue(promise);
+    render(<InquiryConversation history={LATEST_HISTORY} seat={SEAT} />, { wrapper: Tab });
+    await send("追加の質問です。");
+
+    await readEarlier();
+    expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(window.location.search).toBe("");
+    await act(async () =>
+      resolve(failedActionState({ formError: "送れません", kind: ErrorKind.VALIDATION })),
+    );
+
+    await waitFor(() => expect(window.location.search).toBe("?from=1"));
+  });
+
+  it("取り直しを待つ間に以前の分を足しても、取り直した正本が届くまで購読を再開しない", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));
+    const { rerender } = render(<InquiryConversation history={LATEST_HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+    act(() => lastOptions().onResync());
+
+    await readEarlier();
+    expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(resume).not.toHaveBeenCalled();
+    rerender(<InquiryConversation history={{ ...LATEST_HISTORY }} seat={SEAT} />);
+
+    expect(resume).toHaveBeenCalledExactlyOnceWith("4");
+  });
+
   // ----- 受信しているとき -----
   it("取得した正本を並べる", () => {
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
@@ -249,6 +324,63 @@ describe("InquiryConversation", () => {
 
     expect(resume).toHaveBeenCalledWith("5");
     expect(screen.getAllByText(settled.body)).toHaveLength(1);
+  });
+
+  it("最新の分だけの正本に替わっても、前に読んだ分を残す", () => {
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+
+    rerender(
+      <InquiryConversation
+        history={{ ...HISTORY, messages: HISTORY.messages.slice(2) }}
+        seat={SEAT}
+      />,
+    );
+
+    expect(screen.getByText(HISTORY.messages[0]?.body ?? "")).toBeVisible();
+  });
+
+  it("飛んで届いた分があっても、正本の間が空けば前の分を残さない", () => {
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+    const settled: InquiryMessage = {
+      id: "m7",
+      authorKind: INQUIRY_AUTHOR_KIND.operator,
+      body: "7 通目",
+      sequence: 7,
+      createdAt: new Date("2026-09-02T05:00:00.000Z"),
+    };
+
+    act(() => lastOptions().onEvents([eventFor(6, "6 通目")], false));
+    rerender(
+      <InquiryConversation
+        history={{ ...HISTORY, messages: [settled], streamCursor: 7 }}
+        seat={SEAT}
+      />,
+    );
+
+    expect(screen.getByText("7 通目")).toBeVisible();
+    expect(screen.queryByText("6 通目")).not.toBeInTheDocument();
+    expect(screen.queryByText(HISTORY.messages[0]?.body ?? "")).not.toBeInTheDocument();
+  });
+
+  it("古い正本が後から届いても、いまの位置で購読を再開する", () => {
+    const { rerender } = render(<InquiryConversation history={HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+
+    act(() => lastOptions().onResync());
+    rerender(
+      <InquiryConversation
+        history={{ ...HISTORY, messages: HISTORY.messages.slice(0, 3), streamCursor: 3 }}
+        seat={SEAT}
+      />,
+    );
+
+    expect(resume).toHaveBeenCalledExactlyOnceWith(String(HISTORY.streamCursor));
+    expect(screen.getByText(HISTORY.messages[3]?.body ?? "")).toBeVisible();
   });
 
   it("取り直した正本の位置が変わらなくても、購読を再開する", () => {

@@ -16,14 +16,15 @@ The backend owns the content of the conversation. This screen decides only the o
 
 ## Fetching
 
-A single line: `GET /v1/inquiries/me/messages`. One page is taken in ascending order of position.
+A single line: `GET /v1/inquiries/me/messages`. The latest 50 messages are taken and shown in ascending order of position.
 
-**The subscription start position the response returns is passed to the subscription as is.** The response contains only positions up to it, so
-anything added between fetching and subscribing is not missed. The position is not assembled on the screen side.
+**The subscription start position the first response returns is passed to the subscription as is.** The messages are read up to that position, so
+anything added during or after the fetch arrives through the subscription and is not missed. The start position is not assembled on the screen side.
 
 An actor with no inquiry yet gets an empty conversation and start position `0` as a success.
 
-**There is no link for going back through older messages.** The contract returns the next position, but this screen does not use it.
+**Older messages are read 50 at a time.** The URL holds the position reading starts from, so reloading the screen or fetching again keeps what was
+read. If only the older messages cannot be fetched, the latest 50 are still shown.
 
 ## Subscription
 
