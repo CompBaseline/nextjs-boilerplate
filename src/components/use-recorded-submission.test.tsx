@@ -12,9 +12,14 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
-import type { OpenedRecord, RecordedActions, StoppedReply } from "@/model/submission-record";
+import type {
+  OpenedRecord,
+  RecordedActions,
+  SendReply,
+  StoppedReply,
+} from "@/model/submission-record";
 
-import { knownCompletions } from "./known-completions";
+import { knownCompletions, sendingSubmissions } from "./known-completions";
 import {
   completedView,
   OWN_REF,
@@ -144,6 +149,7 @@ const leaveOpen = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   knownCompletions.clear();
+  sendingSubmissions.clear();
   reserveOwn();
   complete();
   reportShown.mockResolvedValue();
@@ -681,6 +687,35 @@ describe("useRecordedSubmission", () => {
     expect(reserve).toHaveBeenLastCalledWith({ person: PERSON, known: ["ref-first"] }, formData);
     expect(send).not.toHaveBeenCalled();
     expect(result.current.record.proceeding).toBe("new");
+  });
+
+  it.each<{ label: string; reply: SendReply<State>; known: readonly string[] }>([
+    {
+      label: "続けるときに認めるのは、画面が見せた成立と、止めた返事が示した成立だけ",
+      reply: { status: "failed", state: LOST, view: null },
+      known: ["ref-shown", "ref-elsewhere"],
+    },
+    {
+      label: "続けるときも、このタブで成立した送信は、知っている成立に含める",
+      reply: { status: "completed", state: DONE, ref: "ref-sending", proof: "proof" },
+      known: ["ref-shown", "ref-elsewhere", "ref-sending"],
+    },
+  ])("$label", async ({ reply, known }) => {
+    const answer = Promise.withResolvers<SendReply<State>>();
+    reserve.mockResolvedValueOnce({ status: "reserved", ref: "ref-sending", attempt: "attempt" });
+    send.mockReturnValueOnce(answer.promise);
+    await open().submit();
+    const outdated = { ...UNRECORDED_VIEW, marks: ["ref-elsewhere"] };
+    reserve.mockResolvedValueOnce(stoppedReply("outdated", outdated));
+    const { result, submit } = open();
+    act(() => result.current.record.acknowledge("ref-shown"));
+    await submit();
+    await settled(() => answer.resolve(reply));
+    await settled(() => result.current.record.proceed());
+
+    expect(reserve).toHaveBeenCalledTimes(3);
+    expect(new Set(reserve.mock.lastCall?.[0].known)).toEqual(new Set(known));
+    expect(new Set(send.mock.lastCall?.[0].known)).toEqual(new Set(known));
   });
 
   it("続けた送信を、記録した後に止められたら、送るときにも同じ成立だけを了承したことにする", async () => {
