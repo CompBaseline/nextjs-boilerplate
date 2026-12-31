@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import ts from "typescript";
 
 /** 人の中身を見せる立場。 */
-export type ViewedAs = "person" | "admin";
+type ViewedAs = "person" | "admin";
 
 /** 人の区画として認めるコンポーネント。 */
 export type Area = {

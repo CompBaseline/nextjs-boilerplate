@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -20,6 +21,8 @@ const actions = {
   discardAction: vi.fn(async (): Promise<DiscardSessionFormState> => idleActionState()),
   issueAction: vi.fn(async (): Promise<DevSessionFormState> => idleActionState()),
 };
+
+const enclose = (content: ReactNode) => <div data-testid="enclosed">{content}</div>;
 
 describe("DevSessionView", () => {
   it("いまの状態を先に置き、発行の指定を後に置く", () => {
@@ -55,6 +58,7 @@ describe("DevSessionView", () => {
     expect(screen.getByRole("button", { name: "session を捨てる" })).toBeVisible();
     expect(screen.getByRole("button", { name: "この内容で入る" })).toBeVisible();
   });
+
   it("いまの session の表示だけを囲み、見出しと発行の指定は外に残す", () => {
     render(
       <DevSessionView
@@ -62,7 +66,7 @@ describe("DevSessionView", () => {
         authorization={null}
         connectsLiveApi={false}
         defaultIssuer="https://idp.example.test"
-        enclose={(content) => <div data-testid="enclosed">{content}</div>}
+        enclose={enclose}
         returnUrl="/"
         session={SESSION}
       />,
