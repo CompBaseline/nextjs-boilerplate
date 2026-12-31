@@ -22,7 +22,7 @@ It does not own the container that opens (`Popover` / `Sheet`). The caller assem
 
 **Include the count in the trigger's name.** With only an icon and a number, assistive technology cannot tell "a count of what".
 
-**The trigger's count is not a live region.** Announcing every increase in the background interrupts other actions in progress. The change in count needs conveying only while the list is open, and that is handled by `NotificationPanel`'s count display (`aria-live="polite"`).
+**The trigger's count is not a live region.** Announcing every increase in the background interrupts other actions in progress. The change in count needs conveying only while the list is open, and that is handled by `NotificationPanel`'s count display (`role="status"`).
 
 **Unread is shown not only with a dot but also with a word for screen readers only.** With color and a marker alone, the distinction does not reach assistive technology.
 

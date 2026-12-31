@@ -80,7 +80,7 @@ export type NotificationPanelProps = ComponentProps<"div"> & {
  * 未読の件数と、すべて既読にする操作をまとめる領域。
  *
  * @remarks
- * パネル内の件数に `aria-live="polite"` を指定する。既読にした結果が一覧の見た目にしか出ないと、画面を
+ * パネル内の件数に `role="status"` を指定する。既読にした結果が一覧の見た目にしか出ないと、画面を
  * 見ていない利用者には何件残ったか分からない。
  *
  * すべて既読にする操作では、コールバックを呼ぶ前に、一覧があればそこへ focus を移す。
@@ -100,11 +100,7 @@ export function NotificationPanel({
   return (
     <div className={cn("flex flex-col gap-3", className)} data-slot="notification-panel" {...props}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p
-          aria-live="polite"
-          className="text-muted-foreground text-sm"
-          data-slot="notification-count"
-        >
+        <p className="text-muted-foreground text-sm" data-slot="notification-count" role="status">
           {unreadCount === 0 ? "未読はありません" : `未読 ${unreadCount} 件`}
         </p>
         {onMarkAllRead === undefined ? null : (
