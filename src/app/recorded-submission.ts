@@ -174,17 +174,21 @@ export function toSendReply<T, TField extends string>(
 }
 
 /**
- * 送信への返事から、記録の状態を外す。
+ * 送信への返事を、操作の役割を失った人へ返す形にする。
  *
  * @remarks
- * 操作の役割を失った人へ返すときに使う。記録の内容と名前を、画面へ渡さない。
+ * 記録の内容と名前を、画面へ渡さない。止めた返事には、ログインの理由で断った印を付ける。
  *
  * @typeParam TState - 操作の結果の型
  * @param reply - 送信への返事
- * @returns 状態を null にした返事。成立した返事は状態を持たないので、そのまま
+ * @returns 記録の状態を null にした返事。成立した返事は、そのまま
  */
-export function withoutView<TState>(reply: SendReply<TState>): SendReply<TState> {
-  return reply.status === "completed" ? reply : { ...reply, view: null };
+export function toRoleRefused<TState>(reply: SendReply<TState>): SendReply<TState> {
+  if (reply.status === "completed") return reply;
+
+  return reply.status === "stopped"
+    ? { ...reply, view: null, viewerRefused: true }
+    : { ...reply, view: null };
 }
 
 /**

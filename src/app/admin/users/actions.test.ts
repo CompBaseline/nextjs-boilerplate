@@ -615,6 +615,7 @@ describe("sendIssueAction", () => {
       status: "stopped",
       stop: "record-missing",
       view: null,
+      viewerRefused: true,
     });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
@@ -976,8 +977,10 @@ describe("endIssueAction", () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);
 
-    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({
+    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toEqual({
+      status: "stopped",
       stop: "record-missing",
+      view: null,
       viewerRefused: true,
     });
 

@@ -13,9 +13,9 @@ import {
   reserveAgain,
   stopFor,
   toReserveReply,
+  toRoleRefused,
   toSendReply,
   UNREADABLE,
-  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -133,7 +133,7 @@ export async function sendBulkIssueAction(
 
   const reply = toSendReply(result, BULK_ISSUE_CONFLICT, ADMIN_BULK_ISSUE_PATH);
 
-  return refusal === null ? reply : withoutView(reply);
+  return refusal === null ? reply : toRoleRefused(reply);
 }
 
 /**
