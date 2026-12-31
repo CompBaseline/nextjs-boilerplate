@@ -89,6 +89,30 @@ export function isCancelledNavigation(detail: string, origin: string): boolean {
   return target.origin === origin && target.searchParams.has("_rsc");
 }
 
+/** 見ている人を確かめる照会の送り先。 */
+const VIEWER_CHECK_PATH = "/api/submissions/who";
+
+/** 例外の説明に付く、呼び出し位置の行。 */
+const CALL_SITE = /\n\s+at /;
+
+/**
+ * 次のページへ移り始めた後に始めたために、送られずに拒まれた、見ている人を確かめる照会の例外か。
+ *
+ * @remarks
+ * WebKit は、次のページへ移り始めてから切り替わるまで、新しい通信を送らずに拒み、例外として報せます。
+ * 画面は、移り始めたことをこの間は知れません。始めた所で拒まれた物には呼び出し位置が付くので、それの
+ * 無い物は数えます。
+ *
+ * @param detail - 例外の説明
+ * @param origin - アプリの origin
+ * @returns 移り始めた後に拒まれた照会なら true
+ */
+export function isViewerCheckRefusedOnLeaving(detail: string, origin: string): boolean {
+  const url = WEBKIT_CANCELLED_FETCH.exec(detail)?.groups?.["url"];
+
+  return url === `${origin}${VIEWER_CHECK_PATH}` && CALL_SITE.test(detail);
+}
+
 /**
  * console へ書かれた 1 行を異常として数えるか。
  *

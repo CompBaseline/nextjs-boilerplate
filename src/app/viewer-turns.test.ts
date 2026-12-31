@@ -636,6 +636,16 @@ describe("decideTurn", () => {
     expect(screen.answer(2, "signed-out").view("r")).toBe("signed-out");
   });
 
+  it("裏に残った区画を、使える間を過ぎてから見せようとしたら、隠したまま訊き直す", () => {
+    const screen = new Screen().arrive("r").turn("y");
+    screen.isSlow = true;
+    screen.answer(1, "same", PERSON, 100).on({ kind: "left", id: "r" });
+    screen.now += 100;
+
+    expect(screen.reveal("r").view("r")).toBe("hidden");
+    expect(screen.sent.at(-1)).toHaveLength(1);
+  });
+
   it("使える間は、見せるときも、訊いたときから数える", () => {
     const screen = new Screen().arrive("r").turn("y");
     screen.isSlow = true;

@@ -145,6 +145,7 @@ function openTab() {
     readItem,
     removeItem,
     deliver,
+    outside,
     wrapper,
     sweptListeners,
     putEarlier: () => items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`))),
@@ -553,6 +554,27 @@ describe("useHeldSubmission", () => {
 
     expect(button).not.toBeInTheDocument();
     expect(form).toHaveFocus();
+  });
+
+  it("ログインの印の組をまだ読んでいなくても控えを開け、読めたときには開け直さない", async () => {
+    const { open, outside, putEarlier, show } = openTab();
+    putEarlier();
+    open.mockResolvedValue(OPENED);
+    const read: { pair: string | null } = { pair: null };
+    const { result, rerender } = show({
+      around: ({ children }) => (
+        <HeldPortsProvider {...outside} pair={read.pair}>
+          {children}
+        </HeldPortsProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+
+    read.pair = "a";
+    await act(async () => rerender());
+
+    expect(result.current.fill).toEqual({ content: EARLIER });
+    expect(open).toHaveBeenCalledOnce();
   });
 
   // ----- 画面を離れるとき -----

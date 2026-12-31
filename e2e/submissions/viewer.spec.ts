@@ -27,6 +27,8 @@ type WriteScreen = {
   readonly path: string;
   readonly role: SessionRole;
   readonly submit: (page: Page) => Promise<void>;
+  /** ログインを入れ替える前に開いておく物があれば、開く。 */
+  readonly open?: (page: Page) => Promise<void>;
   /** 送信が起こす書き込み。 */
   readonly write: RegExp;
   /** ログインし直した後、画面に戻って確かめてから送るか。確かめる前に押した分は送られず、入力が残る。 */
@@ -48,6 +50,8 @@ const PROFILE_SCREEN: WriteScreen = {
 
 const STEP = { name: /を 1 つ(?:増やす|減らす)$/, disabled: false };
 
+const cartPanelOf = (page: Page) => page.getByRole("complementary", { name: "カート" });
+
 const CART_SCREEN: WriteScreen = {
   noun: "カートの数量",
   path: "/cart",
@@ -62,21 +66,17 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
     ...CART_SCREEN,
     noun: "外枠のカートの数量",
     path: "/products",
-    submit: async (page) => {
-      const panel = page.getByRole("complementary", { name: "カート" });
+    open: async (page) => {
+      const opener = page
+        .getByRole("button", { name: /^カート \d+ 点を開く$/ })
+        .filter({ visible: true });
 
       await expect(async () => {
-        if (!(await panel.isVisible())) {
-          await page
-            .getByRole("button", { name: /^カート \d+ 点を開く$/ })
-            .filter({ visible: true })
-            .click();
-        }
-
-        await expect(panel).toBeVisible({ timeout: 1_000 });
+        if (!(await cartPanelOf(page).isVisible())) await opener.click({ timeout: 1_000 });
+        await expect(cartPanelOf(page)).toBeVisible({ timeout: 1_000 });
       }).toPass();
-      await panel.getByRole("button", STEP).first().click();
     },
+    submit: (page) => cartPanelOf(page).getByRole("button", STEP).first().click(),
   },
   {
     noun: "商品一覧からの追加",
@@ -111,7 +111,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
   },
 ];
 
-for (const { noun, path, role, submit, write, returnsFirst = false } of WRITE_SCREENS) {
+for (const { noun, path, role, open, submit, write, returnsFirst = false } of WRITE_SCREENS) {
   test(`${noun}: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む`, async ({
     page,
     backend,
@@ -128,7 +128,7 @@ for (const { noun, path, role, submit, write, returnsFirst = false } of WRITE_SC
       );
     };
     await signInAs(role);
-    await openConfirmed(page, path);
+    await openConfirmed(page, path, open);
 
     await replaceSession(role, other);
     await submit(page);
