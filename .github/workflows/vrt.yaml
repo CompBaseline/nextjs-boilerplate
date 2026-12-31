@@ -167,6 +167,12 @@ jobs:
             echo "gate=run" >> "$GITHUB_OUTPUT"
           fi
 
+          # `gate=run` also covers a log that does not say. Only a log that says so counts as a
+          # comparison for `after-merge.yaml`.
+          if [ "$(grep -cx 'vrt-gate: run' /tmp/vrt-full.log)" = 1 ]; then
+            echo "compared=true" >> "$GITHUB_OUTPUT"
+          fi
+
           if [ "${code}" -eq 0 ]; then
             echo "status=success" >> "$GITHUB_OUTPUT"
           else
@@ -178,7 +184,7 @@ jobs:
       # `after-merge.yaml` reads this step to tell a comparison from a green that compared nothing.
       # Its name is written in `scripts/after-merge/comparisons.ts`.
       - name: Record that these stories were compared
-        if: steps.vrt.outputs.gate == 'run' && steps.vrt.outputs.status == 'success'
+        if: steps.vrt.outputs.compared == 'true' && steps.vrt.outputs.status == 'success'
         run: echo 'These stories were compared with their baseline images and matched.'
 
       # The report, the images and the log go into one artifact, so once a rerun has uploaded its

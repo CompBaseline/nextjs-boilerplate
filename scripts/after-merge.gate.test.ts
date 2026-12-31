@@ -17,14 +17,14 @@ type Job = {
   readonly uses?: string;
   readonly if?: string;
   readonly needs?: string;
-  readonly strategy?: unknown;
+  readonly strategy?: { readonly matrix?: Readonly<Record<string, readonly unknown[]>> };
   readonly outputs?: Readonly<Record<string, string>>;
   readonly permissions?: Readonly<Record<string, string>>;
   readonly steps?: readonly Step[];
 };
 type Workflow = {
   readonly on: Readonly<Record<string, unknown>>;
-  readonly concurrency: { readonly group: string };
+  readonly concurrency: { readonly group: string; readonly "cancel-in-progress": unknown };
   readonly jobs: Readonly<Record<string, Job>>;
 };
 
@@ -44,28 +44,55 @@ function calledJob(name: string): Job | undefined {
   const [caller = "", id = ""] = name.split(" / ");
   const uses = ci.jobs[caller]?.uses ?? "";
 
-  return read(uses.replace(/^\.\//, "")).jobs[id.replace(/ \($/, "")];
+  return read(uses.replace(/^\.\//, "")).jobs[id.replace(/ \(\d+\)$/, "")];
 }
 
 describe("merge の後の実行", () => {
   // ----- 判定が見る PR の検査 -----
-  it.each(COMPARISONS)("$name が見る job は、ci.yaml が呼ぶ job にある", (comparison) => {
-    const verdict = calledJob(comparison.verdict);
-    const comparing = calledJob(comparison.comparing);
+  it.each(COMPARISONS)(
+    "$name が見る job は、ci.yaml から呼ぶ job に、同じ名前である",
+    (comparison) => {
+      for (const name of [comparison.verdict, ...comparison.comparing]) {
+        const [caller = ""] = name.split(" / ");
 
-    expect(verdict?.steps).toBeDefined();
-    expect(verdict?.name).toBeUndefined();
-    expect(comparing?.name).toBeUndefined();
-    expect(comparing?.steps?.filter(({ name }) => name === comparison.step)).toHaveLength(1);
-    expect(comparing?.strategy !== undefined).toBe(comparison.comparing.endsWith(" ("));
+        expect(calledJob(name)?.steps).toBeDefined();
+        expect(calledJob(name)?.name).toBeUndefined();
+        expect(ci.jobs[caller]?.name).toBeUndefined();
+        expect(ci.jobs[caller]?.strategy).toBeUndefined();
+      }
+    },
+  );
+
+  it.each(COMPARISONS)("$name が見る台は、比べる job の台の全部である", ({ comparing }) => {
+    const [first = ""] = comparing;
+    const matrix = calledJob(first)?.strategy?.matrix;
+    const base = first.replace(/ \(\d+\)$/, "");
+
+    expect(Object.keys(matrix ?? {}).length).toBeLessThanOrEqual(1);
+    expect(comparing).toEqual(
+      matrix === undefined
+        ? [base]
+        : Object.values(matrix)
+            .flat()
+            .map((value) => `${base} (${value})`),
+    );
   });
 
+  it.each(COMPARISONS)(
+    "$name が見る step は、比べる job に 1 つだけある",
+    ({ comparing, step }) => {
+      for (const name of comparing) {
+        expect(calledJob(name)?.steps?.filter((each) => each.name === step)).toHaveLength(1);
+      }
+    },
+  );
+
   it("VRT の印は、比べて通ったときだけ付く", () => {
-    const { step, comparing } = COMPARISONS.find(({ name }) => name === "vrt") ?? {};
-    const mark = calledJob(comparing ?? "")?.steps?.find(({ name }) => name === step);
+    const { step, comparing = [] } = COMPARISONS.find(({ name }) => name === "vrt") ?? {};
+    const mark = calledJob(comparing[0] ?? "")?.steps?.find(({ name }) => name === step);
 
     expect(mark?.if).toBe(
-      "steps.vrt.outputs.gate == 'run' && steps.vrt.outputs.status == 'success'",
+      "steps.vrt.outputs.compared == 'true' && steps.vrt.outputs.status == 'success'",
     );
   });
 
@@ -82,12 +109,20 @@ describe("merge の後の実行", () => {
     expect(CALLS.map(({ answer }) => answer)).toEqual(COMPARISONS.map(({ name }) => name));
   });
 
-  it.each(CALLS)("$job は、省くと答えたときだけ降り、答えが無ければ走る", (call) => {
+  it("保護ブランチへの push だけで起動する", () => {
+    expect(afterMerge.on).toEqual({
+      push: { branches: ["production", "staging", "develop", "release/**"] },
+    });
+  });
+
+  it.each(CALLS)("$job は、判定が成功して省くと答えたときだけ降りる", (call) => {
     const job = afterMerge.jobs[call.job];
 
     expect(job?.uses).toBe(`./.github/workflows/${call.called}.yaml`);
     expect(job?.needs).toBe("decide");
-    expect(job?.if).toBe(`\${{ !cancelled() && needs.decide.outputs.${call.answer} != 'skip' }}`);
+    expect(job?.if).toBe(
+      `\${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.${call.answer} != 'skip') }}`,
+    );
   });
 
   it("判定の job は、読む権限だけを持つ", () => {
@@ -100,12 +135,21 @@ describe("merge の後の実行", () => {
 
   // ----- 呼ばれる側 -----
   it.each(CALLS)("$called は push では起動せず、1 日 1 回は走る", ({ called }) => {
-    const { on, concurrency } = workflow(called);
+    const { on } = workflow(called);
 
     expect(on).not.toHaveProperty("push");
     expect(on).toHaveProperty("workflow_call");
-    expect(on["schedule"]).toHaveLength(1);
-    expect(concurrency.group).toBe(`${called}-\${{ github.ref }}`);
+    expect(on["schedule"]).toEqual([{ cron: "0 18 * * *" }]);
+  });
+
+  it.each(CALLS)("$called の日次と、ほかの実行は、互いを取り消さない", ({ called }) => {
+    const { concurrency } = workflow(called);
+    const daily = `\${{ github.event_name == 'schedule' && '-daily' || '' }}`;
+
+    expect(concurrency).toEqual({
+      group: `${called}${daily}-\${{ github.ref }}`,
+      "cancel-in-progress": true,
+    });
   });
 
   it("日次の VRT Guard は、入力が前と同じでも比べる", () => {

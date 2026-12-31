@@ -12,6 +12,7 @@ export const MERGE_QUERY = `query ($owner: String!, $name: String!, $sha: GitObj
         associatedPullRequests(first: 10) {
           totalCount
           nodes {
+            number
             merged
             mergeCommit { oid }
             headRefOid
@@ -29,10 +30,15 @@ export const MERGE_QUERY = `query ($owner: String!, $name: String!, $sha: GitObj
   }
 }`;
 
-/** 同じブランチから作った PR を読む問い合わせ。 */
-export const SIBLINGS_QUERY = `query ($owner: String!, $name: String!, $branch: String!) {
+/** 同じ head の PR を探す問い合わせ。ブランチの名前とコミットの、両方から探す。 */
+export const HEAD_PULLS_QUERY = `query ($owner: String!, $name: String!, $branch: String!, $head: GitObjectID!) {
   repository(owner: $owner, name: $name) {
-    pullRequests(headRefName: $branch, first: 100) { totalCount nodes { headRefOid } }
+    pullRequests(headRefName: $branch, first: 100) { totalCount nodes { number headRefOid } }
+    object(oid: $head) {
+      ... on Commit {
+        associatedPullRequests(first: 100) { totalCount nodes { number headRefOid } }
+      }
+    }
   }
 }`;
 
@@ -44,6 +50,7 @@ type Commit = { readonly sha: string; readonly tree: string };
 
 /** merge のコミットにつながる PR。 */
 type MergedPull = {
+  readonly number: number;
   readonly merged: boolean;
   readonly mergeCommit: string | null;
   readonly head: string;
@@ -67,6 +74,7 @@ export type Origin = {
   readonly base: string;
   readonly head: string;
   readonly headBranch: string;
+  readonly pull: number;
 };
 
 /** PR を選んだ結果。選べなければ、その理由。 */
@@ -95,16 +103,22 @@ export function readMerge(answer: unknown, pushed: string): Merge {
 }
 
 /**
- * 同じブランチから作った PR の head を読む。
+ * 同じ head の PR を読む。
  *
- * @param answer - {@link SIBLINGS_QUERY} の答え
- * @returns PR ごとの head。fork から作った PR も入る
+ * @param answer - {@link HEAD_PULLS_QUERY} の答え
+ * @param head - PR の head
+ * @returns PR の番号。fork から作った PR も入る
  * @throws 一覧が欠けているとき。読めない項目があるとき
  */
-export function readSiblingHeads(answer: unknown): readonly string[] {
-  const { pullRequests } = record(record(record(answer).data).repository);
+export function readHeadPulls(answer: unknown, head: string): readonly number[] {
+  const { object, pullRequests } = record(record(record(answer).data).repository);
+  const numbers = [pullRequests, record(object).associatedPullRequests]
+    .flatMap(connection)
+    .map(record)
+    .filter(({ headRefOid }) => sha(headRefOid) === head)
+    .map(({ number }) => count(number));
 
-  return connection(pullRequests).map((pull) => sha(record(pull).headRefOid));
+  return [...new Set(numbers)];
 }
 
 /**
@@ -137,7 +151,7 @@ export function originOf(merge: Merge, push: Push): OriginAnswer {
 
   return {
     found: true,
-    origin: { base: base.sha, head: head.sha, headBranch: pull.headBranch },
+    origin: { base: base.sha, head: head.sha, headBranch: pull.headBranch, pull: pull.number },
   };
 }
 
@@ -190,6 +204,7 @@ function mergedPull(value: unknown): MergedPull {
   const pull = record(value);
 
   return {
+    number: count(pull.number),
     merged: flag(pull.merged),
     mergeCommit: pull.mergeCommit === null ? null : sha(record(pull.mergeCommit).oid),
     head: sha(pull.headRefOid),

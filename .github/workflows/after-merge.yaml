@@ -81,11 +81,11 @@ jobs:
           PUSHED_BRANCH: ${{ github.ref_name }}
         run: node scripts/after-merge/index.ts
 
-  # `!= 'skip'`, not `== 'run'`: when `decide` failed or never started, the answer is empty and the
-  # check has to run.
+  # Only a `decide` that succeeded and said `skip` leaves a check out. A failed one can still carry an
+  # answer it wrote before failing, and one that never started carries none.
   e2e:
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.e2e != 'skip' }}
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.e2e != 'skip') }}
     permissions:
       contents: read
       issues: write
@@ -96,7 +96,7 @@ jobs:
 
   vrt-guard:
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.vrt != 'skip' }}
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.vrt != 'skip') }}
     permissions:
       contents: read
       issues: write

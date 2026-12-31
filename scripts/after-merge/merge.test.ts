@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  HEAD_PULLS_QUERY,
   MERGE_QUERY,
   type Merge,
   originOf,
+  readHeadPulls,
   readMerge,
-  readSiblingHeads,
-  SIBLINGS_QUERY,
 } from "./merge";
 
 const MERGED = "a".repeat(40);
@@ -18,6 +18,7 @@ const OLD_TREE = "f".repeat(40);
 const PUSH = { sha: MERGED, branch: "release/v1.0.0" };
 
 const PULL: Merge["pulls"][number] = {
+  number: 7,
   merged: true,
   mergeCommit: MERGED,
   head: HEAD,
@@ -37,6 +38,7 @@ const MERGE: Merge = {
 };
 
 const pullNode = {
+  number: 7,
   merged: true,
   mergeCommit: { oid: MERGED },
   headRefOid: HEAD,
@@ -62,8 +64,21 @@ function mergeAnswer(object: unknown): unknown {
   return { data: { repository: { object } } };
 }
 
-function siblingsAnswer(pullRequests: unknown): unknown {
-  return { data: { repository: { pullRequests } } };
+function headPullsAnswer(
+  named: readonly unknown[],
+  tied: readonly unknown[],
+  missing = 0,
+): unknown {
+  return {
+    data: {
+      repository: {
+        pullRequests: { totalCount: named.length, nodes: named },
+        object: {
+          associatedPullRequests: { totalCount: tied.length + missing, nodes: tied },
+        },
+      },
+    },
+  };
 }
 
 describe("MERGE_QUERY", () => {
@@ -75,9 +90,10 @@ describe("MERGE_QUERY", () => {
   });
 });
 
-describe("SIBLINGS_QUERY", () => {
-  it("開いている PR に絞らず、ブランチの名前で頼む", () => {
-    expect(SIBLINGS_QUERY).toContain("pullRequests(headRefName: $branch, first: 100)");
+describe("HEAD_PULLS_QUERY", () => {
+  it("状態で絞らず、ブランチの名前とコミットの両方から探す", () => {
+    expect(HEAD_PULLS_QUERY).toContain("pullRequests(headRefName: $branch, first: 100)");
+    expect(HEAD_PULLS_QUERY).toContain("associatedPullRequests(first: 100)");
   });
 });
 
@@ -140,22 +156,35 @@ describe("readMerge", () => {
   });
 });
 
-describe("readSiblingHeads", () => {
-  // ----- 正常系 -----
-  it("PR ごとの head を読む", () => {
-    const answer = siblingsAnswer({
-      totalCount: 2,
-      nodes: [{ headRefOid: HEAD }, { headRefOid: OTHER }],
-    });
+describe("readHeadPulls", () => {
+  const own = { number: 7, headRefOid: HEAD };
 
-    expect(readSiblingHeads(answer)).toEqual([HEAD, OTHER]);
+  // ----- 正常系 -----
+  it("両方の一覧にある PR は、1 つに数える", () => {
+    expect(readHeadPulls(headPullsAnswer([own], [own]), HEAD)).toEqual([7]);
+  });
+
+  it("名前の違うブランチから作った、同じ head の PR も数える", () => {
+    const other = { number: 8, headRefOid: HEAD };
+
+    expect(readHeadPulls(headPullsAnswer([own], [own, other]), HEAD)).toEqual([7, 8]);
+  });
+
+  it("ブランチの名前からだけ見つかった、同じ head の PR も数える", () => {
+    const other = { number: 8, headRefOid: HEAD };
+
+    expect(readHeadPulls(headPullsAnswer([own, other], [own]), HEAD)).toEqual([7, 8]);
+  });
+
+  it("head の違う PR は数えない", () => {
+    const other = { number: 8, headRefOid: OTHER };
+
+    expect(readHeadPulls(headPullsAnswer([own, other], [own, other]), HEAD)).toEqual([7]);
   });
 
   // ----- 異常系 -----
   it("1 回の答えに全部が入っていなければ読まない", () => {
-    const answer = siblingsAnswer({ totalCount: 101, nodes: [{ headRefOid: HEAD }] });
-
-    expect(() => readSiblingHeads(answer)).toThrow("件数が合いません");
+    expect(() => readHeadPulls(headPullsAnswer([own], [own], 1), HEAD)).toThrow("件数が合いません");
   });
 });
 
@@ -164,7 +193,7 @@ describe("originOf", () => {
   it("同じ木を調べた PR を選ぶ", () => {
     expect(originOf(MERGE, PUSH)).toEqual({
       found: true,
-      origin: { base: BASE, head: HEAD, headBranch: "feature/a" },
+      origin: { base: BASE, head: HEAD, headBranch: "feature/a", pull: 7 },
     });
   });
 

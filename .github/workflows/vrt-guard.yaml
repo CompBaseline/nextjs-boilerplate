@@ -37,7 +37,9 @@ permissions:
 
 concurrency:
   # Written out, not `github.workflow` — README.md says why, under concurrency.
-  group: vrt-guard-${{ github.ref }}
+  # The daily run has a group of its own. It looks for what a run after a merge does not, so neither
+  # may cancel the other.
+  group: vrt-guard${{ github.event_name == 'schedule' && '-daily' || '' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -13,7 +13,7 @@ import { errorMessage } from "../lib/error-message.ts";
 import { formatOutputLines } from "../lib/github-output.ts";
 import { readFinishedJobs } from "./comparisons.ts";
 import { decide, type Source } from "./decide.ts";
-import { MERGE_QUERY, readMerge, readSiblingHeads, SIBLINGS_QUERY } from "./merge.ts";
+import { HEAD_PULLS_QUERY, MERGE_QUERY, readHeadPulls, readMerge } from "./merge.ts";
 
 const TIMEOUT_MS = 60_000;
 const MAX_RESPONSE = 64 * 1024 * 1024;
@@ -53,8 +53,11 @@ function connect(repository: string): Source {
 
   return {
     merge: async (sha) => readMerge(await api.graphql(MERGE_QUERY, ["-f", `sha=${sha}`]), sha),
-    siblingHeads: async (branch) =>
-      readSiblingHeads(await api.graphql(SIBLINGS_QUERY, ["-f", `branch=${branch}`])),
+    headPulls: async (branch, head) =>
+      readHeadPulls(
+        await api.graphql(HEAD_PULLS_QUERY, ["-f", `branch=${branch}`, "-f", `head=${head}`]),
+        head,
+      ),
     behind: async (from, to) =>
       readBehind(await api.json([`${base}/compare/${from}...${to}?per_page=1`])),
     runs: async (branch, head) =>

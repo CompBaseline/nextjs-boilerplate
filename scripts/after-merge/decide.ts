@@ -1,5 +1,6 @@
 // 読む順と、答えの組み立て。
-import { currentRuns, type Run } from "../lib/actions-runs.ts";
+import type { Run } from "../lib/actions-runs.ts";
+import { compareText } from "../lib/compare-text.ts";
 import { errorMessage } from "../lib/error-message.ts";
 import { COMPARISONS, type FinishedJob, type Verdict, verdictFor } from "./comparisons.ts";
 import { type Merge, type Origin, originOf, type Push } from "./merge.ts";
@@ -10,8 +11,8 @@ export const CI_WORKFLOW = ".github/workflows/ci.yaml";
 /** 使う GitHub の操作。読むだけで、読めない答えは投げる。 */
 export type Source = {
   readonly merge: (sha: string) => Promise<Merge>;
-  /** 同じブランチから作った PR ごとの head。 */
-  readonly siblingHeads: (branch: string) => Promise<readonly string[]>;
+  /** その head の PR の番号。 */
+  readonly headPulls: (branch: string, head: string) => Promise<readonly number[]>;
   /** head が base から遅れているコミットの数。 */
   readonly behind: (base: string, head: string) => Promise<number>;
   /** ブランチと head で絞った、PR の run。 */
@@ -59,32 +60,37 @@ async function jobsOnSameTree(
   if ((await source.behind(origin.base, origin.head)) !== 0) {
     return "PR の head が、merge 前のブランチの先頭を含んでいません";
   }
-  if (!(await isOnlyPull(source, origin))) return "同じ head の PR が、ほかにもあります";
+  const pulls = await source.headPulls(origin.headBranch, origin.head);
+  if (pulls.length !== 1 || pulls[0] !== origin.pull) {
+    return "その head の PR を、1 つに決められません";
+  }
 
-  const runs = (await source.runs(origin.headBranch, origin.head)).filter(
-    ({ head }) => head === origin.head,
-  );
-  const latest = currentRuns(runs).find(({ workflow }) => workflow === CI_WORKFLOW);
-  if (latest === undefined) return "PR の head を調べた CI がありません";
+  const chosen = await newestCi(source, origin);
+  if (chosen?.state !== "passed") return "PR の head のいちばん新しい CI が、通っていません";
+  const jobs = await source.jobs(chosen.id);
+  const after = await newestCi(source, origin);
+  if (after?.id !== chosen.id || after.attempt !== chosen.attempt || after.state !== chosen.state) {
+    return "読んでいる間に、CI の実行が変わりました";
+  }
 
-  return source.jobs(latest.id);
+  return jobs;
 }
 
 /**
- * その head の PR が 1 つだけかを確かめる。
+ * PR の head を調べた CI のうち、いちばん新しい run を選ぶ。
  *
  * @remarks
- * merge した後の run には、どの PR のものかが残らない。同じブランチの同じ head から 2 つの PR を作ると、
- * 別の base で調べた run と区別できない。
+ * 飛ばされた run も、いちばん新しければ選ぶ。前の成功へさかのぼらない。
  *
  * @param source - GitHub の操作
  * @param origin - 選んだ PR
- * @returns 1 つだけなら true
+ * @returns 選んだ run。無ければ undefined
+ * @throws GitHub の答えを読めないとき
  */
-async function isOnlyPull(source: Source, { head, headBranch }: Origin): Promise<boolean> {
-  const heads = await source.siblingHeads(headBranch);
-
-  return heads.filter((each) => each === head).length === 1;
+async function newestCi(source: Source, { head, headBranch }: Origin): Promise<Run | undefined> {
+  return (await source.runs(headBranch, head))
+    .filter((run) => run.head === head && run.workflow === CI_WORKFLOW)
+    .sort((a, b) => compareText(b.createdAt, a.createdAt) || b.id - a.id)[0];
 }
 
 /**
