@@ -296,7 +296,7 @@ export const RefusedAfterPriceCheck: Story = {
   args: { ...Default.args, cart: PARTIALLY_ORDERABLE_CART },
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
-    placeOrderAnswer.mockImplementation(async () => refused());
+    placeOrderAnswer.mockImplementation(() => Promise.resolve(refused()));
   },
   play: ({ canvasElement }) => acceptPriceAndGetRefused(canvasElement),
   render: (args) => <RefetchedView {...args} refetched={REPRICED_CART} />,
@@ -307,7 +307,7 @@ export const CouponRefusedAfterPriceCheck: Story = {
   args: RefusedAfterPriceCheck.args,
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
-    placeOrderAnswer.mockImplementation(async () => refusedCoupon());
+    placeOrderAnswer.mockImplementation(() => Promise.resolve(refusedCoupon()));
   },
   play: async ({ canvasElement }) => {
     await chooseFirstCoupon(canvasElement);
@@ -387,7 +387,7 @@ export const NothingToOrderWhileOutcomeOpen: Story = {
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
     placeOrderAnswer
-      .mockImplementation(async () => refused())
+      .mockImplementation(() => Promise.resolve(refused()))
       .mockResolvedValueOnce(
         failedActionState({
           formError: "ただいま処理できません。時間をおいてもう一度お試しください。",

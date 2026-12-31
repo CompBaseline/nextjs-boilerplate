@@ -83,7 +83,9 @@ function CouponConsumer({ name }: { name: string }) {
 /** 描画が画面へ出るたびに、クーポンが外れたかを書き留める。 */
 function DroppedProbe({ onCommit }: { onCommit: (dropped: boolean) => void }) {
   const { couponDropped } = usePlaceOrderState();
-  useLayoutEffect(() => onCommit(couponDropped));
+  useLayoutEffect(() => {
+    onCommit(couponDropped);
+  });
 
   return null;
 }
