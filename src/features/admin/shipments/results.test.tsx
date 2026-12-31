@@ -55,7 +55,8 @@ describe("ShipmentQueueResults", () => {
 
   it("続きが無くなるまで読み、注文を古い順に並べる", async () => {
     const [older, newer] = SHIPPED_PURCHASES;
-    getShippedPurchases.mockResolvedValueOnce({ items: [newer], nextCursor: "cursor-1" });
+    const newest = { ...newer, code: "0195f0c2-0000-7000-9000-000000000019" };
+    getShippedPurchases.mockResolvedValueOnce({ items: [newest, newer], nextCursor: "cursor-1" });
     getShippedPurchases.mockResolvedValueOnce({ items: [older], nextCursor: null });
 
     render(await ShipmentQueueResults({ shipAction, deliverAction }), {
@@ -65,7 +66,7 @@ describe("ShipmentQueueResults", () => {
     expect(getShippedPurchases.mock.calls).toEqual([[200], [200, "cursor-1"]]);
     expect(
       screen.getAllByText(/^0195f0c2-0000-7000-9000-00000000001/).map((code) => code.textContent),
-    ).toEqual([older?.code, newer?.code]);
+    ).toEqual([older?.code, newer?.code, newest.code]);
     expect(screen.queryByText(/これより古い注文は/)).not.toBeInTheDocument();
   });
 
