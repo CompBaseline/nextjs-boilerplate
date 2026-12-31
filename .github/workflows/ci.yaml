@@ -549,8 +549,10 @@ jobs:
 
           # demand <asked for> <file>
           demand() {
-            if [ "$1" = true ] && [ ! -f "${BODIES}/$2" ]; then
-              echo "::error::投稿する本文がありません: $2"
+            local asked="$1" file="$2"
+
+            if [ "${asked}" = true ] && [ ! -f "${BODIES}/${file}" ]; then
+              echo "::error::投稿する本文がありません: ${file}"
               missing=1
             fi
           }

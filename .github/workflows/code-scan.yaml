@@ -287,6 +287,7 @@ jobs:
               echo 'sast-title=## ⏭️ SAST: SKIP (走査対象に届かない差分)' >> "$GITHUB_OUTPUT"
               echo 'この PR の差分は opengrep の走査対象に届かないため、走査していません。木そのものは週次で走査します。' > "${REPORTS}/sast.log"
               ;;
+            *) ;;
           esac
 
           # Assigned first: inside `echo`, a failing `jq` would leave an empty list and a green step.
