@@ -18,6 +18,7 @@ vi.mock("./admin-nav-entry", () => ({
     <span>{replace === true ? "管理（menu）" : "管理（header）"}</span>
   ),
 }));
+vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery: () => true }));
 vi.mock("@/features/cart/facade/add-to-cart/add-to-cart", () => ({
   addToCartAction: () => Promise.resolve(failedAddition("いまは追加できません。")),
 }));

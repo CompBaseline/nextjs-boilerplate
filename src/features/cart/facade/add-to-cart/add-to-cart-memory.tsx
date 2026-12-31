@@ -2,6 +2,8 @@
 
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
 
+import { useMediaQuery } from "@/capabilities/use-media-query";
+import { mediaBelow } from "@/model/breakpoint";
 import { MAX_OPEN_SUBMISSIONS } from "@/model/open-submission";
 import { useCartStore } from "@/stores/cart-store";
 import type { AddToCartState } from "./form-state";
@@ -38,49 +40,63 @@ const AddToCartMemoryContext = createContext<AddToCartMemoryControls | null>(nul
 
 const OpenCartFailuresContext = createContext<readonly AddToCartAnswer[]>([]);
 
-/**
- * 覚えている履歴を、送信先が受け取る並びにする。
- *
- * @param open - 履歴と、それを載せた追加の順
- * @returns 履歴。新しいものから、上限まで並ぶ
- */
-function newestFirst(open: ReadonlyMap<string, number>): readonly string[] {
-  return [...open]
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, MAX_OPEN_SUBMISSIONS)
-    .map(([submission]) => submission);
-}
+/** カートが、本文へ被せる引き出しで開く幅。`CartHeaderAction` と同じ。 */
+const NARROW = mediaBelow("lg");
+
+/** 覚えている履歴 1 つが、どの追加のものか。 */
+type OpenAddition = {
+  /** 入れようとした商品。 */
+  readonly productId: string;
+  /** 最後に、この履歴を返した追加の順。 */
+  readonly order: number;
+};
+
+/** 結果の分からない追加の履歴。新しいものから並ぶ。 */
+type OpenAdditions = ReadonlyMap<string, OpenAddition>;
 
 /**
  * 届いた結果で、結果の分からない追加の履歴を進める。
  *
  * @remarks
- * 除くのは、送信に載せて、返ってこなかった履歴だけです。送っている間に、後の追加が載せ直した履歴は残します。
+ * 動かすのは、結果が届いた商品の履歴だけです。結果にはほかの商品の履歴も載りますが、送った時点の写しです。
+ * 送っている間に、後の追加が返した履歴は残します。
  *
- * @param open - いま覚えている履歴と、それを載せた追加の順
- * @param order - 結果が届いた追加の順
+ * @param open - いま覚えている履歴
  * @param sent - その追加の送信に載せた履歴
+ * @param addition - 結果が届いた追加
  * @param returned - 結果に載って返ってきた履歴
- * @returns 進めた後の履歴
+ * @returns 進めた後の履歴。上限を超えた古いものは落とす
  */
 function afterAnswer(
-  open: ReadonlyMap<string, number>,
-  order: number,
-  sent: readonly string[],
+  open: OpenAdditions,
+  sent: OpenAdditions,
+  addition: OpenAddition,
   returned: readonly string[],
-): ReadonlyMap<string, number> {
+): OpenAdditions {
+  const { order, productId } = addition;
+  const own = returned.filter(
+    (submission) => (sent.get(submission) ?? addition).productId === productId,
+  );
   const next = new Map(
     [...open].filter(
-      ([submission, by]) =>
-        by > order || !sent.includes(submission) || returned.includes(submission),
+      ([submission, entry]) =>
+        entry.productId !== productId ||
+        entry.order > order ||
+        !sent.has(submission) ||
+        own.includes(submission),
     ),
   );
 
-  for (const submission of returned) {
-    next.set(submission, Math.max(order, next.get(submission) ?? 0));
+  for (const submission of own) {
+    next.set(submission, {
+      productId,
+      order: Math.max(order, next.get(submission)?.order ?? 0),
+    });
   }
 
-  return next;
+  return new Map(
+    [...next].sort(([, a], [, b]) => b.order - a.order).slice(0, MAX_OPEN_SUBMISSIONS),
+  );
 }
 
 /**
@@ -91,31 +107,33 @@ function afterAnswer(
  *
  * - 押した順。先に押した操作の応答で、後の操作の結果を置き換えません
  * - 結果の分からない追加の履歴。どのボタンから送っても、次の送信に引き継ぎます
- * - カートを開いている間に届いた失敗。押したボタンが開いたカートの後ろに隠れるので、カートの側へ
+ * - カートの引き出しが開いている間に届いた失敗。押したボタンが引き出しの後ろに隠れるので、カートの側へ
  *   渡します。次にカートを開くと、前の失敗は忘れます
  */
 export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
   const [failures, setFailures] = useState<readonly AddToCartAnswer[]>([]);
   const lastOrderRef = useRef(0);
   const answeredRef = useRef<Map<string, number>>(new Map());
-  const openRef = useRef<ReadonlyMap<string, number>>(new Map());
+  const openRef = useRef<OpenAdditions>(new Map());
+  const isNarrow = useMediaQuery(NARROW);
+  const isNarrowRef = useRef(isNarrow);
   const controls = useMemo<AddToCartMemoryControls>(
     () => ({
       start: (previous) => {
         lastOrderRef.current += 1;
         const order = lastOrderRef.current;
-        const sent = newestFirst(openRef.current);
+        const sent = openRef.current;
 
         return {
-          previous: { ...previous, openSubmissions: sent },
+          previous: { ...previous, openSubmissions: [...sent.keys()] },
           report: (answer) => {
             const { productId, result } = answer;
-            const { isOpen } = useCartStore.getState();
+            const isDrawerOpen = isNarrowRef.current && useCartStore.getState().isOpen;
 
             openRef.current = afterAnswer(
               openRef.current,
-              order,
               sent,
+              { productId, order },
               result.openSubmissions ?? [],
             );
             if (order < (answeredRef.current.get(productId) ?? 0)) return false;
@@ -124,7 +142,7 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
             setFailures((latest) => {
               const others = latest.filter((failure) => failure.productId !== productId);
 
-              return isOpen && result.status === "error" ? [answer, ...others] : others;
+              return isDrawerOpen && result.status === "error" ? [answer, ...others] : others;
             });
 
             return true;
@@ -136,6 +154,10 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
     }),
     [],
   );
+
+  useEffect(() => {
+    isNarrowRef.current = isNarrow;
+  }, [isNarrow]);
 
   useEffect(
     () =>
@@ -163,7 +185,7 @@ export function useAddToCartMemory(): AddToCartMemoryControls | null {
 }
 
 /**
- * カートを開いている間に届いた失敗を読む。
+ * カートの引き出しが開いている間に届いた失敗を読む。
  *
  * @returns 失敗。新しいものから並ぶ。{@link AddToCartMemoryProvider} に包まれていなければ空
  */

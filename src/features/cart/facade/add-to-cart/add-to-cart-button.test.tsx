@@ -18,6 +18,7 @@ const { addToCartAction } = vi.hoisted(() => ({
 }));
 
 vi.mock("./add-to-cart", () => ({ addToCartAction }));
+vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery: () => true }));
 
 import { useCartStore } from "@/stores/cart-store";
 

@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 
 const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
 
+vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery: () => true }));
 vi.mock("../../facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));
 vi.mock("../../actions", () => ({
   clearCartAction: vi.fn(),
@@ -387,13 +388,16 @@ describe("CartHeaderDrawer", () => {
     const { rerender } = render(draw({ kind: "shown" }));
     const { button, dialog, answer } = await addAndHold();
     await answer(failedAddition("前の理由"));
-    expect(arrivedIn(screen.getByRole("dialog")).size).toBe(1);
+    const first = arrivedIn(screen.getByRole("dialog"));
+    expect(first.size).toBe(1);
 
     addToCartAction.mockResolvedValueOnce(failedAddition("次の理由", { renderId: "render-2" }));
     // 開いた引き出しの後ろは押せない。続けて届く失敗を作るため、ボタンを直に動かす。
     await act(async () => button.click());
     expect(dialog.getByRole("alert")).toHaveTextContent("次の理由");
-    expect(arrive.mock.calls.some(([, { renderId }]) => renderId === "render-2")).toBe(true);
+    const second = arrivedIn(screen.getByRole("dialog"));
+    expect(second.size).toBe(1);
+    expect(second).not.toEqual(first);
 
     rerender(draw({ kind: "discarded", reason: "changed" }));
     expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
