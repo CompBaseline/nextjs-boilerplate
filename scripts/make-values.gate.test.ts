@@ -155,6 +155,18 @@ describe("make から渡す値", () => {
     });
   });
 
+  it("vrt は VRT_FORCE があれば、省けるかを訊かずに全数を比較し、記録する", () => {
+    const calls = run("vrt", "VRT_RUN=", "VRT_FORCE=1");
+
+    expect(calls.some(({ args }) => args.includes("gate"))).toBe(false);
+    expect(calls.find(({ args }) => args[0] === "test")?.args).toEqual([
+      "test",
+      "vrt/stories.spec.ts",
+      "vrt/theme-tokens.spec.ts",
+    ]);
+    expect(existsSync(join(room, "tmp/vrt/verified-inputs.sha256"))).toBe(true);
+  });
+
   it("vrt の VRT_SHARD は、空白があっても 1 つの引数のまま届く", () => {
     const calls = run("vrt", "VRT_RUN=", "VRT_ONLY=a", `VRT_SHARD=${TRICKY}`);
 

@@ -26,7 +26,8 @@ name: E2E
 # as for the story-level images (vrt/README.md).
 #
 # On a pull request `ci.yaml` calls this after its light checks, and does not when the diff cannot
-# reach a journey.
+# reach a journey. After a merge `after-merge.yaml` calls it, unless the pull request already passed it
+# on the same tree.
 
 on:
   workflow_call:
@@ -45,12 +46,6 @@ on:
       title:
         description: Heading of the comment
         value: ${{ jobs.e2e.outputs.title }}
-  push:
-    branches:
-      - production
-      - staging
-      - develop
-      - "release/**"
   schedule:
     # 18:00 UTC daily (03:00 JST), alongside the other deferred checks.
     - cron: "0 18 * * *"

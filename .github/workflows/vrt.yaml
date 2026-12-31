@@ -175,6 +175,12 @@ jobs:
 
           exit 0
 
+      # `after-merge.yaml` reads this step to tell a comparison from a green that compared nothing.
+      # Its name is written in `scripts/after-merge/comparisons.ts`.
+      - name: Record that these stories were compared
+        if: steps.vrt.outputs.gate == 'run' && steps.vrt.outputs.status == 'success'
+        run: echo 'These stories were compared with their baseline images and matched.'
+
       # The report, the images and the log go into one artifact, so once a rerun has uploaded its
       # own, the collecting job takes none of the earlier attempt. An artifact that only a failing
       # machine uploads would outlive the rerun that passed.

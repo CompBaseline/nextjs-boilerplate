@@ -1,0 +1,106 @@
+name: After Merge
+
+# Decides, for each push to a protected branch, whether the end-to-end suite and the story
+# comparison have to run again, and starts the ones that do.
+#
+# A merge usually puts on the branch the very tree the pull request was judged on. `decide` looks
+# that up, and everything it cannot confirm means "run" (scripts/after-merge/README.md). Results that
+# change while the tree does not are watched by the daily run each called file has.
+#
+# This is a file of its own because `ci.yaml` calls `e2e.yaml` too, and a called file cannot ask for
+# more than its caller grants: the reads `decide` needs would have to be granted on every pull request.
+
+on:
+  push:
+    branches:
+      - production
+      - staging
+      - develop
+      - "release/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the jobs of the pull request's run.
+      actions: read
+      # Reads which pull request the merge came from.
+      pull-requests: read
+
+    outputs:
+      e2e: ${{ steps.decide.outputs.e2e }}
+      vrt: ${{ steps.decide.outputs.vrt }}
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up the pinned Node
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Look for a comparison that already passed on this tree
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUSHED_SHA: ${{ github.sha }}
+          PUSHED_BRANCH: ${{ github.ref_name }}
+        run: node scripts/after-merge/index.ts
+
+  # `!= 'skip'`, not `== 'run'`: when `decide` failed or never started, the answer is empty and the
+  # check has to run.
+  e2e:
+    needs: decide
+    if: ${{ !cancelled() && needs.decide.outputs.e2e != 'skip' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/e2e.yaml
+    secrets:
+      BASELINE_APP_ID: ${{ secrets.BASELINE_APP_ID }}
+      BASELINE_APP_PRIVATE_KEY: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
+
+  vrt-guard:
+    needs: decide
+    if: ${{ !cancelled() && needs.decide.outputs.vrt != 'skip' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/vrt-guard.yaml
+    secrets:
+      BASELINE_APP_ID: ${{ secrets.BASELINE_APP_ID }}
+      BASELINE_APP_PRIVATE_KEY: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
