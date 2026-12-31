@@ -123,3 +123,30 @@ test("キャンペーンの停止: 応答を待つ間に別のページへ移る
   await expect(noticeOf(page, "WELCOME の停止の結果を確認できませんでした")).toBeVisible();
   await expect(confirmation(page)).toHaveCount(0);
 });
+
+test("キャンペーンの停止: 応答を待つ間に越えたページ番号から最後のページへ移されても、失敗は一覧の上に出て、戻ると下がる", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  const failure = noticeOf(page, "WELCOME の停止の結果を確認できませんでした");
+  await signInAs("admin");
+  await backend.plan({ refuseWrites: 503, campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
+  await page.goto("/admin/campaigns");
+  await visibleButton(page, "WELCOME の操作").click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
+
+  const held = await holdNextAction(page);
+  await confirmation(page).getByRole("button", { name: "停止する" }).click();
+  await held.arrived;
+  await push(page, "/admin/campaigns?page=3");
+  await expect(page).toHaveURL("/admin/campaigns?page=2");
+  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
+  await held.release();
+
+  await expect(failure).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL("/admin/campaigns");
+  await expect(failure).toHaveCount(0);
+});
