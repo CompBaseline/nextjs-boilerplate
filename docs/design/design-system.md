@@ -144,7 +144,7 @@ Upstream is **a reference implementation, not something to follow** ([0027](../a
 | `original` | No equivalent upstream item exists | Nothing |
 | `not-adopted` | Considered and not built. Has no implementation; `reason` / `revisitWhen` are required | Nothing |
 
-`pnpm check:ui` checks the ledger's consistency (`directory` against what exists, unrecorded directories, rows that lost their implementation, whether `kind` and `source` fit together, `dependencies` against actual imports, the validity of `as`) without network access, and if there are no problems, compares the latest upstream against `source.commit`. CI (`.github/workflows/shadcn-drift.yaml`) runs the former **on every PR** and the latter only weekly — upstream drift is not caused by the change under review, so it is not a reason to fail a PR.
+`pnpm check:ui` checks the ledger's consistency (`directory` against what exists, unrecorded directories, rows that lost their implementation, whether `kind` and `source` fit together, `dependencies` against actual imports, the validity of `as`) without network access, and if there are no problems, compares the latest upstream against `source.commit`. CI runs the former **on every PR** (`static` of `.github/workflows/ci.yaml`) and the latter only weekly (`.github/workflows/shadcn-drift.yaml`) — upstream drift is not caused by the change under review, so it is not a reason to fail a PR.
 
 To take in upstream changes, use a 3-way merge with `git merge-file`, based on the original at `source.commit` (the procedure is in `src/components/scripts/README.md`). Re-taking it in with `--overwrite` erases every TSDoc, import and focus fix.
 

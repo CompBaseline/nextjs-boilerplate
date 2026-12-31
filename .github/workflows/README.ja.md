@@ -90,31 +90,41 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | --- | --- | --- | --- |
 | CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `heavy-report` / `ci-gate` と、呼び出す検査ごとの job | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。**重い検査は `static` が通ってから起動する。** `test.yaml`、`vrt.yaml`、`e2e.yaml`、`dast.yaml` など、`workflow_call` で起動するファイルを呼ぶ。`static` が「変更が届かない」と答えたものは呼ばない。結果は `heavy-report` が投稿する。secret を受け取るファイルには投稿させないためである。`ci-gate` は、上の job のうち投稿だけをするものを除いた検査と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
 | Label Gate | `label-gate.yaml` | `label-gate` | `run-a11y` と `run-lighthouse` で頼んだ計測が落ちたのを、見落とさないようにする。計測を待ち、落ちたものがあれば赤になる。書き込みのできる人が計測を避けることは防がない。`ci-gate` が答えた後にラベルが付くことがあるので、push とラベルのたびに始まる。非公開のリポジトリでは、始まるたびに 1 分以上の課金になる（[`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md)） |
-| Lint | `lint.yaml` | `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
-| Markdown Lint | `md-lint.yaml` | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
-| Typecheck | `typecheck.yaml` | `typecheck` | `tsc --noEmit` で型を検査する |
 | Test | `test.yaml` | `test` | アプリ本体（`src` / `docs-viewer` / `tokens` / `mocks`）の Vitest をカバレッジ 100% のハードゲートで実行し、octocov が coverage・差分・実行時間を PR へ報告する |
 | Scripts Check | `scripts-check.yaml` | `scripts-check` | 補助スクリプト（`scripts/**`）の Vitest をカバレッジ 100% で実行し、export と describe の 1:1 対応ゲートをリポジトリ全体へ掛ける |
-| Dead Code | `dead-code.yaml` | `dead-code` | どのエントリポイントからも到達しない file / export / dependency を検出する。`src/components/**` はユーザーが使う面としてエントリポイントに宣言し、未使用を問わない |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | `build-storybook` が通ることを検査する。Vitest は story を直接 import するので addon やビルダーの解決までは見ず、`vrt` の build は「比較の前段」なので失敗が別の意味に読める。配信（`deploy-docs`）とは分けている |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | 使い捨てチェックアウトで 該当する事前セットアップを実行し、続けて同梱サンプルを破棄し、破棄後のツリーで整形・検査・build・test が通ることと、過不足・残留参照が無いことを検査する <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない。**起動するのは昇格 PR（base が `develop` / `staging` / `production`）と `workflow_dispatch` だけ**で、ほかの PR では起動しない <!-- boilerplate-only:line --> |
-| Lockfile Drift | `lockfile-drift.yaml` | `lockfile-drift` | ロックファイルが `package.json` と一致し、install が追跡ファイルを書き換えないことを検査する |
-| Package Version | `package-version.yaml` | `package-version` | `package.json` の `version` が PR の base が名乗るバージョンと一致するか検査する。バージョンの出所はリリースブランチ名（= タグから数えた次のバージョン）1 つで、焼き込みは `make branch-*` がブランチを切る手順の中で行う。base がリリースブランチでない PR では据え置きとして緑を返す |
-| Tokens Drift | `tokens-drift.yaml` | `tokens-drift` | hand-written token SSOT と追跡する CSS 生成物が一致することを検査する |
-| Actions Lint | `actions-lint.yaml` | `actions-lint` | actionlint でワークフロー定義自身を検査し（`run:` のシェルは shellcheck 経由）、composite action の `run:` シェルを `make actions-shellcheck` で、追跡下の `*.sh` を `make shellcheck` で、PR コメントを投稿するジョブへの secret 混入を `make actions-comment-secret-lint` で、mise のピンの整合を `make actions-mise-pin-lint` で、必須ステータスチェックの宣言と実体の突合を `make actions-required-check-lint` で、定義そのものの静的解析を `make actions-zizmor` で検査する |
-| Actions Pin | `actions-pin.yaml` | `actions-pin` | `uses:` が `.github/actions-pin.toml` 通りに SHA 固定されているか検査する |
-| Images Pin | `images-pin.yaml` | `images-pin` | container image 参照が `docker/images-pin.toml` 通りに digest 固定されているか検査する |
 | Accessibility | `a11y.yaml` | `a11y` / `a11y-comment` | 全 story に axe を掛ける。撮影と同じ digest 固定コンテナーに相乗りするので追加のランナーを入れない（[0050](../../docs/adr/0050-test-verification-methods.ja.md) の、story 全数を visual regression の実行に相乗りして検査する決定）。**実ブラウザーなので色コントラストまで届く** — component テストの `vitest-axe` は jsdom で走るため contrast を無効化している。検査するのは撮影と同じ 1 テーマだけで、片テーマでだけ出る違反は届かない（[`vrt/README.md`](../../vrt/README.ja.md)）。VRT と job を分けるのは、a11y の失敗が撮り直しの対象に入ると、撮り直しても直らないままベースライン画像だけが承認済みになるため。省く判定は 3 層ある — **普通の PR ではそもそも回さず**（上記「先送りにする検査」）、回す事由があっても差分が story に届かなければ降り、届いても絵を決める入力が前に通った時点と同じなら axe を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。PR 以外で落ちたときはブランチごとに issue を立てる |
 | After Merge | `after-merge.yaml` | `decide` と、呼び出す検査ごとの job | 保護ブランチへの push で、E2E と story の比較をもう一度走らせるかを決め、要る方を呼び出す。省くのは、PR が同じ木を比べて通したと確かめられた検査だけで、確かめられなければ走らせる（[`scripts/after-merge/README.md`](../../scripts/after-merge/README.ja.md)） |
 | E2E | `e2e.yaml` | `e2e` | build したアプリを実際のブラウザーで動かす。主要ジャーニー・ブラウザーが報告する異常（hydration の不一致 / レンダリング中の例外 / 通信の失敗 / CSP 違反）・バンドごとの出し分けを 3 つのレンダリングエンジンで回し、画面単位の見た目をベースライン画像と比べる（[`e2e/README.md`](../../e2e/README.ja.md)）。**見ているのは 3 つのレンダリングエンジンだけで、ブラウザーの銘柄もバージョンも見ていない** —— モダンブラウザー（[0053](../../docs/adr/0053-browser-support.ja.md)）が実装として畳まれる先が Chromium / Firefox / WebKit であり、バージョンは digest 固定したイメージが決める。アプリはランナーで起動し、コンテナーで動かすのはブラウザーだけ（`node_modules` は入れた OS と CPU 向けに解決されるため）。巡回のあとに、配信を止めた起動（`make e2e-maintenance`）とインデックスさせる設定の build（`make e2e-metadata`。公開面 —— `robots.txt` / `sitemap.xml` / canonical / OG 画像 —— の成立を見る）を別々に回す。結果は `heavy-report` が投稿する。理由は VRT と同じ。**対象に影響する PR で自動実行する。**文書やエージェント設定だけの差分では起動しない。merge の後は `After Merge` が呼び出し、毎日 1 回も走る |
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | ベースライン画像が動いている PR で `baseline-approve` ラベルを要求する。ラベルの有無だけでなく、PR が今指している画像に対して付いたことを見る（古い承認を新しい一式へ持ち越さない）。ラベルを外すと承認は取り消される。PR のレビュー承認を使わないのは、承認の対象が PR 全体ではなくベースライン画像であるため（[`vrt/README.md`](../../vrt/README.ja.md)） |
 | VisualRegressionTest | `vrt.yaml` | `vrt-shard` / `vrt` | Storybook を build し、digest 固定した Playwright コンテナーで全 story をベースライン画像と比較する。差分のあった story を一覧表で PR へ報告し、画像は artifact（`vrt-diff`）で出す。全数実行では、ベースライン画像と撮影対象が 1 対 1 で対応することも併せて検査する。省く判定は 2 層ある — PR の差分が絵に届かなければ `ci.yaml` が起動せず、届いても `make vrt` が絵を決める入力のハッシュをベースライン画像を撮った時点の値と突き合わせ、一致していれば比較を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。コメントの本文は `vrt` が作り、`heavy-report` が投稿する。ベースライン画像の置き場が非公開なら `vrt-shard` が App の secret を持つので、secret を持つジョブにコメント本文を作らせない。**撮影は `vrt-shard` が 4 台に割る** —— 費用が story 数に比例する一方、1 台の 4 コアは `playwright.config.ts` が既に埋めているため、実時間を縮める手は台数しかない。**結論を持つのは matrix の側ではなく、束ねる `vrt`** —— matrix は `vrt-shard (1)` のように 1 つずつ報告し、どれも全 story の結論ではない |
-| Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
 
 `e2e` は巡回のあとに、成立を数える受け手へ繋いだ起動（`make e2e-submissions`）も、同じ build で回す。 <!-- sample:line -->
 
 **ここでは、`ci-gate` と `label-gate` は何も読まずにすぐ通る。** 結果を読む形は、boilerplate 限定のものを剥がしたときに有効になる。 <!-- boilerplate-only:line -->
+
+### 軽い検査は 1 つの job に同居する
+
+準備と起動の契機が同じなので、`ci.yaml` の `static` の step として走らせる。結論は検査ごとに出る。手元では、同じ検査を `make` か `pnpm` で回せる。
+
+| 検査 | 内容 |
+| --- | --- |
+| `tokens-drift` | hand-written token SSOT と追跡する CSS 生成物が一致することを検査する |
+| `package-version` | `package.json` の `version` が PR の base が名乗るバージョンと一致するか検査する。バージョンの出所はリリースブランチ名（= タグから数えた次のバージョン）1 つで、焼き込みは `make branch-*` がブランチを切る手順の中で行う。base がリリースブランチでない PR では据え置きとして緑を返す |
+| `component-classes` | Tailwind が出力しない未定義 class を検出する |
+| `shadcn-manifest` | 取り込み台帳と実体の乖離を検出する |
+| `actions-pin` | `uses:` が `.github/actions-pin.toml` 通りに SHA 固定されているか検査する |
+| `images-pin` | container image 参照が `docker/images-pin.toml` 通りに digest 固定されているか検査する |
+| `lockfile-drift` | ロックファイルが `package.json` と一致し、install が追跡ファイルを書き換えないことを検査する |
+| `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
+| `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
+| `dead-code` | どのエントリポイントからも到達しない file / export / dependency を検出する。`src/components/**` はユーザーが使う面としてエントリポイントに宣言し、未使用を問わない |
+| `actions-lint` | actionlint でワークフロー定義自身を検査し（`run:` のシェルは shellcheck 経由）、composite action の `run:` シェルを `make actions-shellcheck` で、追跡下の `*.sh` を `make shellcheck` で、PR コメントを投稿するジョブへの secret 混入を `make actions-comment-secret-lint` で、mise のピンの整合を `make actions-mise-pin-lint` で、必須ステータスチェックの宣言と実体の突合を `make actions-required-check-lint` で、定義そのものの静的解析を `make actions-zizmor` で検査する |
+| `typecheck` | `tsc --noEmit` で型を検査する |
+| `lint` | biome（full profile）で Markdown を除くリポジトリ全体を検査する（対象範囲は `biome.json` の `files.includes`） |
+| `gen-drift` | コミットされた契約から生成し直しても `src/adapters/gen` と `mocks` が変わらないことと、生成物がその契約から作られたことを検査する |
 
 ### 並列度に台数を書かない
 
@@ -136,10 +146,8 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
 | Dependency and Secrets | `dependency-and-secrets.yaml` | `dependency-and-secrets` / `dependency-and-secrets-report` | シークレットと依存を見る短い検査を 1 つの job で順に走らせる（下記）。結論は検査ごとに分かれ、1 つが落ちても残りは走る |
-| SAST | `sast.yaml` | `sast` | 自分が書いたコードを opengrep で見る。**0 件の baseline を保つ**ので検出で落ちる。許容する所見はソースの `// nosemgrep:` に理由付きで置く。**ルールはレジストリから引かず**、`opengrep/opengrep-rules` の commit を固定して読む（下記「SAST のルールをレジストリから引かない」） |
+| Code Scan | `code-scan.yaml` | `code-scan` / `code-scan-report` | 自分が書いたコードを、opengrep・Bearer・DevSkim で順に見る。1 つの job で走らせる（下記）。結論は走査ごとに持ち、1 つが落ちても残りは走る |
 | CodeQL Scan | `codeql.yaml` | `codeql` | 同じ問いに GitHub 側の解析で答える。high の検出でマージを止めるのは code scanning 側の設定で、この job が落ちるのは解析そのものが走らなかったときだけ |
-| Bearer Scan | `bearer.yaml` | `bearer` | 値がプロセスの外へ出る地点を、その値の分類と併せて見る。**落とさない**（下記） |
-| DevSkim Scan | `devskim.yaml` | `devskim` | 言語フロントエンドを持たない regex 検査。**構文木を組む検査が開かないファイル**を読む。**落とさない**（下記） |
 | OpenSSF Scorecard | `scorecard.yaml` | `scorecard` | リポジトリ自身の設定を測る。PR では走らない |
 | SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **外部アカウントを要する唯一の検査。** `SONAR_TOKEN` が無ければ走らず、緑のまま「未設定」を PR へ述べる。外すかはセットアップの 1 段で選ぶ |
 | DAST | `dast.yaml` | `dast` | **ここだけが応答を読む。** アプリを立てて OWASP ZAP で HTTP を撃ち、配信面を見る。既知の欠落は `.github/zap/rules.tsv` の一覧が持ち、**一覧に無い所見は赤にする** |
@@ -159,6 +167,18 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 
 PR への投稿は `dependency-and-secrets-report` が行う。検査の job は読み取りの権限しか持たず、投稿する結果があるときだけこの job が起動する。投稿の job は **base を checkout する** —— `./.github/actions/**` は checkout したツリーのものが動くので、PR のツリーを取ると、書き込みの権限で PR のコードが動く。
 
+### 3 つの走査も 1 つの job に同居する
+
+こちらも、準備と起動の契機が同じである。DevSkim を最初に置くのは、木の全体を読むためで、後の step は木にファイルを足す。
+
+| 走査 | 内容 |
+| --- | --- |
+| `sast` | 自分が書いたコードを opengrep で見る。**0 件の baseline を保つ**ので検出で落ちる。許容する所見はソースの `// nosemgrep:` に理由付きで置く。**ルールはレジストリから引かず**、`opengrep/opengrep-rules` の commit を固定して読む（下記「SAST のルールをレジストリから引かない」） |
+| `bearer` | 値がプロセスの外へ出る地点を、その値の分類と併せて見る。**落とさない**（下記） |
+| `devskim` | 言語フロントエンドを持たない regex 検査。**構文木を組む検査が開かないファイル**を読む。**落とさない**（下記） |
+
+code scanning への送信と PR への投稿は `code-scan-report` が行う。理由は `dependency-and-secrets-report` と同じで、走査する job は読み取りの権限しか持たず、この job は送る物があるときだけ起動し、PR のコードを動かさない。**報告を書けなかったときと、届かなかったときは、3 つとも job が落ちる。**
+
 ### 配信面の既知の欠落は「一覧」として持つ
 
 `dast` は初日からゲートである。**ただし恒常的に赤い必須チェックは全 PR を止め、その一覧を縮める PR 自身も止める。** 壁が壁として機能するには通れる形が要る。
@@ -175,14 +195,14 @@ PR への投稿は `dependency-and-secrets-report` が行う。検査の job は
 
 | 配線 | job・検査 | 何が赤にするか |
 | --- | --- | --- |
-| ゲート | `sast` / `dast` | job の exit code |
-| ゲート | `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | 検査の結論。1 つでも落ちれば job が落ちる |
+| ゲート | `dast` | job の exit code |
+| ゲート | `sast` / `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | 検査の結論。1 つでも落ちれば job が落ちる |
 | ゲート | `dependency-review` | 検査の結論。落ちれば job が落ちる |
 | 報告専用 | `dependency-scan` / `osv-scan` | 何も赤にしない（スキャナーが走らなかったときだけ落ちる） |
 | code scanning へ送る | `bearer` / `devskim` | **差分が新しく持ち込んだ alert** に対する GitHub 側のチェック |
 | code scanning へ送る | `codeql` / `sonarcloud` | 同上 |
 
-**「落とさない」のは所見に対してだけで、機構が壊れたら落ちる。** `bearer` / `devskim` / `scorecard` は報告が出力のすべてなので、走らなかったスキャン・書かれなかった SARIF・届かなかったアップロードは、いずれも綺麗な結果と同じ緑になってしまう。`sonarcloud` も、所見が code scanning へ届かなければ落ちる。quality gate が通っても、所見が無いとは限らないためである。code scanning を使えない非公開のリポジトリでは、アップロードが毎回失敗するので、これらの検査は赤のままになる。**検査しない gate は「違反なし」と見分けが付かない**（下記「`paths:` フィルターを使わない」）。
+**「落とさない」のは所見に対してだけで、機構が壊れたら落ちる。** `bearer` / `devskim` / `scorecard` は報告が出力のすべてなので、走らなかったスキャン・書かれなかった SARIF・届かなかったアップロードは、いずれも綺麗な結果と同じ緑になってしまう。`sast` も、報告が code scanning へ届かなければ落ちる。alert の一覧が木に追いつかなくなるためである。`sonarcloud` も、所見が code scanning へ届かなければ落ちる。quality gate が通っても、所見が無いとは限らないためである。code scanning を使えない非公開のリポジトリでは、アップロードが毎回失敗するので、これらの検査は赤のままになる。**検査しない gate は「違反なし」と見分けが付かない**（下記「`paths:` フィルターを使わない」）。
 
 3 つ目は「落とさない」と「見せない」を分けるための配線で、job は緑を返すが差分が持ち込んだ alert は PR を赤にする。
 
@@ -210,10 +230,9 @@ design system のコンポーネント（`src/components/**`）を対象にし�
 
 | ワークフロー | ファイル | job 名 | 内容 |
 | --- | --- | --- | --- |
-| Component Classes | `component-classes.yaml` | `component-classes` | Tailwind が出力しない未定義 class を検出する |
-| shadcn Drift | `shadcn-drift.yaml` | `shadcn-manifest` / `upstream` | 取り込み台帳と実体の乖離（`shadcn-manifest`）、および上流の更新（`upstream`）を検出する |
+| shadcn Drift | `shadcn-drift.yaml` | `upstream` | 上流の更新を検出する |
 
-`upstream` はネットワークに出るため PR では降ろしており（`if:`）、週次スケジュールでだけ走る。**登録しない** —
+`upstream` はネットワークに出るため PR では起動せず、週次スケジュールでだけ走る。**登録しない** —
 上流が動いたという、PR の著者に直せない理由で作業を止めるため。
 
 ## ワークフロー一覧（イベント駆動）
@@ -264,7 +283,7 @@ PR ごとには走らず、ラベルや保護ブランチへの push で起動�
 
 **登録してよいのは、すべての PR でその名前を報告し続ける job だけ。**報告されない context を登録すると PR は永久に止まる（下記「`paths:` フィルターを使わない」）。`deploy-docs` の `docs-build` は `paths:` で自分自身の変更に絞ってあるため登録しない。
 
-この条件は `make actions-required-check-lint` が機械検査する（`actions-lint` job が回す）。落ちる条件は `.makefiles/README.md` が持つ（[`.makefiles/README.md`](../../.makefiles/README.ja.md)）。
+この条件は `make actions-required-check-lint` が機械検査する（`static` の `actions-lint` の検査が回す）。落ちる条件は `.makefiles/README.md` が持つ（[`.makefiles/README.md`](../../.makefiles/README.ja.md)）。
 
 `diff-scope` で中のステップを降ろす job は登録してよい。job 名も context の報告も変わらず、変わるのは中のステップが走るかどうかだけであるため（下記「`paths:` フィルターを使わない」）。**`ci.yaml` が呼ぶ検査は登録しない。** context の名前は 2 つの job の名前をつないだもの（`vrt / vrt`）で、呼ばれなければ報告されない。その結果は `ci-gate` が答える。
 
@@ -325,9 +344,9 @@ Node / pnpm などの供給は composite action [`../actions/setup-mise`](../act
 
 ## 共通の骨格
 
-全ワークフローが以下を守る。逸脱する場合は ADR の改定が要る。ステップ構成の参照実装は `lint.yaml` で、各ステップが何のためにあるかのコメントもそこに置いてある。
+全ワークフローが以下を守る。逸脱する場合は ADR の改定が要る。ステップ構成の参照実装は `dependency-and-secrets.yaml` で、各ステップが何のためにあるかのコメントもそこに置いてある。
 
-- **actions の SHA ピン** — `uses: owner/repo@<40hex> # <tag>`。moving tag は禁止。**バージョンの SSOT は末尾コメントの tag** であり、tag → SHA の対応は [`../actions-pin.toml`](../actions-pin.toml) が持つ。`make actions-pin-resolve` で解決、`make actions-pin-apply` で反映、`make actions-pin-check` で検査する（`actions-pin` job と pre-push hook が回す。詳細は [`.makefiles/README.md`](../../.makefiles/README.ja.md)）
+- **actions の SHA ピン** — `uses: owner/repo@<40hex> # <tag>`。moving tag は禁止。**バージョンの SSOT は末尾コメントの tag** であり、tag → SHA の対応は [`../actions-pin.toml`](../actions-pin.toml) が持つ。`make actions-pin-resolve` で解決、`make actions-pin-apply` で反映、`make actions-pin-check` で検査する（`static` の `actions-pin` の検査と pre-push hook が回す。詳細は [`.makefiles/README.md`](../../.makefiles/README.ja.md)）
 - **最小 permissions** — トップレベルは `contents: read`。PR コメントを書く job だけが `pull-requests: write` を加算する
 - **concurrency** — `${{ github.workflow }}-${{ github.ref }}` / `cancel-in-progress: true`。同一 PR への連続 push で古い実行を積まない。ほかの workflow が呼ぶファイルは、`github.workflow` の代わりに自分の名前を書く。そこでの `github.workflow` は呼んだ側の名前で、同じ group にすると呼んだ側が取り消される。`e2e.yaml` と `vrt-guard.yaml` の日次の実行は、自分だけの group を持つ。merge の後の実行と日次の実行は、互いを取り消さない。**取り消しの例外は配信系だけ**で、group に共有リソース名（`pages`）を置き `cancel-in-progress: false` とする（[0072](../../docs/adr/0072-ci-configuration.ja.md)）。配信先は ref ごとに存在せず 1 つしかなく、走行中の deploy を切ると公開中のサイトが途中まで転送された成果物を配る。ラベルでも起動する workflow が走っている実行を取り消すのは、その検査を求めるラベルのときだけである。ほかのラベルは、その実行の終わりを待つ。測りかけの結果を捨てず、何も検査していない結果で置き換えもしない。**保護ブランチの検査を積むために `false` へ倒すのも禁じる** — 古いツリーの結果が新しいツリーの結果を追い越して報告される。打ち切られた実行を失敗と読まないのは、条件式側（`!cancelled()`）の責任である
 - **bullfrog** — 全 job の checkout より前の第 1 ステップで、外向き通信を**遮断**し（`block`）、sudo を外す（`enable-sudo: false`）。許可した宛先・許可する IP・sudo を残す job の SSOT は [`../egress.yaml`](../egress.yaml) 1 枚で、`make egress-apply` が反映し `make egress-check` が差分で落とす（`actions-pin` と同形。composite action へ寄せられない理由は [0072](../../docs/adr/0072-ci-configuration.ja.md)）。**宛先を足す根拠は実測**で —— run の job summary と debug ログから測る（手順は [`../egress.yaml`](../egress.yaml)）—— 記録が揃っていないものは宣言で `audit` に留める。**sudo を残すのは、ステップが sudo なしでは動かない job だけ** —— ホストパスをマウントする、またはホストの名前空間を共有する Docker 実行が典型で、例外は宣言にその根拠を持つ
@@ -356,11 +375,11 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 | job | 外している範囲 |
 | --- | --- |
 | `app-build` の `bundle-budget` の step | ドキュメントと AI エージェント設定 + route が読み込むものに届かないもの（story / テスト） |
-| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `app-build` / `dead-code` | ドキュメントと AI エージェント設定だけ |
+| `vrt` / `a11y` / `e2e` / `lighthouse` / `test` / `app-build` と、`static` の `deferred-checks` と `dead-code` の step | ドキュメントと AI エージェント設定だけ |
 | `storybook-build` | 同上 + Storybook のバンドルが一切 import しないもの |
-| `gen-drift` | 同上 + ジェネレータもその後の整形パスも、生成ディレクトリの変更に変えられないもの |
-| `sast` / `devskim` | ドキュメントと AI エージェント設定（+ SAST は `public/`） |
-| `bearer` | 同上 + `src` の外にあるもの（カタログ / ベースライン画像 / 生成されるドキュメントサイト） |
+| `static` の `gen-drift` の step | 同上 + ジェネレータもその後の整形パスも、生成ディレクトリの変更に変えられないもの |
+| `code-scan` の `sast` と `devskim` の step | ドキュメントと AI エージェント設定（+ SAST は `public/`） |
+| `code-scan` の `bearer` の step | 同上 + `src` の外にあるもの（カタログ / ベースライン画像 / 生成されるドキュメントサイト） |
 | `dast` | 同上 + 配信される応答に現れないもの（story / テスト / CSS / token） |
 
 ### 依存スキャナーだけは「影響しうるもの」の側を書く

@@ -139,10 +139,10 @@ If there are no problems, it compares the recorded commit with the latest upstre
 
 It sends as many requests to the GitHub API as there are records, so the unauthenticated 60 req/hr is not enough. It uses `gh`'s authentication, so running it requires `gh`.
 
-CI splits it in two in [`shadcn-drift.yaml`](../../../.github/workflows/shadcn-drift.yaml).
+CI splits it in two.
 
-- **Ledger consistency** — Runs on pull requests that touch `src/components/**`. It needs no network, and its cause also lies in the change under review, so it is fine for this to fail
-- **Upstream tracking check** — Runs only on the weekly Monday schedule and `workflow_dispatch`, not on pull requests. Upstream drift is not caused by the change under review, and failing a PR on it would stop work for a reason the author cannot fix
+- **Ledger consistency** — The `static` job of [`ci.yaml`](../../../.github/workflows/ci.yaml) runs it on every pull request. It needs no network, and its cause also lies in the change under review, so it is fine for this to fail
+- **Upstream tracking check** — [`shadcn-drift.yaml`](../../../.github/workflows/shadcn-drift.yaml) runs it only on the weekly Monday schedule and `workflow_dispatch`, not on pull requests. Upstream drift is not caused by the change under review, and failing a PR on it would stop work for a reason the author cannot fix
 
 ## Bringing in upstream changes
 
