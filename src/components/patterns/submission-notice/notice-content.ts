@@ -213,22 +213,10 @@ function stopContentOf(
  */
 function viewContentOf(
   view: SubmissionView,
-  { stop, target, terms }: NoticeSource,
+  source: NoticeSource,
   words: SubmissionWords,
 ): NoticeContent | null {
-  const { noun, history, whereToCheck, historyDelay } = words;
-  /**
-   * 前の操作を終わらせて、新しく始める操作を作る。
-   *
-   * @param refs - 終わらせる操作の照合値
-   * @returns 案内に出す操作
-   */
-  const restart = (refs: readonly string[]): NoticeAction => ({
-    kind: "end",
-    label: RESTART_LABEL,
-    refs,
-  });
-  const elsewhere = [whereToCheck, ...(historyDelay === undefined ? [] : [historyDelay])];
+  const { noun, history } = words;
 
   switch (view.state) {
     case "none":
@@ -247,49 +235,82 @@ function viewContentOf(
         [
           `2 つの画面から${noun}を送ろうとして、どちらの結果も確認できていません。`,
           "ここからは確かめられません。",
-          ...elsewhere,
+          ...elsewhereOf(words),
         ],
-        [...linksOf(history), restart(view.refs)],
+        [...linksOf(history), restartOf(view.refs)],
       );
-    case "sent": {
-      const { ref } = view;
-      const unknown = `前の${noun}の結果を確認できていません。`;
-
-      if (view.target !== null && view.target !== target && words.otherTarget !== undefined) {
-        const { title, linkOf } = words.otherTarget;
-
-        return warning([title], [...linksOf(linkOf(view.target)), restart([ref])]);
-      }
-
-      if (stop === "content-changed" && words.contentChanged !== undefined) {
-        return warning(
-          [unknown, words.contentChanged, ...elsewhere],
-          [...linksOf(history), restart([ref])],
-        );
-      }
-
-      const obstacles = [
-        ...(terms === "unreadable" ? [`前の${noun}の条件を読めませんでした。`] : []),
-        ...(view.expired ? ["時間がたったため、ここからは確かめられません。"] : []),
-      ];
-
-      if (obstacles.length > 0) {
-        return warning(
-          [unknown, ...obstacles, ...elsewhere],
-          [...linksOf(history), restart([ref])],
-        );
-      }
-
-      return warning(
-        [
-          unknown,
-          `確かめると、前の${noun}が成立していなかった場合は、ここで成立します。`,
-          ...(historyDelay === undefined ? [] : [historyDelay]),
-        ],
-        [{ kind: "confirm", label: `前の${noun}の結果を確かめる`, ref }, restart([ref])],
-      );
-    }
+    case "sent":
+      return sentContentOf(view, source, words);
   }
+}
+
+/**
+ * 結果の分からない操作を伝える案内を組む。
+ *
+ * @param view - 結果の分からない操作の記録
+ * @param source - 止めた理由と、この画面が扱う操作の相手、送った内容
+ * @param words - 操作ごとの文
+ * @returns 案内の中身
+ */
+function sentContentOf(
+  view: Extract<SubmissionView, { state: "sent" }>,
+  { stop, target, terms }: NoticeSource,
+  words: SubmissionWords,
+): NoticeContent {
+  const { noun, history, historyDelay } = words;
+  const unknown = `前の${noun}の結果を確認できていません。`;
+  const restart = restartOf([view.ref]);
+
+  if (view.target !== null && view.target !== target && words.otherTarget !== undefined) {
+    const { title, linkOf } = words.otherTarget;
+
+    return warning([title], [...linksOf(linkOf(view.target)), restart]);
+  }
+
+  if (stop === "content-changed" && words.contentChanged !== undefined) {
+    return warning(
+      [unknown, words.contentChanged, ...elsewhereOf(words)],
+      [...linksOf(history), restart],
+    );
+  }
+
+  const obstacles = [
+    ...(terms === "unreadable" ? [`前の${noun}の条件を読めませんでした。`] : []),
+    ...(view.expired ? ["時間がたったため、ここからは確かめられません。"] : []),
+  ];
+
+  if (obstacles.length > 0) {
+    return warning([unknown, ...obstacles, ...elsewhereOf(words)], [...linksOf(history), restart]);
+  }
+
+  return warning(
+    [
+      unknown,
+      `確かめると、前の${noun}が成立していなかった場合は、ここで成立します。`,
+      ...(historyDelay === undefined ? [] : [historyDelay]),
+    ],
+    [{ kind: "confirm", label: `前の${noun}の結果を確かめる`, ref: view.ref }, restart],
+  );
+}
+
+/**
+ * 前の操作を終わらせて、新しく始める操作を作る。
+ *
+ * @param refs - 終わらせる操作の照合値
+ * @returns 案内に出す操作
+ */
+function restartOf(refs: readonly string[]): NoticeAction {
+  return { kind: "end", label: RESTART_LABEL, refs };
+}
+
+/**
+ * ここから確かめられないときに、確かめる先を示す文を並べる。
+ *
+ * @param words - 操作ごとの文
+ * @returns 確かめる先の文と、まだ出ないことがあるのを断る文
+ */
+function elsewhereOf({ whereToCheck, historyDelay }: SubmissionWords): readonly string[] {
+  return historyDelay === undefined ? [whereToCheck] : [whereToCheck, historyDelay];
 }
 
 /**
