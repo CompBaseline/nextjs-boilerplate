@@ -900,33 +900,48 @@ export function checkAudience(rule: EntryRule, audience: EntryAudience): string[
  * 送信の結果を受けるファイルが、断られたときに、いまの人をどう確かめるか。
  *
  * @remarks
- * 自分の受ける結果をすべて `useRefusedResultRecheck` に渡すファイルは、一覧に書きません。
+ * 自分の受ける結果をすべて、`useRefusedResultRecheck` に渡すか `useRecheckOnRefusal` で受けるファイルは、一覧に書きません。
  * 理由が正しいかは、この検査では分かりません。レビューする人が読みます。
  */
-export type ReceiverRule =
-  /** 結果を渡した先の、`to` のファイルが確かめる。 */
-  | { readonly kind: "delegated"; readonly to: string }
-  /** 結果を受けた所で、`useViewerRecheck` を使って自分で確かめる。 */
-  | { readonly kind: "checked"; readonly reason: string }
-  /** 確かめない。 */
-  | { readonly kind: "exempt"; readonly reason: string };
+export type ReceiverRule = {
+  /** 検査が数える、結果を受ける所の数。増えたら、分類を見直してから直す。 */
+  readonly receipts: number;
+} & (
+  | {
+      /** 結果を渡した先の、`to` のファイルが確かめる。 */
+      readonly kind: "delegated";
+      readonly to: string;
+    }
+  | {
+      /** 結果を受けた所で、確かめさせる関数を読んで自分で確かめる。 */
+      readonly kind: "checked";
+      readonly reason: string;
+    }
+  | {
+      /** 確かめない。 */
+      readonly kind: "exempt";
+      readonly reason: string;
+    }
+);
 
 const PERSONAL_CONTENT_MODULE = "src/components/personal-content";
-const RESULT_RECHECK = "useRefusedResultRecheck";
-const VIEWER_RECHECK = "useViewerRecheck";
+/** 受けた結果か、結果を返す操作を渡すと、断られたときに確かめさせる hook。 */
+const RESULT_RECHECKS: readonly string[] = ["useRefusedResultRecheck", "useRecheckOnRefusal"];
+/** 確かめさせる関数を返す hook。 */
+const VIEWER_RECHECKS: readonly string[] = ["useViewerRecheck", "useScreenRecheck"];
 const RECEIVER_FILE = /^src\/.+\.tsx?$/;
 const NOT_RECEIVER_FILE = /\.(test|stories|fixture)\.tsx?$|\/__mocks__\//;
 /** Server Action に付ける名前。`formAction` は、`useActionState` が返す送る口の名前なので除く。 */
 const ACTION_NAME = /^(?!formAction$)[a-z]\w*Action$/;
 
 /**
- * 名前で呼んでいる所を数える。
+ * 木の中で、条件に合うノードを数える。
  *
- * @param source - 読むファイル
- * @param matches - 数える名前なら true を返す関数
- * @returns 呼んでいる数
+ * @param root - 根
+ * @param matches - 数えるノードなら true を返す関数
+ * @returns 合うノードの数
  */
-function countCalls(source: ts.SourceFile, matches: (name: string) => boolean): number {
+function countNodes(root: ts.Node, matches: (node: ts.Node) => boolean): number {
   let count = 0;
   /**
    * 子をたどって数える。
@@ -934,32 +949,103 @@ function countCalls(source: ts.SourceFile, matches: (name: string) => boolean): 
    * @param node - 調べるノード
    */
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      if (matches(node.expression.text)) count += 1;
-    }
+    if (matches(node)) count += 1;
     ts.forEachChild(node, visit);
   };
-  visit(source);
+  visit(root);
 
   return count;
 }
 
 /**
- * import した関数を呼んでいる所を数える。別名を付けていても、元の名前で数える。
+ * 呼んでいる関数の名前を読む。`props.save(…)` のような呼び方では、最後の名前を返す。
+ *
+ * @param node - 調べるノード
+ * @returns 名前。呼び出しでないか、名前で呼んでいなければ `null`
+ */
+function calledNameOf(node: ts.Node): string | null {
+  if (!ts.isCallExpression(node)) return null;
+  const called = unwrap(node.expression);
+  if (ts.isPropertyAccessExpression(called)) return called.name.text;
+
+  return ts.isIdentifier(called) ? called.text : null;
+}
+
+/**
+ * 確かめさせる区画の部品から import した hook の、使う側の名前を並べる。
  *
  * @param source - 読むファイル
- * @param module - 関数のモジュール
- * @param name - 関数の元の名前
+ * @param hooks - hook の元の名前
+ * @returns 使う側の名前
+ */
+function localNamesOf(source: ts.SourceFile, hooks: readonly string[]): ReadonlySet<string> {
+  return new Set(
+    [...readImports(source)]
+      .filter(([, { module, name }]) => module === PERSONAL_CONTENT_MODULE && hooks.includes(name))
+      .map(([local]) => local),
+  );
+}
+
+/**
+ * 区画の部品から import した hook を呼んでいる所を数える。
+ *
+ * @param source - 読むファイル
+ * @param hooks - hook の元の名前
  * @returns 呼んでいる数
  */
-function countImportedCalls(source: ts.SourceFile, module: string, name: string): number {
-  const imports = readImports(source);
+function countRechecks(source: ts.SourceFile, hooks: readonly string[]): number {
+  const names = localNamesOf(source, hooks);
 
-  return countCalls(source, (called) => {
-    const imported = imports.get(called);
+  return countNodes(source, (node) => names.has(calledNameOf(node) ?? ""));
+}
 
-    return imported?.module === module && imported.name === name;
+/**
+ * 確かめさせる関数を読み、それを使っているか。
+ *
+ * @remarks
+ * hook の依存の配列に名前があるだけでは、使っているとみなしません。
+ *
+ * @param source - 読むファイル
+ * @returns 読んだ関数を呼ぶか、ほかへ渡していれば true
+ */
+function usesViewerRecheck(source: ts.SourceFile): boolean {
+  const hooks = localNamesOf(source, VIEWER_RECHECKS);
+  const functions = new Set<string>();
+  countNodes(source, (node) => {
+    if (!ts.isVariableDeclaration(node) || node.initializer === undefined) return false;
+    if (!hooks.has(calledNameOf(node.initializer) ?? "")) return false;
+    functions.add(node.name.getText());
+
+    return true;
   });
+
+  return (
+    countNodes(
+      source,
+      (node) =>
+        ts.isIdentifier(node) &&
+        functions.has(node.text) &&
+        !ts.isVariableDeclaration(node.parent) &&
+        !ts.isArrayLiteralExpression(node.parent),
+    ) > 0
+  );
+}
+
+/**
+ * ほかのファイルから import した物を、呼ぶか描いているか。
+ *
+ * @param source - 読むファイル
+ * @param file - import する元のファイル
+ * @returns 呼ぶか描いていれば true
+ */
+function usesFile(source: ts.SourceFile, file: string): boolean {
+  const names = new Set(
+    [...readImports(source)]
+      .filter(([, { module }]) => module === moduleOf(file))
+      .map(([local]) => local),
+  );
+
+  return countNodes(source, (node) => names.has(calledNameOf(node) ?? tagNameOf(node) ?? "")) > 0;
 }
 
 /**
@@ -989,9 +1075,14 @@ function countReceipts(source: ts.SourceFile): {
   readonly states: number;
   readonly direct: number;
 } {
+  const stateHooks = new Set(["useActionState"]);
+  for (const [local, { module, name }] of readImports(source)) {
+    if (module === "react" && name === "useActionState") stateHooks.add(local);
+  }
+
   return {
-    states: countImportedCalls(source, "react", "useActionState"),
-    direct: countCalls(source, (name) => ACTION_NAME.test(name)),
+    states: countNodes(source, (node) => stateHooks.has(calledNameOf(node) ?? "")),
+    direct: countNodes(source, (node) => ACTION_NAME.test(calledNameOf(node) ?? "")),
   };
 }
 
@@ -999,8 +1090,7 @@ function countReceipts(source: ts.SourceFile): {
  * 送信の結果を受けるファイルか。
  *
  * @remarks
- * Server Action を別の名前で受け取って直に呼ぶファイルと、名前空間の import から `useActionState` を呼ぶ
- * ファイルは分かりません。
+ * Server Action を、`…Action` でない名前で受け取って直に呼ぶファイルは分かりません。
  *
  * @param path - リポジトリの根からのパス
  * @param content - ファイルの中身
@@ -1008,7 +1098,7 @@ function countReceipts(source: ts.SourceFile): {
  */
 export function receivesActionResult(path: string, content: string): boolean {
   if (!RECEIVER_FILE.test(path) || NOT_RECEIVER_FILE.test(path)) return false;
-  if (!/Action/.test(content)) return false;
+  if (!content.includes("Action")) return false;
 
   const source = parse(path, content);
   const { states, direct } = countReceipts(source);
@@ -1020,7 +1110,8 @@ export function receivesActionResult(path: string, content: string): boolean {
  * 送信の結果を受けるファイルが、分類したとおりに、いまの人を確かめるかを見る。
  *
  * @remarks
- * 見るのは呼び出しの数だけです。hook に渡した値が、受けた結果そのものかは分かりません。
+ * 見るのは構文の形だけです。hook に渡した値が受けた結果そのものか、確かめさせる関数を呼ぶ条件が
+ * 正しいかは分かりません。
  *
  * @param path - 受けるファイルのパス
  * @param rule - 分類。一覧に無ければ undefined
@@ -1036,36 +1127,51 @@ export function checkReceiver(
   if (content === null) return ["一覧にあるのに、ファイルがありません"];
 
   const source = parse(path, content);
-  if (rule?.kind === "checked") {
-    return countImportedCalls(source, PERSONAL_CONTENT_MODULE, VIEWER_RECHECK) > 0
-      ? []
-      : [`自分で確かめる分類なのに、\`${VIEWER_RECHECK}\` を呼んでいません`];
-  }
-
   const { states, direct } = countReceipts(source);
+  const receipts = states + direct;
   if (rule === undefined) {
-    const passed = countImportedCalls(source, PERSONAL_CONTENT_MODULE, RESULT_RECHECK);
+    const passed = countRechecks(source, RESULT_RECHECKS);
 
     return direct === 0 && passed >= states
       ? []
       : [
-          `送信の結果を ${states + direct} か所で受けていますが、\`${RESULT_RECHECK}\` に渡すのは ${passed} か所です`,
+          `送信の結果を ${receipts} か所で受けていますが、${RESULT_RECHECKS.join(" か ")} に渡すのは ${passed} か所です`,
         ];
   }
-  if (states + direct === 0) return ["一覧にあるのに、送信の結果を受けていません"];
-  if (rule.kind === "exempt") return [];
-
-  const target = read(rule.to);
-  if (target === null) return [`確かめる側の ${rule.to} がありません`];
-  if (![...readImports(source).values()].some(({ module }) => module === moduleOf(rule.to))) {
-    return [`確かめる側の ${rule.to} を import していません`];
+  if (receipts !== rule.receipts) {
+    return [`送信の結果を ${receipts} か所で受けていますが、一覧では ${rule.receipts} か所です`];
   }
 
-  const checker = parse(rule.to, target);
+  switch (rule.kind) {
+    case "exempt":
+      return [];
+    case "checked":
+      return usesViewerRecheck(source)
+        ? []
+        : [
+            `自分で確かめる分類なのに、${VIEWER_RECHECKS.join(" か ")} で読んだ関数を使っていません`,
+          ];
+    case "delegated":
+      return checkDelegation(source, rule.to, read);
+  }
+}
 
-  return [RESULT_RECHECK, VIEWER_RECHECK].some(
-    (hook) => countImportedCalls(checker, PERSONAL_CONTENT_MODULE, hook) > 0,
-  )
+/**
+ * 結果を渡した先が、いまの人を確かめるかを見る。
+ *
+ * @param source - 結果を渡す側
+ * @param to - 確かめる側のファイル
+ * @param read - ファイルの読み方
+ * @returns 見つけた問題。無ければ空
+ */
+function checkDelegation(source: ts.SourceFile, to: string, read: ReadSource): string[] {
+  const target = read(to);
+  if (target === null) return [`確かめる側の ${to} がありません`];
+  if (!usesFile(source, to)) return [`確かめる側の ${to} を使っていません`];
+
+  const checker = parse(to, target);
+
+  return countRechecks(checker, RESULT_RECHECKS) > 0 || usesViewerRecheck(checker)
     ? []
-    : [`確かめる側の ${rule.to} が、いまの人を確かめていません`];
+    : [`確かめる側の ${to} が、いまの人を確かめていません`];
 }

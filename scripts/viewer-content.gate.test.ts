@@ -25,6 +25,7 @@ const HOW_TO_FIX =
 
 const HOW_TO_RECHECK =
   "`useActionState` の結果を `useRefusedResultRecheck`（src/components/personal-content.tsx）へ渡してください。" +
+  "応答を待たずに続けて送れる画面は、`useActionState` に渡す操作を `useRecheckOnRefusal` で包みます。" +
   "ほかの所が確かめるか、確かめなくてよいなら、scripts/lib/viewer-entries.ts の `RESULT_RECEIVERS` に足します。" +
   "Server Action を `…Action` でない名前で受け取り、直に呼ぶ所は、この検査では見つけられません。";
 

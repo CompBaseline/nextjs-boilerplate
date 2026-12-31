@@ -635,8 +635,10 @@ const FORM = "src/features/member/form.tsx";
 const CHECKER = "src/features/member/use-form.ts";
 const IMPORT_STATE = 'import { useActionState } from "react";\n';
 const IMPORT_RECHECK =
-  'import { useRefusedResultRecheck, useViewerRecheck } from "@/components/personal-content";\n';
+  'import { useRecheckOnRefusal, useRefusedResultRecheck, useViewerRecheck } from "@/components/personal-content";\n';
 const RECEIVE = "const [state] = useActionState(save, idle);\n";
+const RECEIVE_WRAPPED = "const [wrapped] = useActionState(useRecheckOnRefusal(save), idle);\n";
+const RECEIVE_OTHER = "const [other] = useActionState(remove, idle);\n";
 const RECHECK = "useRefusedResultRecheck(state);\n";
 
 describe("receivesActionResult", () => {
@@ -646,7 +648,10 @@ describe("receivesActionResult", () => {
       "別名を付けた useActionState を呼ぶ",
       'import { useActionState as useResult } from "react";\nuseResult(save, idle);',
     ],
+    ["名前空間から useActionState を呼ぶ", "React.useActionState(save, idle);"],
     ["Server Action を直に呼ぶ", "const result = await saveAction(previous, formData);"],
+    ["props の Server Action を直に呼ぶ", "await props.saveAction(formData);"],
+    ["括弧に入れた Server Action を直に呼ぶ", "await (saveAction)(formData);"],
   ])("%sファイルを拾う", (_, content) => {
     expect(receivesActionResult(FORM, content)).toBe(true);
   });
@@ -668,10 +673,11 @@ describe("receivesActionResult", () => {
 });
 
 describe("checkReceiver", () => {
-  const DELEGATED: ReceiverRule = { kind: "delegated", to: CHECKER };
-  const CHECKED: ReceiverRule = { kind: "checked", reason: "受けた所で確かめる" };
-  const EXEMPT: ReceiverRule = { kind: "exempt", reason: "隠す中身が無い" };
+  const DELEGATED: ReceiverRule = { kind: "delegated", receipts: 1, to: CHECKER };
+  const CHECKED: ReceiverRule = { kind: "checked", receipts: 0, reason: "受けた所で確かめる" };
+  const EXEMPT: ReceiverRule = { kind: "exempt", receipts: 1, reason: "隠す中身が無い" };
   const IMPORT_CHECKER = 'import { useForm } from "./use-form";\n';
+  const READ_RECHECK = "const recheck = useViewerRecheck();\n";
   const DELEGATING = joined(IMPORT_STATE, IMPORT_CHECKER, RECEIVE, "useForm(state);");
   const check = (content: string, rule?: ReceiverRule, checker?: string) =>
     checkReceiver(
@@ -680,17 +686,18 @@ describe("checkReceiver", () => {
       from({ [FORM]: content, ...(checker !== undefined && { [CHECKER]: checker }) }),
     );
 
-  it("受けた結果をすべて hook に渡していれば、一覧に無くてもよい", () => {
-    expect(check(joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECHECK, RECEIVE, RECHECK))).toEqual(
-      [],
-    );
+  it.each([
+    ["受けた結果を hook に渡す", joined(RECEIVE, RECHECK, RECEIVE_WRAPPED)],
+    ["送る操作を hook で包む", RECEIVE_WRAPPED],
+  ])("%sファイルは、一覧に無くてもよい", (_, content) => {
+    expect(check(joined(IMPORT_STATE, IMPORT_RECHECK, content))).toEqual([]);
   });
 
   it.each([
     ["hook に渡していない", joined(IMPORT_STATE, RECEIVE)],
     [
       "2 つのうち 1 つしか渡していない",
-      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECEIVE, RECHECK),
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECEIVE_OTHER, RECHECK),
     ],
     ["同じ名前の別の関数に渡した", joined(IMPORT_STATE, RECEIVE, RECHECK)],
     [
@@ -698,15 +705,27 @@ describe("checkReceiver", () => {
       joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECHECK, "await saveAction(formData);"),
     ],
   ])("%sファイルが一覧に無ければ落とす", (_, content) => {
-    expect(check(content)).toEqual([expect.stringContaining("か所で受けていますが")]);
+    expect(check(content)).toEqual([expect.stringContaining("に渡すのは")]);
   });
 
-  it.each([RECHECK, "const recheck = useViewerRecheck();\n"])(
-    "ほかのファイルが確かめる分類は、そのファイルが確かめていればよい: %s",
-    (call) => {
-      expect(check(DELEGATING, DELEGATED, joined(IMPORT_RECHECK, call))).toEqual([]);
-    },
-  );
+  it.each([
+    ["受けた結果を hook に渡して", RECHECK],
+    ["送る操作を hook で包んで", RECEIVE_WRAPPED],
+    ["読んだ関数を呼んで", joined(READ_RECHECK, "recheck();")],
+  ])("ほかのファイルが確かめる分類は、そのファイルが%sいればよい", (_, checker) => {
+    expect(check(DELEGATING, DELEGATED, joined(IMPORT_RECHECK, checker))).toEqual([]);
+  });
+
+  it("ほかのファイルの部品を描いていれば、そのファイルに渡したとみなす", () => {
+    const drawing = joined(
+      IMPORT_STATE,
+      'import { Card } from "./use-form";\n',
+      RECEIVE,
+      "const drawn = <Card state={state} />;",
+    );
+
+    expect(check(drawing, DELEGATED, joined(IMPORT_RECHECK, RECHECK))).toEqual([]);
+  });
 
   it.each([
     ["確かめる側のファイルが無い", DELEGATING, undefined, "がありません"],
@@ -714,22 +733,46 @@ describe("checkReceiver", () => {
       "確かめる側を import していない",
       joined(IMPORT_STATE, RECEIVE),
       joined(IMPORT_RECHECK, RECHECK),
-      "を import していません",
+      "を使っていません",
+    ],
+    [
+      "確かめる側を import しただけ",
+      joined(IMPORT_STATE, IMPORT_CHECKER, RECEIVE),
+      joined(IMPORT_RECHECK, RECHECK),
+      "を使っていません",
     ],
     ["確かめる側が確かめていない", DELEGATING, IMPORT_RECHECK, "確かめていません"],
   ])("ほかのファイルが確かめる分類で、%sなら落とす", (_, content, checker, problem) => {
     expect(check(content, DELEGATED, checker)).toEqual([expect.stringContaining(problem)]);
   });
 
-  it("自分で確かめる分類は、確かめる hook を呼んでいなければ落とす", () => {
-    expect(check(joined(IMPORT_RECHECK, "useViewerRecheck();"), CHECKED)).toEqual([]);
-    expect(check(IMPORT_RECHECK, CHECKED)).toEqual([expect.stringContaining("呼んでいません")]);
+  it.each([
+    ["呼んで", "if (refused) recheck();"],
+    ["ほかへ渡して", "open({ recheck });"],
+  ])("自分で確かめる分類は、読んだ関数を%sいればよい", (_, use) => {
+    expect(check(joined(IMPORT_RECHECK, READ_RECHECK, use), CHECKED)).toEqual([]);
   });
 
-  it("確かめない分類は、送信の結果を受けている間だけ認める", () => {
+  it.each([
+    ["関数を読んでいない", ""],
+    ["読んだ関数を捨てている", "useViewerRecheck();"],
+    ["読んだだけの", READ_RECHECK],
+    ["読んだ関数を hook の依存に並べただけの", joined(READ_RECHECK, "useEffect(run, [recheck]);")],
+  ])("自分で確かめる分類で、%sファイルは落とす", (_, content) => {
+    expect(check(joined(IMPORT_RECHECK, content), CHECKED)).toEqual([
+      expect.stringContaining("使っていません"),
+    ]);
+  });
+
+  it.each([
+    ["増えた", joined(IMPORT_STATE, RECEIVE, RECEIVE_OTHER)],
+    ["無くなった", "save();"],
+  ])("受ける所が、一覧に書いた数から%sら落とす", (_, content) => {
+    expect(check(content, EXEMPT)).toEqual([expect.stringContaining("一覧では 1 か所")]);
+  });
+
+  it("確かめない分類は、受ける所の数が合えばよい", () => {
     expect(check(joined(IMPORT_STATE, RECEIVE), EXEMPT)).toEqual([]);
-    expect(check("save();", EXEMPT)).toEqual([expect.stringContaining("受けていません")]);
-    expect(check("save();", DELEGATED)).toEqual([expect.stringContaining("受けていません")]);
   });
 
   it("一覧にあるファイルが無ければ落とす", () => {
