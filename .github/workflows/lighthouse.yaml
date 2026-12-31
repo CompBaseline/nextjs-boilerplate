@@ -57,8 +57,11 @@ on:
 # **Never inside one machine.** What is measured is CPU-bound (TBT, LCP), so two measurements
 # on one runner take each other's CPU and the numbers stop meaning anything against the budget.
 #
-# **Only a pull request is split.** Nobody is waiting on the protected-branch and daily runs,
-# and every extra machine repeats the fixed cost.
+# **A pull request is split wider.** Someone is waiting on it. Every extra machine repeats the
+# fixed cost, so the protected-branch, daily and manual runs take only two.
+#
+# **Every machine measures the floor screen.** TBT is judged after subtracting the floor from
+# the same machine, so a machine without one cannot be judged.
 #
 # **The decision to measure is asked once, in `plan`.** Asking it per shard would be four
 # answers to one question, and standing down is the common case.
@@ -106,9 +109,9 @@ jobs:
         ${{ steps.scope.outputs.relevant != 'true' && 'unreachable'
         || steps.gate.outputs.decision == 'skip' && 'verified'
         || 'deferred' }}
-      # The width, as data rather than as a condition on a job. A pull request is the only
-      # event where a person is waiting, so it is the only one that pays for extra machines.
-      shards: ${{ github.event_name == 'pull_request' && '[1, 2, 3, 4]' || '[1]' }}
+      # The width, as data rather than as a condition on a job. A person waits on a pull
+      # request, so it pays for more machines.
+      shards: ${{ github.event_name == 'pull_request' && '[1, 2, 3, 4]' || '[1, 2]' }}
 
     steps:
       - name: Harden the runner

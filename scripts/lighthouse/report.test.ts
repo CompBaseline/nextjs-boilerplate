@@ -154,7 +154,7 @@ describe("renderReport", () => {
     const report = renderReport([verdict("home"), late], 3);
 
     expect(report.split("\n").slice(-5)).toEqual([
-      "最初の描画と最大の描画がずれた画面は、LCP の見積もりに JavaScript の取得と実行が加わります。",
+      "最初の描画と最大の描画の時刻です。2 つがずれた画面、LCP が上限を超えた画面、実測に読めない所のある画面を載せます。",
       "",
       "| 画面 | 実測の最初の描画 | 実測の最大の描画 | 対象の要素 |",
       "| --- | --- | --- | --- |",
