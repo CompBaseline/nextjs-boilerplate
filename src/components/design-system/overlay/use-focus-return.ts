@@ -78,6 +78,7 @@ function moveFocusBack(focusReturn: FocusReturn): boolean {
  * @remarks
  * 規則と理由は `src/components/README.md` の "Surfaces Layered over the Content" が持つ。
  * 呼び出し側の handler は先に呼び、そこで `preventDefault()` されたら focus を動かさない。
+ * 隠れている間に開くと Radix は focus を中へ移せないので、見えた後に面そのものへ移す。
  *
  * @returns Content の `onOpenAutoFocus` / `onCloseAutoFocus` に渡す handler
  */
@@ -93,8 +94,15 @@ export function useFocusReturn({
     (event: Event) => {
       focusReturn.current = focusReturnFrom(readFocused());
       onOpenAutoFocus?.(event);
+      if (event.defaultPrevented) return;
+
+      const { target: surface } = event;
+      runWhenShown((isDelayed) => {
+        if (!isDelayed || !(surface instanceof HTMLElement)) return;
+        if (!surface.contains(document.activeElement)) surface.focus();
+      });
     },
-    [onOpenAutoFocus, readFocused],
+    [onOpenAutoFocus, readFocused, runWhenShown],
   );
 
   /** 呼び出し側の handler を呼んだうえで、記録した戻し先へ focus を戻す。 */

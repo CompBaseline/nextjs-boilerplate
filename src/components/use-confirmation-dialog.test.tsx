@@ -162,6 +162,22 @@ describe("useConfirmationDialog", () => {
     expect(failure).toHaveFocus();
   });
 
+  it("隠れている間に失敗を出して開いたら、隠れる前の要素へ focus が戻っても、知らせへ移す", () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderDialog({}, { wrapper });
+    const failure = document.createElement("div");
+    failure.tabIndex = -1;
+    document.body.append(failure);
+    result.current.failureRef.current = failure;
+    buttonInDocument().focus();
+    hide();
+    result.current.onOpenAutoFocus(focusEvent());
+
+    show();
+
+    expect(failure).toHaveFocus();
+  });
+
   it("隠れている間に開いても、隠れる前に focus の在った要素が残っていれば、既定の動きに任せる", () => {
     const { hide, show, wrapper } = hideableArea();
     const { result } = renderDialog({}, { wrapper });

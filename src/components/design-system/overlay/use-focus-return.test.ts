@@ -358,4 +358,46 @@ describe("useFocusReturn", () => {
 
     expect(invoker).toHaveFocus();
   });
+
+  /** 隠れている間に面を開く。面の中には、focus を受けられる操作が 1 つある。 */
+  function openWhileHidden(onOpenAutoFocus?: (event: Event) => void) {
+    mountInvoker();
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderHook(() => useFocusReturn({ onOpenAutoFocus }), { wrapper });
+    const surface = document.createElement("div");
+    surface.tabIndex = -1;
+    const action = surface.appendChild(document.createElement("button"));
+    document.body.append(surface);
+    hide();
+    surface.addEventListener("autofocus", result.current.onOpenAutoFocus);
+    surface.dispatchEvent(autoFocusEvent());
+    expect(document.body).toHaveFocus();
+
+    return { action, show, surface };
+  }
+
+  it("隠れている間に開いたら、見えた後に、面へ focus を移す", () => {
+    const { show, surface } = openWhileHidden();
+
+    show();
+
+    expect(surface).toHaveFocus();
+  });
+
+  it("隠れている間に開き、見えたときに focus が面の中にあれば、動かさない", () => {
+    const { action, show } = openWhileHidden();
+    action.focus();
+
+    show();
+
+    expect(action).toHaveFocus();
+  });
+
+  it("隠れている間に開いても、呼び出し側が既定を止めたら、面へ移さない", () => {
+    const { show, surface } = openWhileHidden((event) => event.preventDefault());
+
+    show();
+
+    expect(surface).not.toHaveFocus();
+  });
 });
