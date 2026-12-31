@@ -1130,6 +1130,34 @@ describe("AdminCampaignCreateView", () => {
     expect(screen.queryByText(EXPIRY_REJECTED)).not.toBeInTheDocument();
   });
 
+  it.each([
+    {
+      field: "値引き率",
+      change: () => userEvent.type(screen.getByRole("textbox", { name: "値引き率（%）" }), "0"),
+    },
+    {
+      field: "対象のカテゴリ",
+      change: () =>
+        userEvent.selectOptions(screen.getByRole("combobox", { name: "カテゴリ" }), "雑貨"),
+    },
+  ])("返った文言は、$field を直しても下げる", async ({ change }) => {
+    renderView(
+      sending(
+        failedActionState({
+          formError: null,
+          fieldErrors: { couponExpiresAt: [EXPIRY_REJECTED] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      ),
+    );
+
+    await fillAndSend();
+    await screen.findByText(EXPIRY_REJECTED);
+    await change();
+
+    expect(screen.queryByText(EXPIRY_REJECTED)).not.toBeInTheDocument();
+  });
+
   it("同じ内容で送り直して同じ拒否が返れば、下げた文言をまた出す", async () => {
     const rejected = () =>
       failedActionState<never, "couponExpiresAt">({
