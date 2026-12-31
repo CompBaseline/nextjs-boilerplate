@@ -78,13 +78,10 @@ describe("NotificationTrigger", () => {
 });
 
 describe("NotificationPanel", () => {
-  it("パネル内の未読件数を aria-live で伝える", () => {
-    const { container } = render(<PanelFixture />);
+  it("パネル内の未読件数を status として伝える", () => {
+    render(<PanelFixture />);
 
-    const count = container.querySelector("[data-slot='notification-count']");
-
-    expect(count).toHaveTextContent("未読 2 件");
-    expect(count).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toHaveTextContent("未読 2 件");
   });
 
   it("未読が無いことも文言で示す", () => {

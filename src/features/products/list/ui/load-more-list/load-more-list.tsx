@@ -35,7 +35,7 @@ export const ProductLoadMoreList = withPartSpan(
   ({ items, total, loadMore, sentinelRef }: ProductLoadMoreListProps) => {
     return (
       <div className="space-y-6">
-        <p aria-live="polite" className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground text-sm" role="status">
           {total === undefined
             ? `${items.length} 件を表示中`
             : `全 ${total} 件中 ${items.length} 件を表示中`}
