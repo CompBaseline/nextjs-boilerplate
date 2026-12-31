@@ -98,6 +98,7 @@ const NO_RESPONSE = "応答なし";
 const ABORTED = "中断";
 const CALLED_OFF = "静的シェルの取りやめ";
 const NOT_FOUND = "notFound の投げ直し";
+const BODY_CALLED_OFF = "本文の途中の取りやめ";
 const BODY_CUT = "本文が途中で切れた 200";
 const BODY_TIMED_OUT = "本文の途中で期限が来た 200";
 const NOT_JSON = "JSON でない 200";
@@ -127,10 +128,16 @@ const FAILURES = {
       }),
     ),
   [NOT_JSON]: async () => new Response("<html>"),
+  [BODY_CALLED_OFF]: async () => {
+    const thrown = await callOffShellFetch().catch((error: unknown) => error);
+
+    return new Response(new ReadableStream({ start: (body) => body.error(thrown) }));
+  },
 } as const;
 
 const KEY_REUSED = { code: "IDEMPOTENCY_KEY_REUSED" };
-const UNREADABLE_SUCCESSES = [BODY_CUT, BODY_TIMED_OUT, NOT_JSON] as const;
+const CUT_OFF_SUCCESSES = [BODY_CUT, BODY_TIMED_OUT] as const;
+const UNREADABLE_SUCCESSES = [...CUT_OFF_SUCCESSES, NOT_JSON] as const;
 
 const EMPTY_STATUSES: readonly number[] = [204, 304];
 
@@ -184,7 +191,7 @@ type CountedOutcome = {
 };
 
 const COUNTED_AS_SUCCESS: readonly CountedOutcome[] = [
-  ...UNREADABLE_SUCCESSES.map((outcome) => ({ outcome, by: "共通の分類" })),
+  { outcome: NOT_JSON, by: "共通の分類" },
   ...[200, 204, 302, 304, 400, 401, 403, 404, 409, 422].map((outcome) => ({
     outcome,
     by: "共通の分類",
@@ -196,7 +203,7 @@ const THROTTLED = [
   { outcome: 429, by: "接続先の分類", classifyRejectedResponse: rejectClassified },
 ];
 const COUNTED_AS_FAILURE: readonly CountedOutcome[] = [
-  ...([NO_RESPONSE, ABORTED, 500, 501, 503] as const).map((outcome) => ({
+  ...([NO_RESPONSE, ABORTED, ...CUT_OFF_SUCCESSES, 500, 501, 503] as const).map((outcome) => ({
     outcome,
     by: "共通の分類",
   })),
@@ -1323,15 +1330,15 @@ describe("createHttpClient", () => {
   });
 
   it.each([
-    { outcome: BODY_CUT, reason: "Error" },
-    { outcome: BODY_TIMED_OUT, reason: "TimeoutError" },
-    { outcome: NOT_JSON, reason: "SyntaxError" },
+    { outcome: BODY_CUT, reason: "Error", kind: ErrorKind.UNAVAILABLE },
+    { outcome: BODY_TIMED_OUT, reason: "TimeoutError", kind: ErrorKind.UNAVAILABLE },
+    { outcome: NOT_JSON, reason: "SyntaxError", kind: ErrorKind.INTERNAL },
   ] as const)(
-    "$outcomeは、送り先と状態コードと種類だけを残した internal として落とす",
-    async ({ outcome, reason }) => {
+    "$outcomeは、送り先と状態コードと種類だけを残した $kind として落とす",
+    async ({ outcome, reason, kind }) => {
       const send = () => createClient(() => respondWith(outcome)).request(get);
 
-      expect(await kindOf(send)).toBe(ErrorKind.INTERNAL);
+      expect(await kindOf(send)).toBe(kind);
       expect(await causeOf(send)).toStrictEqual(
         new Error(`応答を読めませんでした: /v1/items（200、${reason}）`),
       );
@@ -1548,7 +1555,7 @@ describe("createHttpClient", () => {
   });
 
   // ----- Next.js による取りやめ -----
-  it.each([CALLED_OFF, NOT_FOUND] as const)(
+  it.each([CALLED_OFF, NOT_FOUND, BODY_CALLED_OFF] as const)(
     "%s は、GET でも遮断器と予算のどちらにも数えない",
     async (outcome) => {
       const cutOff = respondingInOrder(outcome, outcome, 200);
@@ -1598,10 +1605,10 @@ describe("createHttpClient", () => {
     async (outcome) => {
       const thrown = await FAILURES[outcome]().catch((error: unknown) => error);
       const stopped = new ReadableStream({ start: (body) => body.error(thrown) });
+      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(stopped));
 
-      await expect(createClient(async () => new Response(stopped)).request(get)).rejects.toBe(
-        thrown,
-      );
+      await expect(createClient(fetchImpl).request(get)).rejects.toBe(thrown);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -1660,7 +1667,7 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
-  it.each([429, CALLED_OFF, NOT_FOUND] as const)(
+  it.each([429, CALLED_OFF, NOT_FOUND, BODY_CALLED_OFF] as const)(
     "%s を受けた試行は、復帰に数えず、次の試行へ枠を返す",
     async (outcome) => {
       const { client, fetchImpl } = await createHalfOpen({}, outcome, outcome, 503, 200);
@@ -1735,7 +1742,7 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("本文を読み終える前に、受けた status で復帰の成功に数える", async () => {
+  it("本文を受け取り終えるまで復帰の枠を使い、途中で切れたら復帰の失敗に数える", async () => {
     const { client, fetchImpl } = await createHalfOpen({});
     const reading = Promise.withResolvers<void>();
     const rest = Promise.withResolvers<void>();
@@ -1750,7 +1757,6 @@ describe("createHttpClient", () => {
       { highWaterMark: 0 },
     );
     fetchImpl.mockImplementationOnce(async () => new Response(body));
-    fetchImpl.mockImplementationOnce(() => respondWith(503));
     fetchImpl.mockImplementation(() => respondWith(200));
     const held = client.request(post).then(
       () => undefined,
@@ -1765,12 +1771,14 @@ describe("createHttpClient", () => {
         }),
       ]);
       expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
-      await expect(client.request(post)).resolves.toEqual({ ok: true });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
     } finally {
       rest.resolve();
       await held;
     }
-    expect(await held).toMatchObject({ kind: ErrorKind.INTERNAL });
+    expect(await held).toMatchObject({ kind: ErrorKind.UNAVAILABLE });
+    expect(await kindOf(() => client.request(post))).toBe(ErrorKind.UNAVAILABLE);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("遮断の前に送った要求の応答を、復帰の成功に数えない", async () => {
@@ -1859,11 +1867,99 @@ describe("createHttpClient", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(scenario.calls);
   });
 
-  it.each(UNREADABLE_SUCCESSES)("%sは、送り直せる要求でも再送しない", async (outcome) => {
+  it("JSON でない 200 は、送り直せる要求でも再送しない", async () => {
+    const fetchImpl = respondingInOrder(NOT_JSON, 200);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    expect(await kindOf(() => client.request(keyedPost))).toBe(ErrorKind.INTERNAL);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(CUT_OFF_SUCCESSES)("%sを受けた読み取りは、再送して成功する", async (outcome) => {
     const fetchImpl = respondingInOrder(outcome, 200);
     const client = createClient(fetchImpl, { profile: neverCutOff });
 
-    await expect(client.request(keyedPost)).rejects.toThrow();
+    await expect(client.request(get)).resolves.toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(CUT_OFF_SUCCESSES)("%sが続いたら、試行の上限で unavailable にする", async (outcome) => {
+    const fetchImpl = vi.fn<typeof fetch>(() => respondWith(outcome));
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.UNAVAILABLE);
+    expect(fetchImpl).toHaveBeenCalledTimes(neverCutOff.maxAttempts);
+  });
+
+  it.each(
+    CUT_OFF_SUCCESSES.flatMap((outcome) =>
+      (["POST", "PATCH"] as const).map((method) => ({ outcome, method })),
+    ),
+  )("$outcomeを受けても、冪等と宣言していない $method は再送しない", async (scenario) => {
+    const fetchImpl = respondingInOrder(scenario.outcome, 200);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    expect(await kindOf(() => client.request({ ...post, method: scenario.method }))).toBe(
+      ErrorKind.UNAVAILABLE,
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(CUT_OFF_SUCCESSES)("%sの後の再送は、同じ冪等キーと内容で送る", async (outcome) => {
+    const fetchImpl = respondingInOrder(outcome, 200);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    await client.request({
+      ...keyedPost,
+      headers: { [IDEMPOTENCY_KEY_HEADER]: "key-1" },
+      body: { quantity: 2 },
+    });
+
+    expect(
+      fetchImpl.mock.calls.map(([url, init]) => ({
+        url,
+        method: init?.method,
+        key: new Headers(init?.headers).get(IDEMPOTENCY_KEY_HEADER),
+        body: init?.body,
+      })),
+    ).toEqual(
+      Array.from({ length: 2 }, () => ({
+        url: "https://api.example.test/v1/items",
+        method: "POST",
+        key: "key-1",
+        body: JSON.stringify({ quantity: 2 }),
+      })),
+    );
+  });
+
+  it("本文の途中で切れた後の再送が処理中の 409 を受けたら、結果の分からない失敗のままにする", async () => {
+    const fetchImpl = respondingInOrder(BODY_CUT, 409);
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    expect(await kindOf(() => client.request(keyedPost))).toBe(ErrorKind.UNAVAILABLE);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("本文の途中で全体の期限が来たら、再送せずに canceled にする", async () => {
+    const expire = controlOverallTimeout();
+    const fetchImpl = vi.fn<typeof fetch>(async (_, init) => {
+      const signal = init?.signal;
+
+      return new Response(
+        new ReadableStream(
+          {
+            pull(controller) {
+              expire();
+              controller.error(signal?.reason);
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+    });
+    const client = createClient(fetchImpl, { profile: neverCutOff });
+
+    expect(await kindOf(() => client.request(get))).toBe(ErrorKind.CANCELED);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -1930,9 +2026,20 @@ describe("createHttpClient", () => {
     expect(await reportsOf(async () => jsonResponse(200, { ok: "yes" }))).toEqual(["sent"]);
   });
 
-  it.each(UNREADABLE_SUCCESSES)("%sは、読めたと知らせない", async (outcome) => {
-    expect(await reportsOf(() => respondWith(outcome))).toEqual(["sent"]);
+  it.each(UNREADABLE_SUCCESSES)("%sは、読めたとも拒否とも知らせない", async (outcome) => {
+    expect(new Set(await reportsOf(() => respondWith(outcome)))).toEqual(new Set(["sent"]));
   });
+
+  it.each(CUT_OFF_SUCCESSES)(
+    "%sの後の再送を読めたら、送信 2 回と完了を知らせる",
+    async (outcome) => {
+      expect(await reportsOf(respondingInOrder(outcome, 200))).toEqual([
+        "sent",
+        "sent",
+        "completed",
+      ]);
+    },
+  );
 
   it("拒否を知らせても、名指しされた項目名は失敗に載る", async () => {
     const client = createClient(async () => jsonResponse(422, { details: ["name"] }));
