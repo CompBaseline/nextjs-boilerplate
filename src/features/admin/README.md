@@ -136,7 +136,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | Confirmation, sending | `Page/Admin/Campaigns/New/{Confirming,ConfirmingMobile,Submitting}` |
 | | Code already used (conflict), rejected fields, other rejection, outcome open (inputs held), conflict on a resend, a resend refused for lack of permission | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | loading | `Features/Admin/Campaigns/New/Skeleton/Default` |
-| Every screen beneath | error | `Features/Admin/ErrorState/{Default,WithDigest}` |
+| Every screen beneath | error | `Features/Admin/ErrorState/{Default,WithRequestId,RetryPending,Stale}` |
 
 **loading and error cannot be reached from a screen's composition.** The loading UI is the `Suspense` fallback
 and the failure display is rendered by the `/admin` error boundary; neither appears in the E2E screen

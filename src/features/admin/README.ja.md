@@ -125,7 +125,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | | 確認、送信中 | `Page/Admin/Campaigns/New/{Confirming,ConfirmingMobile,Submitting}` |
 | | 使用済みのコード（競合）、名指された欄、その他の拒否、結果が定まらない（入力を止める）、再送への競合、再送が権限の不足で拒まれた | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | loading | `Features/Admin/Campaigns/New/Skeleton/Default` |
-| 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithDigest}` |
+| 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithRequestId,RetryPending,Stale}` |
 
 **loading と error は画面の合成からは届きません。**ローディング表示は `Suspense` の fallback、失敗表示は
 `/admin` の error 境界がレンダリングするもので、どちらも取得が成立した後の画面を撮る E2E の画面比較には
