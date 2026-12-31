@@ -1,6 +1,7 @@
 name: VRT Guard
 
-# Re-runs the story comparison on a protected branch after a merge lands.
+# Re-runs the story comparison on a protected branch: after a merge whose tree no pull request is
+# known to have compared (`after-merge.yaml` decides and calls this), and once a day.
 #
 # In normal operation this never reports anything. Pull requests are judged against
 # `refs/pull/N/merge` and the ruleset requires the branch to be up to date, so what
@@ -8,17 +9,23 @@ name: VRT Guard
 # that premise breaks — a story that renders non-deterministically, a merge that
 # bypassed the checks, a non-reproducible Storybook build.
 #
+# The daily run compares even when the inputs are the ones that already compared clean. A picture
+# that changes while its inputs do not is what it is there to find.
+#
 # It deliberately does NOT retake baselines. Auto-accepting here would rewrite the
 # truth for the one situation in which nobody looked at the pixels, which is exactly
 # the situation the comparison exists to surface. A failure opens an issue instead.
 
 on:
-  push:
-    branches:
-      - production
-      - staging
-      - develop
-      - "release/**"
+  workflow_call:
+    secrets:
+      BASELINE_APP_ID:
+        required: false
+      BASELINE_APP_PRIVATE_KEY:
+        required: false
+  schedule:
+    # 18:00 UTC daily (03:00 JST), alongside the other deferred checks.
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # Select the CI environment file (env/.env.ci).
@@ -29,7 +36,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Written out, not `github.workflow` — README.md says why, under concurrency.
+  # The daily run has a group of its own. It looks for what a run after a merge does not, so neither
+  # may cancel the other.
+  group: vrt-guard${{ github.event_name == 'schedule' && '-daily' || '' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -93,6 +103,8 @@ jobs:
       - name: Build Storybook and compare every story
         id: vrt
         continue-on-error: true
+        env:
+          VRT_FORCE: ${{ github.event_name == 'schedule' && '1' || '' }}
         shell: bash
         run: |
           set +e
