@@ -6,6 +6,7 @@ import {
   parsePosition,
   prependMessages,
   pruneApplied,
+  splitAnnounced,
   toConversationDays,
 } from "./conversation";
 import {
@@ -231,5 +232,40 @@ describe("toConversationDays", () => {
 
   it("空の並びからは、区切りを作らない", () => {
     expect(toConversationDays([])).toEqual([]);
+  });
+});
+
+describe("splitAnnounced", () => {
+  const days = toConversationDays([
+    messageAt(1, "2026-09-01T01:00:00.000Z"),
+    messageAt(2, "2026-09-01T02:00:00.000Z"),
+    messageAt(3, "2026-09-02T02:00:00.000Z"),
+  ]);
+
+  it.each([
+    { title: "すべて前からある分", from: 4, settled: [[1, 2], [3]], arrived: [], isSameDay: false },
+    {
+      title: "日の変わり目で分かれる",
+      from: 3,
+      settled: [[1, 2]],
+      arrived: [[3]],
+      isSameDay: false,
+    },
+    {
+      title: "同じ日の途中で分かれる",
+      from: 2,
+      settled: [[1]],
+      arrived: [[2], [3]],
+      isSameDay: true,
+    },
+    { title: "すべて新着", from: 1, settled: [], arrived: [[1, 2], [3]], isSameDay: false },
+  ])("$title", ({ from, settled, arrived, isSameDay }) => {
+    const split = splitAnnounced(days, from);
+    const positions = (part: typeof split.settled) =>
+      part.map(({ messages }) => messages.map(({ sequence }) => sequence));
+
+    expect(positions(split.settled)).toEqual(settled);
+    expect(positions(split.arrived)).toEqual(arrived);
+    expect(split.isSameDay).toBe(isSameDay);
   });
 });
