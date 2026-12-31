@@ -9,6 +9,7 @@ import { useViewerRecheck } from "@/components/personal-content";
 import { useViewerValue } from "@/components/viewer-boundary";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
+import { isViewerRefusal } from "@/model/action-state";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import type { TimeWindow } from "@/model/time-window";
@@ -112,7 +113,7 @@ export function useInfinitePurchases(
 
         const kind = findAppError(cause)?.kind;
 
-        recheckViewer(kind);
+        if (isViewerRefusal(kind)) recheckViewer();
 
         if (kind === ErrorKind.UNAUTHENTICATED) {
           router.refresh();

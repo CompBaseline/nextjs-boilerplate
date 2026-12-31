@@ -5,7 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { Activity, type ReactNode, useEffect, useLayoutEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { ErrorKind, errorKinds } from "@/errors/error-kind";
 import type { PersonalView, ViewedAs, ViewerHearing, ViewerQuestion } from "@/model/viewer";
 
 import {
@@ -366,18 +365,8 @@ describe("usePersonalVisibility", () => {
   });
 });
 
-const VIEWER_KINDS: readonly ErrorKind[] = [
-  ErrorKind.UNAUTHENTICATED,
-  ErrorKind.PERMISSION_DENIED,
-  ErrorKind.VIEWER_CHANGED,
-];
-
 /** いまの人を確かめさせる関数を、外へ渡す。 */
-function RecheckProbe({
-  onRead,
-}: {
-  readonly onRead: (recheck: ReturnType<typeof useViewerRecheck>) => void;
-}) {
+function RecheckProbe({ onRead }: { readonly onRead: (recheck: () => void) => void }) {
   const recheck = useViewerRecheck();
   useLayoutEffect(() => onRead(recheck));
 
@@ -385,11 +374,12 @@ function RecheckProbe({
 }
 
 describe("useViewerRecheck", () => {
-  it.each(VIEWER_KINDS)("%s なら、その区画でいまの人を 1 度だけ訊き、聞き続けない", (kind) => {
-    const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
+  it("呼ぶたびに、その区画でいまの人を 1 度だけ訊き、聞き続けない", () => {
+    const onRead = vi.fn<(recheck: () => void) => void>();
     const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
+    expect(watcher.hear).not.toHaveBeenCalled();
 
-    onRead.mock.lastCall?.[0](kind);
+    onRead.mock.lastCall?.[0]();
 
     expect(watcher.hear).toHaveBeenCalledOnce();
     const [id, hearing] = watcher.hear.mock.calls[0] ?? [];
@@ -400,20 +390,8 @@ describe("useViewerRecheck", () => {
     expect(() => hearing?.onDropped(1)).not.toThrow();
   });
 
-  it.each([undefined, ...errorKinds.filter((kind) => !VIEWER_KINDS.includes(kind))])(
-    "ログインと関わりのない失敗（%s）では訊かない",
-    (kind) => {
-      const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
-      const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
-
-      onRead.mock.lastCall?.[0](kind);
-
-      expect(watcher.hear).not.toHaveBeenCalled();
-    },
-  );
-
   it("見え方が替わっても、返す関数は替わらない", () => {
-    const onRead = vi.fn<(recheck: ReturnType<typeof useViewerRecheck>) => void>();
+    const onRead = vi.fn<(recheck: () => void) => void>();
     const { turn } = show({ content: <RecheckProbe onRead={onRead} /> });
     turn(HIDDEN);
 
@@ -423,7 +401,7 @@ describe("useViewerRecheck", () => {
   it("区画の外では、訊いても何も起きない", () => {
     const { result } = renderHook(useViewerRecheck);
 
-    expect(() => result.current(ErrorKind.VIEWER_CHANGED)).not.toThrow();
+    expect(() => result.current()).not.toThrow();
   });
 });
 

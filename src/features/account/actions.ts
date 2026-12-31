@@ -20,6 +20,7 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import {
   actionStateFromError,
+  carryViewerRefusal,
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
@@ -187,10 +188,10 @@ async function handleRegistrationFailure(
       unstable_rethrow(cause);
 
       if (isUnauthenticated(cause)) redirect(loginPath(returnUrl));
-      return failedActionState({
-        formError: reportLookupFailure(cause),
-        kind: ErrorKind.UNAVAILABLE,
-      });
+      return carryViewerRefusal(
+        actionStateFromError(cause),
+        failedActionState({ formError: reportLookupFailure(cause), kind: ErrorKind.UNAVAILABLE }),
+      );
     }
     if (registered) redirect(ONBOARDING_PATH);
     if (kind === ErrorKind.CONFLICT) {
@@ -234,7 +235,10 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
     unstable_rethrow(error);
 
     if (isUnauthenticated(error)) redirect(loginPath(readRegistrationReturnUrl(formData)));
-    return failedActionState({ formError: reportLookupFailure(error) });
+    return carryViewerRefusal(
+      actionStateFromError(error),
+      failedActionState({ formError: reportLookupFailure(error) }),
+    );
   }
   if (status !== "eligible") redirect(ONBOARDING_PATH);
   if (held.kind === "expired") return { status: "expired" };

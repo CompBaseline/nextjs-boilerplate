@@ -9,6 +9,8 @@ import {
   actionStateFromError,
   failedActionState,
   idleActionState,
+  isRefusedForViewer,
+  isViewerRefusal,
 } from "@/model/action-state";
 import type { HeldDelivery, HeldReply } from "@/model/held-submission/held-form";
 import {
@@ -108,8 +110,8 @@ export type HeldDeskOptions<T, TField extends string> = {
    * @defaultValue false
    */
   readonly keepsCompleted?: boolean;
-  /** 封、開ける頼み、送信のどれかが失敗した分類を受け取り、ログインの理由なら、いまの人を確かめさせる。 */
-  readonly recheckViewer: (kind: ErrorKind | undefined) => void;
+  /** 封、開ける頼み、送信のどれかが、誰がログインしているかを理由に断られるたびに 1 度呼ぶ。 */
+  readonly recheckViewer: () => void;
   readonly onChange: (view: HeldView<T, TField>) => void;
 };
 
@@ -540,7 +542,7 @@ export function createHeldDesk<T, TField extends string>({
 
       return [{ type: "sealed", revision, seal: answer.value.seal }];
     } catch (error) {
-      recheckViewer(findAppError(error)?.kind);
+      if (isViewerRefusal(findAppError(error)?.kind)) recheckViewer();
 
       return [
         { type: "seal-failed", revision },
@@ -564,7 +566,7 @@ export function createHeldDesk<T, TField extends string>({
         answer = await ports.open({ ...subject, heldKey, value }, signalFor(OPEN_TIMEOUT_MS));
       }
     } catch (error) {
-      recheckViewer(findAppError(error)?.kind);
+      if (isViewerRefusal(findAppError(error)?.kind)) recheckViewer();
       answer = { kind: "withheld" };
     }
 
@@ -662,7 +664,7 @@ export function createHeldDesk<T, TField extends string>({
         if (shownSeal === seal) onCompleted?.();
         return;
       default:
-        recheckViewer(reply.status === "error" ? reply.kind : undefined);
+        if (isRefusedForViewer(reply)) recheckViewer();
 
         return answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
     }

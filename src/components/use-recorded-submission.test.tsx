@@ -10,6 +10,7 @@ import {
   failedActionState,
   idleActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type {
@@ -1087,6 +1088,12 @@ describe("useRecordedSubmission", () => {
       by: "新しい送信",
       title: "ログインの理由なら、いまの人を 1 度ずつ訊く",
       state: LAPSED,
+      times: 1,
+    },
+    {
+      by: "新しい送信",
+      title: "外してあっても、ログインの理由の印があれば、いまの人を 1 度ずつ訊く",
+      state: withoutFailureKind(LAPSED),
       times: 1,
     },
     { by: "新しい送信", title: "ほかの理由なら、訊かない", state: REFUSED, times: 0 },

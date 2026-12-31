@@ -425,6 +425,7 @@ describe("registerAction", () => {
       kind: ErrorKind.UNAVAILABLE,
       cause: createAppError(ErrorKind.PERMISSION_DENIED),
       formError: "この操作を実行する権限がありません。",
+      viewerRefused: true,
     },
     {
       name: "結果の分からない失敗の後に照会が分類の無い失敗になったら",
@@ -434,7 +435,7 @@ describe("registerAction", () => {
     },
   ])(
     "$name、照会の失敗の文言を、結果の分からない失敗として伝える",
-    async ({ kind, cause, formError }) => {
+    async ({ kind, cause, formError, viewerRefused }) => {
       registerUser.mockImplementation(attempting(createAppError(kind), "sent", "refused"));
       findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(cause);
 
@@ -442,12 +443,24 @@ describe("registerAction", () => {
         status: "error",
         kind: ErrorKind.UNAVAILABLE,
         formError,
+        viewerRefused,
       });
       expect(redirect).not.toHaveBeenCalled();
       expect(registerUser).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledOnce();
     },
   );
+
+  it("登録を送る前の照会が権限の不足で断られたら、分類は付けずに、ログインの理由で断られた印を返す", async () => {
+    findRegistrationForAttempt.mockRejectedValue(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
 
   it.each([
     {

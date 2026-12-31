@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState, withoutFailureKind } from "@/model/action-state";
 import type { HeldReply } from "@/model/held-submission/held-form";
 import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
 
@@ -62,7 +62,7 @@ function openTab() {
     return Promise.resolve({ key: heldKey, value });
   });
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
-  const recheckViewer = vi.fn<(kind: ErrorKind | undefined) => void>();
+  const recheckViewer = vi.fn<() => void>();
   const ports: HeldPorts = {
     readPair: () => tab.pair,
     readItem: (key) => {
@@ -352,51 +352,46 @@ describe("createHeldDesk", () => {
 
     expect(deliver).not.toHaveBeenCalled();
     expect(view().state).toMatchObject({ status: "error", kind: ErrorKind.VIEWER_CHANGED });
-    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.VIEWER_CHANGED);
+    expect(unit.recheckViewer).toHaveBeenCalledOnce();
   });
 
-  it("封を断られたら、その分類を 1 度だけ伝える", async () => {
-    const unit = openTab();
-    unit.seal.mockRejectedValueOnce(createAppError(ErrorKind.PERMISSION_DENIED));
+  it.each([
+    { title: "権限の不足なら、1 度だけ確かめさせる", kind: ErrorKind.PERMISSION_DENIED, times: 1 },
+    { title: "通信の失敗なら、確かめさせない", kind: ErrorKind.UNAVAILABLE, times: 0 },
+  ])("封も開ける頼みも、断られた理由が$title", async ({ kind, times }) => {
+    const sealing = openTab();
+    sealing.seal.mockRejectedValueOnce(createAppError(kind));
+    await sealing.show().desk.send(CONTENT, 0, replying(SUCCESS));
 
-    await unit.show().desk.send(CONTENT, 0, replying(SUCCESS));
+    const opening = openTab();
+    opening.putEarlier();
+    opening.open.mockRejectedValueOnce(createAppError(kind));
+    await opening.show().desk.appear();
 
-    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.PERMISSION_DENIED);
+    expect(sealing.recheckViewer).toHaveBeenCalledTimes(times);
+    expect(opening.recheckViewer).toHaveBeenCalledTimes(times);
+    expect(opening.stored()).not.toBeNull();
   });
 
-  it("開ける頼みを断られたら、その分類を 1 度だけ伝え、控えを残す", async () => {
-    const unit = openTab();
-    unit.putEarlier();
-    unit.open.mockRejectedValueOnce(createAppError(ErrorKind.VIEWER_CHANGED));
-
-    await unit.show().desk.appear();
-
-    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(ErrorKind.VIEWER_CHANGED);
-    expect(unit.stored()).not.toBeNull();
-  });
-
-  it.each<{ title: string; reply: Reply; kind: ErrorKind | undefined }>([
+  it.each<{ title: string; reply: Reply; times: number }>([
     {
-      title: "分類のある失敗",
+      title: "ログインの理由で断られていれば、1 度だけ確かめさせる",
       reply: failedActionState({ kind: ErrorKind.VIEWER_CHANGED }),
-      kind: ErrorKind.VIEWER_CHANGED,
+      times: 1,
     },
-    { title: "分類の無い失敗", reply: UNCLASSIFIED, kind: undefined },
-    { title: "結果にならない返事", reply: idleActionState(), kind: undefined },
-  ])("送信の返事が$titleなら、分類をそのまま 1 度だけ伝える", async ({ reply, kind }) => {
+    {
+      title: "分類を外してあっても、ログインの理由の印があれば、1 度だけ確かめさせる",
+      reply: withoutFailureKind(failedActionState({ kind: ErrorKind.PERMISSION_DENIED })),
+      times: 1,
+    },
+    { title: "ほかの失敗なら、確かめさせない", reply: UNCLASSIFIED, times: 0 },
+    { title: "成立なら、確かめさせない", reply: SUCCESS, times: 0 },
+  ])("送信の返事が、$title", async ({ reply, times }) => {
     const unit = openTab();
 
     await unit.show().desk.send(CONTENT, 0, replying(reply));
 
-    expect(unit.recheckViewer).toHaveBeenCalledExactlyOnceWith(kind);
-  });
-
-  it("成立した送信では、失敗を伝えない", async () => {
-    const unit = openTab();
-
-    await unit.show().desk.send(CONTENT, 0, replying(SUCCESS));
-
-    expect(unit.recheckViewer).not.toHaveBeenCalled();
+    expect(unit.recheckViewer).toHaveBeenCalledTimes(times);
   });
 
   it("初めての送信の控えを置けなければ送らず、欄は変えない。確かめ直すと送れる", async () => {
