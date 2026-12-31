@@ -39,6 +39,7 @@ const meta = {
     values: { couponDiscountRate: "", couponValidityDays: "" },
     onValuesChange: () => undefined,
     messages: {},
+    locked: false,
   },
 } satisfies Meta<typeof DiscontinueConditionsFields>;
 
@@ -62,6 +63,7 @@ export const Filled: Story = {
 export const Locked: Story = {
   args: {
     values: { couponDiscountRate: "12.5", couponValidityDays: "30" },
+    locked: true,
     lockedReason:
       "前回の廃番の結果が分かるまで、条件は書き換えられません。同じ条件でもう一度廃番にしてください。",
   },

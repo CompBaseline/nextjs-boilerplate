@@ -78,8 +78,7 @@ export function CampaignSuspendDialog({
               {target?.code} の配布を停止しますか？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              停止は取り消せない操作です。以後このコードではクーポンを受け取れなくなります。
-              すでに配ったクーポンは無効にならないため、受け取った人はそのまま使えます。
+              停止は取り消せない操作です。以後このコードではクーポンを受け取れなくなります。すでに配ったクーポンは無効にならないため、受け取った人はそのまま使えます。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

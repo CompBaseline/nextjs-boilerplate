@@ -1,7 +1,6 @@
 "use client";
 
-import { type RefObject, useCallback, useRef } from "react";
-import { useFormStatus } from "react-dom";
+import type { RefObject } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   AlertDialog,
@@ -14,6 +13,7 @@ import {
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
+import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
 import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { submissionFailureTitle } from "@/model/submission-title";
@@ -21,11 +21,14 @@ import { BULK_ISSUE_CONFIRMED_VALUE, BULK_ISSUE_FORM_NAMES } from "../../form-st
 import type { BulkIssueConfirmation } from "../../issue-summary";
 import { BULK_ISSUE_WORDS } from "../../submission-words";
 
+/** `BulkIssueConfirmDialog` の props。 */
 export type BulkIssueConfirmDialogProps = {
   /** 確認を表示するか。 */
   readonly open: boolean;
   /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
   readonly pending: boolean;
+  /** 送信を始めさせないか。前の発行の返事を待つ間に真にする。 */
+  readonly disabled: boolean;
   /** 確認が閉じたときの操作。画面を離れて閉じたなら、引数が真になる。 */
   readonly onDismiss: (isForced?: boolean) => void;
   /** 確認済みの内容を送る操作。 */
@@ -42,12 +45,10 @@ export type BulkIssueConfirmDialogProps = {
   readonly openerRef: RefObject<HTMLButtonElement | null>;
 };
 
-/** 送信中は操作名を切り替えて二重送信を止める。 */
-function BulkIssueSubmit() {
-  const { pending } = useFormStatus();
-
+/** 確認の中で、一括発行を送るボタン。 */
+function BulkIssueSubmit({ disabled, pending }: { disabled: boolean; pending: boolean }) {
   return (
-    <Button pending={pending} pendingLabel="発行しています…" type="submit">
+    <Button disabled={disabled} pending={pending} pendingLabel="発行しています…" type="submit">
       全員へ発行する
     </Button>
   );
@@ -56,6 +57,7 @@ function BulkIssueSubmit() {
 /** 取り消せない一括発行の条件と影響を送信前に確認する。 */
 export function BulkIssueConfirmDialog({
   confirmation,
+  disabled,
   failures,
   formAction,
   idempotencyKey,
@@ -65,56 +67,17 @@ export function BulkIssueConfirmDialog({
   outcomeOpen,
   pending,
 }: BulkIssueConfirmDialogProps) {
-  const failureRef = useRef<HTMLDivElement>(null);
-  const returnRef = useRef<Element | null>(null);
-
-  /**
-   * 確認が閉じられたことを伝える。応答待ちの間は、画面を離れたときだけ伝える。
-   *
-   * @param nextOpen - 次に開いているか
-   * @param isForced - 画面を離れたので、断れないか
-   */
-  const changeOpen = useCallback(
-    (nextOpen: boolean, isForced = false) => {
-      if (!nextOpen && (isForced || !pending)) onDismiss(isForced);
-    },
-    [onDismiss, pending],
-  );
-
-  /**
-   * 失敗を伝えるために開いたときは、focus を失敗の知らせへ移す。
-   *
-   * @param event - 開いたときの focus の移動
-   */
-  const focusFailure = useCallback((event: Event) => {
-    returnRef.current = document.activeElement;
-    if (failureRef.current === null) return;
-
-    event.preventDefault();
-    failureRef.current.focus();
-  }, []);
-
-  /**
-   * 開いたときに focus があった要素へ戻せなければ、確認を開く操作へ移す。
-   *
-   * @param event - 閉じたときの focus の移動
-   */
-  const returnFocus = useCallback(
-    (event: Event) => {
-      const isReturnable = returnRef.current !== document.body && returnRef.current?.isConnected;
-      if (isReturnable) return;
-
-      event.preventDefault();
-      openerRef.current?.focus();
-    },
-    [openerRef],
-  );
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
 
   return (
-    <AlertDialog onOpenChange={changeOpen} open={open}>
-      <AlertDialogContent onCloseAutoFocus={returnFocus} onOpenAutoFocus={focusFailure}>
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />
@@ -142,7 +105,7 @@ export function BulkIssueConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <div ref={failureRef} tabIndex={-1}>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
               <Alert variant="destructive">
                 <AlertTitle>
                   {submissionFailureTitle(outcomeOpen, "一括発行できませんでした")}
@@ -155,13 +118,19 @@ export function BulkIssueConfirmDialog({
               </Alert>
             </div>
           )}
-          <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />
+          <div
+            className={isOutdated ? "outline-hidden" : "contents"}
+            ref={isOutdated ? failureRef : undefined}
+            tabIndex={-1}
+          >
+            <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />
+          </div>
           {isOutdated ? null : (
             <AlertDialogFooter>
               <AlertDialogCancel disabled={pending} type="button">
                 やめる
               </AlertDialogCancel>
-              <BulkIssueSubmit />
+              <BulkIssueSubmit disabled={disabled} pending={pending} />
             </AlertDialogFooter>
           )}
         </form>

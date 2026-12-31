@@ -14,8 +14,7 @@ export const TermsView = withScreenSpan("features/site-info/terms/view", () => {
         <AlertTitle>閲覧した時点で同意したものとみなします</AlertTitle>
         <AlertDescription>
           <p>
-            このサイトを閲覧した場合、以下の内容に同意したものとみなします。同意できない場合は
-            利用しないでください。
+            このサイトを閲覧した場合、以下の内容に同意したものとみなします。同意できない場合は利用しないでください。
           </p>
         </AlertDescription>
       </Alert>
@@ -23,11 +22,10 @@ export const TermsView = withScreenSpan("features/site-info/terms/view", () => {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-emphasis">セキュリティについて</h2>
         <p>
-          このサイトの構成は、将来的に一連の boilerplate のサンプルとして公開する予定です。WAF の
-          設置を含め、一般的なセキュリティ対策のベストプラクティスには則りますが、
+          このサイトの構成は、将来的に一連の boilerplate のサンプルとして公開する予定です。WAF
+          の設置を含め、一般的なセキュリティ対策のベストプラクティスには則りますが、
           <strong>
-            設定値を含めて内容がすべて公開され特別なカスタマイズは行わないため、相対的に攻撃の
-            難易度は企業のサイトより低くなります。
+            設定値を含めて内容がすべて公開され特別なカスタマイズは行わないため、相対的に攻撃の難易度は企業のサイトより低くなります。
           </strong>
         </p>
         <p>
@@ -59,8 +57,7 @@ export const TermsView = withScreenSpan("features/site-info/terms/view", () => {
           <strong>
             予告なくメンテナンス・停止・仕様変更・データの全件削除を行うことがあります。
           </strong>
-          お知らせ画面などでの事前・事後の通知は行いません。保存した内容が残り続けることも、
-          同じ画面が明日も存在することも保証しません。
+          お知らせ画面などでの事前・事後の通知は行いません。保存した内容が残り続けることも、同じ画面が明日も存在することも保証しません。
         </p>
         <p>
           購入・決済は成立しません。注文しても商品は届かず、請求も発生しません。何が動かないかは
@@ -74,9 +71,8 @@ export const TermsView = withScreenSpan("features/site-info/terms/view", () => {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-emphasis">やめてほしいこと</h2>
         <p>
-          脆弱性の探索・過負荷をかける操作・自動化した大量の要求・他の利用者が入力した内容の
-          収集は行わないでください。動作を確かめたい場合は、公開されているサイトではなく、
-          自分の手元へ clone して動かしてください。
+          脆弱性の探索・過負荷をかける操作・自動化した大量の要求・他の利用者が入力した内容の収集は行わないでください。動作を確かめたい場合は、公開されているサイトではなく、自分の手元へ
+          clone して動かしてください。
         </p>
       </section>
 
@@ -88,8 +84,7 @@ export const TermsView = withScreenSpan("features/site-info/terms/view", () => {
           動作の正確性・完全性・特定の目的への適合性についても保証しません。
         </p>
         <p>
-          コードを自分の用途へ持ち込む場合は、そのまま本番で使えるものとしてではなく、判断の
-          出発点として扱ってください。
+          コードを自分の用途へ持ち込む場合は、そのまま本番で使えるものとしてではなく、判断の出発点として扱ってください。
         </p>
       </section>
     </div>

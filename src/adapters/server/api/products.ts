@@ -480,6 +480,7 @@ export async function discontinueProduct(
     } satisfies ProductDiscontinuePostRequest,
     idempotent: true,
     onAttempt,
+    keepsOpenOutcome: true,
     schema: PostProductsDiscontinueResponse,
   });
 

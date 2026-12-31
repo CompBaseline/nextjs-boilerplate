@@ -58,13 +58,17 @@ impossible to read which shipment a result belongs to.
 | Some went through | 「N 件を発送しました。M 件はいまの状況では発送できませんでした。」 (shipped N; M could not be shipped in the current situation) |
 | None went through | The reason for rejection (that it cannot be shipped in the current situation) |
 | The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
+| The result of some is not known | The counts that went through and did not, followed by 「K 件は結果を確認できませんでした。一覧で確かめてください。」 (the result of K orders could not be confirmed; check the list) |
+| Everything was sent, none is known to have gone through, and the result of some is not known | The heading 「結果を確認できませんでした」 (the result could not be confirmed), with the number that could not go through and the number whose result could not be confirmed |
+| Stopped midway (after one or more went through) | The heading 「途中で止まりました」 (stopped midway), with the breakdown of counts and the reason for stopping |
 
 **Show both the number that went through and the number that did not.** The contract's shipping is per order, so a grouped shipment
 can go through partway. Folding it into a single success or failure would hide what went through.
 
 **Shipments that went through disappear from the list** ([`page.function.md`](page.function.md)). A shipment where everything went
 through disappears along with its result text, but the shipment's disappearance itself shows it went through. A shipment where only
-some went through remains, and the breakdown of counts appears there.
+some went through remains, and the breakdown of counts appears there. If the orders that did not go through have also left the list,
+the whole shipment disappears, and the breakdown does not remain.
 
 ## How Shipped Orders Look
 

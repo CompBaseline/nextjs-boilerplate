@@ -272,10 +272,14 @@ export async function updateMyProfile(
  * 利用者から見た結果は変わりません。IdP に session が残ったことは運用が拾えるよう記録します。
  *
  * @param viewer - 画面を開いた人
+ * @param onAttempt - 退会の試行ごとに、分かったことを受け取る関数
  * @returns 退会後に利用者を送り出す先。IdP が口を持たないとき、その origin を設定で許していないとき、
  * 引けなかったとき null
  */
-export async function withdrawMe(viewer: ScreenViewer): Promise<string | null> {
+export async function withdrawMe(
+  viewer: ScreenViewer,
+  onAttempt: AttemptObserver,
+): Promise<string | null> {
   const generation = (await browserAttemptContext())?.generation;
   await assertViewer(viewer);
   const { id } = await getMyUser();
@@ -284,6 +288,7 @@ export async function withdrawMe(viewer: ScreenViewer): Promise<string | null> {
     path: `/v1/users/${id}`,
     method: "DELETE",
     viewer,
+    onAttempt,
     schema: DeleteUsersDetailResponse,
   });
 

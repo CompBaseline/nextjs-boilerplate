@@ -15,6 +15,7 @@ Opens auxiliary content views or ordinary edit operations as a modal covering th
 | `DialogHeader` | The area that groups the title and description. |
 | `DialogTitle` | The title that becomes the dialog's accessible name. |
 | `DialogDescription` | The body text explaining the dialog's purpose or effect. |
+| `DialogBody` | The area that scrolls when the screen is too short, while the title, the close action and the footer stay in place. |
 | `DialogFooter` | The area that lays out actions. It handles only placement and holds no actions itself. |
 | `DialogOverlay` | The overlay covering the background. `DialogContent` renders it internally. |
 | `DialogPortal` | The Portal it renders into. `DialogContent` uses it internally. |
@@ -31,6 +32,8 @@ While open it holds one history entry, and **the back action closes only itself*
 
 It is a client island that needs hydration for the focus trap, Escape, opening / closing and making the background inert. It owns no display text, fetching, saving, business decisions, or the choice of whether to put the open state in the URL. When the content itself needs no client runtime, pass elements assembled in a Server Component as `children`.
 
+The dialog never grows past the screen. Put content that can be tall in `DialogBody`, so that only it scrolls. When too little height is left for it, or when `DialogBody` is not used, the whole dialog scrolls. `DialogBody` is not a tab stop by default, because moving through its fields scrolls it. When it also holds text that takes no focus, pass `tabIndex={0}`. Always name it with `aria-label`.
+
 `DialogFooter` handles only placement and does not render a close action itself. The caller places the close action by composing `DialogClose` with a `Button`. The footer-side `showCloseButton` in the shadcn generated output is not adopted, because it duplicates the close action of `DialogContent` and brings text into the component.
 
 `DialogContent` always has a `DialogTitle` as a child for its accessible name. Add a `DialogDescription` when a description is needed, and specify `aria-describedby={undefined}` explicitly when it is not. Without either, Radix warns.
@@ -43,4 +46,4 @@ The vendor is currently Radix, but the public API contains no vendor name. Icons
 
 ## Storybook and Tests
 
-Storybook checks the default opening / closing, the title, description and footer in the open state, placing form components in the content, having no description, and not placing the top-right close action. The tests check that the content is not rendered until opened, the association of title and description, that the semantics are `dialog` rather than `alertdialog`, that the surface is opaque, that it can be closed from both the top right and the footer, toggling `showCloseButton`, closing with Escape, explicit `DialogPortal` / `DialogOverlay`, where focus returns on close (the trigger, the element focused at opening when there is no trigger, and its focusable ancestor when that element is gone), and the automated a11y check.
+Storybook checks the default opening / closing, the title, description and footer in the open state, placing form components in the content, having no description, not placing the top-right close action, and a short screen with the content scrolled to its end. The tests check that the content is not rendered until opened, the association of title and description, that the semantics are `dialog` rather than `alertdialog`, that the surface is opaque, that it can be closed from both the top right and the footer, toggling `showCloseButton`, closing with Escape, explicit `DialogPortal` / `DialogOverlay`, where focus returns on close (the trigger, the element focused at opening when there is no trigger, and its focusable ancestor when that element is gone), and the automated a11y check.

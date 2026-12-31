@@ -31,8 +31,8 @@ function Body() {
     <ContentContainer className="space-y-4 py-8">
       <h1 className="text-2xl font-semibold">管理画面の本文</h1>
       <p>
-        器は幅を絞りません。読み幅と左右余白は `ContentContainer` が持ちます。脇の一覧は上端から
-        始まり、その先頭の行が header と同じ高さで並びます。
+        器は幅を絞りません。読み幅と左右余白は `ContentContainer`
+        が持ちます。脇の一覧は上端から始まり、その先頭の行が header と同じ高さで並びます。
       </p>
     </ContentContainer>
   );

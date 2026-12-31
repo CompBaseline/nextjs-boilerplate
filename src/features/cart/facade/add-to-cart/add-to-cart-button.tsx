@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback } from "react";
+import { useActionState, useCallback, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
@@ -13,12 +13,15 @@ import { hasOpenSubmission } from "@/model/open-submission";
 import { submissionFailureTitle } from "@/model/submission-title";
 import { useCartStore } from "@/stores/cart-store";
 import { addToCartAction } from "./add-to-cart";
+import { useAddToCartFailures } from "./add-to-cart-failures";
 import type { AddToCartState } from "./form-state";
 
 /** `AddToCartButton` の props。 */
 export type AddToCartButtonProps = {
   /** カートへ入れる商品。 */
   productId: string;
+  /** 商品名。一覧が替わった後に届いた失敗を、どの商品のものか分かるように出す。 */
+  productName: string;
   /** 在庫数。0 なら押せない。 */
   stockQuantity: number;
   /**
@@ -75,7 +78,8 @@ function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "det
  * 変わらない操作が画面に残ります。
  *
  * 送信を受け付けた時点でカートを開きます。結果を待って開くと、往復のあいだ何も起きていないように
- * 見えます。失敗した場合はボタンの下に理由が出ます。
+ * 見えます。失敗した場合はボタンの下に理由が出ます。届く前に一覧が替わってボタンが消えていれば、
+ * 一覧の側（`AddToCartFailures`）が出します。
  *
  * 詳細と一覧の両方から使うため、置き場所は呼び出し元が決めます。
  *
@@ -83,14 +87,29 @@ function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "det
  */
 export function AddToCartButton({
   productId,
+  productName,
   stockQuantity,
   placement = "detail",
 }: AddToCartButtonProps) {
+  const viewer = useViewerValue();
+  const failures = useAddToCartFailures();
+  const [row] = useState(() => Symbol(productId));
   const [state, dispatch, pending] = useActionState<AddToCartState, FormData>(
-    addToCartAction,
+    async (previous, formData) => {
+      const result = await addToCartAction(previous, formData);
+
+      failures?.report({
+        result,
+        productId,
+        productName,
+        isOutcomeOpen: hasOpenSubmission(result, viewer, productId),
+        row,
+      });
+
+      return result;
+    },
     idleActionState(),
   );
-  const viewer = useViewerValue();
   const setOpen = useCartStore((store) => store.setOpen);
   const openAndSend = useCallback(
     (formData: FormData) => {
@@ -100,6 +119,12 @@ export function AddToCartButton({
     [dispatch, setOpen],
   );
   const formAction = useSingleSubmission(openAndSend, pending);
+
+  useEffect(() => failures?.attach(row), [failures, row]);
+
+  useEffect(() => {
+    if (state.status === "error") failures?.acknowledge(state);
+  }, [failures, state]);
 
   return (
     <form action={formAction} className={placement === "list" ? undefined : "w-full lg:w-auto"}>

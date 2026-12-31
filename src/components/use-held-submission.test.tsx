@@ -96,7 +96,7 @@ function openTab() {
     wrapper,
     sweptListeners,
     putEarlier: () => items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`))),
-    show: () =>
+    show: ({ keepsCompleted = false } = {}) =>
       renderHook(
         () =>
           useHeldSubmission<void>({
@@ -104,6 +104,7 @@ function openTab() {
             target: tab.target,
             seat: { person, heldKey },
             conflict: "in-progress",
+            keepsCompleted,
             deliver,
           }),
         { wrapper },
@@ -412,6 +413,23 @@ describe("useHeldSubmission", () => {
 
     await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("成立した後も残した中身は、ページが隠れるとその場で捨て、隠れていることを伝える", async () => {
+    const { result } = openTab().show({ keepsCompleted: true });
+    await press(() => result.current.send(CONTENT));
+    expect(result.current.state).toEqual(SUCCESS);
+    expect(result.current.fill).toBeNull();
+    expect(result.current.isAway).toBe(false);
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(result.current.fill).toEqual({ content: null });
+    expect(result.current.isAway).toBe(true);
+
+    await act(async () => window.dispatchEvent(new Event("pageshow")));
+
+    expect(result.current.isAway).toBe(false);
   });
 
   it("画面が無くなったら、ページの出入りにも掃除の知らせにも応じない", async () => {

@@ -2,7 +2,6 @@ import { getManagedUserPage } from "@/adapters/server/api/users";
 import { toPageCount } from "@/model/pagination";
 import { toPageLinks } from "../../page-window";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
-import type { WithdrawUserAction } from "./form-state";
 import { type AdminUserListLocation, toActiveParam, toUserListHref } from "./query";
 import { toAdminUserRows } from "./row";
 import { WithdrawableUserList } from "./ui/withdrawable-list/withdrawable-list";
@@ -13,8 +12,6 @@ export type AdminUserResultsProps = {
   location: AdminUserListLocation;
   /** 1 ページに並べる件数。 */
   perPage: number;
-  /** 退会の送信先。 */
-  withdrawAction: WithdrawUserAction;
 };
 
 /**
@@ -23,13 +20,9 @@ export type AdminUserResultsProps = {
  * @remarks
  * 取り直す範囲の区切りは [`AdminUserListPageContent`](./page-content.tsx) が持ちます。
  *
- * @param props - いま見ている場所・1 ページの件数・退会の送信先
+ * @param props - いま見ている場所・1 ページの件数
  */
-export async function AdminUserResults({
-  location,
-  perPage,
-  withdrawAction,
-}: AdminUserResultsProps) {
+export async function AdminUserResults({ location, perPage }: AdminUserResultsProps) {
   const active = toActiveParam(location.scope);
   const page = await getManagedUserPage({
     page: location.page,
@@ -48,7 +41,6 @@ export async function AdminUserResults({
           )}
         />
       }
-      withdrawAction={withdrawAction}
     />
   );
 }

@@ -21,6 +21,7 @@ import {
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -264,15 +265,17 @@ export function SavedViews({
 
       <Dialog onOpenChange={closeDialog} open={isNameDialogOpen}>
         <DialogContent>
-          <form onSubmit={submitName}>
+          <form className="flex min-h-0 flex-col" onSubmit={submitName}>
             <DialogHeader>
               <DialogTitle>{nameDialogTitle}</DialogTitle>
               <DialogDescription>{nameDialogDescription}</DialogDescription>
             </DialogHeader>
-            <Field className="py-4">
-              <FieldLabel htmlFor={nameInputId}>名前</FieldLabel>
-              <Input id={nameInputId} onChange={changeDraftName} required value={draftName} />
-            </Field>
+            <DialogBody aria-label="保存する内容">
+              <Field className="py-4">
+                <FieldLabel htmlFor={nameInputId}>名前</FieldLabel>
+                <Input id={nameInputId} onChange={changeDraftName} required value={draftName} />
+              </Field>
+            </DialogBody>
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant={BUTTON_VARIANT.OUTLINE}>

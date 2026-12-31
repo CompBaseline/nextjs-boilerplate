@@ -68,16 +68,22 @@ only one per re-press. Other failures recur the same way on the next order, so c
 **When everything has been sent to the end, it is a failure only if none went through.** Returning a partially successful
 submission as a failure would make the shipments that went through look as if they never happened.
 
-**When cut off midway, only the reason for cutting off is returned as the failure.** The number that went through is not reported.
-Orders that went through show by disappearing from the refetched list (below).
+**The counts are split into four: shipped, could not go through, result not known, and not sent.** An order whose result is not
+known may have been shipped. Counting it among the orders that could not go through would read as if it had not been shipped.
+
+**When cut off midway, the failure carries the reason for cutting off together with the number of orders for each result.** The
+reason alone would read as if the shipments that went through never happened.
 
 ### Refetch if even one went through
 
 A shipped order is no longer awaiting dispatch. Leaving it would keep listing an action that is certain to conflict when pressed.
-What remains in the refetched list is exactly "the orders not yet shipped".
+What remains in the refetched list is the orders not yet shipped when the list was read. An order whose result is not known may still
+become shipped after that.
 
 **Refetch also when cut off midway.** Reporting why it was cut off and reflecting the shipments that succeeded up to then in the list
 are separate matters; dropping the latter keeps shipped orders listed as unshipped.
+
+**Refetch also when the result of an order is not known.** If it was shipped, it disappears from the refetched list.
 
 ## Delivery Confirmation
 

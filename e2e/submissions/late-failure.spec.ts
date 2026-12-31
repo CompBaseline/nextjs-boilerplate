@@ -2,9 +2,13 @@ import type { Page } from "@playwright/test";
 
 import {
   BULK_ISSUE_SCREEN,
+  CAMPAIGN_NEW_PATH,
+  defineCampaign,
   expect,
   type HeldSubmission,
+  holdNextAction,
   holdSubmission,
+  ISSUE_SCREEN,
   test,
   visibleButton,
   visibleText,
@@ -173,4 +177,108 @@ test.describe("送信中に画面を離れた後に届いた失敗", () => {
     await expect(visibleText(page, /^前の一括発行の結果を確認できていません。$/)).toBeVisible();
     await expect(confirmation(page)).toHaveCount(0);
   });
+});
+
+test("個別の発行: 送信中に離れた後に届いた失敗も、戻ると確認の中に見える", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs(ISSUE_SCREEN.role);
+  await backend.plan({ refuse: 503 });
+  await page.goto("/admin/campaigns");
+  await page.waitForFunction(() => window.history.state?.["__NA"] === true);
+  await page.evaluate((path) => Reflect.get(window, "next").router.push(path), ISSUE_SCREEN.path);
+  await expect(page).toHaveURL(ISSUE_SCREEN.path);
+
+  const held = await holdSubmission(page, ISSUE_SCREEN);
+  await ISSUE_SCREEN.submit(page);
+  await held.reserve.arrived;
+  await held.reserve.release();
+  await held.send.arrived;
+  await travel(page, -2, "/admin/campaigns");
+  await settleAway(page, held);
+  await travel(page, 1, ISSUE_SCREEN.path);
+
+  await expect(failure(page)).toBeVisible();
+});
+
+/**
+ * キャンペーンを定義し、応答を止めたまま一覧へ戻ってから、応答を返す。
+ *
+ * @param page - ページ
+ */
+async function defineAndLeave(page: Page): Promise<void> {
+  await page.goto("/admin/campaigns");
+  await page.getByRole("link", { name: "キャンペーンを作成" }).click();
+  await expect(page).toHaveURL(CAMPAIGN_NEW_PATH);
+
+  const send = await holdNextAction(page);
+  await defineCampaign(page, "autumn-2030");
+  await send.arrived;
+  await travel(page, -2, "/admin/campaigns");
+  await send.release();
+  await expect(page.getByRole("heading", { level: 1, name: "キャンペーン一覧" })).toBeVisible();
+  await expect(confirmation(page)).toHaveCount(0);
+}
+
+test("キャンペーンの定義: 送信中に離れた後に届いた失敗も、戻ると確認の中に見え、同じキーで送り直せる", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await backend.plan({ refuse: 503 });
+  await defineAndLeave(page);
+  const before = await backend.report();
+  expect(before.sent.length).toBeGreaterThan(0);
+  await travel(page, 1, CAMPAIGN_NEW_PATH);
+
+  await expect(failure(page)).toBeVisible();
+  await expect(failure(page).locator("xpath=..")).toBeFocused();
+  expect((await backend.report()).sent).toHaveLength(before.sent.length);
+
+  await backend.plan({});
+  await confirmation(page).getByRole("button", { name: "定義する", exact: true }).click();
+  await expect(page).toHaveURL("/admin/campaigns");
+
+  const { completed, sent } = await backend.report();
+  expect(completed).toHaveLength(1);
+  expect(sent).toHaveLength(before.sent.length + 1);
+  expect(new Set(sent.map((submission) => JSON.stringify(submission))).size).toBe(1);
+});
+
+test("キャンペーンの定義: 送信中に離れた後に断られても、戻ると確認の中に理由が見える", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await backend.plan({ refuse: 400 });
+  await defineAndLeave(page);
+  await travel(page, 1, CAMPAIGN_NEW_PATH);
+
+  await expect(confirmation(page).getByRole("alert")).toContainText("定義できませんでした");
+});
+
+test("キャンペーンの定義: 送信中に離れた後に成立したら、行き先に留まり、戻ると一覧へ移る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await defineAndLeave(page);
+  expect((await backend.report()).completed).toHaveLength(1);
+  await expect(page).toHaveURL("/admin/campaigns");
+
+  const returned = page.waitForEvent("framenavigated", {
+    predicate: (frame) => new URL(frame.url()).pathname === CAMPAIGN_NEW_PATH,
+  });
+  await page.evaluate(() => window.history.forward());
+  await returned;
+
+  await expect(page).toHaveURL("/admin/campaigns");
+  await expect(page.getByRole("heading", { level: 1, name: "キャンペーン一覧" })).toBeVisible();
+  await expect(confirmation(page)).toHaveCount(0);
+  expect((await backend.report()).completed).toHaveLength(1);
 });

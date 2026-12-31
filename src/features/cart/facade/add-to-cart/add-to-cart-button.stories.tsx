@@ -24,7 +24,11 @@ const meta = {
       },
     },
   },
-  args: { productId: EARPHONE_LINE.productId, stockQuantity: 12 },
+  args: {
+    productId: EARPHONE_LINE.productId,
+    productName: "ワイヤレスイヤホン",
+    stockQuantity: 12,
+  },
 } satisfies Meta<typeof AddToCartButton>;
 
 export default meta;

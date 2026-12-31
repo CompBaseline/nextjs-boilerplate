@@ -15,6 +15,7 @@ import {
 import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
+import { CART_FOCUS_TARGET } from "../../focus-target";
 import { CartContents } from "../contents/contents";
 import { CartCount } from "../count/count";
 
@@ -53,6 +54,7 @@ export function CartHeaderDrawer({ cart }: CartHeaderDrawerProps) {
           aria-label={
             cart.lines.length === 0 ? "カートを開く" : `カート ${cart.lines.length} 点を開く`
           }
+          data-cart-focus={CART_FOCUS_TARGET.ENTRANCE}
           size="sm"
           type="button"
           variant="ghost"

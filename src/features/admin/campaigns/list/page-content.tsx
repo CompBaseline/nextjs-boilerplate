@@ -8,6 +8,7 @@ import { ADMIN_CAMPAIGN_PAGE_SIZE } from "./page-size";
 import { toAdminCampaignListLocation } from "./read-location";
 import { AdminCampaignResults } from "./results";
 import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
+import { CampaignSuspension } from "./ui/suspension/suspension";
 import { AdminCampaignListView } from "./view";
 
 /** `AdminCampaignListPageContent` の props。 */
@@ -41,14 +42,15 @@ export const AdminCampaignListPageContent = withScreenSpan(
 
     return (
       <AdminCampaignListView>
-        <Suspense fallback={<AdminCampaignListSkeleton />} key={location.page}>
-          <AdminCampaignResults
-            location={location}
-            now={now}
-            perPage={ADMIN_CAMPAIGN_PAGE_SIZE}
-            suspendAction={suspendAction}
-          />
-        </Suspense>
+        <CampaignSuspension place={String(location.page)} suspendAction={suspendAction}>
+          <Suspense fallback={<AdminCampaignListSkeleton />} key={location.page}>
+            <AdminCampaignResults
+              location={location}
+              now={now}
+              perPage={ADMIN_CAMPAIGN_PAGE_SIZE}
+            />
+          </Suspense>
+        </CampaignSuspension>
       </AdminCampaignListView>
     );
   },

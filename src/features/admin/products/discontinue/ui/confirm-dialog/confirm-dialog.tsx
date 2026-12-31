@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
-import { useFormStatus } from "react-dom";
+import type { RefObject } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -14,10 +13,12 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
 import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { formatNumber } from "@/model/number";
 import type { ProductId } from "@/model/product/product";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { DISCONTINUE_CONFIRMED_VALUE, DISCONTINUE_FORM_NAMES } from "../../form-names";
 import type { DiscontinueConditionValues } from "../conditions-fields/conditions-fields";
 
@@ -25,8 +26,14 @@ import type { DiscontinueConditionValues } from "../conditions-fields/conditions
 export type DiscontinueConfirmDialogProps = {
   /** 確認を開いているか。 */
   open: boolean;
-  /** 確認をやめたことを伝える。 */
-  onDismiss: () => void;
+  /** 前の廃番の結果が分からないままか。 */
+  outcomeOpen: boolean;
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
+  pending: boolean;
+  /** 確認を開く操作。開いたときに focus があった要素へ戻せなければ、閉じたときにここへ移す。 */
+  openerRef: RefObject<HTMLButtonElement | null>;
+  /** 確認が閉じたことを伝える。画面を離れて閉じたなら、引数が真になる。 */
+  onDismiss: (isForced?: boolean) => void;
   /** 廃番の送信先。 */
   formAction: (formData: FormData) => void;
   /** 廃番にする商品。 */
@@ -41,15 +48,8 @@ export type DiscontinueConfirmDialogProps = {
   failures: readonly string[];
 };
 
-/**
- * 送信中は押せなくする操作。
- *
- * @remarks
- * `useFormStatus` は親の `form` の送信状態しか読めないため、`form` の子として切り出します。
- */
-function DiscontinueSubmit() {
-  const { pending } = useFormStatus();
-
+/** 確認の中で、廃番を送るボタン。 */
+function DiscontinueSubmit({ pending }: { pending: boolean }) {
   return (
     <Button pending={pending} pendingLabel="廃番にしています…" type="submit" variant="destructive">
       廃番にする
@@ -75,16 +75,21 @@ export function DiscontinueConfirmDialog({
   idempotencyKey,
   onDismiss,
   open,
+  openerRef,
+  outcomeOpen,
+  pending,
   product,
   values,
 }: DiscontinueConfirmDialogProps) {
-  // 開くのは画面の操作が選ばれたときだけで、この面は trigger を持たない。開閉の合図が来るのは
-  // 閉じるときに限られる。
-  const close = useCallback(() => onDismiss(), [onDismiss]);
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   return (
-    <AlertDialog onOpenChange={close} open={open}>
-      <AlertDialogContent>
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
           <ViewerField />
           <input name={DISCONTINUE_FORM_NAMES.productId} type="hidden" value={product.id} />
@@ -120,18 +125,24 @@ export function DiscontinueConfirmDialog({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {failures.length === 0 ? null : (
-            <Alert variant="destructive">
-              <AlertTitle>廃番にできませんでした</AlertTitle>
-              <AlertDescription>
-                {failures.map((failure) => (
-                  <p key={failure}>{failure}</p>
-                ))}
-              </AlertDescription>
-            </Alert>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {submissionFailureTitle(outcomeOpen, "廃番にできませんでした")}
+                </AlertTitle>
+                <AlertDescription>
+                  {failures.map((failure) => (
+                    <p key={failure}>{failure}</p>
+                  ))}
+                </AlertDescription>
+              </Alert>
+            </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel type="button">やめる</AlertDialogCancel>
-            <DiscontinueSubmit />
+            <AlertDialogCancel disabled={pending} type="button">
+              やめる
+            </AlertDialogCancel>
+            <DiscontinueSubmit pending={pending} />
           </AlertDialogFooter>
         </form>
       </AlertDialogContent>

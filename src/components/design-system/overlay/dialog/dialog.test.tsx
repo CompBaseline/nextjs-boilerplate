@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -343,5 +344,30 @@ describe("DialogClose", () => {
     await userEvent.click(screen.getByRole("button", { name: "戻る" }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("DialogBody", () => {
+  it("中身を title と footer の間に描き、渡した class と属性を反映する", () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>名称の編集</DialogTitle>
+          <DialogBody aria-label="編集する項目" className="grid">
+            <input aria-label="名称" />
+          </DialogBody>
+          <DialogFooter data-testid="footer">操作</DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const body = screen.getByRole("region", { name: "編集する項目" });
+
+    expect(body).toHaveAttribute("data-slot", "dialog-body");
+    expect(body).toHaveClass("grid", "overflow-y-auto");
+    expect(body).toContainElement(screen.getByRole("textbox", { name: "名称" }));
+    expect(body).toHaveAttribute("tabindex", "-1");
+    expect(body.previousElementSibling).toHaveTextContent("名称の編集");
+    expect(body.nextElementSibling).toBe(screen.getByTestId("footer"));
   });
 });

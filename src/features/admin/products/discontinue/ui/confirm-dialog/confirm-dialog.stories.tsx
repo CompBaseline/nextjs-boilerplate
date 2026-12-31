@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn } from "storybook/test";
 
 import { neverSettlingAction } from "~catalog/lib/pending-action";
 import {
@@ -8,13 +8,6 @@ import {
   OPEN_IMPACT,
 } from "../../discontinue.fixture";
 import { DiscontinueConfirmDialog } from "./confirm-dialog";
-
-/** 確認の中の送信を押す。 */
-async function submitDiscontinue() {
-  const dialog = await within(document.body).findByRole("alertdialog");
-
-  await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
-}
 
 const meta = {
   title: "Features/Admin/Products/Discontinue/ConfirmDialog",
@@ -34,6 +27,9 @@ const meta = {
   },
   args: {
     open: true,
+    outcomeOpen: false,
+    pending: false,
+    openerRef: { current: null },
     onDismiss: fn(),
     formAction: neverSettlingAction,
     product: DISCONTINUE_PRODUCT,
@@ -52,7 +48,7 @@ export const Open: Story = {};
 
 /** 送信中。確認は開いたまま留まる。 */
 export const Submitting: Story = {
-  play: submitDiscontinue,
+  args: { pending: true },
 };
 
 /** 確認の中で失敗した状態。押した場所から目を離させず、中に理由を出す。 */

@@ -557,6 +557,50 @@ describe("stepHeldScreen", () => {
     ]);
   });
 
+  it.each(["leave", "pair-changed"] as const)(
+    "成立しても残した中身は、次の %s で捨てる",
+    (type) => {
+      const [kept, actions] = stepHeldScreen(
+        { ...restored, phase: "sending", round: 1, keepsContent: false },
+        {
+          type: "completed",
+          seal: "mine",
+          round: 1,
+          pair: PAIR,
+          isTold: false,
+          keepsContent: true,
+        },
+        { ...calmSurroundings, stored: item("mine") },
+      );
+
+      expect(kept).toMatchObject({ phase: "clear", keepsContent: true });
+      expect(actions).toEqual([
+        { type: "remember-completed", seal: "mine" },
+        { type: "show-completed", seal: "mine" },
+        { type: "remove-completed", seal: "mine" },
+      ]);
+
+      const [next, afterwards] = stepHeldScreen(kept, { type }, calmSurroundings);
+
+      expect(next.keepsContent).toBe(false);
+      expect(afterwards).toContainEqual({ type: "drop-content" });
+    },
+  );
+
+  it.each([
+    { situation: "戻しただけで、送り直していない", phase: "restored", isTold: false },
+    { situation: "成立をもう知らせた", phase: "sending", isTold: true },
+  ] as const)("$situation送信の成立では、残すよう求めても中身を捨てる", ({ phase, isTold }) => {
+    const [next, actions] = stepHeldScreen(
+      { ...restored, phase, round: 1 },
+      { type: "completed", seal: "mine", round: 1, pair: PAIR, isTold, keepsContent: true },
+      { ...calmSurroundings, stored: item("mine") },
+    );
+
+    expect(next.keepsContent).toBe(false);
+    expect(actions).toContainEqual({ type: "drop-content" });
+  });
+
   it.each(["checking", "sending", "restored"] as const)(
     "%s の画面に、違う封の期限切れが届いても、画面は変えず、その封の控えだけを消す",
     (phase) => {

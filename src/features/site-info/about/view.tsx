@@ -23,9 +23,9 @@ export const AboutView = withScreenSpan("features/site-info/about/view", () => {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-emphasis">何のためのサイトか</h2>
         <p>
-          作者が公開しているコードが、実際に動くとどうなるかを触って確かめるためのサイトです。 EC
-          を題材にしているのは、一覧・検索・カート・フォーム・ログイン・権限といった要素が
-          一通り出てくるためで、EC そのものを提供することが目的ではありません。
+          作者が公開しているコードが、実際に動くとどうなるかを触って確かめるためのサイトです。EC
+          を題材にしているのは、一覧・検索・カート・フォーム・ログイン・権限といった要素が一通り出てくるためで、EC
+          そのものを提供することが目的ではありません。
         </p>
       </section>
 
@@ -43,9 +43,7 @@ export const AboutView = withScreenSpan("features/site-info/about/view", () => {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-emphasis">動かないもの</h2>
         <p>
-          購入と決済は成立しません。注文しても商品は届かず、請求も発生しません。メールの送信、
-          問い合わせ、配送状況の追跡も動きません。表示される日時・件数・金額は、いずれも
-          デモ用に用意した値です。
+          購入と決済は成立しません。注文しても商品は届かず、請求も発生しません。メールの送信、問い合わせ、配送状況の追跡も動きません。表示される日時・件数・金額は、いずれもデモ用に用意した値です。
         </p>
       </section>
 

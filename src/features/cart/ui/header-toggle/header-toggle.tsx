@@ -5,6 +5,7 @@ import { useCallback } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { useCartStore } from "@/stores/cart-store";
 
+import { CART_FOCUS_TARGET } from "../../focus-target";
 import { CartCount } from "../count/count";
 
 /** `CartHeaderToggle` の props。 */
@@ -35,6 +36,7 @@ export function CartHeaderToggle({ count }: CartHeaderToggleProps) {
     <Button
       aria-expanded={isOpen}
       aria-label={accessibleName}
+      data-cart-focus={CART_FOCUS_TARGET.ENTRANCE}
       onClick={toggle}
       size="sm"
       type="button"

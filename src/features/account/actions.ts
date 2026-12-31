@@ -30,7 +30,12 @@ import type { ProfileField } from "@/model/user/profile-schema";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
-import { PROFILE_TARGET, type ProfileFormState, type WithdrawFormState } from "./form-state";
+import {
+  PROFILE_TARGET,
+  type ProfileFormState,
+  WITHDRAW_TARGET,
+  type WithdrawFormState,
+} from "./form-state";
 import { REGISTER_OPERATION, RETURN_URL_FIELD } from "./onboarding/form-names";
 import {
   parseRegistrationForm,
@@ -277,18 +282,37 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
  *
  * `409` にだけ専用の文言を当てます。
  *
- * @param _previous - 直前のフォーム状態。ここでは参照しない
+ * @param previous - 直前のフォーム状態
  * @param formData - 画面を開いた人の値を含む送信内容
  * @returns 失敗したときのフォーム状態。成立した場合は redirect するため戻らない
  */
 export async function withdrawAction(
-  _previous: WithdrawFormState,
+  previous: WithdrawFormState,
   formData: FormData,
+): Promise<WithdrawFormState> {
+  const submission = createSubmissionTally();
+  const state = await withdraw(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: WITHDRAW_TARGET, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 退会し、成立したら次の画面へ送る。
+ *
+ * @param formData - 画面を開いた人の値を含む送信内容
+ * @param onAttempt - 退会の試行ごとに、分かったことを受け取る関数
+ * @returns 失敗したときのフォーム状態。成立した場合は redirect するため戻らない
+ */
+async function withdraw(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<WithdrawFormState> {
   let destination: string | null;
 
   try {
-    destination = await withdrawMe(readViewerField(formData));
+    destination = await withdrawMe(readViewerField(formData), onAttempt);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(MYPAGE_PATH));
 

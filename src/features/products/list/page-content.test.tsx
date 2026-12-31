@@ -1,22 +1,29 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import type { AddToCartState } from "@/features/cart/facade/add-to-cart/form-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { ProductCategoryId, ProductRef } from "@/model/product/product";
 import { toProductCategoryId } from "@/model/product/product";
 
 const { getProductCategories } = vi.hoisted(() => ({ getProductCategories: vi.fn() }));
 const { ProductListResults } = vi.hoisted(() => ({
-  ProductListResults: vi.fn(() => <p>一覧と件数</p>),
+  ProductListResults: vi.fn((): ReactNode => <p>一覧と件数</p>),
 }));
+const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
 
 vi.mock("@/adapters/server/api/product-masters", () => ({ getProductCategories }));
 vi.mock("./results", () => ({ ProductListResults }));
+vi.mock("@/features/cart/facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/adapters/client/api/products", () => ({ fetchProductCount: vi.fn(async () => 0) }));
 
+import { AddToCartButton } from "@/features/cart/facade/add-to-cart/add-to-cart-button";
 import { ProductListPageContent } from "./page-content";
 
 const CATEGORIES: readonly ProductRef<ProductCategoryId>[] = [
@@ -125,6 +132,26 @@ describe("ProductListPageContent", () => {
     render(await ProductListPageContent({ searchParams: { minPrice: "やすい" } }));
 
     expect(screen.getByText("確認する条件: 価格の下限")).toBeVisible();
+  });
+
+  it("条件を変えた後に届いたカートへの追加の失敗を、商品名を添えて一覧の上に出す", async () => {
+    const { promise, resolve } = Promise.withResolvers<AddToCartState>();
+    onTestFinished(() => resolve(succeededActionState(undefined)));
+    addToCartAction.mockReturnValue(promise);
+    ProductListResults.mockReturnValueOnce(
+      <AddToCartButton placement="list" productId="p-1" productName="イヤホン" stockQuantity={3} />,
+    );
+    const { rerender } = render(await ProductListPageContent({ searchParams: {} }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "カートに追加" }));
+    rerender(await ProductListPageContent({ searchParams: { keyword: "鞄" } }));
+    await act(async () => resolve(failedActionState({ formError: "いまは追加できません。" })));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("イヤホン をカートに追加できませんでした");
+
+    rerender(await ProductListPageContent({ searchParams: { keyword: "靴" } }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 違反を持たない", async () => {

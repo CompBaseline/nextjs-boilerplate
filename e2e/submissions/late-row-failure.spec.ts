@@ -1,0 +1,120 @@
+import type { Page } from "@playwright/test";
+
+import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { expect, holdNextAction, noticeOf, test, visibleButton } from "./test";
+
+/** カートが引き出しで出て、メニューも畳まれる幅。 */
+const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
+
+/** 脇に絞り込みを常設できる幅。 */
+const WIDE_WIDTH = 1280;
+
+const confirmation = (page: Page) => page.getByRole("alertdialog").filter({ visible: true });
+
+/**
+ * ルーターで画面を移る。
+ *
+ * @param page - ページ
+ * @param path - 行き先
+ */
+async function push(page: Page, path: string): Promise<void> {
+  // 最初の描画を終えるまで、ルーターは操作を受け取れない。終えると、履歴に自分の印を書く。
+  await page.waitForFunction(() => window.history.state?.["__NA"] === true);
+  await page.evaluate((to) => Reflect.get(window, "next").router.push(to), path);
+}
+
+test.beforeEach(async ({ backend }) => {
+  await backend.plan({ refuseWrites: 503 });
+});
+
+test("カートを空にする: 引き出しから送り、応答を待つ間に別の画面へ移って失敗すると、その画面で確認が開き、閉じるとカートの入口へ戻る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  const drawer = page.getByRole("dialog", { name: "カート" });
+  const entrance = page
+    .getByRole("button", { name: /^カート .+を開く$/ })
+    .filter({ visible: true });
+  await signInAs("user");
+  await page.setViewportSize({ width: NARROW_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto("/products");
+  await expect(async () => {
+    if (!(await drawer.isVisible())) await entrance.click();
+    await expect(drawer).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await drawer.getByRole("button", { name: "カートを空にする" }).click();
+
+  const held = await holdNextAction(page);
+  await confirmation(page).getByRole("button", { name: "カートを空にする" }).click();
+  await held.arrived;
+  await push(page, "/mypage");
+  await held.release();
+
+  await expect(page.locator("h1").filter({ visible: true })).toHaveText("マイページ");
+  const failure = confirmation(page)
+    .getByRole("alert")
+    .filter({ hasText: "結果を確認できませんでした" });
+  await expect(failure).toBeVisible();
+  await expect(failure.locator("xpath=..")).toBeFocused();
+  await expect(page).toHaveURL("/mypage");
+  await expect(drawer).toBeHidden();
+  expect((await backend.report()).written).toEqual(
+    expect.arrayContaining([expect.stringMatching(/^DELETE \/v1\/carts\/me/)]),
+  );
+
+  await confirmation(page).getByRole("button", { name: "キャンセル" }).click();
+  await expect(confirmation(page)).toHaveCount(0);
+  await expect(entrance).toBeFocused();
+});
+
+test("商品一覧: 応答を待つ間に条件を変えると、追加の失敗は一覧の上に出て、もう一度条件を変えると下がる", async ({
+  page,
+  signInAs,
+}) => {
+  const conditions = page
+    .getByRole("complementary", { name: "絞り込み条件" })
+    .getByRole("checkbox");
+  await signInAs("user");
+  await page.setViewportSize({ width: WIDE_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto("/products");
+
+  const held = await holdNextAction(page);
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "カートに追加", disabled: false })
+    .first()
+    .click();
+  await held.arrived;
+  await conditions.first().click();
+  await held.release();
+
+  const failure = noticeOf(page, / をカートに追加した結果を確認できませんでした/);
+  await expect(page).toHaveURL(/categoryCodes=/);
+  await expect(failure).toBeVisible();
+  await expect(page.getByRole("list", { name: "商品の一覧" }).getByRole("alert")).toHaveCount(0);
+
+  await conditions.first().click();
+  await expect(page).not.toHaveURL(/categoryCodes=/);
+  await expect(failure).toHaveCount(0);
+});
+
+test("キャンペーンの停止: 応答を待つ間に別のページへ移ると、失敗は、どのキャンペーンかを添えて一覧の上に出る", async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await page.goto("/admin/campaigns");
+  await visibleButton(page, "WELCOME の操作").click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
+
+  const held = await holdNextAction(page);
+  await confirmation(page).getByRole("button", { name: "停止する" }).click();
+  await held.arrived;
+  await push(page, "/admin/campaigns?page=2");
+  await held.release();
+
+  await expect(page).toHaveURL("/admin/campaigns?page=2");
+  await expect(noticeOf(page, "WELCOME の停止の結果を確認できませんでした")).toBeVisible();
+  await expect(confirmation(page)).toHaveCount(0);
+});

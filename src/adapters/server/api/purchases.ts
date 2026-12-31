@@ -342,9 +342,14 @@ async function transition<T>(
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function cancelMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "cancel", PatchPurchasesCancelResponse);
+export async function cancelMyPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "cancel", PatchPurchasesCancelResponse, onAttempt);
 }
 
 /**
@@ -352,9 +357,14 @@ export async function cancelMyPurchase(viewer: ScreenViewer, purchaseCode: strin
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function payMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "pay", PatchPurchasesPayResponse);
+export async function payMyPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "pay", PatchPurchasesPayResponse, onAttempt);
 }
 
 /**

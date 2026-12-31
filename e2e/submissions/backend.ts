@@ -39,6 +39,8 @@ const planSchema = z.object({
   answer: z.enum(["whole", "cut", "none"]).default("whole"),
   /** 成立させた後、次の指示が届くまで答えない。 */
   held: z.boolean().default(false),
+  /** 数える操作のほかの、GET でない要求を断るときの状態コード。 */
+  refuseWrites: z.number().int().optional(),
   /** 503 を返すパス。 */
   unreadable: z.string().optional(),
   /** 購入履歴の続きを、終わりなく返すか。 */
@@ -194,7 +196,10 @@ async function answer(
 
   if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
 
-  const { endlessHistory, firstLine, unreadable } = account.plan;
+  const { endlessHistory, firstLine, refuseWrites, unreadable } = account.plan;
+  if (exchange.method !== "GET" && refuseWrites !== undefined) {
+    return writeJson(response, refuseWrites, REFUSAL);
+  }
   if (pathname === unreadable) return writeJson(response, 503, REFUSAL);
 
   const answered = await forward(exchange, upstream);

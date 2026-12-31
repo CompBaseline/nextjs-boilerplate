@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -8,9 +8,10 @@ import type { ButtonVariant } from "@/components/design-system/action/button/but
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
-import type { ActionState } from "@/model/action-state";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import type { PurchaseTransitionState } from "../../../form-state";
 import { PurchaseTransitionButton } from "./transition-button";
 
 const PURCHASE_CODE = "0195f0c2-0000-7000-9000-000000000001";
@@ -24,7 +25,8 @@ const RELOAD_HREF = `/purchases/${PURCHASE_CODE}`;
  */
 function renderButton(
   overrides: Partial<{
-    state: ActionState<undefined>;
+    state: PurchaseTransitionState;
+    pending: boolean;
     variant: ButtonVariant;
     confirmVariant: ButtonVariant;
     formAction: (formData: FormData) => void;
@@ -39,6 +41,7 @@ function renderButton(
       failureTitle="キャンセルできませんでした"
       formAction={formAction}
       label="キャンセルする"
+      pending={overrides.pending ?? false}
       pendingLabel="キャンセルしています…"
       purchaseCode={PURCHASE_CODE}
       reloadHref={RELOAD_HREF}
@@ -130,36 +133,50 @@ describe("PurchaseTransitionButton", () => {
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("送信中は押せなくなり、進行中であることを文言で示す", async () => {
+  it("送信中は押せず、閉じられず、進行中であることを文言で示す", async () => {
     const user = userEvent.setup();
-    let settle: (() => void) | undefined;
+    renderButton({ pending: true });
 
+    const dialog = await open(user);
+
+    expect(within(dialog).getByRole("button", { name: "キャンセルしています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it("確認の中の操作で、対象の購入を送る", async () => {
+    const user = userEvent.setup();
+    const { formAction } = renderButton();
+
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole("button", { name: "キャンセルする" }));
+
+    expect(formAction).toHaveBeenCalledOnce();
+    expect(vi.mocked(formAction).mock.calls[0]?.[0].get("purchaseCode")).toBe(PURCHASE_CODE);
+  });
+
+  it("結果の分からない送信が残っていれば、できなかったとは言い切らない", async () => {
+    const user = userEvent.setup();
     renderButton({
-      formAction: () =>
-        new Promise<void>((resolve) => {
-          settle = resolve;
+      state: withOpenSubmission(
+        failedActionState<undefined>({
+          formError: "いまの状況では…",
+          kind: ErrorKind.CONFLICT,
         }),
+        PURCHASE_CODE,
+      ),
     });
 
     const dialog = await open(user);
 
-    await user.click(within(dialog).getByRole("button", { name: "キャンセルする" }));
-
-    const pending = await within(dialog).findByRole("button", {
-      name: "キャンセルしています…",
-    });
-
-    expect(pending).toHaveAttribute("aria-disabled", "true");
-    expect(
-      within(dialog).queryByRole("button", { name: "キャンセルする" }),
-    ).not.toBeInTheDocument();
-
-    settle?.();
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "キャンセルする" })).not.toHaveAttribute(
-        "aria-disabled",
-      ),
-    );
+    expect(within(dialog).getByText("結果を確認できませんでした")).toBeVisible();
+    expect(within(dialog).queryByText("キャンセルできませんでした")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "読み込み直す" })).toBeVisible();
   });
 
   it("a11y 自動検査に違反しない", async () => {

@@ -1,20 +1,33 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
-import { failedActionState } from "@/model/action-state";
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, succeededActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { withdrawAction } = vi.hoisted(() => ({ withdrawAction: vi.fn() }));
 
 vi.mock("../../../actions", () => ({ withdrawAction }));
 
+import { WITHDRAW_TARGET, type WithdrawFormState } from "../../../form-state";
 import { WithdrawButton } from "./withdraw-button";
 
 const CONFLICT_MESSAGE = "進行中の購入が残っているため退会できません。";
+
+/** 答えを {@link answer} まで保留する。 */
+function hold() {
+  const { promise, resolve } = Promise.withResolvers<WithdrawFormState>();
+  onTestFinished(() => resolve(succeededActionState(undefined)));
+  withdrawAction.mockReturnValue(promise);
+
+  return (state: WithdrawFormState) => act(async () => resolve(state));
+}
 
 /** 確認 dialog を開く。 */
 async function open(user: ReturnType<typeof userEvent.setup>) {
@@ -127,15 +140,9 @@ describe("WithdrawButton", () => {
     expect(within(reopened).queryByText("退会できませんでした")).not.toBeInTheDocument();
   });
 
-  it("送信中は押せなくなり、進行中であることを文言で示す", async () => {
+  it("送信中は押せず、閉じられず、進行中であることを文言で示す", async () => {
     const user = userEvent.setup();
-    let settle: (() => void) | undefined;
-
-    withdrawAction.mockReturnValue(
-      new Promise((resolve) => {
-        settle = () => resolve(failedActionState({ formError: CONFLICT_MESSAGE }));
-      }),
-    );
+    const answer = hold();
 
     render(<WithdrawButton />);
     const dialog = await open(user);
@@ -146,8 +153,60 @@ describe("WithdrawButton", () => {
     expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).queryByRole("button", { name: "退会する" })).not.toBeInTheDocument();
 
-    settle?.();
+    expect(within(dialog).getByRole("button", { name: "キャンセル" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+
+    await answer(failedActionState({ formError: CONFLICT_MESSAGE }));
     expect(await screen.findByText("退会できませんでした")).toBeVisible();
+  });
+
+  it("画面を離れた後に失敗が届いたら確認を開き直し、やめると入口の操作へ戻す", async () => {
+    const user = userEvent.setup();
+    const answer = hold();
+
+    render(<WithdrawButton />);
+    await user.click(confirmButton(await open(user)));
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await answer(failedActionState({ formError: CONFLICT_MESSAGE }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    const failure = within(dialog).getByText(CONFLICT_MESSAGE).closest<HTMLElement>("[tabindex]");
+
+    await waitFor(() => expect(failure).toHaveFocus());
+    await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "退会する" })).toHaveFocus());
+  });
+
+  it("成立の結果を受け取ったら確認を閉じる", async () => {
+    const user = userEvent.setup();
+    withdrawAction.mockResolvedValue(succeededActionState(undefined));
+
+    render(<WithdrawButton />);
+    await user.click(confirmButton(await open(user)));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("結果の分からない送信が残っていれば、断られた後も、できなかったとは言い切らない", async () => {
+    const user = userEvent.setup();
+    withdrawAction.mockResolvedValue(
+      withOpenSubmission(
+        failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+        WITHDRAW_TARGET,
+      ),
+    );
+
+    render(<WithdrawButton />, { wrapper: ScreenPersonBoundary });
+    const dialog = await open(user);
+    await user.click(confirmButton(dialog));
+
+    expect(await within(dialog).findByText("結果を確認できませんでした")).toBeVisible();
+    expect(within(dialog).getByText(CONFLICT_MESSAGE)).toBeVisible();
+    expect(within(dialog).queryByText("退会できませんでした")).not.toBeInTheDocument();
   });
 
   it("送信していない間は失敗の文言を出さない", () => {

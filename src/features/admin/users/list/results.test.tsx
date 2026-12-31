@@ -29,8 +29,6 @@ import { ADMIN_USER_LIST_PATH } from "../../paths";
 import { USER_SCOPE } from "./query";
 import { AdminUserResults } from "./results";
 
-const withdrawAction = () => Promise.resolve({ status: "idle" } as const);
-
 /** 呼び出し側が決める 1 ページの件数。 */
 const PER_PAGE = 20;
 
@@ -63,7 +61,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.ACTIVE, page: 2 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -75,7 +72,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.ALL, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -87,7 +83,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.ALL, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -99,7 +94,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.ALL, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -112,7 +106,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.WITHDRAWN, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -127,7 +120,6 @@ describe("AdminUserResults", () => {
       await AdminUserResults({
         location: { scope: USER_SCOPE.ALL, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     );
 
@@ -143,7 +135,6 @@ describe("AdminUserResults", () => {
       AdminUserResults({
         location: { scope: USER_SCOPE.ALL, page: 1 },
         perPage: PER_PAGE,
-        withdrawAction,
       }),
     ).rejects.toThrow("取得に失敗しました");
   });

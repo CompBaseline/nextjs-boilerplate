@@ -116,6 +116,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | loading | `Features/Admin/Products/Discontinue/Skeleton/Default` |
 | Users | success / empty | `Page/Admin/Users/List/{Default,Empty}` |
 | | Account closure confirmation, success, conflict | `Page/Admin/Users/List/{WithdrawConfirm,Withdrawn,WithdrawConflicted}` |
+| | Account closure whose outcome is not known, a failure that arrives after moving to another page | `Features/Admin/Users/List/Withdrawal/{OutcomeOpen,LateFailureAfterMoving}` |
 | | loading | `Features/Admin/Users/List/Skeleton/Default` |
 | Coupon issue to a user | Input, filled, per band | `Page/Admin/Users/CouponNew/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | Invalid fields, usable from after the expiry | `Page/Admin/Users/CouponNew/{InvalidFields,UsableAfterExpiry}` |
@@ -128,6 +129,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | Pagination, a long code | `Page/Admin/Campaigns/List/{MiddlePage,LastPage,SinglePage,LongCode}` |
 | | Suspension confirmation, sending | `Page/Admin/Campaigns/List/SuspendConfirm`, `Features/Admin/Campaigns/List/SuspendDialog/Submitting` |
 | | Suspended, already suspended (conflict), other failure | `Page/Admin/Campaigns/List/{Suspended,SuspendConflicted,SuspendFailed}` |
+| | A conflict on a resend, two failures, a failure that arrives after moving to another page | `Features/Admin/Campaigns/List/Suspension/{ResendConflicted,TwoFailures,LateFailureAfterMoving}` |
 | | loading | `Page/Admin/Campaigns/List/Loading`, `Features/Admin/Campaigns/List/Skeleton/Default` |
 | Campaign creation | Input, filled, per band | `Page/Admin/Campaigns/New/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | Invalid fields, period or limits reversed | `Page/Admin/Campaigns/New/{InvalidFields,PeriodReversed}` |
@@ -249,7 +251,7 @@ defines or issues a coupon asks for.
 | `products/discontinue/ui/discontinued-state/` | The product is already discontinued, and since when |
 | `products/discontinue/ui/skeleton/` | The screen loading UI |
 | `master-option.ts` | Turns master data into candidates selectable in a form. The value sent is the identifier |
-| `use-action-result-freshness.ts` | Whether the result of the previous submission may be shown now |
+| `use-released-confirmation.ts` | Closes the confirmation that was open when checking an earlier issue began, once that check answers. A confirmation opened later stays |
 | `ui/text-field/` `ui/select-field/` | One input field. The caller holds the value |
 | `coupon-discount.ts` | Reading and wording a coupon's discount and its minimum purchase. Turns a percentage into the contract's decimal string and dollars into cents without going through a number. Both the sending and receiving sides go through it |
 | `coupon-scope.ts` | Reading and wording a coupon's scope: the kind and its one target |
@@ -264,7 +266,8 @@ defines or issues a coupon asks for.
 | `ui/radio-field/` | One choice among a few. The caller holds the value |
 | `page-window.ts` | How the page numbers listed in offset pagination are chosen, and attaching each its destination. Collapses distant ranges into an ellipsis marker; the screen supplies how a destination is built |
 | `use-confirmation-target.ts` | Which row is being confirmed, and closing the confirmation once a result for it returns. The caller decides what it holds per confirmation, and may say which row a result answers |
-| `use-row-action-state.ts` | Sending an operation on a row and keeping its result together with the row it answers, read from the submitted form. The confirmation is closable while sending, so a result need not belong to the row open now |
+| `use-row-action-state.ts` | Sending an operation on a row and keeping its results together with the rows they answer, read from the submitted form. A failure stays until a result for the same row arrives. The confirmation is closable while sending, so a result need not belong to the row open now |
+| `use-unread-answers.ts` | The results still to be shown above a list. Moving to another page lowers the ones that were on screen, and keeps one that arrives afterwards |
 | `ui/offset-pagination/` | Pagination that jumps to any page. Receives the links and the accessible name as data, so it renders on either side of the client boundary |
 | `users/display-name.ts` | Lines up family and given names into the display name. The order is a presentation decision the contract leaves open |
 | `users/list/query.ts` | The user list URL contract (scope and page number) and the key names. Receives the upper bound from the caller |
@@ -275,7 +278,8 @@ defines or issues a coupon asks for.
 | `users/list/form-state.ts` `users/list/form-names.ts` | The account closure result type, the submission target's type, and the submission's `name`s |
 | `users/list/results.tsx` | Fetching one page, and assembling the list and pagination |
 | `users/list/view.tsx` | Filtering. Receives the list body |
-| `users/list/ui/withdrawable-list/` | The layer connecting rows, confirmation and result. The only place that knows which ones concern the same person |
+| `users/list/ui/withdrawal/` | Sending the closure and showing its result. Placed outside the `Suspense` of the list, so a result that arrives after moving to another page is not lost |
+| `users/list/ui/withdrawable-list/` | The layer connecting rows and the confirmation. Takes the sending from `withdrawal/` |
 | `users/list/ui/table/` | The user table. Rows of closed accounts show no operations |
 | `users/list/ui/scope-select/` | Re-selecting the target scope. Navigates as soon as it is selected |
 | `users/list/ui/withdraw-dialog/` | The account closure confirmation. States that it is irreversible and that the cleanup does not finish at the same time |
@@ -318,15 +322,17 @@ defines or issues a coupon asks for.
 | `campaigns/list/page-content.tsx` | Interpreting the URL and assembling the screen. Receives "now" from the route and bounds the refetch scope here |
 | `campaigns/list/results.tsx` | Fetching one page, mapping it to rows, and assembling the list and pagination |
 | `campaigns/list/view.tsx` | The note on how the distribution period ends. Receives the list body |
-| `campaigns/list/ui/suspendable-list/` | The layer connecting rows, confirmation and result. Takes each row's idempotency key from `use-suspend-attempts.ts` |
+| `campaigns/list/ui/suspension/` | Sending the suspension and showing its results. Placed outside the `Suspense` of the list, so a result that arrives after moving to another page is not lost |
+| `campaigns/list/ui/suspendable-list/` | The layer connecting rows and the confirmation. Takes the sending and each row's idempotency key from `suspension/` |
 | `campaigns/list/ui/table/` | The campaign table. Rows of suspended campaigns show no operations; a fully distributed row says so in words |
 | `campaigns/list/ui/suspend-dialog/` | The suspension confirmation. States that it is irreversible and that coupons already handed out stay valid |
-| `campaigns/list/ui/suspend-feedback/` | The suspension result. A place that remains after the confirmation closes |
+| `campaigns/list/ui/suspend-feedback/` | The suspension results, newest first. A place that remains after the confirmation closes |
 | `campaigns/list/ui/submit-button/` | Submitting the suspension. Extracted as a child of the form to read `useFormStatus` |
 | `campaigns/list/ui/skeleton/` | The table loading UI |
 | `campaigns/new/campaign-rules.ts` | Reading and wording the code, period and limits, and their order relations. Both the sending and receiving sides go through it |
 | `campaigns/new/form-state.ts` `campaigns/new/form-names.ts` | The definition result type, the submission target's type, field labels, and the submission's `name`s |
 | `campaigns/new/use-campaign-values.ts` | Binds `use-coupon-form-values.ts` to this screen's fields and judgment |
+| `campaigns/new/use-held-confirmation.ts` | Fits the opening and closing of the confirmation to the kept submission: coming back to a screen that was left with the confirmation open shows the remaining failure inside it |
 | `campaigns/new/parse-campaign-form.ts` | Reading the submitted definition, idempotency key and confirmation signal |
 | `campaigns/new/campaign-rejection.ts` | Maps a code conflict and the fields the connection target named onto this screen's input fields |
 | `campaigns/new/campaign-feedback.ts` | Which result closes the confirmation |
@@ -336,7 +342,7 @@ defines or issues a coupon asks for.
 | `campaigns/new/view.tsx` | The only client island. Holds the submission state, the key and the values being typed; holds the inputs while an outcome is open |
 | `campaigns/new/breadcrumb-content.tsx` | The hierarchy down to the creation screen |
 | `campaigns/new/ui/period-fields/` `campaigns/new/ui/limit-fields/` | The distribution period, coupon validity and limits. The caller holds the values |
-| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. Receives only `formAction` |
+| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. The caller holds whether it is open and the result |
 | `campaigns/new/ui/skeleton/` | The form loading UI |
 | `ui/error-state/` | What is shown when fetching fails. Used by the `/admin` error boundary. There is one boundary, so it names no screen |
 | `shipments/` | The shipments screen. **Has its own README** ([README](shipments/README.md)) |

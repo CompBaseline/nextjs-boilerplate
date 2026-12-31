@@ -162,8 +162,8 @@ export function CouponScopeFields({
           />
           {productCandidates.status === "found" && productCandidates.hasMore ? (
             <FieldDescription>
-              一致する商品のうち、先頭の {PRODUCT_CANDIDATE_LIMIT} 件を並べています。
-              名前を詳しく入力すると絞り込めます。
+              一致する商品のうち、先頭の {PRODUCT_CANDIDATE_LIMIT}{" "}
+              件を並べています。名前を詳しく入力すると絞り込めます。
             </FieldDescription>
           ) : null}
           {messages[productName] === undefined ? null : (

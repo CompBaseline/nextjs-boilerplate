@@ -1,7 +1,7 @@
 "use client";
 
+import { useActionResultFreshness } from "@/components/use-action-result-freshness";
 import { useUnsavedChanges } from "../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { useActionResultFreshness } from "../use-action-result-freshness";
 import type { ProductFormState, UploadProductImageAction } from "./form-state";
 import type { ImageRejection } from "./use-image-rejection";
 import { useImageRejection } from "./use-image-rejection";

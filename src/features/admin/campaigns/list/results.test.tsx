@@ -12,16 +12,11 @@ vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/campaigns")>()),
   getCampaignPage,
 }));
-vi.mock("./ui/suspendable-list/suspendable-list", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./ui/suspendable-list/suspendable-list")>();
-
-  return { ...actual, SuspendableCampaignList: vi.fn(actual.SuspendableCampaignList) };
-});
 
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
 import type { SuspendCampaignState } from "./form-state";
 import { AdminCampaignResults } from "./results";
-import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
+import { CampaignSuspension } from "./ui/suspension/suspension";
 
 const PER_PAGE = 20;
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -53,8 +48,12 @@ function page(items: readonly Campaign[], total: number) {
   return { items, total, perPage: PER_PAGE, offset: 0 };
 }
 
-function renderResults(location = { page: 1 }) {
-  return AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE, suspendAction });
+async function renderResults(location = { page: 1 }) {
+  return (
+    <CampaignSuspension place={String(location.page)} suspendAction={suspendAction}>
+      {await AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE })}
+    </CampaignSuspension>
+  );
 }
 
 function rowOf(code: string) {
@@ -64,7 +63,6 @@ function rowOf(code: string) {
 beforeEach(() => {
   getCampaignPage.mockReset();
   getCampaignPage.mockResolvedValue(page([UPCOMING, ACTIVE, SUSPENDED, ENDED], 45));
-  vi.mocked(SuspendableCampaignList).mockClear();
 });
 
 describe("AdminCampaignResults", () => {
@@ -136,14 +134,6 @@ describe("AdminCampaignResults", () => {
       "href",
       `${ADMIN_CAMPAIGN_LIST_PATH}?page=3`,
     );
-  });
-
-  it("停止の送信先を、一覧へそのまま渡す", async () => {
-    render(await renderResults());
-
-    const [listProps] = vi.mocked(SuspendableCampaignList).mock.calls[0] ?? [];
-
-    expect(listProps?.suspendAction).toBe(suspendAction);
   });
 
   it("a11y 検査を通る", async () => {

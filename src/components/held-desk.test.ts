@@ -80,13 +80,14 @@ function openTab() {
     open,
   };
 
-  function show() {
+  function show({ keepsCompleted }: { readonly keepsCompleted?: boolean } = {}) {
     const views: HeldView<void, string>[] = [];
     const desk = createHeldDesk<void, string>({
       subject: { operation: "plain", target: null, person },
       heldKey,
       conflict: "in-progress",
       ports,
+      ...(keepsCompleted === undefined ? {} : { keepsCompleted }),
       onChange: (next) => views.push(next),
     });
     const view = (): HeldView<void, string> => {
@@ -200,6 +201,25 @@ describe("createHeldDesk", () => {
     });
     expect(onAccepted).toHaveBeenCalledTimes(1);
     expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it("成立した後も中身を残すよう頼むと、欄を空にせずに成立を出し、離れると空にする", async () => {
+    const unit = openTab();
+    const { desk, view } = unit.show({ keepsCompleted: true });
+    await desk.appear();
+
+    await desk.send(CONTENT, view().revision, replying(SUCCESS));
+
+    expect(unit.stored()).toBeNull();
+    expect(view()).toMatchObject({ phase: "clear", state: { status: "success" }, fill: null });
+
+    desk.leave();
+
+    expect(view()).toMatchObject({
+      phase: "resting",
+      state: { status: "idle" },
+      fill: { content: null },
+    });
   });
 
   it("同じ控えを使う form が 2 つあり、同時に送っても、封を頼むのは 1 つだけ", async () => {

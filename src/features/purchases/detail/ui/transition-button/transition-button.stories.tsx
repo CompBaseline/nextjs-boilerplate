@@ -1,13 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { fn, userEvent, within } from "storybook/test";
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
-import { neverSettlingAction } from "~catalog/lib/pending-action";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { PurchaseTransitionState } from "../../../form-state";
 import { PURCHASE_TRANSITION } from "../../available-transitions";
 import { PRESENTATIONS } from "../transitions/presentation";
 import { PurchaseTransitionButton } from "./transition-button";
+
+const PURCHASE_CODE = "0195f0c2-0000-7000-9000-000000000001";
 
 const CANCEL = PRESENTATIONS[PURCHASE_TRANSITION.CANCEL];
 
@@ -49,18 +52,26 @@ const meta = {
     },
   },
   args: {
-    purchaseCode: "0195f0c2-0000-7000-9000-000000000001",
+    purchaseCode: PURCHASE_CODE,
     formAction: idleFormAction,
+    pending: false,
     label: CANCEL.label,
     pendingLabel: CANCEL.pendingLabel,
     confirmTitle: CANCEL.confirmTitle,
     confirmDescription: CANCEL.confirmDescription,
     state: IDLE,
     failureTitle: CANCEL.failureTitle,
-    reloadHref: "/purchases/0195f0c2-0000-7000-9000-000000000001",
+    reloadHref: `/purchases/${PURCHASE_CODE}`,
     variant: CANCEL.variant,
     confirmVariant: CANCEL.confirmVariant,
   },
+  decorators: [
+    (Story) => (
+      <ScreenPersonBoundary>
+        <Story />
+      </ScreenPersonBoundary>
+    ),
+  ],
 } satisfies Meta<typeof PurchaseTransitionButton>;
 
 export default meta;
@@ -78,14 +89,9 @@ export const Confirming: Story = {
 
 /** 送信中。確認は開いたまま留まり、実行ボタンが待っていることを示す。 */
 export const Pending: Story = {
-  args: { formAction: neverSettlingAction },
+  args: { pending: true },
   play: async ({ canvasElement }) => {
     await openConfirm(canvasElement, CANCEL.label);
-    await userEvent.click(
-      within(await within(document.body).findByRole("alertdialog")).getByRole("button", {
-        name: CANCEL.label,
-      }),
-    );
   },
 };
 
@@ -100,6 +106,14 @@ export const Conflicted: Story = {
 /** 一時的に受け付けられなかった状態。読み込み直しても変わらないので、導線は添えない。 */
 export const Unavailable: Story = {
   args: { state: UNAVAILABLE },
+  play: async ({ canvasElement }) => {
+    await openConfirm(canvasElement, CANCEL.label);
+  },
+};
+
+/** 応答が返らず、通ったか分からない状態。見出しは失敗と言い切らない。 */
+export const OutcomeUnknown: Story = {
+  args: { state: withOpenSubmission(UNAVAILABLE, PURCHASE_CODE) },
   play: async ({ canvasElement }) => {
     await openConfirm(canvasElement, CANCEL.label);
   },

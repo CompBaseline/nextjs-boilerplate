@@ -56,7 +56,7 @@ the parent's `Features/Admin/ErrorState` (States and Design References in [`admi
 | File | Role |
 | --- | --- |
 | `form-names.ts` | The field names the submission carries. Orders to ship are listed repeatedly |
-| `form-state.ts` | The container for submission results (for shipping, the counts that went through and did not; for delivery, the confirmed order) and the wording when refused |
+| `form-state.ts` | The container for submission results (for shipping, the number of orders for each result; for delivery, the confirmed order) and the wording when refused |
 | `use-purchase-submission.ts` | Drops orders already in flight from a submission, so one order is sent once until the response arrives |
 | `shipments.fixture.ts` | Fixed groups and orders awaiting delivery used by stories and tests |
 | `page-content.tsx` | Assembling the loading boundary |
@@ -82,17 +82,17 @@ the parent's `Features/Admin/ErrorState` (States and Design References in [`admi
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `shipPurchasesAction` | `src/app/admin/shipments/actions.ts` | `ShipmentState` | If even one goes through, refetches the list and returns the count that went through and the count skipped due to conflicts | If none goes through, returns it as a conflict. Anything other than a conflict stops on the spot and returns only the classification |
+| `shipPurchasesAction` | `src/app/admin/shipments/actions.ts` | `ShipmentState` | Refetches the list if even one goes through or the result of any order is not known, and returns the number of orders for each result | If none goes through, returns it as a failure. Anything other than a conflict stops on the spot and returns the classification together with the counts |
 | `deliverPurchaseAction` | Same as above | `DeliveryState` | Refetches the list and returns the confirmed order | Tells conflicts apart from everything else and shows it next to that operation |
 
-**Counts are included only on success.** A stopped submission returns a classification; what went through up
-to that point appears not in the return value but in the refetched list.
+**A stopped submission carries the counts too.** The reason alone would read as if the shipments that went
+through up to then never happened.
 
 ## Test Perspectives
 
 - [ ] The bulk operation sends the orders lined up in the same submission
 - [ ] Even when a submission stops midway, the shipments that went through up to then are reflected in the list
-- [ ] If even one goes through, the list is refetched
+- [ ] If even one goes through, or the result of any order is not known, the list is refetched
 - [ ] Delivery confirmations cannot be bulked
 - [ ] The screen does not reorder groups or the order within a group
 
@@ -106,11 +106,12 @@ to that point appears not in the return value but in the refetched list.
 - **The bulk operation just lines the orders up in the same submission.** The contract ships one purchase at a
   time and has no endpoint for bulk instructions. Expressing the bulk unit as a different submission shape
   would give the receiving side two forms to handle
-- **Conflicts are counted and the remaining purchases are still attempted.** If the group completes with at least one
-  shipment, the action reports how many shipped and how many were skipped due to conflicts. Other errors stop the submission
+- **Conflicts are counted and the remaining purchases are still attempted.** The result of each
+  order is returned as one of four: shipped, could not go through, result not known, and not sent. Other errors stop the submission
 - **If even one goes through, the list is refetched.** A shipped order no longer awaits shipment, so leaving it
   would keep an operation listed that always conflicts when pressed. The same holds when stopped midway:
-  reporting why it stopped and reflecting the shipments that succeeded up to then are separate matters
+  reporting why it stopped and reflecting the shipments that succeeded up to then are separate matters. It is also
+  refetched when the result of any order is not known: if it was shipped, it disappears from the list
 - **No confirmation step.** Shipping is assembly-line work, and a confirmation for each one builds a habit of
   pressing without reading it. The targets are on screen before pressing
 - **Purchasers are shown by identifier.** The contract carries no display name. The purpose is to tell groups

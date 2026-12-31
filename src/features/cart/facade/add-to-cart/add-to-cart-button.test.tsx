@@ -21,6 +21,7 @@ import { useCartStore } from "@/stores/cart-store";
 import { AddToCartButton } from "./add-to-cart-button";
 
 const PRODUCT_ID = "0195f0c2-0000-7000-8000-000000000001";
+const PRODUCT_NAME = "ワイヤレスイヤホン";
 
 beforeEach(() => {
   addToCartAction.mockReset();
@@ -32,7 +33,7 @@ describe("AddToCartButton", () => {
   it("押すと対象の商品を送る", async () => {
     const user = userEvent.setup();
 
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
     await user.click(screen.getByRole("button", { name: "カートに追加" }));
 
     const formData = addToCartAction.mock.calls.at(-1)?.[1];
@@ -50,7 +51,7 @@ describe("AddToCartButton", () => {
       }),
     );
 
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
     await user.click(screen.getByRole("button", { name: "カートに追加" }));
 
     expect(useCartStore.getState().isOpen).toBe(true);
@@ -64,7 +65,9 @@ describe("AddToCartButton", () => {
   });
 
   it("続けて送っても 1 回だけ追加し、応答の後はもう一度追加できる", async () => {
-    const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    const { container } = render(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+    );
     const form = container.querySelector("form");
 
     await act(async () => {
@@ -82,7 +85,9 @@ describe("AddToCartButton", () => {
   it("送信中に来た送信では、閉じたカートを開き直さない", async () => {
     const { promise, resolve } = Promise.withResolvers<ActionState<void>>();
     addToCartAction.mockReturnValue(promise);
-    const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    const { container } = render(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+    );
     const form = container.querySelector("form");
 
     await act(async () => form?.requestSubmit());
@@ -103,8 +108,18 @@ describe("AddToCartButton", () => {
     addToCartAction.mockReturnValueOnce(promise);
     const { container } = render(
       <>
-        <AddToCartButton placement="list" productId={PRODUCT_ID} stockQuantity={3} />
-        <AddToCartButton placement="list" productId={other} stockQuantity={3} />
+        <AddToCartButton
+          placement="list"
+          productId={PRODUCT_ID}
+          productName={PRODUCT_NAME}
+          stockQuantity={3}
+        />
+        <AddToCartButton
+          placement="list"
+          productId={other}
+          productName={PRODUCT_NAME}
+          stockQuantity={3}
+        />
       </>,
     );
     const [first, second] = container.querySelectorAll("form");
@@ -126,7 +141,7 @@ describe("AddToCartButton", () => {
     addToCartAction.mockResolvedValueOnce(
       failedActionState({ formError: "現在サービスを利用できません。" }),
     );
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
 
     await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
     await screen.findByText("カートに追加できませんでした");
@@ -144,7 +159,7 @@ describe("AddToCartButton", () => {
   });
 
   it("在庫が無い商品では押せない", () => {
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={0} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={0} />);
 
     expect(screen.getByRole("button", { name: "カートに追加" })).toBeDisabled();
   });
@@ -159,7 +174,7 @@ describe("AddToCartButton", () => {
       }),
     );
 
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
     await user.click(screen.getByRole("button", { name: "カートに追加" }));
 
     const pending = await screen.findByRole("button", { name: "カートに追加しています" });
@@ -181,7 +196,7 @@ describe("AddToCartButton", () => {
       failedActionState({ formError: "現在サービスを利用できません。" }),
     );
 
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
     await user.click(screen.getByRole("button", { name: "カートに追加" }));
 
     expect(await screen.findByText("カートに追加できませんでした")).toBeVisible();
@@ -189,7 +204,7 @@ describe("AddToCartButton", () => {
   });
 
   it("送信していない間は失敗の文言を出さない", () => {
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
 
     expect(screen.queryByText("カートに追加できませんでした")).not.toBeInTheDocument();
   });
@@ -199,7 +214,7 @@ describe("AddToCartButton", () => {
 
     addToCartAction.mockResolvedValue(failedActionState({}));
 
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
     await user.click(screen.getByRole("button", { name: "カートに追加" }));
 
     await waitFor(() => expect(addToCartAction).toHaveBeenCalled());
@@ -208,27 +223,39 @@ describe("AddToCartButton", () => {
   });
 
   it("置き場所を渡さないとき、画面の主操作として幅を占める", () => {
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    render(<AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />);
 
     expect(screen.getByRole("button", { name: "カートに追加" })).toHaveClass("w-full", "h-11");
   });
 
   it("一覧に置くときは、1 件ぶんの枠に収める", () => {
-    render(<AddToCartButton placement="list" productId={PRODUCT_ID} stockQuantity={3} />);
+    render(
+      <AddToCartButton
+        placement="list"
+        productId={PRODUCT_ID}
+        productName={PRODUCT_NAME}
+        stockQuantity={3}
+      />,
+    );
 
     expect(screen.getByRole("button", { name: "カートに追加" })).not.toHaveClass("w-full");
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    const { container } = render(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+    );
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("送信に、画面を開いた人の値を載せる", () => {
-    render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
-      wrapper: ScreenPersonBoundary,
-    });
+    render(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+      {
+        wrapper: ScreenPersonBoundary,
+      },
+    );
 
     expect(viewersToSend()).toEqual([SCREEN_PERSON.reference]);
   });
@@ -243,9 +270,12 @@ describe("AddToCartButton", () => {
         withOpenSubmission(failedActionState({ formError: "応答がありません。" }), productId),
       );
 
-      render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
-        wrapper: ScreenPersonBoundary,
-      });
+      render(
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+        {
+          wrapper: ScreenPersonBoundary,
+        },
+      );
       await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
 
       expect(await screen.findByText(title)).toBeVisible();
@@ -257,16 +287,21 @@ describe("AddToCartButton", () => {
     addToCartAction.mockResolvedValue(
       withOpenSubmission(failedActionState({ formError: "応答がありません。" }), PRODUCT_ID),
     );
-    const { rerender } = render(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />, {
-      wrapper: ScreenPersonBoundary,
-    });
+    const { rerender } = render(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+      {
+        wrapper: ScreenPersonBoundary,
+      },
+    );
     await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
     expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
 
-    rerender(<AddToCartButton productId="p-other" stockQuantity={3} />);
+    rerender(<AddToCartButton productId="p-other" productName={PRODUCT_NAME} stockQuantity={3} />);
     expect(screen.queryByText("結果を確認できませんでした")).not.toBeInTheDocument();
 
-    rerender(<AddToCartButton productId={PRODUCT_ID} stockQuantity={3} />);
+    rerender(
+      <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+    );
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
   });
 });

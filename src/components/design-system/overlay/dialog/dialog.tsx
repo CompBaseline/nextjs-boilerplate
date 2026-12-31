@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
 
+import { ScrollArea } from "../../container/scroll-area/scroll-area";
 import { useFocusReturn } from "../use-focus-return";
 import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
 
@@ -143,7 +144,7 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg outline-hidden duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] flex-col overflow-y-auto -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg outline-hidden duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className,
         )}
         data-slot="dialog-content"
@@ -176,6 +177,29 @@ function DialogHeader({ className, ...props }: ComponentProps<"div">) {
     <div
       className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
       data-slot="dialog-header"
+      {...props}
+    />
+  );
+}
+
+/**
+ * 画面の高さが足りないとき、ここだけをスクロールさせる中身の領域。
+ *
+ * @remarks
+ * title・閉じる操作・footer を見せたまま、中身を送れます。form で包むなら、form にも
+ * `flex min-h-0 flex-col` を付けます。残せる高さが無くなると、dialog ごとスクロールします。
+ *
+ * 領域の名前を `aria-label` で必ず渡します。既定では、領域そのものには Tab で止まりません。入力欄を
+ * 辿れば送られるためです。focus を受けない読み物を含む中身では、`tabIndex={0}` を渡します。
+ *
+ * @see Storybook `Overlay/Dialog`
+ */
+function DialogBody({ className, ...props }: ComponentProps<typeof ScrollArea>) {
+  return (
+    <ScrollArea
+      className={cn("-mx-6 -my-1 min-h-16 overscroll-auto px-6 py-1", className)}
+      data-slot="dialog-body"
+      tabIndex={-1}
       {...props}
     />
   );
@@ -241,6 +265,7 @@ function DialogDescription({
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,

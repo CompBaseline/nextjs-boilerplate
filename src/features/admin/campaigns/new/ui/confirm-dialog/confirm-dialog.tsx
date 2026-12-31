@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
-import { useFormStatus } from "react-dom";
+import type { RefObject } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -14,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
 import { submissionFailureTitle } from "@/model/submission-title";
 import type { CampaignConfirmation } from "../../campaign-summary";
 
@@ -21,8 +21,12 @@ import type { CampaignConfirmation } from "../../campaign-summary";
 export type CampaignConfirmDialogProps = {
   /** 確認を開いているか。 */
   open: boolean;
-  /** 確認をやめたことを伝える。 */
-  onDismiss: () => void;
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
+  pending: boolean;
+  /** 確認を開く操作。開いたときに focus があった要素へ戻せなければ、閉じたときにここへ移す。 */
+  openerRef: RefObject<HTMLButtonElement | null>;
+  /** 確認が閉じたことを伝える。画面を離れて閉じたなら、引数が真になる。 */
+  onDismiss: (isForced?: boolean) => void;
   /** 定義の送信先。 */
   formAction: () => Promise<void>;
   /** 人に見せる復唱。 */
@@ -33,15 +37,8 @@ export type CampaignConfirmDialogProps = {
   outcomeOpen: boolean;
 };
 
-/**
- * 送信中は押せなくする操作。
- *
- * @remarks
- * `useFormStatus` は親の `form` の送信状態しか読めないため、`form` の子として切り出します。
- */
-function CampaignSubmit() {
-  const { pending } = useFormStatus();
-
+/** 確認の中で、定義を送るボタン。 */
+function CampaignSubmit({ pending }: { pending: boolean }) {
   return (
     <Button pending={pending} pendingLabel="定義しています…" type="submit">
       定義する
@@ -66,20 +63,19 @@ export function CampaignConfirmDialog({
   formAction,
   onDismiss,
   open,
+  openerRef,
   outcomeOpen,
+  pending,
 }: CampaignConfirmDialogProps) {
-  /**
-   * 確認をやめたことを呼び出し元へ伝える。
-   *
-   * @remarks
-   * 開くのは画面の操作が選ばれたときだけで、この面は trigger を持たない。したがって開閉の合図が
-   * 来るのは閉じるときに限られる。
-   */
-  const close = useCallback(() => onDismiss(), [onDismiss]);
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   return (
-    <AlertDialog onOpenChange={close} open={open}>
-      <AlertDialogContent>
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
           <AlertDialogHeader>
             <AlertDialogTitle>この内容でキャンペーンを定義しますか？</AlertDialogTitle>
@@ -96,18 +92,24 @@ export function CampaignConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <Alert variant="destructive">
-              <AlertTitle>{submissionFailureTitle(outcomeOpen, "定義できませんでした")}</AlertTitle>
-              <AlertDescription>
-                {failures.map((failure) => (
-                  <p key={failure}>{failure}</p>
-                ))}
-              </AlertDescription>
-            </Alert>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {submissionFailureTitle(outcomeOpen, "定義できませんでした")}
+                </AlertTitle>
+                <AlertDescription>
+                  {failures.map((failure) => (
+                    <p key={failure}>{failure}</p>
+                  ))}
+                </AlertDescription>
+              </Alert>
+            </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel type="button">やめる</AlertDialogCancel>
-            <CampaignSubmit />
+            <AlertDialogCancel disabled={pending} type="button">
+              やめる
+            </AlertDialogCancel>
+            <CampaignSubmit pending={pending} />
           </AlertDialogFooter>
         </form>
       </AlertDialogContent>

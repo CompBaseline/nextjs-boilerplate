@@ -34,6 +34,8 @@ remembering which products to put back, so the cost of a mispress grows with the
 and the dialog does not close when pressed (otherwise the in-flight display and the failure text would appear where the user is not
 looking).
 
+**While sending, the confirmation cannot be closed.** If the user has moved to another screen and it fails, the confirmation is open with the reason when they come back.
+
 **A state that cannot proceed is not left as a link.** A link always navigates when pressed, and a link that does not navigate is, to
 assistive technology, a broken link. When no line item is buyable, it becomes an unpressable button.
 

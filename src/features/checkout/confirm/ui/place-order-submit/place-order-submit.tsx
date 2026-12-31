@@ -100,7 +100,7 @@ function PlaceOrderNotice({
   const refused = contentChanged === null ? FAILURE_TITLE : CHANGED_TITLE;
 
   return (
-    <div ref={feedback} tabIndex={-1}>
+    <div className="outline-hidden" ref={feedback} tabIndex={-1}>
       <FormFeedback
         description={description ?? formError}
         title={submissionFailureTitle(outcomeOpen, refused)}

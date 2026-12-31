@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
-
+import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
+import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -49,6 +49,7 @@ export type PurchasePeriodSheetProps = {
  */
 export function PurchasePeriodSheet({ period }: PurchasePeriodSheetProps) {
   const [open, setOpen] = useState(false);
+  const fieldsRef = useRef<HTMLElement>(null);
   const {
     draft,
     applied: draftPeriod,
@@ -68,6 +69,12 @@ export function PurchasePeriodSheet({ period }: PurchasePeriodSheetProps) {
     setKnownHref(appliedHref);
     setOpen(false);
   }
+
+  // 案内が出ている間は領域が Tab の順に入るため、開いたときの focus を最初の入力へ当て直す。
+  const focusFirstField = useCallback((event: Event) => {
+    event.preventDefault();
+    fieldsRef.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, []);
 
   const confirm = useCallback(() => {
     // 期間が変わらないなら届くものが無いので、その場で閉じる。
@@ -99,17 +106,27 @@ export function PurchasePeriodSheet({ period }: PurchasePeriodSheetProps) {
           </Button>
         </SheetTrigger>
       </ActionBar>
-      <SheetContent aria-busy={pending} className="flex flex-col" side="bottom">
+      <SheetContent
+        aria-busy={pending}
+        className="flex flex-col"
+        onOpenAutoFocus={focusFirstField}
+        side="bottom"
+      >
         <SheetHeader>
           <SheetTitle>期間で絞り込む</SheetTitle>
           <SheetDescription>期間を選んでから、下の操作で一覧に反映します。</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4">
+        <ScrollArea
+          className="min-h-16 flex-1 overscroll-auto px-4"
+          aria-label="期間の条件"
+          ref={fieldsRef}
+          tabIndex={missing === null ? -1 : 0}
+        >
           <PurchasePeriodFields draft={draft} onChange={change} />
           {missing === null ? null : (
             <p className="pt-3 text-muted-foreground text-sm">{missing}</p>
           )}
-        </div>
+        </ScrollArea>
         <SheetFooter>
           <Button disabled={draftPeriod === null} onClick={confirm} type="button">
             この期間で見る

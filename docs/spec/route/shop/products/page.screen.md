@@ -181,6 +181,8 @@ name.
 
 **When the outcome of adding to the cart is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed. The reason tells the user to check whether it went through before trying again, because doing it again would add to the first result.
 
+**A failure that arrives after the conditions were changed appears above the list moved to.** It has not been seen yet, so moving does not discard it.
+
 **The number loaded and the total count are shown.** Showing only the number loaded in the form "N of the whole" would read as knowing a number
 that is actually unknown. The count and the loading status are announced separately (combining them into one
 sentence would re-read the count on every load).

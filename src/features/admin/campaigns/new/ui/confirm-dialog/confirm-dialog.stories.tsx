@@ -33,6 +33,8 @@ const meta = {
   },
   args: {
     open: true,
+    pending: false,
+    openerRef: { current: null },
     onDismiss: () => undefined,
     formAction: () => Promise.resolve(),
     confirmation: CONFIRMATION,

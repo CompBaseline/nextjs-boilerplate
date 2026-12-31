@@ -6,7 +6,7 @@ import type { Cart } from "@/model/cart/cart";
 import { withPartSpan } from "@/observability/render-span";
 import { CART_PATH } from "../../facade/paths/paths";
 import { CartCheckoutLink } from "../checkout-link/checkout-link";
-import { CartClearButton } from "../clear-button/clear-button";
+import { CartClearRequestButton } from "../clear-request-button/clear-request-button";
 import { CartLineList } from "../line-list/line-list";
 import { CartLineRow } from "../line-row/line-row";
 import { CartRemovalNoticeList } from "../removal-notice/removal-notice";
@@ -67,7 +67,7 @@ export const CartContents = withPartSpan(
           />
         </ScrollArea>
 
-        <CartClearButton />
+        <CartClearRequestButton />
       </div>
     );
   },

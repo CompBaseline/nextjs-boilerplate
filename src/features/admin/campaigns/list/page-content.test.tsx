@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { CAMPAIGN_PAGE_MAX } from "@/adapters/server/api/campaigns";
+
+import { failedActionState } from "@/model/action-state";
 
 import type { AdminCampaignResultsProps } from "./results";
 
@@ -16,6 +19,8 @@ const { results, request } = vi.hoisted(() => {
 
 vi.mock("./results", async () => {
   const { use } = await import("react");
+  const { useCampaignSuspension } = await import("./ui/suspension/suspension");
+  const { SUSPEND_FORM_NAMES } = await import("./form-names");
 
   return {
     AdminCampaignResults: (props: AdminCampaignResultsProps) => {
@@ -24,18 +29,26 @@ vi.mock("./results", async () => {
         use(request.current);
       }
 
-      return <p>{`${props.location.page} ページ目の行`}</p>;
+      const { formAction } = useCampaignSuspension();
+
+      return (
+        <form action={formAction}>
+          <p>{`${props.location.page} ページ目の行`}</p>
+          <input name={SUSPEND_FORM_NAMES.campaignCode} type="hidden" value="SPRING2026" />
+          <button type="submit">停止する</button>
+        </form>
+      );
     },
   };
 });
 
-import type { SuspendCampaignState } from "./form-state";
+import type { SuspendCampaignAction, SuspendCampaignState } from "./form-state";
 import { AdminCampaignListPageContent } from "./page-content";
 import { ADMIN_CAMPAIGN_PAGE_SIZE } from "./page-size";
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 
-const suspendAction = () => Promise.resolve<SuspendCampaignState>({ status: "idle" });
+const idle = () => Promise.resolve<SuspendCampaignState>({ status: "idle" });
 
 function deferred() {
   let resolve: () => void = () => undefined;
@@ -46,7 +59,10 @@ function deferred() {
   return { promise, resolve };
 }
 
-function contentOf(searchParams: Record<string, string | string[] | undefined>) {
+function contentOf(
+  searchParams: Record<string, string | string[] | undefined>,
+  suspendAction: SuspendCampaignAction = idle,
+) {
   return (
     <AdminCampaignListPageContent
       now={NOW}
@@ -152,12 +168,22 @@ describe("AdminCampaignListPageContent", () => {
     expect(lastResultsProps()?.now).toBe(NOW);
   });
 
-  it("停止の送信先を、そのまま一覧へ渡す", async () => {
-    render(contentOf({}));
+  it("ページを移った後に届いた停止の失敗を、移った先の一覧の上に出す", async () => {
+    const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    const suspendAction = () => promise;
+    const { rerender } = render(contentOf({ page: "1" }, suspendAction));
 
-    await screen.findByText("1 ページ目の行");
+    await userEvent.click(await screen.findByRole("button", { name: "停止する" }));
+    rerender(contentOf({ page: "2" }, suspendAction));
+    await screen.findByText("2 ページ目の行");
+    await act(async () => resolve(failedActionState({ formError: "応答がありません" })));
 
-    expect(lastResultsProps()?.suspendAction).toBe(suspendAction);
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
+
+    rerender(contentOf({ page: "3" }, suspendAction));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 検査を通る", async () => {

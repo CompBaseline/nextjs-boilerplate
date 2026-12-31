@@ -28,7 +28,7 @@ export type HeldScreen = {
   readonly seal: string | null;
   /** その封を何回目に送ったか。 */
   readonly round: number;
-  /** 開けた中身を持っているか。 */
+  /** 開けた中身か、成立した後も残した中身を持っているか。 */
   readonly keepsContent: boolean;
 };
 
@@ -62,6 +62,12 @@ type Answered = {
 /** 送信の答え。`expired-unsent` は、期限を過ぎたので送っていないこと。 */
 type AnswerEvent = Answered & {
   readonly type: "completed" | "refused" | "unanswered" | "expired-unsent";
+  /**
+   * 成立を見せた後も、送った中身を画面に残すか。
+   *
+   * @defaultValue false
+   */
+  readonly keepsContent?: boolean;
 };
 
 /** 本人が押したこと。 */
@@ -195,7 +201,7 @@ export function stepHeldScreen(
 
   const [next, actions] = advanceRevision(screen, respond(screen, event, around));
   const drops = includes(actions, "drop-content");
-  const holdsOn = screen.keepsContent && !drops;
+  const holdsOn = (screen.keepsContent || next.keepsContent) && !drops;
   const leaves = next.phase === "resting";
   const keepsContent = includes(actions, "show-content") || (holdsOn && !leaves);
 
@@ -362,6 +368,8 @@ function reread(
  * 本人が見ていると言い切れなければ、知らせず、控えも消しません。言い切れるのは、送った時から印の組が
  * 替わっていないか、いまの組で中身を開けた後だけです。次に読み直した時に、本人を確かめて知らせます。
  *
+ * 残すよう求められた中身は、答えを待っていた画面でだけ残します。次に画面が隠れるか、読み直すときに捨てます。
+ *
  * もう知らせた成立は、知らせ直しません。同じ封を送り直していると、成立の答えが 2 回届くことがあります。
  *
  * @param screen - いまの画面
@@ -371,7 +379,7 @@ function reread(
  */
 function onCompleted(
   screen: HeldScreen,
-  { seal, pair, isTold }: AnswerEvent,
+  { seal, pair, isTold, keepsContent = false }: AnswerEvent,
   around: HeldSurroundings,
 ): HeldStep {
   const remembered: HeldAction = { type: "remember-completed", seal };
@@ -386,6 +394,9 @@ function onCompleted(
   const shown: readonly HeldAction[] = isTold ? [] : [{ type: "show-completed", seal }];
   const cleared = enter(advanced(screen), "clear");
 
+  if (isMine && screen.phase === "sending" && keepsContent && !isTold) {
+    return [{ ...cleared, keepsContent }, [...actions, ...shown]];
+  }
   if (isMine) return [cleared, [...actions, ...shown, { type: "drop-content" }]];
   if (screen.phase === "unverifiable" && isHeld) return [cleared, [...actions, ...shown]];
   if (isTold) return [screen, actions];

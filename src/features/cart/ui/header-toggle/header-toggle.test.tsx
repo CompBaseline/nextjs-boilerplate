@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 
 import { useCartStore } from "@/stores/cart-store";
 
+import { focusCart } from "../../focus-target";
 import { CartHeaderToggle } from "./header-toggle";
 
 beforeEach(() => {
@@ -19,6 +20,14 @@ describe("CartHeaderToggle", () => {
 
     expect(screen.getByText("2")).toBeVisible();
     expect(screen.getByRole("button", { name: "カート 2 点を開く" })).toBeVisible();
+  });
+
+  it("カートの中に focus を戻す先が無いとき、この操作が受け取る", () => {
+    render(<CartHeaderToggle count={2} />);
+
+    focusCart("main");
+
+    expect(screen.getByRole("button", { name: "カート 2 点を開く" })).toHaveFocus();
   });
 
   it("閉じているとき、開く操作として読める", () => {
