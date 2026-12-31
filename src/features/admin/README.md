@@ -257,7 +257,7 @@ defines or issues a coupon asks for.
 | `coupon-scope.ts` | Reading and wording a coupon's scope: the kind and its one target |
 | `coupon-summary.ts` | The discount and scope fields a confirmation sends, and how the discount, scope and wall-clock values read back in it |
 | `use-product-candidates.ts` | Product candidates a scope searches by name, fetched from the browser as typed |
-| `wall-clock.ts` | Fixes a `datetime-local` wall-clock value into an instant in the time zone of the person who typed it, and reads that instant back. Called in the browser. A value it cannot read is kept as typed, so the reader rejects it instead of it passing as an empty optional field |
+| `wall-clock.ts` | Fixes a `datetime-local` wall-clock value into an instant in the time zone of the person who typed it, and turns that instant back into a wall-clock value. Both are done in the browser. Reading a fixed instant as a date-time works on either side. A value it cannot read, including a time skipped by daylight saving, is kept as typed, so the reader rejects it instead of it passing as an empty optional field |
 | `use-coupon-form-values.ts` | Input values, touched markers and per-field errors of a form that takes the discount and scope from the shared fields. The screen supplies its own empty values and its judgment |
 | `recorded-fields.ts` | Turns a submitted form into the fields a record keeps, and back |
 | `confirmation-feedback.ts` | Where each failure message of a confirmed submission is shown — in the confirmation or beside the field — and how a resend's conflict is read. The screen decides which result closes the confirmation |
