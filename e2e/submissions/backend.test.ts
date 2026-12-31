@@ -8,6 +8,7 @@ import {
   OPERATION,
   type Plan,
   reportSchema,
+  SHIPPABLE_PATH,
   serveSubmissionBackend,
   type Upstream,
 } from "./backend";
@@ -142,6 +143,21 @@ describe("serveSubmissionBackend", () => {
 
     expect((await backend.report()).completed).toHaveLength(1);
     expect((await backend.report("Bearer test-access-token:two")).completed).toHaveLength(2);
+  });
+
+  it("発送待ちの一覧から先頭の便を除くのは、指示した間だけ", async () => {
+    const backend = await start(answering({ groups: [{ userId: "a" }, { userId: "b" }] }));
+    const read = async () => (await backend.get(SHIPPABLE_PATH)).json();
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "a" }, { userId: "b" }] });
+
+    await backend.plan({ hidesFirstGroup: true });
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "b" }] });
+
+    await backend.plan({ hidesFirstGroup: false });
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "a" }, { userId: "b" }] });
   });
 
   it("同じキーの 2 回目には、中継せずに初めの応答を返す", async () => {

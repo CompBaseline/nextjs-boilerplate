@@ -17,6 +17,7 @@ vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
 
 import { ShipmentQueueResults } from "./results";
 import { DISPATCH_GROUPS, SHIPPED_PURCHASES } from "./shipments.fixture";
+import { ShipmentResults } from "./ui/shipment-results/shipment-results";
 
 const shipAction = vi.fn();
 const deliverAction = vi.fn();
@@ -29,19 +30,25 @@ beforeEach(() => {
 
 describe("ShipmentQueueResults", () => {
   it("取得した便をそのまま描く", async () => {
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(screen.getByText(DISPATCH_GROUPS[0]?.userId ?? "")).toBeVisible();
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    const { container } = render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("取得した発送済みの注文もそのまま描く", async () => {
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(screen.getByText(SHIPPED_PURCHASES[0]?.code ?? "")).toBeVisible();
   });

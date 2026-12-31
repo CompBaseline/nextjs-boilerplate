@@ -30,6 +30,8 @@ const INQUIRY_REPLY_PATH = /^\/v1\/inquiries\/[0-9a-f-]{36}\/messages$/;
 export const COUPONS_PATH = "/v1/users/me/coupons";
 
 const CART_PATH = "/v1/carts/me";
+/** 発送を待つ便を読むパス。 */
+export const SHIPPABLE_PATH = "/v1/purchases/shippable";
 const USER_PATH = /^\/v1\/users\/(?<id>[0-9a-f-]{36})$/;
 
 const planSchema = z.object({
@@ -45,6 +47,8 @@ const planSchema = z.object({
   unreadable: z.string().optional(),
   /** 購入履歴の続きを、終わりなく返すか。 */
   endlessHistory: z.boolean().default(false),
+  /** 発送待ちの一覧から、先頭の便を除くか。 */
+  hidesFirstGroup: z.boolean().default(false),
   /** カートの先頭の行のうち、変える値。 */
   firstLine: z
     .object({
@@ -79,6 +83,7 @@ const cartSchema = z.looseObject({ items: z.array(z.looseObject({})) });
 /** 尽きない購入履歴が、1 回に返す件数。 */
 export const HISTORY_PAGE_SIZE = 20;
 const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) });
+const shippableSchema = z.looseObject({ groups: z.array(z.unknown()) });
 const userSchema = z.looseObject({ id: z.string() });
 
 /** 成立させた送信。`answer` は、初めの応答ができるまで null。 */
@@ -170,7 +175,7 @@ async function answer(
   upstream: Upstream,
 ): Promise<void> {
   const exchange = await read(incoming);
-  const { pathname, searchParams } = new URL(exchange.url);
+  const { pathname } = new URL(exchange.url);
 
   if (pathname.startsWith(CONTROL_PATH)) {
     const account = accountOf(decodeURIComponent(pathname.slice(CONTROL_PATH.length)));
@@ -196,13 +201,31 @@ async function answer(
 
   if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
 
-  const { endlessHistory, firstLine, refuseWrites, unreadable } = account.plan;
-  if (exchange.method !== "GET" && refuseWrites !== undefined) {
-    return writeJson(response, refuseWrites, REFUSAL);
+  const { plan } = account;
+  if (exchange.method !== "GET" && plan.refuseWrites !== undefined) {
+    return writeJson(response, plan.refuseWrites, REFUSAL);
   }
-  if (pathname === unreadable) return writeJson(response, 503, REFUSAL);
+  if (pathname === plan.unreadable) return writeJson(response, 503, REFUSAL);
 
-  const answered = await forward(exchange, upstream);
+  await relayAsPlanned(await forward(exchange, upstream), exchange.url, plan, response);
+}
+
+/**
+ * 操作ではない要求への中継先の応答を、指示と、要求した利用者の id に合わせて返す。合わせる所が無ければそのまま返す。
+ *
+ * @param answered - 中継先の応答
+ * @param url - 届いた要求の URL
+ * @param plan - その人の指示
+ * @param response - 書き込む応答
+ */
+async function relayAsPlanned(
+  answered: Response,
+  url: string,
+  plan: Account["plan"],
+  response: ServerResponse,
+): Promise<void> {
+  const { pathname, searchParams } = new URL(url);
+  const { endlessHistory, firstLine, hidesFirstGroup } = plan;
 
   if (pathname === CART_PATH && firstLine !== undefined) {
     const cart = cartSchema.parse(await answered.json());
@@ -212,6 +235,12 @@ async function answer(
       ...cart,
       items: [{ ...first, ...firstLine }, ...rest],
     });
+  }
+
+  if (pathname === SHIPPABLE_PATH && hidesFirstGroup) {
+    const { groups, ...page } = shippableSchema.parse(await answered.json());
+
+    return writeJson(response, answered.status, { ...page, groups: groups.slice(1) });
   }
 
   if (pathname === OPERATION.order && endlessHistory) {
