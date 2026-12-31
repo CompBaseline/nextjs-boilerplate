@@ -190,8 +190,10 @@ function floorTbtOf(
   const [floor] = floors;
 
   if (floor === undefined || floors.length > 1) {
+    const place = shard === undefined ? "この実行" : `${shard} 台目`;
+
     throw new Error(
-      `床（${screen}）の計測が、${shard === undefined ? "この実行" : `${shard} 台目`}に ${floors.length} 件あります。1 件でないと TBT を判定できません。`,
+      `床（${screen}）の計測が、${place}に ${floors.length} 件あります。1 件でないと TBT を判定できません。`,
     );
   }
 
