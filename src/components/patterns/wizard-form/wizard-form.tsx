@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "@/components/cn";
@@ -67,6 +67,22 @@ function WizardStepLink({
       {title}
     </button>
   );
+}
+
+/** いまの段階から隣の段階へ動くボタン。 */
+function StepMoveButton({
+  from,
+  onMove,
+  to,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "onClick" | "type"> & {
+  from: string;
+  onMove: (to: string, from: string) => void;
+  to: string;
+}) {
+  const move = useCallback(() => onMove(to, from), [from, onMove, to]);
+
+  return <Button {...props} onClick={move} type="button" />;
 }
 
 /** 段階の行き来の状態。位置ではなく `id` で持つので、段階が足されても別の段階を指さない。 */
@@ -247,18 +263,13 @@ export function WizardForm({
     }
   }, [currentPanelId]);
 
-  const goPrevious = useCallback(
-    () => setRecorded((moved) => ({ ...moved, currentId: previousId })),
-    [previousId],
-  );
-
   const goNext = useCallback(
-    () =>
+    (to: string, from: string) =>
       setRecorded((moved) => ({
-        currentId: nextId,
-        passedIds: new Set(moved.passedIds).add(current.id),
+        currentId: to,
+        passedIds: new Set(moved.passedIds).add(from),
       })),
-    [current.id, nextId],
+    [],
   );
 
   const goTo = useCallback(
@@ -313,27 +324,29 @@ export function WizardForm({
         className="flex flex-wrap items-center justify-end gap-2"
         data-slot="wizard-form-actions"
       >
-        <Button
+        <StepMoveButton
           disabled={locked || currentIndex === 0}
-          onClick={goPrevious}
-          type="button"
+          from={current.id}
+          onMove={goTo}
+          to={previousId}
           variant={BUTTON_VARIANT.OUTLINE}
         >
           {previousLabel}
-        </Button>
+        </StepMoveButton>
         {isLast ? (
           <Fragment key="submit">{submit}</Fragment>
         ) : (
-          <Button
+          <StepMoveButton
             disabled={locked || current.blocked}
+            from={current.id}
             // 送信の操作と同じ DOM 要素を使い回させない。押している間に submit へ変わると、進んだうえで
             // form まで送信される。
             key="next"
-            onClick={goNext}
-            type="button"
+            onMove={goNext}
+            to={nextId}
           >
             {current.nextLabel ?? nextLabel}
-          </Button>
+          </StepMoveButton>
         )}
       </div>
     </div>
