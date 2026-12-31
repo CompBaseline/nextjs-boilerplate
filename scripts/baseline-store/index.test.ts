@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -19,7 +19,11 @@ const env = {
   GIT_COMMITTER_EMAIL: "test@example.com",
 };
 
-type Disturbance = { readonly failAt?: string; readonly moveAt?: string };
+type Disturbance = {
+  readonly failAt?: string;
+  readonly moveAt?: string;
+  readonly refusesCommit?: boolean;
+};
 
 let room: string;
 let app: string;
@@ -35,7 +39,7 @@ function git(cwd: string, ...args: readonly string[]): string {
  *
  * @param args - 入口へ渡す引数
  * @param disturbance - `failAt` はその git の操作を失敗させ、`moveAt` は保存先を触るその操作の直前に、
- *   保存先を別のコミットへ動かす
+ *   保存先を別のコミットへ動かす。`refusesCommit` は、コミットを名指しした取り寄せを断る
  * @returns 終了コードと標準エラー出力
  */
 function run(args: readonly string[], disturbance: Disturbance = {}) {
@@ -54,6 +58,7 @@ function run(args: readonly string[], disturbance: Disturbance = {}) {
         MOVE_TO: root,
         FAIL_AT: disturbance.failAt ?? "",
         MOVE_AT: disturbance.moveAt ?? "",
+        REFUSES_COMMIT: disturbance.refusesCommit === true ? "1" : "",
       },
     },
   );
@@ -120,7 +125,9 @@ const real = (...given) =>
 if (command === process.env.MOVE_AT && args.at(-1).endsWith("${DESTINATION}")) {
   real("--git-dir", process.env.STORE, "update-ref", "${DESTINATION}", process.env.MOVE_TO);
 }
-process.exitCode = command === process.env.FAIL_AT ? 1 : real(...args);
+const isRefused =
+  process.env.REFUSES_COMMIT === "1" && command === "fetch" && /^[0-9a-f]{40}$/.test(args.at(-1));
+process.exitCode = isRefused || command === process.env.FAIL_AT ? 1 : real(...args);
 `,
     { mode: 0o755 },
   );
@@ -219,7 +226,11 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
     expect(pointer()).toBe(root);
   });
 
-  it("指し先が衝突していれば、送らずに止まり、衝突を残す", () => {
+  it.each([
+    ["撮り直した画像があっても", "撮り直した画像"],
+    ["撮り直した画像が無くても", "前の画像"],
+  ])("指し先が衝突していれば、%s、送らずに止まり、衝突を残す", (_, image) => {
+    writeFileSync(join(app, "baseline/images/a.png"), image);
     conflictPointer();
 
     expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("衝突しています") });
@@ -283,6 +294,26 @@ describe("baseline-store check の入口", { timeout: 30_000 }, () => {
     });
   });
 
+  it("コミットを名指しした取り寄せが断られても、指す版が置き場に残っていれば止まる", () => {
+    emptyStoreHead();
+    pointAt(publishNewer());
+
+    expect(run(["check"], { refusesCommit: true })).toEqual({
+      status: 1,
+      stderr: expect.stringContaining("make baseline-sync"),
+    });
+  });
+
+  it("指す版が置き場に残っているかを確かめられなければ止まる", () => {
+    emptyStoreHead();
+    pointAt("1".repeat(40));
+
+    expect(run(["check"], { failAt: "fetch" })).toEqual({
+      status: 1,
+      stderr: expect.stringContaining("確かめられませんでした"),
+    });
+  });
+
   it("指し先が衝突していれば止まる", () => {
     conflictPointer();
 
@@ -291,4 +322,47 @@ describe("baseline-store check の入口", { timeout: 30_000 }, () => {
       stderr: expect.stringContaining("衝突しています"),
     });
   });
+});
+
+describe("撮り直しの make", { timeout: 30_000 }, () => {
+  /** 確認に少し時間が掛かって失敗する `pnpm` を先に置き、並べて走る make を起動する。 */
+  function make(...goals: readonly string[]) {
+    const calls = join(room, "calls");
+    cpSync(join(ROOT, "Makefile"), join(app, "Makefile"));
+    cpSync(join(ROOT, ".makefiles"), join(app, ".makefiles"), { recursive: true });
+    writeFileSync(calls, "");
+    for (const name of ["pnpm", "docker"]) {
+      writeFileSync(
+        join(room, "bin", name),
+        `#!/bin/sh
+echo "${name} $*" >> "${calls}"
+case "$*" in *"baseline-store check"*) sleep 1; exit 1 ;; esac
+`,
+        { mode: 0o755 },
+      );
+    }
+    const { status } = spawnSync("make", ["-j4", ...goals], {
+      cwd: app,
+      encoding: "utf8",
+      timeout: 20_000,
+      env: {
+        ...env,
+        PATH: `${join(room, "bin")}:${process.env["PATH"]}`,
+        REAL_PATH: process.env["PATH"],
+      },
+    });
+
+    return { status, calls: readFileSync(calls, "utf8").trim().split("\n") };
+  }
+
+  // ----- 異常系 -----
+  it.each([[["vrt-update"]], [["vrt-update", "a11y"]], [["e2e-update"]]])(
+    "%s は、手元の基準画像の確認が失敗すれば、build も撮影も始めない",
+    (goals) => {
+      const { status, calls } = make(...goals);
+
+      expect(status).not.toBe(0);
+      expect(calls).toEqual([expect.stringContaining("baseline-store check")]);
+    },
+  );
 });

@@ -74,6 +74,10 @@ const STALE_BEFORE_PUSH_MESSAGE = `手元の基準画像が、いまのブラン
    make baseline-sync で画像を合わせてから、もう一度送ってください。撮った画像と重なって合わせられないときは、
    git submodule update --force ${SUBMODULE_PATH} で撮った画像を捨てて合わせ、撮り直してください。`;
 
+/** 指す版が置き場に残っているかを、確かめられなかったときの案内。 */
+const UNREACHABLE_MESSAGE = `いまのブランチの指す版が、置き場に残っているかを確かめられませんでした。
+   置き場へつながることを確かめてから、もう一度実行してください。`;
+
 /** 促すときの終了コード。1 は問い合わせ自体の失敗に取ってある。 */
 const NEEDS_PRUNE_EXIT_CODE = 10;
 
@@ -385,15 +389,31 @@ function headHasImages(): boolean {
 /**
  * コミットが置き場に残っているかを答える。手元に無ければ取り寄せる。
  *
+ * @remarks
+ * コミットを名指しした取り寄せはサーバーが断ることがあるので、そのときは全部のブランチから探す。
+ * 置き場につながらなければ、案内を出して終わる。
+ *
  * @param commit - 置き場のコミット
- * @returns 残っていれば true。掃除で消えたか、取り寄せられなければ false
+ * @returns 残っていれば true。掃除で消えていれば false
  */
 function isInStore(commit: string): boolean {
-  if (treeOf(commit) !== null) return true;
+  if (treeOf(commit) !== null || canFetch(commit)) return true;
+  if (!canFetch("+refs/heads/*:refs/remotes/origin/*")) fail(UNREACHABLE_MESSAGE);
+
+  return treeOf(commit) !== null;
+}
+
+/**
+ * 置き場から取り寄せる。
+ *
+ * @param refspec - 取り寄せるもの
+ * @returns 取り寄せられれば true
+ */
+function canFetch(refspec: string): boolean {
   try {
     execFileSync(
       "git",
-      ["-C", SUBMODULE_PATH, "fetch", "--quiet", "--depth", "1", "origin", commit],
+      ["-C", SUBMODULE_PATH, "fetch", "--quiet", "--depth", "1", "origin", refspec],
       { stdio: "ignore" },
     );
 

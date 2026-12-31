@@ -91,7 +91,6 @@ E2E_KEEP_BUILD :=
 # 並べると後の検証が走らないまま成功する。
 E2E_RUN_GOALS := e2e-build e2e-run e2e e2e-update e2e-maintenance e2e-metadata lighthouse
 E2E_REQUESTED = $(filter $(E2E_RUN_GOALS),$(MAKECMDGOALS))
-E2E_REQUIRE_SINGLE = $(if $(word 2,$(E2E_REQUESTED)),$(error ❌ $(E2E_REQUESTED) は 1 回の make に 1 つだけ指定してください))
 
 # 起動の手前で確かめること。基準画像を要求するのは撮る側だけなので、呼ぶ側が差し替える。
 E2E_PRECHECK ?= $(E2E_REQUIRE_BASELINES)
@@ -138,7 +137,7 @@ E2E_HOSTNAME ?=
 # build はホストで行う。生成物を先に作ってからコンテナへ見せる (vrt の build-storybook と同じ形)。
 .PHONY: e2e-build ## 画面を通した検証が使う本番ビルドを作る (e2e / lighthouse から呼ばれる)
 e2e-build:
-	$(E2E_REQUIRE_SINGLE)
+	$(if $(word 2,$(E2E_REQUESTED)),$(error ❌ $(E2E_REQUESTED) は 1 回の make に 1 つだけ指定してください))
 	@command -v pnpm >/dev/null 2>&1 || { echo "❌ pnpm が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }
 	@# 取得結果のキャッシュを捨ててから build する。`cache: "force-cache"` を指定した取得は
 	@# .next/cache へ残り、CI では別のブランチの build が作ったものが復元される。残したまま撮ると、
@@ -249,11 +248,13 @@ e2e-retake:
 # 撮り直しても送らない。送るのは make baseline-push だけで、置き場は story 単位の撮影と共有する。
 e2e-update: E2E_UPDATE := --update-snapshots
 e2e-update: BASELINE_RETAKE := 1
-# 確かめ終えてから build と撮影へ進む。前提として並べると、-j 付きの呼び出しで順序が付かない。
-e2e-update: baseline-check
-	$(E2E_REQUIRE_SINGLE)
-	@$(MAKE) e2e-run E2E_UPDATE="$(E2E_UPDATE)"
+e2e-update: e2e-run
 	@echo "🎞️ 撮影しました。置き場へ送るまでは手元だけの状態です（make e2e-retake なら続けて送ります）。"
+
+# 確かめ終えてから build へ進む。e2e-update の前提に並べると、-j 付きの呼び出しで順序が付かない。
+ifneq ($(filter e2e-update,$(MAKECMDGOALS)),)
+e2e-build: baseline-check
+endif
 
 # 停止中の検証。同じ立て付け（build → 起動 → コンテナのブラウザから当てる → 片付け）へ、
 # 起動の環境と当てる設定だけを差し替えて乗せる。
