@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -55,6 +55,7 @@ async function openItem(menuItemName: string, triggerName = "自分の担当") {
   const menu = await openMenu(triggerName);
 
   await userEvent.click(within(menu).getByRole("menuitem", { name: menuItemName }));
+  await screen.findByRole(menuItemName === "削除" ? "alertdialog" : "dialog");
 }
 
 describe("SavedViews", () => {
@@ -284,6 +285,21 @@ describe("SavedViews", () => {
 
     expect(onRename).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { item: "現在の条件を保存", role: "dialog" },
+    { item: "名前を変更", role: "dialog" },
+    { item: "削除", role: "alertdialog" },
+  ])("$item をやめると、focus が trigger へ戻る", async ({ item, role }) => {
+    renderSavedViews();
+
+    await openItem(item);
+    await userEvent.click(
+      within(screen.getByRole(role)).getByRole("button", { name: "キャンセル" }),
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "自分の担当" })).toHaveFocus());
   });
 
   it("名前の変更をやめた後に保存を開くと、名前は空から始まる", async () => {

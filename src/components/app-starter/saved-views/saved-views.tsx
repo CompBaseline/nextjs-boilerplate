@@ -41,6 +41,7 @@ import {
 } from "@/components/design-system/overlay/dropdown-menu/dropdown-menu";
 import { DROPDOWN_MENU_ITEM_VARIANT } from "@/components/design-system/overlay/dropdown-menu/dropdown-menu.definition";
 import { ChevronsUpDownIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/icon";
+import { useRunAfterClose } from "@/components/use-run-after-close";
 import { SAVED_VIEWS_DIALOG, type SavedViewsDialog } from "./saved-views.definition";
 
 /** 保存済みの一覧条件 1 件。 */
@@ -134,6 +135,7 @@ export function SavedViews({
   const nameInputId = useId();
   const [dialog, setDialog] = useState<SavedViewsDialog | null>(null);
   const [draftName, setDraftName] = useState("");
+  const { choose, runChosen } = useRunAfterClose();
 
   const currentView = views.find((view) => view.id === currentViewId) ?? null;
   const hasCurrentView = currentView !== null;
@@ -153,6 +155,10 @@ export function SavedViews({
 
   /** 削除の確認を開く。 */
   const openDelete = useCallback(() => setDialog(SAVED_VIEWS_DIALOG.DELETE), []);
+
+  const chooseCreate = useCallback(() => choose(openCreate), [choose, openCreate]);
+  const chooseRename = useCallback(() => choose(openRename), [choose, openRename]);
+  const chooseDelete = useCallback(() => choose(openDelete), [choose, openDelete]);
 
   /**
    * 開いている dialog を閉じる。
@@ -230,7 +236,7 @@ export function SavedViews({
             <ChevronsUpDownIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
+        <DropdownMenuContent align="start" onCloseAutoFocus={runChosen}>
           <DropdownMenuLabel>{label}</DropdownMenuLabel>
           {views.length === 0 ? (
             <DropdownMenuItem disabled>保存した条件はありません</DropdownMenuItem>
@@ -244,17 +250,17 @@ export function SavedViews({
             </DropdownMenuRadioGroup>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={openCreate}>
+          <DropdownMenuItem onSelect={chooseCreate}>
             <PlusIcon aria-hidden="true" />
             現在の条件を保存
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={!hasCurrentView} onSelect={openRename}>
+          <DropdownMenuItem disabled={!hasCurrentView} onSelect={chooseRename}>
             <PencilIcon aria-hidden="true" />
             名前を変更
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!hasCurrentView}
-            onSelect={openDelete}
+            onSelect={chooseDelete}
             variant={DROPDOWN_MENU_ITEM_VARIANT.DESTRUCTIVE}
           >
             <TrashIcon aria-hidden="true" />
