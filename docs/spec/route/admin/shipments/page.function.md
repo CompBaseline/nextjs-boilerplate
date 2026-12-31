@@ -46,8 +46,8 @@ per order. No shipment groups like those for dispatch are built.
 screen follows the cursor to the end and reverses the order. An order that has waited longest is the one most likely to need
 attention.
 
-**Reading stops at 2,000 orders.** The orders left out are the oldest ones, because the contract returns the newest first. The
-screen then says that not every order is shown.
+**Reading stops after ten requests, which is at most 2,000 orders.** The orders left out are the oldest ones, because the contract
+returns the newest first. The screen then says that not every order is shown.
 
 ## Dispatch
 
