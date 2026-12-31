@@ -309,6 +309,9 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   let cancelReconnect: (() => void) | null = null;
   let cancelFlush: (() => void) | null = null;
 
+  /** 張り直しの待ち時間は明けたが、窓が閉じるのを待っているか。 */
+  let isReconnectDue = false;
+
   /**
    * いま有効な接続の世代。
    *
@@ -337,8 +340,9 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
   }
 
-  /** 開いている接続を閉じ、参照を外す。 */
+  /** 開いている接続を閉じ、参照を外す。閉じた接続から遅れて届く知らせは、もう効かない。 */
   function closeSource(): void {
+    generation += 1;
     source?.close();
     source = null;
   }
@@ -347,6 +351,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   function clearReconnect(): void {
     cancelReconnect?.();
     cancelReconnect = null;
+    isReconnectDue = false;
   }
 
   /**
@@ -383,7 +388,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
   }
 
-  /** 整列の窓を閉じる合図を、二重に予約しないよう 1 回だけ仕掛ける。 */
+  /** 整列の窓を閉じる合図を、二重に予約しないよう 1 回だけ仕掛ける。窓を待っていた張り直しは、閉じた後に始める。 */
   function scheduleFlush(): void {
     if (cancelFlush !== null) {
       return;
@@ -391,20 +396,25 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
 
     cancelFlush = deps.setTimer(() => {
       cancelFlush = null;
-      flush();
+
+      try {
+        flush();
+      } finally {
+        if (isReconnectDue) {
+          isReconnectDue = false;
+          void start();
+        }
+      }
     }, WINDOW_MS);
   }
 
   /** 正本の取り直しを要求する。開始位置を持たない購読はその場で張り直し、持つ購読は取り直しの完了を待つ。 */
   function requestResync(): void {
-    if (awaitingResync || closed) {
-      return;
-    }
-
     clearReconnect();
     closeSource();
 
     if (!positioned) {
+      connection = null;
       anchored = false;
       window.resume(STREAM_ORIGIN);
       scheduleReconnect();
@@ -421,6 +431,9 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   /**
    * 張り直しを 1 回予約する。
    *
+   * @remarks
+   * 待ち時間が明けても窓に event が残っていれば、窓が閉じるのを待ち、閉じた後の窓の位置から張り直します。
+   *
    * @param hintMs - サーバが示した目安。無ければ回数から待ち時間を決める
    */
   function scheduleReconnect(hintMs?: number): void {
@@ -436,6 +449,13 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     attempt += 1;
     cancelReconnect = deps.setTimer(() => {
       cancelReconnect = null;
+
+      if (window.pending()) {
+        isReconnectDue = true;
+
+        return;
+      }
+
       void start();
     }, delay);
   }
@@ -487,8 +507,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
    */
   function connect(target: StreamConnection): void {
     closeSource();
-
-    generation += 1;
+    emit({ kind: "connecting" });
 
     const mine = generation;
     /**
@@ -500,8 +519,6 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
 
     let opened = false;
     const isAnchored = anchored;
-
-    emit({ kind: "connecting" });
 
     source = deps.createSource(withCursor(target.url, isAnchored ? window.cursor() : null), {
       onOpen: () => {
@@ -613,6 +630,12 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
       }
 
       if (connection === null || closed || halted || awaitingResync) {
+        return;
+      }
+
+      if (deps.isHidden()) {
+        waitForVisible();
+
         return;
       }
 

@@ -193,7 +193,7 @@ describe("AdminInquiryConversation", () => {
   it("開いている問い合わせが動いたら、正本を取り直す", () => {
     renderIn(Tab);
 
-    act(() => lastOptions().onEvents([feedEvent(ADMIN_INQUIRY_ID)]));
+    act(() => lastOptions().onEvents([feedEvent(ADMIN_INQUIRY_ID)], false));
 
     expect(refresh).toHaveBeenCalledOnce();
   });
@@ -201,9 +201,23 @@ describe("AdminInquiryConversation", () => {
   it("別の問い合わせの更新では取り直さない", () => {
     renderIn(Tab);
 
-    act(() => lastOptions().onEvents([feedEvent(OTHER_INQUIRY_ID)]));
+    act(() => lastOptions().onEvents([feedEvent(OTHER_INQUIRY_ID)], false));
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { title: "開いている問い合わせ", moved: ADMIN_INQUIRY_ID },
+    { title: "別の問い合わせ", moved: OTHER_INQUIRY_ID },
+  ])("$titleの更新と取り直しの求めが一緒に届いたら、1 度だけ取り直す", ({ moved }) => {
+    renderIn(Tab);
+
+    act(() => {
+      lastOptions().onEvents([feedEvent(moved)], true);
+      lastOptions().onResync();
+    });
+
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("取り直しを求められたときも取り直す", () => {

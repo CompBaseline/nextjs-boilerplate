@@ -261,7 +261,7 @@ describe("useStream", () => {
 
     act(() => hearings[0]?.onConfirmed(1));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], false);
   });
 
   it("答えを待つ間に届いた物では重ねて訊かず、ログインの印だけを読み直す", () => {
@@ -309,7 +309,7 @@ describe("useStream", () => {
     hearings[0]?.onAsked(2);
     act(() => hearings[0]?.onConfirmed(2));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], false);
   });
 
   it.each([
@@ -347,7 +347,7 @@ describe("useStream", () => {
     expect(ask).not.toHaveBeenCalled();
     act(() => hearings[0]?.onConfirmed(1));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], false);
     expect(ask).not.toHaveBeenCalled();
   });
 
@@ -410,15 +410,32 @@ describe("useStream", () => {
     act(() => opened?.onEvents(later.slice(1), toStreamCursor(6)));
 
     act(() => hearings[0]?.onConfirmed(1));
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], false);
 
     hearings[0]?.onAsked(2);
     act(() => hearings[0]?.onConfirmed(2));
 
+    expect(onEvents).toHaveBeenCalledTimes(2);
     const received = onEvents.mock.calls.slice(1).flatMap(([events]) => events);
     expect(received).toHaveLength(2);
     expect(received[0]).toBe(later[0]);
     expect(received[1]).toBe(later[1]);
+  });
+
+  it("1 度の答えでまとめて渡したら、最後の位置から開き直す", () => {
+    const { hearings, hidden, shown } = heldGate();
+    const { rerender } = render(<Probe gate={shown} />);
+    act(() => opened?.onEvents([EVENT], toStreamCursor(4)));
+    act(() => opened?.onEvents([EVENT], toStreamCursor(5)));
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+
+    turnTab("hidden");
+    rerender(<Probe gate={hidden} />);
+    rerender(<Probe gate={shown} />);
+
+    expect(openStream).toHaveBeenCalledTimes(2);
+    expect(opened?.cursor).toBe("5");
   });
 
   // ----- ためる上限を越えたとき -----
@@ -434,15 +451,16 @@ describe("useStream", () => {
     hearings[0]?.onAsked(1);
     act(() => hearings[0]?.onConfirmed(1));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith(MANY);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith(MANY, false);
     expect(resume).toHaveBeenCalledExactlyOnceWith("203");
     expect(onResync).not.toHaveBeenCalled();
   });
 
   it("位置を持たない購読は、正本を取り直す", () => {
     const { hearings, shown } = heldGate();
+    const onEvents = vi.fn();
     const onResync = vi.fn();
-    render(<Probe cursor={null} gate={shown} onResync={onResync} />);
+    render(<Probe cursor={null} gate={shown} onEvents={onEvents} onResync={onResync} />);
     act(() => opened?.onEvents(MANY, toStreamCursor(203)));
     act(() => opened?.onEvents([EVENT], toStreamCursor(204)));
     expect(onResync).not.toHaveBeenCalled();
@@ -450,6 +468,24 @@ describe("useStream", () => {
     hearings[0]?.onAsked(1);
     act(() => hearings[0]?.onConfirmed(1));
 
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith(MANY, true);
+    expect(onResync).toHaveBeenCalledOnce();
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it("越えた後に取り直しを求められたら、位置を持つ購読も、つなぎ直さずに正本を取り直す", () => {
+    const { hearings, shown } = heldGate();
+    const onEvents = vi.fn();
+    const onResync = vi.fn();
+    render(<Probe gate={shown} onEvents={onEvents} onResync={onResync} />);
+    act(() => opened?.onEvents(MANY, toStreamCursor(203)));
+    act(() => opened?.onEvents([EVENT], toStreamCursor(204)));
+    act(() => opened?.onResync());
+
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith(MANY, true);
     expect(onResync).toHaveBeenCalledOnce();
     expect(resume).not.toHaveBeenCalled();
   });
@@ -479,7 +515,7 @@ describe("useStream", () => {
     act(() => hearings[0]?.onConfirmed(1));
     rerender(<Probe gate={shown} onEvents={onEvents} />);
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], false);
     expect(openStream).toHaveBeenCalledOnce();
   });
 
@@ -501,7 +537,7 @@ describe("useStream", () => {
     hearings[0]?.onAsked(1);
     act(() => hearings[0]?.onConfirmed(1));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], true);
     expect(onResync).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
     expect(openStream).toHaveBeenCalledOnce();
@@ -701,6 +737,24 @@ describe("useStream", () => {
     expect(onResync).toHaveBeenCalledOnce();
   });
 
+  it("つながり直した知らせに取り直しの求めが続いても、正本を 1 度だけ取り直す", () => {
+    const { hearings, ask, hidden, shown } = heldGate();
+    const onResync = vi.fn();
+    const { rerender } = render(<Probe cursor={null} gate={shown} onResync={onResync} />);
+    turnTab("hidden");
+    rerender(<Probe cursor={null} gate={hidden} onResync={onResync} />);
+    turnTab("visible");
+    rerender(<Probe cursor={null} gate={shown} onResync={onResync} />);
+
+    act(() => opened?.onState({ kind: "open" }));
+    hearings.at(-1)?.onAsked(1);
+    act(() => opened?.onResync());
+    act(() => hearings.at(-1)?.onConfirmed(1));
+
+    expect(ask).toHaveBeenCalledOnce();
+    expect(onResync).toHaveBeenCalledOnce();
+  });
+
   it("正本が届くまでは、本人と分かるたびに取り直し、届いたらやめる", () => {
     const { hearings, shown } = heldGate();
     const onResync = vi.fn();
@@ -723,6 +777,30 @@ describe("useStream", () => {
     rerender(draw("2"));
     confirm(3);
 
+    expect(onResync).toHaveBeenCalledTimes(2);
+  });
+
+  it("正本が届く前に新着を確かめたら、同じ答えで取り直すことを添えて渡す", () => {
+    const { hearings, shown } = heldGate();
+    const onEvents = vi.fn();
+    const onResync = vi.fn();
+    render(
+      <Probe
+        cursor={null}
+        gate={{ ...shown, renderId: "1" }}
+        onEvents={onEvents}
+        onResync={onResync}
+      />,
+    );
+    act(() => opened?.onResync());
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+    act(() => opened?.onEvents([EVENT], toStreamCursor(4)));
+
+    hearings[0]?.onAsked(2);
+    act(() => hearings[0]?.onConfirmed(2));
+
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], true);
     expect(onResync).toHaveBeenCalledTimes(2);
   });
 
@@ -765,6 +843,28 @@ describe("useStream", () => {
     expect(opened?.cursor).toBeNull();
   });
 
+  it("取り直しの求めを挟んで届いた新着も、1 度にまとめて順に渡してから取り直す", () => {
+    const { hearings, shown } = heldGate();
+    const order: string[] = [];
+    const earlier: Event = { ...EVENT };
+    const later: Event = { ...EVENT };
+    const onEvents = vi.fn((_events: readonly Event[]) => void order.push("新着"));
+    const onResync = () => void order.push("取り直し");
+    render(<Probe cursor={null} gate={shown} onEvents={onEvents} onResync={onResync} />);
+    act(() => {
+      opened?.onEvents([earlier], toStreamCursor(4));
+      opened?.onResync();
+      opened?.onEvents([later], toStreamCursor(5));
+    });
+
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+
+    expect(order).toEqual(["新着", "取り直し"]);
+    expect(onEvents.mock.calls[0]?.[0][0]).toBe(earlier);
+    expect(onEvents.mock.calls[0]?.[0][1]).toBe(later);
+  });
+
   it("1 度の答えで確かめた取り直しの求めは、いくつ残っていても 1 度にまとめる", () => {
     const { hearings, shown } = heldGate();
     const onEvents = vi.fn();
@@ -779,23 +879,27 @@ describe("useStream", () => {
     hearings[0]?.onAsked(1);
     act(() => hearings[0]?.onConfirmed(1));
 
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT], true);
     expect(onResync).toHaveBeenCalledOnce();
   });
 
   it("位置の無い購読は、取り直しの求めと、ためきれなかった分を、1 度の取り直しで埋める", () => {
     const { hearings, shown } = heldGate();
+    const onEvents = vi.fn();
     const onResync = vi.fn();
-    render(<Probe cursor={null} gate={shown} onResync={onResync} />);
+    render(<Probe cursor={null} gate={shown} onEvents={onEvents} onResync={onResync} />);
     act(() => {
       opened?.onResync();
       opened?.onEvents(MANY, toStreamCursor(4));
+      opened?.onEvents([EVENT], toStreamCursor(5));
     });
 
     hearings[0]?.onAsked(1);
     act(() => hearings[0]?.onConfirmed(1));
 
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith(MANY, true);
     expect(onResync).toHaveBeenCalledOnce();
+    expect(resume).not.toHaveBeenCalled();
   });
 
   it("位置を持つ購読は、つながり直しても正本を取り直さない", () => {

@@ -34,9 +34,10 @@ correctness of the values themselves.
 
 - **The connection stays open while only one of the two holds: the content is hidden, or the tab is in the background.** The state on the screen stays true, and nothing new is shown until the next confirmation. When both hold, it closes, and it opens again when the content is shown. It also closes when the content is removed.
 - **In a browser without `cookieStore`, a background tab reads the change of sign-in only when something arrives.** A connection on which nothing arrives stays open until the tab returns to the front.
-- **The number held has a limit.** What arrives past it is dropped, and the gap is filled after the confirmation: a subscription with a position reconnects from the last position passed on, and one without a position retakes the source of truth.
+- **The number held has a limit.** What arrives past it is dropped, and the gap is filled after the confirmation: a subscription with a position reconnects from the last position passed on, and one without a position retakes the source of truth. A request to retake the source of truth is kept even past the limit, and when the same answer covers it, the retake fills the gap instead of the reconnection.
 - **After it closed, it opens from the last position passed on**, not the last one received, so what was held is delivered again. A subscription without a position retakes the source of truth instead, and does the same when it reconnects before anything has arrived. Until the new source of truth is drawn, it asks for it again at each confirmation.
 - **What is still held after a question got no answer is asked about again when the connection reopens and when the browser comes back online.** Otherwise it would stay off the screen, on a connection that looks open, until something else arrives or the person acts.
+- **`onEvents` is told when the same answer also asks for the source of truth.** A screen that retakes the source of truth whenever something arrives leaves it to that request, so one answer causes one retake.
 
 ## What Belongs Here
 

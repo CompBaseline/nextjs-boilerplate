@@ -186,16 +186,35 @@ describe("InquiryConversation", () => {
   it("届いた 1 通を並びへ足す", () => {
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    act(() => lastOptions().onEvents([eventFor(5, "追跡番号をご案内します。")]));
+    act(() => lastOptions().onEvents([eventFor(5, "追跡番号をご案内します。")], false));
 
     expect(screen.getByText("追跡番号をご案内します。")).toBeVisible();
   });
 
+  it.each([{ isRetaking: false }, { isRetaking: true }])(
+    "まとめて届いた 2 通を、順に並びへ足す（取り直しを伴う: $isRetaking）",
+    ({ isRetaking }) => {
+      render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
+
+      act(() =>
+        lastOptions().onEvents(
+          [eventFor(5, "案内の 1 通目"), eventFor(6, "案内の 2 通目")],
+          isRetaking,
+        ),
+      );
+
+      expect(screen.getAllByText(/^案内の/).map(({ textContent }) => textContent)).toEqual([
+        "案内の 1 通目",
+        "案内の 2 通目",
+      ]);
+    },
+  );
+
   it("同じ 1 通が二度届いても、二重に並ばない", () => {
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
-    act(() => lastOptions().onEvents([eventFor(5, "重複")]));
-    act(() => lastOptions().onEvents([eventFor(5, "重複")]));
+    act(() => lastOptions().onEvents([eventFor(5, "重複")], false));
+    act(() => lastOptions().onEvents([eventFor(5, "重複")], false));
 
     expect(screen.getAllByText("重複")).toHaveLength(1);
   });
@@ -220,7 +239,7 @@ describe("InquiryConversation", () => {
       createdAt: new Date("2026-09-02T05:00:00.000Z"),
     };
 
-    act(() => lastOptions().onEvents([eventFor(5, settled.body)]));
+    act(() => lastOptions().onEvents([eventFor(5, settled.body)], false));
     rerender(
       <InquiryConversation
         history={{ ...HISTORY, messages: [...HISTORY.messages, settled], streamCursor: 5 }}

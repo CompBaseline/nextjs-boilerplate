@@ -100,8 +100,25 @@ describe("AdminInquiryFeedWatch", () => {
     render(<AdminInquiryFeedWatch />);
 
     act(() =>
-      lastOptions().onEvents([feedEvent(toInquiryId("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"))]),
+      lastOptions().onEvents(
+        [feedEvent(toInquiryId("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"))],
+        false,
+      ),
     );
+
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("更新と取り直しの求めが一緒に届いたら、一覧を 1 度だけ取り直す", () => {
+    render(<AdminInquiryFeedWatch />);
+
+    act(() => {
+      lastOptions().onEvents(
+        [feedEvent(toInquiryId("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"))],
+        true,
+      );
+      lastOptions().onResync();
+    });
 
     expect(refresh).toHaveBeenCalledOnce();
   });

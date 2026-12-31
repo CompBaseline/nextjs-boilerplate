@@ -37,8 +37,8 @@ export function AdminInquiryFeedWatch() {
     gate,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
-    onEvents: () => {
-      router.refresh();
+    onEvents: (_events, isRetaking) => {
+      if (!isRetaking) router.refresh();
     },
     onResync: () => {
       router.refresh();

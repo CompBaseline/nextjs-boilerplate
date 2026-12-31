@@ -125,8 +125,8 @@ export function AdminInquiryConversation({
     gate,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
-    onEvents: (events) => {
-      if (events.some((event) => toUpdatedInquiryId(event) === inquiryId)) {
+    onEvents: (events, isRetaking) => {
+      if (!isRetaking && events.some((event) => toUpdatedInquiryId(event) === inquiryId)) {
         router.refresh();
       }
     },

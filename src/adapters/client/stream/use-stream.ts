@@ -89,8 +89,14 @@ export type UseStreamOptions<T> = {
    */
   readonly initialCursor: StreamCursor | null;
   readonly schema: $ZodType<T>;
-  /** 整列済みの event を受け取る。最新の関数がそのまま呼ばれる。 */
-  readonly onEvents: (events: readonly T[]) => void;
+  /**
+   * 整列済みの event を受け取る。最新の関数がそのまま呼ばれる。
+   *
+   * @remarks
+   * `isRetaking` は、同じ答えで {@link UseStreamOptions.onResync} も呼ぶかどうかです。届くたびに正本を
+   * 取り直す画面は、true なら取り直しを任せます。
+   */
+  readonly onEvents: (events: readonly T[], isRetaking: boolean) => void;
   /**
    * 正本を取り直す。取り直した位置を {@link UseStreamResult.resume} へ渡す。
    *
@@ -179,50 +185,47 @@ export function useStream<T>({
       return;
     }
 
-    /**
-     * 正本を取り直すことになる物か。位置を持たない購読では、あふれた印も取り直しになる。
-     *
-     * @param held - 確かめた物
-     * @returns 取り直すことになるなら true
-     */
-    const isRetake = (held: Held<T>) =>
-      held.kind === "resync" || (held.kind === "overflow" && cursor.current === null);
-    /**
-     * 確かめた物を 1 つ受け取る。あふれた印なら、渡し終えた位置からつなぎ直すか、正本を取り直す。
-     *
-     * @param held - 確かめた物
-     */
-    const take = (held: Held<T>) => {
-      if (held.kind === "events") {
-        if (isPositioned.current) cursor.current = held.cursor;
-        receivers.current.onEvents(held.events);
-      } else if (held.kind === "overflow" && cursor.current !== null) {
-        opened.resume(cursor.current);
-      } else {
-        gap.current = isTraceable.current && !isPositioned.current ? "requested" : "none";
-        receivers.current.onResync();
-      }
+    let isOwed = false;
+    /** 正本を取り直す。 */
+    const retake = () => {
+      gap.current = isTraceable.current && !isPositioned.current ? "requested" : "none";
+      receivers.current.onResync();
     };
-    const holding = createEventHold<Held<T>>(
-      (ready) =>
-        ready
-          .filter((held, index) => !isRetake(held) || !ready.slice(index + 1).some(isRetake))
-          .forEach(take),
-      () => hearing.ask(),
-      {
-        max: HELD_EVENTS_MAX,
-        sizeOf: (held) => (held.kind === "events" ? held.events.length : 1),
-        overflow: OVERFLOW,
-      },
-    );
+    /**
+     * 1 つの答えで確かめた物を渡す。新着は 1 度にまとめ、取り直しの求めがあれば、その後に 1 度だけ取り直す。
+     * あふれた分は、位置があればそこからつなぎ直して受け直し、無ければ取り直しで埋める。
+     *
+     * @param ready - 確かめた物。届いた順
+     */
+    const deliver = (ready: readonly Held<T>[]) => {
+      const events: T[] = [];
+      for (const held of ready) {
+        if (held.kind !== "events") continue;
+        for (const event of held.events) events.push(event);
+        if (isPositioned.current) cursor.current = held.cursor;
+      }
+      const isOverflown = ready.includes(OVERFLOW);
+      const needsRetake = ready.includes(RESYNC) || (isOverflown && cursor.current === null);
+
+      if (events.length > 0) receivers.current.onEvents(events, isOwed || needsRetake);
+      if (needsRetake) retake();
+      else if (isOverflown && cursor.current !== null) opened.resume(cursor.current);
+    };
+    const holding = createEventHold<Held<T>>(deliver, () => hearing.ask(), {
+      max: HELD_EVENTS_MAX,
+      sizeOf: (held) => (held.kind === "events" ? held.events.length : Number(held === OVERFLOW)),
+      overflow: OVERFLOW,
+    });
     const hearing = hear({
       ...holding,
       // 取り直しが途中で失われても抜けを残さないよう、届くまでは、本人と分かるたびに求め直す。
       onConfirmed: (askId) => {
         const wasRequested = gap.current === "requested";
         if (wasRequested) gap.current = "needed";
+        isOwed = wasRequested;
         holding.onConfirmed(askId);
-        if (wasRequested && gap.current === "needed") take(RESYNC);
+        isOwed = false;
+        if (wasRequested && gap.current === "needed") retake();
       },
     });
     hold.current = holding;
