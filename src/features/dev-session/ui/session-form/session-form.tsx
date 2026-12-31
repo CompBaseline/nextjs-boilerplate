@@ -87,9 +87,9 @@ type RadioOption = {
 };
 
 /** 役割の選択肢。 */
-const ROLE_OPTIONS: readonly [RadioOption, ...RadioOption[]] = [
-  { value: SESSION_ROLE.user, label: "一般利用者" },
+const ROLE_OPTIONS: readonly RadioOption[] = [
   { value: SESSION_ROLE.admin, label: "管理者" },
+  { value: SESSION_ROLE.user, label: "一般利用者" },
 ];
 
 const SUBJECT_DESCRIPTION = "この値がそのまま session の利用者 ID になります。";
@@ -190,21 +190,24 @@ function HeldTextarea(
   return <Textarea {...props} onChange={keep} value={value} />;
 }
 
-/** 選んだ値を持つ、択一の選択肢。最初の選択肢を選んだ状態で始まる。値を持つ理由は {@link HeldInput} と同じ。 */
+/** 選んだ値を持つ、択一の選択肢。値を持つ理由は {@link HeldInput} と同じ。 */
 function HeldRadioGroup({
+  initialValue,
   legend,
   name,
   options,
 }: {
+  /** 最初に選んでおく値。 */
+  initialValue: string;
   /** 選択肢の全体に付ける名前。 */
   legend: string;
   /** 送信の項目の名前。 */
   name: string;
   /** 選択肢。並べる順。 */
-  options: readonly [RadioOption, ...RadioOption[]];
+  options: readonly RadioOption[];
 }) {
   const id = useId();
-  const [selected, setSelected] = useState(options[0].value);
+  const [selected, setSelected] = useState(initialValue);
   /**
    * 選ばれた値を覚える。
    *
@@ -265,6 +268,7 @@ export function DevSessionForm({
   // sample:replace-begin
   const registrationOptions = connectsLiveApi ? null : (
     <HeldRadioGroup
+      initialValue=""
       legend="登録状態"
       name="registration"
       options={[
@@ -307,7 +311,12 @@ export function DevSessionForm({
         {(control) => <HeldInput {...control} initialValue={DEFAULT_SUBJECT} name="subject" />}
       </FormField>
 
-      <HeldRadioGroup legend="役割" name="role" options={ROLE_OPTIONS} />
+      <HeldRadioGroup
+        initialValue={SESSION_ROLE.user}
+        legend="役割"
+        name="role"
+        options={ROLE_OPTIONS}
+      />
 
       {registrationOptions}
 
