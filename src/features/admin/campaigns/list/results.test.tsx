@@ -88,11 +88,12 @@ function pendingSuspension() {
   const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
   onTestFinished(() => resolve({ status: "idle" }));
 
+  const settle = () =>
+    resolve(failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }));
+
   return {
-    fail: () =>
-      act(async () =>
-        resolve(failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE })),
-      ),
+    fail: () => act(async () => settle()),
+    settle,
     suspendAction: vi.fn<SuspendCampaignAction>(() => promise),
   };
 }
@@ -250,14 +251,16 @@ describe("AdminCampaignResults", () => {
   });
 
   it("停止の応答と一緒に、いまのページが最後のページを越えても、その失敗を移った先で出す", async () => {
-    const { fail, suspendAction } = pendingSuspension();
+    const { settle, suspendAction } = pendingSuspension();
     const { rerender } = render(await renderResults({ page: 3 }, suspendAction));
 
     await suspendActive();
     getCampaignPage.mockResolvedValue(page([ACTIVE], 25));
     const past = await renderResults({ page: 3 }, suspendAction);
-    await fail();
-    rerender(past);
+    await act(async () => {
+      rerender(past);
+      settle();
+    });
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${ADMIN_CAMPAIGN_LIST_PATH}?page=2`);
     rerender(await renderResults({ page: 2 }, suspendAction));
 
