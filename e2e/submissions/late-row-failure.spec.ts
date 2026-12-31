@@ -9,6 +9,9 @@ const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
 /** 脇に絞り込みを常設できる幅。 */
 const WIDE_WIDTH = 1280;
 
+/** 一覧が 2 ページに分かれる、キャンペーンの総件数。 */
+const TWO_PAGES_OF_CAMPAIGNS = 40;
+
 const confirmation = (page: Page) => page.getByRole("alertdialog").filter({ visible: true });
 
 /**
@@ -101,9 +104,11 @@ test("商品一覧: 応答を待つ間に条件を変えると、追加の失敗
 
 test("キャンペーンの停止: 応答を待つ間に別のページへ移ると、失敗は、どのキャンペーンかを添えて一覧の上に出る", async ({
   page,
+  backend,
   signInAs,
 }) => {
   await signInAs("admin");
+  await backend.plan({ refuseWrites: 503, campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
   await page.goto("/admin/campaigns");
   await visibleButton(page, "WELCOME の操作").click();
   await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();

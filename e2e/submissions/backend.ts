@@ -45,6 +45,8 @@ const planSchema = z.object({
   unreadable: z.string().optional(),
   /** 購入履歴の続きを、終わりなく返すか。 */
   endlessHistory: z.boolean().default(false),
+  /** キャンペーンの一覧に付ける総件数。 */
+  campaignTotal: z.number().int().optional(),
   /** カートの先頭の行のうち、変える値。 */
   firstLine: z
     .object({
@@ -79,6 +81,7 @@ const cartSchema = z.looseObject({ items: z.array(z.looseObject({})) });
 /** 尽きない購入履歴が、1 回に返す件数。 */
 export const HISTORY_PAGE_SIZE = 20;
 const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) });
+const campaignsSchema = z.looseObject({ total: z.number() });
 const userSchema = z.looseObject({ id: z.string() });
 
 /** 成立させた送信。`answer` は、初めの応答ができるまで null。 */
@@ -196,7 +199,7 @@ async function answer(
 
   if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
 
-  const { endlessHistory, firstLine, refuseWrites, unreadable } = account.plan;
+  const { campaignTotal, endlessHistory, firstLine, refuseWrites, unreadable } = account.plan;
   if (exchange.method !== "GET" && refuseWrites !== undefined) {
     return writeJson(response, refuseWrites, REFUSAL);
   }
@@ -226,6 +229,12 @@ async function answer(
       })),
       nextCursor: String(start + HISTORY_PAGE_SIZE),
     });
+  }
+
+  if (pathname === OPERATION.defineCampaign && campaignTotal !== undefined) {
+    const campaigns = campaignsSchema.parse(await answered.json());
+
+    return writeJson(response, answered.status, { ...campaigns, total: campaignTotal });
   }
 
   const id = USER_PATH.exec(pathname)?.groups?.["id"];

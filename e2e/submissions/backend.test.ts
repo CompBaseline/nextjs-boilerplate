@@ -230,6 +230,16 @@ describe("serveSubmissionBackend", () => {
     });
   });
 
+  it("キャンペーンの一覧の総件数だけを、指示した数に替える", async () => {
+    const backend = await start(answering({ campaigns: [{ code: "a" }], total: 1 }));
+
+    await backend.plan({ campaignTotal: 40 });
+
+    await expect((await backend.get(`${OPERATION.defineCampaign}?page=2`)).json()).resolves.toEqual(
+      { campaigns: [{ code: "a" }], total: 40 },
+    );
+  });
+
   it("利用者の応答の id を、要求した id に揃える", async () => {
     const backend = await start(answering({ id: "other", name: "a" }));
 
