@@ -270,15 +270,22 @@ describe("ViewerWatcher", () => {
 
   it.each([
     {
-      title: "前に出てからページが戻る",
+      title: "前に出たまま、ページが戻る",
+      comeBack: () =>
+        void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    },
+    {
+      title: "裏に回り、前に出てからページが戻る",
       comeBack: () => {
+        turnPage("hidden");
         turnPage("visible");
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
       },
     },
     {
-      title: "ページが戻ってから前に出る",
+      title: "裏に回り、ページが戻ってから前に出る",
       comeBack: () => {
+        turnPage("hidden");
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
         turnPage("visible");
       },
@@ -305,7 +312,6 @@ describe("ViewerWatcher", () => {
       await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
       expect(cookies.readCount).toBe(readCount);
 
-      turnPage("hidden");
       comeBack();
       await settle();
 
@@ -527,6 +533,8 @@ describe("ViewerWatcher", () => {
     hearing.refuse();
     hearing.stop();
     expect(view("r")).toBe("hidden");
+    await settle();
+    expect(sent.current).toHaveLength(2);
     await place("notice");
     expect(view("notice")).toBe("shown");
 

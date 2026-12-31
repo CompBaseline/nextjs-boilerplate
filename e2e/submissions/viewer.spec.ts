@@ -103,6 +103,46 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
   },
 ];
 
+/**
+ * 商品一覧から追加し、いまの人を確かめている間は人ごとの中身だけが隠れ、押した商品の操作と失敗の理由が残ることを確かめる。
+ *
+ * @param page - 商品一覧を開いたページ
+ * @param submit - 先頭の、押せる商品を追加する操作
+ */
+async function expectAdditionKept(
+  page: Page,
+  submit: (page: Page) => Promise<void>,
+): Promise<void> {
+  const enabled = { name: /カートに追加/, disabled: false };
+  const productId = await page
+    .locator("main form")
+    .filter({ has: page.getByRole("button", enabled) })
+    .first()
+    .locator('input[name="productId"]')
+    .inputValue();
+  const addition = page
+    .locator(`main form:has(input[name="productId"][value="${productId}"])`)
+    .getByRole("button", enabled);
+  // 追加するとカートが開き、名前の終わりが「閉じる」に変わる。
+  const cartToggle = page
+    .getByRole("button", { name: /^カート \d+ 点を(?:開く|閉じる)$/ })
+    .filter({ visible: true });
+  await expect(cartToggle).toHaveCount(1);
+  const checks = await holdChecks(page);
+
+  try {
+    await submit(page);
+    await expect.poll(checks.count).toBeGreaterThan(0);
+    await expect(cartToggle).toHaveCount(0);
+    await expect(addition).toBeVisible();
+  } finally {
+    checks.release();
+  }
+
+  await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expect(addition).toBeVisible();
+}
+
 /** 人ごとの中身が画面から無くなり、人が替わったと案内していることを確かめる。 */
 async function expectContentRemoved(page: Page): Promise<void> {
   await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
@@ -129,16 +169,11 @@ for (const { noun, path, role, open, submit, write, keepsContent = false } of WR
     await openConfirmed(page, path, open);
 
     await replaceSession(role, other);
-    await submit(page);
-    if (keepsContent) {
-      await expect(noticeOf(page, CHANGED)).toBeVisible();
-      await expect(
-        page
-          .getByRole("main")
-          .getByRole("button", { name: /カートに追加/, disabled: false })
-          .first(),
-      ).toBeVisible();
-    } else await expectContentRemoved(page);
+    if (keepsContent) await expectAdditionKept(page, submit);
+    else {
+      await submit(page);
+      await expectContentRemoved(page);
+    }
     expect(await writesOf(other)).toEqual([]);
     expect(await writesOf(subject)).toEqual([]);
 
