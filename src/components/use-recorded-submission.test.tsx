@@ -689,33 +689,67 @@ describe("useRecordedSubmission", () => {
     expect(result.current.record.proceeding).toBe("new");
   });
 
-  it.each<{ label: string; reply: SendReply<State>; known: readonly string[] }>([
+  it.each<{
+    label: string;
+    opened: readonly string[];
+    reply: SendReply<State>;
+    known: readonly string[];
+  }>([
     {
       label: "続けるときに認めるのは、画面が見せた成立と、止めた返事が示した成立だけ",
+      opened: [],
       reply: { status: "failed", state: LOST, view: null },
       known: ["ref-shown", "ref-elsewhere"],
     },
     {
-      label: "続けるときも、このタブで成立した送信は、知っている成立に含める",
+      label: "続けるときも、このタブで成立した送信は認める",
+      opened: [],
       reply: { status: "completed", state: DONE, ref: "ref-sending", proof: "proof" },
       known: ["ref-shown", "ref-elsewhere", "ref-sending"],
     },
-  ])("$label", async ({ reply, known }) => {
+    {
+      label: "続けるときも、画面を開いたときから知っていた成立は認める",
+      opened: ["ref-sending"],
+      reply: { status: "failed", state: LOST, view: null },
+      known: ["ref-shown", "ref-elsewhere", "ref-sending"],
+    },
+  ])("$label", async ({ opened, reply, known }) => {
     const answer = Promise.withResolvers<SendReply<State>>();
     reserve.mockResolvedValueOnce({ status: "reserved", ref: "ref-sending", attempt: "attempt" });
     send.mockReturnValueOnce(answer.promise);
     await open().submit();
     const outdated = { ...UNRECORDED_VIEW, marks: ["ref-elsewhere"] };
     reserve.mockResolvedValueOnce(stoppedReply("outdated", outdated));
-    const { result, submit } = open();
+    const { result, submit } = open(openedWith({ ...UNRECORDED_VIEW, marks: opened }));
     act(() => result.current.record.acknowledge("ref-shown"));
     await submit();
+
+    expect(reserve.mock.lastCall?.[0].known).toContain("ref-sending");
+
     await settled(() => answer.resolve(reply));
     await settled(() => result.current.record.proceed());
 
     expect(reserve).toHaveBeenCalledTimes(3);
     expect(new Set(reserve.mock.lastCall?.[0].known)).toEqual(new Set(known));
     expect(new Set(send.mock.lastCall?.[0].known)).toEqual(new Set(known));
+  });
+
+  it("続けるときに認める成立は、止めた送信の前提と、止めた返事が示した成立より増えない", async () => {
+    const outdated = { ...UNRECORDED_VIEW, marks: ["ref-elsewhere"] };
+    reserve.mockResolvedValueOnce(stoppedReply("outdated", outdated));
+    const { result, submit } = open();
+    act(() => result.current.record.acknowledge("ref-shown"));
+    await submit();
+    reserve.mockResolvedValueOnce({ status: "reserved", ref: "ref-later", attempt: "attempt" });
+    await open().submit();
+
+    expect([...knownCompletions]).toContain("ref-later");
+
+    await settled(() => result.current.record.proceed());
+
+    expect(reserve).toHaveBeenCalledTimes(3);
+    expect(reserve.mock.lastCall?.[0].known).toEqual(["ref-shown", "ref-elsewhere"]);
+    expect(send.mock.lastCall?.[0].known).toEqual(["ref-shown", "ref-elsewhere"]);
   });
 
   it("続けた送信を、記録した後に止められたら、送るときにも同じ成立だけを了承したことにする", async () => {

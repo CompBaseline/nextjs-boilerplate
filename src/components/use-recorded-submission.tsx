@@ -63,8 +63,10 @@ export type SubmissionHalted = {
   readonly formData: FormData | null;
   /** 確かめる操作を止めたなら、その操作の照合値。それ以外なら null。 */
   readonly ref: string | null;
-  /** 続けるときに了承したことになる成立。止めた送信のときに画面が知っていた成立と、止めた返事が示したものだけを含む。 */
+  /** 続けるときに了承したことになる成立。止めた送信の前提と、止めた返事が示したものだけを含む。 */
   readonly accepted: readonly string[];
+  /** `accepted` のうち、止めた送信のときに、このタブが送っている最中だった操作。 */
+  readonly acceptedSending: readonly string[];
   /** 止めたのが前の操作の送り直しなら、その操作の照合値。新しい送信なら undefined。 */
   readonly resentRef: string | undefined;
 };
@@ -114,8 +116,8 @@ export type SubmissionRecord = {
 type SubmissionPremise = {
   /** サーバーへ送る前提。このタブが送っている最中の操作も、知っている成立に数える。 */
   readonly context: ScreenContext;
-  /** 止められた後に続けるとき、了承したことにしてよい成立。送っている最中の操作は、成立するとは限らないので含めない。 */
-  readonly acceptable: readonly string[];
+  /** 前提のうち、このタブが送っている最中というだけで入れた操作。成立するとは限らない。 */
+  readonly sending: readonly string[];
 };
 
 type RecordInternals = {
@@ -124,7 +126,7 @@ type RecordInternals = {
   readonly halt: (
     reply: StoppedReply,
     stopped?: Partial<
-      Pick<SubmissionHalted, "formData" | "ref"> & Pick<SubmissionPremise, "acceptable">
+      Pick<SubmissionHalted, "formData" | "ref"> & { readonly premise: SubmissionPremise }
     >,
   ) => void;
   readonly settle: (view: SubmissionView | null) => void;
@@ -251,11 +253,13 @@ export function SubmissionRecordProvider({
 
   const premiseOf = useCallback(
     (accepted?: readonly string[]): SubmissionPremise => {
-      const known = [...new Set([...(accepted ?? screenKnown.current), ...knownCompletions])];
+      const known = accepted ?? [...screenKnown.current, ...knownCompletions];
 
       return {
         context: { person, known },
-        acceptable: known.filter((ref) => !sendingSubmissions.has(ref)),
+        sending: known.filter(
+          (ref) => sendingSubmissions.has(ref) && !screenKnown.current.has(ref),
+        ),
       };
     },
     [person],
@@ -268,12 +272,14 @@ export function SubmissionRecordProvider({
     setHalted((current) => (current?.stop === "outdated" ? null : current));
   }, []);
   const halt = useCallback<RecordInternals["halt"]>(
-    (reply, { acceptable = [], formData = null, ref = null } = {}) => {
+    (reply, { formData = null, premise, ref = null } = {}) => {
+      const marks = reply.view?.marks ?? [];
       setHalted({
         stop: reply.stop,
         formData,
         ref,
-        accepted: [...new Set([...acceptable, ...(reply.view?.marks ?? [])])],
+        accepted: [...new Set([...(premise?.context.known ?? []), ...marks])],
+        acceptedSending: (premise?.sending ?? []).filter((sending) => !marks.includes(sending)),
         resentRef: ref ?? unsettledRefOf(reply.view),
       });
       setFailure(null);
@@ -322,14 +328,16 @@ export function SubmissionRecordProvider({
   const startResend = useCallback(
     ({ ref, accepted }: Resend) => {
       startPending(async () => {
-        const { context, acceptable } = premiseOf(accepted);
+        const premise = premiseOf(accepted);
+        const { context } = premise;
+        const stopped = { premise, ref };
         const reserved = await actions.reserve(context, { ref });
-        if (reserved.status === "stopped") return halt(reserved, { ref, acceptable });
+        if (reserved.status === "stopped") return halt(reserved, stopped);
         if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
 
         const { attempt } = reserved;
         const sent = await actions.send({ ...context, ref: reserved.ref, attempt }, null);
-        if (sent.status === "stopped") return halt(sent, { ref, acceptable });
+        if (sent.status === "stopped") return halt(sent, stopped);
         if (sent.status === "failed") {
           settle(sent.view);
 
@@ -365,8 +373,11 @@ export function SubmissionRecordProvider({
   const proceed = useCallback(() => {
     if (halted === null || proceeding === null) return;
 
-    const { accepted, formData, ref } = halted;
-    screenKnown.current = new Set(accepted);
+    const { acceptedSending, formData, ref } = halted;
+    const accepted = halted.accepted.filter(
+      (mark) => !acceptedSending.includes(mark) || knownCompletions.has(mark),
+    );
+    screenKnown.current = new Set(accepted.filter((mark) => !acceptedSending.includes(mark)));
     if (formData !== null) {
       const isResend = proceeding === "resend";
       startTransition(() => sender.current?.({ formData, accepted, isResend }));
@@ -587,7 +598,8 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
       _previous: Round<TState>,
       { accepted, formData, isResend = false }: Submission,
     ): Promise<Round<TState>> => {
-      const { context, acceptable } = premiseOf(accepted);
+      const premise = premiseOf(accepted);
+      const { context } = premise;
       /**
        * 成立を伴わない結果を、直前の送信の結果にする。
        *
@@ -607,7 +619,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
        * @returns 直前の送信の結果
        */
       const stopped = (reply: StoppedReply): Round<TState> => {
-        halt(reply, { formData, acceptable });
+        halt(reply, { formData, premise });
 
         return { state: initial, completion: null, isKeyUsed: KEY_USED.has(reply.stop) };
       };
