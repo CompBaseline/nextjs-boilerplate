@@ -23,7 +23,7 @@ import {
 } from "./viewer-turns";
 
 /** cookie の変化を知らせないブラウザーで、組を読み直す間隔。 */
-export const COOKIE_REREAD_MS = 2000;
+const COOKIE_REREAD_MS = 2000;
 
 /** 送っている通信。同じ時に決まった、同じ問いの照会をまとめる。 */
 type Check = {
@@ -125,6 +125,8 @@ export class ViewerWatcher {
     };
 
     document.addEventListener("visibilitychange", follow, { signal });
+    window.addEventListener("pagehide", () => clearInterval(timer), { signal });
+    window.addEventListener("pageshow", follow, { signal });
     signal.addEventListener("abort", () => clearInterval(timer));
     follow();
   }

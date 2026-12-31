@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalViews, ViewerAnswer, ViewerQuestion, ViewerReply } from "@/model/viewer";
 
 import { TURN_LIMIT_MS, TURN_RETRY_MS } from "./viewer-turns";
-import { COOKIE_REREAD_MS, ViewerWatcher } from "./viewer-watcher";
+import { ViewerWatcher } from "./viewer-watcher";
 
 type Sent = {
   readonly question: ViewerQuestion;
@@ -12,10 +12,16 @@ type Sent = {
   readonly answer: (answer: ViewerAnswer, validForMs?: number) => Promise<void>;
 };
 
-const cookies = vi.hoisted(() => ({ pair: "x" }));
+const cookies = vi.hoisted(() => ({ pair: "x", readCount: 0 }));
 const sent = vi.hoisted<{ current: Sent[] }>(() => ({ current: [] }));
 
-vi.mock("@/capabilities/use-viewer-pair", () => ({ readViewerPair: () => cookies.pair }));
+vi.mock("@/capabilities/use-viewer-pair", () => ({
+  readViewerPair: () => {
+    cookies.readCount += 1;
+
+    return cookies.pair;
+  },
+}));
 vi.mock("@/adapters/client/http/viewer-check", () => ({
   checkViewer: (question: ViewerQuestion, signal: AbortSignal) =>
     new Promise<ViewerReply>((resolve) => {
@@ -32,6 +38,9 @@ vi.mock("@/adapters/client/http/viewer-check", () => ({
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
 const ADMIN: ViewerQuestion = { ...PERSON, viewedAs: "admin" };
+
+/** cookie の変化を知らせないブラウザーで、組を読み直す間隔。 */
+const COOKIE_REREAD_MS = 2000;
 
 /** 決まった通信と答えを流しきる。 */
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -257,6 +266,24 @@ describe("ViewerWatcher", () => {
     await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
 
     expect(view("r")).toBe("hidden");
+  });
+
+  it("組の読み直しは、ページを離れたら止め、残されたページへ戻ったら続ける", async () => {
+    const { place } = watch();
+    await place("r");
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await settle();
+    const readCount = cookies.readCount;
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+    expect(cookies.readCount).toBe(readCount);
+
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await settle();
+    await sent.current.at(-1)?.answer("same");
+    const readAgainCount = cookies.readCount;
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+
+    expect(cookies.readCount).toBeGreaterThan(readAgainCount);
   });
 
   it("確かめている間に組がもう一度替わったら、前の答えが後から届いても戻さず、新しい答えに従う", async () => {
