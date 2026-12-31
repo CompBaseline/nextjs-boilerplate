@@ -12,7 +12,7 @@ import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn<() => void | Promise<void>>() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
@@ -167,7 +167,7 @@ function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
 
 beforeEach(() => {
   observers.length = 0;
-  refresh.mockClear();
+  refresh.mockReset();
   fetchPurchaseHistoryPage.mockReset();
   vi.stubGlobal("IntersectionObserver", IntersectionObserverStub);
 });
@@ -301,15 +301,43 @@ describe("useInfinitePurchases", () => {
     expect(screen.getByTestId("codes")).toHaveTextContent("a");
   });
 
-  it("資格情報が切れたら、続きの失敗にせずサーバへ描き直しを頼む", async () => {
+  it("資格情報が切れたらサーバへ描き直しを頼み、描き直す間は読み直しを出さない", async () => {
     fetchPurchaseHistoryPage.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    let redrawn!: () => void;
+    refresh.mockReturnValue(
+      new Promise((resolve) => {
+        redrawn = resolve;
+      }),
+    );
 
     render(<Subject initial={pageOf(["a"], "cursor-1")} />);
     reachEnd();
 
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-    expect(screen.getByTestId("status")).not.toHaveTextContent("failed");
+    expect(screen.getByTestId("status")).toHaveTextContent("loading");
     expect(screen.queryByRole("button", { name: "読み直す" })).not.toBeInTheDocument();
+
+    await act(async () => redrawn());
+
+    expect(screen.getByRole("button", { name: "読み直す" })).toBeVisible();
+  });
+
+  it("資格情報が切れて描き直した後も同じ一覧が残ったら、自分では取り直さず、押せば続きを読める", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchPurchaseHistoryPage
+      .mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED))
+      .mockResolvedValue(pageOf(["b"], null));
+
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce();
+
+    await userEvent.click(retry);
+
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(2);
   });
 
   it("画面を開いた人が変わったら、読み直しを出さずに案内し、続きを取りに行かない", async () => {

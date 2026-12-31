@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { fetchPurchaseHistoryPage } from "@/adapters/client/api/purchases";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
@@ -19,7 +19,7 @@ import { COUNT_KEY, CURSOR_KEY, WINDOW_AFTER_KEY, WINDOW_BEFORE_KEY } from "./qu
 const PREFETCH_MARGIN = "400px";
 
 /** 続きの取得が今どこに居るか。終端かどうかは読み込んだページが決めるため含めない。 */
-type FetchPhase = "idle" | "loading" | "failed" | "viewer-changed";
+type FetchPhase = "idle" | "loading" | "failed" | "signed-out" | "viewer-changed";
 
 const VIEWER_CHANGED_MESSAGE = "ログインしている人が変わりました。画面を読み込み直してください。";
 
@@ -44,7 +44,8 @@ export type InfinitePurchases = {
  * （[機能要件](../../../../docs/spec/route/shop/purchases/page.function.md#pagination)）。
  *
  * **資格情報が切れたら、続きの失敗として扱いません。** `router.refresh()` でサーバへ描き直しを
- * 頼み、送り先の判断は route の確定認可へ委ねます。
+ * 頼み、送り先の判断は route の確定認可へ委ねます。描き直した後も同じ一覧が残ったら、自分では
+ * 取り直さず、読み直す操作を出します。
  *
  * **ログインの理由で断られたら、いまの人を訊きます。** 本人のままなら、読み終えた分は残ります。
  *
@@ -68,6 +69,7 @@ export function useInfinitePurchases(
   const recheckViewer = useViewerRecheck();
   const [page, setPage] = useState(initial);
   const [phase, setPhase] = useState<FetchPhase>("idle");
+  const [isRefreshing, startRefresh] = useTransition();
   const abortRef = useRef<AbortController | null>(null);
 
   /** 続きを 1 ページ分取りに行く。取得中と、続きが無いときは何もしない。 */
@@ -116,7 +118,8 @@ export function useInfinitePurchases(
         if (isViewerRefusal(kind)) recheckViewer();
 
         if (kind === ErrorKind.UNAUTHENTICATED) {
-          router.refresh();
+          setPhase("signed-out");
+          startRefresh(() => router.refresh());
 
           return;
         }
@@ -134,7 +137,7 @@ export function useInfinitePurchases(
   );
 
   const sentinelRef = useOnVisible(loadMore, {
-    next: phase === "viewer-changed" ? null : page.nextCursor,
+    next: phase === "viewer-changed" || phase === "signed-out" ? null : page.nextCursor,
     rootMargin: PREFETCH_MARGIN,
   });
 
@@ -150,9 +153,13 @@ export function useInfinitePurchases(
     };
   }
 
+  if (phase === "failed" || (phase === "signed-out" && !isRefreshing)) {
+    return { items: page.items, loadMore: { status: "failed", onRetry: loadMore }, sentinelRef };
+  }
+
   return {
     items: page.items,
-    loadMore: phase === "failed" ? { status: "failed", onRetry: loadMore } : { status: phase },
+    loadMore: { status: phase === "idle" ? "idle" : "loading" },
     sentinelRef,
   };
 }
