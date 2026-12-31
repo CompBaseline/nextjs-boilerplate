@@ -29,11 +29,16 @@ describe("InquiryMessageList", () => {
     expect(screen.getByText("2026/09/02")).toBeVisible();
   });
 
-  it("誰の発言かを、向きに頼らず文字で示す", () => {
-    render(<InquiryMessageList days={DAYS} pending={[]} />);
+  it("どの発言にも、誰がいつ送ったかを文字で示す", () => {
+    const { container } = render(<InquiryMessageList days={DAYS} pending={[]} />);
+    const rows = [...container.querySelectorAll('[data-slot="message"]')];
 
-    expect(screen.getAllByText(/あなた/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/サポート/).length).toBeGreaterThan(0);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `あなた 10:00${MESSAGES[0]?.body}`,
+      `サポート 10:05${MESSAGES[1]?.body}`,
+      `サポート 11:10${MESSAGES[2]?.body}`,
+      `あなた 11:12${MESSAGES[3]?.body}`,
+    ]);
   });
 
   it("自分の発言を右へ、サポートを左へ寄せる", () => {

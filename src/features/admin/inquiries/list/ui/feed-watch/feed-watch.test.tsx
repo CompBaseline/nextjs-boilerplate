@@ -57,10 +57,11 @@ beforeEach(() => {
 });
 
 describe("AdminInquiryFeedWatch", () => {
-  it("開始位置を渡さずに、画面を開いた人として購読する", () => {
+  it("更新の知らせを、開始位置を渡さずに、画面を開いた人として購読する", () => {
     render(<AdminInquiryFeedWatch />, { wrapper: ScreenPersonBoundary });
 
     expect(lastOptions()).toMatchObject({
+      ticketPath: "/api/inquiries/feed/stream-ticket",
       initialCursor: null,
       viewer: SCREEN_PERSON.reference,
     });

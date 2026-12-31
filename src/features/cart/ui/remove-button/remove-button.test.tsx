@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -150,6 +150,81 @@ describe("CartRemoveButton", () => {
     render(<CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />);
 
     expect(screen.queryByText("削除できませんでした")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "断られた", state: failedActionState({ formError: "削除できません。" }), removed: "" },
+    {
+      name: "結果の分からない",
+      state: withOpenSubmission(failedActionState({ formError: "応答がありません。" }), PRODUCT_ID),
+      removed: `イヤホン:2:${SCREEN_PERSON.reference}`,
+    },
+  ])("$name削除の後、器が覚えているのは「$removed」", async ({ state, removed }) => {
+    removeCartItemAction.mockResolvedValue(state);
+
+    render(
+      <ScreenPersonBoundary>
+        <CartRemovalNoticeProvider>
+          <CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />
+          <NoticeProbe />
+        </CartRemovalNoticeProvider>
+      </ScreenPersonBoundary>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "イヤホン を削除する" }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByTestId("removed").textContent).toBe(removed);
+  });
+
+  it("別の所で同じ商品を取り除き直した後に断られても、取り除き直した方は覚えておく", async () => {
+    const answer: { refuse: (() => void) | null } = { refuse: null };
+    removeCartItemAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer.refuse = () => resolve(failedActionState({ formError: "削除できません。" }));
+        }),
+    );
+
+    render(
+      <ScreenPersonBoundary>
+        <CartRemovalNoticeProvider>
+          <CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />
+          <CartRemoveButton label="脇のイヤホン" productId={PRODUCT_ID} quantity={3} />
+          <NoticeProbe />
+        </CartRemovalNoticeProvider>
+      </ScreenPersonBoundary>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "イヤホン を削除する" }));
+    await userEvent.click(screen.getByRole("button", { name: "脇のイヤホン を削除する" }));
+    await act(async () => answer.refuse?.());
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByTestId("removed").textContent).toBe(
+      `脇のイヤホン:3:${SCREEN_PERSON.reference}`,
+    );
+  });
+
+  it("断られた後にもう一度押して削除できたら、戻せるように覚え直す", async () => {
+    removeCartItemAction.mockResolvedValueOnce(
+      failedActionState({ formError: "削除できません。" }),
+    );
+
+    render(
+      <ScreenPersonBoundary>
+        <CartRemovalNoticeProvider>
+          <CartRemoveButton label="イヤホン" productId={PRODUCT_ID} quantity={2} />
+          <NoticeProbe />
+        </CartRemovalNoticeProvider>
+      </ScreenPersonBoundary>,
+    );
+    const button = screen.getByRole("button", { name: "イヤホン を削除する" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toBeVisible();
+
+    await userEvent.click(button);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByTestId("removed").textContent).toBe(`イヤホン:2:${SCREEN_PERSON.reference}`);
   });
 
   it("a11y 自動検査に違反しない", async () => {

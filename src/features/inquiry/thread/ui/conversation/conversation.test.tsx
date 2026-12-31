@@ -146,6 +146,7 @@ describe("InquiryConversation", () => {
     render(<InquiryConversation history={HISTORY} seat={SEAT} />, { wrapper: Tab });
 
     expect(lastOptions()).toMatchObject({
+      enabled: true,
       initialCursor: "4",
       viewer: SCREEN_PERSON.reference,
     });

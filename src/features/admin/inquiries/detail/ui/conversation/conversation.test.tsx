@@ -144,10 +144,14 @@ describe("AdminInquiryConversation", () => {
     expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
   });
 
-  it("画面を開いた人として購読する", () => {
+  it("更新の知らせを、開始位置を渡さずに、画面を開いた人として購読する", () => {
     renderIn(Tab);
 
-    expect(lastOptions().viewer).toBe(SCREEN_PERSON.reference);
+    expect(lastOptions()).toMatchObject({
+      ticketPath: "/api/inquiries/feed/stream-ticket",
+      initialCursor: null,
+      viewer: SCREEN_PERSON.reference,
+    });
   });
 
   it("届いた物を、画面を囲む区画で確かめるように購読する", () => {
@@ -220,6 +224,13 @@ describe("AdminInquiryConversation", () => {
     renderIn(Tab);
 
     expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
+  });
+
+  it("回線が切れていれば、購読の状態より先に伝える", () => {
+    useOnlineStatus.mockReturnValue(false);
+    renderIn(Tab);
+
+    expect(screen.getByText("オフライン")).toHaveAttribute("data-status", "offline");
   });
 
   it("a11y 自動検査に違反しない", async () => {

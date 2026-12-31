@@ -1,12 +1,16 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { TrashIcon } from "@/components/icon";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
-import { useCartRemovalNotice, useDisplayedOrder } from "../../removal-memory";
+import {
+  type RemovedCartLine,
+  useCartRemovalNotice,
+  useDisplayedOrder,
+} from "../../removal-memory";
 import { CART_ROW_OPERATION, useCartRowOperation } from "../../row-operation";
 import { CartActionError } from "../action-error/action-error";
 
@@ -49,8 +53,8 @@ function RemoveSubmit({ label, onSubmit }: { label: string; onSubmit: () => void
  *
  * 知らせるのは押した時点で、結果を待ちません。待つと、行が消えてからひと呼吸おいて案内が現れます。
  * このとき画面が並べていた順も一緒に渡します。**消えた行がどこに居たかを知っているのは画面だけ**で、
- * サーバの応答からは判りません。失敗した場合の取り下げは器の側が持ちます（明細が残っているかどうかで
- * 決まるため）。
+ * サーバの応答からは判りません。削除が断られたら、器へ取り下げを知らせます。結果が分からないときは、
+ * 削除が成立しているかもしれないので、知らせません。
  *
  * @see Storybook `Features/Cart/RemoveButton`
  */
@@ -62,10 +66,20 @@ export function CartRemoveButton({ productId, label, quantity }: CartRemoveButto
     CART_ROW_OPERATION.remove,
     productId,
   );
-  const announce = useCallback(
-    () => notice?.notify({ productId, name: label, quantity, viewer }, displayedOrder),
-    [notice, displayedOrder, productId, label, quantity, viewer],
-  );
+  const withdraw = notice?.withdraw;
+  const announced = useRef<RemovedCartLine | null>(null);
+  const announce = useCallback(() => {
+    const line = { productId, name: label, quantity, viewer };
+
+    announced.current = line;
+    notice?.notify(line, displayedOrder);
+  }, [notice, displayedOrder, productId, label, quantity, viewer]);
+
+  useEffect(() => {
+    if (state.status === "error" && !isOutcomeOpen && announced.current !== null) {
+      withdraw?.(announced.current);
+    }
+  }, [isOutcomeOpen, state, withdraw]);
 
   return (
     <div className="flex flex-col gap-1">
