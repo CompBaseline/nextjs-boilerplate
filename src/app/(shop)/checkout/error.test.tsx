@@ -5,12 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ refresh }),
-}));
-
 import CheckoutError from "./error";
 
 describe("CheckoutError", () => {
@@ -20,7 +14,7 @@ describe("CheckoutError", () => {
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
           digest: "2741564515",
         })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 
@@ -28,34 +22,33 @@ describe("CheckoutError", () => {
     expect(screen.getByText(/問題が発生しました/)).toBeInTheDocument();
   });
 
-  it("問い合わせ番号を出す", () => {
+  it("リクエスト ID を出す", () => {
     render(
       <CheckoutError
         error={Object.assign(new Error("失敗"), { digest: "2741564515" })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 
     expect(screen.getByText(/2741564515/)).toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから境界の reset を呼ぶ", async () => {
+  it("再試行で、取り直してから描き直す", async () => {
     const user = userEvent.setup();
-    const reset = vi.fn();
+    const retry = vi.fn();
 
-    render(<CheckoutError error={new Error("失敗")} reset={reset} />);
+    render(<CheckoutError error={new Error("失敗")} retry={retry} />);
 
     await user.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(reset).toHaveBeenCalledOnce();
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("a11y 違反を持たない", async () => {
     const { container } = render(
       <CheckoutError
         error={Object.assign(new Error("失敗"), { digest: "2741564515" })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 

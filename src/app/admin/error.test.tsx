@@ -5,20 +5,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ refresh }),
-}));
-
 import AdminError from "./error";
 
 function renderError(digest?: string) {
-  const reset = vi.fn();
+  const retry = vi.fn();
 
-  render(<AdminError error={Object.assign(new Error("失敗"), { digest })} reset={reset} />);
+  render(<AdminError error={Object.assign(new Error("失敗"), { digest })} retry={retry} />);
 
-  return { reset };
+  return { retry };
 }
 
 describe("AdminError", () => {
@@ -34,23 +28,22 @@ describe("AdminError", () => {
     expect(screen.queryByText("失敗")).not.toBeInTheDocument();
   });
 
-  it("問い合わせ番号を渡す", () => {
+  it("リクエスト ID を渡す", () => {
     renderError("abc123");
 
-    expect(screen.getByText("abc123")).toBeInTheDocument();
+    expect(screen.getByText(/abc123/)).toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから境界を作り直す", async () => {
-    const { reset } = renderError();
+  it("再試行で、取り直してから描き直す", async () => {
+    const { retry } = renderError();
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(reset).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("a11y 検査を通る", async () => {
-    const { container } = render(<AdminError error={new Error("失敗")} reset={vi.fn()} />);
+    const { container } = render(<AdminError error={new Error("失敗")} retry={vi.fn()} />);
 
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,

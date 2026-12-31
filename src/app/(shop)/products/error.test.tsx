@@ -13,7 +13,7 @@ describe("ProductsError", () => {
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
           digest: "2741564515",
         })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 
@@ -21,24 +21,24 @@ describe("ProductsError", () => {
     expect(screen.getByText(/問題が発生しました/)).toBeInTheDocument();
   });
 
-  it("問い合わせ番号を出す", () => {
+  it("リクエスト ID を出す", () => {
     render(
       <ProductsError
         error={Object.assign(new Error("失敗"), { digest: "2741564515" })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 
-    expect(screen.getByText("2741564515")).toBeInTheDocument();
+    expect(screen.getByText(/2741564515/)).toBeInTheDocument();
   });
 
-  it("再試行が境界の reset を呼ぶ", async () => {
-    const reset = vi.fn();
-    render(<ProductsError error={new Error("失敗")} reset={reset} />);
+  it("再試行で、取り直してから描き直す", async () => {
+    const retry = vi.fn();
+    render(<ProductsError error={new Error("失敗")} retry={retry} />);
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(reset).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("a11y 違反を持たない", async () => {
@@ -47,7 +47,7 @@ describe("ProductsError", () => {
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
           digest: "2741564515",
         })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 

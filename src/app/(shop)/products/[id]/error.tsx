@@ -1,8 +1,7 @@
 "use client";
 
+import { useBoundaryFeedback } from "@/app/use-boundary-feedback";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
-import { getDefaultErrorMeta } from "@/errors/error-catalog";
-import { ErrorKind } from "@/errors/error-kind";
 import { ProductListError } from "@/features/products/list/ui/error-state/error-state";
 
 /**
@@ -14,18 +13,16 @@ import { ProductListError } from "@/features/products/list/ui/error-state/error-
  */
 export default function ProductDetailError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
+  const feedback = useBoundaryFeedback(error, retry);
+
   return (
     <ContentContainer className="py-8">
-      <ProductListError
-        message={getDefaultErrorMeta(ErrorKind.INTERNAL).message}
-        digest={error.digest}
-        onRetry={reset}
-      />
+      <ProductListError {...feedback} />
     </ContentContainer>
   );
 }

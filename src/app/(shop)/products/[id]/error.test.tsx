@@ -13,7 +13,7 @@ describe("ProductDetailError", () => {
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
           digest: "2741564515",
         })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 
@@ -21,13 +21,13 @@ describe("ProductDetailError", () => {
     expect(screen.getByText(/問題が発生しました/)).toBeVisible();
   });
 
-  it("再試行の操作で reset を呼ぶ", async () => {
-    const reset = vi.fn();
-    render(<ProductDetailError error={new Error("失敗")} reset={reset} />);
+  it("再試行で、取り直してから描き直す", async () => {
+    const retry = vi.fn();
+    render(<ProductDetailError error={new Error("失敗")} retry={retry} />);
 
     await userEvent.click(screen.getByRole("button"));
 
-    expect(reset).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("a11y 自動検査に違反しない", async () => {
@@ -36,7 +36,7 @@ describe("ProductDetailError", () => {
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
           digest: "2741564515",
         })}
-        reset={vi.fn()}
+        retry={vi.fn()}
       />,
     );
 

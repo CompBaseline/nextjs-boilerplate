@@ -16,7 +16,7 @@ function renderError(digest: string | null = DIGEST) {
   return render(
     <ProfileEditError
       error={digest === null ? error : Object.assign(error, { digest })}
-      reset={vi.fn()}
+      retry={vi.fn()}
     />,
   );
 }
@@ -41,14 +41,14 @@ describe("ProfileEditError", () => {
     expect(screen.queryByText(/リクエスト ID/)).not.toBeInTheDocument();
   });
 
-  it("再試行が境界の reset を呼ぶ", async () => {
+  it("再試行で、取り直してから描き直す", async () => {
     const user = userEvent.setup();
-    const reset = vi.fn();
+    const retry = vi.fn();
 
-    render(<ProfileEditError error={new Error("失敗")} reset={reset} />);
+    render(<ProfileEditError error={new Error("失敗")} retry={retry} />);
     await user.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(reset).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("a11y 自動検査に違反しない", async () => {

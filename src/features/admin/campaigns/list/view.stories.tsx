@@ -224,7 +224,14 @@ export const Loading: Story = {
 export const FetchError: Story = {
   render: () => (
     <ContentContainer className="py-8">
-      <AdminScreenError message={getDefaultErrorMeta(ErrorKind.INTERNAL).message} onRetry={noop} />
+      <AdminScreenError
+        error={{
+          kind: "server",
+          message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+          retryable: true,
+        }}
+        onRetry={noop}
+      />
     </ContentContainer>
   ),
   globals: { viewport: { value: "desktop", isRotated: false } },
