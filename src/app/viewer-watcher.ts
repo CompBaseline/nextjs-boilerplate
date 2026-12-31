@@ -377,6 +377,10 @@ export class ViewerWatcher {
   /**
    * 見え方が変わっていれば知らせる。答えがそろうまで、捨てた理由は前のままにする。捨てた区画が画面から無くなれば、待たずに理由を消す。
    *
+   * @remarks
+   * 見えている区画が増減しただけでは知らせません。知らせると根の状態が替わり、まだ hydrate していない中身を、
+   * React が途中で区切らずに hydrate します。
+   *
    * @param state - いまの状態
    */
   #publish({ regions, waiting }: TurnState): void {
@@ -385,15 +389,16 @@ export class ViewerWatcher {
       isOnScreen && view.kind === "discarded" ? [view.reason] : [],
     );
     const next = waiting.length === 0 || found.length === 0 ? new Set(found) : reasons;
+    const unshown = regions.filter(({ view }) => view.kind !== "shown");
     const isSame =
-      regions.length === views.size &&
-      regions.every(({ id, view }) => views.get(id)?.kind === view.kind) &&
+      unshown.length === views.size &&
+      unshown.every(({ id, view }) => views.get(id)?.kind === view.kind) &&
       next.size === reasons.size &&
       [...next].every((reason) => reasons.has(reason));
     if (isSame) return;
 
     this.#published = {
-      views: new Map(regions.map(({ id, view }) => [id, view])),
+      views: new Map(unshown.map(({ id, view }) => [id, view])),
       reasons: next,
     };
     this.#onViews(this.#published);
