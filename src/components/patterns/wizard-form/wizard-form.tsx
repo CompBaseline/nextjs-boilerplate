@@ -228,13 +228,15 @@ export function WizardForm({
   const nextId = steps[currentIndex + 1]?.id ?? current.id;
   const panelId = useId();
   const currentPanelId = `${panelId}-${current.id}`;
-  const shownPanelIdRef = useRef(currentPanelId);
+  const shownPanelIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (shownPanelIdRef.current === currentPanelId) return;
-
+    const shownPanelId = shownPanelIdRef.current;
     shownPanelIdRef.current = currentPanelId;
-    document.getElementById(currentPanelId)?.focus();
+
+    if (shownPanelId !== null && shownPanelId !== currentPanelId) {
+      document.getElementById(currentPanelId)?.focus();
+    }
   }, [currentPanelId]);
 
   const goPrevious = useCallback(
@@ -251,28 +253,6 @@ export function WizardForm({
     [current.id, nextId],
   );
 
-  /**
-   * その段へ移れるか。
-   *
-   * 離れられなくしておらず、到達済みで、いま居る段ではなく、いま居る段を終えられているなら移れる。到達していない段へ
-   * 飛べると、呼び出し元が `blocked` で持つ判定を迂回できてしまう。前へ戻る側は
-   * 終えられていなくても移れる —— 戻ることは、その段を済ませたと主張しないため。
-   *
-   * **`index <= passedCount` を緩めると、使う人が見ていない段を飛ばして送信できる。**
-   * 段の中身を組み立てるかは `StepPanel` が「一度でも現在地だったか」で決めている。`startIndex` で
-   * 途中から開くときだけは、前の段を見せずに終えたものとして扱う。
-   */
-  const canGoTo = useCallback(
-    (index: number) =>
-      !locked &&
-      index <= passedCount &&
-      index !== currentIndex &&
-      !(current.blocked === true && index > currentIndex),
-    [current.blocked, currentIndex, locked, passedCount],
-  );
-
-  // 規則は `canGoTo` が 1 か所で持ち、進捗はそれを消費して押せるかを決める。ここで再検査しない
-  // のは、押せない段は disabled か操作自体が無く、この関数へ届かないため。
   const goTo = useCallback(
     (id: string) => setRecorded((moved) => ({ ...moved, currentId: id })),
     [],
@@ -294,9 +274,10 @@ export function WizardForm({
           >
             <ListItemContent>
               <ListItemTitle>
+                {/* 行ける範囲を広げると、使う人が見ていない段階を飛ばして送信できる。 */}
                 {index <= passedCount && index !== currentIndex ? (
                   <WizardStepLink
-                    disabled={!canGoTo(index)}
+                    disabled={locked || (current.blocked === true && index > currentIndex)}
                     id={step.id}
                     onSelect={goTo}
                     title={step.title}
@@ -338,9 +319,8 @@ export function WizardForm({
         ) : (
           <Button
             disabled={locked || current.blocked}
-            // 最後の段階の操作とは別の key を与える。同じ位置の button として reconcile されると React が
-            // DOM 要素を使い回し、押した瞬間に type が button から submit へ書き換わる。click の既定動作は
-            // handler の後に走るため、進んだうえで form まで送信されてしまう。
+            // 送信の操作と同じ DOM 要素を使い回させない。押している間に submit へ変わると、進んだうえで
+            // form まで送信される。
             key="next"
             onClick={goNext}
             type="button"

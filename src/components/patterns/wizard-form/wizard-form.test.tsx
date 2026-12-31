@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -39,6 +40,25 @@ function withExtra(overrides: { blocked?: boolean } = {}): WizardSteps {
   };
 
   return [LONG_STEPS[0], LONG_STEPS[1], extra, LONG_STEPS[2], LONG_STEPS[3]];
+}
+
+/** 隠したり戻したりできる画面に、入力の枠と、その外の操作を置く。 */
+function ActivityFixture({
+  mode,
+  ...props
+}: {
+  mode: "hidden" | "visible";
+  startIndex?: number;
+  steps: WizardSteps;
+}) {
+  return (
+    <>
+      <button type="button">外の操作</button>
+      <Activity mode={mode}>
+        <WizardFixture {...props} />
+      </Activity>
+    </>
+  );
 }
 
 function WizardFixture({
@@ -427,6 +447,51 @@ describe("WizardForm", () => {
       "upcoming",
       "upcoming",
     ]);
+  });
+
+  it("足された段階が、いま居た段階と同じ位置に入っても focus を移す", async () => {
+    const { rerender } = render(<WizardFixture steps={LONG_STEPS} />);
+
+    await next();
+    await next();
+    rerender(<WizardFixture steps={withExtra()} />);
+
+    expect(screen.getByRole("group", { name: "追加" })).toHaveFocus();
+  });
+
+  it("前の段階が外れて位置だけが変わったら、入力中の欄から focus を奪わない", async () => {
+    const { rerender } = render(<WizardFixture />);
+
+    await next();
+    await userEvent.click(screen.getByRole("textbox", { name: "用途" }));
+    rerender(<WizardFixture steps={[STEPS[1], STEPS[2]]} />);
+
+    expect(screen.getByRole("textbox", { name: "用途" })).toHaveFocus();
+  });
+
+  it("隠れた画面が戻っただけでは、focus を移さない", async () => {
+    const { rerender } = render(<ActivityFixture mode="visible" steps={STEPS} />);
+
+    await next();
+    rerender(<ActivityFixture mode="hidden" steps={STEPS} />);
+    screen.getByRole("button", { name: "外の操作" }).focus();
+    rerender(<ActivityFixture mode="visible" steps={STEPS} />);
+
+    expect(screen.getByRole("group", { name: "申請内容" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "外の操作" })).toHaveFocus();
+  });
+
+  it("隠れている間に段階が変わっても、最初に見えたときは focus を奪わない", () => {
+    const { rerender } = render(
+      <ActivityFixture mode="hidden" startIndex={2} steps={LONG_STEPS} />,
+    );
+
+    rerender(<ActivityFixture mode="hidden" startIndex={2} steps={withExtra()} />);
+    screen.getByRole("button", { name: "外の操作" }).focus();
+    rerender(<ActivityFixture mode="visible" startIndex={2} steps={withExtra()} />);
+
+    expect(screen.getByRole("group", { name: "追加" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "外の操作" })).toHaveFocus();
   });
 
   it("終えた段階が外れた後に戻って来たら、もう一度そこを通らせる", async () => {
