@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef, useState } from "react";
+import { type ChangeEvent, createRef, useCallback, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -11,18 +11,15 @@ import { KeepCheckedInput } from "./keep-checked-input";
 
 function Notice({ onChange }: { onChange: () => void }) {
   const [checked, setChecked] = useState(false);
-
-  return (
-    <KeepCheckedInput
-      aria-label="通知"
-      checked={checked}
-      onChange={(event) => {
-        onChange();
-        setChecked(event.currentTarget.checked);
-      }}
-      type="checkbox"
-    />
+  const change = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange();
+      setChecked(event.currentTarget.checked);
+    },
+    [onChange],
   );
+
+  return <KeepCheckedInput aria-label="通知" checked={checked} onChange={change} type="checkbox" />;
 }
 
 describe("KeepCheckedInput", () => {
@@ -64,7 +61,9 @@ describe("KeepCheckedInput", () => {
     const change = vi.fn();
     const field = <Notice onChange={change} />;
     const container = document.body.appendChild(document.createElement("div"));
-    container.innerHTML = renderToString(field);
+    container.append(
+      ...new DOMParser().parseFromString(renderToString(field), "text/html").body.childNodes,
+    );
     onTestFinished(() => container.remove());
 
     screen.getByRole("checkbox", { name: "通知" }).click();

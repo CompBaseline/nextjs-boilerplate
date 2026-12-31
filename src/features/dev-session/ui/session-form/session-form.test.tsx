@@ -345,7 +345,9 @@ describe("DevSessionForm", () => {
       />
     );
     const container = document.body.appendChild(document.createElement("div"));
-    container.innerHTML = renderToString(form);
+    container.append(
+      ...new DOMParser().parseFromString(renderToString(form), "text/html").body.childNodes,
+    );
     onTestFinished(() => container.remove());
 
     fireEvent.input(screen.getByLabelText("誰として入るか"), { target: { value: "alice" } });

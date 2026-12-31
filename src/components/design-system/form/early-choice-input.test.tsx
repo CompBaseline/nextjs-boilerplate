@@ -22,7 +22,9 @@ describe("EarlyChoiceInput", () => {
     const change = vi.fn();
     const field = <EarlyChoiceInput aria-label="通知" onChange={change} type="checkbox" />;
     const container = document.body.appendChild(document.createElement("div"));
-    container.innerHTML = renderToString(field);
+    container.append(
+      ...new DOMParser().parseFromString(renderToString(field), "text/html").body.childNodes,
+    );
     onTestFinished(() => container.remove());
 
     screen.getByRole("checkbox", { name: "通知" }).click();

@@ -20,7 +20,9 @@ function Probe() {
 describe("useIsInBrowser", () => {
   it("server の描画と、つながる最初の描画では false、その後は true を返す", async () => {
     const container = document.body.appendChild(document.createElement("div"));
-    container.innerHTML = renderToString(<Probe />);
+    container.append(
+      ...new DOMParser().parseFromString(renderToString(<Probe />), "text/html").body.childNodes,
+    );
     onTestFinished(() => container.remove());
 
     expect(screen.getByRole("status")).toHaveTextContent("server");

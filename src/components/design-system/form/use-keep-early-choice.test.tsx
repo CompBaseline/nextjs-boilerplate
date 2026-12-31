@@ -47,12 +47,32 @@ type Loaded = {
 /** いまの試験で動かす React と、その上で読み込んだ hook。 */
 let loaded: Loaded;
 
-function Choice(props: ComponentProps<"input">) {
+function Choice({
+  label,
+  onChange,
+  onClick,
+  ...props
+}: Omit<ComponentProps<"input">, "aria-label" | "onChange" | "onClick"> & {
+  label: string;
+  onChange?: (name: string) => void;
+  onClick?: (name: string) => void;
+}) {
   const ref = loaded.react.useRef<HTMLInputElement>(null);
+  const change = loaded.react.useCallback(() => onChange?.(label), [label, onChange]);
+  const click = loaded.react.useCallback(() => onClick?.(label), [label, onClick]);
 
   loaded.useKeepEarlyChoice(ref);
 
-  return <input type="checkbox" {...props} ref={ref} />;
+  return (
+    <input
+      type="checkbox"
+      {...props}
+      aria-label={label}
+      onChange={change}
+      onClick={click}
+      ref={ref}
+    />
+  );
 }
 
 function Screen({
@@ -68,37 +88,38 @@ function Screen({
   const [selected, setSelected] = loaded.react.useState(checked);
   const { Activity } = loaded.react;
 
-  const change = (name: string) => {
-    onChange(name);
+  const change = loaded.react.useCallback(
+    (name: string) => {
+      onChange(name);
 
-    if (!refuses) {
-      setSelected(
-        selected.includes(name) ? selected.filter((value) => value !== name) : [...selected, name],
-      );
-    }
-  };
+      if (!refuses) {
+        setSelected(
+          selected.includes(name)
+            ? selected.filter((value) => value !== name)
+            : [...selected, name],
+        );
+      }
+    },
+    [onChange, refuses, selected],
+  );
 
   return (
     <Activity mode={mode}>
       <fieldset disabled={disabledBy === "fieldset"}>
         {["a", "b"].map((name) => (
           <Choice
-            aria-label={name}
             checked={selected.includes(name)}
             disabled={disabledBy === "input"}
             key={`${name}-${generation}`}
-            onChange={() => change(name)}
-            onClick={() => onClick(name)}
+            label={name}
+            onChange={change}
+            onClick={onClick}
           />
         ))}
-        <Choice
-          aria-label="初期値なし"
-          disabled={disabledBy === "input"}
-          onChange={() => onChange("初期値なし")}
-        />
-        <Choice aria-label="初期値あり" defaultChecked onChange={() => onChange("初期値あり")} />
-        <Choice aria-label="x" defaultChecked name="radio" type="radio" />
-        <Choice aria-label="y" name="radio" type="radio" />
+        <Choice disabled={disabledBy === "input"} label="初期値なし" onChange={onChange} />
+        <Choice defaultChecked label="初期値あり" onChange={onChange} />
+        <Choice defaultChecked label="x" name="radio" type="radio" />
+        <Choice label="y" name="radio" type="radio" />
         <output>{selected.join(",")}</output>
       </fieldset>
     </Activity>
@@ -127,20 +148,25 @@ async function openBeforeHydration(
 
   const changes: string[] = [];
   const clicks: string[] = [];
+  const recordTo = (names: string[]) => (name: string) => {
+    names.push(name);
+  };
+  const recordChange = recordTo(changes);
+  const recordClick = recordTo(clicks);
   const Wrapper = isStrict ? react.StrictMode : react.Fragment;
   const screenAs = (view: View) => (
     <Wrapper>
-      <Screen
-        {...probe}
-        {...view}
-        onChange={(name) => changes.push(name)}
-        onClick={(name) => clicks.push(name)}
-      />
+      <main>
+        <Screen {...probe} {...view} onChange={recordChange} onClick={recordClick} />
+      </main>
     </Wrapper>
   );
 
   const container = document.body.appendChild(document.createElement("div"));
-  container.innerHTML = renderToString(screenAs(before));
+  container.append(
+    ...new DOMParser().parseFromString(renderToString(screenAs(before)), "text/html").body
+      .childNodes,
+  );
   onTestFinished(() => container.remove());
 
   const inputOf = (name: string) => {
