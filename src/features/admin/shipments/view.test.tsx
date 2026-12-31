@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { DISPATCH_GROUPS, SHIPPED_PURCHASES } from "./shipments.fixture";
+import { succeededActionState } from "@/model/action-state";
+import {
+  DISPATCH_GROUPS,
+  SHIPPED_PURCHASES,
+  SINGLE_PURCHASE_GROUP,
+  shipmentCounts,
+} from "./shipments.fixture";
+import { ShipmentResults } from "./ui/shipment-results/shipment-results";
 import { ShipmentQueueView } from "./view";
 
 const shipAction = vi.fn();
@@ -19,6 +27,7 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={SHIPPED_PURCHASES}
       />,
+      { wrapper: ShipmentResults },
     );
 
     const addresses = screen.getAllByText(/^0195f0c2-0000-7000-9000-0000000000a/);
@@ -36,6 +45,7 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={SHIPPED_PURCHASES}
       />,
+      { wrapper: ShipmentResults },
     );
 
     expect((await axe(container)).violations).toEqual([]);
@@ -49,6 +59,7 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={SHIPPED_PURCHASES}
       />,
+      { wrapper: ShipmentResults },
     );
 
     expect(screen.getAllByRole("button", { name: "配達済みにする" })).toHaveLength(
@@ -65,6 +76,7 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={SHIPPED_PURCHASES}
       />,
+      { wrapper: ShipmentResults },
     );
 
     expect(screen.getByText("発送済み")).toBeVisible();
@@ -79,6 +91,7 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={[]}
       />,
+      { wrapper: ShipmentResults },
     );
 
     expect(screen.getAllByRole("button", { name: "発送する" })).toHaveLength(
@@ -96,9 +109,32 @@ describe("ShipmentQueueView", () => {
         shipAction={shipAction}
         shipped={[]}
       />,
+      { wrapper: ShipmentResults },
     );
 
     expect(screen.getByText("発送を待っている注文はありません。")).toBeVisible();
     expect(screen.queryByRole("button", { name: "発送する" })).not.toBeInTheDocument();
+  });
+
+  it("最後の便が結果を残して消えたら、その結果の下に、何も待っていないことを出す", async () => {
+    shipAction.mockResolvedValue(succeededActionState(shipmentCounts({ refused: 1 })));
+    const viewOf = (groups: typeof DISPATCH_GROUPS) => (
+      <ShipmentQueueView
+        deliverAction={deliverAction}
+        groups={groups}
+        shipAction={shipAction}
+        shipped={[]}
+      />
+    );
+    const { rerender } = render(viewOf([SINGLE_PURCHASE_GROUP]), { wrapper: ShipmentResults });
+
+    await userEvent.click(screen.getByRole("button", { name: "発送する" }));
+    rerender(viewOf([]));
+
+    expect(
+      screen
+        .getByRole("region", { name: new RegExp(SINGLE_PURCHASE_GROUP.userId) })
+        .compareDocumentPosition(screen.getByText("発送を待っている注文はありません。")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });

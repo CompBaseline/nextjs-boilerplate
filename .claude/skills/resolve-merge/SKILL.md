@@ -115,7 +115,7 @@ git diff --name-only --diff-filter=U
 | Dependency lockfile | `pnpm-lock.yaml` | Never pick lines. Settle `package.json` first, then `pnpm install` |
 | Pin lockfile | `.github/actions-pin.toml`, `docker/images-pin.toml` | Never pick lines. `make actions-pin-resolve` + `make actions-pin-apply`; `make images-pin-resolve` + `make images-pin-apply` |
 | Version stamp | the `version` field in `package.json` | The branch name is the source. Settle it there; Step 5 checks it |
-| Baseline images | the `baseline/images` gitlink | Never pick a side of a submodule pointer. Retake and push through the baseline targets |
+| Baseline images | the `baseline/images` gitlink | Never settle on a side of a submodule pointer. Start from the base's version with `git reset MERGE_HEAD -- baseline/images` and `make baseline-sync`, then retake what this branch changes and push through the baseline targets |
 | Marker baseline | `scripts/marker-baseline/baseline.json` | Never merge counts. Settle the marked files first, then `pnpm exec tsx scripts/marker-baseline --write` <!-- boilerplate-only:line --> |
 | Append-only registry | the tables in `docs/adr/README.md`, `docs/spec/glossary.md`, `.github/settings/labels.json` | Union both sides' entries — unless a key appears on both, which Step 6 hands back |
 | Translation pair | `**/SKILL.ja.md` | Resolve the canonical `SKILL.md` first, then bring the translation back to a 1:1 heading structure. **Never resolve the translation directly** |
