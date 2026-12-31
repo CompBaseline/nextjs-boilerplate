@@ -18,6 +18,7 @@ import {
 import { SeenObserver } from "@/components/recorded-submission.fixture";
 import { AppShellMenu } from "@/components/shell/app-shell/app-shell-menu";
 import { ToastProvider, useToast } from "@/components/shell/toaster/toaster";
+import { LOGIN_PATH } from "@/features/auth/facade/paths";
 import type { DiscardReason, ViewerReply } from "@/model/viewer";
 
 import { TURN_LIMIT_MS } from "./viewer-turns";
@@ -481,6 +482,21 @@ describe("ViewerChangeNotice", () => {
       </PersonalWatch>,
     );
 
+  const RETURNING_HREF = `/login?returnUrl=${encodeURIComponent("/orders?page=2")}`;
+
+  /** 戻る先を付ける部品の読み込みを `load` で見張り、その結果まで待たせる。 */
+  const watchReturnLoad = (load: () => Promise<void>) => {
+    const loaded = vi.fn(load);
+    vi.doMock("@/model/return-url", async (importOriginal) => {
+      await loaded();
+
+      return importOriginal();
+    });
+    onTestFinished(() => vi.doUnmock("@/model/return-url"));
+
+    return loaded;
+  };
+
   afterEach(() => vi.unstubAllGlobals());
 
   it("捨てた物が無ければ、何も描かない", () => {
@@ -558,14 +574,57 @@ describe("ViewerChangeNotice", () => {
     expect(screen.getByRole("heading")).toHaveFocus();
   });
 
-  it("ログインの後は、いまの画面へ戻す", () => {
+  it("ログインの後は、いまの画面へ戻す", async () => {
     vi.stubGlobal("location", { pathname: "/orders", search: "?page=2", reload: vi.fn() });
     show(["signed-out"]);
 
-    expect(screen.getByRole("link")).toHaveAttribute(
-      "href",
-      `/login?returnUrl=${encodeURIComponent("/orders?page=2")}`,
+    await waitFor(() => expect(screen.getByRole("link")).toHaveAttribute("href", RETURNING_HREF));
+  });
+
+  it("戻る先を付ける部品を待たずに中身を外して伝え、読み終えたら行き先だけを替える", async () => {
+    const loading = Promise.withResolvers<void>();
+    const load = watchReturnLoad(() => loading.promise);
+    vi.stubGlobal("location", { pathname: "/orders", search: "?page=2", reload: vi.fn() });
+    checkViewer.mockResolvedValue({ answer: "signed-out" });
+    render(
+      <ViewerWatch>
+        <ViewerChangeNotice />
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <p>中身</p>
+        </PersonalContent>
+      </ViewerWatch>,
     );
+    await act(async () => {});
+
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    expect(screen.queryByText("中身")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "ログインしていません。" });
+    const link = screen.getByRole("link", { name: "ログインする" });
+    expect(heading).toHaveFocus();
+    expect(link).toHaveAttribute("href", LOGIN_PATH);
+
+    loading.resolve();
+
+    await waitFor(() => expect(link).toHaveAttribute("href", RETURNING_HREF));
+    expect(link).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("戻る先を付ける部品を読み込めなければ、ログインの画面だけを指し続ける", async () => {
+    const load = watchReturnLoad(() => Promise.reject(new Error("読み込めない")));
+    show(["signed-out"]);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    await act(async () => {});
+
+    expect(screen.getByRole("link", { name: "ログインする" })).toHaveAttribute("href", LOGIN_PATH);
+  });
+
+  it("ログインへ進む操作を出さなければ、戻る先を付ける部品を読み込まない", async () => {
+    const load = watchReturnLoad(() => Promise.resolve());
+    show(["changed"]);
+    await act(async () => {});
+
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("読み込み直す操作で、画面を読み込み直す", async () => {
