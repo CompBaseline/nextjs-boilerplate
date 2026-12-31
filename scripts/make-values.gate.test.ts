@@ -11,9 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const RECIPES = resolve(import.meta.dirname, "..", ".makefiles");
 const TRICKY = "a b'\"; touch leaked; `touch leaked`";
+const INPUTS = "the-hash-of-the-inputs";
 const PASSED = [
   "BRANCH",
   "RUN",
@@ -48,6 +50,7 @@ const [args, names] = [process.argv.slice(2), ${JSON.stringify(PASSED)}];
 const env = Object.fromEntries(names.map((name) => [name, process.env[name] ?? ""]));
 appendFileSync(process.env.CALLS, JSON.stringify({ args, env }) + "\\n");
 if (args.includes("gate")) console.log(process.env.GATE ?? "skip");
+if (args.includes("inputs")) console.log(${JSON.stringify(INPUTS)});
 if (args[0] === "test") process.exit(Number(process.env.TEST_STATUS ?? 0));
 `,
   );
@@ -87,24 +90,36 @@ afterEach(() => {
   rmSync(room, { recursive: true });
 });
 
-function run(...args: readonly string[]): readonly Call[] {
+function make(
+  args: readonly string[],
+  given: Readonly<Record<string, string>> = {},
+): { readonly calls: readonly Call[]; readonly printed: string } {
   const calls = join(room, "calls");
-  execFileSync("make", ["--no-print-directory", ...args], {
+  const printed = execFileSync("make", ["--no-print-directory", ...args], {
     cwd: room,
     env: {
       ...process.env,
       ...UNSET,
+      ...given,
       PATH: `${join(room, "bin")}:${process.env["PATH"]}`,
       MAKEFLAGS: "",
       CALLS: calls,
     },
     stdio: "pipe",
+    encoding: "utf8",
   });
 
-  return readFileSync(calls, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
+  return {
+    calls: readFileSync(calls, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line)),
+    printed,
+  };
+}
+
+function run(...args: readonly string[]): readonly Call[] {
+  return make(args).calls;
 }
 
 describe("make から渡す値", () => {
@@ -153,6 +168,54 @@ describe("make から渡す値", () => {
       args: ["test", "vrt/stories.spec.ts", "vrt/theme-tokens.spec.ts"],
       env: { VRT_ONLY: TRICKY },
     });
+  });
+
+  it.each<{
+    readonly how: string;
+    readonly args: readonly string[];
+    readonly given: Readonly<Record<string, string>>;
+  }>([
+    { how: "引数", args: ["VRT_FORCE=1"], given: {} },
+    { how: "環境変数", args: [], given: { VRT_FORCE: "1" } },
+  ])("vrt は $how の VRT_FORCE があれば、省けるかを訊かずに全数を比較し、記録する", (entry) => {
+    const { calls } = make(["vrt", "VRT_RUN=", ...entry.args], entry.given);
+
+    expect(calls.some(({ args }) => args.includes("gate"))).toBe(false);
+    expect(calls.find(({ args }) => args[0] === "test")?.args).toEqual([
+      "test",
+      "vrt/stories.spec.ts",
+      "vrt/theme-tokens.spec.ts",
+    ]);
+    expect(readFileSync(join(room, "tmp/vrt/verified-inputs.sha256"), "utf8")).toBe(`${INPUTS}\n`);
+  });
+
+  it.each([
+    { gate: "run", compared: true },
+    { gate: "skip", compared: false },
+  ])("vrt が $gate と判定して書いた文を、CI は、比べたかとして読む", ({ gate, compared }) => {
+    const { printed } = make(["vrt", "VRT_RUN=", "VRT_SHARD=1/4", `GATE=${gate}`]);
+    const { steps } = parse(readFileSync(".github/workflows/vrt.yaml", "utf8")).jobs["vrt-shard"];
+    const script: string = steps.find(({ id }: { id?: string }) => id === "vrt").run;
+    writeFileSync(join(room, "printed"), printed);
+    writeFileSync(join(room, "bin/make"), `#!/bin/sh\ncat "${join(room, "printed")}"\n`, {
+      mode: 0o755,
+    });
+
+    execFileSync("bash", ["-c", script.replaceAll("/tmp/vrt-full.log", join(room, "full.log"))], {
+      cwd: room,
+      env: {
+        NODE_ENV: "test",
+        PATH: `${join(room, "bin")}:/usr/bin:/bin`,
+        SHARD: "1",
+        SHARDS: "4",
+        GITHUB_OUTPUT: join(room, "output"),
+      },
+      stdio: "pipe",
+    });
+
+    const written = readFileSync(join(room, "output"), "utf8").split("\n");
+    expect(written).toContain(`gate=${gate}`);
+    expect(written.includes("compared=true")).toBe(compared);
   });
 
   it("vrt の VRT_SHARD は、空白があっても 1 つの引数のまま届く", () => {

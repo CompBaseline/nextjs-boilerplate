@@ -1152,8 +1152,14 @@ describe("呼ばれる側の workflow", () => {
 
   it.each([
     ["vrt-gate: skip", 0, "gate=skip\nstatus=success\n"],
-    ["vrt-gate: run", 0, "gate=run\nstatus=success\n"],
-    ["vrt-gate: run", 1, "gate=run\nstatus=failure\n"],
+    ["vrt-gate: run", 0, "gate=run\ncompared=true\nstatus=success\n"],
+    ["vrt-gate: run", 1, "gate=run\ncompared=true\nstatus=failure\n"],
+    ["判定の無いログ", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run\nvrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run\nvrt-gate: skip", 0, "gate=skip\nstatus=success\n"],
+    ["vrt-gate: skip\nvrt-gate: run", 0, "gate=skip\nstatus=success\n"],
+    ["前 vrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run 後", 0, "gate=run\nstatus=success\n"],
   ])("vrt の台は、「%s」と書いて %i で終わった比較を、判定と結論にする", (line, code, written) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-compare-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
@@ -1179,6 +1185,37 @@ describe("呼ばれる側の workflow", () => {
 
     expect(ended.status).toBe(0);
     expect(readFileSync(join(room, "output"), "utf8")).toBe(written);
+  });
+
+  it.each([
+    { title: "保存できなければ", name: "tee" },
+    { title: "最後まで読めなければ", name: "grep" },
+  ])("vrt の台は、ログを$title、比べたと書かない", ({ name }) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-log-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const comparing = step("vrt", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    const mode = { mode: 0o755 };
+    writeFileSync(join(room, "make"), "#!/bin/sh\necho 'vrt-gate: run'\n", mode);
+    writeFileSync(join(room, name), `#!/bin/sh\nPATH=/usr/bin:/bin\n${name} "$@"\nexit 1\n`, mode);
+
+    const ended = spawnSync(
+      "bash",
+      ["-c", (comparing?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: `${room}:/usr/bin:/bin`,
+          SHARD: "2",
+          SHARDS: "4",
+          GITHUB_OUTPUT: join(room, "output"),
+        },
+      },
+    );
+
+    expect(ended.status).toBe(0);
+    expect(readFileSync(join(room, "full.log"), "utf8")).toBe("vrt-gate: run\n");
+    expect(readFileSync(join(room, "output"), "utf8")).toBe("gate=run\nstatus=success\n");
   });
 
   it.each<{
@@ -1304,7 +1341,11 @@ describe("呼ばれる側の workflow", () => {
   it("互いにも、呼ぶ側とも違う group を持ち、呼ぶ側の実行を取り消さない", () => {
     const groups = heavy.map(([, body]) => calledBy(body).concurrency?.group);
 
-    expect(groups).toEqual(heavy.map(([id]) => `${id}-\${{ github.ref }}`));
+    const daily = `\${{ github.event_name == 'schedule' && '-daily' || '' }}`;
+
+    expect(groups).toEqual(
+      heavy.map(([id]) => `${id}${id === "e2e" ? daily : ""}-\${{ github.ref }}`),
+    );
   });
 
   it("1 つの実行の中で、成果物の名前が重ならない", () => {
