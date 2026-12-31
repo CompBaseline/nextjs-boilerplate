@@ -17,6 +17,7 @@ import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord } from "@/model/submission-record";
+import { neverSettlingAction } from "~catalog/lib/pending-action";
 
 import {
   CART_COUPONS,
@@ -114,6 +115,24 @@ export const PersonChanged: Story = SCENES.personChanged;
 
 /** 前の購入の結果が分からないのに、別のタブから送ろうとした。 */
 export const SentWhileUnknown: Story = { ...SCENES.sentWhileUnknown, play: press };
+
+/** 前の注文の結果を確かめている。待つあいだ、確定は押せない。 */
+export const Checking: Story = {
+  args: {
+    opened: openedWith(sentView()),
+    actions: recordedActions(() => neverSettlingAction().then(placed), {
+      conflict: PLACE_ORDER_CONFLICT,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "前の注文の結果を確かめる" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "注文を確定する" })).toBeDisabled(),
+    );
+  },
+};
 
 /** 前の注文を確かめたが、まだ結果が分からない。 */
 export const StillUnknown: Story = {

@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
+import {
+  openedWith,
+  recordedActions,
+  sentView,
+  stoppedReply,
+} from "@/components/recorded-submission.fixture";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
@@ -42,9 +47,9 @@ const REPRICED = PARTIALLY_ORDERABLE_CART.lines.map((line) =>
   line.name === NAMES[0] ? { ...line, unitPrice: "259.00" } : line,
 );
 
-function renderConfirm(orderable = true) {
+function renderConfirm(orderable = true, opened = openedWith()) {
   return render(
-    <OrderStage>
+    <OrderStage opened={opened}>
       <PlaceOrderStateProvider coupons={[]} lines={PARTIALLY_ORDERABLE_CART.lines}>
         <PriceChangeConfirm changedNames={NAMES} orderable={orderable} />
       </PlaceOrderStateProvider>
@@ -600,6 +605,42 @@ describe("PriceChangeConfirm", () => {
     renderConfirm(false);
 
     expect(screen.getByRole("button", { name: "注文を確定する" })).toBeDisabled();
+  });
+
+  it("前の注文の結果を確かめているあいだは確かめを開けず、確かめ終えたら開ける", async () => {
+    const checking = Promise.withResolvers<PlaceOrderFormState>();
+    settle = () => checking.resolve(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
+    placeOrderAnswer.mockReturnValueOnce(checking.promise);
+    renderConfirm(true, openedWith(sentView()));
+
+    await userEvent.click(screen.getByRole("button", { name: "前の注文の結果を確かめる" }));
+
+    expect(screen.getByRole("button", { name: "注文を確定する" })).toBeDisabled();
+
+    await act(async () => settle());
+    await open();
+
+    expect(screen.getByRole("button", { name: "はい" })).toBeEnabled();
+  });
+
+  it("確かめを開いているあいだに前の注文の結果を確かめ始めたら、「はい」も押せず、確かめ終えたら押せる", async () => {
+    const checking = Promise.withResolvers<PlaceOrderFormState>();
+    settle = () => checking.resolve(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
+    placeOrderAnswer.mockReturnValueOnce(checking.promise);
+    renderConfirm(true, openedWith(sentView()));
+
+    await open();
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { hidden: true, name: "前の注文の結果を確かめる" }),
+      ),
+    );
+
+    expect(screen.getByRole("button", { name: "はい" })).toBeDisabled();
+
+    await act(async () => settle());
+
+    expect(screen.getByRole("button", { name: "はい" })).toBeEnabled();
   });
 
   it("a11y 自動検査に違反しない", async () => {
