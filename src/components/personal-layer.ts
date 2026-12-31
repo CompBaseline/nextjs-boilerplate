@@ -38,8 +38,7 @@ function isFilled(layer: HTMLElement): boolean {
  * 物が開いた描き先と、それを囲む描き先から、`aria-hidden` を外す。
  *
  * @remarks
- * 描き先を隠すのは、ほかの面だけです。{@link BEHIND_ATTRIBUTE} では確かめません。面の実装は 2 つあって別々に
- * 数えるので、片方が閉じると、もう片方が開いたままでも外れるためです。
+ * 描き先を隠すのは、ほかの面だけです。そのため、隠した側の印を確かめずに外します。
  *
  * @param layer - 物が開いた描き先
  */
