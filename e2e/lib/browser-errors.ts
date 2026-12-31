@@ -93,7 +93,7 @@ export function isCancelledNavigation(detail: string, origin: string): boolean {
 const VIEWER_CHECK_PATH = "/api/submissions/who";
 
 /** 例外の説明に付く、呼び出し位置の行。 */
-const CALL_SITE = /\n\s+at /;
+const CALL_SITE = /\n[ \t]+at /;
 
 /**
  * 次のページへ移り始めた後に始めたために、送られずに拒まれた、見ている人を確かめる照会の例外か。
