@@ -35,7 +35,7 @@ With an unquoted delimiter, the command substitutions in the body are read too.
 A body written to a file is also read as a command line when the same line has a command outside the text-handling list. It is not read when every file written to is a document or another language's source, unless a command on the line may run what was written as a shell script (`grammar.ts` holds the list and the extensions).
 
 `command-guard` reads the line in two ways, by its spelling and by the shell grammar ([`grammar.ts`](../scripts/command-guard/grammar.ts), which uses `unbash`),
-and blocks when either finds a listed spelling. On a line made only of commands that treat a body as text (`cat`, `git commit`, `gh pr create` and so on;
+and blocks when either finds a listed spelling. A command line that the grammar finds handed as an argument to another shell (`sh -c` and its kin, `ssh`, `eval`) then goes through the same two readings as a line written directly. On a line made only of commands that treat a body as text (`cat`, `git commit`, `gh pr create` and so on;
 the list is in `grammar.ts`), bodies with a quoted delimiter are taken out first and the rest goes through both readings, so prose in such a body does not
 block the line even when something follows the delimiter. A line the
 grammar cannot read, and a checkout without `node_modules`, fall back to the spelling alone. A verdict that does not finish within its time limit,
