@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import {
@@ -67,18 +67,28 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
   const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const latestStop = useRef(stop);
+  const stopAtClose = useRef(stop);
   const changeOpen = useCallback((next: boolean) => {
+    stopAtClose.current = latestStop.current;
     setOpen(next);
     setClosedByStop(false);
   }, []);
   const handFocusToChanges = useCallback(
     (event: Event) => {
-      // 閉じ終える前に失敗が届くと、focus はもう理由に在る。
-      if (closedByStop || document.activeElement !== document.body) event.preventDefault();
+      // 閉じ始めてから閉じ終えるまでに失敗が届くと、focus はもう理由に在る。
+      const handedOver =
+        latestStop.current !== stopAtClose.current && document.activeElement !== document.body;
+
+      if (closedByStop || handedOver) event.preventDefault();
       setClosedByStop(false);
     },
     [closedByStop],
   );
+
+  useLayoutEffect(() => {
+    latestStop.current = stop;
+  }, [stop]);
 
   useEffect(() => {
     if (!open) return;

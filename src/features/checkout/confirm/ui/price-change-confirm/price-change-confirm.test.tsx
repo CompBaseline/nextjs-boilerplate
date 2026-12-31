@@ -121,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => settle());
   settle = () => {};
 });
@@ -504,16 +505,19 @@ describe("PriceChangeConfirm", () => {
 
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
-    const returned = vi.spyOn(screen.getByText("注文を確定する"), "focus");
-    await act(async () => {
-      screen.getByRole("button", { name: "確認へ戻る" }).click();
-      response.resolve(refusedByChanges());
-    });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => screen.getByRole("button", { name: "確認へ戻る" }).click());
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => response.resolve(refusedByChanges()));
 
     expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
-    expect(returned).not.toHaveBeenCalled();
+
+    act(() => vi.runAllTimers());
+
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
   });
 
   it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {

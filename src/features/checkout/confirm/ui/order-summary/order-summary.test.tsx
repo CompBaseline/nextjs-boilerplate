@@ -55,10 +55,10 @@ function cartWithChanged(replacement: Partial<CartLine>): Cart {
 }
 
 /** 画面が取り直したカートで描く木。 */
-function treeOf(cart: Cart) {
+function treeOf(cart: Cart, coupons: readonly CartCoupon[] = CART_COUPONS) {
   return (
     <OrderStage>
-      <PlaceOrderStateProvider coupons={CART_COUPONS} lines={cart.lines}>
+      <PlaceOrderStateProvider coupons={coupons} lines={cart.lines}>
         <CouponChoices title="クーポン">
           <CouponChoice couponId={COUPON_ID}>選ぶクーポン</CouponChoice>
         </CouponChoices>
@@ -72,6 +72,15 @@ function refused(): PlaceOrderFormState {
   return refetchedFailure({ formError: CONFLICT, kind: ErrorKind.CONFLICT });
 }
 
+/** クーポンを拒まれた応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function refusedCoupon(): PlaceOrderFormState {
+  return refetchedFailure({
+    formError: "クーポンを使えませんでした。",
+    fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+    kind: ErrorKind.VALIDATION,
+  });
+}
+
 /** 画面を取り直させる失敗と、その理由の文。 */
 const REFETCHING: readonly [string, string, PlaceOrderFormState][] = [
   [
@@ -80,15 +89,7 @@ const REFETCHING: readonly [string, string, PlaceOrderFormState][] = [
     { status: "error", formError: "新しい内容を確かめてください。", contentChanged: true },
   ],
   ["在庫か価格の変化で拒まれ", CONFLICT, refused()],
-  [
-    "クーポンを拒まれ",
-    "クーポンを使えませんでした。",
-    refetchedFailure({
-      formError: "クーポンを使えませんでした。",
-      fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
-      kind: ErrorKind.VALIDATION,
-    }),
-  ],
+  ["クーポンを拒まれ", "クーポンを使えませんでした。", refusedCoupon()],
 ];
 
 /** 理由の文を出している案内の器。記録の案内も `alert` なので、文で見分ける。 */
@@ -97,7 +98,11 @@ function noticeOf(reason: string) {
 }
 
 /** クーポンを選び、金額を確かめて「はい」を押し、応答と取り直したカートを同じ更新で届ける。 */
-async function acceptAndRefetch(answer: PlaceOrderFormState, refetched: Cart) {
+async function acceptAndRefetch(
+  answer: PlaceOrderFormState,
+  refetched: Cart,
+  coupons?: readonly CartCoupon[],
+) {
   const response = Promise.withResolvers<PlaceOrderFormState>();
   placeOrderAnswer.mockReturnValueOnce(response.promise);
   settle = () => response.resolve(answer);
@@ -109,7 +114,7 @@ async function acceptAndRefetch(answer: PlaceOrderFormState, refetched: Cart) {
   await act(async () => {
     response.resolve(answer);
     await response.promise;
-    view.rerender(treeOf(refetched));
+    view.rerender(treeOf(refetched, coupons));
   });
   expect(placeOrderAnswer.mock.calls[0]?.[0].get(COUPON_ID_FIELD)).toBe(COUPON_ID);
 
@@ -181,7 +186,6 @@ describe("OrderSummary", () => {
       expect(await screen.findByText(reason)).toBeVisible();
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
       expect(noticeOf(reason)).toHaveTextContent(`${CHANGED_NAME}: $249.00 → $259.00`);
-      expect(screen.queryByText("選んでいたクーポンは外れました。")).not.toBeInTheDocument();
       await waitFor(() => expect(noticeOf(reason)).toHaveFocus());
 
       await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
@@ -190,6 +194,18 @@ describe("OrderSummary", () => {
       expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("拒まれたクーポンが取り直しで候補から消えても、拒まれた理由だけを出し、外れた知らせを重ねない", async () => {
+    await acceptAndRefetch(
+      refusedCoupon(),
+      cartWithChanged({ issues: [] }),
+      CART_COUPONS.filter(({ id }) => id !== COUPON_ID),
+    );
+
+    expect(await screen.findByText("クーポンを使えませんでした。")).toBeVisible();
+    expect(screen.getByText("選び直してください。")).toBeVisible();
+    expect(screen.queryByText("選んでいたクーポンは外れました。")).not.toBeInTheDocument();
+  });
 
   it("前の結果が分からないまま送り直して競合し、取り直しで印が消えても、購入履歴の案内を画面に出す", async () => {
     const { rerender } = await acceptAndRefetch(

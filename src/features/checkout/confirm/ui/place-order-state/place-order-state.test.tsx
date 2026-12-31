@@ -280,7 +280,7 @@ describe("PlaceOrderStateProvider", () => {
   it("続けて確定を送っても 1 回目だけを送り、結果が定まらなければ同じ鍵で送り直させる", async () => {
     placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ kind: ErrorKind.UNAVAILABLE }))
-      .mockResolvedValue(refetchedFailure({ kind: ErrorKind.CONFLICT }));
+      .mockResolvedValue(refetchedFailure({ formError: null, kind: ErrorKind.CONFLICT }));
 
     const { container } = render(
       <OrderStage>
