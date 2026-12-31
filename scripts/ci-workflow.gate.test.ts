@@ -646,10 +646,12 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
     expect(checkout?.with?.["ref"]).toBe(`\${{ github.event.pull_request.base.sha }}`);
   });
 
-  it("命令を走らせる step は、PR の head を読む 1 つだけで、受け取った本文に触らない", () => {
+  it("命令を走らせる step は、PR の head を読む物と本文の有無を見る物だけで、本文を読まない", () => {
     const commands = report.steps.filter(({ run }) => run !== undefined);
 
-    expect(commands.map(({ id }) => id)).toEqual(["head"]);
+    expect(commands.map(({ id }) => id)).toEqual(
+      extra.length === 0 ? ["head"] : ["head", "bodies"],
+    );
     expect(commands[0]?.run?.match(/\$\{?\w+/g)?.toSorted()).toEqual(
       [
         "${GITHUB_REPOSITORY",
@@ -791,6 +793,53 @@ describe("先送りの検査を勧めるコメント", () => {
     expect(handing?.if?.replaceAll(/\s+/g, " ")).toBe(
       `\${{ !cancelled() && steps.need.outputs.needed != '' && (steps.need.outputs.needed != '[]' || steps.deferred-checks.outputs.comment == 'true') }}`,
     );
+  });
+
+  it.each([
+    {
+      asked: "両方",
+      result: true,
+      nudge: true,
+      files: ["report.md", "deferred-checks.md"],
+      code: 0,
+    },
+    { asked: "両方", result: true, nudge: true, files: ["deferred-checks.md"], code: 1 },
+    { asked: "両方", result: true, nudge: true, files: ["report.md"], code: 1 },
+    { asked: "結果だけ", result: true, nudge: false, files: ["report.md"], code: 0 },
+    { asked: "勧めだけ", result: false, nudge: true, files: ["deferred-checks.md"], code: 0 },
+    { asked: "勧めだけ", result: false, nudge: true, files: ["report.md"], code: 1 },
+  ])("投稿するのが$askedで、本文が $files なら、終了コードは $code", (entry) => {
+    const room = mkdtempSync(join(tmpdir(), "ci-bodies-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    for (const file of entry.files) writeFileSync(join(room, file), "本文\n");
+
+    const { status } = spawnSync(
+      "bash",
+      ["-eo", "pipefail", "-c", step("bodies", report)?.run ?? "exit 99"],
+      {
+        env: {
+          NODE_ENV: "test",
+          PATH: "/usr/bin:/bin",
+          BODIES: room,
+          RESULT: String(entry.result),
+          NUDGE: String(entry.nudge),
+        },
+      },
+    );
+
+    expect(status).toBe(entry.code);
+  });
+
+  it("本文の有無は、投稿の step と同じ答えで見て、投稿が落ちても確かめる", () => {
+    const { if: condition, env, ...rest } = step("bodies", report) ?? {};
+
+    expect(condition).toBe(`\${{ !cancelled() && steps.head.outputs.current == 'true' }}`);
+    expect(env).toEqual({
+      BODIES: `\${{ runner.temp }}/static-report`,
+      RESULT: `\${{ needs.static.outputs.needed != '[]' }}`,
+      NUDGE: `\${{ needs.static.outputs.nudge == 'true' }}`,
+    });
+    expect(rest).not.toHaveProperty("continue-on-error");
   });
 
   it("勧めることが無ければ投稿せず、検査の結果とは互いに待たない", () => {

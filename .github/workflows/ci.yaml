@@ -534,6 +534,31 @@ jobs:
           # computed value is a line count. Nothing here is taken from the text of the diff.
           body-sanitized: "true"
 
+      # The action above posts nothing for a missing body and stays green, and the artifact is handed
+      # over when only one of the two was written. The verdict of `static` is not touched.
+      - name: Require every body that was asked for
+        id: bodies
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' }}
+        shell: bash
+        env:
+          BODIES: ${{ runner.temp }}/static-report
+          RESULT: ${{ needs.static.outputs.needed != '[]' }}
+          NUDGE: ${{ needs.static.outputs.nudge == 'true' }}
+        run: |
+          missing=0
+
+          # demand <asked for> <file>
+          demand() {
+            if [ "$1" = true ] && [ ! -f "${BODIES}/$2" ]; then
+              echo "::error::投稿する本文がありません: $2"
+              missing=1
+            fi
+          }
+
+          demand "${RESULT}" report.md
+          demand "${NUDGE}" deferred-checks.md
+          exit "${missing}"
+
   # The production build of this commit, and every check that reads it, so the head is built once.
   # The rules of `static` hold here too, and the order of the steps adds these:
   #
