@@ -110,12 +110,13 @@ describe("CartHeaderDrawer", () => {
       </>,
     );
     const focusEntrance = vi.fn();
-    entrance().addEventListener("focus", focusEntrance);
+    const entranceButton = entrance();
     await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
 
     const dialog = await screen.findByRole("dialog", { name: "カート" });
 
     await waitFor(() => expect(dialog).toHaveFocus());
+    entranceButton.addEventListener("focus", focusEntrance);
     await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
 
     await waitFor(() =>
