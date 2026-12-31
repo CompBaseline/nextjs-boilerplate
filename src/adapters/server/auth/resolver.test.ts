@@ -115,6 +115,16 @@ describe("getSessionResolver", () => {
     expect(createDefaultSessionResolver).toHaveBeenCalledOnce();
   });
 
+  it("署名鍵の登録は、組み立てる前に 1 度だけ行う", async () => {
+    const { getSessionResolver } = await importResolver();
+
+    getSessionResolver();
+    getSessionResolver();
+
+    expect(taintUniqueValue).toHaveBeenCalledOnce();
+    expect(taintUniqueValue).toHaveBeenCalledBefore(createDefaultSessionResolver);
+  });
+
   // ----- 異常系 -----
   it("開発専用の口が閉じている環境では、AUTH_MODE が dev でも既定 Resolver を選ぶ", async () => {
     getAuthConfig.mockReturnValue({ ...config, mode: "dev" });
