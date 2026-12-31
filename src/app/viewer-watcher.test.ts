@@ -268,23 +268,50 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("hidden");
   });
 
-  it("組の読み直しは、ページを離れたら止め、残されたページへ戻ったら続ける", async () => {
-    const { place } = watch();
-    await place("r");
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    await settle();
-    const readCount = cookies.readCount;
-    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
-    expect(cookies.readCount).toBe(readCount);
+  it.each([
+    {
+      title: "前に出てからページが戻る",
+      comeBack: () => {
+        turnPage("visible");
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      },
+    },
+    {
+      title: "ページが戻ってから前に出る",
+      comeBack: () => {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        turnPage("visible");
+      },
+    },
+  ])(
+    "組の読み直しは、ページを離れたら止め、残されたページへ戻ったら、同じ間隔で続ける: $title",
+    async ({ comeBack }) => {
+      const { place } = watch();
+      /** 照会に答え終えてから 1 つの間隔が過ぎるまでに、組を読んだ回数。 */
+      const readsPerInterval = async () => {
+        for (const { answer } of sent.current) await answer("same");
+        const before = cookies.readCount;
+        await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
 
-    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    await settle();
-    await sent.current.at(-1)?.answer("same");
-    const readAgainCount = cookies.readCount;
-    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+        return cookies.readCount - before;
+      };
+      await place("r");
+      const usual = await readsPerInterval();
+      expect(usual).toBeGreaterThan(0);
 
-    expect(cookies.readCount).toBeGreaterThan(readAgainCount);
-  });
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      await settle();
+      const readCount = cookies.readCount;
+      await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+      expect(cookies.readCount).toBe(readCount);
+
+      turnPage("hidden");
+      comeBack();
+      await settle();
+
+      expect(await readsPerInterval()).toBe(usual);
+    },
+  );
 
   it("確かめている間に組がもう一度替わったら、前の答えが後から届いても戻さず、新しい答えに従う", async () => {
     const { place, view } = watch();
