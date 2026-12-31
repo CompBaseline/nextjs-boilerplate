@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
@@ -318,6 +318,7 @@ describe("PriceChangeConfirm", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
 
+    expect(sent(0)).toContainEqual([COUPON_ID_FIELD, COUPON.id]);
     expect(sent(1)).toStrictEqual(sent(0));
     expect(sent(2)).toStrictEqual(sent(0));
   });
@@ -493,6 +494,26 @@ describe("PriceChangeConfirm", () => {
     await act(async () => response.resolve(refusedByChanges()));
 
     await waitFor(() => expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus());
+  });
+
+  it("確かめを閉じ終える前に画面を取り直す失敗が届いても、focus を理由から戻さない", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    const returned = vi.spyOn(screen.getByText("注文を確定する"), "focus");
+    await act(async () => {
+      screen.getByRole("button", { name: "確認へ戻る" }).click();
+      response.resolve(refusedByChanges());
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
+    expect(returned).not.toHaveBeenCalled();
   });
 
   it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {

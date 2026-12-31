@@ -543,6 +543,11 @@ describe("sendOrderAction", () => {
       view: { state: "sent", ref },
     });
     expect(reply).not.toHaveProperty("state.fieldErrors.couponId");
+    expect(createPurchase).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ idempotencyKey: KEY }),
+      COUPON_ID,
+    );
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -627,6 +632,7 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
+    expect(state).not.toHaveProperty("refetched");
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -642,6 +648,7 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
+    expect(state).not.toHaveProperty("refetched");
     expect(refresh).not.toHaveBeenCalled();
   });
 

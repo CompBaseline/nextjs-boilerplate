@@ -31,6 +31,7 @@ import {
   NOTHING_TO_ORDER_MESSAGE,
   PLACE_ORDER_CONFLICT,
   type PlaceOrderFormState,
+  type RefetchedFailure,
 } from "@/features/checkout/form-state";
 import { linesDigestOf } from "@/features/checkout/lines-digest";
 import { parseShownLines } from "@/features/checkout/parse-shown-lines";
@@ -113,7 +114,9 @@ function purchaseFailureState(error: unknown): OrderState {
     refresh();
 
     return {
-      ...failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+      status: "error",
+      formError: CONFLICT_MESSAGE,
+      kind: ErrorKind.CONFLICT,
       refetched: true,
     };
   }
@@ -122,11 +125,10 @@ function purchaseFailureState(error: unknown): OrderState {
     refresh();
 
     return {
-      ...failedActionState({
-        formError: COUPON_REJECTED_MESSAGE,
-        fieldErrors: { [COUPON_ID_FIELD]: [COUPON_REJECTED_FIELD_MESSAGE] },
-        kind: ErrorKind.VALIDATION,
-      }),
+      status: "error",
+      formError: COUPON_REJECTED_MESSAGE,
+      fieldErrors: { [COUPON_ID_FIELD]: [COUPON_REJECTED_FIELD_MESSAGE] },
+      kind: ErrorKind.VALIDATION,
       refetched: true,
     };
   }
@@ -190,7 +192,8 @@ const LINES_CONTENT = "lines";
 /** 購入の記録に残す、クーポンの項目。使わないなら載せない。 */
 const COUPON_CONTENT = "coupon";
 
-type OrderState = ActionState<string, typeof COUPON_ID_FIELD> & { readonly refetched?: true };
+type OrderState =
+  (ActionState<string, typeof COUPON_ID_FIELD> & { readonly refetched?: never }) | RefetchedFailure;
 
 /**
  * 購入を送る前に、画面で見せた内容を確かめて記録する。
@@ -334,7 +337,7 @@ export async function sendOrderAction(
 
   const reply = toSendReply(result, PLACE_ORDER_CONFLICT, CHECKOUT_PATH);
 
-  if (reply.status === "failed" && ordered.refetched) {
+  if (reply.status === "failed" && reply.state.status === "error" && ordered.refetched) {
     return { ...reply, state: { ...reply.state, refetched: true } };
   }
 

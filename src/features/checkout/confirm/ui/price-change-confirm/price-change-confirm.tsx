@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import {
@@ -66,16 +66,16 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
   const [open, setOpen] = useState(false);
   const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const changeOpen = useCallback((next: boolean) => {
     setOpen(next);
     setClosedByStop(false);
   }, []);
   const handFocusToChanges = useCallback(
     (event: Event) => {
-      if (closedByStop) {
-        event.preventDefault();
-        setClosedByStop(false);
-      }
+      // 閉じ終える前に失敗が届くと、focus はもう理由に在る。
+      if (closedByStop || document.activeElement !== document.body) event.preventDefault();
+      setClosedByStop(false);
     },
     [closedByStop],
   );
@@ -101,7 +101,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
     <div className="flex flex-col gap-2">
       <AlertDialog onOpenChange={changeOpen} open={open}>
         <AlertDialogTrigger asChild>
-          <Button className="w-full" disabled={!orderable} type="button">
+          <Button className="w-full" disabled={!orderable} ref={opener} type="button">
             {OPEN_LABEL}
           </Button>
         </AlertDialogTrigger>
@@ -136,7 +136,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {open || priceCheckOpen || closedByStop ? null : <PlaceOrderError />}
+      {open || priceCheckOpen || closedByStop ? null : <PlaceOrderError opener={opener} />}
     </div>
   );
 }

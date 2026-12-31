@@ -26,6 +26,8 @@ import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { OrderSummary } from "./order-summary";
 
+const COUPON_ID = CART_COUPONS[1]?.id ?? null;
+
 const ESTIMATE_LABEL = "クーポン値引き（見込み）";
 
 /** 送信の状態は画面が 1 つだけ持つ。実画面と同じ位置に器を置いて描く。 */
@@ -56,7 +58,10 @@ function cartWithChanged(replacement: Partial<CartLine>): Cart {
 function treeOf(cart: Cart) {
   return (
     <OrderStage>
-      <PlaceOrderStateProvider coupons={[]} lines={cart.lines}>
+      <PlaceOrderStateProvider coupons={CART_COUPONS} lines={cart.lines}>
+        <CouponChoices title="クーポン">
+          <CouponChoice couponId={COUPON_ID}>選ぶクーポン</CouponChoice>
+        </CouponChoices>
         <OrderSummary cart={cart} reference={null} />
       </PlaceOrderStateProvider>
     </OrderStage>
@@ -91,13 +96,14 @@ function noticeOf(reason: string) {
   return screen.getByText(reason).closest('[role="alert"]')?.parentElement;
 }
 
-/** 金額を確かめて「はい」を押し、応答と取り直したカートを同じ更新で届ける。 */
+/** クーポンを選び、金額を確かめて「はい」を押し、応答と取り直したカートを同じ更新で届ける。 */
 async function acceptAndRefetch(answer: PlaceOrderFormState, refetched: Cart) {
   const response = Promise.withResolvers<PlaceOrderFormState>();
   placeOrderAnswer.mockReturnValueOnce(response.promise);
   settle = () => response.resolve(answer);
   const view = render(treeOf(PARTIALLY_ORDERABLE_CART));
 
+  await userEvent.click(screen.getByRole("radio", { name: "選ぶクーポン" }));
   await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
   await userEvent.click(screen.getByRole("button", { name: "はい" }));
   await act(async () => {
@@ -105,6 +111,7 @@ async function acceptAndRefetch(answer: PlaceOrderFormState, refetched: Cart) {
     await response.promise;
     view.rerender(treeOf(refetched));
   });
+  expect(placeOrderAnswer.mock.calls[0]?.[0].get(COUPON_ID_FIELD)).toBe(COUPON_ID);
 
   return view;
 }
@@ -171,12 +178,11 @@ describe("OrderSummary", () => {
     async (_, reason, answer) => {
       await acceptAndRefetch(answer, cartWithChanged({ issues: [], unitPrice: "259.00" }));
 
-      const alert = within(await screen.findByRole("alert"));
-
+      expect(await screen.findByText(reason)).toBeVisible();
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-      expect(alert.getByText(reason)).toBeVisible();
-      expect(alert.getByRole("listitem")).toHaveTextContent(`${CHANGED_NAME}: $249.00 → $259.00`);
-      await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+      expect(noticeOf(reason)).toHaveTextContent(`${CHANGED_NAME}: $249.00 → $259.00`);
+      expect(screen.queryByText("選んでいたクーポンは外れました。")).not.toBeInTheDocument();
+      await waitFor(() => expect(noticeOf(reason)).toHaveFocus());
 
       await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 

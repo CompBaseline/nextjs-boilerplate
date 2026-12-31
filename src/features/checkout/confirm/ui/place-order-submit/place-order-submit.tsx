@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -68,18 +68,25 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
   );
 }
 
+/** {@link PlaceOrderError} の props。 */
+export type PlaceOrderErrorProps = {
+  /** 金額の確かめを開くボタン。 */
+  opener?: RefObject<HTMLButtonElement | null>;
+};
+
 /**
  * 確定が通らなかったことの見出しと文言を出す。
  *
  * @remarks
  * 画面の内容を確かめ直してもらうときは、focus をここへ移します。利用者が別の操作へ移っていれば、移しません。
- * 同じ器の中にある、金額の確かめを開くボタンは、別の操作に数えません。待つ間に確かめを閉じると、focus は
- * そこへ自動で戻ります。
+ * 金額の確かめを開くボタンは、別の操作に数えません。待つ間に確かめを閉じると、focus はそこへ自動で
+ * 戻ります。
  */
 function PlaceOrderNotice({
   description,
+  opener,
   children,
-}: {
+}: PlaceOrderErrorProps & {
   description: string | null;
   children?: ReactNode;
 }) {
@@ -93,14 +100,11 @@ function PlaceOrderNotice({
     const pressed =
       active instanceof HTMLButtonElement &&
       active.form?.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
-    const beside =
-      active instanceof HTMLButtonElement &&
-      feedback.current?.parentElement?.contains(active) === true;
 
-    if (pressed || beside || active === document.body) {
+    if (pressed || active === opener?.current || active === document.body) {
       feedback.current?.focus();
     }
-  }, [recheck]);
+  }, [recheck, opener]);
 
   if (formError === null) {
     return null;
@@ -143,7 +147,7 @@ function CouponDroppedNotice() {
  *
  * 確定できる明細が無ければ、どの失敗でも、もう一度の確定を求めない文言に替えます。
  */
-export function PlaceOrderError() {
+export function PlaceOrderError({ opener }: PlaceOrderErrorProps) {
   const { contentChanged, outcomeOpen, recheck } = usePlaceOrderSubmission();
   const { lineChanges, orderable } = usePlaceOrderState();
   const [stop, setStop] = useState({ by: recheck, count: 0 });
@@ -159,7 +163,7 @@ export function PlaceOrderError() {
 
   return (
     <>
-      <PlaceOrderNotice description={orderable ? changed : nothing}>
+      <PlaceOrderNotice description={orderable ? changed : nothing} opener={opener}>
         {lineChanges.length === 0 ? null : <OrderChanges changes={lineChanges} key={stop.count} />}
       </PlaceOrderNotice>
       <CouponDroppedNotice />

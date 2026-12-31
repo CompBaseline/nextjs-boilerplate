@@ -25,6 +25,12 @@ export type ContentChangedState = {
   readonly refetched?: never;
 };
 
+/** 注文が拒まれ、画面の内容を取り直させた失敗。 */
+export type RefetchedFailure = Extract<
+  ActionState<string, PlaceOrderField>,
+  { readonly status: "error" }
+> & { readonly refetched: true };
+
 /**
  * 購入確定の結果。
  *
@@ -35,9 +41,9 @@ export type ContentChangedState = {
 export type PlaceOrderFormState =
   | (ActionState<string, PlaceOrderField> & {
       readonly contentChanged?: never;
-      /** この失敗で、画面の内容を取り直させたか。 */
-      readonly refetched?: true;
+      readonly refetched?: never;
     })
+  | (RefetchedFailure & { readonly contentChanged?: never })
   | ContentChangedState;
 
 /**

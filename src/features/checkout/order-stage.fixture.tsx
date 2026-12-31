@@ -2,16 +2,16 @@ import type { ReactNode } from "react";
 import { fn } from "storybook/test";
 
 import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
-import { failedActionState, succeededActionState } from "@/model/action-state";
+import { succeededActionState } from "@/model/action-state";
 import type { OpenedRecord } from "@/model/submission-record";
 
 import { OrderRecord } from "./confirm/ui/order-record/order-record";
 import { PlaceOrderSubmission } from "./confirm/ui/place-order-submission/place-order-submission";
-import type { COUPON_ID_FIELD } from "./form-fields";
 import {
   PLACE_ORDER_CONFLICT,
   type PlaceOrderActions,
   type PlaceOrderFormState,
+  type RefetchedFailure,
 } from "./form-state";
 
 /**
@@ -33,9 +33,9 @@ export const placeOrderAnswer = fn(
  * @returns 確定の結果
  */
 export function refetchedFailure(
-  failure: Parameters<typeof failedActionState<string, typeof COUPON_ID_FIELD>>[0],
+  failure: Omit<RefetchedFailure, "status" | "refetched">,
 ): PlaceOrderFormState {
-  return { ...failedActionState<string, typeof COUPON_ID_FIELD>(failure), refetched: true };
+  return { ...failure, status: "error", refetched: true };
 }
 
 /** {@link placeOrderAnswer} の結果を返す Server Action の組。 */
