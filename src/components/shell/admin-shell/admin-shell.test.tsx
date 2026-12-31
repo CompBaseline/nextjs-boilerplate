@@ -2,10 +2,22 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/reports" }));
+
+// 渡した `replace` は DOM に出ない。本物の Link を包み、受け取った値だけを属性に写す。
+vi.mock("next/link", async (importOriginal) => {
+  const { default: Link } = await importOriginal<typeof import("next/link")>();
+
+  return {
+    default: (props: ComponentProps<typeof Link>) => (
+      <Link {...props} data-replace={props.replace === true} />
+    ),
+  };
+});
 
 import { AdminShell } from "./admin-shell";
 import { ADMIN_SHELL_MAIN_ID, type AdminShellNavGroup } from "./admin-shell.definition";
@@ -58,6 +70,21 @@ describe("AdminShell", () => {
     expect(screen.getByRole("link", { name: "レポート一覧" })).toBeInTheDocument();
   });
 
+  it("脇の一覧の導線は、履歴を積んで移る", () => {
+    renderShell();
+
+    expect(screen.getByRole("link", { name: "レポート一覧" })).toHaveAttribute(
+      "data-replace",
+      "false",
+    );
+  });
+
+  it("管理の系統を外枠で名乗る", () => {
+    const { container } = renderShell();
+
+    expect(container.firstElementChild).toHaveAttribute("data-surface", "admin");
+  });
+
   it("header の右へ渡された要素を出す", () => {
     renderShell({ headerActions: <button type="button">ユーザー画面へ</button> });
 
@@ -67,13 +94,17 @@ describe("AdminShell", () => {
   it("脇の一覧の下端へ渡された要素を出す", () => {
     renderShell({ navFooter: <p>ログイン中</p> });
 
-    expect(screen.getByText("ログイン中")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "管理メニュー" });
+
+    expect(nav.nextElementSibling).toHaveTextContent("ログイン中");
   });
 
   it("下端へ何も渡さなければその区画を作らない", () => {
     renderShell();
 
-    expect(screen.queryByText("ログイン中")).not.toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "管理メニュー" });
+
+    expect(nav.nextElementSibling).toBeNull();
   });
 
   it("本文の先頭へ渡された階層を出す", () => {
@@ -92,9 +123,9 @@ describe("AdminShell", () => {
   });
 
   it("階層へ何も渡さなければその区画を作らない", () => {
-    renderShell();
+    const { container } = renderShell();
 
-    expect(screen.queryByText("一覧 > 新規作成")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="content-container"]')).toBeNull();
   });
 
   it("main へ class 名を渡せる", () => {
