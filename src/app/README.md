@@ -37,6 +37,17 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **The value of the person who opened the screen** (`screen-viewer.tsx`). A page whose content holds a form that writes wraps that content in
   `ScreenViewer`, inside the same `Suspense`, so that the value and the content come from one render. It sits here because only `app` and
   `adapters` can take `adapters/server/auth`. Tests are treated as `component`
+- **The watch over who is viewing** (`viewer-turns.ts`, `viewer-watcher.ts` and `viewer-watch.tsx`). `ViewerWatch` sits once in the root layout,
+  outside the notification Provider, because a notification follows the content that raised it. It decides when to ask whether the
+  viewer is still the same, and what each part of the screen shows meanwhile; the content itself is wrapped in `PersonalContent`
+  ([components](../components/README.md#operations)). `viewer-turns.ts` holds the decision alone, with no communication and no clock.
+  A layout shell places `ViewerChangeNotice` once, at the top of the body and outside every wrapped part. It sits here because it joins
+  the sign-in path a feature publishes, the check in `adapters`, and the parts in `components`. Tests of the first two are treated as
+  `unit`, and of the last as `component`
+- **The wrapping of a person's content** (`personal-page.tsx` and `personal-area.tsx`). `personalPage` builds a page from its heading, its
+  waiting state and its content, and wraps the content alone; `personalSlot` does the same for a parallel route slot. Where only part
+  of a layout shell or a page belongs to a person, that part is wrapped in `PersonalArea`, or in `RegistrationArea` while someone is
+  registering. They sit here because they read the viewer from `adapters/server/auth`. Tests are treated as `component`
 - **The principal assertion shared by a section's Server Actions** (`<section>/assert-<role>.ts`). Each action checks the principal
   again at its own entry point, and written per `actions.ts` only one copy moves. It sits in this layer because only `app` and
   `adapters` can take `adapters/server/auth` (the shape it shares is under *Operations*). Tests are treated as `unit`
@@ -127,6 +138,23 @@ async function ScreenContent({ params }: { params: Promise<{ id: string }> }) {
 }
 ```
 
+- **A page whose content belongs to a person is built with `personalPage`**, which has the same shape and wraps the content so that it is
+  hidden and removed when the viewer changes. Nothing that belongs to a person goes in `heading`: it is served before the viewer is
+  known, and it stays after the content is removed
+
+  ```tsx
+  const ScreenPage = personalPage({
+    viewedAs: "person",                // 管理の画面なら "admin"
+    heading: <PageHeader>…</PageHeader>,
+    fallback: <ScreenSkeleton />,
+    content: ScreenContent,            // params / searchParams は、Promise のまま届く
+  });
+
+  export default ScreenPage;
+  ```
+
+- **Every `page.tsx`, `layout.tsx`, `default.tsx` and `template.tsx` is classified in
+  [`scripts/lib/viewer-entries.ts`](../../scripts/lib/viewer-entries.ts)** as holding a person's content or not, and one that is missing fails the check
 - **The layout shell does not await `params` / `searchParams`.** It passes the Promise as is to the dynamic hole and resolves it inside. If the layout shell
   waits, not even the static shell can be served while it waits ([docs/rules.md](../../docs/rules.md#rendering))
 - **Passing identifiers through the contract's type** (`model`'s `toXxxId`) **is this layer's job**; features receive the passed value

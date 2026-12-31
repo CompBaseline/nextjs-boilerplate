@@ -119,6 +119,7 @@ for (const screen of SCREENS) {
     page,
     context,
     backend,
+    replaceSession,
     signInAs,
     subject,
   }) => {
@@ -133,7 +134,7 @@ for (const screen of SCREENS) {
     expect(before).toBeGreaterThan(0);
 
     const other = `${subject}-other`;
-    await signInAs(screen.role, other);
+    await replaceSession(screen.role, other);
     await visibleButton(page, confirm).click();
     await expect(noticeOf(page, "ログインしている人が変わ")).toBeVisible();
     expect((await backend.report()).sent).toHaveLength(before);

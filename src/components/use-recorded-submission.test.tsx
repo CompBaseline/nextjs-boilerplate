@@ -19,7 +19,7 @@ import type {
   StoppedReply,
 } from "@/model/submission-record";
 
-import { knownCompletions, sendingSubmissions } from "./known-completions";
+import { sendingSubmissions, shownCompletions } from "./known-completions";
 import {
   completedView,
   OWN_REF,
@@ -49,10 +49,9 @@ const reserve = vi.fn<RecordedActions<State>["reserve"]>();
 const send = vi.fn<RecordedActions<State>["send"]>();
 const end = vi.fn<RecordedActions<State>["end"]>();
 const reportShown = vi.fn<() => Promise<void>>();
-const isStillSignedIn = vi.fn<(person: string) => Promise<boolean>>();
 
 const actions: RecordedActions<State> = { reserve, send, end };
-const ports = { reportShown, isStillSignedIn };
+const ports = { reportShown };
 
 class Boundary extends Component<{ children: ReactNode }, { readonly failed: boolean }> {
   override state = { failed: false };
@@ -148,8 +147,8 @@ const leaveOpen = () =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  knownCompletions.clear();
   sendingSubmissions.clear();
+  shownCompletions.clear();
   reserveOwn();
   complete();
   reportShown.mockResolvedValue();
@@ -224,6 +223,22 @@ describe("SubmissionRecordProvider", () => {
     await settled(() => answer.resolve(stoppedReply("collided")));
   });
 
+  it.each([
+    ["返ったら", () => Promise.resolve(stoppedReply("collided"))],
+    ["失敗しても", () => Promise.reject(new Error("届きません"))],
+  ])("確かめる送信の間は、送っている最中の操作に入れ、%s外す", async (_, answer) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const release = Promise.withResolvers<void>();
+    send.mockImplementation(() => release.promise.then(answer));
+    const { result } = open(openedWith(sentView()));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+    expect([...sendingSubmissions]).toEqual([PREVIOUS_REF]);
+
+    await settled(() => release.resolve());
+
+    expect(sendingSubmissions.size).toBe(0);
+  });
+
   it("前の操作を終わらせたら、終わらせた後の状態を配り、片付いた操作を伝える", async () => {
     end.mockResolvedValue({ status: "ended", view: UNRECORDED_VIEW });
     const { result } = open(openedWith(sentView()));
@@ -271,77 +286,6 @@ describe("SubmissionRecordProvider", () => {
     reopen({ person: "person-b", view: completedView() });
 
     expect(result.current.record).toMatchObject({ view: null, isPersonChanged: true });
-  });
-
-  it.each([
-    ["同じ人でなくなっていれば", false, true],
-    ["同じ人のままなら", true, false],
-  ])("画面が前面に戻ったとき、%s、人が変わったかを配る", async (_, isSame, changed) => {
-    isStillSignedIn.mockResolvedValue(isSame);
-    const { result } = open();
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-
-    expect(isStillSignedIn).toHaveBeenCalledExactlyOnceWith(PERSON);
-    expect(result.current.record.isPersonChanged).toBe(changed);
-  });
-
-  it("閲覧の履歴から元の姿で戻った画面でも、いまの人を確かめる", async () => {
-    isStillSignedIn.mockResolvedValue(false);
-    const { result } = open();
-    await act(async () =>
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })),
-    );
-
-    expect(isStillSignedIn).not.toHaveBeenCalled();
-
-    await act(async () =>
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
-    );
-
-    expect(result.current.record.isPersonChanged).toBe(true);
-  });
-
-  it("背面に回ったときは、いまの人を確かめない", async () => {
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    open();
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-
-    expect(isStillSignedIn).not.toHaveBeenCalled();
-  });
-
-  it("いまの人を確かめられなければ、人が変わったことにしない", async () => {
-    isStillSignedIn.mockRejectedValue(new Error("届きません"));
-    const { result } = open();
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-
-    expect(isStillSignedIn).toHaveBeenCalledOnce();
-    expect(result.current.record.isPersonChanged).toBe(false);
-  });
-
-  it("いまの人の確認が重なったら、後から届いた古い返事を使わない", async () => {
-    const answers: ((isSame: boolean) => void)[] = [];
-    isStillSignedIn.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
-    const { result } = open();
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    await act(async () => answers[1]?.(false));
-    await act(async () => answers[0]?.(true));
-
-    expect(result.current.record.isPersonChanged).toBe(true);
-  });
-
-  it.each([
-    ["開いたときに人を言い切れなければ", null, false],
-    ["画面を閉じた後は", openedWith(), true],
-  ])("%s、いまの人を確かめない", async (_, opened, closes) => {
-    const { unmount } = open(opened);
-    if (closes) unmount();
-    await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    });
-
-    expect(isStillSignedIn).not.toHaveBeenCalled();
   });
 
   it("確かめる記録を止められたら、送らずに、止めた理由と状態を配る", async () => {
@@ -466,6 +410,23 @@ describe("SubmissionRecordProvider", () => {
       halted: null,
       view: { state: "completed", ref: PREVIOUS_REF },
     });
+  });
+
+  it("続けるときの前提に、送る前から知っていた成立も含める", async () => {
+    const answer = Promise.withResolvers<StoppedReply>();
+    send.mockReturnValueOnce(answer.promise);
+    const { result } = open(openedWith(sentView()));
+    act(() => result.current.record.acknowledge("ref-shown"));
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+    act(() => result.current.record.acknowledge("ref-later"));
+    await settled(() =>
+      answer.resolve(stoppedReply("outdated", sentView({ marks: ["ref-elsewhere"] }))),
+    );
+    await settled(() => result.current.record.proceed());
+
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(reserve.mock.lastCall?.[0].known).toEqual(["ref-shown", "ref-elsewhere"]);
+    expect(send.mock.lastCall?.[0].known).toEqual(["ref-shown", "ref-elsewhere"]);
   });
 
   it("続けるときに了承するのは、止めた返事が示した成立までで、後から増えた成立でもう一度止まる", async () => {
@@ -644,12 +605,24 @@ describe("useRecordedSubmission", () => {
     expect(result.current.record.view).toBeNull();
   });
 
+  it("成立したら送っている最中の操作から外し、見せたと記録するまでは、見せた成立に加えない", async () => {
+    const { result, submit } = open();
+    await submit();
+
+    expect(sendingSubmissions.size).toBe(0);
+    expect(shownCompletions.size).toBe(0);
+
+    act(() => result.current.form.completion?.onShown());
+
+    expect([...shownCompletions]).toEqual([OWN_REF]);
+  });
+
   it("送っている最中の操作を、別の画面で成立したものと取り違えない", async () => {
     const answer = Promise.withResolvers<StoppedReply>();
     send.mockReturnValue(answer.promise);
     await open().submit();
 
-    expect([...knownCompletions]).toEqual([OWN_REF]);
+    expect([...sendingSubmissions]).toEqual([OWN_REF]);
 
     await settled(() => answer.resolve(stoppedReply("collided")));
   });
@@ -741,9 +714,11 @@ describe("useRecordedSubmission", () => {
     act(() => result.current.record.acknowledge("ref-shown"));
     await submit();
     reserve.mockResolvedValueOnce({ status: "reserved", ref: "ref-later", attempt: "attempt" });
-    await open().submit();
+    const later = open();
+    await later.submit();
+    act(() => later.result.current.form.completion?.onShown());
 
-    expect([...knownCompletions]).toContain("ref-later");
+    expect([...shownCompletions]).toContain("ref-later");
 
     await settled(() => result.current.record.proceed());
 
@@ -1011,7 +986,7 @@ describe("useRecordedSubmission", () => {
 
     expect(result.current.form).toMatchObject({ state: LOST, completion: null, idempotencyKey });
     expect(result.current.record.view).toEqual(sentView({ ref: OWN_REF }));
-    expect(knownCompletions.size).toBe(0);
+    expect(sendingSubmissions.size).toBe(0);
   });
 
   it("状態の変わらない失敗では、前の状態を保つ", async () => {
@@ -1056,7 +1031,7 @@ describe("useRecordedSubmission", () => {
     await submit();
 
     expect(result.current.record.halted?.stop).toBe("collided");
-    expect(knownCompletions.size).toBe(0);
+    expect(sendingSubmissions.size).toBe(0);
   });
 
   it.each(["already-completed", "already-ended"] as const)(
@@ -1084,7 +1059,7 @@ describe("useRecordedSubmission", () => {
       expect.anything(),
       expect.anything(),
     );
-    expect(knownCompletions.size).toBe(0);
+    expect(sendingSubmissions.size).toBe(0);
   });
 
   it("送る form が無くなった後に続けても、何も送らない", async () => {

@@ -2,6 +2,7 @@
 
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { viewersToSend } from "@/components/viewer-boundary.fixture";
@@ -28,7 +29,13 @@ vi.mock("@/adapters/server/api/cart", () => ({ getMyCart }));
 vi.mock("../cart-viewer/cart-viewer", async () => {
   const { ScreenPersonBoundary } = await import("@/components/viewer-boundary.fixture");
 
-  return { CartViewer: ScreenPersonBoundary };
+  return {
+    CartViewer: ({ children }: { readonly children: ReactNode }) => (
+      <div data-testid="cart-viewer">
+        <ScreenPersonBoundary>{children}</ScreenPersonBoundary>
+      </div>
+    ),
+  };
 });
 vi.mock("@/logging/logging.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/logging/logging.server")>()),
@@ -73,6 +80,15 @@ describe("CartHeaderSlot", () => {
     const { container } = render(await CartHeaderSlot());
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("後からカートを読めたときも、入口をカートを見ている人の中身として囲んで出す", async () => {
+    getMyCart.mockRejectedValueOnce(new Error("上流が応答しません"));
+    const { rerender } = render(await CartHeaderSlot());
+
+    rerender(await CartHeaderSlot());
+
+    expect(within(screen.getByTestId("cart-viewer")).getByRole("button")).toBeVisible();
   });
 
   it("a11y 違反を持たない", async () => {
@@ -121,13 +137,26 @@ describe("CartPanelSlot", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("後からカートを読めたときも、中身をカートを見ている人の中身として囲んで出す", async () => {
+    getMyCart.mockRejectedValueOnce(new Error("上流が応答しません"));
+    const { rerender } = render(await CartPanelSlot());
+
+    rerender(await CartPanelSlot());
+
+    expect(
+      await within(screen.getByTestId("cart-viewer")).findByRole("complementary", {
+        name: "カート",
+      }),
+    ).toBeVisible();
+  });
 });
 
 describe("CartClearSlot", () => {
   it("求められるまでは何も出さない", () => {
-    const { container } = render(<CartClearSlot />, { wrapper: CartClearRequestProvider });
+    render(<CartClearSlot />, { wrapper: CartClearRequestProvider });
 
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByTestId("cart-viewer")).toBeEmptyDOMElement();
   });
 
   it("脇のカートから求められたら、画面を開いた人の値を載せた確認を出す", async () => {

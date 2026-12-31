@@ -3,8 +3,9 @@ import type { Page, Request } from "@playwright/test";
 import type { SessionRole } from "@/model/session";
 import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 
+import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
-import { expect, noticeOf, test, visibleButton } from "./test";
+import { expect, holdChecks, noticeOf, test, visibleButton } from "./test";
 
 const CHANGED = "ログインしている人が変わったため、送っていません。";
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -103,6 +104,7 @@ for (const { noun, path, role, submit, write } of WRITE_SCREENS) {
   test(`${noun}: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む`, async ({
     page,
     backend,
+    replaceSession,
     signInAs,
     subject,
   }) => {
@@ -117,7 +119,7 @@ for (const { noun, path, role, submit, write } of WRITE_SCREENS) {
     await signInAs(role);
     await page.goto(path);
 
-    await signInAs(role, other);
+    await replaceSession(role, other);
     await submit(page);
     await expect(noticeOf(page, CHANGED)).toBeVisible();
     expect(await writesOf(other)).toEqual([]);
@@ -222,9 +224,63 @@ for (const { row, productId, keepsRow } of [
   }
 }
 
+test("会員情報: 画面の準備ができる前に送って断られた理由が、描き直した画面に出る。返す先は区画を描いた回で決まり、人の値で決めると出ない", async ({
+  page,
+  backend,
+  signInAs,
+  subject,
+}) => {
+  const { path, role, submit } = PROFILE_SCREEN;
+  const other = `${subject}-other`;
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let heldCount = 0;
+  await page.route(CLIENT_SCRIPTS, async (route) => {
+    heldCount += 1;
+    await released;
+    await route.fallback();
+  });
+  await signInAs(role);
+  await page.goto(path, { waitUntil: "commit" });
+  await expect.poll(() => heldCount).toBeGreaterThan(0);
+
+  await signInAs(role, other);
+  try {
+    const [answered] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+
+        return request.method() === "POST" && request.isNavigationRequest();
+      }),
+      submit(page),
+    ]);
+
+    expect(await answered.text()).toContain(CHANGED);
+    await expect(noticeOf(page, CHANGED)).toBeVisible();
+  } finally {
+    release();
+  }
+  const form = page.locator(`main ${FILLED_REGION} form`);
+  const checks = await holdChecks(page);
+  try {
+    await signInAs(role, other);
+    await expect(async () => {
+      await comeBack(page);
+      await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
+    }).toPass();
+  } finally {
+    checks.release();
+  }
+  await expect(form).toBeVisible();
+  await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
+  await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
+  expect((await backend.report(other)).written).toEqual([]);
+  expect((await backend.report()).written).toEqual([]);
+});
+
 test("カートに戻す: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -242,7 +298,7 @@ test("カートに戻す: 別の人がログインした後の古い画面から
     .click();
   await expect(restore).toBeVisible();
 
-  await signInAs("user", other);
+  await replaceSession("user", other);
   await restore.click();
   await expect(noticeOf(page, CHANGED)).toBeVisible();
   expect(await restored(other)).toEqual([]);
@@ -256,6 +312,7 @@ test("カートに戻す: 別の人がログインした後の古い画面から
 test("別の人として読み込み直した画面に、前の人の入力と値を残さず、その人として書き込む", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -266,7 +323,7 @@ test("別の人として読み込み直した画面に、前の人の入力と�
   await page.goto(path);
   const before = await viewer.inputValue();
 
-  await signInAs(role, other);
+  await replaceSession(role, other);
   await submit(page);
   await expect(noticeOf(page, CHANGED)).toBeVisible();
   await expect(page.getByRole("textbox", { name: "丁目・番地" })).toHaveValue("前の人の入力");
@@ -299,6 +356,7 @@ test("ログインの前に開いた商品の画面からは、ログインし�
 test("購入履歴の画面は、画面を開いた人のときだけ続きを足す", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -346,7 +404,7 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
   }).toPass();
   const own = await shownOrders();
 
-  await signInAs("user", `${subject}-other`);
+  await replaceSession("user", `${subject}-other`);
   await expect(async () => {
     await reachEnd();
     expect(statuses.at(-1)).toBe(412);

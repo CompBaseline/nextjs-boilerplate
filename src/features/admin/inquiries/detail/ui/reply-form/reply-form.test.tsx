@@ -68,6 +68,21 @@ describe("AdminInquiryReplyForm", () => {
     expect(screen.getByLabelText("回答")).toHaveValue("書きかけ");
   });
 
+  it("同じ欄を持つ画面が裏に残っていても、名前と案内が自分の欄だけを指す", () => {
+    const { container } = render(
+      <>
+        <AdminInquiryReplyForm {...PROPS} bodyError="1 つ目の誤り" outcomeOpen />
+        <AdminInquiryReplyForm {...PROPS} bodyError="2 つ目の誤り" outcomeOpen />
+      </>,
+    );
+    const [first, second] = screen.getAllByLabelText("回答");
+    const ids = [...container.querySelectorAll("[id]")].map(({ id }) => id);
+
+    expect(first).toHaveAccessibleDescription(/1 つ目の誤り$/);
+    expect(second).toHaveAccessibleDescription(/2 つ目の誤り$/);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("空でも送信の操作は押せる", () => {
     renderForm();
 

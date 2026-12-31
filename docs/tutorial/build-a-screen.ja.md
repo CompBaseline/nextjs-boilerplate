@@ -908,6 +908,7 @@ import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { NOTE_LIST_PATH } from "@/features/notes/paths";
 
 import { SITE_NAME } from "../site";
+import { ViewerChangeNotice } from "../viewer-watch";
 
 const NAV_ITEMS = [{ href: NOTE_LIST_PATH, label: "メモ" }];
 
@@ -923,6 +924,7 @@ const NAV_ITEMS = [{ href: NOTE_LIST_PATH, label: "メモ" }];
 export default function NotesLayout({ children }: { children: ReactNode }) {
   return (
     <AppShell navItems={NAV_ITEMS} siteName={SITE_NAME}>
+      <ViewerChangeNotice />
       {children}
     </AppShell>
   );
@@ -932,9 +934,8 @@ export default function NotesLayout({ children }: { children: ReactNode }) {
 ```tsx
 // src/app/notes/page.tsx
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -965,29 +966,28 @@ async function NoteListContent() {
 }
 
 /** メモの一覧。 */
-export default function NotesPage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>メモ</PageHeaderTitle>
-          <PageHeaderDescription>更新の新しい順に並んでいます。</PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<NoteListSkeleton />}>
-        <NoteListContent />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const NoteListPage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>メモ</PageHeaderTitle>
+        <PageHeaderDescription>更新の新しい順に並んでいます。</PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <NoteListSkeleton />,
+  content: NoteListContent,
+});
+
+export default NoteListPage;
 ```
 
 ```tsx
 // src/app/notes/[id]/page.tsx
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import { NoteDetailPageContent } from "@/features/notes/detail/page-content";
 import { NoteListSkeleton } from "@/features/notes/list/ui/skeleton/skeleton";
 import { noteDetailPath } from "@/features/notes/paths";
@@ -1015,15 +1015,14 @@ async function NoteDetailContent({ params }: { params: Promise<{ id: string }> }
 }
 
 /** メモの詳細。見出しは feature 側の `view` が持つ。 */
-export default function NoteDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  return (
-    <ContentContainer className="py-8">
-      <Suspense fallback={<NoteListSkeleton />}>
-        <NoteDetailContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const NoteDetailPage = personalPage({
+  viewedAs: "person",
+  heading: null,
+  fallback: <NoteListSkeleton />,
+  content: NoteDetailContent,
+});
+
+export default NoteDetailPage;
 ```
 
 ```tsx
@@ -1086,6 +1085,19 @@ export default function NoteDetailError({
 ```
 
 押さえること。
+
+- **人の内容を見せる画面は `personalPage` で組む。** 開いている間に別の人がログインしたら、中身を隠して消し、`ViewerChangeNotice` が
+  それを伝える。`heading` には、その人のものを何も置かない
+  （[`src/app/README.md`](../../src/app/README.ja.md)「シェルとダイナミックホールの定型」）
+- **足した `page.tsx` と `layout.tsx` は、`scripts/lib/viewer-entries.ts` の `VIEWER_ENTRIES` に分類して書く。** 書いていないと
+  `scripts/viewer-content.gate.test.ts` が落ちる。編集の画面は Step 6 で足す
+
+  ```ts
+  "src/app/notes/layout.tsx": { kind: "public", reason: "固定の外枠だけを置く" },
+  "src/app/notes/page.tsx": PERSONAL,
+  "src/app/notes/[id]/page.tsx": PERSONAL,
+  "src/app/notes/[id]/edit/page.tsx": PERSONAL,
+  ```
 
 - **`params` / `searchParams` はダイナミックホールの内側で解く。** レイアウトシェルで `await` するとシェルを配れない
   （[0020](../adr/0020-cache-components-decision.ja.md)）。レンダリングするモードを `dynamic` などの segment config で
@@ -1543,10 +1555,9 @@ sb.mock(import("../src/features/notes/actions.ts"));
 ```tsx
 // src/app/notes/[id]/edit/page.tsx
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -1582,21 +1593,21 @@ async function NoteEditContent({ params }: { params: Promise<{ id: string }> }) 
  * 詳細とは独立した route です。1 つの画面に表示と編集を同居させると、どちらの状態で開いているかが
  * URL から失われ、戻る操作も共有もできなくなります。
  */
-export default function NoteEditPage({ params }: { params: Promise<{ id: string }> }) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>メモの編集</PageHeaderTitle>
-          <PageHeaderDescription>題名と本文を変更できます。</PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<NoteListSkeleton />}>
-        <NoteEditContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const NoteEditPage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>メモの編集</PageHeaderTitle>
+        <PageHeaderDescription>題名と本文を変更できます。</PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <NoteListSkeleton />,
+  content: NoteEditContent,
+});
+
+export default NoteEditPage;
 ```
 
 押さえること。

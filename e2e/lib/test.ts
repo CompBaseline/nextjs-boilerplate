@@ -1,6 +1,6 @@
 // 通常の画面・巡回で使う test。ブラウザー異常の監視とログイン済み状態の準備を持つ
 // （見張りを spec ごとに書かせない理由は [README](../README.md#what-counts-as-an-anomaly)）。
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 import { CONSENT_CHOICE, CONSENT_COOKIE_NAME, toConsentCookieValue } from "@/model/consent";
 
@@ -139,3 +139,36 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
+
+/** 人ごとの中身の区画のうち、いちばん外側の物。 */
+export const REGION =
+  '[data-slot="personal-content"]:not([data-slot="personal-content"] [data-slot="personal-content"])';
+
+/** 中身を持つ区画。捨てた区画は、場所だけが残る。 */
+export const FILLED_REGION = `${REGION}:has(> *)`;
+
+/** 別の人に替わったときの案内の題。 */
+export const VIEWER_CHANGED = "ログインしている人が変わりました。";
+
+/**
+ * 中身を捨てた理由の案内を、題で選ぶ。
+ *
+ * @param page - ページ
+ * @param title - 案内の題
+ * @returns 案内の題を指すロケーター
+ */
+export function changeNotice(page: Page, title: string) {
+  return page.getByRole("heading", { level: 2, name: title, exact: true });
+}
+
+/**
+ * 画面に戻ってきたことにし、見ている人を確かめさせる。
+ *
+ * @remarks
+ * cookie が替わった知らせは、届く時がブラウザごとに違う。その知らせに頼らずに確かめさせる。
+ *
+ * @param page - ページ
+ */
+export async function comeBack(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+}

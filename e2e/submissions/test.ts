@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
+import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
 import { test as base, expect } from "../lib/test";
@@ -35,6 +36,7 @@ export type Screen = {
 /** アプリへ送り直す回数。使い回しの接続が切れる瞬間に送ると、アプリに届かないまま失敗する。 */
 export const RESET_RETRIES = 1;
 
+const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_TURN_COOKIE_NAME];
 const RECORD_NAME = /^submission_/;
 const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
 
@@ -105,6 +107,8 @@ type Fixtures = {
   subject: string;
   /** ログインする。人を省くと、そのテストの人になる。 */
   signInAs: (role: SessionRole, subject?: string) => Promise<void>;
+  /** サーバーが見るログインを入れ替える。 */
+  replaceSession: (role: SessionRole, subject?: string) => Promise<void>;
   /** そのテストの人で、会員登録の途中のログインにする。 */
   signInToRegister: () => Promise<void>;
   /** そのテストの人の分を指示し、人ごとに数える受け手。 */
@@ -126,6 +130,21 @@ export const test = base.extend<Fixtures>({
       });
 
       expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+    });
+  },
+
+  replaceSession: async ({ context, playwright, baseURL, subject }, use) => {
+    await use(async (role, as = subject) => {
+      const elsewhere = await playwright.request.newContext({ baseURL });
+      const response = await elsewhere.post(TEST_SESSION_PATH, {
+        data: { role, subject: as },
+        maxRetries: RESET_RETRIES,
+      });
+      expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+
+      const { cookies } = await elsewhere.storageState();
+      await context.addCookies(cookies.filter(({ name }) => !TURN_COOKIE_NAMES.includes(name)));
+      await elsewhere.dispose();
     });
   },
 
@@ -208,6 +227,25 @@ export async function openAnother(
   await page.goto(path);
 
   return page;
+}
+
+/**
+ * 見ている人を確かめる通信の答えを、渡すまで止める。
+ *
+ * @param page - ページ
+ * @returns 止めた数を読む関数と、答えを渡す関数
+ */
+export async function holdChecks(page: Page) {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let arrived = 0;
+  await page.route("**/api/submissions/who", async (route) => {
+    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    arrived += 1;
+    await released;
+    await route.fulfill({ response });
+  });
+
+  return { count: () => arrived, release };
 }
 
 /**

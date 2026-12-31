@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, type ReactNode, use, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useCallback, useMemo, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
+import { PersonalContent } from "@/components/personal-content";
 import type { AddToCartState } from "./form-state";
 
 /** 届いた結果と、それがどの商品のものか。 */
@@ -25,8 +26,8 @@ type AddToCartFailuresControls = {
   readonly attach: (row: symbol) => () => void;
   /** 届いた結果を知らせる。 */
   readonly report: (answer: AddToCartAnswer) => void;
-  /** 行が失敗を自分の中に出したことを知らせる。 */
-  readonly acknowledge: (result: AddToCartState) => void;
+  /** 一覧の上に出さなくてよい失敗を除く。行が自分の中に出したか、見ている人が替わったときに呼ぶ。 */
+  readonly drop: (result: AddToCartState) => void;
 };
 
 /** 行がまだ出していない失敗。 */
@@ -36,6 +37,32 @@ type PendingFailure = AddToCartAnswer & {
 };
 
 const AddToCartFailuresContext = createContext<AddToCartFailuresControls | null>(null);
+
+type LateFailureProps = Pick<AddToCartAnswer, "isOutcomeOpen" | "productName" | "result"> &
+  Pick<AddToCartFailuresControls, "drop">;
+
+/** 行の無くなった失敗。届くたびに、操作した人の物として囲み直す。 */
+function LateFailure({ drop, isOutcomeOpen, productName, result }: LateFailureProps) {
+  const discard = useCallback(() => drop(result), [drop, result]);
+
+  if (result.status !== "error" || result.formError === null) return null;
+
+  return (
+    <div>
+      <PersonalContent key={result.sentBy.renderId} {...result.sentBy} onDiscard={discard}>
+        <FormFeedback
+          description={result.formError}
+          title={
+            isOutcomeOpen
+              ? `${productName} をカートに追加した結果を確認できませんでした`
+              : `${productName} をカートに追加できませんでした`
+          }
+          variant="destructive"
+        />
+      </PersonalContent>
+    </div>
+  );
+}
 
 /** `AddToCartFailures` の props。 */
 export type AddToCartFailuresProps = {
@@ -50,6 +77,8 @@ export type AddToCartFailuresProps = {
  *
  * @remarks
  * 行が画面に残っていれば何も出しません。その失敗は行が自分の中に出します。
+ *
+ * 失敗は操作した人の物です。一覧は残したまま、見ている人が替われば失敗だけを捨てます。
  *
  * @see Storybook `Features/Cart/AddToCartFailures`
  */
@@ -99,7 +128,7 @@ export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
           return answer.result.status === "error" ? [{ ...answer, isRowGone }, ...others] : others;
         });
       },
-      acknowledge: (result) =>
+      drop: (result) =>
         setFailures((latest) =>
           latest.some((failure) => failure.result === result)
             ? latest.filter((failure) => failure.result !== result)
@@ -111,18 +140,9 @@ export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
   return (
     <AddToCartFailuresContext value={controls}>
       <div className="space-y-4">
-        {unread.map(({ isOutcomeOpen, isRowGone, productId, productName, result }) =>
-          isRowGone && result.status === "error" && result.formError !== null ? (
-            <FormFeedback
-              description={result.formError}
-              key={productId}
-              title={
-                isOutcomeOpen
-                  ? `${productName} をカートに追加した結果を確認できませんでした`
-                  : `${productName} をカートに追加できませんでした`
-              }
-              variant="destructive"
-            />
+        {unread.map((failure) =>
+          failure.isRowGone ? (
+            <LateFailure drop={controls.drop} key={failure.productId} {...failure} />
           ) : null,
         )}
         {children}

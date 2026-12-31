@@ -3,8 +3,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+
+import { PersonalContent, PersonalWatch } from "@/components/personal-content";
+import type { PersonalView } from "@/model/viewer";
 
 import { Toaster, ToastProvider, useToast } from "./toaster";
 import { TOAST_POSITION, TOAST_VARIANT } from "./toaster.definition";
@@ -595,7 +598,113 @@ function UpdateTrigger() {
   );
 }
 
+function TimedToastTrigger() {
+  const { toast } = useToast();
+  const save = useCallback(() => {
+    toast({ duration: 1000, title: "保存しました" });
+  }, [toast]);
+
+  return (
+    <button onClick={save} type="button">
+      保存
+    </button>
+  );
+}
+
+/** 区画の中から、時間で閉じる通知を 1 件出す。見え方は、区画も通知も一緒に、後から替えられる。 */
+function toastFromRegion() {
+  let view: PersonalView = { kind: "shown" };
+  const arrive = vi.fn<(id: string) => void>();
+  const watcher = {
+    arrive,
+    leave: vi.fn(),
+    isShown: () => view.kind === "shown",
+    reveal: () => view.kind === "shown",
+    isConfirmed: () => view.kind === "shown",
+    hear: vi.fn(),
+  };
+  const draw = () => (
+    <PersonalWatch
+      views={{ views: new Map(arrive.mock.calls.map(([id]) => [id, view])), reasons: new Set() }}
+      watcher={watcher}
+    >
+      <ToastProvider>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <TimedToastTrigger />
+        </PersonalContent>
+      </ToastProvider>
+    </PersonalWatch>
+  );
+  const { rerender } = render(draw());
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+  return (next: PersonalView) => {
+    view = next;
+    rerender(draw());
+  };
+}
+
+/** 通知を出し、囲い方を外す差分で差し替える。 */
+function UnenclosingTrigger() {
+  const { toast, update } = useToast();
+  const save = useCallback(() => {
+    const patch = { enclose: undefined, title: "保存しました" };
+    update(toast({ title: "保存しています" }), patch);
+  }, [toast, update]);
+
+  return (
+    <button onClick={save} type="button">
+      保存
+    </button>
+  );
+}
+
 describe("ToastProvider", () => {
+  // ----- 人ごとの区画の中から出したとき -----
+  it("区画が隠れている間は、通知も隠して時間を止め、戻したら残りの時間から続ける", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const turn = toastFromRegion();
+    act(() => void vi.advanceTimersByTime(600));
+
+    turn({ kind: "hidden" });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(screen.getByText("保存しました").closest('[data-personal="hidden"]')).not.toBeNull();
+
+    turn({ kind: "shown" });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(screen.getByText("保存しました").closest("[data-personal]")).toBeNull();
+
+    act(() => void vi.advanceTimersByTime(100));
+
+    expect(screen.queryByText("保存しました")).not.toBeInTheDocument();
+  });
+
+  it("区画が捨てられたら、通知も取り除く", () => {
+    const turn = toastFromRegion();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+
+    turn({ kind: "discarded", reason: "changed" });
+
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("掴んでいる間に隠れたら、元の位置へ戻し、戻した後の移動では動かさない", () => {
+    const turn = toastFromRegion();
+    const item = screen.getByText("保存しました").closest<HTMLElement>('[data-slot="toast"]');
+    if (item === null) throw new Error("通知がありません。");
+    fireEvent.pointerDown(item, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(item, { clientX: 20, clientY: 0 });
+    expect(item.style.transform).toBe("translate(20px, 0px)");
+
+    turn({ kind: "hidden" });
+    turn({ kind: "shown" });
+    fireEvent.pointerMove(item, { clientX: 40, clientY: 0 });
+
+    expect(item.style.transform).toBe("");
+  });
+
+  // ----- 通知を出し、差し替えるとき -----
   it("配下から呼ぶだけで通知を表示する", async () => {
     render(
       <ToastProvider>
@@ -700,6 +809,21 @@ describe("ToastProvider", () => {
 
     expect(screen.queryByText("処理中です")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("完了しました");
+  });
+
+  it("囲い方を外す差分が来ても、通知は出した区画に囲まれたままにする", () => {
+    render(
+      <ToastProvider>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <UnenclosingTrigger />
+        </PersonalContent>
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(
+      screen.getByText("保存しました").closest('[data-slot="personal-content"]'),
+    ).not.toBeNull();
   });
 
   it("差し替えは対象の通知だけに当たる", async () => {

@@ -29,7 +29,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -69,58 +68,33 @@ describe("useViewerPair", () => {
     expect(renderHook(() => useViewerPair()).result.current).not.toBeNull();
   });
 
-  it("ブラウザーが cookie の変化を知らせたら、新しい組を配る", async () => {
-    const changes = new EventTarget();
-    vi.stubGlobal("cookieStore", changes);
+  it("ほかの所が違う組を読んだら、新しい組を配る", async () => {
     const { readViewerPair, useViewerPair } = await loadModule();
-    const { result, unmount } = renderHook(() => useViewerPair());
-    const before = result.current;
-
-    put(AUTH_TURN_COOKIE_NAME, "a");
-    act(() => {
-      changes.dispatchEvent(new Event("change"));
-    });
-
-    expect(result.current).not.toBe(before);
-    expect(result.current).toBe(readViewerPair());
-    unmount();
-  });
-
-  it.each([
-    ["画面の見え方が変わった", () => document.dispatchEvent(new Event("visibilitychange"))],
-    ["ページが戻された", () => window.dispatchEvent(new Event("pageshow"))],
-  ])("変化を知らせないブラウザーでも、%s時に読み直す", async (_, happen) => {
-    const { useViewerPair } = await loadModule();
     const { result } = renderHook(() => useViewerPair());
     const before = result.current;
 
     put(AUTH_TURN_COOKIE_NAME, "a");
     expect(result.current).toBe(before);
     act(() => {
-      happen();
+      readViewerPair();
     });
 
     expect(result.current).not.toBe(before);
+    expect(result.current).toBe(readViewerPair());
   });
 
-  it("読む画面が 1 つも無くなったら、変化を聞くのをやめる", async () => {
-    const changes = new EventTarget();
-    vi.stubGlobal("cookieStore", changes);
-    const removed = [
-      vi.spyOn(changes, "removeEventListener"),
-      vi.spyOn(document, "removeEventListener"),
-      vi.spyOn(window, "removeEventListener"),
-    ];
+  it("画面から外れたら、替わった組を受け取らない", async () => {
     const { readViewerPair, useViewerPair } = await loadModule();
-    const removals = () =>
-      removed.map((spy) => spy.mock.calls.filter(([, to]) => to === readViewerPair).length);
-    const first = renderHook(() => useViewerPair());
-    const last = renderHook(() => useViewerPair());
+    const onDrawn = vi.fn();
+    const { unmount } = renderHook(() => onDrawn(useViewerPair()));
+    unmount();
+    onDrawn.mockClear();
 
-    first.unmount();
-    expect(removals()).toEqual([0, 0, 0]);
-    last.unmount();
+    put(AUTH_TURN_COOKIE_NAME, "a");
+    act(() => {
+      readViewerPair();
+    });
 
-    expect(removals()).toEqual([1, 1, 1]);
+    expect(onDrawn).not.toHaveBeenCalled();
   });
 });

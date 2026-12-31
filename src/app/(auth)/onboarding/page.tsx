@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { verifyRegistrationSession } from "@/adapters/server/auth/session";
 import { HeldSubmissions } from "@/app/held-submissions";
+import { RegistrationArea } from "@/app/personal-area";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -41,16 +42,18 @@ async function OnboardingContent({
     return null;
   }
 
-  if (status === "ready") {
-    return <RegistrationContinueContent attempt={pending.attempt} retry={retry === "1"} />;
-  }
-
   return (
-    <OnboardingPageContent
-      key={pending.attempt}
-      returnUrl={destination}
-      attempt={pending.attempt}
-    />
+    <RegistrationArea attempt={pending.attempt}>
+      {status === "ready" ? (
+        <RegistrationContinueContent attempt={pending.attempt} retry={retry === "1"} />
+      ) : (
+        <OnboardingPageContent
+          key={pending.attempt}
+          returnUrl={destination}
+          attempt={pending.attempt}
+        />
+      )}
+    </RegistrationArea>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useRef } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -48,11 +48,13 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
   );
   const viewer = useViewerValue();
   const { toast } = useToast();
+  const announced = useRef(state);
   const fields = useProfileFields(profile, state);
   const address = useAddressField(fields);
 
   useEffect(() => {
-    if (state.status === "success") {
+    if (state.status === "success" && announced.current !== state) {
+      announced.current = state;
       toast({ title: "プロフィールを保存しました" });
     }
   }, [state, toast]);

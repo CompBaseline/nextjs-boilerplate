@@ -1,19 +1,70 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { $ZodType } from "zod/v4/core";
 
+import type { ViewerGate } from "@/model/viewer";
+
 import type { StreamCursor } from "./cursor";
+import { createEventHold, type EventHold } from "./event-hold";
 import { openStream, type StreamState, type StreamSubscription } from "./subscription";
 
 /** 購読を開く前の状態。接続はまだ始まっていない。 */
 const INITIAL_STATE: StreamState = { kind: "connecting" };
+
+/** 確かめるまでにためる event の数の上限。裏に置かれたままのタブで、際限なく増えないようにする。 */
+const HELD_EVENTS_MAX = 200;
+
+/** 確かめるまでためる物。 */
+type Held<T> =
+  | { readonly kind: "events"; readonly events: readonly T[]; readonly cursor: StreamCursor }
+  | { readonly kind: "resync" }
+  | { readonly kind: "overflow" };
+
+/**
+ * 抜けた分を正本で埋めるまでの進み。
+ *
+ * - `needed`: 抜けがある。つながったら、取り直しを求める
+ * - `queued`: 求めを、本人と確かめるまでためている
+ * - `requested`: 取り直しを求めた。新しい正本はまだ届いていない
+ */
+type Gap = "none" | "needed" | "queued" | "requested";
+
+const RESYNC = { kind: "resync" } as const;
+const OVERFLOW = { kind: "overflow" } as const;
+
+/**
+ * タブが前に出たか、裏へ回ったことを購読する。
+ *
+ * @param onChange - 替わったときの通知
+ * @returns 購読解除関数
+ */
+function watchFront(onChange: () => void): () => void {
+  document.addEventListener("visibilitychange", onChange);
+
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/**
+ * タブが前に出ているかを読む。
+ *
+ * @returns 前に出ていれば true
+ */
+const isInFront = () => document.visibilityState === "visible";
+/**
+ * サーバーで描くときの値。前に出ているものとして描く。
+ *
+ * @returns 常に true
+ */
+const isInFrontOnServer = () => true;
 
 /** {@link useStream} の指定。 */
 export type UseStreamOptions<T> = {
   readonly ticketPath: string;
   /** 画面を開いた人の値。変わるときは、初期カーソルも取り直すよう、この hook を使う部品ごと作り直す。 */
   readonly viewer: string;
+  /** 届いた物を渡す前に、画面を開いた本人がいまも見ているかを確かめる口。中身が見えるまで購読を始めない。 */
+  readonly gate: ViewerGate;
   /**
    * 購読を始める位置。
    *
@@ -56,8 +107,12 @@ export type UseStreamResult = {
  * 購読を component の寿命へ束ねる。
  *
  * @remarks
- * 購読そのものの組み立ては持ちません。ここが持つのは、画面を離れたときに閉じることと、
- * 受け取り手が描画のたびに変わっても購読を張り直さないことだけです。
+ * 購読そのものの組み立ては持ちません。画面を離れたら閉じ、受け取り手が描画のたびに変わっても
+ * 張り直しません。
+ *
+ * **届いた物も取り直しの求めも、本人と確かめるまで渡しません。** 中身が見えない間とタブが裏にある
+ * 間は、つないだままためます。両方が重なったら閉じ、また見えたときに開き直します。答えが得られない
+ * まま残った分は、つながり直したときと回線が戻ったときにも訊きます。
  *
  * **event の畳み込みは呼び出し側が持ちます。** どの event で何がどう変わるかは画面の判断で、
  * 購読の側には現れません。
@@ -68,6 +123,7 @@ export type UseStreamResult = {
 export function useStream<T>({
   ticketPath,
   viewer,
+  gate,
   initialCursor,
   schema,
   onEvents,
@@ -78,40 +134,135 @@ export function useStream<T>({
   const cursor = useRef(initialCursor);
   const subscription = useRef<StreamSubscription | null>(null);
   const receivers = useRef({ onEvents, onResync });
+  const hold = useRef<EventHold<Held<T>> | null>(null);
+  const isPositioned = useRef(initialCursor !== null);
+  const gap = useRef<Gap>("none");
+  const isFront = useSyncExternalStore(watchFront, isInFront, isInFrontOnServer);
+  const { hear, isShown, renderId } = gate;
+  const isTraceable = useRef(renderId !== undefined);
+  const [wasOpen, setWasOpen] = useState(false);
+  const isOpen = isShown || (isFront && wasOpen);
+  if (wasOpen !== isOpen) setWasOpen(isOpen);
 
   useEffect(() => {
     receivers.current = { onEvents, onResync };
   });
 
   useEffect(() => {
+    isTraceable.current = renderId !== undefined;
+    if (gap.current === "requested") gap.current = "none";
+  }, [renderId]);
+
+  useEffect(() => {
     if (!enabled) {
       return;
     }
+
+    if (!isOpen) {
+      gap.current = "needed";
+
+      return;
+    }
+
+    /**
+     * 正本を取り直すことになる物か。位置を持たない購読では、あふれた印も取り直しになる。
+     *
+     * @param held - 確かめた物
+     * @returns 取り直すことになるなら true
+     */
+    const isRetake = (held: Held<T>) =>
+      held.kind === "resync" || (held.kind === "overflow" && cursor.current === null);
+    /**
+     * 確かめた物を 1 つ受け取る。あふれた印なら、渡し終えた位置からつなぎ直すか、正本を取り直す。
+     *
+     * @param held - 確かめた物
+     */
+    const take = (held: Held<T>) => {
+      if (held.kind === "events") {
+        if (isPositioned.current) cursor.current = held.cursor;
+        receivers.current.onEvents(held.events);
+      } else if (held.kind === "overflow" && cursor.current !== null) {
+        opened.resume(cursor.current);
+      } else {
+        gap.current = isTraceable.current && !isPositioned.current ? "requested" : "none";
+        receivers.current.onResync();
+      }
+    };
+    const holding = createEventHold<Held<T>>(
+      (ready) =>
+        ready
+          .filter((held, index) => !isRetake(held) || !ready.slice(index + 1).some(isRetake))
+          .forEach(take),
+      () => hearing.ask(),
+      {
+        max: HELD_EVENTS_MAX,
+        sizeOf: (held) => (held.kind === "events" ? held.events.length : 1),
+        overflow: OVERFLOW,
+      },
+    );
+    const hearing = hear({
+      ...holding,
+      // 取り直しが途中で失われても抜けを残さないよう、届くまでは、本人と分かるたびに求め直す。
+      onConfirmed: (askId) => {
+        const wasRequested = gap.current === "requested";
+        if (wasRequested) gap.current = "needed";
+        holding.onConfirmed(askId);
+        if (wasRequested && gap.current === "needed") take(RESYNC);
+      },
+    });
+    hold.current = holding;
+    /** ログインの印と時刻を読み直し、期限を過ぎた照会を終えてから、残っている分を訊く。 */
+    const recover = () => {
+      hearing.look();
+      holding.askUnlessWaiting();
+    };
+    /**
+     * 届いた物をためる。読み直しから始まる照会が、この分も確かめるように、先にためる。
+     *
+     * @param arrived - 届いた物
+     */
+    const receive = (arrived: Held<T>) => {
+      holding.push([arrived]);
+      recover();
+    };
 
     const opened = openStream({
       ticketPath,
       viewer,
       cursor: cursor.current,
       schema,
-      onEvents: (events) => {
-        receivers.current.onEvents(events);
+      onEvents: (events, reached) => receive({ kind: "events", events, cursor: reached }),
+      onState: (next) => {
+        setState(next);
+        if (next.kind !== "open") return;
+        if (isPositioned.current || gap.current !== "needed") {
+          recover();
+
+          return;
+        }
+
+        gap.current = "queued";
+        receive(RESYNC);
       },
-      onState: setState,
-      onResync: () => {
-        receivers.current.onResync();
-      },
+      onResync: () => receive(RESYNC),
     });
 
     subscription.current = opened;
+    window.addEventListener("online", recover);
 
     return () => {
+      window.removeEventListener("online", recover);
+      hearing.stop();
       opened.close();
+      hold.current = null;
       subscription.current = null;
+      gap.current = "needed";
     };
-  }, [ticketPath, viewer, schema, enabled]);
+  }, [ticketPath, viewer, schema, enabled, hear, isOpen]);
 
   const resume = useCallback((next: StreamCursor) => {
     cursor.current = next;
+    hold.current?.clear();
     subscription.current?.resume(next);
   }, []);
 

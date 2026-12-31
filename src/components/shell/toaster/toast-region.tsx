@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "@/components/cn";
 
-import { ToastItem } from "./toast-item";
+import { ToastItem, type ToastItemProps } from "./toast-item";
 import {
   TOAST_POSITION,
   TOAST_STACK_OFFSET_PX,
@@ -54,6 +54,19 @@ function collapsedStyle(index: number, topAnchored: boolean, total: number): CSS
     transform: `translateY(${direction * index * TOAST_STACK_OFFSET_PX}px) scale(${1 - index * TOAST_STACK_SCALE_STEP})`,
     zIndex: total - index,
   };
+}
+
+/**
+ * 通知 1 件を、出した側の区画の中に描く。区画が捨てられたら、queue からも外す。
+ *
+ * @param props - 通知と、その操作
+ */
+function EnclosedToast(props: ToastItemProps) {
+  const { onDismiss, toast } = props;
+  const discard = useCallback(() => onDismiss(toast.id), [onDismiss, toast.id]);
+  const item = <ToastItem {...props} />;
+
+  return toast.enclose === undefined ? item : toast.enclose(item, discard);
 }
 
 /**
@@ -143,7 +156,7 @@ export function ToastRegion({
             key={toast.id}
             style={expanded ? undefined : collapsedStyle(index, topAnchored, toasts.length)}
           >
-            <ToastItem
+            <EnclosedToast
               onDismiss={onDismiss}
               paused={hovered || focused}
               position={position}

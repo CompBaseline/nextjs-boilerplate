@@ -4,6 +4,7 @@ import { AlertDialog as Primitive } from "radix-ui";
 import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
+import { usePersonalLayer } from "@/components/personal-layer";
 import { Button, type ButtonProps } from "../../action/button/button";
 import { useFocusReturn } from "../use-focus-return";
 import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
@@ -86,7 +87,7 @@ export function AlertDialogContent({
   const focusReturn = useFocusReturn({ onCloseAutoFocus, onOpenAutoFocus });
 
   return (
-    <AlertDialogPortal>
+    <AlertDialogPortal container={usePersonalLayer()}>
       <AlertDialogOverlay />
       <Primitive.Content
         className={cn(

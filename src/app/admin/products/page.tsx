@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -33,24 +32,20 @@ async function AdminProductListContent({
  * @remarks
  * 索引に載せない理由は `docs/spec/route/admin/layout.function.md#keep-out-of-search-indexes`。
  */
-export default function AdminProductsPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>商品一覧管理</PageHeaderTitle>
-          <PageHeaderDescription>
-            未公開を含むすべての商品を確認し、作成・編集・在庫の補充へ進みます。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminProductListSkeleton />}>
-        <AdminProductListContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminProductsPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>商品一覧管理</PageHeaderTitle>
+        <PageHeaderDescription>
+          未公開を含むすべての商品を確認し、作成・編集・在庫の補充へ進みます。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminProductListSkeleton />,
+  content: AdminProductListContent,
+});
+
+export default AdminProductsPage;

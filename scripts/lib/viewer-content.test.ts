@@ -1,0 +1,616 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  type Area,
+  checkAudience,
+  checkEntry,
+  type Enclosure,
+  type EntryRule,
+  isEntryFile,
+  toEntryUrl,
+} from "./viewer-content";
+
+const PAGE = "src/app/member/page.tsx";
+const LAYOUT = "src/app/member/layout.tsx";
+const PERSONAL: EntryRule = { kind: "personal", viewedAs: "person" };
+const AREA: Area = {
+  module: "src/app/personal-area",
+  name: "PersonalArea",
+  viewedAs: "person",
+};
+const IMPORT_AREA = 'import { PersonalArea } from "@/app/personal-area";\n';
+const IMPORT_PAGE = 'import { personalPage } from "@/app/personal-page";\n';
+
+const from = (files: Readonly<Record<string, string>>) => (path: string) => files[path] ?? null;
+const checkPage = (content: string, rule: EntryRule = PERSONAL) =>
+  checkEntry(PAGE, rule, from({ [PAGE]: content }));
+
+const pageWith = (heading: string, imports = "") =>
+  `${IMPORT_PAGE}${imports}export default personalPage({ viewedAs: "person", heading: ${heading}, fallback: null, content: Content });`;
+
+const SLOT = "src/app/member/slot.tsx";
+const SLOT_ENCLOSURE: Enclosure = { file: SLOT, name: "Slot", areas: [AREA], uses: 1 };
+const LAYOUT_WITH_SLOT =
+  'import { Frame } from "@/components/frame";\nimport { Slot } from "./slot";\nexport default function Layout() { return <Frame side={<Slot />} />; }';
+
+const checkSlot = (slot: string, { layout = LAYOUT_WITH_SLOT, enclosure = SLOT_ENCLOSURE } = {}) =>
+  checkEntry(
+    LAYOUT,
+    { kind: "enclosed", enclosures: [enclosure] },
+    from({ [LAYOUT]: layout, [SLOT]: slot }),
+  );
+
+const NOT_WRAPPED = [expect.stringContaining("`export default` が、")];
+const NOT_ENCLOSED = [expect.stringContaining("区画に入れずに出す物")];
+
+describe("isEntryFile", () => {
+  it.each([
+    PAGE,
+    LAYOUT,
+    "src/app/dev/page.dev.tsx",
+    "src/app/admin/@trail/default.tsx",
+    "src/app/template.tsx",
+    "src/app/member/page.ts",
+    "src/app/dev/layout.dev.ts",
+  ])("画面の入口の %s を拾う", (path) => {
+    expect(isEntryFile(path)).toBe(true);
+  });
+
+  it.each(["src/app/personal-page.tsx", "src/app/member/page.test.tsx", "src/features/page.tsx"])(
+    "入口でない %s は拾わない",
+    (path) => {
+      expect(isEntryFile(path)).toBe(false);
+    },
+  );
+});
+
+describe("toEntryUrl", () => {
+  it.each([
+    ["src/app/layout.tsx", "/"],
+    ["src/app/(group)/page.tsx", "/"],
+    ["src/app/admin/@trail/items/[id]/page.tsx", "/admin/items/[id]"],
+  ])("%s を、まとまりと並列の区画の名前を除いた %s にする", (path, url) => {
+    expect(toEntryUrl(path)).toBe(url);
+  });
+});
+
+describe("checkEntry", () => {
+  // ----- 人の値を出す画面 -----
+  it.each([
+    ["そのままの名前", IMPORT_PAGE, "personalPage"],
+    [
+      "別の名前",
+      'import { personalSlot as slot } from "../personal-page";\nimport "./side";\nimport main from "main";\nimport * as all from "all";\n',
+      "slot",
+    ],
+  ])("正規の包みを%sで読み込んで呼んでいれば、通す", (_, imports, name) => {
+    expect(
+      checkPage(
+        `${imports}export default (${name}({ viewedAs: "person", heading: null, fallback: null, content: Content }));`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "包みを作って、別の関数を出している",
+      `${IMPORT_PAGE}const Page = personalPage({ viewedAs: "person" });\nexport default function Bare() { return <Content />; }`,
+    ],
+    [
+      "後から替えられる変数を出している",
+      `${IMPORT_PAGE}let Page = personalPage({ viewedAs: "person" });\nexport default Page;`,
+    ],
+    ["無い名前を出している", `${IMPORT_PAGE}const Other = 1, Later = 2;\nexport default Page;`],
+    [
+      "別の module の同じ名前を呼んでいる",
+      'import { personalPage } from "@/features/other";\nexport default personalPage({ viewedAs: "person" });',
+    ],
+    [
+      "同じ module の別の物を呼んでいる",
+      'import { helper } from "@/app/personal-page";\nexport default helper({ viewedAs: "person" });',
+    ],
+    ["渡す物をその場に書いていない", `${IMPORT_PAGE}export default personalPage(parts);`],
+    ["何も渡していない", `${IMPORT_PAGE}export default personalPage();`],
+    [
+      "既定の export が無い",
+      `${IMPORT_PAGE}export const Page = personalPage({ viewedAs: "person" });`,
+    ],
+  ])("%sなら、落とす", (_, content) => {
+    expect(checkPage(content)).toEqual(NOT_WRAPPED);
+  });
+
+  it("包みを const に入れて、その名前を出していても、通す", () => {
+    expect(
+      checkPage(
+        `${IMPORT_PAGE}const Page = personalPage({ viewedAs: "person", heading: null, fallback: null, content: Content });\nexport default Page;`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each(["...parts", "[key]: value", '["heading"]: null'])(
+    "渡す物の名前と値をその場に書いていなければ（%s）、落とす",
+    (property) => {
+      expect(
+        checkPage(
+          `${IMPORT_PAGE}export default personalPage({ viewedAs: "person", ${property} });`,
+        ),
+      ).toEqual([expect.stringContaining("名前と値をその場に")]);
+    },
+  );
+
+  it("名前を引用符で囲んでも、同じように調べる", () => {
+    expect(
+      checkPage(
+        `${IMPORT_PAGE}export default personalPage({ "viewedAs": "person", "heading": person.name, "fallback": null });`,
+      ),
+    ).toEqual([expect.stringContaining("見出しが")]);
+  });
+
+  it("見出しか、待つ間の姿を書いていなければ、落とす", () => {
+    expect(checkPage(`${IMPORT_PAGE}export default personalPage({ viewedAs: "person" });`)).toEqual(
+      [
+        expect.stringContaining("`heading` がありません"),
+        expect.stringContaining("`fallback` がありません"),
+      ],
+    );
+  });
+
+  it.each(['viewedAs: "admin"', "viewedAs: role", 'other: "person"'])(
+    "比べる相手が分類と違えば（%s）、落とす",
+    (property) => {
+      expect(
+        checkPage(
+          `${IMPORT_PAGE}export default personalPage({ heading: null, fallback: null, ${property} });`,
+        ),
+      ).toEqual(['`viewedAs` が "person" ではありません']);
+    },
+  );
+
+  // ----- 区画の外に残す見出し -----
+  it.each([
+    ["無し", "null", ""],
+    [
+      "共通の部品と固定の文",
+      '(<Title level="1" note={"固定"} mark={<b />}>{/* 注 */}<div><></>題</div></Title>)',
+      'import { Title } from "@/components/title";\n',
+    ],
+    ["後から出る物の枠", "<Suspense fallback={null} />", 'import { Suspense } from "react";\n'],
+  ])("見出しが%sなら、通す", (_, heading, imports) => {
+    expect(checkPage(pageWith(heading, imports))).toEqual([]);
+  });
+
+  it.each([
+    ["feature の部品", "<Name />", 'import { Name } from "@/features/name";\n'],
+    ["読み込んでいない部品", "<Name />", ""],
+    [
+      "小文字の名前空間から取った部品",
+      "<parts.Name />",
+      'import * as parts from "@/features/name";\n',
+    ],
+    ["react の別の物", "<Activity />", 'import { Activity } from "react";\n'],
+    ["読んだ値", "<h1>{person.name}</h1>", ""],
+    ["まとめて渡す値", "<h1 {...props} />", ""],
+    ["その場に書いていない物", "heading", ""],
+  ])("見出しに%sがあれば、落とす", (_, heading, imports) => {
+    expect(checkPage(pageWith(heading, imports))).toEqual([expect.stringContaining("見出し")]);
+  });
+
+  it("見出しに置いてよいと決めた部品は通し、区画に入れると決めた部品は中まで見る", () => {
+    const rule: EntryRule = {
+      kind: "personal",
+      viewedAs: "person",
+      bareParts: [{ module: "src/features/header", name: "Header", reason: "固定の文" }],
+      headingEnclosures: [SLOT_ENCLOSURE],
+    };
+    const page = pageWith(
+      "<Header><Slot /></Header>",
+      'import { Header } from "@/features/header";\nimport { Slot } from "./slot";\n',
+    );
+    const check = (slot: string) => checkEntry(PAGE, rule, from({ [PAGE]: page, [SLOT]: slot }));
+
+    expect(
+      check(
+        `${IMPORT_AREA}export function Slot() { return <PersonalArea viewedAs="person"><A /></PersonalArea>; }`,
+      ),
+    ).toEqual([]);
+    expect(check("export function Slot() { return <A />; }")).toEqual(NOT_ENCLOSED);
+  });
+
+  it.each([
+    ["別の名前の部品", "{ Other as Header }"],
+    ["既定の export", "Header"],
+  ])(
+    "見出しに置いてよいと決めた名前で、同じ module の%sを読み込んでいれば、落とす",
+    (_, imported) => {
+      const rule: EntryRule = {
+        kind: "personal",
+        viewedAs: "person",
+        bareParts: [{ module: "src/features/header", name: "Header", reason: "固定の文" }],
+      };
+      const page = pageWith("<Header />", `import ${imported} from "@/features/header";\n`);
+
+      expect(checkPage(page, rule)).toEqual([expect.stringContaining("見出し")]);
+    },
+  );
+
+  // ----- 区画の外に出す、待つ間の姿 -----
+  const waitingWith = (fallback: string, imports = "") =>
+    `${IMPORT_PAGE}${imports}export default personalPage({ viewedAs: "person", heading: null, fallback: ${fallback}, content: Content });`;
+
+  it("待つ間の姿には、feature の部品も置ける", () => {
+    expect(
+      checkPage(waitingWith("<Skeleton />", 'import { Skeleton } from "@/features/skeleton";\n')),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["入口の近くの部品", "<Name />", 'import { Name } from "./name";\n'],
+    ["読み込んでいない部品", "<Name />", ""],
+    ["読んだ値", "<p>{person.name}</p>", ""],
+    ["その場に書いていない物", "waiting", ""],
+  ])("待つ間の姿に%sがあれば、落とす", (_, fallback, imports) => {
+    expect(checkPage(waitingWith(fallback, imports))).toEqual([
+      expect.stringContaining("待つ間の姿"),
+    ]);
+  });
+
+  // ----- 何も出さない入口 -----
+  it("null を返すだけなら、通す", () => {
+    expect(
+      checkPage("export default function Page() { return (null); }", { kind: "nothing" }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "export default function Page() { read(); return null; }",
+    "export default function Page() { return <A />; }",
+    "export default function Page() { return; }",
+    "export default function Page() { read(); }",
+    "export default function Page();",
+    "export default () => null;",
+    "export const Page = null;",
+  ])("ほかの形（%s）なら、落とす", (content) => {
+    expect(checkPage(content, { kind: "nothing" })).toEqual([
+      expect.stringContaining("return null"),
+    ]);
+  });
+
+  // ----- 一部だけを区画に入れる外枠 -----
+  it.each([
+    ["そのまま返す", 'return <PersonalArea viewedAs="person"><A /></PersonalArea>;'],
+    [
+      "有るときだけ返す",
+      'if (gone) return null; const read = () => { return <A />; }; return shown ? (<PersonalArea viewedAs="person">{read()}</PersonalArea>) : null;',
+    ],
+  ])("区画に入れて%sなら、通す", (_, body) => {
+    expect(checkSlot(`${IMPORT_AREA}export async function Slot() { ${body} }`)).toEqual([]);
+  });
+
+  it.each([
+    ["区画の外に中身を出す", '<><A /><PersonalArea viewedAs="person"><B /></PersonalArea></>'],
+    [
+      "ときどき区画に入れない",
+      'shown ? <PersonalArea viewedAs="person"><A /></PersonalArea> : <A />',
+    ],
+    ["中身の無い区画を返す", '<PersonalArea viewedAs="person"> {/* 注 */} </PersonalArea>'],
+    ["閉じた区画を返す", '<PersonalArea viewedAs="person" />'],
+    ["比べる相手の違う区画を返す", '<PersonalArea viewedAs="admin"><A /></PersonalArea>'],
+    ["何も返さない", "null"],
+  ])("%sなら、落とす", (_, shown) => {
+    expect(checkSlot(`${IMPORT_AREA}export const Slot = () => ${shown};`)).toEqual(NOT_ENCLOSED);
+  });
+
+  it("同じ名前の別の部品で包んでいれば、落とす", () => {
+    expect(
+      checkSlot(
+        'import { PersonalArea } from "@/components/other";\nexport const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;',
+      ),
+    ).toEqual(NOT_ENCLOSED);
+  });
+
+  it.each(["", " Slot"])("関数式（名前は「%s」）で書いた、区画に入れる部品も調べる", (own) => {
+    const slotOf = (shown: string) =>
+      `${IMPORT_AREA}export const Slot = function${own}() { return ${shown}; };`;
+
+    expect(checkSlot(slotOf('<PersonalArea viewedAs="person"><A /></PersonalArea>'))).toEqual([]);
+    expect(checkSlot(slotOf("<A />"))).toEqual(NOT_ENCLOSED);
+  });
+
+  it("区画と同じ名前を引数に付けていれば、落とす", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = ({ PersonalArea }) => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+      ),
+    ).toEqual([expect.stringContaining("読み込んだ PersonalArea と同じ名前")]);
+  });
+
+  it("区画に入れる部品と同じ名前を、同じファイルでもう 1 つ宣言していれば、落とす", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;\nconst other = (Slot) => Slot;`,
+      ),
+    ).toEqual([expect.stringContaining("Slot と同じ名前を 2 つ以上")]);
+  });
+
+  it("名指しの関数が無ければ、落とす", () => {
+    expect(checkSlot("export const Other = () => null;\nconst Slot = 1;\nlet later;")).toEqual([
+      `${SLOT} に Slot がありません`,
+    ]);
+    expect(checkSlot("declare function Slot(): void;")).toEqual([`${SLOT} に Slot がありません`]);
+    expect(
+      checkEntry(
+        LAYOUT,
+        { kind: "enclosed", enclosures: [SLOT_ENCLOSURE] },
+        from({ [LAYOUT]: LAYOUT_WITH_SLOT }),
+      ),
+    ).toEqual([`${SLOT} に Slot がありません`]);
+  });
+
+  it.each([
+    [
+      "置いていない",
+      'import { Frame } from "@/components/frame";\nexport default () => <Frame />;',
+    ],
+    [
+      "決めた数より多く置いている",
+      'import { Slot } from "./slot";\nexport default () => <><Slot /><Slot /></>;',
+    ],
+  ])("区画に入れた部品を%sなら、落とす", (_, layout) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout },
+      ),
+    ).toEqual([`${SLOT} の Slot を、1 か所に置いていません`]);
+  });
+
+  it("別の module の同じ名前を置いていれば、落とす", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout: 'import { Slot } from "./other";\nexport default () => <Slot />;' },
+      ),
+    ).toEqual([
+      expect.stringContaining("決めていない Slot"),
+      `${SLOT} の Slot を、1 か所に置いていません`,
+    ]);
+  });
+
+  it.each([
+    ["別の名前の部品", "{ Other as Slot }"],
+    ["既定の export", "Slot"],
+  ])("同じ module の%sを、区画に入れた部品の名前で置いていれば、落とす", (_, imported) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout: `import ${imported} from "./slot";\nexport default () => <Slot />;` },
+      ),
+    ).toEqual([
+      expect.stringContaining("決めていない Slot"),
+      `${SLOT} の Slot を、1 か所に置いていません`,
+    ]);
+  });
+
+  it("区画に入れた部品を別の名前で読み込んで置いていても、通す", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout: 'import { Slot as Side } from "./slot";\nexport default () => <Side />;' },
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["分岐で先に返す", "if (known) return label; return <Slot />;"],
+    ["条件の枝で返す", "return known ? label : <Slot />;"],
+  ])("外枠が、読んだ値を区画の外へ%sなら、落とす", (_, body) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        {
+          layout: `import { Slot } from "./slot";\nexport default function Layout() { ${body} }`,
+        },
+      ),
+    ).toEqual([expect.stringContaining("label を返しています")]);
+  });
+
+  it("置く数を決めていない部品は、包み方だけを見る", () => {
+    expect(
+      checkSlot(`${IMPORT_AREA}export const Slot = () => <PersonalArea><A /></PersonalArea>;`, {
+        layout: 'import { Frame } from "@/components/frame";\nexport default () => <Frame />;',
+        enclosure: {
+          file: SLOT,
+          name: "Slot",
+          areas: [{ module: AREA.module, name: AREA.name }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("入口の中で包む関数は、包まずに返してよいと決めた値だけを通す", () => {
+    const rule = (name: string, when = "nobody"): EntryRule => ({
+      kind: "enclosed",
+      enclosures: [
+        {
+          file: PAGE,
+          name: "wrap",
+          areas: [AREA],
+          uses: 1,
+          bare: { name, when, reason: "人がいない" },
+        },
+      ],
+      bareParts: [{ module: "view", name: "default", reason: "渡した関数で囲む" }],
+    });
+    const content = `import View from "view";\n${IMPORT_AREA}export default function Page() {
+      const wrap = (shown) => { if (nobody) return shown; return <PersonalArea viewedAs="person">{shown}</PersonalArea>; };
+      return <View wrap={wrap} />;
+    }`;
+
+    expect(checkPage(content, rule("shown"))).toEqual([]);
+    expect(checkPage(content, rule("other"))).toEqual(NOT_ENCLOSED);
+    expect(checkPage(content, rule("shown", "somebody"))).toEqual(NOT_ENCLOSED);
+  });
+
+  it.each([
+    ["波括弧の中で返す", "if (nobody) { return (shown); }", []],
+    ["条件の外で返す", "if (nobody) read(); return shown;", NOT_ENCLOSED],
+    ["条件に合わないときに返す", "if (nobody) return null; else return shown;", NOT_ENCLOSED],
+  ])("包まずに返してよい値を、決めた条件で%sかを見分ける", (_, statement, problems) => {
+    const wrap = `${IMPORT_AREA}const wrap = (shown) => { if (kept) return <PersonalArea viewedAs="person">{shown}</PersonalArea>; ${statement} };`;
+    const rule: EntryRule = {
+      kind: "enclosed",
+      enclosures: [
+        {
+          file: PAGE,
+          name: "wrap",
+          areas: [AREA],
+          bare: { name: "shown", when: "nobody", reason: "人がいない" },
+        },
+      ],
+    };
+
+    expect(checkPage(`${wrap}\nexport default function Page() { return null; }`, rule)).toEqual(
+      problems,
+    );
+  });
+
+  it.each([
+    ["決めていない部品", "<><Slot /><Name /></>", "決めていない Name"],
+    ["点の付いた名前の部品", "<><Slot /><parts.Name /></>", "決めていない parts.Name"],
+    ["読んだ値", "<p><Slot />{person.name}</p>", "固定の文ではない値 person.name"],
+    [
+      "読んだ値を渡す要素",
+      "<><Slot /><input value={person.name} /></>",
+      "input に、固定ではない値",
+    ],
+    ["値をまとめて渡す要素", "<><Slot /><input {...person} /></>", "input に、固定ではない値"],
+  ])("区画に入れた部品の隣に%sがあれば、落とす", (_, shown, problem) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        {
+          layout: `import { Slot } from "./slot";\nexport default ({ children }) => <main hidden title="枠" lang={"ja"}>${shown}{children}</main>;`,
+        },
+      ),
+    ).toEqual([expect.stringContaining(problem)]);
+  });
+
+  it.each([
+    ["変数", "const Slot = () => null;"],
+    ["関数", "function Slot() { return null; }"],
+    ["class", "class Slot {}"],
+    ["分けて受けた値", "const { Slot } = parts;"],
+  ])("読み込んだ部品と同じ名前を、中の%sに付けていれば、落とす", (_, statement) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        {
+          layout: `import { Slot } from "./slot";\nexport default function Layout() { ${statement} return <Slot />; }`,
+        },
+      ),
+    ).toEqual([expect.stringContaining("読み込んだ Slot と同じ名前")]);
+  });
+
+  it("読み込んだ部品と同じ名前を、外枠の引数に付けていれば、落とす", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout: `import { Slot } from "./slot";\nexport default ({ Slot }) => <Slot />;` },
+      ),
+    ).toEqual([expect.stringContaining("読み込んだ Slot と同じ名前")]);
+  });
+
+  it("HTML の要素へ、その場に書いた真偽と数を渡していても通す", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        {
+          layout:
+            'import { Slot } from "./slot";\nexport default () => <div hidden={false} inert={true} tabIndex={-1} aria-level={2}><Slot /></div>;',
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it("外枠を関数式で書いて置いても通す", () => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        {
+          layout: `import { Slot } from "./slot";\nconst Layout = function () { return <Slot />; };\nexport default Layout;`,
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it("区画に入れる物を 1 つも決めていなければ、落とす", () => {
+    expect(checkPage("export default () => null;", { kind: "enclosed", enclosures: [] })).toEqual([
+      expect.stringContaining("1 つも決めていません"),
+    ]);
+  });
+
+  it.each([
+    "export const Layout = 1;",
+    "export default wrap(Layout);",
+    "export default function Layout();",
+  ])("外枠の既定の export を関数として読めなければ（%s）、落とす", (layout) => {
+    expect(
+      checkSlot(
+        `${IMPORT_AREA}export const Slot = () => <PersonalArea viewedAs="person"><A /></PersonalArea>;`,
+        { layout, enclosure: { ...SLOT_ENCLOSURE, uses: undefined } },
+      ),
+    ).toEqual([expect.stringContaining("関数を読めません")]);
+  });
+
+  // ----- だれが見ても同じ画面 -----
+  it("だれが見ても同じ画面は、中を見ずに通す", () => {
+    expect(
+      checkPage("export default () => <A />;", { kind: "public", reason: "固定の文" }),
+    ).toEqual([]);
+  });
+
+  it("一覧にあるファイルが無ければ、落とす", () => {
+    expect(checkEntry(PAGE, PERSONAL, from({}))).toEqual(["一覧にあるのに、ファイルがありません"]);
+  });
+});
+
+describe("checkAudience", () => {
+  const PUBLIC: EntryRule = { kind: "public", reason: "固定の文" };
+  const NOTHING: EntryRule = { kind: "nothing" };
+  const ADMIN: EntryRule = { kind: "personal", viewedAs: "admin" };
+  const enclosed = (...viewedAs: readonly (Area["viewedAs"] | undefined)[]): EntryRule => ({
+    kind: "enclosed",
+    enclosures: [
+      {
+        file: PAGE,
+        name: "Slot",
+        areas: viewedAs.map((as) => ({
+          module: AREA.module,
+          name: AREA.name,
+          ...(as && { viewedAs: as }),
+        })),
+      },
+    ],
+  });
+
+  it("だれでも開ける経路は、どの分類でもよい", () => {
+    expect(checkAudience(PUBLIC, "anyone")).toEqual([]);
+  });
+
+  it("ログインした人だけの経路は、だれが見ても同じ画面に分類させない", () => {
+    expect(checkAudience(PUBLIC, "signed-in")).toHaveLength(1);
+    expect(checkAudience(PUBLIC, "admin")).toHaveLength(1);
+    expect(checkAudience(PERSONAL, "signed-in")).toEqual([]);
+  });
+
+  it.each([
+    ["管理者を比べる画面", ADMIN, 0],
+    ["何も出さない入口", NOTHING, 0],
+    ["管理者を比べる外枠", enclosed("admin"), 0],
+    ["人だけを比べる画面", PERSONAL, 1],
+    ["人だけを比べる区画の混じる外枠", enclosed("admin", "person"), 1],
+    ["比べる相手を決めていない外枠", enclosed(undefined), 1],
+  ])("管理者だけの経路で、%sを分ける", (_, rule, problems) => {
+    expect(checkAudience(rule, "admin")).toHaveLength(problems);
+  });
+});

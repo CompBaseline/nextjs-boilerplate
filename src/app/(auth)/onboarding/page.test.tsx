@@ -7,19 +7,26 @@ import { axe } from "vitest-axe";
 
 const {
   findHeldSeat,
+  identifyRegistrant,
   OnboardingPageContent,
   RegistrationHeldCleanup,
   requireUnregisteredUser,
   verifyRegistrationSession,
 } = vi.hoisted(() => ({
   findHeldSeat: vi.fn(),
+  identifyRegistrant: vi.fn(),
   OnboardingPageContent: vi.fn(),
   RegistrationHeldCleanup: vi.fn(),
   requireUnregisteredUser: vi.fn(),
   verifyRegistrationSession: vi.fn(),
 }));
 
-vi.mock("@/adapters/server/auth/session", () => ({ verifyRegistrationSession }));
+vi.mock("@/adapters/server/auth/session", () => ({
+  identifyRegistrant,
+  readDrawnPair: async () => "a.b",
+  verifyRegistrationSession,
+}));
+vi.mock("@/adapters/server/auth/viewer", () => ({ readViewer: vi.fn() }));
 vi.mock("@/adapters/server/held-submission/held-submission", () => ({ findHeldSeat }));
 vi.mock("@/features/account/onboarding/ui/held-cleanup/held-cleanup", () => ({
   RegistrationHeldCleanup,
@@ -35,6 +42,7 @@ const SEAT = { person: "person-a", heldKey: "held-submission:person-a:register" 
 
 beforeEach(() => {
   findHeldSeat.mockReset().mockResolvedValue(SEAT);
+  identifyRegistrant.mockReset().mockResolvedValue({ kind: "unidentified" });
   RegistrationHeldCleanup.mockReset().mockReturnValue(null);
   OnboardingPageContent.mockReset().mockImplementation(() => <p>登録の入力</p>);
   verifyRegistrationSession.mockReset().mockResolvedValue(pending);
@@ -56,6 +64,18 @@ describe("OnboardingPage", () => {
     expect(screen.getByRole("button", { name: "ログインを続ける" })).toBeVisible();
     expect(container.querySelector('input[name="attempt"]')).toHaveValue("current-attempt");
     expect(OnboardingPageContent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "ready", name: "ログイン継続の操作" },
+    { status: "unregistered", name: "登録の入力" },
+  ])("$name は区画に入れ、見出しは外に残す", async ({ status }) => {
+    requireUnregisteredUser.mockResolvedValue(status);
+    const container = await renderPage();
+    const region = container.querySelector('[data-slot="personal-content"]');
+
+    expect(region).toHaveTextContent(/ログインを続ける|登録の入力/);
+    expect(region?.querySelector("h1")).toBeNull();
   });
 
   it("登録が済んだ主体には、登録の控えを確かめて消す部品を置く", async () => {

@@ -189,6 +189,8 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
  * **役割の判定は、送信内容を読めたかに関わらず先に行います。** 送信の口は画面を経ずに呼べる
  * ため、読めない送信への応答から先に役割の無い者へ返さないためです。
  *
+ * 記録は layout、入力は page が描くので、描いたときの人が違うことがあります。違えば記録を始めません。
+ *
  * @param pageId - 画面の URL が名指しした受給者。入り直した後に戻る先にだけ使う
  * @param screen - 画面の前提
  * @param source - 発行の確認が送った値。前の発行を確かめるなら、その照合値
@@ -209,6 +211,11 @@ export async function reserveIssueAction(
   if (context === null) return UNREADABLE;
   if (!(source instanceof FormData)) {
     return reserveAgain(COUPON_ISSUE, context, source, screenPath);
+  }
+
+  const author = readViewerField(source);
+  if (author.kind !== "person" || author.reference !== context.person) {
+    return { status: "stopped", stop: "person-changed", view: null };
   }
 
   const parsed = parseIssueForm(source);

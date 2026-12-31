@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
+import { toViewerPair } from "@/model/viewer";
 
 /** 最後に読んだ組。まだ読んでいなければ null。読み込み直すと消える。元の値は cookie が持つ。 */
 let latest: string | null = null;
@@ -29,7 +29,7 @@ function readCookie(name: string): string {
  * @returns 組。どちらの cookie も無いときも、決まった値になる
  */
 export function readViewerPair(): string {
-  const pair = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_TURN_COOKIE_NAME].map(readCookie).join(".");
+  const pair = toViewerPair(readCookie);
   if (latest !== pair) {
     latest = pair;
     for (const listener of listeners) listener();
@@ -39,32 +39,16 @@ export function readViewerPair(): string {
 }
 
 /**
- * 組が替わったことを購読する。最初の購読で cookie の変化を聞き始め、最後の解除で終える。
+ * 組が替わったことを購読する。購読を始めるときに 1 度読む。
  *
  * @param onStoreChange - 組が替わったときに呼ぶ通知
  * @returns 購読解除関数
  */
 function subscribe(onStoreChange: () => void): () => void {
-  const changes = "cookieStore" in window ? window.cookieStore : null;
-  const isFirst = listeners.size === 0;
   listeners.add(onStoreChange);
+  readViewerPair();
 
-  if (isFirst) {
-    changes?.addEventListener("change", readViewerPair);
-    document.addEventListener("visibilitychange", readViewerPair);
-    window.addEventListener("pageshow", readViewerPair);
-    readViewerPair();
-  }
-
-  return () => {
-    listeners.delete(onStoreChange);
-
-    if (listeners.size === 0) {
-      changes?.removeEventListener("change", readViewerPair);
-      document.removeEventListener("visibilitychange", readViewerPair);
-      window.removeEventListener("pageshow", readViewerPair);
-    }
-  };
+  return () => void listeners.delete(onStoreChange);
 }
 
 /**
@@ -91,7 +75,8 @@ function serverSnapshot(): null {
  * @remarks
  * サーバーと最初の描画では、いつも「まだ読んでいない」です。値で要素の幅や並びを変える条件描画には使いません。
  *
- * cookie の変化を知らせないブラウザーでは、画面が見えるようになった時に読み直します。
+ * 印が替わるきっかけは聞きません。{@link readViewerPair} が違う組を読んだときに替わります。全画面では、見ている人の
+ * 見張り（`src/app/viewer-watcher.ts`）が、きっかけのたびに読みます。
  *
  * @returns 最後に読んだ組。まだ読んでいなければ null
  */

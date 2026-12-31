@@ -1,7 +1,4 @@
-import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
-
 import { deliver } from "../http/deliver";
-import { holds } from "../http/precondition";
 
 /** 画面が見せた成立。 */
 export type ShownNotice = {
@@ -29,16 +26,5 @@ export async function reportShown(notice: ShownNotice): Promise<void> {
   }
 }
 
-/**
- * 画面を開いた人が、いまもログインしているかを確かめる。
- *
- * @param person - 画面を開いた人の照合値
- * @returns 同じ人なら true。別の人か、誰でもなければ false
- * @throws 確かめられなかったとき。分類は {@link holds} の契約に従う
- */
-export function isStillSignedIn(person: string): Promise<boolean> {
-  return holds("/api/submissions/who", { [SCREEN_VIEWER_HEADER]: person });
-}
-
 /** 送信の記録が画面の外とやり取りする口。 */
-export const submissionRecordPorts = { reportShown, isStillSignedIn } as const;
+export const submissionRecordPorts = { reportShown } as const;

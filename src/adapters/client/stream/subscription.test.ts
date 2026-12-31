@@ -57,6 +57,7 @@ function harness(
   const sources: { url: string; handlers: StreamSourceHandlers; closed: boolean }[] = [];
   const states: StreamState[] = [];
   const received: ParsedEvent[][] = [];
+  const reached: string[] = [];
 
   let nextTimerId = 1;
   let hidden = options.hidden ?? false;
@@ -72,7 +73,10 @@ function harness(
     viewer: VIEWER,
     cursor: options.cursor === null ? null : toStreamCursor(options.cursor ?? 0),
     schema,
-    onEvents: (events) => received.push([...events]),
+    onEvents: (events, cursor) => {
+      received.push([...events]);
+      reached.push(cursor);
+    },
     onState: (state) => states.push(state),
     onResync: () => {
       resyncs += 1;
@@ -119,6 +123,7 @@ function harness(
     sources,
     states,
     received,
+    reached,
     resyncs: () => resyncs,
     latest: () => sources.at(-1),
     /** 溜まっている待機をすべて進める。待機が無ければ何もしない。 */
@@ -249,6 +254,7 @@ describe("openStream", () => {
     stream.runTimers();
 
     expect(stream.received.at(0)?.map((event) => event.payload.id)).toEqual(["m1", "m2"]);
+    expect(stream.reached).toEqual(["2"]);
   });
 
   it("契約に無い種別の event を上へ流さない", async () => {
@@ -678,6 +684,48 @@ describe("openStream", () => {
     await settle();
 
     expect(stream.requestConnection).toHaveBeenCalledTimes(1);
+  });
+
+  // ----- 位置を渡さずに張り直したとき -----
+  it("1 件も受け取らずに落ちたら、つながり直した後に、正本の取り直しを 1 度だけ求める", async () => {
+    const stream = harness({ cursor: null });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+    expect(stream.resyncs()).toBe(0);
+
+    stream.latest()?.handlers.onError();
+    stream.runTimers();
+    await settle();
+    expect(stream.resyncs()).toBe(0);
+    stream.latest()?.handlers.onOpen();
+    stream.latest()?.handlers.onOpen();
+
+    expect(stream.resyncs()).toBe(1);
+  });
+
+  it("見えるまで待ってからつながったときも、正本の取り直しを求める", async () => {
+    const stream = harness({ cursor: null, hidden: true });
+    await settle();
+    stream.show();
+    await settle();
+    stream.latest()?.handlers.onOpen();
+
+    expect(stream.resyncs()).toBe(1);
+  });
+
+  it("流し終えた位置から張り直したなら、正本の取り直しを求めない", async () => {
+    const stream = harness({ cursor: null });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+    stream.latest()?.handlers.onEvent(envelope(7));
+    stream.runTimers();
+    stream.latest()?.handlers.onError();
+    stream.runTimers();
+    await settle();
+    stream.latest()?.handlers.onOpen();
+
+    expect(stream.latest()?.url).toContain("after=7");
+    expect(stream.resyncs()).toBe(0);
   });
 
   // ----- 閉じた後 -----

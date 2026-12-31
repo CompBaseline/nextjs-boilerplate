@@ -39,7 +39,7 @@ export type HeldConfirmation = Pick<
  * @remarks
  * 確認を開いたままアプリの中で離れた画面に戻ると、前の送信を確かめ終えてから、残った失敗を確認の中に
  * 出します。ページを読み込み直したか、ほかのページから戻ったか、離れた画面をルーターが捨てていたときは、
- * 開きません。
+ * 開きません。確認を開いたまま画面の中身が隠れ、送った内容を捨てたときも、離れたときと同じに扱います。
  *
  * @param options - 預けた送信の様子と、画面に出す結果
  * @returns 確認の開閉と、画面へ戻ってきたか
@@ -73,6 +73,8 @@ export function useHeldConfirmation({
     opensOnFailure: isReturning ? "now" : onRestored,
     keepsFailure: true,
   });
+
+  if (place === "here" && held.isAway && isEmptied && confirmation.isOpen) setPlace("away");
 
   useEffect(() => {
     /** 離れたことを忘れる。 */

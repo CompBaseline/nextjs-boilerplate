@@ -13,6 +13,7 @@ import { FONT_VARIABLES } from "./fonts";
 import { HeldSweep } from "./held-sweep";
 import { SITE_DESCRIPTION, SITE_NAME } from "./site";
 import { Telemetry } from "./telemetry";
+import { ViewerWatch } from "./viewer-watch";
 import "./globals.css";
 
 const site = getSiteConfig();
@@ -62,13 +63,15 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <TelemetryHole />
         </Suspense>
-        <ToastProvider>
-          <LoadingAnnouncerProvider>
-            <div className="flex flex-1 flex-col" data-slot="app-root">
-              {children}
-            </div>
-          </LoadingAnnouncerProvider>
-        </ToastProvider>
+        <ViewerWatch>
+          <ToastProvider>
+            <LoadingAnnouncerProvider>
+              <div className="flex flex-1 flex-col" data-slot="app-root">
+                {children}
+              </div>
+            </LoadingAnnouncerProvider>
+          </ToastProvider>
+        </ViewerWatch>
         <Consent>
           <Analytics />
         </Consent>

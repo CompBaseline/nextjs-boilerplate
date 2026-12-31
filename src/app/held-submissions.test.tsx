@@ -4,9 +4,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useViewerPair } from "@/capabilities/use-viewer-pair";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { succeededActionState } from "@/model/action-state";
 import { createHeldValue } from "@/model/held-submission/held-value";
+import { AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 const { openHeld, sealHeld, sweepHeld, usePathname } = vi.hoisted(() => ({
   openHeld: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock("@/model/held-submission/operations", () => ({
 
 import { HeldSubmissions } from "./held-submissions";
 import { HeldSweep } from "./held-sweep";
+import { ViewerWatch } from "./viewer-watch";
 
 const keyOf = (index: number) => `held-submission:${String(index).padStart(22, "p")}:plain`;
 
@@ -57,6 +60,23 @@ function Screen({ index }: { readonly index: number }) {
   );
 }
 
+/** 前の送信が届いていたと知らせる数を、そのまま出す。 */
+function Earlier({ index }: { readonly index: number }) {
+  const { earlierCompletions } = useHeldSubmission<void>({
+    operation: "plain",
+    seat: { person: String(index).padStart(22, "p"), heldKey: keyOf(index) },
+    conflict: "in-progress",
+    deliver,
+  });
+
+  return <output>{earlierCompletions}</output>;
+}
+
+/** 送信を預ける部品へ渡る組を、そのまま出す。 */
+function Pair() {
+  return <output>{useViewerPair()}</output>;
+}
+
 /** 送信を預ける画面と、root layout が置く掃除の並び。 */
 function Page({ children }: { readonly children: ReactNode }) {
   return (
@@ -80,6 +100,42 @@ afterEach(() => {
 });
 
 describe("HeldSubmissions", () => {
+  it("窓を選んだときに、見張りが読んだ組を受け取る", async () => {
+    render(
+      <ViewerWatch>
+        <Pair />
+      </ViewerWatch>,
+    );
+    const before = screen.getByRole("status").textContent;
+
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`${AUTH_TURN_COOKIE_NAME}=next`);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+
+    expect(before).not.toContain("next");
+    expect(screen.getByRole("status")).toHaveTextContent("next");
+  });
+
+  it("窓を選んだとき、組が替わっていれば、前の送信が届いていた知らせを消す。同じ組なら残す", async () => {
+    putHeld(1000);
+    openHeld.mockResolvedValueOnce({ kind: "settled" });
+    render(
+      <ViewerWatch>
+        <HeldSubmissions>
+          <Earlier index={1000} />
+        </HeldSubmissions>
+      </ViewerWatch>,
+    );
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1"));
+
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(screen.getByRole("status")).toHaveTextContent("1");
+
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`${AUTH_TURN_COOKIE_NAME}=next`);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+
+    expect(screen.getByRole("status")).toHaveTextContent("0");
+  });
+
   // ----- 送信を預けるとき -----
   it("配下の画面の控えを、このタブに置いてから送る", async () => {
     const value = createHeldValue(0, "sealed-new");

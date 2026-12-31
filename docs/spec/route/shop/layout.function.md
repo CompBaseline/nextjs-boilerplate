@@ -44,6 +44,8 @@ swaps out the whole layout shell, and the memory does not remain. It is a conven
 something that may be lost once the user leaves shopping ([0013](../../../adr/0013-layout-shell-mount.md)). If it ever needs to survive the crossing,
 the two are grouped under a parent route group.
 
+**It is also lost when the person's content is removed because the viewer changed** ([`../layout.function.md`](../layout.function.md)).
+
 ## Authentication
 
 **The outer frame is not protected.** Viewing products, adding to the cart and checking the cart require no authentication. A screen that
@@ -60,3 +62,5 @@ created ([`../admin/layout.function.md`](../admin/layout.function.md)).
 
 **This decision reads the session.** The outer frame requires no authentication, but it reads identity to decide whether to show the entry point.
 If it cannot be read, the outer frame is not brought down; the entry point simply is not shown.
+
+When the actor turns out to no longer hold the admin role, only the entry point disappears from an open screen.

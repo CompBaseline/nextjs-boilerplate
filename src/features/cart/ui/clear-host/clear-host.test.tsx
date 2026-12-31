@@ -12,6 +12,7 @@ import { AppShellMenu } from "@/components/shell/app-shell/app-shell-menu";
 import { ViewerBoundary } from "@/components/viewer-boundary";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
+import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const { clearCartAction } = vi.hoisted(() => ({ clearCartAction: vi.fn() }));
 
@@ -177,6 +178,28 @@ describe("CartClearHost", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve)));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("ほかの人が出した求めでは確認を開かず、その人の画面へ戻っても開かない", async () => {
+    const at = (viewer: string, hasHost: boolean) => (
+      <CartClearRequestProvider>
+        <ViewerBoundary viewer={viewer}>
+          <CartClearRequestButton />
+          {hasHost ? <CartClearHost /> : null}
+        </ViewerBoundary>
+      </CartClearRequestProvider>
+    );
+    const { rerender } = render(at(SCREEN_PERSON.reference, false));
+    await userEvent.click(screen.getByRole("button", { name: "カートを空にする" }));
+
+    rerender(at(OTHER_PERSON.reference, true));
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    rerender(at(SCREEN_PERSON.reference, true));
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(await open()).toBeVisible();
   });
 
   it("header の入口も無ければ、閉じると本文へ移す", async () => {

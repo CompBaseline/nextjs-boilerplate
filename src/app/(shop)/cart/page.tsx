@@ -16,6 +16,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** カートの中身と、それを見ている人の区画。 */
+function CartContent() {
+  return (
+    <CartViewer>
+      <CartPageContent />
+    </CartViewer>
+  );
+}
+
 /**
  * カート。
  *
@@ -37,9 +46,7 @@ export default function CartPage() {
         </div>
       </PageHeader>
       <Suspense fallback={<CartSkeleton />}>
-        <CartViewer>
-          <CartPageContent />
-        </CartViewer>
+        <CartContent />
       </Suspense>
     </ContentContainer>
   );

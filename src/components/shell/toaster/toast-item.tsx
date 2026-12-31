@@ -6,6 +6,7 @@ import { Button } from "@/components/design-system/action/button/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { ProgressClient } from "@/components/design-system/status/progress-client/progress-client";
 import { XIcon } from "@/components/icon";
+import { usePersonalVisibility } from "@/components/personal-content";
 
 import {
   TOAST_POSITION,
@@ -41,6 +42,21 @@ function swipeDirection(position: ToastPosition): { horizontal: number; vertical
 
 const NO_DRAG = { x: 0, y: 0 };
 
+/** {@link ToastItem} の props。 */
+export type ToastItemProps = {
+  /** 表示する通知。 */
+  toast: Toast;
+  /** 閉じたときに `id` を渡す callback。自動で閉じた場合も呼ばれる。 */
+  onDismiss: (id: string) => void;
+  /** 通知が積まれている隅。払いのける向きを決める。 */
+  position: ToastPosition;
+  /**
+   * 自動で閉じる計時を止めるか。領域が hover / focus されている間に立つ。
+   * 掴んでいる間、タブが背面にある間、出した側の区画が隠れている間は、この値によらず止まる。
+   */
+  paused: boolean;
+};
+
 /**
  * 残り時間の計測と、払いのけて閉じる操作を持つ通知 1 件。
  *
@@ -50,33 +66,24 @@ const NO_DRAG = { x: 0, y: 0 };
  *
  * @see Storybook `Feedback/Toaster`
  */
-export function ToastItem({
-  toast,
-  onDismiss,
-  position,
-  paused,
-}: {
-  /** 表示する通知。 */
-  toast: Toast;
-  /** 閉じたときに `id` を渡す callback。自動で閉じた場合も呼ばれる。 */
-  onDismiss: (id: string) => void;
-  /** 通知が積まれている隅。払いのける向きを決める。 */
-  position: ToastPosition;
-  /**
-   * 自動で閉じる計時を止めるか。領域が hover / focus されている間に立つ。
-   * 掴んでいる間とタブが背面にある間は、この値によらず止まる。
-   */
-  paused: boolean;
-}) {
+export function ToastItem({ toast, onDismiss, position, paused }: ToastItemProps) {
   const [remaining, setRemaining] = useState(toast.duration ?? 0);
   const [drag, setDrag] = useState(NO_DRAG);
   const remainingRef = useRef(toast.duration ?? 0);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const pausedRef = useRef(paused);
+  const { isShown, readIsShown } = usePersonalVisibility();
+
+  if (!isShown && drag !== NO_DRAG) setDrag(NO_DRAG);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    if (!isShown) startRef.current = null;
+  }, [isShown]);
+
   const dismiss = useCallback(() => onDismiss(toast.id), [onDismiss, toast.id]);
   const runAction = useCallback(() => {
     toast.action?.onClick();
@@ -92,7 +99,8 @@ export function ToastItem({
       const now = Date.now();
       const elapsed = now - measuredAt;
       measuredAt = now;
-      if (document.hidden || pausedRef.current || startRef.current !== null) return;
+      const isHeld = pausedRef.current || startRef.current !== null;
+      if (document.hidden || !readIsShown() || isHeld) return;
       remainingRef.current = Math.max(0, remainingRef.current - elapsed);
       setRemaining(remainingRef.current);
       if (remainingRef.current === 0) {
@@ -101,7 +109,7 @@ export function ToastItem({
       }
     }, TOAST_TICK_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [onDismiss, toast.duration, toast.id]);
+  }, [onDismiss, readIsShown, toast.duration, toast.id]);
 
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

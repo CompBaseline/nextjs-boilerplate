@@ -19,6 +19,7 @@ import {
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
+import { usePersonalVisibility } from "@/components/personal-content";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { useViewerValue } from "@/components/viewer-boundary";
 import {
@@ -77,6 +78,7 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
   const router = useRouter();
   const online = useOnlineStatus();
   const viewer = useViewerValue();
+  const gate = usePersonalVisibility();
 
   const [appended, setAppended] = useState<readonly InquiryMessage[]>(NO_MESSAGES);
   const [sending, addSending] = useOptimistic<readonly InquiryDraft[], InquiryDraft>(
@@ -101,6 +103,7 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
   const { state: streamState, resume } = useStream({
     ticketPath: INQUIRY_STREAM_TICKET_PATH,
     viewer,
+    gate,
     initialCursor: toStreamCursor(history.streamCursor),
     schema: inquiryConversationEventSchema,
     enabled: history.inquiryId !== null,

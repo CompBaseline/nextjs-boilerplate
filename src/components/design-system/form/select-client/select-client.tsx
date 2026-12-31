@@ -5,6 +5,7 @@ import type * as React from "react";
 
 import { cn } from "@/components/cn";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "@/components/icon";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 /** {@link SelectClient} の props。 */
 export type SelectClientProps = React.ComponentProps<typeof SelectPrimitive.Root>;
@@ -132,7 +133,7 @@ function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={usePersonalLayer()}>
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(

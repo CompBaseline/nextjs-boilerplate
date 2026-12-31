@@ -3,10 +3,10 @@ import { useCallback, useState } from "react";
 import { mocked, userEvent, within } from "storybook/test";
 
 import { Button } from "@/components/design-system/action/button/button";
-import { failedActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { EARPHONE_LINE, INSUFFICIENT_LINE } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
+import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures } from "./add-to-cart-failures";
 import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "./form-state";
@@ -90,7 +90,7 @@ function answerLate(state: AddToCartState) {
 
 /** 送った後に条件を変え、その後で失敗が届いた状態。もう一度変えると下げる。 */
 export const LateFailureAfterMoving: Story = {
-  beforeEach: () => answerLate(failedActionState({ formError: "この商品は追加できません。" })),
+  beforeEach: () => answerLate(failedAddition("この商品は追加できません。")),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
@@ -108,11 +108,7 @@ export const LateFailureAfterMoving: Story = {
 export const LateUnknownAfterMoving: Story = {
   beforeEach: () =>
     answerLate(
-      withOpenSubmission(
-        failedActionState({ formError: ADD_TO_CART_OPEN_MESSAGE }),
-        EARPHONE_LINE.productId,
-        "",
-      ),
+      withOpenSubmission(failedAddition(ADD_TO_CART_OPEN_MESSAGE), EARPHONE_LINE.productId),
     ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

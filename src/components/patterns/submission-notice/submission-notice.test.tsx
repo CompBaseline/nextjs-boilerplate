@@ -6,7 +6,7 @@ import { type ComponentProps, useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { knownCompletions } from "@/components/known-completions";
+import { shownCompletions } from "@/components/known-completions";
 import {
   completedView,
   openedWith,
@@ -77,7 +77,7 @@ function open({
       actions={actions}
       opened={openedWith(view)}
       operation="transfer"
-      ports={{ reportShown, isStillSignedIn: () => Promise.resolve(true) }}
+      ports={{ reportShown }}
       readTerms={readTerms}
     >
       {notices.map((props) => (
@@ -91,7 +91,7 @@ function open({
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
-  knownCompletions.clear();
+  shownCompletions.clear();
   reportShown.mockReset().mockResolvedValue();
   answer.mockReset().mockResolvedValue(succeededActionState("成立"));
   vi.stubGlobal("IntersectionObserver", SeenObserver);

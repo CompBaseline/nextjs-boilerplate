@@ -10,6 +10,8 @@
 **No authentication required.** The actor is an httpOnly cookie identifier for a guest and the session when logged in;
 when both exist the logged-in one takes precedence (the contract owns that precedence decision).
 
+**A cart left on screen is removed once the screen learns that it is no longer the viewer's.** This covers a guest's cart after someone signs in and after another guest's cart takes its place. A guest whose first addition creates the cart is still the same guest.
+
 ## Fetching
 
 A single line: `GET /v1/carts/me`.

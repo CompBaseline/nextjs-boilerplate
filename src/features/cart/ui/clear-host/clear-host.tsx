@@ -29,13 +29,15 @@ function PendingCartClearDialog({ clearing }: { readonly clearing: CartClearing 
  * 脇のカートと引き出しから求められた、カートを空にする確認の持ち主。
  *
  * @remarks
+ * ほかの人が出した求めでは開かず、その求めを捨てます。
+ *
  * 確認を開いた操作は、引き出しと一緒に消えることがあります。ここには戻し先を渡さず、閉じた後の
  * focus の行き先は {@link useCartClearing} に任せます。
  *
  * @see Storybook `Features/Cart/ClearHost`
  */
 export function CartClearHost() {
-  const { isRequested, setRequested } = useCartClearRequest();
+  const { pending, settle } = useCartClearRequest();
   const noOpenerRef = useRef<HTMLElement>(null);
   const clearing = useCartClearing(noOpenerRef);
   const { isOpen, open } = clearing;
@@ -46,11 +48,11 @@ export function CartClearHost() {
   }
 
   useEffect(() => {
-    if (!isRequested) return;
+    if (pending === "none") return;
 
-    setRequested(false);
-    open();
-  }, [isRequested, open, setRequested]);
+    settle();
+    if (pending === "own") open();
+  }, [open, pending, settle]);
 
   return isNeeded ? (
     <Suspense fallback={<PendingCartClearDialog clearing={clearing} />}>

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -33,20 +32,20 @@ async function AdminProductStockContent({ params }: { params: Promise<{ id: stri
 /**
  * 在庫を補充する画面。
  */
-export default function AdminProductStockPage({ params }: { params: Promise<{ id: string }> }) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>在庫の補充</PageHeaderTitle>
-          <PageHeaderDescription>
-            増やす量・減らす量を指定します。更新すると一覧へ戻ります。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminProductStockSkeleton />}>
-        <AdminProductStockContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminProductStockPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>在庫の補充</PageHeaderTitle>
+        <PageHeaderDescription>
+          増やす量・減らす量を指定します。更新すると一覧へ戻ります。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminProductStockSkeleton />,
+  content: AdminProductStockContent,
+});
+
+export default AdminProductStockPage;

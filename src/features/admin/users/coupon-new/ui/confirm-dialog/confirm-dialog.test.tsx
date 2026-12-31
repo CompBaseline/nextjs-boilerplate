@@ -7,7 +7,10 @@ import { axe } from "vitest-axe";
 
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
+import { ViewerBoundary } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
+import { VIEWER_FIELD } from "@/model/viewer";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 import { ISSUE_RECIPIENT } from "../../coupon-new.fixture";
 import type { IssueCouponState } from "../../form-state";
@@ -56,7 +59,9 @@ function renderDialog(overrides: Partial<IssueConfirmDialogProps> = {}) {
         operation="issue"
         target={ISSUE_RECIPIENT.id}
       >
-        <IssueConfirmDialog {...props} />
+        <ViewerBoundary viewer={SCREEN_PERSON.reference}>
+          <IssueConfirmDialog {...props} />
+        </ViewerBoundary>
       </IssueRecord>,
     ),
     props,
@@ -105,7 +110,7 @@ describe("IssueConfirmDialog", () => {
     ).toEqual(["5 ドル引き", "2026/12/31 23:59", "50 ドル以上"]);
   });
 
-  it("送ると、発行先・送る項目・冪等キー・確認の合図を載せる", async () => {
+  it("送ると、画面を開いた人・発行先・送る項目・冪等キー・確認の合図を載せる", async () => {
     const { props } = renderDialog();
 
     const dialog = await screen.findByRole("alertdialog");
@@ -117,6 +122,7 @@ describe("IssueConfirmDialog", () => {
     const sent = vi.mocked(props.formAction).mock.calls[0]?.[0];
 
     expect([...(sent?.entries() ?? [])]).toEqual([
+      [VIEWER_FIELD, SCREEN_PERSON.reference],
       ["userId", ISSUE_RECIPIENT.id],
       ["expiresAt", "2026-12-31T14:59:00.000Z"],
       ["usableFrom", ""],

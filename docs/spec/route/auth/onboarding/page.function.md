@@ -70,6 +70,8 @@ easier to fix. The last step accepts no input and exists only for reading back t
 before sending a write. The form makes one idempotency key per submission. An uncertain result keeps the key and locks the steps so
 a retry sends the same values. A rejected field settles the submission and allows a new key. A submission whose outcome is unknown survives leaving the screen: when the same person opens it again in the same tab within 23 hours of the first send, the same content is shown and can be sent again under the same key. After that it is gone, and the next submission is a new one. When the registration turns out to have gone through, the content is not shown again.
 
+**Input is removed from an open form when its login attempt is replaced, ends in a normal session, or is signed out.** Registering alone does not remove it; until the normal session is established, the attempt still belongs to the same person.
+
 **Resolve an ambiguous write by rechecking the subject.** A conflict or an ambiguous failure can coincide with a successful
 registration. If the backend confirms the subject is registered, continue without submitting again. If there is still a conflict
 and the subject remains eligible, or a resend is refused for lack of permission, the user can retry the same submission or

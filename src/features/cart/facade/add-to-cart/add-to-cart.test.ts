@@ -2,22 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { idleActionState } from "@/model/action-state";
 import { hasOpenSubmission } from "@/model/open-submission";
-import { VIEWER_FIELD } from "@/model/viewer";
-import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { type PersonalStamp, VIEWER_FIELD } from "@/model/viewer";
+import { OTHER_PERSON, SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { addToMyCart, revalidatePath } = vi.hoisted(() => ({
+const { addToMyCart, readCartStamp, revalidatePath } = vi.hoisted(() => ({
   addToMyCart: vi.fn(async (): Promise<void> => undefined),
+  readCartStamp: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("@/adapters/server/api/cart", () => ({ addToMyCart }));
+vi.mock("@/adapters/server/api/cart", () => ({ addToMyCart, readCartStamp }));
 
 import { toProductId } from "@/model/product/product";
 import { addToCartAction } from "./add-to-cart";
-import { ADD_TO_CART_OPEN_MESSAGE } from "./form-state";
+import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState, isAdditionOpen } from "./form-state";
+
+const IDLE: AddToCartState = { status: "idle" };
 
 const PRODUCT_ID = toProductId("0195f0c2-0000-7000-8000-000000000001");
 
@@ -35,15 +37,24 @@ function formOf(entries: Readonly<Record<string, string | Blob>>): FormData {
   return formData;
 }
 
+const SENDER: PersonalStamp = {
+  viewer: SCREEN_PERSON.reference,
+  viewedAs: "person",
+  attempt: null,
+  pair: "a.b",
+  renderId: "render-1",
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+  readCartStamp.mockResolvedValue(SENDER);
 });
 
 describe("addToCartAction", () => {
   // ----- 正常系 -----
   it("画面を開いた人として、商品を 1 つ足す", async () => {
     const state = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 
@@ -53,7 +64,7 @@ describe("addToCartAction", () => {
 
   it("成功したとき、外枠まで含めて取り直させる", async () => {
     await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 
@@ -64,7 +75,7 @@ describe("addToCartAction", () => {
   it("画面を開いた人の値が無ければ、読めない値として渡し、断られたら取り直させない", async () => {
     addToMyCart.mockImplementationOnce(attempting(createAppError(ErrorKind.VIEWER_CHANGED)));
 
-    const state = await addToCartAction(idleActionState(), formOf({ productId: PRODUCT_ID }));
+    const state = await addToCartAction(IDLE, formOf({ productId: PRODUCT_ID }));
 
     expect(addToMyCart).toHaveBeenCalledExactlyOnceWith(
       { kind: "unreadable" },
@@ -75,25 +86,102 @@ describe("addToCartAction", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      name: "ログインしていれば",
+      sender: { ...SENDER, viewer: OTHER_PERSON.reference },
+      startsHidden: false,
+    },
+    {
+      name: "ログインしていなければ、確かめ終えるまで見せない物として",
+      sender: { ...SENDER, viewer: "guest", viewedAs: "guest" } as const,
+      startsHidden: true,
+    },
+  ])("失敗に、操作を受けたときの人を付ける。$name返す", async ({ sender, startsHidden }) => {
+    readCartStamp.mockResolvedValue(sender);
+    addToMyCart.mockImplementationOnce(attempting(createAppError(ErrorKind.VIEWER_CHANGED)));
+
+    const state = await addToCartAction(
+      IDLE,
+      formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
+    );
+
+    expect(state).toMatchObject({ status: "error", sentBy: { ...sender, startsHidden } });
+  });
+
+  it("操作した人を、追加する前に読む", async () => {
+    await addToCartAction(
+      IDLE,
+      formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
+    );
+
+    expect(readCartStamp).toHaveBeenCalledBefore(addToMyCart);
+  });
+
+  it.each([
+    { title: "別の人には付けず", viewer: "guest.b", isOpen: false },
+    { title: "同じ人には付け", viewer: "guest.a", isOpen: true },
+  ])(
+    "結果の分からない送信を、操作した人の物として残す。$title、元の人には残す",
+    async ({ viewer, isOpen }) => {
+      addToMyCart
+        .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+        .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)))
+        .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+      const add = (previous: AddToCartState, sender: string) => {
+        readCartStamp.mockResolvedValue({ ...SENDER, viewer: sender, viewedAs: "guest" });
+
+        return addToCartAction(
+          previous,
+          formOf({ [VIEWER_FIELD]: "guest.a", productId: PRODUCT_ID }),
+        );
+      };
+
+      const next = await add(await add(IDLE, "guest.a"), viewer);
+      const again = await add(next, "guest.a");
+
+      expect(isAdditionOpen(next, PRODUCT_ID)).toBe(isOpen);
+      expect(isAdditionOpen(again, PRODUCT_ID)).toBe(true);
+      expect(again).toMatchObject({ formError: ADD_TO_CART_OPEN_MESSAGE });
+    },
+  );
+
+  it("カートを持つ前の結果の分からない送信を、カートを持った後の失敗でも先に確かめさせる", async () => {
+    addToMyCart
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
+    const add = (previous: AddToCartState, viewer: string, renderId: string) => {
+      readCartStamp.mockResolvedValue({ ...SENDER, viewer, viewedAs: "guest", renderId });
+
+      return addToCartAction(previous, formOf({ [VIEWER_FIELD]: viewer, productId: PRODUCT_ID }));
+    };
+    const cartHolder = `guest.${SCREEN_PERSON.reference}`;
+
+    const next = await add(await add(IDLE, "guest", "render-1"), cartHolder, "render-2");
+
+    expect(next).toMatchObject({
+      formError: ADD_TO_CART_OPEN_MESSAGE,
+      sentBy: { viewer: cartHolder, renderId: "render-2" },
+    });
+    expect(isAdditionOpen(next, PRODUCT_ID)).toBe(true);
+  });
+
   it("商品を指す値が無いとき、送らずに文言を返す", async () => {
-    const state = await addToCartAction(idleActionState(), formOf({}));
+    const state = await addToCartAction(IDLE, formOf({}));
 
     expect(addToMyCart).not.toHaveBeenCalled();
     expect(state).toMatchObject({ status: "error", formError: MALFORMED_MESSAGE });
   });
 
   it("商品を指す値が空のとき、送らずに文言を返す", async () => {
-    const state = await addToCartAction(idleActionState(), formOf({ productId: "" }));
+    const state = await addToCartAction(IDLE, formOf({ productId: "" }));
 
     expect(addToMyCart).not.toHaveBeenCalled();
     expect(state).toMatchObject({ status: "error", formError: MALFORMED_MESSAGE });
   });
 
   it("文字列でない値が届いたとき、送らずに文言を返す", async () => {
-    const state = await addToCartAction(
-      idleActionState(),
-      formOf({ productId: new Blob([PRODUCT_ID]) }),
-    );
+    const state = await addToCartAction(IDLE, formOf({ productId: new Blob([PRODUCT_ID]) }));
 
     expect(addToMyCart).not.toHaveBeenCalled();
     expect(state).toMatchObject({ status: "error", formError: MALFORMED_MESSAGE });
@@ -105,7 +193,7 @@ describe("addToCartAction", () => {
     );
 
     const state = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 
@@ -117,7 +205,7 @@ describe("addToCartAction", () => {
     addToMyCart.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 
@@ -133,7 +221,7 @@ describe("addToCartAction", () => {
     );
 
     const state = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 
@@ -149,7 +237,7 @@ describe("addToCartAction", () => {
       );
 
     const open = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
     const state = await addToCartAction(
@@ -167,7 +255,7 @@ describe("addToCartAction", () => {
       .mockImplementationOnce(attempting(undefined, "sent", "completed"));
 
     const open = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
     const state = await addToCartAction(
@@ -185,7 +273,7 @@ describe("addToCartAction", () => {
       .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
 
     const open = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
     const state = await addToCartAction(
@@ -200,7 +288,7 @@ describe("addToCartAction", () => {
     addToMyCart.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
     const state = await addToCartAction(
-      idleActionState(),
+      IDLE,
       formOf({ [VIEWER_FIELD]: SCREEN_PERSON.reference, productId: PRODUCT_ID }),
     );
 

@@ -308,8 +308,8 @@ appears on the screen as one classification in `errors` ([0046](../../docs/adr/0
 [`client/http/`](client/http), and the shape of the bodies a subscription carries
 ([0039](../../docs/adr/0039-pagination-fetch-boundary.md)).
 
-`client/http/held-submission.ts` is the one endpoint kept outside `client/api/`. The root layout's sweep uses it on any screen, and
-it names no resource.
+Two endpoints are kept outside `client/api/`: `client/http/held-submission.ts`, which the root layout's sweep uses, and
+`client/http/viewer-check.ts`, which the root layout's watch over the viewer uses. Both run on any screen and name no resource.
 
 - **Write the validation schema by hand.** What this path receives is not the backend's response but the display shape the BFF built,
   so the contract's generated artifacts have a different shape and do not pass. It is still validated because the principle of not passing an unvalidated response to the UI
@@ -325,9 +325,9 @@ it names no resource.
   arrive even when the user leaves the page right after, so it sets `keepalive` and reads no response body. `postJson()`
   asks a question whose answer the screen needs, such as sealing a submission; it creates no state in the backend, and
   validates the answer as `request()` does.
-- **A yes-or-no question is asked with `holds()`.** It sends the premise in a header and reads only the status: `204` means it holds,
-  `412` means it does not, and any other status counts as a failure to find out. With no body to validate, the validation library stays
-  out of the bundle of a screen that needs nothing else from it.
+- **A question whose answer is only a status has its own function.** `checkViewer()` sends in headers who the screen was opened for and
+  in what capacity, and maps the status to an answer. Any other status, and no response, counts as a failure to find out, and it does
+  not throw. With no body to validate, the validation library stays out of the bundle of a screen that needs nothing else from it.
 - **No timeout, retry or circuit breaking.** `adapters/server` holds those behind the BFF, and holding them here too
   would run two retries with separate accounting on the same request. A screen that must not wait passes its own
   `signal`.

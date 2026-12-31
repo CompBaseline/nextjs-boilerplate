@@ -2,18 +2,20 @@
 
 import { act, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Activity } from "react";
+import { Activity, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { PersonalWatch } from "@/components/personal-content";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
-import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
+import type { PersonalDrawing, PersonalView } from "@/model/viewer";
 
 const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
 
 vi.mock("./add-to-cart", () => ({ addToCartAction }));
 
+import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures, useAddToCartFailures } from "./add-to-cart-failures";
 import type { AddToCartState } from "./form-state";
@@ -21,7 +23,9 @@ import type { AddToCartState } from "./form-state";
 const EARPHONE = { id: "p-1", name: "ワイヤレスイヤホン" };
 const CABLE = { id: "p-2", name: "編組ケーブル" };
 const REASON = "いまは追加できません。";
-const FAILED: AddToCartState = failedActionState({ formError: REASON });
+const SUCCEEDED: AddToCartState = { status: "success", value: undefined };
+const FAILED = failedAddition(REASON);
+const GUEST = { viewer: "guest.guest-reference-000001", viewedAs: "guest" } as const;
 const EARPHONE_FAILED = "ワイヤレスイヤホン をカートに追加できませんでした";
 const CABLE_FAILED = "編組ケーブル をカートに追加できませんでした";
 const IN_ROW_FAILED = "カートに追加できませんでした";
@@ -72,11 +76,48 @@ async function add(product: typeof EARPHONE) {
 /** 商品を入れ、答えを保留する。 */
 async function addAndHold(product: typeof EARPHONE) {
   const { promise, resolve } = Promise.withResolvers<AddToCartState>();
-  onTestFinished(() => resolve(succeededActionState(undefined)));
+  onTestFinished(() => resolve(SUCCEEDED));
   addToCartAction.mockReturnValueOnce(promise);
   await add(product);
 
   return (state: AddToCartState) => act(async () => resolve(state));
+}
+
+/** 囲んだ物の届き先を見る画面。`discard` は、囲んだ物を違う人の物として捨てる。区画を渡せば、それだけを捨てる。 */
+function renderWatched(content: ReactNode) {
+  const arrive = vi.fn<(id: string, drawing: PersonalDrawing, element: Element) => void>();
+  const watcher = {
+    arrive,
+    leave: vi.fn(),
+    isShown: () => true,
+    reveal: () => true,
+    isConfirmed: () => true,
+    hear: vi.fn(),
+  };
+  const draw = (next: ReactNode, view: PersonalView, only?: string) => (
+    <PersonalWatch
+      views={{
+        views: new Map(
+          arrive.mock.calls.map(([id]) => [
+            id,
+            only === undefined || only === id ? view : { kind: "shown" },
+          ]),
+        ),
+        reasons: new Set(),
+      }}
+      watcher={watcher}
+    >
+      {next}
+    </PersonalWatch>
+  );
+  const { rerender } = render(draw(content, { kind: "shown" }));
+
+  return {
+    arrive,
+    show: (next: ReactNode) => rerender(draw(next, { kind: "shown" })),
+    discard: (next: ReactNode, id?: string) =>
+      rerender(draw(next, { kind: "discarded", reason: "changed" }, id)),
+  };
 }
 
 beforeEach(() => {
@@ -179,7 +220,7 @@ describe("AddToCartFailures", () => {
 
     const answer = await addAndHold(EARPHONE);
     rerender(<List place="b" />);
-    await answer(failedActionState({}));
+    await answer(failedAddition(null));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -189,9 +230,79 @@ describe("AddToCartFailures", () => {
 
     const answer = await addAndHold(EARPHONE);
     rerender(<List place="b" />);
-    await answer(succeededActionState(undefined));
+    await answer(SUCCEEDED);
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ----- 見ている人が替わったとき -----
+  it("一覧の上の失敗だけを操作した人の物として囲み、違う人になったら一覧を残して捨てる", async () => {
+    const { arrive, show, discard } = renderWatched(<List place="a" />);
+
+    const answer = await addAndHold(EARPHONE);
+    show(<List place="b" />);
+    expect(arrive).not.toHaveBeenCalled();
+    await answer(FAILED);
+
+    expect(arrive).toHaveBeenCalledOnce();
+    expect(arrive.mock.calls[0]?.[2]).toHaveTextContent(EARPHONE_FAILED);
+    expect(arrive.mock.calls[0]?.[2]).not.toContainElement(screen.getByRole("list"));
+
+    discard(<List place="b" />);
+    show(<List place="b" />);
+
+    expect(screen.queryByText(EARPHONE_FAILED)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="personal-content"]')).toBeNull();
+    expect(rowOf(EARPHONE).getByRole("button", { name: "カートに追加" })).toBeEnabled();
+  });
+
+  it("失敗を、結果に付いた操作した人の物として囲む", async () => {
+    const { arrive, show } = renderWatched(<List place="a" />);
+
+    const answer = await addAndHold(EARPHONE);
+    show(<List place="b" />);
+    await answer(failedAddition(REASON, { ...GUEST, startsHidden: true }));
+
+    expect(arrive).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      {
+        question: { ...GUEST, attempt: null },
+        pair: "x",
+        renderId: "render-1",
+        origin: null,
+        startsHidden: true,
+      },
+      expect.any(HTMLElement),
+    );
+  });
+
+  it("並んだ失敗のうち、違う人の物だけを捨てる", async () => {
+    const { arrive, show, discard } = renderWatched(<List place="a" />);
+
+    const answerEarphone = await addAndHold(EARPHONE);
+    const answerCable = await addAndHold(CABLE);
+    show(<List place="b" />);
+    await answerEarphone(FAILED);
+    await answerCable(failedAddition(REASON, { ...GUEST, renderId: "render-2" }));
+
+    discard(<List place="b" />, arrive.mock.calls[0]?.[0]);
+
+    expect(screen.queryByText(EARPHONE_FAILED)).not.toBeInTheDocument();
+    expect(screen.getByText(CABLE_FAILED)).toBeVisible();
+  });
+
+  it("同じ商品の失敗が一覧の上で続けて届いたら、区画を作り直して知らせる", async () => {
+    const { arrive, show } = renderWatched(<List place="a" />);
+
+    const answerFirst = await addAndHold(EARPHONE);
+    show(<List place="b" />);
+    const answerSecond = await addAndHold(EARPHONE);
+    show(<List place="c" />);
+    await answerFirst(FAILED);
+    await answerSecond(failedAddition("次の理由", { renderId: "render-2" }));
+
+    expect(new Set(arrive.mock.calls.map(([id]) => id)).size).toBe(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("次の理由");
   });
 
   // ----- 商品ごとの扱い -----
@@ -220,7 +331,7 @@ describe("AddToCartFailures", () => {
     await answerEarphone(FAILED);
     const answerCable = await addAndHold(CABLE);
     rerender(<List isHidden place="b" />);
-    await answerCable({ ...FAILED });
+    await answerCable(failedAddition(REASON, { renderId: "render-2" }));
     rerender(<List place="b" />);
 
     expect(screen.getByText(EARPHONE_FAILED)).toBeVisible();
@@ -236,7 +347,7 @@ describe("AddToCartFailures", () => {
     rerender(<List place="b" />);
     await answerEarphone(FAILED);
     await answerCable(FAILED);
-    addToCartAction.mockResolvedValueOnce(succeededActionState(undefined));
+    addToCartAction.mockResolvedValueOnce(SUCCEEDED);
     await add(EARPHONE);
 
     expect(screen.queryByText(EARPHONE_FAILED)).not.toBeInTheDocument();
@@ -249,7 +360,9 @@ describe("AddToCartFailures", () => {
     const answer = await addAndHold(EARPHONE);
     rerender(<List place="b" />);
     await answer(FAILED);
-    addToCartAction.mockResolvedValueOnce(failedActionState({ formError: "売り切れました。" }));
+    addToCartAction.mockResolvedValueOnce(
+      failedAddition("売り切れました。", { renderId: "render-2" }),
+    );
     await add(EARPHONE);
 
     expect(rowOf(EARPHONE).getByText("売り切れました。")).toBeVisible();

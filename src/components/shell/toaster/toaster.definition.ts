@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import type { PersonalEnclosure } from "@/components/personal-content";
+
 const DEFAULT_TOAST_VARIANT = "default";
 const WARNING_TOAST_VARIANT = "warning";
 const DESTRUCTIVE_TOAST_VARIANT = "destructive";
@@ -128,7 +130,9 @@ export type Toast = {
   duration?: number;
   /** 通知から直接実行できる操作。 */
   action?: ToastAction;
+  /** 通知を、出した側の人ごとの区画で囲む関数。 */
+  enclose?: PersonalEnclosure;
 };
 
-/** 表示中の通知へ後から当てられる差分。`id` は変えられない。 */
-export type ToastPatch = Partial<Omit<Toast, "id">>;
+/** 表示中の通知へ後から当てられる差分。 */
+export type ToastPatch = Partial<Omit<Toast, "id" | "enclose">>;

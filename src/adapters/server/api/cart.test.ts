@@ -35,7 +35,11 @@ vi.mock("../auth/session", async () => {
 
   const session = signedInAs(getAccessToken);
 
-  return { ...session, identifyPerson: () => identifyPerson(session.identifyPerson) };
+  return {
+    ...session,
+    identifyPerson: () => identifyPerson(session.identifyPerson),
+    readDrawnPair: async () => "a.b",
+  };
 });
 vi.mock("./cart-session", () => ({
   guestReference,
@@ -53,6 +57,7 @@ import {
   getMyCart,
   getSignedInCart,
   mergeGuestCart,
+  readCartStamp,
   readCartViewer,
   removeMyCartItem,
   setMyCartItem,
@@ -619,6 +624,30 @@ describe("readCartViewer", () => {
     guestReference.mockResolvedValue(guest.reference);
 
     await expect(readCartViewer()).resolves.toEqual(guest);
+  });
+});
+
+describe("readCartStamp", () => {
+  it.each([
+    {
+      name: "ログインしている人",
+      token: "access-token",
+      stamp: { viewer: SCREEN_PERSON.reference, viewedAs: "person" },
+    },
+    {
+      name: "ログインしていない人",
+      token: null,
+      stamp: { viewer: `guest.${CART_GUEST.reference}`, viewedAs: "guest" },
+    },
+  ])("$name の値と組を読み、読むたびに違う値を付ける", async ({ token, stamp }) => {
+    getAccessToken.mockResolvedValue(token);
+    guestReference.mockResolvedValue(CART_GUEST.reference);
+
+    const first = await readCartStamp();
+    const second = await readCartStamp();
+
+    expect(first).toEqual({ ...stamp, attempt: null, pair: "a.b", renderId: expect.any(String) });
+    expect(second.renderId).not.toBe(first.renderId);
   });
 });
 

@@ -1,7 +1,5 @@
 "use client";
 
-import { useCallback } from "react";
-
 import { Button } from "@/components/design-system/action/button/button";
 import {
   BUTTON_SIZE,
@@ -18,8 +16,7 @@ import { CART_FOCUS_TARGET } from "../../focus-target";
  * 押すと、外枠に確認を開くよう求めます。確認も送信も持ちません。
  */
 export function CartClearRequestButton() {
-  const { setRequested } = useCartClearRequest();
-  const request = useCallback(() => setRequested(true), [setRequested]);
+  const { request } = useCartClearRequest();
 
   return (
     <Button
