@@ -59,7 +59,7 @@ If neither is passed, the condition is display-only.
 
 `FilterBarActiveFilters` keeps its element even with no conditions. If the whole list disappeared when the last condition was removed, what happened would not be conveyed.
 
-The count is conveyed with `aria-live="polite"`. If the result of changing conditions appeared only in the look of the list, a user not looking at the screen would not know how many results there are.
+The count is conveyed with `role="status"`. If the result of changing conditions appeared only in the look of the list, a user not looking at the screen would not know how many results there are.
 
 The name of a removal control includes the condition name and value. "×" alone cannot tell which one is removed from the list of controls when several are lined up.
 

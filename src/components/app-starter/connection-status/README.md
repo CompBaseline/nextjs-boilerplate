@@ -36,7 +36,7 @@ In the SSR-first selection it falls under `◎`. It is a display-only Server Com
 
 **It owns no communication.** It owns neither connecting, reconnecting nor deciding the state; it only shows the copy for the state it is given. The caller decides which state to pass and when. **It does not know the means of communication either** — whether a subscription or periodic fetching, whether receiving is continuing can be expressed with the same words.
 
-The semantics of `status` reach assistive technology as `role="status"`. `aria-live` is `polite`, so that only changes are conveyed without interrupting.
+The semantics of `status` reach assistive technology as `role="status"`, which conveys only changes, without interrupting.
 
 **It is a component meant to stay displayed.** It can also be shown only while disconnected, but in that case the screen must separately show whether "not shown" means "connected" or "not receiving in the first place".
 
@@ -48,4 +48,4 @@ It has no vendor dependency. The surface composes `Badge`.
 
 Storybook checks how each of the 7 states looks. The combination of surface color and copy can be judged only by actual rendering, so it is within Storybook's scope.
 
-Tests check the copy for each state, the semantics of `role="status"` and `aria-live="polite"`, that the state is exposed as a data attribute, that every state has copy, that nothing is distinguished by color alone, that attributes from the caller are passed through as is, and automated a11y checks.
+Tests check the copy for each state, the semantics of `role="status"`, that the state is exposed as a data attribute, that every state has copy, that nothing is distinguished by color alone, that attributes from the caller are passed through as is, and automated a11y checks.

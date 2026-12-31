@@ -202,6 +202,8 @@ They happen when the HTML the server rendered and the result the browser rendere
 element that is hydrated first**. This repository takes the latter, wrapping the screen body in one element rendered by the root layout
 (`app-root` in `src/app/layout.tsx`).
 
+**An `aria-live` inside the screen body defeats this.** The library that hides the background behind a modal does not hide an element that has `aria-live`, so it cannot mark the wrapping element that contains one. It marks the elements around the `aria-live` element instead, and those may not be hydrated yet. Use `role="status"` or `role="alert"`, which announce changes without that attribute. Some third-party parts add `aria-live` themselves, so placing one directly in the screen body has the same effect.
+
 **How to check**: look at the browser console. If a mismatch happened, there is a warning. If there is none, it did not happen.
 
 ### Server Components are not "fast"
