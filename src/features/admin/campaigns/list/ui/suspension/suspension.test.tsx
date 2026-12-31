@@ -107,6 +107,12 @@ const suspend = ({ code }: { code: string }) =>
 
 const titles = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
 
+/** 出ている知らせが名指しするコードを、並び順のまま 1 つの文字列にする。 */
+const shownCodes = () =>
+  titles()
+    .map((title) => title?.match(/SPRING2026|SUMMER2026/)?.[0])
+    .join(" ");
+
 describe("CampaignSuspension", () => {
   it("送る前は、一覧だけを出す", () => {
     render(pageOf("1", answering()));
@@ -247,17 +253,14 @@ describe("CampaignSuspension", () => {
     await suspend(SPRING);
     await screen.findByText(/^SPRING2026 の停止の結果/);
     await suspend(SUMMER);
-    rerender(suspendingPageOf("1", suspendAction, waiting.promise));
+    await act(async () => rerender(suspendingPageOf("1", suspendAction, waiting.promise)));
     expect(screen.getByText("読み込み中")).toBeInTheDocument();
     await act(async () => resolve(unavailable()));
-    rerender(suspendingPageOf("2", suspendAction));
+    await act(async () => rerender(suspendingPageOf("2", suspendAction)));
 
-    expect(titles()).toEqual([
-      expect.stringContaining("SUMMER2026"),
-      expect.stringContaining("SPRING2026"),
-    ]);
+    expect(shownCodes()).toBe("SUMMER2026 SPRING2026");
 
-    rerender(suspendingPageOf("3", suspendAction));
+    await act(async () => rerender(suspendingPageOf("3", suspendAction)));
 
     expect(titles()).toEqual([]);
   });
