@@ -430,6 +430,21 @@ describe("ViewerWatcher", () => {
     expect(views.at(-1)?.size).toBe(0);
   });
 
+  it("要素が文書から外れていても、画面から外れた知らせが届くまでは、区画を忘れない", async () => {
+    const { watcher, place } = watch();
+    const element = await place("r");
+    element.remove();
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+
+    cookies.pair = "y";
+    expect(watcher.isShown("r")).toBe(false);
+
+    watcher.leave("r");
+    await settle();
+    expect(watcher.isShown("r")).toBe(true);
+  });
+
   it.each([
     { title: "画面に出ていた", isBehind: false },
     { title: "裏に残っていた", isBehind: true },
