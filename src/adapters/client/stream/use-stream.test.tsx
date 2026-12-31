@@ -1058,6 +1058,8 @@ describe("useStream", () => {
     connect();
     press();
     redraw({ isRetaking: true });
+    turnTab("hidden");
+    redraw({ isShown: false, isRetaking: true });
     reopen();
     expect(isRefused()).toBe(true);
 
@@ -1065,6 +1067,20 @@ describe("useStream", () => {
 
     expect(isRefused()).toBe(true);
     expect(onResync).toHaveBeenCalledOnce();
+  });
+
+  it("押した取り直しが閉じるのと同時に終わったら、伝えるのをやめ、また開いてつながったときに取り直す", () => {
+    const { connect, isRefused, onResync, open, press, redraw, reopen } = renderRefused();
+    connect();
+    press();
+    redraw({ isRetaking: true });
+    reopen();
+    expect(isRefused()).toBe(false);
+
+    open();
+
+    expect(isRefused()).toBe(false);
+    expect(onResync).toHaveBeenCalledTimes(2);
   });
 
   it("取り直している間に重ねて求めても、終わったら伝えるのをやめる", () => {
