@@ -390,15 +390,17 @@ function headHasImages(): boolean {
  * コミットが置き場に残っているかを答える。手元に無ければ取り寄せる。
  *
  * @remarks
- * コミットを名指しした取り寄せはサーバーが断ることがあるので、そのときは全部のブランチから探す。
- * 置き場につながらなければ、案内を出して終わる。
+ * コミットを名指しした取り寄せはサーバーが断ることがあるので、そのときは全部のブランチの先端から探す。
+ * 一式はどれも 1 コミットで積むので、使っている一式はブランチの先端にある。
+ *
+ * 置き場につながらなければ、確かめられなかったことを終了コード 2 で伝えて終わる。
  *
  * @param commit - 置き場のコミット
  * @returns 残っていれば true。掃除で消えていれば false
  */
 function isInStore(commit: string): boolean {
   if (treeOf(commit) !== null || canFetch(commit)) return true;
-  if (!canFetch("+refs/heads/*:refs/remotes/origin/*")) fail(UNREACHABLE_MESSAGE);
+  if (!canFetch("+refs/heads/*:refs/remotes/origin/*")) fail(UNREACHABLE_MESSAGE, 2);
 
   return treeOf(commit) !== null;
 }
@@ -762,13 +764,14 @@ function store(args: readonly string[]): string {
 }
 
 /**
- * 理由を出して終了コード 1 で終わる。戻らない。
+ * 理由を出して終わる。戻らない。
  *
  * @param message - 人へ見せる理由
+ * @param exitCode - 終了コード。検査そのものが成り立たなかったときは 2
  */
-function fail(message: string): never {
+function fail(message: string, exitCode = 1): never {
   console.error(`❌ ${message}`);
-  process.exit(1);
+  process.exit(exitCode);
 }
 
 try {

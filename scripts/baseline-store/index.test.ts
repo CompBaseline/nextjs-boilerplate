@@ -309,7 +309,7 @@ describe("baseline-store check の入口", { timeout: 30_000 }, () => {
     pointAt("1".repeat(40));
 
     expect(run(["check"], { failAt: "fetch" })).toEqual({
-      status: 1,
+      status: 2,
       stderr: expect.stringContaining("確かめられませんでした"),
     });
   });
@@ -325,8 +325,8 @@ describe("baseline-store check の入口", { timeout: 30_000 }, () => {
 });
 
 describe("撮り直しの make", { timeout: 30_000 }, () => {
-  /** 確認に少し時間が掛かって失敗する `pnpm` を先に置き、並べて走る make を起動する。 */
-  function make(...goals: readonly string[]) {
+  /** 確認に少し時間が掛かる `pnpm` を先に置き、並べて走る make を起動する。`checkStatus` は確認の終了コード。 */
+  function make(checkStatus: number, ...goals: readonly string[]) {
     const calls = join(room, "calls");
     cpSync(join(ROOT, "Makefile"), join(app, "Makefile"));
     cpSync(join(ROOT, ".makefiles"), join(app, ".makefiles"), { recursive: true });
@@ -336,7 +336,7 @@ describe("撮り直しの make", { timeout: 30_000 }, () => {
         join(room, "bin", name),
         `#!/bin/sh
 echo "${name} $*" >> "${calls}"
-case "$*" in *"baseline-store check"*) sleep 1; exit 1 ;; esac
+case "$*" in *"baseline-store check"*) sleep 1; exit ${checkStatus} ;; esac
 `,
         { mode: 0o755 },
       );
@@ -355,11 +355,21 @@ case "$*" in *"baseline-store check"*) sleep 1; exit 1 ;; esac
     return { status, calls: readFileSync(calls, "utf8").trim().split("\n") };
   }
 
+  // ----- 正常系 -----
+  it("確認が通れば、一緒に指定した検査と Storybook の build を共有する", () => {
+    const { calls } = make(0, "vrt-update", "a11y");
+
+    expect(calls).toEqual([
+      expect.stringContaining("baseline-store check"),
+      "pnpm build-storybook",
+    ]);
+  });
+
   // ----- 異常系 -----
   it.each([[["vrt-update"]], [["vrt-update", "a11y"]], [["e2e-update"]]])(
     "%s は、手元の基準画像の確認が失敗すれば、build も撮影も始めない",
     (goals) => {
-      const { status, calls } = make(...goals);
+      const { status, calls } = make(1, ...goals);
 
       expect(status).not.toBe(0);
       expect(calls).toEqual([expect.stringContaining("baseline-store check")]);
