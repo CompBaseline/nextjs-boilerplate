@@ -15,6 +15,14 @@ export type AdminShellNavProps = {
   label: string;
   /** 外側の余白や高さを決める class 名。 */
   className?: string;
+  /**
+   * 履歴を積まずに移るか。
+   *
+   * @remarks
+   * overlay の中の一覧だけが立てます。開いたときに積んだ履歴 1 件を移り先で上書きし、履歴を
+   * 増やさないためです。脇に常設する一覧には積むものがありません。
+   */
+  replace?: boolean;
 };
 
 /**
@@ -33,7 +41,7 @@ export type AdminShellNavProps = {
  *
  * @see Storybook `Layout/AdminShell`
  */
-export function AdminShellNav({ groups, label, className }: AdminShellNavProps) {
+export function AdminShellNav({ groups, label, className, replace }: AdminShellNavProps) {
   const pathname = usePathname();
 
   return (
@@ -60,6 +68,7 @@ export function AdminShellNav({ groups, label, className }: AdminShellNavProps) 
                       "block rounded-md px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
                       current && "bg-accent font-emphasis text-accent-foreground",
                     )}
+                    replace={replace}
                   >
                     {item.label}
                   </ScreenLink>
