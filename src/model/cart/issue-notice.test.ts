@@ -100,6 +100,15 @@ describe("hasBlockingIssue", () => {
     expect(hasBlockingIssue(INSUFFICIENT_LINE)).toBe(true);
   });
 
+  it("買える事情の後ろに買えない事情が付いていれば、買えない事情を持つ", () => {
+    const line = {
+      ...INSUFFICIENT_LINE,
+      issues: ["priceIncreased", "insufficientStock"],
+    } satisfies CartLine;
+
+    expect(hasBlockingIssue(line)).toBe(true);
+  });
+
   it("引けなくなった商品の明細は買えない事情を持つ", () => {
     expect(hasBlockingIssue(NOT_FOUND_LINE)).toBe(true);
   });

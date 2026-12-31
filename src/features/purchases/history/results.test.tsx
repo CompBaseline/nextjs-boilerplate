@@ -73,17 +73,19 @@ describe("PurchaseHistoryResults", () => {
     );
   });
 
-  it("取り直した先頭ページの中身が変わったら、前の並びを捨てて置き換える", async () => {
+  it("取り直した先頭ページは、件数が同じでも中身が変わっていれば置き換える", async () => {
     const [first, ...rest] = HISTORY_ENTRIES;
+    const added = { ...HISTORY_ENTRIES[0], code: "0195f0c2-0000-7000-9000-000000000099" };
     const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
 
-    getMyPurchases.mockResolvedValue({ items: rest, nextCursor: null });
+    getMyPurchases.mockResolvedValue({ items: [added, ...rest], nextCursor: null });
     rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
 
-    expect(screen.getAllByRole("listitem")).toHaveLength(rest.length);
-    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).not.toContain(
-      `/purchases/${first?.code}`,
-    );
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+    expect(hrefs).toHaveLength(HISTORY_ENTRIES.length);
+    expect(hrefs).toContain(`/purchases/${added.code}`);
+    expect(hrefs).not.toContain(`/purchases/${first?.code}`);
   });
 
   it("全期間に購入が 1 件も無ければ、空であることを表示する", async () => {

@@ -32,6 +32,15 @@ describe("canCheckout", () => {
     expect(canCheckout(cart)).toBe(true);
   });
 
+  it("買える明細が後ろにあっても進める", () => {
+    const cart = {
+      lines: [...CART_WITHOUT_PURCHASABLE.lines, PRICE_INCREASED_LINE],
+      subtotalAmount: 0,
+    } satisfies Cart;
+
+    expect(canCheckout(cart)).toBe(true);
+  });
+
   // ----- 異常系 -----
   it("買える明細が 1 件も無いとき進めない", () => {
     expect(canCheckout(CART_WITHOUT_PURCHASABLE)).toBe(false);

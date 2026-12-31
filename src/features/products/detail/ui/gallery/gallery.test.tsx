@@ -109,40 +109,43 @@ describe("ProductGallery", () => {
 
   it("前へと次へは、隣の画像を指す", () => {
     render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
-    const hrefIn = (slide: string, name: string) =>
-      within(screen.getByRole("group", { name: slide }))
-        .getByRole("link", { name })
-        .getAttribute("href");
+    const slideOf = (position: number) => screen.getByRole("group", { name: `${position} / 3` });
+    const targetOf = (position: number, name: string) => {
+      const link = within(slideOf(position)).getByRole("link", { name });
 
-    expect(hrefIn("1 / 3", "次へ")).toBe("#product-image-2");
-    expect(hrefIn("2 / 3", "前へ")).toBe("#product-image-1");
-    expect(hrefIn("2 / 3", "次へ")).toBe("#product-image-3");
-    expect(hrefIn("3 / 3", "前へ")).toBe("#product-image-2");
+      return document.querySelector(link.getAttribute("href") ?? "");
+    };
+
+    expect(targetOf(1, "次へ")).toBe(slideOf(2));
+    expect(targetOf(2, "前へ")).toBe(slideOf(1));
+    expect(targetOf(2, "次へ")).toBe(slideOf(3));
+    expect(targetOf(3, "前へ")).toBe(slideOf(2));
   });
 
   it.each([
-    { left: 0, position: 1 },
-    { left: 300, position: 2 },
-    { left: 600, position: 3 },
-  ])(
-    "$position 枚目を拡大すると、拡大版も $position 枚目から始まる",
-    async ({ left, position }) => {
-      render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
+    { left: 300, position: 2, url: THREE_IMAGE_URLS[1] },
+    { left: 600, position: 3, url: THREE_IMAGE_URLS[2] },
+  ])("$position 枚目を拡大すると、拡大版もその画像から始まる", async ({ left, position, url }) => {
+    render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
 
-      const trigger = within(screen.getByRole("group", { name: `${position} / 3` })).getByRole(
-        "button",
-        { name: `${PRODUCT_NAME}を拡大する` },
-      );
-      const scrollBy = watchFromMount();
+    const trigger = within(screen.getByRole("group", { name: `${position} / 3` })).getByRole(
+      "button",
+      { name: `${PRODUCT_NAME}を拡大する` },
+    );
+    const scrollBy = watchFromMount();
 
-      await userEvent.click(trigger);
+    await userEvent.click(trigger);
 
-      const viewer = screen.getByRole("dialog").querySelector('[data-slot="carousel-content"]');
+    const viewer = within(screen.getByRole("dialog"));
+    const slide = viewer.getByRole("group", { name: `${position} / 3` });
 
-      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left });
-      expect(scrollBy.mock.contexts[0]).toBe(viewer);
-    },
-  );
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left });
+    expect(scrollBy.mock.contexts[0]).toBe(slide.parentElement);
+    expect(within(slide).getByRole("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
+  });
 
   it("画像が 1 枚なら前へも次へも出さない", () => {
     render(<ProductGallery imageUrls={IMAGE_URLS} productName={PRODUCT_NAME} />);

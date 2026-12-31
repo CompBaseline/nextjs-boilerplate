@@ -19,12 +19,13 @@ describe("toStatusEmphasis", () => {
     expect(toStatusEmphasis(PURCHASE_STATUS.CANCELED)).toBe(BADGE_VARIANT.DESTRUCTIVE);
   });
 
-  it.each(["UNPROCESSED", "ACCEPTED", "CONFIRMING", "PROCESSING", "PAID", "SHIPPED"] as const)(
-    "進行中の %s は secondary で示す",
-    (status) => {
-      expect(toStatusEmphasis(PURCHASE_STATUS[status])).toBe(BADGE_VARIANT.SECONDARY);
-    },
-  );
+  it.each(
+    Object.entries(PURCHASE_STATUS).filter(
+      ([name]) => !["COMPLETED", "DELIVERED", "CANCELED"].includes(name),
+    ),
+  )("終端でも取り消しでもない %s は、進行中として secondary で示す", (_name, statusCode) => {
+    expect(toStatusEmphasis(statusCode)).toBe(BADGE_VARIANT.SECONDARY);
+  });
 
   // ----- 異常系 -----
   it("マスタに増えた業務キーは、どの区分にも寄せず装飾を持たない姿にする", () => {
