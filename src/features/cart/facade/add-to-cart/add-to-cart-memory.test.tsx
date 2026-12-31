@@ -1,0 +1,342 @@
+// @vitest-environment jsdom
+
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  carryOpenSubmissions,
+  hasOpenSubmission,
+  MAX_OPEN_SUBMISSIONS,
+  type SubmissionConclusion,
+} from "@/model/open-submission";
+import { SCREEN_PERSON } from "@/model/viewer.fixture";
+import { useCartStore } from "@/stores/cart-store";
+
+import { failedAddition } from "./add-to-cart.fixture";
+import {
+  type Addition,
+  type AddToCartAnswer,
+  AddToCartMemoryProvider,
+  useAddToCartMemory,
+  useOpenCartFailures,
+} from "./add-to-cart-memory";
+import { type AddToCartState, isAdditionOpen } from "./form-state";
+
+const EARPHONE = { productId: "p-1", productName: "ワイヤレスイヤホン" };
+const CABLE = { productId: "p-2", productName: "編組ケーブル" };
+const OTHER_PERSON = "person.other-reference-000001";
+const IDLE: AddToCartState = { status: "idle" };
+const SUCCEEDED: AddToCartState = { status: "success", value: undefined };
+
+/** 送信先が、その追加に返す結果を作る。 */
+function resultOf(
+  { previous }: Addition,
+  conclusion: SubmissionConclusion,
+  { productId } = EARPHONE,
+  viewer: string = SCREEN_PERSON.reference,
+): AddToCartState {
+  return carryOpenSubmissions(
+    previous,
+    conclusion === "completed" ? SUCCEEDED : failedAddition(conclusion, { viewer }),
+    [viewer],
+    [{ target: productId, conclusion }],
+  );
+}
+
+/** 届いた結果に、どの商品のものかを添える。 */
+function answerOf(result: AddToCartState, product = EARPHONE): AddToCartAnswer {
+  return { ...product, result, isOutcomeOpen: isAdditionOpen(result, product.productId) };
+}
+
+/** 器に包み、追加を始める関数と、結果を届ける関数を返す。 */
+function renderMemory() {
+  const { result } = renderHook(
+    () => ({ memory: useAddToCartMemory(), failures: useOpenCartFailures() }),
+    { wrapper: AddToCartMemoryProvider },
+  );
+  const start = () => {
+    const addition = result.current.memory?.start(IDLE);
+    if (addition === undefined) throw new Error("器に包まれていない");
+
+    return addition;
+  };
+
+  return {
+    result,
+    start,
+    answer: (addition: Addition, state: AddToCartState, product = EARPHONE) =>
+      act(async () => addition.report(answerOf(state, product))),
+    shown: () =>
+      result.current.failures.map(({ productId, result: { status } }) => [productId, status]),
+    isRemembered: ({ productId } = EARPHONE, viewer: string = SCREEN_PERSON.reference) =>
+      hasOpenSubmission(start().previous, viewer, productId),
+  };
+}
+
+beforeEach(() => {
+  useCartStore.setState({ isOpen: true });
+});
+
+describe("AddToCartMemoryProvider", () => {
+  // ----- 押した順 -----
+  it.each(["completed", "refused"] as const)(
+    "後に押した方の失敗を、先に押した方の結果（%s）で置き換えない",
+    async (conclusion) => {
+      const { result, start, answer } = renderMemory();
+      const first = start();
+      const second = start();
+      const failure = resultOf(second, "refused");
+
+      expect(await answer(second, failure)).toBe(true);
+      expect(await answer(first, resultOf(first, conclusion))).toBe(false);
+
+      expect(result.current.failures.map((shown) => shown.result)).toEqual([failure]);
+    },
+  );
+
+  it("後に押した方が追加できていれば、先に押した方の失敗を出さない", async () => {
+    const { start, answer, shown } = renderMemory();
+    const first = start();
+    const second = start();
+
+    await answer(second, resultOf(second, "completed"));
+
+    expect(await answer(first, resultOf(first, "refused"))).toBe(false);
+    expect(shown()).toEqual([]);
+  });
+
+  it("押した順に届いた結果は、どれも知らせに使う", async () => {
+    const { start, answer } = renderMemory();
+    const first = start();
+    const second = start();
+
+    expect(await answer(first, resultOf(first, "refused"))).toBe(true);
+    expect(await answer(second, resultOf(second, "refused"))).toBe(true);
+  });
+
+  it("別の商品の結果は、押した順を比べない", async () => {
+    const { start, answer, shown } = renderMemory();
+    const first = start();
+    const second = start();
+
+    await answer(second, resultOf(second, "refused", CABLE), CABLE);
+
+    expect(await answer(first, resultOf(first, "refused"))).toBe(true);
+    expect(shown()).toEqual([
+      [EARPHONE.productId, "error"],
+      [CABLE.productId, "error"],
+    ]);
+  });
+
+  // ----- 結果の分からない追加の履歴 -----
+  it("送る前の結果のうち、履歴だけを覚えている分に替える", () => {
+    const { result } = renderMemory();
+    const previous = failedAddition("前の理由");
+
+    expect(result.current.memory?.start(previous).previous).toEqual({
+      ...previous,
+      openSubmissions: [],
+    });
+  });
+
+  it("結果の分からない追加を、その商品と人の分だけ、次の送信に引き継ぐ", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const addition = start();
+
+    await answer(addition, resultOf(addition, "open"));
+
+    expect(isRemembered()).toBe(true);
+    expect(isRemembered(CABLE)).toBe(false);
+    expect(isRemembered(EARPHONE, OTHER_PERSON)).toBe(false);
+  });
+
+  it("後の追加が断られても、履歴を残す", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const first = start();
+    await answer(first, resultOf(first, "open"));
+    const second = start();
+
+    await answer(second, resultOf(second, "refused"));
+
+    expect(isRemembered()).toBe(true);
+  });
+
+  it("追加できたら、その商品の履歴だけを消す", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const first = start();
+    await answer(first, resultOf(first, "open"));
+    const second = start();
+    await answer(second, resultOf(second, "open", CABLE), CABLE);
+    const third = start();
+
+    await answer(third, resultOf(third, "completed"));
+
+    expect(isRemembered()).toBe(false);
+    expect(isRemembered(CABLE)).toBe(true);
+  });
+
+  it("並んで送った別の商品の結果は、互いの履歴を消さない", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const first = start();
+    const second = start();
+
+    await answer(first, resultOf(first, "open"));
+    await answer(second, resultOf(second, "open", CABLE), CABLE);
+
+    expect(isRemembered()).toBe(true);
+    expect(isRemembered(CABLE)).toBe(true);
+  });
+
+  it("先に押した方の結果が分からなければ、履歴に残し、出ている知らせは替えない", async () => {
+    const { result, start, answer, isRemembered } = renderMemory();
+    const first = start();
+    const second = start();
+    const failure = resultOf(second, "refused");
+    await answer(second, failure);
+
+    expect(await answer(first, resultOf(first, "open"))).toBe(false);
+
+    expect(result.current.failures.map((shown) => shown.result)).toEqual([failure]);
+    expect(isRemembered()).toBe(true);
+  });
+
+  it("先に押した方が追加できても、後に押した方の履歴は消さない", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const earlier = start();
+    await answer(earlier, resultOf(earlier, "open"));
+    const first = start();
+    const second = start();
+    await answer(second, resultOf(second, "open"));
+
+    await answer(first, resultOf(first, "completed"));
+
+    expect(isRemembered()).toBe(true);
+  });
+
+  it("引き継ぐ履歴は、送信先が読める件数までにし、新しいものを残す", async () => {
+    const { start, isRemembered } = renderMemory();
+    const products = Array.from({ length: MAX_OPEN_SUBMISSIONS + 1 }, (_, index) => ({
+      productId: `p-${index}`,
+      productName: `商品 ${index}`,
+    }));
+    const additions = products.map((product) => ({ product, addition: start() }));
+
+    act(() => {
+      for (const { product, addition } of additions) {
+        addition.report(answerOf(resultOf(addition, "open", product), product));
+      }
+    });
+
+    expect(start().previous.openSubmissions).toHaveLength(MAX_OPEN_SUBMISSIONS);
+    expect(isRemembered(products.at(0))).toBe(false);
+    expect(isRemembered(products.at(-1))).toBe(true);
+  });
+
+  // ----- カートの側へ渡す失敗 -----
+  it("カートを開いている間に届いた失敗を、商品名と一緒に覚える", async () => {
+    const { result, start, answer } = renderMemory();
+    const addition = start();
+    const failure = resultOf(addition, "open");
+
+    await answer(addition, failure);
+
+    expect(result.current.failures).toEqual([
+      { ...EARPHONE, result: failure, isOutcomeOpen: true },
+    ]);
+  });
+
+  it("カートを閉じている間に届いた失敗は覚えない", async () => {
+    const { start, answer, shown } = renderMemory();
+    const addition = start();
+    act(() => useCartStore.setState({ isOpen: false }));
+
+    await answer(addition, resultOf(addition, "refused"));
+    act(() => useCartStore.setState({ isOpen: true }));
+
+    expect(shown()).toEqual([]);
+  });
+
+  it("閉じる間は失敗を残し、次に開いたら忘れる", async () => {
+    const { start, answer, shown } = renderMemory();
+    const addition = start();
+    await answer(addition, resultOf(addition, "refused"));
+
+    act(() => useCartStore.setState({ isOpen: false }));
+    expect(shown()).toEqual([[EARPHONE.productId, "error"]]);
+
+    act(() => useCartStore.setState({ isOpen: true }));
+    expect(shown()).toEqual([]);
+  });
+
+  it("開いたまま開く要求が重なっても、失敗を忘れない", async () => {
+    const { start, answer, shown } = renderMemory();
+    const addition = start();
+    await answer(addition, resultOf(addition, "refused"));
+
+    act(() => useCartStore.getState().setOpen(true));
+
+    expect(shown()).toEqual([[EARPHONE.productId, "error"]]);
+  });
+
+  it("同じ商品を追加できたら、その商品の失敗だけを忘れる", async () => {
+    const { start, answer, shown } = renderMemory();
+    const first = start();
+    await answer(first, resultOf(first, "refused"));
+    const second = start();
+    await answer(second, resultOf(second, "refused", CABLE), CABLE);
+    const third = start();
+
+    await answer(third, resultOf(third, "completed"));
+
+    expect(shown()).toEqual([[CABLE.productId, "error"]]);
+  });
+
+  it("同じ商品が続けて失敗したら、新しい 1 件だけにする", async () => {
+    const { result, start, answer } = renderMemory();
+    const first = start();
+    await answer(first, resultOf(first, "refused"));
+    const second = start();
+    const failure = resultOf(second, "refused");
+
+    await answer(second, failure);
+
+    expect(result.current.failures).toHaveLength(1);
+    expect(result.current.failures[0]?.result).toBe(failure);
+  });
+
+  it("捨てるよう知らされた失敗だけを捨てる", async () => {
+    const { result, start, answer, shown } = renderMemory();
+    const first = start();
+    const failure = resultOf(first, "refused");
+    await answer(first, failure);
+    const second = start();
+    await answer(second, resultOf(second, "refused", CABLE), CABLE);
+
+    act(() => result.current.memory?.drop(failure));
+
+    expect(shown()).toEqual([[CABLE.productId, "error"]]);
+  });
+});
+
+describe("useAddToCartMemory", () => {
+  it("包まれていなければ null を返す", () => {
+    expect(renderHook(useAddToCartMemory).result.current).toBeNull();
+  });
+
+  it("失敗を覚えた後も、同じ口を返す", async () => {
+    const { result, start, answer } = renderMemory();
+    const { memory } = result.current;
+    const addition = start();
+
+    await answer(addition, resultOf(addition, "refused"));
+
+    expect(memory).not.toBeNull();
+    expect(result.current.memory).toBe(memory);
+  });
+});
+
+describe("useOpenCartFailures", () => {
+  it("包まれていなければ空を返す", () => {
+    expect(renderHook(useOpenCartFailures).result.current).toEqual([]);
+  });
+});

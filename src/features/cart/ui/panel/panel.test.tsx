@@ -6,6 +6,9 @@ import { useCallback } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
+
+vi.mock("../../facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));
 vi.mock("../../actions", () => ({
   clearCartAction: vi.fn(),
   removeCartItemAction: vi.fn(),
@@ -15,6 +18,9 @@ vi.mock("../../actions", () => ({
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART, EMPTY_CART } from "../../cart.fixture";
+import { failedAddition } from "../../facade/add-to-cart/add-to-cart.fixture";
+import { AddToCartButton } from "../../facade/add-to-cart/add-to-cart-button";
+import { AddToCartMemoryProvider } from "../../facade/add-to-cart/add-to-cart-memory";
 import { CartRemovalNoticeProvider, useCartRemovalNotice } from "../../removal-memory";
 import { CartPanel } from "./panel";
 
@@ -48,6 +54,21 @@ describe("CartPanel", () => {
     render(<CartPanel cart={CART} />);
 
     expect(await screen.findByRole("complementary", { name: "カート" })).toBeVisible();
+  });
+
+  it("開いている間に届いた追加の失敗は、押したボタンの側にだけ出す", async () => {
+    addToCartAction.mockResolvedValueOnce(failedAddition("いまは追加できません。"));
+    render(
+      <AddToCartMemoryProvider>
+        <AddToCartButton productId="p-new" productName="編組ケーブル" stockQuantity={3} />
+        <CartPanel cart={CART} />
+      </AddToCartMemoryProvider>,
+    );
+    const panel = await screen.findByRole("complementary", { name: "カート" });
+
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+    expect(panel).not.toContainElement(await screen.findByRole("alert"));
   });
 
   it("閉じているとき、枠ごと出さない", () => {

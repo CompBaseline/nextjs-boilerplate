@@ -18,13 +18,28 @@ vi.mock("./admin-nav-entry", () => ({
     <span>{replace === true ? "管理（menu）" : "管理（header）"}</span>
   ),
 }));
+vi.mock("@/features/cart/facade/add-to-cart/add-to-cart", () => ({
+  addToCartAction: () => Promise.resolve(failedAddition("いまは追加できません。")),
+}));
 vi.mock("@/features/cart/ui/shell-slots/shell-slots", () => ({
   CartClearSlot: () => <span>カートを空にする確認</span>,
-  CartHeaderSlot: () => <span>カートの入口</span>,
+  CartHeaderSlot: () => (
+    <>
+      <span>カートの入口</span>
+      <output>
+        {useOpenCartFailures()
+          .map(({ productName }) => productName)
+          .join("、")}
+      </output>
+    </>
+  ),
   CartPanelSlot: () => <aside aria-label="カート">カートの中身</aside>,
 }));
 
 import { PersonalWatch } from "@/components/personal-content";
+import { failedAddition } from "@/features/cart/facade/add-to-cart/add-to-cart.fixture";
+import { AddToCartButton } from "@/features/cart/facade/add-to-cart/add-to-cart-button";
+import { useOpenCartFailures } from "@/features/cart/facade/add-to-cart/add-to-cart-memory";
 import type { DiscardReason } from "@/model/viewer";
 
 import ShopLayout from "./layout";
@@ -99,6 +114,16 @@ describe("ShopLayout", () => {
     renderLayout();
 
     expect(within(screen.getByRole("banner")).getByText("カートの入口")).toBeVisible();
+  });
+
+  it("本文で届いた追加の失敗を、カートの入口の側へ渡す", async () => {
+    renderLayout(
+      <AddToCartButton productId="p-1" productName="ワイヤレスイヤホン" stockQuantity={3} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+    expect(await within(screen.getByRole("banner")).findByText("ワイヤレスイヤホン")).toBeVisible();
   });
 
   it("カートの中身を本文の脇の穴へ差す", () => {

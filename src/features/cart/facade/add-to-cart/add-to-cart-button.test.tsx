@@ -23,12 +23,24 @@ import { useCartStore } from "@/stores/cart-store";
 
 import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
+import { AddToCartMemoryProvider, useOpenCartFailures } from "./add-to-cart-memory";
 import type { AddToCartState } from "./form-state";
 
 const PRODUCT_ID = "0195f0c2-0000-7000-8000-000000000001";
 const PRODUCT_NAME = "ワイヤレスイヤホン";
 
 const SUCCEEDED: AddToCartState = { status: "success", value: undefined };
+
+/** カートの側へ渡された失敗の商品名を出す。 */
+function OpenFailures() {
+  return (
+    <output>
+      {useOpenCartFailures()
+        .map(({ productName }) => productName)
+        .join("、")}
+    </output>
+  );
+}
 
 /** 囲んだ物の届き先を見る画面。`discard` は、囲んだ物を違う人の物として捨てる。 */
 function renderWatched(content: ReactNode) {
@@ -317,6 +329,48 @@ describe("AddToCartButton", () => {
 
     expect(new Set(arrive.mock.calls.map(([id]) => id)).size).toBe(2);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("カートの側へ失敗を渡しても、この操作の下に理由を残す", async () => {
+    addToCartAction.mockResolvedValueOnce(failedAddition("現在サービスを利用できません。"));
+    render(
+      <AddToCartMemoryProvider>
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        <OpenFailures />
+      </AddToCartMemoryProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+    expect(await screen.findByText("カートに追加できませんでした")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(PRODUCT_NAME);
+  });
+
+  it("作り直された後の送信にも、結果の分からない追加の履歴を渡す", async () => {
+    const unknown = withOpenSubmission(failedAddition("応答がありません。"), PRODUCT_ID);
+    addToCartAction.mockResolvedValueOnce(unknown);
+    const screenOf = (generation: number) => (
+      <AddToCartMemoryProvider>
+        <AddToCartButton
+          key={generation}
+          productId={PRODUCT_ID}
+          productName={PRODUCT_NAME}
+          stockQuantity={3}
+        />
+      </AddToCartMemoryProvider>
+    );
+    const { rerender } = render(screenOf(1));
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    expect(await screen.findByText("結果を確認できませんでした")).toBeVisible();
+
+    rerender(screenOf(2));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+    expect(addToCartAction.mock.calls.map(([previous]) => previous)).toEqual([
+      { status: "idle", openSubmissions: [] },
+      { status: "idle", openSubmissions: unknown.openSubmissions },
+    ]);
   });
 
   it("送信していない間は失敗の文言を出さない", () => {

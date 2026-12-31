@@ -4,7 +4,8 @@ import type { ActionState } from "./action-state";
 import { rulesOutSubmission } from "./idempotency-key";
 import { VIEWER_FIELD } from "./viewer";
 
-const MAX_OPEN_SUBMISSIONS = 50;
+/** 引き継ぐ履歴の上限。これより多いと、履歴なしとして読まれる。 */
+export const MAX_OPEN_SUBMISSIONS = 50;
 
 const carrierSchema = z.object({
   openSubmissions: z.array(z.string()).check(z.maxLength(MAX_OPEN_SUBMISSIONS)),

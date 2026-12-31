@@ -101,7 +101,8 @@ export function AddToCartButton({
   const [discarded, setDiscarded] = useState<AddToCartState | null>(null);
   const [state, dispatch, pending] = useActionState<AddToCartState, FormData>(
     async (previous, formData) => {
-      const result = await addToCartAction(previous, formData);
+      const addition = memory?.start(previous);
+      const result = await addToCartAction(addition?.previous ?? previous, formData);
       const answer = {
         result,
         productId,
@@ -109,8 +110,9 @@ export function AddToCartButton({
         isOutcomeOpen: isAdditionOpen(result, productId),
       };
 
-      failures?.report({ ...answer, row });
-      memory?.report(answer);
+      const isLatest = addition?.report(answer) ?? true;
+
+      if (isLatest) failures?.report({ ...answer, row });
       if (isRefusedForViewer(result)) recheckScreen();
 
       return result;
