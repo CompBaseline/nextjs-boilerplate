@@ -12,7 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/design-system/display/card/card";
-import { useRefusedResultRecheck } from "@/components/personal-content";
+import { useRecheckOnRefusal } from "@/components/personal-content";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
@@ -82,11 +82,10 @@ export function DeliveryListCard({
 }: DeliveryListCardProps) {
   const viewer = useViewerValue();
   const [state, dispatch, pending] = useActionState<DeliveryState, FormData>(
-    deliverAction,
+    useRecheckOnRefusal(deliverAction),
     idleActionState(),
   );
   const [formAction] = usePurchaseSubmission(dispatch, pending);
-  useRefusedResultRecheck(state);
   const isOutcomeOpen =
     state.purchaseCode !== undefined && hasOpenSubmission(state, viewer, state.purchaseCode);
 

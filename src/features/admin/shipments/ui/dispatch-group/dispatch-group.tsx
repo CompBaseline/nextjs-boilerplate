@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import { Card, CardContent, CardHeader } from "@/components/design-system/display/card/card";
-import { useRefusedResultRecheck } from "@/components/personal-content";
+import { useRecheckOnRefusal } from "@/components/personal-content";
 import { ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { formatDateTime } from "@/model/datetime";
@@ -67,11 +67,10 @@ function ShipSubmit({
  */
 export function DispatchGroupCard({ group, shipAction }: DispatchGroupCardProps) {
   const [state, dispatch, pending] = useActionState<ShipmentState, FormData>(
-    shipAction,
+    useRecheckOnRefusal(shipAction),
     idleActionState(),
   );
   const [formAction, sending] = usePurchaseSubmission(dispatch, pending);
-  useRefusedResultRecheck(state);
 
   return (
     <Card>

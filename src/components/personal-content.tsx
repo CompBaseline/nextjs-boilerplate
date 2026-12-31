@@ -208,6 +208,35 @@ export function useRefusedResultRecheck(state: ActionState<unknown>): void {
 }
 
 /**
+ * 続けて送れる操作を、ログインの理由で断られた結果を受けるたびに、いまの人を確かめさせる形に包む。
+ *
+ * @remarks
+ * 1 つの `useActionState` へ応答を待たずに続けて送れる画面が、`useActionState` に渡す前の操作を包みます。
+ * まとめて届いた結果は最後の 1 件しか描かれないので、{@link useRefusedResultRecheck} では途中の結果を見落とします。
+ *
+ * 包んだ操作は画面の側の関数になるので、JavaScript が動く前の送信には使えません。
+ *
+ * @typeParam S - 操作が返す結果の型
+ * @param action - 送る操作
+ * @returns 結果を変えずに返す、包んだ操作
+ */
+export function useRecheckOnRefusal<S extends ActionState<unknown>>(
+  action: (previous: S, formData: FormData) => Promise<S>,
+): (previous: S, formData: FormData) => Promise<S> {
+  const recheckViewer = useViewerRecheck();
+
+  return useCallback(
+    async (previous: S, formData: FormData) => {
+      const result = await action(previous, formData);
+      if (isRefusedForViewer(result)) recheckViewer();
+
+      return result;
+    },
+    [action, recheckViewer],
+  );
+}
+
+/**
  * 区画の外へ描く物を、いまの区画と一緒に隠し、一緒に捨てるための囲い方を読む。
  *
  * @returns 囲む関数。囲まれていない場所では、そのまま返す

@@ -38,6 +38,7 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useRecheckOnRefusal,
   useRefusedResultRecheck,
   useViewerRecheck,
 } from "./personal-content";
@@ -908,4 +909,44 @@ describe("PersonalContent", () => {
       expect(field("検索")).toHaveValue("abc");
     },
   );
+});
+
+describe("useRecheckOnRefusal", () => {
+  const FAILED = failedActionState({ formError: "送れません", kind: ErrorKind.UNAVAILABLE });
+
+  /** 決まった結果を返す操作を、区画の中で包む。 */
+  function wrap(result: ActionState<unknown>) {
+    const action = vi.fn(() => Promise.resolve(result));
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const hook = renderHook(() => useRecheckOnRefusal<ActionState<unknown>>(action), { wrapper });
+
+    return { action, countRefusals, hook };
+  }
+
+  it.each([
+    { title: "ログインの理由で断られた", result: REFUSED_FOR_VIEWER, times: 2 },
+    { title: "ほかの理由で失敗した", result: FAILED, times: 0 },
+    { title: "成立した", result: succeededActionState(null), times: 0 },
+  ])(
+    "$title結果を受けたら、そのまま返し、断られるたびに確かめさせる",
+    async ({ result, times }) => {
+      const { action, countRefusals, hook } = wrap(result);
+      const previous = idleActionState();
+      const formData = new FormData();
+
+      expect(await hook.result.current(previous, formData)).toBe(result);
+      expect(await hook.result.current(previous, formData)).toBe(result);
+
+      expect(action).toHaveBeenCalledWith(previous, formData);
+      expect(countRefusals()).toBe(times);
+    },
+  );
+
+  it("描き直しても、返す操作は替わらない", () => {
+    const { hook } = wrap(FAILED);
+    const { current } = hook.result;
+    hook.rerender();
+
+    expect(hook.result.current).toBe(current);
+  });
 });

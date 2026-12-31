@@ -2,8 +2,8 @@
 
 import { useActionState } from "react";
 
-import { useViewerRecheck } from "@/components/personal-content";
-import { type ActionState, isRefusedForViewer } from "@/model/action-state";
+import { useRecheckOnRefusal } from "@/components/personal-content";
+import type { ActionState } from "@/model/action-state";
 import {
   type ConflictMeaning,
   leavesOutcomeOpen,
@@ -77,13 +77,12 @@ export function useRowActionState<S extends ActionState<unknown>>(
   initial: S,
   { conflict = "state-conflict", label: labelField, row: rowField }: RowActionReading,
 ): [RowActionState<S>["answers"], (formData: FormData) => void] {
-  const recheckViewer = useViewerRecheck();
+  const checkedAction = useRecheckOnRefusal(action);
   const [{ answers }, dispatch] = useActionState<RowActionState<S>, FormData>(
     async (previous, formData) => {
       const row = readText(formData, rowField);
       const [latest] = previous.answers;
-      const result = await action(latest.result, formData);
-      if (isRefusedForViewer(result)) recheckViewer();
+      const result = await checkedAction(latest.result, formData);
       const openRows = new Set(previous.openRows);
       const order = latest.order + 1;
       const settledBefore =
