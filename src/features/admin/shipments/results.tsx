@@ -27,7 +27,7 @@ async function readShippedPurchases() {
     items.push(...page.items);
   }
 
-  return { items: items.reverse(), partial: page.nextCursor !== null };
+  return { items: items.toReversed(), partial: page.nextCursor !== null };
 }
 
 /** `ShipmentQueueResults` の props。 */

@@ -98,10 +98,11 @@ const failingEach: SuspendCampaignAction = (_previous, formData) =>
   );
 
 /** どの行の停止も成立する。 */
-const succeedingEach: SuspendCampaignAction = (_previous, formData) =>
-  Promise.resolve(
-    succeededActionState({ code: String(formData.get(SUSPEND_FORM_NAMES.campaignCode)) }),
-  );
+const succeedingEach: SuspendCampaignAction = (_previous, formData) => {
+  const code = formData.get(SUSPEND_FORM_NAMES.campaignCode);
+
+  return Promise.resolve(succeededActionState({ code: typeof code === "string" ? code : "" }));
+};
 
 /** 先頭の行の停止は成立し、ほかの行は断られる。 */
 const succeedingFirst: SuspendCampaignAction = (previous, formData) =>
