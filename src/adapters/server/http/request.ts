@@ -377,7 +377,7 @@ function unreadableResponse(response: Response, pathname: string, cause: unknown
  *
  * @param response - 読む対象の応答
  * @param pathname - 失敗に残す、クエリを除いた送り先
- * @returns 受け取った本文。成功でない応答と、本文を持たない応答では undefined
+ * @returns 受け取った本文。成功でない応答と `204` では undefined
  * @throws 本文を最後まで受け取れなかったとき。Next.js の制御のエラー（通信の取りやめなど）が
  *   届いたとき（そのエラーのまま）
  */
@@ -397,7 +397,7 @@ async function receiveBody(response: Response, pathname: string): Promise<string
  * 受け取った本文を JSON として読む。
  *
  * @param response - 本文を受け取った応答
- * @param body - 受け取った本文。本文を持たない応答では undefined
+ * @param body - 受け取った本文。`204` では undefined
  * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 本文が無ければ undefined、あれば JSON として読んだ値
  * @throws JSON として読めなかったとき（`internal`）

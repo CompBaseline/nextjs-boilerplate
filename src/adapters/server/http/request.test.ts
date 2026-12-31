@@ -136,6 +136,7 @@ const FAILURES = {
 } as const;
 
 const KEY_REUSED = { code: "IDEMPOTENCY_KEY_REUSED" };
+const KEY_IN_PROGRESS = { code: "IDEMPOTENCY_KEY_IN_PROGRESS" };
 const CUT_OFF_SUCCESSES = [BODY_CUT, BODY_TIMED_OUT] as const;
 const UNREADABLE_SUCCESSES = [...CUT_OFF_SUCCESSES, NOT_JSON] as const;
 
@@ -263,6 +264,26 @@ async function waitForAbort(...[, init]: Parameters<typeof fetch>): Promise<Resp
   });
 
   throw init?.signal?.reason;
+}
+
+function respondUntilAborted(onRead: () => void): typeof fetch {
+  return async (_, init) => {
+    const signal = init?.signal;
+
+    return new Response(
+      new ReadableStream(
+        {
+          pull(controller) {
+            signal?.addEventListener("abort", () => controller.error(signal.reason), {
+              once: true,
+            });
+            onRead();
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+  };
 }
 
 function controlOverallTimeout(): () => void {
@@ -1357,8 +1378,8 @@ describe("createHttpClient", () => {
   });
 
   it("Error でない値で読み取りが止まっても、その型だけを残す", async () => {
-    const stopped = new ReadableStream({ start: (body) => body.error("切断") });
-    const send = () => createClient(async () => new Response(stopped)).request(get);
+    const stop = () => new ReadableStream({ start: (body) => body.error("切断") });
+    const send = () => createClient(async () => new Response(stop())).request(get);
 
     expect(await causeOf(send)).toStrictEqual(
       new Error("応答を読めませんでした: /v1/items（200、string）"),
@@ -1933,30 +1954,42 @@ describe("createHttpClient", () => {
   });
 
   it("本文の途中で切れた後の再送が処理中の 409 を受けたら、結果の分からない失敗のままにする", async () => {
-    const fetchImpl = respondingInOrder(BODY_CUT, 409);
+    const fetchImpl = respondingInOrder(BODY_CUT);
+    fetchImpl.mockResolvedValueOnce(jsonResponse(409, KEY_IN_PROGRESS));
     const client = createClient(fetchImpl, { profile: neverCutOff });
+    const reports: AttemptReport[] = [];
+    const send = () =>
+      client.request({
+        ...keyedPost,
+        headers: { [IDEMPOTENCY_KEY_HEADER]: "key-1" },
+        onAttempt: (report) => reports.push(report),
+      });
 
-    expect(await kindOf(() => client.request(keyedPost))).toBe(ErrorKind.UNAVAILABLE);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await kindOf(send)).toBe(ErrorKind.UNAVAILABLE);
+    expect(reports).toEqual(["sent", "sent"]);
+  });
+
+  it("本文の途中で 1 回分の期限だけが過ぎたら、その試行だけを中断して再送する", async () => {
+    const attempts: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      if (ms === profile.perAttemptTimeoutMs) attempts.push(controller);
+
+      return controller.signal;
+    });
+    const fetchImpl = respondingInOrder();
+    fetchImpl.mockImplementationOnce(
+      respondUntilAborted(() => attempts.at(-1)?.abort(new DOMException("期限", "TimeoutError"))),
+    );
+    fetchImpl.mockImplementationOnce(() => respondWith(200));
+
+    await expect(createClient(fetchImpl).request(get)).resolves.toEqual({ ok: true });
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, false]);
   });
 
   it("本文の途中で全体の期限が来たら、再送せずに canceled にする", async () => {
     const expire = controlOverallTimeout();
-    const fetchImpl = vi.fn<typeof fetch>(async (_, init) => {
-      const signal = init?.signal;
-
-      return new Response(
-        new ReadableStream(
-          {
-            pull(controller) {
-              expire();
-              controller.error(signal?.reason);
-            },
-          },
-          { highWaterMark: 0 },
-        ),
-      );
-    });
+    const fetchImpl = vi.fn<typeof fetch>(respondUntilAborted(expire));
     const client = createClient(fetchImpl, { profile: neverCutOff });
 
     expect(await kindOf(() => client.request(get))).toBe(ErrorKind.CANCELED);
@@ -2008,7 +2041,7 @@ describe("createHttpClient", () => {
   });
 
   it.each([
-    ["処理中を表す識別子", () => jsonResponse(409, { code: "IDEMPOTENCY_KEY_IN_PROGRESS" })],
+    ["処理中を表す識別子", () => jsonResponse(409, KEY_IN_PROGRESS)],
     ["同じキーを別の本文に使ったという識別子", () => jsonResponse(422, KEY_REUSED)],
     ["識別子の無い本文", () => jsonResponse(409, {})],
     ["JSON でない本文", () => new Response("<html>", { status: 409 })],
