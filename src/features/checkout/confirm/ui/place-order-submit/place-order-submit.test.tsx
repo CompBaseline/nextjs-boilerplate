@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,11 +11,13 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import { formatMoney } from "@/model/money";
 
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
 import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { CouponField } from "../coupon-field/coupon-field";
 import {
   PlaceOrderStateProvider,
   usePlaceOrderState,
@@ -30,6 +32,12 @@ const COUPON: CartCoupon = {
   scopeKind: "all",
   discountAmount: 500,
   expiresAt: new Date("2027-06-30T14:59:59Z"),
+};
+const OTHER_COUPON: CartCoupon = {
+  ...COUPON,
+  id: toCouponId("0193a1c0-0001-7000-8000-000000000002"),
+  discount: { kind: "flat", value: "3.00" },
+  discountAmount: 300,
 };
 
 /**
@@ -156,6 +164,15 @@ function refused(): PlaceOrderFormState {
   return failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT });
 }
 
+/** クーポンを名指しして拒まれた応答。 */
+function refusedCoupon(): PlaceOrderFormState {
+  return failedActionState({
+    formError: "クーポンを使えませんでした。",
+    fieldErrors: { [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。"] },
+    kind: ErrorKind.VALIDATION,
+  });
+}
+
 function SelectCouponButton() {
   const { selectCoupon } = usePlaceOrderState();
   const select = useCallback(() => selectCoupon(COUPON.id), [selectCoupon]);
@@ -181,6 +198,25 @@ function couponTreeOf(
       </PlaceOrderStateProvider>
     </OrderStage>
   );
+}
+
+/** 実物のクーポンの欄で選べる木。 */
+function couponFieldTreeOf(coupons: readonly CartCoupon[]) {
+  return (
+    <OrderStage>
+      <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+        <PlaceOrderForm fullWidth={false} orderable />
+        <CouponField coupons={coupons} />
+      </PlaceOrderStateProvider>
+    </OrderStage>
+  );
+}
+
+/** 候補 1 枚の選択肢。値引き額で見分ける。 */
+function couponRadio(coupon: CartCoupon) {
+  return screen.getByRole("radio", {
+    name: (name) => name.includes(formatMoney(-coupon.discountAmount)),
+  });
 }
 
 /** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
@@ -278,13 +314,7 @@ describe("PlaceOrderError", () => {
   });
 
   it("クーポンを名指しした拒否の後にクーポンを選び直すと、理由を消す", async () => {
-    respondWith(
-      failedActionState({
-        formError: "クーポンを使えませんでした。",
-        fieldErrors: { [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。"] },
-        kind: ErrorKind.VALIDATION,
-      }),
-    );
+    respondWith(refusedCoupon());
 
     renderWithCouponChoice();
     await submit();
@@ -518,22 +548,37 @@ describe("PlaceOrderError", () => {
     await screen.findByText("在庫が変わりました。");
     rerender(treeOf(REMAINING));
 
-    expect(screen.getByText("注文を確定できませんでした")).toBeVisible();
-    expect(screen.getByRole("listitem")).toHaveTextContent(
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("注文を確定できませんでした")).toBeVisible();
+    expect(alert.getByText("在庫が変わりました。")).toBeVisible();
+    expect(alert.getByRole("listitem")).toHaveTextContent(
       "ワイヤレスイヤホン: カートから無くなりました",
     );
     expect(screen.getByRole("alert").parentElement).toHaveFocus();
   });
 
   it("また拒まれたら、下まで見ていた一覧を先頭から見せる", async () => {
-    placeOrderAnswer.mockImplementation(async () => refused());
+    respondWith(refused());
     const { rerender } = render(treeOf(ORDERABLE_CART.lines));
     await submit();
     await screen.findByText("在庫が変わりました。");
     rerender(treeOf(REMAINING));
-    screen.getByRole("group", { name: "変わった内容" }).scrollTop = 40;
+    const list = screen.getByRole("group", { name: "変わった内容" });
+    list.scrollTop = 40;
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValueOnce(response.promise);
+    settle = () => response.resolve(refused());
     await submit();
-    rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
+
+    expect(screen.getByRole("group", { name: "変わった内容" })).toBe(list);
+    expect(list.scrollTop).toBe(40);
+
+    await act(async () => {
+      response.resolve(refused());
+      await response.promise;
+      rerender(treeOf([{ ...EARPHONE_LINE, unitPrice: "24.99" }, ...REMAINING]));
+    });
 
     expect(screen.getByRole("listitem")).toHaveTextContent("注文に加わりました");
     expect(screen.getByRole("group", { name: "変わった内容" }).scrollTop).toBe(0);
@@ -541,6 +586,7 @@ describe("PlaceOrderError", () => {
 
   it.each<[string, string, PlaceOrderFormState]>([
     ["在庫か価格の変化で拒まれた", "在庫が変わりました。", refused()],
+    ["クーポンを拒まれた", "クーポンを使えませんでした。", refusedCoupon()],
     [
       "分類を持たない失敗の",
       "いまは読めません。",
@@ -583,39 +629,74 @@ describe("PlaceOrderError", () => {
 
     expect(screen.getByText(guide)).toBeVisible();
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
+      SOLD_OUT.map(({ name }) => `${name}: 購入できなくなりました`),
+    );
+  });
+
+  it("前の結果が分からないまま送り直して競合したら、購入履歴の案内といまの内容との違いを出し、そこへ focus を移す", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(refused());
+    const { rerender } = render(treeOf(ORDERABLE_CART.lines));
+    await submit();
+    await screen.findByText("いまは確定できません。");
+    await submit();
+    await screen.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
+
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+
+    rerender(treeOf(REMAINING));
+
+    expect(screen.getByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
+    expect(screen.getByRole("listitem")).toHaveTextContent("カートから無くなりました");
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+  });
+
+  it("クーポンを拒まれたら、確定できなかったことと、いまの内容との違いを並べ、そこへ focus を移す", async () => {
+    respondWith(refusedCoupon());
+    const { rerender } = render(treeOf(ORDERABLE_CART.lines));
+    await submit();
+    await screen.findByText("クーポンを使えませんでした。");
+    rerender(treeOf(REMAINING));
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("クーポンを使えませんでした。")).toBeVisible();
+    expect(alert.getByRole("listitem")).toHaveTextContent("カートから無くなりました");
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
   });
 
   it("選んでいたクーポンが外れたら、使わない注文になることを出し、選び直すとそれだけを消す", async () => {
     respondWith(refused());
-    const { rerender } = render(couponTreeOf([COUPON]));
-    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    const { rerender } = render(couponFieldTreeOf([COUPON, OTHER_COUPON]));
+    await userEvent.click(couponRadio(COUPON));
 
     expect(screen.queryByText(COUPON_DROPPED)).not.toBeInTheDocument();
 
     await submit();
     await screen.findByText("在庫が変わりました。");
-    rerender(couponTreeOf([]));
+    rerender(couponFieldTreeOf([OTHER_COUPON]));
 
-    expect(await screen.findByText(COUPON_DROPPED)).toBeVisible();
+    expect(screen.getByText(COUPON_DROPPED)).toBeVisible();
     expect(
       screen.getByText("このまま確定すると、クーポンを使わない注文になります。"),
     ).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "クーポンを使わない" }));
+    await userEvent.click(couponRadio(OTHER_COUPON));
 
+    expect(couponRadio(OTHER_COUPON)).toBeChecked();
     expect(screen.queryByText(COUPON_DROPPED)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("このまま確定すると、クーポンを使わない注文になります。"),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("在庫が変わりました。")).toBeVisible();
   });
 
   it("クーポンそのものを拒まれて候補から消えたら、外れたことは重ねて言わない", async () => {
-    respondWith(
-      failedActionState({
-        formError: "クーポンを使えませんでした。",
-        fieldErrors: { [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。"] },
-        kind: ErrorKind.VALIDATION,
-      }),
-    );
+    respondWith(refusedCoupon());
     const { rerender } = render(couponTreeOf([COUPON]));
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
     await submit();

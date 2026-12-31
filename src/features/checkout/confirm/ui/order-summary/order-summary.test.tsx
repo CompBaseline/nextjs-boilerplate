@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState, idleActionState } from "@/model/action-state";
+import type { Cart, CartLine } from "@/model/cart/cart";
 import type { CartCoupon } from "@/model/coupon/coupon";
 import { formatMoney } from "@/model/money";
 
@@ -16,7 +19,9 @@ import {
   PARTIALLY_ORDERABLE_CART,
   SUBTOTAL_REFERENCE,
 } from "../../../checkout.fixture";
-import { OrderStage } from "../../../order-stage.fixture";
+import { COUPON_ID_FIELD } from "../../../form-fields";
+import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { OrderSummary } from "./order-summary";
@@ -33,6 +38,65 @@ function renderSummary(ui: ReactNode, coupons: readonly CartCoupon[] | null = nu
     </OrderStage>,
   );
 }
+
+const CHANGED_NAME = "ノイズキャンセリングヘッドホン";
+const CONFLICT = "在庫か価格が変わりました。";
+
+/** 金額の変わった商品だけを差し替えたカート。 */
+function cartWithChanged(replacement: Partial<CartLine>): Cart {
+  return {
+    ...PARTIALLY_ORDERABLE_CART,
+    lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+      line.name === CHANGED_NAME ? { ...line, ...replacement } : line,
+    ),
+  };
+}
+
+/** 画面が取り直したカートで描く木。 */
+function treeOf(cart: Cart) {
+  return (
+    <OrderStage>
+      <PlaceOrderStateProvider coupons={[]} lines={cart.lines}>
+        <OrderSummary cart={cart} reference={null} />
+      </PlaceOrderStateProvider>
+    </OrderStage>
+  );
+}
+
+function refused(): PlaceOrderFormState {
+  return failedActionState({ formError: CONFLICT, kind: ErrorKind.CONFLICT });
+}
+
+/** 金額を確かめて「はい」を押し、応答と取り直したカートを同じ更新で届ける。 */
+async function acceptAndRefetch(answer: PlaceOrderFormState, refetched: Cart) {
+  const response = Promise.withResolvers<PlaceOrderFormState>();
+  placeOrderAnswer.mockReturnValueOnce(response.promise);
+  settle = () => response.resolve(answer);
+  const view = render(treeOf(PARTIALLY_ORDERABLE_CART));
+
+  await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+  await userEvent.click(screen.getByRole("button", { name: "はい" }));
+  await act(async () => {
+    response.resolve(answer);
+    await response.promise;
+    view.rerender(treeOf(refetched));
+  });
+
+  return view;
+}
+
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
+beforeEach(() => {
+  placeOrderAnswer.mockReset();
+  placeOrderAnswer.mockResolvedValue(idleActionState());
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
+});
 
 describe("OrderSummary", () => {
   // ----- 事情の無いカートのとき -----
@@ -76,6 +140,70 @@ describe("OrderSummary", () => {
     await user.click(screen.getByRole("button", { name: "注文を確定する" }));
 
     expect(await screen.findByRole("alertdialog")).toBeVisible();
+  });
+
+  it.each<[string, string, PlaceOrderFormState]>([
+    [
+      "見せた内容との違いで止まり",
+      "新しい内容を確かめてください。",
+      { status: "error", formError: "新しい内容を確かめてください。", contentChanged: true },
+    ],
+    ["在庫か価格の変化で拒まれ", CONFLICT, refused()],
+    [
+      "クーポンを拒まれ",
+      "クーポンを使えませんでした。",
+      failedActionState({
+        formError: "クーポンを使えませんでした。",
+        fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+        kind: ErrorKind.VALIDATION,
+      }),
+    ],
+  ])(
+    "確かめの中から送って%s、取り直しで金額の変わった印が消えたら、確かめは残らず、理由と違いを画面に出して focus を移す",
+    async (_, reason, answer) => {
+      await acceptAndRefetch(answer, cartWithChanged({ issues: [], unitPrice: "259.00" }));
+
+      const alert = within(await screen.findByRole("alert"));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(alert.getByText(reason)).toBeVisible();
+      expect(alert.getByRole("listitem")).toHaveTextContent(`${CHANGED_NAME}: $249.00 → $259.00`);
+      await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+
+      await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("前の結果が分からないまま送り直して競合し、取り直しで印が消えても、購入履歴の案内を画面に出す", async () => {
+    const { rerender } = await acceptAndRefetch(
+      failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      PARTIALLY_ORDERABLE_CART,
+    );
+    placeOrderAnswer.mockResolvedValueOnce(refused());
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
+    rerender(treeOf(cartWithChanged({ issues: [] })));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("取り直した内容で金額がまた変わっていたら、確かめを閉じ、確定を押したときにあらためて開く", async () => {
+    await acceptAndRefetch(refused(), cartWithChanged({ unitPrice: "259.00" }));
+
+    expect(await screen.findByText(CONFLICT)).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+
+    expect(
+      within(screen.getByRole("alertdialog")).getByText(`${CHANGED_NAME}: $249.00 → $259.00`),
+    ).toBeVisible();
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
   });
 
   // ----- 買えない明細があるとき -----

@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -78,6 +78,14 @@ function CouponConsumer({ name }: { name: string }) {
       <p>{`${name}:全体の文言 ${formError ?? "なし"}`}</p>
     </>
   );
+}
+
+/** 描画が画面へ出るたびに、クーポンが外れたかを書き留める。 */
+function DroppedProbe({ onCommit }: { onCommit: (dropped: boolean) => void }) {
+  const { couponDropped } = usePlaceOrderState();
+  useLayoutEffect(() => onCommit(couponDropped));
+
+  return null;
 }
 
 /** クーポンを選び直す引き手。 */
@@ -450,6 +458,26 @@ describe("usePlaceOrderState", () => {
     );
 
     expect(screen.getByText("帯:選択 未選択")).toBeVisible();
+  });
+
+  it("選んだクーポンが候補から消えたら、消えたのと同じ描画で外れたことを読む", async () => {
+    const seen: boolean[] = [];
+    const record = (dropped: boolean) => seen.push(dropped);
+    const treeWith = (coupons: readonly CartCoupon[]) => (
+      <OrderStage>
+        <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+          <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
+          <DroppedProbe onCommit={record} />
+        </PlaceOrderStateProvider>
+      </OrderStage>
+    );
+    const { rerender } = render(treeWith([COUPON, OTHER_COUPON]));
+    await click("クーポンを選ぶ");
+    seen.length = 0;
+    rerender(treeWith([OTHER_COUPON]));
+
+    expect(seen[0]).toBe(true);
+    expect(seen.at(-1)).toBe(true);
   });
 
   it("別の画面で注文が成立していて止まった後に、選んだクーポンが候補から消えたら、止めた注文を続けさせない", async () => {

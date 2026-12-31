@@ -21,7 +21,8 @@ import {
   PROFILE,
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
-import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../form-state";
+import { COUPON_ID_FIELD } from "../form-fields";
+import type { PlaceOrderFormState } from "../form-state";
 import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
 import { usePlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView, type CheckoutConfirmViewProps } from "./view";
@@ -70,10 +71,9 @@ function RefetchedView({
   refetched: CheckoutConfirmViewProps["cart"];
   refetchedCoupons?: CheckoutConfirmViewProps["coupons"];
 }) {
-  const { formError, recheck } = usePlaceOrderSubmission();
-  const isRefetched = recheck !== null || formError === PLACE_ORDER_RESEND_CONFLICT_MESSAGE;
+  const { recheck } = usePlaceOrderSubmission();
 
-  return isRefetched ? (
+  return recheck !== null ? (
     <CheckoutConfirmView
       {...props}
       cart={refetched}
@@ -84,12 +84,34 @@ function RefetchedView({
   );
 }
 
-/** 在庫か価格の変化で、確定が拒まれた結果。 */
-const REFUSED: PlaceOrderFormState = failedActionState({
-  formError:
-    "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。",
-  kind: ErrorKind.CONFLICT,
-});
+/** 在庫か価格の変化で、確定が拒まれた結果。実際と同じく、呼ぶたびに別のものを返す。 */
+function refused(): PlaceOrderFormState {
+  return failedActionState({
+    formError:
+      "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。",
+    kind: ErrorKind.CONFLICT,
+  });
+}
+
+/** 選んだクーポンを理由に、確定が拒まれた結果。 */
+function refusedCoupon(): PlaceOrderFormState {
+  return failedActionState({
+    formError:
+      "選んだクーポンを使えなかったため、注文は確定していません。クーポンを選び直してください。",
+    fieldErrors: {
+      [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。選び直してください。"],
+    },
+    kind: ErrorKind.VALIDATION,
+  });
+}
+
+/** 金額の変わった印が、取り直しで消えたカート。 */
+const SETTLED_PRICE_CART: CheckoutConfirmViewProps["cart"] = {
+  lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+    line.issues.includes("priceIncreased") ? { ...line, issues: [] } : line,
+  ),
+  subtotalAmount: 30_897,
+};
 
 /** 値段の変わっていた明細が、もう一度値上がりしたカート。 */
 const REPRICED_CART: CheckoutConfirmViewProps["cart"] = {
@@ -274,10 +296,30 @@ export const RefusedAfterPriceCheck: Story = {
   args: { ...Default.args, cart: PARTIALLY_ORDERABLE_CART },
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
-    placeOrderAnswer.mockResolvedValue(REFUSED);
+    placeOrderAnswer.mockImplementation(async () => refused());
   },
   play: ({ canvasElement }) => acceptPriceAndGetRefused(canvasElement),
   render: (args) => <RefetchedView {...args} refetched={REPRICED_CART} />,
+};
+
+/** 金額を確かめてから確定したが、選んだクーポンで拒まれた状態。取り直しで金額の変わった印も消える。 */
+export const CouponRefusedAfterPriceCheck: Story = {
+  args: RefusedAfterPriceCheck.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: () => {
+    placeOrderAnswer.mockImplementation(async () => refusedCoupon());
+  },
+  play: async ({ canvasElement }) => {
+    await chooseFirstCoupon(canvasElement);
+    await acceptPriceAndGetRefused(canvasElement);
+  },
+  render: (args) => (
+    <RefetchedView
+      {...args}
+      refetched={SETTLED_PRICE_CART}
+      refetchedCoupons={CART_COUPONS.slice(1)}
+    />
+  ),
 };
 
 /** 確定が拒まれた後の取り直しで、選んでいたクーポンが候補から消えた状態。使わない注文になることを、確定の隣に出す。 */
@@ -339,17 +381,19 @@ export const NothingToOrderAfterRefusal: Story = {
   render: (args) => <RefetchedView {...args} refetched={SOLD_OUT_CART} />,
 };
 
-/** 前回の結果が分からないまま送り直し、買える商品も無くなった状態。購入履歴を確かめることだけを案内する。 */
+/** 前回の結果が分からないまま送り直し、買える商品も無くなった状態。購入履歴を確かめることだけを案内し、違いも並べる。 */
 export const NothingToOrderWhileOutcomeOpen: Story = {
   args: Default.args,
   globals: { viewport: { value: "desktop", isRotated: false } },
   beforeEach: () => {
-    placeOrderAnswer.mockResolvedValue(REFUSED).mockResolvedValueOnce(
-      failedActionState({
-        formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
-        kind: ErrorKind.UNAVAILABLE,
-      }),
-    );
+    placeOrderAnswer
+      .mockImplementation(async () => refused())
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

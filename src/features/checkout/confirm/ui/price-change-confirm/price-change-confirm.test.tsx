@@ -34,6 +34,11 @@ const COUPON: CartCoupon = {
   expiresAt: new Date("2027-06-30T14:59:59Z"),
 };
 
+/** 確かめた商品の値段が、もう一度変わった明細。 */
+const REPRICED = PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+  line.name === NAMES[0] ? { ...line, unitPrice: "259.00" } : line,
+);
+
 function renderConfirm(orderable = true) {
   return render(
     <OrderStage>
@@ -228,15 +233,13 @@ describe("PriceChangeConfirm", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
     await screen.findByText("在庫か価格が変わりました。");
-    rerender(
-      treeOf({
-        lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
-          line.name === NAMES[0] ? { ...line, unitPrice: "259.00" } : line,
-        ),
-      }),
-    );
+    rerender(treeOf({ lines: REPRICED }));
+
+    const alert = within(screen.getByRole("alert"));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(alert.getByText("在庫か価格が変わりました。")).toBeVisible();
+    expect(alert.getByRole("listitem")).toBeVisible();
     expect(screen.getByText("注文を確定できませんでした")).toBeVisible();
     expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
@@ -256,26 +259,29 @@ describe("PriceChangeConfirm", () => {
     expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
   });
 
-  it("前の結果が分からないまま送り直して競合したら、確かめを開いたまま中に理由を出す", async () => {
+  it("前の結果が分からないまま送り直して競合したら、確かめを閉じて理由と違いを画面に出し、そこへ focus を移す", async () => {
     placeOrderAnswer
       .mockResolvedValueOnce(
         failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
       )
       .mockResolvedValueOnce(refusedByChanges());
-    renderConfirm();
+    const { rerender } = render(treeOf());
 
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
     await screen.findByText("いまは確定できません。");
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
+    rerender(treeOf({ lines: REPRICED }));
 
-    const dialog = within(screen.getByRole("alertdialog"));
-
-    expect(await dialog.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
-    expect(dialog.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
+    expect(sent(1)).toStrictEqual(sent(0));
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
   });
 
-  it("クーポンの拒否では、確かめを開いたまま中に理由を出す", async () => {
+  it("クーポンの拒否では、確かめを閉じて理由を画面に出し、そこへ focus を移す", async () => {
     placeOrderAnswer.mockResolvedValue(
       failedActionState({
         formError: "クーポンを使えませんでした。",
@@ -289,25 +295,29 @@ describe("PriceChangeConfirm", () => {
     await open();
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
 
-    expect(
-      await within(screen.getByRole("alertdialog")).findByText("クーポンを使えませんでした。"),
-    ).toBeVisible();
+    expect(await screen.findByText("クーポンを使えませんでした。")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
   });
 
-  it("選んでいたクーポンが外れたら画面に出し、確かめを開いている間はその中だけに出す", async () => {
+  it("確かめを開いている間に選んでいたクーポンが外れたら、使わない注文になることを、その中だけに出す", async () => {
     const { rerender } = renderWithCoupon();
 
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
     rerender(treeOf({ coupons: [] }));
 
-    expect(await screen.findByText("選んでいたクーポンは外れました。")).toBeVisible();
+    const dialog = within(screen.getByRole("alertdialog"));
 
-    await open();
-
-    expect(screen.getAllByText("選んでいたクーポンは外れました。")).toHaveLength(1);
+    expect(dialog.getByText("選んでいたクーポンは外れました。")).toBeVisible();
     expect(
-      within(screen.getByRole("alertdialog")).getByText("選んでいたクーポンは外れました。"),
+      dialog.getByText("このまま確定すると、クーポンを使わない注文になります。"),
     ).toBeVisible();
+    expect(screen.getAllByText("選んでいたクーポンは外れました。")).toHaveLength(1);
+
+    await userEvent.click(dialog.getByRole("button", { name: "確認へ戻る" }));
+
+    expect(screen.getByText("選んでいたクーポンは外れました。")).toBeVisible();
   });
 
   it("送信の記録で止まったら、確かめを閉じて、止めた理由を画面に出す", async () => {

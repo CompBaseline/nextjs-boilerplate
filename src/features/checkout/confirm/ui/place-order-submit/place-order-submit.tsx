@@ -118,8 +118,7 @@ function PlaceOrderNotice({
 
 /** 選んでいたクーポンが外れ、確定するとクーポンを使わない注文になることを出す。確定できなければ出さない。 */
 function CouponDroppedNotice() {
-  const { couponDropped } = usePlaceOrderSubmission();
-  const { orderable } = usePlaceOrderState();
+  const { couponDropped, orderable } = usePlaceOrderState();
 
   return couponDropped && orderable ? (
     <FormFeedback

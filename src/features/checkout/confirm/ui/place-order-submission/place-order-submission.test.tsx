@@ -149,6 +149,7 @@ describe("usePlaceOrderSubmission", () => {
       "在庫か価格の変化で拒まれたら",
       failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
     ],
+    ["クーポンを拒まれたら", rejectedCoupon()],
   ])("%s、画面の内容を確かめ直してもらう結果を持つ", async (_, answer) => {
     placeOrderAnswer.mockResolvedValue(answer);
 
@@ -159,7 +160,6 @@ describe("usePlaceOrderSubmission", () => {
   });
 
   it.each<[string, PlaceOrderFormState]>([
-    ["クーポンの拒否", rejectedCoupon()],
     ["結果の定まらない失敗", failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE })],
     ["分類を持たない失敗", failedActionState({ formError: "読めません" })],
   ])("%sでは、確かめ直してもらう結果を持たない", async (_, answer) => {
@@ -172,7 +172,7 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("確かめ直し")).toHaveTextContent("なし");
   });
 
-  it("前の結果が分からないまま送り直して競合したら、確かめ直してもらう結果を持たない", async () => {
+  it("前の結果が分からないまま送り直して競合しても、前の結果は不明のまま、確かめ直してもらう結果を持つ", async () => {
     placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
       .mockResolvedValueOnce(
@@ -180,11 +180,14 @@ describe("usePlaceOrderSubmission", () => {
       );
 
     render(treeOf());
+    const key = read("キー").textContent;
     await click("送る");
     await click("送る");
 
     expect(read("理由")).toHaveTextContent(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
-    expect(read("確かめ直し")).toHaveTextContent("なし");
+    expect(read("確かめ直し")).toHaveTextContent("あり");
+    expect(read("前の結果")).toHaveTextContent("不明");
+    expect(read("キー")).toHaveTextContent(key);
   });
 
   it("選んだクーポンを手放すと外れたことを持ち、選び直すと消す", async () => {
