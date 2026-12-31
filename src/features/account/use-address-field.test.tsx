@@ -270,6 +270,18 @@ describe("useAddressField", () => {
     expect(screen.getByTestId("message")).toBeEmptyDOMElement();
   });
 
+  it("焦点が外れた直後に画面を離れたら、始めた取得を打ち切る", async () => {
+    const { unmount } = renderProbe();
+
+    await act(async () => {
+      fireEvent.blur(screen.getByLabelText("郵便番号"));
+      unmount();
+    });
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(fetchAddresses.mock.calls[0]?.[1].aborted).toBe(true);
+  });
+
   it("引いた郵便番号のまま焦点が外れ直しても、2 度は引かない", async () => {
     const user = userEvent.setup();
 

@@ -281,7 +281,7 @@ describe("ProfileForm", () => {
     expect(screen.getByText(/郵便番号から住所を補完しました。/)).toBeInTheDocument();
   });
 
-  it("検索を押し終える前に 1 回目の住所が届いたら、もう 1 度引き、後の住所を残す", async () => {
+  it("検索を押し終える前に住所が届いても引き直さず、押し直したときだけ引き直す", async () => {
     const user = userEvent.setup();
     const answerFirst = holdAddress(OTHER_ADDRESS);
     const answerSecond = holdAddress(ANOTHER_ADDRESS);
@@ -295,6 +295,11 @@ describe("ProfileForm", () => {
     expect(screen.getByLabelText("市区町村")).toHaveValue(OTHER_ADDRESS.city);
 
     await user.pointer({ keys: "[/MouseLeft]", target: search });
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("市区町村")).toHaveValue(OTHER_ADDRESS.city);
+
+    await user.click(search);
     await act(async () => answerSecond());
 
     expect(fetchAddresses).toHaveBeenCalledTimes(2);
