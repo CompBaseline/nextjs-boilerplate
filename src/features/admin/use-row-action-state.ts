@@ -77,12 +77,12 @@ export function useRowActionState<S extends ActionState<unknown>>(
   initial: S,
   { conflict = "state-conflict", label: labelField, row: rowField }: RowActionReading,
 ): [RowActionState<S>["answers"], (formData: FormData) => void] {
-  const checkedAction = useRecheckOnRefusal(action);
+  const sendChecked = useRecheckOnRefusal(action);
   const [{ answers }, dispatch] = useActionState<RowActionState<S>, FormData>(
     async (previous, formData) => {
       const row = readText(formData, rowField);
       const [latest] = previous.answers;
-      const result = await checkedAction(latest.result, formData);
+      const result = await sendChecked(latest.result, formData);
       const openRows = new Set(previous.openRows);
       const order = latest.order + 1;
       const settledBefore =
