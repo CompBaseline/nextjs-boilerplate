@@ -52,10 +52,11 @@
 | サイドバー | 中身あり / 空 / 閉じている | `Features/Cart/Panel/{WithLines,Empty,Closed}` |
 | header のエントリポイント | バンドごとの姿 | `Features/Cart/HeaderAction/{PC,Tablet,Mobile}` |
 | カートに追加 | 一覧が替わった後に届いた失敗 | `Features/Cart/AddToCartFailures/{LateFailureAfterMoving,LateUnknownAfterMoving}` |
+| | 引き出しが開いている間に届いた失敗 | `Features/Cart/HeaderDrawer/{OpenWithAddFailure,OpenWithAddUnknown}` |
 | ローディング表示 | loading | `Features/Cart/Skeleton` |
 
 **loading は画面に 1 つだけです。**置き方は「運用」の 1 つめ。**error も画面としては持たず**、操作の失敗は
-その操作の隣に出ます（`ui/action-error/`）。操作した行がもう無いときは、本文のいちばん上に出ます（`ui/row-results/`）。取得の失敗は route の `error` 境界
+その操作の隣に出ます（`ui/action-error/`）。操作した行がもう無いときは、本文のいちばん上に出ます（`ui/row-results/`）。カートへの追加の失敗は、引き出しが開いている間は、引き出しのいちばん上にも出ます。押したボタンが引き出しの後ろにあるためです。取得の失敗は route の `error` 境界
 （`src/app/(shop)/cart/error.tsx`）が受けます。
 
 ## 構成
@@ -84,6 +85,8 @@
 | `facade/paths/` | この feature が持つルート。購入確認がカートへ戻る導線に引く |
 | `facade/add-to-cart/` | 商品をカートへ入れる操作。**他の feature が使うエンドポイント** |
 | `facade/add-to-cart/add-to-cart-failures.tsx` | 商品の一覧を包み、送った行がもう画面に無い失敗を、一覧の上に出す。行が残っている失敗は、行の中に出したままにする |
+| `facade/add-to-cart/add-to-cart-memory.tsx` | 追加の記憶。外枠が持つ。押した順、結果の分からない追加、引き出しに出す失敗を覚える |
+| `facade/add-to-cart/add-to-cart-failure-notice.tsx` | 追加の失敗を、押したボタンから離れた所に、商品名を添えて出す。一覧の上と、引き出しの中で使う |
 | `facade/add-to-cart/__mocks__/` | 同じエンドポイントのカタログでの差し替え |
 | `facade/line-issues/` | 明細に立った事情の表示。**購入確認も同じ強さと言い方で出すためのエンドポイント** |
 | `ui/contents/` | カートの中身（小計・導線・明細）。器を持たず、置き場所は呼び出し元が決める |
@@ -132,7 +135,7 @@
 | `setCartItemQuantityAction` | `actions.ts` | `CartActionState` | `revalidatePath` | その操作の隣に出す |
 | `removeCartItemAction` | `actions.ts` | `CartActionState` | 同上。取り消しの案内を消えた行の場所へ | 同上 |
 | `clearCartAction` | `actions.ts` | `CartActionState` | 同上 | 同上 |
-| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | 同上。中身を開く | 同上 |
+| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | 同上。中身を開く | その操作の隣と、開いている間は引き出しのいちばん上に出す |
 
 **`addToCartAction` だけ置き場が違います。** 呼ぶのは他の feature で、区画は feature の内部を
 参照できないため（`architecture.ts` の `features-facade`）、Action も区画の中に置きます。

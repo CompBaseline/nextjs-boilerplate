@@ -58,10 +58,11 @@ round trip**, and `/api/auth/callback` calls it.
 | Sidebar | With contents / empty / closed | `Features/Cart/Panel/{WithLines,Empty,Closed}` |
 | Header entry point | Form per band | `Features/Cart/HeaderAction/{PC,Tablet,Mobile}` |
 | Add to cart | A failure that arrives after the list changed | `Features/Cart/AddToCartFailures/{LateFailureAfterMoving,LateUnknownAfterMoving}` |
+| | A failure that arrives while the drawer is open | `Features/Cart/HeaderDrawer/{OpenWithAddFailure,OpenWithAddUnknown}` |
 | Loading UI | loading | `Features/Cart/Skeleton` |
 
 **There is only one loading on the screen.** How it is placed is the first item under Operations. **There is no
-error as a screen either**; an operation's failure appears next to that operation (`ui/action-error/`), or at the top of the body when its row is no longer there (`ui/row-results/`). A fetch
+error as a screen either**; an operation's failure appears next to that operation (`ui/action-error/`), or at the top of the body when its row is no longer there (`ui/row-results/`). A failure to add to the cart also appears at the top of the drawer while the drawer is open, because the pressed button is behind it. A fetch
 failure is taken by the route's `error` boundary (`src/app/(shop)/cart/error.tsx`).
 
 ## Structure
@@ -90,6 +91,8 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `facade/paths/` | The routes this feature owns. Checkout confirmation draws on them for the path back to the cart |
 | `facade/add-to-cart/` | The operation that puts a product in the cart. **The endpoint other features use** |
 | `facade/add-to-cart/add-to-cart-failures.tsx` | Wraps a list of products and shows, above it, a failure whose row is no longer on the screen. A failure whose row is still there stays in the row |
+| `facade/add-to-cart/add-to-cart-memory.tsx` | Memory of the additions, held by the outer frame: the order they were pressed, the ones whose outcome is unknown, and the failures to show in the drawer |
+| `facade/add-to-cart/add-to-cart-failure-notice.tsx` | Shows a failure to add away from the button that was pressed, with the product's name. Used above the list and in the drawer |
 | `facade/add-to-cart/__mocks__/` | Replacing that endpoint in the catalog |
 | `facade/line-issues/` | Displaying the issues raised on a line. **The endpoint that lets checkout confirmation show them with the same weight and wording** |
 | `ui/contents/` | The cart contents (subtotal, paths, lines). Holds no container; the caller decides where it goes |
@@ -138,7 +141,7 @@ going back to look for products (`products`). Both are route identifiers their o
 | `setCartItemQuantityAction` | `actions.ts` | `CartActionState` | `revalidatePath` | Shown next to that operation |
 | `removeCartItemAction` | `actions.ts` | `CartActionState` | Same as above. The undo guidance goes where the vanished row was | Same as above |
 | `clearCartAction` | `actions.ts` | `CartActionState` | Same as above | Same as above |
-| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | Same as above. Opens the contents | Same as above |
+| `addToCartAction` | `facade/add-to-cart/` | `AddToCartState` | Same as above. Opens the contents | Shown next to that operation, and at the top of the drawer while it is open |
 
 **Only `addToCartAction` lives elsewhere.** Other features call it, and a facade section cannot reference the
 feature's internals (`features-facade` in `architecture.ts`), so the Action is also placed inside the section.
