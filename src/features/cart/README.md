@@ -242,6 +242,7 @@ obtained a cart since: it only adds, and the first addition of a visit is what c
 - **When no line can be bought, checkout cannot be entered**. Showing why you cannot proceed next to the lines is
   closer to the user's next action than telling them 「買えるものがない」 ("nothing can be bought") after they
   proceed
+- **The memory of additions lives in the outer frame, outside the list and the drawer.** The result of a later press is never replaced by that of an earlier one
 
 ## Related ADRs
 
