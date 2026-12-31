@@ -1151,7 +1151,7 @@ export function receivesActionResult(path: string, content: string): boolean {
  * @remarks
  * 見るのは構文の形だけです。hook に渡した値が受けた結果そのものか、確かめさせる関数を呼ぶ条件が
  * 正しいかは分かりません。hook が返した関数は名前で追うので、同じ名前の別の変数を使っていても、
- * 使っているとみなします。
+ * 使っているとみなします。関数を入れたオブジェクトや JSX を捨てていても、使っているとみなします。
  *
  * @param path - 受けるファイルのパス
  * @param rule - 分類。一覧に無ければ undefined
