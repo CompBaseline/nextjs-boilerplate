@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
 import { openedWith, sentView } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -534,6 +535,23 @@ describe("PlaceOrderError", () => {
     await act(async () => response.resolve(stopped()));
 
     const alert = await screen.findByRole("alert");
+
+    expect(alert.parentElement).toHaveFocus();
+  });
+
+  it("隠れている間に違いで止まったら、見えた後に、理由へ focus を移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(stopped());
+    const { hide, show, wrapper } = hideableArea();
+    render(treeOf(ORDERABLE_CART.lines), { wrapper });
+    await submit();
+    act(hide);
+    await act(async () => response.resolve(stopped()));
+    const alert = await screen.findByRole("alert");
+    expect(document.body).toHaveFocus();
+
+    act(show);
 
     expect(alert.parentElement).toHaveFocus();
   });

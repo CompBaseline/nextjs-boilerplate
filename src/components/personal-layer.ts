@@ -94,3 +94,43 @@ export function keepOpenedReadable(layer: HTMLElement): () => void {
     hideEmptied();
   };
 }
+
+/**
+ * フォーカスがどこにも無いか。
+ *
+ * @param element - フォーカスのある要素
+ * @returns 要素が無いか、`body` なら true
+ */
+export function isUnfocused(element: Element | null): boolean {
+  return element === null || element === document.body;
+}
+
+/** 囲んでいる区画の中で、フォーカスを読み、移す口。 */
+export type PersonalFocus = {
+  /**
+   * 中身が見えていればその場で行い、見えなければ預かって、見えた後に行う。中身が外れたら捨てる。
+   * 預かった後に行うときは、処理へ true を渡す。
+   */
+  readonly runWhenShown: (task: (isDelayed: boolean) => void) => void;
+  /** フォーカスのある要素を読む。見えなくしたためにフォーカスを失っていれば、失う前の要素を返す。 */
+  readonly readFocused: () => Element | null;
+};
+
+/** 囲んでいる区画の {@link PersonalFocus}。囲まれていない場所では、いつも見えている物として動く。 */
+export const PersonalFocusContext = createContext<PersonalFocus>({
+  runWhenShown: (task) => task(false),
+  readFocused: () => document.activeElement,
+});
+
+/**
+ * 人ごとの中身の中で、フォーカスを読み、移す口を読む。
+ *
+ * @remarks
+ * 見えなくした要素はフォーカスを受けません。操作の後にフォーカスを移す処理は `runWhenShown` に渡します。
+ * 預かった後に行うときは、隠れている間にほかの所へ移った利用者から、フォーカスを奪わないようにします。
+ *
+ * @returns 口。中身が見えなくなっても、同じ物を返し続ける
+ */
+export function usePersonalFocus(): PersonalFocus {
+  return useContext(PersonalFocusContext);
+}

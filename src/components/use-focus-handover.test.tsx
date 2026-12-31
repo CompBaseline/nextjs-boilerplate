@@ -4,6 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { Activity, useRef } from "react";
 import { describe, expect, it } from "vitest";
 
+import { hideableArea } from "./personal-layer.fixture";
 import { useFocusHandover } from "./use-focus-handover";
 
 function Fixture({ isOffered = true, mode = "visible" }: { isOffered?: boolean; mode?: Mode }) {
@@ -97,5 +98,31 @@ describe("useFocusHandover", () => {
     rerender(<Fixture isOffered={false} />);
 
     expect(screen.getByTestId("to")).toHaveFocus();
+  });
+
+  it("人ごとの中身を隠している間に、focus を持っていた操作が消えたら、見えた後に移す", async () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { rerender } = render(<Fixture />, { wrapper });
+    await focus("操作");
+    await act(async () => hide());
+    rerender(<Fixture isOffered={false} />);
+    expect(document.body).toHaveFocus();
+
+    act(show);
+
+    expect(screen.getByTestId("to")).toHaveFocus();
+  });
+
+  it("人ごとの中身を隠している間に操作が消え、見えたときに focus がほかにあれば、奪わない", async () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { rerender } = render(<Fixture />, { wrapper });
+    await focus("操作");
+    await act(async () => hide());
+    rerender(<Fixture isOffered={false} />);
+    await focus("隣");
+
+    act(show);
+
+    expect(screen.getByRole("button", { name: "隣" })).toHaveFocus();
   });
 });

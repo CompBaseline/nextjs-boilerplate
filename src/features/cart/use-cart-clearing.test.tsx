@@ -4,6 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 
@@ -12,6 +13,7 @@ const { clearCartAction } = vi.hoisted(() => ({ clearCartAction: vi.fn() }));
 vi.mock("./actions", () => ({ clearCartAction }));
 
 import type { CartActionState } from "./actions";
+import { CART_FOCUS_TARGET } from "./focus-target";
 import { useCartClearing } from "./use-cart-clearing";
 
 const NO_OPENER = { current: null };
@@ -34,6 +36,33 @@ async function openAndSend() {
   await act(async () => startTransition(() => result.current.submit(new FormData())));
 
   return { result, answer: (state: CartActionState) => act(async () => resolve(state)) };
+}
+
+/** 移り先になるカートの入口と、ほかの操作を置く。 */
+function placeButtons() {
+  const entrance = document.createElement("button");
+  const elsewhere = document.createElement("button");
+  entrance.dataset["cartFocus"] = CART_FOCUS_TARGET.ENTRANCE;
+  document.body.append(entrance, elsewhere);
+  onTestFinished(() => {
+    entrance.remove();
+    elsewhere.remove();
+  });
+
+  return { entrance, elsewhere };
+}
+
+/** 隠れる区画の中で、開いた操作がもう無い確認を作る。 */
+function openWithoutOpener() {
+  const area = hideableArea();
+  const { result } = renderHook(() => useCartClearing(NO_OPENER), { wrapper: area.wrapper });
+  result.current.dialog.onOpenAutoFocus(new Event("focus", { cancelable: true }));
+
+  return {
+    ...area,
+    closeDialog: () =>
+      result.current.dialog.onCloseAutoFocus(new Event("focus", { cancelable: true })),
+  };
 }
 
 describe("useCartClearing", () => {
@@ -79,5 +108,39 @@ describe("useCartClearing", () => {
 
     expect(result.current.isOpen).toBe(false);
     expect(result.current.state).toEqual({ status: "idle" });
+  });
+
+  it("見えているときに閉じたら、focus がほかに在っても、その場でカートの移り先へ移す", () => {
+    const { elsewhere, entrance } = placeButtons();
+    const { closeDialog } = openWithoutOpener();
+    elsewhere.focus();
+
+    closeDialog();
+
+    expect(entrance).toHaveFocus();
+  });
+
+  it("隠れている間に閉じたら、見えた後に、カートの移り先へ focus を移す", () => {
+    const { entrance } = placeButtons();
+    const { closeDialog, hide, show } = openWithoutOpener();
+    hide();
+    closeDialog();
+    expect(document.body).toHaveFocus();
+
+    show();
+
+    expect(entrance).toHaveFocus();
+  });
+
+  it("隠れている間に閉じ、見えたときに focus がほかに在れば、奪わない", () => {
+    const { elsewhere } = placeButtons();
+    const { closeDialog, hide, show } = openWithoutOpener();
+    hide();
+    closeDialog();
+    elsewhere.focus();
+
+    show();
+
+    expect(elsewhere).toHaveFocus();
   });
 });

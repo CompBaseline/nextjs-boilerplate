@@ -2,6 +2,8 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
+import { isUnfocused, usePersonalFocus } from "./personal-layer";
+
 /** {@link useFocusHandover} の指定。 */
 export type FocusHandoverOptions = {
   /** 操作を出しているか。false になった描画で、操作が消える。 */
@@ -16,12 +18,14 @@ export type FocusHandoverOptions = {
  * 操作が focus を持ったまま消えたら、focus を決めた所へ移す。
  *
  * @remarks
- * 利用者が先に focus を外していたときと、画面が隠れている間に消えたときは、動かしません。
+ * 利用者が先に focus を外していたときと、画面が裏に回っている間に消えたときは、動かしません。人ごとの
+ * 中身を見えなくしている間に消えたら、見えた後に移します。
  *
  * @param options - 操作を出しているかと、囲む要素と移し先
  */
 export function useFocusHandover({ isOffered, withinRef, toRef }: FocusHandoverOptions): void {
   const focusedRef = useRef<Element | null>(null);
+  const { runWhenShown, readFocused } = usePersonalFocus();
 
   useEffect(() => {
     const within = withinRef.current;
@@ -35,7 +39,7 @@ export function useFocusHandover({ isOffered, withinRef, toRef }: FocusHandoverO
       const left = focusedRef.current;
 
       queueMicrotask(() => {
-        if (left?.isConnected && focusedRef.current === left) {
+        if (left?.isConnected && focusedRef.current === left && readFocused() !== left) {
           focusedRef.current = null;
         }
       });
@@ -53,7 +57,7 @@ export function useFocusHandover({ isOffered, withinRef, toRef }: FocusHandoverO
       within?.removeEventListener("focusout", forget);
       focusedRef.current = null;
     };
-  }, [withinRef]);
+  }, [readFocused, withinRef]);
 
   useLayoutEffect(() => {
     if (isOffered) {
@@ -61,13 +65,14 @@ export function useFocusHandover({ isOffered, withinRef, toRef }: FocusHandoverO
     }
 
     // 操作が focus を持ったまま消えると、focus は body へ落ちる。取り直しで消えたときも同じになる。
-    const isLost =
-      focusedRef.current?.isConnected === false && document.activeElement === document.body;
+    const isRemoved = focusedRef.current?.isConnected === false;
 
     focusedRef.current = null;
 
-    if (isLost) {
-      toRef.current?.focus({ preventScroll: true });
+    if (isRemoved) {
+      runWhenShown(() => {
+        if (isUnfocused(document.activeElement)) toRef.current?.focus({ preventScroll: true });
+      });
     }
-  }, [isOffered, toRef]);
+  }, [isOffered, runWhenShown, toRef]);
 }

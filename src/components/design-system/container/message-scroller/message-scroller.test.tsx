@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
+
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -328,6 +330,37 @@ describe("MessageScroller", () => {
     scrollTo(viewport, maxScrollTop(viewport));
 
     expect(document.body).toHaveFocus();
+  });
+
+  it("隠れている間に、focus を持っていた操作が消えたら、見えた後に、focus をスクロールする枠へ移す", () => {
+    const { hide, show, wrapper } = hideableArea();
+    render(<Fixture />, { wrapper });
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    act(() => screen.getByRole("button", { name: "最新へ移動" }).focus());
+    act(hide);
+    scrollTo(viewport, maxScrollTop(viewport));
+    expect(document.body).toHaveFocus();
+
+    act(show);
+
+    expect(viewport).toHaveFocus();
+  });
+
+  it("隠れている間に操作が消え、見えたときに focus がほかにあれば、奪わない", () => {
+    const { hide, show, wrapper } = hideableArea();
+    render(<Fixture />, { wrapper });
+    render(<input aria-label="検索" />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    act(() => screen.getByRole("button", { name: "最新へ移動" }).focus());
+    act(hide);
+    scrollTo(viewport, maxScrollTop(viewport));
+    act(() => screen.getByLabelText("検索").focus());
+
+    act(show);
+
+    expect(screen.getByLabelText("検索")).toHaveFocus();
   });
 
   it("末尾にいる間は内容が増えても末尾へ追従する", () => {

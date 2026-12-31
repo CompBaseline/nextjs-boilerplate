@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, renderHook } from "@testing-library/react";
+import { act, type RenderHookOptions, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { hideableArea } from "./personal-layer.fixture";
 import { useConfirmationDialog } from "./use-confirmation-dialog";
 
 function buttonInDocument(): HTMLButtonElement {
@@ -13,12 +14,16 @@ function buttonInDocument(): HTMLButtonElement {
   return button;
 }
 
-function renderDialog({ pending = false }: { pending?: boolean } = {}) {
+function renderDialog(
+  { pending = false }: { pending?: boolean } = {},
+  rendering: RenderHookOptions<unknown> = {},
+) {
   const fallback = buttonInDocument();
   const onDismiss = vi.fn();
   const onOpen = vi.fn();
-  const { result } = renderHook(() =>
-    useConfirmationDialog({ onDismiss, onOpen, openerRef: { current: fallback }, pending }),
+  const { result } = renderHook(
+    () => useConfirmationDialog({ onDismiss, onOpen, openerRef: { current: fallback }, pending }),
+    rendering,
   );
 
   return { fallback, onDismiss, onOpen, result };
@@ -128,5 +133,75 @@ describe("useConfirmationDialog", () => {
     result.current.onCloseAutoFocus(focusEvent());
 
     expect(fallback).toHaveFocus();
+  });
+
+  it("見えているときに閉じたら、focus がほかに在っても、その場で渡された要素へ移す", () => {
+    const { fallback, result } = renderDialog();
+    result.current.onOpenAutoFocus(focusEvent());
+    buttonInDocument().focus();
+
+    result.current.onCloseAutoFocus(focusEvent());
+
+    expect(fallback).toHaveFocus();
+  });
+
+  // ----- 中身が隠れている間 -----
+  it("隠れている間に失敗を出して開いたら、見えた後に、その知らせへ focus を移す", () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderDialog({}, { wrapper });
+    const failure = document.createElement("div");
+    failure.tabIndex = -1;
+    document.body.append(failure);
+    result.current.failureRef.current = failure;
+    hide();
+    result.current.onOpenAutoFocus(focusEvent());
+    expect(document.body).toHaveFocus();
+
+    show();
+
+    expect(failure).toHaveFocus();
+  });
+
+  it("隠れている間に開いても、隠れる前に focus の在った要素が残っていれば、既定の動きに任せる", () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderDialog({}, { wrapper });
+    const event = focusEvent();
+    buttonInDocument().focus();
+    hide();
+    result.current.onOpenAutoFocus(focusEvent());
+    show();
+
+    result.current.onCloseAutoFocus(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("隠れている間に閉じ、開いた操作が消えていたら、見えた後に、渡された要素へ focus を移す", () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { fallback, result } = renderDialog({}, { wrapper });
+    const event = focusEvent();
+    result.current.onOpenAutoFocus(focusEvent());
+    hide();
+    result.current.onCloseAutoFocus(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.body).toHaveFocus();
+
+    show();
+
+    expect(fallback).toHaveFocus();
+  });
+
+  it("隠れている間に閉じ、見えたときに focus がほかに在れば、奪わない", () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderDialog({}, { wrapper });
+    const elsewhere = buttonInDocument();
+    result.current.onOpenAutoFocus(focusEvent());
+    hide();
+    result.current.onCloseAutoFocus(focusEvent());
+    elsewhere.focus();
+
+    show();
+
+    expect(elsewhere).toHaveFocus();
   });
 });

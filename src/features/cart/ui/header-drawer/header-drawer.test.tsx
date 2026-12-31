@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ vi.mock("../../actions", () => ({
   setCartItemQuantityAction: vi.fn(),
 }));
 
+import { hideableArea } from "@/components/personal-layer.fixture";
 import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
@@ -148,6 +149,40 @@ describe("CartHeaderDrawer", () => {
     await waitFor(() => expect(dialog).toHaveFocus());
     rerender(screenOf(null));
     await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
+
+    await waitFor(() => expect(entrance()).toHaveFocus());
+  });
+
+  it("隠れている間に閉じ、開いた操作も消えていたら、見えた後に、入口へ focus を移す", async () => {
+    const user = userEvent.setup();
+    const { hide, show, wrapper } = hideableArea();
+    const screenOf = (opener: ReactNode) => (
+      <>
+        {opener}
+        <CartHeaderToggle count={CART.lines.length} />
+        <CartHeaderDrawer cart={CART} onReady={vi.fn()} />
+      </>
+    );
+    const { rerender } = render(
+      screenOf(
+        <button onClick={openFromProduct} type="button">
+          商品の側から開く
+        </button>,
+      ),
+      { wrapper },
+    );
+    await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+    await waitFor(() => expect(dialog).toHaveFocus());
+    act(hide);
+    rerender(screenOf(null));
+    act(() => useCartStore.setState({ isOpen: false }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    // focus の自動の復帰は、drawer が外れた後のタイマーで走る。
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(entrance()).not.toHaveFocus();
+
+    act(show);
 
     await waitFor(() => expect(entrance()).toHaveFocus());
   });

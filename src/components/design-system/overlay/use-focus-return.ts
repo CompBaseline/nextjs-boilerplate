@@ -2,6 +2,8 @@
 
 import { useCallback, useRef } from "react";
 
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
+
 /** {@link useFocusReturn} が受け取り、合成して返す auto focus の handler。Radix の Content と同じ形。 */
 export type FocusReturnHandlers = {
   /** 呼び出し側が Content に渡した handler。先に呼ばれ、`preventDefault()` すると focus を動かさない。 */
@@ -84,14 +86,15 @@ export function useFocusReturn({
   onCloseAutoFocus,
 }: FocusReturnHandlers): Required<FocusReturnHandlers> {
   const focusReturn = useRef<FocusReturn | null>(null);
+  const { runWhenShown, readFocused } = usePersonalFocus();
 
   /** 開いたときに focus があった要素を記録し、呼び出し側の handler を呼ぶ。 */
   const rememberInvoker = useCallback(
     (event: Event) => {
-      focusReturn.current = focusReturnFrom(document.activeElement);
+      focusReturn.current = focusReturnFrom(readFocused());
       onOpenAutoFocus?.(event);
     },
-    [onOpenAutoFocus],
+    [onOpenAutoFocus, readFocused],
   );
 
   /** 呼び出し側の handler を呼んだうえで、記録した戻し先へ focus を戻す。 */
@@ -105,9 +108,12 @@ export function useFocusReturn({
 
       if (event.defaultPrevented || recorded === null) return;
 
-      if (moveFocusBack(recorded)) event.preventDefault();
+      runWhenShown((isDelayed) => {
+        if (isDelayed && !isUnfocused(document.activeElement)) return;
+        if (moveFocusBack(recorded)) event.preventDefault();
+      });
     },
-    [onCloseAutoFocus],
+    [onCloseAutoFocus, runWhenShown],
   );
 
   return { onCloseAutoFocus: returnFocus, onOpenAutoFocus: rememberInvoker };

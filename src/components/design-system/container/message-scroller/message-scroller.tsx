@@ -16,6 +16,7 @@ import {
 import { assignRef } from "@/components/assign-ref";
 import { cn } from "@/components/cn";
 import { ArrowDownIcon } from "@/components/icon";
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 
 import { Button } from "../../action/button/button";
 import { BUTTON_SIZE, BUTTON_VARIANT } from "../../action/button/button.definition";
@@ -147,6 +148,7 @@ export function MessageScroller({
   const returningRef = useRef(false);
   const placeRef = useRef<ReadingPlace | null>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
+  const { runWhenShown, readFocused } = usePersonalFocus();
 
   const setButtonElement = useCallback((element: HTMLElement | null) => {
     buttonRef.current = element;
@@ -158,13 +160,22 @@ export function MessageScroller({
    * @param viewport - スクロールする枠
    * @param next - 末尾にいるものとして扱うか
    */
-  const showAtEnd = useCallback((viewport: HTMLElement, next: boolean) => {
-    if (next && buttonRef.current?.matches(":focus")) {
-      viewport.focus({ preventScroll: true });
-    }
+  const showAtEnd = useCallback(
+    (viewport: HTMLElement, next: boolean) => {
+      const button = buttonRef.current;
 
-    setAtEnd(next);
-  }, []);
+      if (next && button !== null && readFocused() === button) {
+        runWhenShown((isDelayed) => {
+          if (isDelayed && !isUnfocused(document.activeElement)) return;
+
+          viewport.focus({ preventScroll: true });
+        });
+      }
+
+      setAtEnd(next);
+    },
+    [readFocused, runWhenShown],
+  );
 
   const isAtEdge = useCallback(
     (viewport: HTMLElement) =>

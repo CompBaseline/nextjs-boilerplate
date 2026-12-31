@@ -11,23 +11,12 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/design-system/overlay/drawer/drawer";
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
 import { focusCartEntrance } from "../../focus-target";
 import { CartContents } from "../contents/contents";
-
-/**
- * drawer が閉じて、focus がどこにも戻らなかったら、入口へ移す。
- *
- * @remarks
- * 開いたときの要素へ戻す処理が終わってから確かめます。先に入口へ移すと、戻せるときにも入口を経由します。
- */
-function focusEntranceIfLost(): void {
-  queueMicrotask(() => {
-    if (document.activeElement === document.body) focusCartEntrance();
-  });
-}
 
 /** `CartHeaderDrawer` の props。 */
 export type CartHeaderDrawerProps = {
@@ -57,10 +46,23 @@ export function CartHeaderDrawer({ cart, onReady }: CartHeaderDrawerProps) {
   const isOpen = useCartStore((state) => state.isOpen);
   const setOpen = useCartStore((state) => state.setOpen);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const { runWhenShown } = usePersonalFocus();
   const focusSurface = useCallback((event: Event) => {
     event.preventDefault();
     surfaceRef.current?.focus();
   }, []);
+  /**
+   * 閉じて、focus がどこにも戻らなかったら、入口へ移す。
+   *
+   * 開いたときの要素へ戻す処理が終わってから確かめる。先に入口へ移すと、戻せるときにも入口を経由する。
+   */
+  const focusEntranceIfLost = useCallback(() => {
+    runWhenShown(() => {
+      queueMicrotask(() => {
+        if (isUnfocused(document.activeElement)) focusCartEntrance();
+      });
+    });
+  }, [runWhenShown]);
 
   useEffect(() => {
     onReady();

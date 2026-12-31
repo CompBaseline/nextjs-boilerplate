@@ -3,6 +3,8 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
+
 import { useFocusReturn } from "./use-focus-return";
 
 afterEach(() => {
@@ -308,5 +310,52 @@ describe("useFocusReturn", () => {
 
     expect(second.defaultPrevented).toBe(false);
     expect(invoker).not.toHaveFocus();
+  });
+
+  // ----- 人ごとの中身を隠している間 -----
+  it("隠れている間に閉じたら、見えた後に、開いたときの要素へ戻す", () => {
+    const { invoker } = mountInvoker();
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderHook(() => useFocusReturn({}), { wrapper });
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.blur();
+    hide();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+    expect(document.body).toHaveFocus();
+
+    show();
+
+    expect(invoker).toHaveFocus();
+  });
+
+  it("隠れている間に閉じ、見えたときに focus がほかの要素にあれば、奪わない", () => {
+    const { invoker } = mountInvoker();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderHook(() => useFocusReturn({}), { wrapper });
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.blur();
+    hide();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+    elsewhere.focus();
+
+    show();
+
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("隠れている間に開いたら、隠れる前に focus があった要素を、戻し先にする", () => {
+    const { invoker } = mountInvoker();
+    const { hide, show, wrapper } = hideableArea();
+    const { result } = renderHook(() => useFocusReturn({}), { wrapper });
+    hide();
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    show();
+    invoker.blur();
+
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(invoker).toHaveFocus();
   });
 });

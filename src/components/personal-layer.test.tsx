@@ -71,7 +71,13 @@ import {
   TooltipTrigger,
 } from "./design-system/overlay/tooltip/tooltip";
 import { PersonalContent } from "./personal-content";
-import { keepOpenedReadable, PersonalLayer, usePersonalLayer } from "./personal-layer";
+import {
+  isUnfocused,
+  keepOpenedReadable,
+  PersonalLayer,
+  usePersonalFocus,
+  usePersonalLayer,
+} from "./personal-layer";
 
 beforeAll(() => {
   // Radix と vaul が開くときに使う API を、jsdom は持たない。
@@ -237,6 +243,30 @@ describe("PersonalLayer", () => {
 
     expect(outer).toHaveTextContent(/^外の中身$/);
     expect(inner).toHaveTextContent(/^内の中身$/);
+  });
+});
+
+describe("isUnfocused", () => {
+  it.each([
+    { name: "要素が無い", read: () => null, expected: true },
+    { name: "body", read: () => document.body, expected: true },
+    { name: "欄", read: () => document.createElement("input"), expected: false },
+  ])("$name なら $expected", ({ read, expected }) => {
+    expect(isUnfocused(read())).toBe(expected);
+  });
+});
+
+describe("usePersonalFocus", () => {
+  it("囲まれていなければ、渡された処理をその場で行い、フォーカスのある要素をそのまま答える", () => {
+    render(<input aria-label="検索" />);
+    const { runWhenShown, readFocused } = renderHook(usePersonalFocus).result.current;
+    const field = screen.getByLabelText("検索");
+    const move = vi.fn((_isDelayed: boolean) => field.focus());
+    runWhenShown(move);
+
+    expect(move.mock.calls).toEqual([[false]]);
+    expect(field).toHaveFocus();
+    expect(readFocused()).toBe(field);
   });
 });
 
