@@ -15,7 +15,7 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { EARPHONE_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "./place-order-submission";
 
 const COUPON_ID = toCouponId("0193a1c0-0001-7000-8000-000000000001");
@@ -74,7 +74,7 @@ async function click(name: string) {
 }
 
 function rejectedCoupon(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError: "使えませんでした",
     fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください"] },
     kind: ErrorKind.VALIDATION,
@@ -130,7 +130,7 @@ describe("usePlaceOrderSubmission", () => {
 
   it("違い以外の失敗では、理由だけを持ち、止まった結果は持たない", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
     );
 
     render(treeOf());
@@ -147,7 +147,7 @@ describe("usePlaceOrderSubmission", () => {
     ],
     [
       "在庫か価格の変化で拒まれたら",
-      failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
     ],
     ["クーポンを拒まれたら", rejectedCoupon()],
   ])("%s、画面の内容を確かめ直してもらう結果を持つ", async (_, answer) => {
@@ -176,7 +176,7 @@ describe("usePlaceOrderSubmission", () => {
     placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
       .mockResolvedValueOnce(
-        failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+        refetchedFailure({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
       );
 
     render(treeOf());

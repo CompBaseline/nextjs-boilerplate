@@ -17,7 +17,7 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
 
@@ -105,7 +105,7 @@ function unavailable(formError = UNAVAILABLE_FORM_ERROR): PlaceOrderFormState {
 }
 
 function rejectedCoupon(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError: REJECTED_FORM_ERROR,
     fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
     kind: ErrorKind.VALIDATION,
@@ -280,7 +280,7 @@ describe("PlaceOrderStateProvider", () => {
   it("続けて確定を送っても 1 回目だけを送り、結果が定まらなければ同じ鍵で送り直させる", async () => {
     placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ kind: ErrorKind.UNAVAILABLE }))
-      .mockResolvedValue(failedActionState({ kind: ErrorKind.CONFLICT }));
+      .mockResolvedValue(refetchedFailure({ kind: ErrorKind.CONFLICT }));
 
     const { container } = render(
       <OrderStage>
@@ -582,7 +582,7 @@ describe("usePlaceOrderState", () => {
 
   it("確定が衝突で拒まれたら、次の送信を別の鍵で送る", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }),
     );
 
     const { container } = render(
@@ -743,7 +743,7 @@ describe("usePlaceOrderState", () => {
 
   it("衝突で拒まれた後にクーポンを選び直しても、フォーム全体の文言を残す", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT }),
     );
 
     renderCouponFlow();
@@ -759,7 +759,7 @@ describe("usePlaceOrderState", () => {
   // ----- 確定の結果が定まらないとき -----
   it("結果が定まらない失敗のあとの送り直しが続けて衝突しても、どちらとも読める文言を出し、同じ鍵のままクーポンを選び直させない", async () => {
     const conflicted = (): PlaceOrderFormState =>
-      failedActionState({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT });
+      refetchedFailure({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT });
 
     placeOrderAnswer
       .mockResolvedValueOnce(unavailable())

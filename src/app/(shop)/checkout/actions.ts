@@ -112,17 +112,23 @@ function purchaseFailureState(error: unknown): OrderState {
   if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
     refresh();
 
-    return failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
+    return {
+      ...failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT }),
+      refetched: true,
+    };
   }
 
   if (isCouponRejected(error)) {
     refresh();
 
-    return failedActionState({
-      formError: COUPON_REJECTED_MESSAGE,
-      fieldErrors: { [COUPON_ID_FIELD]: [COUPON_REJECTED_FIELD_MESSAGE] },
-      kind: ErrorKind.VALIDATION,
-    });
+    return {
+      ...failedActionState({
+        formError: COUPON_REJECTED_MESSAGE,
+        fieldErrors: { [COUPON_ID_FIELD]: [COUPON_REJECTED_FIELD_MESSAGE] },
+        kind: ErrorKind.VALIDATION,
+      }),
+      refetched: true,
+    };
   }
 
   return actionStateFromError(error);
@@ -184,7 +190,7 @@ const LINES_CONTENT = "lines";
 /** 購入の記録に残す、クーポンの項目。使わないなら載せない。 */
 const COUPON_CONTENT = "coupon";
 
-type OrderState = ActionState<string, typeof COUPON_ID_FIELD>;
+type OrderState = ActionState<string, typeof COUPON_ID_FIELD> & { readonly refetched?: true };
 
 /**
  * 購入を送る前に、画面で見せた内容を確かめて記録する。
@@ -261,6 +267,9 @@ export async function reserveOrderAction(
  * **クーポンを理由に拒まれたら、候補を取り直してから返します。** 拒まれたクーポンは取り直した候補に
  * 並びません（[機能要件](../../../../docs/spec/route/shop/checkout/page.function.md#submitting-the-order)）。
  *
+ * **取り直したことは、返す失敗の分類が替わっても伝えます。** 前の購入の結果が分からないままなら、
+ * クーポンの拒否も結果の分からない失敗に替わり、分類からは読めません。
+ *
  * **成立したら、積み増しではなく置き換えで完了画面へ移ります。** 確定した後の確認画面はもう見せる
  * 内容を持たず、被せた overlay の中から確定したときは、その overlay が積んだ 1 件が戻り先として残ります。
  *
@@ -277,7 +286,8 @@ export async function sendOrderAction(
     lines: readonly ShownLine[];
     purchaseId: string | null;
     unsent: UnsentOrder | null;
-  } = { lines: [], purchaseId: null, unsent: null };
+    refetched: boolean;
+  } = { lines: [], purchaseId: null, unsent: null, refetched: false };
   const result = await sendRecorded<OrderState>(ORDER, recorded, {
     run: async (send, content) => {
       const recordedContent = new Map(content);
@@ -304,6 +314,7 @@ export async function sendOrderAction(
         unstable_rethrow(error);
 
         const state = purchaseFailureState(error);
+        ordered.refetched = state.refetched === true;
         if (!send.isSent) reportUnsentFailure(ORDER.name, error);
 
         return state;
@@ -322,6 +333,10 @@ export async function sendOrderAction(
   }
 
   const reply = toSendReply(result, PLACE_ORDER_CONFLICT, CHECKOUT_PATH);
+
+  if (reply.status === "failed" && ordered.refetched) {
+    return { ...reply, state: { ...reply.state, refetched: true } };
+  }
 
   if (reply.status !== "completed" || reply.state.status !== "success") {
     return reply;

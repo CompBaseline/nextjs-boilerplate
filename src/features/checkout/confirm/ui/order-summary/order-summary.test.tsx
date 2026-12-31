@@ -21,7 +21,7 @@ import {
 } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { CouponChoice, CouponChoices } from "../coupon-choices/coupon-choices";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { OrderSummary } from "./order-summary";
@@ -64,7 +64,31 @@ function treeOf(cart: Cart) {
 }
 
 function refused(): PlaceOrderFormState {
-  return failedActionState({ formError: CONFLICT, kind: ErrorKind.CONFLICT });
+  return refetchedFailure({ formError: CONFLICT, kind: ErrorKind.CONFLICT });
+}
+
+/** 画面を取り直させる失敗と、その理由の文。 */
+const REFETCHING: readonly [string, string, PlaceOrderFormState][] = [
+  [
+    "見せた内容との違いで止まり",
+    "新しい内容を確かめてください。",
+    { status: "error", formError: "新しい内容を確かめてください。", contentChanged: true },
+  ],
+  ["在庫か価格の変化で拒まれ", CONFLICT, refused()],
+  [
+    "クーポンを拒まれ",
+    "クーポンを使えませんでした。",
+    refetchedFailure({
+      formError: "クーポンを使えませんでした。",
+      fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+      kind: ErrorKind.VALIDATION,
+    }),
+  ],
+];
+
+/** 理由の文を出している案内の器。記録の案内も `alert` なので、文で見分ける。 */
+function noticeOf(reason: string) {
+  return screen.getByText(reason).closest('[role="alert"]')?.parentElement;
 }
 
 /** 金額を確かめて「はい」を押し、応答と取り直したカートを同じ更新で届ける。 */
@@ -142,23 +166,7 @@ describe("OrderSummary", () => {
     expect(await screen.findByRole("alertdialog")).toBeVisible();
   });
 
-  it.each<[string, string, PlaceOrderFormState]>([
-    [
-      "見せた内容との違いで止まり",
-      "新しい内容を確かめてください。",
-      { status: "error", formError: "新しい内容を確かめてください。", contentChanged: true },
-    ],
-    ["在庫か価格の変化で拒まれ", CONFLICT, refused()],
-    [
-      "クーポンを拒まれ",
-      "クーポンを使えませんでした。",
-      failedActionState({
-        formError: "クーポンを使えませんでした。",
-        fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
-        kind: ErrorKind.VALIDATION,
-      }),
-    ],
-  ])(
+  it.each(REFETCHING)(
     "確かめの中から送って%s、取り直しで金額の変わった印が消えたら、確かめは残らず、理由と違いを画面に出して focus を移す",
     async (_, reason, answer) => {
       await acceptAndRefetch(answer, cartWithChanged({ issues: [], unitPrice: "259.00" }));
@@ -189,22 +197,25 @@ describe("OrderSummary", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+    await waitFor(() => expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveFocus());
   });
 
-  it("取り直した内容で金額がまた変わっていたら、確かめを閉じ、確定を押したときにあらためて開く", async () => {
-    await acceptAndRefetch(refused(), cartWithChanged({ unitPrice: "259.00" }));
+  it.each(REFETCHING)(
+    "%s、取り直した内容で金額がまた変わっていたら、確かめを閉じ、確定を押したときにあらためて開く",
+    async (_, reason, answer) => {
+      await acceptAndRefetch(answer, cartWithChanged({ unitPrice: "259.00" }));
 
-    expect(await screen.findByText(CONFLICT)).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+      await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
 
-    expect(
-      within(screen.getByRole("alertdialog")).getByText(`${CHANGED_NAME}: $249.00 → $259.00`),
-    ).toBeVisible();
-    expect(placeOrderAnswer).toHaveBeenCalledOnce();
-  });
+      expect(
+        within(screen.getByRole("alertdialog")).getByText(`${CHANGED_NAME}: $249.00 → $259.00`),
+      ).toBeVisible();
+      expect(placeOrderAnswer).toHaveBeenCalledOnce();
+    },
+  );
 
   // ----- 買えない明細があるとき -----
   it("買えない明細があるとき、外れることを添える", () => {

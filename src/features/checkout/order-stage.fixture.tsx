@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import { fn } from "storybook/test";
 
 import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
-import { succeededActionState } from "@/model/action-state";
+import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord } from "@/model/submission-record";
 
 import { OrderRecord } from "./confirm/ui/order-record/order-record";
 import { PlaceOrderSubmission } from "./confirm/ui/place-order-submission/place-order-submission";
+import type { COUPON_ID_FIELD } from "./form-fields";
 import {
   PLACE_ORDER_CONFLICT,
   type PlaceOrderActions,
@@ -24,6 +25,18 @@ export const placeOrderAnswer = fn(
   (_formData: FormData): Promise<PlaceOrderFormState> =>
     Promise.resolve(succeededActionState("PURCHASE-CODE")),
 ).mockName("placeOrderAnswer");
+
+/**
+ * 画面の内容を取り直させた失敗を作る。
+ *
+ * @param failure - 失敗の中身
+ * @returns 確定の結果
+ */
+export function refetchedFailure(
+  failure: Parameters<typeof failedActionState<string, typeof COUPON_ID_FIELD>>[0],
+): PlaceOrderFormState {
+  return { ...failedActionState<string, typeof COUPON_ID_FIELD>(failure), refetched: true };
+}
 
 /** {@link placeOrderAnswer} の結果を返す Server Action の組。 */
 export const PLACE_ORDER_ACTIONS: PlaceOrderActions = recordedActions(

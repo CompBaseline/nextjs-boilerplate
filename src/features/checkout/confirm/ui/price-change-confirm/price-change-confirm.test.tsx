@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
 import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
@@ -16,7 +17,7 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { PARTIALLY_ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
@@ -25,6 +26,8 @@ import {
 import { PriceChangeConfirm } from "./price-change-confirm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 const NAMES = ["ノイズキャンセリングヘッドホン"];
 const COUPON: CartCoupon = {
   id: toCouponId("0193a1c0-0001-7000-8000-000000000001"),
@@ -93,12 +96,17 @@ function stoppedByChanges(): PlaceOrderFormState {
 
 /** 在庫か価格の変化で拒まれた応答。実際と同じく、呼ぶたびに別のものを返す。 */
 function refusedByChanges(): PlaceOrderFormState {
-  return failedActionState({ formError: "在庫か価格が変わりました。", kind: ErrorKind.CONFLICT });
+  return refetchedFailure({ formError: "在庫か価格が変わりました。", kind: ErrorKind.CONFLICT });
 }
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
 function sent(call: number): [string, FormDataEntryValue][] {
   return [...(placeOrderAnswer.mock.calls[call]?.[0] ?? [])];
+}
+
+/** 理由の文を出している案内の器。記録の案内も `alert` なので、文で見分ける。 */
+function noticeOf(reason: string) {
+  return screen.getByText(reason).closest('[role="alert"]')?.parentElement;
 }
 
 async function open() {
@@ -275,15 +283,48 @@ describe("PriceChangeConfirm", () => {
     rerender(treeOf({ lines: REPRICED }));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveTextContent(
+      "結果を確認できませんでした",
+    );
     expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
     expect(sent(1)).toStrictEqual(sent(0));
-    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+    await waitFor(() => expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveFocus());
+  });
+
+  it("前の結果が分からないまま送り直してクーポンで拒まれても、確かめを閉じて、前の結果が分からないことを画面に出し、同じ鍵を保つ", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(
+        refetchedFailure({
+          formError: "クーポンを使えませんでした。",
+          fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      );
+    renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("いまは確定できません。");
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(noticeOf(UNCLEAR_MESSAGE)).toHaveFocus());
+    expect(noticeOf(UNCLEAR_MESSAGE)).toHaveTextContent("結果を確認できませんでした");
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(sent(1)).toStrictEqual(sent(0));
+    expect(sent(2)).toStrictEqual(sent(0));
   });
 
   it("クーポンの拒否では、確かめを閉じて理由を画面に出し、そこへ focus を移す", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({
+      refetchedFailure({
         formError: "クーポンを使えませんでした。",
         fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
         kind: ErrorKind.VALIDATION,

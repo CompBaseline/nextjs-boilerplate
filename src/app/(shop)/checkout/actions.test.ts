@@ -523,9 +523,27 @@ describe("sendOrderAction", () => {
 
     expect((await run({ ref })).reply).toMatchObject({
       status: "failed",
-      state: { kind: ErrorKind.CONFLICT },
+      state: { kind: ErrorKind.CONFLICT, refetched: true },
       view: { state: "sent", ref },
     });
+  });
+
+  it("結果の分からない購入を送り直してクーポンで拒まれたら、結果が分からない失敗に替えても、取り直したことを伝える", async () => {
+    const ref = await leaveOpen({ [COUPON_ID_FIELD]: COUPON_ID });
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+    refresh.mockClear();
+
+    const { reply } = await run({ ref });
+
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.INTERNAL, refetched: true },
+      view: { state: "sent", ref },
+    });
+    expect(reply).not.toHaveProperty("state.fieldErrors.couponId");
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("在庫や価格が確定の瞬間に変わったときは、画面の内容を取り直させて、確かめ直させる", async () => {
@@ -539,6 +557,7 @@ describe("sendOrderAction", () => {
       status: "error",
       formError: expect.stringContaining("在庫か価格"),
       kind: ErrorKind.CONFLICT,
+      refetched: true,
     });
     expect(refresh).toHaveBeenCalledOnce();
     expect(revalidatePath).not.toHaveBeenCalled();
@@ -581,6 +600,7 @@ describe("sendOrderAction", () => {
       formError: expect.stringContaining("クーポン"),
       fieldErrors: { couponId: ["このクーポンは使えなくなりました。選び直してください。"] },
       kind: ErrorKind.VALIDATION,
+      refetched: true,
     });
   });
 

@@ -22,6 +22,7 @@ export type ContentChangedState = {
   readonly fieldErrors?: never;
   readonly kind?: never;
   readonly contentChanged: true;
+  readonly refetched?: never;
 };
 
 /**
@@ -32,7 +33,11 @@ export type ContentChangedState = {
  * 現れません。
  */
 export type PlaceOrderFormState =
-  | (ActionState<string, PlaceOrderField> & { readonly contentChanged?: never })
+  | (ActionState<string, PlaceOrderField> & {
+      readonly contentChanged?: never;
+      /** この失敗で、画面の内容を取り直させたか。 */
+      readonly refetched?: true;
+    })
   | ContentChangedState;
 
 /**

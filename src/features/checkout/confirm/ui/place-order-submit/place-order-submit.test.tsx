@@ -16,7 +16,7 @@ import { formatMoney } from "@/model/money";
 import { EARPHONE_LINE, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { CouponField } from "../coupon-field/coupon-field";
 import {
   PlaceOrderStateProvider,
@@ -58,11 +58,12 @@ function renderSubmit({ orderable = true, fullWidth = false } = {}) {
 
 /** 器の中で送信できる最小の姿。送信先は器が持つものをそのまま使う。 */
 function PlaceOrderForm({ orderable, fullWidth }: { orderable: boolean; fullWidth: boolean }) {
-  const { formAction, idempotencyKey } = usePlaceOrderState();
+  const { couponId, formAction, idempotencyKey } = usePlaceOrderState();
 
   return (
     <form action={formAction}>
       <input name={IDEMPOTENCY_KEY_FIELD} type="hidden" value={idempotencyKey} />
+      {couponId === null ? null : <input name={COUPON_ID_FIELD} type="hidden" value={couponId} />}
       <PlaceOrderSubmit fullWidth={fullWidth} label={LABEL} orderable={orderable} />
       <PlaceOrderError />
     </form>
@@ -97,6 +98,11 @@ function renderWithCouponChoice() {
       </PlaceOrderStateProvider>
     </OrderStage>,
   );
+}
+
+/** 理由の文を出している案内の器。記録の案内も `alert` なので、文で見分ける。 */
+function noticeOf(reason: string) {
+  return screen.getByText(reason).closest('[role="alert"]')?.parentElement;
 }
 
 async function submit() {
@@ -161,12 +167,12 @@ async function stopWith(lines: readonly CartLine[], { outcomeOpen = false } = {}
 
 /** 在庫か価格の変化で拒まれた応答。実際と同じく、呼ぶたびに別のものを返す。 */
 function refused(): PlaceOrderFormState {
-  return failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT });
+  return refetchedFailure({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT });
 }
 
 /** クーポンを名指しして拒まれた応答。 */
 function refusedCoupon(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError: "クーポンを使えませんでした。",
     fieldErrors: { [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。"] },
     kind: ErrorKind.VALIDATION,
@@ -325,7 +331,7 @@ describe("PlaceOrderError", () => {
   });
 
   it("衝突で拒まれた後にクーポンを選び直しても、理由を出したまま", async () => {
-    respondWith(failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }));
+    respondWith(refetchedFailure({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }));
 
     renderWithCouponChoice();
     await submit();
@@ -652,7 +658,7 @@ describe("PlaceOrderError", () => {
 
     expect(screen.getByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
     expect(screen.getByRole("listitem")).toHaveTextContent("カートから無くなりました");
-    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveFocus();
   });
 
   it("クーポンを拒まれたら、確定できなかったことと、いまの内容との違いを並べ、そこへ focus を移す", async () => {
@@ -701,6 +707,7 @@ describe("PlaceOrderError", () => {
     await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
     await submit();
     await screen.findByText("クーポンを使えませんでした。");
+    expect(placeOrderAnswer.mock.calls[0]?.[0].get(COUPON_ID_FIELD)).toBe(COUPON.id);
     rerender(couponTreeOf([]));
     await act(() => new Promise((resolve) => setTimeout(resolve)));
 
@@ -779,7 +786,7 @@ describe("PlaceOrderUnreadable", () => {
   });
 
   it("違い以外の失敗の後なら、その理由をそのまま出す", async () => {
-    respondWith(failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }));
+    respondWith(refetchedFailure({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }));
 
     const { rerender } = render(treeOf(ORDERABLE_CART.lines));
     await submit();

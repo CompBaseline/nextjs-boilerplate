@@ -19,7 +19,7 @@ import {
 } from "../checkout.fixture";
 import { COUPON_ID_FIELD } from "../form-fields";
 import type { PlaceOrderFormState } from "../form-state";
-import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../order-stage.fixture";
 import { CheckoutConfirmView } from "./view";
 
 const REJECTED_FORM_ERROR = "選んだクーポンを使えなかったため、注文は確定していません。";
@@ -205,7 +205,7 @@ describe("CheckoutConfirmView", () => {
 
   it("クーポンが拒まれて候補が無くなったら欄を外し、理由は確定の隣に残す", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({
+      refetchedFailure({
         formError: REJECTED_FORM_ERROR,
         fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
         kind: ErrorKind.VALIDATION,

@@ -23,7 +23,7 @@ import {
 } from "../checkout.fixture";
 import { COUPON_ID_FIELD } from "../form-fields";
 import type { PlaceOrderFormState } from "../form-state";
-import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../order-stage.fixture";
 import { usePlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView, type CheckoutConfirmViewProps } from "./view";
 
@@ -86,7 +86,7 @@ function RefetchedView({
 
 /** 在庫か価格の変化で、確定が拒まれた結果。実際と同じく、呼ぶたびに別のものを返す。 */
 function refused(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError:
       "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。",
     kind: ErrorKind.CONFLICT,
@@ -95,7 +95,7 @@ function refused(): PlaceOrderFormState {
 
 /** 選んだクーポンを理由に、確定が拒まれた結果。 */
 function refusedCoupon(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError:
       "選んだクーポンを使えなかったため、注文は確定していません。クーポンを選び直してください。",
     fieldErrors: {

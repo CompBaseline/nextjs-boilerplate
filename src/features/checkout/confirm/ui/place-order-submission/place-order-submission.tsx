@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import { useRecordedSubmission, useSubmissionRecord } from "@/components/use-recorded-submission";
-import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { CouponId } from "@/model/coupon/coupon";
 import { COUPON_ID_FIELD } from "../../../form-fields";
@@ -51,9 +50,8 @@ export type PlaceOrderSubmissionState = {
   /** 見せた内容との違いで止まった結果。止まるたびに別の値になる。ほかの結果なら null。 */
   readonly contentChanged: ContentChangedState | null;
   /**
-   * 画面の内容を取り直し、確かめ直してもらう結果。見せた内容との違いで止まったか、在庫か価格の変化か
-   * クーポンで拒まれた。前の確定の結果が分からないままの拒否も含む。そのたびに別の値になる。
-   * ほかの結果なら null。
+   * 画面の内容を取り直させ、確かめ直してもらう結果。見せた内容との違いで止まったか、在庫か価格の変化か
+   * クーポンで拒まれた。そのたびに別の値になる。ほかの結果なら null。
    */
   readonly recheck: object | null;
   /** 最後に送信したときに見せていた明細。 */
@@ -98,8 +96,7 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
   const contentChanged = state.status === "error" && state.contentChanged === true ? state : null;
   const couponErrors = answered ? undefined : failed?.fieldErrors?.[COUPON_ID_FIELD];
   const couponRejected = failed?.fieldErrors?.[COUPON_ID_FIELD] !== undefined;
-  const refused = failed?.kind === ErrorKind.CONFLICT || couponRejected ? failed : null;
-  const recheck = contentChanged ?? refused;
+  const recheck = contentChanged ?? (failed?.refetched === true ? failed : null);
   const returnedError = failed === null || (couponRejected && answered) ? null : failed.formError;
   const formError = conflictOpen ? PLACE_ORDER_RESEND_CONFLICT_MESSAGE : returnedError;
 
