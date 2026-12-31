@@ -36,6 +36,34 @@ describe("ApiErrorAlert", () => {
     expect(alert.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
   });
 
+  it("名指しする見出しを渡すと、発生場所に対応する見出しの代わりに出す", () => {
+    render(
+      <ApiErrorAlert
+        error={{ kind: "server", message: "本文" }}
+        title="商品を取得できませんでした"
+      />,
+    );
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("商品を取得できませんでした")).toBeInTheDocument();
+    expect(alert.queryByText("処理に失敗しました")).not.toBeInTheDocument();
+  });
+
+  it("版が揃っていない失敗では、名指しする見出しを渡しても、失敗したとは言わない", () => {
+    render(
+      <ApiErrorAlert
+        error={{ kind: "stale", message: "本文" }}
+        title="商品を取得できませんでした"
+      />,
+    );
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("表示が新しくなりました")).toBeInTheDocument();
+    expect(alert.queryByText("商品を取得できませんでした")).not.toBeInTheDocument();
+  });
+
   it("読み込み直しの実行中は、その旨を出して押せなくする", () => {
     render(
       <ApiErrorAlert
