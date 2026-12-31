@@ -5,6 +5,7 @@ import {
   conflictedPaths,
   DIRTY_TREE_MESSAGE,
   invalidArguments,
+  isBaselineStale,
   isDryRun,
   judgeMergeEnd,
   PROTECTED_BRANCH_MESSAGE,
@@ -250,5 +251,24 @@ describe("judgeMergeEnd", () => {
       exitCode: 2,
       reason: "マージの後の状態を調べられませんでした",
     });
+  });
+});
+
+describe("isBaselineStale", () => {
+  const POINTED = "160000 a1 0\tbaseline/images";
+
+  // ----- 正常系 -----
+  it("手元の版が指し先と違えば true、同じなら false", () => {
+    expect(isBaselineStale(POINTED, "b2")).toBe(true);
+    expect(isBaselineStale(POINTED, "a1")).toBe(false);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["手元の版を調べられない", POINTED, null],
+    ["指し先が無い", "", "b2"],
+    ["指し先が衝突している", "160000 a1 2\tbaseline/images\n160000 c3 3\tbaseline/images", "b2"],
+  ])("%sなら、ずれているとは言わない", (_, stagedEntries, head) => {
+    expect(isBaselineStale(stagedEntries, head)).toBe(false);
   });
 });

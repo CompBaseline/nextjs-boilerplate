@@ -3,6 +3,7 @@
 // 基準画像の置き場に対する操作の入口。
 //
 //   ref <branch>   撮影を指す ref 名を出す
+//   check          手元の一式が、いまのブランチの指す版に沿っているかを、撮る前に確かめる
 //   push [branch]  撮り直した一式を置き場へ送り、サブモジュールのポインタを進める
 //   report         掃除の要否を判定して本文を出す。促すときだけ終了コード 10 を返す
 //   outcome        撮り直しが成立したときの文面を出す（値は環境変数から取る）
@@ -36,10 +37,12 @@ import {
   formatPrunePlan,
   isNotFound,
   isSameSnapshot,
+  judgeFreshness,
   needsPrune,
   parseDefaultBranch,
   planPrune,
   planSnapshot,
+  readStorePointer,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -56,6 +59,25 @@ const APPROVAL_LABEL = "baseline-approve";
 /** コミットは在るがサブモジュールが無いことを表す値。無くす変更にも承認を求めるため、欠落と分ける。 */
 const NO_POINTER = "none";
 
+/** 指す版が衝突しているときの案内。 */
+const CONFLICTED_MESSAGE = `${SUBMODULE_PATH} の指す版が、取り込みで衝突しています。
+   git reset MERGE_HEAD -- ${SUBMODULE_PATH} で取り込む側の版を選び、make baseline-sync で画像を合わせてから、
+   このブランチで変わる分を撮り直してください。`;
+
+/** 撮る前に、手元の一式が前の版だと分かったときの案内。 */
+const STALE_BEFORE_CAPTURE_MESSAGE = `手元の基準画像が、いまのブランチの指す版と違います。撮らない画像が、前の版のまま残ります。
+   前の make baseline-push が途中で止まっていれば、もう一度 make baseline-push を実行してください。
+   そうでなければ、make baseline-sync で画像を合わせてから撮ってください。`;
+
+/** 送る前に、手元の一式が前の版だと分かったときの案内。 */
+const STALE_BEFORE_PUSH_MESSAGE = `手元の基準画像が、いまのブランチの指す版と違います。送ると、撮っていない画像が前の版へ戻ります。
+   make baseline-sync で画像を合わせてから、もう一度送ってください。撮った画像と重なって合わせられないときは、
+   git submodule update --force ${SUBMODULE_PATH} で撮った画像を捨てて合わせ、撮り直してください。`;
+
+/** 指す版が置き場に残っているかを、確かめられなかったときの案内。 */
+const UNREACHABLE_MESSAGE = `いまのブランチの指す版が、置き場に残っているかを確かめられませんでした。
+   置き場へつながることを確かめてから、もう一度実行してください。`;
+
 /** 促すときの終了コード。1 は問い合わせ自体の失敗に取ってある。 */
 const NEEDS_PRUNE_EXIT_CODE = 10;
 
@@ -70,6 +92,9 @@ function main(argv: readonly string[]): void {
   switch (command) {
     case "ref":
       printSnapshotRef(rest[0]);
+      break;
+    case "check":
+      check();
       break;
     case "push":
       push(rest[0]);
@@ -88,7 +113,7 @@ function main(argv: readonly string[]): void {
       break;
     default:
       fail(
-        "使い方: baseline-store <ref <branch> | push [branch] | report | outcome | prune [--dry-run] | approval [--json]>",
+        "使い方: baseline-store <ref <branch> | check | push [branch] | report | outcome | prune [--dry-run] | approval [--json]>",
       );
   }
 }
@@ -317,6 +342,111 @@ function printSnapshotRef(branch: string | undefined): void {
 }
 
 /**
+ * 撮る前に、手元の一式が前の版なら止める。
+ *
+ * 置き場を取り込んでいなければ何もしない。置き場が空でも撮れるようにするため。
+ *
+ * @throws git が失敗したとき
+ */
+function check(): void {
+  if (existsSync(`${SUBMODULE_PATH}/.git`)) {
+    requireFreshStore(null, STALE_BEFORE_CAPTURE_MESSAGE);
+  }
+}
+
+/**
+ * 手元の一式が前の版か、指す版が決まらなければ、案内を出して終わる。
+ *
+ * @param tree - これから送る一式の tree。まだ撮っていなければ null
+ * @param staleMessage - 前の版だったときの案内
+ * @throws git が失敗したとき
+ */
+function requireFreshStore(tree: string | null, staleMessage: string): void {
+  const pointer = readStorePointer(git(["ls-files", "--stage", "--", SUBMODULE_PATH]));
+  const freshness = judgeFreshness({
+    pointer,
+    head: store(["rev-parse", "HEAD"]),
+    isFromEmpty: pointer.kind === "single" && !headHasImages() && !isInStore(pointer.sha),
+    isPointedSet: tree !== null && pointer.kind === "single" && treeOf(pointer.sha) === tree,
+  });
+
+  if (freshness === "conflicted") fail(CONFLICTED_MESSAGE);
+  if (freshness === "stale") fail(staleMessage);
+}
+
+/**
+ * 手元の版が、画像を持つかを答える。
+ *
+ * @returns 1 枚でも持てば true
+ * @throws git が失敗したとき
+ */
+function headHasImages(): boolean {
+  return store(["ls-tree", "-r", "--name-only", "HEAD"])
+    .split("\n")
+    .some((path) => path.endsWith(".png"));
+}
+
+/**
+ * コミットが置き場に残っているかを答える。手元に無ければ取り寄せる。
+ *
+ * @remarks
+ * コミットを名指しした取り寄せはサーバーが断ることがあるので、そのときは全部のブランチの先端から探す。
+ * 一式はどれも 1 コミットで積むので、使っている一式はブランチの先端にある。
+ *
+ * 置き場につながらなければ、確かめられなかったことを終了コード 2 で伝えて終わる。
+ *
+ * @param commit - 置き場のコミット
+ * @returns 残っていれば true。掃除で消えていれば false
+ */
+function isInStore(commit: string): boolean {
+  if (treeOf(commit) !== null || canFetch(commit)) return true;
+  if (!canFetch("+refs/heads/*:refs/remotes/origin/*")) fail(UNREACHABLE_MESSAGE, 2);
+
+  return treeOf(commit) !== null;
+}
+
+/**
+ * 置き場から取り寄せる。
+ *
+ * @param refspec - 取り寄せるもの
+ * @returns 取り寄せられれば true
+ */
+function canFetch(refspec: string): boolean {
+  try {
+    execFileSync(
+      "git",
+      ["-C", SUBMODULE_PATH, "fetch", "--quiet", "--depth", "1", "origin", refspec],
+      { stdio: "ignore" },
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 置き場のコミットが持つ一式の tree を読む。
+ *
+ * @param commit - 置き場のコミット
+ * @returns tree。手元に取り込んでいないコミットなら null
+ */
+function treeOf(commit: string): string | null {
+  try {
+    return execFileSync(
+      "git",
+      ["-C", SUBMODULE_PATH, "rev-parse", "--verify", `${commit}^{tree}`],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 撮り直した一式を置き場へ送り、サブモジュールのポインタを進める。
  *
  * @remarks
@@ -332,6 +462,9 @@ function printSnapshotRef(branch: string | undefined): void {
  *
  * 保存先に別の一式が既にあれば上書きする。`BASELINE_CREATE_ONLY=1` のときは、上書きせずに失敗
  * として終わる。同じ一式が既にあれば、そのコミットをそのまま使う。
+ *
+ * 手元の一式が、いまのブランチの指す版より前なら送らない。一式まるごとを送るので、撮っていない画像が
+ * 前の版へ戻る。
  *
  * **置き場の HEAD は最後に動かす。** 途中で落ちても差分が残り、同じ操作でやり直せる。
  *
@@ -352,6 +485,9 @@ function push(branch: string | undefined): void {
   const before = store(["rev-parse", "HEAD"]);
 
   store(["add", "--all"]);
+  const tree = store(["write-tree"]);
+  requireFreshStore(tree, STALE_BEFORE_PUSH_MESSAGE);
+
   const staged = store(["diff", "--cached", "--name-only"]);
   if (staged === "") {
     fail("撮り直した画像が既存と同じです。基準画像は更新していません。");
@@ -364,7 +500,6 @@ function push(branch: string | undefined): void {
   const rootBranch = parseDefaultBranch(store(["ls-remote", "--symref", "origin", "HEAD"]));
   store(["fetch", "--quiet", "--depth", "1", "origin", rootBranch]);
   const root = store(["rev-parse", "FETCH_HEAD"]);
-  const tree = store(["write-tree"]);
   if (store(["ls-files", "--", "*.png"]) === "") {
     fail("送る画像が 1 枚もありません。基準画像は更新していません。");
   }
@@ -629,13 +764,14 @@ function store(args: readonly string[]): string {
 }
 
 /**
- * 理由を出して終了コード 1 で終わる。戻らない。
+ * 理由を出して終わる。戻らない。
  *
  * @param message - 人へ見せる理由
+ * @param exitCode - 終了コード。検査そのものが成り立たなかったときは 2
  */
-function fail(message: string): never {
+function fail(message: string, exitCode = 1): never {
   console.error(`❌ ${message}`);
-  process.exit(1);
+  process.exit(exitCode);
 }
 
 try {
