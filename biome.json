@@ -84,6 +84,9 @@
       "react": "recommended"
     }
   },
+  "plugins": [
+    { "path": "./biome-plugins/no-space-in-japanese-text.grit", "includes": ["**/*.tsx"] }
+  ],
   "assist": {
     "actions": {
       "source": {
