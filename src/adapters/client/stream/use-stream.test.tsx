@@ -597,6 +597,24 @@ describe("useStream", () => {
     },
   );
 
+  it("続けて渡す途中で受け取りが失敗したら、まだ渡していない物の位置までは進めない", () => {
+    const { hearings, shown } = heldGate();
+    const onEvents = vi.fn(() => {
+      throw new Error("受け取れません。");
+    });
+    const { rerender } = render(<Probe gate={shown} onEvents={onEvents} />);
+    act(() => opened?.onEvents([EVENT], toStreamCursor(4)));
+    act(() => opened?.onEvents([EVENT], toStreamCursor(5)));
+    hearings[0]?.onAsked(1);
+
+    expect(() => act(() => hearings[0]?.onConfirmed(1))).toThrow("受け取れません。");
+    rerender(<Probe enabled={false} gate={shown} onEvents={onEvents} />);
+    rerender(<Probe gate={shown} onEvents={onEvents} />);
+
+    expect(onEvents).toHaveBeenCalledOnce();
+    expect(opened).toMatchObject({ cursor: "4" });
+  });
+
   it("打ち切られる前にためた物は、本人と分かってから渡す", () => {
     const { hearings, shown } = heldGate();
     const onEvents = vi.fn();
