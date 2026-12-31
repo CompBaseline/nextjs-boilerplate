@@ -702,10 +702,10 @@ describe("useRecordedSubmission", () => {
       known: ["ref-shown", "ref-elsewhere"],
     },
     {
-      label: "続けるときも、このタブで成立した送信は認める",
+      label: "続けるときに、止めたときに送っている最中だった操作は、成立していても認めない",
       opened: [],
       reply: { status: "completed", state: DONE, ref: "ref-sending", proof: "proof" },
-      known: ["ref-shown", "ref-elsewhere", "ref-sending"],
+      known: ["ref-shown", "ref-elsewhere"],
     },
     {
       label: "続けるときも、画面を開いたときから知っていた成立は認める",

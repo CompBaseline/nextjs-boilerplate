@@ -63,10 +63,8 @@ export type SubmissionHalted = {
   readonly formData: FormData | null;
   /** 確かめる操作を止めたなら、その操作の照合値。それ以外なら null。 */
   readonly ref: string | null;
-  /** 続けるときに了承したことになる成立。止めた送信の前提と、止めた返事が示したものだけを含む。 */
+  /** 続けるときに了承したことになる成立。止めた送信のときに画面が知っていた成立と、止めた返事が示したものだけを含む。 */
   readonly accepted: readonly string[];
-  /** `accepted` のうち、止めた送信のときに、このタブが送っている最中だった操作。 */
-  readonly acceptedSending: readonly string[];
   /** 止めたのが前の操作の送り直しなら、その操作の照合値。新しい送信なら undefined。 */
   readonly resentRef: string | undefined;
 };
@@ -116,8 +114,8 @@ export type SubmissionRecord = {
 type SubmissionPremise = {
   /** サーバーへ送る前提。このタブが送っている最中の操作も、知っている成立に数える。 */
   readonly context: ScreenContext;
-  /** 前提のうち、このタブが送っている最中というだけで入れた操作。成立するとは限らない。 */
-  readonly sending: readonly string[];
+  /** 前提のうち、成立したと画面が知っているもの。送っている最中というだけの操作は、成立するとは限らないので含めない。 */
+  readonly completed: readonly string[];
 };
 
 type RecordInternals = {
@@ -257,8 +255,8 @@ export function SubmissionRecordProvider({
 
       return {
         context: { person, known },
-        sending: known.filter(
-          (ref) => sendingSubmissions.has(ref) && !screenKnown.current.has(ref),
+        completed: known.filter(
+          (ref) => !sendingSubmissions.has(ref) || screenKnown.current.has(ref),
         ),
       };
     },
@@ -273,13 +271,11 @@ export function SubmissionRecordProvider({
   }, []);
   const halt = useCallback<RecordInternals["halt"]>(
     (reply, { formData = null, premise, ref = null } = {}) => {
-      const marks = reply.view?.marks ?? [];
       setHalted({
         stop: reply.stop,
         formData,
         ref,
-        accepted: [...new Set([...(premise?.context.known ?? []), ...marks])],
-        acceptedSending: (premise?.sending ?? []).filter((sending) => !marks.includes(sending)),
+        accepted: [...new Set([...(premise?.completed ?? []), ...(reply.view?.marks ?? [])])],
         resentRef: ref ?? unsettledRefOf(reply.view),
       });
       setFailure(null);
@@ -373,11 +369,8 @@ export function SubmissionRecordProvider({
   const proceed = useCallback(() => {
     if (halted === null || proceeding === null) return;
 
-    const { acceptedSending, formData, ref } = halted;
-    const accepted = halted.accepted.filter(
-      (mark) => !acceptedSending.includes(mark) || knownCompletions.has(mark),
-    );
-    screenKnown.current = new Set(accepted.filter((mark) => !acceptedSending.includes(mark)));
+    const { accepted, formData, ref } = halted;
+    screenKnown.current = new Set(accepted);
     if (formData !== null) {
       const isResend = proceeding === "resend";
       startTransition(() => sender.current?.({ formData, accepted, isResend }));
