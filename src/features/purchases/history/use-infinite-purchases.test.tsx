@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Activity } from "react";
+import { Activity, startTransition, use, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ViewerBoundary } from "@/components/viewer-boundary";
@@ -12,7 +12,7 @@ import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn<() => void | Promise<void>>() }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn<() => void>() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
@@ -116,6 +116,8 @@ function pageOf(
   return { items: codes.map(entryOf), nextCursor };
 }
 
+type Page = CursorPage<PurchaseHistoryEntry>;
+
 const PAGE_SIZE = 20;
 const WHOLE: TimeWindow = {};
 
@@ -141,6 +143,17 @@ function Subject({
       <div data-testid="sentinel" ref={sentinelRef} />
     </>
   );
+}
+
+/** ルーターと同じように、`refresh` が、届くまで待つ描き直しを自分で始める。 */
+function Redrawing({ arrival, initial }: { arrival: Promise<void>; initial: Page }) {
+  const [redraw, setRedraw] = useState<Promise<void> | null>(null);
+  useEffect(() => {
+    refresh.mockImplementation(() => startTransition(() => setRedraw(arrival)));
+  }, [arrival]);
+  if (redraw !== null) use(redraw);
+
+  return <Subject initial={initial} />;
 }
 
 /** 見張られている区画の中に描く。訊いても、答えは得られない。 */
@@ -304,13 +317,11 @@ describe("useInfinitePurchases", () => {
   it("資格情報が切れたらサーバへ描き直しを頼み、描き直す間は読み直しを出さない", async () => {
     fetchPurchaseHistoryPage.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
     let redrawn!: () => void;
-    refresh.mockReturnValue(
-      new Promise((resolve) => {
-        redrawn = resolve;
-      }),
-    );
+    const arrival = new Promise<void>((resolve) => {
+      redrawn = resolve;
+    });
 
-    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+    render(<Redrawing arrival={arrival} initial={pageOf(["a"], "cursor-1")} />);
     reachEnd();
 
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
@@ -319,7 +330,7 @@ describe("useInfinitePurchases", () => {
 
     await act(async () => redrawn());
 
-    expect(screen.getByRole("button", { name: "読み直す" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "読み直す" })).toBeVisible();
   });
 
   it("資格情報が切れて描き直した後も同じ一覧が残ったら、自分では取り直さず、押せば続きを読める", async () => {
