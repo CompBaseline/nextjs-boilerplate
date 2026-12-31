@@ -84,7 +84,7 @@ jobs:
           results_format: sarif
           publish_results: false
 
-      # Not `continue-on-error`, for the reason `bearer.yaml` states: code scanning is
+      # Not `continue-on-error`, for the reason `code-scan.yaml` states: code scanning is
       # this job's entire output, so an upload that does not land leaves it reporting
       # green with nothing behind it.
       - name: Require the SARIF to exist

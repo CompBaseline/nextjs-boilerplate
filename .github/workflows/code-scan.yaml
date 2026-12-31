@@ -1,0 +1,410 @@
+name: Code Scan
+
+# Three scanners over this repository's own tree, in one job because they share a setup and a trigger.
+# Each asks what the others cannot:
+#
+#   DevSkim  — a regex linter with no language front end. It reads the files that a scanner building
+#              a syntax tree never opens: YAML that is not a workflow, JSON, plain text.
+#   Bearer   — follows a value to the point where it leaves the process, and reports it against a
+#              classification of what the value is.
+#   opengrep — matches vulnerable patterns and taint paths. It is the SAST that gates: GitHub's own
+#              analysis needs a licence on a private repository, and this one is a pinned binary that
+#              runs anywhere. It is an OSS fork that keeps the rule syntax of Semgrep and its
+#              `// nosemgrep:` suppressions.
+#
+# WHAT A FINDING DOES. opengrep holds a zero-finding baseline, so a finding fails the job; an accepted
+# exception is pinned in the source with `// nosemgrep: <rule-id>` beside its reason. DevSkim and
+# Bearer cannot hold that baseline: their rules also match harmless code, and switching a rule off
+# would take the real detections with it. Their findings go to code scanning, where GitHub's check over
+# the alerts that the diff introduces is what turns a pull request red.
+#
+# A BROKEN MECHANISM FAILS for all three. A scan that crashed, a SARIF that was never written and an
+# upload that did not land would otherwise show the same green as a run that found nothing.
+#
+# The job that scans cannot write. Sending belongs to a second job, which runs no code from the pull
+# request.
+#
+# The targets, the rules and the exclusions live in `.makefiles/security/`. The rules of opengrep do
+# not come from the registry; README.md § "Do not pull SAST rules from a registry" has the reason.
+#
+# No `paths:` filter, deliberately — README.md says why every workflow runs on every PR.
+
+on:
+  pull_request:
+  schedule:
+    # New rules can turn existing code into a finding, so a weekly run earns its place even when
+    # nothing changed. It is also what lets a scan below stand down on a diff.
+    - cron: "30 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Outside the tree, because DevSkim reads every file in it.
+  REPORTS: /tmp/code-scan
+
+jobs:
+  code-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.hand.outcome == 'success' && format('code-scan-{0}', github.run_attempt) || '' }}
+      sarif: ${{ steps.settle.outputs.sarif }}
+      failed: ${{ steps.settle.outputs.failed }}
+      sast-status: ${{ steps.settle.outputs.sast-status }}
+      sast-title: ${{ steps.settle.outputs.sast-title }}
+    env:
+      DEVSKIM_VERSION: 1.0.90
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            api.cycode.com
+            semgrep.dev
+            api.nuget.org
+            crl3.digicert.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # What cannot change the answer of each scan is that scan's own claim, so the three lists are
+      # not shared. DevSkim's value is the files the others never parse, so its list stays short.
+      - name: Decide whether the diff can reach DevSkim
+        id: devskim-scope
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+
+      # Bearer reads `src` alone (bearer.mk).
+      - name: Decide whether the diff can reach Bearer
+        id: bearer-scope
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+            vrt/*
+            e2e/*
+            .storybook/*
+            docs-viewer/*
+            tokens/*
+            public/*
+            *.stories.tsx
+            *.test.ts
+            *.test.tsx
+
+      # `public/**` is assets; the target list in opengrep.mk never opens them.
+      - name: Decide whether the diff can reach opengrep
+        id: sast-scope
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/diff-scope
+        with:
+          base-ref: ${{ github.base_ref }}
+          ignore: |
+            docs/*
+            *.md
+            .claude/*
+            .agents/*
+            .cursor/*
+            .gemini/*
+            public/*
+
+      - name: Make the directory for the reports
+        if: ${{ !cancelled() }}
+        run: mkdir -p "${REPORTS}"
+
+      # DevSkim comes first: it reads the whole tree, and the later steps add files to it.
+      #
+      # The CLI is installed from NuGet rather than run through `microsoft/DevSkim-Action`, whose
+      # Dockerfile builds from a floating tag and installs an unversioned tool: pinning the action to a
+      # SHA would pin the recipe and not the code it executes. The version is not in `mise.toml`,
+      # because the `dotnet:` backend of mise would make the whole .NET runtime a managed tool.
+      - name: Install the DevSkim CLI
+        id: install-devskim
+        if: ${{ !cancelled() && steps.devskim-scope.outputs.relevant == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install --global Microsoft.CST.DevSkim.CLI --version "${DEVSKIM_VERSION}"
+          echo "${HOME}/.dotnet/tools" >> "${GITHUB_PATH}"
+
+      # Generated and vendored files are excluded because a finding there is not actionable
+      # — the fix belongs upstream. `--base-path` keeps the SARIF locations repo-relative.
+      #
+      # TEST FILES ARE EXCLUDED deliberately: a fixture SHA, a fake bearer token and a
+      # `http://localhost` target are the normal case there, and gitleaks already watches
+      # those files for a real secret, fail-closed.
+      #
+      # Excluded by path, never by rule id. A rule id switched off globally would take
+      # the same detection down on the files this scanner exists for.
+      - name: Run the DevSkim scan
+        id: devskim
+        if: ${{ !cancelled() && steps.install-devskim.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          devskim analyze \
+            --source-code . \
+            --output-file "${REPORTS}/devskim.sarif" \
+            --file-format sarif \
+            --base-path . \
+            --ignore-globs '**/.git/**,**/node_modules/**,**/dist/**,**/coverage/**,**/.next/**,**/storybook-static/**,**/src/adapters/gen/**,**/mocks/api/**,**/pnpm-lock.yaml,**/openapi.gen.yaml,**/.claude/worktrees/**,**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.fixture.ts'
+
+      - name: Require the DevSkim SARIF to exist
+        id: devskim-sarif
+        if: ${{ !cancelled() && steps.devskim.outcome == 'success' }}
+        run: test -s "${REPORTS}/devskim.sarif"
+
+      # node and pnpm join the scanners for `scripts/sarif` and `scripts/opengrep-rules`.
+      - name: Setup mise and the pinned tools
+        id: setup-mise
+        if: ${{ !cancelled() && (steps.bearer-scope.outputs.relevant == 'true' || steps.sast-scope.outputs.relevant == 'true') }}
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm aqua:Bearer/bearer aqua:opengrep/opengrep
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        id: install
+        if: ${{ !cancelled() && steps.setup-mise.outcome == 'success' }}
+        uses: ./.github/actions/setup-deps
+
+      - name: Run the Bearer scan
+        id: bearer
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.bearer-scope.outputs.relevant == 'true' }}
+        timeout-minutes: 10
+        run: make bearer-sarif BEARER_SARIF_FILE="${REPORTS}/bearer.sarif"
+
+      - name: Require the Bearer SARIF to exist
+        id: bearer-sarif
+        if: ${{ !cancelled() && steps.bearer.outcome == 'success' }}
+        run: test -s "${REPORTS}/bearer.sarif"
+
+      - name: Run the SAST gate
+        id: sast
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.sast-scope.outputs.relevant == 'true' }}
+        timeout-minutes: 10
+        shell: bash
+        run: make sast 2>&1 | tee "${REPORTS}/sast.log"
+
+      # A second pass, over the same variables of `opengrep.mk` as the gate. It runs when the gate
+      # failed too, because the findings are what turned it red.
+      - name: Write the opengrep SARIF
+        id: opengrep
+        if: ${{ !cancelled() && contains(fromJSON('["success", "failure"]'), steps.sast.outcome) }}
+        timeout-minutes: 10
+        run: make sast-sarif SAST_SARIF_FILE="${REPORTS}/opengrep.sarif"
+
+      - name: Require the opengrep SARIF to exist
+        id: opengrep-sarif
+        if: ${{ !cancelled() && steps.opengrep.outcome == 'success' }}
+        run: test -s "${REPORTS}/opengrep.sarif"
+
+      # A scan that stood down still owes the pull request a verdict: the red comment of an earlier
+      # push would otherwise stay beside a green check. A gate that never ran for another reason has
+      # none, and its comment is left alone beside the red job.
+      - name: Settle the result of each scan
+        id: settle
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          DEVSKIM: ${{ steps.devskim-scope.outputs.relevant == 'false' && 'standdown' || steps.devskim-sarif.outcome }}
+          BEARER: ${{ steps.bearer-scope.outputs.relevant == 'false' && 'standdown' || steps.bearer-sarif.outcome }}
+          OPENGREP: ${{ steps.sast-scope.outputs.relevant == 'false' && 'standdown' || steps.opengrep-sarif.outcome }}
+          SAST: ${{ steps.sast-scope.outputs.relevant == 'false' && 'standdown' || steps.sast.outcome }}
+        run: |
+          sarif=()
+          failed=()
+
+          settle() {
+            case "$2" in
+              success) sarif+=("$1") ;;
+              standdown) ;;
+              *) failed+=("$1") ;;
+            esac
+          }
+
+          settle devskim "${DEVSKIM}"
+          settle bearer "${BEARER}"
+          settle opengrep "${OPENGREP}"
+
+          case "${SAST}" in
+            success)
+              echo 'sast-status=success' >> "$GITHUB_OUTPUT"
+              echo 'sast-title=## ✅ SAST: PASS (opengrep)' >> "$GITHUB_OUTPUT"
+              ;;
+            failure)
+              failed+=(sast)
+              echo 'sast-status=failure' >> "$GITHUB_OUTPUT"
+              echo 'sast-title=## ❌ SAST: FAIL (opengrep)' >> "$GITHUB_OUTPUT"
+              ;;
+            standdown)
+              echo 'sast-status=success' >> "$GITHUB_OUTPUT"
+              echo 'sast-title=## ⏭️ SAST: SKIP (走査対象に届かない差分)' >> "$GITHUB_OUTPUT"
+              echo 'この PR の差分は opengrep の走査対象に届かないため、走査していません。木そのものは週次で走査します。' > "${REPORTS}/sast.log"
+              ;;
+          esac
+
+          {
+            echo "sarif=$(jq -cn '$ARGS.positional' --args "${sarif[@]}")"
+            echo "failed=$(jq -rn '$ARGS.positional | join(" / ")' --args "${failed[@]}")"
+          } >> "$GITHUB_OUTPUT"
+
+      # Neither handing the reports over nor sending them is `continue-on-error`: a report that did not
+      # arrive would look the same as one that found nothing.
+      - name: Hand the reports to the sending job
+        id: hand
+        if: ${{ !cancelled() && (steps.settle.outputs.sast-status != '' || !contains(fromJSON('["", "[]"]'), steps.settle.outputs.sarif)) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-scan-${{ github.run_attempt }}
+          path: ${{ env.REPORTS }}
+          if-no-files-found: error
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
+
+  # The only job that writes outside this run. It starts when a scan failed too, because the other
+  # reports are still worth sending.
+  code-scan-report:
+    needs: code-scan
+    if: ${{ !cancelled() && needs.code-scan.outputs.report != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+      actions: read
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+
+      # `./.github/actions/**` runs from this tree, and the token here can write. A pull request
+      # therefore gets the action of its base.
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+
+      # The upload reads the commit it reports on from here. Nothing in this directory is executed.
+      - name: Checkout the scanned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: scanned
+
+      - name: Take the reports
+        id: take
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.code-scan.outputs.report }}
+          path: ${{ env.REPORTS }}
+
+      - name: Upload the DevSkim SARIF to code scanning
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && contains(fromJSON(needs.code-scan.outputs.sarif), 'devskim') }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ env.REPORTS }}/devskim.sarif
+          checkout_path: ${{ github.workspace }}/scanned
+          category: devskim
+
+      - name: Upload the Bearer SARIF to code scanning
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && contains(fromJSON(needs.code-scan.outputs.sarif), 'bearer') }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ env.REPORTS }}/bearer.sarif
+          checkout_path: ${{ github.workspace }}/scanned
+          category: bearer
+
+      - name: Upload the opengrep SARIF to code scanning
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && contains(fromJSON(needs.code-scan.outputs.sarif), 'opengrep') }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ env.REPORTS }}/opengrep.sarif
+          checkout_path: ${{ github.workspace }}/scanned
+          category: opengrep
+
+      # A fork and Dependabot get a token that cannot comment, so a failure here is not a verdict.
+      - name: Comment SAST result on PR
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && github.event_name == 'pull_request' && needs.code-scan.outputs.sast-status != '' }}
+        continue-on-error: true
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- sast-result -->"
+          status: ${{ needs.code-scan.outputs.sast-status }}
+          title: ${{ needs.code-scan.outputs.sast-title }}
+          body-file: ${{ env.REPORTS }}/sast.log
+          details-summary: "opengrep log"
+
+  # See README.md § Notifications (why only scheduled runs notify, and why cancelled counts).
+  notify-failure:
+    needs:
+      - code-scan
+      - code-scan-report
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    uses: ./.github/workflows/notify.yaml
+    with:
+      failed-job: ${{ needs.code-scan.outputs.failed || needs.code-scan.result != 'success' && 'code-scan' || 'code-scan-report' }}
+    secrets:
+      slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}

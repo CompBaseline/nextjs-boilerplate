@@ -153,13 +153,6 @@ workflows:
     - pkg-containers.githubusercontent.com
 
   # 各スキャナが自分の索引・DB・テレメトリへ出る。
-  bearer:
-    - api.cycode.com
-  sast:
-    - semgrep.dev
-  devskim:
-    - api.nuget.org
-    - crl3.digicert.com
   scorecard:
     - api.deps.dev
     - api.osv.dev
@@ -196,6 +189,13 @@ workflows:
 jobs:
   ci:
     app-build: *fonts
+  # Bearer、opengrep、DevSkim の順。結果を送る job は、どれへも出ない。
+  code-scan:
+    code-scan:
+      - api.cycode.com
+      - semgrep.dev
+      - api.nuget.org
+      - crl3.digicert.com
 
 # まだ遮断しない workflow。**理由と、外す条件をここに書く。**
 # 記録が揃っていないものを推測で並べると、止めてはいけない実行を止める。
