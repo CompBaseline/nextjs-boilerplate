@@ -14,9 +14,10 @@ export type RunAfterClose = {
  * メニューで選んだ操作を、メニューが閉じて focus が trigger へ戻ってから実行する。
  *
  * @remarks
- * 操作が確認や入力の面を開くとき、面を閉じた後の focus を trigger へ戻せるのはこの順序のときだけ
- * である。順序は、Radix が `onCloseAutoFocus` を trigger へ focus を戻す処理より先に、同じ task の
- * 中で呼ぶことに依っている。
+ * 確認や入力の面を開く操作に使う。面は開いたときに focus があった要素へ戻すので、メニューの項目に
+ * focus が残るうちに開くと、閉じた後の戻り先が無くなる。
+ *
+ * trigger が画面から外れていて focus を戻せないときも、預かった操作は実行する。
  *
  * @returns 操作を預ける関数と、閉じたときに実行する関数
  */
@@ -32,6 +33,7 @@ export function useRunAfterClose(): RunAfterClose {
 
     chosen.current = null;
 
+    // Radix は、これを呼んだ後、同じ task の中で trigger へ focus を戻す。
     if (run !== null) queueMicrotask(run);
   }, []);
 
