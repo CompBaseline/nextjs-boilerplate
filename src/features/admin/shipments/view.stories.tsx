@@ -152,19 +152,19 @@ function DepartingQueue({ groups, shipAction, ...props }: ShipmentQueueViewProps
 }
 
 /** 3 件の便は途中で止まり、1 件の便は結果が分からない、発送の送信先。 */
-async function stopOrLose(_previous: ShipmentState, formData: FormData): Promise<ShipmentState> {
+function stopOrLose(_previous: ShipmentState, formData: FormData): Promise<ShipmentState> {
   const codes = formData.getAll(SHIPMENT_FORM_NAMES.purchaseCode).map(String);
   const [first = ""] = codes;
 
   if (codes.length > 1) {
-    return {
+    return Promise.resolve({
       ...failedActionState<ShipmentCounts>({
         formError: getDefaultErrorMeta(ErrorKind.NOT_FOUND).message,
         kind: ErrorKind.NOT_FOUND,
       }),
       counts: shipmentCounts({ shipped: 1, refused: 1, unsent: 1 }),
       handledCodes: codes.slice(0, 2),
-    };
+    });
   }
 
   const lost = failedActionState<ShipmentCounts>({
@@ -172,11 +172,11 @@ async function stopOrLose(_previous: ShipmentState, formData: FormData): Promise
     kind: ErrorKind.UNAVAILABLE,
   });
 
-  return {
+  return Promise.resolve({
     ...withOpenSubmission(lost, first, ""),
     counts: shipmentCounts({ unknown: 1 }),
     handledCodes: codes,
-  };
+  });
 }
 
 /** 便の結果が一覧の上に出て、注文の行と操作が消えるまで待つ。 */
