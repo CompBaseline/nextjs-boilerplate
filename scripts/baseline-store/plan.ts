@@ -232,3 +232,54 @@ export function planSnapshot(store: {
 
   return store.isSame === false && store.createOnly ? "refuse" : "create";
 }
+
+/** 親のリポジトリの index が、基準画像の版として指すもの。 */
+export type StorePointer =
+  | { readonly kind: "none" }
+  | { readonly kind: "conflicted" }
+  | { readonly kind: "single"; readonly sha: string };
+
+/**
+ * 親のリポジトリの index が指す、基準画像の版を読む。
+ *
+ * @param stagedEntries - `git ls-files --stage -- baseline/images` の出力
+ * @returns 指す版。取り込みで衝突していて 1 つに決まらなければ `conflicted`、指していなければ `none`
+ */
+export function readStorePointer(stagedEntries: string): StorePointer {
+  const entries = [...stagedEntries.matchAll(/^160000 ([0-9a-f]+) ([0-3])\t/gm)];
+  const [, sha, stage] = entries[0] ?? [];
+
+  if (sha === undefined) return { kind: "none" };
+
+  return entries.length === 1 && stage === "0" ? { kind: "single", sha } : { kind: "conflicted" };
+}
+
+/** 手元の一式が、いまのブランチの指す版に沿っているか。 */
+export type StoreFreshness = "current" | "stale" | "conflicted";
+
+/**
+ * 手元の一式を土台にして撮るか送るかしても、新しい画像を前の版へ戻さないかを決める。
+ *
+ * @remarks
+ * 手元の版と指す版が違っても、次の 2 つは戻しません。
+ *
+ * - 送る一式が、指す版の一式と同じとき。前の送信が、指す版を進めた後に止まっている。
+ * - 手元の版が画像を持たないとき。指す版が置き場に残っておらず、空から撮っている。
+ *
+ * @param store - `head` は手元の版、`headHasImages` はその版が画像を持つか、`isPointedSet` は送る一式が
+ *   指す版の一式と同じか
+ * @returns 沿っていれば `current`、前の版なら `stale`、指す版が決まらなければ `conflicted`
+ */
+export function judgeFreshness(store: {
+  readonly pointer: StorePointer;
+  readonly head: string;
+  readonly headHasImages: boolean;
+  readonly isPointedSet: boolean;
+}): StoreFreshness {
+  const { pointer, head, headHasImages, isPointedSet } = store;
+
+  if (pointer.kind === "conflicted") return "conflicted";
+  if (pointer.kind === "none" || pointer.sha === head) return "current";
+
+  return isPointedSet || !headHasImages ? "current" : "stale";
+}

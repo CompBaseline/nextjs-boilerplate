@@ -9,6 +9,7 @@
 .PHONY: vrt-retake ## story の基準画像を撮り直して置き場へ送る (手元からの撮り直しはこれ)
 .PHONY: vrt-update ## story の基準画像を撮り直す (置き場へは送らない)
 .PHONY: baseline-sync ## 基準画像の実体を、いま居るブランチが指す版へ合わせる (hook から呼ぶ)
+.PHONY: baseline-check ## 手元の基準画像が、いま居るブランチの指す版に沿うかを確かめる (撮り直しの前に呼ばれる)
 .PHONY: baseline-push ## 撮り直した基準画像を置き場へ送り、サブモジュールのポインタを進める
 .PHONY: a11y ## 全 story に axe を掛ける (コンテナ内で実行)
 .PHONY: a11y-record-verified ## axe が通った時点の入力のハッシュを記録する (全 story に掛けて緑のときだけ)
@@ -138,7 +139,7 @@ vrt-record-verified:
 # 入力のハッシュは撮った直後に書く。送る側で書くと、撮らずに置き場を直した木でも「この入力で
 # 撮った」と記録でき、次の実行が比較を省いてしまう。
 vrt-update: BASELINE_RETAKE := 1
-vrt-update: build-storybook
+vrt-update: baseline-check build-storybook
 	@$(VRT_REQUIRE_WIRING)
 	@# 全数のときだけ先に区画を空にする。全数と絞り込みで扱いが分かれる理由は clearableStoryEntries
 	@# (baseline/lib/store.ts) が持つ。
@@ -167,6 +168,10 @@ vrt-retake:
 # 作業ツリーは撮影の前提検査が名指しで案内するので、ここは在るものを合わせるだけに留める。
 baseline-sync:
 	@if [ -e baseline/images/.git ]; then git submodule update baseline/images; fi
+
+# 撮り終えてから前の版だと分かると、撮影が無駄になる。build より前に確かめる。
+baseline-check:
+	@pnpm exec tsx scripts/baseline-store check
 
 # 撮り直した一式を置き場へ送るのはここだけ。手元でサブモジュール内を直接コミットすると
 # 撮り直しどうしが繋がり、掃除でどれも落とせなくなる。

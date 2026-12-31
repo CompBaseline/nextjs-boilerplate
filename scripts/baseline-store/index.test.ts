@@ -19,6 +19,8 @@ const env = {
   GIT_COMMITTER_EMAIL: "test@example.com",
 };
 
+type Disturbance = { readonly failAt?: string; readonly moveAt?: string };
+
 let room: string;
 let app: string;
 let store: string;
@@ -29,16 +31,17 @@ function git(cwd: string, ...args: readonly string[]): string {
 }
 
 /**
- * 偽の `git` を先に置いて、送信の入口を起動する。
+ * 偽の `git` を先に置いて、入口を起動する。
  *
+ * @param args - 入口へ渡す引数
  * @param disturbance - `failAt` はその git の操作を失敗させ、`moveAt` は保存先を触るその操作の直前に、
  *   保存先を別のコミットへ動かす
  * @returns 終了コードと標準エラー出力
  */
-function push(disturbance: { failAt?: string; moveAt?: string } = {}) {
+function run(args: readonly string[], disturbance: Disturbance = {}) {
   const { status, stderr } = spawnSync(
     join(ROOT, "node_modules/.bin/tsx"),
-    [join(ROOT, "scripts/baseline-store"), "push", "feature/x"],
+    [join(ROOT, "scripts/baseline-store"), ...args],
     {
       cwd: app,
       encoding: "utf8",
@@ -58,8 +61,47 @@ function push(disturbance: { failAt?: string; moveAt?: string } = {}) {
   return { status, stderr };
 }
 
+function push(disturbance?: Disturbance) {
+  return run(["push", "feature/x"], disturbance);
+}
+
 function pointer(): string {
   return git(app, "rev-parse", ":baseline/images");
+}
+
+function pointAt(sha: string): void {
+  git(app, "update-index", "--cacheinfo", `160000,${sha},baseline/images`);
+}
+
+/** 置き場に、手元へ取り込んでいない新しい一式を足す。 */
+function publishNewer(): string {
+  const seed = join(room, "seed");
+  writeFileSync(join(seed, "a.png"), "新しい画像");
+  git(seed, "commit", "--quiet", "-am", "新しい一式");
+  git(seed, "push", "--quiet", store, "HEAD:refs/heads/snapshot/line");
+
+  return git(seed, "rev-parse", "HEAD");
+}
+
+function conflictPointer(): void {
+  const stages = [1, 2, 3].map((stage) => `160000 ${root} ${stage}\tbaseline/images`);
+  git(app, "update-index", "--force-remove", "baseline/images");
+  execFileSync("git", ["update-index", "--index-info"], {
+    cwd: app,
+    env,
+    input: `${stages.join("\n")}\n`,
+  });
+}
+
+/** 手元の版を、画像を持たない版にする。撮った画像は残す。 */
+function emptyStoreHead(): void {
+  const images = join(app, "baseline/images");
+  git(images, "rm", "--quiet", "--cached", "a.png");
+  git(images, "commit", "--quiet", "--allow-empty", "-m", "画像の無い版");
+}
+
+function sent(): string {
+  return git(store, "for-each-ref", "--format=%(objectname)", DESTINATION);
 }
 
 beforeEach(() => {
@@ -116,7 +158,48 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
     },
   );
 
+  it.each(["push", "update-index", "reset"])(
+    "指し先を commit しないまま続けて送り、git の %s で落ちても、同じ操作でやり直せる",
+    (failAt) => {
+      expect(push().status).toBe(0);
+      const first = pointer();
+      writeFileSync(join(app, "baseline/images/a.png"), "2 回目に撮り直した画像");
+
+      expect(push({ failAt }).status).toBe(1);
+      expect(push().status).toBe(0);
+
+      expect(pointer()).not.toBe(first);
+      expect(pointer()).toBe(sent());
+    },
+  );
+
+  it("指す版が置き場に無く、手元の版が画像を持たなければ送る", () => {
+    emptyStoreHead();
+    pointAt("1".repeat(40));
+
+    expect(push().status).toBe(0);
+    expect(pointer()).toBe(sent());
+  });
+
   // ----- 異常系 -----
+  it("手元の一式が、取り込みで進んだ指し先より前の版なら、送らずに止まり、合わせ方を案内する", () => {
+    git(app, "commit", "--quiet", "-m", "前の指し先");
+    const newer = publishNewer();
+    pointAt(newer);
+
+    expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("make baseline-sync") });
+    expect(sent()).toBe("");
+    expect(pointer()).toBe(newer);
+  });
+
+  it("指し先が衝突していれば、送らずに止まり、衝突を残す", () => {
+    conflictPointer();
+
+    expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("衝突しています") });
+    expect(sent()).toBe("");
+    expect(git(app, "ls-files", "--unmerged").split("\n")).toHaveLength(3);
+  });
+
   it.each([
     ["fetch", "別の撮り直しが保存先へ入りました"],
     ["push", "stale info"],
@@ -130,4 +213,45 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
       expect(pointer()).toBe(root);
     },
   );
+});
+
+describe("baseline-store check の入口", { timeout: 30_000 }, () => {
+  // ----- 正常系 -----
+  it("手元の版が指し先と同じなら、撮った画像があっても通す", () => {
+    expect(run(["check"])).toEqual({ status: 0, stderr: "" });
+  });
+
+  it("指す版が置き場に無く、手元の版が画像を持たなければ通す", () => {
+    emptyStoreHead();
+    pointAt("1".repeat(40));
+
+    expect(run(["check"]).status).toBe(0);
+  });
+
+  it("置き場を取り込んでいなければ通す", () => {
+    pointAt("1".repeat(40));
+    rmSync(join(app, "baseline/images"), { recursive: true });
+
+    expect(run(["check"]).status).toBe(0);
+  });
+
+  // ----- 異常系 -----
+  it("手元の版が指し先と違えば止まり、送り直しと合わせ直しの両方を案内する", () => {
+    pointAt(publishNewer());
+
+    const { status, stderr } = run(["check"]);
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("make baseline-push");
+    expect(stderr).toContain("make baseline-sync");
+  });
+
+  it("指し先が衝突していれば止まる", () => {
+    conflictPointer();
+
+    expect(run(["check"])).toEqual({
+      status: 1,
+      stderr: expect.stringContaining("衝突しています"),
+    });
+  });
 });

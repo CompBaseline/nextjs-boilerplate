@@ -248,7 +248,7 @@ e2e-retake:
 # 撮り直しても送らない。送るのは make baseline-push だけで、置き場は story 単位の撮影と共有する。
 e2e-update: E2E_UPDATE := --update-snapshots
 e2e-update: BASELINE_RETAKE := 1
-e2e-update: e2e-run
+e2e-update: baseline-check e2e-run
 	@echo "🎞️ 撮影しました。置き場へ送るまでは手元だけの状態です（make e2e-retake なら続けて送ります）。"
 
 # 停止中の検証。同じ立て付け（build → 起動 → コンテナのブラウザから当てる → 片付け）へ、

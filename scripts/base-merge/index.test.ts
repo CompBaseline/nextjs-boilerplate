@@ -42,6 +42,29 @@ function advance(name: string, content: string): string {
   return sha;
 }
 
+function pointLineAt(sha: string): void {
+  git(seed, "update-index", "--add", "--cacheinfo", `160000,${sha},baseline/images`);
+  git(seed, "commit", "--quiet", "-m", `基準画像を ${sha} にする`);
+  git(seed, "push", "--quiet", "origin", LINE);
+}
+
+/**
+ * 線と手元が、同じ版の基準画像を指す状態にする。
+ *
+ * @param isImported - 手元に基準画像を取り込むか
+ * @returns 線がこれから指す、新しい版
+ */
+function shareBaseline({ isImported = true } = {}): string {
+  const images = join(room, "images");
+  git(room, "init", "--quiet", "--initial-branch=main", "images");
+  pointLineAt(commit(images, "a.png", "前の画像"));
+  git(app, "fetch", "--quiet", "origin", LINE);
+  git(app, "merge", "--quiet", "--ff-only", "FETCH_HEAD");
+  if (isImported) git(app, "clone", "--quiet", images, "baseline/images");
+
+  return commit(images, "a.png", "新しい画像");
+}
+
 function baseMerge() {
   const { status, stdout, stderr } = spawnSync(
     join(ROOT, "node_modules/.bin/tsx"),
@@ -86,7 +109,48 @@ describe("base-merge の入口", { timeout: 30_000 }, () => {
     expect(git(app, "rev-parse", "HEAD")).toBe(tip);
   });
 
+  it("取り込みで基準画像の指し先が進んだら、合わせるよう案内し、0 で終わる", () => {
+    pointLineAt(shareBaseline());
+
+    const { status, stdout, stderr } = baseMerge();
+
+    expect({ status, stdout }).toEqual({ status: 0, stdout: "" });
+    expect(stderr).toContain("make baseline-sync");
+  });
+
+  it("基準画像を取り込んでいなければ、指し先が進んでも案内しない", () => {
+    pointLineAt(shareBaseline({ isImported: false }));
+
+    const { status, stderr } = baseMerge();
+
+    expect(status).toBe(0);
+    expect(stderr).not.toContain("make baseline-sync");
+  });
+
   // ----- 異常系 -----
+  it("ほかのパスが衝突しても、基準画像の指し先が進んでいれば案内する", () => {
+    pointLineAt(shareBaseline());
+    advance("手順.md", "線の変更");
+    commit(app, "手順.md", "自分の変更");
+
+    const { status, stdout, stderr } = baseMerge();
+
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "手順.md\n" });
+    expect(stderr).toContain("make baseline-sync");
+  });
+
+  it("基準画像の指し先そのものが衝突したら、パスだけを出し、合わせる案内はしない", () => {
+    pointLineAt(shareBaseline());
+    commit(join(app, "baseline/images"), "a.png", "自分の画像");
+    git(app, "add", "baseline/images");
+    git(app, "commit", "--quiet", "-m", "自分の基準画像");
+
+    const { status, stdout, stderr } = baseMerge();
+
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "baseline/images\n" });
+    expect(stderr).not.toContain("make baseline-sync");
+  });
+
   it("衝突すれば、未解決のパスだけを標準出力へ出し、1 で終わる", () => {
     advance("手順.md", "線の変更");
     commit(app, "手順.md", "自分の変更");
