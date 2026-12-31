@@ -82,19 +82,20 @@ overrides:
   # GHSA-3924-r96c-gp9w (low): 11.0.10 で塞ぐ。
   # GHSA-p9q2-3w37-w9wr (medium): 11.0.25 で塞ぐ。下限は、glob 15.0.14 が要求する 11.0.26 に揃える。
   # 上流の宣言 ^10.2.5 の範囲外。API 型の生成と lint で組み合わせを検証する。
-  # typedoc が 11.0.25 以上を要求したら撤去する。
+  # typedoc が 11.0.26 以上を要求したら撤去する。
   "minimatch@>=10 <11": ">=11.0.26 <12"
-  # eslint / typescript-eslint / glob (Storybook と Lighthouse 経由) の推移的依存。
+  # eslint / typescript-eslint / @ts-morph/common (shadcn の CLI 経由) の推移的依存。
   # GHSA-3924-r96c-gp9w (low): __proto__ を含む options が共有キャッシュの照合結果を変える。
   # 11.0.10 で塞ぐ。
   # GHSA-p9q2-3w37-w9wr (medium): 展開した行をまとめる計算が入力長に対して二次を超えて伸びる。
   # 11.0.25 で塞ぐ。下限は、glob 15.0.14 が要求する 11.0.26 に揃える。
-  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.25 以上を要求したら撤去する。
+  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.26 以上を要求したら撤去する。
   "minimatch@>=11 <11.0.26": ">=11.0.26 <12"
-  # cosmiconfig (commitlint が引く) の推移的依存。
+  # cosmiconfig (commitlint が引く) と orval の推移的依存。
   # GHSA-pmgw-qhcx-hj4c (high): !!omap の解決が入力長に対して二次で伸びる。
   # GHSA-2xrw-5p2q-h55j (high): 入力によって資源を使い切る。4.3.3 で塞がれた。
-  # cosmiconfig の宣言は ^4.1.0 で 4.3.3 はその内側。cosmiconfig が 4.3.3 以上を要求したら撤去する。
+  # cosmiconfig の宣言 ^4.1.0 の内側。orval の宣言は 4.3.2 ちょうどで、その範囲外。API 型の生成で組み合わせを検証する。
+  # 両方の親が 4.3.3 以上を要求したら撤去する。
   "js-yaml@>=4 <4.3.3": ">=4.3.3 <5"
   # typedoc (orval が引く) の推移的依存。API 型の生成時にしか走らず、配信物には入らない。
   # GHSA-253c-mchw-3w2r (moderate): linkify を有効にすると 2 つの経路が入力長に対して二次で伸びる。
