@@ -624,7 +624,8 @@ describe("static の検査が見る物", () => {
 describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking, posting, extra }) => {
   const running = job(ci, checking);
   const report = job(ci, posting);
-  const artifact = `${checking}-report`;
+  const place = `${checking}-report`;
+  const artifact = `${place}-\${{ github.run_attempt }}`;
   const marker = `<!-- ${checking}-result -->`;
   const post = report.steps.find(({ with: input }) => input?.["marker"] === marker);
 
@@ -672,11 +673,21 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
 
     // 投稿は結論ではないので、渡せなくても検査の job を落とさない。
     expect(upload?.["continue-on-error"]).toBe(true);
-    expect(download?.with?.["name"]).toBe(artifact);
-    expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/${artifact}`);
-    expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/${artifact}/report.md`);
+    expect(download?.with?.["path"]).toBe(`\${{ runner.temp }}/${place}`);
+    expect(post?.with?.["body-file"]).toBe(`\${{ runner.temp }}/${place}/report.md`);
     expect(post?.with).not.toHaveProperty("body-sanitized");
     expect(post?.with).not.toHaveProperty("notes-file");
+  });
+
+  it("本文は試行ごとの名前で渡し、投稿だけをやり直しても、渡した試行の物を読む", () => {
+    const download = report.steps.find(({ uses }) =>
+      uses?.startsWith("actions/download-artifact@"),
+    );
+    const upload = running.steps.find(({ with: input }) => input?.["name"] === artifact);
+
+    expect(running.outputs?.["report"]).toBe(artifact);
+    expect(download?.with?.["name"]).toBe(`\${{ needs.${checking}.outputs.report }}`);
+    expect(upload?.with?.["retention-days"]).toBe(30);
   });
 
   it("PR の head が進んでいれば、古い結果を投稿しない", () => {
@@ -758,7 +769,9 @@ describe("先送りの検査を勧めるコメント", () => {
   const post = report.steps.find(
     ({ with: input }) => input?.["marker"] === "<!-- deferred-checks-nudge -->",
   );
-  const handing = staticJob.steps.find(({ with: input }) => input?.["name"] === "static-report");
+  const handing = staticJob.steps.find(({ with: input }) =>
+    input?.["name"]?.startsWith("static-report-"),
+  );
 
   it("static が決めたことと本文を、そのまま投稿する", () => {
     expect(staticJob.outputs?.["nudge"]).toBe(`\${{ steps.deferred-checks.outputs.comment }}`);
