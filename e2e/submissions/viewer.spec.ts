@@ -5,15 +5,7 @@ import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 
 import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
-import {
-  comeBackConfirmed,
-  expect,
-  holdChecks,
-  noticeOf,
-  openConfirmed,
-  test,
-  visibleButton,
-} from "./test";
+import { expect, holdChecks, noticeOf, openConfirmed, test, visibleButton } from "./test";
 
 const CHANGED = "ログインしている人が変わったため、送っていません。";
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -31,8 +23,8 @@ type WriteScreen = {
   readonly open?: (page: Page) => Promise<void>;
   /** 送信が起こす書き込み。 */
   readonly write: RegExp;
-  /** ログインし直した後、画面に戻って確かめてから送るか。確かめる前に押した分は送られず、入力が残る。 */
-  readonly returnsFirst?: boolean;
+  /** 断られたら、いまの人を確かめ、別の人なら中身を外すか。外れた画面は、開き直してから送る。 */
+  readonly losesContent?: boolean;
 };
 
 const PROFILE_SCREEN: WriteScreen = {
@@ -100,7 +92,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
       await visibleButton(page, "送信").click();
     },
     write: /^POST \/v1\/inquiries\/me\/messages$/,
-    returnsFirst: true,
+    losesContent: true,
   },
   {
     noun: "発送",
@@ -111,7 +103,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
   },
 ];
 
-for (const { noun, path, role, open, submit, write, returnsFirst = false } of WRITE_SCREENS) {
+for (const { noun, path, role, open, submit, write, losesContent = false } of WRITE_SCREENS) {
   test(`${noun}: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む`, async ({
     page,
     backend,
@@ -132,12 +124,17 @@ for (const { noun, path, role, open, submit, write, returnsFirst = false } of WR
 
     await replaceSession(role, other);
     await submit(page);
-    await expect(noticeOf(page, CHANGED)).toBeVisible();
+    if (losesContent) {
+      await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+      await expect(page.locator(`main ${FILLED_REGION}`)).toHaveCount(0);
+    } else {
+      await expect(noticeOf(page, CHANGED)).toBeVisible();
+    }
     expect(await writesOf(other)).toEqual([]);
     expect(await writesOf(subject)).toEqual([]);
 
     await signInAs(role);
-    if (returnsFirst) await comeBackConfirmed(page);
+    if (losesContent) await openConfirmed(page, path);
     await submit(page);
     await expect.poll(() => writesOf(subject)).toHaveLength(1);
     expect(await writesOf(other)).toEqual([]);

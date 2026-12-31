@@ -31,6 +31,7 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useViewerRecheck,
 } from "./personal-content";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
@@ -60,6 +61,7 @@ function show({ question = PERSON, pair = "x", content = FIELD } = {}) {
     isConfirmed: vi.fn<(id: string) => boolean>(() => true),
     hear: vi.fn((_id: string, _hearing: ViewerHearing) => ({
       ask: vi.fn(),
+      refuse: vi.fn(),
       look: vi.fn(),
       stop: vi.fn(),
     })),
@@ -374,6 +376,47 @@ describe("usePersonalVisibility", () => {
 
     expect(hearing.onConfirmed).not.toHaveBeenCalled();
     expect(hearing.onDropped).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});
+
+/** いまの人を確かめさせる関数を、外へ渡す。 */
+function RecheckProbe({ onRead }: { readonly onRead: (recheck: () => void) => void }) {
+  const recheck = useViewerRecheck();
+  useLayoutEffect(() => onRead(recheck));
+
+  return null;
+}
+
+describe("useViewerRecheck", () => {
+  it("呼ぶたびに、その区画が断られたことを 1 度だけ伝え、聞き続けない", () => {
+    const onRead = vi.fn<(recheck: () => void) => void>();
+    const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
+    expect(watcher.hear).not.toHaveBeenCalled();
+
+    onRead.mock.lastCall?.[0]();
+
+    expect(watcher.hear).toHaveBeenCalledOnce();
+    const [id, hearing] = watcher.hear.mock.calls[0] ?? [];
+    const handle = watcher.hear.mock.results[0]?.value;
+    expect(id).toBe(watcher.arrive.mock.calls[0]?.[0]);
+    expect(handle?.refuse).toHaveBeenCalledOnce();
+    expect(handle?.ask).not.toHaveBeenCalled();
+    expect(handle?.stop).toHaveBeenCalledOnce();
+    expect(() => hearing?.onDropped(1)).not.toThrow();
+  });
+
+  it("見え方が替わっても、返す関数は替わらない", () => {
+    const onRead = vi.fn<(recheck: () => void) => void>();
+    const { turn } = show({ content: <RecheckProbe onRead={onRead} /> });
+    turn(HIDDEN);
+
+    expect(new Set(onRead.mock.calls.map(([recheck]) => recheck)).size).toBe(1);
+  });
+
+  it("区画の外では、訊いても何も起きない", () => {
+    const { result } = renderHook(useViewerRecheck);
+
+    expect(() => result.current()).not.toThrow();
   });
 });
 

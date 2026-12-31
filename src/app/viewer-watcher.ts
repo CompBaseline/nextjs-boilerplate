@@ -185,6 +185,7 @@ export class ViewerWatcher {
 
     return {
       ask: () => this.#dispatch({ kind: "delivered" }),
+      refuse: () => this.#dispatch({ kind: "refused" }),
       look: () => this.#dispatch({ kind: "checked" }),
       stop: () => {
         this.#hearings.delete(hearing);

@@ -28,7 +28,7 @@ import {
   type HeldSendSignals,
   type HeldView,
 } from "./held-desk";
-import { usePersonalVisibility } from "./personal-content";
+import { usePersonalVisibility, useViewerRecheck } from "./personal-content";
 
 type Outside = {
   readonly ports: HeldPorts;
@@ -135,6 +135,8 @@ export type HeldSubmission<T, TField extends string> = {
  * @remarks
  * 画面を離れて戻ると、本人にだけ前の内容を戻します。戻しただけでは送りません。
  *
+ * ログインの理由で断られたら、囲んでいる区画に、いまの人を確かめさせます。
+ *
  * 欄を持つ form には `formProps` を渡し、`fill` が替わったら欄へ入れてください。成立した後に画面を移すなら、
  * `send` の `onCompleted` で行います。Server Action が `redirect` すると、控えが結果の分からないまま残ります。
  *
@@ -155,6 +157,7 @@ export function useHeldSubmission<T, TField extends string = string>({
 }: HeldSubmissionOptions<T, TField>): HeldSubmission<T, TField> {
   const { ports, pair, subscribeSwept } = useOutside();
   const { isShown, readIsShown } = usePersonalVisibility();
+  const recheckViewer = useViewerRecheck();
   const [view, setView] = useState<HeldView<T, TField>>(blankView);
   /** 送る相手が替わったら入れる、空の中身。null に戻すと、前の相手へ打った文が、新しい相手の欄に出る。 */
   const [emptied, setEmptied] = useState<HeldFill | null>(null);
@@ -167,9 +170,20 @@ export function useHeldSubmission<T, TField extends string = string>({
         ports,
         isShown: readIsShown,
         keepsCompleted,
+        recheckViewer,
         onChange: setView,
       }),
-    [operation, target, person, heldKey, conflict, ports, readIsShown, keepsCompleted],
+    [
+      operation,
+      target,
+      person,
+      heldKey,
+      conflict,
+      ports,
+      readIsShown,
+      keepsCompleted,
+      recheckViewer,
+    ],
   );
 
   const [acceptedRevision, setAcceptedRevision] = useOptimistic<number | null>(null);

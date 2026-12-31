@@ -1,15 +1,36 @@
 import { describe, expect, it } from "vitest";
 
 import { createAppError } from "@/errors/app-error";
-import { ErrorKind } from "@/errors/error-kind";
+import { ErrorKind, errorKinds } from "@/errors/error-kind";
 
 import {
   actionStateFromError,
+  carryViewerRefusal,
   failedActionState,
   idleActionState,
+  isRefusedForViewer,
+  isViewerRefusal,
   succeededActionState,
   withoutFailureKind,
 } from "./action-state";
+import { leavesOutcomeOpen, settlesSubmission } from "./idempotency-key";
+
+const VIEWER_REFUSALS: readonly ErrorKind[] = [
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+];
+const OTHER_KINDS = errorKinds.filter((kind) => !VIEWER_REFUSALS.includes(kind));
+
+describe("isViewerRefusal", () => {
+  it.each(VIEWER_REFUSALS)("%s は、誰がログインしているかを理由に断られたとする", (kind) => {
+    expect(isViewerRefusal(kind)).toBe(true);
+  });
+
+  it.each([undefined, ...OTHER_KINDS])("%s は、そうとしない", (kind) => {
+    expect(isViewerRefusal(kind)).toBe(false);
+  });
+});
 
 describe("idleActionState", () => {
   // ----- 正常系 -----
@@ -73,6 +94,71 @@ describe("failedActionState", () => {
 
     expect(state.status === "error" && state.fieldErrors?.phone).toHaveLength(2);
   });
+});
+
+describe("isRefusedForViewer", () => {
+  it.each(VIEWER_REFUSALS)("%s の失敗には印が付き、分類を外しても残る", (kind) => {
+    const state = failedActionState({ kind });
+
+    expect(isRefusedForViewer(state)).toBe(true);
+    expect(isRefusedForViewer(withoutFailureKind(state))).toBe(true);
+  });
+
+  it.each([
+    idleActionState(),
+    succeededActionState("値"),
+    failedActionState(),
+    ...OTHER_KINDS.map((kind) => failedActionState({ kind })),
+  ])("ほかの結果 %j には印が無い", (state) => {
+    expect(isRefusedForViewer(state)).toBe(false);
+  });
+
+  it("印は、断られたことのほかに何も載せない", () => {
+    expect(failedActionState({ kind: ErrorKind.VIEWER_CHANGED })).toEqual({
+      status: "error",
+      formError: null,
+      kind: ErrorKind.VIEWER_CHANGED,
+      viewerRefused: true,
+    });
+  });
+});
+
+describe("carryViewerRefusal", () => {
+  const refused = failedActionState({ kind: ErrorKind.VIEWER_CHANGED });
+  const unclear = failedActionState({ formError: "不明", kind: ErrorKind.INTERNAL });
+
+  it("印だけを移し、文言と分類は移す先のままにする", () => {
+    expect(carryViewerRefusal(refused, unclear)).toEqual({ ...unclear, viewerRefused: true });
+  });
+
+  it.each([
+    { title: "元に印が無ければ", from: unclear, to: unclear },
+    { title: "移す先が失敗でなければ", from: refused, to: idleActionState() },
+  ])("$title、移す先をそのまま返す", ({ from, to }) => {
+    expect(carryViewerRefusal(from, to)).toBe(to);
+  });
+
+  it.each(
+    (["state-conflict", "in-progress", "in-progress-on-resend"] as const).flatMap((conflict) =>
+      [false, true].flatMap((resent) =>
+        [undefined, ...errorKinds].map((kind) => ({ conflict, resent, kind })),
+      ),
+    ),
+  )(
+    "印は、鍵と結果が分からないことの判断を変えない（$kind、$conflict、送り直し: $resent）",
+    ({ conflict, resent, kind }) => {
+      const unmarked = { status: "error", formError: null, kind } as const;
+      const marked = carryViewerRefusal(refused, unmarked);
+
+      expect(isRefusedForViewer(marked)).toBe(true);
+      expect(settlesSubmission(marked, conflict, resent)).toBe(
+        settlesSubmission(unmarked, conflict, resent),
+      );
+      expect(leavesOutcomeOpen(marked, conflict, resent)).toBe(
+        leavesOutcomeOpen(unmarked, conflict, resent),
+      );
+    },
+  );
 });
 
 describe("actionStateFromError", () => {

@@ -57,6 +57,8 @@ export type ViewerHearing = {
 /** 区画の照会を聞いている間に使う操作。 */
 export type ViewerHearingHandle = {
   readonly ask: () => void;
+  /** 誰がログインしているかを理由に断られたことを伝える。中身を見えなくしてから訊く。同じ中身で続けて断られたら、2 度目からは訊くだけにする。 */
+  readonly refuse: () => void;
   /** ログインの印と時刻を読み直す。印が替わっていれば中身を見えなくして訊き直し、待つ期限を過ぎた照会は終える。 */
   readonly look: () => void;
   readonly stop: () => void;

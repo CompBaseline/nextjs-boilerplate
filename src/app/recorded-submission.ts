@@ -18,7 +18,12 @@ import {
 } from "@/features/admin/coupons/bulk-issue/issue-content";
 // sample:end
 import { loginPath } from "@/features/auth/facade/paths";
-import { type ActionState, actionStateFromError, withoutFailureKind } from "@/model/action-state";
+import {
+  type ActionState,
+  actionStateFromError,
+  carryViewerRefusal,
+  withoutFailureKind,
+} from "@/model/action-state";
 import { type ConflictMeaning, leavesOutcomeOpen } from "@/model/idempotency-key";
 import type {
   EndReply,
@@ -119,7 +124,7 @@ export function toReserveReply(result: ReservationResult, returnTo: string): Res
  *
  * @remarks
  * 成立したか分からない記録が残っていれば、最後の応答が拒否でも、結果が分からない失敗として返します。
- * 画面はそのキーと入力を保ち、成立していないとは言いません。
+ * 画面はそのキーと入力を保ち、成立していないとは言いません。誰がログインしているかを理由に断られた印は残します。
  *
  * @typeParam T - 成功時に画面へ返す値
  * @typeParam TField - 項目エラーのキーになり得る項目名
@@ -155,7 +160,9 @@ export function toSendReply<T, TField extends string>(
 
       return {
         status: "failed",
-        state: isMisleading ? actionStateFromError(null) : result.value,
+        state: isMisleading
+          ? carryViewerRefusal(result.value, actionStateFromError(null))
+          : result.value,
         ...(result.isOpen ? {} : { settled: SETTLED }),
         view: result.view,
       };

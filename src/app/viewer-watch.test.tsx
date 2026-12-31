@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Activity, Suspense, use, useCallback, useEffect, useState } from "react";
+import { Activity, Suspense, startTransition, use, useCallback, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod/mini";
 
@@ -15,10 +15,16 @@ import {
   PersonalWatch,
   usePersonalVisibility,
 } from "@/components/personal-content";
-import { SeenObserver } from "@/components/recorded-submission.fixture";
+import { openedWith, SeenObserver, stoppedReply } from "@/components/recorded-submission.fixture";
 import { AppShellMenu } from "@/components/shell/app-shell/app-shell-menu";
 import { ToastProvider, useToast } from "@/components/shell/toaster/toaster";
+import {
+  SubmissionRecordProvider,
+  useRecordedSubmission,
+} from "@/components/use-recorded-submission";
 import { LOGIN_PATH } from "@/features/auth/facade/paths";
+import { type ActionState, idleActionState } from "@/model/action-state";
+import type { RecordedActions } from "@/model/submission-record";
 import type { DiscardReason, ViewerReply } from "@/model/viewer";
 
 import { TURN_LIMIT_MS } from "./viewer-turns";
@@ -58,6 +64,33 @@ function Subscriber() {
   });
 
   return null;
+}
+
+const reserve = vi.fn<RecordedActions<ActionState<string>>["reserve"]>();
+const RECORDED: RecordedActions<ActionState<string>> = {
+  reserve,
+  send: () => Promise.resolve({ status: "failed", state: idleActionState(), view: null }),
+  end: () => Promise.resolve(stoppedReply("record-missing")),
+};
+const RECORD_PORTS = { reportShown: () => Promise.resolve() };
+
+/** 記録してから送る欄。 */
+function RecordedForm() {
+  const { dispatch } = useRecordedSubmission<ActionState<string>>({
+    actions: RECORDED,
+    initial: idleActionState(),
+    conflict: "in-progress",
+  });
+  const submit = useCallback(() => startTransition(() => dispatch(new FormData())), [dispatch]);
+
+  return (
+    <>
+      <input aria-label="本文" />
+      <button onClick={submit} type="button">
+        送る
+      </button>
+    </>
+  );
 }
 
 /** 保存が終わったら通知を出す部品。 */
@@ -449,6 +482,83 @@ describe("ViewerWatch", () => {
     expect(stream.openStream).toHaveBeenCalledOnce();
     const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "本文" });
     expect(field?.value ?? null).toBe(typed);
+  });
+
+  it("購読がログインの理由で打ち切られたら、答えが届くまで中身を隠す。同じ人と分かった後にまた打ち切られても、隠さずに訊く", async () => {
+    checkViewer.mockResolvedValue({ answer: "same" });
+    let opened: OpenStreamOptions<string> | undefined;
+    stream.openStream.mockImplementation((options: OpenStreamOptions<string>) => {
+      opened = options;
+
+      return { close: stream.close, resume: stream.resume };
+    });
+    render(
+      <ViewerWatch>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <Subscriber />
+          <p>中身</p>
+        </PersonalContent>
+      </ViewerWatch>,
+    );
+    await act(async () => {});
+    const answer = Promise.withResolvers<ViewerReply>();
+    checkViewer.mockReturnValue(answer.promise);
+
+    await act(async () => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+    expect(isHidden("中身")).toBe(true);
+    await act(async () => answer.resolve({ answer: "same" }));
+    expect(isHidden("中身")).toBe(false);
+    checkViewer.mockClear();
+    await act(async () => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+
+    expect(isHidden("中身")).toBe(false);
+    expect(checkViewer).toHaveBeenCalledOnce();
+    expect(stream.openStream).toHaveBeenCalledOnce();
+  });
+
+  it.each<{ title: string; reply: ViewerReply; typed: string | null }>([
+    {
+      title: "同じ人なら、書きかけを残し、また送れる",
+      reply: { answer: "same" },
+      typed: "書きかけ",
+    },
+    { title: "違う人なら、中身を外す", reply: { answer: "changed" }, typed: null },
+    { title: "ログインしていなければ、中身を外す", reply: { answer: "signed-out" }, typed: null },
+    { title: "その立場でなければ、中身を外す", reply: { answer: "lapsed" }, typed: null },
+  ])("送信がログインの理由で断られたら 1 度だけ訊き、$title", async ({ reply, typed }) => {
+    const user = userEvent.setup();
+    checkViewer.mockResolvedValue({ answer: "same" });
+    reserve.mockReset().mockResolvedValue(stoppedReply("person-changed", null));
+    render(
+      <ViewerWatch>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <SubmissionRecordProvider
+            actions={RECORDED}
+            opened={openedWith()}
+            operation="transfer"
+            ports={RECORD_PORTS}
+          >
+            <RecordedForm />
+          </SubmissionRecordProvider>
+        </PersonalContent>
+      </ViewerWatch>,
+    );
+    await act(async () => {});
+    await user.type(screen.getByRole("textbox", { name: "本文" }), "書きかけ");
+    checkViewer.mockClear();
+    checkViewer.mockResolvedValue(reply);
+
+    await user.click(screen.getByRole("button", { name: "送る" }));
+
+    await waitFor(() => expect(checkViewer).toHaveBeenCalledOnce());
+    await act(async () => {});
+    const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "本文" });
+    expect(field?.value ?? null).toBe(typed);
+    if (typed === null) return;
+
+    await user.click(screen.getByRole("button", { name: "送る" }));
+
+    await waitFor(() => expect(reserve).toHaveBeenCalledTimes(2));
   });
 
   it.each([{ pathname: "/reports" }, { search: "page=2" }])(
