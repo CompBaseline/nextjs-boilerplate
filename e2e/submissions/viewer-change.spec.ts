@@ -27,6 +27,8 @@ const SIGNED_OUT = "ログインしていません。";
 const UNCONFIRMED = "ログインしている人を確かめられませんでした。";
 const PROFILE_PATH = "/mypage/edit";
 const TYPED = "開いた人の書きかけ";
+/** いま表に出ている画面の、中身を持つ区画。隠れているだけの区画も含み、裏に残った画面の区画は含まない。 */
+const FRONT_FILLED_REGION = `main ${FILLED_REGION}:not([style*="display: none"], [style*="display: none"] *)`;
 
 const addressField = (page: Page) => page.getByRole("textbox", { name: "丁目・番地" });
 
@@ -429,8 +431,15 @@ test("外枠と本文は別々に確かめ、違う人のものと答えが出�
 
   await expect.poll(() => asked.length).toBe(2);
   await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(1);
-  await expect(page.locator(`main ${FILLED_REGION}`)).toHaveCount(0);
+  await expect(page.locator(FRONT_FILLED_REGION)).toHaveCount(0);
   await expect(menu).toBeVisible();
+
+  const behind = page.locator(`main ${FILLED_REGION}`);
+  await expect(behind).toHaveCount(1);
+  await expect(behind).toBeHidden();
+  await expect(behind.getByRole("link", { includeHidden: true })).not.toHaveCount(0);
+  await expect(behind.getByRole("link")).toHaveCount(0);
+  await expect(behind.getByRole("button")).toHaveCount(0);
 });
 
 test("管理の画面を移ったとき、見出しは、パンくずの分だけ後から下がらない", async ({
@@ -456,7 +465,7 @@ test("管理の画面を移ったとき、見出しは、パンくずの分だ�
 
   await page.locator('aside a[href="/admin/coupons/bulk-issue"]').click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  await expect(page.locator(`main ${FILLED_REGION}`)).toHaveCount(2);
+  await expect(page.locator(FRONT_FILLED_REGION)).toHaveCount(2);
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
