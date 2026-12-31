@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -18,8 +18,9 @@ import { z } from "zod";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..");
 
-// biome を別のプロセスで起動するため、既定の 5 秒では足りない。
+// biome を別のプロセスで起動するため、既定の 5 秒では足りない。止まった biome を先に終わらせる。
 const TIMEOUT_MS = 60_000;
+const BIOME_TIMEOUT_MS = 45_000;
 
 const REPORT = z.object({
   diagnostics: z.array(
@@ -32,26 +33,33 @@ const REPORT = z.object({
 });
 
 const REPORTED = {
-  "break-between-kana.tsx": "<p>\n    本文の途中で\n    折れる\n  </p>",
-  "break-between-brackets.tsx": "<p>\n    「かっこ」\n    （全角）\n  </p>",
-  "space-after-comma.tsx": "<p>本文で、 内容そのもの</p>",
-  "space-after-period.tsx": "<p>\n    前後に 3\n    行を残す。 この段落\n  </p>",
+  ".storybook/outside-src.tsx": "<p>本文で、 内容そのもの</p>",
+  "src/a/b/c/nested.tsx": "<p>本文で、 内容そのもの</p>",
+  "src/break-after-wide-space.tsx": "<p>\n    本文\u3000\n    続き\n  </p>",
+  "src/break-between-kana.tsx": "<p>\n    本文の途中で\n    折れる\n  </p>",
+  "src/break-between-brackets.tsx": "<p>\n    「かっこ」\n    （全角）\n  </p>",
+  "src/break-between-rare-characters.tsx": "<p>\n    𠮷\n    ㇰ\n  </p>",
+  "src/break-with-carriage-return.tsx": "<p>\r\n    本文\r\n    続き\r\n  </p>",
+  "src/space-after-comma.tsx": "<p>本文で、 内容そのもの</p>",
+  "src/space-after-period.tsx": "<p>\n    前後に 3\n    行を残す。 この段落\n  </p>",
 } as const;
 
 const ACCEPTED = {
-  "attribute.tsx": '<p title="本文の途中で\n    折れる">本文</p>',
-  "break-beside-latin.tsx": "<p>\n    段落は 1\n    行だけ、Server Action\n    を押す\n  </p>",
-  "break-beside-tag.tsx": "<p>\n    本文\n    <b>太字</b>\n    続き\n    {1}\n    後\n  </p>",
-  "comment.tsx": "<p>\n    {/* 本文で、 内容\n    続き */}\n  </p>",
-  "dash.tsx": "<p>\n    本文 ——\n    続き\n  </p>",
-  "explicit-space.tsx": '<p>\n    本文{" "}\n    続き\n  </p>',
-  "joined.tsx": "<p>本文で、内容そのもの</p>",
-  "person-name.tsx": "<p>山田 太郎</p>",
-  "string.tsx": '<p>{"本文で、 内容"}</p>',
+  "src/attribute.tsx": '<p title="本文の途中で\n    折れる">本文</p>',
+  "src/break-beside-half-width-kana.tsx": "<p>\n    本文\n    ｶﾅ\n  </p>",
+  "src/break-beside-latin.tsx": "<p>\n    段落は 1\n    行だけ、Server Action\n    を押す\n  </p>",
+  "src/break-beside-tag.tsx": "<p>\n    本文\n    <b>太字</b>\n    続き\n    {1}\n    後\n  </p>",
+  "src/comment.tsx": "<p>\n    {/* 本文で、 内容\n    続き */}\n  </p>",
+  "src/dash.tsx": "<p>\n    本文 ——\n    続き\n  </p>",
+  "src/explicit-space.tsx": '<p>\n    本文{" "}\n    続き\n  </p>',
+  "src/joined.tsx": "<p>本文で、内容そのもの</p>",
+  "src/person-name.tsx": "<p>山田 太郎</p>",
+  "src/string.tsx": '<p>{"本文で、 内容"}</p>',
 } as const;
 
 let room: string;
 let reported: readonly string[];
+let otherErrors: readonly unknown[];
 
 beforeAll(() => {
   room = mkdtempSync(join(tmpdir(), "biome-plugins-"));
@@ -61,21 +69,27 @@ beforeAll(() => {
   // 写した場所は git の管理下に無いため、git の無視の設定だけを外す。
   writeFileSync(join(room, "biome.json"), JSON.stringify({ ...config, vcs: { enabled: false } }));
   cpSync(join(REPOSITORY_ROOT, "biome-plugins"), join(room, "biome-plugins"), { recursive: true });
-  mkdirSync(join(room, "src"));
 
   for (const [name, element] of Object.entries({ ...REPORTED, ...ACCEPTED })) {
-    writeFileSync(join(room, "src", name), `export const Probe = () => (\n  ${element}\n);\n`);
+    mkdirSync(dirname(join(room, name)), { recursive: true });
+    writeFileSync(join(room, name), `export const Probe = () => (\n  ${element}\n);\n`);
   }
 
-  const { stdout } = spawnSync(
+  const { error, stdout } = spawnSync(
     join(REPOSITORY_ROOT, "node_modules/.bin/biome"),
-    ["lint", "--reporter=json", "--max-diagnostics=none", "src"],
-    { cwd: room, encoding: "utf8" },
+    ["lint", "--reporter=json", "--max-diagnostics=none", "."],
+    { cwd: room, encoding: "utf8", timeout: BIOME_TIMEOUT_MS },
   );
 
-  reported = REPORT.parse(JSON.parse(stdout))
-    .diagnostics.filter(({ category, severity }) => category === "plugin" && severity === "error")
+  if (error !== undefined) throw error;
+
+  const errors = REPORT.parse(JSON.parse(stdout)).diagnostics.filter(
+    ({ severity }) => severity === "error",
+  );
+  reported = errors
+    .filter(({ category }) => category === "plugin")
     .map(({ location }) => location?.path ?? "");
+  otherErrors = errors.filter(({ category }) => category !== "plugin");
 }, TIMEOUT_MS);
 
 afterAll(() => {
@@ -85,11 +99,15 @@ afterAll(() => {
 describe("no-space-in-japanese-text", () => {
   // ----- 異常系 -----
   it.each(Object.keys(REPORTED))("空きが出る文をエラーにする: %s", (name) => {
-    expect(reported).toContain(`src/${name}`);
+    expect(reported).toContain(name);
   });
 
   // ----- 正常系 -----
+  it("どのファイルも、読めない所や別の誤りが無いまま検査する", () => {
+    expect(otherErrors).toEqual([]);
+  });
+
   it.each(Object.keys(ACCEPTED))("空きが正しい文と、JSX の文でない所は通す: %s", (name) => {
-    expect(reported).not.toContain(`src/${name}`);
+    expect(reported).not.toContain(name);
   });
 });
