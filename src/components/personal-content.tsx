@@ -30,6 +30,7 @@ import {
   type PersonalFocus,
   PersonalFocusContext,
   PersonalLayer,
+  registerPersonalFocus,
   usePersonalFocus,
 } from "./personal-layer";
 
@@ -264,13 +265,14 @@ function focusedWithin(elements: readonly HTMLElement[]): HTMLElement | null {
  *
  * **預かった処理は、区画が外れたときと捨てたときに必ず捨てます。** 前の人の操作で預かったフォーカスの
  * 移動を、次の人の画面で行わないためです。外側の区画が預かっている分も、`waiting` が替わったことで捨てます。
+ * 裏に残された画面から遅れて届いた分も、戻った後に行わないよう、預からずに捨てます。
  *
  * @param root - 中身を囲む要素
  * @param layer - 中身が開いた層の描き先
  * @param id - 区画
  * @param views - 見張る側が最後に知らせた見え方
  * @param watcher - 見張る側
- * @returns 中身に配る、フォーカスを読み、移す口
+ * @returns 中身に配る、フォーカスを読み、移す口と、中身が現れ直す前に呼ぶ関数
  */
 function useHiding(
   root: { readonly current: HTMLElement | null },
@@ -278,10 +280,10 @@ function useHiding(
   id: string,
   views: PersonalViews,
   watcher: PersonalWatcher,
-): PersonalFocus {
+): { readonly focus: PersonalFocus; readonly resume: () => void } {
   const focused = useRef<HTMLElement | null>(null);
   const reopen = useRef<(() => void) | null>(null);
-  const gate = useRef<"open" | "closed" | "discarded">("open");
+  const gate = useRef<"open" | "closed" | "discarded" | "detached">("open");
   const waiting = useRef<(() => void)[]>([]);
   const { runWhenShown: runWhenOuterShown, readFocused: readOuterFocused } = usePersonalFocus();
 
@@ -294,7 +296,8 @@ function useHiding(
        * @param isDelayed - 外側の区画が預かった後か
        */
       const settle = (isDelayed: boolean) => {
-        if (waiting.current !== issued || gate.current === "discarded") return;
+        if (waiting.current !== issued) return;
+        if (gate.current === "discarded" || gate.current === "detached") return;
         if (gate.current === "closed") issued.push(() => task(true));
         else task(isDelayed);
       };
@@ -315,11 +318,14 @@ function useHiding(
     () => () => {
       reopen.current?.();
       reopen.current = null;
-      gate.current = "closed";
+      gate.current = "detached";
       waiting.current = [];
     },
     [],
   );
+  const resume = useCallback(() => {
+    if (gate.current === "detached") gate.current = "closed";
+  }, []);
 
   useLayoutEffect(() => {
     const { kind } = views.views.get(id) ?? SHOWN;
@@ -357,7 +363,20 @@ function useHiding(
     for (const task of waiting.current.splice(0)) runWhenShown(task);
   }, [id, layer, root, runWhenShown, views, watcher]);
 
-  return useMemo(() => ({ runWhenShown, readFocused }), [readFocused, runWhenShown]);
+  const focus = useMemo(() => ({ runWhenShown, readFocused }), [readFocused, runWhenShown]);
+
+  return { focus, resume };
+}
+
+/**
+ * 並びの後ろにある中身より先に、現れたことを知らせる。何も描かない。
+ *
+ * @param props - 現れるたびに呼ぶ関数
+ */
+function AppearanceSignal({ onAppear }: { readonly onAppear: () => void }) {
+  useLayoutEffect(() => onAppear(), [onAppear]);
+
+  return null;
 }
 
 /** {@link PersonalContent} の props。 */
@@ -491,7 +510,12 @@ function PersonalRegion({
     return () => watcher.leave(id);
   }, [watcher, id, viewer, viewedAs, attempt, pair, renderId, origin, startsHidden]);
 
-  const focus = useHiding(root, layer, id, personalViews, watcher);
+  const { focus, resume } = useHiding(root, layer, id, personalViews, watcher);
+
+  useLayoutEffect(
+    () => registerPersonalFocus(existing([root.current, layer]), focus),
+    [focus, layer],
+  );
 
   useEffect(() => {
     if (view.kind === "discarded") onDiscard?.();
@@ -501,6 +525,7 @@ function PersonalRegion({
 
   return (
     <div className={`contents ${HIDING_CLASS}`} data-slot="personal-content" ref={root}>
+      <AppearanceSignal onAppear={resume} />
       <VisibilityContext value={visibility}>
         <EnclosureContext value={enclose}>
           <PersonalFocusContext value={focus}>

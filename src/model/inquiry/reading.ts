@@ -9,7 +9,10 @@ export type InquiryReading = {
   readonly kept: InquiryHistory;
   /** 新着として伝える分の、最初の位置。 */
   readonly announcedFrom: number;
-  /** 読み足した後に届いている、最も古い位置。まだ読み足していなければ null */
+  /**
+   * 開き直したときに、読み足した分もまた読めるように残す位置。まだ読み足していなければ null。
+   * 間が空いた取り直しで前の分を手放しても、次に読み足すまでは動かさない。
+   */
   readonly readFrom: number | null;
 };
 

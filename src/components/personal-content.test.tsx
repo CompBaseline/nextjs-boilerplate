@@ -33,7 +33,7 @@ import {
   usePersonalVisibility,
   useViewerRecheck,
 } from "./personal-content";
-import { type PersonalFocus, usePersonalFocus } from "./personal-layer";
+import { type PersonalFocus, runWhenElementShown, usePersonalFocus } from "./personal-layer";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
 const SHOWN: PersonalView = { kind: "shown" };
@@ -182,6 +182,14 @@ function Hearer({ hearing }: { readonly hearing: ViewerHearing }) {
 function FocusProbe({ onRead }: { readonly onRead: (focus: PersonalFocus) => void }) {
   const focus = usePersonalFocus();
   useLayoutEffect(() => onRead(focus), [focus, onRead]);
+
+  return null;
+}
+
+/** 現れるたびに、フォーカスを移す処理を渡す。 */
+function Mover({ onShown }: { readonly onShown: (isDelayed: boolean) => void }) {
+  const { runWhenShown } = usePersonalFocus();
+  useLayoutEffect(() => runWhenShown(onShown), [onShown, runWhenShown]);
 
   return null;
 }
@@ -943,6 +951,40 @@ describe("PersonalContent", () => {
     turn("visible", SHOWN);
 
     expect(move).not.toHaveBeenCalled();
+  });
+
+  it("画面が裏へ回った後に届いた処理は、戻っても行わない", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = showBehind(probe);
+    turn("hidden", SHOWN);
+    const move = vi.fn();
+    read().runWhenShown(move);
+
+    turn("visible", SHOWN);
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("画面が裏から戻ったときに中身が渡した処理は、見えた後に行う", () => {
+    const move = vi.fn();
+    const { turn } = showBehind(<Mover onShown={move} />);
+    turn("hidden", SHOWN);
+
+    turn("visible", SHOWN);
+
+    expect(move.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("区画の外から中の要素へ移す処理も、見えなければ預かり、見えたら行う", () => {
+    const { turn } = show();
+    turn(HIDDEN);
+    const move = vi.fn();
+    runWhenElementShown(field("本文"), move);
+    expect(move).not.toHaveBeenCalled();
+
+    turn(SHOWN);
+
+    expect(move.mock.calls).toEqual([[true]]);
   });
 
   it("外側の区画が隠れていれば、内側の区画が見せてよくなっても預かり、両方が見えたら行う", () => {

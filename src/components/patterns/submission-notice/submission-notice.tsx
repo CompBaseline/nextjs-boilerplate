@@ -45,6 +45,21 @@ export type SubmissionNoticeProps = {
 };
 
 /**
+ * 画面の見出しを探す。
+ *
+ * @remarks
+ * 同じ種類の画面が裏に残っていると、同じ id の見出しが並びます。
+ *
+ * @param headingId - 見出しの id
+ * @returns 文書の並び順の見出し。渡されていなければ空
+ */
+function headingsOf(headingId: string | undefined): readonly HTMLElement[] {
+  return headingId === undefined
+    ? []
+    : [...document.querySelectorAll<HTMLElement>(`[id="${headingId}"]`)];
+}
+
+/**
  * 結果の分からない操作と、止めた送信を伝え、次にできる操作を出す案内。
  *
  * @remarks
@@ -87,9 +102,11 @@ export function SubmissionNotice({
     const held = readFocused();
     if (!isUnfocused(held) && !(held instanceof HTMLButtonElement)) return;
 
+    const before = document.activeElement;
     runWhenShown((isDelayed) => {
       const { activeElement } = document;
-      if (isDelayed && !isUnfocused(activeElement) && activeElement !== held) return;
+      const isReturned = activeElement === held && activeElement !== before;
+      if (isDelayed && !isUnfocused(activeElement) && !isReturned) return;
       notice.current?.focus();
     });
   }, [halted, readFocused, runWhenShown]);
@@ -101,8 +118,12 @@ export function SubmissionNotice({
 
     runWhenShown(() => {
       if (!isUnfocused(document.activeElement)) return;
-      const heading = headingId === undefined ? null : document.getElementById(headingId);
-      (notice.current ?? heading)?.focus({ preventScroll: true });
+      const places = notice.current === null ? headingsOf(headingId) : [notice.current];
+      places.some((place) => {
+        place.focus({ preventScroll: true });
+
+        return document.activeElement === place;
+      });
     });
   });
 

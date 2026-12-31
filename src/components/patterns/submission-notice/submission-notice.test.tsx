@@ -281,6 +281,18 @@ describe("SubmissionNotice", () => {
     expect(heading()).toHaveFocus();
   });
 
+  it("裏に残った画面に同じ id の見出しがあれば、focus を受けられる見出しへ移す", async () => {
+    render(
+      <h1 hidden id={HEADING_ID}>
+        裏の画面
+      </h1>,
+    );
+    open({ view: sentView(), notices: withHeading });
+    await press("確かめたので、新しく始める");
+
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
   it.each(["それでも送る", "やめる"])(
     "「%s」で案内が消えたら、画面の見出しへ focus を移す",
     async (name) => {
@@ -335,8 +347,8 @@ describe("SubmissionNotice", () => {
   });
 
   // ----- 人ごとの中身を隠している間 -----
-  /** 中身を隠してから、止まった返事を届ける。 */
-  async function stopWhileHidden() {
+  /** 中身を隠し、返事の前にすることを済ませてから、止まった返事を届ける。 */
+  async function stopWhileHidden(beforeReply = () => {}) {
     const { hide, show, wrapper } = hideableArea();
     const reply = Promise.withResolvers<StoppedReply>();
     open({
@@ -345,6 +357,7 @@ describe("SubmissionNotice", () => {
     });
     await press("送る");
     act(hide);
+    act(beforeReply);
     await act(async () => reply.resolve(stoppedReply("collided")));
     await screen.findByRole("alert");
 
@@ -369,6 +382,16 @@ describe("SubmissionNotice", () => {
     act(show);
 
     expect(screen.getByRole("button", { name: "検索" })).toHaveFocus();
+  });
+
+  it("隠れている間にほかのボタンへ移ってから送信を止めても、見えたときに奪わない", async () => {
+    render(<button type="button">検索</button>);
+    const search = screen.getByRole("button", { name: "検索" });
+    const { show } = await stopWhileHidden(() => search.focus());
+
+    act(show);
+
+    expect(search).toHaveFocus();
   });
 
   it("隠れている間に案内が消えたら、見えた後に、画面の見出しへ focus を移す", async () => {

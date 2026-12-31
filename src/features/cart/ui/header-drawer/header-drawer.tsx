@@ -47,10 +47,13 @@ export function CartHeaderDrawer({ cart, onReady }: CartHeaderDrawerProps) {
   const setOpen = useCartStore((state) => state.setOpen);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const { runWhenShown } = usePersonalFocus();
-  const focusSurface = useCallback((event: Event) => {
-    event.preventDefault();
-    surfaceRef.current?.focus();
-  }, []);
+  const focusSurface = useCallback(
+    (event: Event) => {
+      event.preventDefault();
+      runWhenShown(() => surfaceRef.current?.focus());
+    },
+    [runWhenShown],
+  );
   /**
    * 閉じて、focus がどこにも戻らなかったら、入口へ移す。
    *

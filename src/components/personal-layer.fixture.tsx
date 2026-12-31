@@ -5,7 +5,7 @@ import { isUnfocused, type PersonalFocus, PersonalFocusContext } from "./persona
 /**
  * 中身を隠し、見せ直せる区画の代わりを作る。隠すと、フォーカスは中の要素から外れる。
  *
- * @returns 中身を囲む物と、隠す関数、見せ直す関数
+ * @returns 中身を囲む物と、囲まれた中に配る口、隠す関数、見せ直す関数
  */
 export function hideableArea() {
   const waiting: ((isDelayed: boolean) => void)[] = [];
@@ -22,6 +22,7 @@ export function hideableArea() {
   };
 
   return {
+    focus,
     wrapper: ({ children }: { readonly children: ReactNode }) => (
       <PersonalFocusContext value={focus}>{children}</PersonalFocusContext>
     ),

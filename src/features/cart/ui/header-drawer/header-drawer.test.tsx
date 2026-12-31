@@ -153,6 +153,19 @@ describe("CartHeaderDrawer", () => {
     await waitFor(() => expect(entrance()).toHaveFocus());
   });
 
+  it("隠れている間に開いたら、見えた後に、中身の面へ focus を移す", async () => {
+    const { hide, show, wrapper } = hideableArea();
+    render(<CartHeaderDrawer cart={CART} onReady={vi.fn()} />, { wrapper });
+    act(hide);
+    act(openFromProduct);
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+    expect(dialog).not.toHaveFocus();
+
+    act(show);
+
+    expect(dialog).toHaveFocus();
+  });
+
   it("隠れている間に閉じ、開いた操作も消えていたら、見えた後に、入口へ focus を移す", async () => {
     const user = userEvent.setup();
     const { hide, show, wrapper } = hideableArea();

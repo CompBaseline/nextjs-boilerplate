@@ -121,6 +121,50 @@ export const PersonalFocusContext = createContext<PersonalFocus>({
   readFocused: () => document.activeElement,
 });
 
+/** 区画の要素と、その {@link PersonalFocus}。 */
+const focusByRegion = new WeakMap<Element, PersonalFocus>();
+
+/**
+ * 区画の要素から、フォーカスを移す口を引けるようにする。
+ *
+ * @param elements - 区画の中身を囲む要素
+ * @param focus - 区画の口
+ * @returns 引けなくする関数
+ */
+export function registerPersonalFocus(
+  elements: readonly Element[],
+  focus: PersonalFocus,
+): () => void {
+  for (const element of elements) focusByRegion.set(element, focus);
+
+  return () => {
+    for (const element of elements) focusByRegion.delete(element);
+  };
+}
+
+/**
+ * 要素が見えていればその場で、見えなければ見えた後に、フォーカスを移す処理を行う。
+ *
+ * @remarks
+ * 区画の外にある部品が、区画の中の要素へ移すときに使います。区画の中では {@link usePersonalFocus} を使います。
+ *
+ * @param element - フォーカスを移す先
+ * @param task - フォーカスを移す処理。預かった後に行うときは true を受け取る
+ */
+export function runWhenElementShown(
+  element: Element | null,
+  task: (isDelayed: boolean) => void,
+): void {
+  for (let place = element; place !== null; place = place.parentElement) {
+    const focus = focusByRegion.get(place);
+    if (focus === undefined) continue;
+    focus.runWhenShown(task);
+
+    return;
+  }
+  task(false);
+}
+
 /**
  * 人ごとの中身の中で、フォーカスを読み、移す口を読む。
  *

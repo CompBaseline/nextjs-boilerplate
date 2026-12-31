@@ -85,6 +85,15 @@ describe("takeHistory", () => {
 });
 
 describe("takeEarlier", () => {
+  it("間が空いた取り直しで前の分を手放しても、開き直す位置は次に読み足すまで残す", () => {
+    const read = takeEarlier(startReading(historyOf(101, 150)), messagesOf(51, 100));
+    const apart = takeHistory(read, historyOf(211, 260));
+    expect(rangeOf(apart)).toEqual([211, 260, 50]);
+    expect(apart.readFrom).toBe(51);
+
+    expect(takeEarlier(apart, messagesOf(161, 210)).readFrom).toBe(161);
+  });
+
   it("先頭だけを広げ、読めた位置を持ち、購読の位置と届いた正本は動かさない", () => {
     const started = startReading(historyOf(101, 150));
     const reading = takeEarlier(started, messagesOf(51, 100));
