@@ -280,7 +280,7 @@ describe("judgeFreshness", () => {
   const OLD_STORE = {
     pointer: { kind: "single", sha: "new" },
     head: "old",
-    headHasImages: true,
+    isFromEmpty: false,
     isPointedSet: false,
   } as const;
 
@@ -288,20 +288,20 @@ describe("judgeFreshness", () => {
   it.each([
     ["手元の版が指す版と同じ", { head: "new" }],
     ["送る一式が指す版の一式と同じ", { isPointedSet: true }],
-    ["手元の版が画像を持たない", { headHasImages: false }],
+    ["指す版が失われ、画像の無い版から撮り直している", { isFromEmpty: true }],
     ["まだ何も指していない", { pointer: { kind: "none" } }],
   ] as const)("%sなら current", (_, difference) => {
     expect(judgeFreshness({ ...OLD_STORE, ...difference })).toBe("current");
   });
 
   // ----- 異常系 -----
-  it("手元の版が指す版と違い、画像を持ち、送る一式も違えば stale", () => {
+  it("手元の版が指す版と違い、空からの撮り直しでもなく、送る一式も違えば stale", () => {
     expect(judgeFreshness(OLD_STORE)).toBe("stale");
   });
 
-  it("指す版が衝突していれば、手元の版が画像を持たなくても conflicted", () => {
+  it("指す版が衝突していれば、空からの撮り直しでも conflicted", () => {
     expect(
-      judgeFreshness({ ...OLD_STORE, pointer: { kind: "conflicted" }, headHasImages: false }),
+      judgeFreshness({ ...OLD_STORE, pointer: { kind: "conflicted" }, isFromEmpty: true }),
     ).toBe("conflicted");
   });
 });

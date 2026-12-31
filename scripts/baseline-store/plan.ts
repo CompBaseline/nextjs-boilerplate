@@ -264,22 +264,22 @@ export type StoreFreshness = "current" | "stale" | "conflicted";
  * 手元の版と指す版が違っても、次の 2 つは戻しません。
  *
  * - 送る一式が、指す版の一式と同じとき。前の送信が、指す版を進めた後に止まっている。
- * - 手元の版が画像を持たないとき。指す版が置き場に残っておらず、空から撮っている。
+ * - 指す版が置き場に残っておらず、手元の版が画像を持たないとき。空から撮り直している。
  *
- * @param store - `head` は手元の版、`headHasImages` はその版が画像を持つか、`isPointedSet` は送る一式が
- *   指す版の一式と同じか
+ * @param store - `head` は手元の版、`isFromEmpty` は指す版が失われ、画像の無い版から撮り直しているか、
+ *   `isPointedSet` は送る一式が指す版の一式と同じか
  * @returns 沿っていれば `current`、前の版なら `stale`、指す版が決まらなければ `conflicted`
  */
 export function judgeFreshness(store: {
   readonly pointer: StorePointer;
   readonly head: string;
-  readonly headHasImages: boolean;
+  readonly isFromEmpty: boolean;
   readonly isPointedSet: boolean;
 }): StoreFreshness {
-  const { pointer, head, headHasImages, isPointedSet } = store;
+  const { pointer, head, isFromEmpty, isPointedSet } = store;
 
   if (pointer.kind === "conflicted") return "conflicted";
   if (pointer.kind === "none" || pointer.sha === head) return "current";
 
-  return isPointedSet || !headHasImages ? "current" : "stale";
+  return isPointedSet || isFromEmpty ? "current" : "stale";
 }

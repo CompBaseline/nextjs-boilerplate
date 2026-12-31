@@ -362,14 +362,45 @@ function requireFreshStore(tree: string | null, staleMessage: string): void {
   const freshness = judgeFreshness({
     pointer,
     head: store(["rev-parse", "HEAD"]),
-    headHasImages: store(["ls-tree", "-r", "--name-only", "HEAD"])
-      .split("\n")
-      .some((path) => path.endsWith(".png")),
+    isFromEmpty: pointer.kind === "single" && !headHasImages() && !isInStore(pointer.sha),
     isPointedSet: tree !== null && pointer.kind === "single" && treeOf(pointer.sha) === tree,
   });
 
   if (freshness === "conflicted") fail(CONFLICTED_MESSAGE);
   if (freshness === "stale") fail(staleMessage);
+}
+
+/**
+ * 手元の版が、画像を持つかを答える。
+ *
+ * @returns 1 枚でも持てば true
+ * @throws git が失敗したとき
+ */
+function headHasImages(): boolean {
+  return store(["ls-tree", "-r", "--name-only", "HEAD"])
+    .split("\n")
+    .some((path) => path.endsWith(".png"));
+}
+
+/**
+ * コミットが置き場に残っているかを答える。手元に無ければ取り寄せる。
+ *
+ * @param commit - 置き場のコミット
+ * @returns 残っていれば true。掃除で消えたか、取り寄せられなければ false
+ */
+function isInStore(commit: string): boolean {
+  if (treeOf(commit) !== null) return true;
+  try {
+    execFileSync(
+      "git",
+      ["-C", SUBMODULE_PATH, "fetch", "--quiet", "--depth", "1", "origin", commit],
+      { stdio: "ignore" },
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -432,13 +463,13 @@ function push(branch: string | undefined): void {
   const before = store(["rev-parse", "HEAD"]);
 
   store(["add", "--all"]);
+  const tree = store(["write-tree"]);
+  requireFreshStore(tree, STALE_BEFORE_PUSH_MESSAGE);
+
   const staged = store(["diff", "--cached", "--name-only"]);
   if (staged === "") {
     fail("撮り直した画像が既存と同じです。基準画像は更新していません。");
   }
-
-  const tree = store(["write-tree"]);
-  requireFreshStore(tree, STALE_BEFORE_PUSH_MESSAGE);
 
   const { stories, screens, images, unpaired } = retakenTargets(
     store(["diff", "--cached", "--name-status"]).split("\n"),

@@ -139,7 +139,9 @@ vrt-record-verified:
 # 入力のハッシュは撮った直後に書く。送る側で書くと、撮らずに置き場を直した木でも「この入力で
 # 撮った」と記録でき、次の実行が比較を省いてしまう。
 vrt-update: BASELINE_RETAKE := 1
-vrt-update: baseline-check build-storybook
+# build を前提に並べないのは、-j 付きの呼び出しで、確かめ終える前に始まるため。
+vrt-update: baseline-check
+	@$(MAKE) build-storybook
 	@$(VRT_REQUIRE_WIRING)
 	@# 全数のときだけ先に区画を空にする。全数と絞り込みで扱いが分かれる理由は clearableStoryEntries
 	@# (baseline/lib/store.ts) が持つ。

@@ -170,6 +170,8 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
 
       expect(pointer()).not.toBe(first);
       expect(pointer()).toBe(sent());
+      expect(git(join(app, "baseline/images"), "rev-parse", "HEAD")).toBe(pointer());
+      expect(run(["check"]).status).toBe(0);
     },
   );
 
@@ -190,6 +192,31 @@ describe("baseline-store push の入口", { timeout: 30_000 }, () => {
     expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("make baseline-sync") });
     expect(sent()).toBe("");
     expect(pointer()).toBe(newer);
+  });
+
+  it("進んだ指し先の版を取り寄せてあっても、手元の一式がその版と違えば送らない", () => {
+    const newer = publishNewer();
+    git(join(app, "baseline/images"), "fetch", "--quiet", "origin", "snapshot/line");
+    pointAt(newer);
+
+    expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("make baseline-sync") });
+    expect(sent()).toBe("");
+    expect(pointer()).toBe(newer);
+  });
+
+  it("撮った画像が無くても、手元の版が前の版なら、合わせ方を案内する", () => {
+    git(join(app, "baseline/images"), "restore", "a.png");
+    pointAt(publishNewer());
+
+    expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("make baseline-sync") });
+  });
+
+  it("手元の版が画像を持たなくても、指す版が置き場に残っていれば送らない", () => {
+    emptyStoreHead();
+
+    expect(push()).toEqual({ status: 1, stderr: expect.stringContaining("make baseline-sync") });
+    expect(sent()).toBe("");
+    expect(pointer()).toBe(root);
   });
 
   it("指し先が衝突していれば、送らずに止まり、衝突を残す", () => {
@@ -244,6 +271,16 @@ describe("baseline-store check の入口", { timeout: 30_000 }, () => {
     expect(status).toBe(1);
     expect(stderr).toContain("make baseline-push");
     expect(stderr).toContain("make baseline-sync");
+  });
+
+  it("手元の版が画像を持たなくても、まだ取り寄せていない指す版が置き場に残っていれば止まる", () => {
+    emptyStoreHead();
+    pointAt(publishNewer());
+
+    expect(run(["check"])).toEqual({
+      status: 1,
+      stderr: expect.stringContaining("make baseline-sync"),
+    });
   });
 
   it("指し先が衝突していれば止まる", () => {
