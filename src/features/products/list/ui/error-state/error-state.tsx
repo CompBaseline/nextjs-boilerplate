@@ -12,6 +12,8 @@ export type ProductListErrorProps = Pick<
 
 /**
  * 商品一覧または詳細の取得に失敗したときの表示。
+ *
+ * @param props - 境界が組んだ失敗と、再試行の操作
  */
 export function ProductListError(props: ProductListErrorProps) {
   return <ApiErrorAlert {...props} title="商品を取得できませんでした" />;

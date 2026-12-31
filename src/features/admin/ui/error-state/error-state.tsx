@@ -16,6 +16,8 @@ export type AdminScreenErrorProps = Pick<
  * @remarks
  * **どの画面が落ちたかを言いません。** 使うのは `/admin` に 1 枚だけ置かれた error 境界で、
  * そこには落ちた画面の区別が届きません。画面ごとの文言にすると、当たらない画面で嘘になります。
+ *
+ * @param props - 境界が組んだ失敗と、再試行の操作
  */
 export function AdminScreenError(props: AdminScreenErrorProps) {
   return <ApiErrorAlert {...props} title="この画面を表示できませんでした" />;
