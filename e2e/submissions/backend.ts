@@ -175,7 +175,7 @@ async function answer(
   upstream: Upstream,
 ): Promise<void> {
   const exchange = await read(incoming);
-  const { pathname, searchParams } = new URL(exchange.url);
+  const { pathname } = new URL(exchange.url);
 
   if (pathname.startsWith(CONTROL_PATH)) {
     const account = accountOf(decodeURIComponent(pathname.slice(CONTROL_PATH.length)));
@@ -201,13 +201,31 @@ async function answer(
 
   if (exchange.method !== "GET") account.written.push(`${exchange.method} ${pathname}`);
 
-  const { endlessHistory, firstLine, hidesFirstGroup, refuseWrites, unreadable } = account.plan;
-  if (exchange.method !== "GET" && refuseWrites !== undefined) {
-    return writeJson(response, refuseWrites, REFUSAL);
+  const { plan } = account;
+  if (exchange.method !== "GET" && plan.refuseWrites !== undefined) {
+    return writeJson(response, plan.refuseWrites, REFUSAL);
   }
-  if (pathname === unreadable) return writeJson(response, 503, REFUSAL);
+  if (pathname === plan.unreadable) return writeJson(response, 503, REFUSAL);
 
-  const answered = await forward(exchange, upstream);
+  await relayAsPlanned(await forward(exchange, upstream), exchange.url, plan, response);
+}
+
+/**
+ * 操作ではない要求への中継先の応答を、指示と、要求した利用者の id に合わせて返す。合わせる所が無ければそのまま返す。
+ *
+ * @param answered - 中継先の応答
+ * @param url - 届いた要求の URL
+ * @param plan - その人の指示
+ * @param response - 書き込む応答
+ */
+async function relayAsPlanned(
+  answered: Response,
+  url: string,
+  plan: Account["plan"],
+  response: ServerResponse,
+): Promise<void> {
+  const { pathname, searchParams } = new URL(url);
+  const { endlessHistory, firstLine, hidesFirstGroup } = plan;
 
   if (pathname === CART_PATH && firstLine !== undefined) {
     const cart = cartSchema.parse(await answered.json());
