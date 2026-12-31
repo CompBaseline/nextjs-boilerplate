@@ -25,8 +25,9 @@ import type { InquiryId } from "@/model/inquiry/inquiry";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
+const { useStream, resume, refresh, useOnlineStatus } = vi.hoisted(() => ({
   useStream: vi.fn(),
+  resume: vi.fn(),
   refresh: vi.fn(),
   useOnlineStatus: vi.fn(() => true),
 }));
@@ -133,7 +134,7 @@ beforeEach(() => {
   useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
     opened = options;
 
-    return { state: { kind: "open" }, resume: vi.fn() };
+    return { state: { kind: "open" }, resume };
   });
 });
 
@@ -208,6 +209,22 @@ describe("AdminInquiryConversation", () => {
     act(() => lastOptions().onResync());
 
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("取り直した正本が届いても、購読の位置は渡さない", () => {
+    const { rerender } = renderIn(Tab);
+    act(() => lastOptions().onResync());
+
+    rerender(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+    );
+
+    expect(resume).not.toHaveBeenCalled();
   });
 
   it("回答欄を出す", () => {

@@ -596,6 +596,22 @@ describe("useStream", () => {
     },
   );
 
+  it("打ち切られる前にためた物は、本人と分かってから渡す", () => {
+    const { hearings, shown } = heldGate();
+    const onEvents = vi.fn();
+    render(<Probe gate={shown} onEvents={onEvents} />);
+    act(() => opened?.onEvents([EVENT], toStreamCursor(4)));
+
+    act(() => opened?.onState({ kind: "stopped", reason: "server" }));
+
+    expect(onEvents).not.toHaveBeenCalled();
+
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([EVENT]);
+  });
+
   it("打ち切られた後に、ためきれなかった分を埋めるつなぎ直しは、また打ち切られても繰り返さない", () => {
     const { ask, hearings, shown } = heldGate();
     render(<Probe gate={shown} />);

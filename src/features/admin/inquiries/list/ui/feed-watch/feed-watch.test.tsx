@@ -11,8 +11,9 @@ import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { type InquiryId, toInquiryId } from "@/model/inquiry/inquiry";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { useStream, refresh, useOnlineStatus } = vi.hoisted(() => ({
+const { useStream, resume, refresh, useOnlineStatus } = vi.hoisted(() => ({
   useStream: vi.fn(),
+  resume: vi.fn(),
   refresh: vi.fn(),
   useOnlineStatus: vi.fn(() => true),
 }));
@@ -52,7 +53,7 @@ beforeEach(() => {
   useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
     opened = options;
 
-    return { state: { kind: "open" }, resume: vi.fn() };
+    return { state: { kind: "open" }, resume };
   });
 });
 
@@ -111,6 +112,15 @@ describe("AdminInquiryFeedWatch", () => {
     act(() => lastOptions().onResync());
 
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("取り直した一覧が描かれても、購読の位置は渡さない", () => {
+    const { rerender } = render(<AdminInquiryFeedWatch />);
+    act(() => lastOptions().onResync());
+
+    rerender(<AdminInquiryFeedWatch />);
+
+    expect(resume).not.toHaveBeenCalled();
   });
 
   it("受信の状態を出す", () => {

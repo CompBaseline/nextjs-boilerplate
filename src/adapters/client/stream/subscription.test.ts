@@ -58,6 +58,8 @@ function harness(
   const states: StreamState[] = [];
   const received: ParsedEvent[][] = [];
   const reached: string[] = [];
+  /** 上へ伝えた順。 */
+  const told: string[] = [];
 
   let nextTimerId = 1;
   let hidden = options.hidden ?? false;
@@ -76,10 +78,15 @@ function harness(
     onEvents: (events, cursor) => {
       received.push([...events]);
       reached.push(cursor);
+      told.push("events");
     },
-    onState: (state) => states.push(state),
+    onState: (state) => {
+      states.push(state);
+      told.push(state.kind);
+    },
     onResync: () => {
       resyncs += 1;
+      told.push("resync");
     },
     deps: {
       requestConnection,
@@ -124,6 +131,7 @@ function harness(
     states,
     received,
     reached,
+    told,
     resyncs: () => resyncs,
     latest: () => sources.at(-1),
     /** 溜まっている待機をすべて進める。待機が無ければ何もしない。 */
@@ -509,6 +517,144 @@ describe("openStream", () => {
     stream.subscription.close();
   });
 
+  it.each<[string, (handlers: StreamSourceHandlers | undefined) => void]>([
+    ["開いた知らせ", (handlers) => handlers?.onOpen()],
+    ["落ちた知らせ", (handlers) => handlers?.onError()],
+    ["遅れた event", (handlers) => handlers?.onEvent(envelope(3))],
+  ])("世代の変わった接続から届いた%sは、いまの接続へ効かせない", async (_, notify) => {
+    const stream = harness({ cursor: 5 });
+    await settle();
+    const stale = stream.latest();
+    stream.subscription.resume(toStreamCursor(9));
+    await settle();
+    stream.told.length = 0;
+
+    notify(stale?.handlers);
+
+    expect(stream.told).toEqual([]);
+    expect(stream.delays()).toEqual([]);
+    expect(stream.sources.map(({ closed }) => closed)).toEqual([true, false]);
+  });
+
+  // ----- 整列の窓に残っているとき -----
+  /** 開いた接続に 1 件が届き、窓がまだ閉じていない購読。 */
+  async function buffering(cursor: number | null) {
+    const stream = harness({ cursor });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+    stream.latest()?.handlers.onEvent(envelope(6));
+    stream.told.length = 0;
+
+    return stream;
+  }
+
+  it("打ち切りの指示では、止まったと伝えた後に、残っていた分を渡す", async () => {
+    const stream = await buffering(5);
+
+    stream.latest()?.handlers.onControl(control("STOP"));
+
+    expect(stream.told).toEqual(["stopped"]);
+    expect(stream.delays()).toEqual([250]);
+
+    stream.runTimers();
+
+    expect(stream.told).toEqual(["stopped", "events"]);
+    expect(stream.reached).toEqual(["6"]);
+    expect(stream.delays()).toEqual([]);
+  });
+
+  it("位置を持つ購読の取り直しの指示では、再接続中と伝えて求めた後に、残っていた分を渡す", async () => {
+    const stream = await buffering(5);
+
+    stream.latest()?.handlers.onControl(control("RESYNC"));
+
+    expect(stream.told).toEqual(["reconnecting", "resync"]);
+    expect(stream.delays()).toEqual([250]);
+
+    stream.runTimers();
+
+    expect(stream.told).toEqual(["reconnecting", "resync", "events"]);
+    expect(stream.reached).toEqual(["6"]);
+    expect(stream.delays()).toEqual([]);
+  });
+
+  it("位置を持たない購読の取り直しの指示では、残っていた分を捨てて、つなぎ直しを予約する", async () => {
+    const stream = await buffering(null);
+
+    stream.latest()?.handlers.onControl(control("RESYNC"));
+
+    expect(stream.told).toEqual(["reconnecting", "resync"]);
+    expect(stream.delays()).toEqual([250, 750]);
+
+    stream.runTimers();
+    await settle();
+
+    expect(stream.received).toEqual([]);
+    expect(stream.sources).toHaveLength(2);
+  });
+
+  it("再開では、残っていた分を捨てて、すぐにつなぐ", async () => {
+    const stream = await buffering(5);
+
+    stream.subscription.resume(toStreamCursor(9));
+    await settle();
+
+    expect(stream.told).toEqual(["connecting"]);
+    expect(stream.latest()?.url).toContain("after=9");
+    expect(stream.delays()).toEqual([250]);
+
+    stream.runTimers();
+
+    expect(stream.received).toEqual([]);
+  });
+
+  it("閉じたら、残っていた分も、窓を閉じる予約も捨てる", async () => {
+    const stream = await buffering(5);
+
+    stream.subscription.close();
+
+    expect(stream.delays()).toEqual([]);
+    expect(stream.told).toEqual([]);
+  });
+
+  // ----- 再開したとき -----
+  it("打ち切られた後の再開は、待たずにつなぐ", async () => {
+    const stream = harness();
+    await settle();
+    stream.latest()?.handlers.onOpen();
+    stream.latest()?.handlers.onControl(control("STOP"));
+
+    stream.subscription.resume(toStreamCursor(9));
+    await settle();
+
+    expect(stream.states.at(-1)).toEqual({ kind: "connecting" });
+    expect(stream.sources).toHaveLength(2);
+    expect(stream.latest()?.url).toContain("after=9");
+  });
+
+  it("つなぎ直しを待つ間の再開は、予約を消してすぐにつなぎ、次の待ち時間も初回に戻す", async () => {
+    const stream = harness();
+    await settle();
+    for (const expected of [750, 1_500]) {
+      stream.latest()?.handlers.onError();
+      expect(stream.delays()).toEqual([expected]);
+      stream.runTimers();
+      await settle();
+    }
+    stream.latest()?.handlers.onError();
+    expect(stream.delays()).toEqual([3_000]);
+
+    stream.subscription.resume(toStreamCursor(9));
+    await settle();
+
+    expect(stream.delays()).toEqual([]);
+    expect(stream.sources).toHaveLength(4);
+
+    stream.latest()?.handlers.onError();
+
+    expect(stream.delays()).toEqual([750]);
+  });
+
   // ----- 止まったとき -----
   it("発券が unauthenticated なら打ち切る", async () => {
     const stream = harness({
@@ -872,6 +1018,28 @@ describe("openStream", () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
 
       expect(received.at(0)).toHaveLength(1);
+
+      subscription.close();
+    });
+
+    it("1 件だけ届いても、250 ミリ秒たつまでは渡さない", async () => {
+      vi.stubGlobal("fetch", async () => ticketResponse());
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const received: ParsedEvent[][] = [];
+      const subscription = openWithBrowserDefaults((events) => received.push([...events]));
+      await settle();
+      const source = FakeEventSource.instances[0];
+      source?.emit("open", new Event("open"));
+      vi.useFakeTimers();
+
+      source?.emit("message", new MessageEvent("message", { data: envelope(5) }));
+      vi.advanceTimersByTime(249);
+
+      expect(received).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+
+      expect(received).toHaveLength(1);
 
       subscription.close();
     });
