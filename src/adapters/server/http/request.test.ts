@@ -965,6 +965,14 @@ describe("createHttpClient", () => {
       expect(fetchImpl).not.toHaveBeenCalled();
     });
 
+    it("照合の口を持たない client の失敗に、送り先のクエリの値を残さない", async () => {
+      const client = createClient(vi.fn<typeof fetch>());
+
+      expect(await causeOf(() => client.request({ ...spec, path: QUERIED_TARGET }))).toStrictEqual(
+        new Error("この client は画面を開いた人として送れません: /v1/items"),
+      );
+    });
+
     it("接続先が返した 412 は、画面を開いた人が変わったこととして扱わない", async () => {
       const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(412, {}));
 
