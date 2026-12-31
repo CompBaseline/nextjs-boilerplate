@@ -58,6 +58,7 @@
 - ログインしている人として書き込むフォームは、[`viewer-boundary.tsx`](./viewer-boundary.tsx) の `ViewerField` を置き、page が中身を `ViewerBoundary` で包む。境界は画面を開いた人の値を配り、値が変わったら内側をすべて作り直す。自分で `FormData` を組む送信と、ブラウザーからの取得は、`useViewerValue` で値を取る。境界の外では値が空になり、書き込みは断られる。複数の feature のフォームが要るので、レイヤーの下ではなくここに置く
 - 1 人の人のものである中身は、[`personal-content.tsx`](./personal-content.tsx) の `PersonalContent` で包む。見ている人がいまもその人かを確かめられていない間は、中身を同じ場所に置いたまま見えなくし、操作も止め、打ちかけの内容は残す。同じ人なら元に戻す。違う人のときと、短い時間のうちに確かめられないときは取り除く。誰が見ても同じ中身は包まない。中身が自分の外へ描く物は、`usePersonalEnclosure` で囲み、同じように隠し、違う人なら取り除く。タイマーや、見えたことの報告のように自分から動くコンポーネントは、動く直前に `usePersonalVisibility` を読む。`ViewerBoundary` の役割はこれと違い、書き込みを照らし合わせる値を配るだけで、何も隠さない
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
+- focus を持ったまま消えることのある操作は、[`use-focus-handover.ts`](./use-focus-handover.ts) で、残る要素へ focus を移す。移さないと `body` へ落ち、キーボードのユーザーはページの先頭からたどり直すことになる。ユーザーが先に focus を移していたら、動かさない
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
 - 上流に相当する item が無い自前の component は `pnpm gen component <name> --as=<見出し> [--layer=<層>]` で置く。配置オプションの語彙とデフォルトは `add:ui` と同じで、実装・story・test と `component-template.md` のコピーの README を同じディレクトリへ出し、[`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へ `kind: original` の行を記録する。README を持つディレクトリは台帳に行が無いと `pnpm check:ui` が落とすため、テンプレートと台帳の行は一度に出る
@@ -341,6 +342,7 @@ components/
 ├── personal-content.tsx
 ├── personal-layer.ts
 ├── use-empty-guard.ts
+├── use-focus-handover.ts
 ├── use-held-submission.tsx
 ├── use-held-text.ts
 ├── use-is-in-browser.ts

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useCallback, useRef, useTransition } from "react";
 
 import {
   INQUIRY_FEED_STREAM_TICKET_PATH,
@@ -10,9 +11,11 @@ import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
 import { usePersonalVisibility } from "@/components/personal-content";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { useViewerValue } from "@/components/viewer-boundary";
 
 import { toFeedConnectionStatus } from "../../../connection-status";
+import { AdminInquiryStalledNotice } from "../../../ui/stalled-notice/stalled-notice";
 
 /**
  * 更新のあった問い合わせを拾い、一覧を取り直す。
@@ -31,19 +34,41 @@ export function AdminInquiryFeedWatch() {
   const viewer = useViewerValue();
   const gate = usePersonalVisibility();
 
-  const { state } = useStream({
+  const [isRefreshing, startRefresh] = useTransition();
+  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
+
+  const { state, isRefused, retake } = useStream({
     ticketPath: INQUIRY_FEED_STREAM_TICKET_PATH,
     viewer,
     gate,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
     onEvents: (_events, isRetaking) => {
-      if (!isRetaking) router.refresh();
+      if (!isRetaking) refresh();
     },
-    onResync: () => {
-      router.refresh();
-    },
+    onResync: refresh,
+    isRetaking: isRefreshing,
   });
 
-  return <ConnectionStatus status={toFeedConnectionStatus(state, online)} />;
+  const isStalled = isRefused && online && state.kind !== "stopped";
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
+  useFocusHandover({ isOffered: isStalled, withinRef: noticeRef, toRef: statusRef });
+
+  return (
+    <div className="flex flex-col items-center gap-2" ref={noticeRef}>
+      <ConnectionStatus
+        ref={statusRef}
+        status={toFeedConnectionStatus(state, online)}
+        tabIndex={-1}
+      />
+      <AdminInquiryStalledNotice
+        isConnected={state.kind === "open"}
+        isRetaking={isRefreshing}
+        isStalled={isStalled}
+        onRetake={retake}
+        subject="問い合わせ"
+      />
+    </div>
+  );
 }

@@ -42,6 +42,15 @@ type Held<T> =
  */
 type Gap = "none" | "needed" | "queued" | "requested";
 
+/**
+ * 断られ続けて抜けた分の進み。
+ *
+ * - `refused`: 断られ続け、抜けがあり得る
+ * - `retaking`: つながった後に、利用者が取り直しを求めた
+ * - `running`: その取り直しが進んでいるか、切れている間に終わり、つながり直すのを待っている
+ */
+type Refusal = "none" | "refused" | "retaking" | "running";
+
 const RESYNC = { kind: "resync" } as const;
 const OVERFLOW = { kind: "overflow" } as const;
 
@@ -105,6 +114,8 @@ export type UseStreamOptions<T> = {
    * 取り直しを合図した購読は、そのまま発券が束ねた位置から張り直します。
    */
   readonly onResync: () => void;
+  /** 画面が始めた正本の取り直しが、まだ終わっていないか。 */
+  readonly isRetaking: boolean;
   /**
    * 購読する条件が揃っているか。揃うまで接続しない。
    *
@@ -117,6 +128,18 @@ export type UseStreamOptions<T> = {
 export type UseStreamResult = {
   /** 画面へ出す購読の状態。 */
   readonly state: StreamState;
+  /**
+   * 新しい発券でも断られ続け、受け取れていない分があるか。
+   *
+   * @remarks
+   * 位置を持つ購読では、つながると false に戻ります。位置を持たない購読では、つながっても抜けた分は
+   * 届かないので、つながった後に {@link UseStreamResult.retake} で求めた取り直しが終わるまで true のままです。
+   * 切れている間に終わったときは、位置を引き継いでつながり直したら false に戻ります。
+   * その間は、つながり直したことや、また見えたことだけを理由に、{@link UseStreamOptions.onResync} を呼びません。
+   */
+  readonly isRefused: boolean;
+  /** {@link UseStreamResult.isRefused} の間に、利用者の操作で正本を取り直す。 */
+  readonly retake: () => void;
   /** 正本を取り直した位置で購読を再開する。 */
   readonly resume: (cursor: StreamCursor) => void;
 };
@@ -149,6 +172,7 @@ export function useStream<T>({
   schema,
   onEvents,
   onResync,
+  isRetaking,
   enabled = true,
 }: UseStreamOptions<T>): UseStreamResult {
   const [state, setState] = useState<StreamState>(INITIAL_STATE);
@@ -161,12 +185,26 @@ export function useStream<T>({
   const isFront = useSyncExternalStore(watchFront, isInFront, isInFrontOnServer);
   const { hear, isShown, renderId } = gate;
   const isTraceable = useRef(renderId !== undefined);
+  const [refusal, setRefusal] = useState<Refusal>("none");
+  const isRefused = refusal !== "none";
+  const isHeldBack = useRef(false);
+  const isConnected = useRef(false);
+  const [refusedViewer, setRefusedViewer] = useState(viewer);
+  if (refusedViewer !== viewer) {
+    setRefusedViewer(viewer);
+    setRefusal("none");
+  } else if (refusal === "retaking" && isRetaking) {
+    setRefusal("running");
+  } else if (refusal === "running" && !isRetaking && state.kind === "open") {
+    setRefusal("none");
+  }
   const [wasOpen, setWasOpen] = useState(false);
   const isOpen = isShown || (isFront && wasOpen);
   if (wasOpen !== isOpen) setWasOpen(isOpen);
 
   useEffect(() => {
     receivers.current = { onEvents, onResync };
+    isHeldBack.current = isRefused;
   });
 
   useEffect(() => {
@@ -188,7 +226,8 @@ export function useStream<T>({
     let isOwed = false;
     /** 正本を取り直す。 */
     const retake = () => {
-      gap.current = isTraceable.current && !isPositioned.current ? "requested" : "none";
+      const isTracked = isTraceable.current && !isPositioned.current && !isHeldBack.current;
+      gap.current = isTracked ? "requested" : "none";
       receivers.current.onResync();
     };
     /**
@@ -244,6 +283,19 @@ export function useStream<T>({
       recover();
     };
 
+    /** つながり直すまでの抜けを、取り直しで埋める。断られ続けた後なら、利用者が求めるまで取り直さない。 */
+    const fillGap = () => {
+      if (isHeldBack.current) {
+        gap.current = "none";
+        setRefusal("refused");
+        recover();
+
+        return;
+      }
+
+      receive(RESYNC);
+    };
+
     const opened = openStream({
       ticketPath,
       viewer,
@@ -253,7 +305,9 @@ export function useStream<T>({
       onState: (next) => {
         setState(next);
         if (next.kind === "stopped" && VIEWER_STOP_REASONS.has(next.reason)) hearing.refuse();
+        isConnected.current = next.kind === "open";
         if (next.kind !== "open") return;
+        if (isPositioned.current) setRefusal("none");
         if (isPositioned.current || gap.current !== "needed") {
           recover();
 
@@ -261,9 +315,14 @@ export function useStream<T>({
         }
 
         gap.current = "queued";
-        receive(RESYNC);
+        fillGap();
       },
-      onResync: () => receive(RESYNC),
+      onResync: (cause) => (cause === "reconnected" ? fillGap() : receive(RESYNC)),
+      onRefused: () => {
+        isHeldBack.current = true;
+        gap.current = "none";
+        setRefusal("refused");
+      },
     });
 
     subscription.current = opened;
@@ -275,7 +334,10 @@ export function useStream<T>({
       opened.close();
       hold.current = null;
       subscription.current = null;
+      isConnected.current = false;
       gap.current = "needed";
+      // 閉じている間の抜けは、閉じる前に始めた取り直しでは埋まらない。
+      setRefusal((current) => (current === "none" ? current : "refused"));
     };
   }, [ticketPath, viewer, schema, enabled, hear, isOpen]);
 
@@ -285,5 +347,13 @@ export function useStream<T>({
     subscription.current?.resume(next);
   }, []);
 
-  return { state, resume };
+  const retake = useCallback(() => {
+    // つながる前に始めた取り直しは、つながるまでの抜けを埋めない。
+    if (isConnected.current) {
+      setRefusal((current) => (current === "refused" ? "retaking" : current));
+    }
+    receivers.current.onResync();
+  }, []);
+
+  return { state, isRefused, retake, resume };
 }

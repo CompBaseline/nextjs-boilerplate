@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
+import type { StreamState } from "@/adapters/client/stream/subscription";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
@@ -134,14 +136,98 @@ describe("AdminInquiryFeedWatch", () => {
   it("受信の状態を出す", () => {
     render(<AdminInquiryFeedWatch />);
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "receiving");
+    expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
   });
 
   it("回線が切れていれば、購読の状態より先に伝える", () => {
     useOnlineStatus.mockReturnValue(false);
     render(<AdminInquiryFeedWatch />);
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-status", "offline");
+    expect(screen.getByText("オフライン")).toHaveAttribute("data-status", "offline");
+  });
+
+  // ----- 断られ続けたとき -----
+  /** 断られ続けている購読として描かせる。 */
+  function refuseStream(state: StreamState): void {
+    useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
+      opened = options;
+
+      return { state, isRefused: true, retake: () => options.onResync(), resume: vi.fn() };
+    });
+  }
+
+  it("断られ続けたら知らせ、押すまで取り直さず、取り直す間は重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    render(<AdminInquiryFeedWatch />);
+    const retake = screen.getByRole("button", { name: "最新の問い合わせを読み込む" });
+    expect(screen.getByText("新しい問い合わせを受け取れていません。")).toBeVisible();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await userEvent.click(retake);
+    await userEvent.click(retake);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(retake).toHaveAttribute("aria-disabled", "true");
+    await act(async () => resolve());
+
+    expect(retake).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("回線が切れているか、受信が打ち切られていれば、取り直す操作を出さない", () => {
+    refuseStream({ kind: "stopped", reason: "server" });
+    const { unmount } = render(<AdminInquiryFeedWatch />);
+    expect(
+      screen.queryByRole("button", { name: "最新の問い合わせを読み込む" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    refuseStream({ kind: "reconnecting" });
+    useOnlineStatus.mockReturnValue(false);
+    render(<AdminInquiryFeedWatch />);
+
+    expect(
+      screen.queryByRole("button", { name: "最新の問い合わせを読み込む" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("ほかの理由で取り直している間も、重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    render(<AdminInquiryFeedWatch />);
+
+    act(() => opened?.onResync());
+    await userEvent.click(
+      screen.getByRole("button", { name: "最新の問い合わせを読み込んでいます" }),
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    await act(async () => resolve());
+
+    expect(screen.getByRole("button", { name: "最新の問い合わせを読み込む" })).toBeVisible();
+  });
+
+  it("つながった後も抜けがあり得る間は、受け取れていない分があり得ると伝える", () => {
+    refuseStream({ kind: "open" });
+    render(<AdminInquiryFeedWatch />);
+
+    expect(screen.getByText("受け取れていない問い合わせがあるかもしれません。")).toBeVisible();
+    expect(screen.getByText("受信中")).toBeVisible();
+  });
+
+  it("取り直しが済んで操作が消えたら、操作に置いた focus を受信の状態へ移す", async () => {
+    refuseStream({ kind: "open" });
+    const { rerender } = render(<AdminInquiryFeedWatch />);
+    await userEvent.click(screen.getByRole("button", { name: "最新の問い合わせを読み込む" }));
+
+    useStream.mockImplementation(() => ({
+      state: { kind: "open" },
+      isRefused: false,
+      resume: vi.fn(),
+    }));
+    rerender(<AdminInquiryFeedWatch />);
+
+    expect(screen.getByText("受信中")).toHaveFocus();
   });
 
   it("a11y 自動検査に違反しない", async () => {

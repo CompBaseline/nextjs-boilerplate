@@ -61,6 +61,7 @@ function Subscriber() {
     schema: arrivalSchema,
     onEvents: onArrive,
     onResync,
+    isRetaking: false,
   });
 
   return null;

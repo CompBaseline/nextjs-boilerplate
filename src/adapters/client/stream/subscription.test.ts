@@ -9,6 +9,7 @@ import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 import { toStreamCursor } from "./cursor";
 import {
   openStream,
+  type ResyncCause,
   STREAM_STOP_REASON,
   type StreamConnection,
   type StreamDeps,
@@ -67,7 +68,8 @@ function harness(
   let nextTimerId = 1;
   let clock = 0;
   let hidden = options.hidden ?? false;
-  let resyncs = 0;
+  const causes: ResyncCause[] = [];
+  let refusals = 0;
   let visible: (() => void) | null = null;
 
   const requestConnection = vi.fn<StreamDeps["requestConnection"]>(
@@ -88,8 +90,11 @@ function harness(
       states.push(state);
       options.onState?.(state);
     },
-    onResync: () => {
-      resyncs += 1;
+    onResync: (cause) => {
+      causes.push(cause);
+    },
+    onRefused: () => {
+      refusals += 1;
     },
     deps: {
       requestConnection,
@@ -134,7 +139,9 @@ function harness(
     states,
     received,
     reached,
-    resyncs: () => resyncs,
+    resyncs: () => causes.length,
+    causes: () => causes,
+    refusals: () => refusals,
     latest: () => sources.at(-1),
     /** 溜まっている待機をすべて進める。待機が無ければ何もしない。 */
     runTimers: () => {
@@ -1015,6 +1022,113 @@ describe("openStream", () => {
     expect(stream.resyncs()).toBe(0);
   });
 
+  // ----- 開く前に断られ続けたとき -----
+  /** いまの接続を開く前に落とし、次の接続が始まるまで進める。 */
+  async function refuse(stream: ReturnType<typeof harness>): Promise<void> {
+    stream.latest()?.handlers.onError();
+    stream.runTimers();
+    await settle();
+  }
+
+  it("新しい発券で 3 回続けて断られたら知らせ、取り直しは求めずに張り直しを続ける", async () => {
+    const stream = harness({ cursor: 4 });
+    await settle();
+
+    await refuse(stream);
+    await refuse(stream);
+    expect(stream.refusals()).toBe(0);
+    await refuse(stream);
+
+    expect(stream.refusals()).toBe(1);
+    expect(stream.resyncs()).toBe(0);
+    expect(stream.sources).toHaveLength(4);
+    expect(stream.latest()?.url).toContain("after=4");
+  });
+
+  it("途中でつながったら、数え直す", async () => {
+    const stream = harness();
+    await settle();
+    await refuse(stream);
+    await refuse(stream);
+    stream.latest()?.handlers.onOpen();
+    await refuse(stream);
+
+    await refuse(stream);
+    await refuse(stream);
+    await refuse(stream);
+    expect(stream.refusals()).toBe(0);
+    await refuse(stream);
+
+    expect(stream.refusals()).toBe(1);
+  });
+
+  it("発券の失敗は数えない", async () => {
+    const connection = vi.fn<StreamDeps["requestConnection"]>(async () => ({
+      url: STREAM_URL,
+      expiresAt: 10_000,
+    }));
+    const stream = harness({ connection });
+    await settle();
+    await refuse(stream);
+    connection.mockRejectedValueOnce(createAppError(ErrorKind.UNAVAILABLE));
+    await refuse(stream);
+    stream.runTimers();
+    await settle();
+    expect(stream.sources).toHaveLength(3);
+    expect(stream.refusals()).toBe(0);
+
+    await refuse(stream);
+
+    expect(stream.refusals()).toBe(1);
+  });
+
+  it("発券を待つ間に隠れても、見えてから初めて使う発券なら数える", async () => {
+    const stream = harness();
+    await settle();
+    await refuse(stream);
+    stream.latest()?.handlers.onError();
+    stream.runTimers();
+    stream.hide();
+    await settle();
+    expect(stream.sources).toHaveLength(2);
+    stream.show();
+    await settle();
+
+    await refuse(stream);
+
+    expect(stream.refusals()).toBe(1);
+  });
+
+  it("位置を持たない購読は、断られ続けたら掴んでいた位置を捨て、つながったら、つながり直したことを理由に添えて取り直しを求める", async () => {
+    const stream = harness({ cursor: null });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+    stream.latest()?.handlers.onEvent(envelope(7));
+    stream.runTimers();
+    await refuse(stream);
+    expect(stream.latest()?.url).toContain("after=7");
+
+    await refuse(stream);
+    await refuse(stream);
+    await refuse(stream);
+    await refuse(stream);
+    expect(stream.refusals()).toBe(1);
+    expect(stream.latest()?.url).toBe(STREAM_URL);
+    stream.latest()?.handlers.onOpen();
+
+    expect(stream.causes()).toEqual(["reconnected"]);
+  });
+
+  it("サーバーが指示した取り直しは、指示を理由に添えて求める", async () => {
+    const stream = harness({ cursor: null });
+    await settle();
+    stream.latest()?.handlers.onOpen();
+
+    stream.latest()?.handlers.onControl(control("RESYNC"));
+
+    expect(stream.causes()).toEqual(["required"]);
+  });
+
   // ----- 閉じた後 -----
   it("閉じたら接続も閉じる", async () => {
     const stream = harness();
@@ -1096,6 +1210,7 @@ describe("openStream", () => {
         onEvents,
         onState: () => undefined,
         onResync: () => undefined,
+        onRefused: () => undefined,
       });
     }
 
@@ -1132,6 +1247,7 @@ describe("openStream", () => {
         onEvents: () => undefined,
         onState: (state) => states.push(state),
         onResync: () => undefined,
+        onRefused: () => undefined,
       });
 
       await settle();

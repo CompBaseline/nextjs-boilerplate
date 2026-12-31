@@ -76,6 +76,14 @@ stays as sent, and a line under the field, tied to it, says to send the same bod
 While the network is down the subscription is always mid-reconnection, and showing only 「再接続中」 there would make it look as if
 the backend were the party to fix.
 
+**When the connection keeps being refused before it opens, a message and a button appear right under the status.** The
+message is 「新しいやり取りを受け取れていません。」 (new messages are not being received) and the button is
+「最新のやり取りを読み込む」 (load the latest messages). Repeated refusals alone do not trigger a reload, because a
+failed reload can lose what is being typed. While there is something typed, or a submission is being handled, a second
+line says so before the press: 「読み込めなかったときは、入力中の内容が消えることがあります。」. They disappear once the
+connection opens. They are not shown while offline or after receiving has stopped. If the button had the focus when it
+disappeared, the focus moves to the frame of the exchange.
+
 ## When There Are No Messages Yet
 
 One line of guidance is shown in place of the conversation, and the submission field is shown as is. **It is not a fetch failure** — having no

@@ -29,6 +29,10 @@
 届いた本文としてではなく、取り直した canonical として現れる。フィードが本文を運ばない以上、これは
 遠回りではなく唯一の経路である。
 
+つながる前に断られ続けたときの購読の動きは、一覧と同じ
+（[`../page.function.md`](../page.function.ja.md)）。ただし、更新で取り直すのは、
+開いている問い合わせが動いたときだけである。
+
 ## 送信
 
 `POST /v1/inquiries/{inquiryId}/messages` を Server Action の往復で送る。

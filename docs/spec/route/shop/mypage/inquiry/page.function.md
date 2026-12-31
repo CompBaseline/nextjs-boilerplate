@@ -45,6 +45,11 @@ it is not inserted at its position; instead **the authoritative copy is refetche
 **Reconnection is done in-house.** Only 5xx and network drops are covered; session expiry, loss of permission and having nothing to subscribe to
 end it (reconnecting would take the same path). No reconnection happens while the screen is not visible.
 
+**After three refusals in a row, the screen offers to refetch.** Only a connection that dropped before opening, on a
+newly issued ticket, is counted. A failed issuance and a drop on a reused ticket neither add to the count nor reset it;
+opening resets it. Reconnecting goes on. Repeated refusals alone do not trigger a refetch; when the user asks, the
+authoritative copy is refetched and the subscription is re-established at its position.
+
 **Credentials ride in the query as a ticket.** A URL containing the ticket is not put into text, logs or span attributes.
 
 ## Submission

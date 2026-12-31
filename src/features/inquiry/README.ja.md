@@ -48,6 +48,7 @@
 | 受信の状態 | 7 種 | `Status/ConnectionStatus/*` |
 | やり取りと送信 | success / empty / 長い本文 / 結果が定まらない / 再送が権限の不足で拒まれた | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
 | | 以前の分が残っている / 読み込めなかった | `Features/Inquiry/Thread/Conversation/{HasEarlier,EarlierUnread}` |
+| 断られ続けたとき | 通常 / 書きかけあり / 読み込み中 | `Features/Inquiry/Thread/StalledNotice/{Default,WithDraft,Retaking}` |
 | ローディング表示 | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
 **error は画面としては持ちません。** 送信の失敗は送信欄の隣に出し、最新の分の取得の失敗は route の
@@ -68,7 +69,8 @@
 | `thread/view.tsx` | 全画面の表示。コンテナーの高さを確定させる |
 | `thread/ui/conversation/` | 購読・送信・畳み込みを束ねる client island |
 | `thread/ui/message-list/` | やり取りの並び。取得も並べ替えも持たない |
-| `thread/ui/composer/` | 送信欄。書きかけを持ち、成立したときだけ片付ける |
+| `thread/ui/composer/` | 送信欄。書きかけは `conversation` が持ち、成立したときだけ片付ける |
+| `thread/ui/stalled-notice/` | 新しい分を受け取れていないことと、最新の分を読み込む操作 |
 | `thread/ui/skeleton/` | ローディング表示。出来上がりと同じ高さのコンテナーを先に置く |
 | `inquiry.fixture.ts` | story とテストが読む固定のやり取り |
 | `__mocks__/actions.ts` | カタログでの Server Action の差し替え |
@@ -107,6 +109,7 @@
 - [ ] 送信が成立すると書きかけが消え、通らなかったときは残る
 - [ ] 成立と結果の定まった拒否のあとは冪等キーが変わり、`409` を含む結果の定まらない失敗のあとは変わらない
 - [ ] 送信の結果が定まらないあいだは本文を書き換えられず、欄が理由を示す
+- [ ] 断られ続けたことだけでは取り直さず、書きかけがあれば、押す前に伝える
 
 ## 運用
 

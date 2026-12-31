@@ -25,6 +25,10 @@ Instead it subscribes to the feed and refetches the authoritative copy **only wh
 not as a delivered body but as the refetched authoritative copy. Since the feed carries no body, this is not a
 detour but the only path.
 
+When the connection keeps being refused before it opens, the subscription behaves as on the list
+([`../page.function.md`](../page.function.md)), except that an update leads to a refetch only when it is about the open
+inquiry.
+
 ## Submission
 
 `POST /v1/inquiries/{inquiryId}/messages` is sent as a Server Action round trip.

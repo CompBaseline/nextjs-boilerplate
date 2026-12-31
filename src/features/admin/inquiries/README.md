@@ -64,6 +64,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | Reply field | idle / submitted empty / pending / field error / outcome open | `Features/Admin/Inquiries/Detail/ReplyForm/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | Handling loading UI | loading | `Features/Admin/Inquiries/Detail/Skeleton/Default` |
 | Hierarchy | Under the list | `Features/Admin/Inquiries/BreadcrumbTrail/OneLevel` |
+| Connection refused | exchange / with a draft / loading / after connecting / list / list after connecting | `Features/Admin/Inquiries/StalledNotice/{Default,WithDraft,Retaking,Reconnected,List,ListReconnected}` |
 | Receiving state | 7 kinds | `Status/ConnectionStatus/*` |
 
 ## Structure
@@ -91,6 +92,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | `detail/ui/reply-form/` | The reply input field |
 | `detail/ui/skeleton/` | The handling loading UI |
 | `ui/breadcrumb-trail/` | The hierarchy leading back to the list |
+| `ui/stalled-notice/` | Says that new updates are not arriving, and offers to load the latest. Used by the list and the handling screen |
 | `inquiries.fixture.ts` | A fixed list read by stories and tests |
 
 ## Kernel Dependencies
@@ -123,6 +125,7 @@ target**; it receives it from the route through props (`AdminInquiryReplyAction`
 - [ ] Updates to inquiries other than the open one cause no refetch
 - [ ] When the refetched authoritative copy holds only the latest messages, those already shown before them stay. If there is a gap between the two, only the refetched ones are shown
 - [ ] When a reply succeeds, only the open inquiry is refetched
+- [ ] When the connection keeps being refused, the refusals alone do not refetch, and the notice stays until a refetch asked for after the connection opened is drawn
 
 ## Operations
 

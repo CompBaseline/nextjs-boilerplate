@@ -16,6 +16,11 @@ A screen for reading one exchange and replying to it.
 **The start of the exchange is the time of its first message, even while that message is not shown.** The button for reading older messages looks
 and works as on the customer side.
 
+**The message and the button for a connection that keeps being refused before it opens are the same as on the customer
+side**, except that they stay after the connection opens, until a refetch the operator asked for after that is drawn. A
+refetch for another reason does not remove them. While connected, the message is
+「受け取れていないやり取りがあるかもしれません。」 (some messages may not have been received).
+
 **The operator's messages sit on the right.** In the same exchange, "me" switches with who is reading. Left and right are
 reversed relative to the customer-side screen.
 

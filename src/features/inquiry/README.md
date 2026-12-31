@@ -53,6 +53,7 @@ operationIds used.
 | Receiving status | 7 kinds | `Status/ConnectionStatus/*` |
 | Exchange and sending | success / empty / long body / outcome open / a resend refused for lack of permission | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
 | | earlier messages remain / could not be loaded | `Features/Inquiry/Thread/Conversation/{HasEarlier,EarlierUnread}` |
+| Connection refused | default / with a draft / loading | `Features/Inquiry/Thread/StalledNotice/{Default,WithDraft,Retaking}` |
 | Loading UI | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
 **The screen has no error state of its own.** A send failure is shown next to the composer, and a failure to fetch the latest messages is caught by the route's
@@ -73,7 +74,8 @@ operationIds used.
 | `thread/view.tsx` | The full-screen display. Fixes the height of the container |
 | `thread/ui/conversation/` | The client island that ties together subscribing, sending and folding |
 | `thread/ui/message-list/` | The list of messages. Holds neither fetching nor reordering |
-| `thread/ui/composer/` | The composer. Holds the draft and clears it only when a send succeeds |
+| `thread/ui/composer/` | The composer. The conversation holds the draft, which is cleared only when a send succeeds |
+| `thread/ui/stalled-notice/` | Says that new messages are not arriving, and offers to load the latest |
 | `thread/ui/skeleton/` | Loading UI. Places a container of the same height as the finished screen first |
 | `inquiry.fixture.ts` | A fixed exchange read by stories and tests |
 | `__mocks__/actions.ts` | Replaces the Server Action in the catalog |
@@ -112,6 +114,7 @@ and opening the screen again gives the same body and key back to the person who 
 - [ ] When a send succeeds the draft is cleared, and when it does not the draft remains
 - [ ] After a success or a settled refusal the idempotency key changes; after an open failure, including a `409`, it stays the same
 - [ ] While the outcome of a send is open, the body cannot be edited and the field says why
+- [ ] When the connection keeps being refused, the refusals alone do not refetch, and a draft is warned about before the press
 
 ## Operations
 

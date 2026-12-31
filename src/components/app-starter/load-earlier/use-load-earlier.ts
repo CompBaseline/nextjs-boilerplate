@@ -1,7 +1,8 @@
 "use client";
 
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 
@@ -47,7 +48,6 @@ export function useLoadEarlier<T>({
 }: LoadEarlierOptions<T>): LoadEarlierState {
   const [phase, setPhase] = useState<Phase>("idle");
   const abortRef = useRef<AbortController | null>(null);
-  const focusedRef = useRef<Element | null>(null);
 
   const onLoad = useCallback(() => {
     const controller = new AbortController();
@@ -90,53 +90,7 @@ export function useLoadEarlier<T>({
 
   const isOffered = hasEarlier && phase !== "viewer-changed";
 
-  useEffect(() => {
-    const frame = frameRef.current;
-
-    /** 枠の中で、いま focus を持つ要素を覚える。 */
-    const note = () => {
-      focusedRef.current = document.activeElement;
-    };
-    /** 利用者が focus を外したら忘れる。要素が消えたことで外れたときは、まだ覚えておく。 */
-    const forget = () => {
-      const left = focusedRef.current;
-
-      queueMicrotask(() => {
-        if (left?.isConnected && focusedRef.current === left) {
-          focusedRef.current = null;
-        }
-      });
-    };
-
-    if (frame?.contains(document.activeElement)) {
-      note();
-    }
-
-    frame?.addEventListener("focusin", note);
-    frame?.addEventListener("focusout", forget);
-
-    return () => {
-      frame?.removeEventListener("focusin", note);
-      frame?.removeEventListener("focusout", forget);
-      focusedRef.current = null;
-    };
-  }, [frameRef]);
-
-  useLayoutEffect(() => {
-    if (isOffered) {
-      return;
-    }
-
-    // 操作が focus を持ったまま消えると、focus は body へ落ちる。取り直しで消えたときも同じになる。
-    const isLost =
-      focusedRef.current?.isConnected === false && document.activeElement === document.body;
-
-    focusedRef.current = null;
-
-    if (isLost) {
-      frameRef.current?.focus({ preventScroll: true });
-    }
-  }, [frameRef, isOffered]);
+  useFocusHandover({ isOffered, withinRef: frameRef, toRef: frameRef });
 
   if (!hasEarlier) {
     return { status: "exhausted" };

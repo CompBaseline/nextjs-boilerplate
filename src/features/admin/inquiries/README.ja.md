@@ -62,6 +62,7 @@
 | 回答欄 | idle / 空のまま送ろうとした / pending / 項目エラー / 結果が定まらない | `Features/Admin/Inquiries/Detail/ReplyForm/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | 対応のローディング表示 | loading | `Features/Admin/Inquiries/Detail/Skeleton/Default` |
 | 階層 | 一覧の下 | `Features/Admin/Inquiries/BreadcrumbTrail/OneLevel` |
+| 断られ続けたとき | やり取り / 書きかけあり / 読み込み中 / つながった後 / 一覧 / 一覧のつながった後 | `Features/Admin/Inquiries/StalledNotice/{Default,WithDraft,Retaking,Reconnected,List,ListReconnected}` |
 | 受信の状態 | 7 種 | `Status/ConnectionStatus/*` |
 
 ## 構成
@@ -89,6 +90,7 @@
 | `detail/ui/reply-form/` | 回答の入力欄 |
 | `detail/ui/skeleton/` | 対応のローディング表示 |
 | `ui/breadcrumb-trail/` | 一覧へ戻る階層 |
+| `ui/stalled-notice/` | 新しい分を受け取れていないことと、最新の分を読み込む操作。一覧と対応の画面が使う |
 | `inquiries.fixture.ts` | story とテストが読む固定の一覧 |
 
 ## 依存カーネル
@@ -121,6 +123,7 @@
 - [ ] 開いている問い合わせ以外の更新では、取り直さない
 - [ ] 取り直した正本が最新の分だけでも、前から出ていた分は残る。間が空いたときは、取り直した分だけを出す
 - [ ] 回答が成立すると、開いている 1 件だけを取り直す
+- [ ] 断られ続けたことだけでは取り直さず、つながった後に押した取り直しが描かれるまで、知らせを残す
 
 ## 運用
 

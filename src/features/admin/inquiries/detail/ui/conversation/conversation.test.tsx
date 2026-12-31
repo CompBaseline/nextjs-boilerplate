@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
+import type { StreamState } from "@/adapters/client/stream/subscription";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import {
   type HeldFixture,
@@ -275,6 +276,122 @@ describe("AdminInquiryConversation", () => {
     act(() => lastOptions().onResync());
 
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  // ----- 断られ続けたとき -----
+  /** 断られ続けている購読として描かせる。 */
+  function refuseStream(state: StreamState): void {
+    useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
+      opened = options;
+
+      return { state, isRefused: true, retake: () => options.onResync(), resume: vi.fn() };
+    });
+  }
+
+  it("断られ続けたら知らせ、押すまで取り直さず、取り直す間は重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    renderIn(Tab);
+    const retake = screen.getByRole("button", { name: "最新のやり取りを読み込む" });
+    expect(screen.getByText("新しいやり取りを受け取れていません。")).toBeVisible();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await userEvent.click(retake);
+    await userEvent.click(retake);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(retake).toHaveAttribute("aria-disabled", "true");
+    await act(async () => resolve());
+
+    expect(retake).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("回線が切れているか、受信が打ち切られていれば、取り直す操作を出さない", () => {
+    refuseStream({ kind: "stopped", reason: "server" });
+    const { unmount } = renderIn(Tab);
+    expect(
+      screen.queryByRole("button", { name: "最新のやり取りを読み込む" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    refuseStream({ kind: "reconnecting" });
+    useOnlineStatus.mockReturnValue(false);
+    renderIn(Tab);
+
+    expect(
+      screen.queryByRole("button", { name: "最新のやり取りを読み込む" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("書きかけがあるか、送信を扱っていれば、取り直す前に失われることがあると伝える", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const warning = "読み込めなかったときは、入力中の内容が消えることがあります。";
+    const { unmount } = renderIn(Tab);
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("回答"), "書きかけ");
+    expect(screen.getByText(warning)).toBeVisible();
+    unmount();
+    renderIn(tabWithEarlier("never"));
+
+    expect(await screen.findByText(warning)).toBeVisible();
+  });
+
+  it("ほかの理由で取り直している間も、重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    renderIn(Tab);
+
+    act(() => opened?.onResync());
+    await userEvent.click(screen.getByRole("button", { name: "最新のやり取りを読み込んでいます" }));
+    expect(refresh).toHaveBeenCalledOnce();
+    await act(async () => resolve());
+
+    expect(screen.getByRole("button", { name: "最新のやり取りを読み込む" })).toBeVisible();
+  });
+
+  it("送信が済んだら、失われることがあるとは伝えない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    replyAction.mockResolvedValue(succeededActionState(undefined));
+    renderIn(Tab);
+
+    await reply("お願いします。");
+    await waitFor(() => expect(screen.getByLabelText("回答")).toHaveValue(""));
+
+    expect(
+      screen.queryByText("読み込めなかったときは、入力中の内容が消えることがあります。"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("つながった後も抜けがあり得る間は、受け取れていない分があり得ると伝える", () => {
+    refuseStream({ kind: "open" });
+    renderIn(Tab);
+
+    expect(screen.getByText("受け取れていないやり取りがあるかもしれません。")).toBeVisible();
+    expect(screen.getByText("受信中")).toBeVisible();
+  });
+
+  it("取り直しが済んで操作が消えたら、操作に置いた focus をやり取りの枠へ移す", async () => {
+    refuseStream({ kind: "open" });
+    const { rerender } = renderIn(Tab);
+    await userEvent.click(screen.getByRole("button", { name: "最新のやり取りを読み込む" }));
+
+    useStream.mockImplementation(() => ({
+      state: { kind: "open" },
+      isRefused: false,
+      resume: vi.fn(),
+    }));
+    rerender(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "利用者とのやり取り" })).toHaveFocus();
   });
 
   it("回答欄を出す", () => {
