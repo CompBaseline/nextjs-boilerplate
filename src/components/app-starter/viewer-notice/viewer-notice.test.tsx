@@ -74,6 +74,6 @@ describe("ViewerNotice", () => {
   it("機械で分かる a11y の問題が無い", async () => {
     const { container } = show("signed-out");
 
-    expect(await axe(container)).toHaveNoViolations();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });
