@@ -394,6 +394,37 @@ describe("createHeldDesk", () => {
     expect(unit.recheckViewer).toHaveBeenCalledTimes(times);
   });
 
+  it("確かめさせると中身が見えなくなっても、断られた結果は画面に残り、控えは片付いている", async () => {
+    const unit = openTab();
+    unit.recheckViewer.mockImplementation(() => {
+      unit.tab.isShown = () => false;
+    });
+    const { desk, view } = unit.show();
+    const refused: Reply = withoutFailureKind(
+      failedActionState({ formError: "断りました", kind: ErrorKind.PERMISSION_DENIED }),
+    );
+
+    await desk.send(CONTENT, 0, replying(refused));
+    desk.conceal();
+
+    expect(view().state).toEqual(refused);
+    expect(unit.stored()).toBeNull();
+  });
+
+  it("封を断られて中身が見えなくなっても、断られた理由は画面に残る", async () => {
+    const unit = openTab();
+    unit.seal.mockRejectedValueOnce(createAppError(ErrorKind.PERMISSION_DENIED));
+    unit.recheckViewer.mockImplementation(() => {
+      unit.tab.isShown = () => false;
+    });
+    const { desk, view } = unit.show();
+
+    await desk.send(CONTENT, 0, replying(SUCCESS));
+    desk.conceal();
+
+    expect(view().state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+  });
+
   it("初めての送信の控えを置けなければ送らず、欄は変えない。確かめ直すと送れる", async () => {
     const unit = openTab();
     unit.tab.isWritable = false;

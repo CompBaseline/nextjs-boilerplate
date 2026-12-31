@@ -484,6 +484,38 @@ describe("ViewerWatch", () => {
     expect(field?.value ?? null).toBe(typed);
   });
 
+  it("購読がログインの理由で打ち切られたら、答えが届くまで中身を隠す。同じ人と分かった後にまた打ち切られても、隠さずに訊く", async () => {
+    checkViewer.mockResolvedValue({ answer: "same" });
+    let opened: OpenStreamOptions<string> | undefined;
+    stream.openStream.mockImplementation((options: OpenStreamOptions<string>) => {
+      opened = options;
+
+      return { close: stream.close, resume: stream.resume };
+    });
+    render(
+      <ViewerWatch>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <Subscriber />
+          <p>中身</p>
+        </PersonalContent>
+      </ViewerWatch>,
+    );
+    await act(async () => {});
+    const answer = Promise.withResolvers<ViewerReply>();
+    checkViewer.mockReturnValue(answer.promise);
+
+    await act(async () => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+    expect(isHidden("中身")).toBe(true);
+    await act(async () => answer.resolve({ answer: "same" }));
+    expect(isHidden("中身")).toBe(false);
+    checkViewer.mockClear();
+    await act(async () => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+
+    expect(isHidden("中身")).toBe(false);
+    expect(checkViewer).toHaveBeenCalledOnce();
+    expect(stream.openStream).toHaveBeenCalledOnce();
+  });
+
   it.each<{ title: string; reply: ViewerReply; typed: string | null }>([
     {
       title: "同じ人なら、書きかけを残し、また送れる",

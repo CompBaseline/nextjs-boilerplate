@@ -61,6 +61,7 @@ function show({ question = PERSON, pair = "x", content = FIELD } = {}) {
     isConfirmed: vi.fn<(id: string) => boolean>(() => true),
     hear: vi.fn((_id: string, _hearing: ViewerHearing) => ({
       ask: vi.fn(),
+      refuse: vi.fn(),
       look: vi.fn(),
       stop: vi.fn(),
     })),
@@ -387,7 +388,7 @@ function RecheckProbe({ onRead }: { readonly onRead: (recheck: () => void) => vo
 }
 
 describe("useViewerRecheck", () => {
-  it("呼ぶたびに、その区画でいまの人を 1 度だけ訊き、聞き続けない", () => {
+  it("呼ぶたびに、その区画が断られたことを 1 度だけ伝え、聞き続けない", () => {
     const onRead = vi.fn<(recheck: () => void) => void>();
     const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
     expect(watcher.hear).not.toHaveBeenCalled();
@@ -398,7 +399,8 @@ describe("useViewerRecheck", () => {
     const [id, hearing] = watcher.hear.mock.calls[0] ?? [];
     const handle = watcher.hear.mock.results[0]?.value;
     expect(id).toBe(watcher.arrive.mock.calls[0]?.[0]);
-    expect(handle?.ask).toHaveBeenCalledOnce();
+    expect(handle?.refuse).toHaveBeenCalledOnce();
+    expect(handle?.ask).not.toHaveBeenCalled();
     expect(handle?.stop).toHaveBeenCalledOnce();
     expect(() => hearing?.onDropped(1)).not.toThrow();
   });

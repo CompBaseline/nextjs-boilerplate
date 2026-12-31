@@ -31,6 +31,11 @@ type ViewerRegion = Omit<PersonalDrawing, "origin" | "startsHidden"> & {
   readonly isOnScreen: boolean;
   /** これより後に送った照会の答えにだけ従う。 */
   readonly heedsAfter: number;
+  /**
+   * 要求が断られたために見えなくしたことがあるか。true の間は、断られても見えなくせず、訊くだけにする。
+   * 印の組が替わるか、中身を取り直すか、画面が前に戻ると false に戻る。
+   */
+  readonly hasHiddenOnRefusal: boolean;
   readonly view: RegionView;
 };
 
@@ -78,6 +83,8 @@ export type TurnEvent =
   | { readonly kind: "moved" }
   /** 区画に、見せる前に確かめる物が届いた。 */
   | { readonly kind: "delivered" }
+  /** 誰がログインしているかを理由に、要求が断られた。 */
+  | { readonly kind: "refused" }
   /** 区画を、これから見せる。 */
   | { readonly kind: "revealing"; readonly id: string }
   | { readonly kind: "went-back" }
@@ -104,6 +111,7 @@ const ASKING: ReadonlySet<TurnEvent["kind"]> = new Set([
   "focused",
   "moved",
   "delivered",
+  "refused",
   "came-front",
   "page-returned",
 ]);
@@ -203,6 +211,47 @@ function isLapsed(view: RegionView, now: number): boolean {
  */
 function hideAll(state: TurnState): TurnState {
   return changeViews({ ...state, waiting: [], retries: [] }, ({ view }) => conceal(view));
+}
+
+/**
+ * 断られたために見えなくしたことを、すべての区画で忘れる。
+ *
+ * @param state - いまの状態
+ * @returns 次に断られたら、また見えなくする状態
+ */
+function forgetRefusals(state: TurnState): TurnState {
+  return {
+    ...state,
+    regions: state.regions.map((region) => ({ ...region, hasHiddenOnRefusal: false })),
+  };
+}
+
+/**
+ * 要求が断られたことを当てる。
+ *
+ * @remarks
+ * 見えなくした中身が戻ると、画面は同じ要求を送り直すことがあります。それがまた断られても見えなくすると、
+ * 隠すことと見せることを繰り返すので、見えなくするのは区画ごとに 1 度だけにします。
+ *
+ * @param state - いまの状態
+ * @returns まだ断られて見えなくしたことの無い区画を見えなくし、待っている照会をやめた状態。そういう区画が無ければ、受け取った状態
+ */
+function refuse(state: TurnState): TurnState {
+  const isFirst = state.regions.some(
+    ({ hasHiddenOnRefusal, view }) => !hasHiddenOnRefusal && view.kind !== "discarded",
+  );
+  if (!isFirst) return state;
+
+  return {
+    ...state,
+    waiting: [],
+    retries: [],
+    regions: state.regions.map((region) =>
+      region.hasHiddenOnRefusal
+        ? region
+        : { ...region, hasHiddenOnRefusal: true, view: conceal(region.view) },
+    ),
+  };
 }
 
 /**
@@ -356,17 +405,28 @@ function firstView(
  */
 function arrive(
   state: TurnState,
-  { id, question, pair, origin, startsHidden }: Extract<TurnEvent, { readonly kind: "arrived" }>,
+  {
+    id,
+    question,
+    pair,
+    renderId,
+    origin,
+    startsHidden,
+  }: Extract<TurnEvent, { readonly kind: "arrived" }>,
 ): TurnState {
   const known = state.regions.find((other) => other.id === id);
   const view = known?.view ?? firstView(state, { origin, startsHidden });
   const isStale = pair !== known?.pair && pair !== state.pair;
+  const isRedrawn = known !== undefined && known.renderId !== renderId;
+  const source = known ?? state.regions.find((other) => other.id === origin);
   const region: ViewerRegion = {
     id,
     question,
     pair,
+    renderId,
     isOnScreen: true,
     heedsAfter: known?.heedsAfter ?? (startsHidden === true ? state.lastAskId : 0),
+    hasHiddenOnRefusal: !isRedrawn && source?.hasHiddenOnRefusal === true,
     view: isStale ? conceal(view) : view,
   };
 
@@ -440,17 +500,19 @@ function apply(state: TurnState, event: TurnEvent, taken: TakenAnswer | null): T
     case "went-back":
       return { ...state, isFront: false, waiting: [], retries: [] };
     case "came-front":
-      return { ...state, isFront: true };
+      return { ...forgetRefusals(state), isFront: true };
     case "page-left":
       return { ...hideAll(state), isAway: true };
     case "page-returned":
-      return { ...state, isAway: false };
+      return { ...forgetRefusals(state), isAway: false };
     case "revealing":
       return changeViews(state, ({ id, view }) => {
         if (id !== event.id || view.kind !== "ready") return view;
 
         return isLapsed(view, state.now) ? conceal(view) : SHOWN;
       });
+    case "refused":
+      return refuse(state);
     case "answered":
       return taken === null ? state : follow(state, taken);
     case "focused":
@@ -483,7 +545,7 @@ export function decideTurn(
 ): TurnDecision {
   const passed = pass(before, now);
   const isTurned = passed.pair !== pair;
-  const current = isTurned ? { ...hideAll(passed), pair } : passed;
+  const current = isTurned ? { ...forgetRefusals(hideAll(passed)), pair } : passed;
   const taken = takeAnswer(current, event);
   const confirmedId = taken?.answer === "same" ? taken.ask.id : null;
   const applied = dropUseless(apply(current, event, taken));

@@ -110,7 +110,7 @@ export type HeldDeskOptions<T, TField extends string> = {
    * @defaultValue false
    */
   readonly keepsCompleted?: boolean;
-  /** 封、開ける頼み、送信のどれかが、誰がログインしているかを理由に断られるたびに 1 度呼ぶ。 */
+  /** 封、開ける頼み、送信のどれかが、誰がログインしているかを理由に断られるたびに 1 度呼ぶ。呼ぶと中身が見えなくなるので、断られた結果を画面へ渡した後に呼ぶ。 */
   readonly recheckViewer: () => void;
   readonly onChange: (view: HeldView<T, TField>) => void;
 };
@@ -511,11 +511,12 @@ export function createHeldDesk<T, TField extends string>({
   async function sealAndSend(revision: number): Promise<void> {
     const request = new AbortController();
     sealing = request;
-    const [event, answer] = await requestSeal(revision, request.signal);
-    if (request.signal.aborted) return;
-
-    sealing = null;
-    await dispatch(event, answer);
+    const [event, answer, isRefused] = await requestSeal(revision, request.signal);
+    const isStopped = request.signal.aborted;
+    if (!isStopped) sealing = null;
+    const settled = isStopped ? undefined : dispatch(event, answer);
+    if (isRefused) recheckViewer();
+    await settled;
   }
 
   /**
@@ -523,12 +524,12 @@ export function createHeldDesk<T, TField extends string>({
    *
    * @param revision - 頼んだ時の画面の番号
    * @param stopped - 頼みをやめた合図
-   * @returns 画面が受ける出来事と、頼めなかったときに画面へ出す結果
+   * @returns 画面が受ける出来事、頼めなかったときに画面へ出す結果、誰がログインしているかを理由に断られたか
    */
   async function requestSeal(
     revision: number,
     stopped: AbortSignal,
-  ): Promise<readonly [event: HeldEvent, answer?: Settlement<T, TField>]> {
+  ): Promise<readonly [event: HeldEvent, answer?: Settlement<T, TField>, isRefused?: boolean]> {
     const key = newIdempotencyKey();
     submissionKey = key;
 
@@ -542,11 +543,10 @@ export function createHeldDesk<T, TField extends string>({
 
       return [{ type: "sealed", revision, seal: answer.value.seal }];
     } catch (error) {
-      if (isViewerRefusal(findAppError(error)?.kind)) recheckViewer();
-
       return [
         { type: "seal-failed", revision },
         { seal: "", state: actionStateFromError(asUnavailable(error)) },
+        isViewerRefusal(findAppError(error)?.kind),
       ];
     }
   }
@@ -560,13 +560,14 @@ export function createHeldDesk<T, TField extends string>({
   async function requestOpen(revision: number, seal: string): Promise<void> {
     const value = readValue(seal);
     let answer: HeldOpening = { kind: "withheld" };
+    let isRefused = false;
 
     try {
       if (value !== null) {
         answer = await ports.open({ ...subject, heldKey, value }, signalFor(OPEN_TIMEOUT_MS));
       }
     } catch (error) {
-      if (isViewerRefusal(findAppError(error)?.kind)) recheckViewer();
+      isRefused = isViewerRefusal(findAppError(error)?.kind);
       answer = { kind: "withheld" };
     }
 
@@ -581,8 +582,12 @@ export function createHeldDesk<T, TField extends string>({
         return dispatch({ type: "found-completed", revision });
       case "expired":
         return dispatch({ type: "found-expired", revision });
-      case "withheld":
-        return dispatch({ type: "not-opened", revision });
+      case "withheld": {
+        const settled = dispatch({ type: "not-opened", revision });
+        if (isRefused) recheckViewer();
+
+        return settled;
+      }
     }
   }
 
@@ -663,10 +668,12 @@ export function createHeldDesk<T, TField extends string>({
         await answer("completed", reply);
         if (shownSeal === seal) onCompleted?.();
         return;
-      default:
+      default: {
+        const settled = answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
         if (isRefusedForViewer(reply)) recheckViewer();
 
-        return answer(refuses(reply, conflict, round) ? "refused" : "unanswered", reply);
+        return settled;
+      }
     }
   }
 

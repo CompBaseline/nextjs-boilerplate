@@ -61,7 +61,7 @@ const reportShown = vi.fn<() => Promise<void>>();
 const actions: RecordedActions<State> = { reserve, send, end };
 const ports = { reportShown };
 
-const ask = vi.fn();
+const refused = vi.fn();
 const NO_VIEWS = { views: new Map(), reasons: new Set<never>() };
 const watcher = {
   arrive: () => undefined,
@@ -69,7 +69,12 @@ const watcher = {
   reveal: () => true,
   isShown: () => true,
   isConfirmed: () => true,
-  hear: () => ({ ask, look: () => undefined, stop: () => undefined }),
+  hear: () => ({
+    ask: () => undefined,
+    refuse: refused,
+    look: () => undefined,
+    stop: () => undefined,
+  }),
 };
 
 /** 人と関わりのない理由で止めた返事。 */
@@ -1082,10 +1087,10 @@ describe("useRecordedSubmission", () => {
       const { submit } = open();
 
       await submit();
-      expect(ask).toHaveBeenCalledOnce();
+      expect(refused).toHaveBeenCalledOnce();
 
       await submit();
-      expect(ask).toHaveBeenCalledTimes(2);
+      expect(refused).toHaveBeenCalledTimes(2);
     },
   );
 
@@ -1095,10 +1100,10 @@ describe("useRecordedSubmission", () => {
     const { result } = open(openedWith(sentView()));
 
     await settled(() => result.current.record.confirm(PREVIOUS_REF));
-    expect(ask).toHaveBeenCalledOnce();
+    expect(refused).toHaveBeenCalledOnce();
 
     await settled(() => result.current.record.end([PREVIOUS_REF]));
-    expect(ask).toHaveBeenCalledTimes(2);
+    expect(refused).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -1130,11 +1135,11 @@ describe("useRecordedSubmission", () => {
       by === "新しい送信" ? submit() : settled(() => result.current.record.confirm(PREVIOUS_REF));
 
     await refuse();
-    expect(ask).toHaveBeenCalledTimes(times);
+    expect(refused).toHaveBeenCalledTimes(times);
 
     await refuse();
     expect(send).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(times * 2);
+    expect(refused).toHaveBeenCalledTimes(times * 2);
   });
 
   it.each(Object.values(STOPS_APART_FROM_VIEWER))(
@@ -1145,7 +1150,7 @@ describe("useRecordedSubmission", () => {
 
       await submit();
 
-      expect(ask).not.toHaveBeenCalled();
+      expect(refused).not.toHaveBeenCalled();
     },
   );
 

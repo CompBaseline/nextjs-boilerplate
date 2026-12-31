@@ -95,11 +95,15 @@ const UNHEARD: ViewerHearing = {
  * @returns 訊くとその場で答える口
  */
 function confirmAtOnce({ onAsked, onConfirmed }: ViewerHearing): ViewerHearingHandle {
+  /** 訊いたことと、本人だと確かめたことを、続けて知らせる。 */
+  const confirm = () => {
+    onAsked(0);
+    onConfirmed(0);
+  };
+
   return {
-    ask: () => {
-      onAsked(0);
-      onConfirmed(0);
-    },
+    ask: confirm,
+    refuse: confirm,
     look: () => {},
     stop: () => {},
   };
@@ -161,10 +165,11 @@ export function usePersonalVisibility(): PersonalVisibility {
 }
 
 /**
- * 誰がログインしているかを理由に断られたとき、囲んでいる区画に、いまの人を確かめさせる関数を読む。
+ * 誰がログインしているかを理由に断られたとき、囲んでいる区画に、中身を見えなくしてから、いまの人を確かめさせる関数を読む。
  *
  * @remarks
  * 断られた理由は見ません。呼ぶ側が、断られた結果 1 つにつき 1 度だけ呼びます。区画の外では何も起きません。
+ * 呼んだその場で、中身は見えていない扱いになります。見えているかで動きを変える側は、断られた結果を画面へ渡してから呼びます。
  * 返す関数は、同じ区画にいる間は替わりません。
  *
  * @returns 確かめさせる関数
@@ -174,7 +179,7 @@ export function useViewerRecheck(): () => void {
 
   return useCallback(() => {
     const hearing = hear(UNHEARD);
-    hearing.ask();
+    hearing.refuse();
     hearing.stop();
   }, [hear]);
 }

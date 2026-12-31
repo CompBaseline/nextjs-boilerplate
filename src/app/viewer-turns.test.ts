@@ -142,6 +142,7 @@ describe("decideTurn", () => {
     { kind: "focused" },
     { kind: "moved" },
     { kind: "delivered" },
+    { kind: "refused" },
     { kind: "arrived", id: "r", question: PERSON, pair: "x", origin: null },
   ])("$kind でも、もう一度訊く", (event) => {
     expect(new Screen().arrive("r").on(event).sent[1]).toHaveLength(1);
@@ -259,6 +260,86 @@ describe("decideTurn", () => {
     { kind: "delivered" },
   ])("見えない間に $kind があっても、先に送った照会の答えで戻す", (event) => {
     expect(new Screen().arrive("r").turn("y").on(event).answer(1, "same").view("r")).toBe("shown");
+  });
+
+  // ----- 断られたとき -----
+  it("今ある区画をすべて見えなくして訊き、同じ人なら戻す。断られる前に送った照会の答えでは戻さない", () => {
+    const screen = new Screen().arrive("r1").arrive("r2", ADMIN).on({ kind: "refused" });
+    expect([screen.view("r1"), screen.view("r2")]).toEqual(["hidden", "hidden"]);
+
+    screen.answer(0, "same");
+    expect(screen.view("r1")).toBe("hidden");
+    screen.answer(2, "same");
+    expect([screen.view("r1"), screen.view("r2")]).toEqual(["shown", "hidden"]);
+  });
+
+  it("確かめられないまま時間を過ぎたら、捨てる", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).after(TURN_LIMIT_MS);
+
+    expect(screen.view("r")).toBe("unconfirmed");
+  });
+
+  it("同じ人と確かめた後にまた断られたら、見えなくせずに訊き、別の人なら捨てる", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).answer(1, "same");
+    screen.on({ kind: "refused" });
+    expect(screen.view("r")).toBe("shown");
+    expect(screen.sent.at(-1)).toHaveLength(1);
+
+    screen.answer(screen.sent.length - 1, "changed");
+
+    expect(screen.view("r")).toBe("changed");
+  });
+
+  it.each<{ title: string; events: readonly TurnEvent[]; pair?: string; expected: string }>([
+    { title: "組が替わった", events: [{ kind: "checked" }], pair: "y", expected: "hidden" },
+    {
+      title: "中身を取り直した",
+      events: [
+        { kind: "arrived", id: "r", question: PERSON, pair: "x", renderId: "2", origin: null },
+      ],
+      expected: "hidden",
+    },
+    {
+      title: "画面が裏から前に戻った",
+      events: [{ kind: "went-back" }, { kind: "came-front" }],
+      expected: "hidden",
+    },
+    {
+      title: "離れたページへ戻った",
+      events: [{ kind: "page-left" }, { kind: "page-returned" }],
+      expected: "hidden",
+    },
+    { title: "窓が選ばれた", events: [{ kind: "focused" }], expected: "shown" },
+    { title: "届いた物の分を訊いた", events: [{ kind: "delivered" }], expected: "shown" },
+    {
+      title: "同じ中身のまま、画面から外れて戻った",
+      events: [
+        { kind: "left", id: "r" },
+        { kind: "arrived", id: "r", question: PERSON, pair: "x", origin: null },
+      ],
+      expected: "shown",
+    },
+  ])("断られて戻した後に$titleら、次に断られたときは $expected", ({ events, pair, expected }) => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).answer(1, "same");
+    screen.pair = pair ?? screen.pair;
+    for (const event of events) screen.on(event);
+    screen.answer(screen.sent.length - 1, "same");
+    expect(screen.view("r")).toBe("shown");
+
+    screen.on({ kind: "refused" });
+
+    expect(screen.view("r")).toBe(expected);
+  });
+
+  it("後から現れた区画は、まだ断られていないので見えなくする。写しは、元が断られたことを引き継ぐ", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).answer(1, "same");
+    screen.copy("copy").arrive("new").on({ kind: "refused" });
+
+    expect([screen.view("r"), screen.view("copy"), screen.view("new")]).toEqual([
+      "shown",
+      "shown",
+      "hidden",
+    ]);
   });
 
   // ----- 離れたとき -----
@@ -987,6 +1068,13 @@ describe("decideTurn", () => {
           screen.on({ kind: "page-left" });
         },
         () => screen.on({ kind: "page-returned" }),
+        () => {
+          const isFirst = screen.state.regions.some(
+            ({ hasHiddenOnRefusal, view }) => !hasHiddenOnRefusal && view.kind !== "discarded",
+          );
+          if (isFirst) live.clear();
+          screen.on({ kind: "refused" });
+        },
         () => screen.after(pick(TURN_LIMIT_MS)),
         () => {
           const [askId, answer] = [...answers][pick(Math.max(answers.size, 1))] ?? [];

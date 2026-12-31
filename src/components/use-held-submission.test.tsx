@@ -77,14 +77,14 @@ function openTab() {
   const heldKey = `held-submission:${person}:plain`;
   const items = new Map<string, string>();
   const tab = { pair: "a", target: "one", isShown: true };
-  const ask = vi.fn();
+  const refuse = vi.fn();
   const watcher = {
     arrive: () => undefined,
     leave: () => undefined,
     isShown: () => tab.isShown,
     reveal: () => tab.isShown,
     isConfirmed: () => tab.isShown,
-    hear: () => ({ ask, look: () => undefined, stop: () => undefined }),
+    hear: () => ({ ask: () => undefined, refuse, look: () => undefined, stop: () => undefined }),
   };
   const sweptListeners = new Set<(key: string) => void>();
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
@@ -138,7 +138,7 @@ function openTab() {
   return {
     tab,
     items,
-    ask,
+    refuse,
     heldKey,
     open,
     seal,
@@ -347,20 +347,20 @@ describe("useHeldSubmission", () => {
     },
     { title: "ほかの理由なら、訊かない", kind: ErrorKind.UNAVAILABLE, times: 0 },
   ])("封を断られた理由が、$title。送る操作は続けられる", async ({ kind, times }) => {
-    const { ask, deliver, region, seal, show } = openTab();
+    const { refuse, deliver, region, seal, show } = openTab();
     seal.mockRejectedValueOnce(createAppError(kind));
     const { result } = show({ around: region });
 
     await press(() => result.current.send(CONTENT));
 
-    expect(ask).toHaveBeenCalledTimes(times);
+    expect(refuse).toHaveBeenCalledTimes(times);
     expect(deliver).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({ isPending: false, state: { status: "error", kind } });
 
     await press(() => result.current.send(CONTENT));
 
     expect(deliver).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(times);
+    expect(refuse).toHaveBeenCalledTimes(times);
   });
 
   it("答えを待つあいだに離れて戻ったら、前の送信を理由に送信中とは伝えない", async () => {

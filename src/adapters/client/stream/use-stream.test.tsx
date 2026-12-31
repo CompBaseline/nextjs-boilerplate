@@ -44,6 +44,7 @@ const OPEN_GATE: ViewerGate = {
       onAsked(1);
       onConfirmed(1);
     },
+    refuse: () => undefined,
     look: () => undefined,
     stop: () => undefined,
   }),
@@ -53,17 +54,19 @@ const OPEN_GATE: ViewerGate = {
 function heldGate() {
   const hearings: ViewerHearing[] = [];
   const ask = vi.fn();
+  const refuse = vi.fn();
   const look = vi.fn();
   const stop = vi.fn();
   const hear = (hearing: ViewerHearing) => {
     hearings.push(hearing);
 
-    return { ask, look, stop };
+    return { ask, refuse, look, stop };
   };
 
   return {
     hearings,
     ask,
+    refuse,
     look,
     stop,
     shown: { isShown: true, hear },
@@ -580,16 +583,16 @@ describe("useStream", () => {
   });
 
   it.each(["unauthenticated", "permission-denied", "viewer-changed"] as const)(
-    "%s で打ち切られたら、届いた物が無くても、いまの人を 1 度だけ訊き、本人と分かっても張り直さない",
+    "%s で打ち切られたら、届いた物が無くても、断られたことを 1 度だけ伝え、本人と分かっても張り直さない",
     (reason) => {
-      const { ask, hearings, shown } = heldGate();
+      const { refuse, hearings, shown } = heldGate();
       render(<Probe gate={shown} />);
 
       act(() => opened?.onState({ kind: "stopped", reason }));
       hearings[0]?.onAsked(1);
       act(() => hearings[0]?.onConfirmed(1));
 
-      expect(ask).toHaveBeenCalledOnce();
+      expect(refuse).toHaveBeenCalledOnce();
       expect(resume).not.toHaveBeenCalled();
       expect(screen.getByRole("button")).toHaveTextContent("stopped");
       expect(openStream).toHaveBeenCalledOnce();
@@ -597,11 +600,10 @@ describe("useStream", () => {
   );
 
   it("打ち切られた後に、ためきれなかった分を埋めるつなぎ直しは、また打ち切られても繰り返さない", () => {
-    const { ask, hearings, shown } = heldGate();
+    const { refuse, hearings, shown } = heldGate();
     render(<Probe gate={shown} />);
     act(() => opened?.onEvents(MANY, toStreamCursor(203)));
     act(() => opened?.onEvents([EVENT], toStreamCursor(204)));
-    ask.mockClear();
 
     act(() => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
     hearings[0]?.onAsked(1);
@@ -612,7 +614,7 @@ describe("useStream", () => {
     hearings[0]?.onAsked(2);
     act(() => hearings[0]?.onConfirmed(2));
 
-    expect(ask).toHaveBeenCalledTimes(2);
+    expect(refuse).toHaveBeenCalledTimes(2);
     expect(resume).toHaveBeenCalledOnce();
     expect(openStream).toHaveBeenCalledOnce();
   });
@@ -623,12 +625,13 @@ describe("useStream", () => {
     { title: "対象が無くて打ち切られたとき", state: { kind: "stopped", reason: "absent" } },
     { title: "サーバーが打ち切ったとき", state: { kind: "stopped", reason: "server" } },
   ])("$titleは、いまの人を訊かない", ({ state }) => {
-    const { ask, look, shown } = heldGate();
+    const { ask, refuse, look, shown } = heldGate();
     render(<Probe gate={shown} />);
 
     act(() => opened?.onState(state));
 
     expect(ask).not.toHaveBeenCalled();
+    expect(refuse).not.toHaveBeenCalled();
     expect(look).not.toHaveBeenCalled();
   });
 

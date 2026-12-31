@@ -145,14 +145,14 @@ function Subject({
 
 /** 見張られている区画の中に描く。訊いても、答えは得られない。 */
 function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
-  const ask = vi.fn();
+  const refuse = vi.fn();
   const watcher = {
     arrive: () => undefined,
     leave: () => undefined,
     reveal: () => true,
     isShown: () => true,
     isConfirmed: () => true,
-    hear: () => ({ ask, look: () => undefined, stop: () => undefined }),
+    hear: () => ({ ask: () => undefined, refuse, look: () => undefined, stop: () => undefined }),
   };
   render(
     <PersonalWatch views={{ views: new Map(), reasons: new Set() }} watcher={watcher}>
@@ -162,7 +162,7 @@ function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
     </PersonalWatch>,
   );
 
-  return ask;
+  return refuse;
 }
 
 beforeEach(() => {
@@ -338,10 +338,10 @@ describe("useInfinitePurchases", () => {
     async (kind) => {
       fetchPurchaseHistoryPage.mockRejectedValue(createAppError(kind));
 
-      const ask = renderWatched(pageOf(["a"], "cursor-1"));
+      const refuse = renderWatched(pageOf(["a"], "cursor-1"));
       reachEnd();
 
-      await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+      await waitFor(() => expect(refuse).toHaveBeenCalledOnce());
       expect(screen.getByTestId("codes")).toHaveTextContent(/^a$/);
       expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce();
     },
@@ -353,11 +353,11 @@ describe("useInfinitePurchases", () => {
   ])("$title では、いまの人を訊かない", async ({ cause }) => {
     fetchPurchaseHistoryPage.mockRejectedValue(cause);
 
-    const ask = renderWatched(pageOf(["a"], "cursor-1"));
+    const refuse = renderWatched(pageOf(["a"], "cursor-1"));
     reachEnd();
 
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("failed"));
-    expect(ask).not.toHaveBeenCalled();
+    expect(refuse).not.toHaveBeenCalled();
   });
 
   it("読み直すと、同じ鍵で取り直す", async () => {

@@ -249,7 +249,7 @@ export function useStream<T>({
       onEvents: (events, reached) => receive({ kind: "events", events, cursor: reached }),
       onState: (next) => {
         setState(next);
-        if (next.kind === "stopped" && VIEWER_STOP_REASONS.has(next.reason)) hearing.ask();
+        if (next.kind === "stopped" && VIEWER_STOP_REASONS.has(next.reason)) hearing.refuse();
         if (next.kind !== "open") return;
         if (isPositioned.current || gap.current !== "needed") {
           recover();
