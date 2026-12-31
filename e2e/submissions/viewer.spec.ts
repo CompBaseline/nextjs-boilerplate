@@ -23,8 +23,8 @@ type WriteScreen = {
   readonly open?: (page: Page) => Promise<void>;
   /** 送信が起こす書き込み。 */
   readonly write: RegExp;
-  /** 断られたら、いまの人を確かめ、別の人なら中身を外すか。外れた画面は、開き直してから送る。 */
-  readonly losesContent?: boolean;
+  /** 断られても中身を外さず、理由だけを出すか。だれが見ても同じ中身の画面が使う。 */
+  readonly keepsContent?: boolean;
 };
 
 const PROFILE_SCREEN: WriteScreen = {
@@ -81,6 +81,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
         .first()
         .click(),
     write: /^PUT \/v1\/carts\/me\/items\//,
+    keepsContent: true,
   },
   PROFILE_SCREEN,
   {
@@ -92,7 +93,6 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
       await visibleButton(page, "送信").click();
     },
     write: /^POST \/v1\/inquiries\/me\/messages$/,
-    losesContent: true,
   },
   {
     noun: "発送",
@@ -103,7 +103,13 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
   },
 ];
 
-for (const { noun, path, role, open, submit, write, losesContent = false } of WRITE_SCREENS) {
+/** 人ごとの中身が画面から無くなり、人が替わったと案内していることを確かめる。 */
+async function expectContentRemoved(page: Page): Promise<void> {
+  await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+  await expect(page.locator(FILLED_REGION)).toHaveCount(0);
+}
+
+for (const { noun, path, role, open, submit, write, keepsContent = false } of WRITE_SCREENS) {
   test(`${noun}: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む`, async ({
     page,
     backend,
@@ -124,17 +130,13 @@ for (const { noun, path, role, open, submit, write, losesContent = false } of WR
 
     await replaceSession(role, other);
     await submit(page);
-    if (losesContent) {
-      await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
-      await expect(page.locator(`main ${FILLED_REGION}`)).toHaveCount(0);
-    } else {
-      await expect(noticeOf(page, CHANGED)).toBeVisible();
-    }
+    if (keepsContent) await expect(noticeOf(page, CHANGED)).toBeVisible();
+    else await expectContentRemoved(page);
     expect(await writesOf(other)).toEqual([]);
     expect(await writesOf(subject)).toEqual([]);
 
     await signInAs(role);
-    if (losesContent) await openConfirmed(page, path);
+    if (!keepsContent) await openConfirmed(page, path, open);
     await submit(page);
     await expect.poll(() => writesOf(subject)).toHaveLength(1);
     expect(await writesOf(other)).toEqual([]);
@@ -297,23 +299,26 @@ test("カートに戻す: 別の人がログインした後の古い画面から
   const restore = page.getByRole("button", { name: /カートに戻す/ }).filter({ visible: true });
   const restored = async (as?: string) =>
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
-  await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
-  await signInAs("user");
-  await openConfirmed(page, CART_SCREEN.path);
-  await backend.plan({});
-  await page
-    .getByRole("button", { name: /を削除する$/ })
-    .first()
-    .click();
-  await expect(restore).toBeVisible();
+  const openRemoved = async () => {
+    await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
+    await signInAs("user");
+    await openConfirmed(page, CART_SCREEN.path);
+    await backend.plan({});
+    await page
+      .getByRole("button", { name: /を削除する$/ })
+      .first()
+      .click();
+    await expect(restore).toBeVisible();
+  };
+  await openRemoved();
 
   await replaceSession("user", other);
   await restore.click();
-  await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expectContentRemoved(page);
   expect(await restored(other)).toEqual([]);
   expect(await restored()).toEqual([]);
 
-  await signInAs("user");
+  await openRemoved();
   await restore.click();
   await expect.poll(() => restored()).toHaveLength(1);
 });
@@ -334,8 +339,7 @@ test("別の人として読み込み直した画面に、前の人の入力と�
 
   await replaceSession(role, other);
   await submit(page);
-  await expect(noticeOf(page, CHANGED)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "丁目・番地" })).toHaveValue("前の人の入力");
+  await expectContentRemoved(page);
   await page.reload();
 
   await expect(viewer).not.toHaveValue(before);
