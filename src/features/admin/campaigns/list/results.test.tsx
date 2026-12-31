@@ -2,7 +2,7 @@
 
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment, Profiler, type ReactNode, startTransition } from "react";
+import { Fragment, Profiler, type ReactNode, startTransition, useId } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -80,6 +80,15 @@ async function suspendActive() {
   await userEvent.click(await screen.findByRole("menuitem", { name: "停止する" }));
   await userEvent.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "停止する" }),
+  );
+}
+
+/** 中身の描画が確定するたびに知らせる。 */
+function Recorded({ children, onCommit }: { children: ReactNode; onCommit: () => void }) {
+  return (
+    <Profiler id={useId()} onRender={onCommit}>
+      {children}
+    </Profiler>
   );
 }
 
@@ -258,11 +267,7 @@ describe("AdminCampaignResults", () => {
         answered: document.querySelector('[role="alert"]') !== null,
         listed: document.querySelector("table") !== null,
       });
-    const recorded = (results: ReactNode) => (
-      <Profiler id="results" onRender={record}>
-        {results}
-      </Profiler>
-    );
+    const recorded = (results: ReactNode) => <Recorded onCommit={record}>{results}</Recorded>;
     const { rerender } = render(recorded(await renderResults({ page: 3 }, suspendAction)));
 
     await suspendActive();
