@@ -1,9 +1,6 @@
 import type { Cart, CartLine } from "@/model/cart/cart";
 import { toProductId } from "@/model/product/product";
-import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { SAMPLE_ITEM_URLS } from "~catalog/lib/sample-asset";
-
-import type { AddToCartState } from "./facade/add-to-cart/form-state";
 
 /**
  * 絵の要る明細が指す画像。
@@ -109,29 +106,3 @@ export const EMPTY_CART = {
   lines: [],
   subtotalAmount: 0,
 } satisfies Cart;
-
-/**
- * カートへの追加を断られた結果。
- *
- * @param formError - 断られた理由。無ければ null
- * @param sentBy - 操作した人のうち、既定から替える分
- * @returns 失敗の結果
- */
-export function failedAddition(
-  formError: string | null,
-  sentBy: Partial<Extract<AddToCartState, { readonly status: "error" }>["sentBy"]> = {},
-): AddToCartState {
-  return {
-    status: "error",
-    formError,
-    sentBy: {
-      viewer: SCREEN_PERSON.reference,
-      viewedAs: "person",
-      attempt: null,
-      pair: "x",
-      renderId: "render-1",
-      startsHidden: false,
-      ...sentBy,
-    },
-  };
-}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-import { failedAddition } from "../../cart.fixture";
+import { failedAddition } from "./add-to-cart.fixture";
 import { type AddToCartState, additionOwners, isAdditionOpen } from "./form-state";
 
 const PRODUCT_ID = "p-1";

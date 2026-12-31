@@ -4,8 +4,9 @@ import { mocked, userEvent, within } from "storybook/test";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
-import { EARPHONE_LINE, failedAddition, INSUFFICIENT_LINE } from "../../cart.fixture";
+import { EARPHONE_LINE, INSUFFICIENT_LINE } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
+import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures } from "./add-to-cart-failures";
 import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "./form-state";
