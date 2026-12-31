@@ -66,6 +66,7 @@ test("件数を伝える一覧が並んだ後に尋ねても、背面をまる�
   await asking.getByRole("link", { name: CONSENT_BANNER_COPY.policy }).click();
   await expect(page).toHaveURL("/privacy");
   await expect(asking).toBeHidden();
+  await expect(count, "一覧が残っていないと、尋ねた後に並び、背面が隠れたように見える").toBeAttached();
 
   await page.goBack();
   await expect(count).toBeVisible();
