@@ -21,7 +21,9 @@ correctness of the values themselves.
 | Module | Verification | Reason |
 | --- | --- | --- |
 | [`subscription.ts`](subscription.ts) | `integration` | Calls the ticket-issuing relay and opens an `EventSource` |
+| [`connection.ts`](connection.ts) | `unit` | Deciding when to issue a ticket, connect, reconnect and stop. It holds no clock, network or timer |
 | [`use-stream.ts`](use-stream.ts) | `unit` | Binds a subscription to a component's lifetime. A hook can only be called through a React tree, so it is checked with RTL's `render` / `act` |
+| [`reading.ts`](reading.ts) | `unit` | Deciding what to pass to the screen, and when to retake the source of truth |
 | [`cursor.ts`](cursor.ts) | `unit` | How positions are represented and compared |
 | [`envelope.ts`](envelope.ts) | `unit` | Reading the envelope and control directives |
 | [`ordering.ts`](ordering.ts) | `unit` | The window that fixes out-of-order arrival, and the memory of the position delivered |
