@@ -15,10 +15,10 @@ describe("CartSummaryCard", () => {
     expect(screen.getByRole("link", { name: "購入手続きへ" })).toBeVisible();
   });
 
-  it("何を合算した金額かを添える", () => {
+  it("何を含めない金額かを添える", () => {
     render(<CartSummaryCard cart={CART} />);
 
-    expect(screen.getByText("買える明細だけを合算した金額です。")).toBeVisible();
+    expect(screen.getByText("買えない明細と、価格の変わった明細は含めていません。")).toBeVisible();
     expect(screen.getByText("送料や税は購入手続きで確定します。")).toBeVisible();
   });
 
