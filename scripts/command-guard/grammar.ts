@@ -549,7 +549,8 @@ function handedBy({ name, args }: Command): readonly string[] {
   return words
     .flatMap(
       (word, at) =>
-        HANDS_OVER.get(word.slice(word.lastIndexOf("/") + 1))?.(words.slice(at + 1)) ?? [],
+        HANDS_OVER.get(word.replace(/^(?![A-Za-z_]\w*=)[\s\S]*\//, ""))?.(words.slice(at + 1)) ??
+        [],
     )
     .filter((line) => line.trim() !== "");
 }

@@ -381,6 +381,8 @@ describe("readGrammar", () => {
   it.each([
     "A=1",
     "export A=1 B='c d'",
+    "export A=/b/eval c",
+    "env A=/b/eval c",
     "bash",
     "bash -c",
     "bash -c ''",
