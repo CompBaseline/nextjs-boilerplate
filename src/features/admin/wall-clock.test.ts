@@ -74,6 +74,13 @@ describe("instantOf", () => {
     },
   );
 
+  it.each([
+    { text: "9999-12-31T18:59:59-05:00", utc: "9999-12-31T23:59:59.000Z" },
+    { text: "0000-01-01T09:00:00+09:00", utc: "0000-01-01T00:00:00.000Z" },
+  ])("UTC に直しても 4 桁の年に収まる端の値は読む（$text）", ({ text, utc }) => {
+    expect(instantOf(text)?.toISOString()).toBe(utc);
+  });
+
   it("確定できずに渡された値のまま返った壁時計の値は、読めないと判定する", () => {
     expect(instantOf(wallClockToInstant("99999-01-01T00:00"))).toBeNull();
   });
