@@ -47,6 +47,7 @@ export function ShipmentQueue({ groups, shipAction }: ShipmentQueueProps) {
   }, [groups, reportListed]);
 
   useEffect(() => {
+    /** focus を失った便の控えを捨てる。 */
     const forget = () => noteLostFocus(null);
 
     document.addEventListener("focusin", forget);
