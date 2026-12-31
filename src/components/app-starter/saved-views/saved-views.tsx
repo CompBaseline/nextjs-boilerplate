@@ -154,6 +154,7 @@ export function SavedViews({
   const hasCurrentView = currentView !== NO_VIEW;
   const isDeleting = dialog === SAVED_VIEWS_DIALOG.DELETE;
   const isCreating = dialog === SAVED_VIEWS_DIALOG.CREATE;
+  const isNameDialogOpen = isOpen && !isDeleting;
 
   if (isOpen && !isCreating && !views.some((view) => view.id === target.id)) {
     setOpen(false);
@@ -215,7 +216,7 @@ export function SavedViews({
       const name = draftName.trim();
 
       // 閉じる動きの間も form は残り、もう一度送信できる。
-      if (name === "" || !isOpen) {
+      if (name === "" || !isNameDialogOpen) {
         return;
       }
 
@@ -227,7 +228,7 @@ export function SavedViews({
 
       setOpen(false);
     },
-    [draftName, isCreating, isOpen, onCreate, onRename, target],
+    [draftName, isCreating, isNameDialogOpen, onCreate, onRename, target],
   );
 
   /** 対象の条件を消し、確認を閉じる。 */
@@ -289,7 +290,7 @@ export function SavedViews({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog onOpenChange={closeDialog} open={isOpen && !isDeleting}>
+      <Dialog onOpenChange={closeDialog} open={isNameDialogOpen}>
         <DialogContent>
           <form className="flex min-h-0 flex-col" onSubmit={submitName}>
             <DialogHeader>

@@ -269,12 +269,33 @@ describe("SavedViews", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
       expect(dialog).toHaveAttribute("data-state", "closed");
       expect(dialog).toHaveTextContent(title);
+      expect(input).toBeInTheDocument();
       fireEvent.submit(input);
 
       expect(callbacks[callback]).toHaveBeenCalledOnce();
       expect(callbacks[other]).not.toHaveBeenCalled();
     },
   );
+
+  it("入力が閉じる動きの間に削除の確認を開いても、残った入力の送信で対象の名前を変えない", async () => {
+    animateNameDialog();
+    const { onCreate, onRename } = renderSavedViews();
+
+    await openItem("現在の条件を保存");
+    const dialog = screen.getByRole("dialog");
+    const input = within(dialog).getByRole("textbox", { name: "名前" });
+    await userEvent.type(input, "別名");
+    await userEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+    // 閉じる動きの間は、入力の外が読み上げの対象から外れたままになる。
+    await userEvent.click(screen.getByRole("button", { name: "自分の担当", hidden: true }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "削除", hidden: true }));
+    await screen.findByRole("alertdialog", { hidden: true });
+    expect(input).toBeInTheDocument();
+    fireEvent.submit(input);
+
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onRename).not.toHaveBeenCalled();
+  });
 
   it("既定では条件を当てていない扱いにする", () => {
     render(
