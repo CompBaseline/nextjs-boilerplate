@@ -44,7 +44,9 @@ export function useShellMenu(): ShellMenu {
     };
     openMenus.add(close);
 
-    return () => void openMenus.delete(close);
+    return () => {
+      openMenus.delete(close);
+    };
   }, [open]);
 
   /**

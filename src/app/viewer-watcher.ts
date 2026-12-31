@@ -186,7 +186,9 @@ export class ViewerWatcher {
     return {
       ask: () => this.#dispatch({ kind: "delivered" }),
       look: () => this.#dispatch({ kind: "checked" }),
-      stop: () => void this.#hearings.delete(hearing),
+      stop: () => {
+        this.#hearings.delete(hearing);
+      },
     };
   }
 
@@ -267,8 +269,10 @@ export class ViewerWatcher {
     confirmedId: number | null,
   ): void {
     const ended = before.waiting.filter((ask) => !waiting.includes(ask));
+    // 知らせている間に始まった聞き手には、始まる前の行方を知らせない。
+    const hearings = [...this.#hearings];
 
-    for (const [hearing, regionId] of [...this.#hearings]) {
+    for (const [hearing, regionId] of hearings) {
       const region = regions.find(({ id }) => id === regionId);
       if (region === undefined) continue;
       /**

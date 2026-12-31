@@ -176,9 +176,11 @@ function unwrap(node: ts.Expression): ts.Expression {
 function findConstant(source: ts.SourceFile, name: string): ts.Expression | null {
   for (const statement of source.statements) {
     if (!ts.isVariableStatement(statement)) continue;
-    const { flags, declarations } = statement.declarationList;
-    if ((flags & ts.NodeFlags.Const) === 0) continue;
-    const found = declarations.find((declaration) => declaration.name.getText() === name);
+    const { declarationList } = statement;
+    if (declarationList.getFirstToken(source)?.kind !== ts.SyntaxKind.ConstKeyword) continue;
+    const found = declarationList.declarations.find(
+      (declaration) => declaration.name.getText() === name,
+    );
     if (found?.initializer !== undefined) return unwrap(found.initializer);
   }
 
@@ -418,6 +420,24 @@ function keyOf(name: ts.PropertyName): string | null {
 }
 
 /**
+ * その場に書いた設定を、名前と値の組で読む。
+ *
+ * @param parts - 設定のオブジェクト
+ * @returns 名前と値。その場に書いていない物があれば `null`
+ */
+function readParts(parts: ts.ObjectLiteralExpression): ReadonlyMap<string, ts.Expression> | null {
+  const values = new Map<string, ts.Expression>();
+  for (const property of parts.properties) {
+    if (!ts.isPropertyAssignment(property)) return null;
+    const key = keyOf(property.name);
+    if (key === null) return null;
+    values.set(key, property.initializer);
+  }
+
+  return values;
+}
+
+/**
  * 人の中身を持つ入口が、決めた組み立て方で書かれているかを見る。
  *
  * @param source - 入口
@@ -443,13 +463,9 @@ function checkPersonal(
     return ["`export default` が、`personalPage` か `personalSlot` の呼び出しではありません"];
   }
 
-  const values = new Map<string, ts.Expression>();
-  for (const property of parts.properties) {
-    const key = ts.isPropertyAssignment(property) ? keyOf(property.name) : null;
-    if (key === null || !ts.isPropertyAssignment(property)) {
-      return [`\`${factory.name}\` に渡す物は、名前と値をその場に書いてください`];
-    }
-    values.set(key, property.initializer);
+  const values = readParts(parts);
+  if (values === null) {
+    return [`\`${factory.name}\` に渡す物は、名前と値をその場に書いてください`];
   }
 
   const viewedAs = values.get("viewedAs");

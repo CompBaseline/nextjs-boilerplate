@@ -48,7 +48,9 @@ function subscribe(onStoreChange: () => void): () => void {
   listeners.add(onStoreChange);
   readViewerPair();
 
-  return () => void listeners.delete(onStoreChange);
+  return () => {
+    listeners.delete(onStoreChange);
+  };
 }
 
 /**
