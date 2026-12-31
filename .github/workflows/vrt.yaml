@@ -171,7 +171,8 @@ jobs:
           # `gate=run` also covers a log that does not say. For `after-merge.yaml`, only a log that was
           # saved whole and names a single verdict, `run`, counts as a comparison.
           if [ "${statuses[1]}" -eq 0 ] &&
-            [ "$(grep -F 'vrt-gate:' /tmp/vrt-full.log)" = 'vrt-gate: run' ]; then
+            verdict=$(grep -F 'vrt-gate:' /tmp/vrt-full.log) &&
+            [ "${verdict}" = 'vrt-gate: run' ]; then
             echo "compared=true" >> "$GITHUB_OUTPUT"
           fi
 

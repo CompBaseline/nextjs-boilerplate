@@ -143,6 +143,20 @@ describe("decide", () => {
     expect(await answers({ runs })).toEqual(BOTH_RUN);
   });
 
+  it.each([[[8]], [[7, 8]]])(
+    "初めに読んだ CI に PR の番号 %j が残っていれば、job を読まずに走らせる",
+    async (pullRequests) => {
+      const jobs = vi.fn(async () => COMPARED);
+      const runs = vi
+        .fn<Source["runs"]>()
+        .mockResolvedValueOnce([ciRun({ pullRequests })])
+        .mockResolvedValue([ciRun()]);
+
+      expect(await answers({ jobs, runs })).toEqual(BOTH_RUN);
+      expect(jobs).not.toHaveBeenCalled();
+    },
+  );
+
   it.each<{ title: string; after: readonly CiRun[] }>([
     {
       title: "新しい CI が始まった",

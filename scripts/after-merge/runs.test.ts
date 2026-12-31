@@ -57,6 +57,22 @@ describe("readCiRuns", () => {
     expect(readCiRuns(pages, "feature/a").map(({ succeeded }) => succeeded)).toEqual([false]);
   });
 
+  it("成功したかを、run ごとに読む", () => {
+    const runs = [
+      run,
+      { ...run, id: 2, created_at: LATER, conclusion: "neutral" },
+      { ...run, id: 3, conclusion: "failure" },
+    ];
+    const read = readCiRuns([{ total_count: 3, workflow_runs: runs }], "feature/a");
+
+    expect(read.map(({ id, succeeded }) => [id, succeeded])).toEqual([
+      [1, true],
+      [2, false],
+      [3, false],
+    ]);
+    expect(trustedRun(read, ORIGIN)).toBeUndefined();
+  });
+
   // ----- 異常系 -----
   it("ほかのブランチの run があれば読まない", () => {
     expect(() => readCiRuns([{ total_count: 1, workflow_runs: [run] }], "feature/b")).toThrow(
