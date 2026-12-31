@@ -45,18 +45,44 @@ async function send(dispatch: (formData: FormData) => void, formData: FormData) 
 }
 
 describe("useRowActionState", () => {
-  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
-    const { wrapper, countRefusals } = createRefusalRegion();
-    const { result } = renderHook(
-      () =>
-        useRowActionState<State>(() => Promise.resolve(REFUSED_FOR_VIEWER), IDLE, { row: "rowId" }),
-      { wrapper },
-    );
+  it.each<{ title: string; results: readonly State[]; times: number }>([
+    { title: "断られた 1 件", results: [REFUSED_FOR_VIEWER], times: 1 },
+    {
+      title: "断られた後の、ほかの理由の失敗",
+      results: [REFUSED_FOR_VIEWER, failure(ErrorKind.UNAVAILABLE)],
+      times: 1,
+    },
+    {
+      title: "ほかの理由の失敗の後に断られた物",
+      results: [failure(ErrorKind.UNAVAILABLE), REFUSED_FOR_VIEWER],
+      times: 1,
+    },
+    { title: "断られた 2 件", results: [REFUSED_FOR_VIEWER, REFUSED_FOR_VIEWER], times: 2 },
+    { title: "ほかの理由の失敗", results: [failure(ErrorKind.UNAVAILABLE)], times: 0 },
+  ])(
+    "続けて送った結果がまとめて届いても、ログインの理由で断られた数だけ確かめさせる: $title",
+    async ({ results, times }) => {
+      const { wrapper, countRefusals } = createRefusalRegion();
+      const answers = [...results];
+      const { result } = renderHook(
+        () =>
+          useRowActionState<State>(() => Promise.resolve(answers.shift() ?? IDLE), IDLE, {
+            row: "rowId",
+          }),
+        { wrapper },
+      );
 
-    await send(result.current[1], formWith({ rowId: "row-1" }));
+      await act(async () => {
+        startTransition(() => {
+          for (const index of results.keys())
+            result.current[1](formWith({ rowId: `row-${index}` }));
+        });
+      });
 
-    expect(countRefusals()).toBe(1);
-  });
+      expect(result.current[0][0].result).toBe(results.at(-1));
+      expect(countRefusals()).toBe(times);
+    },
+  );
 
   // ----- 正常系 -----
   it("まだ何も送っていなければ、どの行にも答えていない初めの結果を持つ", () => {
