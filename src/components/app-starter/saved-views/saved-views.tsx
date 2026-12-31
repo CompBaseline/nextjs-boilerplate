@@ -46,7 +46,13 @@ import { SAVED_VIEWS_DIALOG, type SavedViewsDialog } from "./saved-views.definit
 
 /** 保存済みの一覧条件 1 件。 */
 export type SavedView = {
-  /** 条件の識別子。呼び出し元が発行する。 */
+  /**
+   * 条件の識別子。呼び出し元が発行する。
+   *
+   * @remarks
+   * 空にせず、重複させず、消した条件の値も使い回さない。名前の変更と削除の相手をこの値で決めるので、
+   * 使い回すと、別の条件を消すことがある。
+   */
   id: string;
   /** 利用者が付けた名前。menu と dialog にそのまま出る。 */
   name: string;
@@ -71,9 +77,9 @@ export type SavedViewsProps = {
   onSelect: (viewId: string) => void;
   /** いまの条件へ名前を付けて保存する。条件そのものは呼び出し元が持つ。 */
   onCreate: (name: string) => void;
-  /** 選択中の条件の名前を変えた。 */
+  /** 操作を選んだ時点の条件の名前を変えた。 */
   onRename: (viewId: string, name: string) => void;
-  /** 選択中の条件を消した。確認は済んでいる。 */
+  /** 操作を選んだ時点の条件を消した。確認は済んでいる。 */
   onDelete: (viewId: string) => void;
   /**
    * 操作のアクセシブルな名前。条件を当てていないときは trigger の表示にもなる。
@@ -114,7 +120,7 @@ export type SavedViewsProps = {
  *   return (
  *     <SavedViews
  *       currentViewId={currentViewId}
- *       onCreate={(name) => setViews((current) => [...current, { id: name, name }])}
+ *       onCreate={(name) => setViews((current) => [...current, { id: crypto.randomUUID(), name }])}
  *       onDelete={(id) => setViews((current) => current.filter((view) => view.id !== id))}
  *       onRename={(id, name) =>
  *         setViews((current) => current.map((view) => (view.id === id ? { ...view, name } : view)))
@@ -138,23 +144,26 @@ export function SavedViews({
   label = "保存した条件",
 }: SavedViewsProps) {
   const nameInputId = useId();
-  const [dialog, setDialog] = useState<SavedViewsDialog | null>(null);
+  const [dialog, setDialog] = useState<SavedViewsDialog>(SAVED_VIEWS_DIALOG.CREATE);
+  const [isOpen, setOpen] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [target, setTarget] = useState(NO_VIEW);
   const { choose, runChosen } = useRunAfterClose();
 
   const currentView = views.find((view) => view.id === currentViewId) ?? NO_VIEW;
   const hasCurrentView = currentView !== NO_VIEW;
-  const hasTarget = dialog === SAVED_VIEWS_DIALOG.RENAME || dialog === SAVED_VIEWS_DIALOG.DELETE;
+  const isDeleting = dialog === SAVED_VIEWS_DIALOG.DELETE;
+  const isCreating = dialog === SAVED_VIEWS_DIALOG.CREATE;
 
-  if (hasTarget && !views.some((view) => view.id === target.id)) {
-    setDialog(null);
+  if (isOpen && !isCreating && !views.some((view) => view.id === target.id)) {
+    setOpen(false);
   }
 
   /** 名前を空にして、保存の入力を開く。 */
   const openCreate = useCallback(() => {
     setDraftName("");
     setDialog(SAVED_VIEWS_DIALOG.CREATE);
+    setOpen(true);
   }, []);
 
   /** 選択中の名前を初期値にして、改名の入力を開く。 */
@@ -162,12 +171,14 @@ export function SavedViews({
     setTarget(currentView);
     setDraftName(currentView.name);
     setDialog(SAVED_VIEWS_DIALOG.RENAME);
+    setOpen(true);
   }, [currentView]);
 
   /** 選択中の条件を対象に、削除の確認を開く。 */
   const openDelete = useCallback(() => {
     setTarget(currentView);
     setDialog(SAVED_VIEWS_DIALOG.DELETE);
+    setOpen(true);
   }, [currentView]);
 
   const chooseCreate = useCallback(() => choose(openCreate), [choose, openCreate]);
@@ -180,7 +191,7 @@ export function SavedViews({
    * @remarks
    * 開く経路は menu の項目だけなので、`onOpenChange` の要求は常に「閉じる」を意味する。
    */
-  const closeDialog = useCallback(() => setDialog(null), []);
+  const closeDialog = useCallback(() => setOpen(false), []);
 
   /**
    * 入力中の名前を控える。
@@ -204,35 +215,32 @@ export function SavedViews({
       const name = draftName.trim();
 
       // 閉じる動きの間も form は残り、もう一度送信できる。
-      if (name === "" || dialog === null) {
+      if (name === "" || !isOpen) {
         return;
       }
 
-      if (dialog === SAVED_VIEWS_DIALOG.CREATE) {
+      if (isCreating) {
         onCreate(name);
       } else {
         onRename(target.id, name);
       }
 
-      setDialog(null);
+      setOpen(false);
     },
-    [dialog, draftName, onCreate, onRename, target],
+    [draftName, isCreating, isOpen, onCreate, onRename, target],
   );
 
   /** 対象の条件を消し、確認を閉じる。 */
   const confirmDelete = useCallback(() => {
     onDelete(target.id);
-    setDialog(null);
+    setOpen(false);
   }, [onDelete, target]);
 
-  const isNameDialogOpen =
-    dialog === SAVED_VIEWS_DIALOG.CREATE || dialog === SAVED_VIEWS_DIALOG.RENAME;
   const triggerName = hasCurrentView ? currentView.name : label;
-  const nameDialogTitle = dialog === SAVED_VIEWS_DIALOG.RENAME ? "条件の名前を変更" : "条件を保存";
-  const nameDialogDescription =
-    dialog === SAVED_VIEWS_DIALOG.RENAME
-      ? "一覧に出す名前を書き換えます。条件そのものは変わりません。"
-      : "いま適用している条件に名前を付けて残します。";
+  const nameDialogTitle = isCreating ? "条件を保存" : "条件の名前を変更";
+  const nameDialogDescription = isCreating
+    ? "いま適用している条件に名前を付けて残します。"
+    : "一覧に出す名前を書き換えます。条件そのものは変わりません。";
 
   return (
     <div data-slot="saved-views">
@@ -281,7 +289,7 @@ export function SavedViews({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog onOpenChange={closeDialog} open={isNameDialogOpen}>
+      <Dialog onOpenChange={closeDialog} open={isOpen && !isDeleting}>
         <DialogContent>
           <form className="flex min-h-0 flex-col" onSubmit={submitName}>
             <DialogHeader>
@@ -308,7 +316,7 @@ export function SavedViews({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog onOpenChange={closeDialog} open={dialog === SAVED_VIEWS_DIALOG.DELETE}>
+      <AlertDialog onOpenChange={closeDialog} open={isOpen && isDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>条件を削除</AlertDialogTitle>

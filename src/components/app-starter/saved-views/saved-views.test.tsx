@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { type SavedView, SavedViews } from "./saved-views";
@@ -56,6 +56,24 @@ async function openItem(menuItemName: string, triggerName = "自分の担当") {
 
   await userEvent.click(within(menu).getByRole("menuitem", { name: menuItemName }));
   await screen.findByRole(menuItemName === "削除" ? "alertdialog" : "dialog");
+}
+
+/** 入力の dialog に、閉じる動きを付ける。動きは終わらないので、閉じた後も DOM に残る。 */
+function animateNameDialog() {
+  const original = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = original(element, pseudo);
+
+    if (element.getAttribute("role") === "dialog") {
+      Object.defineProperty(style, "animationName", {
+        get: () => element.getAttribute("data-state"),
+      });
+    }
+
+    return style;
+  });
+
+  onTestFinished(() => spy.mockRestore());
 }
 
 describe("SavedViews", () => {
@@ -209,6 +227,54 @@ describe("SavedViews", () => {
 
     expect(onDelete).toHaveBeenCalledExactlyOnceWith("mine");
   });
+
+  it.each([
+    {
+      item: "名前を変更",
+      role: "dialog",
+      confirm: "保存",
+      callback: "onRename",
+      args: ["mine", "自分の担当"],
+    },
+    { item: "削除", role: "alertdialog", confirm: "削除", callback: "onDelete", args: ["mine"] },
+  ] as const)(
+    "$item を選んでから開くまでに選択が替わっても、選んだ条件を対象にする",
+    async ({ item, role, confirm, callback, args }) => {
+      const { update, ...callbacks } = renderSavedViews();
+      const menu = await openMenu("自分の担当");
+
+      fireEvent.click(within(menu).getByRole("menuitem", { name: item }));
+      expect(screen.queryByRole(role)).not.toBeInTheDocument();
+      update({ currentViewId: "recent" });
+      const opened = await screen.findByRole(role);
+      await userEvent.click(within(opened).getByRole("button", { name: confirm }));
+
+      expect(callbacks[callback]).toHaveBeenCalledExactlyOnceWith(...args);
+    },
+  );
+
+  it.each([
+    { item: "現在の条件を保存", title: "条件を保存", callback: "onCreate", other: "onRename" },
+    { item: "名前を変更", title: "条件の名前を変更", callback: "onRename", other: "onCreate" },
+  ] as const)(
+    "$item の入力が閉じる動きの間は、見出しを替えず、もう一度送信しても受け付けない",
+    async ({ item, title, callback, other }) => {
+      animateNameDialog();
+      const callbacks = renderSavedViews();
+
+      await openItem(item);
+      const dialog = screen.getByRole("dialog");
+      const input = within(dialog).getByRole("textbox", { name: "名前" });
+      await userEvent.type(input, "別名");
+      await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+      expect(dialog).toHaveAttribute("data-state", "closed");
+      expect(dialog).toHaveTextContent(title);
+      fireEvent.submit(input);
+
+      expect(callbacks[callback]).toHaveBeenCalledOnce();
+      expect(callbacks[other]).not.toHaveBeenCalled();
+    },
+  );
 
   it("既定では条件を当てていない扱いにする", () => {
     render(
