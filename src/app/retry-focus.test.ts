@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { forgetRetry, rememberRetry, restoreRetryFocus } from "./retry-focus";
+import { rememberRetry, restoreRetryFocus } from "./retry-focus";
 
 const retry = vi.fn();
 const otherRetry = vi.fn();
@@ -23,9 +23,10 @@ function retryAndRebuild(): HTMLButtonElement {
 }
 
 afterEach(() => {
-  forgetRetry(retry);
-  forgetRetry(otherRetry);
+  // 押したボタンに focus が無ければ、前の記録を忘れるだけになる。
   document.body.replaceChildren();
+  rememberRetry(retry);
+  window.history.replaceState(null, "", "/");
 });
 
 describe("rememberRetry", () => {
@@ -104,6 +105,14 @@ describe("restoreRetryFocus", () => {
     expect(button).not.toHaveFocus();
   });
 
+  it("同じ境界のまま別の画面へ移っていれば、focus を動かさない", () => {
+    const button = retryAndRebuild();
+    window.history.replaceState(null, "", "/elsewhere");
+    restoreRetryFocus(retry, button);
+
+    expect(button).not.toHaveFocus();
+  });
+
   it("押したボタンが残っていれば、外した focus を戻さない", () => {
     const pressed = addButton();
     pressed.focus();
@@ -112,23 +121,5 @@ describe("restoreRetryFocus", () => {
     restoreRetryFocus(retry, pressed);
 
     expect(pressed).not.toHaveFocus();
-  });
-});
-
-describe("forgetRetry", () => {
-  it("忘れた後は、focus を戻さない", () => {
-    const button = retryAndRebuild();
-    forgetRetry(retry);
-    restoreRetryFocus(retry, button);
-
-    expect(button).not.toHaveFocus();
-  });
-
-  it("ほかの境界の記録は残す", () => {
-    const button = retryAndRebuild();
-    forgetRetry(otherRetry);
-    restoreRetryFocus(retry, button);
-
-    expect(button).toHaveFocus();
   });
 });

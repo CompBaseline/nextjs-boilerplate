@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useTransition } from "react";
+import { useCallback, useTransition } from "react";
 
 import { boundaryFeedback } from "./boundary-feedback";
-import { forgetRetry, rememberRetry, restoreRetryFocus } from "./retry-focus";
+import { rememberRetry, restoreRetryFocus } from "./retry-focus";
 
 /**
  * error 境界が受け取った失敗を、取り直しを待っているかと併せて、表示できる形へ組む。
@@ -27,9 +27,6 @@ export function useBoundaryFeedback(error: Error & { digest?: string }, retry: (
     },
     [retry],
   );
-
-  // 作り直しでは、後始末より先に新しいボタンの ref が呼ばれる。取り直せたときは、ここで忘れる。
-  useEffect(() => () => forgetRetry(retry), [retry]);
 
   return { ...boundaryFeedback(error, refetch), retryPending, retryRef };
 }

@@ -131,20 +131,29 @@ describe("ContentBoundary", () => {
     expect(rebuilt).toHaveFocus();
   });
 
-  it("再試行で中身が戻った後の失敗では、focus を動かさない", async () => {
+  it("取り直しを待つ間に骨組みへ替わってからまた失敗しても、再試行のボタンに focus を戻す", async () => {
+    const answer = Promise.withResolvers<void>();
     failure = new Error("読めません");
     refresh.mockImplementation(() => {
-      failure = undefined;
+      refetching = answer.promise;
     });
-    const { rerender } = render(tree());
+    render(
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary>
+          <Suspense fallback={<p>読み込み中</p>}>
+            <Content />
+          </Suspense>
+        </ContentBoundary>
+      </AppRouterContext>,
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
-    expect(await screen.findByText("一覧")).toBeVisible();
 
-    failure = new Error("また読めません");
-    rerender(tree());
+    expect(await screen.findByText("読み込み中")).toBeVisible();
 
-    expect(await screen.findByRole("button", { name: "再試行" })).not.toHaveFocus();
+    await act(async () => answer.resolve());
+
+    expect(await screen.findByRole("button", { name: "再試行" })).toHaveFocus();
   });
 
   it("別の画面へ送る指示は、失敗として受けずに外へ渡す", () => {
