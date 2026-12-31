@@ -2,7 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ViewerBoundary } from "@/components/viewer-boundary";
@@ -43,6 +43,16 @@ function NotifyButton({
       {`${line.name}を ${line.quantity} 個で取り除く`}
     </button>
   );
+}
+
+const EARPHONE_ORDER = [EARPHONE.productId];
+
+/** 現れたときに、イヤホンを取り除いたと知らせる。 */
+function NotifyOnMount({ line }: { line: RemovedCartLine }) {
+  const notify = useCartRemovalNotice()?.notify;
+  useEffect(() => notify?.(line, EARPHONE_ORDER), [notify, line]);
+
+  return null;
 }
 
 /** 描くたびに受け取った、知らせる口を記録する。 */
@@ -442,6 +452,29 @@ describe("usePendingRemovals", () => {
     rerender(screenOf("person-1", []));
 
     expect(screen.getByTestId("pending").textContent).toBe("ワイヤレスイヤホン:2");
+  });
+
+  it("前の人の商品がカートを離れるのと同時に、別の人が同じ商品を取り除いても、その人は戻せる", async () => {
+    const others: RemovedCartLine = { ...EARPHONE, quantity: 5, viewer: "person-2" };
+    const screenOf = (present: readonly string[] | null, other: ReactNode) => (
+      <CartRemovalNoticeProvider>
+        <ViewerBoundary viewer="person-2">{other}</ViewerBoundary>
+        {present === null ? null : (
+          <ViewerBoundary viewer="person-1">
+            <NotifyButton line={{ ...EARPHONE, viewer: "person-1" }} displayedOrder={["p-1"]} />
+            <PendingProbe present={present} />
+          </ViewerBoundary>
+        )}
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf(["p-1"], null));
+    await userEvent.click(screen.getByRole("button"));
+
+    rerender(screenOf([], <NotifyOnMount line={others} />));
+    rerender(screenOf(null, <PendingProbe present={["p-1"]} />));
+    rerender(screenOf(null, <PendingProbe present={[]} />));
+
+    expect(screen.getByTestId("pending").textContent).toBe("ワイヤレスイヤホン:5");
   });
 
   it("戻った商品をもう一度取り除いたら、新しい数量で戻せる", async () => {

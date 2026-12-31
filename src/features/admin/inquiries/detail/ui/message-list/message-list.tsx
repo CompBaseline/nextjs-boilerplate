@@ -91,7 +91,7 @@ export const AdminInquiryMessageList = withPartSpan(
           <Fragment key={day.day}>
             <Marker
               aria-live={
-                (day.messages.at(0)?.sequence ?? announcedFrom) < announcedFrom ? "off" : undefined
+                day.messages.some((message) => message.sequence < announcedFrom) ? "off" : undefined
               }
               variant={MARKER_VARIANT.SEPARATOR}
             >
