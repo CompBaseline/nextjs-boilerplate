@@ -307,6 +307,10 @@ describe("checkEntry", () => {
       'shown ? <PersonalArea viewedAs="person"><A /></PersonalArea> : <A />',
     ],
     ["中身の無い区画を返す", '<PersonalArea viewedAs="person"> {/* 注 */} </PersonalArea>'],
+    [
+      "空白だけの文字列を入れた区画を返す",
+      '<PersonalArea viewedAs="person">{""}{" "}{` `}</PersonalArea>',
+    ],
     ["閉じた区画を返す", '<PersonalArea viewedAs="person" />'],
     ["比べる相手の違う区画を返す", '<PersonalArea viewedAs="admin"><A /></PersonalArea>'],
     ["何も返さない", "null"],

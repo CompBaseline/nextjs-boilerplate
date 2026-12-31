@@ -604,17 +604,18 @@ function isGuarded(outcome: ts.Node, when: string): boolean {
 }
 
 /**
- * 要素が、空白と空の式のほかに子を持つか。
+ * 要素が、空白と、空の式と、空白だけの文字列の式のほかに子を持つか。
  *
  * @param element - 調べる要素
  * @returns 子があれば true
  */
 function hasContent(element: ts.JsxElement): boolean {
-  return element.children.some(
-    (child) =>
-      !(ts.isJsxText(child) && child.text.trim() === "") &&
-      !(ts.isJsxExpression(child) && child.expression === undefined),
-  );
+  return element.children.some((child) => {
+    const shown = ts.isJsxExpression(child) ? child.expression : child;
+    if (shown === undefined) return false;
+
+    return !((ts.isJsxText(shown) || ts.isStringLiteralLike(shown)) && shown.text.trim() === "");
+  });
 }
 
 /**

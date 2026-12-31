@@ -3,7 +3,7 @@
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   SelectClient,
@@ -198,9 +198,17 @@ const OPENED: readonly { readonly part: string; readonly content: ReactNode }[] 
   },
 ];
 
+/** 描き先の要素を文書に置き、試験の終わりに外す。 */
+function placeLayer(): HTMLElement {
+  const layer = document.body.appendChild(document.createElement("div"));
+  onTestFinished(() => layer.remove());
+
+  return layer;
+}
+
 /** 配られた要素の中へ描く。 */
 function renderInLayer(content: ReactNode): HTMLElement {
-  const layer = document.body.appendChild(document.createElement("div"));
+  const layer = placeLayer();
   render(<PersonalLayer value={layer}>{content}</PersonalLayer>);
 
   return layer;
@@ -215,8 +223,8 @@ function Drawn({ children }: { readonly children: ReactNode }) {
 
 describe("PersonalLayer", () => {
   it("内側で配り直したら、その中の物だけを、内側の要素に描く", () => {
-    const outer = document.body.appendChild(document.createElement("div"));
-    const inner = document.body.appendChild(document.createElement("div"));
+    const outer = placeLayer();
+    const inner = placeLayer();
     render(
       <PersonalLayer value={outer}>
         <Drawn>外の中身</Drawn>
