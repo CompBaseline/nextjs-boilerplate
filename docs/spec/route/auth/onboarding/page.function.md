@@ -55,6 +55,8 @@ as a failure but as empty candidates, and the screen lets the user continue ente
 latter never fills in however many times it is looked up. The contract returns these two separately, so **what the screen tells the
 user is separate too**.
 
+**A postal code that is not in the required format is not looked up.** Only the field's own error is shown.
+
 ## Step Progression
 
 **The user cannot proceed from a step that is not filled in.** The receiving side runs the same rules, but learning it on the spot is

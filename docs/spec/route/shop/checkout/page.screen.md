@@ -74,11 +74,17 @@ a product that was added, one that can no longer be bought, and one that is no l
 the current content can be read. Confirming again orders the content now shown. When the outcome of an earlier confirmation is unknown, the
 message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again.
 
+**The check closes whenever a failure fetches the content again**: stock or price changed at the moment of placing the order, a coupon was
+refused, or a resend was refused while the outcome of an earlier confirmation is unknown. The reason is shown next to the confirm operation,
+with each difference when the content changed, and receives focus. A change already checked does not have to be checked again; when the
+content fetched again carries a new change in amount, confirming opens the check anew.
+
 **Any other failure is shown inside the check while it is open**, and next to the confirm operation once it is closed, whether it was
 closed while waiting or after the failure was read.
 
-**When nothing is left that can be bought**, the same place says so instead of asking to confirm again. If the cart became empty,
-the message and the list appear above the empty state.
+**When nothing is left that can be bought**, the same place says so instead of asking to confirm again, whatever the failure was. When the
+outcome of an earlier confirmation is unknown, it says that it is still unknown and that the order cannot be confirmed again, and asks the
+user to look at the purchase history. If the cart became empty, the message and the list appear above the empty state.
 
 **Below `lg`, only the list of differences scrolls once it is long.** The band keeps its height, so the shipping address and the
 current contents above it can still be read. The space left at the bottom of the body grows with the message.
@@ -105,6 +111,10 @@ Stopping keeps what was entered.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.
 Choosing again also clears the reason next to the confirm operation, so a corrected choice does not look as if it fixed nothing.
+
+**When the chosen coupon is no longer listed for any other reason**, it is dropped, and a notice says that confirming now places the order
+without a coupon. The notice is next to the confirm operation, or inside the check while it is open. It goes away once a choice is made,
+"do not use" included, and is not shown when nothing is left that can be bought.
 
 **While a confirmation is in flight, and while the outcome of the last one is unknown, the coupon cannot be chosen again.** The field
 stays reachable and says that the coupon cannot be chosen again until the outcome is known, and that the same order can be confirmed

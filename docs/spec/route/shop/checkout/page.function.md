@@ -115,6 +115,9 @@ The cart shown in the outer frame is refetched too.
 | The usable coupons cannot be fetched | The coupon field says so in one sentence. Placing the order without a coupon still works |
 | The chosen coupon is refused at confirmation | The reason is shown next to the confirm operation and on the coupon field. The candidates are fetched again and nothing is chosen |
 | The content differs from what the screen showed, so no order is sent | The content is fetched again, and the reason and each difference are shown next to the confirm operation. The idempotency key is kept; when an earlier outcome is open, it stays open and the reason says so |
+| Stock or price changed at the moment of placing the order, so the order is refused | The content is fetched again, and the reason and each difference are shown next to the confirm operation. The next submission takes a new idempotency key |
+| The same refusal comes back to a resend while an earlier outcome is open | The content is fetched again. The reason says that the earlier order may have gone through and points to the purchase history; when the content changed, each difference is shown too. The idempotency key and the open outcome are kept |
+| The chosen coupon is no longer usable when the candidates are fetched again | It is dropped, and a notice next to the confirm operation says that the order would go without a coupon. While an earlier outcome is open, it is kept and sent |
 | The cart cannot be read while submitting, so no order is sent | The reason is shown next to the confirm operation. The screen and the idempotency key are kept; when an earlier outcome is open, it stays open |
 | The session has ended when the order is submitted | Sent to login, returning to this screen |
 | An earlier order is not settled, or the order was stopped | Nothing is sent. A notice above the content says why and offers what the user can do |
