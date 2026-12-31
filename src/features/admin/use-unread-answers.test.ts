@@ -8,6 +8,7 @@ import type { RowActionAnswer } from "./use-row-action-state";
 import { useUnreadAnswers } from "./use-unread-answers";
 
 type Answers = readonly [RowActionAnswer<string>, ...RowActionAnswer<string>[]];
+type Rendering = { answers: Answers; listed?: boolean; place: string };
 
 function answer(order: number): RowActionAnswer<string> {
   return {
@@ -26,15 +27,17 @@ const SECOND: Answers = [answer(2), answer(1)];
 
 /** 場所 1 で一覧を表示して始める。`listed` を false にすると、一覧が出ていない描画になる。 */
 function renderUnread(answers: Answers) {
+  const initialProps: Rendering = { answers, place: "1" };
+
   return renderHook(
-    ({ listed = true, ...props }: { answers: Answers; listed?: boolean; place: string }) => {
+    ({ listed = true, ...props }: Rendering) => {
       const [unread, reportListed] = useUnreadAnswers(props.answers, props.place);
 
       useLayoutEffect(() => (listed ? reportListed() : undefined), [listed, reportListed]);
 
       return unread;
     },
-    { initialProps: { answers, place: "1" } },
+    { initialProps },
   );
 }
 
