@@ -148,6 +148,9 @@ test("キャンペーンの停止: 応答を待つ間に越えたページ番号
 
   await page.goBack();
   await expect(page).toHaveURL("/admin/campaigns");
+  await expect(
+    page.getByRole("link", { name: "1 ページ目", exact: true }).filter({ visible: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(failure).toHaveCount(0);
 });
 
