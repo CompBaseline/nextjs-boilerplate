@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { expectedTotal, isShardFile, parseShard, selectShard, shardFileName } from "./shard";
+import { expectedTotal, parseShard, selectShard, shardFileName, shardIndexOf } from "./shard";
 
 describe("parseShard", () => {
   // ----- 正常系 -----
@@ -62,24 +62,23 @@ describe("shardFileName", () => {
   });
 });
 
-describe("isShardFile", () => {
+describe("shardIndexOf", () => {
   // ----- 正常系 -----
-  it("台の書いた結果を、その名前で見分ける", () => {
-    expect(isShardFile("measurements-2-4.json")).toBe(true);
+  it("台の書いた結果の名前から、何台目かを読む", () => {
+    expect(shardIndexOf("measurements-2-4.json")).toBe(2);
   });
 
   it("組み立てた名前をそのまま受け付ける", () => {
-    expect(isShardFile(shardFileName({ index: 3, total: 4 }))).toBe(true);
+    expect(shardIndexOf(shardFileName({ index: 3, total: 4 }))).toBe(3);
   });
 
   // ----- 異常系 -----
-  it("同じ置き場にある別の生成物を結果と見なさない", () => {
-    expect(isShardFile("headers-admin.json")).toBe(false);
-    expect(isShardFile("top-1.json")).toBe(false);
+  it.each(["headers-admin.json", "top-1.json"])("別の生成物 %s を結果と見なさない", (name) => {
+    expect(shardIndexOf(name)).toBeUndefined();
   });
 
   it("0 台目を名乗る綴りを受け付けない", () => {
-    expect(isShardFile("measurements-0-4.json")).toBe(false);
+    expect(shardIndexOf("measurements-0-4.json")).toBeUndefined();
   });
 });
 

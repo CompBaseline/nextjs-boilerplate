@@ -80,16 +80,18 @@ export function shardFileName(shard: Shard): string {
 const FILE_PATTERN = /^measurements-([1-9]\d*)-([1-9]\d*)\.json$/;
 
 /**
- * その名前が、台の書いた結果かどうか。
+ * 台の書いた結果の名前から、何台目かを読む。
  *
  * @remarks
  * 綴りの所有についてはこのファイル冒頭の `@remarks` を参照。
  *
  * @param fileName - ファイルの名前（パスではない）
- * @returns 台の書いた結果の綴りなら true
+ * @returns 何台目か。台の書いた結果でなければ `undefined`
  */
-export function isShardFile(fileName: string): boolean {
-  return FILE_PATTERN.test(fileName);
+export function shardIndexOf(fileName: string): number | undefined {
+  const matched = FILE_PATTERN.exec(fileName);
+
+  return matched === null ? undefined : Number(matched[1]);
 }
 
 /**

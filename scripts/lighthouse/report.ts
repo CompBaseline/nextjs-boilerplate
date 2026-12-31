@@ -1,4 +1,5 @@
 import {
+  type Budget,
   METRIC_KEYS,
   type Measurement,
   type MetricKey,
@@ -31,13 +32,20 @@ const METRIC_FORMAT: Readonly<Record<MetricKey, { label: string; format: (v: num
  */
 function cell(verdict: Verdict, key: MetricKey): string {
   const { format } = METRIC_FORMAT[key];
-  const measured = format(verdict.values[key]);
+  const subtracted = key === "tbtMs" && verdict.floorTbtMs !== undefined;
+  const measured = `${subtracted ? "差 " : ""}${format(verdict.judged[key])}`;
   const limit = format(verdict.limits[key]);
   const over = verdict.over[key];
+  const notes = [
+    ...(over === undefined ? [] : [`+${format(over)}`]),
+    ...(subtracted ? [`実測 ${format(verdict.values[key])}`] : []),
+  ];
 
-  return over === undefined
-    ? `${measured} / ${limit}`
-    : `❌ ${measured} / ${limit}（+${format(over)}）`;
+  return [
+    over === undefined ? "" : "❌ ",
+    `${measured} / ${limit}`,
+    notes.length === 0 ? "" : `（${notes.join("、")}）`,
+  ].join("");
 }
 
 /**
@@ -45,14 +53,15 @@ function cell(verdict: Verdict, key: MetricKey): string {
  *
  * @remarks
  * **落ちた画面と同じ台の床が読めることが要点です。** TBT は runner の速さがそのまま乗数として
- * 効くため、その画面が遅いのか機械が遅いのかは床と見比べて判別します。割ると床は担当の台に
- * しか居ないので、担当でない台でも測って（判定はせず）ここへ並べます。
+ * 効くため、判定では同じ台の床を引きます。引いた値がどの台のものかを、ここへ並べます。
  *
  * @param measurements - 判定の対象を含む、その実行の全計測。
- * @param screen - 床の画面の名前。
+ * @param budget - 宣言。
  * @returns 台ごとの床の 1 行。台が 2 つ未満なら空文字
  */
-export function renderFloor(measurements: readonly Measurement[], screen: string): string {
+export function renderFloor(measurements: readonly Measurement[], budget: Budget): string {
+  const { screen, tbtMs: declared } = budget.floor;
+  const { format } = METRIC_FORMAT.tbtMs;
   // 台の番号と値だけを取り出してから並べる。`shard` を持つものだけを通した配列にしておかないと、
   // 並べ替えが「番号を持たない場合」を書く羽目になり、決して通らない分岐が残る。
   const floors = measurements
@@ -67,8 +76,10 @@ export function renderFloor(measurements: readonly Measurement[], screen: string
     return "";
   }
 
-  const cells = floors.map(
-    (floor) => `${floor.shard} 台目 ${METRIC_FORMAT.tbtMs.format(floor.tbtMs)}`,
+  const cells = floors.map(({ shard, tbtMs }) =>
+    tbtMs > declared.limit
+      ? `${shard} 台目 ❌ ${format(tbtMs)} / ${format(declared.limit)}`
+      : `${shard} 台目 ${format(tbtMs)}`,
   );
 
   return `台ごとの床（\`${screen}\` の TBT）: ${cells.join(" / ")}`;
@@ -167,7 +178,7 @@ function renderPaint(verdicts: readonly Verdict[]): string[] {
   return [
     ...(warning === "" ? [] : ["", warning]),
     "",
-    "最初の描画と最大の描画がずれた画面は、LCP の見積もりに JavaScript の取得と実行が加わります。",
+    "最初の描画と最大の描画の時刻です。2 つがずれた画面、LCP が上限を超えた画面、実測に読めない所のある画面を載せます。",
     "",
     "| 画面 | 実測の最初の描画 | 実測の最大の描画 | 対象の要素 |",
     "| --- | --- | --- | --- |",
