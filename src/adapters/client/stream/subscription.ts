@@ -289,7 +289,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   function perform(act: ConnectionAct): void {
     switch (act.kind) {
       case "notify":
-        if (!state.isClosed) options.onState(act.state);
+        options.onState(act.state);
         break;
       case "ask-resync":
         options.onResync();
@@ -354,7 +354,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
       return parsed.success ? [parsed.data] : [];
     });
 
-    if (events.length > 0) options.onEvents(events, window.cursor());
+    if (events.length > 0 && !state.isClosed) options.onEvents(events, window.cursor());
   }
 
   /**
@@ -363,25 +363,21 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
    * @param act - 開く接続
    */
   function open({ url, generation, isAnchored }: Extract<ConnectionAct, { kind: "open" }>): void {
-    try {
-      source = deps.createSource(withCursor(url, isAnchored ? window.cursor() : null), {
-        onOpen: () => handle({ kind: "opened", generation }),
-        onEvent: (data) => {
-          const envelope = parseEnvelope(data);
-          if (envelope === null || !isCurrentSource(state, generation)) return;
+    source = deps.createSource(withCursor(url, isAnchored ? window.cursor() : null), {
+      onOpen: () => handle({ kind: "opened", generation }),
+      onEvent: (data) => {
+        const envelope = parseEnvelope(data);
+        if (envelope === null || !isCurrentSource(state, generation)) return;
 
-          const isLate = window.admit(envelope) === ADMIT_RESULT.late;
-          handle({ kind: isLate ? "late" : "admitted", generation });
-        },
-        onControl: (data) => {
-          const control = parseControl(data);
-          if (control !== null) handle({ kind: "directed", generation, control });
-        },
-        onError: () => handle({ kind: "lost", generation }),
-      });
-    } finally {
-      handle({ kind: "started" });
-    }
+        const isLate = window.admit(envelope) === ADMIT_RESULT.late;
+        handle({ kind: isLate ? "late" : "admitted", generation });
+      },
+      onControl: (data) => {
+        const control = parseControl(data);
+        if (control !== null) handle({ kind: "directed", generation, control });
+      },
+      onError: () => handle({ kind: "lost", generation }),
+    });
   }
 
   /** 発券を取りに行き、結果を返す。 */

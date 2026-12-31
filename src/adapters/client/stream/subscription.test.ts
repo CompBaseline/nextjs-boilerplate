@@ -530,6 +530,45 @@ describe("openStream", () => {
     expect(stream.sources.map(({ closed }) => closed)).toEqual([true, false]);
   });
 
+  it("世代の変わった接続から届いた event は、いまの接続の event に混ぜない", async () => {
+    const stream = harness({ cursor: 5 });
+    await settle();
+    const stale = stream.latest();
+    stream.subscription.resume(toStreamCursor(9));
+    await settle();
+
+    stale?.handlers.onEvent(envelope(10));
+    stream.latest()?.handlers.onEvent(envelope(11));
+    stream.runTimers();
+
+    expect(stream.received.flat().map(({ payload }) => payload.id)).toEqual(["m11"]);
+  });
+
+  it.each([
+    { how: "一時の失敗", error: ErrorKind.UNAVAILABLE },
+    { how: "打ち切る失敗", error: ErrorKind.UNAUTHENTICATED },
+  ])("発券の$howを知らせた先が、その場で再開しても、つなぐのは 1 本にする", async ({ error }) => {
+    const requestConnection = vi
+      .fn<StreamDeps["requestConnection"]>()
+      .mockRejectedValueOnce(createAppError(error))
+      .mockResolvedValue({ url: STREAM_URL, expiresAt: 10_000 });
+    const stream = harness({ connection: requestConnection });
+    const push = stream.states.push.bind(stream.states);
+    let isResumed = false;
+    vi.spyOn(stream.states, "push").mockImplementation((state) => {
+      if (!isResumed && state.kind !== "connecting") {
+        isResumed = true;
+        stream.subscription.resume(toStreamCursor(9));
+      }
+
+      return push(state);
+    });
+    await settle();
+
+    expect(stream.delays()).toEqual([]);
+    expect(stream.sources).toHaveLength(1);
+  });
+
   // ----- 整列の窓に残っているとき -----
   /** 開いた接続に 1 件が届き、窓がまだ閉じていない購読。 */
   async function buffering(cursor: number | null) {

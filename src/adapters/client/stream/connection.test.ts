@@ -18,9 +18,14 @@ const CONNECTION: StreamConnection = {
   expiresAt: 100,
 };
 
+/** 取り直した口。 */
+const RENEWED: StreamConnection = {
+  url: "https://api.example.test/v1/streams/s1?ticket=renewed",
+  expiresAt: 200,
+};
+
 const START = { kind: "start", isHidden: false, now: 0 } as const;
 const ISSUED: ConnectionEvent = { kind: "issued", connection: CONNECTION };
-const STARTED: ConnectionEvent = { kind: "started" };
 const OPENED: ConnectionEvent = { kind: "opened", generation: 1 };
 
 function directed(
@@ -44,7 +49,7 @@ function lastOf(isPositioned: boolean, events: readonly ConnectionEvent[]) {
 }
 
 /** 開いた接続を 1 本持つまでの出来事。 */
-const LIVE = [START, ISSUED, STARTED, OPENED] as const;
+const LIVE = [START, ISSUED, OPENED] as const;
 
 describe("startConnection", () => {
   it.each([true, false])(
@@ -80,20 +85,19 @@ describe("decideConnection", () => {
   it("口を持たなければ発券する", () => {
     const { state, acts } = lastOf(true, [START]);
 
-    expect(acts).toEqual([{ kind: "notify", state: { kind: "connecting" } }, { kind: "issue" }]);
-    expect(state.isStarting).toBe(true);
+    expect(acts).toEqual([{ kind: "issue" }, { kind: "notify", state: { kind: "connecting" } }]);
+    expect(state.isIssuing).toBe(true);
   });
 
   it("画面が見えていなければ、見えるまで待つ", () => {
     const { state, acts } = lastOf(true, [{ ...START, isHidden: true }]);
 
     expect(acts).toEqual([{ kind: "start-when-visible" }]);
-    expect(state).toMatchObject({ isDelayed: true, isStarting: false });
+    expect(state).toMatchObject({ isDelayed: true, isIssuing: false });
   });
 
-  it("発券か接続が進んでいる間は、2 本目を始めない", () => {
+  it("発券を待つ間は、2 本目を始めない", () => {
     expect(lastOf(true, [START, START]).acts).toEqual([]);
-    expect(lastOf(true, [START, ISSUED, START]).acts).toEqual([]);
   });
 
   it.each([
@@ -102,7 +106,7 @@ describe("decideConnection", () => {
   ])("口の期限が 100 で、時刻が $now なら $act する", ({ now, act }) => {
     const { acts } = lastOf(true, [...LIVE, { kind: "lost", generation: 1 }, { ...START, now }]);
 
-    expect(acts.at(-1)).toMatchObject({ kind: act });
+    expect(acts).toContainEqual(expect.objectContaining({ kind: act }));
   });
 
   it.each([true, false])(
@@ -112,11 +116,10 @@ describe("decideConnection", () => {
 
       expect(acts).toEqual([
         { kind: "close-source" },
-        { kind: "notify", state: { kind: "connecting" } },
         { kind: "open", url: CONNECTION.url, generation: 1, isAnchored },
+        { kind: "notify", state: { kind: "connecting" } },
       ]);
-      expect(state.isStarting).toBe(true);
-      expect(decideConnection(state, STARTED).state.isStarting).toBe(false);
+      expect(state.isIssuing).toBe(false);
     },
   );
 
@@ -141,10 +144,10 @@ describe("decideConnection", () => {
     const { state, acts } = lastOf(true, [START, { kind: "refused", error }]);
 
     expect(acts).toEqual([
-      { kind: "notify", state: { kind: "reconnecting" } },
       { kind: "reconnect-later", attempt: 0, hintMs: undefined },
+      { kind: "notify", state: { kind: "reconnecting" } },
     ]);
-    expect(state).toMatchObject({ isStarting: false, isDelayed: true, attempt: 1 });
+    expect(state).toMatchObject({ isIssuing: false, isDelayed: true, attempt: 1 });
   });
 
   // ----- 開いたとき -----
@@ -154,7 +157,6 @@ describe("decideConnection", () => {
       { kind: "refused", error: undefined },
       START,
       ISSUED,
-      STARTED,
       OPENED,
     ]);
 
@@ -163,13 +165,7 @@ describe("decideConnection", () => {
   });
 
   it("待ちを挟み、開始位置を渡せずに開いたら、取り直しを 1 度だけ求める", () => {
-    const { state, acts } = lastOf(false, [
-      { ...START, isHidden: true },
-      START,
-      ISSUED,
-      STARTED,
-      OPENED,
-    ]);
+    const { state, acts } = lastOf(false, [{ ...START, isHidden: true }, START, ISSUED, OPENED]);
 
     expect(acts).toEqual([{ kind: "notify", state: { kind: "open" } }, { kind: "ask-resync" }]);
     expect(decideConnection(state, OPENED).acts).toEqual([
@@ -196,7 +192,7 @@ describe("decideConnection", () => {
       START,
     ]);
 
-    expect(acts.at(-1)).toMatchObject({ kind: "open", isAnchored: true });
+    expect(acts).toContainEqual(expect.objectContaining({ kind: "open", isAnchored: true }));
   });
 
   it.each([
@@ -226,8 +222,8 @@ describe("decideConnection", () => {
       { kind: "cancel-reconnect" },
       { kind: "close-source" },
       { kind: "rewind", cursor: STREAM_ORIGIN },
-      { kind: "notify", state: { kind: "reconnecting" } },
       { kind: "reconnect-later", attempt: 0, hintMs: undefined },
+      { kind: "notify", state: { kind: "reconnecting" } },
       { kind: "ask-resync" },
     ]);
     expect(state.isAnchored).toBe(false);
@@ -239,11 +235,14 @@ describe("decideConnection", () => {
       { kind: "lost", generation: 1 },
       { ...START, now: 100 },
       { kind: "late", generation: 1 },
-      ISSUED,
+      { kind: "issued", connection: RENEWED },
     ]);
 
     expect(acts).toEqual([]);
-    expect(state).toMatchObject({ connection: CONNECTION, isStarting: false });
+    const resumed = decideConnection(state, { kind: "resumed", cursor: toStreamCursor(9) });
+    expect(decideConnection(resumed.state, { ...START, now: 100 }).acts).toContainEqual(
+      expect.objectContaining({ kind: "open", url: RENEWED.url }),
+    );
   });
 
   // ----- 指示か落下で張り直すとき -----
@@ -256,10 +255,12 @@ describe("decideConnection", () => {
 
     expect(acts).toEqual([
       { kind: "close-source" },
-      { kind: "notify", state: { kind: "reconnecting" } },
       { kind: "reconnect-later", attempt: 0, hintMs: 4_000 },
+      { kind: "notify", state: { kind: "reconnecting" } },
     ]);
-    expect(decideConnection(state, START).acts.at(-1)).toMatchObject({ kind: next });
+    expect(decideConnection(state, START).acts).toContainEqual(
+      expect.objectContaining({ kind: next }),
+    );
   });
 
   it("打ち切りの指示で止まり、その後に落ちても予約しない", () => {
@@ -275,13 +276,15 @@ describe("decideConnection", () => {
   });
 
   it.each([
-    { how: "開く前", events: [START, ISSUED, STARTED], next: "issue" },
+    { how: "開く前", events: [START, ISSUED], next: "issue" },
     { how: "開いた後", events: LIVE, next: "open" },
   ])("$howに落ちたら予約し、次は $next する", ({ events, next }) => {
     const { state, acts } = lastOf(true, [...events, { kind: "lost", generation: 1 }]);
 
-    expect(acts.map(({ kind }) => kind)).toEqual(["close-source", "notify", "reconnect-later"]);
-    expect(decideConnection(state, START).acts.at(-1)).toMatchObject({ kind: next });
+    expect(acts.map(({ kind }) => kind)).toEqual(["close-source", "reconnect-later", "notify"]);
+    expect(decideConnection(state, START).acts).toContainEqual(
+      expect.objectContaining({ kind: next }),
+    );
   });
 
   // ----- 再開と終わり -----
@@ -301,7 +304,9 @@ describe("decideConnection", () => {
       { kind: "rewind", cursor },
     ]);
     expect(state).toMatchObject({ isHalted: false, attempt: 0, isAnchored: true });
-    expect(decideConnection(state, START).acts.at(-1)).toEqual({ kind: "issue" });
+    expect(decideConnection(state, START).acts).toContainEqual(
+      expect.objectContaining({ kind: "issue" }),
+    );
   });
 
   it("再開すると、取り直しを待つのをやめる", () => {
@@ -311,11 +316,13 @@ describe("decideConnection", () => {
       { kind: "resumed", cursor: toStreamCursor(9) },
     ]);
 
-    expect(decideConnection(state, START).acts.at(-1)).toMatchObject({
-      kind: "open",
-      generation: 2,
-      isAnchored: true,
-    });
+    expect(decideConnection(state, START).acts).toContainEqual(
+      expect.objectContaining({
+        kind: "open",
+        generation: 2,
+        isAnchored: true,
+      }),
+    );
   });
 
   it.each<ConnectionEvent>([

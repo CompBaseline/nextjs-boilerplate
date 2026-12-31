@@ -51,8 +51,8 @@ type ConnectionState = {
   readonly isOpenedAnchored: boolean;
   /** 続けて張り直した回数。 */
   readonly attempt: number;
-  /** 発券か接続が進行中か。進行中は、2 本目を始めない。 */
-  readonly isStarting: boolean;
+  /** 発券を待っているか。待つ間は、2 本目を始めない。 */
+  readonly isIssuing: boolean;
   readonly isAwaitingResync: boolean;
   readonly isHalted: boolean;
   readonly isClosed: boolean;
@@ -64,8 +64,6 @@ export type ConnectionEvent =
   | { readonly kind: "issued"; readonly connection: StreamConnection }
   /** 発券が失敗した。`error` は、分類できなければ `undefined`。 */
   | { readonly kind: "refused"; readonly error: ErrorKind | undefined }
-  /** 接続を開き終えた。開けなかったときも起きる。 */
-  | { readonly kind: "started" }
   | { readonly kind: "opened"; readonly generation: number }
   /** 上へ流し終えた位置の event が届いた。 */
   | { readonly kind: "late"; readonly generation: number }
@@ -140,7 +138,7 @@ export function startConnection(isPositioned: boolean): ConnectionState {
     isOpened: false,
     isOpenedAnchored: false,
     attempt: 0,
-    isStarting: false,
+    isIssuing: false,
     isAwaitingResync: false,
     isHalted: false,
     isClosed: false,
@@ -194,7 +192,7 @@ function reconnectLater(state: ConnectionState, hintMs: number | undefined): Con
 
   return {
     state: { ...state, isDelayed: true, attempt: state.attempt + 1 },
-    acts: [RECONNECTING, { kind: "reconnect-later", attempt: state.attempt, hintMs }],
+    acts: [{ kind: "reconnect-later", attempt: state.attempt, hintMs }, RECONNECTING],
   };
 }
 
@@ -245,12 +243,11 @@ function connect(state: ConnectionState, connection: StreamConnection): Connecti
       generation,
       isOpened: false,
       isOpenedAnchored: state.isAnchored,
-      isStarting: true,
     },
     acts: [
       CLOSE_SOURCE,
-      CONNECTING,
       { kind: "open", url: connection.url, generation, isAnchored: state.isAnchored },
+      CONNECTING,
     ],
   };
 }
@@ -266,7 +263,7 @@ function start(
   state: ConnectionState,
   { isHidden, now }: Extract<ConnectionEvent, { kind: "start" }>,
 ): ConnectionDecision {
-  if (!mayConnect(state) || state.isStarting) return { state, acts: [] };
+  if (!mayConnect(state) || state.isIssuing) return { state, acts: [] };
   if (isHidden) {
     return { state: { ...state, isDelayed: true }, acts: [{ kind: "start-when-visible" }] };
   }
@@ -275,8 +272,8 @@ function start(
   }
 
   return {
-    state: { ...state, isStarting: true },
-    acts: [CONNECTING, { kind: "issue" }],
+    state: { ...state, isIssuing: true },
+    acts: [{ kind: "issue" }, CONNECTING],
   };
 }
 
@@ -307,6 +304,8 @@ function follow(state: ConnectionState, control: ControlEvent): ConnectionDecisi
  * 接続の失敗は理由を持ちません。開く前に落ちた接続は発券からやり直し、発券が返す分類で、
  * 打ち切るか張り直すかを決めます。
  *
+ * 知らせは、予約と接続の後に置きます。知らせた先がその場で再開しても、二重につなぎません。
+ *
  * @param state - 前の状態
  * @param event - 起きたこと
  * @returns 次の状態と、順にすること
@@ -324,18 +323,16 @@ export function decideConnection(
     case "start":
       return start(state, event);
     case "issued": {
-      const issued = { ...state, connection: event.connection, isStarting: false };
+      const issued = { ...state, connection: event.connection, isIssuing: false };
 
       return mayConnect(issued) ? connect(issued, event.connection) : { state: issued, acts: [] };
     }
     case "refused": {
-      const refused = { ...state, connection: null, isStarting: false };
+      const refused = { ...state, connection: null, isIssuing: false };
       const reason = event.error === undefined ? undefined : REFUSALS[event.error];
 
       return reason === undefined ? reconnectLater(refused, undefined) : halt(refused, reason);
     }
-    case "started":
-      return { state: { ...state, isStarting: false }, acts: [] };
     case "opened":
       return {
         state: { ...state, isOpened: true, isDelayed: false, attempt: 0 },

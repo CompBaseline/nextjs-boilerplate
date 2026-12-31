@@ -11,6 +11,7 @@ import { createEventHold, type EventHold } from "./event-hold";
 import {
   decideReading,
   type Held,
+  mergeRetakes,
   type ReadingAct,
   type ReadingEvent,
   startReading,
@@ -205,7 +206,9 @@ export function useStream<T>({
       }
     };
     const holding = createEventHold<Held<T>>(
-      (held) => handle({ kind: "ready", held }),
+      (ready) => {
+        for (const held of mergeRetakes(reading.current, ready)) handle({ kind: "ready", held });
+      },
       () => hearing.ask(),
       {
         max: HELD_EVENTS_MAX,

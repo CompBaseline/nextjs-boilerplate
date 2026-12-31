@@ -44,8 +44,8 @@ export type ReadingEvent<T> =
   | { readonly kind: "changed"; readonly state: StreamState }
   /** 本人と分かった。ためた物はまだ渡していない。 */
   | { readonly kind: "confirming" }
-  /** 本人と確かめた物を渡す。 */
-  | { readonly kind: "ready"; readonly held: readonly Held<T>[] }
+  /** 本人と確かめた物を 1 つ渡す。 */
+  | { readonly kind: "ready"; readonly held: Held<T> }
   /** 本人と分かった分を渡し終えた。 */
   | { readonly kind: "confirmed" }
   | { readonly kind: "resumed"; readonly cursor: StreamCursor };
@@ -92,13 +92,14 @@ function requested(state: ReadingState): ReadingState {
 }
 
 /**
- * 確かめた物を順に渡す。取り直しになる物がいくつあっても、最後の 1 つだけで求める。
+ * 重なった取り直しを、最後の 1 つにまとめる。
  *
- * @param before - いまの状態
- * @param held - 確かめた物
- * @returns 渡した後の状態と、すること
+ * @typeParam T - 画面へ渡す event の型
+ * @param state - いまの状態
+ * @param held - 確かめた物。届いた順
+ * @returns 取り直しになる物を 1 つまでにした並び
  */
-function release<T>(before: ReadingState, held: readonly Held<T>[]): ReadingDecision<T> {
+export function mergeRetakes<T>(state: ReadingState, held: readonly Held<T>[]): readonly Held<T>[] {
   /**
    * 正本を取り直すことになる物か。
    *
@@ -106,24 +107,31 @@ function release<T>(before: ReadingState, held: readonly Held<T>[]): ReadingDeci
    * @returns 取り直しの求めか、戻る位置の無い購読であふれた印なら true
    */
   const isRetake = (item: Held<T>) =>
-    item.kind === "resync" || (item.kind === "overflow" && before.cursor === null);
+    item.kind === "resync" || (item.kind === "overflow" && state.cursor === null);
   const last = held.findLastIndex(isRetake);
-  let state = before;
-  const acts: ReadingAct<T>[] = [];
 
-  for (const [index, item] of held.entries()) {
-    if (item.kind === "events") {
-      if (state.isPositioned) state = { ...state, cursor: item.cursor };
-      acts.push({ kind: "deliver", events: item.events });
-    } else if (item.kind === "overflow" && state.cursor !== null) {
-      acts.push({ kind: "rejoin", cursor: state.cursor });
-    } else if (index === last) {
-      state = requested(state);
-      acts.push({ kind: "retake" });
-    }
+  return held.filter((item, index) => index === last || !isRetake(item));
+}
+
+/**
+ * 確かめた物を 1 つ渡す。
+ *
+ * @param state - いまの状態
+ * @param item - 確かめた物
+ * @returns 渡した後の状態と、すること
+ */
+function release<T>(state: ReadingState, item: Held<T>): ReadingDecision<T> {
+  if (item.kind === "events") {
+    return {
+      state: state.isPositioned ? { ...state, cursor: item.cursor } : state,
+      acts: [{ kind: "deliver", events: item.events }],
+    };
+  }
+  if (item.kind === "overflow" && state.cursor !== null) {
+    return { state, acts: [{ kind: "rejoin", cursor: state.cursor }] };
   }
 
-  return { state, acts };
+  return { state: requested(state), acts: [{ kind: "retake" }] };
 }
 
 /**

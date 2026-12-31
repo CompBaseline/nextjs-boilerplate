@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { STREAM_STOP_REASON } from "./connection";
 import { toStreamCursor } from "./cursor";
-import { decideReading, type Held, type ReadingEvent, startReading } from "./reading";
+import { decideReading, type Held, mergeRetakes, type ReadingEvent, startReading } from "./reading";
 
 type Event = { readonly id: string };
 
@@ -17,7 +17,7 @@ const DETACHED: ReadingEvent<Event> = { kind: "detached" };
 const CONFIRMING: ReadingEvent<Event> = { kind: "confirming" };
 const CONFIRMED: ReadingEvent<Event> = { kind: "confirmed" };
 
-function ready(...held: readonly Held<Event>[]): ReadingEvent<Event> {
+function ready(held: Held<Event>): ReadingEvent<Event> {
   return { kind: "ready", held };
 }
 
@@ -46,50 +46,53 @@ describe("startReading", () => {
   });
 });
 
+describe("mergeRetakes", () => {
+  it("取り直しの求めがいくつあっても、最後の 1 つだけを残す", () => {
+    expect(mergeRetakes(POSITIONED, [RESYNC, FIRST, RESYNC, SECOND])).toEqual([
+      FIRST,
+      RESYNC,
+      SECOND,
+    ]);
+  });
+
+  it("位置を持つ購読では、あふれた印を取り直しに数えない", () => {
+    expect(mergeRetakes(POSITIONED, [RESYNC, FIRST, OVERFLOW])).toEqual([RESYNC, FIRST, OVERFLOW]);
+  });
+
+  it("位置を持たない購読では、あふれた印も取り直しに数える", () => {
+    expect(mergeRetakes(UNPOSITIONED, [RESYNC, FIRST, OVERFLOW])).toEqual([FIRST, OVERFLOW]);
+  });
+});
+
 describe("decideReading", () => {
   // ----- 確かめた物を渡すとき -----
-  it("届いた順に渡し、渡し終えた位置を覚える", () => {
-    const { state, acts } = lastOf(POSITIONED, [ready(FIRST, SECOND)]);
+  it("届いた物を渡し、その位置を覚える", () => {
+    const { state, acts } = lastOf(POSITIONED, [ready(FIRST)]);
 
-    expect(acts).toEqual([
-      { kind: "deliver", events: [{ id: "m4" }] },
-      { kind: "deliver", events: [{ id: "m5" }] },
-    ]);
-    expect(state.cursor).toBe("5");
+    expect(acts).toEqual([{ kind: "deliver", events: [{ id: "m4" }] }]);
+    expect(state.cursor).toBe("4");
   });
 
   it("位置を持たない購読は、渡しても位置を覚えない", () => {
     expect(lastOf(UNPOSITIONED, [ready(FIRST)]).state.cursor).toBeNull();
   });
 
-  it("取り直しの求めがいくつあっても、最後の 1 つで 1 度だけ求める", () => {
-    expect(lastOf(POSITIONED, [ready(RESYNC, FIRST, RESYNC)]).acts).toEqual([
-      { kind: "deliver", events: [{ id: "m4" }] },
-      { kind: "retake" },
-    ]);
-  });
-
   it("位置を持つ購読であふれたら、渡し終えた位置からつなぎ直す", () => {
-    expect(lastOf(POSITIONED, [ready(RESYNC, FIRST, OVERFLOW)]).acts).toEqual([
-      { kind: "retake" },
-      { kind: "deliver", events: [{ id: "m4" }] },
+    expect(lastOf(POSITIONED, [ready(FIRST), ready(OVERFLOW)]).acts).toEqual([
       { kind: "rejoin", cursor: "4" },
     ]);
   });
 
-  it("位置を持たない購読であふれたら、ほかの求めと合わせて 1 度だけ取り直す", () => {
-    expect(lastOf(UNPOSITIONED, [ready(RESYNC, FIRST, OVERFLOW)]).acts).toEqual([
-      { kind: "deliver", events: [{ id: "m4" }] },
-      { kind: "retake" },
-    ]);
+  it("位置を持たない購読であふれたら、正本を取り直す", () => {
+    expect(lastOf(UNPOSITIONED, [ready(OVERFLOW)]).acts).toEqual([{ kind: "retake" }]);
   });
 
   it("位置を渡された後は、位置を持たずに始めた購読も、あふれたらその位置からつなぎ直す", () => {
-    const nine = toStreamCursor(9);
+    const cursor = toStreamCursor(9);
 
-    expect(lastOf(UNPOSITIONED, [{ kind: "resumed", cursor: nine }, ready(OVERFLOW)]).acts).toEqual(
-      [{ kind: "rejoin", cursor: nine }],
-    );
+    expect(lastOf(UNPOSITIONED, [{ kind: "resumed", cursor }, ready(OVERFLOW)]).acts).toEqual([
+      { kind: "rejoin", cursor },
+    ]);
   });
 
   // ----- 求めた正本が届くまで -----
@@ -114,6 +117,17 @@ describe("decideReading", () => {
     { how: "描いた印の分からない購読", initial: startReading(null, false) },
   ])("$howは、1 度求めたら、求め直さない", ({ initial }) => {
     expect(lastOf(initial, [ready(RESYNC), CONFIRMING, CONFIRMED]).acts).toEqual([]);
+  });
+
+  it("途中から描いた印が分かるようになったら、その後の求めは、描かれるまで求め直す", () => {
+    expect(
+      lastOf(startReading(null, false), [
+        { kind: "rendered", isTraceable: true },
+        ready(RESYNC),
+        CONFIRMING,
+        CONFIRMED,
+      ]).acts,
+    ).toEqual([{ kind: "retake" }]);
   });
 
   it("描いても、まだ求めていない抜けは残す", () => {
