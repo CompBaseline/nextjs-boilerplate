@@ -196,7 +196,8 @@ export type WizardFormProps = {
  * `Stepper` を横に並べて合成する。
  *
  * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。Enter は form の最初の submit が
- * 受け取り、終えた段階も隠れたまま form に残る。この部品より前にも段階の中にも、別の submit を置かない。
+ * 受け取り、終えた段階も隠れたまま form に残る。同じ form に、`submit` へ渡した物のほかの submit を
+ * 置かない。
  *
  * @example
  * ```tsx
