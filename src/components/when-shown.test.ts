@@ -82,6 +82,17 @@ describe("whenShown", () => {
     expect(disconnect).toHaveBeenCalledOnce();
   });
 
+  it("知らせた後に、見えたという知らせが遅れて届いても、もう呼ばない", () => {
+    const { onShown } = start();
+    report({ isIntersecting: true, shown: 100 });
+    vi.runAllTimers();
+
+    report({ isIntersecting: true, shown: 100 });
+    vi.runAllTimers();
+
+    expect(onShown).toHaveBeenCalledOnce();
+  });
+
   it("隠れているあいだに見える位置へ来ても、前面に戻るまで待つ", () => {
     visibility = "hidden";
     const { onShown } = start();
@@ -134,10 +145,11 @@ describe("whenShown", () => {
     expect(onShown).not.toHaveBeenCalled();
   });
 
-  it("やめた後は、見えても前面に戻っても呼ばない", () => {
+  it("やめた後は、見えたという知らせが遅れて届いても、前面に戻っても呼ばない", () => {
     const { onShown, stop } = start();
     report({ isIntersecting: true, shown: 100 });
     stop();
+    report({ isIntersecting: true, shown: 100 });
     setVisibility("visible");
     vi.runAllTimers();
 

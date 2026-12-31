@@ -28,18 +28,12 @@ export function CompletionHeading({ children, completion }: CompletionHeadingPro
     if (!isShown || completion === null || heading.current === null) return;
     if (reported.current === completion) return;
 
-    let isWatching = true;
-    const stop = whenShown(heading.current, completion.path ?? window.location.pathname, () => {
-      if (!isWatching || !readIsShown()) return;
+    return whenShown(heading.current, completion.path ?? window.location.pathname, () => {
+      if (!readIsShown()) return;
 
       reported.current = completion;
       completion.onShown();
     });
-
-    return () => {
-      isWatching = false;
-      stop();
-    };
   }, [completion, isShown, readIsShown]);
 
   return <span ref={heading}>{children}</span>;
