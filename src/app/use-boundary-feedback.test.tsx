@@ -44,7 +44,12 @@ const FAILURE = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), 
   digest: "2741564515",
 });
 
-afterEach(() => {
+/** 待たせた再試行に応答する。途中で落ちたケースの再試行も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
   vi.unstubAllGlobals();
   isUnrecognizedActionError.mockReset();
 });
@@ -113,17 +118,25 @@ describe("useBoundaryFeedback", () => {
   });
 
   it.each(BOUNDARIES)(
-    "$name は、再試行で取り直し、描き直すだけで終わらせない",
+    "$name は、再試行で framework の retry だけを呼び、待つ間は再試行中と示して、もう一度押しても呼ばない",
     async ({ path }) => {
       const Boundary = await load(path);
+      const answer = Promise.withResolvers<void>();
       const reset = vi.fn();
-      const retry = vi.fn();
+      const retry = vi.fn(() => answer.promise);
+      settle = () => answer.resolve();
 
       render(<Boundary error={FAILURE} reset={reset} retry={retry} />);
       await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+      const waiting = await screen.findByRole("button", { name: "再試行中…" });
+      await userEvent.click(waiting);
 
       expect(retry).toHaveBeenCalledOnce();
       expect(reset).not.toHaveBeenCalled();
+
+      await act(async () => settle());
+
+      expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
     },
   );
 

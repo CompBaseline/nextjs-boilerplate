@@ -7,7 +7,7 @@ import { axe } from "vitest-axe";
 import ProductsError from "./error";
 
 describe("ProductsError", () => {
-  it("生のエラー本文を出さずに正規化済みの文言を出す", () => {
+  it("生のエラー本文を出さず、何に失敗したかと正規化済みの文言を出す", () => {
     render(
       <ProductsError
         error={Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
@@ -18,6 +18,7 @@ describe("ProductsError", () => {
     );
 
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("商品を取得できませんでした");
     expect(screen.getByText(/問題が発生しました/)).toBeInTheDocument();
   });
 
@@ -32,7 +33,7 @@ describe("ProductsError", () => {
     expect(screen.getByText(/2741564515/)).toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから描き直す", async () => {
+  it("再試行で、framework の retry を呼ぶ", async () => {
     const retry = vi.fn();
     render(<ProductsError error={new Error("失敗")} retry={retry} />);
 

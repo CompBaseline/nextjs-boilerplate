@@ -34,7 +34,7 @@ describe("AdminError", () => {
     expect(screen.getByText(/abc123/)).toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから描き直す", async () => {
+  it("再試行で、framework の retry を呼ぶ", async () => {
     const { retry } = renderError();
 
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));

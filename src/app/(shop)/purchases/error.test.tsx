@@ -41,7 +41,7 @@ describe("PurchaseHistoryError", () => {
     expect(screen.queryByText(/リクエスト ID/)).not.toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから描き直す", async () => {
+  it("再試行で、framework の retry を呼ぶ", async () => {
     const user = userEvent.setup();
     const retry = vi.fn();
 

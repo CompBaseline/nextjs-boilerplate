@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -77,6 +77,19 @@ describe("AdminShell", () => {
       "data-replace",
       "false",
     );
+  });
+
+  it("狭い画面のメニューにも渡された導線を並べ、履歴を置き換えて移る", async () => {
+    renderShell();
+
+    await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+
+    const link = within(await screen.findByRole("dialog", { name: "メニュー" })).getByRole("link", {
+      name: "レポート一覧",
+    });
+
+    expect(link).toHaveAttribute("href", "/admin/reports");
+    expect(link).toHaveAttribute("data-replace", "true");
   });
 
   it("管理の系統を外枠で名乗る", () => {

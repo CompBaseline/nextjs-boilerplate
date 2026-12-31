@@ -41,7 +41,7 @@ describe("GlobalError", () => {
     const reload = vi.fn();
 
     vi.stubGlobal("location", { reload });
-    render(<GlobalError error={new Error("失敗")} />);
+    render(<GlobalError error={Object.assign(new Error("失敗"), { digest: "9f2c" })} />);
 
     await userEvent.click(screen.getByRole("button", { name: "再試行する" }));
 

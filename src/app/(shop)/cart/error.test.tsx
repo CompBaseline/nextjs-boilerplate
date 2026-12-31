@@ -33,7 +33,7 @@ describe("CartError", () => {
     expect(screen.getByText(/2741564515/)).toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから描き直す", async () => {
+  it("再試行で、framework の retry を呼ぶ", async () => {
     const retry = vi.fn();
 
     render(<CartError error={new Error("失敗")} retry={retry} />);
