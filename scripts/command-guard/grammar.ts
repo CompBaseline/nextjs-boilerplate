@@ -162,11 +162,9 @@ const BUNDLED_SHELL: OptionRule = {
   attached: false,
 };
 
-/** 短い指定の値を、続けても次の語にも書けるシェル（`-opipefail`）。 */
-const ATTACHED_SHELL: OptionRule = {
-  valued: new Set(["o", "R", "--emulate"]),
-  attached: true,
-};
+const ZSH: OptionRule = { valued: new Set(["o", "--emulate"]), attached: true };
+
+const KSH: OptionRule = { valued: new Set(["o", "R"]), attached: true };
 
 const FISH: OptionRule = {
   valued: new Set([
@@ -187,14 +185,18 @@ const FISH_RUNS: ReadonlySet<string> = new Set(["-c", "-C", "--command", "--init
 
 const SSH: OptionRule = { valued: new Set("BDEFIJLOPQRSWbceilmopw"), attached: true };
 
-/** 引数をコマンド行として読むコマンドの名前と、後ろの語からその行を取り出す関数。 */
-const HANDS_OVER: ReadonlyMap<string, (words: readonly string[]) => readonly string[]> = new Map([
-  ...["sh", "bash", "dash", "ash", "hush", "csh", "tcsh"].map(
-    (name) => [name, (words: readonly string[]) => givenToShell(words, BUNDLED_SHELL)] as const,
-  ),
-  ...["zsh", "ksh", "mksh"].map(
-    (name) => [name, (words: readonly string[]) => givenToShell(words, ATTACHED_SHELL)] as const,
-  ),
+/** コマンドの名前の後ろの語から、渡したコマンド行を取り出す関数。 */
+type HandOver = (words: readonly string[]) => readonly string[];
+
+/** 引数をコマンド行として読むコマンドの名前と、その行の取り出し方。 */
+const HANDS_OVER: ReadonlyMap<string, HandOver> = new Map<string, HandOver>([
+  ...["sh", "bash", "dash", "ash", "hush", "csh", "tcsh"].map((name): [string, HandOver] => [
+    name,
+    (words) => givenToShell(words, BUNDLED_SHELL),
+  ]),
+  ["zsh", (words) => givenToShell(words, ZSH)],
+  ["mksh", (words) => givenToShell(words, ZSH)],
+  ["ksh", (words) => givenToShell(words, KSH)],
   ["fish", givenToFish],
   ["ssh", givenToSsh],
   ["eval", givenToEval],
@@ -540,7 +542,9 @@ function givenToEval(words: readonly string[]): readonly string[] {
  * @returns コマンド行の並び。空の行は含まない
  */
 function handedBy({ name, args }: Command): readonly string[] {
-  const words = [...(name === undefined ? [] : [name]), ...args].map(({ value }) => value);
+  const words = [...(name === undefined ? [] : [name]), ...args].map((word) =>
+    word.type === "Word" ? word.value : word.text,
+  );
 
   return words
     .flatMap(

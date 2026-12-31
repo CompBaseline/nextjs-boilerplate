@@ -1110,10 +1110,15 @@ describe("judge", () => {
     ["su -c 'rm -rf a' b", "rm -rf"],
     ["bash <<'E'\nrm -rf a\nE", "rm -rf"],
     [`bash -c 'git push "--force"'; rm -rf a`, "rm -rf"],
+    ["export A=1 B='c d'; rm -rf a", "rm -rf"],
     [`${"ssh a ".repeat(6)}rm -rf b`, UNDECIDABLE],
   ])("B: 渡した行を読まなくても止まる行は、読んでも同じ綴りで止まる（%#）", (line, source) => {
     expect(judge(line, LITERALS, withoutHanded)).toBe(source);
     expect(judge(line, LITERALS, readGrammar)).toBe(source);
+  });
+
+  it("B: 代入を引数に取るコマンドを通す", () => {
+    expect(judge("export A=1 B='c d'; declare -a e=(f g)", LITERALS, readGrammar)).toBeUndefined();
   });
 
   it("D: シェルが読む本体の中で渡した行も捕まえる", () => {
@@ -1142,6 +1147,21 @@ describe("judge", () => {
     expect(judge(line, LITERALS, readGrammar)).toBeUndefined();
     expect(judge(`bash -c '${line}'`, LITERALS, withoutHanded)).toBe(expected);
     expect(judge(`bash -c '${line}'`, LITERALS, readGrammar)).toBe(expected);
+  });
+
+  it("E: 取り出した行でも、文書を書くだけの本体を抜いてから判定する", () => {
+    const document = "cat <<'E' | head\nrm -rf a\nE";
+    const handing =
+      (keepsProse: boolean): GrammarReader =>
+      (line, ...rest) => {
+        const reading = readGrammar(line, ...rest);
+        if (line === "ls") return reading && { ...reading, handed: [document] };
+
+        return reading && keepsProse ? { ...reading, withoutProse: undefined } : reading;
+      };
+
+    expect(judge("ls", LITERALS, handing(false))).toBeUndefined();
+    expect(judge("ls", LITERALS, handing(true))).toBe("rm -rf");
   });
 
   it.each([

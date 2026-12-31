@@ -330,7 +330,12 @@ describe("readGrammar", () => {
     ["bash -oc pipefail a", ["a"]],
     ["bash +O extglob --rcfile b --norc -c a", ["a"]],
     ["zsh -opipefail -c a", ["a"]],
-    ["zsh --emulate sh -c a", ["a"]],
+    ["zsh --emulate sh -c a", ["a", "a"]],
+    ["zsh -Rc a", ["a"]],
+    ["mksh -opipefail -c a", ["a"]],
+    ["bash --init-file b -c a", ["a"]],
+    ["bash -c a; ssh b a", ["a", "a"]],
+    ["export A=b C='d e'; bash -c a", ["a"]],
     ["ksh -R b -c a", ["a"]],
     ["fish -c a -C'b c' --command=d --init-command e f", ["a", "b c", "d", "e"]],
     ["ssh -p 22 -vl b host 'a b' \"c\"", ["a b c"]],
@@ -349,8 +354,33 @@ describe("readGrammar", () => {
     expect(read(commandLine)?.handed).toEqual(expected);
   });
 
+  it.each(["sh", "bash", "dash", "ash", "hush", "csh", "tcsh", "zsh", "ksh", "mksh", "fish"])(
+    "C: %s の -c へ渡したコマンド行を返す",
+    (shell) => {
+      expect(read(`${shell} -c 'a b' c`)?.handed).toEqual(["a b"]);
+    },
+  );
+
+  it.each([
+    ["-d", "-o", "-p", "-f"],
+    ["--debug", "--debug-output", "--profile", "--profile-startup", "--features"],
+  ])("C: fish の指定の値を、コマンド行と読まない（%#）", (...options) => {
+    expect(options.map((option) => read(`fish ${option} b -c a`)?.handed)).toEqual(
+      options.map(() => ["a"]),
+    );
+  });
+
+  it("C: ssh の指定の値を、ホストと読まない", () => {
+    const flags = [..."BDEFIJLOPQRSWbceilmopw"];
+
+    expect(flags.map((flag) => read(`ssh -${flag} b host a`)?.handed)).toEqual(
+      flags.map(() => ["a"]),
+    );
+  });
+
   it.each([
     "A=1",
+    "export A=1 B='c d'",
     "bash",
     "bash -c",
     "bash -c ''",
