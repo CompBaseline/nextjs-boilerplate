@@ -186,6 +186,26 @@ export function useViewerRecheck(): () => void {
 }
 
 /**
+ * 誰がログインしているかを理由に断られたとき、画面に出ている区画のすべてに、中身を見えなくしてから、いまの人を確かめさせる関数を読む。
+ *
+ * @remarks
+ * 誰が見ても同じ画面に置き、区画に囲まれていない操作が使います。区画の中の操作は {@link useViewerRecheck} を使います。
+ * 呼ぶ側の中身は隠れません。断られた結果 1 つにつき 1 度だけ呼びます。
+ *
+ * @returns 確かめさせる関数
+ */
+export function useScreenRecheck(): () => void {
+  const id = useId();
+  const watcher = useContext(WatcherContext);
+
+  return useCallback(() => {
+    const hearing = watcher.hear(id, UNHEARD);
+    hearing.refuse();
+    hearing.stop();
+  }, [id, watcher]);
+}
+
+/**
  * 届いた送信の結果が、誰がログインしているかを理由に断られたものなら、囲んでいる区画に、いまの人を確かめさせる。
  *
  * @remarks

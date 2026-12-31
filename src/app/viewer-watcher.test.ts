@@ -514,6 +514,26 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("shown");
   });
 
+  it("どの区画にも囲まれていない所で断られても、出ている区画を見えなくして訊き、後から現れた区画は隠さない", async () => {
+    const { watcher, place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    const hearing = watcher.hear("outside", {
+      onAsked: vi.fn(),
+      onConfirmed: vi.fn(),
+      onDropped: vi.fn(),
+    });
+
+    hearing.refuse();
+    hearing.stop();
+    expect(view("r")).toBe("hidden");
+    await place("notice");
+    expect(view("notice")).toBe("shown");
+
+    for (const { answer } of sent.current.slice(1)) await answer("same");
+    expect(view("r")).toBe("shown");
+  });
+
   // ----- 区画が外れたとき -----
   it("画面から外れても残っている区画は覚え、無くなった区画は忘れる", async () => {
     const { watcher, place, views } = watch();

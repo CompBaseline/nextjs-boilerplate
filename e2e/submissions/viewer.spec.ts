@@ -130,8 +130,15 @@ for (const { noun, path, role, open, submit, write, keepsContent = false } of WR
 
     await replaceSession(role, other);
     await submit(page);
-    if (keepsContent) await expect(noticeOf(page, CHANGED)).toBeVisible();
-    else await expectContentRemoved(page);
+    if (keepsContent) {
+      await expect(noticeOf(page, CHANGED)).toBeVisible();
+      await expect(
+        page
+          .getByRole("main")
+          .getByRole("button", { name: /カートに追加/, disabled: false })
+          .first(),
+      ).toBeVisible();
+    } else await expectContentRemoved(page);
     expect(await writesOf(other)).toEqual([]);
     expect(await writesOf(subject)).toEqual([]);
 

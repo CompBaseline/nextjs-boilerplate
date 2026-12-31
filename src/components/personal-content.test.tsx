@@ -40,6 +40,7 @@ import {
   usePersonalVisibility,
   useRecheckOnRefusal,
   useRefusedResultRecheck,
+  useScreenRecheck,
   useViewerRecheck,
 } from "./personal-content";
 import { createRefusalRegion, REFUSED_FOR_VIEWER } from "./personal-content.fixture";
@@ -948,5 +949,26 @@ describe("useRecheckOnRefusal", () => {
     hook.rerender();
 
     expect(hook.result.current).toBe(current);
+  });
+});
+
+describe("useScreenRecheck", () => {
+  it("区画に囲まれていない所からでも、呼ぶたびに、断られたことを 1 度だけ伝える", () => {
+    const { screen: wrapper, countRefusals } = createRefusalRegion();
+    const { result, rerender } = renderHook(useScreenRecheck, { wrapper });
+    const { current: recheck } = result;
+    expect(countRefusals()).toBe(0);
+
+    recheck();
+    expect(countRefusals()).toBe(1);
+    rerender();
+    expect(countRefusals()).toBe(1);
+    expect(result.current).toBe(recheck);
+  });
+
+  it("見張りの無い画面では、呼んでも何も起きない", () => {
+    const { result } = renderHook(useScreenRecheck);
+
+    expect(() => result.current()).not.toThrow();
   });
 });

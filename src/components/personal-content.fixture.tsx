@@ -22,10 +22,11 @@ const always = () => true;
 /**
  * 中身が断られたことを数える区画を作る。
  *
- * @returns 中身を囲む区画と、断られたと伝えられた回数を読む関数
+ * @returns 中身を囲む区画と、見張りだけがあって区画の無い画面と、断られたと伝えられた回数を読む関数
  */
 export function createRefusalRegion(): {
   readonly wrapper: (props: { readonly children: ReactNode }) => ReactNode;
+  readonly screen: (props: { readonly children: ReactNode }) => ReactNode;
   readonly countRefusals: () => number;
 } {
   let count = 0;
@@ -51,6 +52,11 @@ export function createRefusalRegion(): {
         <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
           {children}
         </PersonalContent>
+      </PersonalWatch>
+    ),
+    screen: ({ children }) => (
+      <PersonalWatch views={NO_VIEWS} watcher={watcher}>
+        {children}
       </PersonalWatch>
     ),
     countRefusals: () => count,
