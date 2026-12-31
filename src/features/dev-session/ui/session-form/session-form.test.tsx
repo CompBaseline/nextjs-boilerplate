@@ -498,6 +498,7 @@ describe("DevSessionForm", () => {
     await user.click(screen.getByLabelText("API 接続モード"));
 
     expect(screen.getByLabelText("Access Token（任意）")).toBeVisible();
+    expect(screen.getByLabelText("IdP の接続先")).not.toBeVisible();
   });
 
   it.each([
