@@ -27,8 +27,9 @@ describe("useReplacedQuery", () => {
   });
 
   it("値が無い間は書かず、決まってから書く", () => {
+    const initialProps: { readonly value: string | null } = { value: null };
     const { rerender } = renderHook(({ value }) => useReplacedQuery("from", value), {
-      initialProps: { value: null as string | null } satisfies { value: string | null },
+      initialProps,
     });
     expect(window.location.search).toBe("?tab=all");
 

@@ -13,7 +13,7 @@ import { parseViewer, SCREEN_VIEWER_HEADER } from "@/model/viewer";
  * 認証は取得そのものが要求します。ここで比べるのは、画面を開いた人といまの人だけです。
  */
 export async function GET(request: Request): Promise<Response> {
-  const before = parsePosition(toRawQuery(new URL(request.url).searchParams).before);
+  const before = parsePosition(toRawQuery(new URL(request.url).searchParams)["before"]);
 
   if (before === undefined || before < 2) {
     return toErrorResponse(ErrorKind.INVALID_ARGUMENT);

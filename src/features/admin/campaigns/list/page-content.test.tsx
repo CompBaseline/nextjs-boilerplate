@@ -95,7 +95,9 @@ const LIST_FAILURE = "キャンペーンの一覧を表示できませんでし�
 
 function failFetching() {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   results.mockImplementation(() => {
     throw new Error("取得に失敗しました");
   });
@@ -237,7 +239,10 @@ describe("AdminCampaignListPageContent", () => {
   });
 
   it("停止の結果が出た後に一覧の取得が失敗しても、結果を残す", async () => {
-    const reject = () => Promise.resolve(failedActionState({ formError: "応答がありません" }));
+    const reject = () =>
+      Promise.resolve(
+        failedActionState<{ readonly code: string }>({ formError: "応答がありません" }),
+      );
     const { rerender } = render(contentOf({}, reject));
 
     await userEvent.click(await screen.findByRole("button", { name: "停止する" }));

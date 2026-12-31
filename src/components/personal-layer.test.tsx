@@ -74,6 +74,8 @@ import { PersonalContent } from "./personal-content";
 import {
   isUnfocused,
   keepOpenedReadable,
+  type PersonalFocus,
+  PersonalFocusContext,
   PersonalLayer,
   registerPersonalFocus,
   runWhenElementShown,
@@ -255,6 +257,22 @@ describe("isUnfocused", () => {
     { name: "欄", read: () => document.createElement("input"), expected: false },
   ])("$name なら $expected", ({ read, expected }) => {
     expect(isUnfocused(read())).toBe(expected);
+  });
+});
+
+describe("PersonalFocusContext", () => {
+  it("内側で配り直したら、その中では内側の口を使う", () => {
+    const outer: PersonalFocus = { runWhenShown: vi.fn(), readFocused: () => null };
+    const inner: PersonalFocus = { runWhenShown: vi.fn(), readFocused: () => null };
+    const { result } = renderHook(usePersonalFocus, {
+      wrapper: ({ children }) => (
+        <PersonalFocusContext value={outer}>
+          <PersonalFocusContext value={inner}>{children}</PersonalFocusContext>
+        </PersonalFocusContext>
+      ),
+    });
+
+    expect(result.current).toBe(inner);
   });
 });
 

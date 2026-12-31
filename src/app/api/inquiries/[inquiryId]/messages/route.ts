@@ -23,7 +23,7 @@ export async function GET(
   { params }: { readonly params: Promise<{ readonly inquiryId: string }> },
 ): Promise<Response> {
   const inquiryId = z.uuid().safeParse((await params).inquiryId);
-  const before = parsePosition(toRawQuery(new URL(request.url).searchParams).before);
+  const before = parsePosition(toRawQuery(new URL(request.url).searchParams)["before"]);
 
   if (!inquiryId.success || before === undefined || before < 2) {
     return toErrorResponse(ErrorKind.INVALID_ARGUMENT);

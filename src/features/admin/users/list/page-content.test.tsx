@@ -76,7 +76,9 @@ function renderContent(searchParams: RawSearchParams) {
 
 function failFetching() {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   fetching.failed = true;
 }
 
@@ -145,7 +147,10 @@ describe("AdminUserListPageContent", () => {
   });
 
   it("退会の結果が出た後に一覧の取得が失敗しても、結果を残す", async () => {
-    const reject = () => Promise.resolve(failedActionState({ formError: "応答がありません" }));
+    const reject = () =>
+      Promise.resolve(
+        failedActionState<{ readonly name: string }>({ formError: "応答がありません" }),
+      );
     const { rerender } = render(contentOf({}, reject));
 
     await userEvent.click(await screen.findByRole("button", { name: "退会させる" }));

@@ -153,10 +153,17 @@ describe("CartRemoveButton", () => {
   });
 
   it.each([
-    { name: "断られた", state: failedActionState({ formError: "削除できません。" }), removed: "" },
+    {
+      name: "断られた",
+      state: failedActionState<void>({ formError: "削除できません。" }),
+      removed: "",
+    },
     {
       name: "結果の分からない",
-      state: withOpenSubmission(failedActionState({ formError: "応答がありません。" }), PRODUCT_ID),
+      state: withOpenSubmission(
+        failedActionState<void>({ formError: "応答がありません。" }),
+        PRODUCT_ID,
+      ),
       removed: `イヤホン:2:${SCREEN_PERSON.reference}`,
     },
   ])("$name削除の後、器が覚えているのは「$removed」", async ({ state, removed }) => {
