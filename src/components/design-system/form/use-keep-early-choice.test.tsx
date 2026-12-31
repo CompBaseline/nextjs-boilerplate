@@ -33,7 +33,8 @@ type Probe = {
 /** つながった後にも変える、描き方。 */
 type View = {
   mode?: "hidden" | "visible";
-  disabled?: boolean;
+  /** checkbox を操作できなくする場所。 */
+  disabledBy?: "input" | "fieldset";
   /** 替えると、checkbox を作り直す。 */
   generation?: number;
 };
@@ -56,7 +57,7 @@ function Choice(props: ComponentProps<"input">) {
 
 function Screen({
   checked = [],
-  disabled = false,
+  disabledBy,
   generation = 0,
   mode = "visible",
   onChange,
@@ -79,21 +80,27 @@ function Screen({
 
   return (
     <Activity mode={mode}>
-      {["a", "b"].map((name) => (
+      <fieldset disabled={disabledBy === "fieldset"}>
+        {["a", "b"].map((name) => (
+          <Choice
+            aria-label={name}
+            checked={selected.includes(name)}
+            disabled={disabledBy === "input"}
+            key={`${name}-${generation}`}
+            onChange={() => change(name)}
+            onClick={() => onClick(name)}
+          />
+        ))}
         <Choice
-          aria-label={name}
-          checked={selected.includes(name)}
-          disabled={disabled}
-          key={`${name}-${generation}`}
-          onChange={() => change(name)}
-          onClick={() => onClick(name)}
+          aria-label="初期値なし"
+          disabled={disabledBy === "input"}
+          onChange={() => onChange("初期値なし")}
         />
-      ))}
-      <Choice aria-label="初期値なし" onChange={() => onChange("初期値なし")} />
-      <Choice aria-label="初期値あり" defaultChecked onChange={() => onChange("初期値あり")} />
-      <Choice aria-label="x" defaultChecked name="radio" type="radio" />
-      <Choice aria-label="y" name="radio" type="radio" />
-      <output>{selected.join(",")}</output>
+        <Choice aria-label="初期値あり" defaultChecked onChange={() => onChange("初期値あり")} />
+        <Choice aria-label="x" defaultChecked name="radio" type="radio" />
+        <Choice aria-label="y" name="radio" type="radio" />
+        <output>{selected.join(",")}</output>
+      </fieldset>
     </Activity>
   );
 }
@@ -223,6 +230,39 @@ describe("useKeepEarlyChoice", () => {
         expect(changes).toEqual(["a", "b"]);
         expect(clicks).toEqual(["a", "b"]);
       });
+
+      it("つながる前に選んだ欄を作り直しても、選択を変えず、onChange と onClick をもう一度は届けない", async () => {
+        const { changes, clicks, hydrate, inputOf } = await open({ isStrict });
+
+        inputOf("a").click();
+        const { click, show } = await hydrate();
+        const first = inputOf("a");
+        await show({ generation: 1 });
+
+        expect(inputOf("a")).not.toBe(first);
+        expect(inputOf("a").checked).toBe(true);
+        expect(changes).toEqual(["a"]);
+        expect(clicks).toEqual(["a"]);
+
+        await click("a");
+
+        expect(inputOf("a").checked).toBe(false);
+        expect(changes).toEqual(["a", "a"]);
+        expect(clicks).toEqual(["a", "a"]);
+      });
+
+      it("つながる前に選んだ欄を隠して戻しても、選択を変えず、onChange と onClick をもう一度は届けない", async () => {
+        const { changes, clicks, hydrate, inputOf } = await open({ isStrict });
+
+        inputOf("a").click();
+        const { show } = await hydrate();
+        await show({ mode: "hidden" });
+        await show({ mode: "visible" });
+
+        expect(inputOf("a").checked).toBe(true);
+        expect(changes).toEqual(["a"]);
+        expect(clicks).toEqual(["a"]);
+      });
     });
 
     it("つながる前に触らなければ、選択を変えず、onChange も届けない", async () => {
@@ -276,63 +316,37 @@ describe("useKeepEarlyChoice", () => {
       expect(inputOf("a").checked).toBe(true);
       expect(changes).toEqual(["a"]);
     });
-
-    it("つながる前に選んだ欄を作り直しても、選択を変えず、もう一度は届けない", async () => {
-      const { changes, hydrate, inputOf } = await open();
-
-      inputOf("a").click();
-      const { click, show } = await hydrate();
-      const first = inputOf("a");
-      await show({ generation: 1 });
-
-      expect(inputOf("a")).not.toBe(first);
-      expect(inputOf("a").checked).toBe(true);
-      expect(changes).toEqual(["a"]);
-
-      await click("a");
-
-      expect(inputOf("a").checked).toBe(false);
-      expect(changes).toEqual(["a", "a"]);
-    });
-
-    it("つながる前に選んだ欄を隠して戻しても、選択を変えず、もう一度は届けない", async () => {
-      const { changes, hydrate, inputOf } = await open();
-
-      inputOf("a").click();
-      const { show } = await hydrate();
-      await show({ mode: "hidden" });
-      await show({ mode: "visible" });
-
-      expect(inputOf("a").checked).toBe(true);
-      expect(changes).toEqual(["a"]);
-    });
   });
 
   describe.each([
-    { name: "click を送り直す React", modules: EXPERIMENTAL },
-    { name: "送り直しの無い React", modules: STABLE },
-  ])("$name の、操作できない欄", ({ modules }) => {
-    it("値が最初の値と違っても届けず、後で操作できるようになっても動かない", async () => {
-      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-      const { changes, clicks, hydrate, inputOf } = await openBeforeHydration(
-        modules,
-        {},
-        { disabled: true },
-      );
+    { name: "click を送り直す React", modules: EXPERIMENTAL, keptWithoutValue: false },
+    { name: "送り直しの無い React", modules: STABLE, keptWithoutValue: true },
+  ])("$name の、操作できない欄", ({ modules, keptWithoutValue }) => {
+    it.each<Required<Pick<View, "disabledBy">>>([
+      { disabledBy: "input" },
+      { disabledBy: "fieldset" },
+    ])(
+      "$disabledBy で無効なら、最初の値と違っても onChange を届けず、後で操作できるようになっても動かない",
+      async (before) => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        const { changes, hydrate, inputOf } = await openBeforeHydration(modules, {}, before);
 
-      inputOf("a").checked = true;
-      const { click, show } = await hydrate();
-      const settled = inputOf("a").checked;
-      await show({ disabled: false });
+        inputOf("a").checked = true;
+        inputOf("初期値なし").checked = true;
+        const { click, show } = await hydrate();
 
-      expect(inputOf("a").checked).toBe(settled);
-      expect(changes).toEqual([]);
+        expect(inputOf("初期値なし").checked).toBe(keptWithoutValue);
 
-      clicks.length = 0;
-      await click("b");
+        await show({});
 
-      expect(changes).toEqual(["b"]);
-      expect(clicks).toEqual(["b"]);
-    });
+        expect(inputOf("a").checked).toBe(false);
+        expect(inputOf("初期値なし").checked).toBe(keptWithoutValue);
+        expect(changes).toEqual([]);
+
+        await click("b");
+
+        expect(changes).toEqual(["b"]);
+      },
+    );
   });
 });
