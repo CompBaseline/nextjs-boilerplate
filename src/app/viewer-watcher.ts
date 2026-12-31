@@ -213,8 +213,10 @@ export class ViewerWatcher {
    * 出来事の途中では呼ばず、描き終えた後に呼びます。同じ描画で現れる写しが、元の見え方を引き継げるようにするためです。
    */
   #forgetRemoved(): void {
-    for (const { id, isOnScreen } of this.#state?.regions ?? []) {
-      if (isOnScreen || this.#elements.get(id)?.isConnected === true) continue;
+    for (const [id, element] of this.#elements) {
+      if (element.isConnected) continue;
+      const region = this.#state?.regions.find((placed) => placed.id === id);
+      if (region?.isOnScreen !== false) continue;
       this.#elements.delete(id);
       this.#dispatch({ kind: "removed", id, unsentIds: this.#unsent.map((ask) => ask.id) });
     }
