@@ -118,7 +118,7 @@ describe("useBoundaryFeedback", () => {
   });
 
   it.each(BOUNDARIES)(
-    "$name は、再試行で framework の retry だけを呼び、待つ間は再試行中と示して、もう一度押しても呼ばない",
+    "$name は、再試行で framework の retry だけを呼び、待つ間は押しても呼ばず、応答の後はまた押せる",
     async ({ path }) => {
       const Boundary = await load(path);
       const answer = Promise.withResolvers<void>();
@@ -129,6 +129,9 @@ describe("useBoundaryFeedback", () => {
       render(<Boundary error={FAILURE} reset={reset} retry={retry} />);
       await userEvent.click(screen.getByRole("button", { name: "再試行" }));
       const waiting = await screen.findByRole("button", { name: "再試行中…" });
+
+      expect(waiting).toHaveAttribute("aria-disabled", "true");
+
       await userEvent.click(waiting);
 
       expect(retry).toHaveBeenCalledOnce();
@@ -136,7 +139,9 @@ describe("useBoundaryFeedback", () => {
 
       await act(async () => settle());
 
-      expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
+      await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+
+      expect(retry).toHaveBeenCalledTimes(2);
     },
   );
 

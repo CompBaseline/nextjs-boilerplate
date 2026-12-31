@@ -37,11 +37,14 @@ describe("GlobalError", () => {
     listen.mockRestore();
   });
 
-  it("再試行の操作で、ページを読み込み直す", async () => {
+  it.each([
+    ["識別子のある失敗", Object.assign(new Error("失敗"), { digest: "9f2c" })],
+    ["識別子の無い失敗", new Error("失敗")],
+  ])("%sでは、再試行の操作でページを読み込み直す", async (_, error) => {
     const reload = vi.fn();
 
     vi.stubGlobal("location", { reload });
-    render(<GlobalError error={Object.assign(new Error("失敗"), { digest: "9f2c" })} />);
+    render(<GlobalError error={error} />);
 
     await userEvent.click(screen.getByRole("button", { name: "再試行する" }));
 

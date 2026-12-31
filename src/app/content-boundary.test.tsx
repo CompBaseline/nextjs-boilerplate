@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   AppRouterContext,
   type AppRouterInstance,
@@ -110,6 +111,40 @@ describe("ContentBoundary", () => {
 
     expect(await screen.findByText("一覧")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("再試行がまた失敗したら、作り直された再試行のボタンに focus を戻す", async () => {
+    const answer = Promise.withResolvers<void>();
+    failure = new Error("読めません");
+    refresh.mockImplementation(() => {
+      refetching = answer.promise;
+    });
+    render(tree());
+    const pressed = screen.getByRole("button", { name: "再試行" });
+
+    await userEvent.click(pressed);
+    await act(async () => answer.resolve());
+
+    const rebuilt = await screen.findByRole("button", { name: "再試行" });
+
+    expect(rebuilt).not.toBe(pressed);
+    expect(rebuilt).toHaveFocus();
+  });
+
+  it("再試行で中身が戻った後の失敗では、focus を動かさない", async () => {
+    failure = new Error("読めません");
+    refresh.mockImplementation(() => {
+      failure = undefined;
+    });
+    const { rerender } = render(tree());
+
+    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    expect(await screen.findByText("一覧")).toBeVisible();
+
+    failure = new Error("また読めません");
+    rerender(tree());
+
+    expect(await screen.findByRole("button", { name: "再試行" })).not.toHaveFocus();
   });
 
   it("別の画面へ送る指示は、失敗として受けずに外へ渡す", () => {
