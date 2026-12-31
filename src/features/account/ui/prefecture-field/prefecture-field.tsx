@@ -26,6 +26,7 @@ export function PrefectureField({
     <FormField controlId={controlId} label="都道府県" message={message} required={required}>
       {(control) => (
         <SelectNative {...control} autoComplete="address-level1" {...registration}>
+          <SelectNativeOption value="">選択してください</SelectNativeOption>
           {prefectures.map((option) => (
             <SelectNativeOption key={option.id} value={option.name}>
               {option.name}

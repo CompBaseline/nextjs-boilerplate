@@ -127,11 +127,11 @@ describe("ProfileForm", () => {
     }
   });
 
-  it("受け取った都道府県を選択肢にする", () => {
+  it("受け取った都道府県のすべてと、未選択を表す項目を選択肢にする", () => {
     renderForm();
 
     expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
+      PREFECTURES.length + 1,
     );
   });
 

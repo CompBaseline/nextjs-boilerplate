@@ -80,7 +80,7 @@ describe("OnboardingPageContent", () => {
     await goToAddress(userEvent.setup());
 
     expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
+      PREFECTURES.length + 1,
     );
   });
 

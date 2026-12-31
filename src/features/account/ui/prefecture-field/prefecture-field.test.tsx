@@ -45,22 +45,29 @@ describe("PrefectureField", () => {
     expect(screen.getByLabelText("都道府県")).toBeVisible();
   });
 
-  it("受け取ったマスタをそのまま選択肢にする", () => {
+  it("未選択を表す項目の後に、受け取ったマスタをそのまま並べる", () => {
     renderField();
 
     expect(
       within(screen.getByLabelText("都道府県"))
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(PREFECTURES.map(({ name }) => name));
+    ).toEqual(["選択してください", ...PREFECTURES.map(({ name }) => name)]);
   });
 
   it("選んだ値を都道府県名にする", () => {
     renderField();
 
-    const [first] = within(screen.getByLabelText("都道府県")).getAllByRole("option");
+    const [, first] = within(screen.getByLabelText("都道府県")).getAllByRole("option");
 
     expect(first).toHaveValue(PREFECTURES[0]?.name);
+  });
+
+  it("まだ選んでいなければ、値の空の項目を選んだ状態で見せる", () => {
+    renderField();
+
+    expect(screen.getByLabelText("都道府県")).toHaveDisplayValue("選択してください");
+    expect(screen.getByLabelText("都道府県")).toHaveValue("");
   });
 
   it("検索つきの client island にせず、native の選択にする", () => {
@@ -106,11 +113,11 @@ describe("PrefectureField", () => {
     expect(onChange).toHaveBeenCalled();
   });
 
-  it("マスタが空でも入力欄そのものは出す", () => {
+  it("マスタが空でも、未選択を表す項目だけを持つ入力欄を出す", () => {
     renderField({ prefectures: [] });
 
     expect(screen.getByLabelText("都道府県")).toBeVisible();
-    expect(within(screen.getByLabelText("都道府県")).queryAllByRole("option")).toHaveLength(0);
+    expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(1);
   });
 
   it("a11y 自動検査に違反しない", async () => {

@@ -34,11 +34,11 @@ describe("ProfileEditView", () => {
     expect(screen.getByLabelText("建物名・部屋番号")).toHaveValue(PROFILE.building);
   });
 
-  it("受け取った都道府県と同じ数の選択肢を表示する", () => {
+  it("受け取った都道府県のすべてと、未選択を表す項目を選択肢に並べる", () => {
     renderView();
 
     expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
+      PREFECTURES.length + 1,
     );
   });
 
