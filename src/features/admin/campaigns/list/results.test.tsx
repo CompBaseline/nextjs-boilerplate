@@ -249,6 +249,21 @@ describe("AdminCampaignResults", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("停止の応答と一緒に、いまのページが最後のページを越えても、その失敗を移った先で出す", async () => {
+    const { fail, suspendAction } = pendingSuspension();
+    const { rerender } = render(await renderResults({ page: 3 }, suspendAction));
+
+    await suspendActive();
+    getCampaignPage.mockResolvedValue(page([ACTIVE], 25));
+    const past = await renderResults({ page: 3 }, suspendAction);
+    await fail();
+    rerender(past);
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${ADMIN_CAMPAIGN_LIST_PATH}?page=2`);
+    rerender(await renderResults({ page: 2 }, suspendAction));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
+  });
+
   // ----- 取得が失敗したとき -----
   it("取得が失敗すれば、その失敗を境界へ渡す", async () => {
     getCampaignPage.mockRejectedValue(new Error("取得に失敗しました"));

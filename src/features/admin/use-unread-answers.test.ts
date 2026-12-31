@@ -32,7 +32,9 @@ const SECOND: Answers = [answer(2), answer(1)];
 /** 一覧が表示された場所で、描き始める。 */
 function renderListed(answers: Answers) {
   const rendered = renderUnread(answers);
-  act(() => rendered.result.current[1]());
+  act(() => {
+    rendered.result.current[1]();
+  });
 
   return rendered;
 }
@@ -83,7 +85,9 @@ describe("useUnreadAnswers", () => {
 
     rerender({ answers: [answer(0)], place: "2" });
     rerender({ answers: FIRST, place: "2" });
-    act(() => result.current[1]());
+    act(() => {
+      result.current[1]();
+    });
     expect(result.current[0]).toEqual(FIRST);
 
     rerender({ answers: FIRST, place: "1" });
@@ -108,8 +112,23 @@ describe("useUnreadAnswers", () => {
 
     rerender({ answers: [answer(0)], place: "99" });
     rerender({ answers: FIRST, place: "99" });
-    act(() => reportFirstPlace());
+    act(() => {
+      reportFirstPlace();
+    });
     rerender({ answers: FIRST, place: "3" });
+
+    expect(result.current[0]).toEqual(FIRST);
+  });
+  it("同じ場所のまま一覧が外れてから移ったら、そこで届いていた結果を下げない", () => {
+    const { rerender, result } = renderUnread([answer(0)]);
+    let unlist = () => {};
+    act(() => {
+      unlist = result.current[1]();
+    });
+
+    rerender({ answers: FIRST, place: "1" });
+    act(() => unlist());
+    rerender({ answers: FIRST, place: "2" });
 
     expect(result.current[0]).toEqual(FIRST);
   });
