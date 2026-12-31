@@ -11,7 +11,7 @@ export type InquiryReading = {
   readonly announcedFrom: number;
   /**
    * 開き直したときに、読み足した分もまた読めるように残す位置。まだ読み足していなければ null。
-   * 読み足すと、いま持っている分の先頭になる。取り直しでは、より古い分が届いたときだけ動く。
+   * 読み足すと、いま持っている分の先頭になる。取り直しでは、その先頭のほうが古いときだけ動く。
    */
   readonly readFrom: number | null;
 };
