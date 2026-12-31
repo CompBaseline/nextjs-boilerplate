@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalViews, ViewerAnswer, ViewerQuestion, ViewerReply } from "@/model/viewer";
 
 import { TURN_LIMIT_MS, TURN_RETRY_MS } from "./viewer-turns";
-import { ViewerWatcher } from "./viewer-watcher";
+import { COOKIE_REREAD_MS, ViewerWatcher } from "./viewer-watcher";
 
 type Sent = {
   readonly question: ViewerQuestion;
@@ -209,6 +209,54 @@ describe("ViewerWatcher", () => {
     await sent.current[1]?.answer("same");
 
     expect(view("r")).toBe("shown");
+  });
+
+  it("cookie の変化を知らせないブラウザーでは、一定の間隔で組を読み直し、替わっていれば見えなくする", async () => {
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+    expect(sent.current).toHaveLength(1);
+    expect(view("r")).toBe("shown");
+
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS - 1);
+    expect(view("r")).toBe("shown");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(view("r")).toBe("hidden");
+    expect(sent.current).toHaveLength(2);
+  });
+
+  it("cookie の変化を知らせるブラウザーでは、時間が過ぎても読み直さない", async () => {
+    vi.stubGlobal("cookieStore", new EventTarget());
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+
+    expect(view("r")).toBe("shown");
+  });
+
+  it("組の読み直しは、画面が裏にある間は止め、前に出たら続ける", async () => {
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    turnPage("hidden");
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+    expect(view("r")).toBe("shown");
+
+    turnPage("visible");
+    await settle();
+    await sent.current[1]?.answer("same");
+    expect(view("r")).toBe("shown");
+    cookies.pair = "z";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+
+    expect(view("r")).toBe("hidden");
   });
 
   it("確かめている間に組がもう一度替わったら、前の答えが後から届いても戻さず、新しい答えに従う", async () => {
@@ -752,6 +800,7 @@ describe("ViewerWatcher", () => {
     expect(sent.current[0]?.signal.aborted).toBe(true);
 
     window.dispatchEvent(new Event("focus"));
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(TURN_LIMIT_MS - 1);
     expect(sent.current).toHaveLength(1);
     expect(view("r")).toBe("hidden");
