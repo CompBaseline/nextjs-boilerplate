@@ -40,16 +40,16 @@ export type WizardSteps = readonly [WizardStep, ...WizardStep[]];
 /** 到達済みの段階へ移る操作。 */
 function WizardStepLink({
   disabled,
-  index,
+  id,
   onSelect,
   title,
 }: {
   disabled: boolean;
-  index: number;
-  onSelect: (index: number) => void;
+  id: string;
+  onSelect: (id: string) => void;
   title: string;
 }) {
-  const select = useCallback(() => onSelect(index), [index, onSelect]);
+  const select = useCallback(() => onSelect(id), [id, onSelect]);
 
   return (
     <button
@@ -63,8 +63,71 @@ function WizardStepLink({
   );
 }
 
-/** 先頭の段に居て、まだ先へは到達していない進捗。段の並びが変わったときも、ここへ戻る。 */
-const START = { currentIndex: 0, furthestIndex: 0 };
+/** 段階の行き来の状態。位置ではなく `id` で持つので、段階が足されても別の段階を指さない。 */
+type WizardProgress = {
+  /** いま居る段階。 */
+  readonly currentId: string;
+  /** 「次へ」で終えた段階。 */
+  readonly passedIds: ReadonlySet<string>;
+};
+
+/**
+ * 開いたときの行き来の状態を作る。
+ *
+ * @param steps - 段階の並び
+ * @param startIndex - 開いたときに居る段階の位置
+ * @returns その段階に居て、手前をすべて終えた状態。位置が並びの外なら、先頭に居る状態
+ */
+function openProgress(steps: WizardSteps, startIndex: number): WizardProgress {
+  const opened = steps[startIndex];
+
+  return opened === undefined
+    ? { currentId: steps[0].id, passedIds: new Set() }
+    : {
+        currentId: opened.id,
+        passedIds: new Set(steps.slice(0, startIndex).map((step) => step.id)),
+      };
+}
+
+/**
+ * 先頭から続けて終えた段階を数える。
+ *
+ * @param steps - 段階の並び
+ * @param passedIds - 終えた段階
+ * @returns 続けて終えた段階の数。まだ終えていない最初の段階の位置でもある
+ */
+function countPassed(steps: WizardSteps, passedIds: ReadonlySet<string>): number {
+  const index = steps.findIndex((step) => !passedIds.has(step.id));
+
+  return index === -1 ? steps.length : index;
+}
+
+/**
+ * 行き来の状態を、いまの段階の並びに合わせる。
+ *
+ * @remarks
+ * いま居る段階より前に終えていない段階があれば、その段階へ戻す。居た段階が無くなっていれば、先頭から
+ * 始め直す。並びから外れた段階は終えた記録からも落とす。中身が一度捨てられており、同じ `id` で
+ * 戻って来ても、入力した値は残っていない。
+ *
+ * @param progress - いまの行き来の状態
+ * @param steps - いまの段階の並び
+ * @returns いま居る段階と、並びに合う状態。状態は、合っていれば受け取ったものをそのまま返す
+ */
+function fitProgress(
+  progress: WizardProgress,
+  steps: WizardSteps,
+): { readonly current: WizardStep; readonly progress: WizardProgress } {
+  const index = steps.findIndex((step) => step.id === progress.currentId);
+  const kept =
+    index === -1 ? [] : steps.map((step) => step.id).filter((id) => progress.passedIds.has(id));
+  const passedIds = new Set(kept);
+  const current = steps[Math.min(index, countPassed(steps, passedIds))] ?? steps[0];
+
+  const isFit = current.id === progress.currentId && passedIds.size === progress.passedIds.size;
+
+  return { current, progress: isFit ? progress : { currentId: current.id, passedIds } };
+}
 
 /** {@link WizardForm} の props。 */
 export type WizardFormProps = {
@@ -126,6 +189,8 @@ export type WizardFormProps = {
  * 段階が変わったら、その段階の領域へ focus を移す（最初の表示では移さない）。進捗の表示は
  * `Stepper` を横に並べて合成する。
  *
+ * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。
+ *
  * @example
  * ```tsx
  * <WizardForm
@@ -150,48 +215,41 @@ export function WizardForm({
   startIndex = 0,
   className,
 }: WizardFormProps) {
-  // 現在地と最も先まで進んだ位置を 1 つの状態で持つ。別々に持って片方の更新関数の中でもう片方を
-  // 更新すると、更新関数が再実行されたときに副作用も繰り返され、進んでいない段まで到達済みに
-  // なる。更新関数は状態から次の状態を返すだけにする。
-  const [progress, setProgress] = useState({
-    currentIndex: startIndex,
-    furthestIndex: startIndex,
-  });
-  // 段が減って現在地が並びの外へ出たら、先頭から始め直す。到達済みも捨てる —— 到達は位置で
-  // 数えており、並びが変わった後の位置については、その段を通ったと言えない。
-  //
-  // state を戻すのは描画中に行う。effect にすると戻す前の描画が 1 度挟まる。React はこの描画の
-  // 結果を捨てて描き直すが、この描画自身も戻した値で組む —— 戻す前の位置には段が無い。
-  const located = steps[progress.currentIndex];
-  const restarted = located === undefined;
-  if (restarted) {
-    setProgress(START);
+  const [recorded, setRecorded] = useState(() => openProgress(steps, startIndex));
+  const { current, progress } = fitProgress(recorded, steps);
+
+  if (progress !== recorded) {
+    setRecorded(progress);
   }
-  const { currentIndex, furthestIndex } = restarted ? START : progress;
-  const current = located ?? steps[0];
+
+  const currentIndex = steps.indexOf(current);
+  const passedCount = countPassed(steps, progress.passedIds);
+  const previousId = steps[currentIndex - 1]?.id ?? current.id;
+  const nextId = steps[currentIndex + 1]?.id ?? current.id;
   const panelId = useId();
-  const movedRef = useRef(false);
   const currentPanelId = `${panelId}-${current.id}`;
+  const shownPanelIdRef = useRef(currentPanelId);
 
   useEffect(() => {
-    if (!movedRef.current) return;
+    if (shownPanelIdRef.current === currentPanelId) return;
 
+    shownPanelIdRef.current = currentPanelId;
     document.getElementById(currentPanelId)?.focus();
   }, [currentPanelId]);
 
-  const goPrevious = useCallback(() => {
-    movedRef.current = true;
-    setProgress((moved) => ({ ...moved, currentIndex: Math.max(0, moved.currentIndex - 1) }));
-  }, []);
+  const goPrevious = useCallback(
+    () => setRecorded((moved) => ({ ...moved, currentId: previousId })),
+    [previousId],
+  );
 
-  const goNext = useCallback(() => {
-    movedRef.current = true;
-    setProgress((moved) => {
-      const next = Math.min(steps.length - 1, moved.currentIndex + 1);
-
-      return { currentIndex: next, furthestIndex: Math.max(moved.furthestIndex, next) };
-    });
-  }, [steps.length]);
+  const goNext = useCallback(
+    () =>
+      setRecorded((moved) => ({
+        currentId: nextId,
+        passedIds: new Set(moved.passedIds).add(current.id),
+      })),
+    [current.id, nextId],
+  );
 
   /**
    * その段へ移れるか。
@@ -200,44 +258,46 @@ export function WizardForm({
    * 飛べると、呼び出し元が `blocked` で持つ判定を迂回できてしまう。前へ戻る側は
    * 終えられていなくても移れる —— 戻ることは、その段を済ませたと主張しないため。
    *
-   * **`index <= furthestIndex` を緩めると、使う人が見ていない段を飛ばして送信できる。**
+   * **`index <= passedCount` を緩めると、使う人が見ていない段を飛ばして送信できる。**
    * 段の中身を組み立てるかは `StepPanel` が「一度でも現在地だったか」で決めている。`startIndex` で
    * 途中から開くときだけは、前の段を見せずに終えたものとして扱う。
    */
   const canGoTo = useCallback(
     (index: number) =>
       !locked &&
-      index <= furthestIndex &&
+      index <= passedCount &&
       index !== currentIndex &&
       !(current.blocked === true && index > currentIndex),
-    [current.blocked, currentIndex, furthestIndex, locked],
+    [current.blocked, currentIndex, locked, passedCount],
   );
 
   // 規則は `canGoTo` が 1 か所で持ち、進捗はそれを消費して押せるかを決める。ここで再検査しない
   // のは、押せない段は disabled か操作自体が無く、この関数へ届かないため。
-  const goTo = useCallback((index: number) => {
-    movedRef.current = true;
-    setProgress((moved) => ({ ...moved, currentIndex: index }));
-  }, []);
+  const goTo = useCallback(
+    (id: string) => setRecorded((moved) => ({ ...moved, currentId: id })),
+    [],
+  );
 
   const isLast = currentIndex === steps.length - 1;
 
   return (
     <div className={cn("flex flex-col gap-6", className)} data-slot="wizard-form">
+      {/* form の既定のボタンになる。押せない間、ブラウザは Enter で form を送信しない。 */}
+      {isLast ? null : <button disabled hidden type="submit" />}
       <Stepper label={`${label}の進捗`} orientation={STEPPER_ORIENTATION.HORIZONTAL}>
         {steps.map((step, index) => (
           <StepperItem
             key={step.id}
             marker={index + 1}
-            passed={index < furthestIndex}
-            state={stepState(index, currentIndex, furthestIndex)}
+            passed={index < passedCount}
+            state={stepState(index, currentIndex, passedCount)}
           >
             <ListItemContent>
               <ListItemTitle>
-                {index <= furthestIndex && index !== currentIndex ? (
+                {index <= passedCount && index !== currentIndex ? (
                   <WizardStepLink
                     disabled={!canGoTo(index)}
-                    index={index}
+                    id={step.id}
                     onSelect={goTo}
                     title={step.title}
                   />
@@ -297,17 +357,17 @@ export function WizardForm({
  * 進捗に出す段階の状態。
  *
  * @remarks
- * 通過したことは **`currentIndex` ではなく `furthestIndex` で見る**。現在地だけで決めると、前へ
+ * 通過したことは **`currentIndex` ではなく `passedCount` で見る**。現在地だけで決めると、前へ
  * 戻った時点で通過済みの印が消え、済ませた入力までやり直しに見える。
  *
  * @param index - 状態を求める段階の位置。
  * @param currentIndex - いま居る段階の位置。
- * @param furthestIndex - 最も先まで進んだ段階の位置。
+ * @param passedCount - 先頭から続けて終えた段階の数。
  * @returns 進捗に出すその段階の状態。
  */
-function stepState(index: number, currentIndex: number, furthestIndex: number) {
+function stepState(index: number, currentIndex: number, passedCount: number) {
   if (index === currentIndex) return STEPPER_STATE.CURRENT;
-  if (index < furthestIndex) return STEPPER_STATE.COMPLETE;
+  if (index < passedCount) return STEPPER_STATE.COMPLETE;
 
   return STEPPER_STATE.UPCOMING;
 }
