@@ -374,7 +374,8 @@ export class ViewerWatcher {
     clearTimeout(this.#timer);
     const at = nextTurnAt(state);
     if (at === null || !this.#isListening) return;
-    this.#timer = setTimeout(() => this.#dispatch({ kind: "checked" }), at - state.now);
+    // 渡すのはこの場で書いた関数だけで、外から受け取った文字列は渡らない。
+    this.#timer = setTimeout(() => this.#dispatch({ kind: "checked" }), at - state.now); // DevSkim: ignore DS172411
   }
 
   /**
