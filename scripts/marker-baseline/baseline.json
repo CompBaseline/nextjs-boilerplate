@@ -117,7 +117,7 @@
   "scripts/e2e/comment.ts": 1,
   "scripts/gen/plan.test.ts": 2,
   "scripts/label-gate.gate.test.ts": 7,
-  "scripts/lib/untested-modules.ts": 30,
+  "scripts/lib/untested-modules.ts": 29,
   "scripts/lib/viewer-entries.ts": 8,
   "scripts/lighthouse/plan.test.ts": 2,
   "scripts/lint-md/steps.ts": 2,

@@ -15,7 +15,7 @@ const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
 
 vi.mock("./add-to-cart", () => ({ addToCartAction }));
 
-import { failedAddition } from "./add-to-cart.fixture";
+import { failedAddition } from "../../cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures, useAddToCartFailures } from "./add-to-cart-failures";
 import type { AddToCartState } from "./form-state";

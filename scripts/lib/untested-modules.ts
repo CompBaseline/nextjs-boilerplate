@@ -156,7 +156,6 @@ const TEST_FIXTURE_MODULES = [
   "src/components/held-ports.fixture.tsx",
   "src/features/account/account.fixture.ts", // sample:line
   "src/features/cart/cart.fixture.ts", // sample:line
-  "src/features/cart/facade/add-to-cart/add-to-cart.fixture.ts", // sample:line
   "src/features/checkout/checkout.fixture.ts", // sample:line
   "src/features/checkout/order-stage.fixture.tsx", // sample:line
   "src/features/admin/analytics/analytics.fixture.ts", // sample:line

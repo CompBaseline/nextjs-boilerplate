@@ -2,9 +2,8 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { mocked, userEvent, within } from "storybook/test";
 
 import { withOpenSubmission } from "@/model/open-submission.fixture";
-import { EARPHONE_LINE } from "../../cart.fixture";
+import { EARPHONE_LINE, failedAddition } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
-import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { ADD_TO_CART_OPEN_MESSAGE } from "./form-state";
 
