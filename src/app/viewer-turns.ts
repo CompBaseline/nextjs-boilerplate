@@ -63,7 +63,7 @@ export type TurnState = {
   /** これを過ぎたら、訊き直さない。 */
   readonly retryUntil: number;
   readonly lastAskId: number;
-  /** 最後に要求が断られたときの `lastAskId`。見えない区画は、これより後に送った照会の答えだけで戻す。 */
+  /** 最後に要求が断られたときの `lastAskId`。本人だという答えは、これより後に送った照会の分だけに従う。 */
   readonly refusedAskId: number;
 };
 
@@ -237,16 +237,11 @@ function forgetRefusals(state: TurnState): TurnState {
  * 隠すことと見せることを繰り返すので、見えなくするのは区画ごとに 1 度だけにします。
  *
  * @param state - いまの状態
- * @returns まだ断られて見えなくしたことの無い区画を見えなくし、待っている照会をやめた状態。そういう区画が無ければ、照会は待ち続ける。どちらでも、見せる前の区画は見えないままにする
+ * @returns まだ断られて見えなくしたことの無い区画と、見せる前の区画を見えなくした状態。待っている照会は、別の人だという答えに従うため、やめない
  */
 function refuse(state: TurnState): TurnState {
-  const isFirst = state.regions.some(
-    ({ hasHiddenOnRefusal, view }) => !hasHiddenOnRefusal && view.kind !== "discarded",
-  );
-
   return {
     ...state,
-    ...(isFirst && { waiting: [], retries: [] }),
     refusedAskId: state.lastAskId,
     regions: state.regions.map((region) =>
       region.hasHiddenOnRefusal && region.view.kind === "shown"
@@ -310,6 +305,8 @@ type TakenAnswer = {
   readonly answer: ViewerAnswer;
   /** 答えを使える間の終わり。 */
   readonly until: number;
+  /** 本人だと確かめ終えたか。最後に断られる前に送った照会なら、同じ人でも false。 */
+  readonly isConfirmed: boolean;
 };
 
 /**
@@ -325,8 +322,9 @@ function takeAnswer(state: TurnState, event: TurnEvent): TakenAnswer | null {
   if (ask === undefined) return null;
   const until = ask.sentAt + Math.min(event.validForMs ?? TURN_LIMIT_MS, TURN_LIMIT_MS);
   const isLate = state.now >= until;
+  const answer = event.answer === "same" && isLate ? "failed" : event.answer;
 
-  return { ask, answer: event.answer === "same" && isLate ? "failed" : event.answer, until };
+  return { ask, answer, until, isConfirmed: answer === "same" && ask.id > state.refusedAskId };
 }
 
 /**
@@ -336,7 +334,7 @@ function takeAnswer(state: TurnState, event: TurnEvent): TakenAnswer | null {
  * @param taken - 答えの届いた照会と、従う答え
  * @returns 従った後の状態
  */
-function follow(state: TurnState, { ask, answer, until }: TakenAnswer): TurnState {
+function follow(state: TurnState, { ask, answer, until, isConfirmed }: TakenAnswer): TurnState {
   const { id: askId, question } = ask;
   /**
    * 答えの届いた問いと同じ問いを持つかを見る。
@@ -367,7 +365,7 @@ function follow(state: TurnState, { ask, answer, until }: TakenAnswer): TurnStat
   return changeViews(settled, (region) => {
     if (askId <= region.heedsAfter) return region.view;
     if (answer === "same") {
-      return askId > state.refusedAskId && isSame(region) && "remainingMs" in region.view
+      return isConfirmed && isSame(region) && "remainingMs" in region.view
         ? { kind: "ready", until, remainingMs: region.view.remainingMs }
         : region.view;
     }
@@ -549,7 +547,7 @@ export function decideTurn(
   const isTurned = passed.pair !== pair;
   const current = isTurned ? { ...forgetRefusals(hideAll(passed)), pair } : passed;
   const taken = takeAnswer(current, event);
-  const confirmedId = taken?.answer === "same" ? taken.ask.id : null;
+  const confirmedId = taken?.isConfirmed === true ? taken.ask.id : null;
   const applied = dropUseless(apply(current, event, taken));
   if (isQuiet(applied)) return { state: applied, asks: [], confirmedId };
 

@@ -569,7 +569,7 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("discarded");
   });
 
-  it("断られたことを伝える口は、その場で見えなくして訊き、待っていた照会は確かめられなかったと知らせる", async () => {
+  it("断られたことを伝える口は、その場で見えなくして訊き、前から待っていた照会に本人だと答えが届いても、確かめられなかったと知らせる", async () => {
     const { watcher, place, view } = watch();
     await place("r");
     const { hearing, heard } = hear();
@@ -577,9 +577,12 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("hidden");
     expect(watcher.isShown("r")).toBe(false);
     await settle();
+    await sent.current[0]?.answer("same");
+    expect(heard).toEqual(["asked 2", "dropped 1"]);
+    expect(view("r")).toBe("hidden");
     await sent.current[1]?.answer("same");
 
-    expect(heard).toEqual(["dropped 1", "asked 2", "confirmed 2"]);
+    expect(heard).toEqual(["asked 2", "dropped 1", "confirmed 2"]);
     expect(view("r")).toBe("shown");
   });
 

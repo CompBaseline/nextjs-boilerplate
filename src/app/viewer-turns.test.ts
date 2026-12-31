@@ -289,6 +289,36 @@ describe("decideTurn", () => {
     expect(screen.answer(1, "changed").view("r")).toBe("changed");
   });
 
+  it("初めて断られた区画があっても、前に送った照会で別の人だと分かれば、見せたままの区画も捨てる", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).answer(1, "same");
+    screen.on({ kind: "focused" }).arrive("new").on({ kind: "refused" });
+    expect([screen.view("r"), screen.view("new")]).toEqual(["shown", "hidden"]);
+
+    screen.answer(3, "changed");
+
+    expect([screen.view("r"), screen.view("new")]).toEqual(["changed", "changed"]);
+  });
+
+  it("最後に断られる前に送った照会の答えは、同じ人でも、確かめ終えたことにしない", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" });
+
+    expect(screen.answer(0, "same").confirmedId).toBeNull();
+    expect(screen.answer(1, "same").confirmedId).toBe(2);
+  });
+
+  it("断られる前の照会は、送ったときからの期限まで待ち、後の照会に答えが届けば待たない", () => {
+    const refused = () => new Screen().arrive("r").after(1000).on({ kind: "refused" });
+    const sentAt = ({ state }: Screen) => state.waiting.map((ask) => ask.sentAt);
+
+    expect(sentAt(refused())).toEqual([0, 1000]);
+    expect(sentAt(refused().answer(2, "same"))).toEqual([]);
+
+    const screen = refused().after(TURN_LIMIT_MS - 1000);
+    expect([sentAt(screen), screen.view("r")]).toEqual([[1000], "hidden"]);
+    screen.after(1000);
+    expect([sentAt(screen), screen.view("r")]).toEqual([[], "unconfirmed"]);
+  });
+
   it("確かめている間にまた断られても、捨てるまでの時間を延ばさない", () => {
     const screen = new Screen().arrive("r").on({ kind: "refused" }).after(1000);
     screen.on({ kind: "refused" });
@@ -1074,7 +1104,8 @@ describe("decideTurn", () => {
           expect(askId).toBeGreaterThan(refusedAt);
         }
 
-        expect(screen.confirmedId).toBe(isDecisive && answer === "same" ? askId : null);
+        const isConfirmed = isDecisive && answer === "same" && askId > refusedAt;
+        expect(screen.confirmedId).toBe(isConfirmed ? askId : null);
         if (!isDecisive) expect(screen.state.regions.map(({ view }) => view)).toEqual(views);
         for (const [id, { question }] of live) {
           const isEnded =
@@ -1121,7 +1152,6 @@ describe("decideTurn", () => {
         () => {
           const open = screen.state.regions.filter(({ view }) => view.kind !== "discarded");
           const firsts = open.filter(({ id }) => !refusedOnce.has(id)).map(({ id }) => id);
-          if (firsts.length > 0) live.clear();
           for (const id of firsts) refusedOnce.add(id);
           refusedAt = lastAskId;
           screen.on({ kind: "refused" });
