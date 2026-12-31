@@ -80,7 +80,7 @@ const PASSED = { DEVSKIM: "success", BEARER: "success", OPENGREP: "success", SAS
 
 describe("走査する job", () => {
   it("書き込みの権限を持たず、送る action もコメントする action も呼ばない", () => {
-    expect(scanning.permissions).toEqual({ contents: "read" });
+    expect(scanning.permissions).toEqual({ contents: "read", "pull-requests": "read" });
     expect(using("github/codeql-action/upload-sarif", scanning)).toEqual([]);
     expect(scanning.steps.map(({ uses }) => uses)).not.toContain(
       "./.github/actions/upsert-pr-comment",
@@ -182,6 +182,17 @@ describe("送る job", () => {
   it("走査が落ちていても、受け取る物があれば動く", () => {
     expect(sending.needs).toBe("code-scan");
     expect(sending.if).toBe(`\${{ !cancelled() && needs.code-scan.outputs.report != '' }}`);
+  });
+
+  it("送る報告も、直すコメントも無ければ、何も渡さず起動しない", () => {
+    const some = (value: string) => `!contains(fromJSON('["", "[]"]'), ${value})`;
+    const post = sending.steps.find(({ uses }) => uses === "./.github/actions/upsert-pr-comment");
+
+    expect(step("hand")?.if).toBe(
+      `\${{ !cancelled() && (${some("steps.settle.outputs.sarif")} || ${some("steps.comment.outputs.needed")}) }}`,
+    );
+    expect(scanning.outputs?.["report"]).toContain("steps.hand.outcome == 'success' && ");
+    expect(post?.if).toContain(some("needs.code-scan.outputs.comment"));
   });
 
   it("報告は 1 つずつ送り、送れなければ落ちる", () => {

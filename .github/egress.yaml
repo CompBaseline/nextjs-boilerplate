@@ -187,8 +187,6 @@ workflows:
 # job 固有。workflow の 1 つの job だけが要る宛先は、ほかの job に開かないようにここへ書く。
 # キーは workflow のファイル名 → `jobs:` の下のキー。
 jobs:
-  ci:
-    app-build: *fonts
   # Bearer、opengrep、DevSkim の順。結果を送る job は、どれへも出ない。
   code-scan:
     code-scan:
@@ -196,6 +194,8 @@ jobs:
       - semgrep.dev
       - api.nuget.org
       - crl3.digicert.com
+  ci:
+    app-build: *fonts
 
 # まだ遮断しない workflow。**理由と、外す条件をここに書く。**
 # 記録が揃っていないものを推測で並べると、止めてはいけない実行を止める。

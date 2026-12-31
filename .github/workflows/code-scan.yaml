@@ -54,10 +54,12 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       report: ${{ steps.hand.outcome == 'success' && format('code-scan-{0}', github.run_attempt) || '' }}
       sarif: ${{ steps.settle.outputs.sarif }}
       failed: ${{ steps.settle.outputs.failed }}
+      comment: ${{ steps.comment.outputs.needed }}
       sast-status: ${{ steps.settle.outputs.sast-status }}
       sast-title: ${{ steps.settle.outputs.sast-title }}
     env:
@@ -290,11 +292,20 @@ jobs:
             echo "failed=$(jq -rn '$ARGS.positional | join(" / ")' --args "${failed[@]}")"
           } >> "$GITHUB_OUTPUT"
 
+      # A diff that no scan can reach leaves nothing to send, and then the sending job does not start.
+      - name: Decide whether the SAST result needs a comment
+        id: comment
+        if: ${{ !cancelled() && steps.settle.outputs.sast-status != '' }}
+        uses: ./.github/actions/comment-need
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          checks: '[{"marker": "<!-- sast-result -->", "status": "${{ steps.settle.outputs.sast-status }}"}]'
+
       # Neither handing the reports over nor sending them is `continue-on-error`: a report that did not
       # arrive would look the same as one that found nothing.
       - name: Hand the reports to the sending job
         id: hand
-        if: ${{ !cancelled() && (steps.settle.outputs.sast-status != '' || !contains(fromJSON('["", "[]"]'), steps.settle.outputs.sarif)) }}
+        if: ${{ !cancelled() && (!contains(fromJSON('["", "[]"]'), steps.settle.outputs.sarif) || !contains(fromJSON('["", "[]"]'), steps.comment.outputs.needed)) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: code-scan-${{ github.run_attempt }}
@@ -386,7 +397,7 @@ jobs:
 
       # A fork and Dependabot get a token that cannot comment, so a failure here is not a verdict.
       - name: Comment SAST result on PR
-        if: ${{ !cancelled() && steps.take.outcome == 'success' && github.event_name == 'pull_request' && needs.code-scan.outputs.sast-status != '' }}
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && !contains(fromJSON('["", "[]"]'), needs.code-scan.outputs.comment) }}
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
