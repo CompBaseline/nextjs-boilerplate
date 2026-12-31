@@ -4,7 +4,7 @@ import { expect, mocked, userEvent, within } from "storybook/test";
 
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState } from "@/model/action-state";
+import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 
@@ -125,7 +125,10 @@ export const WithoutLines: Story = {
 /** 戻す送信を待っている状態。応答が返るまで押せない。 */
 export const Restoring: Story = {
   beforeEach: () => {
-    mocked(setCartItemQuantityAction).mockReturnValue(new Promise(() => undefined));
+    const response = Promise.withResolvers<ActionState<void>>();
+    mocked(setCartItemQuantityAction).mockReturnValue(response.promise);
+
+    return () => response.resolve(succeededActionState(undefined));
   },
   render: () => <LineList removed={[WATCH_LINE]} />,
   play: async ({ canvasElement }) => {

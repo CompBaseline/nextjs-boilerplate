@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
@@ -48,9 +48,17 @@ function withProvider(children: ReactNode) {
   return render(<CartRemovalNoticeProvider>{children}</CartRemovalNoticeProvider>);
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   setCartItemQuantityAction.mockReset();
   setCartItemQuantityAction.mockResolvedValue(succeededActionState(undefined));
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("CartRemovalNotice", () => {
@@ -131,12 +139,9 @@ describe("CartRemovalNotice", () => {
   });
 
   it("戻す送信の応答を待つ間は、名前と focus を保ったまま、もう一度押しても送らない", async () => {
-    let settle: (() => void) | undefined;
-    setCartItemQuantityAction.mockReturnValueOnce(
-      new Promise((resolve) => {
-        settle = () => resolve(succeededActionState(undefined));
-      }),
-    );
+    const response = Promise.withResolvers<ActionState<void>>();
+    setCartItemQuantityAction.mockReturnValueOnce(response.promise);
+    settle = () => response.resolve(succeededActionState(undefined));
 
     render(<CartRemovalNotice removed={EARPHONE} />);
     const restore = screen.getByRole("button", { name: "ワイヤレスイヤホン をカートに戻す" });
@@ -147,7 +152,7 @@ describe("CartRemovalNotice", () => {
     expect(restore).toHaveFocus();
 
     await userEvent.click(restore);
-    await act(async () => settle?.());
+    await act(async () => settle());
 
     expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
     expect(restore).not.toHaveAttribute("aria-disabled");

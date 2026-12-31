@@ -55,7 +55,7 @@ describe("PrefectureField", () => {
     ).toEqual(["選択してください", ...PREFECTURES.map(({ name }) => name)]);
   });
 
-  it("選んだ値を都道府県名にする", () => {
+  it("各都道府県の項目は、値も都道府県名にする", () => {
     renderField();
 
     const [, first] = within(screen.getByLabelText("都道府県")).getAllByRole("option");
@@ -117,7 +117,12 @@ describe("PrefectureField", () => {
     renderField({ prefectures: [] });
 
     expect(screen.getByLabelText("都道府県")).toBeVisible();
-    expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(1);
+
+    const options = within(screen.getByLabelText("都道府県")).getAllByRole("option");
+
+    expect(options).toHaveLength(1);
+    expect(options[0]).toHaveTextContent("選択してください");
+    expect(options[0]).toHaveValue("");
   });
 
   it("a11y 自動検査に違反しない", async () => {

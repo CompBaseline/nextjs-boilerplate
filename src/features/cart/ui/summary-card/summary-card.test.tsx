@@ -15,10 +15,18 @@ describe("CartSummaryCard", () => {
     expect(screen.getByRole("link", { name: "購入手続きへ" })).toBeVisible();
   });
 
-  it("何を含めない金額かを添える", () => {
-    render(<CartSummaryCard cart={CART} />);
+  it.each([
+    ["買える明細があるとき", CART],
+    ["買える明細が無いとき", CART_WITHOUT_PURCHASABLE],
+  ])("%s、何を含めない金額かを小計の後に添える", (_, cart) => {
+    render(<CartSummaryCard cart={cart} />);
 
-    expect(screen.getByText("買えない明細と、価格の変わった明細は含めていません。")).toBeVisible();
+    const note = screen.getByText("買えない明細と、価格の変わった明細は含めていません。");
+
+    expect(note).toBeVisible();
+    expect(
+      screen.getByText("小計").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
     expect(screen.getByText("送料や税は購入手続きで確定します。")).toBeVisible();
   });
 

@@ -130,9 +130,11 @@ describe("ProfileForm", () => {
   it("受け取った都道府県のすべてと、未選択を表す項目を選択肢にする", () => {
     renderForm();
 
-    expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length + 1,
-    );
+    expect(
+      within(screen.getByLabelText("都道府県"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["選択してください", ...PREFECTURES.map(({ name }) => name)]);
   });
 
   it("都道府県を検索つきの client island にせず、native の選択にする", () => {
