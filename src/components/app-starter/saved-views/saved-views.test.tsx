@@ -169,30 +169,45 @@ describe("SavedViews", () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 
-  it("入力の途中で対象の条件が消えたときは名前を変えない", async () => {
+  it.each([
+    { item: "名前を変更", role: "dialog" },
+    { item: "削除", role: "alertdialog" },
+  ])("$item の途中で対象の条件が消えたら閉じ、戻って来ても開かない", async ({ item, role }) => {
+    const { onDelete, onRename, update } = renderSavedViews();
+
+    await openItem(item);
+    update({ views: [VIEWS[0]] });
+    await waitFor(() => expect(screen.queryByRole(role)).not.toBeInTheDocument());
+    update({ views: VIEWS });
+
+    expect(screen.queryByRole(role)).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it("名前の変更の途中で選択が別の条件に替わっても、選んだ条件の名前を変える", async () => {
     const { onRename, update } = renderSavedViews();
 
     await openItem("名前を変更");
-    update({ currentViewId: null, views: [VIEWS[0]] });
-    await userEvent.clear(screen.getByRole("textbox", { name: "名前" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "名前" }), "別名");
+    update({ currentViewId: "recent" });
+    const input = screen.getByRole("textbox", { name: "名前" });
+    expect(input).toHaveValue("自分の担当");
+    await userEvent.type(input, "（今週）");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onRename).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onRename).toHaveBeenCalledExactlyOnceWith("mine", "自分の担当（今週）");
   });
 
-  it("確認の途中で対象の条件が消えたときは削除しない", async () => {
+  it("削除の確認の途中で選択が別の条件に替わっても、選んだ条件を消す", async () => {
     const { onDelete, update } = renderSavedViews();
 
     await openItem("削除");
-    update({ currentViewId: null, views: [VIEWS[0]] });
-    await userEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "削除" }),
-    );
+    update({ currentViewId: "recent" });
+    const confirmation = screen.getByRole("alertdialog");
+    expect(confirmation).toHaveAccessibleDescription(expect.stringContaining("自分の担当"));
+    await userEvent.click(within(confirmation).getByRole("button", { name: "削除" }));
 
-    expect(onDelete).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("mine");
   });
 
   it("既定では条件を当てていない扱いにする", () => {
