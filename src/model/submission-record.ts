@@ -101,7 +101,7 @@ export type ReserveReply<TState> =
   | { readonly status: "reserved"; readonly ref: string; readonly attempt: string };
 
 /** サーバーが、この送信の記録を自分で片付けた印。記録の結果を返事に直す所だけが作る。 */
-export type SubmissionSettled = true & z.$brand<"submissionSettled">;
+type SubmissionSettled = true & z.$brand<"submissionSettled">;
 
 /** 送信への返事。 */
 export type SendReply<TState> =

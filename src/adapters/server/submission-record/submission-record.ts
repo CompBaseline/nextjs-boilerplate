@@ -57,7 +57,7 @@ export type RecordedOperation = {
 };
 
 /** 記録した内容を見せる操作が、送り直す前に内容を確かめる口。 */
-export type RecordDisclosure = {
+type RecordDisclosure = {
   /** 記録した内容を読めるか。読めなければ送り直さない。 */
   readonly isReadable: (content: RecordContent) => boolean;
   /** 2 つの内容が、同じ物を送るか。違えば送り直さない。 */
