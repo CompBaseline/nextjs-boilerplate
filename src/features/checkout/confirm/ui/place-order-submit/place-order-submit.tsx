@@ -79,6 +79,7 @@ export type PlaceOrderErrorProps = {
  *
  * @remarks
  * 画面の内容を確かめ直してもらうときは、focus をここへ移します。利用者が別の操作へ移っていれば、移しません。
+ * 確定の form とそのボタンは、別の操作に数えません。
  * 金額の確かめを開くボタンは、別の操作に数えません。待つ間に確かめを閉じると、focus はそこへ自動で
  * 戻ります。
  */
@@ -97,11 +98,12 @@ function PlaceOrderNotice({
     if (recheck === null) return;
 
     const active = document.activeElement;
-    const pressed =
-      active instanceof HTMLButtonElement &&
-      active.form?.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
+    const form = active instanceof HTMLButtonElement ? active.form : active;
+    const isConfirming =
+      form instanceof HTMLFormElement &&
+      form.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
 
-    if (pressed || active === opener?.current || active === document.body) {
+    if (isConfirming || active === opener?.current || active === document.body) {
       feedback.current?.focus();
     }
   }, [recheck, opener]);

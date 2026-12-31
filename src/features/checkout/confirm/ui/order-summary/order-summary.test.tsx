@@ -210,6 +210,52 @@ describe("OrderSummary", () => {
     expect(screen.queryByText("選んでいたクーポンは外れました。")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["金額の変わった印が消えても", cartWithChanged({ issues: [] })],
+    ["買える商品が無くなっても", BLOCKED_CART],
+  ])(
+    "確かめを開いている間に%s、確定の場所へ focus を移し、続けて Enter を押しても送らない",
+    async (_, refetched) => {
+      const { rerender } = render(treeOf(PARTIALLY_ORDERABLE_CART));
+
+      await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+      rerender(treeOf(refetched));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("form", { name: "注文を確定する" })).toHaveFocus();
+
+      await userEvent.keyboard("{Enter}");
+
+      expect(placeOrderAnswer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("確かめを開いていなければ、金額の変わった印が消えても focus を動かさない", () => {
+    const { rerender } = render(treeOf(PARTIALLY_ORDERABLE_CART));
+
+    rerender(treeOf(cartWithChanged({ issues: [] })));
+
+    expect(screen.getByRole("button", { name: "注文を確定する" })).toBeEnabled();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("確かめが入れ替わった後に確定が拒まれたら、focus を理由へ移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValueOnce(response.promise);
+    settle = () => response.resolve(idleActionState());
+    const { rerender } = render(treeOf(PARTIALLY_ORDERABLE_CART));
+
+    await userEvent.click(screen.getByRole("button", { name: "注文を確定する" }));
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    rerender(treeOf(cartWithChanged({ issues: [] })));
+
+    expect(screen.getByRole("form", { name: "注文を確定する" })).toHaveFocus();
+
+    await act(async () => response.resolve(refused()));
+
+    await waitFor(() => expect(noticeOf(CONFLICT)).toHaveFocus());
+  });
+
   it("前の結果が分からないまま送り直して競合し、取り直しで印が消えても、購入履歴の案内を画面に出す", async () => {
     const { rerender } = await acceptAndRefetch(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
