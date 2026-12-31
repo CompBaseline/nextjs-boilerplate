@@ -58,3 +58,7 @@ Even when conflicts remain, **the working tree is left in MERGING.** `resolve-me
 
 stdout carries only paths so that it can be captured with `$(make -s base-merge)`. All guidance goes to
 stderr (treated the same as [`../base-branch`](../base-branch/README.md)).
+
+When the merge moved the pointer of the baseline images and the images in the working tree did not follow, it says so on
+stderr and names `make baseline-sync`. It does not align them itself, and the exit code does not change. When the pointer
+itself is in conflict, it says nothing about the images: which version they should match is not decided yet.
