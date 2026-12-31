@@ -41,13 +41,13 @@ describe("ApiErrorAlert", () => {
     render(
       <ApiErrorAlert
         error={{ kind: "server", message: "本文" }}
-        title="商品を取得できませんでした"
+        title="記録を取得できませんでした"
       />,
     );
 
     const alert = within(screen.getByRole("alert"));
 
-    expect(alert.getByText("商品を取得できませんでした")).toBeInTheDocument();
+    expect(alert.getByText("記録を取得できませんでした")).toBeInTheDocument();
     expect(alert.queryByText("処理に失敗しました")).not.toBeInTheDocument();
   });
 
@@ -55,14 +55,14 @@ describe("ApiErrorAlert", () => {
     render(
       <ApiErrorAlert
         error={{ kind: "stale", message: "本文" }}
-        title="商品を取得できませんでした"
+        title="記録を取得できませんでした"
       />,
     );
 
     const alert = within(screen.getByRole("alert"));
 
     expect(alert.getByText("表示が新しくなりました")).toBeInTheDocument();
-    expect(alert.queryByText("商品を取得できませんでした")).not.toBeInTheDocument();
+    expect(alert.queryByText("記録を取得できませんでした")).not.toBeInTheDocument();
   });
 
   it("読み込み直しの実行中は、その旨を出して押せなくする", () => {
