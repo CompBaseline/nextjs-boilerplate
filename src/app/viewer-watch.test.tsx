@@ -35,7 +35,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/capabilities/use-viewer-pair", () => ({ readViewerPair: () => cookies.pair }));
 vi.mock("@/adapters/client/http/viewer-check", () => ({ checkViewer }));
-vi.mock("@/adapters/client/stream/subscription", () => ({ openStream: stream.openStream }));
+vi.mock("@/adapters/client/stream/subscription", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/adapters/client/stream/subscription")>()),
+  openStream: stream.openStream,
+}));
 
 const arrivalSchema = z.string();
 const onArrive = vi.fn();
@@ -411,6 +414,41 @@ describe("ViewerWatch", () => {
     expect(stream.close).toHaveBeenCalledOnce();
     expect(onArrive).not.toHaveBeenCalled();
     expect(checkViewer).not.toHaveBeenCalled();
+  });
+
+  it.each<{ title: string; reply: ViewerReply; typed: string | null }>([
+    { title: "同じ人なら、書きかけごと残す", reply: { answer: "same" }, typed: "書きかけ" },
+    { title: "違う人なら、中身を外す", reply: { answer: "changed" }, typed: null },
+    { title: "ログインしていなければ、中身を外す", reply: { answer: "signed-out" }, typed: null },
+    { title: "その立場でなければ、中身を外す", reply: { answer: "lapsed" }, typed: null },
+  ])("購読がログインの理由で打ち切られたら 1 度だけ訊き、$title", async ({ reply, typed }) => {
+    const user = userEvent.setup();
+    checkViewer.mockResolvedValue({ answer: "same" });
+    let opened: OpenStreamOptions<string> | undefined;
+    stream.openStream.mockImplementation((options: OpenStreamOptions<string>) => {
+      opened = options;
+
+      return { close: stream.close, resume: stream.resume };
+    });
+    render(
+      <ViewerWatch>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <Subscriber />
+          <input aria-label="本文" />
+        </PersonalContent>
+      </ViewerWatch>,
+    );
+    await act(async () => {});
+    await user.type(screen.getByRole("textbox", { name: "本文" }), "書きかけ");
+    checkViewer.mockClear();
+    checkViewer.mockResolvedValue(reply);
+
+    await act(async () => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+
+    expect(checkViewer).toHaveBeenCalledOnce();
+    expect(stream.openStream).toHaveBeenCalledOnce();
+    const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "本文" });
+    expect(field?.value ?? null).toBe(typed);
   });
 
   it.each([{ pathname: "/reports" }, { search: "page=2" }])(

@@ -17,7 +17,10 @@ const { openStream, close, resume } = vi.hoisted(() => ({
   resume: vi.fn(),
 }));
 
-vi.mock("./subscription", () => ({ openStream }));
+vi.mock("./subscription", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./subscription")>()),
+  openStream,
+}));
 
 import { toStreamCursor } from "./cursor";
 import { useStream } from "./use-stream";
@@ -574,6 +577,35 @@ describe("useStream", () => {
     expect(received()).toEqual([10, 11, 12]);
     expect(resume).not.toHaveBeenCalled();
     expect(openStream).toHaveBeenCalledOnce();
+  });
+
+  it.each(["unauthenticated", "permission-denied", "viewer-changed"] as const)(
+    "%s で打ち切られたら、届いた物が無くても、いまの人を 1 度だけ訊く。張り直さない",
+    (reason) => {
+      const { ask, shown } = heldGate();
+      render(<Probe gate={shown} />);
+
+      act(() => opened?.onState({ kind: "stopped", reason }));
+
+      expect(ask).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button")).toHaveTextContent("stopped");
+      expect(openStream).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each<{ title: string; state: StreamState }>([
+    { title: "つなぎにいっている間", state: { kind: "connecting" } },
+    { title: "通信が切れて、つなぎ直している間", state: { kind: "reconnecting" } },
+    { title: "対象が無くて打ち切られたとき", state: { kind: "stopped", reason: "absent" } },
+    { title: "サーバーが打ち切ったとき", state: { kind: "stopped", reason: "server" } },
+  ])("$titleは、いまの人を訊かない", ({ state }) => {
+    const { ask, look, shown } = heldGate();
+    render(<Probe gate={shown} />);
+
+    act(() => opened?.onState(state));
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(look).not.toHaveBeenCalled();
   });
 
   it("サーバーで描くときは、つながずに、最初の状態を描く", () => {
