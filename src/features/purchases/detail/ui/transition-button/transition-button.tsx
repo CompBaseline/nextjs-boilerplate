@@ -127,7 +127,7 @@ export function PurchaseTransitionButton({
   const viewer = useViewerValue();
   const openerRef = useRef<HTMLButtonElement>(null);
   const confirmation = useSubmissionConfirmation({ state, closes: isSettled });
-  const dialog = useConfirmationDialog({
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
     onDismiss: confirmation.close,
     onOpen: confirmation.open,
     openerRef,
@@ -145,16 +145,13 @@ export function PurchaseTransitionButton({
     !confirmation.isResultDismissed && state.status === "error" && state.formError !== null;
 
   return (
-    <AlertDialog onOpenChange={dialog.onOpenChange} open={confirmation.isOpen}>
+    <AlertDialog onOpenChange={onOpenChange} open={confirmation.isOpen}>
       <AlertDialogTrigger asChild>
         <Button ref={openerRef} variant={variant}>
           {label}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-        onOpenAutoFocus={dialog.onOpenAutoFocus}
-      >
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={submit}>
           <ViewerField />
           <input
@@ -167,7 +164,7 @@ export function PurchaseTransitionButton({
             <AlertDialogDescription>{confirmDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           {failed ? (
-            <div className="mt-4 outline-hidden" ref={dialog.failureRef} tabIndex={-1}>
+            <div className="mt-4 outline-hidden" ref={failureRef} tabIndex={-1}>
               <FormFeedback
                 description={state.formError}
                 title={submissionFailureTitle(

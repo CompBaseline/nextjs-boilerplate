@@ -5,6 +5,7 @@ import {
   KeyValueValue,
 } from "@/components/design-system/display/key-value-list/key-value-list";
 import { formatDateTime } from "@/model/datetime";
+import type { HeldSeat } from "@/model/held-submission/held-form";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { withScreenSpan } from "@/observability/render-span";
 
@@ -19,6 +20,8 @@ export type AdminInquiryDetailViewProps = {
   history: InquiryHistory;
   /** 回答の送信先。route が渡す。 */
   replyAction: AdminInquiryReplyAction;
+  /** 回答を預ける場所。 */
+  seat: HeldSeat;
 };
 
 /**
@@ -36,7 +39,7 @@ export type AdminInquiryDetailViewProps = {
  */
 export const AdminInquiryDetailView = withScreenSpan(
   "features/admin/inquiries/detail/view",
-  ({ history, inquiryId, replyAction }: AdminInquiryDetailViewProps) => {
+  ({ history, inquiryId, replyAction, seat }: AdminInquiryDetailViewProps) => {
     const first = history.messages.at(0);
 
     return (
@@ -60,6 +63,7 @@ export const AdminInquiryDetailView = withScreenSpan(
           history={history}
           inquiryId={inquiryId}
           replyAction={replyAction}
+          seat={seat}
         />
       </div>
     );

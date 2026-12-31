@@ -104,7 +104,6 @@ export function SearchFieldNative({
           <InputGroupInput
             aria-label={label}
             defaultValue={defaultValue}
-            data-slot="search-field-input"
             name={name}
             placeholder={placeholder}
             type="search"

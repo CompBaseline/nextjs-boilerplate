@@ -21,6 +21,7 @@ Place it once in the layout shell. It goes in the root layout; the supplying sid
 ## Design
 
 - **It provides no way to close.** It accepts neither Escape, nor pressing outside the surface, nor an × at the top right. If it could be closed without choosing, an "asked but not chosen" state would remain and it would appear again on the next render. The only closing action is choosing
+- **The supplying side hides it on the screen `policyHref` points to.** It covers the background, so the document could not be read otherwise. Hiding is not closing: the choice is still open, and `open` becomes true again on the next screen
 - **It does not let the background be operated.** Until the choice is made, focus cycles within the surface, and the background also becomes unreadable to assistive technology. Trapping only focus while leaving the visual background open would make the operable range differ between sighted users and screen-reader users
 - **The two choices are laid out at the same size.** Making only the refusal smaller or less noticeable would mean the consent obtained was not freely given
 - **It does not move history.** `Dialog` pushes history so it can be closed with the back action, but this surface was not opened by the user, so it is not a target of the back action

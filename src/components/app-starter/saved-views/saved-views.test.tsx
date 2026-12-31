@@ -286,6 +286,19 @@ describe("SavedViews", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("名前の変更をやめた後に保存を開くと、名前は空から始まる", async () => {
+    renderSavedViews();
+
+    await openItem("名前を変更");
+    expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("自分の担当");
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "キャンセル" }),
+    );
+    await openItem("現在の条件を保存");
+
+    expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("");
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { baseElement } = render(
       <SavedViews

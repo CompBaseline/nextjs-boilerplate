@@ -24,8 +24,21 @@ function pngOf(name: string, size: number) {
  * `applyAccept` を切るのは、**形式の選り分けを持つのが picker ではなくこの部品**だからです。
  * 落として入る経路には picker が居ないため、部品が自分で弾かなければなりません。picker 側の
  * 絞り込みを掛けると、確かめたい判定へファイルが届きません。
+ *
+ * `user-event` は `files` を読み取り専用に差し替えるため、部品が書き戻せるように、届く直前で
+ * 書ける値へ置き直します。
  */
 async function choose(input: HTMLElement, files: File[]) {
+  input.addEventListener(
+    "change",
+    () =>
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: Reflect.get(input, "files"),
+        writable: true,
+      }),
+    { once: true },
+  );
   await userEvent.upload(input, files, { applyAccept: false });
 }
 
@@ -133,8 +146,10 @@ describe("FileUpload", () => {
 
     renderUpload({ onSelect, resetOnSelect: true });
 
-    await choose(inputOf(), [pngOf("front.png", 10)]);
-    await choose(inputOf(), [pngOf("front.png", 10)]);
+    const file = pngOf("front.png", 10);
+
+    await choose(inputOf(), [file]);
+    await choose(inputOf(), [file]);
 
     expect(onSelect).toHaveBeenCalledTimes(2);
     expect(inputOf()).toHaveValue("");
@@ -187,6 +202,50 @@ describe("FileUpload", () => {
       expect.objectContaining({ name: "front.PNG" }),
       expect.objectContaining({ name: "a.gif" }),
     ]);
+  });
+
+  it("種別が空のファイルも、拡張子が accept に合えば受け付ける", async () => {
+    const onSelect = vi.fn();
+
+    renderUpload({ accept: ".png", onSelect });
+
+    await choose(inputOf(), [new File(["x"], "front.PNG", { type: "" })]);
+
+    expect(onSelect).toHaveBeenCalledWith([expect.objectContaining({ name: "front.PNG" })]);
+  });
+
+  it("選んだうちの弾いたファイルを input.files から除く", async () => {
+    renderUpload({ accept: "image/png", multiple: true });
+
+    await choose(inputOf(), [
+      pngOf("front.png", 10),
+      new File(["x"], "note.txt", { type: "text/plain" }),
+    ]);
+
+    expect(inputOf()).toHaveProperty("files", [expect.objectContaining({ name: "front.png" })]);
+  });
+
+  it("選んだファイルをすべて弾いたときは、input.files を空にする", async () => {
+    renderUpload({ accept: "image/png" });
+
+    await choose(inputOf(), [new File(["x"], "note.txt", { type: "text/plain" })]);
+
+    expect(inputOf()).toHaveProperty("files", []);
+  });
+
+  it("空へ戻す指定では、選んだファイルを弾いても input.files へ書き戻さない", async () => {
+    const onSelect = vi.fn();
+
+    renderUpload({ accept: "image/png", multiple: true, onSelect, resetOnSelect: true });
+
+    await choose(inputOf(), [
+      pngOf("front.png", 10),
+      new File(["x"], "note.txt", { type: "text/plain" }),
+    ]);
+
+    expect(onSelect).toHaveBeenCalledWith([expect.objectContaining({ name: "front.png" })]);
+    expect(inputOf()).toHaveValue("");
+    expect(inputOf()).toHaveProperty("files", null);
   });
 
   it("accept を指定しなければ形式で弾かない", async () => {
@@ -297,6 +356,82 @@ describe("FileUpload", () => {
 
     drop([pngOf("front.png", 10)]);
 
+    expect(inputOf()).toHaveProperty("files", [expect.objectContaining({ name: "front.png" })]);
+  });
+
+  it("落としたうちの弾いたファイルを input.files へ書き戻さない", () => {
+    renderUpload({ accept: "image/png", multiple: true });
+
+    drop([pngOf("front.png", 10), new File(["x"], "note.txt", { type: "text/plain" })]);
+
+    expect(inputOf()).toHaveProperty("files", [expect.objectContaining({ name: "front.png" })]);
+  });
+
+  it("空へ戻す指定では、前に受け付けた分も落とした分も input.files に残さない", () => {
+    const onSelect = vi.fn();
+    const { rerender } = renderUpload({ onSelect });
+    drop([pngOf("front.png", 10)]);
+
+    rerender(<UploadFixture onSelect={onSelect} resetOnSelect />);
+    drop([pngOf("back.png", 10)]);
+
+    expect(onSelect).toHaveBeenLastCalledWith([expect.objectContaining({ name: "back.png" })]);
+    expect(inputOf()).toHaveProperty("files", []);
+  });
+
+  it("onSelect を呼ぶ時点で、落とした分も選んだ分も input.files は受け付けた分だけになっている", async () => {
+    const seen: unknown[] = [];
+    const onSelect = vi.fn(() => {
+      seen.push(Reflect.get(inputOf(), "files"));
+    });
+    const files = [pngOf("front.png", 10), new File(["x"], "note.txt", { type: "text/plain" })];
+    renderUpload({ accept: "image/png", multiple: true, onSelect });
+
+    drop(files);
+    await choose(inputOf(), files);
+
+    const accepted = [expect.objectContaining({ name: "front.png" })];
+    expect(seen).toEqual([accepted, accepted]);
+  });
+
+  it("空へ戻す指定では、onSelect を呼ぶ時点で input.files がもう空になっている", async () => {
+    const seen: unknown[] = [];
+    const onSelect = vi.fn(() => {
+      seen.push([...(Reflect.get(inputOf(), "files") ?? [])]);
+    });
+    const { rerender } = renderUpload({ onSelect });
+    drop([pngOf("front.png", 10)]);
+    seen.length = 0;
+    rerender(<UploadFixture onSelect={onSelect} resetOnSelect />);
+
+    drop([pngOf("back.png", 10)]);
+    await choose(inputOf(), [pngOf("side.png", 10)]);
+
+    expect(seen).toEqual([[], []]);
+  });
+
+  it("外れたときに、呼び出し元の ref が返した後始末を 1 度だけ呼ぶ", () => {
+    const cleanup = vi.fn();
+    const ref = vi.fn(() => cleanup);
+    const { rerender, unmount } = renderUpload({ ref });
+
+    rerender(<UploadFixture ref={ref} />);
+    expect(ref).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
+
+    unmount();
+    expect(ref).toHaveBeenCalledTimes(1);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("呼び出し元が ref を渡しても、要素を渡したうえで drop を input.files に書き戻す", () => {
+    const ref: { current: HTMLInputElement | null } = { current: null };
+
+    renderUpload({ ref });
+
+    drop([pngOf("front.png", 10)]);
+
+    expect(ref.current).toBe(inputOf());
     expect(inputOf()).toHaveProperty("files", [expect.objectContaining({ name: "front.png" })]);
   });
 

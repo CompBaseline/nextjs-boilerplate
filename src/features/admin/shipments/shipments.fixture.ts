@@ -81,11 +81,11 @@ export function shipmentCounts(counts: Partial<ShipmentCounts>): ShipmentCounts 
  * @param formData - 注文を並べた送信
  * @returns 送られた数だけ発送した結果
  */
-export async function shipEverything(
+export function shipEverything(
   _previous: ShipmentState,
   formData: FormData,
 ): Promise<ShipmentState> {
   const { length } = formData.getAll(SHIPMENT_FORM_NAMES.purchaseCode);
 
-  return succeededActionState(shipmentCounts({ shipped: length }));
+  return Promise.resolve(succeededActionState(shipmentCounts({ shipped: length })));
 }

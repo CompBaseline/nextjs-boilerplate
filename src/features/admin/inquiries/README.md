@@ -106,7 +106,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 
 | Action | Location | Return value | After success | On failure |
 | --- | --- | --- | --- | --- |
-| `replyInquiryAction` | **`src/app/admin/inquiries/actions.ts`** | `AdminInquiryReplyState` | `refresh()` only the one that is open | Field wording (the body), or wording next to the reply field |
+| `replyInquiryAction` | **`src/app/admin/inquiries/actions.ts`** | `AdminInquiryReplyState`, or that the submission was too old and was not sent | `refresh()` only the one that is open | Field wording (the body), or wording next to the reply field |
 
 **The screen puts the reply target on the submission.** Operators move between several inquiries, so "the one
 open now" cannot be decided on the server side.

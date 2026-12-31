@@ -13,12 +13,18 @@ export const OPERATION = {
   claim: "/v1/campaigns/claims",
   issue: "/v1/coupons",
   bulkIssue: "/v1/coupons/bulk-issue",
+  inquiryMessage: "/v1/inquiries/me/messages",
+  defineCampaign: "/v1/campaigns",
+  register: "/v1/users",
 } as const;
 
 /** 数える操作のパス。 */
 export type Operation = (typeof OPERATION)[keyof typeof OPERATION];
 
 const OPERATIONS: ReadonlySet<string> = new Set(Object.values(OPERATION));
+
+/** 問い合わせへの回答のパス。回答先を含む。 */
+const INQUIRY_REPLY_PATH = /^\/v1\/inquiries\/[0-9a-f-]{36}\/messages$/;
 
 /** 持っているクーポンを読むパス。 */
 export const COUPONS_PATH = "/v1/users/me/coupons";
@@ -80,10 +86,19 @@ const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) }
 const shippableSchema = z.looseObject({ groups: z.array(z.unknown()) });
 const userSchema = z.looseObject({ id: z.string() });
 
+/** 成立させた送信。`answer` は、初めの応答ができるまで null。 */
+type Completion = Submission & { answer: Answer | null };
+
+type Answer = {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Buffer;
+};
+
 type Account = {
   plan: z.output<typeof planSchema>;
   readonly sent: Submission[];
-  readonly completed: Submission[];
+  readonly completed: Completion[];
   readonly written: string[];
 };
 
@@ -114,15 +129,19 @@ export function serveSubmissionBackend(
   /**
    * 人ごとの指示と数を取り出す。無ければ作る。
    *
+   * @remarks
+   * トークンは人を最後に持つ。登録の途中と登録の後でトークンが替わっても、同じ人として数える。
+   *
    * @param token - `Authorization` の値
    * @returns その人の指示と数
    */
   const accountOf = (token: string): Account => {
-    const found = accounts.get(token);
+    const person = token.slice(token.lastIndexOf(":") + 1);
+    const found = accounts.get(person);
     if (found !== undefined) return found;
 
     const opened = { plan: planSchema.parse({}), sent: [], completed: [], written: [] };
-    accounts.set(token, opened);
+    accounts.set(person, opened);
 
     return opened;
   };
@@ -164,12 +183,19 @@ async function answer(
 
     const { sent, completed, written } = account;
 
-    return writeJson(response, 200, { sent, completed, written });
+    return writeJson(response, 200, {
+      sent,
+      completed: completed.map(({ operation, key, body }) => ({ operation, key, body })),
+      written,
+    });
   }
 
   const account = accountOf(exchange.headers.get("authorization") ?? "");
 
-  if (exchange.method === "POST" && OPERATIONS.has(pathname)) {
+  if (
+    exchange.method === "POST" &&
+    (OPERATIONS.has(pathname) || INQUIRY_REPLY_PATH.test(pathname))
+  ) {
     return submit(pathname, exchange, account, response, upstream);
   }
 
@@ -226,7 +252,8 @@ async function answer(
  * 操作の送信を数え、指示どおりに答える。
  *
  * @remarks
- * 同じキーは 1 回だけ成立させ、内容が違えば 422、キーが無ければ 400 で断る。
+ * 同じキーは 1 回だけ成立させ、2 回目からは初めの応答を返す。キーは人ごとに全部の操作で共通なので、
+ * 操作か内容が違えば 422 で断る。初めの応答ができる前なら 409、キーが無ければ 400 で断る。
  *
  * @param operation - 操作のパス
  * @param exchange - 届いた要求
@@ -248,15 +275,22 @@ async function submit(
 
   sent.push(submission);
   if (key === "") return writeJson(response, 400, REFUSAL);
-  if (plan.refuse !== undefined) return writeJson(response, plan.refuse, REFUSAL);
+  if (plan.refuse !== undefined) return writeJson(response, plan.refuse, refusalOf(plan.refuse));
 
-  const earlier = completed.find((done) => done.operation === operation && done.key === key);
-  if (earlier !== undefined && earlier.body !== body) return writeJson(response, 422, REFUSAL);
-  if (earlier === undefined) completed.push(submission);
+  const earlier = completed.find((done) => done.key === key);
+  if (earlier !== undefined && (earlier.operation !== operation || earlier.body !== body)) {
+    return writeJson(response, 422, refusalOf(422));
+  }
+  if (earlier?.answer === null) return writeJson(response, 409, REFUSAL);
+
+  const completion = earlier ?? { ...submission, answer: null };
+  if (earlier === undefined) completed.push(completion);
 
   while (account.plan.held && !response.destroyed) await scheduler.wait(HELD_INTERVAL_MS);
 
-  const answered = await forward(exchange, upstream);
+  const answered = completion.answer ?? (await toAnswer(await forward(exchange, upstream)));
+  if (answered.status >= 400) completed.splice(completed.indexOf(completion), 1);
+  completion.answer = answered;
 
   if (plan.answer === "none") {
     response.destroy();
@@ -266,18 +300,28 @@ async function submit(
 
   if (plan.answer === "cut") {
     response.writeHead(answered.status, { "content-type": "application/json" });
-    response.end((await answered.text()).slice(0, 1));
+    response.end(answered.body.subarray(0, 1));
 
     return;
   }
 
-  await relay(answered, response);
+  writeAnswer(answered, response);
 }
 
 /** 答えずに待つ間、次の指示が届いたかを見る間隔（ミリ秒）。 */
 const HELD_INTERVAL_MS = 20;
 
 const REFUSAL = { code: "REFUSED", message: "refused", details: [] };
+
+/**
+ * 断るときの本文を作る。422 は、同じキーが別の内容で届いたことを表す。
+ *
+ * @param status - 断る状態コード
+ * @returns 応答の本文
+ */
+function refusalOf(status: number): typeof REFUSAL {
+  return status === 422 ? { ...REFUSAL, code: "IDEMPOTENCY_KEY_REUSED" } : REFUSAL;
+}
 
 /**
  * 届いた要求を、中継できる形に読む。
@@ -325,9 +369,31 @@ function forward({ url, method, headers, body }: Exchange, upstream: Upstream): 
  * @param response - 書き込む応答
  */
 async function relay(answered: Response, response: ServerResponse): Promise<void> {
-  const body = Buffer.from(await answered.arrayBuffer());
+  writeAnswer(await toAnswer(answered), response);
+}
 
-  response.writeHead(answered.status, Object.fromEntries(answered.headers));
+/**
+ * 中継先の応答を、何度でも返せる形に読む。
+ *
+ * @param answered - 中継先の応答
+ * @returns 読み終えた応答
+ */
+async function toAnswer(answered: Response): Promise<Answer> {
+  return {
+    status: answered.status,
+    headers: Object.fromEntries(answered.headers),
+    body: Buffer.from(await answered.arrayBuffer()),
+  };
+}
+
+/**
+ * 読み終えた応答を返す。
+ *
+ * @param answer - 読み終えた応答
+ * @param response - 書き込む応答
+ */
+function writeAnswer({ status, headers, body }: Answer, response: ServerResponse): void {
+  response.writeHead(status, headers);
   response.end(body);
 }
 

@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
 import { type HttpHandler, HttpResponse, http, type RequestHandler } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { type ReferencePatch, seedFor, stableHandlers } from "./stable-responses";
 
@@ -160,6 +160,10 @@ describe("stableHandlers", () => {
     server.listen({ onUnhandledRequest: "error" });
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   afterAll(() => {
     server.close();
   });
@@ -222,8 +226,6 @@ describe("stableHandlers", () => {
     vi.setSystemTime(new Date("2027-03-04T05:06:07.000Z"));
 
     const second = await fetch("https://mock.test/alpha").then((response) => response.text());
-
-    vi.useRealTimers();
 
     expect(second).toBe(first);
   });

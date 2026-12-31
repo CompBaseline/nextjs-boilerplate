@@ -3,15 +3,21 @@ import { describe, expect, it } from "vitest";
 import type { ScannerDomain } from "./scanner-manifest";
 import {
   applyDeclarations,
+  blockers,
   declaredFiles,
   findMentions,
+  hiddenChanges,
   isPinReferenced,
   isPresent,
+  leftoverDeclarations,
   MalformedHeadingError,
   MissingDeclarationError,
+  partitionDomains,
   removeSection,
   replaceExact,
   repoOf,
+  rewritablePaths,
+  touchedPaths,
 } from "./scanner-removal";
 
 const domain: ScannerDomain = {
@@ -250,5 +256,171 @@ describe("declaredFiles", () => {
     expect(declaredFiles({ ...domain, docBlocks: [], docFragments: [], docSections: [] })).toEqual(
       [],
     );
+  });
+});
+
+describe("touchedPaths", () => {
+  // ----- 正常系 -----
+  it("消すもの、宣言した文書、共有のファイルを、重複なく並べる", () => {
+    expect(
+      touchedPaths(
+        { ...domain, paths: ["x.yaml", "a.yaml"] },
+        { pinLock: "pin.toml", egress: "egress.yaml", workflows: "workflows" },
+      ),
+    ).toEqual(["x.yaml", "a.yaml", "b.md", "pin.toml", "egress.yaml", "workflows"]);
+  });
+});
+
+describe("rewritablePaths", () => {
+  // ----- 正常系 -----
+  it("共有のファイルを含め、workflow はディレクトリの代わりに定義だけを並べる", () => {
+    const shared = { pinLock: "pin.toml", egress: "egress.yaml", workflows: "workflows" };
+
+    expect(
+      rewritablePaths([domain, { ...domain, paths: ["x.yaml"] }], shared, [
+        "workflows/ci.yaml",
+        "a.yaml",
+      ]),
+    ).toEqual(["a.yaml", "b.md", "pin.toml", "egress.yaml", "x.yaml", "workflows/ci.yaml"]);
+  });
+});
+
+describe("leftoverDeclarations", () => {
+  const removed: ScannerDomain = { ...domain, paths: ["x.yaml", "x"], egressWorkflows: ["x"] };
+
+  /** 渡した本文だけが在るリポジトリの読み取り。 */
+  const reading =
+    (files: Record<string, string>) =>
+    (file: string): string | null =>
+      files[file] ?? null;
+
+  // ----- 正常系 -----
+  it("何も残っていなければ、文書が在っても無くても空を返す", () => {
+    expect(leftoverDeclarations(removed, reading({}), ["y"])).toEqual([]);
+    expect(
+      leftoverDeclarations(
+        removed,
+        reading({ "a.yaml": "- uses: y\n", "b.md": "## X extra\n\n本文の ## X\n" }),
+        ["y"],
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["消すファイル", { "x.yaml": "" }, [], ["x.yaml"]],
+    ["消すディレクトリ", { x: "" }, [], ["x"]],
+    ["宛先の宣言", {}, ["x"], ["宛先の宣言 x"]],
+    ["塊", { "a.yaml": "- env: x\n" }, [], ["a.yaml"]],
+    ["語句", { "a.yaml": "x / y" }, [], ["a.yaml"]],
+    ["節", { "b.md": "## X\n" }, [], ["b.md"]],
+  ])("%s だけが残っていても拾う", (_, files, egressKeys, expected) => {
+    expect(leftoverDeclarations(removed, reading(files), egressKeys)).toEqual(expected);
+  });
+
+  it("1 つの文書に幾つ残っていても、名前は 1 度だけ出す", () => {
+    const files = { "a.yaml": "# x / y\n- uses: x\n- env: x\n" };
+
+    expect(leftoverDeclarations(removed, reading(files), [])).toEqual(["a.yaml"]);
+  });
+});
+
+describe("partitionDomains", () => {
+  const other: ScannerDomain = {
+    ...domain,
+    key: "y",
+    label: "Y",
+    presenceMarker: "y.yaml",
+    presenceText: undefined,
+    egressWorkflows: ["y"],
+    docBlocks: [],
+    docFragments: [],
+    docSections: [],
+  };
+  const read = (file: string): string | null => (file === "a.yaml" ? "- uses: x\n" : null);
+
+  // ----- 正常系 -----
+  it("目印が在る製品と、何も残っていない製品に分ける", () => {
+    expect(partitionDomains([domain, other], read, ["x"])).toEqual({
+      remaining: [domain],
+      removed: [other],
+    });
+  });
+
+  it("ほかの検査と分け合うファイルが在っても、自分の本文が無ければ撤去済みに入れる", () => {
+    expect(partitionDomains([domain], () => "- uses: y\n", [])).toEqual({
+      remaining: [],
+      removed: [domain],
+    });
+  });
+
+  // ----- 異常系 -----
+  it("目印が無いのに宣言が残る製品があれば、製品と残りの名前を添えて止める", () => {
+    expect(() => partitionDomains([domain, other], read, ["y"])).toThrow(
+      "Y: 目印（y.yaml）はありませんが、次が残っています。撤去の途中の状態です: 宛先の宣言 y",
+    );
+  });
+});
+
+describe("hiddenChanges", () => {
+  // ----- 正常系 -----
+  it("assume-unchanged と skip-worktree の印が付いたファイルだけを選ぶ", () => {
+    expect(hiddenChanges("H a.ts\0h b c.ts\0S d.ts\0s e.ts\0")).toEqual(["b c.ts", "d.ts", "e.ts"]);
+  });
+
+  it("印が無ければ空を返す", () => {
+    expect(hiddenChanges("H a.ts\0H dir/S note.ts\0")).toEqual([]);
+    expect(hiddenChanges("")).toEqual([]);
+  });
+});
+
+describe("blockers", () => {
+  const clean = { changes: "", ignored: [], hidden: [], unreadable: [] };
+
+  // ----- 正常系 -----
+  it("止める理由が無ければ空を返す", () => {
+    expect(blockers(clean)).toEqual([]);
+  });
+
+  // ----- 異常系 -----
+  it("未コミットの変更を、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, changes: " M README.md\n?? new.txt\n" });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain(" M README.md\n?? new.txt");
+  });
+
+  it("git が無視しているファイルを、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, ignored: ["x/.env", "x/log"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("x/.env / x/log");
+  });
+
+  it("変更を git に見せない設定のファイルを、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, hidden: ["x.properties"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("x.properties");
+  });
+
+  it("読めない文書を、名前を添えて挙げる", () => {
+    const reasons = blockers({ ...clean, unreadable: ["SECURITY.md"] });
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("SECURITY.md");
+  });
+
+  it("理由が重なれば、すべて挙げる", () => {
+    const reasons = blockers({
+      changes: "?? a.txt",
+      ignored: ["b.txt"],
+      hidden: ["c.txt"],
+      unreadable: ["d.txt"],
+    });
+
+    expect(reasons).toHaveLength(4);
+    for (const [index, name] of ["a.txt", "b.txt", "c.txt", "d.txt"].entries()) {
+      expect(reasons[index]).toContain(name);
+    }
   });
 });

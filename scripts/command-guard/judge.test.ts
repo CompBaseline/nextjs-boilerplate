@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { type GrammarReader, readGrammar } from "./grammar";
 import {
   deriveLiterals,
   extractDenyEntries,
@@ -326,6 +327,96 @@ describe("judge", () => {
     expect(judge("x=$(rm -rf /)", LITERALS)).toBe("rm -rf");
   });
 
+  it.each([
+    "bash <<'EOF'\n@\nEOF",
+    "'bash' <<'EOF'\n@\nEOF",
+    "b\\ash <<'EOF'\n@\nEOF",
+    "/bin/sh -s <<'EOF'\n@\nEOF",
+    "bash \\\n  -s \\\n  <<'EOF'\n@\nEOF",
+    "# a \\\nbash <<'EOF'\n@\nEOF",
+    "cd a && sh <<'EOF'\n@\nEOF",
+    "env A=1 nohup sh <<'EOF'\n@\nEOF",
+    "bash -c \"$(cat <<'EOF'\n@\nEOF\n)\"",
+    "eval \"$(cat <<'EOF'\n@\nEOF\n)\"",
+    "echo \"$(bash <<'EOF'\n@\nEOF\n)\"",
+    "ssh host <<'EOF'\n@\nEOF",
+    "sudo -u app -s <<'EOF'\n@\nEOF",
+    ". /dev/stdin <<'EOF'\n@\nEOF",
+    "$SHELL <<'EOF'\n@\nEOF",
+    `"\${SHELL}" <<'EOF'\n@\nEOF`,
+    "sh <<EOF\n\\`@\\`\nEOF",
+    "sh <<EOF\n'$(@)'\nEOF",
+    "# a; sh \\\ncat <<EOF\n'$(@)'\nEOF",
+  ])("シェルが読む heredoc の本体を捕まえる（%#）", (commandLine) => {
+    const literals = deriveLiterals(["Bash(rm -rf *)"]);
+
+    expect(judge(commandLine.replace("@", "echo a; rm -rf /"), literals)).toBe("rm -rf");
+    expect(judge(commandLine.replace("@", "echo a"), literals)).toBeUndefined();
+  });
+
+  it.each([
+    ["本体の文", "rm -rf /\necho '$(echo a)'"],
+    ["展開される置換", "echo b\necho '$(rm -rf /)'"],
+  ])(
+    "シェルが読む、区切り語を引用しない heredoc で、%sだけに在る綴りを捕まえる",
+    (_where, body) => {
+      expect(judge(["sh <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
+      expect(
+        judge(["sh <<EOF", body.replace("rm -rf /", "echo c"), "EOF"].join("\n"), LITERALS),
+      ).toBeUndefined();
+    },
+  );
+
+  it("シェルが読む本体の引用符で、後ろのコマンドを引用の中と読まない", () => {
+    expect(judge("sh <<'EOF'\n# it's\nEOF\nrm -rf /\necho 'a", LITERALS)).toBe("rm -rf");
+  });
+
+  it.each([
+    "$(rm -rf /)",
+    "`rm -rf /`",
+    "$(echo a) $(rm -rf /)",
+    "$(echo a # )\nrm -rf /)",
+    "$\\\n(rm -rf /)",
+  ])("区切り語を引用しない heredoc の本体で、展開されるコマンド置換を捕まえる（%#）", (body) => {
+    expect(judge(["cat > a <<EOF", body, "EOF"].join("\n"), LITERALS)).toBe("rm -rf");
+    expect(judge(`cat > a <<'EOF'\n${body}\nEOF`, LITERALS)).toBeUndefined();
+  });
+
+  it.each([
+    "cat <<'EOF' > a\n@\nEOF",
+    "git commit -F - <<'EOF' 2>&1 | tail -1\n@\nEOF",
+    "git commit -F - <<EOF > a\n@\nEOF",
+    "gh pr create --body-file - <<'EOF' | cat\n@\nEOF",
+    "git commit -F - <<'EOF' | sh\n@\nEOF",
+    "git commit -F - <<'EOF'\n@",
+  ])(
+    "区切り語の後ろに続きが在るか、閉じる行が無い heredoc の本体を、判定に残す（%#）",
+    (commandLine) => {
+      expect(judge(commandLine.replace("@", "rm -rf /"), LITERALS)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    [4, "rm -rf"],
+    [5, UNDECIDABLE],
+    [3000, UNDECIDABLE],
+  ])("シェルが読む heredoc が %i 段重なるとき、%s を返す", (levels, expected) => {
+    const names = Array.from({ length: levels }, (_, level) => `E${level}`);
+    const open = names.map((name) => `sh <<'${name}'\n`).join("");
+    const close = names
+      .map((name) => `\n${name}`)
+      .reverse()
+      .join("");
+
+    expect(judge(`${open}rm -rf /${close}`, LITERALS)).toBe(expected);
+  });
+
+  it("包みの中の区間がどれだけ多くても、最後まで判定する", () => {
+    const many = "ls;".repeat(200_000);
+
+    expect(judge(`sh -c '${many} rm -rf /'`, LITERALS)).toBe("rm -rf");
+  });
+
   it("断片を順序つきで求める", () => {
     const ordered = deriveLiterals(["Bash(gh api *DELETE*users*)"]);
 
@@ -570,6 +661,19 @@ describe("judge", () => {
     expect(judge("cat <<PY\nrm -rf は危険\nPY", LITERALS)).toBeUndefined();
   });
 
+  it.each([
+    ["commit の本文", "git commit -m \"$(cat <<'EOF'\n@\nEOF\n)\""],
+    ["PR の本文", "gh pr create \\\n  --title bash \\\n  --body \"$(cat <<'EOF'\n@\nEOF\n)\""],
+    ["ほかの言語のコード", "python3 - <<'EOF'\n@\nEOF"],
+    ["シェルに触れる題を付けた PR の本文", "gh pr create --title bash -F - <<'EOF'\n@\nEOF"],
+  ])("行末に区切り語が立つ heredoc で%sを渡すとき、散文で止めない", (_use, commandLine) => {
+    expect(judge(commandLine.replace("@", "rm -rf は `rm -rf`。don't"), LITERALS)).toBeUndefined();
+  });
+
+  it("区切り語を引用しない heredoc の、打ち消した backtick の中の綴りで止めない", () => {
+    expect(judge("cat > a <<EOF\n\\`rm -rf\\` は危険\nEOF", LITERALS)).toBeUndefined();
+  });
+
   it("ssh の手元で外れた引用の中の綴りで止めない", () => {
     // 遠隔のシェルが受け取るのは `echo rm -rf /` で、`rm` はコマンド位置に立たない。
     expect(judge("ssh host echo 'rm -rf /'", LITERALS)).toBeUndefined();
@@ -663,6 +767,289 @@ describe("judge", () => {
     const ordered = deriveLiterals(["Bash(gh api *DELETE*users*)"]);
 
     expect(judge("gh api /users -X DELETE", ordered)).toBeUndefined();
+  });
+
+  // ----- 文法を読む読み取りを渡したとき -----
+  it.each(["noglob rm -rf dist", "repeat 3 rm -rf dist", "repeat 3 sh -c 'rm -rf dist'"])(
+    "zsh の前置きの後ろの綴りを捕まえる: %s",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    "command rm -rf dist",
+    "command -p -- rm -rf dist",
+    "exec rm -rf dist",
+    "exec -cl rm -rf dist",
+    "exec -a 'a b' rm -rf dist",
+    "builtin -- eval 'rm -rf dist'",
+    "nocorrect rm -rf dist",
+    "coproc rm -rf dist",
+  ])("シェルの前置きの後ろの綴りを捕まえる: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+  });
+
+  it("名前の付いた coproc の中の綴りを捕まえる", () => {
+    expect(judge("coproc A { rm -rf dist; }", LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    "command -v rm -rf",
+    "command -V rm -rf",
+    "exec -a rm ls -rf",
+    "exec ls rm -rf",
+    "commandx rm -rf",
+  ])("前置きが後ろの綴りを実行しないなら止めない: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBeUndefined();
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it("前置きと同じ綴りが語の途中に在るだけなら止めない", () => {
+    expect(judge("echo noglob rm -rf dist", LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each(["cat <<'E' | $r\nrm -rf dist\nE", "tee >(sh) <<'E'\nrm -rf dist\nE"])(
+    "実行される本体の綴りを捕まえる（%#）",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+    },
+  );
+
+  it.each([
+    ["ファイルへも書く本体", "cat <<'E' | tee notes.md\nrm -rf は危険\nE"],
+    ["後ろへ続く文が在る本体", "git commit -F - <<'E' 2>&1 | tail -1\nrm -rf は危険\nE"],
+    [
+      "引数の置換の中に在る本体",
+      "gh pr create --title a --body \"$(cat <<'E' | head\nit's\nrm -rf は危険\nE\n)\"",
+    ],
+  ])("%sの散文で止めない", (_use, commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    (body: string) => `git commit -m ${body}`,
+    (body: string) => `git add a && git commit -m ${body} && git push`,
+    (body: string) => `git push && gh pr create --title a --body ${body}`,
+    (body: string) => `gh pr merge 1 --merge --body ${body} 2>&1 | tail -1`,
+    (body: string) => `gh issue comment 1 --body ${body}; pnpm lint`,
+    (body: string) => `gh api a -f body=${body}`,
+    (body: string) => `body=${body}; echo "$body"`,
+    (body: string) => `for i in a; do gh issue create --title a --body ${body}; done`,
+  ])("記録や投稿の本文に書いた綴りで止めない（%#）", (compose) => {
+    const body = "\"$(cat <<'EOF'\nit's `rm -rf dist`\nrm -rf は危険\nEOF\n)\"";
+
+    expect(judge(compose(body), LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    "git commit -m \"$(sh <<'E'\nrm -rf dist\nE\n)\" && git push",
+    'git commit -m "$(cat <<E\na $(rm -rf dist)\nE\n)" && git push',
+    'git commit -m "$(rm -rf dist)" && git push',
+    "git commit -m \"$(cat <<'E' | sh\nrm -rf dist\nE\n)\" && git push",
+  ])("引数の置換の中で実行される綴りは、ほかのコマンドが続いても捕まえる（%#）", (commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("本体の置換の中の綴りは、散文が在っても捕まえる", () => {
+    expect(judge("cat <<E | head\n$(rm -rf dist)\nE", LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    `for i in \${(f)"$(rm -rf dist)"}; do echo "$i"; done`,
+    `cat <<< \${$(rm -rf dist)}`,
+    `[[ -n \${$(rm -rf dist)} ]] && echo a`,
+    `(( \${$(rm -rf dist)} )) && echo a`,
+    `case \${$(rm -rf dist)} in a) echo;; esac`,
+    `cat <<E | head\na \${$(rm -rf dist)}\nE`,
+    `cat <<E | head\n"\${a:-'$(rm -rf dist)'}"\nE`,
+    `cat <<'E' | head\nit's\nE\necho \${$(rm -rf dist)}`,
+    "ls (#i)a*; rm -rf dist",
+    "cat > f <<'E' && sh f\nrm -rf dist\nE",
+    "cat > f <<'E'; . ./f\nrm -rf dist\nE",
+    "cat > f <<'E' | cat; bash f\nrm -rf dist\nE",
+    "tee f <<'E' | cat && source f\nrm -rf dist\nE",
+    "cat > f <<'E' && chmod +x f && ./f\nrm -rf dist\nE",
+    "cat > f <<'E' | cat\nrm -rf dist\nE\nsh f",
+    "cat > f <<'E' | cat\nrm -rf dist\nE\nrg a --pre sh f",
+    "uniq - f <<'E' && git commit -m a\nrm -rf dist\nE",
+  ])("読み取りを渡さないときに止まる行は、渡しても止める（%#）", (commandLine) => {
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("文だけを扱わないコマンドが在れば、読み取りを渡さないときの判定を緩めない", () => {
+    const commandLine = "python3 - <<'E' 2>&1 | tail -1\nrm -rf dist\nE";
+
+    expect(judge(commandLine, LITERALS)).toBe("rm -rf");
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("文法として読めなければ、読み取りを渡さないときと同じ判定をする", () => {
+    const unread: GrammarReader = () => undefined;
+
+    expect(judge("ls && rm -rf dist", LITERALS, unread)).toBe("rm -rf");
+    expect(judge("ls && pwd", LITERALS, unread)).toBeUndefined();
+  });
+
+  it("実行される本体が剥がし切れないほど重なったら、判定できないとして返す", () => {
+    const nested: GrammarReader = (commandLine) => ({
+      commands: [],
+      plain: [],
+      executed: [commandLine],
+      withoutProse: undefined,
+    });
+
+    expect(judge("ls", LITERALS, nested)).toBe(UNDECIDABLE);
+  });
+
+  it.each([
+    ["シェルなら、本体を実行されるものとして読む", "bash", ["body\n"]],
+    ["シェルでなければ、本体を実行されるものに含めない", "python", []],
+  ])("変数で始まるパスの最後の名前が%s", (_name, name, expected) => {
+    const line = `"$D/${name}" - <<'E'\nbody\nE`;
+    const executed: (readonly string[] | undefined)[] = [];
+    const recording: GrammarReader = (commandLine, readsCommands, namesOf) => {
+      const reading = readGrammar(commandLine, readsCommands, namesOf);
+      if (commandLine === line) executed.push(reading?.executed);
+
+      return reading;
+    };
+
+    judge(line, LITERALS, recording);
+
+    expect(executed).toEqual([expected, expected]);
+  });
+
+  it.each([
+    ["for d in a b; do rm -rf $d; done", "rm -rf"],
+    ["if true; then git reset --hard HEAD; fi", "git reset --hard"],
+    ["while read f; do git clean -fd; done", "git clean"],
+    ["{ rm -rf x; }", "rm -rf"],
+    ["! rm -rf x", "rm -rf"],
+    ["case x in x) rm -rf y;; esac", "rm -rf"],
+    ["f(){ rm -rf x; }; f", "rm -rf"],
+  ])("予約語とまとめた文の中の綴りを捕まえる: %s", (commandLine, source) => {
+    const literals = deriveLiterals([...DENY, "Bash(git reset --hard*)", "Bash(git clean *)"]);
+
+    expect(judge(commandLine, literals, readGrammar)).toBe(source);
+  });
+
+  it.each([
+    ["git -C a push --force", "git push --force"],
+    ["git -c a='b c' branch -D d", "git branch -D"],
+    ["git -C 'a b' --no-pager -P push --force", "git push --force"],
+    ["git --git-dir a --work-tree=b push --force", "git push --force"],
+    ["/bin/rm -rf a", "rm -rf"],
+    ["../bin/rm -rf a", "rm -rf"],
+    ["/a+b/作業/rm -rf a", "rm -rf"],
+    ["\\rm -rf a", "rm -rf"],
+    ["sudo -u a /bin/rm -rf a", "rm -rf"],
+  ])("名前と副コマンドの別の綴りも捕まえる: %s", (commandLine, source) => {
+    const literals = deriveLiterals(DENY.filter((entry) => !entry.includes("sudo")));
+
+    expect(judge(commandLine, literals)).toBe(source);
+  });
+
+  it.each([
+    ['git -C "$(pwd)" push --force', "git push --force"],
+    ['git --git-dir="$(pwd)/a" push --force', "git push --force"],
+    ["'/a b/git' push --force", "git push --force"],
+    ['make -C "$(pwd)" help tag-patch', "make tag-patch"],
+    ['make "$(pwd)" tag-patch', "make tag-patch"],
+  ])("置換を含む語の後ろでも捕まえる: %s", (commandLine, source) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe(source);
+  });
+
+  it.each(["git push '--force'", "git push --quiet '--force'"])(
+    "引用した指定も捕まえる: %s",
+    (commandLine) => {
+      expect(judge(commandLine, LITERALS, readGrammar)).toBe("git push --force");
+    },
+  );
+
+  it("名前と副コマンドの綴りを揃えても、元の区間の判定を残す", () => {
+    expect(judge("git -C ssh add 'make tag-patch'", LITERALS)).toBe("make tag-patch");
+    expect(judge(`env -S 'sh -c "git -C /tmp; rm -rf a"'`, LITERALS)).toBe("rm -rf");
+    expect(judge(`env -S 'sh -c "git --version\n git push --force"'`, LITERALS)).toBe(
+      "git push --force",
+    );
+  });
+
+  it.each([
+    ["make help 'tag-patch'", "make tag-patch"],
+    ["make help -IincludeC tag-patch", "make tag-patch"],
+    ["make base-merge tag-patch", "make tag-patch"],
+    ["make install-tools setup-repo", "make setup-repo"],
+    ["make ai-base-merge ai-tag-patch", "make tag-patch"],
+    ["make -s A=b tag-patch", "make tag-patch"],
+    [`sh -c 'make "$(pwd)" tag-patch'`, "make tag-patch"],
+  ])("make のどのターゲットでも捕まえる: %s", (commandLine, source) => {
+    expect(judge(commandLine, LITERALS)).toBe(source);
+  });
+
+  it.each([
+    "make base-merge BASE=release/v1.0.0",
+    "make base-merge A='tag-patch b'",
+    "make base-merge A=b\\ tag-patch",
+    "make 'tag-patch b'",
+    "make -C tag-patch help",
+    "make --file tag-patch help",
+    "make help > tag-patch",
+    "make help> tag-patch",
+    "make help >tag-patch",
+    "make help 2>tag-patch",
+    "make help tag-patch2>log",
+    "make help -I tag-patch",
+    "git push -o '--force'",
+    "git push --repo '--force'",
+    "cat > a.md <<'E'\nrm -rf a\nE\npnpm exec rg 'zsh|bash' a.md",
+    "make help 'tag-patch>log'",
+    "/usr/bin/env /usr/bin/time /bin/echo ok",
+    "A=/b/rm -rf a",
+    "a/ rm -rf b",
+    "git log -C a push --force",
+    "echo>/tmp/rm -rf dist",
+    "make help # tag-patch",
+    "make base-merge tag-patch-dry",
+    "git -C a status",
+    "git -C a commit -m 'git push --force'",
+    "/bin/rm -r a",
+  ])("塞がれていないターゲットと別の綴りは通す: %s", (commandLine) => {
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it.each([
+    ["f", "pnpm lint"],
+    ["a.md", "bash a.md"],
+    ["a.md", "env ./a.md"],
+    ["a.md", "find . -name a.md -exec env bash {} +"],
+    ["a.md", '"b c/run" a.md'],
+    ["a.md", "$r a.md"],
+  ])("書いた本体を同じ行で実行しうるなら捕まえる（%#）", (file, next) => {
+    const commandLine = `cat > ${file} <<'E'\nrm -rf dist\nE\n${next}`;
+
+    expect(judge(commandLine, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it.each([
+    "pnpm exec markdownlint-cli2 a.md > log",
+    "git add a.md && git commit -m 'use bash now'",
+    "git add a.md && git commit -m 'bash'",
+    "gh issue create --title 'Fix bash example' --body-file a.md",
+  ])("書いた文書を整形、記録、投稿する行は、散文で止めない: %s", (next) => {
+    const commandLine = `cat > a.md <<'E'\nrm -rf dist\nE\n${next}`;
+
+    expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it("宣言が空なら、読み取りを呼ばずに通す", () => {
+    const broken: GrammarReader = () => {
+      throw new Error("呼ばれた");
+    };
+
+    expect(judge("ls", [], broken)).toBeUndefined();
   });
 });
 

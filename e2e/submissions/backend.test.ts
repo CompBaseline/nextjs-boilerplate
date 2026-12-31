@@ -32,8 +32,13 @@ async function start(upstream: Upstream) {
     port: address.port,
     get: (path: string, headers: Record<string, string> = { authorization: TOKEN }) =>
       realFetch(`${origin}${path}`, { headers }),
-    submit: (key: string | null, body: string, token = TOKEN) =>
-      realFetch(`${origin}${OPERATION.order}`, {
+    submit: (
+      key: string | null,
+      body: string,
+      token = TOKEN,
+      operation: string = OPERATION.order,
+    ) =>
+      realFetch(`${origin}${operation}`, {
         method: "POST",
         headers: { authorization: token, ...(key === null ? {} : { "idempotency-key": key }) },
         body,
@@ -155,6 +160,53 @@ describe("serveSubmissionBackend", () => {
     await expect(read()).resolves.toEqual({ groups: [{ userId: "a" }, { userId: "b" }] });
   });
 
+  it("同じキーの 2 回目には、中継せずに初めの応答を返す", async () => {
+    let count = 0;
+    const upstream = vi.fn<Upstream>(async () => {
+      count += 1;
+
+      return Response.json({ count }, { status: 201 });
+    });
+    const backend = await start(upstream);
+
+    await backend.submit("k1", "{}");
+    const again = await backend.submit("k1", "{}");
+
+    expect(again.status).toBe(201);
+    await expect(again.json()).resolves.toEqual({ count: 1 });
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    OPERATION.inquiryMessage,
+    OPERATION.defineCampaign,
+    OPERATION.register,
+    `/v1/inquiries/${USER_ID}/messages`,
+  ])("%s への送信を、ほかの書き込みと分けて数える", async (operation) => {
+    const backend = await start(answering({}, 201));
+
+    await backend.submit("k1", '{"a":1}', TOKEN, operation);
+
+    const submission = { operation, key: "k1", body: '{"a":1}' };
+    await expect(backend.report()).resolves.toEqual({
+      sent: [submission],
+      completed: [submission],
+      written: [],
+    });
+  });
+
+  it("トークンが替わっても、最後に持つ人が同じなら同じ人として数える", async () => {
+    const backend = await start(answering({}, 201));
+    const registering = "Bearer test-registration:eligible:user:one";
+
+    await backend.submit("k1", "{}", registering);
+    await backend.submit("k1", "{}");
+
+    const { sent, completed } = await backend.report(registering);
+    expect(sent).toHaveLength(2);
+    expect(completed).toHaveLength(1);
+  });
+
   it("カートの先頭の行だけを、指示した値に変える", async () => {
     const items = [
       { id: "a", unitPrice: "100", quantity: 1 },
@@ -234,7 +286,44 @@ describe("serveSubmissionBackend", () => {
 
     await backend.submit("k1", '{"a":1}');
 
-    expect((await backend.submit("k1", '{"a":2}')).status).toBe(422);
+    const refused = await backend.submit("k1", '{"a":2}');
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+
+  it("同じキーでも操作が違えば 422 を返し、成立を増やさない", async () => {
+    const backend = await start(answering({}));
+
+    await backend.submit("k1", "{}");
+    const other = await backend.submit("k1", "{}", TOKEN, OPERATION.claim);
+
+    expect(other.status).toBe(422);
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+
+  it("初めの応答ができる前に同じキーが届いたら 409 を返す", async () => {
+    const backend = await start(answering({}, 201));
+    await backend.plan({ held: true });
+
+    const pending = backend.submit("k1", "{}");
+    await vi.waitFor(async () => expect((await backend.report()).completed).toHaveLength(1));
+
+    expect((await backend.submit("k1", "{}")).status).toBe(409);
+    await backend.plan({});
+    expect((await pending).status).toBe(201);
+  });
+
+  it("中継先が断った送信は成立に数えず、同じキーの次の送信を中継する", async () => {
+    const upstream = answering({}, 201);
+    upstream.mockImplementationOnce(async () => Response.json({}, { status: 403 }));
+    const backend = await start(upstream);
+
+    expect((await backend.submit("k1", "{}")).status).toBe(403);
+    expect((await backend.report()).completed).toEqual([]);
+
+    expect((await backend.submit("k1", "{}")).status).toBe(201);
     expect((await backend.report()).completed).toHaveLength(1);
   });
 

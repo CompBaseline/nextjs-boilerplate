@@ -79,14 +79,19 @@ describe("reportWebVital", () => {
     await expect(sentBody(beacon)).resolves.toContain("web-vital");
   });
 
-  it("beacon をキューに載せられなければ keepalive 付きの fetch を使う", () => {
+  it("beacon をキューに載せられなければ、同じ本体と型を keepalive 付きの fetch で送る", () => {
     stubBeacon(false);
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchImpl);
 
     reportWebVital(measurement, "/");
 
-    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ method: "POST", keepalive: true });
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith("/api/telemetry", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "web-vital", route: "/", ...measurement }),
+      keepalive: true,
+    });
   });
 
   // ----- 異常系 -----

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { GetExchangeRatesResponse } from "@/adapters/gen/api/endpoints.zod";
+import { formatReferenceAmount } from "@/model/money";
+
 import { REFERENCE_PATCHES } from "./references";
 import type { DrawFromEndpoint } from "./stable-responses";
 
@@ -88,7 +91,26 @@ function patchOf(name: string) {
   return patch;
 }
 
-const CATEGORY_NAMES = CATEGORIES.map((category) => category.name);
+/** 為替換算の応答を、画面と同じ形の要求で引く。 */
+function exchange(query: Readonly<Record<string, string>>) {
+  const url = `https://api.test/v1/exchange-rates?${new URLSearchParams(query)}`;
+  const generated = {
+    base: "生成された通貨",
+    quote: "生成された通貨",
+    original: "19.99",
+    converted: "-19.99",
+    referenceAmount: {
+      currency: "生成された通貨",
+      amount: 1,
+      rate: "1",
+      rateDate: "生成された日付",
+    },
+  };
+
+  return GetExchangeRatesResponse.parse(
+    patchOf("getGetExchangeRatesResponseMock")(generated, draw, new Request(url)),
+  );
+}
 
 /** 契約から生成した候補 1 件のうち、揃える項目だけを持つ形。 */
 function candidate(id: string) {
@@ -138,12 +160,11 @@ describe("REFERENCE_PATCHES", () => {
   it("商品名と分類を噛み合う組にする", () => {
     const patched = patchOf("getGetProductsDetailResponseMock")(product("p1"), draw) as {
       name: string;
-      category: { name: string };
+      category: unknown;
     };
 
-    // 名前は題材から採るので、生成器が入れた値は残らない。
-    expect(patched.name).not.toBe("生成された商品名");
-    expect(CATEGORY_NAMES).toContain(patched.category.name);
+    expect(patched.name).toBe("ドリップコーヒー 中煎り 200g");
+    expect(patched.category).toEqual({ id: "category-2", name: "食品" });
   });
 
   it("参照の項目以外はそのまま残す", () => {
@@ -167,12 +188,15 @@ describe("REFERENCE_PATCHES", () => {
     const patched = patchOf("getGetProductsResponseMock")(
       { products: [product("p1"), product("p2")], nextCursor: "next" },
       draw,
-    ) as { products: readonly { category: { id: string } }[]; nextCursor: string };
+    ) as {
+      products: readonly { id: string; category: { id: string } }[];
+      nextCursor: string;
+    };
 
-    for (const entry of patched.products) {
-      expect(CATEGORIES.map((category) => category.id)).toContain(entry.category.id);
-    }
-
+    expect(patched.products.map(({ id, category }) => [id, category.id])).toEqual([
+      ["p1", "category-2"],
+      ["p2", "category-5"],
+    ]);
     expect(patched.nextCursor).toBe("next");
   });
 
@@ -180,8 +204,9 @@ describe("REFERENCE_PATCHES", () => {
     const patched = patchOf("getGetProductsLowStockResponseMock")(
       { products: [product("p1"), product("p2")] },
       draw,
-    ) as { products: readonly { status: { id: string } }[] };
+    ) as { products: readonly { id: string; status: { id: string } }[] };
 
+    expect(patched.products.map((entry) => entry.id)).toEqual(["p1", "p2"]);
     for (const entry of patched.products) {
       expect(STATUSES.map((status) => status.id)).toContain(entry.status.id);
     }
@@ -214,6 +239,15 @@ describe("REFERENCE_PATCHES", () => {
     }
   });
 
+  it("状態の識別子が無い商品には、状態の先頭を選ぶ", () => {
+    const patched = patchOf("getGetProductsDetailResponseMock")(
+      { ...product("p1"), status: null },
+      draw,
+    ) as { status: unknown };
+
+    expect(patched.status).toEqual(STATUSES[0]);
+  });
+
   it("購入のステータスを、業務キーを持つ組へ揃える", () => {
     const patched = patchOf("getGetPurchasesDetailResponseMock")(purchase("c1"), draw) as {
       status: { code: number };
@@ -235,6 +269,15 @@ describe("REFERENCE_PATCHES", () => {
     expect(patched.details[0]?.quantity).toBe(2);
   });
 
+  it("商品名を持たない明細には商品名を足さない", () => {
+    const patched = patchOf("getGetPurchasesDetailResponseMock")(
+      { ...purchase("c1"), details: [{ productId: "p1", quantity: 2 }] },
+      draw,
+    ) as { details: unknown };
+
+    expect(patched.details).toStrictEqual([{ productId: "p1", quantity: 2 }]);
+  });
+
   it("値引き額と適用したクーポンを、値引きが立つときだけクーポンが入る組へ揃える", () => {
     const codes = Array.from({ length: 12 }, (_, index) => `c${index}`);
     const patched = codes.map(
@@ -252,9 +295,10 @@ describe("REFERENCE_PATCHES", () => {
 
     for (const entry of patched) {
       expect(entry.discountAmount > 0).toBe(entry.appliedCoupon !== null);
-      // 小計 $10.00 に対して、なし / 定額 $5.00 / 上限 $1.00 の 10% / 上限の無い 15% の切り捨て。
-      expect([0, 500, 100, 150]).toContain(entry.discountAmount);
     }
+
+    // 小計 $10.00 に対して、上限の無い 15% の切り捨て / なし / 定額 $5.00 / 上限 $1.00 の 10%。
+    expect(patched.slice(0, 4).map((entry) => entry.discountAmount)).toEqual([150, 0, 500, 100]);
 
     expect(new Set(patched.map((entry) => entry.appliedCoupon === null)).size).toBe(2);
   });
@@ -304,14 +348,28 @@ describe("REFERENCE_PATCHES", () => {
 
   it("購入一覧は行ごとにステータスと代表商品名を揃える", () => {
     const patched = patchOf("getGetPurchasesResponseMock")(
-      { items: [purchase("c1"), purchase("c2")], nextCursor: null },
+      {
+        items: [
+          { code: "c1", totalAmount: 1_200, status: { id: "s0" } },
+          { code: "c2", status: { id: "s1" } },
+        ],
+        nextCursor: null,
+      },
       draw,
-    ) as { items: readonly { status: { code: number }; firstItemName: string }[] };
+    );
 
-    for (const entry of patched.items) {
-      expect(PURCHASE_STATUSES.map((status) => status.code)).toContain(entry.status.code);
-      expect(entry.firstItemName.length).toBeGreaterThan(0);
-    }
+    expect(patched).toEqual({
+      items: [
+        {
+          code: "c1",
+          totalAmount: 1_200,
+          status: PURCHASE_STATUSES[1],
+          firstItemName: "ランニングシューズ 軽量クッション",
+        },
+        { code: "c2", status: PURCHASE_STATUSES[2], firstItemName: "文庫本カバー 帆布" },
+      ],
+      nextCursor: null,
+    });
   });
 
   it("ステータス別の内訳は同じステータスを 2 度出さない", () => {
@@ -409,6 +467,17 @@ describe("REFERENCE_PATCHES", () => {
     }
   });
 
+  it("識別子も数量も持たない明細は、題材の商品 1 個として揃える", () => {
+    const patched = patchOf("getGetCartsMeResponseMock")({ items: [{}] }, draw) as {
+      items: readonly { productName: unknown; quantity: number }[];
+      subtotalAmount: number;
+    };
+
+    expect(patched.items).toHaveLength(1);
+    expect(patched.items[0]).toMatchObject({ productName: "ワイヤレスイヤホン", quantity: 1 });
+    expect(patched.subtotalAmount).toBe(1_999);
+  });
+
   it("カートの小計を、買える明細の単価と数量から組む", () => {
     const patched = patchOf("getGetCartsMeResponseMock")(
       {
@@ -428,7 +497,75 @@ describe("REFERENCE_PATCHES", () => {
     );
   });
 
+  it.each([
+    ["39.98", "6016.990", 6017, "¥6,017"],
+    ["6721.74", "1011621.870", 1_011_622, "¥1,011,622"],
+    ["0.01", "1.505", 2, "¥2"],
+    ["1", "150.5", 151, "¥151"],
+    ["0.00", "0.000", 0, "¥0"],
+  ])(
+    "%s ドルの換算額を、レートを掛けて円に丸めた組で返す",
+    (original, converted, amount, shown) => {
+      const answer = exchange({ base: "USD", quote: "JPY", original, displayCurrency: "JPY" });
+      const { referenceAmount } = answer;
+
+      expect(answer).toMatchObject({ base: "USD", quote: "JPY", original, converted });
+      expect(referenceAmount).toEqual({
+        currency: "JPY",
+        amount,
+        rate: "150.5",
+        rateDate: "2026-07-21",
+      });
+      if (referenceAmount === null) throw new Error("参考換算額がありません");
+      expect(formatReferenceAmount(referenceAmount, "en-US")).toBe(shown);
+    },
+  );
+
+  it("浮動小数点で表せない桁の金額も、誤差なく換算する", () => {
+    const original = "12345678901234567890.123456789012345678";
+
+    expect(exchange({ original }).converted).toBe("1858024674635802467463.5802467463580245390");
+  });
+
+  it("円の額を整数として正確に表せるところまで返し、超えたら参考換算額を持たない", () => {
+    const amountOf = (original: string) =>
+      exchange({ original, displayCurrency: "JPY" }).referenceAmount?.amount;
+
+    expect(amountOf("59847834157744.12")).toBe(9_007_099_040_740_490);
+    expect(amountOf("60000000000000.02")).toBeUndefined();
+  });
+
+  it("表示通貨の指定が無ければ、参考換算額を持たない", () => {
+    expect(exchange({ original: "39.98" }).referenceAmount).toBeNull();
+  });
+
+  it("金額の無い要求と、要求を渡さない呼び方では、生成された金額を換算する", () => {
+    const expected = { original: "19.99", converted: "3008.495", referenceAmount: null };
+
+    expect(exchange({})).toMatchObject(expected);
+    expect(patchOf("getGetExchangeRatesResponseMock")({ original: "19.99" }, draw)).toMatchObject(
+      expected,
+    );
+  });
+
   // ----- 異常系 -----
+  it("換算元の金額を持たない為替換算の応答は落ちる", () => {
+    expect(() => patchOf("getGetExchangeRatesResponseMock")({}, draw)).toThrow(
+      "換算元の金額を読めません",
+    );
+  });
+
+  it.each(["", "-1", "1.", ".5", "1e3", "一"])("契約が受け付けない金額 %j は落ちる", (original) => {
+    expect(() => exchange({ original })).toThrow("換算元の金額を読めません");
+  });
+
+  it.each([
+    { base: "EUR", quote: "JPY" },
+    { base: "USD", quote: "EUR" },
+  ])("レートを持たない通貨の組 $base → $quote は落ちる", (pair) => {
+    expect(() => exchange({ ...pair, original: "1" })).toThrow("レートを持たない通貨の組です");
+  });
+
   it("小計を持たない購入詳細は値引きを揃えられないので落ちる", () => {
     expect(() =>
       patchOf("getGetPurchasesDetailResponseMock")(
@@ -464,15 +601,17 @@ describe("REFERENCE_PATCHES", () => {
     ).toThrow("分類マスタに");
   });
 
-  it("商品の応答が object でなければ落ちる", () => {
-    expect(() => patchOf("getGetProductsDetailResponseMock")(null, draw)).toThrow(
+  it.each([null, "商品", undefined])("商品の応答が object でなければ落ちる: %s", (response) => {
+    expect(() => patchOf("getGetProductsDetailResponseMock")(response, draw)).toThrow(
       "object ではありません",
     );
   });
 
-  it("参照の項目が契約から消えていれば落ちる", () => {
+  it.each(["category", "status"])("参照の項目 %s が契約から消えていれば落ちる", (key) => {
+    const entries = Object.entries(product("p1")).filter(([name]) => name !== key);
+
     expect(() =>
-      patchOf("getGetProductsDetailResponseMock")({ id: "p1", name: "商品" }, draw),
+      patchOf("getGetProductsDetailResponseMock")(Object.fromEntries(entries), draw),
     ).toThrow("分類または状態を持ちません");
   });
 

@@ -10,6 +10,7 @@ const APP = "http://localhost:3200";
 const SCREENS: readonly ScreenDeclaration[] = [
   { route: "/about", name: "about", path: "/about" },
   { route: "/admin", name: "admin-dashboard", path: "/admin", signedIn: "admin" },
+  { route: "/onboarding", name: "onboarding", path: "/onboarding", signedIn: "unregistered" }, // sample:line
   { route: "/_global-error", skip: "URL では開けない" },
 ];
 
@@ -53,6 +54,20 @@ describe("screenLinks", () => {
       },
     ]);
   });
+
+  // sample:begin
+  it("未登録で開く画面は、session の面で何を選ぶかを添える", () => {
+    expect(
+      screenLinks(APP, ["onboarding"], SCREENS, DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM),
+    ).toEqual([
+      {
+        name: "onboarding",
+        url: `${APP}/dev/session?returnUrl=%2Fonboarding`,
+        note: "登録の状態で「未登録」を選び、session を発行してから開く",
+      },
+    ]);
+  });
+  // sample:end
 
   // ----- 異常系 -----
   it("宣言に無い名前を落とさず、理由を添えて残す", () => {

@@ -57,6 +57,9 @@ const DOCUMENT_LINK_PROTOCOLS: readonly string[] = ["http", "https", "mailto"];
  */
 const DOCUMENT_CODE_CLASS_PATTERN = /^language-[\w+#.-]+$/;
 
+/** `a` に通す属性です。 */
+const DOCUMENT_LINK_ATTRIBUTES: readonly string[] = ["href", "title"];
+
 /** 内容ごと取り除くタグです。 */
 const DOCUMENT_STRIPPED_TAG_NAMES: readonly string[] = ["script", "style"];
 
@@ -83,7 +86,7 @@ export const DOCUMENT_SANITIZE_SCHEMA: Readonly<Schema> = {
     td: ["tr"],
   },
   attributes: {
-    a: ["href", "title"],
+    a: [...DOCUMENT_LINK_ATTRIBUTES],
     img: ["src", "alt", "title"],
     code: [["className", DOCUMENT_CODE_CLASS_PATTERN]],
     ol: ["start"],
@@ -101,4 +104,18 @@ export const DOCUMENT_SANITIZE_SCHEMA: Readonly<Schema> = {
   required: { img: { alt: "" } },
   strip: [...DOCUMENT_STRIPPED_TAG_NAMES],
   tagNames: [...DOCUMENT_TAG_NAMES],
+};
+
+/**
+ * 見出しの錨を集めるための schema です。
+ *
+ * 表示用の schema に `a` の `id` だけを足し、見出しの並びが表示する木と同じになるようにします。
+ * この schema を通した木は表示しません。
+ */
+export const DOCUMENT_ANCHOR_SCHEMA: Readonly<Schema> = {
+  ...DOCUMENT_SANITIZE_SCHEMA,
+  attributes: {
+    ...DOCUMENT_SANITIZE_SCHEMA.attributes,
+    a: [...DOCUMENT_LINK_ATTRIBUTES, "id"],
+  },
 };

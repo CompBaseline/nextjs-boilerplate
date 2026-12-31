@@ -67,16 +67,17 @@ export function BulkIssueConfirmDialog({
   outcomeOpen,
   pending,
 }: BulkIssueConfirmDialogProps) {
-  const dialog = useConfirmationDialog({ onDismiss, openerRef, pending });
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
 
   return (
-    <AlertDialog onOpenChange={dialog.onOpenChange} open={open}>
-      <AlertDialogContent
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-        onOpenAutoFocus={dialog.onOpenAutoFocus}
-      >
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />
@@ -104,7 +105,7 @@ export function BulkIssueConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <div className="outline-hidden" ref={dialog.failureRef} tabIndex={-1}>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
               <Alert variant="destructive">
                 <AlertTitle>
                   {submissionFailureTitle(outcomeOpen, "一括発行できませんでした")}
@@ -119,7 +120,7 @@ export function BulkIssueConfirmDialog({
           )}
           <div
             className={isOutdated ? "outline-hidden" : "contents"}
-            ref={isOutdated ? dialog.failureRef : undefined}
+            ref={isOutdated ? failureRef : undefined}
             tabIndex={-1}
           >
             <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />

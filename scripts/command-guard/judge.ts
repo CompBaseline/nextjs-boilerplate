@@ -14,6 +14,8 @@
 // 読むのはシェルの文法だけである。`python -c` / `node -e` の引数はその言語の文字列で、そこから
 // シェルを呼ぶかどうかは形から分からない。迂回を禁じるのは AGENTS.md の規則であって、ここではない。
 
+import type { GrammarReader } from "./grammar.ts";
+
 /**
  * 区切りの直後はコマンド位置になる。単体の `(` だけは散文に多すぎるので採らない。
  *
@@ -34,10 +36,43 @@ const SHORT_FLAG = /^-[^-\s]+$/;
  * 本体は `[^]` の否定でなく行単位で数える。`[\s\S]*?` と行頭固定の組み合わせは、閉じ綴りが
  * 現れない入力で後戻りが指数的に増える。
  */
-const HEREDOC_BODY = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1\n(?:(?!\2$)[^\n]*\n)*\2$/gm;
+const HEREDOC_BODY = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1\n((?:(?!\2$)[^\n]*\n)*)\2$/gm;
+
+/** 標準入力か引数の文を、コマンド行として読むコマンドの名前。 */
+const READS_COMMANDS: ReadonlySet<string> = new Set([
+  "sh",
+  "bash",
+  "dash",
+  "ksh",
+  "mksh",
+  "zsh",
+  "ash",
+  "hush",
+  "csh",
+  "tcsh",
+  "fish",
+  "ssh",
+  "su",
+  "runuser",
+  "eval",
+  "source",
+  ".",
+]);
+
+/** シェルのパスを持つ変数。 */
+const SHELL_VARIABLE = /^\$\{?(?:SHELL|BASH)\b/;
+
+/** 包みを剥がすと何も残らない `sudo` / `doas`。剥がす前の綴りに当てる。 */
+const PRIVILEGED = /^(?:sudo|doas)\s/;
+
+/** `sudo` / `doas` に、シェルを起動させる指定。 */
+const SHELL_OPTION = /^-(?:(?=[A-Za-z]*$)[A-Za-hj-rt-z]*[is]|-(?:login|shell)$)/;
 
 /** 環境変数の代入 1 語。値は引用や打ち消しを含んでよく、`FOO="a b"` も 1 語として読む。 */
 const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])*`;
+
+/** 引用や打ち消しを含む 1 語。 */
+const WORD = String.raw`(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])+`;
 
 /** `env` の、実行するコマンドの手前に立つ flag と環境変数の代入。`-S` は含まない。 */
 const ENV_OPTIONS = String.raw`(?:(?:-[A-Za-z]*[uC](?:\s+|(?=[^A-Za-z\s]))\S+|--(?:unset|chdir)\s+\S+|-(?![A-Za-z]*S|[A-Za-z]*[uC]\s)[A-Za-z]+|--(?!split-string|(?:unset|chdir)\s)[\w-]+(?:=\S+)?|${ASSIGNMENT})\s+)*`;
@@ -74,6 +109,10 @@ const WRAPPERS: readonly (readonly [RegExp, string])[] = [
   [/^rtk\s+(?:run|summary|smart)\s+/, ""],
   [new RegExp(String.raw`^(?:${ASSIGNMENT}\s+)+`), ""],
   [/^(?:nohup|time)\s+(?:--\s+)?/, ""],
+  [/^(?:noglob|nocorrect|coproc|repeat\s+\S+)\s+/, ""],
+  [/^builtin\s+(?:--\s+)?/, ""],
+  [/^command\s+(?:-p\s+)*(?:--\s+)?(?!-)/, ""],
+  [new RegExp(String.raw`^exec\s+(?:-(?:[cl]*a\s*${WORD}|[cl]+)\s+)*(?:--\s+)?(?!-)`), ""],
   [new RegExp(String.raw`${ENV_SPLIT}(["'])([\s\S]*?)\1`), "$2"],
   [new RegExp(ENV_SPLIT), ""],
   [new RegExp(String.raw`^env\s+${ENV_OPTIONS}(?:--\s+)?`), ""],
@@ -398,21 +437,135 @@ function unwrapStages(segment: string): {
  * @returns 引用と heredoc の本体を空白へ置き換えた行
  */
 export function stripQuoted(commandLine: string): string {
-  return stripQuotes(stripHeredoc(commandLine));
+  return stripQuotes(separateHeredocs(commandLine).text);
+}
+
+/** heredoc の本体を外したコマンド行と、本体のうち実行される綴り。 */
+type Separated = { readonly text: string; readonly executed: readonly string[] };
+
+/**
+ * heredoc の本体を、コマンド行から分ける。
+ *
+ * @remarks
+ * 本体は改行をまたぐので、**区切りで割る前に**分けます。割ったあとでは `\n` が既に境界に
+ * なっていて、散文の 1 行 1 行がコマンド行として現れます。
+ *
+ * 実行される本体は、元の行へ残さず別に返します。残すと、本体の中の引用符が後ろの行の引用符と対になり、
+ * その間のコマンドが引用の中に隠れます。
+ *
+ * @param commandLine - コマンド行
+ * @returns 分けた結果
+ */
+function separateHeredocs(commandLine: string): Separated {
+  const executed: string[] = [];
+  const text = commandLine.replace(
+    HEREDOC_BODY,
+    (_all, quote: string, _word, body: string, at: number) => {
+      const runs = openingLines(commandLine, at).some(readsCommands);
+      executed.push(...executedParts(body, quote !== "", runs).filter((part) => part !== ""));
+
+      return " ";
+    },
+  );
+
+  return { text, executed };
 }
 
 /**
- * heredoc の本体だけを落とす。
+ * heredoc を開く行を、そのままの 1 行と、前の行からの続きを繋いだ 1 行の両方で返す。
  *
  * @remarks
- * 本体は改行をまたぐので、**区切りで割る前に**落とします。割ったあとでは `\n` が既に境界に
- * なっていて、散文の 1 行 1 行がコマンド行として現れます。
+ * コメントや単引用の中の `\` は行を続けない。繋いだ行だけを見ると、続いていない行のコマンドの名前が隠れる。
  *
  * @param commandLine - コマンド行
- * @returns heredoc の本体を空白へ置き換えた行
+ * @param at - 開く記号の位置
+ * @returns 開く記号の手前までの 2 通りの行
  */
-function stripHeredoc(commandLine: string): string {
-  return commandLine.replace(HEREDOC_BODY, " ");
+function openingLines(commandLine: string, at: number): readonly string[] {
+  const line = commandLine.lastIndexOf("\n", at - 1) + 1;
+  let start = line;
+  while (commandLine.endsWith("\\\n", start) && start > 0) {
+    start = commandLine.lastIndexOf("\n", start - 2) + 1;
+  }
+
+  return [commandLine.slice(line, at), commandLine.slice(start, at).replaceAll("\\\n", "")];
+}
+
+/**
+ * 標準入力か引数の文をコマンド行として読むものが、コマンド位置に立つか。
+ *
+ * @param line - 調べる行
+ * @returns 立っていれば true
+ */
+function readsCommands(line: string): boolean {
+  return splitOutsideQuotes(line).some((segment) => {
+    const { stages, unwrapped } = unwrapStages(segment.trim());
+
+    return [...stages, unwrapped].some((stage) => {
+      const words = stage.split(/\s+/);
+      const command = dequote(words.slice(0, 1).join(""));
+
+      return (
+        (PRIVILEGED.test(stage) && words.some((word) => SHELL_OPTION.test(word))) ||
+        READS_COMMANDS.has(command.slice(command.lastIndexOf("/") + 1)) ||
+        SHELL_VARIABLE.test(command)
+      );
+    });
+  });
+}
+
+/**
+ * 包みを 1 枚ずつ剥がしながら、先頭に立つコマンドの名前を返す。
+ *
+ * @param line - コマンド 1 つの綴り
+ * @returns 引用符を外した名前。剥がす前の先頭を最初にした並び
+ */
+function namesOf(line: string): readonly string[] {
+  return unwrapStages(line).stages.map((stage) => dequote(wordsOf(stage).slice(0, 1).join("")));
+}
+
+/**
+ * コマンド行として読むものか、名前が実行するまで決まらないものが、コマンド位置に立つか。
+ *
+ * @param line - 調べる行
+ * @returns 立ちうるなら true
+ */
+function mayReadCommands(line: string): boolean {
+  return (
+    readsCommands(line) ||
+    unwrapStages(line).stages.some(
+      (stage) =>
+        !/^[A-Za-z_]\w*=/.test(stage) &&
+        stage
+          .split(/\s/)
+          .slice(0, 1)
+          .some((name) => /[$`*?]/.test(name) && !/\/[\w.-]+$/.test(dequote(name))),
+    )
+  );
+}
+
+/**
+ * heredoc の本体のうち、シェルが実行しうる部分を取り出す。
+ *
+ * @remarks
+ * 区切り語を引用しない本体では、コマンド置換も実行される。閉じる位置を読み違えないよう、最初の置換から
+ * 本体の終わりまでを返す。本体の全体が読まれるときも、全体とは別に返す。
+ *
+ * @param body - 本体
+ * @param quoted - 区切り語が引用されていれば true
+ * @param runs - 本体の全体がコマンド行として読まれるなら true
+ * @returns 判定に渡す綴り。実行されない文字も含みうる。本体が空なら空文字列も返す
+ */
+function executedParts(body: string, quoted: boolean, runs: boolean): readonly string[] {
+  if (quoted) return runs ? [body] : [];
+
+  const joined = body.replaceAll("\\\n", "");
+  const start = joined.replace(/\\[\s\S]/g, FILL + FILL).search(/`|\$\(/);
+
+  return [
+    ...(runs ? [joined.replace(/\\([$`\\])/g, "$1")] : []),
+    ...(start < 0 ? [] : [joined.slice(start)]),
+  ];
 }
 
 /**
@@ -602,17 +755,125 @@ function remoteCommandLines(segment: string): readonly string[] {
   });
 }
 
+const GIT_VALUED_LONG = "git-dir|work-tree|namespace|super-prefix|config-env|attr-source";
+
+/** コマンドの名前の手前に付く打ち消しとパス、git の副コマンドの前に立つ指定と、落とした後に残す綴り。 */
+const NAME_PREFIXES: readonly (readonly [RegExp, string])[] = [
+  [/^\\(?=[\w./~])/, ""],
+  [/^(?![A-Za-z_]\w*=)(?:[^\s'"\\/<>]*\/)+(?=[\w.-]+(?:\s|$))/, ""],
+  [
+    new RegExp(
+      String.raw`^git\s+(?:(?:-[Cc]\s+${WORD}|--(?:${GIT_VALUED_LONG})\s+${WORD}|-[pP]|--(?!(?:${GIT_VALUED_LONG})\s)[\w-]+(?:=${WORD})?)\s+)+`,
+    ),
+    "git ",
+  ],
+];
+
+/**
+ * コマンドの名前と副コマンドの別の綴りを、宣言と同じ綴りに揃える。
+ *
+ * @remarks
+ * 区切りを越えて読まないよう、区切りで割った後の区間にだけ使う。
+ *
+ * @param segment - 区切りで割った 1 区間
+ * @returns 揃えた綴り。揃える所が無ければ元のまま
+ */
+function alignName(segment: string): string {
+  return NAME_PREFIXES.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    segment,
+  );
+}
+
+/** 引用を 1 語の中に含めて、空白で分けた語。 */
+const WORDS = new RegExp(WORD, "g");
+
+/**
+ * 引用を 1 語の中に含めて、空白で語に分ける。
+ *
+ * @param text - 分ける綴り
+ * @returns 引用符を残した語の並び
+ */
+function wordsOf(text: string): readonly string[] {
+  return Array.from(text.matchAll(WORDS), ([word]) => word);
+}
+
+/** 次の語を値に取る `make` の指定。値を付けて書いた短い指定（`-Cdir`）は含まない。 */
+const MAKE_TAKES_NEXT =
+  /^(?:-[^-CfIoW]*[CfIoW]|--(?:directory|file|makefile|include-dir|old-file|assume-old|what-if|new-file|assume-new|eval))$/;
+
+/**
+ * `make` の行から、ターゲット 1 つずつの行を作る。
+ *
+ * @param stage - 引用を残した 1 区間
+ * @returns ターゲットごとの `make <ターゲット>`。`make` の行でなければ空
+ * @example
+ * ```ts
+ * makeTargets("make -C dir ai-build A=1 'test' > log"); // ["make build", "make test"]
+ * ```
+ */
+function makeTargets(stage: string): readonly string[] {
+  if (!/^make\s/.test(stage)) return [];
+
+  const words = wordsOf(stage).slice(1);
+  const comment = words.findIndex((word) => word.startsWith("#"));
+
+  return words
+    .slice(0, comment < 0 ? undefined : comment)
+    .filter(
+      (_word, at, all) =>
+        !all
+          .slice(Math.max(0, at - 1), at)
+          .some((before) => MAKE_TAKES_NEXT.test(before) || /[<>][&|]?$/.test(before)),
+    )
+    .map((word) => {
+      const at = (maskQuoted(word) ?? word).search(/[<>]/);
+      const before = at < 0 ? word : word.slice(0, at);
+
+      return at > 0 && /^\d+$/.test(before) ? "" : dequote(before);
+    })
+    .filter((word) => word !== "" && !word.startsWith("-") && !/[\s=<>;&|)]/.test(word))
+    .map((word) => `make ${word.replace(/^ai-/, "")}`);
+}
+
 /** 包みを剥がすたびに中身がまたコマンド行になるので、その深さの上限。 */
 const NEST_LIMIT = 4;
 
 /**
- * 剥がし切れなかったときに返す綴り。塞いだ操作の名前ではないので、報告でそれと分かる形にする。
+ * 判定できなかったときに返す綴り。塞いだ操作の名前ではないので、報告でそれと分かる形にする。
  *
  * @remarks
  * 空へ倒すと「塞ぐ対象が無い」と読め、深く包むだけでガードを抜けられるため、判定できないことを
  * 綴りとして返す。
  */
-export const UNDECIDABLE = "(包みが深すぎて判定できません)";
+export const UNDECIDABLE = "(判定できません)";
+
+/** 区間から取り出した、もう一度割るコマンド行と、その深さ。 */
+type Nested = { readonly line: string; readonly depth: number };
+
+/**
+ * 区間から、もう一度割るコマンド行を取り出す。
+ *
+ * @remarks
+ * 名前の綴りを揃えたものは、包みを剥がしていないので深さを進めない。揃えるたびに短くなるので終わる。
+ *
+ * @param segment - 区切りで割った 1 区間
+ * @param unwrapped - 包みを剥がした区間
+ * @param depth - 区間の深さ
+ * @returns もう一度割るコマンド行
+ */
+function nestedLines(segment: string, unwrapped: string, depth: number): readonly Nested[] {
+  const inner =
+    unwrapped === segment
+      ? [...interpreterPayloads(segment), ...remoteCommandLines(segment)]
+      : [unwrapped];
+  const aligned = alignName(segment);
+
+  return [
+    ...inner.map((line) => ({ line, depth: depth + 1 })),
+    ...(aligned === segment ? [] : [{ line: aligned, depth }]),
+  ];
+}
 
 /**
  * コマンド行を、コマンド位置に立つ区間の一覧へ割る。
@@ -638,20 +899,52 @@ function splitSegments(line: string, depth: number): readonly string[] | undefin
     if (!trimmed) continue;
 
     const { stages, unwrapped } = unwrapStages(trimmed);
-    const nested =
-      unwrapped !== trimmed
-        ? [unwrapped]
-        : [...interpreterPayloads(trimmed), ...remoteCommandLines(trimmed)];
-    for (const commandLine of nested) {
-      const inner = splitSegments(commandLine, depth + 1);
+    for (const nested of nestedLines(trimmed, unwrapped, depth)) {
+      const inner = splitSegments(nested.line, nested.depth);
       if (inner === undefined) return undefined;
-      out.push(...inner);
+      for (const found of inner) out.push(found);
     }
     // 包み自身も 1 つのコマンドである。剥がした側だけを見ると、`sudo` のように包みの綴りそのものを
     // 塞いだ宣言が区切りの後ろや別の包みの内側で当たらなくなる。
-    out.push(...stages.map(stripQuotes));
+    out.push(...stages.map(stripQuotes), ...stages.flatMap(makeTargets));
   }
   return out;
+}
+
+/**
+ * heredoc の本体を分けてから、コマンド行を区間の一覧へ割る。
+ *
+ * @remarks
+ * 綴りの読み取りと文法の読み取りの両方で割る。一番外側の行では、引用した本体の散文を先に抜く。
+ *
+ * @param commandLine - コマンド行
+ * @param depth - 包みを剥がした深さ
+ * @param read - 文法の読み取り。無ければ綴りだけで割る
+ * @returns 実行される本体の区間も含む一覧。剥がし切れなければ `undefined`
+ */
+function segmentsOf(
+  commandLine: string,
+  depth: number,
+  read: GrammarReader | undefined,
+): readonly string[] | undefined {
+  if (depth > NEST_LIMIT) return undefined;
+
+  const prosed =
+    depth === 0 ? read?.(commandLine, mayReadCommands, namesOf)?.withoutProse : undefined;
+  const line = prosed ?? commandLine;
+  const reading = read?.(line, mayReadCommands, namesOf);
+  const { text, executed } = separateHeredocs(line);
+  const found = [
+    splitSegments(text, depth),
+    ...executed.map((body) => segmentsOf(body, depth + 1, read)),
+    ...(reading?.commands ?? []).map((command) =>
+      splitSegments(separateHeredocs(command).text, depth),
+    ),
+    ...(reading?.plain ?? []).map((command) => splitSegments(command, depth)),
+    ...(reading?.executed ?? []).map((body) => segmentsOf(body, depth + 1, read)),
+  ];
+
+  return found.every((segments) => segments !== undefined) ? found.flat() : undefined;
 }
 
 /**
@@ -727,11 +1020,18 @@ function hits(segment: string, got: CommandShape, literal: Literal, want: Comman
  *
  * @param commandLine - 判定するコマンド行
  * @param literals - 照合する宣言
+ * @param read - 文法の読み取り。無ければ綴りだけで判定する
  * @returns 当たった綴り。入れ子が深すぎれば {@link UNDECIDABLE}。当たらなければ undefined
  */
-export function judge(commandLine: string, literals: readonly Literal[]): string | undefined {
+export function judge(
+  commandLine: string,
+  literals: readonly Literal[],
+  read?: GrammarReader,
+): string | undefined {
+  if (literals.length === 0) return undefined;
+
   const shapes = literals.map((literal) => ({ literal, want: parseShape(literal.head) }));
-  const segments = splitSegments(stripHeredoc(commandLine), 0);
+  const segments = segmentsOf(commandLine, 0, read);
   if (segments === undefined) return UNDECIDABLE;
 
   for (const segment of segments) {

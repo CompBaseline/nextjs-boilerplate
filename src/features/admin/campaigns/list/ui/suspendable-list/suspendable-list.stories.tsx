@@ -4,17 +4,21 @@ import { idleActionState } from "@/model/action-state";
 import { toPageLinks } from "../../../../page-window";
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../../../paths";
 import { OffsetPagination } from "../../../../ui/offset-pagination/offset-pagination";
+import type { SuspendCampaignAction } from "../../form-state";
 import { ADMIN_CAMPAIGN_ROWS } from "../../list.fixture";
 import { toCampaignListHref } from "../../query";
 import { CampaignSuspension } from "../suspension/suspension";
 import { SuspendableCampaignList } from "./suspendable-list";
+
+/** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
+const idle: SuspendCampaignAction = () => Promise.resolve(idleActionState());
 
 const meta = {
   title: "Features/Admin/Campaigns/List/SuspendableList",
   component: SuspendableCampaignList,
   decorators: [
     (Story) => (
-      <CampaignSuspension place="1" suspendAction={() => Promise.resolve(idleActionState())}>
+      <CampaignSuspension place="1" suspendAction={idle}>
         <Story />
       </CampaignSuspension>
     ),

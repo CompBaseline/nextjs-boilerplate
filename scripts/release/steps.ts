@@ -9,12 +9,13 @@
 export type ReleaseCommand = {
   readonly command: string;
   readonly args: readonly string[];
+  /** 標準入力へ渡す中身。無ければ端末の入力をそのまま継ぐ。 */
+  readonly input?: string;
 };
 
 /** 手順 1 つ。人へ出す 1 行か、走らせる 1 コマンドのどちらか。 */
 export type ReleaseStep =
-  | { readonly kind: "log"; readonly message: string }
-  | ({ readonly kind: "run" } & ReleaseCommand);
+  { readonly kind: "log"; readonly message: string } | ({ readonly kind: "run" } & ReleaseCommand);
 
 /** 出荷済みの断面を持つブランチ。リリースブランチもタグもここから派生する。 */
 export const PRODUCTION_BRANCH = "production";
@@ -38,10 +39,11 @@ export function logStep(message: string): ReleaseStep {
  *
  * @param command - 走らせるコマンド
  * @param args - 引数
+ * @param input - 標準入力へ渡す中身
  * @returns 手順 1 つ
  */
-export function runStep(command: string, args: readonly string[]): ReleaseStep {
-  return { kind: "run", command, args };
+export function runStep(command: string, args: readonly string[], input?: string): ReleaseStep {
+  return { kind: "run", command, args, ...(input === undefined ? {} : { input }) };
 }
 
 /**

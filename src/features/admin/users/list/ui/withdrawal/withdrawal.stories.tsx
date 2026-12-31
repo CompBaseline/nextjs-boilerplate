@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "@/components/design-system/action/button/button";
@@ -100,10 +100,11 @@ const rejectingLate = fn<WithdrawUserAction>(rejecting);
 /** ページを移ると、一覧だけを作り直す。 */
 function PagedWithdrawal({ withdrawAction }: { withdrawAction: WithdrawUserAction }) {
   const [page, setPage] = useState(1);
+  const moveToNext = useCallback(() => setPage((current) => current + 1), []);
 
   return (
     <div className="space-y-4">
-      <Button onClick={() => setPage((current) => current + 1)} variant="outline">
+      <Button onClick={moveToNext} variant="outline">
         次のページへ移る（いま {page} ページ目）
       </Button>
       <UserWithdrawal place={String(page)} withdrawAction={withdrawAction}>

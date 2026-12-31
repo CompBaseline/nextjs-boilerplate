@@ -332,15 +332,17 @@ defines or issues a coupon asks for.
 | `campaigns/new/campaign-rules.ts` | Reading and wording the code, period and limits, and their order relations. Both the sending and receiving sides go through it |
 | `campaigns/new/form-state.ts` `campaigns/new/form-names.ts` | The definition result type, the submission target's type, field labels, and the submission's `name`s |
 | `campaigns/new/use-campaign-values.ts` | Binds `use-coupon-form-values.ts` to this screen's fields and judgment |
+| `campaigns/new/use-held-confirmation.ts` | Fits the opening and closing of the confirmation to the kept submission: coming back to a screen that was left with the confirmation open shows the remaining failure inside it |
 | `campaigns/new/parse-campaign-form.ts` | Reading the submitted definition, idempotency key and confirmation signal |
 | `campaigns/new/campaign-rejection.ts` | Maps a code conflict and the fields the connection target named onto this screen's input fields |
 | `campaigns/new/campaign-feedback.ts` | Which result closes the confirmation |
-| `campaigns/new/campaign-summary.ts` | The values and the read-back the confirmation shows |
+| `campaigns/new/campaign-summary.ts` | The read-back the confirmation shows |
+| `campaigns/new/campaign-content.ts` | Converts between the values of the fields and the content of a kept submission |
 | `campaigns/new/page-content.tsx` | Fetching the categories a scope can choose |
 | `campaigns/new/view.tsx` | The only client island. Holds the submission state, the key and the values being typed; holds the inputs while an outcome is open |
 | `campaigns/new/breadcrumb-content.tsx` | The hierarchy down to the creation screen |
 | `campaigns/new/ui/period-fields/` `campaigns/new/ui/limit-fields/` | The distribution period, coupon validity and limits. The caller holds the values |
-| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. Receives only `formAction` |
+| `campaigns/new/ui/confirm-dialog/` | The confirmation. States that a definition cannot be changed afterwards. The caller holds whether it is open and the result |
 | `campaigns/new/ui/skeleton/` | The form loading UI |
 | `ui/error-state/` | What is shown when fetching fails. Used by the `/admin` error boundary. There is one boundary, so it names no screen |
 | `shipments/` | The shipments screen. **Has its own README** ([README](shipments/README.md)) |
@@ -383,7 +385,7 @@ drawn: the user-facing screen for viewing one product comes from `products`' `fa
 | `withdrawUserAction` | `src/app/admin/users/actions.ts` | `WithdrawUserState` | **Does not make the list refetch** | A conflict is told apart, and shown in a place that remains after the confirmation closes |
 | `reserveIssueAction` / `sendIssueAction` / `endIssueAction` | `src/app/admin/users/actions.ts` | `IssueCouponState`, or why the issue was stopped | **Stays on the screen** and refetches nothing; the screen shows what was issued | A lost recipient replaces the form; a lost scope target goes to its field; fields the connection target named go to their input fields; a `409` is read as a request under the same key still in progress and keeps the inputs held; anything else is shown in the confirmation |
 | `reserveBulkIssueAction` / `sendBulkIssueAction` / `endBulkIssueAction` | `src/app/admin/coupons/actions.ts` | `BulkIssueState`, or why the issue was stopped | **Stays on the screen** and reports the backend's recipient and coupon counts | A `409` is a settled recipient-limit refusal — except on a resend while the outcome is open, where it is worded for a submission still being processed as well and the inputs stay held; a missing scope target goes to its field; an uncertain outcome holds the inputs and key for an identical retry |
-| `createCampaignAction` | `src/app/admin/campaigns/actions.ts` | `CreateCampaignState` | Has the list refetched, then `redirect` to it | A code already used (conflict) goes to the code field — except a conflict on a resend while the outcome is open, which is shown in the confirmation with the inputs still held; fields the connection target named go to their input fields; anything else is shown in the confirmation. While the outcome is open the inputs are held |
+| `createCampaignAction` | `src/app/admin/campaigns/actions.ts` | `CreateCampaignState`, or that the submission was too old and was not sent | Has the list refetched; the screen moves to it after removing the kept submission | A code already used (conflict) goes to the code field — except a conflict on a resend while the outcome is open, which is shown in the confirmation with the inputs still held; fields the connection target named go to their input fields; anything else is shown in the confirmation. While the outcome is open the inputs are held |
 | `suspendCampaignAction` | `src/app/admin/campaigns/actions.ts` | `SuspendCampaignState` | Stays on the list and has it refetched with `refresh()` | An already suspended campaign (conflict) is told apart and also has the list refetched; shown in a place that remains after the confirmation closes |
 
 **Only account closure does not make the list refetch.** The cleanup continues with eventual consistency, so
@@ -426,7 +428,7 @@ route hands the Action down.
 - [ ] A campaign code already in use (409) is shown on the code field
 - [ ] A 409 on a resend while the outcome is open is shown in the confirmation as either case, not on the code field, and the inputs stay held
 - [ ] The order of the period and the limits is shown before sending; the connection target still judges it
-- [ ] A resend while the outcome is open carries the same idempotency key and the inputs stay held; the next screen opened carries a new key
+- [ ] A resend while the outcome is open carries the same idempotency key and the inputs stay held; opening the screen again gives the same content and key back to the person who sent it
 - [ ] A bulk issue's 409 on a resend while the outcome is open keeps the key and the inputs held; on a key's first submission it unlocks them
 - [ ] On the campaign definition, both coupon issues and the inquiry reply, a failure whose outcome is open is not headed as a failed operation
 - [ ] The coupon issue's recipient is fixed by the URL: the screen offers no way to choose it, and the submission carries the recipient the route named

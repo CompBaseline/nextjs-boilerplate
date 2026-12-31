@@ -192,9 +192,10 @@ screens. It does not use the dev server because the baseline images are captured
 **Your local working tree is not touched**, so it can be called with edits in progress. Stop it with Ctrl-C
 when done.
 
-Screens that need a role (screens that declare `signedIn`) redirect to login when opened directly. The URLs
-listed are those of the dev session surface with a destination attached, so choosing a role lands you on
-the intended screen.
+Screens that need a session (screens that declare `signedIn`) redirect to login when opened without one. The URLs
+listed are those of the dev session surface with a destination attached, so choosing the role shown in the list
+lands you on the intended screen.
+For a screen whose note says to choose 「未登録」, choose it as the registration state before issuing the session. <!-- sample:line -->
 
 **The working tree remains.** They accumulate in `tmp/review/` with their `node_modules` and production
 builds, so clean up with **`make review-clean`** (which also cleans up those created by the story-level
@@ -264,6 +265,7 @@ cannot wait for it. Pictures from days it arrived and days it did not alternate 
 The capturing side has to know what to wait for, so the screen declaration
 ([`lib/screens.ts`](lib/screens.ts)) gets, as `settled`, **an element that appears only in the content**.
 Pointing at the frame itself is meaningless.
+A screen that can show a different surface at the same URL gets one too, pointing at an element only the intended surface has.
 
 ```ts
 { route: "/<route>", name: "<screen-name>", path: "/<URL to open>", settled: "<element that appears only in the content>" }
@@ -554,7 +556,8 @@ reason disappears).
 - **Protected screens are not uncapturable; they are just opened differently.** Opened without a session,
   they redirect to login, and what gets captured is the login screen. `signedIn` declares **down to the
   role** because some paths need more than authentication, and opening with an insufficient role gets sent
-  back, again failing to capture the intended screen
+  back, again failing to capture the intended screen.
+  A screen whose content is the registration form declares `unregistered` in place of a role. <!-- sample:line -->
 - **Exclusion declarations carry a reason and a removal condition.** The same shape exists for the named
   a11y disablements (above) and for paths whose nonexistence is intended (the gate below). It is a shared
   shape so that exclusions do not linger, and a test fails an exclusion without a reason
@@ -642,7 +645,7 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
-| `submissions/` | That a submission does not complete twice, that a screen left open does not write as someone else who has signed in since, and that going back or moving to another screen while a submission waits loses neither the navigation nor the failure notice. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
+| `submissions/` | That a submission does not complete twice, that one whose outcome is unknown comes back only to the person who sent it, that a screen left open does not write as someone else who has signed in since, and that going back or moving to another screen while a submission waits loses neither the navigation nor the failure notice. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
 | [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |
@@ -687,7 +690,7 @@ where routes without declarations and declarations without a target both fail ([
 | `journeys/coupons` | My Page, the coupons screen and its claim Server Action it runs through are the sample's screens themselves |
 | `journeys/checkout-coupon` | The cart, the purchase confirmation with its coupon choice, and the confirm Server Action it runs through are the sample's screens themselves |
 | `journeys/form-before-hydration` | The cart and the shipment list it opens, and the Server Actions it submits, are the sample's screens themselves |
-| `submissions/` | The purchase, the coupon claim and the two coupon issues it submits are the sample's screens themselves |
+| `submissions/` | The purchase, the coupon claim, the two coupon issues, the registration, the two inquiry sends and the campaign definition it submits are the sample's screens themselves |
 
 **Remaining specs must point only at remaining screens.** The specs that check mechanisms (consent, CSP,
 cross-origin, public surface, authentication pre-handling) require no sample, so they point at the entry

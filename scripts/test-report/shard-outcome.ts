@@ -7,6 +7,9 @@
 //
 // 各台は自分の終了コードを書き出し、合流側がそれを読む。**判定は台が持ち、ここは運ぶだけ**である。
 
+import type { Draft } from "./fit-within";
+import { tailWriter } from "./format";
+
 /** 分割の 1 台が、何を返して終わったか。 */
 export type ShardOutcome = {
   /** 台の名乗り（`3/4` の形）。 */
@@ -17,6 +20,14 @@ export type ShardOutcome = {
 };
 
 const TAIL_MARKER = "--- tail ---";
+
+/** 台の節の、書き出しと見出しと記録の間。 */
+const GAP = "\n\n";
+
+const EMPTY_TAIL = "(その台のログが空でした)";
+
+/** 本文と台の節の境目。 */
+const DIVIDER = "\n\n---\n\n";
 
 /**
  * 台が書き出した 1 件を読む。
@@ -61,38 +72,86 @@ export function failedShards(outcomes: readonly ShardOutcome[]): readonly ShardO
 }
 
 /**
- * 落ちた台を報告の本文へ組む。落ちた台が無ければ空文字を返す。
+ * 台の見出しを組む。
+ *
+ * @param outcome - 台の結果
+ * @returns 名乗りと終了コードの見出し
+ */
+function headingOf(outcome: ShardOutcome): string {
+  const code = Number.isNaN(outcome.exitCode) ? "不明" : String(outcome.exitCode);
+
+  return `### 台 ${outcome.shard} —— 終了コード ${code}`;
+}
+
+/**
+ * 台の節の書き出し。
  *
  * @remarks
- * **テストの集計より前に置く。** 集計は「通った」としか言えないので、後ろに置くと読み手は先に
- * 緑を読み、赤の理由に辿り着く前に納得してしまう。
+ * テストが落ちた台も 0 以外で終わるので、落ちたテストが在れば、テスト結果の外で落ちたとは言えない。
+ *
+ * @param count - 落ちた台の数
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @returns 書き出しの文
+ */
+function leadOf(count: number, hasTestFailure: boolean): string {
+  return hasTestFailure
+    ? `**${count} 台が、0 でない終了コードで終わりました**。テストが落ちた台も、ここに入ります。`
+    : `**${count} 台が、テスト結果の外で落ちています**。` +
+        "合流した結果には失敗が現れないため、下のテストの集計だけでは緑に見えます。";
+}
+
+/**
+ * 落ちた台の節を書く関数を作る。
  *
  * @param outcomes - 全台の結果
- * @param fence - 末尾のログを記法として読まれない塊にする関数
- * @returns 報告の本文の一節。落ちた台が無ければ空文字
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @returns 台ごとに載せる記録の文字数の上限を受け取り、報告の本文の一節を返す関数。落ちた台が無ければ undefined
  */
-export function formatShardOutcomes(
+export function shardSectionWriter(
   outcomes: readonly ShardOutcome[],
-  fence: (text: string) => readonly string[],
-): string {
-  const failed = failedShards(outcomes);
-  if (failed.length === 0) return "";
+  hasTestFailure: boolean,
+): ((kept: number) => string) | undefined {
+  const failed = failedShards(outcomes).map((outcome) => ({
+    heading: headingOf(outcome),
+    tail: tailWriter(outcome.tail || EMPTY_TAIL),
+  }));
+  if (failed.length === 0) return undefined;
 
-  const lines: string[] = [
-    `**${failed.length} 台が、テスト結果の外で落ちています。**` +
-      "合流した結果には失敗が現れないため、下のテストの集計だけでは緑に見えます。",
-    "",
-  ];
+  const lead = leadOf(failed.length, hasTestFailure);
 
-  for (const outcome of failed) {
-    const code = Number.isNaN(outcome.exitCode) ? "不明" : String(outcome.exitCode);
-    lines.push(
-      `### 台 ${outcome.shard} —— 終了コード ${code}`,
-      "",
-      ...fence(outcome.tail || "(その台のログが空でした)"),
-      "",
-    );
-  }
+  return (kept) =>
+    [lead, ...failed.flatMap(({ heading, tail }) => [heading, tail(kept).join("\n")])].join(GAP);
+}
 
-  return lines.join("\n").trimEnd();
+/**
+ * テストの集計へ、落ちた台の節を足す。
+ *
+ * @remarks
+ * 落ちたテストが在れば、集計を先に置く。コメントは後ろから切られるので、落ちたテストの名前を残すため。
+ *
+ * 無ければ、台の節を先に置く。集計は「通った」としか言えないので、先に置くと、読み手は赤の理由に
+ * 辿り着く前に納得してしまう。
+ *
+ * @param draft - テストの集計
+ * @param outcomes - 全台の結果
+ * @param hasTestFailure - 集計に、落ちたテストが在るか
+ * @returns 台の節を足した報告
+ */
+export function withShardOutcomes(
+  draft: Draft,
+  outcomes: readonly ShardOutcome[],
+  hasTestFailure: boolean,
+): Draft {
+  const sectionOf = shardSectionWriter(outcomes, hasTestFailure);
+  if (sectionOf === undefined) return draft;
+
+  return {
+    ...draft,
+    write: (shape) => {
+      const body = draft.write(shape);
+      const section = sectionOf(shape.log);
+
+      return (hasTestFailure ? [body, section] : [section, body]).join(DIVIDER);
+    },
+  };
 }

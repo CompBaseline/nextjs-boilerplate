@@ -129,11 +129,11 @@ jobs:
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- lockfile-drift-result -->'
+          marker: "<!-- lockfile-drift-result -->"
           status: ${{ steps.drift.outputs.status }}
           title: ${{ steps.drift.outputs.title }}
           body-file: /tmp/lockfile-drift.log
-          details-summary: 'pnpm install / git diff log'
+          details-summary: "pnpm install / git diff log"
 
       - name: Fail if the lockfile drifted
         if: always() && steps.drift.outputs.status != 'success'

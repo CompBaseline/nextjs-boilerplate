@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { HeldReply } from "@/model/held-submission/held-form";
 
 import type { CouponDiscountField } from "../../coupon-discount";
 import type { CouponScopeField } from "../../coupon-scope";
@@ -29,14 +30,13 @@ export const CAMPAIGN_OWN_FIELDS = [
 /** キャンペーンの定義の送信のうち、入力した人が直せる項目。 */
 export type CreateCampaignField = CampaignOwnField | CouponDiscountField | CouponScopeField;
 
-/** キャンペーンの定義の送信の結果。成立すると画面が一覧へ移るため、成功値を持たない。 */
-export type CreateCampaignState = ActionState<null, CreateCampaignField>;
+/** キャンペーンの定義の送信の結果。 */
+export type CreateCampaignState = ActionState<void, CreateCampaignField>;
 
 /** キャンペーンを定義する送信先。 */
 export type CreateCampaignAction = (
-  state: CreateCampaignState,
   formData: FormData,
-) => Promise<CreateCampaignState>;
+) => Promise<HeldReply<void, CreateCampaignField>>;
 
 /**
  * 入力欄の項目名。接続先に弾かれた項目を、項目名を主語にして伝えるために使う。

@@ -4,17 +4,21 @@ import { idleActionState } from "@/model/action-state";
 import { toPageLinks } from "../../../../page-window";
 import { ADMIN_USER_LIST_PATH } from "../../../../paths";
 import { OffsetPagination } from "../../../../ui/offset-pagination/offset-pagination";
+import type { WithdrawUserAction } from "../../form-state";
 import { ADMIN_USER_ROWS } from "../../list.fixture";
 import { toUserListHref, USER_SCOPE } from "../../query";
 import { UserWithdrawal } from "../withdrawal/withdrawal";
 import { WithdrawableUserList } from "./withdrawable-list";
+
+/** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
+const idle: WithdrawUserAction = () => Promise.resolve(idleActionState());
 
 const meta = {
   title: "Features/Admin/Users/List/WithdrawableList",
   component: WithdrawableUserList,
   decorators: [
     (Story) => (
-      <UserWithdrawal place="1" withdrawAction={() => Promise.resolve(idleActionState())}>
+      <UserWithdrawal place="1" withdrawAction={idle}>
         <Story />
       </UserWithdrawal>
     ),

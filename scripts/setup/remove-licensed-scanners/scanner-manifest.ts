@@ -41,7 +41,7 @@ export type ScannerDomain = {
   label: string;
   /** commitlint の prefix を含むコミット件名。 */
   commitSubject: string;
-  /** このファイルが無ければ撤去済みと見なし、その製品には手を付けない。 */
+  /** 在否の目印。無く、ほかの宣言も残っていなければ撤去済みと見なす。ほかの宣言が残っていれば止める。 */
   presenceMarker: string;
   /** 製品がほかの検査とファイルを分け合うとき、`presenceMarker` の中でその製品だけが持つ本文。 */
   presenceText?: string;
@@ -132,7 +132,7 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- sonarcloud-result -->'
+          marker: "<!-- sonarcloud-result -->"
           status: \${{ needs.sonarcloud.outputs.status }}
           title: "\${{ needs.sonarcloud.outputs.title }}"
           body-file: \${{ runner.temp }}/heavy/sonarcloud/sonarcloud-summary.md
@@ -217,13 +217,17 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     docFragments: [
       {
         file: ".github/workflows/ci.yaml",
-        fragment: "vrt, e2e, dast, sonarcloud]",
-        replacement: "vrt, e2e, dast]",
+        fragment: "      - sonarcloud\n",
+        replacement: "",
       },
       {
         file: ".github/workflows/ci.yaml",
-        fragment: "vrt, e2e, dast, sonarcloud,",
-        replacement: "vrt, e2e, dast,",
+        // boilerplate-only:replace-begin
+        fragment: "    # =   - sonarcloud\n",
+        // boilerplate-only:replace-with
+        // = fragment: "      - sonarcloud\n",
+        // boilerplate-only:replace-end
+        replacement: "",
       },
       {
         file: ".github/workflows/README.md",
@@ -317,12 +321,12 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: \${{ secrets.GITHUB_TOKEN }}
-          marker: '<!-- dependency-review-result -->'
+          marker: "<!-- dependency-review-result -->"
           status: \${{ fromJSON(env.STATUSES)['dependency-review'] }}
           title: >-
             \${{ fromJSON('{"success":"## ✅ Dependency review: PASS","failure":"## ❌ Dependency review: FAIL"}')[fromJSON(env.STATUSES)['dependency-review']] }}
           body-file: /tmp/checks/dependency-review.log
-          details-summary: 'この PR が増やした脆弱な依存'
+          details-summary: "この PR が増やした脆弱な依存"
 
 `,
       },

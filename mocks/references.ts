@@ -85,16 +85,15 @@ function entriesOf(response: unknown): readonly MasterEntry[] {
  * @throws {Error} entries が空のとき
  */
 function pick<T>(entries: readonly T[], current: unknown, shift = 0): T {
-  const [first] = entries;
+  const key = typeof current === "string" ? current : "";
+  const offset = [...key].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  const chosen = entries[(offset + shift) % entries.length];
 
-  if (first === undefined) {
+  if (chosen === undefined) {
     throw new Error("マスタの一覧が空です");
   }
 
-  const key = typeof current === "string" ? current : "";
-  const offset = [...key].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-
-  return entries[(offset + shift) % entries.length] ?? first;
+  return chosen;
 }
 
 /**
@@ -215,22 +214,24 @@ function alignProductRanking(response: unknown): unknown {
 /** 適用したクーポンの識別子。購入をまたいで同じクーポンを指してよいので 1 つで足りる。 */
 const APPLIED_COUPON_ID = "0195f0c2-0000-7000-8000-0000000000c1";
 
+/** クーポンの額面と範囲、それによる値引き額の求め方。 */
+type CouponPattern = {
+  readonly discount: Record<string, unknown>;
+  readonly scopeKind: "all" | "category";
+  readonly discountOf: (subtotal: number) => number;
+};
+
 /**
- * 購入に適用したクーポンと、それによる値引き額の組。
+ * 値引きの立つクーポンと、それによる値引き額の組。
  *
  * @remarks
  * 契約は「値引きが立っていること」と「クーポンが入っていること」が常に一致し、値引きは小計を
- * 超えないと言っています。生成器は 2 つを別々に引くため、組をこの表から購入ごとに 1 つ選びます。
+ * 超えないと言っています。生成器は 2 つを別々に引くため、組をこの表から選びます。
  *
  * 小計は $10 以上で生成されます（`orval.config.ts`）。定額と上限付きの定率は、その下限でも
  * 成り立つ額を表に持ち、上限の無い定率だけ小計から求めます。
  */
-const COUPON_PATTERNS: readonly {
-  readonly discount: Record<string, unknown> | null;
-  readonly scopeKind: "all" | "category";
-  readonly discountOf: (subtotal: number) => number;
-}[] = [
-  { discount: null, scopeKind: "all", discountOf: () => 0 },
+const COUPON_PATTERNS: readonly CouponPattern[] = [
   {
     discount: { kind: "flat", value: "5.00", maxAmount: null },
     scopeKind: "all",
@@ -261,14 +262,15 @@ function alignCoupon(
   record: Record<string, unknown>,
   draw: DrawFromEndpoint,
 ): Record<string, unknown> {
-  const pattern = pick(COUPON_PATTERNS, record["code"]);
+  // クーポンを使わない購入も混ぜる。
+  const pattern = pick([null, ...COUPON_PATTERNS], record["code"]);
   const subtotal = record["subtotalAmount"];
 
   if (typeof subtotal !== "number") {
     throw new TypeError("購入の応答が小計を持ちません");
   }
 
-  if (pattern.discount === null) {
+  if (pattern === null) {
     return { discountAmount: 0, appliedCoupon: null };
   }
 
@@ -320,33 +322,32 @@ const CART_UNIT_PRICE_MINOR = 1_999;
  * 小計は買える明細の単価と数量から決まります。明細と別に引くと、明細を足しても小計が合いません。
  *
  * @param response - カートの応答
- * @returns 明細と小計を揃えた応答
+ * @returns 明細と小計を揃えた応答。事情の組の数を超える明細は落とす
  * @throws {TypeError} 応答や明細が読めないとき
- * @throws {Error} 明細の事情の組が無いとき
  */
-function alignCart(response: unknown): unknown {
+function alignCart(
+  response: unknown,
+): Record<string, unknown> & { readonly subtotalAmount: number } {
   const record = recordOf(response, "カート");
-  const lines = arrayOf(record, "items", "カート")
-    .slice(0, CART_LINE_PATTERNS.length)
-    .map((item, index) => {
-      const line = recordOf(item, "カートの明細");
-      const pattern = CART_LINE_PATTERNS[index];
+  const lines = arrayOf(record, "items", "カート").flatMap((item, index) => {
+    const pattern = CART_LINE_PATTERNS[index];
 
-      if (pattern === undefined) {
-        throw new Error("明細の事情の組がありません");
-      }
+    if (pattern === undefined) return [];
 
-      const quantity = typeof line["quantity"] === "number" ? (line["quantity"] % 3) + 1 : 1;
+    const line = recordOf(item, "カートの明細");
+    const quantity = typeof line["quantity"] === "number" ? (line["quantity"] % 3) + 1 : 1;
 
-      return {
+    return [
+      {
         ...line,
         productName: pick(PRODUCT_CATALOGUE, line["productId"], index).name,
         quantity,
         unitPrice: CART_UNIT_PRICE,
         issues: pattern.issues,
         availableQuantity: pattern.availableQuantity,
-      };
-    });
+      },
+    ];
+  });
 
   return {
     ...record,
@@ -387,39 +388,27 @@ const CART_COUPON_EXPIRIES = [
  * @param response - 使えるクーポンの応答
  * @param draw - 参照先の口の応答を引く関数
  * @returns 値引きの立つ組だけへ揃えた応答
- * @throws {TypeError} 応答・小計が読めないとき
- * @throws {Error} 値引きの立つ組が無いとき
+ * @throws {TypeError} 応答や行が読めないとき
  */
 function alignCartCoupons(response: unknown, draw: DrawFromEndpoint): unknown {
   const record = recordOf(response, "使えるクーポン");
-  const subtotal = recordOf(alignCart(draw("getGetCartsMeResponseMock", CART_PATH)), "カート")[
-    "subtotalAmount"
-  ];
+  const { subtotalAmount } = alignCart(draw("getGetCartsMeResponseMock", CART_PATH));
 
-  if (typeof subtotal !== "number") {
-    throw new TypeError("カートの応答が小計を持ちません");
-  }
-
-  const patterns = COUPON_PATTERNS.filter((pattern) => pattern.discount !== null);
   const categories = entriesOf(draw("getGetProductCategoriesResponseMock", CATEGORIES_PATH));
 
   return {
     ...record,
-    coupons: arrayOf(record, "coupons", "使えるクーポン")
-      .slice(0, patterns.length)
-      .map((entry, index) => {
-        const pattern = patterns[index];
-        const candidate = recordOf(entry, "使えるクーポンの行");
-        const coupon = recordOf(candidate["coupon"], "クーポン");
+    coupons: arrayOf(record, "coupons", "使えるクーポン").flatMap((entry, index) => {
+      const pattern = COUPON_PATTERNS[index];
 
-        if (pattern === undefined) {
-          throw new Error("値引きの立つ組がありません");
-        }
+      if (pattern === undefined) return [];
 
-        const targetId =
-          pattern.scopeKind === "category" ? pick(categories, coupon["id"]).id : null;
+      const candidate = recordOf(entry, "使えるクーポンの行");
+      const coupon = recordOf(candidate["coupon"], "クーポン");
+      const targetId = pattern.scopeKind === "category" ? pick(categories, coupon["id"]).id : null;
 
-        return {
+      return [
+        {
           ...candidate,
           coupon: {
             ...coupon,
@@ -430,9 +419,10 @@ function alignCartCoupons(response: unknown, draw: DrawFromEndpoint): unknown {
             usableFrom: null,
             minPurchaseAmount: null,
           },
-          discountAmount: pattern.discountOf(subtotal),
-        };
-      }),
+          discountAmount: pattern.discountOf(subtotalAmount),
+        },
+      ];
+    }),
   };
 }
 
@@ -529,6 +519,91 @@ function alignStatusBreakdown(key: string) {
   };
 }
 
+/** 参考換算に使うレート。契約の例と同じ値。 */
+const REFERENCE_RATE = { currency: "JPY", rate: "150.5", rateDate: "2026-07-21" } as const;
+
+/** レートを持っている通貨の組。 */
+const RATED_PAIR = { base: "USD", quote: REFERENCE_RATE.currency } as const;
+
+/** 契約が受け付ける金額の綴り。 */
+const ORIGINAL_AMOUNT = /^\d{1,20}(?:\.\d{1,18})?$/;
+
+/** 整数へ直した decimal。`value` を 10 の `scale` 乗で割った値を表す。 */
+type ScaledDecimal = { readonly value: bigint; readonly scale: number };
+
+/**
+ * decimal 文字列を、桁を失わない整数へ直す。
+ *
+ * @param text - decimal 文字列
+ * @returns 整数と小数の桁数
+ */
+function scaled(text: string): ScaledDecimal {
+  const point = text.indexOf(".");
+
+  return {
+    value: BigInt(text.replace(".", "")),
+    scale: point === -1 ? 0 : text.length - point - 1,
+  };
+}
+
+/**
+ * 整数へ直した decimal を、文字列へ戻す。
+ *
+ * @param decimal - 整数へ直した値。小数を 1 桁以上持つ
+ * @returns decimal 文字列。終わりの 0 は残す
+ */
+function toDecimalText({ value, scale }: ScaledDecimal): string {
+  const digits = value.toString().padStart(scale + 1, "0");
+
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+/**
+ * 為替換算の金額とレートを、噛み合う組へ揃える。
+ *
+ * @remarks
+ * 生成器は換算後の金額もレートも要求と別に引き、通貨コードには通貨でない文字列を入れます。
+ *
+ * @param response - 為替換算の応答
+ * @param _draw - 使わない
+ * @param request - 換算する金額と表示通貨を持つ要求
+ * @returns 要求の金額（無ければ、生成された金額）を換算した応答。表示通貨の指定が無いか、円の額を整数として正確に表せなければ、
+ * 参考換算額は null
+ * @throws {TypeError} 応答が object でない、または金額を読めないとき
+ * @throws {Error} レートを持たない通貨の組を要求されたとき
+ */
+function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?: Request): unknown {
+  const record = recordOf(response, "為替換算");
+  const query = request === undefined ? new URLSearchParams() : new URL(request.url).searchParams;
+  const original = query.get("original") ?? record["original"];
+
+  if (typeof original !== "string" || !ORIGINAL_AMOUNT.test(original)) {
+    throw new TypeError("換算元の金額を読めません");
+  }
+
+  for (const [side, currency] of Object.entries(RATED_PAIR)) {
+    if ((query.get(side) ?? currency) !== currency) {
+      throw new Error(`レートを持たない通貨の組です: ${side}=${query.get(side)}`);
+    }
+  }
+
+  const amount = scaled(original);
+  const rate = scaled(REFERENCE_RATE.rate);
+  const converted = { value: amount.value * rate.value, scale: amount.scale + rate.scale };
+  const unit = BigInt(10) ** BigInt(converted.scale);
+  const yen = Number((converted.value * BigInt(2) + unit) / (unit * BigInt(2)));
+  const isShown =
+    query.get("displayCurrency") === REFERENCE_RATE.currency && Number.isSafeInteger(yen);
+
+  return {
+    ...record,
+    ...RATED_PAIR,
+    original,
+    converted: toDecimalText(converted),
+    referenceAmount: isShown ? { ...REFERENCE_RATE, amount: yen } : null,
+  };
+}
+
 /**
  * 口をまたいで指し合う項目と、組で決まる値を揃える表。
  *
@@ -556,4 +631,5 @@ export const REFERENCE_PATCHES: ReferencePatches = new Map([
   ["getPatchPurchasesDeliverResponseMock", alignPurchase],
   ["getGetUsersMePurchasesSummaryResponseMock", alignStatusBreakdown("statusBreakdown")],
   ["getGetDashboardSummaryResponseMock", alignStatusBreakdown("purchaseStatusCounts")],
+  ["getGetExchangeRatesResponseMock", alignExchangeRate],
 ]);

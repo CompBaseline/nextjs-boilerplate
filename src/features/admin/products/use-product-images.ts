@@ -166,12 +166,10 @@ export function useProductImages(
   const resending = useRef<Set<string>>(new Set());
 
   const send = useCallback(
-    async (entry: ProductImageEntry) => {
-      if (entry.file === undefined) return;
-
+    async (id: string, file: File) => {
       const formData = new FormData();
       formData.append(VIEWER_FIELD, viewer);
-      formData.append(PRODUCT_FORM_NAMES.images, entry.file);
+      formData.append(PRODUCT_FORM_NAMES.images, file);
 
       // 通信の中断などで action の戻り値を受け取れなかった場合も、画像を送信中のまま残さず
       // 失敗として表示する。
@@ -187,9 +185,9 @@ export function useProductImages(
         failure = UPLOAD_FAILED_MESSAGE;
       }
 
-      resending.current.delete(entry.id);
+      resending.current.delete(id);
       setEntries((current) =>
-        current.map((item) => (item.id === entry.id ? { ...item, failure, imagePath } : item)),
+        current.map((item) => (item.id === id ? { ...item, failure, imagePath } : item)),
       );
     },
     [upload, viewer],
@@ -202,7 +200,7 @@ export function useProductImages(
         const entry: ProductImageEntry = { file, id: newUuid(), name: file.name };
 
         setEntries((current) => [...current, entry]);
-        void send(entry);
+        void send(entry.id, file);
       }
     },
     [send],
@@ -218,13 +216,14 @@ export function useProductImages(
       // 中で送ると 1 回の操作が二重の送信になる。同じ本文を二度送れば保存も二重になる。
       const entry = entries.find((item) => item.id === id);
 
-      if (entry?.failure === undefined || resending.current.has(id)) return;
+      if (entry?.file === undefined || entry.failure === undefined) return;
+      if (resending.current.has(id)) return;
 
       resending.current.add(id);
       setEntries((current) =>
         current.map((item) => (item.id === id ? { ...item, failure: undefined } : item)),
       );
-      void send(entry);
+      void send(id, entry.file);
     },
     [entries, send],
   );

@@ -1,6 +1,8 @@
 import { getMyInquiryHistory } from "@/adapters/server/api/inquiries";
+import { findHeldSeat } from "@/adapters/server/held-submission/held-submission";
 import { withScreenSpan } from "@/observability/render-span";
 
+import { INQUIRY_MESSAGE_OPERATION } from "../form-names";
 import { InquiryThreadView } from "./view";
 
 /**
@@ -13,6 +15,11 @@ import { InquiryThreadView } from "./view";
 export const InquiryThreadPageContent = withScreenSpan(
   "features/inquiry/thread/page-content",
   async () => {
-    return <InquiryThreadView history={await getMyInquiryHistory()} />;
+    const [history, seat] = await Promise.all([
+      getMyInquiryHistory(),
+      findHeldSeat(INQUIRY_MESSAGE_OPERATION),
+    ]);
+
+    return <InquiryThreadView history={history} seat={seat} />;
   },
 );

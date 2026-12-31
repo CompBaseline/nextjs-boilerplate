@@ -62,9 +62,9 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
   const [answer] = answers;
   const keyFor = useSuspendAttempts(answer);
   const unread = useUnreadAnswers(answers, place);
-  const [suspended, reportSuspended] = useState<readonly CampaignId[]>([]);
+  const [suspended, setSuspended] = useState<readonly (string | null)[]>([]);
   const controls = useMemo(
-    () => ({ answer, formAction, keyFor, reportSuspended }),
+    () => ({ answer, formAction, keyFor, reportSuspended: setSuspended }),
     [answer, formAction, keyFor],
   );
 
@@ -73,7 +73,7 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
       <div className="space-y-4">
         <SuspendFeedback
           answers={unread.filter(
-            ({ order, row }) => order === answer.order || !suspended.some((id) => id === row),
+            ({ order, row }) => order === answer.order || !suspended.includes(row),
           )}
         />
         {children}

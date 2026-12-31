@@ -109,8 +109,8 @@ export const ShippingOne: Story = {
 export const Shipped: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () =>
-      succeededActionState(shipmentCounts({ shipped: 3 })),
+    shipAction: fn<ShipmentAction>(() =>
+      Promise.resolve(succeededActionState(shipmentCounts({ shipped: 3 }))),
     ),
   },
   play: async ({ canvasElement }) => {
@@ -123,8 +123,8 @@ export const Shipped: Story = {
 export const PartiallyShipped: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () =>
-      succeededActionState(shipmentCounts({ shipped: 2, refused: 1 })),
+    shipAction: fn<ShipmentAction>(() =>
+      Promise.resolve(succeededActionState(shipmentCounts({ shipped: 2, refused: 1 }))),
     ),
   },
   play: async ({ canvasElement }) => {
@@ -137,8 +137,8 @@ export const PartiallyShipped: Story = {
 export const Refused: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () =>
-      failedActionState({ formError: SHIPMENT_CONFLICT_MESSAGE }),
+    shipAction: fn<ShipmentAction>(() =>
+      Promise.resolve(failedActionState<ShipmentCounts>({ formError: SHIPMENT_CONFLICT_MESSAGE })),
     ),
   },
   play: async ({ canvasElement }) => {
@@ -151,10 +151,10 @@ export const Refused: Story = {
 export const OutcomeOpen: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () => {
+    shipAction: fn<ShipmentAction>(() => {
       const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
 
-      return {
+      return Promise.resolve({
         ...withOpenSubmission(
           failedActionState({
             formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
@@ -164,7 +164,7 @@ export const OutcomeOpen: Story = {
           "",
         ),
         handledCodes: codes,
-      };
+      });
     }),
   },
   play: async ({ canvasElement }) => {
@@ -177,8 +177,8 @@ export const OutcomeOpen: Story = {
 export const PartiallyUnknown: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () =>
-      succeededActionState(shipmentCounts({ shipped: 1, refused: 1, unknown: 1 })),
+    shipAction: fn<ShipmentAction>(() =>
+      Promise.resolve(succeededActionState(shipmentCounts({ shipped: 1, refused: 1, unknown: 1 }))),
     ),
   },
   play: async ({ canvasElement }) => {
@@ -194,7 +194,7 @@ export const PartiallyUnknown: Story = {
 export const NoneShippedWithUnknown: Story = {
   args: {
     group: MULTI_PURCHASE_GROUP,
-    shipAction: fn<ShipmentAction>(async () => {
+    shipAction: fn<ShipmentAction>(() => {
       const codes = MULTI_PURCHASE_GROUP.purchases.map(({ code }) => code);
       const counts = shipmentCounts({ refused: 2, unknown: 1 });
       const failed = failedActionState<ShipmentCounts>({
@@ -202,7 +202,11 @@ export const NoneShippedWithUnknown: Story = {
         kind: ErrorKind.CONFLICT,
       });
 
-      return { ...withOpenSubmission(failed, codes[0] ?? "", ""), counts, handledCodes: codes };
+      return Promise.resolve({
+        ...withOpenSubmission(failed, codes[0] ?? "", ""),
+        counts,
+        handledCodes: codes,
+      });
     }),
   },
   play: async ({ canvasElement }) => {
@@ -219,10 +223,12 @@ export const NoneShippedWithUnknown: Story = {
  * @returns 止まった結果を返す送信先
  */
 function stopping(kind: ErrorKind, counts: ShipmentCounts) {
-  return fn<ShipmentAction>(async () => ({
-    ...failedActionState<ShipmentCounts>({ formError: getDefaultErrorMeta(kind).message, kind }),
-    counts,
-  }));
+  return fn<ShipmentAction>(() =>
+    Promise.resolve({
+      ...failedActionState<ShipmentCounts>({ formError: getDefaultErrorMeta(kind).message, kind }),
+      counts,
+    }),
+  );
 }
 
 /** 応答が届かずに途中で止まった状態。発送した・分からない・送っていないがそろう。 */

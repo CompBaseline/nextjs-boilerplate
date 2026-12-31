@@ -17,12 +17,15 @@ import { ADMIN_CAMPAIGN_LIST_PATH, ADMIN_CAMPAIGN_NEW_PATH } from "@/features/ad
 import { loginPath } from "@/features/auth/facade/paths";
 import { idleActionState } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
+import { HELD_SEAL_FIELD } from "@/model/held-submission/held-form";
+import type { HeldContent } from "@/model/held-submission/held-value";
 import { SESSION_ROLE, type Session, type SessionRole } from "@/model/session";
 import { type ScreenViewer, VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
 const {
   assertViewer,
+  checkHeld,
   createCampaign,
   redirect,
   refresh,
@@ -33,6 +36,7 @@ const {
   warn,
 } = vi.hoisted(() => ({
   assertViewer: vi.fn<(viewer: ScreenViewer) => Promise<void>>(),
+  checkHeld: vi.fn(),
   createCampaign: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
@@ -58,6 +62,7 @@ vi.mock("next/navigation", () => ({ redirect, unstable_rethrow }));
 vi.mock("next/cache", () => ({ refresh, revalidatePath }));
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
 vi.mock("@/adapters/server/auth/viewer", () => ({ assertViewer }));
+vi.mock("@/adapters/server/held-submission/held-submission", () => ({ checkHeld }));
 vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/campaigns")>()),
   createCampaign,
@@ -95,6 +100,12 @@ function suspendForm(overrides: Readonly<Record<string, string | null>> = {}): F
   return form;
 }
 
+/** 封の中の内容。送信を組むたびに替わる。 */
+let sealed: HeldContent = [];
+
+/** 封の外で届く項目。ほかの項目は封に入れる。 */
+const OUTSIDE_SEAL: readonly string[] = ["confirmed", "idempotencyKey", HELD_SEAL_FIELD];
+
 function campaignForm(overrides: Readonly<Record<string, string | null>> = {}): FormData {
   const form = new FormData();
   form.append(VIEWER_FIELD, SCREEN_PERSON.reference);
@@ -115,9 +126,13 @@ function campaignForm(overrides: Readonly<Record<string, string | null>> = {}): 
     idempotencyKey: IDEMPOTENCY_KEY,
     ...overrides,
   };
+  const entries = Object.entries(values).flatMap(([key, value]) =>
+    value === null ? [] : [[key, value] as const],
+  );
+  sealed = entries.filter(([key]) => !OUTSIDE_SEAL.includes(key));
 
-  for (const [key, value] of Object.entries(values)) {
-    if (value !== null) form.append(key, value);
+  for (const [key, value] of entries) {
+    if (OUTSIDE_SEAL.includes(key)) form.append(key, value);
   }
 
   return form;
@@ -132,6 +147,7 @@ function rejectedWithDetails(details: readonly string[]): Error {
 beforeEach(() => {
   vi.clearAllMocks();
   assertViewer.mockResolvedValue();
+  checkHeld.mockImplementation(() => Promise.resolve({ kind: "sendable", content: sealed }));
   verifySession.mockResolvedValue(session(SESSION_ROLE.admin));
   suspendCampaign.mockResolvedValue(undefined);
   createCampaign.mockResolvedValue(undefined);
@@ -294,7 +310,7 @@ describe("suspendCampaignAction", () => {
 describe("createCampaignAction", () => {
   // ----- 正常系 -----
   it("読めた定義と冪等キーをそのまま渡して作らせる", async () => {
-    await createCampaignAction(idleActionState(), campaignForm());
+    await createCampaignAction(campaignForm());
 
     expect(createCampaign).toHaveBeenCalledWith(
       SCREEN_PERSON,
@@ -315,22 +331,65 @@ describe("createCampaignAction", () => {
     );
   });
 
-  it("成立したら、一覧を取り直させ、画面を移さずに成立を返す", async () => {
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+  it("成立したら、一覧を取り直させ、移らずに成立を返す", async () => {
+    const state = await createCampaignAction(campaignForm());
 
-    expect(state).toMatchObject({ status: "success", value: null });
-    expect(revalidatePath).toHaveBeenCalledWith(ADMIN_CAMPAIGN_LIST_PATH);
+    expect(state).toEqual({ status: "success", value: undefined });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
     expect(createCampaign.mock.invocationCallOrder[0]).toBeLessThan(
       revalidatePath.mock.invocationCallOrder[0] ?? 0,
     );
     expect(redirect).not.toHaveBeenCalled();
   });
 
+  it("送る前に、届いた冪等キーと封が、この操作のものかを確かめる", async () => {
+    await createCampaignAction(campaignForm({ [HELD_SEAL_FIELD]: "sealed" }));
+
+    expect(checkHeld).toHaveBeenCalledExactlyOnceWith({
+      operation: "campaign-define",
+      target: null,
+      key: IDEMPOTENCY_KEY,
+      seal: "sealed",
+    });
+  });
+
   // ----- 異常系 -----
+  it("封の外で届いた定義は使わず、封の中の定義で作らせる", async () => {
+    const form = campaignForm();
+    form.set("code", "OTHER");
+
+    await createCampaignAction(form);
+
+    expect(createCampaign).toHaveBeenCalledExactlyOnceWith(
+      SCREEN_PERSON,
+      expect.objectContaining({ code: "WELCOME-2026" }),
+      IDEMPOTENCY_KEY,
+      expect.any(Function),
+    );
+  });
+
+  it("封の期限が過ぎていたら、送らずに、期限を過ぎたことを返す", async () => {
+    checkHeld.mockResolvedValue({ kind: "expired" });
+
+    await expect(createCampaignAction(campaignForm())).resolves.toEqual({ status: "expired" });
+    expect(createCampaign).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("封がこの送信のものでなければ、開き直す案内を返して送らない", async () => {
+    checkHeld.mockResolvedValue({ kind: "mismatched" });
+
+    await expect(createCampaignAction(campaignForm())).resolves.toMatchObject({
+      status: "error",
+      formError: CAMPAIGN_TARGET_LOST_MESSAGE,
+    });
+    expect(createCampaign).not.toHaveBeenCalled();
+  });
+
   it("管理の役割を持たない session なら、送らずに PERMISSION_DENIED で拒む", async () => {
     verifySession.mockResolvedValue(session(SESSION_ROLE.user));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toMatchObject({
       status: "error",
@@ -343,7 +402,7 @@ describe("createCampaignAction", () => {
   it("未認証なら、送らずに作成画面へ戻る入り直しへ送る", async () => {
     verifySession.mockResolvedValue(null);
 
-    await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow(
+    await expect(createCampaignAction(campaignForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ADMIN_CAMPAIGN_NEW_PATH)}`,
     );
     expect(createCampaign).not.toHaveBeenCalled();
@@ -355,14 +414,14 @@ describe("createCampaignAction", () => {
     { name: "冪等キーが UUID の形でない", overrides: { idempotencyKey: "not-a-uuid" } },
     { name: "確認を通った合図が届かない", overrides: { confirmed: null } },
   ])("$name なら、開き直す案内を返して送らない", async ({ overrides }) => {
-    const state = await createCampaignAction(idleActionState(), campaignForm(overrides));
+    const state = await createCampaignAction(campaignForm(overrides));
 
     expect(state).toMatchObject({ status: "error", formError: CAMPAIGN_TARGET_LOST_MESSAGE });
     expect(createCampaign).not.toHaveBeenCalled();
   });
 
   it("読めない入力は、全体の文言を出さずに項目ごとに返して送らない", async () => {
-    const state = await createCampaignAction(idleActionState(), campaignForm({ code: "" }));
+    const state = await createCampaignAction(campaignForm({ code: "" }));
 
     expect(state).toMatchObject({
       status: "error",
@@ -377,7 +436,7 @@ describe("createCampaignAction", () => {
       attempting(createAppError(ErrorKind.UNAUTHENTICATED), "sent", "refused"),
     );
 
-    await expect(createCampaignAction(idleActionState(), campaignForm())).rejects.toThrow(
+    await expect(createCampaignAction(campaignForm())).rejects.toThrow(
       `NEXT_REDIRECT:${loginPath(ADMIN_CAMPAIGN_NEW_PATH)}`,
     );
     expect(createCampaign).toHaveBeenCalledTimes(1);
@@ -389,7 +448,7 @@ describe("createCampaignAction", () => {
       attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
     );
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toEqual({
       status: "error",
@@ -405,7 +464,7 @@ describe("createCampaignAction", () => {
       attempting(rejectedWithDetails(["totalLimit", "perUserLimit"]), "sent", "refused"),
     );
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toEqual({
       status: "error",
@@ -423,7 +482,7 @@ describe("createCampaignAction", () => {
       attempting(rejectedWithDetails(["code", "discount.value"]), "sent", "refused"),
     );
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toEqual({
       status: "error",
@@ -444,7 +503,7 @@ describe("createCampaignAction", () => {
   ])("接続先が$name拒んだら、組み合わせを見直す全体の文言を返す", async ({ error }) => {
     createCampaign.mockImplementation(attempting(error, "sent", "refused"));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toEqual({
       status: "error",
@@ -458,7 +517,7 @@ describe("createCampaignAction", () => {
   it("409 と 422 以外の分類で拒まれたら、分類の既定の文言を返す", async () => {
     createCampaign.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toMatchObject({
       status: "error",
@@ -471,7 +530,7 @@ describe("createCampaignAction", () => {
   it("分類の無い例外で失敗したら、internal として返す", async () => {
     createCampaign.mockImplementation(attempting(new Error("unexpected"), "sent"));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toMatchObject({
       status: "error",
@@ -483,7 +542,7 @@ describe("createCampaignAction", () => {
   it("画面を開いた人が変わっていたら、送らずに、変わったことを返す", async () => {
     assertViewer.mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(assertViewer).toHaveBeenCalledWith(SCREEN_PERSON);
     expect(state).toMatchObject({
@@ -497,7 +556,7 @@ describe("createCampaignAction", () => {
   it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
     createCampaign.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
 
-    const state = await createCampaignAction(idleActionState(), campaignForm());
+    const state = await createCampaignAction(campaignForm());
 
     expect(state).toMatchObject({
       status: "error",

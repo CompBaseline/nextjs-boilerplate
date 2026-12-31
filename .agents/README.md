@@ -168,7 +168,7 @@ checked by `scripts/doc-router.gate.test.ts`.
 answer the same question, and only one of them goes stale. Only destinations that walking does not reach are listed.
 
 A glob is matched as a shell `case` pattern against the repository-root-relative path. **`*` crosses separators**,
-so `src/app/*/layout.tsx` matches at any nesting depth, and `*.test.ts` matches anywhere.
+so `src/app/*/layout.tsx` matches at any nesting depth below `src/app/`, but not `src/app/layout.tsx` itself, and `*.test.ts` matches anywhere.
 When several lines match one path, all of them are returned.
 
 The envelope of the returned text follows the common convention above — the routing-table values are made to declare themselves data, and the single sentence that acts as an instruction

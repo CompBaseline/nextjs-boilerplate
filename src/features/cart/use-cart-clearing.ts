@@ -7,12 +7,9 @@ import {
   useConfirmationDialog,
 } from "@/components/use-confirmation-dialog";
 import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
-import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
-import { hasOpenSubmission } from "@/model/open-submission";
 
 import { type CartActionState, clearCartAction } from "./actions";
-import { CART_TARGET } from "./cart-target";
 import { focusCart } from "./focus-target";
 
 /** カートを空にする確認と送信。 */
@@ -27,8 +24,6 @@ export type CartClearing = {
   readonly pending: boolean;
   /** 直前の送信の結果。利用者が下げた後は、まだ送っていない姿になる。 */
   readonly state: CartActionState;
-  /** 結果の分からない、カートを空にする送信が残っているか。 */
-  readonly isOutcomeOpen: boolean;
   /** 送る。 */
   readonly submit: (formData: FormData) => void;
 };
@@ -48,17 +43,17 @@ function isSettled(state: CartActionState): boolean {
  *
  * @remarks
  * 確認を閉じたときに、開いた操作がもう無ければ、focus の行き先は {@link focusCart} が選びます。
+ * 画面の移動と同時に失敗が届いたときは、閉じ終えてから、移った先の画面で開き直します。
  *
  * @param openerRef - 確認を開く操作。開いたときに focus があった要素へ戻せなければ、ここへ移す
  * @returns 確認と送信
  */
 export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartClearing {
-  const viewer = useViewerValue();
   const [state, dispatch, pending] = useActionState<CartActionState, FormData>(
     clearCartAction,
     idleActionState(),
   );
-  const { close, isOpen, isResultDismissed, markSent, open } = useSubmissionConfirmation({
+  const { close, isOpen, isResultDismissed, markSent, open, reopen } = useSubmissionConfirmation({
     state,
     closes: isSettled,
   });
@@ -66,10 +61,15 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
   const { onCloseAutoFocus } = dialog;
   const returnFocus = useCallback(
     (event: Event) => {
+      if (reopen()) {
+        event.preventDefault();
+        return;
+      }
+
       onCloseAutoFocus(event);
       if (event.defaultPrevented && openerRef.current === null) focusCart(APP_SHELL_MAIN_ID);
     },
-    [onCloseAutoFocus, openerRef],
+    [onCloseAutoFocus, openerRef, reopen],
   );
   const submit = useCallback(
     (formData: FormData) => {
@@ -85,7 +85,6 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
     dialog: { ...dialog, onCloseAutoFocus: returnFocus },
     pending,
     state: isResultDismissed ? idleActionState() : state,
-    isOutcomeOpen: hasOpenSubmission(state, viewer, CART_TARGET),
     submit,
   };
 }

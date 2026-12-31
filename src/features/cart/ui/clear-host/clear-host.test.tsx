@@ -2,12 +2,14 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { startTransition, useLayoutEffect, useRef } from "react";
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { APP_SHELL_MAIN_ID } from "@/components/shell/app-shell/app-shell.definition";
 import { AppShellMenu } from "@/components/shell/app-shell/app-shell-menu";
+import { ViewerBoundary } from "@/components/viewer-boundary";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 
@@ -31,6 +33,20 @@ beforeEach(() => {
   clearCartAction.mockReset();
   clearCartAction.mockResolvedValue(succeededActionState(undefined));
 });
+
+/** 画面が替わった描画で、開いている面をすべて閉じる。 */
+function ScreenChange({ screenName }: { readonly screenName: string }) {
+  const shownRef = useRef(screenName);
+
+  useLayoutEffect(() => {
+    if (shownRef.current === screenName) return;
+
+    shownRef.current = screenName;
+    overlayHistoryStore.dismissAll();
+  }, [screenName]);
+
+  return <h1>{screenName}</h1>;
+}
 
 type FrameProps = {
   /** カートの中身を出しているか。 */
@@ -110,6 +126,57 @@ describe("CartClearHost", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
 
     await waitFor(() => expect(screen.getByRole("button", { name: "カートを開く" })).toHaveFocus());
+  });
+
+  it("画面の移動と同時に失敗が届いたら、移った先で確認を開いて失敗へ focus を移し、閉じると header の入口へ移す", async () => {
+    const at = (screenName: string, hasContents: boolean) => (
+      <>
+        <Frame hasContents={hasContents} />
+        <ScreenChange screenName={screenName} />
+      </>
+    );
+    const { rerender } = render(at("商品一覧", true));
+    const answer = await sendAndHold();
+
+    startTransition(() => rerender(at("マイページ", false)));
+    expect(screen.queryByText("マイページ")).not.toBeInTheDocument();
+    await answer(FAILED);
+    expect(screen.getByText("マイページ")).toBeInTheDocument();
+
+    const dialog = await screen.findByRole("alertdialog");
+    const failure = within(dialog).getByRole("alert");
+
+    expect(failure).toHaveTextContent("応答がありません。");
+    await waitFor(() => expect(failure.parentElement).toHaveFocus());
+    await userEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "カートを開く" })).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    rerender(at("クーポン", false));
+    await act(async () => {});
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("失敗と同時に画面の中身が作り直されたら、確認を開かない", async () => {
+    const at = (screenName: string, viewer: string) => (
+      <>
+        <ViewerBoundary viewer={viewer}>
+          <Frame />
+        </ViewerBoundary>
+        <ScreenChange screenName={screenName} />
+      </>
+    );
+    const { rerender } = render(at("商品一覧", "first"));
+    const answer = await sendAndHold();
+
+    startTransition(() => rerender(at("マイページ", "second")));
+    await answer(FAILED);
+    expect(screen.getByText("マイページ")).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("header の入口も無ければ、閉じると本文へ移す", async () => {

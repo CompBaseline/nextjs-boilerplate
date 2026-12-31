@@ -17,28 +17,28 @@ inputs:
   app-id:
     description: GitHub App ID. Empty means fetch anonymously (public store only).
     required: false
-    default: ''
+    default: ""
   private-key:
     description: Private key of the same App.
     required: false
-    default: ''
+    default: ""
   persist-credentials:
     description: Leave the credentials in the submodule's git config so later steps can push.
     required: false
-    default: 'false'
+    default: "false"
   push:
     description: >-
       Mint `contents: write` on the store and this repository, for the caller that pushes new
       baselines and moves the pointer. Every other caller gets `contents: read` on the store
       alone.
     required: false
-    default: 'false'
+    default: "false"
   pull-requests:
     description: >-
       Ask the installation for `pull_requests: write` as well. Only the caller that has to
       open a pull request sets this; every other caller leaves the token narrower.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   token:

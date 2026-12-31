@@ -20,6 +20,22 @@ describe("toAnchor", () => {
     expect(toAnchor("<em>強調</em>した見出し")).toBe("強調した見出し");
   });
 
+  it("コードの中の山括弧と角括弧は、中の文字を残す", () => {
+    expect(toAnchor("`<purpose>.schema.ts` と `[id](x)`")).toBe("purposeschemats-と-idx");
+  });
+
+  it("コードを含むリンクは、コードの文字だけを残す", () => {
+    expect(toAnchor("[`cn`](cn.ts) の規約")).toBe("cn-の規約");
+  });
+
+  it("タグの形をしていても、名前の後ろが日本語なら文字として残す", () => {
+    expect(toAnchor("<feature 名>")).toBe("feature-名");
+  });
+
+  it("見出しの中のコメントを落とす", () => {
+    expect(toAnchor("節<!-- 注記 -->")).toBe("節");
+  });
+
   // ----- 異常系 -----
   it("記号だけの見出しは空文字になる", () => {
     expect(toAnchor("!!!")).toBe("");
@@ -56,7 +72,31 @@ describe("collectAnchors", () => {
     expect(collectAnchors('<a id="a"></a><a id="b"></a>\n')).toEqual(new Set(["a", "b"]));
   });
 
+  it("先頭の設定の中の `#` は見出しではない", () => {
+    expect(collectAnchors("---\nkey: value\n# 注記\n---\n# 表題\n")).toEqual(new Set(["表題"]));
+  });
+
+  it("区切り線の次の行が見出しなら、設定と見なさずに読む", () => {
+    expect(collectAnchors("---\n# 表題\n\n---\n")).toEqual(new Set(["表題"]));
+  });
+
+  it("連番が別の見出しの綴りと重なるときは、次の番号へ進む", () => {
+    expect(collectAnchors("## A\n## A\n## A-1\n")).toEqual(new Set(["a", "a-1", "a-1-1"]));
+  });
+
+  it("空白の入った id は、錨にしない", () => {
+    expect(collectAnchors('<a id="one two"></a>\n')).toEqual(new Set());
+  });
+
+  it("閉じていない設定の後ろも読む", () => {
+    expect(collectAnchors("---\nkey: value\n# 表題\n")).toEqual(new Set(["表題"]));
+  });
+
   // ----- 異常系 -----
+  it("文中のコードに書いた錨は、例示であって錨ではない", () => {
+    expect(collectAnchors('`<a id="layers"></a>` と書く\n')).toEqual(new Set());
+  });
+
   it("コードフェンスの中の `#` は見出しではない", () => {
     expect(collectAnchors("# 表題\n\n```md\n## 例の節\n```\n")).toEqual(new Set(["表題"]));
   });

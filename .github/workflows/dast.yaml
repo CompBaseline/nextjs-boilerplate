@@ -43,7 +43,7 @@ on:
         value: ${{ jobs.dast.outputs.title }}
   schedule:
     # ZAP's own rules and add-ons change while the code stands still.
-    - cron: '0 3 * * 1'
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:

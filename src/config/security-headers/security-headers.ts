@@ -8,8 +8,8 @@ export type ResponseHeader = {
 export type SecurityHeaderInputs = {
   /** 画像の配信元（`MEDIA_ORIGIN`）。`img-src` に載せる。 */
   readonly mediaOrigin: string;
-  /** 認可要求の送り先（`AUTH_ISSUER`）。`form-action` に載せる。 */
-  readonly authIssuer: string;
+  /** 利用者を送ってよい IdP の origin（`AUTH_ISSUER` と `AUTH_IDP_ORIGINS`）。`form-action` に載せる。 */
+  readonly idpOrigins: readonly string[];
   /**
    * バックエンドの接続先（`APP_API_BASE_URL`）。`connect-src` に載せる。
    *
@@ -28,7 +28,7 @@ export type SecurityHeaderInputs = {
    * @remarks
    * **解釈せずに渡します。** 空が「読み込まない」を意味することの判定はここが持ちます —— 呼び出し
    * 側で真偽値へ潰すと、同じ意味づけが渡す側と受ける側の 2 か所に現れます。他の項目
-   * （`mediaOrigin` / `authIssuer`）も検証済みの生値のまま受けています。
+   * （`mediaOrigin` / `apiOrigin`）も検証済みの生値のまま受けています。
    */
   readonly gtmContainerId: string;
 };
@@ -100,8 +100,8 @@ const STRICT_TRANSPORT_SECURITY = "max-age=31536000";
  *   動きます。`blob:` はアップロード前の preview（`URL.createObjectURL`）が使います
  * - `connect-src` にバックエンドの origin を含めます。購読（長寿命接続）だけはブラウザが直接
  *   開くためで、取得の中継しか無ければ `'self'` で足ります
- * - `form-action` に IdP の origin を含めます。ログインは form の送信で始まり、その応答が IdP へ
- *   リダイレクトします。Chromium は form の送信先だけでなく、その先のリダイレクト先にも
+ * - `form-action` に IdP の origin を含めます。ログインとログアウトは form の送信で始まり、その応答が
+ *   IdP へリダイレクトします。Chromium は form の送信先だけでなく、その先のリダイレクト先にも
  *   `form-action` を適用するため、`'self'` だけだと認可要求が止まります
  * - `'unsafe-eval'` は開発サーバーだけに付けます。React が server 側のエラースタックを組み直すのに
  *   eval を使うためで、本番の React も Next.js も eval を使いません
@@ -114,7 +114,7 @@ const STRICT_TRANSPORT_SECURITY = "max-age=31536000";
 function buildContentSecurityPolicy({
   apiOrigin,
   mediaOrigin,
-  authIssuer,
+  idpOrigins,
   servesOverTls,
   development,
   gtmContainerId,
@@ -137,7 +137,7 @@ function buildContentSecurityPolicy({
     ["connect-src", ["'self'", new URL(apiOrigin).origin, ...tagManagerCollect]],
     ["object-src", ["'none'"]],
     ["base-uri", ["'self'"]],
-    ["form-action", ["'self'", new URL(authIssuer).origin]],
+    ["form-action", ["'self'", ...idpOrigins]],
     ["frame-ancestors", ["'none'"]],
     ...(servesOverTls ? [["upgrade-insecure-requests", []] as const] : []),
   ];

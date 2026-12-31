@@ -5,6 +5,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
 import { createCampaign, suspendCampaign } from "@/adapters/server/api/campaigns";
+import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
@@ -16,7 +17,14 @@ import {
   type SuspendCampaignState,
 } from "@/features/admin/campaigns/list/form-state";
 import { toCampaignFieldErrors } from "@/features/admin/campaigns/new/campaign-rejection";
-import type { CreateCampaignState } from "@/features/admin/campaigns/new/form-state";
+import {
+  CAMPAIGN_DEFINE_OPERATION,
+  CAMPAIGN_FORM_NAMES,
+} from "@/features/admin/campaigns/new/form-names";
+import {
+  CAMPAIGN_TARGET_LOST_MESSAGE,
+  type CreateCampaignField,
+} from "@/features/admin/campaigns/new/form-state";
 import { parseCampaignForm } from "@/features/admin/campaigns/new/parse-campaign-form";
 import { ADMIN_CAMPAIGN_LIST_PATH, ADMIN_CAMPAIGN_NEW_PATH } from "@/features/admin/paths";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -26,6 +34,7 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
@@ -110,14 +119,12 @@ export async function suspendCampaignAction(
  * **409 はコードの欄へ出します。** 422 は名指しされた欄があればそこへ、無ければ全体の文言に
  * まとめます。
  *
- * @param _previous - 直前の action state（本体では参照しない）。
  * @param formData - 定義の送信内容。
- * @returns 送信結果を表す action state。
+ * @returns 送信結果を表す action state。一覧へは、控えを消した画面が移す。期限を過ぎていて送らなかったときは `expired`。
  */
 export async function createCampaignAction(
-  _previous: CreateCampaignState,
   formData: FormData,
-): Promise<CreateCampaignState> {
+): Promise<HeldReply<void, CreateCampaignField>> {
   const viewer = readViewerField(formData);
 
   try {
@@ -128,15 +135,28 @@ export async function createCampaignAction(
     return unsentFailureState("campaign.create", error);
   }
 
-  const parsed = parseCampaignForm(formData);
-
-  if (!parsed.ok) {
-    return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
-  }
-
   const submission = createSubmissionTally();
 
   try {
+    const held = await checkHeld({
+      operation: CAMPAIGN_DEFINE_OPERATION,
+      target: null,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
+      seal: readHeldSeal(formData),
+    });
+    if (held.kind === "expired") return { status: "expired" };
+    if (held.kind === "mismatched") {
+      return failedActionState({ formError: CAMPAIGN_TARGET_LOST_MESSAGE });
+    }
+
+    const parsed = parseCampaignForm(
+      withHeldContent(held.content, formData, [CAMPAIGN_FORM_NAMES.confirmed]),
+    );
+
+    if (!parsed.ok) {
+      return failedActionState({ formError: parsed.formError, fieldErrors: parsed.fieldErrors });
+    }
+
     await createCampaign(viewer, parsed.draft, parsed.idempotencyKey, submission.onAttempt);
   } catch (error) {
     unstable_rethrow(error);
@@ -160,5 +180,5 @@ export async function createCampaignAction(
 
   revalidatePath(ADMIN_CAMPAIGN_LIST_PATH);
 
-  return succeededActionState(null);
+  return succeededActionState(undefined);
 }

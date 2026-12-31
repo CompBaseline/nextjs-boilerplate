@@ -9,6 +9,7 @@ import {
   updateMyProfile,
   withdrawMe,
 } from "@/adapters/server/api/users";
+import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import type { AttemptObserver } from "@/adapters/server/http/request";
 import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
@@ -22,7 +23,10 @@ import {
   failedActionState,
   succeededActionState,
 } from "@/model/action-state";
+import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { carryOpenSubmissions } from "@/model/open-submission";
+import type { ProfileField } from "@/model/user/profile-schema";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
@@ -32,7 +36,11 @@ import {
   WITHDRAW_TARGET,
   type WithdrawFormState,
 } from "./form-state";
-import { parseRegistrationForm } from "./onboarding/parse-registration-form";
+import { REGISTER_OPERATION, RETURN_URL_FIELD } from "./onboarding/form-names";
+import {
+  parseRegistrationForm,
+  readRegistrationReturnUrl,
+} from "./onboarding/parse-registration-form";
 import { parseProfileForm } from "./parse-profile-form";
 import { ONBOARDING_PATH } from "./paths";
 import { toProfileFieldErrors } from "./profile-rejection";
@@ -196,22 +204,43 @@ async function handleRegistrationFailure(
  * 利用者として登録する。
  *
  * @remarks
- * 成立したら戻り先へ送ります（`docs/spec/route/auth/onboarding/page.function.md#submission`）。
- * 戻り先は画面が hidden で載せています。
+ * 成立したら登録の画面を開き直し、その画面が戻り先へ送ります
+ * （`docs/spec/route/auth/onboarding/page.function.md#submission`）。
  *
  * 冪等キーは画面が載せたものをそのまま渡します（`newIdempotencyKey`）。
  *
  * `409` にだけ専用の文言を当てます。登録を送る前の照会の失敗には、分類を付けません。
  *
- * @param _previous - 直前のフォーム状態。ここでは参照しない
  * @param formData - 送信された `FormData`
- * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は戻り先へ redirect するため戻らない
+ * @returns 検証または登録に失敗したときのフォーム状態。成立した場合は redirect するため戻らない。期限を過ぎていて送らなかったときは `expired`
  */
-export async function registerAction(
-  _previous: ProfileFormState,
-  formData: FormData,
-): Promise<ProfileFormState> {
-  const parsed = parseRegistrationForm(formData);
+export async function registerAction(formData: FormData): Promise<HeldReply<void, ProfileField>> {
+  const attempt = formData.get(REGISTRATION_ATTEMPT_FIELD);
+  if (typeof attempt !== "string" || attempt === "") {
+    return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+  }
+
+  let status: Awaited<ReturnType<typeof findRegistrationForAttempt>>;
+  let held: Awaited<ReturnType<typeof checkHeld>>;
+  try {
+    status = await findRegistrationForAttempt(attempt);
+    held = await checkHeld({
+      operation: REGISTER_OPERATION,
+      target: null,
+      key: formData.get(IDEMPOTENCY_KEY_FIELD),
+      seal: readHeldSeal(formData),
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+
+    if (isUnauthenticated(error)) redirect(loginPath(readRegistrationReturnUrl(formData)));
+    return failedActionState({ formError: reportLookupFailure(error) });
+  }
+  if (status !== "eligible") redirect(ONBOARDING_PATH);
+  if (held.kind === "expired") return { status: "expired" };
+  if (held.kind === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+
+  const parsed = parseRegistrationForm(withHeldContent(held.content, formData, [RETURN_URL_FIELD]));
 
   if (parsed.status === "broken-request") {
     return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
@@ -223,22 +252,6 @@ export async function registerAction(
       fieldErrors: parsed.fieldErrors,
     });
   }
-
-  const attempt = formData.get(REGISTRATION_ATTEMPT_FIELD);
-  if (typeof attempt !== "string" || attempt === "") {
-    return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
-  }
-
-  let status: Awaited<ReturnType<typeof findRegistrationForAttempt>>;
-  try {
-    status = await findRegistrationForAttempt(attempt);
-  } catch (error) {
-    unstable_rethrow(error);
-
-    if (isUnauthenticated(error)) redirect(loginPath(parsed.returnUrl));
-    return failedActionState({ formError: reportLookupFailure(error) });
-  }
-  if (status !== "eligible") redirect(ONBOARDING_PATH);
 
   const submission = createSubmissionTally();
 

@@ -20,10 +20,26 @@ describe("getAuthConfig", () => {
     expect(getAuthConfig()).toMatchObject({
       mode: "idp",
       issuer: "https://id.example.test",
+      idpOrigins: ["https://id.example.test"],
       clientId: "nextjs-boilerplate",
       redirectUri: "https://app.example.test/auth/callback",
       scopes: "openid profile",
       sessionSecret: "01234567890123456789012345678901",
+    });
+  });
+
+  it("宣言した IdP の画面の origin を、パスを除いた issuer の origin に加える", async () => {
+    vi.stubEnv("AUTH_ISSUER", "https://id.example.test/realms/shop");
+    vi.stubEnv("AUTH_IDP_ORIGINS", "https://login.example.test,https://logout.example.test");
+    const { getAuthConfig } = await import("./auth.server");
+
+    expect(getAuthConfig()).toMatchObject({
+      issuer: "https://id.example.test/realms/shop",
+      idpOrigins: [
+        "https://id.example.test",
+        "https://login.example.test",
+        "https://logout.example.test",
+      ],
     });
   });
 

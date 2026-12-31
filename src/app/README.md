@@ -62,6 +62,11 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
 - **The tag manager placed behind the consent island** (`analytics.tsx`). A client component that reads the container ID from config and loads only in
   deployments that declare one. It cannot be placed in `components` — that cannot take `config`.
   Tests are treated as `component`
+- **The held-submission islands** (`held-submissions.tsx` and `held-sweep.tsx`). `held-submissions.tsx` supplies the storage and
+  requests a form uses to hold a submission until its outcome is known; the page of a screen that holds one wraps it.
+  `held-sweep.tsx` is mounted by the root layout and asks on every screen whether there are held submissions that may be removed. It
+  loads what it needs only when the tab holds one, so that a screen without such a form is not sent the extra code. They can be
+  placed in neither `components` nor `features`: `components` cannot take `adapters`, `capabilities` or `stores`, and the removal must run on screens that belong to no such feature. Tests are treated as `component`
 
 **A screen that does not pass through a layout shell places its own `main`.** A screen that stands outside a route group (`not-found.tsx` or
 under `dev/`) does not have the landmark the route group's layout places. Without that wrapper, assistive technology
@@ -288,6 +293,7 @@ them.
 The externally visible origin and whether to index are environment variables, held by [`env/README.md`](../../env/README.md#what-to-change-when-adopting). `site.ts` holds only the environment-independent identity.
 
 Set `POLICY_HREF` in [`consent.tsx`](consent.tsx) to the deployment's privacy policy before publishing the app.
+The banner is not shown on that page.
 When the value is unset, the consent banner omits the link.
 The bundled sample uses the `/privacy` page in `(site-info)`, which is removed with the sample. <!-- sample:line -->
 

@@ -70,11 +70,33 @@ jobs:
         id: moved
         env:
           BASE_REF: ${{ github.base_ref }}
+          TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          export -n TOKEN
 
-          git fetch --no-tags --depth=1 origin "${BASE_REF}" >/dev/null 2>&1 || true
+          # The same shape as `actions/diff-scope`, which says why.
+          fetch_base() (
+            { set +x; } 2>/dev/null
+            if [ -n "${TOKEN}" ]; then
+              basic="$({ printf 'x-access-token:%s' "${TOKEN}" | base64 | tr -d '\n'; } 2>/dev/null)" || exit 1
+              echo "::add-mask::${basic}"
+              export GIT_CONFIG_COUNT=2
+              export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+              export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}"
+              export GIT_CONFIG_KEY_1="http.${GITHUB_SERVER_URL}/.followRedirects"
+              export GIT_CONFIG_VALUE_1=false
+              export GIT_TRACE_REDACT=1
+              export GIT_TRACE2=0
+              export GIT_TRACE2_EVENT=0
+              export GIT_TRACE2_PERF=0
+            fi
+            git fetch --no-tags --depth=1 origin "${BASE_REF}" >/dev/null 2>&1
+          )
+
+          fetch_base ||
+            echo "::warning::Could not fetch ${BASE_REF}. If the comparison fails too, the approval label is required."
 
           # Two commits, not `...` — the shallow-checkout reason `actions/diff-scope` gives.
           # Not being able to answer means asking for the label.

@@ -98,6 +98,8 @@ type Fixtures = {
   subject: string;
   /** ログインする。人を省くと、そのテストの人になる。 */
   signInAs: (role: SessionRole, subject?: string) => Promise<void>;
+  /** そのテストの人で、会員登録の途中のログインにする。 */
+  signInToRegister: () => Promise<void>;
   /** そのテストの人の分を指示し、人ごとに数える受け手。 */
   backend: Backend;
 };
@@ -113,6 +115,17 @@ export const test = base.extend<Fixtures>({
       expect(page.context()).toBe(context);
       const response = await context.request.post(TEST_SESSION_PATH, {
         data: { role, subject: as },
+        maxRetries: RESET_RETRIES,
+      });
+
+      expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+    });
+  },
+
+  signInToRegister: async ({ context, subject }, use) => {
+    await use(async () => {
+      const response = await context.request.post(TEST_SESSION_PATH, {
+        data: { role: "user", subject, registration: "eligible" },
         maxRetries: RESET_RETRIES,
       });
 
@@ -180,7 +193,10 @@ export function visibleText(page: Page, text: RegExp) {
  * @param screen - 開く画面
  * @returns 開いたタブ
  */
-export async function openAnother(context: BrowserContext, { path }: Screen): Promise<Page> {
+export async function openAnother(
+  context: BrowserContext,
+  { path }: Pick<Screen, "path">,
+): Promise<Page> {
   const page = await context.newPage();
   await page.goto(path);
 

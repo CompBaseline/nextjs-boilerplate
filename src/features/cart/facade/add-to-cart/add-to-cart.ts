@@ -15,9 +15,9 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { askToCheckFirst, carryOpenSubmissions } from "@/model/open-submission";
+import { type ProductId, toProductId } from "@/model/product/product";
 import { readViewerField } from "@/model/viewer";
 
-import { readProductId } from "../../parse-cart-form";
 import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "./form-state";
 
 /** 送信された内容を解けなかったときの文言。 */
@@ -85,6 +85,18 @@ async function addToCart(
   revalidateCart();
 
   return succeededActionState(undefined);
+}
+
+/**
+ * 送信された内容から、商品を指す値を取り出す。
+ *
+ * @param formData - 送信内容
+ * @returns 値が無い、または文字列でなければ null
+ */
+function readProductId(formData: FormData): ProductId | null {
+  const value = formData.get("productId");
+
+  return typeof value === "string" && value !== "" ? toProductId(value) : null;
 }
 
 /** 外枠に出ている明細を、次の描画で読み直させる。 */

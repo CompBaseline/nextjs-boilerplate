@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CookieTooLargeError } from "@/adapters/server/auth/session-cookie";
 import {
+  beginBrowserAttempt,
   createBrowserAttempt,
   readBrowserAttempt,
   resetBrowserAttempt,
@@ -18,6 +19,7 @@ vi.mock("@/adapters/server/auth/owned-sign-in", () => ({ relayOwnedSignIn }));
 const logger = vi.hoisted(() => ({ warn: vi.fn() }));
 const startAuthorization = vi.hoisted(() => vi.fn());
 const storeTransaction = vi.hoisted(() => vi.fn());
+const assertAuthorizationAllowed = vi.hoisted(() => vi.fn());
 const ownedSignInEnabled = vi.hoisted(() => vi.fn());
 const prepareBrowserAttempt = vi.hoisted(() => vi.fn());
 
@@ -30,6 +32,7 @@ vi.mock("@/adapters/server/auth/session", () => ({
   browserAttemptContext,
   matchesLocalAuthOrigin,
   storeTransaction,
+  assertAuthorizationAllowed,
 }));
 
 vi.mock("@/logging/logging.server", async (importOriginal) => ({
@@ -54,6 +57,23 @@ beforeEach(() => {
     transaction,
   });
 });
+
+/** 所有ログインの画面を開いたブラウザと、その画面からの開始要求を用意する。 */
+function openOwnedForm() {
+  ownedSignInEnabled.mockReturnValue(true);
+  const browser = createBrowserAttempt();
+  if (browser === null) throw new Error("ブラウザ参照を発行できませんでした");
+  prepareBrowserAttempt.mockResolvedValue(browser);
+
+  return {
+    browser,
+    submit: () => {
+      const form = new URL("http://localhost:3000/api/auth/login");
+      form.searchParams.set("formKey", readBrowserAttempt(browser)?.formKey ?? "");
+      return GET(new Request(form));
+    },
+  };
+}
 
 describe("GET", () => {
   // ----- 正常系 -----
@@ -234,6 +254,77 @@ describe("GET", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/login?returnUrl=%2Faccount&error=unavailable");
     expect(storeTransaction).not.toHaveBeenCalled();
+  });
+
+  it("許していない origin の認可画面へは送らず、一時状態も保存せずにログインへ戻す", async () => {
+    assertAuthorizationAllowed.mockImplementation(() => {
+      throw new Error("認可画面の origin が許可されていません");
+    });
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/auth/login?returnUrl=%2Faccount"),
+    );
+
+    expect(assertAuthorizationAllowed).toHaveBeenCalledWith(
+      "https://idp.example.test/oidc/authorize?client_id=x",
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/login?returnUrl=%2Faccount&error=unavailable");
+    expect(storeTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: "認可画面の origin を許していない",
+      step: assertAuthorizationAllowed,
+      failure: new Error("認可画面の origin が許可されていません"),
+      error: "unavailable",
+    },
+    {
+      label: "一時状態が大きすぎて保存できない",
+      step: storeTransaction,
+      failure: new CookieTooLargeError("auth_tx", 4097),
+      error: "not-saved",
+    },
+  ])("$labelときは試行を戻し、同じ画面からやり直せる", async ({ step, failure, error }) => {
+    const { browser, submit } = openOwnedForm();
+    step.mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    const refused = await submit();
+    expect(refused.headers.get("location")).toBe(`/login?returnUrl=%2F&error=${error}`);
+    expect(readBrowserAttempt(browser)?.stage).toBe("idle");
+
+    const retried = await submit();
+    expect(retried.headers.get("location")).toBe(
+      "https://idp.example.test/oidc/authorize?client_id=x",
+    );
+    expect(storeTransaction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        binding: { browser, generation: readBrowserAttempt(browser)?.generation },
+      }),
+    );
+  });
+
+  it("遅れて届いた失敗は、後から始めた試行を戻さない", async () => {
+    const { browser, submit } = openOwnedForm();
+    let later: ReturnType<typeof beginBrowserAttempt> = null;
+    startAuthorization.mockImplementationOnce(async () => {
+      resetBrowserAttempt(browser);
+      later = beginBrowserAttempt(
+        browser,
+        "federation",
+        readBrowserAttempt(browser)?.formKey ?? "",
+      );
+      throw new Error("IdP へ到達できません");
+    });
+
+    await submit();
+
+    const { stage, generation } = readBrowserAttempt(browser) ?? {};
+    expect(stage).toBe("federation");
+    expect(later).toEqual({ browser, generation });
   });
 
   it("一時状態を保存できなくても、認可画面へは送らない", async () => {

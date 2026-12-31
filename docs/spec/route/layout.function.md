@@ -23,6 +23,10 @@ It asks only when "the consent state has been read and nothing has been chosen y
 an "asked but not chosen" state would remain, and the same panel would appear on the next visit. To the user it only multiplies
 things that will not go away; to this side, whether consent was given is never settled.
 
+**It is not shown while the document it links to is open.** The panel covers the background, so showing it there would keep the
+user from reading what the choice depends on. Nothing has been chosen yet, so it asks again as soon as the user moves to another
+screen.
+
 **While asking, the background cannot be operated.** This keeps what can be operated the same for people who see the screen and people
 who use a screen reader.
 

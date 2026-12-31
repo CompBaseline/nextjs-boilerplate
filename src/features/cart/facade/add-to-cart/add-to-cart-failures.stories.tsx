@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { mocked, userEvent, within } from "storybook/test";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { failedActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
-import { CABLE_LINE, EARPHONE_LINE } from "../../cart.fixture";
+import { EARPHONE_LINE, INSUFFICIENT_LINE } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures } from "./add-to-cart-failures";
@@ -19,17 +19,18 @@ const LATE_ANSWER_TIMEOUT_MS = LATE_ANSWER_MS * 2;
 
 /** 一覧に並べる商品。 */
 const PRODUCTS = [
-  { id: EARPHONE_LINE.productId, name: "ワイヤレスイヤホン" },
-  { id: CABLE_LINE.productId, name: "編組ケーブル 2m" },
+  { id: EARPHONE_LINE.productId, name: EARPHONE_LINE.name },
+  { id: INSUFFICIENT_LINE.productId, name: INSUFFICIENT_LINE.name },
 ];
 
 /** 条件を変えると、一覧だけを作り直す。 */
 function FilteredList() {
   const [place, setPlace] = useState(1);
+  const changePlace = useCallback(() => setPlace((current) => current + 1), []);
 
   return (
     <div className="space-y-4">
-      <Button onClick={() => setPlace((current) => current + 1)} variant="outline">
+      <Button onClick={changePlace} variant="outline">
         条件を変える（いま {place} 個目の条件）
       </Button>
       <AddToCartFailures place={String(place)}>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -5,21 +6,25 @@ vi.mock("next/font/google", () => ({
   Geist_Mono: () => ({ variable: "--typeface-geist-mono" }),
   Michroma: () => ({ variable: "--typeface-michroma" }),
 }));
-// 計装は router の文脈と計測器を要求する。器が何を mount しているかはここの観点ではないので、
-// 供給だけを差し替える（計装そのものは telemetry.test.tsx が持つ）。
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-  useParams: () => ({}),
-  useSearchParams: () => new URLSearchParams(),
-  useSelectedLayoutSegments: () => [],
-}));
 vi.mock("@/components/shell/overlay-history-bridge/overlay-history-bridge", () => ({
   OverlayHistoryBridge: () => <div data-slot="overlay-history-bridge" />,
 }));
-vi.mock("next/web-vitals", () => ({ useReportWebVitals: () => undefined }));
-// 同意の島はサーバ側で何も描かない。器が置いていることを見るために、描くものへ差し替える
-// （島そのものの振る舞いは `consent.test.tsx` が持つ）。
-vi.mock("./consent", () => ({ Consent: () => <div data-slot="consent-island" /> }));
+vi.mock("@/observability/trace-context.server", () => ({
+  findActiveTraceparent: () => "00-active-trace",
+}));
+vi.mock("./telemetry", () => ({
+  Telemetry: ({ traceparent }: { readonly traceparent?: string }) => (
+    <i data-slot="telemetry-island" data-traceparent={traceparent} />
+  ),
+}));
+// どちらの島もサーバ側では何も描かないので、内側か外側かが分かる要素へ差し替える。
+vi.mock("./analytics", () => ({ Analytics: () => <i data-slot="analytics-island" /> }));
+vi.mock("./consent", () => ({
+  Consent: ({ children }: { readonly children?: ReactNode }) => (
+    <div data-slot="consent-island">{children}</div>
+  ),
+}));
+vi.mock("./held-sweep", () => ({ HeldSweep: () => <div data-slot="held-sweep" /> }));
 
 const site = vi.hoisted(() => ({ publicOrigin: "https://www.example.test", isIndexable: false }));
 
@@ -110,14 +115,39 @@ describe("RootLayout", () => {
     expect(markup).toMatch(/<body[^>]*><div data-slot="overlay-history-bridge">/);
   });
 
-  it("同意の島を器へ置く", () => {
+  it("期限の掃除を、どの画面にも置く", () => {
     const markup = renderToStaticMarkup(
       <RootLayout>
         <p>テスト用コンテンツ</p>
       </RootLayout>,
     );
 
-    expect(markup).toContain("consent-island");
+    expect(markup).toContain("held-sweep");
+  });
+
+  it("計測の島は、同意の島の内側にだけ置く", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <p>テスト用コンテンツ</p>
+      </RootLayout>,
+    );
+
+    expect(markup).toContain(
+      '<div data-slot="consent-island"><i data-slot="analytics-island"></i></div>',
+    );
+    expect(markup.match(/analytics-island/g)).toHaveLength(1);
+  });
+
+  it("計装の島を 1 つ置き、画面を組んだ要求の trace を渡す", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <p>テスト用コンテンツ</p>
+      </RootLayout>,
+    );
+
+    expect(markup.match(/data-slot="telemetry-island"[^>]*/g)).toEqual([
+      'data-slot="telemetry-island" data-traceparent="00-active-trace"',
+    ]);
   });
 
   it("画面を 1 つの器で包む", () => {

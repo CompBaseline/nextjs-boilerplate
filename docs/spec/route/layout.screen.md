@@ -35,6 +35,9 @@ wording's definition. [Related](#related)).
 **It does not appear immediately after load.** It appears after the browser side finishes reading the consent state (the reason is in
 [`layout.function.md`](layout.function.md)).
 
+**It does not appear on the screen its link points to.** It appears again on the next screen (the reason is in
+[`layout.function.md`](layout.function.md), "Keep asking until a choice is made").
+
 ## Related
 
 - Implementation: `src/app/layout.tsx` / `src/app/consent.tsx`

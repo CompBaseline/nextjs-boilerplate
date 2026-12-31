@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { Button } from "@/components/design-system/action/button/button";
@@ -129,6 +130,17 @@ describe("ExportButton", () => {
     const button = screen.getByRole("button", { name: "書き出しています" });
 
     expect(button).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("生成中は、disabled={false} を渡しても押せない", async () => {
+    const onClick = vi.fn();
+    render(<ExportButton disabled={false} onClick={onClick} pending />);
+
+    const button = screen.getByRole("button", { name: "書き出しています" });
+    await userEvent.click(button);
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("生成が終わったら受け取る link へ変える", () => {

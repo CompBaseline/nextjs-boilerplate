@@ -105,7 +105,7 @@ pnpm install          # 解決が変われば pnpm-lock.yaml を更新
 ## Step 5. 検証
 
 ```sh
-pnpm build            # next build ── 新ランタイムで成功必須
+APP_ENV=local APP_API_MODE=mock pnpm build            # next build ── 新ランタイムで成功必須
 ```
 
 **lint と 2 つのテスト suite は CI が走らせる**（[`docs/playbook.md`](../../../docs/playbook.ja.md)「ゲートを先回りして回さない」）。CI は `mise.toml` が新しくピン留めした Node で走るので、

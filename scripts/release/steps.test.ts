@@ -18,4 +18,17 @@ describe("runStep", () => {
       args: ["fetch", "--tags", "origin"],
     });
   });
+
+  it("標準入力へ渡す中身があれば、それも持つ", () => {
+    expect(runStep("git", ["tag", "-F", "-"], "# 見出し\n")).toEqual({
+      kind: "run",
+      command: "git",
+      args: ["tag", "-F", "-"],
+      input: "# 見出し\n",
+    });
+  });
+
+  it("空の中身も、中身なしとは分けて持つ", () => {
+    expect(runStep("git", ["tag", "-F", "-"], "")).toHaveProperty("input", "");
+  });
 });

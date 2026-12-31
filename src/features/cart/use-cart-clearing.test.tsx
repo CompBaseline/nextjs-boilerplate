@@ -6,14 +6,12 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
-import { withOpenSubmission } from "@/model/open-submission.fixture";
 
 const { clearCartAction } = vi.hoisted(() => ({ clearCartAction: vi.fn() }));
 
 vi.mock("./actions", () => ({ clearCartAction }));
 
 import type { CartActionState } from "./actions";
-import { CART_TARGET } from "./cart-target";
 import { useCartClearing } from "./use-cart-clearing";
 
 const NO_OPENER = { current: null };
@@ -45,7 +43,6 @@ describe("useCartClearing", () => {
     expect(result.current).toMatchObject({
       isOpen: false,
       pending: false,
-      isOutcomeOpen: false,
       state: { status: "idle" },
     });
   });
@@ -82,13 +79,5 @@ describe("useCartClearing", () => {
 
     expect(result.current.isOpen).toBe(false);
     expect(result.current.state).toEqual({ status: "idle" });
-  });
-
-  it("結果の分からない送信が残っていることを配る", async () => {
-    const { result, answer } = await openAndSend();
-
-    await answer(withOpenSubmission(FAILED, CART_TARGET));
-
-    expect(result.current.isOutcomeOpen).toBe(true);
   });
 });

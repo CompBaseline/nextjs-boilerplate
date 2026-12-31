@@ -22,13 +22,24 @@ So adding something "just in case" uniformly blocks even its safe uses.
 `command-guard` reads only the `Bash(...)` declarations in `deny` and holds nothing of its own — the population of what it blocks
 is this single place. The verdict splits the command line at separators **outside quotes** (`;` / `|` / `&&` / `$(` and so on),
 strips wrappers (`sh -c` and its kin such as `csh` / `fish` / `busybox sh` / `rtk run` / `make ai-<target>` / `sudo` / `env` / a `FOO=bar` prefix /
-`nohup` / `timeout` / `nice` / `xargs`), and then matches the head of each segment against the declarations. The wrapper's own spelling is also matched as a segment, so listing
+`nohup` / `timeout` / `nice` / `xargs` / `command` / `exec` / `builtin` / `coproc` / `noglob` / `nocorrect` / `repeat`), and then matches the head of each segment against the declarations. A path or a leading `\` on the command name, and the options that stand before a `git` subcommand (`git -C <dir>` and so on), are also dropped before matching. On a `make` line, every target is matched, not only the first. The wrapper's own spelling is also matched as a segment, so listing
 `sudo` also blocks `echo; sudo …`. Text inside quotes is read as prose, so `grep -E 'a|git reset --hard'` is
 not blocked. However, **when another shell re-reads the quoted text as a command line**, its contents are split — quoted text passed to `sh -c` /
 `bash -lc` / `eval` / `su -c` / `runuser -c`, and the remaining arguments passed to `ssh <host>` / `watch`
 (the far shell reads the line after this side has removed one layer of quoting). A line whose quoting cannot be fully read (an unclosed
 quote, `$'…'`, command substitution inside double quotes) is split including its quotes, erring on the side of blocking too much. When writing a dangerous
-spelling as prose in such a line, put it in a heredoc (the body is dropped before splitting).
+spelling as prose in such a line, put it in a heredoc with a quoted delimiter (`<<'EOF'`); its body is dropped before splitting
+when the delimiter ends the line. The body stays in the verdict, however, when something that reads it as a command line may receive it (a shell, `ssh`, `su` / `runuser`, `eval`, `source`,
+a `sudo` login shell, or a command whose name is settled only at run time). A here-string handed to one of these is treated the same way.
+With an unquoted delimiter, the command substitutions in the body are read too.
+A body written to a file is also read as a command line when the same line has a command outside the text-handling list. It is not read when every file written to is a document or another language's source, unless a command on the line may run what was written as a shell script (`grammar.ts` holds the list and the extensions).
+
+`command-guard` reads the line in two ways, by its spelling and by the shell grammar ([`grammar.ts`](../scripts/command-guard/grammar.ts), which uses `unbash`),
+and blocks when either finds a listed spelling. On a line made only of commands that treat a body as text (`cat`, `git commit`, `gh pr create` and so on;
+the list is in `grammar.ts`), bodies with a quoted delimiter are taken out first and the rest goes through both readings, so prose in such a body does not
+block the line even when something follows the delimiter. A line the
+grammar cannot read, and a checkout without `node_modules`, fall back to the spelling alone. A verdict that does not finish within its time limit,
+or ends in an exception, blocks. Some lines still cannot be told apart by either reading.
 
 It reads only shell grammar, and does not split quoted text passed to another language, such as `python -c` / `node -e`.
 Whether that language calls a shell from inside cannot be told from the shape; what closes that path is AGENTS.md's rule that
@@ -62,10 +73,10 @@ and 0156 has decided not to adopt it. Downgrading it to a confirmation would reo
 
 Whether to list `make <target>` **is decided by whether its recipe contains a `deny` operation.**
 [`command-guard`](../scripts/command-guard/) looks at the shape of the command, not inside the Makefile,
-so if it is not listed, the target name becomes a hole in `deny` as is. `make tag-*` remains listed not because it creates tags
-but because [`scripts/release`](../scripts/release/), which the recipe calls, runs `git switch production` and
-`git reset --hard origin/production`. Even when a recipe delegates to another script,
+so if it is not listed, the target name becomes a hole in `deny` as is. Even when a recipe delegates to another script,
 what is looked at is what actually runs, including the inside of that script.
+
+`make tag-*` stays in `deny` as an exception: a release tag, once pushed, is protected and cannot be made again.
 
 ### What Is Not Listed
 
@@ -116,7 +127,9 @@ test -x "$CLAUDE_PROJECT_DIR/<implementation>" && "$CLAUDE_PROJECT_DIR/<implemen
 - **Hooks that only inform are closed with `|| true`.** A failed ledger lookup or mark is no reason to stop
   an edit or a session.
 - **Only blocking hooks omit `|| true`.** For `command-guard`, exit 2 is the refusal itself, so
-  swallowing the exit code would make it stop nothing.
+  swallowing the exit code would make it stop nothing. Its registration also sets `onFailure: "block"` and a `timeout`,
+  so a hook that fails to start or runs too long stops the call as well; it is written `test ! -f … || …`, because
+  `test -f … && …` exits 1 when the file is absent, and that would count as a failure.
 - **The `PreToolUse` for `Bash` runs on every call, so slow startup turns directly into waiting time.**
   That is why `command-guard` is called directly with `node` rather than `tsx`.
 - **The form for putting repository-derived spellings into the text a hook returns** is owned by [`docs/rules.md`](../docs/rules.md#workflow)

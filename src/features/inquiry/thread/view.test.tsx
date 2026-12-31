@@ -11,21 +11,23 @@ vi.mock("./ui/conversation/conversation", () => ({
 import { HISTORY } from "../inquiry.fixture";
 import { InquiryThreadView } from "./view";
 
+const SEAT = { person: "p".repeat(22), heldKey: "held-key" };
+
 describe("InquiryThreadView", () => {
   it("やり取りを画面の本体として出す", () => {
-    render(<InquiryThreadView history={HISTORY} />);
+    render(<InquiryThreadView history={HISTORY} seat={SEAT} />);
 
     expect(screen.getByText("やり取り")).toBeVisible();
   });
 
   it("画面の名前を、見えない見出しとして置く", () => {
-    render(<InquiryThreadView history={HISTORY} />);
+    render(<InquiryThreadView history={HISTORY} seat={SEAT} />);
 
     expect(screen.getByRole("heading", { level: 1, name: "お問い合わせ" })).toHaveClass("sr-only");
   });
 
   it("表示領域からヘッダーと上下余白を引いた高さを指定する", () => {
-    const { container } = render(<InquiryThreadView history={HISTORY} />);
+    const { container } = render(<InquiryThreadView history={HISTORY} seat={SEAT} />);
 
     const height = container.firstElementChild?.getAttribute("style") ?? "";
 
@@ -35,7 +37,7 @@ describe("InquiryThreadView", () => {
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(<InquiryThreadView history={HISTORY} />);
+    const { container } = render(<InquiryThreadView history={HISTORY} seat={SEAT} />);
 
     expect((await axe(container)).violations).toEqual([]);
   });

@@ -11,8 +11,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
+import { hasOpenSubmission } from "@/model/open-submission";
 
+import { CART_TARGET } from "../../cart-target";
 import type { CartClearing } from "../../use-cart-clearing";
 import { CartActionError } from "../action-error/action-error";
 
@@ -34,15 +36,14 @@ export type CartClearDialogProps = {
  * @see Storybook `Features/Cart/ClearDialog`
  */
 export function CartClearDialog({ clearing }: CartClearDialogProps) {
-  const { dialog, isOpen, isOutcomeOpen, pending, state, submit } = clearing;
+  const viewer = useViewerValue();
+  const { dialog, isOpen, pending, state, submit } = clearing;
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = dialog;
   const hasFailure = state.status === "error" && state.formError !== null;
 
   return (
-    <AlertDialog onOpenChange={dialog.onOpenChange} open={isOpen}>
-      <AlertDialogContent
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-        onOpenAutoFocus={dialog.onOpenAutoFocus}
-      >
+    <AlertDialog onOpenChange={onOpenChange} open={isOpen}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={submit}>
           <ViewerField />
           <AlertDialogHeader>
@@ -52,9 +53,9 @@ export function CartClearDialog({ clearing }: CartClearDialogProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {hasFailure ? (
-            <div className="mt-4 outline-hidden" ref={dialog.failureRef} tabIndex={-1}>
+            <div className="mt-4 outline-hidden" ref={failureRef} tabIndex={-1}>
               <CartActionError
-                isOutcomeOpen={isOutcomeOpen}
+                isOutcomeOpen={hasOpenSubmission(state, viewer, CART_TARGET)}
                 state={state}
                 title="カートを空にできませんでした"
               />

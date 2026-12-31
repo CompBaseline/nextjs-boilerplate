@@ -24,6 +24,12 @@ describe("noInternalAnchor", () => {
         "const a = <a href>ラベル</a>;",
         "const a = <a href={to}>ラベル</a>;",
         "const a = <a href='https://example.com'>ラベル</a>;",
+        "const a = <a href='//example.com/resources'>ラベル</a>;",
+        "const a = <a href={'//example.com/resources'}>ラベル</a>;",
+        ["const a = <a href={`${", "origin}/resources`}>ラベル</a>;"].join(""),
+        ["const a = <a href={`//example.com/${", "id}`}>ラベル</a>;"].join(""),
+        "const a = <a href={1}>ラベル</a>;",
+        "const a = <a href={() => '/resources'}>ラベル</a>;",
       ],
       invalid: [],
     });
@@ -40,6 +46,34 @@ describe("noInternalAnchor", () => {
         },
         {
           code: "const a = <a {...rest} href='/resources'>ラベル</a>;",
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+        {
+          code: "const a = <a href={'/resources'}>ラベル</a>;",
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+        {
+          code: "const a = <a download href='/resources.csv'>ラベル</a>;",
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+      ],
+    });
+  });
+
+  it("`/` 始まりのテンプレートリテラルの href を持つ a を、式の有無によらず報告する", () => {
+    ruleTester.run("no-internal-anchor", noInternalAnchor, {
+      valid: [],
+      invalid: [
+        {
+          code: "const a = <a href={`/resources`}>ラベル</a>;",
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+        {
+          code: ["const a = <a href={`/resources/${", "id}`}>ラベル</a>;"].join(""),
+          errors: [{ messageId: "noInternalAnchor" }],
+        },
+        {
+          code: ["const a = <a href={`/${", "locale}`}>ラベル</a>;"].join(""),
           errors: [{ messageId: "noInternalAnchor" }],
         },
       ],

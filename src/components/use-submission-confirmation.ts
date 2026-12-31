@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ActionState } from "@/model/action-state";
 
@@ -22,6 +22,13 @@ export type SubmissionConfirmation = {
   readonly close: (isForced?: boolean) => void;
   /** 送ることを知らせる。送るたびに、送信より先に呼ぶ。 */
   readonly markSent: () => void;
+  /**
+   * 失敗が届いた描画で画面も替わり、読まれないまま閉じていれば、確認を開き直す。開き直したら真を返す。
+   *
+   * @remarks
+   * 画面が替わっても残る確認が、dialog が閉じ終えたときに呼びます。
+   */
+  readonly reopen: () => boolean;
 };
 
 /** {@link useSubmissionConfirmation} に渡す値。 */
@@ -36,6 +43,24 @@ export type SubmissionConfirmationOptions<TState> = {
   readonly result?: TState;
   /** 結果が返ったときに確認を閉じるか。 */
   readonly closes: (result: TState) => boolean;
+  /**
+   * 確認を開いておけないか。真のあいだは、開いていれば閉じ、失敗が届いても開かない。
+   *
+   * @defaultValue false
+   */
+  readonly isBlocked?: boolean;
+  /**
+   * 失敗でいつ確認を開くか。`arrival` は届いたとき、`now` は残っていればこの描画で、`never` は開かない。
+   *
+   * @defaultValue "arrival"
+   */
+  readonly opensOnFailure?: "arrival" | "now" | "never";
+  /**
+   * 確認を閉じた後も、失敗を確認の外に出すか。真なら、閉じても下げず、次に開くときに下げる。
+   *
+   * @defaultValue false
+   */
+  readonly keepsFailure?: boolean;
 };
 
 /**
@@ -53,40 +78,72 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
   state,
   result = state,
   closes,
+  isBlocked = false,
+  opensOnFailure = "arrival",
+  keepsFailure = false,
 }: SubmissionConfirmationOptions<TState>): SubmissionConfirmation {
   const [isOpen, setIsOpen] = useState(false);
   const isFailureReadRef = useRef(false);
+  const isLeavingRef = useRef(false);
+  const isReopenNeededRef = useRef(false);
   const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
   const isClosing = closes(result);
   const isAboutField =
     result.status === "error" && Object.keys(result.fieldErrors ?? {}).length > 0;
 
-  if (resultIsNew && isClosing) {
-    setIsOpen(false);
-  } else if (resultIsNew && state.status === "error") {
+  const isOpening = opensOnFailure === "now" || (opensOnFailure === "arrival" && resultIsNew);
+
+  if (isBlocked || (resultIsNew && isClosing)) {
+    if (isOpen) setIsOpen(false);
+  } else if (isOpening && !isClosing && state.status === "error" && !isOpen) {
     setIsOpen(true);
   }
 
+  // 隠れた画面では下の effect が走らず、離れたときの印が残る。戻った画面が見える前に下ろす。
+  useLayoutEffect(() => {
+    isLeavingRef.current = false;
+  }, []);
+
   useEffect(() => {
-    if (isOpen && state.status === "error") isFailureReadRef.current = true;
+    if (!isOpen) {
+      isLeavingRef.current = false;
+      return;
+    }
+
+    if (state.status !== "error") return;
+
+    // 画面が替わって閉じる操作は layout effect から届くので、同じ描画で閉じていれば、ここでは印が立っている。
+    if (isLeavingRef.current) isReopenNeededRef.current = true;
+    else isFailureReadRef.current = true;
   }, [isOpen, state]);
 
   const open = useCallback(() => {
-    if (isClosing || isAboutField) dismiss();
+    if (isClosing || isAboutField || keepsFailure) dismiss();
     setIsOpen(true);
-  }, [dismiss, isAboutField, isClosing]);
+  }, [dismiss, isAboutField, isClosing, keepsFailure]);
 
   const close = useCallback(
     (isForced = false) => {
+      isLeavingRef.current = isForced;
+      if (!isForced) isReopenNeededRef.current = false;
       setIsOpen(false);
-      if (isAboutField) return;
+      if (isAboutField || keepsFailure) return;
       if (!isForced || isFailureReadRef.current) dismiss();
     },
-    [dismiss, isAboutField],
+    [dismiss, isAboutField, keepsFailure],
   );
 
   const markSent = useCallback(() => {
     isFailureReadRef.current = false;
+  }, []);
+
+  const reopen = useCallback(() => {
+    const isNeeded = isReopenNeededRef.current;
+
+    isReopenNeededRef.current = false;
+    if (isNeeded) setIsOpen(true);
+
+    return isNeeded;
   }, []);
 
   return {
@@ -97,5 +154,6 @@ export function useSubmissionConfirmation<TState extends ActionState<unknown>>({
     open,
     close,
     markSent,
+    reopen,
   };
 }

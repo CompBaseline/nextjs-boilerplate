@@ -49,12 +49,29 @@ const fileSchema = z.object({ lighthouse: lighthouseSchema });
 
 export type Budget = z.infer<typeof lighthouseSchema>;
 
+/**
+ * ブラウザーが実際に描いた時刻と、最大の描画の対象。
+ *
+ * @remarks
+ * 遅い回線と端末を見積もる前の値です。予算とは比べません。
+ */
+export type ObservedPaint = {
+  /** 最初の描画の時刻 (ms)。 */
+  readonly fcpMs: number;
+  /** 最大の描画の時刻 (ms)。 */
+  readonly lcpMs: number;
+  /** 最大の描画になった要素の selector。読めなければ `null`。 */
+  readonly element: string | null;
+};
+
 /** 画面 1 つぶんの計測結果。 */
 export type Measurement = {
   /** 画面の名前（`e2e/lib/screens.ts` の宣言と同じもの）。 */
   readonly name: string;
   /** 試行の中央値。 */
   readonly values: MetricValues;
+  /** LCP が中央値だった試行の実測。読めなければ `null`。 */
+  readonly paint: ObservedPaint | null;
   /** 何台目が測ったか。割らなかった実行では `undefined`。 */
   readonly shard?: number;
   /**

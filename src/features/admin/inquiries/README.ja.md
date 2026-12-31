@@ -104,7 +104,7 @@
 
 | Action | 置き場 | 戻り値 | 成功後 | 失敗時 |
 | --- | --- | --- | --- | --- |
-| `replyInquiryAction` | **`src/app/admin/inquiries/actions.ts`** | `AdminInquiryReplyState` | 開いている 1 件だけ `refresh()` | 項目の文言（本文）か、回答欄の隣の文言 |
+| `replyInquiryAction` | **`src/app/admin/inquiries/actions.ts`** | `AdminInquiryReplyState` か、期限を過ぎていて送らなかったこと | 開いている 1 件だけ `refresh()` | 項目の文言（本文）か、回答欄の隣の文言 |
 
 **回答先は画面が送信に載せます。** 運営は複数の問い合わせを行き来するため、「いま開いているもの」
 をサーバー側で決められません。

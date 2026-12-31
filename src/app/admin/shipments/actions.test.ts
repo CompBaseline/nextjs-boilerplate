@@ -409,7 +409,7 @@ describe("shipPurchasesAction", () => {
 
     it.each(cases)("$label でも一致する", async ({ answers, isOpen }) => {
       if (isOpen) shipPurchase.mockImplementationOnce(ANSWERS.応答なし);
-      const previous = isOpen
+      const previous: ShipmentState = isOpen
         ? await shipPurchasesAction(idleActionState(), shipmentForm([THIRD_CODE]))
         : idleActionState();
       for (const answer of answers) shipPurchase.mockImplementationOnce(ANSWERS[answer]);

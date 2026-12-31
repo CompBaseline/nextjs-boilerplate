@@ -88,6 +88,16 @@ function reachEnd(): void {
   });
 }
 
+/** 末尾が見えたことにし、読んだ続きの後ろを見張り直すまで待つ。文字は、見張りより先に替わる。 */
+async function reachEndUntilWatchedAgain(): Promise<void> {
+  const watching = observers.at(-1);
+  reachEnd();
+  await waitFor(() => {
+    expect(observers).toHaveLength(1);
+    expect(observers.at(-1)).not.toBe(watching);
+  });
+}
+
 function entryOf(code: string): PurchaseHistoryEntry {
   return {
     code,
@@ -285,8 +295,8 @@ describe("useInfinitePurchases", () => {
       .mockRejectedValue(createAppError(ErrorKind.VIEWER_CHANGED));
 
     render(<Subject initial={pageOf(["a"], "cursor-1")} />);
-    reachEnd();
-    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    await reachEndUntilWatchedAgain();
+    expect(screen.getByTestId("codes")).toHaveTextContent("a,b");
     reachEnd();
 
     expect(
@@ -405,8 +415,8 @@ describe("useInfinitePurchases", () => {
     const subject = <Subject initial={pageOf(["a"], "cursor-1")} />;
     const { rerender } = render(<Activity mode="visible">{subject}</Activity>);
 
-    reachEnd();
-    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    await reachEndUntilWatchedAgain();
+    expect(screen.getByTestId("codes")).toHaveTextContent("a,b");
     reachEnd();
     expect(screen.getByTestId("status")).toHaveTextContent("loading");
 

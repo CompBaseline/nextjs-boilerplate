@@ -1,9 +1,5 @@
-import {
-  describe,
-  expect,
-  it,
-  vi, // sample:line
-} from "vitest";
+import { describe, expect, it } from "vitest";
+
 import { SESSION_ROLE } from "@/model/session";
 
 import { toDevelopmentSessionRecord, toTestSessionRecord } from "./test-session-record";
@@ -61,11 +57,6 @@ describe("toTestSessionRecord", () => {
   });
 });
 
-// sample:begin
-const apiMode = vi.hoisted(() => vi.fn());
-vi.mock("@/config/api/api.server", () => ({ getApiConfig: () => ({ mode: apiMode() }) }));
-// sample:end
-
 describe("toDevelopmentSessionRecord", () => {
   const spec = { subject: "user/1", role: SESSION_ROLE.user, expiresInSeconds: 120 };
   it("登録指定が無い場合は通常の身元と資格情報を返す", () => {
@@ -77,8 +68,7 @@ describe("toDevelopmentSessionRecord", () => {
   });
 
   // sample:begin
-  it("モックで登録を指定すると試行と復帰先を持つ登録用の身元を返す", () => {
-    apiMode.mockReturnValue("mock");
+  it("登録を指定すると試行と復帰先を持つ登録用の身元を返す", () => {
     expect(
       toDevelopmentSessionRecord({ ...spec, registration: "eligible" }, "attempt", "/settings"),
     ).toMatchObject({
@@ -93,21 +83,12 @@ describe("toDevelopmentSessionRecord", () => {
     });
   });
 
-  it("モックでも明示した Bearer は通常の身元とともに保持する", () => {
-    apiMode.mockReturnValue("mock");
+  it("登録を指定しても、明示した Bearer は通常の身元とともに保持する", () => {
     expect(
       toDevelopmentSessionRecord({ ...spec, registration: "eligible", accessToken: "provided" }),
     ).toMatchObject({
       session: { role: spec.role },
       accessToken: "provided",
-    });
-  });
-
-  it("実 API では登録指定があっても通常の身元を返す", () => {
-    apiMode.mockReturnValue("live");
-    expect(toDevelopmentSessionRecord({ ...spec, registration: "eligible" })).toMatchObject({
-      session: { role: spec.role },
-      accessToken: "test-access-token:user/1",
     });
   });
   // sample:end

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "@/components/design-system/action/button/button";
@@ -70,7 +70,7 @@ const SECOND_CODE = "NEWYEAR2026";
 
 /** 応答が返らず、停止したか分からない結果。 */
 const unknownOutcome = () =>
-  failedActionState({
+  failedActionState<{ readonly code: string }>({
     formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
     kind: ErrorKind.UNAVAILABLE,
   });
@@ -79,7 +79,7 @@ const unknownOutcome = () =>
 const conflictingOnResend: SuspendCampaignAction = (previous) =>
   Promise.resolve(
     previous.status === "error"
-      ? failedActionState({
+      ? failedActionState<{ readonly code: string }>({
           formError: `SPRING2026 は${SUSPEND_CONFLICT_MESSAGE}`,
           kind: ErrorKind.CONFLICT,
         })
@@ -91,7 +91,7 @@ const failingEach: SuspendCampaignAction = (_previous, formData) =>
   Promise.resolve(
     formData.get(SUSPEND_FORM_NAMES.campaignCode) === "SPRING2026"
       ? unknownOutcome()
-      : failedActionState({
+      : failedActionState<{ readonly code: string }>({
           formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message,
           kind: ErrorKind.PERMISSION_DENIED,
         }),
@@ -103,10 +103,11 @@ const failingLate = fn<SuspendCampaignAction>(failingEach);
 /** ページを移ると、一覧だけを作り直す。 */
 function PagedSuspension({ suspendAction }: { suspendAction: SuspendCampaignAction }) {
   const [page, setPage] = useState(1);
+  const moveToNext = useCallback(() => setPage((current) => current + 1), []);
 
   return (
     <div className="space-y-4">
-      <Button onClick={() => setPage((current) => current + 1)} variant="outline">
+      <Button onClick={moveToNext} variant="outline">
         次のページへ移る（いま {page} ページ目）
       </Button>
       <CampaignSuspension place={String(page)} suspendAction={suspendAction}>

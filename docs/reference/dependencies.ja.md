@@ -92,6 +92,7 @@
 | lint / format | `eslint-plugin-react-hooks` | hooks の規則（render 中の ref 書き込み・effect 内の setState など） |
 | lint / format | `eslint-plugin-security` | 編集時 SAST（[0054](../adr/0054-security-operations.ja.md)） |
 | lint / format | `knip` | 未使用の file / export / dependency の検出 |
+| lint / format | `unbash` | `scripts/command-guard` が、コマンド行をシェルの文法として読む |
 | lint / format | `markdownlint-cli2` | Markdown の lint（[0072](../adr/0072-ci-configuration.ja.md)） |
 | スタイリングのビルド | `tailwindcss` | Tailwind v4 本体（[0025](../adr/0025-styling-strategy.ja.md)） |
 | スタイリングのビルド | `postcss` | CSS 変換のパイプライン。Next の CSS 処理が要求する |

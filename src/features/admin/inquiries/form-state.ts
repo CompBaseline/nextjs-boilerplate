@@ -1,4 +1,5 @@
 import type { ActionState } from "@/model/action-state";
+import type { HeldReply } from "@/model/held-submission/held-form";
 
 import type { REPLY_BODY_FIELD } from "./form-names";
 
@@ -18,9 +19,8 @@ export type AdminInquiryReplyState = ActionState<void, typeof REPLY_BODY_FIELD>;
  * [README](./README.md)（Action Return Contract）。
  */
 export type AdminInquiryReplyAction = (
-  state: AdminInquiryReplyState,
   formData: FormData,
-) => Promise<AdminInquiryReplyState>;
+) => Promise<HeldReply<void, typeof REPLY_BODY_FIELD>>;
 
 /** 本文が空のまま送ろうとしたときの文言。回答欄と Server Action が同じ文言を出す。 */
 export const REPLY_EMPTY_MESSAGE = "本文を入力してください。";
