@@ -165,13 +165,15 @@ the same shape in this layer.
 
 - **`error.tsx` does not compose text.** In production the body thrown from a Server Component is redacted, and only
   `digest` reaches the boundary. Text is taken per classification from the `errors` catalog, and `digest` is shown as an inquiry
-  number. The display and the retry link are assembled in one place by `boundary-feedback.ts`
+  number. The display and the retry are assembled in one place by `use-boundary-feedback.ts`,
+  which takes the framework's `retry`. `reset` only redraws what is already at hand
 - **`error.tsx` does not wrap the `layout.tsx` of the same segment.** Leave it to the parent's boundary and not just the failed child but
   the breadcrumbs and navigation the parent placed disappear with it. On a screen where losing the way back just because one fetch failed is out of proportion,
   place a boundary in that screen's segment. Without one, the failure falls through to `global-error.tsx`, a bare screen re-rendered from
   `html` / `body`
 - **`global-error.tsx` is styled with inline styles only.** This boundary appears when the root layout itself has broken, and
-  neither `globals.css` nor design tokens nor Providers can be relied on. Relying on classes can produce a screen whose text is unreadable
+  neither `globals.css` nor design tokens nor Providers can be relied on. Relying on classes can produce a screen whose text is unreadable.
+  Its button reloads the page for every failure, since no state is left to keep
 - **`not-found.tsx` holds only display.** Text is taken from the catalog, and a single way back goes up one level.
   "Someone else's" and "does not exist" are not distinguished ([docs/rules.md](../../docs/rules.md#authorization)).
   **A screen that calls `notFound()` is placed under a segment that has a `not-found.tsx` inside the layout shell.** `notFound()`

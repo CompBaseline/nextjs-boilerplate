@@ -154,13 +154,15 @@ feature 側の `page-content` / `view` / `ui/skeleton` の分担は [features/RE
 
 - **`error.tsx` は文言を組まない。** production では Server Component から投げた本文が伏せられ、境界には
   `digest` しか渡らない。文言は分類ごとに `errors` のカタログから採り、`digest` は問い合わせ番号として
-  出す。表示と再試行の導線は `boundary-feedback.ts` が 1 か所で組む
+  出す。表示と再試行は `use-boundary-feedback.ts` が 1 か所で組み、framework の `retry` を受け取る。
+  `reset` は手元にあるもので描き直すだけになる
 - **`error.tsx` は同じ segment の `layout.tsx` を包まない。** 親の境界に任せると、失敗した子だけでなく
   親が置いたパンくずや導線まで一緒に消える。取得が 1 系統落ちただけで戻る導線ごと失う重さに合わない
   画面には、その画面の segment に境界を置く。置かないと `global-error.tsx` まで抜け、`html` / `body`
   からレンダリングし直した素の画面になる
 - **`global-error.tsx` は inline style だけで装飾する。** この境界が出るのは root layout ごと壊れたときで、
-  `globals.css` も design token も Provider も当てにできない。class に頼ると文字が読めない画面になり得る
+  `globals.css` も design token も Provider も当てにできない。class に頼ると文字が読めない画面になり得る。
+  残す状態が無いので、ボタンはどの失敗でもページを読み込み直す
 - **`not-found.tsx` は表示だけを持つ。** 文言はカタログから採り、戻る導線は上の階層へ 1 本だけ出す。
   「他人のもの」と「存在しないもの」は区別しない（[docs/rules.ja.md](../../docs/rules.ja.md#authorization)）。
   **`notFound()` を呼ぶ画面は、レイアウトシェルの内側に `not-found.tsx` を持つ segment の配下に置く。** `notFound()`
