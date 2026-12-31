@@ -79,9 +79,9 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
   }, []);
   const handFocusToChanges = useCallback(
     (event: Event) => {
-      // 閉じ始めてから閉じ終えるまでに失敗が届くと、focus はもう理由に在る。
-      const handedOver =
-        latestStop.current !== stopAtClose.current && document.activeElement !== document.body;
+      // 閉じ終えるまでに、失敗が届くか、開いたボタンごと外れると、focus はもう移した先に在る。
+      const hasMoved = opener.current === null || latestStop.current !== stopAtClose.current;
+      const handedOver = hasMoved && document.activeElement !== document.body;
 
       if (closedByStop || handedOver) event.preventDefault();
       setClosedByStop(false);

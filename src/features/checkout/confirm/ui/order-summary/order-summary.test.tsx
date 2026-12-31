@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -132,6 +132,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  if (vi.isFakeTimers()) act(() => vi.runAllTimers());
+  vi.useRealTimers();
   await act(async () => settle());
   settle = () => {};
 });
@@ -229,6 +231,20 @@ describe("OrderSummary", () => {
       expect(placeOrderAnswer).not.toHaveBeenCalled();
     },
   );
+
+  it("押しても focus がボタンに乗らないブラウザーでも、入れ替わった後の focus を、開く前の要素へ戻さない", async () => {
+    const { rerender } = render(treeOf(PARTIALLY_ORDERABLE_CART));
+
+    await userEvent.click(screen.getByRole("radio", { name: "選ぶクーポン" }));
+    act(() => screen.getByRole("button", { name: "注文を確定する" }).click());
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    rerender(treeOf(cartWithChanged({ issues: [] })));
+    act(() => vi.runAllTimers());
+
+    expect(screen.getByRole("form", { name: "注文を確定する" })).toHaveFocus();
+  });
 
   it("確かめを開いていなければ、金額の変わった印が消えても focus を動かさない", () => {
     const { rerender } = render(treeOf(PARTIALLY_ORDERABLE_CART));
