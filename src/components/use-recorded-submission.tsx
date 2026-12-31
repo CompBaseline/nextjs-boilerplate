@@ -138,7 +138,7 @@ type Submission = {
   /** 続けるときに了承した成立。新しく押したなら省く。 */
   readonly accepted?: readonly string[];
   /** 結果の分からない送信の送り直しなら true。 */
-  readonly isResend?: boolean;
+  readonly isResend: boolean;
 };
 
 /** 照合値で指す、前の操作の送り直し。 */
@@ -589,7 +589,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
   const [round, start, isPending] = useActionState(
     async (
       _previous: Round<TState>,
-      { accepted, formData, isResend = false }: Submission,
+      { accepted, formData, isResend }: Submission,
     ): Promise<Round<TState>> => {
       const premise = premiseOf(accepted);
       const { context } = premise;
