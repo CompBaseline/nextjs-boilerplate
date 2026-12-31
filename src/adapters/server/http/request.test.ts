@@ -164,6 +164,9 @@ function respondingInOrder(...outcomes: readonly Outcome[]) {
   return fetchImpl;
 }
 
+const QUERY_VALUE = "query-value";
+const QUERIED_TARGET = `https://api.example.test/v1/items?tenant=${QUERY_VALUE}`;
+
 const post = { path: "/v1/items", method: "POST", schema } as const;
 const get = { path: "/v1/items", schema } as const;
 const keyedPost = { ...post, idempotent: true, keepsOpenOutcome: true } as const;
@@ -1375,6 +1378,55 @@ describe("createHttpClient", () => {
       new Error("応答を読めませんでした: /token（200、SyntaxError）"),
     );
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(target);
+  });
+
+  it.each([
+    { name: "応答なし", outcomes: [NO_RESPONSE], cause: NO_RESPONSE },
+    {
+      name: "本文が途中で切れた応答",
+      outcomes: [BODY_CUT],
+      cause: "応答を読めませんでした: /v1/items",
+    },
+    {
+      name: "本文が途中で切れた後に拒まれた再送",
+      outcomes: [BODY_CUT, 403],
+      cause: "/v1/items の再送が",
+    },
+    { name: "拒まれた要求", outcomes: [403], cause: "POST /v1/items が失敗しました" },
+    { name: "契約と違う形の応答", outcomes: [204], cause: "応答が契約と一致しません: /v1/items" },
+  ] as const)("$nameの失敗に、送り先のクエリの値を残さない", async ({ outcomes, cause }) => {
+    const fetchImpl = respondingInOrder(...outcomes);
+    const error = await createClient(fetchImpl, {
+      profile: { ...neverCutOff, maxAttempts: outcomes.length },
+    })
+      .request({
+        ...keyedPost,
+        path: QUERIED_TARGET,
+        searchParams: { keyword: QUERY_VALUE },
+        headers: { [IDEMPOTENCY_KEY_HEADER]: "key-1" },
+      })
+      .catch((thrown: unknown) => thrown);
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toContain(QUERY_VALUE);
+    expect(findAppError(error)?.cause).toMatchObject({ message: expect.stringContaining(cause) });
+    expect(inspect(error, { depth: null })).not.toContain(QUERY_VALUE);
+  });
+
+  it("遮断中の失敗に、送り先のクエリの値を残さない", async () => {
+    const client = createClient(respondingInOrder(503, 503), { profile: cutOffAtHalf });
+    await settle(client, 2);
+
+    expect(await causeOf(() => client.request({ ...get, path: QUERIED_TARGET }))).toStrictEqual(
+      new Error("接続先が遮断されています: /v1/items"),
+    );
+  });
+
+  it("認証が要る要求の失敗に、送り先のクエリの値を残さない", async () => {
+    const client = createClient(respondingInOrder(), { getBearerToken: async () => null });
+
+    expect(
+      await causeOf(() => client.request({ ...get, searchParams: { keyword: QUERY_VALUE } })),
+    ).toStrictEqual(new Error("認証が要る要求です: /v1/items"));
   });
 
   it("Error でない値で読み取りが止まっても、その型だけを残す", async () => {

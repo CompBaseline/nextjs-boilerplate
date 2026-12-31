@@ -620,6 +620,7 @@ type AttemptFailure = {
  * @param outcome - 今回の試行の結果
  * @param failure - 今回の試行の失敗
  * @param open - 直近の、結果の定まらない失敗。無ければ null
+ * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 伝える失敗。前の試行に譲る応答なら、結果の定まらない失敗の分類
  */
 function failureToReport(
@@ -627,6 +628,7 @@ function failureToReport(
   outcome: AttemptOutcome,
   failure: AttemptFailure,
   open: AttemptFailure | null,
+  pathname: string,
 ): AttemptFailure {
   const yields = yieldsToOpenAttempt(outcome, {
     keyed: Object.keys(spec.headers ?? {}).some(
@@ -642,7 +644,7 @@ function failureToReport(
   return {
     ...open,
     error: new Error(
-      `${spec.path} の再送が ${outcome.status} を受けましたが、前の試行の結果が定まっていません`,
+      `${pathname} の再送が ${outcome.status} を受けましたが、前の試行の結果が定まっていません`,
       { cause: open.error },
     ),
   };
@@ -732,7 +734,7 @@ export function createHttpClient({
       }
 
       throw createAppError(ErrorKind.UNAUTHENTICATED, {
-        cause: new Error(`認証が要る要求です: ${url}`),
+        cause: new Error(`認証が要る要求です: ${url.pathname}`),
       });
     }
 
@@ -756,7 +758,7 @@ export function createHttpClient({
   ): Promise<Record<string, string>> {
     if (authorizeWrite === undefined) {
       throw createAppError(ErrorKind.INTERNAL, {
-        cause: new Error(`この client は画面を開いた人として送れません: ${spec.path}`),
+        cause: new Error(`この client は画面を開いた人として送れません: ${url.pathname}`),
       });
     }
 
@@ -876,7 +878,7 @@ export function createHttpClient({
     return {
       status: "failed" as const,
       response,
-      error: new Error(`${spec.method ?? "GET"} ${spec.path} が失敗しました`),
+      error: new Error(`${spec.method ?? "GET"} ${url.pathname} が失敗しました`),
       kind: code === KEY_REUSED_CODE ? ErrorKind.INTERNAL : toErrorKind(status),
       details: await readErrorDetails(response),
     };
@@ -928,7 +930,7 @@ export function createHttpClient({
 
       if (permit === null) {
         throw createAppError(ErrorKind.UNAVAILABLE, {
-          cause: new Error(`接続先が遮断されています: ${spec.path}`),
+          cause: new Error(`接続先が遮断されています: ${url.pathname}`),
         });
       }
 
@@ -937,7 +939,7 @@ export function createHttpClient({
         const overall = AbortSignal.timeout(profile.overallTimeoutMs);
         const retryable = isRetryableMethod(spec.method ?? "GET", spec.idempotent ?? false);
         let lastFailure: AttemptFailure = {
-          error: new Error(`応答がありません: ${spec.path}`),
+          error: new Error(`応答がありません: ${url.pathname}`),
           kind: ErrorKind.UNAVAILABLE,
           details: [],
         };
@@ -949,7 +951,7 @@ export function createHttpClient({
             const value = parse(
               spec.schema,
               parseBody(result.response, result.body, url.pathname),
-              spec.path,
+              url.pathname,
             );
             spec.onAttempt?.("completed");
 
@@ -959,7 +961,7 @@ export function createHttpClient({
           const outcome = { status: response?.status };
 
           openFailure = leavesAttemptOutcomeOpen(outcome) ? result : openFailure;
-          lastFailure = failureToReport(spec, outcome, result, openFailure);
+          lastFailure = failureToReport(spec, outcome, result, openFailure, url.pathname);
 
           const canRetry =
             retryable &&
@@ -1001,15 +1003,15 @@ export function createHttpClient({
  * @typeParam T - 検証に使うスキーマが表す型
  * @param schema - 突き合わせに使う検証スキーマ
  * @param payload - 検証する応答の本文
- * @param path - エラー時のメッセージに含める呼び出し先
+ * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 検証を通った値
  */
-function parse<T>(schema: ZodType<T>, payload: unknown, path: string): T {
+function parse<T>(schema: ZodType<T>, payload: unknown, pathname: string): T {
   const result = schema.safeParse(payload);
 
   if (!result.success) {
     throw createAppError(ErrorKind.INTERNAL, {
-      cause: new Error(`応答が契約と一致しません: ${path}`, { cause: result.error }),
+      cause: new Error(`応答が契約と一致しません: ${pathname}`, { cause: result.error }),
     });
   }
 
