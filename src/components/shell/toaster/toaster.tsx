@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
+import { usePersonalEnclosure } from "@/components/personal-content";
+
 import { ToastRegion } from "./toast-region";
 import {
   DEFAULT_TOAST_HOTKEY,
@@ -144,7 +146,7 @@ export function Toaster({
 /** {@link useToast} が返す操作。 */
 export type ToastControls = {
   /** 通知を 1 件出し、その `id` を返す。 */
-  toast: (toast: Omit<Toast, "id">) => string;
+  toast: (toast: Omit<Toast, "id" | "enclose">) => string;
   /**
    * 表示中の通知を差し替える。
    *
@@ -167,7 +169,13 @@ export type ToastControls = {
   setVisibleToasts: (visibleToasts: number) => void;
 };
 
-const ToastContext = createContext<ToastControls | undefined>(undefined);
+/** Provider が配る queue の操作。通知を出した側の区画は、まだ付いていない。 */
+type ToastQueue = Omit<ToastControls, "toast"> & {
+  /** 区画まで付いた通知を 1 件積み、その `id` を返す。 */
+  readonly add: (toast: Omit<Toast, "id"> & Required<Pick<Toast, "enclose">>) => string;
+};
+
+const ToastContext = createContext<ToastQueue | undefined>(undefined);
 
 /**
  * 通知 queue を保持し、配下のどこからでも通知を出せるようにする Provider。
@@ -217,7 +225,7 @@ export function ToastProvider({
     setToasts((current) => current.filter((item) => item.id !== id));
   }, []);
 
-  const toast = useCallback<ToastControls["toast"]>((next) => {
+  const add = useCallback<ToastQueue["add"]>((next) => {
     nextIdRef.current += 1;
     const id = `toast-${nextIdRef.current}`;
     setToasts((current) => [{ ...next, id }, ...current]);
@@ -226,17 +234,19 @@ export function ToastProvider({
 
   const update = useCallback<ToastControls["update"]>((id, patch) => {
     setToasts((current) =>
-      current.map((item) => (item.id === id ? { ...item, ...patch, id } : item)),
+      current.map((item) =>
+        item.id === id ? { ...item, ...patch, id, enclose: item.enclose } : item,
+      ),
     );
   }, []);
 
-  const controls = useMemo<ToastControls>(
-    () => ({ dismiss, setVisibleToasts, toast, update, visibleToasts }),
-    [dismiss, toast, update, visibleToasts],
+  const queue = useMemo<ToastQueue>(
+    () => ({ add, dismiss, setVisibleToasts, update, visibleToasts }),
+    [add, dismiss, update, visibleToasts],
   );
 
   return (
-    <ToastContext.Provider value={controls}>
+    <ToastContext.Provider value={queue}>
       {children}
       <Toaster
         expand={expand}
@@ -252,6 +262,20 @@ export function ToastProvider({
 }
 
 /**
+ * queue の操作を取り出す。
+ *
+ * @returns queue の操作
+ * @throws Provider の外で呼ばれた場合。
+ */
+function useToastQueue(): ToastQueue {
+  const queue = useContext(ToastContext);
+  if (queue === undefined) {
+    throw new Error("useToast は ToastProvider の内側で呼ぶ必要があります。");
+  }
+  return queue;
+}
+
+/**
  * 配下から通知を出すための操作を取り出す。
  *
  * @remarks
@@ -261,9 +285,12 @@ export function ToastProvider({
  * @throws Provider の外で呼ばれた場合。
  */
 export function useToast(): ToastControls {
-  const controls = useContext(ToastContext);
-  if (controls === undefined) {
-    throw new Error("useToast は ToastProvider の内側で呼ぶ必要があります。");
-  }
-  return controls;
+  const { add, ...controls } = useToastQueue();
+  const enclose = usePersonalEnclosure();
+  const toast = useCallback<ToastControls["toast"]>(
+    (next) => add({ ...next, enclose }),
+    [add, enclose],
+  );
+
+  return { ...controls, toast };
 }

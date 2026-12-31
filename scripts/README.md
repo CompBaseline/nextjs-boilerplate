@@ -174,6 +174,11 @@ so they are declared in `SUBJECTLESS_TESTS` in [`lib/untested-modules.ts`](lib/u
 - **`git ls-files` is the index, not the tree.** In the tree after stripping, there are files that are in the index but gone,
   so only those that exist are taken. The lower bound watches for collapse.
 
+- **`viewer-content.gate.test.ts` checks that every entry point under `src/app` is classified, and that those holding a person's content are
+  wrapped.** It checks the shape only, and cannot tell when a heading, or an entry point classified as public, reads a person's value
+  deeper down. The one-line reason beside each public classification is what a reviewer checks, and the failure output says so.
+  Whether the content is really hidden is checked in the browser ([e2e](../e2e/README.md)).
+
 ## What Is Excluded from Checks
 
 The declarations are owned by [`lib/untested-modules.ts`](lib/untested-modules.ts), and the coverage denominator and the 1:1 gate read

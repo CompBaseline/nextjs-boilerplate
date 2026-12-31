@@ -7,7 +7,6 @@ import {
   useActionState,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useOptimistic,
@@ -30,7 +29,7 @@ import type {
   SubmissionView,
 } from "@/model/submission-record";
 
-import { knownCompletions, sendingSubmissions } from "./known-completions";
+import { sendingSubmissions, shownCompletions } from "./known-completions";
 import { useSingleSubmission } from "./use-single-submission";
 import { type SubmissionKey, useSubmissionKey } from "./use-submission-key";
 
@@ -52,8 +51,6 @@ export type ShownCompletion = {
 export type SubmissionRecordPorts = {
   /** 画面が成立を見せたことを知らせる。投げない。 */
   readonly reportShown: (completion: ShownCompletion) => Promise<void>;
-  /** 画面を開いた人が、いまもログインしているかを確かめる。 */
-  readonly isStillSignedIn: (person: string) => Promise<boolean>;
 };
 
 /** 送信を止めたこと。止めるたびに別の値になる。 */
@@ -202,56 +199,25 @@ export function SubmissionRecordProvider({
   const [halted, setHalted] = useState<SubmissionHalted | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [releasedRefs, setReleasedRefs] = useState<readonly string[] | null>(null);
-  const [hasOtherPerson, setHasOtherPerson] = useState(false);
   const [isInDialog, setIsInDialog] = useState(false);
   const [isSending, markSending] = useOptimistic(false);
   const [isPending, startPending] = useTransition();
-  const isPersonChanged = hasOtherPerson || (opened !== null && opened.person !== person);
+  const isPersonChanged = opened !== null && opened.person !== person;
 
   if (seenOpened !== opened) {
     setSeenOpened(opened);
     if (opened !== null && opened.person === person) setView(opened.view);
   }
 
-  const { reportShown, isStillSignedIn } = ports;
-
-  useEffect(() => {
-    if (person === "") return;
-
-    let latest = 0;
-    /** ログインしている人が替わっていないかを確かめる。確かめが重なれば、最後のものだけを使う。 */
-    const check = async () => {
-      if (document.visibilityState !== "visible") return;
-
-      latest += 1;
-      const turn = latest;
-      try {
-        const isSame = await isStillSignedIn(person);
-        if (turn === latest) setHasOtherPerson(!isSame);
-      } catch {
-        // 確かめられなくても、送る前にサーバーが同じことを確かめる。
-      }
-    };
-    /**
-     * 戻る操作で画面がそのまま復元されたときに、確かめる。
-     *
-     * @param event - 画面の表示の通知
-     */
-    const checkRestored = (event: PageTransitionEvent) => {
-      if (event.persisted) void check();
-    };
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("pageshow", checkRestored);
-
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("pageshow", checkRestored);
-    };
-  }, [person, isStillSignedIn]);
+  const { reportShown } = ports;
 
   const premiseOf = useCallback(
     (accepted?: readonly string[]): SubmissionPremise => {
-      const known = accepted ?? [...screenKnown.current, ...knownCompletions];
+      const known = accepted ?? [
+        ...screenKnown.current,
+        ...sendingSubmissions,
+        ...shownCompletions,
+      ];
 
       return {
         context: { person, known },
@@ -293,7 +259,7 @@ export function SubmissionRecordProvider({
   );
   const acknowledge = useCallback(
     (ref: string, proof?: string) => {
-      knownCompletions.add(ref);
+      shownCompletions.add(ref);
       void reportShown({ operation, ref, ...(proof === undefined ? {} : { proof }) });
     },
     [operation, reportShown],
@@ -331,8 +297,11 @@ export function SubmissionRecordProvider({
         if (reserved.status === "stopped") return halt(reserved, stopped);
         if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
 
-        const { attempt } = reserved;
-        const sent = await actions.send({ ...context, ref: reserved.ref, attempt }, null);
+        const { attempt, ref: sending } = reserved;
+        sendingSubmissions.add(sending);
+        const sent = await actions
+          .send({ ...context, ref: sending, attempt }, null)
+          .finally(() => sendingSubmissions.delete(sending));
         if (sent.status === "stopped") return halt(sent, stopped);
         if (sent.status === "failed") {
           settle(sent.view);
@@ -630,9 +599,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
       }
 
       const { attempt, ref } = reserved;
-      let isCompleted = false;
       setSentRef(ref);
-      knownCompletions.add(ref);
       sendingSubmissions.add(ref);
       try {
         const sent = await actions.send({ ...context, ref, attempt }, formData);
@@ -643,12 +610,9 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
           return answer(sent.state, sent.settled === true);
         }
 
-        isCompleted = true;
-
         return { ...answer(sent.state), completion: complete(ref, sent.proof) };
       } finally {
         sendingSubmissions.delete(ref);
-        if (!isCompleted) knownCompletions.delete(ref);
       }
     },
     { state: initial, completion: null, isKeyUsed: false },

@@ -64,6 +64,18 @@ describe("carryOpenSubmissions", () => {
     },
   );
 
+  it("操作した人の値が複数なら、先頭に付け、どの値の履歴も本人の物として扱う", () => {
+    const first = carryOpenSubmissions(null, {}, ["before"], [answer("a", "open")]);
+    const kept = carryOpenSubmissions(first, {}, ["now", "before"], [answer("a", "refused")]);
+    const moved = carryOpenSubmissions(first, {}, ["now", "before"], [answer("a", "open")]);
+    const cleared = carryOpenSubmissions(first, {}, ["now", "before"], [answer("a", "completed")]);
+
+    expect(hasOpenSubmission(kept, "before", "a")).toBe(true);
+    expect(hasOpenSubmission(moved, "now", "a")).toBe(true);
+    expect(hasOpenSubmission(moved, "before", "a")).toBe(false);
+    expect(cleared).toEqual({});
+  });
+
   it("別の対象が成立しても、結果の分からない対象を残す", () => {
     const next = carry(carry(null, [answer("a", "open")]), [answer("b", "completed")]);
 

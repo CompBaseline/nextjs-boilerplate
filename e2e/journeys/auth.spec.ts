@@ -1,8 +1,12 @@
 import type { APIResponse } from "@playwright/test";
 
 import { ENGINES } from "../lib/browsers";
-import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
-import { expect, test } from "../lib/test";
+import {
+  DEV_SESSION_PATH,
+  TEST_SESSION_ISSUED_STATUS,
+  TEST_SESSION_PATH,
+} from "../lib/dev-session";
+import { changeNotice, comeBack, expect, FILLED_REGION, test, VIEWER_CHANGED } from "../lib/test";
 
 /**
  * 認証の前捌き。
@@ -97,6 +101,24 @@ test("マイページからログアウトすると、開き直したときに�
   await expect(page).toHaveURL(`/login?returnUrl=${encodeURIComponent("/mypage")}`);
 });
 // sample:end
+
+test("開いた画面のログインの内容は、別の人に替わると無くなり、案内を出す", async ({
+  page,
+  signIn,
+}) => {
+  await signIn();
+  await page.goto(DEV_SESSION_PATH);
+  await expect(page.locator(FILLED_REGION)).toHaveCount(1);
+
+  const replaced = await page.request.post(TEST_SESSION_PATH, {
+    data: { subject: "another-viewer" },
+  });
+  expect(replaced.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+  await comeBack(page);
+
+  await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(1);
+  await expect(page.locator(FILLED_REGION)).toHaveCount(0);
+});
 
 test("再ログインとログアウトの応答は、session cookie を乱数の cookie より先に返す", async ({
   context,

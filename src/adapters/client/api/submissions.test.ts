@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
-
-import { isStillSignedIn, reportShown } from "./submissions";
+import { reportShown } from "./submissions";
 
 const stubFetch = (fetchImpl: typeof fetch) => {
   const stub = vi.fn<typeof fetch>(fetchImpl);
@@ -37,20 +35,5 @@ describe("reportShown", () => {
     stubFetch(respond);
 
     await expect(reportShown({ operation: "op", ref: "ref-1" })).resolves.toBeUndefined();
-  });
-});
-
-describe("isStillSignedIn", () => {
-  // ----- 正常系 -----
-  it.each([
-    [204, true],
-    [412, false],
-  ])("画面を開いた人を載せて確かめる: %i", async (status, isSame) => {
-    const stub = stubFetch(async () => new Response(null, { status }));
-
-    expect(await isStillSignedIn("person-1")).toBe(isSame);
-    expect(stub).toHaveBeenCalledExactlyOnceWith("/api/submissions/who", {
-      headers: { [SCREEN_VIEWER_HEADER]: "person-1" },
-    });
   });
 });

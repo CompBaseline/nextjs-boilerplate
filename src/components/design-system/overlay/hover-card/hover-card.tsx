@@ -4,6 +4,7 @@ import { HoverCard as HoverCardPrimitive } from "radix-ui";
 import type * as React from "react";
 
 import { cn } from "@/components/cn";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 /**
  * trigger の hover または keyboard focus に応じて補足情報を表示する client-side root。
@@ -70,7 +71,7 @@ function HoverCardContent({
   ...props
 }: React.ComponentProps<typeof HoverCardPrimitive.Content>) {
   return (
-    <HoverCardPrimitive.Portal data-slot="hover-card-portal">
+    <HoverCardPrimitive.Portal container={usePersonalLayer()} data-slot="hover-card-portal">
       <HoverCardPrimitive.Content
         data-slot="hover-card-content"
         align={align}

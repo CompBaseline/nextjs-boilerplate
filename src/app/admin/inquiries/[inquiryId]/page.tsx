@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { HeldSubmissions } from "@/app/held-submissions";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { AdminInquiryDetailPageContent } from "@/features/admin/inquiries/detail/page-content";
 import { AdminInquiryDetailSkeleton } from "@/features/admin/inquiries/detail/ui/skeleton/skeleton";
 import { toInquiryId } from "@/model/inquiry/inquiry";
@@ -13,22 +12,19 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/**
- * やり取りの中身。
- *
- * @remarks
- * URL の識別子を `toInquiryId` で検証してから、やり取りの取得に渡します。
- */
+/** やり取りの中身。 */
 async function AdminInquiryDetailContent({ params }: { params: Promise<{ inquiryId: string }> }) {
   const { inquiryId } = await params;
 
   return (
-    <ScreenViewer>
-      <AdminInquiryDetailPageContent
-        inquiryId={toInquiryId(inquiryId)}
-        replyAction={replyInquiryAction}
-      />
-    </ScreenViewer>
+    <HeldSubmissions>
+      <ScreenViewer>
+        <AdminInquiryDetailPageContent
+          inquiryId={toInquiryId(inquiryId)}
+          replyAction={replyInquiryAction}
+        />
+      </ScreenViewer>
+    </HeldSubmissions>
   );
 }
 
@@ -39,18 +35,11 @@ async function AdminInquiryDetailContent({ params }: { params: Promise<{ inquiry
  * 一覧と別のルートにします。1 つの画面に一覧と対応を同居させると、どの問い合わせを開いているかが
  * URL から失われ、戻る操作も共有もできなくなります。
  */
-export default function AdminInquiryDetailPage({
-  params,
-}: {
-  params: Promise<{ inquiryId: string }>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <HeldSubmissions>
-        <Suspense fallback={<AdminInquiryDetailSkeleton />}>
-          <AdminInquiryDetailContent params={params} />
-        </Suspense>
-      </HeldSubmissions>
-    </ContentContainer>
-  );
-}
+const AdminInquiryDetailPage = personalPage({
+  viewedAs: "admin",
+  heading: null,
+  fallback: <AdminInquiryDetailSkeleton />,
+  content: AdminInquiryDetailContent,
+});
+
+export default AdminInquiryDetailPage;

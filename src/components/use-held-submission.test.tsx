@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
 
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, startTransition } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
+import type { PersonalView, PersonalViews } from "@/model/viewer";
 
 import type { HeldDeliver, HeldOpening, HeldPorts } from "./held-desk";
 import { heldLedger } from "./held-ledger";
-import { HeldPortsProvider, useHeldRemoval, useHeldSubmission } from "./use-held-submission";
+import { PersonalContent, PersonalWatch } from "./personal-content";
+import {
+  HeldPortsProvider,
+  type HeldSubmissionOptions,
+  useHeldRemoval,
+  useHeldSubmission,
+} from "./use-held-submission";
 
 vi.mock("@/model/held-submission/operations", () => ({
   heldOperationRule: () => ({ sender: "member", hasTarget: false }),
@@ -34,6 +41,32 @@ const press = (send: () => Promise<void>) =>
       }),
   );
 
+/** どの区画にも同じ見え方を配る。 */
+const EVERY_REGION = (isShown: boolean): PersonalViews => {
+  const view: PersonalView = { kind: isShown ? "shown" : "hidden" };
+
+  return { views: Object.assign(new Map(), { get: () => view }), reasons: new Set() };
+};
+
+/** 確かめられない間だけ、確かめ直すボタンを出す画面。 */
+function Recheckable(props: HeldSubmissionOptions<void, string>) {
+  const { formProps, isUnverifiable, recheck } = useHeldSubmission(props);
+
+  return (
+    <>
+      {isUnverifiable ? (
+        <button onClick={recheck} type="button">
+          もう一度確かめる
+        </button>
+      ) : null}
+      <form {...formProps} aria-label="送信">
+        <input aria-label="本文" />
+      </form>
+      <input aria-label="検索" />
+    </>
+  );
+}
+
 let units = 0;
 
 /** 1 つのタブと、そこで開く画面。タブが成立や順番を覚えるので、単位を毎回新しくする。 */
@@ -42,7 +75,15 @@ function openTab() {
   const person = String(units).padStart(22, "p");
   const heldKey = `held-submission:${person}:plain`;
   const items = new Map<string, string>();
-  const tab = { pair: "a", target: "one" };
+  const tab = { pair: "a", target: "one", isShown: true };
+  const watcher = {
+    arrive: () => undefined,
+    leave: () => undefined,
+    isShown: () => tab.isShown,
+    reveal: () => tab.isShown,
+    isConfirmed: () => tab.isShown,
+    hear: vi.fn(),
+  };
   const sweptListeners = new Set<(key: string) => void>();
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
   const seal = vi.fn<HeldPorts["seal"]>(({ key }) =>
@@ -83,6 +124,14 @@ function openTab() {
       {children}
     </HeldPortsProvider>
   );
+  /** 人ごとの中身の区画に入れる。 */
+  const region = ({ children }: { readonly children: ReactNode }) => (
+    <PersonalWatch views={EVERY_REGION(tab.isShown)} watcher={watcher}>
+      <PersonalContent attempt={null} pair="a" viewer="viewer" viewedAs="person">
+        {wrapper({ children })}
+      </PersonalContent>
+    </PersonalWatch>
+  );
 
   return {
     tab,
@@ -93,10 +142,11 @@ function openTab() {
     readItem,
     removeItem,
     deliver,
+    outside,
     wrapper,
     sweptListeners,
     putEarlier: () => items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`))),
-    show: ({ keepsCompleted = false } = {}) =>
+    show: ({ around = wrapper, keepsCompleted = false } = {}) =>
       renderHook(
         () =>
           useHeldSubmission<void>({
@@ -107,8 +157,34 @@ function openTab() {
             keepsCompleted,
             deliver,
           }),
-        { wrapper },
+        { wrapper: around },
       ),
+    region,
+    /** 確かめられなかった画面を区画に入れて開き、「もう一度確かめる」に focus を置く。 */
+    showUnverifiable: async () => {
+      items.set(heldKey, JSON.stringify(createHeldValue(0, `${person}/earlier`)));
+      const held = {
+        operation: "plain",
+        target: tab.target,
+        seat: { person, heldKey },
+        conflict: "in-progress",
+        deliver,
+      } as const;
+      const { rerender } = render(<Recheckable {...held} />, { wrapper: region });
+      const button = await screen.findByRole("button", { name: "もう一度確かめる" });
+      button.focus();
+
+      return {
+        button,
+        form: screen.getByRole("form", { name: "送信" }),
+        /** 区画の見え方と、ログインの印の組を変える。 */
+        turn: (change: Partial<typeof tab>) =>
+          act(async () => {
+            Object.assign(tab, change);
+            rerender(<Recheckable {...held} />);
+          }),
+      };
+    },
   };
 }
 
@@ -401,6 +477,79 @@ describe("useHeldSubmission", () => {
     expect(elsewhere).toHaveFocus();
   });
 
+  // ----- focus のあった要素が、隠れる間に消えるとき -----
+  it("focus のあるボタンが隠れる間に消えたら、見えるまで待って form へ移す", async () => {
+    const { button, form, turn } = await openTab().showUnverifiable();
+
+    await turn({ isShown: false });
+
+    expect(button).not.toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+
+    await turn({ isShown: true });
+
+    expect(form).toHaveFocus();
+  });
+
+  it("ボタンが消えた後にほかの所へ移っていれば、見えても focus を奪わない", async () => {
+    const { turn } = await openTab().showUnverifiable();
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    onTestFinished(() => elsewhere.remove());
+
+    await turn({ isShown: false });
+    elsewhere.focus();
+    await turn({ isShown: true });
+
+    expect(elsewhere).toHaveFocus();
+
+    elsewhere.blur();
+    await turn({});
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it("隠れる前に focus のあった欄が残っていれば、form ではなくその欄へ戻る", async () => {
+    const { turn } = await openTab().showUnverifiable();
+    const search = screen.getByRole("textbox", { name: "検索" });
+    search.focus();
+
+    await turn({ isShown: false });
+    search.blur();
+    await turn({ isShown: true });
+
+    expect(search).toHaveFocus();
+  });
+
+  it("見えたままログインの印の組が替わってボタンが消えたら、form へ移す", async () => {
+    const { button, form, turn } = await openTab().showUnverifiable();
+
+    await turn({ pair: "b" });
+
+    expect(button).not.toBeInTheDocument();
+    expect(form).toHaveFocus();
+  });
+
+  it("ログインの印の組をまだ読んでいなくても控えを開け、読めたときには開け直さない", async () => {
+    const { open, outside, putEarlier, show } = openTab();
+    putEarlier();
+    open.mockResolvedValue(OPENED);
+    const read: { pair: string | null } = { pair: null };
+    const { result, rerender } = show({
+      around: ({ children }) => (
+        <HeldPortsProvider {...outside} pair={read.pair}>
+          {children}
+        </HeldPortsProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+
+    read.pair = "a";
+    await act(async () => rerender());
+
+    expect(result.current.fill).toEqual({ content: EARLIER });
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   // ----- 画面を離れるとき -----
   it("ページが隠れると、その場で中身を捨て、戻ると開け直す", async () => {
     const { open, result } = await showRestored();
@@ -441,6 +590,42 @@ describe("useHeldSubmission", () => {
 
     expect(open).toHaveBeenCalledOnce();
     expect(sweptListeners.size).toBe(0);
+  });
+
+  // ----- 中身を隠したとき -----
+  it("隠れたまま現れた画面は、見えるまで控えを開けない", async () => {
+    const { open, putEarlier, region, show, tab } = openTab();
+    putEarlier();
+    open.mockResolvedValue(OPENED);
+    tab.isShown = false;
+    const { rerender, result } = show({ around: region });
+    await act(async () => window.dispatchEvent(new Event("pageshow")));
+
+    expect(open).not.toHaveBeenCalled();
+
+    tab.isShown = true;
+    rerender();
+
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+  });
+
+  it("隠すと戻した中身を捨て、見えたら開け直す", async () => {
+    const { open, putEarlier, region, show, tab } = openTab();
+    putEarlier();
+    open.mockResolvedValue(OPENED);
+    const { rerender, result } = show({ around: region });
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+
+    tab.isShown = false;
+    rerender();
+
+    expect(result.current.fill).toEqual({ content: null });
+
+    tab.isShown = true;
+    rerender();
+
+    await waitFor(() => expect(result.current.fill).toEqual({ content: EARLIER }));
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   // ----- 画面の外が替わったとき -----

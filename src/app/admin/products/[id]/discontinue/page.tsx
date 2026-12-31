@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -34,24 +33,20 @@ async function AdminProductDiscontinueContent({ params }: { params: Promise<{ id
 }
 
 /** 商品を廃番にする画面。 */
-export default function AdminProductDiscontinuePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>商品の廃番</PageHeaderTitle>
-          <PageHeaderDescription>
-            影響を確かめてから、代替クーポンの条件を決めて廃番にします。廃番は取り消せません。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminProductDiscontinueSkeleton />}>
-        <AdminProductDiscontinueContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminProductDiscontinuePage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>商品の廃番</PageHeaderTitle>
+        <PageHeaderDescription>
+          影響を確かめてから、代替クーポンの条件を決めて廃番にします。廃番は取り消せません。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminProductDiscontinueSkeleton />,
+  content: AdminProductDiscontinueContent,
+});
+
+export default AdminProductDiscontinuePage;

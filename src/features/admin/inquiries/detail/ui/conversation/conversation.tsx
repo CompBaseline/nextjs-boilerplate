@@ -18,6 +18,7 @@ import {
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
+import { usePersonalVisibility } from "@/components/personal-content";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { useViewerValue } from "@/components/viewer-boundary";
 import {
@@ -81,6 +82,7 @@ export function AdminInquiryConversation({
   const router = useRouter();
   const online = useOnlineStatus();
   const viewer = useViewerValue();
+  const gate = usePersonalVisibility();
 
   const [sending, addSending] = useOptimistic<readonly AdminInquiryDraft[], AdminInquiryDraft>(
     NO_PENDING,
@@ -120,6 +122,7 @@ export function AdminInquiryConversation({
   const { state: streamState } = useStream({
     ticketPath: INQUIRY_FEED_STREAM_TICKET_PATH,
     viewer,
+    gate,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
     onEvents: (events) => {

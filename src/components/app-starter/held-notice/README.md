@@ -30,4 +30,4 @@ It does not decide the outcome, keep the submission or send it. It is a client i
 
 ## Storybook and Tests
 
-Storybook covers checking, an earlier submission that cannot be checked, one that went through, a failure and an unknown outcome. The tests cover the heading of each, checking again, and the automated a11y check.
+Storybook covers checking, an earlier submission that cannot be checked, one that went through, a failure, a submission that was not sent because the content was hidden, and an unknown outcome. The tests cover the heading of each, checking again, and the automated a11y check.

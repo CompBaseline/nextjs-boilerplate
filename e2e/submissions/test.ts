@@ -1,9 +1,10 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
+import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
-import { test as base, expect } from "../lib/test";
+import { test as base, comeBack, expect, REGION } from "../lib/test";
 import {
   CONTROL_PATH,
   OPERATION,
@@ -35,6 +36,11 @@ export type Screen = {
 /** アプリへ送り直す回数。使い回しの接続が切れる瞬間に送ると、アプリに届かないまま失敗する。 */
 export const RESET_RETRIES = 1;
 
+const TURN_COOKIE_NAMES: ReadonlySet<string> = new Set([
+  AUTH_TURN_COOKIE_NAME,
+  AUTH_LAST_TURN_COOKIE_NAME,
+]);
+const WHO_PATH = "/api/submissions/who";
 const RECORD_NAME = /^submission_/;
 const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
 
@@ -105,6 +111,8 @@ type Fixtures = {
   subject: string;
   /** ログインする。人を省くと、そのテストの人になる。 */
   signInAs: (role: SessionRole, subject?: string) => Promise<void>;
+  /** サーバーが見るログインを入れ替える。 */
+  replaceSession: (role: SessionRole, subject?: string) => Promise<void>;
   /** そのテストの人で、会員登録の途中のログインにする。 */
   signInToRegister: () => Promise<void>;
   /** そのテストの人の分を指示し、人ごとに数える受け手。 */
@@ -126,6 +134,21 @@ export const test = base.extend<Fixtures>({
       });
 
       expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+    });
+  },
+
+  replaceSession: async ({ context, playwright, baseURL, subject }, use) => {
+    await use(async (role, as = subject) => {
+      const elsewhere = await playwright.request.newContext({ baseURL });
+      const response = await elsewhere.post(TEST_SESSION_PATH, {
+        data: { role, subject: as },
+        maxRetries: RESET_RETRIES,
+      });
+      expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
+
+      const { cookies } = await elsewhere.storageState();
+      await context.addCookies(cookies.filter(({ name }) => !TURN_COOKIE_NAMES.has(name)));
+      await elsewhere.dispose();
     });
   },
 
@@ -208,6 +231,96 @@ export async function openAnother(
   await page.goto(path);
 
   return page;
+}
+
+/**
+ * 画面を開き、開いた人を確かめ終えるまで待つ。
+ *
+ * @remarks
+ * 確かめる前にログインを入れ替えると、開いた画面が、初めから別の人の画面として捨てられる。
+ *
+ * @param page - ページ
+ * @param path - 開く画面
+ * @param open - 画面を開いた後に、続けて開く物。開くと訊き直すので、その答えも待つ
+ */
+export async function openConfirmed(
+  page: Page,
+  path: string,
+  open?: (page: Page) => Promise<void>,
+): Promise<void> {
+  let asked = 0;
+  let answered = 0;
+  const isCheck = (request: Request) => new URL(request.url()).pathname === WHO_PATH;
+  const onAsked = (request: Request) => {
+    if (isCheck(request)) asked += 1;
+  };
+  const onAnswered = (request: Request) => {
+    if (isCheck(request)) answered += 1;
+  };
+  page.on("request", onAsked);
+  page.on("requestfinished", onAnswered);
+  page.on("requestfailed", onAnswered);
+
+  await page.goto(path);
+  await open?.(page);
+  await expect(async () => {
+    const answeredBefore = answered;
+    expect(answeredBefore).toBeGreaterThan(0);
+    expect(await areRegionsReady(page)).toBe(true);
+    expect(asked).toBe(answeredBefore);
+  }).toPass();
+
+  page.off("request", onAsked);
+  page.off("requestfinished", onAnswered);
+  page.off("requestfailed", onAnswered);
+}
+
+/**
+ * 人ごとの区画がすべて操作を受けられるかを、描画が 2 回進んだ後に読む。
+ *
+ * @param page - ページ
+ * @returns すべて受けられれば true
+ */
+function areRegionsReady(page: Page): Promise<boolean> {
+  return page.evaluate(async (selector) => {
+    // React は、受け持った要素に、この名前で始まる値を付ける。
+    const isReady = [...document.querySelectorAll(selector)].every((region) =>
+      Object.keys(region).some((key) => key.startsWith("__reactProps$")),
+    );
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+
+    return isReady;
+  }, REGION);
+}
+
+/**
+ * 画面に戻ってきたことにし、見ている人を確かめた答えが返るまで待つ。
+ *
+ * @param page - ページ
+ */
+export async function comeBackConfirmed(page: Page): Promise<void> {
+  await Promise.all([page.waitForResponse(`**${WHO_PATH}`), comeBack(page)]);
+}
+
+/**
+ * 見ている人を確かめる通信の答えを、渡すまで止める。
+ *
+ * @param page - ページ
+ * @returns 止めた数を読む関数と、答えを渡す関数
+ */
+export async function holdChecks(page: Page) {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let arrived = 0;
+  await page.route(`**${WHO_PATH}`, async (route) => {
+    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    arrived += 1;
+    await released;
+    await route.fulfill({ response });
+  });
+
+  return { count: () => arrived, release };
 }
 
 /**

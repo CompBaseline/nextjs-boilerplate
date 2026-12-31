@@ -34,7 +34,7 @@ The reference converted amount in the display currency is added only to the tota
 
 ## How Waiting Works
 
-Loading is shown only for the receipt's contents. The heading and introduction are served without waiting.
+The heading and introduction wait together with the receipt, because they say that an order went through and are shown only to the person who placed it. The title of the browser tab does not wait.
 
 **Even a URL with no target returns 200.** The response streams from the static shell, so by the time `notFound()` is reached the
 headers have already gone out with 200. This cannot be solved by how it is written (under Cache Components a dynamic route streams from the static shell; ADR 0020 / ADR 0046). That it was not found is

@@ -54,8 +54,9 @@
 - 直前の送信の結果をまだ出してよいかは、[`use-action-result-freshness.ts`](./use-action-result-freshness.ts) が決める
 - 配られた HTML に載り、冪等キーを送るか、2 回目が届くと、もう一度反映されるか断られる form は、[`use-single-submission.ts`](./use-single-submission.ts) が返す関数を `<form action>` に渡す。送信中に届いた送信は、この関数が捨てる。hydration の前の押下は、ボタンが止められるようになる前に順に再生され、画面が受け取るのは最後の結果だけになるためである。複数の feature のそうした form に同じ理由でこれが要るため、レイヤーの下ではなくここに置く
 - 二重に成立してはいけない操作（[ADR 0083](../../docs/adr/0083-submission-record.ja.md)）のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) を通して送る。`SubmissionRecordProvider` と [`submission-notice`](./patterns/submission-notice/README.ja.md) は、失敗したり差し替わったりする所の外に置く。前の送信を片付ける手段は案内だけなので、中身より長く残す必要がある。成立を見せる見出しには、hook が返す `completion` を渡す。記録が終わるのは、その見出しが見えた後だけである。このレイヤーは fetch を持たないので、provider は BFF との接続を `ports` で受け取る
-- その形では記録しないが冪等キーを載せる操作のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-held-submission.tsx`](./use-held-submission.tsx) を通して送る。送信にはサーバーが封をし、結果が分かるまでタブが持つ。画面を開き直すと、送った本人にだけ同じ内容を戻し、押すまでは何も送らない。`formProps` は form に広げ、`fill` は替わるたびに欄へ入れ、別の画面へ移るのは `onCompleted` で行う。移るまで内容を出しておく画面は `keepsCompleted` を渡す。内容は、画面が隠れるか、読み直すときに捨てる。Server Action が redirect すると控えが残るので、移った先の画面が消す必要がある。文の欄が 1 つのフォームは、値を [`use-held-text.ts`](./use-held-text.ts) から受け取る。[`held-notice`](./app-starter/held-notice/README.ja.md) を一緒に出す。前の送信の結果がまだ分からないことを伝えるのは、これだけである。このレイヤーは fetch も保存も持たないので、接続は `app` が `HeldPortsProvider` で渡す
+- その形では記録しないが冪等キーを載せる操作のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-held-submission.tsx`](./use-held-submission.tsx) を通して送る。送信にはサーバーが封をし、結果が分かるまでタブが持つ。画面を開き直すと、送った本人にだけ同じ内容を戻し、押すまでは何も送らない。押した後、送る前に中身が隠れたら、送らずに、そのことを案内で伝える。`formProps` は form に広げ、`fill` は替わるたびに欄へ入れ、別の画面へ移るのは `onCompleted` で行う。移るまで内容を出しておく画面は `keepsCompleted` を渡す。内容は、画面が隠れるか、読み直すときに捨てる。Server Action が redirect すると控えが残るので、移った先の画面が消す必要がある。文の欄が 1 つのフォームは、値を [`use-held-text.ts`](./use-held-text.ts) から受け取る。[`held-notice`](./app-starter/held-notice/README.ja.md) を一緒に出す。前の送信の結果がまだ分からないことを伝えるのは、これだけである。このレイヤーは fetch も保存も持たないので、接続は `app` が `HeldPortsProvider` で渡す
 - ログインしている人として書き込むフォームは、[`viewer-boundary.tsx`](./viewer-boundary.tsx) の `ViewerField` を置き、page が中身を `ViewerBoundary` で包む。境界は画面を開いた人の値を配り、値が変わったら内側をすべて作り直す。自分で `FormData` を組む送信と、ブラウザーからの取得は、`useViewerValue` で値を取る。境界の外では値が空になり、書き込みは断られる。複数の feature のフォームが要るので、レイヤーの下ではなくここに置く
+- 1 人の人のものである中身は、[`personal-content.tsx`](./personal-content.tsx) の `PersonalContent` で包む。見ている人がいまもその人かを確かめられていない間は、中身を同じ場所に置いたまま見えなくし、操作も止め、打ちかけの内容は残す。同じ人なら元に戻す。違う人のときと、短い時間のうちに確かめられないときは取り除く。誰が見ても同じ中身は包まない。中身が自分の外へ描く物は、`usePersonalEnclosure` で囲み、同じように隠し、違う人なら取り除く。タイマーや、見えたことの報告のように自分から動くコンポーネントは、動く直前に `usePersonalVisibility` を読む。`ViewerBoundary` の役割はこれと違い、書き込みを照らし合わせる値を配るだけで、何も隠さない
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
@@ -141,7 +142,8 @@ subcomponent が多い compound では、root の `@example` で組み合わせ�
 ### 系統（`data-surface`）と Portal
 
 - **系統の属性は Portal の出口を含む位置に置く。** `overlay/` のコンポーネントは Radix の Portal で `document.body` 直下へ出るため、本文の内側の要素に属性を置くと overlay の中身だけデフォルトの系統でレンダリングされる（`tokens/README.md`「属性を置く場所は、Portal を含む位置でなければならない」）
-- token 側が示す 2 択（`body` 相当に置く / Portal の `container` を系統の内側へ向ける）のうち、このレイヤーは**前者**を採る。本文はレイアウトシェルが外枠へ置く `data-surface` で server がレンダリングした時点から効き、overlay の中身は [`foundation/surface`](design-system/foundation/surface/README.ja.md) のブリッジが `body` へ同じ値を載せる。hydration の後でも足りるのは、overlay が操作で開くものだからである。`container` の差し替えは採らない —— overlay のコンポーネントすべてにエントリポイントを足したうえで、呼び出し側が毎回指定することになる
+- token 側が示す 2 択（`body` 相当に置く / Portal の `container` を系統の内側へ向ける）のうち、このレイヤーは**前者**を採る。本文はレイアウトシェルが外枠へ置く `data-surface` で server がレンダリングした時点から効き、overlay の中身は [`foundation/surface`](design-system/foundation/surface/README.ja.md) のブリッジが `body` へ同じ値を載せる。hydration の後でも足りるのは、overlay が操作で開くものだからである。系統のために `container` を差し替えることは採らない —— 呼び出し側が毎回指定することになる。人の中身の見え方に従う `container` は、それぞれのコンポーネントの中で渡すので、呼び出し側は何も指定しない
+- **Portal を使うコンポーネントは `container={usePersonalLayer()}` を渡す**（[`personal-layer.ts`](./personal-layer.ts)）。`PersonalContent` の内側では、中身の外、`body` の下にあって、中身と一緒に隠れ、取り除かれる要素を返す。それ以外では何も返さず、Portal はデフォルトの出口を使う。渡さないコンポーネントは、それを開いた中身が隠れている間も見えたままになる
 - **記号に色を焼き込まない。** check mark のような記号は画像ではなく罫線や `currentColor` でレンダリングする。画像にすると系統や配色で token が変わっても追従しない
 
 ### 発光
@@ -336,6 +338,8 @@ components/
 ├── use-confirmation-dialog.ts
 ├── held-desk.ts
 ├── held-ledger.ts
+├── personal-content.tsx
+├── personal-layer.ts
 ├── use-empty-guard.ts
 ├── use-held-submission.tsx
 ├── use-held-text.ts
@@ -629,3 +633,4 @@ mount 位置がコンポーネント側で決まっているコンポーネン�
 | [`saved-views`](app-starter/saved-views/README.ja.md) | 一覧の絞り込みや並べ替えを名前付きで残し、選び直せるようにする |
 | [`unload-guard`](app-starter/unload-guard/README.ja.md) | 未保存のまま画面を離れようとしたときに、browser 標準の確認を出す |
 | [`upload-preview`](app-starter/upload-preview/README.ja.md) | 選択中のファイルを一覧で確認し、差し替え・取り消し・再試行を行う |
+| [`viewer-notice`](app-starter/viewer-notice/README.ja.md) | 画面を見ている人が変わったか、確かめられなかったことを伝え、操作を 1 つ置く |

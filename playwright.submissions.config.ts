@@ -25,6 +25,8 @@ export default defineConfig({
   },
   projects: ENGINES.map((engine) => ({
     name: engine,
+    // 画面ごとの照合が見るのは包み忘れで、エンジンによって変わらない。
+    testIgnore: engine === ENGINES[0] ? [] : ["**/viewer-rows.spec.ts"],
     use: { ...devices[deviceFor(engine)] },
   })),
 });

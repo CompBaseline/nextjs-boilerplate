@@ -380,6 +380,23 @@ describe("reserveIssueAction", () => {
     expect(verifySession).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["違えば", OTHER_PERSON.reference],
+    ["読めなければ", ""],
+  ])("入力を描いたときの人が、記録を開いた人と%s、記録を始めずに止める", async (_, author) => {
+    const form = issueForm();
+    form.set(VIEWER_FIELD, author);
+
+    expect(await reserveIssueAction(USER_ID, SCREEN, form)).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(await reserveIssueAction(USER_ID, SCREEN, issueForm())).toMatchObject({
+      status: "reserved",
+    });
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveIssueAction(USER_ID, JSON.parse("{}"), issueForm())).toMatchObject({
       stop: "record-missing",

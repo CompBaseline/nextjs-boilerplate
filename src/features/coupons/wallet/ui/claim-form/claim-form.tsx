@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, useCallback, useEffect, useOptimistic, useState } from "react";
+import { type ChangeEvent, useCallback, useEffect, useOptimistic, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Field, FieldError, FieldLabel } from "@/components/design-system/form/field/field";
@@ -80,6 +80,7 @@ export function ClaimForm({ actions }: ClaimFormProps) {
   } = useEmptyGuard(code, EMPTY_CODE_MESSAGE);
   const [seenState, setSeenState] = useState(state);
   const { toast } = useToast();
+  const announced = useRef(completion);
 
   if (seenState !== state) {
     setSeenState(state);
@@ -90,7 +91,8 @@ export function ClaimForm({ actions }: ClaimFormProps) {
   }
 
   useEffect(() => {
-    if (completion !== null) {
+    if (completion !== null && announced.current !== completion) {
+      announced.current = completion;
       toast({
         title: <CompletionHeading completion={completion}>{SUCCEEDED_TITLE}</CompletionHeading>,
       });

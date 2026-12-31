@@ -1,13 +1,18 @@
 import "server-only";
 
 import { decodeJwt } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 
 import { getAuthConfig } from "@/config/auth/auth.server";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
-import type { PendingSession, Session } from "@/model/session";
-import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
+import type { PendingSession, Session, SessionRole } from "@/model/session";
+import {
+  AUTH_LAST_TURN_COOKIE_NAME,
+  AUTH_TURN_COOKIE_NAME,
+  toViewerPair,
+  VIEWER_PAIR_HEADER,
+} from "@/model/viewer";
 
 import { taintObjectReference } from "../taint/taint";
 import { createRandomToken } from "./random-token";
@@ -175,6 +180,84 @@ export const identifyPerson = cache(async (): Promise<SignedInPerson> => {
     : requester;
 });
 
+/** 開いたままの画面と比べる、いまの人。登録の途中の人も含む。 */
+export type CurrentViewer =
+  | Exclude<SignedInPerson, { readonly kind: "identified" }>
+  | {
+      readonly kind: "member";
+      readonly reference: string;
+      readonly role: SessionRole;
+      readonly expiresAt: Date;
+    }
+  | {
+      readonly kind: "registering";
+      readonly reference: string;
+      /** 登録の試行。 */
+      readonly attempt: string;
+      readonly expiresAt: Date;
+      /** サーバーの中では登録が確定し、ブラウザーの cookie だけがまだ登録用か。 */ // sample:line
+      readonly isSettled: boolean; // sample:line
+    };
+
+/**
+ * 開いたままの画面と比べるために、いまの人を読む。
+ *
+ * @remarks
+ * 認可には使わない。登録が確定した直後の、まだ認可に使えない記録の人も返す。
+ *
+ * 人、役割、試行を、1 回読んだ同じ記録から取る。
+ *
+ * @returns いまの人
+ */
+export async function readCurrentViewer(): Promise<CurrentViewer> {
+  const stored = await readSessionRecord();
+  const current = await currentRecord(stored);
+  // sample:replace-begin
+  const record = current ?? (await settledRegistration(stored));
+  // sample:replace-with
+  // = const record = current;
+  // sample:replace-end
+  if (record === null) return { kind: "signed-out" };
+
+  const issuer = issuerOf(record);
+  if (issuer === null) return { kind: "unidentified" };
+
+  const { session } = record;
+  const reference = await personReference(issuer, session.userId);
+
+  return session.role === null
+    ? {
+        kind: "registering",
+        reference,
+        attempt: session.attempt,
+        expiresAt: session.expiresAt,
+        isSettled: current === null, // sample:line
+      }
+    : { kind: "member", reference, role: session.role, expiresAt: session.expiresAt };
+}
+
+// sample:begin
+/**
+ * 確定した登録の、確定する前に渡した記録かを確かめる。
+ *
+ * @param record - Cookie から復元した記録
+ * @returns 同じ世代の登録がもう確定していれば、その記録。違えば null
+ */
+async function settledRegistration(
+  record: AuthorizationRecord | null,
+): Promise<CurrentRecord | null> {
+  const binding = record?.binding;
+
+  return ownedSignInEnabled() &&
+    record?.session.role === null &&
+    binding !== undefined &&
+    binding.browser === (await readBrowserCookie()) &&
+    currentSessionBinding(binding, "active")
+    ? record
+    : null;
+}
+// sample:end
+
 /** いま認可に使える記録。 */
 // sample:replace-begin
 type CurrentRecord = AuthorizationRecord;
@@ -337,6 +420,25 @@ function replaceTurn(store: CookieStore, maxAge: number): void {
     ...turnCookieOptions(),
     maxAge: Math.max(maxAge, LAST_TURN_MAX_AGE_SECONDS),
   });
+}
+
+/**
+ * 中身を描くときの、ログインの印の組を読む。
+ *
+ * @remarks
+ * 中身と同じ描画の中で読みます。要求の cookie からは入口（`src/proxy.ts`）が外しているので、`cookies()` に
+ * あるのは、この要求の中で書いた値だけです。あればそれを、無ければ入口が渡した組を返します。
+ *
+ * ブラウザから届いた値なので、サーバーの判断には使いません。
+ *
+ * @returns ブラウザが読む組と比べられる値
+ */
+export async function readDrawnPair(): Promise<string> {
+  const store = await cookies();
+
+  return store.get(AUTH_TURN_COOKIE_NAME) === undefined
+    ? ((await headers()).get(VIEWER_PAIR_HEADER) ?? toViewerPair(() => undefined))
+    : toViewerPair((name) => store.get(name)?.value);
 }
 
 /**

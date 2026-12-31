@@ -15,6 +15,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
 import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { submissionFailureTitle } from "@/model/submission-title";
 
@@ -90,6 +91,7 @@ export function IssueConfirmDialog({
     <AlertDialog onOpenChange={onOpenChange} open={open}>
       <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
+          <ViewerField />
           <input name={ISSUE_FORM_NAMES.userId} type="hidden" value={recipient.id} />
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />

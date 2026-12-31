@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -37,24 +36,20 @@ async function AdminInquiryListContent({
  * @remarks
  * 索引に載せない理由は `docs/spec/route/admin/layout.function.md#keep-out-of-search-indexes`。
  */
-export default function AdminInquiryListPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>問い合わせ一覧</PageHeaderTitle>
-          <PageHeaderDescription>
-            利用者から届いた問い合わせを確認し、回答します。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminInquiryListSkeleton />}>
-        <AdminInquiryListContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminInquiryListPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>問い合わせ一覧</PageHeaderTitle>
+        <PageHeaderDescription>
+          利用者から届いた問い合わせを確認し、回答します。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminInquiryListSkeleton />,
+  content: AdminInquiryListContent,
+});
+
+export default AdminInquiryListPage;

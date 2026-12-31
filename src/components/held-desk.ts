@@ -17,6 +17,7 @@ import {
   type HeldEvent,
   type HeldPhase,
   type HeldScreen,
+  type HeldSurroundings,
   type StoredHeld,
   stepHeldScreen,
   takesNew,
@@ -37,6 +38,8 @@ const UNSTORABLE_MESSAGE =
   "ブラウザーに送信の控えを置けなかったため、送っていません。もう一度確かめてください。";
 const EXPIRED_MESSAGE =
   "前の送信から時間がたったため、送っていません。内容を確かめて、もう一度送ってください。";
+/** 送る前に中身が見えなくなり、送らなかったときの文言。 */
+export const INTERRUPTED_MESSAGE = "送信していません。もう一度送信してください。";
 const RESTORED_MESSAGE =
   "前の送信が届いたかを確かめられていません。同じ内容でもう一度送ると、結果を確かめられます。";
 
@@ -97,6 +100,8 @@ export type HeldDeskOptions<T, TField extends string> = {
   readonly heldKey: string;
   readonly conflict: ConflictMeaning;
   readonly ports: HeldPorts;
+  /** 画面の中身が、いま本人に見えているかを読む。 */
+  readonly isShown: () => boolean;
   /**
    * 送信の成立を見せた後も、送った中身を画面に残すか。残した中身は、画面が隠れるか、読み直すときに捨てる。
    *
@@ -123,6 +128,8 @@ export type HeldSendSignals = {
 export type HeldDesk<T, TField extends string> = {
   readonly appear: () => Promise<void>;
   readonly leave: () => void;
+  /** 画面の中身を見えなくしたことを知らせる。見えたら {@link HeldDesk.appear} を呼ぶ。 */
+  readonly conceal: () => void;
   readonly changePair: () => Promise<void>;
   /** 掃除が消した保存キーを知らせる。 */
   readonly sweep: (key: string) => Promise<void>;
@@ -137,14 +144,6 @@ export type HeldDesk<T, TField extends string> = {
   readonly ignoresSend: (revision: number) => boolean;
   readonly recheck: (revision: number) => Promise<void>;
   readonly revise: (revision: number) => Promise<void>;
-};
-
-/** 封の答えを待っている押下への、頼み直しと取りやめ。 */
-type SealWait = {
-  /** いまの頼みを打ち切り、その番号で頼み直す。 */
-  readonly ask: (revision: number) => void;
-  /** 頼みを打ち切り、押下の待ちを終える。 */
-  readonly stop: () => void;
 };
 
 type Settlement<T, TField extends string> = {
@@ -169,6 +168,7 @@ export function createHeldDesk<T, TField extends string>({
   heldKey,
   conflict,
   ports,
+  isShown,
   keepsCompleted = false,
   onChange,
 }: HeldDeskOptions<T, TField>): HeldDesk<T, TField> {
@@ -181,15 +181,15 @@ export function createHeldDesk<T, TField extends string>({
     fill: null,
     earlierCompletions: 0,
   };
-  let hasAppeared = false;
+  let presence: "not-yet" | "here" | "away" = "not-yet";
   let hasTurn = false;
   let content: HeldContent = [];
   let submissionKey = "";
   let sealed: HeldValue | null = null;
   let deliver: HeldDeliver<T, TField>;
   let requests = new AbortController();
-  /** 封の答えを待っている押下。待っていなければ null。 */
-  let sealWait: SealWait | null = null;
+  /** 答えを待っている封の頼み。待っていなければ null。 */
+  let sealing: AbortController | null = null;
   let shownSeal: string | null = null;
   /** 出来事を受けた時に、画面が答えを待っていた封。違う封の成立は、いまの送信の結果でなく、前の送信の成立として知らせる。 */
   let awaitedSeal: string | null = null;
@@ -269,12 +269,15 @@ export function createHeldDesk<T, TField extends string>({
     publish?: (notify: () => void) => void,
   ): Promise<void> {
     const started: Promise<void>[] = [];
+    const around = readSurroundings();
     const wasResting = screen.phase === "resting";
+    const { fill } = view;
     hasTold = false;
     awaitedSeal = screen.phase === "sending" ? screen.seal : null;
-    advance(event, started, answer);
+    advance(event, around, started, answer);
 
     const { phase, revision, round } = screen;
+    if (phase === "resting") requests.abort();
     show({
       phase,
       revision,
@@ -282,7 +285,7 @@ export function createHeldDesk<T, TField extends string>({
     });
     /** 画面に、いまの様子を伝える。 */
     const notify = () => onChange(view);
-    if (!(wasResting && phase === "resting")) {
+    if (!(wasResting && phase === "resting" && view.fill === fill)) {
       if (publish !== undefined) publish(notify);
       else if (hasTold) flushSync(notify);
       else notify();
@@ -292,28 +295,43 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
+   * 画面の外の様子を読む。
+   *
+   * @remarks
+   * 読む間に、この画面が隠れることがあります。いまの画面を使う前に読んでください。
+   *
+   * @returns 読んだ瞬間の様子
+   */
+  function readSurroundings(): HeldSurroundings {
+    return {
+      isShown: isShown(),
+      pair: ports.readPair(),
+      stored: readStored().held,
+      slotFree: heldLedger.isTurnFree(heldKey),
+    };
+  }
+
+  /**
    * 次の状態へ進め、行うことを順に行う。失敗したら残りをやめ、失敗を出来事として渡す。
    *
    * @param event - 出来事
+   * @param around - 出来事を受けた瞬間の、画面の外の様子
    * @param started - 始めた通信を足す並び
    * @param answer - 出来事のもとになった送信の答え
    */
   function advance(
     event: HeldEvent,
+    around: HeldSurroundings,
     started: Promise<void>[],
     answer?: Settlement<T, TField>,
   ): void {
-    const [next, actions] = stepHeldScreen(screen, event, {
-      pair: ports.readPair(),
-      stored: readStored().held,
-      slotFree: heldLedger.isTurnFree(heldKey),
-    });
+    const [next, actions] = stepHeldScreen(screen, event, around);
     screen = next;
 
     for (const action of actions) {
       const failure = perform(action, started, answer);
       if (failure !== null) {
-        advance(failure, started);
+        advance(failure, readSurroundings(), started);
 
         return;
       }
@@ -412,6 +430,9 @@ export function createHeldDesk<T, TField extends string>({
           state: answer?.state ?? unstorableState(),
         });
         return null;
+      case "show-interrupted":
+        show({ state: failedActionState({ formError: INTERRUPTED_MESSAGE }) });
+        return null;
       case "open-fields":
         show({ state: idleActionState() });
         return null;
@@ -420,11 +441,12 @@ export function createHeldDesk<T, TField extends string>({
         heldLedger.takeTurn(heldKey);
         return null;
       case "return-slot":
-        sealWait?.stop();
+        sealing?.abort();
+        sealing = null;
         returnTurn();
         return null;
       case "request-seal":
-        askSeal(action.revision, started);
+        started.push(sealAndSend(action.revision));
         return null;
       case "request-open":
         started.push(requestOpen(action.revision, action.seal));
@@ -445,7 +467,9 @@ export function createHeldDesk<T, TField extends string>({
       case "remove":
         return removeStored(isOf(action.seal)) ? null : { type: "remove-failed" };
       case "remove-broken":
-        return removeStored((held) => held.kind === "broken") ? null : { type: action.failure };
+        return removeStored((held) => held.kind === "broken")
+          ? null
+          : { type: "remove-broken-failed" };
     }
   }
 
@@ -474,76 +498,31 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * 封を頼む。もう待っている押下があれば、その中で頼み直す。
+   * 封を頼み、答えを出来事として渡し、そこから始まる送信が終わるまで待つ。やめた頼みの答えは渡さない。
    *
    * @param revision - 頼んだ時の画面の番号
-   * @param started - 始めた通信を足す並び。頼み直しは足さない
+   * @throws Next.js の画面遷移の合図
    */
-  function askSeal(revision: number, started: Promise<void>[]): void {
-    if (sealWait === null) started.push(waitForSeal(revision));
-    else sealWait.ask(revision);
-  }
+  async function sealAndSend(revision: number): Promise<void> {
+    const request = new AbortController();
+    sealing = request;
+    const [event, answer] = await requestSeal(revision, request.signal);
+    if (request.signal.aborted) return;
 
-  /**
-   * 封を頼み、答えを出来事として渡し、そこから始まる送信が終わるまで待つ。
-   *
-   * @remarks
-   * 待つのは、受けた押下ごとに 1 つです。頼み直しても、押した form が終わりと画面遷移の合図を受けます。
-   * 差し替えた頼みと、やめた頼みの答えは、渡しません。
-   *
-   * @param revision - 頼んだ時の画面の番号
-   * @returns 送信が終わるか、待つのをやめると解決する。画面遷移の合図なら拒否する
-   */
-  function waitForSeal(revision: number): Promise<void> {
-    return new Promise((resolve, reject) => {
-      let current = new AbortController();
-      /**
-       * 頼みの答えを渡し、そこから始まる送信が終わったら、押下の待ちを終える。
-       *
-       * @param at - 頼んだ時の画面の番号
-       * @param request - この頼みの、差し替えか取りやめの合図
-       * @throws Next.js の画面遷移の合図
-       */
-      const follow = async (at: number, request: AbortSignal): Promise<void> => {
-        const [event, answer] = await requestSeal(at, request);
-        if (request.aborted) return;
-
-        sealWait = null;
-        await dispatch(event, answer);
-        resolve();
-      };
-      /**
-       * いまの頼みを打ち切り、頼み直す。
-       *
-       * @param at - 頼んだ時の画面の番号
-       */
-      const ask = (at: number) => {
-        current.abort();
-        current = new AbortController();
-        follow(at, current.signal).catch(reject);
-      };
-      /** 頼みを打ち切り、押下の待ちを終える。 */
-      const stop = () => {
-        current.abort();
-        sealWait = null;
-        resolve();
-      };
-
-      sealWait = { ask, stop };
-      ask(revision);
-    });
+    sealing = null;
+    await dispatch(event, answer);
   }
 
   /**
    * 封を頼む。
    *
    * @param revision - 頼んだ時の画面の番号
-   * @param replaced - 頼み直したか、やめた合図
+   * @param stopped - 頼みをやめた合図
    * @returns 画面が受ける出来事と、頼めなかったときに画面へ出す結果
    */
   async function requestSeal(
     revision: number,
-    replaced: AbortSignal,
+    stopped: AbortSignal,
   ): Promise<readonly [event: HeldEvent, answer?: Settlement<T, TField>]> {
     const key = newIdempotencyKey();
     submissionKey = key;
@@ -551,10 +530,10 @@ export function createHeldDesk<T, TField extends string>({
     try {
       const answer = await ports.seal(
         { ...subject, key, content },
-        AbortSignal.any([replaced, signalFor(SEAL_TIMEOUT_MS)]),
+        AbortSignal.any([stopped, signalFor(SEAL_TIMEOUT_MS)]),
       );
       if (answer.key !== heldKey) throw createAppError(ErrorKind.VIEWER_CHANGED);
-      if (!replaced.aborted) sealed = answer.value;
+      if (!stopped.aborted) sealed = answer.value;
 
       return [{ type: "sealed", revision, seal: answer.value.seal }];
     } catch (error) {
@@ -682,12 +661,12 @@ export function createHeldDesk<T, TField extends string>({
   }
 
   /**
-   * 画面が見えたことを受ける。2 度目からは、離れた後のときだけ確かめ直す。
+   * 画面が見えたことを受ける。2 度目からは、離れたか隠した後のときだけ確かめ直す。
    *
    * @returns 確かめ終えると解決する
    */
   function appear(): Promise<void> {
-    hasAppeared = true;
+    presence = "here";
     if (screen.phase !== "resting") return Promise.resolve();
     requests = new AbortController();
 
@@ -697,18 +676,24 @@ export function createHeldDesk<T, TField extends string>({
   return {
     appear,
     leave: () => {
+      presence = "away";
       void dispatch({ type: "leave" });
-      requests.abort();
+    },
+    conceal: () => {
+      void dispatch({ type: "conceal" });
     },
     changePair: async () => {
-      if (ports.readPair() !== screen.pair) await dispatch({ type: "pair-changed" });
+      if (presence !== "here" || ports.readPair() === screen.pair) return;
+
+      void dispatch({ type: "conceal" });
+      await appear();
     },
     sweep: async (key) => {
       if (key === heldKey) await dispatch({ type: "swept" });
     },
     send: async (next, revision, nextDeliver, signals = {}) => {
       const isBeforeAppearing = revision === 0;
-      if (!hasAppeared) void appear();
+      if (presence === "not-yet") void appear();
       if (isBeforeAppearing && !takesNew(screen)) return;
       if (takesNew(screen)) content = next;
 

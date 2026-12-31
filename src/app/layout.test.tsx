@@ -25,6 +25,15 @@ vi.mock("./consent", () => ({
   ),
 }));
 vi.mock("./held-sweep", () => ({ HeldSweep: () => <div data-slot="held-sweep" /> }));
+vi.mock("./viewer-watch", () => ({
+  ViewerWatch: ({ children }: { readonly children: ReactNode }) => (
+    <>
+      <i data-slot="watch-start" />
+      {children}
+      <i data-slot="watch-end" />
+    </>
+  ),
+}));
 
 const site = vi.hoisted(() => ({ publicOrigin: "https://www.example.test", isIndexable: false }));
 
@@ -123,6 +132,22 @@ describe("RootLayout", () => {
     );
 
     expect(markup).toContain("held-sweep");
+  });
+
+  it("画面と横断通知の両方を、見ている人の見張りの内側に置く", () => {
+    const markup = renderToStaticMarkup(
+      <RootLayout>
+        <p>テスト用コンテンツ</p>
+      </RootLayout>,
+    );
+    const start = markup.indexOf("watch-start");
+    const end = markup.indexOf("watch-end");
+
+    expect(start).toBeGreaterThan(-1);
+    for (const inside of ["テスト用コンテンツ", 'aria-live="polite"']) {
+      expect(markup.indexOf(inside)).toBeGreaterThan(start);
+      expect(markup.indexOf(inside)).toBeLessThan(end);
+    }
   });
 
   it("計測の島は、同意の島の内側にだけ置く", () => {

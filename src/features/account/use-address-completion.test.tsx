@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { Activity, useCallback } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchAddresses } = vi.hoisted(() => ({ fetchAddresses: vi.fn() }));
@@ -375,5 +375,51 @@ describe("useAddressCompletion", () => {
     unmount();
 
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("取得中に隠れた画面が戻ってきたら、進行中でなくなり、同じ郵便番号でも引き直せる", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    const screenOf = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Probe onCompleted={onCompleted} />
+      </Activity>
+    );
+
+    fetchAddresses.mockImplementationOnce(() => new Promise(() => undefined));
+
+    const { rerender } = render(screenOf("visible"));
+
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    expect(screen.getByTestId("loading")).toHaveTextContent("取得中");
+
+    rerender(screenOf("hidden"));
+    rerender(screenOf("visible"));
+    expect(screen.getByTestId("loading")).toHaveTextContent("待機");
+
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    expect(fetchAddresses).toHaveBeenCalledTimes(2);
+    expect(onCompleted).toHaveBeenCalledOnce();
+  });
+
+  it("引き終えた後に隠れて戻っても、同じ郵便番号では引き直さない", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    const screenOf = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Probe onCompleted={onCompleted} />
+      </Activity>
+    );
+    const { rerender } = render(screenOf("visible"));
+
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    expect(screen.getByTestId("result")).toHaveTextContent("filled");
+
+    rerender(screenOf("hidden"));
+    rerender(screenOf("visible"));
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("result")).toHaveTextContent("filled");
   });
 });

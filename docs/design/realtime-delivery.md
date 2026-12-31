@@ -136,6 +136,8 @@ stateDiagram-v2
 
 **Backoff applies only to 5xx and network drops.** It has jitter and an upper limit. While the screen is not visible (`document.hidden`), reconnection stops and resumes when it becomes visible — the backend's connection count is not spent on a screen nobody sees.
 
+**What arrives is shown only after the viewer is confirmed.** The adapter holds it, in order and up to a limit, while the content is hidden or the tab is in the background, and closes the connection when both are true. The details are in the [stream README](../../src/adapters/client/stream/README.md).
+
 **The classification for giving up comes from the round-trip side.** `EventSource`'s `error` carries no status, so looking only at the stream side cannot tell "no permission" from "the backend is down". Only the ticket-issuing round trip can tell them apart — if `error` arrives before `open`, go back to issuance, and the classification returned there (`unauthenticated` / `permission-denied` / anything else) decides whether to give up or back off. Anything that drops after `open` is backed off as a transport matter.
 
 **All the feature receives is the classification.** For `unauthenticated` it leads to re-login (the same shape as the incremental-fetch hook mapping `UNAUTHENTICATED` to `router.refresh()`); for `permission-denied` it shows the subscription-stopped state; during backoff it shows the "disconnected" state. Neither the close code nor `readyState` is shown to the feature.

@@ -16,6 +16,7 @@ import {
   openedHeld,
   openSent,
 } from "@/components/held-ports.fixture";
+import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -147,6 +148,42 @@ describe("AdminInquiryConversation", () => {
     renderIn(Tab);
 
     expect(lastOptions().viewer).toBe(SCREEN_PERSON.reference);
+  });
+
+  it("届いた物を、画面を囲む区画で確かめるように購読する", () => {
+    const hear = vi.fn();
+    render(
+      <PersonalWatch
+        views={{ views: new Map(), reasons: new Set() }}
+        watcher={{
+          arrive: vi.fn(),
+          leave: vi.fn(),
+          isShown: () => true,
+          reveal: () => true,
+          isConfirmed: () => true,
+          hear,
+        }}
+      >
+        <PersonalContent attempt={null} pair="x" viewedAs="admin" viewer="a">
+          <Tab>
+            <AdminInquiryConversation
+              history={ADMIN_INQUIRY_HISTORY}
+              inquiryId={ADMIN_INQUIRY_ID}
+              replyAction={replyAction}
+              seat={SEAT}
+            />
+          </Tab>
+        </PersonalContent>
+      </PersonalWatch>,
+    );
+    const hearing = { onAsked: vi.fn(), onConfirmed: vi.fn(), onDropped: vi.fn() };
+    lastOptions().gate.hear(hearing);
+
+    expect(hear).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({ onAsked: hearing.onAsked }),
+    );
+    expect(hearing.onConfirmed).not.toHaveBeenCalled();
   });
 
   it("開いている問い合わせが動いたら、正本を取り直す", () => {

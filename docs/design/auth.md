@@ -197,6 +197,15 @@ the authorization-code callback and ends its provider session when the user logs
 
 <!-- sample:end -->
 
+## Rolling out the version that reads `auth_turn` and `auth_last_turn`
+
+Screens rely on every server that signs people in or out replacing both cookies. When servers are replaced gradually:
+
+1. Deploy the version that writes both, and wait until no older server is left and the responses it was sending have finished.
+2. Deploy the version whose screens read them.
+
+To roll back, undo step 2 on every server first. Keep the version of step 1 while screens served by step 2 may still be open.
+
 ## Common Pitfalls
 
 - **Setting `AUTH_MODE=dev` still selects the default Resolver unless `APP_ENV` is `local` / `ci`.** Startup succeeds, and `/login` heads for the IdP. An unset `APP_ENV` does not fall back to a default; it fails at startup.
@@ -209,6 +218,7 @@ the authorization-code callback and ends its provider session when the user logs
 - **`signOut()` only returns a URL; without navigating there, the IdP side does not end.** Discarding the return value makes it a local-only logout, and the next login goes straight through without asking for authentication. The development Resolver returns `null`, so "logging out under `dev` does not go back to the IdP" is normal.
 - **Setting `sameSite` to `strict` breaks authentication.** `auth_tx` does not arrive on the redirect from the IdP, and the callback returns to `/login` with "no temporary state".
 - **`secure` depends on the scheme of `AUTH_REDIRECT_URI`, not on `APP_ENV`.** Opening `http://localhost` with an `https://` callback configured means the cookie is not saved: login appears to succeed, and the next request is unauthenticated.
+- **`auth_turn` and `auth_last_turn` do not cover every change of viewer.** Where they do not, an open screen goes by the server's next answer, and until then it can go on showing what it already had. It asks each time a person's content appears and each time it comes to the front. A write is checked by the server every time, whatever the screen shows.
 - **Pre-screening looks only at declared prefixes.** `/api/auth/*` and `/api/health` can be called by anyone. When adding a Route Handler that needs authentication, either add the prefix to `authz.ts` or map the 401 from `adapters`; do not write the judgment in the Route Handler itself.
 - **`Cache-Control: private, no-store` does not reach routes the matcher excluded.** If you put images that differ per principal through `next/image`, revisit the exclusions.
 - **The Bearer is attached only to the same origin as `baseUrl`.** Calling an absolute URL returned by Discovery, or an API on another origin, with the same client sends the request without authentication and gets 401. Create one client per connection target.

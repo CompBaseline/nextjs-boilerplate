@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 import { ScrollArea } from "../../container/scroll-area/scroll-area";
 import { useFocusReturn } from "../use-focus-return";
@@ -69,7 +70,9 @@ function DialogTrigger({ ...props }: ComponentProps<typeof DialogPrimitive.Trigg
  * @see Storybook `Overlay/Dialog`
  */
 function DialogPortal({ ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+  return (
+    <DialogPrimitive.Portal container={usePersonalLayer()} data-slot="dialog-portal" {...props} />
+  );
 }
 
 /**

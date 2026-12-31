@@ -6,7 +6,7 @@ import type { z } from "zod";
 import type { Cart, CartMergeResult } from "@/model/cart/cart";
 import type { ProductId } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
-import type { ScreenViewer } from "@/model/viewer";
+import { type PersonalStamp, type ScreenViewer, toViewerValue } from "@/model/viewer";
 
 import {
   DeleteCartsMeItemResponse,
@@ -16,6 +16,8 @@ import {
   PutCartsMeItemResponse,
 } from "../../gen/api/endpoints.zod";
 import type { CartItemPutRequest } from "../../gen/api/model";
+import { createRandomToken } from "../auth/random-token";
+import { readDrawnPair } from "../auth/session";
 import { type GuestPass, readViewer } from "../auth/viewer";
 import { type AttemptObserver, IDEMPOTENCY_KEY_HEADER } from "../http/request";
 import {
@@ -74,6 +76,23 @@ export async function readCartViewer(): Promise<ScreenViewer> {
   const viewer = await readViewer();
 
   return viewer.kind === "guest" ? { kind: "guest", reference: await guestReference() } : viewer;
+}
+
+/**
+ * カートの中身や、カートへの操作の結果を、その人の物として囲むための値を読む。
+ *
+ * @returns カートを見ている人と、いまの組と、読むたびに替わる値
+ */
+export async function readCartStamp(): Promise<PersonalStamp> {
+  const [viewer, pair] = await Promise.all([readCartViewer(), readDrawnPair()]);
+
+  return {
+    viewer: toViewerValue(viewer),
+    viewedAs: viewer.kind === "guest" ? "guest" : "person",
+    attempt: null,
+    pair,
+    renderId: createRandomToken(),
+  };
 }
 
 /**

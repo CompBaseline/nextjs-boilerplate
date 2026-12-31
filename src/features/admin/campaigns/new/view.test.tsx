@@ -13,11 +13,16 @@ import {
   openedHeld,
   openSent,
 } from "@/components/held-ports.fixture";
+import {
+  PersonalContent,
+  PersonalWatch,
+  type PersonalWatcher,
+} from "@/components/personal-content";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
 import type { HeldContent } from "@/model/held-submission/held-value";
-import { VIEWER_FIELD } from "@/model/viewer";
+import { type PersonalView, type PersonalViews, VIEWER_FIELD } from "@/model/viewer";
 
 import { COUPON_DISCOUNT_KIND_MISSING_MESSAGE } from "../../coupon-discount";
 import {
@@ -204,6 +209,41 @@ function renderVisitable(createAction: CreateCampaignAction, wrapper: typeof Tab
     },
     comeBack: () => rerender(pageOf("visible")),
   };
+}
+
+/** 中身を隠して戻せる画面を描く。 */
+function renderConcealable(createAction: CreateCampaignAction) {
+  const tab = { isShown: true };
+  const watcher: PersonalWatcher = {
+    arrive: () => {},
+    leave: () => {},
+    reveal: () => tab.isShown,
+    isShown: () => tab.isShown,
+    isConfirmed: () => tab.isShown,
+    hear: () => ({ ask: () => {}, look: () => {}, stop: () => {} }),
+  };
+  const page = () => {
+    const view: PersonalView = { kind: tab.isShown ? "shown" : "hidden" };
+    const views: PersonalViews = {
+      views: Object.assign(new Map(), { get: () => view }),
+      reasons: new Set(),
+    };
+
+    return (
+      <PersonalWatch views={views} watcher={watcher}>
+        <PersonalContent attempt={null} pair="a" viewer="viewer" viewedAs="person">
+          {screenOf(createAction)}
+        </PersonalContent>
+      </PersonalWatch>
+    );
+  };
+  const { rerender } = render(page(), { wrapper: Tab });
+  const turn = (isShown: boolean) => {
+    tab.isShown = isShown;
+    rerender(page());
+  };
+
+  return { conceal: () => turn(false), reveal: () => turn(true) };
 }
 
 function codeField(): HTMLElement {
@@ -1060,6 +1100,38 @@ describe("AdminCampaignCreateView", () => {
     const alert = within(await screen.findByRole("alertdialog")).getByRole("alert");
     expect(alert).toHaveTextContent(RESTORED_MESSAGE);
     await waitFor(() => expect(alert.parentElement).toHaveFocus());
+  });
+
+  // ----- 送っている途中で中身が隠れたとき -----
+  it("中身が隠れている間に定義できたら、また見えたときに 1 回だけ一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { conceal, reveal } = renderConcealable(action);
+
+    await fillAndSend();
+    conceal();
+    await answer(SAVED);
+    expect(router.replace).not.toHaveBeenCalled();
+
+    reveal();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+  });
+
+  it("中身が隠れている間に結果が分からなくなったら、内容を戻してから確認を開き、理由を出す", async () => {
+    const { action, answer } = holding();
+    const { conceal, reveal } = renderConcealable(action);
+
+    await fillAndSend();
+    conceal();
+    await answer(UNAVAILABLE);
+    reveal();
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(RESTORED_MESSAGE);
+    expect(detailOf(dialog, "キャンペーンコード")).toBe("WELCOME-2026");
+    expect(action).toHaveBeenCalledOnce();
   });
 
   // ----- 欄の誤りで差し戻されたとき -----

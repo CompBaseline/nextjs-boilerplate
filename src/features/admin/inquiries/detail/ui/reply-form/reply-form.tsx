@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, useCallback } from "react";
+import { type ChangeEvent, useCallback, useId } from "react";
 
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { Button } from "@/components/design-system/action/button/button";
@@ -44,8 +44,6 @@ const SUBMIT_LABEL = "回答する";
 
 const SENDING_LABEL = "送信中";
 
-const LOCKED_ID = `${REPLY_BODY_FIELD}-locked`;
-
 const LOCKED_MESSAGE =
   "前回の回答の結果が分かるまで、本文は書き換えられません。同じ本文でもう一度回答してください。";
 
@@ -73,6 +71,9 @@ export function AdminInquiryReplyForm({
   pending,
   state,
 }: AdminInquiryReplyFormProps) {
+  const bodyId = useId();
+  const lockedId = useId();
+  const errorId = useId();
   const { text: shown, keep, keepSent } = useHeldText(fill, REPLY_BODY_FIELD);
   const send = useCallback(
     async (formData: FormData) => {
@@ -96,10 +97,7 @@ export function AdminInquiryReplyForm({
   const refusal = emptyError ?? bodyError;
   const bodyErrors = refusal === null ? serverBodyErrors : [refusal];
   const submitLabel = pending ? SENDING_LABEL : SUBMIT_LABEL;
-  const describedBy = [
-    outcomeOpen ? LOCKED_ID : null,
-    bodyErrors.length === 0 ? null : `${REPLY_BODY_FIELD}-error`,
-  ]
+  const describedBy = [outcomeOpen ? lockedId : null, bodyErrors.length === 0 ? null : errorId]
     .filter((id) => id !== null)
     .join(" ");
 
@@ -121,13 +119,13 @@ export function AdminInquiryReplyForm({
     >
       <div className="flex items-center gap-2">
         <RequirementBadge required />
-        <Label htmlFor={REPLY_BODY_FIELD}>{LABEL}</Label>
+        <Label htmlFor={bodyId}>{LABEL}</Label>
       </div>
       <Textarea
         aria-describedby={describedBy === "" ? undefined : describedBy}
         aria-invalid={bodyErrors.length === 0 ? undefined : true}
         aria-required
-        id={REPLY_BODY_FIELD}
+        id={bodyId}
         maxLength={INQUIRY_BODY_MAX_LENGTH}
         name={REPLY_BODY_FIELD}
         onChange={keepDraft}
@@ -138,13 +136,13 @@ export function AdminInquiryReplyForm({
       />
 
       {outcomeOpen ? (
-        <p className="text-muted-foreground text-sm" id={LOCKED_ID}>
+        <p className="text-muted-foreground text-sm" id={lockedId}>
           {LOCKED_MESSAGE}
         </p>
       ) : null}
 
       {bodyErrors.length === 0 ? null : (
-        <p className="text-sm text-destructive" id={`${REPLY_BODY_FIELD}-error`}>
+        <p className="text-sm text-destructive" id={errorId}>
           {bodyErrors.join(" ")}
         </p>
       )}

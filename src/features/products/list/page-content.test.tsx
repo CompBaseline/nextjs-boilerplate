@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { axe } from "vitest-axe";
 
 import type { AddToCartState } from "@/features/cart/facade/add-to-cart/form-state";
-import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { ProductCategory } from "@/model/product/product";
 import { toProductCategoryId } from "@/model/product/product";
 
@@ -28,6 +27,19 @@ vi.mock("@/adapters/client/api/products", () => ({ fetchProductCount: vi.fn(asyn
 
 import { AddToCartButton } from "@/features/cart/facade/add-to-cart/add-to-cart-button";
 import { ProductListPageContent } from "./page-content";
+
+const FAILED: AddToCartState = {
+  status: "error",
+  formError: "いまは追加できません。",
+  sentBy: {
+    viewer: "guest",
+    viewedAs: "guest",
+    attempt: null,
+    pair: "x",
+    renderId: "render-1",
+    startsHidden: true,
+  },
+};
 
 const CATEGORIES: readonly ProductCategory[] = [
   { id: toProductCategoryId("0195f0c2-0000-7000-8000-0000000000c1"), name: "オーディオ", code: 10 },
@@ -197,7 +209,7 @@ describe("ProductListPageContent", () => {
 
   it("条件を変えた後に届いたカートへの追加の失敗を、商品名を添えて一覧の上に出す", async () => {
     const { promise, resolve } = Promise.withResolvers<AddToCartState>();
-    onTestFinished(() => resolve(succeededActionState(undefined)));
+    onTestFinished(() => resolve({ status: "success", value: undefined }));
     addToCartAction.mockReturnValue(promise);
     ProductListResults.mockReturnValueOnce(
       <AddToCartButton placement="list" productId="p-1" productName="イヤホン" stockQuantity={3} />,
@@ -206,7 +218,7 @@ describe("ProductListPageContent", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "カートに追加" }));
     rerender(await ProductListPageContent({ searchParams: { keyword: "鞄" } }));
-    await act(async () => resolve(failedActionState({ formError: "いまは追加できません。" })));
+    await act(async () => resolve(FAILED));
 
     expect(screen.getByRole("alert")).toHaveTextContent("イヤホン をカートに追加できませんでした");
 

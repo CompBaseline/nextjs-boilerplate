@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -37,24 +36,18 @@ async function AdminUserListContent({ searchParams }: { searchParams: Promise<Ra
  * @remarks
  * 索引に載せない理由は `docs/spec/route/admin/layout.function.md#keep-out-of-search-indexes`。
  */
-export default function AdminUserListPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>利用者一覧</PageHeaderTitle>
-          <PageHeaderDescription>
-            登録されている利用者を確認し、退会させます。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminUserListSkeleton />}>
-        <AdminUserListContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminUserListPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>利用者一覧</PageHeaderTitle>
+        <PageHeaderDescription>登録されている利用者を確認し、退会させます。</PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminUserListSkeleton />,
+  content: AdminUserListContent,
+});
+
+export default AdminUserListPage;

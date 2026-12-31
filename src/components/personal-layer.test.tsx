@@ -1,0 +1,575 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import {
+  SelectClient,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "./design-system/form/select-client/select-client";
+import {
+  Menubar,
+  MenubarContent,
+  MenubarItem,
+  MenubarMenu,
+  MenubarTrigger,
+} from "./design-system/navigation/menubar/menubar";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "./design-system/overlay/alert-dialog/alert-dialog";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuPortal,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "./design-system/overlay/context-menu/context-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./design-system/overlay/dialog/dialog";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "./design-system/overlay/drawer/drawer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./design-system/overlay/dropdown-menu/dropdown-menu";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "./design-system/overlay/hover-card/hover-card";
+import { Popover, PopoverContent, PopoverTrigger } from "./design-system/overlay/popover/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "./design-system/overlay/sheet/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./design-system/overlay/tooltip/tooltip";
+import { PersonalContent } from "./personal-content";
+import { keepOpenedReadable, PersonalLayer, usePersonalLayer } from "./personal-layer";
+
+beforeAll(() => {
+  // Radix と vaul が開くときに使う API を、jsdom は持たない。
+  Element.prototype.scrollIntoView = vi.fn();
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.matchMedia ??= vi.fn().mockReturnValue({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+});
+
+const OPENED: readonly { readonly part: string; readonly content: ReactNode }[] = [
+  {
+    part: "Dialog",
+    content: (
+      <Dialog defaultOpen>
+        <DialogContent>
+          <DialogTitle>題</DialogTitle>
+          <DialogDescription>面の中身</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    ),
+  },
+  {
+    part: "AlertDialog",
+    content: (
+      <AlertDialog defaultOpen>
+        <AlertDialogContent>
+          <AlertDialogTitle>題</AlertDialogTitle>
+          <AlertDialogDescription>面の中身</AlertDialogDescription>
+        </AlertDialogContent>
+      </AlertDialog>
+    ),
+  },
+  {
+    part: "Sheet",
+    content: (
+      <Sheet defaultOpen>
+        <SheetContent>
+          <SheetTitle>題</SheetTitle>
+          <SheetDescription>面の中身</SheetDescription>
+        </SheetContent>
+      </Sheet>
+    ),
+  },
+  {
+    part: "Drawer",
+    content: (
+      <Drawer defaultOpen>
+        <DrawerContent>
+          <DrawerTitle>題</DrawerTitle>
+          <DrawerDescription>面の中身</DrawerDescription>
+        </DrawerContent>
+      </Drawer>
+    ),
+  },
+  {
+    part: "Popover",
+    content: (
+      <Popover defaultOpen>
+        <PopoverTrigger>開く</PopoverTrigger>
+        <PopoverContent>面の中身</PopoverContent>
+      </Popover>
+    ),
+  },
+  {
+    part: "HoverCard",
+    content: (
+      <HoverCard defaultOpen>
+        <HoverCardTrigger>開く</HoverCardTrigger>
+        <HoverCardContent>面の中身</HoverCardContent>
+      </HoverCard>
+    ),
+  },
+  {
+    part: "Tooltip",
+    content: (
+      <TooltipProvider>
+        <Tooltip defaultOpen>
+          <TooltipTrigger>開く</TooltipTrigger>
+          <TooltipContent>面の中身</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    ),
+  },
+  {
+    part: "DropdownMenu",
+    content: (
+      <DropdownMenu defaultOpen>
+        <DropdownMenuTrigger>開く</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>面の中身</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
+  },
+  {
+    part: "Menubar",
+    content: (
+      <Menubar defaultValue="file">
+        <MenubarMenu value="file">
+          <MenubarTrigger>開く</MenubarTrigger>
+          <MenubarContent>
+            <MenubarItem>面の中身</MenubarItem>
+          </MenubarContent>
+        </MenubarMenu>
+      </Menubar>
+    ),
+  },
+  {
+    part: "SelectClient",
+    content: (
+      <SelectClient defaultOpen>
+        <SelectTrigger aria-label="選択" />
+        <SelectContent>
+          <SelectItem value="one">面の中身</SelectItem>
+        </SelectContent>
+      </SelectClient>
+    ),
+  },
+];
+
+/** 描き先の要素を文書に置き、試験の終わりに外す。 */
+function placeLayer(): HTMLElement {
+  const layer = document.body.appendChild(document.createElement("div"));
+  onTestFinished(() => layer.remove());
+
+  return layer;
+}
+
+/** 配られた要素の中へ描く。 */
+function renderInLayer(content: ReactNode): HTMLElement {
+  const layer = placeLayer();
+  render(<PersonalLayer value={layer}>{content}</PersonalLayer>);
+
+  return layer;
+}
+
+/** 配られた描き先へ、中身を描く。 */
+function Drawn({ children }: { readonly children: ReactNode }) {
+  const layer = usePersonalLayer();
+
+  return layer === undefined ? null : createPortal(children, layer);
+}
+
+describe("PersonalLayer", () => {
+  it("内側で配り直したら、その中の物だけを、内側の要素に描く", () => {
+    const outer = placeLayer();
+    const inner = placeLayer();
+    render(
+      <PersonalLayer value={outer}>
+        <Drawn>外の中身</Drawn>
+        <PersonalLayer value={inner}>
+          <Drawn>内の中身</Drawn>
+        </PersonalLayer>
+      </PersonalLayer>,
+    );
+
+    expect(outer).toHaveTextContent(/^外の中身$/);
+    expect(inner).toHaveTextContent(/^内の中身$/);
+  });
+});
+
+describe("usePersonalLayer", () => {
+  it("囲まれていれば、配られた要素を返す", () => {
+    const layer = document.createElement("div");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <PersonalLayer value={layer}>{children}</PersonalLayer>
+    );
+
+    expect(renderHook(usePersonalLayer, { wrapper }).result.current).toBe(layer);
+  });
+
+  it("囲まれていなければ、描き先を決めない", () => {
+    expect(renderHook(usePersonalLayer).result.current).toBeUndefined();
+  });
+
+  it.each(OPENED)("$part の面を、配られた要素の中に描く", ({ content }) => {
+    const layer = renderInLayer(content);
+
+    for (const drawn of screen.getAllByText("面の中身")) expect(layer).toContainElement(drawn);
+  });
+
+  it("ContextMenu の面と、その中のサブメニューを、配られた要素の中に描く", () => {
+    const layer = renderInLayer(
+      <ContextMenu>
+        <ContextMenuTrigger>対象</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem>面の中身</ContextMenuItem>
+          <ContextMenuSub defaultOpen>
+            <ContextMenuSubTrigger>ほか</ContextMenuSubTrigger>
+            <ContextMenuPortal>
+              <ContextMenuSubContent>
+                <ContextMenuItem>奥の中身</ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuPortal>
+          </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByText("対象"));
+
+    expect(layer).toContainElement(screen.getByText("面の中身"));
+    expect(layer).toContainElement(screen.getByText("奥の中身"));
+  });
+});
+
+type StackProps = {
+  /** 確認の描き先。 */
+  readonly layer: HTMLElement;
+  readonly isDrawerOpen: boolean;
+  readonly isConfirming: boolean;
+};
+
+/** 引き出しと、描き先の中に開く確認。 */
+function Stack({ layer, isDrawerOpen, isConfirming }: StackProps) {
+  return (
+    <>
+      <button type="button">画面の操作</button>
+      <Drawer open={isDrawerOpen}>
+        <DrawerContent>
+          <DrawerTitle>引き出し</DrawerTitle>
+          <DrawerDescription>引き出しの中身</DrawerDescription>
+        </DrawerContent>
+      </Drawer>
+      <PersonalLayer value={layer}>
+        <AlertDialog open={isConfirming}>
+          <AlertDialogContent>
+            <AlertDialogTitle>確認</AlertDialogTitle>
+            <AlertDialogDescription>確認の中身</AlertDialogDescription>
+          </AlertDialogContent>
+        </AlertDialog>
+      </PersonalLayer>
+    </>
+  );
+}
+
+/** 描き先を見張り、試験の終わりにやめる。 */
+function watchLayer(layer: HTMLElement): () => void {
+  const stop = keepOpenedReadable(layer);
+  onTestFinished(stop);
+
+  return stop;
+}
+
+/** ほかの面が開いて、背後に回った要素にする。 */
+function putBehind(element: HTMLElement): void {
+  element.setAttribute("aria-hidden", "true");
+  element.setAttribute("data-aria-hidden", "true");
+}
+
+/** 描き先に、中身のある物を開く。 */
+function openIn(layer: HTMLElement): HTMLElement {
+  const opened = document.createElement("div");
+  opened.append("開いた物");
+  layer.append(opened);
+
+  return opened;
+}
+
+/** 見張りに、要素の増減が届くまで待つ。 */
+const mutationsDelivered = () => new Promise((resolve) => setTimeout(resolve));
+
+describe("keepOpenedReadable", () => {
+  it("引き出しの上に開いた確認を読めるようにし、閉じれば引き出しの中だけを、引き出しも閉じれば画面を読めるように戻す", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const { rerender } = render(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    expect(await screen.findByRole("alertdialog", { name: "確認" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "引き出し" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "画面の操作" })).not.toBeInTheDocument();
+
+    rerender(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+    expect(screen.getByRole("dialog", { name: "引き出し" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "画面の操作" })).not.toBeInTheDocument();
+
+    rerender(<Stack isConfirming={false} isDrawerOpen={false} layer={layer} />);
+    expect(await screen.findByRole("button", { name: "画面の操作" })).toBeInTheDocument();
+    expect(document.querySelector("[aria-hidden], [data-aria-hidden]")).toBeNull();
+  });
+
+  it.each([
+    { order: "引き出しが先に閉じ、後から確認が閉じて", confirmsAlone: true },
+    { order: "引き出しと確認が同時に閉じて", confirmsAlone: false },
+  ])("$order、どこにも隠した印を残さず、次に開いた確認も読める", async ({ confirmsAlone }) => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const { rerender } = render(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    await screen.findByRole("alertdialog", { name: "確認" });
+
+    if (confirmsAlone) {
+      rerender(<Stack isConfirming isDrawerOpen={false} layer={layer} />);
+      await waitFor(() => expect(screen.queryByText("引き出し")).not.toBeInTheDocument());
+      expect(screen.getByRole("alertdialog", { name: "確認" })).toBeInTheDocument();
+    }
+    rerender(<Stack isConfirming={false} isDrawerOpen={false} layer={layer} />);
+
+    expect(await screen.findByRole("button", { name: "画面の操作" })).toBeInTheDocument();
+    await mutationsDelivered();
+    expect(document.querySelector("[aria-hidden], [data-aria-hidden]")).toBeNull();
+
+    rerender(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    expect(await screen.findByRole("alertdialog", { name: "確認" })).toBeInTheDocument();
+  });
+
+  it("引き出しが先に閉じたら、確認を閉じても隠さない", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+    const opened = openIn(layer);
+    await mutationsDelivered();
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    layer.removeAttribute("data-aria-hidden");
+    opened.remove();
+    await mutationsDelivered();
+
+    expect(layer).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("囲む描き先が隠れていれば、それも読めるようにし、空になれば戻す", async () => {
+    const outer = placeLayer();
+    const inner = outer.appendChild(document.createElement("div"));
+    watchLayer(outer);
+    watchLayer(inner);
+    putBehind(outer);
+    const opened = openIn(inner);
+    await mutationsDelivered();
+    expect(outer).not.toHaveAttribute("aria-hidden");
+
+    opened.remove();
+    await mutationsDelivered();
+
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("2 つ開いていれば、片方を閉じても読めるままにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+    const first = openIn(layer);
+    const second = openIn(layer);
+    await mutationsDelivered();
+
+    first.remove();
+    await mutationsDelivered();
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    second.remove();
+    await mutationsDelivered();
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("間に開いて閉じた別の面が背後の印を外していても、開いた物を読めるようにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+    layer.removeAttribute("data-aria-hidden");
+
+    openIn(layer);
+    await mutationsDelivered();
+
+    expect(layer).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("区画の中から引き出しの上に開いたダイアログも読める", async () => {
+    const draw = (isOpen: boolean) => (
+      <>
+        <Drawer open>
+          <DrawerContent>
+            <DrawerTitle>引き出し</DrawerTitle>
+            <DrawerDescription>引き出しの中身</DrawerDescription>
+          </DrawerContent>
+        </Drawer>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <Dialog open={isOpen}>
+            <DialogContent>
+              <DialogTitle>確認</DialogTitle>
+              <DialogDescription>確認の中身</DialogDescription>
+            </DialogContent>
+          </Dialog>
+        </PersonalContent>
+      </>
+    );
+    const { rerender } = render(draw(false));
+    await screen.findByRole("dialog", { name: "引き出し" });
+
+    rerender(draw(true));
+
+    expect(await screen.findByRole("dialog", { name: "確認" })).toBeInTheDocument();
+  });
+
+  it("中身の無い物が加わっただけでは、隠れたままにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+
+    layer.append(document.createElement("div"));
+    await mutationsDelivered();
+
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("人を確かめる間の隠し方と、ほかの部品が付けた aria-hidden には触らない", async () => {
+    const outer = placeLayer();
+    const layer = outer.appendChild(document.createElement("div"));
+    watchLayer(layer);
+    outer.setAttribute("aria-hidden", "true");
+    layer.setAttribute("data-personal", "hidden");
+    putBehind(layer);
+
+    openIn(layer);
+    await mutationsDelivered();
+
+    expect(layer).not.toHaveAttribute("aria-hidden");
+    expect(layer).toHaveAttribute("data-personal", "hidden");
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("内側の 2 つの描き先に開いていれば、片方を閉じても、囲む描き先を読めるままにする", async () => {
+    const outer = placeLayer();
+    const firstLayer = outer.appendChild(document.createElement("div"));
+    const secondLayer = outer.appendChild(document.createElement("div"));
+    for (const layer of [outer, firstLayer, secondLayer]) watchLayer(layer);
+    putBehind(outer);
+    const first = openIn(firstLayer);
+    const second = openIn(secondLayer);
+    await mutationsDelivered();
+
+    first.remove();
+    await mutationsDelivered();
+    expect(outer).not.toHaveAttribute("aria-hidden");
+
+    second.remove();
+    await mutationsDelivered();
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("開いた物を残して見張り直しても、読めていた物は読めるままにし、囲む描き先だけを戻して外し直し、空になれば両方を戻す", async () => {
+    const outer = placeLayer();
+    const layer = outer.appendChild(document.createElement("div"));
+    watchLayer(outer);
+    const stop = watchLayer(layer);
+    putBehind(outer);
+    putBehind(layer);
+    const opened = openIn(layer);
+    await mutationsDelivered();
+
+    stop();
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    watchLayer(layer);
+    expect(outer).not.toHaveAttribute("aria-hidden");
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    opened.remove();
+    await mutationsDelivered();
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("後から開いた面に隠された物は、見張り直しても隠れたままにする", async () => {
+    const layer = placeLayer();
+    const stop = watchLayer(layer);
+    openIn(layer);
+    await mutationsDelivered();
+    putBehind(layer);
+
+    stop();
+    watchLayer(layer);
+    await mutationsDelivered();
+
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("見張るのをやめた後に開いた物では、aria-hidden を外さない", async () => {
+    const layer = placeLayer();
+    const stop = watchLayer(layer);
+    putBehind(layer);
+
+    stop();
+    openIn(layer);
+    await mutationsDelivered();
+
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+});

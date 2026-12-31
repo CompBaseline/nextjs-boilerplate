@@ -14,6 +14,7 @@ const THRESHOLDS = Array.from({ length: 21 }, (_, step) => step / 20);
  * @returns 見るのをやめる関数
  */
 export function whenShown(element: Element, path: string, onShown: () => void): () => void {
+  let isWatching = true;
   let isInView = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /**
@@ -22,7 +23,10 @@ export function whenShown(element: Element, path: string, onShown: () => void): 
    * @returns 見えていれば true
    */
   const isShown = () =>
-    isInView && document.visibilityState === "visible" && window.location.pathname === path;
+    isWatching &&
+    isInView &&
+    document.visibilityState === "visible" &&
+    window.location.pathname === path;
   /** 見えていれば、見るのをやめて知らせる。 */
   const reveal = () => {
     if (!isShown()) return;
@@ -52,6 +56,7 @@ export function whenShown(element: Element, path: string, onShown: () => void): 
   );
   /** 見るのをやめる。 */
   const stop = () => {
+    isWatching = false;
     clearTimeout(timer);
     observer.disconnect();
     document.removeEventListener("visibilitychange", confirmLater);

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, type KeyboardEvent, useCallback } from "react";
+import { type ChangeEvent, type KeyboardEvent, useCallback, useId } from "react";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { Button } from "@/components/design-system/action/button/button";
 import { Label } from "@/components/design-system/form/label/label";
@@ -45,8 +45,6 @@ const SENDING_LABEL = "送信中";
 /** 変換を確定する打鍵に Safari が付ける keyCode。`isComposing` が立たないため、これで見分ける。 */
 const IME_PROCESS_KEY_CODE = 229;
 
-const LOCKED_ID = `${INQUIRY_BODY_FIELD}-locked`;
-
 const LOCKED_MESSAGE =
   "前回の送信の結果が分かるまで、本文は書き換えられません。同じ本文でもう一度送信してください。";
 
@@ -70,6 +68,9 @@ export function InquiryComposer({
   isBlocked,
   outcomeOpen,
 }: InquiryComposerProps) {
+  const bodyId = useId();
+  const lockedId = useId();
+  const errorId = useId();
   const { text: shown, keep, keepSent } = useHeldText(fill, INQUIRY_BODY_FIELD);
   const send = useCallback(
     async (formData: FormData) => {
@@ -93,10 +94,7 @@ export function InquiryComposer({
   const refusal = emptyError ?? bodyError;
   const bodyErrors = refusal === null ? serverBodyErrors : [refusal];
   const submitLabel = pending ? SENDING_LABEL : SUBMIT_LABEL;
-  const describedBy = [
-    outcomeOpen ? LOCKED_ID : null,
-    bodyErrors.length === 0 ? null : `${INQUIRY_BODY_FIELD}-error`,
-  ]
+  const describedBy = [outcomeOpen ? lockedId : null, bodyErrors.length === 0 ? null : errorId]
     .filter((id) => id !== null)
     .join(" ");
 
@@ -133,14 +131,14 @@ export function InquiryComposer({
       className="flex flex-col gap-2 outline-hidden"
       onSubmit={refuseEmpty}
     >
-      <Label className="sr-only" htmlFor={INQUIRY_BODY_FIELD}>
+      <Label className="sr-only" htmlFor={bodyId}>
         {LABEL}
       </Label>
       <Textarea
         aria-describedby={describedBy === "" ? undefined : describedBy}
         aria-invalid={bodyErrors.length === 0 ? undefined : true}
         aria-required
-        id={INQUIRY_BODY_FIELD}
+        id={bodyId}
         maxLength={INQUIRY_BODY_MAX_LENGTH}
         name={INQUIRY_BODY_FIELD}
         onChange={keepDraft}
@@ -152,13 +150,13 @@ export function InquiryComposer({
       />
 
       {outcomeOpen ? (
-        <p className="text-muted-foreground text-sm" id={LOCKED_ID}>
+        <p className="text-muted-foreground text-sm" id={lockedId}>
           {LOCKED_MESSAGE}
         </p>
       ) : null}
 
       {bodyErrors.length === 0 ? null : (
-        <p className="text-sm text-destructive" id={`${INQUIRY_BODY_FIELD}-error`}>
+        <p className="text-sm text-destructive" id={errorId}>
           {bodyErrors.join(" ")}
         </p>
       )}

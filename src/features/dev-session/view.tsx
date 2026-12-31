@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import {
   Card,
   CardContent,
@@ -32,6 +34,12 @@ export type DevSessionViewProps = {
   connectsLiveApi: boolean;
   /** 設定が指している IdP。接続先の初期値になる。 */
   defaultIssuer: string;
+  /**
+   * いまの session の表示を囲む。
+   *
+   * @defaultValue 囲まない
+   */
+  enclose?: (content: ReactNode) => ReactNode;
 };
 
 /**
@@ -52,6 +60,7 @@ export const DevSessionView = withScreenSpan(
     discardAction,
     connectsLiveApi,
     defaultIssuer,
+    enclose = (content) => content,
   }: DevSessionViewProps) => {
     return (
       <div className="flex flex-col gap-6">
@@ -60,7 +69,7 @@ export const DevSessionView = withScreenSpan(
             <CardTitle>いまの session</CardTitle>
           </CardHeader>
           <CardContent>
-            <CurrentSession action={discardAction} session={session} />
+            {enclose(<CurrentSession action={discardAction} session={session} />)}
           </CardContent>
         </Card>
 

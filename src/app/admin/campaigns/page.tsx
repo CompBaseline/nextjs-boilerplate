@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -54,24 +53,20 @@ async function AdminCampaignListContent({
  * **「いま」を route で読んで渡します。** 配布の状態は「いま」と突き合わせて決まり、実時計を読む
  * 場所が `features` の中にあると検証で固定できません（`config/clock`）。
  */
-export default function AdminCampaignListPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>キャンペーン一覧</PageHeaderTitle>
-          <PageHeaderDescription>
-            クーポンを配るキャンペーンの配布状況を確認し、配布を停止します。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminCampaignListSkeleton />}>
-        <AdminCampaignListContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminCampaignListPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>キャンペーン一覧</PageHeaderTitle>
+        <PageHeaderDescription>
+          クーポンを配るキャンペーンの配布状況を確認し、配布を停止します。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminCampaignListSkeleton />,
+  content: AdminCampaignListContent,
+});
+
+export default AdminCampaignListPage;

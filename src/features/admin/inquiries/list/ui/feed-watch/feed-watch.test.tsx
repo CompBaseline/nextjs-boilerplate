@@ -6,6 +6,7 @@ import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
+import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { type InquiryId, toInquiryId } from "@/model/inquiry/inquiry";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -63,6 +64,35 @@ describe("AdminInquiryFeedWatch", () => {
       initialCursor: null,
       viewer: SCREEN_PERSON.reference,
     });
+  });
+
+  it("届いた物を、画面を囲む区画で確かめるように購読する", () => {
+    const hear = vi.fn();
+    render(
+      <PersonalWatch
+        views={{ views: new Map(), reasons: new Set() }}
+        watcher={{
+          arrive: vi.fn(),
+          leave: vi.fn(),
+          isShown: () => true,
+          reveal: () => true,
+          isConfirmed: () => true,
+          hear,
+        }}
+      >
+        <PersonalContent attempt={null} pair="x" viewedAs="admin" viewer="a">
+          <AdminInquiryFeedWatch />
+        </PersonalContent>
+      </PersonalWatch>,
+    );
+    const hearing = { onAsked: vi.fn(), onConfirmed: vi.fn(), onDropped: vi.fn() };
+    lastOptions().gate.hear(hearing);
+
+    expect(hear).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({ onAsked: hearing.onAsked }),
+    );
+    expect(hearing.onConfirmed).not.toHaveBeenCalled();
   });
 
   it("更新が届いたら一覧を取り直す", () => {

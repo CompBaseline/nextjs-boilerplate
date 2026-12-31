@@ -112,8 +112,8 @@ export type OpenStreamOptions<T> = {
    * 種別はここで落ち、上へ流れません。
    */
   readonly schema: $ZodType<T>;
-  /** 整列済みの event を上へ流す。 */
-  readonly onEvents: (events: readonly T[]) => void;
+  /** 整列済みの event と、その最後の位置を上へ流す。 */
+  readonly onEvents: (events: readonly T[], cursor: StreamCursor) => void;
   /** 購読の状態が変わった。 */
   readonly onState: (state: StreamState) => void;
   /**
@@ -300,6 +300,9 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   // 開始位置を渡して繋ぐかどうか。1 件でも受け取れば、以降は自分が流した位置から張り直す。
   let anchored = positioned;
 
+  // 張り直しか、見えるまでの待ちを挟んだか。位置を渡せない接続では、その間の event が届かない。
+  let isDelayed = false;
+
   let connection: StreamConnection | null = null;
   let source: StreamSource | null = null;
   let attempt = 0;
@@ -376,7 +379,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
 
     if (events.length > 0 && !closed) {
-      options.onEvents(events);
+      options.onEvents(events, window.cursor());
     }
   }
 
@@ -425,6 +428,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
       return;
     }
 
+    isDelayed = true;
     emit({ kind: "reconnecting" });
 
     const delay = nextDelayMs(attempt, deps.random, hintMs);
@@ -438,6 +442,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
 
   /** 画面が見えるようになるまで待ち、見えたら 1 回だけ張り直しを再開する。 */
   function waitForVisible(): void {
+    isDelayed = true;
     releaseVisibility ??= deps.onVisible(() => {
       releaseVisibility?.();
       releaseVisibility = null;
@@ -494,10 +499,11 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     const current = (): boolean => mine === generation && !closed;
 
     let opened = false;
+    const isAnchored = anchored;
 
     emit({ kind: "connecting" });
 
-    source = deps.createSource(withCursor(target.url, anchored ? window.cursor() : null), {
+    source = deps.createSource(withCursor(target.url, isAnchored ? window.cursor() : null), {
       onOpen: () => {
         if (!current()) {
           return;
@@ -506,6 +512,8 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         opened = true;
         attempt = 0;
         emit({ kind: "open" });
+        if (isDelayed && !isAnchored) options.onResync();
+        isDelayed = false;
       },
       onEvent: (data) => {
         if (!current()) {

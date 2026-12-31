@@ -90,6 +90,11 @@ function carrying(cookie: string, path = "/help", init: RequestInit = {}): NextR
   });
 }
 
+/** 乱数の cookie の値と、それを載せた cookie。 */
+const TURN = "t".repeat(43);
+const LAST_TURN = "u".repeat(43);
+const TURNS = `auth_turn=${TURN}; auth_last_turn=${LAST_TURN}`;
+
 /** 画面と同じ origin から送る POST。 */
 const SAME_ORIGIN_POST: RequestInit = {
   method: "POST",
@@ -285,37 +290,50 @@ describe("proxy", () => {
       path: "/api/help",
       init: { headers: { origin: PARTNER_ORIGIN } },
     },
-  ])("$title へ渡す要求から、乱数の cookie だけを外す", async ({ path, init }) => {
-    allowedOrigins.current = [PARTNER_ORIGIN];
-    readOptimisticSession.mockResolvedValue(session);
-    const received = carrying("auth_turn=t; auth_session=sealed; auth_last_turn=t", path, init);
+  ])(
+    "$title へ渡す要求から、乱数の cookie だけを外し、組をヘッダーで渡す",
+    async ({ path, init }) => {
+      allowedOrigins.current = [PARTNER_ORIGIN];
+      readOptimisticSession.mockResolvedValue(session);
+      const received = carrying(`auth_session=sealed; ${TURNS}`, path, {
+        ...init,
+        headers: { ...Object.fromEntries(new Headers(init.headers)), "x-viewer-pair": "outside" },
+      });
 
-    const response = await proxy(received);
+      const response = await proxy(received);
 
-    expect(response.headers.get("x-middleware-next")).toBe("1");
-    expect(handedOn(received, response).get("cookie")).toBe("auth_session=sealed");
-  });
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(handedOn(received, response).get("cookie")).toBe("auth_session=sealed");
+      expect(handedOn(received, response).get("x-viewer-pair")).toBe(`${TURN}.${LAST_TURN}`);
+    },
+  );
 
   // sample:begin
   it("登録用セッションで開く登録画面へ渡す要求からも、乱数の cookie だけを外す", async () => {
     readOptimisticSession.mockResolvedValue({ ...session, role: null });
-    const received = carrying("auth_turn=t; auth_session=pending; auth_last_turn=t", "/onboarding");
+    const received = carrying(`auth_session=pending; ${TURNS}`, "/onboarding", {
+      headers: { "x-viewer-pair": "outside" },
+    });
 
     const response = await proxy(received);
 
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(handedOn(received, response).get("cookie")).toBe("auth_session=pending");
+    expect(handedOn(received, response).get("x-viewer-pair")).toBe(`${TURN}.${LAST_TURN}`);
   });
   // sample:end
 
   it("停止画面へ差し替える要求からも、乱数の cookie だけを外す", async () => {
     maintenance.isStopped = true;
-    const received = carrying("auth_turn=t; auth_session=sealed; auth_last_turn=t");
+    const received = carrying(`auth_session=sealed; ${TURNS}`, "/help", {
+      headers: { "x-viewer-pair": "outside" },
+    });
 
     const response = await proxy(received);
 
     expect(response.headers.get("x-middleware-rewrite")).toBe("http://localhost:3000/maintenance");
     expect(handedOn(received, response).get("cookie")).toBe("auth_session=sealed");
+    expect(handedOn(received, response).get("x-viewer-pair")).toBe(`${TURN}.${LAST_TURN}`);
   });
 
   it("ほかの cookie は、似た名前、同じ名前の重なり、値の記号も含めて文字のまま残す", async () => {
@@ -340,7 +358,39 @@ describe("proxy", () => {
     expect(handed).toEqual({
       ...Object.fromEntries(received.headers),
       cookie: "auth_session=sealed",
+      "x-viewer-pair": ".",
     });
+  });
+
+  it.each([
+    { title: "cookie が無い", cookie: undefined },
+    { title: "ほかの cookie だけの", cookie: "auth_session=sealed" },
+  ])("$title 要求でも、外から届いた組は渡さない", async ({ cookie }) => {
+    const received = new NextRequest("http://localhost:3000/help", {
+      headers: {
+        host: "localhost:3000",
+        "x-viewer-pair": `${TURN}.${LAST_TURN}`,
+        ...(cookie === undefined ? {} : { cookie }),
+      },
+    });
+
+    expect(handedOn(received, await proxy(received)).get("x-viewer-pair")).toBe(".");
+  });
+
+  it.each([
+    { title: "片方だけ", cookie: `auth_last_turn=${LAST_TURN}`, pair: `.${LAST_TURN}` },
+    { title: "短い値", cookie: `auth_turn=t; auth_last_turn=${LAST_TURN}`, pair: `.${LAST_TURN}` },
+    { title: "使えない文字", cookie: `auth_turn=${"%".repeat(43)}`, pair: "." },
+    { title: "名前だけ", cookie: "auth_turn", pair: "." },
+    {
+      title: "同じ名前の重なり",
+      cookie: `auth_turn=${TURN}; auth_turn=${LAST_TURN}`,
+      pair: `${TURN}.`,
+    },
+  ])("組は、形の合う値だけで作り、重なれば先の値を使う: $title", async ({ cookie, pair }) => {
+    const received = carrying(cookie);
+
+    expect(handedOn(received, await proxy(received)).get("x-viewer-pair")).toBe(pair);
   });
 
   it("乱数の cookie しか無ければ、cookie のヘッダーごと外す", async () => {

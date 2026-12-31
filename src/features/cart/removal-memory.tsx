@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
+import { type PersonalEnclosure, usePersonalEnclosure } from "@/components/personal-content";
 import { useViewerValue } from "@/components/viewer-boundary";
 
 /** 取り除いた明細のうち、戻すために要る値。 */
@@ -27,7 +28,30 @@ type RemovalNotice = {
   notify: (line: RemovedCartLine, displayedOrder: readonly string[]) => void;
 };
 
-const RemovalNoticeContext = createContext<RemovalNotice | null>(null);
+/** 取り除いた明細と並びの記憶。 */
+type RemovalMemory = Omit<RemovalNotice, "notify"> & {
+  /** 取り除いたときの、人ごとの区画。まだ何も取り除いていなければ null。 */
+  readonly enclose: PersonalEnclosure | null;
+};
+
+/** 器が配る、記憶と覚える口。 */
+type RemovalMemoryStore = RemovalMemory & {
+  /** 取り除いた明細を、そのときの並びと、囲んでいた区画と一緒に覚える。 */
+  readonly remember: (
+    line: RemovedCartLine,
+    displayedOrder: readonly string[],
+    enclose: PersonalEnclosure,
+  ) => void;
+};
+
+const NOTHING_REMOVED: RemovalMemory = {
+  removed: new Map(),
+  order: [],
+  viewer: null,
+  enclose: null,
+};
+
+const RemovalMemoryContext = createContext<RemovalMemoryStore | null>(null);
 
 /** 今まさに画面が並べている順。取り除いた時点の姿を覚えるために読む。 */
 const DisplayedOrderContext = createContext<readonly string[]>([]);
@@ -41,34 +65,38 @@ const DisplayedOrderContext = createContext<readonly string[]>([]);
  * そのまま覚えます。
  *
  * **カートの器よりも外に置きます。** 最後の 1 件を取り除くとカートの表示自体が空の姿へ変わるため、
- * 中身の側に持つとその切り替わりで記憶ごと失われます。
+ * 中身の側に持つとその切り替わりで記憶ごと失われます。そのため、取り除いたときの人ごとの区画を
+ * ここにも置き、その区画が捨てられたら記憶も捨てます。
  */
 export function CartRemovalNoticeProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{
-    removed: ReadonlyMap<string, RemovedCartLine>;
-    order: readonly string[];
-    viewer: string | null;
-  }>({ removed: new Map(), order: [], viewer: null });
+  const [state, setState] = useState(NOTHING_REMOVED);
 
-  // 取り除いた明細と並びは 1 つの更新で動かす。別々に持つと、並びを詰め直す側が「今どれを取り除いて
+  // 明細と並びは 1 つの更新で動かす。別々に持つと、並びを詰め直す側が「今どれを取り除いて
   // いるか」を知らないまま走り、まだ戻せる明細を並びから落とす。
-  const notify = useCallback((line: RemovedCartLine, displayedOrder: readonly string[]) => {
+  const remember = useCallback<RemovalMemoryStore["remember"]>((line, displayedOrder, enclose) => {
     setState((current) => {
-      const own = current.viewer === line.viewer ? current : { removed: [], order: [] };
+      const own = current.viewer === line.viewer ? current : NOTHING_REMOVED;
       const removed = new Map(own.removed).set(line.productId, line);
       const kept = own.order.filter((id) => displayedOrder.includes(id) || removed.has(id));
 
       return {
         removed,
         viewer: line.viewer,
+        enclose,
         order: [...kept, ...displayedOrder.filter((id) => !kept.includes(id))],
       };
     });
   }, []);
 
-  const value = useMemo<RemovalNotice>(() => ({ ...state, notify }), [state, notify]);
+  const forget = useCallback(() => setState(NOTHING_REMOVED), []);
+  const value = useMemo<RemovalMemoryStore>(() => ({ ...state, remember }), [state, remember]);
 
-  return <RemovalNoticeContext.Provider value={value}>{children}</RemovalNoticeContext.Provider>;
+  return (
+    <RemovalMemoryContext.Provider value={value}>
+      {children}
+      {state.enclose?.(null, forget)}
+    </RemovalMemoryContext.Provider>
+  );
 }
 
 /**
@@ -84,16 +112,25 @@ export function CartRemovalNoticeProvider({ children }: { children: ReactNode })
  * @returns 器が無ければ null
  */
 export function useCartRemovalNotice(): RemovalNotice | null {
-  const notice = useContext(RemovalNoticeContext);
+  const memory = useContext(RemovalMemoryContext);
   const viewer = useViewerValue();
-
-  return useMemo(
+  const enclose = usePersonalEnclosure();
+  const remember = memory?.remember;
+  const notify = useMemo<RemovalNotice["notify"] | null>(
     () =>
-      notice === null || notice.viewer === viewer
-        ? notice
-        : { ...notice, removed: new Map(), order: [] },
-    [notice, viewer],
+      remember === undefined
+        ? null
+        : (line, displayedOrder) => remember(line, displayedOrder, enclose),
+    [enclose, remember],
   );
+
+  return useMemo(() => {
+    if (memory === null || notify === null) return null;
+
+    const { removed, order } = memory.viewer === viewer ? memory : NOTHING_REMOVED;
+
+    return { removed, order, viewer: memory.viewer, notify };
+  }, [memory, notify, viewer]);
 }
 
 /**

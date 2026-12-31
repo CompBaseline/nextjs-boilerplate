@@ -73,6 +73,19 @@ describe("useHeldConfirmation", () => {
     expect(result.current.isOpen).toBe(true);
   });
 
+  it("送っている途中で中身が隠れて確認が閉じても、確かめ終えると確認を開き、戻ったと伝える", () => {
+    const { open, result, show } = renderConfirmation();
+    open();
+
+    show({ isAway: true, refill: "emptied" }, AWAY, CHECKING);
+    expect(result.current.isOpen).toBe(false);
+    expect(result.current.hasReturned).toBe(false);
+
+    show(RESTORED);
+    expect(result.current.isOpen).toBe(true);
+    expect(result.current.hasReturned).toBe(true);
+  });
+
   it("離れる前から残っている失敗でも、戻ると確認を開く", () => {
     const { leave, open, result, show } = renderConfirmation();
     const refused: Scene = { state: REFUSED, refill: null };
@@ -123,6 +136,15 @@ describe("useHeldConfirmation", () => {
     show(AWAY, CHECKING, RESTORED);
 
     expect(result.current.isOpen).toBe(false);
+  });
+
+  it("確認を開いていないときに中身が隠れたなら、内容が戻っても確認を開かない", () => {
+    const { result, show } = renderConfirmation();
+
+    show({ isAway: true, refill: "emptied" }, AWAY, CHECKING, RESTORED);
+
+    expect(result.current.isOpen).toBe(false);
+    expect(result.current.hasReturned).toBe(false);
   });
 
   it("ページごと離れて戻ったときは、確認を開かない", () => {

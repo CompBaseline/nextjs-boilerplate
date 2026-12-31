@@ -12,6 +12,7 @@ import { SiteFooter } from "@/features/site-info/ui/site-footer/site-footer";
 
 import { GLOBAL_NAV_ITEMS } from "../global-nav";
 import { SITE_NAME } from "../site";
+import { ViewerChangeNotice } from "../viewer-watch";
 import { AdminNavEntry } from "./admin-nav-entry";
 
 /**
@@ -59,6 +60,7 @@ export default function ShopLayout({ children }: { children: ReactNode }) {
           }
           footer={<SiteFooter />}
         >
+          <ViewerChangeNotice ignoresLapse />
           {children}
         </AppShell>
         <Suspense fallback={null}>

@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
-
 import { readView } from "@/adapters/server/submission-record/submission-record";
 import { ContentBoundary } from "@/app/content-boundary";
+import { personalPage } from "@/app/personal-page";
 import { COUPON_BULK_ISSUE } from "@/app/recorded-submission";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -39,27 +38,34 @@ async function BulkIssueSubmission({ children }: { children: ReactNode }) {
   );
 }
 
-export default function AdminBulkIssuePage() {
+/** 一括発行の記録と、その内側で待つ発行の画面。 */
+function AdminBulkIssueContent() {
   return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
-          <PageHeaderDescription>
-            退会していない全利用者へ、同じ条件のクーポンを 1
-            枚ずつ発行します。受給者は指定できません。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<BulkIssueSkeleton />}>
-        <BulkIssueSubmission>
-          <ContentBoundary>
-            <Suspense fallback={<BulkIssueSkeleton />}>
-              <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
-            </Suspense>
-          </ContentBoundary>
-        </BulkIssueSubmission>
-      </Suspense>
-    </ContentContainer>
+    <BulkIssueSubmission>
+      <ContentBoundary>
+        <Suspense fallback={<BulkIssueSkeleton />}>
+          <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
+        </Suspense>
+      </ContentBoundary>
+    </BulkIssueSubmission>
   );
 }
+
+const AdminBulkIssuePage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
+        <PageHeaderDescription>
+          退会していない全利用者へ、同じ条件のクーポンを 1
+          枚ずつ発行します。受給者は指定できません。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <BulkIssueSkeleton />,
+  content: AdminBulkIssueContent,
+});
+
+export default AdminBulkIssuePage;
