@@ -61,6 +61,8 @@ type OpenAdditions = ReadonlyMap<string, OpenAddition>;
  * 動かすのは、結果が届いた商品の履歴だけです。結果にはほかの商品の履歴も載りますが、送った時点の写しです。
  * 送っている間に、後の追加が返した履歴は残します。
  *
+ * 迷うときは覚える側に倒し、先にカートを確かめてもらいます。
+ *
  * @param open - いま覚えている履歴
  * @param sent - その追加の送信に載せた履歴
  * @param addition - 結果が届いた追加

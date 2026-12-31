@@ -240,6 +240,20 @@ describe("AddToCartMemoryProvider", () => {
     expect(isRemembered()).toBe(true);
   });
 
+  it("返ってきた履歴は覚える", async () => {
+    const { start, answer, isRemembered } = renderMemory();
+    const earlier = start();
+    await answer(earlier, resultOf(earlier, "open"));
+    const first = start();
+    const second = start();
+    await answer(second, resultOf(second, "completed"));
+    expect(isRemembered()).toBe(false);
+
+    await answer(first, resultOf(first, "open"));
+
+    expect(isRemembered()).toBe(true);
+  });
+
   it("履歴は送信先が読める件数まで新しいものを残し、落とした履歴は、空きができても戻さない", async () => {
     const { start, answer, isRemembered } = renderMemory();
     const products = Array.from({ length: MAX_OPEN_SUBMISSIONS + 1 }, (_, index) => ({

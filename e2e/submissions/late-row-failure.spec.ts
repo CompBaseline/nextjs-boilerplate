@@ -133,6 +133,7 @@ test("カートに追加: 引き出しが開いた後に失敗すると、引き
   await expect(drawer).toHaveCount(0);
   await expect(failure).toHaveCount(0);
   await expect(row.getByRole("alert")).toContainText("結果を確認できませんでした");
+  await expect(noticeOf(page, "結果を確認できませんでした")).toHaveCount(1);
 });
 
 test("キャンペーンの停止: 応答を待つ間に別のページへ移ると、失敗は、どのキャンペーンかを添えて一覧の上に出る", async ({
