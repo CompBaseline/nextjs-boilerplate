@@ -51,14 +51,16 @@ const UNREADABLE_CHANGED_MESSAGE =
  *
  * この画面では鍵が同じなので二度押しても購入は増えませんが、**それを理由に押せるまま残しません**
  * （押せなくする理由は `Button` の `pending`）。
+ *
+ * 前の注文の結果を確かめているあいだも押せなくします。
  */
 export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceOrderSubmitProps) {
-  const { isPending } = usePlaceOrderState();
+  const { isChecking, isPending } = usePlaceOrderState();
 
   return (
     <Button
       className={fullWidth ? "w-full" : undefined}
-      disabled={!orderable}
+      disabled={!orderable || isChecking}
       pending={isPending}
       pendingLabel={PENDING_LABEL}
       type="submit"

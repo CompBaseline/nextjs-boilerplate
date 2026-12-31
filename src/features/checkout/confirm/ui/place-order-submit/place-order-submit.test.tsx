@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
+import { openedWith, sentView } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
@@ -271,6 +272,30 @@ describe("PlaceOrderSubmit", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: LABEL })).not.toHaveAttribute("aria-disabled"),
     );
+  });
+
+  it("前の注文の結果を確かめているあいだは押せず、確かめ終えたら押せる。focus は、確かめる操作に残る", async () => {
+    const checking = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValueOnce(checking.promise);
+    settle = () => checking.resolve(failedActionState({ kind: ErrorKind.UNAVAILABLE }));
+
+    render(
+      <OrderStage opened={openedWith(sentView())}>
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <PlaceOrderForm fullWidth={false} orderable />
+        </PlaceOrderStateProvider>
+      </OrderStage>,
+    );
+    const check = screen.getByRole("button", { name: "前の注文の結果を確かめる" });
+    await userEvent.click(check);
+
+    expect(screen.getByRole("button", { name: LABEL })).toBeDisabled();
+    expect(check).toHaveFocus();
+
+    await act(async () => settle());
+
+    expect(screen.getByRole("button", { name: LABEL })).toBeEnabled();
+    expect(check).toHaveFocus();
   });
 
   it("確定できる明細が無ければ押せない", () => {

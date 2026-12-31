@@ -6,7 +6,12 @@ import { useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
+import {
+  openedWith,
+  recordedActions,
+  sentView,
+  stoppedReply,
+} from "@/components/recorded-submission.fixture";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -305,6 +310,34 @@ describe("PlaceOrderStateProvider", () => {
 
     expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
     expect(sentKey(1)).toBe(sentKey(0));
+  });
+
+  it("前の注文の結果を確かめているあいだは確定を送らず、確かめ終えたら送る", async () => {
+    const checking = Promise.withResolvers<PlaceOrderFormState>();
+    settlePending = () => checking.resolve(unavailable());
+    placeOrderAnswer.mockReturnValueOnce(checking.promise);
+
+    const { container } = render(
+      <OrderStage opened={openedWith(sentView())}>
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <Consumer name="脇" />
+        </PlaceOrderStateProvider>
+      </OrderStage>,
+    );
+    await click("前の注文の結果を確かめる");
+
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
+
+    await click("脇 から送る");
+
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
+
+    await act(async () => checking.resolve(unavailable()));
+    const key = currentKey(container);
+    await click("脇 から送る");
+
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+    expect(sentKey(1)).toBe(key);
   });
 
   it("片方の姿で選んだクーポンを、もう片方の姿も読む", async () => {
