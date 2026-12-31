@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useEffect, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -43,22 +43,20 @@ export type ViewerNoticeProps = {
  * @see Storybook `Feedback/ViewerNotice`
  */
 export function ViewerNotice({ reason, signInHref, onReload, onAppear }: ViewerNoticeProps) {
+  const [heading, setHeading] = useState<HTMLElement | null>(null);
   const { title, description } = MESSAGES[reason];
 
-  const announce = useCallback(
-    (heading: HTMLElement | null) => {
-      if (heading === null) return;
-      if (document.activeElement === document.body) heading.focus();
-      onAppear?.(heading);
-    },
-    [onAppear],
-  );
+  useEffect(() => {
+    if (heading === null) return;
+    if (document.activeElement === document.body) heading.focus();
+    onAppear?.(heading);
+  }, [heading, onAppear]);
 
   return (
     <FormFeedback
       description={<p>{description}</p>}
       title={
-        <h2 className="outline-hidden" ref={announce} tabIndex={-1}>
+        <h2 className="outline-hidden" ref={setHeading} tabIndex={-1}>
           {title}
         </h2>
       }
