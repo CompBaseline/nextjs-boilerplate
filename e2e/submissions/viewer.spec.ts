@@ -72,7 +72,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
         .filter({ visible: true });
 
       await expect(async () => {
-        if (!(await cartPanelOf(page).isVisible())) await opener.click();
+        if (!(await cartPanelOf(page).isVisible())) await opener.click({ timeout: 1_000 });
         await expect(cartPanelOf(page)).toBeVisible({ timeout: 1_000 });
       }).toPass();
     },
