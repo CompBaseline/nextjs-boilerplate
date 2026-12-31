@@ -195,8 +195,8 @@ export type WizardFormProps = {
  * 段階が変わったら、その段階の領域へ focus を移す（最初の表示では移さない）。進捗の表示は
  * `Stepper` を横に並べて合成する。
  *
- * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。form の最初の submit が Enter を
- * 受け取るので、この部品より前に別の submit を置かない。
+ * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。Enter は form の最初の submit が
+ * 受け取り、終えた段階も隠れたまま form に残る。この部品より前にも段階の中にも、別の submit を置かない。
  *
  * @example
  * ```tsx
@@ -281,7 +281,6 @@ export function WizardForm({
           >
             <ListItemContent>
               <ListItemTitle>
-                {/* 行ける範囲を広げると、使う人が見ていない段階を飛ばして送信できる。 */}
                 {index <= passedCount && index !== currentIndex ? (
                   <WizardStepLink
                     disabled={locked || (current.blocked === true && index > currentIndex)}
