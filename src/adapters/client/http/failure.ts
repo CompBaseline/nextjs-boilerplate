@@ -29,9 +29,14 @@ const KIND_BY_STATUS: Readonly<Partial<Record<number, ErrorKindType>>> = {
 /**
  * 答えとして読めない応答を、分類した失敗にする。
  *
+ * @remarks
+ * 応答の本文は受け取りません。残りの受信をここで打ち切り、打ち切れるのを待たずに失敗を返します。
+ *
  * @param response - BFF の応答
  * @returns 分類した失敗
  */
 export function failureOf(response: Response): AppError {
+  response.body?.cancel().catch(() => undefined);
+
   return createAppError(KIND_BY_STATUS[response.status] ?? ErrorKind.INTERNAL);
 }

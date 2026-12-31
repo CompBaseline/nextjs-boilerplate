@@ -29,6 +29,9 @@ const MEASURE_INPUTS = [
   "e2e/lib",
   // 測り方（起動・待ち方・回数・分割）。
   "scripts/lighthouse",
+  ".github/workflows/lighthouse.yaml",
+  ".makefiles/testing/e2e.mk",
+  ".makefiles/testing/lighthouse.mk",
   // 照らす上限。
   "performance-budget.yaml",
   // build の設定。
