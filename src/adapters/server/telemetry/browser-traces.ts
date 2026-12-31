@@ -31,6 +31,8 @@ export const MAX_TRACE_EXPORT_BYTES = 128 * 1024;
  */
 const MAX_RESOURCE_SPANS = 4;
 
+const FORWARD_TIMEOUT_MS = 3_000;
+
 const attribute = z.looseObject({ key: z.string(), value: z.unknown().optional() });
 
 const span = z.looseObject({ attributes: z.array(attribute).optional() });
@@ -95,6 +97,7 @@ export async function forwardTraceExport(traces: TraceExport): Promise<void> {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(redactAttributes(withServiceName(traces, config.serviceName))),
+      signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
     });
 
     if (!response.ok) {
