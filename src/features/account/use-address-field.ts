@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 
 import { profileSchema } from "@/model/user/profile-schema";
 
@@ -93,30 +93,20 @@ export function useAddressField({ fieldOf, getValues, setValue }: ProfileFields)
     [getValues, setValue],
   );
 
-  const { cancel, complete, loading, result } = useAddressCompletion(applyCompletion);
-
-  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
-
-  const lookUp = useCallback(
-    async (postalCode: string, options?: { readonly force: boolean }) => {
-      await complete(postalCode, options);
-      setAnsweredFor(postalCode);
-    },
-    [complete],
-  );
+  const { answeredFor, cancel, complete, loading, result } = useAddressCompletion(applyCompletion);
 
   const onSearch = useCallback(() => {
     const postalCode = getValues("postalCode");
 
     if (isLookable(postalCode)) {
-      void lookUp(postalCode, { force: true });
+      void complete(postalCode, { force: true });
 
       return;
     }
 
     // 触った扱いにしないと、直しても次に focus が外れるまで誤りが残る。
     setValue("postalCode", postalCode, { shouldTouch: true, shouldValidate: true });
-  }, [getValues, lookUp, setValue]);
+  }, [complete, getValues, setValue]);
 
   const unavailable = result === "unavailable";
   const validatingRegistration = fieldOf("postalCode").registration;
@@ -125,19 +115,17 @@ export function useAddressField({ fieldOf, getValues, setValue }: ProfileFields)
     registration: {
       ...validatingRegistration,
       onChange: async (event) => {
-        if (loading) {
-          cancel();
-        }
-
+        cancel();
         await validatingRegistration.onChange(event);
       },
       onBlur: async (event) => {
-        await validatingRegistration.onBlur(event);
-
         const postalCode = String(event.target.value);
 
-        if (isLookable(postalCode)) {
-          await lookUp(postalCode);
+        await validatingRegistration.onBlur(event);
+
+        // 検証を待つあいだに直されていれば引かない。直した値は、次に焦点が外れたときに引く。
+        if (isLookable(postalCode) && getValues("postalCode") === postalCode) {
+          await complete(postalCode);
         }
       },
     },

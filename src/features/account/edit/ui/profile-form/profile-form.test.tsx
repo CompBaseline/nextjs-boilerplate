@@ -198,10 +198,12 @@ describe("ProfileForm", () => {
     await screen.findByRole("button", { name: "保存しています…" });
     await act(async () => answerAddress());
 
-    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+    const cityWhileSaving = screen.getByLabelText<HTMLInputElement>("市区町村").value;
 
+    // 保存の応答を残したまま落ちると、後のケースの送信まで待たされる。値を比べる前に返す。
     await act(async () => answerSave());
 
+    expect(cityWhileSaving).toBe(PROFILE.city);
     expect(updateProfileAction.mock.calls[0]?.[1].get("city")).toBe(PROFILE.city);
     expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
   });

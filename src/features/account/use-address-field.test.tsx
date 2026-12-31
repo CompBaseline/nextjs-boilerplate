@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -168,6 +168,118 @@ describe("useAddressField", () => {
     await user.type(screen.getByLabelText("郵便番号"), "{Backspace}1");
 
     expect(screen.getByTestId("message")).toHaveTextContent("郵便番号から住所を補完しました。");
+  });
+
+  it("別の郵便番号の取得を打ち切っても、その番号へ前の知らせを出さない", async () => {
+    const user = userEvent.setup();
+    let settle = () => {};
+
+    renderProbe();
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    await waitFor(() => expect(screen.getByTestId("message")).not.toBeEmptyDOMElement());
+
+    fetchAddresses.mockReturnValue(
+      new Promise((resolve) => {
+        settle = () => resolve(SINGLE_ADDRESS_LOOKUP);
+      }),
+    );
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}2");
+    await user.tab();
+    await waitFor(() => expect(fetchAddresses).toHaveBeenCalledTimes(2));
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}");
+    await act(async () => settle());
+    await user.type(screen.getByLabelText("郵便番号"), "2");
+
+    expect(screen.getByLabelText("郵便番号")).toHaveValue("150-0002");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+    expect(screen.getByLabelText("city")).toHaveValue("渋谷区");
+
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}1");
+
+    expect(screen.getByTestId("message")).toHaveTextContent("郵便番号から住所を補完しました。");
+  });
+
+  it("別の郵便番号に該当が無ければ、前に引いた番号へ戻しても前の知らせを出さない", async () => {
+    const user = userEvent.setup();
+
+    renderProbe();
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    await waitFor(() => expect(screen.getByTestId("message")).not.toBeEmptyDOMElement());
+
+    fetchAddresses.mockResolvedValue(EMPTY_ADDRESS_LOOKUP);
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}2");
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("message")).toHaveTextContent(
+        "この郵便番号に該当する住所が見つかりませんでした。",
+      ),
+    );
+
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}1");
+
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+  });
+
+  it("別の郵便番号で機構が使えなければ、前の住所を残し、使えないことを伝える", async () => {
+    const user = userEvent.setup();
+
+    renderProbe();
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    await waitFor(() => expect(screen.getByTestId("message")).not.toBeEmptyDOMElement());
+
+    fetchAddresses.mockResolvedValue(UNAVAILABLE_ADDRESS_LOOKUP);
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}2");
+    await user.tab();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("message")).toHaveTextContent("住所の自動入力がいま使えません。"),
+    );
+    expect(screen.getByLabelText("city")).toHaveValue("渋谷区");
+  });
+
+  it("取得が始まった直後、取得中の表示より先に直しても、前の住所を入れない", async () => {
+    renderProbe();
+    const input = screen.getByLabelText("郵便番号");
+
+    fetchAddresses.mockImplementation(async () => {
+      fireEvent.change(input, { target: { value: "150-0002" } });
+
+      return ADDRESS_LOOKUP;
+    });
+    await act(async () => fireEvent.blur(input));
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("city")).toHaveValue("");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
+  });
+
+  it("焦点が外れた後の検証を待つあいだに直したら、引かない", async () => {
+    renderProbe();
+    const input = screen.getByLabelText("郵便番号");
+
+    await act(async () => {
+      fireEvent.blur(input);
+      fireEvent.change(input, { target: { value: "150-0002" } });
+    });
+
+    expect(fetchAddresses).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("city")).toHaveValue("");
+  });
+
+  it("欄から検索の操作を直接押しても、打ち切られずに住所が入る", async () => {
+    const user = userEvent.setup();
+
+    renderProbe({ postalCode: "" });
+    await user.type(screen.getByLabelText("郵便番号"), "150-0001");
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+
+    await waitFor(() => expect(screen.getByLabelText("city")).toHaveValue("渋谷区"));
+    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
+    for (const [postalCode] of fetchAddresses.mock.calls) {
+      expect(postalCode).toBe("150-0001");
+    }
   });
 
   it("補完の機構が使えないことは、形式の合わない値へ直しても伝え続ける", async () => {
