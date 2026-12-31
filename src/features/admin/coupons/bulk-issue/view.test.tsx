@@ -425,6 +425,7 @@ describe("BulkIssueView", () => {
         fireEvent.change(screen.getByLabelText("有効期限"), {
           target: { value: "2031-01-31T23:00" },
         });
+        expect(screen.getByLabelText("有効期限")).toHaveValue("2031-01-31T23:00");
       },
     },
     {
