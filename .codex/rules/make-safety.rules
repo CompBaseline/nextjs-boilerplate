@@ -9,6 +9,7 @@ checked_targets = [
     "ai-actions-zizmor",
     "ai-api-gen-check",
     "ai-audit",
+    "ai-baseline-check",
     "ai-bearer-sarif",
     "ai-bearer-scan",
     "ai-build-storybook",
@@ -65,7 +66,7 @@ prefix_rule(
     justification = "保存先と追加の引数を確認する",
 )
 
-lookup_targets = ["base-branch", "load-status"]
+lookup_targets = ["base-branch", "baseline-check", "load-status"]
 
 prefix_rule(
     pattern = ["make", lookup_targets],
