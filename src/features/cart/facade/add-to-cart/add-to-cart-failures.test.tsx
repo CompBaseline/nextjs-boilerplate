@@ -94,6 +94,21 @@ function Postponed({ until }: { readonly until: Promise<void> }) {
   );
 }
 
+/** 押すたびに条件を次へ進める一覧。押した更新は、待っている後回しの更新に割り込んで描かれる。 */
+function Switching({ beside }: Pick<ListProps, "beside">) {
+  const [index, setIndex] = useState(0);
+  const switchPlace = useCallback(() => setIndex((current) => current + 1), []);
+
+  return (
+    <>
+      <button onClick={switchPlace} type="button">
+        条件を変える
+      </button>
+      <List beside={beside} place={`${index}`} />
+    </>
+  );
+}
+
 /** 商品の行。 */
 function rowOf({ name }: typeof EARPHONE) {
   return within(screen.getByRole("listitem", { name }));
@@ -224,21 +239,21 @@ describe("AddToCartFailures", () => {
 
   it("条件を変えて下げた失敗は、後回しの更新が残っていても、それが済んだ後に戻さない", async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const beside = <Postponed until={promise} />;
-    const { rerender } = render(<List beside={beside} place="a" />);
+    render(<Switching beside={<Postponed until={promise} />} />);
+    const switchPlace = () => userEvent.click(screen.getByRole("button", { name: "条件を変える" }));
 
     const answer = await addAndHold(EARPHONE);
-    rerender(<List beside={beside} place="b" />);
+    await switchPlace();
     await answer(FAILED);
     await userEvent.click(screen.getByRole("button", { name: "後回しにする" }));
     expect(screen.getByText(EARPHONE_FAILED)).toBeVisible();
 
-    rerender(<List beside={beside} place="c" />);
+    await switchPlace();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => resolve());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    rerender(<List beside={beside} place="d" />);
+    await switchPlace();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

@@ -102,7 +102,9 @@ export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
     lowered = failures
       .filter(
         (failure) =>
-          lowered.includes(failure.id) || (failure.isRowGone && seen.failures.includes(failure)),
+          lowered.includes(failure.id) ||
+          (failure.isRowGone &&
+            seen.failures.some(({ id, isRowGone }) => isRowGone && id === failure.id)),
       )
       .map(({ id }) => id);
   }
