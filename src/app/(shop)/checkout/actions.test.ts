@@ -524,7 +524,7 @@ describe("sendOrderAction", () => {
     });
   });
 
-  it("在庫や価格が確定の瞬間に変わったときは、確かめ直させる", async () => {
+  it("在庫や価格が確定の瞬間に変わったときは、画面の内容を取り直させて、確かめ直させる", async () => {
     createPurchase.mockImplementation(
       answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
     );
@@ -536,6 +536,7 @@ describe("sendOrderAction", () => {
       formError: expect.stringContaining("在庫か価格"),
       kind: ErrorKind.CONFLICT,
     });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
   });
 
   it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {

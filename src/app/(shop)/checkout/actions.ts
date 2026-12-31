@@ -100,7 +100,8 @@ function isCouponRejected(error: unknown): boolean {
  * 確定で投げられたエラーを、画面へ返す状態に写す。
  *
  * @remarks
- * 認証が切れていればログイン画面へ送るため、戻りません。
+ * 画面に出ている内容が古いと分かる失敗では、確認画面を取り直させます。認証が切れていれば
+ * ログイン画面へ送るため、戻りません。
  *
  * @param error - 確定で投げられたエラー
  * @returns 確定の失敗。分類つき
@@ -109,6 +110,8 @@ function purchaseFailureState(error: unknown): OrderState {
   if (isUnauthenticated(error)) redirect(loginPath(CHECKOUT_PATH));
 
   if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
+    revalidatePath(CHECKOUT_PATH);
+
     return failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
   }
 
