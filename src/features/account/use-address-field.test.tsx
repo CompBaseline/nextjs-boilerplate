@@ -97,6 +97,7 @@ describe("useAddressField", () => {
     { typed: "", message: "郵便番号を入力してください。" },
     { typed: "150-000", message: "郵便番号は 123-4567 の形式で入力してください。" },
     { typed: "1500001", message: "郵便番号は 123-4567 の形式で入力してください。" },
+    { typed: "150-00a1", message: "郵便番号は 123-4567 の形式で入力してください。" },
   ])("「$typed」から焦点が外れたとき、引かずに欄の誤りだけを出す", async ({ message, typed }) => {
     const user = userEvent.setup();
 
@@ -111,10 +112,10 @@ describe("useAddressField", () => {
     expect(screen.getByTestId("message")).toBeEmptyDOMElement();
   });
 
-  it("形式の合わない値のまま検索を押すと、引かずに欄の誤りを出す", async () => {
+  it("形式の合わない値のまま検索を押すと、引かずに欄の誤りを出し、直せばその場で消す", async () => {
     const user = userEvent.setup();
 
-    renderProbe({ postalCode: "150-000" });
+    renderProbe({ postalCode: "150-000a" });
     await user.click(screen.getByRole("button", { name: "住所を検索" }));
 
     await waitFor(() =>
@@ -123,9 +124,17 @@ describe("useAddressField", () => {
       ),
     );
     expect(fetchAddresses).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}1");
+
+    await waitFor(() => expect(screen.getByTestId("postalCode-message")).toBeEmptyDOMElement());
+    expect(screen.getByLabelText("郵便番号")).toHaveFocus();
   });
 
-  it("取得の最中に形式の合わない値へ直したら、前の郵便番号の住所を入れない", async () => {
+  it.each([
+    { edit: "形式の合わない値", keys: "{Backspace}" },
+    { edit: "別の郵便番号", keys: "{Backspace}2" },
+  ])("取得の最中に$editへ直したら、欄に居るあいだに届いた前の住所を入れない", async ({ keys }) => {
     const user = userEvent.setup();
     let settle = () => {};
 
@@ -137,24 +146,28 @@ describe("useAddressField", () => {
 
     renderProbe();
     await user.click(screen.getByRole("button", { name: "住所を検索" }));
-    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}");
-    await user.tab();
-    await waitFor(() => expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled());
+    await user.type(screen.getByLabelText("郵便番号"), keys);
     await act(async () => settle());
 
+    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
     expect(screen.getByLabelText("prefecture")).toHaveValue("");
     expect(screen.getByLabelText("city")).toHaveValue("");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
   });
 
-  it("形式の合わない値へ直したら、前に補完した知らせを下げる", async () => {
+  it("引いた郵便番号から変えたら補完した知らせを下げ、戻したらまた出す", async () => {
     const user = userEvent.setup();
 
     renderProbe();
     await user.click(screen.getByRole("button", { name: "住所を検索" }));
     await waitFor(() => expect(screen.getByTestId("message")).not.toBeEmptyDOMElement());
-    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}");
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}2");
 
     expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+
+    await user.type(screen.getByLabelText("郵便番号"), "{Backspace}1");
+
+    expect(screen.getByTestId("message")).toHaveTextContent("郵便番号から住所を補完しました。");
   });
 
   it("補完の機構が使えないことは、形式の合わない値へ直しても伝え続ける", async () => {

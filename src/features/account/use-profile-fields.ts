@@ -7,7 +7,6 @@ import type {
   UseFormGetValues,
   UseFormRegisterReturn,
   UseFormSetValue,
-  UseFormTrigger,
 } from "react-hook-form";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -50,8 +49,6 @@ export type ProfileFields = {
   readonly fieldOf: (field: ProfileField) => ProfileFieldProps;
   readonly getValues: UseFormGetValues<ProfileInput>;
   readonly setValue: UseFormSetValue<ProfileInput>;
-  /** 項目をその場で検証し、結果を欄の文言へ出す。 */
-  readonly validate: UseFormTrigger<ProfileInput>;
   /** 全項目を入れ替え、検証の結果を捨てる。 */
   readonly replace: (values: ProfileInput) => void;
   /**
@@ -81,7 +78,7 @@ export type ProfileFields = {
  * @param profile - 入力欄の初期値。まだ登録が無ければ null
  * @param state - server の応答。項目ごとの文言を client 側の検証より後ろに置く
  * @param autoComplete - どの欄でもブラウザーの復元と補完を止めるなら `off`
- * @returns 入力欄ごとの props を組む関数と、rhf の値取得・書き込み・検証・購読用 control
+ * @returns 入力欄ごとの props を組む関数と、rhf の値取得・書き込み・購読用 control
  */
 export function useProfileFields(
   profile: UserProfile | null,
@@ -97,7 +94,6 @@ export function useProfileFields(
     register,
     reset,
     setValue,
-    trigger,
   } = useForm<ProfileInput>({
     resolver: standardSchemaResolver(profileSchema),
     mode: "onTouched",
@@ -146,7 +142,7 @@ export function useProfileFields(
     };
   }
 
-  return { fieldOf, getValues, setValue, validate: trigger, replace: reset, control };
+  return { fieldOf, getValues, setValue, replace: reset, control };
 }
 
 /**

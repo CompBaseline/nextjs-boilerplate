@@ -178,18 +178,29 @@ describe("ProfileForm", () => {
 
   it("送信した時点で取得中の補完を打ち切り、送った内容のあとに値を変えない", async () => {
     const user = userEvent.setup();
-    let settle = () => {};
+    let answerAddress = () => {};
+    let answerSave = () => {};
 
     fetchAddresses.mockReturnValue(
       new Promise((resolve) => {
-        settle = () => resolve({ ...ADDRESS_LOOKUP, candidates: [OTHER_ADDRESS] });
+        answerAddress = () => resolve({ ...ADDRESS_LOOKUP, candidates: [OTHER_ADDRESS] });
+      }),
+    );
+    updateProfileAction.mockReturnValue(
+      new Promise((resolve) => {
+        answerSave = () => resolve(succeededActionState(undefined));
       }),
     );
 
     renderForm();
     await user.click(screen.getByRole("button", { name: "住所を検索" }));
     await user.click(screen.getByRole("button", { name: "保存する" }));
-    await act(async () => settle());
+    await screen.findByRole("button", { name: "保存しています…" });
+    await act(async () => answerAddress());
+
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+
+    await act(async () => answerSave());
 
     expect(updateProfileAction.mock.calls[0]?.[1].get("city")).toBe(PROFILE.city);
     expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);

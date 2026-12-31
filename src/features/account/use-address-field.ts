@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import { profileSchema } from "@/model/user/profile-schema";
 
@@ -64,21 +64,18 @@ export type AddressField = {
  * 検証と補完の両方を blur で走らせます。`register` が返す `onBlur` は検証しか持たないので、
  * 差し替えずに包みます。落とすと、この項目だけ検証されなくなります。
  *
- * 欄の検証を通らない値では引かず、取得中のものも打ち切ります。前の郵便番号の住所を、直している
- * 途中の欄へ入れないためです。その間は補完の結果も伏せ、欄の誤りだけを見せます。補完の機構が
- * 使えないことだけは、操作を押せない理由なので出したままにします。
+ * 欄の検証を通らない値では引かず、欄の誤りだけを見せます。取得中に値が変わったら打ち切ります。
+ * 前の郵便番号の住所を、直している途中の欄へ入れないためです。
+ *
+ * 補完の結果は、引いた郵便番号が欄に在るあいだだけ見せます。補完の機構が使えないことだけは、
+ * 操作を押せない理由なので出したままにします。
  *
  * 番地は補完に含まれないため、町域を入れるのは丁目・番地が空のときだけです。既に書いてある
  * 町域と番地を町域だけで置き換えません。
  *
  * @returns 郵便番号欄の配線・検索操作・取得中の補完を打ち切る操作・取得中かどうか・読み上げ用の文言
  */
-export function useAddressField({
-  fieldOf,
-  getValues,
-  setValue,
-  validate,
-}: ProfileFields): AddressField {
+export function useAddressField({ fieldOf, getValues, setValue }: ProfileFields): AddressField {
   const applyCompletion = useCallback(
     ({ city, prefecture, town }: AddressCompletion) => {
       if (prefecture !== undefined) {
@@ -98,18 +95,28 @@ export function useAddressField({
 
   const { cancel, complete, loading, result } = useAddressCompletion(applyCompletion);
 
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
+
+  const lookUp = useCallback(
+    async (postalCode: string, options?: { readonly force: boolean }) => {
+      await complete(postalCode, options);
+      setAnsweredFor(postalCode);
+    },
+    [complete],
+  );
+
   const onSearch = useCallback(() => {
     const postalCode = getValues("postalCode");
 
-    if (!isLookable(postalCode)) {
-      cancel();
-      void validate("postalCode");
+    if (isLookable(postalCode)) {
+      void lookUp(postalCode, { force: true });
 
       return;
     }
 
-    void complete(postalCode, { force: true });
-  }, [cancel, complete, getValues, validate]);
+    // 触った扱いにしないと、直しても次に focus が外れるまで誤りが残る。
+    setValue("postalCode", postalCode, { shouldTouch: true, shouldValidate: true });
+  }, [getValues, lookUp, setValue]);
 
   const unavailable = result === "unavailable";
   const validatingRegistration = fieldOf("postalCode").registration;
@@ -117,24 +124,28 @@ export function useAddressField({
   return {
     registration: {
       ...validatingRegistration,
+      onChange: async (event) => {
+        if (loading) {
+          cancel();
+        }
+
+        await validatingRegistration.onChange(event);
+      },
       onBlur: async (event) => {
         await validatingRegistration.onBlur(event);
 
         const postalCode = String(event.target.value);
 
-        if (!isLookable(postalCode)) {
-          cancel();
-
-          return;
+        if (isLookable(postalCode)) {
+          await lookUp(postalCode);
         }
-
-        await complete(postalCode);
       },
     },
     onSearch,
     cancel,
     searching: loading,
     unavailable,
-    message: unavailable || isLookable(getValues("postalCode")) ? COMPLETION_MESSAGES[result] : "",
+    message:
+      unavailable || answeredFor === getValues("postalCode") ? COMPLETION_MESSAGES[result] : "",
   };
 }
