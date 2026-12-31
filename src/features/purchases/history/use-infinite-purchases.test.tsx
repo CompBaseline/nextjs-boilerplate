@@ -4,12 +4,14 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ViewerBoundary } from "@/components/viewer-boundary";
 import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
+import type { ViewerHearing } from "@/model/viewer";
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 
@@ -140,6 +142,36 @@ function Subject({
       <div data-testid="sentinel" ref={sentinelRef} />
     </>
   );
+}
+
+/** 見張られている区画の中に描く。訊いても、答えは得られない。 */
+function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
+  const ask = vi.fn();
+  const watcher = {
+    arrive: () => undefined,
+    leave: () => undefined,
+    reveal: () => true,
+    isShown: () => true,
+    isConfirmed: () => true,
+    hear: (_id: string, hearing: ViewerHearing) => ({
+      ask: () => {
+        ask();
+        hearing.onAsked(1);
+        hearing.onDropped(1);
+      },
+      look: () => undefined,
+      stop: () => undefined,
+    }),
+  };
+  render(
+    <PersonalWatch views={{ views: new Map(), reasons: new Set() }} watcher={watcher}>
+      <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+        <Subject initial={initial} />
+      </PersonalContent>
+    </PersonalWatch>,
+  );
+
+  return ask;
 }
 
 beforeEach(() => {
@@ -308,6 +340,33 @@ describe("useInfinitePurchases", () => {
     reachEnd();
 
     expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([ErrorKind.UNAUTHENTICATED, ErrorKind.PERMISSION_DENIED, ErrorKind.VIEWER_CHANGED])(
+    "続きの取得が %s で断られたら、読み終えた分を残したまま、いまの人を 1 度だけ訊く",
+    async (kind) => {
+      fetchPurchaseHistoryPage.mockRejectedValue(createAppError(kind));
+
+      const ask = renderWatched(pageOf(["a"], "cursor-1"));
+      reachEnd();
+
+      await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+      expect(screen.getByTestId("codes")).toHaveTextContent(/^a$/);
+      expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    { title: "通信の失敗", cause: createAppError(ErrorKind.UNAVAILABLE) },
+    { title: "分類の無い失敗", cause: new Error("失敗") },
+  ])("$title では、いまの人を訊かない", async ({ cause }) => {
+    fetchPurchaseHistoryPage.mockRejectedValue(cause);
+
+    const ask = renderWatched(pageOf(["a"], "cursor-1"));
+    reachEnd();
+
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("failed"));
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("読み直すと、同じ鍵で取り直す", async () => {

@@ -7,13 +7,25 @@ import type { ViewerGate } from "@/model/viewer";
 
 import type { StreamCursor } from "./cursor";
 import { createEventHold, type EventHold } from "./event-hold";
-import { openStream, type StreamState, type StreamSubscription } from "./subscription";
+import {
+  openStream,
+  STREAM_STOP_REASON,
+  type StreamState,
+  type StreamSubscription,
+} from "./subscription";
 
 /** 購読を開く前の状態。接続はまだ始まっていない。 */
 const INITIAL_STATE: StreamState = { kind: "connecting" };
 
 /** 確かめるまでにためる event の数の上限。裏に置かれたままのタブで、際限なく増えないようにする。 */
 const HELD_EVENTS_MAX = 200;
+
+/** 画面を開いた人が、いまも見ているとは限らない打ち切りの理由。 */
+const VIEWER_STOP_REASONS: ReadonlySet<string> = new Set([
+  STREAM_STOP_REASON.unauthenticated,
+  STREAM_STOP_REASON.permissionDenied,
+  STREAM_STOP_REASON.viewerChanged,
+]);
 
 /** 確かめるまでためる物。 */
 type Held<T> =
@@ -113,6 +125,9 @@ export type UseStreamResult = {
  * **届いた物も取り直しの求めも、本人と確かめるまで渡しません。** 中身が見えない間とタブが裏にある
  * 間は、つないだままためます。両方が重なったら閉じ、また見えたときに開き直します。答えが得られない
  * まま残った分は、つながり直したときと回線が戻ったときにも訊きます。
+ *
+ * **ログインの理由で購読が打ち切られたときも、いまの人を訊きます。** 本人と分かっただけでは張り直しません。
+ * ためきれなかった分があれば、それを埋めるために 1 度だけつなぎ直します。
  *
  * **event の畳み込みは呼び出し側が持ちます。** どの event で何がどう変わるかは画面の判断で、
  * 購読の側には現れません。
@@ -234,6 +249,7 @@ export function useStream<T>({
       onEvents: (events, reached) => receive({ kind: "events", events, cursor: reached }),
       onState: (next) => {
         setState(next);
+        if (next.kind === "stopped" && VIEWER_STOP_REASONS.has(next.reason)) hearing.ask();
         if (next.kind !== "open") return;
         if (isPositioned.current || gap.current !== "needed") {
           recover();

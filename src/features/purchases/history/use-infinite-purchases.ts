@@ -5,12 +5,14 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { fetchPurchaseHistoryPage } from "@/adapters/client/api/purchases";
 import { useOnVisible } from "@/capabilities/use-on-visible";
 import type { LoadMoreState } from "@/components/app-starter/load-more/load-more.definition";
+import { usePersonalVisibility } from "@/components/personal-content";
 import { useViewerValue } from "@/components/viewer-boundary";
 import { findAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { appendCursorPage, type CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import type { TimeWindow } from "@/model/time-window";
+import type { ViewerHearing } from "@/model/viewer";
 import { COUNT_KEY, CURSOR_KEY, WINDOW_AFTER_KEY, WINDOW_BEFORE_KEY } from "./query";
 
 /** 末尾に近づいたと見なす距離。画面に入り切る前に読み始めて、待たせる時間を短くする。 */
@@ -20,6 +22,20 @@ const PREFETCH_MARGIN = "400px";
 type FetchPhase = "idle" | "loading" | "failed" | "viewer-changed";
 
 const VIEWER_CHANGED_MESSAGE = "ログインしている人が変わりました。画面を読み込み直してください。";
+
+/** 画面を開いた人が、いまも見ているとは限らない失敗の分類。 */
+const VIEWER_FAILURES: ReadonlySet<string | undefined> = new Set([
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+]);
+
+/** 訊くだけで、答えを聞かない側。中身を隠すのも外すのも、囲んでいる区画が行う。 */
+const UNHEARD: ViewerHearing = {
+  onAsked: () => {},
+  onConfirmed: () => {},
+  onDropped: () => {},
+};
 
 /** 読み進めた履歴の状態と、続きを読む手段。 */
 export type InfinitePurchases = {
@@ -44,6 +60,8 @@ export type InfinitePurchases = {
  * **資格情報が切れたら、続きの失敗として扱いません。** `router.refresh()` でサーバへ描き直しを
  * 頼み、送り先の判断は route の確定認可へ委ねます。
  *
+ * **ログインの理由で断られたら、いまの人を訊きます。** 本人のままなら、読み終えた分は残ります。
+ *
  * **別の一覧に切り替えるときは、この hook を使う部品の `key` を変えてください。** 読み進めた分は、
  * 自分では捨てません。
  *
@@ -61,6 +79,7 @@ export function useInfinitePurchases(
 ): InfinitePurchases {
   const router = useRouter();
   const viewer = useViewerValue();
+  const { hear } = usePersonalVisibility();
   const [page, setPage] = useState(initial);
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const abortRef = useRef<AbortController | null>(null);
@@ -108,6 +127,12 @@ export function useInfinitePurchases(
 
         const kind = findAppError(cause)?.kind;
 
+        if (VIEWER_FAILURES.has(kind)) {
+          const hearing = hear(UNHEARD);
+          hearing.ask();
+          hearing.stop();
+        }
+
         if (kind === ErrorKind.UNAUTHENTICATED) {
           router.refresh();
 
@@ -116,7 +141,7 @@ export function useInfinitePurchases(
 
         setPhase(kind === ErrorKind.VIEWER_CHANGED ? "viewer-changed" : "failed");
       });
-  }, [page.nextCursor, pageSize, phase, router, viewer, window]);
+  }, [hear, page.nextCursor, pageSize, phase, router, viewer, window]);
 
   useEffect(
     () => () => {
