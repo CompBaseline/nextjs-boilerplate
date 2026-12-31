@@ -9,7 +9,8 @@ import * as z from "zod/mini";
 
 import type { ViewerGate, ViewerHearing } from "@/model/viewer";
 
-import type { OpenStreamOptions, StreamState } from "./subscription";
+import type { StreamState } from "./connection";
+import type { OpenStreamOptions } from "./subscription";
 
 const { openStream, close, resume } = vi.hoisted(() => ({
   openStream: vi.fn(),

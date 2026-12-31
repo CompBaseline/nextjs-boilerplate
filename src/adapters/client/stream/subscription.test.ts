@@ -6,15 +6,9 @@ import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
 
+import { STREAM_STOP_REASON, type StreamConnection, type StreamState } from "./connection";
 import { toStreamCursor } from "./cursor";
-import {
-  openStream,
-  STREAM_STOP_REASON,
-  type StreamConnection,
-  type StreamDeps,
-  type StreamSourceHandlers,
-  type StreamState,
-} from "./subscription";
+import { openStream, type StreamDeps, type StreamSourceHandlers } from "./subscription";
 
 /** 画面を開いた人の値。 */
 const VIEWER = "person-reference-00001";
