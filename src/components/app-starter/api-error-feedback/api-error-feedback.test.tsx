@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, within } from "@testing-library/react";
 import Link from "next/link";
+import { createRef } from "react";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 import { ApiErrorAlert, ApiErrorDialog } from "./api-error-feedback";
@@ -83,6 +84,19 @@ describe("ApiErrorAlert", () => {
     render(<ApiErrorAlert error={{ kind: "server", message: "本文", retryable: true }} />);
 
     expect(within(screen.getByRole("alert")).getByText("処理に失敗しました")).toBeInTheDocument();
+  });
+
+  it("受け取った ref を再試行のボタンに付ける", () => {
+    const retryRef = createRef<HTMLButtonElement>();
+    render(
+      <ApiErrorAlert
+        error={{ kind: "server", message: "失敗", retryable: true }}
+        onRetry={noop}
+        retryRef={retryRef}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "再試行" })).toBe(retryRef.current);
   });
 
   it("API error と retry を表示する", () => {

@@ -7,7 +7,7 @@ import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-e
 /** `ProductListError` の props。エラー境界が組んだものをそのまま受け取る。 */
 export type ProductListErrorProps = Pick<
   ComponentProps<typeof ApiErrorAlert>,
-  "error" | "onRetry" | "retryPending"
+  "error" | "onRetry" | "retryPending" | "retryRef"
 >;
 
 /**

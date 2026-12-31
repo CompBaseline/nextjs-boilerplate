@@ -141,6 +141,23 @@ describe("useBoundaryFeedback", () => {
   );
 
   it.each(BOUNDARIES)(
+    "$name は、再試行がまた失敗して作り直されても、再試行のボタンに focus を戻す",
+    async ({ path }) => {
+      const Boundary = await load(path);
+      const props = { error: FAILURE, reset: vi.fn(), retry: vi.fn() };
+      const { rerender } = render(<Boundary key="first" {...props} />);
+      const pressed = screen.getByRole("button", { name: "再試行" });
+      await userEvent.click(pressed);
+      rerender(<Boundary key="second" {...props} />);
+
+      const rebuilt = screen.getByRole("button", { name: "再試行" });
+
+      expect(rebuilt).not.toBe(pressed);
+      expect(rebuilt).toHaveFocus();
+    },
+  );
+
+  it.each(BOUNDARIES)(
     "$name は、版が揃っていない失敗で読み込み直しへ誘導する",
     async ({ path }) => {
       const Boundary = await load(path);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   AlertDialog,
@@ -91,6 +91,7 @@ export function ApiErrorAlert({
   error,
   onRetry,
   retryPending = false,
+  retryRef,
   title,
 }: {
   /** 認証・遷移など feature 固有の補助操作。 */
@@ -105,6 +106,8 @@ export function ApiErrorAlert({
    * @defaultValue false
    */
   retryPending?: boolean;
+  /** 再試行のボタンに付ける ref。 */
+  retryRef?: Ref<HTMLButtonElement>;
   /**
    * 何に失敗したかを名指しする見出し。省くと、失敗の発生場所に対応する見出しになる。
    * `stale` では、失敗ではなく版の入れ替わりを伝えるので使わない。
@@ -122,7 +125,7 @@ export function ApiErrorAlert({
           <span>再試行可能まで約 {error.retryAfter} 秒</span>
         )}
         {error.retryable && onRetry !== undefined ? (
-          <Button aria-disabled={retryPending} onClick={onRetry} type="button">
+          <Button aria-disabled={retryPending} onClick={onRetry} ref={retryRef} type="button">
             {retryLabel(error.kind, retryPending)}
           </Button>
         ) : null}
