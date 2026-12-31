@@ -1,4 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { http } from "msw";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { mockServer } from "../../../../mocks/node";
+
+import "../../../../vitest.setup.msw";
 
 const mocks = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -301,22 +306,23 @@ describe("forwardTraceExport", () => {
   it("collector が 3 秒のうちに応答しなければ、送信を打ち切って記録し、呼び出し元へ投げ直さない", async () => {
     const deadline = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-    const fetchImpl = vi.fn<typeof fetch>(
-      (_url, init) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
-            once: true,
-          });
-        }),
+    const arrived = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<Response>();
+    onTestFinished(() => held.resolve(new Response()));
+    mockServer.use(
+      http.post("http://collector.example.test/v1/traces", () => {
+        arrived.resolve();
+
+        return held.promise;
+      }),
     );
-    vi.stubGlobal("fetch", fetchImpl);
 
     const forwarded = forwardTraceExport(JSON.parse(exportOf()));
+    await arrived.promise;
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
     deadline.abort(new DOMException("期限", "TimeoutError"));
 
     await expect(forwarded).resolves.toBeUndefined();
-    expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
-    expect(fetchImpl).toHaveBeenCalledOnce();
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
       "ブラウザの span を collector へ渡せませんでした",
       { "exception.type": "TimeoutError", "exception.message": "TimeoutError: 期限" },

@@ -31,7 +31,6 @@ export const MAX_TRACE_EXPORT_BYTES = 128 * 1024;
  */
 const MAX_RESOURCE_SPANS = 4;
 
-/** collector の応答を待つ上限（ミリ秒）。 */
 const FORWARD_TIMEOUT_MS = 3_000;
 
 const attribute = z.looseObject({ key: z.string(), value: z.unknown().optional() });
